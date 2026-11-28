@@ -53,6 +53,8 @@ Thumbs.db
 /workbench/
 # .workbuddy/：本地会话与工作记忆，不属于工程内容
 .workbuddy/
+# .qoder/better-harness-runs/：Better Harness 审查产物（含 canvas 与截图），本地留存
+/.qoder/better-harness-runs/
 # q-flow 生成的架构图（含 viewer 包，可从 docs/ARCHITECTURE.md 重建）：本地查看，不提交
 /docs/qgraphflow/
 # .tmp/：本地排查用的临时产物（接口快照、抽帧、pytest 输出）

@@ -373,7 +373,7 @@ cd D:\PythonFile\yufan-ai-studio\api
 ## 质量门禁
 
 ```bash
-cd api    && pytest -q && ruff check src tests migrations && mypy --platform win32 src
+cd api    && pytest -q && ruff check src tests migrations scripts && mypy --platform win32 src
 cd studio && npm run verify        # typecheck + lint + check:visual + test + build
 ```
 

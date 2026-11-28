@@ -93,7 +93,7 @@ Vite 会把 `/api` 代理到 `VITE_API_PROXY_TARGET`（默认 `http://127.0.0.1:
 | `alembic revision --autogenerate -m "xxx"` | 生成迁移（生产用） |
 | `alembic upgrade head` | 执行迁移 |
 | `pytest -q` | 运行测试 |
-| `ruff check src tests migrations --fix` | 静态检查与修复（与 CI 同口径） |
+| `ruff check src tests migrations scripts --fix` | 静态检查与修复（与 CI 同口径） |
 
 ### 对象存储（S3 / MinIO）
 
@@ -518,7 +518,7 @@ sqlite 与 postgres 的时区行为不一致（sqlite 忽略 tzinfo），交给�
 
 ```bash
 pytest -q          # 全部用例（未设 S3_LIVE_* 时跳过实时存储冒烟）
-ruff check src tests migrations
+ruff check src tests migrations scripts
 mypy --platform win32 src    # 与 CI 同口径（项目依赖 Win32 API，裸 mypy src 判据不同）
 ```
 
