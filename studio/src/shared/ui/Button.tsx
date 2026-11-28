@@ -48,7 +48,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={cn(
         /* 直角、微字距、只换颜色不换形状 —— 纸上的按钮不该有药丸。 */
         'inline-flex items-center justify-center whitespace-nowrap rounded-md font-semibold tracking-[.02em] transition-colors duration-150',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
         'focus-visible:ring-offset-1 focus-visible:ring-offset-panel',
         'disabled:cursor-not-allowed disabled:opacity-50',
         VARIANTS[variant],

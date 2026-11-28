@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useToastStore } from '@/shared/lib/toast';
 import { Toaster } from './Toaster';
 
@@ -56,6 +56,24 @@ describe('Toaster', () => {
     expect(screen.getAllByRole('status')).toHaveLength(4);
     expect(screen.queryByText('第 1 条')).not.toBeInTheDocument();
     expect(screen.getByText('第 6 条')).toBeInTheDocument();
+  });
+
+  it('暂停时不会自动消失，恢复后继续计时', () => {
+    vi.useFakeTimers();
+    try {
+      push('error', '失败了');
+      const id = useToastStore.getState().items[0]!.id;
+
+      useToastStore.getState().pause(id);
+      vi.advanceTimersByTime(30_000);
+      expect(useToastStore.getState().items).toHaveLength(1);
+
+      useToastStore.getState().resume(id);
+      vi.advanceTimersByTime(8_000);
+      expect(useToastStore.getState().items).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('可以手动关掉：关闭按钮只关自己那一条', async () => {

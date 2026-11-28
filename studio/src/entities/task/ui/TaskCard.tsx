@@ -96,7 +96,7 @@ export const TaskCard = memo(function TaskCard({
               style={{ width: `${shownProgress}%` }}
             />
           </div>
-          <div className="mt-2 flex items-center justify-between gap-2 text-micro text-ink-mute">
+          <div className="mt-2 flex items-center justify-between gap-2 text-meta text-ink-mute">
             {/* 模型名是**内容**，不是状态：中性 chip。 */}
             <Chip className="max-w-[70%] truncate">{task.model}</Chip>
             <span className="shrink-0 font-mono tabular-nums">{shownProgress}%</span>
@@ -111,7 +111,7 @@ export const TaskCard = memo(function TaskCard({
         </>
       ) : (
         /* 规格已经搬到封面角标上，这一行只留「哪个模型」和「什么时候」 */
-        <div className="mt-2 flex items-center justify-between gap-2 text-micro text-ink-mute">
+        <div className="mt-2 flex items-center justify-between gap-2 text-meta text-ink-mute">
           <Chip className="max-w-[52%] truncate">{task.model}</Chip>
           {erase?.status === 'completed' ? (
             <Chip tone="brand" className="shrink-0">

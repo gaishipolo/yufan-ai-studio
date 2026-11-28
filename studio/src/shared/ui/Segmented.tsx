@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import { cn } from '@/shared/lib/cn';
 
@@ -61,8 +61,40 @@ export function Segmented<T extends string = string>({
   'aria-label': ariaLabel,
 }: SegmentedProps<T>) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
   const activeIndex = options.findIndex(option => option.value === value);
+  const enabled = options
+    .map((option, index) => ({ option, index }))
+    .filter(({ option }) => !(disabledValues?.includes(option.value) ?? false));
+  /* radiogroup 只应有一个 Tab 停靠点：选中项；没有选中时用第一个可用的。 */
+  const roving = enabled.find(entry => entry.option.value === value) ?? enabled[0];
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const delta =
+      event.key === 'ArrowRight' || event.key === 'ArrowDown'
+        ? 1
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+          ? -1
+          : event.key === 'Home'
+            ? -Infinity
+            : event.key === 'End'
+              ? Infinity
+              : 0;
+    if (!delta || enabled.length === 0) return;
+    event.preventDefault();
+    const current = enabled.findIndex(entry => entry.option.value === value);
+    const base = current >= 0 ? current : delta > 0 ? -1 : 0;
+    const next =
+      delta === -Infinity
+        ? enabled[0]
+        : delta === Infinity
+          ? enabled[enabled.length - 1]
+          : enabled[(base + delta + enabled.length) % enabled.length];
+    if (!next) return;
+    onChange(next.option.value);
+    buttonRefs.current[next.index]?.focus();
+  };
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -82,6 +114,9 @@ export function Segmented<T extends string = string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
+      aria-orientation="horizontal"
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
       className={cn(
         /* 轨道也是 pill：分段控件与页签、按钮同属「能点的东西」，
            形状统一成药丸，这一屏里就不会同时出现方槽和药丸两种语汇。
@@ -101,16 +136,20 @@ export function Segmented<T extends string = string>({
             style={{transform: `translateX(${thumb.left}px)`, width: thumb.width}}
           />
         ) : null}
-        {options.map(option => {
+        {options.map((option, index) => {
           const active = option.value === value;
           const hint = hints?.[option.value];
           const disabled = disabledValues?.includes(option.value) ?? false;
           return (
             <button
               key={option.value}
+              ref={element => {
+                buttonRefs.current[index] = element;
+              }}
               type="button"
               role="radio"
               data-segment=""
+              tabIndex={roving?.index === index ? 0 : -1}
               aria-checked={active}
               aria-disabled={disabled || undefined}
               disabled={disabled}
@@ -124,6 +163,7 @@ export function Segmented<T extends string = string>({
                 // 按内容宽度收缩时，文字一旦能换行，min-content 就塌成一个字宽 ——
                 // 结果是「近 30 天」被拆成两行，滑块的实测位置也跟着错位。
                 'relative flex-1 whitespace-nowrap rounded-sm px-3 py-1 text-xs transition-colors duration-150',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
                 active ? 'font-semibold text-ink' : 'text-ink-mute hover:text-ink-soft',
                 disabled && 'cursor-not-allowed opacity-45 hover:text-ink-mute',
               )}

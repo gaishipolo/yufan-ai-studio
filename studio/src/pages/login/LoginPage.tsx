@@ -79,7 +79,7 @@ export default function LoginPage() {
           <BrandMark size={32} />
           <div className="flex flex-col leading-none">
             <b className="font-serif text-lead font-bold tracking-[3px] text-surface">{APP_BRAND}</b>
-            <span className="mt-1 font-mono text-micro tracking-[1.8px] text-surface/45">{APP_BRAND_EN}</span>
+            <span className="mt-1 font-mono text-micro tracking-[1.8px] text-surface/55">{APP_BRAND_EN}</span>
           </div>
           <div className="h-4 w-px bg-surface/25" />
           <span className="text-sm font-semibold tracking-[.3px] text-surface/85">{APP_NAME}</span>
@@ -88,11 +88,11 @@ export default function LoginPage() {
         <div className="relative max-w-[420px]">
           {/* 大字报式标题：38px、紧字距。中文标题在这么大的字号下
               不适合加粗，600 足够压住画面，又留得住笔画。 */}
-          <h1 className="font-serif text-hero font-semibold tracking-[-.6px]">
+          <p className="font-serif text-hero font-semibold tracking-[-.6px]">
             从一句创意
             <br />
             到可直接投放的短视频
-          </h1>
+          </p>
           <p className="mt-4 text-body leading-[1.75] text-surface/70">
             分镜、生成、素材与审核在同一条流水线上完成，
             团队按角色分工，权限精确到按钮。
@@ -116,7 +116,7 @@ export default function LoginPage() {
           </ul>
         </div>
 
-        <p className="relative font-mono text-meta tracking-[.08em] text-surface/45">
+        <p className="relative font-mono text-meta tracking-[.08em] text-surface/55">
           © 2026 {APP_BRAND} {APP_BRAND_EN} · {APP_VERSION}
         </p>
       </aside>
@@ -131,7 +131,7 @@ export default function LoginPage() {
             <span className="whitespace-nowrap text-body font-semibold text-ink">{APP_NAME}</span>
           </div>
 
-          <h2 className="text-title font-bold tracking-[.3px] text-ink">登录</h2>
+          <h1 className="text-title font-bold tracking-[.3px] text-ink">登录</h1>
           {/* 「使用工作台账号登录」是废话（这里只有一种登录方式）；
               「登录即表示同意内部使用规范」全站找不到那个规范页面 ——
               指着一个不存在的地方不算解释。真正有用的只有「忘记密码找谁」。 */}

@@ -1457,7 +1457,7 @@ export function SpecWorkspace() {
                   type="button"
                   onClick={() => setPresetConfigOpen(true)}
                   title="配置「加槽位 → 图片」下的预设"
-                  className="inline-flex h-7 items-center gap-1 rounded-pill border border-line bg-panel px-2.5 text-xs font-medium text-ink-soft transition-colors hover:border-line-strong hover:text-ink"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2.5 text-xs font-medium text-ink-soft transition-colors hover:border-line-strong hover:text-ink"
                 >
                   <Layers size={12} />
                   图片插槽配置
@@ -1601,7 +1601,7 @@ export function SpecWorkspace() {
                         onChange={event => renameGroup(run.group, event.target.value)}
                         className={cn(
                           'min-w-0 max-w-[11rem] rounded-md border border-transparent bg-transparent px-1.5 py-1 text-meta font-medium text-ink outline-none transition-colors',
-                          'hover:border-line-soft focus:border-primary-line focus:bg-panel focus:ring-2 focus:ring-primary/10',
+                          'hover:border-line-soft focus:border-primary-line focus:bg-panel focus:ring-2 focus:ring-primary/70',
                           'placeholder:text-ink-mute',
                         )}
                       />

@@ -61,6 +61,24 @@ describe('LoginForm', () => {
     expect(sessionApi.login).not.toHaveBeenCalled();
   });
 
+  it('必填项对读屏可见，失败原因与两个输入关联', async () => {
+    const user = userEvent.setup();
+    renderForm();
+
+    const username = screen.getByLabelText(/用户名/);
+    const password = screen.getByLabelText(/密码/);
+    expect(username).toBeRequired();
+    expect(password).toBeRequired();
+
+    await user.click(screen.getByRole('button', { name: '登录' }));
+
+    const alert = await screen.findByRole('alert');
+    const describedBy = username.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)).toContainElement(alert);
+    expect(password).toHaveAttribute('aria-describedby', describedBy!);
+  });
+
   it('登录成功后写入会话（令牌 + 身份）并落盘', async () => {
     vi.mocked(sessionApi.login).mockResolvedValue({
       accessToken: 'tk-1',

@@ -30,8 +30,8 @@ export function CaseCover({
     return (
       <div className={cn('relative overflow-hidden', className)}>
         <CoverImage seed={seed || 'template'} className="h-full w-full" />
-        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-white/75">
-          <span className="grid size-7 place-items-center rounded-full bg-white/15 ring-1 ring-inset ring-white/20">
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-ink-soft">
+          <span className="grid size-7 place-items-center rounded-full bg-panel/70 ring-1 ring-inset ring-line-soft">
             <ImageOff size={13} />
           </span>
           <span className="text-micro tracking-wide">暂无案例</span>

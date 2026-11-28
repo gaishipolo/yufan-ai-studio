@@ -70,7 +70,7 @@ export function AddSlotMenu({
         aria-haspopup="menu"
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'inline-flex h-7 items-center gap-1 rounded-pill border border-line bg-panel px-2.5 text-xs font-medium',
+          'inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2.5 text-xs font-medium',
           'text-ink-soft transition-colors hover:border-line-strong hover:text-ink',
           open && 'border-primary-line bg-primary-soft text-primary',
         )}

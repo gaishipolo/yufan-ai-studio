@@ -214,6 +214,7 @@ export function AssetPicker({
         <SearchInput
           value={keyword}
           onChange={event => setKeyword(event.target.value)}
+          aria-label="搜索素材"
           placeholder="按名称搜索"
         />
         {query.isLoading ? (

@@ -50,10 +50,12 @@ export function TaskCardShell({
         type="button"
         aria-label={`查看${kindLabel}：${title}`}
         onClick={onOpen}
-        className="absolute inset-0 z-media rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        className="absolute inset-0 z-media rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
       />
 
-      <div className="relative">
+      {/* 封面与角标只负责显示：不接收指针事件，点击一律落到整卡按钮上。
+          这样即使 z-index token 还没被 Tailwind 重建出来，也不会挡住开卡。 */}
+      <div className="pointer-events-none relative">
         <CoverImage
           src={coverUrl ?? undefined}
           seed={seed}
@@ -77,8 +79,8 @@ export function TaskCardShell({
             onToggleSelect();
           }}
           className={cn(
-            'absolute right-2 top-2 z-overlay grid h-[17px] w-[17px] place-items-center rounded-md border-[1.5px] transition-opacity',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+            'absolute right-2 top-2 z-overlay grid h-[17px] w-[17px] pointer-events-auto place-items-center rounded-md border-[1.5px] transition-opacity',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
             selected
               ? 'border-primary bg-primary text-white opacity-100'
               : 'border-white/85 bg-scrim/25 text-white opacity-0 group-hover:opacity-100',
@@ -88,8 +90,8 @@ export function TaskCardShell({
         </button>
       </div>
 
-      <div className="relative px-2.5 pb-2.5 pt-2">
-        <p className="line-clamp-2 min-h-9 break-all text-xs text-ink">{title}</p>
+      <div className="relative px-3 pb-3 pt-2.5">
+        <p className="line-clamp-2 min-h-10 break-all text-body leading-snug text-ink">{title}</p>
         {children}
       </div>
     </article>

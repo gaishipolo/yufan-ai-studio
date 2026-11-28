@@ -1,0 +1,62 @@
+project:
+  name: yufan-studio
+  baseUrl: http://127.0.0.1:5173
+  outputDir: .design-qa
+
+code:
+  include:
+    - src/**/*.{ts,tsx,js,jsx,css}
+  exclude:
+    - node_modules/**
+    - dist/**
+    - "src/**/*.test.*"
+    - "src/**/*.spec.*"
+    - src/mocks/**
+
+design:
+  # 本仓库没有 app 自己的 DESIGN.md（docs/DESIGN.md 是 MiniMax 分析资料，
+  # 契约以 tailwind.config.js + docs/CODE_STYLE.md §3.5.1 为准）。
+  designMd: DESIGN.md
+
+# 未登录可直达的页面。登录后的页面需要会话，当前脚本没有登录步骤支持，
+# 因此自动扫描只覆盖登录页；其余页面按 accessibility-review 的人工清单走。
+# 登录后页面的 approved baseline 已冻结在 .design-qa/expected/（仅本地，不入库）：
+#   tasks-desktop/mobile、templates-library-desktop/mobile、
+#   templates-specs-desktop、llm-desktop、usage-desktop
+# 这些页面数据每天变化，暂不做自动 diff；需要时用固定测试数据 + 登录态截图。
+screens:
+  - name: login-desktop
+    app:
+      url: /login
+      viewport:
+        width: 1440
+        height: 900
+      waitUntil: networkidle
+      waitForSelector: 'form'
+  - name: login-mobile
+    app:
+      url: /login
+      viewport:
+        width: 390
+        height: 844
+      deviceScaleFactor: 2
+      waitUntil: networkidle
+      waitForSelector: 'form'
+
+a11y:
+  disabledRules: []
+  includeSelectors: []
+  excludeSelectors:
+    - '[data-a11y-ignore]'
+
+components:
+  libraryImportPatterns:
+    - '@/shared/ui'
+  rawElementPolicy:
+    button: prefer-design-system
+    input: prefer-design-system
+    select: prefer-design-system
+    textarea: prefer-design-system
+    dialog: prefer-design-system
+  allowedRawElementFiles:
+    - 'src/shared/ui/**'

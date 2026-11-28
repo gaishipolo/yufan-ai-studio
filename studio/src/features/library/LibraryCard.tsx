@@ -133,7 +133,7 @@ export function LibraryCard({
         <button
           type="button"
           onClick={() => onAction('open', asset)}
-          className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
           aria-label={`查看 ${title}`}
         >
           {asset.kind === 'text' ? (
@@ -197,7 +197,7 @@ export function LibraryCard({
         <label
           className={cn(
             'absolute left-1.5 top-1.5 grid size-[20px] cursor-pointer place-items-center rounded-md border transition',
-            'focus-within:ring-2 focus-within:ring-primary/40',
+            'focus-within:ring-2 focus-within:ring-primary/70',
             selected
               ? 'border-2 border-primary bg-primary text-white shadow-pick-on'
               : 'border-2 border-scrim/[0.55] bg-white/95 text-transparent shadow-pick-off hover:border-scrim/[0.72] hover:bg-white',
@@ -259,7 +259,7 @@ export function LibraryCard({
                     onClick={() => onRemoveTag(asset, tag.id)}
                     aria-label={`移除标签 ${tagLabel(tag)}`}
                     title={`移除标签 ${tagLabel(tag)}`}
-                    className="grid size-[14px] shrink-0 place-items-center rounded-full text-ink-mute transition-colors hover:bg-danger-soft hover:text-danger-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40"
+                    className="grid size-[14px] shrink-0 place-items-center rounded-full text-ink-mute transition-colors hover:bg-danger-soft hover:text-danger-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-40"
                   >
                     <X size={10} strokeWidth={2.5} />
                   </button>
@@ -273,7 +273,7 @@ export function LibraryCard({
                 onClick={() => onAddTag(asset)}
                 aria-label={`给 ${title} 添加标签`}
                 title="添加标签"
-                className="inline-flex size-[19px] shrink-0 items-center justify-center rounded-pill border border-dashed border-primary/50 bg-primary-soft/40 text-primary-deep transition-colors hover:border-primary hover:bg-primary-soft hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40"
+                className="inline-flex size-[19px] shrink-0 items-center justify-center rounded-pill border border-dashed border-primary/50 bg-primary-soft/40 text-primary-deep transition-colors hover:border-primary hover:bg-primary-soft hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-40"
               >
                 <Plus size={11} strokeWidth={2.5} />
               </button>

@@ -20,7 +20,9 @@ export default {
         ink: {
           DEFAULT: '#17150f',
           soft: '#4a443a',
-          mute: '#948b78',
+          /* 辅助文字：原 #948b78 在纸面上只有 3.2:1，不达 AA；
+             调到 5.6:1，仍比正文淡一档。 */
+          mute: '#6b6355',
         },
         line: {
           DEFAULT: '#ded7c6',

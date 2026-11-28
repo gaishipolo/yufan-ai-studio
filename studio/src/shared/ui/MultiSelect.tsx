@@ -103,6 +103,9 @@ export function MultiSelect({
   const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const restoreFocus = useRef(false);
   const listId = useId();
   /* 浮层朝上还是朝下：量出来的，不是声明的。贴底的批量栏里朝下展开会落到视口外
      （只看得到一条边）。方向逻辑在 `useDropPlacement` 里，模板封装的 @ 候选面板
@@ -150,6 +153,7 @@ export function MultiSelect({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
+        restoreFocus.current = true;
         setOpen(false);
       }
     };
@@ -159,6 +163,25 @@ export function MultiSelect({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown, true);
     };
+  }, [open]);
+
+  /* 打开后焦点要进浮层：portal 挂在 body 末尾，留在触发按钮上再按 Tab
+     会跳过整个列表（或者跑到页面末尾）。 */
+  useEffect(() => {
+    if (!open) return undefined;
+    const timer = window.setTimeout(() => {
+      const target = searchable
+        ? searchRef.current
+        : listRef.current?.querySelector<HTMLElement>('input:not([disabled])');
+      target?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [open, searchable]);
+
+  useEffect(() => {
+    if (open || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    triggerRef.current?.focus();
   }, [open]);
 
   const labelOf = (item: string) =>
@@ -215,6 +238,7 @@ export function MultiSelect({
   return (
     <div ref={rootRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         id={id}
         aria-label={ariaLabel}
@@ -225,7 +249,7 @@ export function MultiSelect({
         onClick={toggleOpen}
         className={cn(
           'flex h-8 w-full items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 text-left text-xs',
-          'transition-colors hover:border-line-strong focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/10',
+          'transition-colors hover:border-line-strong focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/70',
           'disabled:cursor-not-allowed disabled:bg-panel-soft',
           open && 'border-primary-line',
         )}
@@ -243,6 +267,8 @@ export function MultiSelect({
         <div
           id={listId}
           ref={listRef}
+          role="group"
+          aria-label={ariaLabel ?? '选项'}
           data-placement={dropUp ? 'top' : 'bottom'}
           /* fixed 定位：脱离 Modal 的 overflow-auto 祖先，浮层不再被弹窗边框切掉。
              maxHeight 用 hook 量出的那一侧剩余空间封顶，别让它溢出视口。 */
@@ -261,6 +287,7 @@ export function MultiSelect({
           {searchable && options.length > 0 && (
             <div className="shrink-0 border-b border-line-soft p-1.5">
               <SearchInput
+                ref={searchRef}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={searchPlaceholder}

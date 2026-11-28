@@ -78,7 +78,7 @@ function SidebarGroup({
         className={cn(
           'hidden w-full items-center gap-1 rounded-md px-2.5 pb-1.5 pt-3 text-left',
           'font-mono text-micro tracking-[.12em] text-ink-mute transition-colors md:flex',
-          'hover:text-ink-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+          'hover:text-ink-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
           hasActive && !collapsed && 'text-ink-soft',
         )}
       >
@@ -142,7 +142,8 @@ export function Sidebar() {
   }, [pathname, activeGroup, expand]);
 
   return (
-    <aside
+    <nav
+      aria-label="主导航"
       className={cn(
         'flex gap-1.5 overflow-x-auto border-line pb-2.5 pt-1.5 scrollbar-none',
         'md:sticky md:top-[67px] md:flex-col md:gap-0 md:overflow-visible md:border-0 md:pb-5',
@@ -164,6 +165,6 @@ export function Sidebar() {
       <div className="hidden md:mt-auto md:block">
         <Slot name="sidebar.footer" />
       </div>
-    </aside>
+    </nav>
   );
 }

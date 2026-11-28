@@ -47,6 +47,9 @@ interface ToastState {
   items: ToastItem[];
   push: (input: string | ToastOptions, tone?: ToastToneInput) => void;
   dismiss: (id: number) => void;
+  /** 悬停 / 焦点进入时暂停自动消失，离开后继续 */
+  pause: (id: number) => void;
+  resume: (id: number) => void;
 }
 
 const DEFAULT_DURATION = 2200;
@@ -70,6 +73,8 @@ let seq = 0;
 
 /** 每条的定时器；替换或手动关闭时要一起清掉，否则会提前掐掉新的那条 */
 const timers = new Map<number, number>();
+/** 原本承诺的停留时长：暂停后恢复要照着它继续 */
+const durations = new Map<number, number>();
 /** key → 当前那条的 id，用于「同 key 替换」 */
 const idsByKey = new Map<string, number>();
 
@@ -82,6 +87,7 @@ function clearTimer(id: number) {
 
 function forget(id: number) {
   clearTimer(id);
+  durations.delete(id);
   for (const [key, value] of idsByKey) {
     if (value === id) idsByKey.delete(key);
   }
@@ -100,11 +106,22 @@ export const useToastStore = create<ToastState>((set) => {
   };
 
   const schedule = (id: number, duration: number) => {
+    durations.set(id, duration);
     if (duration <= 0) return; // 0 = 驻留，交给用户关或点动作
     timers.set(
       id,
       window.setTimeout(() => remove(id), duration),
     );
+  };
+
+  const pause = (id: number) => {
+    clearTimer(id);
+  };
+
+  const resume = (id: number) => {
+    if (timers.has(id)) return;
+    const duration = durations.get(id);
+    if (duration && duration > 0) schedule(id, duration);
   };
 
   return {
@@ -145,6 +162,8 @@ export const useToastStore = create<ToastState>((set) => {
     },
 
     dismiss: remove,
+    pause,
+    resume,
   };
 });
 

@@ -85,7 +85,7 @@ export function ImageSlotPresetModal({ open, onClose }: { open: boolean; onClose
                   value={preset.name}
                   placeholder="名称（如：场景参考）"
                   onChange={(event) => patch(preset.id, {name: event.target.value})}
-                  className="min-w-0 flex-1 rounded-md border border-line bg-panel px-2 py-1 text-body text-ink outline-none transition-colors placeholder:text-ink-mute focus:border-primary-line focus:ring-2 focus:ring-primary/10"
+                  className="min-w-0 flex-1 rounded-md border border-line bg-panel px-2 py-1 text-body text-ink outline-none transition-colors placeholder:text-ink-mute focus:border-primary-line focus:ring-2 focus:ring-primary/70"
                 />
                 <button
                   type="button"
@@ -107,7 +107,7 @@ export function ImageSlotPresetModal({ open, onClose }: { open: boolean; onClose
                 rows={3}
                 placeholder="选择素材时怎么说，如：参考「插引用」中的场景"
                 onChange={(event) => patch(preset.id, {filledText: event.target.value})}
-                className="w-full resize-y rounded-md border border-line bg-panel px-2 py-1.5 text-body text-ink outline-none transition-colors placeholder:text-ink-mute focus:border-primary-line focus:ring-2 focus:ring-primary/10"
+                className="w-full resize-y rounded-md border border-line bg-panel px-2 py-1.5 text-body text-ink outline-none transition-colors placeholder:text-ink-mute focus:border-primary-line focus:ring-2 focus:ring-primary/70"
               />
               <div className="mt-1.5 flex items-center gap-1.5">
                 <button

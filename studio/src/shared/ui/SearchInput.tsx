@@ -2,7 +2,10 @@ import { forwardRef, type InputHTMLAttributes } from 'react';
 import { Search } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 
-export interface SearchInputProps extends InputHTMLAttributes<HTMLInputElement> {
+export interface SearchInputProps
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'aria-label'> {
+  /** 搜索框必须有可访问名称：placeholder 输入后就消失，不能当标签用。 */
+  'aria-label': string;
   wrapperClassName?: string;
 }
 
@@ -14,7 +17,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
     <div
       className={cn(
         'flex h-[30px] min-w-0 items-center gap-1.5 rounded-lg border border-line bg-panel-soft px-2.5',
-        'transition-all focus-within:border-primary-line focus-within:bg-panel focus-within:shadow-ring',
+        'transition-all focus-within:border-primary-line focus-within:bg-panel focus-within:ring-2 focus-within:ring-primary/70',
         wrapperClassName,
       )}
     >

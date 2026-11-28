@@ -10,6 +10,28 @@ import { cn } from '@/shared/lib/cn';
    只是以前没人把入口摆在弹窗里。 */
 const modalStack: symbol[] = [];
 let savedOverflow = '';
+/* 当前打开的弹窗层（backdrop 元素）。背景与下层弹窗要 inert，
+   否则键盘/读屏仍能走到被遮住的页面上。 */
+const modalLayers: HTMLElement[] = [];
+
+function syncModalLayers() {
+  const top = modalLayers[modalLayers.length - 1];
+  /* 只锁页面内容，不锁 Toaster：弹窗里触发的提示仍要能读、能关。
+     没有内容容器时退回 #root（测试与嵌入式用法）。 */
+  const background =
+    document.getElementById('app-content') ?? document.getElementById('root');
+  if (background) {
+    if (modalLayers.length > 0) background.setAttribute('inert', '');
+    else background.removeAttribute('inert');
+  }
+  for (const layer of modalLayers) {
+    if (layer === top) {
+      layer.removeAttribute('inert');
+    } else {
+      layer.setAttribute('inert', '');
+    }
+  }
+}
 
 /** 栈顶弹窗的 z-index 基准；每层往上加 10，保证叠放顺序与 DOM 顺序无关 */
 const Z_BASE = 100;
@@ -18,16 +40,27 @@ export interface ModalProps {
   open: boolean;
   onClose: () => void;
   title?: ReactNode;
+  /** 说明文字（如确认框的 description）的 id，供读屏在打开时一起念出。 */
+  describedBy?: string;
   children: ReactNode;
   width?: number;
   className?: string;
 }
 
-export function Modal({ open, onClose, title, children, width = 780, className }: ModalProps) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  describedBy,
+  children,
+  width = 780,
+  className,
+}: ModalProps) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
   const dialogRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   /* 栈里的身份：同一个弹窗的多次开关要认得出是「同一个」，否则栈会脏。 */
   const selfId = useRef(Symbol('modal'));
@@ -54,15 +87,58 @@ export function Modal({ open, onClose, title, children, width = 780, className }
     };
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const layer = backdropRef.current;
+    if (!layer) return undefined;
+    modalLayers.push(layer);
+    syncModalLayers();
+    return () => {
+      const at = modalLayers.indexOf(layer);
+      if (at >= 0) modalLayers.splice(at, 1);
+      syncModalLayers();
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return undefined;
 
     const id = selfId.current;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      /* 只有栈顶响应：下面那层是「背景」，用户按 Esc 想关的是眼前这层 */
+      /* 只有栈顶响应：下面那层是「背景」，用户按 Esc / Tab 针对的是眼前这层 */
       if (modalStack[modalStack.length - 1] !== id) return;
-      closeRef.current();
+      if (e.key === 'Escape') {
+        closeRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), ' +
+            'input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter(el => el.getAttribute('aria-hidden') !== 'true' && !el.hasAttribute('hidden'));
+      if (focusables.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement as HTMLElement | null;
+      const inside = active !== null && dialog.contains(active);
+      if (!inside) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
 
@@ -84,6 +160,7 @@ export function Modal({ open, onClose, title, children, width = 780, className }
 
   return createPortal(
     <div
+      ref={backdropRef}
       role="presentation"
       style={{ zIndex }}
       className="fixed inset-0 grid place-items-center overflow-auto bg-scrim/[0.55] p-6 backdrop-blur-[3px] animate-fadeIn"
@@ -96,6 +173,7 @@ export function Modal({ open, onClose, title, children, width = 780, className }
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
+        aria-describedby={describedBy}
         tabIndex={-1}
         style={{ width }}
         className={cn(

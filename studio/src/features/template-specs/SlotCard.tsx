@@ -156,7 +156,7 @@ export function SlotCard({
           onChange={event => onPatch({label: event.target.value})}
           className={cn(
             'min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-body outline-none transition-colors',
-            'hover:border-line-soft focus:border-primary-line focus:bg-panel focus:ring-2 focus:ring-primary/10',
+            'hover:border-line-soft focus:border-primary-line focus:bg-panel focus:ring-2 focus:ring-primary/70',
             slot.label?.trim() ? 'text-ink' : 'placeholder:text-ink-mute',
           )}
         />

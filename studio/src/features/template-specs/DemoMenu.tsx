@@ -55,7 +55,7 @@ export function DemoMenu({
         aria-haspopup="menu"
         onClick={() => setOpen(value => !value)}
         className={cn(
-          'inline-flex h-7 items-center gap-1 rounded-pill border border-transparent px-2.5 text-xs font-medium',
+          'inline-flex h-7 items-center gap-1 rounded-md border border-transparent px-2.5 text-xs font-medium',
           'text-ink-soft transition-colors hover:bg-panel-soft hover:text-ink',
           'disabled:cursor-not-allowed disabled:opacity-50',
           open && 'bg-panel-soft text-ink',

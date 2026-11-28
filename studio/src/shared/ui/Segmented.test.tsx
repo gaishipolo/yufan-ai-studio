@@ -103,6 +103,29 @@ describe('Segmented', () => {
     expect(thumbBox(container)).toBeNull();
   });
 
+  it('方向键切换并移动焦点（radiogroup 语义）', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const balanced = screen.getByRole('radio', {name: '均衡'});
+    balanced.focus();
+    await user.keyboard('{ArrowRight}');
+
+    const custom = screen.getByRole('radio', {name: '自定义'});
+    expect(custom).toHaveAttribute('aria-checked', 'true');
+    expect(custom).toHaveFocus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', {name: '随机'})).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', {name: '随机'})).toHaveFocus();
+  });
+
+  it('整组只有一个 Tab 停靠点（选中项）', () => {
+    render(<Harness />);
+    const stops = screen.getAllByRole('radio').map(el => el.getAttribute('tabindex'));
+    expect(stops).toEqual(['-1', '0', '-1']);
+  });
+
   it('系统开了「减少动态效果」时不做过渡', () => {
     const { container } = render(<Harness />);
     const thumb = container.querySelector<HTMLElement>('span[aria-hidden="true"]');

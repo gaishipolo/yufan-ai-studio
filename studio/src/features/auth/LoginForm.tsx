@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Lock } from 'lucide-react';
 import { useLogin } from '@/entities/session/api/session.queries';
 import { Button, FormField, Notice, TextInput } from '@/shared/ui';
@@ -25,6 +25,7 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
   /** 锁定截止时刻；0 表示未锁定 */
   const [lockUntil, setLockUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
+  const failureId = useId();
 
   // 到点自动解锁。锁定期间每 0.5s 刷新一次 now 以驱动倒计时文案；
   // 依赖只有 lockUntil，定时器因此不会因为每次 tick 重建。
@@ -80,6 +81,8 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
           value={username}
           onChange={(event) => setUsername(event.target.value)}
           autoComplete="username"
+          required
+          aria-describedby={failure ? failureId : undefined}
           placeholder="请输入用户名"
           className="h-10 text-body"
           aria-invalid={Boolean(failure)}
@@ -94,6 +97,8 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete="current-password"
+          required
+          aria-describedby={failure ? failureId : undefined}
           placeholder="请输入密码"
           className="h-10 text-body"
           aria-invalid={Boolean(failure)}
@@ -101,17 +106,19 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
       </FormField>
 
       {failure && (
-        <Notice
-          tone="error"
-          title={
-            <span className="flex items-center gap-1.5">
-              {locked && <Lock size={11} aria-hidden />}
-              {failure.title}
-            </span>
-          }
-        >
-          {failure.detail}
-        </Notice>
+        <div id={failureId}>
+          <Notice
+            tone="error"
+            title={
+              <span className="flex items-center gap-1.5">
+                {locked && <Lock size={11} aria-hidden />}
+                {failure.title}
+              </span>
+            }
+          >
+            {failure.detail}
+          </Notice>
+        </div>
       )}
 
       {/* 文案说「最多」是有意的：后端是滑动窗口，解锁时刻由**第一次**失败决定，

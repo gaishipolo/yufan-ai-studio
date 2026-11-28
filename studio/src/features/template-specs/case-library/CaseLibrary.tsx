@@ -74,6 +74,7 @@ export function CaseLibrary({ onReuse }: CaseLibraryProps) {
         />
         <SearchInput
           value={keyword}
+          aria-label="搜索案例"
           placeholder="搜索案例名称、描述或模板 key"
           wrapperClassName="w-full sm:w-72"
           onChange={event => setKeyword(event.target.value)}

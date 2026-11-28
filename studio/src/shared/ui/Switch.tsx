@@ -46,7 +46,7 @@ export function Switch({
           'after:absolute after:left-[2px] after:top-[2px] after:h-[11px] after:w-[11px] after:rounded-full',
           'after:bg-panel after:shadow-after after:transition-transform after:duration-150',
           'peer-checked:after:translate-x-[11px]',
-          'peer-focus-visible:ring-2 peer-focus-visible:ring-primary/25',
+          'peer-focus-visible:ring-2 peer-focus-visible:ring-primary/70',
         )}
       />
       {children}

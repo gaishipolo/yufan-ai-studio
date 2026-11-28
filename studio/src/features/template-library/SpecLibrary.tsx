@@ -160,38 +160,34 @@ function TemplateCard({
           hoverPlay
           active={hovering}
         />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent px-2.5 pb-1.5 pt-9">
-          <div className="truncate text-xs font-medium text-white">{item.name}</div>
-        </div>
       </div>
 
-      <div className="flex flex-col gap-1.5 px-1 pb-0.5 pt-2">
+      <div className="flex flex-col gap-1.5 px-1.5 pb-1.5 pt-2.5">
+        {/* 标题放在纸面上而不是压在封面里：浅色封面上的白字经常读不清，
+            而挑模板时第一眼要找的就是名字。 */}
+        <div className="truncate text-body font-medium text-ink">{item.name}</div>
         {/* 卡片下方只摆模板标签，不再摆插槽状态（待填 N / 纯提示词 / 图片·视频）：
             那些说的是「这张表要填什么」，只有点进去才用得上；标签说的是
             「这张模板归哪几档」，才是挑模板时该看的。样式与素材库卡片一致，
-            最多 4 枚，超出用 +N —— 再多会把卡片撑得参差。 */}
-        <div className="flex min-h-[19px] flex-wrap items-center gap-1">
-          {tagLabels.length > 0 ? (
-            <>
-              {tagLabels.slice(0, 4).map((label, index) => (
-                <span
-                  key={`${label}-${index}`}
-                  title={label}
-                  className="inline-flex max-w-full items-center rounded-pill border border-line-soft bg-panel-soft px-1.5 py-px text-xs leading-tight text-ink-soft"
-                >
-                  <span className="max-w-[110px] truncate">{label}</span>
-                </span>
-              ))}
-              {tagLabels.length > 4 && (
-                <span className="shrink-0 text-micro text-ink-mute">
-                  +{tagLabels.length - 4}
-                </span>
-              )}
-            </>
-          ) : (
-            <span className="text-micro text-ink-mute/70">未打标签</span>
-          )}
-        </div>
+            最多 4 枚，超出用 +N —— 再多会把卡片撑得参差。没有标签就不占这一行。 */}
+        {tagLabels.length > 0 && (
+          <div className="flex min-h-[19px] flex-wrap items-center gap-1">
+            {tagLabels.slice(0, 4).map((label, index) => (
+              <span
+                key={`${label}-${index}`}
+                title={label}
+                className="inline-flex max-w-full items-center rounded-pill border border-line-soft bg-panel-soft px-1.5 py-px text-xs leading-tight text-ink-soft"
+              >
+                <span className="max-w-[110px] truncate">{label}</span>
+              </span>
+            ))}
+            {tagLabels.length > 4 && (
+              <span className="shrink-0 text-micro text-ink-mute">
+                +{tagLabels.length - 4}
+              </span>
+            )}
+          </div>
+        )}
         <span
           className="text-micro text-ink"
           title="从模板库提交的生成尝试，含失败与进行中"
@@ -237,10 +233,10 @@ function PanelSection({
       <div className="flex items-center justify-between gap-2">
         {/* 3px 色标与封装页的分区标题同源：整页只有「标题栏 / 分区」这两级用彩色，
             其余一律灰阶 —— 层次靠这个对比撑起来，不靠更多颜色。 */}
-        <h3 className="flex items-center gap-1.5 text-lead font-semibold tracking-[.2px] text-ink">
+        <h2 className="flex items-center gap-1.5 text-lead font-semibold tracking-[.2px] text-ink">
           <span className="h-2.5 w-[3px] rounded-full bg-primary" />
           {title}
-        </h3>
+        </h2>
         {extra}
       </div>
       {children}
@@ -877,6 +873,7 @@ export function SpecLibrary() {
           <SearchInput
             value={keyword}
             onChange={event => setKeyword(event.target.value)}
+            aria-label="搜索模板"
             placeholder="按名称筛选"
             wrapperClassName="w-56"
           />

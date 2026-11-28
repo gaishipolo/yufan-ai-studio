@@ -101,7 +101,7 @@ export function SlotTextField({
         placeholder={placeholder}
         className={cn(
           'w-full rounded-lg border border-line bg-panel px-2.5 py-2 text-xs leading-[1.7] text-ink outline-none transition-colors',
-          'hover:border-line-strong focus:border-primary-line focus:ring-2 focus:ring-primary/10',
+          'hover:border-line-strong focus:border-primary-line focus:ring-2 focus:ring-primary/70',
           /* contenteditable 没有原生 placeholder：空框用伪元素显示提示。 */
           'empty:before:content-[attr(data-placeholder)] empty:before:text-ink-mute',
           rows >= 3 ? 'min-h-[5.5rem]' : 'min-h-[4rem]',

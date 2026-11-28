@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MultiSelect, type MultiSelectOption } from './MultiSelect';
@@ -30,6 +30,20 @@ describe('MultiSelect', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+  it('打开后焦点进入浮层，Esc 关闭回到触发按钮', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const trigger = screen.getByRole('button', { name: '标签' });
+    await user.click(trigger);
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: '音乐' })).toHaveFocus(),
+    );
+
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveFocus();
+  });
+
   it('**没有就地新建入口**：标签词表统一在「标签管理」里建', async () => {
     /* 守卫：就地新建只能建一级（挂不上维度），建出来还得再挪一次层级。
        取消这个能力后，任何调用点都不该再把新建入口摆出来。 */

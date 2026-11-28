@@ -153,7 +153,7 @@ export function ModelPicker({models, value, onChange}: ModelPickerProps) {
         onClick={() => setOpen(!open)}
         className={cn(
           'flex h-8 w-full items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 text-left text-xs',
-          'transition-colors hover:border-line-strong focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/10',
+          'transition-colors hover:border-line-strong focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/70',
           open && 'border-primary-line',
         )}
       >

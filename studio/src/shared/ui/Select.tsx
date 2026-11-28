@@ -22,7 +22,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
         ref={ref}
         className={cn(
           'h-7 w-full cursor-pointer appearance-none rounded-lg border border-line bg-panel pl-2.5 pr-7 text-xs text-ink-soft',
-          'transition-colors hover:border-line-strong focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/10',
+          'transition-colors hover:border-line-strong focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/70',
           block && 'h-8',
           className,
         )}

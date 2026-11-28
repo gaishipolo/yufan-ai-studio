@@ -44,6 +44,8 @@ const TONE_META: Record<
 export function Toaster() {
   const items = useToastStore((s) => s.items);
   const dismiss = useToastStore((s) => s.dismiss);
+  const pause = useToastStore((s) => s.pause);
+  const resume = useToastStore((s) => s.resume);
 
   if (!items.length) return null;
 
@@ -61,6 +63,16 @@ export function Toaster() {
             /* 错误用 alert（打断朗读），其余用 status（不打断读屏当前内容） */
             role={item.tone === 'error' ? 'alert' : 'status'}
             data-tone={item.tone}
+            /* 悬停或键盘进入时暂停自动消失：读屏还没听完、动作还没点到就没了，
+               等于这条提示没出现过（WCAG 2.2.1）。 */
+            onMouseEnter={() => pause(item.id)}
+            onMouseLeave={() => resume(item.id)}
+            onFocus={() => pause(item.id)}
+            onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                resume(item.id);
+              }
+            }}
             className={cn(
               'animate-popIn pointer-events-auto flex w-full items-start gap-2 rounded-xl px-3.5 py-2 text-xs shadow-float',
               className,

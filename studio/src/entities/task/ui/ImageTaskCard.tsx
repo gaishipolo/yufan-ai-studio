@@ -84,7 +84,7 @@ export const ImageTaskCard = memo(function ImageTaskCard({
               style={{ width: `${item.progress ?? 0}%` }}
             />
           </div>
-          <div className="mt-2 flex items-center justify-between gap-2 text-micro text-ink-mute">
+          <div className="mt-2 flex items-center justify-between gap-2 text-meta text-ink-mute">
             {/* 模型名是内容不是状态：中性 chip，把颜色让给状态 */}
             <Chip className="max-w-[70%] truncate">{item.model}</Chip>
             <span className="shrink-0 font-mono tabular-nums">{item.progress ?? 0}%</span>
@@ -92,7 +92,7 @@ export const ImageTaskCard = memo(function ImageTaskCard({
         </>
       ) : (
         /* 与视频卡同一套节奏：模型在左、时间在右，规格已经在封面角标上 */
-        <div className="mt-2 flex items-center justify-between gap-2 text-micro text-ink-mute">
+        <div className="mt-2 flex items-center justify-between gap-2 text-meta text-ink-mute">
           <Chip className="max-w-[62%] truncate">{item.model}</Chip>
           {/* 时间是数据：等宽 + tabular */}
           <span className="shrink-0 truncate font-mono tabular-nums">

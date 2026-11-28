@@ -191,7 +191,7 @@ export function TagManagerDialog({
               event.preventDefault();
               void submitCreate();
             }}
-            className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2.5 text-body text-ink placeholder:text-ink-mute focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/10 disabled:bg-panel-soft"
+            className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2.5 text-body text-ink placeholder:text-ink-mute focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/70 disabled:bg-panel-soft"
           />
           <Button
             size="sm"

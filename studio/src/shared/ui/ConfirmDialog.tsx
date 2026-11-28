@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import { Button } from './Button';
 import { Modal } from './Modal';
@@ -68,16 +68,22 @@ export function ConfirmDialog({
   onConfirm,
 }: ConfirmDialogProps) {
   const rows = details ?? [];
+  const descriptionId = useId();
+  const detailsId = useId();
+  /* 打开弹窗时把「会发生什么」一起念出来，而不是只念标题 */
+  const describedBy =
+    [description ? descriptionId : '', rows.length > 0 ? detailsId : ''].filter(Boolean).join(' ') ||
+    undefined;
 
   return (
-    <Modal open={open} onClose={onCancel} title={title} width={440}>
+    <Modal open={open} onClose={onCancel} title={title} width={440} describedBy={describedBy}>
       <div className="flex flex-col gap-3 p-4.5">
         {description && (
-          <p className="text-body leading-relaxed text-ink-soft">{description}</p>
+          <p id={descriptionId} className="text-body leading-relaxed text-ink-soft">{description}</p>
         )}
 
         {rows.length > 0 && (
-          <dl className="overflow-hidden rounded-lg border border-line-soft">
+          <dl id={detailsId} className="overflow-hidden rounded-lg border border-line-soft">
             {rows.map((row, index) => (
               <div
                 key={row.label}

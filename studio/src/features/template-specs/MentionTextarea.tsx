@@ -217,8 +217,8 @@ export const MentionTextarea = forwardRef<
           onKeyDown={onKeyDown}
           className={cn(
             'w-full resize-y rounded-lg border border-line bg-panel px-2.5 py-2 text-xs leading-[1.7] text-ink outline-none transition-colors placeholder:text-ink-mute',
-            'hover:border-line-strong focus:border-primary-line focus:ring-2 focus:ring-primary/10',
-            open && 'border-primary-line bg-panel focus:ring-2 focus:ring-primary/10',
+            'hover:border-line-strong focus:border-primary-line focus:ring-2 focus:ring-primary/70',
+            open && 'border-primary-line bg-panel focus:ring-2 focus:ring-primary/70',
             className,
           )}
         />

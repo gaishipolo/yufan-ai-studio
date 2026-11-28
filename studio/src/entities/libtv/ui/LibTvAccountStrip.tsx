@@ -58,7 +58,7 @@ export function LibTvAccountStrip({
       ) : null}
       {/* 内网地址只在本机开发时露出来：演示给客户看时它是纯信息泄露 */}
       {import.meta.env.DEV ? (
-        <span className="ml-auto font-mono text-ink-mute/70">{endpoint}</span>
+        <span className="ml-auto font-mono text-ink-mute">{endpoint}</span>
       ) : null}
     </div>
   );

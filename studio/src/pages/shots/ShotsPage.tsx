@@ -24,6 +24,7 @@ export default function ShotsPage() {
         title="镜头库"
         actions={
           <SearchInput
+            aria-label="搜索运镜"
             placeholder="搜索运镜 / 英文指令"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
@@ -48,7 +49,7 @@ export default function ShotsPage() {
                   toast(`已复制运镜指令：${shot.promptFragment.slice(0, 24)}…`, 'success');
                 }}
                 aria-label={`复制运镜指令：${shot.name}`}
-                className="group w-full cursor-pointer overflow-hidden rounded-card border border-line-soft bg-panel text-left transition-all hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="group w-full cursor-pointer overflow-hidden rounded-card border border-line-soft bg-panel text-left transition-all hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
               >
                 <div className="relative">
                   <CoverImage

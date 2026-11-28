@@ -315,7 +315,7 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
       <FormField label="System prompt" htmlFor="llm-debug-system">
         <textarea
           id="llm-debug-system"
-          className={cn('min-h-[220px] w-full rounded-lg border border-line bg-panel p-3 font-mono text-micro leading-relaxed text-ink', 'outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/10')}
+          className={cn('min-h-[220px] w-full rounded-lg border border-line bg-panel p-3 font-mono text-micro leading-relaxed text-ink', 'outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70')}
           value={systemPrompt}
           onChange={event => setSystemPrompt(event.target.value)}
         />
@@ -328,7 +328,7 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
         <textarea
           id="llm-debug-extra"
           aria-label="额外参数（JSON）"
-          className={cn('mt-2 h-24 w-full rounded-lg border border-line bg-panel p-2.5 font-mono text-micro text-ink', 'outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/10')}
+          className={cn('mt-2 h-24 w-full rounded-lg border border-line bg-panel p-2.5 font-mono text-micro text-ink', 'outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70')}
           placeholder='{"top_p": 0.9}'
           value={extraParams}
           onChange={event => setExtraParams(event.target.value)}

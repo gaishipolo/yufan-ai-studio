@@ -106,6 +106,11 @@ const RULES = [
     pattern: /(?<![\w-])(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|space-[xy])-\[18px\]/g,
     hint: '18px 已有 spacing token：写 p-4.5 / px-4.5 / py-4.5 …',
   },
+  {
+    label: '焦点环对比度不足',
+    pattern: /(?:focus|focus-visible|focus-within|peer-focus-visible):ring-primary\/(?:10|20|25|30|40|50)\b/g,
+    hint: '焦点指示与背景至少 3:1：用 ring-primary/70（墨色 70%）；不要用 /10–/50',
+  },
 ];
 
 const files = [];

@@ -14,6 +14,8 @@ function Harness() {
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="任务详情">
         <p>弹窗内容</p>
+        <button type="button">第一项</button>
+        <button type="button">最后一项</button>
       </Modal>
     </>
   );
@@ -72,6 +74,36 @@ describe('Modal', () => {
       </Modal>,
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('Tab 在弹窗内循环，不会跑到背景', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: '打开详情' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+
+    const last = screen.getByRole('button', { name: '最后一项' });
+    last.focus();
+    await user.keyboard('{Tab}');
+    expect(screen.getByRole('button', { name: '关闭' })).toHaveFocus();
+
+    await user.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(last).toHaveFocus();
+  });
+
+  it('打开时应用根节点 inert，关闭后恢复', async () => {
+    const host = document.createElement('div');
+    host.id = 'root';
+    document.body.appendChild(host);
+    const user = userEvent.setup();
+    render(<Harness />, { container: host });
+
+    await user.click(screen.getByRole('button', { name: '打开详情' }));
+    expect(host).toHaveAttribute('inert');
+
+    await user.keyboard('{Escape}');
+    expect(host).not.toHaveAttribute('inert');
+    host.remove();
   });
 
   /* 叠层：建号弹窗里开「新建角色」，两层叠着。
