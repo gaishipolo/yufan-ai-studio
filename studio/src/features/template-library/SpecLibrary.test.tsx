@@ -288,6 +288,37 @@ describe('模板库：生成前的二次确认', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('确认框不陪 LLM 等：编译还在跑就已经关闭', async () => {
+    const user = userEvent.setup();
+    let release!: (value: unknown) => void;
+    compileMock.mockImplementationOnce(
+      () => new Promise(resolve => {
+        release = resolve;
+      }),
+    );
+    renderLibrary();
+    await fillRequiredSlot(user);
+
+    await user.click(screen.getByRole('button', {name: /生成视频/}));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', {name: '生成视频'}));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(createTaskMock).not.toHaveBeenCalled();
+
+    release({
+      version: 3,
+      model: 'libtv-wan3-replacement',
+      prompt: 'x',
+      params: {},
+      referenceLibraryIds: [],
+      textLibraryIds: [],
+    });
+    await waitFor(() => expect(createTaskMock).toHaveBeenCalledTimes(1));
+  });
+
   it('免费队列不显示「消耗积分」的提醒', async () => {
     const user = userEvent.setup();
     renderLibrary();

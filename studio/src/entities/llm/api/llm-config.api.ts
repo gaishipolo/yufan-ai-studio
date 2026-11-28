@@ -40,7 +40,8 @@ export const llmConfigApi = {
     api.get<RewriteDebugOptionsOut>('/template-specs/debug/templates'),
   debugRewrite: (payload: RewriteDebugIn) =>
     api.post<RewriteDebugOut>('/template-specs/debug/rewrite', payload, {
-      timeout: 60_000,
+      // 与正式编译同预算：后端总预算 180s，前端留出余量。
+      timeout: 210_000,
     }),
   /** 把当前 system prompt / 温度 / 模型保存为生产随机改写配置。 */
   saveRandomSettings: (payload: RandomRewriteSettingsIn) =>

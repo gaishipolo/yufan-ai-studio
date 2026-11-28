@@ -67,6 +67,8 @@ beforeEach(() => {
       systemPrompt: '你是提示词改写器。',
       temperature: 1,
       maxTokens: 8000,
+      callTimeoutSec: 120,
+      totalBudgetSec: 180,
       extraParams: {},
     },
     customized: false,
@@ -77,6 +79,8 @@ beforeEach(() => {
     systemPrompt: '你是提示词改写器。',
     temperature: 0.3,
     maxTokens: 456,
+    callTimeoutSec: 90,
+    totalBudgetSec: 150,
     extraParams: {top_p: 0.9},
   });
 });
@@ -93,8 +97,12 @@ describe('随机改写调试面板', () => {
     await user.selectOptions(screen.getByLabelText('模型'), 'primary/qwen-plus');
     await user.clear(screen.getByLabelText('temperature'));
     await user.clear(screen.getByLabelText('max tokens'));
+    await user.clear(screen.getByLabelText('单次超时（秒）'));
+    await user.clear(screen.getByLabelText('总预算（秒）'));
     await user.type(screen.getByLabelText('temperature'), '0.3');
     await user.type(screen.getByLabelText('max tokens'), '456');
+    await user.type(screen.getByLabelText('单次超时（秒）'), '90');
+    await user.type(screen.getByLabelText('总预算（秒）'), '150');
     await user.click(screen.getByText('额外参数（JSON）'));
     const extra = screen.getByLabelText('额外参数（JSON）');
     await user.click(extra);
@@ -109,6 +117,8 @@ describe('随机改写调试面板', () => {
         systemPrompt: '你是提示词改写器。',
         temperature: 0.3,
         maxTokens: 456,
+        callTimeoutSec: 90,
+        totalBudgetSec: 150,
         extraParams: {top_p: 0.9},
       }),
     );
@@ -159,6 +169,21 @@ describe('随机改写调试面板', () => {
     expect(screen.queryByText(/不参与降级链/)).not.toBeInTheDocument();
   });
 
+  it('总预算小于单次超时时不发请求', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByText('演示模板（demo · v3）');
+
+    await user.clear(screen.getByLabelText('单次超时（秒）'));
+    await user.clear(screen.getByLabelText('总预算（秒）'));
+    await user.type(screen.getByLabelText('单次超时（秒）'), '200');
+    await user.type(screen.getByLabelText('总预算（秒）'), '100');
+    await user.click(screen.getByRole('button', {name: /运行改写/}));
+
+    expect(await screen.findByText(/总预算不能小于单次超时/)).toBeInTheDocument();
+    expect(rewriteMock).not.toHaveBeenCalled();
+  });
+
   it('显式模型失败时说明它不走降级链', async () => {
     const user = userEvent.setup();
     rewriteMock.mockResolvedValue({
@@ -187,8 +212,12 @@ describe('覆盖生产配置', () => {
     await user.selectOptions(screen.getByLabelText('模型'), 'primary/qwen-plus');
     await user.clear(screen.getByLabelText('temperature'));
     await user.clear(screen.getByLabelText('max tokens'));
+    await user.clear(screen.getByLabelText('单次超时（秒）'));
+    await user.clear(screen.getByLabelText('总预算（秒）'));
     await user.type(screen.getByLabelText('temperature'), '0.3');
     await user.type(screen.getByLabelText('max tokens'), '456');
+    await user.type(screen.getByLabelText('单次超时（秒）'), '90');
+    await user.type(screen.getByLabelText('总预算（秒）'), '150');
     await user.click(screen.getByText('额外参数（JSON）'));
     const extra = screen.getByLabelText('额外参数（JSON）');
     await user.click(extra);
@@ -202,6 +231,8 @@ describe('覆盖生产配置', () => {
         systemPrompt: '你是提示词改写器。',
         temperature: 0.3,
         maxTokens: 456,
+        callTimeoutSec: 90,
+        totalBudgetSec: 150,
         extraParams: {top_p: 0.9},
       }),
     );
@@ -223,6 +254,8 @@ describe('已保存配置的回填与恢复', () => {
         systemPrompt: '生产保存 system',
         temperature: 0.6,
         maxTokens: 999,
+        callTimeoutSec: 70,
+        totalBudgetSec: 100,
         extraParams: {top_p: 0.5},
       },
       customized: true,
@@ -235,13 +268,19 @@ describe('已保存配置的回填与恢复', () => {
     expect(system).toHaveValue('生产保存 system');
     expect(screen.getByLabelText('temperature')).toHaveValue(0.6);
     expect(screen.getByLabelText('max tokens')).toHaveValue(999);
+    expect(screen.getByLabelText('单次超时（秒）')).toHaveValue(70);
+    expect(screen.getByLabelText('总预算（秒）')).toHaveValue(100);
 
     await user.clear(system);
     await user.type(system, '临时改乱的内容');
+    await user.clear(screen.getByLabelText('单次超时（秒）'));
+    await user.type(screen.getByLabelText('单次超时（秒）'), '5');
     await user.click(screen.getByRole('button', {name: /恢复已保存/}));
 
     expect(system).toHaveValue('生产保存 system');
     expect(screen.getByLabelText('temperature')).toHaveValue(0.6);
     expect(screen.getByLabelText('max tokens')).toHaveValue(999);
+    expect(screen.getByLabelText('单次超时（秒）')).toHaveValue(70);
+    expect(screen.getByLabelText('总预算（秒）')).toHaveValue(100);
   });
 });

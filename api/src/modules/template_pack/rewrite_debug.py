@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.config import get_settings
 from core.exceptions import AppError, BadRequest, NotFound
 from core.template_spec import (
     FilledAsset,
@@ -71,6 +72,10 @@ async def debug_options(session: AsyncSession) -> RewriteDebugOptionsOut:
             temperature=current.temperature,
             max_tokens=current.max_tokens,
             extra_params=dict(current.extra_params),
+            call_timeout_sec=current.call_timeout_sec
+            or get_settings().llm_rewrite_call_timeout_sec,
+            total_budget_sec=current.total_budget_sec
+            or get_settings().llm_rewrite_total_budget_sec,
         ),
         customized=state.customized,
     )
@@ -162,6 +167,8 @@ async def run_debug_rewrite(session: AsyncSession, payload: RewriteDebugIn) -> R
             temperature=payload.temperature,
             max_tokens=payload.max_tokens,
             extra_params=dict(payload.extra_params),
+            call_timeout_sec=payload.call_timeout_sec,
+            total_budget_sec=payload.total_budget_sec,
         ),
     )
     base = _base_fields(payload, trace)
@@ -202,6 +209,8 @@ async def save_debug_settings(
         temperature=payload.temperature,
         max_tokens=payload.max_tokens,
         extra_params=payload.extra_params,
+        call_timeout_sec=payload.call_timeout_sec,
+        total_budget_sec=payload.total_budget_sec,
         actor=actor,
     )
     settings = state.settings
@@ -211,6 +220,8 @@ async def save_debug_settings(
         temperature=settings.temperature,
         max_tokens=settings.max_tokens,
         extra_params=dict(settings.extra_params),
+        call_timeout_sec=settings.call_timeout_sec or 0.0,
+        total_budget_sec=settings.total_budget_sec or 0.0,
     )
 
 

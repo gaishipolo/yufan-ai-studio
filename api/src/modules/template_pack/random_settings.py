@@ -11,6 +11,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.config import get_settings
+from core.exceptions import BadRequest
 from core.random_rewrite import RANDOM_REWRITE_META_KEY
 from db.app_meta import get_json, set_json
 from modules.template_pack.randomness import (
@@ -32,9 +34,25 @@ class RandomSettingsState:
     customized: bool
 
 
+def _positive_float(raw: Any, default: float) -> float:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
 def _parse(raw: Any) -> RandomSettingsState:
     if not isinstance(raw, dict):
-        return RandomSettingsState(RandomRewriteSettings(), customized=False)
+        call_timeout = get_settings().llm_rewrite_call_timeout_sec
+        total_budget = max(call_timeout, get_settings().llm_rewrite_total_budget_sec)
+        return RandomSettingsState(
+            RandomRewriteSettings(
+                call_timeout_sec=call_timeout,
+                total_budget_sec=total_budget,
+            ),
+            customized=False,
+        )
     try:
         temperature = float(raw.get("temperature", DEFAULT_TEMPERATURE))
     except (TypeError, ValueError):
@@ -45,6 +63,13 @@ def _parse(raw: Any) -> RandomSettingsState:
     extra = raw.get("extra_params")
     system_prompt = raw.get("system_prompt")
     model = raw.get("model")
+    # 没保存过就用 .env 的全局默认；保存过就以页面为准（改动不必重启）。
+    call_timeout = _positive_float(
+        raw.get("call_timeout_sec"), get_settings().llm_rewrite_call_timeout_sec
+    )
+    total_budget = _positive_float(
+        raw.get("total_budget_sec"), get_settings().llm_rewrite_total_budget_sec
+    )
     return RandomSettingsState(
         RandomRewriteSettings(
             model=model.strip() if isinstance(model, str) and model.strip() else DEFAULT_LLM_MODEL,
@@ -56,6 +81,8 @@ def _parse(raw: Any) -> RandomSettingsState:
             temperature=temperature,
             max_tokens=max_tokens,
             extra_params=dict(extra) if isinstance(extra, dict) else {},
+            call_timeout_sec=call_timeout,
+            total_budget_sec=max(call_timeout, total_budget),
         ),
         customized=True,
     )
@@ -73,14 +100,24 @@ async def save_random_settings(
     temperature: float,
     max_tokens: int | None,
     extra_params: dict[str, Any],
+    call_timeout_sec: float,
+    total_budget_sec: float,
     actor: str,
 ) -> RandomSettingsState:
+    if call_timeout_sec < 1:
+        raise BadRequest("单次超时必须至少 1 秒")
+    if total_budget_sec < 1:
+        raise BadRequest("总预算必须至少 1 秒")
+    if total_budget_sec < call_timeout_sec:
+        raise BadRequest("总预算不能小于单次超时：否则降级链的下一项没有时间可用")
     settings = RandomRewriteSettings(
         model=model.strip() or DEFAULT_LLM_MODEL,
         system_prompt=system_prompt,
         temperature=temperature,
         max_tokens=max_tokens,
         extra_params=dict(extra_params),
+        call_timeout_sec=call_timeout_sec,
+        total_budget_sec=total_budget_sec,
     )
     await set_json(
         session,
@@ -91,6 +128,8 @@ async def save_random_settings(
             "temperature": settings.temperature,
             "max_tokens": settings.max_tokens,
             "extra_params": dict(settings.extra_params),
+            "call_timeout_sec": settings.call_timeout_sec,
+            "total_budget_sec": settings.total_budget_sec,
         },
         actor=actor,
         detail="随机改写配置",

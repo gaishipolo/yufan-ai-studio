@@ -99,6 +99,8 @@ def test_debug_options_lists_templates_and_defaults(client: TestClient) -> None:
         "systemPrompt": data["defaultSystemPrompt"],
         "temperature": 1.0,
         "maxTokens": 8000,
+        "callTimeoutSec": 120.0,
+        "totalBudgetSec": 180.0,
         "extraParams": {},
     }
     item = next(item for item in data["templates"] if item["key"] == draft["key"])
@@ -217,6 +219,24 @@ def test_debug_rewrite_without_rewritable_slots_reports_error(
     assert data["ok"] is False
     assert "没有可随机的槽位" in data["error"]
     assert data["rawOutput"] == ""
+
+
+def test_保存超时时总预算小于单次超时是400(client: TestClient) -> None:
+    saved = client.put(
+        f"{API}/debug/settings",
+        headers=_debug_headers(client),
+        json={
+            "model": "llm/default",
+            "systemPrompt": "x",
+            "temperature": 1,
+            "maxTokens": 800,
+            "callTimeoutSec": 20,
+            "totalBudgetSec": 10,
+            "extraParams": {},
+        },
+    )
+    assert saved.status_code == 400, saved.text
+    assert "总预算不能小于单次超时" in saved.text
 
 
 def test_save_settings_overrides_production_random_config(

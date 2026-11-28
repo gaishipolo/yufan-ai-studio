@@ -35,6 +35,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from core.config import get_settings
 from core.exceptions import AppError, BadRequest, Forbidden, Unauthorized, UpstreamError
 from core.logging import get_logger
 from core.template_spec import (
@@ -55,10 +56,20 @@ from modules.template_pack.slot_text_overrides import (
 
 logger = get_logger(__name__)
 
-#: 单次上游调用超时（秒）。降级链里每个模型都按它算。
-RANDOM_CALL_TIMEOUT_SEC = 20.0
-#: 整次随机改写的总预算（秒）。超过后不再启动下一个模型。
-RANDOM_TOTAL_BUDGET_SEC = 45.0
+
+def _rewrite_budgets(
+    settings: RandomRewriteSettings,
+) -> tuple[float, float]:
+    """本次改写的（单次调用超时, 整次总预算），单位秒。
+
+    页面保存的值优先；没存过才用 `LLM_REWRITE_CALL_TIMEOUT_SEC` /
+    `LLM_REWRITE_TOTAL_BUDGET_SEC` 的全局默认。总预算不小于单次超时，
+    否则降级链的下一项还没开始就没有时间了。
+    """
+    per_call = settings.call_timeout_sec or get_settings().llm_rewrite_call_timeout_sec
+    total = settings.total_budget_sec or get_settings().llm_rewrite_total_budget_sec
+    per_call = max(1.0, per_call)
+    return per_call, max(per_call, total)
 
 #: 可改写原文的总长上限。原文再长，一次请求的输入/输出都会不可控；
 #: 正常模板的槽位文案远低于这个数（提示词执行上限本身只有 2000/7000）。
@@ -127,6 +138,9 @@ class RandomRewriteSettings:
     temperature: float = DEFAULT_TEMPERATURE
     max_tokens: int | None = DEFAULT_MAX_TOKENS
     extra_params: Mapping[str, Any] = field(default_factory=dict)
+    #: 单次上游调用超时 / 整次总预算（秒）。None = 用 `.env` 里的全局默认。
+    call_timeout_sec: float | None = None
+    total_budget_sec: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,6 +433,7 @@ async def _run_rewrite(
 ) -> RewriteTrace:
     """执行一次改写并返回完整轨迹。错误也记录在 trace 里，由调用方决定抛还是展示。"""
     started = time.monotonic()
+    call_timeout, total_budget = _rewrite_budgets(settings)
     normalized: TemplateSpec | None = None
     request: LlmRequest | None = None
     response: LlmResponse | None = None
@@ -434,8 +449,8 @@ async def _run_rewrite(
         try:
             response = await complete(
                 request,
-                timeout_sec=RANDOM_CALL_TIMEOUT_SEC,
-                deadline=started + RANDOM_TOTAL_BUDGET_SEC,
+                timeout_sec=call_timeout,
+                deadline=started + total_budget,
             )
         except (Unauthorized, Forbidden, httpx.HTTPError) as exc:
             raise _translate_upstream_error(exc) from exc
@@ -495,8 +510,6 @@ __all__ = [
     "DEFAULT_SYSTEM_PROMPT",
     "DEFAULT_TEMPERATURE",
     "MAX_REWRITE_SOURCE_CHARS",
-    "RANDOM_CALL_TIMEOUT_SEC",
-    "RANDOM_TOTAL_BUDGET_SEC",
     "RandomRewriteSettings",
     "RewriteTrace",
     "rewritable_slot_keys",

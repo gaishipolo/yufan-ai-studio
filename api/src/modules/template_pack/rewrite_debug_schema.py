@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import Field
 
+from core.config import get_settings
 from core.schema import CamelModel
 from core.template_spec import MAX_PROMPT
 from modules.template_pack.randomness import DEFAULT_MAX_TOKENS
@@ -28,6 +29,9 @@ class RandomRewriteSettingsOut(CamelModel):
     temperature: float
     max_tokens: int | None = None
     extra_params: dict[str, Any] = Field(default_factory=dict)
+    #: 单次上游调用超时 / 整次总预算（秒），页面可改。
+    call_timeout_sec: float
+    total_budget_sec: float
 
 
 class RewriteDebugOptionsOut(CamelModel):
@@ -47,6 +51,17 @@ class RandomRewriteSettingsIn(StrictIn):
     temperature: float = Field(default=1.0, ge=0, le=2)
     max_tokens: int | None = Field(default=DEFAULT_MAX_TOKENS, ge=1, le=32000)
     extra_params: dict[str, Any] = Field(default_factory=dict)
+    #: 单次超时与总预算（秒）；总预算不能小于单次超时（服务层校验）。
+    call_timeout_sec: float = Field(
+        default_factory=lambda: get_settings().llm_rewrite_call_timeout_sec,
+        ge=1,
+        le=3600,
+    )
+    total_budget_sec: float = Field(
+        default_factory=lambda: get_settings().llm_rewrite_total_budget_sec,
+        ge=1,
+        le=3600,
+    )
 
 
 class RewriteDebugIn(StrictIn):
@@ -61,6 +76,17 @@ class RewriteDebugIn(StrictIn):
     max_tokens: int | None = Field(default=DEFAULT_MAX_TOKENS, ge=1, le=32000)
     #: 透传给 LLM 的额外参数（top_p / frequency_penalty ...）。
     extra_params: dict[str, Any] = Field(default_factory=dict)
+    #: 调试时也按页面上的超时跑，才能复现正式编译的失败形态。
+    call_timeout_sec: float = Field(
+        default_factory=lambda: get_settings().llm_rewrite_call_timeout_sec,
+        ge=1,
+        le=3600,
+    )
+    total_budget_sec: float = Field(
+        default_factory=lambda: get_settings().llm_rewrite_total_budget_sec,
+        ge=1,
+        le=3600,
+    )
 
 
 class RewriteDebugUsageOut(CamelModel):

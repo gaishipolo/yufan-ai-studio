@@ -1276,6 +1276,8 @@ export interface RandomRewriteSettingsIn {
   temperature?: number;
   maxTokens?: number | null;
   extraParams?: Record<string, unknown>;
+  callTimeoutSec?: number;
+  totalBudgetSec?: number;
 }
 
 /** RandomRewriteSettingsOut */
@@ -1285,6 +1287,8 @@ export interface RandomRewriteSettingsOut {
   temperature: number;
   maxTokens?: number | null;
   extraParams?: Record<string, unknown>;
+  callTimeoutSec: number;
+  totalBudgetSec: number;
 }
 
 /** 就绪状态。`checks` 说明每一项依赖的结论，status ∈ ok / degraded / down。 */
@@ -1354,6 +1358,8 @@ export interface RewriteDebugIn {
   temperature?: number;
   maxTokens?: number | null;
   extraParams?: Record<string, unknown>;
+  callTimeoutSec?: number;
+  totalBudgetSec?: number;
 }
 
 /** RewriteDebugOptionsOut */

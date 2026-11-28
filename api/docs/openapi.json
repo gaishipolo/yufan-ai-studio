@@ -15697,6 +15697,18 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Extraparams"
+          },
+          "callTimeoutSec": {
+            "type": "number",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Calltimeoutsec"
+          },
+          "totalBudgetSec": {
+            "type": "number",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Totalbudgetsec"
           }
         },
         "additionalProperties": false,
@@ -15735,13 +15747,23 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Extraparams"
+          },
+          "callTimeoutSec": {
+            "type": "number",
+            "title": "Calltimeoutsec"
+          },
+          "totalBudgetSec": {
+            "type": "number",
+            "title": "Totalbudgetsec"
           }
         },
         "type": "object",
         "required": [
           "model",
           "systemPrompt",
-          "temperature"
+          "temperature",
+          "callTimeoutSec",
+          "totalBudgetSec"
         ],
         "title": "RandomRewriteSettingsOut"
       },
@@ -15969,6 +15991,18 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Extraparams"
+          },
+          "callTimeoutSec": {
+            "type": "number",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Calltimeoutsec"
+          },
+          "totalBudgetSec": {
+            "type": "number",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Totalbudgetsec"
           }
         },
         "additionalProperties": false,

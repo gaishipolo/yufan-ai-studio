@@ -38,6 +38,8 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState('1');
   const [maxTokens, setMaxTokens] = useState('8000');
+  const [callTimeout, setCallTimeout] = useState('120');
+  const [totalBudget, setTotalBudget] = useState('180');
   const [extraParams, setExtraParams] = useState('');
   const [localError, setLocalError] = useState('');
   const [saved, setSaved] = useState('');
@@ -63,6 +65,8 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
     setSystemPrompt(current.systemPrompt);
     setTemperature(String(current.temperature));
     setMaxTokens(String(current.maxTokens ?? 8000));
+    setCallTimeout(String(current.callTimeoutSec ?? 120));
+    setTotalBudget(String(current.totalBudgetSec ?? 180));
     setExtraParams(
       current.extraParams && Object.keys(current.extraParams).length
         ? JSON.stringify(current.extraParams, null, 2)
@@ -83,6 +87,8 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
     setSystemPrompt(current.systemPrompt);
     setTemperature(String(current.temperature));
     setMaxTokens(String(current.maxTokens ?? 8000));
+    setCallTimeout(String(current.callTimeoutSec ?? 120));
+    setTotalBudget(String(current.totalBudgetSec ?? 180));
     setExtraParams(
       current.extraParams && Object.keys(current.extraParams).length
         ? JSON.stringify(current.extraParams, null, 2)
@@ -109,6 +115,8 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
       setSystemPrompt(data.systemPrompt);
       setTemperature(String(data.temperature));
       setMaxTokens(String(data.maxTokens ?? 8000));
+      setCallTimeout(String(data.callTimeoutSec ?? 120));
+      setTotalBudget(String(data.totalBudgetSec ?? 180));
       setExtraParams(
         data.extraParams && Object.keys(data.extraParams).length
           ? JSON.stringify(data.extraParams, null, 2)
@@ -147,11 +155,31 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
       setLocalError('max tokens 必须是正整数');
       return null;
     }
+    const call = Number(callTimeout);
+    const total = Number(totalBudget);
+    if (!Number.isFinite(call) || call < 1) {
+      setLocalError('单次超时必须至少 1 秒');
+      return null;
+    }
+    if (!Number.isFinite(total) || total < 1) {
+      setLocalError('总预算必须至少 1 秒');
+      return null;
+    }
+    if (total < call) {
+      setLocalError('总预算不能小于单次超时');
+      return null;
+    }
+    if (call > 3600 || total > 3600) {
+      setLocalError('超时不能超过 3600 秒');
+      return null;
+    }
     return {
       model,
       systemPrompt,
       temperature: temp,
       maxTokens: tokens,
+      callTimeoutSec: call,
+      totalBudgetSec: total,
       extraParams: extra,
     };
   };
@@ -196,7 +224,9 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
               {options.data.customized ? '已自定义' : '默认'} ·{' '}
               {options.data.currentSettings.model} · temperature{' '}
               {options.data.currentSettings.temperature} · max tokens{' '}
-              {options.data.currentSettings.maxTokens ?? 8000}
+              {options.data.currentSettings.maxTokens ?? 8000} · 超时{' '}
+              {options.data.currentSettings.callTimeoutSec ?? 120}s / 预算{' '}
+              {options.data.currentSettings.totalBudgetSec ?? 180}s
             </p>
           )}
         </div>
@@ -216,7 +246,7 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
         </Notice>
       )}
 
-      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <FormField label="模型" htmlFor="llm-debug-model">
           <Select
             id="llm-debug-model"
@@ -258,6 +288,26 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
             placeholder="8000"
             value={maxTokens}
             onChange={event => setMaxTokens(event.target.value)}
+          />
+        </FormField>
+        <FormField label="单次超时（秒）" htmlFor="llm-debug-call-timeout">
+          <TextInput
+            id="llm-debug-call-timeout"
+            type="number"
+            min={1}
+            step={1}
+            value={callTimeout}
+            onChange={event => setCallTimeout(event.target.value)}
+          />
+        </FormField>
+        <FormField label="总预算（秒）" htmlFor="llm-debug-total-budget">
+          <TextInput
+            id="llm-debug-total-budget"
+            type="number"
+            min={1}
+            step={1}
+            value={totalBudget}
+            onChange={event => setTotalBudget(event.target.value)}
           />
         </FormField>
       </div>

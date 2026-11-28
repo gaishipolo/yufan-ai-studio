@@ -423,6 +423,14 @@ class Settings(BaseSettings):
     # 让整个集群显示不健康，但持续增长必须被看到。
     health_dead_job_limit: int = 10
 
+    # ---------- LLM 随机改写 ----------
+    # 单次上游调用的超时（秒）。推理模型的 thinking token 也计入 completion：
+    # 实测同一模板在 qwen 上约 80s / 4800 tokens，短超时会在生成中途掐断并报 502。
+    llm_rewrite_call_timeout_sec: float = 120.0
+    # 整次随机改写的总预算（秒）：超过后不再启动下一个模型。
+    # 必须 ≥ 单次超时，否则降级链的下一项还没开始就没有时间了。
+    llm_rewrite_total_budget_sec: float = 180.0
+
     # ---------- 功能开关 ----------
     # 不引配置中心：一份静态 JSON 足够覆盖「上线前先关掉、出问题立刻关掉」。
     # 业务侧统一调用 `core.flags.is_on("xxx")`，不要在模块里各自读环境变量——

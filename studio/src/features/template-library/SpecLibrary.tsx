@@ -759,6 +759,10 @@ export function SpecLibrary() {
     if (!spec) return;
     setError('');
     setNote('');
+    /* 确认框立刻关：随机档要等模型改写提示词（实测可达一分多钟），
+       把弹窗一直盖在页面上等于让用户对着一个不动的框等。进度在右栏按钮上，
+       失败也已经在右栏和 toast 里说清楚。 */
+    setConfirming(false);
 
     /* 改成文案的格子：把那段话交给后端去替换「未选时文案」。
        只送非空的 —— 空的那格已经算进「还缺」里，按钮点不到这儿；
@@ -790,12 +794,9 @@ export function SpecLibrary() {
         },
       });
     } catch (reason) {
-      /* 失败时也关掉确认框：错误显示在右栏底部，弹窗盖着就看不见 ——
-         留着框等于把错误藏起来。 */
       const message = reason instanceof Error ? reason.message : String(reason);
       setError(message);
-      setConfirming(false);
-      // 失败同样要弹：错误条在右栏底部，正填着表的人未必看得到。
+      // 错误条在右栏底部，正填着表的人未必看得到；提交失败也要弹一下。
       toast(message, 'error');
       return;
     }
@@ -807,7 +808,6 @@ export function SpecLibrary() {
     });
     if (!plan.ok) {
       setError(plan.message);
-      setConfirming(false);
       return;
     }
 
@@ -828,7 +828,6 @@ export function SpecLibrary() {
       setNote(`已提交：${task.title || task.id}`);
       toast('任务已提交，可在任务中心查看进度', 'success');
     }
-    setConfirming(false);
   };
 
   if (published.isLoading) {
@@ -1249,7 +1248,9 @@ export function SpecLibrary() {
               >
                 <Play size={13} />
                 {busy
-                  ? '提交中…'
+                  ? compile.isPending
+                    ? '生成提示词中…'
+                    : '提交中…'
                   : missing.length > 0
                     ? /* 缺的是素材就说素材；有格子是「改成文案但还空着」时
                          去掉这个后缀 —— 写「还缺 1 项素材」会让人去素材里找，

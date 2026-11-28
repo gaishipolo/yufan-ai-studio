@@ -17,7 +17,7 @@ describe('template spec api', () => {
     vi.mocked(api.post).mockResolvedValue({});
   });
 
-  it('compile 单独用 60s 超时，不吃全局 axios 的 20s', async () => {
+  it('compile 单独用 210s 超时，盖住后端 180s 预算', async () => {
     await specApi.compile('demo', {});
 
     expect(api.post).toHaveBeenCalledWith(
@@ -25,6 +25,6 @@ describe('template spec api', () => {
       {},
       {timeout: COMPILE_TIMEOUT_MS},
     );
-    expect(COMPILE_TIMEOUT_MS).toBe(60_000);
+    expect(COMPILE_TIMEOUT_MS).toBe(210_000);
   });
 });

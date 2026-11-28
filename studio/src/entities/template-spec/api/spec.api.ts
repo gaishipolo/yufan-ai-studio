@@ -28,7 +28,9 @@ const REPEATED_ARRAY = { indexes: null } as const;
  * 编译请求的单独超时：随机档会在后端调一次大模型（总预算 45s），
  * 全局 axios 的 20s 会让浏览器先断、后端继续跑完并计费。
  */
-export const COMPILE_TIMEOUT_MS = 60_000;
+// 随机档后端总预算 180s（含一次可能 120s 的推理模型调用）；前端必须留出余量，
+// 否则浏览器先断、后端继续跑完并计费，用户再点一次就是第二次调用。
+export const COMPILE_TIMEOUT_MS = 210_000;
 
 export const specApi = {
   list: (params: {status?: string; keyword?: string; tagIds?: string[]; page?: number; pageSize?: number}) =>

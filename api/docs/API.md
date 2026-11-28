@@ -3875,6 +3875,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number \| null` | 否 |  |
 | `extraParams` | `Record<string, unknown>` | 否 |  |
+| `callTimeoutSec` | `number` | 否 |  |
+| `totalBudgetSec` | `number` | 否 |  |
 
 **响应** `ApiResponse<RewriteDebugOut>`（前端取 `res.data`）
 
@@ -3917,6 +3919,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number \| null` | 否 |  |
 | `extraParams` | `Record<string, unknown>` | 否 |  |
+| `callTimeoutSec` | `number` | 否 |  |
+| `totalBudgetSec` | `number` | 否 |  |
 
 **响应** `ApiResponse<RandomRewriteSettingsOut>`（前端取 `res.data`）
 
@@ -3927,6 +3931,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `temperature` | `number` | 是 |  |
 | `maxTokens` | `number \| null` | 否 |  |
 | `extraParams` | `Record<string, unknown>` | 否 |  |
+| `callTimeoutSec` | `number` | 是 |  |
+| `totalBudgetSec` | `number` | 是 |  |
 
 #### `GET /api/v1/template-specs/debug/templates`
 
@@ -5616,6 +5622,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number \| null` | 否 |  |
 | `extraParams` | `Record<string, unknown>` | 否 |  |
+| `callTimeoutSec` | `number` | 否 |  |
+| `totalBudgetSec` | `number` | 否 |  |
 
 ### `RandomRewriteSettingsOut`
 
@@ -5626,6 +5634,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `temperature` | `number` | 是 |  |
 | `maxTokens` | `number \| null` | 否 |  |
 | `extraParams` | `Record<string, unknown>` | 否 |  |
+| `callTimeoutSec` | `number` | 是 |  |
+| `totalBudgetSec` | `number` | 是 |  |
 
 ### `ReadyOut`
 
@@ -5708,6 +5718,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number \| null` | 否 |  |
 | `extraParams` | `Record<string, unknown>` | 否 |  |
+| `callTimeoutSec` | `number` | 否 |  |
+| `totalBudgetSec` | `number` | 否 |  |
 
 ### `RewriteDebugOptionsOut`
 

@@ -16,6 +16,7 @@ import time
 import httpx
 import pytest
 
+from core.config import get_settings
 from core.exceptions import BadRequest, Forbidden, RateLimited, Unauthorized, UpstreamError
 from core.template_spec import InputSlot, TemplateSpec
 from infra.llm import LlmRequest, LlmResponse, LlmUsage
@@ -170,9 +171,27 @@ async def test_请求带标签_引用清单_长度上限_时限与动态预算()
     # 必填 / 已固定才允许被引用；可选槽位不在清单里
     assert data["allowedRefs"] == ["{{slot:source}}", "{{slot:hero}}"]
 
-    assert timeout_sec == randomness.RANDOM_CALL_TIMEOUT_SEC
+    cfg = get_settings()
+    assert timeout_sec == cfg.llm_rewrite_call_timeout_sec
     assert deadline is not None
-    assert deadline - time.monotonic() <= randomness.RANDOM_TOTAL_BUDGET_SEC
+    assert deadline - time.monotonic() <= cfg.llm_rewrite_total_budget_sec
+
+
+@pytest.mark.asyncio
+async def test_页面保存的超时覆盖全局默认() -> None:
+    """调试台/生产配置里的超时优先于 .env 默认值。"""
+    fake = FakeCompleter(
+        payload=_ok(scene="雨后的街道，{{slot:hero}} 站在霓虹里")
+    )
+    await rewrite_slot_texts(
+        _spec(scene_text="站在{{slot:hero}}旁边，霓虹灯亮着"),
+        settings=RandomRewriteSettings(call_timeout_sec=7.5, total_budget_sec=9.0),
+        complete=fake,
+    )
+    _, timeout_sec, deadline = fake.requests[0]
+    assert timeout_sec == 7.5
+    assert deadline is not None
+    assert deadline - time.monotonic() <= 9.0
 
 
 @pytest.mark.asyncio
