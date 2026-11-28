@@ -373,9 +373,12 @@ cd D:\PythonFile\yufan-ai-studio\api
 ## 质量门禁
 
 ```bash
-cd api    && pytest -q && ruff check src tests && mypy --platform win32 src
-cd studio && npm run verify        # typecheck + lint + test + build
+cd api    && pytest -q && ruff check src tests migrations && mypy --platform win32 src
+cd studio && npm run verify        # typecheck + lint + check:visual + test + build
 ```
+
+> 本地未设置 `S3_LIVE_*` 时，`test_storage_s3_live.py` 会跳过；CI 用 MinIO 真跑。
+> 改存储层时按该测试文件头部的命令起本地 MinIO，再跑一次。
 
 > CI 的 mypy 用 `--platform win32 src`（项目依赖 Win32 API），本地也照这个跑，别用裸 `mypy src`
 > 自证清白。任何接口改动都要重跑 `app export-openapi`（四份一起提交），否则 `pytest`

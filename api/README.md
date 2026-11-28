@@ -93,7 +93,7 @@ Vite 会把 `/api` 代理到 `VITE_API_PROXY_TARGET`（默认 `http://127.0.0.1:
 | `alembic revision --autogenerate -m "xxx"` | 生成迁移（生产用） |
 | `alembic upgrade head` | 执行迁移 |
 | `pytest -q` | 运行测试 |
-| `ruff check src tests --fix` | 静态检查与修复 |
+| `ruff check src tests migrations --fix` | 静态检查与修复（与 CI 同口径） |
 
 ### 对象存储（S3 / MinIO）
 
@@ -517,10 +517,13 @@ sqlite 与 postgres 的时区行为不一致（sqlite 忽略 tzinfo），交给�
 ## 测试
 
 ```bash
-pytest -q          # 全部用例
-ruff check src tests
+pytest -q          # 全部用例（未设 S3_LIVE_* 时跳过实时存储冒烟）
+ruff check src tests migrations
 mypy --platform win32 src    # 与 CI 同口径（项目依赖 Win32 API，裸 mypy src 判据不同）
 ```
+
+> 未设置 `S3_LIVE_*` 时 `test_storage_s3_live.py` 会跳过；CI 用 MinIO 真跑。
+> 改存储层时按该测试文件头部的命令起本地 MinIO，再跑一次。
 
 > Windows 本机跑全量务必每轮换一个新的 `--basetemp=var/pytest-<时间戳>`：
 > 复用旧目录会出成片假错误（临时目录清理被安全守卫拦下）。约 200s，

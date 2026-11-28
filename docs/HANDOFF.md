@@ -12,9 +12,9 @@
 | 项 | 值 |
 |---|---|
 | 仓库 / 分支 | `https://github.com/gaishipolo/yufan-ai-studio` · `main` |
-| HEAD | 本地领先 `origin/main` **4 笔未推送**（`822a4cd` 计费模式进 paramSchema → `bfa03e1` 模板库计费模式 → `e6e2f91` 任务中心不再能创建任务 → `2ed4943` 参数全面由模型 paramSchema 驱动）；**推送前先问用户**。笔数以 `git rev-list --count origin/main..HEAD` 为准，hash 见 `git log --oneline origin/main..HEAD`。另有**未提交的前端视觉重构**（2026-11-16，见 §1）。未跟踪的只有 `var/`、临时脚本（如 `var_fix_fe.py`）、快捷方式 `.lnk`、`vite.config.ts.timestamp-*.mjs` 与用户私有的 `EXCHANGE_TOPICS_2026-11-12.md`，都不该进提交 |
-| CI | 此前连续多轮全绿（含 `bc0940e`）；本轮推送后照 §4 核对。PG 迁移仍在观察期（`continue-on-error`） |
-| 本机门禁 | **前端**（2026-11-16 视觉重构 + 资产库三件事）：`npm run verify` 全绿 —— typecheck 0 / lint 0 / **657 passed（83 文件）** / build ok。**后端**（同轮资产库改造）：`pytest -q` **1369 passed / 12 skipped** / ruff 0 / mypy 248 文件 0；契约四份已重导出 |
+| HEAD | 与 `origin/main` 同步（`git rev-list --count origin/main..HEAD` = 0）；当前 hash 见 `git log -1 --oneline`。工作区干净，未跟踪的只有本地生成目录与临时文件（`var/`、`.qoder/`、`var_fix_fe.py`、快捷方式 `.lnk`、`vite.config.ts.timestamp-*.mjs`、用户私有的 `EXCHANGE_TOPICS_2026-11-12.md`），都不该进提交 |
+| CI | 最近一次推送（移动端视觉回归）后全绿；PG 迁移仍在观察期（`continue-on-error`） |
+| 本机门禁 | **历史基线（2026-11-16）**：**前端** `npm run verify` 全绿 —— typecheck 0 / lint 0 / **657 passed（83 文件）** / build ok；**后端** `pytest -q` **1369 passed / 12 skipped** / ruff 0 / mypy 248 文件 0；契约四份已重导出。最新一轮以 CI 与本地实跑为准 |
 | 规模 | 11 个业务模块 · **95 条路径 / 125 个端点** · **53 个权限码** · **4 份**契约生成物（数字以 `app modules` 与 `api/docs/openapi.json` 为准，别再手抄） |
 | 后端 | `api/.venv/Scripts/app.exe serve --reload` → 8080，前缀 **`/api/v1`**（裸 `/health` 会返回 40400） |
 | 前端 | `cd studio && npm run dev` → 5173，`/api` 已代理到 8080 |
