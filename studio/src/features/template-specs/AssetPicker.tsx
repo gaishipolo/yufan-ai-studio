@@ -168,7 +168,7 @@ export function AssetPicker({
 
   return (
     <Modal open={open} onClose={onClose} title={title ?? TITLES[kind]} width={880}>
-      <div className="flex flex-col gap-3 px-[18px] py-4">
+      <div className="flex flex-col gap-3 px-4.5 py-4">
         {/* 「我的素材 / 案例池」两档。设置展示案例、给槽位挑素材时都出现：
             前者是作者传过的案例第二次挑不到，后者是钉住的那条要随模板公开，
             公开的素材就在案例池里。 */}
@@ -188,7 +188,7 @@ export function AssetPicker({
                 className={cn(
                   'rounded-pill px-3 py-[5px] text-meta transition-all duration-150',
                   pool === value
-                    ? 'bg-panel font-medium text-ink shadow-[0_1px_3px_rgba(21,50,61,.12)]'
+                    ? 'bg-panel font-medium text-ink shadow-thumb'
                     : 'text-ink-mute hover:text-ink-soft',
                 )}
               >

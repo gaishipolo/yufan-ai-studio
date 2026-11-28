@@ -44,7 +44,7 @@ export function CaseDetailDialog({ item, onClose, onReuse }: CaseDetailDialogPro
 
   return (
     <Modal open onClose={onClose} title={item.name} width={560}>
-      <div className="flex flex-col gap-3 px-[18px] py-4">
+      <div className="flex flex-col gap-3 px-4.5 py-4">
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip tone={item.status === 'published' ? 'ok' : 'warn'}>
             {CASE_STATUS_LABELS[item.status] ?? item.status}
@@ -82,7 +82,7 @@ export function CaseDetailDialog({ item, onClose, onReuse }: CaseDetailDialogPro
         {prompt && (
           <div className="rounded-lg border border-line-soft bg-panel-soft px-2.5 py-2">
             <p className="text-micro text-ink-mute">快照里的主提示词</p>
-            <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-meta leading-[1.5] text-ink-soft">
+            <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-meta leading-normal text-ink-soft">
               {prompt}
             </p>
           </div>

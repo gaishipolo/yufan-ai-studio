@@ -34,6 +34,15 @@ import { join, relative, resolve } from 'node:path';
 const root = resolve(process.cwd(), 'src');
 const SCAN_EXT = new Set(['.ts', '.tsx', '.css']);
 const SKIP_DIR = new Set(['node_modules', 'dist', 'coverage']);
+/* 测试文件不定义产品 UI：它们可能故意写出旧类名做断言。 */
+const SKIP_FILE = /\.(?:test|spec)\.[tj]sx?$/;
+
+/* 主题文件与产品固定色板允许出现裸色值：前者定义 token，后者是有意为之的
+   六套封面兜底渐变（未进 token 体系，作为例外登记在这里）。 */
+const RAW_COLOR_ALLOWLIST = new Set([
+  'src/index.css',
+  'src/shared/lib/gradient.ts',
+]);
 
 /* 圆角刻度（与 tailwind.config.js 的 borderRadius 保持一致）：
    2 角标 · 3 按钮 · 4 卡片/面板 · 999(pill) · 9999(full) · 0
@@ -66,6 +75,37 @@ const RULES = [
     /* 值在刻度上就放过 —— 8px 是 rounded-lg、999px 是 pill，都合法 */
     validate: (match) => !RADIUS_SCALE.has(Number(match[1])),
   },
+  {
+    label: '裸十六进制颜色',
+    pattern: /(?:^|[^\w])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\w])/g,
+    hint: '颜色取 tailwind.config.js 的 token；主题文件与封面兜底色板已登记在脚本 allowlist',
+    allowlist: [...RAW_COLOR_ALLOWLIST],
+  },
+  {
+    label: '任意 z-index',
+    pattern: /\bz-\[[^\]]+\]/g,
+    hint: '层级取自 token：z-media / z-overlay / z-drawer / z-popover / z-toast',
+  },
+  {
+    label: '任意字号',
+    pattern: /\btext-\[[^\]]+\]/g,
+    hint: '字号取自刻度：micro / meta / xs / body / lead / title / display / h1 / stat / hero',
+  },
+  {
+    label: '任意阴影',
+    pattern: /\bshadow-\[[^\]]+\]/g,
+    hint: '阴影取自 token：card / float / pop / ring / selected / well / thumb / avatar / badge …',
+  },
+  {
+    label: '任意渐变',
+    pattern: /\bbg-\[(?:linear|radial|conic)-gradient[^\]]*\]/g,
+    hint: '渐变取自 backgroundImage token：cover-shade / login-glow / page-wash …',
+  },
+  {
+    label: '18px 间距又写成任意值',
+    pattern: /(?<![\w-])(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|space-[xy])-\[18px\]/g,
+    hint: '18px 已有 spacing token：写 p-4.5 / px-4.5 / py-4.5 …',
+  },
 ];
 
 const files = [];
@@ -76,6 +116,7 @@ const files = [];
       if (!SKIP_DIR.has(entry)) walk(full);
       continue;
     }
+    if (SKIP_FILE.test(entry)) continue;
     if (SCAN_EXT.has(full.slice(full.lastIndexOf('.')))) files.push(full);
   }
 })(root);
@@ -109,10 +150,10 @@ if (offenders.length > 0) {
     console.error(`  ${item.file}:${item.line}  ${item.label}  ${item.snippet}`);
     console.error(`      → ${item.hint}`);
   }
-  console.error(`\n共 ${offenders.length} 处。圆角必须落在刻度上；内容类徽章必须中性。`);
+  console.error(`\n共 ${offenders.length} 处。视觉取值必须来自 token；颜色、字号、阴影、层级与 18px 间距不允许任意值。`);
   process.exitCode = 1;
 } else {
   console.log(
-    `视觉令牌检查通过（${files.length} 个文件：圆角全部落在刻度上，内容类徽章没有占用强调色）`,
+    `视觉令牌检查通过（${files.length} 个文件：颜色/字号/阴影/层级/18px 间距与圆角均来自 token）`,
   );
 }

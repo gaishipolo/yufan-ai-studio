@@ -74,7 +74,7 @@ export function LibraryBatchShareModal({
 
   return (
     <Modal open onClose={onClose} title={`共享到… · 已选 ${count} 项`} width={520}>
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         <div className="space-y-1.5">
           {options.map((option) => (
             <label

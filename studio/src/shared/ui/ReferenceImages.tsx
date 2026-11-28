@@ -307,7 +307,7 @@ export function ReferenceImages({
             音频没有「大图」可看，给一个能试听的播放器 —— 用 `<img>` 画它只会
             显示裂图，让人以为素材坏了。 */}
         {preview && (
-          <div className="bg-[#0f1a1e] p-3">
+          <div className="bg-stage p-3">
             {kindOf(preview) === 'audio' ? (
               <audio controls src={preview.url} aria-label={preview.name} className="mx-auto w-full max-w-xl">
                 {/* 与 `ArchivedMedia` 同一写法：音频没有字幕可加，空轨道只为满足

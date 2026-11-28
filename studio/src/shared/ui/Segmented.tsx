@@ -29,20 +29,17 @@ export interface SegmentedProps<T extends string = string> {
  * 分段控件：一排互斥的选项，选中的那一格被按下。
  *
  * 与 `Tabs` 的区别：`Tabs` 是**换内容**（页面级），这个是**改同一件事的
- * 做法**（一个开关有三种模式）。选中态沿用仓库里既有的「选中」语言 ——
- * `bg-primary-soft` + `ring-primary-line` + `text-primary-deep`（与 `TagFilter`、
- * `LibraryFlyout` 同一套），而不是实心蓝底：实心蓝是「这里有个主按钮」的意思。
- * 用 `text-primary-deep` 而不是 `text-primary`：后者在 12px 粗体下对比度约
- * 3.9:1，不到 4.5；深一档是 4.6:1。
+ * 做法**（一个开关有三种模式）。选中态用一块纸白滑块：控件是压进纸面的
+ * 凹槽（`bg-panel-soft` + 发丝线），选中项像一张压在槽上的小纸片
+ * （`bg-panel` + `shadow-switch`），与 `Tabs` 的「栏目下划线」区分开。
  *
  * ## 为什么要有那个会滑的块
  *
- * 以前是「每格自己变色」：白底压在 `#f7fbfc` 的槽上，两者差得只剩一点投影，
- * 三格又都是 12px 的字 —— 切过去几乎看不出发生了什么，用户**不知道自己的
- * 点击生效了没有**。只加深描边也好不了多少：那仍然是「两个静止状态之间的
- * 跳变」，没有方向。
+ * 以前是「每格自己改字色」：三级小字之间只差明暗，切过去几乎看不出
+ * 发生了什么，用户**不知道自己的点击生效了没有**。只加深描边也好不了
+ * 多少：那仍然是「两个静止状态之间的跳变」，没有方向。
  *
- * 现在是一块淡蓝滑块在槽里**平移**过去：位移本身就在说「从这一档换到了
+ * 现在是一块纸白滑块在槽里**平移**过去：位移本身就在说「从这一档换到了
  * 那一档」。位移用 200ms（`ease-smooth`）——150ms 看不出在动，300ms 显得拖沓。
  * 系统开了「减少动态效果」时只保留落位、不做过渡。
  *
@@ -100,7 +97,7 @@ export function Segmented<T extends string = string>({
         {thumb ? (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 bottom-0 left-0 rounded-sm bg-panel shadow-[0_1px_2px_rgba(23,21,15,.12)] ring-1 ring-inset ring-line-strong transition-transform duration-200 ease-smooth motion-reduce:transition-none"
+            className="pointer-events-none absolute top-0 bottom-0 left-0 rounded-sm bg-panel shadow-switch ring-1 ring-inset ring-line-strong transition-transform duration-200 ease-smooth motion-reduce:transition-none"
             style={{transform: `translateX(${thumb.left}px)`, width: thumb.width}}
           />
         ) : null}

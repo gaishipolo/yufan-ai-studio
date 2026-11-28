@@ -76,7 +76,7 @@ export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModa
   return (
     <Modal open={Boolean(taskId)} onClose={onClose} title={task?.title ?? '任务详情'} width={780}>
       {isLoading || !task ? (
-        <div className="grid gap-5 p-[18px] md:grid-cols-[250px_minmax(0,1fr)]">
+        <div className="grid gap-5 p-4.5 md:grid-cols-[250px_minmax(0,1fr)]">
           <Skeleton className="aspect-[4/4.8] w-full" />
           <div className="space-y-3">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -85,7 +85,7 @@ export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModa
           </div>
         </div>
       ) : (
-        <div className="grid gap-5 p-[18px] md:grid-cols-[250px_minmax(0,1fr)]">
+        <div className="grid gap-5 p-4.5 md:grid-cols-[250px_minmax(0,1fr)]">
           {/* 成片能播就播：以前这里只放一张封面图，用户点开「预览」看到的是静止画面，
               正文里也没有任何播放入口 —— 等于看不见生成结果。 */}
           {task.status === 'completed' && playingUrl ? (

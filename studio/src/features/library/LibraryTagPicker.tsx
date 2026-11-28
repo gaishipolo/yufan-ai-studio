@@ -120,7 +120,7 @@ export function LibraryTagPicker({
       width={460}
       title={`给「${displayName(asset.name)}」添加标签`}
     >
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         {/* 原来这三句都在说**界面上已经看得见的事**：
             - 「按上级分组列出」→ 分组标题就在每组上方；
             - 「带下级的层级只作分组，不能直接打在素材上」→

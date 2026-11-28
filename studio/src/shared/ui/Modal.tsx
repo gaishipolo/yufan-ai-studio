@@ -86,7 +86,7 @@ export function Modal({ open, onClose, title, children, width = 780, className }
     <div
       role="presentation"
       style={{ zIndex }}
-      className="fixed inset-0 grid place-items-center overflow-auto bg-[rgba(12,24,30,.55)] p-6 backdrop-blur-[3px] animate-fadeIn"
+      className="fixed inset-0 grid place-items-center overflow-auto bg-scrim/[0.55] p-6 backdrop-blur-[3px] animate-fadeIn"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) closeRef.current();
       }}
@@ -107,7 +107,7 @@ export function Modal({ open, onClose, title, children, width = 780, className }
           className,
         )}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line-soft bg-panel px-[18px] py-[15px]">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line-soft bg-panel px-4.5 py-[15px]">
           <div id={titleId} className="font-serif text-lead font-semibold text-ink">
             {title}
           </div>

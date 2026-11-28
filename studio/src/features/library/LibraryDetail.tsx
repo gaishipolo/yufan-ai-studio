@@ -91,11 +91,11 @@ export function LibraryDetail(props: LibraryDetailProps) {
       width={880}
     >
       {query.error ? (
-        <div className="p-[18px]">
+        <div className="p-4.5">
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         </div>
       ) : !asset ? (
-        <div className="space-y-3 p-[18px]">
+        <div className="space-y-3 p-4.5">
           <Skeleton className="h-52 w-full" />
           <Skeleton className="h-4 w-1/2" />
           <Skeleton className="h-4 w-2/3" />
@@ -248,7 +248,7 @@ function DetailBody({
   };
 
   return (
-    <div className="max-h-[76vh] space-y-3 overflow-auto p-[18px]">
+    <div className="max-h-[76vh] space-y-3 overflow-auto p-4.5">
       {/* 1. 媒体区 */}
       <section className="overflow-hidden rounded-card border border-line-soft bg-panel-soft">
         {asset.kind === 'text' ? (

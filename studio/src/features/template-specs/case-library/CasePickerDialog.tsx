@@ -27,7 +27,7 @@ export function CasePickerDialog({ open, onClose, onPick }: CasePickerDialogProp
 
   return (
     <Modal open={open} onClose={onClose} title="从案例库复用" width={640}>
-      <div className="flex flex-col gap-3 px-[18px] py-4">
+      <div className="flex flex-col gap-3 px-4.5 py-4">
         <p className="text-meta leading-[1.6] text-ink-mute">
           选中一份案例后会新建一份模板：案例里的槽位、提示词与模型会原样带过来，
           模板名称与 key 换成新的，你可以接着改。
@@ -56,7 +56,7 @@ export function CasePickerDialog({ open, onClose, onPick }: CasePickerDialogProp
                     {item.category && <Chip>{item.category}</Chip>}
                   </div>
                   {item.description && (
-                    <p className="mt-0.5 line-clamp-2 text-meta leading-[1.5] text-ink-soft">
+                    <p className="mt-0.5 line-clamp-2 text-meta leading-normal text-ink-soft">
                       {item.description}
                     </p>
                   )}

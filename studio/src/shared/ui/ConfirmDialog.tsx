@@ -71,7 +71,7 @@ export function ConfirmDialog({
 
   return (
     <Modal open={open} onClose={onCancel} title={title} width={440}>
-      <div className="flex flex-col gap-3 p-[18px]">
+      <div className="flex flex-col gap-3 p-4.5">
         {description && (
           <p className="text-body leading-relaxed text-ink-soft">{description}</p>
         )}

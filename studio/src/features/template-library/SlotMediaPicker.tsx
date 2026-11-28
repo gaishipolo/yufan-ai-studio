@@ -155,7 +155,7 @@ export function SlotMediaPicker({
 
   return (
     // 槽位是「卡片里的凹槽」：比面板暗一档、带内描边，里面的缩略图才有地方可放。
-    <div className="rounded-xl border border-[rgba(211,224,229,.7)] bg-canvas/45 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,.9)]">
+    <div className="rounded-xl border border-line bg-canvas/45 p-2.5 shadow-well">
       <div className="flex items-baseline gap-1.5">
         <span className="min-w-0 truncate text-xs font-medium text-ink">
           {slot.label || slot.key}

@@ -84,7 +84,7 @@ function PublishCaseForm({
 
   return (
     <Modal open={open} onClose={onClose} title="发布为案例" width={560}>
-      <div className="flex flex-col gap-3 px-[18px] py-4">
+      <div className="flex flex-col gap-3 px-4.5 py-4">
         <Notice tone="info">
           案例是这份模板当前内容的一份快照，发布后其他人可以在案例库里复用它。
           模板本身不受影响，之后改模板不会回写案例。

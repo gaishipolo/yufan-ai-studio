@@ -82,7 +82,7 @@ export function PackHoverPreview({ packId, pointer }: PackHoverPreviewProps) {
 
   return createPortal(
     <div
-      className="pointer-events-none fixed z-[150] rounded-xl border border-line-soft bg-panel p-2 shadow-float animate-fadeIn"
+      className="pointer-events-none fixed z-popover rounded-xl border border-line-soft bg-panel p-2 shadow-float animate-fadeIn"
       style={{ left, top, width: BOX_WIDTH }}
       aria-hidden
     >
@@ -104,7 +104,7 @@ export function PackHoverPreview({ packId, pointer }: PackHoverPreviewProps) {
             {/* 回收站里的成员仍然显示（并标出来）：包里少一张却不说明，
                 用户会以为这个包本来就只有这么多。 */}
             {member.deleted && (
-              <span className="absolute inset-x-0 bottom-0 bg-[rgba(12,24,30,.66)] py-px text-center text-[9px] text-white">
+              <span className="absolute inset-x-0 bottom-0 bg-scrim/[0.66] py-px text-center text-micro text-white">
                 已删除
               </span>
             )}

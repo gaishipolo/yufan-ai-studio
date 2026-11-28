@@ -565,7 +565,7 @@ export const RichPromptEditor = forwardRef<MentionTextareaHandle, RichPromptEdit
       span.setAttribute('contenteditable', 'false');
       span.dataset.token = token;
       span.className = cn(
-        'mx-0.5 inline-flex translate-y-[1px] cursor-default items-center rounded-xs border px-1.5 py-px align-baseline text-[0.95em] font-medium',
+        'mx-0.5 inline-flex translate-y-[1px] cursor-default items-center rounded-xs border px-1.5 py-px align-baseline text-xs font-medium',
         candidate?.all
           ? 'border-quote/30 bg-quote/10 text-quote'
           : 'border-primary-line bg-primary-soft text-primary-deep',

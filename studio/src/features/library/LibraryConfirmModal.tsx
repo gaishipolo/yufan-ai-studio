@@ -41,7 +41,7 @@ export function LibraryConfirmModal({
 
   return (
     <Modal open={open} onClose={onClose} title={title} width={460}>
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         <div className="flex items-start gap-2 rounded-lg bg-panel-soft px-2.5 py-2 text-body leading-relaxed text-ink-soft">
           {danger && <AlertTriangle size={14} className="mt-0.5 shrink-0 text-danger" />}
           <div className="min-w-0">{description}</div>

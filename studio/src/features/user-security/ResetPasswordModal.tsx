@@ -55,7 +55,7 @@ export function ResetPasswordModal({
 
   return (
     <Modal open={open} onClose={onClose} title={`重置密码 · ${user?.username ?? ''}`} width={440}>
-      <form className="space-y-3 px-[18px] py-4" onSubmit={handleSubmit}>
+      <form className="space-y-3 px-4.5 py-4" onSubmit={handleSubmit}>
         {/* 后端 `reset_password` 里 `set_password` 之后紧跟
             `sessions.revoke_all(reason="password_reset")`：重置 = 强制下线所有设备。
             这句话以前写的是"会话不受影响"，正好把这次操作最有价值的安全属性

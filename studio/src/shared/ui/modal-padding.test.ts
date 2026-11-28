@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 /**
  * 弹窗内容必须离边有缝隙。
  *
- * `Modal` 组件只给标题栏加了 `px-[18px]`，`children` 区域本身**没有内边距**
- * —— 全靠每个调用方在自己的首层容器上加 `p-[18px]` / `px-[18px] py-4`。
+ * `Modal` 组件只给标题栏加了 `px-4.5`，`children` 区域本身**没有内边距**
+ * —— 全靠每个调用方在自己的首层容器上加 `p-4.5` / `px-4.5 py-4`。
  * 漏加的表现是表单、候选网格整个贴着弹窗边框（截图里一眼就能看出来丑），
  * 而且逐个组件测试守不住「新写的弹窗」—— 所以这里用源码扫描。
  *
@@ -32,8 +32,8 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** 首层容器上有横向 padding 吗（p-x 或四边 p 都算）。 */
-const HAS_PADDING = /\b(?:p|px)-\[?\d+(?:px)?\]?/;
+/** 首层容器上有横向 padding 吗（p-x 或四边 p 都算；含 4.5 这类小数档位）。 */
+const HAS_PADDING = /\b(?:p|px)-(?:\d+(?:\.\d+)?|\[[^\]]+\])/;
 
 /**
  * `<Modal` 这个标签的结束 `>` 在哪。
@@ -65,7 +65,7 @@ function tagEnd(source: string, start: number): number {
 
 describe('弹窗内容区必须离边', () => {
   it('找标签结束时跳过箭头函数与引号里的 >', () => {
-    const source = '<Modal open onClose={() => setOpen(false)} title="a>b">\n<div className="p-[18px]" />';
+    const source = '<Modal open onClose={() => setOpen(false)} title="a>b">\n<div className="p-4.5" />';
     expect(tagEnd(source, 0)).toBe(source.indexOf('title="a>b"') + 'title="a>b"'.length);
   });
 

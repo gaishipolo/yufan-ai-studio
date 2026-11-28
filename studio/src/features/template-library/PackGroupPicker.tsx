@@ -114,7 +114,7 @@ export function PackGroupPicker({
   ).length;
 
   return (
-    <section className="rounded-xl border border-[rgba(211,224,229,.7)] bg-canvas/45 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,.9)]">
+    <section className="rounded-xl border border-line bg-canvas/45 p-2.5 shadow-well">
       <div className="flex items-baseline gap-1.5">
         <span className="flex items-center gap-1 text-xs font-medium text-ink">
           <Layers size={12} className="text-primary" aria-hidden />
@@ -177,7 +177,7 @@ export function PackGroupPicker({
               className="group relative aspect-square overflow-hidden rounded-lg border border-line-soft transition hover:border-primary-line"
             >
               <CoverImage src={pack.coverUrl ?? undefined} seed={pack.id} className="h-full w-full" />
-              <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 bg-[rgba(12,24,30,.62)] py-px text-[9px] leading-[11px] text-white">
+              <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 bg-scrim/[0.62] py-px text-micro leading-tight text-white">
                 <Layers size={8} />
                 {pack.memberCount ?? 0} 张
               </span>

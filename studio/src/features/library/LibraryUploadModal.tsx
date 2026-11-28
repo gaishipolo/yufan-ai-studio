@@ -177,7 +177,7 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
 
   return (
     <Modal open={open} onClose={close} title="上传到个人库" width={620}>
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         <input
           ref={input}
           type="file"

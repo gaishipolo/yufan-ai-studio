@@ -124,7 +124,7 @@ export function GroupEditorModal({
       title={isEdit ? `编辑小组 · ${group?.name ?? ''}` : '新增分组'}
       width={640}
     >
-      <div className="space-y-3 px-[18px] py-4">
+      <div className="space-y-3 px-4.5 py-4">
         {isEdit && <Tabs items={TABS} value={tab} onChange={setTab} />}
 
         {tab === 'basic' && (

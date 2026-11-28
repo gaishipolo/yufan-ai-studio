@@ -69,6 +69,11 @@ export default {
         'danger-line': '#e3bfb1',
         /* 引用高亮（模板里的 {{slot}} 与 @提及）：暖褐，不跟朱红抢。 */
         quote: '#7a5c3a',
+        /* 透明素材的底衬：比墨冷、比墨深一档的暗场，只用于看图，不用于界面。
+           透明抠图的边缘需要一块中性暗底，压在纸色上会糊成一片。 */
+        stage: '#0f1a1e',
+        /* 封面遮罩：压在图片上的暗场，只通过透明度使用（/50、/62…）。 */
+        scrim: '#0a161c',
       },
       /* 字阶：六级，每级差得开，**不靠尺寸区分意思**。
          以前全仓有 18 个字号（10 / 10.5 / 11 / 11.5 / 12 / 12.5 / 13 / 13.5 /
@@ -99,6 +104,8 @@ export default {
         /* 统计数字：34px，一页只给一个。
            等宽 + tabular-nums，所以它既是视觉焦点，也是一列能竖着扫的数。 */
         stat: ['34px', { lineHeight: '1.05' }],
+        /* 登录页大字报：38px 紧行高，只用于品牌面板，不参与内容层级。 */
+        hero: ['38px', { lineHeight: '1.16' }],
       },
       /* 等宽字：只给**数据**用 —— 时长、画幅、计数、时间码、模型代号。
          视频这条线上的东西大多是可以竖着扫的一列数字，等宽 + tabular-nums
@@ -179,9 +186,44 @@ export default {
         float: '0 4px 12px rgba(23, 21, 15, .08)',
         pop: '0 16px 36px rgba(23, 21, 15, .12)',
         ring: '0 0 0 3px rgba(23, 21, 15, .10)',
+        /* 卡片被勾选：墨色描边替代默认边框，不额外改变布局 */
+        selected: '0 0 0 2px rgba(23, 21, 15, .20)',
+        /* 纸槽内高光：凹槽顶边一道极淡白线，模拟纸被压进去 */
+        well: 'inset 0 1px 0 rgba(255, 255, 255, .9)',
+        /* 控件的小起伏：分段滑块、开关、菜单悬停行 */
+        thumb: '0 1px 3px rgba(21, 50, 61, .12)',
+        'inset-soft': 'inset 0 1px 2px rgba(21, 50, 61, .06)',
+        /* 头像与角标：向上投一点点，避免贴在封面上 */
+        avatar: '0 2px 8px rgba(23, 21, 15, .22)',
+        badge: '0 1px 3px rgba(23, 21, 15, .30)',
+        switch: '0 1px 2px rgba(23, 21, 15, .12)',
+        'ink-soft': '0 1px 2px rgba(21, 50, 61, .28)',
+        after: '0 1px 2px rgba(0, 0, 0, .2)',
+        /* 可选封面：选中时白描边更强；未选中稍弱 */
+        'pick-on': '0 0 0 1.5px rgba(255, 255, 255, .9), 0 1px 5px rgba(9, 20, 26, .28)',
+        'pick-off': '0 0 0 1.5px rgba(255, 255, 255, .85), 0 1px 5px rgba(9, 20, 26, .32)',
       },
       spacing: {
         4.5: '1.125rem',
+      },
+      /* 封面暗角：给压在图片上的角标留可读背景（上轻下重）。 */
+      backgroundImage: {
+        'cover-shade':
+          'linear-gradient(180deg, rgba(8,20,26,.2) 0%, rgba(8,20,26,0) 32%, rgba(8,20,26,.46) 100%)',
+        /* 登录页品牌面板右上角的一点朱红晕，不参与其它页面 */
+        'login-glow':
+          'radial-gradient(circle, rgba(176,57,28,.20), transparent 65%)',
+        /* 启动/恢复会话时的整页底色，同一处渐变两处复用 */
+        'page-wash':
+          'linear-gradient(180deg, #f8f4ea 0%, #ece6d7 100%)',
+      },
+      /* 层级是有语义的：浮在卡片上的控件 < 抽屉 < 悬浮预览 < 通知。 */
+      zIndex: {
+        media: '1',
+        overlay: '2',
+        drawer: '60',
+        popover: '150',
+        toast: '200',
       },
       transitionTimingFunction: {
         smooth: 'cubic-bezier(.22, .61, .36, 1)',

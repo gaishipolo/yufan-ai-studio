@@ -146,7 +146,7 @@ export function LibraryPicker({
 
   return (
     <Modal open={open} onClose={onClose} title={title} width={760}>
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="w-[220px]">
             <SearchInput

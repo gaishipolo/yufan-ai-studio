@@ -23,7 +23,7 @@ export interface UserAvatarProps {
 const TONES = {
   soft: 'bg-primary-soft text-primary-deep',
   muted: 'bg-line-soft text-ink-mute',
-  accent: 'bg-primary text-primary-soft shadow-[0_2px_8px_rgba(23,21,15,.22)]',
+  accent: 'bg-primary text-primary-soft shadow-avatar',
 } as const;
 
 /**

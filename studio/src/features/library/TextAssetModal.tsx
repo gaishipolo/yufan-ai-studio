@@ -155,7 +155,7 @@ export function TextAssetModal({
       title={isEdit ? `编辑文本 · ${assetName ?? ''}` : '新建文本资产'}
       width={620}
     >
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         {isEdit ? (
           <div className="flex items-center gap-2 text-xs text-ink-mute">
             <FileText size={14} />

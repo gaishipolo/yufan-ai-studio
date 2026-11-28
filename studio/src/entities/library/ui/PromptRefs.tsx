@@ -157,7 +157,7 @@ function Token({
 /** 没解析出来的占位符：原样显示，但视觉上明显是「未替换」。 */
 function Raw({ expression }: { expression: string }) {
   return (
-    <code className="rounded bg-panel-soft px-1 text-[0.92em] text-ink-mute">{`{{${expression}}}`}</code>
+    <code className="rounded bg-panel-soft px-1 text-xs text-ink-mute">{`{{${expression}}}`}</code>
   );
 }
 
@@ -165,7 +165,7 @@ function Raw({ expression }: { expression: string }) {
 function PickInline({ label, onPick }: { label: string; onPick?: () => void }) {
   if (!onPick) {
     return (
-      <span className="mx-0.5 inline-flex items-center rounded border border-dashed border-line-strong px-1.5 text-[0.92em] text-ink-mute">
+      <span className="mx-0.5 inline-flex items-center rounded border border-dashed border-line-strong px-1.5 text-xs text-ink-mute">
         {label}
       </span>
     );
@@ -174,7 +174,7 @@ function PickInline({ label, onPick }: { label: string; onPick?: () => void }) {
     <button
       type="button"
       onClick={onPick}
-      className="mx-0.5 inline-flex items-center rounded border border-dashed border-primary-line bg-primary-soft px-1.5 text-[0.92em] text-primary transition-colors hover:border-primary hover:bg-primary/10"
+      className="mx-0.5 inline-flex items-center rounded border border-dashed border-primary-line bg-primary-soft px-1.5 text-xs text-primary transition-colors hover:border-primary hover:bg-primary/10"
     >
       {label}
     </button>
@@ -187,7 +187,7 @@ function InlineText({ assetId }: { assetId: string }) {
   const content = text.data?.content?.trim();
   if (!content) {
     return (
-      <span className="mx-0.5 inline-flex items-center rounded bg-panel-soft px-1 text-[0.92em] text-ink-mute">
+      <span className="mx-0.5 inline-flex items-center rounded bg-panel-soft px-1 text-xs text-ink-mute">
         {text.isPending ? '读取文案…' : '文案不可用'}
       </span>
     );
@@ -235,7 +235,7 @@ function AssetLightbox({
   if (!target) return null;
   return (
     <Modal open onClose={onClose} title="素材预览" width={760}>
-      <div className="p-[18px]">
+      <div className="p-4.5">
         <AssetStage assetId={target.assetId} big />
       </div>
     </Modal>

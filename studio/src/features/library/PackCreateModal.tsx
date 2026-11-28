@@ -149,7 +149,7 @@ export function PackCreateModal({
   return (
     <>
       <Modal open={open} onClose={onClose} title={editing ? '编辑封装' : '新建封装'} width={560}>
-        <div className="space-y-3 p-[18px]">
+        <div className="space-y-3 p-4.5">
           <label className="block space-y-1">
             <span className="text-meta text-ink-soft">封装名称</span>
             <input
@@ -198,7 +198,7 @@ export function PackCreateModal({
                       title="移出这一批"
                       className={cn(
                         'absolute right-1 top-1 grid size-[18px] place-items-center rounded-full',
-                        'bg-[rgba(12,24,30,.62)] text-white transition-colors hover:bg-danger-deep',
+                        'bg-scrim/[0.62] text-white transition-colors hover:bg-danger-deep',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
                       )}
                     >

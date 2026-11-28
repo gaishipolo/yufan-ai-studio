@@ -76,7 +76,7 @@ export function ProfileModal({ open, onClose }: { open: boolean; onClose: () => 
 
   return (
     <Modal open={open} onClose={onClose} title="个人资料" width={440}>
-      <form className="space-y-3 px-[18px] py-4" onSubmit={handleSubmit}>
+      <form className="space-y-3 px-4.5 py-4" onSubmit={handleSubmit}>
         {/* 「登录名不可修改」挪进 `title`：输入框已经是禁用态，
             看得见；「不可修改」是原因，悬浮才需要看。 */}
         <FormField label="用户名" htmlFor="profile-username">

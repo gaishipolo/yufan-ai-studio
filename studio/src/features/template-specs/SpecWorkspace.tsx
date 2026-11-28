@@ -1131,7 +1131,7 @@ export function SpecWorkspace() {
           {/* 分段控件：外圈是一层凹槽（软底 + 内描边），选中项是"浮起来的白片"。
               以前是两颗胶囊共享一个圆角边框，选中只换字色 —— 在一排白卡上面几乎看不出
               当前在哪一档。 */}
-          <div className="inline-flex items-center gap-0.5 rounded-xl bg-canvas/90 p-0.5 shadow-[inset_0_1px_2px_rgba(21,50,61,.06)] ring-1 ring-inset ring-line-strong">
+          <div className="inline-flex items-center gap-0.5 rounded-xl bg-canvas/90 p-0.5 shadow-inset-soft ring-1 ring-inset ring-line-strong">
             {viewTabs.map(tab => (
               <button
                 key={tab.value}
@@ -1143,7 +1143,7 @@ export function SpecWorkspace() {
                 className={cn(
                   'rounded-pill px-3 py-[5px] text-meta transition-all duration-150',
                   view === tab.value
-                    ? 'bg-panel font-medium text-ink shadow-[0_1px_3px_rgba(21,50,61,.12)]'
+                    ? 'bg-panel font-medium text-ink shadow-thumb'
                     : 'text-ink-mute hover:text-ink-soft',
                 )}
               >
@@ -1804,7 +1804,7 @@ export function SpecWorkspace() {
         title="把这条素材设为案例"
         width={460}
       >
-        <div className="flex flex-col gap-3 px-[18px] py-4">
+        <div className="flex flex-col gap-3 px-4.5 py-4">
           {/* 先把它要动的是哪一条摆出来：文件名一长，混在正文里就看不见了。
               平时素材列表里也是这么一条一行，形状认得出来。 */}
           <div className="flex items-center gap-2 rounded-lg border border-line-soft bg-panel-soft px-2.5 py-2">
@@ -1863,7 +1863,7 @@ export function SpecWorkspace() {
         title="还有未保存的修改"
         width={440}
       >
-        <div className="flex flex-col gap-3 px-[18px] py-4">
+        <div className="flex flex-col gap-3 px-4.5 py-4">
           <p className="text-body leading-relaxed text-ink-soft">
             这些修改只存在当前页面，离开就没了。
           </p>
@@ -1950,7 +1950,7 @@ function DropLine({at, scope = 'row'}: {at: 'before' | 'after'; scope?: 'row' | 
       data-drop-scope={scope}
       className={cn(
         'pointer-events-none absolute inset-x-0 z-10 h-[3px] rounded-full bg-primary',
-        'shadow-[0_0_0_3px_rgba(43,124,255,.16)]',
+        'shadow-ring',
         at === 'before' ? '-top-[5px]' : '-bottom-[5px]',
       )}
     />
@@ -1962,7 +1962,7 @@ function DemoCase({assetId, onClear}: {assetId: string | null; onClear: () => vo
   const detail = useLibraryDetail(assetId);
   if (!assetId) {
     return (
-      <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-xl border border-[rgba(211,224,229,.7)] bg-canvas/40 shadow-[inset_0_1px_0_rgba(255,255,255,.9)]">
+      <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-xl border border-line bg-canvas/40 shadow-well">
         <span className="grid size-9 place-items-center rounded-full bg-panel text-ink-mute ring-1 ring-inset ring-line-soft">
           <ImageOff size={15} />
         </span>

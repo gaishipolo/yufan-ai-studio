@@ -144,7 +144,7 @@ function TemplateCard({
         // 一排白卡里几乎看不出来（尤其是缩略图把边压满的时候）。
         'group flex flex-col items-stretch rounded-2xl border bg-panel p-1.5 text-left transition-all duration-200',
         selected
-          ? 'border-primary bg-primary-soft/20 shadow-[0_14px_30px_-10px_rgba(43,124,255,.75)] ring-2 ring-primary/45'
+          ? 'border-primary bg-primary-soft/20 shadow-pop ring-2 ring-primary/45'
           : 'border-line-soft hover:border-line-strong',
       )}
     >
@@ -177,7 +177,7 @@ function TemplateCard({
                 <span
                   key={`${label}-${index}`}
                   title={label}
-                  className="inline-flex max-w-full items-center rounded-pill border border-line-soft bg-panel-soft px-1.5 py-px text-xs leading-[15px] text-ink-soft"
+                  className="inline-flex max-w-full items-center rounded-pill border border-line-soft bg-panel-soft px-1.5 py-px text-xs leading-tight text-ink-soft"
                 >
                   <span className="max-w-[110px] truncate">{label}</span>
                 </span>
@@ -873,7 +873,7 @@ export function SpecLibrary() {
             偏移 54px 是顶栏高度（那条 `sticky top-0` 的 header 在最上层，不躲开会被盖住）；
             底部用渐变淡出而不是一条硬线 —— 内容从工具栏底下"化"进去，
             看起来是浮在上层，而不是被一刀切开。 */}
-        <div className="sticky top-[59px] z-10 -mx-1 flex items-center gap-2.5 bg-[linear-gradient(180deg,#fff_0%,#fff_72%,rgba(255,255,255,0))] px-1 pb-3 pt-2">
+        <div className="sticky top-[59px] z-10 -mx-1 flex items-center gap-2.5 bg-gradient-to-b from-panel from-0% via-panel via-[72%] to-panel/0 px-1 pb-3 pt-2">
           <SearchInput
             value={keyword}
             onChange={event => setKeyword(event.target.value)}
@@ -895,7 +895,7 @@ export function SpecLibrary() {
         {/* 网格放在一层很淡的"托盘"上：卡片本身是白的，如果页面也是白的，
             就只能靠 1px 描边区分，看一眼全是线。给托盘一点底色，卡片立刻浮起来
             —— 比给每张卡加更重的阴影更省、也更不会脏。 */}
-        <div className="rounded-2xl bg-canvas/40 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,.9)] ring-1 ring-inset ring-[rgba(211,224,229,.45)]">
+        <div className="rounded-2xl bg-canvas/40 p-2.5 shadow-well ring-1 ring-inset ring-line">
           {items.length === 0 ? (
             <EmptyState
               title="没有符合筛选条件的模板"

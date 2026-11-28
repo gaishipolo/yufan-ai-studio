@@ -57,7 +57,7 @@ export default function ShotsPage() {
                     className="aspect-video w-full"
                     imgClassName="transition-transform duration-300 group-hover:scale-[1.03]"
                   />
-                  <span className="absolute right-[7px] top-[7px] rounded-pill bg-[rgba(10,22,28,.55)] px-1.5 py-px text-micro text-white backdrop-blur-[4px]">
+                  <span className="absolute right-[7px] top-[7px] rounded-pill bg-scrim/[0.55] px-1.5 py-px text-micro text-white backdrop-blur-[4px]">
                     {formatDuration(shot.durationSec)}
                   </span>
                 </div>

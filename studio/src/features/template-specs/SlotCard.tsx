@@ -124,7 +124,7 @@ export function SlotCard({
           title="拖动调整顺序（顺序即编号）"
         >
           <GripVertical size={13} />
-          <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-primary text-micro font-semibold text-white shadow-[0_1px_3px_rgba(23,21,15,.30)]">
+          <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-primary text-micro font-semibold text-white shadow-badge">
             {index + 1}
           </span>
         </span>
@@ -188,7 +188,7 @@ export function SlotCard({
                 className={cn(
                   'rounded-lg px-2 py-[3px] text-micro transition-all',
                   active
-                    ? 'bg-ink font-medium text-white shadow-[0_1px_2px_rgba(21,50,61,.28)]'
+                    ? 'bg-ink font-medium text-white shadow-ink-soft'
                     : 'text-ink-mute hover:text-ink-soft',
                 )}
               >

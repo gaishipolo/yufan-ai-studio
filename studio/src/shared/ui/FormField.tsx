@@ -75,7 +75,7 @@ export function FormField({
       </div>
       {children}
       {error && (
-        <p className="text-meta leading-[1.5] text-danger" role="alert">
+        <p className="text-meta leading-normal text-danger" role="alert">
           {error}
         </p>
       )}

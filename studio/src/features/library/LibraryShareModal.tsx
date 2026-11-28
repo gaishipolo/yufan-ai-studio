@@ -132,7 +132,7 @@ export function LibraryShareModal({
 
   return (
     <Modal open onClose={onClose} title={`${title} · ${displayName(asset.name)}`} width={520}>
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         <div className="space-y-1.5">
           {options.length ? (
             options.map((option) => (

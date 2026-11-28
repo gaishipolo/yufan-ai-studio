@@ -141,7 +141,7 @@ export function LibraryCard({
                `pt-7` 让开左上角 20px 的勾选框、`right-1.5 top-1.5` 的类型徽标，
                否则首行开头会被勾选框压掉、行尾会被徽标吃掉（真机截图踩过）。 */
             <div className="relative flex aspect-[4/3] flex-col overflow-hidden bg-panel-soft px-2.5 pb-2.5 pt-7">
-              <pre className="line-clamp-5 whitespace-pre-wrap break-words font-sans text-xs leading-[18px] text-ink-soft">
+              <pre className="line-clamp-5 whitespace-pre-wrap break-words font-sans text-xs text-ink-soft">
                 {asset.textExcerpt?.trim() || '（空文本）'}
               </pre>
               <span className="absolute right-1.5 top-1.5 rounded-pill border border-line-soft bg-panel px-1.5 py-px text-micro text-ink-mute">
@@ -169,12 +169,12 @@ export function LibraryCard({
             /* 文字卡是白底，那层深色渐变压上去只剩一条黑带、还会盖住摘要末行；
                右上角已经有「文本」徽标，其余信息不再重复。只有回收站的天数要留。 */
             view === 'trash' && days != null ? (
-              <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-[rgba(12,24,30,.62)] px-1 text-xs text-white/90">
+              <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-scrim/[0.62] px-1 text-xs text-white/90">
                 {expired ? '已过期' : `剩余 ${days} 天`}
               </span>
             ) : null
           ) : (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 bg-gradient-to-t from-[rgba(12,24,30,.62)] via-[rgba(12,24,30,.28)] to-transparent px-2 pb-1.5 pt-7">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 bg-gradient-to-t from-scrim/[0.62] via-scrim/[0.28] to-transparent px-2 pb-1.5 pt-7">
               <span className="inline-flex items-center gap-1 text-xs font-medium text-white/95">
                 <Icon size={11} />
                 {KIND_LABEL[asset.kind]}
@@ -199,8 +199,8 @@ export function LibraryCard({
             'absolute left-1.5 top-1.5 grid size-[20px] cursor-pointer place-items-center rounded-md border transition',
             'focus-within:ring-2 focus-within:ring-primary/40',
             selected
-              ? 'border-2 border-primary bg-primary text-white shadow-[0_0_0_1.5px_rgba(255,255,255,.9),0_1px_5px_rgba(9,20,26,.28)]'
-              : 'border-2 border-[rgba(12,24,30,.55)] bg-white/95 text-transparent shadow-[0_0_0_1.5px_rgba(255,255,255,.85),0_1px_5px_rgba(9,20,26,.32)] hover:border-[rgba(12,24,30,.72)] hover:bg-white',
+              ? 'border-2 border-primary bg-primary text-white shadow-pick-on'
+              : 'border-2 border-scrim/[0.55] bg-white/95 text-transparent shadow-pick-off hover:border-scrim/[0.72] hover:bg-white',
           )}
           aria-label={`选择 ${title}`}
         >
@@ -247,7 +247,7 @@ export function LibraryCard({
             {tags.map((tag) => (
               <span
                 key={tag.id}
-                className="inline-flex max-w-full items-center gap-0.5 rounded-pill border border-line-soft bg-panel-soft px-1.5 py-px text-xs leading-[15px] text-ink-soft"
+                className="inline-flex max-w-full items-center gap-0.5 rounded-pill border border-line-soft bg-panel-soft px-1.5 py-px text-xs leading-tight text-ink-soft"
               >
                 <span className="max-w-[110px] truncate" title={tagLabel(tag)}>
                   {tagLabel(tag)}

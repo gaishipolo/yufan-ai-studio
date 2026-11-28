@@ -81,7 +81,7 @@ export function RoleFormModal({
 
   return (
     <Modal open={open} onClose={onClose} title={isEdit ? `编辑角色 · ${role?.name ?? ''}` : '新建角色'} width={460}>
-      <form className="space-y-3 px-[18px] py-4" onSubmit={handleSubmit}>
+      <form className="space-y-3 px-4.5 py-4" onSubmit={handleSubmit}>
         {/* 编辑态：输入框禁用（原因进 `title`）。
             新建态：例子进 `placeholder`，`hint` 只留规则本身 ——
             「如 content_editor」不是约束，是示范，放在输入框里更顺手。 */}

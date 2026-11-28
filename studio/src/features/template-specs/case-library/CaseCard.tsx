@@ -72,7 +72,7 @@ export function CaseCard({
       </div>
 
       {item.description && (
-        <p className="line-clamp-2 text-meta leading-[1.5] text-ink-soft">{item.description}</p>
+        <p className="line-clamp-2 text-meta leading-normal text-ink-soft">{item.description}</p>
       )}
 
       {/* 关联模板：案例是这份模板的快照。源模板被删了也不影响复用（案例自带

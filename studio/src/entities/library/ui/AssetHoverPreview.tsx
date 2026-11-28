@@ -145,7 +145,7 @@ export function AssetHoverPreview({
   return createPortal(
     <div
       /* `pointer-events-none`：浮层绝不接管点击，点一下仍然是选中。 */
-      className="pointer-events-none fixed z-[150] rounded-xl border border-line-soft bg-panel shadow-float animate-fadeIn"
+      className="pointer-events-none fixed z-popover rounded-xl border border-line-soft bg-panel shadow-float animate-fadeIn"
       style={{ left, top, width: boxWidth }}
       aria-hidden
     >

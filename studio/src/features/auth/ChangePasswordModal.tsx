@@ -73,7 +73,7 @@ export function ChangePasswordModal({ open, onClose }: { open: boolean; onClose:
 
   return (
     <Modal open={open} onClose={onClose} title="修改密码" width={440}>
-      <form className="space-y-3 px-[18px] py-4" onSubmit={handleSubmit}>
+      <form className="space-y-3 px-4.5 py-4" onSubmit={handleSubmit}>
         {/* 这条以前一个字都没提：后端改密后会 `revoke_all(reason="password_change")`，
             也就是说**改完就得重新登录**。用户不知道这一点，提交后要么被弹回登录页
             一脸茫然，要么以为自己被踢了。后果必须提前讲。 */}

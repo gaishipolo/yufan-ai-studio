@@ -30,7 +30,7 @@ export function LibraryDownloadsModal({ open, onClose }: LibraryDownloadsModalPr
 
   return (
     <Modal open={open} onClose={onClose} title="打包下载" width={560}>
-      <div className="space-y-2 p-[18px]">
+      <div className="space-y-2 p-4.5">
         {!jobs.length ? (
           /* 空态只说「还没有打包任务」——「在列表里勾选若干资产后点『打包下载』」
              是**跨界面指引**（这个弹窗是从页头按钮打开的，勾选在另一屏），

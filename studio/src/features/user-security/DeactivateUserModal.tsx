@@ -38,7 +38,7 @@ export function DeactivateUserModal({
 
   return (
     <Modal open={open} onClose={onClose} title="停用用户" width={440}>
-      <div className="space-y-3 px-[18px] py-4">
+      <div className="space-y-3 px-4.5 py-4">
         <p className="text-xs leading-[1.7] text-ink-soft">
           确定停用
           <span className="mx-1 font-semibold text-ink">{user?.username}</span>

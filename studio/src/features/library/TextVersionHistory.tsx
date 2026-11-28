@@ -85,7 +85,7 @@ export function TextVersionHistory({
 
   return (
     <Modal open={open} onClose={onClose} title={`版本历史 · ${assetName ?? ''}`} width={720}>
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         <p className="rounded-lg border border-line-soft bg-panel-soft px-2.5 py-1.5 text-xs leading-relaxed text-ink-soft">
           恢复会把所选版本的正文<strong className="font-semibold">写成新的一版</strong>，
           不改动、也不删除任何历史版本；恢复后列表最上面会多一条最新版本。

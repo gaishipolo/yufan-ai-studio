@@ -187,7 +187,7 @@ export function UserFormModal({
       title={isEdit ? `编辑用户 · ${user?.username ?? ''}` : '新建用户'}
       width={520}
     >
-      <form className="space-y-3 px-[18px] py-4" onSubmit={handleSubmit}>
+      <form className="space-y-3 px-4.5 py-4" onSubmit={handleSubmit}>
         {/* 身份归属放在最上面：角色的多选浮层向下展开时下方有足够空间，
             不会像放在底部那样被 Modal 的滚动容器裁切、也盖不到「取消 / 创建」按钮。 */}
         {!isEdit && (

@@ -78,7 +78,7 @@ export function ShareRequestsModal({ open, onClose }: ShareRequestsModalProps) {
 
   return (
     <Modal open={open} onClose={onClose} title="共享与撤销申请" width={640}>
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         <Tabs
           items={[
             { value: 'pending', label: '待我审核', count: pending.data?.length },

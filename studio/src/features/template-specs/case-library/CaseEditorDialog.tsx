@@ -35,7 +35,7 @@ function CaseEditorForm({ item, onClose, onSave }: CaseEditorDialogProps) {
 
   return (
     <Modal open={item !== null} onClose={onClose} title="编辑案例" width={520}>
-      <div className="flex flex-col gap-3 px-[18px] py-4">
+      <div className="flex flex-col gap-3 px-4.5 py-4">
         <Notice tone="info">
           案例是关联模板的一份快照。这里改的只是案例自己的名称、描述与分类，
           不会改动模板；要改模板内容请回「模板封装」里改。

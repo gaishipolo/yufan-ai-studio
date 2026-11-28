@@ -244,7 +244,7 @@ export function PermissionPicker({
               /* 两行封顶：有的说明写了三行，整列行高就参差不齐，
                  扫读时找不到下一项在哪。完整说明留在 title 里。 */
               <span
-                className="mt-0.5 block text-meta leading-[1.5] text-ink-mute line-clamp-2"
+                className="mt-0.5 block text-meta leading-normal text-ink-mute line-clamp-2"
                 title={item.description}
               >
                 {item.description}

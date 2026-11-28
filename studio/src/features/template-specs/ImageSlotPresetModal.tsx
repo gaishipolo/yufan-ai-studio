@@ -59,7 +59,7 @@ export function ImageSlotPresetModal({ open, onClose }: { open: boolean; onClose
 
   return (
     <Modal open={open} onClose={onClose} title="图片插槽配置" width={620}>
-      <div className="space-y-3 px-[18px] py-4">
+      <div className="space-y-3 px-4.5 py-4">
         <p className="text-body text-ink-soft">
           配置「加槽位 → 图片」下的二级选项。名称会同时作为菜单项和槽位名；
           选择素材时文案里的「插引用」表示这次选中的那张图。

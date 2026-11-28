@@ -136,7 +136,7 @@ export function TagManagerDialog({
 
   return (
     <Modal open onClose={onClose} width={580} title={title}>
-      <div className="space-y-3 p-[18px]">
+      <div className="space-y-3 p-4.5">
         <div className="max-h-[360px] space-y-1 overflow-auto rounded-lg border border-line-soft bg-panel-soft/40 p-2">
           {ordered.length === 0 && (
             <p className="px-1 py-6 text-center text-body text-ink-mute">还没有标签</p>

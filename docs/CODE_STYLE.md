@@ -538,6 +538,20 @@ tailwind-merge 只认识 Tailwind 默认字号名，把 `text-body` 这种自定
 改了源文件触发重建 → 配置顺带被重读（所以「有时候好像热更新了」）。
 查证：`curl localhost:5173/src/index.css | Select-String "text-h1"`，查不到就是没重载。
 
+**语义 token 清单（2026-11-28 设计债清理后）**：
+
+| 类别 | token | 用途 |
+|---|---|---|
+| 遮罩/底衬 | `scrim`（按透明度用）、`stage` | 封面暗角与角标底；透明素材看图底 |
+| 背景 | `bg-cover-shade`、`bg-login-glow`、`bg-page-wash` | 封面暗角、登录品牌光晕、启动页底色 |
+| 阴影 | `selected` / `well` / `thumb` / `inset-soft` / `avatar` / `badge` / `switch` / `ink-soft` / `after` / `pick-on` / `pick-off` | 选中环、纸槽、滑块、头像、角标、可选封面 |
+| 层级 | `z-media`(1) / `z-overlay`(2) / `z-drawer`(60) / `z-popover`(150) / `z-toast`(200) | 叠放顺序，不允许 `z-[N]` |
+| 字号 | `hero`（38px，仅登录页） | 不参与内容层级 |
+
+`npm run check:visual` 会拒绝：裸十六进制颜色、任意字号、任意阴影、任意渐变、
+任意 z-index、18px 写成任意间距。主题文件与封面兜底色板在脚本 allowlist 里，
+新增例外必须登记，而不是顺手写回裸值。
+
 **长跑的 dev server 还会攒出陈旧模块**：同一个文件被反复改写后，Vite 的
 transform 缓存可能不失效，浏览器拿到旧模块 —— 症状是「页面报
 `does not provide an export named 'X'`」或「类名不生效（按钮成了隐形）」。

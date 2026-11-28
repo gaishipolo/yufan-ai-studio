@@ -35,7 +35,7 @@ const TONE_META: Record<
   ToastTone,
   {className: string; Icon: typeof Info; label: string}
 > = {
-  info: {className: 'bg-[#17150f] text-white', Icon: Info, label: '提示'},
+  info: {className: 'bg-ink text-white', Icon: Info, label: '提示'},
   success: {className: 'bg-ok-deep text-white', Icon: CheckCircle2, label: '成功'},
   warning: {className: 'bg-warn-deep text-white', Icon: AlertTriangle, label: '警告'},
   error: {className: 'bg-danger text-white', Icon: XCircle, label: '错误'},
@@ -51,7 +51,7 @@ export function Toaster() {
     <div
       /* `pointer-events-none`：浮层不能挡住底下的操作 —— 提示是「顺带告诉
          一下」，不是「拦住你」。提示本身再单独开回来。 */
-      className="pointer-events-none fixed left-1/2 top-3 z-[200] flex w-[min(92vw,560px)] -translate-x-1/2 flex-col gap-2 sm:top-3.5"
+      className="pointer-events-none fixed left-1/2 top-3 z-toast flex w-[min(92vw,560px)] -translate-x-1/2 flex-col gap-2 sm:top-3.5"
     >
       {items.slice(-MAX_VISIBLE).map((item) => {
         const {className, Icon, label} = TONE_META[item.tone];
@@ -80,7 +80,7 @@ export function Toaster() {
                   dismiss(item.id);
                   item.action?.onClick();
                 }}
-                className="shrink-0 rounded-xs bg-white/15 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors hover:bg-white/25"
+                className="shrink-0 rounded-xs bg-white/15 px-2 py-0.5 text-meta font-medium whitespace-nowrap transition-colors hover:bg-white/25"
               >
                 {item.action.label}
               </button>

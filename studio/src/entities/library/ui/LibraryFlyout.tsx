@@ -269,7 +269,7 @@ export function LibraryFlyout({
     <aside
       aria-label="素材库"
       className={cn(
-        'fixed right-3 top-[84px] bottom-3 z-[60] flex w-[318px] max-w-[calc(100vw-24px)] flex-col overflow-hidden',
+        'fixed right-3 top-[84px] bottom-3 z-drawer flex w-[318px] max-w-[calc(100vw-24px)] flex-col overflow-hidden',
         'rounded-card border border-line-soft bg-panel shadow-pop animate-popIn',
       )}
     >

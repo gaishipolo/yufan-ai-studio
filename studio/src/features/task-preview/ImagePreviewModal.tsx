@@ -65,7 +65,7 @@ export function ImagePreviewModal({ item, onClose }: ImagePreviewModalProps) {
   return (
     <Modal open={Boolean(item)} onClose={onClose} title={image?.title ?? '生图详情'} width={780}>
       {item && image && (
-        <div className="grid gap-5 p-[18px] md:grid-cols-[280px_minmax(0,1fr)]">
+        <div className="grid gap-5 p-4.5 md:grid-cols-[280px_minmax(0,1fr)]">
           <CoverImage
             src={outputUrl || image.coverUrl || ''}
             seed={item.id}

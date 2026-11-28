@@ -75,7 +75,7 @@ export function RolePermissionsModal({
       title={isSuperuser ? `角色权限 · ${role?.name ?? ''}` : `编辑角色权限 · ${role?.name ?? ''}`}
       width={1000}
     >
-      <div className="space-y-3 px-[18px] py-4">
+      <div className="space-y-3 px-4.5 py-4">
         {isSuperuser ? (
           <Notice tone="warning">该角色是超级管理员，权限恒为全部，不提供编辑。</Notice>
         ) : null}
