@@ -1,0 +1,71 @@
+project:
+  name: yufan-studio-auth
+  baseUrl: http://127.0.0.1:5173
+  outputDir: .design-qa
+
+# 登录后页面的截图（需要 QA_USERNAME / QA_PASSWORD）。
+# 先跑 `npm run qa:auth` 生成 actual，再用插件 compare-images 对比 expected。
+screens:
+  - name: tasks-desktop
+    expected:
+      type: image
+      path: .design-qa/expected/tasks-desktop.png
+    app:
+      url: /tasks
+      viewport: { width: 1440, height: 900 }
+      waitForSelector: '#main'
+      fullPage: true
+  - name: tasks-mobile
+    expected:
+      type: image
+      path: .design-qa/expected/tasks-mobile.png
+    app:
+      url: /tasks
+      viewport: { width: 390, height: 844 }
+      waitForSelector: '#main'
+      fullPage: true
+  - name: templates-library-desktop
+    expected:
+      type: image
+      path: .design-qa/expected/templates-library-desktop.png
+    app:
+      url: /templates/library
+      viewport: { width: 1440, height: 900 }
+      waitForSelector: '#main'
+      fullPage: true
+  - name: templates-library-mobile
+    expected:
+      type: image
+      path: .design-qa/expected/templates-library-mobile.png
+    app:
+      url: /templates/library
+      viewport: { width: 390, height: 844 }
+      waitForSelector: '#main'
+      fullPage: true
+  - name: templates-specs-desktop
+    expected:
+      type: image
+      path: .design-qa/expected/templates-specs-desktop.png
+    app:
+      url: /templates/specs
+      viewport: { width: 1440, height: 900 }
+      waitForSelector: '#main'
+      fullPage: true
+  - name: llm-desktop
+    expected:
+      type: image
+      path: .design-qa/expected/llm-desktop.png
+    app:
+      url: /llm
+      viewport: { width: 1440, height: 900 }
+      waitForSelector: '#main'
+      fullPage: true
+  - name: usage-desktop
+    expected:
+      type: image
+      path: .design-qa/expected/usage-desktop.png
+    app:
+      url: /usage
+      viewport: { width: 1440, height: 900 }
+      waitForSelector: '#main'
+      fullPage: true

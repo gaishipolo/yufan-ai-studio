@@ -6,6 +6,8 @@
 *.ts text
 *.tsx text
 *.md text
+# design-review 的 frontmatter 解析要求 LF
+**/DESIGN.md text eol=lf
 
 # 生成物参与字节比对（src/app/registry/routes.test.ts、
 # src/app/registry/mock-coverage.test.ts），必须与生成器的 LF 输出逐字节一致。

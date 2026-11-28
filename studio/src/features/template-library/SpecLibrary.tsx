@@ -47,6 +47,7 @@ import {
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useStickyFitHeight } from '@/shared/hooks/useStickyFitHeight';
 import { toSubmitPayload } from '@/features/generation-form/taskPayload';
 import { useGenerationSubmit } from '@/features/generation-form/useGenerationSubmit';
@@ -312,6 +313,8 @@ export function SpecLibrary() {
      只按吸顶位置算上限就会把底边顶出视口 —— 用户看到的正是「滚动到顶部右栏被遮一点」。
      右栏是数据回来才挂的，所以上限交给回调 ref：面板一挂上就量一次。 */
   const {ref: asideRef, maxHeight: asideMaxHeight} = useStickyFitHeight();
+  /* 窄屏才渲染底栏：桌面右栏已经有同一个按钮，不能同时出现两份。 */
+  const isDesktop = useMediaQuery('(min-width: 1280px)');
 
   const items = useMemo(() => {
     const all = published.data?.items ?? [];
@@ -863,7 +866,7 @@ export function SpecLibrary() {
   }
 
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
+    <div className="grid items-start gap-4 pb-24 xl:grid-cols-[minmax(0,1fr)_400px] xl:pb-0">
       <div className="flex flex-col gap-3">
         {/* 工具栏吸顶：模板多到要滚的时候，筛选框不该跟着滚走。
             偏移 54px 是顶栏高度（那条 `sticky top-0` 的 header 在最上层，不躲开会被盖住）；
@@ -936,6 +939,7 @@ export function SpecLibrary() {
           那个数只对「吸住之后」成立 —— 页面刚打开时它还顶着「模板库」标题，
           自然位置比吸顶位置低 39px，底边就被视口切掉 11px。 */}
       <aside
+        id="template-form"
         ref={asideRef}
         style={{maxHeight: asideMaxHeight}}
         className="relative flex flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-float xl:sticky xl:top-[71px]"
@@ -1265,6 +1269,46 @@ export function SpecLibrary() {
           <p className="px-4 py-8 text-center text-xs text-ink-mute">左侧选一个模板。</p>
         )}
       </aside>
+
+      {/* 移动端操作条：右栏在窄屏会落到卡片流底部，挑完模板要滚完整页才能生成。
+          这里只留「当前模板 + 下一步」：缺素材就带去填写，齐全就直接确认。 */}
+      {!isDesktop && spec && version && (
+        <div className="fixed inset-x-0 bottom-0 z-drawer border-t border-line bg-panel/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-pop backdrop-blur">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-body font-medium text-ink">{spec.name}</div>
+              <div className="truncate text-micro text-ink-mute">
+                v{version.version} · {model?.label ?? modelId}
+              </div>
+            </div>
+            {missing.length > 0 ? (
+              <Button
+                className="shrink-0"
+                variant="secondary"
+                onClick={() => document.getElementById('template-form')?.scrollIntoView({ behavior: 'smooth' })}
+              >
+                填写 {missing.length} 项
+              </Button>
+            ) : (
+              <Button
+                className="shrink-0"
+                variant="primary"
+                disabled={busy}
+                onClick={() => setConfirming(true)}
+              >
+                <Play size={13} />
+                {busy
+                  ? compile.isPending
+                    ? '生成提示词中…'
+                    : '提交中…'
+                  : kind === 'image'
+                    ? '生成图片'
+                    : '生成视频'}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       <AssetPicker
         open={picker !== null}

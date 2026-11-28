@@ -20,7 +20,8 @@
     "gen:module": "node scripts/gen-module.mjs",
     "gen:routes": "node scripts/gen-routes.mjs",
     "gen:mock-coverage": "node scripts/gen-mock-coverage.mjs",
-    "verify": "npm run typecheck && npm run lint && npm run check:visual && npm run test && npm run build"
+    "verify": "npm run typecheck && npm run lint && npm run check:visual && npm run test && npm run build",
+    "qa:auth": "node scripts/capture-auth-qa.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.7",
