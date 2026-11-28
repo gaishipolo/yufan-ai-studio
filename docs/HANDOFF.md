@@ -13,7 +13,7 @@
 |---|---|
 | 仓库 / 分支 | `https://github.com/gaishipolo/yufan-ai-studio` · `main` |
 | HEAD | 是否领先 `origin/main` 以 `git rev-list --count origin/main..HEAD` 为准（非 0 时推送前先问用户）；当前 hash 见 `git log -1 --oneline`。工作区状态以 `git status --short` 为准；本地生成目录（`var/`、`.qoder/better-harness-runs/` 等）已在 `.gitignore` 中忽略，不该进提交 |
-| CI | 最近一次推送（移动端视觉回归）后全绿；PG 迁移仍在观察期（`continue-on-error`） |
+| CI | 以 GitHub Actions 当前结果为准；最近一次功能推送（移动端视觉回归）已全绿。PG 迁移仍在观察期（`continue-on-error`） |
 | 本机门禁 | **历史基线（2026-11-16）**：**前端** `npm run verify` 全绿 —— typecheck 0 / lint 0 / **657 passed（83 文件）** / build ok；**后端** `pytest -q` **1369 passed / 12 skipped** / ruff 0 / mypy 248 文件 0；契约四份已重导出。最新一轮以 CI 与本地实跑为准 |
 | 规模 | 11 个业务模块 · **95 条路径 / 125 个端点** · **53 个权限码** · **4 份**契约生成物（数字以 `app modules` 与 `api/docs/openapi.json` 为准，别再手抄） |
 | 后端 | `api/.venv/Scripts/app.exe serve --reload` → 8080，前缀 **`/api/v1`**（裸 `/health` 会返回 40400） |
@@ -497,7 +497,7 @@ cd api && ./.venv/Scripts/app.exe serve --reload
 # 后端门禁：basetemp 每轮必须换一个全新目录（复用到旧目录会出成片假错误）
 # 全量（本地约 200 秒）只在改动触发「结构性条件」时才跑
 cd api && ./.venv/Scripts/python.exe -m pytest -q --basetemp=var/pytest-$(date +%s)
-./.venv/Scripts/python.exe -m ruff check src tests
+./.venv/Scripts/python.exe -m ruff check src tests migrations scripts
 ./.venv/Scripts/python.exe -m mypy --platform win32 src     # 与 CI 同口径
 
 # **平时按改动范围跑，不必每次全量**（2026-11-11 用户拍板）：
