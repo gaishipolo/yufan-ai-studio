@@ -23,7 +23,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
+import tempfile
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, cast
 
 from sqlalchemy import update
@@ -46,7 +49,7 @@ from infra.queue.base import Job
 from modules.export.enums import ACTIVE_STATUSES, ExportStatus
 from modules.export.errors import ExportTooLarge
 from modules.export.models import Export
-from modules.export.sources import lookup_source, render_csv, resolve_source
+from modules.export.sources import lookup_source, render_csv_to_path, resolve_source
 from workers import register_handler
 
 logger = get_logger(__name__)
@@ -156,18 +159,25 @@ async def build_export(job: Job) -> None:
                 raise ExportTooLarge(
                     f"导出超过 {limit} 行，请缩小时间范围或增加筛选条件"
                 )
-            payload = await asyncio.to_thread(
-                render_csv,
-                source.columns,
-                rows,
-                max_bytes=settings.export_max_bytes,
-            )
-
-            key = _object_key(export_id)
-            await get_storage().put(key, payload, "text/csv")
+            # 先落到临时文件再 put_file：worker 是共享进程，整份 CSV 留在内存里
+            # 会与同进程其它 job 抢内存；Storage 本来就有流式/分片写入。
+            fd, tmp_path = tempfile.mkstemp(prefix=f"export-{export_id}-", suffix=".csv")
+            os.close(fd)
+            try:
+                byte_size = await asyncio.to_thread(
+                    render_csv_to_path,
+                    tmp_path,
+                    source.columns,
+                    rows,
+                    max_bytes=settings.export_max_bytes,
+                )
+                key = _object_key(export_id)
+                await get_storage().put_file(key, Path(tmp_path), "text/csv")
+            finally:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_path)
 
             row_count = len(rows)
-            byte_size = len(payload)
             finished_at = utcnow()
             # 成功落库同样带 `status='running'` 谓词：巡检超过 900 秒会把它判成
             # failed。没有这层守卫，用户会看到「失败 → 成功」的翻转，而产物其实

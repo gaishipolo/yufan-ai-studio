@@ -649,3 +649,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.75 第七十一批 Low 状态（2026-11-29）
 
 - 身份 L5：**done**。`/me/sessions` 支持 limit/offset 翻页，旧设备可找出来踢掉；默认仍限 50。
+
+### 8.76 第七十二批 Medium 状态（2026-11-29）
+
+- 用量/导出 M5：**部分修复**。CSV 写临时文件后 `put_file`，去掉应用内整份 bytes 副本；数据源仍返回 rows 列表，流式取数留待改端口协议。

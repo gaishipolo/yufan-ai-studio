@@ -33,6 +33,7 @@ import json
 import re
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -116,12 +117,38 @@ class _Utf8Stream:
 
     __slots__ = ("_stream",)
 
-    def __init__(self, stream: io.BytesIO) -> None:
+    def __init__(self, stream: io.BufferedIOBase) -> None:
         self._stream = stream
 
     def write(self, text: str) -> int:
         self._stream.write(text.encode("utf-8"))
         return len(text)
+
+
+def render_csv_to_path(
+    path: str | Path,
+    columns: Sequence[str],
+    rows: Sequence[Sequence[Any]],
+    *,
+    max_bytes: int | None = None,
+) -> int:
+    """把 CSV 直接写进文件，返回字节数。
+
+    worker 用这条路径：生成完直接 `storage.put_file`，不再把整份 CSV 留在
+    应用内存里。`render_csv` 保留给需要字节的调用方（测试/小文件）。
+    """
+    written = 0
+    with open(path, "wb") as handle:
+        handle.write(bytes([0xEF, 0xBB, 0xBF]))
+        written += 3
+        writer = csv.writer(_Utf8Stream(handle), lineterminator="\r\n")
+        writer.writerow(list(columns))
+        for row in rows:
+            writer.writerow([_cell(value) for value in row])
+            written = handle.tell()
+            if max_bytes is not None and written > max_bytes:
+                raise ExportTooLarge
+    return written
 
 
 def render_csv(
@@ -143,7 +170,7 @@ def render_csv(
     """
     buffer = io.BytesIO()
     # BOM 直接写进流里：拼在前面会多一份全量副本
-    buffer.write(b"\xef\xbb\xbf")
+    buffer.write(bytes([0xEF, 0xBB, 0xBF]))
     writer = csv.writer(_Utf8Stream(buffer), lineterminator="\r\n")
     writer.writerow(list(columns))
     for row in rows:
