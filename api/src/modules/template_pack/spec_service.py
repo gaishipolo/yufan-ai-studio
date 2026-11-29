@@ -176,6 +176,7 @@ def _spec_out(
                 # 前端判「随机档可不可选」只看这一个字段（`hasRandomPrompt`）。
                 # 漏映射时它的表现是**永远空**，于是模板明明配了，档位却置灰。
                 random_prompt=latest.random_prompt or "",
+                demo_asset_id=latest.demo_asset_id,
                 slots=[_slot_out(slot) for slot in slots],
                 groups=_group_outs(slots),
                 fingerprint=latest.fingerprint,
@@ -484,6 +485,7 @@ async def publish(
         prompt=snapshot.prompt,
         # random_prompt 是死字段：历史行保留旧值，新版本不再写（2026-11-28 W5）。
         random_prompt="",
+        demo_asset_id=payload.demo_asset_id,
         fingerprint=fingerprint,
         published_by=actor.id,
     )

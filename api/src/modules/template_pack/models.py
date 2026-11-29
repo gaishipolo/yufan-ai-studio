@@ -130,8 +130,8 @@ class TemplateSpecVersion(Base, UUIDMixin):
 
     提示词存在这里而不是引用 head 的 draft：head 会继续被编辑，而历史任务必须
     永远看到它发布那一刻的原文（`tests/test_template_spec_api.py` 钉这条）。
-    展示案例（`demo_asset_id`）**不在这里**：它只影响卡片长什么样，改图不该要求
-    发新版本 —— 所以它只存在 head 的草稿里。
+    展示案例（`demo_asset_id`）**冻结在版本里**：模板库展示的是「这一版长什么样」，
+    草稿里换案例但不发布，已发布库的封面不该跟着变。编辑页仍读 head 草稿。
     """
 
     __tablename__ = "template_spec_versions"
@@ -154,6 +154,8 @@ class TemplateSpecVersion(Base, UUIDMixin):
     #: 整段提示词。**不分固定段 / 可编辑段**（2026-11-14）：模板库不改文字，
     #: 需要可变的地方用 `text` 槽位（编译成 `{{Text N}}` 由执行层注入正文）。
     prompt: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    #: 发布时冻结的展示案例资产 id；模板库卡片按它取封面。
+    demo_asset_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     #: 「随机」档用的整段提示词。空 = 该模板不支持随机档（前端把档位置灰）。
     #:
     #: 为什么进发布快照：它和使用者的「随机档」选择直接相关，跟着版本走才对 ——

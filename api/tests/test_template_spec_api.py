@@ -462,14 +462,10 @@ def test_unparseable_placeholders_are_rejected_at_validate(
     assert "无法解析的占位符" in response.json()["message"]
 
 
-def test_demo_asset_round_trips_but_never_enters_the_snapshot(
+def test_demo_asset_freezes_on_publish_and_never_bumps_a_version(
     client: TestClient,
 ) -> None:
-    """展示案例只存在草稿里：改案例不该要求发新版本，也不该进发布快照。
-
-    模板库卡片与详情读的是 `demoAssetId`（出参顶层字段），发布快照
-    （`latest`）里没有它 —— 这条守的是"它会丢"和"它不该在那里"两种错。
-    """
+    """发布快照冻结展示案例；改草稿案例不换版本，也不改已发布库的封面。"""
     headers = _headers(client)
     video, first, second = _media(client, headers)
     draft = _draft(video, first, second)
@@ -480,18 +476,21 @@ def test_demo_asset_round_trips_but_never_enters_the_snapshot(
     client.post(f"{API}/{draft['key']}/publish", headers=headers)
     detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
     assert detail["demoAssetId"] == first
-    assert "demoAssetId" not in (detail["latest"] or {})
+    assert detail["latest"]["demoAssetId"] == first
 
-    # 换一张案例：只改草稿，版本号不动
+    # 换一张案例：只改草稿，版本号不动，已发布快照仍是旧图
     again = dict(draft, demoAssetId=second)
     updated = _save(client, headers, again)
     assert updated["demoAssetId"] == second
     assert updated["currentVersion"] == 1
+    latest = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]["latest"]
+    assert latest["demoAssetId"] == first, "草稿换案例不该改已发布版本的封面"
 
     # 只改展示字段后再发布：内容没变，不该冻结出「第 2 版」
     client.post(f"{API}/{draft['key']}/publish", headers=headers)
     detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
     assert detail["currentVersion"] == 1, "展示字段不该让发布版本虚增"
+    assert detail["latest"]["demoAssetId"] == first
 
 
 def test_user_filled_media_slot_must_declare_a_tag(

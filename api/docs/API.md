@@ -6158,6 +6158,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `params` | `Record<string, unknown>` | 是 |  |
 | `prompt` | `string` | 是 |  |
 | `randomPrompt` | `string` | 否 |  |
+| `demoAssetId` | `string \| null` | 否 |  |
 | `slots` | `SpecSlotOut[]` | 是 |  |
 | `groups` | `SpecGroupIn[]` | 否 |  |
 | `fingerprint` | `string` | 否 |  |

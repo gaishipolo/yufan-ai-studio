@@ -17564,6 +17564,17 @@
             "title": "Randomprompt",
             "default": ""
           },
+          "demoAssetId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demoassetid"
+          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/SpecSlotOut"

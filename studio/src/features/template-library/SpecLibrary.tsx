@@ -157,7 +157,7 @@ function TemplateCard({
           钉死宽度并禁止压缩，任何内核都按卡片内容宽度渲染。 */}
       <div className="relative w-full shrink-0 overflow-hidden rounded-xl">
         <CaseCover
-          assetId={item.demoAssetId}
+          assetId={item.latest?.demoAssetId ?? item.demoAssetId}
           seed={item.key}
           className="aspect-[4/5] w-full shrink-0"
           hoverPlay

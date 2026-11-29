@@ -673,3 +673,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.81 第七十七批 Low 状态（2026-11-29）
 
 - 模板规格前端 L3：**done**。重置改 layout effect，切换/重开不再用旧筛选发首帧请求。
+
+### 8.82 第七十八批 Low 状态（2026-11-29）
+
+- 模板库前端 L7：**done**。展示案例冻结进版本快照（迁移 + 发布写入 + 出参），模板库读 latest；草稿换图不再改已发布封面。

@@ -272,6 +272,8 @@ class SpecVersionOut(CamelModel):
     #: 历史字段：老版本的「随机档提示词」原文。随机档已改为模型改写兜底文案，
     #: 新版本不再依赖它；前端也不应再用它判断随机档是否可用。
     random_prompt: str = ""
+    #: 发布时冻结的展示案例；老版本为空（前端回退到 head 的草稿字段）。
+    demo_asset_id: str | None = None
     slots: list[SpecSlotOut]
     #: 封装容器的名字（发布时冻结）。**老版本为空**：那时还没这个字段，
     #: 前端按段序回退成「封装槽位 N」。

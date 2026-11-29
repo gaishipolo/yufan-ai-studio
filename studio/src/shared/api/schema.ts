@@ -1747,6 +1747,7 @@ export interface SpecVersionOut {
   params: Record<string, unknown>;
   prompt: string;
   randomPrompt?: string;
+  demoAssetId?: string | null;
   slots: SpecSlotOut[];
   groups?: SpecGroupIn[];
   fingerprint?: string;

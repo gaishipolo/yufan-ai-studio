@@ -179,6 +179,7 @@
   `item.demoAssetId`；后端 `template_pack/spec_service.py:154` 取 `draft.demo_asset_id`（`schema.ts:1979`）。
 - **后果**：作者改草稿案例素材（未发布）会立刻改掉「已发布」模板库的封面，挑模板的人看到的案例与本版无关。
 - **修复属主**：`template_pack` 契约把 demo asset 放进版本快照，或本页不展示 head 级字段。
+- **状态（2026-11-29）**：已修复。`demo_asset_id` 冻结进发布快照（迁移 f9d4b2e13a75）；模板库卡片优先读 `latest.demoAssetId`，老版本回退 head 字段。回归：改草稿案例不换版本、不改已发布封面。
 
 ### L8 · 多选（历史 `maxCount>1`）在素材选择器满额时静默吞掉点击
 
