@@ -432,3 +432,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.37 第三十三批 Low 状态（2026-11-29）
 
 - 身份 L6：**done**。改角色名/描述也要过「不高于自己」守卫；内置角色改名仅超管可做。
+
+### 8.38 第三十四批 Medium 状态（2026-11-29）
+
+- 模板规格基座 M6：**done（后端）**。引用字母表由 `rules` 单点导出，`compile` 派生；前端对齐留待契约生成。

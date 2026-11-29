@@ -612,3 +612,14 @@ def test_validate_spec_rejects_prompt_reference_to_attachment_slot() -> None:
     )
     with pytest.raises(BadRequest, match="附加输入"):
         validate_spec(spec)
+
+
+def test_structural_and_compile_regexes_agree_on_bad_keys() -> None:
+    """同一份坏引用在两处都要被拒：字母表只留一处定义后不再漂移。"""
+    from core.template_spec import validate_spec
+
+    spec = _spec(editable="x {{slot:1abc}}")
+    with pytest.raises(BadRequest):
+        validate_spec(spec)
+    with pytest.raises(BadRequest):
+        compile_spec(spec, {})

@@ -32,7 +32,13 @@ from core.template_spec.models import (
     InputSlot,
     TemplateSpec,
 )
-from core.template_spec.rules import _LEFTOVER, normalize_refs, validate_spec
+from core.template_spec.rules import (
+    _LEFTOVER,
+    MODIFIER_PATTERN,
+    SLOT_KEY_PATTERN,
+    normalize_refs,
+    validate_spec,
+)
 
 #: `{{slot:key}}`，**两边允许空格**。正则也覆盖历史修饰符（`*` / `.N`）——
 #: 结构校验已直接拒它们，这里认出来是为了把「整组 / 第 N 张」报成具体原因，
@@ -46,7 +52,9 @@ from core.template_spec.rules import _LEFTOVER, normalize_refs, validate_spec
 #: 与 `rules._SLOT_REF` 的差别是**这里要抓修饰符**（`*` / `.N`），所以形状
 #: 不能直接共用一份 —— 但残留检查（`_LEFTOVER`）是同一件事，只在 `rules`
 #: 定义一次，两边导入，别各抄一份（这个形状已经漂移过三次）。
-_SLOT_REF = re.compile(r"\{\{\s*slot:([a-z][a-z0-9_]{0,39})(\*|\.\d{1,3})?\s*\}\}")
+_SLOT_REF = re.compile(
+    rf"\{{\{{\s*slot:({SLOT_KEY_PATTERN})({MODIFIER_PATTERN})?\s*\}}\}}"
+)
 
 
 def compile_spec(

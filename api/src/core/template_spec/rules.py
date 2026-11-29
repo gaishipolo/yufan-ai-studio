@@ -53,7 +53,13 @@ _MIXED_REF = re.compile(r"\{\{\s*Mixed\s+(\d+)(\*|\.\d+)?\s*\}\}")
 #:
 #: 注意 `findall` 在有两个组时返回**元组** —— 要 key 请用 `finditer` 取
 #: `group(1)`（`slot_refs` / `slot_ref_modes` 就是这么做的）。
-_SLOT_REF = re.compile(r"\{\{\s*slot:([a-z0-9_]+)(\*|\.\d+)?\s*\}\}")
+#: 槽位 key 与修饰符的**唯一字母表**：`compile.py` 从这两个串派生正则，
+#: 前端 `promptTokens.ts` 目前仍手抄（F4/B3 的交界，待契约生成）。
+SLOT_KEY_PATTERN = r"[a-z][a-z0-9_]{0,39}"
+MODIFIER_PATTERN = r"\*|\.\d+"
+_SLOT_REF = re.compile(
+    rf"\{{\{{\s*slot:({SLOT_KEY_PATTERN})({MODIFIER_PATTERN})?\s*\}}\}}"
+)
 #: 替换后还残留这种片段，说明引用写坏了（少括号、key 形状不对、编号位数超限等）。
 #:
 #: **必须容空格**：上面的 `_SLOT_REF` 已经允许 `{{ slot:key }}`，那么坏掉的形态
