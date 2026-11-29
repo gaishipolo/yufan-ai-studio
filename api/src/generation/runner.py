@@ -702,6 +702,29 @@ class GenerationRunner:
                         )
                         result = await provider.poll(record.external_id, model=record.model)
                     except Exception as exc:  # noqa: BLE001
+                        # 4xx / 501 是永久错误：任务号失效、参数不再被接受、
+                        # 权限被收回。继续退避只会烧满墙钟预算，最后给用户一句
+                        # 「生成超时，请重试」，把真正原因埋在日志里。
+                        permanent = isinstance(exc, AppError) and not exc.retryable
+                        if permanent:
+                            message = str(exc)[:_MAX_ERROR_LEN]
+                            logger.warning(
+                                "轮询失败且不可重试，终止 kind=%s id=%s polls=%d err=%s",
+                                kind,
+                                record_id,
+                                polls,
+                                exc,
+                            )
+                            if await self._settle_failed(
+                                store=store,
+                                session=session,
+                                kind=kind,
+                                record_id=record_id,
+                                owner_id=record.owner_id,
+                                message=message,
+                            ):
+                                await session.commit()
+                            return
                         logger.warning(
                             "轮询失败（稍后重试）kind=%s id=%s polls=%d err=%s",
                             kind,
@@ -1317,12 +1340,25 @@ class GenerationRunner:
                 await self._fail_orphan(kind, record_id, "轮询调度失败，请重试")
 
     async def _fail_orphan(self, kind: str, record_id: str, message: str) -> None:
-        """链路已断时的兜底：用一个新会话把记录标成失败（失败也吞掉，只记日志）。"""
+        """链路已断时的兜底：无供应商任务号的才判失败；已受理的留给巡检续接。"""
         try:
             async with get_session_factory()() as session:
                 store = get_pipeline(kind).store(session)
                 record = await store.load(record_id)
                 if record is None or record.terminal:
+                    return
+                if record.submitted:
+                    # 上游可能已经在跑、甚至已计费。判失败会诱导用户「请重试」，
+                    # 而重试就是第二份账单。正确处置是保留 running，等
+                    # `_resume_accepted` 按 `updated_at` 把轮询链接回来。
+                    logger.error(
+                        "轮询链路断开但任务已有供应商任务号，保留 running 等巡检续接 "
+                        "kind=%s id=%s ext=%s reason=%s",
+                        kind,
+                        record_id,
+                        record.external_id,
+                        message,
+                    )
                     return
                 if not await self._settle_failed(
                     store=store,

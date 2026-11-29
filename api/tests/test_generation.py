@@ -1676,3 +1676,115 @@ def test_receipt_conflict_retries_without_marking_unknown(
     assert probe.failed_with is None, "本次没发请求，不能判成「提交结果未知」"
     assert isinstance(probe.raised, ReceiptConflict)
     assert probe.submit_attempts == 1, "不能清掉意图标记，否则赢家的记录会被破坏"
+
+
+def test_poll_stops_immediately_on_a_permanent_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """4xx 不该被当瞬时故障退避到墙钟超时：一跳内判失败并写原始文案。"""
+    from generation import runner as runner_module
+    from generation.spec import GenerationRecord
+
+    failed: list[tuple[str, str]] = []
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            return GenerationRecord(
+                id=record_id,
+                kind="test-poll-permanent",
+                model="seedance-2.5",
+                prompt="p",
+                status="running",
+                owner_id="u_001",
+                external_id="ext-gone",
+            )
+
+        async def mark_progress(self, record_id: str, progress: int) -> bool:
+            return True
+
+        async def mark_failed(self, record_id: str, error: str) -> bool:
+            failed.append((record_id, error))
+            return True
+
+    class _Provider:
+        async def poll(self, external_id: str, *, model: str = "") -> GenerationProgress:
+            raise BadRequest("供应商任务号已失效")
+
+    class _Pipeline:
+        kind = "test-poll-permanent"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:  # pragma: no cover
+            return None
+
+    class _Router:
+        def provider_for(self, model: str, *, allow_fallback: bool = True) -> _Provider:
+            return _Provider()
+
+    async def fake_record(session: object, name: str, **payload: object) -> str:
+        return "evt"
+
+    register_pipeline(_Pipeline)
+    monkeypatch.setattr(runner_module, "get_model_router", _Router)
+    monkeypatch.setattr(runner_module, "record_event", fake_record)
+
+    asyncio.run(
+        GenerationRunner(MemoryJobQueue()).handle_poll(
+            Job(
+                name=JOB_POLL,
+                payload={"kind": "test-poll-permanent", "record_id": "r1", "polls": 1},
+                max_attempts=1,
+            )
+        )
+    )
+
+    assert failed, "永久错误必须当场收口，而不是继续退避"
+    assert "任务号已失效" in failed[0][1]
+
+
+def test_orphan_failure_keeps_a_submitted_record_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """轮询调度失败但已有供应商任务号：判失败会诱导重试 → 第二份账单。"""
+    from generation.spec import GenerationRecord
+
+    failed: list[tuple[str, str]] = []
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            return GenerationRecord(
+                id=record_id,
+                kind="test-orphan-submitted",
+                model="seedance-2.5",
+                prompt="p",
+                status="running",
+                owner_id="u_001",
+                external_id="ext-paid",
+            )
+
+        async def mark_failed(self, record_id: str, error: str) -> bool:
+            failed.append((record_id, error))
+            return True
+
+    class _Pipeline:
+        kind = "test-orphan-submitted"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:  # pragma: no cover
+            return None
+
+    register_pipeline(_Pipeline)
+
+    asyncio.run(
+        GenerationRunner(MemoryJobQueue())._fail_orphan(
+            "test-orphan-submitted", "r1", "轮询调度失败，请重试"
+        )
+    )
+
+    assert failed == [], "已受理的任务不能被链路抖动判死"

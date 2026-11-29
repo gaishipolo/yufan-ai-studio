@@ -497,6 +497,10 @@ async def set_tags(
     head = await _find(session, key)
     if head is None:
         raise NotFound("模板不存在")
+    # 与保存 / 发布 / 停用同一口径：模板只有作者能改。分类标签是模板库的
+    # 筛选口径，放任 create 权限覆盖他人标签等于越权写。
+    if head.owner_id != actor.id:
+        raise Conflict(f"配置 {key} 属于其他用户")
     wanted = list(dict.fromkeys(tag_ids))
     rows = await all_tags(session)
     by_id = {row.id: row for row in rows}

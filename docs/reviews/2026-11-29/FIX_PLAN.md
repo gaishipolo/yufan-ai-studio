@@ -297,3 +297,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 身份 M4：**done**。自助改资料、管理员改资料/踢下线、小组改名、登出都接上审计；邮箱只记字段名与变更标记。
 - 模型驱动 M5：**done**。热刷新加进程内互斥，端点写 `model_driver.drivers.refresh` 审计。
 - 模型驱动 M7：**done**。本链路 `build_request` 传 `channel_used=base64`（有参考素材时），台账不再恒为空。
+
+### 8.12 第十批 Medium 状态（2026-11-29，回到 Batch 1）
+
+- 生成 M1：**done**。轮询遇不可重试 `AppError` 一跳内判失败并写原始文案，不再烧满墙钟预算。
+- 生成 M2：**done**。轮询调度失败时，已有 `external_id` 的记录保留 running 等巡检续接，不再诱导重试。
+- 模板包 M1：**done**。`set_tags` 补作者校验，拥有 create 不再能改他人模板分类标签。

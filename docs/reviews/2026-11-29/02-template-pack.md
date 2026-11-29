@@ -53,6 +53,7 @@
   分类是模板库/封装页的筛选口径，属可逆但确属越权写；且与「模板只有作者能改」的口径不一致。
 - 最小修复属主：`spec_service.set_tags` 加与 `disable` 相同的作者判定（`Conflict`）。
 - 验证：`test_template_tags.py` 加一例「陌生用户 PATCH 他人模板 tags → 409/404，tagIds 不变」。
+- **状态（2026-11-29）**：已修复。`set_tags` 补作者校验（409），与保存/发布/停用同口径；回归断言越权 409 且标签不变。
 
 ### M2 回收站里的 key 无法再保存，只得到一条无法据此行动的 409
 - 证据：`spec_service.py:294`（`_find` 过滤 `deleted_at is None`）→ `296-309` 走「新建 head」分支；

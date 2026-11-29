@@ -266,3 +266,21 @@ def test_叶子取值移到另一个维度下不报500(client: TestClient) -> No
         if item["id"] == dim_b
     )
     assert data["depth"] == 2
+
+
+def test_only_the_author_can_change_template_tags(client: TestClient) -> None:
+    """`template_pack:create` 不等于能改别人的模板分类：写入口仍要作者校验。"""
+    admin = admin_headers(client)
+    _, owner_h = make_user(client, admin, PERMS)
+    _, stranger_h = make_user(client, admin, PERMS)
+
+    key = _spec(client, owner_h, "标签归属")
+    tag_id = _tag(client, stranger_h, "越权标签")
+
+    denied = client.patch(
+        f"{API}/{key}/tags", json={"tagIds": [tag_id]}, headers=stranger_h
+    )
+    assert denied.status_code == 409, denied.text
+
+    current = client.get(f"{API}/{key}", headers=owner_h).json()["data"]
+    assert current["tagIds"] == [], "越权请求不能改到别人的模板标签"

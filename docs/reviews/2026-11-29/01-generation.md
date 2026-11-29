@@ -45,6 +45,7 @@
 - 触发与后果：供应商回 4xx（任务号失效、账号权限变更、参数已不被接受）抛 `BadRequest`。轮询一直退避到 `generation_timeout_sec=1800`（`core/config.py:447`），用户等满 30 分钟收到「生成超时，请重试」，真正原因只在日志里；重试大概率再次失败。
 - 最小修复属主：`generation.runner`——poll 异常复用 `AppError.retryable` 分类，不可重试者直接走终态收口并写 `str(exc)`。
 - 验证：`_SlowChainProvider` 式桩（`test_generation.py:1532`）让 `poll` 抛 `BadRequest`，断言一跳内终态失败且事件 error 含原始文案。
+- **状态（2026-11-29）**：已修复。`provider.poll` 抛 `AppError` 且 `retryable=False` 时一跳内 `_settle_failed`，error 写原始文案；可重试错误仍退避。回归用 `BadRequest("供应商任务号已失效")` 断言终态与文案。
 
 ### M2 把「轮询调度失败」写成「生成失败」，诱导用户对仍在跑的任务重试
 
@@ -52,6 +53,7 @@
 - 触发与后果：队列/DB 抖动导致两次 `enqueue` 失败。上游任务仍在跑（可能有已付费的 external id），记录被判失败；用户按文案「请重试」→ 重新提交 → 第二份账单，而正确的处置是保留 running 等巡检（`recover_kind` 已有分支）。
 - 最小修复属主：`generation.runner`——`_fail_orphan` 仅在无 `external_id` 时判失败；有则只记日志与指标，交由恢复/巡检续接。
 - 验证：桩队列第二次 `enqueue` 抛错 + 记录带 `external_id`，断言状态仍 running 且留下了可检索日志。
+- **状态（2026-11-29）**：已修复。`_fail_orphan` 遇到 `record.submitted` 只记 error 日志并保留 running，交由巡检按 `updated_at` 续接；无任务号的仍判失败。回归断言 `mark_failed` 未被调用。
 
 ### M3 资产指针写回失败被静默吞掉：派生链路会出现两份资产且无线索
 
