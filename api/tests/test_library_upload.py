@@ -29,10 +29,13 @@ def _upload(
     filename: str = "cover.png",
     kind: str = "image",
     source_key: str | None = None,
+    purpose: str | None = None,
 ):
     params = {"filename": filename, "kind": kind}
     if source_key:
         params["sourceKey"] = source_key
+    if purpose:
+        params["purpose"] = purpose
     return client.post(f"{api}/library/assets/upload", content=content, params=params)
 
 
@@ -123,3 +126,15 @@ def test_unknown_asset_is_404(client: TestClient, api: str) -> None:
     assert client.get(f"{api}/library/assets/does-not-exist").status_code == 404
 
 
+
+
+
+def test_duplicate_upload_keeps_explicit_case_purpose(client: TestClient, api: str) -> None:
+    """秒传命中旧行时，本次显式要求的 purpose=case 不能被静默吞掉。"""
+    content = png_bytes(color="mediumpurple")
+    first = _upload(client, api, content, filename="case-a.png")
+    assert first.status_code == 201, first.text
+    second = _upload(client, api, content, filename="case-b.png", purpose="case")
+    assert second.status_code == 201, second.text
+    assert second.json()["data"]["id"] == first.json()["data"]["id"]
+    assert second.json()["data"]["purpose"] == "case"

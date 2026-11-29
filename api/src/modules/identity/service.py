@@ -1075,6 +1075,10 @@ class IdentityService:
         writing_display = any(field in fields for field in _DISPLAY_FIELDS)
         writing_recovery = any(field in fields for field in _RECOVERY_FIELDS)
         writing_active = fields.get("is_active") is not None
+        if user.id == actor.id and writing_recovery:
+            # 管理入口没有 currentPassword 字段；改自己的邮箱必须走 /me，
+            # 否则「拿到令牌」就能直接改绑找回入口，跳过自述里的再认证。
+            raise BadRequest("修改自己的邮箱请走 PATCH /identity/me，并输入当前密码")
         if user.id != actor.id:
             if writing_recovery or writing_active:
                 await self._guard_target_not_above(

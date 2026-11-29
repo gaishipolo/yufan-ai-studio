@@ -54,6 +54,7 @@
 - 触发与后果：已有一份 `origin=upload` 的普通视频，再以 `/library/source-videos` 上传同一份字节 → 201 返回的是旧行，`origin` 仍是 `upload`，模板库按 `origins=["template_source"]` 挑「原片」永远挑不到，用户以为模板库坏了。同理 `upload?purpose=case` 对已存在素材返回 `purpose=""`：接口 201、素材不在案例池，模板卡片看不到；文本「新建 + 打标签」命中秒传时标签被丢。
 - 最小修复属主：`modules/library/service.py::_ingest` 与 `text_assets.py::create`——命中时按本次入参做**最小补丁**（仅当旧值更弱时提升：`origin` 保持首次来源、`purpose` 允许从空升到 `case`、标签做并集），或明确返回 `created=false` 让调用方知道没有生效。
 - 验证：先普通上传，再以 `source-videos`/`purpose=case` 上传同字节，断言响应 `origin`/`purpose` 与入口一致（或返回 `created=false`）；文本：同名内容二次提交带 `tagIds`，断言标签已写入。
+- **状态（2026-11-29）**：已修复元数据部分。秒传命中时 `purpose` 可从空升到 `case`、`origin` 可升到 `template_source`；文本秒传把标签做并集写回。`name` 仍保留旧行（避免秒传静默改名）。
 
 ### M3 草稿采纳/驳回没有并发闸：两人同时审批会写两条轨迹、版本只 +1，采纳与驳回还能互相覆盖
 

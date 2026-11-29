@@ -49,6 +49,7 @@
 - 触发与后果：区间内 1 条 10 秒视频成功 + 9 张图成功 → `avgDurationSec = 10/10 = 1.0`，而真实平均是 10 秒。用户据此判断"视频变短了"，运营据此做容量估算都会错；生图占比越高偏差越大，全是生图时该字段恒为 0 却仍有 `succeeded>0`。
 - 最小修复属主：`usage/service.py`——按来源分别算平均（`sources[]` 里已有视频侧的 `durationSec`/`succeeded`），顶层 `avgDurationSec` 只用视频来源的 `duration_sec / succeeded`，或改名为"每成功产出平均时长"并在 schema 写明。
 - 验证：单测 1 视频 + N 生图（N=1,9），断言 `avgDurationSec == 10`；现有 `test_failed_records_do_not_count_toward_output`（`test_usage_api.py:276-294`）只覆盖全失败，覆盖不到混合来源。
+- **状态（2026-11-29）**：已修复。`avgDurationSec` 的分母只用视频来源的 `succeeded`，生图成功不再稀释；回归用例已补。
 
 ### M2 导出时间参数保留客户端偏移量：sqlite 丢 tzinfo，窗口整体偏移
 

@@ -250,3 +250,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 共享 M2：**done**。续期响应带 `user` 时刷新 subject，换号不覆盖。
 - 共享 M3：**done**。expired/unauthorized 带 token 也调用 logout；external 仍不调。
 - 身份 M2：**done**。access 过期时登出仍按 sid 吊销会话，refresh 随后 401。
+
+### 8.4 第二批 Medium 状态（2026-11-29）
+
+- 身份 M3：**done**。本人经管理入口改邮箱直接 400，强制走 `/me` 再认证。
+- 素材库 M2：**done（元数据）**。秒传命中提升 purpose/origin；文本秒传合并标签；名称保持旧行。
+- 用量 M1：**done**。`avgDurationSec` 分母只算视频成功数。

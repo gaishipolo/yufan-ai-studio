@@ -24,10 +24,21 @@ def _headers(client: TestClient) -> dict[str, str]:
     return admin_headers(client)
 
 
-def _create(client: TestClient, headers: dict[str, str], content: str) -> dict[str, Any]:
+def _create(
+    client: TestClient,
+    headers: dict[str, str],
+    content: str,
+    *,
+    tag_ids: list[str] | None = None,
+) -> dict[str, Any]:
     response = client.post(
         f"{API}/library/text-assets",
-        json={"name": f"文案{suffix()}", "content": content, "extension": "md"},
+        json={
+            "name": f"文案{suffix()}",
+            "content": content,
+            "extension": "md",
+            "tagIds": tag_ids or [],
+        },
         headers=headers,
     )
     assert response.status_code == 201, response.text
@@ -359,3 +370,22 @@ def test_text_containing_nul_is_rejected_without_leaving_orphan_bytes(
     uploaded = _upload(client, headers, f"前{marker}\x00后".encode(), filename="nul.md")
     assert uploaded.status_code == 400, uploaded.text
     assert "U+0000" in uploaded.json()["message"]
+
+
+
+def test_text_dedup_merges_requested_tags(client: TestClient) -> None:
+    """秒传返回旧文本时，本次请求的标签要并进去，而不是静默丢掉。"""
+    headers = _headers(client)
+    first_tag = client.post(
+        f"{API}/library/tags", json={"name": f"文案A{suffix()}"}, headers=headers
+    ).json()["data"]["id"]
+    second_tag = client.post(
+        f"{API}/library/tags", json={"name": f"文案B{suffix()}"}, headers=headers
+    ).json()["data"]["id"]
+
+    first = _create(client, headers, "同一段正文", tag_ids=[first_tag])
+    second = _create(client, headers, "同一段正文", tag_ids=[second_tag])
+
+    assert second["id"] == first["id"]
+    detail = client.get(f"{API}/library/assets/{first['id']}", headers=headers).json()["data"]
+    assert {item["id"] for item in detail["tags"]} >= {first_tag, second_tag}

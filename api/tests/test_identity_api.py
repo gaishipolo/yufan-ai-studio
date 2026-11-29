@@ -1012,8 +1012,10 @@ def test_changing_another_users_email_requires_not_below_target(client: TestClie
     assert kept["avatarUrl"] is None
 
 
-def test_changing_own_email_via_user_endpoint_is_allowed(client: TestClient) -> None:
-    """改自己的资料不走「目标不高于自己」那道路径，不该被自己的守卫挡住。"""
+def test_changing_own_email_via_user_endpoint_requires_the_me_path(
+    client: TestClient,
+) -> None:
+    """管理入口没有 currentPassword；改自己的邮箱必须走 /me 的再认证。"""
     admin = _admin(client)
     ops, ops_headers, _ = _make_user(
         client, admin, "mail_self", ["identity:read", "identity:update"]
@@ -1022,8 +1024,8 @@ def test_changing_own_email_via_user_endpoint_is_allowed(client: TestClient) -> 
     resp = client.patch(
         f"{API}/users/{ops['id']}", json={"email": "me@demo.local"}, headers=ops_headers
     )
-    assert resp.status_code == 200
-    assert resp.json()["data"]["email"] == "me@demo.local"
+    assert resp.status_code == 400, resp.text
+    assert "identity/me" in resp.json()["message"]
 
 
 def test_writing_a_field_back_to_its_current_value_still_needs_the_guard(

@@ -1264,10 +1264,10 @@ class LibraryService:
         if source_key:
             existing = await self._by_source_key(source_key)
             if existing is not None:
-                return self._to_out(existing)
+                return await self._duplicate_out(existing, origin=origin, purpose=purpose)
         duplicate = await self._find_duplicate(actor.id, digest, kind)
         if duplicate is not None:
-            return self._to_out(duplicate)
+            return await self._duplicate_out(duplicate, origin=origin, purpose=purpose)
 
         key = blob_key(digest, extension)
         await self.storage.put_file(key, path, mime)
@@ -1509,6 +1509,25 @@ class LibraryService:
                 )
             )
         return grouped
+
+    async def _duplicate_out(
+        self, row: LibraryAsset, *, origin: str, purpose: str
+    ) -> LibraryAssetOut:
+        """秒传命中：内容不重写，但本次请求携带的元数据不能静默丢掉。
+
+        只做单调升级：`purpose=case` 只在本次明确要求时写上；`origin` 只允许
+        升到 `template_source`，不会因为一次普通上传把原片语义降级。
+        """
+        changed = False
+        if purpose and row.purpose != purpose:
+            row.purpose = purpose
+            changed = True
+        if origin == "template_source" and row.origin != origin:
+            row.origin = origin
+            changed = True
+        if changed:
+            await self.session.commit()
+        return self._to_out(row)
 
     def _to_out(
         self,

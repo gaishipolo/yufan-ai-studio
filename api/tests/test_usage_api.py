@@ -547,3 +547,30 @@ def test_overview_rejects_oversized_aggregate(
     resp = client.get(f"{api}/usage/overview", headers=headers, params=_range())
     assert resp.status_code == 400, resp.text
     assert "数据量过大" in resp.json()["message"]
+
+
+def test_avg_duration_uses_video_success_only(client: TestClient, api: str) -> None:
+    """生图成功不能当视频平均时长的分母。"""
+    user, headers = _make_user(client, ["usage:read"])
+    moment = datetime.now(UTC) - timedelta(days=1)
+
+    _insert_video(
+        author_id=user["id"],
+        author_name="我",
+        status="completed",
+        created_at=moment,
+        duration_sec=10,
+    )
+    for index in range(9):
+        _insert_image(
+            owner_id=user["id"],
+            status="succeeded",
+            created_at=moment,
+            name=f"图{index}.png",
+        )
+
+    data = client.get(
+        f"{api}/usage/overview", headers=headers, params=_range()
+    ).json()["data"]
+    assert data["summary"]["succeeded"] == 10
+    assert data["summary"]["avgDurationSec"] == 10

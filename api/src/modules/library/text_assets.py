@@ -49,7 +49,7 @@ from modules.library.schema import (
     TextAssetVersionOut,
 )
 from modules.library.service import LibraryService, blob_key, keep_extension
-from modules.library.tags import set_asset_tags
+from modules.library.tags import set_asset_tags, tag_ids_by_asset
 
 __all__ = ["TextAssetService"]
 
@@ -152,9 +152,17 @@ class TextAssetService:
         duplicate = await self._find_duplicate(actor.id, digest, "text")
         if duplicate is not None:
             # 秒传口径：**直接返回已有那条**，不新建第二个副本。
-            # 用户要的是「这份文案在库里」，不是「库里必须有第二份一模一样的」。
-            # 名字不同也不另建：同一段正文存两份，等于之后编辑其中一份时
-            # 另一份悄悄成了旧版，引用它的提示词也就对不上了。
+            # 但本次请求带的标签不能吞掉：合并到已有行上（不删除原有标签）。
+            if payload.tag_ids:
+                existing = set(
+                    (await tag_ids_by_asset(self.session, [duplicate.id])).get(
+                        duplicate.id, []
+                    )
+                )
+                merged = sorted(existing | set(payload.tag_ids))
+                if merged != sorted(existing):
+                    await set_asset_tags(self.session, duplicate.id, merged)
+                    await self.session.commit()
             return self._out(duplicate, await self._latest(duplicate.id))
 
         key = blob_key(digest, extension)

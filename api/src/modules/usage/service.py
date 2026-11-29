@@ -177,6 +177,9 @@ class UsageService:
                     duration_sec=item.duration_sec,
                 )
             )
+        video_succeeded = next(
+            (item.succeeded for item in sources if item.source == "video"), 0
+        )
         return UsageSummaryOut(
             start=start_at,
             end=end_at,
@@ -189,7 +192,8 @@ class UsageService:
             success_rate=(succeeded / total) if total else 0.0,
             quantity=quantity,
             duration_sec=duration_sec,
-            avg_duration_sec=(duration_sec / succeeded) if succeeded else 0.0,
+            # 平均单条视频时长：分母只算视频来源的成功数，生图成功会把均值稀释。
+            avg_duration_sec=(duration_sec / video_succeeded) if video_succeeded else 0.0,
             sources=sources,
         )
 
