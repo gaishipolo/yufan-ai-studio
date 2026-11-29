@@ -653,3 +653,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.76 第七十二批 Medium 状态（2026-11-29）
 
 - 用量/导出 M5：**部分修复**。CSV 写临时文件后 `put_file`，去掉应用内整份 bytes 副本；数据源仍返回 rows 列表，流式取数留待改端口协议。
+
+### 8.77 第七十三批 Low 状态（2026-11-29）
+
+- 共享运行时 L5：**部分修复**。生成契约 `ApiResponse.data` 改为 `T | null`；手写封套与解包仍断言非空。

@@ -15,7 +15,8 @@ export interface ApiResponse<T = unknown> {
   /** 0 表示成功，其余为业务错误码（见 docs/API.md 的错误码总表） */
   code: number;
   message: string;
-  data: T;
+  /** 成功时是业务数据；`null` 表示该操作没有返回体（如删除）。 */
+  data: T | null;
 }
 
 /** 分页封套 */
