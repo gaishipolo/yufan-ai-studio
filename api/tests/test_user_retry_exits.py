@@ -123,7 +123,7 @@ async def _video_exit(client: TestClient) -> None:
         await session.commit()
         task_id = task.id
     try:
-        resp = client.post(f"{API}/tasks/{task_id}/retry")
+        resp = client.post(f"{API}/tasks/{task_id}/retry?confirmCharged=true")
         assert resp.status_code == 200, resp.text
         async with get_session_factory()() as session:
             after = await session.get(VideoTask, task_id)

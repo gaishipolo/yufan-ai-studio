@@ -138,6 +138,8 @@ def test_resume_does_not_resubmit_when_submit_result_unknown() -> None:
                 status=TaskStatus.RUNNING.value,
                 model="Seedance 2.5",
                 submit_attempts=1,
+                # 窗口已过：仍在「提交预算内」时恢复器会故意跳过判死。
+                started_at=datetime.now(tz=UTC) - timedelta(hours=2),
                 author_id="u_001",
                 author_name="老大",
             )

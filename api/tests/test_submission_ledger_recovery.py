@@ -440,7 +440,10 @@ async def test_video_recovery_backfills_and_resumes_poll(
     clean_ids: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """视频链：台账里的凭证回填到 `VideoTask.external_id`，只续轮询不重提。"""
-    task_id = await _insert_task(submit_attempts=1)
+    task_id = await _insert_task(
+        submit_attempts=1,
+        started_at=datetime.now(tz=UTC) - timedelta(hours=2),
+    )
     clean_ids.append(task_id)
 
     async def _fake_lookup(record_id: str) -> str | None:
@@ -464,7 +467,10 @@ async def test_video_recovery_without_ledger_fails_unknown(
     clean_ids: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """台账里没有可用凭证 → 仍然判「提交结果未知」等人核对（原有语义不变）。"""
-    task_id = await _insert_task(submit_attempts=1)
+    task_id = await _insert_task(
+        submit_attempts=1,
+        started_at=datetime.now(tz=UTC) - timedelta(hours=2),
+    )
     clean_ids.append(task_id)
 
     async def _fake_lookup(record_id: str) -> str | None:

@@ -29,6 +29,7 @@ import pytest
 
 from core.exceptions import (
     BadRequest,
+    NotImplementedFeature,
     Unauthorized,
     UpstreamError,
 )
@@ -365,7 +366,7 @@ async def test_auth_failure_is_explicit() -> None:
 
 async def test_cancel_refuses_instead_of_pretending() -> None:
     """假装取消会让本地显示已取消、上游照常出片计费。"""
-    with pytest.raises(BadRequest) as exc:
+    with pytest.raises(NotImplementedFeature) as exc:
         await _driver(_no_network).cancel("vid_1")
 
     assert "控制台" in str(exc.value)
