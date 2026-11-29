@@ -25,6 +25,7 @@
 - 触发与后果：用户生成一条 5 秒视频后点"去字幕"→ `usage/overview` 的 `total +1`、`succeeded +1`、`quantity +1`、`durationSec +5`（原片 5 秒被算两次），`kind` 维度落进"文生视频"（派生行没有参考图），`model` 维度多出 `LibTV · 智能去字幕` 一行；`breakdown.share` 分母随之膨胀，`/usage/records` 与导出 CSV 里出现第二条 `subtitle_erased` 任务，与任务中心显示的条数不一致。这不是"近似重复"：`duration_sec` 是父任务的拷贝，重复量等于原片时长。
 - 最小修复属主：`modules/task`（`usage_provider._conditions`、`export_source.fetch`）补 `VideoTask.derived_from_task_id.is_(None)`；若要统计去字幕，另立维度而不是混进主口径。与 09-task 的 M2 是同一处，本条补充"时长精确翻倍"的量化后果。
 - 验证：造一条 `completed` 父任务 + 一条 `subtitle_erased` 派生行，断言 `aggregate_usage` 的 `total/quantity/duration_sec` 各只增 1/1/5，`model` 维度不含 `LibTV · 智能去字幕`，`fetch()` 只返回 1 行。
+- **状态（2026-11-29）**：已修复。usage `_conditions` 与 export `fetch` 都补 `derived_from_task_id IS NULL`；回归用例覆盖总览、明细与导出。
 
 ### H2 `/usage/records` 的 `page` 无上界：一个查询参数就能把上百万行拉进进程
 
@@ -32,6 +33,7 @@
 - 触发与后果：`GET /usage/records?page=100000&pageSize=100&start=2025-12-01` → offset≈10^7，每个来源执行 `LIMIT 10^7` 并把结果全部 ORM 化、再 `extend` 进同一个 list、再 `sort`。单请求内存可达数 GB，进程被 OOM；即便不 OOM，响应时间也与页深线性增长。`usage:read` 是"看自己用量"的普通权限，不是管理权限，普通账号即可触发（跨来源时两倍放大）。设计上"每来源取前 offset+limit 再合并"本身是正确算法（保证跨来源页不重叠），缺的是 offset 上限。
 - 最小修复属主：`core/response.py`（给 `page` 一个上界，或 `usage` 单独用带 `le` 的参数）+ `usage/service.py`（超过阈值改用游标：`before_created_at` 而非 offset）。
 - 验证：`page=100000` 应返回 400 或走游标分支；现有 `test_records_merge_sources_and_paginate`（`test_usage_api.py:417-454`）只翻到第 2 页，覆盖不到这条边界。
+- **状态（2026-11-29）**：已修复。usage 明细对 `offset > 10_000` 直接 400，要求缩小时间范围；回归用例已补。
 
 ### H3 总览把 366 天全部任务行拉进 Python 聚合，且接口无限流
 
@@ -39,6 +41,7 @@
 - 触发与后果：一个高产用户（或持有 `usage:read:all` 的管理员）把区间拉到一年 → 一年内全部任务行被 Python 逐行 `classify_status`/分桶；按 11 列 × 10^5~10^6 行估算，单次请求数百 MB 到 GB 级对象分配，耗时秒级到十秒级。`share` 的分母、趋势、模板矩阵都在这一次请求里算完，刷新一次就重算一次，没有缓存也没有并发保护；多个用户同时打开看板即可拖垮 API 进程（与导出 worker 同类风险，见 M5）。
 - 最小修复属主：`provider` 侧把 `total/succeeded/quantity/duration_sec` 下推成 SQL `GROUP BY`（`created_at` 桶 + 状态 + 模型 + 模板），Python 只做合并；在完成下推前，至少给 `usage/overview` 挂 `rate_limit` 并对 `scope=all + 区间>90 天` 做限制。
 - 验证：构造 5 万行数据，测量 `overview` 的峰值内存与耗时；断言改造后 provider 发出的 SQL 含 `GROUP BY` 或返回行数不随总行数线性增长。
+- **状态（2026-11-29）**：已缓解。`/usage/overview` 与 `/usage/records` 已挂 `rate_limit`；两个 provider 的聚合查询加了 5 万行硬上限，超出返回 400。SQL `GROUP BY` 下推仍未做。
 
 ### M1 `avgDurationSec` 的分母含生图成功数：有生图时"平均视频时长"被稀释
 

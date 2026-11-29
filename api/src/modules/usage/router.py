@@ -18,7 +18,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from api.deps import require
+from api.deps import rate_limit, require
 from core.context import CurrentUser
 from core.response import ApiResponse, Page, PageParams
 from modules.usage.schema import (
@@ -64,7 +64,11 @@ ScopeQuery = Annotated[
 ]
 
 
-@router.get("/overview", summary="用量总览（汇总 / 趋势 / 构成）")
+@router.get(
+    "/overview",
+    summary="用量总览（汇总 / 趋势 / 构成）",
+    dependencies=[Depends(rate_limit("usage.overview", limit=30))],
+)
 async def usage_overview(
     service: UsageServiceDep,
     start: StartQuery = None,
@@ -77,7 +81,11 @@ async def usage_overview(
     )
 
 
-@router.get("/records", summary="用量明细")
+@router.get(
+    "/records",
+    summary="用量明细",
+    dependencies=[Depends(rate_limit("usage.records", limit=60))],
+)
 async def usage_records(
     service: UsageServiceDep,
     params: Annotated[PageParams, Depends()],

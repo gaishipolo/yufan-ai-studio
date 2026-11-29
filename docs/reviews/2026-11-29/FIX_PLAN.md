@@ -237,3 +237,6 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - P0-6 驱动 H1：**done**。`model_driver.retry` 闸门覆盖 `submit_attempts>0`；审计留证据。
 - 生图/驱动的 M1（abandon 顺序）仍未修，沿用 Batch 3 计划。
 - P0-7 驱动 H2：**done**。`ReceiptConflict` 改为 409 + `no_submission_sent`；runner 保留意图标记并退避，不再判「提交结果未知」。
+- P1-1 用量 H1：**done**。usage/export 都过滤派生任务；总览、明细、导出回归已补。
+- P1-2 用量 H2：**done**。明细 `offset > 10_000` 直接 400，避免大页深拉全量。
+- P1-3 用量 H3：**partial**。overview/records 已限流，聚合查询加 5 万行上限；SQL `GROUP BY` 下推仍待做。

@@ -57,7 +57,11 @@ class TaskExportSource:
         params: dict[str, Any],
         limit: int,
     ) -> list[Sequence[Any]]:
-        stmt = select(VideoTask).where(VideoTask.author_id == actor_id)
+        stmt = select(VideoTask).where(
+            VideoTask.author_id == actor_id,
+            # 派生任务不是用户「又生成了一条」，导出不能多两行。
+            VideoTask.derived_from_task_id.is_(None),
+        )
 
         status = params.get("status")
         if isinstance(status, str) and status:

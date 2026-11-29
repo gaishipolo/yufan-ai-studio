@@ -35,6 +35,7 @@ def _insert_video(
     template_key: str = "",
     template_name: str = "",
     template_version: int | None = None,
+    derived_from_task_id: str | None = None,
 ) -> str:
     """插一行视频任务。绕开接口是因为接口造不出 `completed` / `failed` 的行。"""
     from db.session import get_session_factory
@@ -56,6 +57,7 @@ def _insert_video(
                 template_key=template_key or None,
                 template_name=template_name or None,
                 template_version=template_version,
+                derived_from_task_id=derived_from_task_id,
             )
             row.created_at = created_at
             row.updated_at = created_at
@@ -466,3 +468,82 @@ def test_overview_without_providers_is_neutral(client: TestClient, api: str, no_
     assert data["summary"]["successRate"] == 0
     # 趋势照样把区间补满：前端画图不用特判「没来源」
     assert len(data["trend"]) == 30
+
+
+def test_derived_tasks_do_not_double_count_usage(client: TestClient, api: str) -> None:
+    """去字幕版是派生任务，不该把「已产出时长」再算一遍。"""
+    user, headers = _make_user(client, ["usage:read"])
+    moment = datetime.now(UTC) - timedelta(days=1)
+
+    parent = _insert_video(
+        author_id=user["id"],
+        author_name="我",
+        status="completed",
+        created_at=moment,
+        duration_sec=12,
+    )
+    _insert_video(
+        author_id=user["id"],
+        author_name="我",
+        status="completed",
+        created_at=moment,
+        duration_sec=12,
+        derived_from_task_id=parent,
+    )
+
+    data = client.get(
+        f"{api}/usage/overview", headers=headers, params=_range()
+    ).json()["data"]
+    assert data["summary"]["total"] == 1
+    assert data["summary"]["durationSec"] == 12
+
+    records = client.get(
+        f"{api}/usage/records", headers=headers, params=_range()
+    ).json()["data"]
+    assert records["total"] == 1
+
+    from modules.task.export_source import TaskExportSource
+
+    async def export_rows() -> list:
+        from db.session import get_session_factory
+
+        async with get_session_factory()() as session:
+            return await TaskExportSource().fetch(
+                session, actor_id=user["id"], params={}, limit=100
+            )
+
+    assert len(asyncio.run(export_rows())) == 1
+
+
+def test_records_reject_unbounded_page_offset(client: TestClient, api: str) -> None:
+    """明细页码不能无上界：每个来源都会按 offset+limit 全量取回再合并。"""
+    _, headers = _make_user(client, ["usage:read"])
+
+    resp = client.get(
+        f"{api}/usage/records",
+        headers=headers,
+        params={**_range(), "page": 100_000, "pageSize": 100},
+    )
+    assert resp.status_code == 400, resp.text
+    assert "最多翻到" in resp.json()["message"]
+
+
+def test_overview_rejects_oversized_aggregate(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """总览不再把任意大区间全量拉进进程：超过行数上限直接要求缩小范围。"""
+    import modules.task.usage_provider as provider
+
+    user, headers = _make_user(client, ["usage:read"])
+    _insert_video(
+        author_id=user["id"],
+        author_name="我",
+        status="completed",
+        created_at=datetime.now(UTC) - timedelta(days=1),
+        duration_sec=5,
+    )
+    monkeypatch.setattr(provider, "MAX_AGGREGATE_ROWS", 0)
+
+    resp = client.get(f"{api}/usage/overview", headers=headers, params=_range())
+    assert resp.status_code == 400, resp.text
+    assert "数据量过大" in resp.json()["message"]

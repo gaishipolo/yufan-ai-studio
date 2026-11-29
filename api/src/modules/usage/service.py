@@ -17,6 +17,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 
 from core.context import CurrentUser
+from core.exceptions import BadRequest
 from core.ports.usage_metrics import (
     UsageBreakdownItem,
     UsageQuery,
@@ -40,6 +41,10 @@ from modules.usage.schema import (
 
 #: 默认区间（天）。看板默认看最近一个月 —— 再短看不出趋势，再长没人等。
 DEFAULT_RANGE_DAYS = 30
+
+#: 明细只支持前 N 条：各来源要按 `offset+limit` 全量取回再合并，
+#: 页码无上界时一个请求就能把几千万行拉进进程。
+MAX_RECORD_OFFSET = 10_000
 
 #: 单次查询允许的最大区间（天）。看板是给人看的统计，不是数据仓库；
 #: 一年以上的区间几乎没人看，却会把整张表扫一遍。
@@ -306,6 +311,11 @@ class UsageService:
     ) -> Page[UsageRecordOut]:
         """用量明细（跨来源合并后分页）。"""
         page_params = params or PageParams()
+        if page_params.offset > MAX_RECORD_OFFSET:
+            raise BadRequest(
+                f"用量明细最多翻到第 {MAX_RECORD_OFFSET // page_params.page_size + 1} 页；"
+                "更早的数据请缩小时间范围后导出"
+            )
         effective_scope = self._resolve_scope(scope)
         start_at, end_at = self._resolve_range(start, end)
         query = self._query(

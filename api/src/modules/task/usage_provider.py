@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from core.exceptions import BadRequest
 from core.ports.usage_metrics import (
     UsageAggregate,
     UsageQuery,
@@ -41,6 +42,9 @@ def _conditions(query: UsageQuery) -> list[Any]:
     conditions: list[Any] = [
         VideoTask.created_at >= query.start,
         VideoTask.created_at <= query.end,
+        # 派生任务（去字幕版）复用同一张表、拷贝父任务时长；不排掉就会
+        # 让「已产出时长」精确翻倍。
+        VideoTask.derived_from_task_id.is_(None),
     ]
     # 数据范围只在来源方自己有跨用户开关时生效。没有 `usage:read:all` 的人
     # 即便被看板传了 scope=all，也只能看自己的任务。
@@ -51,6 +55,9 @@ def _conditions(query: UsageQuery) -> list[Any]:
 
 def _kind_of(reference_ids: list[str] | None) -> str:
     return _KIND_IMAGE if reference_ids else _KIND_TEXT
+
+
+MAX_AGGREGATE_ROWS = 50_000
 
 
 async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
@@ -70,9 +77,11 @@ async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
                     VideoTask.template_key,
                     VideoTask.template_name,
                     VideoTask.template_version,
-                ).where(*_conditions(query))
+                ).where(*_conditions(query)).limit(MAX_AGGREGATE_ROWS + 1)
             )
         ).all()
+        if len(rows) > MAX_AGGREGATE_ROWS:
+            raise BadRequest("区间数据量过大，请缩小时间范围后再看")
 
     normalized = [
         UsageRow(
