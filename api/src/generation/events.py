@@ -22,6 +22,8 @@ EVT_GENERATION_SUCCEEDED = "generation.succeeded"
 EVT_GENERATION_FAILED = "generation.failed"
 #: 内部工作项：成功落库后归档/封面等收尾。写进 outbox，进程崩了也会重试。
 EVT_GENERATION_FINALIZE = "generation.finalize"
+#: 内部工作项：恢复期入队失败后的补偿投递。写进 outbox，由周期投递器重试。
+EVT_GENERATION_REDISPATCH = "generation.redispatch"
 
 ALL_GENERATION_EVENTS = (
     EVT_GENERATION_SUBMITTED,
@@ -29,6 +31,7 @@ ALL_GENERATION_EVENTS = (
     EVT_GENERATION_SUCCEEDED,
     EVT_GENERATION_FAILED,
     EVT_GENERATION_FINALIZE,
+    EVT_GENERATION_REDISPATCH,
 )
 
 

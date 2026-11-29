@@ -444,7 +444,14 @@ class TaskService:
         try:
             provider = self.router.provider_for(spec.id)
         except Exception:  # noqa: BLE001 - 装配异常不该把受理期变成 500
-            logger.warning("解析供应商失败，跳过参考素材限制校验 model=%s", spec.id)
+            logger.exception("解析供应商失败 model=%s", spec.id)
+            # 带了参考素材却拿不到供应商声明时不能 fail-open：超张数/超时长/
+            # 格式不符的素材会被放行到上游，用户要么收到英文 400，要么拿到一段
+            # 被静默截断的成片。宁可当场 502 让他稍后重试。
+            if references:
+                raise UpstreamError(
+                    "模型供应商暂时不可用，无法校验参考素材，请稍后重试"
+                ) from None
             provider = None
         _check_reference_limits(spec, provider, references)
         _check_reference_durations(spec, provider, references)
@@ -653,6 +660,9 @@ class TaskService:
         # 否则「attempts>0 且无 external_id」会被误判为「提交结果未知」，
         # 重试刚入队就被防重复计费的防线拦下（R3-01）
         task.submit_attempts = 0
+        # 上一轮的供应商形态快照不能带进新一轮：沿用旧值会让恢复器拿旧驱动的
+        # 「sync/async」分类去决定能否续轮询，与本次提交实际形态可能不同源。
+        task.submit_mode = None
         task.output_url = None
         task.downloadable = False
         # 封面也是上一版产物的，**要清掉**：留着的话重试期间卡片会继续显示旧片的

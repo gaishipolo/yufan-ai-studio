@@ -124,6 +124,7 @@
 - 触发与后果：新增 kind 若只依赖启动恢复，一次入队失败即静默停留到下次重启。
 - 最小修复属主：`generation.recovery`——把失败的 id 落进 outbox/重试表，或给所有 kind 提供统一巡检入口。
 - 验证：桩 `dispatch` 抛错，断言存在可被下一轮拾取的补偿记录。
+- **状态（2026-11-29）**：已修复。恢复期 `dispatch` 失败写 `generation.redispatch` outbox 事件（同事务落库），周期投递器调用 `runner.dispatch` 重投；subscriber 失败继续按 outbox 退避。回归用例断言 `resubmit_deferred=1` 且 outbox 有对应 payload。
 
 ## 4. 健壮性检查表
 

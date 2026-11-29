@@ -516,3 +516,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 导出 L5：**done**。CSV 公式前缀补上 LF；审计 `detail` 已按 JSON 文本入格。
 - 导出 L6：**done**。回收任务单次调用翻页扫完，不再每小时卡 200 条。
 - 模板封装 L1：**done**。随机改写失败写 warning（模板 key / 槽位 / 异常），有 caplog 回归。
+
+### 8.55 第五十一批 Low 状态（2026-11-29）
+
+- 任务 L1：**done**。人工重试复位 `submit_mode`，不再沿用上一轮供应商形态。
+- 任务 L8：**done**。解析供应商失败且带参考素材时 fail-closed（502），不跳过限制校验。
+- 生成 L5：**done**。恢复期入队失败写 `generation.redispatch` outbox，投递器重投；新增回归。

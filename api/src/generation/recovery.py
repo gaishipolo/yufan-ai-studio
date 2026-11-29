@@ -50,7 +50,11 @@ from core.ports.submission_ledger import lookup_recovery_external_id
 from db.outbox import dispatch_pending
 from db.outbox import record as record_event
 from db.session import get_session_factory
-from generation.events import EVT_GENERATION_FAILED, EVT_GENERATION_FINALIZE
+from generation.events import (
+    EVT_GENERATION_FAILED,
+    EVT_GENERATION_FINALIZE,
+    EVT_GENERATION_REDISPATCH,
+)
 from generation.pipeline import get_pipeline
 from generation.runner import SUBMIT_UNKNOWN_MESSAGE, GenerationRunner, get_runner
 from generation.spec import GenerationRecord
@@ -317,6 +321,7 @@ async def recover_kind(
         "resume_poll": 0,
         "needs_review": 0,
         "sync_orphan": 0,
+        "resubmit_deferred": 0,
         "skipped": 0,
     }
     failed_events = 0
@@ -371,8 +376,26 @@ async def recover_kind(
                 # 提交前就中断了：先复位现场，再重新走 submit。不复位的话，
                 # 记录可能停在 running / 旧进度，页面会一直显示「运行中 · 62%」。
                 if await _reset_for_resubmit(kind, record):
-                    await active.dispatch(kind, record.id)
-                    counts["resubmit"] += 1
+                    try:
+                        await active.dispatch(kind, record.id)
+                        counts["resubmit"] += 1
+                    except Exception:  # noqa: BLE001
+                        # 入队失败不能只留日志：没有巡检的 kind 会永远停在 queued。
+                        # 写一条 outbox 待办，由周期投递器在队列恢复后重投。
+                        logger.exception(
+                            "恢复期入队失败，写补偿事件 kind=%s id=%s",
+                            kind,
+                            record.id,
+                        )
+                        async with get_session_factory()() as session:
+                            await record_event(
+                                session,
+                                EVT_GENERATION_REDISPATCH,
+                                kind=kind,
+                                record_id=record.id,
+                            )
+                            await session.commit()
+                        counts["resubmit_deferred"] += 1
         except Exception:  # noqa: BLE001 - 单条失败不阻塞其余记录
             logger.exception("恢复失败 kind=%s id=%s", kind, record.id)
 
@@ -485,6 +508,16 @@ async def _finalize_generation(event: DomainEvent) -> None:
     if not kind or not record_id:
         return
     await get_runner().finalize(kind, record_id)
+
+
+@get_event_bus().subscribe(EVT_GENERATION_REDISPATCH)
+async def _redispatch_generation(event: DomainEvent) -> None:
+    """恢复期入队失败的补偿：队列恢复后重新投递；失败由 outbox 退避重试。"""
+    kind = str(event.payload.get("kind", ""))
+    record_id = str(event.payload.get("record_id", ""))
+    if not kind or not record_id:
+        return
+    await get_runner().dispatch(kind, record_id)
 
 
 __all__ = [

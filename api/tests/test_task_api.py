@@ -1281,3 +1281,76 @@ def test_retry_abandons_ledger_before_commit(
     assert row.status == "failed"
     assert row.external_id == "ext-ledger"
     assert row.error_message == "上一轮失败"
+
+
+def test_retry_clears_the_previous_submit_mode(
+    client: TestClient, api: str
+) -> None:
+    """上一轮的 sync/async 快照不能带进新一轮：否则恢复器会按旧形态分类。"""
+    from db.session import get_session_factory
+    from modules.task.enums import TaskStatus
+    from modules.task.models import VideoTask
+
+    async def seed() -> str:
+        async with get_session_factory()() as session:
+            task = VideoTask(
+                title="旧快照",
+                prompt="雨夜",
+                status=TaskStatus.FAILED.value,
+                model="Seedance 2.5",
+                model_id="seedance-2.5",
+                external_id="echo-video-old",
+                submit_attempts=1,
+                submit_mode="sync",
+                author_id="u_001",
+                author_name="老大",
+            )
+            session.add(task)
+            await session.commit()
+            return task.id
+
+    async def read_mode(task_id: str) -> str | None:
+        async with get_session_factory()() as session:
+            row = await session.get(VideoTask, task_id)
+            assert row is not None
+            return row.submit_mode
+
+    async def cleanup(task_id: str) -> None:
+        from sqlalchemy import delete
+
+        async with get_session_factory()() as session:
+            await session.execute(delete(VideoTask).where(VideoTask.id == task_id))
+            await session.commit()
+
+    task_id = asyncio.run(seed())
+    try:
+        resp = client.post(f"{api}/tasks/{task_id}/retry?confirmCharged=true")
+        assert resp.status_code == 200, resp.text
+        assert asyncio.run(read_mode(task_id)) is None
+    finally:
+        asyncio.run(cleanup(task_id))
+
+
+def test_provider_resolution_failure_with_references_fails_closed(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """拿不到供应商声明时不能跳过参考素材校验：宁可 502，也不放行到上游。"""
+    from infra import get_model_router
+
+    asset = upload_image(client, api, {}, name="ref.png", color="gold")
+    router = get_model_router()
+
+    def explode(model: str, *, allow_fallback: bool = True) -> None:
+        raise RuntimeError("assembly half-initialized")
+
+    monkeypatch.setattr(router, "provider_for", explode)
+    resp = client.post(
+        f"{api}/tasks",
+        json={
+            "prompt": "带参考图但供应商解析失败",
+            "model": _REF_MODEL,
+            "referenceLibraryIds": [asset["id"]],
+        },
+    )
+    assert resp.status_code == 502, resp.text
+    assert "无法校验参考素材" in resp.json()["message"]

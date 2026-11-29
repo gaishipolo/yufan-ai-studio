@@ -20,7 +20,11 @@ from sqlalchemy import select
 from core.events import get_event_bus
 from db.outbox import OutboxEvent
 from db.session import get_session_factory
-from generation.events import EVT_GENERATION_FAILED, EVT_GENERATION_FINALIZE
+from generation.events import (
+    EVT_GENERATION_FAILED,
+    EVT_GENERATION_FINALIZE,
+    EVT_GENERATION_REDISPATCH,
+)
 from generation.recovery import (
     SYNC_PROVIDER_ORPHAN_MESSAGE,
     recover_declared,
@@ -197,6 +201,34 @@ async def test_queued_without_attempt_is_resubmitted(
 
     assert counts["resubmit"] >= 1
     assert rid in runner.dispatched
+
+
+async def test_dispatch_failure_during_recovery_is_retried_from_outbox(
+    created_ids: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """入队失败不能停在 queued 等人重启：写 outbox 补偿事件让投递器重投。"""
+
+    class _FailingRunner(_Runner):
+        async def dispatch(self, kind: str, rid: str) -> str:
+            raise RuntimeError("queue down")
+
+    _router(monkeypatch, supports_poll=True)
+    rid = await _insert()
+    created_ids.append(rid)
+
+    counts = await recover_kind("image", runner=_FailingRunner())  # type: ignore[arg-type]
+    assert counts["resubmit_deferred"] == 1
+
+    async with get_session_factory()() as session:
+        rows = (
+            await session.scalars(
+                select(OutboxEvent).where(
+                    OutboxEvent.name == EVT_GENERATION_REDISPATCH
+                )
+            )
+        ).all()
+    payloads = [json.loads(row.payload) for row in rows]
+    assert any(item.get("record_id") == rid for item in payloads), payloads
 
 
 async def test_recover_declared_skips_modules_with_own_startup(
