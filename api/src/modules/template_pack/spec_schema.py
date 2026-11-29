@@ -26,6 +26,7 @@ from core.template_spec import (
     RefMode,
     SlotBinding,
     SlotType,
+    prompt_limit_for_capability,
 )
 
 #: 槽位 key（进 `{{slot:key}}`，只允许下划线）
@@ -405,6 +406,8 @@ class SpecLimitsOut(CamelModel):
 
     prompt_max: int = MAX_PROMPT
     prompt_execution_limit: int = EXECUTION_PROMPT_LIMIT
+    #: 图片能力模板的发布上限（比视频低）；前端按模板模型能力选这一项显示。
+    image_prompt_execution_limit: int = prompt_limit_for_capability("image")
 
 
 # ---- 模板独立标签词表（2026-11-27）----

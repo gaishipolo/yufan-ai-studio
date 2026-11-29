@@ -17141,6 +17141,11 @@
             "type": "integer",
             "title": "Promptexecutionlimit",
             "default": 7000
+          },
+          "imagePromptExecutionLimit": {
+            "type": "integer",
+            "title": "Imagepromptexecutionlimit",
+            "default": 2000
           }
         },
         "type": "object",

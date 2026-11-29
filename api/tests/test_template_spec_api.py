@@ -1940,3 +1940,10 @@ def test_publish_can_require_the_revision_it_validated(client: TestClient) -> No
     )
     assert stale.status_code == 409, stale.text
 
+
+
+def test_limits_expose_the_image_capability_ceiling(client: TestClient) -> None:
+    """图片模板按 2000 字判上限，不能只看视频的 7000。"""
+    headers = _headers(client)
+    limits = client.get(f"{API}/limits", headers=headers).json()["data"]
+    assert limits["imagePromptExecutionLimit"] < limits["promptExecutionLimit"]

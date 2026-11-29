@@ -3970,6 +3970,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 |---|---|---|---|
 | `promptMax` | `number` | 否 |  |
 | `promptExecutionLimit` | `number` | 否 |  |
+| `imagePromptExecutionLimit` | `number` | 否 |  |
 
 #### `GET /api/v1/template-specs/published`
 
@@ -6056,6 +6057,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 |---|---|---|---|
 | `promptMax` | `number` | 否 |  |
 | `promptExecutionLimit` | `number` | 否 |  |
+| `imagePromptExecutionLimit` | `number` | 否 |  |
 
 ### `SpecPublishOut`
 

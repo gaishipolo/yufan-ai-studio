@@ -58,6 +58,7 @@
 - 后果：界面显示「2500 / 7000」且不变红，作者按这个数写；发布 400「超过执行层上限 2000 字」，且 `promptOver` 永远不生效。
 - 最小修复属主：`/template-specs/limits` 按能力返回（后端契约），或前端用模型目录 capability 取 min；预检补长度判据。
 - 验证：组件测试（image 模型 + 2500 字 → 红字）；契约测试对着 `PROMPT_LIMITS_BY_CAPABILITY` 钉住。
+- **状态（2026-11-29）**：已修复。`SpecLimitsOut` 增加 `imagePromptExecutionLimit`；编辑页按模板模型能力取上限，并在提交前拦下超限。
 
 ### M3 · 删槽位只清正文引用，别的槽位「选中时文案 / 未选时文案」里的引用留成悬空
 

@@ -1673,6 +1673,7 @@ export interface SpecGroupIn {
 export interface SpecLimitsOut {
   promptMax?: number;
   promptExecutionLimit?: number;
+  imagePromptExecutionLimit?: number;
 }
 
 /** SpecPublishOut */

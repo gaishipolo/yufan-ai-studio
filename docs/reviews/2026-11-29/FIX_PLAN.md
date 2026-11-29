@@ -406,3 +406,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 驱动 L6：**done**。被拒轮次保留为 `superseded` 历史行，不再物理删除。
 - 生成 L2：**done**。恢复跳过计入 `skipped`，与「没有记录」可区分。
+
+### 8.32 第二十八批前端 Medium 状态（2026-11-29）
+
+- 模板规格前端 M1：**done**。提交前按模型能力检查提示词长度。
+- 模板规格前端 M2：**done**。契约新增图片能力上限，编辑页按能力取数。
