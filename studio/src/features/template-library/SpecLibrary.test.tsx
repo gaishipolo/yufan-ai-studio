@@ -5,6 +5,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {TagOut, TemplateSpecOut} from '@/shared/api/schema';
 import {SpecLibrary} from './SpecLibrary';
+import {confirmStillValid} from './submitGuard';
 
 const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, tagState} = vi.hoisted(() => ({
   compileMock: vi.fn(),
@@ -827,5 +828,27 @@ describe('模板库：标签筛选与卡片标签', () => {
       expect(within(value).queryByRole('button', {name: /6036/})).toBeNull(),
     );
     expect(within(value).getByRole('button', {name: /写实/})).toBeInTheDocument();
+  });
+});
+
+
+describe('模板库：提交前置条件复核', () => {
+  it('缺项变化或版本更新后，已打开的确认不再有效', () => {
+    expect(confirmStillValid(0, 3, 3)).toBe(true);
+    expect(confirmStillValid(1, 3, 3)).toBe(false);
+    expect(confirmStillValid(0, 3, 4)).toBe(false);
+  });
+
+  it('筛选隐藏当前模板时保留右栏，清空筛选后填写还在', async () => {
+    const user = userEvent.setup();
+    renderLibrary();
+    await fillRequiredSlot(user);
+
+    const search = screen.getByLabelText('搜索模板');
+    await user.type(search, '不存在的模板');
+    expect(screen.getByText(/当前模板被筛选隐藏/)).toBeInTheDocument();
+
+    await user.clear(search);
+    expect(screen.getByRole('button', {name: /生成视频/})).toBeEnabled();
   });
 });

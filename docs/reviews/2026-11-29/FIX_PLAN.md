@@ -353,3 +353,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板规格前端 M3：**done**。删槽位同时清 `filledText` / `emptyText` 的引用。
 - 模板规格前端 M4：**done**。建容器前先规范化，`nextGroupKey` 避开残留声明。
 - 模板规格前端 M6：**done**。选中时文案引用可选槽位时实时红字提示。
+
+### 8.22 第二十批前端 Medium 状态（2026-11-29）
+
+- 模板库前端 M2：**done**。筛选不再静默改选模板，右栏记住当前模板并提示被隐藏。
+- 模板库前端 M6：**done**。提交前复核缺项与版本，`submitting` 串起 compile→task。

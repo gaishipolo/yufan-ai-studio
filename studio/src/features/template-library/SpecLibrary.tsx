@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Play, Plus } from 'lucide-react';
 import { KIND_LABEL } from '@/entities/library/model/types';
@@ -27,6 +27,7 @@ import type { SpecCompileOut, SpecSlotOut, TemplateSpecOut, SpecSlotIn,
 } from '@/shared/api/schema';
 import { AssetPicker, type PickedAsset } from '@/features/template-specs/AssetPicker';
 import { ApiError, errorHttpStatus } from '@/shared/api/types';
+import { confirmStillValid } from './submitGuard';
 import {
   effectiveModelIds,
   hasSingleSlotRef,
@@ -329,13 +330,27 @@ export function SpecLibrary() {
   );
   const hasActiveFilter = keyword.trim().length > 0 || selectedTagIds.length > 0;
 
-  const spec = items.find(item => item.key === selectedKey) ?? items[0];
+  /* 选中的模板被筛选隐藏时**保留右栏**：回退到 `items[0]` 会把正在填的表
+     换成另一个模板（effect 依赖 focused），用户只是搜了一下就丢了填写。
+     记住最后一次展示的 key，筛选暂时隐身时仍用它。 */
+  const allItems = published.data?.items ?? [];
+  const lastShownKey = useRef<string | null>(null);
+  const spec =
+    allItems.find(item => item.key === selectedKey) ??
+    items[0] ??
+    allItems.find(item => item.key === lastShownKey.current);
+  const specHiddenByFilter =
+    spec !== undefined && !items.some(item => item.key === spec.key);
+  useEffect(() => {
+    if (spec) lastShownKey.current = spec.key;
+  }, [spec]);
   const slots = slotsOf(spec);
   const version = spec?.latest;
   const focused = spec?.key ?? null;
   /* 这个模板有没有**可改写的可选槽位**：只看已发布版本。草稿里改了但没发版，
      使用者拿到的仍是旧版本，选随机档会被后端 400。 */
   const randomAvailable = hasRewritableSlots(version);
+  /* 被筛选隐藏时给一句说明：右栏还在，但列表里找不到它，用户会以为选错了。 */
   /* 档位用**派生值**而不是在 effect 里改 state：换模板后 state 可能还停在
      `random`，而新模板没有可改写槽位。派生让「选中的档」与「实际生效的档」
      永远一致；用 effect 同步会有一个渲染窗口，那期间提交会带上错的标记。 */
@@ -667,7 +682,9 @@ export function SpecLibrary() {
   const filledCount = fillSlots.length - missing.length;
   const progress = fillSlots.length > 0 ? Math.round((filledCount / fillSlots.length) * 100) : 0;
 
-  const busy = compile.isPending || submission.pending;
+  const [submitting, setSubmitting] = useState(false);
+  const confirmedVersion = useRef<number | null>(null);
+  const busy = compile.isPending || submission.pending || submitting;
 
   /* 二次确认框的内容。**在按下之前**把这次提交会带出去的东西摊开：
      模板、模型、素材、生效参数、计费方式。
@@ -758,7 +775,18 @@ export function SpecLibrary() {
   };
 
   const submit = async () => {
-    if (!spec) return;
+    if (!spec || submitting) return;
+    /* 确认框打开之后，模板可能刷新到新版本、填写也可能被清空：
+       提交前重算一次，和打开确认框时不一致就中止，避免 compile 400 或
+       同一次点击落两条任务。 */
+    if (!confirmStillValid(missing.length, confirmedVersion.current, version?.version)) {
+      setConfirming(false);
+      setError('模板或填写内容已更新，请重新确认后再提交');
+      toast('模板或填写内容已更新，请重新确认', 'error');
+      return;
+    }
+    setSubmitting(true);
+    try {
     setError('');
     setNote('');
     /* 确认框立刻关：随机档要等模型改写提示词（实测可达一分多钟），
@@ -830,6 +858,9 @@ export function SpecLibrary() {
       setNote(`已提交：${task.title || task.id}`);
       toast('任务已提交，可在任务中心查看进度', 'success');
     }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (published.isLoading) {
@@ -886,6 +917,11 @@ export function SpecLibrary() {
           <span className="rounded-xs bg-panel-soft px-2 py-[2px] text-micro text-ink-soft ring-1 ring-inset ring-line-soft">
             {items.length} 个模板
           </span>
+          {specHiddenByFilter && spec && (
+            <span className="text-micro text-warn-deep">
+              当前模板被筛选隐藏（右栏保留，清空筛选可见）
+            </span>
+          )}
         </div>
         {/* 两行标签筛选（维度 / 取值）放在工具栏下方，跟搜索框同属「挑模板」的
             前置动作；选中项发后端筛选，关键词仍在本地滤。 */}
@@ -1248,7 +1284,10 @@ export function SpecLibrary() {
                 size="lg"
                 variant={missing.length > 0 ? 'secondary' : 'primary'}
                 disabled={busy || missing.length > 0}
-                onClick={() => setConfirming(true)}
+                onClick={() => {
+                  confirmedVersion.current = version?.version ?? null;
+                  setConfirming(true);
+                }}
               >
                 <Play size={13} />
                 {busy
@@ -1297,7 +1336,10 @@ export function SpecLibrary() {
                 className="shrink-0"
                 variant="primary"
                 disabled={busy}
-                onClick={() => setConfirming(true)}
+                onClick={() => {
+                  confirmedVersion.current = version?.version ?? null;
+                  setConfirming(true);
+                }}
               >
                 <Play size={13} />
                 {busy
