@@ -25,6 +25,7 @@ from db.app_meta import get_json, set_json
 from infra.env_lock import env_write_lock
 from infra.llm.providers.openai_compatible import provider_config
 from infra.llm.providers.source import (
+    all_keys_of,
     normalize_provider_name,
     parse_model_entries,
     read_file_values,
@@ -143,13 +144,18 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
     values = read_file_values()
     old_prefix = f"LLM_{old_name.upper()}_"
     new_prefix = f"LLM_{new_name.upper()}_"
-    old_keys = [key for key in values if key.startswith(old_prefix)]
+    # 按**精确键名**取，不能用 `LLM_<OLD>_` 前缀：`alpha` 与 `alpha_two`
+    # 共享前缀，前缀匹配会把兄弟供应商整组搬走（含密钥）。
+    old_keys = [key for key in all_keys_of(old_name) if key in values]
     if not old_keys:
         raise ValueError(f"供应商 {old_name} 不存在")
-    env_old = [key for key in os.environ if key.startswith(old_prefix)]
+    old_key_set = set(old_keys)
+    env_old = [key for key in all_keys_of(old_name) if key in os.environ]
     if env_old:
         raise ValueError("这些项由进程环境变量提供，不能改名：" + "、".join(sorted(env_old)))
-    conflicts = [key for key in (*values, *os.environ) if key.startswith(new_prefix)]
+    conflicts = [
+        key for key in all_keys_of(new_name) if key in values or key in os.environ
+    ]
     if conflicts:
         raise ValueError("目标供应商名已存在：" + new_name)
 
@@ -179,7 +185,7 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
             for line in read_lines()
             if not (
                 (match := _LINE_RE.match(line)) is not None
-                and match.group(1).startswith(old_prefix)
+                and match.group(1) in old_key_set
             )
         ]
         _atomic_write(_replace_lines(kept, changes))
@@ -235,7 +241,9 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
     target = normalize_provider_name(target_name)
     values = read_file_values()
     new_prefix = f"LLM_{target.upper()}_"
-    conflicts = [key for key in (*values, *os.environ) if key.startswith(new_prefix)]
+    conflicts = [
+        key for key in all_keys_of(target) if key in values or key in os.environ
+    ]
     if conflicts:
         raise ValueError("目标供应商名已存在：" + target)
 

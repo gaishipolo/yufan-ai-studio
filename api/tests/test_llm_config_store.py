@@ -553,3 +553,56 @@ def test_同名重建不会继承旧供应商的密钥或超时(clean_env: None)
     assert values.get("LLM_X_API_KEY") is None
     assert values.get("LLM_X_MODEL") is None
     assert values.get("LLM_X_TIMEOUT_SEC") is None
+
+
+def test_改名不会搬走同前缀兄弟供应商(clean_env: None) -> None:
+    from infra.llm.providers.source import read_file_values
+
+    save_provider(
+        "alpha",
+        base_url="https://alpha.example/v1",
+        api_key="sk-alpha",
+        models=(ModelMapping("alpha/flash", "F"),),
+    )
+    save_provider(
+        "alpha_two",
+        base_url="https://alpha-two.example/v1",
+        api_key="sk-alpha-two",
+        models=(ModelMapping("alpha_two/flash", "F"),),
+    )
+    with ENV_PATH.open("a", encoding="utf-8") as handle:
+        handle.write("\nLLM_ALPHA_MODEL=legacy-model\nLLM_ALPHA_TIMEOUT_SEC=600\n")
+
+    rename_provider("alpha", "beta")
+
+    values = read_file_values()
+    assert values.get("LLM_BETA_BASE_URL") == "https://alpha.example/v1"
+    assert values.get("LLM_BETA_MODEL") == "legacy-model"
+    assert values.get("LLM_ALPHA_BASE_URL") is None
+    assert values.get("LLM_ALPHA_TWO_BASE_URL") == "https://alpha-two.example/v1"
+    assert values.get("LLM_ALPHA_TWO_API_KEY") == "sk-alpha-two"
+    assert values.get("LLM_ALPHA_TWO_MODELS") is not None
+    assert values.get("LLM_BETA_TWO_BASE_URL") is None
+    assert {p.name for p in list_providers().providers} == {"alpha_two", "beta"}
+
+
+def test_旧default迁移不会把同前缀供应商判冲突(clean_env: None) -> None:
+    from infra.llm.providers.source import read_file_values
+
+    ENV_PATH.write_text(
+        "LLM_PRIMARY_BACKUP_BASE_URL=https://backup.example/v1\n"
+        "LLM_PRIMARY_BACKUP_API_KEY=sk-backup\n"
+        'LLM_PRIMARY_BACKUP_MODELS=[{"id":"primary_backup/flash","upstream":"F"}]\n'
+        "LLM_BASE_URL=https://legacy.example/v1\n"
+        "LLM_API_KEY=sk-legacy\n"
+        'LLM_MODELS=[{"id":"llm/flash","upstream":"F"}]\n',
+        encoding="utf-8",
+    )
+
+    migrate_legacy_default("primary")
+
+    values = read_file_values()
+    assert values.get("LLM_PRIMARY_BASE_URL") == "https://legacy.example/v1"
+    assert values.get("LLM_PRIMARY_BACKUP_BASE_URL") == "https://backup.example/v1"
+    assert values.get("LLM_PRIMARY_BACKUP_API_KEY") == "sk-backup"
+    assert {p.name for p in list_providers().providers} == {"primary", "primary_backup"}
