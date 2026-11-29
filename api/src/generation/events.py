@@ -20,12 +20,15 @@ EVT_GENERATION_SUBMITTED = "generation.submitted"
 EVT_GENERATION_PROGRESS = "generation.progress"
 EVT_GENERATION_SUCCEEDED = "generation.succeeded"
 EVT_GENERATION_FAILED = "generation.failed"
+#: 内部工作项：成功落库后归档/封面等收尾。写进 outbox，进程崩了也会重试。
+EVT_GENERATION_FINALIZE = "generation.finalize"
 
 ALL_GENERATION_EVENTS = (
     EVT_GENERATION_SUBMITTED,
     EVT_GENERATION_PROGRESS,
     EVT_GENERATION_SUCCEEDED,
     EVT_GENERATION_FAILED,
+    EVT_GENERATION_FINALIZE,
 )
 
 

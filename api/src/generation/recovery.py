@@ -44,12 +44,13 @@ from typing import Protocol, runtime_checkable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.events import DomainEvent, get_event_bus
 from core.logging import get_logger
 from core.ports.submission_ledger import lookup_recovery_external_id
 from db.outbox import dispatch_pending
 from db.outbox import record as record_event
 from db.session import get_session_factory
-from generation.events import EVT_GENERATION_FAILED
+from generation.events import EVT_GENERATION_FAILED, EVT_GENERATION_FINALIZE
 from generation.pipeline import get_pipeline
 from generation.runner import SUBMIT_UNKNOWN_MESSAGE, GenerationRunner, get_runner
 from generation.spec import GenerationRecord
@@ -444,6 +445,16 @@ async def run_startup_recovery(
                     "模块 %s 的启动恢复失败，已跳过（其它模块继续）", getattr(spec, "name", spec)
                 )
     return await recover_declared(specs)
+
+
+@get_event_bus().subscribe(EVT_GENERATION_FINALIZE)
+async def _finalize_generation(event: DomainEvent) -> None:
+    """outbox 的收尾工作项：归档/封面可重放，失败会让投递器按退避重试。"""
+    kind = str(event.payload.get("kind", ""))
+    record_id = str(event.payload.get("record_id", ""))
+    if not kind or not record_id:
+        return
+    await get_runner().finalize(kind, record_id)
 
 
 __all__ = [

@@ -17,9 +17,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from core.events import get_event_bus
 from db.outbox import OutboxEvent
 from db.session import get_session_factory
-from generation.events import EVT_GENERATION_FAILED
+from generation.events import EVT_GENERATION_FAILED, EVT_GENERATION_FINALIZE
 from generation.recovery import (
     SYNC_PROVIDER_ORPHAN_MESSAGE,
     recover_declared,
@@ -372,3 +373,21 @@ def test_video_reconcile_threshold_covers_submit_budget(
     monkeypatch.setattr(maintenance, "max_submit_budget_sec", lambda kind: 1680.0)
 
     assert maintenance._effective_stale_after_sec() >= 1680
+
+
+async def test_finalize_event_replays_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    import generation.recovery as recovery
+
+    seen: list[tuple[str, str]] = []
+
+    class _Runner:
+        async def finalize(self, kind: str, record_id: str) -> None:
+            seen.append((kind, record_id))
+
+    monkeypatch.setattr(recovery, "get_runner", lambda: _Runner())
+
+    await get_event_bus().publish_strict(
+        EVT_GENERATION_FINALIZE, kind="image", record_id="probe-finalize"
+    )
+
+    assert seen == [("image", "probe-finalize")]

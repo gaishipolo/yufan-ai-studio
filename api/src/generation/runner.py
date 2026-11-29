@@ -37,9 +37,11 @@ from core.logging import get_logger
 from core.ports.accounts import account_is_active
 from core.ports.library_ingest import get_library_ingest, has_library_ingest
 from core.ports.library_lookup import get_library_lookup, has_library_lookup
+from db.outbox import record as record_event
 from db.session import get_session_factory
 from generation.events import (
     EVT_GENERATION_FAILED,
+    EVT_GENERATION_FINALIZE,
     EVT_GENERATION_PROGRESS,
     EVT_GENERATION_SUBMITTED,
     EVT_GENERATION_SUCCEEDED,
@@ -530,15 +532,10 @@ class GenerationRunner:
             # 曾经两者共用一个 `timeout_sec × 0.8`，结果 300 秒的落盘预算
             # 被 60 秒的硬超时裁掉，慢盘上必然腰斩（见 `_POLL_QUERY_BUDGET_SEC`）。
             budget = _POLL_QUERY_BUDGET_SEC
-            # 会话开在超时块**外面**：成功了还要用它做入库，而入库属于
-            # 「落库之后的收尾」，绝不能算进轮询预算（见下方 pending 的注释）。
+            # 会话开在超时块**外面**：成功了还要用它写终态与事件。
             async with factory() as session:
                 store = pipeline.store(session)
-                # 成功时的收尾参数。落库在预算内、入库与发事件在预算外：
-                # 超时只是「这一跳没拿到结果」，而 `mark_succeeded` 一旦提交，
-                # 用户界面上就是「已完成」——再被超时打断，草稿箱空、订阅方收不到
-                # 事件，且下一跳看到终态直接 return，没有任何补偿路径。
-                pending: tuple[Any, str | None, str | None] | None = None
+                # 成功时只记「供应商说成功了」；失败由终态事务统一收口。
                 #: 预算内只记「供应商说成功了」，落盘与提交都留到预算外做
                 succeeded: tuple[Any, Any] | None = None
                 # 轮询也有硬上限：单次 poll 卡住（供应商不回、连接半开）会一直占着协程，
@@ -583,15 +580,15 @@ class GenerationRunner:
                             settings.generation_timeout_sec,
                             record.progress,
                         )
-                        if await store.mark_failed(record_id, message):
+                        if await self._settle_failed(
+                            store=store,
+                            session=session,
+                            kind=kind,
+                            record_id=record_id,
+                            owner_id=record.owner_id,
+                            message=message,
+                        ):
                             await session.commit()
-                            await self._emit(
-                                EVT_GENERATION_FAILED,
-                                kind=kind,
-                                record_id=record_id,
-                                owner_id=record.owner_id,
-                                error=message,
-                            )
                         return
 
                     # 次数上限按这条链路的节奏折算（墙钟能容纳几次就是几次），
@@ -621,15 +618,15 @@ class GenerationRunner:
                             self._elapsed_seconds(record),
                             record.progress,
                         )
-                        if await store.mark_failed(record_id, message):
+                        if await self._settle_failed(
+                            store=store,
+                            session=session,
+                            kind=kind,
+                            record_id=record_id,
+                            owner_id=record.owner_id,
+                            message=message,
+                        ):
                             await session.commit()
-                            await self._emit(
-                                EVT_GENERATION_FAILED,
-                                kind=kind,
-                                record_id=record_id,
-                                owner_id=record.owner_id,
-                                error=message,
-                            )
                         return
 
                     interval = base_interval
@@ -669,15 +666,15 @@ class GenerationRunner:
                                 polls,
                                 exc,
                             )
-                            if await store.mark_failed(record_id, message):
+                            if await self._settle_failed(
+                                store=store,
+                                session=session,
+                                kind=kind,
+                                record_id=record_id,
+                                owner_id=record.owner_id,
+                                message=message,
+                            ):
                                 await session.commit()
-                                await self._emit(
-                                    EVT_GENERATION_FAILED,
-                                    kind=kind,
-                                    record_id=record_id,
-                                    owner_id=record.owner_id,
-                                    error=message,
-                                )
                             return
                     try:
                         # 诊断：确认这一跳真的问了供应商，用的是哪个任务号/模型。
@@ -731,23 +728,16 @@ class GenerationRunner:
                             ):
                                 next_delay = self._backoff(polls, base=interval)
                             else:
-                                if not await store.mark_failed(
-                                    record_id, (result.error or "生成失败")[:_MAX_ERROR_LEN]
-                                ):
-                                    logger.info(
-                                        "记录已终态，丢弃失败结果 kind=%s id=%s",
-                                        kind,
-                                        record_id,
-                                    )
-                                    return
-                                await session.commit()
-                                await self._emit(
-                                    EVT_GENERATION_FAILED,
+                                if not await self._settle_failed(
+                                    store=store,
+                                    session=session,
                                     kind=kind,
                                     record_id=record_id,
                                     owner_id=record.owner_id,
-                                    error=result.error,
-                                )
+                                    message=(result.error or "生成失败")[:_MAX_ERROR_LEN],
+                                ):
+                                    return
+                                await session.commit()
                                 return
                         else:
                             # 「排队」不等于「在生成」：免费队列按名额串行、限流队列按上游
@@ -810,28 +800,30 @@ class GenerationRunner:
                             record_id,
                             record.external_id,
                         )
-                        if await store.mark_failed(record_id, message):
+                        if await self._settle_failed(
+                            store=store,
+                            session=session,
+                            kind=kind,
+                            record_id=record_id,
+                            owner_id=record.owner_id,
+                            message=message,
+                        ):
                             await session.commit()
-                            await self._emit(
-                                EVT_GENERATION_FAILED,
-                                kind=kind,
-                                record_id=record_id,
-                                owner_id=record.owner_id,
-                                error=message,
-                            )
                         return
                     cover_url = self._persisted_cover(result, output_url)
                     # 终态保护必须接返回值：轮询期间用户点了取消时，
                     # `mark_succeeded` 会拒绝写入（记录已是 cancelled）。
-                    # 此时继续 commit + 归档 + 发事件，用户就会先看到
-                    # 「已取消」再收到「生成成功」，草稿箱还多一条脏数据。
-                    succeeded_ok = await store.mark_succeeded(
-                        record_id,
+                    if not await self._settle_succeeded(
+                        store=store,
+                        session=session,
+                        kind=kind,
+                        record_id=record_id,
+                        owner_id=record.owner_id,
+                        model=record.model,
                         output_url=output_url,
                         cover_url=cover_url,
                         progress=result.progress or 100,
-                    )
-                    if not succeeded_ok:
+                    ):
                         logger.info(
                             "记录已终态，丢弃轮询结果 kind=%s id=%s polls=%d",
                             kind,
@@ -848,19 +840,8 @@ class GenerationRunner:
                         record_id,
                         polls,
                     )
-                    # 生成成功是既成事实，先落库再往资产库送：入库失败不该
-                    # 把用户已经看到的结果改回失败（见 `_archive`）。
-                    # 收尾动作留给超时块外的 `_finish_success`。
-                    pending = (record, output_url, cover_url)
-
-                if pending is not None:
-                    # 已经终态并提交，收尾失败只能留痕：这里再抛出去会被下面的
-                    # except 当成「这一跳失败」，而下一跳看到终态直接 return，
-                    # 结果就是「任务成功、草稿箱空、事件没发」三件事同时成立。
-                    record, output_url, cover_url = pending
-                    await self._finish_success(
-                        kind, session, record, record_id, output_url, cover_url
-                    )
+                    # 归档/封面由同一事务写入的 generation.finalize 工作项重放，
+                    # 不再依赖这一跳的剩余预算。
         except Exception:  # noqa: BLE001
             # 轮询 job 的 max_attempts=1，异常冒到 worker 会被直接丢弃；一旦丢弃，
             # 任务就永久停在 running（队列里已经没它的 job 了）。
@@ -970,7 +951,13 @@ class GenerationRunner:
         ) from last
 
     async def _archive(
-        self, kind: str, session: AsyncSession, record_id: str, stored: str | None
+        self,
+        kind: str,
+        session: AsyncSession,
+        record_id: str,
+        stored: str | None,
+        *,
+        raise_on_error: bool = False,
     ) -> None:
         """把生成结果送进资产库草稿箱（可选钩子 `pipeline.archive_request`）。
 
@@ -1001,6 +988,8 @@ class GenerationRunner:
             logger.warning(
                 "资产库入库端口未注册，生成结果不落草稿箱 kind=%s id=%s", kind, record_id
             )
+            if raise_on_error:
+                raise RuntimeError("资产库入库端口未注册，等待可用后重试")
             return
         try:
             record = await pipeline.store(session).load(record_id)
@@ -1016,6 +1005,8 @@ class GenerationRunner:
             # 否则后续同一会话里的查询会撞在「事务已被中止」上。
             with contextlib.suppress(Exception):
                 await session.rollback()
+            if raise_on_error:
+                raise
             return
         logger.info(
             "生成结果已入草稿箱 kind=%s id=%s asset=%s created=%s",
@@ -1066,44 +1057,89 @@ class GenerationRunner:
             with contextlib.suppress(Exception):
                 await session.rollback()
 
-    async def _finish_success(
+    async def _public_urls(
+        self, output_url: str | None, cover_url: str | None
+    ) -> tuple[str, str]:
+        try:
+            urls = await artifact_urls([output_url, cover_url])
+            return urls[0], urls[1]
+        except Exception:  # noqa: BLE001 - 地址算不出来也要把「成功」发出去
+            logger.exception("产物地址转换失败，事件改用原始值")
+            return output_url or "", cover_url or ""
+
+    async def _settle_succeeded(
         self,
-        kind: str,
+        *,
+        store: GenerationStore,
         session: AsyncSession,
-        record: Any,
+        kind: str,
         record_id: str,
+        owner_id: str,
+        model: str,
         output_url: str | None,
         cover_url: str | None,
-    ) -> None:
-        """落库之后的收尾：进草稿箱 + 发 `generation.succeeded` 事件。
+        progress: int,
+    ) -> bool:
+        """成功终态与事件同事务：成功事实 + 收尾工作项都不会丢。"""
+        public_output, public_cover = await self._public_urls(output_url, cover_url)
+        if not await store.mark_succeeded(
+            record_id,
+            output_url=output_url,
+            cover_url=cover_url,
+            progress=progress,
+        ):
+            logger.info("记录已终态，跳过成功结算 kind=%s id=%s", kind, record_id)
+            return False
+        await record_event(
+            session,
+            EVT_GENERATION_SUCCEEDED,
+            kind=kind,
+            record_id=record_id,
+            owner_id=owner_id,
+            model=model,
+            output_url=public_output,
+            cover_url=public_cover,
+        )
+        # 归档/封面是另一件事：即使订阅方或进程在 commit 后崩溃，outbox 也会重放。
+        await record_event(
+            session, EVT_GENERATION_FINALIZE, kind=kind, record_id=record_id
+        )
+        return True
 
-        **必须在轮询超时预算之外执行**（`handle_poll` 里与 `asyncio.timeout` 同级）。
-        预算按 `job.timeout_sec * 0.8` 算，慢盘上归档一个大视频就可能吃掉它；一旦在
-        `mark_succeeded` 提交之后被超时打断，用户看到的是「已完成」，草稿箱里却没有
-        东西、订阅方（通知 / 计费）也收不到事件 —— 而下一跳因为记录已终态直接返回，
-        没有任何补偿路径。放到预算外，最坏情况是这次轮询慢，而不是结果静默丢掉。
+    async def _settle_failed(
+        self,
+        *,
+        store: GenerationStore,
+        session: AsyncSession,
+        kind: str,
+        record_id: str,
+        owner_id: str,
+        message: str,
+    ) -> bool:
+        """失败终态与失败事件同事务。"""
+        if not await store.mark_failed(record_id, message):
+            logger.info("记录已终态，跳过失败收尾 kind=%s id=%s", kind, record_id)
+            return False
+        await record_event(
+            session,
+            EVT_GENERATION_FAILED,
+            kind=kind,
+            record_id=record_id,
+            owner_id=owner_id,
+            error=message,
+        )
+        return True
 
-        两步各自兜住异常：入库失败不能连带事件不发，事件发不出也不该让这一跳失败。
-        """
-        await self._archive(kind, session, record_id, output_url)
-        # 落库存 key（与存储驱动无关），事件给地址（订阅方要能直接用）
-        try:
-            public_output, public_cover = await artifact_urls([output_url, cover_url])
-        except Exception:  # noqa: BLE001 - 地址算不出来也要把「成功」发出去
-            logger.exception("产物地址转换失败，事件改用原始值 kind=%s id=%s", kind, record_id)
-            public_output, public_cover = output_url or "", cover_url or ""
-        try:
-            await self._emit(
-                EVT_GENERATION_SUCCEEDED,
-                kind=kind,
-                record_id=record_id,
-                owner_id=record.owner_id,
-                model=record.model,
-                output_url=public_output,
-                cover_url=public_cover,
+    async def finalize(self, kind: str, record_id: str) -> None:
+        """成功后的可重放收尾（outbox `generation.finalize` 的消费者）。"""
+        async with get_session_factory()() as session:
+            record = await get_pipeline(kind).store(session).load(record_id)
+            if record is None or not record.terminal or not record.output_url:
+                logger.info("跳过收尾 kind=%s id=%s（记录不存在/非终态/无产物）", kind, record_id)
+                return
+            await self._archive(
+                kind, session, record_id, record.output_url, raise_on_error=True
             )
-        except Exception:  # noqa: BLE001 - 订阅方报错不该让轮询这一跳失败
-            logger.exception("成功事件发送失败 kind=%s id=%s", kind, record_id)
 
     @staticmethod
     def _persisted_cover(
@@ -1158,40 +1194,32 @@ class GenerationRunner:
             # 落盘失败不改变「生成成功」这个事实，只退回原 URL 并留一条警告。
             output_url = await self._persist(kind, record_id, result.output_url)
             cover_url = self._persisted_cover(result, output_url)
-            if not await store.mark_succeeded(
-                record_id,
-                output_url=output_url,
-                cover_url=cover_url,
-                progress=result.progress or 100,
-            ):
-                logger.info("记录已终态，跳过结算 kind=%s id=%s", kind, record_id)
-                return
-            await session.commit()
-            await self._archive(kind, session, record_id, output_url)
-            public_output, public_cover = await artifact_urls([output_url, cover_url])
-            await self._emit(
-                EVT_GENERATION_SUCCEEDED,
+            if not await self._settle_succeeded(
+                store=store,
+                session=session,
                 kind=kind,
                 record_id=record_id,
                 owner_id=owner_id,
                 model=model,
-                output_url=public_output,
-                cover_url=public_cover,
-            )
+                output_url=output_url,
+                cover_url=cover_url,
+                progress=result.progress or 100,
+            ):
+                return
+            await session.commit()
             return
 
         message = (result.error or "生成失败")[:_MAX_ERROR_LEN]
-        if not await store.mark_failed(record_id, message):
-            logger.info("记录已终态，跳过结算 kind=%s id=%s", kind, record_id)
-            return
-        await session.commit()
-        await self._emit(
-            EVT_GENERATION_FAILED,
+        if not await self._settle_failed(
+            store=store,
+            session=session,
             kind=kind,
             record_id=record_id,
             owner_id=owner_id,
-            error=message,
-        )
+            message=message,
+        ):
+            return
+        await session.commit()
 
     @staticmethod
     def _elapsed_seconds(record: GenerationRecord) -> float:
@@ -1285,16 +1313,16 @@ class GenerationRunner:
                 record = await store.load(record_id)
                 if record is None or record.terminal:
                     return
-                if not await store.mark_failed(record_id, message):
-                    return
-                await session.commit()
-                await self._emit(
-                    EVT_GENERATION_FAILED,
+                if not await self._settle_failed(
+                    store=store,
+                    session=session,
                     kind=kind,
                     record_id=record_id,
                     owner_id=record.owner_id,
-                    error=message,
-                )
+                    message=message,
+                ):
+                    return
+                await session.commit()
         except Exception:  # noqa: BLE001
             logger.exception("兜底标记失败也失败（只能等重启恢复）kind=%s id=%s", kind, record_id)
 
@@ -1313,18 +1341,17 @@ class GenerationRunner:
         三个失败分支（准备失败 / 结果未知 / 确定未送达）文案不同但动作相同。
         各写一遍的后果已经有先例：旧的任务链恢复器在「结果未知」分支漏发过事件（R4-10）。
         """
-        if not await store.mark_failed(record_id, message):
-            # 记录已被取消：不要再发失败事件，否则用户收到的是「已取消」+「失败」
-            logger.info("记录已终态，跳过失败收尾 kind=%s id=%s", kind, record_id)
-            return
-        await session.commit()
-        await self._emit(
-            EVT_GENERATION_FAILED,
+        if not await self._settle_failed(
+            store=store,
+            session=session,
             kind=kind,
             record_id=record_id,
             owner_id=owner_id,
-            error=message,
-        )
+            message=message,
+        ):
+            # 记录已被取消：不要再发失败事件，否则用户收到的是「已取消」+「失败」
+            return
+        await session.commit()
 
     @staticmethod
     def _retryable(exc: Exception, job: Job) -> bool:

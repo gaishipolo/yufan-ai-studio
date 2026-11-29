@@ -12,7 +12,7 @@ import pytest
 from core.events import EventBus
 from core.exceptions import BadRequest, Forbidden, UpstreamError
 from core.registry import NamedRegistry, RegistryError
-from generation.events import EVT_GENERATION_SUCCEEDED
+from generation.events import EVT_GENERATION_FINALIZE, EVT_GENERATION_SUCCEEDED
 from generation.pipeline import pipelines, register_pipeline
 from generation.runner import JOB_POLL, JOB_SUBMIT, GenerationRunner, OutputNotPersisted
 from infra.ai.base import Capability, GenerationProgress, GenerationState
@@ -928,8 +928,7 @@ def test_success_tail_runs_outside_the_poll_budget(
     """
     import generation.runner as runner_module
 
-    archived: list[str] = []
-    emitted: list[str] = []
+    recorded: list[str] = []
 
     class _Store:
         async def load(self, record_id: str) -> GenerationRecord:
@@ -978,19 +977,13 @@ def test_success_tail_runs_outside_the_poll_budget(
         def provider_for(self, model: str, *, allow_fallback: bool = True) -> _Provider:
             return _Provider()
 
-    async def slow_archive(
-        self: GenerationRunner, kind: str, session: object, record_id: str, output_url: object
-    ) -> None:
-        await asyncio.sleep(0.2)
-        archived.append(record_id)
-
-    async def fake_emit(self: GenerationRunner, name: str, **payload: object) -> None:
-        emitted.append(name)
+    async def fake_record(session: object, name: str, **payload: object) -> str:
+        recorded.append(name)
+        return "evt"
 
     register_pipeline(_Pipeline)
     monkeypatch.setattr(runner_module, "get_model_router", _Router)
-    monkeypatch.setattr(runner_module.GenerationRunner, "_archive", slow_archive)
-    monkeypatch.setattr(runner_module.GenerationRunner, "_emit", fake_emit)
+    monkeypatch.setattr(runner_module, "record_event", fake_record)
 
     async def scenario() -> None:
         await GenerationRunner(MemoryJobQueue()).handle_poll(
@@ -1005,8 +998,9 @@ def test_success_tail_runs_outside_the_poll_budget(
 
     asyncio.run(scenario())
 
-    assert archived == ["r1"], "已经落库成功，归档不该被轮询预算取消"
-    assert emitted == [EVT_GENERATION_SUCCEEDED], "归档超时也不该让成功事件发不出去"
+    assert recorded == [EVT_GENERATION_SUCCEEDED, EVT_GENERATION_FINALIZE], (
+        "成功事件与收尾工作项必须在终态事务里落 outbox，不能被轮询预算取消"
+    )
 
 
 def test_submit_budget_follows_driver_declaration(
@@ -1617,3 +1611,50 @@ def test_first_poll_follows_the_chain_pacing(monkeypatch: pytest.MonkeyPatch) ->
     asyncio.run(scenario())
 
     assert scheduled == [30.0], "首跳也要按链路节奏"
+
+
+def test_finalize_replays_archive_for_succeeded_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import generation.runner as runner_module
+
+    archived: list[tuple[str, str | None]] = []
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            return GenerationRecord(
+                id=record_id,
+                kind="test-finalize",
+                model="seedance-2.5",
+                prompt="p",
+                status="succeeded",
+                owner_id="u_001",
+                output_url="https://example.com/a.mp4",
+            )
+
+    class _Pipeline:
+        kind = "test-finalize"
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+    async def fake_archive(
+        self: GenerationRunner,
+        kind: str,
+        session: object,
+        record_id: str,
+        stored: str | None,
+        *,
+        raise_on_error: bool = False,
+    ) -> None:
+        archived.append((record_id, stored))
+
+    register_pipeline(_Pipeline)  # type: ignore[arg-type]
+    monkeypatch.setattr(runner_module.GenerationRunner, "_archive", fake_archive)
+
+    async def scenario() -> None:
+        await GenerationRunner(MemoryJobQueue()).finalize("test-finalize", "r1")
+
+    asyncio.run(scenario())
+
+    assert archived == [("r1", "https://example.com/a.mp4")]
