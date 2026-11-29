@@ -280,6 +280,13 @@ class ImageService:
         # 那样 `size` 的默认值就得靠解析失败兜底，排序与统计也会失真。
         size = str(params.get("size") or payload.size or "1024x1024")
         count = int(params.get("count") or payload.count or 1)  # type: ignore[call-overload]
+        # 产物链路只有一个 `output_url`、落盘 key 也只有一张：上游按 n 计费，
+        # 我们只能搬回一张时，历史页 / 草稿箱 / 用量三个数字会对不上。
+        # 在受理期拒绝，比让用户付费后拿到一张图更诚实。
+        if count != 1:
+            raise BadRequest(
+                "当前生图链路一次只能生成 1 张，请把张数改为 1（未提交供应商，不产生费用）"
+            )
         extra = {key: value for key, value in params.items() if key not in ("size", "count")}
 
         # 作业名给人看（生图历史 / 任务中心卡片）。

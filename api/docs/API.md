@@ -1412,7 +1412,7 @@ Authorization: Bearer <accessToken>
 | `templateVersion` | `number \| null` | 否 | 本次使用的模板发布版本号（仅统计） |
 | `templateName` | `string \| null` | 否 | 提交时的模板名快照（仅展示） |
 | `size` | `string` | 否 | 宽x高，如 `1024x1536`；留空取模型 `paramSchema.size.default` |
-| `count` | `number` | 否 | 张数；`0` 表示取模型 `paramSchema.count.default`，上限以模型声明为准 |
+| `count` | `number` | 否 | 张数；`0` 表示取模型默认。当前产物链路只保存单张结果，超过 1 张会被拒绝（供应商按 n 计费而我们只能落一张） |
 | `params` | `Record<string, unknown>` | 否 | 模型声明的其他参数，键与 `GET /models` 返回的 `paramSchema` 一致（如 `quality` / `seed`）。未声明的键会被 400 拒绝，避免打错字被静默忽略；与顶层 `size` / `count` 重复时以顶层为准 |
 | `model` | `string` | 否 | 模型 id，留空取默认 |
 | `referenceLibraryIds` | `string[]` | 否 | 参考图（图生图 / 多图合成）的素材库资产 id，**按顺序生效**：多图合成时提示词里的「第一张 / 第二张」指的就是这个顺序，重排会让提示词与图片错位。只接受 `image` 类型且当前账号能读的资产，张数上限由模型 `maxReferences` 决定（`0` = 该模型不支持参考图）。传 id 而不是 URL：我们的取件链接是私签的、供应商访问不到，服务端读字节后以 `data:image/...;base64,...` 交给供应商 |
@@ -4815,7 +4815,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `templateVersion` | `number \| null` | 否 | 本次使用的模板发布版本号（仅统计） |
 | `templateName` | `string \| null` | 否 | 提交时的模板名快照（仅展示） |
 | `size` | `string` | 否 | 宽x高，如 `1024x1536`；留空取模型 `paramSchema.size.default` |
-| `count` | `number` | 否 | 张数；`0` 表示取模型 `paramSchema.count.default`，上限以模型声明为准 |
+| `count` | `number` | 否 | 张数；`0` 表示取模型默认。当前产物链路只保存单张结果，超过 1 张会被拒绝（供应商按 n 计费而我们只能落一张） |
 | `params` | `Record<string, unknown>` | 否 | 模型声明的其他参数，键与 `GET /models` 返回的 `paramSchema` 一致（如 `quality` / `seed`）。未声明的键会被 400 拒绝，避免打错字被静默忽略；与顶层 `size` / `count` 重复时以顶层为准 |
 | `model` | `string` | 否 | 模型 id，留空取默认 |
 | `referenceLibraryIds` | `string[]` | 否 | 参考图（图生图 / 多图合成）的素材库资产 id，**按顺序生效**：多图合成时提示词里的「第一张 / 第二张」指的就是这个顺序，重排会让提示词与图片错位。只接受 `image` 类型且当前账号能读的资产，张数上限由模型 `maxReferences` 决定（`0` = 该模型不支持参考图）。传 id 而不是 URL：我们的取件链接是私签的、供应商访问不到，服务端读字节后以 `data:image/...;base64,...` 交给供应商 |

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, cast
 
-from sqlalchemy import update
+from sqlalchemy import text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -159,6 +159,20 @@ TEAM_SNAPSHOT_KEY = "permissions.team_base"
 # 页面权限一次性迁移的标记。放在 `app_meta` 里而不是「看有没有页面码」：
 # 迁移只该跑一次，否则管理员后来特意关掉的页面会被每次启动重新打开。
 PAGES_MIGRATION_KEY = "permissions.pages_migrated"
+
+# 「最后一个超管」守卫的事务级互斥键（PG advisory lock）。固定值即可：
+# 所有进程用同一把锁，串行化「改超管 + 数超管 + 提交」这一段。
+_SUPERUSER_GUARD_LOCK = 0x51555052  # "QUPR"
+
+
+async def _lock_superuser_guard(session: AsyncSession) -> None:
+    """PG 上串行化「改超管 + 数超管 + 提交」；其他库靠写锁天然串行。"""
+    bind = session.bind
+    if bind is not None and bind.dialect.name == "postgresql":
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": _SUPERUSER_GUARD_LOCK},
+        )
 
 
 def _snapshot_detail(previous: list[str], target: list[str]) -> str:
@@ -2617,7 +2631,13 @@ class IdentityService:
 
         这样不用为每种操作推演「这次会不会锁死」，也不会漏掉间接路径
         （改角色标记、换角色、停用账号都会走到同一条判断）。
+
+        **先拿互斥锁再数**：两个超管互相停用时，各自 flush 后都还能看到对方
+        （READ COMMITTED 看不见未提交行），双双通过就会把启用超管清成 0。
+        PG 用事务级 advisory lock 串行化这段「数 + 提交」；sqlite 的写事务本身
+        就是串行的，flush 已持有写锁，不需要额外锁。
         """
+        await _lock_superuser_guard(self.session)
         if await self.users.count_active_superusers() == 0:
             raise LastSuperuser()
 

@@ -1212,3 +1212,30 @@ def test_logout_with_expired_access_still_revokes_the_session(
         f"{api}/identity/refresh", json={"refreshToken": data["refreshToken"]}
     )
     assert refreshed.status_code == 401, refreshed.text
+
+
+def test_superuser_guard_serializes_on_postgres_only() -> None:
+    """两个超管互相停用时，「数超管 + 提交」必须串行。
+
+    sqlite 的写事务本身串行，不需要额外锁；PG 用事务级 advisory lock。
+    """
+    from types import SimpleNamespace
+
+    from modules.identity import service as identity_service
+
+    class _Session:
+        def __init__(self, dialect: str) -> None:
+            self.bind = SimpleNamespace(dialect=SimpleNamespace(name=dialect))
+            self.calls: list[tuple[str, object]] = []
+
+        async def execute(self, statement: object, params: object = None) -> None:
+            self.calls.append((str(statement), params))
+
+    pg = _Session("postgresql")
+    asyncio.run(identity_service._lock_superuser_guard(pg))
+    assert pg.calls, "PG 上必须拿 advisory lock"
+    assert "pg_advisory_xact_lock" in pg.calls[0][0]
+
+    sqlite = _Session("sqlite")
+    asyncio.run(identity_service._lock_superuser_guard(sqlite))
+    assert sqlite.calls == [], "sqlite 的写锁已足够，不该多此一举"

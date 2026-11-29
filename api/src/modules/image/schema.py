@@ -147,8 +147,11 @@ class GenerateImageIn(CamelModel):
     count: int = Field(
         default=0,
         ge=0,
-        le=16,
-        description="张数；`0` 表示取模型 `paramSchema.count.default`，上限以模型声明为准",
+        le=1,
+        description=(
+            "张数；`0` 表示取模型默认。当前产物链路只保存单张结果，"
+            "超过 1 张会被拒绝（供应商按 n 计费而我们只能落一张）"
+        ),
     )
     params: dict[str, Any] = Field(
         default_factory=dict,

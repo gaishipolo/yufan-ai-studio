@@ -107,3 +107,24 @@ def test_declared_param_round_trips_through_the_api(client: TestClient) -> None:
     # 顶层 size / count 仍然按列回读，不因为引入 params 而变形
     assert data["size"] == "1024x1024"
     assert data["count"] == 1
+
+
+def test_count_above_one_is_rejected_before_submit(client: TestClient) -> None:
+    """产物链路只保存一张：多张要在受理期拒绝，不能收了钱只落一张。"""
+    headers = _login(client)
+
+    top_level = client.post(
+        f"{API}/generations/image",
+        headers=headers,
+        json={"prompt": "两张", "count": 2},
+    )
+    assert top_level.status_code == 422, top_level.text
+
+    # 模型 schema 允许（echo 声明 max=4）时也不能放过
+    via_params = client.post(
+        f"{API}/generations/image",
+        headers=headers,
+        json={"prompt": "两张", "model": "seedream-3", "params": {"count": 2}},
+    )
+    assert via_params.status_code == 400, via_params.text
+    assert "1 张" in via_params.json()["message"]

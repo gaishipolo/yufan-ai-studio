@@ -76,6 +76,7 @@
 - 触发与后果：模型声明 `count.max>1`（今天只有 echo 占位模型声明 4：`drivers/echo.py:57`）时，上游按 n 出图、按 n 计费，我们只搬回/入草稿一张；历史页 `count=4`、草稿箱 1 张、用量看板 4 张，三个数字互相矛盾且无人看得见。真实供应商目前都声明 `max=1`（`agnes.py:119`、`grsai.py:340, 364`），因此这是**潜伏缺口**：换一家支持批量出图的供应商即成立。
 - 最小修复属主：`modules/image` + `infra/ai`——要么在受理期把 `count` 限成 1（与本链路的产物能力对齐），要么把 `GenerationProgress` 扩成多产物并让 `persist_output`/`archive_request` 按序号落 key。
 - 验证：用 echo 模型提交 `count=2`，断言要么 400，要么产生两条草稿与两个对象 key；用量与产物条数一致。
+- **状态（2026-11-29）**：已修复（选择「受理期限成 1 张」）。`GenerateImageIn.count` 上限改为 1；经 `params.count` 绕过 schema 时 `generate` 也会 400。多张请求在提交供应商前被拒，不产生费用。
 
 ### M6 `generate` 在 commit 之后 dispatch，失败即裸 500：任务照样会被巡检投出去，用户已被告知「失败」
 

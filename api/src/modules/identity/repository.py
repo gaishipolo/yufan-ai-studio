@@ -15,6 +15,7 @@ from typing import Any, cast
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from core.context import SUPER_PERMISSION
 from core.response import PageParams
@@ -158,7 +159,10 @@ class UserRepository(BaseRepository[User]):
         await self.session.flush()
 
     async def active_superuser_ids(self) -> set[str]:
-        """启用账号里「超管等价」的用户 id。
+        return await self.superuser_equivalent_ids(active_only=True)
+
+    async def superuser_equivalent_ids(self, *, active_only: bool = True) -> set[str]:
+        """「超管等价」的用户 id：角色超管、或任意层拿到 `*`。
 
         判定必须与 `IdentityService.resolve_identity` **同源**：持有 `is_superuser`
         角色，或者在任意层（角色权限 / 个人授权 / 小组授权）拿到 `*`。
@@ -168,11 +172,16 @@ class UserRepository(BaseRepository[User]):
         操作失效」。同一个系统里若两处口径不同，「最后一个超管」就会数出 0 ——
         管理面所有写操作都开始报 `LastSuperuser`，而真正的原因是判定标准选错了。
 
+        `active_only=False` 给 `purge-users` 用：预演清单要标出「会被当成超管
+        处理」的每一个账号（含已停用的），否则清理时可能把启用超管清成 0。
+
         三次查询而不是一次巨型 join：`permission_grants` 的 group 层要经过
         `group_members` 才能落到用户，硬拼成一条 SQL 会得到三层嵌套 join 加 OR，
         可读性换不来性能 —— 这个方法只在改权限时调用，不在请求主路径上。
         """
-        active = User.is_active.is_(True)
+        active: tuple[ColumnElement[bool], ...] = (
+            (User.is_active.is_(True),) if active_only else ()
+        )
         ids: set[str] = set()
 
         # ① is_superuser 角色，或角色权限里直接写了 `*`（两者等价）
@@ -183,7 +192,7 @@ class UserRepository(BaseRepository[User]):
             .join(Role, Role.id == UserRole.role_id)
             .outerjoin(RolePermission, RolePermission.role_id == Role.id)
             .where(
-                active,
+                *active,
                 or_(
                     Role.is_superuser.is_(True),
                     RolePermission.permission == SUPER_PERMISSION,
@@ -197,7 +206,7 @@ class UserRepository(BaseRepository[User]):
             select(PermissionGrant.scope_id)
             .join(User, User.id == PermissionGrant.scope_id)
             .where(
-                active,
+                *active,
                 PermissionGrant.scope == SCOPE_USER,
                 PermissionGrant.permission == SUPER_PERMISSION,
             )
@@ -215,7 +224,7 @@ class UserRepository(BaseRepository[User]):
                     PermissionGrant.scope_id == GroupMember.group_id,
                 ),
             )
-            .where(active, PermissionGrant.permission == SUPER_PERMISSION)
+            .where(*active, PermissionGrant.permission == SUPER_PERMISSION)
         )
         ids.update(grouped)
         return set(ids)

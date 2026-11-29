@@ -475,7 +475,7 @@ export interface GenerateImageIn {
   templateName?: string | null;
   /** 宽x高，如 `1024x1536`；留空取模型 `paramSchema.size.default` */
   size?: string;
-  /** 张数；`0` 表示取模型 `paramSchema.count.default`，上限以模型声明为准 */
+  /** 张数；`0` 表示取模型默认。当前产物链路只保存单张结果，超过 1 张会被拒绝（供应商按 n 计费而我们只能落一张） */
   count?: number;
   /** 模型声明的其他参数，键与 `GET /models` 返回的 `paramSchema` 一致（如 `quality` / `seed`）。未声明的键会被 400 拒绝，避免打错字被静默忽略；与顶层 `size` / `count` 重复时以顶层为准 */
   params?: Record<string, unknown>;

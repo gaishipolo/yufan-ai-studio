@@ -63,6 +63,7 @@
 - 触发与后果：A、B 都是唯一两个启用超管，任一超管并发发起「停用对方」（或一个停用、另一个撤超管角色）。T1 flush 后数到「B 还启用」=1 通过；T2 flush 后数到「A 还启用」=1 通过；两者在 READ COMMITTED 下互不可见彼此的未提交行，双双提交 → 启用超管归零。之后所有管理面写操作恒报 `LastSuperuser`，恢复只能 `app create-admin` 或改库——这正是模块文档第 2 条红线（`service.py:5`）承诺要挡住的结果。
 - 最小修复属主：`service.py::_guard_has_superuser`——把「数超管」改成在同一事务里对超管集合加锁（PG 用 `SELECT … FOR UPDATE` 锁定 `user_roles`/`users` 相关行，或一张固定的 `app_meta` 行做互斥），或改为「更新 + 一次条件计数」的原子 SQL。
 - 验证：两个连接各自 BEGIN、停用对方、flush、计数都过 1，然后各自 COMMIT，断言最终至少一个仍启用（现在会双双成功）；sqlite 下可用单连接顺序复现「双通过」再切 PG 验锁。
+- **状态（2026-11-29）**：已修复。`_guard_has_superuser` 先取事务级 advisory lock 再计数（PG），sqlite 依赖写锁串行；锁覆盖「改超管 + 数超管 + 提交」整段。锁接线有单测，跨库并发验证仍需 PG 环境。
 
 ### M6 `purge-users` 的超管口径与鉴权侧不同源：个人 `*` 账号既不打 `[超管]` 标记，也不要求 `--include-admins`
 
@@ -70,6 +71,7 @@
 - 触发与后果：只有个人 `*`（或角色权限里字面量 `*`、小组 `*`）的超管等价账号会被 `--delete` 当成普通账号：预演清单不标 `[超管]`、不加 `--include-admins` 也放行。若同时命中「其余超管也在这批里」的另一半条件未触发（例如另一名超管是 `*` 等价而非角色超管），清理后启用超管可能归零；而 `_active_superusers_outside` 的计数同样只看角色超管，无法发现这件事。至少「谁被当成超管删了」在报告里看不见。
 - 最小修复属主：`purge.py`——`_superuser_ids` / `_active_superusers_outside` 改为复用 `UserRepository.active_superuser_ids()`（口径单一来源），报告增加 `isSuperuserEquivalent`。
 - 验证：给普通账号授个人 `*`，`--pattern '<name>' --delete`（不带 `--include-admins`）断言被 blocker 拒绝；预演 JSON 里该账号标记为超管。
+- **状态（2026-11-29）**：已修复。`purge` 的「超管」与「剩余启用超管」都复用 `UserRepository.superuser_equivalent_ids`（新增 `active_only` 参数）；个人 `*` / 小组 `*` / 角色 `*` 与鉴权侧同源。回归覆盖个人 `*` 被标记且被 blocker 拦下。
 
 ### M7 内置角色按 `code` 认领，却不校验 `is_builtin`：一个同名的用户自建角色会被灌入整份内置权限
 

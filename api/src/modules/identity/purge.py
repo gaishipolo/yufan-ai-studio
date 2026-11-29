@@ -43,7 +43,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import TableClause
 
-from modules.identity.models import Role, User, UserRole
+from modules.identity.models import User
+from modules.identity.repository import UserRepository
 from modules.identity.service import IdentityService
 
 Mode = Literal["dry-run", "deactivate", "delete"]
@@ -172,39 +173,22 @@ async def _count(session: AsyncSession, ref: Reference, ids: Sequence[str]) -> i
 
 
 async def _superuser_ids(session: AsyncSession, ids: Sequence[str]) -> set[str]:
-    role_ids = (
-        (await session.execute(select(Role.id).where(Role.is_superuser.is_(True)))).scalars().all()
+    """这批账号里「超管等价」的（含个人 / 小组 `*` 与已停用的）。
+
+    口径与鉴权侧同源：只认 `Role.is_superuser` 会把「个人 `*`」这类合法超管
+    当成普通账号，`--delete` 时既不标 `[超管]`，也不会被 `--include-admins`
+    拦住。
+    """
+    equivalent = await UserRepository(session).superuser_equivalent_ids(
+        active_only=False
     )
-    if not role_ids:
-        return set()
-    rows = (
-        await session.execute(
-            select(UserRole.user_id).where(
-                UserRole.user_id.in_(list(ids)), UserRole.role_id.in_(list(role_ids))
-            )
-        )
-    ).scalars()
-    return set(rows)
+    return equivalent & set(ids)
 
 
 async def _active_superusers_outside(session: AsyncSession, ids: Sequence[str]) -> int:
     """这批之外还剩几个启用中的超管。删/停之后必须 > 0。"""
-    role_ids = (
-        (await session.execute(select(Role.id).where(Role.is_superuser.is_(True)))).scalars().all()
-    )
-    if not role_ids:
-        return 0
-    stmt = (
-        select(func.count(func.distinct(User.id)))
-        .select_from(User)
-        .join(UserRole, UserRole.user_id == User.id)
-        .where(
-            User.is_active.is_(True),
-            UserRole.role_id.in_(list(role_ids)),
-            User.id.not_in(list(ids)),
-        )
-    )
-    return int((await session.execute(stmt)).scalar_one())
+    equivalent = await UserRepository(session).active_superuser_ids()
+    return len(equivalent - set(ids))
 
 
 async def purge_users(

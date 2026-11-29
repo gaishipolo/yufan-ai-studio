@@ -20,7 +20,13 @@ from sqlalchemy import delete, select, update
 
 from db.base import Base
 from db.session import get_session_factory
-from modules.identity.models import Role, User, UserRole, UserSession
+from modules.identity.models import (
+    PermissionGrant,
+    Role,
+    User,
+    UserRole,
+    UserSession,
+)
 from modules.identity.purge import CLEARED, KEPT, Mode, PurgeReport, purge_users
 
 #: 每个用例自己造、自己清。用统一前缀而不是固定名字，是为了 autouse 的清理
@@ -149,6 +155,9 @@ def _clean_purgeme_accounts() -> Iterator[None]:
                 if not ids:
                     return
                 await session.execute(delete(UserRole).where(UserRole.user_id.in_(ids)))
+                await session.execute(
+                    delete(PermissionGrant).where(PermissionGrant.scope_id.in_(ids))
+                )
                 await session.execute(delete(UserSession).where(UserSession.user_id.in_(ids)))
                 await session.execute(delete(User).where(User.id.in_(ids)))
                 await session.execute(
@@ -319,6 +328,29 @@ def test_superuser_needs_explicit_flag() -> None:
         # 库里还有 seed 出来的 admin，所以放行后不会撞「最后一个超管」
         allowed = await _purge(f"{PREFIX}*", mode="deactivate", include_admins=True)
         assert allowed.executed is True
+
+    _run(scenario())
+
+
+def test_personal_star_is_treated_as_superuser() -> None:
+    """个人 `*` 与鉴权侧等价于超管：预演要标记，`--delete` 要被挡住。"""
+
+    async def scenario() -> None:
+        user_id = await _make_user(f"{PREFIX}star")
+        async with get_session_factory()() as session:
+            session.add(
+                PermissionGrant(
+                    scope="user", scope_id=user_id, permission="*", effect="allow"
+                )
+            )
+            await session.commit()
+
+        report = await _purge(f"{PREFIX}*", mode="deactivate")
+
+        account = next(item for item in report.accounts if item.user_id == user_id)
+        assert account.is_superuser is True, "个人 * 账号没被认成超管"
+        assert any("--include-admins" in reason for reason in report.blockers)
+        assert report.executed is False
 
     _run(scenario())
 

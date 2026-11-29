@@ -280,3 +280,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生图 M4：**done**。已受理记录按 `updated_at` 判陈旧，续接前刷新它；一条死链只会被续一次，活链不会被叠加轮询。
 - 素材库 M8：**done**。文本读入口复用 `load_readable`，`/text`、`/text/raw`、`/file` 对包继承同口径。
 - 素材库 M9：**done（并发部分）**。改包支持 `expectedVersion` 条件抢占并回传 `stateVersion`；改写他人包的权限口径保持现状，待产品确认。
+
+### 8.9 第七批 Medium 状态（2026-11-29）
+
+- 身份 M5：**done**。「最后一个超管」守卫在 PG 上先拿事务级 advisory lock 再计数，两个超管互相停用不再双双通过；sqlite 依赖写锁串行。
+- 身份 M6：**done**。`purge-users` 的超管口径复用仓储层 `superuser_equivalent_ids`，个人 / 小组 `*` 与鉴权侧同源。
+- 生图 M5：**done**。`count` 上限收紧为 1；schema 与 `params.count` 两条入口都在受理期拒绝多张，避免按 n 计费却只落一张。
