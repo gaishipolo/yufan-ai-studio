@@ -312,7 +312,13 @@ async def recover_kind(
             )
         )
 
-    counts = {"resubmit": 0, "resume_poll": 0, "needs_review": 0, "sync_orphan": 0}
+    counts = {
+        "resubmit": 0,
+        "resume_poll": 0,
+        "needs_review": 0,
+        "sync_orphan": 0,
+        "skipped": 0,
+    }
     failed_events = 0
     for record in records:
         if record.terminal:
@@ -331,6 +337,15 @@ async def recover_kind(
                     if await _mark_running(kind, record):
                         await active.resume(kind, record.id)
                         counts["resume_poll"] += 1
+                    else:
+                        # 记录刚好被别人处理成终态：要能让「0 条续接」和
+                        # 「没有记录」区分开。
+                        logger.info(
+                            "续接前记录已终态/不存在，跳过 kind=%s id=%s",
+                            kind,
+                            record.id,
+                        )
+                        counts["skipped"] += 1
                 else:
                     # 只有真的写了终态才计数：`mark_failed` 落败说明这一条
                     # 已经被别人处理（取消 / 另一实例），不该算进 sync_orphan

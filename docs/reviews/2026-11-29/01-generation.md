@@ -101,6 +101,7 @@
 - 触发与后果：运维看 `恢复 kind=...：{resume_poll: 0}` 无法区分「没有记录」与「全部被别人处理」。
 - 最小修复属主：`generation.recovery`——补一条 info + `skipped` 计数。
 - 验证：并发两次 `recover_kind`，断言第二次有 `skipped` 计数。
+- **状态（2026-11-29）**：已修复。`_mark_running` 落败计入 `skipped` 并记 info；回归覆盖。
 
 ### L3 资金链路零指标，且每跳轮询打三条 info
 

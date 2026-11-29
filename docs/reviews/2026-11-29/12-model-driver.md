@@ -131,6 +131,7 @@
 - 触发与后果：只影响显式传 `run_id` 的驱动（百炼）：一次被上游 4xx 拒绝后重提，上一轮 `rejected` 行（含 `error` 正文、`channel_used`）被物理删除，账单对不上时查不到「那次为什么被拒」。轮次键驱动不受影响（`_next_attempt` 计数会保留旧行，见 `tests/test_submission_guard.py:386-414`）。
 - 最小修复属主：`kit/submission_guard.py`——与 `abandon_receipt` 一致改成 `superseded` + 换走 `run_id`，不删行。
 - 验证：百炼拒绝后重提，断言 DB 有 2 行（一条 `rejected` 历史、一条新 `submitting/submitted`）。
+- **状态（2026-11-29）**：已修复。旧行改为 `superseded` 并把 `run_id` 换成历史键，不再物理删除；回归断言两行且旧错误保留。
 
 ### L7 `run_node` 无条件写 `call-authorization.json{"authorized": true}`；去字幕的 external_id 解析未设防
 

@@ -401,3 +401,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 用量 L2：**done**。`summary.clamped` 明确标注区间被截断。
 - 身份 L4：**done**。doctor 把角色权限里的失效码也计入 WARN。
+
+### 8.31 第二十七批 Low 状态（2026-11-29）
+
+- 驱动 L6：**done**。被拒轮次保留为 `superseded` 历史行，不再物理删除。
+- 生成 L2：**done**。恢复跳过计入 `skipped`，与「没有记录」可区分。

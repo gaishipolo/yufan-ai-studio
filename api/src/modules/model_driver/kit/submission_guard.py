@@ -314,10 +314,13 @@ async def decide_before_submit(
         )
         if existing is not None:
             return SubmitDecision(claim=None, external_id=existing)
-        # rejected / superseded：删掉旧回执，让下面的抢占开始新一轮
+        # rejected / superseded：**保留旧行**（与 abandon_receipt 同口径），
+        # 把 run_id 换成历史键让新一轮能抢占。物理删除会丢掉「上次为什么被拒」
+        # 的 error / channel_used，账单对不上时无从查起。
         old = await get_receipt(session, provider=provider, run_id=run_id)
         if old is not None and old.status in (STATUS_REJECTED, STATUS_SUPERSEDED):
-            await session.delete(old)
+            old.status = STATUS_SUPERSEDED
+            old.run_id = f"{old.run_id}#{uuid.uuid4().hex[:8]}"[:64]
             await session.flush()
         claim = await claim_receipt(
             session,

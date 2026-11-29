@@ -420,3 +420,24 @@ def test_recover_declared_isolates_a_failing_kind() -> None:
 
     assert "test-recovery-ok" in result, "前一个 kind 失败不该让后面的不执行"
     assert "no-such-kind" not in result
+
+
+async def test_recovery_counts_records_finished_elsewhere(
+    created_ids: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """续接前发现已终态：要计入 skipped，让「0 条」与「没有记录」可区分。"""
+    import generation.recovery as recovery_module
+
+    rid = await _insert(
+        status=STATUS_RUNNING,
+        external_id="ext-done",
+        submit_mode="async",
+    )
+    created_ids.append(rid)
+
+    async def _already_done(kind: str, record: object) -> bool:
+        return False
+
+    monkeypatch.setattr(recovery_module, "_mark_running", _already_done)
+    counts = await recover_kind("image")
+    assert counts["skipped"] >= 1

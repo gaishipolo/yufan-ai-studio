@@ -177,6 +177,17 @@ async def test_rejected_state_allows_a_new_attempt(session: AsyncSession) -> Non
     assert decision.claim is not None
     assert decision.external_id is None
 
+    await session.rollback()
+    rows = (
+        await session.execute(
+            select(SubmissionReceipt).where(SubmissionReceipt.provider == "bailian")
+        )
+    ).scalars().all()
+    assert len(rows) == 2, "被拒的那一轮要留档，不能物理删除"
+    assert any(
+        row.status == STATUS_SUPERSEDED and "参数错" in (row.error or "") for row in rows
+    )
+
 
 async def test_sync_shape_settles_without_task_id(session: AsyncSession) -> None:
     """**同步形态**：提交即出图，没有独立任务号 → `task_id` 留空也算成功。
