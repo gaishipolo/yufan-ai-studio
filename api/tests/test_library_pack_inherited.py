@@ -110,6 +110,50 @@ def test_team_pack_members_are_selectable_and_readable(
     assert set(member_ids) <= asyncio.run(check_port())
 
 
+def test_inherited_pack_text_is_readable_through_all_entries(
+    client: TestClient, api: str, _pack_cleanup: list[str]
+) -> None:
+    """包内文本的 `/text`、`/text/raw`、`/file` 必须同口径可读。
+
+    只改 `/file` 会留下「模板库选得到、正文编辑器 404」的死角，前端只能退回
+    取件链接。
+    """
+    admin = admin_headers(client)
+    perms = LIB_RW + [
+        "library:share:direct",
+        "library:share:approve:team",
+        "library:share:approve:group",
+    ]
+    owner, owner_h = make_user(client, admin, perms)
+    _, other_h = make_user(client, admin, LIB_RW)
+
+    created = client.post(
+        f"{api}/library/text-assets",
+        json={"name": "共享文案.md", "content": "一段正文", "extension": "md"},
+        headers=owner_h,
+    )
+    assert created.status_code == 201, created.text
+    text_id = created.json()["data"]["id"]
+
+    pack_id = _pack(client, api, owner_h, [text_id])
+    share = client.post(
+        f"{api}/library/share-requests",
+        json={"assetId": pack_id, "target": "team", "groupId": ""},
+        headers=owner_h,
+    )
+    assert share.status_code == 201, share.text
+    assert share.json()["data"]["status"] == "approved"
+    _pack_cleanup.append(pack_id)
+
+    for suffix in ("text", "text/raw", "file"):
+        response = client.get(
+            f"{api}/library/assets/{text_id}/{suffix}", headers=other_h
+        )
+        assert response.status_code == 200, (suffix, response.text)
+    raw = client.get(f"{api}/library/assets/{text_id}/text/raw", headers=other_h)
+    assert raw.text == "一段正文"
+
+
 def test_inherited_pack_members_are_counted_in_tag_list(
     client: TestClient, api: str, _pack_cleanup: list[str]
 ) -> None:

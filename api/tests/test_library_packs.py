@@ -561,6 +561,31 @@ def test_only_owner_can_edit_a_pack(client: TestClient) -> None:
     assert response.status_code == 404, response.text
 
 
+def test_pack_update_rejects_a_stale_version(client: TestClient) -> None:
+    """改包带 `expectedVersion`：基于旧快照的第二个请求必须 409，不能整体覆盖。"""
+    headers = _headers(client)
+    member = upload_image(client, API, headers, name="版本包.png", color="teal")
+    _shared(client, headers, [member["id"]])
+    pack = _pack(client, headers, "版本包", [member["id"]]).json()["data"]
+    seen = pack["stateVersion"]
+
+    first = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"name": "先改的名字", "expectedVersion": seen},
+        headers=headers,
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["stateVersion"] == seen + 1
+
+    stale = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"name": "另一个名字", "expectedVersion": seen},
+        headers=headers,
+    )
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["details"]["stateVersion"] == seen + 1
+
+
 def test_replacing_every_member_swaps_the_inherited_tag(client: TestClient) -> None:
     """整批换成员时，旧标签必须**掉下去**。
 

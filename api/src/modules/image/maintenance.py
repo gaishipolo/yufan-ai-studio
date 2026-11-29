@@ -35,7 +35,9 @@
 所以「提交动作正在执行」期间重投会真的排上第二个 worker。因此巡检必须同时满足：
 
 1. 阈值大于供应商的单次提交耗时（由 `timeout_sec` 推导，不写死 90 秒）；
-2. 按「提交开始时间」而不是「创建时间」判陈旧，让排队很久但刚开始提交的任务不算孤儿。
+2. 未提交的记录按「提交开始时间」判陈旧，已受理的记录按 `updated_at` 判
+   （轮询推进即刷新）；少了这两条，一条合法跑到 100 秒的 Agnes 调用会被巡检
+   判死，一条活着的轮询链会被每轮再续一条。
 
 少了这两条，一次合法跑到 100 秒的 Agnes 调用会被巡检判死，随后第一个 worker
 拿到结果又把状态覆盖回 running/succeeded（R11-02 现象 C）。
@@ -59,7 +61,7 @@ from generation.spec import STATUS_QUEUED, STATUS_RUNNING
 from infra.ai.base import Capability
 from infra.driver_config import registered_submit_budgets
 from modules.image.models import ImageJob
-from modules.image.pipeline import KIND_IMAGE
+from modules.image.pipeline import KIND_IMAGE, ImageJobStore
 
 logger = get_logger(__name__)
 
@@ -147,9 +149,13 @@ async def reconcile_stale_jobs() -> None:
                 .where(
                     ImageJob.status == STATUS_RUNNING,
                     ImageJob.external_id.is_not(None),
-                    started < cutoff_expr,
+                    # 用 `updated_at` 而不是 `started_at`：轮询每推进一次都会刷新
+                    # `updated_at`，活着的链路因此不会被每轮巡检再续一条。
+                    # `started_at` 只在提交时写，拿它判陈旧会让一条活得比阈值久
+                    # 的任务每 5 分钟多挂一条轮询链，上游查询量线性增长。
+                    ImageJob.updated_at < cutoff_expr,
                 )
-                .order_by(started, ImageJob.id)
+                .order_by(ImageJob.updated_at, ImageJob.id)
                 .limit(BATCH)
             )
         ).all()
@@ -163,14 +169,9 @@ async def reconcile_stale_jobs() -> None:
     orphan_cutoff = datetime.now(tz=UTC) - timedelta(
         seconds=stale_after * _ORPHAN_MULTIPLIER
     )
-    resume_poll = [
-        row for row in accepted if _clock(row) < cutoff and row.submit_mode == "async"
-    ]
-    needs_human = [
-        row
-        for row in accepted
-        if _clock(row) < cutoff and row.submit_mode != "async"
-    ]
+    stale_accepted = [row for row in accepted if _aware(row.updated_at) < cutoff]
+    resume_poll = [row for row in stale_accepted if row.submit_mode == "async"]
+    needs_human = [row for row in stale_accepted if row.submit_mode != "async"]
     unrefreshable = [row for row in needs_human if _clock(row) < orphan_cutoff]
     needs_human = [row for row in needs_human if _clock(row) >= orphan_cutoff]
 
@@ -229,6 +230,14 @@ async def _resume_accepted(rows: list[ImageJob], stale_after: float) -> None:
     )
     runner = get_runner()
     for row in rows:
+        # 续接前先刷新 `updated_at`：下一轮巡检按它判「链路是否安静」，
+        # 不刷新的话同一条记录每轮都会被再续一条并行轮询链。
+        try:
+            async with get_session_factory()() as session:
+                await ImageJobStore(session).mark_progress(row.id, row.progress)
+                await session.commit()
+        except Exception:  # noqa: BLE001 - 刷新失败不该阻止本轮续轮询
+            logger.exception("刷新续接时间失败 id=%s", row.id)
         try:
             await runner.resume(KIND_IMAGE, row.id)
         except Exception:  # noqa: BLE001 - 单条失败不阻塞其余记录

@@ -883,6 +883,7 @@ class LibraryService:
         *,
         name: str | None = None,
         asset_ids: Sequence[str] | None = None,
+        expected_version: int | None = None,
     ) -> PackOut:
         """改封装：名字、成员。
 
@@ -893,6 +894,9 @@ class LibraryService:
         标签是「成员共同标签的投影」，不是一份独立维护的数据。增量维护会留下
         一堆「上一次的共同标签」，而它们已经不再共同了 —— 模板库正是靠这个
         投影判断「这个包能不能填那一格」。
+
+        `expectedVersion` 与资产改名同口径：带了就把版本推进写进条件 UPDATE，
+        两个编辑者基于同一快照保存时只有一方成功，另一方 409，不再整体覆盖。
         """
         row = await self.session.scalar(
             select(LibraryAsset).where(
@@ -906,10 +910,11 @@ class LibraryService:
             or (row.owner_id != actor.id and not actor.has(access.PERM_DELETE_ANY))
         ):
             raise NotFound("封装不存在")
+        self._check_version(row, expected_version)
 
-        if name is not None:
-            row.name = name.strip()[:200] or "未命名封装"
-
+        readable: dict[str, LibraryAsset] = {}
+        common: set[str] = set()
+        ids: list[str] = []
         if asset_ids is not None:
             ids = [item for item in dict.fromkeys(asset_ids) if item]
             readable = await self._validate_pack_members(
@@ -917,6 +922,30 @@ class LibraryService:
             )
             common = await self._common_tags(ids)
 
+        # 抢占版本：读到的 state_version 与写入之间隔着上面的校验/查询 await。
+        conditions = [LibraryAsset.id == row.id]
+        if expected_version is not None:
+            conditions.append(LibraryAsset.state_version == expected_version)
+        claimed = await self.session.execute(
+            update(LibraryAsset)
+            .where(*conditions)
+            .values(state_version=LibraryAsset.state_version + 1)
+        )
+        if (cast(CursorResult[Any], claimed).rowcount or 0) == 0:
+            await self.session.refresh(row)
+            raise StateChanged(
+                "封装已被修改，请刷新后重试",
+                details={
+                    "expectedVersion": expected_version,
+                    "stateVersion": row.state_version,
+                },
+            )
+        await self.session.refresh(row)
+
+        if name is not None:
+            row.name = name.strip()[:200] or "未命名封装"
+
+        if asset_ids is not None:
             # 整体替换：先清旧成员再写新的，顺序也一起换掉。
             await self.session.execute(
                 delete(LibraryPackItem).where(LibraryPackItem.pack_id == row.id)
@@ -929,7 +958,6 @@ class LibraryService:
             # 标签**完全替换**（不是追加）：不再共同的必须掉下去
             await set_asset_tags(self.session, row.id, sorted(common))
 
-        row.state_version = (row.state_version or 1) + 1
         await self.session.commit()
         return await self.get_pack(actor, row.id)
 
@@ -1089,6 +1117,7 @@ class LibraryService:
                     cover_url=self.storage.url_for(row.cover_key) if row.cover_key else None,
                     member_count=len(group),
                     tag_ids=union,
+                    state_version=row.state_version,
                 )
             )
         return result
@@ -1193,6 +1222,7 @@ class LibraryService:
             cover_url=self.storage.url_for(row.cover_key) if row.cover_key else None,
             member_count=len(members),
             tag_ids=self._union_tags(members, tags),
+            state_version=row.state_version,
             members=[
                 PackMemberOut(
                     id=member.id,

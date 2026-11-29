@@ -380,7 +380,11 @@ async def update_pack(
     """
     return ApiResponse.ok(
         await service.update_pack(
-            actor, pack_id, name=payload.name, asset_ids=payload.asset_ids
+            actor,
+            pack_id,
+            name=payload.name,
+            asset_ids=payload.asset_ids,
+            expected_version=payload.expected_version,
         )
     )
 

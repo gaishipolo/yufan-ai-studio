@@ -334,7 +334,14 @@ class TextAssetService:
     async def _text_row(
         self, asset_id: str, actor: CurrentUser, *, writable: bool = False
     ) -> LibraryAsset:
-        row = await access.load_visible(self.session, asset_id, actor)
+        # 读路径与 `/file` 同口径：封装继承的读权也算可读。用 `load_visible` 的话，
+        # 团队共享包里成员能在模板库选中这段文本、`/file` 也能下，唯独
+        # `/text` 与 `/text/raw` 404 —— 前端只能退回取件链接，正文编辑器打不开。
+        row = (
+            await access.load_visible(self.session, asset_id, actor)
+            if writable
+            else await access.load_readable(self.session, asset_id, actor)
+        )
         if row.kind != "text":
             raise LibraryTextInvalid("该资产不是文本资产")
         if writable:

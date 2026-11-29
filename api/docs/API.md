@@ -2553,6 +2553,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `name` | `string` | 是 |  |
 | `coverUrl` | `string \| null` | 否 |  |
 | `memberCount` | `number` | 否 |  |
+| `stateVersion` | `number` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `members` | `PackMemberOut[]` | 否 |  |
 
@@ -2582,6 +2583,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `[].name` | `string` | 是 |  |
 | `[].coverUrl` | `string \| null` | 否 |  |
 | `[].memberCount` | `number` | 否 |  |
+| `[].stateVersion` | `number` | 否 |  |
 | `[].tagIds` | `string[]` | 否 |  |
 
 #### `PATCH /api/v1/library/packs/{pack_id}`
@@ -2603,6 +2605,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|
 | `name` | `string \| null` | 否 |  |
 | `assetIds` | `string[] \| null` | 否 |  |
+| `expectedVersion` | `number \| null` | 否 |  |
 
 **响应** `ApiResponse<PackOut>`（前端取 `res.data`）
 
@@ -2612,6 +2615,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `name` | `string` | 是 |  |
 | `coverUrl` | `string \| null` | 否 |  |
 | `memberCount` | `number` | 否 |  |
+| `stateVersion` | `number` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `members` | `PackMemberOut[]` | 否 |  |
 
@@ -2631,6 +2635,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `name` | `string` | 是 |  |
 | `coverUrl` | `string \| null` | 否 |  |
 | `memberCount` | `number` | 否 |  |
+| `stateVersion` | `number` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `members` | `PackMemberOut[]` | 否 |  |
 
@@ -5452,6 +5457,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string` | 是 |  |
 | `coverUrl` | `string \| null` | 否 |  |
 | `memberCount` | `number` | 否 |  |
+| `stateVersion` | `number` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `members` | `PackMemberOut[]` | 否 |  |
 
@@ -5466,6 +5472,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 |---|---|---|---|
 | `name` | `string \| null` | 否 |  |
 | `assetIds` | `string[] \| null` | 否 |  |
+| `expectedVersion` | `number \| null` | 否 |  |
 
 ### `PackSummaryOut`
 
@@ -5477,6 +5484,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string` | 是 |  |
 | `coverUrl` | `string \| null` | 否 |  |
 | `memberCount` | `number` | 否 |  |
+| `stateVersion` | `number` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 
 ### `PasswordChangeIn`

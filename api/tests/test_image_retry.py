@@ -452,19 +452,23 @@ async def test_reconcile_resumes_accepted_jobs_and_never_dispatches(
         external_id="EXT-ACCEPTED",
         submit_mode="async",
         started_at=_OLD,
+        updated_at=_OLD,
     )
     sync_mode = await _insert(
         status="running",
         external_id="EXT-SYNC",
         submit_mode="sync",
         started_at=_OLD,
+        updated_at=_OLD,
     )
-    # 刚过巡检阈值、还没到第二阈值的同步记录：先留给人工，不能一上来就判死。
+    # 提交已久（updated_at 陈旧）但开始时间还没到第二阈值的同步记录：
+    # 先留给人工，不能一上来就判死。
     fresh_sync = await _insert(
         status="running",
         external_id="EXT-SYNC-FRESH",
         submit_mode="sync",
         started_at=datetime.now(tz=UTC) - timedelta(minutes=5),
+        updated_at=_OLD,
     )
     created_ids.extend([async_mode, sync_mode, fresh_sync])
 
@@ -513,6 +517,37 @@ def test_dispatch_failure_keeps_the_accepted_submission(
             assert job.submit_attempts == 0
 
     asyncio.run(check())
+
+
+async def test_reconcile_resumes_a_dead_chain_only_once(
+    client: TestClient, created_ids: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """链活着的判据是 `updated_at`：续接后刷新它，下一轮不再叠第二条链。"""
+    from modules.image.maintenance import reconcile_stale_jobs
+
+    resumed: list[str] = []
+
+    class _Runner:
+        async def dispatch(self, kind: str, rid: str) -> str:
+            return "ok"
+
+        async def resume(self, kind: str, rid: str, *, delay: float = 0) -> None:
+            resumed.append(rid)
+
+    monkeypatch.setattr("modules.image.maintenance.get_runner", lambda: _Runner())
+    rid = await _insert(
+        status="running",
+        external_id="EXT-DEAD",
+        submit_mode="async",
+        started_at=_OLD,
+        updated_at=_OLD,
+    )
+    created_ids.append(rid)
+
+    await reconcile_stale_jobs()
+    await reconcile_stale_jobs()
+
+    assert resumed == [rid], "同一条记录不能被连续两轮各续一条轮询链"
 
 
 # --------------------------------------------------------------------------- #

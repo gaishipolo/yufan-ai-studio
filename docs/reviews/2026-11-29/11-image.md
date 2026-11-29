@@ -68,6 +68,7 @@
 - 口径分叉（同一份文件自己就不一致）：`pipeline.py:175-180` 的 `list_unfinished(stale_after_sec=...)` 用的是 `updated_at`，docstring 也写「只捞超过该秒数没有写入的记录」；而 `maintenance.py:113-151` 自己另写了一套 `started_at` 判据。框架恢复器用的正是 `updated_at` 那套。
 - 最小修复属主：`modules/image/maintenance.py`——异步续查分支改用 `ImageJobStore.list_unfinished(stale_after_sec=...)`（或 `recover_kind`），并给 `resume` 一个在途标记（如 `updated_at` 触碰或队列幂等键）防重复。
 - 验证：连续跑两轮巡检（记录 `started_at` 不变），断言只入队一条 poll；把 `updated_at` 刷新后再跑，断言不追加。
+- **状态（2026-11-29）**：已修复。已受理记录的陈旧判据改用 `updated_at`（轮询推进即刷新），续接前先把 `updated_at` 推到当前，下一轮不会再叠第二条链。回归连续两轮断言只 resume 一次。
 
 ### M5 `count` 允许 16 张，产物模型只有单 URL：多出的张数照扣费、不落库、不计历史
 

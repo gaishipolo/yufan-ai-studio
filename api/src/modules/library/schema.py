@@ -190,6 +190,9 @@ class PackPatchIn(CamelModel):
     #: 整体替换（顺序 = 包内顺序）。空数组由服务层拒 —— 「一个包没有成员」
     #: 这种状态在界面和取图里都无法解释。
     asset_ids: list[str] | None = Field(default=None, max_length=200)
+    #: 打开详情时看到的版本；不传则不校验（兼容老调用方）。传了就必须命中，
+    #: 否则两个编辑者各自基于旧快照保存，后提交者会整体冲掉前一位的改动。
+    expected_version: ExpectedVersion | None = None
 
 
 class PackMemberOut(CamelModel):
@@ -757,6 +760,8 @@ class PackSummaryOut(CamelModel):
     name: str
     cover_url: str | None = None
     member_count: int = 0
+    #: 并发编辑的比对基准：前端改包时把它原样回传成 `expectedVersion`。
+    state_version: int = 0
     #: 全部成员标签的并集 —— 与某个槽位的候选标签有交集，这个包就能填它。
     #: 用并集而不是「按角色分组」：模板库要做的是「包里有正面图吗？」，
     #: 一个交集判断就够了，不必提前把角色结构化（角色是标签，不是新概念）。

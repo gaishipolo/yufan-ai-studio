@@ -15050,6 +15050,11 @@
             "title": "Membercount",
             "default": 0
           },
+          "stateVersion": {
+            "type": "integer",
+            "title": "Stateversion",
+            "default": 0
+          },
           "tagIds": {
             "items": {
               "type": "string"
@@ -15101,6 +15106,19 @@
               }
             ],
             "title": "Assetids"
+          },
+          "expectedVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0,
+                "description": "客户端看到的版本：带了就做乐观锁校验，不带（null）表示明确不校验。版本从 1 起，0 不合法。"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectedversion"
           }
         },
         "type": "object",
@@ -15131,6 +15149,11 @@
           "memberCount": {
             "type": "integer",
             "title": "Membercount",
+            "default": 0
+          },
+          "stateVersion": {
+            "type": "integer",
+            "title": "Stateversion",
             "default": 0
           },
           "tagIds": {

@@ -274,3 +274,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生图 M6：**done**。记录落库后入队失败不再裸 500；保持 queued 由巡检补投，避免用户误判重提。
 - 素材库 M6：**done**。回收站 GC 逐条隔离异常，报告/审计/CLI 都带失败条数与原因。
 - 用量 M6：**done**。导出取 `max_rows+1` 识别截断，超限明确失败（413），不再交付静默截断的半个文件。
+
+### 8.8 第六批 Medium 状态（2026-11-29）
+
+- 生图 M4：**done**。已受理记录按 `updated_at` 判陈旧，续接前刷新它；一条死链只会被续一次，活链不会被叠加轮询。
+- 素材库 M8：**done**。文本读入口复用 `load_readable`，`/text`、`/text/raw`、`/file` 对包继承同口径。
+- 素材库 M9：**done（并发部分）**。改包支持 `expectedVersion` 条件抢占并回传 `stateVersion`；改写他人包的权限口径保持现状，待产品确认。

@@ -100,6 +100,7 @@
 - 触发与后果：团队共享了一个含文本素材的封装；成员在模板库能选中该文本（`lookup.read_text_many` 走 `readable_rows(via_pack=True)`，`lookup.py:100`），详情页「查看正文」调 `GET /library/assets/{id}/text` 得到 404，而同一 id 的 `/file` 能下到纯文本。用户看到「素材存在但正文打不开」，前端只能靠 `/file` 兜底。
 - 最小修复属主：`modules/library/text_assets.py::_text_row`——读路径改用 `access.load_readable`（写路径保持 `load_visible`）。
 - 验证：建含文本的包并共享团队，成员分别请求 `/text`、`/text/raw`、`/file`，断言三者同为 200 且正文一致。
+- **状态（2026-11-29）**：已修复。`_text_row` 读路径改用 `load_readable`（含封装继承），写路径仍是 `load_visible`。回归覆盖团队共享文本包的三条读入口。
 
 ### M9 `update_pack` 无版本校验、无锁，且 `delete:any` 可整包改写他人封装
 
@@ -107,6 +108,7 @@
 - 触发与后果：两个编辑者同时改成员：后提交者整体覆盖（成员、`position`、封面、标签全替换），前一位的操作无提示丢失；管理员（`delete:any`）可以静默替换别人包里的图，而 `library:update` 的语义是「修改本人资产」（`__init__.py:79-84`）。`state_version` 只在最后 +1，前端拿到的版本无法用于检测。
 - 最小修复属主：`modules/library/service.py::update_pack`——加 `expectedVersion`（与 `patch` 同口径，条件 UPDATE 抢占），并把改写他人包的权限换成显式管理员码或禁止。
 - 验证：两个请求带同一 `expectedVersion` 改同一包，断言第二个 409；非 owner 且只有 `library:delete:any` 的账号改包，断言 403（或产品确认后补测试固定现状）。
+- **状态（2026-11-29）**：已修复并发部分。`PackPatchIn` 新增 `expectedVersion`，`update_pack` 用条件 UPDATE 抢占版本，`PackSummaryOut/PackOut` 回传 `stateVersion`；两个请求带同一版本时第二个 409。改写他人包的权限口径（`library:delete:any`）维持现状，待产品确认是否收紧为显式管理员码。
 
 ### L1 `cover_url` 用未签名地址，与受控的 `/thumbnail` 两套口径
 

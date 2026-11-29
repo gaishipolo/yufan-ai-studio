@@ -1107,6 +1107,7 @@ export interface PackOut {
   name: string;
   coverUrl?: string | null;
   memberCount?: number;
+  stateVersion?: number;
   tagIds?: string[];
   members?: PackMemberOut[];
 }
@@ -1118,6 +1119,7 @@ export interface PackOut {
 export interface PackPatchIn {
   name?: string | null;
   assetIds?: string[] | null;
+  expectedVersion?: number | null;
 }
 
 /** 列表用的摘要：不含成员明细，省流量。 */
@@ -1126,6 +1128,7 @@ export interface PackSummaryOut {
   name: string;
   coverUrl?: string | null;
   memberCount?: number;
+  stateVersion?: number;
   tagIds?: string[];
 }
 
