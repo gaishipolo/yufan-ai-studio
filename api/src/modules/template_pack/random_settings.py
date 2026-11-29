@@ -11,16 +11,18 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.config import get_settings
 from core.exceptions import BadRequest
 from core.random_rewrite import RANDOM_REWRITE_META_KEY
 from db.app_meta import get_json, set_json
-from modules.template_pack.randomness import (
+from modules.template_pack.random_config import (
     DEFAULT_LLM_MODEL,
     DEFAULT_MAX_TOKENS,
     DEFAULT_SYSTEM_PROMPT,
     DEFAULT_TEMPERATURE,
     RandomRewriteSettings,
+    default_budgets,
+    effective_settings,
+    parse_max_tokens,
 )
 
 #: 键带域名前缀，与 `permissions.catalog` 同一约定。
@@ -44,8 +46,7 @@ def _positive_float(raw: Any, default: float) -> float:
 
 def _parse(raw: Any) -> RandomSettingsState:
     if not isinstance(raw, dict):
-        call_timeout = get_settings().llm_rewrite_call_timeout_sec
-        total_budget = max(call_timeout, get_settings().llm_rewrite_total_budget_sec)
+        call_timeout, total_budget = default_budgets()
         return RandomSettingsState(
             RandomRewriteSettings(
                 call_timeout_sec=call_timeout,
@@ -57,20 +58,15 @@ def _parse(raw: Any) -> RandomSettingsState:
         temperature = float(raw.get("temperature", DEFAULT_TEMPERATURE))
     except (TypeError, ValueError):
         temperature = DEFAULT_TEMPERATURE
-    max_tokens = raw.get("max_tokens")
-    if not isinstance(max_tokens, int) or max_tokens < 1:
-        max_tokens = DEFAULT_MAX_TOKENS
+    # 显式 null = 按原文长度动态算；缺失/非法才回落到生产默认上限。
+    max_tokens = parse_max_tokens(raw.get("max_tokens", DEFAULT_MAX_TOKENS))
     extra = raw.get("extra_params")
     system_prompt = raw.get("system_prompt")
     model = raw.get("model")
     # 没保存过就用 .env 的全局默认；保存过就以页面为准（改动不必重启）。
-    call_timeout = _positive_float(
-        raw.get("call_timeout_sec"), get_settings().llm_rewrite_call_timeout_sec
-    )
-    total_budget = _positive_float(
-        raw.get("total_budget_sec"), get_settings().llm_rewrite_total_budget_sec
-    )
-    return RandomSettingsState(
+    call_timeout = _positive_float(raw.get("call_timeout_sec"), 0)
+    total_budget = _positive_float(raw.get("total_budget_sec"), 0)
+    settings = effective_settings(
         RandomRewriteSettings(
             model=model.strip() if isinstance(model, str) and model.strip() else DEFAULT_LLM_MODEL,
             system_prompt=(
@@ -81,11 +77,11 @@ def _parse(raw: Any) -> RandomSettingsState:
             temperature=temperature,
             max_tokens=max_tokens,
             extra_params=dict(extra) if isinstance(extra, dict) else {},
-            call_timeout_sec=call_timeout,
-            total_budget_sec=max(call_timeout, total_budget),
-        ),
-        customized=True,
+            call_timeout_sec=call_timeout or None,
+            total_budget_sec=total_budget or None,
+        )
     )
+    return RandomSettingsState(settings, customized=True)
 
 
 async def read_random_settings(session: AsyncSession) -> RandomSettingsState:
@@ -110,14 +106,16 @@ async def save_random_settings(
         raise BadRequest("总预算必须至少 1 秒")
     if total_budget_sec < call_timeout_sec:
         raise BadRequest("总预算不能小于单次超时：否则降级链的下一项没有时间可用")
-    settings = RandomRewriteSettings(
-        model=model.strip() or DEFAULT_LLM_MODEL,
-        system_prompt=system_prompt,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        extra_params=dict(extra_params),
-        call_timeout_sec=call_timeout_sec,
-        total_budget_sec=total_budget_sec,
+    settings = effective_settings(
+        RandomRewriteSettings(
+            model=model.strip() or DEFAULT_LLM_MODEL,
+            system_prompt=system_prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            extra_params=dict(extra_params),
+            call_timeout_sec=call_timeout_sec,
+            total_budget_sec=total_budget_sec,
+        )
     )
     await set_json(
         session,

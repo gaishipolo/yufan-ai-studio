@@ -9,10 +9,9 @@ from typing import Any
 
 from pydantic import Field
 
-from core.config import get_settings
 from core.schema import CamelModel
 from core.template_spec import MAX_PROMPT
-from modules.template_pack.randomness import DEFAULT_MAX_TOKENS
+from modules.template_pack.random_config import DEFAULT_MAX_TOKENS, default_budgets
 from modules.template_pack.spec_schema import StrictIn
 
 
@@ -53,12 +52,12 @@ class RandomRewriteSettingsIn(StrictIn):
     extra_params: dict[str, Any] = Field(default_factory=dict)
     #: 单次超时与总预算（秒）；总预算不能小于单次超时（服务层校验）。
     call_timeout_sec: float = Field(
-        default_factory=lambda: get_settings().llm_rewrite_call_timeout_sec,
+        default_factory=lambda: default_budgets()[0],
         ge=1,
         le=3600,
     )
     total_budget_sec: float = Field(
-        default_factory=lambda: get_settings().llm_rewrite_total_budget_sec,
+        default_factory=lambda: default_budgets()[1],
         ge=1,
         le=3600,
     )
@@ -78,12 +77,12 @@ class RewriteDebugIn(StrictIn):
     extra_params: dict[str, Any] = Field(default_factory=dict)
     #: 调试时也按页面上的超时跑，才能复现正式编译的失败形态。
     call_timeout_sec: float = Field(
-        default_factory=lambda: get_settings().llm_rewrite_call_timeout_sec,
+        default_factory=lambda: default_budgets()[0],
         ge=1,
         le=3600,
     )
     total_budget_sec: float = Field(
-        default_factory=lambda: get_settings().llm_rewrite_total_budget_sec,
+        default_factory=lambda: default_budgets()[1],
         ge=1,
         le=3600,
     )

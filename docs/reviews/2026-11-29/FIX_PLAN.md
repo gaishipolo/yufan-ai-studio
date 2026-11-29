@@ -128,7 +128,7 @@ B2 在最热文件上且口径已分叉；F1/F2 是前端最热的两条链路�
 
 #### Wave 3 · 架构候选与 Medium
 
-- B2 随机改写生效配置（`random_settings` 成为唯一 owner）。
+- B2 随机改写生效配置：新增 `random_config` 作为唯一 owner（**done 2026-11-29**）。
 - F3 提交视图（与 `/validate` 同口径，接入 `optionalSlotRefCountError`）。
 - F1 模板库填写计划（证实规模更大：14 个 state / 5 个 effect / 7+ 处重算）。
 - F2 草稿结构编辑统一收尾（stale-closure 证伪，收益改为 normalize/groups 收口）。
@@ -142,7 +142,7 @@ B2 在最热文件上且口径已分叉；F1/F2 是前端最热的两条链路�
 |---|---|---|
 | B1 | 证实且更大：11 条终态路径，三件独立缺陷 | 拆为 B1a/B1b/B1c，升为 P0 |
 | F3 | 证实：预检对象与提交对象不同；后端 `/publish` 非绕过，但两入口口径不一致 | 保留 P1 |
-| B2 | 证实：4 处预算/默认值 + 2 处 schema 默认 + 2 种回执缺省 | owner 改为 `random_settings` |
+| B2 | 证实：4 处预算/默认值 + 2 处 schema 默认 + 2 种回执缺省 | owner 为 `random_config`（避免 `random_settings` 反向依赖 `randomness`） |
 | F1 | 证实且更大：14 state / 5 effect / 7+ 处重算；`authorText` 未透传 | 升为 P1 |
 | F2 | 部分证实：重复编排成立；异步闭包旧草稿证伪 | 收益改为统一收尾，留 P2 |
 | B3 | 证实且需扩大：形状 3 份、顺序 6 处、判据 4 处 | 收「判据」而非只搬正则 |
@@ -168,3 +168,10 @@ B2 在最热文件上且口径已分叉；F1/F2 是前端最热的两条链路�
 - done：`promptDocument.buildSubmissionView` 产出唯一提交 payload；预检、保存草稿、发布、预检按钮都消费它。
 - done：阻断项新增「可选槽位缺未选时文案」与「可选槽位单引用超过一次」，并接入 `optionalSlotRefCountError`。
 - 未含：按能力区的提示词长度上限（仍归 M2，需要契约按能力返回或前端按模型 capability 取 min）。
+
+### 7.6 B2 状态（2026-11-29）
+
+- done：新增 `random_config`，统一默认预算、`total >= call` 归一、`effective_settings` 与回执 `settings_payload`。
+- done：`randomness` 删除 `_rewrite_budgets`；`random_settings` 的解析/保存、`rewrite_debug` 的两个回执、两个 schema 的 default_factory 都消费同一 owner。
+- done：显式 `max_tokens: null` 经 app_meta 往返后保留为动态预算，不再被 `DEFAULT_MAX_TOKENS` 覆盖。
+- 测试：`api/tests/test_random_config.py` + 现有 randomness/debug 用例。

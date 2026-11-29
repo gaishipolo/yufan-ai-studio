@@ -7,7 +7,6 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.config import get_settings
 from core.exceptions import AppError, BadRequest, NotFound
 from core.template_spec import (
     FilledAsset,
@@ -17,12 +16,16 @@ from core.template_spec import (
     prompt_limit_for_capability,
 )
 from modules.template_pack.models import TemplateSpec as SpecRow
-from modules.template_pack.random_settings import read_random_settings, save_random_settings
-from modules.template_pack.randomness import (
+from modules.template_pack.random_config import (
     DEFAULT_SYSTEM_PROMPT,
     DEFAULT_TEMPERATURE,
-    MAX_REWRITE_SOURCE_CHARS,
     RandomRewriteSettings,
+    effective_settings,
+    settings_payload,
+)
+from modules.template_pack.random_settings import read_random_settings, save_random_settings
+from modules.template_pack.randomness import (
+    MAX_REWRITE_SOURCE_CHARS,
     RewriteTrace,
     rewrite_slot_texts_trace,
 )
@@ -52,7 +55,7 @@ async def debug_options(session: AsyncSession) -> RewriteDebugOptionsOut:
         ).all()
     )
     state = await read_random_settings(session)
-    current = state.settings
+    current = effective_settings(state.settings)
     return RewriteDebugOptionsOut(
         templates=[
             DebugTemplateOut(
@@ -66,17 +69,7 @@ async def debug_options(session: AsyncSession) -> RewriteDebugOptionsOut:
         default_system_prompt=DEFAULT_SYSTEM_PROMPT,
         default_temperature=DEFAULT_TEMPERATURE,
         max_source_chars=MAX_REWRITE_SOURCE_CHARS,
-        current_settings=RandomRewriteSettingsOut(
-            model=current.model,
-            system_prompt=current.system_prompt,
-            temperature=current.temperature,
-            max_tokens=current.max_tokens,
-            extra_params=dict(current.extra_params),
-            call_timeout_sec=current.call_timeout_sec
-            or get_settings().llm_rewrite_call_timeout_sec,
-            total_budget_sec=current.total_budget_sec
-            or get_settings().llm_rewrite_total_budget_sec,
-        ),
+        current_settings=RandomRewriteSettingsOut(**settings_payload(current)),
         customized=state.customized,
     )
 
@@ -213,16 +206,7 @@ async def save_debug_settings(
         total_budget_sec=payload.total_budget_sec,
         actor=actor,
     )
-    settings = state.settings
-    return RandomRewriteSettingsOut(
-        model=settings.model,
-        system_prompt=settings.system_prompt,
-        temperature=settings.temperature,
-        max_tokens=settings.max_tokens,
-        extra_params=dict(settings.extra_params),
-        call_timeout_sec=settings.call_timeout_sec or 0.0,
-        total_budget_sec=settings.total_budget_sec or 0.0,
-    )
+    return RandomRewriteSettingsOut(**settings_payload(state.settings))
 
 
 __all__ = ["debug_options", "run_debug_rewrite", "save_debug_settings"]

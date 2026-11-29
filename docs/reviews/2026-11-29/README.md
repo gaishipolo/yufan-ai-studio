@@ -42,6 +42,10 @@
 - W2-3 模板规格前端 H2：已修复，保存/发布响应不再覆盖在途输入。
 - W2-4 模板库前端 H1：已修复，翻页失败停止自动重发并给出重试入口。
 
+## Wave 3 进度
+
+- B2 随机改写生效配置：**已修复**。新增 `random_config` 统一默认预算、`total >= call`、回执字段与 `max_tokens` 解析。
+
 ## 后续批次
 
 Batch 2 尚未启动：后端 `identity`、`task`、`library`、`image`、`shot`、`storyboard`、`usage`、`catalog`、`export`、`model_driver`、`health`、`api` 装配层、`core`、`db`、`infra`；前端 `shared/api`、`shared/access`、`shared/registry`、`entities` 及其余 features。

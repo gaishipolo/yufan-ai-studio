@@ -138,6 +138,8 @@
   两个 schema 的 default_factory 全部消费它。
 - 验证：新增参数化用例覆盖 `(env, saved, None)` 的 3×3 组合，断言 `_rewrite_budgets`、`debug_options`、`save` 回执三者一致；
   补一条「env total<call」的用例。
+- **B2 状态（2026-11-29）**：已修复。新增 `random_config` 作为唯一 owner（默认值、预算归一、回执 payload、`parse_max_tokens`）；
+  `randomness`、`random_settings`、`rewrite_debug`、两个 schema 都只消费它。显式 `max_tokens: null` 现在保留为动态预算。
 
 ### M9 预检文档与发布文档不是同一份，也没有指纹/修订号握手（F3 后端对应物）
 - 证据：`spec_router.py:83-89` + `spec_service.py:277-283`（`/validate` 对**请求体**跑 `review_publish`）；
