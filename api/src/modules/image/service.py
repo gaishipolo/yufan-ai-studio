@@ -139,7 +139,9 @@ class ImageService:
         self.session = session
         self.repo = BaseRepository(session, ImageJob)
 
-    async def list_jobs(self, actor: CurrentUser, page: PageParams) -> Page[ImageJobOut]:
+    async def list_jobs(
+        self, actor: CurrentUser, page: PageParams, *, job_id: str | None = None
+    ) -> Page[ImageJobOut]:
         """历史列表：数据范围只看 `image:read:all`，与 task 模块同一套规则（手册 §1.1）。
 
         只按 `owner_id` 过滤时，管理员在「全部」视图里也只看得到自己的历史，
@@ -153,6 +155,9 @@ class ImageService:
         # 排序键必须以主键收尾，否则同一时间戳的行在翻页边界上顺序不定，
         # 会重复或漏掉（sqlite 按 rowid 兜底，换 PG 就现形）——R8-06
         stmt = select(ImageJob).order_by(ImageJob.created_at.desc(), ImageJob.id.desc())
+        if job_id:
+            # 深链 `?job=`：只返回这一条，调用方不必知道它落在第几页。
+            stmt = stmt.where(ImageJob.id == job_id)
         if not actor.has(PERM_READ_ALL):
             stmt = stmt.where(ImageJob.owner_id == actor.id)
         rows, total = await self.repo.paginate(stmt, page)

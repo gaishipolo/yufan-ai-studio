@@ -2446,6 +2446,25 @@
         ],
         "parameters": [
           {
+            "name": "job",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "只看这一条（深链定位）",
+              "title": "Job"
+            },
+            "description": "只看这一条（深链定位）"
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,

@@ -33,9 +33,12 @@ router = APIRouter(tags=["生图"])
 
 @router.get("/images", summary="生图历史（分页）")
 async def list_images(
-    service: ImageServiceDep, actor: ImageReadDep, page: PageDep
+    service: ImageServiceDep,
+    actor: ImageReadDep,
+    page: PageDep,
+    job: Annotated[str | None, Query(max_length=32, description="只看这一条（深链定位）")] = None,
 ) -> ApiResponse[Page[ImageJobOut]]:
-    return ApiResponse.ok(await service.list_jobs(actor, page))
+    return ApiResponse.ok(await service.list_jobs(actor, page, job_id=job))
 
 
 @router.post(

@@ -657,3 +657,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.77 第七十三批 Low 状态（2026-11-29）
 
 - 共享运行时 L5：**部分修复**。生成契约 `ApiResponse.data` 改为 `T | null`；手写封套与解包仍断言非空。
+
+### 8.78 第七十四批 Low 状态（2026-11-29）
+
+- 图像 L2：**done**。`GET /images?job=` 定位单条；生图页消费 `job` 深链并提供「查看全部」。

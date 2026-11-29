@@ -81,3 +81,18 @@ def test_history_is_paginated_and_total_is_a_real_count(client: TestClient) -> N
     ).json()["data"]
     assert last["items"] == []
     assert last["total"] == first["total"]  # 翻过尾页不会把总数清零
+
+
+def test_list_can_pin_a_single_job_for_deep_links(
+    client: TestClient,
+) -> None:
+    """`?job=` 只返回那一条：深链不必知道它在第几页。"""
+    headers = _login(client, "admin", "admin@12345")
+    first = client.post(f"{API}/generations/image", json={"prompt": "深链一"}).json()["data"]["id"]
+    second = client.post(f"{API}/generations/image", json={"prompt": "深链二"}).json()["data"]["id"]
+
+    resp = client.get(f"{API}/images", params={"job": first}, headers=headers)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert [item["id"] for item in data["items"]] == [first]
+    assert data["total"] == 1

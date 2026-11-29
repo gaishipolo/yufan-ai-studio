@@ -96,6 +96,7 @@
 
 - 证据：`feed_provider.py:139` 与 `usage_provider.py:159` 都产出该链接，前端 `task-preview/ImagePreviewModal.tsx:147-149` 直接 `Link to={detailUrl}`；而 `studio/src/pages/image/ImagePage.tsx` 不读任何 query 参数（全仓 `useSearchParams` 只出现在 `TaskCenterPage` / `UsagePage` / `LibraryWorkspace`）。
 - 后果：用户点「查看原任务」后看到的是生图历史第一页，还得自己翻找；「按 id 定位一条记录」这件事在生图模块里没有任何接口（也没有 `GET /images/{id}`），只能靠列表。修复属主：image 路由/页面二选一——加 `GET /images/{job_id}`，或让页面消费 `job` 参数。验证：深链后首屏即高亮/过滤到该记录。
+- **状态（2026-11-29）**：已修复。`GET /images` 新增 `?job=` 只返回该条；生图页读 `job` 参数并显示「查看全部」入口，深链不再落回未过滤列表。
 
 ### L3 任何 `model` id 都能从生图入口调起：`internal` / `placeholder` 模型的「不对外」只靠选择器过滤
 

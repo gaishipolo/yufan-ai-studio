@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Wand2 } from 'lucide-react';
 import {
   Button,
@@ -30,8 +31,14 @@ import { useGenerationForm } from '@/features/generation-form/useGenerationForm'
 
 export default function ImagePage() {
   const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pinnedJob = searchParams.get('job') ?? undefined;
   const { models, isLoading: modelsLoading, isError: modelsError } = useImageModels();
-  const { data, isLoading, isFetching, isError, error, refetch } = useImages(page);
+  const { data, isLoading, isFetching, isError, error, refetch } = useImages(
+    page,
+    undefined,
+    pinnedJob,
+  );
   const generate = useGenerateImage();
   const canGenerate = useCan('image:create');
 
@@ -195,6 +202,19 @@ export default function ImagePage() {
             title="历史记录"
             meta={isError ? '—' : `${data?.total ?? 0} 张`}
           />
+
+          {pinnedJob && (
+            <div className="mb-2 flex items-center gap-2 rounded-lg bg-panel-soft px-2.5 py-1.5 text-meta text-ink-soft">
+              <span className="truncate">正在查看来自任务中心的那一条生图记录</span>
+              <button
+                type="button"
+                className="ml-auto shrink-0 text-primary hover:underline"
+                onClick={() => setSearchParams({})}
+              >
+                查看全部
+              </button>
+            </div>
+          )}
 
           {isLoading ? (
             <CardSkeletonGrid count={4} />

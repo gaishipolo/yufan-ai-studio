@@ -1454,6 +1454,7 @@ Authorization: Bearer <accessToken>
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
+| `job` | query | `string | null` | 否 | 只看这一条（深链定位） |
 | `page` | query | `number` | 否 | 页码，从 1 开始 |
 | `pageSize` | query | `number` | 否 | 每页条数 |
 
