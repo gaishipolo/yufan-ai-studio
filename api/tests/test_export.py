@@ -700,3 +700,14 @@ def test_fail_stale_judges_a_running_export_by_when_it_started() -> None:
     result = asyncio.run(statuses())
     assert result[old_id] == ExportStatus.FAILED.value
     assert result[fresh_id] == ExportStatus.RUNNING.value
+
+
+def test_time_window_must_be_ordered(client: TestClient, admin: dict[str, str]) -> None:
+    """`since > until` 必然是空文件：创建时就拒，别让用户以为「确实没数据」。"""
+    resp = _create(
+        client,
+        admin,
+        params={"since": "2026-11-10T00:00:00Z", "until": "2026-11-01T00:00:00Z"},
+    )
+    assert resp.status_code == 422, resp.text
+    assert "早于" in resp.text

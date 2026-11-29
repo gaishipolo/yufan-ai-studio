@@ -87,3 +87,18 @@ def test_list_items_carry_their_tags(client: TestClient, api: str) -> None:
 
     detail = client.get(f"{api}/library/assets/{asset['id']}", headers=owner_h).json()["data"]
     assert detail["tags"] == by_id[asset["id"]]["tags"], "列表与详情的标签必须一致"
+
+
+def test_keyword_search_treats_percent_as_a_literal(client: TestClient, api: str) -> None:
+    """搜 `100%` 不能被当成通配符：那会命中一切，看起来像筛选没生效。"""
+    admin = admin_headers(client)
+    _, headers = make_user(client, admin, LIB_RW)
+    literal = upload_image(client, api, headers, name="100%成品.png", color="red")
+    other = upload_image(client, api, headers, name="100A成品.png", color="blue")
+
+    body = client.get(
+        f"{api}/library/assets", params={"keyword": "100%", "pageSize": 100}, headers=headers
+    ).json()["data"]
+    ids = {item["id"] for item in body["items"]}
+    assert literal["id"] in ids
+    assert other["id"] not in ids

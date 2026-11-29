@@ -118,6 +118,7 @@
 - 触发与后果：传 `status=succeeded`（前端更自然的写法）→ 0 行、`succeeded` 状态导出成功、文件只有表头；`since>until` 同样 0 行。用户无法区分"确实没有数据"和"筛错了"。
 - 最小修复属主：`modules/export`——`status` 收成枚举（或按源校验取值），`since>until` 在 `create` 时 400；响应里回显 `appliedParams`（schema docstring 承诺过但当前 `ExportOut` 没有该字段）。
 - 验证：`status=succeeded` 返回 422/400；`since>until` 返回 400。
+- **状态（2026-11-29）**：部分修复。`since >= until` 在 schema 层 422（含 naive/aware 归一）；`status` 仍由各数据源解释（tasks 的枚举校验留给源侧）。
 
 ### L4 远端驱动下载丢文件名
 

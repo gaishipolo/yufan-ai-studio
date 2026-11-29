@@ -229,6 +229,11 @@ def snapshot_out(row: LibraryAssetGeneration) -> LibraryGenerationOut:
 CASE_KINDS = frozenset({"image", "video"})
 
 
+def _escape_like(value: str) -> str:
+    """用户输入里的 % / _ 是字面量，不能当通配符：否则搜 `100%` 会匹配一切。"""
+    return value.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
+
+
 class LibraryService:
     def __init__(self, session: AsyncSession, storage: ObjectStorage) -> None:
         self.session = session
@@ -318,7 +323,7 @@ class LibraryService:
             # 成员不单列：进了包的素材只在包里出现。
             query = query.where(~access.packed_member_clause())
         if keyword:
-            query = query.where(LibraryAsset.name.ilike(f"%{keyword}%"))
+            query = query.where(LibraryAsset.name.ilike(f"%{_escape_like(keyword)}%", escape="\\"))
         if tag_ids:
             # 标签筛选：**组内 OR、组间 AND**（两级维度模型）。
             # 选中一级 = 它的全部取值；选二级 = 该取值本身。
@@ -1084,7 +1089,7 @@ class LibraryService:
             access.tab_clause(actor, groups, LibraryTab.ALL),
         )
         if keyword:
-            query = query.where(LibraryAsset.name.ilike(f"%{keyword}%"))
+            query = query.where(LibraryAsset.name.ilike(f"%{_escape_like(keyword)}%", escape="\\"))
         rows = list(
             (await self.session.scalars(query.order_by(LibraryAsset.created_at.desc()))).all()
         )

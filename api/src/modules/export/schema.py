@@ -12,9 +12,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from core.schema import CamelModel, UtcDateTime
 from modules.export.enums import ExportSource
@@ -30,6 +30,18 @@ class ExportParams(CamelModel):
     )
     since: datetime | None = Field(default=None, description="起始时间（含），ISO 8601")
     until: datetime | None = Field(default=None, description="结束时间（不含），ISO 8601")
+
+
+    @model_validator(mode="after")
+    def _check_time_order(self) -> ExportParams:
+        if self.since is None or self.until is None:
+            return self
+        # naive 按 UTC 解释：混着比较会抛 TypeError（422 变成 500）。
+        since = self.since if self.since.tzinfo else self.since.replace(tzinfo=UTC)
+        until = self.until if self.until.tzinfo else self.until.replace(tzinfo=UTC)
+        if since >= until:
+            raise ValueError("since 必须早于 until（否则导出必然是空文件）")
+        return self
 
 
 class CreateExportIn(CamelModel):
