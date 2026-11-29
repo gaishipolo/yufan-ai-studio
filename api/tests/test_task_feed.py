@@ -125,7 +125,9 @@ async def test_feed_mixed_pagination_and_stats(
     client: TestClient, feed_videos, feed_images, sort: str
 ) -> None:
     url = f"{API}/tasks/feed"
-    all_data = client.get(url, params={"pageSize": 100, "sort": sort}).json()["data"]
+    all_data = client.get(
+        url, params={"pageSize": 100, "sort": sort, "keyword": "聚合测试"}
+    ).json()["data"]
     assert {item["source"] for item in all_data["items"]} == {"video", "image"}
     stats = all_data["stats"]
     assert stats["all"] == sum(
@@ -133,7 +135,10 @@ async def test_feed_mixed_pagination_and_stats(
     )
 
     pages = [
-        client.get(url, params={"pageSize": 3, "page": index, "sort": sort}).json()["data"]
+        client.get(
+            url,
+            params={"pageSize": 3, "page": index, "sort": sort, "keyword": "聚合测试"},
+        ).json()["data"]
         for index in range(1, (all_data["total"] + 2) // 3 + 1)
     ]
     keys = [item["key"] for page in pages for item in page["items"]]
