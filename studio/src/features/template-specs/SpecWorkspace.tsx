@@ -2155,6 +2155,11 @@ function SpecCard({
   const [hovering, setHovering] = useState(false);
   const [tagging, setTagging] = useState(false);
   const [tagIds, setTagIds] = useState<string[]>([]);
+  /* 面板开着时列表被刷新：勾选要跟着服务端走，否则「保存标签」会用旧值
+     覆盖别人刚加的标签。 */
+  useEffect(() => {
+    if (tagging) setTagIds(item.tagIds ?? []);
+  }, [tagging, item.tagIds]);
   const stats = useMemo(() => tags as unknown as LibraryTagStatOut[], [tags]);
   const byId = useMemo(() => new Map(stats.map((tag) => [tag.id, tag])), [stats]);
   const labels = (item.tagIds ?? [])

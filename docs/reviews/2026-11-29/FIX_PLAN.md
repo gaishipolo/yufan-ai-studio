@@ -632,3 +632,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 模板规格前端 L3：**部分修复**。弹层重开清空搜索词；首帧旧筛选请求仍未消除。
 - 模板规格前端 L6：**done**。userSelectableKeys 并入已知 billingMode，目录未就绪也能清洗老草稿。
+
+### 8.72 第六十八批 Low 状态（2026-11-29）
+
+- 模板规格前端 L4：**done**。打标面板打开时跟随服务端 `tagIds`，刷新不再用旧勾选覆盖。
