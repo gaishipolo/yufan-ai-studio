@@ -414,6 +414,17 @@ class GenerationRunner:
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("提交生成失败 kind=%s id=%s", kind, record_id)
 
+                    if getattr(exc, "no_submission_sent", False):
+                        # 回执冲突：本次**没有发出**付费请求，是另一个实例正在提交
+                        # 或持有回执。清标记/判死都会破坏赢家的记录；保留意图标记
+                        # 让 worker 退避重试，等赢家把结果落库。
+                        logger.warning(
+                            "提交被并发抢占（本次未发出请求），退避重试 kind=%s id=%s",
+                            kind,
+                            record_id,
+                        )
+                        raise
+
                     if _possibly_delivered(exc):
                         # 超时 / 5xx / 连接中途断开：请求已发出，供应商可能已受理。
                         # 清标记重试就是在赌「它没收到」，赌错 = 第二份账单，

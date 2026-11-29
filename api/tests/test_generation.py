@@ -1658,3 +1658,21 @@ def test_finalize_replays_archive_for_succeeded_record(
     asyncio.run(scenario())
 
     assert archived == [("r1", "https://example.com/a.mp4")]
+
+
+def test_receipt_conflict_retries_without_marking_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """并发提交冲突：本次未发请求，保留意图标记并让 worker 退避重试。"""
+    from modules.model_driver.kit.submission_guard import ReceiptConflict
+
+    probe = _run_submit(
+        monkeypatch,
+        "test-receipt-conflict",
+        boom=ReceiptConflict("另一个实例正在提交"),
+    )
+
+    assert probe.submit_calls == 1
+    assert probe.failed_with is None, "本次没发请求，不能判成「提交结果未知」"
+    assert isinstance(probe.raised, ReceiptConflict)
+    assert probe.submit_attempts == 1, "不能清掉意图标记，否则赢家的记录会被破坏"

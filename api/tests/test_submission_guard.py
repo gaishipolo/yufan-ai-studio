@@ -668,3 +668,13 @@ async def test_an_already_labeled_error_is_not_labeled_twice(session: AsyncSessi
     assert receipt is not None
     assert receipt.error == "业务判定: 参数不齐"
     assert not (receipt.error or "").startswith("业务判定: 业务判定:")
+
+
+def test_receipt_conflict_means_no_request_was_sent() -> None:
+    """抢占冲突是 409：本次没有发出付费请求，不能被框架当成「可能已计费」。"""
+    from infra.delivery import possibly_delivered
+
+    exc = ReceiptConflict("已有提交记录")
+
+    assert exc.http_status == 409
+    assert possibly_delivered(exc) is False

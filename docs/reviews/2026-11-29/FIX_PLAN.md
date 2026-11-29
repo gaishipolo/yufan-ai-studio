@@ -236,3 +236,4 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - P0-5 生图 H2：**done**。删除在途生图前审计 + `provider.cancel` + `abandon_submission`。
 - P0-6 驱动 H1：**done**。`model_driver.retry` 闸门覆盖 `submit_attempts>0`；审计留证据。
 - 生图/驱动的 M1（abandon 顺序）仍未修，沿用 Batch 3 计划。
+- P0-7 驱动 H2：**done**。`ReceiptConflict` 改为 409 + `no_submission_sent`；runner 保留意图标记并退避，不再判「提交结果未知」。

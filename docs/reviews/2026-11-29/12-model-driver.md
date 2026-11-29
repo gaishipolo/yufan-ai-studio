@@ -32,6 +32,7 @@
 - 触发与后果：队列至少一次投递 / 提交 job 到点被取消后重投 / 多实例同时启动恢复，都会对同一条记录产生两次 `handle_submit`。先到者抢占成功并发出付费 POST；后到者在 `guarded_submit` 里拿到 `ReceiptConflict`——**它自己一个请求都没发**，却因为异常是 502 被框架判成「可能已计费」，把记录置 `failed` 且禁止自动重提。若赢家随后提交成功，`mark_submitted` 因记录已终态被拒（`:459`），上游那笔已付费任务只剩审计行、无 `external_id` 可续查，`provider.cancel` 对真实驱动又是抛错（被 `suppress`），形成付费孤儿。
 - 最小修复属主：`modules/model_driver/kit/submission_guard.py`——让 `ReceiptConflict` 表达「本次未发出请求」（4xx/409，例如继承 `Conflict`）；同时 `generation/runner` 在 `_possibly_delivered` 之前识别该类型并**不判死**记录（保留 `submit_attempts`、按退避重投）。
 - 验证：两个并发 `handle_submit` 打同一条记录（桩 provider 第一次阻塞、第二次快速返回），断言记录最终 `running + external_id`，且没有第二条 `SUBMIT_UNKNOWN` 文案；再单测 `possibly_delivered(ReceiptConflict(...)) is False`。
+- **状态（2026-11-29）**：已修复。`ReceiptConflict` 改为 `Conflict(409)` 并带 `no_submission_sent`；runner 识别后保留意图标记并退避重试，不再判「提交结果未知」。单测覆盖 409 语义与 runner 分支。
 
 ### M1 重试的台账作废排在 commit 之后、无补偿：一次 DB 抖动就变成「已 queued 但永不派发」
 

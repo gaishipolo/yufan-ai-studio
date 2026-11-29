@@ -88,7 +88,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from core.exceptions import BadRequest, UpstreamError
+from core.exceptions import BadRequest, Conflict
 from core.logging import get_logger
 from db.base import utcnow
 from db.session import get_session_factory
@@ -112,8 +112,16 @@ TERMINAL_STATUSES = frozenset(
 )
 
 
-class ReceiptConflict(UpstreamError):
-    """已有提交记录但不是可复用状态 —— 禁止自动重提。"""
+class ReceiptConflict(Conflict):
+    """已有提交记录但不是可复用状态 —— 禁止自动重提。
+
+    这是 **409 冲突**，不是 502：走到这里说明**本次一个付费请求都没发出**。
+    按 5xx 处理会被框架判成「可能已计费」并把记录置死，赢家随后 mark_submitted
+    落空，上游那笔已付费任务就只剩一条审计行（付费孤儿）。
+    """
+
+    #: 供 generation 层识别「本次未发出请求」，不依赖反向 import。
+    no_submission_sent = True
 
 
 async def get_receipt(
