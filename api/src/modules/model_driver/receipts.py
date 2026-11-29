@@ -160,11 +160,14 @@ async def migrate_legacy_receipts(
             submitted_at=row.get("submitted_at"),
             settled_at=row.get("settled_at"),
         )
-        session.add(receipt)
         try:
-            await session.flush()
+            # SAVEPOINT 而不是整事务 rollback：后面的冲突不能把前面已成功的行一起抹掉，
+            # 否则 CLI 打印「写入 N」而库里实际只有后一半。add 必须放在 savepoint
+            # 之内：begin_nested 入口会先 flush 既有 pending，冲突就会落在它外面。
+            async with session.begin_nested():
+                session.add(receipt)
+                await session.flush()
         except IntegrityError:
-            await session.rollback()
             stats["conflicts"] += 1
             continue
         stats["inserted"] += 1

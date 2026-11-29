@@ -530,6 +530,13 @@ def test_csv_escapes_a_leading_dash_but_keeps_negative_numbers() -> None:
     assert lines[6] == "-1e3"
 
 
+def test_csv_escapes_a_leading_newline() -> None:
+    """以 LF 开头的值同样按公式风险处理：Excel 的判定不只认首字符可见性。"""
+    from modules.export.sources import _cell
+
+    assert _cell("\n=cmd|'/c calc'!A1") == "'\n=cmd|'/c calc'!A1"
+
+
 def test_csv_renders_none_bool_datetime() -> None:
     from datetime import UTC, datetime
 

@@ -420,6 +420,15 @@ async def _run_rewrite(
         _check_refs_preserved(targets, overrides)
         return _success_trace(normalized, targets, request, response, overrides, started)
     except AppError as exc:
+        # 成功有 info，失败也必须留痕：生产随机档连续 400 时，只有用户贴前端
+        # 文案才能排查，等于没有服务端证据。不打 spec 正文，只打可定位的键与原因。
+        logger.warning(
+            "随机改写失败 key=%s slots=%s error=%s: %s",
+            (normalized or spec).key,
+            [target.key for target in targets],
+            type(exc).__name__,
+            exc,
+        )
         return RewriteTrace(
             spec=normalized,
             request=request,

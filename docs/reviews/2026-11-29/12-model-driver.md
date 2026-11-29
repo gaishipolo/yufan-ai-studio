@@ -112,6 +112,7 @@
 - 触发与后果：`rollback()` 回滚的是**整个事务**，不只是冲突那一行；因此冲突之前已 flush 的 N 条回执会一起消失，而 CLI 打印「写入 N，拒绝 0，冲突 1」（`cli.py:229-236`）。CLI 对 `conflicts>0` 非零退出（`:237-243`），重跑能补齐，所以不是永久丢数据——但运维据第一份报告判断「迁移已完成」时会被误导，而回执正是解冻提交通道的前置。
 - 最小修复属主：`receipts.migrate_legacy_receipts`——改成逐行 `begin_nested()`（SAVEPOINT）或「先查存在性再插」，让统计与实际落库一致。
 - 验证：三条行里第二条冲突，断言最终 DB 有 2 行且 `inserted==2`、`conflicts==1`。
+- **状态（2026-11-29）**：已修复。每行在 `begin_nested()`（SAVEPOINT）内 add+flush，冲突只撤销自己；回归用例「成功-冲突-成功」断言两行落库、统计 `inserted=2/conflicts=1`。
 
 ### L4 百炼的 4xx 丢弃上游正文；素材元数据里的 `int()/float()` 未包 try → 500
 

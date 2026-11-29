@@ -96,7 +96,7 @@ def _cell(value: Any) -> str:
         return value.isoformat()
     if isinstance(value, str):
         # CSV 公式注入：让 Excel 把这一格当文本，而不是执行它
-        if value[:1] in ("=", "+", "@", "\t", "\r"):
+        if value[:1] in ("=", "+", "@", "\t", "\r", "\n"):
             return "'" + value
         # `-` 也是公式触发字符（`-2+3+cmd|' /C calc'!A0`），但负数是合法业务值，
         # 一律加前缀会把 "-2" 变成文本 —— 那是数据损坏，不是安全修复。

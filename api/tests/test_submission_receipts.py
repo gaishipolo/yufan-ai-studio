@@ -137,6 +137,24 @@ async def test_migration_rejects_invalid_rows_without_skipping(session: AsyncSes
     assert await get_receipt(session, provider="bailian", run_id="b" * 32) is None
 
 
+async def test_migration_conflict_keeps_rows_inserted_before_it(
+    session: AsyncSession,
+) -> None:
+    """一条冲突只能撤销它自己（SAVEPOINT），不能把前面已写入的行一起回滚。"""
+    row = {"run_id": "d" * 32, "status": "submitted", "task_id": "t"}
+    stats = await migrate_legacy_receipts(
+        session,
+        rows=[
+            row,
+            row,
+            {"run_id": "e" * 32, "status": "submitted", "task_id": "t2"},
+        ],
+    )
+    assert stats == {"inserted": 2, "rejected": 0, "conflicts": 1}
+    assert await get_receipt(session, provider="bailian", run_id="d" * 32) is not None
+    assert await get_receipt(session, provider="bailian", run_id="e" * 32) is not None
+
+
 async def test_channel_used_survives_recovery(session: AsyncSession) -> None:
     """通道选择必须随回执落库 —— 重试不能换成另一条通道。"""
     await decide_before_submit(

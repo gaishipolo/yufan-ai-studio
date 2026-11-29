@@ -164,6 +164,7 @@
 - 触发与后果：生产随机档连续 400（模型输出被截断 / 格式不对）时，服务端零日志，只能靠用户贴出前端文案；
   上游调用也无法按模板/请求回溯。
 - 最小修复：`_run_rewrite` 的 except 分支加 `logger.warning`（spec.key、槽位 key、error）。验证：断言 caplog 中有该条 warning。
+- **状态（2026-11-29）**：已修复。失败分支打 `随机改写失败 key=… slots=… error=…`（只记键与异常类型/文案，不记正文）；回归用例用 caplog 断言失败轨迹有 warning。
 
 ### L2 填表素材校验先查库后判上限，且 `slotValues` 列表没有长度上限
 - 证据：`spec_service.py:883-930`（每个槽位 2 次端口调用 `get_many` + `readable_ids`，最多 20 槽 → 40 次查询）；

@@ -388,7 +388,8 @@ async def test_trace_支持自定义system_prompt与参数() -> None:
 
 
 @pytest.mark.asyncio
-async def test_trace_保留原始输出与校验错误() -> None:
+async def test_trace_保留原始输出与校验错误(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("WARNING", logger=randomness.__name__)
     fake = FakeCompleter(text="不是 JSON")
     trace = await rewrite_slot_texts_trace(_spec(), complete=fake)
 
@@ -396,3 +397,8 @@ async def test_trace_保留原始输出与校验错误() -> None:
     assert "不是 JSON" in str(trace.error)
     assert trace.response is not None
     assert trace.response.text == "不是 JSON"
+    # 失败也要有服务端日志：否则线上连续 400 时没有任何排查入口
+    assert any(
+        "随机改写失败" in record.message and "demo" in record.message
+        for record in caplog.records
+    )

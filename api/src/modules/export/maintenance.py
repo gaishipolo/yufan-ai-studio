@@ -24,17 +24,26 @@ logger = get_logger(__name__)
 
 @periodic("export.reclaim", every=3600, leader_only=True)
 async def reclaim_expired() -> None:
-    async with get_session_factory()() as session:
-        service = ExportService(
-            session=session, repo=BaseRepository(session, Export)
-        )
-        stats = await service.reclaim_expired()
-    if stats["scanned"]:
+    # 单轮 200 条是 SQL 的页大小，不是每小时的上限：批量创建的产物往往同一小时
+    # 到期，只扫一页会让剩下的继续可下载。逐页扫到不足一页为止；整页都删不掉
+    # （存储故障）时停手，把重试留给下一轮，避免 50 次无谓打库。
+    totals = {"scanned": 0, "reclaimed": 0, "failed": 0}
+    for _ in range(50):
+        async with get_session_factory()() as session:
+            service = ExportService(
+                session=session, repo=BaseRepository(session, Export)
+            )
+            stats = await service.reclaim_expired()
+        for key in totals:
+            totals[key] += stats[key]
+        if stats["scanned"] < 200 or stats["reclaimed"] == 0:
+            break
+    if totals["scanned"]:
         logger.info(
             "导出回收：扫描 %d、回收 %d、失败 %d",
-            stats["scanned"],
-            stats["reclaimed"],
-            stats["failed"],
+            totals["scanned"],
+            totals["reclaimed"],
+            totals["failed"],
         )
 
 

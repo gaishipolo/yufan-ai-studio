@@ -509,3 +509,10 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 素材库 L9：**done**。按「新建随上传开放」定稿，`library:create` 与 `library:tag:manage` 文案写清边界。
 - 素材库 L10：**done**（补记）。`_assert_own_key` 只认原片键且排除回收站。
 - 导出 L3：**done**。`status` 入口收成任务词表；`since>=until` 保持 422；`appliedParams` 仍未加。
+
+### 8.54 第五十批 Low 状态（2026-11-29）
+
+- 模型驱动 L3：**done**。存量回执迁移逐行 SAVEPOINT，冲突不再抹掉此前已写入的行。
+- 导出 L5：**done**。CSV 公式前缀补上 LF；审计 `detail` 已按 JSON 文本入格。
+- 导出 L6：**done**。回收任务单次调用翻页扫完，不再每小时卡 200 条。
+- 模板封装 L1：**done**。随机改写失败写 warning（模板 key / 槽位 / 异常），有 caplog 回归。
