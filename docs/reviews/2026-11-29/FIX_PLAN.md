@@ -243,3 +243,4 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生图 M1：**done**。`abandon_submission` 提前到 commit 前；失败 502 且记录保持 failed 可重试。
 - 驱动 M1：**done**。`abandon_receipt` 提前到 commit 前；失败 502 且任务保持 failed 可重试。
 - 用量 H3 SQL 下推：**done**。task/image provider 用 `GROUP BY` 聚合日桶与维度；`UsageRow.attempts` 承载组内条数；限流与 5 万组上限保留。
+- 素材库 M1：**done**。恢复前检测同 owner/sha/kind 的活跃重复行，命中 409 而不是撞唯一索引 500。

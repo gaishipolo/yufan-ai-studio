@@ -258,6 +258,25 @@ class LifecycleService:
         if row.state != "trash":
             raise AssetNotInTrash()
 
+        # 回收站期间可能又重新上传了同一份字节（秒传按 `deleted_at IS NULL`
+        # 判断，旧行不参与去重）。直接恢复会撞部分唯一索引，而且这条素材
+        # 从此每次恢复都失败；提前给可读的 409。
+        if row.sha256:
+            duplicate = await self.session.scalar(
+                select(LibraryAsset.id).where(
+                    LibraryAsset.owner_id == row.owner_id,
+                    LibraryAsset.sha256 == row.sha256,
+                    LibraryAsset.kind == row.kind,
+                    LibraryAsset.deleted_at.is_(None),
+                    LibraryAsset.id != row.id,
+                )
+            )
+            if duplicate:
+                raise Conflict(
+                    f"库里已有内容相同的素材（{duplicate}），不能恢复；"
+                    "如需保留这一条，请先彻底删除另一条"
+                )
+
         row.state = row.trashed_from_state or "active"
         row.visibility = "personal"  # 绝不恢复共享：要重新走一次申请
         # 案例同理：恢复不恢复「对全员可见」的身份，要重新走一次 `set_purpose`

@@ -437,3 +437,25 @@ def test_trash_entries_cannot_be_edited(client: TestClient, api: str) -> None:
     still = fetch_asset(asset["id"])
     assert still is not None and still["state"] == "trash"
     assert still["state_version"] == before["state_version"], "被拒的修改不该留下版本变更"
+
+
+def test_restore_is_a_readable_conflict_when_a_duplicate_was_reuploaded(
+    client: TestClient, api: str
+) -> None:
+    """先删后重传同一份字节：恢复旧行要给 409，而不是撞唯一索引报 500。"""
+    admin = admin_headers(client)
+    _, owner_h = make_user(client, admin, LIB_RW)
+
+    first = upload_image(client, api, owner_h, name="重复-a.png", color="gold")
+    trashed = client.delete(f"{api}/library/assets/{first['id']}", headers=owner_h)
+    assert trashed.status_code == 200, trashed.text
+
+    # 同一份字节再传一次：旧行在回收站，不参与秒传去重，会新建一条 active 行
+    upload_image(client, api, owner_h, name="重复-b.png", color="gold")
+
+    restored = client.post(f"{api}/library/trash/{first['id']}/restore", headers=owner_h)
+    assert restored.status_code == 409, restored.text
+    assert "内容相同" in restored.json()["message"]
+
+    row = fetch_asset(first["id"])
+    assert row is not None and row["state"] == "trash"
