@@ -175,3 +175,19 @@ B2 在最热文件上且口径已分叉；F1/F2 是前端最热的两条链路�
 - done：`randomness` 删除 `_rewrite_budgets`；`random_settings` 的解析/保存、`rewrite_debug` 的两个回执、两个 schema 的 default_factory 都消费同一 owner。
 - done：显式 `max_tokens: null` 经 app_meta 往返后保留为动态预算，不再被 `DEFAULT_MAX_TOKENS` 覆盖。
 - 测试：`api/tests/test_random_config.py` + 现有 randomness/debug 用例。
+
+## 8. Batch 2 回填（2026-11-29）
+
+Batch 2 三个单元共 43 条发现：**6 High / 17 Medium / 20 Low**。
+新增修复顺序：
+
+| 优先级 | 项 | 来源 | 完成口径 | 验证 |
+|---|---|---|---|---|
+| P0-1 | 权限目录为空时不得 prune | 身份 H1 | `prune_stale_permissions` 在 `catalog.codes()` 为空时直接返回，不删任何授权 | 空目录用例断言四层授权不变 |
+| P0-2 | 参考素材的 `found` 作用域 | 任务 H1 | `found` 在分支外有安全初值；模型下线 / max_references=0 不再 `UnboundLocalError` | 单测：带参考素材 + 空 spec 的 `load` 正常返回 |
+| P0-3 | `submit_unknown` 重试要确认 | 任务 H2 | `attempts>0 && !external_id` 与 `external_id` 一样要求 `confirmCharged`，且不抹台账证据 | 单测：无确认拒绝；有确认才清标记 |
+| P0-4 | 删除 running 任务先取消 | 任务 H3 | 保留记录/任务号或先取消上游；不允许「行与凭证一起消失」 | 单测：删除调用 cancel 且审计留 externalId |
+| P1-1 | 续期失败区分网络与认证 | 共享 H1 | 502/超时/断网不清会话，只有 401/403 才 endSession | token-refresh/http 单测覆盖 502 与 401 |
+| P1-2 | 跨标签页续期竞态 | 共享 H2 | 失败侧先重新读共享 refresh，确认被轮换后再决定清场 | 两标签页并发续期用例只剩一个有效 refresh |
+
+P2 起按各文档 §3 的 Medium/Low 顺序处理。Batch 3（library/image/shot/storyboard/usage 等）在 P0/P1 完成后启动。

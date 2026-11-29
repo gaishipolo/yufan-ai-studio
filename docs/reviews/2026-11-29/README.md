@@ -6,7 +6,7 @@
 
 ## 汇总
 
-6 个审查单元，共 **89** 条发现：**10 High / 43 Medium / 36 Low**。
+9 个审查单元，共 **132** 条发现：**16 High / 60 Medium / 56 Low**（Batch 1 89 + Batch 2 43）。
 
 | 文档 | 审查单元 | 发现 | 状态 |
 |---|---|---|---|
@@ -16,6 +16,9 @@
 | [04-llm-config.md](04-llm-config.md) | `api/src/modules/llm_config` + `api/src/infra/llm` | 2 H / 7 M / 7 L | done |
 | [05-template-specs-fe.md](05-template-specs-fe.md) | `studio/src/features/template-specs` | 2 H / 7 M / 6 L | done |
 | [06-template-library-fe.md](06-template-library-fe.md) | `studio/src/features/template-library` | 1 H / 7 M / 8 L | done |
+| [07-shared-runtime.md](07-shared-runtime.md) | `studio/src/shared/api` + `shared/access` | 2 H / 3 M / 6 L | done |
+| [08-identity.md](08-identity.md) | `api/src/modules/identity` | 1 H / 7 M / 6 L | done |
+| [09-task.md](09-task.md) | `api/src/modules/task` | 3 H / 7 M / 8 L | done |
 
 ## High 优先级（建议修复顺序）
 
@@ -35,6 +38,19 @@
 9. [模板规格前端 H2](05-template-specs-fe.md)：保存/发布响应覆盖草稿，请求在途时输入的内容消失。
 10. [模板库前端 H1](06-template-library-fe.md)：`显示全部` 翻页失败后反复重发，且把失败画成“库里就这么多”。
 
+## Batch 2 High（2026-11-29）
+
+1. [共享运行时 H1](07-shared-runtime.md)：续期遇到 502/超时/断网即清空本地会话，一次网络抖动登出 7 天会话。
+2. [共享运行时 H2](07-shared-runtime.md)：跨标签页续期竞态；失败侧删共享 refresh，成功侧随后一起登出。
+3. [身份权限 H1](08-identity.md)：权限目录为空时 `prune_stale_permissions` 会删空角色/小组/个人/团队授权。
+4. [任务 H1](09-task.md)：`VideoTaskStore.load` 在分支外引用未定义的 `found`，特定任务反复抛 `UnboundLocalError`。
+5. [任务 H2](09-task.md)：`retry_task` 只认 `external_id`，`submit_unknown` 可绕过确认重提并抹掉台账凭证，可能二次计费。
+6. [任务 H3](09-task.md)：删除是唯一「取消」；删 running 任务不调 upstream cancel，记录与对账凭证一起消失。
+
+## Wave 1 状态（2026-11-29）
+
+- W1-1 至 W1-6（生成 H1/H2/H3、模板包 H1、LLM H1/H2）均已修复并提交。
+
 ## Wave 2 状态（2026-11-29）
 
 - W2-1 模板规格基座 H1：已修复，`validate_spec` 在发布前拒绝引用附加输入槽位。
@@ -48,6 +64,6 @@
 
 ## 后续批次
 
-Batch 2 尚未启动：后端 `identity`、`task`、`library`、`image`、`shot`、`storyboard`、`usage`、`catalog`、`export`、`model_driver`、`health`、`api` 装配层、`core`、`db`、`infra`；前端 `shared/api`、`shared/access`、`shared/registry`、`entities` 及其余 features。
+Batch 3 候选：后端 `library`、`image`、`shot`、`storyboard`、`usage`、`catalog`、`export`、`model_driver`、`health`、`api` 装配层、`core`、`db`、`infra`；前端 `shared/registry`、`entities` 及其余 features。
 
 排序原则：资金/权限/任务状态 → 交互密集链路 → 只读与展示层。
