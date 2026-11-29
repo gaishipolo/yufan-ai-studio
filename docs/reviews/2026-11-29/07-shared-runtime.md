@@ -23,6 +23,7 @@
 - 触发与后果：后端发布重启（`/identity/refresh` 回 502 或 20s 超时）、笔记本合盖后唤醒时 WiFi 仍在重连、代理抖动——任一发生在 access 到点或任意业务请求 401 之后。结论是 `endSession(..., 'unauthorized'|'expired')` → `signOut` → 本地 access / refresh / 快照三样全清；用户回到登录页，重新登录才能继续。7 天的滑动续期在最需要它的场景（长期挂着的工作台）失效，且日志里只留一条「已登出」，看不出是网络问题。其余标签页随后因为 refresh 键被删而 `endSession('external')`（见 H2 的链路），一次 502 变成全端下线。
 - 最小修复属主：`shared/api/http.ts::finishUnauthorized` 与 `shared/access/use-session-watch.ts::schedule`。判据统一为 `errorHttpStatus(error.code) === 401`（`shared/api/types.ts:37-40` 已有）：非 401 时不清场，`http` 侧把 `ApiError` 原样抛给调用方（页面显示「稍后重试」），watch 侧退化为「延迟 30s 再续一次，连续 N 次失败才 `endSession`」。
 - 验证：`http.test.ts` 增加「`requestRefresh` 抛 `ApiError(502)`」用例，断言 `status` 仍为 `authenticated`、`localStorage.sf_refresh_token` 仍在；`use-session-watch.test.tsx:111-126` 把 `mockRejectedValue(new Error(...))` 换成 `ApiError(40102)` 并新增 502 用例（现在那个用例恰好把 H1 的错行为固化成了期望）。
+- **状态（2026-11-29）**：已修复。`http` 只对 401 清场，其他错误原样抛出；`useSessionExpiryWatch` 对非 401 保留会话并 30 秒后重试。
 
 ### H2 两个标签页同时续期时，先失败的一侧会删掉共享 refresh，把成功的一侧一起踢下线
 
@@ -30,6 +31,7 @@
 - 触发与后果：两个标签页`expiresAt` 相同（同一登录时刻），到点同时续期，或两边同时收到一批 401。服务端条件更新只有一个成功（`service.py:692-708`），失败侧回 401 时对方的 `persistRefreshToken` 往往还没写回 localStorage（两次往返并发，先后只差几毫秒）→ `adoptStoredTokens()` 读到的仍是自己那张 → 返回 false → 抛错 → 上层 `endSession` → 本地删除 `sf_refresh_token` → **成功续期的那一侧收到 storage 事件，把手里刚换来的有效会话也清掉**。结果是两个标签页都回登录页，且服务端那条会话虽然还活着（见 M3）却没人再用得了。
 - 最小修复属主：`shared/access/token-refresh.ts::runRefresh` 的 `catch`，配合 `shared/access/end-session.ts`。两点：① 401 类失败先 `await` 一个短延迟（如 300ms）再读一次 `adoptStoredTokens()`，或把「读存储」改成「轮询到对方写入或超时」；② 失败收场时用「只清本页内存态」的通道（`signOut` 的 keep-refresh 变体）而不是 `persistToken(null)`，让共享 refresh 只由真正的退出/登出路径删除。
 - 验证：`token-refresh.test.ts:87-100` 补一条「`requestRefresh` reject 之后、测试再写入对方的票」的用例（模拟对方迟到），断言 `refreshAccessToken()` resolve 且 `sf_refresh_token` 未被删除；再加一条「对方始终没写回」的用例，断言不删 `sf_refresh_token`、不触发 storage 侧 `external`。
+- **状态（2026-11-29）**：已缓解竞态窗口。401 失败后轮询 `adoptStoredTokens` 最长 600ms，对方写回即跟票；对方始终不写回仍按真正的 401 清场（此时 refresh 多半已失效）。
 
 ### M1 `SessionBootstrap` 的恢复页会盖住登录页：另一端退出后状态已是 anonymous，界面仍停在「无法恢复登录状态」
 

@@ -1,5 +1,5 @@
 import { requestRefresh } from '@/shared/api/auth';
-import { ApiError } from '@/shared/api/types';
+import { ApiError, errorHttpStatus } from '@/shared/api/types';
 import { useSessionStore } from './session';
 
 /* ------------------------------------------------------------------
@@ -55,9 +55,25 @@ async function runRefresh(): Promise<string> {
     if (!current) throw new ApiError('会话已结束', 401);
     return current;
   } catch (error) {
-    // 跟过去之后必须**重新取一次** state：zustand 的 set 会换掉状态对象，
-    // 用旧快照读到的还是那张已经失效的令牌
-    if (useSessionStore.getState().adoptStoredTokens()) {
+    const code = (error as { code?: unknown } | null)?.code;
+    const unauthorized = typeof code === 'number' && errorHttpStatus(code) === 401;
+    if (unauthorized) {
+      /* 跨标签页同时续期：服务端只让一个成功，失败侧拿到的是自己那张旧票。
+         对方写回 localStorage 可能晚几十毫秒；先等一小段再看，别急着判「没跟到」。
+         跟到就继续用，跟不到才把 401 抛给调用方（它再决定是否清场）。 */
+      const deadline = Date.now() + 600;
+      let adopted: string | null = null;
+      while (adopted === null) {
+        if (useSessionStore.getState().adoptStoredTokens()) {
+          adopted = useSessionStore.getState().token;
+          break;
+        }
+        if (Date.now() >= deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (adopted) return adopted;
+    } else if (useSessionStore.getState().adoptStoredTokens()) {
+      // 网络/5xx 时也顺手看一眼：对方已经换过就跟过去
       const adopted = useSessionStore.getState().token;
       if (adopted) return adopted;
     }

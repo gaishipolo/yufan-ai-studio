@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { ApiError, errorHttpStatus } from '@/shared/api/types';
 import { endSession } from './end-session';
 import { REFRESH_TOKEN_STORAGE_KEY, TOKEN_STORAGE_KEY, useSessionStore } from './session';
 import { refreshAccessToken } from './token-refresh';
@@ -18,6 +19,8 @@ import { refreshAccessToken } from './token-refresh';
 
 /** setTimeout 的上限是 2^31-1 ms（约 24.8 天），更长的等待必须分段排 */
 const MAX_TIMEOUT_MS = 2_147_483_647;
+/** 续期遇到网络/5xx 时的重试间隔：不清会话，下一轮再换。 */
+const RETRY_REFRESH_MS = 30_000;
 
 /**
  * 到点续期，续不上才登出。
@@ -50,9 +53,14 @@ export function useSessionExpiryWatch() {
           return;
         }
         // 续期成功后 store 的 expiresAt 会变，本 effect 依赖它，会自己重排下一次；
-        // 失败（或续期期间会话已结束）才清场。
-        void refreshAccessToken().catch(() => {
-          if (!cancelled) endSession('expired');
+        // 只有「票废了」(401) 才清场；502/超时/断网保留会话，30 秒后再试。
+        void refreshAccessToken().catch((error) => {
+          if (cancelled) return;
+          if (!(error instanceof ApiError) || errorHttpStatus(error.code) !== 401) {
+            timer = setTimeout(schedule, RETRY_REFRESH_MS);
+            return;
+          }
+          endSession('expired');
         });
         return;
       }

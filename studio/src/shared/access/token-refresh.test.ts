@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/shared/api/types';
 
 /* 续期是「一次只发一个请求」的逻辑，模块里有在飞的 Promise，
    所以每个用例都重新加载模块（与 session.test.ts 同一套办法）。 */
@@ -97,6 +98,35 @@ describe('refreshAccessToken', () => {
 
     await expect(refreshAccessToken()).resolves.toBe('tk-other-tab');
     expect(useSessionStore.getState().token).toBe('tk-other-tab');
+  });
+
+  it('跨标签页：失败侧等对方写回新票再跟过去', async () => {
+    vi.useFakeTimers();
+    try {
+      const { useSessionStore, refreshAccessToken } = await load();
+      useSessionStore.getState().signIn({ token: 'tk', refreshToken: 'rt', subject });
+      requestRefresh.mockImplementation(async () => {
+        // 对方晚 50ms 才写回；旧的实现立刻判「没跟到」并抛错
+        setTimeout(() => {
+          localStorage.setItem('sf_token', 'tk-late');
+          localStorage.setItem('sf_token_expires_at', String(Date.now() + 7_200_000));
+          localStorage.setItem('sf_refresh_token', 'rt-late');
+          localStorage.setItem('sf_subject', JSON.stringify(subject));
+        }, 50);
+        throw new ApiError('old refresh jti', 40102);
+      });
+
+      const pending = refreshAccessToken();
+      const expectation = expect(pending).resolves.toBe('tk-late');
+      await vi.advanceTimersByTimeAsync(50);
+      await vi.advanceTimersByTimeAsync(100);
+
+      await expectation;
+      expect(useSessionStore.getState().token).toBe('tk-late');
+      expect(localStorage.getItem('sf_refresh_token')).toBe('rt-late');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('续期期间会话被结束 → 拒绝，不把新票塞回已退出的会话', async () => {

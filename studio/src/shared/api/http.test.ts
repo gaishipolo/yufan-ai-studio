@@ -77,11 +77,20 @@ describe('http 拦截器 · 401 的两级处理', () => {
 
   it('换不到票 → 清场，并把原始 401 抛给调用方', async () => {
     serve([401]);
-    requestRefresh.mockRejectedValue(new Error('refresh 被吊销'));
+    requestRefresh.mockRejectedValue(new ApiError('refresh 被吊销', 40102));
 
     await expect(api.get('/tasks')).rejects.toBeInstanceOf(ApiError);
     expect(useSessionStore.getState().status).toBe('anonymous');
     expect(useSessionStore.getState().signOutReason?.kind).toBe('unauthorized');
+  });
+
+  it('续期 502 不清场：网络抖动不该销毁 7 天会话', async () => {
+    serve([401]);
+    requestRefresh.mockRejectedValue(new ApiError('bad gateway', 502));
+
+    await expect(api.get('/tasks')).rejects.toMatchObject({ code: 502 });
+    expect(useSessionStore.getState().status).toBe('authenticated');
+    expect(localStorage.getItem('sf_refresh_token')).toBe('rt');
   });
 
   it('重放后仍然 401：不无限重试，直接清场', async () => {

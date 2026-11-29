@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/shared/api/types';
 import { GUEST_SUBJECT } from './types';
 import { REFRESH_TOKEN_STORAGE_KEY, TOKEN_STORAGE_KEY, useSessionStore } from './session';
 import { useSessionCrossTabSync, useSessionExpiryWatch } from './use-session-watch';
@@ -110,7 +111,28 @@ describe('useSessionExpiryWatch', () => {
 
   it('续期失败才登出，并留下 expired 原因', async () => {
     authenticate(Date.now() + 1_000, 'rt');
-    requestRefresh.mockRejectedValue(new Error('refresh 被吊销'));
+    requestRefresh.mockRejectedValue(new ApiError('refresh 被吊销', 40102));
+
+    renderHook(() => useSessionExpiryWatch());
+
+    await act(async () => {
+      vi.advanceTimersByTime(1_500);
+      await Promise.resolve();
+      await Promise.resolve();
+      // 401 会先等 600ms 看另一个标签页有没有换票，再决定是否清场
+      vi.advanceTimersByTime(1_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const state = useSessionStore.getState();
+    expect(state.status).toBe('anonymous');
+    expect(state.signOutReason?.kind).toBe('expired');
+  });
+
+  it('续期 502 不清场，保留会话等下一轮', async () => {
+    authenticate(Date.now() + 1_000, 'rt');
+    requestRefresh.mockRejectedValue(new ApiError('bad gateway', 502));
 
     renderHook(() => useSessionExpiryWatch());
 
@@ -121,8 +143,8 @@ describe('useSessionExpiryWatch', () => {
     });
 
     const state = useSessionStore.getState();
-    expect(state.status).toBe('anonymous');
-    expect(state.signOutReason?.kind).toBe('expired');
+    expect(state.status).toBe('authenticated');
+    expect(state.refreshToken).toBe('rt');
   });
 });
 

@@ -8,7 +8,7 @@ import { refreshAccessToken } from '@/shared/access/token-refresh';
 import { useSessionStore } from '@/shared/access/session';
 import { API_BASE_URL } from '@/shared/config/app';
 import { loadMockAdapter, USE_MOCK } from './mock-adapter-loader';
-import { API_CODE_OK, ApiError, type ApiResponse } from './types';
+import { API_CODE_OK, ApiError, errorHttpStatus, type ApiResponse } from './types';
 
 export const http = axios.create({
   baseURL: API_BASE_URL,
@@ -86,8 +86,16 @@ async function finishUnauthorized(
     let token: string | null = null;
     try {
       token = await refreshAccessToken();
-    } catch {
-      token = null; // 续不上：下面的清场才是结论
+    } catch (refreshError) {
+      // 只有「票废了」才清场。502 / 超时 / 断网是「这次没换成」：
+      // 清掉 refresh 等于一次网络抖动销毁 7 天会话，把错误原样抛给调用方。
+      if (
+        !(refreshError instanceof ApiError) ||
+        errorHttpStatus(refreshError.code) !== 401
+      ) {
+        throw refreshError;
+      }
+      token = null;
     }
     if (token) {
       config._retried = true;

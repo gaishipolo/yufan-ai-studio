@@ -199,3 +199,5 @@ P2 起按各文档 §3 的 Medium/Low 顺序处理。Batch 3（library/image/sho
 - P0-3/P0-4、P1-1/P1-2 待做。
 - P0-3 任务 H2：**done**。`submit_unknown` 与带任务号一样要求 `confirmCharged`；审计保留 attempts/error。
 - P0-4 任务 H3：**partial**。删除在途任务前做审计 + `provider.cancel` + `abandon_submission`；幂等键同键重放的墓碑仍未实现。
+- P1-1 共享 H1：**done**。续期只有 401 清场；502/超时/断网保留会话，watch 30 秒后重试。
+- P1-2 共享 H2：**done（竞态窗口）**。401 失败后轮询跟票 600ms；对方始终不写回仍按 401 清场。
