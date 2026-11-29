@@ -530,10 +530,10 @@ def test_snapshot_accepts_either_spelling_of_the_reference_column() -> None:
 def test_source_url_outside_the_allowlist_is_refused(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from modules.library.ingest import get_ingest_download_settings
+    import modules.library.ingest as ingest_module
 
     monkeypatch.setattr(
-        get_ingest_download_settings(), "allowed_hosts", "cdn.allowed.example"
+        ingest_module, "_allowed_hosts", lambda: frozenset({"cdn.allowed.example"})
     )
     admin = admin_headers(client)
     owner, owner_h = make_user(client, admin, LIB_RW + ["library:generation:ingest"])
@@ -561,11 +561,13 @@ def test_source_url_inside_the_allowlist_is_downloaded(
 ) -> None:
     import httpx
 
+    import modules.library.ingest as ingest_module
     from infra import http as http_module
-    from modules.library.ingest import get_ingest_download_settings
 
     payload = png_bytes("steelblue")
-    monkeypatch.setattr(get_ingest_download_settings(), "allowed_hosts", "cdn.allowed.example")
+    monkeypatch.setattr(
+        ingest_module, "_allowed_hosts", lambda: frozenset({"cdn.allowed.example"})
+    )
     monkeypatch.setattr(
         http_module,
         "_HTTP",

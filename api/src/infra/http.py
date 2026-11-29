@@ -432,6 +432,9 @@ async def _download_to_file(
     timeout: float | None,  # noqa: ASYNC109 —— 同一预算透传给 httpx
     guard: Callable[[str], None],
 ) -> FetchedFile:
+    # 先过安全校验再建 client：被拦的地址不该触发任何网络/代理初始化
+    # （Windows 注册表里一个坏代理就能让「本该 400」变成 500）。
+    guard(url)
     client = get_http()
     current = url
 
