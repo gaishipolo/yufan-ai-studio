@@ -373,11 +373,16 @@ export function SpecWorkspace() {
   /* 当前模型里「由使用者选」的参数（计费模式）。作者不设它们 —— 写死等于
      替每个使用者决定要不要花积分。提交前会把草稿里残留的这类参数剔掉。 */
   const userSelectableKeys = useMemo(() => {
+    // 目录未就绪时模型 schema 读不到，但已知的「使用者参数」仍要剔：
+    // 否则老草稿里残留的 billingMode 会在保存时被后端 400 打回。
+    const known = ['billingMode'];
     const model = findModelSpec(models, draft?.model);
-    if (!model?.paramSchema) return [];
-    return Object.entries(model.paramSchema)
-      .filter(([, field]) => field?.userSelectable === true)
-      .map(([key]) => key);
+    const fromCatalog = model?.paramSchema
+      ? Object.entries(model.paramSchema)
+          .filter(([, field]) => field?.userSelectable === true)
+          .map(([key]) => key)
+      : [];
+    return Array.from(new Set([...fromCatalog, ...known]));
   }, [models, draft?.model]);
 
   /* 槽位能圈**任意级别**的标签（一级分组 / 二级系列 / 三级具体词）：槽位的标签

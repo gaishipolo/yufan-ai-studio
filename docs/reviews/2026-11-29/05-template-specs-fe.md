@@ -130,6 +130,7 @@
 - 后果：多一次注定被丢弃的 selection 请求；`keyword` 完全不复位（`100`），重新打开时还挂着上次的搜索词，看起来像「库里没素材」。
 - 最小修复属主：`AssetPicker`：把 `picked`/`pool`/`keyword` 的复位放到 `key`（按 `open`+scope 重建）或用 `useState` 初始化 + `open` 变化时同步一次，别放在 effect 里。
 - 验证：`AssetPicker.test.tsx` 断言重开时不带上次关键词。
+- **状态（2026-11-29）**：部分修复。打开弹层时清空 `keyword`（不再带着上次搜索词），切槽位仍由 `scopeKey` effect 清标签；`picked`/`pool` 的 effect 顺序未改成 key 重建，首帧旧筛选请求可能仍存在。
 
 ### L4 · 模板卡把服务端标签抄进本地 state
 
@@ -154,6 +155,7 @@
 - 后果：保存 400「计费模式由使用模板的人来选」——而前端本意是替他剔掉。属「清理逻辑依赖可选数据」的偶发失败。
 - 最小修复属主：`SpecWorkspace`：`userSelectableKeys` 缺失时把「已知的 userSelectable 键」按契约常量兜底，或把清洗放到后端保存闸。
 - 验证：组件测试（models 空数组 + 历史参数 → 提交 payload 不含该键）。
+- **状态（2026-11-29）**：已修复。`userSelectableKeys` 始终并上契约已知键 `billingMode`，模型目录未就绪时也会剔除历史参数，保存不再 400。
 
 ## 4. 健壮性检查表
 

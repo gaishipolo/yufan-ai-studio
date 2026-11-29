@@ -157,7 +157,12 @@ export function AssetPicker({
   /* 每次打开都从「我的素材」开始：上一次停在案例池，下一次挑槽位参考图时
      会一进来就是空的（案例池里没有参考图），看起来像库里没东西。 */
   useEffect(() => {
-    if (open) setPool('mine');
+    if (open) {
+      setPool('mine');
+      // 重开时把上次的搜索词清掉：上一次为找某张图搜的关键词留着，
+      // 下次打开像「库里没有素材」。
+      setKeyword('');
+    }
   }, [open]);
 
   return (

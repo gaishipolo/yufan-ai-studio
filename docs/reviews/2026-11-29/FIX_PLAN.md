@@ -627,3 +627,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.70 第六十六批 Low 状态（2026-11-29）
 
 - 素材库 L3：**done**（角标部分）。列表默认不算分面，侧栏走独立 `/library/facets`；`includeFacets=true` 保留旧行为。
+
+### 8.71 第六十七批 Low 状态（2026-11-29）
+
+- 模板规格前端 L3：**部分修复**。弹层重开清空搜索词；首帧旧筛选请求仍未消除。
+- 模板规格前端 L6：**done**。userSelectableKeys 并入已知 billingMode，目录未就绪也能清洗老草稿。
