@@ -657,7 +657,9 @@ async def test_降级时每次尝试都拿到不超过剩余预算的超时(
 
 @pytest.mark.asyncio
 async def test_默认模型_429时按链降级(
-    monkeypatch: pytest.MonkeyPatch, llm_runtime: None
+    monkeypatch: pytest.MonkeyPatch,
+    llm_runtime: None,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     _set_provider(
         monkeypatch,
@@ -681,6 +683,8 @@ async def test_默认模型_429时按链降级(
         "https://minimax.example/v1",
         "https://primary.example/v1",
     ]
+    # 降级日志要带原因：只有异常类名的话，401 与 5xx 长得一样
+    assert any("busy" in record.message for record in caplog.records)
 
 
 @pytest.mark.asyncio

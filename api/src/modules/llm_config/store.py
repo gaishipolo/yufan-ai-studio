@@ -31,9 +31,7 @@ import tempfile
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from pathlib import Path
 
-from core.config import ENV_FILE
 from infra.env_lock import env_write_lock
 from infra.llm.providers import source as provider_source
 from infra.llm.providers.openai_compatible import (
@@ -57,7 +55,6 @@ from infra.llm.providers.source import (
     read_lines,
 )
 
-_ENV_PATH = Path(ENV_FILE)
 _LINE_RE = provider_source.LINE_RE
 _MAX_VALUE_LEN = 2048
 #: 模型表允许更长：100 个映射的 JSON 很容易超过 2048，不能一边说最多 100 个
@@ -422,15 +419,16 @@ def _replace_lines(lines: list[str], changes: dict[str, str]) -> list[str]:
 
 
 def _atomic_write(lines: list[str]) -> None:
-    _ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    env_path = provider_source.env_path()
+    env_path.parent.mkdir(parents=True, exist_ok=True)
     text = "\n".join(lines) + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=".env-llm-", dir=str(_ENV_PATH.parent))
+    fd, tmp_name = tempfile.mkstemp(prefix=".env-llm-", dir=str(env_path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_name, _ENV_PATH)
+        os.replace(tmp_name, env_path)
     except BaseException:
         with suppress(OSError):
             os.unlink(tmp_name)

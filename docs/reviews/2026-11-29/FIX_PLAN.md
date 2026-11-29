@@ -558,3 +558,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板封装 L2：**done**。`slotValues` 总量契约层限 10；填表素材查询合并为 2 次端口调用。
 - 模板封装 L3：**done**。未被提示词引用的可选槽位填了素材直接 400，不再静默占号计费。
 - 共享运行时 L6：**done**。全局 409 处置改挂 `mutationCache.onError`，hook 级 onError 不会顶掉。
+
+### 8.62 第五十八批 Low 状态（2026-11-29）
+
+- LLM L5：**done**。降级日志带类型、upstream_status 与脱敏 message。
+- LLM L7：**done**。`source.env_path()` 收口 `.env` 路径，store 写入走同一处。

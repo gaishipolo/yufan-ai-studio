@@ -174,6 +174,7 @@
 - 后果：线上"为什么降级"只能猜（401 与 5xx 都只显示异常类名），而 `_redact`（`client.py:189-192`）已保证正文可安全出站。
 - 最小修法归属：`client.py`（日志加 `provider_scoped`、`upstream_status`、脱敏 message）。
 - 验证：断言 `logger.warning` 的参数包含状态。
+- **状态（2026-11-29）**：已修复。降级日志带异常类型、`upstream_status` 与脱敏后的 message（≤200 字）；429 用例用 caplog 断言原因可见。
 
 ### L6 `LLM_<N>_TIMEOUT_SEC` 无上限；`/test`、`/models` 无总预算
 
@@ -192,6 +193,7 @@
   记录的事故类型），而私有名跨文件 import 会把分叉藏得更深。
 - 最小修法归属：`source.py` 导出唯一 `env_path()`/`read_lines`，store 只调它。
 - 验证：只 patch `source` 一处即可让 store 写入落到临时目录。
+- **状态（2026-11-29）**：已修复。`source.env_path()` 成为唯一路径来源，store 写 `.env` 走它；回归用例只 patch `source._ENV_PATH`，断言写入落到该文件。
 
 ## 4. 健壮性检查表
 

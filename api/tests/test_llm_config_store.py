@@ -674,3 +674,17 @@ def test_timeout_has_an_upper_bound(
     monkeypatch.setenv("LLM_X_TIMEOUT_SEC", "86400")
     with pytest.raises(ValueError, match="不能超过"):
         provider_config("x")
+
+
+def test_store_writes_through_the_source_env_path(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """只 patch `source._ENV_PATH` 一处，store 的写也必须落到同一个文件。"""
+    from infra.llm.providers import source
+
+    target = tmp_path / ".env"
+    target.write_text("", encoding="utf-8")
+    monkeypatch.setattr(source, "_ENV_PATH", target)
+
+    save_provider("x", base_url="https://x.example/v1", api_key="k", models=())
+    assert "LLM_X_API_KEY=k" in target.read_text(encoding="utf-8")

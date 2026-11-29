@@ -532,10 +532,13 @@ async def complete(
             is_last = index == len(chain) - 1
             if is_last or not _should_fallback(exc):
                 raise
+            status = getattr(exc, "upstream_status", None)
             logger.warning(
-                "LLM 默认模型 %s 调用失败（%s），降级到下一个模型",
+                "LLM 默认模型 %s 调用失败（%s%s）：%s，降级到下一个模型",
                 platform_id,
                 type(exc).__name__,
+                f" HTTP {status}" if status else "",
+                str(exc)[:200],
             )
     raise AssertionError("LLM 降级链为空")  # pragma: no cover - 循环至少一项
 

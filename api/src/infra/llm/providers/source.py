@@ -34,6 +34,11 @@ from core.config import ENV_FILE
 
 _ENV_PATH = Path(ENV_FILE)
 
+
+def env_path() -> Path:
+    """`.env` 的唯一路径来源：store 写、source 读都走它，避免各存一份。"""
+    return _ENV_PATH
+
 #: `.env` 一行一个键；允许 `export KEY=...`，与 Python dotenv 的常见写法一致。
 LINE_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
@@ -108,7 +113,7 @@ def provider_keys(name: str, file_values: dict[str, str]) -> tuple[str, str, str
 
 def read_lines() -> list[str]:
     try:
-        return _ENV_PATH.read_text(encoding="utf-8").splitlines()
+        return env_path().read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         return []
 
