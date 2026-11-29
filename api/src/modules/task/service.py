@@ -33,6 +33,7 @@ from core.library_text import dumps_text_refs, freeze_text_refs
 from core.logging import get_logger
 from core.ports.library_lookup import LibraryAssetKind
 from core.ports.submission_ledger import abandon_submission
+from core.ports.template_catalog import get_template_catalog, has_template_catalog
 from core.reference_limits import check_side_lengths
 from core.response import PageParams
 from generation.runner import get_runner
@@ -478,6 +479,21 @@ class TaskService:
         template_name = (
             (payload.template_name or "").strip() or None if template_key else None
         )
+        if template_key:
+            # 模板身份只做统计，绝不能由客户端自报：任意 key 都能刷高使用次数、
+            # 伪造版本与名称。有目录就问真实版本；不存在/越界就整组丢弃（不落半截）。
+            info = (
+                await get_template_catalog().resolve(template_key, template_version)
+                if has_template_catalog()
+                else None
+            )
+            if info is None:
+                template_key = None
+                template_version = None
+                template_name = None
+            else:
+                template_version = info.version
+                template_name = info.name
         task = VideoTask(
             title=title or DEFAULT_TITLE,
             prompt=payload.prompt.strip(),

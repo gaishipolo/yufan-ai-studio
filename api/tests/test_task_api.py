@@ -114,34 +114,63 @@ def test_create_and_detail(client: TestClient, api: str) -> None:
 
 
 def test_create_persists_template_identity(client: TestClient, api: str) -> None:
-    """模板库提交时把模板 key/version/name 冻结进任务行。"""
+    """模板身份来自服务端目录：客户端自报的名称被替换，假 key 整组丢弃。"""
     from db.session import get_session_factory
     from modules.task.models import VideoTask
+    from modules.template_pack.models import TemplateSpec
 
-    task = _create(
-        client,
-        api,
-        templateKey="tpl-usage",
-        templateVersion=2,
-        templateName="用法模板",
-    )
+    key = "tpl-usage-real"
 
-    async def read() -> tuple[str | None, int | None, str | None]:
+    async def seed() -> None:
         async with get_session_factory()() as session:
-            row = await session.get(VideoTask, task["id"])
-            assert row is not None
-            return row.template_key, row.template_version, row.template_name
+            session.add(
+                TemplateSpec(
+                    spec_key=key,
+                    name="真实模板名",
+                    owner_id="u_001",
+                    status="draft",
+                    current_version=2,
+                )
+            )
+            await session.commit()
 
-    assert asyncio.run(read()) == ("tpl-usage", 2, "用法模板")
-
-    async def cleanup() -> None:
+    async def cleanup(ids: list[str]) -> None:
         from sqlalchemy import delete
 
         async with get_session_factory()() as session:
-            await session.execute(delete(VideoTask).where(VideoTask.id == task["id"]))
+            await session.execute(delete(VideoTask).where(VideoTask.id.in_(ids)))
+            await session.execute(
+                delete(TemplateSpec).where(TemplateSpec.spec_key == key)
+            )
             await session.commit()
 
-    asyncio.run(cleanup())
+    async def read(task_id: str) -> tuple[str | None, int | None, str | None]:
+        async with get_session_factory()() as session:
+            row = await session.get(VideoTask, task_id)
+            assert row is not None
+            return row.template_key, row.template_version, row.template_name
+
+    asyncio.run(seed())
+    try:
+        task = _create(
+            client,
+            api,
+            templateKey=key,
+            templateVersion=2,
+            templateName="伪造名",
+        )
+        assert asyncio.run(read(task["id"])) == (key, 2, "真实模板名")
+
+        fake = _create(
+            client,
+            api,
+            templateKey="tpl-does-not-exist",
+            templateVersion=99,
+            templateName="幽灵模板",
+        )
+        assert asyncio.run(read(fake["id"])) == (None, None, None)
+    finally:
+        asyncio.run(cleanup([task["id"], fake["id"]]))
 
 
 def test_create_without_title_uses_prompt(client: TestClient, api: str) -> None:

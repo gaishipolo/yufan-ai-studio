@@ -80,6 +80,7 @@ from core.ports.org_directory import has_org_directory
 from core.ports.permission_directory import has_permission_directory
 from core.ports.submission_ledger import has_submission_ledger
 from core.ports.task_external_ids import has_task_external_id_lookup
+from core.ports.template_catalog import has_template_catalog
 from core.ports.template_usage import has_template_usage
 from core.ports.usage_metrics import has_usage_metrics
 
@@ -253,6 +254,15 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         "模板卡片按 template_key 累计尝试次数",
         when_unregistered="返回空字典：模板卡片显示 0 次，不影响模板列表与生成",
         is_registered=has_template_usage,
+    ),
+    PortSpec(
+        name="template-catalog",
+        module="core.ports.template_catalog",
+        protocol="TemplateCatalog",
+        implementer="modules/template_pack（按 key/版本解析模板名与合法版本）",
+        when_unregistered="任务受理时不落 template_key/version/name：宁可少统计，"
+        "也不让客户端自报的 key 把使用次数刷高；任务本身照常创建",
+        is_registered=has_template_catalog,
     ),
 )
 

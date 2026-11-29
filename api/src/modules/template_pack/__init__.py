@@ -37,6 +37,7 @@ from core.ports.library_references import (
     LibraryReferenceSource,
     bind_library_reference_sources,
 )
+from core.ports.template_catalog import register_template_catalog
 from modules.template_pack.case_router import router as case_router
 from modules.template_pack.library_references import (
     CaseSnapshots,
@@ -74,6 +75,10 @@ LIBRARY_REFERENCE_SOURCES = (
     ),
 )
 bind_library_reference_sources("template_pack", LIBRARY_REFERENCE_SOURCES)
+
+from modules.template_pack.template_catalog import TEMPLATE_CATALOG  # noqa: E402
+
+register_template_catalog(TEMPLATE_CATALOG)
 
 module = ModuleSpec(
     name="template_pack",

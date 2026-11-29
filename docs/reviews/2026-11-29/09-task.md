@@ -79,6 +79,7 @@
 - 触发与后果：任何有 `task:create` 的人可以提交 `template_key` 为任意已发布模板的 key（甚至不存在的 key），把别人的模板"使用次数"刷高或造出一条幽灵模板的计数；由于任务与模板之间没有外键/校验，"使用次数"这个展示位不是可信数据。附带后果：`template_version` 也可写成任意值，`template_name` 快照可冒充。
 - 最小修复属主：`modules/task/service.py` 或 `modules/template_pack`（经 `core/ports` 提供的只读校验）——受理期校验 `template_key` 存在且 `template_version` ≤ 当前发布版本；不合法就不落模板三列（宁可不计数）。
 - 验证：用一个不存在的 key 提交任务，断言三列落空或 400；再断言 `template_usage_counts` 不出现该 key。
+- **状态（2026-11-29）**：已修复。新增 `template-catalog` 只读端口（`template_pack` 注册）；任务受理时按 key/版本解析真实模板，版本越界或 key 不存在则整组丢弃，名称用服务端值。回归：真模板名称覆盖客户端伪造值、假 key 落库为 NULL。
 
 ### M6 在途上限的计数口径可绕过：并发非原子 + 去字幕按操作者计数
 

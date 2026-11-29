@@ -89,7 +89,7 @@ def test_list_can_pin_a_single_job_for_deep_links(
     """`?job=` 只返回那一条：深链不必知道它在第几页。"""
     headers = _login(client, "admin", "admin@12345")
     first = client.post(f"{API}/generations/image", json={"prompt": "深链一"}).json()["data"]["id"]
-    second = client.post(f"{API}/generations/image", json={"prompt": "深链二"}).json()["data"]["id"]
+    client.post(f"{API}/generations/image", json={"prompt": "深链二"})
 
     resp = client.get(f"{API}/images", params={"job": first}, headers=headers)
     assert resp.status_code == 200, resp.text
