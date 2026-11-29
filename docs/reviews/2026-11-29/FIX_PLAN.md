@@ -411,3 +411,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 模板规格前端 M1：**done**。提交前按模型能力检查提示词长度。
 - 模板规格前端 M2：**done**。契约新增图片能力上限，编辑页按能力取数。
+
+### 8.33 第二十九批 Medium 状态（2026-11-29）
+
+- LLM M7：**done（链语法）**。`normalize_model_chain` 统一保存/运行时/迁移的链校验。

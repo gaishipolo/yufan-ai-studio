@@ -108,22 +108,35 @@ def parse_model_chain(raw: str) -> tuple[str, ...]:
         raise ValueError("LLM_MODEL_CHAIN 不是合法 JSON") from exc
     if not isinstance(parsed, list):
         raise ValueError("LLM_MODEL_CHAIN 必须是 JSON 数组")
+    return normalize_model_chain(parsed)
+
+
+def normalize_model_chain(
+    items: object, *, label: str = "LLM_MODEL_CHAIN"
+) -> tuple[str, ...]:
+    """模型链的**唯一**语法校验：禁 `llm/default`、禁 `llm/*`、查重、≤`MAX_CHAIN`。
+
+    保存（store）、运行时解析、迁移三处以前各写一份，上限与非法项口径会漂移；
+    现在都调这里。`label` 只影响报错文案，不改变规则。
+    """
+    if not isinstance(items, (list, tuple)):
+        raise ValueError(f"{label} 必须是数组")
     chain: list[str] = []
     seen: set[str] = set()
-    for item in parsed:
+    for item in items:
         if not isinstance(item, str) or not item.strip():
-            raise ValueError("LLM_MODEL_CHAIN 只能放非空字符串")
+            raise ValueError(f"{label} 只能放非空字符串")
         model_id = item.strip()
         if model_id == "llm/default":
-            raise ValueError("LLM_MODEL_CHAIN 不能包含 llm/default")
+            raise ValueError(f"{label} 不能包含 llm/default")
         if model_id.startswith("llm/"):
-            raise ValueError(f"LLM_MODEL_CHAIN 里的旧 llm/* 模型 id 已停用：{model_id}")
+            raise ValueError(f"{label} 里的旧 llm/* 模型 id 已停用：{model_id}")
         if model_id in seen:
-            raise ValueError(f"LLM_MODEL_CHAIN 里模型重复：{model_id}")
+            raise ValueError(f"{label} 里模型重复：{model_id}")
         seen.add(model_id)
         chain.append(model_id)
     if len(chain) > MAX_CHAIN:
-        raise ValueError(f"LLM_MODEL_CHAIN 最多 {MAX_CHAIN} 个模型")
+        raise ValueError(f"{label} 最多 {MAX_CHAIN} 个模型")
     return tuple(chain)
 
 
@@ -206,6 +219,7 @@ def resolve_model(
 __all__ = [
     "LLMSettings",
     "MAX_CHAIN",
+    "normalize_model_chain",
     "MODELS",
     "ProviderRuntime",
     "get_llm_settings",

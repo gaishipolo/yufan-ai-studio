@@ -39,6 +39,7 @@ from infra.llm.providers import source as provider_source
 from infra.llm.providers.openai_compatible import (
     MAX_CHAIN,
     get_llm_settings,
+    normalize_model_chain,
     parse_model_chain,
 )
 from infra.llm.providers.source import (
@@ -342,23 +343,8 @@ def _save_provider_locked(
 
 
 def _normalize_chain(models: Sequence[str]) -> tuple[str, ...]:
-    chain: list[str] = []
-    seen: set[str] = set()
-    for raw in models:
-        model_id = str(raw).strip()
-        if not model_id:
-            raise ValueError("模型优先链里的 id 不能为空")
-        if model_id == "llm/default":
-            raise ValueError("模型优先链不能包含 llm/default：它表示整条链本身")
-        if model_id.startswith("llm/"):
-            raise ValueError(f"模型优先链里的旧 llm/* 模型 id 已停用：{model_id}")
-        if model_id in seen:
-            raise ValueError(f"模型优先链里模型重复：{model_id}")
-        seen.add(model_id)
-        chain.append(model_id)
-    if len(chain) > MAX_CHAIN:
-        raise ValueError(f"模型优先链最多 {MAX_CHAIN} 个")
-    return tuple(chain)
+    # 语法只留一处（`normalize_model_chain`）：保存、运行时解析、迁移同口径。
+    return normalize_model_chain([str(raw) for raw in models], label="模型优先链")
 
 
 def save_model_chain(models: Sequence[str]) -> tuple[str, ...]:

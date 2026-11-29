@@ -356,7 +356,7 @@ def test_模型优先链的校验(clean_env: None) -> None:
         save_model_chain(["ghost/x"])
     with pytest.raises(ValueError, match="重复"):
         save_model_chain(["primary/a", "primary/a"])
-    with pytest.raises(ValueError, match="不能为空"):
+    with pytest.raises(ValueError, match="非空字符串"):
         save_model_chain([""])
 
 
@@ -616,7 +616,7 @@ def test_migration_rejects_a_chain_over_the_runtime_limit() -> None:
 
     models = [ModelMapping(f"primary/m{i}", f"M{i}") for i in range(MAX_CHAIN + 1)]
     raw = json.dumps([model.id for model in models])
-    with pytest.raises(ValueError, match="上限"):
+    with pytest.raises(ValueError, match="最多"):
         _rewrite_chain_for_migration(raw, "primary", models)
 
 
