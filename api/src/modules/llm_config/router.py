@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Annotated
 
 import httpx
@@ -30,6 +31,7 @@ from modules.llm_config.schema import (
     LlmProviderOut,
     LlmProvidersOut,
     ModelChainIn,
+    ProviderTestOut,
     RenameProviderIn,
     SaveProviderIn,
     UpstreamModelOut,
@@ -294,7 +296,7 @@ async def test_provider(
     actor: WriteDep,
     _: None = Depends(rate_limit("llm_config.test", limit=settings.rate_limit_default_per_min)),
     model_id: str = Query(default="", description="平台模型 id，留空取该供应商第一个"),
-) -> ApiResponse[dict]:
+) -> ApiResponse[ProviderTestOut]:
     """连通验收：验的是文本真的能取回来，不是 HTTP 200。"""
     result = await run_in_threadpool(list_providers)
     provider = next((p for p in result.providers if p.name == name), None)
@@ -332,7 +334,9 @@ async def test_provider(
             LlmRequest(
                 model=mapping.id,
                 messages=(LlmMessage("user", "只回复 OK 两个字，用于连通性检查"),),
-            )
+            ),
+            # 配置里的 timeout 可高达 600s；连通性检查不该让一个请求挂十分钟。
+            deadline=time.monotonic() + min(config.timeout_sec, 30.0),
         )
     except AppError:
         # client 已按状态码分好类（401/403/429/5xx/缺 key）。这里再包一层
@@ -357,11 +361,11 @@ async def test_provider(
         },
     )
     return ApiResponse.ok(
-        {
-            "model": answer.model,
-            "finishReason": answer.finish_reason,
-            "text": answer.text[:80],
-            "promptTokens": answer.usage.prompt_tokens,
-            "completionTokens": answer.usage.completion_tokens,
-        }
+        ProviderTestOut(
+            model=answer.model,
+            finish_reason=answer.finish_reason or "",
+            text=answer.text[:80],
+            prompt_tokens=answer.usage.prompt_tokens,
+            completion_tokens=answer.usage.completion_tokens,
+        )
     )

@@ -149,6 +149,7 @@
 - 后果：`LLM_X_API_KEY` 由环境变量提供时，页面显示的是 `.env` 旧密钥的指纹；运维据此判断"密钥没换"，实际调用用的是另一把。
 - 最小修法归属：`store.py` 用 `effective()` 算 `final_key` 与 `source`。
 - 验证：env 与 `.env` 放两把不同密钥，断言指纹对应 env 那把。
+- **状态（2026-11-29）**：已修复。保存回执用 `provider_source.effective()` 计算生效密钥与 `source`；回归用例 env 放 `env-key`、`.env` 放 `file-key`，断言指纹属于前者。
 
 ### L3 原子写把 `.env` 权限改成 0600，且无目录 fsync
 
@@ -165,6 +166,7 @@
 - 后果：`model/finishReason/text/promptTokens/completionTokens` 无 schema 约束，后端改名前端不红，字段缺失只在运行时发现。
 - 最小修法归属：`schema.py` + `router.py` 增 `ProviderTestOut`，重导契约。
 - 验证：`openapi.json` 该路径指向具体 schema；前端删除手写类型改引生成类型。
+- **状态（2026-11-29）**：已修复。新增 `ProviderTestOut`，`/test` 返回该类型；契约四份已重导，前端 `llmConfigApi.test` 改引生成类型并通过 typecheck。
 
 ### L5 降级日志不带原因
 
@@ -180,6 +182,7 @@
 - 后果：`LLM_X_TIMEOUT_SEC=86400` 能存能跑，配置页一次"测试"可把一个请求挂一天（有 rate_limit 但无总时限）。
 - 最小修法归属：`source.py` 加上限（如 ≤600），`router.py` 的 `/test` 传 `deadline`。
 - 验证：`provider_config` 对 `0`、`-1`、`1e9` 的断言。
+- **状态（2026-11-29）**：已修复。timeout 上限 600 秒；`/test` 传 `deadline = 现在 + min(timeout, 30)`，连通检查不会被一个超长配置挂住。单测覆盖 86400 被拒。
 
 ### L7 `.env` 路径常量在 store 与 source 各有一份，测试只 patch 一份
 

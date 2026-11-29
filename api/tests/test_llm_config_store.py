@@ -645,3 +645,32 @@ def test_rename_rechecks_the_file_inside_the_lock(
     monkeypatch.setattr(migration, "read_file_values", drifted)
     with pytest.raises(ValueError, match="其他会话"):
         migration.rename_provider("minimax", "minimax2")
+
+
+def test_save_response_reports_the_effective_key_source(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """env 注入新密钥时，保存回执要显示生效值，而不是 .env 里的旧指纹。"""
+    from modules.llm_config.store import _fingerprint
+
+    ENV_PATH.write_text(
+        "LLM_X_BASE_URL=https://x.example/v1\nLLM_X_API_KEY=file-key\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("LLM_X_API_KEY", "env-key")
+
+    out = save_provider("x", base_url="https://x.example/v1", api_key="", models=())
+    assert out.source == "environment"
+    assert out.api_key_fingerprint == _fingerprint("env-key")
+
+
+def test_timeout_has_an_upper_bound(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """配置页不能存一个让单次调用挂一天的 timeout。"""
+    from infra.llm.providers.source import provider_config
+
+    monkeypatch.setenv("LLM_X_BASE_URL", "https://x.example/v1")
+    monkeypatch.setenv("LLM_X_TIMEOUT_SEC", "86400")
+    with pytest.raises(ValueError, match="不能超过"):
+        provider_config("x")

@@ -394,7 +394,7 @@ export interface ExportOut {
 
 /** ExportParams */
 export interface ExportParams {
-  /** 仅 tasks：按任务状态过滤（如 succeeded / failed） */
+  /** 仅 tasks：按任务状态过滤（queued / running / completed / failed） */
   status?: string | null;
   /** 仅 tasks：按模型目录 id 过滤 */
   modelId?: string | null;
@@ -1270,6 +1270,15 @@ export interface ProfileUpdateIn {
   phone?: string | null;
   /** 职务；传 null 清空 */
   position?: string | null;
+}
+
+/** ProviderTestOut */
+export interface ProviderTestOut {
+  model: string;
+  finishReason?: string;
+  text?: string;
+  promptTokens?: number;
+  completionTokens?: number;
 }
 
 /** RandomRewriteSettingsIn */
@@ -2655,7 +2664,7 @@ export interface EndpointData {
   "POST /api/v1/library/share-requests/{request_id}/reject": ShareRequestOut;
   /** 上传模板库参考视频（只收视频） */
   "POST /api/v1/library/source-videos": LibraryAssetOut;
-  /** 标签列表（三级平铺，含当前入口的素材数，按添加时间排序） */
+  /** 标签列表（两级平铺，含当前入口的素材数，按添加时间排序） */
   "GET /api/v1/library/tags": LibraryTagStatOut[];
   /** 新建标签（同名返回已有那条） */
   "POST /api/v1/library/tags": LibraryTagOut;
@@ -2663,7 +2672,7 @@ export interface EndpointData {
   "DELETE /api/v1/library/tags/{tag_id}": null;
   /** 重命名标签（不做隐式合并） */
   "PATCH /api/v1/library/tags/{tag_id}": LibraryTagOut;
-  /** 移动标签层级（parentId 为空则提升为一级，最多三级） */
+  /** 移动标签层级（parentId 为空则提升为一级，最多两级） */
   "PATCH /api/v1/library/tags/{tag_id}/parent": LibraryTagOut;
   /** 站内新建文本资产（直接写正文，不传文件） */
   "POST /api/v1/library/text-assets": TextAssetOut;
@@ -2684,7 +2693,7 @@ export interface EndpointData {
   /** 重命名供应商（同步迁移 env 键、模型前缀、降级链） */
   "POST /api/v1/llm-config/providers/{name}/rename": LlmProviderOut;
   /** 对供应商发一次真实最小请求 */
-  "POST /api/v1/llm-config/providers/{name}/test": Record<string, unknown>;
+  "POST /api/v1/llm-config/providers/{name}/test": ProviderTestOut;
   /** 运行时配置清单（密钥脱敏） */
   "GET /api/v1/model-driver/config": ConfigListOut;
   /** 修改运行时配置，下一次请求即生效 */

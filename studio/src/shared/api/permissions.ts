@@ -90,7 +90,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     items: [
       { code: 'library:case:read', name: '浏览案例池（不等于读取某条案例素材：模板展示对所有登录用户公开）', description: '' },
       { code: 'library:case:write', name: '上传案例 / 把素材移入案例池', description: '' },
-      { code: 'library:create', name: '上传资产', description: '' },
+      { code: 'library:create', name: '上传资产（含新建标签词条；改名 / 移动 / 删除需要 library:tag:manage）', description: '' },
       { code: 'library:delete', name: '删除本人资产（移入回收站）', description: '' },
       { code: 'library:delete:any', name: '删除 / 恢复任何人的资产', description: '' },
       { code: 'library:draft:review', name: '审核他人草稿', description: '' },
@@ -101,7 +101,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { code: 'library:share:approve:group', name: '审批所在小组的共享与撤销申请', description: '' },
       { code: 'library:share:approve:team', name: '审批团队级共享与撤销申请', description: '' },
       { code: 'library:share:direct', name: '共享无需审批（撤销仍需审批）', description: '' },
-      { code: 'library:tag:manage', name: '管理标签词表（改名 / 删除）', description: '' },
+      { code: 'library:tag:manage', name: '管理标签词表（改名 / 移动 / 删除）', description: '' },
       { code: 'library:update', name: '修改本人资产的名称与标签', description: '' },
     ],
   },

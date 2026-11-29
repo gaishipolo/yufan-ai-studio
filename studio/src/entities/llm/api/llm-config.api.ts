@@ -5,6 +5,7 @@ import type {
   LlmModelOut,
   LlmProviderOut,
   LlmProvidersOut,
+  ProviderTestOut,
   RandomRewriteSettingsIn,
   RandomRewriteSettingsOut,
   RewriteDebugIn,
@@ -29,7 +30,7 @@ export const llmConfigApi = {
     api.post<FetchModelsOut>(`/llm-config/providers/${name}/models:fetch`, draft),
   /** 发一条最小请求验文本往返，不是只看 HTTP 200。 */
   test: (name: string, modelId: string = '') =>
-    api.post<Record<string, unknown>>(
+    api.post<ProviderTestOut>(
       `/llm-config/providers/${name}/test?modelId=${encodeURIComponent(modelId)}`,
     ),
   /**

@@ -143,7 +143,7 @@ Authorization: Bearer <accessToken>
 |---|---|---|
 | `library:case:read` | 浏览案例池（不等于读取某条案例素材：模板展示对所有登录用户公开） |  |
 | `library:case:write` | 上传案例 / 把素材移入案例池 |  |
-| `library:create` | 上传资产 |  |
+| `library:create` | 上传资产（含新建标签词条；改名 / 移动 / 删除需要 library:tag:manage） |  |
 | `library:delete` | 删除本人资产（移入回收站） |  |
 | `library:delete:any` | 删除 / 恢复任何人的资产 |  |
 | `library:draft:review` | 审核他人草稿 |  |
@@ -154,7 +154,7 @@ Authorization: Bearer <accessToken>
 | `library:share:approve:group` | 审批所在小组的共享与撤销申请 |  |
 | `library:share:approve:team` | 审批团队级共享与撤销申请 |  |
 | `library:share:direct` | 共享无需审批（撤销仍需审批） |  |
-| `library:tag:manage` | 管理标签词表（改名 / 删除） |  |
+| `library:tag:manage` | 管理标签词表（改名 / 移动 / 删除） |  |
 | `library:update` | 修改本人资产的名称与标签 |  |
 
 **运维**
@@ -1739,11 +1739,11 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/library/share-requests/{request_id}/cancel` | 撤回自己提交的申请 | 🔒 |
 | `POST` | `/api/v1/library/share-requests/{request_id}/reject` | 驳回申请 | 🔒 |
 | `POST` | `/api/v1/library/source-videos` | 上传模板库参考视频（只收视频） | 🔒 |
-| `GET` | `/api/v1/library/tags` | 标签列表（三级平铺，含当前入口的素材数，按添加时间排序） | 🔒 |
+| `GET` | `/api/v1/library/tags` | 标签列表（两级平铺，含当前入口的素材数，按添加时间排序） | 🔒 |
 | `POST` | `/api/v1/library/tags` | 新建标签（同名返回已有那条） | 🔒 |
 | `PATCH` | `/api/v1/library/tags/{tag_id}` | 重命名标签（不做隐式合并） | 🔒 |
 | `DELETE` | `/api/v1/library/tags/{tag_id}` | 删除标签（旗下子级提升一级，资产不受影响） | 🔒 |
-| `PATCH` | `/api/v1/library/tags/{tag_id}/parent` | 移动标签层级（parentId 为空则提升为一级，最多三级） | 🔒 |
+| `PATCH` | `/api/v1/library/tags/{tag_id}/parent` | 移动标签层级（parentId 为空则提升为一级，最多两级） | 🔒 |
 | `POST` | `/api/v1/library/text-assets` | 站内新建文本资产（直接写正文，不传文件） | 🔒 |
 | `DELETE` | `/api/v1/library/trash/{asset_id}` | 彻底删除（不可逆，先过引用检查） | 🔒 |
 | `POST` | `/api/v1/library/trash/{asset_id}/restore` | 从回收站恢复（强制回到个人库，不恢复共享） | 🔒 |
@@ -2911,7 +2911,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 #### `GET /api/v1/library/tags`
 
-**标签列表（三级平铺，含当前入口的素材数，按添加时间排序）**
+**标签列表（两级平铺，含当前入口的素材数，按添加时间排序）**
 
 计数按 `state` + `library` + `kind` + `purpose` 与列表同口径。
 
@@ -2956,7 +2956,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 **新建标签（同名返回已有那条）**
 
-`parentId` 给父标签的 id 就建成它的下一级（最多三级）；留空建成一级。
+`parentId` 给父标签的 id 就建成它的下一级（最多两级）；留空建成一级。
 
 **请求体** `modules__library__schema__TagIn`
 
@@ -3012,9 +3012,9 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 #### `PATCH /api/v1/library/tags/{tag_id}/parent`
 
-**移动标签层级（parentId 为空则提升为一级，最多三级）**
+**移动标签层级（parentId 为空则提升为一级，最多两级）**
 
-最多三级：父不能是三级标签、自己不能带子标签、不能指向自己或自己的下级。
+最多两级：带子标签的二级不能当父、不能指向自己或自己的下级。
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -3281,7 +3281,15 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | path | `string` | 是 |  |
 | `model_id` | query | `string` | 否 | 平台模型 id，留空取该供应商第一个 |
 
-**响应** `ApiResponse<Record<string, unknown>>`（前端取 `res.data`）
+**响应** `ApiResponse<ProviderTestOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 是 |  |
+| `finishReason` | `string` | 否 |  |
+| `text` | `string` | 否 |  |
+| `promptTokens` | `number` | 否 |  |
+| `completionTokens` | `number` | 否 |  |
 
 ### 4.11 模型驱动（12 个）
 
@@ -4735,7 +4743,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `status` | `string \| null` | 否 | 仅 tasks：按任务状态过滤（如 succeeded / failed） |
+| `status` | `string \| null` | 否 | 仅 tasks：按任务状态过滤（queued / running / completed / failed） |
 | `modelId` | `string \| null` | 否 | 仅 tasks：按模型目录 id 过滤 |
 | `action` | `string \| null` | 否 | 仅 audit_events：按动作前缀过滤（如 task.） |
 | `since` | `string \| null` | 否 | 起始时间（含），ISO 8601 |
@@ -5622,6 +5630,16 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `avatarUrl` | `string \| null` | 否 | 头像 URL；传 null 清空 |
 | `phone` | `string \| null` | 否 | 手机号；传 null 清空 |
 | `position` | `string \| null` | 否 | 职务；传 null 清空 |
+
+### `ProviderTestOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 是 |  |
+| `finishReason` | `string` | 否 |  |
+| `text` | `string` | 否 |  |
+| `promptTokens` | `number` | 否 |  |
+| `completionTokens` | `number` | 否 |  |
 
 ### `RandomRewriteSettingsIn`
 

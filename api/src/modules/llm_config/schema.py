@@ -70,6 +70,14 @@ class ModelChainIn(CamelModel):
     models: list[str] = Field(default_factory=list)
 
 
+class ProviderTestOut(CamelModel):
+    model: str
+    finish_reason: str = ""
+    text: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
 class UpstreamModelOut(CamelModel):
     id: str
 

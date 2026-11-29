@@ -4999,7 +4999,7 @@
         "tags": [
           "资产库"
         ],
-        "summary": "标签列表（三级平铺，含当前入口的素材数，按添加时间排序）",
+        "summary": "标签列表（两级平铺，含当前入口的素材数，按添加时间排序）",
         "description": "计数按 `state` + `library` + `kind` + `purpose` 与列表同口径。\n\n`state=draft|trash` 时忽略 `library`；`kind` 与列表的类别筛选同口径\n（悬浮栏按类别看库时，胶囊上的数字必须也是「这一类里有几条」）。\n\n`purpose=case` 是案例池入口：只有持 `library:case:read` 的人能看案例池，\n且计数只算案例。不传时一律排除案例——与列表同一口径。\n\n`tagIds` 是**候选范围**（模板库用）：只统计符合这组标签的素材。\n模板作者圈了候选集之后，模板库要显示的是「这批素材身上实际有的二级标签」\n—— 按全库算会列出一堆这批素材一个都没挂的标签，用户点了只得到空列表。\n\n`includePackMembers`：**封装成员算不算一条**。默认 false —— 成员进了包就只\n在包里出现（资产库列表不单列），所以计数把它们**折叠进那个包**，数字与\n点进去的条数一致。模板库按候选集统计时传 true：那里挑的是**成员**\n（选择器不藏成员），折叠过去就看不到成员身上的标签了。",
         "operationId": "list_tags_api_v1_library_tags_get",
         "security": [
@@ -5117,7 +5117,7 @@
           "资产库"
         ],
         "summary": "新建标签（同名返回已有那条）",
-        "description": "`parentId` 给父标签的 id 就建成它的下一级（最多三级）；留空建成一级。",
+        "description": "`parentId` 给父标签的 id 就建成它的下一级（最多两级）；留空建成一级。",
         "operationId": "create_tag_api_v1_library_tags_post",
         "security": [
           {
@@ -5265,8 +5265,8 @@
         "tags": [
           "资产库"
         ],
-        "summary": "移动标签层级（parentId 为空则提升为一级，最多三级）",
-        "description": "最多三级：父不能是三级标签、自己不能带子标签、不能指向自己或自己的下级。",
+        "summary": "移动标签层级（parentId 为空则提升为一级，最多两级）",
+        "description": "最多两级：带子标签的二级不能当父、不能指向自己或自己的下级。",
         "operationId": "move_tag_api_v1_library_tags__tag_id__parent_patch",
         "security": [
           {
@@ -5646,7 +5646,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_dict_"
+                  "$ref": "#/components/schemas/ApiResponse_ProviderTestOut_"
                 }
               }
             }
@@ -9825,6 +9825,33 @@
         "type": "object",
         "title": "ApiResponse[PermissionTreeOut]"
       },
+      "ApiResponse_ProviderTestOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderTestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ProviderTestOut]"
+      },
       "ApiResponse_RandomRewriteSettingsOut_": {
         "properties": {
           "code": {
@@ -10580,35 +10607,6 @@
         },
         "type": "object",
         "title": "ApiResponse[UserOut]"
-      },
-      "ApiResponse_dict_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data"
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[dict]"
       },
       "ApiResponse_list_DownloadJobOut__": {
         "properties": {
@@ -12219,7 +12217,7 @@
               }
             ],
             "title": "Status",
-            "description": "仅 tasks：按任务状态过滤（如 succeeded / failed）"
+            "description": "仅 tasks：按任务状态过滤（queued / running / completed / failed）"
           },
           "modelId": {
             "anyOf": [
@@ -15698,6 +15696,39 @@
         "type": "object",
         "title": "ProfileUpdateIn",
         "description": "`PATCH /identity/me` 的自助可写字段。\n\n刻意**不含** `is_active`：停用是管理动作，用户误点一下就把自己锁在门外，\n而恢复只有管理员一个入口。自助路径能改的只有「展示信息」。"
+      },
+      "ProviderTestOut": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "finishReason": {
+            "type": "string",
+            "title": "Finishreason",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "default": ""
+          },
+          "promptTokens": {
+            "type": "integer",
+            "title": "Prompttokens",
+            "default": 0
+          },
+          "completionTokens": {
+            "type": "integer",
+            "title": "Completiontokens",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "title": "ProviderTestOut"
       },
       "RandomRewriteSettingsIn": {
         "properties": {

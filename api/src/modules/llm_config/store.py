@@ -329,7 +329,9 @@ def _save_provider_locked(
 
     clear_cache()
 
-    final_key = changes.get(key_key, before.get(key_key, ""))
+    # 状态要给的是**生效值**：环境变量优先于 `.env`。只看 changes 会把
+    # 「页面没改、但 env 注入了一把新 key」显示成旧指纹，运维据此误判没换密钥。
+    final_key, key_source = provider_source.effective(key_key, before)
     return ProviderOut(
         name=name,
         base_url=clean_url,
@@ -337,7 +339,7 @@ def _save_provider_locked(
         api_key_masked=_mask(final_key),
         api_key_fingerprint=_fingerprint(final_key) if final_key else "",
         models=models,
-        source="env_file",
+        source=key_source,
         config_error="",
     )
 

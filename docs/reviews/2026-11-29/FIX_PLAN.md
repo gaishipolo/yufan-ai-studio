@@ -539,3 +539,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板封装 L5：**done**。`randomPrompt` 非空写入改 422（已下线），读取保留老值。
 - 模板核 L3：**done**。`has_bad_placeholder` 复用 `strip_valid_refs`，摘引用只剩一份实现。
 - 模板核 L4：**done**。槽位 key 报错带 repr 与规则；allowed_models 按 id 形状 fullmatch。
+
+### 8.59 第五十五批 Low 状态（2026-11-29）
+
+- LLM L2：**done**。保存回执按 `effective()` 报生效密钥与 source（env 优先生效）。
+- LLM L4：**done**。`/test` 新增 `ProviderTestOut` 并重导契约；前端改用生成类型。
+- LLM L6：**done**。timeout 上限 600s；`/test` 加 30s 总预算。

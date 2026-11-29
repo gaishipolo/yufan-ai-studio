@@ -37,6 +37,7 @@ _ENV_PATH = Path(ENV_FILE)
 #: `.env` 一行一个键；允许 `export KEY=...`，与 Python dotenv 的常见写法一致。
 LINE_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
+_MAX_TIMEOUT_SEC = 600.0
 _DEFAULT_TIMEOUT_SEC = 120.0
 
 #: 一个供应商最多挂多少模型。页面写入与运行时加载共用这个上限。
@@ -205,6 +206,8 @@ def _timeout(raw: str, env_name: str) -> float:
         raise ValueError(f"{env_name} 不是数字：{raw!r}") from exc
     if value <= 0:
         raise ValueError(f"{env_name} 必须大于 0")
+    if value > _MAX_TIMEOUT_SEC:
+        raise ValueError(f"{env_name} 不能超过 {_MAX_TIMEOUT_SEC:g} 秒")
     return value
 
 
