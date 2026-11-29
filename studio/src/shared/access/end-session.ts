@@ -25,15 +25,15 @@ import { useSessionStore, type SignOutReason } from './session';
  * 拦截器不碰路由（否则拦截器与路由会互相打架）。
  *
  * ------------------------------------------------------------------
- * 为什么只有 manual 会去通知服务端
+ * 哪些路径会通知服务端
  *
- * 后端有 `POST /identity/logout`（作废当前会话，幂等），但**不是**每条路径都该调：
- *   - manual：用户明确说「让我下线」，服务端那条会话必须真的作废。不调的话，
- *     令牌在服务端仍然有效到 2 小时后，`/me/sessions` 里那条还是「本机在线」——
- *     共用电脑上点「退出登录」等于什么也没做。这是本函数里唯一有安全含义的分支。
- *   - expired / unauthorized：会话已经不可用（续期都失败了），没有可吊销的东西。
+ * 后端有 `POST /identity/logout`（作废当前会话，幂等）。只要清场前手里还有
+ * access，除 `external` 外都尽力调一次：
+ *   - manual：用户明确说「让我下线」，必须真的作废；
+ *   - expired / unauthorized：本地会话不可用，但旧 access 仍能解析出 sid，
+ *     服务端那条 refresh 会话可能还能活 7 天，必须吊销；
+ *   - password：服务端改密已 `revoke_all`，多调一次无害；
  *   - external：另一个标签页退出时已经调过。
- *   - password：服务端改密时已经 `revoke_all`，再调一次只是多一条失败日志。
  *
  * 顺序是**先清本地、再发请求**，而且请求不阻塞、失败不报错：
  * 反过来会出现「网络断了就退不出去」，用户被困在一个已经不想待的页面里。
@@ -47,8 +47,10 @@ export function endSession(reason: SignOutReason = 'manual') {
   useSessionStore.getState().signOut(reason);
   queryClient.clear();
 
-  if (reason === 'manual' && token) {
-    // fire-and-forget：退出体验优先于「确认服务端已作废」，失败也只是提前过期
-    void requestLogout(token).catch(() => undefined);
+  if (token && reason !== 'external') {
+    // 除了「别的标签页已经调过」之外，只要手上还有 access 就尽力吊销：
+    // expired / unauthorized 也可能留着一条仍可用 7 天的 refresh 会话。
+    // fire-and-forget：退出体验优先于「确认服务端已作废」，失败也只是提前过期。
+    void Promise.resolve(requestLogout(token)).catch(() => undefined);
   }
 }

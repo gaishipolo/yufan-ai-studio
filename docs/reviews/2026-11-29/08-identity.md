@@ -40,6 +40,7 @@
 - 触发与后果：用户离开超过 `access_token_ttl_seconds`（默认 7200s）后回到旧标签页点退出，或前端在 access 过期后用「旧 access + 仍有效的 refresh」调登出：服务端 200「已退出」，会话行 `revoked_at` 仍是 NULL。共用电脑/被盗设备上，攻击者手里的 refresh 仍能续出新的 access，直到 7 天窗口结束或被管理员踢下线——与「登出 = 立刻切断」的承诺相反。
 - 最小修复属主：`service.py::logout_by_token`——签名/`typ`/`sub` 校验通过但**仅 `exp` 过期**时仍按 `sid` 吊销（解析时对 `exp` 单独失败关闭）；或允许请求体带 refresh 令牌，按 `sid` 吊销。
 - 验证：签一张 `expires_in=-1` 的 access（或用 `create_access_token(..., expires_in=1)` 后 sleep），登出，断言 `user_sessions.revoked_at` 非空、`POST /refresh` 返回 40122。
+- **状态（2026-11-29）**：已修复。新增 `decode_access_token_allow_expired`，登出在 access 过期时仍读 `sid` 并吊销；签名/typ/sub 仍严格校验。回归用过期票登出后 refresh 返回 401。
 
 ### M3 自助改邮箱有两条路：`/me` 要当前口令，`/users/{自己}` 不要——同一个人、同一个动作、两档校验
 

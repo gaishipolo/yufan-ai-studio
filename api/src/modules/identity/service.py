@@ -37,6 +37,7 @@ from core.security import (
     create_access_token,
     create_refresh_token,
     decode_access_token,
+    decode_access_token_allow_expired,
     decode_refresh_token,
     hash_password_async,
     password_slot,
@@ -722,7 +723,12 @@ class IdentityService:
         try:
             claims = decode_access_token(token)
         except Unauthorized:
-            return
+            # access 过期也要能吊销：旧 refresh 可能还能换票 7 天。
+            # 签名/typ/sub 仍由 allow_expired 严格校验；真正无效的票直接忽略。
+            try:
+                claims = decode_access_token_allow_expired(token)
+            except Unauthorized:
+                return
         session_id = str(claims.get("sid") or "")
         if not session_id:  # pragma: no cover - 无 sid 的令牌本来就没有会话可吊销
             return

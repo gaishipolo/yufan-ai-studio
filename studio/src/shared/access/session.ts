@@ -228,12 +228,14 @@ export interface SignInPayload {
   subject: Subject;
 }
 
-/** 续期成功后的入参：只换票，身份与缓存都不动 */
+/** 续期成功后的入参：换票；响应带 `user` 时一并刷新身份。 */
 export interface RefreshedTokensPayload {
   token: string;
   expiresIn?: number;
   refreshToken?: string;
   refreshExpiresIn?: number;
+  /** `/identity/refresh` 返回的最新身份；权限/角色变更靠它生效。 */
+  subject?: Subject;
 }
 
 /**
@@ -278,8 +280,7 @@ interface SessionState {
   /** 登录成功后写入：令牌与身份一起落盘，避免刷新后状态撕裂 */
   signIn: (payload: SignInPayload) => void;
   /**
-   * 续期成功：只替换令牌与到期时刻。
-   * 身份不动——`/identity/refresh` 不返回用户信息，权限变更靠下一次 `/identity/me`。
+   * 续期成功：替换令牌；响应带 `user` 时一并刷新身份（权限/角色变更立即生效）。
    */
   applyRefreshedTokens: (payload: RefreshedTokensPayload) => void;
   /** 刷新用户信息 / 修改本人资料后回写；同步更新快照与全局可读身份 */
@@ -319,8 +320,8 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     });
   },
 
-  applyRefreshedTokens: ({ token, expiresIn, refreshToken, refreshExpiresIn }) => {
-    const { token: currentToken, refreshToken: currentRefreshToken } = get();
+  applyRefreshedTokens: ({ token, expiresIn, refreshToken, refreshExpiresIn, subject }) => {
+    const { token: currentToken, refreshToken: currentRefreshToken, subject: current } = get();
 
     // 「会话还在」有两个证据：手上还有 access，或者还有刷新令牌（冷启动换票）。
     // 两个都没有才是真的结束了 —— 迟到的续期结果一律丢弃，否则会把已结束的会话"复活"。
@@ -332,11 +333,17 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
       ? persistRefreshToken(refreshToken, refreshExpiresIn)
       : get().refreshExpiresAt;
 
+    // 换号保护：迟到的刷新响应不能把 A 的权限写到 B 的会话上。
+    const samePerson =
+      subject !== undefined &&
+      (current.id === GUEST_SUBJECT.id || subject.id === current.id);
+    const nextSubject = samePerson ? subject : current;
+    if (samePerson) persistSubject(subject);
+
     set({
-      // 冷启动（原本来没有 access）时身份还没到手：继续 loading，等 /me 回来再由
-      // setSubject 点亮。直接置 authenticated 会让导航与 <Can> 带着空 subject
-      // 渲染一帧 —— 用户看到的是"权限全丢了"。
-      status: currentToken ? 'authenticated' : 'loading',
+      // 冷启动时如果响应里带了身份，可以直接点亮；否则继续 loading 等 /me。
+      status: currentToken || samePerson ? 'authenticated' : 'loading',
+      subject: nextSubject,
       token,
       expiresAt,
       refreshToken: nextRefreshToken,

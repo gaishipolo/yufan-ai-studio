@@ -1,5 +1,6 @@
 import { requestRefresh } from '@/shared/api/auth';
 import { ApiError, errorHttpStatus } from '@/shared/api/types';
+import { subjectFromMe } from './types';
 import { useSessionStore } from './session';
 
 /* ------------------------------------------------------------------
@@ -49,6 +50,8 @@ async function runRefresh(): Promise<string> {
       expiresIn: tokens.expiresIn,
       refreshToken: tokens.refreshToken,
       refreshExpiresIn: tokens.refreshExpiresIn,
+      // `/identity/refresh` 每次都带最新身份；丢掉它就等于权限变更 7 天不生效。
+      subject: tokens.user ? subjectFromMe(tokens.user) : undefined,
     });
 
     const current = useSessionStore.getState().token;

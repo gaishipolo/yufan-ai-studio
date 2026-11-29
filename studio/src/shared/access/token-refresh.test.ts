@@ -129,6 +129,46 @@ describe('refreshAccessToken', () => {
     }
   });
 
+  it('续期响应带 user 时刷新身份，权限变更立即生效', async () => {
+    const { useSessionStore, refreshAccessToken } = await load();
+    useSessionStore.getState().signIn({ token: 'tk', refreshToken: 'rt', subject });
+    requestRefresh.mockResolvedValue({
+      ...TOKENS,
+      user: {
+        id: 'u_1',
+        username: 'u1',
+        displayName: '老大',
+        roles: [{ code: 'viewer' }],
+        permissions: ['task:read'],
+      },
+    });
+
+    await refreshAccessToken();
+
+    const state = useSessionStore.getState();
+    expect(state.subject.roles).toEqual(['viewer']);
+    expect(state.subject.permissions).toEqual(['task:read']);
+  });
+
+  it('续期响应是另一个人时不覆盖当前身份', async () => {
+    const { useSessionStore, refreshAccessToken } = await load();
+    useSessionStore.getState().signIn({ token: 'tk', refreshToken: 'rt', subject });
+    requestRefresh.mockResolvedValue({
+      ...TOKENS,
+      user: {
+        id: 'u_2',
+        username: 'other',
+        displayName: '别人',
+        roles: [{ code: 'admin' }],
+        permissions: ['*'],
+      },
+    });
+
+    await refreshAccessToken();
+
+    expect(useSessionStore.getState().subject.id).toBe('u_1');
+  });
+
   it('续期期间会话被结束 → 拒绝，不把新票塞回已退出的会话', async () => {
     const { useSessionStore, refreshAccessToken } = await load();
     useSessionStore.getState().signIn({ token: 'tk', refreshToken: 'rt', subject });

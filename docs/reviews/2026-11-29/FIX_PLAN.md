@@ -244,3 +244,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 驱动 M1：**done**。`abandon_receipt` 提前到 commit 前；失败 502 且任务保持 failed 可重试。
 - 用量 H3 SQL 下推：**done**。task/image provider 用 `GROUP BY` 聚合日桶与维度；`UsageRow.attempts` 承载组内条数；限流与 5 万组上限保留。
 - 素材库 M1：**done**。恢复前检测同 owner/sha/kind 的活跃重复行，命中 409 而不是撞唯一索引 500。
+
+### 8.3 认证/会话批次状态（2026-11-29）
+
+- 共享 M2：**done**。续期响应带 `user` 时刷新 subject，换号不覆盖。
+- 共享 M3：**done**。expired/unauthorized 带 token 也调用 logout；external 仍不调。
+- 身份 M2：**done**。access 过期时登出仍按 sid 吊销会话，refresh 随后 401。

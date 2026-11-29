@@ -1179,3 +1179,34 @@ def test_success_clears_only_the_account_bucket() -> None:
 
     assert "u:admin" not in throttle._failures, "成功登录该清账号桶"
     assert throttle._failures.get("i:203.0.113.10"), "IP 桶不该被一次成功登录清零"
+
+
+def test_logout_with_expired_access_still_revokes_the_session(
+    client: TestClient, api: str
+) -> None:
+    """access 过期也要能吊销：否则旧 refresh 还能换票 7 天。"""
+    from core.security import (
+        create_access_token,
+        decode_access_token,
+    )
+
+    login = client.post(
+        f"{api}/identity/login", json={"username": "admin", "password": "admin@12345"}
+    )
+    assert login.status_code == 200, login.text
+    data = login.json()["data"]
+    claims = decode_access_token(data["accessToken"])
+    sid = str(claims.get("sid") or "")
+
+    expired = create_access_token(
+        data["user"]["id"], session_id=sid, expires_in=-1
+    )
+    logged_out = client.post(
+        f"{api}/identity/logout", headers={"Authorization": f"Bearer {expired}"}
+    )
+    assert logged_out.status_code == 200, logged_out.text
+
+    refreshed = client.post(
+        f"{api}/identity/refresh", json={"refreshToken": data["refreshToken"]}
+    )
+    assert refreshed.status_code == 401, refreshed.text

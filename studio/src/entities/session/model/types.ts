@@ -1,4 +1,4 @@
-import type { Subject } from '@/shared/access/types';
+import { subjectFromMe, type Subject } from '@/shared/access/types';
 import type { TokenOut } from '@/shared/api/schema';
 import type { Me } from '@/entities/user/model/types';
 
@@ -64,12 +64,7 @@ export interface PasswordChangePayload {
  * 骨架只认 id / name / roles / permissions，后端字段怎么变都只需改这一处。
  */
 export function toSubject(me: Me): Subject {
-  return {
-    id: me.id,
-    name: me.displayName || me.username,
-    roles: me.roles.map((role) => role.code),
-    permissions: me.permissions,
-  };
+  return subjectFromMe(me);
 }
 
 /* 这里曾经还有一个 `displayNameOf(me)`，与 `entities/user/model/types` 里的同名

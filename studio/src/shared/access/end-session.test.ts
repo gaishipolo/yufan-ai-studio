@@ -69,11 +69,17 @@ describe('endSession', () => {
     expect(useSessionStore.getState().token).toBeNull();
   });
 
-  it('过期 / 401 / 他页退出不再调后端（Session 已经不可用，没有可吊销的东西）', () => {
-    for (const reason of ['expired', 'unauthorized', 'external'] as const) {
+  it('过期 / 401 带 token 也吊销服务端；他页退出不再调', () => {
+    for (const reason of ['expired', 'unauthorized'] as const) {
       useSessionStore.setState({ status: 'authenticated', token: 'tk', subject });
       endSession(reason);
     }
+    expect(requestLogout).toHaveBeenCalledTimes(2);
+    expect(requestLogout).toHaveBeenCalledWith('tk');
+
+    requestLogout.mockClear();
+    useSessionStore.setState({ status: 'authenticated', token: 'tk', subject });
+    endSession('external');
     expect(requestLogout).not.toHaveBeenCalled();
   });
 

@@ -7,6 +7,8 @@
 
 export type Permission = string;
 
+import type { MeOut } from '@/shared/api/schema';
+
 export interface Subject {
   id: string;
   name: string;
@@ -22,3 +24,13 @@ export const GUEST_SUBJECT: Subject = Object.freeze({
   roles: ['guest'],
   permissions: [],
 });
+
+/** 后端 `MeOut` → 骨架 `Subject`：骨架只认 id/name/roles/permissions。 */
+export function subjectFromMe(me: MeOut): Subject {
+  return {
+    id: me.id,
+    name: me.displayName || me.username,
+    roles: (me.roles ?? []).map((role) => role.code),
+    permissions: me.permissions ?? [],
+  };
+}

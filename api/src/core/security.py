@@ -281,7 +281,9 @@ def create_refresh_token(
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def _decode(token: str, *, expected_typ: str) -> dict[str, Any]:
+def _decode(
+    token: str, *, expected_typ: str, verify_exp: bool = True
+) -> dict[str, Any]:
     try:
         claims = jwt.decode(
             token,
@@ -294,7 +296,7 @@ def _decode(token: str, *, expected_typ: str) -> dict[str, Any]:
             # 「改密让旧票失效」（见 `modules/identity/principal.py`）。
             # 两种情形都只可能来自「签发路径漏写」或「有人拿密钥手工拼票」，
             # 没有一种是我们愿意放行的，所以这里失败关闭。
-            options={"require": ["exp", "iat"]},
+            options={"require": ["exp", "iat"], "verify_exp": verify_exp},
         )
     except jwt.ExpiredSignatureError as exc:
         raise Unauthorized("登录已过期，请重新登录") from exc
@@ -320,6 +322,15 @@ def decode_access_token(token: str) -> dict[str, Any]:
     离真正的原因很远。
     """
     return _decode(token, expected_typ="access")
+
+
+def decode_access_token_allow_expired(token: str) -> dict[str, Any]:
+    """只用于登出：签名 / typ / sub 仍严格校验，但接受已过期的 access。
+
+    登出必须能读到 `sid`，否则「access 过期后点退出」会 200 但会话不吊销，
+    旧 refresh 还能换票 7 天。
+    """
+    return _decode(token, expected_typ="access", verify_exp=False)
 
 
 def decode_refresh_token(token: str) -> dict[str, Any]:

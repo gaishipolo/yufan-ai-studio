@@ -47,6 +47,7 @@
 - 触发与后果：管理员调整了某人的角色/小组/个人权限，或把人移出小组。该用户只要不刷新页面，界面就永远停在旧快照：被收掉的入口仍然显示、点了才 403；新开的页面入口看不见。`/me` 只在**每次页面加载**时拉一次，`refetchOnWindowFocus: false` 让它连切回标签页都不重取，`/identity/refresh` 里现成的新 `MeOut` 又被丢掉。前端不做鉴权，所以这不是越权，而是「界面与后端持续不一致」，且不一致的时长等于会话存活时长（7 天）。
 - 最小修复属主：`shared/access/session.ts::applyRefreshedTokens` + `shared/access/token-refresh.ts`。`RefreshedTokensPayload` 增加可选 `subject?: Subject`，`runRefresh` 在 `tokens.user` 存在时 `toSubject(tokens.user)` 一并写入（`setSubject` 的「同一人才写」守卫已能兜住换号竞态）；同时把 `session.ts:280-283` 的注释改成事实。
 - 验证：`token-refresh.test.ts` 增加「`requestRefresh` 返回带 `user` 的 `TokenOut`，断言 `subject.permissions` 被替换」；补一条「`user.id` 与当前 subject 不同时不写」的负例。
+- **状态（2026-11-29）**：已修复。`subjectFromMe` 下沉到 shared/access；续期响应带 `user` 时同步更新 subject，换号时不覆盖。
 
 ### M3 只有手动退出才吊销服务端会话：非手动路径（尤其 H1 的误清场）留下一条最长 7 天的「幽灵在线」
 
@@ -54,6 +55,7 @@
 - 触发与后果：一次 502 误清场（H1）后，本地什么凭证都不剩，但服务端那条 `user_sessions` 行仍然 `revoked_at IS NULL`、`expires_at` 还有 7 天：`/identity/me/sessions` 里这台机器继续显示「本机在线」，管理员/本人无法从前端撤掉它；若浏览器配置被整盘还原（或令牌曾落进可恢复的备份），那条 refresh 仍然换得出新票。共用电脑上「我被踢了但设备列表还显示在线」是最难解释给用户的一类状态。
 - 最小修复属主：`shared/access/end-session.ts`——把条件从 `reason === 'manual'` 改成 `token && reason !== 'external'`（`external` 的前提是别的标签页已经调过）；`requestLogout` 本身幂等（`api/src/modules/identity/service.py:712-725`，解析失败即返回、吊销成功才 commit），失败已被 `.catch` 吞掉，不会出现「退不出去」。修完 H1 后这条路径的触发率自然下降，但语义仍应补齐。
 - 验证：`end-session.test.ts:72-78` 的「过期 / 401 / 他页退出不再调后端」需要按新语义改写：`expired`/`unauthorized` 且带 token 时断言 `requestLogout` 被调用一次，`external` 仍不调用。
+- **状态（2026-11-29）**：已修复。`token && reason !== 'external'` 时都调 `requestLogout`；`external` 仍由另一标签页负责。
 
 ### L1 `endsWith` 让「精确比对」名不副实：`/x/identity/login` 的 401 会被静默当成密码错误
 
