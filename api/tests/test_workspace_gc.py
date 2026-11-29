@@ -131,11 +131,25 @@ async def test_gc_keeps_a_locked_workspace(tmp_path, monkeypatch, clean_receipts
     assert folder.exists(), "有锁的工作区必须保留"
 
 
-@pytest.mark.parametrize("level", ["worker", "executor", "account"])
-async def test_gc_keeps_a_workspace_with_a_real_lock(
+async def test_gc_keeps_a_worker_flag_file(
+    tmp_path, monkeypatch, clean_receipts
+):
+    """worker.lock 是普通标志文件（无 OS 锁语义）：存在即视为在跑。"""
+    folder = _make_run(tmp_path)
+    await _add_receipt("run-old")
+    _lock(folder, level="worker")
+    monkeypatch.setattr(maintenance, "existing_runs", lambda: [folder])
+
+    await maintenance.gc_old_workspaces()
+
+    assert folder.exists(), "worker 标志文件存在时工作区必须保留"
+
+
+@pytest.mark.parametrize("level", ["executor", "account"])
+async def test_gc_treats_a_released_lock_file_as_free(
     tmp_path, monkeypatch, clean_receipts, level
 ):
-    """三类真锁任一存在都不删 —— 旧实现查的是日期分片目录，三类全漏。"""
+    """残留的 OS 锁文件不算「有人用」：试抢成功就应该回收。"""
     folder = _make_run(tmp_path)
     await _add_receipt("run-old")
     _lock(folder, level=level)
@@ -143,7 +157,30 @@ async def test_gc_keeps_a_workspace_with_a_real_lock(
 
     await maintenance.gc_old_workspaces()
 
-    assert folder.exists(), f"{level} 锁存在时工作区必须保留"
+    assert not folder.exists(), f"{level} 的残留锁不该挡住 GC"
+
+
+@pytest.mark.parametrize("level", ["executor", "account"])
+async def test_gc_keeps_a_held_os_lock(
+    tmp_path, monkeypatch, clean_receipts, level
+):
+    """真持有 OS 锁 → 跳过。"""
+    from infra.archive.base import lease
+
+    folder = _make_run(tmp_path)
+    await _add_receipt("run-old")
+    _lock(folder, level=level)
+    lock_path = (
+        folder / "records/executor.lock"
+        if level == "executor"
+        else folder.parents[3] / ".locks" / "account-executor-127.0.0.1-9411.lock"
+    )
+    monkeypatch.setattr(maintenance, "existing_runs", lambda: [folder])
+
+    with lease(lock_path):
+        await maintenance.gc_old_workspaces()
+
+    assert folder.exists(), "真锁在手时工作区必须保留"
 
 
 async def test_gc_keeps_a_running_workspace(tmp_path, monkeypatch, clean_receipts):
@@ -243,3 +280,16 @@ async def test_gc_leaves_nothing_behind_after_deleting_a_workspace(
     assert not folder.exists()
     assert not (folder / "inputs").exists()
     assert not any(folder.parent.iterdir()), "运行目录的父目录不该留残余"
+
+
+async def test_gc_treats_uploaded_as_terminal(
+    tmp_path, monkeypatch, clean_receipts
+):
+    """桥接层写死 status=uploaded 且不再更新：有回执就应按终态回收。"""
+    folder = _make_run(tmp_path, status="uploaded")
+    await _add_receipt("run-old")
+    monkeypatch.setattr(maintenance, "existing_runs", lambda: [folder])
+
+    await maintenance.gc_old_workspaces()
+
+    assert not folder.exists()

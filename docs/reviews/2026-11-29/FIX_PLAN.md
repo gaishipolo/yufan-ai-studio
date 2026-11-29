@@ -468,4 +468,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.45 第四十一批 Medium 状态（2026-11-29）
 
 - 素材库 M4：**done**。包成员 `asset_id` 唯一索引 + 冲突 409；迁移含历史去重。
+
+### 8.46 第四十二批 Medium 状态（2026-11-29）
+
+- 模型驱动 M3：**部分修复**。锁按「是否真被持有」判定、`uploaded` 视为终态、无回执单独告警；libtv 台账（M2）仍待做。
 - 附带：`_download_to_file` 先过安全校验再建 HTTP client（被拦地址不触发代理初始化）。

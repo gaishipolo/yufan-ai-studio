@@ -56,6 +56,30 @@ def release(stream: IO[bytes]) -> None:
         fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def lock_file_is_held(path: Path) -> bool:
+    """锁文件是否**真的**被某个进程持有（不是「文件存在」）。
+
+    `release()` 从不删文件，残留的 `.lock` 会让「看文件在不在」的判断永远为真；
+    GC 因此一轮都回收不了。这里试抢一次：抢到说明没人持有（顺手释放），
+    抢不到才是真在跑。
+    """
+    if not path.exists():
+        return False
+    try:
+        stream = path.open("a+b")
+    except OSError:
+        return True  # 打不开（权限/被独占）按「有人用」处理，保守跳过
+    with stream:
+        try:
+            acquire(stream)
+        except OSError:
+            return True
+        try:
+            release(stream)
+        finally:
+            return False
+
+
 ARCHIVE_BUSY = "归档正在被其他执行器处理，请稍后继续"
 
 

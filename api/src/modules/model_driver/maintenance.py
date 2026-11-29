@@ -27,6 +27,7 @@ from pathlib import Path
 
 from core.logging import get_logger
 from core.scheduler import periodic
+from infra.archive.base import lock_file_is_held
 from infra.archive.runs import existing_runs, runs_root
 from modules.model_driver.libtv.state import RUN_LOCK
 from modules.model_driver.models import TERMINAL_STATUSES
@@ -70,9 +71,15 @@ def workspace_is_locked(folder: Path) -> bool:
     锁文件会残留（进程被 kill），所以这里只做「有没有」的文件判断，不猜它
     还活着没有；保守跳过一轮远好过删掉活任务的工作区。
     """
-    if (folder / RUN_LOCK).exists() or (folder / WORKER_LOCK).exists():
+    # worker.lock 是 Node 桥接层自己写的普通文件（没有 OS 锁语义），只能看存在；
+    # executor.lock 与账号级锁是真 OS 锁：**试抢一次**，残留文件不再挡住 GC。
+    if (folder / WORKER_LOCK).exists():
         return True
-    return any((runs_root() / ".locks").glob("*.lock"))
+    if lock_file_is_held(folder / RUN_LOCK):
+        return True
+    return any(
+        lock_file_is_held(lock) for lock in (runs_root() / ".locks").glob("*.lock")
+    )
 
 
 @periodic("model_driver.workspace.gc", every=GC_EVERY_SEC, immediate=False, leader_only=True)
@@ -103,7 +110,9 @@ async def gc_old_workspaces() -> None:
             if not isinstance(state, dict):
                 continue
             status = str(state.get("status") or "")
-            if status not in TERMINAL_STATUSES:
+            # `uploaded` 是桥接层上传完的终态（之后不再更新 run.json），
+            # 与非终态区分开；真正的「还在跑」由上面的锁判定兜住。
+            if status not in TERMINAL_STATUSES and status != "uploaded":
                 skipped_active += 1
                 continue
 
@@ -147,6 +156,12 @@ async def gc_old_workspaces() -> None:
             skipped_no_receipt,
             skipped_locked,
             skipped_active,
+        )
+    if skipped_no_receipt:
+        logger.warning(
+            "工作区 GC：%d 个已终态工作区没有 DB 回执（旧 libtv 流程），按保守策略保留；"
+            "补齐台账后下一轮会自动回收",
+            skipped_no_receipt,
         )
 
 
