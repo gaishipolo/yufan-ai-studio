@@ -484,11 +484,17 @@ class ImageService:
         # 重试一条刚超时的任务就会立刻再超时。
         job.started_at = datetime.now(tz=UTC)
         job.finished_at = None
-        await self.session.commit()
 
-        # 与视频链同一口径：业务表清号后必须让台账也忘掉上一轮，
-        # 否则按记录 id 取凭证的驱动会把旧任务号当成本轮提交结果返回。
-        await abandon_submission(job_id)
+        # 与视频链同一口径：先作废台账、再提交复位。abandon 是独立事务；
+        # 失败就回滚，记录保持 failed 可再次重试，不能出现「已 queued 但没派发、
+        # 也退不回来」的半死状态。
+        try:
+            await abandon_submission(job_id)
+        except Exception:  # noqa: BLE001 - 台账不可用时拒绝这次重试
+            logger.exception("重试前作废提交台账失败 id=%s", job_id)
+            await self.session.rollback()
+            raise UpstreamError("提交台账暂时不可用，请稍后重试") from None
+        await self.session.commit()
 
         await audit.record(
             "image.retry",

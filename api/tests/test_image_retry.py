@@ -547,3 +547,34 @@ async def test_delete_running_job_cancels_and_audits(
         detail = json.loads(event.detail)
     assert detail["externalId"] == "ext-image-running"
     assert detail["submitAttempts"] == 1
+
+
+async def test_retry_abandons_ledger_before_commit(
+    client: TestClient, created_ids: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """台账作废失败不能留下「已 queued 但没有 job」的半死生图记录。"""
+    actor = _me_id(client)
+    rid = await _insert(
+        owner_id=actor,
+        status=STATUS_FAILED,
+        external_id="ext-image-ledger",
+        submit_attempts=1,
+        error_message="上一轮失败",
+    )
+    created_ids.append(rid)
+
+    async def boom(job_id: str) -> None:
+        raise RuntimeError("ledger down")
+
+    monkeypatch.setattr("modules.image.service.abandon_submission", boom)
+
+    resp = client.post(f"{API}/images/{rid}/retry?confirmCharged=true")
+    assert resp.status_code == 502, resp.text
+
+    async with get_session_factory()() as session:
+        job = await session.get(ImageJob, rid)
+        assert job is not None
+        assert job.status == STATUS_FAILED
+        assert job.submit_attempts == 1
+        assert job.external_id == "ext-image-ledger"
+        assert job.error_message == "上一轮失败"

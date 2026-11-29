@@ -43,6 +43,7 @@
 - 触发与后果：(a) 台账/下游异常 → 业务行已 `queued`、`abandon` 未执行、dispatch 未发生，接口抛 500；用户再点重试得到 409「仅失败的任务可以重试」，只能等巡检 90 秒后重投。(b) 若 IMAGE 模型走的是按记录 id 存键的台账（`core/ports/submission_ledger.py:24-31` 描述的百炼形态），下一轮 submit 的只读恢复会把**上一轮的任务号**捡回来（`recovery.py:227-276`），用户付了重试的钱却拿回上一轮那条失败任务，且日志里一切正常。
 - 最小修复属主：`modules/image/service.py::retry`——把 abandon 提到 commit 前，失败回滚并返回 502；至少给 abandon 加 try + 明确错误文案。
 - 验证：mock `abandon_submission` 抛错，断言响应 502、记录仍 `failed`、`external_id` 未清；再断言成功路径的调用顺序是 abandon → commit → dispatch。
+- **状态（2026-11-29）**：已修复。`abandon_submission` 提前到 commit 前；失败 rollback + 502，记录保持 failed 可再次重试。回归用例已补。
 
 ### M2 「有任务号但续查不了」的记录没有终态出口：永久 running、永久占在途额度
 
