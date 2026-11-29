@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,7 +21,7 @@ from core.library_text import inject_text_refs
 from core.logging import get_logger
 from core.naming import generated_file_name
 from core.ports.library_ingest import IngestRequest
-from core.ports.library_lookup import LibraryAssetKind, get_library_lookup
+from core.ports.library_lookup import LibraryAssetKind, LibraryAssetRef, get_library_lookup
 from db.guarded_update import update_unless_terminal
 from db.session import get_session_factory
 from generation.pipeline import register_pipeline
@@ -121,6 +121,9 @@ class VideoTaskStore:
         # 不会读 params.referenceKeys，为它们查库 + 严格校验只会让历史行
         # （删过的图、迁移前的假 id）在轮询时莫名失败。
         spec = get_model_router().spec_for(task.model_id or task.model)
+        # 下面 reference_urls 无条件读 `found`：模型不收参考素材时也要有安全初值，
+        # 否则「带参考素材 + 模型 max_references=0」会在终态判据前抛 NameError。
+        found: Mapping[str, LibraryAssetRef] = {}
         if task.reference_library_ids and spec and spec.max_references > 0:
             found = await get_library_lookup().get_many(
                 self.session, task.reference_library_ids

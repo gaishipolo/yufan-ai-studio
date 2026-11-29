@@ -1040,3 +1040,46 @@ def test_libtv_progress_only_queries_visible_task_ids(
 
     assert resp.status_code == 200, resp.text
     assert sent == [own]
+
+
+def test_load_tolerates_reference_slots_when_model_has_no_references(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """参考素材存在、但模型声明 max_references=0 时，load 不能引用未定义的 found。"""
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+    from modules.task.pipeline import VideoTaskStore
+
+    class _Spec:
+        max_references = 0
+
+    class _Router:
+        def spec_for(self, model: str) -> _Spec:
+            return _Spec()
+
+    async def scenario() -> tuple[object, tuple[str, ...]]:
+        async with get_session_factory()() as session:
+            task = VideoTask(
+                title="参考槽位为空",
+                prompt="机场跑道",
+                status="queued",
+                model="seedance-2.5",
+                model_id="seedance-2.5",
+                author_id="u_001",
+                author_name="老大",
+                reference_library_ids=["asset-ref-1"],
+            )
+            session.add(task)
+            await session.commit()
+            task_id = task.id
+
+        monkeypatch.setattr(
+            "modules.task.pipeline.get_model_router", lambda: _Router()
+        )
+        async with get_session_factory()() as session:
+            record = await VideoTaskStore(session).load(task_id)
+        assert record is not None
+        return record, record.reference_urls
+
+    record, reference_urls = asyncio.run(scenario())
+    assert reference_urls == ()  # type: ignore[attr-defined]

@@ -23,6 +23,7 @@
 - 触发与后果：任务行 `reference_library_ids` 非空，而 `get_model_router().spec_for(task.model_id or task.model)` 返回 `None`（模型被下线/改名）或 `max_references` 被驱动改成 0（纯文生模型）时，第 151 行求值 `found` 抛 `UnboundLocalError`。该异常发生在 `store.load()` 里，而调用方**在终态/超时判据之前**：提交路径 `runner.py:241-243`（`load` 不在 try 内 → job 反复 nack 重试，状态一直 queued），轮询路径 `runner.py:545-546` 先 `load` 再判 `:570` 墙钟与 `:606` 次数 → 每跳都在判据之前抛，被 `:845-853` 兜住并排下一跳：**墙钟与次数上限永远不生效，任务无限轮询，永不进终态**。巡检每轮（`maintenance.py:72-99`）重新 dispatch 也走同一条路。
 - 最小修复属主：`modules/task/pipeline.py`——把 `found` 在分支前初始化为 `{}`（或把 `reference_urls` 计算挪进分支），并把"模型已不再接受参考素材"显式判成终态失败（`BadRequest` 文案而不是 NameError）。
 - 验证：单测构造 `reference_library_ids=["a"]` + 模型 `spec_for → None`（或 `max_references=0`）的行，断言 `load()` 不抛非域异常；再跑 `handle_poll` 一跳，断言记录能进入 failed 而不是继续排 poll。
+- **状态（2026-11-29）**：已修复。`found` 在分支外有安全初值；模型不收参考素材时 `reference_urls` 为空，不再 `NameError`。
 
 ### H2 重试闸门只认 `external_id`：`submit_unknown`（可能已计费）可直接重提，并把唯一证据一起抹掉
 

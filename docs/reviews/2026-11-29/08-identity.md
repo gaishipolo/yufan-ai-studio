@@ -24,6 +24,7 @@
 - 触发与后果：任一进程调用 `bootstrap()` 时 `catalog` 为空或偏小——正是 `2037-2040` 自己点名的场景（脚本直接实例化服务、CLI 忘了先 `discover_modules()`、测试清过目录缓存后重跑引导）。`_known_permission` 只对 `*` 放行（`service.py:303-307`），于是**所有具体码**都在 `stale` 里：`role_permissions` 与 `permission_grants` 三层被整批删除并提交；`ensure_team_permissions` 因为 `app_meta` 标记还在（`1907-1909`）不会重播，团队基础权限一起消失。全站非超管的下一个请求就只剩 `*` 那一类人还能用，而库里看起来「配置合法」。第二种触发是**版本回滚**：旧版本声明更少，`prune` 会把新版本模块的码当成「已下线」删掉；再升回新版本时 `fresh` 为空（快照单调保留着这些码），`sync_builtin_role_permissions` 不会被调用，`prune` 也不会恢复——权限永久缺失，只能人工重勾。
 - 最小修复属主：`modules/identity/service.py::prune_stale_permissions`——入口处加与 `sync_new_permissions` 同形的 `if not known: logger.error(...); return {"layers": [], "roles": []}`；删除范围改为「快照曾见过 **且** 当前目录没有」的码，而不是「当前目录没有」。
 - 验证：目录清空后跑 `bootstrap()`，断言 `permission_grants` / `role_permissions` 行数不变；构造「大目录快照 + 小目录进程」断言只删旧码、且升级回来后 `sync` 能把角色权限补回（该用例现在会红）。
+- **状态（2026-11-29）**：已修复最小护栏——`prune_stale_permissions` 在目录为空时直接返回，不删任何授权；回归用例锁定。
 
 ### M1 第五条 scrypt 路径把口令闸门装在了「已经借到连接」之后：邮箱改绑的并发请求可以顶满连接池
 

@@ -191,3 +191,9 @@ Batch 2 三个单元共 43 条发现：**6 High / 17 Medium / 20 Low**。
 | P1-2 | 跨标签页续期竞态 | 共享 H2 | 失败侧先重新读共享 refresh，确认被轮换后再决定清场 | 两标签页并发续期用例只剩一个有效 refresh |
 
 P2 起按各文档 §3 的 Medium/Low 顺序处理。Batch 3（library/image/shot/storyboard/usage 等）在 P0/P1 完成后启动。
+
+### 8.1 Batch 2 P0 状态（2026-11-29）
+
+- P0-1 身份 H1：**done**。空权限目录时 `prune_stale_permissions` 直接返回；回归用例锁定授权不被删。
+- P0-2 任务 H1：**done**。`VideoTaskStore.load` 的 `found` 补安全初值；模型 `max_references=0` 时不再 `UnboundLocalError`。
+- P0-3/P0-4、P1-1/P1-2 待做。

@@ -2101,6 +2101,12 @@ class IdentityService:
         因为「谁的权限悄悄变了」必须能回答。
         """
         known = catalog.codes()
+        if not known:
+            # 目录为空只可能是「模块没被发现」（脚本直连 / CLI 忘了 discover）。
+            # 这时所有库里的码都会被判成「未知」并删光授权；与 sync 的空目录
+            # 护栏同口径：宁可什么都不做。
+            logger.error("权限目录为空，跳线下线权限清理（模块未发现？）")
+            return {"layers": [], "roles": []}
         resources = {code.split(":", 1)[0] for code in known}
 
         def stale(codes: Iterable[str]) -> list[str]:

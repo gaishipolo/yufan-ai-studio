@@ -315,3 +315,52 @@ def test_superuser_grants_are_rejected_on_both_ends(client: TestClient) -> None:
         ).json()["data"]["effective"]
         == ["*"]
     )
+
+
+def test_prune_permissions_skips_when_catalog_is_empty(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """目录为空只可能是「模块没被发现」：这时 prune 不能把库里的授权当未知码删光。"""
+    import modules.identity.service as service_module
+    from db.session import get_session_factory
+    from modules.identity.models import PermissionGrant
+    from modules.identity.permissions import SCOPE_TEAM, TEAM_SCOPE_ID
+    from modules.identity.service import IdentityService
+
+    code = f"legacy:{_suffix()}"
+
+    async def setup() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                PermissionGrant(scope=SCOPE_TEAM, scope_id=TEAM_SCOPE_ID, permission=code)
+            )
+            await session.commit()
+
+    async def prune() -> dict[str, list[str]]:
+        async with get_session_factory()() as session:
+            return await IdentityService(session).prune_stale_permissions()
+
+    async def cleanup() -> None:
+        from sqlalchemy import delete
+
+        async with get_session_factory()() as session:
+            await session.execute(
+                delete(PermissionGrant).where(PermissionGrant.permission == code)
+            )
+            await session.commit()
+
+    class _EmptyCatalog:
+        def codes(self) -> list[str]:
+            return []
+
+    admin = _admin(client)
+    asyncio.run(setup())
+    try:
+        monkeypatch.setattr(service_module, "catalog", _EmptyCatalog())
+        removed = asyncio.run(prune())
+
+        assert removed == {"layers": [], "roles": []}
+        grants = client.get(f"{API}/team/permissions", headers=admin).json()["data"]
+        assert code in grants
+    finally:
+        asyncio.run(cleanup())
