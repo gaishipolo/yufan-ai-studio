@@ -59,6 +59,7 @@ from modules.library.schema import (
     DraftDecisionIn,
     LibraryAssetDetailOut,
 )
+from modules.library.tags import refresh_pack_ids, refresh_pack_projections
 
 __all__ = ["LifecycleService"]
 
@@ -290,6 +291,8 @@ class LifecycleService:
         row.deleted_at = None
         row.deleted_by = None
         row.state_version += 1
+        await self.session.flush()
+        await refresh_pack_projections(self.session, [row.id])
         await self.session.commit()
         await audit(
             "library.asset.restore",
@@ -359,6 +362,13 @@ class LifecycleService:
         self, row: LibraryAsset, actor: CurrentUser | None
     ) -> bool:
         storage_key, cover_key = row.storage_key, row.cover_key
+        affected_packs = set(
+            await self.session.scalars(
+                select(LibraryPackItem.pack_id).where(
+                    LibraryPackItem.asset_id == row.id
+                )
+            )
+        )
         # 内容寻址：同一份字节可能还被别人的行登记着，只有最后一个引用者
         # 才删物理文件。判断放在删除本行之前，删除之后我们自己就查不到了。
         #
@@ -453,6 +463,8 @@ class LifecycleService:
         await self.session.execute(
             delete(LibraryPackItem).where(LibraryPackItem.pack_id == row.id)
         )
+        if affected_packs:
+            await refresh_pack_ids(self.session, sorted(affected_packs))
         await self.session.commit()
 
         if doomed:
@@ -664,6 +676,9 @@ class LifecycleService:
         row.deleted_at = datetime.now(UTC)
         row.deleted_by = actor.id
         row.state_version += 1
+        # 成员进了回收站：所属包的封面/共同标签要按「只剩活跃成员」重算。
+        await self.session.flush()
+        await refresh_pack_projections(self.session, [row.id])
         if commit:
             await self.session.commit()
             await audit(

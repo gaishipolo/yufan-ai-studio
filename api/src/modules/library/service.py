@@ -876,6 +876,9 @@ class LibraryService:
                 LibraryPackItem(pack_id=pack.id, asset_id=asset_id, position=position)
             )
 
+        # 先 flush 成员行：包标签的 recompute 会按「已落库的成员」算共同标签，
+        # autoflush 关闭时不 flush 会算成空、把刚建的包标签清掉。
+        await self.session.flush()
         await add_asset_tags(self.session, pack.id, sorted(common))
 
         try:
@@ -967,6 +970,7 @@ class LibraryService:
                     LibraryPackItem(pack_id=row.id, asset_id=asset_id, position=position)
                 )
             row.cover_key = self._pack_cover(ids, readable)
+            await self.session.flush()
             # 标签**完全替换**（不是追加）：不再共同的必须掉下去
             await set_asset_tags(self.session, row.id, sorted(common))
 

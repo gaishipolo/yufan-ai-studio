@@ -710,3 +710,32 @@ def test_pack_item_asset_index_is_unique() -> None:
         if item.name == "uq_library_pack_item_asset"
     )
     assert index.unique is True
+
+
+def test_member_changes_recompute_pack_cover_and_tags(client: TestClient) -> None:
+    """成员删除/撤标签后，包的封面与共同标签必须跟着重算。"""
+    headers = _headers(client)
+    first = upload_image(client, API, headers, name="封面甲.png", color="orchid")
+    second = upload_image(client, API, headers, name="封面乙.png", color="plum")
+    tag_id = _shared(client, headers, [first["id"], second["id"]])
+    pack = _pack(client, headers, "派生值包", [first["id"], second["id"]]).json()["data"]
+
+    def stored(asset_id: str) -> dict:
+        resp = client.get(f"{API}/library/assets/{asset_id}", headers=headers)
+        assert resp.status_code == 200, resp.text
+        return resp.json()["data"]
+
+    before = stored(pack["id"])
+    assert before["coverUrl"], "包封面应来自第一个成员"
+    assert {item["id"] for item in before["tags"]} == {tag_id}
+
+    client.delete(f"{API}/library/assets/{first['id']}", headers=headers)
+    after = stored(pack["id"])
+    assert after["coverUrl"] and after["coverUrl"] != before["coverUrl"]
+    assert {item["id"] for item in after["tags"]} == {tag_id}
+
+    client.patch(
+        f"{API}/library/assets/{second['id']}", json={"tagIds": []}, headers=headers
+    )
+    final = stored(pack["id"])
+    assert final["tags"] == []

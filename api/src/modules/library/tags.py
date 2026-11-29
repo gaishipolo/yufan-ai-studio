@@ -86,6 +86,8 @@ __all__ = [
     "remove_asset_tags",
     "set_asset_tags",
     "pack_member_hit_clause",
+    "refresh_pack_ids",
+    "refresh_pack_projections",
     "tag_filter_clause",
     "tag_ids_by_asset",
 ]
@@ -427,6 +429,7 @@ async def add_asset_tags(
     await _insert_asset_tags(
         session, asset_id, [tag_id for tag_id in dict.fromkeys(tag_ids) if tag_id]
     )
+    await refresh_pack_projections(session, [asset_id])
 
 
 async def remove_asset_tags(
@@ -441,20 +444,16 @@ async def remove_asset_tags(
             LibraryAssetTag.tag_id.in_(wanted),
         )
     )
+    await refresh_pack_projections(session, [asset_id])
 
 
-async def set_asset_tags(
+async def _replace_asset_tags(
     session: AsyncSession,
     asset_id: str,
     tag_ids: Sequence[str],
     *,
-    reject_groups: bool = True,
+    reject_groups: bool,
 ) -> None:
-    """整体替换（PATCH 的语义）。空数组 = 清空标签。
-
-    `reject_groups=False` 只给系统内部合并用（生成入库），见
-    `ingest` 里的注释；界面上的打标一律走默认值。
-    """
     await _ensure_tags_exist(session, tag_ids, reject_groups=reject_groups)
     kept = [tag_id for tag_id in dict.fromkeys(tag_ids) if tag_id]
     if kept:
@@ -469,6 +468,92 @@ async def set_asset_tags(
             delete(LibraryAssetTag).where(LibraryAssetTag.asset_id == asset_id)
         )
     await _insert_asset_tags(session, asset_id, kept)
+
+
+async def set_asset_tags(
+    session: AsyncSession,
+    asset_id: str,
+    tag_ids: Sequence[str],
+    *,
+    reject_groups: bool = True,
+    refresh_packs: bool = True,
+) -> None:
+    """整体替换（PATCH 的语义）。空数组 = 清空标签。
+
+    `reject_groups=False` 只给系统内部合并用（生成入库），见
+    `ingest` 里的注释；界面上的打标一律走默认值。
+    所属包的封面/共同标签是派生值：标签一变就要重算（`refresh_pack_projections`）。
+    """
+    await _replace_asset_tags(
+        session, asset_id, tag_ids, reject_groups=reject_groups
+    )
+    if refresh_packs:
+        await refresh_pack_projections(session, [asset_id])
+
+
+async def refresh_pack_ids(session: AsyncSession, pack_ids: Sequence[str]) -> None:
+    for pack_id in dict.fromkeys(pack_ids):
+        await _recompute_pack(session, pack_id)
+
+
+async def refresh_pack_projections(
+    session: AsyncSession, asset_ids: Sequence[str]
+) -> None:
+    """成员变化后重算所属包的**派生值**（封面 + 共同标签）。
+
+    包上的这两样都不是独立数据：删掉封面成员后卡片还在画已删的图，撤掉标签
+    后按该标签筛选还能筛到这个填不上的包。只改存储、不重算，这些都会持续错。
+    """
+    wanted = [item for item in dict.fromkeys(asset_ids) if item]
+    if not wanted:
+        return
+    pack_ids = set(
+        await session.scalars(
+            select(LibraryPackItem.pack_id).where(LibraryPackItem.asset_id.in_(wanted))
+        )
+    )
+    # 资产自己就是包（标签打在包上）：也要重算它的共同标签
+    pack_ids.update(
+        await session.scalars(
+            select(LibraryAsset.id).where(
+                LibraryAsset.id.in_(wanted), LibraryAsset.kind == "pack"
+            )
+        )
+    )
+    await refresh_pack_ids(session, sorted(pack_ids))
+
+
+async def _recompute_pack(session: AsyncSession, pack_id: str) -> None:
+    pack = await session.get(LibraryAsset, pack_id)
+    if pack is None or pack.kind != "pack":
+        return
+    members = (
+        await session.scalars(
+            select(LibraryAsset)
+            .join(LibraryPackItem, LibraryPackItem.asset_id == LibraryAsset.id)
+            .where(
+                LibraryPackItem.pack_id == pack_id,
+                LibraryAsset.state == "active",
+                LibraryAsset.deleted_at.is_(None),
+            )
+            .order_by(LibraryPackItem.position)
+        )
+    ).all()
+    pack.cover_key = next(
+        (
+            item.cover_key
+            for item in members
+            if item.cover_key and item.kind in {"image", "video"}
+        ),
+        "",
+    )
+    tags = await tag_ids_by_asset(session, [item.id for item in members])
+    common: set[str] = set()
+    if members:
+        common = set(tags.get(members[0].id, []))
+        for item in members[1:]:
+            common &= set(tags.get(item.id, []))
+    await _replace_asset_tags(session, pack_id, sorted(common), reject_groups=True)
 
 
 class TagService:
