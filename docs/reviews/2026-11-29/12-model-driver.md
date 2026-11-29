@@ -40,6 +40,7 @@
 - 触发与后果：`abandon_receipt` 抛错（DB 抖动、连接池耗尽）时，任务行已经是 `queued` 且 `submit_attempts=0`、`error_message=None`，但接口 500、`dispatch` 没执行；用户再点重试得到 `InvalidState("仅失败的生成任务可以重试")`（`:218-219`），只能等服务重启由恢复器捞 `queued`。若 `abandon` 静默失效（端口未装配返回 0，`ledger.py:36-38`），下一跳百炼的只读恢复会拿回上一轮任务号，用户「重新生成」看到的还是上一条的片子。09-task M1 已把 `abandon` 提前到 commit 前，本模块沿用旧顺序。
 - 最小修复属主：`service.py::retry`——把 `abandon_receipt` 移到 commit 之前（失败则 rollback、保持 `failed` 可再试），或在失败分支显式置 `failed` + 审计。
 - 验证：monkeypatch `abandon_receipt` 抛 `RuntimeError`，断言任务不是「queued 且无 job」的半死状态。
+- **状态（2026-11-29）**：已修复。`abandon_receipt` 提前到 commit 前；失败 rollback + 502，任务保持 failed 可再次重试。回归用例已补。
 
 ### M2 可回填凭证的判定按 `task_id` 猜：libtv 一行台账都没有，grsai 的快成功写了却不可回填
 

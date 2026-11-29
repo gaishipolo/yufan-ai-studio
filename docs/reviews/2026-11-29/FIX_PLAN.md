@@ -241,4 +241,4 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - P1-2 用量 H2：**done**。明细 `offset > 10_000` 直接 400，避免大页深拉全量。
 - P1-3 用量 H3：**partial**。overview/records 已限流，聚合查询加 5 万行上限；SQL `GROUP BY` 下推仍待做。
 - 生图 M1：**done**。`abandon_submission` 提前到 commit 前；失败 502 且记录保持 failed 可重试。
-- 驱动 M1：仍未修（同一模式）。
+- 驱动 M1：**done**。`abandon_receipt` 提前到 commit 前；失败 502 且任务保持 failed 可重试。

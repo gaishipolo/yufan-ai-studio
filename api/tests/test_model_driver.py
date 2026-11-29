@@ -699,3 +699,49 @@ def test_submit_rejects_oversized_inline_references(
 
     assert resp.status_code == 400, resp.text
     assert "超过上限" in resp.json()["message"]
+
+
+def test_retry_abandons_receipt_before_commit(
+    client: TestClient, example_drivers: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """台账作废失败不能留下「已 queued 但没有 job」的半死任务。"""
+    import modules.model_driver.service as driver_service
+
+    job = DriverJob(
+        name="retry-ledger",
+        prompt="台账坏掉",
+        model="md-sync-image",
+        capability="image",
+        status="failed",
+        owner_id=_me(client),
+        external_id="EXT-LEDGER",
+        submit_attempts=1,
+        error_message="上一轮失败",
+    )
+    job_id = asyncio.run(_insert(job))
+
+    async def boom(task_id: str) -> None:
+        raise RuntimeError("ledger down")
+
+    monkeypatch.setattr(driver_service, "abandon_receipt", boom)
+    try:
+        resp = client.post(
+            f"{API}/model-driver/tasks/{job_id}/retry?confirmCharged=true"
+        )
+        assert resp.status_code == 502, resp.text
+
+        async def row() -> DriverJob:
+            from db.session import get_session_factory
+
+            async with get_session_factory()() as session:
+                item = await session.get(DriverJob, job_id)
+                assert item is not None
+                return item
+
+        untouched = asyncio.run(row())
+        assert untouched.status == "failed"
+        assert untouched.external_id == "EXT-LEDGER"
+        assert untouched.submit_attempts == 1
+        assert untouched.error_message == "上一轮失败"
+    finally:
+        _cleanup([job_id])

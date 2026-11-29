@@ -12,7 +12,15 @@ from datetime import UTC, datetime
 
 from core.audit import record as audit
 from core.context import CurrentUser
-from core.exceptions import BadRequest, Conflict, Forbidden, InvalidState, NotFound
+from core.exceptions import (
+    BadRequest,
+    Conflict,
+    Forbidden,
+    InvalidState,
+    NotFound,
+    UpstreamError,
+)
+from core.logging import get_logger
 from core.param_schema import resolve_params
 from core.ports.model_generation import (
     DriverSummary,
@@ -38,6 +46,8 @@ from modules.model_driver.permissions import (
     PERM_RETRY_ANY,
 )
 from modules.model_driver.registry import driver_summaries, ensure_drivers_registered
+
+logger = get_logger(__name__)
 
 STATUS_FAILED = "failed"
 #: 参考素材（内联 data URI）合计上限。多图合成一次发四张，
@@ -251,11 +261,17 @@ class ModelGenerationFacade:
             job.error_message = None
             job.finished_at = None
             ticket = self._ticket(job)
-            await session.commit()
 
-        # 业务表清号必须同步作废台账：按记录 id 取凭证的驱动（百炼）否则会把
-        # 上一轮任务号当成本轮结果返回，重提变成「什么也没发生」。
-        await abandon_receipt(task_id)
+            # 先作废台账、再提交复位：abandon 是独立事务。失败就回滚，任务
+            # 保持 failed 可再次重试；不能在 commit 后才作废，否则一次 DB
+            # 抖动会留下「已 queued 但永不派发」的半死任务。
+            try:
+                await abandon_receipt(task_id)
+            except Exception:  # noqa: BLE001 - 台账不可用时拒绝这次重试
+                logger.exception("重试前作废提交台账失败 id=%s", task_id)
+                await session.rollback()
+                raise UpstreamError("提交台账暂时不可用，请稍后重试") from None
+            await session.commit()
 
         await audit(
             "model_driver.retry",
