@@ -590,3 +590,27 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 任务 M3：**done**。去字幕上次失败再点改 409，details 带 variantId/externalId，指向派生任务 retry。
 - 任务 M7：**done**。`task:update` 只能改自己的标题；read:all 的运营不再能改他人展示字段。
 - 任务 M2/M4：**done**（补记，代码已含派生过滤与墙钟硬上限）。
+
+## 9. 仍待处理（2026-11-30 盘点）
+
+以下条目尚未落地，均已在对应审查文档里保留原证据；处理顺序建议按风险/成本排列。
+
+### 9.1 需要产品决策
+
+- 任务 M5：`template_key/version/name` 由客户端任意填写，模板使用次数可被刷。修法需要 `template_pack` 经端口提供「key 存在 + 版本 ≤ 当前」的只读校验，且要么拒收、要么不落模板三列；涉及新端口与调用链。
+- 任务 M6：在途上限「count 后 insert」在并发下可穿透；去字幕按操作者计数。前者需要单条 `INSERT ... SELECT WHERE count < limit` 或插入后回查补偿，跨 sqlite/PG 需要单独设计。
+- 模板核 M5（文本槽位单引用）：一槽一素材后文本槽位的行为仍待产品确认（拒绝多引用 vs 取第一份）。
+- 共享运行时 L5：`ApiResponse.data` 前端必填、后端 `T | None`；需要统一生成类型为可空或在客户端做运行时校验，属契约级决定。
+
+### 9.2 性能/架构，暂不在小步修复里做
+
+- 用量/导出 M5：导出仍是「rows 全量 + bytes 全量」内存内生成；流式需要 Storage 支持流式写。
+- 素材库 L1：`cover_url` 用未签名地址（本地 `/static` 无鉴权、S3 私有桶死链）。改成受控 `/thumbnail` 需要浏览器携带身份（当前是 Bearer，`<img>` 发不出），要先改前端取图方式（blob/签名 URL）。
+- 素材库 L3：列表每页重算六个角标；需前后端约定「列表不带 facets」。
+- 素材库 L4：`list_packs` 无分页；要改契约与前端选择器。
+- 任务 L7：参考素材引用检查是全表 `LIKE`；需要引用索引表或 `json_each`/GIN。
+- 图像 L2：`/image?job=` 深链没有消费方；需要 `GET /images/{id}` 或页面读 query 并定位。
+
+### 9.3 文档补记
+
+部分早期 High/Medium 已在更早批次修复，但对应文档没有逐条写「状态」行；以 `FIX_PLAN` 第 8 节的 done 记录与代码为准，后续可一次性回填，不影响运行行为。
