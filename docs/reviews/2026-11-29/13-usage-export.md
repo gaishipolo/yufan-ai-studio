@@ -102,6 +102,7 @@
 - 触发与后果：`scope=all` 下"全部成员"明细表里生图行的使用人列永远空白（前端只能退化成显示 id 或缺列），而同页顶部的"按使用人"构成却有名字；用户会以为是数据缺失。
 - 最小修复属主：`modules/image/usage_provider.py`——`records()` 内对当页 `owner_id` 调一次 `user_names`。
 - 验证：断言 `scope=all` 下生图明细 `ownerName` 非空。
+- **状态（2026-11-29）**：已修复。`read_usage_records` 对当页 owner 调 `user_names` 补名字；回归断言生图行 `ownerName` 非空。
 
 ### L2 区间超 366 天被静默裁剪，没有"已截断"信号
 

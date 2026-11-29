@@ -375,3 +375,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 共享 L2：**done**。认证旁路透传已有 `ApiError`。
 - 共享 L3：**done**。mock 适配器加载失败不再永久缓存。
 - 共享 L4：**done**。已过期的 refresh 不被采纳。
+
+### 8.26 用量 Low 状态（2026-11-29）
+
+- 用量 L1：**done**。生图明细补 `ownerName`，与视频行一致。

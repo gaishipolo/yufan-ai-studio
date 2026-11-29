@@ -196,6 +196,8 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
                 .limit(fetch)
             )
         ).all()
+        # 明细与总览同一口径：使用人名字要补上，否则「按人核对」这一列全空。
+        names = await user_names(session, [str(row.owner_id) for row in rows])
 
     items = [
         UsageRecord(
@@ -208,7 +210,7 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
             quantity=count or 0,
             created_at=created_at,
             owner_id=owner_id,
-            owner_name="",
+            owner_name=names.get(str(owner_id), ""),
             detail_url=f"/image?job={record_id}",
         )
         for (

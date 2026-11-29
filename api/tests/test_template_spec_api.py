@@ -1939,3 +1939,4 @@ def test_publish_can_require_the_revision_it_validated(client: TestClient) -> No
         headers=headers,
     )
     assert stale.status_code == 409, stale.text
+

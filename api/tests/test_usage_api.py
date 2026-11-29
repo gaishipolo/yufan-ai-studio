@@ -574,3 +574,16 @@ def test_avg_duration_uses_video_success_only(client: TestClient, api: str) -> N
     ).json()["data"]
     assert data["summary"]["succeeded"] == 10
     assert data["summary"]["avgDurationSec"] == 10
+
+
+def test_image_record_rows_expose_the_owner_name(client: TestClient, api: str) -> None:
+    """明细里生图行也要有使用人名字，和视频行一致。"""
+    user, headers = _make_user(client, ["usage:read"])
+    moment = datetime.now(UTC) - timedelta(days=1)
+    _insert_image(owner_id=user["id"], status="succeeded", created_at=moment)
+
+    records = client.get(
+        f"{api}/usage/records", headers=headers, params=_range()
+    ).json()["data"]["items"]
+    image_rows = [row for row in records if row["source"] == "image"]
+    assert image_rows and image_rows[0]["ownerName"]
