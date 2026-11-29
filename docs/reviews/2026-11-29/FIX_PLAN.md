@@ -464,4 +464,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 素材库 L5：**部分修复**。彻底删除清 `LibraryDraftReview`；历史申请单标记待契约。
 - 素材库 L10：**done**。入库归属只认原片 key，排除封面键与回收站行。
+
+### 8.45 第四十一批 Medium 状态（2026-11-29）
+
+- 素材库 M4：**done**。包成员 `asset_id` 唯一索引 + 冲突 409；迁移含历史去重。
 - 附带：`_download_to_file` 先过安全校验再建 HTTP client（被拦地址不触发代理初始化）。

@@ -223,8 +223,9 @@ class LibraryPackItem(Base, UUIDMixin, TimestampMixin):
     __table_args__ = (
         # 同一张图不能在一个包里出现两次
         Index("uq_library_pack_items", "pack_id", "asset_id", unique=True),
-        # 「这张图属于哪些包」：列表过滤「成员不单列」要用
-        Index("ix_library_pack_items_asset", "asset_id"),
+        # 一张素材最多进一个封装：应用层 check-then-insert 挡不住并发，
+        # 唯一索引是最后一道闸（创建/改包时 IntegrityError → 409）。
+        Index("uq_library_pack_item_asset", "asset_id", unique=True),
         Index("ix_library_pack_items_pack", "pack_id", "position"),
     )
 

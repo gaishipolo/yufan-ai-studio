@@ -878,7 +878,14 @@ class LibraryService:
 
         await add_asset_tags(self.session, pack.id, sorted(common))
 
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            # 并发建包：两边都过了应用层检查，唯一索引只放行一个。
+            await self.session.rollback()
+            raise Conflict(
+                "这些素材里已有被其他封装占用的，请刷新后重试"
+            ) from exc
         return await self.get_pack(actor, pack.id)
 
     async def update_pack(
@@ -963,7 +970,13 @@ class LibraryService:
             # 标签**完全替换**（不是追加）：不再共同的必须掉下去
             await set_asset_tags(self.session, row.id, sorted(common))
 
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            raise Conflict(
+                "这些素材里已有被其他封装占用的，请刷新后重试"
+            ) from exc
         return await self.get_pack(actor, row.id)
 
     async def _validate_pack_members(

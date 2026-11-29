@@ -698,3 +698,15 @@ def test_cannot_pack_assets_owned_by_someone_else(client: TestClient) -> None:
     stolen = _pack(client, stranger, "偷来的包", [member["id"]])
 
     assert stolen.status_code == 403, stolen.text
+
+
+def test_pack_item_asset_index_is_unique() -> None:
+    """「一张素材只进一个封装」由数据库唯一索引兜底，不只靠应用层检查。"""
+    from modules.library.models import LibraryPackItem
+
+    index = next(
+        item
+        for item in LibraryPackItem.__table__.indexes
+        if item.name == "uq_library_pack_item_asset"
+    )
+    assert index.unique is True

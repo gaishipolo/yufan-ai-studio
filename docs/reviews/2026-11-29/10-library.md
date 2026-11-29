@@ -70,6 +70,7 @@
 - 触发与后果：两个请求同时用同一素材建包（或一个建包、一个改成员），两边都查不到「已被收录」，各自插入成功。之后 `_pack_of` 用 1:1 字典（`service.py:1136-1139`）任取一个包返回，`packed_member_clause` 仍隐藏成员，模板库按两个包各分发一次同一张图；删除其中一个包后另一个才「显现」，行为不可预测。
 - 最小修复属主：`modules/library/models.py`——给 `LibraryPackItem.asset_id` 加唯一索引（部分索引排除已删包不必要，包删即删行）；或对成员行 `SELECT ... FOR UPDATE` 串行化。
 - 验证：两个并发 `POST /library/packs`（同一 assetId、不同包名）断言只成功一个，另一个 409；或单测直接并发 `create_pack` 后断言该 asset 只有一行 `LibraryPackItem`。
+- **状态（2026-11-29）**：已修复。`library_pack_items.asset_id` 加唯一索引（迁移先清理历史重复行），建包/改包捕获 `IntegrityError` 返回 409。
 
 ### M5 彻底删除遇到并发恢复时静默返回成功：接口 200、无审计、用户以为已删
 
