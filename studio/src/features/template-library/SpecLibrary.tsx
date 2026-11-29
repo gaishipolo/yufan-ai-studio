@@ -768,9 +768,17 @@ export function SpecLibrary() {
     const key = pickerSlot.key;
     const limit = maxOf(pickerSlot);
     const base = displaySlotValues(key, values);
-    const next = base.includes(asset.id)
+    const already = base.includes(asset.id);
+    if (!already && limit > 1 && base.length >= limit) {
+      // 以前是 slice 静默丢掉这次点击：用户以为选上了，提交时却少一张。
+      toast(`这个槽位最多选 ${limit} 张，请先取消一张`, 'error');
+      return;
+    }
+    const next = already
       ? base.filter(id => id !== asset.id)
-      : (limit > 1 ? [...base, asset.id] : [asset.id]).slice(0, limit);
+      : limit > 1
+        ? [...base, asset.id]
+        : [asset.id];
     setSlotValues(key, next);
     /* 单选（含封装）选完就关：留着一个已经选好的弹层，用户只能再去点右上角，
        而这时提示词里的缩略图早就该出来了。多选槽位仍然不关，一次挑三张。 */

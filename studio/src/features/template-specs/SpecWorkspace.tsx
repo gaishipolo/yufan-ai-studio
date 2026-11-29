@@ -107,6 +107,7 @@ import {
 import {
   hydrateAnchors,
   rekeyAnchor,
+  stripAnchors,
   replaceAnchorWithRef,
   unwrapAnchor,
 } from './defaultText';
@@ -406,8 +407,9 @@ export function SpecWorkspace() {
       // 预检、保存、发布消费同一份提交视图：锚点已换成引用，阻断项也针对
       // 真正要提交的文档计算，不再出现「校验 A、提交 B」。
       const view = buildSubmissionView(draft, userSelectableKeys);
-      if (action !== 'save' && promptLimit != null && (draft.prompt ?? '').length > promptLimit) {
-        setError(`提示词 ${(draft.prompt ?? '').length} 字，超过该模型的发布上限 ${promptLimit}`);
+      const promptChars = stripAnchors(draft.prompt ?? '').length;
+      if (action !== 'save' && promptLimit != null && promptChars > promptLimit) {
+        setError(`提示词 ${promptChars} 字，超过该模型的发布上限 ${promptLimit}`);
         return false;
       }
       if (action !== 'save' && view.blockers.length) {
@@ -1118,7 +1120,8 @@ export function SpecWorkspace() {
   const promptLimit = imageTemplateModel
     ? limits.data?.imagePromptExecutionLimit
     : limits.data?.promptExecutionLimit;
-  const promptOver = promptLimit != null && (draft?.prompt ?? '').length > promptLimit;
+  const promptChars = stripAnchors(draft?.prompt ?? '').length;
+  const promptOver = promptLimit != null && promptChars > promptLimit;
 
   /* 移进回收站：先问一句，问的是「这次会发生什么」。
      确认框是页面内的 `ConfirmDialog`（能摊开事实清单），不是浏览器的
@@ -1783,7 +1786,7 @@ export function SpecWorkspace() {
                   promptOver ? 'text-danger-deep' : 'text-ink-mute',
                 )}
               >
-                {(draft.prompt ?? '').length} / {promptLimit ?? '—'}
+                {promptChars} / {promptLimit ?? '—'}
               </span>
             </div>
 

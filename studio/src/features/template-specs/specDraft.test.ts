@@ -157,6 +157,13 @@ describe('模板规格草稿', () => {
     expect(kept[0].key).toBe('image_1');
   });
 
+  it('正文写成 Mixed 编号时也认作「被引用」：改类型不改名', () => {
+    // `renumberRefs` 的产物是作者写法 `{{Mixed N}}`；只看 key 形状会把
+    // 「正文引用过」判成假，改类型时静默改名并留下悬空引用。
+    const slots = [{...blankSlot(0), key: 'image_1', type: 'image' as const}];
+    expect(rekeySlot(slots, 0, 'video', '用 {{Mixed 1}} 合成')[0].key).toBe('image_1');
+  });
+
   it('带空格的引用也算「被引用」：改类型时不改名', () => {
     // 后端结构校验与编译都容空格；前端曾经只认紧贴写法，于是把带空格引用当成
     // 「没引用」→ 改类型时把 key 改名 → 保存被 400「引用了不存在的槽位」，

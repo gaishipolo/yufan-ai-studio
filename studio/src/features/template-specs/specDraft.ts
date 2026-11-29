@@ -449,8 +449,9 @@ export function rekeySlot(
 ): SpecSlotIn[] {
   const slot = slots[index];
   if (!slot || slot.type === nextType) return slots;
-  // 用共享正则判断「提示词里有没有引用这个槽位」：容空格版本，和后端一致。
-  const usedInPrompt = slotRefPattern(slot.key).test(prompt);
+  // 正文此时可能是 `{{Mixed N}}`（`renumberRefs` 的产物），也可能是
+  // `{{slot:key}}`：用 `referencedKeys` 先换算再判，不能只看 key 形状。
+  const usedInPrompt = referencedKeys(prompt, slots).includes(slot.key);
   if (usedInPrompt) return slots;
   const next = slots.slice();
   const newKey = nextSlotKey(

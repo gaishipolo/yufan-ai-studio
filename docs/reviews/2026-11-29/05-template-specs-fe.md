@@ -112,6 +112,7 @@
 - 后果：目前靠「编号是位置语义」侥幸不产生悬空引用，行为正确但判据是死的；一旦有人按注释「修正」成别的顺序，就会静默改 key 并留下悬空引用。属误导性死代码。
 - 最小修复属主：`specDraft.rekeySlot`（改成用 `referencedKeys`/Mixed 解析后的 key 集合判断）；或改注释承认这是「改名安全」而非「防护」。
 - 验证：`specDraft.test.ts` 加「正文引用过的 image 槽位改 video → key 不变」。
+- **状态（2026-11-29）**：已修复。`rekeySlot` 改用 `referencedKeys(prompt, slots)`（先换算 Mixed→key）判断；新增 `{{Mixed 1}}` 形态回归。
 
 ### L2 · 字数计数把锚点标记算进去，与后端按归一化后的字数比不一致
 
@@ -120,6 +121,7 @@
 - 后果：计数虚高（提前变红、提前「超限」的错觉），或与预检 400 的字数对不上（同一屏两个数）。
 - 最小修复属主：`SpecWorkspace`：计数与 `promptOver` 用 `stripAnchors(...)` 后的长度。
 - 验证：`defaultText.test.ts` 或组件测试对比两个数。
+- **状态（2026-11-29）**：已修复。保存预检、红字提示、计数条统一用 `stripAnchors(prompt).length`，与后端归一化口径一致。
 
 ### L3 · `AssetPicker` 用 effect 派生重置筛选，切换目标后有一帧用旧筛选发请求
 
