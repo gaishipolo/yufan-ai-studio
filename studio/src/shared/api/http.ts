@@ -55,7 +55,8 @@ const AUTH_ENTRY_PATHS = ['/identity/login'];
 function isAuthEntryRequest(url?: string) {
   if (!url) return false;
   const path = url.split('?')[0]?.split('#')[0] ?? '';
-  return AUTH_ENTRY_PATHS.some((entry) => path === entry || path.endsWith(entry));
+  // 只认精确路径：`/x/identity/login` 的 401 是普通会话失效，必须走续期。
+  return AUTH_ENTRY_PATHS.includes(path);
 }
 
 /** 原请求已经重放过一次就不再重放：续期失败时第二次 401 必须落地为清场 */

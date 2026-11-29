@@ -182,3 +182,12 @@ describe('http 拦截器 · 服务不可用时的可读提示', () => {
     await expect(api.get('/tasks')).rejects.toThrow(/无法连接后端服务/);
   });
 });
+
+
+  it('只是后缀相同的路径不算登录入口，仍走续期', async () => {
+    serve([401]);
+    requestRefresh.mockResolvedValue(TOKENS);
+
+    await expect(api.get('/x/identity/login')).resolves.toEqual({ ok: true });
+    expect(requestRefresh).toHaveBeenCalledTimes(1);
+  });

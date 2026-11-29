@@ -62,24 +62,28 @@
 - 证据：`studio/src/shared/api/http.ts:48-59`（注释写「**精确比对路径**，不用 `includes`」，判定却是 `path === entry || path.endsWith(entry)`）；已有用例只覆盖 `/identity/login-audit` 与查询串（`http.test.ts:119-136`）。
 - 触发与后果：未来出现 `/admin/identity/login`、`/proxy/identity/login` 这类后缀相同的路径时，它返回的 401 既不续期也不清场，直接按「密码错」抛给调用方——症状是「这个接口永远 401，但会话看起来正常」。
 - 最小修复属主：`http.ts::isAuthEntryRequest`：`path === entry` 即可（URL 已是相对 baseURL 的路径）。验证：加一条 `/x/identity/login` 应走续期的用例。
+- **状态（2026-11-29）**：已修复。改为 `AUTH_ENTRY_PATHS.includes(path)`；回归覆盖 `/x/identity/login` 走续期。
 
 ### L2 认证旁路把「已经是 ApiError」的错误二次归一成「无法连接后端服务」，并把 401 之外的失败伪装成网络故障
 
 - 证据：`studio/src/shared/api/auth.ts:61-65`（`unwrap` 对 2xx + 非 0 业务码抛 `new ApiError(body.message, body.code)`）→ `auth.ts:79-81` / `95-96`（`catch (error) { throw toApiError(error) }`）→ `auth.ts:42-58`（`toApiError` 只认 `AxiosError` 形状，`axiosError.response` 为 undefined → `status = -1` → 「无法连接后端服务」）。
 - 触发与后果：任何「HTTP 200 + 业务码非 0」的续期响应（网关改写、代理注入错误页、将来后端改成软 401）都会得到 `ApiError(code=-1)`：`SessionBootstrap` 的 `isUnauthorizedError` 判 false → 走「可重试」恢复页而不是回登录页，用户点重试永远失败。
 - 最小修复属主：`auth.ts::toApiError` 首行 `if (error instanceof ApiError) return error;`。验证：给 `requestRefresh` 造一个 `{code: 40102}` 的 200 响应，断言抛出的 `code` 是 40102。
+- **状态（2026-11-29）**：已修复。`toApiError` 透传已有 `ApiError`；新增单测断言 code 不被改写成 -1。
 
 ### L3 mock 适配器加载失败会被永久缓存成 rejected promise，之后每个请求都报「无法连接后端服务」
 
 - 证据：`studio/src/shared/api/mock-adapter-loader.ts:20-25`（`adapterPromise ??= import(...)`，失败也留在模块级变量里）。错误随后被 `http.ts:36` 的 `await` 抛出，进 `toApiError` 的 `status < 0` 分支（`http.ts:127`）。
 - 触发与后果：mock chunk 首次拉取失败（离线 dev、dev server 重启瞬间），当前标签页的后**所有**请求都失败且提示是「请确认服务已启动」——真实原因是动态 import 失败，排查方向被引到后端。
 - 最小修复属主：`mock-adapter-loader.ts`：`.catch(err => { adapterPromise = null; throw err })`。验证：单测里 mock 一次 reject，断言第二次调用会重新 import。
+- **状态（2026-11-29）**：已修复。失败时清空缓存并重新抛出；回归覆盖「首次失败、第二次成功」。
 
 ### L4 `adoptStoredTokens` 不校验刷新令牌的到期时刻，可能采纳一张已经过期的票
 
 - 证据：`studio/src/shared/access/session.ts:373-377`（只校验 access 的 `TOKEN_EXPIRES_STORAGE_KEY`，`refreshExpiresAt` 原样带过，不做 `Date.now()` 比较）；`token-refresh.ts:32-34` 会在下次续期时用本地时间判死并抛 401。
 - 触发与后果：另一个标签页刚冷启动（只清了 access、留着 refresh），本页跟票后拿到一个 refresh 已过期的组合 → 下一次到点续期不发请求直接失败 → `endSession('expired')`。用户看到的是「刚续上又被踢」。
 - 最小修复属主：`session.ts::adoptStoredTokens` 增加 `if (refreshExpiresAt && Date.now() >= refreshExpiresAt) return false`。
+- **状态（2026-11-29）**：已修复。refresh 已过期时拒绝采纳；回归覆盖过期 refresh 不跟票。
 
 ### L5 `ApiResponse.data` 在前端是必填，在后端是 `T | None`
 

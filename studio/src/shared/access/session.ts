@@ -382,6 +382,11 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
 
     const refreshToken = readStorage(REFRESH_TOKEN_STORAGE_KEY);
     const refreshExpiresAt = Number(readStorage(REFRESH_EXPIRES_STORAGE_KEY) ?? '0');
+    // 对方只清了 access、留着过期的 refresh：跟过去下一次续期必失败，
+    // 用户会看到「刚续上又被踢」。
+    if (refreshToken && refreshExpiresAt > 0 && Date.now() >= refreshExpiresAt) {
+      return false;
+    }
 
     /* 跟过来的只有令牌，身份快照可能压根没有（冷启动时 subject 还是 GUEST）。
        这时置 authenticated 会让导航与 <Can> 带着空 permissions 渲染一帧 ——

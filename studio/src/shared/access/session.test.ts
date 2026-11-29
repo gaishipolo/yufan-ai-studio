@@ -382,3 +382,18 @@ describe('session store · 写入与清空', () => {
     expect(useSessionStore.getState().token).toBe('tk');
   });
 });
+
+
+  it('adoptStoredTokens 不跟已经过期的 refresh', async () => {
+    const { useSessionStore } = await loadSession();
+    useSessionStore.getState().signIn({ token: 'tk', expiresIn: 3_600, subject });
+
+    localStorage.setItem(TOKEN_STORAGE_KEY, 'tk-other');
+    localStorage.setItem(TOKEN_EXPIRES_STORAGE_KEY, String(Date.now() + 7_200_000));
+    localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, 'rt-expired');
+    localStorage.setItem(REFRESH_EXPIRES_STORAGE_KEY, String(Date.now() - 1));
+    localStorage.setItem(SUBJECT_STORAGE_KEY, JSON.stringify(subject));
+
+    expect(useSessionStore.getState().adoptStoredTokens()).toBe(false);
+    expect(useSessionStore.getState().token).toBe('tk');
+  });

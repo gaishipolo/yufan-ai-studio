@@ -39,7 +39,10 @@ authHttp.interceptors.request.use(async (config) => {
 });
 
 /** 与主干同口径的错误归一：后端有 `{ code, message }` 就用它，否则退回 HTTP 状态 */
-function toApiError(error: unknown): ApiError {
+export function toApiError(error: unknown): ApiError {
+  // 已经是领域错误（如 200 + 业务码 401）就直接透传：再归一成
+  // 「无法连接后端服务」会让 isUnauthorizedError 判错，恢复页永远重试。
+  if (error instanceof ApiError) return error;
   const axiosError = error as AxiosError<ApiResponse<unknown>>;
   const payload = axiosError.response?.data;
   if (payload && typeof payload === 'object' && 'message' in payload) {

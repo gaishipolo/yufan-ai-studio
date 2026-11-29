@@ -368,3 +368,10 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板库前端 M3：**done**。模型目录缺条目时禁用生成并提示，不再按视频提交 image 模型。
 - 模板库前端 M4：**done**。改写文本框显式透传作者原文，引用允许集合不再依赖挂载时序。
 - 模板库前端 M7：**done**。历史修饰符引用计入必传/均衡 pinned，不再藏掉要填的槽位。
+
+### 8.25 共享运行时 Low 状态（2026-11-29）
+
+- 共享 L1：**done**。登录入口路径改为精确比对。
+- 共享 L2：**done**。认证旁路透传已有 `ApiError`。
+- 共享 L3：**done**。mock 适配器加载失败不再永久缓存。
+- 共享 L4：**done**。已过期的 refresh 不被采纳。

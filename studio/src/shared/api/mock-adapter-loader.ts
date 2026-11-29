@@ -21,6 +21,12 @@ let adapterPromise: Promise<AxiosAdapter> | null = null;
 
 /** 拿到 mock 适配器（同一个 Promise，模块只加载一次） */
 export function loadMockAdapter(): Promise<AxiosAdapter> {
-  adapterPromise ??= import('@/mocks/adapter').then(({ mockAdapter }) => mockAdapter);
+  adapterPromise ??= import('@/mocks/adapter')
+    .then(({ mockAdapter }) => mockAdapter)
+    .catch(error => {
+      // 失败不能永久缓存：dev server 重启/离线一次就把整个标签页的请求判死。
+      adapterPromise = null;
+      throw error;
+    });
   return adapterPromise;
 }
