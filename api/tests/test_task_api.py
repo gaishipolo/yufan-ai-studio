@@ -1083,3 +1083,153 @@ def test_load_tolerates_reference_slots_when_model_has_no_references(
 
     record, reference_urls = asyncio.run(scenario())
     assert reference_urls == ()  # type: ignore[attr-defined]
+
+
+def test_retry_submit_unknown_requires_confirmation_and_keeps_evidence(
+    client: TestClient, api: str
+) -> None:
+    """提交意图已落库但结果未知，同样是「可能已计费」，不能免确认重提。"""
+    import json
+
+    from sqlalchemy import select
+
+    from db.audit import AuditEvent
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+
+    async def make() -> str:
+        async with get_session_factory()() as session:
+            task = VideoTask(
+                title="提交结果未知",
+                prompt="雨夜霓虹",
+                status="failed",
+                model="Seedance 2.5",
+                model_id="seedance-2.5",
+                external_id=None,
+                submit_attempts=1,
+                error_message="提交结果未知：可能已产生费用，请核对",
+                author_id="u_001",
+                author_name="老大",
+            )
+            session.add(task)
+            await session.commit()
+            return task.id
+
+    task_id = asyncio.run(make())
+
+    denied = client.post(f"{api}/tasks/{task_id}/retry")
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["details"]["confirmChargedRequired"] is True
+    assert denied.json()["details"]["submitAttempts"] == 1
+
+    async def row() -> VideoTask:
+        async with get_session_factory()() as session:
+            item = await session.get(VideoTask, task_id)
+            assert item is not None
+            return item
+
+    untouched = asyncio.run(row())
+    assert untouched.submit_attempts == 1
+    assert "提交结果未知" in (untouched.error_message or "")
+    assert untouched.status == "failed"
+
+    confirmed = client.post(f"{api}/tasks/{task_id}/retry?confirmCharged=true")
+    assert confirmed.status_code == 200, confirmed.text
+
+    async def audit_detail() -> dict:
+        async with get_session_factory()() as session:
+            event = await session.scalar(
+                select(AuditEvent).where(
+                    AuditEvent.action == "task.retry",
+                    AuditEvent.target_id == task_id,
+                )
+            )
+            assert event is not None
+            return json.loads(event.detail)
+
+    detail = asyncio.run(audit_detail())
+    assert detail["previousSubmitAttempts"] == 1
+    assert "提交结果未知" in detail["previousError"]
+
+
+def test_delete_running_task_cancels_upstream_and_audits(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """删除在途任务前要留任务号、尽力取消并作废台账，不能行与凭证一起消失。"""
+    import json
+
+    from db.audit import AuditEvent
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+
+    owner = _bearer(
+        client,
+        "del-running",
+        "删除在途",
+        ["task:read", "task:create", "task:update", "task:delete"],
+    )
+    resp = client.post(
+        f"{api}/tasks",
+        headers=owner,
+        json={"prompt": "删在途任务", "model": "Seedance 2.5", "durationSec": 5},
+    )
+    task_id = resp.json()["data"]["id"]
+
+    async def mark_running() -> None:
+        async with get_session_factory()() as session:
+            task = await session.get(VideoTask, task_id)
+            assert task is not None
+            task.status = "running"
+            task.external_id = "ext-running-1"
+            task.submit_attempts = 1
+            await session.commit()
+
+    asyncio.run(mark_running())
+
+    cancelled: list[str] = []
+    abandoned: list[str] = []
+
+    class _Provider:
+        async def cancel(self, external_id: str) -> None:
+            cancelled.append(external_id)
+
+    class _Router:
+        def provider_for(self, model: str, *, allow_fallback: bool = True) -> _Provider:
+            return _Provider()
+
+    import modules.task.service as task_service
+    from infra.ai.router import ModelRouter
+
+    async def fake_abandon(task_id: str) -> None:
+        abandoned.append(task_id)
+
+    monkeypatch.setattr(
+        ModelRouter, "provider_for", lambda self, model, *, allow_fallback=True: _Provider()
+    )
+    monkeypatch.setattr(task_service, "abandon_submission", fake_abandon)
+
+    removed = client.request(
+        "DELETE", f"{api}/tasks", headers=owner, json={"ids": [task_id]}
+    )
+    assert removed.status_code == 200, removed.text
+    assert cancelled == ["ext-running-1"]
+    assert abandoned == [task_id]
+
+    async def gone_and_audited() -> tuple[bool, dict]:
+        from sqlalchemy import select
+
+        async with get_session_factory()() as session:
+            task = await session.get(VideoTask, task_id)
+            event = await session.scalar(
+                select(AuditEvent).where(
+                    AuditEvent.action == "task.delete",
+                    AuditEvent.target_id == task_id,
+                )
+            )
+            assert event is not None
+            return task is None, json.loads(event.detail)
+
+    gone, detail = asyncio.run(gone_and_audited())
+    assert gone is True
+    assert detail["externalId"] == "ext-running-1"
+    assert detail["submitAttempts"] == 1

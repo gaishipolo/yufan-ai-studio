@@ -31,6 +31,7 @@
 - 触发与后果：一条因"提交结果未知"失败的视频（超时/5xx/连接断开后 `_possibly_delivered` 命中，`runner.py:417-429`），`external_id` 为空 → 前端 `POST /retry` 不带 `confirmCharged` 也放行 → 同一供应商立刻收到**第二次**提交（第一次可能已扣费）。同时：`error_message` 被清空、`submit_attempts` 归零（正是 `spec.py:84` 用来判"可能已计费"的唯一字段）、台账 `abandon()` 把上一轮凭证作废（`core/ports/submission_ledger.py:85-93` 只保留历史行，不再可回填）。页面与数据库里都再也看不到"可能已产生费用"的痕迹，客服无从对账。
 - 最小修复属主：`modules/task/service.py::retry_task`——闸门判据从 `external_id` 扩成 `external_id or submit_attempts > 0`（后者文案走同一 `confirm_charged_required`），确认时把 `submit_attempts`/`error_message` 写进 `external_id_history` 或审计 detail；`abandon_submission` 只在用户明确确认后调用。
 - 验证：构造 `status=failed, external_id=None, submit_attempts=1, error_message="...提交结果未知..."` 的行，断言不带 `confirmCharged` 时 409 且 `submit_attempts` 未被清零、`error_message` 未丢；带确认时才 200 且台账出现一次 `abandon`。
+- **状态（2026-11-29）**：已修复。闸门改为 `external_id || submit_attempts>0`；确认后审计保留 `previousSubmitAttempts` / `previousError`，拒绝时记录保持不变。
 
 ### H3 删除是唯一的"取消"：删在途任务既不取消上游、也不留可对账的行，还顺手释放幂等键
 
@@ -38,6 +39,7 @@
 - 触发与后果：用户勾选一条 `running`（libtv 提交窗口 1650s，`drivers/libtv.py:293`）的任务点删除 → 行与 `external_id` 一起消失，提交 job 返回时 `mark_submitted` 落空（`runner.py:459-479` 只写一条审计并 `suppress` 掉 `provider.cancel`）→ **上游继续跑、钱照花，但产品里没有任何一行能对应这笔钱**；`external_id` 从认领集合消失，LibTV 的 `auto_reconcile` 还可能把这单接到别的同提示词记录上（`modules/model_driver/libtv/account.py:544-554`）。另外同键重放不再被唯一索引拦住：客户端读超时重发 `POST /tasks`（同一 `idempotencyKey`）会**新建任务并再提交一次**。
 - 最小修复属主：`modules/task/service.py::delete_tasks`（+ 产品侧）——对 `queued/running` 拒绝或改成"取消"：先 `abandon_submission`，再尽力 `provider.cancel(external_id)`（经 `generation` 暴露的能力），最后才删；至少要把 `external_id` 与台账凭证留在审计/墓碑表里，并让幂等键失效而不是消失。
 - 验证：构造 running 行（带 `external_id`），调用 DELETE，断言：不直接删行或删除前发生一次 `abandon`+`cancel`（用替身断言），审计里能查到 `external_id`；再用同一幂等键重放 `POST /tasks`，断言不会创建第二条付费任务（或明确允许并留痕）。
+- **状态（2026-11-29）**：部分修复。删除在途任务前已写 `task.delete` 审计（含 externalId/submitAttempts/error）、尽力 `provider.cancel`、并 `abandon_submission`；**幂等键随行删除后的同键重放仍未设墓碑**，留作后续（需一张墓碑表或软删字段）。
 
 ### M1 台账作废排在 commit 之后且无补偿：失败时用户看到 500，而"重新生成"可能一次 POST 都不发
 

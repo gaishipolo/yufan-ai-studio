@@ -617,18 +617,28 @@ class TaskService:
         # 否则用户看到的是一句与真实原因无关的「已在途太多」。
         await self._assert_in_flight_room(actor)
 
-        # 带任务号的失败 = **供应商那边可能已经受理并计费**。默认拒绝，
-        # 必须显式确认；确认前把旧号搬进记录与历史（只有一个槽位，
-        # 第二次确认会覆盖第一次）。
+        # 「已提交到供应商」有两种证据：拿到任务号，或提交意图已落库但结果没回来
+        # （`submit_attempts > 0` 且无 external_id）。后者的钱同样可能已经花了，
+        # 不能只认任务号——否则一次超时/连接断开后的失败可以直接重提，而它
+        # 恰恰是唯一能证明「可能已扣费」的记录。默认都拒绝，必须显式确认。
         previous_external_id = task.external_id
-        if previous_external_id and not confirm_charged:
+        previous_attempts = task.submit_attempts or 0
+        previous_error = task.error_message or ""
+        possibly_charged = bool(previous_external_id) or previous_attempts > 0
+        if possibly_charged and not confirm_charged:
+            proof = (
+                f"任务号 {previous_external_id}"
+                if previous_external_id
+                else f"已尝试提交 {previous_attempts} 次、结果未知"
+            )
             raise InvalidState(
-                f"该次生成已提交到供应商（任务号 {previous_external_id}），可能已产生费用："
-                "请先用任务号核对或找回结果；确认要重新生成时带 confirmCharged=true 重试",
+                f"该次生成已提交到供应商（{proof}），可能已产生费用："
+                "请先核对结果；确认要重新生成时带 confirmCharged=true 重试",
                 details={
                     "reason": "confirm_charged_required",
                     "confirmChargedRequired": True,
-                    "externalId": previous_external_id,
+                    "externalId": previous_external_id or "",
+                    "submitAttempts": previous_attempts,
                 },
             )
         history: list[str] = []
@@ -670,6 +680,9 @@ class TaskService:
             detail={
                 "previousExternalId": previous_external_id,
                 "previousExternalIds": history,
+                # 确认重试会清掉 attempts / error 字段；审计保留这一轮的唯一证据。
+                "previousSubmitAttempts": previous_attempts,
+                "previousError": previous_error,
                 "confirmedCharged": confirm_charged,
             },
         )
@@ -747,6 +760,36 @@ class TaskService:
         )).all()) if owned_ids else []
         # 父卡删除时同事务清理派生任务；返回值仍按用户请求的任务计数。
         removing = {task.id: task for task in [*derived, *owned]}
+        # 在途任务不能「行一删就完事」：上游可能仍在跑/计费，而任务号是唯一
+        # 对账凭证。删除前先留审计、尽力取消、作废台账，再删业务行。
+        for task in removing.values():
+            if task.status not in (TaskStatus.QUEUED.value, TaskStatus.RUNNING.value):
+                continue
+            await audit(
+                "task.delete",
+                actor_id=actor.id,
+                target_type="video_task",
+                target_id=task.id,
+                detail={
+                    "status": task.status,
+                    "externalId": task.external_id or "",
+                    "submitAttempts": task.submit_attempts,
+                    "errorMessage": task.error_message or "",
+                },
+            )
+            if task.external_id:
+                try:
+                    provider = self.router.provider_for(task.model_id or task.model)
+                    await provider.cancel(task.external_id)
+                except Exception:  # noqa: BLE001 - 取消失败仍要保留审计并继续删
+                    logger.exception(
+                        "删除前取消上游失败 id=%s external=%s", task.id, task.external_id
+                    )
+            if task.external_id or task.submit_attempts:
+                try:
+                    await abandon_submission(task.id)
+                except Exception:  # noqa: BLE001 - 台账作废失败不能留下删不掉的卡
+                    logger.exception("删除前作废提交台账失败 id=%s", task.id)
         await self.repo.purge_favorites(list(removing))
         for task in removing.values():
             await self.session.delete(task)
