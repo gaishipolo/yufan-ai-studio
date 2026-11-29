@@ -207,3 +207,22 @@ P2 起按各文档 §3 的 Medium/Low 顺序处理。Batch 3（library/image/sho
 - 身份 M1：**done**。改邮箱的 `password_slot` 覆盖 `_require_user` 与验密；并发峰值用例已补。
 - 共享 M1：**done**。`SessionBootstrap` 在 anonymous 时清 `refreshError`，恢复页不再挡住登录页。
 - 任务 M1：**done**。`abandon_submission` 提前到 commit 前；失败返回 502 且任务保持 failed 可重试。
+
+## 9. Batch 3 回填（2026-11-29）
+
+4 个单元共 70 条发现：**10 High / 29 Medium / 31 Low**。新增执行顺序：
+
+| 优先级 | 项 | 来源 | 完成口径 | 验证 |
+|---|---|---|---|---|
+| P0-1 | 私有封装读权限 | 素材库 H1 | `get_pack` 与列表使用同一可见性判据，非所有者/非共享读 404 | 双用户：他人 pack id 读不到 |
+| P0-2 | 封装成员看 `state` | 素材库 H2 | 继承读权限与 `/file` 同口径，草稿不因进包获得下载权 | 草稿入包 + 共享 → 成员 403/404 |
+| P0-3 | 建包校验成员归属 | 素材库 H3 | 只能把「自己有写权限」的素材装包；原主人的列表/角标不被包隐藏 | 双用户建包用例 |
+| P0-4 | 生图 submit_unknown 重试 | 生图 H1 | 与任务 H2 同判据：`attempts>0` 也要求 `confirmCharged` | image 重试拒绝/确认用例 |
+| P0-5 | 生图删除在途 | 生图 H2 | 与任务 H3 同三步：审计 + cancel + abandon | running job 删除用例 |
+| P0-6 | 模型驱动 retry 闸门 | 驱动 H1 | 与任务 H2 同判据，证据写审计 | 台账证据保留用例 |
+| P0-7 | 并发提交冲突语义 | 驱动 H2 | `ReceiptConflict` 不再按 502「可能已计费」处理；后到者不得把赢家记录判死 | 并发 handle_submit 用例 |
+| P1-1 | 派生任务过滤 | 用量 H1 | usage/export 都加 `derived_from_task_id IS NULL` | 去字幕一次后时长不翻倍 |
+| P1-2 | 明细翻页上界 | 用量 H2 | 对 `page`/`offset` 设上限或改 keyset | 超大 page 400 |
+| P1-3 | 总览聚合限流/分段 | 用量 H3 | 区间聚合加限流与上限，或改 SQL 聚合 | 高产区压测不 OOM |
+
+Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完成后启动。
