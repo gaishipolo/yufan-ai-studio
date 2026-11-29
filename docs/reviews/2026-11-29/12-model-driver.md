@@ -119,6 +119,7 @@
 - 触发与后果：(a) 上游拒绝的具体原因（参数名、素材不合规、配额）全部丢失，台账 `error` 列只剩「HTTP 400」，对账时要登控制台；429 被归 4xx 也丢掉了「可退避重试」的语义。(b) `records/media-inputs.json` 里若出现 `"duration": "5s"`（历史档案/人工修复），`prepare_inputs` 抛 `ValueError`，`guarded_submit` 的 `precheck` 不在 try 内，异常直接冒成 500 而不是「素材档案无效」的 400。
 - 最小修复属主：`drivers/bailian.py`——错误映射改用 `kit/errors.classify_http_error`（已支持正文/`CODE_OVERRIDES`）；`_validated_inputs` 的数值转换包 `(TypeError, ValueError)` → `BadRequest`。
 - 验证：桩上游返回 400 + 正文，断言 `error` 含上游片段；`media-inputs.json` 写 `duration="5s"`，断言 400 且文案指向档案。
+- **状态（2026-11-29）**：已修复。4xx 只取上游 `code`/`message`（截断 200 字）拼进 `BadRequest`，429 单独给「请求过于频繁，请稍后重试」；`_validated_inputs` 的时长/宽高/帧率转换走 `_as_number`/`_as_int`，`TypeError`/`ValueError`/`OverflowError` 一律转成用户可读的 400。各驱动已有自己的中文文案，没有强行改走 `classify_http_error`。验证：`media-inputs.json` 写 `"duration": "8s"`、`"width": "bad"`、`"fps": "fast"` 均 400；4xx 桩响应断言错误里带上游原因。
 
 ### L5 密钥掩码暴露首尾各 4 字符，任何持 `model_driver:config:read` 的人都能看到
 

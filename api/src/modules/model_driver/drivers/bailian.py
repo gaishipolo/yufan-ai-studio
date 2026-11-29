@@ -238,6 +238,42 @@ def _fps(file: Path) -> float | None:
     return float(result[1]) if result else None
 
 
+def _as_number(value: object, message: str) -> float:
+    """元数据来自归档文件，可能是字符串、null 甚至布尔；不能让它 500。"""
+    if isinstance(value, bool):
+        raise BadRequest(message)
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise BadRequest(message) from None
+
+
+def _as_int(value: object, message: str) -> int:
+    if isinstance(value, bool):
+        raise BadRequest(message)
+    try:
+        return int(float(value))  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        raise BadRequest(message) from None
+
+
+def _reject_detail(response: httpx.Response) -> str:
+    """从 4xx 响应里只取供应商的 code/message，丢掉其余字段与响应头。
+
+    原始响应体可能带内部请求 id、账号信息或整段回显的请求参数；只留供应商自己
+    给出的错误码与一句话说明，足以让用户判断「是配置错还是素材不合规」。
+    """
+    try:
+        data = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    parts = [str(data.get(key) or "").strip()[:80] for key in ("code", "message", "msg")]
+    detail = "：".join(part for part in parts if part)[:200]
+    return f"，{detail}" if detail else ""
+
+
 def _validated_inputs(folder: Path, model: str) -> tuple[dict, list[Path], list[str], list[dict]]:
     """校验归档里的素材与参数，返回 (payload, 素材文件, 素材类型, 素材条目)。
 
@@ -285,24 +321,32 @@ def _validated_inputs(folder: Path, model: str) -> tuple[dict, list[Path], list[
         meta = {**metadata.get(entry["file"], {}), **entry.get("metadata", {})}
         if kind in totals:
             seconds = meta.get("duration", entry.get("duration"))
-            if seconds is None or not 1 <= float(seconds) <= 15:
+            if seconds is None:
                 raise BadRequest("百炼视频和音频须提供1至15秒时长信息")
-            totals[kind] += float(seconds)
+            seconds = _as_number(seconds, "百炼视频和音频须提供1至15秒时长信息")
+            if not 1 <= seconds <= 15:
+                raise BadRequest("百炼视频和音频须提供1至15秒时长信息")
+            totals[kind] += seconds
             if totals[kind] > 15:
                 raise BadRequest("百炼视频或音频参考总时长不能超过15秒")
         if kind in {"video", "image"}:
             upper = 4096 if kind == "video" else 8000
-            for dimension in ("width", "height"):
-                if not 240 <= int(meta.get(dimension) or 0) <= upper:
+            width = _as_int(meta.get("width"), "百炼素材尺寸信息无效")
+            height = _as_int(meta.get("height"), "百炼素材尺寸信息无效")
+            for value in (width, height):
+                if not 240 <= value <= upper:
                     raise BadRequest(
                         f"百炼{REFERENCE_LABELS[kind]}单边尺寸须在240至{upper}像素之间"
                     )
-            width, height = int(meta.get("width") or 0), int(meta.get("height") or 0)
             if max(width, height) / min(width, height) > 8:
                 raise BadRequest("百炼素材长宽比不能超过8:1")
         if kind == "video":
             fps = meta.get("fps") or entry.get("fps")
-            fps = float(fps) if fps is not None else _fps(file)
+            fps = (
+                _as_number(fps, "百炼视频帧率必须可验证且不能低于16fps")
+                if fps is not None
+                else _fps(file)
+            )
             if fps is None or fps < 16:
                 raise BadRequest("百炼视频帧率必须可验证且不能低于16fps")
         files.append(file)
@@ -390,8 +434,15 @@ class BailianProvider:
     async def _json(self, client: httpx.AsyncClient, method: str, path: str, **kwargs) -> dict:
         try:
             response = await client.request(method, self._url(path), **kwargs)
+            if response.status_code == 429:
+                raise BadRequest(
+                    f"百炼请求过于频繁，请稍后重试{_reject_detail(response)}"
+                )
             if 400 <= response.status_code < 500 and response.status_code != 408:
-                raise BadRequest(f"百炼拒绝请求（HTTP {response.status_code}），请核对配置和素材")
+                raise BadRequest(
+                    f"百炼拒绝请求（HTTP {response.status_code}）"
+                    f"{_reject_detail(response)}，请核对配置和素材"
+                )
             response.raise_for_status()
             data = response.json()
             if not isinstance(data, dict) or data.get("code"):

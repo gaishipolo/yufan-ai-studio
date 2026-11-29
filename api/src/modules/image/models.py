@@ -104,6 +104,10 @@ class ImageJob(Base, TimestampMixin, UUIDMixin):
             "idempotency_key",
             unique=True,
         ),
+        # 巡检两条扫描各自按「状态 + 时间」取一批：排队未提交按创建时间，
+        # 已受理按 updated_at。单列索引无法让 LIMIT 之前的过滤与排序共用一条。
+        Index("ix_image_jobs_status_created", "status", "created_at"),
+        Index("ix_image_jobs_status_updated", "status", "updated_at"),
     )
 
     @property

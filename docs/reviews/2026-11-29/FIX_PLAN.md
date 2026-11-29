@@ -493,3 +493,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 模型驱动 M2：**done**。grsai 快成功可回填；libtv 提交纳入台账，崩溃恢复可找回凭证。
 - 附带：`_download_to_file` 先过安全校验再建 HTTP client（被拦地址不触发代理初始化）。
+
+### 8.52 第四十八批 Low 状态（2026-11-29）
+
+- 生图 L4：**部分修复**。巡检两条扫描各加联合索引 `(status, created_at)` / `(status, updated_at)`；`coalesce` 表达式索引留待需要时再做。
+- 模型驱动 L4：**done**。4xx 保留上游 code/message（429 单独文案）；素材元数据的时长/宽高/帧率转换失败转 400 而不是 500。
+- 附带：百炼「未知回执禁止重提」的测试期望从 `UpstreamError` 校正为台账的 `ReceiptConflict`（行为早已收口到 guard）。

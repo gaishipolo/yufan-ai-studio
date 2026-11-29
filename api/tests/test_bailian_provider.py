@@ -13,6 +13,7 @@ from infra.ai.base import Capability, GenerationRequest, GenerationState
 from infra.storage.base import StorageError
 from modules.model_driver.drivers import bailian
 from modules.model_driver.kit.submission_guard import (
+    ReceiptConflict,
     abandon_receipt,
     find_recoverable_external_id,
 )
@@ -258,7 +259,9 @@ async def test_ambiguous_submission_never_automatically_resubmits(workspace):
         Capability.VIDEO, bailian.MODEL_ID, "", params={"archiveRunId": "run"}, request_id="run"
     )
     for _ in range(2):
-        with pytest.raises(UpstreamError, match="禁止自动重提") as error:
+        # 第一次超时记 unknown；第二次在抢占前就被台账挡住（ReceiptConflict），
+        # 两种结局都不允许悄悄再发一次 POST。
+        with pytest.raises((UpstreamError, ReceiptConflict), match="禁止自动重提") as error:
             await p.submit(req)
         assert "secret" not in str(error.value)
     assert len(calls) == 1
@@ -513,8 +516,12 @@ def test_bare_mixed_is_plain_text_not_a_reference():
 @pytest.mark.parametrize("kind,meta,message", [
     ("image", {"width": 100, "height": 720}, "尺寸"),
     ("image", {"width": 240, "height": 8000}, "8:1"),
+    # 归档元数据是外部输入：字符串、乱码不能让校验抛 500
+    ("image", {"width": "640", "height": "bad"}, "尺寸"),
     ("video", {"width": 0, "height": 0, "duration": 8, "fps": 30}, "尺寸"),
+    ("video", {"width": 720, "height": 1280, "duration": "8s", "fps": 30}, "时长"),
     ("video", {"width": 720, "height": 1280, "duration": 8}, "帧率"),
+    ("video", {"width": 720, "height": 1280, "duration": 8, "fps": "fast"}, "帧率"),
 ])
 async def test_rejects_unverified_media_constraints(workspace, monkeypatch, kind, meta, message):
     monkeypatch.setattr(bailian, "_fps", lambda _: None)
@@ -532,15 +539,21 @@ async def test_definite_rejection_can_retry_without_unknown_billing(workspace):
         if "video-synthesis" in request.url.path:
             calls.append(request)
             if len(calls) == 1:
-                return httpx.Response(400, json={"code": "InvalidParameter"})
+                return httpx.Response(
+                    400,
+                    json={"code": "InvalidParameter", "message": "duration too long"},
+                )
             return httpx.Response(200, json={"output": {"task_id": "task-ok"}})
         return upload_handler(request)
 
     p = provider(handle)
     req = GenerationRequest(Capability.VIDEO, bailian.MODEL_ID, "",
                             params={"archiveRunId": "run"}, request_id="run")
-    with pytest.raises(BadRequest, match="拒绝"):
+    with pytest.raises(BadRequest, match="拒绝") as error:
         await p.submit(req)
+    # 供应商明确说了原因，就把它带给用户；否则前端只剩一个 HTTP 400。
+    assert "InvalidParameter" in str(error.value)
+    assert "duration too long" in str(error.value)
     assert await p.submit(req) == "run:task-ok"
     assert len(calls) == 2
 
