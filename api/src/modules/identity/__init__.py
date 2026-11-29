@@ -13,10 +13,12 @@ from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.ports.accounts import register_account_status_checker
 from core.ports.org_directory import register_org_directory
+from core.ports.permission_directory import register_permission_directory
 from modules.identity.account_status import IdentityAccountStatus
 from modules.identity.cli import register as register_cli
 from modules.identity.health import check as health_check
 from modules.identity.org_directory import IdentityOrgDirectory
+from modules.identity.permission_directory import IdentityPermissionDirectory
 from modules.identity.permissions import SPECS
 from modules.identity.principal import IdentityPrincipalResolver
 from modules.identity.router import router
@@ -28,6 +30,8 @@ register_principal_resolver(IdentityPrincipalResolver())
 register_account_status_checker(IdentityAccountStatus())
 # 资产库的「小组素材库」要按组成员关系过滤，但它不能 import 本模块
 register_org_directory(IdentityOrgDirectory())
+# 后台任务（导出 worker）在构建前复核权限：撤销授权后不再产出文件
+register_permission_directory(IdentityPermissionDirectory())
 
 
 async def _bootstrap() -> None:

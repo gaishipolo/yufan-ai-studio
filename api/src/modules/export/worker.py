@@ -30,9 +30,14 @@ from sqlalchemy import update
 from sqlalchemy.engine import CursorResult
 
 from core.config import get_settings
+from core.context import CurrentUser
 from core.exceptions import BadRequest, Forbidden, UpstreamError
 from core.logging import get_logger
 from core.metrics import METRICS
+from core.ports.permission_directory import (
+    get_permission_directory,
+    has_permission_directory,
+)
 from db.base import utcnow
 from db.repository import BaseRepository
 from db.session import get_session_factory
@@ -41,7 +46,7 @@ from infra.queue.base import Job
 from modules.export.enums import ACTIVE_STATUSES, ExportStatus
 from modules.export.errors import ExportTooLarge
 from modules.export.models import Export
-from modules.export.sources import lookup_source, render_csv
+from modules.export.sources import lookup_source, render_csv, resolve_source
 from workers import register_handler
 
 logger = get_logger(__name__)
@@ -126,6 +131,17 @@ async def build_export(job: Job) -> None:
         await session.commit()
 
         try:
+            # 受理时判过权限，但排队期间可能已被撤权/停用；构建前用权威快照再判一次。
+            if has_permission_directory():
+                permissions = await get_permission_directory().permissions_of(
+                    requested_by
+                )
+                if permissions is None:
+                    raise Forbidden("导出账号已被停用或删除")
+                resolve_source(
+                    source_name,
+                    CurrentUser(id=requested_by, name="", permissions=permissions),
+                )
             source = lookup_source(source_name)
             # 多取一行用来识别「刚好到底」还是「被截断」：直接按上限取，用户拿到
             # 的是一份看起来完整、实际少了尾巴的 CSV，没有任何提示。

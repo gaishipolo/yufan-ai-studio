@@ -95,6 +95,7 @@
 - 触发与后果：有 `export:read:audit` 的用户创建一份 `audit_events` 导出（排队 10 分钟）→ 期间被撤销该权限（离职流程、误授权回收）→ worker 仍按 `requested_by` 导出全量审计（含他人行为、`target_id`、`detail`）并落盘到该用户可下载的位置，窗口内权限回收不生效。同理 `tasks` 源在"账号被禁用"后仍出文件。
 - 最小修复属主：`modules/export/worker.py`——构建前用 `resolve_source(source_name, actor)` 复核（需要按 `requested_by` 重新取 actor 的权限快照），失败即 `failed` + 用户文案"没有导出该数据的权限"。
 - 验证：建审计导出 → 删除该用户的 `export:read:audit` → 跑 worker，断言 `status=failed` 且 `object_key` 为空。
+- **状态（2026-11-29）**：已修复。新增 `permission-directory` 注入口；导出 worker 构建前按 `requested_by` 复核权限/停用，失败即 `failed` 且不写产物。回归覆盖「撤权后失败」。
 
 ### L1 生图明细的 `ownerName` 恒为空，与总览不一致
 

@@ -711,3 +711,61 @@ def test_time_window_must_be_ordered(client: TestClient, admin: dict[str, str]) 
     )
     assert resp.status_code == 422, resp.text
     assert "早于" in resp.text
+
+
+def test_revoked_permission_stops_a_queued_export(
+    client: TestClient, admin: dict[str, str]
+) -> None:
+    """受理后被撤权：worker 构建前复核，不再产出审计全量。"""
+    import uuid
+
+    identity = "/api/v1/identity"
+    suffix = uuid.uuid4().hex[:6]
+    role = client.post(
+        f"{identity}/roles",
+        json={
+            "code": f"exporters_{suffix}",
+            "name": f"exporters_{suffix}",
+            "permissions": ["export:read", "export:create", "export:read:audit"],
+        },
+        headers=admin,
+    )
+    assert role.status_code == 201, role.text
+    role_id = role.json()["data"]["id"]
+    username = f"exporter_{suffix}"
+    user = client.post(
+        f"{identity}/users",
+        json={
+            "username": username,
+            "password": "pass-12345",
+            "displayName": username,
+            "roleIds": [role_id],
+        },
+        headers=admin,
+    )
+    assert user.status_code == 201, user.text
+
+    login = client.post(
+        f"{identity}/login", json={"username": username, "password": "pass-12345"}
+    )
+    user_headers = {"Authorization": f"Bearer {login.json()['data']['accessToken']}"}
+
+    created = client.post(
+        f"{API}/exports",
+        headers=user_headers,
+        json={"dataSource": "audit_events", "params": {}},
+    )
+    assert created.status_code == 202, created.text
+    export_id = created.json()["data"]["id"]
+
+    stripped = client.put(
+        f"{identity}/roles/{role_id}/permissions",
+        json={"permissions": ["export:read", "export:create"]},
+        headers=admin,
+    )
+    assert stripped.status_code == 200, stripped.text
+
+    _run(build_export(Job(name="export.build", payload={"id": export_id})))
+    row = _run(_fetch(export_id))
+    assert row is not None and row.status == ExportStatus.FAILED.value
+    assert row.object_key is None

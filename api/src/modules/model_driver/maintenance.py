@@ -159,7 +159,7 @@ async def gc_old_workspaces() -> None:
         )
     if skipped_no_receipt:
         logger.warning(
-            "工作区 GC：%d 个已终态工作区没有 DB 回执（旧 libtv 流程），按保守策略保留；"
+            "工作区 GC：%d 个已终态工作区没有 DB 回执（旧驱动流程），按保守策略保留；"
             "补齐台账后下一轮会自动回收",
             skipped_no_receipt,
         )

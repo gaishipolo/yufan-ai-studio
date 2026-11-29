@@ -77,6 +77,7 @@ from core.ports.library_lookup import has_library_lookup
 from core.ports.library_references import library_references_ready
 from core.ports.model_generation import has_model_generation
 from core.ports.org_directory import has_org_directory
+from core.ports.permission_directory import has_permission_directory
 from core.ports.submission_ledger import has_submission_ledger
 from core.ports.task_external_ids import has_task_external_id_lookup
 from core.ports.template_usage import has_template_usage
@@ -165,6 +166,15 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         "这是中性方向——少看见不会多看见；抛异常会让「删掉身份模块」变成"
         "「资产库起不来」",
         is_registered=has_org_directory,
+    ),
+    PortSpec(
+        name="permission-directory",
+        module="core.ports.permission_directory",
+        protocol="PermissionDirectory",
+        implementer="modules/identity（按 user id 解析当前权限，含停用判断）",
+        when_unregistered="跳过复核：受理时已判过权限。导出 worker 在无身份模块的"
+        "独立部署里仍能工作；注册后排队期间被撤权的导出会失败",
+        is_registered=has_permission_directory,
     ),
     PortSpec(
         name="library-lookup",
