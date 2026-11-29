@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { useCan } from '@/shared/access/use-access';
-import { libraryApi } from '@/entities/library/api/library.api';
-import { libraryKeys, useLibraryTags } from '@/entities/library/api/library.queries';
+import { useLibrarySelectionInfinite, useLibraryTags } from '@/entities/library/api/library.queries';
 import { scopeFilterIds } from '@/entities/library/model/tagTree';
 import { viewQuery } from '@/entities/library/model/types';
 import { TagFilter } from '@/entities/library/ui/TagFilter';
@@ -143,7 +141,6 @@ export function AssetPicker({
     () => ({
       kind,
       keyword,
-      page: 1,
       pageSize: PAGE_SIZE,
       tagIds: filterIds,
       /* 案例池是**另一个口径**，不是「再加一个筛选」：不传就排除案例。 */
@@ -153,12 +150,9 @@ export function AssetPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [kind, keyword, filterKey, pool],
   );
-  const query = useQuery({
-    queryKey: libraryKeys.selection(params),
-    queryFn: () => libraryApi.selection(params),
-    enabled: open,
-  });
-  const items = query.data?.items ?? [];
+  /* 翻页而不是只取第一页：24 条之后挑不到第 25 张，用户只会以为库里没有。 */
+  const query = useLibrarySelectionInfinite({...params, enabled: open});
+  const items = query.data?.pages.flatMap(page => page.items ?? []) ?? [];
 
   /* 每次打开都从「我的素材」开始：上一次停在案例池，下一次挑槽位参考图时
      会一进来就是空的（案例池里没有参考图），看起来像库里没东西。 */
@@ -226,6 +220,7 @@ export function AssetPicker({
               : `没有可用的${KIND_LABELS[kind]}。先到素材库上传。`}
           </p>
         ) : (
+          <>
           <div className="grid max-h-[420px] grid-cols-3 gap-3 overflow-y-auto pr-1 sm:grid-cols-4">
             {items.map(item => {
               const active = selected.includes(item.id);
@@ -287,6 +282,19 @@ export function AssetPicker({
               );
             })}
           </div>
+          {query.hasNextPage && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                className="rounded-lg border border-line px-3 py-1.5 text-meta text-ink-soft hover:border-line-strong disabled:opacity-60"
+                disabled={query.isFetchingNextPage}
+                onClick={() => void query.fetchNextPage()}
+              >
+                {query.isFetchingNextPage ? '加载中…' : '加载更多'}
+              </button>
+            </div>
+          )}
+          </>
         )}
       </div>
     </Modal>

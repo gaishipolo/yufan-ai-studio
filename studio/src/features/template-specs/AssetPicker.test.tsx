@@ -29,6 +29,31 @@ vi.mock('@/shared/access/use-access', () => ({
 
 vi.mock('@/entities/library/api/library.queries', () => ({
   useLibraryTags: () => ({ data: tagsData.current }),
+  useLibrarySelectionInfinite: (params: {
+    kind?: string;
+    tagIds?: string[];
+    purpose?: string;
+    enabled?: boolean;
+  }) => {
+    if (params.enabled === false) {
+      return {
+        data: undefined,
+        hasNextPage: false,
+        isFetchingNextPage: false,
+        isError: false,
+        fetchNextPage: async () => undefined,
+      };
+    }
+    selectionCalls.push(params);
+    const items = selectionItems.current;
+    return {
+      data: { pages: [{ items, total: items.length, page: 1, pageSize: 24 }] },
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      isError: false,
+      fetchNextPage: async () => undefined,
+    };
+  },
   libraryKeys: {
     all: ['library'],
     selections: () => ['library', 'selection'],

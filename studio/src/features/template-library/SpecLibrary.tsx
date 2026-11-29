@@ -26,6 +26,7 @@ import {
 import type { SpecCompileOut, SpecSlotOut, TemplateSpecOut, SpecSlotIn,
 } from '@/shared/api/schema';
 import { AssetPicker, type PickedAsset } from '@/features/template-specs/AssetPicker';
+import { ApiError, errorHttpStatus } from '@/shared/api/types';
 import {
   effectiveModelIds,
   hasSingleSlotRef,
@@ -613,8 +614,10 @@ export function SpecLibrary() {
      在用户没操作的情况下丢掉已配好的素材。 */
   useEffect(() => {
     if (!packFill || !packQuery.isError) return;
-    const status = (packQuery.error as {status?: number} | null)?.status;
-    if (status !== 404) return;
+    // 全站错误只有 ApiError.code（业务码，如 40400）；没有 `status` 字段。
+    // 读错字段会让这段清理永远不执行，已删包的素材留在表单里直到编译报错。
+    if (!(packQuery.error instanceof ApiError)) return;
+    if (errorHttpStatus(packQuery.error.code) !== 404) return;
     const keys = packFill.keys;
     setValues(current => {
       const next = {...current};

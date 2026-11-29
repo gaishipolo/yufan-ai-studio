@@ -105,15 +105,14 @@ vi.mock('@/entities/model/api/model.queries', () => ({
   useModels: () => [],
 }));
 
-vi.mock('@/entities/library/api/library.queries', () => ({
-  useLibraryTags: () => ({ data: [] }),
-  useLibraryDetail: () => ({ data: null, isLoading: false }),
-  libraryKeys: {
-    all: ['library'],
-    selections: () => ['library', 'selection'],
-    selection: (params: object) => ['library', 'selection', params],
-  },
-}));
+vi.mock('@/entities/library/api/library.queries', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    useLibraryTags: () => ({ data: [] }),
+    useLibraryDetail: () => ({ data: null, isLoading: false }),
+  };
+});
 
 vi.mock('@/entities/library/api/library.api', () => ({
   libraryApi: { setPurpose: vi.fn(), selection: vi.fn() },

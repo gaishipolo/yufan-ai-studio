@@ -287,6 +287,10 @@ export function SlotMediaPicker({
         <p className="py-4 text-center text-meta text-ink-mute">正在读取标签…</p>
       ) : list.isLoading ? (
         <p className="py-4 text-center text-meta text-ink-mute">正在读取素材…</p>
+      ) : list.isError ? (
+        <p role="alert" className="py-4 text-center text-meta text-amber-900">
+          素材读取失败，请检查网络后重试。
+        </p>
       ) : items.length === 0 ? (
         showAll && isError ? null : (
         <p className="py-4 text-center text-meta text-ink-mute">

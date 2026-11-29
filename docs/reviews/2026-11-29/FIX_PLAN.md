@@ -332,3 +332,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - LLM M1：**done**。链内某家配置缺失/坏模型表被标 provider-scoped，降级继续。
 - 模板规格基座 M4：**done**。作者写死的参数值在保存/发布前按同一套规则校验。
+
+### 8.18 第十六批前端 Medium 状态（2026-11-29）
+
+- 模板规格前端 M5：**done**。素材选择器改为无限翻页，第 25 张之后可选。
+- 模板库前端 M1：**done（主缺陷）**。包 404 判定改用 `ApiError` + `errorHttpStatus`，多包订阅留作后续。
+- 模板库前端 M5：**done（素材/封装包）**。查询失败显示错误态，不再写成「库里没有」。

@@ -123,6 +123,7 @@ export function useLibrarySelectionInfinite(params: {
   keyword?: string;
   kind?: string;
   tagIds?: string[];
+  purpose?: string;
   pageSize?: number;
   /** 「显示全部」之前不要发这些请求：每个槽位一挂载就翻页会把列表页打爆 */
   enabled?: boolean;

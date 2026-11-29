@@ -151,7 +151,11 @@ export function PackGroupPicker({
         </div>
       )}
 
-      {scope.length > 0 && rows.length === 0 ? (
+      {packs.isError ? (
+        <p role="alert" className="py-3 text-center text-meta text-amber-900">
+          封装包读取失败，请检查网络后重试。
+        </p>
+      ) : scope.length > 0 && rows.length === 0 ? (
         <p className="py-3 text-center text-meta text-ink-mute">
           {picked.length
             ? '没有同时含这几张的封装包。换个产品再试，或去资产库把这个产品的那几张打成一个包。'

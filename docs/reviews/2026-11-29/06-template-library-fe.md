@@ -48,6 +48,7 @@
 - **修复属主**：`SpecLibrary.tsx` 改用 `error instanceof ApiError && errorHttpStatus(error.code) === 404`
   （`shared/api/types.ts:37-40,93-95`）；`packFill` 改 `Map<packId, keys[]>`。
 - **验证**：分发后让 `useLibraryPack` 返回 `new ApiError('gone', 40400)`，断言被清 + toast；补两包用例。
+- **状态（2026-11-29）**：已修复主缺陷。404 判定改为 `ApiError` + `errorHttpStatus`；多包同时订阅（`packFill` 改 Map）留作后续。
 
 ### M2 · 搜索/标签筛选隐式改选模板，静默清空正在填的表
 
@@ -93,6 +94,7 @@
   「这个标签下还没有素材，去资产库给它打上标签」「还没有封装包」，把服务故障引导成用户去改数据，无重试入口。
 - **修复属主**：`SlotMediaPicker.tsx` / `PackGroupPicker.tsx` / `SpecLibrary.tsx` 标签栏各自补 `isError` 态。
 - **验证**：mock 查询 `isError=true`，断言错误态而非空文案。
+- **状态（2026-11-29）**：已修复素材与封装包两处（`role=alert` 错误文案，不再伪装空库）；模板标签栏留待筛选条改造。
 
 ### M6 · 提交前置条件只在渲染时算过：确认框开着时状态被改写也会提交
 
