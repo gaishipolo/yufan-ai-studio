@@ -26,6 +26,7 @@
  */
 import type {SpecSlotOut, SpecVersionOut} from '@/shared/api/schema';
 import {balancedPinnedKeys, slotRefModes} from './slotIndexRefs';
+import {isOptionalSlot} from '@/features/template-specs/specDraft';
 
 export type RandomnessMode = 'random' | 'balanced' | 'custom';
 
@@ -58,10 +59,7 @@ export const RANDOMNESS_DESCRIPTION: Record<RandomnessMode, string> = {
   custom: '通过参考图和提示词精准控制人物、服装、场景等元素',
 };
 
-/** 槽位是不是可选的（使用者可以不填）。判据只有 `minCount === 0`。 */
-export function isOptionalSlot(slot: SpecSlotOut): boolean {
-  return (slot.minCount ?? 1) === 0;
-}
+export { isOptionalSlot };
 
 /**
  * 可选槽位的**填法**：从资产库挑素材，还是直接改写提示词里那一格。

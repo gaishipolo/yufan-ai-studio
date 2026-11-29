@@ -146,6 +146,7 @@
   与 `specDraft.ts:133` 重复；`SpecLibrary.tsx:453` 用 `hasFallbackSlotRef`，`:704` 用 `hasSingleSlotRef`。
 - **后果**：修一处漏一处时，「给不给改提示词入口」与「确认框说不说兜底」会各说一套。
 - **修复属主**：以 `specDraft.ts` 为真值，`slotIndexRefs.ts` 改薄封装。
+- **状态（2026-11-29）**：已修复。`slotRefModes` 直接委托 `specDraft.slotRefModes`，`isOptionalSlot` 从 `specDraft` 复用并再导出；本模块不再保留第二份判据。
 
 ### L4 · 容器行把「被提示词钉住」的可选成员写成「可留空」，与按钮状态矛盾
 
@@ -170,6 +171,7 @@
 - **后果**：`<1280px` 滚到表单时同时有「生成视频」与底栏按钮（缺料时是「还缺 N 项素材」+「填写 N 项」），
   读屏也会读到两个同名按钮。jsdom 无 `matchMedia`、`useMediaQuery` fallback=true，所以底栏从未被渲染过。
 - **修复属主**：`SpecLibrary.tsx` 窄屏隐藏 aside footer 按钮，或底栏只在其不可见时出现。
+- **状态（2026-11-29）**：已修复。aside 底部主按钮仅在 `isDesktop`（≥1280px）渲染；窄屏只保留固定底栏，读屏不会读到两个同名按钮。
 
 ### L7 · 已发布模板库的封面来自草稿字段（published/draft 混合，仅展示）
 

@@ -618,3 +618,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.68 第六十四批 Low 状态（2026-11-29）
 
 - 模板规格前端 L5：**done**。新建容器名把回退名纳入占用，空名容器不再与新建重名。
+
+### 8.69 第六十五批 Low 状态（2026-11-29）
+
+- 模板库前端 L3：**done**。引用形状与 `isOptionalSlot` 收口到 `specDraft`，`slotIndexRefs` 只做委托。
+- 模板库前端 L6：**done**。aside 主按钮只在桌面渲染，窄屏仅固定底栏，消除双主 CTA。

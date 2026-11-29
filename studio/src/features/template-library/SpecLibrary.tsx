@@ -1281,6 +1281,9 @@ export function SpecLibrary() {
               )}
             </div>
 
+            {/* 窄屏由底部操作条负责同一个动作：两份主按钮会同时出现，
+                读屏也会读到两个同名按钮。 */}
+            {isDesktop && (
             <div className="flex shrink-0 flex-col gap-2 border-t border-line-soft bg-gradient-to-b from-panel to-panel-soft px-4 py-3">
               {error && <p className="text-meta text-danger">{error}</p>}
               {note && (
@@ -1322,6 +1325,7 @@ export function SpecLibrary() {
                       : '生成视频'}
               </Button>
             </div>
+            )}
           </>
         ) : (
           <p className="px-4 py-8 text-center text-xs text-ink-mute">左侧选一个模板。</p>

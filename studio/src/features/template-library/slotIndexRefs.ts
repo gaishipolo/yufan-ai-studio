@@ -1,6 +1,5 @@
 import type {SpecSlotOut} from '@/shared/api/schema';
-import {toSlotTokens} from '@/features/template-specs/specDraft';
-import {slotRefPattern} from '@/shared/lib/promptTokens';
+import {slotRefModes as sharedSlotRefModes} from '@/features/template-specs/specDraft';
 
 /**
  * 「均衡」档下哪些槽位**不能**被让给模型。
@@ -34,16 +33,8 @@ export function slotRefModes(
   prompt: string,
   slots: SpecSlotOut[] = [],
 ): Record<string, Set<string>> {
-  const modes: Record<string, Set<string>> = {};
-  /* 作者写的是 `{{Mixed N}}`（按槽位顺序编号），这里按 key 解析 ——
-     编号会随槽位增删而变，key 不会。 */
-  for (const match of toSlotTokens(prompt, slots).matchAll(slotRefPattern())) {
-    const key = match[1];
-    const modifier = match[2] ?? '';
-    if (!modes[key]) modes[key] = new Set<string>();
-    modes[key].add(modifier);
-  }
-  return modes;
+  // 形状分析只留一份（`specDraft.ts`）：两边各写一次就会「界面说能改、后端 400」。
+  return sharedSlotRefModes(prompt, slots);
 }
 
 /**
