@@ -256,6 +256,12 @@ class ExportService:
             reclaimed += 1
 
         if reclaimed or failed:
+            await self._audit(
+                "export.reclaim",
+                actor_id=None,
+                target_type="export",
+                detail={"reclaimed": reclaimed, "failed": failed},
+            )
             await self.session.commit()
         return {"scanned": len(rows), "reclaimed": reclaimed, "failed": failed}
 

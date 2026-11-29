@@ -154,6 +154,7 @@
 - 触发与后果：按 `usage/permissions.py:8-10` 的设计意图"管理视角"给运维只勾 `usage:read:all` 时，`/usage/overview` 仍 403——权限点文案说的能力拿不到，且报错是"缺少 usage:read"，配置界面看不出该勾两个。
 - 最小修复属主：`modules/usage/permissions.py` + `router.py`——声明 `READ_ALL` 蕴含 `READ`（或依赖改 `require_any`）。
 - 验证：造只有 `usage:read:all` 的用户，断言 200 且 `scope=all` 生效。
+- **状态（2026-11-29）**：已修复。看板依赖改为 `require(usage:read, usage:read:all, mode=any)`；回归覆盖只授 all 的账号。
 
 ## 4. 健壮性检查表
 

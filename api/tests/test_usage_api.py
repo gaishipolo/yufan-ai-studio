@@ -603,3 +603,13 @@ def test_oversized_range_is_flagged_as_clamped(client: TestClient, api: str) -> 
         f"{api}/usage/overview", headers=headers, params=_range()
     ).json()["data"]
     assert normal["summary"]["clamped"] is False
+
+
+def test_read_all_implies_access_to_the_dashboard(client: TestClient, api: str) -> None:
+    """只授 `usage:read:all` 的运维也能进看板（scope=all 生效）。"""
+    _, headers = _make_user(client, ["usage:read:all"])
+    resp = client.get(
+        f"{api}/usage/overview", headers=headers, params={**_range(), "scope": "all"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["summary"]["scope"] == "all"

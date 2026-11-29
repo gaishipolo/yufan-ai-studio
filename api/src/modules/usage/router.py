@@ -33,7 +33,9 @@ router = APIRouter(prefix="/usage", tags=["用量看板"])
 
 
 def get_usage_service(
-    actor: Annotated[CurrentUser, Depends(require("usage:read"))],
+    actor: Annotated[
+        CurrentUser, Depends(require("usage:read", "usage:read:all", mode="any"))
+    ],
 ) -> UsageService:
     """看板的鉴权入口。
 

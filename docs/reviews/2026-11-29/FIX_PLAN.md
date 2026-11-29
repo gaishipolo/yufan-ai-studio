@@ -440,3 +440,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.39 第三十五批 Low 状态（2026-11-29）
 
 - 生成 L3：**done**。终态计数进 `/metrics`，轮询每跳诊断日志降为 debug。
+
+### 8.40 第三十六批 Low 状态（2026-11-29）
+
+- 用量 L8：**done**。`usage:read:all` 可直接进看板。
+- 导出 L6：**done（审计）**。回收任务写 `export.reclaim` 计数审计。
