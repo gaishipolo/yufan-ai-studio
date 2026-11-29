@@ -436,3 +436,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.38 第三十四批 Medium 状态（2026-11-29）
 
 - 模板规格基座 M6：**done（后端）**。引用字母表由 `rules` 单点导出，`compile` 派生；前端对齐留待契约生成。
+
+### 8.39 第三十五批 Low 状态（2026-11-29）
+
+- 生成 L3：**done**。终态计数进 `/metrics`，轮询每跳诊断日志降为 debug。

@@ -109,6 +109,7 @@
 - 触发与后果：单任务最多 ~900 跳 × 3 行 ≈ 2700 行日志；而「提交失败率 / 结果未知数 / 终态分布」只能靠日志统计，无法告警。
 - 最小修复属主：`generation.runner`——加 `generation_settled_total{kind,status,reason}` 等计数器，轮询诊断日志降到 debug 或按 10 跳采样。
 - 验证：`/metrics` 出现新序列；压测日志行数下降。
+- **状态（2026-11-29）**：已修复。新增 `generation_settled_total{kind,outcome}`；每跳的「发起/结果/写库/排下一跳」诊断日志降为 debug。
 
 ### L4 时间字段缺失时永不超时，完全依赖 store 自觉
 

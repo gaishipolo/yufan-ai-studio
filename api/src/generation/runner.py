@@ -34,6 +34,7 @@ from core.config import settings
 from core.events import get_event_bus
 from core.exceptions import AppError, RateLimited
 from core.logging import get_logger
+from core.metrics import METRICS
 from core.ports.accounts import account_is_active
 from core.ports.library_ingest import get_library_ingest, has_library_ingest
 from core.ports.library_lookup import get_library_lookup, has_library_lookup
@@ -112,6 +113,13 @@ def _provider_for(pipeline: GenerationPipeline, model: str) -> ModelProvider:
 SUBMIT_UNKNOWN_MESSAGE = (
     "提交结果未知：请求已发出但未确认供应商是否受理，为避免重复计费未自动重试，"
     "请核对后手动重试"
+)
+
+#: 终态计数：资金链路的提交失败率 / 结果未知数只能靠日志统计时无法告警。
+SETTLED = METRICS.counter(
+    "generation_settled_total",
+    "生成终态数量",
+    ("kind", "outcome"),
 )
 
 OWNER_DISABLED_MESSAGE = "发起人账号已停用，任务未提交（避免继续产生费用）"
@@ -692,7 +700,7 @@ class GenerationRunner:
                         # 诊断：确认这一跳真的问了供应商，用的是哪个任务号/模型。
                         # 之前「polls 一直涨但状态不动」时，日志里没有任何轮询痕迹，
                         # 分不清是没走到这里、还是走了但结果被判成 RUNNING。
-                        logger.info(
+                        logger.debug(
                             "轮询发起 kind=%s id=%s polls=%d provider=%s ext=%s model=%s",
                             kind,
                             record_id,
@@ -737,7 +745,7 @@ class GenerationRunner:
                     else:
                         state = result.state
                         # 诊断：这一跳拿到的状态是排下一跳还是写终态，全靠它分辨。
-                        logger.info(
+                        logger.debug(
                             "轮询结果 kind=%s id=%s polls=%d state=%s progress=%s has_url=%s",
                             kind,
                             record_id,
@@ -892,7 +900,7 @@ class GenerationRunner:
             next_polls = polls if queued_wait else polls + 1
             # 诊断：每条「没写终态」的轮询都会排下一跳。连同上面的「轮询结果」
             # 一起看，就能判断是供应商一直回 RUNNING、还是异常退避在空转。
-            logger.info(
+            logger.debug(
                 "轮询排下一跳 kind=%s id=%s polls=%d -> %d delay=%.1fs queued=%s",
                 kind,
                 record_id,
@@ -1153,6 +1161,7 @@ class GenerationRunner:
         await record_event(
             session, EVT_GENERATION_FINALIZE, kind=kind, record_id=record_id
         )
+        SETTLED.inc(kind=kind, outcome="succeeded")
         return True
 
     async def _settle_failed(
@@ -1177,6 +1186,7 @@ class GenerationRunner:
             owner_id=owner_id,
             error=message,
         )
+        SETTLED.inc(kind=kind, outcome="failed")
         return True
 
     async def finalize(self, kind: str, record_id: str) -> None:
