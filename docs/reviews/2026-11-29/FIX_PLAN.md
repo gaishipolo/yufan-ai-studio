@@ -545,3 +545,10 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - LLM L2：**done**。保存回执按 `effective()` 报生效密钥与 source（env 优先生效）。
 - LLM L4：**done**。`/test` 新增 `ProviderTestOut` 并重导契约；前端改用生成类型。
 - LLM L6：**done**。timeout 上限 600s；`/test` 加 30s 总预算。
+
+### 8.60 第五十六批 Low 状态（2026-11-29）
+
+- 模板核 L1：**done**。补多值槽位连续编号用例（hero 2 张占 2/3，detail 从 4 起）。
+- 模板核 L2：**done**。`ordered_slots` 统一导出，五处内联排序与 DB 排序全部收口。
+- 模板核 L5：**done**。翻译空串回退原文、缺失引用报错带编号、边长声明反转抛 ValueError。
+- 任务 L6：**done**。去字幕地址签名失败只留空地址，不再 500。

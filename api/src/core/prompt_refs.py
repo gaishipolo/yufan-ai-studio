@@ -60,7 +60,8 @@ def translate_or_original(
     if translate is None:
         return prompt
     converted = translate(prompt, entries)
-    return prompt if converted is None else converted
+    # 空串按「没翻出来」处理：驱动返回 "" 会让整段提示词悄悄变空，出片却没有报错。
+    return converted if converted else prompt
 
 
 def translate_prompt_with(
@@ -93,7 +94,7 @@ def translate_prompt_with(
     def replace(match: re.Match[str]) -> str:
         token = f"Mixed {int(match[1])}"
         if token not in references:
-            raise BadRequest("提示词引用了不存在的 Mixed 素材")
+            raise BadRequest(f"提示词引用了不存在的 Mixed 素材：{match.group(0)}")
         return references[token]
 
     return _REFERENCE.sub(replace, prompt)

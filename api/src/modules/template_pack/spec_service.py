@@ -39,6 +39,7 @@ from core.template_spec import (
     TemplateSpec,
     compile_spec,
     normalize_refs,
+    ordered_slots,
     prompt_limit_for_capability,
 )
 from db.base import utcnow
@@ -1021,7 +1022,7 @@ def _compile_out(
     fills: Mapping[str, FilledSlot],
 ) -> SpecCompileOut:
     slots: list[CompiledSlotOut] = []
-    for slot in sorted(spec.slots, key=lambda item: item.position):
+    for slot in ordered_slots(spec):
         tokens = compiled.slot_tokens.get(slot.key, ())
         if not tokens:
             continue

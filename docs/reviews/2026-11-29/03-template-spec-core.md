@@ -147,6 +147,7 @@
 - 后果：注释承诺的「多值仍正确」没有一条绿用例；`counter` 位移、`slot_tokens` 多元素、`{{slot:x}}` 只取 `owned[0]` 一旦被改坏，测试不会红。
 - 修复属主/验证：`test_template_spec_compile.py` 补一条 `max_count=3, min_count=1` 填 2 张的用例，断言第二个槽位拿到 `{{Mixed 4}}`；
   或删掉 `rules.py:681` 的承诺并把多值分支一并收缩（需 B3 一并决定）。
+- **状态（2026-11-29）**：已修复。补 `test_multi_value_slot_assigns_consecutive_numbers`：hero 填 2 张占 2/3，detail 从 4 起，`reference_ids` 顺序与之对应。
 
 ### L2 · 槽位顺序写了 6 遍，其中一处键不同
 
@@ -156,6 +157,7 @@
   6 处里只会改到 1 处，编号与作者所见顺序分叉。
 - 修复属主/验证：`compile.py:62`、`randomness.py:186`、`spec_gate.py:632`、`rewrite_debug.py:92`、`spec_service.py:940` 改调 `ordered_slots`；
   加一条守卫测试（`inspect.getsource` 或直接断言 6 处调用）。
+- **状态（2026-11-29）**：已修复。`ordered_slots` 从 `core.template_spec` 导出；compile / randomness / rewrite_debug / spec_service / rules 全部改调它，DB 排序也补上 `slot_key` 收尾。
 
 ### L3 · `has_bad_placeholder` 与 `strip_valid_refs` 是同一个实现
 
@@ -181,6 +183,7 @@
 - 后果：均为低频但「失败无迹可循」型：提示词悄悄变空、编号定位不到、声明错误断言成素材错误。
 - 修复属主/验证：`prompt_refs.py` 报错带 `match[1]`、把 `not converted` 与 `is None` 一起判空；`reference_limits.py` 开头断言
   `min_side <= max_side`（`ValueError`，属配置错误不是用户错误）。补 `test_library_reference_limits.py` 一例。
+- **状态（2026-11-29）**：已修复。翻译返回空串回退原文；缺失引用报错带 `{{Mixed N}}`；边长声明反转抛 `ValueError`。三条回归用例已加。
 
 ## 4. 健壮性检查表
 

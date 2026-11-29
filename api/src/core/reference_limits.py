@@ -32,6 +32,9 @@ def check_side_lengths(
     `input image side length must be between 256 and 5760 pixels` ——
     一张 6000x6000 的图总像素早就超了，但上游说的仍然是边长。
     """
+    if min_side > max_side:
+        # 声明写反时任何图片都会被拒，而文案还自相矛盾；这是配置错，不是素材错。
+        raise ValueError(f"参考图边长声明错误：min_side={min_side} > max_side={max_side}")
     if width < min_side or width > max_side or height < min_side or height > max_side:
         subject = f"参考图「{label}」" if label else "参考图"
         raise BadRequest(

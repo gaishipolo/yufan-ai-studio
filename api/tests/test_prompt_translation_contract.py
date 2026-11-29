@@ -60,3 +60,19 @@ def test_protocol_matches_a_driver_with_the_method() -> None:
 
     assert isinstance(WithTranslation(), PromptTranslation)
     assert not isinstance(WithoutTranslation(), PromptTranslation)
+
+
+def test_empty_translation_keeps_original() -> None:
+    """驱动返回空串不能把整段提示词变空：按「没翻出来」回退原文。"""
+    assert translate_or_original("参照 {{Mixed 1}}", ENTRIES, lambda p, e: "") == (
+        "参照 {{Mixed 1}}"
+    )
+
+
+def test_missing_reference_error_names_the_token() -> None:
+    import pytest
+
+    from core.exceptions import BadRequest
+
+    with pytest.raises(BadRequest, match=r"Mixed 9"):
+        translate_prompt("参考 {{Mixed 9}}", ENTRIES)

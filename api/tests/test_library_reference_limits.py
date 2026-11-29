@@ -328,3 +328,15 @@ def test_生图侧的粗筛不能直接当结论(client: TestClient) -> None:
 
     assert "asset-1" not in found, found
     assert "prefix-asset-1-suffix" in found, found
+
+
+def test_reversed_side_declaration_is_a_config_error() -> None:
+    """声明写反（min>max）是配置错误，不能表现成「素材尺寸不合适」。"""
+    import pytest
+
+    from core.reference_limits import check_side_lengths
+
+    with pytest.raises(ValueError, match="声明错误"):
+        check_side_lengths(
+            label="图", width=500, height=500, min_side=800, max_side=256
+        )

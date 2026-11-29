@@ -137,6 +137,7 @@
 - 触发与后果：存储驱动初始化异常时，任务列表与详情会因为"去字幕版地址签不出来"整页 500，而封面地址同样算不出来时却只是显示占位图——同一份数据两种可用性。
 - 最小修复属主：`modules/task/service.py::subtitle_variants` 包一层 try，失败时 `output_url=None`。
 - 验证：monkeypatch `_storage` 抛错，断言列表/详情仍 200 且 `subtitleErase.outputUrl` 为 null。
+- **状态（2026-11-29）**：已修复。`subtitle_variants` 的地址转换失败按空地址处理并 `logger.exception`；回归用例 monkeypatch `artifact_urls` 抛错后调用 `present`，断言不抛且 `outputUrl` 为 None。
 
 ### L7 参考素材的引用检查是全表 LIKE 粗筛，随表增长线性劣化
 

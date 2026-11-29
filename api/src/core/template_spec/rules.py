@@ -670,7 +670,7 @@ def _validate_groups(spec: TemplateSpec) -> None:
 
     其它约束（成员必须来自包、只能是图片/视频）在 `_validate_slot` 里逐条判。
     """
-    ordered = sorted(spec.slots, key=lambda item: (item.position, item.key))
+    ordered = ordered_slots(spec)
     runs: dict[str, list[int]] = {}
     for index, slot in enumerate(ordered):
         if not slot.group:

@@ -13,6 +13,7 @@ from core.template_spec import (
     FilledSlot,
     TemplateSpec,
     compile_spec,
+    ordered_slots,
     prompt_limit_for_capability,
 )
 from modules.template_pack.models import TemplateSpec as SpecRow
@@ -82,7 +83,7 @@ def _preview_fills(spec: TemplateSpec) -> tuple[dict[str, FilledSlot], list[str]
     """
     fills: dict[str, FilledSlot] = {}
     synthetic: list[str] = []
-    for slot in sorted(spec.slots, key=lambda item: (item.position, item.key)):
+    for slot in ordered_slots(spec):
         label = slot.label.strip() or slot.key
         if slot.binding == "fixed":
             if not slot.asset_id:

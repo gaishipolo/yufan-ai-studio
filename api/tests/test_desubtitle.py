@@ -52,6 +52,25 @@ async def test_create_is_idempotent_and_preserves_source(setup_task):
     dispatch.assert_awaited_once()
 
 
+async def test_subtitle_variant_signing_failure_keeps_detail_available(
+    setup_task, monkeypatch
+):
+    """去字幕地址签不出来时，详情仍要 200：只让这一格 outputUrl 为空。"""
+    service, parent, actor, _ = setup_task
+    child = await service.create_desubtitle(parent.id, actor)
+    child.status = "completed"
+    child.output_url = "videos/child.mp4"
+    await service.session.commit()
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("storage init failed")
+
+    monkeypatch.setattr("modules.task.service.artifact_urls", boom)
+    out = await service.present(parent, actor)
+    assert out.subtitle_erase is not None
+    assert out.subtitle_erase.output_url is None
+
+
 async def test_concurrent_create_recovers_unique_conflict_during_flush(setup_task, monkeypatch):
     service, parent, actor, dispatch = setup_task
     parent_id = parent.id

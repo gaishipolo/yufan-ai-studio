@@ -37,6 +37,7 @@ from core.template_spec.rules import (
     MODIFIER_PATTERN,
     SLOT_KEY_PATTERN,
     normalize_refs,
+    ordered_slots,
     validate_spec,
 )
 
@@ -67,7 +68,7 @@ def compile_spec(
     # 就会原样进供应商请求）。
     spec = normalize_refs(spec)
     validate_spec(spec)
-    ordered = sorted(spec.slots, key=lambda slot: (slot.position, slot.key))
+    ordered = ordered_slots(spec)
     by_key = {slot.key: slot for slot in ordered}
 
     unknown = set(fills) - set(by_key)

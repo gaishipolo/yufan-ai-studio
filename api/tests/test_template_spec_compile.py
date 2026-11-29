@@ -640,3 +640,26 @@ def test_allowed_models_reject_whitespace_and_uppercase() -> None:
     for bad in ("a b", "Model-1", "ok\nid"):
         with pytest.raises(BadRequest, match="不合法"):
             validate_spec(replace(spec, allowed_models=(bad,)))
+
+
+def test_multi_value_slot_assigns_consecutive_numbers() -> None:
+    """多值槽位按顺序占号，后面的槽位从下一个号继续（注释承诺的「多值仍正确」）。"""
+    spec = _spec(
+        _source(),
+        _user("hero", 1, min_count=1, max_count=3),
+        _user("detail", 2, min_count=1, max_count=1),
+        editable="{{slot:source}} {{slot:hero}} {{slot:detail}}",
+    )
+    compiled = compile_spec(
+        spec,
+        _fills(
+            source=(VIDEO,),
+            hero=(HERO, DETAIL_1),
+            detail=(DETAIL_2,),
+        ),
+    )
+    assert compiled.slot_tokens["hero"] == ("{{Mixed 2}}", "{{Mixed 3}}")
+    assert compiled.slot_tokens["detail"] == ("{{Mixed 4}}",)
+    assert compiled.reference_ids == (
+        "v-src", "i-hero", "i-d1", "i-d2",
+    )

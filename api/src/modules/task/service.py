@@ -893,10 +893,15 @@ class TaskService:
                 VideoTask.variant == "subtitle_erased",
             )
         )).all()
-        urls = await artifact_urls([
-            item.output_url if item.status == TaskStatus.COMPLETED.value else None
-            for item in variants
-        ])
+        try:
+            urls = await artifact_urls([
+                item.output_url if item.status == TaskStatus.COMPLETED.value else None
+                for item in variants
+            ])
+        except Exception:  # noqa: BLE001
+            # 与封面同口径：去字幕地址签不出来只让这一格空着，不能让列表/详情 500。
+            logger.exception("去字幕成片地址转换失败 count=%d", len(variants))
+            urls = [""] * len(variants)
         return {
             item.derived_from_task_id: TaskVariantOut(
                 id=item.id, status=TaskStatus(item.status), progress=item.progress,

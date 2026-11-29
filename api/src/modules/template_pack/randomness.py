@@ -42,6 +42,7 @@ from core.template_spec import (
     TemplateSpec,
     is_always_filled,
     normalize_text_refs,
+    ordered_slots,
     slot_ref_modes,
     slot_refs,
 )
@@ -143,7 +144,8 @@ def _normalized_for_rewrite(spec: TemplateSpec) -> TemplateSpec:
 
 
 def _ordered_slots(spec: TemplateSpec) -> tuple[InputSlot, ...]:
-    return tuple(sorted(spec.slots, key=lambda slot: (slot.position, slot.key)))
+    # 顺序口径只留一份：`position` 相同时按 key，与编译编号一致。
+    return ordered_slots(spec)
 
 
 def _ref_tokens(text: str) -> tuple[str, ...]:
