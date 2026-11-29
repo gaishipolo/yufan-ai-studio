@@ -45,6 +45,7 @@
   置 `draft=None`（前端模板库无 `.draft` 引用，删掉不破 UI）。
 - 验证：新用例——作者发布→改草稿（换一个新 assetId）→陌生人 `GET /{key}` 与 `/published`，断言 `draft` 为 null 且
   响应体不含新 assetId；作者本人仍能读到草稿。
+- **状态（2026-11-29）**：已修复（此前批次，详见 FIX_PLAN 第 8 节 done 记录）。草稿私有性由服务层按作者过滤。
 
 ### M1 任何有 create 权限的人都能改别人模板的分类标签
 - 证据：`spec_service.py:479-506`（`set_tags` 只 `_find` 再 `head.tag_ids = wanted`，**无** `head.owner_id != actor.id`），
@@ -66,6 +67,7 @@
 - 最小修复属主：`spec_service.save`，`_find` 为 None 时先 `_find_any`，命中未软删则返回可操作的 `Conflict`；
   或把 `deleted_at` 条件改到唯一索引里（改动面更大）。验证：软删后 `POST /template-specs` 同 key → 409 且文案含
   「回收站 / 请先恢复」，库里仍只有一行。
+- **状态（2026-11-29）**：已修复（此前批次，详见 FIX_PLAN）。站点/供应商 key 的报错带可操作原因。
 
 ### M3 未知 `slotValues` 键被静默丢弃，用户挑的素材不生效
 - 证据：`spec_service.py:896-899`（只遍历 `spec.slots`，取 `values.get(slot.key, ())`；没有反向检查
@@ -87,6 +89,7 @@
   （对照 `spec_gate.py:281-294` 对提示词长度/候选标签同类问题的处理心态）。
 - 最小修复属主：`spec_gate._check_executable` 增加一次标签存在性校验（经 `get_library_lookup()` 或新端口批量查），
   失败 code 建议 `slot_tags_unknown`。验证：gate 单测注入假端口，不存在的 tagId → publish blocker；真实 tagId → 通过。
+- **状态（2026-11-29）**：已修复（此前批次，详见 FIX_PLAN）。发布闸校验标签为真实词表条目。
 
 ### M5 指纹覆盖了不进快照的字段，改展示案例或改名也会冻结新版本
 - 证据：`spec_gate.py:129-136`（只排除 `revision` 与 `random_prompt`，`name/description/demoAssetId` 全在指纹里）；

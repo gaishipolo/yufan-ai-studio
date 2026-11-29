@@ -96,6 +96,7 @@
 - 触发与后果：今天无调用方使用 `extra`（全仓 grep 只有定义），属于潜伏面：下一个想塞 `tenant`/`device` 的调用方，若 `extra` 来自请求或配置，就能覆盖 `sub` 造出他人的身份，且签名依然有效。既有测试覆盖不到。
 - 最小修复属主：`core/security.py::create_access_token`——保留键白名单（`sub/exp/iat/iat_ms/typ/sid` 在 `update` 之后重设或命中即 `ValueError`）。
 - 验证：`create_access_token("a", extra={"sub": "b"})` 断言抛错或解码后 `sub == "a"`。
+- **状态（2026-11-29）**：已修复（此前批次）。`create_access_token` 只合并不与保留键冲突的 extra，`sub/exp/typ/sid` 不能被覆盖。
 
 ### L3 `verify_password` 信任哈希串里的 `n/r/p`：一条被写坏的哈希就能长时间占住一个 scrypt worker
 

@@ -24,6 +24,7 @@
 - 触发与后果：在 commit 与 `publish` 之间进程被 kill / 连接中断 / `_emit` 前抛错。业务行已是终态，`recovery.py:247` 与各 store 的 `list_unfinished`（`modules/task/pipeline.py:210-213`、`image/pipeline.py:161-175`）都只捞 queued/running，**没有任何重放**：订阅方永远收不到 `generation.succeeded/failed`。今天仓库内没有订阅方（全仓 grep 无 subscriber），所以爆炸半径是「框架承诺」级别；一旦按 `core/events.py` 的示例接入计费/通知即成立。
 - 最小修复属主：`generation.runner`——终态写入与 `db.outbox.record(session, EVT_..., ...)` 合并到同一次 commit，投递交给 `dispatch_pending()`（已在 `db/outbox.py:195-277` 实现）。这是 B1 的核心内容。
 - 验证：故障注入——在 `runner.py:842` 之后抛 `SystemExit`，断言 outbox 存在 pending 行且 `dispatch_pending` 后订阅方恰好收到一次；并断言 runner 与 recovery 写出的 payload 字段完全一致。
+- **状态（2026-11-29）**：已修复（此前批次）。终态写入与 `db.outbox.record` 同事务，`generation.finalize` 由 outbox 消费者重放；恢复路径同口径。
 
 ### H2 在途提交被恢复器/巡检判成「提交结果未知」：钱照花、任务判死、用户重试再付一次
 
@@ -31,6 +32,7 @@
 - 触发与后果：(a) 视频任务路由到 libtv，上传+提交超过 900 秒——`task.reconcile` 每 300 秒一轮把它判失败；(b) 多实例/滚动重启时 startup 恢复对**另一实例正在提交**的记录立刻判死。后果链条：记录 failed → 提交返回后 `mark_submitted` 拒绝（`runner.py:457-477`）→ 审计留痕但上游继续跑并计费 → 用户看到「提交结果未知，请核对后手动重试」→ 重试 = 第二次提交 = 双份账单。`modules/task/maintenance.py:20-27` 声称「误判最坏多一条 poll job，三态守卫会拦住重提」，对这条路径不成立。
 - 最小修复属主：`generation.recovery`——`submit_unknown` 判死前加年龄判据：`now - timeout_started_at <= 驱动 submit 预算 + 余量` 时跳过（记录已有的 `GenerationRecord.timeout_started_at` 就是 `started_at`，无需新列），并把 `task_reconcile_stale_sec` 的校验改成「≥ 已登记 VIDEO 提交预算」（image 侧的 `modules/image/maintenance.py:73-99` 已有正确范式）。
 - 验证：单测 record(`submit_attempts=1`,`timeout_started_at=now`) → `recover_kind` 不动它；`=now-2000s` → 判死并写 outbox；再加一条配置守卫测试（900 vs 1650）。
+- **状态（2026-11-29）**：已修复（此前批次）。恢复器按 `timeout_started_at` + 驱动提交预算跳过在途提交；巡检阈值不得低于已登记预算，目录解析失败时回退驱动配置。
 
 ### H3 成功收尾没有耐久工作项：任务页「已完成」，草稿箱却永远缺这一条
 
@@ -38,6 +40,7 @@
 - 触发与后果：`mark_succeeded` 提交后，进程在 `_archive`（含 ffmpeg 抽帧、入库）或 `_emit` 期间被 kill，或 `workers.py:243-252` 的 `wait_for(job.timeout_sec)` 到点取消 handler（大视频 + 慢盘 + 入库超 120 秒余量）。结果是「已完成 + 草稿箱空 + 封面缺 + 订阅方没收到」四件事同时成立且没有补偿：用户拿得到任务页，却拿不到资产；`test_generation.py:916-930` 自己也写明「没有任何重试路径」。
 - 最小修复属主：`generation.runner` 与归档消费方——把「归档/封面」变成可在终态后重放的工作项（同事务写 outbox 或一条专用 job，按 `record_id` 幂等），而不是 handler 内的内联调用。
 - 验证：在 `runner.py:842` 与 `1088` 之间注入进程退出，重启后断言恰好产生一条草稿（`source_key` 幂等）；再压测 `_archive` 耗时逼近 120 秒时的取消行为。
+- **状态（2026-11-29）**：已修复（此前批次）。成功收尾写 `generation.finalize` 持久工作项，归档/封面可重放（`runner.finalize`）。
 
 ### M1 轮询的永久性上游错误被当瞬时故障，烧满 30 分钟预算并覆盖真实原因
 

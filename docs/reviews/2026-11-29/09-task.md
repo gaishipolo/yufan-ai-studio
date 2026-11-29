@@ -71,6 +71,7 @@
 - 触发与后果：供应商（LibTV 免费队列名额耗尽、账号被限）持续返回排队态时，墙钟被每跳刷新、`polls` 也永远不涨 → `_timed_out` 与 `max_polls` 两条判据都失效。后果不是"多跑一跳"：该任务永久占用用户的一个在途名额（`repository.py:104-116`），累计到 `task_max_in_flight_per_user=5`（`core/config.py:253`）后用户**再也建不了新任务**，而页面上永远显示"排队中"。
 - 最小修复属主：`modules/task/pipeline.py::extend_deadline`——顺延要带硬上限（`started_at = min(now, created_at + N)`），或把累计排队时长写回记录让 runner 判上限；`generation` 侧需要能读到这个上限（现有 `DeadlineExtendable` 协议返回 bool，可改为由 store 自己拒绝超限的顺延）。
 - 验证：单测连续 10 次 `queued` 结果 + `extend_deadline`，断言超过硬上限后 `_timed_out` 为真；并断言 `polls` 在排队态也能被计入上限折算。
+- **状态（2026-11-29）**：已修复（补记）。`runner._extend_deadline` 按建单时间卡 `generation_max_wall_clock_sec`，超过即不再顺延。
 
 ### M5 `template_key` 由客户端任意填写，模板使用次数可被刷、可伪造来源
 

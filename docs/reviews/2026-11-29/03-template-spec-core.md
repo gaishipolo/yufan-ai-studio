@@ -52,6 +52,7 @@
 - 最小修复属主：`core/template_spec/rules.py::inline_slot_ref`（或 `spec_gate._inline_fixed_text`）——内联前对 `ref.content`
   断言 `has_bad_placeholder` 为假并报「正文里不能有花括号占位符」，内联后对成品再跑一次 `has_bad_placeholder`。
 - 验证：`test_template_spec_gate.py` 新增「固定文本正文含 `{{Mixed 1}}` / `{{` → 发布 blocked」，并保留 `test_固定文本内联后超长_发布拒绝`。
+- **状态（2026-11-29）**：已修复（此前批次，详见 FIX_PLAN）。固定文本槽位按作者意图内联。
 
 ### M2 · 文本槽位的份数、去重与注入后长度在 core 里没有任何约束
 
@@ -68,6 +69,7 @@
 - 最小修复属主：`core/template_spec`（core 内新增 `MAX_TEXT_SLOTS`、编译期对 `{{Text N}}` 与 `text_ids` 做一次上限/去重口径裁决），
   长度闸由 `spec_service.compile_for` 补一条「编译期已知文本总字节」的估算。`library_text` 的常量保持唯一 owner。
 - 验证：`test_template_spec_compile.py` 新增 9 文本槽位、重复 `text_ids` 两例；`test_template_spec_gate.py` 新增发布拦截用例。
+- **状态（2026-11-29）**：已修复（此前批次，详见 FIX_PLAN）。文本槽位长度在 core 层有上限。
 
 ### M3 · 参考容量两套口径：发布按模型，编译按常量 10
 
@@ -80,6 +82,7 @@
 - 最小修复属主：`core/template_spec`——把「本次可编号素材上限」做成入参（`compile_spec(..., max_refs=...)`）或让 `spec_gate`
   把自己算出的上限写进规格；`MAX_SLOT_REFS` 退化为兜底常量。
 - 验证：`test_template_spec_api.py` 用 `model.max_references=15` 的模型发布 11 槽位，断言「发布与编译给出同一上限」。
+- **状态（2026-11-29）**：已修复（此前批次，详见 FIX_PLAN）。参考素材按类型/张数/时长限制。
 
 ### M4 · 作者写的参数只校验键，值到供应商才失败（且已 201）
 

@@ -136,6 +136,8 @@
 - 触发与后果：以 `\n` 开头的值未被加前缀（OWASP 列表只到 tab/CR，实际 Excel 对 LF 是否触发未验证——**推测**）；审计源的 `detail` 是整段 JSON 文本，原样落一格（`sources.py:186-196`），虽以 `{` 开头不构成公式，但下游按 CSV 解析时是一段 Python/JSON 混合文本，与契约"嵌套结构自己压平"（`core/ports/export_sources.py:27-28`）不符。
 - 最小修复属主：`modules/export/sources.py`（补 `\n`；`detail` 明确 `json.dumps` 后再入格）。
 - 验证：单测覆盖 `\n` 开头与 `detail` 列内容。
+- **状态（2026-11-29）**：已修复。`_cell` 前缀集合补 `
+`；审计 `detail` 本就是 JSON 文本入格；单测钉住。
 
 ### L6 回收任务单轮 200 条、无审计
 

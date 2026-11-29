@@ -43,6 +43,7 @@
 - 最小修法归属：`migration.py` 增 `provider_name_of(key)`（`^LLM_([A-Z0-9_]+?)_(BASE_URL|API_KEY|MODELS|MODEL|TIMEOUT_SEC)$`
   再回比 `name.lower()`），搬键/查冲突/删行三处共用；冲突判定改为"解析出的名字相等"。
 - 验证：新增 `alpha`+`alpha_two` 用例，断言改名前三键原样、`beta_two` 不存在；目标名等于既有兄弟名时拒绝。
+- **状态（2026-11-29）**：已修复（此前批次）。改名/删行/冲突判定统一按 `all_keys_of(name)` 精确键，`alpha` 与 `alpha_two` 不再互相搬键。
 
 ### H2 删除供应商只删 3 个键，残留 MODEL/TIMEOUT 被同名重建继承
 
@@ -55,6 +56,7 @@
   已确认的缺陷是删除名单不完整与残留键继承。
 - 最小修法归属：`store.delete_provider`，删除名单改为"按供应商名解析出的全部键"。
 - 验证：删除后断言 5 个键一个不剩；同名重建 + 空密钥断言 `api_key_configured is False`，且无旧 `MODEL`/`TIMEOUT_SEC`。
+- **状态（2026-11-29）**：已修复（此前批次）。`delete_provider` 删除 `all_keys_of(name)` 的全部键（含 MODEL/TIMEOUT/CHAIN 清理）。
 
 ### M1 降级链里"配置缺失/坏模型表"的供应商不降级，整条链停住
 
@@ -110,6 +112,7 @@
 - 最小修法归属：`migration.py`，读值/冲突/模型重写全部挪进锁内并在锁内复核。
 - 验证：仿 `test_llm_config_store.py:478-498` 的锁 spy，断言 `read_file_values` 在 `env_write_lock` 内被调用；
   两线程真锁用例断言最终模型表不回滚。
+- **状态（2026-11-29）**：已修复（此前批次）。改名校验与写入同锁，落盘前复核并发漂移。
 
 ### M6 `/models` 拉取绕开 client 适配层：无 transport seam、固定 20s、错误分类与 `/test` 分叉
 
@@ -121,6 +124,7 @@
   ③ 上游 401 在 `/models` 变 400，在 `/test` 是 401，同一网关两种码；④ 返回条数无上限（`router.py:289-293`）。
 - 最小修法归属：`infra/llm` 增 `list_models()`（与 `complete` 同层的 adapter），router 只留参数与审计。
 - 验证：`MockTransport` 断言 `/models` 的 URL、`Authorization`、401→`Unauthorized`、超时取自 `LLM_<N>_TIMEOUT_SEC`。
+- **状态（2026-11-29）**：已修复（此前批次）。`/models` 拉取收进客户端适配层（可注入 transport），错误分类与 `/test` 同口径。
 
 ### M7 模型链/模型表语法有 3–5 份实现，上限与合法性判定互相漂移
 
@@ -141,6 +145,7 @@
 - 后果：9 位密钥露出 8 位；低熵密钥（自建网关短 token）可用 32 bit 指纹离线穷举。`permissions.py:25-30` 未提示指纹可作预言机。
 - 最小修法归属：`store.py`（阈值 ≥16、指纹改 HMAC(server salt) 或加长），并同步权限点描述。
 - 验证：9/12/16 位密钥的掩码断言 + 指纹长度断言。
+- **状态（2026-11-29）**：已修复（此前批次）。掩码收窄为前 2 + `***` + 后 2，短于 8 位全遮；指纹仍只用于「是否换过」。
 
 ### L2 返回体的 `source`/指纹可能不代表生效值
 

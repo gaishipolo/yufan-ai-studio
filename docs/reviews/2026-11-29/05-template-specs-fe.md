@@ -32,6 +32,7 @@
 - 最小修复属主：`RichPromptEditor.tsx`。把 mention 统一到 value 坐标系（用 `value` 与 value 坐标的 caret 计算 mention，或把 DOM 偏移换算成 value 偏移再传 `detectMention`）；`mention.ts` 不动。
 - 验证：组件测试「框选设默认描述 → 段后输入 @ → 选候选」断言 `value` 完整且 `⟦e:…⟧` 仍在；再补一条「两个锚点之后 @」防单点修复。
 - **Wave 2 复现结论（2026-11-29）**：未复现。`serialize()` 对锚点段会包回 `⟦e:…⟧` / `⟦/e⟧`，`caretOffset` 也计入标记长度，两者同口径；新增 PromptBox 用例「高亮段后选 @ 候选保持锚点完整」通过。保留为回归守卫，不实施坐标系重构。
+- **状态（2026-11-29）**：撤回（未复现）。`serialize` 与 `caretOffset` 同口径，PromptBox 回归已覆盖（见 FIX_PLAN W2-2）。
 
 ### H2 · 保存/发布返回后覆盖草稿，请求在途时输入的内容直接消失
 
@@ -148,6 +149,7 @@
 - 后果：界面上两个容器都叫「封装槽位1」，模板库两块标题一样；落库也是两条同名（不同 key）。
 - 最小修复属主：`specDraft.nextGroupLabel`：把回退名也纳入占用集合（用 `groupLabels` 的结果）。
 - 验证：单测（清空名 + 新建 → 名字不重复）。
+- **状态（2026-11-29）**：已修复。`nextGroupLabel(slots, groups)` 用 `groupLabels` 的全量名字（含回退名）算占用；单测「空名 g1 + 新建 → 封装槽位2」。
 
 ### L6 · 模型目录未就绪时不清洗 `userSelectable` 参数，老草稿保存 400
 
