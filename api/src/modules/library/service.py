@@ -39,7 +39,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from core.audit import record as audit
 from core.config import settings
 from core.context import CurrentUser
-from core.exceptions import AppError, BadRequest, Conflict, NotFound, StateChanged
+from core.exceptions import AppError, BadRequest, Conflict, Forbidden, NotFound, StateChanged
 from core.ports.library_references import ask_library_references, library_references_ready
 from core.response import PageParams
 from core.serving import Served
@@ -954,6 +954,14 @@ class LibraryService:
             raise BadRequest(f"这些素材不存在或无权访问：{'、'.join(missing[:5])}")
         if any(row.kind == "pack" for row in readable.values()):
             raise BadRequest("封装不能嵌套：成员只能是素材，不能再是封装")
+        # 能读 ≠ 能装：组共享 / 团队可见的素材是「别人给我用」的，不是「归我组织」。
+        # 不校验归属就能把别人的素材装包再共享到团队，放大可见范围，还会让原主人的
+        # 素材被 `packed_member_clause` 从自己的列表里隐藏。
+        not_owned = [item for item, row in readable.items() if row.owner_id != actor.id]
+        if not_owned:
+            raise Forbidden(
+                f"只能把自己拥有的素材装进封装：{'、'.join(not_owned[:5])}"
+            )
 
         # 一张图只能属于一个包。不拦的话，「6036 黑」和「6 月新品」都含同一张
         # 正面图，改一个包的成员会连带影响另一个包的取图 —— 而使用者以为
@@ -1012,12 +1020,9 @@ class LibraryService:
         )
 
     async def get_pack(self, actor: CurrentUser, pack_id: str) -> PackOut:
-        row = await self.session.scalar(
-            select(LibraryAsset).where(
-                LibraryAsset.id == pack_id, LibraryAsset.kind == "pack"
-            )
-        )
-        if row is None or row.deleted_at is not None or row.state != "active":
+        # 与列表同一可见性判据：私有包对非所有者一律 404，不能只凭 id 打开。
+        row = await access.load_visible(self.session, pack_id, actor)
+        if row.kind != "pack" or row.deleted_at is not None:
             raise NotFound("封装不存在")
         members = (await self._pack_members([row.id])).get(row.id, [])
         tags = await tag_ids_by_asset(self.session, [member.id for member in members])

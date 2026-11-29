@@ -68,6 +68,9 @@ def packed_member_clause() -> ColumnElement[bool]:
             # 只看 state：`deleted_at` 是「移入回收站的时间」，不是「彻底删除」——
             # 拿它当「还在不在」用，会把回收站里的包也一起排掉。
             pack.state == "active",
+            # 只让「同一个人自己的包」隐藏成员。跨所有者的包是历史脏数据 /
+            # 越权建包留下的：不能因此把原主人自己的素材从他的列表里抹掉。
+            pack.owner_id == LibraryAsset.owner_id,
         )
         .exists()
     )
@@ -397,7 +400,9 @@ async def readable_rows(
             allowed.update(
                 asset_id
                 for asset_id, ids in pack_map.items()
-                if any(pack_id in visible_packs for pack_id in ids)
+                if rows[asset_id].state == "active"
+                and rows[asset_id].deleted_at is None
+                and any(pack_id in visible_packs for pack_id in ids)
             )
     return {asset_id: rows[asset_id] for asset_id in allowed}
 
@@ -527,6 +532,12 @@ async def load_readable(
         return row
     pack_map = await pack_member_ids(session, [asset_id])
     pack_ids = pack_map.get(asset_id, [])
-    if pack_ids and await readable_rows(session, pack_ids, actor):
+    # 包只开「只读」这扇门，且只对**在库**的成员：草稿 / 回收站不能借包被下载。
+    if (
+        pack_ids
+        and row.state == "active"
+        and row.deleted_at is None
+        and await readable_rows(session, pack_ids, actor)
+    ):
         return row
     raise NotFound("资产不存在")

@@ -629,3 +629,47 @@ def test_pack_list_can_require_every_tag(client: TestClient) -> None:
     assert names("any") == ["一套（正+三）", "只有正面"]
     # all：必须把这几格都填得上
     assert names("all") == ["一套（正+三）"]
+
+
+def test_private_pack_detail_is_not_readable_by_id(client: TestClient) -> None:
+    """私有封装不能只凭 id 打开：与列表同一可见性判据。"""
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, LIB_RW)
+    _, stranger = make_user(client, admin, LIB_RW)
+
+    member = upload_image(client, API, owner, name="私有成员.png", color="lavender")
+    _shared(client, owner, [member["id"]])
+    pack = _pack(client, owner, "私有包", [member["id"]]).json()["data"]
+
+    denied = client.get(f"{API}/library/packs/{pack['id']}", headers=stranger)
+    assert denied.status_code == 404, denied.text
+
+    mine = client.get(f"{API}/library/packs/{pack['id']}", headers=owner)
+    assert mine.status_code == 200, mine.text
+
+
+def test_cannot_pack_assets_owned_by_someone_else(client: TestClient) -> None:
+    """别人的团队可见素材可以「用」，不能装进自己的包再放大可见范围。"""
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, LIB_RW)
+    _, stranger = make_user(client, admin, LIB_RW)
+
+    member = upload_image(client, API, owner, name="别人的素材.png", color="salmon")
+    _shared(client, owner, [member["id"]])
+
+    import asyncio
+
+    from db.session import get_session_factory
+    from modules.library.models import LibraryAsset
+
+    async def share_team() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(LibraryAsset, member["id"])
+            assert row is not None
+            row.visibility = "team"
+            await session.commit()
+
+    asyncio.run(share_team())
+    stolen = _pack(client, stranger, "偷来的包", [member["id"]])
+
+    assert stolen.status_code == 403, stolen.text

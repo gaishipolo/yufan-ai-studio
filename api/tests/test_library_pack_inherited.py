@@ -182,3 +182,25 @@ def test_revoking_pack_share_closes_the_door(
     assert not (set(member_ids) & listed)
     detail = client.get(f"{api}/library/assets/{member_ids[0]}", headers=other_h)
     assert detail.status_code == 404, detail.text
+
+
+def test_draft_member_is_not_readable_through_shared_pack(
+    client: TestClient, api: str, _pack_cleanup: list[str]
+) -> None:
+    """包只给「在库」成员开只读门：草稿不能借共享包被团队下载。"""
+    _, owner_h, _, other_h, _pack_id, member_ids = _setup(client, api, _pack_cleanup)
+
+    async def mark_draft() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(LibraryAsset, member_ids[0])
+            assert row is not None
+            row.state = "draft"
+            await session.commit()
+
+    asyncio.run(mark_draft())
+
+    denied = client.get(f"{api}/library/assets/{member_ids[0]}", headers=other_h)
+    assert denied.status_code == 404, denied.text
+
+    mine = client.get(f"{api}/library/assets/{member_ids[0]}", headers=owner_h)
+    assert mine.status_code == 200, mine.text

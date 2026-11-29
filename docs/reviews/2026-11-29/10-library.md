@@ -22,6 +22,7 @@
 - 触发与后果：任何持 `library:read` 的账号对任意活跃 pack id 发 `GET /library/packs/{id}`，得到 `name`、`cover_url`（未签名的对象地址）、全部成员 id/名字/标签/封面，即使这个包是别人的 `personal` 包。返回体里 `members[].id` 又是 `/library/assets/{id}/file` 的入口（后者会被 `load_readable` 拦，但 id 本身已泄漏）。这直接违反「权限/归属在每个读路径上」的不变式。
 - 最小修复属主：`modules/library/service.py::get_pack`——改用 `access.load_readable`（或 `load_visible` + `kind=="pack"` 校验），与 `detail()` 同口径；`create_pack`/`update_pack` 的返回改为不需要可见性判定的内部构造。
 - 验证：用户 A 建私有包，用户 B 用该 id 请求 `GET /library/packs/{id}`，断言 404；A 共享给 B 所在小组后断言 200。
+- **状态（2026-11-29）**：已修复。`get_pack` 改用 `access.load_visible`，私有包对非所有者 404；回归用例已补。
 
 ### H2 封装继承读权限不看成员 `state`：草稿可经共享封装被下载，审核闸门被绕过
 
@@ -29,6 +30,7 @@
 - 触发与后果：作者把自己的生成草稿（`state=draft`）打进封装并共享到团队/小组。团队成员的 `GET /library/assets/{draftId}` 走 `load_readable` → 包可见 → 放行；`file()` 只拒绝 `trash`（`service.py:518-522`），于是 `GET /library/assets/{id}/file` 直接下载**未采纳的草稿**，`thumbnail`/`large`/`stream` 同理。审核（`library:draft:review`）只对列表与动作生效，唯独取件路径漏了。
 - 最小修复属主：`modules/library/access.py`——`pack_member_ids` 增加 `成员 state == 'active'` 条件（与 `pack_inherited_member_ids` 同口径），或 `load_readable` 的封装分支拒绝 `draft/trash`；`_validate_pack_members` 同时只收 `state=active` 的素材。
 - 验证：作者建含草稿的包并共享团队，成员请求草稿的 `/file`、`/thumbnail`、详情，断言 404；作者采纳草稿后再请求断言 200。
+- **状态（2026-11-29）**：已修复。`readable_rows(via_pack)` 与 `load_readable` 的包分支都要求成员 `state=active` 且未删；草稿不再借包被下载。
 
 ### H3 封装成员不校验归属：可把别人的组共享素材「洗」给更广范围，并让它在原主人库里消失
 
@@ -36,6 +38,7 @@
 - 触发与后果：(a) B 把素材共享给小组 G；A（G 成员）把它与自己的图打成包，`library:share:direct` 直达团队 → 团队所有人（含不在 G 的）都能读/下载 B 的素材，原作者从未同意；(b) 同一张图因为进了 A 的私有包，在**B 自己的**「个人」列表与侧栏角标里被排除（`~packed_member_clause()`），B 只能在按 id 打开时看到它，而 B 又看不到那个包（`list_packs` 走可见性）。表现为「我的素材凭空消失」。
 - 最小修复属主：`modules/library/service.py::_validate_pack_members`——成员必须是本人素材（或要求 `purpose=case`/`team` 这类「本就全员可读」的素材）；`access.py::packed_member_clause` 若要支持他人成员，至少要限定「包对当前 actor 可见」才隐藏，否则「隐藏规则」与「可见规则」不同源。
 - 验证：两用户 + 小组；B 上传并共享给小组，A 用该 id 建包，断言 400（或建包成功但 B 的列表/角标仍含该素材）；再以 A 的包共享团队，断言 B 之外的用户读不到该素材。
+- **状态（2026-11-29）**：已修复。建包/改成员要求 `owner_id == actor.id`；`packed_member_clause` 只隐藏「同所有者自己的包」里的成员，跨所有者包不再让原主人素材消失。
 
 ### M1 回收站恢复会撞部分唯一索引：先删后重传同一份文件，该素材就永久卡在回收站
 

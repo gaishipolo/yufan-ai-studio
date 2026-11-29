@@ -226,3 +226,9 @@ P2 起按各文档 §3 的 Medium/Low 顺序处理。Batch 3（library/image/sho
 | P1-3 | 总览聚合限流/分段 | 用量 H3 | 区间聚合加限流与上限，或改 SQL 聚合 | 高产区压测不 OOM |
 
 Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完成后启动。
+
+### 9.1 Batch 3 P0 状态（2026-11-29）
+
+- 素材库 H1：**done**。`get_pack` 走 `access.load_visible`；私有包按 id 打开 404。
+- 素材库 H2：**done**。包继承读只放行 `state=active` 成员；草稿/回收站不能借包下载。
+- 素材库 H3：**done**。建包/改成员只收本人素材；跨所有者包不再隐藏原主人的素材。
