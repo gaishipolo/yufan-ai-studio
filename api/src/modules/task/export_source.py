@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -20,15 +20,23 @@ from modules.task.models import TaskFavorite, VideoTask
 
 
 def _as_datetime(value: object) -> datetime | None:
-    """params 从 JSON 列读回来时是 ISO 字符串，这里统一转回 datetime。"""
+    """params 从 JSON 列读回来时是 ISO 字符串，这里统一转回 UTC datetime。
+
+    导出层写入时已归一 UTC；旧行或手工塞进来的偏移量在这里也要归一，
+    否则 sqlite 的 `DATETIME` 绑定丢掉 tzinfo 后，墙钟会直接和 UTC 列比较。
+    """
     if isinstance(value, datetime):
-        return value
-    if isinstance(value, str) and value:
+        moment = value
+    elif isinstance(value, str) and value:
         try:
-            return datetime.fromisoformat(value)
+            moment = datetime.fromisoformat(value)
         except ValueError:
             return None
-    return None
+    else:
+        return None
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC)
 
 
 class TaskExportSource:

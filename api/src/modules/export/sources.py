@@ -30,7 +30,7 @@ import csv
 import io
 import re
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -53,12 +53,20 @@ def normalize_params(raw: dict[str, Any]) -> dict[str, Any]:
     两个用途：
     1. 落库到 `exports.params`（JSON 列不能存 datetime）；
     2. 判断「同参数是否已有进行中的导出」（409 去重），必须能稳定比较。
+
+    时间一律先归一 UTC 再序列化：sqlite 的 `DATETIME` 绑定会丢掉偏移量，
+    `+08:00` 的窗口在库里会被当成墙钟原样比较，整体偏移 8 小时；而同一时刻
+    换个偏移写法本该是同一份筛选条件，归一后去重也不会误判成两份。
     """
     normalized: dict[str, Any] = {}
     for key, value in raw.items():
         if value is None or value == "":
             continue
-        if isinstance(value, datetime | date):
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=UTC)
+            normalized[key] = value.astimezone(UTC).isoformat()
+        elif isinstance(value, date):
             normalized[key] = value.isoformat()
         elif isinstance(value, bool | int | float | str):
             normalized[key] = value
@@ -200,14 +208,24 @@ AUDIT_EXPORT_SOURCE = AuditEventExportSource()
 
 
 def _as_datetime(value: object) -> datetime | None:
+    """params 从 JSON 列读回来时是 ISO 字符串；统一按 UTC 解释再比较。
+
+    新写入的 params 已由 `normalize_params` 归一；这里兜旧行与外部塞进来的
+    带偏移字符串：naive 按 UTC，带偏移换到 UTC，避免 sqlite 丢 tzinfo 后
+    墙钟直接比墙钟。
+    """
     if isinstance(value, datetime):
-        return value
-    if isinstance(value, str) and value:
+        moment = value
+    elif isinstance(value, str) and value:
         try:
-            return datetime.fromisoformat(value)
+            moment = datetime.fromisoformat(value)
         except ValueError:
             return None
-    return None
+    else:
+        return None
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC)
 
 
 def available_sources(actor: CurrentUser) -> list[dict[str, Any]]:

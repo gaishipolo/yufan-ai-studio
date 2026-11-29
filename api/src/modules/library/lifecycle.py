@@ -475,23 +475,19 @@ class LifecycleService:
     ) -> LibraryAssetDetailOut:
         row = await self._draft_for_review(asset_id, actor, payload.expected_version)
         now = datetime.now(UTC)
-        snapshot = self._snapshot(row)
-        row.state = "active"
-        row.visibility = "personal"
-        row.reviewed_by = actor.id
-        row.reviewed_at = now
-        row.reject_reason = None
-        row.state_version += 1
-        self.session.add(
-            LibraryDraftReview(
-                asset_id=row.id,
-                reviewer_id=actor.id,
-                decision="approved",
-                reason=payload.reason,
-                snapshot=snapshot,
-            )
+        await self._apply_decision(
+            row,
+            actor,
+            decision="approved",
+            reason=payload.reason,
+            values={
+                "state": "active",
+                "visibility": "personal",
+                "reviewed_by": actor.id,
+                "reviewed_at": now,
+                "reject_reason": None,
+            },
         )
-        await self.session.commit()
         await audit(
             "library.draft.approve",
             actor_id=actor.id,
@@ -509,22 +505,26 @@ class LifecycleService:
         self, asset_id: str, payload: DraftDecisionIn, actor: CurrentUser
     ) -> LibraryAssetDetailOut:
         row = await self._draft_for_review(asset_id, actor, payload.expected_version)
-        snapshot = self._snapshot(row)
-        row.reviewed_by = actor.id
-        row.reviewed_at = datetime.now(UTC)
-        row.reject_reason = payload.reason or None
-        self.session.add(
-            LibraryDraftReview(
-                asset_id=row.id,
-                reviewer_id=actor.id,
-                decision="rejected",
-                reason=payload.reason,
-                snapshot=snapshot,
-            )
+        now = datetime.now(UTC)
+        await self._apply_decision(
+            row,
+            actor,
+            decision="rejected",
+            reason=payload.reason,
+            values={
+                "visibility": "personal",
+                "state": "trash",
+                "trashed_from_state": "draft",
+                "trash_reason": "rejected",
+                "trash_expires_at": now
+                + timedelta(days=settings.library_trash_retention_days),
+                "deleted_at": now,
+                "deleted_by": actor.id,
+                "reviewed_by": actor.id,
+                "reviewed_at": now,
+                "reject_reason": payload.reason or None,
+            },
         )
-        # 驳回 = 进回收站（trash_reason=rejected），恢复时回到草稿而不是库内
-        await self._to_trash(row, actor, reason="rejected", commit=False)
-        await self.session.commit()
         await audit(
             "library.draft.reject",
             actor_id=actor.id,
@@ -537,6 +537,56 @@ class LifecycleService:
         return await LibraryService(self.session, self.storage).detail(
             asset_id, actor, require_visible=False
         )
+
+    async def _apply_decision(
+        self,
+        row: LibraryAsset,
+        actor: CurrentUser,
+        *,
+        decision: Literal["approved", "rejected"],
+        reason: str | None,
+        values: dict[str, Any],
+    ) -> None:
+        """用条件 UPDATE 抢占审批权，再把轨迹与状态写进同一事务。
+
+        `_draft_for_review` 的版本比对与这里之间隔着 `await`：两个审批人同时
+        进来都会通过那道比对。以 `state='draft' AND state_version=?` 作为
+        UPDATE 的谓词，数据库保证只有一方 rowcount=1；另一方拿到 409，
+        不会写出第二条轨迹，也不会让「采纳」与「驳回」互相覆盖。
+        """
+        snapshot = self._snapshot(row)
+        result = await self.session.execute(
+            update(LibraryAsset)
+            .where(
+                LibraryAsset.id == row.id,
+                LibraryAsset.state == "draft",
+                LibraryAsset.state_version == row.state_version,
+            )
+            .values(**values, state_version=LibraryAsset.state_version + 1)
+            .execution_options(synchronize_session=False)
+        )
+        if (cast(CursorResult[Any], result).rowcount or 0) != 1:
+            raise StateChanged("草稿已被处理，请刷新后重试")
+        if decision == "rejected":
+            # 不变式 B：驳回进回收站，组行必须一起清（脏数据也不能漏）。
+            await self.session.execute(
+                delete(LibraryAssetGroup).where(
+                    LibraryAssetGroup.asset_id == row.id
+                )
+            )
+        # 会话开了 expire_on_commit=False，不 refresh 的话后续 detail/审计
+        # 读到的还是抢占前的旧状态。
+        await self.session.refresh(row)
+        self.session.add(
+            LibraryDraftReview(
+                asset_id=row.id,
+                reviewer_id=actor.id,
+                decision=decision,
+                reason=reason,
+                snapshot=snapshot,
+            )
+        )
+        await self.session.commit()
 
     async def _draft_for_review(
         self, asset_id: str, actor: CurrentUser, expected_version: int | None

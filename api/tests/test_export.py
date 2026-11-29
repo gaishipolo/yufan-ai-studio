@@ -90,6 +90,51 @@ def test_different_params_are_not_duplicates(
     assert _create(client, admin, params={"status": "failed"}).status_code == 202
 
 
+def test_time_params_are_normalized_to_utc(
+    client: TestClient, admin: dict[str, str]
+) -> None:
+    """带偏移的时间必须先换到 UTC 再落库。
+
+    sqlite 的 `DATETIME` 绑定丢掉 tzinfo 后，`+08:00` 的墙钟会和 UTC 列直接
+    比较，窗口整体偏 8 小时；不归一会变成「开发环境对、生产环境错」。
+    """
+    resp = _create(
+        client,
+        admin,
+        params={
+            "since": "2026-11-01T00:00:00+08:00",
+            "until": "2026-11-02T00:00:00",
+        },
+    )
+    assert resp.status_code == 202, resp.text
+    params = resp.json()["data"]["params"]
+    assert params["since"] == "2026-10-31T16:00:00+00:00"
+    assert params["until"] == "2026-11-02T00:00:00+00:00", "naive 输入按 UTC 解释"
+
+
+def test_same_instant_with_different_offsets_is_a_duplicate(
+    client: TestClient, admin: dict[str, str]
+) -> None:
+    """同一时刻换个偏移写法仍是同一份筛选条件，去重不能漏。"""
+    first = _create(client, admin, params={"since": "2026-11-01T00:00:00+08:00"})
+    assert first.status_code == 202, first.text
+    second = _create(client, admin, params={"since": "2026-10-31T16:00:00Z"})
+    assert second.status_code == 409, second.text
+
+
+def test_export_sources_compare_in_utc() -> None:
+    """旧 params 里的偏移串也要在 `fetch()` 之前归一。"""
+    from datetime import UTC, datetime
+
+    from modules.export.sources import _as_datetime as audit_time
+    from modules.task.export_source import _as_datetime as task_time
+
+    expected = datetime(2026, 10, 31, 16, 0, tzinfo=UTC)
+    assert task_time("2026-11-01T00:00:00+08:00") == expected
+    assert task_time("2026-10-31T16:00:00") == expected
+    assert audit_time("2026-11-01T00:00:00+08:00") == expected
+
+
 def test_unknown_source_is_400(client: TestClient, admin: dict[str, str]) -> None:
     resp = client.post(
         f"{API}/exports", headers=admin, json={"dataSource": "not_a_source"}

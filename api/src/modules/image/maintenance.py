@@ -13,9 +13,9 @@
 
 | 形状 | 处置 | 理由 |
 |---|---|---|
-| 没有 `external_id` | `dispatch()` | 提交动作没落库，重投等于把那次提交再做一遍，安全 |
-| 有 `external_id`，快照 `async` | `resume()` | 已受理，只能续轮询；重投就是第二次计费 |
-| 有 `external_id`，`sync` / 无快照 | 不动，交人工 | 续查不了也判不死，凭任务号核对 |
+| 无 `external_id` | `dispatch()` | 提交没落库，重投安全 |
+| 有，快照 `async` | `resume()` | 已受理，重投即二次计费 |
+| 有，`sync`/无快照 | 先留人工，超时判失败 | 续查不了，也不能占死额度 |
 
 以前用一条 `external_id is None` 把两类混在一起：真正需要接管的「轮询链断掉」
 记录必然有任务号，恰好被这个条件全挡在外面，被捞到的只是本来就会重新提交的
@@ -53,6 +53,7 @@ from core.config import settings
 from core.logging import get_logger
 from core.scheduler import periodic
 from db.session import get_session_factory
+from generation.recovery import SYNC_PROVIDER_ORPHAN_MESSAGE, fail_record
 from generation.runner import get_runner
 from generation.spec import STATUS_QUEUED, STATUS_RUNNING
 from infra.ai.base import Capability
@@ -66,6 +67,9 @@ logger = get_logger(__name__)
 _MIN_STALE_AFTER_SEC = 90.0
 # 余量：一次提交可能占满整个超时，再留半个超时给队列排队与落库
 _TIMEOUT_MARGIN = 1.5
+# 有任务号但续查不了的记录：再等一整个巡检阈值仍无人处理，就判失败交人工。
+# 不能无限期保持 running：它占着在途额度，攒满后该账号再也发不出新请求。
+_ORPHAN_MULTIPLIER = 2.0
 # 一次最多补投这么多，防止供应商故障后一轮把队列灌爆
 BATCH = 50
 
@@ -153,16 +157,26 @@ async def reconcile_stale_jobs() -> None:
     # 二次确认只用于兜时区异常，不再是「切 BATCH」的手段：BATCH 已在 SQL 里。
     stale_unsubmitted = [row for row in unsubmitted if _clock(row) < cutoff]
     # 有任务号的记录里，只有异步供应商能续轮询；同步供应商连查都没地方查，
-    # 贸然重投就是第二次计费。这一类保持原状，等人凭任务号核对。
+    # 贸然重投就是第二次计费。这一类先留给人工核对，超过第二阈值仍无人处理
+    # 就判失败：`running` 会一直占着在途额度，攒满后该账号再也发不出请求，
+    # 而报错还会指向「已有 N 条在排队」这个错误原因。
+    orphan_cutoff = datetime.now(tz=UTC) - timedelta(
+        seconds=stale_after * _ORPHAN_MULTIPLIER
+    )
     resume_poll = [
         row for row in accepted if _clock(row) < cutoff and row.submit_mode == "async"
     ]
     needs_human = [
-        row for row in accepted if _clock(row) < cutoff and row.submit_mode != "async"
+        row
+        for row in accepted
+        if _clock(row) < cutoff and row.submit_mode != "async"
     ]
+    unrefreshable = [row for row in needs_human if _clock(row) < orphan_cutoff]
+    needs_human = [row for row in needs_human if _clock(row) >= orphan_cutoff]
 
     await _redispatch_unsubmitted(stale_unsubmitted, stale_after)
     await _resume_accepted(resume_poll, stale_after)
+    await _fail_unrefreshable(unrefreshable, stale_after)
     if needs_human:
         logger.warning(
             "发现 %d 条生图任务停在 running 且已有供应商任务号（>%d 秒），"
@@ -219,3 +233,27 @@ async def _resume_accepted(rows: list[ImageJob], stale_after: float) -> None:
             await runner.resume(KIND_IMAGE, row.id)
         except Exception:  # noqa: BLE001 - 单条失败不阻塞其余记录
             logger.exception("续接轮询失败 id=%s", row.id)
+
+
+async def _fail_unrefreshable(rows: list[ImageJob], stale_after: float) -> None:
+    """有任务号但续查不了的记录，超过第二阈值判失败。
+
+    判失败不等于丢凭证：`external_id` 原样留在行上，重试已有确认闸门
+    （用户必须先看到「可能已计费」并确认），凭任务号仍可人工核对。
+    """
+    if not rows:
+        return
+    logger.warning(
+        "发现 %d 条生图任务停在 running 且已有供应商任务号（>%d 秒），"
+        "同步接口无法续查，判为失败并保留任务号待人工核对：%s",
+        len(rows),
+        int(stale_after * _ORPHAN_MULTIPLIER),
+        ", ".join(f"{row.id}={row.external_id}" for row in rows),
+    )
+    for row in rows:
+        try:
+            await fail_record(
+                KIND_IMAGE, row.id, row.owner_id, SYNC_PROVIDER_ORPHAN_MESSAGE
+            )
+        except Exception:  # noqa: BLE001 - 单条失败不阻塞其余记录
+            logger.exception("判死不可续查任务失败 id=%s", row.id)

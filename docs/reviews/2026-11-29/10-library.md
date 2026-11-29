@@ -62,6 +62,7 @@
 - 触发与后果：两个审批人（或有 `draft:review` 的同事）几乎同时点「采纳」：两边都读到 `draft` 与同一 `state_version`，都通过校验，各写一条 `approved` 轨迹、各把 `state_version` 设为 `v+1`（丢失一次自增）。更糟的是「采纳」与「驳回」并发：最终状态由最后提交者决定，可能出现「驳回进了回收站、轨迹里却有一条 approved」或反之，运营对账时无法判断谁生效。
 - 最小修复属主：`modules/library/lifecycle.py::approve_draft/reject_draft`——用 `UPDATE ... WHERE id=? AND state='draft' AND state_version=?` 抢占，rowcount≠1 抛 `DraftNotReviewable`/`StateChanged`，再插入轨迹行。
 - 验证：两个 session 各拿同一快照，先后执行 approve，断言第二次得 409、`LibraryDraftReview` 只有一行、`state_version` 只前进一次；approve 与 reject 各一次时断言只有一方成功。
+- **状态（2026-11-29）**：已修复。采纳/驳回都改为 `UPDATE … WHERE state='draft' AND state_version=?` 抢占后写轨迹；后到者 409，不会写出第二条轨迹或互相覆盖。回归用「持有 draft 快照、库里已被采纳」复现并发窗口。
 
 ### M4 「一张素材只进一个封装」只有应用层 check-then-insert：并发建包可让同一素材进两个包
 

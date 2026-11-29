@@ -51,6 +51,7 @@
 - 触发与后果：提交成功（写入 external_id / submit_mode）后进程在 `_settle` 前退出，若供应商是同步形态，重启恢复会判 failed；但只要进程不再重启（长跑部署常见），这条记录就以 `running` 永久存在：页面一直转圈，且每次新建/重试都少一个名额。上限默认 5（`core/config.py:277`），攒够 5 条这样的记录后该账号**完全无法再生图**，报错却是「你已有 5 条在排队或生成中」——指向完全错误的原因。
 - 最小修复属主：`modules/image/maintenance.py`——对 `needs_human` 增加第二阈值（如 2× 提交预算）后调用 `store.mark_failed(SYNC_PROVIDER_ORPHAN_MESSAGE)`，保留 external_id 作凭证（判失败不等于丢凭证，retry 已有 confirm 闸门）。
 - 验证：插入 `running` + `external_id` + `submit_mode="sync"` + `started_at=now-1h`，跑一轮巡检，断言状态变 failed、external_id 仍在、日志含任务号。
+- **状态（2026-11-29）**：已修复。巡检对「有任务号但续查不了」的记录保留第一阈值交人工，超过 2× 阈值仍无人处理则置 failed 并保留 `external_id`；失败事件与业务行同事务。回归覆盖「第二阈值前不动 / 之后判死且留凭证」。
 
 ### M3 参考图快照脏一行就静默变成纯文生图：用户付费拿到一张与素材无关的图
 

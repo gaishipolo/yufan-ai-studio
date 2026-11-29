@@ -57,6 +57,7 @@
 - 触发与后果：前端传 `since=2026-11-01T00:00:00+08:00` 时，SQLAlchemy 的 sqlite `DATETIME` 绑定把值格式化成 `'2026-11-01 00:00:00.000000'`（**已实测**：`sqlalchemy.dialects.sqlite.DATETIME().bind_processor(None)` 对 `+08:00` 与 `UTC` 输出同一串），而库里的 `created_at` 是 UTC 墙钟 → 实际过滤窗口比用户选的早 8 小时开始、早 8 小时结束，边界当天的任务被少导/多导。同一份 params 在 PostgreSQL(`timestamptz`) 下结果正确，于是"开发环境对、生产环境错"或反之，且没有任何报错。
 - 最小修复属主：`modules/export/sources.py::normalize_params`——把 `datetime` 一律 `astimezone(UTC)` 后再 `isoformat()`（非法/无 tz 的按 UTC 解释并在 schema 里写明），与 `core/ports/usage_metrics.as_utc` 同一口径。
 - 验证：单测传 `since=...+08:00`，断言落库 params 为 `...+00:00`，且 `fetch()` 的 where 参数是 UTC；再断言同一参数下 sqlite 与 PG 的导出首行一致（PG 用例可标记 skip）。
+- **状态（2026-11-29）**：已修复。`normalize_params` 把 datetime 一律归一 UTC（naive 按 UTC）再落库；两个源的 `_as_datetime` 对旧行/偏移串同样归一到 UTC。回归覆盖落库值、同刻不同偏移去重、两源比较参数。
 
 ### M3 worker 成功路径不复核状态：被判定超时/被删除的导出会"死而复生"或把异常抛给队列
 

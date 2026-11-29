@@ -173,30 +173,38 @@ def _supports_poll(record: GenerationRecord) -> bool:
     return isinstance(provider, PollCapable) and bool(provider.supports_poll)
 
 
-async def _fail_record(kind: str, record: GenerationRecord, message: str) -> bool:
+async def fail_record(
+    kind: str, record_id: str, owner_id: str | None, message: str
+) -> bool:
     """把一条恢复期记录置失败，并把失败事件写进同一个 outbox 事务。
 
     返回**是否真的写了终态**（`mark_failed` 的条件更新没命中就是 False）。
     事件必须和业务行同事务：commit 之后再 publish 的窗口里崩掉，会出现
     「记录失败、事件永久消失」（R4-10）。
+
+    不接收 `GenerationRecord`：周期巡检手里是各模块自己的行，只有 id / owner。
     """
     async with get_session_factory()() as session:
         store = get_pipeline(kind).store(session)
         # `mark_failed` 自己带终态谓词；不先 `load()` 是为了绕开业务加载器里的
         # 参考素材校验：素材坏了也不能阻止把这条记录判死/发事件。
-        if not await store.mark_failed(record.id, message):
-            logger.info("记录已终态，跳过失败收尾 kind=%s id=%s", kind, record.id)
+        if not await store.mark_failed(record_id, message):
+            logger.info("记录已终态，跳过失败收尾 kind=%s id=%s", kind, record_id)
             return False
         await record_event(
             session,
             EVT_GENERATION_FAILED,
             kind=kind,
-            record_id=record.id,
-            owner_id=record.owner_id,
+            record_id=record_id,
+            owner_id=owner_id,
             error=message,
         )
         await session.commit()
     return True
+
+
+async def _fail_record(kind: str, record: GenerationRecord, message: str) -> bool:
+    return await fail_record(kind, record.id, record.owner_id, message)
 
 
 async def _mark_running(kind: str, record: GenerationRecord) -> bool:
@@ -460,6 +468,7 @@ async def _finalize_generation(event: DomainEvent) -> None:
 __all__ = [
     "RECOVERY_BATCH",
     "SYNC_PROVIDER_ORPHAN_MESSAGE",
+    "fail_record",
     "recover_declared",
     "recover_kind",
     "run_startup_recovery",

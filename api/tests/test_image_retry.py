@@ -459,15 +459,33 @@ async def test_reconcile_resumes_accepted_jobs_and_never_dispatches(
         submit_mode="sync",
         started_at=_OLD,
     )
-    created_ids.extend([async_mode, sync_mode])
+    # 刚过巡检阈值、还没到第二阈值的同步记录：先留给人工，不能一上来就判死。
+    fresh_sync = await _insert(
+        status="running",
+        external_id="EXT-SYNC-FRESH",
+        submit_mode="sync",
+        started_at=datetime.now(tz=UTC) - timedelta(minutes=5),
+    )
+    created_ids.extend([async_mode, sync_mode, fresh_sync])
 
     await reconcile_stale_jobs()
 
     assert async_mode in resumed, "轮询链断掉的 running 记录没人接管"
     assert async_mode not in dispatched, "有任务号还 dispatch = 第二次提交（计费红线）"
     assert sync_mode not in resumed and sync_mode not in dispatched, (
-        "同步供应商既续查不了也不许重投，应留给人工核对"
+        "同步供应商既续查不了也不许重投"
     )
+    assert fresh_sync not in resumed and fresh_sync not in dispatched
+
+    async with get_session_factory()() as session:
+        old = await session.get(ImageJob, sync_mode)
+        assert old is not None
+        assert old.status == STATUS_FAILED, "超过第二阈值仍不判死，会永久占着在途额度"
+        assert old.external_id == "EXT-SYNC", "判失败不等于丢凭证"
+        fresh = await session.get(ImageJob, fresh_sync)
+        assert fresh is not None and fresh.status == "running", (
+            "第二阈值之前仍应留给人工核对"
+        )
 
 
 # --------------------------------------------------------------------------- #

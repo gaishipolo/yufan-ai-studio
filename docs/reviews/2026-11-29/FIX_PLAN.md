@@ -256,3 +256,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 身份 M3：**done**。本人经管理入口改邮箱直接 400，强制走 `/me` 再认证。
 - 素材库 M2：**done（元数据）**。秒传命中提升 purpose/origin；文本秒传合并标签；名称保持旧行。
 - 用量 M1：**done**。`avgDurationSec` 分母只算视频成功数。
+
+### 8.5 第三批 Medium 状态（2026-11-29）
+
+- 生图 M2：**done**。续查不了的 running 记录超过 2× 巡检阈值后置 failed，保留 `external_id`，不再永久占用在途额度。
+- 素材库 M3：**done**。草稿采纳/驳回改用条件 UPDATE 抢占，并发审批只有一方生效，不会写两条轨迹。
+- 用量 M2：**done**。导出时间参数统一归一 UTC 后落库与比较，sqlite 不再整体偏移。

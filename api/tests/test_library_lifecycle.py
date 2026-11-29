@@ -104,6 +104,65 @@ def test_rejected_draft_restores_back_to_draft_not_to_library(
     assert restored.json()["data"]["state"] == "draft"
 
 
+def test_concurrent_draft_decisions_only_one_wins(
+    client: TestClient, api: str
+) -> None:
+    """并发审批以条件 UPDATE 为准：后到者 409，不写第二条轨迹。
+
+    串行测试构造不出真并发，这里用「拿着 draft 快照、库里已被别人采纳」复现
+    那个窗口（与 purge/restore 竞态同一手法）。
+    """
+    import pytest
+    from sqlalchemy import select
+
+    from core.context import CurrentUser
+    from core.exceptions import StateChanged
+    from db.session import get_session_factory
+    from infra import get_storage
+    from modules.library.lifecycle import LifecycleService
+    from modules.library.models import LibraryAsset, LibraryDraftReview
+
+    admin = admin_headers(client)
+    owner, _ = make_user(client, admin, LIB_RW)
+    asset_id = insert_asset(owner_id=owner["id"], name="race.png")
+
+    async def scenario() -> None:
+        factory = get_session_factory()
+        async with factory() as session:
+            stale = await session.get(LibraryAsset, asset_id)
+            assert stale is not None and stale.state == "draft"
+
+            # 另一个审批人几乎同时提交：同一版本 → 采纳成功
+            async with factory() as other:
+                live = await other.get(LibraryAsset, asset_id)
+                assert live is not None
+                live.state = "active"
+                live.state_version += 1
+                await other.commit()
+
+            actor = CurrentUser(id=owner["id"], name="owner")
+            with pytest.raises(StateChanged):
+                await LifecycleService(session, get_storage())._apply_decision(
+                    stale,
+                    actor,
+                    decision="approved",
+                    reason=None,
+                    values={"state": "active", "visibility": "personal"},
+                )
+
+        async with factory() as check:
+            reviewed = (
+                await check.scalars(
+                    select(LibraryDraftReview).where(
+                        LibraryDraftReview.asset_id == asset_id
+                    )
+                )
+            ).all()
+            assert reviewed == [], "输掉抢占的一方不能再写一条审批轨迹"
+
+    asyncio.run(scenario())
+
+
 def test_purge_removes_the_row_and_the_file(client: TestClient, api: str) -> None:
     admin = admin_headers(client)
     owner, owner_h = make_user(client, admin, LIB_RW)
