@@ -74,10 +74,8 @@ def lock_file_is_held(path: Path) -> bool:
             acquire(stream)
         except OSError:
             return True
-        try:
-            release(stream)
-        finally:
-            return False
+        release(stream)
+        return False
 
 
 ARCHIVE_BUSY = "归档正在被其他执行器处理，请稍后继续"
