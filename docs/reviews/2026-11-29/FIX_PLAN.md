@@ -1,0 +1,156 @@
+# 架构深化修复计划 · 2026-11-29
+
+> 来源：2026-11-29 架构扫描（8 个 candidate）+ 2026-11-29 Better Harness 体检。
+> 配套：`docs/reviews/2026-11-29/README.md` 是模块深审索引。
+> 约束：[`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md) §1 的三条不可违反约束、
+> [`docs/CODE_STYLE.md`](../../CODE_STYLE.md) §0 五条底线。
+
+## 0. 执行边界
+
+- 本文只排修复顺序与验收口径，不在本阶段改代码。
+- 每个修复项必须先有对应的模块深审文档，再决定接口形状。
+- 不得改动：后端单向依赖、注入点登记、四份契约生成物、前端 FSD 骨架。
+- 每个阶段结束跑：`api` 定向选测 + `ruff check src tests migrations scripts` + 相关守卫；
+  前端 `npm run verify`。接口变动重导 `app export-openapi`。
+
+## 1. 修复项与优先级
+
+| ID | 优先级 | 归属 module | 改什么 | 完成口径 | 验证 | 主要风险 |
+|---|---|---|---|---|---|---|
+| B1 | P0 | `api/src/generation` | 终态收尾收成一个 deep module：条件置终态 + 同事务 outbox + 收尾副作用 | runner/recovery 的 9 条终态路径共用同一 seam；失败事件不再有「即时发 vs outbox」两套语义 | `test_generation_state_machine`、outbox 投递测试、故障恢复用例 | 事件时序断言；outbox 至少一次要求订阅方幂等 |
+| F3 | P1 | `studio/src/features/template-specs` | 发布闸门改为消费同一份提交视图 | 预检与提交使用同一 payload；`optionalSlotRefCountError` 接入闸门 | 组件测试覆盖「预检命中即阻断保存/发布」 | 后端 422 仍是权威；保存允许半成品 |
+| B2 | P1 | `api/src/modules/template_pack` | 随机改写生效配置收成一个 module | 默认/覆盖/预算/上游参数/回执只算一次 | `randomness`、`random_settings`、`rewrite_debug` 相关测试 | `RandomRewriteSettingsOut` 已进契约；`app_meta` 写入需审计 |
+| F1 | P2 | `studio/src/features/template-library` | 模板库填写计划收成纯 module | 页面不再重算 fill/required/payload/confirm；`authorText` 真实透传 | 模板库现有 DOM 断言 + 新增计划单测 | 1200 行 DOM 断言锁行为；published/draft 不可混用 |
+| F2 | P2 | `studio/src/features/template-specs` | 草稿结构编辑收成 `(draft, op) -> (draft', notices)` | 六处 slice→renumber→setDraft 消失；异步回调不再闭包旧草稿 | 草稿/拖拽现有测试 + 新操作单测 | 拖动落点与高亮断言精确 |
+| B3 | P3 | `api/src/core/template_spec` | 槽位语法（形状/顺序/插入点/参数写入）收进 core | 引用形状、顺序、兜底文案判据只留一处 | `test_template_spec_*`、契约测试、前端 `specDraft` 对齐 | 前端还有第三份引用形状；compile 需继续支持多值 |
+| B4 | P3 | `api/src/modules/llm_config` + `api/src/infra/llm` | 模型链语法只留 `source.py` 一个 owner | 读/写/迁移共用同一校验；`/models` 走 client adapter | `test_llm_config_*`、拉取模型测试 | `llm/*` 只允许迁移路径；env 字段守卫 |
+| F4 | P3 | `studio/src/shared/ui` + `template-specs` | 提示词输入框以纯文档模型为中心 | 序列化/选区/锚点逻辑离开两个编辑器 | 文档模型单测 + 现有框选/IME 整页测试 | 锚点形状必须与后端规则一致 |
+
+排序理由：B1 关系事件丢失与重复计费；F3 是「校验 A、提交 B」的真实健壮性缺口；
+B2 在最热文件上且口径已分叉；F1/F2 是前端最热的两条链路；B3/B4/F4 改动面更大，放在结构与契约稳定后。
+
+## 2. 阶段与退出条件
+
+### Phase 0 · 基线（当前）
+
+- [x] Better Harness 3 条发现已验证。
+- [x] 架构扫描 8 个 candidate 已归档。
+- [ ] 模块深审 batch 1 完成（本文 §3）。
+- 退出：6 份模块审查文档落盘，且每条 High/Medium finding 有 `file:line` 证据。
+
+### Phase 1 · P0 + P1
+
+- B1 终态 module。
+- F3 提交视图。
+- B2 生效配置 module。
+- 退出：定向测试 + 架构守卫 + 相关契约测试全绿；B1 有 outbox 故障注入用例。
+
+### Phase 2 · P2
+
+- F1 填写计划。
+- F2 草稿操作 module。
+- 退出：`npm run verify` 全绿；两条链路的现有 DOM 断言不改语义。
+
+### Phase 3 · P3
+
+- B3 槽位语法、B4 模型链 owner、F4 文档模型。
+- 退出：契约四份同步；跨端引用形状只有一处定义（前端生成/派生，不手抄）。
+
+## 3. 模块深审矩阵
+
+### Batch 1（本阶段启动）
+
+| # | 审查单元 | 代码范围 | 文档 | 状态 |
+|---|---|---|---|---|
+| 01 | 生成编排 | `api/src/generation` | `01-generation.md` | running |
+| 02 | 模板包 | `api/src/modules/template_pack` | `02-template-pack.md` | running |
+| 03 | 模板规格基座 | `api/src/core/template_spec` | `03-template-spec-core.md` | running |
+| 04 | LLM 配置与基础设施 | `api/src/modules/llm_config` + `api/src/infra/llm` | `04-llm-config.md` | running |
+| 05 | 模板规格前端 | `studio/src/features/template-specs` | `05-template-specs-fe.md` | running |
+| 06 | 模板库前端 | `studio/src/features/template-library` | `06-template-library-fe.md` | running |
+
+### Batch 2（待 Batch 1 结论后排序）
+
+- 后端：`identity`、`task`、`library`、`image`、`shot`、`storyboard`、`usage`、`catalog`、`export`、`model_driver`、`health`、`api` 装配层、`core`（除 template_spec）、`db`、`infra`（除 llm）。
+- 前端：`shared/api` + `shared/access`（会话/续期/登出）、`shared/registry`、`entities/*`、`features/auth`、`generation-form`、`group-editor`、`library`、`permission-*`、`role-editor`、`tag-manager`、`task-*`、`user-*`。
+
+## 4. 单模块审查文档模板
+
+每份 `NN-<module>.md` 固定包含：
+
+1. **范围与边界**：读了哪些文件、哪些没读、测试覆盖入口。
+2. **结论摘要**：3–5 条，按严重度。
+3. **发现**：每条含
+   - 严重度 `High / Medium / Low`
+   - 标题（说后果，不说缺什么机制）
+   - 证据 `path:line`
+   - 触发条件与后果
+   - 修复建议（最小属主）
+   - 验证方式
+4. **健壮性检查表**：输入校验、错误处理、事务边界、异步阻塞、并发/竞态、超时/重试、幂等、资源清理、权限、日志/观测。
+5. **测试缺口**：当前测试没覆盖到的失败路径。
+6. **与架构报告的对应**：B1–B4 / F1–F4 是否被证实、证伪或需要换方向。
+7. **未验证与开放问题**：明确写出证据不足的地方，不把猜测写成结论。
+
+## 5. 严重度口径
+
+- **High**：可导致数据丢失、越权、重复计费、任务永久卡死，或高概率线上 5xx。
+- **Medium**：特定输入/时序下错误，或让失败难以诊断、难以恢复。
+- **Low**：局部可维护性/测试性问题，有明确属主且不改变外部行为。
+
+## 6. 状态
+
+- 2026-11-29：修复计划落盘；Batch 1 六份模块深审完成，共 89 条发现（10 H / 43 M / 36 L）。
+
+## 7. 深审回填（2026-11-29）
+
+### 7.1 新增执行顺序
+
+#### Wave 1 · 资金与可见性（先做）
+
+| 项 | 来源 | 处理 |
+|---|---|---|
+| W1-1 | 生成 H1 | 终态写入与 `db.outbox.record` 合并到同一 commit；B1a |
+| W1-2 | 生成 H2 | `submit_unknown` 判死前加驱动提交预算年龄判据；B1b |
+| W1-3 | 生成 H3 | 归档/封面改成终态后可重放的耐久工作项；B1c |
+| W1-4 | 模板包 H1 | `/published` 与公开详情只回快照，不回作者正在编辑的 `draft` |
+| W1-5 | LLM H1 | 改名按解析后的供应商名匹配，不用 env 键前缀 |
+| W1-6 | LLM H2 | 删除覆盖全部供应商键；同名重建不复用旧密钥 |
+
+#### Wave 2 · 数据损坏与不可用
+
+| 项 | 来源 | 处理 |
+|---|---|---|
+| W2-1 | 模板规格基座 H1 | `_validate_prompt_text` 增加「引用位置 × 槽位类型」判据 |
+| W2-2 | 模板规格前端 H1 | mention 统一到 value 坐标系；补锚点前后用例 |
+| W2-3 | 模板规格前端 H2 | 响应回来先比指纹，变了只更新 revision 不覆盖正文 |
+| W2-4 | 模板库前端 H1 | 翻页失败停止自动重发，暴露重试入口与失败态 |
+
+#### Wave 3 · 架构候选与 Medium
+
+- B2 随机改写生效配置（`random_settings` 成为唯一 owner）。
+- F3 提交视图（与 `/validate` 同口径，接入 `optionalSlotRefCountError`）。
+- F1 模板库填写计划（证实规模更大：14 个 state / 5 个 effect / 7+ 处重算）。
+- F2 草稿结构编辑统一收尾（stale-closure 证伪，收益改为 normalize/groups 收口）。
+- B3 槽位语法扩大为「判据 module」：引用形状、顺序、插入点、容量、作者参数校验。
+- B4 拆成语法层（`source.py`）与 runtime adapter（`openai_compatible.py`），补 migration 的 `MAX_CHAIN`。
+- F4 改为「值坐标系 + 锚点清单」纯 module，不合并两个编辑器。
+
+### 7.2 候选判定修正
+
+| 候选 | 深审结论 | 调整 |
+|---|---|---|
+| B1 | 证实且更大：11 条终态路径，三件独立缺陷 | 拆为 B1a/B1b/B1c，升为 P0 |
+| F3 | 证实：预检对象与提交对象不同；后端 `/publish` 非绕过，但两入口口径不一致 | 保留 P1 |
+| B2 | 证实：4 处预算/默认值 + 2 处 schema 默认 + 2 种回执缺省 | owner 改为 `random_settings` |
+| F1 | 证实且更大：14 state / 5 effect / 7+ 处重算；`authorText` 未透传 | 升为 P1 |
+| F2 | 部分证实：重复编排成立；异步闭包旧草稿证伪 | 收益改为统一收尾，留 P2 |
+| B3 | 证实且需扩大：形状 3 份、顺序 6 处、判据 4 处 | 收「判据」而非只搬正则 |
+| B4 | 证实：链语法 3–5 份；`/models` 无 transport seam；私有名跨文件 | 拆语法层 / runtime adapter |
+| F4 | 部分证实：mention 逻辑两份；根因是坐标系缺 owner | 改为值坐标 module，不合并编辑器 |
+
+### 7.3 深审新增的 P0/P1
+
+- P0：生成 H1/H2/H3、模板包 H1、LLM H1/H2。
+- P1：模板规格基座 H1、模板规格前端 H1/H2、模板库前端 H1。
+- 其余 Medium 按各文档 §3 的顺序处理，Low 与候选重构一起排。
