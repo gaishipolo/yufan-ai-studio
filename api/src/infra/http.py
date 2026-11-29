@@ -313,6 +313,8 @@ async def _download_bytes(
     timeout: float | None,  # noqa: ASYNC109 —— 同一预算透传给 httpx
     guard: Callable[[str], None],
 ) -> Fetched:
+    # 先过安全校验再建 client：被拦的地址不该触发任何网络/代理初始化。
+    guard(url)
     client = get_http()
     current = url
 

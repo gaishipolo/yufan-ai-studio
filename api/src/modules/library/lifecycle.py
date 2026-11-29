@@ -429,6 +429,10 @@ class LifecycleService:
         await self.session.execute(
             delete(LibraryTextVersion).where(LibraryTextVersion.asset_id == row.id)
         )
+        # 审批轨迹跟着资产走：行没了留着只会让按 asset_id 的统计失真。
+        await self.session.execute(
+            delete(LibraryDraftReview).where(LibraryDraftReview.asset_id == row.id)
+        )
         # 资产没了，挂在它上面的 pending 申请单必须一起关掉：否则审批人点
         # 「通过 / 驳回」只会拿到 404「资产不存在」，申请单永远留在待办列表里
         # （待我审核、健康检查的陈旧告警都清不掉）。

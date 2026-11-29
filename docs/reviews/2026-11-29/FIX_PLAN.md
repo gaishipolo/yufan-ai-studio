@@ -459,3 +459,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.43 第三十九批 Low 状态（2026-11-29）
 
 - 导出 L4：**done**。远端下载签名带 `response-content-disposition` 文件名。
+
+### 8.44 第四十批 Low 状态（2026-11-29）
+
+- 素材库 L5：**部分修复**。彻底删除清 `LibraryDraftReview`；历史申请单标记待契约。
+- 素材库 L10：**done**。入库归属只认原片 key，排除封面键与回收站行。
+- 附带：`_download_to_file` 先过安全校验再建 HTTP client（被拦地址不触发代理初始化）。

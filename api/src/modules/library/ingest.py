@@ -68,7 +68,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -518,16 +518,12 @@ class GenerationIngest:
         owned = await self.session.scalar(
             select(LibraryAsset.id)
             .where(
-                or_(
-                    and_(
-                        LibraryAsset.storage_key == key,
-                        LibraryAsset.owner_id == owner_id,
-                    ),
-                    and_(
-                        LibraryAsset.cover_key == key,
-                        LibraryAsset.owner_id == owner_id,
-                    ),
-                )
+                # **只认原片键**：`cover_key` 是缩略图，允许它等于把
+                # 「一张小图」当原片入库；回收站里的行同样不该被再读出来。
+                LibraryAsset.storage_key == key,
+                LibraryAsset.owner_id == owner_id,
+                LibraryAsset.deleted_at.is_(None),
+                LibraryAsset.state != "trash",
             )
             .limit(1)
         )
