@@ -2170,6 +2170,8 @@ export interface UsageSummaryOut {
   avgDurationSec: number;
   /** 各来源分项 */
   sources: UsageSourceOut[];
+  /** 请求区间超过上限（365 天）被服务端截断；前端据此提示而不是画一段空白 */
+  clamped?: boolean;
 }
 
 /** 模板 × 使用人的一格。 */

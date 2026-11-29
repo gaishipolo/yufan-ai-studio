@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from api.module import DoctorReportLike
 from core.permissions import catalog
 
@@ -22,7 +24,7 @@ async def check(report: DoctorReportLike) -> None:
         TEAM_FORBIDDEN_PREFIXES,
         TEAM_SCOPE_ID,
     )
-    from modules.identity.repository import PermissionLayerRepository
+    from modules.identity.repository import PermissionLayerRepository, RoleRepository
 
     async with get_session_factory()() as session:
         layers = PermissionLayerRepository(session)
@@ -30,16 +32,21 @@ async def check(report: DoctorReportLike) -> None:
         orphans = await layers.orphan_grants({group.id for group in groups})
         team = await layers.grants(SCOPE_TEAM, TEAM_SCOPE_ID)
         stored_codes = await layers.all_grant_codes()
+        role_codes = await RoleRepository(session).permission_codes()
 
     known = catalog.codes()
     resources = {code.split(":", 1)[0] for code in known}
-    stale = sorted(
-        code
-        for code in stored_codes
-        if code != "*"
-        and code not in known
-        and not (code.endswith(":*") and code[:-2] in resources)
-    )
+    def _stale(codes: Iterable[str]) -> list[str]:
+        return sorted(
+            code
+            for code in codes
+            if code != "*"
+            and code not in known
+            and not (code.endswith(":*") and code[:-2] in resources)
+        )
+
+    stale = _stale(stored_codes)
+    stale_roles = _stale(role_codes)
     forbidden = sorted(
         code
         for code in team
@@ -50,7 +57,9 @@ async def check(report: DoctorReportLike) -> None:
     if orphans:
         problems.append(f"{len(orphans)} 个小组授权指向已删除的小组 {orphans[:3]}")
     if stale:
-        problems.append(f"{len(stale)} 个权限码已下线：{stale[:3]}")
+        problems.append(f"{len(stale)} 个三层授权码已下线：{stale[:3]}")
+    if stale_roles:
+        problems.append(f"{len(stale_roles)} 个角色权限码已下线：{stale_roles[:3]}")
     if forbidden:
         problems.append(f"团队基础权限含管理类/通配码：{forbidden}")
 

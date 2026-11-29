@@ -83,6 +83,10 @@ class UsageSummaryOut(CamelModel):
     duration_sec: int = Field(description="已产出视频总时长（秒）")
     avg_duration_sec: float = Field(description="平均单条视频时长（秒）")
     sources: list[UsageSourceOut] = Field(description="各来源分项")
+    clamped: bool = Field(
+        default=False,
+        description="请求区间超过上限（365 天）被服务端截断；前端据此提示而不是画一段空白",
+    )
 
 
 class UsageTrendPointOut(CamelModel):

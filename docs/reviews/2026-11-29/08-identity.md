@@ -111,6 +111,7 @@
 - 触发与后果：只有角色权限里残留旧码时，`app doctor` 输出 PASS「无孤儿绑定与失效码」，而角色编辑页保存会 400（`_validate_permissions`，`service.py:2400-2408`）。运维按 doctor 判断「都干净了」，实际仍被卡住。
 - 最小修复属主：`health.py`——把 `roles.permission_codes()` 一并纳入 `stale` 统计，文案区分「三层授权」与「角色权限」。
 - 验证：只在某角色里插入 `asset:read`，断言 doctor 报 WARN 且文案含该码。
+- **状态（2026-11-29）**：已修复。doctor 同时统计角色权限里的失效码并单独命名；回归插入 `asset:read` 断言 WARN。
 
 ### L5 「我的登录设备」硬上限 50 且无翻页，多设备账号看不到也踢不掉较早那台
 

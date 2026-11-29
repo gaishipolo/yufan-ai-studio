@@ -364,3 +364,41 @@ def test_prune_permissions_skips_when_catalog_is_empty(
         assert code in grants
     finally:
         asyncio.run(cleanup())
+
+
+def test_doctor_reports_stale_role_permission_codes(client: TestClient) -> None:
+    """只有角色权限里的失效码也要报 WARN：prune 是两侧一起删的。"""
+    import asyncio
+
+    from sqlalchemy import delete, select
+
+    from db.session import get_session_factory
+    from modules.identity import health
+    from modules.identity.models import Role, RolePermission
+
+    class _Report:
+        def __init__(self) -> None:
+            self.entries: list[tuple[str, str, str]] = []
+
+        def add(self, name: str, level: str, message: str) -> None:
+            self.entries.append((name, level, message))
+
+    async def scenario() -> list[tuple[str, str, str]]:
+        async with get_session_factory()() as session:
+            editor = await session.scalar(select(Role).where(Role.code == "editor"))
+            assert editor is not None
+            session.add(RolePermission(role_id=editor.id, permission="asset:read"))
+            await session.commit()
+        report = _Report()
+        try:
+            await health.check(report)  # type: ignore[arg-type]
+        finally:
+            async with get_session_factory()() as session:
+                await session.execute(
+                    delete(RolePermission).where(RolePermission.permission == "asset:read")
+                )
+                await session.commit()
+        return report.entries
+
+    entries = asyncio.run(scenario())
+    assert any(level == "WARN" and "角色权限码已下线" in message for _, level, message in entries)

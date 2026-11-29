@@ -19207,6 +19207,12 @@
             "type": "array",
             "title": "Sources",
             "description": "各来源分项"
+          },
+          "clamped": {
+            "type": "boolean",
+            "title": "Clamped",
+            "description": "请求区间超过上限（365 天）被服务端截断；前端据此提示而不是画一段空白",
+            "default": false
           }
         },
         "type": "object",

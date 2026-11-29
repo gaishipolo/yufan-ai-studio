@@ -72,7 +72,9 @@ class UsageService:
             return UsageScope.MINE
         return scope
 
-    def _resolve_range(self, start: date | None, end: date | None) -> tuple[datetime, datetime]:
+    def _resolve_range(
+        self, start: date | None, end: date | None
+    ) -> tuple[datetime, datetime, bool]:
         """把「日期」口径的区间收敛成 UTC 的闭区间。
 
         `end` 是**含**的：传 `2026-11-22` 表示含 11-22 当天。
@@ -84,11 +86,13 @@ class UsageService:
             # 区间写反了：当作反过来读，比报错更省事（两个日期都是用户自己填的）
             resolved_start, resolved_end = resolved_end, resolved_start
         earliest = resolved_end - timedelta(days=MAX_RANGE_DAYS - 1)
-        if resolved_start < earliest:
+        clamped = resolved_start < earliest
+        if clamped:
             resolved_start = earliest
         return (
             datetime.combine(resolved_start, time.min, tzinfo=UTC),
             datetime.combine(resolved_end, time.max, tzinfo=UTC),
+            clamped,
         )
 
     def _query(
@@ -130,14 +134,16 @@ class UsageService:
         「三份数据来自三个不同时刻」的自相矛盾。
         """
         effective_scope = self._resolve_scope(scope)
-        start_at, end_at = self._resolve_range(start, end)
+        start_at, end_at, clamped = self._resolve_range(start, end)
         query = self._query(effective_scope, start_at, end_at, granularity)
 
         aggregates = []
         for _key, provider in usage_metrics_providers():
             aggregates.append(await provider.aggregate(query))
 
-        summary = self._merge_summary(aggregates, start_at, end_at, granularity, effective_scope)
+        summary = self._merge_summary(
+            aggregates, start_at, end_at, granularity, effective_scope, clamped=clamped
+        )
         trend = self._merge_trend(aggregates, start_at, end_at, granularity)
         breakdown = self._merge_breakdown(aggregates, summary.total)
         return UsageOverviewOut(
@@ -155,6 +161,7 @@ class UsageService:
         end_at: datetime,
         granularity: UsageGranularity,
         scope: UsageScope,
+        clamped: bool = False,
     ) -> UsageSummaryOut:
         total = succeeded = failed = pending = quantity = duration_sec = 0
         sources: list[UsageSourceOut] = []
@@ -195,6 +202,7 @@ class UsageService:
             # 平均单条视频时长：分母只算视频来源的成功数，生图成功会把均值稀释。
             avg_duration_sec=(duration_sec / video_succeeded) if video_succeeded else 0.0,
             sources=sources,
+            clamped=clamped,
         )
 
     def _merge_trend(
@@ -321,7 +329,7 @@ class UsageService:
                 "更早的数据请缩小时间范围后导出"
             )
         effective_scope = self._resolve_scope(scope)
-        start_at, end_at = self._resolve_range(start, end)
+        start_at, end_at, _ = self._resolve_range(start, end)
         query = self._query(
             effective_scope,
             start_at,

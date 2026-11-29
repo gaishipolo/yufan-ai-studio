@@ -396,3 +396,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生成 L1：**done**。产物未落库文案改写上游任务号。
 - 驱动 L5：**done**。密钥掩码收窄为前 2 后 2。
 - 身份 L3：**done**。scrypt 参数设上界并捕获 `MemoryError`。
+
+### 8.30 第二十六批 Low 状态（2026-11-29）
+
+- 用量 L2：**done**。`summary.clamped` 明确标注区间被截断。
+- 身份 L4：**done**。doctor 把角色权限里的失效码也计入 WARN。

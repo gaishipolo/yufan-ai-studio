@@ -6572,6 +6572,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `durationSec` | `number` | 是 | 已产出视频总时长（秒） |
 | `avgDurationSec` | `number` | 是 | 平均单条视频时长（秒） |
 | `sources` | `UsageSourceOut[]` | 是 | 各来源分项 |
+| `clamped` | `boolean` | 否 | 请求区间超过上限（365 天）被服务端截断；前端据此提示而不是画一段空白 |
 
 ### `UsageTemplateUserOut`
 

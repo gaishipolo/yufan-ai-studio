@@ -587,3 +587,19 @@ def test_image_record_rows_expose_the_owner_name(client: TestClient, api: str) -
     ).json()["data"]["items"]
     image_rows = [row for row in records if row["source"] == "image"]
     assert image_rows and image_rows[0]["ownerName"]
+
+
+def test_oversized_range_is_flagged_as_clamped(client: TestClient, api: str) -> None:
+    """区间超上限时明确回 clamped，前端才能提示「只展示最近 365 天」。"""
+    _, headers = _make_user(client, ["usage:read"])
+    data = client.get(
+        f"{api}/usage/overview",
+        headers=headers,
+        params={"start": "2024-01-01", "end": "2026-01-01"},
+    ).json()["data"]
+    assert data["summary"]["clamped"] is True
+
+    normal = client.get(
+        f"{api}/usage/overview", headers=headers, params=_range()
+    ).json()["data"]
+    assert normal["summary"]["clamped"] is False
