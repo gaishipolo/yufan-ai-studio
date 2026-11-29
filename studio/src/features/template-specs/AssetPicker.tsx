@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { useCan } from '@/shared/access/use-access';
 import { useLibrarySelectionInfinite, useLibraryTags } from '@/entities/library/api/library.queries';
@@ -120,7 +120,9 @@ export function AssetPicker({
   });
 
   /* 换了一个槽位 = 换了候选集，之前挑的标签可能已经在范围外：清掉重来。 */
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // layout effect：在 React Query 的取数 effect 之前把筛选归零，
+    // 否则切槽位后的第一帧会用旧标签发出一次注定被丢弃的请求。
     setPicked([]);
   }, [scopeKey]);
 
@@ -156,9 +158,10 @@ export function AssetPicker({
 
   /* 每次打开都从「我的素材」开始：上一次停在案例池，下一次挑槽位参考图时
      会一进来就是空的（案例池里没有参考图），看起来像库里没东西。 */
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
       setPool('mine');
+      setPicked([]);
       // 重开时把上次的搜索词清掉：上一次为找某张图搜的关键词留着，
       // 下次打开像「库里没有素材」。
       setKeyword('');

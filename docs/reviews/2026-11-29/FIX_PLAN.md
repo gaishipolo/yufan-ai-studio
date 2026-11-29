@@ -669,3 +669,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.80 第七十六批 Medium 状态（2026-11-29）
 
 - 任务 M6：**部分修复**。去字幕额度按成片作者计；并发窗口（count→insert）未原子化。
+
+### 8.81 第七十七批 Low 状态（2026-11-29）
+
+- 模板规格前端 L3：**done**。重置改 layout effect，切换/重开不再用旧筛选发首帧请求。
