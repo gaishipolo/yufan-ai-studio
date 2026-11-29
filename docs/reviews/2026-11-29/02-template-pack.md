@@ -76,6 +76,7 @@
   与「你填了图」矛盾，难以定位。
 - 最小修复属主：`spec_service._fills`（或 `compile_for` 入口）对 `set(payload.slot_values) - {slot.key}` 抛 BadRequest。
   验证：`slotValues={"hero":[...], "heor":[id]}` → 400 且消息点名 `heor`。
+- **状态（2026-11-29）**：已修复。`_fills` 入口拒绝未知 key 并点名；回归覆盖 `heor` → 400。
 
 ### M4 发布闸只查「有没有标签」，不查标签是否真实存在
 - 证据：`spec_gate.py:300-311`（只判 `not slot.tag_ids`）；`rules.py:689-693` 只做「非空、≤32、无空白」的形状校验；
@@ -98,6 +99,7 @@
   「第 N 版」的语义，并让下游（案例 `spec_version`、历史任务溯源）指向一份空版本。
 - 最小修复属主：`spec_gate.fingerprint_of` 的 `exclude` 增加 `name/description/demoAssetId`，
   或新增「发布内容指纹」与「草稿指纹」两枚；发布幂等用前者。
+- **状态（2026-11-29）**：已修复。新增 `publish_fingerprint_of`（排除展示字段），发布幂等改用它；草稿指纹保持不变，展示字段仍能保存。回归补「只改展示图后再发布版本不动」。
 - 验证：发布→只改 `demoAssetId`→再发布，断言 `version` 不变；改名同理；改 prompt/slots 仍必须 +1。
 
 ### M6 随机改写配置的写入忽略 app_meta 的 CAS 结果，并发保存静默丢失

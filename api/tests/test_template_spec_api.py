@@ -488,6 +488,11 @@ def test_demo_asset_round_trips_but_never_enters_the_snapshot(
     assert updated["demoAssetId"] == second
     assert updated["currentVersion"] == 1
 
+    # 只改展示字段后再发布：内容没变，不该冻结出「第 2 版」
+    client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
+    assert detail["currentVersion"] == 1, "展示字段不该让发布版本虚增"
+
 
 def test_user_filled_media_slot_must_declare_a_tag(
     client: TestClient,
@@ -1881,3 +1886,20 @@ def test_saving_a_key_that_is_in_trash_explains_the_conflict(
     resp = client.post(API, json=draft, headers=headers)
     assert resp.status_code == 409, resp.text
     assert "回收站" in resp.json()["message"]
+
+
+def test_compile_rejects_unknown_slot_keys(client: TestClient) -> None:
+    """拼错槽位 key 必须 400：静默忽略会让用户挑的素材完全不生效。"""
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+    client.post(f"{API}/{draft['key']}/publish", headers=headers)
+
+    resp = client.post(
+        f"{API}/{draft['key']}/compile",
+        json={"slotValues": {"hero": [first], "heor": [second]}},
+        headers=headers,
+    )
+    assert resp.status_code == 400, resp.text
+    assert "heor" in resp.json()["message"]

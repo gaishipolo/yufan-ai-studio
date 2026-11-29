@@ -95,20 +95,36 @@ def _coerce(
     if kind in ("int", "integer") or (not kind and (low is not None or high is not None)):
         if isinstance(raw, bool):
             raise _bad(model_id, key, f"需要整数，收到 {raw!r}")
+        # 小数不能静默截断：页面显示 2.9、供应商收到 2，用户以为值生效了。
+        if isinstance(raw, float) and not raw.is_integer():
+            raise _bad(model_id, key, f"需要整数，收到 {raw!r}")
         try:
             number = int(raw)  # type: ignore[call-overload]
         except (TypeError, ValueError):
             raise _bad(model_id, key, f"需要整数，收到 {raw!r}") from None
-        declared_min = _as_int(low)
-        minimum = 1 if declared_min is None else declared_min
+        # 没声明 `min` 就不判下界：隐式 `minimum=1` 会让合法的 `seed=0` 恒被拒，
+        # 报错还说「超出范围」，用户看不出是默认值在作祟。
+        minimum = _as_int(low)
         maximum = _as_int(high)
-        if number < minimum or (maximum is not None and number > maximum):
-            limit = f"{minimum}-{maximum}" if maximum is not None else f"≥{minimum}"
+        too_small = minimum is not None and number < minimum
+        too_large = maximum is not None and number > maximum
+        if too_small or too_large:
+            if minimum is not None and maximum is not None:
+                limit = f"{minimum}-{maximum}"
+            elif minimum is not None:
+                limit = f"≥{minimum}"
+            else:
+                limit = f"≤{maximum}"
             raise _bad(
                 model_id, key, f"超出范围（{limit}），收到 {number}", min=minimum, max=maximum
             )
         step = _as_int(field.get("step"))
-        if step is not None and step > 1 and (number - minimum) % step:
+        if (
+            step is not None
+            and step > 1
+            and minimum is not None
+            and (number - minimum) % step
+        ):
             ladder = list(range(minimum, (maximum or number) + 1, step))
             if maximum is not None and (not ladder or ladder[-1] != maximum):
                 ladder.append(maximum)

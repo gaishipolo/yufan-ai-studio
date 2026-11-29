@@ -136,6 +136,23 @@ def fingerprint_of(payload: TemplateSpecIn) -> str:
     ).hexdigest()
 
 
+def publish_fingerprint_of(payload: TemplateSpecIn) -> str:
+    """发布内容指纹：只覆盖会进入发布快照的字段。
+
+    `name` / `description` / `demo_asset_id` 只影响卡片展示、**不进快照**；
+    把它们算进去会让「只换展示图」也冻结一个新版本，稀释「第 N 版」的语义。
+    草稿指纹（`fingerprint_of`）仍包含它们，保存时才能感知到展示字段的修改。
+    """
+    data = payload.model_dump(
+        mode="json",
+        by_alias=True,
+        exclude={"revision", "random_prompt", "name", "description", "demo_asset_id"},
+    )
+    return hashlib.sha256(
+        json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+
+
 Check = Callable[[], None | Awaitable[None]]
 CheckSpec = tuple[str, str | None, Check]
 

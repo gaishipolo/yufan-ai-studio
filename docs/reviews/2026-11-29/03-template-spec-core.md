@@ -134,6 +134,7 @@
 - 最小修复属主：`core/param_schema.py`——int 分支拒绝 `isinstance(raw, float) and not raw.is_integer()`（与 bool 同样显式黑名单），
   并把隐式下界改成「仅当声明了 `min` 才判下界」或显式 `minimum = 0`（二者择一，需与 `test_image_params.py:155` 现有口径对齐）。
 - 验证：`test_image_params.py` 加 `2.5` 必须 400、`seed` 无 min 时 `0` 通过；`test_task_params.py` 覆盖 `top_level` 为 `0`/`False` 的分支。
+- **状态（2026-11-29）**：已修复。int 分支显式拒绝非整小数；未声明 `min` 不再隐式按 1 判下界（step 校验随之只在有 min 时生效）。两条回归已加。
 
 ### L1 · 多值填充只剩契约层一条腿，核心分支无成功用例
 

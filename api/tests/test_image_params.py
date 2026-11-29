@@ -204,3 +204,20 @@ def test_step_must_match_declared_ladder() -> None:
         _validate_params(spec, _Payload(params={"steps": 15}))  # type: ignore[arg-type]
     assert exc.value.details.get("options") == [10, 20, 30]
     assert _validate_params(spec, _Payload(params={"steps": 30}))["steps"] == 30  # type: ignore[arg-type]
+
+
+def test_fractional_int_is_rejected_not_truncated() -> None:
+    """页面显示 2.9、供应商收到 2 是最隐蔽的「值没生效」。"""
+    from core.exceptions import BadRequest
+
+    spec = _schema_spec({"steps": {"type": "int", "min": 10, "max": 30}})
+    with pytest.raises(BadRequest, match="整数"):
+        _validate_params(spec, _Payload(params={"steps": 20.5}))  # type: ignore[arg-type]
+
+
+def test_int_without_min_accepts_zero() -> None:
+    """未声明 min 时不能默认成 1：`seed=0` 是合法且常用的值。"""
+
+    spec = _schema_spec({"seed": {"type": "int", "max": 100}})
+    resolved = _validate_params(spec, _Payload(params={"seed": 0}))  # type: ignore[arg-type]
+    assert resolved["seed"] == 0

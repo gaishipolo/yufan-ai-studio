@@ -315,3 +315,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生成 M3：**done**。资产指针写回失败改为 `logger.exception` + rollback，不再静默。
 - 生成 M6：**done**。同步结算传 `persist_required`，落盘失败走 failed；顺带修正 `test_generation_ingest` 的 outbox 投递。
 - 模板包 M2：**done**。软删 key 再保存返回点名回收站的 409。
+
+### 8.15 第十三批 Medium 状态（2026-11-29）
+
+- 模板包 M3：**done**。未知 `slotValues` key 直接 400 并点名，不再静默丢弃。
+- 模板包 M5：**done**。新增发布内容指纹（排除展示字段），只改展示图不再虚增版本。
+- 模板规格基座 M7：**done**。int 参数拒绝小数截断；未声明 `min` 不再默认 1。

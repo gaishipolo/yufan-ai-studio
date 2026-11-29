@@ -58,7 +58,12 @@ from modules.template_pack.spec_catalog import (
     model_capability,
     model_catalog,
 )
-from modules.template_pack.spec_gate import GateReport, review_draft, review_publish
+from modules.template_pack.spec_gate import (
+    GateReport,
+    publish_fingerprint_of,
+    review_draft,
+    review_publish,
+)
 from modules.template_pack.spec_schema import (
     CompiledSlotOut,
     SpecCompileIn,
@@ -389,7 +394,7 @@ async def publish(session: AsyncSession, actor: CurrentUser, key: str) -> SpecPu
     assert snapshot is not None
 
     latest = await _latest(session, head)
-    fingerprint = report.fingerprint
+    fingerprint = publish_fingerprint_of(payload)
     # 只比指纹不够：作者没改草稿、但文本资产改了正文，内联后的 prompt 也会变，
     # 那时必须发新版本，否则使用者拿到的还是旧文案。
     if (
@@ -911,6 +916,14 @@ async def _fills(
     不猜类型。
     """
     lookup = get_library_lookup()
+    known = {slot.key for slot in spec.slots}
+    unknown = sorted(set(values) - known)
+    if unknown:
+        # 页面停在旧版本 / 槽位已删 / 调用方拼错 key：静默忽略会让用户挑的素材
+        # 完全不生效（可选槽位还会用 empty_text 照常生成）。
+        raise BadRequest(
+            f"未知槽位：{'、'.join(unknown)}；请刷新模板后再填写"
+        )
     fills: dict[str, FilledSlot] = {}
     for slot in spec.slots:
         chosen = [item for item in values.get(slot.key, ()) if item]
