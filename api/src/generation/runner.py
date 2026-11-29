@@ -76,6 +76,9 @@ from infra.queue.base import Job, JobQueue
 
 logger = get_logger(__name__)
 
+#: 已提示过「记录缺时间字段」的 id；上限防长期进程内存膨胀。
+_BUDGET_MISSING_WARNED: set[str] = set()
+
 JOB_SUBMIT = "generation.submit"
 JOB_POLL = "generation.poll"
 
@@ -1325,6 +1328,17 @@ class GenerationRunner:
         1800 秒差了 6 倍 —— 一个 5 分钟的视频会在第 5 分钟被判「生成超时」。
         """
         if record.timeout_started_at is None and record.created_at is None:
+            # store 忘了映射时间字段：只能靠 max_polls 兜底，但必须留下可查的
+            # 证据（同一记录只吼一次，避免每次轮询刷屏）。
+            if record.id not in _BUDGET_MISSING_WARNED:
+                if len(_BUDGET_MISSING_WARNED) > 512:
+                    _BUDGET_MISSING_WARNED.clear()
+                _BUDGET_MISSING_WARNED.add(record.id)
+                logger.warning(
+                    "生成记录缺少时间字段，墙钟预算失效，仅靠 max_polls kind=%s id=%s",
+                    record.kind,
+                    record.id,
+                )
             return False
         return cls._elapsed_seconds(record) > settings.generation_timeout_sec
 

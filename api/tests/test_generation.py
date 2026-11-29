@@ -1871,3 +1871,23 @@ def test_sync_settle_fails_when_required_persist_fails(
 
     assert "succeeded" not in failed, "临时直链没落盘却标了成功"
     assert "error" in failed and "未落库" in failed["error"]
+
+
+def test_missing_time_fields_log_once_and_rely_on_poll_cap(caplog) -> None:
+    """store 忘映射时间字段时预算失效，但必须留下可查的 warning。"""
+    from generation.runner import GenerationRunner
+    from generation.spec import GenerationRecord
+
+    record = GenerationRecord(
+        id="no-time-record",
+        kind="video",
+        model="m",
+        prompt="",
+        status="running",
+        owner_id="u",
+    )
+    caplog.set_level("WARNING", logger="generation.runner")
+    assert GenerationRunner._timed_out(record) is False
+    assert GenerationRunner._timed_out(record) is False
+    hits = [item for item in caplog.records if "缺少时间字段" in item.message]
+    assert len(hits) == 1

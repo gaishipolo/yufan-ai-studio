@@ -120,6 +120,7 @@
 - 触发与后果：新 store 忘记映射时间字段时，任务会一直轮询到次数上限（默认 900×2 秒）才失败，且日志里没有任何「预算缺失」的提示。
 - 最小修复属主：`generation.spec` / `runner`——`GenerationRecord` 缺时间时记一次 warning 并回退到 `max_polls` 口径。
 - 验证：桩 record 两字段为 None，断言出现 warning 且仍在 max_polls 处失败。
+- **状态（2026-11-29）**：已修复。两字段都为空时记一次 warning（按 id 去重，上限 512），仍按 max_polls 口径失败；新增回归断言只告警一次。
 
 ### L5 恢复期 dispatch 失败只留日志：没有巡检的 kind 会永久停在 queued
 

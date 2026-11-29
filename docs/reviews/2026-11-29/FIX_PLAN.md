@@ -641,3 +641,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 回填此前批次已修复但缺状态行：生成 H1/H2/H3、LLM H1/H2/M5/M6/L1、身份 L2、图像 L1、导出 L5/L6、任务 M4、模板封装 H1/M2/M4、模板核 M1/M2/M3、模板规格前端 H1/L5/L6。
 - 剩余未处理集中在第 9 节：任务 M5/M6/L7、用量/导出 M5、素材库 L1/L4、图像 L2、共享运行时 L5、身份 L5、模板库 L7、模板封装 L4、生成 L4 等。
+
+### 8.74 第七十批 Low 状态（2026-11-29）
+
+- 生成 L4：**done**。记录缺时间字段时 warning 一次（按 id 去重），预算失效可见，仍由 max_polls 兜底。
