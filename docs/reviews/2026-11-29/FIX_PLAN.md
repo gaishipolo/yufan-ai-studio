@@ -569,3 +569,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板库前端 L2：**done**。`missing` 判定按 `binding ?? 'user'` 归一。
 - 模板库前端 L5：**done**。包分发匹配的 `group` 先 trim，与容器绘制一致。
 - 生图 L1：**done**（补记）。用量明细补 `ownerName`，与总览同口径。
+
+### 8.64 第六十批 Low 状态（2026-11-29）
+
+- LLM L3：**done**。原子写抽到 `infra/atomic_file`：保留权限、POSIX fsync 目录；两处调用点共用。

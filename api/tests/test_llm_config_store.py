@@ -688,3 +688,19 @@ def test_store_writes_through_the_source_env_path(
 
     save_provider("x", base_url="https://x.example/v1", api_key="k", models=())
     assert "LLM_X_API_KEY=k" in target.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="POSIX 权限语义")
+def test_atomic_write_preserves_file_mode(tmp_path) -> None:
+    """保存配置不能把 .env 从 0644 变成 0600：备份/只读 sidecar 会突然读不到。"""
+    import os
+
+    from infra.atomic_file import atomic_write_text
+
+    target = tmp_path / ".env"
+    target.write_text("OLD=1\n", encoding="utf-8")
+    os.chmod(target, 0o644)
+
+    atomic_write_text(target, "NEW=2\n")
+    assert target.read_text(encoding="utf-8") == "NEW=2\n"
+    assert target.stat().st_mode & 0o777 == 0o644

@@ -158,6 +158,7 @@
   崩溃在 `fsync` 与 `replace` 之间时目录项可能未落盘（Windows 不受影响）。
 - 最小修法归属：`store.py`（保留原 `st_mode` + 目录 fsync，或与 runtime_config 合并成一处工具）。
 - 验证：POSIX 用例断言保存前后 `st_mode` 不变。
+- **状态（2026-11-29）**：已修复。新增 `infra/atomic_file.py::atomic_write_text`：保留原文件权限、POSIX 上 fsync 目录项；LLM store 与 model-driver runtime_config 都改调它，重复实现删除。POSIX 用例断言 0644 不变（Windows 跳过）。
 
 ### L4 `/test` 契约是 `ApiResponse[dict]`，前端只能手写类型
 

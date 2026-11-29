@@ -27,11 +27,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import tempfile
 from collections.abc import Sequence
-from contextlib import suppress
 from dataclasses import dataclass
 
+from infra.atomic_file import atomic_write_text
 from infra.env_lock import env_write_lock
 from infra.llm.providers import source as provider_source
 from infra.llm.providers.openai_compatible import (
@@ -419,21 +418,7 @@ def _replace_lines(lines: list[str], changes: dict[str, str]) -> list[str]:
 
 
 def _atomic_write(lines: list[str]) -> None:
-    env_path = provider_source.env_path()
-    env_path.parent.mkdir(parents=True, exist_ok=True)
-    text = "\n".join(lines) + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=".env-llm-", dir=str(env_path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_name, env_path)
-    except BaseException:
-        with suppress(OSError):
-            os.unlink(tmp_name)
-        raise
-
+    atomic_write_text(provider_source.env_path(), "\n".join(lines) + "\n")
 
 __all__ = [
     "MAX_CHAIN",

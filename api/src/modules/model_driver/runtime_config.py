@@ -45,13 +45,12 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import tempfile
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 from core.config import ENV_FILE
+from infra.atomic_file import atomic_write_text
 from infra.env_lock import env_write_lock
 from infra.env_settings import clear_cache
 from infra.http import validate_public_url
@@ -447,22 +446,7 @@ def _replace_lines(lines: list[str], changes: dict[str, str]) -> list[str]:
 
 
 def _atomic_write(lines: list[str]) -> None:
-    """同目录临时文件 + 原子替换，失败不留半截文件。"""
-    _ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
-    text = "\n".join(lines) + "\n"
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=".env-runtime-", dir=str(_ENV_PATH.parent)
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_name, _ENV_PATH)
-    except BaseException:
-        with suppress(OSError):
-            os.unlink(tmp_name)
-        raise
-
+    """同目录临时文件 + 原子替换，失败不留半截文件；权限与目录项由工具处理。"""
+    atomic_write_text(_ENV_PATH, "\n".join(lines) + "\n")
 
 __all__ = ["FIELDS", "ConfigField", "ConfigItem", "ConfigUpdate", "apply_updates", "list_items"]
