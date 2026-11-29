@@ -751,6 +751,13 @@ class IdentityService:
         )
         if revoked:
             await self.session.commit()
+            await self._audit_change(
+                "identity.user.logout",
+                str(claims.get("sub") or ""),
+                target_type="session",
+                target_id=session_id,
+                detail={"reason": "logout"},
+            )
 
     async def list_sessions(self, actor: CurrentUser) -> list[SessionOut]:
         """当前账号的有效会话。`current` 靠令牌里的 sid 比对，前端据此标「本机」。"""
@@ -797,6 +804,13 @@ class IdentityService:
         await self._guard_target_not_above(user, await self._actor_codes(actor), actor)
         count = await self.sessions.revoke_all(user.id, reason="admin_revoke")
         await self.session.commit()
+        await self._audit_change(
+            "identity.user.sessions_revoke",
+            actor.id,
+            target_type="user",
+            target_id=user.id,
+            detail={"revokedSessions": count, "via": "admin"},
+        )
         logger.info("管理员 %s 吊销了 %s 的 %d 个会话", actor.id, user.username, count)
         return count
 
@@ -897,10 +911,25 @@ class IdentityService:
         fields = payload.model_dump(exclude_unset=True)
 
         async def apply(user: Any) -> Any:
+            changed = sorted(field for field in _PROFILE_FIELDS if field in fields)
             for field in _PROFILE_FIELDS:
                 if field in fields:
                     setattr(user, field, fields[field])
             await self.session.commit()
+            if changed:
+                await self._audit_change(
+                    "identity.me.update",
+                    actor.id,
+                    target_type="user",
+                    target_id=user.id,
+                    # 只记字段名与「邮箱是否变了」：邮箱是敏感找回入口，
+                    # 审计表长期保留，不记完整地址。
+                    detail={
+                        "fields": changed,
+                        "emailChanged": "email" in fields,
+                        "source": "self",
+                    },
+                )
             return await self.me(actor)
 
         if "email" not in fields:
@@ -1142,7 +1171,24 @@ class IdentityService:
                 actor.id,
                 target_type="user",
                 target_id=user.id,
-                detail={"revokedSessions": revoked, "via": "patch"},
+                detail={
+                    "revokedSessions": revoked,
+                    "via": "patch",
+                    "fields": sorted(fields),
+                },
+            )
+        elif fields:
+            # 邮箱改绑 / 昵称等资料修改：原先只有启停才留痕，改找回入口反而没有。
+            await self._audit_change(
+                "identity.user.update",
+                actor.id,
+                target_type="user",
+                target_id=user.id,
+                detail={
+                    "fields": sorted(fields),
+                    "emailChanged": "email" in fields,
+                    "via": "patch",
+                },
             )
         return await self.get_user(user.id)
 
@@ -1565,6 +1611,13 @@ class IdentityService:
             group.description = fields["description"]
         await self.session.flush()
         await self.session.commit()
+        await self._audit_change(
+            "identity.group.update",
+            actor.id,
+            target_type="group",
+            target_id=group.id,
+            detail={"fields": sorted(fields), "name": group.name},
+        )
         logger.info("管理员 %s 编辑小组 %s", actor.id, group.name)
         return await self._group_out(group)
 

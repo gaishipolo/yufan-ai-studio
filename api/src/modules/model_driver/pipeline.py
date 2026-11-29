@@ -57,5 +57,8 @@ class ModelDriverPipeline:
             prompt=record.prompt,
             params=params if isinstance(params, dict) else {},
             reference_urls=record.reference_urls,
+            # 本链路只收 `data:` URI（service 已拒绝 http(s)），所以有参考素材
+            # 时通道恒为 base64。台账不看这个列，就无法回答「这次为什么走内联」。
+            channel_used="base64" if record.reference_urls else "",
             request_id=record.id,
         )

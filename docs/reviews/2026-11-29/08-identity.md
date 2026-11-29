@@ -56,6 +56,7 @@
 - 触发与后果：攻击者先改绑邮箱（M3）再被管理员踢下线时，`app audit` 里能看到的只有「管理员重置密码」这类强动作；邮箱何时被谁改成什么、哪台设备被踢，全在滚动日志里，一轮日志轮转即不可追溯。`purge.py:320-341` 的注释正是这条纪律的原文（「批量清理最容易变成查不出来的事」），说明缺口是实现漂移而非取舍。
 - 最小修复属主：`service.py::update_me` / `update_user` / `revoke_user_sessions` / `update_group` / `logout_by_token`——统一走已有的 `_audit_change`，`detail` 只放字段名与新旧值的非敏感部分（邮箱可只记 `email` 变更标记，不记完整地址）。
 - 验证：`test_identity_audit.py` 增四条：自助改邮箱、管理员改他人邮箱、管理员踢下线、小组改名，分别断言对应 `action` 落库且 `detail` 不含口令/令牌。
+- **状态（2026-11-29）**：已修复。`update_me`（`identity.me.update`，只记字段名与 `emailChanged`）、`update_user` 非启停分支（`identity.user.update`）、`revoke_user_sessions`、`update_group`、`logout_by_token` 都接上 `_audit_change`；启停审计补 `fields`。四条回归已加。
 
 ### M5 「至少保留一个启用超管」是 flush 后数一遍，没有锁也没有串行化：两个管理员互相停用可以同时通过
 

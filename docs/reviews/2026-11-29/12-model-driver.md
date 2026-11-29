@@ -70,6 +70,7 @@
 - 触发与后果：往 `drivers/` 写一个文件即等于在 API 进程里执行任意代码（端点权限 `model_driver:refresh`），事后审计表里没有任何痕迹。两个管理员同时点刷新、或周期任务（`maintenance.py:153-180`，`leader_only=False`，每实例每 5 分钟）与端点撞上时：两边都会 `_load_module` 同一新文件并 `router.register`，后者得到 `RegistryError("供应商已注册")`，而 `_register_loaded` 会把**已经注册成功**的驱动在清单里改成 `loaded=False`（`:395-404`）；`_mount_extra_routes` 的检查-追加窗口还会让同一个 `APIRouter` 被 `include_router` 两次（同一批端点出现两遍）。
 - 最小修复属主：`registry.refresh` 加进程内互斥（`threading.Lock`）+ 幂等登记（注册前再查一次 `_registered`/路由现状）；`router.refresh_drivers` 补 `audit("model_driver.drivers.refresh", detail={added, errors, operator})`。
 - 验证：两个线程并发 `refresh()`（新文件已就位），断言只注册一次、无 `RegistryError`、`module_router.routes` 无重复 `path+method`；端点调用后审计表有一条含 `added` 的记录。
+- **状态（2026-11-29）**：已修复。`refresh` 加进程内 `threading.Lock` 串行化；端点写 `model_driver.drivers.refresh` 审计（added / changedFiles / errors / operator）。回归覆盖双线程只新增一次与端点审计。
 
 ### M6 模型 id 没有前缀契约：任何驱动文件都能按文件名字典序抢占别的厂商的模型 id
 
@@ -84,6 +85,7 @@
 - 触发与后果：经 `/model-driver/tasks` 或注入口提交的所有任务，台账 `channel_used` 一律 NULL。运维想回答「同一份素材这次为什么走了 OSS/Base64」时，这条链没有答案；测试 `tests/test_driver_submission_ledger.py:121-145` 用手工构造的 `channel_used=` 覆盖了该列，因此红灯不会亮。
 - 最小修复属主：`modules/model_driver/pipeline.py::build_request`——按 `record.reference_urls` 的实际形态汇总（当前本链只收 `data:` URI，恒为 `base64`），或在文档里明确该列对本 kind 不适用并删掉驱动侧的传参。
 - 验证：经注入口提交一条带参考素材的任务，断言回执 `channel_used` 非空；测试改为走 pipeline 而不是直接构造 `GenerationRequest`。
+- **状态（2026-11-29）**：已修复。`build_request` 有参考素材时传 `channel_used="base64"`（本链路只收 data URI），否则空串；回归直接走 pipeline 断言两种情形。
 
 ### L1 `account._fetch_headers` 超时后不杀 node 子进程，泄漏进程并拖住同账号的令牌锁
 

@@ -291,3 +291,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 身份 M7：**done**。同名非内置角色会让内置引导拒绝启动；权限补齐只作用于 `is_builtin=True`。
 - 模型驱动 M4：**done**。不支持的取消返回 501 且本地保持 running；成功/失败/不支持都写 `model_driver.cancel` 审计。
+
+### 8.11 第九批 Medium 状态（2026-11-29）
+
+- 身份 M4：**done**。自助改资料、管理员改资料/踢下线、小组改名、登出都接上审计；邮箱只记字段名与变更标记。
+- 模型驱动 M5：**done**。热刷新加进程内互斥，端点写 `model_driver.drivers.refresh` 审计。
+- 模型驱动 M7：**done**。本链路 `build_request` 传 `channel_used=base64`（有参考素材时），台账不再恒为空。

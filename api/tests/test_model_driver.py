@@ -827,3 +827,50 @@ def test_cancel_success_is_audited(
         )
     finally:
         _cleanup([job_id])
+
+
+def test_refresh_endpoint_is_audited(client: TestClient) -> None:
+    """热刷新会 import 任意驱动文件：谁刷的、接上了什么必须留痕。"""
+    from core import audit
+    from db.audit_sink import write
+
+    entries: list[audit.AuditEntry] = []
+
+    async def sink(entry: audit.AuditEntry) -> None:
+        entries.append(entry)
+
+    audit.set_audit_sink(sink)
+    try:
+        resp = client.post(f"{API}/model-driver/refresh")
+        assert resp.status_code == 200, resp.text
+    finally:
+        audit.set_audit_sink(write)
+
+    matched = [entry for entry in entries if entry.action == "model_driver.drivers.refresh"]
+    assert matched, "刷新端点没有写审计"
+
+
+def test_build_request_reports_the_inline_reference_channel() -> None:
+    """台账 `channel_used`：本链路只收 data URI，有参考素材就是 base64。"""
+    from generation.pipeline import get_pipeline
+    from generation.spec import GenerationRecord
+
+    def record(*refs: str) -> GenerationRecord:
+        return GenerationRecord(
+            id="jr-1",
+            kind=KIND_MODEL_DRIVER,
+            model="md-sync-image",
+            prompt="p",
+            status="queued",
+            owner_id="u_me",
+            reference_urls=tuple(refs),
+        )
+
+    pipeline = get_pipeline(KIND_MODEL_DRIVER)
+    with_refs = asyncio.run(
+        pipeline.build_request(record("data:image/png;base64,AAAA"))
+    )
+    assert with_refs.channel_used == "base64"
+
+    without = asyncio.run(pipeline.build_request(record()))
+    assert without.channel_used == ""

@@ -329,3 +329,33 @@ def test_refresh_periodic_runs_on_every_instance() -> None:
 
     job = next(j for j in periodic_jobs() if j.name == "model_driver.drivers.refresh")
     assert job.leader_only is False, "周期刷新只在 leader 上跑 —— 多实例收不了敛"
+
+
+def test_concurrent_refresh_loads_each_new_driver_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _restore_driver_state: None
+) -> None:
+    """两个线程同时刷新：串行化后只有一方把它当「新增」，且不互相踩出错误。"""
+    import threading
+
+    name = _write_driver(tmp_path, "refresh_fake")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    _use_drivers(monkeypatch, name)
+
+    results: list[registry.RefreshResult] = []
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            results.append(registry.refresh(operator="t"))
+        except BaseException as exc:  # noqa: BLE001 - 线程里要带回来再断言
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors, errors
+    loaded = [result for result in results if name in result.added]
+    assert len(loaded) == 1, "同一个新驱动只能被算作一次新增"

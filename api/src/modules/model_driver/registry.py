@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import pkgutil
+import threading
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +36,9 @@ from infra.ai.router import ModelRouter
 from modules.model_driver import spec as standard
 
 logger = get_logger(__name__)
+
+# 刷新会 import 任意 `.py` 并改注册表：进程内必须串行，否则并发刷新会互相踩。
+_REFRESH_LOCK = threading.Lock()
 
 _DRIVERS_PACKAGE = "modules.model_driver.drivers"
 
@@ -533,7 +537,7 @@ def _recheck_runtime_config() -> tuple[str, ...]:
     return tuple(problems)
 
 
-def refresh(*, operator: str = "") -> RefreshResult:
+def _refresh_unlocked(*, operator: str = "") -> RefreshResult:
     """重新扫描驱动目录，把**新增**的驱动文件热接上。
 
     ## 边界（这几条是刻意选的，不是没做完）
@@ -627,6 +631,17 @@ def refresh(*, operator: str = "") -> RefreshResult:
         operator=operator,
         refreshed_at=refreshed_at,
     )
+
+
+def refresh(*, operator: str = "") -> RefreshResult:
+    """进程内串行化的热刷新：两个管理员同时点、巡检与端点撞上也只扫一次。
+
+    串行化不只是「省一次扫描」：并发时两侧会同时 import 同一个新文件并
+    `router.register`，后到者拿到 `RegistryError`，而加载清单会把**已经成功**
+    的驱动改成 `loaded=False`；`_mount_extra_routes` 还可能把同一批端点挂两遍。
+    """
+    with _REFRESH_LOCK:
+        return _refresh_unlocked(operator=operator)
 
 
 def reset_drivers() -> None:

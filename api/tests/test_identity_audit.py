@@ -237,3 +237,84 @@ def test_refresh_token_reuse_is_audited(
     assert entry.target_type == "session"
     assert entry.target_id  # sid
     assert "userAgent" in entry.detail
+
+
+def test_self_email_change_is_audited(
+    client: TestClient, captured: list[audit.AuditEntry]
+) -> None:
+    """自助改邮箱是接管账号的第一步，必须能查到「谁什么时候改的」。"""
+    admin = _admin(client)
+    user, headers = _make_user(client, admin, [])
+    captured.clear()
+
+    resp = client.patch(
+        f"{API}/me",
+        json={"email": f"audit_{_suffix()}@example.test", "currentPassword": "pass-12345"},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+
+    entry = _only(captured, "identity.me.update")
+    assert entry.target_id == user["id"]
+    assert entry.detail["emailChanged"] is True
+    assert "email" in entry.detail["fields"]
+    assert "password" not in str(entry.detail).lower(), "审计不能带口令"
+
+
+def test_admin_email_change_is_audited(
+    client: TestClient, captured: list[audit.AuditEntry]
+) -> None:
+    """管理员改他人找回入口：原先只有启停留痕，改邮箱反而没有。"""
+    admin = _admin(client)
+    user, _ = _make_user(client, admin, [])
+    captured.clear()
+
+    resp = client.patch(
+        f"{API}/users/{user['id']}",
+        json={"email": f"audit_{_suffix()}@example.test"},
+        headers=admin,
+    )
+    assert resp.status_code == 200, resp.text
+
+    entry = _only(captured, "identity.user.update")
+    assert entry.target_id == user["id"]
+    assert entry.detail["emailChanged"] is True
+    assert "email" in entry.detail["fields"]
+
+
+def test_admin_revoke_sessions_is_audited(
+    client: TestClient, captured: list[audit.AuditEntry]
+) -> None:
+    """踢下线等于拿走访问权：谁踢的、踢掉几条，都要能查。"""
+    admin = _admin(client)
+    user, _ = _make_user(client, admin, [])
+    captured.clear()
+
+    resp = client.post(f"{API}/users/{user['id']}/revoke-sessions", headers=admin)
+    assert resp.status_code == 200, resp.text
+
+    entry = _only(captured, "identity.user.sessions_revoke")
+    assert entry.target_id == user["id"]
+    assert entry.detail["via"] == "admin"
+
+
+def test_group_rename_is_audited(
+    client: TestClient, captured: list[audit.AuditEntry]
+) -> None:
+    """小组改名会改变成员在界面上的可见分组，改名动作也要留痕。"""
+    admin = _admin(client)
+    group = client.post(
+        f"{API}/groups", json={"name": f"audit_g_{_suffix()}"}, headers=admin
+    ).json()["data"]
+    captured.clear()
+
+    resp = client.patch(
+        f"{API}/groups/{group['id']}",
+        json={"name": f"audit_g2_{_suffix()}"},
+        headers=admin,
+    )
+    assert resp.status_code == 200, resp.text
+
+    entry = _only(captured, "identity.group.update")
+    assert entry.target_id == group["id"]
+    assert "name" in entry.detail["fields"]

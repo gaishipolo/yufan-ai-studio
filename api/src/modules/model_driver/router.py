@@ -191,6 +191,20 @@ async def refresh_drivers(
       而不是等下次重启。
     """
     result = await run_in_threadpool(refresh_registry, operator=actor.id)
+    # 往 drivers/ 写文件等于在 API 进程里执行代码：谁在什么时候刷新了、接上了
+    # 什么、带回了哪些错误，必须能查。
+    await audit(
+        "model_driver.drivers.refresh",
+        actor_id=actor.id,
+        target_type="model_driver",
+        target_id="drivers",
+        detail={
+            "added": list(result.added),
+            "changedFiles": list(result.changed_files),
+            "errors": list(result.errors),
+            "operator": result.operator,
+        },
+    )
     return ApiResponse.ok(
         RefreshOut(
             added=list(result.added),
