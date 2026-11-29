@@ -210,3 +210,38 @@ def test_reset_password_does_not_exhaust_the_connection_pool(client) -> None:  #
         f"并发重置口令时同时占用 {state['peak']} 条连接（闸门容量 {_HASH_WORKERS}）："
         "闸门大概又被放到了守卫之后——先借连接、再排队"
     )
+
+
+def test_update_email_does_not_exhaust_the_connection_pool(client) -> None:  # noqa: ANN001
+    """改邮箱是第五条 scrypt 路径：闸门也必须放在 `_require_user` 之前。"""
+    from db.session import get_session_factory
+    from modules.identity.schema import ProfileUpdateIn
+    from modules.identity.service import IdentityService
+
+    old_password = "old-pass-12345"
+    user_ids = _make_gate_users("gate-me", CONCURRENCY // 2, old_password)
+
+    async def scenario() -> None:
+        factory = get_session_factory()
+
+        async def one(user_id: str, index: int) -> None:
+            async with factory() as session:
+                actor = CurrentUser(id=user_id, name=f"gate-me-{index}")
+                with contextlib.suppress(OldPasswordMismatch, RateLimited):
+                    await IdentityService(session).update_me(
+                        actor,
+                        ProfileUpdateIn(
+                            email=f"new-{index}@example.com",
+                            current_password="wrong-pass",
+                        ),
+                    )
+
+        await asyncio.gather(*(one(user_id, i) for i, user_id in enumerate(user_ids)))
+
+    with _connection_peak() as state:
+        asyncio.run(scenario())
+
+    assert state["peak"] <= _HASH_WORKERS + MAX_EXTRA, (
+        f"并发改邮箱时同时占用 {state['peak']} 条连接（闸门容量 {_HASH_WORKERS}）："
+        "password_slot 又被放到查库之后了"
+    )

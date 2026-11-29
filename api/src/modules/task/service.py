@@ -664,13 +664,19 @@ class TaskService:
         # 第一跳就被判超时，形成「重试 → 立刻超时」的死循环。
         task.started_at = datetime.now(tz=UTC)
         task.updated_at = datetime.now(tz=UTC)
-        await self.session.commit()
 
         # 业务表清了号还不够：百炼的台账键就是任务 id，上一轮的 submitted 行
         # 还在的话，下一跳 submit 的只读恢复会把它捡回来 —— 用户点了重提，
         # 一次新的付费 POST 都不发，拿回的还是上一轮那条失败任务。
-        # 放在 commit 之后：作废是独立事务，失败也不能回滚业务记录的复位。
-        await abandon_submission(task.id)
+        # **先作废、再提交复位**：abandon 是独立事务；失败就回滚，任务保持
+        # failed 可再次重试，不能出现「已 queued 但没派发、也退不回来」的半死状态。
+        try:
+            await abandon_submission(task.id)
+        except Exception:  # noqa: BLE001 - 台账不可用时拒绝这次重试，而不是留下半死任务
+            logger.exception("重试前作废提交台账失败 id=%s", task.id)
+            await self.session.rollback()
+            raise UpstreamError("提交台账暂时不可用，请稍后重试") from None
+        await self.session.commit()
 
         await audit(
             "task.retry",

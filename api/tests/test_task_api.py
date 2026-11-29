@@ -1233,3 +1233,51 @@ def test_delete_running_task_cancels_upstream_and_audits(
     assert gone is True
     assert detail["externalId"] == "ext-running-1"
     assert detail["submitAttempts"] == 1
+
+
+def test_retry_abandons_ledger_before_commit(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """台账作废失败不能留下「已 queued 但没有 job」的半死任务。"""
+    import modules.task.service as task_service
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+
+    async def make() -> str:
+        async with get_session_factory()() as session:
+            task = VideoTask(
+                title="台账坏掉",
+                prompt="雨夜霓虹",
+                status="failed",
+                model="Seedance 2.5",
+                model_id="seedance-2.5",
+                external_id="ext-ledger",
+                submit_attempts=1,
+                error_message="上一轮失败",
+                author_id="u_001",
+                author_name="老大",
+            )
+            session.add(task)
+            await session.commit()
+            return task.id
+
+    task_id = asyncio.run(make())
+
+    async def boom(task_id: str) -> None:
+        raise RuntimeError("ledger down")
+
+    monkeypatch.setattr(task_service, "abandon_submission", boom)
+
+    resp = client.post(f"{api}/tasks/{task_id}/retry?confirmCharged=true")
+    assert resp.status_code == 502, resp.text
+
+    async def after() -> VideoTask:
+        async with get_session_factory()() as session:
+            item = await session.get(VideoTask, task_id)
+            assert item is not None
+            return item
+
+    row = asyncio.run(after())
+    assert row.status == "failed"
+    assert row.external_id == "ext-ledger"
+    assert row.error_message == "上一轮失败"

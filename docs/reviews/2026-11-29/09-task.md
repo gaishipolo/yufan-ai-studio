@@ -47,6 +47,7 @@
 - 触发与后果：(a) `abandon` 抛错（DB 抖动）→ 任务已 queued 但接口 500，且**没有任何任务被派发**（`_dispatch` 未执行），用户重试只会拿到 `InvalidState("仅失败的任务可以重试")`；(b) `abandon` 静默失败/未注册（`core/ports/submission_ledger.py` 未装配时返回 0，`retry_task` 无从判断）→ 下一跳提交被恢复逻辑用旧凭证短路，用户"重新生成"拿回的仍是上一轮失败任务。
 - 最小修复属主：`modules/task/service.py`——把 `abandon_submission` 移进/贴近提交前的可重试位置（或失败时把任务显式置 failed 并保留 `error_message`），并在 `abandon` 失败时记录审计而不是让请求 500。
 - 验证：monkeypatch `abandon_submission` 抛 `RuntimeError`，断言任务不是"queued 且无 job"的半死状态（要么 failed 可重试，要么已派发）。
+- **状态（2026-11-29）**：已修复。`abandon_submission` 提前到 commit 前；失败则 rollback 并返回 502，任务保持 failed 可再次重试。
 
 ### M2 用量看板与导出没有排除派生任务：同一段素材被算两次、导出多两行
 

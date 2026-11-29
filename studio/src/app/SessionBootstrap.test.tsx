@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -111,6 +111,33 @@ describe('SessionBootstrap · 引导失败的出口', () => {
 
     expect(useSessionStore.getState().status).toBe('anonymous');
     expect(useSessionStore.getState().token).toBeNull();
+  });
+
+  it('恢复页出现后另一端退出，anonymous 会清掉 refreshError', async () => {
+    refreshMock.mockRejectedValue(new ApiError('连接不上服务', -1));
+    useSessionStore.setState({
+      status: 'loading',
+      subject: GUEST_SUBJECT,
+      token: null,
+      expiresAt: null,
+      refreshToken: 'rt',
+      refreshExpiresAt: null,
+      signOutReason: null,
+    });
+
+    renderBootstrap();
+    expect(await screen.findByText('无法恢复登录状态')).toBeInTheDocument();
+
+    act(() => {
+      useSessionStore.setState({
+        status: 'anonymous',
+        subject: GUEST_SUBJECT,
+        token: null,
+        refreshToken: null,
+      });
+    });
+
+    await waitFor(() => expect(screen.getByText('受保护内容')).toBeInTheDocument());
   });
 
   it('401 由拦截器清场，不显示「恢复失败」', async () => {

@@ -39,6 +39,7 @@
 - 触发与后果：冷启动只有刷新令牌 + 网络故障 → `refreshError` 被设上，用户看到恢复页；此时另一标签页退出（storage 事件）或一个迟到的 401 触发 `endSession` → `status` 变 `anonymous`、`refreshToken` 变 null → `needsRefresh` 变 false，effect 不再跑，`refreshError` 永远留着 → `children` 不被渲染，`<RequireAuth>` 根本没有机会执行重定向，登录页也不会出现。用户唯一的出路是点恢复页里的「重新登录」，后退/前进都不动（URL 还是原页面）。若恢复页还叠在 `/login` 之外的路由上，用户会以为整站挂了。
 - 最小修复属主：`app/SessionBootstrap.tsx`——`refreshError` 与 `status` 绑定：`const stuck = refreshError && status !== 'anonymous'`，或在 `useSessionStore` 订阅里 `if (status === 'anonymous' && refreshError) setRefreshError(null)`（副作用放在 `useEffect([status])` 里）。
 - 验证：`SessionBootstrap.test.tsx` 增加用例「网络失败 → 渲染恢复页 → 派发 storage 事件删掉 `sf_refresh_token` → 断言出现登录页 / `RequireAuth` 的 `Navigate`」，当前会停在恢复页。
+- **状态（2026-11-29）**：已修复。`status === 'anonymous'` 时清掉 `refreshError`，恢复页不再挡住登录页。
 
 ### M2 续期拿回了新的 `user` 却丢掉：权限/角色变更在整条会话里都不生效，`<Can>` 与导航继续按旧快照渲染
 

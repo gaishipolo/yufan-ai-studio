@@ -201,3 +201,9 @@ P2 起按各文档 §3 的 Medium/Low 顺序处理。Batch 3（library/image/sho
 - P0-4 任务 H3：**partial**。删除在途任务前做审计 + `provider.cancel` + `abandon_submission`；幂等键同键重放的墓碑仍未实现。
 - P1-1 共享 H1：**done**。续期只有 401 清场；502/超时/断网保留会话，watch 30 秒后重试。
 - P1-2 共享 H2：**done（竞态窗口）**。401 失败后轮询跟票 600ms；对方始终不写回仍按 401 清场。
+
+### 8.2 Batch 2 Medium 状态（2026-11-29）
+
+- 身份 M1：**done**。改邮箱的 `password_slot` 覆盖 `_require_user` 与验密；并发峰值用例已补。
+- 共享 M1：**done**。`SessionBootstrap` 在 anonymous 时清 `refreshError`，恢复页不再挡住登录页。
+- 任务 M1：**done**。`abandon_submission` 提前到 commit 前；失败返回 502 且任务保持 failed 可重试。

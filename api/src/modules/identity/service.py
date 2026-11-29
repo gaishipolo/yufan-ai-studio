@@ -874,26 +874,35 @@ class IdentityService:
         等于把「拿到令牌」升级成账号接管的第一步。只在**真的改**（含清空）时
         要求，纯改昵称/头像的请求不受影响。
         """
-        user = await self._require_user(actor.id)
         fields = payload.model_dump(exclude_unset=True)
-        email_changed = "email" in fields and fields["email"] != user.email
-        if email_changed:
-            current = payload.current_password
-            if not current:
-                raise BadRequest("修改邮箱需要输入当前密码")
-            async with password_slot():
+
+        async def apply(user: Any) -> Any:
+            for field in _PROFILE_FIELDS:
+                if field in fields:
+                    setattr(user, field, fields[field])
+            await self.session.commit()
+            return await self.me(actor)
+
+        if "email" not in fields:
+            return await apply(await self._require_user(actor.id))
+
+        # 改邮箱要算 scrypt：闸门必须在 `_require_user` **之前**，否则排队等哈希
+        # 的请求各占一条数据库连接，40 并发就能把池顶满（与 change_password 同构）。
+        key = f"pw:{actor.id}"
+        async with password_slot():
+            user = await self._require_user(actor.id)
+            if fields["email"] != user.email:
+                current = payload.current_password
+                if not current:
+                    raise BadRequest("修改邮箱需要输入当前密码")
                 ok = await verify_password_async(current, user.password_hash)
-            if not ok:
-                key = f"pw:{user.id}"
-                throttle.record_failure(key)
-                throttle.reject(key)
-                raise OldPasswordMismatch()
-            throttle.reset(f"pw:{user.id}")
-        for field in _PROFILE_FIELDS:
-            if field in fields:
-                setattr(user, field, fields[field])
-        await self.session.commit()
-        return await self.me(actor)
+                if not ok:
+                    await self.session.rollback()
+                    throttle.record_failure(key)
+                    throttle.reject(key)
+                    raise OldPasswordMismatch()
+                throttle.reset(key)
+            return await apply(user)
 
     async def change_password(self, user_id: str, payload: PasswordChangeIn) -> None:
         """自助改密：这条路径要算**两次** scrypt（验旧 + 算新）。

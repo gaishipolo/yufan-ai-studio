@@ -50,6 +50,12 @@ export function SessionBootstrap({ children }: { children: ReactNode }) {
   const [refreshError, setRefreshError] = useState<ApiError | null>(null);
   const [refreshAttempt, setRefreshAttempt] = useState(0);
 
+  // 另一端退出/迟到 401 会把 status 置 anonymous，但不会碰 refreshError；
+  // 不复位就会永远停在「无法恢复登录状态」，连登录页都到不了。
+  useEffect(() => {
+    if (status === 'anonymous') setRefreshError(null);
+  }, [status]);
+
   useEffect(() => {
     if (!needsRefresh) return undefined;
 
@@ -77,7 +83,7 @@ export function SessionBootstrap({ children }: { children: ReactNode }) {
   }
 
   // 换票失败（网络类）：同样不假装还在加载，给重试 / 重新登录两个出口
-  if (refreshError) {
+  if (refreshError && status !== 'anonymous') {
     return (
       <SessionRecovery error={refreshError} onRetry={() => setRefreshAttempt((n) => n + 1)} />
     );
