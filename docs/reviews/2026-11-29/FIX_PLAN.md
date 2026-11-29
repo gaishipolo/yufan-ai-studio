@@ -499,3 +499,13 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生图 L4：**部分修复**。巡检两条扫描各加联合索引 `(status, created_at)` / `(status, updated_at)`；`coalesce` 表达式索引留待需要时再做。
 - 模型驱动 L4：**done**。4xx 保留上游 code/message（429 单独文案）；素材元数据的时长/宽高/帧率转换失败转 400 而不是 500。
 - 附带：百炼「未知回执禁止重提」的测试期望从 `UpstreamError` 校正为台账的 `ReceiptConflict`（行为早已收口到 guard）。
+
+### 8.53 第四十九批 Low 状态（2026-11-29）
+
+- 生图 L3：**done**。通用入口拒绝 `internal`/`placeholder` 模型；占位模型不再能产出 example.com 假图。
+- 生图 L5：**done**。同键重放失败记录改 409 并要求换新键；成功记录仍按幂等返回。
+- 素材库 L2：**done**（补记）。搜索词 `%`/`_` 已转义。
+- 素材库 L7：**done**。标签深度注释统一为两级；`state_version` 不再把 0 说成哨兵。
+- 素材库 L9：**done**。按「新建随上传开放」定稿，`library:create` 与 `library:tag:manage` 文案写清边界。
+- 素材库 L10：**done**（补记）。`_assert_own_key` 只认原片键且排除回收站。
+- 导出 L3：**done**。`status` 入口收成任务词表；`since>=until` 保持 422；`appliedParams` 仍未加。

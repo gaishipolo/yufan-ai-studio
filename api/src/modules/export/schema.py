@@ -22,7 +22,8 @@ from modules.export.enums import ExportSource
 
 class ExportParams(CamelModel):
     status: str | None = Field(
-        default=None, description="仅 tasks：按任务状态过滤（如 succeeded / failed）"
+        default=None,
+        description="仅 tasks：按任务状态过滤（queued / running / completed / failed）",
     )
     model_id: str | None = Field(default=None, description="仅 tasks：按模型目录 id 过滤")
     action: str | None = Field(
@@ -41,6 +42,15 @@ class ExportParams(CamelModel):
         until = self.until if self.until.tzinfo else self.until.replace(tzinfo=UTC)
         if since >= until:
             raise ValueError("since 必须早于 until（否则导出必然是空文件）")
+        return self
+
+    @model_validator(mode="after")
+    def _check_status_vocabulary(self) -> ExportParams:
+        # 自由字符串会导出成「成功的空文件」：用户拼错 succeeded 时看到 0 行，
+        # 分不清「确实没数据」和「筛错了」。状态词表属于 tasks 源，放在入口校验。
+        allowed = ("queued", "running", "completed", "failed")
+        if self.status and self.status not in allowed:
+            raise ValueError(f"status 仅支持 {' / '.join(allowed)}（仅 tasks 源生效）")
         return self
 
 

@@ -101,6 +101,7 @@
 - 证据：`service.py:250-263` 只做 `router.resolve()` + `capability is IMAGE` 校验，未过滤 `spec.internal/placeholder`；过滤逻辑只存在于 `infra/ai/router.py:224-250` 的 `public_models()`（`modules/model_driver/service.py:286` 用了它）。错误文案（`service.py:254-259`）只列公开模型，说明作者知道这层区别，但没有拒绝。
 - 后果：生产环境里 echo 占位供应商仍会被扫入（`drivers/echo.py` 文件名不带下划线），用户猜中 `seedream-3` 就会得到一张 `https://example.com/mock/...` 的假图：状态 succeeded、图片裂开、无任何报错（落盘失败退回原链，`pipeline.py:536-553`）。修复属主：`service.py::generate` 对非公开模型直接 400（测试环境可显式放行）。
 - 验证：以 `seedream-3` 提交，断言 400 且未落库；公开模型仍 201。
+- **状态（2026-11-29）**：已修复。`generate` 在能力校验后拒绝 `internal`/`placeholder` 模型；`seedream-3` 提交返回 400，公开模型不受影响。替换链与离线联调仍可经 `resolve()` 按 id 取到实现。
 
 ### L4 巡检查询用不上索引：`status IN (...) ORDER BY coalesce(started_at, created_at)`
 
@@ -112,6 +113,7 @@
 
 - 证据：`service.py:243-246` 命中同键同指纹即 `return existing`，不看状态；路由层对这条路径与新建同样返回 201 +「已提交」（`router.py:41-58`）。
 - 后果：受理成功但响应在网络中丢失 → 前端保留同一 intent 键（`useGenerationSubmit.ts:30-40` 只在成功后换键）→ 该任务随后失败 → 用户再点提交，拿到的是那条 failed 记录和一句「已提交」，既没有新图也不会再提交供应商。修复属主：`service.py::generate` 对 `existing.status` 为终态时返回 409（或 200 + 明确的 `replayedFailed` 标记），让前端换新 intent。验证：failed 记录 + 同键请求，断言 409。
+- **状态（2026-11-29）**：已修复。`_idempotent_job` 命中 `failed` 时抛 409「上一次生图已失败，请换用新的幂等键」；`succeeded` 仍按幂等语义返回原记录。回归用例把记录置 failed 后用同键重放，断言 409 且提示含「已失败」。
 
 ## 4. 健壮性检查表
 

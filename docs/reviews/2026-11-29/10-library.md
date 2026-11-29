@@ -123,6 +123,7 @@
 
 - 证据：`service.py:320-321`、`service.py:1053-1054`（`LibraryAsset.name.ilike(f"%{keyword}%")`，无转义）。
 - 后果：搜「100%」命中全库；搜「A_B」把 `AXB` 也算命中。用户无法做精确子串搜索，且 PG 上前后通配的 `ilike` 用不到索引。
+- **状态（2026-11-29）**：已修复。资产与包两处搜索都过 `_escape_like` 并显式 `escape="\\"`，`%`/`_` 按字面匹配。
 - 修复属主：`service.py`——转义 `% _ \` 或用 `position(lower(keyword) in lower(name))`；如需按标签/所有者搜，另立参数。
 - 验证：建 `a%b` 与 `axb` 两条资产，搜 `a%b` 断言只返回前者。
 
@@ -162,6 +163,7 @@
 - 后果：下一次「按注释改代码」很容易把两级模型改回三级，或把 0 当哨兵重新引入（P2-2 已修过一次）。
 - 修复属主：`models.py` / `router.py` 注释。
 - 验证：无运行时验证；review 时对照 `MAX_TAG_DEPTH` 与 `ExpectedVersion` 即可。
+- **状态（2026-11-29）**：已修复。`models.py` / `router.py` 统一改成「最多两级」；`state_version` 注释改为「显式版本必须 ≥1」，不再把 0 说成哨兵。
 
 ### L8 标签树索引把超过两级的链截断，历史三级标签的 `depth`/`parentName` 显示错误
 
@@ -176,6 +178,7 @@
 - 后果：任何能上传的人都能往全局词表里加词（含维度级空分组），而整理/纠正要另一个码；测试（`test_library_pack_inherited.py:_pack`）正是依赖这一点。若这是有意设计，应在 `PermissionSpec` 描述里写清「新建随上传开放」，否则权限表读者会以为洞。
 - 修复属主：`router.py` 或 `__init__.py`（口径二选一）。
 - 验证：仅持 `library:create` 的账号 `POST /library/tags` 断言 200/403 与最终口径一致。
+- **状态（2026-11-29）**：按「新建随上传开放」定稿。`library:create` 描述写明含新建标签，改名/移动/删除归 `library:tag:manage`；两处权限文案同步，行为不变。
 
 ### L10 `_assert_own_key` 接受自己的 `cover_key` 与回收站行，可把缩略图当原片入库
 
@@ -183,6 +186,7 @@
 - 后果：持 `library:generation:ingest` 的账号（或回调被重放）可以把自己的 `previews/<sha>.jpg` 当 `storageKey` 再入库一条「原片」，得到 360×240 的假素材；也能把回收站里的行当来源复用。
 - 修复属主：`ingest.py::_assert_own_key`——只认 `storage_key` 且 `state != 'trash'`，或在返回前校验探测出的尺寸/摘要与源一致。
 - 验证：用自己资产的 `coverKey` 调 `POST /assets/from-generation`，断言 403。
+- **状态（2026-11-29）**：已修复。`_assert_own_key` 只认 `storage_key`，且要求 `deleted_at is null` 与 `state != 'trash'`；封面键与回收站行不能再当原片来源。
 
 ## 4. 健壮性检查表
 

@@ -75,7 +75,12 @@ module = ModuleSpec(
             group="资产库",
             pages=("page:library", "page:template-specs"),
         ),
-        PermissionSpec("library:create", "上传资产", group="资产库", pages=("page:library",)),
+        PermissionSpec(
+            "library:create",
+            "上传资产（含新建标签词条；改名 / 移动 / 删除需要 library:tag:manage）",
+            group="资产库",
+            pages=("page:library",),
+        ),
         PermissionSpec(
             "library:update",
             "修改本人资产的名称与标签",
@@ -132,7 +137,7 @@ module = ModuleSpec(
         ),
         PermissionSpec(
             "library:tag:manage",
-            "管理标签词表（改名 / 删除）",
+            "管理标签词表（改名 / 移动 / 删除）",
             group="资产库",
             pages=("page:library",),
         ),

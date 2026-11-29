@@ -86,7 +86,7 @@ def test_same_params_twice_is_409(client: TestClient, admin: dict[str, str]) -> 
 def test_different_params_are_not_duplicates(
     client: TestClient, admin: dict[str, str]
 ) -> None:
-    assert _create(client, admin, params={"status": "succeeded"}).status_code == 202
+    assert _create(client, admin, params={"status": "completed"}).status_code == 202
     assert _create(client, admin, params={"status": "failed"}).status_code == 202
 
 
@@ -110,6 +110,14 @@ def test_time_params_are_normalized_to_utc(
     params = resp.json()["data"]["params"]
     assert params["since"] == "2026-10-31T16:00:00+00:00"
     assert params["until"] == "2026-11-02T00:00:00+00:00", "naive 输入按 UTC 解释"
+
+
+def test_unknown_status_is_rejected_at_the_edge(
+    client: TestClient, admin: dict[str, str]
+) -> None:
+    """`succeeded` 不是任务状态：不能受理成一份只有表头的「成功」文件。"""
+    resp = _create(client, admin, params={"status": "succeeded"})
+    assert resp.status_code == 422, resp.text
 
 
 def test_same_instant_with_different_offsets_is_a_duplicate(

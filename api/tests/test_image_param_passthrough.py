@@ -120,11 +120,15 @@ def test_count_above_one_is_rejected_before_submit(client: TestClient) -> None:
     )
     assert top_level.status_code == 422, top_level.text
 
-    # 模型 schema 允许（echo 声明 max=4）时也不能放过
+    # 经 params 传也走同一份 schema：真实模型把 count 限成 1，不能只挡顶层字段
     via_params = client.post(
         f"{API}/generations/image",
         headers=headers,
-        json={"prompt": "两张", "model": "seedream-3", "params": {"count": 2}},
+        json={
+            "prompt": "两张",
+            "model": "agnes-image-2.5-flash",
+            "params": {"count": 2},
+        },
     )
     assert via_params.status_code == 400, via_params.text
-    assert "1 张" in via_params.json()["message"]
+    assert "count" in via_params.json()["message"]

@@ -177,3 +177,40 @@ def test_任务名上限与模板名和视频标题对齐() -> None:
     assert image_limit >= _limit(TemplateSpecIn, "name")
     assert image_limit == _limit(CreateTaskIn, "title")
     assert image_limit == ImageJob.__table__.c.name.type.length
+
+
+def test_占位模型不能从通用生图入口提交(client: TestClient) -> None:
+    """echo 的模型只供离线联调：猜中 id 也不能在通用入口产出 example.com 假图。"""
+    headers = _login(client)
+    resp = client.post(
+        f"{API}/generations/image",
+        headers=headers,
+        json={"prompt": "占位模型", "model": "seedream-3"},
+    )
+    assert resp.status_code == 400, resp.text
+    assert "不能用于通用生图入口" in resp.json()["message"]
+
+
+def test_failed_job_replay_needs_a_new_idempotency_key(client: TestClient) -> None:
+    """同键重放一条失败记录不能再回 201「已提交」：那张图永远不会出现。"""
+    from uuid import uuid4
+
+    async def mark_failed(job_id: str) -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(ImageJob, job_id)
+            assert row is not None
+            row.status = "failed"
+            row.error_message = "上游失败"
+            await session.commit()
+
+    headers = _login(client)
+    key = f"image-{uuid4().hex}"
+    body = {"prompt": "幂等失败重放", "idempotencyKey": key}
+    job_id = _submit(client, headers, body)
+    try:
+        asyncio.run(mark_failed(job_id))
+        again = client.post(f"{API}/generations/image", json=body, headers=headers)
+        assert again.status_code == 409, again.text
+        assert "已失败" in again.json()["message"]
+    finally:
+        _cleanup(job_id)

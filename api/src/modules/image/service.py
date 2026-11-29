@@ -212,7 +212,7 @@ class ImageService:
     async def _idempotent_job(
         self, actor_id: str, key: str, fingerprint: str
     ) -> ImageJob | None:
-        """同键重放：同内容返回原记录，不同内容 409。"""
+        """同键重放：同内容返回原记录，不同内容 409；上次已失败也 409。"""
         row = await self.session.scalar(
             select(ImageJob).where(
                 ImageJob.owner_id == actor_id,
@@ -225,6 +225,11 @@ class ImageService:
             raise Conflict(
                 "该幂等键已经用于另一份生图请求：同一次提交请复用原键，"
                 "新的提交请生成新的幂等键"
+            )
+        if row.status == STATUS_FAILED:
+            # 重放一条失败记录不能让用户以为「已重新提交」：那张图永远不会出现。
+            raise Conflict(
+                "该幂等键对应的上一次生图已失败：需要再生成请换用新的幂等键"
             )
         return row
 
@@ -259,6 +264,11 @@ class ImageService:
             )
         if spec.capability is not Capability.IMAGE:
             raise BadRequest(f"模型 {model_id!r} 不是生图模型")
+        # `resolve()` 按 id 能拿到内部/占位模型（替换链、离线联调需要），但通用
+        # 生图入口不能放行：占位供应商会返回 example.com 的假图且状态 succeeded，
+        # 内部模型则必然「调用档案标识不匹配」——两种都是全程没有有效报错的坏结果。
+        if spec.internal or spec.placeholder:
+            raise BadRequest(f"模型 {model_id!r} 不能用于通用生图入口")
         # 供应商未接入时在这里就暴露（provider_for 会抛 BadRequest）
         router.provider_for(spec.id)
         params = _validate_params(spec, payload)

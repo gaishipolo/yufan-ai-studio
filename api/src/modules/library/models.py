@@ -90,7 +90,7 @@ class LibraryAsset(Base, UUIDMixin, TimestampMixin):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reject_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
-    # 乐观锁：批量写、审核、共享决定都带版本。从 1 开始，0 表示「没带版本」。
+    # 乐观锁：批量写、审核、共享决定都带版本。从 1 开始；显式版本必须 ≥1。
     state_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     # 文本资产专用，其它类型恒为空串 / 1。`text_excerpt` 随列表一起返回，
     # 否则 24 张文字卡就要读 24 次 blob；`text_version` 是**内容版本**，
@@ -156,7 +156,7 @@ class LibraryAssetGroup(Base, UUIDMixin):
 
 
 class LibraryTag(Base, UUIDMixin):
-    """标签词表，**最多三级**：`parent_id == ""` 是一级，往下依次是二级、三级。
+    """标签词表，**最多两级**：`parent_id == ""` 是一级（维度），二级是标签。
 
     ## 为什么用空串而不是 NULL 表示「一级」
 
@@ -177,7 +177,7 @@ class LibraryTag(Base, UUIDMixin):
     __tablename__ = "library_tags"
 
     name: Mapped[str] = mapped_column(String(40), nullable=False)
-    #: 空串 = 一级；非空 = 父标签 id。最多三级（服务层守卫）。
+    #: 空串 = 一级；非空 = 父标签 id。最多两级（服务层守卫）。
     parent_id: Mapped[str] = mapped_column(
         String(32), default="", server_default="", nullable=False
     )
