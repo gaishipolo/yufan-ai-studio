@@ -240,9 +240,9 @@ class OpenAICompatibleClient:
             # 就知道上游没给，比编一个数字诚实。
             return LlmUsage(0, 0, 0)
         return LlmUsage(
-            prompt_tokens=int(raw.get("prompt_tokens") or 0),
-            completion_tokens=int(raw.get("completion_tokens") or 0),
-            total_tokens=int(raw.get("total_tokens") or 0),
+            prompt_tokens=_int_or_zero(raw.get("prompt_tokens")),
+            completion_tokens=_int_or_zero(raw.get("completion_tokens")),
+            total_tokens=_int_or_zero(raw.get("total_tokens")),
         )
 
     @staticmethod
@@ -350,6 +350,18 @@ class OpenAICompatibleClient:
                 raise BadRequest("LLM 上游返回的 JSON 结构不对")
             parsed = self._parse_response(body)
             return replace(parsed, platform_model=request.model)
+
+
+def _int_or_zero(value: object) -> int:
+    """usage 字段畸形时按 0 处理：请求已经送达并可能计费，不能因此 500。
+
+    网关回 `"n/a"`、对象、负数都见过；只有 int 才采信，其余一律 0。
+    """
+    try:
+        number = int(value)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return 0
+    return max(0, number)
 
 
 def _should_fallback(exc: BaseException) -> bool:

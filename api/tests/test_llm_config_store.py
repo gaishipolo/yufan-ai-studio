@@ -606,3 +606,15 @@ def test_旧default迁移不会把同前缀供应商判冲突(clean_env: None) -
     assert values.get("LLM_PRIMARY_BACKUP_BASE_URL") == "https://backup.example/v1"
     assert values.get("LLM_PRIMARY_BACKUP_API_KEY") == "sk-backup"
     assert {p.name for p in list_providers().providers} == {"primary", "primary_backup"}
+
+
+def test_migration_rejects_a_chain_over_the_runtime_limit() -> None:
+    """迁移不能写出运行时不接受的链：说成功就要保证可用。"""
+    from infra.llm.providers.openai_compatible import MAX_CHAIN
+    from modules.llm_config.migration import _rewrite_chain_for_migration
+    from modules.llm_config.store import ModelMapping
+
+    models = [ModelMapping(f"primary/m{i}", f"M{i}") for i in range(MAX_CHAIN + 1)]
+    raw = json.dumps([model.id for model in models])
+    with pytest.raises(ValueError, match="上限"):
+        _rewrite_chain_for_migration(raw, "primary", models)

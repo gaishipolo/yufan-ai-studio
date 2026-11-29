@@ -321,3 +321,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板包 M3：**done**。未知 `slotValues` key 直接 400 并点名，不再静默丢弃。
 - 模板包 M5：**done**。新增发布内容指纹（排除展示字段），只改展示图不再虚增版本。
 - 模板规格基座 M7：**done**。int 参数拒绝小数截断；未声明 `min` 不再默认 1。
+
+### 8.16 第十四批 Medium 状态（2026-11-29）
+
+- 模板包 M7：**done**。发布/下架共享状态 CAS，并发下架不会被发布覆盖。
+- LLM M3：**done**。迁移超长链直接报错，不写出运行时不接受的配置。
+- LLM M4：**done**。畸形 usage 归零，已计费的 200 响应不再变 500。

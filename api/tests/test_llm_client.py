@@ -987,3 +987,19 @@ def test_invalid_platform_id_is_a_bad_request_not_a_500() -> None:
                 LlmRequest(model="gpt-4", messages=(LlmMessage("user", "hi"),))
             )
         )
+
+
+def test_malformed_usage_does_not_fail_a_paid_response() -> None:
+    """usage 畸形时按 0 处理：请求已送达并可能计费，不能因此 500。"""
+    from infra.llm.client import OpenAICompatibleClient
+
+    usage = OpenAICompatibleClient._parse_usage(
+        {
+            "usage": {
+                "prompt_tokens": "n/a",
+                "completion_tokens": {"n": 1},
+                "total_tokens": -5,
+            }
+        }
+    )
+    assert usage == LlmUsage(0, 0, 0)

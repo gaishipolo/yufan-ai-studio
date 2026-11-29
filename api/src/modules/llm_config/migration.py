@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.random_rewrite import RANDOM_REWRITE_META_KEY, renamed_model_reference
 from db.app_meta import get_json, set_json
 from infra.env_lock import env_write_lock
-from infra.llm.providers.openai_compatible import provider_config
+from infra.llm.providers.openai_compatible import MAX_CHAIN, provider_config
 from infra.llm.providers.source import (
     all_keys_of,
     normalize_provider_name,
@@ -122,6 +122,13 @@ def _rewrite_chain_for_migration(
     # 旧配置写了空数组 = 没设过默认档；与「没写这个键」同口径，取第一项。
     if not result and models:
         return (models[0].id,)
+    if len(result) > MAX_CHAIN:
+        # 写进 .env 之后运行时每次都会报「最多 N 个」，而旧键已经被删，
+        # 用户回不去。迁移必须在这之前拒绝，保证「说成功就一定可用」。
+        raise ValueError(
+            f"LLM_MODEL_CHAIN 有 {len(result)} 项，超过运行时上限 {MAX_CHAIN}；"
+            "请先精简后再迁移"
+        )
     return tuple(result)
 
 

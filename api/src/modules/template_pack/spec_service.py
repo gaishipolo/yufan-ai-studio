@@ -412,9 +412,21 @@ async def publish(session: AsyncSession, actor: CurrentUser, key: str) -> SpecPu
         # `published_at` 不动：它记的是**这个版本首次发布**的时间，
         # 这次没有新版本，改它会让「发布于何时」说谎。
         if head.status != "published":
-            head.status = "published"
-            head.disabled_at = None
-            await session.flush()
+            # 条件里带上「我读到的状态」：并发下架先提交时，这里不能把它改回
+            # 上线（两个请求都会 200，但模板仍在库里对外）。
+            revived = await session.execute(
+                update(SpecRow)
+                .where(
+                    SpecRow.id == head.id,
+                    SpecRow.status == head.status,
+                    SpecRow.deleted_at.is_(None),
+                )
+                .values(status="published", disabled_at=None)
+            )
+            if (cast(CursorResult[Any], revived).rowcount or 0) == 0:
+                await session.rollback()
+                raise Conflict("模板状态已被改变，请刷新后重试")
+            await session.refresh(head)
         out = await _spec_out_of(session, head)
         await session.commit()
         return SpecPublishOut(version=latest.version, spec=out)
@@ -428,6 +440,8 @@ async def publish(session: AsyncSession, actor: CurrentUser, key: str) -> SpecPu
         .where(
             SpecRow.id == head.id,
             SpecRow.current_version == head.current_version,
+            SpecRow.status == head.status,
+            SpecRow.deleted_at.is_(None),
         )
         .values(current_version=version)
     )
@@ -485,9 +499,21 @@ async def publish(session: AsyncSession, actor: CurrentUser, key: str) -> SpecPu
                 position=slot.position,
             )
         )
-    head.status = "published"
     head.current_version = version
-    head.published_at = utcnow()
+    marked = await session.execute(
+        update(SpecRow)
+        .where(
+            SpecRow.id == head.id,
+            SpecRow.current_version == version,
+            SpecRow.status == head.status,
+            SpecRow.deleted_at.is_(None),
+        )
+        .values(status="published", published_at=utcnow(), disabled_at=None)
+    )
+    if (cast(CursorResult[Any], marked).rowcount or 0) == 0:
+        await session.rollback()
+        raise Conflict("模板状态已被改变，请刷新后重试")
+    await session.refresh(head)
     head.disabled_at = None
     await session.flush()
 
@@ -538,9 +564,19 @@ async def disable(session: AsyncSession, actor: CurrentUser, key: str) -> Templa
     if head.owner_id != actor.id:
         raise Conflict(f"配置 {key} 属于其他用户")
     if head.status != "disabled":
-        head.status = "disabled"
-        head.disabled_at = utcnow()
-        await session.flush()
+        updated = await session.execute(
+            update(SpecRow)
+            .where(
+                SpecRow.id == head.id,
+                SpecRow.status == head.status,
+                SpecRow.deleted_at.is_(None),
+            )
+            .values(status="disabled", disabled_at=utcnow())
+        )
+        if (cast(CursorResult[Any], updated).rowcount or 0) == 0:
+            await session.rollback()
+            raise Conflict("模板状态已被改变，请刷新后重试")
+        await session.refresh(head)
     out = await _spec_out_of(session, head)
     await session.commit()
     return out

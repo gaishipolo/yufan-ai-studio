@@ -119,6 +119,7 @@
 - 触发与后果：A 点「下架」与 B（同一作者的另一个标签页/重试）点「发布」几乎同时到达——`disable` 提交后，
   仍在事务里的 `publish` 用旧读到的 `status` 把记录改回 `published`，`disabled_at` 被清空。接口两边都 200，
   模板却仍在模板库对外。`publish` 的版本抢占恰好防住了「两个发布会造重复版本」，但没防住「发布撤销下架」。
+- **状态（2026-11-29）**：已修复。发布幂等恢复上线、版本抢占、最终状态写入与 `disable` 都带「读到的 status」条件 UPDATE；落败返回 409。
 - 最小修复属主：`spec_service.publish`；把状态纳入条件 UPDATE（`where status != 'disabled'`，或 status/revision 一起做 CAS），
   抢不到按 409 报「模板状态已变化，请刷新」。验证：用两个 session 串行模拟（先 disable 提交，再用 disable 前读到的 head
   走幂等分支），断言 409 且 `status` 仍为 disabled。
