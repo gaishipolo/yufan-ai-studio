@@ -618,3 +618,30 @@ def test_migration_rejects_a_chain_over_the_runtime_limit() -> None:
     raw = json.dumps([model.id for model in models])
     with pytest.raises(ValueError, match="上限"):
         _rewrite_chain_for_migration(raw, "primary", models)
+
+
+def test_rename_rechecks_the_file_inside_the_lock(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """锁外算完的配置在落盘前被并发改掉：必须失败，不能用旧值覆盖。"""
+    from modules.llm_config import migration
+
+    save_provider(
+        "minimax",
+        base_url="https://api.minimaxi.com/v1",
+        api_key="k",
+        models=(ModelMapping("minimax/flash", "F"),),
+    )
+    real = migration.read_file_values
+    calls = {"n": 0}
+
+    def drifted() -> dict[str, str]:
+        calls["n"] += 1
+        data = dict(real())
+        if calls["n"] >= 2:
+            data["LLM_MINIMAX_MODELS"] = '[{"id":"minimax/other","upstream":"O"}]'
+        return data
+
+    monkeypatch.setattr(migration, "read_file_values", drifted)
+    with pytest.raises(ValueError, match="其他会话"):
+        migration.rename_provider("minimax", "minimax2")

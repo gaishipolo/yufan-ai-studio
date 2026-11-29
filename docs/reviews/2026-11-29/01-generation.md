@@ -69,6 +69,7 @@
 - 触发与后果：上游回 `queued=True` 时排队照算墙钟，1800 秒到点判「生成超时」。今天只有 libtv 置 `queued`（`libtv.py:446`、`libtv.py:517`），它属于 video/model_driver（两者都实现了顺延），因此当前是**潜伏**缺口；一旦某图片供应商开始回排队，行为会静默退化为误判超时，用户重试 → 双份排队/双份计费，而日志里只有「生成超时」。
 - 最小修复属主：`generation.pipeline` + `modules/image`——把「排队是否顺延」做成显式声明并进 CI 矩阵（与 `recovery_kinds` 同一套守卫），或让 image store 实现该能力。
 - 验证：新增矩阵测试：每个注册 kind 的 store 必须对 `queued=True` 给出明确处置（顺延 / 声明不支持并 warn）。
+- **状态（2026-11-29）**：已修复。`ImageJobStore` 实现 `extend_deadline`（与 task / model_driver 同口径）；结构性回归断言其满足 `DeadlineExtendable`。
 
 ### M5 框架恢复的异常不隔离：一个 kind 出错会让整个进程起不来
 

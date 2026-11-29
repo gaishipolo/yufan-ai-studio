@@ -187,6 +187,16 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
         raise ValueError("这些项由进程环境变量提供，不能改名：" + "、".join(sorted(overridden)))
 
     with env_write_lock():
+        # 锁外读到算完的配置可能已被并发保存改掉：落盘前复核一次，
+        # 避免用旧值覆盖别人的修改，或与刚出现的同名供应商撞车。
+        fresh = read_file_values()
+        if any(fresh.get(key) != values.get(key) for key in old_keys):
+            raise ValueError("改名前配置已被其他会话修改，请刷新后重试")
+        conflicts_now = [
+            key for key in all_keys_of(new_name) if key in fresh or key in os.environ
+        ]
+        if conflicts_now:
+            raise ValueError(f"目标供应商名已存在：{new_name}")
         kept = [
             line
             for line in read_lines()

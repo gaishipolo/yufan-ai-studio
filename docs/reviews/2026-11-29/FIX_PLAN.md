@@ -338,3 +338,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板规格前端 M5：**done**。素材选择器改为无限翻页，第 25 张之后可选。
 - 模板库前端 M1：**done（主缺陷）**。包 404 判定改用 `ApiError` + `errorHttpStatus`，多包订阅留作后续。
 - 模板库前端 M5：**done（素材/封装包）**。查询失败显示错误态，不再写成「库里没有」。
+
+### 8.19 第十七批 Medium 状态（2026-11-29）
+
+- 生成 M4：**done**。图片链路实现 `extend_deadline`，排队可顺延墙钟。
+- LLM M5：**done**。改名的校验与写入同处锁内，落盘前复核并发漂移。

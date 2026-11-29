@@ -311,3 +311,11 @@ def test_queued_poll_persists_started_at_with_real_db_store() -> None:
     if updated.tzinfo is None:
         updated = updated.replace(tzinfo=UTC)
     assert updated > old_started
+
+
+def test_image_store_declares_deadline_extension() -> None:
+    """图片链路也要能顺延排队：上限误判会让用户重试，产生双份排队/计费。"""
+    from generation.pipeline import DeadlineExtendable
+    from modules.image.pipeline import ImageJobStore
+
+    assert isinstance(object.__new__(ImageJobStore), DeadlineExtendable)

@@ -307,6 +307,20 @@ class ImageJobStore:
             },
         )
 
+    async def extend_deadline(self, record_id: str) -> bool:
+        """上游还在排队：把墙钟起点挪到现在（与 task / model_driver 同口径）。
+
+        图片供应商目前不回报 queued，但一旦某家开始回报，没有这个能力就会
+        把正常排队的任务误判成「生成超时」。
+        """
+        return await update_unless_terminal(
+            self.session,
+            ImageJob,
+            record_id,
+            _TERMINAL,
+            {"started_at": datetime.now(tz=UTC)},
+        )
+
     async def mark_succeeded(
         self,
         record_id: str,
