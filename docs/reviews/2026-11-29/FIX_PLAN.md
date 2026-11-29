@@ -584,3 +584,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板规格前端 L1：**done**。`rekeySlot` 按 `referencedKeys` 认 Mixed 引用，改类型不再可能的悬空改名。
 - 模板规格前端 L2：**done**。字数预检/红字/计数条统一按 `stripAnchors` 后长度。
 - 模板库前端 L8：**done**。多选满额再点有明确提示，不再静默丢弃。
+
+### 8.67 第六十三批 Medium 状态（2026-11-29）
+
+- 任务 M3：**done**。去字幕上次失败再点改 409，details 带 variantId/externalId，指向派生任务 retry。
+- 任务 M7：**done**。`task:update` 只能改自己的标题；read:all 的运营不再能改他人展示字段。
+- 任务 M2/M4：**done**（补记，代码已含派生过滤与墙钟硬上限）。

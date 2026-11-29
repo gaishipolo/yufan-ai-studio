@@ -559,6 +559,19 @@ class TaskService:
             )
         )
         if existing is not None:
+            if TaskStatus(existing.status) is TaskStatus.FAILED:
+                # 直接 200 会把「上次失败了」说成「已提交」：用户再点几次也不会重跑。
+                # 失败可能已在上游产生费用，自动重提不礼貌；把派生任务 id 给出，
+                # 让调用方走 `POST /tasks/{id}/retry`（确认后重提）。
+                raise Conflict(
+                    "这条成片的去字幕上一次失败了：重试可能再次产生费用，"
+                    "请确认后对该派生任务重试",
+                    details={
+                        "reason": "desubtitle_previous_failed",
+                        "variantId": existing.id,
+                        "externalId": existing.external_id or "",
+                    },
+                )
             return existing
 
         await self._assert_in_flight_room(actor)
@@ -743,6 +756,10 @@ class TaskService:
     ) -> VideoTask:
         task = await self.get_task(task_id, actor)
         if title is not None:
+            # `task:update` 的文案是「编辑自己的任务」；能看全站不等于能改别人的
+            # 展示字段，否则「只读他人」被静默扩成可写。
+            if task.author_id != actor.id:
+                raise Forbidden("只能修改自己任务的标题")
             # 空标题是合法输入（用户清空），落成占位名，而不是静默忽略
             task.title = title.strip()[:200] or DEFAULT_TITLE
         if favorited is not None:

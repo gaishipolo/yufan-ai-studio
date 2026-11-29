@@ -1381,3 +1381,39 @@ def test_blank_prompt_is_rejected_and_blank_title_falls_back(
             await session.commit()
 
     asyncio.run(cleanup())
+
+
+def test_only_the_author_can_rename_a_task(client: TestClient, api: str) -> None:
+    """`task:update` 是「编辑自己的任务」：read:all 不能顺带改别人的标题。"""
+    owner = _bearer(client, "rename-owner", "作者", ["task:read", "task:create", "task:update"])
+    colleague = _bearer(
+        client,
+        "rename-colleague",
+        "运营",
+        ["task:read", "task:read:all", "task:update"],
+    )
+    created = client.post(
+        f"{api}/tasks", headers=owner, json={"prompt": "标题归属用例"}
+    )
+    assert created.status_code == 201, created.text
+    task_id = created.json()["data"]["id"]
+
+    denied = client.patch(
+        f"{api}/tasks/{task_id}", headers=colleague, json={"title": "被同事改名"}
+    )
+    assert denied.status_code == 403, denied.text
+
+    # 收藏是当前账号自己的状态，read:all 的人仍然可以操作
+    assert (
+        client.patch(
+            f"{api}/tasks/{task_id}", headers=colleague, json={"favorited": True}
+        ).status_code
+        == 200
+    )
+
+    assert (
+        client.patch(
+            f"{api}/tasks/{task_id}", headers=owner, json={"title": "作者自己改名"}
+        ).status_code
+        == 200
+    )

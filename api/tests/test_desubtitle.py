@@ -52,6 +52,23 @@ async def test_create_is_idempotent_and_preserves_source(setup_task):
     dispatch.assert_awaited_once()
 
 
+async def test_repeat_after_a_failed_variant_is_409_with_the_variant_id(setup_task):
+    """同一条成片再点去字幕：上次失败要明确说出来，不能回 200「已提交」。"""
+    from core.exceptions import Conflict
+
+    service, parent, actor, _ = setup_task
+    child = await service.create_desubtitle(parent.id, actor)
+    child.status = "failed"
+    child.error_message = "上游失败"
+    await service.session.commit()
+
+    with pytest.raises(Conflict) as caught:
+        await service.create_desubtitle(parent.id, actor)
+    details = caught.value.details or {}
+    assert details.get("reason") == "desubtitle_previous_failed"
+    assert details.get("variantId") == child.id
+
+
 async def test_subtitle_variant_signing_failure_keeps_detail_available(
     setup_task, monkeypatch
 ):

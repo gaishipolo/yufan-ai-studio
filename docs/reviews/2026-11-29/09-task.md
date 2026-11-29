@@ -54,6 +54,7 @@
 - 证据：列表/统计/feed 都有 `derived_from_task_id IS NULL`（`repository.py:37`），而 `usage_provider.py:39-49`（`_conditions` 只有时间区间 + 作者）与 `export_source.py:60`（只有 `author_id`）都没有这条过滤；`pipeline.py:556-571` 会把派生任务当成正常入库记录写入 `source_task_id`。
 - 触发与后果：对一条成片做去字幕 → 用量看板"视频生成数"多 1、`kind` 被判成"文生视频"（`usage_provider.py:52-53`，派生行没有 `reference_library_ids`），模型榜多出一个 `LibTV · 智能去字幕`；导出 CSV 里出现两条 `subtitle_erased` 行，与任务中心看到的条数不一致。`read_template_counts`（`:177-192`）不受影响（模板 key 为空）。
 - 最小修复属主：`modules/task/usage_provider.py` 与 `modules/task/export_source.py`——补 `VideoTask.derived_from_task_id.is_(None)`；若产品想统计去字幕，另立维度而不是混进主口径。
+- **状态（2026-11-29）**：已修复（补记）。用量与导出都加了 `derived_from_task_id IS NULL`，去字幕行不再重复计数。
 - 验证：建一条父任务 + 一条派生任务，断言 `aggregate_usage` 的 `quantity` 合计为 1、导出 `fetch()` 只返回 1 行。
 
 ### M3 去字幕重复点击返回历史失败行，接口文案仍是"已提交去字幕"
@@ -61,6 +62,7 @@
 - 证据：`api/src/modules/task/service.py:542-549`（存在 `subtitle_erased` 行就直接返回，不看状态）、`router.py:165-175`（无论返回什么状态都 `message="已提交去字幕"`）；失败后唯一的出路是对派生任务本身 `POST /retry`，而派生任务在列表里被隐藏（`repository.py:37`）。
 - 触发与后果：派生任务失败 → 用户再点一次"去字幕" → 200 + "已提交去字幕" + 卡片显示一条 `failed` 的派生记录；用户不会知道要回任务中心找这条隐藏卡再重试，功能表现为"点了没反应"。数据库方向正确（唯一索引 `models.py:150-157` 保证不下第二单），但状态语义与文案矛盾。
 - 最小修复属主：`modules/task/{service,router}.py`——`existing` 为终态失败时按 `retry_task` 的语义复用它重新入队（或返回 409 + `reason`），文案按状态区分。
+- **状态（2026-11-29）**：已修复（选择 409）。重复点去字幕且上次失败时返回 409，`details` 带 `reason=desubtitle_previous_failed`、`variantId`、`externalId`，调用方可走派生任务的 retry（确认计费）。回归用例覆盖。
 - 验证：断言 failed 派生行再次 POST 后 `status` 回到 queued 且只存在一条派生行；断言响应 message 与实际状态一致。
 
 ### M4 `extend_deadline` 没有上限，且排队期间 `polls` 不增长：上游一直回 "queued" 时任务可无限轮询
@@ -89,6 +91,7 @@
 - 证据：`api/src/modules/task/permissions.py:31-36`（"编辑/重试**自己的**任务"）、`service.py:706-709`（`update_task` 用 `get_task(task_id, actor)` 授权，`:324-337` 允许 `task:read:all`）、`router.py:131-138`。
 - 触发与后果：同时具备 `task:read:all` 与 `task:update` 的运营账号（内置 editor 就是 `task:*`）可以 `PATCH /tasks/{id}` 改任何人的标题。这是"只读他人"被静默扩成"可写他人展示字段"的授权漂移；`toggle_favorite`（`:679-704`）同样走 `get_task`，但收藏是按账号的，危害小。
 - 最小修复属主：`modules/task/service.py`——`update_task` 只允许 `task.author_id == actor.id`（或新增 `task:update:any` 权限点并写进文档/页面）。
+- **状态（2026-11-29）**：已修复。`title` 非空时要求操作者就是作者；收藏仍按当前账号可操作。回归用例：read:all+update 的运营改他人标题 403、改自己收藏 200。
 - 验证：reader 角色（`task:read:all` + `task:update`，无 `task:retry:any`）PATCH 他人任务，断言 403。
 
 ### L1 重试不复位 `submit_mode`：恢复期快照可能与新一轮提交不同源
