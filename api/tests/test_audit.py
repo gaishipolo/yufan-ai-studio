@@ -104,3 +104,54 @@ def test_generating_an_image_leaves_an_audit_row(client: TestClient) -> None:
     assert row.actor_id == "u_001"
     assert row.target_type == "image_job"
     assert "\"model\"" in row.detail
+
+
+def test_deleting_a_finished_task_leaves_an_audit_row(client: TestClient) -> None:
+    """删除是销毁证据的动作：已终态的任务也要留一条「谁删了哪条」。"""
+    login = client.post(
+        f"{API}/identity/login", json={"username": "admin", "password": "admin@12345"}
+    )
+    headers = {"Authorization": f"Bearer {login.json()['data']['accessToken']}"}
+
+    created = client.post(
+        f"{API}/tasks", headers=headers, json={"prompt": "审计删除验证"}
+    )
+    assert created.status_code == 201, created.text
+    task_id = created.json()["data"]["id"]
+
+    async def mark_completed() -> None:
+        from db.session import get_session_factory
+        from modules.task.models import VideoTask
+
+        async with get_session_factory()() as session:
+            row = await session.get(VideoTask, task_id)
+            assert row is not None
+            row.status = "completed"
+            await session.commit()
+
+    asyncio.run(mark_completed())
+
+    removed = client.request(
+        "DELETE", f"{API}/tasks", headers=headers, json={"ids": [task_id]}
+    )
+    assert removed.status_code == 200, removed.text
+
+    async def fetch() -> list[str]:
+        from sqlalchemy import select
+
+        from db.audit import AuditEvent
+        from db.session import get_session_factory
+
+        async with get_session_factory()() as session:
+            rows = (
+                await session.scalars(
+                    select(AuditEvent)
+                    .where(AuditEvent.action == "task.delete")
+                    .order_by(AuditEvent.created_at.desc())
+                    .limit(20)
+                )
+            ).all()
+            return [row.detail for row in rows]
+
+    details = asyncio.run(fetch())
+    assert any(task_id in detail for detail in details), details

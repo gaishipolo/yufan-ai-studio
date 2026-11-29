@@ -420,3 +420,18 @@ def test_scoped_tag_counts_match_the_asset_list(
     counts = {item["id"]: item["assetCount"] for item in scoped.json()["data"]}
     listed = _filter_total(client, api, headers, [model_a["id"]])
     assert counts[model_a["id"]] == listed
+
+
+def test_legacy_three_level_chain_keeps_full_path_and_depth() -> None:
+    """历史三级标签不能显示成两级：路径与深度必须与真实链一致。"""
+    from types import SimpleNamespace
+
+    from modules.library.tags import tag_tree_index
+
+    root = SimpleNamespace(id="r", parent_id="", name="产品")
+    middle = SimpleNamespace(id="m", parent_id="r", name="6030")
+    leaf = SimpleNamespace(id="l", parent_id="m", name="正面")
+    _, depth, path = tag_tree_index([root, middle, leaf])
+
+    assert depth["l"] == 3
+    assert path["l"] == "产品 / 6030 / 正面"

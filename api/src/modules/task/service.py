@@ -816,6 +816,26 @@ class TaskService:
         for task in removing.values():
             await self.session.delete(task)
         await self.session.commit()
+        # 在途任务上面已逐条留痕（含供应商任务号）；已终态的行同样要回答
+        # 「谁在什么时候删掉了哪条」，否则删除成了唯一没有审计的破坏动作。
+        terminal = [
+            task
+            for task in removing.values()
+            if task.status not in (TaskStatus.QUEUED.value, TaskStatus.RUNNING.value)
+        ]
+        if terminal:
+            await audit(
+                "task.delete",
+                actor_id=actor.id,
+                target_type="video_task",
+                detail={
+                    "ids": [task.id for task in terminal],
+                    "skipped": skipped,
+                    "externalIds": [
+                        task.external_id for task in terminal if task.external_id
+                    ],
+                },
+            )
         if skipped:
             logger.warning(
                 "批量删除跳过 %d 条（不存在或无权限）: %s", len(skipped), skipped[:20]

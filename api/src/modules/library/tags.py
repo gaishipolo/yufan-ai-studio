@@ -121,12 +121,12 @@ def tag_tree_index(
         chain: list[str] = []
         current = tag_id
         seen: set[str] = set()
+        # 不再按 MAX_TAG_DEPTH 截断：迁移前遗留的三级链要显示完整路径与真实
+        # 深度，否则同一行「显示两层、计数三层」。环由 `seen` 兜住。
         while current in parent and current not in seen:
             seen.add(current)
             chain.append(current)
             current = parent[current]
-            if len(chain) >= MAX_TAG_DEPTH:
-                break
         depth[tag_id] = len(chain)
         path[tag_id] = " / ".join(reversed([names.get(item, "") for item in chain]))
     return parent, depth, path

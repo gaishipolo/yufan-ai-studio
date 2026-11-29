@@ -171,6 +171,7 @@
 - 后果：升级前遗留的三级标签（模型注释承认历史上有三级）在卡片上只显示「一级 / 二级」，`depth` 恒为 2；而 `_descendants` 不封顶（`tags.py:142-151`），计数却包含三级后代——同一行标签「显示两层、统计三层」。
 - 修复属主：`tags.py::tag_tree_index`——路径按真实链算，深度用真实长度；或在迁移里把历史三级拍平。
 - 验证：构造三级链（直接 SQL 写入），断言 `path` 含三段、`depth==3`，且 `list_tags` 计数口径不变。
+- **状态（2026-11-29）**：已修复。`tag_tree_index` 不再按 `MAX_TAG_DEPTH` 截断，历史三级链给出完整路径与真实深度；环由 `seen` 兜住。单测覆盖三级链。
 
 ### L9 `create_tag` 只要 `library:create`，rename/move/delete 要 `library:tag:manage`
 

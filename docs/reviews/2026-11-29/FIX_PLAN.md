@@ -528,3 +528,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 任务 L2：**done**。去字幕尺寸按画幅通用计算（短边 720、长边取 8 倍数）。
 - 任务 L3：**done**。空白 prompt 422、全空格 title 回落到 prompt 前缀。
 - 任务 L4：**done**。阈值告警按生效值去重；目录解析失败时用驱动配置兜底预算。
+
+### 8.57 第五十三批 Low 状态（2026-11-29）
+
+- 素材库 L8：**done**。标签树不再截断历史三级链，路径与深度取真实值。
+- 任务 L5：**done**。已终态任务的批量删除补 `task.delete` 审计（含 ids/skipped/externalIds）。

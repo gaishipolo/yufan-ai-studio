@@ -129,6 +129,7 @@
 - 触发与后果：删除是"销毁证据"的动作（含在途任务，见 H3），事后无法从审计回答"谁在什么时候删掉了哪条任务"。**推测部分**：产品可能认为列表本身就不是审计对象，但同模块对重试有审计，口径不一致。
 - 最小修复属主：`modules/task/service.py`——删除前 `audit("task.delete", detail={ids, skipped, externalIds})`。
 - 验证：断言删除后审计表出现一条含被删 id 与 `external_id` 的记录。
+- **状态（2026-11-29）**：已修复。已终态任务的批量删除在 commit 后写一条 `task.delete` 审计（ids / skipped / externalIds）；在途任务维持逐条审计。回归用例把任务置 completed 后删除，断言审计含该 id。
 
 ### L6 `subtitle_variants` 未兜 `artifact_urls` 的初始化异常，与 `present`/`present_many` 不一致
 
