@@ -286,3 +286,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 身份 M5：**done**。「最后一个超管」守卫在 PG 上先拿事务级 advisory lock 再计数，两个超管互相停用不再双双通过；sqlite 依赖写锁串行。
 - 身份 M6：**done**。`purge-users` 的超管口径复用仓储层 `superuser_equivalent_ids`，个人 / 小组 `*` 与鉴权侧同源。
 - 生图 M5：**done**。`count` 上限收紧为 1；schema 与 `params.count` 两条入口都在受理期拒绝多张，避免按 n 计费却只落一张。
+
+### 8.10 第八批 Medium 状态（2026-11-29）
+
+- 身份 M7：**done**。同名非内置角色会让内置引导拒绝启动；权限补齐只作用于 `is_builtin=True`。
+- 模型驱动 M4：**done**。不支持的取消返回 501 且本地保持 running；成功/失败/不支持都写 `model_driver.cancel` 审计。

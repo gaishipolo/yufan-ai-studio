@@ -17,7 +17,13 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from core.exceptions import BadRequest, Conflict, RateLimited, UpstreamError
+from core.exceptions import (
+    BadRequest,
+    Conflict,
+    NotImplementedFeature,
+    RateLimited,
+    UpstreamError,
+)
 from core.logging import get_logger
 from infra import get_queue, get_storage
 from infra.ai.base import (
@@ -561,7 +567,7 @@ class LibTVProvider:
         )
 
     async def cancel(self, external_id: str) -> None:
-        raise BadRequest("当前适配器不自动取消上游任务，请到 LibTV 核对")
+        raise NotImplementedFeature("当前适配器不自动取消上游任务，请到 LibTV 核对")
 
 
 Driver = LibTVProvider

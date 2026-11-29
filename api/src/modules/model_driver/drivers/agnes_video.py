@@ -67,6 +67,7 @@ import httpx
 from core.exceptions import (
     BadRequest,
     Forbidden,
+    NotImplementedFeature,
     RateLimited,
     Unauthorized,
     UpstreamError,
@@ -422,7 +423,7 @@ class AgnesVideoDriver:
 
         假装成功会让本地状态变「已取消」而上游照常出片计费，用户以为停掉了。
         """
-        raise BadRequest("Agnes 视频任务暂不支持取消，请到 Agnes 控制台核对")
+        raise NotImplementedFeature("Agnes 视频任务暂不支持取消，请到 Agnes 控制台核对")
 
     # ------------------------------------------------------------------ 内部
     def _client(self) -> httpx.AsyncClient:

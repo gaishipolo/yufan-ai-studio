@@ -72,7 +72,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from core.exceptions import BadRequest, UpstreamError
+from core.exceptions import BadRequest, NotImplementedFeature, UpstreamError
 from core.prompt_refs import (
     REFERENCE_LABELS,
     REFERENCE_TYPES,
@@ -682,7 +682,7 @@ class BailianProvider:
             await asyncio.to_thread(temporary.unlink, missing_ok=True)
 
     async def cancel(self, external_id: str) -> None:
-        raise BadRequest("百炼任务请到官方控制台核对和取消")
+        raise NotImplementedFeature("百炼任务请到官方控制台核对和取消")
 
 
 Driver = BailianProvider

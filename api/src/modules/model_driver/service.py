@@ -18,6 +18,7 @@ from core.exceptions import (
     Forbidden,
     InvalidState,
     NotFound,
+    NotImplementedFeature,
     UpstreamError,
 )
 from core.logging import get_logger
@@ -197,14 +198,50 @@ class ModelGenerationFacade:
                 provider = get_model_router().provider_for(job.model)
                 try:
                     await provider.cancel(job.external_id)
+                except NotImplementedFeature as exc:
+                    # 能力缺失不是「这一次失败」：501 让前端别给重试按钮，
+                    # 本地保持 running（上游还在跑，假装取消会误导用户）。
+                    await self._audit_cancel(
+                        actor,
+                        job,
+                        outcome="unsupported",
+                        error=str(exc),
+                    )
+                    raise
                 except Exception as exc:  # noqa: BLE001 - 供应商拒绝取消要报给调用方
+                    await self._audit_cancel(
+                        actor, job, outcome="failed", error=str(exc)
+                    )
                     raise BadRequest(f"供应商取消失败：{exc}") from exc
 
             job.status = STATUS_CANCELLED
             job.finished_at = datetime.now(tz=UTC)
             ticket = self._ticket(job)
             await session.commit()
+            await self._audit_cancel(actor, job, outcome="cancelled")
             return ticket
+
+    async def _audit_cancel(
+        self,
+        actor: CurrentUser,
+        job: DriverJob,
+        *,
+        outcome: str,
+        error: str = "",
+    ) -> None:
+        """取消直接影响别人正在花的钱：成功、失败、不支持都要留痕。"""
+        await audit(
+            "model_driver.cancel",
+            actor_id=actor.id,
+            target_type="driver_job",
+            target_id=job.id,
+            detail={
+                "outcome": outcome,
+                "model": job.model,
+                "externalId": job.external_id,
+                **({"error": error[:200]} if error else {}),
+            },
+        )
 
     async def retry(
         self, task_id: str, actor: CurrentUser, *, confirm_charged: bool = False

@@ -79,6 +79,7 @@
 - 触发与后果：库里先存在一个用户自建的 `editor`（旧库恢复、早期手工建号、或首次引导前就调过 API），启动时 `ensure_builtin_roles` 跳过它，随后 `sync_new_permissions` 首次全量补齐（`2047-2049`）把 `task:*`、`library:*`、`page:*` 一整套灌进这个「普通角色」；同时它 `is_builtin=False` 可以被删除。管理员以为自己在用一个自建的精简角色，实际持有了编辑的全部权限，且界面上的「内置」标记缺失。
 - 最小修复属主：`service.py::ensure_builtin_roles`——命中 code 时校验 `is_builtin`（不一致则报错并拒绝启动，或原地标记为内置并在审计里留一条），`sync_builtin_role_permissions` 只对 `is_builtin=True` 的角色补齐。
 - 验证：手工插入 `code='editor'`, `is_builtin=False` 的角色，跑 `bootstrap()`，断言启动失败（或该角色权限不变）且审计有记录；现有 `test_identity_api.py:533` 的幂等用例保持绿。
+- **状态（2026-11-29）**：已修复。`ensure_builtin_roles` 命中同名非内置角色直接报错拒绝启动（提示先改名/删除）；`sync_builtin_role_permissions` 只对 `is_builtin=True` 的角色补齐。回归把 `editor` 标记为非内置后断言引导拒绝，并在 finally 还原。
 
 ### L1 `displayName: null` 没被 schema 拒绝，直落库约束后变成 409「数据冲突」
 

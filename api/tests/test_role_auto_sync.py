@@ -320,3 +320,32 @@ def test_empty_catalog_refuses_to_write_snapshot(restores_role_state, monkeypatc
 
     snapshot = asyncio.run(scenario())
     assert set(snapshot) == set(catalog.codes()), "目录为空时把快照写掉了"
+
+
+def test_non_builtin_role_with_builtin_code_is_refused() -> None:
+    """同名自建角色（is_builtin=False）不能被内置引导当成内置角色。
+
+    否则 `sync_new_permissions` 会把整份声明权限灌进这个普通角色，等于静默提权。
+    """
+    from sqlalchemy import select
+
+    from modules.identity.models import Role
+
+    async def scenario() -> None:
+        async with get_session_factory()() as session:
+            role = await session.scalar(select(Role).where(Role.code == EDITOR))
+            assert role is not None and role.is_builtin
+            role.is_builtin = False
+            await session.commit()
+        try:
+            async with get_session_factory()() as session:
+                with pytest.raises(RuntimeError, match="内置"):
+                    await IdentityService(session).ensure_builtin_roles()
+        finally:
+            async with get_session_factory()() as session:
+                role = await session.scalar(select(Role).where(Role.code == EDITOR))
+                assert role is not None
+                role.is_builtin = True
+                await session.commit()
+
+    asyncio.run(scenario())

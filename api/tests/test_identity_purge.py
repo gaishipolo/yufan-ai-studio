@@ -367,19 +367,13 @@ def test_last_active_superuser_is_refused() -> None:
         role_id = await _make_role("purgeme_super", superuser=True)
         await _bind_role(user_id, role_id)
 
+        from modules.identity.repository import UserRepository
+
         async with get_session_factory()() as session:
-            others = (
-                (
-                    await session.execute(
-                        select(UserRole.user_id)
-                        .join(Role, Role.id == UserRole.role_id)
-                        .where(Role.is_superuser.is_(True), UserRole.user_id != user_id)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            paused = list(set(others))
+            # 口径必须是「超管等价」而不是只看角色：`*` 个人授权（如匿名演示
+            # 账号）同样能管理系统，不一起停掉就构造不出「只剩一个」。
+            equivalent = await UserRepository(session).active_superuser_ids()
+            paused = list(equivalent - {user_id})
             try:
                 if paused:
                     await session.execute(

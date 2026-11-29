@@ -37,7 +37,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from core.exceptions import BadRequest, UpstreamError
+from core.exceptions import BadRequest, NotImplementedFeature, UpstreamError
 from core.logging import get_logger
 from core.prompt_refs import translate_or_original, translate_prompt
 from infra.ai.base import (
@@ -592,7 +592,7 @@ class GrsaiImageDriver:
 
         假装成功会让本地状态变「已取消」而上游照常出片计费，用户以为停掉了。
         """
-        raise BadRequest("Grsai 任务暂不支持取消，请到 Grsai 控制台核对")
+        raise NotImplementedFeature("Grsai 任务暂不支持取消，请到 Grsai 控制台核对")
 
     # ------------------------------------------------------------------ 内部
     def _client(self) -> httpx.AsyncClient:

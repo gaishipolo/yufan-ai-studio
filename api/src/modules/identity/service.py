@@ -1972,7 +1972,17 @@ class IdentityService:
         """
         created = 0
         for spec in BUILTIN_ROLES:
-            if await self.roles.get_by_code(spec.code) is not None:
+            existing = await self.roles.get_by_code(spec.code)
+            if existing is not None:
+                # 同名但不是内置：后续 `sync_new_permissions` 会把整份声明权限
+                # 灌进这个「用户自建角色」，等于静默提权；它还能被删除，
+                # 界面上的「内置」标记也缺失。这种库状态必须由人先处理。
+                if not existing.is_builtin:
+                    raise RuntimeError(
+                        f"角色 code={spec.code!r} 已存在但不是内置角色（is_builtin=False）："
+                        "内置引导会给它补齐全部声明权限，相当于给自建角色提权。"
+                        "请先改名或删除该角色，再重启服务"
+                    )
                 continue
             role = Role(
                 code=spec.code,
@@ -2016,7 +2026,8 @@ class IdentityService:
         added: dict[str, list[str]] = {}
         for spec in BUILTIN_ROLES:
             role = await self.roles.get_by_code(spec.code)
-            if role is None:
+            if role is None or not role.is_builtin:
+                # 同名自建角色不归内置引导管：给它补权限等于替管理员提权。
                 continue
             current = set((await self.roles.permissions_for([role.id])).get(role.id, []))
             missing = [

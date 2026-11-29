@@ -62,6 +62,7 @@
 - 触发与后果：用户/前端调用 `POST /model-driver/tasks/{id}/cancel` 得到 400「供应商取消失败：当前适配器不自动取消上游任务…」，记录仍是 `running`、轮询继续；前端无法区分「这个供应商根本不支持取消」（永久）与「这一次失败」（可重试）。因为不落本地状态、也不写审计，事后无法回答「谁在什么时候尝试取消过哪条在跑的任务」——而取消直接影响别人正在花的钱（`:166-167` 的注释自己也承认这一点）。
 - 最小修复属主：`service.py::cancel`——按驱动能力分流：不支持时返回 501/带 `cancel_unavailable` 语义的 409 并**照旧落本地 `cancelled`（或明确不落）**；无论成功失败都写 `model_driver.cancel` 审计（含 `external_id`、`provider`、结果）。
 - 验证：桩 provider 的 `cancel` 抛 `BadRequest`，断言响应码能区分「不支持」、审计有一条记录、本地状态按约定处理；对照 `echo`（`:148`，成功路径）各一条。
+- **状态（2026-11-29）**：已修复。5 个不支持的驱动改为抛 `NotImplementedFeature`（501），服务层识别后保持本地 `running` 并审计 `outcome=unsupported`；成功与失败路径也各写一条 `model_driver.cancel` 审计（含 model / externalId / error）。回归覆盖 501 语义与成功审计。
 
 ### M5 驱动热刷新：运行期 import 任意 `.py` 却不审计，且并发刷新无锁
 

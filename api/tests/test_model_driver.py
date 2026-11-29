@@ -745,3 +745,85 @@ def test_retry_abandons_receipt_before_commit(
         assert untouched.error_message == "上一轮失败"
     finally:
         _cleanup([job_id])
+
+
+def test_cancel_unsupported_is_501_audited_and_keeps_running(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """供应商不支持取消：501 与「这一次失败」区分开，审计留痕，本地不假装已取消。"""
+    from core.exceptions import NotImplementedFeature
+    from modules.model_driver import service as driver_service
+
+    job_id = asyncio.run(_insert(_job("u_me", external_id="EXT-NO-CANCEL")))
+    recorded: list[tuple[str, dict]] = []
+
+    class _Provider:
+        name = "stub"
+
+        async def cancel(self, external_id: str) -> None:
+            raise NotImplementedFeature("上游没有取消接口")
+
+    class _Router:
+        def provider_for(self, model: str) -> _Provider:
+            return _Provider()
+
+    async def fake_audit(action: str, **kwargs: object) -> None:
+        recorded.append((action, kwargs))
+
+    try:
+        monkeypatch.setattr(driver_service, "get_model_router", lambda: _Router())
+        monkeypatch.setattr(driver_service, "audit", fake_audit)
+        with pytest.raises(NotImplementedFeature):
+            asyncio.run(
+                ModelGenerationFacade().cancel(job_id, _actor("model_driver:read"))
+            )
+
+        assert recorded, "取消尝试必须留下审计"
+        action, kwargs = recorded[-1]
+        assert action == "model_driver.cancel"
+        assert kwargs["detail"]["outcome"] == "unsupported"  # type: ignore[index]
+
+        async def status() -> str | None:
+            async with get_session_factory()() as session:
+                row = await session.get(DriverJob, job_id)
+                return None if row is None else row.status
+
+        assert asyncio.run(status()) != STATUS_CANCELLED, "上游还在跑时不能假装已取消"
+    finally:
+        _cleanup([job_id])
+
+
+def test_cancel_success_is_audited(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from modules.model_driver import service as driver_service
+
+    job_id = asyncio.run(_insert(_job("u_me", external_id="EXT-OK")))
+    recorded: list[tuple[str, dict]] = []
+
+    class _Provider:
+        name = "stub"
+
+        async def cancel(self, external_id: str) -> None:
+            return None
+
+    class _Router:
+        def provider_for(self, model: str) -> _Provider:
+            return _Provider()
+
+    async def fake_audit(action: str, **kwargs: object) -> None:
+        recorded.append((action, kwargs))
+
+    try:
+        monkeypatch.setattr(driver_service, "get_model_router", lambda: _Router())
+        monkeypatch.setattr(driver_service, "audit", fake_audit)
+        ticket = asyncio.run(
+            ModelGenerationFacade().cancel(job_id, _actor("model_driver:read"))
+        )
+        assert ticket is not None and ticket.status == STATUS_CANCELLED
+        assert any(
+            action == "model_driver.cancel" and kwargs["detail"]["outcome"] == "cancelled"  # type: ignore[index]
+            for action, kwargs in recorded
+        )
+    finally:
+        _cleanup([job_id])
