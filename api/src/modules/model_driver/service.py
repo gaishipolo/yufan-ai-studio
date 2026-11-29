@@ -57,6 +57,13 @@ MAX_INLINE_REFERENCES_BYTES = 12 * 1024 * 1024
 STATUS_QUEUED = "queued"
 
 
+#: 框架/驱动侧读取、但不由模型 `param_schema` 声明的键：统一门面必须原样保留。
+#: 静默丢弃会让 libtv 走「全新空素材工作区」，用户素材被忽略而照常计费。
+_FRAMEWORK_PARAM_KEYS = frozenset(
+    {"archiveRunId", "referenceKeys", "sourceUrl", "width", "height"}
+)
+
+
 class ModelGenerationFacade:
     @staticmethod
     def _ticket(job: DriverJob) -> GenerationTicket:
@@ -89,7 +96,12 @@ class ModelGenerationFacade:
         # 但**知道**每个模型声明了什么。漏了这道检查，`{"count": 4}` 遇到
         # 只支持 1 张的驱动会被上游静默裁成 1 张（只计费 1 张、也不报错），
         # 未声明的键则被静默丢弃——两种都让用户以为改的值生效了。
-        params = resolve_params(spec.id, spec.param_schema or {}, request.params)
+        raw_params = dict(request.params)
+        params = resolve_params(spec.id, spec.param_schema or {}, raw_params)
+        # 保留框架键：它们不在 schema 里，但驱动构建请求时要用。
+        for key in _FRAMEWORK_PARAM_KEYS:
+            if key in raw_params and key not in params:
+                params[key] = raw_params[key]
 
         # 参考图张数同理：`max_references` 是模型声明的契约，**这条链上没人
         # 校验它**——生图那条链在 `ImageService._resolve_references` 里拦，

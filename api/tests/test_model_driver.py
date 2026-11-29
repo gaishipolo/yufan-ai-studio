@@ -906,3 +906,43 @@ def test_non_placeholder_model_ids_must_carry_the_driver_prefix() -> None:
 
     problems = validate_driver(_Driver())
     assert any("前缀" in problem for problem in problems)
+
+
+def test_submit_preserves_framework_params(client: TestClient, example_drivers: None) -> None:
+    """注入口不能把驱动要读的框架键（referenceKeys / archiveRunId）过滤掉。"""
+    import json as _json
+
+    ticket = asyncio.run(
+        get_model_generation().submit(
+            SubmitSpec(
+                model="md-sync-image",
+                prompt="框架参数",
+                owner_id=_me(client),
+                source="framework-params",
+                params={"referenceKeys": ["k1"], "archiveRunId": "run-x"},
+            )
+        )
+    )
+
+    async def params_of() -> dict:
+        async with get_session_factory()() as session:
+            row = await session.get(DriverJob, ticket.task_id)
+            assert row is not None
+            return _json.loads(row.params_json or "{}")
+
+    try:
+        stored = asyncio.run(params_of())
+        inner = stored.get("params") or {}
+        assert inner.get("referenceKeys") == ["k1"]
+        assert inner.get("archiveRunId") == "run-x"
+    finally:
+        _cleanup([ticket.task_id])
+
+
+def test_desubtitle_external_id_must_have_three_segments() -> None:
+    """截断的 `desub|a` 是坏数据：BadRequest 直接判死，别当瞬时故障重试。"""
+    from core.exceptions import BadRequest as _BadRequest
+    from modules.model_driver.drivers.libtv import LibTVProvider
+
+    with pytest.raises(_BadRequest):
+        asyncio.run(LibTVProvider()._poll_desubtitle("desub|a"))

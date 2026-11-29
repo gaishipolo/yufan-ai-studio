@@ -444,7 +444,11 @@ class LibTVProvider:
         return f"desub|{account}|{task_id}"
 
     async def _poll_desubtitle(self, external_id: str) -> GenerationProgress:
-        _, account, task_id = external_id.split("|", 2)
+        parts = external_id.split("|")
+        if len(parts) != 3 or parts[0] != "desub" or not parts[2]:
+            # 历史行/手工改库的截断串：BadRequest 直接判死，不当瞬时故障重试。
+            raise BadRequest("去字幕任务标识无效（应为 desub|账号|任务号）")
+        _, account, task_id = parts
         items = await libtv_account.progress([task_id], account)
         if not items:
             # 刚提交时上游列表里可能还没有它：按「排队中」处理，下一跳再问。

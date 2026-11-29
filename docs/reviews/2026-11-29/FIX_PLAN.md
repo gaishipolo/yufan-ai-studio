@@ -450,3 +450,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 素材库 L6：**done**。移入回收站无条件清组行。
 - 用量 L7：**done**。各来源并发聚合，首屏延迟不再相加。
+
+### 8.42 第三十八批 Low 状态（2026-11-29）
+
+- 驱动 L7：**done**。授权凭据带 runId/时间；畸形去字幕 id 抛 `BadRequest`。
+- 驱动 L8：**done**。统一门面保留框架参数键。

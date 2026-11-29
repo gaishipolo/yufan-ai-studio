@@ -140,6 +140,7 @@
 - 触发与后果：(a) 这份「授权凭据」无法回答「谁批准的」，任何能触发执行器的人都能写出一份 `authorized: true`，事后作为证据价值接近于零（与「敏感动作要审计」的口径不符）。(b) `poll` 收到 `desub|a` 这类截断串（历史行、手工改库）时抛 `ValueError` 而非 `BadRequest`，`runner` 只能兜底重试到墙钟。
 - 最小修复属主：`libtv/process.py`（写入实际租约/调用方 `run_id`+时间戳，或删掉这份伪凭据）、`drivers/libtv.py::_poll_desubtitle`（先校验段数，非法抛 `BadRequest`）。
 - 验证：畸形 external_id 断言 `BadRequest`；授权文件断言至少含 `run_id` 与时间戳。
+- **状态（2026-11-29）**：已修复。授权文件写入 `runId` / `stage` / `writtenAt`；去字幕 external_id 段数/前缀校验，畸形抛 `BadRequest`；回归覆盖。
 
 ### L8（潜伏）注入口会静默丢弃驱动依赖的框架参数
 
@@ -147,6 +148,7 @@
 - 触发与后果：目前仓库内注入口只被 `modules/template_pack` 用来取 `models()`（`grep get_model_generation()` 可核），所以**尚未触发**。一旦有调用方经 `ModelGeneration.submit` 传 `archiveRunId`/`referenceKeys`，这些键会被静默丢掉 → libtv 走 `materialize` 新建一份空素材工作区（`_request_ready` 为假 → 重新 upload）→ 用户素材被静默忽略，提交照常计费。
 - 最小修复属主：`service.py`——保留一份「框架键」白名单（`archiveRunId`、`referenceKeys`、`sourceUrl`、`width`…）不参与 `resolve_params` 过滤，或在端口契约里显式声明这些键。
 - 验证：经注入口提交 `params={"referenceKeys":[...]}`，断言落库的 `params_json` 里仍在；再加一条 `archiveRunId` 用例断言不调 `materialize`。
+- **状态（2026-11-29）**：已修复框架键保留。统一门面对 `archiveRunId` / `referenceKeys` / `sourceUrl` / `width` / `height` 白名单透传；回归断言 `params_json.params` 中保留。
 
 ## 4. 健壮性检查表
 

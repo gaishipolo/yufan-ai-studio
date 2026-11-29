@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -148,7 +149,15 @@ def run_node(
         # （`POST /tasks` 的受理与物化）在调用执行器之前完成：
         # 那里能查数据库，而这里只有文件系统。凡能走到这一步的调用都已被授权，
         # 这里只留一份「谁批准了这次提交」的凭据给事后排查。
-        storage.write(run / "records/call-authorization.json", {"authorized": True})
+        storage.write(
+            run / "records/call-authorization.json",
+            {
+                "authorized": True,
+                "runId": run.name,
+                "stage": stage,
+                "writtenAt": datetime.now(tz=UTC).isoformat(),
+            },
+        )
     result.phase = "starting"
     storage.write(run / "records/executor-result.json", result.model_dump())
     old_error = run / "records/executor-error.json"
