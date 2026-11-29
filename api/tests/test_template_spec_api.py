@@ -1347,7 +1347,6 @@ def test_random_rejects_overrides_while_balanced_checks_insertion_point(
         prompt="原片 {{slot:source}}",
         emptyText="红裙女性",
     )
-    draft["randomPrompt"] = "原片 {{slot:source}}；人物 {{slot:hero}}"
     _save(client, headers, draft)
     client.post(f"{API}/{draft['key']}/publish", headers=headers)
 

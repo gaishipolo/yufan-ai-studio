@@ -533,3 +533,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 素材库 L8：**done**。标签树不再截断历史三级链，路径与深度取真实值。
 - 任务 L5：**done**。已终态任务的批量删除补 `task.delete` 审计（含 ids/skipped/externalIds）。
+
+### 8.58 第五十四批 Low 状态（2026-11-29）
+
+- 模板封装 L5：**done**。`randomPrompt` 非空写入改 422（已下线），读取保留老值。
+- 模板核 L3：**done**。`has_bad_placeholder` 复用 `strip_valid_refs`，摘引用只剩一份实现。
+- 模板核 L4：**done**。槽位 key 报错带 repr 与规则；allowed_models 按 id 形状 fullmatch。

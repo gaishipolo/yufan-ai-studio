@@ -43,7 +43,7 @@ def test_random_uses_model_rewrite_and_main_prompt(
 ) -> None:
     headers = _headers(client)
     video, first, second = _media(client, headers)
-    draft = _draft(video, first, second, randomPrompt="随机档：完全不同的说法")
+    draft = _draft(video, first, second)
     _save(client, headers, draft)
     _publish(client, headers, draft)
     calls = _patch_rewrite(monkeypatch)
@@ -200,20 +200,15 @@ def test_random_ends_read_transaction_before_calling_model(
     assert events.index("fills") < events.index("commit") < events.index("llm")
 
 
-def test_dead_random_prompt_is_not_validated_inlined_or_published(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """旧字段里的怪引用 / 修饰符不该再挡住保存与发布，也不该被内联或写进新版本。"""
+def test_retired_random_prompt_is_rejected_on_write(client: TestClient) -> None:
+    """字段已下线：写非空值要 422，而不是 200 保存后读回旧值。"""
     headers = _headers(client)
     video, first, second = _media(client, headers)
     raw = "随机档：{{slot:nope}} {{Mixed 2*}} 都别管"
     draft = _draft(video, first, second, randomPrompt=raw)
-    _save(client, headers, draft)
-    _publish(client, headers, draft)
-
-    latest = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]["latest"]
-    assert latest["randomPrompt"] == ""
-    assert "{{slot:nope}}" not in latest["prompt"]
+    response = client.post(API, json=draft, headers=headers)
+    assert response.status_code == 422, response.text
+    assert "randomPrompt 已下线" in response.text
 
 
 def test_editing_only_random_prompt_does_not_create_a_version(
@@ -221,12 +216,13 @@ def test_editing_only_random_prompt_does_not_create_a_version(
 ) -> None:
     headers = _headers(client)
     video, first, second = _media(client, headers)
-    draft = _draft(video, first, second, randomPrompt="第一版随机文案")
+    draft = _draft(video, first, second)
     _save(client, headers, draft)
     _publish(client, headers, draft)
 
     draft["randomPrompt"] = "只改这个死字段"
-    _save(client, headers, draft)
+    rejected = client.post(API, json=draft, headers=headers)
+    assert rejected.status_code == 422, rejected.text
     second = client.post(f"{API}/{draft['key']}/publish", headers=headers)
     assert second.status_code == 200, second.text
     assert second.json()["data"]["version"] == 1

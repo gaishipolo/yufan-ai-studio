@@ -162,6 +162,7 @@
 - 证据：`rules.py:289-290` 与 `rules.py:364` 都是 `_SLOT_REF.sub("", text)`，只差调用方再判一次花括号。
 - 后果：两处判据将来若一处加「容全角括号」、另一处没加，就出现「发布说合法、改写闸说非法」（`slot_text_overrides.py:131` 用的是后一份）。
 - 修复属主/验证：合并为 `leftover_placeholder(text) -> str`，两个调用点改用一个返回值；现有测试无需改。
+- **状态（2026-11-29）**：已修复。`has_bad_placeholder` 直接调用 `strip_valid_refs`，摘引用只剩一份实现。
 
 ### L4 · 两处报错信息对「空值」和「字符集」没有约束
 
@@ -170,6 +171,7 @@
 - 后果：前者让「作者删空了 key」与「key 有非法字符」两种错误长得一样；后者把脏 id 留到 `_check_model` 才变成「模型不存在」，
   作者看不出是自己多敲了空格。
 - 修复属主/验证：key 的报错改为带上 `repr(slot.key)` 与规则说明；模型 id 复用 `^[a-z0-9][a-z0-9._:-]{0,79}$` 形状并加用例。
+- **状态（2026-11-29）**：已修复。槽位 key 报错带 `repr` 与规则；`allowed_models` 用 `_MODEL_ID.fullmatch` 校验（空格/换行/大写直接 400），新增单测。
 
 ### L5 · `prompt_refs` / `reference_limits` 的边界与文案
 

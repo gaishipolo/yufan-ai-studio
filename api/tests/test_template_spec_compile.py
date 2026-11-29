@@ -623,3 +623,20 @@ def test_structural_and_compile_regexes_agree_on_bad_keys() -> None:
         validate_spec(spec)
     with pytest.raises(BadRequest):
         compile_spec(spec, {})
+
+
+def test_slot_key_error_shows_the_offending_value() -> None:
+    """key 为空/有非法字符时，报错要能看出是哪一个，否则两种错误长得一样。"""
+    spec = _spec(_user("Bad", 1), editable="x")
+    with pytest.raises(BadRequest, match="'Bad'"):
+        validate_spec(spec)
+
+
+def test_allowed_models_reject_whitespace_and_uppercase() -> None:
+    """脏 id 不能留到发布时才变成「模型不存在」，入口按形状拒掉。"""
+    from dataclasses import replace
+
+    spec = _spec(_source(), editable="x {{slot:source}}")
+    for bad in ("a b", "Model-1", "ok\nid"):
+        with pytest.raises(BadRequest, match="不合法"):
+            validate_spec(replace(spec, allowed_models=(bad,)))

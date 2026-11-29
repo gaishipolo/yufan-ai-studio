@@ -57,6 +57,8 @@ _MIXED_REF = re.compile(r"\{\{\s*Mixed\s+(\d+)(\*|\.\d+)?\s*\}\}")
 #: 前端 `promptTokens.ts` 目前仍手抄（F4/B3 的交界，待契约生成）。
 SLOT_KEY_PATTERN = r"[a-z][a-z0-9_]{0,39}"
 MODIFIER_PATTERN = r"\*|\.\d+"
+#: 模型 id 的形状：与驱动目录里的 id 同一套（不允许空格/换行/大写）。
+_MODEL_ID = re.compile(r"[a-z0-9][a-z0-9._:-]{0,79}")
 _SLOT_REF = re.compile(
     rf"\{{\{{\s*slot:({SLOT_KEY_PATTERN})({MODIFIER_PATTERN})?\s*\}}\}}"
 )
@@ -210,7 +212,10 @@ def validate_spec(spec: TemplateSpec) -> None:
     positions: set[int] = set()
     for slot in spec.slots:
         if not _KEY.match(slot.key):
-            raise BadRequest(f"槽位 key 不合法：{slot.key}")
+            raise BadRequest(
+                f"槽位 key 不合法：{slot.key!r}"
+                f"（规则：小写字母开头，含小写字母/数字/下划线，1~40 字）"
+            )
         if slot.key in keys:
             raise BadRequest(f"槽位 key 重复：{slot.key}")
         keys.add(slot.key)
@@ -289,8 +294,11 @@ def _validate_allowed_models(models: tuple[str, ...]) -> None:
     for model_id in models:
         if not model_id.strip():
             raise BadRequest("允许选用的模型 id 不能为空")
-        if len(model_id) > 80:
-            raise BadRequest(f"允许选用的模型 id 不合法：{model_id}")
+        if not _MODEL_ID.fullmatch(model_id):
+            raise BadRequest(
+                f"允许选用的模型 id 不合法：{model_id!r}"
+                "（小写字母/数字开头，可含 . _ : -，最长 80）"
+            )
         if model_id in seen:
             raise BadRequest(f"允许选用的模型重复：{model_id}")
         seen.add(model_id)
@@ -307,7 +315,7 @@ def has_bad_placeholder(text: str) -> bool:
     摘掉用同一个正则（`_SLOT_REF`）：合法的形状只有一处定义，摘的时候
     用的形状与替换时一致，才不会出现「校验说合法、替换说非法」。
     """
-    leftover = _SLOT_REF.sub("", text)
+    leftover = strip_valid_refs(text)
     return "{{" in leftover or "}}" in leftover
 
 
