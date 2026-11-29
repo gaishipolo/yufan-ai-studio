@@ -344,7 +344,9 @@ class TaskService:
         return task.author_id == actor.id or actor.has(PERM_READ_ALL)
 
     # ------------------------------------------------------------------ 命令
-    async def _assert_in_flight_room(self, actor: CurrentUser) -> None:
+    async def _assert_in_flight_room(
+        self, actor: CurrentUser, *, owner_id: str | None = None
+    ) -> None:
         """一个人攒几十条任务，占的是**共享上游**的位次，而他并没有因此更快。
 
         `task.create` 的限流只拦频率（每分钟几条），拦不住「一口气点几十条」。
@@ -362,10 +364,11 @@ class TaskService:
         limit = get_settings().task_max_in_flight_per_user
         if limit <= 0:
             return
-        in_flight = await self.repo.count_in_flight(actor.id)
+        target = owner_id or actor.id
+        in_flight = await self.repo.count_in_flight(target)
         if in_flight >= limit:
             raise RateLimited(
-                f"你已有 {in_flight} 条任务在排队或生成中（上限 {limit} 条）："
+                f"该账号已有 {in_flight} 条任务在排队或生成中（上限 {limit} 条）："
                 "等其中几条跑完再提交，否则会挤占别人的排队时间"
             )
 
@@ -590,7 +593,8 @@ class TaskService:
                 )
             return existing
 
-        await self._assert_in_flight_room(actor)
+        # 去字幕的作者是成片作者：替人操作时占的也该是那位作者的名额。
+        await self._assert_in_flight_room(actor, owner_id=parent.author_id)
 
         width, height = _desubtitle_size(parent.aspect_ratio)
         suffix = "（去字幕）"

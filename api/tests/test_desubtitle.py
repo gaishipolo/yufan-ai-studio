@@ -197,3 +197,29 @@ async def test_create_respects_in_flight_limit_while_idempotent_read_still_works
     # 已存在时走幂等返回，不被在途上限挡掉
     again = await service.create_desubtitle(parent.id, actor)
     assert again.id == created.id
+
+
+async def test_desubtitle_quota_counts_against_the_video_author(setup_task, monkeypatch):
+    """替人创建去字幕时，占的是成片作者的名额，不是操作者的。"""
+    service, parent, actor, _ = setup_task
+    from core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "task_max_in_flight_per_user", 1)
+    busy = VideoTask(
+        title="占位在途",
+        prompt="x",
+        model="测试",
+        status="queued",
+        author_id=parent.author_id,
+        author_name=parent.author_name,
+    )
+    service.session.add(busy)
+    await service.session.commit()
+
+    operator = CurrentUser(
+        id="support-1",
+        name="客服",
+        permissions=frozenset({"task:retry:any", "task:read:all"}),
+    )
+    with pytest.raises(RateLimited):
+        await service.create_desubtitle(parent.id, operator)

@@ -665,3 +665,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.79 第七十五批 Medium 状态（2026-11-29）
 
 - 任务 M5：**done**。新增 `template-catalog` 端口；task 受理按真实模板解析版本/名称，假 key 或越界版本整组丢弃。回归覆盖伪造名称与幽灵 key。
+
+### 8.80 第七十六批 Medium 状态（2026-11-29）
+
+- 任务 M6：**部分修复**。去字幕额度按成片作者计；并发窗口（count→insert）未原子化。
