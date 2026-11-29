@@ -7,8 +7,10 @@
 
 ## 三条约定
 
-1. **幂等**：不是 `queued`/`running` 的记录直接返回。进程内队列重启会丢 job，
-   但 db 驱动的 job 可能被重投；重复执行时第二遍必须什么都不做。
+1. **幂等**：只有 `queued` 的记录能被领取（条件 UPDATE）；领取后若记录已被
+   删除或被巡检判超时，写回同样带 `status='running'` 谓词并丢弃产物。
+   进程内队列重启会丢 job，但 db 驱动的 job 可能被重投；重复执行时第二遍必须
+   什么都不做。
 2. **失败不重试**。`max_attempts=1` + 这里把异常吞掉置 `failed`：导出是用户
    主动点的操作，失败了让他再点一次，比在数据源故障时反复打库更合理。
    真要重试，用户点第二次会新建一条（参数判重只在 `queued`/`running` 时生效）。
@@ -19,7 +21,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import timedelta
+from typing import Any, cast
+
+from sqlalchemy import update
+from sqlalchemy.engine import CursorResult
 
 from core.config import get_settings
 from core.exceptions import BadRequest, Forbidden, UpstreamError
@@ -98,16 +105,31 @@ async def build_export(job: Job) -> None:
             return
 
         source_name = record.data_source
-        record.status = ExportStatus.RUNNING.value
-        record.started_at = utcnow()
+        requested_by = record.requested_by
+        params = dict(record.params or {})
+        # 领取必须是条件 UPDATE：从 `get()` 到提交 RUNNING 之间，用户可能已删除
+        # 记录，巡检也可能已把它判成超时。只按读到的行写回会抛 `StaleDataError`
+        # （对象已被删）或把巡检的结论覆盖掉。
+        claimed = await session.execute(
+            update(Export)
+            .where(
+                Export.id == export_id,
+                Export.status == ExportStatus.QUEUED.value,
+            )
+            .values(status=ExportStatus.RUNNING.value, started_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        if (cast("CursorResult[Any]", claimed).rowcount or 0) != 1:
+            logger.info("导出已被接手、判失败或删除，跳过 id=%s", export_id)
+            return
         await session.commit()
 
         try:
             source = lookup_source(source_name)
             rows = await source.fetch(
                 session,
-                actor_id=record.requested_by,
-                params=dict(record.params or {}),
+                actor_id=requested_by,
+                params=params,
                 limit=settings.export_max_rows,
             )
             payload = await asyncio.to_thread(
@@ -117,30 +139,72 @@ async def build_export(job: Job) -> None:
                 max_bytes=settings.export_max_bytes,
             )
 
-            key = _object_key(record.id)
+            key = _object_key(export_id)
             await get_storage().put(key, payload, "text/csv")
 
-            record.object_key = key
-            record.row_count = len(rows)
-            record.byte_size = len(payload)
-            record.status = ExportStatus.SUCCEEDED.value
-            record.error = None
-            record.finished_at = utcnow()
-            record.expires_at = utcnow() + timedelta(hours=settings.export_ttl_hours)
+            row_count = len(rows)
+            byte_size = len(payload)
+            finished_at = utcnow()
+            # 成功落库同样带 `status='running'` 谓词：巡检超过 900 秒会把它判成
+            # failed。没有这层守卫，用户会看到「失败 → 成功」的翻转，而产物其实
+            # 早就存在；反过来若记录已被删，写回还会抛 StaleDataError 给队列。
+            written = await session.execute(
+                update(Export)
+                .where(
+                    Export.id == export_id,
+                    Export.status == ExportStatus.RUNNING.value,
+                )
+                .values(
+                    object_key=key,
+                    row_count=row_count,
+                    byte_size=byte_size,
+                    status=ExportStatus.SUCCEEDED.value,
+                    error=None,
+                    finished_at=finished_at,
+                    expires_at=finished_at
+                    + timedelta(hours=settings.export_ttl_hours),
+                )
+                .execution_options(synchronize_session=False)
+            )
+            if (cast("CursorResult[Any]", written).rowcount or 0) != 1:
+                await session.rollback()
+                with contextlib.suppress(Exception):
+                    await get_storage().delete(key)
+                logger.warning(
+                    "导出已被判失败或删除，丢弃刚写入的产物 id=%s key=%s",
+                    export_id,
+                    key,
+                )
+                BUILD_TOTAL.inc(data_source=source_name, outcome="abandoned")
+                return
             await session.commit()
-            # session 关闭后 ORM 属性会过期，块外再读会 DetachedInstanceError
-            row_count = record.row_count
-            byte_size = record.byte_size
         except Exception as exc:  # noqa: BLE001
             # 这里吞掉异常是刻意的：见模块 docstring 第 2 条。
             # 但仍然要把原因留给用户——只是给**用户文案**，不是原始异常；
             # 完整 traceback 留给下面的 logger.exception。
-            record.status = ExportStatus.FAILED.value
-            record.error = _user_error(exc)
-            record.attempts += 1
-            record.finished_at = utcnow()
+            failed = await session.execute(
+                update(Export)
+                .where(
+                    Export.id == export_id,
+                    Export.status == ExportStatus.RUNNING.value,
+                )
+                .values(
+                    status=ExportStatus.FAILED.value,
+                    error=_user_error(exc),
+                    attempts=Export.attempts + 1,
+                    finished_at=utcnow(),
+                )
+                .execution_options(synchronize_session=False)
+            )
             await session.commit()
             logger.exception("导出生成失败 id=%s source=%s", export_id, source_name)
+            if (cast("CursorResult[Any]", failed).rowcount or 0) != 1:
+                logger.warning(
+                    "导出已不在 running（被判超时或删除），失败不再覆盖 id=%s",
+                    export_id,
+                )
+                BUILD_TOTAL.inc(data_source=source_name, outcome="abandoned")
+                return
             BUILD_TOTAL.inc(data_source=source_name, outcome="failed")
             return
 

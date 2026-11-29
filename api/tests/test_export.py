@@ -531,6 +531,83 @@ def test_csv_renders_none_bool_datetime() -> None:
     assert payload.decode("utf-8-sig").splitlines()[1] == ",true,2026-01-02T03:04:05+00:00"
 
 
+def test_worker_does_not_resurrect_an_export_marked_failed(
+    client: TestClient, admin: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """巡检在 worker 跑到一半时判了超时：成功写回必须让位，产物也要清掉。"""
+    from modules.export import worker as worker_module
+
+    export_id = _create(client, admin).json()["data"]["id"]
+
+    class _FakeSource:
+        columns = ("id",)
+
+        async def fetch(
+            self,
+            session: Any,
+            *,
+            actor_id: str,
+            params: dict[str, Any],
+            limit: int,
+        ) -> list[tuple[str]]:
+            async with get_session_factory()() as other:
+                row = await other.get(Export, export_id)
+                assert row is not None
+                row.status = ExportStatus.FAILED.value
+                row.error = "导出超时未完成，请重新导出"
+                await other.commit()
+            return [("x",)]
+
+    monkeypatch.setattr(worker_module, "lookup_source", lambda name: _FakeSource())
+    _run(build_export(Job(name="export.build", payload={"id": export_id})))
+
+    row = _run(_fetch(export_id))
+    assert row is not None
+    assert row.status == ExportStatus.FAILED.value, "不能把巡检的失败翻回成功"
+    assert row.object_key is None
+
+    from infra import get_storage
+
+    assert not _run(get_storage().exists(worker_module._object_key(export_id))), (
+        "被放弃的产物要清掉，否则留下无主对象"
+    )
+
+
+def test_worker_survives_deletion_during_build(
+    client: TestClient, admin: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """worker 跑到一半记录被删：不能把 StaleDataError 抛给队列。"""
+    from modules.export import worker as worker_module
+
+    export_id = _create(client, admin).json()["data"]["id"]
+
+    class _FakeSource:
+        columns = ("id",)
+
+        async def fetch(
+            self,
+            session: Any,
+            *,
+            actor_id: str,
+            params: dict[str, Any],
+            limit: int,
+        ) -> list[tuple[str]]:
+            async with get_session_factory()() as other:
+                row = await other.get(Export, export_id)
+                assert row is not None
+                await other.delete(row)
+                await other.commit()
+            return [("x",)]
+
+    monkeypatch.setattr(worker_module, "lookup_source", lambda name: _FakeSource())
+    _run(build_export(Job(name="export.build", payload={"id": export_id})))
+
+    assert _run(_fetch(export_id)) is None
+    from infra import get_storage
+
+    assert not _run(get_storage().exists(worker_module._object_key(export_id)))
+
+
 def test_fail_stale_judges_a_running_export_by_when_it_started() -> None:
     """巡检判「卡死」要按**开始时间**，不是创建时间。
 

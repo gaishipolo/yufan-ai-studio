@@ -319,7 +319,8 @@ class LifecycleService:
         if blocked:
             raise TrashEntryReferenced(details={"references": list(blocked)})
 
-        await self._purge_row(row, actor)
+        if not await self._purge_row(row, actor):
+            raise StateChanged("该资产已被恢复或删除，请刷新后重试")
 
     async def _other_holders(
         self, key: str, asset_id: str, *, column: Literal["storage", "cover"]
@@ -352,10 +353,11 @@ class LifecycleService:
         references = await ask_library_references(self.session, [row.id])
         if references.get(row.id):
             return False
-        await self._purge_row(row, None)
-        return True
+        return await self._purge_row(row, None)
 
-    async def _purge_row(self, row: LibraryAsset, actor: CurrentUser | None) -> None:
+    async def _purge_row(
+        self, row: LibraryAsset, actor: CurrentUser | None
+    ) -> bool:
         storage_key, cover_key = row.storage_key, row.cover_key
         # 内容寻址：同一份字节可能还被别人的行登记着，只有最后一个引用者
         # 才删物理文件。判断放在删除本行之前，删除之后我们自己就查不到了。
@@ -410,7 +412,7 @@ class LifecycleService:
         if deleted_rows != 1:
             await self.session.rollback()
             logger.info("彻底删除跳过：记录已恢复或不存在 id=%s", asset_id)
-            return
+            return False
 
         await self.session.execute(
             delete(LibraryAssetTag).where(LibraryAssetTag.asset_id == row.id)
@@ -467,6 +469,7 @@ class LifecycleService:
                 "bytesFreed": row.size_bytes if storage_key in doomed else 0,
             },
         )
+        return True
 
     # ------------------------------------------------------------------ 草稿
 

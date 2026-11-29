@@ -433,6 +433,66 @@ def test_purge_gives_up_when_the_row_was_restored_meanwhile(
     assert served.status_code == 200, "字节也不该被删掉"
 
 
+def test_purge_reports_conflict_when_restored_midway(
+    client: TestClient, api: str
+) -> None:
+    """并发恢复后彻底删除要报 409，不能 200 + 静默跳过。
+
+    用户点「彻底删除」时另一处恢复成功：DELETE 命中 0 行。静默返回 200 会让
+    用户以为不可逆动作已完成，实际素材还在库里，审计里也没有 purge 行。
+    """
+    import pytest
+
+    from core.context import CurrentUser
+    from core.exceptions import StateChanged
+    from db.session import get_session_factory
+    from infra import get_storage
+    from modules.library import lifecycle as lifecycle_module
+    from modules.library.lifecycle import LifecycleService
+    from modules.library.models import LibraryAsset
+
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW)
+    asset = upload_image(client, api, owner_h, color="teal")
+    client.delete(f"{api}/library/assets/{asset['id']}", headers=owner_h)
+
+    async def restore_then_empty(session: object, ids: list[str]) -> dict[str, object]:
+        # 模拟「引用检查进行时，另一处恢复了这条素材」
+        async with get_session_factory()() as other:
+            live = await other.get(LibraryAsset, asset["id"])
+            assert live is not None
+            live.state = "active"
+            live.visibility = "personal"
+            live.deleted_at = None
+            live.trashed_from_state = None
+            live.trash_reason = None
+            await other.commit()
+        return {}
+
+    def scenario() -> None:
+        async def run() -> None:
+            async with get_session_factory()() as session:
+                actor = CurrentUser(id=owner["id"], name="owner")
+                service = LifecycleService(session, get_storage())
+                with pytest.raises(StateChanged):
+                    await service.purge(asset["id"], actor)
+
+        asyncio.run(run())
+
+    original = lifecycle_module.ask_library_references
+    lifecycle_module.ask_library_references = restore_then_empty
+    try:
+        scenario()
+    finally:
+        lifecycle_module.ask_library_references = original
+
+    survived = fetch_asset(asset["id"])
+    assert survived is not None and survived["state"] == "active"
+    assert client.get(
+        f"{api}/library/assets/{asset['id']}/file", headers=owner_h
+    ).status_code == 200
+
+
 def test_purge_cancels_pending_share_requests(client: TestClient, api: str) -> None:
     """彻底删除要把挂在它上面的 pending 申请单一起关掉。
 

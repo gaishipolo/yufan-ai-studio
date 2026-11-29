@@ -142,6 +142,9 @@ class ImageJobStore:
             reference_urls=tuple(
                 item["storageKey"] for item in job.references if item.get("storageKey")
             ),
+            # 快照里声明了参考图、却解析不出可用的存储键：提交必须拒绝。
+            # 静默丢成纯文生图，用户会付费拿到一张与素材无关的图。
+            input_error=_reference_snapshot_error(job),
             external_id=job.external_id,
             progress=job.progress,
             output_url=job.output_url,
@@ -388,6 +391,26 @@ def _has_magic(data: bytes, suffix: str) -> bool:
     return False
 
 
+_REFERENCE_SNAPSHOT_BROKEN = (
+    "参考图快照损坏（缺少存储键），无法按参考图生成；"
+    "请移除参考图后重试。本次未提交供应商，不产生费用"
+)
+
+
+def _reference_snapshot_error(job: ImageJob) -> str | None:
+    """快照里声明了参考图、却没有一条能用的存储键 → 拒绝提交。
+
+    读路径（列表出参）继续宽容：`parse_references_json` 仍按空处理，历史页
+    不该因为一条脏行 500。但提交输入不能静默降级成纯文生图。
+    """
+    if not job.reference_json:
+        return None
+    items = job.references
+    if not items or any(not item.get("storageKey") for item in items):
+        return _REFERENCE_SNAPSHOT_BROKEN
+    return None
+
+
 async def _reference_data_uris(record: GenerationRecord) -> tuple[tuple[str, ...], str]:
     """按**供应商声明的通道**把参考图交给上游。
 
@@ -469,6 +492,9 @@ class ImageGenerationPipeline:
         )
 
     async def build_request(self, record: GenerationRecord) -> GenerationRequest:
+        if record.input_error:
+            # 一个请求都没发出；runner 会清掉提交意图并把原因落到记录上。
+            raise RuntimeError(record.input_error)
         references, channel_used = await _reference_data_uris(record)
         return GenerationRequest(
             capability=self.capability,

@@ -65,6 +65,7 @@
 - 触发与后果：(a) 导出跑了 900 秒以上（`export_stale_after_sec=900`，`core/config.py:409`；`BUILD_TIMEOUT_SEC=600` 只在队列实现真的执行 timeout 时生效）→ 巡检置 `failed` 并给用户"超时"文案，worker 随后提交 `succeeded`：用户看到"失败→成功"的翻转，而这正是 `fail_stale` 注释（`service.py:274-277`）声称已修掉的那类矛盾，只是把"读后写"挪到了 worker 侧。(b) 用户在 worker `repo.get()` 之后、`commit(RUNNING)` 之前删除记录 → worker 的 ORM UPDATE 命中 0 行抛 `StaleDataError`，该异常发生在 try 块之外（`:105` 才开始 try），直接抛给队列；对象存储里可能已留下无主产物（若删除发生在 `put` 之后）。
 - 最小修复属主：`modules/export/worker.py`——成功落库用条件更新（`UPDATE exports SET status='succeeded' ... WHERE id=:id AND status='running'`，rowcount=0 则清理已写对象并退出），并把 `RUNNING` 的提交也纳入同一条守卫；`delete` 对 `QUEUED` 也走"取消 + 留证"。
 - 验证：构造 `started_at` 早于 cutoff 的 running 行，先跑 `fail_stale` 再跑 `build_export`，断言最终状态是 `failed` 且没有产物 key；另用并发用例在 `get` 与 `commit` 之间删行，断言不抛 `StaleDataError`。
+- **状态（2026-11-29）**：已修复。领取改为 `WHERE status='queued'` 条件 UPDATE；成功与失败写回都带 `status='running'` 谓词。写回落败时清掉已写产物并记 `abandoned`，记录被删也不再向队列抛 `StaleDataError`。回归覆盖「巡检中途判死」与「构建中被删」。
 
 ### M4 导出判重是 TOCTOU，且注释宣称的"入队幂等去重"并不成立
 

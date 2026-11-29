@@ -262,3 +262,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生图 M2：**done**。续查不了的 running 记录超过 2× 巡检阈值后置 failed，保留 `external_id`，不再永久占用在途额度。
 - 素材库 M3：**done**。草稿采纳/驳回改用条件 UPDATE 抢占，并发审批只有一方生效，不会写两条轨迹。
 - 用量 M2：**done**。导出时间参数统一归一 UTC 后落库与比较，sqlite 不再整体偏移。
+
+### 8.6 第四批 Medium 状态（2026-11-29）
+
+- 生图 M3：**done**。参考图快照缺存储键时 `input_error` 拦在 `build_request`，不再静默退化成纯文生图。
+- 用量 M3：**done**。导出领取/成功/失败写回都带状态谓词；被巡检判死或删除后不再复活，也不再把 `StaleDataError` 抛给队列。
+- 素材库 M5：**done**。彻底删除遇到并发恢复返回 409，不再 200 静默跳过。

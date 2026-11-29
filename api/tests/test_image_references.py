@@ -100,6 +100,7 @@ def test_reference_snapshot_survives_the_record_mapping() -> None:
     record = ImageJobStore._to_record(job)
 
     assert record.reference_urls == ("media/aa/one.png", "media/bb/two.jpg")
+    assert record.input_error is None, "完整快照不能被提交闸门误拦"
     # params 里不该出现参考图：那是模型参数面，键要按 paramSchema 校验
     assert "referenceLibraryIds" not in record.params
 
@@ -125,6 +126,37 @@ def test_broken_reference_json_is_treated_as_none() -> None:
         {"assetId": "a", "storageKey": "", "mimeType": ""}
     ]
     assert dumps_references([]) == ""
+
+
+async def test_dirty_reference_snapshot_blocks_submission() -> None:
+    """快照声明了参考图却解析不出存储键：提交必须报错，不能静默变纯文生图。"""
+    from generation.pipeline import get_pipeline
+
+    record = ImageJobStore._to_record(_job(reference_json='[{"assetId": "a-1"}]'))
+    assert record.input_error is not None
+    assert "参考图" in record.input_error
+
+    with pytest.raises(RuntimeError, match="参考图"):
+        await get_pipeline("image").build_request(record)
+
+
+async def test_partially_broken_reference_snapshot_blocks_submission() -> None:
+    """只丢一张也不行：少一张参考图同样是用户没要的那张图。"""
+    from generation.pipeline import get_pipeline
+
+    record = ImageJobStore._to_record(
+        _job(
+            reference_json=dumps_references(
+                [
+                    {"assetId": "a-1", "storageKey": "media/aa/one.png", "mimeType": "image/png"},
+                    {"assetId": "a-2", "storageKey": "", "mimeType": "image/png"},
+                ]
+            )
+        )
+    )
+    assert record.input_error is not None
+    with pytest.raises(RuntimeError, match="参考图"):
+        await get_pipeline("image").build_request(record)
 
 
 # --------------------------------------------------------------------------- 读字节 → Data URI

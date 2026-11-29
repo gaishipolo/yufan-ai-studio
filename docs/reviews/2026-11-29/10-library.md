@@ -77,6 +77,7 @@
 - 触发与后果：用户点「彻底删除」的同时另一处恢复成功 → 主行删 0 行，服务层静默放弃，路由仍 `ApiResponse.ok(None)`（`router.py:704-712`）。用户以为不可逆动作已完成，实际素材还在库里；审计里也没有 `library.asset.purge` 行，事后无法解释。
 - 最小修复属主：`modules/library/lifecycle.py::_purge_row`——把「跳过」变成可观测结果（返回 bool）并由 `purge` 抛 `StateChanged`/409，或至少落一条审计说明跳过原因。
 - 验证：复用 `test_library_lifecycle.py:330` 的「快照已过期」构造，但走 API：断言 `DELETE /library/trash/{id}` 返回 409/404 而不是 200，且无 purge 审计。
+- **状态（2026-11-29）**：已修复。`_purge_row` 返回是否真的删到；`purge` 在并发恢复导致 rowcount=0 时抛 `StateChanged`（409），不再静默 200。`purge_expired` 直接透传该布尔值。回归用「引用检查期间被恢复」构造窗口。
 
 ### M6 回收站 GC 一条异常停摆整轮：引用注入口未接上时每轮都在第一条过期项上 503
 

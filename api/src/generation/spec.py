@@ -55,6 +55,9 @@ class GenerationRecord:
     reference_urls: tuple[str, ...] = ()
     # 已经尝试过几次提交。>0 且 external_id 为空 = 提交结果未知（见 runner 说明）
     submit_attempts: int = 0
+    # 业务侧在映射记录时发现的「输入快照已损坏」；非空则 `build_request` 必须
+    # 拒绝提交（此时一个请求都没发出，不产生费用）。读路径仍可展示这条记录。
+    input_error: str | None = None
     # 提交时供应商形态的快照："sync" / "async"，由 Store 在 mark_submitted 时落库。
     # 启动恢复必须用它解释历史记录，而不是「拿当前模型目录重新解析」——
     # 供应商下线、换配置、测试环境只加载 echo 都会让后者分类翻转（R12-05）。
