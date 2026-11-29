@@ -43,6 +43,7 @@ from infra.llm.providers.openai_compatible import (
 )
 from infra.llm.providers.source import (
     MAX_MODELS,
+    all_keys_of,
     discover_provider_names,
     effective,
     keys_of,
@@ -390,7 +391,7 @@ def save_model_chain(models: Sequence[str]) -> tuple[str, ...]:
 
 def delete_provider(name: str) -> None:
     name = normalize_name(name)
-    keys = set(keys_of(name))
+    keys = set(all_keys_of(name))
     with env_write_lock():
         lines = read_lines()
         values = read_file_values()

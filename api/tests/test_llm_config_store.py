@@ -496,3 +496,60 @@ def test_保存删除与模型链都持有env写锁(
     store_module.save_model_chain([])
     store_module.delete_provider("x")
     assert len(calls) == 3
+
+
+def test_删除供应商会清掉全部供应商键并保留同前缀兄弟(clean_env: None) -> None:
+    from infra.llm.providers.source import read_file_values
+
+    save_provider(
+        "alpha",
+        base_url="https://alpha.example/v1",
+        api_key="sk-alpha",
+        models=(ModelMapping("alpha/flash", "F"),),
+    )
+    save_provider(
+        "alpha_two",
+        base_url="https://alpha-two.example/v1",
+        api_key="sk-alpha-two",
+        models=(ModelMapping("alpha_two/flash", "F"),),
+    )
+    with ENV_PATH.open("a", encoding="utf-8") as handle:
+        handle.write("\nLLM_ALPHA_MODEL=legacy-model\nLLM_ALPHA_TIMEOUT_SEC=600\n")
+
+    delete_provider("alpha")
+
+    values = read_file_values()
+    assert values.get("LLM_ALPHA_BASE_URL") is None
+    assert values.get("LLM_ALPHA_API_KEY") is None
+    assert values.get("LLM_ALPHA_MODELS") is None
+    assert values.get("LLM_ALPHA_MODEL") is None
+    assert values.get("LLM_ALPHA_TIMEOUT_SEC") is None
+    # 同前缀兄弟不能被误删。
+    assert values.get("LLM_ALPHA_TWO_BASE_URL") == "https://alpha-two.example/v1"
+    assert values.get("LLM_ALPHA_TWO_API_KEY") == "sk-alpha-two"
+
+
+def test_同名重建不会继承旧供应商的密钥或超时(clean_env: None) -> None:
+    from infra.llm.providers.source import read_file_values
+
+    save_provider(
+        "x",
+        base_url="https://old.example/v1",
+        api_key="sk-old",
+        models=(ModelMapping("x/flash", "F"),),
+    )
+    with ENV_PATH.open("a", encoding="utf-8") as handle:
+        handle.write("\nLLM_X_MODEL=old-model\nLLM_X_TIMEOUT_SEC=600\n")
+    delete_provider("x")
+
+    out = save_provider(
+        "x",
+        base_url="https://new.example/v1",
+        api_key="",
+        models=(),
+    )
+    values = read_file_values()
+    assert out.api_key_configured is False
+    assert values.get("LLM_X_API_KEY") is None
+    assert values.get("LLM_X_MODEL") is None
+    assert values.get("LLM_X_TIMEOUT_SEC") is None

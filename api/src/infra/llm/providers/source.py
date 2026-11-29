@@ -58,6 +58,17 @@ def keys_of(name: str) -> tuple[str, str, str]:
     return f"{prefix}_BASE_URL", f"{prefix}_API_KEY", f"{prefix}_MODELS"
 
 
+def all_keys_of(name: str) -> tuple[str, str, str, str, str]:
+    """供应商在当前配置形状下可能出现的全部 env 键。
+
+    删除供应商时必须按**精确键名**清，不能用 `LLM_<NAME>_` 前缀：
+    `alpha` 与 `alpha_two` 共享前缀，前缀删除会把兄弟供应商一起搬走。
+    """
+    base_url, api_key, models = keys_of(name)
+    prefix = base_url.removesuffix("_BASE_URL")
+    return base_url, api_key, models, f"{prefix}_MODEL", f"{prefix}_TIMEOUT_SEC"
+
+
 def parse_model_entries(raw: str) -> tuple[tuple[str, str], ...]:
     """解析 ``LLM_*_MODELS`` 的 JSON 数组，返回 ``(平台 id, 上游名)``。
 
@@ -245,6 +256,7 @@ __all__ = [
     "LINE_RE",
     "MAX_MODELS",
     "ProviderConfig",
+    "all_keys_of",
     "credentials_of",
     "discover_provider_names",
     "effective",

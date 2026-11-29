@@ -1836,3 +1836,33 @@ def test_editing_inlined_text_publishes_a_new_version(client: TestClient) -> Non
     # 同一份正文重复发布仍幂等
     again = _publish(client, headers, draft["key"])
     assert again.json()["data"]["version"] == 2
+
+
+def test_published_draft_is_private_to_owner(client: TestClient) -> None:
+    admin = admin_headers(client)
+    _, owner_headers = make_user(client, admin, PERMS)
+    _, reader_headers = make_user(client, admin, PERMS)
+    video, first, second = _media(client, owner_headers)
+    draft = _draft(video, first, second)
+    _save(client, owner_headers, draft)
+    published = client.post(f"{API}/{draft['key']}/publish", headers=owner_headers)
+    assert published.status_code == 200, published.text
+
+    changed = dict(draft, prompt="8 秒 · 9:16 竖屏\n\n{{slot:hero}} 私有草稿")
+    _save(client, owner_headers, changed)
+
+    listing = client.get(
+        f"{API}/published", headers=reader_headers, params={"pageSize": 100}
+    )
+    assert listing.status_code == 200, listing.text
+    item = next(row for row in listing.json()["data"]["items"] if row["key"] == draft["key"])
+    assert item["draft"] is None
+    assert item["latest"]["prompt"] != changed["prompt"]
+
+    detail = client.get(f"{API}/{draft['key']}", headers=reader_headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["data"]["draft"] is None
+
+    own = client.get(f"{API}/{draft['key']}", headers=owner_headers)
+    assert own.status_code == 200, own.text
+    assert own.json()["data"]["draft"]["prompt"] == changed["prompt"]

@@ -44,15 +44,17 @@
   再回比 `name.lower()`），搬键/查冲突/删行三处共用；冲突判定改为"解析出的名字相等"。
 - 验证：新增 `alpha`+`alpha_two` 用例，断言改名前三键原样、`beta_two` 不存在；目标名等于既有兄弟名时拒绝。
 
-### H2 删除供应商只删 3 个键；同名重建会静默把旧密钥发到新网关
+### H2 删除供应商只删 3 个键，残留 MODEL/TIMEOUT 被同名重建继承
 
 - 证据：`store.py:391-401`（`keys = set(keys_of(name))`，而 `keys_of` 只给 `_BASE_URL/_API_KEY/_MODELS`：
-  `source.py:55-58`）、`store.py:404-408`（按这 3 键删行）、`store.py:309-313`（空密钥=不改）、`store.py:330`（`final_key` 读旧文件）。
-- 触发：删掉供应商 `x`（`LLM_X_MODEL`、`LLM_X_TIMEOUT_SEC` 残留）；随后新建同名 `x`、网关改成另一家域名、密钥框留空。
-- 后果：旧供应商的密钥被发到新域名（不可撤回），且静默继承旧 `MODEL`/`TIMEOUT_SEC`（旧 600s 超时跟过去）；
-  删除后想再 `rename`/`migrate` 到 `x` 会因残留 `API_KEY` 判"已存在"（`migration.py:152,238`）。
-- 最小修法归属：`store.delete_provider`，删除名单改为"按供应商名解析出的全部键"（与 H1 共用 `provider_name_of`）。
-- 验证：删除后断言 `LLM_X_*` 一个不剩；同名重建 + 空密钥断言 `api_key_configured is False`。
+  `source.py:55-58`）、`store.py:404-408`（按这 3 键删行）。
+- 触发：删掉供应商 `x`（`LLM_X_MODEL`、`LLM_X_TIMEOUT_SEC` 残留）；随后新建同名 `x`、网关改成另一家域名。
+- 后果：新供应商静默继承旧 `MODEL`/`TIMEOUT_SEC`（旧 600s 超时跟过去）；删除后想再 `rename`/`migrate` 到 `x`
+  会因残留键判"已存在"（`migration.py:152,238`）。
+- 复现边界（2026-11-29 修复时核对）：`_API_KEY` 本就在删除名单内，"旧密钥发到新网关"未复现；
+  已确认的缺陷是删除名单不完整与残留键继承。
+- 最小修法归属：`store.delete_provider`，删除名单改为"按供应商名解析出的全部键"。
+- 验证：删除后断言 5 个键一个不剩；同名重建 + 空密钥断言 `api_key_configured is False`，且无旧 `MODEL`/`TIMEOUT_SEC`。
 
 ### M1 降级链里"配置缺失/坏模型表"的供应商不降级，整条链停住
 

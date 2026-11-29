@@ -133,9 +133,14 @@ def _group_outs(slots: Sequence[TemplateSpecSlot]) -> list[SpecGroupIn]:
 
 
 def _spec_out(
-    head: SpecRow, latest: TemplateSpecVersion | None, slots: Sequence[TemplateSpecSlot]
+    head: SpecRow,
+    latest: TemplateSpecVersion | None,
+    slots: Sequence[TemplateSpecSlot],
+    *,
+    include_draft: bool = True,
 ) -> TemplateSpecOut:
-    draft = TemplateSpecIn.model_validate(head.draft) if head.draft else None
+    authored = TemplateSpecIn.model_validate(head.draft) if head.draft else None
+    draft = authored if include_draft else None
     return TemplateSpecOut(
         id=head.id,
         key=head.spec_key,
@@ -152,7 +157,7 @@ def _spec_out(
         created_at=head.created_at,
         updated_at=head.updated_at,
         draft=draft,
-        demo_asset_id=(draft.demo_asset_id if draft is not None else None),
+        demo_asset_id=(authored.demo_asset_id if authored is not None else None),
         tag_ids=list(head.tag_ids or ()),
         usage_count=0,
         latest=(
@@ -212,14 +217,16 @@ async def _slots(session: AsyncSession, version_id: str) -> list[TemplateSpecSlo
     return list(rows)
 
 
-async def _spec_out_of(session: AsyncSession, head: SpecRow) -> TemplateSpecOut:
+async def _spec_out_of(
+    session: AsyncSession, head: SpecRow, *, include_draft: bool = True
+) -> TemplateSpecOut:
     latest = await _latest(session, head)
     slots = await _slots(session, latest.id) if latest is not None else []
-    return _spec_out(head, latest, slots)
+    return _spec_out(head, latest, slots, include_draft=include_draft)
 
 
 async def _spec_outs_of(
-    session: AsyncSession, heads: Sequence[SpecRow]
+    session: AsyncSession, heads: Sequence[SpecRow], *, include_draft: bool = True
 ) -> list[TemplateSpecOut]:
     """列表用：按页内 id 批量取当前版本与槽位，不再逐行 2N 查询。
 
@@ -229,7 +236,7 @@ async def _spec_outs_of(
     """
     wanted = [head for head in heads if head.current_version > 0]
     if not wanted:
-        return [_spec_out(head, None, []) for head in heads]
+        return [_spec_out(head, None, [], include_draft=include_draft) for head in heads]
 
     latest_by_spec: dict[str, TemplateSpecVersion] = {}
     version_rows = await session.scalars(
@@ -261,7 +268,7 @@ async def _spec_outs_of(
     for head in heads:
         latest = latest_by_spec.get(head.id)
         slots = slots_by_version.get(latest.id, []) if latest is not None else []
-        out.append(_spec_out(head, latest, slots))
+        out.append(_spec_out(head, latest, slots, include_draft=include_draft))
     return out
 
 
@@ -574,7 +581,7 @@ async def get_out(session: AsyncSession, actor: CurrentUser, key: str) -> Templa
         raise NotFound(f"配置不存在：{key}")
     if head.status != "published" and head.owner_id != actor.id:
         raise NotFound(f"配置不存在：{key}")
-    return await _spec_out_of(session, head)
+    return await _spec_out_of(session, head, include_draft=head.owner_id == actor.id)
 
 
 async def list_out(
@@ -670,7 +677,7 @@ async def list_out(
                 )
             ).all()
         )
-    items = await _spec_outs_of(session, rows)
+    items = await _spec_outs_of(session, rows, include_draft=not published_only)
     counts = await template_usage_counts([item.key for item in items])
     for item in items:
         item.usage_count = counts.get(item.key, 0)
