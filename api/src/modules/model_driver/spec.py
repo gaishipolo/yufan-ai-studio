@@ -172,6 +172,20 @@ def validate_driver(obj: Any) -> list[str]:
                 problems.append(
                     f"模型 {item.id} 声明归属 {item.provider}，与驱动 name={name!r} 不一致"
                 )
+                continue
+            # 平台 id 必须带驱动名前缀：否则 `aaa.py` 可以先于别人注册同名 id，
+            # 同一个模型付给谁由文件名字典序决定。内部/占位模型不受此限
+            # （echo 的 seedream-3 就是占位；它们不进选择器）。
+            if item.internal or item.placeholder:
+                continue
+            bases = {name, name.split("_", 1)[0]}
+            if not any(
+                item.id.startswith(f"{base}-") or item.id.startswith(f"{base}_")
+                for base in bases
+            ):
+                problems.append(
+                    f"模型 id {item.id} 必须以驱动名 {name!r} 为前缀（{name}- / {name}_）"
+                )
 
     for method in _METHODS:
         if not callable(getattr(obj, method, None)):

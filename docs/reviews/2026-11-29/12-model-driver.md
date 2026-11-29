@@ -78,6 +78,7 @@
 - 触发与后果：不变量「平台 id 带前缀」在 env 侧由 `infra/driver_config.driver_config` 强制，但**模型 id / 驱动名**没有校验。第三方（或误命名的内部）驱动只要命名成 `aaa.py` 并声明 `ModelSpec(id="seedance-2.5", provider="aaa")`，就会先于 `echo.py` 注册成功，之后 `echo` 的同名模型被判「id 被多个供应商声明」而整驱动加载失败——同一个模型 id 指向哪家上游、钱付给谁，由文件名的字典序决定。
 - 最小修复属主：`modules/model_driver/spec.py::validate_driver`——要求 `name`/`ModelSpec.id` 带驱动名前缀（`{name}-` 或 `{name}_`），并在 `tests/test_driver_loader.py` 补拒绝用例。
 - 验证：写一个声明 `id="seedance-2.5"` 的新驱动文件，断言加载失败且错误指向前缀规则；现有 `MODELS` 全部通过（grep 可核：`bailian-`、`libtv-`、`agnes-`、`grsai-` 均已带前缀）。
+- **状态（2026-11-29）**：已修复。`validate_driver` 要求非 internal/placeholder 模型 id 以驱动名（或下划线前缀基）开头；回归构造抢占 `seedance-2.5` 的驱动断言报错。
 
 ### M7 台账 `channel_used` 在本 kind 上恒为空：`build_request` 不传这个字段
 

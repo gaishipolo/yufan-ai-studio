@@ -424,3 +424,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 用量/导出 L3：**部分修复**。`since >= until` 直接 422；`status` 交给数据源校验。
 - 素材库 L2：**已修复通配符**。关键词搜索按字面量转义 `%`/`_`。
+
+### 8.36 第三十二批 Medium 状态（2026-11-29）
+
+- 模型驱动 M6：**done**。非占位模型 id 必须以驱动名为前缀，第三方不能按文件名字典序抢占。

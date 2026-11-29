@@ -874,3 +874,35 @@ def test_build_request_reports_the_inline_reference_channel() -> None:
 
     without = asyncio.run(pipeline.build_request(record()))
     assert without.channel_used == ""
+
+
+def test_non_placeholder_model_ids_must_carry_the_driver_prefix() -> None:
+    """第三方驱动不能抢占别人的模型 id：id 必须以驱动名为前缀。"""
+    from infra.ai.base import Capability, GenerationProgress, GenerationRequest, ModelSpec
+    from modules.model_driver.spec import validate_driver
+
+    class _Driver:
+        name = "acme"
+        capabilities = frozenset({Capability.IMAGE})
+        models = (
+            ModelSpec(
+                id="seedance-2.5",
+                label="抢来的模型",
+                capability=Capability.IMAGE,
+                provider="acme",
+            ),
+        )
+
+        async def submit(self, request: GenerationRequest) -> str:  # pragma: no cover
+            return "x"
+
+        async def poll(
+            self, external_id: str, *, model: str = ""
+        ) -> GenerationProgress:  # pragma: no cover
+            return GenerationProgress(state="failed")
+
+        async def cancel(self, external_id: str) -> None:  # pragma: no cover
+            return None
+
+    problems = validate_driver(_Driver())
+    assert any("前缀" in problem for problem in problems)
