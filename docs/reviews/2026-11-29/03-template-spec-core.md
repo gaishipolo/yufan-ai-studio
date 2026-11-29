@@ -108,6 +108,7 @@
 - 最小修复属主：`core/template_spec/rules.py` 抽出 `is_optional_slot(slot)` / `is_attachment_slot(slot)` 两个判据，三处消费；
   再决定文本槽位是否纳入「单引用」约束（若要，`spec_gate` 的兜底要求才有意义）。
 - 验证：把上面的 `brief` 用例固化进 `test_template_spec_compile.py`；`test_template_spec_api.py` 加一条「文本槽位双引用在发布时 blocked」。
+- **状态（2026-11-29）**：部分修复。发布闸的兜底要求按槽位类型收窄（文本/音频不再被要求 `emptyText`），与结构侧一致；「文本槽位是否纳入单引用约束」仍待产品决定（结构侧目前允许双引用、编译输出两处 `{{Text 1}}`）。
 
 ### M6 · 引用形状有三份字母表，`rules.py` 的注释「只定义一次」只对 `_LEFTOVER` 成立
 

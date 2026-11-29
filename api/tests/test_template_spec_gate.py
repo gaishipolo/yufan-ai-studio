@@ -250,3 +250,27 @@ def test_草稿也拦固定文本读不到() -> None:
     report = asyncio.run(review_draft(None, ACTOR, payload))
     assert not report.ok
     assert report.blockers[0].code == "fixed_text_unreadable"
+
+
+def test_text_optional_slot_does_not_require_fallback() -> None:
+    """文本可选槽位不参与 Mixed 编号，发布闸不该要求「未选时文案」。"""
+    from modules.template_pack.spec_gate import (
+        _check_optional_slots_have_fallback,
+        to_core,
+    )
+
+    payload = _payload(
+        prompt="A {{slot:brief}} B {{slot:brief}}",
+        slots=[
+            {
+                "key": "brief",
+                "type": "text",
+                "binding": "user",
+                "minCount": 0,
+                "maxCount": 1,
+                "position": 0,
+                "label": "文案",
+            }
+        ],
+    )
+    _check_optional_slots_have_fallback(to_core(payload))  # 不抛即通过

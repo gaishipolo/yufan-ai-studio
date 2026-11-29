@@ -349,6 +349,9 @@ def _check_optional_slots_have_fallback(spec: TemplateSpec) -> None:
         slot.label.strip() or slot.key
         for slot in spec.slots
         if slot.key in modes
+        # 与结构侧 `rules.py` 同口径：只有参与 Mixed 编号的槽位才有
+        # 「未选时文案」这回事；文本/音频是附加输入，不该被要求兜底。
+        and slot.type in ("image", "video")
         and slot.min_count == 0
         and slot.binding == "user"
         and not slot.empty_text.strip()

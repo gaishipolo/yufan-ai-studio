@@ -415,3 +415,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.33 第二十九批 Medium 状态（2026-11-29）
 
 - LLM M7：**done（链语法）**。`normalize_model_chain` 统一保存/运行时/迁移的链校验。
+
+### 8.34 第三十批 Medium 状态（2026-11-29）
+
+- 模板规格基座 M5：**部分修复**。发布闸兜底要求与结构侧同口径（文本/音频不再被要求 emptyText）；文本单引用约束待产品决定。
