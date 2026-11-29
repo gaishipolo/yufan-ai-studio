@@ -508,6 +508,7 @@ class GenerationRunner:
                         owner_id=record.owner_id,
                         model=record.model,
                         result=sync_result,
+                        external_id=record.external_id,
                     )
                     return
 
@@ -822,6 +823,7 @@ class GenerationRunner:
                             record_id,
                             result.output_url,
                             persist_required=result.persist_required,
+                            external_id=record.external_id,
                         )
                     except OutputNotPersisted as exc:
                         # 落盘失败且没有可用的直链兜底：**不能**标成功。
@@ -909,6 +911,7 @@ class GenerationRunner:
         url: str | None,
         *,
         persist_required: bool = False,
+        external_id: str | None = None,
     ) -> str | None:
         """把供应商产物落到自己的存储上（可选钩子 `pipeline.persist_output`）。
 
@@ -979,9 +982,10 @@ class GenerationRunner:
         if isinstance(last, OutputNotPersisted):
             raise last
         logger.error("产物落盘失败且无可用直链 kind=%s id=%s err=%s", kind, record_id, last)
+        task_ref = external_id or "（未取得任务号）"
         raise OutputNotPersisted(
             "产物未落库：成片没能从运行工作区搬进对象存储，而原地址不是可长期访问的直链。"
-            f"上游任务号 {record_id} 的结果可能仍在运行归档里，请核对后再决定是否重试"
+            f"上游任务号 {task_ref} 的结果可能仍在运行归档里，请核对后再决定是否重试"
         ) from last
 
     async def _archive(
@@ -1212,6 +1216,7 @@ class GenerationRunner:
         owner_id: str,
         model: str,
         result: GenerationProgress,
+        external_id: str | None = None,
     ) -> None:
         """同步供应商直接给终态：落结果 + 发事件，不排轮询。
 
@@ -1245,6 +1250,7 @@ class GenerationRunner:
                     # 同步路径也必须带这个标志：临时 CDN 直链落盘失败时不能
                     # 「退回原链接并标成功」，否则几小时后就是 404 的「已完成」。
                     persist_required=result.persist_required,
+                    external_id=external_id,
                 )
             except OutputNotPersisted as exc:
                 # 与轮询路径同口径：没有可用直链兜底时判失败，绝不标成功。

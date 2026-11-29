@@ -103,6 +103,7 @@
 - 触发与后果：能写 `users.password_hash` 的路径（迁移脚本、手工 SQL、导入）写入超大 `n` 后，该账号每次登录都会让一个 worker 跑上分钟级；登录闸门容量被吃掉 1/4~1/2，且 `MemoryError`（不在捕获列表）会变成 500。需要写库权限，属纵深防御缺口。
 - 最小修复属主：`core/security.py::verify_password`——对 `n/r/p` 设上界（例如 `n ≤ 2**16`、`r,p ≤ 16`）并捕获 `MemoryError` 后返回 `False`。
 - 验证：构造 `scrypt$2147483648$8$1$...` 断言返回 `False` 且耗时 < 1s。
+- **状态（2026-11-29）**：已修复。`n ≤ 2**15`、`r ≤ 16`、`p ≤ 8`、digest ≤ 64 字节，越界直接 False；`MemoryError` 也归为校验失败。
 
 ### L4 doctor 只看三层授权，不看角色权限里的失效码，会报 PASS
 

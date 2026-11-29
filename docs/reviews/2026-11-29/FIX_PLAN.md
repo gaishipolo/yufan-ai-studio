@@ -390,3 +390,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.28 第二十四批 Medium 状态（2026-11-29）
 
 - LLM M6：**done**。`/models` 拉取收进客户端适配层（可注入 transport），错误分类与 `/test` 同口径。
+
+### 8.29 第二十五批 Low 状态（2026-11-29）
+
+- 生成 L1：**done**。产物未落库文案改写上游任务号。
+- 驱动 L5：**done**。密钥掩码收窄为前 2 后 2。
+- 身份 L3：**done**。scrypt 参数设上界并捕获 `MemoryError`。

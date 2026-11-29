@@ -302,14 +302,14 @@ def _fingerprint(value: str) -> str:
 
 
 #: 掩码保留的首尾位数。太短认不出是哪把 key，太长等于把 key 泄露一半。
-_MASK_EDGE = 4
+_MASK_EDGE = 2
 
 
 def _mask(value: str) -> str:
     """密钥的脱敏展示：前 4 + `***` + 后 4；短到不足以遮时全遮。"""
     if not value:
         return ""
-    if len(value) <= _MASK_EDGE * 2:
+    if len(value) <= 8:
         return "*" * len(value)
     return f"{value[:_MASK_EDGE]}***{value[-_MASK_EDGE:]}"
 

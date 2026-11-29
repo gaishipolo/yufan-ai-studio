@@ -62,7 +62,7 @@ _MAX_VALUE_LEN = 2048
 #: 模型表允许更长：100 个映射的 JSON 很容易超过 2048，不能一边说最多 100 个
 #: 一边在 20 个时因行长拒绝。
 _MAX_MODELS_VALUE_LEN = 32 * 1024
-_MASK_EDGE = 4
+_MASK_EDGE = 2
 
 #: 默认模型 + 降级链的全局键。
 MODEL_CHAIN_KEY = "LLM_MODEL_CHAIN"
@@ -79,7 +79,7 @@ def _fingerprint(value: str) -> str:
 def _mask(value: str) -> str:
     if not value:
         return ""
-    if len(value) <= _MASK_EDGE * 2:
+    if len(value) <= 8:
         return "*" * len(value)
     return f"{value[:_MASK_EDGE]}***{value[-_MASK_EDGE:]}"
 

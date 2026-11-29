@@ -175,16 +175,24 @@ def verify_password(raw: str, encoded: str) -> bool:
         scheme, n, r, p, salt_hex, digest_hex = encoded.split("$")
         if scheme != "scrypt":
             return False
-        digest = hashlib.scrypt(
+        # 哈希串是数据，不是代码：被写坏的一行（n=2**30、r=1e9）会让一个
+        # scrypt worker 长时间占死。只接受与自产格式同量级的参数。
+        n_i, r_i, p_i = int(n), int(r), int(p)
+        digest = bytes.fromhex(digest_hex)
+        if not (1 <= n_i <= 2**15 and 1 <= r_i <= 16 and 1 <= p_i <= 8):
+            return False
+        if not 1 <= len(digest) <= 64:
+            return False
+        computed = hashlib.scrypt(
             raw.encode(),
             salt=bytes.fromhex(salt_hex),
-            n=int(n),
-            r=int(r),
-            p=int(p),
-            dklen=len(bytes.fromhex(digest_hex)),
+            n=n_i,
+            r=r_i,
+            p=p_i,
+            dklen=len(digest),
         )
-        return hmac.compare_digest(digest.hex(), digest_hex)
-    except (ValueError, TypeError):
+        return hmac.compare_digest(computed.hex(), digest_hex)
+    except (ValueError, TypeError, MemoryError):
         return False
 
 

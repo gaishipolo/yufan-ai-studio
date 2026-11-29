@@ -1037,9 +1037,12 @@ def test_fetch_upstream_models_shares_error_classification() -> None:
     from infra.llm.client import fetch_upstream_models
 
     def transport(status: int, body: object = None, text: str | None = None):
-        return httpx.MockTransport(
-            lambda request: httpx.Response(status, json=body) if text is None else httpx.Response(status, text=text)
-        )
+        def handle(request: httpx.Request) -> httpx.Response:
+            if text is None:
+                return httpx.Response(status, json=body)
+            return httpx.Response(status, text=text)
+
+        return httpx.MockTransport(handle)
 
     ids = asyncio.run(
         fetch_upstream_models(
@@ -1052,7 +1055,11 @@ def test_fetch_upstream_models_shares_error_classification() -> None:
 
     with pytest.raises(UpstreamError):
         asyncio.run(
-            fetch_upstream_models("https://x.example/v1", "sk", transport=transport(200, text="<html>"))
+            fetch_upstream_models(
+                "https://x.example/v1",
+                "sk",
+                transport=transport(200, text="<html>"),
+            )
         )
     with pytest.raises(BadRequest):
         asyncio.run(

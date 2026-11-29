@@ -46,7 +46,7 @@ def test_secrets_never_appear_in_listing(env_file: Path) -> None:
     assert key.value == "", "密钥明文不能出现在出参"
     assert key.configured is True
     assert key.fingerprint and "super-secret-value" not in key.fingerprint
-    assert key.masked == "supe***alue", "只显示前 4 后 4"
+    assert key.masked == "su***ue", "只显示前 2 后 2（4+4 对 32 位密钥泄露过多）"
     assert "secret" not in key.masked, "掩码不能泄露中间内容"
     assert "super-secret-value" not in str(items), "任何一项都不能带出完整明文"
 
@@ -57,7 +57,7 @@ def test_short_secret_is_fully_masked(env_file: Path) -> None:
 
     assert _mask("short") == "*****"
     assert _mask("") == ""
-    assert _mask("123456789") == "1234***6789"
+    assert _mask("123456789") == "12***89"
 
 
 def test_write_keeps_other_lines_and_comments(env_file: Path) -> None:
