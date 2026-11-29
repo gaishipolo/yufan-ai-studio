@@ -99,7 +99,9 @@ class ObjectStorage(Protocol):
         """
         ...
 
-    async def presigned_download_url(self, key: str, *, expires_in: int = 900) -> str:
+    async def presigned_download_url(
+        self, key: str, *, expires_in: int = 900, filename: str = ""
+    ) -> str:
         """签发私有对象的临时下载地址（读方向）。
 
         本地实现没有签名语义，返回静态 URL；调用方不要假设它一定带时效。

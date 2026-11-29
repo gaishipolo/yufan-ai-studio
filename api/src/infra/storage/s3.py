@@ -239,13 +239,24 @@ class S3Storage:
         except (ClientError, BotoCoreError) as exc:
             raise StorageError(f"S3 上传签名失败（{key}）：{exc}") from exc
 
-    async def presigned_download_url(self, key: str, *, expires_in: int = 900) -> str:
+    async def presigned_download_url(
+        self, key: str, *, expires_in: int = 900, filename: str = ""
+    ) -> str:
         key = self._key(key)
         try:
             return await asyncio.to_thread(
                 self._client.generate_presigned_url,
                 "get_object",
-                Params={"Bucket": self.settings.bucket, "Key": key},
+                Params={
+                    "Bucket": self.settings.bucket,
+                    "Key": key,
+                    # 远端保存时用这个文件名，而不是 uuid.csv
+                    **(
+                        {"ResponseContentDisposition": f'attachment; filename="{filename}"'}
+                        if filename
+                        else {}
+                    ),
+                },
                 ExpiresIn=expires_in,
             )
         except (ClientError, BotoCoreError) as exc:

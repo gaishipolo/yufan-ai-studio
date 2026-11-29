@@ -123,8 +123,10 @@ class ExportService:
         )
         if path is not None:
             return Served(path=path, mime="text/csv", filename=filename)
-        url = await storage.presigned_download_url(key, expires_in=300)
-        return Served(url=url, mime="text/csv")
+        url = await storage.presigned_download_url(
+            key, expires_in=300, filename=filename
+        )
+        return Served(url=url, mime="text/csv", filename=filename)
 
     # ------------------------------------------------------------------ #
     # 写

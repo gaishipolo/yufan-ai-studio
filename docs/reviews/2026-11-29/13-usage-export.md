@@ -126,6 +126,7 @@
 - 触发与后果：S3/MinIO 部署下浏览器保存的文件名是对象 key 的尾段（`<uuid>.csv`），用户几个导出分不清哪个是哪个。
 - 最小修复属主：`modules/export/service.py`——远端分支签发时带 `response-content-disposition`（`presigned_download_url` 加参数）或统一走 `Served.stream()`。
 - 验证：远端驱动下断言 307 的 URL 含期望文件名。
+- **状态（2026-11-29）**：已修复。`presigned_download_url` 增加 `filename`，S3 写入 `response-content-disposition`；本地/远端两条下载都带业务文件名。
 
 ### L5 CSV 公式前缀仍有边角（**部分为推测**）
 

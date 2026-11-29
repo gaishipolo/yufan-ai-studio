@@ -455,3 +455,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 驱动 L7：**done**。授权凭据带 runId/时间；畸形去字幕 id 抛 `BadRequest`。
 - 驱动 L8：**done**。统一门面保留框架参数键。
+
+### 8.43 第三十九批 Low 状态（2026-11-29）
+
+- 导出 L4：**done**。远端下载签名带 `response-content-disposition` 文件名。

@@ -227,7 +227,9 @@ class LocalStorage:
         # 阻塞调用，而这里已经在协程里了（ASYNC240）。
         return await asyncio.to_thread(_copy_or_digest, path, target)
 
-    async def presigned_download_url(self, key: str, *, expires_in: int = 900) -> str:
+    async def presigned_download_url(
+        self, key: str, *, expires_in: int = 900, filename: str = ""
+    ) -> str:
         """本地没有签名语义：`/static` 是公开前缀，鉴权只能由路由层做。"""
         return self.url_for(key)
 
