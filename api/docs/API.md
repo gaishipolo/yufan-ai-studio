@@ -4290,6 +4290,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `key` | path | `string` | 是 |  |
+| `expectedRevision` | query | `number | null` | 否 | 预检/保存时看到的修订号 |
 
 **响应** `ApiResponse<SpecPublishOut>`（前端取 `res.data`）
 

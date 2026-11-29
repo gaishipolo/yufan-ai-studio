@@ -7929,6 +7929,25 @@
               "type": "string",
               "title": "Key"
             }
+          },
+          {
+            "name": "expectedRevision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "预检/保存时看到的修订号",
+              "title": "Expectedrevision"
+            },
+            "description": "预检/保存时看到的修订号"
           }
         ],
         "responses": {
