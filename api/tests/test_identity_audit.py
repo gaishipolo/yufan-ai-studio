@@ -318,3 +318,24 @@ def test_group_rename_is_audited(
     entry = _only(captured, "identity.group.update")
     assert entry.target_id == group["id"]
     assert "name" in entry.detail["fields"]
+
+
+def test_role_manager_cannot_rename_a_role_above_them_or_a_builtin(
+    client: TestClient,
+) -> None:
+    """`identity:role:manage` 不等于能改强于自己的角色名或内置角色名。"""
+    admin = _admin(client)
+    roles = client.get(f"{API}/roles", headers=admin).json()["data"]
+    editor = next(row for row in roles if row["code"] == "editor")
+    super_role = next(row for row in roles if row.get("isSuperuser"))
+    _, manager_h = _make_user(client, admin, ["identity:role:manage"])
+
+    builtin = client.patch(
+        f"{API}/roles/{editor['id']}", json={"name": "临时账号"}, headers=manager_h
+    )
+    assert builtin.status_code == 403, builtin.text
+
+    above = client.patch(
+        f"{API}/roles/{super_role['id']}", json={"name": "只读成员"}, headers=manager_h
+    )
+    assert above.status_code == 403, above.text

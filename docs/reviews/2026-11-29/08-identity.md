@@ -126,6 +126,7 @@
 - 触发与后果：只有 `identity:role:manage` 的委派管理员可以把「超级管理员」这个内置角色改名成「临时账号 / 只读成员」，或在角色列表里改掉强于自己的角色描述；不改变权限，但会让审批、审计与交接时对「谁是管理员」的判断失真（社会工程面），且这些改动不进审计之外的地方（`1336-1349` 会审计 `role.update`，可追溯但不可阻止）。
 - 最小修复属主：`service.py::update_role`——`role.is_builtin` 时拒改 `name`（或仅允许超管改）；对强于自己的角色至少要求 `_guard_role_not_above`。
 - 验证：`identity:role:manage` 账号 `PATCH /roles/{admin}` `{"name": "x"}` 断言 403/409。
+- **状态（2026-11-29）**：已修复。`update_role` 先过 `_guard_role_not_above`；内置角色改名仅超管可做；回归覆盖两种 403。
 
 ## 4. 健壮性检查表
 

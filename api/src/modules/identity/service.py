@@ -28,7 +28,7 @@ from core import audit
 from core.authz import evaluate
 from core.config import settings
 from core.context import SUPER_PERMISSION, CurrentUser
-from core.exceptions import BadRequest, Unauthorized
+from core.exceptions import BadRequest, Forbidden, Unauthorized
 from core.logging import get_logger
 from core.pages import PAGE_PREFIX, page_catalog
 from core.permissions import PermissionSpec, catalog, expand_grants
@@ -1398,6 +1398,17 @@ class IdentityService:
             "description": role.description,
             "isSuperuser": role.is_superuser,
         }
+
+        # 与改权限 / 删角色同一条红线：不能改「权限高于自己」的角色名/描述，
+        # 否则委派管理员可以把「超级管理员」改叫「只读成员」，审计与社会工程面失真。
+        await self._guard_role_not_above(role, await self._actor_codes(actor), actor)
+        if (
+            role.is_builtin
+            and "name" in fields
+            and fields["name"] != role.name
+            and not actor.has(SUPER_PERMISSION)
+        ):
+            raise Forbidden("内置角色名只有超级管理员能改")
 
         if "is_superuser" in fields and fields["is_superuser"] != role.is_superuser:
             # 改角色的超管标记 = 一次性给/撤该角色下所有人的最高权限
