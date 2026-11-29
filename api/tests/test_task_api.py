@@ -1354,3 +1354,30 @@ def test_provider_resolution_failure_with_references_fails_closed(
     )
     assert resp.status_code == 502, resp.text
     assert "无法校验参考素材" in resp.json()["message"]
+
+
+def test_blank_prompt_is_rejected_and_blank_title_falls_back(
+    client: TestClient, api: str
+) -> None:
+    """空白字符不能变成「空提示词」提交，也不能让标题兜底失效。"""
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+
+    blank = client.post(f"{api}/tasks", json={"prompt": "   "})
+    assert blank.status_code == 422, blank.text
+
+    created = client.post(
+        f"{api}/tasks", json={"prompt": "雨夜霓虹", "title": "   "}
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()["data"]
+    assert data["title"].startswith("雨夜霓虹")
+
+    async def cleanup() -> None:
+        from sqlalchemy import delete
+
+        async with get_session_factory()() as session:
+            await session.execute(delete(VideoTask).where(VideoTask.id == data["id"]))
+            await session.commit()
+
+    asyncio.run(cleanup())

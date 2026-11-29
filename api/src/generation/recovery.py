@@ -60,7 +60,7 @@ from generation.runner import SUBMIT_UNKNOWN_MESSAGE, GenerationRunner, get_runn
 from generation.spec import GenerationRecord
 from generation.store import ExternalIdRecoverable, ResettableForResubmit
 from infra import get_model_router
-from infra.ai.base import Capability, PollCapable
+from infra.ai.base import Capability, ModelSpec, PollCapable
 from infra.driver_config import registered_submit_budgets
 
 logger = get_logger(__name__)
@@ -89,16 +89,29 @@ def _declared_submit_budget(model: str) -> float | None:
 
 
 def max_submit_budget_sec(kind: str) -> float | None:
-    """该能力下已注册供应商声明的最长提交预算（含余量）。"""
+    """该能力下已注册供应商声明的最长提交预算（含余量）。
+
+    模型目录解析失败时退回驱动配置里显式声明的预算：后者不依赖目录装配，
+    仍能守住「巡检阈值 ≥ 在途提交窗口」。两边都拿不到才返回 None。
+    """
+    specs: tuple[ModelSpec, ...] = ()
     try:
         specs = get_model_router().models(Capability(kind))
-    except Exception:  # noqa: BLE001 - 目录未装配时返回 None，调用方用配置兜底
-        return None
+    except Exception:  # noqa: BLE001 - 目录未装配：下一段用驱动配置兜底
+        logger.warning("模型目录解析失败，提交预算改查驱动配置 kind=%s", kind)
     budgets = [
         budget + _SUBMIT_MARGIN_SEC
         for spec in specs
         if (budget := _declared_submit_budget(spec.id)) is not None
     ]
+    if not budgets:
+        try:
+            budgets = [
+                value + _SUBMIT_MARGIN_SEC
+                for value in registered_submit_budgets(kind)
+            ]
+        except Exception:  # noqa: BLE001 - 配置本身损坏时保持 None，由调用方告警
+            budgets = []
     return max(budgets) if budgets else None
 
 

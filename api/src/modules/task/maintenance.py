@@ -44,6 +44,11 @@ _MIN_INTERVAL_SEC = 30.0
 _RECONCILE_EVERY = max(_MIN_INTERVAL_SEC, float(settings.task_reconcile_interval_sec))
 
 
+#: 上一次「配置阈值低于驱动预算」告警的生效值：同一进程内同一数值只吼一次，
+#: 否则每 300 秒一条把真正的异常淹掉。
+_warned_floor: int | None = None
+
+
 def _effective_stale_after_sec() -> int:
     """巡检阈值不得低于已注册视频驱动的最长提交预算。
 
@@ -59,12 +64,15 @@ def _effective_stale_after_sec() -> int:
         return configured
     minimum = int(required)
     if configured < minimum:
-        logger.warning(
-            "task_reconcile_stale_sec=%d 小于视频提交预算 %.0fs，按 %d 秒执行",
-            configured,
-            required,
-            minimum,
-        )
+        global _warned_floor
+        if _warned_floor != minimum:
+            logger.warning(
+                "task_reconcile_stale_sec=%d 小于视频提交预算 %.0fs，按 %d 秒执行",
+                configured,
+                required,
+                minimum,
+            )
+            _warned_floor = minimum
         return minimum
     return configured
 

@@ -105,6 +105,7 @@
 - 触发与后果：`aspect_ratio` 为 `4:3`/`21:9` 的任务（`AspectRatio` 枚举允许）派生去字幕时给上游 `720x1280`，上游按错误画幅估算排队与切片；不影响成片正确性（擦除不改分辨率），但会误导上游的时长/尺寸校验。**推测部分**：上游是否因此拒单未验证。
 - 最小修复属主：`service.py::_desubtitle_size` 用父任务记录的宽高（若有）或按比例算出近似值。
 - 验证：对 4:3 父任务断言上游参数宽高比与 `aspect_ratio` 一致。
+- **状态（2026-11-29）**：已修复（暂无可达入口）。`_desubtitle_size` 改为按 `W:H` 计算：短边 720、长边按比例取 8 的倍数；当前 `AspectRatio` 仅三档，行为不变，未来加画幅时不再默认竖屏。
 
 ### L3 空白提示词与全空格标题的收敛缺口
 
@@ -112,6 +113,7 @@
 - 触发与后果：`{"prompt": "   "}` 通过校验后落成空 `prompt`（空格被剥掉）并照常提交，供应商侧得到空提示词——运气好 400 失败，运气差按空提示词生成一单计费；`{"prompt":"x","title":"   "}` 则丢掉"截取 prompt"的兜底，显示「未命名任务」。
 - 最小修复属主：`modules/task/schema.py`（`constr(strip_whitespace=True)` 或 `field_validator`）+ `service.py:461` 用 `(payload.title or "").strip() or payload.prompt`。
 - 验证：空白 prompt 断言 422；全空格 title 断言标题取 prompt 前缀。
+- **状态（2026-11-29）**：已修复。`CreateTaskIn` 的 prompt 校验先 strip 再判空（422）；标题改 `(title.strip() or prompt)`，全空格标题会回落到提示词前缀。回归用例覆盖两者。
 
 ### L4 reconcile 阈值的告警每轮重复，且预算解析失败静默回落
 
@@ -119,6 +121,7 @@
 - 触发与后果：配置写成 900（默认值）时每个巡检周期（默认 300s）打一条同样的 warning，真正的异常被淹没；若模型目录/驱动在巡检时刻解析不出来（`generation/recovery.py:87-98` 的 `except` 分支），阈值静默退回 900 < libtv 1650，01 审查的 H2 场景复活且无任何提示。
 - 最小修复属主：`modules/task/maintenance.py`——告警只在启动时打一次（或降级为 debug）；预算解析失败时按"已知最长预算"兜底并留 warning。
 - 验证：同一进程内多次调用只产生一条告警；monkeypatch `models()` 抛错，断言阈值不降到低于 1650+30。
+- **状态（2026-11-29）**：已修复。低于预算的告警按生效值去重（每进程一次）；目录解析失败时 `max_submit_budget_sec` 回退到 `registered_submit_budgets`，仍能给出 1680 秒下限；两边都失败才返回 None。两条回归用例覆盖。
 
 ### L5 批量删除没有审计，重试有
 

@@ -86,11 +86,17 @@ def _desubtitle_size(aspect_ratio: str) -> tuple[int, int]:
     取 720P 那一档：去字幕是**擦除**，不放大分辨率，给原片尺寸即可；
     给错也不影响出片，只影响上游的排队与切片估算。
     """
-    if aspect_ratio == "16:9":
-        return 1280, 720
-    if aspect_ratio == "1:1":
-        return 720, 720
-    return 720, 1280
+    try:
+        left, right = aspect_ratio.split(":", 1)
+        width, height = int(left), int(right)
+        if width <= 0 or height <= 0:
+            raise ValueError
+    except ValueError:
+        return 720, 1280
+    # 短边固定 720P，长边按比例取整到 8 的倍数（编码器对奇数尺寸不友好）。
+    if width >= height:
+        return max(720, round(720 * width / height / 8) * 8), 720
+    return 720, max(720, round(720 * height / width / 8) * 8)
 
 
 
@@ -465,7 +471,7 @@ class TaskService:
             prompt=payload.prompt,
         )
 
-        title = (payload.title or payload.prompt).strip()[:200]
+        title = ((payload.title or "").strip() or payload.prompt)[:200]
         # 模板身份只做统计：没有 key 时 version/name 一律不落，避免半截数据。
         template_key = (payload.template_key or "").strip() or None
         template_version = payload.template_version if template_key else None

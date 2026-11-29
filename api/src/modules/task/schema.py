@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from core.idempotency import IDEMPOTENCY_KEY_MAX, IDEMPOTENCY_KEY_PATTERN
 from core.response import Page
@@ -140,6 +140,16 @@ class CreateTaskIn(CamelModel):
         max_length=PROMPT_LIMITS_BY_CAPABILITY["video"],
         description="画面描述",
     )
+    @field_validator("prompt")
+    @classmethod
+    def _prompt_not_blank(cls, value: str) -> str:
+        # `min_length=1` 数的是原始长度：`"   "` 能过校验，落库时 strip 成空串，
+        # 供应商收到空提示词——运气好 400，运气差按空提示词计费一单。
+        value = value.strip()
+        if not value:
+            raise ValueError("画面描述不能全是空白")
+        return value
+
     title: str | None = Field(default=None, max_length=200, description="不传则截取 prompt")
     idempotency_key: str | None = Field(
         default=None,

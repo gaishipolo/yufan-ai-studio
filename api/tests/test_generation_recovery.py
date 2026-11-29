@@ -473,3 +473,36 @@ async def test_recovery_counts_records_finished_elsewhere(
     monkeypatch.setattr(recovery_module, "_mark_running", _already_done)
     counts = await recover_kind("image")
     assert counts["skipped"] >= 1
+
+
+def test_submit_budget_falls_back_to_driver_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """模型目录半初始化时，预算仍要从驱动配置里拿到，不能悄悄回落到 900。"""
+    import generation.recovery as recovery
+
+    def explode(kind: str) -> list[float]:
+        return [1650.0]
+
+    monkeypatch.setattr(
+        recovery,
+        "get_model_router",
+        lambda: (_ for _ in ()).throw(RuntimeError("catalog half-init")),
+    )
+    monkeypatch.setattr(recovery, "registered_submit_budgets", explode)
+    assert recovery.max_submit_budget_sec("video") == 1680.0
+
+
+def test_low_threshold_warning_is_logged_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import modules.task.maintenance as maintenance
+
+    monkeypatch.setattr(maintenance.settings, "task_reconcile_stale_sec", 777)
+    monkeypatch.setattr(maintenance, "max_submit_budget_sec", lambda kind: 4321.0)
+    caplog.set_level("WARNING", logger=maintenance.__name__)
+
+    assert maintenance._effective_stale_after_sec() == 4321
+    assert maintenance._effective_stale_after_sec() == 4321
+    hits = [record for record in caplog.records if "4321 秒执行" in record.message]
+    assert len(hits) == 1
