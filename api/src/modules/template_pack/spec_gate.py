@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
 from core.exceptions import BadRequest
+from core.param_schema import validate_declared_params
 from core.ports.library_lookup import (
     LibraryAssetRef,
     LibraryAssetState,
@@ -390,6 +391,8 @@ def _check_model_params(spec: TemplateSpec, model: ModelSummary) -> None:
             f"{labels} 由使用模板的人来选，封装时不用设置；它会在模板库填表时让用户自己选",
             details={"userSelectableParams": locked},
         )
+    # 键有了还不够：值的类型/枚举/范围也要在发布前校验，否则每次生成才失败。
+    validate_declared_params(model.id, schema, spec.params)
     mixed = [slot for slot in spec.slots if slot.ref_mode == "mixed"]
     # 固定槽位是确定的（1 个），用户槽位按上限算 —— 超了现在就报，别等提交。
     upper = sum(1 if slot.binding == "fixed" else slot.max_count for slot in mixed)

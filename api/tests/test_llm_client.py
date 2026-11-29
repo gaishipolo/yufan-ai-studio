@@ -1003,3 +1003,26 @@ def test_malformed_usage_does_not_fail_a_paid_response() -> None:
         }
     )
     assert usage == LlmUsage(0, 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_chain_skips_a_provider_with_broken_config(
+    monkeypatch: pytest.MonkeyPatch, llm_runtime: None
+) -> None:
+    """链里某家缺配置/坏模型表：跳过它，不要整条链停住。"""
+    # minimax 只有 MODELS，没有 BASE_URL
+    monkeypatch.setenv(
+        "LLM_MINIMAX_MODELS", '[{"id":"minimax/flash","upstream":"MiniMax"}]'
+    )
+    _set_provider(
+        monkeypatch,
+        "primary",
+        "https://primary.example/v1",
+        '[{"id":"primary/qwen","upstream":"qwen"}]',
+    )
+    monkeypatch.setenv("LLM_MODEL_CHAIN", '["minimax/flash","primary/qwen"]')
+
+    response = await _ask_default()
+
+    assert response.platform_model == "primary/qwen"
+    assert _FakeClient.calls == ["primary/qwen"]

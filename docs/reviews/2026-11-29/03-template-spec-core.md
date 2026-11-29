@@ -93,6 +93,7 @@
 - 最小修复属主：`core/param_schema.py` 提供 `validate_declared_params(model_id, schema, values)`（对作者值做 `_coerce`，
   跳过 `userSelectable` 的键），由 `spec_gate._check_model_params` 调用。写极性仍留在 business 侧。
 - 验证：`test_template_spec_gate.py` 新增「枚举外取值 / 越界时长在发布时 blocked」；`test_image_params.py` 加 `_coerce` 直接单测。
+- **状态（2026-11-29）**：已修复。新增 `validate_declared_params`，`_check_model_params` 对作者写死的值跑同一套 `_coerce`（跳过 `userSelectable`）；回归 `durationSec=0` 在保存/发布阶段 400。
 
 ### M5 · 「可选槽位」判据三处各写一遍，文本槽位已逃过单引用与框选来源规则
 

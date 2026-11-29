@@ -1903,3 +1903,15 @@ def test_compile_rejects_unknown_slot_keys(client: TestClient) -> None:
     )
     assert resp.status_code == 400, resp.text
     assert "heor" in resp.json()["message"]
+
+
+def test_publish_rejects_out_of_range_declared_param(client: TestClient) -> None:
+    """作者写死的参数值也要在发布前校验：否则每次生成才失败。"""
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second, params={"durationSec": 0})
+
+    # 保存与发布共用同一份闸门：草稿阶段就该拦下，别等发布或生成时才发现。
+    saved = client.post(API, json=draft, headers=headers)
+    assert saved.status_code == 400, saved.text
+    assert "模板参数" in saved.json()["message"]

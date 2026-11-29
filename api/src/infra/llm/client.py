@@ -424,7 +424,12 @@ async def _complete_one(
         # 配置里写了无前缀 / `llm/*` 的模型 id：这是**用户配置错误**，不是
         # 服务端故障。裸 ValueError 会穿成 500，把「必须带供应商前缀」埋掉。
         raise BadRequest(f"模型 id 不合法：{exc}") from exc
-    runtime = load_provider(provider_name)
+    try:
+        runtime = load_provider(provider_name)
+    except BadRequest as exc:
+        # 配置缺失 / 坏模型表是**这一家**的问题，链里应跳过它而不是整条停住；
+        # 与 base.py 路径的 provider-scoped 结论保持一致。
+        raise _provider_scoped(BadRequest(str(exc))) from exc
     client = OpenAICompatibleClient(
         runtime.settings,
         model_map=runtime.model_map,

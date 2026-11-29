@@ -327,3 +327,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板包 M7：**done**。发布/下架共享状态 CAS，并发下架不会被发布覆盖。
 - LLM M3：**done**。迁移超长链直接报错，不写出运行时不接受的配置。
 - LLM M4：**done**。畸形 usage 归零，已计费的 200 响应不再变 500。
+
+### 8.17 第十五批 Medium 状态（2026-11-29）
+
+- LLM M1：**done**。链内某家配置缺失/坏模型表被标 provider-scoped，降级继续。
+- 模板规格基座 M4：**done**。作者写死的参数值在保存/发布前按同一套规则校验。

@@ -66,6 +66,7 @@
   （`client.py:159-178`）却会被标 provider-scoped，路径不同结论不同。
 - 最小修法归属：`client.py::_complete_one` 给 `load_provider` 的 400 打 `provider_scoped`（或 `load_provider` 自带标记）。
 - 验证：`minimax` 只配 `MODELS` 不配 `BASE_URL`，断言降级到 `primary`。
+- **状态（2026-11-29）**：已修复。`_complete_one` 把 `load_provider` 的 `BadRequest` 标成 provider-scoped，链会跳过该供应商；回归覆盖缺 BASE_URL 仍降级。
 
 ### M2 平台 id 前缀非法时 `ValueError` 直穿成 500（不是 400）
 

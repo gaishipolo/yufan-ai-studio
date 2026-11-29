@@ -166,6 +166,32 @@ def _coerce(
     return raw
 
 
+def validate_declared_params(
+    model_id: str, schema: Mapping[str, Any], values: Mapping[str, Any]
+) -> None:
+    """校验**作者**在模板里写死的参数值（键已确定在 schema 内）。
+
+    `resolve_params` 是给使用者填参用的；模板发布路径以前只校验键，值要等
+    生成提交时才 400/异步失败。作者默认值与使用者参数应同一强度校验。
+    `userSelectable` 的键由使用者选，作者值不校验（发布闸已拒绝作者设置它）。
+    """
+    problems: list[str] = []
+    for key, raw in values.items():
+        field = schema.get(key)
+        if not isinstance(field, dict):
+            continue
+        if field.get("userSelectable"):
+            continue
+        if raw is None or raw == "":
+            continue
+        try:
+            _coerce(model_id, key, dict(field), raw)
+        except BadRequest as exc:
+            problems.append(str(exc))
+    if problems:
+        raise BadRequest("模板参数有误：" + "；".join(problems))
+
+
 def resolve_params(
     model_id: str,
     schema: Mapping[str, Any],
