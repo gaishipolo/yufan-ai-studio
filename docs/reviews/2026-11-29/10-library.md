@@ -85,6 +85,7 @@
 - 触发与后果：`library-references` 某个来源未装配（doctor 会报 FAIL，但服务仍在线），或某一条的 DB/存储异常 → 第一条过期项就抛 503，`run_trash_gc` 整体失败，本轮 **0 条清理、0 条审计**，下一次同样位置再炸。过期条目无限堆积且没有报告，正是该模块注释里要防的「不报错但会慢慢坏」。
 - 最小修复属主：`modules/library/maintenance.py::run_trash_gc`——循环内 try/except 记 `errors`（与 `BlobPruneReport.errors` 同形），把「已被引用」与「查询失败」分开计数；审计放在 finally 或逐条写。
 - 验证：monkeypatch `ask_library_references` 对第一个 id 抛 `Unavailable`，断言其余 id 仍被处理、报告含 errors、审计仍有一条。
+- **状态（2026-11-29）**：已修复。`run_trash_gc` 逐条 try/except 并 rollback，失败进 `TrashGcReport.errors`；审计与日志带异常条数，CLI 也打印失败原因。回归覆盖「第一条失败、其余照删」。
 
 ### M7 包的封面与标签是派生值，但成员变动后不重算：删掉封面成员后卡片继续显示它，标签筛选还会列出填不上的包
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
@@ -289,6 +290,36 @@ def test_trash_gc_purges_expired_and_skips_referenced() -> None:
     assert report.purged >= 1
     assert referenced in report.blocked
     assert fetch_asset(referenced) is not None, "被引用的条目必须留下，不能静默删掉"
+
+
+def test_trash_gc_survives_one_failing_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """一条处理失败不能让整轮 GC 停摆：否则每轮都在同一位置炸，过期条目无限堆积。"""
+    from library_support import make_session_asset
+
+    from core.exceptions import Unavailable
+    from modules.library import lifecycle as lifecycle_module
+    from modules.library.maintenance import run_trash_gc
+
+    broken = make_session_asset()
+    healthy = make_session_asset()
+    expire_trash(broken)
+    expire_trash(healthy)
+
+    original = lifecycle_module.ask_library_references
+
+    async def flaky(session: object, ids: list[str]) -> dict[str, object]:
+        if broken in ids:
+            raise Unavailable("引用来源未装配")
+        return await original(session, ids)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(lifecycle_module, "ask_library_references", flaky)
+    report = asyncio.run(run_trash_gc(batch=50))
+
+    assert report.errors and broken in report.errors[0]
+    assert fetch_asset(healthy) is None, "一条失败不能拖住其余条目"
+    assert fetch_asset(broken) is not None, "失败的那条留在回收站，下一轮再试"
 
 
 def test_trash_gc_dry_run_deletes_nothing() -> None:

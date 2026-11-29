@@ -87,6 +87,7 @@
 - 触发与后果：有一年 30 万条任务的用户导出"全部"，得到按时间倒序的**最新** 10 万行，文件中没有任何标记；`rowCount=100000` 与"刚好 10 万"无法区分。用户据此做对账/结算会静默丢数据。契约文档里 `params` 的语义是"筛选条件"，用户合理认为结果是全量。
 - 最小修复属主：`modules/export`——`ExportSource.fetch` 返回 `(rows, truncated, total)`，或至少 `fetch(limit+1)` 多取一行来判断是否截断，把 `truncated=true` 透出到 `ExportOut` 并在前端提示"请缩小筛选范围"。
 - 验证：造 `limit+1` 行，断言 `truncated` 为真；造 `limit` 行时断言为假。
+- **状态（2026-11-29）**：已修复（选择「明确失败」而非透出 truncated）。worker 取 `export_max_rows + 1` 行识别截断，超限抛 `ExportTooLarge`，用户收到「导出内容过大」的失败提示，拿不到少了尾巴却看似完整的 CSV。回归用假源锁定 `limit+1` 下推与失败落库。
 
 ### M7 构建期不复核数据源权限：撤销授权后仍会导出审计全量
 

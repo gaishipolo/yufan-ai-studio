@@ -488,6 +488,33 @@ async def test_reconcile_resumes_accepted_jobs_and_never_dispatches(
         )
 
 
+def test_dispatch_failure_keeps_the_accepted_submission(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """记录已落库后入队失败：不能报 500，否则用户改参数重提会产生第二份账单。"""
+
+    class _BrokenRunner:
+        async def dispatch(self, kind: str, rid: str) -> str:
+            raise RuntimeError("queue down")
+
+    monkeypatch.setattr(
+        "modules.image.service.get_runner", lambda: _BrokenRunner()
+    )
+
+    resp = client.post(f"{API}/generations/image", json={"prompt": "入队失败"})
+    assert resp.status_code == 201, resp.text
+    rid = resp.json()["data"]["id"]
+
+    async def check() -> None:
+        async with get_session_factory()() as session:
+            job = await session.get(ImageJob, rid)
+            assert job is not None
+            assert job.status == STATUS_QUEUED, "记录仍是可被巡检补投的形态"
+            assert job.submit_attempts == 0
+
+    asyncio.run(check())
+
+
 # --------------------------------------------------------------------------- #
 # R13-07：复位后投递失败，不能只抛 500 把现场留成「已复位但没入队」
 # --------------------------------------------------------------------------- #

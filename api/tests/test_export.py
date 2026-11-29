@@ -531,6 +531,40 @@ def test_csv_renders_none_bool_datetime() -> None:
     assert payload.decode("utf-8-sig").splitlines()[1] == ",true,2026-01-02T03:04:05+00:00"
 
 
+def test_export_over_the_row_limit_fails_instead_of_truncating(
+    client: TestClient, admin: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """到达行数上限时明确失败，不交付一份「看起来完整」的半个文件。"""
+    from core.config import get_settings
+    from modules.export import worker as worker_module
+
+    export_id = _create(client, admin).json()["data"]["id"]
+
+    class _FakeSource:
+        columns = ("id",)
+
+        async def fetch(
+            self,
+            session: Any,
+            *,
+            actor_id: str,
+            params: dict[str, Any],
+            limit: int,
+        ) -> list[tuple[str]]:
+            assert limit == 3, "worker 应多取一行来识别截断"
+            return [("a",), ("b",), ("c",)]
+
+    monkeypatch.setattr(worker_module, "lookup_source", lambda name: _FakeSource())
+    monkeypatch.setattr(get_settings(), "export_max_rows", 2)
+    _run(build_export(Job(name="export.build", payload={"id": export_id})))
+
+    row = _run(_fetch(export_id))
+    assert row is not None
+    assert row.status == ExportStatus.FAILED.value
+    assert row.error is not None and "过大" in row.error
+    assert row.object_key is None
+
+
 def test_worker_does_not_resurrect_an_export_marked_failed(
     client: TestClient, admin: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -73,6 +73,9 @@ class TrashGcReport:
     scanned: int = 0
     purged: int = 0
     blocked: list[str] = field(default_factory=list)
+    #: 单条处理失败（引用源不可用 / 存储抖动）。**不能中断整轮**：否则每轮
+    #: 都在同一位置炸，过期条目无限堆积且没有任何报告。
+    errors: list[str] = field(default_factory=list)
     dry_run: bool = False
 
     @property
@@ -138,13 +141,21 @@ async def run_trash_gc(
             return report
         service = LifecycleService(session=session, storage=get_storage())
         for asset_id in asset_ids:
-            purged = await service.purge_expired(asset_id)
+            try:
+                purged = await service.purge_expired(asset_id)
+            except Exception as exc:  # noqa: BLE001 - 单条失败不阻塞其余条目
+                # 引用源未装配 / 查询失败时 `purge_expired` 按设计抛 503。
+                # 不回滚的话同一 session 后续每条都会撞在失败事务上。
+                await session.rollback()
+                report.errors.append(f"{asset_id}: {exc}")
+                logger.exception("回收站 GC 处理失败 id=%s", asset_id)
+                continue
             if purged:
                 report.purged += 1
             else:
                 # 被引用 / 已被并发恢复：跳过但记下来，别让它永远卡在这里没人知道
                 report.blocked.append(asset_id)
-    if report.purged or report.blocked:
+    if report.purged or report.blocked or report.errors:
         await audit(
             "library.trash.gc",
             target_type="library_asset",
@@ -152,13 +163,15 @@ async def run_trash_gc(
                 "scanned": report.scanned,
                 "purged": report.purged,
                 "blocked": report.blocked_count,
+                "errors": len(report.errors),
             },
         )
         logger.info(
-            "回收站 GC：扫描 %s，清理 %s，跳过 %s",
+            "回收站 GC：扫描 %s，清理 %s，跳过 %s，异常 %s",
             report.scanned,
             report.purged,
             report.blocked_count,
+            len(report.errors),
         )
     return report
 

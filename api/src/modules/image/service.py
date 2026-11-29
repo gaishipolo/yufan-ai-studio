@@ -346,7 +346,13 @@ class ImageService:
             },
         )
 
-        await get_runner().dispatch(KIND_IMAGE, job.id)
+        try:
+            await get_runner().dispatch(KIND_IMAGE, job.id)
+        except Exception:  # noqa: BLE001 - 已受理的记录不能因投递失败报 500
+            # 记录已落库，巡检会把 `attempts=0` 的 queued 记录补投出去。
+            # 这里报 500 会诱导用户改参数重提，产生第二份（可能都计费）；
+            # 原样重试还能被幂等键接住，所以响应保持「已受理」。
+            logger.exception("生图任务入队失败，等待巡检补投 id=%s", job.id)
         return job
 
     async def delete_jobs(

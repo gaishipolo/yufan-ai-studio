@@ -32,11 +32,17 @@ def cmd_trash_gc(args: argparse.Namespace) -> None:
     if report.dry_run:
         print(f"试运行：{report.scanned} 条已过保留期（加上 --no-dry-run 才会真删）")
         return
-    print(f"扫描 {report.scanned}，清理 {report.purged}，跳过 {report.blocked_count}")
+    print(
+        f"扫描 {report.scanned}，清理 {report.purged}，跳过 {report.blocked_count}，"
+        f"异常 {len(report.errors)}"
+    )
     if report.blocked:
         # 被引用而跳过是**预期**行为，不是失败：这些条目的解释在详情页的
         # 「使用与引用」区。退出码仍为 0，否则运维脚本会以为整轮失败了。
         print("跳过的条目（仍被引用）：" + ", ".join(report.blocked[:20]))
+    if report.errors:
+        # 处理失败是**异常**：退出码仍为 0（下一轮会再试），但必须能看见原因
+        print("处理失败：" + "; ".join(report.errors[:20]))
 
 
 def cmd_download_gc(args: argparse.Namespace) -> None:

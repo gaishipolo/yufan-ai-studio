@@ -15,7 +15,8 @@
    主动点的操作，失败了让他再点一次，比在数据源故障时反复打库更合理。
    真要重试，用户点第二次会新建一条（参数判重只在 `queued`/`running` 时生效）。
 3. **行数上限写进 SQL**，不是 `rows[:limit]`。数据源自己负责 `LIMIT` 下推，
-   否则「限 10 万行」等于先把 500 万行读进内存再切。
+   否则「限 10 万行」等于先把 500 万行读进内存再切。取 `limit+1` 行判断是否
+   被截断；超限明确失败（413），不给一份少了尾巴却看不出问题的文件。
 """
 
 from __future__ import annotations
@@ -126,12 +127,19 @@ async def build_export(job: Job) -> None:
 
         try:
             source = lookup_source(source_name)
+            # 多取一行用来识别「刚好到底」还是「被截断」：直接按上限取，用户拿到
+            # 的是一份看起来完整、实际少了尾巴的 CSV，没有任何提示。
+            limit = settings.export_max_rows
             rows = await source.fetch(
                 session,
                 actor_id=requested_by,
                 params=params,
-                limit=settings.export_max_rows,
+                limit=limit + 1,
             )
+            if len(rows) > limit:
+                raise ExportTooLarge(
+                    f"导出超过 {limit} 行，请缩小时间范围或增加筛选条件"
+                )
             payload = await asyncio.to_thread(
                 render_csv,
                 source.columns,

@@ -268,3 +268,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生图 M3：**done**。参考图快照缺存储键时 `input_error` 拦在 `build_request`，不再静默退化成纯文生图。
 - 用量 M3：**done**。导出领取/成功/失败写回都带状态谓词；被巡检判死或删除后不再复活，也不再把 `StaleDataError` 抛给队列。
 - 素材库 M5：**done**。彻底删除遇到并发恢复返回 409，不再 200 静默跳过。
+
+### 8.7 第五批 Medium 状态（2026-11-29）
+
+- 生图 M6：**done**。记录落库后入队失败不再裸 500；保持 queued 由巡检补投，避免用户误判重提。
+- 素材库 M6：**done**。回收站 GC 逐条隔离异常，报告/审计/CLI 都带失败条数与原因。
+- 用量 M6：**done**。导出取 `max_rows+1` 识别截断，超限明确失败（413），不再交付静默截断的半个文件。

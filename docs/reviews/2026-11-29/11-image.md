@@ -82,6 +82,7 @@
 - 触发与后果：队列后端抖动 → 用户收到 500（没有任何 job id），但记录已经落库；一两分钟后巡检把它提交给供应商，**钱照花**。用户按 500 的直觉改一下提示词再提交（新 key）→ 两条都已计费，其中一条用户从未见过。前端 `useGenerationSubmit` 只在成功后换键（`studio/src/features/generation-form/useGenerationSubmit.ts:30-40`），所以「原样重试」还能被幂等接住，改参数就不行。
 - 最小修复属主：`modules/image/service.py::generate`——dispatch 失败时返回 202 + 记录（文案说明「已受理，稍后自动投递」），或把记录按可重投形态落库后再抛结构化错误；不能裸 500。
 - 验证：mock dispatch 抛错，断言响应带 job id（或明确 5xx 文案）、记录仍 queued、巡检投递后只产生一次 `provider.submit`。
+- **状态（2026-11-29）**：已修复。记录落库后 dispatch 失败只记日志，接口仍返回 201 + 记录；记录保持 `queued` / `submit_attempts=0`，巡检可补投，不会被用户误当成失败而改参数重提。
 
 ### L1 用量明细里生图行的归属人恒为空，与视频行不一致
 
