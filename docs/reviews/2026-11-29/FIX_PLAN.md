@@ -343,3 +343,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 生成 M4：**done**。图片链路实现 `extend_deadline`，排队可顺延墙钟。
 - LLM M5：**done**。改名的校验与写入同处锁内，落盘前复核并发漂移。
+
+### 8.20 第十八批 Medium 状态（2026-11-29）
+
+- 模板包 M9：**done**。发布支持 `expectedRevision`，预检/保存与发布之间建立修订号握手。

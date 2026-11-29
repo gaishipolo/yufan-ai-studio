@@ -1915,3 +1915,27 @@ def test_publish_rejects_out_of_range_declared_param(client: TestClient) -> None
     saved = client.post(API, json=draft, headers=headers)
     assert saved.status_code == 400, saved.text
     assert "模板参数" in saved.json()["message"]
+
+
+def test_publish_can_require_the_revision_it_validated(client: TestClient) -> None:
+    """带 expectedRevision 发布：草稿在预检后被改过就 409，不发没看过的版本。"""
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    saved = _save(client, headers, draft)
+    revision = saved["revision"]
+
+    first_publish = client.post(
+        f"{API}/{draft['key']}/publish",
+        params={"expectedRevision": revision},
+        headers=headers,
+    )
+    assert first_publish.status_code == 200, first_publish.text
+
+    _save(client, headers, dict(draft, name="预检之后改过的名字"))
+    stale = client.post(
+        f"{API}/{draft['key']}/publish",
+        params={"expectedRevision": revision},
+        headers=headers,
+    )
+    assert stale.status_code == 409, stale.text

@@ -104,7 +104,11 @@ export function useSpecMutations() {
   return {
     validate: useMutation({mutationFn: specApi.validate}),
     save: useMutation({mutationFn: specApi.save, onSettled: refresh}),
-    publish: useMutation({mutationFn: specApi.publish, onSettled: refresh}),
+    publish: useMutation({
+      mutationFn: ({key, expectedRevision}: {key: string; expectedRevision?: number}) =>
+        specApi.publish(key, expectedRevision),
+      onSettled: refresh,
+    }),
     disable: useMutation({mutationFn: specApi.disable, onSettled: refresh}),
     remove: useMutation({mutationFn: specApi.remove, onSettled: refresh}),
     restore: useMutation({mutationFn: specApi.restore, onSettled: refresh}),

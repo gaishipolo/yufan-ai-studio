@@ -290,7 +290,12 @@ async def get_spec(
     dependencies=[_WRITE_LIMIT],
 )
 async def publish_spec(
-    key: str, session: SessionDep, actor: TemplatePackPublishDep
+    key: str,
+    session: SessionDep,
+    actor: TemplatePackPublishDep,
+    expected_revision: Annotated[
+        int | None, Query(alias="expectedRevision", ge=1, description="预检/保存时看到的修订号")
+    ] = None,
 ) -> ApiResponse[SpecPublishOut]:
     """发布是**对外公开**的那一刻：从这里起，固定槽位的素材与展示案例必须
     **所有登录用户都读得到**（`purpose=case` 或 `visibility=team`），否则 400。
@@ -303,7 +308,9 @@ async def publish_spec(
 
     草稿里已经钉了私有素材的作者有两条出路：把素材移进案例池，或改成团队可见。
     """
-    return ApiResponse.ok(await publish(session, actor, key))
+    return ApiResponse.ok(
+        await publish(session, actor, key, expected_revision=expected_revision)
+    )
 
 
 @router.post("/{key}/disable", summary="下架（历史版本保留）", dependencies=[_WRITE_LIMIT])

@@ -434,7 +434,10 @@ export function SpecWorkspace() {
         );
         return true;
       }
-      const receipt = await publish.mutateAsync(saved.key);
+      const receipt = await publish.mutateAsync({
+        key: saved.key,
+        expectedRevision: saved.revision,
+      });
       const afterPublish = draftRef.current;
       const publishUnchanged =
         afterPublish !== null && authoredFingerprint(afterPublish) === submitted;
@@ -1250,7 +1253,7 @@ export function SpecWorkspace() {
                 }}
                 onPublish={() =>
                   publish
-                    .mutateAsync(item.key)
+                    .mutateAsync({key: item.key, expectedRevision: item.revision})
                     .then(result =>
                       toast(
                         /* 停用态走的是同一个接口，但版本号不变（幂等分支）——

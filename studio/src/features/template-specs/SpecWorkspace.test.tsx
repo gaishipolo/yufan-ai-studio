@@ -229,7 +229,7 @@ describe('模板封装 · 列表卡片的操作集合', () => {
 
     await user.click(cardOf('商品图模板').getByRole('button', { name: '启用' }));
 
-    expect(mutations.publish).toHaveBeenCalledWith('spec-1');
+    expect(mutations.publish).toHaveBeenCalledWith({key: 'spec-1', expectedRevision: 1});
   });
 
   /* 停用态走幂等分支，版本号不变。这时候说「已发布 v2」会让人以为又发了一版。 */

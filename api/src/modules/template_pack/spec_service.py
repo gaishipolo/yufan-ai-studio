@@ -377,13 +377,29 @@ async def save(
     return out
 
 
-async def publish(session: AsyncSession, actor: CurrentUser, key: str) -> SpecPublishOut:
-    """把当前草稿冻结成一个不可变版本。同草稿重复发布返回同一版本（幂等）。"""
+async def publish(
+    session: AsyncSession,
+    actor: CurrentUser,
+    key: str,
+    *,
+    expected_revision: int | None = None,
+) -> SpecPublishOut:
+    """把当前草稿冻结成一个不可变版本。同草稿重复发布返回同一版本（幂等）。
+
+    `expected_revision` 是预检/保存时看到的修订号：不带就按现有语义发布，
+    带了就必须命中。否则 A 标签页预检通过、B 标签页覆盖草稿后，A 点发布会
+    把 B 的内容发出去 —— 校验不会漏，但「发的是我没看过的版本」。
+    """
     head = await _find(session, key)
     if head is None:
         raise NotFound(f"配置不存在：{key}")
     if head.owner_id != actor.id:
         raise Conflict(f"配置 {key} 属于其他用户")
+    if expected_revision is not None and head.revision != expected_revision:
+        raise StateChanged(
+            "草稿已被其他会话修改，请刷新后重新预检",
+            details={"expectedRevision": expected_revision, "currentRevision": head.revision},
+        )
     if not head.draft:
         raise BadRequest("还没有保存任何内容，无法发布")
 

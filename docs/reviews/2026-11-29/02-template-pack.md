@@ -156,6 +156,7 @@
 - 最小修复属主：`spec_service.publish` + `spec_router`；给发布入口加可选 `fingerprint`（或 `revision`），
   与 `head.fingerprint` 不符即 412/409，并把 `/validate` 返回的指纹透传回去（与 F3 前端「同一份提交视图」同一改造）。
 - 验证：保存后预检拿到 fingerprint → 另一端改写草稿 → 用旧 fingerprint 发布，断言 409；不带 fingerprint 的老调用方行为不变。
+- **状态（2026-11-29）**：已修复。发布入口支持 `expectedRevision`（条件不符 409），前端两处发布都带上保存/列表看到的修订号；预检与发布现在是同一份草稿的握手。
 
 ### L1 随机档失败没有任何服务端日志
 - 证据：`randomness.py:463-471`（构造了 `RewriteTrace(error=exc)` 但只返回，不打日志）；成功才 `logger.info`

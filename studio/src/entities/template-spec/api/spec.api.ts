@@ -43,7 +43,12 @@ export const specApi = {
   validate: (payload: TemplateSpecIn) =>
     api.post<SpecValidateOut>('/template-specs/validate', payload),
   save: (payload: TemplateSpecIn) => api.post<TemplateSpecOut>('/template-specs', payload),
-  publish: (key: string) => api.post<SpecPublishOut>(`/template-specs/${key}/publish`),
+  publish: (key: string, expectedRevision?: number) =>
+    api.post<SpecPublishOut>(
+      `/template-specs/${key}/publish`,
+      undefined,
+      expectedRevision ? {params: {expectedRevision}} : undefined,
+    ),
   disable: (key: string) => api.post<TemplateSpecOut>(`/template-specs/${key}/disable`),
   /** 回收站。删除是软删（`deletedAt`），可恢复。 */
   trash: (params: {keyword?: string; page?: number; pageSize?: number} = {}) =>
