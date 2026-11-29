@@ -39,6 +39,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Protocol, runtime_checkable
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,7 +55,8 @@ from generation.runner import SUBMIT_UNKNOWN_MESSAGE, GenerationRunner, get_runn
 from generation.spec import GenerationRecord
 from generation.store import ExternalIdRecoverable, ResettableForResubmit
 from infra import get_model_router
-from infra.ai.base import PollCapable
+from infra.ai.base import Capability, PollCapable
+from infra.driver_config import registered_submit_budgets
 
 logger = get_logger(__name__)
 
@@ -64,6 +66,66 @@ SYNC_PROVIDER_ORPHAN_MESSAGE = (
     "生成结果未能落库：该供应商是同步接口，不支持续查；本次提交可能已产生费用，"
     "请凭供应商任务号（externalId）核对结果后再决定是否重试"
 )
+
+#: runner 给提交 job 的硬超时也是「驱动预算 + 这个余量」；两处必须同源。
+_SUBMIT_MARGIN_SEC = 30.0
+_DEFAULT_SUBMIT_SEC = 120.0
+
+
+def _declared_submit_budget(model: str) -> float | None:
+    try:
+        provider = get_model_router().provider_for(model)
+    except Exception:  # noqa: BLE001 - 目录被改过时按未知预算处理
+        return None
+    value = getattr(provider, "submit_timeout_sec", None)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return float(value)
+
+
+def max_submit_budget_sec(kind: str) -> float | None:
+    """该能力下已注册供应商声明的最长提交预算（含余量）。"""
+    try:
+        specs = get_model_router().models(Capability(kind))
+    except Exception:  # noqa: BLE001 - 目录未装配时返回 None，调用方用配置兜底
+        return None
+    budgets = [
+        budget + _SUBMIT_MARGIN_SEC
+        for spec in specs
+        if (budget := _declared_submit_budget(spec.id)) is not None
+    ]
+    return max(budgets) if budgets else None
+
+
+def submit_budget_sec(kind: str, model: str) -> float:
+    """一条记录的提交窗口 = 驱动预算 + 余量。"""
+    declared = _declared_submit_budget(model)
+    if declared is not None:
+        return declared + _SUBMIT_MARGIN_SEC
+    highest = max_submit_budget_sec(kind)
+    if highest is not None:
+        return highest
+    try:
+        budgets = registered_submit_budgets(kind)
+    except Exception:  # noqa: BLE001
+        budgets = []
+    return (max(budgets) if budgets else _DEFAULT_SUBMIT_SEC) + _SUBMIT_MARGIN_SEC
+
+
+def _submit_window_open(record: GenerationRecord) -> bool:
+    """提交还在飞：记录年龄未超过驱动提交预算。
+
+    恢复器/巡检只按 `updated_at` 判断「很久没写入」，但一次 libtv 提交
+    自带 1650 秒预算，900 秒的巡检会把它当成死记录判掉。判死之后上游仍会
+    返回结果，用户重试就是第二笔提交。
+    """
+    started = record.timeout_started_at or record.created_at
+    if started is None:
+        return False
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=UTC)
+    deadline = started + timedelta(seconds=submit_budget_sec(record.kind, record.model))
+    return datetime.now(UTC) < deadline
 
 
 @runtime_checkable
@@ -269,6 +331,13 @@ async def recover_kind(
                         counts["sync_orphan"] += 1
                         failed_events += 1
             elif record.submit_unknown:
+                if _submit_window_open(record):
+                    logger.info(
+                        "提交结果未知但仍在驱动提交预算内，跳过判死 kind=%s id=%s",
+                        kind,
+                        record.id,
+                    )
+                    continue
                 # 提交结果未知：恢复阶段直接判死，不再入队等 runner 再判一次。
                 # 事件与业务行同事务写 outbox，避免「记录失败、事件丢失」。
                 if await _fail_record(kind, record, SUBMIT_UNKNOWN_MESSAGE):

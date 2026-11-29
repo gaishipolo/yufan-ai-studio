@@ -30,7 +30,7 @@ from __future__ import annotations
 from core.config import settings
 from core.logging import get_logger
 from core.scheduler import periodic
-from generation.recovery import recover_kind
+from generation.recovery import max_submit_budget_sec, recover_kind
 from modules.task.pipeline import KIND_VIDEO
 
 logger = get_logger(__name__)
@@ -44,12 +44,37 @@ _MIN_INTERVAL_SEC = 30.0
 _RECONCILE_EVERY = max(_MIN_INTERVAL_SEC, float(settings.task_reconcile_interval_sec))
 
 
+def _effective_stale_after_sec() -> int:
+    """巡检阈值不得低于已注册视频驱动的最长提交预算。
+
+    900 秒的默认值小于 libtv 的 1650 秒提交窗口：一条正在上传/提交的视频
+    会被巡检判死，上游随后返回结果，用户重试就是第二笔账单。配置更小时
+    按驱动预算执行，并在日志里说明原因；0/负数仍表示显式关闭巡检。
+    """
+    configured = int(settings.task_reconcile_stale_sec)
+    if configured <= 0:
+        return configured
+    required = max_submit_budget_sec(KIND_VIDEO)
+    if required is None:
+        return configured
+    minimum = int(required)
+    if configured < minimum:
+        logger.warning(
+            "task_reconcile_stale_sec=%d 小于视频提交预算 %.0fs，按 %d 秒执行",
+            configured,
+            required,
+            minimum,
+        )
+        return minimum
+    return configured
+
+
 @periodic("task.reconcile", every=_RECONCILE_EVERY)
 async def reconcile_stale_tasks() -> None:
     """把长时间没有推进的视频任务接回轮询 / 重新入队。"""
     if not settings.task_reconcile_enabled:
         return
-    stale_after = int(settings.task_reconcile_stale_sec)
+    stale_after = _effective_stale_after_sec()
     if stale_after <= 0:
         # 关掉巡检的显式写法：0 或负数都不能被解释成「立刻全部重排」。
         return

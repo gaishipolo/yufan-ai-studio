@@ -324,3 +324,51 @@ def test_prod_startup_requires_audit_sink() -> None:
             audit.set_audit_sink(write)
         else:
             audit.reset_audit_sink()
+
+
+async def test_submit_unknown_inside_driver_budget_is_not_failed(
+    created_ids: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _router(monkeypatch, supports_poll=True)
+    monkeypatch.setattr(
+        "generation.recovery.submit_budget_sec",
+        lambda kind, model: 600.0,
+    )
+    rid = await _insert(submit_attempts=1, started_at=datetime.now(tz=UTC))
+    created_ids.append(rid)
+
+    counts = await recover_kind("image", runner=_Runner())  # type: ignore[arg-type]
+
+    assert counts["needs_review"] == 0
+    assert (await _status(rid))[0] != STATUS_FAILED
+
+
+async def test_submit_unknown_past_driver_budget_is_failed(
+    created_ids: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _router(monkeypatch, supports_poll=True)
+    monkeypatch.setattr(
+        "generation.recovery.submit_budget_sec",
+        lambda kind, model: 600.0,
+    )
+    rid = await _insert(
+        submit_attempts=1,
+        started_at=datetime.now(tz=UTC) - timedelta(seconds=601),
+    )
+    created_ids.append(rid)
+
+    counts = await recover_kind("image", runner=_Runner())  # type: ignore[arg-type]
+
+    assert counts["needs_review"] >= 1
+    assert (await _status(rid))[0] == STATUS_FAILED
+
+
+def test_video_reconcile_threshold_covers_submit_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import modules.task.maintenance as maintenance
+
+    monkeypatch.setattr(maintenance.settings, "task_reconcile_stale_sec", 900)
+    monkeypatch.setattr(maintenance, "max_submit_budget_sec", lambda kind: 1680.0)
+
+    assert maintenance._effective_stale_after_sec() >= 1680
