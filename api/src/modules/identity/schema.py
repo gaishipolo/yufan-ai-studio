@@ -140,6 +140,14 @@ class UserUpdateIn(CamelModel):
     position: str | None = Field(
         default=None, max_length=64, description="职务；传 null 清空"
     )
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def _reject_null_display_name(cls, v: object) -> object:
+        """`displayName: null` 直落 not-null 列会变成 409「数据冲突」，
+        把「字段不能为空」伪装成唯一性/外键问题。"""
+        if v is None:
+            raise ValueError("displayName 不能为 null：要清空请传空字符串")
+        return v
     is_active: bool | None = Field(
         default=None,
         description="启用/停用；不能停用自己，且必须保留一个启用的超管。"
@@ -174,6 +182,14 @@ class ProfileUpdateIn(CamelModel):
     """
 
     display_name: str | None = Field(default=None, max_length=64, description="昵称")
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def _reject_null_display_name(cls, v: object) -> object:
+        """`displayName: null` 直落 not-null 列会变成 409「数据冲突」，
+        把「字段不能为空」伪装成唯一性/外键问题。"""
+        if v is None:
+            raise ValueError("displayName 不能为 null：要清空请传空字符串")
+        return v
     email: str | None = Field(
         default=None, max_length=128, pattern=EMAIL_PATTERN, description="邮箱；传 null 清空"
     )

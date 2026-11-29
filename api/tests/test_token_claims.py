@@ -223,3 +223,18 @@ def test_expiry_is_actually_honoured_by_the_clock(monkeypatch: pytest.MonkeyPatc
     # 不 sleep：直接确认 exp 落在未来 1 秒内，且判定路径用的是 `jwt` 的过期检查
     assert claims["exp"] <= int(datetime.now(tz=UTC).timestamp()) + 1
     assert claims["exp"] >= int((datetime.now(tz=UTC) - timedelta(seconds=1)).timestamp())
+
+
+def test_extra_cannot_override_reserved_claims() -> None:
+    """`extra` 只能加业务 claim：覆盖 sub/exp/typ/sid 等于伪造身份或延期。"""
+    from core.security import create_access_token, decode_access_token
+
+    token = create_access_token(
+        "u_real",
+        extra={"sub": "u_fake", "typ": "refresh", "sid": "forged", "biz": 1},
+    )
+    claims = decode_access_token(token)
+    assert claims["sub"] == "u_real"
+    assert claims["typ"] == "access"
+    assert claims.get("sid") in (None, "")
+    assert claims["biz"] == 1

@@ -1239,3 +1239,23 @@ def test_superuser_guard_serializes_on_postgres_only() -> None:
     sqlite = _Session("sqlite")
     asyncio.run(identity_service._lock_superuser_guard(sqlite))
     assert sqlite.calls == [], "sqlite 的写锁已足够，不该多此一举"
+
+
+def test_display_name_null_is_rejected_as_validation_error(client: TestClient) -> None:
+    """`displayName: null` 要被 schema 拒成 422，而不是撞 not-null 变 409。"""
+    login = client.post(
+        f"{API}/login", json={"username": "admin", "password": "admin@12345"}
+    )
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['data']['accessToken']}"}
+    me = client.get(f"{API}/me", headers=headers)
+    assert me.status_code == 200
+    user_id = me.json()["data"]["id"]
+
+    resp = client.patch(
+        f"{API}/users/{user_id}", json={"displayName": None}, headers=headers
+    )
+    assert resp.status_code == 422, resp.text
+
+    self_resp = client.patch(f"{API}/me", json={"displayName": None}, headers=headers)
+    assert self_resp.status_code == 422, self_resp.text

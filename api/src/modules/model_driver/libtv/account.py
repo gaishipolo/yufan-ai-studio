@@ -38,6 +38,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from collections.abc import Collection
@@ -232,14 +233,27 @@ async def _fetch_headers(account: str, now: float) -> dict[str, str]:
         stdout, stderr = await asyncio.wait_for(
             process.communicate(), timeout=_TIMEOUT_SEC
         )
-    except (TimeoutError, OSError) as exc:
+    except TimeoutError as exc:
+        # CDP 卡住时只抛错会留下一个永不退出的 node 进程，且同账号的令牌锁
+        # 要等 wait_for 结束才释放：必须显式 kill 再回收。
+        process.kill()
+        with contextlib.suppress(Exception):
+            await process.communicate()
+        raise UpstreamError(f"取不到 LibTV 登录态（{account}）：{exc}") from exc
+    except OSError as exc:
         raise UpstreamError(f"取不到 LibTV 登录态（{account}）：{exc}") from exc
     if process.returncode != 0:
         detail = (stderr or b"").decode("utf-8", "replace").strip().splitlines()
         raise UpstreamError(
             f"取不到 LibTV 登录态（{account}）：{detail[-1] if detail else process.returncode}"
         )
-    headers = json.loads(stdout.decode("utf-8"))
+    try:
+        headers = json.loads(stdout.decode("utf-8"))
+    except ValueError as exc:
+        # 网关风控页 / node 调试输出不是 JSON：这是上游故障，不是 500。
+        raise UpstreamError(
+            f"LibTV 登录态响应不是 JSON（{account}）：请检查 node 与浏览器登录状态"
+        ) from exc
     # `token` 是自定义头（不是 Authorization），上游就认它；其余是防跨域与风控的固定值。
     _tokens[account] = (now + _TOKEN_TTL_SEC, headers)
     return headers
@@ -276,7 +290,10 @@ async def _request(
         )
     if response.status_code >= 400:
         raise UpstreamError(f"LibTV 接口 HTTP {response.status_code}（{url}）")
-    payload = response.json()
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise UpstreamError(f"LibTV 接口返回的不是 JSON（{url}）") from exc
     if payload.get("code") not in (0, None):
         raise UpstreamError(f"LibTV 业务错误 {payload.get('code')}：{payload.get('msg') or url}")
     return payload

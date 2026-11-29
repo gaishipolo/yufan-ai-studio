@@ -93,6 +93,7 @@
 - 触发与后果：CDP 卡住（浏览器半死）时，每次取登录态泄漏一个 `node -e` 进程，且该账号的 `_token_locks[account]` 要等 `wait_for` 结束才释放，期间同一账号的所有进度/账单查询排队。
 - 最小修复属主：`libtv/account.py::_fetch_headers`——超时分支 `kill()` + `await process.communicate()`（照抄 executor 的写法）。
 - 验证：桩 node 永不退出，断言超时后 `process.returncode is not None`，且连续两次调用不会累积子进程。
+- **状态（2026-11-29）**：已修复。超时分支 `kill()` + 回收子进程。
 
 ### L2 登录态/HTTP 响应不是 JSON 时抛 `ValueError` → 500，而不是 `UpstreamError`
 
@@ -100,6 +101,7 @@
 - 触发与后果：上游/网关返回 HTML 错误页（风控页、代理 502 页面）或 node 打印了非 JSON 的调试输出时，本该是「LibTV 接口暂不可用」的 502 变成 500「服务端错误」，前端提示与排查方向都错；`poll` 链路会把非域异常一路冒到 `runner` 的兜底。
 - 最小修复属主：`libtv/account.py`——两处解析包 `try/except ValueError` 统一转 `UpstreamError`。
 - 验证：桩 transport 返回 `text/html`，断言抛出 `UpstreamError` 且消息带端点。
+- **状态（2026-11-29）**：已修复。登录态 stdout 与接口响应解析都包 `ValueError` → `UpstreamError`。
 
 ### L3 `migrate_legacy_receipts` 冲突时 `rollback()` 抹掉本批已 flush 的行，统计仍然谎报「已写入」
 

@@ -86,6 +86,7 @@
 
 - 证据：`schema.py:130`（`display_name: str | None = None`，无 `_reject_null_active` 那样的 validator，对比 `149-161`）；`service.py:892-895`（`update_me`）与 `1096-1098`（`update_user`）直接 `setattr`；`models.py:40`（`nullable=False`）；`api/errors.py:64-69`（`IntegrityError` → 409 通用文案）。
 - 触发与后果：前端「昵称没填」发 `null` 是常见形状，用户收到 409「数据冲突，请检查唯一性或关联引用」——与真实原因（字段不能为空）无关，排障会被引向唯一性/外键。`is_active` 已经专门加过 `mode="before"` 的 null 守卫，这里漏了同一条纪律。
+- **状态（2026-11-29）**：已修复。`UserUpdateIn` / `ProfileUpdateIn` 的 `display_name` 显式 null → 422；回归覆盖管理入口与 `/me`。
 - 最小修复属主：`schema.py`——`display_name` 加 before-validator（`null` → 422，或显式语义化为空串）。
 - 验证：`PATCH /identity/me` 与 `/users/{id}` 传 `{"displayName": null}` 断言 422 且响应 `code` 是校验类而非 409。
 

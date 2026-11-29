@@ -249,7 +249,11 @@ def create_access_token(
     if session_id:
         payload["sid"] = session_id
     if extra:
-        payload.update(extra)
+        # `extra` 只能加业务 claim：`sub`/`exp`/`typ`/`sid` 等由本函数决定，
+        # 允许覆盖等于让调用方（或一次配置失误）伪造身份或延长有效期。
+        payload.update(
+            {key: value for key, value in extra.items() if key not in payload and key != "sid"}
+        )
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
