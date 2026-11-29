@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from fastapi.testclient import TestClient
 
 from core.events import EventBus
 from core.exceptions import BadRequest, Forbidden, UpstreamError
@@ -1788,3 +1789,85 @@ def test_orphan_failure_keeps_a_submitted_record_running(
     )
 
     assert failed == [], "已受理的任务不能被链路抖动判死"
+
+
+def test_sync_settle_fails_when_required_persist_fails(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同步路径也必须尊重 `persist_required`：临时直链落盘失败不能标成功。"""
+    from db.session import get_session_factory
+    from generation import runner as runner_module
+    from generation.spec import GenerationRecord
+    from infra.ai.base import GenerationProgress, GenerationState
+
+    failed: dict[str, str] = {}
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            return GenerationRecord(
+                id=record_id,
+                kind="test-sync-persist",
+                model="seedance-2.5",
+                prompt="p",
+                status="running",
+                owner_id="u_001",
+            )
+
+        async def mark_succeeded(self, record_id: str, **kwargs: object) -> bool:
+            failed["succeeded"] = str(kwargs)
+            return True
+
+        async def mark_failed(self, record_id: str, error: str) -> bool:
+            failed["error"] = error
+            return True
+
+    class _Pipeline:
+        kind = "test-sync-persist"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:  # pragma: no cover
+            return None
+
+        async def persist_output(self, record_id: str, url: str) -> str:
+            raise RuntimeError("storage down")
+
+    register_pipeline(_Pipeline)
+    monkeypatch.setattr(runner_module, "_PERSIST_RETRY_BACKOFF_SEC", 0)
+
+    result = GenerationProgress(
+        external_id="ext-temp",
+        state=GenerationState.SUCCEEDED,
+        progress=100,
+        output_url="https://cdn.example.com/temp.png",
+        persist_required=True,
+    )
+
+    async def scenario() -> None:
+        monkeypatch.setattr(
+            runner_module,
+            "record_event",
+            lambda *args, **kwargs: _noop(),
+        )
+        async with get_session_factory()() as session:
+            await GenerationRunner(MemoryJobQueue())._settle(
+                store=_Store(),  # type: ignore[arg-type]
+                session=session,
+                kind="test-sync-persist",
+                record_id="r1",
+                owner_id="u_001",
+                model="seedance-2.5",
+                result=result,
+            )
+
+    import asyncio as _asyncio
+
+    async def _noop() -> str:
+        return "evt"
+
+    _asyncio.run(scenario())
+
+    assert "succeeded" not in failed, "临时直链没落盘却标了成功"
+    assert "error" in failed and "未落库" in failed["error"]

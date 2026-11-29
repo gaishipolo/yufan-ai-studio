@@ -130,11 +130,20 @@ def _drop(job_id: str, asset_ids: list[str]) -> None:
 
 
 def _poll_once(job_id: str) -> None:
-    asyncio.run(
-        GenerationRunner(MemoryJobQueue()).handle_poll(
+    """跑一跳轮询，并把 outbox 投递一轮。
+
+    终态后的归档/封面是**耐久工作项**（`EVT_GENERATION_FINALIZE`），不再在
+    轮询内联执行；不投递 outbox 的话草稿箱永远是空的。
+    """
+    from db.outbox import dispatch_pending
+
+    async def run() -> None:
+        await GenerationRunner(MemoryJobQueue()).handle_poll(
             Job(name=JOB_POLL, payload={"kind": "image", "record_id": job_id, "polls": 0})
         )
-    )
+        await dispatch_pending()
+
+    asyncio.run(run())
 
 
 class _Output:

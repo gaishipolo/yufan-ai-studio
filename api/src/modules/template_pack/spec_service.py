@@ -301,6 +301,14 @@ async def save(
     head = await _find(session, payload.key)
 
     if head is None:
+        trashed = await _find_any(session, payload.key)
+        if trashed is not None:
+            # 唯一索引仍占着这个 key：不点明原因的话，用户只会拿到一条泛化的
+            # 「数据冲突」，重试必然复现，也不知道该先恢复。
+            raise Conflict(
+                f"模板 {payload.key} 在回收站里，不能直接再用同一个 key 新建；"
+                "请先从回收站恢复，或换一个 key"
+            )
         head = SpecRow(
             spec_key=payload.key,
             name=payload.name,

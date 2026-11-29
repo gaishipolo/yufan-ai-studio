@@ -1050,9 +1050,20 @@ class GenerationRunner:
             result.created,
         )
         if isinstance(pipeline, AssetLinkable):
-            with contextlib.suppress(Exception):
+            try:
                 if await pipeline.attach_asset(session, record_id, result.asset_id):
                     await session.commit()
+            except Exception:  # noqa: BLE001 - 入库已成功，指针写回失败只能留痕
+                # 静默吞掉的后果：业务行缺 asset_id，派生任务下次派生时无法原地
+                # 替换，资产库悄悄多一份，而日志里一句都没有。
+                logger.exception(
+                    "资产指针写回失败（入库已成功）kind=%s id=%s asset=%s",
+                    kind,
+                    record_id,
+                    result.asset_id,
+                )
+                with contextlib.suppress(Exception):
+                    await session.rollback()
         await self._attach_cover(
             pipeline=pipeline, session=session, record_id=record_id, asset_id=result.asset_id
         )
@@ -1226,7 +1237,31 @@ class GenerationRunner:
         if result.state == GenerationState.SUCCEEDED:
             # 供应商给的 URL 多半会过期（签名地址），能不能落盘由 pipeline 自己决定。
             # 落盘失败不改变「生成成功」这个事实，只退回原 URL 并留一条警告。
-            output_url = await self._persist(kind, record_id, result.output_url)
+            try:
+                output_url = await self._persist(
+                    kind,
+                    record_id,
+                    result.output_url,
+                    # 同步路径也必须带这个标志：临时 CDN 直链落盘失败时不能
+                    # 「退回原链接并标成功」，否则几小时后就是 404 的「已完成」。
+                    persist_required=result.persist_required,
+                )
+            except OutputNotPersisted as exc:
+                # 与轮询路径同口径：没有可用直链兜底时判失败，绝不标成功。
+                message = str(exc)[:_MAX_ERROR_LEN]
+                logger.error(
+                    "产物未落库，判失败 kind=%s id=%s", kind, record_id
+                )
+                if await self._settle_failed(
+                    store=store,
+                    session=session,
+                    kind=kind,
+                    record_id=record_id,
+                    owner_id=owner_id,
+                    message=message,
+                ):
+                    await session.commit()
+                return
             cover_url = self._persisted_cover(result, output_url)
             if not await self._settle_succeeded(
                 store=store,

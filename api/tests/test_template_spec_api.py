@@ -1866,3 +1866,18 @@ def test_published_draft_is_private_to_owner(client: TestClient) -> None:
     own = client.get(f"{API}/{draft['key']}", headers=owner_headers)
     assert own.status_code == 200, own.text
     assert own.json()["data"]["draft"]["prompt"] == changed["prompt"]
+
+
+def test_saving_a_key_that_is_in_trash_explains_the_conflict(
+    client: TestClient,
+) -> None:
+    """软删后同 key 再保存：要点明回收站，而不是泛化的「数据冲突」。"""
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+    assert client.delete(f"{API}/{draft['key']}", headers=headers).status_code == 200
+
+    resp = client.post(API, json=draft, headers=headers)
+    assert resp.status_code == 409, resp.text
+    assert "回收站" in resp.json()["message"]

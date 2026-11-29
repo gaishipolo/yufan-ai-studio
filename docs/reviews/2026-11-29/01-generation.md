@@ -61,6 +61,7 @@
 - 触发与后果：入库成功（草稿已 commit）但写回 `asset_id` 的那次 commit 失败/异常。业务行缺指针，去字幕等派生任务下次派生时无法原地替换 → 资产库躺两份，日志里一句都没有。这也违反「commit 后副作用需补偿」。
 - 最小修复属主：`generation.runner`——至少 `logger.exception` + 计数；更好是把 ingest 与 attach 收成一次提交或一个补偿工作项。
 - 验证：monkeypatch `attach_asset` 抛错，断言 ERROR 日志出现且生成仍成功。
+- **状态（2026-11-29）**：已修复。`attach_asset` 失败改为 `logger.exception` + rollback，不再静默吞掉；生成结果仍保持成功。
 
 ### M4 image 链路没有 DeadlineExtendable：排队顺延对它是死代码，且降级无任何痕迹
 
@@ -83,6 +84,7 @@
 - 触发与后果：同步供应商返回 `persist_required=True` 的临时 CDN 地址时，`durable` 被算成 True（`runner.py:925`）→ 只试一次 → 失败即把会过期的临时直链写进库并标「已完成」，几小时后裂图/404。今天唯一置该标志的是 libtv（异步，走轮询路径），因此是潜伏的不一致；`_settle` 自己的 docstring 也要求「两条路径必须一致」。
 - 最小修复属主：`generation.runner`——`_settle` 传 `persist_required=result.persist_required` 并复用 `_finish_success`。
 - 验证：同步桩返回 `persist_required=True` + 落盘抛错，断言终态为 failed 而非 succeeded。
+- **状态（2026-11-29）**：已修复。`_settle` 传 `persist_required` 并捕获 `OutputNotPersisted` 走 `_settle_failed`，与轮询路径同口径；回归用临时直链 + 落盘抛错断言终态 failed。顺带修正 `test_generation_ingest`：终态归档走 outbox，测试需投递一轮。
 
 ### L1 失败文案把内部记录 id 称作「上游任务号」，用户拿着它核对必然找不到
 

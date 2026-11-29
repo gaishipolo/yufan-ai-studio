@@ -309,3 +309,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生成 M5：**done**。框架恢复按 kind 隔离异常，一个未注册/失败 kind 不再阻止启动或连累其余 kind。
 - LLM M2：**done**。非法模型 id 的 `ValueError` 转 `BadRequest`（400），不再穿成 500。
 - 模板包 M6：**done**。随机改写配置保存带 `expected_version`，CAS 落败返回 409。
+
+### 8.14 第十二批 Medium 状态（2026-11-29）
+
+- 生成 M3：**done**。资产指针写回失败改为 `logger.exception` + rollback，不再静默。
+- 生成 M6：**done**。同步结算传 `persist_required`，落盘失败走 failed；顺带修正 `test_generation_ingest` 的 outbox 投递。
+- 模板包 M2：**done**。软删 key 再保存返回点名回收站的 409。
