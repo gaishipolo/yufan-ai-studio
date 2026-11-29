@@ -303,3 +303,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 生成 M1：**done**。轮询遇不可重试 `AppError` 一跳内判失败并写原始文案，不再烧满墙钟预算。
 - 生成 M2：**done**。轮询调度失败时，已有 `external_id` 的记录保留 running 等巡检续接，不再诱导重试。
 - 模板包 M1：**done**。`set_tags` 补作者校验，拥有 create 不再能改他人模板分类标签。
+
+### 8.13 第十一批 Medium 状态（2026-11-29）
+
+- 生成 M5：**done**。框架恢复按 kind 隔离异常，一个未注册/失败 kind 不再阻止启动或连累其余 kind。
+- LLM M2：**done**。非法模型 id 的 `ValueError` 转 `BadRequest`（400），不再穿成 500。
+- 模板包 M6：**done**。随机改写配置保存带 `expected_version`，CAS 落败返回 409。

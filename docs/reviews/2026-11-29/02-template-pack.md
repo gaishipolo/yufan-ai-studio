@@ -108,6 +108,7 @@
   「改了没生效」无从解释。审计行（`app_meta_history`）同样缺失，事后无法查谁改的。
 - 最小修复属主：`random_settings.save_random_settings`——检查返回值，False 时重读并返回 409（或 `merge_json` 后重试）。
 - 验证：`test_template_rewrite_debug.py` 加一例 monkeypatch `set_json` 返回 False，断言 409 且 GET 到的配置未变。
+- **状态（2026-11-29）**：已修复。保存时先 `read_entry` 再带 `expected_version` 写入；CAS 落败 `rollback` 并返回 409，不再「回执是自己的、库里是别人的」。回归 monkeypatch `set_json` 返回 False 断言 409。
 
 ### M7 下架与发布没有共同的状态 CAS，并发下架会被发布覆盖
 - 证据：`spec_service.py:394-400`（幂等分支：只要 `head.status != "published"` 就写回 published/`disabled_at=None`）；

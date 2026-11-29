@@ -406,7 +406,13 @@ async def _complete_one(
     *,
     timeout_sec: float | None = None,
 ) -> LlmResponse:
-    runtime = load_provider(provider_of(platform_id))
+    try:
+        provider_name = provider_of(platform_id)
+    except ValueError as exc:
+        # 配置里写了无前缀 / `llm/*` 的模型 id：这是**用户配置错误**，不是
+        # 服务端故障。裸 ValueError 会穿成 500，把「必须带供应商前缀」埋掉。
+        raise BadRequest(f"模型 id 不合法：{exc}") from exc
+    runtime = load_provider(provider_name)
     client = OpenAICompatibleClient(
         runtime.settings,
         model_map=runtime.model_map,

@@ -75,6 +75,7 @@
 - 触发与后果：某模块声明了 `recovery_kinds` 但 pipeline 未注册（可选驱动 import 失败、灰度关模块），或 `list_unfinished` 遇到 DB 抖动。启动直接失败；即便启动成功，前面模块已做的恢复也不会被记入结果。
 - 最小修复属主：`generation.recovery`——按 kind `try/except` + 计数 + 日志；`RuntimeError` 只在非 prod 抛。
 - 验证：桩 spec 声明一个未注册 kind，断言 `run_startup_recovery` 不抛且其余 kind 仍被执行。
+- **状态（2026-11-29）**：已修复。`recover_declared` 按 kind try/except + `logger.exception`，未注册/DB 抖动只跳过该 kind；回归用「未注册 kind + 正常空恢复 kind」断言后者仍执行。
 
 ### M6 同步结算与轮询收尾是两套写法：`persist_required` 在同步路径被丢弃
 

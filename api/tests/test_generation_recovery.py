@@ -391,3 +391,32 @@ async def test_finalize_event_replays_archive(monkeypatch: pytest.MonkeyPatch) -
     )
 
     assert seen == [("image", "probe-finalize")]
+
+
+def test_recover_declared_isolates_a_failing_kind() -> None:
+    """一个 kind 未注册（或 DB 抖动）不能让进程起不来，也不能连累其余 kind。"""
+    from types import SimpleNamespace
+
+    from generation.pipeline import register_pipeline
+    from infra.ai.base import Capability
+
+    class _OkPipeline:
+        kind = "test-recovery-ok"
+        capability = Capability.IMAGE
+
+        async def list_unfinished(
+            self, session: object, limit: int | None = None, *, stale_after_sec: int | None = None
+        ) -> list[object]:
+            return []
+
+        def store(self, session: object) -> object:  # pragma: no cover - 没有记录
+            raise AssertionError("空恢复不该碰 store")
+
+    register_pipeline(_OkPipeline)
+    broken = SimpleNamespace(name="broken", recovery_kinds=("no-such-kind",))
+    healthy = SimpleNamespace(name="healthy", recovery_kinds=("test-recovery-ok",))
+
+    result = asyncio.run(recover_declared([broken, healthy]))
+
+    assert "test-recovery-ok" in result, "前一个 kind 失败不该让后面的不执行"
+    assert "no-such-kind" not in result

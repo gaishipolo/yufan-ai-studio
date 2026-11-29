@@ -11,9 +11,9 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.exceptions import BadRequest
+from core.exceptions import BadRequest, Conflict
 from core.random_rewrite import RANDOM_REWRITE_META_KEY
-from db.app_meta import get_json, set_json
+from db.app_meta import get_json, read_entry, set_json
 from modules.template_pack.random_config import (
     DEFAULT_LLM_MODEL,
     DEFAULT_MAX_TOKENS,
@@ -117,7 +117,8 @@ async def save_random_settings(
             total_budget_sec=total_budget_sec,
         )
     )
-    await set_json(
+    entry = await read_entry(session, RANDOM_REWRITE_KEY)
+    written = await set_json(
         session,
         RANDOM_REWRITE_KEY,
         {
@@ -129,9 +130,16 @@ async def save_random_settings(
             "call_timeout_sec": settings.call_timeout_sec,
             "total_budget_sec": settings.total_budget_sec,
         },
+        # 带上读到的版本：并发保存（两个运维同时改、滚动发布两个实例）
+        # 只有一方能写成功；输的一方必须报 409，不能让「回执是自己的、
+        # 库里是别人的」静默发生。
+        expected_version=0 if entry is None else entry.version,
         actor=actor,
         detail="随机改写配置",
     )
+    if not written:
+        await session.rollback()
+        raise Conflict("随机改写配置已被其他会话修改，请刷新后重试")
     await session.commit()
     return RandomSettingsState(settings, customized=True)
 

@@ -289,3 +289,27 @@ def test_save_settings_overrides_production_random_config(
     assert seen[0].temperature == 0.4
     assert seen[0].max_tokens == 789
     assert seen[0].extra_params == {"top_p": 0.8}
+
+
+def test_save_settings_reports_a_concurrent_writer(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """app_meta CAS 落败必须 409：否则回执是自己的、库里是别人的。"""
+    from modules.template_pack import random_settings as settings_module
+
+    debug = _debug_headers(client)
+
+    async def stale_write(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(settings_module, "set_json", stale_write)
+    resp = client.put(
+        f"{API}/debug/settings",
+        headers=debug,
+        json={
+            "model": "primary/qwen-plus",
+            "systemPrompt": "并发写入",
+            "temperature": 0.3,
+        },
+    )
+    assert resp.status_code == 409, resp.text

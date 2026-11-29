@@ -973,3 +973,17 @@ def test_provider_of与load_provider按前缀取配置(
     assert runtime.settings.base_url == "https://minimax.example/v1"
     assert runtime.api_key_env == "LLM_MINIMAX_API_KEY"
     assert resolve_model("minimax/flash", runtime.settings, runtime.model_map) == "MiniMax"
+
+
+def test_invalid_platform_id_is_a_bad_request_not_a_500() -> None:
+    """无前缀 / `llm/*` 的模型 id 是用户配置错误，不能穿成 500。"""
+    import asyncio
+
+    from infra.llm.client import complete as complete_once
+
+    with pytest.raises(BadRequest, match="模型 id|前缀"):
+        asyncio.run(
+            complete_once(
+                LlmRequest(model="gpt-4", messages=(LlmMessage("user", "hi"),))
+            )
+        )

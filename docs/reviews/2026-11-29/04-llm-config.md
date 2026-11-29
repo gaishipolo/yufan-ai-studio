@@ -76,6 +76,7 @@
 - 后果：500「服务器内部错误」，运维看不到"必须带供应商前缀"；`base.py:39-45`、`client.py:303` 的注释都宣称 400。
 - 最小修法归属：`client.py::_complete_one` 捕获 `ValueError` 转 `BadRequest`（链上下文再标 provider-scoped）。
 - 验证：`complete(LlmRequest(model="gpt-4"))` 断言 `BadRequest`；链内非法项断言降级/400 而非 500。
+- **状态（2026-11-29）**：已修复。`_complete_one` 把 `provider_of` 的 `ValueError` 转成 `BadRequest("模型 id 不合法：…")`；回归 `complete(model="gpt-4")` 得 400。
 
 ### M3 迁移写出运行时不接受的模型链（无 `MAX_CHAIN`），且迁移自称成功
 

@@ -396,9 +396,16 @@ async def recover_declared(specs: Sequence[object]) -> dict[str, dict[str, int]]
         if not kinds or startup is not None:
             continue
         for kind in kinds:
-            # 启动恢复不设批次上限：旧 task worker 也是扫全部；截断会让
-            # 第 101 条以后的记录一直等到下一次周期巡检才被接回。
-            result[kind] = await recover_kind(kind, limit=None)
+            # 启动恢复是尽力而为：某个 kind 未注册（可选驱动 import 失败、
+            # 灰度关模块）或 DB 抖动，不该让整个进程起不来，也不该连累其余 kind。
+            try:
+                # 启动恢复不设批次上限：旧 task worker 也是扫全部；截断会让
+                # 第 101 条以后的记录一直等到下一次周期巡检才被接回。
+                result[kind] = await recover_kind(kind, limit=None)
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "框架恢复失败 kind=%s，已跳过（其余 kind 继续）", kind
+                )
     return result
 
 
