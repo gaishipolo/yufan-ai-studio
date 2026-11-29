@@ -357,7 +357,7 @@ export function SpecLibrary() {
   /* 自定义档的意义是「每张素材都由使用者亲自挑」—— 没有可选槽位时它和均衡档
      等价（可选的那张本来就不出现），这一档就该像随机档那样**置灰**：
      显示但点不动 + 说清原因，别让用户以为是自己挑错了。 */
-  const customAvailable = slots.some(slot => (slot.minCount ?? 1) === 0);
+  const customAvailable = visibleSlots(slots, 'custom').some(isOptionalSlot);
   const resolvedRandomness = resolveRandomness(randomness, version);
   const effectiveRandomness: RandomnessMode =
     resolvedRandomness === 'custom' && !customAvailable ? 'balanced' : resolvedRandomness;
@@ -1126,6 +1126,7 @@ export function SpecLibrary() {
                             label={groupNames.get(group) ?? ''}
                             members={members}
                             values={values}
+                            requiredCounts={requiredCounts}
                             canEditText={members
                               .filter(canEditText)
                               .map(member => member.key)}

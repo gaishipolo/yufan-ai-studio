@@ -573,3 +573,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.64 第六十批 Low 状态（2026-11-29）
 
 - LLM L3：**done**。原子写抽到 `infra/atomic_file`：保留权限、POSIX fsync 目录；两处调用点共用。
+
+### 8.65 第六十一批 Low 状态（2026-11-29）
+
+- 模板库前端 L1：**done**。`customAvailable` 按 custom 可见集判断，只有固定可选槽位时置灰。
+- 模板库前端 L4：**done**。容器成员行与按钮共用 `requiredCounts`，「可留空」不再与禁用矛盾。

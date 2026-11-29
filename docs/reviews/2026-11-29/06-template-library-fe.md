@@ -130,6 +130,7 @@
   可见集会剔除 `binding==='fixed'`。后端不禁止固定槽位 `min_count=0`（`rules.py:660-680`）。
 - **后果**：自定义档可点，切过去与均衡档一样，说明文案还写「每张素材都由你亲自挑」。
 - **修复属主**：`SpecLibrary.tsx` 改用 `visibleSlots(slots,'custom').some(isOptionalSlot)`。
+- **状态（2026-11-29）**：已修复。`customAvailable` 按 custom 可见集判断，「只有固定可选槽位」的模板不再误开自定义档。
 
 ### L2 · `missing` 用 `binding !== 'user'` 跳过，模块其它地方一律 `binding ?? 'user'`
 
@@ -152,6 +153,7 @@
   （`SpecLibrary.tsx:1087-1089` 只传 `canEditText`），而父层 `missing` 用 `requiredCounts`（`:486`）。
 - **后果**：该成员行写「可留空」，底部按钮写「还缺 1 项素材」并禁用，用户不知道该填哪一格。
 - **修复属主**：`PackGroupPicker.tsx` 增加 `requiredCounts`，与 `SlotMediaPicker` 同口径。
+- **状态（2026-11-29）**：已修复。父层传入 `requiredCounts`，成员行「可留空 / 待填」与底部按钮用同一判据。
 
 ### L5 · `group` 一处 trim 一处不 trim：带空白的容器画得出来，但永远点不动
 

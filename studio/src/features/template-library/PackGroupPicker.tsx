@@ -29,6 +29,7 @@ export function PackGroupPicker({
   label,
   members,
   values,
+  requiredCounts,
   canEditText,
   slotModes,
   textOf,
@@ -43,6 +44,8 @@ export function PackGroupPicker({
   /** 容器里的槽位（顺序即编号顺序）。 */
   members: SpecSlotOut[];
   values: Record<string, string[] | undefined>;
+  /** 每格实际要求的下限：与父层 `missing` 同一口径（不是裸 `minCount`）。 */
+  requiredCounts: Record<string, number>;
   /** 可以「改提示词」的成员 key（可选 + 提示词有插入点 + 没被「第 N 张」钉住）。 */
   canEditText: string[];
   /** 每格当前的填写方式。缺省 = 选素材。 */
@@ -216,7 +219,7 @@ export function PackGroupPicker({
                     <AssetChip assetId={picked[0]} onRemove={() => onClear(member.key)} />
                   ) : (
                     <span className="text-ink-mute">
-                      {member.minCount === 0 ? '可留空' : '待填'}
+                      {(requiredCounts[member.key] ?? 0) === 0 ? '可留空' : '待填'}
                     </span>
                   ))}
                 {editable && (
