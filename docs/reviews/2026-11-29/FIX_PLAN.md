@@ -445,3 +445,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 用量 L8：**done**。`usage:read:all` 可直接进看板。
 - 导出 L6：**done（审计）**。回收任务写 `export.reclaim` 计数审计。
+
+### 8.41 第三十七批 Low 状态（2026-11-29）
+
+- 素材库 L6：**done**。移入回收站无条件清组行。
+- 用量 L7：**done**。各来源并发聚合，首屏延迟不再相加。

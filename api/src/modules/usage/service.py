@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 
 from core.context import CurrentUser
@@ -137,9 +138,16 @@ class UsageService:
         start_at, end_at, clamped = self._resolve_range(start, end)
         query = self._query(effective_scope, start_at, end_at, granularity)
 
-        aggregates = []
-        for _key, provider in usage_metrics_providers():
-            aggregates.append(await provider.aggregate(query))
+        # 各来源并发取数：串行会把首屏延迟相加；每个 provider 自己开 session，
+        # 结果仍各自是同一时刻的快照（跨来源不保证同一快照，见 L7）。
+        aggregates = list(
+            await asyncio.gather(
+                *(
+                    provider.aggregate(query)
+                    for _key, provider in usage_metrics_providers()
+                )
+            )
+        )
 
         summary = self._merge_summary(
             aggregates, start_at, end_at, granularity, effective_scope, clamped=clamped

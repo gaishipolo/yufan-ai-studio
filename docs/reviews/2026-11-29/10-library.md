@@ -149,6 +149,7 @@
 
 - 证据：`lifecycle.py:573-577`（`if row.visibility != "personal": delete(LibraryAssetGroup)...`）。
 - 后果：只要出现「`visibility=personal` 但 `library_asset_groups` 有行」的历史/竞态数据（例如 `_apply_revoke` 与审批交错写入后的残行），移入回收站时组行保留，`active_visible_clause` 的小组分支在资产恢复前的脏状态下仍可能把它列进小组库，与「删除即对同事不可见」冲突。
+- **状态（2026-11-29）**：已修复。`_to_trash` 无条件清组行（不再看 visibility）。
 - 修复属主：`lifecycle.py::_to_trash`——无条件按 `asset_id` 清组行（多一条 DELETE 的成本可忽略）。
 - 验证：手工插入 personal + 组行，调 `delete`，断言 `library_asset_groups` 无该 asset 行。
 

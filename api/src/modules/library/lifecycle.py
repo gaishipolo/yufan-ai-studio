@@ -642,11 +642,12 @@ class LifecycleService:
         不要求调用方先撤销共享：共享行留着而状态变成 trash 时，小组库会继续
         列出这条「已删除」的资产（列表只按 visibility 过滤），删除就失去了语义。
         """
-        if row.visibility != "personal":
-            await self.session.execute(
-                delete(LibraryAssetGroup).where(LibraryAssetGroup.asset_id == row.id)
-            )
-            row.visibility = "personal"
+        # 不变式 B 无条件强制：数据漂移时（visibility=personal 却仍有组行）
+        # 不清就会在恢复前的窗口里被小组库列出来。
+        await self.session.execute(
+            delete(LibraryAssetGroup).where(LibraryAssetGroup.asset_id == row.id)
+        )
+        row.visibility = "personal"
         # 恢复的去向由「进来之前在哪儿」决定：草稿被驳回的应回到草稿箱，
         # 而不是一恢复就直接进库（那等于跳过审核）。
         from_state = row.state if row.state in ("draft", "active") else "active"
