@@ -24,6 +24,7 @@
 - 触发与后果：任一次提交在 5xx/超时/连接中断后被判「提交结果未知」（`external_id` 为空、`submit_attempts=1`）→ 用户在任务页点「重试」，**不带** `confirmCharged` 也放行 → `abandon_receipt` 把上一轮 unknown 行挪走 → 下一跳 `guarded_submit` 用同一个键（百炼 `run_id = request_id`）重新抢占并发起**第二次付费 POST**，而上游第一次可能已扣费。同时 `error_message`/`submit_attempts` 被清零，`audit` 的 detail 只记 `previousExternalId=None`（`:249-258`），事后无法从库里看出「这条曾经可能已计费」。同一缺陷在 09-task H2 已被认定并修复（闸门改成 `external_id or submit_attempts > 0`），本模块未同步。
 - 最小修复属主：`modules/model_driver/service.py::retry`——闸门判据扩成 `job.external_id or job.submit_attempts > 0`（同一 `confirm_charged_required` 文案），确认时把 `previousError`/`previousSubmitAttempts` 写进审计，且只在明确确认后才调 `abandon_receipt`。
 - 验证：构造 `status=failed, external_id=None, submit_attempts=1, error_message="…提交结果未知…"` 的 `DriverJob`，断言不带 `confirmCharged` 时 409 且 `submit_attempts`/`error_message`/台账行都未变；带确认时 200，台账出现一次 `superseded`，审计 detail 含 `previousSubmitAttempts`。
+- **状态（2026-11-29）**：已修复。闸门与 task 同判据；审计保留 attempts/error；拒绝时记录不变。
 
 ### H2 抢占冲突被当成上游 5xx：把「本次一个请求都没发」判成「可能已计费」，并把赢家的 task_id 丢掉
 

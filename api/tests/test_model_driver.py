@@ -320,6 +320,46 @@ def test_retry_requires_confirm_charged(client: TestClient, example_drivers: Non
         _cleanup([job_id])
 
 
+def test_retry_submit_unknown_requires_confirm(
+    client: TestClient, example_drivers: None
+) -> None:
+    job = DriverJob(
+        name="retry-unknown",
+        prompt="提交结果未知",
+        model="md-sync-image",
+        capability="image",
+        status="failed",
+        owner_id=_me(client),
+        external_id=None,
+        submit_attempts=1,
+        error_message="提交结果未知：请核对",
+    )
+    job_id = asyncio.run(_insert(job))
+    try:
+        denied = client.post(f"{API}/model-driver/tasks/{job_id}/retry")
+        assert denied.status_code == 409, denied.text
+        assert denied.json()["details"]["submitAttempts"] == 1
+
+        async def row() -> DriverJob:
+            from db.session import get_session_factory
+
+            async with get_session_factory()() as session:
+                item = await session.get(DriverJob, job_id)
+                assert item is not None
+                return item
+
+        untouched = asyncio.run(row())
+        assert untouched.submit_attempts == 1
+        assert "提交结果未知" in (untouched.error_message or "")
+
+        ok = client.post(
+            f"{API}/model-driver/tasks/{job_id}/retry?confirmCharged=true"
+        )
+        assert ok.status_code == 200, ok.text
+    finally:
+        _cleanup([job_id])
+
+
 def test_facade_persists_resolved_model_id(client: TestClient) -> None:
     """按 label（中文名/展示名）提交时，落库与透传给上游的必须是 **id**。
 

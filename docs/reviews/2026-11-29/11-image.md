@@ -26,6 +26,7 @@
 - 最小修复属主：`modules/image/service.py::retry`——`possibly_charged` 判据与 task 对齐（含 attempts），确认前不动现场，确认后把 attempts/error 写进审计。
 - 验证：把 `tests/test_image_retry.py:476-496` 的用例改成「attempts=1 无 external_id + 无 confirm → 409 且状态不变」；再加一条「带 confirm 才清 attempts，审计含 previousSubmitAttempts」。
 - 备注：现有用例 `test_image_retry.py:476` 正是把不安全行为固化成了预期（`submit_attempts=1` 直接重试成功），修复时须同步改写。
+- **状态（2026-11-29）**：已修复。闸门与 task 同判据；确认后审计保留 `previousSubmitAttempts` / `previousError`；旧用例已改写为「先 409、确认后 200」。
 
 ### H2 删除在途生图记录＝行与账单凭证一起消失：上游继续生成计费，本地无从对账
 
@@ -34,6 +35,7 @@
 - 第二条后果：`queued` 记录被删时，队列里那条 `submit:image:<id>` 作业仍在（幂等键按 id 生成，`runner.py:183-189`），`handle_submit` 走「记录不存在」分支返回（`runner.py:243-246`）；订单消失但队列动作留下，与「删除即放弃」的语义不一致，也无法从队列侧解释。
 - 最小修复属主：`modules/image/service.py::delete_jobs`——对 `queued/running` 复用 task 的三步（审计 → `provider.cancel` → `abandon_submission`），或干脆拒绝删除在途记录并提示先等/先取消。
 - 验证：单测插入 `running` + `external_id`，monkeypatch provider 记录 cancel 调用，断言 `cancel(external)` 被调用一次、审计含 externalId、台账 abandon 被调用；再断言 `queued` 记录删除时提交作业不会去提交供应商。
+- **状态（2026-11-29）**：已修复。删除 `queued/running` 前写 `image.delete` 审计、尽力 `provider.cancel`、作废台账；回归用例已补。
 
 ### M1 重试先 commit 再作废台账，作废失败直接 500：记录停在「已复位、未入队、旧凭证仍有效」
 

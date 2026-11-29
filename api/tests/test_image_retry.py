@@ -89,7 +89,11 @@ async def test_retry_requeues_failed_job_and_clears_submit_intent(
         "modules.image.service.get_runner", lambda: GenerationRunner(queue)
     )
 
-    resp = client.post(f"{API}/images/{rid}/retry")
+    denied = client.post(f"{API}/images/{rid}/retry")
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["details"]["submitAttempts"] == 1
+
+    resp = client.post(f"{API}/images/{rid}/retry?confirmCharged=true")
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
     assert data["status"] == "queued"
@@ -484,7 +488,7 @@ async def test_dispatch_failure_after_reset_is_explained(
         "modules.image.service.get_runner", lambda: _BrokenRunner()
     )
 
-    resp = client.post(f"{API}/images/{rid}/retry")
+    resp = client.post(f"{API}/images/{rid}/retry?confirmCharged=true")
     assert resp.status_code == 502, resp.text
     assert "自动重投" in resp.json()["message"], "要告诉用户不用再点一次"
 
@@ -494,3 +498,52 @@ async def test_dispatch_failure_after_reset_is_explained(
         # 已复位成「未投递」形态：巡检会接手，重试按钮已不再生效
         assert job.status == STATUS_QUEUED
         assert job.submit_attempts == 0
+
+
+async def test_delete_running_job_cancels_and_audits(
+    client: TestClient, created_ids: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actor = _me_id(client)
+    rid = await _insert(
+        owner_id=actor,
+        status="running",
+        external_id="ext-image-running",
+        submit_attempts=1,
+    )
+    created_ids.append(rid)
+
+    cancelled: list[str] = []
+    abandoned: list[str] = []
+
+    class _Provider:
+        async def cancel(self, external_id: str) -> None:
+            cancelled.append(external_id)
+
+    class _Router:
+        def provider_for(self, model: str, *, allow_fallback: bool = True) -> _Provider:
+            return _Provider()
+
+    async def fake_abandon(task_id: str) -> None:
+        abandoned.append(task_id)
+
+    monkeypatch.setattr("modules.image.service.get_model_router", lambda: _Router())
+    monkeypatch.setattr("modules.image.service.abandon_submission", fake_abandon)
+
+    resp = client.request("DELETE", f"{API}/images", json={"ids": [rid]})
+    assert resp.status_code == 200, resp.text
+    assert cancelled == ["ext-image-running"]
+    assert abandoned == [rid]
+
+    import json
+
+    async with get_session_factory()() as session:
+        assert await session.get(ImageJob, rid) is None
+        event = await session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.action == "image.delete", AuditEvent.target_id == rid
+            )
+        )
+        assert event is not None
+        detail = json.loads(event.detail)
+    assert detail["externalId"] == "ext-image-running"
+    assert detail["submitAttempts"] == 1

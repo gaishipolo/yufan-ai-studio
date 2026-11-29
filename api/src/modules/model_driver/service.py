@@ -201,10 +201,10 @@ class ModelGenerationFacade:
     ) -> GenerationTicket:
         """人工自救出口：把 failed 复位成 queued 并重新投递。
 
-        与 `modules/image/service.py::retry` 同一口径：带 external_id 的失败
-        说明供应商可能已受理并计费，默认拒绝，必须显式 `confirmCharged=true`。
-        失败也必须清 `submit_attempts`，否则 `runner` 会把它判成「提交结果未知」
-        再次置死，用户点多少次都是同一个结果。
+        与 `modules/image/service.py::retry` 同一口径：带 external_id **或**
+        `submit_attempts>0` 的失败都说明供应商可能已受理并计费，默认拒绝，
+        必须显式 `confirmCharged=true`。失败也必须清 `submit_attempts`，否则
+        `runner` 会把它判成「提交结果未知」再次置死。
 
         重试是**花钱**的动作，替别人重跑要额外的 `model_driver:retry:any`：
         `model_driver:read` 只表示能进这个模块，不代表能拿别人的额度再跑一次。
@@ -217,20 +217,31 @@ class ModelGenerationFacade:
                 raise Forbidden("无权重试他人的生成任务")
             if job.status != STATUS_FAILED:
                 raise InvalidState("仅失败的生成任务可以重试")
-            if job.external_id and not confirm_charged:
+            previous_external_id = job.external_id
+            previous_attempts = job.submit_attempts or 0
+            previous_error = job.error_message or ""
+            # 两种证据都表示「可能已计费」：任务号，或提交意图已落库但结果未知。
+            # 后者被 `abandon_receipt` 覆盖后连证据都不剩，必须先要求确认。
+            possibly_charged = bool(previous_external_id) or previous_attempts > 0
+            if possibly_charged and not confirm_charged:
+                proof = (
+                    f"任务号 {previous_external_id}"
+                    if previous_external_id
+                    else f"已尝试提交 {previous_attempts} 次、结果未知"
+                )
                 raise InvalidState(
-                    f"该任务已提交到供应商（任务号 {job.external_id}），可能已产生费用："
-                    "请先用任务号核对；确认要重新生成时带 confirmCharged=true",
+                    f"该任务已提交到供应商（{proof}），可能已产生费用："
+                    "请先核对结果；确认要重新生成时带 confirmCharged=true",
                     details={
                         "reason": "confirm_charged_required",
                         "confirmChargedRequired": True,
-                        "externalId": job.external_id,
+                        "externalId": previous_external_id or "",
+                        "submitAttempts": previous_attempts,
                     },
                 )
 
             # 清号之前先留凭证：记录上留一份，审计里留一份（审计会吞异常，
             # 不能只靠它）。
-            previous_external_id = job.external_id
             job.previous_external_id = previous_external_id
             job.external_id = None
             job.submit_attempts = 0
@@ -253,6 +264,8 @@ class ModelGenerationFacade:
             target_id=ticket.task_id,
             detail={
                 "previousExternalId": previous_external_id,
+                "previousSubmitAttempts": previous_attempts,
+                "previousError": previous_error,
                 "confirmedCharged": confirm_charged,
             },
         )

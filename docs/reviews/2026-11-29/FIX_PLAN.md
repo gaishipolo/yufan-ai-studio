@@ -232,3 +232,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 素材库 H1：**done**。`get_pack` 走 `access.load_visible`；私有包按 id 打开 404。
 - 素材库 H2：**done**。包继承读只放行 `state=active` 成员；草稿/回收站不能借包下载。
 - 素材库 H3：**done**。建包/改成员只收本人素材；跨所有者包不再隐藏原主人的素材。
+- P0-4 生图 H1：**done**。`submit_unknown` 与带任务号一样要求 `confirmCharged`；审计留 attempts/error。
+- P0-5 生图 H2：**done**。删除在途生图前审计 + `provider.cancel` + `abandon_submission`。
+- P0-6 驱动 H1：**done**。`model_driver.retry` 闸门覆盖 `submit_attempts>0`；审计留证据。
+- 生图/驱动的 M1（abandon 顺序）仍未修，沿用 Batch 3 计划。

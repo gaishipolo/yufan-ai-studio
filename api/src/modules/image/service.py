@@ -374,6 +374,34 @@ class ImageService:
         owned_ids = {row.id for row in owned}
         skipped = [job_id for job_id in ids if job_id not in owned_ids]
         for row in owned:
+            if row.status in (STATUS_QUEUED, STATUS_RUNNING):
+                # 在途记录不能「行一删就完事」：上游可能继续跑/计费，任务号是
+                # 唯一对账凭证。先留审计、尽力取消、作废台账，再删行。
+                await audit.record(
+                    "image.delete",
+                    actor_id=actor.id,
+                    target_type="image_job",
+                    target_id=row.id,
+                    detail={
+                        "status": row.status,
+                        "externalId": row.external_id or "",
+                        "submitAttempts": row.submit_attempts,
+                        "errorMessage": row.error_message or "",
+                    },
+                )
+                if row.external_id:
+                    try:
+                        provider = get_model_router().provider_for(row.model_id or row.model)
+                        await provider.cancel(row.external_id)
+                    except Exception:  # noqa: BLE001 - 取消失败仍保留审计并继续删
+                        logger.exception(
+                            "删除前取消上游失败 id=%s external=%s", row.id, row.external_id
+                        )
+                if row.external_id or row.submit_attempts:
+                    try:
+                        await abandon_submission(row.id)
+                    except Exception:  # noqa: BLE001 - 台账失败不能留下删不掉的卡
+                        logger.exception("删除前作废提交台账失败 id=%s", row.id)
             await self.session.delete(row)
         await self.session.commit()
         if skipped:
@@ -397,13 +425,11 @@ class ImageService:
         与 `task/service.py::retry_task` 同一口径：可见性与「替别人花钱」是两个
         独立开关，先过 `list_jobs` 的可见性会让只有 retry:any 的客服永远 403。
 
-        **两种 failed 不能共用一个出口（R12-01）**：
-        - `attempts>0` 且无 `external_id` = 没确认受理，重试安全；
-        - 有 `external_id` = 供应商已经受理（同步供应商甚至已经出图扣费），
-          恢复器把它置成 failed 只是因为「续查不了」。此时重投就是第二次
-          `provider.submit()`，而清掉 `external_id` 连对账凭证都没了。
+        **两种 failed 都不能直接重投（R12-01）**：
+        - 有 `external_id` = 供应商已经受理（同步供应商甚至已经出图扣费）；
+        - `attempts>0` 且无 `external_id` = 提交意图已落库但结果未知，同样可能已计费。
           所以默认拒绝，必须带 `confirm_charged=True` 显式确认；确认前把旧
-          任务号搬进 `previous_external_id` 并写进审计。
+          任务号 / attempts / error 写进审计与 `previous_external_id`。
         """
         job = await self.repo.get_or_404(job_id, "生图记录不存在")
         if job.owner_id != actor.id and not actor.has(PERM_RETRY_ANY):
@@ -417,15 +443,25 @@ class ImageService:
         await self._assert_in_flight_room(actor)
 
         previous_external_id = job.external_id
-        if previous_external_id and not confirm_charged:
+        previous_attempts = job.submit_attempts or 0
+        previous_error = job.error_message or ""
+        # 两种证据都表示「可能已计费」：拿到任务号，或提交意图已落库但结果没回来。
+        # 后者（attempts>0 且无 external_id）恰恰是超时/断连最常留下的形状。
+        possibly_charged = bool(previous_external_id) or previous_attempts > 0
+        if possibly_charged and not confirm_charged:
+            proof = (
+                f"任务号 {previous_external_id}"
+                if previous_external_id
+                else f"已尝试提交 {previous_attempts} 次、结果未知"
+            )
             raise InvalidState(
-                f"该次生成已提交到供应商（任务号 {previous_external_id}），可能已产生费用："
-                "请先用任务号核对或找回结果；确认要重新生成时带 "
-                "confirmCharged=true 重试",
+                f"该次生成已提交到供应商（{proof}），可能已产生费用："
+                "请先核对结果；确认要重新生成时带 confirmCharged=true 重试",
                 details={
                     "reason": "confirm_charged_required",
                     "confirmChargedRequired": True,
-                    "externalId": previous_external_id,
+                    "externalId": previous_external_id or "",
+                    "submitAttempts": previous_attempts,
                 },
             )
 
@@ -463,6 +499,9 @@ class ImageService:
                 "previousExternalId": previous_external_id,
                 # 全量历史一并入审计：单槽被覆盖时这里仍有完整链路
                 "previousExternalIds": history,
+                # 清 attempts/error 之前留证：事后才能看出这一轮是否可能已计费
+                "previousSubmitAttempts": previous_attempts,
+                "previousError": previous_error,
                 "confirmedCharged": confirm_charged,
             },
         )
