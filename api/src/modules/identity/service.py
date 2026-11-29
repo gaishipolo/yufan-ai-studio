@@ -759,9 +759,16 @@ class IdentityService:
                 detail={"reason": "logout"},
             )
 
-    async def list_sessions(self, actor: CurrentUser) -> list[SessionOut]:
-        """当前账号的有效会话。`current` 靠令牌里的 sid 比对，前端据此标「本机」。"""
-        rows = await self.sessions.list_for_user(actor.id, limit=SESSION_LIST_LIMIT)
+    async def list_sessions(
+        self, actor: CurrentUser, *, limit: int = SESSION_LIST_LIMIT, offset: int = 0
+    ) -> list[SessionOut]:
+        """当前账号的有效会话。`current` 靠令牌里的 sid 比对，前端据此标「本机」。
+
+        `limit/offset` 给「设备太多时翻页」用：旧设备不在第一页也能找出来踢掉。
+        """
+        rows = await self.sessions.list_for_user(
+            actor.id, limit=limit, offset=offset
+        )
         return [
             SessionOut(
                 id=row.id,

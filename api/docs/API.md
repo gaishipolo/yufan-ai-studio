@@ -611,6 +611,11 @@ Authorization: Bearer <accessToken>
 
 **我的登录会话**
 
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `limit` | query | `number` | 否 | 本页最多几条 |
+| `offset` | query | `number` | 否 | 跳过几条（翻页用） |
+
 **响应** `ApiResponse<SessionOut[]>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |

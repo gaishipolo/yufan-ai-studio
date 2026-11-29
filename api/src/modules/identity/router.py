@@ -158,9 +158,14 @@ async def password_policy(service: IdentityServiceDep) -> ApiResponse[PasswordPo
 # --------------------------------------------------------------------------- #
 @router.get("/me/sessions", summary="我的登录会话")
 async def list_sessions(
-    service: IdentityServiceDep, actor: ActorDep
+    service: IdentityServiceDep,
+    actor: ActorDep,
+    limit: Annotated[int, Query(ge=1, le=200, description="本页最多几条")] = 50,
+    offset: Annotated[int, Query(ge=0, description="跳过几条（翻页用）")] = 0,
 ) -> ApiResponse[list[SessionOut]]:
-    return ApiResponse.ok(await service.list_sessions(actor))
+    return ApiResponse.ok(
+        await service.list_sessions(actor, limit=limit, offset=offset)
+    )
 
 
 @router.delete("/me/sessions/{session_id}", summary="踢掉我的一条会话")

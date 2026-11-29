@@ -645,3 +645,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.74 第七十批 Low 状态（2026-11-29）
 
 - 生成 L4：**done**。记录缺时间字段时 warning 一次（按 id 去重），预算失效可见，仍由 max_polls 兜底。
+
+### 8.75 第七十一批 Low 状态（2026-11-29）
+
+- 身份 L5：**done**。`/me/sessions` 支持 limit/offset 翻页，旧设备可找出来踢掉；默认仍限 50。

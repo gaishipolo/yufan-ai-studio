@@ -662,7 +662,12 @@ class SessionRepository(BaseRepository[UserSession]):
         return await self.session.scalar(stmt)
 
     async def list_for_user(
-        self, user_id: str, *, only_active: bool = True, limit: int = 50
+        self,
+        user_id: str,
+        *,
+        only_active: bool = True,
+        limit: int = 50,
+        offset: int = 0,
     ) -> Sequence[UserSession]:
         stmt = select(UserSession).where(UserSession.user_id == user_id)
         if only_active:
@@ -672,7 +677,9 @@ class SessionRepository(BaseRepository[UserSession]):
         # 排序键以主键收尾：同一秒登录两台设备的顺序必须稳定（R8-06）
         # `limit` 是契约的一部分：这张表只增不减，接口不该无上限地吐（R10-07）
         return await self.list(
-            stmt.order_by(UserSession.created_at.desc(), UserSession.id).limit(limit)
+            stmt.order_by(UserSession.created_at.desc(), UserSession.id)
+            .offset(max(0, offset))
+            .limit(limit)
         )
 
     async def revoke(

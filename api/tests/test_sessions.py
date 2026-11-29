@@ -595,3 +595,25 @@ def test_token_issued_in_the_same_second_as_a_password_change_is_dead(
         assert client.get(f"{API}/me", headers=_auth(data)).status_code == 401
     finally:
         asyncio.run(set_changed_at(original))
+
+
+def test_me_sessions_supports_offset_paging(client: TestClient) -> None:
+    """设备多于 50 台时要翻得到：limit/offset 必须真的下推到查询。"""
+    token = _sign_in(client, user_agent="page-agent-a")
+    for name in ("page-agent-b", "page-agent-c"):
+        _sign_in(
+            client,
+            user_agent=name,
+        )
+    headers = _auth(token)
+    first = client.get(
+        f"{API}/me/sessions", params={"limit": 2, "offset": 0}, headers=headers
+    ).json()["data"]
+    second = client.get(
+        f"{API}/me/sessions", params={"limit": 2, "offset": 2}, headers=headers
+    ).json()["data"]
+    assert len(first) == 2
+    ids = {item["id"] for item in first} | {item["id"] for item in second}
+    assert len(ids) == len(first) + len(second), "两页不能重叠"
+    agents = [item["userAgent"] for item in first + second]
+    assert any("page-agent-a" in agent for agent in agents)

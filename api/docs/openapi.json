@@ -693,6 +693,40 @@
         ],
         "summary": "我的登录会话",
         "operationId": "list_sessions_api_v1_identity_me_sessions_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "本页最多几条",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "本页最多几条"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "跳过几条（翻页用）",
+              "default": 0,
+              "title": "Offset"
+            },
+            "description": "跳过几条（翻页用）"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -703,13 +737,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
+        }
       },
       "delete": {
         "tags": [
@@ -717,6 +756,11 @@
         ],
         "summary": "退出所有其他设备（保留当前）",
         "operationId": "revoke_other_sessions_api_v1_identity_me_sessions_delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -728,12 +772,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/identity/me/sessions/{session_id}": {
