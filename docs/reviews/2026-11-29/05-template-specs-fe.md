@@ -49,6 +49,7 @@
 - 后果：一次成功的保存 + 一次 400，错误信息指向「提示词」，但作者刚做的是「删了几个字」；同一内容点「预检」按钮（走 `/validate` → 完整发布闸，`spec_service.py:276-284`）却是红的——两个入口对同一份内容给出相反结论。
 - 最小修复属主：`promptDocument.publishPreflight`。补齐两条判据（可选槽位缺兜底、按能力长度），并把 `optionalSlotRefCountError` 接进来；`submit` 里先 `anchorsToRefs` 再造唯一一份 payload，预检与提交都用它。
 - 验证：`promptDocument.test.ts` 加「锚点内容为空」；组件测试「预检命中 → 不发 save/publish」。
+- **F3 状态（2026-11-29）**：提交视图部分已修复。`buildSubmissionView` 产出唯一 payload，预检/保存/发布/预检按钮共用；阻断项新增可选槽位缺兜底与单引用次数。按能力长度仍归 M2。
 
 ### M2 · 字数上限显示的是视频口径，图片能力模板到发布才 400
 

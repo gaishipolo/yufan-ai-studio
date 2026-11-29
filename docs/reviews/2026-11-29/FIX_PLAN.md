@@ -162,3 +162,9 @@ B2 在最热文件上且口径已分叉；F1/F2 是前端最热的两条链路�
 | W2-2 模板规格前端 H1 | withdrawn | 未复现：`serialize` 与 `caretOffset` 同口径；PromptBox 回归用例通过 |
 | W2-3 模板规格前端 H2 | done | 响应回来先比 `authoredFingerprint`，本地已变则只推进 revision |
 | W2-4 模板库前端 H1 | done | `isError` 时停止自动翻页，错误条 + 手动重试 |
+
+### 7.5 F3 提交视图状态（2026-11-29）
+
+- done：`promptDocument.buildSubmissionView` 产出唯一提交 payload；预检、保存草稿、发布、预检按钮都消费它。
+- done：阻断项新增「可选槽位缺未选时文案」与「可选槽位单引用超过一次」，并接入 `optionalSlotRefCountError`。
+- 未含：按能力区的提示词长度上限（仍归 M2，需要契约按能力返回或前端按模型 capability 取 min）。

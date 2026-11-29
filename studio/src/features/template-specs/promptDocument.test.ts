@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SpecSlotIn, TemplateSpecIn } from '@/shared/api/schema';
-import { publishPreflight } from './promptDocument';
+import { buildSubmissionView, publishPreflight } from './promptDocument';
 
 function spec(slots: SpecSlotIn[], prompt: string): TemplateSpecIn {
   return { key: 'k', name: '模板', model: 'm', prompt, slots };
@@ -53,5 +53,39 @@ describe('publishPreflight', () => {
         ),
       ),
     ).toBeNull();
+  });
+});
+
+describe('buildSubmissionView', () => {
+  it('提交视图使用去掉锚点后的正文', () => {
+    const view = buildSubmissionView(
+      spec(
+        [slot({ minCount: 0, emptyText: '雪原', emptyTextFromAnchor: true })],
+        '⟦e:hero⟧雪原⟦/e⟧',
+      ),
+    );
+
+    expect(view.payload.prompt).not.toContain('⟦');
+    expect(view.payload.prompt).toContain('Mixed 1');
+    expect(view.blockers).toEqual([]);
+  });
+
+  it('可选槽位被引用却没有未选时文案时阻断', () => {
+    const view = buildSubmissionView(
+      spec([slot({ minCount: 0, emptyText: '' })], '⟦e:hero⟧雪原⟦/e⟧'),
+    );
+
+    expect(view.blockers[0]).toContain('未选时文案');
+  });
+
+  it('同一可选槽位被引用两次时阻断', () => {
+    const view = buildSubmissionView(
+      spec(
+        [slot({ minCount: 0, emptyText: '雪原' })],
+        '{{slot:hero}} 和 {{slot:hero}}',
+      ),
+    );
+
+    expect(view.blockers[0]).toContain('最多引用一次');
   });
 });

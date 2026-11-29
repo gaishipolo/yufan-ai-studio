@@ -85,7 +85,6 @@ import {
   authoredFingerprint,
   blankSlot,
   blankSpec,
-  dropUserSelectableParams,
   fromCaseSnapshot,
   fromSpecOut,
   joinModelSelection,
@@ -105,15 +104,18 @@ import {
   type SlotType,
 } from './specDraft';
 import {
-  anchorsToRefs,
   hydrateAnchors,
   rekeyAnchor,
   replaceAnchorWithRef,
-  stripAnchors,
   unwrapAnchor,
 } from './defaultText';
 import {DefaultTextMenu} from './DefaultTextMenu';
-import {assignDefaultText as assignPromptDefaultText, cancelDefaultText as cancelPromptDefaultText, editMainPrompt, publishPreflight} from './promptDocument';
+import {
+  assignDefaultText as assignPromptDefaultText,
+  buildSubmissionView,
+  cancelDefaultText as cancelPromptDefaultText,
+  editMainPrompt,
+} from './promptDocument';
 import { ImageSlotPresetModal } from './ImageSlotPresetModal';
 import { TemplateTagManager } from './TemplateTagManager';
 import type { CaretPoint } from './CursorMenu';
@@ -399,44 +401,19 @@ export function SpecWorkspace() {
       // 剔掉「使用者可选」的参数（计费模式）：它们由用模板的人在模板库选，
       // 作者设了后端会拒。老草稿里可能残留，剔一次省得改个无关字段就被卡住。
       const submitted = authoredFingerprint(draft);
-      const payload = dropUserSelectableParams(
-        normalize(draft),
-        userSelectableKeys,
-      );
-      /*
-       * **锚点段 → 槽位引用**（`⟦e:key⟧描述⟦/e⟧` → `{{Mixed N}}`）。
-       *
-       * 光剥标记是不够的：那段描述会原样留在正文里，填了素材也不会消失，
-       * 提示词里更没有放素材的地方。锚点段其实是**插入点**：提交时让位给
-       * 单张引用，描述文字退到槽位的 `emptyText`。后端按既有规则展开 ——
-       * 填了 → 编号（描述消失，Q1=A），没填 → `emptyText`（描述出现）。
-       *
-       * 剩下的裸标记（作者自己敲的、没闭合的半截锚点）才剥掉：
-       * 它们不是引用，后端会把 `⟦…⟧` 当普通字混进提示词。
-       */
-      const strippedPrompt = stripAnchors(
-        anchorsToRefs(payload.prompt ?? '', payload.slots ?? []),
-      );
-      const payloadWithoutAnchors: typeof payload = {
-        ...payload,
-        prompt: strippedPrompt,
-      };
-      // 发布闸门的前端预检：后端要求「要让用户填的图片/视频槽位必须圈候选标签」，
-      // 而它只会说"这些槽位要圈标签"、不指哪里。先在本地拦一次并点名，
-      // 省掉「点发布 → 400 → 回头逐个槽位找」那一轮。保存草稿不判（草稿允许半成品）。
-      if (action !== 'save') {
-        const preflight = publishPreflight(payload);
-        if (preflight) {
-          setError(preflight);
-          return false;
-        }
+      // 预检、保存、发布消费同一份提交视图：锚点已换成引用，阻断项也针对
+      // 真正要提交的文档计算，不再出现「校验 A、提交 B」。
+      const view = buildSubmissionView(draft, userSelectableKeys);
+      if (action !== 'save' && view.blockers.length) {
+        setError(view.blockers[0]);
+        return false;
       }
       if (action === 'validate') {
-        const result = await validate.mutateAsync(payloadWithoutAnchors);
+        const result = await validate.mutateAsync(view.payload);
         toast(`预检通过 · 指纹 ${result.fingerprint.slice(0, 12)}`, 'success');
         return true;
       }
-      const saved = await save.mutateAsync(payloadWithoutAnchors);
+      const saved = await save.mutateAsync(view.payload);
       const afterSave = draftRef.current;
       const saveUnchanged =
         afterSave !== null && authoredFingerprint(afterSave) === submitted;

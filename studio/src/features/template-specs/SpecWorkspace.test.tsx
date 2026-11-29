@@ -1968,3 +1968,39 @@ it('保存返回不会覆盖保存期间的新输入', async () => {
   await screen.findByText(/已保存（第 2 次修订）/);
   expect(box.textContent).toBe(local);
 });
+
+
+it('保存并发布使用提交形态判缺兜底，且不会先发保存请求', async () => {
+  const user = userEvent.setup();
+  mutations.save.mockClear();
+  mutations.publish.mockClear();
+  renderWorkspace([
+    specOf({
+      draft: {
+        key: 'spec-1',
+        name: '商品图模板',
+        model: 'libtv-wan3-replacement',
+        prompt: '⟦e:image_1⟧雪原⟦/e⟧',
+        slots: [
+          {
+            key: 'image_1',
+            type: 'image',
+            binding: 'user',
+            refMode: 'mixed',
+            minCount: 0,
+            maxCount: 1,
+            label: '主图',
+            position: 0,
+            tagIds: ['tag-1'],
+          },
+        ],
+      },
+    }),
+  ]);
+  await user.click(cardOf('商品图模板').getByRole('button', { name: '编辑' }));
+  await user.click(screen.getByRole('button', { name: '保存并发布' }));
+
+  expect(await screen.findByText(/未选时文案/)).toBeInTheDocument();
+  expect(mutations.save).not.toHaveBeenCalled();
+  expect(mutations.publish).not.toHaveBeenCalled();
+});
