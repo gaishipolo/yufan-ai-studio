@@ -10,10 +10,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime, time
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Text, case, cast, func, select
 
+from core.config import settings
 from core.exceptions import BadRequest
 from core.ports.usage_metrics import (
     UsageAggregate,
@@ -60,24 +62,70 @@ def _kind_of(reference_ids: list[str] | None) -> str:
 MAX_AGGREGATE_ROWS = 50_000
 
 
+#: 日桶表达式：sqlite 用 strftime，PG 用 date_trunc；两者都返回可直接归一的时间。
+def _day_expr(column: Any) -> Any:
+    if settings.is_sqlite:
+        return func.strftime("%Y-%m-%d", column)
+    return func.date_trunc("day", column)
+
+
+def _as_datetime(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    if isinstance(value, date):
+        return datetime.combine(value, time.min, tzinfo=UTC)
+    text = str(value)
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        parsed = datetime.fromisoformat(text[:10])
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _has_refs(column: Any) -> Any:
+    """JSON 数组是否非空：cast 成文本后长度 > 2（`[]` 正好是 2）。"""
+    return case(
+        (func.length(func.coalesce(cast(column, Text), "[]")) > 2, 1),
+        else_=0,
+    )
+
+
 async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
-    """把区间内的视频任务算成汇总 / 趋势 / 构成。"""
+    """把区间内的视频任务算成汇总 / 趋势 / 构成（SQL 先分组，Python 只合并组）。"""
+    day = _day_expr(VideoTask.created_at)
+    has_refs = _has_refs(VideoTask.reference_library_ids)
     async with get_session_factory()() as session:
         rows = (
             await session.execute(
                 select(
-                    VideoTask.created_at,
+                    day.label("day"),
                     VideoTask.status,
                     VideoTask.model,
                     VideoTask.model_id,
-                    VideoTask.duration_sec,
+                    has_refs.label("has_refs"),
                     VideoTask.author_id,
                     VideoTask.author_name,
-                    VideoTask.reference_library_ids,
                     VideoTask.template_key,
                     VideoTask.template_name,
                     VideoTask.template_version,
-                ).where(*_conditions(query)).limit(MAX_AGGREGATE_ROWS + 1)
+                    func.count().label("attempts"),
+                    func.coalesce(func.sum(VideoTask.duration_sec), 0).label("duration_sec"),
+                )
+                .where(*_conditions(query))
+                .group_by(
+                    day,
+                    VideoTask.status,
+                    VideoTask.model,
+                    VideoTask.model_id,
+                    has_refs,
+                    VideoTask.author_id,
+                    VideoTask.author_name,
+                    VideoTask.template_key,
+                    VideoTask.template_name,
+                    VideoTask.template_version,
+                )
+                .order_by(day, VideoTask.author_id, VideoTask.model_id)
+                .limit(MAX_AGGREGATE_ROWS + 1)
             )
         ).all()
         if len(rows) > MAX_AGGREGATE_ROWS:
@@ -85,31 +133,34 @@ async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
 
     normalized = [
         UsageRow(
-            created_at=created_at,
+            created_at=_as_datetime(day_value),
+            attempts=int(attempts),
             status=status,
             model_id=model_id or "",
             model_name=model or "",
-            quantity=1,
-            duration_sec=duration_sec or 0,
+            # 视频每条尝试产出一条；成功组的 quantity 等于尝试数。
+            quantity=int(attempts),
+            duration_sec=int(duration or 0),
             owner_id=author_id,
             owner_name=author_name or "",
-            kind=_kind_of(reference_library_ids),
+            kind=_KIND_IMAGE if has_refs_value else _KIND_TEXT,
             template_key=template_key or "",
             template_name=template_name or "",
             template_version=template_version,
         )
         for (
-            created_at,
+            day_value,
             status,
             model,
             model_id,
-            duration_sec,
+            has_refs_value,
             author_id,
             author_name,
-            reference_library_ids,
             template_key,
             template_name,
             template_version,
+            attempts,
+            duration,
         ) in rows
     ]
     return aggregate_rows(SOURCE, normalized, query.granularity)

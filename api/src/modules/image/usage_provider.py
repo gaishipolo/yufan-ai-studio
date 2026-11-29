@@ -10,10 +10,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime, time
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Text, case, cast, func, select
 
+from core.config import settings
 from core.exceptions import BadRequest
 from core.ports.org_directory import user_names
 from core.ports.usage_metrics import (
@@ -58,56 +60,101 @@ def _kind_of(reference_json: str | None) -> str:
 MAX_AGGREGATE_ROWS = 50_000
 
 
+def _day_expr(column: Any) -> Any:
+    if settings.is_sqlite:
+        return func.strftime("%Y-%m-%d", column)
+    return func.date_trunc("day", column)
+
+
+def _as_datetime(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    if isinstance(value, date):
+        return datetime.combine(value, time.min, tzinfo=UTC)
+    text = str(value)
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        parsed = datetime.fromisoformat(text[:10])
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _has_refs(column: Any) -> Any:
+    return case(
+        (func.length(func.coalesce(cast(column, Text), "[]")) > 2, 1),
+        else_=0,
+    )
+
+
 async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
-    """把区间内的生图作业算成汇总 / 趋势 / 构成。"""
+    """把区间内的生图作业算成汇总 / 趋势 / 构成（SQL 先分组，Python 只合并组）。"""
+    day = _day_expr(ImageJob.created_at)
+    has_refs = _has_refs(ImageJob.reference_json)
     async with get_session_factory()() as session:
         rows = (
             await session.execute(
                 select(
-                    ImageJob.created_at,
+                    day.label("day"),
                     ImageJob.status,
                     ImageJob.model,
                     ImageJob.model_id,
-                    ImageJob.count,
+                    has_refs.label("has_refs"),
                     ImageJob.owner_id,
-                    ImageJob.reference_json,
                     ImageJob.template_key,
                     ImageJob.template_name,
                     ImageJob.template_version,
-                ).where(*_conditions(query)).limit(MAX_AGGREGATE_ROWS + 1)
+                    func.count().label("attempts"),
+                    func.coalesce(func.sum(ImageJob.count), 0).label("quantity"),
+                )
+                .where(*_conditions(query))
+                .group_by(
+                    day,
+                    ImageJob.status,
+                    ImageJob.model,
+                    ImageJob.model_id,
+                    has_refs,
+                    ImageJob.owner_id,
+                    ImageJob.template_key,
+                    ImageJob.template_name,
+                    ImageJob.template_version,
+                )
+                .order_by(day, ImageJob.owner_id, ImageJob.model_id)
+                .limit(MAX_AGGREGATE_ROWS + 1)
             )
         ).all()
         if len(rows) > MAX_AGGREGATE_ROWS:
             raise BadRequest("区间数据量过大，请缩小时间范围后再看")
         # 生图表只存 owner_id；关系图需要可读名，走组织目录注入口补齐。
-        names = await user_names(session, [row.owner_id for row in rows])
+        names = await user_names(session, [str(row.owner_id) for row in rows])
 
     normalized = [
         UsageRow(
-            created_at=created_at,
+            created_at=_as_datetime(day_value),
+            attempts=int(attempts),
             status=status,
             model_id=model_id or "",
             model_name=model or "",
-            # 生图按「张」计：一次作业可能出多张
-            quantity=count or 0,
+            # 生图按「张」计：成功组的 quantity 是组内 count 之和。
+            quantity=int(quantity or 0),
             owner_id=owner_id,
             owner_name=names.get(owner_id, ""),
-            kind=_kind_of(reference_json),
+            kind=_KIND_IMAGE if has_refs_value else _KIND_TEXT,
             template_key=template_key or "",
             template_name=template_name or "",
             template_version=template_version,
         )
         for (
-            created_at,
+            day_value,
             status,
             model,
             model_id,
-            count,
+            has_refs_value,
             owner_id,
-            reference_json,
             template_key,
             template_name,
             template_version,
+            attempts,
+            quantity,
         ) in rows
     ]
     return aggregate_rows(SOURCE, normalized, query.granularity)

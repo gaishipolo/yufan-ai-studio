@@ -41,7 +41,7 @@
 - 触发与后果：一个高产用户（或持有 `usage:read:all` 的管理员）把区间拉到一年 → 一年内全部任务行被 Python 逐行 `classify_status`/分桶；按 11 列 × 10^5~10^6 行估算，单次请求数百 MB 到 GB 级对象分配，耗时秒级到十秒级。`share` 的分母、趋势、模板矩阵都在这一次请求里算完，刷新一次就重算一次，没有缓存也没有并发保护；多个用户同时打开看板即可拖垮 API 进程（与导出 worker 同类风险，见 M5）。
 - 最小修复属主：`provider` 侧把 `total/succeeded/quantity/duration_sec` 下推成 SQL `GROUP BY`（`created_at` 桶 + 状态 + 模型 + 模板），Python 只做合并；在完成下推前，至少给 `usage/overview` 挂 `rate_limit` 并对 `scope=all + 区间>90 天` 做限制。
 - 验证：构造 5 万行数据，测量 `overview` 的峰值内存与耗时；断言改造后 provider 发出的 SQL 含 `GROUP BY` 或返回行数不随总行数线性增长。
-- **状态（2026-11-29）**：已缓解。`/usage/overview` 与 `/usage/records` 已挂 `rate_limit`；两个 provider 的聚合查询加了 5 万行硬上限，超出返回 400。SQL `GROUP BY` 下推仍未做。
+- **状态（2026-11-29）**：已修复。两个 provider 的 `aggregate_usage` 改为 SQL `GROUP BY`（日桶 × 状态 × 模型 × 生成方式 × 作者 × 模板），Python 只合并分组行；`UsageRow.attempts` 承载组内条数。overview/records 仍保留限流与 5 万组上限。
 
 ### M1 `avgDurationSec` 的分母含生图成功数：有生图时"平均视频时长"被稀释
 

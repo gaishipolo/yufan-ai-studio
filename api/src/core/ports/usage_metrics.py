@@ -166,6 +166,8 @@ class UsageRow(CamelModel):
     """
 
     created_at: datetime = Field(description="创建时间")
+    #: 这一行代表多少条原始记录（SQL 聚合行 > 1；纯函数/测试默认 1）。
+    attempts: int = Field(default=1, ge=0, description="聚合行代表的记录数")
     status: str = Field(default="", description="原始状态词")
     model_id: str = Field(default="", description="模型目录 id")
     model_name: str = Field(default="", description="模型可读名")
@@ -310,30 +312,30 @@ def aggregate_rows(
 
     for row in rows:
         bucket = classify_status(row.status)
-        summary.total += 1
+        summary.total += row.attempts
         if bucket == "succeeded":
-            summary.succeeded += 1
+            summary.succeeded += row.attempts
             summary.quantity += row.quantity
             summary.duration_sec += row.duration_sec
         elif bucket == "failed":
-            summary.failed += 1
+            summary.failed += row.attempts
         else:
-            summary.pending += 1
+            summary.pending += row.attempts
 
         key = bucket_key(row.created_at, granularity)
         point = trend.get(key)
         if point is None:
             point = UsageTrendPoint(bucket=key, source=source)
             trend[key] = point
-        point.total += 1
+        point.total += row.attempts
         if bucket == "succeeded":
-            point.succeeded += 1
+            point.succeeded += row.attempts
             point.quantity += row.quantity
             point.duration_sec += row.duration_sec
         elif bucket == "failed":
-            point.failed += 1
+            point.failed += row.attempts
         else:
-            point.pending += 1
+            point.pending += row.attempts
 
         model_key = row.model_id or row.model_name or "unknown"
         model_label = row.model_name or row.model_id or "未知模型"
@@ -354,7 +356,7 @@ def aggregate_rows(
         )
         for dimension, item_key, label in dimensions:
             item = _slot(dimension, item_key, label)
-            item.total += 1
+            item.total += row.attempts
             if bucket == "succeeded":
                 item.quantity += row.quantity
                 item.duration_sec += row.duration_sec
@@ -374,9 +376,9 @@ def aggregate_rows(
                 cell.template_name = row.template_name
             elif not cell.owner_name and row.owner_name:
                 cell.owner_name = row.owner_name
-            cell.total += 1
+            cell.total += row.attempts
             if bucket == "succeeded":
-                cell.succeeded += 1
+                cell.succeeded += row.attempts
                 cell.quantity += row.quantity
 
     return UsageAggregate(
