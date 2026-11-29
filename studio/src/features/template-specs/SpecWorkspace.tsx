@@ -826,7 +826,7 @@ export function SpecWorkspace() {
           ...base,
           groups: [
             ...(base.groups ?? []),
-            {key: group, label: nextGroupLabel(base.groups)},
+            {key: group, label: nextGroupLabel(base.slots ?? [], base.groups)},
           ],
         },
         [...baseSlots, first, second],

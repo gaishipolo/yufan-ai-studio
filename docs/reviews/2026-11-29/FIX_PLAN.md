@@ -614,3 +614,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 9.3 文档补记
 
 部分早期 High/Medium 已在更早批次修复，但对应文档没有逐条写「状态」行；以 `FIX_PLAN` 第 8 节的 done 记录与代码为准，后续可一次性回填，不影响运行行为。
+
+### 8.68 第六十四批 Low 状态（2026-11-29）
+
+- 模板规格前端 L5：**done**。新建容器名把回退名纳入占用，空名容器不再与新建重名。

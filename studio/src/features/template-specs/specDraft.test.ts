@@ -18,6 +18,7 @@ import {
   isOptionalSlot,
   joinModelSelection,
   nextGroupKey,
+  nextGroupLabel,
   nextSlotKey,
   normalize,
   promptRefError,
@@ -944,5 +945,20 @@ describe('nextGroupKey', () => {
     // 旧容器被拖空后 groups 里仍留着 g1 声明
     expect(nextGroupKey(slots, [{key: 'g1'}])).toBe('g2');
     expect(nextGroupKey(slots, [])).toBe('g1');
+  });
+});
+
+
+describe('nextGroupLabel', () => {
+  it('空名容器占住的回退名也算占用，不会生成两个同名容器', () => {
+    const slots = [
+      {...blankSlot(0), key: 'a', group: 'g1'},
+      {...blankSlot(1), key: 'b', group: 'g2'},
+    ];
+    const groups = [
+      {key: 'g1', label: '  '},
+      {key: 'g2', label: '后景'},
+    ];
+    expect(nextGroupLabel(slots, groups)).toBe('封装槽位2');
   });
 });

@@ -242,10 +242,13 @@ function normalizeGroups(slots: SpecSlotIn[], groups?: SpecGroupIn[]): SpecGroup
  * 个数是 2，新建就叫 `封装槽位3` —— 与已有的重名，模板库那两块标题一样，
  * 使用者分不出哪个是哪个。
  */
-export function nextGroupLabel(groups?: SpecGroupIn[] | null): string {
-  const used = new Set(
-    (groups ?? []).map(group => (group.label ?? '').trim()).filter(Boolean),
-  );
+export function nextGroupLabel(
+  slots: SpecSlotIn[] = [],
+  groups?: SpecGroupIn[] | null,
+): string {
+  // 空名容器会拿到回退名（封装槽位N），那也是**已被占用**的名字：
+  // 只过滤空标签会让「清空名字 + 新建」产生两个同名的容器。
+  const used = new Set(groupLabels(slots, groups).values());
   let index = 1;
   while (used.has(defaultGroupLabel(index))) index += 1;
   return defaultGroupLabel(index);
