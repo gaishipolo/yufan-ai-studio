@@ -499,7 +499,7 @@ export function SpecLibrary() {
 
      改成文案的格子按**文案**判：这一格没素材是正常的，空的是那句话。 */
   const missing = slots.filter(slot => {
-    if (slot.binding !== 'user') return false;
+    if ((slot.binding ?? 'user') !== 'user') return false;
     if (suppressed.includes(slot.key)) return false;
     if (textModeKeys.includes(slot.key)) return textOfKey(slot.key).trim().length === 0;
     return (submitValues[slot.key] ?? []).length < (requiredCounts[slot.key] ?? 0);
@@ -587,7 +587,7 @@ export function SpecLibrary() {
       /* 容器只填**自己**那几格：同一个包在两个容器里各出现一次，点哪个就填哪个，
          否则「点一次」会把手伸到另一个容器里去。独立槽位（`group` 为空）
          自然被排除 —— 它只从候选素材里挑。 */
-      if ((slot.group ?? '') !== group) continue;
+      if ((slot.group ?? '').trim() !== group) continue;
       const wanted = new Set(slot.tagIds ?? []);
       if (!wanted.size) continue; // 没候选标签就不知道该取哪张
       const matched = members.filter(

@@ -90,6 +90,7 @@
 
 - 证据：`usage_provider.py:152-160` 明细 `owner_name=""`（聚合路径 `usage_provider.py:77-88` 是查过 `user_names` 的）；任务侧明细带 `author_name`（`modules/task/usage_provider.py:152-162`）。
 - 后果：看板「用量明细」里视频行有名字、生图行空白，按人核对用量时无从下手。修复属主 `modules/image/usage_provider.py::read_usage_records`（补一次 `user_names`）。验证：断言明细里 owner_name 等于登录名。
+- **状态（2026-11-29）**：已修复。明细路径补 `user_names`，`owner_name` 与总览同一口径；文档补记。
 
 ### L2 `detail_url=/image?job={id}` 没有任何消费方：从任务中心/看板点「查看」落回未过滤列表
 

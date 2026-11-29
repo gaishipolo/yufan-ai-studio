@@ -137,6 +137,7 @@
   `schema.ts:1703` 中该字段可选。
 - **后果**：快照缺 `binding` 时必填槽位永远不进 `missing`，按钮可点，提交后才由编译期报错。
 - **修复属主**：`SpecLibrary.tsx` 改成 `(slot.binding ?? 'user') !== 'user'`。
+- **状态（2026-11-29）**：已修复。`missing` 判定按 `binding ?? 'user'` 归一，缺字段的快照不会再漏报必填。
 
 ### L3 · 引用形状分析与 `isOptionalSlot` 在本模块和 `template-specs` 各一份，同一页用两套入口
 
@@ -158,6 +159,7 @@
   （`groupNames.get` 用 trim 值，而表按原值建）。
 - **后果**：`group='g1 '` 的槽位被画进「g1」容器，点包分发一个都匹配不上，必得「没有能对上这些槽位的素材」。
 - **修复属主**：`SpecLibrary.tsx` 在 `slotsOf` 里统一归一 `group`。
+- **状态（2026-11-29）**：已修复。包分发匹配 `slot.group` 时与 `groupRuns`/`groupLabels` 一样先 trim，带空白的容器可正常点包。
 
 ### L6 · 窄屏同时出现两个主 CTA；移动底栏在测试里零覆盖
 

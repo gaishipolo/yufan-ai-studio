@@ -563,3 +563,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - LLM L5：**done**。降级日志带类型、upstream_status 与脱敏 message。
 - LLM L7：**done**。`source.env_path()` 收口 `.env` 路径，store 写入走同一处。
+
+### 8.63 第五十九批 Low 状态（2026-11-29）
+
+- 模板库前端 L2：**done**。`missing` 判定按 `binding ?? 'user'` 归一。
+- 模板库前端 L5：**done**。包分发匹配的 `group` 先 trim，与容器绘制一致。
+- 生图 L1：**done**（补记）。用量明细补 `ownerName`，与总览同口径。
