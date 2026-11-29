@@ -66,6 +66,7 @@
 - 后果：`renumberRefs`（`specDraft.ts:336-351`）把 A 的文案换成 `{{slot:B_key}}` 后 B 已不在 slots 里，这个 token 原样留下 → 保存 400「槽位「A」的选中时文案引用了…」；提示词里那几处却已被清掉，作者会以为删干净了。
 - 最小修复属主：`SpecWorkspace.removeSlots`：对每个剩余槽位的 `filledText`/`emptyText` 也跑一次 `stripSlotRefs`，并把清零条数并入 toast。
 - 验证：单测（删除后所有文案无悬空 key）+ 组件测试。
+- **状态（2026-11-29）**：已修复。`removeSlots` 对剩余槽位的 `filledText` / `emptyText` 一并清引用，清除条数并入 toast。
 
 ### M4 · 槽位全部拖出封装后再建容器，新容器继承旧容器名（同 key 两条声明）
 
@@ -74,6 +75,7 @@
 - 后果：新容器显示并落库**旧容器名**；`renameGroup`（`353-362`）会同时改两条同 key 声明，作者改名时旧名也跟着变，`normalizeGroups` 去重后保留的仍是旧名。
 - 最小修复属主：`SpecWorkspace` 的结构操作统一收尾（`normalize`，与 `removeSlots:816` 一致），或在 `nextGroupKey` 里同时避开 `draft.groups` 已声明的 key。
 - 验证：组件测试「拖空容器 → 加封装 → 名字是新的、groups 只有一条」。
+- **状态（2026-11-29）**：已修复。`addPackGroup` 先 `normalize` 再取 key；`nextGroupKey` 也避开已声明容器；单测覆盖 `g1` 残留 → 新 key `g2`。
 
 ### M5 · 素材选择器只取第一页 24 条，第 25 条之后挑不到
 
@@ -91,6 +93,7 @@
 - 后果：保存 400，且错误与「刚才在这个框里打了一行字」对不上；正文同一条规则却有实时 hint（`promptDocument.ts:56-59`），两处口径不一致。
 - 最小修复属主：`SlotCard` 走一个 `editSlotFilledText`（包装 `slotTextRefError(text, slots, {allowSelf:true, selfKey})`），与正文同一条提示路径。
 - 验证：`SlotCard.test.tsx` 加一条「引用别的可选槽位 → 红字且不写入」。
+- **状态（2026-11-29）**：已修复。`SlotCard` 用 `slotTextRefError` 实时提示（与正文同口径）；回归覆盖「引用可选槽位 → alert 红字」。输入仍保留以便修改，保存闸门继续拦截。
 
 ### M7 · 409（revision 冲突）没有恢复路径，重试永远失败，唯一出口是丢草稿
 

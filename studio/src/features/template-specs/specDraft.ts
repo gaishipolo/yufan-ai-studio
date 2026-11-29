@@ -116,8 +116,14 @@ export function blankSlot(
  * 只用现有槽位推出，不另存一个计数器：容器删掉再建同名 key 是安全的
  * （它只表示「这几个槽位是一伙的」）。
  */
-export function nextGroupKey(slots: SpecSlotIn[]): string {
+export function nextGroupKey(
+  slots: SpecSlotIn[],
+  declared: {key: string}[] = [],
+): string {
   const used = new Set((slots ?? []).map(slot => (slot.group ?? '').trim()));
+  // 已声明但没有成员的容器也算占用：否则新建会拿到同一个 key，
+  // `groups.find` 取第一条，新容器显示旧名字、改名还会改到两条。
+  for (const group of declared) used.add((group.key ?? '').trim());
   let index = 1;
   while (used.has(`g${index}`)) index += 1;
   return `g${index}`;

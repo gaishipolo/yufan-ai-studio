@@ -347,3 +347,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.20 第十八批 Medium 状态（2026-11-29）
 
 - 模板包 M9：**done**。发布支持 `expectedRevision`，预检/保存与发布之间建立修订号握手。
+
+### 8.21 第十九批前端 Medium 状态（2026-11-29）
+
+- 模板规格前端 M3：**done**。删槽位同时清 `filledText` / `emptyText` 的引用。
+- 模板规格前端 M4：**done**。建容器前先规范化，`nextGroupKey` 避开残留声明。
+- 模板规格前端 M6：**done**。选中时文案引用可选槽位时实时红字提示。

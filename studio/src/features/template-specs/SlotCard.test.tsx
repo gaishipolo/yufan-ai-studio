@@ -29,11 +29,13 @@ function SlotHarness({
   onPatch,
   prompt,
   inGroup,
+  allSlots,
 }: {
   base: SpecSlotIn;
   onPatch: (patch: Partial<SpecSlotIn>) => void;
   prompt: string;
   inGroup?: boolean;
+  allSlots?: SpecSlotIn[];
 }) {
   const [current, setCurrent] = useState<SpecSlotIn>(base);
   const patch = (next: Partial<SpecSlotIn>) => {
@@ -53,7 +55,7 @@ function SlotHarness({
       onPickAsset={() => {}}
       tagOptions={TAG_OPTIONS}
       typeOptions={TYPE_OPTIONS}
-      slots={[current]}
+      slots={allSlots ?? [current]}
       prompt={prompt}
     />
   );
@@ -70,7 +72,7 @@ const DEFAULT_PROMPT = '把 {{Mixed 1}} 放进画面';
 function renderSlot(
   slot: Partial<SpecSlotIn> = {},
   prompt = DEFAULT_PROMPT,
-  extra: {inGroup?: boolean} = {},
+  extra: {inGroup?: boolean; allSlots?: SpecSlotIn[]} = {},
 ) {
   const onPatch = vi.fn();
   const base: SpecSlotIn = {
@@ -421,5 +423,47 @@ describe('槽位卡片 · 在封装容器里', () => {
     expect(screen.queryByRole('button', {name: /已固定/})).not.toBeInTheDocument();
     // 必填/可选还在（它决定使用者能不能跳过这一格）
     expect(screen.getByRole('button', {name: /必填/})).toBeInTheDocument();
+  });
+});
+
+
+describe('选中时文案的引用校验', () => {
+  it('引用可选槽位时给出与正文同口径的实时提示', async () => {
+    const other: SpecSlotIn = {
+      key: 'image_2',
+      type: 'image',
+      binding: 'user',
+      refMode: 'mixed',
+      minCount: 0,
+      maxCount: 1,
+      label: '细节',
+      position: 1,
+      emptyText: '细节图',
+    };
+    const self: SpecSlotIn = {
+      key: 'image_1',
+      type: 'image',
+      binding: 'user',
+      refMode: 'mixed',
+      minCount: 0,
+      maxCount: 1,
+      label: '主图',
+      position: 0,
+      emptyText: '兜底',
+      filledText: '用 {{slot:image_2}} 做参考',
+    };
+    const {container} = renderSlot(
+      {
+        minCount: 0,
+        emptyText: '兜底',
+        filledText: '用 {{slot:image_2}} 做参考',
+      },
+      DEFAULT_PROMPT,
+      {allSlots: [self, other]},
+    );
+    /* slots 里只有当前槽位与 other：当前槽位是 key=image_1。 */
+    await userEvent.click(screen.getByRole('button', {name: '展开更多设置'}));
+    expect(screen.getByRole('alert')).toHaveTextContent('可能没有素材');
+    expect(container.textContent).not.toContain('保存');
   });
 });

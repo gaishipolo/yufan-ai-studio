@@ -782,22 +782,26 @@ export function SpecWorkspace() {
    */
   const addPackGroup = () => {
     if (!draft) return;
-    const group = nextGroupKey(slots);
-    const first = blankSlot(slots.length, 'image', slots, group);
-    const second = blankSlot(slots.length + 1, 'image', [...slots, first], group);
+    // 先规范化：全部拖空的容器声明还留在 `groups` 里，直接复用会让新容器
+    // 继承旧名字，且同一 key 出现两条声明。
+    const base = normalize(draft);
+    const baseSlots = base.slots ?? [];
+    const group = nextGroupKey(baseSlots, base.groups ?? []);
+    const first = blankSlot(baseSlots.length, 'image', baseSlots, group);
+    const second = blankSlot(baseSlots.length + 1, 'image', [...baseSlots, first], group);
     /* 容器名**在新建这一刻就定下来**（而不是渲染时按位置算）：作者之后拖动的
        是整个容器，位置会变；名字跟着位置变等于每拖一次都改一次名。
        编号取「第一个没被占用的」，避免删过中间容器后与现存的撞名。 */
     setDraft(
       renumberRefs(
         {
-          ...draft,
+          ...base,
           groups: [
-            ...(draft.groups ?? []),
-            {key: group, label: nextGroupLabel(draft.groups)},
+            ...(base.groups ?? []),
+            {key: group, label: nextGroupLabel(base.groups)},
           ],
         },
-        [...slots, first, second],
+        [...baseSlots, first, second],
       ),
     );
   };
@@ -826,6 +830,25 @@ export function SpecWorkspace() {
       next = {...next, prompt: unwrapAnchor(result.text, key)};
       stripped += result.count;
     }
+    /* 「选中时文案 / 未选时文案」里也可能引用被删的槽位（正文之外的第二、
+       第三处）。只清正文会留下必然保存 400 的悬空 key。 */
+    next = {
+      ...next,
+      slots: (next.slots ?? []).map(slot => {
+        let filled = slot.filledText ?? '';
+        let empty = slot.emptyText ?? '';
+        for (const key of keys) {
+          const inFilled = stripSlotRefsAuthored(filled, key, remaining);
+          filled = inFilled.text;
+          stripped += inFilled.count;
+          const inEmpty = stripSlotRefsAuthored(empty, key, remaining);
+          empty = inEmpty.text;
+          stripped += inEmpty.count;
+        }
+        if (!slot.filledText && !slot.emptyText) return slot;
+        return {...slot, filledText: filled, emptyText: empty};
+      }),
+    };
     setDraft(
       // 顺带规范化一次：容器被删光之后，`groups` 里那条名字就成了没有成员的
       // 残留 —— 它写不进发布快照，留着只会让指纹与后端对不上。
@@ -834,7 +857,7 @@ export function SpecWorkspace() {
     const label = keys.length > 1 ? `封装里的 ${keys.length} 个槽位` : `槽位「${names[0]}」`;
     toast(
       stripped > 0
-        ? `已删除${label}，提示词里的 ${stripped} 处引用一并清掉`
+        ? `已删除${label}，提示词与槽位文案里的 ${stripped} 处引用一并清掉`
         : `已删除${label}`,
       'success',
     );

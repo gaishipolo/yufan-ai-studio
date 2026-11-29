@@ -13,6 +13,7 @@ import {
   filledTextChips,
   setSlotOptional,
   slotRefToken,
+  slotTextRefError,
   slotTypeOf,
 } from './specDraft';
 import { SLOT_TYPE_ICONS } from './slotIcons';
@@ -87,6 +88,12 @@ export function SlotCard({
      写死 `{{slot:image_1}}` 的话，第二个槽位显示的就是第一个槽位的 token ——
      作者照着抄进提示词，引用到的还是那个槽位自己（编号会错位）。 */
   const token = slotRefToken(slots, slot);
+  /* 「选中时文案」可以引用**别的**必有素材的槽位；引用可选/不存在的槽位
+     要到保存时才 400。这里给与正文一致的实时提示。 */
+  const filledTextError = slotTextRefError(slot.filledText ?? '', slots, {
+    allowSelf: true,
+    selfKey: slot.key,
+  });
 
   /* 「选中时文案」的占位提示（不是常驻小字）。
      说明放在框内占位符里：提示跟着框走、不占额外版面、填了内容就自动消失。
@@ -358,6 +365,11 @@ export function SlotCard({
                 onChange={text => onPatch({filledText: text})}
                 onInsert={text => onPatch({filledText: text})}
               />
+              {filledTextError && (
+                <span role="alert" className="text-micro text-danger-deep">
+                  {filledTextError}
+                </span>
+              )}
               <span className="mt-1 self-end font-mono text-micro tabular-nums text-ink-mute">
                 {(slot.filledText ?? '').length} / {FORM_LIMITS.slotText}
               </span>

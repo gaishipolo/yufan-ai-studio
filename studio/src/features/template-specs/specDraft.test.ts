@@ -17,6 +17,7 @@ import {
   insertRef,
   isOptionalSlot,
   joinModelSelection,
+  nextGroupKey,
   nextSlotKey,
   normalize,
   promptRefError,
@@ -927,5 +928,14 @@ describe('案例复用', () => {
     expect(spec.name).toBe('空模板');
     expect(spec.slots).toEqual([]);
     expect(spec.demoAssetId).toBeNull();
+  });
+});
+
+describe('nextGroupKey', () => {
+  it('已声明但没有成员的容器 key 也算占用', () => {
+    const slots: SpecSlotIn[] = [];
+    // 旧容器被拖空后 groups 里仍留着 g1 声明
+    expect(nextGroupKey(slots, [{key: 'g1'}])).toBe('g2');
+    expect(nextGroupKey(slots, [])).toBe('g1');
   });
 });
