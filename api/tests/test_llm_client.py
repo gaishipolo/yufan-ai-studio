@@ -1026,3 +1026,35 @@ async def test_chain_skips_a_provider_with_broken_config(
 
     assert response.platform_model == "primary/qwen"
     assert _FakeClient.calls == ["primary/qwen"]
+
+
+def test_fetch_upstream_models_shares_error_classification() -> None:
+    """`/models` 拉取走统一适配层：非 JSON 是上游 502，HTTP 4xx 是 400。"""
+    import asyncio
+
+    import httpx
+
+    from infra.llm.client import fetch_upstream_models
+
+    def transport(status: int, body: object = None, text: str | None = None):
+        return httpx.MockTransport(
+            lambda request: httpx.Response(status, json=body) if text is None else httpx.Response(status, text=text)
+        )
+
+    ids = asyncio.run(
+        fetch_upstream_models(
+            "https://x.example/v1",
+            "sk",
+            transport=transport(200, {"data": [{"id": "a"}, {"id": "b"}]}),
+        )
+    )
+    assert ids == ["a", "b"]
+
+    with pytest.raises(UpstreamError):
+        asyncio.run(
+            fetch_upstream_models("https://x.example/v1", "sk", transport=transport(200, text="<html>"))
+        )
+    with pytest.raises(BadRequest):
+        asyncio.run(
+            fetch_upstream_models("https://x.example/v1", "sk", transport=transport(500, {"x": 1}))
+        )

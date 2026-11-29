@@ -19,6 +19,7 @@ from core.context import CurrentUser
 from core.exceptions import AppError, BadRequest
 from core.response import ApiResponse
 from infra.llm import LlmMessage, LlmRequest, OpenAICompatibleClient
+from infra.llm.client import fetch_upstream_models
 from infra.llm.providers.openai_compatible import LLMSettings
 from infra.llm.providers.source import normalize_provider_name, provider_config
 from modules.llm_config.migration import rename_provider, sync_random_settings_after_rename
@@ -272,24 +273,9 @@ async def fetch_models(
         payload.base_url if payload else "",
         payload.api_key if payload else "",
     )
-    try:
-        async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
-            response = await client.get(
-                base_url.rstrip("/") + "/models",
-                headers={"Authorization": f"Bearer {api_key}"},
-            )
-            if response.status_code >= 400:
-                raise BadRequest(f"供应商拒绝拉取模型列表（HTTP {response.status_code}）")
-            body = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise BadRequest(f"拉取模型列表失败：{exc}") from exc
-
-    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
-        raise BadRequest("供应商返回的模型列表格式不对")
     ids = [
-        UpstreamModelOut(id=str(item.get("id") or ""))
-        for item in body["data"]
-        if isinstance(item, dict) and item.get("id")
+        UpstreamModelOut(id=model_id)
+        for model_id in await fetch_upstream_models(base_url, api_key)
     ]
     await audit(
         "llm_config.models.fetch",

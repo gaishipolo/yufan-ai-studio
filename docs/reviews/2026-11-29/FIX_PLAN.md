@@ -386,3 +386,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 驱动 L2：**done**。非 JSON 响应转 `UpstreamError`，不再 500。
 - 身份 L1：**done**。`displayName: null` 由 schema 拒成 422。
 - 身份 L2：**done**。`create_access_token` 的 `extra` 不能覆盖保留 claim。
+
+### 8.28 第二十四批 Medium 状态（2026-11-29）
+
+- LLM M6：**done**。`/models` 拉取收进客户端适配层（可注入 transport），错误分类与 `/test` 同口径。

@@ -364,6 +364,43 @@ def _int_or_zero(value: object) -> int:
     return max(0, number)
 
 
+async def fetch_upstream_models(
+    base_url: str,
+    api_key: str,
+    *,
+    timeout_sec: float = 20.0,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> list[str]:
+    """拉供应商的 `/models`：与 `/test` 共用同一层错误分类。
+
+    以前配置页直接裸 `httpx`：超时写死 20 秒、错误分类与 `/test` 分叉，
+    测试也只能靠全局打桩。把 transport 作为参数留出来，单测不需要真网络。
+    """
+    url = base_url.rstrip("/") + "/models"
+    try:
+        async with httpx.AsyncClient(
+            timeout=timeout_sec, trust_env=False, transport=transport
+        ) as client:
+            response = await client.get(
+                url, headers={"Authorization": f"Bearer {api_key}"}
+            )
+    except httpx.HTTPError as exc:
+        raise UpstreamError(f"拉取模型列表失败：{exc}") from exc
+    if response.status_code >= 400:
+        raise BadRequest(f"供应商拒绝拉取模型列表（HTTP {response.status_code}）")
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise UpstreamError("供应商返回的模型列表不是 JSON") from exc
+    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+        raise BadRequest("供应商返回的模型列表格式不对")
+    return [
+        str(item.get("id") or "")
+        for item in body["data"]
+        if isinstance(item, dict) and item.get("id")
+    ]
+
+
 def _should_fallback(exc: BaseException) -> bool:
     """这个失败是否允许换下一个模型。
 
