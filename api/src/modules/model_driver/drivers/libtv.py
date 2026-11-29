@@ -38,6 +38,7 @@ from infra.executor_output import executor_output_url
 from infra.media_channel import MediaChannel
 from infra.queue.base import Job
 from modules.model_driver.generic_inputs import materialize
+from modules.model_driver.kit.submission_guard import guarded_submit
 from modules.model_driver.libtv import account as libtv_account
 from modules.model_driver.libtv import executor, process
 from modules.model_driver.libtv import worker as libtv_worker
@@ -326,6 +327,19 @@ class LibTVProvider:
     async def submit(self, request: GenerationRequest) -> str:
         if request.model == DESUBTITLE_MODEL:
             return await self._submit_desubtitle(request)
+        # 与百炼同一条台账纪律：抢占 → 调执行器 → 结算。libtv 之前完全不写台账，
+        # 崩溃恢复问不到凭证、abandon_receipt 也清不掉任何行。
+        return await guarded_submit(
+            provider="libtv",
+            record_id=request.request_id,
+            model=request.model,
+            channel_used=request.channel_used or None,
+            call=lambda: self._submit_untracked(request),
+            # 已有凭证就是 libtv 的返回格式（`run:task`），可直接复用。
+            existing_result=lambda external_id: external_id,
+        )
+
+    async def _submit_untracked(self, request: GenerationRequest) -> str:
         # 归档工作区 id 只能是字符串：模板库那条链把它放在 `archiveRunId`，
         # 通用链没有这个键（None → ""），于是用任务 id 当工作区 id。
         value = str(request.params.get("archiveRunId") or "")

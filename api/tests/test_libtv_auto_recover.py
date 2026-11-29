@@ -191,6 +191,23 @@ def test_submit_persists_adopted_task_into_run_json(
     assert state_holder["meta"].task_id == TASK
     assert state_holder["meta"].status == "running"
 
+    # 台账也要落一行：崩溃恢复靠 record_id 找回这个凭证。
+    from sqlalchemy import select
+
+    from db.session import get_session_factory
+    from modules.model_driver.models import SubmissionReceipt
+
+    async def _receipt() -> SubmissionReceipt | None:
+        async with get_session_factory()() as session:
+            return await session.scalar(
+                select(SubmissionReceipt).where(
+                    SubmissionReceipt.record_id == "a" * 32
+                )
+            )
+
+    receipt = asyncio.run(_receipt())
+    assert receipt is not None and receipt.external_id == external_id
+
 
 def test_empty_consumption_page_stops_pagination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

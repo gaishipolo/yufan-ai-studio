@@ -488,4 +488,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.50 第四十六批 Medium 状态（2026-11-29）
 
 - 用量/导出 M4：**done**。活跃导出的同参数唯一索引（迁移含历史行占位摘要），并发建单只放行一条。
+
+### 8.51 第四十七批 Medium 状态（2026-11-29）
+
+- 模型驱动 M2：**done**。grsai 快成功可回填；libtv 提交纳入台账，崩溃恢复可找回凭证。
 - 附带：`_download_to_file` 先过安全校验再建 HTTP client（被拦地址不触发代理初始化）。
