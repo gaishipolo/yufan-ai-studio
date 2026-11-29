@@ -117,12 +117,14 @@ export function SlotMediaPicker({
     pageSize: ALL_PAGE_SIZE,
     enabled: showAll,
   });
-  const {hasNextPage, isFetchingNextPage, fetchNextPage} = all;
+  const {hasNextPage, isFetchingNextPage, fetchNextPage, isError} = all;
   useEffect(() => {
-    if (showAll && hasNextPage && !isFetchingNextPage) {
+    // 失败后 hasNextPage 仍为 true、isFetchingNextPage 回到 false：
+    // 不挡 isError 就会在每次重渲染后再发一次，形成常驻请求风暴。
+    if (showAll && hasNextPage && !isFetchingNextPage && !isError) {
       void fetchNextPage();
     }
-  }, [showAll, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [showAll, hasNextPage, isFetchingNextPage, fetchNextPage, isError]);
 
   const items = showAll
     ? (all.data?.pages.flatMap((page) => page.items ?? []) ?? [])
@@ -269,14 +271,28 @@ export function SlotMediaPicker({
         />
       </div>
 
+      {showAll && isError && (
+        <div role="alert" className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-meta text-amber-900">
+          <span>加载更多失败，已显示已取回的素材。</span>
+          <button
+            type="button"
+            className="shrink-0 font-medium underline underline-offset-2"
+            onClick={() => void fetchNextPage()}
+          >
+            重试
+          </button>
+        </div>
+      )}
       {tags.isPending ? (
         <p className="py-4 text-center text-meta text-ink-mute">正在读取标签…</p>
       ) : list.isLoading ? (
         <p className="py-4 text-center text-meta text-ink-mute">正在读取素材…</p>
       ) : items.length === 0 ? (
+        showAll && isError ? null : (
         <p className="py-4 text-center text-meta text-ink-mute">
           {scope.length ? '这个标签下还没有素材，去资产库给它打上标签。' : `还没有${label}。`}
         </p>
+        )
       ) : (
         <div className="mt-2 grid max-h-[188px] grid-cols-4 gap-1.5 overflow-y-auto pr-0.5">
           {items.map(item => {

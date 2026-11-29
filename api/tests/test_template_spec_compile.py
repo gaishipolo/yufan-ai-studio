@@ -598,3 +598,17 @@ def test_group_reference_with_empty_text_is_rejected() -> None:
     )
     with pytest.raises(BadRequest, match="整组引用"):
         compile_spec(spec, _fills(source=(VIDEO,)))
+
+
+def test_validate_spec_rejects_prompt_reference_to_attachment_slot() -> None:
+    spec = _spec(
+        _source(),
+        _user("hero", 1),
+        InputSlot(
+            key="bgm", type="audio", binding="user", ref_mode="attachment",
+            position=2, min_count=0, label="配乐",
+        ),
+        editable="{{slot:bgm}}",
+    )
+    with pytest.raises(BadRequest, match="附加输入"):
+        validate_spec(spec)

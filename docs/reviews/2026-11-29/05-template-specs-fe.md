@@ -31,6 +31,7 @@
 - 后果：`mention.start` 比 value 里的真实位置小「所有前置锚点标记长度」，`head = value.slice(0, start)` 落在 `⟦e:im` 中间 → 正文被截成 `⟦e:im {{Mixed 1}}`；`parseAnchors` 再也认不出锚点，`syncDefaultTexts`（`defaultText.ts:476-500`，`had.has(key)` 为真）把该槽位 `emptyText` 清空；`editMainPrompt`/`promptRefError`（`promptDocument.ts:33-63`、`specDraft.ts:993-1034`）不认为有问题，保存照常成功。用户看到的是「描述凭空没了 + 提示词被截断」，无任何提示。
 - 最小修复属主：`RichPromptEditor.tsx`。把 mention 统一到 value 坐标系（用 `value` 与 value 坐标的 caret 计算 mention，或把 DOM 偏移换算成 value 偏移再传 `detectMention`）；`mention.ts` 不动。
 - 验证：组件测试「框选设默认描述 → 段后输入 @ → 选候选」断言 `value` 完整且 `⟦e:…⟧` 仍在；再补一条「两个锚点之后 @」防单点修复。
+- **Wave 2 复现结论（2026-11-29）**：未复现。`serialize()` 对锚点段会包回 `⟦e:…⟧` / `⟦/e⟧`，`caretOffset` 也计入标记长度，两者同口径；新增 PromptBox 用例「高亮段后选 @ 候选保持锚点完整」通过。保留为回归守卫，不实施坐标系重构。
 
 ### H2 · 保存/发布返回后覆盖草稿，请求在途时输入的内容直接消失
 
@@ -39,6 +40,7 @@
 - 后果：本地新输入被服务端快照覆盖，`baseline` 同步为新快照 → `dirty`（`265`）变 false，`useBlocker`/`beforeunload` 也不再拦；用户看到「已保存」并且以为都存住了，实际最后一句丢了。
 - 最小修复属主：`SpecWorkspace.tsx`。保存前记下 `authoredFingerprint(draft)`，响应回来若本地指纹已变则只更新 `revision`、不覆盖正文（并提示「保存的是点击那一刻的内容」）；或在 `busy` 期间给编辑器加 `readOnly`。
 - 验证：mock 保存延迟 1s，期间 `fireEvent.change` 输入，resolve 后断言输入仍在、`dirty` 仍为 true。
+- **Wave 2 状态（2026-11-29）**：已修复。保存/发布前记 `authoredFingerprint`；响应回来若本地指纹已变，只推进 `revision`，不覆盖正文，并提示「期间的新输入还未提交」。
 
 ### M1 · 本地预检与真正的发布闸不是一套判据，`保存并发布` 会在「预检通过」之后 400
 

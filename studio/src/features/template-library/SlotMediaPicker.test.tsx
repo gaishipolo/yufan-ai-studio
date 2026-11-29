@@ -15,11 +15,19 @@ import { SlotMediaPicker } from './SlotMediaPicker';
  * 断言落在「发给后端的 tagIds」上 —— 那才是筛选语义真正发生的地方。
  */
 
-const { selectionCalls, infiniteCalls, tagsData, itemsData } = vi.hoisted(() => ({
+const { selectionCalls, infiniteCalls, tagsData, itemsData, infiniteState } = vi.hoisted(() => ({
   selectionCalls: [] as { kind?: string; tagIds?: string[]; pageSize?: number }[],
   infiniteCalls: [] as { pageSize?: number; enabled?: boolean }[],
   tagsData: { current: [] as LibraryTagStatOut[] },
   itemsData: { current: [] as { id: string; name: string; kind: string; coverUrl?: string }[] },
+  infiniteState: {
+    current: null as null | {
+      isError: boolean;
+      hasNextPage: boolean;
+      isFetchingNextPage: boolean;
+      fetchNextPage: () => void;
+    },
+  },
 }));
 
 vi.mock('@/entities/library/api/library.queries', () => ({
@@ -56,9 +64,12 @@ vi.mock('@/entities/library/api/library.queries', () => ({
       : [];
     return {
       data: {pages},
-      hasNextPage: false,
-      isFetchingNextPage: false,
-      fetchNextPage: vi.fn(),
+      ...(infiniteState.current ?? {
+        isError: false,
+        hasNextPage: false,
+        isFetchingNextPage: false,
+        fetchNextPage: vi.fn(),
+      }),
     };
   },
   /* 悬浮大图：这里只关心「有没有被调用」，字节由组件自己的用例验。 */
@@ -97,6 +108,7 @@ beforeEach(() => {
   infiniteCalls.length = 0;
   tagsData.current = TAGS;
   itemsData.current = [];
+  infiniteState.current = null;
 });
 
 describe('SlotMediaPicker · 候选集里再筛', () => {
@@ -339,5 +351,34 @@ describe('SlotMediaPicker · 显示全部', () => {
     expect(screen.queryByRole('button', {name: '还有 103 张 · 显示全部'})).not.toBeInTheDocument();
     /* 首屏 24 张；翻页按 100 一页，任何一次请求都不能超过服务端上限 */
     expect(selectionCalls.every(call => (call.pageSize ?? 0) <= 100)).toBe(true);
+  });
+});
+
+
+describe('SlotMediaPicker · 显示全部失败', () => {
+  it('停止自动重发，并给出重试入口', async () => {
+    const user = userEvent.setup();
+    itemsData.current = Array.from({length: 127}, (_, index) => ({
+      id: `m${index}`,
+      name: `素材-${index}`,
+      kind: 'image',
+    }));
+    const retry = vi.fn();
+    infiniteState.current = {
+      isError: true,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      fetchNextPage: retry,
+    };
+
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: ['t11']})} selected={[]} onChange={vi.fn()} />,
+    );
+    await user.click(screen.getByRole('button', {name: '还有 103 张 · 显示全部'}));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('加载更多失败');
+    expect(retry).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', {name: '重试'}));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 });

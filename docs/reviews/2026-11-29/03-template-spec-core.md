@@ -37,6 +37,7 @@
   一条（复用 `_validate_slot` 的同一判据），`spec_gate` 不用改。可顺带把 `compile.py:196` 的兜底保留。
 - 验证：`test_template_spec_compile.py::test_bad_references_are_rejected` 已有 `("{{slot:bgm}}", "附加输入")` 的**编译期**用例；
   需新增 `test_template_spec_gate.py` 一条「引用音频槽位在 `review_publish` 就 blocked」+ 一条 `validate_spec` 用例。
+- **Wave 2 状态（2026-11-29）**：已修复。`validate_spec` 现在把附加输入槽位（音频等）列入禁止引用集合，主提示词与两段槽位文案都会在保存/发布前拒绝；新增 `validate_spec` 回归用例。
 
 ### M1 · 固定文本内联把未校验的正文塞进提示词，模板可能发布后永久不可用
 

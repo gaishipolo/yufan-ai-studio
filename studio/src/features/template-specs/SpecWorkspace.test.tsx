@@ -1917,3 +1917,54 @@ describe('模板封装 · 图片插槽预设', () => {
     expect(labels).toEqual(['角色', '角色 2']);
   });
 });
+
+
+it('保存返回不会覆盖保存期间的新输入', async () => {
+  let resolveSave!: (value: TemplateSpecOut) => void;
+  mutations.save.mockClear();
+  mutations.save.mockImplementationOnce(
+    () =>
+      new Promise<TemplateSpecOut>(resolve => {
+        resolveSave = resolve;
+      }),
+  );
+  const user = userEvent.setup();
+  renderWorkspace([
+    specOf({
+      draft: {
+        key: 'spec-1',
+        name: '商品图模板',
+        model: 'libtv-wan3-replacement',
+        prompt: '原文',
+        slots: [],
+      },
+    }),
+  ]);
+  await user.click(cardOf('商品图模板').getByRole('button', { name: '编辑' }));
+  const box = screen.getByRole('textbox', { name: '提示词' });
+
+  await user.click(box);
+  await user.paste('A');
+  await user.click(screen.getByRole('button', { name: '保存草稿' }));
+
+  // 请求在途时继续输入。
+  await user.click(box);
+  await user.paste('B');
+  const local = box.textContent;
+
+  resolveSave(
+    specOf({
+      revision: 2,
+      draft: {
+        key: 'spec-1',
+        name: '商品图模板',
+        model: 'libtv-wan3-replacement',
+        prompt: '原文A',
+        slots: [],
+      },
+    }),
+  );
+
+  await screen.findByText(/已保存（第 2 次修订）/);
+  expect(box.textContent).toBe(local);
+});

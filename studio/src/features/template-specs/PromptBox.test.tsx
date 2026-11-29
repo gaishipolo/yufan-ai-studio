@@ -28,6 +28,17 @@ function Harness({chips = CHIPS}: {chips?: PromptChip[]}) {
   );
 }
 
+/** 带锚点的受控外壳：验证 @ 提及不会切坏默认描述段。 */
+function AnchoredMentionHarness({initial}: {initial: string}) {
+  const [text, setText] = useState(initial);
+  return (
+    <>
+      <PromptBox value={text} chips={CHIPS} onChange={setText} onInsert={setText} />
+      <output data-testid="value">{text}</output>
+    </>
+  );
+}
+
 /**
  * 输入框里 `{{slot:key}}` **内联渲染成胶囊**。
  *
@@ -275,6 +286,28 @@ describe('提示词框的 @ 提及', () => {
     await user.type(box, '@');
     expect(screen.getByRole('menu')).toBeInTheDocument();
     expect(candidate(/主图/)).toBeInTheDocument();
+  });
+
+  it('高亮段后选 @ 候选不会切坏锚点', async () => {
+    const user = userEvent.setup();
+    render(<AnchoredMentionHarness initial={'⟦e:image_1⟧雪原⟦/e⟧'} />);
+    const box = screen.getByRole('textbox');
+    const buffers = box.querySelectorAll('[data-caret-buffer]');
+    const tail = buffers[buffers.length - 1].firstChild!;
+    const range = document.createRange();
+    range.setStart(tail, 0);
+    range.collapse(true);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+
+    await user.type(box, '@主');
+    await user.click(candidate(/主图/));
+
+    const value = screen.getByTestId('value').textContent ?? '';
+    expect(value).toContain('⟦e:image_1⟧雪原⟦/e⟧');
+    expect(value).toContain('{{slot:image_1}}');
   });
 
   it('没有候选时（输入邮箱）不弹面板', async () => {

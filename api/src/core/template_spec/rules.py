@@ -215,13 +215,24 @@ def validate_spec(spec: TemplateSpec) -> None:
 
     _validate_groups(spec)
 
-    _validate_prompt_text(spec.prompt, keys, "提示词")
+    _validate_prompt_text(spec.prompt, keys, "提示词", _attachment_slots(spec))
     # 槽位文案里的引用同理（选中时文案的自引用也只允许单个引用）。
 
     _validate_slot_texts(spec)
 
 
-def _validate_prompt_text(text: str, keys: set[str], name: str) -> None:
+def _attachment_slots(spec: TemplateSpec) -> dict[str, str]:
+    """不能被提示词引用的槽位：附加输入（音频等）不参与编号。"""
+    return {
+        slot.key: (slot.label.strip() or slot.key)
+        for slot in spec.slots
+        if slot.ref_mode == "attachment" and slot.type != "text"
+    }
+
+
+def _validate_prompt_text(
+    text: str, keys: set[str], name: str, attachments: dict[str, str]
+) -> None:
     """一段提示词的形状校验：引用都存在、不裸写 `{{Text N}}`、长度与空值。
 
     只用于主提示词。`random_prompt` 已不参与校验（随机档改成模型改写，字段是
@@ -243,6 +254,10 @@ def _validate_prompt_text(text: str, keys: set[str], name: str) -> None:
             "整组 / 第 N 张写法已不支持）"
         )
     for ref in sorted(slot_refs(text)):
+        if ref in attachments:
+            raise BadRequest(
+                f"{name}不能引用「{attachments[ref]}」：它是附加输入，不参与编号"
+            )
         if ref not in keys:
             raise BadRequest(
                 f"{name}引用了不存在的槽位「{ref}」：删槽位时要把它的引用一并删掉"
@@ -569,6 +584,7 @@ def _validate_slot_texts(spec: TemplateSpec) -> None:
     界面在切成必填时也会主动清掉并提示（见 `SpecWorkspace.patchSlot`）。
     """
     always_filled = always_filled_slot_keys(spec)
+    attachments = _attachment_slots(spec)
     for slot in spec.slots:
         label = slot.label.strip() or slot.key
         if slot.min_count >= 1 and (slot.filled_text.strip() or slot.empty_text.strip()):
@@ -581,6 +597,11 @@ def _validate_slot_texts(spec: TemplateSpec) -> None:
         if slot.filled_text:
             _validate_ref_modifier(slot.filled_text, f"槽位「{label}」的选中时文案")
             for ref in sorted(slot_refs(slot.filled_text)):
+                if ref in attachments:
+                    raise BadRequest(
+                        f"槽位「{label}」的选中时文案不能引用「{attachments[ref]}」："
+                        "它是附加输入，不参与编号"
+                    )
                 if ref != slot.key and ref not in always_filled:
                     raise BadRequest(
                         f"槽位「{label}」的选中时文案引用了「{ref}」："
@@ -600,6 +621,12 @@ def _validate_slot_texts(spec: TemplateSpec) -> None:
                 for ref in sorted(slot_refs(slot.empty_text))
                 if ref != slot.key and ref not in always_filled
             ]
+            blocked = [ref for ref in refs if ref in attachments]
+            if blocked:
+                raise BadRequest(
+                    f"槽位「{label}」的未选时文案不能引用「{attachments[blocked[0]]}」："
+                    "它是附加输入，不参与编号"
+                )
             if refs:
                 raise BadRequest(
                     f"槽位「{label}」的未选时文案引用了「{'、'.join(refs)}」："

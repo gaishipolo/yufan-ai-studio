@@ -249,6 +249,10 @@ export function SpecWorkspace() {
   const canManageTemplateTags = useCan('template_pack:create');
 
   const [draft, setDraft] = useState<TemplateSpecIn | null>(null);
+  /* 保存/发布是异步的：响应回来时要判断「期间用户有没有继续改」。
+     闭包里的 `draft` 是点击那一刻的旧值，必须用 ref 读最新草稿。 */
+  const draftRef = useRef<TemplateSpecIn | null>(null);
+  draftRef.current = draft;
   /*
    * 进编辑时记一份基线，之后每次变化都跟它比。
    *
@@ -394,6 +398,7 @@ export function SpecWorkspace() {
     try {
       // 剔掉「使用者可选」的参数（计费模式）：它们由用模板的人在模板库选，
       // 作者设了后端会拒。老草稿里可能残留，剔一次省得改个无关字段就被卡住。
+      const submitted = authoredFingerprint(draft);
       const payload = dropUserSelectableParams(
         normalize(draft),
         userSelectableKeys,
@@ -432,14 +437,45 @@ export function SpecWorkspace() {
         return true;
       }
       const saved = await save.mutateAsync(payloadWithoutAnchors);
-      openDraft(fromSpecOut(saved));
+      const afterSave = draftRef.current;
+      const saveUnchanged =
+        afterSave !== null && authoredFingerprint(afterSave) === submitted;
+      if (saveUnchanged) {
+        openDraft(fromSpecOut(saved));
+      } else {
+        // 请求在途时又改了：只推进 revision，保住本地内容与「未保存」状态。
+        setDraft(current =>
+          current ? {...current, revision: saved.revision ?? current.revision} : current,
+        );
+      }
       if (action === 'save') {
-        toast(`已保存（第 ${saved.revision} 次修订）`, 'success');
+        toast(
+          saveUnchanged
+            ? `已保存（第 ${saved.revision} 次修订）`
+            : `已保存（第 ${saved.revision} 次修订）；保存期间的新输入还未提交`,
+          'success',
+        );
         return true;
       }
       const receipt = await publish.mutateAsync(saved.key);
-      openDraft(fromSpecOut(receipt.spec));
-      toast(`已发布 v${receipt.version}`, 'success');
+      const afterPublish = draftRef.current;
+      const publishUnchanged =
+        afterPublish !== null && authoredFingerprint(afterPublish) === submitted;
+      if (publishUnchanged) {
+        openDraft(fromSpecOut(receipt.spec));
+      } else {
+        setDraft(current =>
+          current
+            ? {...current, revision: receipt.spec.revision ?? current.revision}
+            : current,
+        );
+      }
+      toast(
+        publishUnchanged
+          ? `已发布 v${receipt.version}`
+          : `已发布 v${receipt.version}；发布期间的新输入还未提交`,
+        'success',
+      );
       return true;
     } catch (reason) {
       fail(reason);

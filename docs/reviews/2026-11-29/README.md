@@ -35,6 +35,13 @@
 9. [模板规格前端 H2](05-template-specs-fe.md)：保存/发布响应覆盖草稿，请求在途时输入的内容消失。
 10. [模板库前端 H1](06-template-library-fe.md)：`显示全部` 翻页失败后反复重发，且把失败画成“库里就这么多”。
 
+## Wave 2 状态（2026-11-29）
+
+- W2-1 模板规格基座 H1：已修复，`validate_spec` 在发布前拒绝引用附加输入槽位。
+- W2-2 模板规格前端 H1：**未复现**，`serialize` 与 `caretOffset` 同口径；转为 PromptBox 回归守卫。
+- W2-3 模板规格前端 H2：已修复，保存/发布响应不再覆盖在途输入。
+- W2-4 模板库前端 H1：已修复，翻页失败停止自动重发并给出重试入口。
+
 ## 后续批次
 
 Batch 2 尚未启动：后端 `identity`、`task`、`library`、`image`、`shot`、`storyboard`、`usage`、`catalog`、`export`、`model_driver`、`health`、`api` 装配层、`core`、`db`、`infra`；前端 `shared/api`、`shared/access`、`shared/registry`、`entities` 及其余 features。

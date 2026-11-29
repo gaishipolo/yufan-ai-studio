@@ -154,3 +154,11 @@ B2 在最热文件上且口径已分叉；F1/F2 是前端最热的两条链路�
 - P0：生成 H1/H2/H3、模板包 H1、LLM H1/H2。
 - P1：模板规格基座 H1、模板规格前端 H1/H2、模板库前端 H1。
 - 其余 Medium 按各文档 §3 的顺序处理，Low 与候选重构一起排。
+### 7.4 Wave 2 执行状态（2026-11-29）
+
+| 项 | 状态 | 结果 |
+|---|---|---|
+| W2-1 模板规格基座 H1 | done | `validate_spec` 拒绝引用附加输入槽位；主提示词与槽位文案同一判据 |
+| W2-2 模板规格前端 H1 | withdrawn | 未复现：`serialize` 与 `caretOffset` 同口径；PromptBox 回归用例通过 |
+| W2-3 模板规格前端 H2 | done | 响应回来先比 `authoredFingerprint`，本地已变则只推进 revision |
+| W2-4 模板库前端 H1 | done | `isError` 时停止自动翻页，错误条 + 手动重试 |

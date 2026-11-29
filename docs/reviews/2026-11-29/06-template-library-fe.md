@@ -35,6 +35,7 @@
   且总数行消失，用户以为库里就这么多，没有重试入口。
 - **修复属主**：`SlotMediaPicker.tsx`（`all.isError` 时停自动翻页、给错误态与手动重试）。
 - **验证**：mock infinite 查询 `hasNextPage=true`、`fetchNextPage` 首次 reject，断言只调用一次并出现错误条。
+- **Wave 2 状态（2026-11-29）**：已修复。`all.isError` 时停止自动翻页，展示错误条与「重试」按钮；回归用例锁定失败后只手动重试。
 
 ### M1 · 封装包被删后的「清回那几格」从不执行：判据读错了错误字段
 
