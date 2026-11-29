@@ -38,6 +38,7 @@ from core.template_spec.rules import (
     SLOT_KEY_PATTERN,
     normalize_refs,
     ordered_slots,
+    slot_ref_modes,
     validate_spec,
 )
 
@@ -75,6 +76,7 @@ def compile_spec(
     if unknown:
         raise BadRequest(f"填充里出现未知槽位：{'、'.join(sorted(unknown))}")
 
+    referenced = set(slot_ref_modes(spec.prompt))
     tokens: dict[str, tuple[str, ...]] = {}
     mixed_ids: list[str] = []
     attachment_ids: list[str] = []
@@ -89,6 +91,19 @@ def compile_spec(
                 tokens[slot.key] = ()
                 continue
             raise BadRequest(f"槽位「{_label(slot)}」至少需要 {slot.min_count} 个素材")
+
+        if (
+            slot.ref_mode == "mixed"
+            and slot.min_count == 0
+            and slot.binding == "user"
+            and slot.key not in referenced
+        ):
+            # 填了素材却没有任何插入点：图会占编号/名额发给供应商，提示词里
+            # 却没有一句指向它——成本与结果被静默改变。与「响亮失败」同口径。
+            raise BadRequest(
+                f"槽位「{_label(slot)}」在提示词里没有引用：填了也不会生效，"
+                "请去掉素材或先在模板里补上引用"
+            )
 
         if slot.binding == "user":
             count = len(assets)

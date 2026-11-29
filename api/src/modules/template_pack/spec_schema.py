@@ -21,6 +21,7 @@ from core.template_spec import (
     EXECUTION_PROMPT_LIMIT,
     MAX_ALLOWED_MODELS,
     MAX_PROMPT,
+    MAX_SLOT_REFS,
     MAX_SLOT_TAGS,
     MAX_SLOTS,
     RefMode,
@@ -346,6 +347,17 @@ class SpecCompileIn(StrictIn):
     #: 一切正常。
     model: str | None = Field(default=None, max_length=80)
     slot_values: dict[str, list[str]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _slot_values_fit_the_number_space(self) -> SpecCompileIn:
+        # 先做便宜的总量校验再查库：单槽塞上千个 id 时，旧顺序会先发超大 IN
+        # 查询、再在 compile 里报 400。总量上限与编译期 `MAX_SLOT_REFS` 同一口径。
+        total = sum(len(ids) for ids in self.slot_values.values())
+        if total > MAX_SLOT_REFS:
+            raise ValueError(
+                f"参考素材共 {total} 个，超过上限 {MAX_SLOT_REFS}；请减少选择"
+            )
+        return self
     #: 随机档：让后端调用模型改写各可选槽位的「未选时文案」。
     #:
     #: 由**使用者**在模板库选档时决定。随机档不传可选素材、也不接受

@@ -552,3 +552,9 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板核 L2：**done**。`ordered_slots` 统一导出，五处内联排序与 DB 排序全部收口。
 - 模板核 L5：**done**。翻译空串回退原文、缺失引用报错带编号、边长声明反转抛 ValueError。
 - 任务 L6：**done**。去字幕地址签名失败只留空地址，不再 500。
+
+### 8.61 第五十七批 Low 状态（2026-11-29）
+
+- 模板封装 L2：**done**。`slotValues` 总量契约层限 10；填表素材查询合并为 2 次端口调用。
+- 模板封装 L3：**done**。未被提示词引用的可选槽位填了素材直接 400，不再静默占号计费。
+- 共享运行时 L6：**done**。全局 409 处置改挂 `mutationCache.onError`，hook 级 onError 不会顶掉。

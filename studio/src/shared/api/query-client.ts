@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { MutationCache, QueryClient } from '@tanstack/react-query';
 import { toast } from '@/shared/lib/toast';
 import { shouldRetryQuery } from './retry';
 import { isStateChanged } from './types';
@@ -35,6 +35,9 @@ function handleStateChanged(error: unknown): void {
  * 4xx 直接失败（401 已被拦截器清场，再重试只是多发一次必然失败的请求）。
  */
 export const queryClient = new QueryClient({
+  // 放在 mutationCache 而不是 defaultOptions：hook 级 `onError` 会覆盖
+  // defaultOptions 里的同名项，`mutationCache` 的 onError 则永远执行。
+  mutationCache: new MutationCache({ onError: handleStateChanged }),
   defaultOptions: {
     queries: {
       retry: shouldRetryQuery,
@@ -43,7 +46,6 @@ export const queryClient = new QueryClient({
     },
     mutations: {
       retry: 0,
-      onError: handleStateChanged,
     },
   },
 });

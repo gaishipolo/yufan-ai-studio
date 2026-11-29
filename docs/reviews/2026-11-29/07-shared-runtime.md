@@ -96,6 +96,7 @@
 - 证据：`studio/src/shared/api/query-client.ts:44-47`（`mutations: { retry: 0, onError: handleStateChanged }`）；`@tanstack/query-core@5.106.0` 的 `queryClient.js:703-711`（`defaultMutationOptions` 把 `...options` 放最后，per-hook `onError` 直接覆盖默认值），而 `mutation.js:205` 才是有「缓存级、永远执行」语义的那一层。当前仓库 55 处 `onError` 全是 `mutate(vars, {onError})` 的 per-call 形式（如 `features/library/LibraryDetail.tsx:200`、`LibraryWorkspace.tsx:261`），不会触发；但 `query-client.test.ts:24-31` 只测了「无自定义 onError」的 mutation。
 - 触发与后果：下一个写 `useMutation({ mutationFn, onError: toast })` 的人会让 409 `state_changed` 的「全量失效 + 明确提示」静默失效，回到「提示刷新、数据仍是旧的」那个已被修过的坑。
 - 最小修复属主：`query-client.ts` 改用 `new QueryClient({ mutationCache: new MutationCache({ onError: handleStateChanged }), ... })`。验证：补一条「hook 级 onError 存在时全局仍然执行」的用例。
+- **状态（2026-11-29）**：已修复。全局处置移到 `mutationCache.onError`；新增 vitest：hook 自带 onError 时两者都执行，缓存仍失效。
 
 ## 4. 健壮性检查表
 

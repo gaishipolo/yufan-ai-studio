@@ -663,3 +663,18 @@ def test_multi_value_slot_assigns_consecutive_numbers() -> None:
     assert compiled.reference_ids == (
         "v-src", "i-hero", "i-d1", "i-d2",
     )
+
+
+def test_compile_input_rejects_too_many_asset_ids_before_lookup() -> None:
+    """超量 id 在契约层就拒，不能先拿它去库超大 IN 查询。"""
+    from modules.template_pack.spec_schema import SpecCompileIn
+
+    with pytest.raises(ValueError, match="超过上限"):
+        SpecCompileIn(slot_values={"hero": [f"id-{i}" for i in range(11)]})
+
+
+def test_filled_slot_without_a_prompt_reference_is_rejected() -> None:
+    """没被提示词引用的可选槽位填了素材 → 400，而不是静默占号/计费。"""
+    spec = _spec(_user("extra", 1, min_count=0, max_count=1), editable="x")
+    with pytest.raises(BadRequest, match="没有引用"):
+        compile_spec(spec, _fills(extra=(HERO,)))

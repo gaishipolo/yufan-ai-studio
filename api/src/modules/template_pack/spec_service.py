@@ -977,18 +977,24 @@ async def _fills(
         raise BadRequest(
             f"未知槽位：{'、'.join(unknown)}；请刷新模板后再填写"
         )
-    fills: dict[str, FilledSlot] = {}
+    planned: list[tuple[InputSlot, list[str]]] = []
     for slot in spec.slots:
         chosen = [item for item in values.get(slot.key, ()) if item]
         # 固定槽位取 spec 里的 id，用户槽位按挑选顺序。
         asset_ids = [slot.asset_id] if slot.binding == "fixed" and slot.asset_id else chosen
-        if not asset_ids:
-            continue
-        refs = await lookup.get_many(session, asset_ids)
+        if asset_ids:
+            planned.append((slot, asset_ids))
+    if not planned:
+        return {}
+    # 一次取齐：20 个槽位逐个查库是 40 次往返，而素材事实本来就能批量拿。
+    all_ids = [item for _, ids in planned for item in ids]
+    refs = await lookup.get_many(session, all_ids)
+    readable = await lookup.readable_ids(session, actor, all_ids)
+    fills: dict[str, FilledSlot] = {}
+    for slot, asset_ids in planned:
         missing = [item for item in asset_ids if item not in refs]
         if missing:
             raise BadRequest(f"槽位「{slot.label or slot.key}」的素材不存在：{'、'.join(missing)}")
-        readable = await lookup.readable_ids(session, actor, asset_ids)
         denied = [item for item in asset_ids if item not in readable]
         if denied:
             if slot.binding == "fixed" and slot.asset_id in denied:

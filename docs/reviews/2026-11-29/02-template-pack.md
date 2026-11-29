@@ -175,6 +175,7 @@
 - 最小修复属主：`spec_service.compile_for` 入口先做 cheap 校验（槽位存在性 + 每槽 ≤ `max_count` + 总数 ≤ `MAX_SLOT_REFS`），
   再做端口查询；`fills` 合并为一次 `get_many` + 一次 `readable_ids`。
 - 验证：单槽 100 个 id 的请求断言 400 且不发生库查询（可用计数端口桩）。
+- **状态（2026-11-29）**：已修复。`SpecCompileIn` 在契约层限制 `slotValues` 总数为 `MAX_SLOT_REFS`（超量 422，不进库）；`_fills` 改为一次 `get_many` + 一次 `readable_ids`，20 个槽位不再 40 次往返。
 
 ### L3 未被提示词引用的可选槽位，填了素材仍会进 referenceLibraryIds
 - 证据：`compile.py:76-120`（凡 `fills` 里的素材都分配 `{{Mixed N}}` 并 `mixed_ids.extend`，不看提示词是否引用）；
@@ -185,6 +186,7 @@
 - 最小修复属主：`core/template_spec/compile.py`（B3 归口处）：只为 `slot_ref_modes` 中出现的 slot 分配编号；
   未被引用的可选槽位若被填则 400（或由发布闸禁止该形状）。
 - 验证：`compile_spec` 单测——可选槽位未被引用却被 fill，断言行为（当前是静默通过）。
+- **状态（2026-11-29）**：已修复。`compile_spec` 对「可选、user、mixed、未被提示词引用」的已填槽位直接 400（不占编号、不计费）；单测覆盖。
 
 ### L4 随机档先付一次模型调用，再判成品提示词长度
 - 证据：`spec_service.py:790-796`（commit 后调 `rewrite_slot_texts`）→ `798` 编译 → `810-819` 才判上限。

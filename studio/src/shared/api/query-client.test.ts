@@ -61,6 +61,34 @@ describe('全局并发冲突处置', () => {
     invalidate.mockRestore();
   });
 
+  it('hook 级 onError 不会顶掉全局冲突处置', async () => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const hookError = vi.fn();
+
+    await expect(
+      queryClient
+        .getMutationCache()
+        .build(queryClient, {
+          mutationFn: async () => {
+            throw new ApiError('资产已被修改，请刷新后重试', 40900, {
+              reason: 'state_changed',
+            });
+          },
+          onError: hookError,
+        })
+        .execute(undefined),
+    ).rejects.toThrow();
+
+    // 两个都要执行：hook 自己的提示 + 全局的失效/引导
+    expect(hookError).toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalled();
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.stringContaining('已被其他人修改'),
+      'warning',
+    );
+    invalidate.mockRestore();
+  });
+
   it('别的失败（500）既不刷新缓存也不弹提示', async () => {
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
 
