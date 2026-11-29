@@ -33,6 +33,7 @@ from typing import Any, cast
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core import audit
@@ -50,7 +51,7 @@ from modules.export.enums import ACTIVE_STATUSES, ExportStatus
 from modules.export.errors import ExportBusy, ExportGone, ExportNotReady
 from modules.export.models import Export
 from modules.export.schema import CreateExportIn, ExportDetailOut, ExportOut
-from modules.export.sources import normalize_params, resolve_source
+from modules.export.sources import normalize_params, params_digest, resolve_source
 
 logger = get_logger(__name__)
 
@@ -144,11 +145,17 @@ class ExportService:
         record = Export(
             data_source=source_name,
             params=params,
+            params_digest=params_digest(params),
             status=ExportStatus.QUEUED.value,
             requested_by=actor.id,
         )
         self.session.add(record)
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            # 并发同参数：应用层查重两边都过了，部分唯一索引只放行一个。
+            await self.session.rollback()
+            raise ExportBusy("相同筛选条件的导出正在进行，请稍候查看结果") from exc
         await self.session.refresh(record)
 
         try:

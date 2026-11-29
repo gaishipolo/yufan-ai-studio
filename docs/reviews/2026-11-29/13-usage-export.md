@@ -73,6 +73,7 @@
 - 触发与后果：连点两次（或前端重试）并发到达：两个请求都在对方 commit 前读到"无活跃行" → 两条 `queued` + 两个 build job → 同一用户对同一份 100k 行数据跑两遍，worker 是共享进程，直接放大 M5 的内存压力；`test_same_params_twice_is_409`（`test_export.py:79-83`）是串行用例，覆盖不到这个窗口。另外 `idempotency_key` 含 record.id 使 "真正的去重靠入队" 这句注释（`errors.py` `ExportBusy` docstring）成为错误承诺。
 - 最小修复属主：`modules/export`——加"活跃导出"唯一索引（如 `(requested_by, data_source, params_digest)` 上的部分唯一索引，`status IN ('queued','running')`），或改为事务内 `SELECT ... FOR UPDATE` + 应用级互斥；把 `idempotency_key` 改成 `export:{user}:{source}:{digest}`。
 - 验证：并发两个相同参数的 `POST /exports`，断言恰好一个 202 一个 409；断言队列里只有一个 `export.build`。
+- **状态（2026-11-29）**：已修复。`exports.params_digest` + 活跃状态部分唯一索引；建记录撞索引返回 `ExportBusy`（409）。回归覆盖「绕过应用层判重仍只有一条」。
 
 ### M5 导出仍是"整份进内存"：rows 全量 + 全量 bytes，Storage 已提供流式能力却未用
 

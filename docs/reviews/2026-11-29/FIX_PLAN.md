@@ -484,4 +484,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.49 第四十五批 Medium 状态（2026-11-29）
 
 - 用量 M7：**done**。新增 `permission-directory` 注入口；导出 worker 构建前复核权限与停用状态。
+
+### 8.50 第四十六批 Medium 状态（2026-11-29）
+
+- 用量/导出 M4：**done**。活跃导出的同参数唯一索引（迁移含历史行占位摘要），并发建单只放行一条。
 - 附带：`_download_to_file` 先过安全校验再建 HTTP client（被拦地址不触发代理初始化）。

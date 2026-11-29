@@ -658,6 +658,7 @@ def test_fail_stale_judges_a_running_export_by_when_it_started() -> None:
             old = Export(
                 data_source="tasks",
                 params={},
+                params_digest="old",
                 status=ExportStatus.RUNNING.value,
                 requested_by="u_001",
             )
@@ -666,6 +667,7 @@ def test_fail_stale_judges_a_running_export_by_when_it_started() -> None:
             fresh = Export(
                 data_source="tasks",
                 params={},
+                params_digest="fresh",
                 status=ExportStatus.RUNNING.value,
                 requested_by="u_001",
             )
@@ -769,3 +771,21 @@ def test_revoked_permission_stops_a_queued_export(
     row = _run(_fetch(export_id))
     assert row is not None and row.status == ExportStatus.FAILED.value
     assert row.object_key is None
+
+
+def test_duplicate_guard_also_holds_at_the_database_level(
+    client: TestClient, admin: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """应用层判重被绕过时，活跃导出的部分唯一索引仍只放行一条。"""
+    from modules.export import service as service_module
+
+    async def _skip(*args: object, **kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(
+        service_module.ExportService, "_reject_duplicate", _skip
+    )
+    first = _create(client, admin, params={"status": "failed"})
+    assert first.status_code == 202, first.text
+    second = _create(client, admin, params={"status": "failed"})
+    assert second.status_code == 409, second.text

@@ -27,7 +27,9 @@ CSV 公式注入：某条任务的标题写成 `=cmd|'/c calc'!A1`，管理员�
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import re
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
@@ -45,6 +47,12 @@ from modules.export.errors import ExportTooLarge
 
 #: 参数里允许出现的时间键：从 ExportParams 归一化后只会是 ISO 字符串
 _TIME_KEYS = ("since", "until")
+
+
+def params_digest(params: dict[str, Any]) -> str:
+    """规范化参数的 sha256：同一份筛选条件在任何来源下都是同一个键。"""
+    payload = json.dumps(params, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
 def normalize_params(raw: dict[str, Any]) -> dict[str, Any]:

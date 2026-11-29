@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Index, Integer, String
+from sqlalchemy import JSON, DateTime, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.base import Base, TimestampMixin, UUIDMixin
@@ -35,6 +35,11 @@ class Export(Base, UUIDMixin, TimestampMixin):
     # 查询条件快照（JSON）。字段含义按数据源不同，由 parameters.py 校验
     params: Mapped[dict[str, object]] = mapped_column(
         JSON, default=dict, nullable=False
+    )
+    # 参数规范化 JSON 的 sha256：配合下面的部分唯一索引做「同参数只允许一个
+    # 活跃导出」。应用层 check-then-insert 挡不住并发，索引是最后一道闸。
+    params_digest: Mapped[str] = mapped_column(
+        String(64), default="", nullable=False
     )
 
     status: Mapped[str] = mapped_column(
@@ -67,4 +72,13 @@ class Export(Base, UUIDMixin, TimestampMixin):
         Index("ix_exports_owner_created", "requested_by", "created_at"),
         # 回收任务扫「已成功的、且到期时间早于现在」
         Index("ix_exports_status_expires", "status", "expires_at"),
+        Index(
+            "uq_exports_active_params",
+            "requested_by",
+            "data_source",
+            "params_digest",
+            unique=True,
+            sqlite_where=text("status IN ('queued','running')"),
+            postgresql_where=text("status IN ('queued','running')"),
+        ),
     )
