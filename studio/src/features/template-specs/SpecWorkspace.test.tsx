@@ -37,6 +37,7 @@ const { specs, trashedSpecs, listState, mutations, canState, templateTags, specF
     save: vi.fn((_payload: TemplateSpecIn) =>
       Promise.resolve({ key: 'spec-1', revision: 2 }),
     ),
+    refreshRevision: vi.fn(() => Promise.resolve({ key: 'spec-1', revision: 7 })),
     publish: vi.fn(() => Promise.resolve({ version: 3, spec: {} })),
     disable: vi.fn(() => Promise.resolve({})),
     restore: vi.fn(() => Promise.resolve({})),
@@ -94,6 +95,7 @@ vi.mock('@/entities/template-spec/api/spec.queries', () => ({
   useSpecMutations: () => ({
     validate: { mutateAsync: vi.fn(), isPending: false },
     save: { mutateAsync: mutations.save, isPending: false },
+  refreshRevision: { mutateAsync: mutations.refreshRevision, isPending: false },
     publish: { mutateAsync: mutations.publish, isPending: false },
     disable: { mutateAsync: mutations.disable, isPending: false },
     remove: { mutateAsync: mutations.remove, isPending: false },
@@ -2002,4 +2004,38 @@ it('保存并发布使用提交形态判缺兜底，且不会先发保存请求'
   expect(await screen.findByText(/未选时文案/)).toBeInTheDocument();
   expect(mutations.save).not.toHaveBeenCalled();
   expect(mutations.publish).not.toHaveBeenCalled();
+});
+
+
+describe('模板封装 · 保存撞上 revision 冲突', () => {
+  it('拉最新 revision 后用本地内容重发一次，不丢屏幕上的修改', async () => {
+    const { ApiError } = await import('@/shared/api/types');
+    const user = userEvent.setup();
+    mutations.save.mockReset();
+    mutations.save
+      .mockRejectedValueOnce(
+        new ApiError('草稿已被更新', 40911, {reason: 'state_changed'}),
+      )
+      .mockResolvedValueOnce({key: 'spec-1', revision: 8});
+
+    renderWorkspace([
+      specOf({
+        status: 'draft',
+        draft: {
+          key: 'spec-1',
+          name: '商品图模板',
+          model: 'libtv-wan3-replacement',
+          prompt: 'A {{Mixed 1}}',
+          slots: [
+            {key: 'image_1', type: 'image', position: 0, label: '主图', minCount: 1, maxCount: 1},
+          ],
+        },
+      }),
+    ]);
+    await user.click(cardOf('商品图模板').getByRole('button', {name: '编辑'}));
+    await user.click(screen.getByRole('button', {name: '保存草稿'}));
+
+    await waitFor(() => expect(mutations.save).toHaveBeenCalledTimes(2));
+    expect(mutations.refreshRevision).toHaveBeenCalledWith('spec-1');
+  });
 });

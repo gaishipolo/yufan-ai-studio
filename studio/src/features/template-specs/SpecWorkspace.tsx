@@ -69,6 +69,7 @@ import { FORM_LIMITS } from '@/shared/lib/formLimits';
 import { toast } from '@/shared/lib/toast';
 import { useCan } from '@/shared/access/use-access';
 import { AssetPicker, type PickKind, type PickedAsset } from '@/features/template-specs/AssetPicker';
+import { isStateChanged } from '@/shared/api/types';
 import { AddSlotMenu } from '@/features/template-specs/AddSlotMenu';
 import { CaseLibrary } from '@/features/template-specs/case-library/CaseLibrary';
 import { CasePickerDialog } from '@/features/template-specs/case-library/CasePickerDialog';
@@ -226,7 +227,8 @@ export function SpecWorkspace() {
   const list = useSpecs('', effectiveTagIds);
   const trash = useTrashedSpecs();
   const specTagMutation = useSpecTagMutations();
-  const {validate, save, publish, disable, remove, restore} = useSpecMutations();
+  const {validate, save, refreshRevision, publish, disable, remove, restore} =
+    useSpecMutations();
   // 规格可以指向视频模型，也可以指向图片模型；两组的参数区都由服务端 schema 驱动。
   const videoModels = useModels('video');
   const imageModels = useModels('image');
@@ -458,6 +460,26 @@ export function SpecWorkspace() {
       );
       return true;
     } catch (reason) {
+      /* 409 = 草稿已在别处被改过（别的标签页/设备）。刷新页面等于丢掉屏幕上的
+         全部修改，所以这里拉一次最新 revision 后**用本地内容重发一次**：
+         用户刚点的就是保存，本地的这份就是他看到的。 */
+      if (action === 'save' && isStateChanged(reason) && draft?.key) {
+        try {
+          const latest = await refreshRevision.mutateAsync(draft.key);
+          const retried = await save.mutateAsync(
+            buildSubmissionView(
+              {...draft, revision: latest.revision},
+              userSelectableKeys,
+            ).payload,
+          );
+          openDraft(fromSpecOut(retried));
+          toast('草稿已在别处更新，已按最新版本重新保存', 'success');
+          return true;
+        } catch (retryReason) {
+          fail(retryReason);
+          return false;
+        }
+      }
       fail(reason);
       return false;
     }

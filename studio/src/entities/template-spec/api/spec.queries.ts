@@ -104,6 +104,8 @@ export function useSpecMutations() {
   return {
     validate: useMutation({mutationFn: specApi.validate}),
     save: useMutation({mutationFn: specApi.save, onSettled: refresh}),
+    /* 409（revision 冲突）后的恢复路径：拉一次服务端最新详情，拿到真实 revision。 */
+    refreshRevision: useMutation({mutationFn: (key: string) => specApi.detail(key)}),
     publish: useMutation({
       mutationFn: ({key, expectedRevision}: {key: string; expectedRevision?: number}) =>
         specApi.publish(key, expectedRevision),
