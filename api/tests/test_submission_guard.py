@@ -689,3 +689,27 @@ def test_receipt_conflict_means_no_request_was_sent() -> None:
 
     assert exc.http_status == 409
     assert possibly_delivered(exc) is False
+
+
+async def test_pollable_sync_receipt_is_recoverable(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """grsai 快成功这类「有 external_id、无独立 task_id」的行：能轮询就该回填。"""
+    import modules.model_driver.kit.submission_guard as guard_module
+
+    monkeypatch.setattr(guard_module, "_supports_poll_model", lambda model: True)
+    await decide_before_submit(
+        provider="grsai",
+        run_id="g" * 32,
+        model="grsai-image",
+        record_id="record-1",
+    )
+    await settle_submission(
+        provider="grsai",
+        run_id="g" * 32,
+        status=STATUS_SUBMITTED,
+        task_id=None,
+        external_id="grsai-task-9",
+    )
+    record_id = "record-1"
+    assert await find_recoverable_external_id(record_id) == "grsai-task-9"

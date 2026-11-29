@@ -92,7 +92,8 @@ from core.exceptions import BadRequest, Conflict
 from core.logging import get_logger
 from db.base import utcnow
 from db.session import get_session_factory
-from infra.ai.base import GenerationProgress
+from infra import get_model_router
+from infra.ai.base import GenerationProgress, PollCapable
 from infra.delivery import possibly_delivered
 from modules.model_driver.models import SubmissionReceipt
 
@@ -584,6 +585,15 @@ async def settle_failure(
     return status
 
 
+def _supports_poll_model(model: str) -> bool:
+    """供应商能否按任务号续查（与恢复器同一个判据：`PollCapable`）。"""
+    try:
+        provider = get_model_router().provider_for(model)
+    except Exception:  # noqa: BLE001 - 目录坏了按「不能续查」的安全侧
+        return False
+    return isinstance(provider, PollCapable) and bool(provider.supports_poll)
+
+
 async def find_recoverable_external_id(
     record_id: str,
     factory: async_sessionmaker[AsyncSession] | None = None,
@@ -607,15 +617,12 @@ async def find_recoverable_external_id(
       拿到凭证 → 返回 `None`。**不回退到更早的成功轮次** —— 那是上一轮的
       结果，而人工重提的语义正是「不要上一轮，要新的」。
 
-    ## 只认「异步形态」的行
+    ## 无 `task_id` 的行：只有可轮询的供应商才回填
 
-    台账里 `task_id` 为空 = 这次提交没有独立任务号（**同步形态**：submit 里就等到
-    了结果）。这种行**不回填**：
-
-    - 同步形态的凭证撑不起「续接轮询」—— 回填了也只是把「提交结果未知，等人核对」
-      变成「同步供应商孤儿，判失败」，语义退化；
-    - 不回填时框架会禁止自动重提（避免二次计费），把人交给核对流程 —— 这才是
-      同步形态崩溃后该走的路。
+    `task_id` 为空表示提交没有返回独立任务号（`GenerationProgress` 形态）。
+    此时还要看供应商能否按任务号续查：grsai 快成功这类**可轮询**的行必须回填
+    （否则只能人工核对）；真正同步、不可续查的（agnes）不回填 —— 回填只会把
+    「提交结果未知」变成「同步孤儿」，没有续接价值。
 
     ## 找不到就是没有
 
@@ -635,7 +642,11 @@ async def find_recoverable_external_id(
         receipt = result.scalar_one_or_none()
     if receipt is None or receipt.status != STATUS_SUBMITTED:
         return None
-    if not receipt.task_id or not receipt.external_id:
+    if not receipt.external_id:
+        return None
+    if not receipt.task_id and not _supports_poll_model(receipt.model):
+        # 同步形态且不可续查：回填只会把「提交结果未知」变成「同步孤儿」，
+        # 没有续接价值。可轮询的（grsai 快成功）仍要回填，否则只能人工核对。
         return None
     return receipt.external_id
 

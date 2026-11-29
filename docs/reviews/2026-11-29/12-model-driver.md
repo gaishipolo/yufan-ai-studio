@@ -48,6 +48,7 @@
 - 触发与后果：(a) libtv：进程在「桥接层写下 `task_id`」与「框架 `mark_submitted`」之间崩掉时，恢复器问台账得 `None` → 记录被判「提交结果未知」并禁止自动重提，而凭证其实就躺在本机 `run.json` 里；`abandon_receipt(libtv_id)` 恒返回 0，「人工重提作废旧凭证」对该驱动无效。(b) grsai：`poll()` 能用同一个 id 正常续查（`drivers/grsai.py:545-560`），但台账把它当同步形态（`task_id` 空）拒绝回填，崩溃后同样只能人工核对。
 - 最小修复属主：`kit/submission_guard.py` 与 `drivers/libtv.py`——回填判据改为「驱动声明可轮询」（`PollCapable`）而非 `task_id` 是否为空；libtv 的 `submit` 至少 `claim_receipt(provider="libtv", run_id=f"{run_id}#{n}", record_id=run_id)` 并在拿到 `task_id` 时结算，让恢复端口与 GC（见 M3）有行可查。
 - 验证：桩 provider 在 `settle_submission` 前抛 `SystemExit`，重启后断言 `find_recoverable_external_id(record_id)` 返回该 `task_id`；grsai 快成功形态各加一条用例。
+- **状态（2026-11-29）**：部分修复。回填判据改为「有 external_id 且（有 task_id 或供应商可轮询）」；grsai 快成功可回填。libtv 仍未写台账，留待后续。
 
 ### M3 工作区 GC 实际永远回收不了：一个残留锁文件就全局停摆，另两条判据也与链路事实相反
 
