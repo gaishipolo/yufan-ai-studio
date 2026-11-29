@@ -109,3 +109,11 @@ describe('requiredSlotCount · 槽位实际最少要几张', () => {
     expect(requiredSlotCount(slots, '{{slot:copy}}')).toBe(1);
   });
 });
+
+describe('历史修饰符引用也要被算进来', () => {
+  it('`{{Mixed N*}}` 没有兜底文案时仍算必须传', () => {
+    const slots = [slotOf({emptyText: ''})];
+    expect(requiredSlotCount(slotOf({emptyText: ''}), '{{slot:copy*}}', slots)).toBe(1);
+    expect(balancedPinnedKeys('{{slot:copy*}}', slots)).toEqual(['copy']);
+  });
+});

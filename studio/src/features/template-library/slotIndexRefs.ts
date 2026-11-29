@@ -62,7 +62,9 @@ export function hasFallbackSlotRef(
   slots: SpecSlotOut[] = [],
 ): boolean {
   const used = slotRefModes(prompt, slots)[key];
-  return Boolean(used && used.has(''));
+  // 历史版本里的修饰符写法（`*` / `.N`）同样会走后端兜底：它们也是引用，
+  // 不能因为「不是空修饰符」就被当成没引用。
+  return Boolean(used && used.size > 0);
 }
 
 /**
@@ -94,8 +96,8 @@ export function requiredSlotCount(
   const used = slotRefModes(prompt, slots)[slot.key];
   if (!used) return base;
 
-  /* 被引用了、而作者没写兜底文案 → 不填就报错 → 至少 1 张。 */
-  if (used.has('') && !(slot.emptyText ?? '').trim()) {
+  /* 被引用了（任意写法）、而作者没写兜底文案 → 不填就报错 → 至少 1 张。 */
+  if (used.size > 0 && !(slot.emptyText ?? '').trim()) {
     return Math.max(base, 1);
   }
   return base;
@@ -116,8 +118,8 @@ export function balancedPinnedKeys(
   for (const slot of slots) {
     const used = modes[slot.key];
     if (!used) continue;
-    /* 被单张引用：作者写了「未选时文案」才能省掉，没写就必须传。 */
-    if (used.has('') && !(slot.emptyText ?? '').trim()) {
+    /* 被引用（含历史修饰符写法）：作者写了「未选时文案」才能省掉。 */
+    if (used.size > 0 && !(slot.emptyText ?? '').trim()) {
       pinned.push(slot.key);
     }
   }

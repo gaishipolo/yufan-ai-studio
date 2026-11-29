@@ -439,6 +439,9 @@ export function SpecLibrary() {
   );
   const modelId = choice.id;
   const model = choice.model;
+  /* 目录里查不到 = 模型目录未就绪或模板引用了已下线的模型。此时按 kind
+     默认成视频会把 image 模型发给 /tasks；宁可禁用生成并说清原因。 */
+  const modelMissing = !model;
   const kind = choice.kind;
   const defaults = choice.defaults;
 
@@ -1128,6 +1131,7 @@ export function SpecLibrary() {
                               .map(member => member.key)}
                             slotModes={slotModes}
                             textOf={textOfKey}
+                            authorTexts={emptyTextOf}
                             onMode={(key, mode) =>
                               setSlotModes(current => ({...current, [key]: mode}))
                             }
@@ -1154,6 +1158,7 @@ export function SpecLibrary() {
                             mode={slotModes[slot.key] === 'text' ? 'text' : 'pick'}
                             canEditText={editable}
                             text={textOfKey(slot.key)}
+                            authorText={emptyTextOf[slot.key]}
                             onModeChange={mode =>
                               setSlotModes(current => ({...current, [slot.key]: mode}))
                             }
@@ -1283,7 +1288,7 @@ export function SpecLibrary() {
                 block
                 size="lg"
                 variant={missing.length > 0 ? 'secondary' : 'primary'}
-                disabled={busy || missing.length > 0}
+                disabled={busy || missing.length > 0 || modelMissing}
                 onClick={() => {
                   confirmedVersion.current = version?.version ?? null;
                   setConfirming(true);
@@ -1294,6 +1299,8 @@ export function SpecLibrary() {
                   ? compile.isPending
                     ? '生成提示词中…'
                     : '提交中…'
+                  : modelMissing
+                    ? '模型目录未就绪'
                   : missing.length > 0
                     ? /* 缺的是素材就说素材；有格子是「改成文案但还空着」时
                          去掉这个后缀 —— 写「还缺 1 项素材」会让人去素材里找，
@@ -1335,7 +1342,7 @@ export function SpecLibrary() {
               <Button
                 className="shrink-0"
                 variant="primary"
-                disabled={busy}
+                disabled={busy || modelMissing}
                 onClick={() => {
                   confirmedVersion.current = version?.version ?? null;
                   setConfirming(true);

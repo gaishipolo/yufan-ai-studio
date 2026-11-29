@@ -73,6 +73,7 @@
   `api/src/modules/task/params.py:59-62` 返回「模型能力是 image，不能用于 video 任务」。
 - **修复属主**：`SpecLibrary.tsx` 把 image 目录 loading/error 纳入 `busy`；`modelChoice.ts` 不要静默判 video。
 - **验证**：image 目录返回 `[]` + image 模板，断言生成禁用/提示明确且 `createTask` 未被调用。
+- **状态（2026-11-29）**：已修复。目录里查不到模型时按钮显示「模型目录未就绪」并禁用，`submit` 也拒绝；回归覆盖 image 模板 + 空目录。
 
 ### M4 · 「改提示词」允许保留的引用是挂载瞬间的快照：`authorText` 声明了却从不透传
 
@@ -86,6 +87,7 @@
   （一个字打不进），旧模板 token 反被放行，提交后 400。两个 prop 目前是死代码，单测信心与生产不一致。
 - **修复属主**：`SpecLibrary.tsx` 传 `authorText={emptyTextOf[slot.key]}` / `authorTexts={emptyTextOf}`。
 - **验证**：加 `SpecLibrary` 层「切模板后仍能编辑新原文」集成用例；`SlotTextField` 补「不传 authorText」退化断言。
+- **状态（2026-11-29）**：已修复。`SlotMediaPicker` / `PackGroupPicker` 调用点都传 `authorText(s)`（按当前模板）；不再依赖卸载重挂的隐式时序。
 
 ### M5 · 素材/标签/封装包查询失败被写成「库里没有东西」，失败不可诊断
 
@@ -120,6 +122,7 @@
   判它「可省」→ 不显示也不传 → compile 400「引用了未填素材的槽位」，而界面没有这一格可填。
 - **修复属主**：`slotIndexRefs.ts`——pinned/required 改成「被任意形状引用且无兜底文案」；或读版本时归一修饰符。
 - **验证**：造带 `*` 的旧版本 fixture，均衡档打开，断言槽位仍出现或按钮禁用并给出可操作提示。
+- **状态（2026-11-29）**：已修复。`slotIndexRefs` 的兜底/必传/均衡 pinned 判据改为「任意形状引用」；回归覆盖 `{{slot:copy*}}`。
 
 ### L1 · 只有「可选且固定」的槽位时，自定义档可点但与均衡档完全等价
 

@@ -852,3 +852,19 @@ describe('模板库：提交前置条件复核', () => {
     expect(screen.getByRole('button', {name: /生成视频/})).toBeEnabled();
   });
 });
+
+
+describe('模板库：模型目录未就绪', () => {
+  it('图片模板的模型查不到时禁用生成，不按视频提交', async () => {
+    const user = userEvent.setup();
+    const base = SPEC.latest!;
+    specState.current = {...SPEC, latest: {...base, model: 'seedream-3'}};
+    renderLibrary();
+    await fillRequiredSlot(user);
+
+    const button = screen.getByRole('button', {name: /模型目录未就绪/});
+    expect(button).toBeDisabled();
+    expect(createTaskMock).not.toHaveBeenCalled();
+    expect(generateImageMock).not.toHaveBeenCalled();
+  });
+});
