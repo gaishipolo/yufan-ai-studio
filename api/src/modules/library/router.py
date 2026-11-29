@@ -121,6 +121,11 @@ async def list_assets(
     sort: AssetSort = AssetSort.CREATED_DESC,
     origin: Annotated[list[LibraryAssetOrigin] | None, Query()] = None,
     purpose: Annotated[str | None, Query(max_length=16)] = None,
+    include_facets: bool = Query(
+        default=False,
+        alias="includeFacets",
+        description="是否在列表响应里附带分面统计（默认否，侧栏用 /library/facets）",
+    ),
 ) -> ApiResponse[LibraryAssetPage]:
     """`state=draft|trash` 时忽略 `library`：草稿与回收站不在任何可见范围内。
 
@@ -152,6 +157,7 @@ async def list_assets(
             purpose=access.PURPOSE_CASE if case_view else None,
             # 案例池里只看案例；普通入口一律排除案例（含作者自己的）。
             exclude_purposes=() if case_view else (access.PURPOSE_CASE,),
+            include_facets=include_facets,
         )
     )
 

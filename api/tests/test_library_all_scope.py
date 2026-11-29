@@ -87,7 +87,9 @@ def test_all_scope_is_the_union_of_personal_group_and_team(
     _share_to(client, api, admin, owner_h, in_group, target="group", group_id=group["id"])
     _share_to(client, api, admin, owner_h, in_team, target="team")
 
-    everything = _page(client, api, owner_h, state="active", library="all")
+    everything = _page(
+        client, api, owner_h, state="active", library="all", includeFacets="true"
+    )
     all_ids = _ids(everything)
     assert {own, in_group, in_team} <= set(all_ids)
     assert foreign not in all_ids

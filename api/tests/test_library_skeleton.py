@@ -103,7 +103,10 @@ def test_library_list_returns_the_contract_shape(client: TestClient, api: str) -
     这里守的是**形状**：分面字段一个不能少（前端侧栏角标直接读它），
     而不是「库一定是空的」。
     """
-    response = client.get(f"{api}/library/assets", params={"keyword": "__no_such_asset__"})
+    response = client.get(
+        f"{api}/library/assets",
+        params={"keyword": "__no_such_asset__", "includeFacets": "true"},
+    )
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["items"] == []
@@ -190,3 +193,18 @@ def test_error_codes_encode_their_http_status() -> None:
         assert issubclass(cls, AppError)
         assert cls.code // 100 == cls.http_status, f"{cls.__name__} 的编码与状态码不符"
         assert cls.code % 100 // 10 == 8, f"{cls.__name__} 不在 slot 8"
+
+
+def test_list_omits_facets_unless_requested(client: TestClient, api: str) -> None:
+    """角标是 6 条 COUNT：翻页/改关键词不该每次都重算，默认返回空壳。"""
+    data = client.get(
+        f"{api}/library/assets", params={"keyword": "__no_such_asset__"}
+    ).json()["data"]
+    assert set(data["facets"]) == {"all", "personal", "group", "team", "drafts", "trash"}
+    assert all(value == 0 for value in data["facets"].values())
+
+    explicit = client.get(
+        f"{api}/library/assets",
+        params={"keyword": "__no_such_asset__", "includeFacets": "true"},
+    ).json()["data"]
+    assert set(explicit["facets"]) == set(data["facets"])

@@ -2734,6 +2734,18 @@
             }
           },
           {
+            "name": "includeFacets",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "是否在列表响应里附带分面统计（默认否，侧栏用 /library/facets）",
+              "default": false,
+              "title": "Includefacets"
+            },
+            "description": "是否在列表响应里附带分面统计（默认否，侧栏用 /library/facets）"
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,

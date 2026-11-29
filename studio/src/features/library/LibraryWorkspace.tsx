@@ -24,6 +24,7 @@ import {
   useCreateDownload,
   useDeleteAsset,
   useDraftDecision,
+  useLibraryFacets,
   useLibraryList,
   useLibraryTags,
   useMyGroups,
@@ -147,6 +148,7 @@ export function LibraryWorkspace() {
     page,
     pageSize: PAGE_SIZE,
   });
+  const facets = useLibraryFacets();
   const patch = usePatchAsset();
   const groups = useMyGroups();
   const pending = useShareRequests('pending');
@@ -679,7 +681,7 @@ export function LibraryWorkspace() {
       <div className="mt-4 space-y-3">
         <LibraryToolbar
           view={view}
-          facets={list.data?.facets}
+          facets={facets.data}
           kind={kind}
           keyword={keyword}
           sort={sort}

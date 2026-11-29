@@ -623,3 +623,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 模板库前端 L3：**done**。引用形状与 `isOptionalSlot` 收口到 `specDraft`，`slotIndexRefs` 只做委托。
 - 模板库前端 L6：**done**。aside 主按钮只在桌面渲染，窄屏仅固定底栏，消除双主 CTA。
+
+### 8.70 第六十六批 Low 状态（2026-11-29）
+
+- 素材库 L3：**done**（角标部分）。列表默认不算分面，侧栏走独立 `/library/facets`；`includeFacets=true` 保留旧行为。

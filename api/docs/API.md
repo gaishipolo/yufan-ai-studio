@@ -1771,6 +1771,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `sort` | query | `AssetSort` | 否 |  |
 | `origin` | query | `LibraryAssetOrigin[] | null` | 否 |  |
 | `purpose` | query | `string | null` | 否 |  |
+| `includeFacets` | query | `boolean` | 否 | 是否在列表响应里附带分面统计（默认否，侧栏用 /library/facets） |
 | `page` | query | `number` | 否 | 页码，从 1 开始 |
 | `pageSize` | query | `number` | 否 | 每页条数 |
 

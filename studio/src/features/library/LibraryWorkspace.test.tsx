@@ -20,6 +20,7 @@ vi.mock('@/entities/library/api/library.api', () => ({
 
 vi.mock('@/entities/library/api/library.queries', () => ({
   useLibraryList: listMock,
+  useLibraryFacets: () => ({ data: undefined, isPending: false }),
   useLibraryTags: () => ({ data: [], isPending: false }),
   useBulkAction: () => ({ mutate: bulkMock, isPending: false }),
   useCreateDownload: () => ({ mutate: createDownloadMock, isPending: false }),

@@ -54,7 +54,8 @@ def test_upload_image_and_read_it_back(client: TestClient, api: str) -> None:
 
     listed = client.get(f"{api}/library/assets").json()["data"]
     assert any(item["id"] == asset["id"] for item in listed["items"])
-    assert listed["facets"]["personal"] >= 1
+    facets = client.get(f"{api}/library/facets").json()["data"]
+    assert facets["personal"] >= 1
 
     detail = client.get(f"{api}/library/assets/{asset['id']}").json()["data"]
     assert detail["generation"] is None

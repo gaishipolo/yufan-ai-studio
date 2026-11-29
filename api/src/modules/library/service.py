@@ -266,6 +266,7 @@ class LibraryService:
         include_pack_members: bool = False,
         purpose: str | None = None,
         exclude_purposes: Sequence[str] = (access.PURPOSE_CASE,),
+        include_facets: bool = False,
     ) -> LibraryAssetPage:
         """列表 + 分面。
 
@@ -377,7 +378,11 @@ class LibraryService:
             total=int(total or 0),
             page=params.page,
             page_size=params.page_size,
-            facets=await self._facets(actor, groups),
+            # 角标是 6 条 COUNT（含相关子查询），不该每翻一页都重算；
+            # 侧栏走独立的 `/library/facets`，这里默认返回空壳。
+            facets=(
+                await self._facets(actor, groups) if include_facets else LibraryFacets()
+            ),
         )
 
     async def facets(self, actor: CurrentUser) -> LibraryFacets:
