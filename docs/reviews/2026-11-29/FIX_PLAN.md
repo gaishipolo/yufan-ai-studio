@@ -734,3 +734,14 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.96 第九十二批修正（2026-11-30）
 
 - 模板封装 L5：写路径改在 `save`/`validate` 入口 400 拒绝 `randomPrompt`；读取保留老值，修复老草稿列表 500。
+
+## 11. 架构候选收尾（2026-11-30）
+
+- B1 / B2 / F3：前序批次已完成。
+- F1：`fillPlan.ts` 收口模板库填写计划；15 条计划单测。
+- F2：`draftOps.ts` 收口六类草稿结构操作；10 条操作单测。
+- B3：`rules.py` 成为引用形状与判据唯一 owner；跨端字母表守卫。
+- B4：链语法/编码下沉 `source.py`，`/models` 走 client adapter；store 私有名转公开。
+- F4：`promptCoordinates.ts` 收口 DOM ↔ 值坐标换算；8 条坐标单测。
+- 验证：后端 **2556 passed / 15 skipped**；`ruff check src tests migrations` 通过；`mypy --platform win32 src` 324 文件通过；前端 `npm run verify` **1524 passed**（typecheck / lint / 视觉令牌 / build 全绿）。
+- 未 push（用户未要求）。
