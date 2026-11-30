@@ -11,6 +11,7 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
 import { Button, Modal } from '@/shared/ui';
+import { defaultConfig } from '../model/defaults';
 import { SegmentEditor } from './SegmentEditor';
 
 interface FrameworkDrawerProps {
@@ -21,28 +22,6 @@ interface FrameworkDrawerProps {
   onClose: () => void;
 }
 
-function defaultConfig(categories: MixcutCategoryOut[]): MixcutFrameworkConfig {
-  return {
-    schemaVersion: 1,
-    segments: [
-      {
-        key: 's_1',
-        categoryId: categories[0]?.id ?? '',
-        mode: 'auto',
-        tagIds: [],
-        assetIds: [],
-      },
-      {
-        key: 's_2',
-        categoryId: categories[categories.length - 1]?.id ?? '',
-        mode: 'auto',
-        tagIds: [],
-        assetIds: [],
-      },
-    ],
-    limits: { assetMaxUsesPerOrder: 1 },
-  };
-}
 
 export function FrameworkDrawer({
   open,

@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from core.schema import CamelModel, UtcDateTime
+from modules.mixcut.frameworks import MixcutFrameworkConfig
 
 
 class MixcutStatusOut(CamelModel):
@@ -95,7 +96,8 @@ class MixcutShortageOut(CamelModel):
 
 
 class MixcutEstimateIn(CamelModel):
-    framework_id: str
+    framework_id: str | None = None
+    config: MixcutFrameworkConfig | None = None
     cut_count: int = Field(default=1, ge=1, le=50)
     scope_asset_ids: list[str] = Field(default_factory=list, max_length=500)
     preview_seed: str | None = None
@@ -109,7 +111,8 @@ class MixcutEstimateOut(CamelModel):
 
 class MixcutOrderIn(CamelModel):
     title: str | None = Field(default=None, max_length=120)
-    framework_id: str
+    framework_id: str | None = None
+    config: MixcutFrameworkConfig | None = None
     cut_count: int = Field(default=1, ge=1, le=50)
     scope_asset_ids: list[str] = Field(default_factory=list, max_length=500)
     preview_seed: str | None = None

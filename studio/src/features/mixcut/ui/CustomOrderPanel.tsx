@@ -1,0 +1,137 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { MixcutCategoryOut, MixcutFrameworkConfig, MixcutTagOut } from '@/shared/api/schema';
+import {
+  useCreateMixcutOrder,
+  useEstimateMixcutOrder,
+  useSaveMixcutFramework,
+} from '@/entities/mixcut/api/mixcut.queries';
+import { toast } from '@/shared/lib/toast';
+import { Button, Modal } from '@/shared/ui';
+import { defaultConfig } from '../model/defaults';
+import { SegmentEditor } from './SegmentEditor';
+
+export function CustomOrderPanel({
+  categories,
+  tags,
+}: {
+  categories: MixcutCategoryOut[];
+  tags: MixcutTagOut[];
+}) {
+  const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultConfig(categories));
+  const [cutCount, setCutCount] = useState(1);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [frameworkName, setFrameworkName] = useState('');
+  const estimate = useEstimateMixcutOrder();
+  const create = useCreateMixcutOrder();
+  const saveFramework = useSaveMixcutFramework();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    estimate.mutate({ config, cutCount, scopeAssetIds: [] });
+    // 配置/条数变化时重新预估；mutation 对象不能进依赖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, cutCount]);
+
+  const maxCuts = estimate.data?.maxCuts ?? 0;
+  const canSubmit = !!estimate.data && maxCuts >= cutCount;
+
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="rounded-panel border border-line bg-panel p-3">
+        <SegmentEditor config={config} categories={categories} tags={tags} onChange={setConfig} />
+      </div>
+
+      <aside className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-3">
+        <label className="flex flex-col gap-1 text-xs text-ink-soft">
+          出几条
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={cutCount}
+            onChange={(event) => setCutCount(Math.max(1, Number(event.target.value) || 1))}
+            className="h-8 w-24 rounded-md border border-line bg-panel px-2 text-xs outline-none"
+          />
+        </label>
+        <div className="rounded-md border border-line-soft bg-panel-soft p-2 text-xs">
+          {estimate.isPending ? (
+            <span className="text-ink-mute">预估中…</span>
+          ) : estimate.isError ? (
+            <span className="text-danger">预估失败，请调整配置</span>
+          ) : (
+            <span>
+              预计可出 <b className="text-ink">{maxCuts}</b> 条
+            </span>
+          )}
+        </div>
+        <Button
+          size="sm"
+          variant="primary"
+          loading={create.isPending}
+          disabled={!canSubmit}
+          onClick={() => {
+            if (!estimate.data) return;
+            create.mutate(
+              {
+                config,
+                cutCount,
+                scopeAssetIds: [],
+                previewSeed: estimate.data.previewSeed,
+              },
+              {
+                onSuccess: () => {
+                  toast('自定义工单已创建');
+                  navigate('/mixcut/tasks');
+                },
+                onError: (error) =>
+                  toast(error instanceof Error ? error.message : '创建失败'),
+              },
+            );
+          }}
+        >
+          创建工单
+        </Button>
+        <Button size="sm" onClick={() => setSaveOpen(true)}>
+          保存为框架
+        </Button>
+      </aside>
+
+      <Modal open={saveOpen} onClose={() => setSaveOpen(false)} title="保存为框架" width={420}>
+        <div className="flex flex-col gap-3">
+          <input
+            value={frameworkName}
+            maxLength={80}
+            placeholder="框架名称"
+            onChange={(event) => setFrameworkName(event.target.value)}
+            className="h-8 rounded-md border border-line bg-panel px-2 text-xs outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setSaveOpen(false)}>取消</Button>
+            <Button
+              variant="primary"
+              loading={saveFramework.create.isPending}
+              disabled={!frameworkName.trim()}
+              onClick={() =>
+                saveFramework.create.mutate(
+                  { name: frameworkName.trim(), config },
+                  {
+                    onSuccess: () => {
+                      toast('框架已保存');
+                      setSaveOpen(false);
+                      setFrameworkName('');
+                    },
+                    onError: (error) =>
+                      toast(error instanceof Error ? error.message : '保存失败'),
+                  },
+                )
+              }
+            >
+              保存
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

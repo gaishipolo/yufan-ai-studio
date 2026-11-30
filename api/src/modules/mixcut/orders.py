@@ -25,6 +25,7 @@ from modules.mixcut.errors import (
     MixcutFrameworkForbidden,
     MixcutFrameworkNotFound,
     MixcutInsufficientAssets,
+    MixcutInvalidFramework,
     MixcutOrderForbidden,
     MixcutOrderNotFound,
     MixcutOrderState,
@@ -79,13 +80,14 @@ class MixcutOrderService:
         self,
         actor: CurrentUser,
         *,
-        framework_id: str,
+        framework_id: str | None,
+        config: MixcutFrameworkConfig | None,
         cut_count: int,
         scope_asset_ids: Sequence[str],
         preview_seed: str | None,
     ) -> MixcutEstimateOut:
-        framework = await self._load_framework(framework_id, actor)
-        config = MixcutFrameworkConfig.model_validate(framework.config)
+        resolved, _framework = await self._resolve_config(actor, framework_id, config)
+        config = resolved
         candidates = await self._candidates(scope_asset_ids)
         by_segment = self._segment_candidates(config, candidates)
         seed = preview_seed or uuid.uuid4().hex[:12]
@@ -105,14 +107,15 @@ class MixcutOrderService:
         actor: CurrentUser,
         *,
         title: str | None,
-        framework_id: str,
+        framework_id: str | None,
+        config: MixcutFrameworkConfig | None,
         cut_count: int,
         scope_asset_ids: Sequence[str],
         preview_seed: str | None,
         reviewer_id: str | None,
     ) -> MixcutOrderOut:
-        framework = await self._load_framework(framework_id, actor)
-        config = MixcutFrameworkConfig.model_validate(framework.config)
+        resolved, framework = await self._resolve_config(actor, framework_id, config)
+        config = resolved
         candidates = await self._candidates(scope_asset_ids)
         by_segment = self._segment_candidates(config, candidates)
         seed = preview_seed or uuid.uuid4().hex[:12]
@@ -140,10 +143,11 @@ class MixcutOrderService:
             else {"mode": "all"}
         )
         order = MixcutOrder(
-            title=(title or "").strip() or framework.name,
+            title=(title or "").strip()
+            or (framework.name if framework is not None else "自定义工单"),
             owner_id=actor.id,
             reviewer_id=reviewer_id or actor.id,
-            framework_id=framework.id,
+            framework_id=framework.id if framework is not None else "",
             config=config.model_dump(by_alias=False),
             scope=scope,
             cut_count=cut_count,
@@ -267,6 +271,34 @@ class MixcutOrderService:
         self.session.add(render)
         await self.session.commit()
         await self._enqueue(render.id)
+        return await self.get(actor, order.id)
+
+    async def cancel(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:
+        order = await self.session.get(MixcutOrder, order_id)
+        if order is None:
+            raise MixcutOrderNotFound()
+        if order.owner_id != actor.id and not actor.has("mixcut:order:read:any"):
+            raise MixcutOrderForbidden()
+        if order.status not in {"draft", "rendering"}:
+            raise MixcutOrderState(details={"reason": "只有草稿或生成中的工单可以取消"})
+        for render in (
+            await self.session.scalars(
+                select(MixcutRender).where(MixcutRender.order_id == order.id)
+            )
+        ).all():
+            if render.temp_key:
+                await get_storage().delete(render.temp_key)
+                render.temp_key = ""
+            if render.status in {"queued", "rendering"}:
+                render.status = "discarded"
+        for cut in (
+            await self.session.scalars(select(MixcutCut).where(MixcutCut.order_id == order.id))
+        ).all():
+            if cut.status in {"queued", "rendering", "pending_review"}:
+                cut.status = "discarded"
+        order.status = "discarded"
+        order.error = "工单已取消"
+        await self.session.commit()
         return await self.get(actor, order.id)
 
     async def video_key(self, actor: CurrentUser, render_id: str) -> str:
@@ -554,6 +586,19 @@ class MixcutOrderService:
             ),
             error=render.error,
         )
+
+    async def _resolve_config(
+        self,
+        actor: CurrentUser,
+        framework_id: str | None,
+        config: MixcutFrameworkConfig | None,
+    ) -> tuple[MixcutFrameworkConfig, MixcutFramework | None]:
+        if config is not None:
+            return config, None
+        if not framework_id:
+            raise MixcutInvalidFramework(details={"reason": "缺少框架或自定义配置"})
+        framework = await self._load_framework(framework_id, actor)
+        return MixcutFrameworkConfig.model_validate(framework.config), framework
 
     async def _load_framework(self, framework_id: str, actor: CurrentUser) -> MixcutFramework:
         framework = await self.session.get(MixcutFramework, framework_id)

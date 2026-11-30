@@ -250,3 +250,14 @@ export function useApproveAllMixcutCuts() {
     },
   });
 }
+
+
+export function useCancelMixcutOrder() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => mixcutApi.cancelOrder(id),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+    },
+  });
+}

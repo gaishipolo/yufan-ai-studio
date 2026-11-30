@@ -289,6 +289,53 @@
         }
       }
     },
+    "/api/v1/mixcut/orders/{order_id}/cancel": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "取消工单",
+        "operationId": "cancel_order_api_v1_mixcut_orders__order_id__cancel_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutOrderOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/renders/{render_id}/video": {
       "get": {
         "tags": [
@@ -17262,8 +17309,25 @@
       "MixcutEstimateIn": {
         "properties": {
           "frameworkId": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Frameworkid"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutFrameworkConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cutCount": {
             "type": "integer",
@@ -17293,9 +17357,6 @@
           }
         },
         "type": "object",
-        "required": [
-          "frameworkId"
-        ],
         "title": "MixcutEstimateIn"
       },
       "MixcutEstimateOut": {
@@ -17469,8 +17530,25 @@
             "title": "Title"
           },
           "frameworkId": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Frameworkid"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutFrameworkConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cutCount": {
             "type": "integer",
@@ -17511,9 +17589,6 @@
           }
         },
         "type": "object",
-        "required": [
-          "frameworkId"
-        ],
         "title": "MixcutOrderIn"
       },
       "MixcutOrderOut": {

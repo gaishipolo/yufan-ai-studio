@@ -3,6 +3,7 @@ import { Clapperboard, Plus, Settings2 } from 'lucide-react';
 import type { MixcutFrameworkOut } from '@/shared/api/schema';
 import { useMixcutFrameworks, useMixcutTaxonomy } from '@/entities/mixcut/api/mixcut.queries';
 import { CreateOrderModal } from '@/features/mixcut/ui/CreateOrderModal';
+import { CustomOrderPanel } from '@/features/mixcut/ui/CustomOrderPanel';
 import { FrameworkDrawer } from '@/features/mixcut/ui/FrameworkDrawer';
 import { Button, Chip, EmptyState, PageHeader, Tabs } from '@/shared/ui';
 
@@ -59,11 +60,7 @@ export default function MixcutCreateOrderPage() {
       />
 
       {mode === 'custom' ? (
-        <EmptyState
-          icon={<Clapperboard size={28} />}
-          title="自定义工单在下一步接入"
-          description="现在可以先建框架；自定义段、手动选材和保存为框架会在后续工单里接上。"
-        />
+        <CustomOrderPanel categories={categories} tags={tags} />
       ) : items.length === 0 ? (
         <EmptyState
           icon={<Clapperboard size={28} />}

@@ -1155,7 +1155,8 @@ export interface MixcutCutOut {
 
 /** MixcutEstimateIn */
 export interface MixcutEstimateIn {
-  frameworkId: string;
+  frameworkId?: string | null;
+  config?: MixcutFrameworkConfig | null;
   cutCount?: number;
   scopeAssetIds?: string[];
   previewSeed?: string | null;
@@ -1206,7 +1207,8 @@ export interface MixcutFrameworkPatchIn {
 /** MixcutOrderIn */
 export interface MixcutOrderIn {
   title?: string | null;
-  frameworkId: string;
+  frameworkId?: string | null;
+  config?: MixcutFrameworkConfig | null;
   cutCount?: number;
   scopeAssetIds?: string[];
   previewSeed?: string | null;
@@ -2970,6 +2972,8 @@ export interface EndpointData {
   "POST /api/v1/mixcut/orders/estimate": MixcutEstimateOut;
   /** 混剪工单详情 */
   "GET /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
+  /** 取消工单 */
+  "POST /api/v1/mixcut/orders/{order_id}/cancel": MixcutOrderOut;
   /** 批量通过 */
   "POST /api/v1/mixcut/orders/{order_id}/review/approve-all": MixcutReviewBatchOut;
   /** 提交工单开始渲染 */

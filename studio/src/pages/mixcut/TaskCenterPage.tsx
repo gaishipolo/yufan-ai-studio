@@ -3,6 +3,7 @@ import { ListChecks } from 'lucide-react';
 import type { MixcutRenderOut } from '@/shared/api/schema';
 import {
   useMixcutOrders,
+  useCancelMixcutOrder,
   useMixcutRenderVideo,
   useRetryMixcutCut,
   useSubmitMixcutOrder,
@@ -38,6 +39,7 @@ export default function MixcutTaskCenterPage() {
   const orders = useMixcutOrders();
   const submit = useSubmitMixcutOrder();
   const retry = useRetryMixcutCut();
+  const cancel = useCancelMixcutOrder();
   const navigate = useNavigate();
   const items = orders.data ?? [];
 
@@ -74,6 +76,38 @@ export default function MixcutTaskCenterPage() {
                   <Chip tone={order.status === 'failed' ? 'danger' : 'primary'}>
                     {STATUS_LABEL[order.status] ?? order.status}
                   </Chip>
+                  {order.status === 'draft' && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={cancel.isPending}
+                      onClick={() =>
+                        cancel.mutate(order.id, {
+                          onSuccess: () => toast('工单已取消'),
+                          onError: (error) =>
+                            toast(error instanceof Error ? error.message : '取消失败'),
+                        })
+                      }
+                    >
+                      取消
+                    </Button>
+                  )}
+                  {order.status === 'rendering' && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={cancel.isPending}
+                      onClick={() =>
+                        cancel.mutate(order.id, {
+                          onSuccess: () => toast('工单已取消'),
+                          onError: (error) =>
+                            toast(error instanceof Error ? error.message : '取消失败'),
+                        })
+                      }
+                    >
+                      取消
+                    </Button>
+                  )}
                   {order.status === 'draft' && (
                     <Button
                       size="sm"

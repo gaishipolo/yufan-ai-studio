@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **193** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **194** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -308,7 +308,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 28 | 见下方 `4.8` |
+| 混剪 | 29 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1638,7 +1638,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（28 个）
+### 4.8 混剪（29 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1662,6 +1662,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/orders` | 创建混剪工单 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/estimate` | 预估能出几条 | 🔒 |
 | `GET` | `/api/v1/mixcut/orders/{order_id}` | 混剪工单详情 | 🔒 |
+| `POST` | `/api/v1/mixcut/orders/{order_id}/cancel` | 取消工单 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/review/approve-all` | 批量通过 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/submit` | 提交工单开始渲染 | 🔒 |
 | `GET` | `/api/v1/mixcut/renders/{render_id}/video` | 播放临时成片 | 🔒 |
@@ -2013,7 +2014,8 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `title` | `string \| null` | 否 |  |
-| `frameworkId` | `string` | 是 |  |
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
 | `cutCount` | `number` | 否 |  |
 | `scopeAssetIds` | `string[]` | 否 |  |
 | `previewSeed` | `string \| null` | 否 |  |
@@ -2041,7 +2043,8 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `frameworkId` | `string` | 是 |  |
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
 | `cutCount` | `number` | 否 |  |
 | `scopeAssetIds` | `string[]` | 否 |  |
 | `previewSeed` | `string \| null` | 否 |  |
@@ -2057,6 +2060,28 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 #### `GET /api/v1/mixcut/orders/{order_id}`
 
 **混剪工单详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+#### `POST /api/v1/mixcut/orders/{order_id}/cancel`
+
+**取消工单**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -6159,7 +6184,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `frameworkId` | `string` | 是 |  |
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
 | `cutCount` | `number` | 否 |  |
 | `scopeAssetIds` | `string[]` | 否 |  |
 | `previewSeed` | `string \| null` | 否 |  |
@@ -6217,7 +6243,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `title` | `string \| null` | 否 |  |
-| `frameworkId` | `string` | 是 |  |
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
 | `cutCount` | `number` | 否 |  |
 | `scopeAssetIds` | `string[]` | 否 |  |
 | `previewSeed` | `string \| null` | 否 |  |

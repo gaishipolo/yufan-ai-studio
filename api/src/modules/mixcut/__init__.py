@@ -6,11 +6,26 @@
 from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec
+from core.ports.library_references import (
+    LibraryReferenceSource,
+    bind_library_reference_sources,
+)
+from modules.mixcut.references import CutAssetReferences
 from modules.mixcut.router import router
 from modules.mixcut.service import bootstrap, seed_defaults
 
 # 副作用导入：注册 mixcut.render handler；漏了会启动期核对失败。
 from modules.mixcut import worker  # noqa: E402,F401  isort: skip
+
+LIBRARY_REFERENCE_SOURCES = (
+    LibraryReferenceSource(
+        name="mixcut_cut_assets",
+        checker=CutAssetReferences(),
+        location="modules/mixcut/models.py:MixcutCutAsset",
+        description="未终态混剪工单正在使用的素材",
+    ),
+)
+bind_library_reference_sources("mixcut", LIBRARY_REFERENCE_SOURCES)
 
 module = ModuleSpec(
     name="mixcut",
@@ -100,6 +115,7 @@ module = ModuleSpec(
     bootstrap=bootstrap,
     seed=seed_defaults,
     jobs=("mixcut.render",),
+    library_reference_sources=LIBRARY_REFERENCE_SOURCES,
     pages=(
         PageSpec(
             code="page:mixcut-assets",

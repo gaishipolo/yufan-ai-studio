@@ -69,6 +69,7 @@ async def estimate_order(
         await service.estimate(
             actor,
             framework_id=payload.framework_id,
+            config=payload.config,
             cut_count=payload.cut_count,
             scope_asset_ids=payload.scope_asset_ids,
             preview_seed=payload.preview_seed,
@@ -87,6 +88,7 @@ async def create_order(
             actor,
             title=payload.title,
             framework_id=payload.framework_id,
+            config=payload.config,
             cut_count=payload.cut_count,
             scope_asset_ids=payload.scope_asset_ids,
             preview_seed=payload.preview_seed,
@@ -128,6 +130,15 @@ async def retry_cut(
     actor: MixcutOrderUpdateDep,
 ) -> ApiResponse[MixcutOrderOut]:
     return ApiResponse.ok(await service.retry_cut(actor, cut_id))
+
+
+@router.post("/orders/{order_id}/cancel", summary="取消工单")
+async def cancel_order(
+    order_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderUpdateDep,
+) -> ApiResponse[MixcutOrderOut]:
+    return ApiResponse.ok(await service.cancel(actor, order_id))
 
 
 @router.get("/renders/{render_id}/video", summary="播放临时成片")

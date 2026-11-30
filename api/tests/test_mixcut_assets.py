@@ -297,3 +297,19 @@ def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> N
     )
     assert shortage.status_code == 409, shortage.text
     assert shortage.json()["details"]["maxCuts"] == 1
+
+
+def test_mixcut_permissions_gate_actions(client: TestClient) -> None:
+    from library_support import make_user
+
+    admin = admin_headers(client)
+    _, user_headers = make_user(client, admin, ["mixcut:asset:read"])
+
+    assert client.get(f"{API}/mixcut/taxonomy", headers=user_headers).status_code == 200
+    forbidden = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": ["nope"], "categoryId": "cat_front"},
+        headers=user_headers,
+    )
+    assert forbidden.status_code == 403
+    assert client.get(f"{API}/mixcut/orders", headers=user_headers).status_code == 403
