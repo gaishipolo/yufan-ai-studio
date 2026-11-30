@@ -21,7 +21,7 @@ async function call<T>(
   method: string,
   url: string,
   options: { params?: Record<string, unknown>; data?: unknown } = {},
-): Promise<{ status: number; body: ApiResponse<T> }> {
+): Promise<{ status: number; body: ApiResponse<T> & { data: T } }> {
   const config = {
     url,
     method,
@@ -31,7 +31,7 @@ async function call<T>(
   } as unknown as InternalAxiosRequestConfig;
 
   const response = await mockAdapter(config);
-  return { status: response.status, body: response.data as ApiResponse<T> };
+  return { status: response.status, body: response.data as ApiResponse<T> & { data: T } };
 }
 
 async function failure(

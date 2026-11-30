@@ -7,7 +7,7 @@ import type { TokenResult } from '@/entities/session/model/types';
 
 interface MockResult<T> {
   status: number;
-  body: ApiResponse<T>;
+  body: ApiResponse<T> & { data: T };
 }
 
 /** 直接喂 axios 配置给 adapter；带 token 的用例靠 Authorization 头区分身份 */
@@ -29,12 +29,12 @@ async function call<T>(
 
   try {
     const response = await mockAdapter(config);
-    return { status: response.status, body: response.data as ApiResponse<T> };
+    return { status: response.status, body: response.data as ApiResponse<T> & { data: T } };
   } catch (error) {
     const axiosError = error as AxiosError<ApiResponse<T>>;
     return {
       status: axiosError.response?.status ?? 500,
-      body: axiosError.response?.data as ApiResponse<T>,
+      body: axiosError.response?.data as ApiResponse<T> & { data: T },
     };
   }
 }

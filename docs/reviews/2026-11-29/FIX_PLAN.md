@@ -723,3 +723,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 模板库 M5：**done**。模板标签栏补错误态，三处查询失败都不再伪装空库。
 - 模型驱动 L3：补记 libtv 台账已在 M2 落地。
 - 导出 L7、素材库 L1、图像 L1、模板规格前端 F3：状态改为定稿表述。
+
+### 8.93 第八十九批收尾（2026-11-30）
+
+- 共享 L5：**done**。手写封套同步为 `T | null`；`auth.unwrap` 显式拒绝成功但无数据；mock 类型同步。

@@ -64,6 +64,7 @@ export function toApiError(error: unknown): ApiError {
 function unwrap<T>(body: ApiResponse<T> | undefined): T {
   if (!body || typeof body !== 'object') return body as unknown as T;
   if (body.code !== API_CODE_OK) throw new ApiError(body.message || '请求失败', body.code);
+  if (body.data === null) throw new ApiError('响应缺少数据', body.code);
   return body.data;
 }
 

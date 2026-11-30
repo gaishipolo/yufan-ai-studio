@@ -2,7 +2,7 @@
 export interface ApiResponse<T> {
   code: number;
   message: string;
-  data: T;
+  data: T | null;
 }
 
 /** 分页响应 */

@@ -8,7 +8,7 @@ import type { TaskListResult, VideoTask } from '@/entities/task/model/types';
 
 interface MockResult<T> {
   status: number;
-  body: ApiResponse<T>;
+  body: ApiResponse<T> & { data: T };
 }
 
 /**
@@ -30,7 +30,7 @@ async function call<T>(
   } as unknown as InternalAxiosRequestConfig;
 
   const response = await mockAdapter(config);
-  return { status: response.status, body: response.data as ApiResponse<T> };
+  return { status: response.status, body: response.data as ApiResponse<T> & { data: T } };
 }
 
 const listTasks = (params: Record<string, unknown>) =>

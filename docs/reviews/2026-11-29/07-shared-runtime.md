@@ -90,7 +90,7 @@
 - 证据：`studio/src/shared/api/types.ts:2-6`（`data: T`）vs `api/src/core/response.py:23-28`（`data: T | None = None`）。`http.ts:145` 无条件 `response.data = body.data`，`api.get<T>` 直接把结果断言成 `T`（`http.ts:165-166`）。
 - 触发与后果：后端某接口返回 `data: null`（`ApiResponse.ok()` 的默认值）而前端把返回类型写成对象时，调用方在 `res.items` / `res.deleted` 上崩在渲染期而不是错误态。当前调用点大多显式写 `<null>`，属契约级的窄口。
 - 最小修复属主：`shared/api/types.ts`：`data: T` 改为 `data: T`（保持）但 `api.*` 增加 `data: T | null` 的重载，或让生成物如实导成 `| null`，由调用方决定非空断言位置。
-- **状态（2026-11-30）**：**定稿接受**。生成契约如实导出 `T | null`；手写封套与 `api.*` 解包保持 `T`，由调用方按接口语义处理空值（删除类接口本就返回 null，统一加运行时抛错会误伤）。
+- **状态（2026-11-30）**：已修复。生成契约与手写 `ApiResponse.data` 都是 `T | null`；`auth.unwrap` 对成功但空数据的响应显式报错，mock 契约测试用交集类型声明非空。
 
 ### L6 全局 mutation `onError` 用的是 `defaultOptions`，任何 hook 级 `onError` 都会静默顶掉它
 
