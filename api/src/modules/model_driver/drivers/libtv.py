@@ -42,7 +42,10 @@ from modules.model_driver.kit.submission_guard import guarded_submit
 from modules.model_driver.libtv import account as libtv_account
 from modules.model_driver.libtv import executor, process
 from modules.model_driver.libtv import worker as libtv_worker
-from modules.model_driver.libtv.executor import LibTvSettings  # noqa: F401  暴露给配置巡检
+from modules.model_driver.libtv.executor import (  # noqa: F401  暴露给配置巡检
+    LibTvSettings,
+    free_queue_enabled,
+)
 from modules.model_driver.libtv.models import (
     DEFAULT_LIBTV_MODEL_ID,
     LIBTV_PROFILES,
@@ -66,7 +69,7 @@ from modules.model_driver.spec import DriverMeta, JobSpec
 
 META = DriverMeta(
     label="LibTV",
-    description="Wan 3.0 / Seedance 2.x 视频生成与替换（归档输入 + 免费/积分队列）",
+    description="Wan 3.0 / Seedance 2.x 视频生成与替换（归档输入 + 队列调度）",
     version="1.1.0",
     author="",
 )
@@ -117,8 +120,25 @@ EXECUTOR_BLOCKED = frozenset(
     }
 )
 
+def _check_billing_mode(mode: str) -> None:
+    """免费队列下线后，任何非 `credits` 的提交都在花钱前拒绝。"""
+    if not free_queue_enabled() and mode != "credits":
+        raise BadRequest(
+            "LibTV 免费队列已下线，请改用积分队列（billingMode=credits）"
+        )
+
+
 def _param_schema(profile: LibTVModelProfile) -> dict[str, object]:
     """按模型能力声明参数 schema（前端据此动态渲染，不写死字段）。"""
+    free = free_queue_enabled()
+    billing_options = ["free", "credits"] if free else ["credits"]
+    billing_default = "free" if free else "credits"
+    billing_description = (
+        "免费队列（较慢，不扣积分）/ 积分加速（更快，消耗账号积分）。"
+        "积分加速要求账号当前有生效的 0 积分权益标签，否则不会提交"
+        if free
+        else "积分加速（免费队列已下线）；要求账号当前有生效的 0 积分权益标签，否则不会提交"
+    )
     return {
         # 键名与 `modules/task/params.py` 对齐：前端按 paramSchema 渲染，不加代码。
         "durationSec": {
@@ -151,14 +171,11 @@ def _param_schema(profile: LibTVModelProfile) -> dict[str, object]:
         # 标记后：封装页不许设它（设了就报错），模板库填表时渲染成选择控件。
         "billingMode": {
             "type": "enum",
-            "options": ["free", "credits"],
-            "default": "free",
+            "options": billing_options,
+            "default": billing_default,
             "label": "计费模式",
             "userSelectable": True,
-            "description": (
-                "免费队列（较慢，不扣积分）/ 积分加速（更快，消耗账号积分）。"
-                "积分加速要求账号当前有生效的 0 积分权益标签，否则不会提交"
-            ),
+            "description": billing_description,
         },
     }
 
@@ -340,6 +357,7 @@ class LibTVProvider:
         )
 
     async def _submit_untracked(self, request: GenerationRequest) -> str:
+        _check_billing_mode(str(request.params.get("billingMode") or ""))
         # 归档工作区 id 只能是字符串：模板库那条链把它放在 `archiveRunId`，
         # 通用链没有这个键（None → ""），于是用任务 id 当工作区 id。
         value = str(request.params.get("archiveRunId") or "")

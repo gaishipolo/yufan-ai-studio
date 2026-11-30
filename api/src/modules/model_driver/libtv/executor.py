@@ -85,6 +85,10 @@ class LibTvSettings(DriverSettings):
     # 从池子里挑意味着「谁在线谁接单」，而积分只在这个账号上有。
     credits_browser_url: str = ""
 
+    #: 免费队列开关。下线后：模型 schema 只留 `credits`，提交侧拒绝 `free`。
+    #: 改 `.env` 后提交校验热生效；模型 schema 在 import 时生成，需重启后端。
+    free_queue_enabled: bool = False
+
 
 # 配置热生效（D3）：mtime 指纹缓存替代原 `lru_cache`，改 `.env` 下次请求即生效。
 #
@@ -94,6 +98,11 @@ class LibTvSettings(DriverSettings):
 #: `NODE_BINARY` 也纳进快照：它是 node 的旧名（别名），改它要能立刻生效，
 #: 而它不带 `LIBTV_` 前缀，只按前缀扫环境变量会漏掉。
 get_libtv_settings = vendor_settings(LibTvSettings, env_prefix=("LIBTV", "NODE_BINARY"))
+
+
+def free_queue_enabled() -> bool:
+    """免费队列是否开放（运维开关 `LIBTV_FREE_QUEUE_ENABLED`，改 .env 即生效）。"""
+    return get_libtv_settings().free_queue_enabled
 
 
 def _normalize_url(value: str) -> str:

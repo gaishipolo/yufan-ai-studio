@@ -399,3 +399,32 @@ def test_materialize_rejects_an_overlong_video_reference(
 def test_png_bytes_helper_still_works() -> None:
     """守一下测试辅助：门禁不能把图片素材也一起拦了。"""
     assert png_bytes("red")[:4] == b"\x89PNG"
+
+
+def test_libtv_free_queue_can_be_disabled_by_ops(monkeypatch: pytest.MonkeyPatch) -> None:
+    """关掉免费队列后：schema 只剩 credits，提交侧在花钱前拒绝 free。"""
+    import modules.model_driver.drivers.libtv as libtv
+    from core.exceptions import BadRequest
+
+    monkeypatch.setattr(libtv, "free_queue_enabled", lambda: False)
+    profile = libtv.LIBTV_PROFILES[0]
+    field = libtv._param_schema(profile)["billingMode"]  # noqa: SLF001
+    assert field["options"] == ["credits"]
+    assert field["default"] == "credits"
+    assert "已下线" in field["description"]
+
+    with pytest.raises(BadRequest, match="免费队列已下线"):
+        libtv._check_billing_mode("free")  # noqa: SLF001
+    with pytest.raises(BadRequest, match="免费队列已下线"):
+        libtv._check_billing_mode("")  # noqa: SLF001 - 老档案缺键也不能默认落回免费
+    libtv._check_billing_mode("credits")  # noqa: SLF001 - 不抛
+
+
+def test_libtv_free_queue_env_defaults_to_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """生产默认关闭；显式 true 才打开（测试环境由 conftest 打开）。"""
+    from modules.model_driver.libtv.executor import LibTvSettings
+
+    monkeypatch.delenv("LIBTV_FREE_QUEUE_ENABLED", raising=False)
+    assert LibTvSettings().free_queue_enabled is False
+    monkeypatch.setenv("LIBTV_FREE_QUEUE_ENABLED", "true")
+    assert LibTvSettings().free_queue_enabled is True

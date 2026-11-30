@@ -44,6 +44,8 @@ os.environ.update(
         # 测试永远使用临时磁盘，不能读写开发环境 Z 盘的真实素材。
         "STORAGE_LOCAL_ROOT": str(_TMP_DB.parent / "storage"),
         "MEDIA_ARCHIVE_ROOT": str(_TMP_DB.parent),
+        # 既有用例覆盖免费/积分两条队列，测试环境显式打开；生产默认关闭。
+        "LIBTV_FREE_QUEUE_ENABLED": "true",
     }
 )
 
