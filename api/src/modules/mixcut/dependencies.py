@@ -25,7 +25,6 @@ MixcutFrameworkReadDep = Annotated[CurrentUser, Depends(require("mixcut:framewor
 MixcutFrameworkWriteDep = Annotated[CurrentUser, Depends(require("mixcut:framework:write"))]
 
 
-
 def get_mixcut_order_service(session: SessionDep) -> MixcutOrderService:
     return MixcutOrderService(session)
 
@@ -33,3 +32,4 @@ def get_mixcut_order_service(session: SessionDep) -> MixcutOrderService:
 MixcutOrderServiceDep = Annotated[MixcutOrderService, Depends(get_mixcut_order_service)]
 MixcutOrderCreateDep = Annotated[CurrentUser, Depends(require("mixcut:order:create"))]
 MixcutOrderReadDep = Annotated[CurrentUser, Depends(require("mixcut:order:read"))]
+MixcutOrderUpdateDep = Annotated[CurrentUser, Depends(require("mixcut:order:update"))]

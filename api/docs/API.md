@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **187** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **190** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -125,6 +125,7 @@ Authorization: Bearer <accessToken>
 | `mixcut:order:create` | 创建混剪工单 |  |
 | `mixcut:order:read` | 查看自己或被指派的混剪工单 |  |
 | `mixcut:order:read:any` | 查看所有混剪工单 |  |
+| `mixcut:order:update` | 提交、重试、取消自己的混剪工单 |  |
 | `mixcut:read` | 查看混剪 |  |
 | `mixcut:taxonomy:manage` | 管理剪辑素材的类别与标签 |  |
 
@@ -255,6 +256,7 @@ Authorization: Bearer <accessToken>
 | `40493` | 404 | mixcut | `MixcutAssetNotFound` | 剪辑素材不存在 |
 | `40494` | 404 | mixcut | `MixcutFrameworkNotFound` | 框架不存在或已删除 |
 | `40496` | 404 | mixcut | `MixcutOrderNotFound` | 混剪工单不存在 |
+| `40497` | 404 | mixcut | `MixcutRenderNotFound` | 渲染记录不存在 |
 | `40900` | 409 | 框架 | `Conflict` | 资源冲突 |
 | `40902` | 409 | 框架 | `InvalidState` | 当前状态不允许该操作 |
 | `40921` | 409 | identity | `UsernameTaken` | 用户名已被占用 |
@@ -279,6 +281,7 @@ Authorization: Bearer <accessToken>
 | `40993` | 409 | mixcut | `MixcutTaxonomyInUse` | 该类别或标签仍被使用，不能删除 |
 | `40994` | 409 | mixcut | `MixcutTaxonomyExists` | 同名类别或标签已存在 |
 | `40995` | 409 | mixcut | `MixcutInsufficientAssets` | 可用素材不够，请减少条数或补充素材 |
+| `40996` | 409 | mixcut | `MixcutOrderState` | 工单当前状态不允许这个操作 |
 | `41091` | 410 | export | `ExportGone` | 导出文件已过保留期被回收，请重新导出 |
 | `41381` | 413 | library | `LibraryFileTooLarge` | 文件不能超过 300MB |
 | `41382` | 413 | library | `DownloadTooLarge` | 单次打包超出上限 |
@@ -302,7 +305,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 22 | 见下方 `4.8` |
+| 混剪 | 25 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1632,7 +1635,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（22 个）
+### 4.8 混剪（25 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1645,6 +1648,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/categories` | 新增类别 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/categories/{category_id}` | 改类别 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/categories/{category_id}` | 删除类别 | 🔒 |
+| `POST` | `/api/v1/mixcut/cuts/{cut_id}/retry` | 重试失败的片子 | 🔒 |
 | `GET` | `/api/v1/mixcut/frameworks` | 我的框架 | 🔒 |
 | `POST` | `/api/v1/mixcut/frameworks` | 新建框架 | 🔒 |
 | `GET` | `/api/v1/mixcut/frameworks/{framework_id}` | 框架详情 | 🔒 |
@@ -1654,6 +1658,8 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/orders` | 创建混剪工单 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/estimate` | 预估能出几条 | 🔒 |
 | `GET` | `/api/v1/mixcut/orders/{order_id}` | 混剪工单详情 | 🔒 |
+| `POST` | `/api/v1/mixcut/orders/{order_id}/submit` | 提交工单开始渲染 | 🔒 |
+| `GET` | `/api/v1/mixcut/renders/{render_id}/video` | 播放临时成片 | 🔒 |
 | `POST` | `/api/v1/mixcut/tags` | 新增标签 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/tags/{tag_id}` | 改标签 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/tags/{tag_id}` | 删除标签 | 🔒 |
@@ -1829,6 +1835,28 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `category_id` | path | `string` | 是 |  |
 
 **响应** `ApiResponse<Record<string, boolean>>`（前端取 `res.data`）
+
+#### `POST /api/v1/mixcut/cuts/{cut_id}/retry`
+
+**重试失败的片子**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `cut_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
 
 #### `GET /api/v1/mixcut/frameworks`
 
@@ -2011,6 +2039,38 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `cutCount` | `number` | 是 |  |
 | `cuts` | `MixcutCutOut[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+
+#### `POST /api/v1/mixcut/orders/{order_id}/submit`
+
+**提交工单开始渲染**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+#### `GET /api/v1/mixcut/renders/{render_id}/video`
+
+**播放临时成片**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `render_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
 #### `POST /api/v1/mixcut/tags`
 
@@ -6025,6 +6085,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `index` | `number` | 是 |  |
 | `status` | `string` | 是 |  |
 | `picks` | `MixcutPickOut[]` | 否 |  |
+| `render` | `MixcutRenderOut \| null` | 否 |  |
 
 ### `MixcutEstimateIn`
 
@@ -6120,6 +6181,16 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `width` | `number \| null` | 否 |  |
 | `height` | `number \| null` | 否 |  |
 | `hasAudio` | `boolean` | 否 |  |
+
+### `MixcutRenderOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `progress` | `number` | 是 |  |
+| `videoUrl` | `string \| null` | 否 |  |
+| `error` | `string` | 否 |  |
 
 ### `MixcutSegment`
 

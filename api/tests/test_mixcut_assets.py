@@ -262,6 +262,14 @@ def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> N
     listed = client.get(f"{API}/mixcut/orders", headers=headers).json()["data"]
     assert any(item["id"] == order["id"] for item in listed)
 
+    submitted = client.post(f"{API}/mixcut/orders/{order['id']}/submit", headers=headers)
+    assert submitted.status_code == 200, submitted.text
+    submitted_order = submitted.json()["data"]
+    assert submitted_order["status"] == "rendering"
+    assert all(cut["render"]["status"] == "queued" for cut in submitted_order["cuts"])
+    render_id = submitted_order["cuts"][0]["render"]["id"]
+    assert client.get(f"{API}/mixcut/renders/{render_id}/video", headers=headers).status_code == 404
+
     tight = {
         "segments": [
             {"key": f"s{i}", "categoryId": "cat_front", "mode": "manual", "assetIds": [ids[i]]}

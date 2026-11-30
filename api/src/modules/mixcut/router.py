@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
+from fastapi.responses import StreamingResponse
 
 from api.deps import PageDep
 from core.response import ApiResponse, Page
+from infra import get_storage
 from modules.mixcut.dependencies import (
     MixcutAssetManageDep,
     MixcutAssetReadDep,
@@ -16,6 +18,7 @@ from modules.mixcut.dependencies import (
     MixcutOrderCreateDep,
     MixcutOrderReadDep,
     MixcutOrderServiceDep,
+    MixcutOrderUpdateDep,
     MixcutReadDep,
     MixcutServiceDep,
     MixcutTaxonomyManageDep,
@@ -104,6 +107,34 @@ async def get_order(
     actor: MixcutOrderReadDep,
 ) -> ApiResponse[MixcutOrderOut]:
     return ApiResponse.ok(await service.get(actor, order_id))
+
+
+@router.post("/orders/{order_id}/submit", summary="提交工单开始渲染")
+async def submit_order(
+    order_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderUpdateDep,
+) -> ApiResponse[MixcutOrderOut]:
+    return ApiResponse.ok(await service.submit(actor, order_id))
+
+
+@router.post("/cuts/{cut_id}/retry", summary="重试失败的片子")
+async def retry_cut(
+    cut_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderUpdateDep,
+) -> ApiResponse[MixcutOrderOut]:
+    return ApiResponse.ok(await service.retry_cut(actor, cut_id))
+
+
+@router.get("/renders/{render_id}/video", summary="播放临时成片")
+async def render_video(
+    render_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderReadDep,
+) -> StreamingResponse:
+    key = await service.video_key(actor, render_id)
+    return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")
 
 
 @router.get("/frameworks", summary="我的框架")

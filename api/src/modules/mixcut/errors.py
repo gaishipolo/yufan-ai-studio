@@ -83,3 +83,15 @@ class MixcutScopeInvalid(AppError):
     code = errors.code(400, 7)
     message = "素材范围里有不在剪辑库或已失效的素材"
     http_status = 400
+
+
+class MixcutOrderState(AppError):
+    code = errors.code(409, 6)
+    message = "工单当前状态不允许这个操作"
+    http_status = 409
+
+
+class MixcutRenderNotFound(AppError):
+    code = errors.code(404, 7)
+    message = "渲染记录不存在"
+    http_status = 404

@@ -9,6 +9,9 @@ from core.permissions import PermissionSpec
 from modules.mixcut.router import router
 from modules.mixcut.service import bootstrap, seed_defaults
 
+# 副作用导入：注册 mixcut.render handler；漏了会启动期核对失败。
+from modules.mixcut import worker  # noqa: E402,F401  isort: skip
+
 module = ModuleSpec(
     name="mixcut",
     router=router,
@@ -81,9 +84,16 @@ module = ModuleSpec(
             group="混剪",
             pages=("page:mixcut-tasks", "page:mixcut-review"),
         ),
+        PermissionSpec(
+            "mixcut:order:update",
+            "提交、重试、取消自己的混剪工单",
+            group="混剪",
+            pages=("page:mixcut-tasks",),
+        ),
     ),
     bootstrap=bootstrap,
     seed=seed_defaults,
+    jobs=("mixcut.render",),
     pages=(
         PageSpec(
             code="page:mixcut-assets",

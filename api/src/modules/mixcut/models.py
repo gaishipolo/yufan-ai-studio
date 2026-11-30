@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import JSON, Index, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Float, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.base import Base, TimestampMixin, UUIDMixin
@@ -90,6 +90,26 @@ class MixcutCutAsset(Base, UUIDMixin):
     cut_id: Mapped[str] = mapped_column(String(32), nullable=False)
     segment_key: Mapped[str] = mapped_column(String(40), nullable=False)
     asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class MixcutRender(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "mixcut_renders"
+    __table_args__ = (
+        UniqueConstraint("cut_id", "attempt", name="uq_mixcut_renders_cut_attempt"),
+        Index("ix_mixcut_renders_order", "order_id"),
+        Index("ix_mixcut_renders_status", "status"),
+    )
+
+    cut_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    order_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
+    progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    temp_key: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    duration: Mapped[float | None] = mapped_column(Float, nullable=True)
+    error_code: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    library_asset_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
 
 
 class MixcutAssetTag(Base, UUIDMixin):

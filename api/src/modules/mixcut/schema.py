@@ -127,11 +127,20 @@ class MixcutPickOut(CamelModel):
     has_audio: bool = False
 
 
+class MixcutRenderOut(CamelModel):
+    id: str
+    status: str
+    progress: int
+    video_url: str | None = None
+    error: str = ""
+
+
 class MixcutCutOut(CamelModel):
     id: str
     index: int
     status: str
     picks: list[MixcutPickOut] = Field(default_factory=list)
+    render: MixcutRenderOut | None = None
 
 
 class MixcutOrderOut(CamelModel):

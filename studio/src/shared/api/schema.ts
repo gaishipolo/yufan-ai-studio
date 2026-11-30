@@ -1150,6 +1150,7 @@ export interface MixcutCutOut {
   index: number;
   status: string;
   picks?: MixcutPickOut[];
+  render?: MixcutRenderOut | null;
 }
 
 /** MixcutEstimateIn */
@@ -1235,6 +1236,15 @@ export interface MixcutPickOut {
   width?: number | null;
   height?: number | null;
   hasAudio?: boolean;
+}
+
+/** MixcutRenderOut */
+export interface MixcutRenderOut {
+  id: string;
+  status: string;
+  progress: number;
+  videoUrl?: string | null;
+  error?: string;
 }
 
 /** MixcutSegment */
@@ -2919,6 +2929,8 @@ export interface EndpointData {
   "DELETE /api/v1/mixcut/categories/{category_id}": Record<string, boolean>;
   /** 改类别 */
   "PATCH /api/v1/mixcut/categories/{category_id}": MixcutCategoryOut;
+  /** 重试失败的片子 */
+  "POST /api/v1/mixcut/cuts/{cut_id}/retry": MixcutOrderOut;
   /** 我的框架 */
   "GET /api/v1/mixcut/frameworks": MixcutFrameworkOut[];
   /** 新建框架 */
@@ -2937,6 +2949,10 @@ export interface EndpointData {
   "POST /api/v1/mixcut/orders/estimate": MixcutEstimateOut;
   /** 混剪工单详情 */
   "GET /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
+  /** 提交工单开始渲染 */
+  "POST /api/v1/mixcut/orders/{order_id}/submit": MixcutOrderOut;
+  /** 播放临时成片 */
+  "GET /api/v1/mixcut/renders/{render_id}/video": unknown;
   /** 新增标签 */
   "POST /api/v1/mixcut/tags": MixcutTagOut;
   /** 删除标签 */

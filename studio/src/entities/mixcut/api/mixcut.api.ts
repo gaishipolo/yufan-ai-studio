@@ -67,4 +67,6 @@ export const mixcutApi = {
     api.post<MixcutEstimateOut>('/mixcut/orders/estimate', body),
   createOrder: (body: MixcutOrderIn) => api.post<MixcutOrderOut>('/mixcut/orders', body),
   listOrders: () => api.get<MixcutOrderOut[]>('/mixcut/orders'),
+  submitOrder: (id: string) => api.post<MixcutOrderOut>(`/mixcut/orders/${id}/submit`),
+  retryCut: (id: string) => api.post<MixcutOrderOut>(`/mixcut/cuts/${id}/retry`),
 };

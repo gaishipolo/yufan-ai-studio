@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { http } from '@/shared/api/http';
 import type {
   MixcutAssetPatchIn,
   MixcutAssetsIn,
@@ -170,4 +172,51 @@ export function useCreateMixcutOrder() {
       void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
     },
   });
+}
+
+
+export function useSubmitMixcutOrder() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => mixcutApi.submitOrder(id),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+    },
+  });
+}
+
+export function useRetryMixcutCut() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => mixcutApi.retryCut(id),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+    },
+  });
+}
+
+
+export function useMixcutRenderVideo(renderId: string | null) {
+  const query = useQuery({
+    queryKey: [...mixcutKeys.all, 'render-video', renderId],
+    enabled: !!renderId,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const response = await http.get<Blob>(`/mixcut/renders/${renderId}/video`, {
+        responseType: 'blob',
+      });
+      return response.data;
+    },
+  });
+  const [url, setUrl] = useState<string | undefined>();
+  useEffect(() => {
+    if (!(query.data instanceof Blob)) {
+      setUrl(undefined);
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(query.data);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [query.data]);
+  return { url, ...query };
 }
