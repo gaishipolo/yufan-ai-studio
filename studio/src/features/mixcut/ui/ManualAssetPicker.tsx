@@ -30,7 +30,7 @@ export function ManualAssetPicker({
 
   return (
     <Modal open={open} onClose={onClose} title="选择固定素材" width={760}>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 p-4.5">
         <p className="text-meta text-ink-mute">
           只显示这个类别下有效的剪辑素材；出多条时会在选中的素材里随机。
         </p>

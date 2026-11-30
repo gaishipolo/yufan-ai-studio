@@ -128,7 +128,7 @@ export function TaxonomyManagerModal({
 
   return (
     <Modal open={open} onClose={onClose} title="管理类别与标签" width={720}>
-      <div className="flex gap-6">
+      <div className="flex gap-6 p-4.5">
         <TaxonomySection
           title="类别"
           items={categories}

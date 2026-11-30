@@ -39,9 +39,11 @@ def upgrade() -> None:
     )
     op.create_index("ix_mixcut_renders_order", "mixcut_renders", ["order_id"])
     op.create_index("ix_mixcut_renders_status", "mixcut_renders", ["status"])
+    op.create_index("ix_mixcut_renders_created_at", "mixcut_renders", ["created_at"])
 
 
 def downgrade() -> None:
+    op.drop_index("ix_mixcut_renders_created_at", table_name="mixcut_renders")
     op.drop_index("ix_mixcut_renders_status", table_name="mixcut_renders")
     op.drop_index("ix_mixcut_renders_order", table_name="mixcut_renders")
     op.drop_table("mixcut_renders")

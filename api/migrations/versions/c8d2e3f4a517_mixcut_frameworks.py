@@ -30,8 +30,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_mixcut_frameworks_owner", "mixcut_frameworks", ["owner_id"])
+    op.create_index("ix_mixcut_frameworks_created_at", "mixcut_frameworks", ["created_at"])
 
 
 def downgrade() -> None:
+    op.drop_index("ix_mixcut_frameworks_created_at", table_name="mixcut_frameworks")
     op.drop_index("ix_mixcut_frameworks_owner", table_name="mixcut_frameworks")
     op.drop_table("mixcut_frameworks")

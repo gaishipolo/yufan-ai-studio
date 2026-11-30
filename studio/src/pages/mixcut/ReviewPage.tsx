@@ -80,7 +80,7 @@ export default function MixcutReviewPage() {
                 <span className="text-meta text-ink-mute">
                   {order.cutCount} 条 · {new Date(order.createdAt).toLocaleString()}
                 </span>
-                <Chip tone="primary">待审</Chip>
+                <Chip>待审</Chip>
               </button>
             ))}
           </div>
@@ -139,7 +139,7 @@ export default function MixcutReviewPage() {
         title="驳回这条成片"
         width={520}
       >
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 p-4.5">
           <label className="flex flex-col gap-1 text-xs text-ink-soft">
             原因
             <textarea

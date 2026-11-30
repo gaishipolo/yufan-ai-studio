@@ -32,7 +32,7 @@ export function AddToMixcutModal({
 
   return (
     <Modal open={open} onClose={onClose} title="加入剪辑素材库" width={520}>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 p-4.5">
         <p className="text-meta text-ink-mute">
           已选 {assets.length} 条素材。选一个类别，全部按这个类别加入；标签可选。
         </p>

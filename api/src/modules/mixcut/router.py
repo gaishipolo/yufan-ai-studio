@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 
-from api.deps import PageDep
+from api.deps import PageDep, rate_limit
 from core.ports.reviewer_directory import get_reviewer_directory
 from core.response import ApiResponse, Page
 from db.session import get_session_factory
@@ -54,7 +54,11 @@ from modules.mixcut.schema import (
     MixcutTaxonomyPatchIn,
 )
 
-router = APIRouter(prefix="/mixcut", tags=["混剪"])
+router = APIRouter(
+    prefix="/mixcut",
+    tags=["混剪"],
+    dependencies=[Depends(rate_limit("mixcut.api", limit=120))],
+)
 
 
 @router.get("", summary="混剪工作台状态")

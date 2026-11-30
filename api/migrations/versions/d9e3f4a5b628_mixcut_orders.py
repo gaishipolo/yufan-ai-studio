@@ -38,6 +38,7 @@ def upgrade() -> None:
     )
     op.create_index("ix_mixcut_orders_owner", "mixcut_orders", ["owner_id"])
     op.create_index("ix_mixcut_orders_status", "mixcut_orders", ["status"])
+    op.create_index("ix_mixcut_orders_created_at", "mixcut_orders", ["created_at"])
 
     op.create_table(
         "mixcut_cuts",
@@ -53,6 +54,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("order_id", "index", name="uq_mixcut_cuts_order_index"),
     )
     op.create_index("ix_mixcut_cuts_order", "mixcut_cuts", ["order_id"])
+    op.create_index("ix_mixcut_cuts_created_at", "mixcut_cuts", ["created_at"])
 
     op.create_table(
         "mixcut_cut_assets",
@@ -67,6 +69,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_index("ix_mixcut_cuts_created_at", table_name="mixcut_cuts")
+    op.drop_index("ix_mixcut_orders_created_at", table_name="mixcut_orders")
     op.drop_index("ix_mixcut_cut_assets_asset", table_name="mixcut_cut_assets")
     op.drop_table("mixcut_cut_assets")
     op.drop_index("ix_mixcut_cuts_order", table_name="mixcut_cuts")

@@ -41,7 +41,7 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
 
   return (
     <Modal open={open} onClose={onClose} title={framework ? `用「${framework.name}」下单` : '下单'} width={520}>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 p-4.5">
         <label className="flex flex-col gap-1 text-xs text-ink-soft">
           出几条
           <input

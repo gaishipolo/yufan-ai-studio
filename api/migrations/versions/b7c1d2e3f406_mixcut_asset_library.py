@@ -8,6 +8,7 @@ Create Date: 2026-11-30
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from alembic import op
@@ -29,6 +30,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name"),
     )
+    op.create_index("ix_mixcut_categories_created_at", "mixcut_categories", ["created_at"])
     op.create_table(
         "mixcut_tags",
         sa.Column("id", sa.String(length=32), nullable=False),
@@ -39,6 +41,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name"),
     )
+    op.create_index("ix_mixcut_tags_created_at", "mixcut_tags", ["created_at"])
     op.create_table(
         "mixcut_assets",
         sa.Column("library_asset_id", sa.String(length=32), nullable=False),
@@ -49,6 +52,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("library_asset_id"),
     )
     op.create_index("ix_mixcut_assets_category", "mixcut_assets", ["category_id"])
+    op.create_index("ix_mixcut_assets_created_at", "mixcut_assets", ["created_at"])
 
     op.create_table(
         "mixcut_asset_tags",
@@ -70,7 +74,7 @@ def upgrade() -> None:
         sa.column("created_at", sa.DateTime(timezone=True)),
         sa.column("updated_at", sa.DateTime(timezone=True)),
     )
-    now = sa.func.now()
+    now = datetime.now(UTC)
     op.bulk_insert(
         categories,
         [
@@ -82,6 +86,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_index("ix_mixcut_assets_created_at", table_name="mixcut_assets")
+    op.drop_index("ix_mixcut_tags_created_at", table_name="mixcut_tags")
+    op.drop_index("ix_mixcut_categories_created_at", table_name="mixcut_categories")
     op.drop_index("ix_mixcut_asset_tags_tag", table_name="mixcut_asset_tags")
     op.drop_table("mixcut_asset_tags")
     op.drop_index("ix_mixcut_assets_category", table_name="mixcut_assets")

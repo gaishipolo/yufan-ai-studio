@@ -117,7 +117,7 @@ export function CustomOrderPanel({
       </aside>
 
       <Modal open={saveOpen} onClose={() => setSaveOpen(false)} title="保存为框架" width={420}>
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 p-4.5">
           <input
             value={frameworkName}
             maxLength={80}

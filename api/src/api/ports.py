@@ -78,6 +78,7 @@ from core.ports.library_references import library_references_ready
 from core.ports.model_generation import has_model_generation
 from core.ports.org_directory import has_org_directory
 from core.ports.permission_directory import has_permission_directory
+from core.ports.reviewer_directory import has_reviewer_directory
 from core.ports.submission_ledger import has_submission_ledger
 from core.ports.task_external_ids import has_task_external_id_lookup
 from core.ports.template_catalog import has_template_catalog
@@ -136,7 +137,7 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         "但生产环境启动自检会直接报错",
         is_registered=has_audit_sink,
     ),
-        PortSpec(
+    PortSpec(
         name="generation-feed",
         module="core.ports.generation_feed",
         protocol="",  # 类型是 Callable 别名，没有具名协议类
@@ -254,6 +255,14 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         "模板卡片按 template_key 累计尝试次数",
         when_unregistered="返回空字典：模板卡片显示 0 次，不影响模板列表与生成",
         is_registered=has_template_usage,
+    ),
+    PortSpec(
+        name="reviewer-directory",
+        module="core.ports.reviewer_directory",
+        protocol="ReviewerDirectory",
+        implementer="modules/identity（遍历启用账号，用 effective_permissions 判定审片权限）",
+        when_unregistered="返回空列表：审片人下拉只剩「自己」，不影响已指派工单的审核",
+        is_registered=has_reviewer_directory,
     ),
     PortSpec(
         name="template-catalog",

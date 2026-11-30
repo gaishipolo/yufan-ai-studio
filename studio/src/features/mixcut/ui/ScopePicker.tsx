@@ -17,7 +17,7 @@ export function ScopePicker({ open, value, onClose, onConfirm }: ScopePickerProp
 
   return (
     <Modal open={open} onClose={onClose} title="限定素材范围" width={820}>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 p-4.5">
         <p className="text-meta text-ink-mute">
           不选就是整个剪辑素材库；选了以后只在这些素材里挑。
         </p>
