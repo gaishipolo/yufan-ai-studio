@@ -129,6 +129,16 @@ class ConfigField:
 # 白名单是安全防线，不是某个供应商的接入参数：文案固定、必填、host 校验。
 # 不写进「供应商自动发现」里，是因为它们归 image / library 模块，
 # 而运维页不该 import 业务模块（跨模块 import 被架构守卫禁止）。
+def _validate_bool(value: str) -> str:
+    """布尔开关统一写成 `true` / `false`，避免 `1`/`yes` 混进 .env。"""
+    normalized = value.strip().lower()
+    if normalized in ("1", "true", "yes", "on"):
+        return "true"
+    if normalized in ("0", "false", "no", "off"):
+        return "false"
+    raise ValueError("只接受 true / false")
+
+
 _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
     ConfigField(
         "IMAGE_ASSET_ALLOWED_HOSTS",
@@ -149,6 +159,16 @@ _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
         hint="从外部链接入库时允许下载的域名（逗号分隔）；缺域名会让成片进不了草稿箱",
     ),
 )
+
+# 功能开关：按字段名后缀自动发现（不含供应商名），标签从后缀映射。
+_FEATURE_FIELDS: tuple[tuple[str, str, str], ...] = (
+    (
+        "free_queue_enabled",
+        "免费队列",
+        "关闭后只保留积分队列；改回 true 并重启后端恢复选项",
+    ),
+)
+_FEATURE_GROUP = "功能开关"
 
 # 供应商侧只暴露「接入类」字段：密钥、网关地址、浏览器账号地址。
 # 超时、并发、模型名等是调优参数，不进运维页（页面越精简越不会被误改）。
@@ -196,6 +216,22 @@ def _discover_vendor_fields() -> tuple[ConfigField, ...]:
         prefix = str(cls.model_config.get("env_prefix") or "").upper()
         for name in cls.model_fields:
             lower = name.lower()
+            feature = next(
+                (item for item in _FEATURE_FIELDS if lower.endswith(item[0])),
+                None,
+            )
+            if feature is not None:
+                key = f"{prefix}{name.upper()}"
+                _, label_extra, hint = feature
+                found[key] = ConfigField(
+                    key=key,
+                    label=f"{prefix.rstrip('_')} {label_extra}",
+                    group=_FEATURE_GROUP,
+                    secret=False,
+                    validate=_validate_bool,
+                    hint=hint,
+                )
+                continue
             kind = next(
                 (k for k in _CONNECTION_FIELD_PARTS if k in lower),
                 None,

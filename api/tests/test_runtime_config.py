@@ -199,3 +199,22 @@ def test_discovered_fields_cover_vendor_connections(env_file: Path) -> None:
     # 至少一家供应商的密钥与地址在清单里（由 DriverSettings 自动发现）
     assert any(key.endswith("_API_KEY") for key in keys)
     assert any(key.endswith("_BASE_URL") for key in keys)
+
+
+def test_libtv_free_queue_switch_is_editable(
+    env_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """运维页能关/开免费队列；值统一归一成 true/false。"""
+    # 测试环境由 conftest 用进程环境变量打开；页面编辑验证的是 .env 路径。
+    monkeypatch.delenv("LIBTV_FREE_QUEUE_ENABLED", raising=False)
+    items = {item.key: item for item in rc.list_items()}
+    field = items["LIBTV_FREE_QUEUE_ENABLED"]
+    assert field.group == "功能开关"
+    assert field.secret is False
+
+    result = rc.apply_updates({"LIBTV_FREE_QUEUE_ENABLED": "yes"})
+    assert "LIBTV_FREE_QUEUE_ENABLED" in result.updated
+    assert "LIBTV_FREE_QUEUE_ENABLED=true" in env_file.read_text(encoding="utf-8")
+
+    with pytest.raises(ValueError, match="true / false"):
+        rc.apply_updates({"LIBTV_FREE_QUEUE_ENABLED": "sometimes"})
