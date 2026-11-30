@@ -677,6 +677,7 @@ class ShareService:
                 id=row.id,
                 asset_id=row.asset_id,
                 asset_name=assets[row.asset_id].name if row.asset_id in assets else "",
+                asset_deleted=row.asset_id not in assets,
                 # 资产当前版本：审批人回传它做乐观锁。
                 state_version=assets[row.asset_id].state_version if row.asset_id in assets else 0,
                 # 申请单入库时的快照版本：用来提示「该申请基于旧版本」。

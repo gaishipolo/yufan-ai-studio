@@ -131,7 +131,7 @@
 - 后果：多一次注定被丢弃的 selection 请求；`keyword` 完全不复位（`100`），重新打开时还挂着上次的搜索词，看起来像「库里没素材」。
 - 最小修复属主：`AssetPicker`：把 `picked`/`pool`/`keyword` 的复位放到 `key`（按 `open`+scope 重建）或用 `useState` 初始化 + `open` 变化时同步一次，别放在 effect 里。
 - 验证：`AssetPicker.test.tsx` 断言重开时不带上次关键词。
-- **状态（2026-11-29）**：部分修复。打开弹层时清空 `keyword`（不再带着上次搜索词），切槽位仍由 `scopeKey` effect 清标签；`picked`/`pool` 的 effect 顺序未改成 key 重建，首帧旧筛选请求可能仍存在。
+- **状态（2026-11-30）**：已修复。复位改用 `useLayoutEffect`，在 React Query 取数 effect 之前清空 picked/pool/keyword；重开同一槽位也会清空上次勾选。
 
 ### L4 · 模板卡把服务端标签抄进本地 state
 

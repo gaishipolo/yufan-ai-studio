@@ -17098,6 +17098,11 @@
             "title": "Assetname",
             "default": ""
           },
+          "assetDeleted": {
+            "type": "boolean",
+            "title": "Assetdeleted",
+            "default": false
+          },
           "stateVersion": {
             "type": "integer",
             "title": "Stateversion",

@@ -1588,6 +1588,7 @@ export interface ShareRequestOut {
   id: string;
   assetId: string;
   assetName?: string;
+  assetDeleted?: boolean;
   stateVersion?: number;
   requestStateVersion?: number;
   applicantId: string;

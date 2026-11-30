@@ -149,7 +149,7 @@
 - 证据：`lifecycle.py:396-430`（删 tag/group/generation/text_version/pack_item，只把 `pending` 申请单置 cancelled；`LibraryDraftReview` 与非 pending 的 `LibraryShareRequest` 不删）；`sharing.py:662-681`（历史申请单里 `asset_name` 取不到时给空串）。
 - 后果：`GET /library/share-requests?scope=mine` 会长期列出已彻底删除资产的申请（名称为空、版本 0），用户点进去 404；`library_draft_reviews` 无主行累积，后续按 asset_id 统计会失真。
 - 修复属主：`lifecycle.py::_purge_row`——删除或归档 `LibraryDraftReview`；对历史申请单保留但出参标 `assetDeleted=true`（需 schema 增字段）。
-- **状态（2026-11-29）**：部分修复。彻底删除时一并删除 `LibraryDraftReview`；历史申请单的 `assetDeleted` 标记留待契约新增字段。
+- **状态（2026-11-30）**：已修复。彻底删除时一并删除 `LibraryDraftReview`；`ShareRequestOut` 新增 `assetDeleted`，资产已删的历史申请单不再只表现为空名称。
 - 验证：purge 一条被驳回过的草稿资产，断言 `library_draft_reviews` 无残留；申请单列表里该行有明确「素材已删除」标记而不是空名字。
 
 ### L6 `_to_trash` 只在 `visibility != personal` 时清组行，数据漂移时不变量 B 不成立

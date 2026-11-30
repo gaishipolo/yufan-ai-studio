@@ -695,3 +695,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.87 第八十三批 High 收尾（2026-11-30）
 
 - 任务 H3：**done**。新增幂等键墓碑表（迁移 `h3f6d4a35c97`）；删除带键任务后再用同键提交返回 409，不再可能重复付费。
+
+### 8.88 第八十四批状态收尾（2026-11-30）
+
+- 素材库 L5：**done**。`ShareRequestOut.assetDeleted` 标记资产已彻底删除的历史申请单。
+- 模板规格前端 L3：**补记 done**。layout effect 复位已消除旧筛选首帧请求。

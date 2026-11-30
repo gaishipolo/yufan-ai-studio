@@ -552,6 +552,8 @@ class ShareRequestOut(CamelModel):
     id: str
     asset_id: str
     asset_name: str = ""
+    #: 资产已被彻底删除：名称为空不是「没填」，历史申请单要显式标出来。
+    asset_deleted: bool = False
     # 资产**当前**版本。审批人据此回传，后端比对不一致就 409，
     # 避免「基于旧界面的审批」生效。
     state_version: int = 0
