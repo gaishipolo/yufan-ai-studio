@@ -49,6 +49,7 @@ from infra.artifacts import artifact_urls
 from infra.queue.base import JobQueue
 from modules.task.enums import AspectRatio, TaskScope, TaskStatus
 from modules.task.models import (
+    TaskAssetReference,
     TaskFavorite,
     VideoTask,
     dumps_params,
@@ -850,6 +851,12 @@ class TaskService:
                 except Exception:  # noqa: BLE001 - 台账作废失败不能留下删不掉的卡
                     logger.exception("删除前作废提交台账失败 id=%s", task.id)
         await self.repo.purge_favorites(list(removing))
+        # ORM 事件也会清索引；这里显式再删一次，兜住批量 SQL / 事件被绕过的路径。
+        await self.session.execute(
+            delete(TaskAssetReference).where(
+                TaskAssetReference.task_id.in_(list(removing))
+            )
+        )
         for task in removing.values():
             await self.session.delete(task)
         await self.session.commit()

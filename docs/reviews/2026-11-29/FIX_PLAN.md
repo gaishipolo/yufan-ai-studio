@@ -608,7 +608,6 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 素材库 L1：`cover_url` 用未签名地址（本地 `/static` 无鉴权、S3 私有桶死链）。改成受控 `/thumbnail` 需要浏览器携带身份（当前是 Bearer，`<img>` 发不出），要先改前端取图方式（blob/签名 URL）。
 - 素材库 L3：列表每页重算六个角标；需前后端约定「列表不带 facets」。
 - 素材库 L4：`list_packs` 无分页；要改契约与前端选择器。
-- 任务 L7：参考素材引用检查是全表 `LIKE`；需要引用索引表或 `json_each`/GIN。
 - 图像 L2：`/image?job=` 深链没有消费方；需要 `GET /images/{id}` 或页面读 query 并定位。
 
 ### 9.3 文档补记
@@ -685,3 +684,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.84 第八十批 Low 状态（2026-11-30）
 
 - 素材库 L1：**done（远端）**。封面改走 `presigned_download_url`（6h），S3 私有桶可用；本地开发仍 `/static`。
+
+### 8.85 第八十一批 Low 状态（2026-11-30）
+
+- 任务 L7：**done**。新增 `task_asset_references` 反向索引（迁移含存量回填），ORM 事件维护，引用检查走 `asset_id` 点查。

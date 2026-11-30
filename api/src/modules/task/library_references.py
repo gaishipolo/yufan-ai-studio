@@ -18,11 +18,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from sqlalchemy import String, cast, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import Unavailable
-from modules.task.models import VideoTask
+from modules.task.models import TaskAssetReference, VideoTask
 
 __all__ = ["TaskLibraryReferences"]
 
@@ -54,22 +54,19 @@ class TaskLibraryReferences:
         if not wanted:
             return {}
 
-        found: dict[str, list[str]] = {}
-        for asset_id in wanted:
-            # JSON 列没法按元素查（SQLite / PG 语法不同），先按子串粗筛，
-            # 再在 Python 里精确比对。粗筛只会多捞行，不会漏。
-            rows = await session.execute(
+        rows = (
+            await session.execute(
                 select(
+                    TaskAssetReference.asset_id,
                     VideoTask.id,
                     VideoTask.title,
-                    VideoTask.reference_library_ids,
-                ).where(
-                    cast(VideoTask.reference_library_ids, String).like(
-                        f"%{_escape_like(asset_id)}%", escape="\\"
-                    )
                 )
+                .join(VideoTask, VideoTask.id == TaskAssetReference.task_id)
+                .where(TaskAssetReference.asset_id.in_(wanted))
+                .order_by(TaskAssetReference.asset_id, VideoTask.id)
             )
-            for task_id, title, ids in rows.all():
-                if asset_id in (ids or []):
-                    found.setdefault(asset_id, []).append(f"视频任务《{title}》({task_id})")
+        ).all()
+        found: dict[str, list[str]] = {}
+        for asset_id, task_id, title in rows:
+            found.setdefault(asset_id, []).append(f"视频任务《{title}》({task_id})")
         return found

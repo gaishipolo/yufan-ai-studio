@@ -151,6 +151,7 @@
 - 触发与后果：资产库"彻底删除"前要跑这条检查；`video_tasks` 到十万级后每次删除都会全表扫一遍，删除接口变成慢查询（不涉及正确性，`_MAX_IDS` 已改为 fail-closed）。
 - 最小修复属主：`modules/task/library_references.py`——迁到 `json_each`/GIN 或维护一张 `(asset_id, task_id)` 引用索引表。
 - 验证：EXPLAIN 断言走索引；或用行数 × 单 id 的基准测试设阈值。
+- **状态（2026-11-30）**：已修复。新增 `task_asset_references(task_id, asset_id)` 反向索引（迁移 `g2e5c3f24b86` 回填存量），ORM 事件在创建/改引用/删除时维护；删除接口显式清一遍兜底。引用检查改为按 `asset_id` 点查 + join 任务，不再全表 LIKE。
 
 ### L8 受理期解析供应商失败会静默跳过**全部**参考素材限制校验
 

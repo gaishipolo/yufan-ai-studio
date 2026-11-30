@@ -40,9 +40,14 @@ def _delete_tasks(task_ids: list[str]) -> None:
         from sqlalchemy import delete
 
         from db.session import get_session_factory
-        from modules.task.models import VideoTask
+        from modules.task.models import TaskAssetReference, VideoTask
 
         async with get_session_factory()() as session:
+            await session.execute(
+                delete(TaskAssetReference).where(
+                    TaskAssetReference.task_id.in_(task_ids)
+                )
+            )
             await session.execute(delete(VideoTask).where(VideoTask.id.in_(task_ids)))
             await session.commit()
 
@@ -85,3 +90,54 @@ def test_purge_allowed_after_task_removed(client: TestClient, api: str) -> None:
 
     purged = client.delete(f"{api}/library/trash/{asset['id']}", headers={})
     assert purged.status_code == 200, purged.text
+
+
+def test_reference_index_follows_orm_writes() -> None:
+    """索引表由 ORM 事件维护：创建/改引用/删除都要同步，避免反查残留。"""
+    from sqlalchemy import func, select
+
+    from db.session import get_session_factory
+    from modules.task.models import TaskAssetReference, VideoTask
+
+    async def run() -> list[tuple[object, ...]]:
+        async with get_session_factory()() as session:
+            task = VideoTask(
+                title="索引同步",
+                prompt="x",
+                model="测试",
+                author_id="index-owner",
+                author_name="索引",
+                reference_library_ids=["asset-a", "asset-b", "asset-a"],
+            )
+            session.add(task)
+            await session.commit()
+            task_id = task.id
+
+            async def refs() -> list[str]:
+                rows = await session.scalars(
+                    select(TaskAssetReference.asset_id)
+                    .where(TaskAssetReference.task_id == task_id)
+                    .order_by(TaskAssetReference.asset_id)
+                )
+                return list(rows)
+
+            created = await refs()
+            task.reference_library_ids = ["asset-c"]
+            await session.commit()
+            updated = await refs()
+            await session.delete(task)
+            await session.commit()
+            left = int(
+                await session.scalar(
+                    select(func.count())
+                    .select_from(TaskAssetReference)
+                    .where(TaskAssetReference.task_id == task_id)
+                )
+                or 0
+            )
+            return [("created", created), ("updated", updated), ("left", left)]
+
+    result = asyncio.run(run())
+    assert result[0][1] == ["asset-a", "asset-b"]
+    assert result[1][1] == ["asset-c"]
+    assert result[2][1] == 0

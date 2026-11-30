@@ -16,6 +16,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    delete,
+    event,
+    insert,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -256,3 +259,53 @@ def remember_previous_external_id(task: VideoTask, external_id: str) -> list[str
     task.external_id_history = json.dumps(history, ensure_ascii=False)
     task.previous_external_id = external_id
     return history
+
+
+class TaskAssetReference(Base, UUIDMixin):
+    """任务 → 参考素材的反向索引。
+
+    `video_tasks.reference_library_ids` 是 JSON 列，按资产反查只能全表 LIKE。
+    这里建一张对称的小表：资产「彻底删除」前按 `asset_id` 点查即可。
+    写入由 ORM 事件维护（见下方监听器），迁移负责回填存量。
+    """
+
+    __tablename__ = "task_asset_references"
+    __table_args__ = (
+        UniqueConstraint("task_id", "asset_id", name="uq_task_asset_refs_task_asset"),
+        Index("ix_task_asset_refs_asset", "asset_id"),
+    )
+
+    task_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+def _reference_rows(task: VideoTask) -> list[dict[str, str]]:
+    wanted = [str(item) for item in (task.reference_library_ids or []) if str(item)]
+    return [{"task_id": task.id, "asset_id": asset_id} for asset_id in dict.fromkeys(wanted)]
+
+
+@event.listens_for(VideoTask, "after_insert")
+def _index_task_references(_mapper: object, connection: object, task: VideoTask) -> None:
+    rows = _reference_rows(task)
+    if rows:
+        connection.execute(insert(TaskAssetReference), rows)  # type: ignore[attr-defined]
+
+
+@event.listens_for(VideoTask, "after_update")
+def _reindex_task_references(_mapper: object, connection: object, task: VideoTask) -> None:
+    history = task.__dict__.get("_sa_instance_state")
+    if history is None or not history.attrs.reference_library_ids.history.has_changes():
+        return
+    connection.execute(  # type: ignore[attr-defined]
+        delete(TaskAssetReference).where(TaskAssetReference.task_id == task.id)
+    )
+    rows = _reference_rows(task)
+    if rows:
+        connection.execute(insert(TaskAssetReference), rows)  # type: ignore[attr-defined]
+
+
+@event.listens_for(VideoTask, "after_delete")
+def _drop_task_references(_mapper: object, connection: object, task: VideoTask) -> None:
+    connection.execute(  # type: ignore[attr-defined]
+        delete(TaskAssetReference).where(TaskAssetReference.task_id == task.id)
+    )
