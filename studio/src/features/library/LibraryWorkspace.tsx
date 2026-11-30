@@ -792,7 +792,14 @@ export function LibraryWorkspace() {
         }}
       />
 
-      <LibraryUploadModal open={uploadOpen} tags={tags.data ?? []} onClose={() => setUploadOpen(false)} />
+      <LibraryUploadModal
+        open={uploadOpen}
+        tags={tags.data ?? []}
+        groups={groups.data ?? []}
+        canShare={canShare}
+        canShareDirect={canShareDirect}
+        onClose={() => setUploadOpen(false)}
+      />
 
       {textModalOpen && (
         <TextAssetModal open mode="create" onClose={() => setTextModalOpen(false)} />

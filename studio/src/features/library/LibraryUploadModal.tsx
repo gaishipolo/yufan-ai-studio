@@ -4,8 +4,12 @@ import { Button, Chip, Modal, MultiSelect } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { formatBytes } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
-import type { LibraryTagStatOut } from '@/shared/api/schema';
-import { usePatchAsset, useUploadAsset } from '@/entities/library/api/library.queries';
+import type { LibraryGroupOut, LibraryTagStatOut } from '@/shared/api/schema';
+import {
+  useCreateShareRequest,
+  usePatchAsset,
+  useUploadAsset,
+} from '@/entities/library/api/library.queries';
 import { tagOptions } from '@/entities/library/model/tagTree';
 import {
   MAX_BYTES,
@@ -22,11 +26,18 @@ interface UploadItem {
   error?: string;
   /** 文件已经在库里、只是标签没打上：与「上传失败」分开说 */
   tagError?: string;
+  /** 文件已经在库里、只是共享没提交成功 */
+  shareError?: string;
 }
 
 export interface LibraryUploadModalProps {
   open: boolean;
   tags: LibraryTagStatOut[];
+  /** 我可选的小组；没有共享权限 / 小组时只提供「不共享」。 */
+  groups?: LibraryGroupOut[];
+  canShare?: boolean;
+  /** 有 direct 时共享立即生效，否则生成申请单。 */
+  canShareDirect?: boolean;
   onClose: () => void;
 }
 
@@ -41,12 +52,23 @@ const carriesFiles = (dataTransfer: DataTransfer) =>
  * 三条即可；一条失败不影响其余（与批量写同一个原则），失败原因就地显示，
  * 不让用户猜是哪个文件出了问题。
  */
-export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalProps) {
+export function LibraryUploadModal({
+  open,
+  tags,
+  groups = [],
+  canShare = false,
+  canShareDirect = false,
+  onClose,
+}: LibraryUploadModalProps) {
   const input = useRef<HTMLInputElement>(null);
   const upload = useUploadAsset();
   const patch = usePatchAsset();
+  const share = useCreateShareRequest();
   const [items, setItems] = useState<UploadItem[]>([]);
   const [tagIds, setTagIds] = useState<string[]>([]);
+  /* `personal` / `team` / `group:<id>`。上传是逐条落库的，所以共享在每条
+     上传成功之后按同一目标提交，复用「直通 / 审批」既有链路。 */
+  const [shareTarget, setShareTarget] = useState('personal');
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   /* 上传成功后的自动关闭定时器：**必须存下来**。
@@ -67,6 +89,7 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
     clearCloseTimer();
     setItems([]);
     setTagIds([]);
+    setShareTarget('personal');
     setBusy(false);
     setDragOver(false);
     if (input.current) input.current.value = '';
@@ -112,6 +135,15 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
     let done = 0;
     let failed = 0;
     let tagFailed = 0;
+    let shareFailed = 0;
+    let sharedNow = 0;
+    let sharePending = 0;
+    const shareDestination =
+      shareTarget === 'team'
+        ? {target: 'team' as const, groupId: ''}
+        : shareTarget.startsWith('group:')
+          ? {target: 'group' as const, groupId: shareTarget.slice('group:'.length)}
+          : null;
 
     for (const target of targets) {
       const index = items.indexOf(target);
@@ -120,6 +152,7 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
       );
 
       let assetId: string;
+      let assetStateVersion: number | undefined;
       try {
         const asset = await upload.mutateAsync({
           file: target.file,
@@ -128,6 +161,7 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
             setItems((previous) => previous.map((item, i) => (i === index ? { ...item, ratio } : item))),
         });
         assetId = asset.id;
+        assetStateVersion = asset.stateVersion;
       } catch (error) {
         failed += 1;
         const message = error instanceof Error ? error.message : '上传失败';
@@ -152,10 +186,34 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
         }
       }
 
+      /* 共享同样放在上传之后：文件已经在库里，失败只影响“共享这一步”，
+         不能把整条报成上传失败，否则用户重传会多一条重复素材。 */
+      let shareError = '';
+      if (shareDestination) {
+        try {
+          const result = await share.mutateAsync({
+            assetId,
+            action: 'share',
+            target: shareDestination.target,
+            groupId: shareDestination.groupId,
+            ...(assetStateVersion !== undefined
+              ? {expectedVersion: assetStateVersion}
+              : {}),
+          });
+          if (result.status === 'approved') sharedNow += 1;
+          else sharePending += 1;
+        } catch (error) {
+          shareFailed += 1;
+          shareError = error instanceof Error ? error.message : '未知原因';
+        }
+      }
+
       done += 1;
       setItems((previous) =>
         previous.map((item, i) =>
-          i === index ? { ...item, status: 'done', ratio: 1, tagError } : item,
+          i === index
+            ? { ...item, status: 'done', ratio: 1, tagError, shareError }
+            : item,
         ),
       );
     }
@@ -164,7 +222,10 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
     if (done) toast(`已上传 ${done} 个文件`, 'success');
     if (failed) toast(`${failed} 个文件没上传成功`, 'error');
     if (tagFailed) toast(`${tagFailed} 个文件已上传，但标签没打上`, 'error');
-    if (!failed && !tagFailed) {
+    if (sharedNow) toast(`已共享 ${sharedNow} 个文件`, 'success');
+    if (sharePending) toast(`${sharePending} 个共享申请已提交，等待审核`, 'success');
+    if (shareFailed) toast(`${shareFailed} 个文件已上传，但共享没提交成功`, 'error');
+    if (!failed && !tagFailed && !shareFailed) {
       /* 全部成功才自动关闭：有失败时留着让用户看清是哪一条 */
       clearCloseTimer();
       closeTimer.current = setTimeout(() => {
@@ -176,7 +237,7 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
   };
 
   return (
-    <Modal open={open} onClose={close} title="上传到个人库" width={620}>
+    <Modal open={open} onClose={close} title={shareTarget === 'personal' ? '上传到个人库' : '上传并共享'} width={620}>
       <div className="space-y-3 p-4.5">
         <input
           ref={input}
@@ -255,6 +316,47 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
           />
         </div>
 
+        {canShare && (
+          <fieldset className="space-y-1.5" disabled={busy}>
+            <legend className="mb-1 text-body text-ink-soft">上传后共享</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                {key: 'personal', label: '不共享（仅自己）'},
+                {key: 'team', label: '团队（全员可见）'},
+                ...groups.map((group) => ({
+                  key: `group:${group.id}`,
+                  label: `小组 · ${group.name || group.id}`,
+                })),
+              ].map((option) => (
+                <label
+                  key={option.key}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-meta transition',
+                    shareTarget === option.key
+                      ? 'border-primary-line bg-primary-soft/40 text-ink'
+                      : 'border-line-soft bg-panel text-ink-soft hover:border-line-strong',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="upload-share-target"
+                    checked={shareTarget === option.key}
+                    onChange={() => setShareTarget(option.key)}
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+            {shareTarget !== 'personal' && (
+              <p className="text-micro text-ink-mute">
+                {canShareDirect
+                  ? '共享立即生效。'
+                  : '共享需要审批；文件会先留在个人库，审批通过后才对目标范围可见。'}
+              </p>
+            )}
+          </fieldset>
+        )}
+
         {items.length > 0 && (
           <ul className="max-h-[260px] space-y-1.5 overflow-auto">
             {items.map((item, index) => (
@@ -295,6 +397,11 @@ export function LibraryUploadModal({ open, tags, onClose }: LibraryUploadModalPr
                 {item.status === 'done' && item.tagError && (
                   <p className="mt-1 text-body text-warn">
                     标签没打上：{item.tagError}
+                  </p>
+                )}
+                {item.status === 'done' && item.shareError && (
+                  <p className="mt-1 text-body text-warn">
+                    共享没提交上：{item.shareError}
                   </p>
                 )}
               </li>

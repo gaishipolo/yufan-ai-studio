@@ -4,15 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIBRARY_ASSET_DRAG_TYPE } from '@/shared/lib/libraryDrag';
 import { LibraryUploadModal } from './LibraryUploadModal';
 
-const { uploadMock, patchMock, toastMock } = vi.hoisted(() => ({
+const { uploadMock, patchMock, shareMock, toastMock } = vi.hoisted(() => ({
   uploadMock: vi.fn(),
   patchMock: vi.fn(),
+  shareMock: vi.fn(),
   toastMock: vi.fn(),
 }));
 
 vi.mock('@/entities/library/api/library.queries', () => ({
   useUploadAsset: () => ({ mutateAsync: uploadMock, isPending: false }),
   usePatchAsset: () => ({ mutateAsync: patchMock, isPending: false }),
+  useCreateShareRequest: () => ({ mutateAsync: shareMock, isPending: false }),
 }));
 vi.mock('./use-create-tag-inline', () => ({ useCreateTagInline: () => undefined }));
 vi.mock('@/shared/lib/toast', () => ({ toast: toastMock }));
@@ -50,9 +52,11 @@ function dropZone() {
 beforeEach(() => {
   uploadMock.mockReset();
   patchMock.mockReset();
+  shareMock.mockReset();
   toastMock.mockReset();
-  uploadMock.mockResolvedValue({ id: 'a1' });
+  uploadMock.mockResolvedValue({ id: 'a1', stateVersion: 3 });
   patchMock.mockResolvedValue({ id: 'a1' });
+  shareMock.mockResolvedValue({ status: 'pending' });
 });
 
 afterEach(() => {
@@ -257,5 +261,70 @@ describe('LibraryUploadModal · 自动关闭的定时器', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.getByText('第二张.png')).toBeInTheDocument();
+  });
+});
+
+describe('LibraryUploadModal · 上传后共享', () => {
+  const GROUPS = [{ id: 'g1', name: '设计组', memberCount: 2, leader: false }];
+
+  it('默认不共享：上传后不提交共享申请', async () => {
+    const user = userEvent.setup();
+    render(
+      <LibraryUploadModal open tags={[]} canShare groups={GROUPS} onClose={vi.fn()} />,
+    );
+
+    pick(file('产品图.png', 'image/png'));
+    await user.click(screen.getByRole('button', { name: '开始上传' }));
+
+    await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(1));
+    expect(shareMock).not.toHaveBeenCalled();
+  });
+
+  it('选团队：上传成功后提交共享申请，并提示等待审核', async () => {
+    const user = userEvent.setup();
+    render(
+      <LibraryUploadModal open tags={[]} canShare groups={GROUPS} onClose={vi.fn()} />,
+    );
+
+    pick(file('产品图.png', 'image/png'));
+    await user.click(screen.getByRole('radio', { name: '团队（全员可见）' }));
+    await user.click(screen.getByRole('button', { name: '开始上传' }));
+
+    await waitFor(() =>
+      expect(shareMock).toHaveBeenCalledWith({
+        assetId: 'a1',
+        action: 'share',
+        target: 'team',
+        groupId: '',
+        expectedVersion: 3,
+      }),
+    );
+    expect(toastMock).toHaveBeenCalledWith('1 个共享申请已提交，等待审核', 'success');
+  });
+
+  it('选小组：提交 group 目标；直通时提示已共享', async () => {
+    const user = userEvent.setup();
+    shareMock.mockResolvedValue({ status: 'approved' });
+    render(
+      <LibraryUploadModal
+        open
+        tags={[]}
+        canShare
+        canShareDirect
+        groups={GROUPS}
+        onClose={vi.fn()}
+      />,
+    );
+
+    pick(file('产品图.png', 'image/png'));
+    await user.click(screen.getByRole('radio', { name: '小组 · 设计组' }));
+    await user.click(screen.getByRole('button', { name: '开始上传' }));
+
+    await waitFor(() =>
+      expect(shareMock).toHaveBeenCalledWith(
+        expect.objectContaining({ target: 'group', groupId: 'g1' }),
+      ),
+    );
+    expect(toastMock).toHaveBeenCalledWith('已共享 1 个文件', 'success');
   });
 });
