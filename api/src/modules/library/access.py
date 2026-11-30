@@ -68,8 +68,9 @@ def packed_member_clause() -> ColumnElement[bool]:
             # 只看 state：`deleted_at` 是「移入回收站的时间」，不是「彻底删除」——
             # 拿它当「还在不在」用，会把回收站里的包也一起排掉。
             pack.state == "active",
-            # 只让「同一个人自己的包」隐藏成员。跨所有者的包是历史脏数据 /
-            # 越权建包留下的：不能因此把原主人自己的素材从他的列表里抹掉。
+            # 只让「同一个人自己的包」隐藏成员。跨所有者的包现在受支持
+            # （封装协作允许 B 把素材加进 A 的包）：不能因此把原主人自己的
+            # 素材从他的列表里抹掉。
             pack.owner_id == LibraryAsset.owner_id,
         )
         .exists()

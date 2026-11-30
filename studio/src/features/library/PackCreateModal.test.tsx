@@ -226,11 +226,18 @@ describe('PackCreateModal · 编辑已有封装', () => {
   const EDITING = {
     id: 'p1',
     name: '6036 黑',
+    stateVersion: 7,
+    tags: [{id: 'tag-6036', name: '6036'}],
     members: [
       {id: 'm1', name: '6036-黑-正面.png', kind: 'image', coverUrl: null, tagIds: ['tag-6036'], deleted: false},
       {id: 'm2', name: '6036-黑-立体.png', kind: 'image', coverUrl: null, tagIds: ['tag-6036'], deleted: false},
     ],
   };
+
+  it('编辑时说明包的共同标签，协作者知道新素材要带什么', () => {
+    renderModal({ pack: EDITING, preset: [] });
+    expect(screen.getByText(/这个包的共同标签/)).toHaveTextContent('6036');
+  });
 
   it('名字与成员预填，按钮是「保存」而不是「创建封装」', () => {
     renderModal({ pack: EDITING, preset: [] });
@@ -251,6 +258,7 @@ describe('PackCreateModal · 编辑已有封装', () => {
       id: 'p1',
       name: '6036 黑（改）',
       assetIds: ['m1', 'm2'],
+      expectedVersion: 7,
     });
     expect(createMock).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
@@ -268,6 +276,7 @@ describe('PackCreateModal · 编辑已有封装', () => {
       id: 'p1',
       name: '6036 黑',
       assetIds: ['m1'],
+      expectedVersion: 7,
     });
   });
 

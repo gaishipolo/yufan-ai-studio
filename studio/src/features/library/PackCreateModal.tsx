@@ -18,6 +18,10 @@ export interface EditingPack {
   id: string;
   name: string;
   members: PackMemberOut[];
+  /** 打开编辑时的包版本：保存时随 PATCH 带回，A/B 并发编辑只有一方成功。 */
+  stateVersion?: number;
+  /** 包自己的共同标签：给协作者看「新加素材需要带上哪个标签」。 */
+  tags?: { id: string; name: string }[];
 }
 
 /** 把包成员转成选择器认的形状：只补它真正读的几个字段。 */
@@ -127,6 +131,9 @@ export function PackCreateModal({
           id: pack.id,
           name: name.trim(),
           assetIds: assets.map((item) => item.id),
+          ...(pack.stateVersion !== undefined
+            ? { expectedVersion: pack.stateVersion }
+            : {}),
         });
         toast(`已更新封装「${saved.name}」，${saved.memberCount} 张素材`);
         onUpdated?.();
@@ -160,6 +167,14 @@ export function PackCreateModal({
               className="h-8 w-full rounded-lg border border-line bg-panel px-2.5 text-body text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-line-strong focus:border-primary-line focus:ring-2 focus:ring-primary/70"
             />
           </label>
+
+          {editing && (pack?.tags?.length ?? 0) > 0 && (
+            <p className="text-meta text-ink-soft">
+              这个包的共同标签：
+              {(pack?.tags ?? []).map((tag) => tag.name || tag.id).join('、')}
+              。新加素材需要带上其中至少一个。
+            </p>
+          )}
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -223,7 +238,12 @@ export function PackCreateModal({
           {noCommonTag && (
             <p className="flex items-start gap-1.5 rounded-lg bg-warn-soft px-2.5 py-2 text-meta text-warn-deep">
               <AlertCircle size={13} className="mt-0.5 shrink-0" />
-              这些素材没有共同的标签，打不成一个封装。先给它们打上同一个标签（比如产品编号）再来。
+              这些素材没有共同的标签，打不成一个封装。
+              {editing && (pack?.tags?.length ?? 0) > 0
+                ? `这个包现有的共同标签是「${(pack?.tags ?? [])
+                    .map((tag) => tag.name || tag.id)
+                    .join('、')}」，新加素材要带上它。`
+                : '先给它们打上同一个标签（比如产品编号）再来。'}
             </p>
           )}
 

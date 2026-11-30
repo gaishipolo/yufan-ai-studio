@@ -13,8 +13,13 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi.testclient import TestClient
 from library_support import LIB_RW, admin_headers, make_user, upload_image
+
+from db.session import get_session_factory
+from modules.library.models import LibraryAsset
 
 API = "/api/v1"
 
@@ -561,21 +566,20 @@ def test_only_owner_can_edit_a_pack(client: TestClient) -> None:
     assert response.status_code == 404, response.text
 
 
-def _share_pack_to_team(pack_id: str) -> None:
-    """把包设为团队可见（走 DB，避开审批流程——本用例只测编辑权限）。"""
-    import asyncio
-
-    from db.session import get_session_factory
-    from modules.library.models import LibraryAsset
-
+def _set_visibility(asset_id: str, visibility: str) -> None:
+    """直接改可见性（走 DB，避开审批流程——这些用例只测编辑权限）。"""
     async def run() -> None:
         async with get_session_factory()() as session:
-            row = await session.get(LibraryAsset, pack_id)
+            row = await session.get(LibraryAsset, asset_id)
             assert row is not None
-            row.visibility = "team"
+            row.visibility = visibility
             await session.commit()
 
     asyncio.run(run())
+
+
+def _share_pack_to_team(pack_id: str) -> None:
+    _set_visibility(pack_id, "team")
 
 
 def test_pack_collaborator_can_add_own_assets(client: TestClient) -> None:
@@ -616,6 +620,36 @@ def test_pack_collaborator_can_add_own_assets(client: TestClient) -> None:
     ]
     # 只改成员，不动名字
     assert body["name"] == "A 的产品包"
+
+
+def test_pack_collaborator_cannot_remove_others_assets(client: TestClient) -> None:
+    """协作权限允许加自己的素材，不允许替 A 做减法：移出 A 的成员要 403。"""
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, LIB_RW)
+    _, collaborator = make_user(
+        client, admin, [*LIB_RW, "library:pack:update:any"]
+    )
+
+    first = upload_image(client, API, owner, name="A-正面.png", color="violet")
+    second = upload_image(client, API, owner, name="A-三视图.png", color="wheat")
+    _shared(client, owner, [first["id"], second["id"]])
+    pack = _pack(client, owner, "A 的产品包", [first["id"], second["id"]]).json()["data"]
+    _share_pack_to_team(pack["id"])
+
+    removed = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"assetIds": [first["id"]]},
+        headers=collaborator,
+    )
+    assert removed.status_code == 403, removed.text
+
+    # 保留原成员、只改名字仍然允许
+    renamed = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"name": "B 改的名字"},
+        headers=collaborator,
+    )
+    assert renamed.status_code == 200, renamed.text
 
 
 def test_pack_collaborator_permission_does_not_require_create(
@@ -783,19 +817,7 @@ def test_cannot_pack_assets_owned_by_someone_else(client: TestClient) -> None:
     member = upload_image(client, API, owner, name="别人的素材.png", color="salmon")
     _shared(client, owner, [member["id"]])
 
-    import asyncio
-
-    from db.session import get_session_factory
-    from modules.library.models import LibraryAsset
-
-    async def share_team() -> None:
-        async with get_session_factory()() as session:
-            row = await session.get(LibraryAsset, member["id"])
-            assert row is not None
-            row.visibility = "team"
-            await session.commit()
-
-    asyncio.run(share_team())
+    _set_visibility(member["id"], "team")
     stolen = _pack(client, stranger, "偷来的包", [member["id"]])
 
     assert stolen.status_code == 403, stolen.text

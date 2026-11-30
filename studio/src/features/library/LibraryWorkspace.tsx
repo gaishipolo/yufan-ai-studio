@@ -481,6 +481,8 @@ export function LibraryWorkspace() {
               id: row.id,
               name: row.name,
               members: row.packItems ?? [],
+              ...(row.stateVersion !== undefined ? {stateVersion: row.stateVersion} : {}),
+              tags: (row.tags ?? []).map((tag) => ({id: tag.id, name: tag.name})),
             });
             setPackOpen(true);
           })
@@ -726,7 +728,7 @@ export function LibraryWorkspace() {
           viewer={viewer}
           canUpdate={canUpdate}
           canShare={canShare}
-          canEditPack={canCreate}
+          canCreatePack={canCreate}
           tagBusy={patch.isPending}
           isPending={list.isPending}
           error={(list.error as Error | null) ?? null}

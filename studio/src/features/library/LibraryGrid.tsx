@@ -1,19 +1,23 @@
 import { FolderOpen, SearchX } from 'lucide-react';
 import { Button, CardSkeletonGrid, EmptyState, ErrorState } from '@/shared/ui';
 import type { LibraryAssetOut } from '@/shared/api/schema';
-import { viewMeta, type LibraryView } from '@/entities/library/model/types';
+import {
+  viewMeta,
+  type LibraryView,
+  type LibraryViewer,
+} from '@/entities/library/model/types';
 import { LibraryCard, type LibraryCardAction } from './LibraryCard';
 
 export interface LibraryGridProps {
   view: LibraryView;
   items?: LibraryAssetOut[];
   selected: Set<string>;
-  viewer: { id: string; canDeleteAny: boolean; canUpdateAnyPack?: boolean };
+  viewer: LibraryViewer;
   canUpdate: boolean;
   /** 能不能共享（没有就不渲染共享按钮，而不是摆一句「需要权限」）。 */
   canShare?: boolean;
   /** 能不能改封装（后端 PATCH /library/packs 要 `library:create`）。 */
-  canEditPack?: boolean;
+  canCreatePack?: boolean;
   tagBusy?: boolean;
   isPending: boolean;
   error: Error | null;
@@ -68,7 +72,7 @@ export function LibraryGrid(props: LibraryGridProps) {
           viewer={props.viewer}
           canUpdate={props.canUpdate}
           canShare={props.canShare}
-          canEditPack={props.canEditPack}
+          canCreatePack={props.canCreatePack}
           tagBusy={props.tagBusy}
           onToggle={props.onToggle}
           onAction={props.onAction}

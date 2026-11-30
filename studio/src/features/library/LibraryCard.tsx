@@ -7,11 +7,13 @@ import type { LibraryAssetKind, LibraryAssetOut } from '@/shared/api/schema';
 import {
   KIND_LABEL,
   ORIGIN_LABEL,
+  canEditPack,
   deleteOffer,
   displayName,
   isTrashExpired,
   trashDaysLeft,
   type LibraryView,
+  type LibraryViewer,
 } from '@/entities/library/model/types';
 import { tagLabel } from '@/entities/library/model/tagTree';
 
@@ -31,7 +33,7 @@ export interface LibraryCardProps {
   asset: LibraryAssetOut;
   view: LibraryView;
   selected: boolean;
-  viewer: { id: string; canDeleteAny: boolean; canUpdateAnyPack?: boolean };
+  viewer: LibraryViewer;
   /** 后端 PATCH 要 `library:update`，且只认本人 / `delete:any`；界面先少显示 × */
   canUpdate: boolean;
   /**
@@ -39,7 +41,7 @@ export interface LibraryCardProps {
    * `library:create`（建包那条链），不是 `library:update` —— 判据跟着接口走，
    * 否则会出现「按钮在、点了 403」。
    */
-  canEditPack?: boolean;
+  canCreatePack?: boolean;
   /** 能不能发起/撤销共享（后端要 `library:share`）。
    *  没有这个权限时**共享按钮不出现** —— 摆一个点了就 403 的按钮，
    *  再在旁边挂一句「共享需要权限」，那是拿小字替一个不该出现的控件发声。 */
@@ -77,7 +79,7 @@ export function LibraryCard({
   viewer,
   canUpdate,
   canShare = true,
-  canEditPack = false,
+  canCreatePack = false,
   tagBusy,
   onToggle,
   onAction,
@@ -87,11 +89,8 @@ export function LibraryCard({
   const Icon = KIND_ICON[asset.kind] ?? ImageIcon;
   const canRemoveTags =
     canUpdate && (asset.ownerId === viewer.id || viewer.canDeleteAny);
-  /* 编辑封装与「共享 / 删除」同一套归属口径：别人的包，就算有 `library:create`
-     也不该在列表里改（后端认，界面先少摆一个按钮）。 */
-  const canEditThisPack =
-    viewer.canUpdateAnyPack ||
-    (canEditPack && (asset.ownerId === viewer.id || viewer.canDeleteAny));
+  /* 编辑封装的判据与详情页共用 `canEditPack`，不再各自拼 owner / 权限。 */
+  const canEditThisPack = canEditPack(asset, viewer, canCreatePack);
   const offer = deleteOffer(asset, viewer);
   const days = view === 'trash' ? trashDaysLeft(asset.trashExpiresAt) : null;
   const expired = view === 'trash' && isTrashExpired(asset.trashExpiresAt);

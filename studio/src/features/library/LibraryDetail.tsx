@@ -38,10 +38,12 @@ import {
   ORIGIN_LABEL,
   STATE_LABEL,
   VISIBILITY_LABEL,
+  canEditPack,
   deleteOffer,
   displayName,
   isTrashExpired,
   trashDaysLeft,
+  type LibraryViewer,
 } from '@/entities/library/model/types';
 import { tagLabel, tagOptions } from '@/entities/library/model/tagTree';
 import { PromptRefs } from '@/entities/library/ui/PromptRefs';
@@ -61,7 +63,7 @@ import { TextVersionHistory } from './TextVersionHistory';
 export interface LibraryDetailProps {
   assetId: string | null;
   tags: LibraryTagStatOut[];
-  viewer: { id: string; canDeleteAny: boolean; canUpdateAnyPack?: boolean };
+  viewer: LibraryViewer;
   canUpdate: boolean;
   onClose: () => void;
   onAction: (action: LibraryCardAction, asset: LibraryAssetOut) => void;
@@ -128,12 +130,9 @@ function DetailBody({
      我能读到但改不了——按钮挂在这里就要跟着同一个判定，否则点下去是一句
      「资产不存在」，看起来像这条记录丢了。 */
   const canEdit = canUpdate && (asset.ownerId === viewer.id || viewer.canDeleteAny);
-  /* 封装的编辑走 `PATCH /library/packs`，它要的是 `library:create`（建包那条链），
-     不是 `library:update`。以前这里借用了 `canEdit`，于是「有 update、没有 create」
-     的角色会看到按钮然后吃 403 —— 判据跟着接口走。 */
-  const canEditPack =
-    viewer.canUpdateAnyPack ||
-    (canCreate && (asset.ownerId === viewer.id || viewer.canDeleteAny));
+  /* 封装的编辑走 `PATCH /library/packs`：本人沿用建包权限，管理员与协作权限
+     走各自分支；判据与卡片共用 `canEditPack`。 */
+  const canEditThisPack = canEditPack(asset, viewer, canCreate);
   const days = trashDaysLeft(asset.trashExpiresAt);
   const hasMedia = asset.kind === 'video' || asset.kind === 'audio';
   const media = useLibraryMedia(asset.id, hasMedia, asset.kind);
@@ -514,7 +513,7 @@ function DetailBody({
           </Button>
         )}
         {/* 封装的编辑入口。成员与名字都可改 —— 建完只能删了重建太笨。 */}
-        {asset.kind === 'pack' && asset.state === 'active' && canEditPack && (
+        {asset.kind === 'pack' && asset.state === 'active' && canEditThisPack && (
           <Button
             size="sm"
             variant="secondary"
@@ -524,6 +523,10 @@ function DetailBody({
                 id: asset.id,
                 name: asset.name,
                 members: asset.packItems ?? [],
+                ...(asset.stateVersion !== undefined
+                  ? {stateVersion: asset.stateVersion}
+                  : {}),
+                tags: (asset.tags ?? []).map((tag) => ({id: tag.id, name: tag.name})),
               })
             }
           >

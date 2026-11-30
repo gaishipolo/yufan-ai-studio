@@ -226,6 +226,33 @@ export function displayName(name: string): string {
  */
 export type DeleteOffer = 'trash' | 'revoke' | 'force' | 'none';
 
+/** 资产库页面共享的「当前用户」形状。 */
+export interface LibraryViewer {
+  id: string;
+  canDeleteAny: boolean;
+  canUpdateAnyPack?: boolean;
+}
+
+/**
+ * 这个封装能不能改（名字 / 成员）。
+ *
+ * 三种入口：本人（沿用 `library:create` 口径）、管理员、封装协作权限。
+ * 协作权限只对**非私有**包生效：私有包不会出现在别人的列表里，深链打开时
+ * 也不该先给按钮再让后端 404。
+ */
+export function canEditPack(
+  asset: Pick<LibraryAssetOut, 'kind' | 'ownerId' | 'visibility'>,
+  viewer: LibraryViewer,
+  canCreate: boolean,
+): boolean {
+  if (asset.kind !== 'pack') return false;
+  if (viewer.canDeleteAny) return true;
+  if (viewer.canUpdateAnyPack) {
+    return asset.ownerId === viewer.id || asset.visibility !== 'personal';
+  }
+  return canCreate && asset.ownerId === viewer.id;
+}
+
 export function deleteOffer(
   asset: Pick<LibraryAssetOut, 'ownerId' | 'visibility' | 'state'>,
   viewer: { id: string; canDeleteAny: boolean },

@@ -25,7 +25,7 @@ import hashlib
 import logging
 import re
 import tempfile
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -936,17 +936,29 @@ class LibraryService:
             await access.load_visible(self.session, pack_id, actor)
         self._check_version(row, expected_version)
 
-        readable: dict[str, LibraryAsset] = {}
+        member_rows: dict[str, LibraryAsset] = {}
         common: set[str] = set()
         ids: list[str] = []
         if asset_ids is not None:
             ids = [item for item in dict.fromkeys(asset_ids) if item]
-            existing_ids = {
-                member.id
+            existing_members = {
+                member.id: member
                 for member in (await self._pack_members([row.id])).get(row.id, [])
             }
-            readable = await self._validate_pack_members(
-                ids, actor, exclude_pack_id=row.id, existing_ids=existing_ids
+            # 协作者不能把别人原有的成员移出去：允许加自己的素材，不允许替 A 做减法。
+            if row.owner_id != actor.id and not actor.has(access.PERM_DELETE_ANY):
+                foreign_removed = [
+                    item
+                    for item, member in existing_members.items()
+                    if item not in ids and member.owner_id != actor.id
+                ]
+                if foreign_removed:
+                    raise Forbidden(
+                        "不能移出别人加入封装的素材："
+                        f"{'、'.join(foreign_removed[:5])}"
+                    )
+            member_rows = await self._validate_pack_members(
+                ids, actor, exclude_pack_id=row.id, existing_rows=existing_members
             )
             common = await self._common_tags(ids)
 
@@ -982,7 +994,7 @@ class LibraryService:
                 self.session.add(
                     LibraryPackItem(pack_id=row.id, asset_id=asset_id, position=position)
                 )
-            row.cover_key = self._pack_cover(ids, readable)
+            row.cover_key = self._pack_cover(ids, member_rows)
             await self.session.flush()
             # 标签**完全替换**（不是追加）：不再共同的必须掉下去
             await set_asset_tags(self.session, row.id, sorted(common))
@@ -1002,37 +1014,30 @@ class LibraryService:
         actor: CurrentUser,
         *,
         exclude_pack_id: str | None = None,
-        existing_ids: Collection[str] = (),
+        existing_rows: Mapping[str, LibraryAsset] | None = None,
     ) -> dict[str, LibraryAsset]:
-        """建包 / 改成员共用的一份校验。返回可读的成员行。
+        """建包 / 改成员共用的一份校验。返回**本次成员**的行（不一定都可读）。
 
         `exclude_pack_id` 是「别把自己算成冲突」：改成员时，本来就在这个包里
         的那些素材当然还属于它，不该被唯一性检查拦下来。
 
-        `existing_ids` 是「改成员时包里原有的人」：协作者改别人的包会带着
-        原成员一起提交，那些人本来就不归协作者，不能按「新增」要求归属；
-        只有**新加进来**的素材必须归操作者本人。
+        `existing_rows` 是改成员时包里原有的人：协作者改别人的包会带着原成员
+        一起提交，那些人本来就不归协作者；保留它们不要求协作者能单独读到，
+        只要包本身对他可见即可。只有**新加进来**的素材必须归操作者本人。
         """
         if not ids:
             raise BadRequest("封装至少要含一张素材")
 
-        readable = await access.readable_rows(self.session, ids, actor)
-        existing = set(existing_ids)
-        # 原成员可能没有直接读权限（A 的私有素材，经共享包才对 B 可见）：
-        # 保留它们不要求 B 能单独读到，只要这个包对 B 可见即可。
-        carried = [item for item in ids if item not in readable and item in existing]
-        if carried:
-            rows = (
-                await self.session.execute(
-                    select(LibraryAsset).where(LibraryAsset.id.in_(carried))
-                )
-            ).scalars()
-            for row in rows:
-                readable[row.id] = row
-        missing = [item for item in ids if item not in readable]
+        member_rows = await access.readable_rows(self.session, ids, actor)
+        existing = dict(existing_rows or {})
+        # 原成员可能没有直接读权限（A 的私有素材，经共享包才对 B 可见）。
+        for item in ids:
+            if item not in member_rows and item in existing:
+                member_rows[item] = existing[item]
+        missing = [item for item in ids if item not in member_rows]
         if missing:
             raise BadRequest(f"这些素材不存在或无权访问：{'、'.join(missing[:5])}")
-        if any(row.kind == "pack" for row in readable.values()):
+        if any(row.kind == "pack" for row in member_rows.values()):
             raise BadRequest("封装不能嵌套：成员只能是素材，不能再是封装")
         # 能读 ≠ 能装：组共享 / 团队可见的素材是「别人给我用」的，不是「归我组织」。
         # 不校验归属就能把别人的素材装包再共享到团队，放大可见范围，还会让原主人的
@@ -1040,7 +1045,7 @@ class LibraryService:
         # 已在包里的成员不在此列：协作者编辑时会把别人原有的成员原样带回。
         not_owned = [
             item
-            for item, row in readable.items()
+            for item, row in member_rows.items()
             if item not in existing and row.owner_id != actor.id
         ]
         if not_owned:
@@ -1064,7 +1069,7 @@ class LibraryService:
                 for _, pack_name, state in list(taken.values())[:3]
             )
             raise Conflict(f"这些素材已经属于封装{labels}，一张素材只能进一个封装")
-        return readable
+        return member_rows
 
     async def _common_tags(self, ids: Sequence[str]) -> set[str]:
         """成员**共有**的标签。空集 = 打不成一个封装（这里直接报错）。

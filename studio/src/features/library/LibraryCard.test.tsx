@@ -174,21 +174,21 @@ describe('LibraryCard · 编辑封装', () => {
   it('有权限且是自己的包：按钮出现，点了把 asset 交给上层', async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
-    renderCard({ asset: PACK_ASSET, canEditPack: true, onAction });
+    renderCard({ asset: PACK_ASSET, canCreatePack: true, onAction });
 
     await user.click(screen.getByRole('button', { name: '编辑封装' }));
     expect(onAction).toHaveBeenCalledWith('editPack', PACK_ASSET);
   });
 
   it('没有 library:create 就不出现（后端 PATCH 会 403）', () => {
-    renderCard({ asset: PACK_ASSET, canEditPack: false });
+    renderCard({ asset: PACK_ASSET, canCreatePack: false });
     expect(screen.queryByRole('button', { name: '编辑封装' })).not.toBeInTheDocument();
   });
 
   it('别人的包不出现（与「共享 / 删除」同一套归属口径）', () => {
     renderCard({
       asset: {...PACK_ASSET, ownerId: 'u2'},
-      canEditPack: true,
+      canCreatePack: true,
       viewer: {id: 'u1', canDeleteAny: false},
     });
     expect(screen.queryByRole('button', { name: '编辑封装' })).not.toBeInTheDocument();
@@ -198,8 +198,8 @@ describe('LibraryCard · 编辑封装', () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     renderCard({
-      asset: {...PACK_ASSET, ownerId: 'u2'},
-      canEditPack: false,
+      asset: {...PACK_ASSET, ownerId: 'u2', visibility: 'team'},
+      canCreatePack: false,
       viewer: {id: 'u1', canDeleteAny: false, canUpdateAnyPack: true},
       onAction,
     });
@@ -209,5 +209,14 @@ describe('LibraryCard · 编辑封装', () => {
       'editPack',
       expect.objectContaining({id: PACK_ASSET.id, ownerId: 'u2'}),
     );
+  });
+
+  it('协作权限不越过可见性：未共享的私有包仍没有入口', () => {
+    renderCard({
+      asset: {...PACK_ASSET, ownerId: 'u2', visibility: 'personal'},
+      canCreatePack: false,
+      viewer: {id: 'u1', canDeleteAny: false, canUpdateAnyPack: true},
+    });
+    expect(screen.queryByRole('button', { name: '编辑封装' })).not.toBeInTheDocument();
   });
 });
