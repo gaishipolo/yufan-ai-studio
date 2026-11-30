@@ -855,6 +855,14 @@ async def compile_for(
     random_settings = None
     if payload.use_random_prompt:
         _check_random_request(spec, payload)
+        # 已确定超限的模板不再白付一次模型调用；不确定的（当前没超、改写后可能超）
+        # 仍按产品口径先调模型，编译后再判——避免上界估算误伤短稿。
+        limit = prompt_limit_for_capability(model_capability(chosen))
+        if len(spec.prompt) > limit:
+            raise BadRequest(
+                f"模板当前提示词 {len(spec.prompt)} 字，已超过执行层上限 {limit} 字；"
+                "随机档只会更长，请先缩短或改用均衡档"
+            )
         # 配置是 app_meta 里的运行期状态：必须在结束只读事务之前读出来。
         random_settings = (await read_random_settings(session)).settings
     else:
