@@ -51,6 +51,7 @@ from modules.task.enums import AspectRatio, TaskScope, TaskStatus
 from modules.task.models import (
     TaskAssetReference,
     TaskFavorite,
+    TaskIdempotencyTombstone,
     VideoTask,
     dumps_params,
     remember_previous_external_id,
@@ -384,6 +385,16 @@ class TaskService:
             )
         )
         if row is None:
+            tombstone = await self.session.scalar(
+                select(TaskIdempotencyTombstone.id).where(
+                    TaskIdempotencyTombstone.owner_id == actor_id,
+                    TaskIdempotencyTombstone.key == key,
+                )
+            )
+            if tombstone is not None:
+                raise Conflict(
+                    "该幂等键对应的任务已被删除：要重新生成请使用新的幂等键"
+                )
             return None
         if not fingerprint_matches(row.idempotency_fingerprint, fingerprint):
             raise Conflict(
@@ -850,6 +861,28 @@ class TaskService:
                     await abandon_submission(task.id)
                 except Exception:  # noqa: BLE001 - 台账作废失败不能留下删不掉的卡
                     logger.exception("删除前作废提交台账失败 id=%s", task.id)
+        # 删行会释放唯一索引：给用过的幂等键留墓碑，挡住同键重放。
+        tombstoned: list[TaskIdempotencyTombstone] = []
+        for task in removing.values():
+            if not task.idempotency_key:
+                continue
+            exists = await self.session.scalar(
+                select(TaskIdempotencyTombstone.id).where(
+                    TaskIdempotencyTombstone.owner_id == task.author_id,
+                    TaskIdempotencyTombstone.key == task.idempotency_key,
+                )
+            )
+            if exists is None:
+                tombstoned.append(
+                    TaskIdempotencyTombstone(
+                        owner_id=task.author_id,
+                        key=task.idempotency_key,
+                        fingerprint=task.idempotency_fingerprint or "",
+                        task_id=task.id,
+                    )
+                )
+        if tombstoned:
+            self.session.add_all(tombstoned)
         await self.repo.purge_favorites(list(removing))
         # ORM 事件也会清索引；这里显式再删一次，兜住批量 SQL / 事件被绕过的路径。
         await self.session.execute(

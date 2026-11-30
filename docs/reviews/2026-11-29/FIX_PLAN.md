@@ -691,3 +691,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.86 第八十二批 Low 状态（2026-11-30）
 
 - 素材库 L4：**done**。`/library/packs/page` 返回 items/total；标签过滤下推后分页，只加载当前页成员；选择器取前 100 并在超出时提示收窄。
+
+### 8.87 第八十三批 High 收尾（2026-11-30）
+
+- 任务 H3：**done**。新增幂等键墓碑表（迁移 `h3f6d4a35c97`）；删除带键任务后再用同键提交返回 409，不再可能重复付费。

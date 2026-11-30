@@ -309,3 +309,22 @@ def _drop_task_references(_mapper: object, connection: object, task: VideoTask) 
     connection.execute(  # type: ignore[attr-defined]
         delete(TaskAssetReference).where(TaskAssetReference.task_id == task.id)
     )
+
+
+class TaskIdempotencyTombstone(Base, UUIDMixin):
+    """删除任务后留下的幂等键墓碑。
+
+    任务行删了，唯一索引 `ux_video_tasks_author_idempotency` 就不再拦住同一个
+    `idempotencyKey` 的重放：客户端读超时重发会新建并**再提交一次**。
+    墓碑只回答「这个键用过了」，不含内容；新提交必须换键。
+    """
+
+    __tablename__ = "task_idempotency_tombstones"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "key", name="uq_task_idem_tombstones_owner_key"),
+    )
+
+    owner_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    key: Mapped[str] = mapped_column(String(64), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    task_id: Mapped[str] = mapped_column(String(32), nullable=False)

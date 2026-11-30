@@ -1446,3 +1446,37 @@ def test_only_the_author_can_rename_a_task(client: TestClient, api: str) -> None
         ).status_code
         == 200
     )
+
+
+def test_deleted_task_leaves_an_idempotency_tombstone(client: TestClient, api: str) -> None:
+    """删掉带幂等键的任务后，同键重放不能再新建/再提交一次。"""
+    from uuid import uuid4
+
+    from db.session import get_session_factory
+    from modules.task.models import TaskIdempotencyTombstone
+
+    key = f"tomb-{uuid4().hex}"
+    body = {"prompt": "墓碑用例", "idempotencyKey": key}
+    created = client.post(f"{api}/tasks", json=body)
+    assert created.status_code == 201, created.text
+    task_id = created.json()["data"]["id"]
+
+    async def cleanup() -> None:
+        from sqlalchemy import delete
+
+        async with get_session_factory()() as session:
+            await session.execute(
+                delete(TaskIdempotencyTombstone).where(TaskIdempotencyTombstone.key == key)
+            )
+            await session.commit()
+
+    try:
+        assert (
+            client.request("DELETE", f"{api}/tasks", json={"ids": [task_id]}).status_code
+            == 200
+        )
+        replay = client.post(f"{api}/tasks", json=body)
+        assert replay.status_code == 409, replay.text
+        assert "已被删除" in replay.json()["message"]
+    finally:
+        asyncio.run(cleanup())
