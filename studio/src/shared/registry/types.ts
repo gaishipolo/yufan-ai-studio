@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import type { ProductId } from '@/shared/config/products';
 
 /* ------------------------------------------------------------------
  * 模块注册表的公共类型 —— 骨架对外的唯一扩展契约
@@ -98,6 +99,8 @@ export interface SlotContribution {
 export interface AppModule {
   /** 全局唯一，kebab-case，通常与目录名一致 */
   id: string;
+  /** 归属产品；缺省落在 AI 工作台。产品切换与侧栏按它隔离。 */
+  product?: ProductId;
   /** 仅用于调试与错误信息；没写 nav 时也是入口标题的兜底 */
   title?: string;
   /**
@@ -118,10 +121,12 @@ export interface ResolvedRoute {
   permissions: Permission[];
   layout: 'shell' | 'bare';
   moduleId: string;
+  product: ProductId;
 }
 
 export interface ResolvedNavItem extends NavItemDef {
   moduleId: string;
+  product: ProductId;
 }
 
 export interface NavGroup {

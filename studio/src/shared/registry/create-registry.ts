@@ -1,4 +1,5 @@
 import { lazy } from 'react';
+import { DEFAULT_PRODUCT, PRODUCTS } from '@/shared/config/products';
 import type {
   AppModule,
   AppRegistry,
@@ -58,6 +59,11 @@ export function createRegistry(modules: AppModule[]): AppRegistry {
 
     if (!mod.routes.length) fail(`模块 ${mod.id} 至少需要声明一条路由`);
 
+    const product = mod.product ?? DEFAULT_PRODUCT;
+    if (!PRODUCTS.some((item) => item.id === product)) {
+      fail(`模块 ${mod.id} 声明了未知产品 ${product}`);
+    }
+
     for (const def of mod.routes) {
       assertRouteDef(mod, def);
       const path = normalizePath(def.path);
@@ -76,6 +82,7 @@ export function createRegistry(modules: AppModule[]): AppRegistry {
         permissions,
         layout,
         moduleId: mod.id,
+        product,
       });
 
       /* 侧栏入口：path 与 permissions 继承本路由，模块只写 label / icon / group 等展示信息 */
@@ -83,7 +90,7 @@ export function createRegistry(modules: AppModule[]): AppRegistry {
         const navOwner = navOwners.get(path);
         if (navOwner) fail(`导航项 ${path} 在 ${navOwner} 与 ${mod.id} 中重复`);
         navOwners.set(path, mod.id);
-        navItems.push({ ...def.nav, path, permissions, moduleId: mod.id });
+        navItems.push({ ...def.nav, path, permissions, moduleId: mod.id, product });
       }
     }
 

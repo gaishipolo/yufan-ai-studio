@@ -6,6 +6,32 @@
     "version": "0.2.0"
   },
   "paths": {
+    "/api/v1/mixcut": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "混剪工作台状态",
+        "operationId": "status_api_v1_mixcut_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutStatusOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [
@@ -9768,6 +9794,33 @@
         "type": "object",
         "title": "ApiResponse[MeOut]"
       },
+      "ApiResponse_MixcutStatusOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutStatusOut]"
+      },
       "ApiResponse_NoneType_": {
         "properties": {
           "code": {
@@ -15167,6 +15220,19 @@
         ],
         "title": "MeOut",
         "description": "`GET /identity/me`：前端靠 `permissions` 渲染菜单与按钮。"
+      },
+      "MixcutStatusOut": {
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "title": "Ready"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ready"
+        ],
+        "title": "MixcutStatusOut"
       },
       "ModelChainIn": {
         "properties": {

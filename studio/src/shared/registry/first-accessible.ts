@@ -1,6 +1,8 @@
 import { can } from '@/shared/access/evaluate';
 import { HOME_PATH } from '@/shared/config/app';
+import type { ProductId } from '@/shared/config/products';
 import type { Subject } from '@/shared/access/types';
+import { navGroupsForProduct } from './products';
 import type { AppRegistry } from './types';
 
 /**
@@ -17,8 +19,12 @@ import type { AppRegistry } from './types';
 export function firstAccessiblePath(
   subject: Subject | null | undefined,
   registry: AppRegistry,
+  product?: ProductId,
 ): string {
-  for (const group of registry.navGroups) {
+  const groups = product
+    ? navGroupsForProduct(registry.navGroups, product)
+    : registry.navGroups;
+  for (const group of groups) {
     for (const item of group.items) {
       if (can(subject, item.permissions)) return item.path;
     }

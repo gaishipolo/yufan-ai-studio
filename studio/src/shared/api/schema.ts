@@ -1082,6 +1082,11 @@ export interface MeOut {
   permissions?: string[];
 }
 
+/** MixcutStatusOut */
+export interface MixcutStatusOut {
+  ready: boolean;
+}
+
 /** ModelChainIn */
 export interface ModelChainIn {
   models?: string[];
@@ -2700,6 +2705,8 @@ export interface EndpointData {
   "POST /api/v1/llm-config/providers/{name}/rename": LlmProviderOut;
   /** 对供应商发一次真实最小请求 */
   "POST /api/v1/llm-config/providers/{name}/test": ProviderTestOut;
+  /** 混剪工作台状态 */
+  "GET /api/v1/mixcut": MixcutStatusOut;
   /** 运行时配置清单（密钥脱敏） */
   "GET /api/v1/model-driver/config": ConfigListOut;
   /** 修改运行时配置，下一次请求即生效 */

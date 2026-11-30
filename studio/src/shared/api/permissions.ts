@@ -62,6 +62,12 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    group: '混剪',
+    items: [
+      { code: 'mixcut:read', name: '查看混剪', description: '' },
+    ],
+  },
+  {
     group: '系统',
     items: [
       { code: 'export:read:audit', name: '导出操作留痕', description: '' },
@@ -122,6 +128,10 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { code: 'page:image', name: '生图', description: '关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any', requires: ['catalog:read', 'image:create', 'image:delete', 'image:read', 'image:read:all', 'image:retry:any'], route: '/image' },
       { code: 'page:library', name: '资产库', description: '关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update', requires: ['library:case:read', 'library:create', 'library:delete', 'library:delete:any', 'library:draft:review', 'library:generation:ingest', 'library:pack:update:any', 'library:read', 'library:share', 'library:share:approve', 'library:share:approve:group', 'library:share:approve:team', 'library:share:direct', 'library:tag:manage', 'library:update'], route: '/library' },
       { code: 'page:llm', name: 'LLM 配置', description: '关联接口：llm_config:read, llm_config:write', requires: ['llm_config:read', 'llm_config:write'], route: '/llm' },
+      { code: 'page:mixcut-assets', name: '剪辑素材库', description: '剪辑专用素材的分类、标签与引用', requires: ['mixcut:read'], route: '/mixcut/assets' },
+      { code: 'page:mixcut-create', name: '创建工单', description: '用框架或自定义配置创建混剪工单', requires: ['mixcut:read'], route: '/mixcut/create' },
+      { code: 'page:mixcut-review', name: '混剪审片', description: '审核混剪成片并通过入库', requires: ['mixcut:read'], route: '/mixcut/review' },
+      { code: 'page:mixcut-tasks', name: '混剪任务中心', description: '查看混剪工单与生成进度', requires: ['mixcut:read'], route: '/mixcut/tasks' },
       { code: 'page:ops', name: '运维', description: '关联接口：model_driver:config:read, model_driver:config:write, model_driver:refresh', requires: ['model_driver:config:read', 'model_driver:config:write', 'model_driver:refresh'], route: '/ops' },
       { code: 'page:shots', name: '镜头库', description: '关联接口：shot:read', requires: ['shot:read'], route: '/shots' },
       { code: 'page:storyboards', name: '分镜模板库', description: '关联接口：storyboard:read', requires: ['storyboard:read'], route: '/storyboards' },
@@ -177,6 +187,7 @@ export const PERMISSION_CODES = [
   'library:update',
   'llm_config:read',
   'llm_config:write',
+  'mixcut:read',
   'model_driver:cancel',
   'model_driver:cancel:any',
   'model_driver:config:read',
@@ -189,6 +200,10 @@ export const PERMISSION_CODES = [
   'page:image',
   'page:library',
   'page:llm',
+  'page:mixcut-assets',
+  'page:mixcut-create',
+  'page:mixcut-review',
+  'page:mixcut-tasks',
   'page:ops',
   'page:shots',
   'page:storyboards',

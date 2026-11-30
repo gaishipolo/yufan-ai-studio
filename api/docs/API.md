@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **165** 个接口 / **13** 个模块
+> 版本 `0.2.0`｜共 **166** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -113,6 +113,12 @@ Authorization: Bearer <accessToken>
 | `usage:read` | 查看用量看板 | 查看自己在指定区间内的生成用量（次数 / 时长 / 张数） |
 | `usage:read:all` | 查看全部用量 | 用量看板的数据范围可以切到「全部成员」，并按使用人查看构成 |
 
+**混剪**
+
+| 权限码 | 名称 | 说明 |
+|---|---|---|
+| `mixcut:read` | 查看混剪 |  |
+
 **系统**
 
 | 权限码 | 名称 | 说明 |
@@ -175,6 +181,10 @@ Authorization: Bearer <accessToken>
 | `page:image` | 生图 | 关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any |
 | `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
 | `page:llm` | LLM 配置 | 关联接口：llm_config:read, llm_config:write |
+| `page:mixcut-assets` | 剪辑素材库 | 剪辑专用素材的分类、标签与引用 |
+| `page:mixcut-create` | 创建工单 | 用框架或自定义配置创建混剪工单 |
+| `page:mixcut-review` | 混剪审片 | 审核混剪成片并通过入库 |
+| `page:mixcut-tasks` | 混剪任务中心 | 查看混剪工单与生成进度 |
 | `page:ops` | 运维 | 关联接口：model_driver:config:read, model_driver:config:write, model_driver:refresh |
 | `page:shots` | 镜头库 | 关联接口：shot:read |
 | `page:storyboards` | 分镜模板库 | 关联接口：storyboard:read |
@@ -270,12 +280,13 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 导出 | 6 | 见下方 `4.8` |
-| 资产库 | 48 | 见下方 `4.9` |
-| LLM 配置 | 7 | 见下方 `4.10` |
-| 模型驱动 | 12 | 见下方 `4.11` |
-| 模板封装 | 29 | 见下方 `4.12` |
-| 用量看板 | 2 | 见下方 `4.13` |
+| 混剪 | 1 | 见下方 `4.8` |
+| 导出 | 6 | 见下方 `4.9` |
+| 资产库 | 48 | 见下方 `4.10` |
+| LLM 配置 | 7 | 见下方 `4.11` |
+| 模型驱动 | 12 | 见下方 `4.12` |
+| 模板封装 | 29 | 见下方 `4.13` |
+| 用量看板 | 2 | 见下方 `4.14` |
 
 ### 4.1 身份（42 个）
 
@@ -1599,7 +1610,23 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 导出（6 个）
+### 4.8 混剪（1 个）
+
+| 方法 | 路径 | 说明 | 鉴权 |
+|---|---|---|---|
+| `GET` | `/api/v1/mixcut` | 混剪工作台状态 | 🔒 |
+
+#### `GET /api/v1/mixcut`
+
+**混剪工作台状态**
+
+**响应** `ApiResponse<MixcutStatusOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ready` | `boolean` | 是 |  |
+
+### 4.9 导出（6 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1703,7 +1730,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.9 资产库（48 个）
+### 4.10 资产库（48 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3172,7 +3199,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `rejectReason` | `string \| null` | 否 |  |
 | `trashedFromState` | `string \| null` | 否 |  |
 
-### 4.10 LLM 配置（7 个）
+### 4.11 LLM 配置（7 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3330,7 +3357,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `promptTokens` | `number` | 否 |  |
 | `completionTokens` | `number` | 否 |  |
 
-### 4.11 模型驱动（12 个）
+### 4.12 模型驱动（12 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3567,7 +3594,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.12 模板封装（29 个）
+### 4.13 模板封装（29 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -4417,7 +4444,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.13 用量看板（2 个）
+### 4.14 用量看板（2 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -5468,6 +5495,12 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 | `permissions` | `string[]` | 否 | 展开后的权限码；含 `*` 表示超级管理员 |
+
+### `MixcutStatusOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ready` | `boolean` | 是 |  |
 
 ### `ModelChainIn`
 

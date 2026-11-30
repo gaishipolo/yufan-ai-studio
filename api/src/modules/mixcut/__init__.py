@@ -1,0 +1,56 @@
+"""混剪：从剪辑素材库选材，按框架拼接成片。
+
+第一期只提供页面与权限骨架；素材库、框架、工单、渲染、审片随后按工单逐步接入。
+"""
+
+from api.module import ModuleSpec
+from core.pages import PageSpec
+from core.permissions import PermissionSpec
+from modules.mixcut.router import router
+
+module = ModuleSpec(
+    name="mixcut",
+    router=router,
+    tags=["混剪"],
+    description="混剪：剪辑素材库、框架、工单、审片",
+    order=45,
+    permissions=(
+        PermissionSpec(
+            "mixcut:read",
+            "查看混剪",
+            group="混剪",
+            pages=(
+                "page:mixcut-assets",
+                "page:mixcut-create",
+                "page:mixcut-tasks",
+                "page:mixcut-review",
+            ),
+        ),
+    ),
+    pages=(
+        PageSpec(
+            code="page:mixcut-assets",
+            name="剪辑素材库",
+            route="/mixcut/assets",
+            description="剪辑专用素材的分类、标签与引用",
+        ),
+        PageSpec(
+            code="page:mixcut-create",
+            name="创建工单",
+            route="/mixcut/create",
+            description="用框架或自定义配置创建混剪工单",
+        ),
+        PageSpec(
+            code="page:mixcut-tasks",
+            name="混剪任务中心",
+            route="/mixcut/tasks",
+            description="查看混剪工单与生成进度",
+        ),
+        PageSpec(
+            code="page:mixcut-review",
+            name="混剪审片",
+            route="/mixcut/review",
+            description="审核混剪成片并通过入库",
+        ),
+    ),
+)
