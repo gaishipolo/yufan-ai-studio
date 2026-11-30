@@ -296,8 +296,10 @@ class OpenAICompatibleClient:
         request: LlmRequest,
         *,
         timeout_sec: float | None = None,
+        deadline: float | None = None,
     ) -> LlmResponse:
-        """发一次调用。`timeout_sec` 覆盖客户端默认超时，仅作用这一次请求。"""
+        """发一次调用。`timeout_sec` 覆盖默认超时，`deadline` 是总预算截止点。"""
+        timeout_sec = _timeout_for(timeout_sec, deadline)
         if timeout_sec is not None and timeout_sec <= 0:
             raise BadRequest("LLM 单次超时必须大于 0 秒")
         # 平台 id → 上游 model 名：未知 id 抛 BadRequest（G2），不静默回落。
