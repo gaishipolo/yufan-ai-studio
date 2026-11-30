@@ -196,9 +196,9 @@ P2 起按各文档 §3 的 Medium/Low 顺序处理。Batch 3（library/image/sho
 
 - P0-1 身份 H1：**done**。空权限目录时 `prune_stale_permissions` 直接返回；回归用例锁定授权不被删。
 - P0-2 任务 H1：**done**。`VideoTaskStore.load` 的 `found` 补安全初值；模型 `max_references=0` 时不再 `UnboundLocalError`。
-- P0-3/P0-4、P1-1/P1-2 待做。
+- P0-3/P0-4、P1-1/P1-2：已由后续批次完成（见 8.1 下方与 8.15+）。
 - P0-3 任务 H2：**done**。`submit_unknown` 与带任务号一样要求 `confirmCharged`；审计保留 attempts/error。
-- P0-4 任务 H3：**partial**。删除在途任务前做审计 + `provider.cancel` + `abandon_submission`；幂等键同键重放的墓碑仍未实现。
+- P0-4 任务 H3：**done（后续收尾）**。删除在途任务前审计/cancel/abandon；幂等墓碑见 8.87。
 - P1-1 共享 H1：**done**。续期只有 401 清场；502/超时/断网保留会话，watch 30 秒后重试。
 - P1-2 共享 H2：**done（竞态窗口）**。401 失败后轮询跟票 600ms；对方始终不写回仍按 401 清场。
 
@@ -239,7 +239,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - P0-7 驱动 H2：**done**。`ReceiptConflict` 改为 409 + `no_submission_sent`；runner 保留意图标记并退避，不再判「提交结果未知」。
 - P1-1 用量 H1：**done**。usage/export 都过滤派生任务；总览、明细、导出回归已补。
 - P1-2 用量 H2：**done**。明细 `offset > 10_000` 直接 400，避免大页深拉全量。
-- P1-3 用量 H3：**partial**。overview/records 已限流，聚合查询加 5 万行上限；SQL `GROUP BY` 下推仍待做。
+- P1-3 用量 H3：**done（后续收尾）**。overview/records 限流 + 5 万行上限；SQL `GROUP BY` 下推见下方 done 行。
 - 生图 M1：**done**。`abandon_submission` 提前到 commit 前；失败 502 且记录保持 failed 可重试。
 - 驱动 M1：**done**。`abandon_receipt` 提前到 commit 前；失败 502 且任务保持 failed 可重试。
 - 用量 H3 SQL 下推：**done**。task/image provider 用 `GROUP BY` 聚合日桶与维度；`UsageRow.attempts` 承载组内条数；限流与 5 万组上限保留。
@@ -418,11 +418,11 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 ### 8.34 第三十批 Medium 状态（2026-11-29）
 
-- 模板规格基座 M5：**部分修复**。发布闸兜底要求与结构侧同口径（文本/音频不再被要求 emptyText）；文本单引用约束待产品决定。
+- 模板规格基座 M5：**done（后续收尾）**。兜底要求同口径；文本单引用约束见 8.90。
 
 ### 8.35 第三十一批 Low 状态（2026-11-29）
 
-- 用量/导出 L3：**部分修复**。`since >= until` 直接 422；`status` 交给数据源校验。
+- 用量/导出 L3：**done**。`since >= until` 422；`status` 入口收成任务词表（8.53）。
 - 素材库 L2：**已修复通配符**。关键词搜索按字面量转义 `%`/`_`。
 
 ### 8.36 第三十二批 Medium 状态（2026-11-29）
@@ -462,7 +462,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 ### 8.44 第四十批 Low 状态（2026-11-29）
 
-- 素材库 L5：**部分修复**。彻底删除清 `LibraryDraftReview`；历史申请单标记待契约。
+- 素材库 L5：**done（后续收尾）**。彻底删除清 `LibraryDraftReview`；`assetDeleted` 见 8.88。
 - 素材库 L10：**done**。入库归属只认原片 key，排除封面键与回收站行。
 
 ### 8.45 第四十一批 Medium 状态（2026-11-29）
@@ -471,11 +471,11 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 ### 8.46 第四十二批 Medium 状态（2026-11-29）
 
-- 模型驱动 M3：**部分修复**。锁按「是否真被持有」判定、`uploaded` 视为终态、无回执单独告警；libtv 台账（M2）仍待做。
+- 模型驱动 M3：**done（后续收尾）**。锁判定/终态/告警完成；libtv 台账见下方 M2 done。
 
 ### 8.47 第四十三批 Medium 状态（2026-11-29）
 
-- 模型驱动 M2：**部分修复**。grsai 快成功这类可轮询的「无 task_id」回执可回填；libtv 台账仍待写。
+- 模型驱动 M2：**done（后续收尾）**。可轮询无 task_id 回填；libtv 台账见 8.51。
 
 ### 8.48 第四十四批 Medium 状态（2026-11-29）
 
@@ -496,7 +496,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 ### 8.52 第四十八批 Low 状态（2026-11-29）
 
-- 生图 L4：**部分修复**。巡检两条扫描各加联合索引 `(status, created_at)` / `(status, updated_at)`；`coalesce` 表达式索引留待需要时再做。
+- 生图 L4：**定稿接受**。两条联合索引已加；`coalesce` 表达式索引当前规模不做。
 - 模型驱动 L4：**done**。4xx 保留上游 code/message（429 单独文案）；素材元数据的时长/宽高/帧率转换失败转 400 而不是 500。
 - 附带：百炼「未知回执禁止重提」的测试期望从 `UpstreamError` 校正为台账的 `ReceiptConflict`（行为早已收口到 guard）。
 
@@ -614,7 +614,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 ### 8.71 第六十七批 Low 状态（2026-11-29）
 
-- 模板规格前端 L3：**部分修复**。弹层重开清空搜索词；首帧旧筛选请求仍未消除。
+- 模板规格前端 L3：**done（后续收尾）**。layout effect 复位，旧筛选首帧请求已消除。
 - 模板规格前端 L6：**done**。userSelectableKeys 并入已知 billingMode，目录未就绪也能清洗老草稿。
 
 ### 8.72 第六十八批 Low 状态（2026-11-29）
@@ -636,11 +636,11 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 ### 8.76 第七十二批 Medium 状态（2026-11-29）
 
-- 用量/导出 M5：**部分修复**。CSV 写临时文件后 `put_file`，去掉应用内整份 bytes 副本；数据源仍返回 rows 列表，流式取数留待改端口协议。
+- 用量/导出 M5：**done（后续收尾）**。内置源 `iter_rows` 流式，rows/bytes 都不常驻；列表协议仅兜底。
 
 ### 8.77 第七十三批 Low 状态（2026-11-29）
 
-- 共享运行时 L5：**部分修复**。生成契约 `ApiResponse.data` 改为 `T | null`；手写封套与解包仍断言非空。
+- 共享运行时 L5：**done（后续收尾）**。手写封套也改 `T | null`，`auth.unwrap` 拒绝空数据。
 
 ### 8.78 第七十四批 Low 状态（2026-11-29）
 
@@ -652,7 +652,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 ### 8.80 第七十六批 Medium 状态（2026-11-29）
 
-- 任务 M6：**部分修复**。去字幕额度按成片作者计；并发窗口（count→insert）未原子化。
+- 任务 M6：**done（后续收尾）**。提交后按确定顺序复核名额，后到者自撤 + 429。
 
 ### 8.81 第七十七批 Low 状态（2026-11-29）
 
