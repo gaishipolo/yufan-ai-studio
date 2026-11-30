@@ -15,7 +15,7 @@ from modules.mixcut.router import router
 from modules.mixcut.service import bootstrap, seed_defaults
 
 # 副作用导入：注册 mixcut.render handler；漏了会启动期核对失败。
-from modules.mixcut import worker  # noqa: E402,F401  isort: skip
+from modules.mixcut import maintenance, worker  # noqa: E402,F401  isort: skip
 
 LIBRARY_REFERENCE_SOURCES = (
     LibraryReferenceSource(
@@ -115,6 +115,7 @@ module = ModuleSpec(
     bootstrap=bootstrap,
     seed=seed_defaults,
     jobs=("mixcut.render",),
+    periodic=("mixcut.tmp.gc",),
     library_reference_sources=LIBRARY_REFERENCE_SOURCES,
     pages=(
         PageSpec(

@@ -9,6 +9,7 @@ import {
 import { toast } from '@/shared/lib/toast';
 import { Button, Modal } from '@/shared/ui';
 import { defaultConfig } from '../model/defaults';
+import { ScopePicker } from './ScopePicker';
 import { SegmentEditor } from './SegmentEditor';
 
 export function CustomOrderPanel({
@@ -20,6 +21,8 @@ export function CustomOrderPanel({
 }) {
   const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultConfig(categories));
   const [cutCount, setCutCount] = useState(1);
+  const [scope, setScope] = useState<string[]>([]);
+  const [scopeOpen, setScopeOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [frameworkName, setFrameworkName] = useState('');
   const estimate = useEstimateMixcutOrder();
@@ -28,10 +31,10 @@ export function CustomOrderPanel({
   const navigate = useNavigate();
 
   useEffect(() => {
-    estimate.mutate({ config, cutCount, scopeAssetIds: [] });
+    estimate.mutate({ config, cutCount, scopeAssetIds: scope });
     // 配置/条数变化时重新预估；mutation 对象不能进依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config, cutCount]);
+  }, [config, cutCount, scope.join(',')]);
 
   const maxCuts = estimate.data?.maxCuts ?? 0;
   const canSubmit = !!estimate.data && maxCuts >= cutCount;
@@ -76,7 +79,7 @@ export function CustomOrderPanel({
               {
                 config,
                 cutCount,
-                scopeAssetIds: [],
+                scopeAssetIds: scope,
                 previewSeed: estimate.data.previewSeed,
               },
               {
@@ -92,6 +95,17 @@ export function CustomOrderPanel({
         >
           创建工单
         </Button>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-mute">
+          <span>{scope.length ? `范围：已选 ${scope.length} 条` : '范围：全库'}</span>
+          <Button size="sm" onClick={() => setScopeOpen(true)}>
+            选范围
+          </Button>
+          {scope.length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => setScope([])}>
+              清空
+            </Button>
+          )}
+        </div>
         <Button size="sm" onClick={() => setSaveOpen(true)}>
           保存为框架
         </Button>
@@ -132,6 +146,12 @@ export function CustomOrderPanel({
           </div>
         </div>
       </Modal>
+      <ScopePicker
+        open={scopeOpen}
+        value={scope}
+        onClose={() => setScopeOpen(false)}
+        onConfirm={setScope}
+      />
     </div>
   );
 }

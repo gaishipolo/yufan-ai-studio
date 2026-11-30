@@ -7,6 +7,7 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
 import { Button, Modal } from '@/shared/ui';
+import { ScopePicker } from './ScopePicker';
 
 interface CreateOrderModalProps {
   open: boolean;
@@ -16,6 +17,8 @@ interface CreateOrderModalProps {
 
 export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalProps) {
   const [cutCount, setCutCount] = useState(1);
+  const [scope, setScope] = useState<string[]>([]);
+  const [scopeOpen, setScopeOpen] = useState(false);
   const estimate = useEstimateMixcutOrder();
   const create = useCreateMixcutOrder();
   const navigate = useNavigate();
@@ -25,11 +28,11 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
     estimate.mutate({
       frameworkId: framework.id,
       cutCount,
-      scopeAssetIds: [],
+      scopeAssetIds: scope,
     });
     // 只在打开/条数变化时重算；estimate 对象每次渲染都会变，不能进依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, framework?.id, cutCount]);
+  }, [open, framework?.id, cutCount, scope.join(',')]);
 
   const maxCuts = estimate.data?.maxCuts ?? 0;
   const canSubmit = maxCuts >= cutCount && cutCount > 0;
@@ -68,9 +71,17 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
           )}
         </div>
 
-        <p className="text-meta text-ink-mute">
-          本次默认使用整个剪辑素材库；范围选择会在自定义工单里接上。
-        </p>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-mute">
+          <span>范围：{scope.length ? `已选 ${scope.length} 条` : '整个剪辑素材库'}</span>
+          <Button size="sm" onClick={() => setScopeOpen(true)}>
+            选范围
+          </Button>
+          {scope.length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => setScope([])}>
+              清空
+            </Button>
+          )}
+        </div>
 
         <div className="flex justify-end gap-2">
           <Button onClick={onClose} disabled={create.isPending}>
@@ -86,7 +97,7 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
                 {
                   frameworkId: framework.id,
                   cutCount,
-                  scopeAssetIds: [],
+                  scopeAssetIds: scope,
                   previewSeed: estimate.data.previewSeed,
                 },
                 {
@@ -105,6 +116,12 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
           </Button>
         </div>
       </div>
+      <ScopePicker
+        open={scopeOpen}
+        value={scope}
+        onClose={() => setScopeOpen(false)}
+        onConfirm={setScope}
+      />
     </Modal>
   );
 }
