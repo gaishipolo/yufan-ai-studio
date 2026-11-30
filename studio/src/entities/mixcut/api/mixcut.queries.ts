@@ -9,6 +9,7 @@ import type {
   MixcutFrameworkPatchIn,
   MixcutEstimateIn,
   MixcutOrderIn,
+  MixcutReviewIn,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyPatchIn,
 } from '@/shared/api/schema';
@@ -219,4 +220,33 @@ export function useMixcutRenderVideo(renderId: string | null) {
     return () => URL.revokeObjectURL(objectUrl);
   }, [query.data]);
   return { url, ...query };
+}
+
+
+export function useMixcutReviewOrders() {
+  return useQuery({
+    queryKey: [...mixcutKeys.all, 'review-orders'],
+    queryFn: mixcutApi.listReviewOrders,
+  });
+}
+
+export function useReviewMixcutCut() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: MixcutReviewIn }) =>
+      mixcutApi.reviewCut(id, body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.all });
+    },
+  });
+}
+
+export function useApproveAllMixcutCuts() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (orderId: string) => mixcutApi.approveAll(orderId),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.all });
+    },
+  });
 }

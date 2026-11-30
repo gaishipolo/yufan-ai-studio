@@ -153,3 +153,19 @@ class MixcutOrderOut(CamelModel):
     cut_count: int
     cuts: list[MixcutCutOut] = Field(default_factory=list)
     created_at: UtcDateTime
+
+
+class MixcutReviewIn(CamelModel):
+    decision: Literal["approve", "reject"]
+    reason: str = Field(default="", max_length=300)
+    on_reject: Literal["remake", "discard"] | None = None
+
+
+class MixcutReviewResultOut(CamelModel):
+    cut_id: str
+    ok: bool
+    message: str = ""
+
+
+class MixcutReviewBatchOut(CamelModel):
+    results: list[MixcutReviewResultOut] = Field(default_factory=list)

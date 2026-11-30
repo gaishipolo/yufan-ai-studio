@@ -28,7 +28,9 @@ function RenderVideo({ render }: { render: MixcutRenderOut }) {
       controls
       playsInline
       className="mt-1.5 aspect-video w-full rounded-md bg-black"
-    />
+    >
+      <track kind="captions" />
+    </video>
   );
 }
 

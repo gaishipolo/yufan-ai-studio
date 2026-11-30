@@ -95,3 +95,15 @@ class MixcutRenderNotFound(AppError):
     code = errors.code(404, 7)
     message = "渲染记录不存在"
     http_status = 404
+
+
+class MixcutReviewInvalid(AppError):
+    code = errors.code(400, 8)
+    message = "审片操作不合法：驳回必须填原因并选择重做或废弃"
+    http_status = 400
+
+
+class MixcutRenderNotReady(AppError):
+    code = errors.code(409, 7)
+    message = "这条成片还没有渲染成功，不能通过"
+    http_status = 409

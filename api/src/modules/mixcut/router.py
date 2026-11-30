@@ -20,6 +20,7 @@ from modules.mixcut.dependencies import (
     MixcutOrderServiceDep,
     MixcutOrderUpdateDep,
     MixcutReadDep,
+    MixcutReviewDep,
     MixcutServiceDep,
     MixcutTaxonomyManageDep,
 )
@@ -41,6 +42,8 @@ from modules.mixcut.schema import (
     MixcutEstimateOut,
     MixcutOrderIn,
     MixcutOrderOut,
+    MixcutReviewBatchOut,
+    MixcutReviewIn,
     MixcutStatusOut,
     MixcutTagOut,
     MixcutTaxonomyNameIn,
@@ -135,6 +138,41 @@ async def render_video(
 ) -> StreamingResponse:
     key = await service.video_key(actor, render_id)
     return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")
+
+
+@router.get("/review/orders", summary="待审工单")
+async def review_orders(
+    service: MixcutOrderServiceDep,
+    actor: MixcutReviewDep,
+) -> ApiResponse[list[MixcutOrderOut]]:
+    return ApiResponse.ok(await service.review_orders(actor))
+
+
+@router.post("/cuts/{cut_id}/review", summary="审核一条成片")
+async def review_cut(
+    cut_id: str,
+    payload: MixcutReviewIn,
+    service: MixcutOrderServiceDep,
+    actor: MixcutReviewDep,
+) -> ApiResponse[MixcutOrderOut]:
+    return ApiResponse.ok(
+        await service.review_cut(
+            actor,
+            cut_id,
+            decision=payload.decision,
+            reason=payload.reason,
+            on_reject=payload.on_reject,
+        )
+    )
+
+
+@router.post("/orders/{order_id}/review/approve-all", summary="批量通过")
+async def approve_all(
+    order_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutReviewDep,
+) -> ApiResponse[MixcutReviewBatchOut]:
+    return ApiResponse.ok(await service.approve_all(actor, order_id))
 
 
 @router.get("/frameworks", summary="我的框架")

@@ -270,6 +270,14 @@ def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> N
     render_id = submitted_order["cuts"][0]["render"]["id"]
     assert client.get(f"{API}/mixcut/renders/{render_id}/video", headers=headers).status_code == 404
 
+    not_reviewable = client.post(
+        f"{API}/mixcut/cuts/{submitted_order['cuts'][0]['id']}/review",
+        json={"decision": "approve"},
+        headers=headers,
+    )
+    assert not_reviewable.status_code == 409
+    assert client.get(f"{API}/mixcut/review/orders", headers=headers).json()["data"] == []
+
     tight = {
         "segments": [
             {"key": f"s{i}", "categoryId": "cat_front", "mode": "manual", "assetIds": [ids[i]]}

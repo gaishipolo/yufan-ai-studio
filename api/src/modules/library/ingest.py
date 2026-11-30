@@ -596,6 +596,19 @@ class SqlLibraryIngest:
         # 写进去的，归属由它负责，所以这里是 trusted；HTTP 端点不是。
         return await GenerationIngest(session, get_storage()).run(request, trusted=True)
 
+    async def confirm_generated(self, session: AsyncSession, asset_id: str) -> bool:
+        row = await session.get(LibraryAsset, asset_id)
+        if row is None or row.deleted_at is not None:
+            return False
+        if row.state == "active":
+            return True
+        if row.state != "draft":
+            return False
+        row.state = "active"
+        row.state_version = row.state_version + 1
+        await session.commit()
+        return True
+
 
 # --------------------------------------------------------------------------- #
 # 入参映射

@@ -334,6 +334,136 @@
         }
       }
     },
+    "/api/v1/mixcut/review/orders": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "待审工单",
+        "operationId": "review_orders_api_v1_mixcut_review_orders_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_MixcutOrderOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mixcut/cuts/{cut_id}/review": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "审核一条成片",
+        "operationId": "review_cut_api_v1_mixcut_cuts__cut_id__review_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cut_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cut Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutReviewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutOrderOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mixcut/orders/{order_id}/review/approve-all": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "批量通过",
+        "operationId": "approve_all_api_v1_mixcut_orders__order_id__review_approve_all_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutReviewBatchOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/frameworks": {
       "get": {
         "tags": [
@@ -11175,6 +11305,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutOrderOut]"
       },
+      "ApiResponse_MixcutReviewBatchOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutReviewBatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutReviewBatchOut]"
+      },
       "ApiResponse_MixcutStatusOut_": {
         "properties": {
           "code": {
@@ -17519,6 +17676,80 @@
           "progress"
         ],
         "title": "MixcutRenderOut"
+      },
+      "MixcutReviewBatchOut": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutReviewResultOut"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "title": "MixcutReviewBatchOut"
+      },
+      "MixcutReviewIn": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Reason",
+            "default": ""
+          },
+          "onReject": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "remake",
+                  "discard"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onreject"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "MixcutReviewIn"
+      },
+      "MixcutReviewResultOut": {
+        "properties": {
+          "cutId": {
+            "type": "string",
+            "title": "Cutid"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "cutId",
+          "ok"
+        ],
+        "title": "MixcutReviewResultOut"
       },
       "MixcutSegment": {
         "properties": {

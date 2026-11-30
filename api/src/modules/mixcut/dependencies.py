@@ -33,3 +33,4 @@ MixcutOrderServiceDep = Annotated[MixcutOrderService, Depends(get_mixcut_order_s
 MixcutOrderCreateDep = Annotated[CurrentUser, Depends(require("mixcut:order:create"))]
 MixcutOrderReadDep = Annotated[CurrentUser, Depends(require("mixcut:order:read"))]
 MixcutOrderUpdateDep = Annotated[CurrentUser, Depends(require("mixcut:order:update"))]
+MixcutReviewDep = Annotated[CurrentUser, Depends(require("mixcut:review"))]

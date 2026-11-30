@@ -90,6 +90,12 @@ module = ModuleSpec(
             group="混剪",
             pages=("page:mixcut-tasks",),
         ),
+        PermissionSpec(
+            "mixcut:review",
+            "审核混剪成片",
+            group="混剪",
+            pages=("page:mixcut-review",),
+        ),
     ),
     bootstrap=bootstrap,
     seed=seed_defaults,
