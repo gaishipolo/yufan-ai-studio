@@ -730,3 +730,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.95 第九十一批 Low 收尾（2026-11-30）
 
 - 素材库 L1：**done（含本地）**。本地 `/static` 改为签名 token 受控路由；S3 走预签名。未签名/过期/篡改 401，`<img>` 无需额外请求头。
+
+### 8.96 第九十二批修正（2026-11-30）
+
+- 模板封装 L5：写路径改在 `save`/`validate` 入口 400 拒绝 `randomPrompt`；读取保留老值，修复老草稿列表 500。

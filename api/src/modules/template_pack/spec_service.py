@@ -288,10 +288,19 @@ def _raise_first(report: GateReport) -> None:
         raise BadRequest(blocker.message, details=blocker.details)
 
 
+def _reject_retired_random_prompt(payload: TemplateSpecIn) -> None:
+    """读路径允许老数据，写路径明确拒绝：字段已下线，别再假装保存。"""
+    if payload.random_prompt:
+        raise BadRequest(
+            "randomPrompt 已下线：随机文案改为可选槽位的未选时文案，请改槽位"
+        )
+
+
 async def validate(
     session: AsyncSession, actor: CurrentUser, payload: TemplateSpecIn
 ) -> SpecValidateOut:
     """按发布级检查预演；不落库，只回 valid / fingerprint。"""
+    _reject_retired_random_prompt(payload)
     report = await review_publish(session, actor, payload)
     _raise_first(report)
     return SpecValidateOut(valid=True, fingerprint=report.fingerprint)
@@ -301,6 +310,7 @@ async def save(
     session: AsyncSession, actor: CurrentUser, payload: TemplateSpecIn
 ) -> TemplateSpecOut:
     """保存草稿。同 key 同内容幂等；`revision` 不匹配则 409。"""
+    _reject_retired_random_prompt(payload)
     report = await review_draft(session, actor, payload)
     _raise_first(report)
     fingerprint = report.fingerprint

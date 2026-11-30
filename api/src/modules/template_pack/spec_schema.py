@@ -213,15 +213,6 @@ class TemplateSpecIn(StrictIn):
     #: 参与编译、校验、指纹或内联；保留只为老数据回看与接口兼容。
     random_prompt: str = Field(default="", max_length=MAX_PROMPT)
 
-    @field_validator("random_prompt")
-    @classmethod
-    def _random_prompt_retired(cls, value: str) -> str:
-        # 字段还留在契约里只为读老数据；写路径直接拒，避免「200 保存、读回仍是旧值」。
-        if value:
-            raise ValueError(
-                "randomPrompt 已下线：随机文案改为可选槽位的未选时文案，请改槽位"
-            )
-        return value
     slots: list[SpecSlotIn] = Field(default_factory=list, max_length=MAX_SLOTS)
     #: 封装容器的名字。**可以不声明**（老草稿也没有这个键）：缺省 = 每个容器都
     #: 用回退名「封装槽位 N」，前端按段序算出来。

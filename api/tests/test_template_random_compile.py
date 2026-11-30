@@ -207,7 +207,7 @@ def test_retired_random_prompt_is_rejected_on_write(client: TestClient) -> None:
     raw = "随机档：{{slot:nope}} {{Mixed 2*}} 都别管"
     draft = _draft(video, first, second, randomPrompt=raw)
     response = client.post(API, json=draft, headers=headers)
-    assert response.status_code == 422, response.text
+    assert response.status_code == 400, response.text
     assert "randomPrompt 已下线" in response.text
 
 
@@ -222,7 +222,7 @@ def test_editing_only_random_prompt_does_not_create_a_version(
 
     draft["randomPrompt"] = "只改这个死字段"
     rejected = client.post(API, json=draft, headers=headers)
-    assert rejected.status_code == 422, rejected.text
+    assert rejected.status_code == 400, rejected.text
     second = client.post(f"{API}/{draft['key']}/publish", headers=headers)
     assert second.status_code == 200, second.text
     assert second.json()["data"]["version"] == 1

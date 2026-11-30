@@ -1945,3 +1945,50 @@ def test_limits_expose_the_image_capability_ceiling(client: TestClient) -> None:
     headers = _headers(client)
     limits = client.get(f"{API}/limits", headers=headers).json()["data"]
     assert limits["imagePromptExecutionLimit"] < limits["promptExecutionLimit"]
+
+
+def test_legacy_draft_with_retired_random_prompt_is_still_readable(
+    client: TestClient,
+) -> None:
+    """老草稿里存着 randomPrompt：读路径不能 500，写路径才拒绝。"""
+    import asyncio
+
+    from db.session import get_session_factory
+    from modules.template_pack.models import TemplateSpec as SpecRow
+
+    key = "legacy-random-prompt"
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                SpecRow(
+                    spec_key=key,
+                    name="老草稿",
+                    owner_id="u_001",
+                    status="draft",
+                    draft={
+                        "key": key,
+                        "name": "老草稿",
+                        "model": "libtv-wan3-replacement",
+                        "prompt": "x {{Mixed 1}}",
+                        "randomPrompt": "旧随机文案",
+                        "slots": [],
+                    },
+                )
+            )
+            await session.commit()
+
+    async def drop() -> None:
+        from sqlalchemy import delete
+
+        async with get_session_factory()() as session:
+            await session.execute(delete(SpecRow).where(SpecRow.spec_key == key))
+            await session.commit()
+
+    asyncio.run(seed())
+    try:
+        listed = client.get(API)
+        assert listed.status_code == 200, listed.text
+        assert any(item["key"] == key for item in listed.json()["data"]["items"])
+    finally:
+        asyncio.run(drop())
