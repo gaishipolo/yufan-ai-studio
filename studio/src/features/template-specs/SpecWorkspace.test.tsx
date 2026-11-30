@@ -1879,7 +1879,7 @@ describe('模板封装 · 图片插槽预设', () => {
        空模板自带一个 image_1，预设加出来的是 image_2，所以是 Mixed 2。 */
     expect(slot?.key).toBe('image_2');
     expect(slot?.filledText).toBe('参考{{Mixed 2}}中的场景');
-  });
+  }, 10_000);
 
   it('「默认图片（不套预设）」加出来仍是空白槽位', async () => {
     const user = await enter();

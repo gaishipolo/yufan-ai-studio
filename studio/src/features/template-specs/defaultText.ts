@@ -69,6 +69,14 @@ const OPEN_RE = /⟦e:([a-z][a-z0-9_]{0,39})⟧/g;
 /** 锚点结束标记：`⟦/e⟧`（不带 key —— 一段只有一个归属）。 */
 const CLOSE = '⟦/e⟧';
 
+/** 锚点开始标记的唯一拼写。DOM 坐标换算与正文解析都用它，别再手写模板串。 */
+export function anchorOpen(slotKey: string): string {
+  return `⟦e:${slotKey}⟧`;
+}
+
+/** 锚点结束标记。 */
+export const ANCHOR_CLOSE = CLOSE;
+
 /** 一段默认描述在正文里的位置（字符偏移，`start` 含、`end` 不含）。 */
 export interface AnchorSpan {
   slotKey: string;

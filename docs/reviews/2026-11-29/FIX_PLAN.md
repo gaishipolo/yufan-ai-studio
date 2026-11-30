@@ -134,7 +134,7 @@ B2 在最热文件上且口径已分叉；F1/F2 是前端最热的两条链路�
 - F2 草稿结构编辑统一收尾（stale-closure 证伪，收益改为 normalize/groups 收口）。**done（2026-11-30）**：新增 `draftOps.ts`，六类结构操作统一为 `(draft, op) -> (draft', notices)`；重编号/改名/锚点/文案清理/`groups` 规范化各只留一处，页面 `setDraft` 只剩 applyOp 一个写点；新增 10 条操作单测，既有 75 条编辑/DOM 断言不改语义。
 - B3 槽位语法扩大为「判据 module」：引用形状、顺序、插入点、容量、作者参数校验。**done（2026-11-30，形状/顺序/兜底判据）**：`rules.py` 成为唯一 owner（`SLOT_REF` / `MIXED_REF` / `ordered_slots` / `is_visual_slot` / `is_optional_slot` / `is_rewritable_slot` / `has_single_ref` / `optional_slots_missing_fallback`），compile / 发布闸 / 随机档 / 文案改写 / Mixed 翻译全部复用；新增跨端字母表守卫，前端与后端漂移会当场变红。容量与作者参数校验仍按原入口。
 - B4 拆成语法层（`source.py`）与 runtime adapter（`openai_compatible.py`），补 migration 的 `MAX_CHAIN`。**done（2026-11-30）**：`MAX_CHAIN` / `parse_model_chain` / `normalize_model_chain` / `encode_model_chain` 全部下沉 `source.py`，adapter 只 re-export；store / 迁移复用同一语法；`/models` 改走 `OpenAICompatibleClient.list_models()`；新增 owner 守卫与 adapter 拉取测试。HTTP/模型表私有名清理仍属后续小项。
-- F4 改为「值坐标系 + 锚点清单」纯 module，不合并两个编辑器。
+- F4 改为「值坐标系 + 锚点清单」纯 module，不合并两个编辑器。**done（2026-11-30）**：新增 `promptCoordinates.ts`，DOM↔值偏移的序列化/长度/选区/设光标/公共前缀只此一份；锚点拼写从 `defaultText` 导出；补 8 条坐标单测，编辑器只消费函数。
 
 ### 7.2 候选判定修正
 

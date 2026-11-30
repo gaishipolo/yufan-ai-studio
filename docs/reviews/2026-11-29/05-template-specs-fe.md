@@ -204,6 +204,7 @@
 **F4 提示词文档模型 —— 部分证实。**
 - 重复确实存在：`RichPromptEditor.tsx:349-377,403-411,736-770` 与 `MentionTextarea.tsx:106-125,162-183` 各有一份 mention 检测/过滤/键盘导航/CursorMenu。
 - 但 H1 的根因不是「组件里代码多」，而是**两套坐标（DOM 偏移 / value 偏移）没有单一 owner**：`serialize`、`lengthOf`、`pointOffset`、`setCaret`（`77-286`）各自维持换算，调用点（`712`）漏转一次就坏数据。所以 F4 的落点应是「值坐标系 + 锚点清单」的纯 module（`serialize`/`caretToValueOffset`/`paint` 的输入输出都只进出一个坐标系），而不是把两个编辑器合成一个；`contenteditable` 与 `textarea` 的 DOM 形态不同，共用面只能到这一层。
+- **状态（2026-11-30）**：已落地 `promptCoordinates.ts`：序列化、值长度、DOM 点→值偏移、选区、设光标、公共前缀只此一份；锚点拼写由 `defaultText.anchorOpen` / `ANCHOR_CLOSE` 提供；补 8 条坐标单测，`RichPromptEditor` 只消费函数。
 
 ## 7. 未验证与开放问题
 

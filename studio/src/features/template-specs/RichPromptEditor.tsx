@@ -17,6 +17,14 @@ import {
 } from './mention';
 import type { MentionCandidate, MentionTextareaHandle } from './MentionTextarea';
 import {parseAnchors} from './defaultText';
+import {
+  CARET_BUFFER,
+  commonPrefixLength,
+  domCaretValueOffset,
+  domSelectionValueOffsets,
+  serializePromptDom,
+  setDomCaretAtValueOffset,
+} from './promptCoordinates';
 import { CursorMenu, CursorMenuItem, CursorMenuGroup, type CaretPoint } from './CursorMenu';
 import { caretPointOf, selectionEndPoint } from './caretPoint';
 /* 正则与计数拆到 capsuleCount.ts：fast-refresh 要求组件文件只导出组件。 */
@@ -50,240 +58,6 @@ const normalizeToken = (raw: string) => raw.replace(/\s+/g, '');
  * 是拼音、`value` 里是上一次的成文，一重建就把拼音吞了。`isComposing` 也要看，
  * Chrome 的 `input` 事件在组字中途照样会来。
  */
-
-/**
- * 序列化：DOM → 带 token 与锚点的纯文本。这是「界面上是什么」的唯一真相来源。
- *
- * **锚点标记在这里被重建**：DOM 里默认描述段显示的是高亮文字（没有标记），
- * 但 `value` 里必须留着 `⟦e:key⟧…⟦/e⟧` —— 它记着「这段归哪个槽位」，
- * 作者改字后靠它把位置找回来。
- */
-/**
- * 光标缓冲区：高亮段首尾各放一个只含零宽字符的文本节点。
- *
- * 没有它时，若高亮段是正文第一段/最后一段，浏览器找不到段外的文本节点放光标，
- * 会把光标塞进高亮段里 —— 作者在段首打「前缀」，字却变成了默认描述的一部分
- * （高亮跟着变大），而不是普通正文。零宽节点给光标一个**段外**的落点。
- *
- * 序列化时只剥**独占**的零宽字符，作者真的打进来的字照常保留。
- */
-const CARET_BUFFER = '\u200b';
-
-/** 缓冲区节点：只含零宽字符、带标记。作者真的在里面打字时它仍有内容。 */
-function isBuffer(node: Node): boolean {
-  return node instanceof HTMLElement && node.dataset.caretBuffer === '';
-}
-
-function serializeText(text: string): string {
-  return text.replaceAll(CARET_BUFFER, '');
-}
-
-function serialize(root: HTMLElement): string {
-  let out = '';
-  for (const node of Array.from(root.childNodes)) {
-    /* 缓冲区整体跳过它自己的零宽字符；作者打进来的普通字照常收。 */
-    if (isBuffer(node)) {
-      out += serializeText(node.textContent ?? '');
-    } else if (node.nodeType === Node.TEXT_NODE) {
-      out += serializeText(node.textContent ?? '');
-    } else if (node instanceof HTMLElement && node.dataset.token) {
-      out += node.dataset.token;
-    } else if (node instanceof HTMLElement && node.dataset.anchor) {
-      // 默认描述段：包回锚点标记，中间是作者写的字。
-      out += `⟦e:${node.dataset.anchor}⟧${serialize(node)}⟦/e⟧`;
-    } else if (node instanceof HTMLElement) {
-      // 浏览器有时会自己包一层（粘贴、输入法），递归下去
-      out += serialize(node);
-    }
-  }
-  return out;
-}
-
-/** 一串内容在「文本偏移」上占多长：chip 按它的 token 长度算，不按显示名。 */
-function lengthOf(node: Node): number {
-  /* 缓冲区在文本偏移上占 0：作者的操作坐标里不该有这个内部节点。 */
-  if (isBuffer(node)) return 0;
-  if (node.nodeType === Node.TEXT_NODE) return serializeText(node.textContent ?? '').length;
-  if (node instanceof HTMLElement) {
-    if (node.dataset.token) return node.dataset.token.length;
-    /* 锚点段：文本偏移上占「标记 + 内容 + 标记」——
-       `value` 里锚点占着位置，DOM 里没有，偏移换算必须把它算进去，
-       否则光标位置会随着锚点数量漂移。 */
-    if (node.dataset.anchor) {
-      const open = `⟦e:${node.dataset.anchor}⟧`.length;
-      const close = '⟦/e⟧'.length;
-      return (
-        open +
-        close +
-        Array.from(node.childNodes).reduce((sum, child) => sum + lengthOf(child), 0)
-      );
-    }
-    return Array.from(node.childNodes).reduce((sum, child) => sum + lengthOf(child), 0);
-  }
-  return 0;
-}
-
-/** 某个 DOM 点在**文本偏移**上落在哪；不在 `root` 里返回 `null`。 */
-function pointOffset(root: HTMLElement, container: Node, offset: number): number | null {
-  if (!root.contains(container)) return null;
-
-  let acc = 0;
-  let found = -1;
-  const visit = (node: Node): boolean => {
-    /* 锚点段：`value` 里标记占着位置，DOM 里没有。
-       进去之前加开始标记的长度，出来之后加结束标记的长度 ——
-       否则同一段文字在有锚点与无锚点两种正文里偏移不一样。 */
-    const anchor = node instanceof HTMLElement ? node.dataset.anchor : undefined;
-    if (anchor) acc += `⟦e:${anchor}⟧`.length;
-
-    if (node === container) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        /* 缓冲区里的光标折算成 0（它前面的字已在别处计过），
-           这样「在段首缓冲区打字」得到的位置正好在锚点之前。 */
-        if (node.parentElement && isBuffer(node.parentElement)) {
-          /* 缓冲区首字符是零宽（序列化时不算），之后作者打进来的字才算偏移。
-             光标在 `@` 后面时必须报出那个 `@` 的位置，否则 @ 候选检测失效。 */
-          const visible = Math.max(0, Math.min(offset, (node.textContent ?? '').length) - 1);
-          found = acc + visible;
-          return true;
-        }
-        acc += Math.min(offset, serializeText(node.textContent ?? '').length);
-      } else if (node instanceof HTMLElement && node.dataset.token) {
-        /* 胶囊是**一整枚**：边界落在它上面时，offset 1 = 它的**末尾**。
-           这里必须按 token 长度算（lengthOf 的口径 = data-token 的长度）——
-           按子节点（显示名）长度算会把选区截短，「主图 {{Mixed 1}}」被切成
-           「主图 {{M」+「ixed 1}}」，一半进默认描述、一半留在正文。 */
-        acc += offset > 0 ? lengthOf(node) : 0;
-      } else {
-        for (let i = 0; i < offset; i += 1) {
-          const child = node.childNodes[i];
-          if (child) acc += lengthOf(child);
-        }
-      }
-      found = acc;
-      return true;
-    }
-    if (node.nodeType === Node.TEXT_NODE || (node instanceof HTMLElement && node.dataset.token)) {
-      acc += lengthOf(node);
-      return false;
-    }
-    let hit = false;
-    for (const child of Array.from(node.childNodes)) {
-      if (visit(child)) {
-        hit = true;
-        break;
-      }
-    }
-    // 没在里面找到：这个锚点整段算过去了（标记 + 内容 + 标记）。
-    if (anchor && !hit) acc += '⟦/e⟧'.length;
-    return hit;
-  };
-  /* 从 root **自己**开始走：选区边界可能就落在 root 上 —— 用户框选到正文
-     末尾时，浏览器把终点表示成「root 的第 N 个子节点之后」，容器是 root。
-     只遍历子节点的话永远匹配不到 container → 返回 null → 选区被当成空的 →
-     框选菜单不弹（作者框最后一段就没反应）。 */
-  visit(root);
-  return found >= 0 ? found : null;
-}
-
-/**
- * 整条选区在**文本偏移**上的起止。
- *
- * 粘贴要知道「从哪到哪」：光标处插入是 `start === end`，选中一段再粘是替换。
- */
-function selectionOffsets(root: HTMLElement): { start: number; end: number } | null {
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return null;
-  const range = selection.getRangeAt(0);
-  const start = pointOffset(root, range.startContainer, range.startOffset);
-  const end = pointOffset(root, range.endContainer, range.endOffset);
-  if (start === null || end === null) return null;
-  return { start, end };
-}
-
-/** 当前光标在**文本偏移**上的位置。 */
-function caretOffset(root: HTMLElement): number {
-  return selectionOffsets(root)?.end ?? 0;
-}
-
-/** 两段文字从头开始有多长是一样的 —— 也就是「这次改动从哪儿起头」。 */
-function commonPrefix(a: string, b: string): number {
-  let index = 0;
-  while (index < a.length && index < b.length && a[index] === b[index]) index += 1;
-  return index;
-}
-
-/** 把光标放到「文本偏移」处。落在胶囊内部时放到它后面。 */
-function setCaret(root: HTMLElement, offset: number): void {
-  const selection = window.getSelection();
-  if (!selection) return;
-
-  let acc = 0;
-  let point: { node: Node; offset: number } | null = null;
-
-  const visit = (node: Node): boolean => {
-    /* 锚点段：`value` 里标记占着位置，DOM 里没有。
-       进去之前加开始标记的长度，出来之后加结束标记的长度。 */
-    const anchor = node instanceof HTMLElement ? node.dataset.anchor : undefined;
-    if (anchor) acc += `⟦e:${anchor}⟧`.length;
-
-    if (node.nodeType === Node.TEXT_NODE) {
-      /* 缓冲区：偏移上占 0，只在 offset 正好落在它这里时作为落点。
-         作者打字时光标停在缓冲区里，重绘后要放回同一处。 */
-      if (node.parentElement && isBuffer(node.parentElement)) {
-        if (acc >= offset) {
-          point = {node, offset: 0};
-          return true;
-        }
-        return false;
-      }
-      const len = serializeText(node.textContent ?? '').length;
-      if (acc + len >= offset) {
-        point = { node, offset: Math.max(0, offset - acc) };
-        return true;
-      }
-      acc += len;
-      return false;
-    }
-    if (node instanceof HTMLElement && node.dataset.token) {
-      const len = node.dataset.token.length;
-      if (acc + len >= offset) {
-        /* 光标不该落进胶囊里（它是 contenteditable=false）：
-           放到这枚胶囊**之后**。 */
-        const parent = node.parentNode ?? root;
-        point = { node: parent, offset: Array.from(parent.childNodes).indexOf(node) + 1 };
-        return true;
-      }
-      acc += len;
-      return false;
-    }
-    let hit = false;
-    for (const child of Array.from(node.childNodes)) {
-      if (visit(child)) {
-        hit = true;
-        break;
-      }
-    }
-    if (anchor && !hit) acc += '⟦/e⟧'.length;
-    return hit;
-  };
-  for (const child of Array.from(root.childNodes)) {
-    if (visit(child)) break;
-  }
-
-  const range = document.createRange();
-  if (point) {
-    const { node, offset: at } = point as { node: Node; offset: number };
-    const limit = node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').length : node.childNodes.length;
-    range.setStart(node, Math.min(at, limit));
-    range.collapse(true);
-  } else {
-    range.selectNodeContents(root);
-    range.collapse(false);
-  }
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
 
 export interface RichPromptEditorProps {
   value: string;
@@ -428,7 +202,7 @@ export const RichPromptEditor = forwardRef<MentionTextareaHandle, RichPromptEdit
       const report = () => {
         const root = rootRef.current;
         if (!root) return;
-        const range = selectionOffsets(root);
+        const range = domSelectionValueOffsets(root);
         if (!range || range.start === range.end) {
           onSelectionChange(null, null);
           return;
@@ -622,13 +396,13 @@ export const RichPromptEditor = forwardRef<MentionTextareaHandle, RichPromptEdit
          曾经段内引用画成纯文字、这里也就只数段外；改成段内也画胶囊后，
          计数没跟着改曾导致「默认描述里含插槽引用时那段框不出来」。 */
       const expected = expectedCapsuleCount(value);
-      if (serialize(root) === value && painted === expected) return;
+      if (serializePromptDom(root) === value && painted === expected) return;
 
       const caret = pendingCaret.current;
       pendingCaret.current = null;
       paint(root, value);
       caretRef.current = caret ?? Math.min(caretRef.current, value.length);
-      setCaret(root, caret ?? value.length);
+      setDomCaretAtValueOffset(root, caret ?? value.length);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [value, candidates]);
 
@@ -690,9 +464,9 @@ export const RichPromptEditor = forwardRef<MentionTextareaHandle, RichPromptEdit
     const syncFromDom = () => {
       const root = rootRef.current;
       if (!root) return;
-      const at = caretOffset(root);
+      const at = domCaretValueOffset(root);
       caretRef.current = at;
-      const text = serialize(root);
+      const text = serializePromptDom(root);
       origin.current = 'type';
       if (onChange(text) === false) {
         /* 写入被拒（父组件的引用校验）：DOM 里那些字必须撤掉。
@@ -701,10 +475,10 @@ export const RichPromptEditor = forwardRef<MentionTextareaHandle, RichPromptEdit
 
            光标放在**两段文字的公共前缀末尾** = 这次改动开始的位置：
            打了半个 token 被拒时，光标不会莫名跳到文末。 */
-        const back = commonPrefix(text, value);
+        const back = commonPrefixLength(text, value);
         paint(root, value);
         caretRef.current = back;
-        setCaret(root, back);
+        setDomCaretAtValueOffset(root, back);
         updateMention(detectMention(value, back));
         return;
       }
@@ -785,7 +559,7 @@ export const RichPromptEditor = forwardRef<MentionTextareaHandle, RichPromptEdit
       const root = rootRef.current;
       if (!root) return;
       // 选中一段再粘 = 替换；光标处粘 = 插入
-      const range = selectionOffsets(root) ?? { start: value.length, end: value.length };
+      const range = domSelectionValueOffsets(root) ?? { start: value.length, end: value.length };
       const caret = range.start + pasted.length;
       insert(value.slice(0, range.start) + pasted + value.slice(range.end), caret);
     };
@@ -820,7 +594,7 @@ export const RichPromptEditor = forwardRef<MentionTextareaHandle, RichPromptEdit
             onPaste={onPaste}
             onBlur={() => {
               const root = rootRef.current;
-              if (root) caretRef.current = caretOffset(root);
+              if (root) caretRef.current = domCaretValueOffset(root);
               close();
             }}
             className={cn(
