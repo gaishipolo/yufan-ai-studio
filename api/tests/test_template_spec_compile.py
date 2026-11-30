@@ -678,3 +678,20 @@ def test_filled_slot_without_a_prompt_reference_is_rejected() -> None:
     spec = _spec(_user("extra", 1, min_count=0, max_count=1), editable="x")
     with pytest.raises(BadRequest, match="没有引用"):
         compile_spec(spec, _fills(extra=(HERO,)))
+
+
+def test_text_slot_can_only_be_referenced_once() -> None:
+    """一槽一素材：同一文本槽位被引用两次时，两个插入点只能拿到同一个编号，拒绝。"""
+    text_slot = InputSlot(
+        key="text_1",
+        type="text",
+        binding="user",
+        ref_mode="attachment",
+        position=1,
+        label="文案",
+        min_count=1,
+        max_count=1,
+    )
+    spec = _spec(text_slot, editable="{{slot:text_1}} 与 {{slot:text_1}}")
+    with pytest.raises(BadRequest, match="只能插入一次"):
+        validate_spec(spec)

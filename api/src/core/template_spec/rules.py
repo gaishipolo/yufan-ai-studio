@@ -226,7 +226,17 @@ def validate_spec(spec: TemplateSpec) -> None:
 
     _validate_groups(spec)
 
-    _validate_prompt_text(spec.prompt, keys, "提示词", _attachment_slots(spec))
+    _validate_prompt_text(
+        spec.prompt,
+        keys,
+        "提示词",
+        _attachment_slots(spec),
+        {
+            slot.key: (slot.label.strip() or slot.key)
+            for slot in spec.slots
+            if slot.type == "text"
+        },
+    )
     # 槽位文案里的引用同理（选中时文案的自引用也只允许单个引用）。
 
     _validate_slot_texts(spec)
@@ -242,7 +252,11 @@ def _attachment_slots(spec: TemplateSpec) -> dict[str, str]:
 
 
 def _validate_prompt_text(
-    text: str, keys: set[str], name: str, attachments: dict[str, str]
+    text: str,
+    keys: set[str],
+    name: str,
+    attachments: dict[str, str],
+    text_slots: dict[str, str] | None = None,
 ) -> None:
     """一段提示词的形状校验：引用都存在、不裸写 `{{Text N}}`、长度与空值。
 
@@ -272,6 +286,15 @@ def _validate_prompt_text(
         if ref not in keys:
             raise BadRequest(
                 f"{name}引用了不存在的槽位「{ref}」：删槽位时要把它的引用一并删掉"
+            )
+    for key, label in (text_slots or {}).items():
+        count = sum(
+            1 for match in _SLOT_REF.finditer(text) if match.group(1) == key
+        )
+        if count > 1:
+            raise BadRequest(
+                f"{name}引用了文本槽位「{label}」{count} 次：一槽一素材，"
+                "同一段文案只能插入一次"
             )
     if len(text) > MAX_PROMPT:
         raise BadRequest(f"{name}不能超过 {MAX_PROMPT} 字（现在 {len(text)}）")

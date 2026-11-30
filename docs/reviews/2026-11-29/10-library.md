@@ -54,7 +54,7 @@
 - 触发与后果：已有一份 `origin=upload` 的普通视频，再以 `/library/source-videos` 上传同一份字节 → 201 返回的是旧行，`origin` 仍是 `upload`，模板库按 `origins=["template_source"]` 挑「原片」永远挑不到，用户以为模板库坏了。同理 `upload?purpose=case` 对已存在素材返回 `purpose=""`：接口 201、素材不在案例池，模板卡片看不到；文本「新建 + 打标签」命中秒传时标签被丢。
 - 最小修复属主：`modules/library/service.py::_ingest` 与 `text_assets.py::create`——命中时按本次入参做**最小补丁**（仅当旧值更弱时提升：`origin` 保持首次来源、`purpose` 允许从空升到 `case`、标签做并集），或明确返回 `created=false` 让调用方知道没有生效。
 - 验证：先普通上传，再以 `source-videos`/`purpose=case` 上传同字节，断言响应 `origin`/`purpose` 与入口一致（或返回 `created=false`）；文本：同名内容二次提交带 `tagIds`，断言标签已写入。
-- **状态（2026-11-29）**：已修复元数据部分。秒传命中时 `purpose` 可从空升到 `case`、`origin` 可升到 `template_source`；文本秒传把标签做并集写回。`name` 仍保留旧行（避免秒传静默改名）。
+- **状态（2026-11-30）**：已修复。秒传命中时 `purpose`/`origin` 按来源升级，文本秒传标签并集写回；`name` 保留旧行是有意行为（秒传不能静默改名）。
 
 ### M3 草稿采纳/驳回没有并发闸：两人同时审批会写两条轨迹、版本只 +1，采纳与驳回还能互相覆盖
 
@@ -110,7 +110,7 @@
 - 触发与后果：两个编辑者同时改成员：后提交者整体覆盖（成员、`position`、封面、标签全替换），前一位的操作无提示丢失；管理员（`delete:any`）可以静默替换别人包里的图，而 `library:update` 的语义是「修改本人资产」（`__init__.py:79-84`）。`state_version` 只在最后 +1，前端拿到的版本无法用于检测。
 - 最小修复属主：`modules/library/service.py::update_pack`——加 `expectedVersion`（与 `patch` 同口径，条件 UPDATE 抢占），并把改写他人包的权限换成显式管理员码或禁止。
 - 验证：两个请求带同一 `expectedVersion` 改同一包，断言第二个 409；非 owner 且只有 `library:delete:any` 的账号改包，断言 403（或产品确认后补测试固定现状）。
-- **状态（2026-11-29）**：已修复并发部分。`PackPatchIn` 新增 `expectedVersion`，`update_pack` 用条件 UPDATE 抢占版本，`PackSummaryOut/PackOut` 回传 `stateVersion`；两个请求带同一版本时第二个 409。改写他人包的权限口径（`library:delete:any`）维持现状，待产品确认是否收紧为显式管理员码。
+- **状态（2026-11-30）**：已修复并发；权限口径**维持现状**（持 `library:delete:any` 可改包，与删除权限一致，已在权限文案写明）。
 
 ### L1 `cover_url` 用未签名地址，与受控的 `/thumbnail` 两套口径
 
