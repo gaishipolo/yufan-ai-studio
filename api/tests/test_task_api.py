@@ -1480,3 +1480,55 @@ def test_deleted_task_leaves_an_idempotency_tombstone(client: TestClient, api: s
         assert "已被删除" in replay.json()["message"]
     finally:
         asyncio.run(cleanup())
+
+
+def test_concurrent_in_flight_bypass_is_rejected_after_commit(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """并发下两次都读到「未满」时，提交后按顺序复核，后到的那条自己撤掉。"""
+    from core.config import get_settings
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+    from modules.task.repository import TaskRepository
+
+    monkeypatch.setattr(get_settings(), "task_max_in_flight_per_user", 1)
+
+    async def always_room(self, owner_id: str) -> int:  # noqa: ARG001
+        return 0
+
+    monkeypatch.setattr(TaskRepository, "count_in_flight", always_room)
+
+    # 新账号：库里没有别人的在途任务干扰提交后的排名复核。
+    headers = _bearer(client, "cap-owner", "并发账号", ["task:create", "task:read"])
+    first = client.post(f"{api}/tasks", headers=headers, json={"prompt": "并发一"})
+    assert first.status_code == 201, first.text
+    try:
+        second = client.post(f"{api}/tasks", headers=headers, json={"prompt": "并发二"})
+        assert second.status_code == 429, second.text
+
+        async def count() -> int:
+            from sqlalchemy import func, select
+
+            async with get_session_factory()() as session:
+                return int(
+                    await session.scalar(
+                        select(func.count()).select_from(VideoTask).where(
+                            VideoTask.author_id == "cap-owner",
+                            VideoTask.status.in_(("queued", "running")),
+                        )
+                    )
+                    or 0
+                )
+
+        assert asyncio.run(count()) == 1
+    finally:
+        async def cleanup() -> None:
+            from sqlalchemy import delete
+
+            async with get_session_factory()() as session:
+                await session.execute(
+                delete(VideoTask).where(VideoTask.author_id == "cap-owner")
+            )
+                await session.commit()
+
+        asyncio.run(cleanup())

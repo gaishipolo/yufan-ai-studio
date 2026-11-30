@@ -700,3 +700,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 - 素材库 L5：**done**。`ShareRequestOut.assetDeleted` 标记资产已彻底删除的历史申请单。
 - 模板规格前端 L3：**补记 done**。layout effect 复位已消除旧筛选首帧请求。
+
+### 8.89 第八十五批 Medium 收尾（2026-11-30）
+
+- 任务 M6：**done**。去字幕按成片作者计数；提交后按确定顺序复核名额，并发穿透的后到者自撤 + 429。

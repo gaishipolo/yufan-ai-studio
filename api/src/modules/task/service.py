@@ -374,6 +374,41 @@ class TaskService:
                 "等其中几条跑完再提交，否则会挤占别人的排队时间"
             )
 
+    async def _enforce_in_flight_after_commit(
+        self, owner_id: str, task_id: str
+    ) -> None:
+        """插入后按确定顺序复核名额，兜住并发窗口。
+
+        「count 后 insert」两个并发请求都能读到 `limit-1`。提交后按
+        `(created_at, id)` 重新排名，超出上限的那条自己撤掉；只撤自己，
+        不误伤先到的那条。跨进程也成立（不依赖进程内锁）。
+        """
+        limit = get_settings().task_max_in_flight_per_user
+        if limit <= 0:
+            return
+        ids = list(
+            await self.session.scalars(
+                select(VideoTask.id)
+                .where(
+                    VideoTask.author_id == owner_id,
+                    VideoTask.status.in_(
+                        (TaskStatus.QUEUED.value, TaskStatus.RUNNING.value)
+                    ),
+                )
+                .order_by(VideoTask.created_at, VideoTask.id)
+            )
+        )
+        if len(ids) <= limit or task_id in ids[:limit]:
+            return
+        await self.session.execute(
+            delete(TaskAssetReference).where(TaskAssetReference.task_id == task_id)
+        )
+        await self.session.execute(delete(VideoTask).where(VideoTask.id == task_id))
+        await self.session.commit()
+        raise RateLimited(
+            f"该账号在途任务已达上限 {limit} 条，本次提交未生效，请稍后重试"
+        )
+
     async def _idempotent_task(
         self, actor_id: str, key: str, fingerprint: str
     ) -> VideoTask | None:
@@ -554,6 +589,7 @@ class TaskService:
                     return raced
             raise
 
+        await self._enforce_in_flight_after_commit(actor.id, task.id)
         # 一行完成「入队 + 幂等键 + 超时 + 后续轮询编排」
         await self._dispatch(task)
         logger.info("任务已创建并入队 id=%s author=%s model=%s", task.id, actor.id, spec.id)
@@ -653,6 +689,7 @@ class TaskService:
                 raise
             return raced
 
+        await self._enforce_in_flight_after_commit(task.author_id, task.id)
         await self._dispatch(task)
         logger.info("去字幕任务已创建 id=%s parent=%s", task.id, parent.id)
         return task
