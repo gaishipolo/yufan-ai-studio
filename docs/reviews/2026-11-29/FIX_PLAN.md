@@ -743,5 +743,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - B3：`rules.py` 成为引用形状与判据唯一 owner；跨端字母表守卫。
 - B4：链语法/编码下沉 `source.py`，`/models` 走 client adapter；store 私有名转公开。
 - F4：`promptCoordinates.ts` 收口 DOM ↔ 值坐标换算；8 条坐标单测。
+- 产品口径（2026-11-30）：`LLM_<N>_MODEL` **废弃**（运行时字段已删，迁移不再落盘，改名/删除清理遗留键）；
+  429 **按链换供应商**（`RateLimited` 可降级，已有跨供应商用例钉住）。
 - 验证：后端 **2556 passed / 15 skipped**；`ruff check src tests migrations` 通过；`mypy --platform win32 src` 324 文件通过；前端 `npm run verify` **1524 passed**（typecheck / lint / 视觉令牌 / build 全绿）。
 - 未 push（用户未要求）。

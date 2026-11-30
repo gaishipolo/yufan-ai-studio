@@ -172,6 +172,9 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
     changes: dict[str, str] = {}
     for key in old_keys:
         suffix = key[len(old_prefix) :]
+        # `_MODEL` 已废弃：改名时直接丢掉，不把旧字段带到新名字上。
+        if suffix == "MODEL":
+            continue
         value = values[key]
         if suffix == "MODELS":
             value = encode_models(new_models)
@@ -280,7 +283,8 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
     api_key = values.get(legacy_keys[1], "")
     entries = parse_model_entries(values.get(legacy_keys[2], ""))
     if not entries and values.get(legacy_keys[3], "").strip():
-        # V1 只配了单值 LLM_MODEL：用一个由上游名派生的 id 建一条映射。
+        # 旧 V1 只配了单值 LLM_MODEL：仅用它**派生**一条映射，不再把
+        # `_MODEL` 写到新供应商（具名供应商的 `_MODEL` 已废弃）。
         upstream = values[legacy_keys[3]].strip()
         slug = re.sub(r"[^a-z0-9]+", "-", upstream.lower()).strip("-") or "default"
         entries = ((f"llm/{slug}", upstream),)
@@ -318,8 +322,6 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
     }
     if api_key.strip():
         changes[f"{new_prefix}API_KEY"] = validate_env_value("密钥", api_key)
-    if values.get(legacy_keys[3], "").strip():
-        changes[f"{new_prefix}MODEL"] = values[legacy_keys[3]]
     if values.get(legacy_keys[4], "").strip():
         changes[f"{new_prefix}TIMEOUT_SEC"] = values[legacy_keys[4]]
     overridden = _env_owned(tuple(changes))

@@ -254,11 +254,12 @@
 
 - 未运行测试：所有"会红/不会红"的判断为读码推断；M5 的并发后果需真跑一次定性。
 - `infra/http.validate_public_url` 是否解析 DNS、是否挡 CNAME 到内网未审；`store._validate_base_url` 同口径复用，那边有洞则这里同洞。
-- `LLM_<N>_MODEL`（单值上游名）在具名供应商下是否还有语义：`source.py:223` 读它、`openai_compatible.py:184-203` 仅模块常量兜底、
-  `migration.py:301-302` 会搬运，但页面不展示不校验。是否废弃待产品确认。
+- `LLM_<N>_MODEL`（单值上游名）**已废弃（2026-11-30 产品拍板）**：运行时不再读取，`ProviderConfig` / `LLMSettings` 字段已删；
+  迁移只把它当作旧 V1 的映射派生来源，不再写入新供应商；改名/删除会清掉这个遗留键。
 - 链由 pydantic-settings（`get_llm_settings()`）与自家 `LINE_RE`（`read_model_chain()`）两条路径解析，含 `#`/引号/反斜杠时
   可能结果不同（当前只放模型 id，实际不触发）。
 - 部署中是否真实存在 `alpha` + `alpha_two` 这类命名未知（H1 触发面），`permissions.py` 是否已约定禁止未查文档；
   `core/audit.py` 落库与二次脱敏未读——`router.py:162,300` 把 `base_url` 写进审计，env 注入的 URL 未经校验，
   理论上可含 `user:pass@host`（运维误配，非攻击面）。
-- 口径待定：`_should_fallback` 把 429 当可降级（`client.py:371`），链会立刻打下一家；是否符合"限流应退避而非换家"，产品侧无结论。
+- **已定（2026-11-30）**：429 按链**换供应商**，不退避重试同一家。`_should_fallback` 把 `RateLimited` 视为可降级；
+  `test_默认模型_429时按链降级` 已钉住「minimax 429 → primary」的跨供应商路径与 `calls`/`base_urls`。

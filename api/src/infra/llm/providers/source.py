@@ -12,7 +12,10 @@
 ## 形状
 
 ```
-LLM_<NAME>_BASE_URL / _API_KEY / _MODELS / _MODEL / _TIMEOUT_SEC
+LLM_<NAME>_BASE_URL / _API_KEY / _MODELS / _TIMEOUT_SEC
+
+旧 `LLM_<NAME>_MODEL`（单值上游名）已废弃：运行时不再读取；它只保留在
+`all_keys_of` 里用于删除/改名时清理。模型 id 与上游名以 `_MODELS` 为准。
 ```
 
 旧 `default` 供应商（`LLM_BASE_URL` 等无名字键）已停用；历史配置通过
@@ -72,6 +75,9 @@ def all_keys_of(name: str) -> tuple[str, str, str, str, str]:
 
     删除供应商时必须按**精确键名**清，不能用 `LLM_<NAME>_` 前缀：
     `alpha` 与 `alpha_two` 共享前缀，前缀删除会把兄弟供应商一起搬走。
+
+    含已废弃的 `_MODEL`：它不再被读取，但删除/改名时要一并清掉，
+    否则同名重建会继承旧值。
     """
     base_url, api_key, models = keys_of(name)
     prefix = base_url.removesuffix("_BASE_URL")
@@ -227,7 +233,6 @@ class ProviderConfig:
     base_url: str
     api_key: str
     models: str
-    model: str
     timeout_sec: float
     base_url_env: str
     api_key_env: str
@@ -242,14 +247,12 @@ def provider_config(name: str) -> ProviderConfig:
     api_key, _ = effective(key_key, values)
     models, _ = effective(models_key, values)
     prefix = f"LLM_{name.upper()}"
-    model, _ = effective(f"{prefix}_MODEL", values)
     timeout_raw, _ = effective(f"{prefix}_TIMEOUT_SEC", values)
     return ProviderConfig(
         name=name,
         base_url=base_url,
         api_key=api_key,
         models=models,
-        model=model,
         timeout_sec=_timeout(timeout_raw, f"{prefix}_TIMEOUT_SEC"),
         base_url_env=url_key,
         api_key_env=key_key,

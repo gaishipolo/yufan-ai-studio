@@ -242,6 +242,8 @@ def test_迁移只配LLM_MODEL的旧V1配置(clean_env: None) -> None:
     assert result.provider.models[0].id == "primary/qwen-plus"
     assert result.provider.models[0].upstream == "qwen-plus"
     assert read_model_chain() == ("primary/qwen-plus",)
+    # 单值 MODEL 只用于派生映射，迁移后不再写进新供应商（已废弃字段）。
+    assert "\nLLM_PRIMARY_MODEL=" not in "\n" + ENV_PATH.read_text(encoding="utf-8")
 
 
 def test_迁移把旧default模型id按上游名派生(clean_env: None) -> None:
@@ -577,7 +579,8 @@ def test_改名不会搬走同前缀兄弟供应商(clean_env: None) -> None:
 
     values = read_file_values()
     assert values.get("LLM_BETA_BASE_URL") == "https://alpha.example/v1"
-    assert values.get("LLM_BETA_MODEL") == "legacy-model"
+    assert values.get("LLM_BETA_MODEL") is None
+    assert values.get("LLM_ALPHA_MODEL") is None
     assert values.get("LLM_ALPHA_BASE_URL") is None
     assert values.get("LLM_ALPHA_TWO_BASE_URL") == "https://alpha-two.example/v1"
     assert values.get("LLM_ALPHA_TWO_API_KEY") == "sk-alpha-two"

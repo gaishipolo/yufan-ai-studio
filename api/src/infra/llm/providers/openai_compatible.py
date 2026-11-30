@@ -37,8 +37,6 @@ class LLMSettings(DriverSettings):
     base_url: str = ""  # 空 → 400，不猜默认网关
     api_key: str = ""
     timeout_sec: float = 120.0
-    # 上游模型名，如 qwen-plus / deepseek-v3。调用方用平台 id，这里翻译。
-    model: str = ""
     # 当前供应商的「平台 id → 上游模型名」映射（JSON 数组）。
     models: str = ""
     # 全局模型优先/降级链（JSON 数组，第一项为默认模型）。只有 `llm/default`
@@ -64,9 +62,6 @@ class LLMSettings(DriverSettings):
 
     def request_timeout(self) -> float:
         return self.timeout_sec
-
-    def default_upstream_model(self) -> str:
-        return self.model.strip()
 
     def model_table(self) -> dict[str, str]:
         """解析当前供应商的 models 字段。坏 JSON 直接抛 ``ValueError``。"""
@@ -121,7 +116,6 @@ def load_provider(name: str) -> ProviderRuntime:
         base_url=config.base_url,
         api_key=config.api_key,
         timeout_sec=config.timeout_sec,
-        model=config.model,
         models=config.models,
     )
     try:
