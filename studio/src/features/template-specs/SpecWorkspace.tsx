@@ -84,33 +84,21 @@ import {
   SLOT_TYPE_LABELS,
   SLOT_TYPES,
   authoredFingerprint,
-  blankSlot,
   blankSpec,
   fromCaseSnapshot,
   fromSpecOut,
   joinModelSelection,
   newKey,
-  nextGroupKey,
-  nextGroupLabel,
-  normalize,
   referenceChips,
-  renumberRefs,
-  rekeySlot,
-  setSlotOptional,
-  slotRefToken,
   slotTypeOf,
   splitModelSelection,
-  stripSlotRefsAuthored,
-  textsToClearForRequired,
   type SlotType,
 } from './specDraft';
 import {
   hydrateAnchors,
-  rekeyAnchor,
   stripAnchors,
-  replaceAnchorWithRef,
-  unwrapAnchor,
 } from './defaultText';
+import { applyDraftOp, type DraftOp } from './draftOps';
 import {DefaultTextMenu} from './DefaultTextMenu';
 import {
   assignDefaultText as assignPromptDefaultText,
@@ -122,9 +110,7 @@ import { ImageSlotPresetModal } from './ImageSlotPresetModal';
 import { TemplateTagManager } from './TemplateTagManager';
 import type { CaretPoint } from './CursorMenu';
 import {
-  filledTextOf,
   loadPresets,
-  nextPresetLabel,
   type ImageSlotPreset,
 } from './imageSlotPresets';
 
@@ -346,6 +332,21 @@ export function SpecWorkspace() {
   const slots = draft?.slots ?? [];
   const pickerSlot = picker?.target === 'slot' ? slots[picker.index] : undefined;
 
+  /* 结构编辑统一入口：纯变换在 `draftOps`，这里只落 state、播提示、开选择器。 */
+  const applyOp = (op: DraftOp) => {
+    if (!draft) return;
+    const outcome = applyDraftOp(draft, op);
+    for (const notice of outcome.notices) toast(notice.message, notice.tone);
+    if (!outcome.changed) return;
+    setDraft(outcome.draft);
+    if (outcome.focusKey) {
+      const index = (outcome.draft.slots ?? []).findIndex(
+        item => item.key === outcome.focusKey,
+      );
+      if (index >= 0) setPicker({target: 'slot', index});
+    }
+  };
+
   /* 容器名：声明了的用声明的，没声明的按段序回退「封装槽位1/2/…」。
      与模板库共用同一个解析（`groupLabels`），否则作者看到的框名与使用者看到
      的块名可能不是同一个 —— 这类不一致只在别人用的时候被发现。
@@ -359,16 +360,8 @@ export function SpecWorkspace() {
   );
 
   /** 改容器名。没有这一条就补一条（老草稿 / 刚从 latest 打开时的常态）。 */
-  const renameGroup = (group: string, label: string) => {
-    if (!draft) return;
-    const groups = draft.groups ?? [];
-    setDraft({
-      ...draft,
-      groups: groups.some(item => item.key === group)
-        ? groups.map(item => (item.key === group ? {...item, label} : item))
-        : [...groups, {key: group, label}],
-    });
-  };
+  const renameGroup = (group: string, label: string) =>
+    applyOp({kind: 'renameGroup', group, label});
 
   /* 当前模型里「由使用者选」的参数（计费模式）。作者不设它们 —— 写死等于
      替每个使用者决定要不要花积分。提交前会把草稿里残留的这类参数剔掉。 */
@@ -607,85 +600,8 @@ export function SpecWorkspace() {
      关掉配置弹窗时重新读一遍，二级菜单才会立刻出现刚加的预设。 */
   const [presets, setPresets] = useState<ImageSlotPreset[]>(() => loadPresets());
   const [presetConfigOpen, setPresetConfigOpen] = useState(false);
-  const patchSlot = (index: number, patch: Partial<SpecSlotIn>) => {
-    if (!draft) return;
-    const nextSlots = slots.slice();
-    const next = {...nextSlots[index], ...patch};
-    // 音频/文本一律是附加输入：类型一改就同步，别让用户先撞一次 400 再回来改。
-    if (next.type === 'audio' || next.type === 'text') next.refMode = 'attachment';
-    if (next.type === 'image' || next.type === 'video') {
-      next.refMode = 'mixed';
-    }
-    // 切成**必填**时清掉两段文案：必填 = 素材一定在 = 直接插编号，
-    // 这两段文案对它没有意义（后端也会拦：必填槽位带文案直接 400）。
-    //
-    // 判断用 `next`（**已经含新 minCount**）而不是切换前的槽位：按切换前
-    // 判断的话，切到必填那一刻 minCount 还是旧的（0），于是清不掉 ——
-    // 后端照样 400，作者看不出原因。
-    //
-    // **清掉并告知**，不静默丢：作者刚写的「人物参考 {{slot:hero}}」
-    // 悄悄消失，他会以为是自己记错了。切回「可选」时文案不会自动回来
-    // —— 那是作者的决定，不该由系统替他猜。
-    if ((next.minCount ?? 1) >= 1) {
-      const cleared = textsToClearForRequired(next);
-      if (cleared) {
-        Object.assign(next, cleared);
-        toast(
-          `「${next.label?.trim() || SLOT_TYPE_LABELS[slotTypeOf(next.type)]}」改成必填了，` +
-            '两段文案已清空（必填槽位一定是直接插入素材编号）',
-          'success',
-        );
-      }
-    }
-    /* 切成**已固定**时也清掉两段文案 —— 与「改成必填」是同一件事的两种说法：
-       素材一定在 → 直接插编号，没有「填了 / 没填」两种说法。
-       固定槽位的素材在封装时就定死了，一定有素材，所以两段文案对它没有意义。
-
-       而且固定槽位上界面**不再显示**这两个框（SlotCard 的 `!fixed && showTexts`），
-       留着就成了「看不见却还在生效」：编译期固定槽位有素材 → 确实走
-       filled_text（compile.py），作者会以为那句话已经没了。
-    */
-    if (next.binding === 'fixed' && nextSlots[index].binding !== 'fixed') {
-      const cleared = textsToClearForRequired(next);
-      if (cleared) {
-        Object.assign(next, cleared);
-        toast(
-          `「${next.label?.trim() || SLOT_TYPE_LABELS[slotTypeOf(next.type)]}」改成已固定了，` +
-            '两段文案已清空（固定槽位的素材是定死的，只有一种说法）',
-          'success',
-        );
-      }
-    }
-    nextSlots[index] = next;
-    /* **顺序不能反**：
-       1. 先重编号（此时 key 还没变，`{{Mixed N}}` 能换算回它自己的 key）；
-       2. 再决定改不改名 —— `rekeySlot` 靠「正文里有没有 `{{slot:key}}`」判断
-          能不能改名，而重编号正好把引用变成了 key 形态，这个判断才准。
-       反过来先改名，重编号时按旧 key 就查不到这个槽位，正文里会留下一条
-       指向不存在槽位的引用（保存时才 400，用户看不出是刚改的类型）。
-
-       为什么必须重编号：把图片槽位改成文本，它就从视觉编号里退出去了，
-       后面的槽位整体前移 —— 不动的话 `{{Mixed 3}}` 会静默指向另一个槽位。 */
-    const renumbered = renumberRefs(draft, nextSlots);
-    let prompt = renumbered.prompt ?? '';
-    /* 锚点跟着正文走，但它的 key 是槽位 key —— 槽位改名时必须同步改，
-       否则锚点指向一个不存在的槽位，提交时被当成裸标记剥掉、描述全丢。 */
-    if (patch.type !== undefined) {
-      const oldKey = slots[index].key;
-      const rekeyed = rekeySlot(renumbered.slots ?? [], index, slotTypeOf(next.type), prompt);
-      const newKey = rekeyed[index]?.key;
-      if (newKey && newKey !== oldKey) prompt = rekeyAnchor(prompt, oldKey, newKey);
-      setDraft({...renumbered, prompt, slots: rekeyed});
-      return;
-    }
-    /* 切成必填 / 固定后，后端禁止带两段文案：锚点段要变成**普通单张引用**，
-       那一段从此由素材编号接管（必填一定有素材）。留成纯文字的话素材再也
-       不进提示词；留成锚点则提交时没有兜底文案，发布闸会拦。 */
-    if ((next.minCount ?? 1) >= 1 || next.binding === 'fixed') {
-      prompt = replaceAnchorWithRef(prompt, slots[index].key, slotRefToken(nextSlots, next));
-    }
-    setDraft({...renumbered, prompt});
-  };
+  const patchSlot = (index: number, patch: Partial<SpecSlotIn>) =>
+    applyOp({kind: 'patchSlot', index, patch});
 
   /**
    * 把槽位拖到「第 `at` 个位置之前」，并归入 `group`（空 = 顶层）。
@@ -698,46 +614,8 @@ export function SpecWorkspace() {
    * - **出容器**：`group` 清空，**来源保留**。拖出来表示「这一格不再跟那套绑定」，
    *   不表示「不再从包里取」—— 独立槽位的来源在更多设置里可以自己改。
    */
-  const moveSlotTo = (key: string, at: number, group: string) => {
-    if (!draft) return;
-    const from = slots.findIndex(item => item.key === key);
-    if (from < 0) return;
-    const moving = slots[from];
-    const src = (moving.group ?? '').trim();
-    const dst = group.trim();
-    // 移出源之后，目标下标要往前挪一位（否则落到自己后面那一格）
-    const localAt = from < at ? at - 1 : at;
-    if (src === dst && localAt === from) return;
-
-    if (dst && dst !== src) {
-      if (moving.binding === 'fixed') {
-        toast('固定槽位钉着一张具体素材，先改成「用户填」再拖进封装', 'error');
-        return;
-      }
-      if (moving.type !== 'image' && moving.type !== 'video') {
-        toast('封装里只能放图片或视频槽位', 'error');
-        return;
-      }
-    }
-
-    const rest = slots.filter((_, index) => index !== from);
-    const patched =
-      src === dst
-        ? moving
-        : dst
-          ? {
-              ...moving,
-              group: dst,
-              binding: 'user' as const,
-              assetId: null,
-            }
-          : {...moving, group: ''};
-    const next = [...rest.slice(0, localAt), patched, ...rest.slice(localAt)].map(
-      (slot, index) => ({...slot, position: index}),
-    );
-    // 位置就是编号：拖一下，后面所有 `{{Mixed N}}` 都要跟着变。
-    setDraft(renumberRefs(draft, next));
-  };
+  const moveSlotTo = (key: string, at: number, group: string) =>
+    applyOp({kind: 'moveSlot', key, at, group});
 
   /**
    * 把**整个封装**挪到第 `at` 个位置之前。
@@ -746,55 +624,14 @@ export function SpecWorkspace() {
    * `at` 落在自己这段里面（前后两端之间）= 没动 —— 把它拖到自己的成员之间
    * 没有意义，而且会让相邻性看起来被破坏。
    */
-  const moveGroupTo = (group: string, at: number) => {
-    if (!draft) return;
-    const members = slots.filter(slot => (slot.group ?? '') === group);
-    if (!members.length) return;
-    const first = slots.findIndex(slot => (slot.group ?? '') === group);
-    if (at > first && at <= first + members.length) return;
-    const rest = slots.filter(slot => (slot.group ?? '') !== group);
-    const localAt = first < at ? at - members.length : at;
-    const next = [...rest.slice(0, localAt), ...members, ...rest.slice(localAt)].map(
-      (slot, index) => ({...slot, position: index}),
-    );
-    setDraft(renumberRefs(draft, next));
-  };
+  const moveGroupTo = (group: string, at: number) =>
+    applyOp({kind: 'moveGroup', group, at});
 
   const addSlot = (
     type: SlotType = 'image',
     group = '',
     preset?: ImageSlotPreset,
-  ) => {
-    if (!draft) return;
-    /* 容器成员必须**挨着**（后端 `_validate_groups` 会拦）：所以往容器里加槽位时
-       插在它最后一个成员的后面，而不是一路 append 到末尾。 */
-    const at = group
-      ? slots.reduce(
-          (last, item, index) => ((item.group ?? '') === group ? index + 1 : last),
-          0,
-        )
-      : slots.length;
-    const slot = blankSlot(at, type, slots, group);
-    if (preset) {
-      /* 名称与选中时文案一次带出。文案里的 `{{slot:key}}` 换成新槽位的真实 key ——
-         后端编译期再按位置展开成 `{{Mixed N}}`，比这里直接算编号更稳（拖动排序不影响）。
-
-         **必须设成可选**：后端 `_validate_slot_texts` 对必填槽位带文案直接 422
-         （必填一定有素材，两段文案没有意义）。「选中时文案」本身就暗示这是
-         可选槽位；用 `setSlotOptional` 同一套规则，不在这里手抄 minCount/maxCount。 */
-      Object.assign(slot, setSlotOptional(slot, true));
-      slot.label = nextPresetLabel(preset.name, slots);
-      slot.filledText = filledTextOf(preset, slot.key);
-    }
-    const next = [...slots.slice(0, at), slot, ...slots.slice(at)].map((item, index) => ({
-      ...item,
-      position: index,
-    }));
-    setDraft(renumberRefs(draft, next));
-    if (type === 'text') {
-      setPicker({target: 'slot', index: next.findIndex(item => item.key === slot.key)});
-    }
-  };
+  ) => applyOp({kind: 'addSlot', type, group, ...(preset ? {preset} : {})});
 
   /** 菜单值 → 加槽位。`preset:` 开头的是二级里的预设，其余是槽位类型。 */
   const addFromMenu = (value: string, group = '') => {
@@ -813,31 +650,7 @@ export function SpecWorkspace() {
    * 点一次包按标签把成员分到这几个槽位。默认给两个，是因为「正面 + 三视图」
    * 这类一对是最常见的用法；只要一个也能删掉另一个。
    */
-  const addPackGroup = () => {
-    if (!draft) return;
-    // 先规范化：全部拖空的容器声明还留在 `groups` 里，直接复用会让新容器
-    // 继承旧名字，且同一 key 出现两条声明。
-    const base = normalize(draft);
-    const baseSlots = base.slots ?? [];
-    const group = nextGroupKey(baseSlots, base.groups ?? []);
-    const first = blankSlot(baseSlots.length, 'image', baseSlots, group);
-    const second = blankSlot(baseSlots.length + 1, 'image', [...baseSlots, first], group);
-    /* 容器名**在新建这一刻就定下来**（而不是渲染时按位置算）：作者之后拖动的
-       是整个容器，位置会变；名字跟着位置变等于每拖一次都改一次名。
-       编号取「第一个没被占用的」，避免删过中间容器后与现存的撞名。 */
-    setDraft(
-      renumberRefs(
-        {
-          ...base,
-          groups: [
-            ...(base.groups ?? []),
-            {key: group, label: nextGroupLabel(base.slots ?? [], base.groups)},
-          ],
-        },
-        [...baseSlots, first, second],
-      ),
-    );
-  };
+  const addPackGroup = () => applyOp({kind: 'addPackGroup'});
 
   /**
    * 删掉一组槽位（单个槽位 / 整个封装容器）。
@@ -846,55 +659,7 @@ export function SpecWorkspace() {
    * **再**逐个清掉被删槽位的引用 —— 反过来的话，清理时用的还是旧编号，
    * 会漏掉几条（它们已经变号了）。
    */
-  const removeSlots = (keys: string[]) => {
-    if (!draft || keys.length === 0) return;
-    const names = slots
-      .filter(item => keys.includes(item.key))
-      .map(item => item.label?.trim() || SLOT_TYPE_LABELS[slotTypeOf(item.type)]);
-    const remaining = slots.filter(item => !keys.includes(item.key));
-    let next = renumberRefs(draft, remaining);
-    let stripped = 0;
-    for (const key of keys) {
-      /* 用 authored 版：正文里要留的仍是**作者写法**（`{{Mixed N}}`），
-         内部写法漏出去的话作者看到的是 `{{slot:hero}}`，胶囊也认不出槽位名。 */
-      const result = stripSlotRefsAuthored(next.prompt ?? '', key, remaining);
-      // 槽位没了，正文里指向它的锚点也成了孤儿。摘掉标记、**保留那段字** ——
-      // 它是作者写的提示词，不该因为删槽位就凭空消失。
-      next = {...next, prompt: unwrapAnchor(result.text, key)};
-      stripped += result.count;
-    }
-    /* 「选中时文案 / 未选时文案」里也可能引用被删的槽位（正文之外的第二、
-       第三处）。只清正文会留下必然保存 400 的悬空 key。 */
-    next = {
-      ...next,
-      slots: (next.slots ?? []).map(slot => {
-        let filled = slot.filledText ?? '';
-        let empty = slot.emptyText ?? '';
-        for (const key of keys) {
-          const inFilled = stripSlotRefsAuthored(filled, key, remaining);
-          filled = inFilled.text;
-          stripped += inFilled.count;
-          const inEmpty = stripSlotRefsAuthored(empty, key, remaining);
-          empty = inEmpty.text;
-          stripped += inEmpty.count;
-        }
-        if (!slot.filledText && !slot.emptyText) return slot;
-        return {...slot, filledText: filled, emptyText: empty};
-      }),
-    };
-    setDraft(
-      // 顺带规范化一次：容器被删光之后，`groups` 里那条名字就成了没有成员的
-      // 残留 —— 它写不进发布快照，留着只会让指纹与后端对不上。
-      normalize(next),
-    );
-    const label = keys.length > 1 ? `封装里的 ${keys.length} 个槽位` : `槽位「${names[0]}」`;
-    toast(
-      stripped > 0
-        ? `已删除${label}，提示词与槽位文案里的 ${stripped} 处引用一并清掉`
-        : `已删除${label}`,
-      'success',
-    );
-  };
+  const removeSlots = (keys: string[]) => applyOp({kind: 'removeSlots', keys});
 
   /**
    * 一行槽位（含拖动落点）。

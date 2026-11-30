@@ -194,6 +194,7 @@
 - 证实：6 处 `slice → position → renumberRefs → setDraft` 确实存在（`SpecWorkspace.tsx:620-638`、`690`、`711`、`744`、`775`、`816`）。
 - 证伪：报告说的「异步回调闭包旧草稿」在 `promoteCase`（`302-324`）不可达——确认框是 `fixed inset-0` 的 `Modal`（`shared/ui/Modal.tsx:166-174`），在途期间页面不可交互，索引不会失效。
 - 真正的收益：结构操作缺少**统一收尾**（只有 `removeSlots` 调 `normalize`，`moveSlotTo` 不清 `groups` → M4），以及 `rekeySlot` 的判据因顺序而失效（L1）。收成一个 `(draft, op) -> (draft', notices)` 时应把「顺序→编号→锚点→文案」四步写在 module 内，`setDraft` 只留一处。
+- **状态（2026-11-30）**：已落地 `draftOps.ts`；patch/move/add/remove/rename 六类操作统一收口，`normalize`/`groups` 清理与重编号顺序只留一处，页面 `setDraft` 仅剩 `applyOp` 一个写点；新增 10 条操作单测。
 
 **F3 提交视图 —— 证实。**
 - 预检对象与提交对象不同：`submit` 用**带锚点**的 `payload` 预检（`423`），发出去的是 `payloadWithoutAnchors`（`415-418,430,434`）。
