@@ -57,6 +57,50 @@ class TaskExportSource:
     # 只要 export:read 即可；数据范围由下面那句 where 保证，与权限无关
     permission: str | None = None
 
+    def _stmt(self, actor_id: str, params: dict[str, Any], limit: int):
+        stmt = (
+            select(VideoTask, TaskFavorite.task_id)
+            .outerjoin(
+                TaskFavorite,
+                (TaskFavorite.task_id == VideoTask.id)
+                & (TaskFavorite.user_id == actor_id),
+            )
+            .where(
+                VideoTask.author_id == actor_id,
+                # 派生任务不是用户「又生成了一条」，导出不能多两行。
+                VideoTask.derived_from_task_id.is_(None),
+            )
+        )
+        status = params.get("status")
+        if isinstance(status, str) and status:
+            stmt = stmt.where(VideoTask.status == status)
+        model_id = params.get("model_id")
+        if isinstance(model_id, str) and model_id:
+            stmt = stmt.where(VideoTask.model_id == model_id)
+        since = _as_datetime(params.get("since"))
+        if since is not None:
+            stmt = stmt.where(VideoTask.created_at >= since)
+        until = _as_datetime(params.get("until"))
+        if until is not None:
+            stmt = stmt.where(VideoTask.created_at < until)
+        # 排序键以主键收尾：同一毫秒创建的两行必须有稳定顺序。
+        return stmt.order_by(VideoTask.created_at.desc(), VideoTask.id.desc()).limit(limit)
+
+    @staticmethod
+    def _row(task: VideoTask, favorited_id: str | None) -> list[Any]:
+        return [
+            task.id,
+            task.title,
+            task.status,
+            task.model,
+            task.duration_sec,
+            task.progress,
+            favorited_id is not None,
+            task.created_at,
+            task.finished_at,
+            task.error_message,
+        ]
+
     async def fetch(
         self,
         session: AsyncSession,
@@ -65,62 +109,21 @@ class TaskExportSource:
         params: dict[str, Any],
         limit: int,
     ) -> list[Sequence[Any]]:
-        stmt = select(VideoTask).where(
-            VideoTask.author_id == actor_id,
-            # 派生任务不是用户「又生成了一条」，导出不能多两行。
-            VideoTask.derived_from_task_id.is_(None),
-        )
+        rows = (await session.execute(self._stmt(actor_id, params, limit))).all()
+        return [self._row(task, fav) for task, fav in rows]
 
-        status = params.get("status")
-        if isinstance(status, str) and status:
-            stmt = stmt.where(VideoTask.status == status)
-
-        model_id = params.get("model_id")
-        if isinstance(model_id, str) and model_id:
-            stmt = stmt.where(VideoTask.model_id == model_id)
-
-        since = _as_datetime(params.get("since"))
-        if since is not None:
-            stmt = stmt.where(VideoTask.created_at >= since)
-
-        until = _as_datetime(params.get("until"))
-        if until is not None:
-            stmt = stmt.where(VideoTask.created_at < until)
-
-        # 排序键以主键收尾：同一毫秒创建的两行必须有稳定顺序，
-        # 否则「截断到 limit」时每次导出的最后几行可能不同。
-        stmt = stmt.order_by(VideoTask.created_at.desc(), VideoTask.id.desc())
-        # LIMIT 下推：不要把全表拉回进程再切片
-        stmt = stmt.limit(limit)
-
-        rows = (await session.execute(stmt)).scalars().all()
-        # 收藏按账号存（`task_favorites`），导出的 `favorited` 列同样只看**导出者自己**
-        # 的收藏 —— 这一列要是取全局值，等于把别人的收藏习惯混进你的导出文件。
-        favorited: set[str] = set()
-        if rows:
-            favorited = set(
-                await session.scalars(
-                    select(TaskFavorite.task_id).where(
-                        TaskFavorite.user_id == actor_id,
-                        TaskFavorite.task_id.in_([r.id for r in rows]),
-                    )
-                )
-            )
-        return [
-            [
-                r.id,
-                r.title,
-                r.status,
-                r.model,
-                r.duration_sec,
-                r.progress,
-                r.id in favorited,
-                r.created_at,
-                r.finished_at,
-                r.error_message,
-            ]
-            for r in rows
-        ]
+    async def iter_rows(
+        self,
+        session: AsyncSession,
+        *,
+        actor_id: str,
+        params: dict[str, Any],
+        limit: int,
+    ):
+        """流式版本：结果集按批从驱动取出，不在进程里攒整份列表。"""
+        result = await session.stream(self._stmt(actor_id, params, limit))
+        async for task, fav in result:
+            yield self._row(task, fav)
 
 
 TASK_EXPORT_SOURCE = TaskExportSource()

@@ -727,3 +727,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.93 第八十九批收尾（2026-11-30）
 
 - 共享 L5：**done**。手写封套同步为 `T | null`；`auth.unwrap` 显式拒绝成功但无数据；mock 类型同步。
+
+### 8.94 第九十批 Medium 收尾（2026-11-30）
+
+- 用量/导出 M5：**done**。任务/审计源实现 `iter_rows`（`session.stream`），worker 逐行写 CSV；rows 与 bytes 均不再全量常驻，列表协议仅作第三方源兜底。

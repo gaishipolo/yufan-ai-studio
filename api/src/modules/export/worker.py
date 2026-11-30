@@ -49,7 +49,13 @@ from infra.queue.base import Job
 from modules.export.enums import ACTIVE_STATUSES, ExportStatus
 from modules.export.errors import ExportTooLarge
 from modules.export.models import Export
-from modules.export.sources import lookup_source, render_csv_to_path, resolve_source
+from modules.export.sources import (
+    lookup_source,
+    new_csv_writer,
+    render_csv_to_path,
+    resolve_source,
+    write_csv_row,
+)
 from workers import register_handler
 
 logger = get_logger(__name__)
@@ -93,6 +99,31 @@ def _object_key(export_id: str) -> str:
     """按年月分区：运维清理时能按目录成片删，不必逐 key 查。"""
     now = utcnow()
     return f"exports/{now:%Y}/{now:%m}/{export_id}.csv"
+
+
+async def _render_streaming(
+    source: Any,
+    session: Any,
+    actor_id: str,
+    params: dict[str, Any],
+    limit: int,
+    path: str,
+    settings: Any,
+) -> tuple[int, int]:
+    """逐行写入，不在进程里攒整份 rows。返回 (字节数, 行数)。"""
+    count = 0
+    with open(path, "wb") as handle:  # noqa: ASYNC230 - 逐行小写入，避免再攒一份全量
+        writer = new_csv_writer(handle, source.columns)
+        async for row in source.iter_rows(
+            session, actor_id=actor_id, params=params, limit=limit + 1
+        ):
+            if count >= limit:
+                raise ExportTooLarge(f"导出超过 {limit} 行，请缩小时间范围或增加筛选条件")
+            write_csv_row(writer, row)
+            count += 1
+            if handle.tell() > settings.export_max_bytes:
+                raise ExportTooLarge("导出内容过大，请缩小筛选范围后重试")
+        return handle.tell(), count
 
 
 @register_handler("export.build")
@@ -149,35 +180,44 @@ async def build_export(job: Job) -> None:
             # 多取一行用来识别「刚好到底」还是「被截断」：直接按上限取，用户拿到
             # 的是一份看起来完整、实际少了尾巴的 CSV，没有任何提示。
             limit = settings.export_max_rows
-            rows = await source.fetch(
-                session,
-                actor_id=requested_by,
-                params=params,
-                limit=limit + 1,
-            )
-            if len(rows) > limit:
-                raise ExportTooLarge(
-                    f"导出超过 {limit} 行，请缩小时间范围或增加筛选条件"
+            streaming = hasattr(source, "iter_rows")
+            rows: list[Any] = []
+            if not streaming:
+                # 兜底来源仍是列表：多取一行识别「刚好到底」还是「被截断」。
+                rows = await source.fetch(
+                    session,
+                    actor_id=requested_by,
+                    params=params,
+                    limit=limit + 1,
                 )
+                if len(rows) > limit:
+                    raise ExportTooLarge(
+                        f"导出超过 {limit} 行，请缩小时间范围或增加筛选条件"
+                    )
             # 先落到临时文件再 put_file：worker 是共享进程，整份 CSV 留在内存里
             # 会与同进程其它 job 抢内存；Storage 本来就有流式/分片写入。
             fd, tmp_path = tempfile.mkstemp(prefix=f"export-{export_id}-", suffix=".csv")
             os.close(fd)
             try:
-                byte_size = await asyncio.to_thread(
-                    render_csv_to_path,
-                    tmp_path,
-                    source.columns,
-                    rows,
-                    max_bytes=settings.export_max_bytes,
-                )
+                if streaming:
+                    byte_size, row_count = await _render_streaming(
+                        source, session, requested_by, params, limit, tmp_path, settings
+                    )
+                else:
+                    byte_size = await asyncio.to_thread(
+                        render_csv_to_path,
+                        tmp_path,
+                        source.columns,
+                        rows,
+                        max_bytes=settings.export_max_bytes,
+                    )
+                    row_count = len(rows)
                 key = _object_key(export_id)
                 await get_storage().put_file(key, Path(tmp_path), "text/csv")
             finally:
                 with contextlib.suppress(OSError):
                     os.unlink(tmp_path)
 
-            row_count = len(rows)
             finished_at = utcnow()
             # 成功落库同样带 `status='running'` 谓词：巡检超过 900 秒会把它判成
             # failed。没有这层守卫，用户会看到「失败 → 成功」的翻转，而产物其实

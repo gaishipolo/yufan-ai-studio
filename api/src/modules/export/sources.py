@@ -125,6 +125,18 @@ class _Utf8Stream:
         return len(text)
 
 
+def new_csv_writer(handle: io.BufferedIOBase, columns: Sequence[str]):
+    """写 BOM + 表头，返回可逐行追加的 writer（worker 流式导出用）。"""
+    handle.write(bytes([0xEF, 0xBB, 0xBF]))
+    writer = csv.writer(_Utf8Stream(handle), lineterminator="\r\n")
+    writer.writerow(list(columns))
+    return writer
+
+
+def write_csv_row(writer: Any, row: Sequence[Any]) -> None:
+    writer.writerow([_cell(value) for value in row])
+
+
 def render_csv_to_path(
     path: str | Path,
     columns: Sequence[str],
@@ -199,6 +211,31 @@ class AuditEventExportSource:
     )
     permission: str | None = "export:read:audit"
 
+    @staticmethod
+    def _stmt(params: dict[str, Any], limit: int):
+        stmt = select(AuditEvent)
+        action = params.get("action")
+        if isinstance(action, str) and action:
+            stmt = stmt.where(AuditEvent.action.startswith(action))
+        since = _as_datetime(params.get("since"))
+        if since is not None:
+            stmt = stmt.where(AuditEvent.created_at >= since)
+        until = _as_datetime(params.get("until"))
+        if until is not None:
+            stmt = stmt.where(AuditEvent.created_at < until)
+        return stmt.order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(limit)
+
+    @staticmethod
+    def _row(event: AuditEvent) -> list[Any]:
+        return [
+            event.created_at,
+            event.action,
+            event.actor_id,
+            event.target_type,
+            event.target_id,
+            event.detail,
+        ]
+
     async def fetch(
         self,
         session: AsyncSession,
@@ -207,36 +244,20 @@ class AuditEventExportSource:
         params: dict[str, Any],
         limit: int,
     ) -> list[Sequence[Any]]:
-        stmt = select(AuditEvent)
+        rows = (await session.execute(self._stmt(params, limit))).scalars().all()
+        return [self._row(event) for event in rows]
 
-        action = params.get("action")
-        if isinstance(action, str) and action:
-            # 前缀匹配：`task.` 可以一次导出「任务相关的所有动作」
-            stmt = stmt.where(AuditEvent.action.startswith(action))
-
-        since = _as_datetime(params.get("since"))
-        if since is not None:
-            stmt = stmt.where(AuditEvent.created_at >= since)
-
-        until = _as_datetime(params.get("until"))
-        if until is not None:
-            stmt = stmt.where(AuditEvent.created_at < until)
-
-        stmt = stmt.order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
-        stmt = stmt.limit(limit)
-
-        rows = (await session.execute(stmt)).scalars().all()
-        return [
-            [
-                r.created_at,
-                r.action,
-                r.actor_id,
-                r.target_type,
-                r.target_id,
-                r.detail,
-            ]
-            for r in rows
-        ]
+    async def iter_rows(
+        self,
+        session: AsyncSession,
+        *,
+        actor_id: str,
+        params: dict[str, Any],
+        limit: int,
+    ):
+        result = await session.stream(self._stmt(params, limit))
+        async for row in result:
+            yield self._row(row[0])
 
 
 AUDIT_EXPORT_SOURCE = AuditEventExportSource()
