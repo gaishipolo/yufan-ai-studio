@@ -39,7 +39,9 @@ class IdentityPrincipalResolver:
     判定用令牌自带的 `iat` 与库里的 `password_changed_at` 比，不需要黑名单。
     """
 
-    async def resolve(self, principal: CurrentUser, session: AsyncSession) -> CurrentUser | None:
+    async def resolve(
+        self, principal: CurrentUser, session: AsyncSession
+    ) -> CurrentUser | None:
         identity_service = IdentityService(session)
         resolved = await identity_service.resolve_identity(principal.id)
         if resolved is None or not resolved.user.is_active:
@@ -65,7 +67,9 @@ class IdentityPrincipalResolver:
         # `session_id` 为空表示这张令牌不是登录签出来的（旧令牌、测试用令牌、
         # 匿名演示主体），此时跳过——它们没有会话可查，靠上面的改密判定和 TTL 兜底。
         if principal.session_id:
-            active = await identity_service.sessions.active_by_id(principal.session_id, user.id)
+            active = await identity_service.sessions.active_by_id(
+                principal.session_id, user.id
+            )
             if active is None:
                 return None
 

@@ -163,7 +163,9 @@ async def list_sessions(
     limit: Annotated[int, Query(ge=1, le=200, description="本页最多几条")] = 50,
     offset: Annotated[int, Query(ge=0, description="跳过几条（翻页用）")] = 0,
 ) -> ApiResponse[list[SessionOut]]:
-    return ApiResponse.ok(await service.list_sessions(actor, limit=limit, offset=offset))
+    return ApiResponse.ok(
+        await service.list_sessions(actor, limit=limit, offset=offset)
+    )
 
 
 @router.delete("/me/sessions/{session_id}", summary="踢掉我的一条会话")
@@ -179,7 +181,9 @@ async def revoke_other_sessions(
     service: IdentityServiceDep, actor: ActorDep
 ) -> ApiResponse[RevokedSessionsOut]:
     count = await service.revoke_other_sessions(actor)
-    return ApiResponse.ok(RevokedSessionsOut(revoked=count), f"已下线 {count} 个其他会话")
+    return ApiResponse.ok(
+        RevokedSessionsOut(revoked=count), f"已下线 {count} 个其他会话"
+    )
 
 
 @router.get("/me/logins", summary="我的登录记录")
@@ -224,7 +228,9 @@ async def list_users(
     return ApiResponse.ok(page)
 
 
-@router.post("/users", summary="创建用户", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/users", summary="创建用户", status_code=status.HTTP_201_CREATED
+)
 async def create_user(
     payload: UserCreateIn, service: IdentityServiceDep, actor: IdentityCreateDep
 ) -> ApiResponse[UserOut]:
@@ -324,7 +330,9 @@ async def list_groups(
     return ApiResponse.ok(await service.list_groups())
 
 
-@router.post("/groups", summary="新建小组", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/groups", summary="新建小组", status_code=status.HTTP_201_CREATED
+)
 async def create_group(
     payload: GroupCreateIn,
     service: IdentityServiceDep,
@@ -372,7 +380,9 @@ async def set_group_members(
     service: IdentityServiceDep,
     actor: IdentityGroupMemberManageDep,
 ) -> ApiResponse[GroupOut]:
-    return ApiResponse.ok(await service.set_group_members(group_id, payload.user_ids, actor))
+    return ApiResponse.ok(
+        await service.set_group_members(group_id, payload.user_ids, actor)
+    )
 
 
 @router.put("/groups/{group_id}/permissions", summary="设置小组整体权限（整组替换）")
@@ -382,7 +392,9 @@ async def set_group_permissions(
     service: IdentityServiceDep,
     actor: IdentityGroupPermissionManageDep,
 ) -> ApiResponse[GroupOut]:
-    return ApiResponse.ok(await service.set_group_permissions(group_id, payload.permissions, actor))
+    return ApiResponse.ok(
+        await service.set_group_permissions(group_id, payload.permissions, actor)
+    )
 
 
 @router.get(
@@ -409,7 +421,9 @@ async def set_user_permissions(
     service: IdentityServiceDep,
     actor: IdentityUserPermissionManageDep,
 ) -> ApiResponse[list[str]]:
-    return ApiResponse.ok(await service.set_user_permissions(user_id, payload.permissions, actor))
+    return ApiResponse.ok(
+        await service.set_user_permissions(user_id, payload.permissions, actor)
+    )
 
 
 @router.get(
@@ -481,7 +495,9 @@ async def set_role_permissions(
     service: IdentityServiceDep,
     actor: IdentityRoleManageDep,
 ) -> ApiResponse[RoleOut]:
-    return ApiResponse.ok(await service.set_role_permissions(role_id, payload.permissions, actor))
+    return ApiResponse.ok(
+        await service.set_role_permissions(role_id, payload.permissions, actor)
+    )
 
 
 @router.delete("/roles/{role_id}", summary="删除角色")

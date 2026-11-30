@@ -36,7 +36,9 @@ def describe() -> dict[str, object]:
         "max_length": PASSWORD_MAX_LENGTH,
         "forbid_all_numeric": True,
         "forbid_same_as_username": False,
-        "message": (f"至少 {PASSWORD_MIN_LENGTH} 位，不能是纯数字，也不要用重复字符凑长度"),
+        "message": (
+            f"至少 {PASSWORD_MIN_LENGTH} 位，不能是纯数字，也不要用重复字符凑长度"
+        ),
     }
 
 

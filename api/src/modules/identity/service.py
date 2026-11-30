@@ -271,7 +271,9 @@ class ResolvedIdentity:
 
 
 def _brief(role: Role) -> RoleBriefOut:
-    return RoleBriefOut(id=role.id, code=role.code, name=role.name, is_superuser=role.is_superuser)
+    return RoleBriefOut(
+        id=role.id, code=role.code, name=role.name, is_superuser=role.is_superuser
+    )
 
 
 def _permission_out(spec: PermissionSpec) -> PermissionOut:
@@ -425,7 +427,11 @@ class IdentityService:
                     # 已经进限流窗口的，每 15 分钟只留一条；普通的错口令 60 秒一条。
                     # 不折叠的话，被 429 拦下的请求照样 insert + commit，
                     # 限流对写入成本毫无作用（R10-06）。
-                    fold=(throttle.AUDIT_LOCK_FOLD_SEC if locked else throttle.AUDIT_FOLD_SEC),
+                    fold=(
+                        throttle.AUDIT_LOCK_FOLD_SEC
+                        if locked
+                        else throttle.AUDIT_FOLD_SEC
+                    ),
                 )
                 # 已经猜错太多次：给 429，让前端提示「别再试了」，而不是无限 401
                 throttle.reject(user_key)
@@ -472,7 +478,9 @@ class IdentityService:
 
         提交失败只记日志、不影响登录：审计是旁路，不能让它的故障变成「全站登不进」。
         """
-        if fold and not throttle.audit_once(f"{reason or '-'}|{username}|{ip}", fold):
+        if fold and not throttle.audit_once(
+            f"{reason or '-'}|{username}|{ip}", fold
+        ):
             return
         self.session.add(
             LoginEvent(
@@ -622,7 +630,9 @@ class IdentityService:
             user=self._to_me(identity),
         )
 
-    async def refresh(self, refresh_token: str, *, user_agent: str = "", ip: str = "") -> TokenOut:
+    async def refresh(
+        self, refresh_token: str, *, user_agent: str = "", ip: str = ""
+    ) -> TokenOut:
         """用刷新令牌换一对新令牌（**轮换**：旧 refresh 立即作废）。
 
         判定顺序是刻意的，每一步对应一种「票不能再用」的具体原因：
@@ -756,7 +766,9 @@ class IdentityService:
 
         `limit/offset` 给「设备太多时翻页」用：旧设备不在第一页也能找出来踢掉。
         """
-        rows = await self.sessions.list_for_user(actor.id, limit=limit, offset=offset)
+        rows = await self.sessions.list_for_user(
+            actor.id, limit=limit, offset=offset
+        )
         return [
             SessionOut(
                 id=row.id,
@@ -772,7 +784,9 @@ class IdentityService:
 
     async def revoke_session(self, actor: CurrentUser, session_id: str) -> None:
         """踢掉自己的一条会话。**只能踢自己的**：别人的 sid 在这里查不到，直接 404。"""
-        if not await self.sessions.revoke(session_id, reason="self_revoke", user_id=actor.id):
+        if not await self.sessions.revoke(
+            session_id, reason="self_revoke", user_id=actor.id
+        ):
             raise SessionNotFound()
         await self.session.commit()
 
@@ -813,7 +827,9 @@ class IdentityService:
     async def my_logins(self, actor: CurrentUser, limit: int) -> LoginEventListOut:
         return await self._login_events(actor.id, limit)
 
-    async def logins_of(self, user_id: str, limit: int, actor: CurrentUser) -> LoginEventListOut:
+    async def logins_of(
+        self, user_id: str, limit: int, actor: CurrentUser
+    ) -> LoginEventListOut:
         """管理员查某账号的登录记录。
 
         读也要过层级守卫（R10-05）：返回的是 IP + UA + 失败原因，够推断一个人的
@@ -1014,7 +1030,9 @@ class IdentityService:
             group_id=group_id,
         )
         roles_map = await self.users.roles_for([row.id for row in rows])
-        items = [UserOut(**_user_fields(row, roles_map.get(row.id, ()))) for row in rows]
+        items = [
+            UserOut(**_user_fields(row, roles_map.get(row.id, ()))) for row in rows
+        ]
         return Page[UserOut](
             items=items,
             total=total,
@@ -1089,7 +1107,9 @@ class IdentityService:
         logger.info("创建用户 %s（%s），加入 %d 个小组", user.username, user.id, len(group_ids))
         return UserOut(**_user_fields(user, roles))
 
-    async def update_user(self, user_id: str, payload: UserUpdateIn, actor: CurrentUser) -> UserOut:
+    async def update_user(
+        self, user_id: str, payload: UserUpdateIn, actor: CurrentUser
+    ) -> UserOut:
         user = await self._require_user(user_id)
         fields = payload.model_dump(exclude_unset=True)
 
@@ -1111,7 +1131,9 @@ class IdentityService:
             raise BadRequest("修改自己的邮箱请走 PATCH /identity/me，并输入当前密码")
         if user.id != actor.id:
             if writing_recovery or writing_active:
-                await self._guard_target_not_above(user, await self._actor_codes(actor), actor)
+                await self._guard_target_not_above(
+                    user, await self._actor_codes(actor), actor
+                )
             elif writing_display:
                 await self._guard_display_target(user, actor)
 
@@ -1150,7 +1172,9 @@ class IdentityService:
         await self.session.commit()
         if writing_active:
             await self._audit_change(
-                "identity.user.activate" if fields["is_active"] else "identity.user.deactivate",
+                "identity.user.activate"
+                if fields["is_active"]
+                else "identity.user.deactivate",
                 actor.id,
                 target_type="user",
                 target_id=user.id,
@@ -1213,7 +1237,9 @@ class IdentityService:
         logger.info("调整用户角色 %s -> %s", user.username, [role.code for role in roles])
         return UserOut(**_user_fields(user, roles))
 
-    async def reset_password(self, user_id: str, new_password: str, actor: CurrentUser) -> None:
+    async def reset_password(
+        self, user_id: str, new_password: str, actor: CurrentUser
+    ) -> None:
         """管理员重置口令。
 
         这是**最强的提权面**：不需要对方配合，重置完直接以对方身份登录。
@@ -1227,7 +1253,9 @@ class IdentityService:
         """
         async with password_slot():
             user = await self._require_user(user_id)
-            await self._guard_target_not_above(user, await self._actor_codes(actor), actor)
+            await self._guard_target_not_above(
+                user, await self._actor_codes(actor), actor
+            )
             await self.set_password(user, new_password)
             # 顺手吊销目标的所有会话：改密本身已经让旧 access 失效
             # （`password_changed_at`），但「会话列表里还挂着几台设备」会让管理员
@@ -1315,7 +1343,9 @@ class IdentityService:
                     permissions=codes,
                     user_count=counts.get(role.id, 0),
                     orphaned_permissions=[
-                        code for code in codes if not _known_permission(code, known, resources)
+                        code
+                        for code in codes
+                        if not _known_permission(code, known, resources)
                     ],
                 )
             )
@@ -1365,7 +1395,9 @@ class IdentityService:
         )
         return await self.get_role(role.id)
 
-    async def update_role(self, role_id: str, payload: RoleUpdateIn, actor: CurrentUser) -> RoleOut:
+    async def update_role(
+        self, role_id: str, payload: RoleUpdateIn, actor: CurrentUser
+    ) -> RoleOut:
         role = await self._require_role(role_id)
         fields = payload.model_dump(exclude_unset=True)
         before = {
@@ -1427,7 +1459,9 @@ class IdentityService:
         # 只会留在库里让界面显示一份假的配置。
         if role.is_superuser:
             raise SuperuserGrantForbidden(details={"role": role.code})
-        self._guard_permission_grant(permissions, actor_codes, what=f"角色 {role.code}")
+        self._guard_permission_grant(
+            permissions, actor_codes, what=f"角色 {role.code}"
+        )
         previous = list((await self.roles.permissions_for([role.id])).get(role.id, ()))
         await self.roles.set_permissions(role.id, permissions)
         await self.session.commit()
@@ -1502,7 +1536,8 @@ class IdentityService:
             {
                 code
                 for code in codes
-                if code == SUPER_PERMISSION or code.startswith(TEAM_FORBIDDEN_PREFIXES)
+                if code == SUPER_PERMISSION
+                or code.startswith(TEAM_FORBIDDEN_PREFIXES)
             }
         )
         if forbidden:
@@ -1530,7 +1565,9 @@ class IdentityService:
         groups = await self.layers.list_groups()
         members = await self.layers.members_for([group.id for group in groups])
         briefs = {
-            uid: PermissionTreeUserOut(id=uid, username=name, displayName=display, isActive=active)
+            uid: PermissionTreeUserOut(
+                id=uid, username=name, displayName=display, isActive=active
+            )
             for uid, name, display, active in await self.users.briefs()
         }
 
@@ -1559,7 +1596,9 @@ class IdentityService:
     async def get_group(self, group_id: str) -> GroupOut:
         return await self._group_out(await self._require_group(group_id))
 
-    async def create_group(self, payload: GroupCreateIn, actor: CurrentUser) -> GroupOut:
+    async def create_group(
+        self, payload: GroupCreateIn, actor: CurrentUser
+    ) -> GroupOut:
         name = payload.name.strip()
         if await self.layers.get_group_by_name(name) is not None:
             raise GroupNameTaken()
@@ -1622,7 +1661,10 @@ class IdentityService:
         ids = (await self.layers.members_for([group.id])).get(group.id, [])
         users = sorted(await self.users.get_many(ids), key=lambda u: u.username)
         roles_map = await self.users.roles_for([user.id for user in users])
-        return [UserOut(**_user_fields(user, roles_map.get(user.id, ()))) for user in users]
+        return [
+            UserOut(**_user_fields(user, roles_map.get(user.id, ())))
+            for user in users
+        ]
 
     async def set_group_members(
         self, group_id: str, user_ids: Sequence[str], actor: CurrentUser
@@ -1669,7 +1711,9 @@ class IdentityService:
         current = await self.layers.grants(SCOPE_GROUP, group.id)
         actor_codes = await self._actor_codes(actor)
         self._guard_layer_not_above(current, actor_codes, what="小组")
-        self._guard_permission_grant(permissions, actor_codes, what=f"小组 {group.name}")
+        self._guard_permission_grant(
+            permissions, actor_codes, what=f"小组 {group.name}"
+        )
         await self.layers.set_grants(SCOPE_GROUP, group.id, permissions)
         await self.session.commit()
         await self._audit_change(
@@ -1698,13 +1742,17 @@ class IdentityService:
         # 全站非超管当场连 `task:read` 都没有。
         # 上层的增删仍然可以委派，只有「动地板」收回到超管。
         lost = sorted(
-            code for code in TEAM_FLOOR_CODES if code in current and code not in permissions
+            code
+            for code in TEAM_FLOOR_CODES
+            if code in current and code not in permissions
         )
         if lost:
             self._require_superuser(actor, f"移除团队基础权限的地板项 {lost}")
         actor_codes = await self._actor_codes(actor)
         self._guard_layer_not_above(current, actor_codes, what="团队基础权限")
-        self._guard_permission_grant(permissions, actor_codes, what="团队基础权限")
+        self._guard_permission_grant(
+            permissions, actor_codes, what="团队基础权限"
+        )
         await self.layers.set_grants(SCOPE_TEAM, TEAM_SCOPE_ID, permissions)
         await self.session.commit()
         await self._audit_change(
@@ -1736,7 +1784,9 @@ class IdentityService:
         self._validate_permissions(permissions)
         current = await self.layers.grants(SCOPE_USER, user.id)
         self._guard_layer_not_above(current, actor_codes, what="个人权限")
-        self._guard_permission_grant(permissions, actor_codes, what=f"用户 {user.username}")
+        self._guard_permission_grant(
+            permissions, actor_codes, what=f"用户 {user.username}"
+        )
         await self.layers.set_grants(SCOPE_USER, user.id, permissions)
         await self.session.commit()
         await self._audit_change(
@@ -1777,7 +1827,9 @@ class IdentityService:
         if identity is not None and SUPER_PERMISSION in identity.permissions:
             raise SuperuserGrantForbidden(details={"username": user.username})
 
-        self._guard_permission_grant(codes, actor_codes, what=f"用户 {user.username} 的例外")
+        self._guard_permission_grant(
+            codes, actor_codes, what=f"用户 {user.username} 的例外"
+        )
 
         current = await self.layers.grants(SCOPE_USER, user.id, effect=EFFECT_DENY)
         await self.layers.set_grants(SCOPE_USER, user.id, codes, effect=EFFECT_DENY)
@@ -1823,7 +1875,9 @@ class IdentityService:
         groups = await self.layers.groups_by_ids(layers.group_ids)
         roles = tuple((await self.users.roles_for([user.id])).get(user.id, ()))
         role_perms = await self.roles.permissions_for([role.id for role in roles])
-        role_codes = sorted({code for role in roles for code in role_perms.get(role.id, ())})
+        role_codes = sorted(
+            {code for role in roles for code in role_perms.get(role.id, ())}
+        )
         codes = set(role_codes) | layers.all_codes()
 
         evaluation = evaluate(
@@ -1960,7 +2014,9 @@ class IdentityService:
         current = set(await self.layers.grants(SCOPE_TEAM, TEAM_SCOPE_ID))
         missing = [code for code in TEAM_BASE_PERMISSIONS if code not in current]
         if missing:
-            await self.layers.set_grants(SCOPE_TEAM, TEAM_SCOPE_ID, sorted(current | set(missing)))
+            await self.layers.set_grants(
+                SCOPE_TEAM, TEAM_SCOPE_ID, sorted(current | set(missing))
+            )
         written = await set_json(
             self.session,
             TEAM_SNAPSHOT_KEY,
@@ -2170,7 +2226,9 @@ class IdentityService:
 
         def stale(codes: Iterable[str]) -> list[str]:
             return sorted(
-                code for code in set(codes) if not _known_permission(code, known, resources)
+                code
+                for code in set(codes)
+                if not _known_permission(code, known, resources)
             )
 
         layer_codes = stale(await self.layers.all_grant_codes())
@@ -2179,7 +2237,9 @@ class IdentityService:
             return {"layers": [], "roles": []}
 
         dropped_layers = await self.layers.drop_codes(layer_codes) if layer_codes else 0
-        dropped_roles = await self.roles.drop_permission_codes(role_codes) if role_codes else 0
+        dropped_roles = (
+            await self.roles.drop_permission_codes(role_codes) if role_codes else 0
+        )
         await self.session.commit()
         logger.warning(
             "已清理下线权限码：三层授权 %d 行 %s；角色权限 %d 行 %s",
@@ -2236,7 +2296,10 @@ class IdentityService:
         if entry is not None:
             raw = entry.value
             if isinstance(raw, dict):
-                previous = {str(code): [str(page) for page in pages] for code, pages in raw.items()}
+                previous = {
+                    str(code): [str(page) for page in pages]
+                    for code, pages in raw.items()
+                }
             # 旧格式（迁移跑过时存的是「补过的授权键」列表）→ 视为没有映射存档。
             # 那正是「从一次性迁移时代的老库升级过来」的场景：全部受门控的码
             # 都当作新增，重新补一遍 —— 与旧的一次性迁移行为一致。
@@ -2340,7 +2403,8 @@ class IdentityService:
         才知道哪些码是这一版才开始受门控的。
         """
         detail = (
-            f"页面门控映射更新：{len(current)} 个接口码受门控，{len(added or {})} 处授权补了页面码"
+            f"页面门控映射更新：{len(current)} 个接口码受门控，"
+            f"{len(added or {})} 处授权补了页面码"
         )
         written = await set_json(
             self.session,
@@ -2576,7 +2640,9 @@ class IdentityService:
                 details={"missing": missing},
             )
 
-    async def _guard_visible_target(self, target: User, actor: CurrentUser, *, action: str) -> None:
+    async def _guard_visible_target(
+        self, target: User, actor: CurrentUser, *, action: str
+    ) -> None:
         """「不涉及授权、只涉及可见性」的守卫：挡住超管就够了。
 
         两个调用方——改展示字段（`_guard_display_target`）与读别人的登录审计

@@ -51,7 +51,9 @@ IdentityGroupReadDep = Annotated[CurrentUser, Depends(require(PERM_GROUP_READ))]
 IdentityGroupCreateDep = Annotated[CurrentUser, Depends(require(PERM_GROUP_CREATE))]
 IdentityGroupUpdateDep = Annotated[CurrentUser, Depends(require(PERM_GROUP_UPDATE))]
 IdentityGroupDeleteDep = Annotated[CurrentUser, Depends(require(PERM_GROUP_DELETE))]
-IdentityGroupMemberManageDep = Annotated[CurrentUser, Depends(require(PERM_GROUP_MEMBER_MANAGE))]
+IdentityGroupMemberManageDep = Annotated[
+    CurrentUser, Depends(require(PERM_GROUP_MEMBER_MANAGE))
+]
 IdentityGroupPermissionManageDep = Annotated[
     CurrentUser, Depends(require(PERM_GROUP_PERMISSION_MANAGE))
 ]
