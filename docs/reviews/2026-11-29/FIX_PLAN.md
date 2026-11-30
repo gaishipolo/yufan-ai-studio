@@ -698,11 +698,11 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 ### 8.91 第八十七批残项定稿（2026-11-30）
 
-- 共享 L5：定稿接受手写封套非空断言；生成契约如实 `T | null`。
-- 导出 M5：定稿接受 rows 列表（10 万行硬上限），bytes 已流式；游标协议另立架构项。
-- 图像 L4：定稿接受现有联合索引，不做 `coalesce` 表达式索引。
-- LLM M?（模型表语法）：定稿接受保存侧校验、运行侧只读。
-- 素材库 L3：定稿接受列表不返回 facets，`_tags_of` 保持现状。
+- 共享 L5：后续已修复（手写封套 `T | null` + 解包拒绝空数据，见 8.93）。
+- 导出 M5：后续已修复（内置源 `iter_rows` 流式，见 8.94）。
+- 图像 L4：定稿接受现有联合索引，不做 `coalesce` 表达式索引（当前规模收益不足）。
+- LLM 模型表语法：定稿接受保存侧校验、运行侧只读。
+- 素材库 L3：列表不返回 facets 已落地；`_tags_of` 词表复用收益有限，定稿接受现状。
 
 ### 8.92 第八十八批收尾（2026-11-30）
 
@@ -721,8 +721,8 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 
 ## 10. 最终审计（2026-11-30）
 
-- 审查文档：13 份模块文档 + FIX_PLAN；所有 `### H/M/L` 条目都有状态行，除「撤回（未复现）」外均为「已修复」或「定稿接受」。
-- 后端：`python -m pytest -q` → **2540 passed / 15 skipped / 2 failed**；仅 `test_http_client` 两条因本机 `HTTP_PROXY`/`NO_PROXY` 格式导致 httpx 解析失败，单测逻辑无涉。
+- 审查文档：13 份模块文档共 202 条 `### H/M/L`，全部有状态行；除 1 条「撤回（未复现）」外均为「已修复」或「定稿接受（性能/契约取舍）」。
+- 后端：`python -m pytest -q` → **2540 passed / 15 skipped / 2 failed**；两条失败仅因本机 `HTTP_PROXY`/`NO_PROXY` 格式让 httpx 解析报错，`unset` 代理变量后 `test_http_client` 29 项全过。
 - 前端：`npx vitest run` → **1490 passed**；`npm run typecheck` 通过。
-- 迁移：`test_migrations` 通过（含 `task_asset_references`、幂等墓碑、版本展示案例三张新迁移）。
+- 迁移：整套测试含 `test_migrations`，新增 `task_asset_references`、幂等墓碑、模板版本展示案例三次迁移均通过升降级。
 - 未 push（用户未要求）。
