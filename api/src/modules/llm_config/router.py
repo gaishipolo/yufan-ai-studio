@@ -39,14 +39,14 @@ from modules.llm_config.store import (
     ModelMapping,
     ProviderListOut,
     ProviderOut,
-    _validate_base_url,
-    _validate_value,
     credentials_of,
     delete_provider,
     list_providers,
     read_model_chain,
     save_model_chain,
     save_provider,
+    validate_base_url,
+    validate_env_value,
 )
 
 router = APIRouter(prefix="/llm-config", tags=["LLM 配置"])
@@ -91,8 +91,8 @@ def _fetch_target(
     draft_key = api_key.strip()
     if draft_url:
         try:
-            draft_url = _validate_base_url(_validate_value("网关地址", draft_url))
-            draft_key = _validate_value("密钥", draft_key)
+            draft_url = validate_base_url(validate_env_value("网关地址", draft_url))
+            draft_key = validate_env_value("密钥", draft_key)
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
     url = draft_url or (saved.base_url if saved else "")

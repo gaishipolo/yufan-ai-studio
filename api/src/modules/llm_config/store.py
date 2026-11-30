@@ -53,7 +53,7 @@ from infra.llm.providers.source import (
     read_lines,
 )
 
-_LINE_RE = provider_source.LINE_RE
+ENV_LINE_RE = provider_source.LINE_RE
 _MAX_VALUE_LEN = 2048
 #: 模型表允许更长：100 个映射的 JSON 很容易超过 2048，不能一边说最多 100 个
 #: 一边在 20 个时因行长拒绝。
@@ -68,11 +68,11 @@ def normalize_name(raw: str) -> str:
     return normalize_provider_name(raw)
 
 
-def _fingerprint(value: str) -> str:
+def secret_fingerprint(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:8]
 
 
-def _mask(value: str) -> str:
+def mask_secret(value: str) -> str:
     if not value:
         return ""
     if len(value) <= 8:
@@ -107,7 +107,7 @@ class ProviderListOut:
     providers: tuple[ProviderOut, ...]
 
 
-def _parse_models(raw: str, provider_name: str) -> tuple[ModelMapping, ...]:
+def parse_models(raw: str, provider_name: str) -> tuple[ModelMapping, ...]:
     if not raw.strip():
         return ()
     if not raw.lstrip().startswith("["):
@@ -158,7 +158,7 @@ def list_providers() -> ProviderListOut:
         api_key, _ = effective(key_key, values)
         models_raw, _ = effective(models_key, values)
         try:
-            models = _parse_models(models_raw, name)
+            models = parse_models(models_raw, name)
             config_error = ""
         except ValueError as exc:
             # 一个供应商的坏模型列表不能把整个页面变成 500；运行时加载
@@ -170,8 +170,8 @@ def list_providers() -> ProviderListOut:
                 name=name,
                 base_url=base_url,
                 api_key_configured=bool(api_key),
-                api_key_masked=_mask(api_key),
-                api_key_fingerprint=_fingerprint(api_key) if api_key else "",
+                api_key_masked=mask_secret(api_key),
+                api_key_fingerprint=secret_fingerprint(api_key) if api_key else "",
                 models=models,
                 source=source,
                 config_error=config_error,
@@ -196,7 +196,7 @@ def _safe_read_chain() -> tuple[str, ...]:
 
 
 
-def _encode_models(models: Sequence[ModelMapping]) -> str:
+def encode_models(models: Sequence[ModelMapping]) -> str:
     return json.dumps(
         [{"id": model.id, "upstream": model.upstream} for model in models],
         ensure_ascii=False,
@@ -204,7 +204,7 @@ def _encode_models(models: Sequence[ModelMapping]) -> str:
     )
 
 
-def _validate_value(label: str, value: str, *, max_len: int = _MAX_VALUE_LEN) -> str:
+def validate_env_value(label: str, value: str, *, max_len: int = _MAX_VALUE_LEN) -> str:
     if len(value) > max_len:
         raise ValueError(f"{label} 超过 {max_len} 字符")
     if any(ch in value for ch in ("\n", "\r", "\x00")):
@@ -212,7 +212,7 @@ def _validate_value(label: str, value: str, *, max_len: int = _MAX_VALUE_LEN) ->
     return value.strip()
 
 
-def _validate_base_url(url: str) -> str:
+def validate_base_url(url: str) -> str:
     """必须公网 http(s) 地址，带版本路径。
 
     复用 `infra.http.validate_public_url`（与运维页网关字段同一口径），
@@ -280,7 +280,7 @@ def save_provider(
     if len(models) > MAX_MODELS:
         raise ValueError(f"模型最多 {MAX_MODELS} 个")
     models = _normalize_models(name, models)
-    clean_url = _validate_base_url(_validate_value("网关地址", base_url))
+    clean_url = validate_base_url(validate_env_value("网关地址", base_url))
     # 读-改-写整段加锁：另一个页面/进程同时保存时不能丢更新。
     with env_write_lock():
         return _save_provider_locked(
@@ -302,13 +302,13 @@ def _save_provider_locked(
     changes: dict[str, str] = {url_key: clean_url}
 
     if api_key.strip():
-        changes[key_key] = _validate_value("密钥", api_key)
+        changes[key_key] = validate_env_value("密钥", api_key)
     elif key_key in before and not os.environ.get(key_key):
         # 留空 = 不改；但只有 .env 里有值、且不被环境变量覆盖时才成立
         pass
 
-    changes[models_key] = _validate_value(
-        "模型列表", _encode_models(models), max_len=_MAX_MODELS_VALUE_LEN
+    changes[models_key] = validate_env_value(
+        "模型列表", encode_models(models), max_len=_MAX_MODELS_VALUE_LEN
     )
     _prune_chain(changes, name, models)
 
@@ -317,7 +317,7 @@ def _save_provider_locked(
     if overridden:
         raise ValueError("这些项由进程环境变量提供，不能在页面改：" + "、".join(sorted(overridden)))
 
-    _atomic_write(_replace_lines(lines, changes))
+    write_env_file(replace_env_lines(lines, changes))
     from infra.env_settings import clear_cache
 
     clear_cache()
@@ -329,8 +329,8 @@ def _save_provider_locked(
         name=name,
         base_url=clean_url,
         api_key_configured=bool(final_key),
-        api_key_masked=_mask(final_key),
-        api_key_fingerprint=_fingerprint(final_key) if final_key else "",
+        api_key_masked=mask_secret(final_key),
+        api_key_fingerprint=secret_fingerprint(final_key) if final_key else "",
         models=models,
         source=key_source,
         config_error="",
@@ -362,8 +362,8 @@ def save_model_chain(models: Sequence[str]) -> tuple[str, ...]:
         if unknown:
             raise ValueError("这些模型不在任何供应商的模型映射里：" + "、".join(unknown))
         lines = read_lines()
-        changes = {MODEL_CHAIN_KEY: _validate_value("模型优先链", encode_model_chain(chain))}
-        _atomic_write(_replace_lines(lines, changes))
+        changes = {MODEL_CHAIN_KEY: validate_env_value("模型优先链", encode_model_chain(chain))}
+        write_env_file(replace_env_lines(lines, changes))
         from infra.env_settings import clear_cache
 
         clear_cache()
@@ -386,21 +386,21 @@ def delete_provider(name: str) -> None:
         kept = [
             line
             for line in lines
-            if not ((match := _LINE_RE.match(line)) is not None and match.group(1) in keys)
+            if not ((match := ENV_LINE_RE.match(line)) is not None and match.group(1) in keys)
         ]
         changes: dict[str, str] = {}
         _prune_chain(changes, name, ())
-        _atomic_write(_replace_lines(kept, changes) if changes else kept)
+        write_env_file(replace_env_lines(kept, changes) if changes else kept)
         from infra.env_settings import clear_cache
 
         clear_cache()
 
 
-def _replace_lines(lines: list[str], changes: dict[str, str]) -> list[str]:
+def replace_env_lines(lines: list[str], changes: dict[str, str]) -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
     for line in lines:
-        match = _LINE_RE.match(line)
+        match = ENV_LINE_RE.match(line)
         if match is None or match.group(1) not in changes:
             result.append(line)
             continue
@@ -414,7 +414,7 @@ def _replace_lines(lines: list[str], changes: dict[str, str]) -> list[str]:
     return result
 
 
-def _atomic_write(lines: list[str]) -> None:
+def write_env_file(lines: list[str]) -> None:
     atomic_write_text(provider_source.env_path(), "\n".join(lines) + "\n")
 
 __all__ = [

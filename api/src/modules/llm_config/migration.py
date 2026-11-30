@@ -34,19 +34,19 @@ from infra.llm.providers.source import (
     read_lines,
 )
 from modules.llm_config.store import (
-    _LINE_RE,
+    ENV_LINE_RE,
     MODEL_CHAIN_KEY,
     ModelMapping,
     ProviderOut,
-    _atomic_write,
-    _encode_models,
-    _fingerprint,
-    _mask,
-    _parse_models,
-    _replace_lines,
-    _validate_base_url,
-    _validate_value,
+    encode_models,
+    mask_secret,
+    parse_models,
     read_model_chain,
+    replace_env_lines,
+    secret_fingerprint,
+    validate_base_url,
+    validate_env_value,
+    write_env_file,
 )
 
 
@@ -163,7 +163,7 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
 
     config = provider_config(old_name)
     new_models, mapping = _renamed_models(
-        old_name, new_name, _parse_models(config.models, old_name)
+        old_name, new_name, parse_models(config.models, old_name)
     )
     if MODEL_CHAIN_KEY in os.environ:
         raise ValueError(f"模型优先链由进程环境变量提供，无法随供应商改名：{MODEL_CHAIN_KEY}")
@@ -174,7 +174,7 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
         suffix = key[len(old_prefix) :]
         value = values[key]
         if suffix == "MODELS":
-            value = _encode_models(new_models)
+            value = encode_models(new_models)
         changes[f"{new_prefix}{suffix}"] = value
     changes[MODEL_CHAIN_KEY] = encode_model_chain(chain)
     overridden = _env_owned(tuple(changes))
@@ -196,11 +196,11 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
             line
             for line in read_lines()
             if not (
-                (match := _LINE_RE.match(line)) is not None
+                (match := ENV_LINE_RE.match(line)) is not None
                 and match.group(1) in old_key_set
             )
         ]
-        _atomic_write(_replace_lines(kept, changes))
+        write_env_file(replace_env_lines(kept, changes))
     from infra.env_settings import clear_cache
 
     clear_cache()
@@ -209,8 +209,8 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
             name=new_name,
             base_url=config.base_url,
             api_key_configured=bool(config.api_key),
-            api_key_masked=_mask(config.api_key),
-            api_key_fingerprint=_fingerprint(config.api_key) if config.api_key else "",
+            api_key_masked=mask_secret(config.api_key),
+            api_key_fingerprint=secret_fingerprint(config.api_key) if config.api_key else "",
             models=new_models,
             source="env_file",
             config_error="",
@@ -276,7 +276,7 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
     if MODEL_CHAIN_KEY in os.environ:
         raise ValueError(f"模型优先链由进程环境变量提供，不能迁移：{MODEL_CHAIN_KEY}")
 
-    base_url = _validate_base_url(_validate_value("网关地址", values.get(legacy_keys[0], "")))
+    base_url = validate_base_url(validate_env_value("网关地址", values.get(legacy_keys[0], "")))
     api_key = values.get(legacy_keys[1], "")
     entries = parse_model_entries(values.get(legacy_keys[2], ""))
     if not entries and values.get(legacy_keys[3], "").strip():
@@ -313,11 +313,11 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
     chain = _rewrite_chain_for_migration(values.get(MODEL_CHAIN_KEY, ""), target, new_models)
     changes: dict[str, str] = {
         f"{new_prefix}BASE_URL": base_url,
-        f"{new_prefix}MODELS": _encode_models(tuple(new_models)),
+        f"{new_prefix}MODELS": encode_models(tuple(new_models)),
         MODEL_CHAIN_KEY: encode_model_chain(chain),
     }
     if api_key.strip():
-        changes[f"{new_prefix}API_KEY"] = _validate_value("密钥", api_key)
+        changes[f"{new_prefix}API_KEY"] = validate_env_value("密钥", api_key)
     if values.get(legacy_keys[3], "").strip():
         changes[f"{new_prefix}MODEL"] = values[legacy_keys[3]]
     if values.get(legacy_keys[4], "").strip():
@@ -331,9 +331,9 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
         kept = [
             line
             for line in read_lines()
-            if not ((match := _LINE_RE.match(line)) is not None and match.group(1) in remove)
+            if not ((match := ENV_LINE_RE.match(line)) is not None and match.group(1) in remove)
         ]
-        _atomic_write(_replace_lines(kept, changes))
+        write_env_file(replace_env_lines(kept, changes))
     from infra.env_settings import clear_cache
 
     clear_cache()
@@ -342,8 +342,8 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
             name=target,
             base_url=base_url,
             api_key_configured=bool(api_key),
-            api_key_masked=_mask(api_key),
-            api_key_fingerprint=_fingerprint(api_key) if api_key else "",
+            api_key_masked=mask_secret(api_key),
+            api_key_fingerprint=secret_fingerprint(api_key) if api_key else "",
             models=tuple(new_models),
             source="env_file",
             config_error="",

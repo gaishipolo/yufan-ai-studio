@@ -651,7 +651,7 @@ def test_save_response_reports_the_effective_key_source(
     clean_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """env 注入新密钥时，保存回执要显示生效值，而不是 .env 里的旧指纹。"""
-    from modules.llm_config.store import _fingerprint
+    from modules.llm_config.store import secret_fingerprint
 
     ENV_PATH.write_text(
         "LLM_X_BASE_URL=https://x.example/v1\nLLM_X_API_KEY=file-key\n",
@@ -661,7 +661,7 @@ def test_save_response_reports_the_effective_key_source(
 
     out = save_provider("x", base_url="https://x.example/v1", api_key="", models=())
     assert out.source == "environment"
-    assert out.api_key_fingerprint == _fingerprint("env-key")
+    assert out.api_key_fingerprint == secret_fingerprint("env-key")
 
 
 def test_timeout_has_an_upper_bound(
@@ -691,7 +691,7 @@ def test_store_writes_through_the_source_env_path(
 
 
 @pytest.mark.skipif(__import__("os").name != "posix", reason="POSIX 权限语义")
-def test_atomic_write_preserves_file_mode(tmp_path) -> None:
+def testwrite_env_file_preserves_file_mode(tmp_path) -> None:
     """保存配置不能把 .env 从 0644 变成 0600：备份/只读 sidecar 会突然读不到。"""
     import os
 
