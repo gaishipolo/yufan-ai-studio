@@ -534,6 +534,7 @@ class MixcutOrderService:
                 results.append(MixcutReviewResultOut(cut_id=cut.id, ok=True))
             except Exception as exc:  # noqa: BLE001 - 逐条返回失败，不能吞掉其它条
                 results.append(MixcutReviewResultOut(cut_id=cut.id, ok=False, message=str(exc)))
+        await self.session.flush()
         await self._finish_if_done(order)
         await self.session.commit()
         return MixcutReviewBatchOut(results=results)

@@ -424,12 +424,12 @@ def test_mixcut_render_review_approve_lands_in_library(client: TestClient) -> No
     asyncio.run(mark_rendered())
 
     approved = client.post(
-        f"{API}/mixcut/cuts/{cut['id']}/review",
-        json={"decision": "approve"},
+        f"{API}/mixcut/orders/{order['id']}/review/approve-all",
         headers=headers,
     )
     assert approved.status_code == 200, approved.text
-    data = approved.json()["data"]
+    assert approved.json()["data"]["results"][0]["ok"] is True
+    data = client.get(f"{API}/mixcut/orders/{order['id']}", headers=headers).json()["data"]
     assert data["cuts"][0]["status"] == "approved"
     library_id = data["cuts"][0]["render"]["libraryAssetId"]
     assert data["status"] == "completed"
@@ -437,3 +437,211 @@ def test_mixcut_render_review_approve_lands_in_library(client: TestClient) -> No
     library = client.get(f"{API}/library/assets/{library_id}", headers=headers)
     assert library.status_code == 200, library.text
     assert library.json()["data"]["state"] == "active"
+
+
+def test_mixcut_reviewers_only_include_review_permission(client: TestClient) -> None:
+    from library_support import make_user
+
+    admin = admin_headers(client)
+    reviewer, _ = make_user(client, admin, ["mixcut:review"])
+    rows = client.get(f"{API}/mixcut/reviewers", headers=admin).json()["data"]
+    ids = {row["id"] for row in rows}
+    assert reviewer["id"] in ids
+
+
+def test_mixcut_active_order_blocks_library_purge_and_cancel_releases(client: TestClient) -> None:
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    asset = upload_image(
+        client, API, headers, name=f"mixcut-ref-{suffix}.png", color=f"#{uuid.uuid4().hex[:6]}"
+    )
+    client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": [asset["id"]], "categoryId": "cat_front"},
+        headers=headers,
+    )
+    framework = client.post(
+        f"{API}/mixcut/frameworks",
+        json={
+            "name": f"引用框架-{suffix}",
+            "config": {
+                "segments": [
+                    {
+                        "key": "s1",
+                        "categoryId": "cat_front",
+                        "mode": "manual",
+                        "assetIds": [asset["id"]],
+                    }
+                ],
+                "limits": {"assetMaxUsesPerOrder": 1},
+            },
+        },
+        headers=headers,
+    ).json()["data"]
+    order = client.post(
+        f"{API}/mixcut/orders",
+        json={"frameworkId": framework["id"], "cutCount": 1, "scopeAssetIds": [asset["id"]]},
+        headers=headers,
+    ).json()["data"]
+    client.post(f"{API}/mixcut/orders/{order['id']}/submit", headers=headers)
+
+    trashed = client.delete(f"{API}/library/assets/{asset['id']}", headers=headers)
+    assert trashed.status_code == 200, trashed.text
+    blocked = client.delete(f"{API}/library/trash/{asset['id']}", headers=headers)
+    assert blocked.status_code == 409, "进行中的混剪工单必须挡住彻底删除"
+
+    cancelled = client.post(f"{API}/mixcut/orders/{order['id']}/cancel", headers=headers)
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["data"]["status"] == "discarded"
+
+    released = client.delete(f"{API}/library/trash/{asset['id']}", headers=headers)
+    assert released.status_code == 200, released.text
+
+
+def test_mixcut_temp_gc_removes_old_renders(client: TestClient) -> None:
+    import asyncio
+    import tempfile
+    import uuid
+    from datetime import timedelta
+    from pathlib import Path
+
+    from db.base import utcnow
+    from db.session import get_session_factory
+    from infra import get_storage
+    from modules.mixcut.maintenance import reclaim_temp_renders
+    from modules.mixcut.models import MixcutRender
+
+    key = f"mixcut/tmp/gc/{uuid.uuid4().hex}.mp4"
+
+    async def run() -> str:
+        with tempfile.TemporaryDirectory(prefix="mixcut-gc-") as folder:
+            path = Path(folder) / "x.mp4"
+            path.write_bytes(b"x")
+            await get_storage().put_file(key, path, "video/mp4")
+        async with get_session_factory()() as session:
+            row = MixcutRender(
+                cut_id="cut_gc",
+                order_id="order_gc",
+                attempt=1,
+                status="succeeded",
+                progress=100,
+                temp_key=key,
+                error_code="",
+                error="",
+                library_asset_id="",
+            )
+            session.add(row)
+            await session.flush()
+            row.updated_at = utcnow() - timedelta(hours=25)
+            await session.commit()
+            return row.id
+
+    render_id = asyncio.run(run())
+    asyncio.run(reclaim_temp_renders())
+
+    async def check() -> tuple[bool, str]:
+        async with get_session_factory()() as session:
+            row = await session.get(MixcutRender, render_id)
+            assert row is not None
+            return await get_storage().exists(key), row.temp_key
+
+    exists, temp_key = asyncio.run(check())
+    assert exists is False
+    assert temp_key == ""
+
+
+def test_mixcut_reject_discard_closes_order(client: TestClient) -> None:
+    import asyncio
+    import subprocess
+    import tempfile
+    import uuid
+    from pathlib import Path
+
+    import imageio_ffmpeg
+
+    from db.session import get_session_factory
+    from infra import get_storage
+    from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    asset = upload_image(
+        client, API, headers, name=f"mixcut-reject-{suffix}.png", color=f"#{uuid.uuid4().hex[:6]}"
+    )
+    client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": [asset["id"]], "categoryId": "cat_front"},
+        headers=headers,
+    )
+    framework = client.post(
+        f"{API}/mixcut/frameworks",
+        json={
+            "name": f"驳回框架-{suffix}",
+            "config": {
+                "segments": [
+                    {"key": "s1", "categoryId": "cat_front", "mode": "manual", "assetIds": [asset["id"]]}
+                ],
+                "limits": {"assetMaxUsesPerOrder": 1},
+            },
+        },
+        headers=headers,
+    ).json()["data"]
+    order = client.post(
+        f"{API}/mixcut/orders",
+        json={"frameworkId": framework["id"], "cutCount": 1, "scopeAssetIds": [asset["id"]]},
+        headers=headers,
+    ).json()["data"]
+    submitted = client.post(f"{API}/mixcut/orders/{order['id']}/submit", headers=headers).json()["data"]
+    cut = submitted["cuts"][0]
+    render_id = cut["render"]["id"]
+
+    async def mark_rendered() -> None:
+        with tempfile.TemporaryDirectory(prefix="mixcut-reject-") as folder:
+            output = Path(folder) / "out.mp4"
+            subprocess.run(
+                [
+                    imageio_ffmpeg.get_ffmpeg_exe(),
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=64x64:rate=10:duration=0.5",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(output),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            key = f"mixcut/tmp/test/{render_id}.mp4"
+            await get_storage().put_file(key, output, "video/mp4")
+        async with get_session_factory()() as session:
+            render = await session.get(MixcutRender, render_id)
+            assert render is not None
+            render.status = "succeeded"
+            render.progress = 100
+            render.temp_key = key
+            current_cut = await session.get(MixcutCut, cut["id"])
+            assert current_cut is not None
+            current_cut.status = "pending_review"
+            current_order = await session.get(MixcutOrder, order["id"])
+            assert current_order is not None
+            current_order.status = "pending_review"
+            await session.commit()
+
+    asyncio.run(mark_rendered())
+    rejected = client.post(
+        f"{API}/mixcut/cuts/{cut['id']}/review",
+        json={"decision": "reject", "reason": "素材不对", "onReject": "discard"},
+        headers=headers,
+    )
+    assert rejected.status_code == 200, rejected.text
+    data = rejected.json()["data"]
+    assert data["status"] == "discarded"
+    assert data["cuts"][0]["status"] == "discarded"
