@@ -23,19 +23,12 @@ import {
   useSpecCompile,
   useTemplateTags,
 } from '@/entities/template-spec/api/spec.queries';
-import type { SpecCompileOut, SpecSlotOut, TemplateSpecOut, SpecSlotIn,
-} from '@/shared/api/schema';
+import type { SpecCompileOut, SpecSlotOut, TemplateSpecOut } from '@/shared/api/schema';
 import { AssetPicker, type PickedAsset } from '@/features/template-specs/AssetPicker';
 import { ApiError, errorHttpStatus } from '@/shared/api/types';
 import { confirmStillValid } from './submitGuard';
-import {
-  effectiveModelIds,
-  hasSingleSlotRef,
-  slotTypeOf,
-  referenceChipsOf,
-} from '@/features/template-specs/specDraft';
+import { slotTypeOf } from '@/features/template-specs/specDraft';
 import { ParamFields } from '@/entities/model/ui/ParamFields';
-import { groupLabels } from '@/entities/template-spec/model/slotGroups';
 import {
   Button,
   Chip,
@@ -62,17 +55,15 @@ import {
   RANDOMNESS_DESCRIPTION,
   RANDOMNESS_LABEL,
   displaySlotValues,
-  hasRewritableSlots,
-  isOptionalSlot,
-  mergeSlotValues,
-  resolveRandomness,
-  suppressedSlotKeys,
-  visibleSlots,
   type ManualSlotValues,
   type RandomnessMode,
   type SlotFillMode,
 } from './randomness';
-import { hasFallbackSlotRef, requiredSlotCount } from './slotIndexRefs';
+import {
+  buildCompilePayload,
+  buildFillPlan,
+  distributePack as planPackDistribution,
+} from './fillPlan';
 import { SpecTagBar } from '@/features/template-specs/SpecTagBar';
 import { templateTagLabel } from '@/features/template-specs/specTagUtils';
 import { tagRequestIds } from '@/shared/lib/tagSelection';
@@ -96,10 +87,6 @@ function isImageJob(result: VideoTask | ImageJob): result is ImageJob {
 /* 类型名与卡片上的类型标签同源：都是资产库的 kind。别再写一份本地表 ——
    漏掉一项时页面上会直接印出英文（真机截到过）。 */
 const TYPE_LABEL: Record<string, string> = KIND_LABEL;
-
-function slotsOf(spec: TemplateSpecOut | undefined): SpecSlotOut[] {
-  return spec?.latest?.slots ?? [];
-}
 
 function maxOf(slot: SpecSlotOut): number {
   return slot.maxCount ?? 1;
@@ -344,61 +331,40 @@ export function SpecLibrary() {
   useEffect(() => {
     if (spec) lastShownKey.current = spec.key;
   }, [spec]);
-  const slots = slotsOf(spec);
   const version = spec?.latest;
   const focused = spec?.key ?? null;
-  /* 这个模板有没有**可改写的可选槽位**：只看已发布版本。草稿里改了但没发版，
-     使用者拿到的仍是旧版本，选随机档会被后端 400。 */
-  const randomAvailable = hasRewritableSlots(version);
-  /* 被筛选隐藏时给一句说明：右栏还在，但列表里找不到它，用户会以为选错了。 */
-  /* 档位用**派生值**而不是在 effect 里改 state：换模板后 state 可能还停在
-     `random`，而新模板没有可改写槽位。派生让「选中的档」与「实际生效的档」
-     永远一致；用 effect 同步会有一个渲染窗口，那期间提交会带上错的标记。 */
-  /* 自定义档的意义是「每张素材都由使用者亲自挑」—— 没有可选槽位时它和均衡档
-     等价（可选的那张本来就不出现），这一档就该像随机档那样**置灰**：
-     显示但点不动 + 说清原因，别让用户以为是自己挑错了。 */
-  const customAvailable = visibleSlots(slots, 'custom').some(isOptionalSlot);
-  const resolvedRandomness = resolveRandomness(randomness, version);
-  const effectiveRandomness: RandomnessMode =
-    resolvedRandomness === 'custom' && !customAvailable ? 'balanced' : resolvedRandomness;
-  /* 三档都用主提示词。随机档只换「可选槽位的兜底文案」，不换提示词骨架。 */
-  const activePrompt = version?.prompt ?? '';
-  /* 这一档下右栏显示哪些槽位：**必填的三档都显示**，可选的按档位处理
-     （均衡 = 整个让给模型，不出现）。固定槽位在三种档位下都不出现 ——
-     那是作者在封装页选死的，填表的人既不能换也用不着知道它长什么样
-     （一排只读的 chip 只会让人以为这里还能点）。
-
-     **提示词要一起传进去**：均衡档下有些可选槽位不能被让给模型
-     （被单张引用且没写兜底文案，省掉就会 400）。见 `slotIndexRefs`。 */
-  const fillSlots = visibleSlots(slots, effectiveRandomness, activePrompt);
-  /* 胶囊上显示的槽位名：用**全部**槽位算 —— 均衡档会隐掉可选槽位，
-     但作者写的那段话里可能正引用着它。 */
-  const refChips = useMemo(
-    () => referenceChipsOf(slots as unknown as SpecSlotIn[]),
-    [slots],
+  /* 所有派生值一次算完：可见槽位、最低数量、文案格、缺料、提交值、确认行。
+     页面只消费 plan，不再在 state 之间各自重算。 */
+  const plan = useMemo(
+    () =>
+      buildFillPlan({
+        version,
+        mode: randomness,
+        values,
+        slotModes,
+        slotTexts,
+      }),
+    [version, randomness, values, slotModes, slotTexts],
   );
-
-  /* 容器名：**按完整槽位算**，不按 `fillSlots`。
-     随机 / 均衡档会隐掉一部分可选槽位，若按 `fillSlots` 的段序编号，
-     同一个容器在编辑页叫「封装槽位2」、在模板库叫「封装槽位1」。
-     名字是作者起的（有声明就是固定的），回退名也应当稳定。 */
-  const groupNames = useMemo(
-    () => groupLabels(slots, version?.groups),
-    [slots, version?.groups],
-  );
-  /* 这一档下**不该传素材**的槽位：随机/均衡档把可选槽位让给文案，
-     所以它们既不出现在右栏，也不进 `slotValues`。 */
-  const suppressed = useMemo(
-    () => suppressedSlotKeys(slots, effectiveRandomness, activePrompt),
-    [slots, effectiveRandomness, activePrompt],
-  );
-
-  /* 这份模板能跑的全部模型：固定模型 + 作者声明的允许清单。
-     固定模型永远在里头 —— 它是模板自己的模型。 */
-  const allowedModels = useMemo(
-    () => effectiveModelIds(version?.model ?? '', version?.allowedModels ?? []),
-    [version?.model, version?.allowedModels],
-  );
+  const {
+    slots,
+    mode: effectiveRandomness,
+    randomAvailable,
+    customAvailable,
+    fillSlots,
+    authorTexts,
+    textOf: textOfKey,
+    canEditText,
+    requiredCounts,
+    missing,
+    missingHasText,
+    filledCount,
+    progress,
+    confirmSlots,
+    referenceChips: refChips,
+    groupNames,
+    allowedModels,
+  } = plan;
 
   /* 换模板就清空上一次的填写：不做"记忆上次填的素材"，
      那会让用户以为新模板也用了同一张图。计费模式这类选择同理 —— 上一张
@@ -451,59 +417,6 @@ export function SpecLibrary() {
       findModelSpec([...videoModels, ...imageModels], id)?.label,
     [videoModels, imageModels],
   );
-
-  /* 每个槽位**实际**最少要几张：被单张引用却没写兜底文案时，缺了会 400。 */
-  const requiredCounts = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const slot of slots) {
-      map[slot.key] = requiredSlotCount(slot, activePrompt, slots);
-    }
-    return map;
-  }, [slots, activePrompt]);
-
-  /* 这一格能不能「改提示词」。三条缺一不可：
-     - 作者标了可选（必填没有「没选」这个状态）；
-     - 提示词里真有单张插入点（见 `hasFallbackSlotRef`）——
-       没有插入点，敲的字一个也进不了提示词；
-     - 这一格没被「必须交素材」钉住（`requiredCount > 0`）。 */
-  const canEditText = (slot: SpecSlotOut): boolean =>
-    isOptionalSlot(slot) &&
-    (requiredCounts[slot.key] ?? 0) === 0 &&
-    hasFallbackSlotRef(activePrompt, slot.key, slots);
-
-  /** 这一档下**真的在改文案**的格子：状态里是 text，且这一格现在确实能改。 */
-  const textModeKeys = fillSlots
-    .filter(slot => slotModes[slot.key] === 'text' && canEditText(slot))
-    .map(slot => slot.key);
-
-  /* 作者的「未选时文案」，按 key 索引：改写框的初值就是它，
-     所以「自动取封装时写的那段」不需要 effect，也不会有先空白再填上的闪动。 */
-  const emptyTextOf = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const slot of slots) map[slot.key] = slot.emptyText ?? '';
-    return map;
-  }, [slots]);
-  const textOfKey = (key: string): string => slotTexts[key] ?? emptyTextOf[key] ?? '';
-
-  /* **真正提交给后端的素材**：使用者手动挑的，剔除这一档不该传的槽位。
-     随机档的可选槽位不传素材（由模型改写那一格的默认描述）。
-
-     改成文案的格子同样不传素材：这一格说的是文字，存的旧素材只是
-     「切回来时还在」的那一份。 */
-  const submitValues = mergeSlotValues(values, [...suppressed, ...textModeKeys]);
-
-  /* 缺料判定看的是**真正会提交的**那份：均衡档下可选槽位已经被剔除了，
-     不该再拿它们去算「还缺几项」。
-
-     **下限不是 `minCount` 而是 `requiredCounts`**：见上。
-
-     改成文案的格子按**文案**判：这一格没素材是正常的，空的是那句话。 */
-  const missing = slots.filter(slot => {
-    if ((slot.binding ?? 'user') !== 'user') return false;
-    if (suppressed.includes(slot.key)) return false;
-    if (textModeKeys.includes(slot.key)) return textOfKey(slot.key).trim().length === 0;
-    return (submitValues[slot.key] ?? []).length < (requiredCounts[slot.key] ?? 0);
-  });
 
   /* 切档位：随机档不传可选素材、由模型改写兜底文案，所以不必「接管/交还」
      素材 —— 使用者在自定义档挑的素材留在 `values` 里，切到随机档时被
@@ -576,29 +489,7 @@ export function SpecLibrary() {
     members: {id: string; tagIds?: string[]; deleted?: boolean}[],
     packName: string,
   ) => {
-    const patch: Record<string, string[]> = {};
-    const ambiguous: string[] = [];
-
-    for (const slot of fillSlots) {
-      if (slot.type !== 'image' && slot.type !== 'video') continue;
-      /* 改成文案的格子不再由包填：它这一格说的是文字，包往里塞一张图
-         等于把用户刚写的话覆盖掉（而输入框还留着，看起来两个说法并存）。 */
-      if (textModeKeys.includes(slot.key)) continue;
-      /* 容器只填**自己**那几格：同一个包在两个容器里各出现一次，点哪个就填哪个，
-         否则「点一次」会把手伸到另一个容器里去。独立槽位（`group` 为空）
-         自然被排除 —— 它只从候选素材里挑。 */
-      if ((slot.group ?? '').trim() !== group) continue;
-      const wanted = new Set(slot.tagIds ?? []);
-      if (!wanted.size) continue; // 没候选标签就不知道该取哪张
-      const matched = members.filter(
-        member => !member.deleted && (member.tagIds ?? []).some(tagId => wanted.has(tagId)),
-      );
-      if (matched.length === 1) patch[slot.key] = [matched[0].id];
-      else if (matched.length > 1) {
-        ambiguous.push(`${slot.label || slot.key}（${matched.length} 张）`);
-      }
-    }
-
+    const {patch, ambiguous} = planPackDistribution(plan, group, members);
     const keys = Object.keys(patch);
     if (keys.length) {
       setValues(current => ({...current, ...patch}));
@@ -680,61 +571,12 @@ export function SpecLibrary() {
     return {key: control.key, label: control.label, text: paramDisplayText(control, raw)};
   });
 
-  /* 填了几项：只看要用户填的那几个槽位。进度条用它，省得只在按钮上写一句
-     「还缺 2 项」——那句话得滚到底才看得见。 */
-  const filledCount = fillSlots.length - missing.length;
-  const progress = fillSlots.length > 0 ? Math.round((filledCount / fillSlots.length) * 100) : 0;
-
   const [submitting, setSubmitting] = useState(false);
   const confirmedVersion = useRef<number | null>(null);
   const busy = compile.isPending || submission.pending || submitting;
 
-  /* 二次确认框的内容。**在按下之前**把这次提交会带出去的东西摊开：
-     模板、模型、素材、生效参数、计费方式。
-
-     素材那行算的是**真正会进这次请求的**数量 —— 使用者填的槽位，加上作者
-     已经固定好的那些（固定槽位的素材也会被编译进提示词，漏算就成了「界面
-     说 2 项，实际发出去 4 张」）。
-
-     计费方式取**当前生效的值**（使用者选了就用选的，没选就用模型声明的
-     默认），而不是「有没有这个参数」—— 两者不是一回事。 */
-  const fixedSlots = slots.filter(slot => slot.binding === 'fixed' && slot.assetId);
-  const confirmSlots = [
-    ...fillSlots.map(slot => {
-      const count = (submitValues[slot.key] ?? []).length;
-      /* 使用者自己改的那段话：这一格没素材，但它不是「没填」——
-         摆成「（未填）」会让人以为提示词里用的是作者的兜底文案。 */
-      if (textModeKeys.includes(slot.key)) {
-        const text = textOfKey(slot.key).trim();
-        return {
-          label: slot.label || slot.key,
-          count,
-          ...(text ? {override: text} : {}),
-        };
-      }
-      /* 可选槽位**没填** → 提示词里会用「未选时文案」。摆出来，使用者
-         才知道这次生成会用什么内容。
-
-         均衡档下可选槽位被整个剔除了，不进 `fillSlots` —— 它不传素材，
-         也就没有「未填则用」这回事（提示词里那段根本没被引用）。
-
-         **还要它真的被引用**：后端只在**单张引用**时用「未选时文案」
-         （`compile.py::_fallback_or_raise`）。没被引用的槽位，它的兜底文案
-         是死数据 —— 摆出来会让使用者以为这段话会进提示词。 */
-      const fallback =
-        isOptionalSlot(slot) &&
-        count === 0 &&
-        hasSingleSlotRef(version?.prompt ?? '', slot.key, slots)
-          ? slot.emptyText?.trim() ?? ''
-          : '';
-      return {
-        label: slot.label || slot.key,
-        count,
-        ...(fallback ? {fallback} : {}),
-      };
-    }),
-    ...fixedSlots.map(slot => ({label: slot.label || slot.key, count: 1})),
-  ];
+  /* 二次确认框的槽位行由 plan 给出（含固定槽位与兜底/改写文案）；
+     参数与计费在页面侧按当前模型拼。 */
   const confirmParams = [
     ...paramChips,
     /* 使用者改的运行时参数（计费模式除外，它单独一行）。 */
@@ -805,34 +647,12 @@ export function SpecLibrary() {
        失败也已经在右栏和 toast 里说清楚。 */
     setConfirming(false);
 
-    /* 改成文案的格子：把那段话交给后端去替换「未选时文案」。
-       只送非空的 —— 空的那格已经算进「还缺」里，按钮点不到这儿；
-       真送上去后端也会 400 说「不能为空」。 */
-    const slotTextOverrides: Record<string, string> = {};
-    for (const key of textModeKeys) {
-      const text = textOfKey(key).trim();
-      if (text) slotTextOverrides[key] = text;
-    }
-
     let compiled: SpecCompileOut;
     try {
       compiled = await compile.mutateAsync({
         key: spec.key,
-        payload: {
-          /* 真正会提交的那份：随机/均衡档的可选槽位已剔除，不传素材。 */
-          slotValues: submitValues,
-          /* 随机档：让后端调模型改写可选槽位的兜底文案。用派生档位 ——
-             state 里残留的 `random` 在没有可改写槽位的模板上不算数。 */
-          useRandomPrompt: effectiveRandomness === 'random',
-          /* 钉死使用者看到的这一版：填表期间作者发了新版本，也不该换一版槽位
-             集合去编译（随机档的改写集合尤其依赖同一版）。 */
-          ...(version ? {version: version.version} : {}),
-          // 选中的模型：清单里挑的那款。不传则用模板的固定模型。
-          model: modelId,
-          ...(Object.keys(slotTextOverrides).length ? {slotTextOverrides} : {}),
-          // 使用者选的运行时参数（计费模式等）：随这次编译走，不落进模板版本。
-          ...(Object.keys(userChoices).length ? {paramOverrides: userChoices} : {}),
-        },
+        // 提交值、随机标记、钉死版本、文案改写都按 plan 算，页面不再手拼。
+        payload: buildCompilePayload(plan, {model: modelId, userChoices}),
       });
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
@@ -842,17 +662,17 @@ export function SpecLibrary() {
       return;
     }
 
-    const plan = toSubmitPayload(compiled, spec.name, kind, defaults, model, {
+    const submissionPlan = toSubmitPayload(compiled, spec.name, kind, defaults, model, {
       key: spec.key,
       version: compiled.version,
       name: spec.name,
     });
-    if (!plan.ok) {
-      setError(plan.message);
+    if (!submissionPlan.ok) {
+      setError(submissionPlan.message);
       return;
     }
 
-    const result = await submission.submit(plan.payload);
+    const result = await submission.submit(submissionPlan.payload);
     if (!result) return; // 失败已由 submission.onError 收尾
 
     if (isImageJob(result)) {
@@ -1146,7 +966,7 @@ export function SpecLibrary() {
                               .map(member => member.key)}
                             slotModes={slotModes}
                             textOf={textOfKey}
-                            authorTexts={emptyTextOf}
+                            authorTexts={authorTexts}
                             onMode={(key, mode) =>
                               setSlotModes(current => ({...current, [key]: mode}))
                             }
@@ -1173,7 +993,7 @@ export function SpecLibrary() {
                             mode={slotModes[slot.key] === 'text' ? 'text' : 'pick'}
                             canEditText={editable}
                             text={textOfKey(slot.key)}
-                            authorText={emptyTextOf[slot.key]}
+                            authorText={authorTexts[slot.key]}
                             onModeChange={mode =>
                               setSlotModes(current => ({...current, [slot.key]: mode}))
                             }
@@ -1324,7 +1144,7 @@ export function SpecLibrary() {
                          去掉这个后缀 —— 写「还缺 1 项素材」会让人去素材里找，
                          而那里什么都没有（空的是输入框）。 */
                       `还缺 ${missing.length} 项${
-                        missing.some(slot => textModeKeys.includes(slot.key)) ? '' : '素材'
+                        missingHasText ? '' : '素材'
                       }`
                     : kind === 'image'
                       ? '生成图片'

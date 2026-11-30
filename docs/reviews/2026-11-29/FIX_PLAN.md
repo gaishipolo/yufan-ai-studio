@@ -130,7 +130,7 @@ B2 在最热文件上且口径已分叉；F1/F2 是前端最热的两条链路�
 
 - B2 随机改写生效配置：新增 `random_config` 作为唯一 owner（**done 2026-11-29**）。
 - F3 提交视图（与 `/validate` 同口径，接入 `optionalSlotRefCountError`）。
-- F1 模板库填写计划（证实规模更大：14 个 state / 5 个 effect / 7+ 处重算）。
+- F1 模板库填写计划（证实规模更大：14 个 state / 5 个 effect / 7+ 处重算）。**done（2026-11-30）**：派生值收进 `fillPlan.ts`（可见槽位/最低数量/文案格/缺料/提交值/确认行/编译 payload/包分发），页面只消费 plan；新增 15 条计划单测，既有 62 条 DOM 断言不改语义。
 - F2 草稿结构编辑统一收尾（stale-closure 证伪，收益改为 normalize/groups 收口）。
 - B3 槽位语法扩大为「判据 module」：引用形状、顺序、插入点、容量、作者参数校验。
 - B4 拆成语法层（`source.py`）与 runtime adapter（`openai_compatible.py`），补 migration 的 `MAX_CHAIN`。

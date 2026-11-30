@@ -226,6 +226,8 @@
   各自重算，`submit`（`:769-793`）再算一遍。`authorText` 真实透传这条验收口径**未达成**（M4）。
   建议收成 `buildFillPlan(version, mode, values, slotModes, slotTexts)` 纯函数，页面只消费 plan + 分发 action，
   同时消掉 M2/M6 的「派生值与动作耦合」。
+  **状态（2026-11-30）**：已落地 `fillPlan.ts`；可见/必填/文案格/缺料/提交值/确认行/编译 payload/包分发均由 plan 给出，
+  页面不再各自重算；新增 15 条计划单测，既有 DOM 断言语义不变。
 - **F4「提示词输入框以纯文档模型为中心」——在本模块只能部分确认。** `SlotTextField` 侧的真实问题是
   `authorText` 快照（M4），不是文档模型；「两个编辑器重复序列化/选区」位于 `shared/ui` 与
   `template-specs`，不在本次 code scope，本模块无法证实或证伪。可确认的重叠只有 L3。
