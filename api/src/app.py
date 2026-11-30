@@ -369,13 +369,28 @@ def _mount_web(app: FastAPI, dist: Path) -> None:
 
 
 def _mount_static(app: FastAPI, public_base: str) -> None:
-    """本地存储驱动下，把对象目录挂到 HTTP 上供预览。"""
+    """本地存储驱动下，按签名 token 提供对象读服务。
+
+    以前是整目录 `StaticFiles` 公开挂载：知道 key 就能匿名取封面/成片。
+    现在只接受带 `?token=` 的短期地址（`LocalStorage.presigned_download_url`
+    签发），未签名、过期或被篡改一律 401。
+    """
     settings = get_settings()
     if settings.storage_driver != "local":
         return
     root = Path(settings.storage_local_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    app.mount(public_base, StaticFiles(directory=root), name="storage")
+
+    from infra.storage.static_token import verify_static_token
+
+    @app.get(public_base + "/{path:path}", include_in_schema=False)
+    async def storage_file(path: str, token: str = "") -> FileResponse:
+        if not verify_static_token(path, token):
+            raise HTTPException(status_code=401, detail="对象地址已过期或未授权")
+        target = (root / path).resolve()
+        if root not in target.parents or not target.is_file():
+            raise HTTPException(status_code=404, detail="对象不存在")
+        return FileResponse(target)
 
 
 def create_app() -> FastAPI:

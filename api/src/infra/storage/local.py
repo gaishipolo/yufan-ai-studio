@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from core.config import settings
 from infra.storage.base import StorageError, StoredObject
+from infra.storage.static_token import issue_static_token
 
 # 对象 key 的合法字符集：路径分隔符只允许 `/`，天然挡掉 `C:\`、`..\` 之类
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
@@ -230,8 +231,9 @@ class LocalStorage:
     async def presigned_download_url(
         self, key: str, *, expires_in: int = 900, filename: str = ""
     ) -> str:
-        """本地没有签名语义：`/static` 是公开前缀，鉴权只能由路由层做。"""
-        return self.url_for(key)
+        """本地没有对象存储签名，但仍要控制读权限：用短期 token 代替。"""
+        token = issue_static_token(key, expires_in)
+        return f"{self.url_for(key)}?token={token}"
 
     def local_path(self, key: str) -> Path | None:
         """本地对象本来就在盘上：直出路径，让 `FileResponse` 支持 Range。"""

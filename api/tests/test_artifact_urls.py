@@ -29,7 +29,15 @@ def test_local_driver_signs_key_back_to_static(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr("infra.get_storage", lambda: LocalStorage())
 
-    assert asyncio.run(artifact_url("images/x.png")).endswith("/static/images/x.png")
+    url = asyncio.run(artifact_url("images/x.png"))
+    assert url.startswith("/static/images/x.png?token=")
+    from urllib.parse import parse_qs, urlparse
+
+    from infra.storage.static_token import verify_static_token
+
+    token = parse_qs(urlparse(url).query)["token"][0]
+    assert verify_static_token("images/x.png", token)
+    assert not verify_static_token("images/other.png", token)
 
 
 def test_legacy_addresses_pass_through_untouched(
@@ -94,8 +102,42 @@ def test_image_list_returns_address_not_key(client: TestClient, api: str) -> Non
         response = client.get(f"{api}/images", params={"pageSize": 100})
         assert response.status_code == 200, response.text
         row = next(item for item in response.json()["data"]["items"] if item["id"] == job_id)
-        assert row["outputUrl"].endswith("/static/images/artifact-url-e2e.png")
+        assert row["outputUrl"].startswith("/static/images/artifact-url-e2e.png?token=")
         assert not row["outputUrl"].startswith("images/")
-        assert row["coverUrl"].endswith("/static/images/artifact-url-e2e-cover.png")
+        assert row["coverUrl"].startswith(
+            "/static/images/artifact-url-e2e-cover.png?token="
+        )
     finally:
         asyncio.run(drop_row(job_id))
+
+
+def test_local_static_rejects_missing_or_tampered_token(client: TestClient) -> None:
+    """本地封面不再是公开目录：无 token / 篡改一律 401。"""
+    from urllib.parse import parse_qs, urlparse
+
+    from infra.storage.static_token import issue_static_token
+
+    assert client.get("/static/previews/x.jpg").status_code == 401
+    good = issue_static_token("previews/x.jpg", 60)
+    tampered = good[:-1] + ("0" if good[-1] != "0" else "1")
+    assert (
+        client.get("/static/previews/x.jpg", params={"token": tampered}).status_code
+        == 401
+    )
+    # token 只对签发时的 key 有效
+    url = f"/static/previews/x.jpg?token={good}"
+    assert parse_qs(urlparse(url).query)["token"] == [good]
+
+
+def test_local_static_serves_with_a_valid_token(client: TestClient) -> None:
+    """签名地址能直接喂给 `<img>`；同一地址去掉 token 就 401。"""
+    import asyncio
+
+    from infra import get_storage
+
+    key = "tests/static-signed-check.txt"
+    asyncio.run(get_storage().put(key, b"ok", "text/plain"))
+    url = asyncio.run(artifact_url(key))
+    ok = client.get(url)
+    assert ok.status_code == 200 and ok.content == b"ok"
+    assert client.get(url.split("?")[0]).status_code == 401

@@ -1,0 +1,41 @@
+"""本地 `/static` 的短期签名。
+
+本地驱动没有对象存储的预签名能力，但封面/成片同样是私有字节。这里用进程
+密钥给「key + 过期时间」签一个 token，URL 形如：
+`/static/previews/x.jpg?token=<exp>.<hmac>`。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import time
+
+from core.config import settings
+
+__all__ = ["issue_static_token", "verify_static_token"]
+
+_CONTEXT = "storage-static:"
+
+
+def _sign(key: str, expires: int) -> str:
+    message = f"{_CONTEXT}{key}\n{expires}".encode()
+    return hmac.new(settings.jwt_secret.encode(), message, hashlib.sha256).hexdigest()
+
+
+def issue_static_token(key: str, expires_in: int) -> str:
+    expires = int(time.time()) + max(1, expires_in)
+    return f"{expires}.{_sign(key, expires)}"
+
+
+def verify_static_token(key: str, token: str) -> bool:
+    expires_text, _, signature = token.partition(".")
+    if not expires_text or not signature:
+        return False
+    try:
+        expires = int(expires_text)
+    except ValueError:
+        return False
+    if expires < int(time.time()):
+        return False
+    return hmac.compare_digest(signature, _sign(key, expires))

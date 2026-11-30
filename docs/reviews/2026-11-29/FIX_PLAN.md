@@ -726,3 +726,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 前端：`npx vitest run` → **1490 passed**；`npm run typecheck` 通过。
 - 迁移：整套测试含 `test_migrations`，新增 `task_asset_references`、幂等墓碑、模板版本展示案例三次迁移均通过升降级。
 - 未 push（用户未要求）。
+
+### 8.95 第九十一批 Low 收尾（2026-11-30）
+
+- 素材库 L1：**done（含本地）**。本地 `/static` 改为签名 token 受控路由；S3 走预签名。未签名/过期/篡改 401，`<img>` 无需额外请求头。
