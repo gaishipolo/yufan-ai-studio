@@ -179,9 +179,7 @@ async def _superuser_ids(session: AsyncSession, ids: Sequence[str]) -> set[str]:
     当成普通账号，`--delete` 时既不标 `[超管]`，也不会被 `--include-admins`
     拦住。
     """
-    equivalent = await UserRepository(session).superuser_equivalent_ids(
-        active_only=False
-    )
+    equivalent = await UserRepository(session).superuser_equivalent_ids(active_only=False)
     return equivalent & set(ids)
 
 

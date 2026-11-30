@@ -97,9 +97,7 @@ class UserRepository(BaseRepository[User]):
             )
         if group_id:
             stmt = stmt.where(
-                User.id.in_(
-                    select(GroupMember.user_id).where(GroupMember.group_id == group_id)
-                )
+                User.id.in_(select(GroupMember.user_id).where(GroupMember.group_id == group_id))
             )
         stmt = stmt.order_by(User.created_at.desc(), User.id)
         return await self.paginate(stmt, params)
@@ -145,9 +143,7 @@ class UserRepository(BaseRepository[User]):
 
     async def role_ids_of(self, user_id: str) -> list[str]:
         return list(
-            await self.session.scalars(
-                select(UserRole.role_id).where(UserRole.user_id == user_id)
-            )
+            await self.session.scalars(select(UserRole.role_id).where(UserRole.user_id == user_id))
         )
 
     async def set_roles(self, user_id: str, role_ids: Sequence[str]) -> None:
@@ -179,9 +175,7 @@ class UserRepository(BaseRepository[User]):
         `group_members` 才能落到用户，硬拼成一条 SQL 会得到三层嵌套 join 加 OR，
         可读性换不来性能 —— 这个方法只在改权限时调用，不在请求主路径上。
         """
-        active: tuple[ColumnElement[bool], ...] = (
-            (User.is_active.is_(True),) if active_only else ()
-        )
+        active: tuple[ColumnElement[bool], ...] = (User.is_active.is_(True),) if active_only else ()
         ids: set[str] = set()
 
         # ① is_superuser 角色，或角色权限里直接写了 `*`（两者等价）
@@ -247,16 +241,10 @@ class RoleRepository(BaseRepository[Role]):
         super().__init__(session, Role)
 
     async def get_by_code(self, code: str) -> Role | None:
-        return await self.session.scalar(
-            select(Role).where(Role.code == code.strip().lower())
-        )
+        return await self.session.scalar(select(Role).where(Role.code == code.strip().lower()))
 
     async def list_all(self) -> Sequence[Role]:
-        return (
-            await self.session.scalars(
-                select(Role).order_by(Role.sort_order, Role.code)
-            )
-        ).all()
+        return (await self.session.scalars(select(Role).order_by(Role.sort_order, Role.code))).all()
 
     async def get_many(self, role_ids: Sequence[str]) -> list[Role]:
         """一次取多个角色。
@@ -288,9 +276,7 @@ class RoleRepository(BaseRepository[Role]):
 
     async def permission_codes(self) -> set[str]:
         """全表出现过的权限码（启动时清理下线码用）。"""
-        return set(
-            await self.session.scalars(select(RolePermission.permission).distinct())
-        )
+        return set(await self.session.scalars(select(RolePermission.permission).distinct()))
 
     async def drop_permission_codes(self, codes: Sequence[str]) -> int:
         """删掉这些码的全部分绑定，返回删掉的行数。"""
@@ -299,18 +285,14 @@ class RoleRepository(BaseRepository[Role]):
         result = cast(
             "CursorResult[Any]",
             await self.session.execute(
-                delete(RolePermission).where(
-                    RolePermission.permission.in_(list(codes))
-                )
+                delete(RolePermission).where(RolePermission.permission.in_(list(codes)))
             ),
         )
         await self.session.flush()
         return int(result.rowcount or 0)
 
     async def set_permissions(self, role_id: str, codes: Sequence[str]) -> None:
-        await self.session.execute(
-            delete(RolePermission).where(RolePermission.role_id == role_id)
-        )
+        await self.session.execute(delete(RolePermission).where(RolePermission.role_id == role_id))
         for code in dict.fromkeys(codes):
             self.session.add(RolePermission(role_id=role_id, permission=code))
         await self.session.flush()
@@ -329,9 +311,7 @@ class RoleRepository(BaseRepository[Role]):
 
     async def drop_bindings(self, role_id: str) -> None:
         """删角色前清理权限绑定（没有外键级联，必须显式做）。"""
-        await self.session.execute(
-            delete(RolePermission).where(RolePermission.role_id == role_id)
-        )
+        await self.session.execute(delete(RolePermission).where(RolePermission.role_id == role_id))
         await self.session.flush()
 
 
@@ -372,9 +352,7 @@ class PermissionLayerRepository:
     # ---------- 小组 ----------
     async def list_groups(self) -> Sequence[Group]:
         return (
-            await self.session.scalars(
-                select(Group).order_by(Group.created_at, Group.name)
-            )
+            await self.session.scalars(select(Group).order_by(Group.created_at, Group.name))
         ).all()
 
     async def get_group(self, group_id: str) -> Group | None:
@@ -386,9 +364,7 @@ class PermissionLayerRepository:
     async def groups_by_ids(self, group_ids: Sequence[str]) -> dict[str, Group]:
         if not group_ids:
             return {}
-        rows = await self.session.scalars(
-            select(Group).where(Group.id.in_(list(group_ids)))
-        )
+        rows = await self.session.scalars(select(Group).where(Group.id.in_(list(group_ids))))
         return {group.id: group for group in rows.all()}
 
     async def create_group(self, name: str, description: str = "") -> Group:
@@ -403,9 +379,7 @@ class PermissionLayerRepository:
         少了第二步会留下「没有任何界面能看到、却仍然能授予权限」的孤儿行；
         组 id 是 uuid，不会被复用，但它会让 doctor 对账永远报脏。
         """
-        await self.session.execute(
-            delete(GroupMember).where(GroupMember.group_id == group_id)
-        )
+        await self.session.execute(delete(GroupMember).where(GroupMember.group_id == group_id))
         await self.session.execute(
             delete(PermissionGrant).where(
                 PermissionGrant.scope == SCOPE_GROUP,
@@ -417,9 +391,7 @@ class PermissionLayerRepository:
 
     async def set_members(self, group_id: str, user_ids: Sequence[str]) -> None:
         """整组替换。先清后插，与 `UserRepository.set_roles` 同一套语义。"""
-        await self.session.execute(
-            delete(GroupMember).where(GroupMember.group_id == group_id)
-        )
+        await self.session.execute(delete(GroupMember).where(GroupMember.group_id == group_id))
         for user_id in dict.fromkeys(user_ids):
             self.session.add(GroupMember(group_id=group_id, user_id=user_id))
         await self.session.flush()
@@ -434,10 +406,7 @@ class PermissionLayerRepository:
         if not group_ids:
             return
         self.session.add_all(
-            [
-                GroupMember(group_id=gid, user_id=user_id)
-                for gid in dict.fromkeys(group_ids)
-            ]
+            [GroupMember(group_id=gid, user_id=user_id) for gid in dict.fromkeys(group_ids)]
         )
         await self.session.flush()
 
@@ -474,9 +443,7 @@ class PermissionLayerRepository:
         return counts
 
     # ---------- 授权 ----------
-    async def grants(
-        self, scope: str, scope_id: str, *, effect: str = EFFECT_ALLOW
-    ) -> list[str]:
+    async def grants(self, scope: str, scope_id: str, *, effect: str = EFFECT_ALLOW) -> list[str]:
         """某一层授予（或否决）的权限码。
 
         `effect` 默认只看 `allow`：调用方问「他现在被给了什么」时，
@@ -512,9 +479,7 @@ class PermissionLayerRepository:
         # 「只有最具体的一层能否决」是加新层时不重新决定优先级的**前提**，
         # 让它变成一条运行时断言，比写在文档里可靠。
         if effect == EFFECT_DENY and scope != SCOPE_USER:
-            raise ValueError(
-                f"例外（deny）只能出现在个人层，收到 scope={scope!r}"
-            )
+            raise ValueError(f"例外（deny）只能出现在个人层，收到 scope={scope!r}")
         await self.session.execute(
             delete(PermissionGrant).where(
                 PermissionGrant.scope == scope,
@@ -584,11 +549,7 @@ class PermissionLayerRepository:
 
     async def all_grant_codes(self) -> set[str]:
         """doctor 对账：三层表里出现过的全部权限码。"""
-        return set(
-            await self.session.scalars(
-                select(PermissionGrant.permission).distinct()
-            )
-        )
+        return set(await self.session.scalars(select(PermissionGrant.permission).distinct()))
 
     async def all_grants(self) -> list[tuple[str, str, str]]:
         """三层表里的全部**授予**行：`(scope, scope_id, permission)`。
@@ -620,9 +581,7 @@ class PermissionLayerRepository:
         result = cast(
             "CursorResult[Any]",
             await self.session.execute(
-                delete(PermissionGrant).where(
-                    PermissionGrant.permission.in_(list(codes))
-                )
+                delete(PermissionGrant).where(PermissionGrant.permission.in_(list(codes)))
             ),
         )
         await self.session.flush()
@@ -631,9 +590,7 @@ class PermissionLayerRepository:
     async def orphan_grants(self, valid_group_ids: set[str]) -> list[str]:
         """doctor 对账：指向已删除小组的 grant。"""
         rows = await self.session.scalars(
-            select(PermissionGrant.scope_id).where(
-                PermissionGrant.scope == SCOPE_GROUP
-            ).distinct()
+            select(PermissionGrant.scope_id).where(PermissionGrant.scope == SCOPE_GROUP).distinct()
         )
         return sorted(set(rows) - valid_group_ids)
 
@@ -671,9 +628,7 @@ class SessionRepository(BaseRepository[UserSession]):
     ) -> Sequence[UserSession]:
         stmt = select(UserSession).where(UserSession.user_id == user_id)
         if only_active:
-            stmt = stmt.where(
-                UserSession.revoked_at.is_(None), UserSession.expires_at > utcnow()
-            )
+            stmt = stmt.where(UserSession.revoked_at.is_(None), UserSession.expires_at > utcnow())
         # 排序键以主键收尾：同一秒登录两台设备的顺序必须稳定（R8-06）
         # `limit` 是契约的一部分：这张表只增不减，接口不该无上限地吐（R10-07）
         return await self.list(
@@ -682,9 +637,7 @@ class SessionRepository(BaseRepository[UserSession]):
             .limit(limit)
         )
 
-    async def revoke(
-        self, session_id: str, *, reason: str, user_id: str | None = None
-    ) -> bool:
+    async def revoke(self, session_id: str, *, reason: str, user_id: str | None = None) -> bool:
         """吊销单个会话，返回「这次是否真的改动了」——已吊销的再吊销返回 False，
         幂等性由调用方决定怎么用（登出接口不关心，踢下线关心）。"""
         stmt = select(UserSession).where(

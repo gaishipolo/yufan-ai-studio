@@ -16,6 +16,7 @@ import type {
   MixcutOrderIn,
   MixcutOrderOut,
   MixcutReviewBatchOut,
+  MixcutReviewerOut,
   MixcutReviewIn,
   MixcutTagOut,
   MixcutTaxonomyNameIn,
@@ -72,6 +73,7 @@ export const mixcutApi = {
   submitOrder: (id: string) => api.post<MixcutOrderOut>(`/mixcut/orders/${id}/submit`),
   retryCut: (id: string) => api.post<MixcutOrderOut>(`/mixcut/cuts/${id}/retry`),
   cancelOrder: (id: string) => api.post<MixcutOrderOut>(`/mixcut/orders/${id}/cancel`),
+  listReviewers: () => api.get<MixcutReviewerOut[]>('/mixcut/reviewers'),
   listReviewOrders: () => api.get<MixcutOrderOut[]>('/mixcut/review/orders'),
   reviewCut: (id: string, body: MixcutReviewIn) =>
     api.post<MixcutOrderOut>(`/mixcut/cuts/${id}/review`, body),

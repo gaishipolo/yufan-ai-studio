@@ -511,6 +511,32 @@
         }
       }
     },
+    "/api/v1/mixcut/reviewers": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "可选审片人",
+        "operationId": "list_reviewers_api_v1_mixcut_reviewers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_MixcutReviewerOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/mixcut/frameworks": {
       "get": {
         "tags": [
@@ -12782,6 +12808,37 @@
         "type": "object",
         "title": "ApiResponse[list[MixcutOrderOut]]"
       },
+      "ApiResponse_list_MixcutReviewerOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MixcutReviewerOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[MixcutReviewerOut]]"
+      },
       "ApiResponse_list_PackSummaryOut__": {
         "properties": {
           "code": {
@@ -17825,6 +17882,24 @@
           "ok"
         ],
         "title": "MixcutReviewResultOut"
+      },
+      "MixcutReviewerOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "MixcutReviewerOut"
       },
       "MixcutSegment": {
         "properties": {

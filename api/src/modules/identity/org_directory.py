@@ -34,14 +34,10 @@ class IdentityOrgDirectory:
         wanted = [group_id for group_id in dict.fromkeys(group_ids) if group_id]
         if not wanted:
             return {}
-        rows = await session.execute(
-            select(Group.id, Group.name).where(Group.id.in_(wanted))
-        )
+        rows = await session.execute(select(Group.id, Group.name).where(Group.id.in_(wanted)))
         return {group_id: name for group_id, name in rows.all()}
 
-    async def user_names(
-        self, session: AsyncSession, user_ids: Sequence[str]
-    ) -> Mapping[str, str]:
+    async def user_names(self, session: AsyncSession, user_ids: Sequence[str]) -> Mapping[str, str]:
         wanted = [user_id for user_id in dict.fromkeys(user_ids) if user_id]
         if not wanted:
             return {}
@@ -51,6 +47,5 @@ class IdentityOrgDirectory:
         # 显示名可能为空（早期账号），退回用户名——宁可显示 `zhangsan`，
         # 也别在前端出现一串 `u_7f3a9c`。
         return {
-            user_id: (display_name or username)
-            for user_id, display_name, username in rows.all()
+            user_id: (display_name or username) for user_id, display_name, username in rows.all()
         }

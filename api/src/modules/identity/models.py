@@ -33,9 +33,7 @@ from db.base import Base, TimestampMixin, UUIDMixin, utcnow
 class User(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "users"
 
-    username: Mapped[str] = mapped_column(
-        String(64), unique=True, index=True, nullable=False
-    )
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
     display_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     email: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -45,12 +43,8 @@ class User(Base, UUIDMixin, TimestampMixin):
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     position: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # 停用即不能登录；不物理删除，因为历史任务/素材的 author_id 还指着他
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False, index=True
-    )
-    last_login_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # 最近一次改密时间。解析器据此拒绝「改密之前签发」的令牌：
     # 令牌是无状态的，不做这一步，账号被盗后改密码对攻击者没有影响（R4-13）
     password_changed_at: Mapped[datetime | None] = mapped_column(
@@ -64,20 +58,14 @@ class User(Base, UUIDMixin, TimestampMixin):
 class Role(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "roles"
 
-    code: Mapped[str] = mapped_column(
-        String(32), unique=True, index=True, nullable=False
-    )
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     description: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     # 持有该角色 = 展开为 `*`。用列而不是「角色名 == admin」，
     # 否则改个名就把超管降级了，这种 bug 不会报错、只会让所有权限悄悄失效。
-    is_superuser: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False
-    )
+    is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # 内置角色：不可删除、`code` 不可改（权限内容仍可调）
-    is_builtin: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False
-    )
+    is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     def __repr__(self) -> str:  # pragma: no cover
@@ -93,9 +81,7 @@ class RolePermission(Base, UUIDMixin, TimestampMixin):
     permission: Mapped[str] = mapped_column(String(64), nullable=False)
 
     __table_args__ = (
-        UniqueConstraint(
-            "role_id", "permission", name="uq_role_permissions_role_permission"
-        ),
+        UniqueConstraint("role_id", "permission", name="uq_role_permissions_role_permission"),
     )
 
 
@@ -127,9 +113,7 @@ class Group(Base, UUIDMixin, TimestampMixin):
 
     __tablename__ = "user_groups"
 
-    name: Mapped[str] = mapped_column(
-        String(64), unique=True, index=True, nullable=False
-    )
+    name: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     description: Mapped[str] = mapped_column(String(200), default="", nullable=False)
 
     def __repr__(self) -> str:  # pragma: no cover
@@ -216,16 +200,12 @@ class UserSession(Base, UUIDMixin, TimestampMixin):
     refresh_jti: Mapped[str] = mapped_column(String(64), nullable=False)
     user_agent: Mapped[str] = mapped_column(String(256), default="", nullable=False)
     ip: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    last_seen_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # 刷新令牌的到期时间；access 令牌更短，由它自己的 exp 管
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
-    revoked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # 为什么失效：logout / admin_revoke / password_reset / self_revoke
     revoked_reason: Mapped[str] = mapped_column(String(32), default="", nullable=False)
 

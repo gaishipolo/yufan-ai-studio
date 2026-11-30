@@ -9,6 +9,7 @@ import {
 import { toast } from '@/shared/lib/toast';
 import { Button, Modal } from '@/shared/ui';
 import { defaultConfig } from '../model/defaults';
+import { ReviewerSelect } from './ReviewerSelect';
 import { ScopePicker } from './ScopePicker';
 import { SegmentEditor } from './SegmentEditor';
 
@@ -23,6 +24,7 @@ export function CustomOrderPanel({
   const [cutCount, setCutCount] = useState(1);
   const [scope, setScope] = useState<string[]>([]);
   const [scopeOpen, setScopeOpen] = useState(false);
+  const [reviewerId, setReviewerId] = useState('');
   const [saveOpen, setSaveOpen] = useState(false);
   const [frameworkName, setFrameworkName] = useState('');
   const estimate = useEstimateMixcutOrder();
@@ -81,6 +83,7 @@ export function CustomOrderPanel({
                 cutCount,
                 scopeAssetIds: scope,
                 previewSeed: estimate.data.previewSeed,
+                reviewerId: reviewerId || undefined,
               },
               {
                 onSuccess: () => {
@@ -95,6 +98,8 @@ export function CustomOrderPanel({
         >
           创建工单
         </Button>
+        <ReviewerSelect value={reviewerId} onChange={setReviewerId} />
+
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-mute">
           <span>{scope.length ? `范围：已选 ${scope.length} 条` : '范围：全库'}</span>
           <Button size="sm" onClick={() => setScopeOpen(true)}>

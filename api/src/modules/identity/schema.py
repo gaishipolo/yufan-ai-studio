@@ -77,9 +77,7 @@ class TokenOut(CamelModel):
     refresh_token: str = Field(
         default="", description="刷新令牌，只用来换新的 accessToken，不能访问业务接口"
     )
-    refresh_expires_in: int = Field(
-        default=0, description="刷新令牌有效期（秒）；续期时滑动延长"
-    )
+    refresh_expires_in: int = Field(default=0, description="刷新令牌有效期（秒）；续期时滑动延长")
     user: MeOut = Field(description="登录用户，可省一次 `/me` 请求")
 
 
@@ -134,12 +132,9 @@ class UserUpdateIn(CamelModel):
     avatar_url: str | None = Field(
         default=None, max_length=512, description="头像 URL；传 null 清空"
     )
-    phone: str | None = Field(
-        default=None, max_length=32, description="手机号；传 null 清空"
-    )
-    position: str | None = Field(
-        default=None, max_length=64, description="职务；传 null 清空"
-    )
+    phone: str | None = Field(default=None, max_length=32, description="手机号；传 null 清空")
+    position: str | None = Field(default=None, max_length=64, description="职务；传 null 清空")
+
     @field_validator("display_name", mode="before")
     @classmethod
     def _reject_null_display_name(cls, v: object) -> object:
@@ -148,6 +143,7 @@ class UserUpdateIn(CamelModel):
         if v is None:
             raise ValueError("displayName 不能为 null：要清空请传空字符串")
         return v
+
     is_active: bool | None = Field(
         default=None,
         description="启用/停用；不能停用自己，且必须保留一个启用的超管。"
@@ -182,6 +178,7 @@ class ProfileUpdateIn(CamelModel):
     """
 
     display_name: str | None = Field(default=None, max_length=64, description="昵称")
+
     @field_validator("display_name", mode="before")
     @classmethod
     def _reject_null_display_name(cls, v: object) -> object:
@@ -190,6 +187,7 @@ class ProfileUpdateIn(CamelModel):
         if v is None:
             raise ValueError("displayName 不能为 null：要清空请传空字符串")
         return v
+
     email: str | None = Field(
         default=None, max_length=128, pattern=EMAIL_PATTERN, description="邮箱；传 null 清空"
     )
@@ -204,12 +202,8 @@ class ProfileUpdateIn(CamelModel):
     avatar_url: str | None = Field(
         default=None, max_length=512, description="头像 URL；传 null 清空"
     )
-    phone: str | None = Field(
-        default=None, max_length=32, description="手机号；传 null 清空"
-    )
-    position: str | None = Field(
-        default=None, max_length=64, description="职务；传 null 清空"
-    )
+    phone: str | None = Field(default=None, max_length=32, description="手机号；传 null 清空")
+    position: str | None = Field(default=None, max_length=64, description="职务；传 null 清空")
 
     @field_validator("avatar_url")
     @classmethod
@@ -339,9 +333,7 @@ class GroupOut(CamelORMModel):
     name: str = Field(description="小组名称，唯一")
     description: str = Field(default="", description="小组说明")
     created_at: UtcDateTime = Field(description="创建时间（UTC）")
-    permissions: list[str] = Field(
-        default_factory=list, description="小组整体权限；成员自动获得"
-    )
+    permissions: list[str] = Field(default_factory=list, description="小组整体权限；成员自动获得")
     member_ids: list[str] = Field(
         default_factory=list, description="成员用户 id；编辑成员时整组替换"
     )
@@ -355,9 +347,7 @@ class GroupCreateIn(CamelModel):
 
 class GroupUpdateIn(CamelModel):
     name: str | None = Field(default=None, min_length=1, max_length=64, description="小组名称")
-    description: str | None = Field(
-        default=None, max_length=200, description="小组说明"
-    )
+    description: str | None = Field(default=None, max_length=200, description="小组说明")
 
 
 class GroupMembersIn(CamelModel):
@@ -380,9 +370,7 @@ class PermissionTreeGroupOut(CamelModel):
 
     id: str = Field(description="小组 ID")
     name: str = Field(description="小组名称")
-    members: list[PermissionTreeUserOut] = Field(
-        default_factory=list, description="组内成员"
-    )
+    members: list[PermissionTreeUserOut] = Field(default_factory=list, description="组内成员")
 
 
 class PermissionTreeOut(CamelModel):
@@ -404,9 +392,7 @@ class GroupLayerOut(CamelModel):
 
     id: str = Field(description="小组 ID")
     name: str = Field(description="小组名称")
-    permissions: list[str] = Field(
-        default_factory=list, description="该组授予的权限码"
-    )
+    permissions: list[str] = Field(default_factory=list, description="该组授予的权限码")
     member_count: int = Field(
         default=0,
         description=(
@@ -426,12 +412,8 @@ class RoleLayerOut(CamelModel):
     id: str = Field(description="角色 ID")
     code: str = Field(description="角色标识")
     name: str = Field(description="角色名称")
-    permissions: list[str] = Field(
-        default_factory=list, description="该角色授予的权限码"
-    )
-    user_count: int = Field(
-        default=0, description="除本人外还挂着这个角色的人数（影响面）"
-    )
+    permissions: list[str] = Field(default_factory=list, description="该角色授予的权限码")
+    user_count: int = Field(default=0, description="除本人外还挂着这个角色的人数（影响面）")
 
 
 class PermissionOriginOut(CamelModel):
@@ -470,12 +452,8 @@ class PermissionExceptionsIn(CamelModel):
 class EffectivePermissionsOut(CamelModel):
     """某用户的权限来源。前端只读展示，**判定永远走 effective**。"""
 
-    team: list[str] = Field(
-        default_factory=list, description="团队基础权限（全体启用账号）"
-    )
-    groups: list[GroupLayerOut] = Field(
-        default_factory=list, description="各所属小组授予的权限"
-    )
+    team: list[str] = Field(default_factory=list, description="团队基础权限（全体启用账号）")
+    groups: list[GroupLayerOut] = Field(default_factory=list, description="各所属小组授予的权限")
     personal: list[str] = Field(default_factory=list, description="单独授予的权限")
     roles: list[str] = Field(default_factory=list, description="现有角色授予的权限")
     pages: list[str] = Field(
@@ -532,9 +510,7 @@ class SessionOut(CamelORMModel):
     )
     expires_at: UtcDateTime = Field(description="刷新令牌到期时间（UTC）")
     created_at: UtcDateTime = Field(description="登录时间（UTC）")
-    current: bool = Field(
-        default=False, description="是否是发起本次请求的会话；前端据此标「本机」"
-    )
+    current: bool = Field(default=False, description="是否是发起本次请求的会话；前端据此标「本机」")
 
 
 # 「吊销了 N 个会话」的结果。之前这两个接口直接返回 `dict[str, int]`，于是 TS 生成器

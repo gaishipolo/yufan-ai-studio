@@ -21,6 +21,7 @@ from modules.identity.org_directory import IdentityOrgDirectory
 from modules.identity.permission_directory import IdentityPermissionDirectory
 from modules.identity.permissions import SPECS
 from modules.identity.principal import IdentityPrincipalResolver
+from modules.identity.reviewer_directory import SqlReviewerDirectory
 from modules.identity.router import router
 from modules.identity.seed import seed as seed_demo
 
@@ -45,6 +46,10 @@ async def _bootstrap() -> None:
 
     await bootstrap()
 
+
+from core.ports.reviewer_directory import register_reviewer_directory
+
+register_reviewer_directory(SqlReviewerDirectory())
 
 module = ModuleSpec(
     name="identity",

@@ -8,7 +8,9 @@ from fastapi import APIRouter, Query, status
 from fastapi.responses import StreamingResponse
 
 from api.deps import PageDep
+from core.ports.reviewer_directory import get_reviewer_directory
 from core.response import ApiResponse, Page
+from db.session import get_session_factory
 from infra import get_storage
 from modules.mixcut.dependencies import (
     MixcutAssetManageDep,
@@ -43,6 +45,7 @@ from modules.mixcut.schema import (
     MixcutOrderIn,
     MixcutOrderOut,
     MixcutReviewBatchOut,
+    MixcutReviewerOut,
     MixcutReviewIn,
     MixcutStatusOut,
     MixcutTagOut,
@@ -184,6 +187,18 @@ async def approve_all(
     actor: MixcutReviewDep,
 ) -> ApiResponse[MixcutReviewBatchOut]:
     return ApiResponse.ok(await service.approve_all(actor, order_id))
+
+
+@router.get("/reviewers", summary="可选审片人")
+async def list_reviewers(
+    actor: MixcutOrderCreateDep,
+) -> ApiResponse[list[MixcutReviewerOut]]:
+    directory = get_reviewer_directory()
+    if directory is None:
+        return ApiResponse.ok([])
+    async with get_session_factory()() as session:
+        rows = await directory.reviewers(session, "mixcut:review")
+    return ApiResponse.ok([MixcutReviewerOut(id=row.id, name=row.name) for row in rows])
 
 
 @router.get("/frameworks", summary="我的框架")

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **194** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **195** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -308,7 +308,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 29 | 见下方 `4.8` |
+| 混剪 | 30 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1638,7 +1638,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（29 个）
+### 4.8 混剪（30 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1667,6 +1667,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/orders/{order_id}/submit` | 提交工单开始渲染 | 🔒 |
 | `GET` | `/api/v1/mixcut/renders/{render_id}/video` | 播放临时成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/review/orders` | 待审工单 | 🔒 |
+| `GET` | `/api/v1/mixcut/reviewers` | 可选审片人 | 🔒 |
 | `POST` | `/api/v1/mixcut/tags` | 新增标签 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/tags/{tag_id}` | 改标签 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/tags/{tag_id}` | 删除标签 | 🔒 |
@@ -2164,6 +2165,17 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `[].cutCount` | `number` | 是 |  |
 | `[].cuts` | `MixcutCutOut[]` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
+
+#### `GET /api/v1/mixcut/reviewers`
+
+**可选审片人**
+
+**响应** `ApiResponse<MixcutReviewerOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 是 |  |
 
 #### `POST /api/v1/mixcut/tags`
 
@@ -6308,6 +6320,13 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `cutId` | `string` | 是 |  |
 | `ok` | `boolean` | 是 |  |
 | `message` | `string` | 否 |  |
+
+### `MixcutReviewerOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
 
 ### `MixcutSegment`
 

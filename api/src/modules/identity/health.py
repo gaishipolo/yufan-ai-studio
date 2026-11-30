@@ -36,6 +36,7 @@ async def check(report: DoctorReportLike) -> None:
 
     known = catalog.codes()
     resources = {code.split(":", 1)[0] for code in known}
+
     def _stale(codes: Iterable[str]) -> list[str]:
         return sorted(
             code
@@ -48,9 +49,7 @@ async def check(report: DoctorReportLike) -> None:
     stale = _stale(stored_codes)
     stale_roles = _stale(role_codes)
     forbidden = sorted(
-        code
-        for code in team
-        if code == "*" or code.startswith(TEAM_FORBIDDEN_PREFIXES)
+        code for code in team if code == "*" or code.startswith(TEAM_FORBIDDEN_PREFIXES)
     )
 
     problems: list[str] = []

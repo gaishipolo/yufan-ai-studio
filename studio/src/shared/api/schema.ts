@@ -1268,6 +1268,12 @@ export interface MixcutReviewResultOut {
   message?: string;
 }
 
+/** MixcutReviewerOut */
+export interface MixcutReviewerOut {
+  id: string;
+  name: string;
+}
+
 /** MixcutSegment */
 export interface MixcutSegment {
   key: string;
@@ -2982,6 +2988,8 @@ export interface EndpointData {
   "GET /api/v1/mixcut/renders/{render_id}/video": unknown;
   /** 待审工单 */
   "GET /api/v1/mixcut/review/orders": MixcutOrderOut[];
+  /** 可选审片人 */
+  "GET /api/v1/mixcut/reviewers": MixcutReviewerOut[];
   /** 新增标签 */
   "POST /api/v1/mixcut/tags": MixcutTagOut;
   /** 删除标签 */

@@ -172,3 +172,8 @@ class MixcutReviewResultOut(CamelModel):
 
 class MixcutReviewBatchOut(CamelModel):
     results: list[MixcutReviewResultOut] = Field(default_factory=list)
+
+
+class MixcutReviewerOut(CamelModel):
+    id: str
+    name: str

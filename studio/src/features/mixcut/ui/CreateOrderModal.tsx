@@ -7,6 +7,7 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
 import { Button, Modal } from '@/shared/ui';
+import { ReviewerSelect } from './ReviewerSelect';
 import { ScopePicker } from './ScopePicker';
 
 interface CreateOrderModalProps {
@@ -19,6 +20,7 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
   const [cutCount, setCutCount] = useState(1);
   const [scope, setScope] = useState<string[]>([]);
   const [scopeOpen, setScopeOpen] = useState(false);
+  const [reviewerId, setReviewerId] = useState('');
   const estimate = useEstimateMixcutOrder();
   const create = useCreateMixcutOrder();
   const navigate = useNavigate();
@@ -71,6 +73,8 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
           )}
         </div>
 
+        <ReviewerSelect value={reviewerId} onChange={setReviewerId} />
+
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-mute">
           <span>范围：{scope.length ? `已选 ${scope.length} 条` : '整个剪辑素材库'}</span>
           <Button size="sm" onClick={() => setScopeOpen(true)}>
@@ -99,6 +103,7 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
                   cutCount,
                   scopeAssetIds: scope,
                   previewSeed: estimate.data.previewSeed,
+                  reviewerId: reviewerId || undefined,
                 },
                 {
                   onSuccess: () => {
