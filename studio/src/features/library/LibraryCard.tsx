@@ -31,7 +31,7 @@ export interface LibraryCardProps {
   asset: LibraryAssetOut;
   view: LibraryView;
   selected: boolean;
-  viewer: { id: string; canDeleteAny: boolean };
+  viewer: { id: string; canDeleteAny: boolean; canUpdateAnyPack?: boolean };
   /** 后端 PATCH 要 `library:update`，且只认本人 / `delete:any`；界面先少显示 × */
   canUpdate: boolean;
   /**
@@ -90,7 +90,8 @@ export function LibraryCard({
   /* 编辑封装与「共享 / 删除」同一套归属口径：别人的包，就算有 `library:create`
      也不该在列表里改（后端认，界面先少摆一个按钮）。 */
   const canEditThisPack =
-    canEditPack && (asset.ownerId === viewer.id || viewer.canDeleteAny);
+    viewer.canUpdateAnyPack ||
+    (canEditPack && (asset.ownerId === viewer.id || viewer.canDeleteAny));
   const offer = deleteOffer(asset, viewer);
   const days = view === 'trash' ? trashDaysLeft(asset.trashExpiresAt) : null;
   const expired = view === 'trash' && isTrashExpired(asset.trashExpiresAt);

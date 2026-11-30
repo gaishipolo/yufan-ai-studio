@@ -100,6 +100,12 @@ module = ModuleSpec(
             pages=("page:library",),
         ),
         PermissionSpec(
+            "library:pack:update:any",
+            "修改任何人的封装（名字 / 成员）",
+            group="资产库",
+            pages=("page:library",),
+        ),
+        PermissionSpec(
             "library:draft:review",
             "审核他人草稿",
             group="资产库",

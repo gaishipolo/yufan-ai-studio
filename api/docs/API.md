@@ -148,6 +148,7 @@ Authorization: Bearer <accessToken>
 | `library:delete:any` | 删除 / 恢复任何人的资产 |  |
 | `library:draft:review` | 审核他人草稿 |  |
 | `library:generation:ingest` | 生成结果入库（草稿箱） |  |
+| `library:pack:update:any` | 修改任何人的封装（名字 / 成员） |  |
 | `library:read` | 查看资产库 |  |
 | `library:share` | 发起共享与撤销共享申请 |  |
 | `library:share:approve` | 全站审批共享与撤销申请（兼容码，等同同时勾选下面两项） |  |
@@ -172,7 +173,7 @@ Authorization: Bearer <accessToken>
 | 权限码 | 名称 | 说明 |
 |---|---|---|
 | `page:image` | 生图 | 关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any |
-| `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
+| `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
 | `page:llm` | LLM 配置 | 关联接口：llm_config:read, llm_config:write |
 | `page:ops` | 运维 | 关联接口：model_driver:config:read, model_driver:config:write, model_driver:refresh |
 | `page:shots` | 镜头库 | 关联接口：shot:read |

@@ -37,6 +37,7 @@ LIBRARY_PERMISSIONS = {
     "library:update",
     "library:delete",
     "library:delete:any",
+    "library:pack:update:any",
     "library:draft:review",
     "library:share",
     "library:share:direct",

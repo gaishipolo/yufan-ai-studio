@@ -119,11 +119,12 @@ export function LibraryWorkspace() {
   const canUpdate = useCan('library:update');
   const canManageTags = useCan('library:tag:manage');
   const canDeleteAny = useCan('library:delete:any');
+  const canUpdateAnyPack = useCan('library:pack:update:any');
   const canShareDirect = useCan('library:share:direct');
   const canShare = useCan('library:share');
   const viewer = useMemo(
-    () => ({ id: subject?.id ?? '', canDeleteAny }),
-    [subject?.id, canDeleteAny],
+    () => ({ id: subject?.id ?? '', canDeleteAny, canUpdateAnyPack }),
+    [subject?.id, canDeleteAny, canUpdateAnyPack],
   );
 
   // 资产库页面是**列表口径**：封装成员不单列，所以标签计数把它们折叠进那个

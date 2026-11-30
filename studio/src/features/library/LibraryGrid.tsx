@@ -8,7 +8,7 @@ export interface LibraryGridProps {
   view: LibraryView;
   items?: LibraryAssetOut[];
   selected: Set<string>;
-  viewer: { id: string; canDeleteAny: boolean };
+  viewer: { id: string; canDeleteAny: boolean; canUpdateAnyPack?: boolean };
   canUpdate: boolean;
   /** 能不能共享（没有就不渲染共享按钮，而不是摆一句「需要权限」）。 */
   canShare?: boolean;

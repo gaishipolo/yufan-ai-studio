@@ -193,4 +193,21 @@ describe('LibraryCard · 编辑封装', () => {
     });
     expect(screen.queryByRole('button', { name: '编辑封装' })).not.toBeInTheDocument();
   });
+
+  it('有封装协作权限时，别人共享的包也能编辑', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    renderCard({
+      asset: {...PACK_ASSET, ownerId: 'u2'},
+      canEditPack: false,
+      viewer: {id: 'u1', canDeleteAny: false, canUpdateAnyPack: true},
+      onAction,
+    });
+
+    await user.click(screen.getByRole('button', { name: '编辑封装' }));
+    expect(onAction).toHaveBeenCalledWith(
+      'editPack',
+      expect.objectContaining({id: PACK_ASSET.id, ownerId: 'u2'}),
+    );
+  });
 });

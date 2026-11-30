@@ -61,7 +61,7 @@ import { TextVersionHistory } from './TextVersionHistory';
 export interface LibraryDetailProps {
   assetId: string | null;
   tags: LibraryTagStatOut[];
-  viewer: { id: string; canDeleteAny: boolean };
+  viewer: { id: string; canDeleteAny: boolean; canUpdateAnyPack?: boolean };
   canUpdate: boolean;
   onClose: () => void;
   onAction: (action: LibraryCardAction, asset: LibraryAssetOut) => void;
@@ -132,7 +132,8 @@ function DetailBody({
      不是 `library:update`。以前这里借用了 `canEdit`，于是「有 update、没有 create」
      的角色会看到按钮然后吃 403 —— 判据跟着接口走。 */
   const canEditPack =
-    canCreate && (asset.ownerId === viewer.id || viewer.canDeleteAny);
+    viewer.canUpdateAnyPack ||
+    (canCreate && (asset.ownerId === viewer.id || viewer.canDeleteAny));
   const days = trashDaysLeft(asset.trashExpiresAt);
   const hasMedia = asset.kind === 'video' || asset.kind === 'audio';
   const media = useLibraryMedia(asset.id, hasMedia, asset.kind);

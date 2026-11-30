@@ -103,6 +103,8 @@ __all__ = [
 PERM_DRAFT_REVIEW = "library:draft:review"
 #: 回收站与团队库的兜底通道：删别人的、删团队库的、彻底删除。
 PERM_DELETE_ANY = "library:delete:any"
+#: 封装协作：改**别人**封装的名字/成员（仍要求这个包对本人可见）。
+PERM_PACK_UPDATE_ANY = "library:pack:update:any"
 
 #: 资产用途：`purpose = CASE` 表示「模板库的展示案例」。空串是普通素材。
 #: 用常量而不是散落的字符串字面量：这个值同时出现在 SQL 分支（`active_visible_clause`）、

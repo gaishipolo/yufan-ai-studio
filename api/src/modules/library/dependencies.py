@@ -39,6 +39,7 @@ __all__ = [
     "GenerationIngestDep",
     "LibraryCreateDep",
     "LibraryDeleteDep",
+    "LibraryPackUpdateDep",
     "LibraryDraftDep",
     "LibraryReadDep",
     "LibraryServiceDep",
@@ -54,6 +55,11 @@ __all__ = [
 
 LibraryReadDep = Annotated[CurrentUser, Depends(require("library:read"))]
 LibraryCreateDep = Annotated[CurrentUser, Depends(require("library:create"))]
+#: 改封装：建包的人，或拿到封装协作权限的人（服务层仍要求包对本人可见）。
+LibraryPackUpdateDep = Annotated[
+    CurrentUser,
+    Depends(require("library:create", "library:pack:update:any", mode="any")),
+]
 LibraryUpdateDep = Annotated[CurrentUser, Depends(require("library:update"))]
 LibraryDeleteDep = Annotated[CurrentUser, Depends(require("library:delete"))]
 LibraryShareDep = Annotated[CurrentUser, Depends(require("library:share"))]

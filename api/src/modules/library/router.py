@@ -35,6 +35,7 @@ from modules.library.dependencies import (
     LibraryDeleteDep,
     LibraryDraftDep,
     LibraryIngestDep,
+    LibraryPackUpdateDep,
     LibraryReadDep,
     LibraryServiceDep,
     LibraryShareApproveDep,
@@ -401,7 +402,7 @@ async def list_packs_page(
 async def update_pack(
     pack_id: str,
     payload: PackPatchIn,
-    actor: LibraryCreateDep,
+    actor: LibraryPackUpdateDep,
     service: LibraryServiceDep,
 ) -> ApiResponse[PackOut]:
     """换成员后，包身上的标签会**重算成新成员的共同标签**。

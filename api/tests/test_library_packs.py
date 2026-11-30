@@ -561,6 +561,107 @@ def test_only_owner_can_edit_a_pack(client: TestClient) -> None:
     assert response.status_code == 404, response.text
 
 
+def _share_pack_to_team(pack_id: str) -> None:
+    """把包设为团队可见（走 DB，避开审批流程——本用例只测编辑权限）。"""
+    import asyncio
+
+    from db.session import get_session_factory
+    from modules.library.models import LibraryAsset
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(LibraryAsset, pack_id)
+            assert row is not None
+            row.visibility = "team"
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def test_pack_collaborator_can_add_own_assets(client: TestClient) -> None:
+    """A 建的包共享到团队后，有封装协作权限的 B 可以把自己拥有的素材加进去。
+
+    关键点：B 提交时会带着 A 原有的成员一起回传，那些成员不归 B；
+    「新增成员必须归我」不能把原有成员也拦掉。
+    """
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, LIB_RW)
+    _, collaborator = make_user(
+        client, admin, [*LIB_RW, "library:pack:update:any"]
+    )
+
+    first = upload_image(client, API, owner, name="A-正面.png", color="violet")
+    second = upload_image(client, API, owner, name="A-三视图.png", color="wheat")
+    shared_tag = _shared(client, owner, [first["id"], second["id"]])
+    pack = _pack(client, owner, "A 的产品包", [first["id"], second["id"]]).json()["data"]
+    _share_pack_to_team(pack["id"])
+
+    extra = upload_image(client, API, collaborator, name="B-细节.png", color="snow")
+    extra2 = upload_image(client, API, collaborator, name="B-场景.png", color="azure")
+    _tag_asset(client, collaborator, extra["id"], [shared_tag])
+    _tag_asset(client, collaborator, extra2["id"], [shared_tag])
+
+    updated = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"assetIds": [first["id"], second["id"], extra["id"], extra2["id"]]},
+        headers=collaborator,
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()["data"]
+    assert [member["id"] for member in body["members"]] == [
+        first["id"],
+        second["id"],
+        extra["id"],
+        extra2["id"],
+    ]
+    # 只改成员，不动名字
+    assert body["name"] == "A 的产品包"
+
+
+def test_pack_collaborator_permission_does_not_require_create(
+    client: TestClient,
+) -> None:
+    """封装协作是独立权限：只有 read + pack:update:any 也能改名。"""
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, LIB_RW)
+    _, collaborator = make_user(
+        client, admin, ["library:read", "library:pack:update:any"]
+    )
+
+    member = upload_image(client, API, owner, name="协作成员.png", color="olive")
+    _shared(client, owner, [member["id"]])
+    pack = _pack(client, owner, "共享包", [member["id"]]).json()["data"]
+    _share_pack_to_team(pack["id"])
+
+    renamed = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"name": "协作后改名"},
+        headers=collaborator,
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["data"]["name"] == "协作后改名"
+
+
+def test_pack_collaborator_cannot_edit_an_unshared_pack(client: TestClient) -> None:
+    """有协作权限还不够：这个包必须对 B 可见，否则仍按不存在处理。"""
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, LIB_RW)
+    _, collaborator = make_user(
+        client, admin, [*LIB_RW, "library:pack:update:any"]
+    )
+
+    member = upload_image(client, API, owner, name="私有包成员.png", color="crimson")
+    _shared(client, owner, [member["id"]])
+    pack = _pack(client, owner, "私有包", [member["id"]]).json()["data"]
+
+    response = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"name": "不该改到"},
+        headers=collaborator,
+    )
+    assert response.status_code == 404, response.text
+
+
 def test_pack_update_rejects_a_stale_version(client: TestClient) -> None:
     """改包带 `expectedVersion`：基于旧快照的第二个请求必须 409，不能整体覆盖。"""
     headers = _headers(client)
