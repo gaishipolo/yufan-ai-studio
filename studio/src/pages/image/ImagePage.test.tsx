@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetOut } from '@/shared/api/schema';
@@ -6,6 +7,14 @@ import { LIBRARY_ASSET_DRAG_TYPE, type LibraryAssetDrag } from '@/shared/lib/lib
 import type { ModelSpec } from '@/entities/model/model/types';
 import type { ImageJob } from '@/entities/image/model/types';
 import ImagePage from './ImagePage';
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <ImagePage />
+    </MemoryRouter>,
+  );
+}
 
 /* restoreMocks: true 会把 vi.fn 的实现也清掉，所以每个 beforeEach 都要重设 */
 const { modelsMock, imagesMock, mutateMock, toastMock, uploadMock, selectionMock } = vi.hoisted(
@@ -212,7 +221,7 @@ beforeEach(() => {
 
 describe('ImagePage · 表单参数来自模型目录', () => {
   it('尺寸取 enum 白名单（半角 x），张数按默认模型的 max 只有 1 张', () => {
-    render(<ImagePage />);
+    renderPage();
     expect(optionValues(select('尺寸'))).toEqual(['1024x1024', '1024x1536', '1536x1024']);
     expect(optionValues(select('数量'))).toEqual(['1']);
     expect(select('尺寸').value).toBe('1024x1024');
@@ -220,7 +229,7 @@ describe('ImagePage · 表单参数来自模型目录', () => {
 
   it('换模型后张数上限跟着变；旧选值失效时自动回落到新模型的默认档', async () => {
     const user = userEvent.setup();
-    render(<ImagePage />);
+    renderPage();
 
     await user.selectOptions(select('模型'), 'seedream-3');
     expect(optionValues(select('数量'))).toEqual(['1', '2', '3', '4']);
@@ -234,7 +243,7 @@ describe('ImagePage · 表单参数来自模型目录', () => {
 
   it('提交使用半角尺寸，默认模型留空不传 model', async () => {
     const user = userEvent.setup();
-    render(<ImagePage />);
+    renderPage();
     await user.type(screen.getByPlaceholderText(/赛博朋克街头/), '一只白猫');
     await user.click(screen.getByRole('button', { name: '开始生成' }));
 
@@ -249,7 +258,7 @@ describe('ImagePage · 表单参数来自模型目录', () => {
 
   it('提交中按钮置灰，不再发第二次请求', async () => {
     const user = userEvent.setup();
-    render(<ImagePage />);
+    renderPage();
     await user.type(screen.getByPlaceholderText(/赛博朋克街头/), '一只白猫');
     const button = screen.getByRole('button', { name: '开始生成' });
     fireEvent.click(button);
@@ -260,7 +269,7 @@ describe('ImagePage · 表单参数来自模型目录', () => {
 
   it('显式改选非默认模型时才下发 model，张数带上用户所选', async () => {
     const user = userEvent.setup();
-    render(<ImagePage />);
+    renderPage();
     await user.selectOptions(select('模型'), 'seedream-3');
     await user.selectOptions(select('数量'), '3');
     await user.type(screen.getByPlaceholderText(/赛博朋克街头/), '一只白猫');
@@ -277,7 +286,7 @@ describe('ImagePage · 表单参数来自模型目录', () => {
 
   it('绑定文本资产后提交带 textLibraryIds，且不把它塞进 referenceLibraryIds', async () => {
     const user = userEvent.setup();
-    render(<ImagePage />);
+    renderPage();
 
     await user.click(screen.getByRole('button', { name: '插入文本引用' }));
     await user.type(screen.getByPlaceholderText(/赛博朋克街头/), '一只白猫');
@@ -290,7 +299,7 @@ describe('ImagePage · 表单参数来自模型目录', () => {
 
   it('空提示词不提交', async () => {
     const user = userEvent.setup();
-    render(<ImagePage />);
+    renderPage();
     await user.click(screen.getByRole('button', { name: '开始生成' }));
     expect(mutateMock).not.toHaveBeenCalled();
     expect(toastMock).toHaveBeenCalledWith('请先填写提示词', 'error');
@@ -298,14 +307,14 @@ describe('ImagePage · 表单参数来自模型目录', () => {
 
   it('模型目录为空时禁用提交并说明原因，不拿假参数发请求', () => {
     modelsMock.mockReturnValue({ models: [], isLoading: false, isError: false });
-    render(<ImagePage />);
+    renderPage();
     expect(screen.getByText('暂无可用的生图模型')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '开始生成' })).toBeDisabled();
   });
 
   it('模型多声明参数时页面自动多出控件，不需要前端改代码', () => {
     modelsMock.mockReturnValue({ models: [RICH], isLoading: false, isError: false });
-    render(<ImagePage />);
+    renderPage();
 
     // enum → 下拉、范围过大的 int → 数字输入、bool → 开关、string → 输入框
     expect(optionValues(select('质量'))).toEqual(['low', 'high']);
@@ -317,7 +326,7 @@ describe('ImagePage · 表单参数来自模型目录', () => {
   it('额外参数进 params，size / count 仍走顶层字段', async () => {
     const user = userEvent.setup();
     modelsMock.mockReturnValue({ models: [RICH], isLoading: false, isError: false });
-    render(<ImagePage />);
+    renderPage();
 
     await user.type(screen.getByPlaceholderText(/赛博朋克街头/), '一只白猫');
     await user.selectOptions(select('质量'), 'high');
@@ -339,7 +348,7 @@ describe('ImagePage · 表单参数来自模型目录', () => {
   it('留空的文本参数不出现在 params 里（让后端用 schema 默认值）', async () => {
     const user = userEvent.setup();
     modelsMock.mockReturnValue({ models: [RICH], isLoading: false, isError: false });
-    render(<ImagePage />);
+    renderPage();
 
     await user.type(screen.getByPlaceholderText(/赛博朋克街头/), '一只白猫');
     await user.click(screen.getByRole('button', { name: '开始生成' }));
@@ -362,7 +371,7 @@ describe('ImagePage · 参考图（图生图 / 多图合成）', () => {
   it('上传后按顺序把资产 id 带给后端', async () => {
     uploadMock.mockResolvedValueOnce({ id: 'a-1', name: 'a.png', url: '/u/1' });
     uploadMock.mockResolvedValueOnce({ id: 'a-2', name: 'b.png', url: '/u/2' });
-    render(<ImagePage />);
+    renderPage();
 
     pick([png('a.png'), png('b.png')]);
     await screen.findByRole('button', { name: '移除参考图 2' });
@@ -378,7 +387,7 @@ describe('ImagePage · 参考图（图生图 / 多图合成）', () => {
 
   it('模型不支持参考图时不显示入口', () => {
     modelsMock.mockReturnValue({ models: [SEEDREAM], isLoading: false, isError: false });
-    render(<ImagePage />);
+    renderPage();
 
     expect(screen.queryByLabelText('上传参考图')).toBeNull();
     expect(screen.queryByText(/参考图/)).toBeNull();
@@ -391,7 +400,7 @@ describe('ImagePage · 参考图（图生图 / 多图合成）', () => {
       isLoading: false,
       isError: false,
     });
-    render(<ImagePage />);
+    renderPage();
 
     pick([png('a.png')]);
     await screen.findByRole('button', { name: '移除参考图 1' });
@@ -403,7 +412,7 @@ describe('ImagePage · 参考图（图生图 / 多图合成）', () => {
   it('换模型会先确认，确认后才清空已选参考图', async () => {
     uploadMock.mockResolvedValueOnce({ id: 'a-1', name: 'a.png', url: '/u/1' });
     const user = userEvent.setup();
-    render(<ImagePage />);
+    renderPage();
 
     pick([png('a.png')]);
     await screen.findByRole('button', { name: '移除参考图 1' });
@@ -423,7 +432,7 @@ describe('ImagePage · 参考图（图生图 / 多图合成）', () => {
     mutateMock.mockImplementation((_payload, options?: { onSuccess?: () => void }) => {
       options?.onSuccess?.();
     });
-    render(<ImagePage />);
+    renderPage();
 
     pick([png('a.png')]);
     await screen.findByRole('button', { name: '移除参考图 1' });
@@ -445,7 +454,7 @@ describe('ImagePage · 从素材库挑参考图（侧边悬浮栏）', () => {
   const dropZone = () => screen.getByRole('group', { name: '参考图投放区' });
 
   it('打开悬浮栏但不遮页面：拖拽要能落到左侧参考图区', () => {
-    render(<ImagePage />);
+    renderPage();
     expect(screen.queryByRole('complementary', { name: '素材库' })).toBeNull();
 
     openLibrary();
@@ -458,7 +467,7 @@ describe('ImagePage · 从素材库挑参考图（侧边悬浮栏）', () => {
   });
 
   it('点「＋」加入后提交带素材 id，不重复上传一份', () => {
-    render(<ImagePage />);
+    renderPage();
     openLibrary();
 
     fireEvent.click(screen.getByRole('button', { name: '加入参考图：角色参考图' }));
@@ -473,7 +482,7 @@ describe('ImagePage · 从素材库挑参考图（侧边悬浮栏）', () => {
   });
 
   it('拖进参考图区即加入，落下顺序就是提交顺序', () => {
-    render(<ImagePage />);
+    renderPage();
 
     dropOn(dropZone(), { id: 'lib-2', name: '场景参考图', url: '/cover/lib-2.png' });
     dropOn(dropZone(), { id: 'lib-1', name: '角色参考图', url: '/cover/lib-1.png' });
@@ -486,7 +495,7 @@ describe('ImagePage · 从素材库挑参考图（侧边悬浮栏）', () => {
   });
 
   it('同一张拖两次只算一张：重复出现只占名额、不增加信息', () => {
-    render(<ImagePage />);
+    renderPage();
     const asset = { id: 'lib-1', name: '角色参考图', url: '' };
 
     dropOn(dropZone(), asset);
@@ -502,7 +511,7 @@ describe('ImagePage · 从素材库挑参考图（侧边悬浮栏）', () => {
       isLoading: false,
       isError: false,
     });
-    render(<ImagePage />);
+    renderPage();
     openLibrary();
 
     fireEvent.click(screen.getByRole('button', { name: '加入参考图：角色参考图' }));
@@ -515,7 +524,7 @@ describe('ImagePage · 从素材库挑参考图（侧边悬浮栏）', () => {
   });
 
   it('搜索词与「只看图片」进查询参数，不在前端假装过滤', async () => {
-    render(<ImagePage />);
+    renderPage();
     openLibrary();
 
     fireEvent.change(screen.getByLabelText('搜索素材库'), { target: { value: '猫' } });
@@ -544,7 +553,7 @@ describe('ImagePage · 异步状态在页面上看得见', () => {
       job({ id: 'f', name: '失败的图', status: 'failed', errorMessage: '供应商超时' }),
     ]);
 
-    const { container } = render(<ImagePage />);
+    const { container } = renderPage();
 
     expect(screen.getByText('排队中')).toBeInTheDocument();
     expect(screen.getByText('生成中 42%')).toBeInTheDocument();
@@ -565,7 +574,7 @@ describe('ImagePage · 异步状态在页面上看得见', () => {
         referenceLibraryIds: ['a-1', 'a-2'],
       }),
     ]);
-    render(<ImagePage />);
+    renderPage();
 
     // 成图上分不出「哪张是照着参考图做的」，对比时只能靠这个角标回溯
     expect(screen.getByText('参考 2')).toBeInTheDocument();
@@ -575,7 +584,7 @@ describe('ImagePage · 异步状态在页面上看得见', () => {
 describe('ImagePage · 权限门禁', () => {
   it('没有 image:create 时「开始生成」禁用', () => {
     canMock.value = false;
-    render(<ImagePage />);
+    renderPage();
 
     const submit = screen.getByRole('button', {name: '开始生成'});
     expect(submit).toBeDisabled();
