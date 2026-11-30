@@ -56,7 +56,7 @@
 - 触发与后果：只要有过一次 libtv 上传/提交（`process.py:292-297` 建账号锁），`.locks/account-executor-<host>-<port>.lock` 就永久留盘 → `workspace_is_locked()` 对**每一个**工作区返回 True → GC 每轮全量跳过，日志里只多一行 `跳过（锁）N`，无告警、无指标。即使清掉锁，libtv 工作区仍因「无回执」、百炼工作区因「非终态」而永不被删。`maintenance.py` 的模块 docstring 正是为解决「磁盘只增不减」而写，现状又把这个问题原样还回来了。
 - 最小修复属主：`maintenance.py`——锁判定只对**本工作区**的 `RUN_LOCK`/`worker.lock` 做「是否被持有」（`acquire` 试锁而非 `exists`）；账号级锁目录不再当作全局开关；并对「无回执但已终态」的工作区单独计数告警，而不是混进 `skipped_no_receipt` 静默。
 - 验证：造一个过期终态工作区 + 一个**未被持有**的 `.locks/*.lock` 文件，断言仍被删除；再断言 `skipped_locked/skipped_no_receipt` 各自进指标或日志。
-- **状态（2026-11-29）**：已修复锁与终态判定。`executor.lock`/账号锁改为「试抢」判活（残留文件不再全局停摆）；`uploaded` 视为终态；无回执的工作区仍保留但单独 WARN 计数。libtv 写台账留待 M2。
+- **状态（2026-11-30）**：已修复。锁按「是否真被持有」判活、`uploaded` 视为终态、无回执单独 WARN；libtv 台账已在 M2 落地。
 
 ### M4 取消能力：6 个真实驱动里 5 个恒抛，服务层把它包成 400、不落本地状态、且无审计
 

@@ -936,12 +936,18 @@ export function SpecLibrary() {
         </div>
         {/* 两行标签筛选（维度 / 取值）放在工具栏下方，跟搜索框同属「挑模板」的
             前置动作；选中项发后端筛选，关键词仍在本地滤。 */}
-        <SpecTagBar
-          tags={tags}
-          selected={selectedTagIds}
-          busy={tagsQuery.isPending}
-          onChange={setSelectedTagIds}
-        />
+        {tagsQuery.isError ? (
+          <p role="alert" className="text-meta text-danger">
+            模板标签加载失败：模板列表仍可用，请稍后刷新页面重试
+          </p>
+        ) : (
+          <SpecTagBar
+            tags={tags}
+            selected={selectedTagIds}
+            busy={tagsQuery.isPending}
+            onChange={setSelectedTagIds}
+          />
+        )}
         {/* 网格放在一层很淡的"托盘"上：卡片本身是白的，如果页面也是白的，
             就只能靠 1px 描边区分，看一眼全是线。给托盘一点底色，卡片立刻浮起来
             —— 比给每张卡加更重的阴影更省、也更不会脏。 */}

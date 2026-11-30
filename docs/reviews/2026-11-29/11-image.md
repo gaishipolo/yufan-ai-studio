@@ -59,7 +59,7 @@
 - 触发与后果：`reference_json` 被手改、迁移截断、或某个元素只有 assetId 没有 storageKey（早期写入/半截数据）→ `job.references` 为空 → 提交变成文生图。受理期的四道判据（`core/library_refs.py:72-110`）全部不再生效，记录页仍显示「用过参考图」（`ImageJobOut.reference_library_ids` 也会随之变空，反而更难发现），账单照付。
 - 最小修复属主：`modules/image/pipeline.py::_to_record`——`reference_json` 非空但解析出 0 条时报错（走 `handle_submit` 的「请求无法构造」，不产生费用）；读路径（列表出参）可以继续宽容。
 - 验证：`reference_json='{"broken"'` 的记录 `load()` 或 `build_request` 抛错，断言 `provider.submit` 未被调用、记录 failed 且错误文案含「参考图」。
-- **状态（2026-11-29）**：已修复。`_to_record` 在快照声明了参考图但缺存储键时设置 `input_error`；`build_request` 见到即报错，runner 走「请求构造失败」分支，一个请求都不发。列表读路径仍宽容。回归覆盖全坏与部分坏两种快照。
+- **状态（2026-11-30）**：已修复。坏快照在 `build_request` 前以 `input_error` 拦下，不发请求、不计费；读路径保持宽容以展示历史记录。回归覆盖全坏/部分坏。
 
 ### M4 巡检判陈旧用 `started_at` 且每轮无条件 `resume`：同一条 running 记录会被挂上多条并行轮询链
 
