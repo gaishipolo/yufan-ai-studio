@@ -1144,6 +1144,29 @@ export interface MixcutCategoryOut {
   assetCount: number;
 }
 
+/** MixcutCutOut */
+export interface MixcutCutOut {
+  id: string;
+  index: number;
+  status: string;
+  picks?: MixcutPickOut[];
+}
+
+/** MixcutEstimateIn */
+export interface MixcutEstimateIn {
+  frameworkId: string;
+  cutCount?: number;
+  scopeAssetIds?: string[];
+  previewSeed?: string | null;
+}
+
+/** MixcutEstimateOut */
+export interface MixcutEstimateOut {
+  maxCuts: number;
+  previewSeed: string;
+  shortages?: MixcutShortageOut[];
+}
+
 /** MixcutFrameworkConfig */
 export interface MixcutFrameworkConfig {
   schemaVersion?: number;
@@ -1179,6 +1202,41 @@ export interface MixcutFrameworkPatchIn {
   config?: MixcutFrameworkConfig | null;
 }
 
+/** MixcutOrderIn */
+export interface MixcutOrderIn {
+  title?: string | null;
+  frameworkId: string;
+  cutCount?: number;
+  scopeAssetIds?: string[];
+  previewSeed?: string | null;
+  reviewerId?: string | null;
+}
+
+/** MixcutOrderOut */
+export interface MixcutOrderOut {
+  id: string;
+  title: string;
+  ownerId: string;
+  reviewerId: string;
+  frameworkId: string;
+  status: string;
+  cutCount: number;
+  cuts?: MixcutCutOut[];
+  createdAt: string;
+}
+
+/** MixcutPickOut */
+export interface MixcutPickOut {
+  segmentKey: string;
+  categoryId: string;
+  assetId: string;
+  name: string;
+  durationSec?: number | null;
+  width?: number | null;
+  height?: number | null;
+  hasAudio?: boolean;
+}
+
 /** MixcutSegment */
 export interface MixcutSegment {
   key: string;
@@ -1186,6 +1244,12 @@ export interface MixcutSegment {
   mode?: "auto" | "manual";
   tagIds?: string[];
   assetIds?: string[];
+}
+
+/** MixcutShortageOut */
+export interface MixcutShortageOut {
+  segmentKey: string;
+  available: number;
 }
 
 /** MixcutStatusOut */
@@ -2865,6 +2929,14 @@ export interface EndpointData {
   "GET /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
   /** 编辑框架 */
   "PATCH /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
+  /** 我的混剪工单 */
+  "GET /api/v1/mixcut/orders": MixcutOrderOut[];
+  /** 创建混剪工单 */
+  "POST /api/v1/mixcut/orders": MixcutOrderOut;
+  /** 预估能出几条 */
+  "POST /api/v1/mixcut/orders/estimate": MixcutEstimateOut;
+  /** 混剪工单详情 */
+  "GET /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
   /** 新增标签 */
   "POST /api/v1/mixcut/tags": MixcutTagOut;
   /** 删除标签 */

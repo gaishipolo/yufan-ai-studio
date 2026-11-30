@@ -1,0 +1,331 @@
+"""混剪工单：按框架随机选材，生成一批时间线；本期只落库，不渲染。"""
+
+from __future__ import annotations
+
+import random
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.context import CurrentUser
+from core.ports.library_lookup import (
+    LibraryAssetRef,
+    LibraryAssetState,
+    get_library_lookup,
+)
+from modules.mixcut.errors import (
+    MixcutFrameworkForbidden,
+    MixcutFrameworkNotFound,
+    MixcutInsufficientAssets,
+    MixcutOrderForbidden,
+    MixcutOrderNotFound,
+    MixcutScopeInvalid,
+)
+from modules.mixcut.frameworks import MixcutFrameworkConfig, MixcutSegment
+from modules.mixcut.models import (
+    MixcutAsset,
+    MixcutAssetTag,
+    MixcutCut,
+    MixcutCutAsset,
+    MixcutFramework,
+    MixcutOrder,
+)
+from modules.mixcut.schema import (
+    MixcutCutOut,
+    MixcutEstimateOut,
+    MixcutOrderOut,
+    MixcutPickOut,
+    MixcutShortageOut,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    asset_id: str
+    category_id: str
+    ref: LibraryAssetRef
+    tag_ids: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Shortage:
+    segment_key: str
+    available: int
+
+
+class MixcutOrderService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.lookup = get_library_lookup()
+
+    async def estimate(
+        self,
+        actor: CurrentUser,
+        *,
+        framework_id: str,
+        cut_count: int,
+        scope_asset_ids: Sequence[str],
+        preview_seed: str | None,
+    ) -> MixcutEstimateOut:
+        framework = await self._load_framework(framework_id, actor)
+        config = MixcutFrameworkConfig.model_validate(framework.config)
+        candidates = await self._candidates(scope_asset_ids)
+        by_segment = self._segment_candidates(config, candidates)
+        seed = preview_seed or uuid.uuid4().hex[:12]
+        generated, shortage = self._generate(config, by_segment, cut_count, seed)
+        return MixcutEstimateOut(
+            max_cuts=len(generated),
+            preview_seed=seed,
+            shortages=(
+                [MixcutShortageOut(segment_key=shortage.segment_key, available=shortage.available)]
+                if shortage
+                else []
+            ),
+        )
+
+    async def create(
+        self,
+        actor: CurrentUser,
+        *,
+        title: str | None,
+        framework_id: str,
+        cut_count: int,
+        scope_asset_ids: Sequence[str],
+        preview_seed: str | None,
+        reviewer_id: str | None,
+    ) -> MixcutOrderOut:
+        framework = await self._load_framework(framework_id, actor)
+        config = MixcutFrameworkConfig.model_validate(framework.config)
+        candidates = await self._candidates(scope_asset_ids)
+        by_segment = self._segment_candidates(config, candidates)
+        seed = preview_seed or uuid.uuid4().hex[:12]
+        generated, shortage = self._generate(config, by_segment, cut_count, seed)
+        if len(generated) < cut_count:
+            raise MixcutInsufficientAssets(
+                details={
+                    "maxCuts": len(generated),
+                    "shortages": (
+                        [
+                            {
+                                "segmentKey": shortage.segment_key,
+                                "available": shortage.available,
+                            }
+                        ]
+                        if shortage
+                        else []
+                    ),
+                }
+            )
+
+        scope = (
+            {"mode": "ids", "assetIds": list(dict.fromkeys(scope_asset_ids))}
+            if scope_asset_ids
+            else {"mode": "all"}
+        )
+        order = MixcutOrder(
+            title=(title or "").strip() or framework.name,
+            owner_id=actor.id,
+            reviewer_id=reviewer_id or actor.id,
+            framework_id=framework.id,
+            config=config.model_dump(by_alias=False),
+            scope=scope,
+            cut_count=cut_count,
+            seed=seed,
+            status="draft",
+            error="",
+        )
+        self.session.add(order)
+        await self.session.flush()
+
+        for index, picks in enumerate(generated):
+            cut = MixcutCut(
+                order_id=order.id,
+                index=index,
+                status="queued",
+                seed=f"{seed}:{index}",
+                picks=picks,
+            )
+            self.session.add(cut)
+            await self.session.flush()
+            for pick in picks:
+                self.session.add(
+                    MixcutCutAsset(
+                        cut_id=cut.id,
+                        segment_key=str(pick["segmentKey"]),
+                        asset_id=str(pick["assetId"]),
+                    )
+                )
+        await self.session.commit()
+        return await self.get(actor, order.id)
+
+    async def list(self, actor: CurrentUser) -> list[MixcutOrderOut]:
+        stmt = select(MixcutOrder).order_by(MixcutOrder.created_at.desc())
+        if not actor.has("mixcut:order:read:any"):
+            stmt = stmt.where(
+                (MixcutOrder.owner_id == actor.id) | (MixcutOrder.reviewer_id == actor.id)
+            )
+        orders = (await self.session.scalars(stmt)).all()
+        return await self._to_outs(orders)
+
+    async def get(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:
+        order = await self.session.get(MixcutOrder, order_id)
+        if order is None:
+            raise MixcutOrderNotFound()
+        self._require_access(order, actor)
+        return (await self._to_outs([order]))[0]
+
+    async def _to_outs(self, orders: Sequence[MixcutOrder]) -> list[MixcutOrderOut]:
+        if not orders:
+            return []
+        order_ids = [order.id for order in orders]
+        cuts = (
+            await self.session.scalars(
+                select(MixcutCut).where(MixcutCut.order_id.in_(order_ids)).order_by(MixcutCut.index)
+            )
+        ).all()
+        by_order: dict[str, list[MixcutCut]] = {}
+        for cut in cuts:
+            by_order.setdefault(cut.order_id, []).append(cut)
+        return [
+            MixcutOrderOut(
+                id=order.id,
+                title=order.title,
+                owner_id=order.owner_id,
+                reviewer_id=order.reviewer_id,
+                framework_id=order.framework_id,
+                status=order.status,
+                cut_count=order.cut_count,
+                cuts=[
+                    MixcutCutOut(
+                        id=cut.id,
+                        index=cut.index,
+                        status=cut.status,
+                        picks=[MixcutPickOut.model_validate(pick) for pick in cut.picks],
+                    )
+                    for cut in by_order.get(order.id, [])
+                ],
+                created_at=order.created_at,
+            )
+            for order in orders
+        ]
+
+    async def _load_framework(self, framework_id: str, actor: CurrentUser) -> MixcutFramework:
+        framework = await self.session.get(MixcutFramework, framework_id)
+        if framework is None:
+            raise MixcutFrameworkNotFound()
+        if framework.owner_id != actor.id and not actor.has("mixcut:framework:manage:any"):
+            raise MixcutFrameworkForbidden()
+        return framework
+
+    def _require_access(self, order: MixcutOrder, actor: CurrentUser) -> None:
+        if (
+            order.owner_id != actor.id
+            and order.reviewer_id != actor.id
+            and not actor.has("mixcut:order:read:any")
+        ):
+            raise MixcutOrderForbidden()
+
+    async def _candidates(self, scope_asset_ids: Sequence[str]) -> dict[str, Candidate]:
+        rows = (await self.session.scalars(select(MixcutAsset))).all()
+        by_id = {row.library_asset_id: row for row in rows}
+        if scope_asset_ids:
+            missing = [asset_id for asset_id in scope_asset_ids if asset_id not in by_id]
+            if missing:
+                raise MixcutScopeInvalid(details={"assetIds": missing[:20]})
+            rows = [by_id[asset_id] for asset_id in dict.fromkeys(scope_asset_ids)]
+
+        ids = [row.library_asset_id for row in rows]
+        refs = await self.lookup.get_many(self.session, ids)
+        tag_rows = (
+            await self.session.execute(
+                select(MixcutAssetTag.library_asset_id, MixcutAssetTag.tag_id).where(
+                    MixcutAssetTag.library_asset_id.in_(ids)
+                )
+            )
+        ).all()
+        tags_by_asset: dict[str, set[str]] = {}
+        for asset_id, tag_id in tag_rows:
+            tags_by_asset.setdefault(asset_id, set()).add(tag_id)
+
+        result: dict[str, Candidate] = {}
+        for row in rows:
+            ref = refs.get(row.library_asset_id)
+            if ref is None or ref.state != LibraryAssetState.ACTIVE:
+                continue
+            result[row.library_asset_id] = Candidate(
+                asset_id=row.library_asset_id,
+                category_id=row.category_id,
+                ref=ref,
+                tag_ids=frozenset(tags_by_asset.get(row.library_asset_id, set())),
+            )
+        return result
+
+    def _segment_candidates(
+        self,
+        config: MixcutFrameworkConfig,
+        candidates: dict[str, Candidate],
+    ) -> dict[str, list[Candidate]]:
+        result: dict[str, list[Candidate]] = {}
+        for segment in config.segments:
+            pool: list[Candidate] = []
+            for candidate in candidates.values():
+                if candidate.category_id != segment.category_id:
+                    continue
+                if segment.mode == "manual":
+                    if candidate.asset_id not in segment.asset_ids:
+                        continue
+                elif segment.tag_ids and not candidate.tag_ids.intersection(segment.tag_ids):
+                    continue
+                pool.append(candidate)
+            result[segment.key] = sorted(pool, key=lambda item: item.asset_id)
+        return result
+
+    def _generate(
+        self,
+        config: MixcutFrameworkConfig,
+        by_segment: dict[str, list[Candidate]],
+        cut_count: int,
+        seed: str,
+    ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
+        cap = max(1, config.limits.asset_max_uses_per_order)
+        usage: dict[str, int] = {}
+        generated: list[list[dict[str, object]]] = []
+
+        for index in range(cut_count):
+            rng = random.Random(f"{seed}:{index}")
+            used: set[str] = set()
+            picks: list[dict[str, object]] = []
+            for segment in config.segments:
+                pool = [
+                    candidate
+                    for candidate in by_segment.get(segment.key, [])
+                    if candidate.asset_id not in used and usage.get(candidate.asset_id, 0) < cap
+                ]
+                if not pool:
+                    return generated, Shortage(
+                        segment_key=segment.key,
+                        available=len(by_segment.get(segment.key, [])),
+                    )
+                candidate = rng.choice(pool)
+                used.add(candidate.asset_id)
+                usage[candidate.asset_id] = usage.get(candidate.asset_id, 0) + 1
+                picks.append(self._pick(segment, candidate))
+            generated.append(picks)
+        return generated, None
+
+    def _pick(self, segment: MixcutSegment, candidate: Candidate) -> dict[str, object]:
+        return {
+            "segmentKey": segment.key,
+            "categoryId": segment.category_id,
+            "assetId": candidate.asset_id,
+            "name": candidate.ref.name,
+            "durationSec": (
+                candidate.ref.duration_ms / 1000 if candidate.ref.duration_ms else None
+            ),
+            "width": candidate.ref.width or None,
+            "height": candidate.ref.height or None,
+            "hasAudio": candidate.ref.has_audio,
+        }

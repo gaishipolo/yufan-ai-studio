@@ -8,9 +8,13 @@ import type {
   MixcutBulkIn,
   MixcutBulkOut,
   MixcutCategoryOut,
+  MixcutEstimateIn,
+  MixcutEstimateOut,
   MixcutFrameworkIn,
   MixcutFrameworkOut,
   MixcutFrameworkPatchIn,
+  MixcutOrderIn,
+  MixcutOrderOut,
   MixcutTagOut,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyOut,
@@ -59,4 +63,8 @@ export const mixcutApi = {
     api.patch<MixcutFrameworkOut>(`/mixcut/frameworks/${id}`, body),
   deleteFramework: (id: string) =>
     api.delete<{ removed: boolean }>(`/mixcut/frameworks/${id}`),
+  estimateOrder: (body: MixcutEstimateIn) =>
+    api.post<MixcutEstimateOut>('/mixcut/orders/estimate', body),
+  createOrder: (body: MixcutOrderIn) => api.post<MixcutOrderOut>('/mixcut/orders', body),
+  listOrders: () => api.get<MixcutOrderOut[]>('/mixcut/orders'),
 };

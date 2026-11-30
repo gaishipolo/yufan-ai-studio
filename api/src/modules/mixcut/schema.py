@@ -87,3 +87,60 @@ class MixcutBulkIn(CamelModel):
 
 class MixcutBulkOut(CamelModel):
     affected: int
+
+
+class MixcutShortageOut(CamelModel):
+    segment_key: str
+    available: int
+
+
+class MixcutEstimateIn(CamelModel):
+    framework_id: str
+    cut_count: int = Field(default=1, ge=1, le=50)
+    scope_asset_ids: list[str] = Field(default_factory=list, max_length=500)
+    preview_seed: str | None = None
+
+
+class MixcutEstimateOut(CamelModel):
+    max_cuts: int
+    preview_seed: str
+    shortages: list[MixcutShortageOut] = Field(default_factory=list)
+
+
+class MixcutOrderIn(CamelModel):
+    title: str | None = Field(default=None, max_length=120)
+    framework_id: str
+    cut_count: int = Field(default=1, ge=1, le=50)
+    scope_asset_ids: list[str] = Field(default_factory=list, max_length=500)
+    preview_seed: str | None = None
+    reviewer_id: str | None = None
+
+
+class MixcutPickOut(CamelModel):
+    segment_key: str
+    category_id: str
+    asset_id: str
+    name: str
+    duration_sec: float | None = None
+    width: int | None = None
+    height: int | None = None
+    has_audio: bool = False
+
+
+class MixcutCutOut(CamelModel):
+    id: str
+    index: int
+    status: str
+    picks: list[MixcutPickOut] = Field(default_factory=list)
+
+
+class MixcutOrderOut(CamelModel):
+    id: str
+    title: str
+    owner_id: str
+    reviewer_id: str
+    framework_id: str
+    status: str
+    cut_count: int
+    cuts: list[MixcutCutOut] = Field(default_factory=list)
+    created_at: UtcDateTime

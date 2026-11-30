@@ -59,3 +59,27 @@ class MixcutInvalidFramework(AppError):
     code = errors.code(400, 6)
     message = "框架配置不合法，请检查段、类别、标签和手动素材"
     http_status = 400
+
+
+class MixcutInsufficientAssets(AppError):
+    code = errors.code(409, 5)
+    message = "可用素材不够，请减少条数或补充素材"
+    http_status = 409
+
+
+class MixcutOrderNotFound(AppError):
+    code = errors.code(404, 6)
+    message = "混剪工单不存在"
+    http_status = 404
+
+
+class MixcutOrderForbidden(AppError):
+    code = errors.code(403, 4)
+    message = "没有权限操作这张工单"
+    http_status = 403
+
+
+class MixcutScopeInvalid(AppError):
+    code = errors.code(400, 7)
+    message = "素材范围里有不在剪辑库或已失效的素材"
+    http_status = 400

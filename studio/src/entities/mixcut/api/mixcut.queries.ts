@@ -5,6 +5,8 @@ import type {
   MixcutBulkIn,
   MixcutFrameworkIn,
   MixcutFrameworkPatchIn,
+  MixcutEstimateIn,
+  MixcutOrderIn,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyPatchIn,
 } from '@/shared/api/schema';
@@ -15,6 +17,7 @@ export const mixcutKeys = {
   taxonomy: () => [...mixcutKeys.all, 'taxonomy'] as const,
   assets: (params: MixcutAssetListParams) => [...mixcutKeys.all, 'assets', params] as const,
   frameworks: () => [...mixcutKeys.all, 'frameworks'] as const,
+  orders: () => [...mixcutKeys.all, 'orders'] as const,
 };
 
 export function useMixcutTaxonomy() {
@@ -139,4 +142,32 @@ export function useSaveMixcutFramework() {
       onSuccess: invalidate,
     }),
   };
+}
+
+
+export function useMixcutOrders() {
+  return useQuery({
+    queryKey: mixcutKeys.orders(),
+    queryFn: mixcutApi.listOrders,
+    refetchInterval: (query) => {
+      const orders = query.state.data ?? [];
+      return orders.some((order) => order.status === 'rendering') ? 2500 : false;
+    },
+  });
+}
+
+export function useEstimateMixcutOrder() {
+  return useMutation({
+    mutationFn: (body: MixcutEstimateIn) => mixcutApi.estimateOrder(body),
+  });
+}
+
+export function useCreateMixcutOrder() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MixcutOrderIn) => mixcutApi.createOrder(body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+    },
+  });
 }

@@ -189,3 +189,95 @@ def test_mixcut_framework_crud_and_validation(client: TestClient) -> None:
 
     deleted = client.delete(f"{API}/mixcut/frameworks/{framework['id']}", headers=headers)
     assert deleted.status_code == 200, deleted.text
+
+
+def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> None:
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    colors = [f"#{uuid.uuid4().hex[:6]}" for _ in range(4)]
+    assets = [
+        upload_image(client, API, headers, name=f"mixcut-order-{suffix}-{i}.png", color=colors[i])
+        for i in range(4)
+    ]
+    ids = [asset["id"] for asset in assets]
+    added = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": ids, "categoryId": "cat_front"},
+        headers=headers,
+    )
+    assert added.status_code == 201, added.text
+
+    config = {
+        "segments": [
+            {
+                "key": "s1",
+                "categoryId": "cat_front",
+                "mode": "manual",
+                "assetIds": ids[:2],
+            },
+            {
+                "key": "s2",
+                "categoryId": "cat_front",
+                "mode": "manual",
+                "assetIds": ids[2:],
+            },
+        ],
+        "limits": {"assetMaxUsesPerOrder": 1},
+    }
+    framework = client.post(
+        f"{API}/mixcut/frameworks",
+        json={"name": f"下单框架-{suffix}", "config": config},
+        headers=headers,
+    ).json()["data"]
+
+    estimate = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={"frameworkId": framework["id"], "cutCount": 2, "scopeAssetIds": ids},
+        headers=headers,
+    )
+    assert estimate.status_code == 200, estimate.text
+    assert estimate.json()["data"]["maxCuts"] == 2
+    seed = estimate.json()["data"]["previewSeed"]
+
+    created = client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "title": f"测试工单-{suffix}",
+            "frameworkId": framework["id"],
+            "cutCount": 2,
+            "scopeAssetIds": ids,
+            "previewSeed": seed,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    order = created.json()["data"]
+    assert len(order["cuts"]) == 2
+    assert all(len(cut["picks"]) == 2 for cut in order["cuts"])
+    used = [pick["assetId"] for cut in order["cuts"] for pick in cut["picks"]]
+    assert len(used) == len(set(used)), "上限 1 时同一素材不能在批次里重复"
+
+    listed = client.get(f"{API}/mixcut/orders", headers=headers).json()["data"]
+    assert any(item["id"] == order["id"] for item in listed)
+
+    tight = {
+        "segments": [
+            {"key": f"s{i}", "categoryId": "cat_front", "mode": "manual", "assetIds": [ids[i]]}
+            for i in range(3)
+        ],
+        "limits": {"assetMaxUsesPerOrder": 1},
+    }
+    tight_framework = client.post(
+        f"{API}/mixcut/frameworks",
+        json={"name": f"缺口框架-{suffix}", "config": tight},
+        headers=headers,
+    ).json()["data"]
+    shortage = client.post(
+        f"{API}/mixcut/orders",
+        json={"frameworkId": tight_framework["id"], "cutCount": 2, "scopeAssetIds": ids[:3]},
+        headers=headers,
+    )
+    assert shortage.status_code == 409, shortage.text
+    assert shortage.json()["details"]["maxCuts"] == 1

@@ -47,6 +47,51 @@ class MixcutFramework(Base, UUIDMixin, TimestampMixin):
     config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
 
 
+class MixcutOrder(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "mixcut_orders"
+    __table_args__ = (
+        Index("ix_mixcut_orders_owner", "owner_id"),
+        Index("ix_mixcut_orders_status", "status"),
+    )
+
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    reviewer_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    framework_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    scope: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    cut_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    seed: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)
+    error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+
+
+class MixcutCut(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "mixcut_cuts"
+    __table_args__ = (
+        UniqueConstraint("order_id", "index", name="uq_mixcut_cuts_order_index"),
+        Index("ix_mixcut_cuts_order", "order_id"),
+    )
+
+    order_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    index: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
+    seed: Mapped[str] = mapped_column(String(40), nullable=False)
+    picks: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+
+
+class MixcutCutAsset(Base, UUIDMixin):
+    __tablename__ = "mixcut_cut_assets"
+    __table_args__ = (
+        UniqueConstraint("cut_id", "asset_id", name="uq_mixcut_cut_assets_cut_asset"),
+        Index("ix_mixcut_cut_assets_asset", "asset_id"),
+    )
+
+    cut_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    segment_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
 class MixcutAssetTag(Base, UUIDMixin):
     __tablename__ = "mixcut_asset_tags"
     __table_args__ = (

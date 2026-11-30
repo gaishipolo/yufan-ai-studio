@@ -13,6 +13,9 @@ from modules.mixcut.dependencies import (
     MixcutAssetReadDep,
     MixcutFrameworkReadDep,
     MixcutFrameworkWriteDep,
+    MixcutOrderCreateDep,
+    MixcutOrderReadDep,
+    MixcutOrderServiceDep,
     MixcutReadDep,
     MixcutServiceDep,
     MixcutTaxonomyManageDep,
@@ -31,6 +34,10 @@ from modules.mixcut.schema import (
     MixcutBulkIn,
     MixcutBulkOut,
     MixcutCategoryOut,
+    MixcutEstimateIn,
+    MixcutEstimateOut,
+    MixcutOrderIn,
+    MixcutOrderOut,
     MixcutStatusOut,
     MixcutTagOut,
     MixcutTaxonomyNameIn,
@@ -44,6 +51,59 @@ router = APIRouter(prefix="/mixcut", tags=["混剪"])
 @router.get("", summary="混剪工作台状态")
 async def mixcut_status(actor: MixcutReadDep) -> ApiResponse[MixcutStatusOut]:
     return ApiResponse.ok(MixcutStatusOut(ready=True))
+
+
+@router.post("/orders/estimate", summary="预估能出几条")
+async def estimate_order(
+    payload: MixcutEstimateIn,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderCreateDep,
+) -> ApiResponse[MixcutEstimateOut]:
+    return ApiResponse.ok(
+        await service.estimate(
+            actor,
+            framework_id=payload.framework_id,
+            cut_count=payload.cut_count,
+            scope_asset_ids=payload.scope_asset_ids,
+            preview_seed=payload.preview_seed,
+        )
+    )
+
+
+@router.post("/orders", status_code=status.HTTP_201_CREATED, summary="创建混剪工单")
+async def create_order(
+    payload: MixcutOrderIn,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderCreateDep,
+) -> ApiResponse[MixcutOrderOut]:
+    return ApiResponse.ok(
+        await service.create(
+            actor,
+            title=payload.title,
+            framework_id=payload.framework_id,
+            cut_count=payload.cut_count,
+            scope_asset_ids=payload.scope_asset_ids,
+            preview_seed=payload.preview_seed,
+            reviewer_id=payload.reviewer_id,
+        )
+    )
+
+
+@router.get("/orders", summary="我的混剪工单")
+async def list_orders(
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderReadDep,
+) -> ApiResponse[list[MixcutOrderOut]]:
+    return ApiResponse.ok(await service.list(actor))
+
+
+@router.get("/orders/{order_id}", summary="混剪工单详情")
+async def get_order(
+    order_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderReadDep,
+) -> ApiResponse[MixcutOrderOut]:
+    return ApiResponse.ok(await service.get(actor, order_id))
 
 
 @router.get("/frameworks", summary="我的框架")

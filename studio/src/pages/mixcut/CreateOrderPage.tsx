@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Clapperboard, Plus, Settings2 } from 'lucide-react';
+import type { MixcutFrameworkOut } from '@/shared/api/schema';
 import { useMixcutFrameworks, useMixcutTaxonomy } from '@/entities/mixcut/api/mixcut.queries';
+import { CreateOrderModal } from '@/features/mixcut/ui/CreateOrderModal';
 import { FrameworkDrawer } from '@/features/mixcut/ui/FrameworkDrawer';
-import { toast } from '@/shared/lib/toast';
 import { Button, Chip, EmptyState, PageHeader, Tabs } from '@/shared/ui';
 
 type Mode = 'framework' | 'custom';
@@ -13,6 +14,7 @@ export default function MixcutCreateOrderPage() {
   const frameworks = useMixcutFrameworks();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [initialId, setInitialId] = useState<string | null>(null);
+  const [orderFramework, setOrderFramework] = useState<MixcutFrameworkOut | null>(null);
 
   const categories = taxonomy.data?.categories ?? [];
   const tags = taxonomy.data?.tags ?? [];
@@ -108,7 +110,7 @@ export default function MixcutCreateOrderPage() {
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={() => toast('下单流程在下一刀接入')}
+                  onClick={() => setOrderFramework(framework)}
                 >
                   使用
                 </Button>
@@ -117,6 +119,12 @@ export default function MixcutCreateOrderPage() {
           ))}
         </div>
       )}
+
+      <CreateOrderModal
+        open={!!orderFramework}
+        framework={orderFramework}
+        onClose={() => setOrderFramework(null)}
+      />
 
       <FrameworkDrawer
         open={drawerOpen}
