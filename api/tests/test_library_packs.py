@@ -739,3 +739,17 @@ def test_member_changes_recompute_pack_cover_and_tags(client: TestClient) -> Non
     )
     final = stored(pack["id"])
     assert final["tags"] == []
+
+
+async def test_cover_urls_use_the_storage_signing_api() -> None:
+    """远端驱动封面必须走签名接口；本地驱动保持 /static（开发环境约定）。"""
+    from modules.library.service import LibraryService
+
+    class _Storage:
+        async def presigned_download_url(self, key: str, *, expires_in: int = 900) -> str:
+            return f"https://signed.example/{key}?ttl={expires_in}"
+
+    service = LibraryService(None, _Storage())  # type: ignore[arg-type]
+    assert await service._cover_url(None) is None  # noqa: SLF001
+    signed = await service._cover_url("previews/a.jpg")  # noqa: SLF001
+    assert signed.startswith("https://signed.example/previews/a.jpg?ttl=")

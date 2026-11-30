@@ -228,6 +228,9 @@ def snapshot_out(row: LibraryAssetGeneration) -> LibraryGenerationOut:
 #: 过这道闸，否则就能造出一个「全员可读但谁也看不到东西」的案例。
 CASE_KINDS = frozenset({"image", "video"})
 
+#: 封面地址签名有效期：历史页/模板库一次打开足够，过期后刷新会重新签。
+_COVER_URL_TTL_SEC = 6 * 3600
+
 
 def _escape_like(value: str) -> str:
     """用户输入里的 % / _ 是字面量，不能当通配符：否则搜 `100%` 会匹配一切。"""
@@ -365,7 +368,7 @@ class LibraryService:
         pack_of = await self._pack_of(page_ids) if not exclude_packed_members else {}
         return LibraryAssetPage(
             items=[
-                self._to_out(
+                await self._to_out(
                     row,
                     owner_name=owner_map.get(row.owner_id),
                     group_ids=group_map.get(row.id, []),
@@ -418,13 +421,13 @@ class LibraryService:
         )
         member_tags = await tag_ids_by_asset(self.session, [m.id for m in members])
         return LibraryAssetDetailOut(
-            **self._to_out(
+            **(await self._to_out(
                 row,
                 owner_name=owner_map.get(row.owner_id),
                 group_ids=group_ids.get(row.id, []),
                 tags=tags,
                 member_count=len(members),
-            ).model_dump(by_alias=False),
+            )).model_dump(by_alias=False),
             groups=[
                 LibraryGroupRef(id=group_id, name=names.get(group_id, ""))
                 for group_id in group_ids.get(row.id, [])
@@ -443,7 +446,7 @@ class LibraryService:
                     name=member.name,
                     kind=member.kind,
                     cover_url=(
-                        self.storage.url_for(member.cover_key) if member.cover_key else None
+                        await self._cover_url(member.cover_key)
                     ),
                     tag_ids=list(member_tags.get(member.id, ())),
                     deleted=member.deleted_at is not None,
@@ -752,7 +755,7 @@ class LibraryService:
         if target == access.PURPOSE_CASE and row.kind not in CASE_KINDS:
             raise BadRequest("案例只支持图片或视频")
         if row.purpose == target:
-            return self._to_out(row, owner_name=None)
+            return await self._to_out(row, owner_name=None)
         conditions = [LibraryAsset.id == row.id]
         if expected_version is not None:
             conditions.append(LibraryAsset.state_version == expected_version)
@@ -782,7 +785,7 @@ class LibraryService:
             target_id=row.id,
             detail={"purpose": target, "ownerId": row.owner_id},
         )
-        return self._to_out(row)
+        return await self._to_out(row)
 
     async def upload(
         self,
@@ -1081,7 +1084,7 @@ class LibraryService:
             raise NotFound("封装不存在")
         members = (await self._pack_members([row.id])).get(row.id, [])
         tags = await tag_ids_by_asset(self.session, [member.id for member in members])
-        return self._pack_out(row, members, tags)
+        return await self._pack_out(row, members, tags)
 
     async def list_packs(
         self,
@@ -1141,7 +1144,7 @@ class LibraryService:
                 PackSummaryOut(
                     id=row.id,
                     name=row.name,
-                    cover_url=self.storage.url_for(row.cover_key) if row.cover_key else None,
+                    cover_url=await self._cover_url(row.cover_key),
                     member_count=len(group),
                     tag_ids=union,
                     state_version=row.state_version,
@@ -1237,7 +1240,7 @@ class LibraryService:
                     union.append(tag_id)
         return union
 
-    def _pack_out(
+    async def _pack_out(
         self,
         row: LibraryAsset,
         members: Sequence[LibraryAsset],
@@ -1246,7 +1249,7 @@ class LibraryService:
         return PackOut(
             id=row.id,
             name=row.name,
-            cover_url=self.storage.url_for(row.cover_key) if row.cover_key else None,
+            cover_url=await self._cover_url(row.cover_key),
             member_count=len(members),
             tag_ids=self._union_tags(members, tags),
             state_version=row.state_version,
@@ -1256,7 +1259,7 @@ class LibraryService:
                     name=member.name,
                     kind=member.kind,
                     cover_url=(
-                        self.storage.url_for(member.cover_key) if member.cover_key else None
+                        await self._cover_url(member.cover_key)
                     ),
                     tag_ids=list(tags.get(member.id, ())),
                     deleted=member.deleted_at is not None,
@@ -1388,8 +1391,8 @@ class LibraryService:
                 existing = await self._by_source_key(source_key)
             if existing is None:
                 raise
-            return self._to_out(existing)
-        return self._to_out(row)
+            return await self._to_out(existing)
+        return await self._to_out(row)
 
     async def _ensure_preview(self, source: Path, digest: str, kind: str) -> str:
         key = preview_key(digest)
@@ -1584,9 +1587,15 @@ class LibraryService:
             changed = True
         if changed:
             await self.session.commit()
-        return self._to_out(row)
+        return await self._to_out(row)
 
-    def _to_out(
+    async def _cover_url(self, key: str | None) -> str | None:
+        """封面地址：远端驱动现签，本地驱动仍是 `/static`（开发环境约定）。"""
+        if not key:
+            return None
+        return await self.storage.presigned_download_url(key, expires_in=_COVER_URL_TTL_SEC)
+
+    async def _to_out(
         self,
         row: LibraryAsset,
         *,
@@ -1611,7 +1620,7 @@ class LibraryService:
             visibility=row.visibility,
             state=row.state,
             state_version=row.state_version,
-            cover_url=self.storage.url_for(row.cover_key) if row.cover_key else None,
+            cover_url=await self._cover_url(row.cover_key),
             url=f"{settings.api_prefix}/library/assets/{row.id}/file",
             preview_url=(
                 f"{settings.api_prefix}/library/assets/{row.id}/thumbnail"

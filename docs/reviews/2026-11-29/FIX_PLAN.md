@@ -681,3 +681,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.83 第七十九批决策落地（2026-11-30）
 
 - 模板封装 L4：**done**（按产品选择「偶尔白付一次调用」）。当前提示词已确定超限时调模型前就 400；不确定的情况仍先调用、编译后按真实长度判。
+
+### 8.84 第八十批 Low 状态（2026-11-30）
+
+- 素材库 L1：**done（远端）**。封面改走 `presigned_download_url`（6h），S3 私有桶可用；本地开发仍 `/static`。
