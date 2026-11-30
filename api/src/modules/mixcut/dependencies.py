@@ -19,3 +19,6 @@ MixcutServiceDep = Annotated[MixcutAssetService, Depends(get_mixcut_service)]
 MixcutReadDep = Annotated[CurrentUser, Depends(require("mixcut:read"))]
 MixcutAssetReadDep = Annotated[CurrentUser, Depends(require("mixcut:asset:read"))]
 MixcutAssetManageDep = Annotated[CurrentUser, Depends(require("mixcut:asset:manage"))]
+MixcutTaxonomyManageDep = Annotated[
+    CurrentUser, Depends(require("mixcut:taxonomy:manage"))
+]

@@ -1,5 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MixcutAssetPatchIn, MixcutAssetsIn } from '@/shared/api/schema';
+import type {
+  MixcutAssetPatchIn,
+  MixcutAssetsIn,
+  MixcutBulkIn,
+  MixcutTaxonomyNameIn,
+  MixcutTaxonomyPatchIn,
+} from '@/shared/api/schema';
 import { mixcutApi, type MixcutAssetListParams } from './mixcut.api';
 
 export const mixcutKeys = {
@@ -53,4 +59,54 @@ export function useRemoveMixcutAsset() {
       void client.invalidateQueries({ queryKey: mixcutKeys.all });
     },
   });
+}
+
+export function useBulkMixcutAssets() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MixcutBulkIn) => mixcutApi.bulk(body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.all });
+    },
+  });
+}
+
+export function useCategoryMutations() {
+  const client = useQueryClient();
+  const invalidate = () => void client.invalidateQueries({ queryKey: mixcutKeys.all });
+  return {
+    create: useMutation({
+      mutationFn: (body: MixcutTaxonomyNameIn) => mixcutApi.createCategory(body),
+      onSuccess: invalidate,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, body }: { id: string; body: MixcutTaxonomyPatchIn }) =>
+        mixcutApi.updateCategory(id, body),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => mixcutApi.deleteCategory(id),
+      onSuccess: invalidate,
+    }),
+  };
+}
+
+export function useTagMutations() {
+  const client = useQueryClient();
+  const invalidate = () => void client.invalidateQueries({ queryKey: mixcutKeys.all });
+  return {
+    create: useMutation({
+      mutationFn: (body: MixcutTaxonomyNameIn) => mixcutApi.createTag(body),
+      onSuccess: invalidate,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, body }: { id: string; body: MixcutTaxonomyPatchIn }) =>
+        mixcutApi.updateTag(id, body),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => mixcutApi.deleteTag(id),
+      onSuccess: invalidate,
+    }),
+  };
 }

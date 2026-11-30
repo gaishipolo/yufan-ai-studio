@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **171** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **178** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -120,6 +120,7 @@ Authorization: Bearer <accessToken>
 | `mixcut:asset:manage` | 管理剪辑素材（加入 / 移出 / 改类别标签） |  |
 | `mixcut:asset:read` | 查看剪辑素材库 |  |
 | `mixcut:read` | 查看混剪 |  |
+| `mixcut:taxonomy:manage` | 管理剪辑素材的类别与标签 |  |
 
 **系统**
 
@@ -263,6 +264,8 @@ Authorization: Bearer <accessToken>
 | `40989` | 409 | library | `DownloadNotReady` | 打包任务尚未完成或已失效 |
 | `40991` | 409 | export | `ExportBusy` | 同一份数据正在导出中，请等待它完成 |
 | `40992` | 409 | export | `ExportNotReady` | 导出尚未生成完成，请稍后再试 |
+| `40993` | 409 | mixcut | `MixcutTaxonomyInUse` | 该类别或标签仍被使用，不能删除 |
+| `40994` | 409 | mixcut | `MixcutTaxonomyExists` | 同名类别或标签已存在 |
 | `41091` | 410 | export | `ExportGone` | 导出文件已过保留期被回收，请重新导出 |
 | `41381` | 413 | library | `LibraryFileTooLarge` | 文件不能超过 300MB |
 | `41382` | 413 | library | `DownloadTooLarge` | 单次打包超出上限 |
@@ -286,7 +289,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 6 | 见下方 `4.8` |
+| 混剪 | 13 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1616,15 +1619,22 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（6 个）
+### 4.8 混剪（13 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | `GET` | `/api/v1/mixcut` | 混剪工作台状态 | 🔒 |
 | `GET` | `/api/v1/mixcut/assets` | 剪辑素材列表 | 🔒 |
 | `POST` | `/api/v1/mixcut/assets` | 从素材库加入剪辑库 | 🔒 |
+| `POST` | `/api/v1/mixcut/assets/bulk` | 批量整理素材 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/assets/{library_asset_id}` | 改类别或标签 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/assets/{library_asset_id}` | 移出剪辑库 | 🔒 |
+| `POST` | `/api/v1/mixcut/categories` | 新增类别 | 🔒 |
+| `PATCH` | `/api/v1/mixcut/categories/{category_id}` | 改类别 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/categories/{category_id}` | 删除类别 | 🔒 |
+| `POST` | `/api/v1/mixcut/tags` | 新增标签 | 🔒 |
+| `PATCH` | `/api/v1/mixcut/tags/{tag_id}` | 改标签 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/tags/{tag_id}` | 删除标签 | 🔒 |
 | `GET` | `/api/v1/mixcut/taxonomy` | 类别与标签 | 🔒 |
 
 #### `GET /api/v1/mixcut`
@@ -1646,6 +1656,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `categoryId` | query | `string | null` | 否 |  |
 | `tagIds` | query | `string[] | null` | 否 |  |
 | `q` | query | `string | null` | 否 |  |
+| `invalid` | query | `boolean | null` | 否 |  |
 | `page` | query | `number` | 否 | 页码，从 1 开始 |
 | `pageSize` | query | `number` | 否 | 每页条数 |
 
@@ -1676,6 +1687,25 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|
 | `added` | `number` | 是 |  |
 | `skipped` | `number` | 是 |  |
+
+#### `POST /api/v1/mixcut/assets/bulk`
+
+**批量整理素材**
+
+**请求体** `MixcutBulkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `action` | `"setCategory" \| "addTags" \| "removeTags" \| "remove"` | 是 |  |
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<MixcutBulkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `affected` | `number` | 是 |  |
 
 #### `PATCH /api/v1/mixcut/assets/{library_asset_id}`
 
@@ -1723,6 +1753,114 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
+
+#### `POST /api/v1/mixcut/categories`
+
+**新增类别**
+
+**请求体** `MixcutTaxonomyNameIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
+**响应** `ApiResponse<MixcutCategoryOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+
+#### `PATCH /api/v1/mixcut/categories/{category_id}`
+
+**改类别**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `category_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutTaxonomyPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutCategoryOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+
+#### `DELETE /api/v1/mixcut/categories/{category_id}`
+
+**删除类别**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `category_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<Record<string, boolean>>`（前端取 `res.data`）
+
+#### `POST /api/v1/mixcut/tags`
+
+**新增标签**
+
+**请求体** `MixcutTaxonomyNameIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
+**响应** `ApiResponse<MixcutTagOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+
+#### `PATCH /api/v1/mixcut/tags/{tag_id}`
+
+**改标签**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `tag_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutTaxonomyPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutTagOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+
+#### `DELETE /api/v1/mixcut/tags/{tag_id}`
+
+**删除标签**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `tag_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<Record<string, boolean>>`（前端取 `res.data`）
 
 #### `GET /api/v1/mixcut/taxonomy`
 
@@ -5651,6 +5789,21 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `categoryId` | `string` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
 
+### `MixcutBulkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `action` | `"setCategory" \| "addTags" \| "removeTags" \| "remove"` | 是 |  |
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+
+### `MixcutBulkOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `affected` | `number` | 是 |  |
+
 ### `MixcutCategoryOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -5675,12 +5828,26 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `sortOrder` | `number` | 是 |  |
 | `assetCount` | `number` | 是 |  |
 
+### `MixcutTaxonomyNameIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
 ### `MixcutTaxonomyOut`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `categories` | `MixcutCategoryOut[]` | 否 |  |
 | `tags` | `MixcutTagOut[]` | 否 |  |
+
+### `MixcutTaxonomyPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
 
 ### `ModelChainIn`
 

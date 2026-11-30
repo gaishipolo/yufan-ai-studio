@@ -29,3 +29,15 @@ class MixcutAssetUnreadable(AppError):
     code = errors.code(400, 5)
     message = "有素材已经不可读，请刷新素材库后重新选择"
     http_status = 400
+
+
+class MixcutTaxonomyInUse(AppError):
+    code = errors.code(409, 3)
+    message = "该类别或标签仍被使用，不能删除"
+    http_status = 409
+
+
+class MixcutTaxonomyExists(AppError):
+    code = errors.code(409, 4)
+    message = "同名类别或标签已存在"
+    http_status = 409

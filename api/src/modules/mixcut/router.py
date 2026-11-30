@@ -13,6 +13,7 @@ from modules.mixcut.dependencies import (
     MixcutAssetReadDep,
     MixcutReadDep,
     MixcutServiceDep,
+    MixcutTaxonomyManageDep,
 )
 from modules.mixcut.schema import (
     MixcutAssetOut,
@@ -20,8 +21,14 @@ from modules.mixcut.schema import (
     MixcutAssetRemovedOut,
     MixcutAssetsAddedOut,
     MixcutAssetsIn,
+    MixcutBulkIn,
+    MixcutBulkOut,
+    MixcutCategoryOut,
     MixcutStatusOut,
+    MixcutTagOut,
+    MixcutTaxonomyNameIn,
     MixcutTaxonomyOut,
+    MixcutTaxonomyPatchIn,
 )
 
 router = APIRouter(prefix="/mixcut", tags=["混剪"])
@@ -48,13 +55,99 @@ async def list_assets(
     category_id: Annotated[str | None, Query(alias="categoryId")] = None,
     tag_ids: Annotated[list[str] | None, Query(alias="tagIds")] = None,
     keyword: Annotated[str | None, Query(alias="q")] = None,
+    invalid: Annotated[bool | None, Query()] = None,
 ) -> ApiResponse[Page[MixcutAssetOut]]:
     return ApiResponse.ok(
         await service.list_assets(
             category_id=category_id,
             tag_ids=tag_ids or [],
             keyword=keyword,
+            invalid=invalid,
             params=page,
+        )
+    )
+
+
+@router.post("/categories", status_code=status.HTTP_201_CREATED, summary="新增类别")
+async def create_category(
+    payload: MixcutTaxonomyNameIn,
+    service: MixcutServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutCategoryOut]:
+    return ApiResponse.ok(
+        await service.create_category(name=payload.name, sort_order=payload.sort_order)
+    )
+
+
+@router.patch("/categories/{category_id}", summary="改类别")
+async def update_category(
+    category_id: str,
+    payload: MixcutTaxonomyPatchIn,
+    service: MixcutServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutCategoryOut]:
+    return ApiResponse.ok(
+        await service.update_category(
+            category_id, name=payload.name, sort_order=payload.sort_order
+        )
+    )
+
+
+@router.delete("/categories/{category_id}", summary="删除类别")
+async def delete_category(
+    category_id: str,
+    service: MixcutServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[dict[str, bool]]:
+    await service.delete_category(category_id)
+    return ApiResponse.ok({"removed": True})
+
+
+@router.post("/tags", status_code=status.HTTP_201_CREATED, summary="新增标签")
+async def create_tag(
+    payload: MixcutTaxonomyNameIn,
+    service: MixcutServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutTagOut]:
+    return ApiResponse.ok(
+        await service.create_tag(name=payload.name, sort_order=payload.sort_order)
+    )
+
+
+@router.patch("/tags/{tag_id}", summary="改标签")
+async def update_tag(
+    tag_id: str,
+    payload: MixcutTaxonomyPatchIn,
+    service: MixcutServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutTagOut]:
+    return ApiResponse.ok(
+        await service.update_tag(tag_id, name=payload.name, sort_order=payload.sort_order)
+    )
+
+
+@router.delete("/tags/{tag_id}", summary="删除标签")
+async def delete_tag(
+    tag_id: str,
+    service: MixcutServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[dict[str, bool]]:
+    await service.delete_tag(tag_id)
+    return ApiResponse.ok({"removed": True})
+
+
+@router.post("/assets/bulk", summary="批量整理素材")
+async def bulk_assets(
+    payload: MixcutBulkIn,
+    service: MixcutServiceDep,
+    actor: MixcutAssetManageDep,
+) -> ApiResponse[MixcutBulkOut]:
+    return ApiResponse.ok(
+        await service.bulk_assets(
+            payload.library_asset_ids,
+            action=payload.action,
+            category_id=payload.category_id,
+            tag_ids=payload.tag_ids,
         )
     )
 

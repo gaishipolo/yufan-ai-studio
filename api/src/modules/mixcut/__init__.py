@@ -39,6 +39,12 @@ module = ModuleSpec(
             group="混剪",
             pages=("page:mixcut-assets",),
         ),
+        PermissionSpec(
+            "mixcut:taxonomy:manage",
+            "管理剪辑素材的类别与标签",
+            group="混剪",
+            pages=("page:mixcut-assets",),
+        ),
     ),
     bootstrap=bootstrap,
     seed=seed_defaults,

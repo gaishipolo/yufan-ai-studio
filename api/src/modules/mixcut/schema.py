@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from core.schema import CamelModel, UtcDateTime
@@ -64,3 +66,24 @@ class MixcutAssetPatchIn(CamelModel):
 
 class MixcutAssetRemovedOut(CamelModel):
     removed: bool
+
+
+class MixcutTaxonomyNameIn(CamelModel):
+    name: str = Field(min_length=1, max_length=40)
+    sort_order: int = 0
+
+
+class MixcutTaxonomyPatchIn(CamelModel):
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    sort_order: int | None = None
+
+
+class MixcutBulkIn(CamelModel):
+    library_asset_ids: list[str] = Field(min_length=1, max_length=200)
+    action: Literal["setCategory", "addTags", "removeTags", "remove"]
+    category_id: str | None = None
+    tag_ids: list[str] = Field(default_factory=list)
+
+
+class MixcutBulkOut(CamelModel):
+    affected: int

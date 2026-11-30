@@ -74,3 +74,67 @@ def test_mixcut_taxonomy_has_default_categories(client: TestClient) -> None:
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert [item["id"] for item in data["categories"]] == ["cat_front", "cat_mid", "cat_back"]
+
+def test_mixcut_taxonomy_bulk_and_invalid(client: TestClient) -> None:
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    category = client.post(
+        f"{API}/mixcut/categories",
+        json={"name": f"测试类别-{suffix}", "sortOrder": 9},
+        headers=headers,
+    )
+    assert category.status_code == 201, category.text
+    category_id = category.json()["data"]["id"]
+    tag = client.post(
+        f"{API}/mixcut/tags",
+        json={"name": f"测试标签-{suffix}", "sortOrder": 9},
+        headers=headers,
+    )
+    assert tag.status_code == 201, tag.text
+    tag_id = tag.json()["data"]["id"]
+
+    asset = upload_image(client, API, headers, name=f"mixcut-bulk-{suffix}.png")
+    added = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": [asset["id"]], "categoryId": category_id},
+        headers=headers,
+    )
+    assert added.status_code == 201, added.text
+
+    tagged = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "action": "addTags",
+            "tagIds": [tag_id],
+        },
+        headers=headers,
+    )
+    assert tagged.status_code == 200, tagged.text
+    assert tagged.json()["data"]["affected"] == 1
+
+    filtered = client.get(
+        f"{API}/mixcut/assets", params={"tagIds": [tag_id]}, headers=headers
+    ).json()["data"]
+    assert [item["libraryAssetId"] for item in filtered["items"]] == [asset["id"]]
+
+    blocked = client.delete(f"{API}/mixcut/categories/{category_id}", headers=headers)
+    assert blocked.status_code == 409, "被素材使用的类别不能删"
+
+    trashed = client.delete(f"{API}/library/assets/{asset['id']}", headers=headers)
+    assert trashed.status_code == 200, trashed.text
+    invalid_items = client.get(
+        f"{API}/mixcut/assets", params={"invalid": "true"}, headers=headers
+    ).json()["data"]["items"]
+    assert [item["libraryAssetId"] for item in invalid_items] == [asset["id"]]
+    valid_items = client.get(
+        f"{API}/mixcut/assets", params={"invalid": "false"}, headers=headers
+    ).json()["data"]["items"]
+    assert asset["id"] not in {item["libraryAssetId"] for item in valid_items}
+
+    removed = client.delete(f"{API}/mixcut/assets/{asset['id']}", headers=headers)
+    assert removed.status_code == 200, removed.text
+    assert client.delete(f"{API}/mixcut/tags/{tag_id}", headers=headers).status_code == 200
+    assert client.delete(f"{API}/mixcut/categories/{category_id}", headers=headers).status_code == 200

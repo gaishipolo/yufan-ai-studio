@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import get_settings
@@ -21,11 +21,14 @@ from modules.mixcut.errors import (
     MixcutAssetUnreadable,
     MixcutCategoryNotFound,
     MixcutTagNotFound,
+    MixcutTaxonomyExists,
+    MixcutTaxonomyInUse,
 )
 from modules.mixcut.models import MixcutAsset, MixcutAssetTag, MixcutCategory, MixcutTag
 from modules.mixcut.schema import (
     MixcutAssetOut,
     MixcutAssetsAddedOut,
+    MixcutBulkOut,
     MixcutCategoryOut,
     MixcutTagOut,
     MixcutTaxonomyOut,
@@ -124,6 +127,7 @@ class MixcutAssetService:
         category_id: str | None,
         tag_ids: Sequence[str],
         keyword: str | None,
+        invalid: bool | None,
         params: PageParams,
     ) -> Page[MixcutAssetOut]:
         stmt = select(MixcutAsset).order_by(MixcutAsset.created_at.desc())
@@ -157,13 +161,14 @@ class MixcutAssetService:
             ref = refs.get(row.library_asset_id)
             if needle and (ref is None or needle not in ref.name.casefold()):
                 continue
-            items.append(
-                self._to_out(
-                    row,
-                    ref=ref,
-                    tag_ids=tags_by_asset.get(row.library_asset_id, []),
-                )
+            item = self._to_out(
+                row,
+                ref=ref,
+                tag_ids=tags_by_asset.get(row.library_asset_id, []),
             )
+            if invalid is not None and item.valid == invalid:
+                continue
+            items.append(item)
 
         total = len(items)
         start = (params.page - 1) * params.page_size
@@ -264,6 +269,161 @@ class MixcutAssetService:
         )
         await self.session.delete(row)
         await self.session.commit()
+
+    async def create_category(self, *, name: str, sort_order: int) -> MixcutCategoryOut:
+        if await self.session.scalar(select(MixcutCategory.id).where(MixcutCategory.name == name)):
+            raise MixcutTaxonomyExists()
+        row = MixcutCategory(name=name, sort_order=sort_order)
+        self.session.add(row)
+        await self.session.commit()
+        return MixcutCategoryOut(id=row.id, name=row.name, sort_order=row.sort_order, asset_count=0)
+
+    async def update_category(
+        self, category_id: str, *, name: str | None, sort_order: int | None
+    ) -> MixcutCategoryOut:
+        row = await self.session.get(MixcutCategory, category_id)
+        if row is None:
+            raise MixcutCategoryNotFound()
+        if name is not None and name != row.name:
+            if await self.session.scalar(
+                select(MixcutCategory.id).where(MixcutCategory.name == name)
+            ):
+                raise MixcutTaxonomyExists()
+            row.name = name
+        if sort_order is not None:
+            row.sort_order = sort_order
+        await self.session.commit()
+        count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutAsset.category_id == category_id)
+            )
+            or 0
+        )
+        return MixcutCategoryOut(
+            id=row.id, name=row.name, sort_order=row.sort_order, asset_count=count
+        )
+
+    async def delete_category(self, category_id: str) -> None:
+        row = await self.session.get(MixcutCategory, category_id)
+        if row is None:
+            raise MixcutCategoryNotFound()
+        count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutAsset.category_id == category_id)
+            )
+            or 0
+        )
+        if count:
+            raise MixcutTaxonomyInUse(details={"assetCount": count})
+        await self.session.delete(row)
+        await self.session.commit()
+
+    async def create_tag(self, *, name: str, sort_order: int) -> MixcutTagOut:
+        if await self.session.scalar(select(MixcutTag.id).where(MixcutTag.name == name)):
+            raise MixcutTaxonomyExists()
+        row = MixcutTag(name=name, sort_order=sort_order)
+        self.session.add(row)
+        await self.session.commit()
+        return MixcutTagOut(id=row.id, name=row.name, sort_order=row.sort_order, asset_count=0)
+
+    async def update_tag(
+        self, tag_id: str, *, name: str | None, sort_order: int | None
+    ) -> MixcutTagOut:
+        row = await self.session.get(MixcutTag, tag_id)
+        if row is None:
+            raise MixcutTagNotFound()
+        if name is not None and name != row.name:
+            if await self.session.scalar(select(MixcutTag.id).where(MixcutTag.name == name)):
+                raise MixcutTaxonomyExists()
+            row.name = name
+        if sort_order is not None:
+            row.sort_order = sort_order
+        await self.session.commit()
+        count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutAssetTag.tag_id == tag_id)
+            )
+            or 0
+        )
+        return MixcutTagOut(id=row.id, name=row.name, sort_order=row.sort_order, asset_count=count)
+
+    async def delete_tag(self, tag_id: str) -> None:
+        row = await self.session.get(MixcutTag, tag_id)
+        if row is None:
+            raise MixcutTagNotFound()
+        await self.session.execute(delete(MixcutAssetTag).where(MixcutAssetTag.tag_id == tag_id))
+        await self.session.delete(row)
+        await self.session.commit()
+
+    async def bulk_assets(
+        self,
+        library_asset_ids: Sequence[str],
+        *,
+        action: str,
+        category_id: str | None,
+        tag_ids: Sequence[str],
+    ) -> MixcutBulkOut:
+        ids = list(dict.fromkeys(item for item in library_asset_ids if item))
+        existing = set(
+            await self.session.scalars(
+                select(MixcutAsset.library_asset_id).where(
+                    MixcutAsset.library_asset_id.in_(ids)
+                )
+            )
+        )
+        targets = [asset_id for asset_id in ids if asset_id in existing]
+
+        if action == "setCategory":
+            if not category_id:
+                raise MixcutCategoryNotFound()
+            await self._require_category(category_id)
+            if targets:
+                await self.session.execute(
+                    update(MixcutAsset)
+                    .where(MixcutAsset.library_asset_id.in_(targets))
+                    .values(category_id=category_id)
+                )
+            affected = len(targets)
+        elif action == "addTags":
+            await self._require_tags(tag_ids)
+            pairs = set(
+                (
+                    await self.session.execute(
+                        select(MixcutAssetTag.library_asset_id, MixcutAssetTag.tag_id).where(
+                            MixcutAssetTag.library_asset_id.in_(targets)
+                        )
+                    )
+                ).all()
+            )
+            for asset_id in targets:
+                for tag_id in tag_ids:
+                    if (asset_id, tag_id) not in pairs:
+                        self.session.add(MixcutAssetTag(library_asset_id=asset_id, tag_id=tag_id))
+            affected = len(targets)
+        elif action == "removeTags":
+            if targets and tag_ids:
+                await self.session.execute(
+                    delete(MixcutAssetTag).where(
+                        MixcutAssetTag.library_asset_id.in_(targets),
+                        MixcutAssetTag.tag_id.in_(list(tag_ids)),
+                    )
+                )
+            affected = len(targets)
+        elif action == "remove":
+            if targets:
+                await self.session.execute(
+                    delete(MixcutAssetTag).where(
+                        MixcutAssetTag.library_asset_id.in_(targets)
+                    )
+                )
+                await self.session.execute(
+                    delete(MixcutAsset).where(MixcutAsset.library_asset_id.in_(targets))
+                )
+            affected = len(targets)
+        else:
+            affected = 0
+        await self.session.commit()
+        return MixcutBulkOut(affected=affected)
 
     async def _require_category(self, category_id: str) -> None:
         found = await self.session.scalar(

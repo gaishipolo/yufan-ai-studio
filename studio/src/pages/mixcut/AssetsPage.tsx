@@ -1,16 +1,18 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Library, Plus, X } from 'lucide-react';
+import { Library, Plus, Settings2, X } from 'lucide-react';
 import type { LibraryAssetOut } from '@/shared/api/schema';
 import { useCan } from '@/shared/access/use-access';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
 import {
   useAddMixcutAssets,
+  useBulkMixcutAssets,
   useMixcutAssets,
   useMixcutTaxonomy,
   useRemoveMixcutAsset,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { AddToMixcutModal } from '@/features/mixcut/ui/AddToMixcutModal';
+import { TaxonomyManagerModal } from '@/features/mixcut/ui/TaxonomyManagerModal';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { formatDuration } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
@@ -26,10 +28,12 @@ import {
 } from '@/shared/ui';
 
 const PAGE_SIZE = 24;
+const INVALID_TAB = 'invalid';
 
 export default function MixcutAssetsPage() {
   const [params, setParams] = useSearchParams();
   const categoryId = params.get('category') ?? 'all';
+  const isInvalidTab = categoryId === INVALID_TAB;
   const tagIds = useMemo(
     () => (params.get('tags') ?? '').split(',').filter(Boolean),
     [params],
@@ -39,20 +43,26 @@ export default function MixcutAssetsPage() {
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
 
   const canManage = useCan('mixcut:asset:manage');
+  const canManageTaxonomy = useCan('mixcut:taxonomy:manage');
   const taxonomy = useMixcutTaxonomy();
   const list = useMixcutAssets({
-    categoryId: categoryId === 'all' ? undefined : categoryId,
+    categoryId: isInvalidTab || categoryId === 'all' ? undefined : categoryId,
     tagIds: tagIds.length ? tagIds : undefined,
     q: debouncedQ || undefined,
+    invalid: isInvalidTab ? true : false,
     page,
     pageSize: PAGE_SIZE,
   });
   const add = useAddMixcutAssets();
   const remove = useRemoveMixcutAsset();
+  const bulk = useBulkMixcutAssets();
 
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkCategory, setBulkCategory] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pending, setPending] = useState<LibraryAssetOut[]>([]);
   const [addOpen, setAddOpen] = useState(false);
+  const [taxonomyOpen, setTaxonomyOpen] = useState(false);
 
   const categories = useMemo(() => taxonomy.data?.categories ?? [], [taxonomy.data?.categories]);
   const tags = taxonomy.data?.tags ?? [];
@@ -64,11 +74,14 @@ export default function MixcutAssetsPage() {
     [categories],
   );
 
+  const resetSelection = () => setSelected(new Set());
+
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
     if (key !== 'page') next.delete('page');
+    resetSelection();
     setParams(next, { replace: true });
   };
 
@@ -79,29 +92,68 @@ export default function MixcutAssetsPage() {
     updateParam('tags', [...next].join(','));
   };
 
+  const toggleSelected = (id: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const runBulk = (action: 'setCategory' | 'remove', nextCategoryId?: string) => {
+    if (selected.size === 0) return;
+    bulk.mutate(
+      {
+        libraryAssetIds: [...selected],
+        action,
+        categoryId: nextCategoryId,
+      },
+      {
+        onSuccess: (result) => {
+          toast(`已处理 ${result.affected} 条`);
+          resetSelection();
+        },
+        onError: (error) => toast(error instanceof Error ? error.message : '操作失败'),
+      },
+    );
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
         title="剪辑素材库"
         meta={`${total} 条`}
         actions={
-          canManage ? (
-            <Button variant="primary" icon={<Plus size={14} />} onClick={() => setPickerOpen(true)}>
-              从素材库添加
-            </Button>
-          ) : null
+          <div className="flex gap-1.5">
+            {canManageTaxonomy && (
+              <Button icon={<Settings2 size={14} />} onClick={() => setTaxonomyOpen(true)}>
+                管理类别/标签
+              </Button>
+            )}
+            {canManage && (
+              <Button
+                variant="primary"
+                icon={<Plus size={14} />}
+                onClick={() => setPickerOpen(true)}
+              >
+                从素材库添加
+              </Button>
+            )}
+          </div>
         }
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs
           items={[
-            { value: 'all', label: '全部', count: total },
+            { value: 'all', label: '全部', count: isInvalidTab ? undefined : total },
             ...categories.map((category) => ({
               value: category.id,
               label: category.name,
               count: category.assetCount,
             })),
+            { value: INVALID_TAB, label: '失效' },
           ]}
           value={categoryId}
           onChange={(value) => updateParam('category', value === 'all' ? '' : value)}
@@ -125,6 +177,42 @@ export default function MixcutAssetsPage() {
               </Chip>
             </button>
           ))}
+        </div>
+      )}
+
+      {canManage && selected.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-panel border border-line bg-panel-soft px-3 py-2 text-xs">
+          <span className="font-semibold text-ink">已选 {selected.size} 条</span>
+          <select
+            value={bulkCategory}
+            onChange={(event) => setBulkCategory(event.target.value)}
+            className="h-8 rounded-md border border-line bg-panel px-2 text-xs"
+          >
+            <option value="">选类别…</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+          <Button
+            size="sm"
+            disabled={!bulkCategory || bulk.isPending}
+            onClick={() => runBulk('setCategory', bulkCategory)}
+          >
+            设类别
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={bulk.isPending}
+            onClick={() => runBulk('remove')}
+          >
+            移出剪辑库
+          </Button>
+          <Button size="sm" variant="ghost" onClick={resetSelection}>
+            取消选择
+          </Button>
         </div>
       )}
 
@@ -165,6 +253,15 @@ export default function MixcutAssetsPage() {
                   alt={asset.name}
                   className="aspect-video w-full"
                 />
+                {canManage && (
+                  <input
+                    type="checkbox"
+                    aria-label={`选择 ${asset.name}`}
+                    checked={selected.has(asset.libraryAssetId)}
+                    onChange={() => toggleSelected(asset.libraryAssetId)}
+                    className="absolute left-2 top-2 h-4 w-4 accent-primary"
+                  />
+                )}
                 {!asset.valid && (
                   <div className="absolute inset-0 flex items-center justify-center bg-ink/55 text-xs font-semibold text-white">
                     素材已失效
@@ -209,6 +306,7 @@ export default function MixcutAssetsPage() {
           onChange={(next) => {
             const paramsNext = new URLSearchParams(params);
             paramsNext.set('page', String(next));
+            resetSelection();
             setParams(paramsNext, { replace: true });
           }}
         />
@@ -254,6 +352,13 @@ export default function MixcutAssetsPage() {
             },
           );
         }}
+      />
+
+      <TaxonomyManagerModal
+        open={taxonomyOpen}
+        categories={categories}
+        tags={tags}
+        onClose={() => setTaxonomyOpen(false)}
       />
     </div>
   );

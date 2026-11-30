@@ -1123,6 +1123,19 @@ export interface MixcutAssetsIn {
   tagIds?: string[];
 }
 
+/** MixcutBulkIn */
+export interface MixcutBulkIn {
+  libraryAssetIds: string[];
+  action: "setCategory" | "addTags" | "removeTags" | "remove";
+  categoryId?: string | null;
+  tagIds?: string[];
+}
+
+/** MixcutBulkOut */
+export interface MixcutBulkOut {
+  affected: number;
+}
+
 /** MixcutCategoryOut */
 export interface MixcutCategoryOut {
   id: string;
@@ -1144,10 +1157,22 @@ export interface MixcutTagOut {
   assetCount: number;
 }
 
+/** MixcutTaxonomyNameIn */
+export interface MixcutTaxonomyNameIn {
+  name: string;
+  sortOrder?: number;
+}
+
 /** MixcutTaxonomyOut */
 export interface MixcutTaxonomyOut {
   categories?: MixcutCategoryOut[];
   tags?: MixcutTagOut[];
+}
+
+/** MixcutTaxonomyPatchIn */
+export interface MixcutTaxonomyPatchIn {
+  name?: string | null;
+  sortOrder?: number | null;
 }
 
 /** ModelChainIn */
@@ -2774,10 +2799,24 @@ export interface EndpointData {
   "GET /api/v1/mixcut/assets": Page<MixcutAssetOut>;
   /** 从素材库加入剪辑库 */
   "POST /api/v1/mixcut/assets": MixcutAssetsAddedOut;
+  /** 批量整理素材 */
+  "POST /api/v1/mixcut/assets/bulk": MixcutBulkOut;
   /** 移出剪辑库 */
   "DELETE /api/v1/mixcut/assets/{library_asset_id}": MixcutAssetRemovedOut;
   /** 改类别或标签 */
   "PATCH /api/v1/mixcut/assets/{library_asset_id}": MixcutAssetOut;
+  /** 新增类别 */
+  "POST /api/v1/mixcut/categories": MixcutCategoryOut;
+  /** 删除类别 */
+  "DELETE /api/v1/mixcut/categories/{category_id}": Record<string, boolean>;
+  /** 改类别 */
+  "PATCH /api/v1/mixcut/categories/{category_id}": MixcutCategoryOut;
+  /** 新增标签 */
+  "POST /api/v1/mixcut/tags": MixcutTagOut;
+  /** 删除标签 */
+  "DELETE /api/v1/mixcut/tags/{tag_id}": Record<string, boolean>;
+  /** 改标签 */
+  "PATCH /api/v1/mixcut/tags/{tag_id}": MixcutTagOut;
   /** 类别与标签 */
   "GET /api/v1/mixcut/taxonomy": MixcutTaxonomyOut;
   /** 运行时配置清单（密钥脱敏） */

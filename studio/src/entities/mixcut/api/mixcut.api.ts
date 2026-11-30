@@ -5,7 +5,13 @@ import type {
   MixcutAssetRemovedOut,
   MixcutAssetsAddedOut,
   MixcutAssetsIn,
+  MixcutBulkIn,
+  MixcutBulkOut,
+  MixcutCategoryOut,
+  MixcutTagOut,
+  MixcutTaxonomyNameIn,
   MixcutTaxonomyOut,
+  MixcutTaxonomyPatchIn,
   Page,
 } from '@/shared/api/schema';
 
@@ -15,6 +21,7 @@ export interface MixcutAssetListParams {
   categoryId?: string;
   tagIds?: string[];
   q?: string;
+  invalid?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -30,4 +37,15 @@ export const mixcutApi = {
     api.patch<MixcutAssetOut>(`/mixcut/assets/${libraryAssetId}`, body),
   remove: (libraryAssetId: string) =>
     api.delete<MixcutAssetRemovedOut>(`/mixcut/assets/${libraryAssetId}`),
+  bulk: (body: MixcutBulkIn) => api.post<MixcutBulkOut>('/mixcut/assets/bulk', body),
+  createCategory: (body: MixcutTaxonomyNameIn) =>
+    api.post<MixcutCategoryOut>('/mixcut/categories', body),
+  updateCategory: (id: string, body: MixcutTaxonomyPatchIn) =>
+    api.patch<MixcutCategoryOut>(`/mixcut/categories/${id}`, body),
+  deleteCategory: (id: string) =>
+    api.delete<{ removed: boolean }>(`/mixcut/categories/${id}`),
+  createTag: (body: MixcutTaxonomyNameIn) => api.post<MixcutTagOut>('/mixcut/tags', body),
+  updateTag: (id: string, body: MixcutTaxonomyPatchIn) =>
+    api.patch<MixcutTagOut>(`/mixcut/tags/${id}`, body),
+  deleteTag: (id: string) => api.delete<{ removed: boolean }>(`/mixcut/tags/${id}`),
 };
