@@ -44,6 +44,7 @@ from modules.mixcut.schema import (
     MixcutEstimateOut,
     MixcutOrderIn,
     MixcutOrderOut,
+    MixcutOrderPatchIn,
     MixcutReviewBatchOut,
     MixcutReviewerOut,
     MixcutReviewIn,
@@ -119,6 +120,26 @@ async def get_order(
     actor: MixcutOrderReadDep,
 ) -> ApiResponse[MixcutOrderOut]:
     return ApiResponse.ok(await service.get(actor, order_id))
+
+
+@router.patch("/orders/{order_id}", summary="编辑草稿")
+async def update_draft(
+    order_id: str,
+    payload: MixcutOrderPatchIn,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderUpdateDep,
+) -> ApiResponse[MixcutOrderOut]:
+    return ApiResponse.ok(
+        await service.update_draft(
+            actor,
+            order_id,
+            title=payload.title,
+            config=payload.config,
+            cut_count=payload.cut_count,
+            scope_asset_ids=payload.scope_asset_ids,
+            reviewer_id=payload.reviewer_id,
+        )
+    )
 
 
 @router.post("/orders/{order_id}/submit", summary="提交工单开始渲染")

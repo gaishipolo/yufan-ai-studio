@@ -195,6 +195,94 @@ class MixcutOrderService:
         self._require_access(order, actor)
         return (await self._to_outs([order]))[0]
 
+    async def update_draft(
+        self,
+        actor: CurrentUser,
+        order_id: str,
+        *,
+        title: str | None,
+        config: MixcutFrameworkConfig | None,
+        cut_count: int | None,
+        scope_asset_ids: Sequence[str] | None,
+        reviewer_id: str | None,
+    ) -> MixcutOrderOut:
+        order = await self.session.get(MixcutOrder, order_id)
+        if order is None:
+            raise MixcutOrderNotFound()
+        if order.owner_id != actor.id:
+            raise MixcutOrderForbidden()
+        if order.status != "draft":
+            raise MixcutOrderState(details={"reason": "只有草稿可以编辑"})
+
+        resolved = (
+            config if config is not None else MixcutFrameworkConfig.model_validate(order.config)
+        )
+        next_count = cut_count or order.cut_count
+        if scope_asset_ids is None:
+            scope_ids = [str(item) for item in (order.scope or {}).get("assetIds", [])]
+        else:
+            scope_ids = list(dict.fromkeys(scope_asset_ids))
+        candidates = await self._candidates(scope_ids)
+        by_segment = self._segment_candidates(resolved, candidates)
+        seed = uuid.uuid4().hex[:12]
+        generated, shortage = self._generate(resolved, by_segment, next_count, seed)
+        if len(generated) < next_count:
+            raise MixcutInsufficientAssets(
+                details={
+                    "maxCuts": len(generated),
+                    "shortages": (
+                        [
+                            {
+                                "segmentKey": shortage.segment_key,
+                                "available": shortage.available,
+                            }
+                        ]
+                        if shortage
+                        else []
+                    ),
+                }
+            )
+
+        from sqlalchemy import delete
+
+        await self.session.execute(
+            delete(MixcutCutAsset).where(
+                MixcutCutAsset.cut_id.in_(
+                    select(MixcutCut.id).where(MixcutCut.order_id == order.id)
+                )
+            )
+        )
+        await self.session.execute(delete(MixcutCut).where(MixcutCut.order_id == order.id))
+        if title is not None:
+            order.title = title.strip() or order.title
+        if reviewer_id is not None:
+            order.reviewer_id = reviewer_id or order.reviewer_id
+        order.config = resolved.model_dump(by_alias=False)
+        order.scope = {"mode": "ids", "assetIds": scope_ids} if scope_ids else {"mode": "all"}
+        order.cut_count = next_count
+        order.seed = seed
+        order.error = ""
+        for index, picks in enumerate(generated):
+            cut = MixcutCut(
+                order_id=order.id,
+                index=index,
+                status="queued",
+                seed=f"{seed}:{index}",
+                picks=picks,
+            )
+            self.session.add(cut)
+            await self.session.flush()
+            for pick in picks:
+                self.session.add(
+                    MixcutCutAsset(
+                        cut_id=cut.id,
+                        segment_key=str(pick["segmentKey"]),
+                        asset_id=str(pick["assetId"]),
+                    )
+                )
+        await self.session.commit()
+        return await self.get(actor, order.id)
+
     async def submit(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:
         order = await self.session.get(MixcutOrder, order_id)
         if order is None:
@@ -360,6 +448,8 @@ class MixcutOrderService:
                 framework_id=order.framework_id,
                 status=order.status,
                 cut_count=order.cut_count,
+                config=MixcutFrameworkConfig.model_validate(order.config),
+                scope_asset_ids=[str(item) for item in (order.scope or {}).get("assetIds", [])],
                 cuts=[
                     MixcutCutOut(
                         id=cut.id,
@@ -418,6 +508,7 @@ class MixcutOrderService:
         else:
             raise MixcutReviewInvalid()
 
+        await self.session.flush()
         await self._finish_if_done(order)
         await self.session.commit()
         return await self.get(actor, order.id)
@@ -584,6 +675,7 @@ class MixcutOrderService:
                 if render.temp_key
                 else None
             ),
+            library_asset_id=render.library_asset_id,
             error=render.error,
         )
 

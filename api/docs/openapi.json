@@ -193,6 +193,61 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "编辑草稿",
+        "operationId": "update_draft_api_v1_mixcut_orders__order_id__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutOrderPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutOrderOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/mixcut/orders/{order_id}/submit": {
@@ -17678,6 +17733,16 @@
             "type": "integer",
             "title": "Cutcount"
           },
+          "config": {
+            "$ref": "#/components/schemas/MixcutFrameworkConfig"
+          },
+          "scopeAssetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopeassetids"
+          },
           "cuts": {
             "items": {
               "$ref": "#/components/schemas/MixcutCutOut"
@@ -17700,9 +17765,76 @@
           "frameworkId",
           "status",
           "cutCount",
+          "config",
           "createdAt"
         ],
         "title": "MixcutOrderOut"
+      },
+      "MixcutOrderPatchIn": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutFrameworkConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cutCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutcount"
+          },
+          "scopeAssetIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scopeassetids"
+          },
+          "reviewerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewerid"
+          }
+        },
+        "type": "object",
+        "title": "MixcutOrderPatchIn"
       },
       "MixcutPickOut": {
         "properties": {
@@ -17794,6 +17926,11 @@
               }
             ],
             "title": "Videourl"
+          },
+          "libraryAssetId": {
+            "type": "string",
+            "title": "Libraryassetid",
+            "default": ""
           },
           "error": {
             "type": "string",

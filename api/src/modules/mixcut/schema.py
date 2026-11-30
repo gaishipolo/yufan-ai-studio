@@ -135,6 +135,7 @@ class MixcutRenderOut(CamelModel):
     status: str
     progress: int
     video_url: str | None = None
+    library_asset_id: str = ""
     error: str = ""
 
 
@@ -154,6 +155,8 @@ class MixcutOrderOut(CamelModel):
     framework_id: str
     status: str
     cut_count: int
+    config: MixcutFrameworkConfig
+    scope_asset_ids: list[str] = Field(default_factory=list)
     cuts: list[MixcutCutOut] = Field(default_factory=list)
     created_at: UtcDateTime
 
@@ -177,3 +180,11 @@ class MixcutReviewBatchOut(CamelModel):
 class MixcutReviewerOut(CamelModel):
     id: str
     name: str
+
+
+class MixcutOrderPatchIn(CamelModel):
+    title: str | None = Field(default=None, max_length=120)
+    config: MixcutFrameworkConfig | None = None
+    cut_count: int | None = Field(default=None, ge=1, le=50)
+    scope_asset_ids: list[str] | None = None
+    reviewer_id: str | None = None

@@ -1,13 +1,16 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ListChecks } from 'lucide-react';
-import type { MixcutRenderOut } from '@/shared/api/schema';
+import type { MixcutOrderOut, MixcutRenderOut } from '@/shared/api/schema';
 import {
   useMixcutOrders,
   useCancelMixcutOrder,
+  useMixcutTaxonomy,
   useMixcutRenderVideo,
   useRetryMixcutCut,
   useSubmitMixcutOrder,
 } from '@/entities/mixcut/api/mixcut.queries';
+import { EditDraftModal } from '@/features/mixcut/ui/EditDraftModal';
 import { toast } from '@/shared/lib/toast';
 import { Button, Chip, EmptyState, PageHeader } from '@/shared/ui';
 
@@ -40,6 +43,8 @@ export default function MixcutTaskCenterPage() {
   const submit = useSubmitMixcutOrder();
   const retry = useRetryMixcutCut();
   const cancel = useCancelMixcutOrder();
+  const taxonomy = useMixcutTaxonomy();
+  const [editing, setEditing] = useState<MixcutOrderOut | null>(null);
   const navigate = useNavigate();
   const items = orders.data ?? [];
 
@@ -76,6 +81,11 @@ export default function MixcutTaskCenterPage() {
                   <Chip tone={order.status === 'failed' ? 'danger' : 'primary'}>
                     {STATUS_LABEL[order.status] ?? order.status}
                   </Chip>
+                  {order.status === 'draft' && (
+                    <Button size="sm" onClick={() => setEditing(order)}>
+                      编辑
+                    </Button>
+                  )}
                   {order.status === 'draft' && (
                     <Button
                       size="sm"
@@ -178,6 +188,14 @@ export default function MixcutTaskCenterPage() {
           ))}
         </div>
       )}
+
+      <EditDraftModal
+        open={!!editing}
+        order={editing}
+        categories={taxonomy.data?.categories ?? []}
+        tags={taxonomy.data?.tags ?? []}
+        onClose={() => setEditing(null)}
+      />
     </div>
   );
 }

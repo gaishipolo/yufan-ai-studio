@@ -9,6 +9,7 @@ import type {
   MixcutFrameworkPatchIn,
   MixcutEstimateIn,
   MixcutOrderIn,
+  MixcutOrderPatchIn,
   MixcutReviewIn,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyPatchIn,
@@ -268,5 +269,17 @@ export function useMixcutReviewers() {
     queryKey: [...mixcutKeys.all, 'reviewers'],
     queryFn: mixcutApi.listReviewers,
     staleTime: 60_000,
+  });
+}
+
+
+export function useUpdateMixcutDraft() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: MixcutOrderPatchIn }) =>
+      mixcutApi.updateOrder(id, body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+    },
   });
 }

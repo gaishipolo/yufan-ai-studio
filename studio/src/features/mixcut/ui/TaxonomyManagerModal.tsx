@@ -18,11 +18,12 @@ function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请重试';
 }
 
-function TaxonomySection<T extends { id: string; name: string; assetCount: number }>({
+function TaxonomySection<T extends { id: string; name: string; assetCount: number; sortOrder: number }>({
   title,
   items,
   onCreate,
   onRename,
+  onSort,
   onDelete,
   busy,
 }: {
@@ -30,6 +31,7 @@ function TaxonomySection<T extends { id: string; name: string; assetCount: numbe
   items: T[];
   onCreate: (name: string) => void;
   onRename: (id: string, name: string) => void;
+  onSort: (id: string, sortOrder: number) => void;
   onDelete: (id: string) => void;
   busy: boolean;
 }) {
@@ -88,6 +90,13 @@ function TaxonomySection<T extends { id: string; name: string; assetCount: numbe
               <>
                 <span className="min-w-0 flex-1 truncate text-xs text-ink">{item.name}</span>
                 <span className="text-meta tabular-nums text-ink-mute">{item.assetCount}</span>
+                <input
+                  type="number"
+                  aria-label={`${item.name} 排序`}
+                  value={item.sortOrder}
+                  onChange={(event) => onSort(item.id, Number(event.target.value) || 0)}
+                  className="h-7 w-14 rounded-md border border-line bg-panel px-1 text-center text-meta"
+                />
                 <Button size="sm" onClick={() => setEditing({ id: item.id, name: item.name })}>
                   改名
                 </Button>
@@ -145,6 +154,9 @@ export function TaxonomyManagerModal({
               { onError: fail, onSuccess: () => toast('类别已改名') },
             )
           }
+          onSort={(id, sortOrder) =>
+            categoryMutations.update.mutate({ id, body: { sortOrder } }, { onError: fail })
+          }
           onDelete={(id) =>
             categoryMutations.remove.mutate(id, {
               onError: fail,
@@ -167,6 +179,9 @@ export function TaxonomyManagerModal({
               { id, body: { name } },
               { onError: fail, onSuccess: () => toast('标签已改名') },
             )
+          }
+          onSort={(id, sortOrder) =>
+            tagMutations.update.mutate({ id, body: { sortOrder } }, { onError: fail })
           }
           onDelete={(id) =>
             tagMutations.remove.mutate(id, {
