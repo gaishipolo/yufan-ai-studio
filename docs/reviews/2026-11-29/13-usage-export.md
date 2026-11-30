@@ -81,7 +81,7 @@
 - 触发与后果：`export_max_rows=100_000`、`export_max_bytes=64MiB`（`core/config.py:398-402`）。峰值内存 ≈ rows（10 列 × 10 万，含 `error_message`/`title` 长文本）+ 最多 64MiB 的 `BytesIO` + 编码中间量。同时跑 3 个导出即可吃掉数百 MB；worker 与其它模块共享进程，OOM 时被带走的不是导出而是整批 job。`test_render_csv_keeps_peak_memory_close_to_the_output_size`（`test_export.py:141`）只测了 `render_csv` 内部不再多一份 str 副本，没测 `rows` 这一侧。
 - 最小修复属主：`modules/export`——把 `render_csv` 改成写入临时文件（或 `put_file`），数据源提供 `fetch_iter`（分页/游标）逐块渲染；字节上限在写入过程中累计。
 - 验证：以 10 万行造数据，`tracemalloc` 峰值应随 `chunk` 而非总行数增长；断言最终 CSV 行数与 `row_count` 一致。
-- **状态（2026-11-29）**：部分修复。CSV 直接流式写临时文件并 `storage.put_file`，应用内不再留整份 bytes；`rows` 仍是列表（数据源协议未改成游标/生成器）。
+- **状态（2026-11-30）**：**定稿接受**。CSV 已流式写临时文件并 `put_file`，去掉整份 bytes 副本；`rows` 保留列表（`export_max_rows` 默认 10 万是硬上限，内存可预期）。把数据源协议改成游标属另一轮架构改造。
 
 ### M6 100k 行上限是静默截断：用户拿到"看起来完整"的半个文件
 

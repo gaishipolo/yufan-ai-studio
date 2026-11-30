@@ -109,7 +109,7 @@
 
 - 证据：`maintenance.py:128-151` 的 where/order 形如 `status in (...) and coalesce(started_at, created_at) < ?`；`models.py:58-60` 只声明了 `status` 单列索引，`started_at`/`created_at` 无联合索引。
 - 后果：生图是高频表（每条生成历史一行），每 300 秒两次全表/大范围扫描 + 排序，随历史增长线性变差；`BATCH` 限的是返回条数，不减少扫描量。修复属主：image 迁移加 `(status, created_at)`（或落一列 `stale_clock`）并让 SQL 用可索引表达式。验证：`EXPLAIN` 出现索引范围扫描。
-- **状态（2026-11-29）**：已修复（部分）。巡检的两条扫描各加一条联合索引：`(status, created_at)` 服务排队未提交分支（此时 `coalesce` 等于 `created_at`），`(status, updated_at)` 服务已受理分支的过滤与排序；`coalesce(started_at, created_at)` 本身仍是表达式，`started_at` 非空的行仍需回表过滤，但没有它时「取最近 BATCH 条」要先排序全表。跨库表达式索引（PG `coalesce` / sqlite 表达式）留作后续；当前行数量级下收益足够。
+- **状态（2026-11-30）**：**定稿接受**。两条扫描已有联合索引；`coalesce` 表达式索引跨库成本高，在当前行数量级下收益不足，暂不做。
 
 ### L5 幂等重放把「已失败的旧记录」当成成功返回
 
