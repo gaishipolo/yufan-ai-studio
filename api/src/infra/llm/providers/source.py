@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,6 +48,8 @@ _DEFAULT_TIMEOUT_SEC = 120.0
 
 #: 一个供应商最多挂多少模型。页面写入与运行时加载共用这个上限。
 MAX_MODELS = 100
+#: 降级链最多多少个模型。太长的链意味着一次业务调用可能打穿多家供应商。
+MAX_CHAIN = 20
 
 
 def normalize_provider_name(raw: str) -> str:
@@ -260,9 +263,66 @@ def credentials_of(name: str) -> tuple[str, str]:
     return config.base_url, config.api_key
 
 
+def parse_model_chain(raw: str) -> tuple[str, ...]:
+    """解析模型优先链（JSON 数组，第一项为默认模型）。
+
+    链项是**平台模型 id**（`primary/qwen-plus` / `minimax/flash`），不是上游名。
+    `llm/default` 不能出现在链里——它表示整条链本身，放进去会自我递归；
+    旧 `llm/*` 前缀也已停用。
+    """
+    text = raw.strip()
+    if not text:
+        return ()
+    try:
+        parsed = json.loads(text)
+    except ValueError as exc:
+        raise ValueError("LLM_MODEL_CHAIN 不是合法 JSON") from exc
+    if not isinstance(parsed, list):
+        raise ValueError("LLM_MODEL_CHAIN 必须是 JSON 数组")
+    return normalize_model_chain(parsed)
+
+
+def encode_model_chain(chain: Sequence[str]) -> str:
+    """模型链落盘形状：JSON 数组。读写两侧共用这一种编码。"""
+    return json.dumps(list(chain), ensure_ascii=False, separators=(",", ":"))
+
+
+def normalize_model_chain(
+    items: object, *, label: str = "LLM_MODEL_CHAIN"
+) -> tuple[str, ...]:
+    """模型链的**唯一**语法校验：禁 `llm/default`、禁 `llm/*`、查重、≤`MAX_CHAIN`。
+
+    保存（store）、运行时解析、迁移三处以前各写一份，上限与非法项口径会漂移；
+    现在都调这里。`label` 只影响报错文案，不改变规则。
+    """
+    if not isinstance(items, (list, tuple)):
+        raise ValueError(f"{label} 必须是数组")
+    chain: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"{label} 只能放非空字符串")
+        model_id = item.strip()
+        if model_id == "llm/default":
+            raise ValueError(f"{label} 不能包含 llm/default")
+        if model_id.startswith("llm/"):
+            raise ValueError(f"{label} 里的旧 llm/* 模型 id 已停用：{model_id}")
+        if model_id in seen:
+            raise ValueError(f"{label} 里模型重复：{model_id}")
+        seen.add(model_id)
+        chain.append(model_id)
+    if len(chain) > MAX_CHAIN:
+        raise ValueError(f"{label} 最多 {MAX_CHAIN} 个模型")
+    return tuple(chain)
+
+
 __all__ = [
     "LINE_RE",
+    "MAX_CHAIN",
     "MAX_MODELS",
+    "normalize_model_chain",
+    "encode_model_chain",
+    "parse_model_chain",
     "ProviderConfig",
     "all_keys_of",
     "credentials_of",
@@ -279,3 +339,5 @@ __all__ = [
     "read_file_values",
     "read_lines",
 ]
+
+

@@ -244,6 +244,9 @@
    且被 modules 依赖，是合适落点：把 `parse_model_chain`/`encode_chain`/`normalize_chain`/`MAX_CHAIN` 搬进 `source.py`，
    `openai_compatible` 改 re-export（`store.py:40-43` 的 import 面不变），`migration.py` 第五份逻辑删除；
    `_parse_models`/`_normalize_models`/`_validate_value`/`_mask`/`_fingerprint` 上移或转公开，router/migration 不再 import 私有名。
+   **状态（2026-11-30）**：链语法与编码已下沉 `source.py`（adapter 只 re-export）；store / 迁移共用同一语法；
+   `/models` 改走 `OpenAICompatibleClient.list_models()`；`test_llm_config_chain_owner.py` 守住「adapter 不许再定义链语法」。
+   私有名（`_validate_value` 等）清理仍待后续。
 5. 相邻同类：`_mask`/`_fingerprint` 在 `model_driver/runtime_config.py:305-317` 另有一份近乎逐字相同的实现
    （常量各自定义），可与 B4 合并处理。B1/B2/B3/F1–F4 不在本单元范围，未复核。
 

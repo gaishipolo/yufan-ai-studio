@@ -177,6 +177,29 @@ class OpenAICompatibleClient:
             )
         return self.settings.chat_completions_url()
 
+    async def list_models(self, *, timeout_sec: float = 20.0) -> list[str]:
+        """拉取供应商 `/models`。
+
+        配置页不直接拼 httpx：网关/密钥、超时与 transport 注入都由 adapter 统一，
+        与 `/test` 的连通性检查同一层错误分类。
+        """
+        base_url = self.settings.base_url.strip()
+        if not base_url:
+            raise _provider_scoped(
+                BadRequest("LLM 未配置：请设置 LLM_BASE_URL（OpenAI 兼容端点）")
+            )
+        key = self.settings.bearer_token()
+        if not key:
+            raise _provider_scoped(
+                BadRequest(f"LLM 未配置：请设置 {self.api_key_env}")
+            )
+        return await fetch_upstream_models(
+            base_url,
+            key,
+            timeout_sec=timeout_sec,
+            transport=self.transport,
+        )
+
     def _wire_message(self, message: LlmMessage) -> dict[str, Any]:
         """LlmMessage → OpenAI message。有值才发，不塞空串给上游。"""
         wire: dict[str, Any] = {"role": message.role, "content": message.content}

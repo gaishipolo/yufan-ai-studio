@@ -33,20 +33,19 @@ from dataclasses import dataclass
 from infra.atomic_file import atomic_write_text
 from infra.env_lock import env_write_lock
 from infra.llm.providers import source as provider_source
-from infra.llm.providers.openai_compatible import (
-    MAX_CHAIN,
-    get_llm_settings,
-    normalize_model_chain,
-    parse_model_chain,
-)
+from infra.llm.providers.openai_compatible import get_llm_settings
 from infra.llm.providers.source import (
+    MAX_CHAIN,
     MAX_MODELS,
     all_keys_of,
     discover_provider_names,
     effective,
+    encode_model_chain,
     keys_of,
+    normalize_model_chain,
     normalize_model_id,
     normalize_provider_name,
+    parse_model_chain,
     parse_model_entries,
     provider_keys,
     provider_of,
@@ -195,8 +194,6 @@ def _safe_read_chain() -> tuple[str, ...]:
         return ()
 
 
-def _encode_chain(chain: Sequence[str]) -> str:
-    return json.dumps(list(chain), ensure_ascii=False, separators=(",", ":"))
 
 
 def _encode_models(models: Sequence[ModelMapping]) -> str:
@@ -268,7 +265,7 @@ def _prune_chain(changes: dict[str, str], name: str, models: Sequence[ModelMappi
             kept.append(model_id)
     remaining = tuple(kept)
     if remaining != chain:
-        changes[MODEL_CHAIN_KEY] = _encode_chain(remaining)
+        changes[MODEL_CHAIN_KEY] = encode_model_chain(remaining)
 
 
 def save_provider(
@@ -365,7 +362,7 @@ def save_model_chain(models: Sequence[str]) -> tuple[str, ...]:
         if unknown:
             raise ValueError("这些模型不在任何供应商的模型映射里：" + "、".join(unknown))
         lines = read_lines()
-        changes = {MODEL_CHAIN_KEY: _validate_value("模型优先链", _encode_chain(chain))}
+        changes = {MODEL_CHAIN_KEY: _validate_value("模型优先链", encode_model_chain(chain))}
         _atomic_write(_replace_lines(lines, changes))
         from infra.env_settings import clear_cache
 

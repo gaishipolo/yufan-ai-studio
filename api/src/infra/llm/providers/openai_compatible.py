@@ -12,7 +12,6 @@ V1 只做这一家；将来真要并存第二家，另建一个 `providers/<name
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -20,8 +19,11 @@ from core.exceptions import BadRequest
 from infra.driver_config import DriverSettings, driver_config
 from infra.env_settings import vendor_settings
 from infra.llm.providers.source import (
+    MAX_CHAIN,
     ProviderConfig,
+    normalize_model_chain,
     normalize_model_id,
+    parse_model_chain,
     parse_model_entries,
     provider_config,
 )
@@ -87,58 +89,6 @@ get_llm_settings = vendor_settings(LLMSettings, env_prefix="LLM")
 
 #: 平台 id → 上游 model 名。保留给将来的代码内映射；页面配置优先。
 MODELS: dict[str, str] = {}
-
-#: 降级链最多多少个模型。太长的链意味着一次业务调用可能打穿多家供应商。
-MAX_CHAIN = 20
-
-
-def parse_model_chain(raw: str) -> tuple[str, ...]:
-    """解析模型优先链（JSON 数组，第一项为默认模型）。
-
-    链项是**平台模型 id**（`primary/qwen-plus` / `minimax/flash`），不是上游名。
-    `llm/default` 不能出现在链里——它表示整条链本身，放进去会自我递归；
-    旧 `llm/*` 前缀也已停用。
-    """
-    text = raw.strip()
-    if not text:
-        return ()
-    try:
-        parsed = json.loads(text)
-    except ValueError as exc:
-        raise ValueError("LLM_MODEL_CHAIN 不是合法 JSON") from exc
-    if not isinstance(parsed, list):
-        raise ValueError("LLM_MODEL_CHAIN 必须是 JSON 数组")
-    return normalize_model_chain(parsed)
-
-
-def normalize_model_chain(
-    items: object, *, label: str = "LLM_MODEL_CHAIN"
-) -> tuple[str, ...]:
-    """模型链的**唯一**语法校验：禁 `llm/default`、禁 `llm/*`、查重、≤`MAX_CHAIN`。
-
-    保存（store）、运行时解析、迁移三处以前各写一份，上限与非法项口径会漂移；
-    现在都调这里。`label` 只影响报错文案，不改变规则。
-    """
-    if not isinstance(items, (list, tuple)):
-        raise ValueError(f"{label} 必须是数组")
-    chain: list[str] = []
-    seen: set[str] = set()
-    for item in items:
-        if not isinstance(item, str) or not item.strip():
-            raise ValueError(f"{label} 只能放非空字符串")
-        model_id = item.strip()
-        if model_id == "llm/default":
-            raise ValueError(f"{label} 不能包含 llm/default")
-        if model_id.startswith("llm/"):
-            raise ValueError(f"{label} 里的旧 llm/* 模型 id 已停用：{model_id}")
-        if model_id in seen:
-            raise ValueError(f"{label} 里模型重复：{model_id}")
-        seen.add(model_id)
-        chain.append(model_id)
-    if len(chain) > MAX_CHAIN:
-        raise ValueError(f"{label} 最多 {MAX_CHAIN} 个模型")
-    return tuple(chain)
-
 
 @dataclass(frozen=True, slots=True)
 class ProviderRuntime:

@@ -20,7 +20,6 @@ from core.context import CurrentUser
 from core.exceptions import AppError, BadRequest
 from core.response import ApiResponse
 from infra.llm import LlmMessage, LlmRequest, OpenAICompatibleClient
-from infra.llm.client import fetch_upstream_models
 from infra.llm.providers.openai_compatible import LLMSettings
 from infra.llm.providers.source import normalize_provider_name, provider_config
 from modules.llm_config.migration import rename_provider, sync_random_settings_after_rename
@@ -277,7 +276,9 @@ async def fetch_models(
     )
     ids = [
         UpstreamModelOut(id=model_id)
-        for model_id in await fetch_upstream_models(base_url, api_key)
+        for model_id in await OpenAICompatibleClient(
+            LLMSettings(base_url=base_url, api_key=api_key)
+        ).list_models()
     ]
     await audit(
         "llm_config.models.fetch",

@@ -23,14 +23,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.random_rewrite import RANDOM_REWRITE_META_KEY, renamed_model_reference
 from db.app_meta import get_json, set_json
 from infra.env_lock import env_write_lock
-from infra.llm.providers.openai_compatible import (
-    normalize_model_chain,
-    provider_config,
-)
 from infra.llm.providers.source import (
     all_keys_of,
+    encode_model_chain,
+    normalize_model_chain,
     normalize_provider_name,
     parse_model_entries,
+    provider_config,
     read_file_values,
     read_lines,
 )
@@ -40,7 +39,6 @@ from modules.llm_config.store import (
     ModelMapping,
     ProviderOut,
     _atomic_write,
-    _encode_chain,
     _encode_models,
     _fingerprint,
     _mask,
@@ -178,7 +176,7 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
         if suffix == "MODELS":
             value = _encode_models(new_models)
         changes[f"{new_prefix}{suffix}"] = value
-    changes[MODEL_CHAIN_KEY] = _encode_chain(chain)
+    changes[MODEL_CHAIN_KEY] = encode_model_chain(chain)
     overridden = _env_owned(tuple(changes))
     if overridden:
         raise ValueError("这些项由进程环境变量提供，不能改名：" + "、".join(sorted(overridden)))
@@ -316,7 +314,7 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
     changes: dict[str, str] = {
         f"{new_prefix}BASE_URL": base_url,
         f"{new_prefix}MODELS": _encode_models(tuple(new_models)),
-        MODEL_CHAIN_KEY: _encode_chain(chain),
+        MODEL_CHAIN_KEY: encode_model_chain(chain),
     }
     if api_key.strip():
         changes[f"{new_prefix}API_KEY"] = _validate_value("密钥", api_key)
