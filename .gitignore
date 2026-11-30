@@ -68,3 +68,5 @@ Thumbs.db
 .codebuddy/
 # .mavis/：画布等工具的本地资产缓存，不属于工程内容
 .mavis/
+# .scratch/：本地 issue tracker 与临时草稿（工单、实验记录），不进仓库
+/.scratch/
