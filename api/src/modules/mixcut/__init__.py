@@ -7,6 +7,7 @@ from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec
 from modules.mixcut.router import router
+from modules.mixcut.service import bootstrap, seed_defaults
 
 module = ModuleSpec(
     name="mixcut",
@@ -26,7 +27,21 @@ module = ModuleSpec(
                 "page:mixcut-review",
             ),
         ),
+        PermissionSpec(
+            "mixcut:asset:read",
+            "查看剪辑素材库",
+            group="混剪",
+            pages=("page:mixcut-assets", "page:mixcut-create"),
+        ),
+        PermissionSpec(
+            "mixcut:asset:manage",
+            "管理剪辑素材（加入 / 移出 / 改类别标签）",
+            group="混剪",
+            pages=("page:mixcut-assets",),
+        ),
     ),
+    bootstrap=bootstrap,
+    seed=seed_defaults,
     pages=(
         PageSpec(
             code="page:mixcut-assets",

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **166** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **171** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -117,6 +117,8 @@ Authorization: Bearer <accessToken>
 
 | 权限码 | 名称 | 说明 |
 |---|---|---|
+| `mixcut:asset:manage` | 管理剪辑素材（加入 / 移出 / 改类别标签） |  |
+| `mixcut:asset:read` | 查看剪辑素材库 |  |
 | `mixcut:read` | 查看混剪 |  |
 
 **系统**
@@ -220,6 +222,9 @@ Authorization: Bearer <accessToken>
 | `40086` | 400 | library | `DownloadEmpty` | 选中的条目都不在可下载范围内 |
 | `40088` | 400 | library | `AssetNotEditable` | 回收站里的素材不能修改，请先恢复 |
 | `40089` | 400 | library | `LibraryTextInvalid` | 文本资产只支持 UTF-8 纯文本（.txt / .md），且不能为空 |
+| `40093` | 400 | mixcut | `MixcutCategoryNotFound` | 素材类别不存在，请刷新后重试 |
+| `40094` | 400 | mixcut | `MixcutTagNotFound` | 素材标签不存在，请刷新后重试 |
+| `40095` | 400 | mixcut | `MixcutAssetUnreadable` | 有素材已经不可读，请刷新素材库后重新选择 |
 | `40100` | 401 | 框架 | `Unauthorized` | 请先登录 |
 | `40121` | 401 | identity | `CredentialInvalid` | 用户名或密码错误 |
 | `40122` | 401 | identity | `RefreshTokenInvalid` | 刷新令牌已失效，请重新登录 |
@@ -236,6 +241,7 @@ Authorization: Bearer <accessToken>
 | `40422` | 404 | identity | `RoleNotFound` | 角色不存在 |
 | `40423` | 404 | identity | `SessionNotFound` | 会话不存在或已失效 |
 | `40424` | 404 | identity | `GroupNotFound` | 小组不存在 |
+| `40493` | 404 | mixcut | `MixcutAssetNotFound` | 剪辑素材不存在 |
 | `40900` | 409 | 框架 | `Conflict` | 资源冲突 |
 | `40902` | 409 | 框架 | `InvalidState` | 当前状态不允许该操作 |
 | `40921` | 409 | identity | `UsernameTaken` | 用户名已被占用 |
@@ -280,7 +286,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 1 | 见下方 `4.8` |
+| 混剪 | 6 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1610,11 +1616,16 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（1 个）
+### 4.8 混剪（6 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | `GET` | `/api/v1/mixcut` | 混剪工作台状态 | 🔒 |
+| `GET` | `/api/v1/mixcut/assets` | 剪辑素材列表 | 🔒 |
+| `POST` | `/api/v1/mixcut/assets` | 从素材库加入剪辑库 | 🔒 |
+| `PATCH` | `/api/v1/mixcut/assets/{library_asset_id}` | 改类别或标签 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/assets/{library_asset_id}` | 移出剪辑库 | 🔒 |
+| `GET` | `/api/v1/mixcut/taxonomy` | 类别与标签 | 🔒 |
 
 #### `GET /api/v1/mixcut`
 
@@ -1625,6 +1636,104 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `ready` | `boolean` | 是 |  |
+
+#### `GET /api/v1/mixcut/assets`
+
+**剪辑素材列表**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `categoryId` | query | `string | null` | 否 |  |
+| `tagIds` | query | `string[] | null` | 否 |  |
+| `q` | query | `string | null` | 否 |  |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<MixcutAssetOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutAssetOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
+
+#### `POST /api/v1/mixcut/assets`
+
+**从素材库加入剪辑库**
+
+**请求体** `MixcutAssetsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<MixcutAssetsAddedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `added` | `number` | 是 |  |
+| `skipped` | `number` | 是 |  |
+
+#### `PATCH /api/v1/mixcut/assets/{library_asset_id}`
+
+**改类别或标签**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `library_asset_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutAssetPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[] \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutAssetOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `kind` | `string` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `width` | `number \| null` | 否 |  |
+| `height` | `number \| null` | 否 |  |
+| `hasAudio` | `boolean` | 否 |  |
+| `coverUrl` | `string \| null` | 否 |  |
+| `streamUrl` | `string \| null` | 否 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `valid` | `boolean` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+
+#### `DELETE /api/v1/mixcut/assets/{library_asset_id}`
+
+**移出剪辑库**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `library_asset_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutAssetRemovedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
+
+#### `GET /api/v1/mixcut/taxonomy`
+
+**类别与标签**
+
+**响应** `ApiResponse<MixcutTaxonomyOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `categories` | `MixcutCategoryOut[]` | 否 |  |
+| `tags` | `MixcutTagOut[]` | 否 |  |
 
 ### 4.9 导出（6 个）
 
@@ -5496,11 +5605,82 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 | `permissions` | `string[]` | 否 | 展开后的权限码；含 `*` 表示超级管理员 |
 
+### `MixcutAssetOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `kind` | `string` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `width` | `number \| null` | 否 |  |
+| `height` | `number \| null` | 否 |  |
+| `hasAudio` | `boolean` | 否 |  |
+| `coverUrl` | `string \| null` | 否 |  |
+| `streamUrl` | `string \| null` | 否 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `valid` | `boolean` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `MixcutAssetPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[] \| null` | 否 |  |
+
+### `MixcutAssetRemovedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
+
+### `MixcutAssetsAddedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `added` | `number` | 是 |  |
+| `skipped` | `number` | 是 |  |
+
+### `MixcutAssetsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+
+### `MixcutCategoryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+
 ### `MixcutStatusOut`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `ready` | `boolean` | 是 |  |
+
+### `MixcutTagOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+
+### `MixcutTaxonomyOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `categories` | `MixcutCategoryOut[]` | 否 |  |
+| `tags` | `MixcutTagOut[]` | 否 |  |
 
 ### `ModelChainIn`
 

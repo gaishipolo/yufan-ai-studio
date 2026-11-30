@@ -1082,9 +1082,72 @@ export interface MeOut {
   permissions?: string[];
 }
 
+/** MixcutAssetOut */
+export interface MixcutAssetOut {
+  libraryAssetId: string;
+  name: string;
+  kind: string;
+  durationSec?: number | null;
+  width?: number | null;
+  height?: number | null;
+  hasAudio?: boolean;
+  coverUrl?: string | null;
+  streamUrl?: string | null;
+  categoryId: string;
+  tagIds?: string[];
+  valid: boolean;
+  createdAt: string;
+}
+
+/** MixcutAssetPatchIn */
+export interface MixcutAssetPatchIn {
+  categoryId?: string | null;
+  tagIds?: string[] | null;
+}
+
+/** MixcutAssetRemovedOut */
+export interface MixcutAssetRemovedOut {
+  removed: boolean;
+}
+
+/** MixcutAssetsAddedOut */
+export interface MixcutAssetsAddedOut {
+  added: number;
+  skipped: number;
+}
+
+/** MixcutAssetsIn */
+export interface MixcutAssetsIn {
+  libraryAssetIds: string[];
+  categoryId: string;
+  tagIds?: string[];
+}
+
+/** MixcutCategoryOut */
+export interface MixcutCategoryOut {
+  id: string;
+  name: string;
+  sortOrder: number;
+  assetCount: number;
+}
+
 /** MixcutStatusOut */
 export interface MixcutStatusOut {
   ready: boolean;
+}
+
+/** MixcutTagOut */
+export interface MixcutTagOut {
+  id: string;
+  name: string;
+  sortOrder: number;
+  assetCount: number;
+}
+
+/** MixcutTaxonomyOut */
+export interface MixcutTaxonomyOut {
+  categories?: MixcutCategoryOut[];
+  tags?: MixcutTagOut[];
 }
 
 /** ModelChainIn */
@@ -2707,6 +2770,16 @@ export interface EndpointData {
   "POST /api/v1/llm-config/providers/{name}/test": ProviderTestOut;
   /** 混剪工作台状态 */
   "GET /api/v1/mixcut": MixcutStatusOut;
+  /** 剪辑素材列表 */
+  "GET /api/v1/mixcut/assets": Page<MixcutAssetOut>;
+  /** 从素材库加入剪辑库 */
+  "POST /api/v1/mixcut/assets": MixcutAssetsAddedOut;
+  /** 移出剪辑库 */
+  "DELETE /api/v1/mixcut/assets/{library_asset_id}": MixcutAssetRemovedOut;
+  /** 改类别或标签 */
+  "PATCH /api/v1/mixcut/assets/{library_asset_id}": MixcutAssetOut;
+  /** 类别与标签 */
+  "GET /api/v1/mixcut/taxonomy": MixcutTaxonomyOut;
   /** 运行时配置清单（密钥脱敏） */
   "GET /api/v1/model-driver/config": ConfigListOut;
   /** 修改运行时配置，下一次请求即生效 */
