@@ -41,6 +41,7 @@ from core.template_spec import (
     InputSlot,
     TemplateSpec,
     is_always_filled,
+    is_rewritable_slot,
     normalize_text_refs,
     ordered_slots,
     slot_ref_modes,
@@ -160,13 +161,10 @@ def _rewrite_targets(spec: TemplateSpec) -> tuple[RewriteTarget, ...]:
     modes = slot_ref_modes(spec.prompt)
     targets: list[RewriteTarget] = []
     for slot in _ordered_slots(spec):
-        if slot.ref_mode != "mixed" or slot.min_count != 0 or slot.binding == "fixed":
-            continue
-        if "" not in modes.get(slot.key, set()):
+        # 五条判据只在 core 定义一次（与前端可用性判据同源）。
+        if not is_rewritable_slot(slot, modes):
             continue
         text = slot.empty_text.strip()
-        if not text:
-            continue
         label = slot.label.strip() or slot.key
         targets.append(
             RewriteTarget(

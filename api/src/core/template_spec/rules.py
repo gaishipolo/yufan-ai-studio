@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import replace
 
 from core.exceptions import BadRequest
@@ -28,7 +29,7 @@ _KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _SPEC_KEY = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 #: 规格里**不许**出现 `{{Text N}}`：文本槽位在第几份由槽位顺序决定，
 #: 写死会在少选一份时错位。（`{{Mixed N}}` 不一样 —— 它现在是**作者的引用写法**，
-#: 见 `_MIXED_REF`。）
+#: 见 `MIXED_REF`。）
 _TEXT_LITERAL = re.compile(r"\{\{\s*Text\s+\d+\s*\}\}")
 #: 作者写的视觉槽位引用：`{{Mixed N}}`，N = 图片/成片槽位在**槽位顺序**里的序号。
 #:
@@ -40,7 +41,7 @@ _TEXT_LITERAL = re.compile(r"\{\{\s*Text\s+\d+\s*\}\}")
 #: 里的编号**可能不同**：编译时若某个槽位填了 2 张，它占 1、2 两个号，后面的
 #: 槽位整体后移。作者写的 `{{Mixed N}}` 指的是「第 N 个槽位」，展开成该槽位
 #: 实际拿到的编号（可能是一串）。
-_MIXED_REF = re.compile(r"\{\{\s*Mixed\s+(\d+)(\*|\.\d+)?\s*\}\}")
+MIXED_REF = re.compile(r"\{\{\s*Mixed\s+(\d+)(\*|\.\d+)?\s*\}\}")
 #: 提示词里的槽位引用：**合法形态只有** `{{slot:key}}`。
 #: 抓 key 是为了核对它有没有对应槽位 —— 引用一个已删掉的槽位，`compile` 才会报
 #: 「引用了不存在的槽位」，而预检那一步会放行（它只管结构）。槽位可以删到 0，
@@ -59,12 +60,12 @@ SLOT_KEY_PATTERN = r"[a-z][a-z0-9_]{0,39}"
 MODIFIER_PATTERN = r"\*|\.\d+"
 #: 模型 id 的形状：与驱动目录里的 id 同一套（不允许空格/换行/大写）。
 _MODEL_ID = re.compile(r"[a-z0-9][a-z0-9._:-]{0,79}")
-_SLOT_REF = re.compile(
+SLOT_REF = re.compile(
     rf"\{{\{{\s*slot:({SLOT_KEY_PATTERN})({MODIFIER_PATTERN})?\s*\}}\}}"
 )
 #: 替换后还残留这种片段，说明引用写坏了（少括号、key 形状不对、编号位数超限等）。
 #:
-#: **必须容空格**：上面的 `_SLOT_REF` 已经允许 `{{ slot:key }}`，那么坏掉的形态
+#: **必须容空格**：上面的 `SLOT_REF` 已经允许 `{{ slot:key }}`，那么坏掉的形态
 #: 同样带空格（`{{ slot:Key }}`、`{{ slot:key.1234 }}`）。判据要是写成字面量
 #: `"{{slot:"`，这些坏引用会同时躲过替换与残留检查 —— 原样进入供应商提示词，
 #: 用户看到的是模型吐出一坨带大括号的乱码，而日志里什么线索都没有
@@ -74,7 +75,7 @@ _SLOT_REF = re.compile(
 #: `rules` / `compile` / 前端 `specDraft.slotRefPattern` 三处各有一份，
 #: 已经栽过三次（形状漂移 → 带空格的坏引用躲过检查 → 原样进供应商提示词）。
 #: 再抄一份就是第四次。
-_LEFTOVER = re.compile(r"\{\{\s*slot:")
+LEFTOVER = re.compile(r"\{\{\s*slot:")
 
 
 def ordered_slots(spec: TemplateSpec) -> tuple[InputSlot, ...]:
@@ -91,7 +92,77 @@ def visual_slot_keys(spec: TemplateSpec) -> list[str]:
     不占视觉编号。这与 `compile.py` 里 `counter` 只在非 attachment 分支累加
     是**同一个判据** —— 两处漂移的表现是「作者写的 Mixed 3 指向了另一个槽位」。
     """
-    return [slot.key for slot in ordered_slots(spec) if slot.ref_mode == "mixed"]
+    return [slot.key for slot in ordered_slots(spec) if is_visual_slot(slot)]
+
+
+def is_visual_slot(slot: InputSlot) -> bool:
+    """这个槽位参与 `{{Mixed N}}` 编号吗。
+
+    唯一判据：`ref_mode == mixed`。结构校验保证文本/音频只能是 attachment，
+    所以这里不重复看 type —— 编译、发布闸、随机档都调这一处。
+    """
+    return slot.ref_mode == "mixed"
+
+
+def is_optional_slot(slot: InputSlot) -> bool:
+    """可选槽位（`min_count == 0`）：没有「没填」这个状态的槽位不在此列。"""
+    return slot.min_count == 0
+
+
+def is_user_slot(slot: InputSlot) -> bool:
+    """使用者自己填的槽位（固定槽位的素材由作者钉死）。"""
+    return slot.binding == "user"
+
+
+def has_single_ref(text: str, key: str) -> bool:
+    """这段文字里有指向 `key` 的单张插入点（`{{slot:key}}`，无修饰符）吗。"""
+    return "" in slot_ref_modes(text).get(key, set())
+
+
+def single_ref_counts(text: str) -> dict[str, int]:
+    """每个槽位被**单张引用**了几次（整组 / 第 N 张不是插入点，不计）。"""
+    counts: dict[str, int] = {}
+    for match in SLOT_REF.finditer(text):
+        key, modifier = match.group(1), match.group(2) or ""
+        if modifier:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def is_rewritable_slot(slot: InputSlot, modes: Mapping[str, set[str]]) -> bool:
+    """这个可选槽位能不能交给模型改写「未选时文案」。
+
+    五条与前端 `randomness.rewritableSlotKeys` 同源：
+    视觉槽位、可选、非固定、提示词里有单张插入点、原文非空。
+    """
+    return (
+        is_visual_slot(slot)
+        and is_optional_slot(slot)
+        and slot.binding != "fixed"
+        and "" in modes.get(slot.key, set())
+        and bool(slot.empty_text.strip())
+    )
+
+
+def optional_slots_missing_fallback(spec: TemplateSpec) -> list[InputSlot]:
+    """被提示词引用、但没写「未选时文案」的可选槽位。
+
+    发布闸与编译共用同一判据：可选槽位被单张引用时，使用者不填素材就会走
+    兜底文案；没有兜底文案的话，点生成才 400，而错误与「我没选素材」看不出关系。
+    """
+    modes = slot_ref_modes(spec.prompt)
+    return [
+        slot
+        for slot in ordered_slots(spec)
+        if slot.key in modes
+        and is_visual_slot(slot)
+        # type 一并看：坏数据把文本槽位写成 mixed 时，它仍然不该被要求兜底。
+        and slot.type in ("image", "video")
+        and is_optional_slot(slot)
+        and is_user_slot(slot)
+        and not slot.empty_text.strip()
+    ]
 
 
 def normalize_text_refs(text: str, spec: TemplateSpec, *, where: str) -> str:
@@ -120,7 +191,7 @@ def normalize_text_refs(text: str, spec: TemplateSpec, *, where: str) -> str:
             )
         return f"{{{{slot:{keys[index - 1]}{match.group(2) or ''}}}}}"
 
-    return _MIXED_REF.sub(repl, text)
+    return MIXED_REF.sub(repl, text)
 
 
 def normalize_refs(spec: TemplateSpec) -> TemplateSpec:
@@ -174,7 +245,7 @@ def _validate_ref_modifier(text: str, where: str) -> None:
 
     所以直接拒，并说清是哪种写法、出现在哪。
     """
-    for match in _SLOT_REF.finditer(text):
+    for match in SLOT_REF.finditer(text):
         modifier = match.group(2)
         if not modifier:
             continue
@@ -288,9 +359,7 @@ def _validate_prompt_text(
                 f"{name}引用了不存在的槽位「{ref}」：删槽位时要把它的引用一并删掉"
             )
     for key, label in (text_slots or {}).items():
-        count = sum(
-            1 for match in _SLOT_REF.finditer(text) if match.group(1) == key
-        )
+        count = single_ref_counts(text).get(key, 0)
         if count > 1:
             raise BadRequest(
                 f"{name}引用了文本槽位「{label}」{count} 次：一槽一素材，"
@@ -335,7 +404,7 @@ def has_bad_placeholder(text: str) -> bool:
     还剩不剩花括号」—— 合法的 `{{Mixed N}}` 在调用前已经由 `normalize_refs`
     换成 `{{slot:key}}`，所以这里只需认一种合法形状。
 
-    摘掉用同一个正则（`_SLOT_REF`）：合法的形状只有一处定义，摘的时候
+    摘掉用同一个正则（`SLOT_REF`）：合法的形状只有一处定义，摘的时候
     用的形状与替换时一致，才不会出现「校验说合法、替换说非法」。
     """
     leftover = strip_valid_refs(text)
@@ -345,11 +414,11 @@ def has_bad_placeholder(text: str) -> bool:
 def slot_refs(prompt: str) -> list[str]:
     """提示词里引用了哪些槽位（去重、保序）。
 
-    与结构校验、编译用的是**同一个**正则（`_SLOT_REF`）：调用方问「这个提示词
+    与结构校验、编译用的是**同一个**正则（`SLOT_REF`）：调用方问「这个提示词
     引用了谁」时不该自己再写一份形状 —— 写歪了就会出现「校验说没引用、
     编译说引用了」这种互相打架的结论（这个形状已经漂移过三次）。
     """
-    return list(dict.fromkeys(match.group(1) for match in _SLOT_REF.finditer(prompt)))
+    return list(dict.fromkeys(match.group(1) for match in SLOT_REF.finditer(prompt)))
 
 
 def slot_ref_modes(prompt: str) -> dict[str, set[str]]:
@@ -363,7 +432,7 @@ def slot_ref_modes(prompt: str) -> dict[str, set[str]]:
     「这个槽位有没有插入点」只需要看 `""` 是否存在。
     """
     modes: dict[str, set[str]] = {}
-    for match in _SLOT_REF.finditer(prompt):
+    for match in SLOT_REF.finditer(prompt):
         key, modifier = match.group(1), match.group(2) or ""
         modes.setdefault(key, set()).add(modifier)
     return modes
@@ -372,7 +441,7 @@ def slot_ref_modes(prompt: str) -> dict[str, set[str]]:
 def inline_slot_ref(text: str, key: str, value: str) -> str:
     """把文本里所有指向 `key` 的槽位引用（含空格与修饰符）换成 `value`。
 
-    用**同一个** `_SLOT_REF` 逐匹配判断 key，而不是另写一份正则：形状只许一处
+    用**同一个** `SLOT_REF` 逐匹配判断 key，而不是另写一份正则：形状只许一处
     定义（这条已经漂移过三次）。替换函数返回值而不是字符串模板 —— 正文里若
     有反斜杠或 `\\1`，交给 `re.sub` 的字符串替换会被当成反向引用解释掉。
 
@@ -382,7 +451,7 @@ def inline_slot_ref(text: str, key: str, value: str) -> str:
     def repl(match: re.Match[str]) -> str:
         return value if match.group(1) == key else match.group(0)
 
-    return _SLOT_REF.sub(repl, text)
+    return SLOT_REF.sub(repl, text)
 
 
 def is_always_filled(slot: InputSlot) -> bool:
@@ -413,7 +482,7 @@ def strip_valid_refs(text: str) -> str:
     给「这段文字里有没有塞了不该有的占位符」用：合法的引用摘掉之后，
     还剩下 `{{...}}` 就说明作者写了个认不出来的东西 —— 它会原样进提示词。
     """
-    return _SLOT_REF.sub("", text)
+    return SLOT_REF.sub("", text)
 
 
 
@@ -542,17 +611,6 @@ def validate_optional_slot_refs(spec: TemplateSpec) -> None:
 
     def label_of(slot: InputSlot) -> str:
         return slot.label.strip() or slot.key
-
-    # 一段提示词里，每个槽位被**单个引用**了几次
-    #（整组 / 第 N 张引用不是插入点，不算）。
-    def single_ref_counts(text: str) -> dict[str, int]:
-        counts: dict[str, int] = {}
-        for match in _SLOT_REF.finditer(text):
-            key, modifier = match.group(1), match.group(2) or ""
-            if modifier:
-                continue
-            counts[key] = counts.get(key, 0) + 1
-        return counts
 
     # 只看主提示词：random_prompt 已不参与编译（随机档改成模型改写），
     # 它在正文里写几处引用不影响任何一次生成。

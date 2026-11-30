@@ -33,8 +33,8 @@ from core.template_spec import (
     TemplateSpec,
     inline_slot_ref,
     normalize_refs,
+    optional_slots_missing_fallback,
     prompt_limit_for_capability,
-    slot_ref_modes,
     validate_optional_slot_refs,
     validate_required_slot_refs,
     validate_spec,
@@ -344,17 +344,9 @@ def _check_optional_slots_have_fallback(spec: TemplateSpec) -> None:
     只看主提示词：`random_prompt` 已不参与编译（2026-11-28 随机档改成模型改写），
     它在里面引用什么不再影响任何一次生成。
     """
-    modes = slot_ref_modes(spec.prompt)
     missing = [
         slot.label.strip() or slot.key
-        for slot in spec.slots
-        if slot.key in modes
-        # 与结构侧 `rules.py` 同口径：只有参与 Mixed 编号的槽位才有
-        # 「未选时文案」这回事；文本/音频是附加输入，不该被要求兜底。
-        and slot.type in ("image", "video")
-        and slot.min_count == 0
-        and slot.binding == "user"
-        and not slot.empty_text.strip()
+        for slot in optional_slots_missing_fallback(spec)
     ]
     if missing:
         raise BadRequest(

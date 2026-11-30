@@ -33,29 +33,13 @@ from core.template_spec.models import (
     TemplateSpec,
 )
 from core.template_spec.rules import (
-    _LEFTOVER,
-    MODIFIER_PATTERN,
-    SLOT_KEY_PATTERN,
+    LEFTOVER,
+    SLOT_REF,
+    is_visual_slot,
     normalize_refs,
     ordered_slots,
     slot_ref_modes,
     validate_spec,
-)
-
-#: `{{slot:key}}`，**两边允许空格**。正则也覆盖历史修饰符（`*` / `.N`）——
-#: 结构校验已直接拒它们，这里认出来是为了把「整组 / 第 N 张」报成具体原因，
-#: 而不是一句「残留占位符」。只匹配合法的 key 形状，写错的部分留在原地，
-#: 由下面的"残留引用"检查兜住。
-#:
-#: 空格这一条必须与 `rules._SLOT_REF`（结构校验）一致：那边容空格、这边不容，
-#: 结果就是「预检与发布都过、用户在模板库点生成才 400」。同一个形状两处两种口径，
-#: 迟早踩到（2026-11-15 审查 3.4 的同源问题）。
-#:
-#: 与 `rules._SLOT_REF` 的差别是**这里要抓修饰符**（`*` / `.N`），所以形状
-#: 不能直接共用一份 —— 但残留检查（`_LEFTOVER`）是同一件事，只在 `rules`
-#: 定义一次，两边导入，别各抄一份（这个形状已经漂移过三次）。
-_SLOT_REF = re.compile(
-    rf"\{{\{{\s*slot:({SLOT_KEY_PATTERN})({MODIFIER_PATTERN})?\s*\}}\}}"
 )
 
 
@@ -65,7 +49,7 @@ def compile_spec(
     """编译成执行请求。任何不合法都抛 `BadRequest`，消息里点明是哪个槽位。"""
     # 作者写的 `{{Mixed N}}` → `{{slot:key}}`：后面只处理一种写法。
     # 这里必须**自己**归一化，不能只靠 `validate_spec` —— 它内部的副本不外传，
-    # `spec` 仍是 Mixed 形态，`_SLOT_REF` 会一个都匹配不到（提示词里的引用
+    # `spec` 仍是 Mixed 形态，`SLOT_REF` 会一个都匹配不到（提示词里的引用
     # 就会原样进供应商请求）。
     spec = normalize_refs(spec)
     validate_spec(spec)
@@ -93,7 +77,7 @@ def compile_spec(
             raise BadRequest(f"槽位「{_label(slot)}」至少需要 {slot.min_count} 个素材")
 
         if (
-            slot.ref_mode == "mixed"
+            is_visual_slot(slot)
             and slot.min_count == 0
             and slot.binding == "user"
             and slot.key not in referenced
@@ -238,8 +222,8 @@ def _expander(
                 return owned[0]
             return _fallback_or_raise(slot, where, by_key, tokens)
 
-        result = _SLOT_REF.sub(repl, text)
-        if _LEFTOVER.search(result):
+        result = SLOT_REF.sub(repl, text)
+        if LEFTOVER.search(result):
             raise BadRequest(f"{where}里有无法解析的槽位引用（检查括号与槽位 key）")
         return result.strip()
 
@@ -316,8 +300,8 @@ def _expand_slot_text(
             )
         return owned[0]
 
-    result = _SLOT_REF.sub(repl, text)
-    if _LEFTOVER.search(result):
+    result = SLOT_REF.sub(repl, text)
+    if LEFTOVER.search(result):
         raise BadRequest(f"{where}里有无法解析的槽位引用（检查括号与槽位 key）")
     return result
 

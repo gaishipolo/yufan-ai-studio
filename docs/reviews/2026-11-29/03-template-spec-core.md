@@ -127,6 +127,7 @@
   从同一字符串派生（前端目前只能手抄，属 F4/B3 交界）。
 - 验证：新增一个参数化用例，遍历三份形状对同一批坏引用给出**同一结论**（接受/拒绝 + 文案关键字）；前端 `promptTokens.test.ts` 对齐。
 - **状态（2026-11-29）**：已修复后端两份。`rules` 导出 `SLOT_KEY_PATTERN` / `MODIFIER_PATTERN`，`compile` 从同一串派生；回归断言坏 key 两处同拒。前端 `promptTokens.ts` 仍手抄（需契约生成，记入 F4/B3 后续）。
+- **状态（2026-11-30）**：`compile` 不再定义本地正则，改导入 `rules.SLOT_REF`；`core/prompt_refs.py` 的 Mixed 形状也改为复用 `MIXED_REF`。新增 `test_template_spec_refs.py` 的跨端字母表守卫：前端 `SLOT_KEY_SOURCE` / `MODIFIER` 与后端不同即变红。
 
 ### M7 · `param_schema` 的 int 收敛吞掉小数，隐式 `minimum=1` 让 `seed=0` 不可用
 

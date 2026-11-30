@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from core.exceptions import BadRequest
+from core.template_spec.rules import MIXED_REF
 
 # 素材类型 → 供应商侧的类型名。键同时也是「档案里允许出现的 type」。
 REFERENCE_TYPES = {
@@ -39,7 +40,9 @@ REFERENCE_LABEL_TEMPLATES = {
 # 它可能是作者写在提示词里的自然语言（"参考 Mixed 1 这个型号"），此前把它
 # 当引用会在"恰好有对应编号"时被悄悄改写、在"编号越界"时突然 400，同一个
 # 提示词两种坏结局，且都跟用户的输入毫无关系。
-_REFERENCE = re.compile(r"\{\{\s*Mixed\s+(\d+)\s*\}\}")
+#
+# 形状**不在本地定义**：`MIXED_REF` 是 core 的唯一一份；带修饰符的写法
+# 在这里不翻译（原样保留），与旧正则的匹配面一致。
 
 
 def translate_or_original(
@@ -92,12 +95,14 @@ def translate_prompt_with(
         references[f"Mixed {index}"] = labels[kind].format(n=counts[kind])
 
     def replace(match: re.Match[str]) -> str:
+        if match.group(2):
+            return match.group(0)
         token = f"Mixed {int(match[1])}"
         if token not in references:
             raise BadRequest(f"提示词引用了不存在的 Mixed 素材：{match.group(0)}")
         return references[token]
 
-    return _REFERENCE.sub(replace, prompt)
+    return MIXED_REF.sub(replace, prompt)
 
 
 def translate_prompt(prompt: str, entries: Sequence[Mapping[str, Any]]) -> str:

@@ -22,8 +22,10 @@ from core.template_spec import (
     InputSlot,
     TemplateSpec,
     always_filled_slot_keys,
+    has_single_ref,
+    is_optional_slot,
+    is_user_slot,
     normalize_text_refs,
-    slot_ref_modes,
     slot_refs,
     strip_valid_refs,
 )
@@ -69,8 +71,6 @@ def apply_slot_text_overrides(
     by_key = {slot.key: slot for slot in spec.slots}
     known = set(by_key)
     known_always_filled = always_filled_slot_keys(spec)
-    # 与发布闸同一个判据（`slot_ref_modes`）：只认**单张**引用。
-    modes = slot_ref_modes(spec.prompt)
     replaced: dict[str, InputSlot] = {}
     for key, raw in overrides.items():
         text = (raw or "").strip()
@@ -78,14 +78,14 @@ def apply_slot_text_overrides(
         name = (slot.label.strip() or key) if slot else key
         if slot is None:
             raise BadRequest(f"改文案的槽位不存在：{key}")
-        if slot.binding == "fixed" or slot.min_count >= 1:
+        if not is_user_slot(slot) or not is_optional_slot(slot):
             raise BadRequest(
                 f"「{name}」是必填槽位，没有「未选」这个状态，"
                 "不能改未选时文案；要改请把它改成可选槽位"
             )
         if any(item for item in slot_values.get(key, ())):
             raise BadRequest(f"「{name}」既挑了素材又改了文案：一格只有一种说法，请二选一")
-        if "" not in modes.get(key, set()):
+        if not has_single_ref(spec.prompt, key):
             raise BadRequest(
                 f"「{name}」在这份模板的提示词里没有插入点"
                 "（要写成 {{slot:" + key + "}}），改的文案不会进提示词"
