@@ -105,7 +105,8 @@ export function PackGroupPicker({
     {tagIds: required.length ? required : undefined, mode: 'all'},
     scope.length > 0,
   );
-  const rows = packs.data ?? [];
+  const rows = packs.data?.items ?? [];
+  const truncated = (packs.data?.total ?? 0) > rows.length;
   /* 文案格也算「填了」：容器那行 `x/y` 说的是「还差几格」，
      差的是「没有任何说法」的格子，不是「没有素材」的格子。 */
   const isTextMode = (key: string) =>
@@ -134,7 +135,11 @@ export function PackGroupPicker({
           {filled}/{members.length}
         </span>
         <span className="ml-auto shrink-0 text-micro text-ink-mute">
-          {scope.length ? '选一个包，这几格一起填好' : '这些槽位还没圈候选标签'}
+          {scope.length
+            ? truncated
+              ? `共 ${packs.data?.total ?? 0} 个包，先显示前 ${rows.length} 个：用标签收窄`
+              : '选一个包，这几格一起填好'
+            : '这些槽位还没圈候选标签'}
         </span>
       </div>
 

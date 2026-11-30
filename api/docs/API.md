@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **164** 个接口 / **13** 个模块
+> 版本 `0.2.0`｜共 **165** 个接口 / **13** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -270,7 +270,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 导出 | 6 | 见下方 `4.8` |
-| 资产库 | 47 | 见下方 `4.9` |
+| 资产库 | 48 | 见下方 `4.9` |
 | LLM 配置 | 7 | 见下方 `4.10` |
 | 模型驱动 | 12 | 见下方 `4.11` |
 | 模板封装 | 29 | 见下方 `4.12` |
@@ -1702,7 +1702,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.9 资产库（47 个）
+### 4.9 资产库（48 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1736,6 +1736,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `PUT` | `/api/v1/library/groups/{group_id}/leaders` | 设置小组负责人（整体替换） | 🔒 |
 | `POST` | `/api/v1/library/packs` | 建封装：把一组素材打成一个包 | 🔒 |
 | `GET` | `/api/v1/library/packs` | 封装列表（模板库选择器用） | 🔒 |
+| `GET` | `/api/v1/library/packs/page` | 封装列表（分页，模板库选择器用） | 🔒 |
 | `PATCH` | `/api/v1/library/packs/{pack_id}` | 改封装（名字 / 成员） | 🔒 |
 | `GET` | `/api/v1/library/packs/{pack_id}` | 封装详情（成员与预览） | 🔒 |
 | `GET` | `/api/v1/library/selection` | 选择器：只返回库内资产 | 🔒 |
@@ -2592,6 +2593,31 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `[].memberCount` | `number` | 否 |  |
 | `[].stateVersion` | `number` | 否 |  |
 | `[].tagIds` | `string[]` | 否 |  |
+
+#### `GET /api/v1/library/packs/page`
+
+**封装列表（分页，模板库选择器用）**
+
+与 `/packs` 同口径，但返回 `items/total` 并支持页码。
+
+标签过滤在 SQL 里完成后再分页，只对当前页加载成员与标签。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `tagIds` | query | `string[] | null` | 否 |  |
+| `keyword` | query | `string` | 否 |  |
+| `mode` | query | `"any" | "all"` | 否 |  |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<PackSummaryOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `PackSummaryOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
 
 #### `PATCH /api/v1/library/packs/{pack_id}`
 

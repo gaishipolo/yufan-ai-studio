@@ -24,7 +24,7 @@ from core.config import settings
 from core.exceptions import BadRequest, Forbidden
 from core.ports.library_ingest import IngestRequest
 from core.ports.library_lookup import LibraryAssetKind, LibraryAssetState
-from core.response import ApiResponse
+from core.response import ApiResponse, Page
 from modules.library import access
 from modules.library.dependencies import (
     BulkDep,
@@ -361,9 +361,34 @@ async def list_packs(
 
     判据就是「这个包能不能填那一格 / 那一组」，所以不需要给包再加一个「类型」字段。
     """
-    return ApiResponse.ok(
-        await service.list_packs(actor, tag_ids=tag_ids, keyword=keyword, mode=mode)
+    items, _ = await service.list_packs(
+        actor, tag_ids=tag_ids, keyword=keyword, mode=mode, limit=500, offset=0
     )
+    return ApiResponse.ok(items)
+
+
+@router.get("/packs/page", summary="封装列表（分页，模板库选择器用）")
+async def list_packs_page(
+    actor: LibraryReadDep,
+    service: LibraryServiceDep,
+    page: PageDep,
+    tag_ids: Annotated[list[str] | None, Query(alias="tagIds")] = None,
+    keyword: str = Query(default="", max_length=100),
+    mode: Literal["any", "all"] = Query(default="any"),
+) -> ApiResponse[Page[PackSummaryOut]]:
+    """与 `/packs` 同口径，但返回 `items/total` 并支持页码。
+
+    标签过滤在 SQL 里完成后再分页，只对当前页加载成员与标签。
+    """
+    items, total = await service.list_packs(
+        actor,
+        tag_ids=tag_ids,
+        keyword=keyword,
+        mode=mode,
+        limit=page.limit,
+        offset=page.offset,
+    )
+    return ApiResponse.ok(Page.create(items, total, page))
 
 
 @router.patch(

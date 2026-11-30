@@ -267,7 +267,7 @@ export function useLibraryPacks(
   const key = [...(params.tagIds ?? [])].sort().join(',');
   return useQuery({
     queryKey: [...libraryKeys.all, 'packs', key, params.keyword ?? '', params.mode ?? 'any'],
-    queryFn: () => libraryApi.packs(params),
+    queryFn: () => libraryApi.packsPage({...params, page: 1, pageSize: 100}),
     enabled,
   });
 }

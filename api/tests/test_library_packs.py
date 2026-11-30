@@ -753,3 +753,23 @@ async def test_cover_urls_use_the_storage_signing_api() -> None:
     assert await service._cover_url(None) is None  # noqa: SLF001
     signed = await service._cover_url("previews/a.jpg")  # noqa: SLF001
     assert signed.startswith("https://signed.example/previews/a.jpg?ttl=")
+
+
+def test_packs_page_returns_items_and_total(client: TestClient) -> None:
+    """选择器分页契约：items/total/pageSize，标签过滤在 SQL 里完成后再切页。"""
+    headers = _headers(client)
+    first = client.get(
+        f"{API}/library/packs/page", params={"pageSize": 1, "page": 1}, headers=headers
+    )
+    assert first.status_code == 200, first.text
+    data = first.json()["data"]
+    assert set(data) == {"items", "total", "page", "pageSize"}
+    assert len(data["items"]) <= 1
+    if data["total"] > 1:
+        second = client.get(
+            f"{API}/library/packs/page",
+            params={"pageSize": 1, "page": 2},
+            headers=headers,
+        ).json()["data"]
+        assert second["items"][0]["id"] != data["items"][0]["id"]
+        assert second["total"] == data["total"]

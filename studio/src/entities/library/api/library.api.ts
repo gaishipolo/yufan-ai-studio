@@ -26,6 +26,7 @@ import type {
   TextAssetUpdateIn,
   TextAssetVersionOut,
 } from '@/shared/api/schema';
+import type { Paginated } from '@/shared/api/types';
 import { viewQuery, type LibraryView } from '../model/types';
 
 /** 数组查询参数必须序列化成 `tagIds=a&tagIds=b`：后端是 `Query(list[str])`，
@@ -311,6 +312,14 @@ export const libraryApi = {
   /** 封装列表：`tagIds` 传槽位的候选标签，只返回「成员标签与之有交集」的包 */
   packs: (params: {tagIds?: string[]; keyword?: string; mode?: 'any' | 'all'}) =>
     api.get<PackSummaryOut[]>(`/library/packs`, params, {
+      paramsSerializer: REPEATED_ARRAY,
+    }),
+
+  /** 分页版：标签过滤下推后再分页，选择器默认只取第一页。 */
+  packsPage: (
+    params: {tagIds?: string[]; keyword?: string; mode?: 'any' | 'all'; page?: number; pageSize?: number},
+  ) =>
+    api.get<Paginated<PackSummaryOut>>(`/library/packs/page`, params, {
       paramsSerializer: REPEATED_ARRAY,
     }),
 

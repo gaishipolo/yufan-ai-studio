@@ -2648,6 +2648,8 @@ export interface EndpointData {
   "GET /api/v1/library/packs": PackSummaryOut[];
   /** 建封装：把一组素材打成一个包 */
   "POST /api/v1/library/packs": PackOut;
+  /** 封装列表（分页，模板库选择器用） */
+  "GET /api/v1/library/packs/page": Page<PackSummaryOut>;
   /** 封装详情（成员与预览） */
   "GET /api/v1/library/packs/{pack_id}": PackOut;
   /** 改封装（名字 / 成员） */

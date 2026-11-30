@@ -1093,64 +1093,89 @@ class LibraryService:
         tag_ids: Sequence[str] | None = None,
         keyword: str = "",
         mode: str = "any",
-    ) -> list[PackSummaryOut]:
-        """选择器用的包列表。
+        limit: int = 500,
+        offset: int = 0,
+    ) -> tuple[list[PackSummaryOut], int]:
+        """选择器用的包列表；返回 `(当前页, 过滤后的总数)`。
 
-        `tag_ids` 是**槽位的候选标签**。
-        - `mode=any`（默认）：与包内成员标签有**交集**就返回 —— 「这个包能不能填
-          这一格」。单槽位选择器用这一档。
-        - `mode=all`：成员标签的并集必须**覆盖全部** `tag_ids` —— 「这个包能不能
-          把这一组格子都填上」。封装容器用这一档：容器里有几格，包就得几张对得上，
-          否则点下去只填一半。
-
-        容器传的是**具体的二级标签**（如 6036 + 正面图 + 三视图）：一级标签是维度，
-        素材身上不会挂它，放进 `all` 里会把所有包都排除掉。
+        标签过滤**下推到 SQL** 再分页：以前是把所有包的成员全取回来再内存筛，
+        包多了以后单请求的内存与耗时都随全库增长。
         """
         groups = await access.all_groups(self.session, actor)
-        query = select(LibraryAsset).where(
+        base = select(LibraryAsset.id).where(
             LibraryAsset.kind == "pack",
             LibraryAsset.state == "active",
             LibraryAsset.deleted_at.is_(None),
             access.tab_clause(actor, groups, LibraryTab.ALL),
         )
         if keyword:
-            query = query.where(LibraryAsset.name.ilike(f"%{_escape_like(keyword)}%", escape="\\"))
+            base = base.where(
+                LibraryAsset.name.ilike(f"%{_escape_like(keyword)}%", escape="\\")
+            )
+        wanted = set(tag_ids or ())
+        if wanted:
+            matched = (
+                select(LibraryPackItem.pack_id)
+                .join(LibraryAsset, LibraryAsset.id == LibraryPackItem.asset_id)
+                .join(
+                    LibraryAssetTag,
+                    LibraryAssetTag.asset_id == LibraryPackItem.asset_id,
+                )
+                .where(
+                    LibraryAsset.state == "active",
+                    LibraryAsset.deleted_at.is_(None),
+                    LibraryAssetTag.tag_id.in_(wanted),
+                )
+            )
+            if mode == "all":
+                matched = matched.group_by(LibraryPackItem.pack_id).having(
+                    func.count(func.distinct(LibraryAssetTag.tag_id)) == len(wanted)
+                )
+            else:
+                matched = matched.distinct()
+            base = base.where(LibraryAsset.id.in_(matched))
+
+        total = int(
+            await self.session.scalar(
+                select(func.count()).select_from(base.subquery())
+            )
+            or 0
+        )
+        if total == 0:
+            return [], 0
         rows = list(
-            (await self.session.scalars(query.order_by(LibraryAsset.created_at.desc()))).all()
+            (
+                await self.session.scalars(
+                    select(LibraryAsset)
+                    .where(LibraryAsset.id.in_(base))
+                    .order_by(LibraryAsset.created_at.desc())
+                    .offset(max(0, offset))
+                    .limit(max(1, limit))
+                )
+            ).all()
         )
         if not rows:
-            return []
+            return [], total
 
         members = await self._pack_members([row.id for row in rows])
         tags = await tag_ids_by_asset(
             self.session, [member.id for group in members.values() for member in group]
         )
-        wanted = set(tag_ids or ())
         result: list[PackSummaryOut] = []
         for row in rows:
             group = members.get(row.id, [])
-            # 判据是「这个包能不能填那一格」，而**已进回收站的成员不参与分发**
-            # （前端分发时跳过 `deleted`）。所以这里也必须只看还在库里的成员：
-            # 否则包里唯一那张「细节图」删了之后，这个包仍然出现在「细节图」
-            # 那一格的网格里，点下去一格都填不上。
-            # 卡片上的「N 张」仍按成员总数算（详情里会把已删的那张照列并标出来）。
             active = [member for member in group if member.state == "active"]
-            union = self._union_tags(active, tags)
-            if wanted:
-                hit = wanted & set(union)
-                if not hit or (mode == "all" and hit != wanted):
-                    continue
             result.append(
                 PackSummaryOut(
                     id=row.id,
                     name=row.name,
                     cover_url=await self._cover_url(row.cover_key),
                     member_count=len(group),
-                    tag_ids=union,
+                    tag_ids=self._union_tags(active, tags),
                     state_version=row.state_version,
                 )
             )
-        return result
+        return result, total
 
     async def _pack_member_counts(self, pack_ids: Sequence[str]) -> dict[str, int]:
         """一批包的成员数（列表卡片要显示「N 张」）。**不 join 资产行**：

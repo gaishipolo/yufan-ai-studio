@@ -607,7 +607,6 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 - 用量/导出 M5：导出仍是「rows 全量 + bytes 全量」内存内生成；流式需要 Storage 支持流式写。
 - 素材库 L1：`cover_url` 用未签名地址（本地 `/static` 无鉴权、S3 私有桶死链）。改成受控 `/thumbnail` 需要浏览器携带身份（当前是 Bearer，`<img>` 发不出），要先改前端取图方式（blob/签名 URL）。
 - 素材库 L3：列表每页重算六个角标；需前后端约定「列表不带 facets」。
-- 素材库 L4：`list_packs` 无分页；要改契约与前端选择器。
 - 图像 L2：`/image?job=` 深链没有消费方；需要 `GET /images/{id}` 或页面读 query 并定位。
 
 ### 9.3 文档补记
@@ -688,3 +687,7 @@ Batch 4（shot/storyboard/catalog/health/api/core/db/infra）在 Batch 3 P0 完�
 ### 8.85 第八十一批 Low 状态（2026-11-30）
 
 - 任务 L7：**done**。新增 `task_asset_references` 反向索引（迁移含存量回填），ORM 事件维护，引用检查走 `asset_id` 点查。
+
+### 8.86 第八十二批 Low 状态（2026-11-30）
+
+- 素材库 L4：**done**。`/library/packs/page` 返回 items/total；标签过滤下推后分页，只加载当前页成员；选择器取前 100 并在超出时提示收窄。

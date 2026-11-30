@@ -63,7 +63,11 @@ vi.mock('@/entities/library/api/library.queries', () => ({
   /* 包列表：后端会按槽位候选标签过滤，这里直接给「这个模板能用的那个包」 */
   useLibraryPacks: (params: {tagIds?: string[]; mode?: string}, enabled = true) => {
     packCalls.push(params);
-    return {data: enabled ? packsState.current : undefined};
+    return {
+      data: enabled
+        ? {items: packsState.current, total: packsState.current.length}
+        : undefined,
+    };
   },
   /* 详情：点包之后才拉（`pendingPack` 非空） */
   useLibraryPack: (id: string | null) => ({
