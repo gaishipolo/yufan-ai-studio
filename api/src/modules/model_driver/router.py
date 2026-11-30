@@ -242,6 +242,7 @@ async def get_runtime_config(actor: ConfigReadDep) -> ApiResponse[ConfigListOut]
                     editable=item.editable,
                     hint=item.hint,
                     required=item.required,
+                    input_type=item.input_type,
                 )
                 for item in items
             ],

@@ -124,6 +124,8 @@ class ConfigField:
     validate: Callable[[str], str] = _validate_any
     hint: str = ""
     required: bool = False
+    #: 前端控件类型：文本输入 / 布尔开关。布尔项的值统一存 `true`/`false`。
+    input_type: str = "text"
 
 
 # 白名单是安全防线，不是某个供应商的接入参数：文案固定、必填、host 校验。
@@ -230,6 +232,7 @@ def _discover_vendor_fields() -> tuple[ConfigField, ...]:
                     secret=False,
                     validate=_validate_bool,
                     hint=hint,
+                    input_type="boolean",
                 )
                 continue
             kind = next(
@@ -283,6 +286,7 @@ class ConfigItem:
     editable: bool
     hint: str
     required: bool
+    input_type: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,6 +360,8 @@ def list_items() -> tuple[ConfigItem, ...]:
     items: list[ConfigItem] = []
     for field in FIELDS:
         value, source, editable = _effective(field.key, file_values)
+        if field.input_type == "boolean" and not value:
+            value = "false"
         if field.secret:
             items.append(
                 ConfigItem(
@@ -371,6 +377,7 @@ def list_items() -> tuple[ConfigItem, ...]:
                     editable=editable,
                     hint=field.hint,
                     required=field.required,
+                    input_type=field.input_type,
                 )
             )
         else:
@@ -388,6 +395,7 @@ def list_items() -> tuple[ConfigItem, ...]:
                     editable=editable,
                     hint=field.hint,
                     required=field.required,
+                    input_type=field.input_type,
                 )
             )
     return tuple(items)

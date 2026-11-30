@@ -41,6 +41,8 @@ class ConfigItemOut(CamelModel):
     editable: bool = True
     hint: str = ""
     required: bool = False
+    #: text = 文本框；boolean = 开关（值 `true`/`false`）
+    input_type: str = "text"
 
 
 class ConfigListOut(CamelModel):

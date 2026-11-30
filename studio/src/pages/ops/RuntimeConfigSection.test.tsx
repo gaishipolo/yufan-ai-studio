@@ -56,6 +56,17 @@ const missingRequired = {
   editable: true,
   required: true,
 };
+const toggle = {
+  key: 'LIBTV_FREE_QUEUE_ENABLED',
+  label: 'LibTV 免费队列',
+  group: '功能开关',
+  secret: false,
+  value: 'false',
+  configured: false,
+  source: 'env_file',
+  editable: true,
+  inputType: 'boolean',
+};
 const fromEnv = {
   key: 'AGNES_API_KEY',
   label: 'AGNES 密钥',
@@ -70,8 +81,8 @@ const fromEnv = {
 describe('运维页 · 运行时配置', () => {
   beforeEach(() => {
     configMock.mockReset().mockResolvedValue({
-      items: [whitelist, secret, fromEnv, missingRequired],
-      groups: ['白名单', '供应商接入'],
+      items: [whitelist, secret, fromEnv, missingRequired, toggle],
+      groups: ['白名单', '供应商接入', '功能开关'],
       envFile: 'var/prod-8081.env',
     });
     updateMock.mockReset().mockResolvedValue({ updated: ['IMAGE_ASSET_ALLOWED_HOSTS'] });
@@ -130,4 +141,16 @@ describe('运维页 · 运行时配置', () => {
     await waitFor(() => expect(input).toHaveValue('cos.example.com'));
     expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled();
   });
+  it('布尔开关用 Switch 渲染，点击提交 true', async () => {
+  const user = userEvent.setup();
+  renderSection();
+  const checkbox = await screen.findByRole('checkbox', { name: /LibTV/ });
+  expect(checkbox).not.toBeChecked();
+  await user.click(checkbox);
+  await user.click(screen.getByRole('button', { name: '保存配置' }));
+  await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+  expect(updateMock.mock.calls[0][0]).toEqual({
+    values: { LIBTV_FREE_QUEUE_ENABLED: 'true' },
+  });
+});
 });

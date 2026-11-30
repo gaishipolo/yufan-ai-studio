@@ -4552,6 +4552,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `editable` | `boolean` | 否 |  |
 | `hint` | `string` | 否 |  |
 | `required` | `boolean` | 否 |  |
+| `inputType` | `string` | 否 |  |
 
 ### `ConfigListOut`
 

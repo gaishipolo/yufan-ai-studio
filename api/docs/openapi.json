@@ -11496,6 +11496,11 @@
             "type": "boolean",
             "title": "Required",
             "default": false
+          },
+          "inputType": {
+            "type": "string",
+            "title": "Inputtype",
+            "default": "text"
           }
         },
         "type": "object",

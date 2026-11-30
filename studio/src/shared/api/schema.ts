@@ -167,6 +167,7 @@ export interface ConfigItemOut {
   editable?: boolean;
   hint?: string;
   required?: boolean;
+  inputType?: string;
 }
 
 /** ConfigListOut */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { driverApi } from '@/entities/model/api/driver.api';
-import { Button, FormField, Notice, TextInput } from '@/shared/ui';
+import { Button, FormField, Notice, Switch, TextInput } from '@/shared/ui';
 import type { ConfigItemOut } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
 
@@ -25,6 +25,31 @@ function ConfigRow({ item, value, onChange }: {
   /* 必填但当前没配：白名单这类项留空 = 校验只剩兜底规则，
      后端也会拒绝写空值，页面得先让人看见这件事。 */
   const missing = Boolean(item.required) && !item.secret && !item.configured;
+
+  if (item.inputType === 'boolean') {
+    const checked = value === 'true';
+    return (
+      <FormField label={item.label} htmlFor={id}>
+        <div
+          className="flex items-center gap-2"
+          title={
+            fromEnv
+              ? '由进程环境变量提供，页面改动不会影响生效值'
+              : item.hint || undefined
+          }
+        >
+          <Switch
+            id={id}
+            checked={checked}
+            disabled={!editable}
+            onChange={(next) => onChange(item.key, next ? 'true' : 'false')}
+            ariaLabel={item.label}
+          />
+          <span className="text-meta text-ink-soft">{checked ? '开启' : '关闭'}</span>
+        </div>
+      </FormField>
+    );
+  }
 
   return (
     <FormField
