@@ -29,11 +29,6 @@
 
 ## 导航分组
 
-- **混剪**（order 0）
-  - 剪辑素材库 → `/mixcut/assets`
-  - 创建工单 → `/mixcut/create`
-  - 任务中心 → `/mixcut/tasks`
-  - 审片 → `/mixcut/review`
 - **创作**（order 1）
   - 生成工作台 → `/studio`
   - 生图 → `/image`
@@ -51,6 +46,11 @@
 - **运维**（order 10）
   - 运维 → `/ops`
   - LLM 配置 → `/llm`
+- **混剪**（order 10）
+  - 剪辑素材库 → `/mixcut/assets`
+  - 创建工单 → `/mixcut/create`
+  - 任务中心 → `/mixcut/tasks`
+  - 审片 → `/mixcut/review`
 
 ## 模块清单
 
