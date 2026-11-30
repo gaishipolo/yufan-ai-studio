@@ -64,7 +64,6 @@ function TaxonomySection<T extends { id: string; name: string; assetCount: numbe
             {editing?.id === item.id ? (
               <>
                 <input
-                  autoFocus
                   value={editing.name}
                   maxLength={40}
                   onChange={(event) => setEditing({ ...editing, name: event.target.value })}

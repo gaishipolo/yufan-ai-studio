@@ -11,9 +11,16 @@ from core.response import ApiResponse, Page
 from modules.mixcut.dependencies import (
     MixcutAssetManageDep,
     MixcutAssetReadDep,
+    MixcutFrameworkReadDep,
+    MixcutFrameworkWriteDep,
     MixcutReadDep,
     MixcutServiceDep,
     MixcutTaxonomyManageDep,
+)
+from modules.mixcut.frameworks import (
+    MixcutFrameworkIn,
+    MixcutFrameworkOut,
+    MixcutFrameworkPatchIn,
 )
 from modules.mixcut.schema import (
     MixcutAssetOut,
@@ -37,6 +44,58 @@ router = APIRouter(prefix="/mixcut", tags=["混剪"])
 @router.get("", summary="混剪工作台状态")
 async def mixcut_status(actor: MixcutReadDep) -> ApiResponse[MixcutStatusOut]:
     return ApiResponse.ok(MixcutStatusOut(ready=True))
+
+
+@router.get("/frameworks", summary="我的框架")
+async def list_frameworks(
+    service: MixcutServiceDep,
+    actor: MixcutFrameworkReadDep,
+) -> ApiResponse[list[MixcutFrameworkOut]]:
+    return ApiResponse.ok(await service.list_frameworks(actor))
+
+
+@router.post("/frameworks", status_code=status.HTTP_201_CREATED, summary="新建框架")
+async def create_framework(
+    payload: MixcutFrameworkIn,
+    service: MixcutServiceDep,
+    actor: MixcutFrameworkWriteDep,
+) -> ApiResponse[MixcutFrameworkOut]:
+    return ApiResponse.ok(
+        await service.create_framework(actor, name=payload.name, config=payload.config)
+    )
+
+
+@router.get("/frameworks/{framework_id}", summary="框架详情")
+async def get_framework(
+    framework_id: str,
+    service: MixcutServiceDep,
+    actor: MixcutFrameworkReadDep,
+) -> ApiResponse[MixcutFrameworkOut]:
+    return ApiResponse.ok(await service.get_framework(framework_id, actor))
+
+
+@router.patch("/frameworks/{framework_id}", summary="编辑框架")
+async def update_framework(
+    framework_id: str,
+    payload: MixcutFrameworkPatchIn,
+    service: MixcutServiceDep,
+    actor: MixcutFrameworkWriteDep,
+) -> ApiResponse[MixcutFrameworkOut]:
+    return ApiResponse.ok(
+        await service.update_framework(
+            framework_id, actor, name=payload.name, config=payload.config
+        )
+    )
+
+
+@router.delete("/frameworks/{framework_id}", summary="删除框架")
+async def delete_framework(
+    framework_id: str,
+    service: MixcutServiceDep,
+    actor: MixcutFrameworkWriteDep,
+) -> ApiResponse[dict[str, bool]]:
+    await service.delete_framework(framework_id, actor)
+    return ApiResponse.ok({"removed": True})
 
 
 @router.get("/taxonomy", summary="类别与标签")
@@ -87,9 +146,7 @@ async def update_category(
     actor: MixcutTaxonomyManageDep,
 ) -> ApiResponse[MixcutCategoryOut]:
     return ApiResponse.ok(
-        await service.update_category(
-            category_id, name=payload.name, sort_order=payload.sort_order
-        )
+        await service.update_category(category_id, name=payload.name, sort_order=payload.sort_order)
     )
 
 

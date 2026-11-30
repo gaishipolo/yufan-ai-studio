@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **178** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **183** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -119,6 +119,9 @@ Authorization: Bearer <accessToken>
 |---|---|---|
 | `mixcut:asset:manage` | 管理剪辑素材（加入 / 移出 / 改类别标签） |  |
 | `mixcut:asset:read` | 查看剪辑素材库 |  |
+| `mixcut:framework:manage:any` | 管理所有人的混剪框架 |  |
+| `mixcut:framework:read` | 查看自己的混剪框架 |  |
+| `mixcut:framework:write` | 新建、编辑、删除自己的混剪框架 |  |
 | `mixcut:read` | 查看混剪 |  |
 | `mixcut:taxonomy:manage` | 管理剪辑素材的类别与标签 |  |
 
@@ -226,6 +229,7 @@ Authorization: Bearer <accessToken>
 | `40093` | 400 | mixcut | `MixcutCategoryNotFound` | 素材类别不存在，请刷新后重试 |
 | `40094` | 400 | mixcut | `MixcutTagNotFound` | 素材标签不存在，请刷新后重试 |
 | `40095` | 400 | mixcut | `MixcutAssetUnreadable` | 有素材已经不可读，请刷新素材库后重新选择 |
+| `40096` | 400 | mixcut | `MixcutInvalidFramework` | 框架配置不合法，请检查段、类别、标签和手动素材 |
 | `40100` | 401 | 框架 | `Unauthorized` | 请先登录 |
 | `40121` | 401 | identity | `CredentialInvalid` | 用户名或密码错误 |
 | `40122` | 401 | identity | `RefreshTokenInvalid` | 刷新令牌已失效，请重新登录 |
@@ -237,12 +241,14 @@ Authorization: Bearer <accessToken>
 | `40381` | 403 | library | `DraftReviewForbidden` | 没有审核他人草稿的权限 |
 | `40382` | 403 | library | `ShareNotOwned` | 撤销共享只能由资产所有者发起 |
 | `40383` | 403 | library | `IngestKeyNotOwned` | 该存储键不属于你，无法入库 |
+| `40393` | 403 | mixcut | `MixcutFrameworkForbidden` | 只能管理自己创建的框架 |
 | `40400` | 404 | 框架 | `NotFound` | 资源不存在 |
 | `40421` | 404 | identity | `UserNotFound` | 用户不存在 |
 | `40422` | 404 | identity | `RoleNotFound` | 角色不存在 |
 | `40423` | 404 | identity | `SessionNotFound` | 会话不存在或已失效 |
 | `40424` | 404 | identity | `GroupNotFound` | 小组不存在 |
 | `40493` | 404 | mixcut | `MixcutAssetNotFound` | 剪辑素材不存在 |
+| `40494` | 404 | mixcut | `MixcutFrameworkNotFound` | 框架不存在或已删除 |
 | `40900` | 409 | 框架 | `Conflict` | 资源冲突 |
 | `40902` | 409 | 框架 | `InvalidState` | 当前状态不允许该操作 |
 | `40921` | 409 | identity | `UsernameTaken` | 用户名已被占用 |
@@ -289,7 +295,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 13 | 见下方 `4.8` |
+| 混剪 | 18 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1619,7 +1625,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（13 个）
+### 4.8 混剪（18 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1632,6 +1638,11 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/categories` | 新增类别 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/categories/{category_id}` | 改类别 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/categories/{category_id}` | 删除类别 | 🔒 |
+| `GET` | `/api/v1/mixcut/frameworks` | 我的框架 | 🔒 |
+| `POST` | `/api/v1/mixcut/frameworks` | 新建框架 | 🔒 |
+| `GET` | `/api/v1/mixcut/frameworks/{framework_id}` | 框架详情 | 🔒 |
+| `PATCH` | `/api/v1/mixcut/frameworks/{framework_id}` | 编辑框架 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/frameworks/{framework_id}` | 删除框架 | 🔒 |
 | `POST` | `/api/v1/mixcut/tags` | 新增标签 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/tags/{tag_id}` | 改标签 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/tags/{tag_id}` | 删除标签 | 🔒 |
@@ -1805,6 +1816,98 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `category_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<Record<string, boolean>>`（前端取 `res.data`）
+
+#### `GET /api/v1/mixcut/frameworks`
+
+**我的框架**
+
+**响应** `ApiResponse<MixcutFrameworkOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 是 |  |
+| `[].ownerId` | `string` | 是 |  |
+| `[].config` | `MixcutFrameworkConfig` | 是 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].updatedAt` | `string` | 是 |  |
+
+#### `POST /api/v1/mixcut/frameworks`
+
+**新建框架**
+
+**请求体** `MixcutFrameworkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+
+**响应** `ApiResponse<MixcutFrameworkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `GET /api/v1/mixcut/frameworks/{framework_id}`
+
+**框架详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `framework_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutFrameworkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `PATCH /api/v1/mixcut/frameworks/{framework_id}`
+
+**编辑框架**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `framework_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutFrameworkPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutFrameworkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `DELETE /api/v1/mixcut/frameworks/{framework_id}`
+
+**删除框架**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `framework_id` | path | `string` | 是 |  |
 
 **响应** `ApiResponse<Record<string, boolean>>`（前端取 `res.data`）
 
@@ -5812,6 +5915,56 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string` | 是 |  |
 | `sortOrder` | `number` | 是 |  |
 | `assetCount` | `number` | 是 |  |
+
+### `MixcutFrameworkConfig`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `schemaVersion` | `number` | 否 |  |
+| `segments` | `MixcutSegment[]` | 是 |  |
+| `limits` | `MixcutFrameworkLimits` | 否 |  |
+| `settings` | `Record<string, unknown>` | 否 |  |
+
+### `MixcutFrameworkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+
+### `MixcutFrameworkLimits`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetMaxUsesPerOrder` | `number` | 否 |  |
+
+### `MixcutFrameworkOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `MixcutFrameworkPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+
+### `MixcutSegment`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `mode` | `"auto" \| "manual"` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `assetIds` | `string[]` | 否 |  |
 
 ### `MixcutStatusOut`
 

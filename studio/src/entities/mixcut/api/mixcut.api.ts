@@ -8,6 +8,9 @@ import type {
   MixcutBulkIn,
   MixcutBulkOut,
   MixcutCategoryOut,
+  MixcutFrameworkIn,
+  MixcutFrameworkOut,
+  MixcutFrameworkPatchIn,
   MixcutTagOut,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyOut,
@@ -48,4 +51,12 @@ export const mixcutApi = {
   updateTag: (id: string, body: MixcutTaxonomyPatchIn) =>
     api.patch<MixcutTagOut>(`/mixcut/tags/${id}`, body),
   deleteTag: (id: string) => api.delete<{ removed: boolean }>(`/mixcut/tags/${id}`),
+  listFrameworks: () => api.get<MixcutFrameworkOut[]>('/mixcut/frameworks'),
+  getFramework: (id: string) => api.get<MixcutFrameworkOut>(`/mixcut/frameworks/${id}`),
+  createFramework: (body: MixcutFrameworkIn) =>
+    api.post<MixcutFrameworkOut>('/mixcut/frameworks', body),
+  updateFramework: (id: string, body: MixcutFrameworkPatchIn) =>
+    api.patch<MixcutFrameworkOut>(`/mixcut/frameworks/${id}`, body),
+  deleteFramework: (id: string) =>
+    api.delete<{ removed: boolean }>(`/mixcut/frameworks/${id}`),
 };

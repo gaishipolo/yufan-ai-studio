@@ -3,6 +3,8 @@ import type {
   MixcutAssetPatchIn,
   MixcutAssetsIn,
   MixcutBulkIn,
+  MixcutFrameworkIn,
+  MixcutFrameworkPatchIn,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyPatchIn,
 } from '@/shared/api/schema';
@@ -12,6 +14,7 @@ export const mixcutKeys = {
   all: ['mixcut'] as const,
   taxonomy: () => [...mixcutKeys.all, 'taxonomy'] as const,
   assets: (params: MixcutAssetListParams) => [...mixcutKeys.all, 'assets', params] as const,
+  frameworks: () => [...mixcutKeys.all, 'frameworks'] as const,
 };
 
 export function useMixcutTaxonomy() {
@@ -106,6 +109,33 @@ export function useTagMutations() {
     }),
     remove: useMutation({
       mutationFn: (id: string) => mixcutApi.deleteTag(id),
+      onSuccess: invalidate,
+    }),
+  };
+}
+export function useMixcutFrameworks() {
+  return useQuery({
+    queryKey: mixcutKeys.frameworks(),
+    queryFn: mixcutApi.listFrameworks,
+    staleTime: 15_000,
+  });
+}
+
+export function useSaveMixcutFramework() {
+  const client = useQueryClient();
+  const invalidate = () => void client.invalidateQueries({ queryKey: mixcutKeys.frameworks() });
+  return {
+    create: useMutation({
+      mutationFn: (body: MixcutFrameworkIn) => mixcutApi.createFramework(body),
+      onSuccess: invalidate,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, body }: { id: string; body: MixcutFrameworkPatchIn }) =>
+        mixcutApi.updateFramework(id, body),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => mixcutApi.deleteFramework(id),
       onSuccess: invalidate,
     }),
   };

@@ -20,11 +20,25 @@ from modules.mixcut.errors import (
     MixcutAssetNotFound,
     MixcutAssetUnreadable,
     MixcutCategoryNotFound,
+    MixcutFrameworkForbidden,
+    MixcutFrameworkNotFound,
+    MixcutInvalidFramework,
     MixcutTagNotFound,
     MixcutTaxonomyExists,
     MixcutTaxonomyInUse,
 )
-from modules.mixcut.models import MixcutAsset, MixcutAssetTag, MixcutCategory, MixcutTag
+from modules.mixcut.frameworks import (
+    MixcutFrameworkConfig,
+    MixcutFrameworkOut,
+    validate_segment_keys,
+)
+from modules.mixcut.models import (
+    MixcutAsset,
+    MixcutAssetTag,
+    MixcutCategory,
+    MixcutFramework,
+    MixcutTag,
+)
 from modules.mixcut.schema import (
     MixcutAssetOut,
     MixcutAssetsAddedOut,
@@ -77,16 +91,14 @@ class MixcutAssetService:
         category_counts = dict(
             (
                 await self.session.execute(
-                    select(MixcutAsset.category_id, func.count())
-                    .group_by(MixcutAsset.category_id)
+                    select(MixcutAsset.category_id, func.count()).group_by(MixcutAsset.category_id)
                 )
             ).all()
         )
         tag_counts = dict(
             (
                 await self.session.execute(
-                    select(MixcutAssetTag.tag_id, func.count())
-                    .group_by(MixcutAssetTag.tag_id)
+                    select(MixcutAssetTag.tag_id, func.count()).group_by(MixcutAssetTag.tag_id)
                 )
             ).all()
         )
@@ -196,9 +208,7 @@ class MixcutAssetService:
 
         existing = set(
             await self.session.scalars(
-                select(MixcutAsset.library_asset_id).where(
-                    MixcutAsset.library_asset_id.in_(wanted)
-                )
+                select(MixcutAsset.library_asset_id).where(MixcutAsset.library_asset_id.in_(wanted))
             )
         )
         added = 0
@@ -213,9 +223,7 @@ class MixcutAssetService:
                 )
             )
             for tag_id in tag_ids:
-                self.session.add(
-                    MixcutAssetTag(library_asset_id=asset_id, tag_id=tag_id)
-                )
+                self.session.add(MixcutAssetTag(library_asset_id=asset_id, tag_id=tag_id))
             added += 1
         await self.session.commit()
         return MixcutAssetsAddedOut(added=added, skipped=len(wanted) - added)
@@ -236,19 +244,13 @@ class MixcutAssetService:
         if tag_ids is not None:
             await self._require_tags(tag_ids)
             await self.session.execute(
-                delete(MixcutAssetTag).where(
-                    MixcutAssetTag.library_asset_id == library_asset_id
-                )
+                delete(MixcutAssetTag).where(MixcutAssetTag.library_asset_id == library_asset_id)
             )
             for tag_id in dict.fromkeys(tag_ids):
-                self.session.add(
-                    MixcutAssetTag(library_asset_id=library_asset_id, tag_id=tag_id)
-                )
+                self.session.add(MixcutAssetTag(library_asset_id=library_asset_id, tag_id=tag_id))
         await self.session.commit()
 
-        ref = (await self.lookup.get_many(self.session, [library_asset_id])).get(
-            library_asset_id
-        )
+        ref = (await self.lookup.get_many(self.session, [library_asset_id])).get(library_asset_id)
         current_tags = list(
             await self.session.scalars(
                 select(MixcutAssetTag.tag_id).where(
@@ -263,9 +265,7 @@ class MixcutAssetService:
         if row is None:
             raise MixcutAssetNotFound()
         await self.session.execute(
-            delete(MixcutAssetTag).where(
-                MixcutAssetTag.library_asset_id == library_asset_id
-            )
+            delete(MixcutAssetTag).where(MixcutAssetTag.library_asset_id == library_asset_id)
         )
         await self.session.delete(row)
         await self.session.commit()
@@ -340,9 +340,7 @@ class MixcutAssetService:
             row.sort_order = sort_order
         await self.session.commit()
         count = int(
-            await self.session.scalar(
-                select(func.count()).where(MixcutAssetTag.tag_id == tag_id)
-            )
+            await self.session.scalar(select(func.count()).where(MixcutAssetTag.tag_id == tag_id))
             or 0
         )
         return MixcutTagOut(id=row.id, name=row.name, sort_order=row.sort_order, asset_count=count)
@@ -366,9 +364,7 @@ class MixcutAssetService:
         ids = list(dict.fromkeys(item for item in library_asset_ids if item))
         existing = set(
             await self.session.scalars(
-                select(MixcutAsset.library_asset_id).where(
-                    MixcutAsset.library_asset_id.in_(ids)
-                )
+                select(MixcutAsset.library_asset_id).where(MixcutAsset.library_asset_id.in_(ids))
             )
         )
         targets = [asset_id for asset_id in ids if asset_id in existing]
@@ -412,9 +408,7 @@ class MixcutAssetService:
         elif action == "remove":
             if targets:
                 await self.session.execute(
-                    delete(MixcutAssetTag).where(
-                        MixcutAssetTag.library_asset_id.in_(targets)
-                    )
+                    delete(MixcutAssetTag).where(MixcutAssetTag.library_asset_id.in_(targets))
                 )
                 await self.session.execute(
                     delete(MixcutAsset).where(MixcutAsset.library_asset_id.in_(targets))
@@ -424,6 +418,121 @@ class MixcutAssetService:
             affected = 0
         await self.session.commit()
         return MixcutBulkOut(affected=affected)
+
+    async def list_frameworks(self, actor: CurrentUser) -> list[MixcutFrameworkOut]:
+        stmt = select(MixcutFramework).order_by(MixcutFramework.updated_at.desc())
+        if not actor.has("mixcut:framework:manage:any"):
+            stmt = stmt.where(MixcutFramework.owner_id == actor.id)
+        rows = (await self.session.scalars(stmt)).all()
+        return [self._framework_out(row) for row in rows]
+
+    async def get_framework(self, framework_id: str, actor: CurrentUser) -> MixcutFrameworkOut:
+        row = await self.session.get(MixcutFramework, framework_id)
+        if row is None:
+            raise MixcutFrameworkNotFound()
+        self._require_framework_access(row, actor)
+        return self._framework_out(row)
+
+    async def create_framework(
+        self, actor: CurrentUser, *, name: str, config: MixcutFrameworkConfig
+    ) -> MixcutFrameworkOut:
+        await self._validate_framework_config(config)
+        row = MixcutFramework(
+            name=name,
+            owner_id=actor.id,
+            config=config.model_dump(by_alias=False),
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._framework_out(row)
+
+    async def update_framework(
+        self,
+        framework_id: str,
+        actor: CurrentUser,
+        *,
+        name: str | None,
+        config: MixcutFrameworkConfig | None,
+    ) -> MixcutFrameworkOut:
+        row = await self.session.get(MixcutFramework, framework_id)
+        if row is None:
+            raise MixcutFrameworkNotFound()
+        self._require_framework_access(row, actor)
+        if config is not None:
+            await self._validate_framework_config(config)
+            row.config = config.model_dump(by_alias=False)
+        if name is not None:
+            row.name = name
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._framework_out(row)
+
+    async def delete_framework(self, framework_id: str, actor: CurrentUser) -> None:
+        row = await self.session.get(MixcutFramework, framework_id)
+        if row is None:
+            raise MixcutFrameworkNotFound()
+        self._require_framework_access(row, actor)
+        await self.session.delete(row)
+        await self.session.commit()
+
+    async def _validate_framework_config(self, config: MixcutFrameworkConfig) -> None:
+        try:
+            validate_segment_keys(config.segments)
+        except ValueError as exc:
+            raise MixcutInvalidFramework(details={"reason": str(exc)}) from exc
+
+        categories = set(await self.session.scalars(select(MixcutCategory.id)))
+        tags = set(await self.session.scalars(select(MixcutTag.id)))
+        manual_ids = {
+            asset_id
+            for segment in config.segments
+            if segment.mode == "manual"
+            for asset_id in segment.asset_ids
+        }
+        rows = {
+            row.library_asset_id: row
+            for row in (
+                await self.session.scalars(
+                    select(MixcutAsset).where(MixcutAsset.library_asset_id.in_(manual_ids))
+                )
+            ).all()
+        }
+        for segment in config.segments:
+            if segment.category_id not in categories:
+                raise MixcutInvalidFramework(
+                    details={"segment": segment.key, "categoryId": segment.category_id}
+                )
+            missing_tags = [tag_id for tag_id in segment.tag_ids if tag_id not in tags]
+            if missing_tags:
+                raise MixcutInvalidFramework(
+                    details={"segment": segment.key, "tagIds": missing_tags}
+                )
+            if segment.mode == "manual":
+                if not segment.asset_ids:
+                    raise MixcutInvalidFramework(
+                        details={"segment": segment.key, "reason": "手动段至少选一条素材"}
+                    )
+                for asset_id in segment.asset_ids:
+                    row = rows.get(asset_id)
+                    if row is None or row.category_id != segment.category_id:
+                        raise MixcutInvalidFramework(
+                            details={"segment": segment.key, "assetId": asset_id}
+                        )
+
+    def _require_framework_access(self, row: MixcutFramework, actor: CurrentUser) -> None:
+        if row.owner_id != actor.id and not actor.has("mixcut:framework:manage:any"):
+            raise MixcutFrameworkForbidden()
+
+    def _framework_out(self, row: MixcutFramework) -> MixcutFrameworkOut:
+        return MixcutFrameworkOut(
+            id=row.id,
+            name=row.name,
+            owner_id=row.owner_id,
+            config=MixcutFrameworkConfig.model_validate(row.config),
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
 
     async def _require_category(self, category_id: str) -> None:
         found = await self.session.scalar(

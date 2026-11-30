@@ -41,3 +41,21 @@ class MixcutTaxonomyExists(AppError):
     code = errors.code(409, 4)
     message = "同名类别或标签已存在"
     http_status = 409
+
+
+class MixcutFrameworkNotFound(AppError):
+    code = errors.code(404, 4)
+    message = "框架不存在或已删除"
+    http_status = 404
+
+
+class MixcutFrameworkForbidden(AppError):
+    code = errors.code(403, 3)
+    message = "只能管理自己创建的框架"
+    http_status = 403
+
+
+class MixcutInvalidFramework(AppError):
+    code = errors.code(400, 6)
+    message = "框架配置不合法，请检查段、类别、标签和手动素材"
+    http_status = 400

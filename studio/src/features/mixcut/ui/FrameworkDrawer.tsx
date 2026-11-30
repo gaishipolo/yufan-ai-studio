@@ -1,0 +1,196 @@
+import { useEffect, useState } from 'react';
+import type {
+  MixcutCategoryOut,
+  MixcutFrameworkConfig,
+  MixcutFrameworkOut,
+  MixcutTagOut,
+} from '@/shared/api/schema';
+import {
+  useMixcutFrameworks,
+  useSaveMixcutFramework,
+} from '@/entities/mixcut/api/mixcut.queries';
+import { toast } from '@/shared/lib/toast';
+import { Button, Modal } from '@/shared/ui';
+import { SegmentEditor } from './SegmentEditor';
+
+interface FrameworkDrawerProps {
+  open: boolean;
+  initialId?: string | null;
+  categories: MixcutCategoryOut[];
+  tags: MixcutTagOut[];
+  onClose: () => void;
+}
+
+function defaultConfig(categories: MixcutCategoryOut[]): MixcutFrameworkConfig {
+  return {
+    schemaVersion: 1,
+    segments: [
+      {
+        key: 's_1',
+        categoryId: categories[0]?.id ?? '',
+        mode: 'auto',
+        tagIds: [],
+        assetIds: [],
+      },
+      {
+        key: 's_2',
+        categoryId: categories[categories.length - 1]?.id ?? '',
+        mode: 'auto',
+        tagIds: [],
+        assetIds: [],
+      },
+    ],
+    limits: { assetMaxUsesPerOrder: 1 },
+  };
+}
+
+export function FrameworkDrawer({
+  open,
+  initialId,
+  categories,
+  tags,
+  onClose,
+}: FrameworkDrawerProps) {
+  const list = useMixcutFrameworks();
+  const save = useSaveMixcutFramework();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultConfig(categories));
+  const frameworks = list.data ?? [];
+
+  const load = (framework: MixcutFrameworkOut | null) => {
+    if (framework) {
+      setSelectedId(framework.id);
+      setName(framework.name);
+      setConfig(framework.config);
+    } else {
+      setSelectedId(null);
+      setName('');
+      setConfig(defaultConfig(categories));
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const initial = initialId ? frameworks.find((item) => item.id === initialId) : null;
+    load(initial ?? null);
+    // 只在打开/初始 id 变化时重置，避免列表刷新冲掉正在编辑的内容
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialId]);
+
+  const busy = save.create.isPending || save.update.isPending || save.remove.isPending;
+
+  const persist = () => {
+    if (!name.trim()) {
+      toast('给框架起个名字');
+      return;
+    }
+    if (config.segments.length === 0) {
+      toast('至少保留一段');
+      return;
+    }
+    if (selectedId) {
+      save.update.mutate(
+        { id: selectedId, body: { name: name.trim(), config } },
+        {
+          onSuccess: (framework) => {
+            toast('框架已保存');
+            load(framework);
+          },
+          onError: (error) => toast(error instanceof Error ? error.message : '保存失败'),
+        },
+      );
+      return;
+    }
+    save.create.mutate(
+      { name: name.trim(), config },
+      {
+        onSuccess: (framework) => {
+          toast('框架已创建');
+          load(framework);
+        },
+        onError: (error) => toast(error instanceof Error ? error.message : '创建失败'),
+      },
+    );
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title="框架管理" width={980}>
+      <div className="grid min-h-[420px] grid-cols-[220px_minmax(0,1fr)] gap-4">
+        <aside className="flex flex-col gap-1.5 border-r border-line pr-3">
+          <Button size="sm" variant="primary" onClick={() => load(null)}>
+            新建框架
+          </Button>
+          {frameworks.map((framework) => (
+            <button
+              key={framework.id}
+              type="button"
+              onClick={() => load(framework)}
+              className={
+                selectedId === framework.id
+                  ? 'rounded-md bg-panel-soft px-2.5 py-2 text-left text-xs font-semibold text-ink'
+                  : 'rounded-md px-2.5 py-2 text-left text-xs text-ink-soft hover:bg-panel-soft'
+              }
+            >
+              <span className="block truncate">{framework.name}</span>
+              <span className="mt-0.5 block text-meta text-ink-mute">
+                {framework.config.segments.length} 段 · 上限{' '}
+                {framework.config.limits?.assetMaxUsesPerOrder ?? 1}
+              </span>
+            </button>
+          ))}
+        </aside>
+
+        <section className="flex min-w-0 flex-col gap-3">
+          <label className="flex flex-col gap-1 text-xs text-ink-soft">
+            名称
+            <input
+              value={name}
+              maxLength={80}
+              placeholder="例如：头灯号-日常迭代"
+              onChange={(event) => setName(event.target.value)}
+              className="h-8 rounded-md border border-line bg-panel px-2 text-xs text-ink outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70"
+            />
+          </label>
+          <SegmentEditor
+            config={config}
+            categories={categories}
+            tags={tags}
+            onChange={setConfig}
+          />
+          <div className="mt-auto flex items-center justify-between pt-3">
+            <div>
+              {selectedId && (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    save.remove.mutate(selectedId, {
+                      onSuccess: () => {
+                        toast('框架已删除');
+                        load(null);
+                      },
+                      onError: (error) =>
+                        toast(error instanceof Error ? error.message : '删除失败'),
+                    })
+                  }
+                >
+                  删除
+                </Button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <Button onClick={onClose} disabled={busy}>
+                关闭
+              </Button>
+              <Button variant="primary" loading={busy} onClick={persist}>
+                保存框架
+              </Button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </Modal>
+  );
+}

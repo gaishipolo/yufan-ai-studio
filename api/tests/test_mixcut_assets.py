@@ -75,6 +75,7 @@ def test_mixcut_taxonomy_has_default_categories(client: TestClient) -> None:
     data = response.json()["data"]
     assert [item["id"] for item in data["categories"]] == ["cat_front", "cat_mid", "cat_back"]
 
+
 def test_mixcut_taxonomy_bulk_and_invalid(client: TestClient) -> None:
     import uuid
 
@@ -137,4 +138,54 @@ def test_mixcut_taxonomy_bulk_and_invalid(client: TestClient) -> None:
     removed = client.delete(f"{API}/mixcut/assets/{asset['id']}", headers=headers)
     assert removed.status_code == 200, removed.text
     assert client.delete(f"{API}/mixcut/tags/{tag_id}", headers=headers).status_code == 200
-    assert client.delete(f"{API}/mixcut/categories/{category_id}", headers=headers).status_code == 200
+    assert (
+        client.delete(f"{API}/mixcut/categories/{category_id}", headers=headers).status_code == 200
+    )
+
+
+def test_mixcut_framework_crud_and_validation(client: TestClient) -> None:
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    config = {
+        "segments": [
+            {"key": "s1", "categoryId": "cat_front", "mode": "auto", "tagIds": []},
+            {"key": "s2", "categoryId": "cat_back", "mode": "auto", "tagIds": []},
+        ],
+        "limits": {"assetMaxUsesPerOrder": 2},
+    }
+    created = client.post(
+        f"{API}/mixcut/frameworks",
+        json={"name": f"测试框架-{suffix}", "config": config},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    framework = created.json()["data"]
+    assert [segment["key"] for segment in framework["config"]["segments"]] == ["s1", "s2"]
+
+    listed = client.get(f"{API}/mixcut/frameworks", headers=headers).json()["data"]
+    assert any(item["id"] == framework["id"] for item in listed)
+
+    bad = client.post(
+        f"{API}/mixcut/frameworks",
+        json={
+            "name": f"坏框架-{suffix}",
+            "config": {
+                "segments": [{"key": "s1", "categoryId": "missing", "mode": "auto", "tagIds": []}]
+            },
+        },
+        headers=headers,
+    )
+    assert bad.status_code == 400, bad.text
+
+    patched = client.patch(
+        f"{API}/mixcut/frameworks/{framework['id']}",
+        json={"name": f"改名框架-{suffix}"},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["data"]["name"] == f"改名框架-{suffix}"
+
+    deleted = client.delete(f"{API}/mixcut/frameworks/{framework['id']}", headers=headers)
+    assert deleted.status_code == 200, deleted.text

@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Index, Integer, String, UniqueConstraint
+from typing import Any
+
+from sqlalchemy import JSON, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.base import Base, TimestampMixin, UUIDMixin
@@ -36,12 +38,19 @@ class MixcutAsset(Base, TimestampMixin):
     created_by: Mapped[str] = mapped_column(String(32), nullable=False)
 
 
+class MixcutFramework(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "mixcut_frameworks"
+    __table_args__ = (Index("ix_mixcut_frameworks_owner", "owner_id"),)
+
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+
 class MixcutAssetTag(Base, UUIDMixin):
     __tablename__ = "mixcut_asset_tags"
     __table_args__ = (
-        UniqueConstraint(
-            "library_asset_id", "tag_id", name="uq_mixcut_asset_tags_asset_tag"
-        ),
+        UniqueConstraint("library_asset_id", "tag_id", name="uq_mixcut_asset_tags_asset_tag"),
         Index("ix_mixcut_asset_tags_tag", "tag_id"),
     )
 

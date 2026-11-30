@@ -1144,6 +1144,50 @@ export interface MixcutCategoryOut {
   assetCount: number;
 }
 
+/** MixcutFrameworkConfig */
+export interface MixcutFrameworkConfig {
+  schemaVersion?: number;
+  segments: MixcutSegment[];
+  limits?: MixcutFrameworkLimits;
+  settings?: Record<string, unknown>;
+}
+
+/** MixcutFrameworkIn */
+export interface MixcutFrameworkIn {
+  name: string;
+  config: MixcutFrameworkConfig;
+}
+
+/** MixcutFrameworkLimits */
+export interface MixcutFrameworkLimits {
+  assetMaxUsesPerOrder?: number;
+}
+
+/** MixcutFrameworkOut */
+export interface MixcutFrameworkOut {
+  id: string;
+  name: string;
+  ownerId: string;
+  config: MixcutFrameworkConfig;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** MixcutFrameworkPatchIn */
+export interface MixcutFrameworkPatchIn {
+  name?: string | null;
+  config?: MixcutFrameworkConfig | null;
+}
+
+/** MixcutSegment */
+export interface MixcutSegment {
+  key: string;
+  categoryId: string;
+  mode?: "auto" | "manual";
+  tagIds?: string[];
+  assetIds?: string[];
+}
+
 /** MixcutStatusOut */
 export interface MixcutStatusOut {
   ready: boolean;
@@ -2811,6 +2855,16 @@ export interface EndpointData {
   "DELETE /api/v1/mixcut/categories/{category_id}": Record<string, boolean>;
   /** 改类别 */
   "PATCH /api/v1/mixcut/categories/{category_id}": MixcutCategoryOut;
+  /** 我的框架 */
+  "GET /api/v1/mixcut/frameworks": MixcutFrameworkOut[];
+  /** 新建框架 */
+  "POST /api/v1/mixcut/frameworks": MixcutFrameworkOut;
+  /** 删除框架 */
+  "DELETE /api/v1/mixcut/frameworks/{framework_id}": Record<string, boolean>;
+  /** 框架详情 */
+  "GET /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
+  /** 编辑框架 */
+  "PATCH /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
   /** 新增标签 */
   "POST /api/v1/mixcut/tags": MixcutTagOut;
   /** 删除标签 */
