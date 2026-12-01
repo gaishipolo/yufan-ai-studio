@@ -1,0 +1,120 @@
+"""LLM 配置页 REST：写库、来源字段与错误码映射（400/409/503）。
+
+store 的单元用例钉实现；这里钉的是**协议面**：写进去的键要从数据库读出来，
+校验失败是 400、CAS 冲突是 409、快照不可用是 503 —— 这三条只要有一条退化成
+500，页面就只能看到「服务端错误」。
+"""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import delete
+
+from core.config import get_settings
+from db.runtime_settings import RuntimeSetting
+from db.session import get_session_factory
+from infra.runtime_settings.resolve import ConfigUnavailable, get_resolver, reset_resolver
+from infra.runtime_settings.store import RuntimeConflict
+
+_SAVE = {
+    "name": "primary",
+    "baseUrl": "https://llm.example/v1",
+    "apiKey": "sk-123456",
+    "models": [{"id": "primary/a", "upstream": "a"}],
+}
+
+
+async def _wipe() -> None:
+    async with get_session_factory()() as session:
+        await session.execute(delete(RuntimeSetting))
+        await session.commit()
+
+
+@pytest.fixture(autouse=True)
+async def clean(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "config_secret_key", "test-master-key")
+    for key in list(os.environ):
+        if key.startswith("LLM_"):
+            monkeypatch.delenv(key, raising=False)
+    await _wipe()
+    reset_resolver()
+    yield
+    await _wipe()
+    reset_resolver()
+
+
+def test_put_then_get_reads_database(client: TestClient, api: str) -> None:
+    response = client.put(f"{api}/llm-config/providers", json=_SAVE)
+    assert response.status_code == 200, response.text
+    saved = response.json()["data"]
+    assert saved["source"] == "database"
+    assert saved["apiKeyMasked"] == "sk***56"
+
+    response = client.get(f"{api}/llm-config/providers")
+    assert response.status_code == 200, response.text
+    (provider,) = response.json()["data"]["providers"]
+    assert provider["name"] == "primary"
+    assert provider["source"] == "database"
+    assert provider["models"] == [{"id": "primary/a", "upstream": "a"}]
+    # 明文不进任何出参
+    assert "sk-123456" not in response.text
+
+    deleted = client.delete(f"{api}/llm-config/providers/primary")
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["data"]["providers"] == []
+
+
+def test_put_maps_validation_error_to_400(client: TestClient, api: str) -> None:
+    response = client.put(
+        f"{api}/llm-config/providers", json={**_SAVE, "baseUrl": "notaurl"}
+    )
+
+    assert response.status_code == 400, response.text
+    assert "网关地址" in response.json()["message"]
+
+
+def test_put_maps_write_conflict_to_409(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import modules.llm_config.store as store_module
+
+    async def conflict(*args: object, **kwargs: object) -> tuple[str, ...]:
+        raise RuntimeConflict("配置写入冲突，请稍后重试")
+
+    monkeypatch.setattr(store_module.runtime_store, "write", conflict)
+
+    response = client.put(f"{api}/llm-config/providers", json=_SAVE)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] // 100 == 409
+
+
+def test_get_maps_unavailable_config_to_503(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unavailable(_self: object, *, force: bool = False) -> None:
+        raise ConfigUnavailable("运行时配置暂不可用")
+
+    monkeypatch.setattr(type(get_resolver()), "refresh", unavailable)
+
+    response = client.get(f"{api}/llm-config/providers")
+
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] // 100 == 503
+
+
+def test_put_maps_unavailable_config_to_503(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unavailable(_self: object, *, force: bool = False) -> None:
+        raise ConfigUnavailable("运行时配置暂不可用")
+
+    monkeypatch.setattr(type(get_resolver()), "refresh", unavailable)
+
+    response = client.put(f"{api}/llm-config/providers", json=_SAVE)
+
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] // 100 == 503
