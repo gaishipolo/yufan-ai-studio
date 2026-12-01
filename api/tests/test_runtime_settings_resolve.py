@@ -1,4 +1,4 @@
-"""resolver：优先级、revision 刷新、驱动 Settings 覆盖。"""
+"""resolver：优先级、revision 刷新、驱动 Settings 覆盖、库不可用时的降级。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ import pytest
 from core.config import get_settings
 from db.runtime_settings import RuntimeSetting
 from db.session import get_session_factory
-from infra.runtime_settings.resolve import get_resolver, reset_resolver
+from infra.runtime_settings import store
+from infra.runtime_settings.resolve import ConfigUnavailable, get_resolver, reset_resolver
 from infra.runtime_settings.store import write
 
 
@@ -100,3 +101,101 @@ async def test_vendor_settings_takes_database_overrides(
     monkeypatch.setenv("AGNES_BASE_URL", "https://env")
     clear_cache()
     assert vendor_settings(DemoSettings, env_prefix="AGNES")().base_url == "https://env"
+
+
+async def test_vendor_settings_covers_aliased_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """声明了 `validation_alias` 的字段同样吃数据库覆盖。
+
+    `LibTvSettings.node` 是 `AliasChoices("NODE_BINARY", "LIBTV_NODE")`：pydantic
+    默认**只认别名当构造参数**，`node=...` 会被 `extra="ignore"` 当未知参数丢掉
+    （连报错都没有）。而 resolver 只能按字段名把覆盖值交出去，于是库里配的
+    `LIBTV_NODE` 永远进不了实例 —— 运维页写着「已生效」，实际跑的还是默认值。
+    修法是驱动配置打开 `validate_by_name`（见 `infra.driver_config`）。
+    """
+    from pydantic import AliasChoices, Field
+
+    from infra import driver_config as driver_config_module
+    from infra.driver_config import DriverSettings, driver_config
+    from infra.env_settings import clear_cache, vendor_settings
+
+    # 本地定义的子类会被 `__init_subclass__` 登记进巡检表。先换成副本再定义，
+    # 用例结束后 monkeypatch 换回原列表：这个假类不在 `.env.example` 里，留着会让
+    # `test_config_guard` 的「示例必须列全每个键」判失败。
+    monkeypatch.setattr(
+        driver_config_module, "_REGISTRY", list(driver_config_module._REGISTRY)
+    )
+
+    class AliasedSettings(DriverSettings):
+        model_config = driver_config("ALIASED")
+
+        node: str = Field(
+            "node", validation_alias=AliasChoices("NODE_BINARY", "ALIASED_NODE")
+        )
+
+    for key in ("ALIASED_NODE", "NODE_BINARY"):
+        monkeypatch.delenv(key, raising=False)
+    async with get_session_factory()() as session:
+        await write(
+            session,
+            {"ALIASED_NODE": "/opt/tools/node"},
+            secret_keys=set(),
+            actor="t",
+        )
+    resolver = get_resolver()
+    await resolver.refresh(force=True)
+
+    clear_cache()
+    getter = vendor_settings(AliasedSettings, env_prefix="ALIASED")
+    assert getter().node == "/opt/tools/node"
+
+
+async def test_refresh_failure_keeps_last_good_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """库连不上时沿用最后一次成功的快照，且不抛。
+
+    读配置是同步热路径（每个请求、每次提交都走）：一次数据库抖动不能变成一串
+    500，也不能把已有快照清空（清空 = 所有「库里配了的值」看起来都像没配，
+    症状要到第一个任务才出现）。
+    """
+
+    async def unavailable(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("database is gone")
+
+    async with get_session_factory()() as session:
+        await write(
+            session, {"AGNES_BASE_URL": "https://db"}, secret_keys=set(), actor="t"
+        )
+    resolver = get_resolver()
+    await resolver.refresh(force=True)
+    revision = resolver.revision()
+
+    monkeypatch.setattr(store, "read_revision", unavailable)
+    monkeypatch.setattr(store, "load_snapshot", unavailable)
+
+    await resolver.refresh()  # 不抛
+    await resolver.refresh(force=True)  # 强制重读也走同一条降级路径
+    assert resolver.effective("AGNES_BASE_URL") == ("https://db", "database")
+    assert dict(resolver.values())["AGNES_BASE_URL"] == "https://db"
+    assert resolver.revision() == revision
+
+
+async def test_refresh_failure_without_snapshot_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """从未成功加载过时的失败必须显式抛 `ConfigUnavailable`。
+
+    悄悄返回空快照是最坏的形态：启动看起来正常，之后所有密钥配置都像没配，
+    报错要到第一个任务才出现，而且看起来像「配置丢了」。
+    """
+
+    async def unavailable(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("database is gone")
+
+    monkeypatch.setattr(store, "read_revision", unavailable)
+    resolver = get_resolver()  # fixture 已 reset：没有任何快照
+    with pytest.raises(ConfigUnavailable):
+        await resolver.refresh()
+    assert resolver.values() == {}

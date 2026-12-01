@@ -110,8 +110,8 @@ class ImageAssetSettings(DriverSettings):
     timeout_sec: float = 60.0
 
 
-# 与入库白名单、供应商配置共用同一套 mtime 指纹缓存：三处口径一致，
-# 运维页改一次 .env 就全链路生效，不存在「这里改了那里没改」。
+# 与入库白名单、供应商配置共用同一套 revision 缓存：三处口径一致，
+# 经配置接口改一次就全链路生效，不存在「这里改了那里没改」。
 get_image_asset_settings = vendor_settings(ImageAssetSettings, env_prefix="IMAGE_ASSET")
 
 

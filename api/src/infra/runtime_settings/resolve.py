@@ -72,18 +72,27 @@ class RuntimeSettingsResolver:
         return self._revision
 
     def effective(self, key: str, default: str = "") -> tuple[str, str]:
-        if key in os.environ:
-            return os.environ[key], "environment"
-        if key in self._values:
-            return self._values[key], "database"
+        # 每层只用一次 `.get`：`in` + `[]` 之间隔着一次查找，期间别的线程删掉这个
+        # 键就是一个 KeyError，而这是每个请求都会走的读路径。值都是字符串，
+        # `None` 只可能是「没有这个键」。
+        env_value = os.environ.get(key)
+        if env_value is not None:
+            return env_value, "environment"
+        db_value = self._values.get(key)
+        if db_value is not None:
+            return db_value, "database"
         return default, "default"
 
     def overrides_for_prefix(self, prefix: str, fields: Sequence[str]) -> dict[str, str]:
         wanted = set(fields)
         result: dict[str, str] = {}
         head = f"{prefix.upper()}_"
+        # 环境变量名按**大写**比对：pydantic 匹配环境变量不分大小写，所以库里
+        # `agnes_base_url` 与环境里 `AGNES_BASE_URL` 是同一个配置项，不能两边都
+        # 塞进构造参数（优先级是 env > DB，环境里有了就不该再用库里的值）。
+        env_names = {name.upper() for name in os.environ}
         for key, value in self._values.items():
-            if not key.startswith(head) or key in os.environ:
+            if not key.startswith(head) or key.upper() in env_names:
                 continue
             field = key[len(head) :].lower()
             if field in wanted:

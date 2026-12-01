@@ -95,6 +95,9 @@ def vendor_settings(
         primary = prefixes[0]
         # 只有 pydantic 的 Settings 知道自己的字段名；非 pydantic 的替身类没有
         # `model_fields`，也就无从把数据库覆盖值映射成构造参数（不做覆盖）。
+        # 字段名能当构造参数，是因为驱动配置打开了 `validate_by_name`：带
+        # `validation_alias` 的字段（`LibTvSettings.node`）默认只认别名，按字段名
+        # 传进来的值会被静默丢掉 —— 那等于库里的值永远进不了实例。
         overrides = resolver.overrides_for_prefix(
             primary, tuple(getattr(cls, "model_fields", ()))
         )

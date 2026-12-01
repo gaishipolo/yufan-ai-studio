@@ -90,10 +90,12 @@ class LibTvSettings(DriverSettings):
     free_queue_enabled: bool = False
 
 
-# 配置热生效（D3）：mtime 指纹缓存替代原 `lru_cache`，改 `.env` 下次请求即生效。
+# 配置热生效（D3）：缓存键是「运行时配置 revision + 环境变量快照」——经配置
+# 写入接口改的值下一次请求就进新实例；**手改 `.env` 不再热生效**（没有写入端推进
+# revision，快照不变），那类改动要重启或经配置接口写一次落库。
 #
 # 对 libtv 尤其实际：`browser_urls` 是**免费队列账号池**、`credits_browser_url`
-# 是**积分账号**。账号掉线要换账号时，改 `.env` 就能立刻生效，不必重启服务 ——
+# 是**积分账号**。账号掉线要换账号时，经配置接口改完就能立刻生效，不必重启服务 ——
 # 而「换账号」正是为了绕开 `EXECUTOR_BUSY`（排队信号）卡住的情况。
 #: `NODE_BINARY` 也纳进快照：它是 node 的旧名（别名），改它要能立刻生效，
 #: 而它不带 `LIBTV_` 前缀，只按前缀扫环境变量会漏掉。

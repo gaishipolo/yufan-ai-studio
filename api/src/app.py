@@ -203,12 +203,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await resolver.refresh(force=True)
     except Exception as exc:  # noqa: BLE001
         raise RuntimeError(f"运行时配置加载失败：{exc}") from exc
-    config_stop = asyncio.Event()
-    config_task: asyncio.Task[None] | None = None
-    if settings.app_env != "test":
-        # 测试不启轮询：用例用显式 `await resolver.refresh(...)` 控制快照，
-        # 后台任务会和断言抢「这一版配置」的时序。
-        config_task = asyncio.create_task(resolver.run_forever(config_stop))
 
     # 启动恢复的唯一入口：模块自带的 startup 与框架恢复都在里面执行。
     # `worker_enabled` 是动作级约束（本实例不消费队列 → 不做恢复），
@@ -275,7 +269,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "METRICS_ENABLED 已开但未设置 METRICS_TOKEN：/metrics 将返回 403，抓不到任何指标"
         )
 
+    config_stop = asyncio.Event()
+    config_task: asyncio.Task[None] | None = None
     try:
+        # 轮询任务**在 try 之内**创建，且与 `yield` 之间不再夹任何启动动作：
+        # 之前它建在 `try` 前面，中间任何一步失败都会带着一个没人取消的后台任务
+        # 退出启动流程（每 TTL 一次打库，`finally` 又进不去）。
+        if settings.app_env != "test":
+            # 测试不启轮询：用例用显式 `await resolver.refresh(...)` 控制快照，
+            # 后台任务会和断言抢「这一版配置」的时序。
+            config_task = asyncio.create_task(resolver.run_forever(config_stop))
         yield
     finally:
         # 停机必须**按顺序全部走完**：调度器 → 队列 worker → 出站连接 → 数据库

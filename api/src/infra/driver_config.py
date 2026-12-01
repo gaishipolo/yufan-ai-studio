@@ -43,6 +43,12 @@ def driver_config(prefix: str) -> SettingsConfigDict:
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # 字段名也当构造参数认。声明了 `validation_alias` 的字段（`LibTvSettings.node`
+        # 的 `NODE_BINARY` / `LIBTV_NODE`）默认**只认别名**，按字段名传进来的值会被
+        # `extra="ignore"` 静默丢掉 —— 运行时配置按字段名把数据库覆盖值交给构造函数，
+        # 少了这一项，库里配的别名键永远进不了实例（看起来配了，跑的还是默认值）。
+        # 只影响构造参数：环境变量仍然只按别名 / `前缀_字段名` 匹配（不受影响）。
+        validate_by_name=True,
     )
 
 
@@ -59,6 +65,8 @@ class DriverSettings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # 与 `driver_config()` 一致：字段名可当构造参数，别名字段也能被覆盖
+        validate_by_name=True,
     )
 
     # 这个配置贡献哪些能力的「单次提交耗时预算」（能力名用 Capability 的 value）。
