@@ -1,7 +1,15 @@
 """runtime_settings 的持久化：加密、单事务写入、revision CAS。
 
-写入与 revision 在**同一个事务**：`app_meta.set_json` 冲突时会回滚整个会话，
-所以整笔写入按「回滚 → 重读 revision → 重新 upsert」重试，最多 3 次。
+写入与 revision 在**同一个事务**。`app_meta.set_json` 的冲突有两条路径，
+它们的收尾方式不同：
+
+- `StaleDataError`（读完之后被别人改过，flush 落空）：`set_json` **自己**
+  `rollback()` 整个会话，本次 upsert 也一并作废；
+- 版本号对不上（`expected_version` 不符）：**不抛异常**，直接返回 `False`，
+  会话仍然脏，本轮 upsert 还挂在事务里。
+
+所以 `write` 的重试单位是「整笔写入」而不是「只重试 revision」；重试用尽时
+先 `rollback()` 再抛 `RuntimeConflict`，绝不把半截写入留给调用方 commit。
 """
 
 from __future__ import annotations
@@ -80,7 +88,7 @@ async def _bump_revision(session: AsyncSession, actor: str) -> bool:
     )
 
 
-def _upsert(session: AsyncSession, values: Mapping[str, str], secret_keys: set[str], actor: str):
+def _upsert(values: Mapping[str, str], secret_keys: set[str], actor: str):
     insert = sqlite_insert if get_settings().is_sqlite else pg_insert
     now = utcnow()
     for key, value in values.items():
@@ -103,6 +111,30 @@ def _upsert(session: AsyncSession, values: Mapping[str, str], secret_keys: set[s
         yield statement
 
 
+async def _reject_secret_downgrade(
+    session: AsyncSession, values: Mapping[str, str], secret_keys: set[str]
+) -> None:
+    """拒绝把已按密钥落库的键改写成明文。
+
+    `is_secret` 由调用方声明，store 无从推断；一把**忘了传 `secret_keys`** 的调用
+    会把 `v1:` 密文覆盖成明文——没有报错、没有日志，凭据就这么静默泄漏了。
+    所以这里宁可直接拒绝（`ValueError`，一个字都不落库），也不替调用方猜本意。
+
+    「密文 → 密文」和「明文 → 密文」都是允许的，只有「密文 → 明文」是错的。
+    """
+    if not values:
+        return
+    rows = await session.scalars(
+        select(RuntimeSetting.key).where(
+            RuntimeSetting.key.in_(list(values)),
+            RuntimeSetting.is_secret.is_(True),
+        )
+    )
+    offenders = sorted(set(rows) - secret_keys)
+    if offenders:
+        raise ValueError("这些键是密钥，写入时必须标记为密钥：" + "、".join(offenders))
+
+
 async def write(
     session: AsyncSession,
     values: Mapping[str, str],
@@ -111,20 +143,36 @@ async def write(
     actor: str,
     removals: Iterable[str] = (),
 ) -> tuple[str, ...]:
+    """写入 / 删除若干键并推进 revision，返回「写了的键 + 删了的键」。
+
+    三条不变量：
+
+    - **removals 优先**：同一个键既在 `values` 又在 `removals` 时按删除处理——
+      不 upsert，也不出现在返回值里（它确实没被写）；
+    - **密钥不可降级**：库里已是 `is_secret` 的键这次必须仍在 `secret_keys` 里，
+      否则 `ValueError` 且什么都不写（见 `_reject_secret_downgrade`）；
+    - **全成或全不写**：upsert / 删除 / revision 在同一事务，重试用尽时先回滚
+      再抛 `RuntimeConflict`。
+    """
+    removed = tuple(dict.fromkeys(removals))
+    written = {key: value for key, value in values.items() if key not in removed}
+    await _reject_secret_downgrade(session, written, secret_keys)
     stored = {
         key: (encrypt_secret(key, value) if key in secret_keys else value)
-        for key, value in values.items()
+        for key, value in written.items()
     }
-    removed = tuple(dict.fromkeys(removals))
     for _ in range(WRITE_RETRIES):
-        for statement in _upsert(session, stored, secret_keys, actor):
+        for statement in _upsert(stored, secret_keys, actor):
             await session.execute(statement)
         if removed:
             await session.execute(delete(RuntimeSetting).where(RuntimeSetting.key.in_(removed)))
         if await _bump_revision(session, actor):
             await session.commit()
             return tuple(dict.fromkeys([*stored, *removed]))
-        # set_json 冲突时已回滚，整笔重来
+        # 本轮没 bump 成功：StaleDataError 分支 set_json 已回滚整个会话，版本不符
+        # 分支则返回 False 且会话仍脏。两种情况下都直接进入下一轮（下一轮会重新
+        # 执行这些 upsert），失败到底由下面的 rollback 兜底。
+    await session.rollback()
     raise RuntimeConflict("配置写入冲突，请稍后重试")
 
 
