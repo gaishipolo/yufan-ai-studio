@@ -30,8 +30,7 @@ class LlmProviderOut(CamelModel):
     api_key_masked: str = ""
     api_key_fingerprint: str = ""
     models: list[LlmModelOut] = Field(default_factory=list)
-    #: 生效来源：environment / database / default（前端映射）。
-    source: str = "default"
+    source: str = "none"
     #: 该供应商自己的配置错误（模型列表解析失败）；其它供应商照常返回。
     config_error: str = ""
 
