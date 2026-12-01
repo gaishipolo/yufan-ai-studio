@@ -1,6 +1,6 @@
 """配置热生效：revision 缓存 vs 原 lru_cache。
 
-钉住 D3 拍板：改 `.env` / 环境变量 / 数据库里的运行时配置后**下次调用即生效**，
+钉住 D3 拍板：改环境变量 / 数据库里的运行时配置后**下次调用即生效**，
 无需重启。
 """
 
@@ -88,8 +88,8 @@ def test_no_driver_builds_its_own_cached_settings_getter() -> None:
     这正是 2026-11-23 空 key 事故的直接原因之一（改 `.env` 不生效，
     进程还在用旧值），也是 D3 要消灭的东西。
 
-    统一走 `kit/settings.py::vendor_settings`（revision 缓存）：改 `.env` /
-    环境变量 / 数据库里的运行时配置，下次请求即生效。
+    统一走 `kit/settings.py::vendor_settings`（revision 缓存）：改环境变量 /
+    数据库里的运行时配置，下次请求即生效（`.env` 只是清理前的最低优先级兜底）。
 
     `kit/settings.py` 自己不算违规（它在文档字符串里提到 `lru_cache`，
     且不导入它）。
@@ -111,5 +111,5 @@ def test_no_driver_builds_its_own_cached_settings_getter() -> None:
 
     assert not offenders, (
         "这些地方自建了 lru_cache 配置 getter，必须改用 kit/settings.py 的 "
-        "vendor_settings（改 .env 下次请求即生效）：" + ", ".join(offenders)
+        "vendor_settings（改数据库配置下次请求即生效）：" + ", ".join(offenders)
     )

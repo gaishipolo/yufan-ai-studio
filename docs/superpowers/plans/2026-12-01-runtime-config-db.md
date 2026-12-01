@@ -1791,6 +1791,10 @@ async def _check_runtime_settings(report: DoctorReport) -> None:
 > `.env` 残留键的提示放在**模块自检**里（`api/` 不许 import 业务模块）：
 > `model_driver.health` 检查运维页清单里的键，`llm_config` 新增 `health.py`
 > 检查 `LLM_<NAME>_*`。两处都用 `WARN`，过渡期不硬失败。
+>
+> 落地时这两条都分成了两档（终审修复）：`.env` 里有、库里**没有**行 → 「尚未导入，
+> 清理前先跑 `app config import-env`」；库里**已有**行才报「可清理」。下面的片段是
+> 初版思路，**以代码为准**。
 
 `modules/model_driver/health.py` 追加：
 
@@ -1920,7 +1924,19 @@ git commit -m "feat(config): 运行时配置自检与页面文案，契约同步
 2. `alembic upgrade head`；`app config import-env --dry-run` 复核后正式导入。
 3. 滚动上线；发布窗口内冻结配置修改。
 4. 验收：掩码/指纹与导入前一致、供应商连通测试通过、`app doctor` 通过。
-5. 验收后清理 `.env` 中已迁移的键；保留 `DB_URL`、`STORAGE_*`、`LLM_ALLOWED_HOSTS`、`CONFIG_SECRET_KEY`。
+5. 验收后清理 `.env` 中已迁移的键（**发布必做步骤，不是可选项**）。
+   - 清理方式：**删掉整行**，不要把值清空——`KEY=` 在自检里仍算「`.env` 里还留着」，
+     下一个人照着补值时还会以为它生效。
+   - 保留（不迁移，运行时仍从这里 / 环境变量读）：`DB_URL`、`STORAGE_*`、`ARCHIVE_*`、
+     `CONFIG_SECRET_KEY`、`LLM_ALLOWED_HOSTS`、`NODE_BINARY`，以及驱动调优参数
+     `AGNES` / `GRSAI` / `BAILIAN` / `IMAGE_ASSET` / `LIBRARY_INGEST` 的
+     `*_TIMEOUT_SEC` / `*_MODEL` / `*_MAX_BYTES`。
+   - 优先级与兜底：**进程环境变量 > 数据库 > `.env` > 代码默认值**。已迁移的键在库里
+     有行时数据库胜出（resolver 覆盖值作为构造参数，高于 dotenv）；库里**没有**行时会
+     回落到 `.env` 里那份，所以 `.env` 只是清理完成前的**最低优先级兜底**。留着它的
+     代价是误导（改它「看起来」生效）与「库里删了行、旧值悄悄回来」，这也是清理必须做
+     的原因。自检会把两种残留分开报：库里没有行的报「尚未导入，清理前先跑
+     `app config import-env`」，库里已有行的才报「可清理」。
 6. 回滚：清理前直接回滚镜像；清理后用 `app config export-env --include-secrets` 还原。
 
 ## Self-Review 记录

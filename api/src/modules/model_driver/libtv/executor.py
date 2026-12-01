@@ -86,7 +86,7 @@ class LibTvSettings(DriverSettings):
     credits_browser_url: str = ""
 
     #: 免费队列开关。下线后：模型 schema 只留 `credits`，提交侧拒绝 `free`。
-    #: 改 `.env` 后提交校验热生效；模型 schema 在 import 时生成，需重启后端。
+    #: 在运维页改完，提交校验下次请求即生效；模型 schema 在 import 时生成，需重启后端。
     free_queue_enabled: bool = False
 
 
@@ -103,7 +103,7 @@ get_libtv_settings = vendor_settings(LibTvSettings, env_prefix=("LIBTV", "NODE_B
 
 
 def free_queue_enabled() -> bool:
-    """免费队列是否开放（运维开关 `LIBTV_FREE_QUEUE_ENABLED`，改 .env 即生效）。"""
+    """免费队列是否开放（运维开关 `LIBTV_FREE_QUEUE_ENABLED`，运维页改完即生效）。"""
     return get_libtv_settings().free_queue_enabled
 
 

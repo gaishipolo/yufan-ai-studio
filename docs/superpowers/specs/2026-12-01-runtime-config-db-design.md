@@ -26,9 +26,25 @@
 | 部署形态 | 兼顾多副本，页面保存后所有副本约 1–2 秒内生效 |
 | 密钥保护 | 应用层 AES-256-GCM，主密钥来自 `CONFIG_SECRET_KEY` |
 | 配置优先级 | 进程环境变量 > 数据库 > 代码默认值 |
-| 旧 `.env` | 迁移后这两个页面管理的键不再从 `.env` 读取，导入后从文件清理 |
+| 旧 `.env` | 迁移后这两个页面管理的键不再从 `.env` 读取；`.env` 只作最低优先级兜底，导入验收后必须清理（见 §8.3、§9.2） |
 | 变更历史 | 仅键级审计（谁、何时、改了哪个键），不保留值历史与值回滚 |
 | 落地方案 | 专用 `runtime_settings` 表 + 加密 KV + revision 缓存 |
+
+### 2.1 `.env` 兜底关系（明确保留，本轮不移除 `env_file`）
+
+驱动配置类仍用 pydantic-settings 的 `env_file=(ENV_FILE,)`，因为 `DB_URL`、`STORAGE_*`
+/ `ARCHIVE_*`、`CONFIG_SECRET_KEY`、`LLM_ALLOWED_HOSTS`、`NODE_BINARY` 与各驱动的
+`*_TIMEOUT_SEC` / `*_MODEL` / `*_MAX_BYTES` 调优参数**只**从这里读（搬进库就成了
+自锁）。对已迁移的键，两层的关系是：
+
+- **库里有行 → 数据库胜出**：resolver 把行的值作为构造参数交给配置类，init 参数
+  优先级高于 dotenv；
+- **库里没有行 → 回落到 `.env` 里那份**（直到清理完成）。
+
+也就是说 `.env` 是**最低优先级的兜底**（env > DB > `.env` > 代码默认）。保留它换来
+平滑上线，代价是两种误导会一直在：改 `.env` 看起来「有效」，以及库里的行被删掉时
+旧值悄悄回来。因此**清理 `.env` 中已迁移的键是发布的必做步骤**（§9.2 第 5 步），
+不是可选优化；清理时删掉整行，而不是把值清空。
 
 ## 3. 非目标
 
@@ -192,6 +208,8 @@ LLM 特有事务边界：保存供应商 = 网关 + 可选密钥 + 模型列表 
 | DB 临时不可用 | 有快照则继续用最后已知值并告警；从未加载成功则页面 503、运行时调用明确报错 |
 | 缺主密钥且有密钥行 | 密钥写入 400、读取报配置错误、doctor 失败 |
 | 解密失败 | 整份快照加载失败并记录键名（不打印密文），避免一半新一半旧 |
+| `.env` 与库里有同一个已迁移键 | 数据库胜出（构造参数 > dotenv）；库里没有行时回落到 `.env`，直到清理完成（§2.1） |
+| `.env` 里留着已迁移的键但库里没有行 | `app doctor` 报 WARN「尚未导入，清理前先跑 `app config import-env`」；库里已有行时改报「可清理」 |
 
 ## 9. CLI 与迁移
 
@@ -202,6 +220,7 @@ LLM 特有事务边界：保存供应商 = 网关 + 可选密钥 + 模型列表 
   - 由进程环境变量提供的键跳过并报告，不搬进库；
   - 使用页面同一套校验；密钥用 `CONFIG_SECRET_KEY` 加密，缺主密钥直接失败；
   - 默认不覆盖已有键，`--overwrite` 显式覆盖；`--dry-run` 只输出键名、来源与是否密钥；
+  - **空值等于没写**：`KEY=` / `KEY=   ` 的行在导入前剔除——空的白名单不按必填挡住整次导入、空密钥在 `--overwrite` 下不清空已有密文、空的可选项不造空行；整份 `.env` 都是空值时按「没有可导入的键」非 0 退出；
   - 导入行的 `updated_by` 记为 `cli:config-import`，便于区分页面修改。
 - `app config export-env [--out file] [--include-secrets]`：应急导出，默认脱敏；`--include-secrets` 写出明文时权限 0600。
 - `app config gen-key`：生成 32 字节 base64 主密钥。
@@ -235,6 +254,9 @@ LLM 特有事务边界：保存供应商 = 网关 + 可选密钥 + 模型列表 
 - store：单事务写入、revision CAS 冲突整笔重试、空值/删除语义、只记键名审计；
 - resolver：env > DB > 默认、TTL 内不重复查库、revision 变化重载、DB 失败保留最后快照；
 - 多副本：两个 resolver 实例，A 写后 B 在 TTL 内读到新值；
+- 启动顺序：`resolver.refresh()` 排在 `ensure_prod_driver_settings` 之前（守卫看到
+  的是已加载的快照）；加载失败的消息指明 `app config gen-key` 或 `alembic upgrade head`；
+- `.env` 兜底：已迁移的键「库里有行 → 数据库胜出，删行后回落 `.env`」（清理前的过渡行为）；
 - LLM：供应商保存/删除与链剪枝同事务、`credentials_of` 仍只返回明文给服务端；
 - CLI：dry-run、幂等、跳过 env 提供项、缺主密钥失败；
 - 迁移：sqlite 与 PostgreSQL 的 upgrade/downgrade/`alembic check`；
