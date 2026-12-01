@@ -228,15 +228,30 @@ def ensure_prod_driver_settings(app_env: str) -> None:
     `record()` 与成图下载校验都按设计「失败时静默退回」，所以没配上白名单
     这件事在 dev/test 里是无害的；生产里它等于把 SSRF 防线交给黑名单兜底，
     而且日志里一句错都没有。必须在启动期炸掉。
+
+    **判据是生效值（env > DB > 默认），不是 `cls()` 一份环境变量配置**：
+    配置已经搬进数据库，发布收尾会清掉 `.env` 里那些键。只按 env/.env 判，
+    清理之后每个「库里配好了」的必填项都会被判成缺失，生产直接起不来。
+
+    所以两点前提：
+
+    1. 实例用 `driver_overrides()` 构造 —— 与供应商 getter、doctor 指纹同一份实现；
+    2. **必须在 resolver 加载快照之后**调用（`app.py` 的 lifespan 已把
+       `resolver.refresh(force=True)` 排在它前面）。快照为空时这里看到的是
+       「什么都没配」，守卫会误报。
     """
     if app_env != "prod":
         return
+    from infra.env_settings import driver_overrides
+
     _ensure_active_drivers_imported()
     missing: list[str] = []
     for cls in registered_driver_settings():
         if not _driver_is_active(cls):
             continue
-        instance = cls()
+        # `cls(**字段值)`：mypy 会把 `**dict[str, str]` 展开成 BaseSettings 的构造
+        # 参数逐个比对，这里传的其实是「字段名 → 值」，按声明类型构造实例是对的。
+        instance = cls(**driver_overrides(cls))  # type: ignore[arg-type]
         for field in cls.prod_required_fields:
             value = getattr(instance, field, None)
             if value is None or not str(value).strip():

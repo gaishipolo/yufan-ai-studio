@@ -115,6 +115,48 @@ def _drop_env_locked(cls: type, prefix: str, overrides: dict[str, str]) -> dict[
     return {key: value for key, value in overrides.items() if key not in locked}
 
 
+def _driver_prefix(cls: type) -> str:
+    """配置类在数据库里的键前缀（大写、**不带**结尾下划线）。
+
+    `driver_config("LIBTV")` 存的是 `env_prefix="LIBTV_"`（带下划线），而 resolver 的
+    `overrides_for_prefix` 自己补一个 —— 这里统一成「不带下划线」的形状，
+    免得拼出 `LIBTV__API_KEY` 这种永远匹配不上的键。
+    """
+    config = getattr(cls, "model_config", None)
+    raw = str(config.get("env_prefix") or "") if config is not None else ""
+    return raw.rstrip("_").upper()
+
+
+def driver_overrides(cls: type, *, env_prefix: str | None = None) -> dict[str, str]:
+    """这个配置类**当前生效**的数据库覆盖值（字段名 → 值）。
+
+    优先级是 env > DB > 默认值，所以两件事都必须做：
+
+    - 只取 resolver 快照里「本前缀 + `cls` 的已知字段名」的键（其它前缀是别的驱动的）；
+    - 环境变量已经提供的字段直接丢掉（见 `_drop_env_locked`）。pydantic 的 **init
+      参数优先于环境变量**，不筛一遍就是库里的旧值静默压过容器注入的新值。
+
+    三处消费方必须是同一份实现，否则「页面显示的值 / 实例真正跑的值 / 指纹算的值」
+    会各说一口话：
+
+    - `vendor_settings`：把值交给构造函数；
+    - `config_fingerprint`：`app doctor` 报的指纹；
+    - `ensure_prod_driver_settings`：生产启动守卫。
+
+    `env_prefix` 只在调用方另持前缀时显式传入（`vendor_settings` 的旧名候选）；
+    默认从 `cls.model_config` 的 `env_prefix` 推导。
+    """
+    prefix = (env_prefix or "").rstrip("_").upper() or _driver_prefix(cls)
+    # 非 pydantic 的替身类没有 `model_fields`，无从把键名映射成构造参数（不做覆盖）
+    fields = tuple(getattr(cls, "model_fields", ()))
+    if not prefix or not fields:
+        return {}
+    from infra.runtime_settings.resolve import get_resolver
+
+    overrides = get_resolver().overrides_for_prefix(prefix, fields)
+    return _drop_env_locked(cls, prefix, overrides)
+
+
 def vendor_settings(
     cls: type[T], *, env_prefix: str | tuple[str, ...]
 ) -> Callable[[], T]:
@@ -143,15 +185,11 @@ def vendor_settings(
         if len(_cache) >= _MAX_CACHE_ENTRIES:
             _cache.clear()
         primary = prefixes[0]
-        # 只有 pydantic 的 Settings 知道自己的字段名；非 pydantic 的替身类没有
-        # `model_fields`，也就无从把数据库覆盖值映射成构造参数（不做覆盖）。
+        # 库里的覆盖值按字段名交给构造函数（`env > DB` 的筛选在 helper 里）。
         # 字段名能当构造参数，是因为驱动配置打开了 `validate_by_name`：带
         # `validation_alias` 的字段（`LibTvSettings.node`）默认只认别名，按字段名
         # 传进来的值会被静默丢掉 —— 那等于库里的值永远进不了实例。
-        overrides = resolver.overrides_for_prefix(
-            primary, tuple(getattr(cls, "model_fields", ()))
-        )
-        instance = cls(**_drop_env_locked(cls, primary, overrides))
+        instance = cls(**driver_overrides(cls, env_prefix=primary))
         _cache[key] = instance
         return instance
 
@@ -189,11 +227,16 @@ def config_fingerprint(cls: type) -> str:
     给 `app doctor` 用：运维需要知道「现在生效的是哪一版配置」，但指纹不能
     出现密钥。取实例字段（名 + 值）排序后 sha256，取前 12 位。
 
+    **必须是数据库覆盖之后的生效值**：配置的唯一读写口已经换成配置库，
+    发布收尾会清掉 `.env` 里已迁移的键。只按 `cls()`（env/.env）算指纹的话，
+    清理之后它算的是「一份谁都没在跑的默认配置」，改过库里的值指纹也不动——
+    这条自检就再也证明不了「现在生效的是哪一版」。
+
     配置本身是坏的（缺必填）时返回 ``"invalid"`` —— 巡检要能一眼看出「这版
     配置没读出来」，而不是把坏配置算成一个看起来正常的指纹。
     """
     try:
-        instance = cls()
+        instance = cls(**driver_overrides(cls))
     except Exception:  # noqa: BLE001 - 坏配置也要能给出指纹
         return "invalid"
     fields = type(instance).model_fields
@@ -203,4 +246,4 @@ def config_fingerprint(cls: type) -> str:
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:12]
 
 
-__all__ = ["clear_cache", "config_fingerprint", "vendor_settings"]
+__all__ = ["clear_cache", "config_fingerprint", "driver_overrides", "vendor_settings"]

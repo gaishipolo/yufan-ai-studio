@@ -598,12 +598,19 @@ def _check_http_channel(report: DoctorReport) -> None:
 
 
 async def _check_runtime_settings(report: DoctorReport) -> None:
-    """运行时配置库是否读得动。
+    """运行时配置库是否读得动、主密钥在不在。
 
     读不出来时运行时装作「什么都没配」：LLM 页面零供应商、白名单退回兜底，
     而启动、健康检查、只读接口全绿。这里把「能不能解密整表」变成一条可查的
     结论 —— 缺主密钥（`CONFIG_SECRET_KEY`）与库不可用是两种不同的处置。
+
+    **空表 + 缺主密钥不能报 PASS**：密钥行还不存在只是「还没配密钥类配置」，
+    而这台机器现在**写不了**任何密钥（store.write 会拒绝）。等真的去页面上
+    填 API key 才 400，现场只会怀疑表单。所以报告一条 WARN 点名缺的那一项。
+    表里已有密钥行时缺密钥仍然是 FAIL —— 那是「整表读不出来」，运行时会
+    像整份配置都没了。
     """
+    from core.config import get_settings
     from db.session import get_session_factory
     from infra.runtime_settings import store
     from infra.runtime_settings.crypto import SecretKeyMissing
@@ -619,11 +626,46 @@ async def _check_runtime_settings(report: DoctorReport) -> None:
         report.add("runtime.config", "FAIL", f"读取失败：{type(exc).__name__}: {exc}")
         return
 
+    if not get_settings().config_secret_key.strip():
+        if any(row.is_secret for row in rows.values()):
+            # 理论上 `read_rows` 已经抛过 SecretKeyMissing；留着是为了「规则」本身
+            # 可读：有密钥行 + 没主密钥 = 整表读不出来。
+            report.add(
+                "runtime.config",
+                "FAIL",
+                "未配置 CONFIG_SECRET_KEY：库里已有密钥类配置，解密整表会失败",
+            )
+            return
+        report.add(
+            "runtime.config",
+            "WARN",
+            f"未配置 CONFIG_SECRET_KEY：revision {revision}、{len(rows)} 项均非密钥，"
+            "但密钥类配置的写入会被拒绝，页面填 API key 会报错；先跑 `app config gen-key`",
+        )
+        return
+
     report.add("runtime.config", "PASS", f"revision {revision}，共 {len(rows)} 项")
+
+
+async def _load_runtime_snapshot() -> None:
+    """把配置库快照加载进 resolver，再跑后面读配置的检查。
+
+    `app doctor` 是 CLI，不走 lifespan，快照默认是空的：`config_fingerprint`
+    与模块自检读到的都会是「一份谁都没在跑的默认配置」——发布收尾清掉 `.env`
+    里已迁移的键之后，指纹就再也证明不了「现在生效的是哪一版」。
+
+    失败不在这里报：`runtime.config` 那条会给出具体原因（缺主密钥 / 库不可用），
+    而这里多报一条只会让人以为有两个问题。
+    """
+    from infra.runtime_settings.resolve import get_resolver
+
+    with suppress(Exception):
+        await get_resolver().refresh(force=True)
 
 
 async def run_doctor(*, sample: int = 10) -> DoctorReport:
     report = DoctorReport()
+    await _load_runtime_snapshot()
     _check_ports(report)
     _check_assembly(report)
     await asyncio.to_thread(_check_archive_storage, report)

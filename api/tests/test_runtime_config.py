@@ -446,6 +446,28 @@ async def test_doctor_fails_when_master_key_missing(
     assert "密钥" in check.message
 
 
+async def test_doctor_warns_when_master_key_missing_and_table_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """空表 + 缺主密钥 → WARN（不是 PASS）：这台机器现在**写不了**任何密钥。
+
+    「表里没有密钥行」不等于没问题：`store.write` 会因为缺主密钥直接拒绝，
+    用户是在点保存时才吃到 400。自检必须提前把「要配 CONFIG_SECRET_KEY」
+    说出来，而不是给一条绿色的「0 项」让人以为配置库万事俱备。
+    """
+    from api.diagnostics import DoctorReport, _check_runtime_settings
+
+    monkeypatch.setattr(get_settings(), "config_secret_key", "")
+
+    report = DoctorReport()
+    await _check_runtime_settings(report)
+
+    check = report.checks[-1]
+    assert (check.name, check.level) == ("runtime.config", "WARN")
+    assert "CONFIG_SECRET_KEY" in check.message
+    assert "拒绝" in check.message
+
+
 def test_module_health_warns_about_leftover_env_keys(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -149,11 +149,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     load_extension_points()
 
-    # ---- 配置自检：必须在任何副作用之前（R13-03）----
-    # 以前这两道断言在 lifespan 末尾：启动失败前已经跑完全部恢复（可能判死几条
-    # 记录、发几条失败通知）、起完后 worker，而 `try: yield` 在那之后，
-    # `finally` 根本进不去——worker 后台任务与 engine 都不会被回收。
-    # 运维补上配置重启后，上一轮「失败的启动」留下的状态改写不会回滚。
+    # ---- 顺序：建表 → 加载配置快照 → 配置断言 ----
+    # 1. 建表 / 迁移（仅非生产）：resolver 要读 `runtime_settings` 表，第一次启动
+    #    时那张表还不存在。
+    # 2. resolver 加载快照：之后所有读配置的动作（守卫、启动恢复、驱动 getter）
+    #    看的都必须是这一版。
+    # 3. 配置断言：判据是**生效值**（env > DB > 默认），不是一份只看 .env 的
+    #    `cls()`。配置的唯一读写口已经换成配置库，发布收尾会清掉 `.env` 里那些
+    #    键 —— 断言排在加载之前的话，库里配好的必填项会被判成缺失，生产起不来。
+    #
+    # 断言仍然排在**任何业务副作用之前**（R13-03）：启动恢复、worker、调度器都在
+    # 后面。以前它们在 lifespan 末尾，启动失败前已经跑完全部恢复（可能判死几条
+    # 记录、发几条失败通知）、起完后 worker，而 `try: yield` 在那之后，`finally`
+    # 根本进不去——worker 后台任务与 engine 都不会被回收。
+    if settings.app_env != "prod":
+        await _bootstrap_dev_schema()
+
+    from infra.runtime_settings.resolve import get_resolver
+
+    resolver = get_resolver()
+    try:
+        await resolver.refresh(force=True)
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"运行时配置加载失败：{exc}") from exc
+
     from core.audit import ensure_audit_sink
     from infra.driver_config import (
         ensure_prod_driver_settings,
@@ -164,7 +183,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # 审计写入端是唯一「没接上会静默丢数据」的注入口：record() 按设计吞掉一切，
     # 不抛异常也不打日志。生产环境必须在启动期炸掉，不能等到对账时才发现全是空的。
     ensure_audit_sink(settings.app_env)
-    # 成图下载校验没配白名单时会静默回落到黑名单兜底（挡不住 DNS 解析到内网）
+    # 成图下载校验没配白名单时会静默回落到黑名单兜底（挡不住 DNS 解析到内网）。
+    # 这里读的是「生效值」（env > DB），必须在 `resolver.refresh()` 之后。
     ensure_prod_driver_settings(settings.app_env)
     # 进程内队列在生产里等于「重启丢任务 + 多实例各跑各的」，且与共享库/盘冲突
     ensure_prod_queue_driver(settings.app_env, settings.queue_driver)
@@ -189,20 +209,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     elector = get_leader_elector()
     logger.info("周期任务选主策略：%s", elector.name)
-
-    if settings.app_env != "prod":
-        await _bootstrap_dev_schema()
-
-    # 运行时配置（数据库）必须在**任何读配置的动作之前**加载好：启动恢复会读
-    # 各驱动的设置，那时拿到的必须是这一版快照，而不是空快照回落成的默认值。
-    # 放在建表之后（第一次启动要读到刚建出来的 `runtime_settings` 表）。
-    from infra.runtime_settings.resolve import get_resolver
-
-    resolver = get_resolver()
-    try:
-        await resolver.refresh(force=True)
-    except Exception as exc:  # noqa: BLE001
-        raise RuntimeError(f"运行时配置加载失败：{exc}") from exc
 
     # 启动恢复的唯一入口：模块自带的 startup 与框架恢复都在里面执行。
     # `worker_enabled` 是动作级约束（本实例不消费队列 → 不做恢复），

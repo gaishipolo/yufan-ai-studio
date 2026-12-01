@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 
 from core.config import get_settings
@@ -200,6 +202,89 @@ async def test_vendor_settings_env_alias_beats_database(
     monkeypatch.setenv("LEGACY_NODE_BINARY", "/env/tools/node")
     clear_cache()
     assert getter().node == "/env/tools/node"
+
+
+async def test_prod_guard_accepts_database_only_required_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """生产守卫的判据是**生效值**（env > DB > 默认），不是一份只看 .env 的 `cls()`。
+
+    发布清单第 5 步会清掉 `.env` 里已迁移的键。只按 env/.env 判的话，清理之后
+    每个「库里配好了」的必填项都会被判成缺失 —— 生产直接起不来，而后台页面
+    明明显示得清清楚楚。
+    """
+    from infra import driver_config as dc
+    from infra.driver_config import DriverSettings, driver_config
+
+    # 本地子类会被 `__init_subclass__` 登记进巡检表。先换成副本再定义，
+    # 用例结束后 monkeypatch 换回原列表：这个假类不在 `.env.example` 里，
+    # 留着会让 test_config_guard 的「示例必须列全每个键」判失败。
+    monkeypatch.setattr(dc, "_REGISTRY", list(dc._REGISTRY))
+
+    class GuardSettings(DriverSettings):
+        model_config = driver_config("GUARD")
+        prod_required_fields: ClassVar[tuple[str, ...]] = ("allowed_hosts",)
+
+        allowed_hosts: str = ""
+
+    # 只查这一个假类：真驱动（成图 / 入库白名单）各有自己的必填项，
+    # 混在一起既测不准也测不稳。
+    monkeypatch.setattr(dc, "registered_driver_settings", lambda: (GuardSettings,))
+    monkeypatch.delenv("GUARD_ALLOWED_HOSTS", raising=False)
+
+    # 环境里没有、库里也没有 → 依旧必须炸（不许退回代码兜底）
+    with pytest.raises(RuntimeError, match="GuardSettings.allowed_hosts"):
+        dc.ensure_prod_driver_settings("prod")
+
+    async with get_session_factory()() as session:
+        await write(
+            session,
+            {"GUARD_ALLOWED_HOSTS": "cos.example.com"},
+            secret_keys=set(),
+            actor="t",
+        )
+    await get_resolver().refresh(force=True)
+
+    # 库里配好了 → 放过。这就是「清了 .env 之后生产还能起来」的那条路径。
+    assert dc.ensure_prod_driver_settings("prod") is None
+
+
+async def test_fingerprint_reflects_database_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """指纹必须算**生效值**（env > DB）：`.env` 清理后它仍要跟着库里的改变。
+
+    只按 `cls()` 算时，库里改了值指纹纹丝不动 —— 而「掩码/指纹与导入前一致」
+    正是发布验收里用来对账的一项，指错了等于验收本身失效。
+    """
+    from infra import driver_config as dc
+    from infra.driver_config import DriverSettings, driver_config
+    from infra.env_settings import config_fingerprint, driver_overrides
+
+    monkeypatch.setattr(dc, "_REGISTRY", list(dc._REGISTRY))
+
+    class FingerprintSettings(DriverSettings):
+        model_config = driver_config("FP")
+
+        allowed_hosts: str = ""
+        node: str = "default-node"
+
+    monkeypatch.delenv("FP_ALLOWED_HOSTS", raising=False)
+    before = config_fingerprint(FingerprintSettings)
+
+    async with get_session_factory()() as session:
+        await write(
+            session, {"FP_ALLOWED_HOSTS": "cos.example.com"}, secret_keys=set(), actor="t"
+        )
+    await get_resolver().refresh(force=True)
+
+    after = config_fingerprint(FingerprintSettings)
+    assert driver_overrides(FingerprintSettings) == {"allowed_hosts": "cos.example.com"}
+    assert after != before, "库里的值变了，指纹却不动 —— 运维看不出生效配置换了一版"
+
+    # 环境变量仍然压过库值：两边的指纹不该重合（env > DB）
+    monkeypatch.setenv("FP_ALLOWED_HOSTS", "env.example.com")
+    assert config_fingerprint(FingerprintSettings) != after
 
 
 async def test_refresh_failure_keeps_last_good_snapshot(
