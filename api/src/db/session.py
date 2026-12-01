@@ -46,7 +46,10 @@ def _engine_kwargs() -> dict[str, Any]:
     settings = get_settings()
     kwargs: dict[str, Any] = {"echo": settings.db_echo, "future": True}
     if settings.is_sqlite:
-        kwargs["connect_args"] = {"check_same_thread": False}
+        kwargs["connect_args"] = {
+            "check_same_thread": False,
+            "timeout": settings.db_sqlite_busy_timeout_sec,
+        }
         if not _is_memory_sqlite(settings.db_url) and ":///" in settings.db_url:
             rel = settings.db_url.split("///", 1)[1]
             db_path = Path(rel)

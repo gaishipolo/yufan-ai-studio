@@ -86,6 +86,20 @@ def test_file_db_pool_type_is_queue_pool() -> None:
         asyncio.run(engine.dispose())
 
 
+def test_sqlite_waits_for_busy_lock() -> None:
+    """SQLite 并发写必须等锁，而不是立即 `database is locked`。"""
+    from core.config import settings
+    from db.session import _engine_kwargs
+
+    original = settings.db_url
+    try:
+        settings.db_url = "sqlite+aiosqlite:///./var/busy-timeout.db"
+        kwargs = _engine_kwargs()
+        assert kwargs["connect_args"]["timeout"] == settings.db_sqlite_busy_timeout_sec
+    finally:
+        settings.db_url = original
+
+
 # --------------------------------------------------------------------------- #
 # 耗尽时是 503，且按配置的时长失败
 # --------------------------------------------------------------------------- #

@@ -118,6 +118,9 @@ class Settings(BaseSettings):
     # 测试专用：PG 测试会在 TestClient 与多个 asyncio.run 之间切换事件循环，
     # asyncpg 连接不能跨循环复用，打开后改用 NullPool。
     db_null_pool: bool = False
+    # SQLite 写锁等待（秒）。测试库由同一进程的多个事件循环共享，
+    # 偶发排队时默认立即报 "database is locked"；给锁留一个等待窗口。
+    db_sqlite_busy_timeout_sec: float = 30.0
 
     # ---------- 鉴权 ----------
     # 未携带令牌时是否回退到演示账号（None = dev/test 自动放开，prod 关闭）
