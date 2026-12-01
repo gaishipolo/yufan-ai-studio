@@ -255,8 +255,9 @@ async def list_reviewers(
 async def list_frameworks(
     service: MixcutAssetServiceDep,
     actor: MixcutFrameworkReadDep,
+    mine: bool = False,
 ) -> ApiResponse[list[MixcutFrameworkOut]]:
-    return ApiResponse.ok(await service.list_frameworks(actor))
+    return ApiResponse.ok(await service.list_frameworks(actor, mine=mine))
 
 
 @router.post("/frameworks", status_code=status.HTTP_201_CREATED, summary="新建框架")

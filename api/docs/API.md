@@ -1950,6 +1950,10 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 **我的框架**
 
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `mine` | query | `boolean` | 否 |  |
+
 **响应** `ApiResponse<MixcutFrameworkOut[]>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -1960,6 +1964,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `[].config` | `MixcutFrameworkConfig` | 是 |  |
 | `[].createdAt` | `string` | 是 |  |
 | `[].updatedAt` | `string` | 是 |  |
+| `[].lastUsedAt` | `string \| null` | 否 |  |
 
 #### `POST /api/v1/mixcut/frameworks`
 
@@ -1982,6 +1987,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `config` | `MixcutFrameworkConfig` | 是 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
 
 #### `GET /api/v1/mixcut/frameworks/{framework_id}`
 
@@ -2001,6 +2007,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `config` | `MixcutFrameworkConfig` | 是 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
 
 #### `PATCH /api/v1/mixcut/frameworks/{framework_id}`
 
@@ -2027,6 +2034,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `config` | `MixcutFrameworkConfig` | 是 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
 
 #### `DELETE /api/v1/mixcut/frameworks/{framework_id}`
 
@@ -6414,6 +6422,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `config` | `MixcutFrameworkConfig` | 是 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
 
 ### `MixcutFrameworkPatchIn`
 

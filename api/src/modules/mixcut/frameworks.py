@@ -48,6 +48,7 @@ class MixcutFrameworkOut(CamelModel):
     config: MixcutFrameworkConfig
     created_at: UtcDateTime
     updated_at: UtcDateTime
+    last_used_at: UtcDateTime | None = None
 
 
 def validate_segment_keys(segments: Sequence[MixcutSegment]) -> None:

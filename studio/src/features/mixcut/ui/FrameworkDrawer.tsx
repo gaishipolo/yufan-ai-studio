@@ -9,6 +9,8 @@ import {
   useMixcutFrameworks,
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
+import { useCan } from '@/shared/access/use-access';
+import { formatDateTime } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
 import { Button, ConfirmDialog, Modal } from '@/shared/ui';
 import { defaultConfig } from '../model/defaults';
@@ -30,7 +32,9 @@ export function FrameworkDrawer({
   tags,
   onClose,
 }: FrameworkDrawerProps) {
-  const list = useMixcutFrameworks();
+  const canManageAll = useCan('mixcut:framework:manage:any');
+  const [scope, setScope] = useState<'all' | 'mine'>('all');
+  const list = useMixcutFrameworks(scope === 'mine');
   const save = useSaveMixcutFramework();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -98,6 +102,30 @@ export function FrameworkDrawer({
     <Modal open={open} onClose={onClose} title="框架管理" width={980}>
       <div className="grid min-h-[420px] grid-cols-[220px_minmax(0,1fr)] gap-4 p-4.5">
         <aside className="flex flex-col gap-1.5 border-r border-line pr-3">
+          {canManageAll && (
+            <div className="flex gap-1">
+              <Button
+                size="sm"
+                variant={scope === 'all' ? 'primary' : 'ghost'}
+                onClick={() => {
+                  setScope('all');
+                  load(null);
+                }}
+              >
+                全部
+              </Button>
+              <Button
+                size="sm"
+                variant={scope === 'mine' ? 'primary' : 'ghost'}
+                onClick={() => {
+                  setScope('mine');
+                  load(null);
+                }}
+              >
+                我的
+              </Button>
+            </div>
+          )}
           <Button size="sm" variant="primary" onClick={() => load(null)}>
             新建框架
           </Button>
@@ -116,6 +144,11 @@ export function FrameworkDrawer({
               <span className="mt-0.5 block text-meta text-ink-mute">
                 {framework.config.segments.length} 段 · 上限{' '}
                 {framework.config.limits?.assetMaxUsesPerOrder ?? 1}
+              </span>
+              <span className="mt-0.5 block text-meta text-ink-mute">
+                {framework.lastUsedAt
+                  ? `最近使用 ${formatDateTime(framework.lastUsedAt)}`
+                  : '尚未使用'}
               </span>
             </button>
           ))}

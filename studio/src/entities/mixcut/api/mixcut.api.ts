@@ -66,7 +66,10 @@ export const mixcutApi = {
   updateTag: (id: string, body: MixcutTaxonomyPatchIn) =>
     api.patch<MixcutTagOut>(`/mixcut/tags/${id}`, body),
   deleteTag: (id: string) => api.delete<MixcutRemovedOut>(`/mixcut/tags/${id}`),
-  listFrameworks: () => api.get<MixcutFrameworkOut[]>('/mixcut/frameworks'),
+  listFrameworks: (mine = false) =>
+    api.get<MixcutFrameworkOut[]>('/mixcut/frameworks', {
+      mine: mine || undefined,
+    }),
   createFramework: (body: MixcutFrameworkIn) =>
     api.post<MixcutFrameworkOut>('/mixcut/frameworks', body),
   updateFramework: (id: string, body: MixcutFrameworkPatchIn) =>
@@ -100,4 +103,6 @@ export const mixcutApi = {
       undefined,
       { responseType: 'blob' },
     ),
+  assetVideo: (url: string) =>
+    api.get<Blob>(url, undefined, { responseType: 'blob', baseURL: '' }),
 };

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +41,7 @@ from modules.mixcut.models import (
     MixcutAssetTag,
     MixcutCategory,
     MixcutFramework,
+    MixcutOrder,
     MixcutTag,
 )
 from modules.mixcut.schema import (
@@ -604,12 +606,37 @@ class MixcutAssetService:
         await self.session.commit()
         return MixcutBulkOut(affected=affected)
 
-    async def list_frameworks(self, actor: CurrentUser) -> list[MixcutFrameworkOut]:
+    async def list_frameworks(
+        self, actor: CurrentUser, *, mine: bool = False
+    ) -> list[MixcutFrameworkOut]:
         stmt = select(MixcutFramework).order_by(MixcutFramework.updated_at.desc())
-        if not actor.has("mixcut:framework:manage:any"):
+        if mine or not actor.has("mixcut:framework:manage:any"):
             stmt = stmt.where(MixcutFramework.owner_id == actor.id)
         rows = (await self.session.scalars(stmt)).all()
-        return [self._framework_out(row) for row in rows]
+        versions = [row.id for row in rows]
+        usage_rows = (
+            (
+                await self.session.execute(
+                    select(
+                        MixcutFramework.id,
+                        func.max(MixcutOrder.created_at),
+                    )
+                    .join(
+                        MixcutOrder,
+                        MixcutOrder.framework_id == MixcutFramework.id,
+                    )
+                    .where(MixcutFramework.id.in_(versions))
+                    .group_by(MixcutFramework.id)
+                )
+            ).all()
+            if versions
+            else []
+        )
+        usage: dict[str, datetime] = {
+            str(framework_id): created_at
+            for framework_id, created_at in usage_rows
+        }
+        return [self._framework_out(row, last_used_at=usage.get(row.id)) for row in rows]
 
     async def get_framework(self, framework_id: str, actor: CurrentUser) -> MixcutFrameworkOut:
         row = await self.session.get(MixcutFramework, framework_id)
@@ -668,7 +695,9 @@ class MixcutAssetService:
         if row.owner_id != actor.id and not actor.has("mixcut:framework:manage:any"):
             raise MixcutFrameworkForbidden()
 
-    def _framework_out(self, row: MixcutFramework) -> MixcutFrameworkOut:
+    def _framework_out(
+        self, row: MixcutFramework, *, last_used_at: datetime | None = None
+    ) -> MixcutFrameworkOut:
         return MixcutFrameworkOut(
             id=row.id,
             name=row.name,
@@ -676,6 +705,7 @@ class MixcutAssetService:
             config=MixcutFrameworkConfig.model_validate(row.config),
             created_at=row.created_at,
             updated_at=row.updated_at,
+            last_used_at=last_used_at,
         )
 
     async def _framework_usage(

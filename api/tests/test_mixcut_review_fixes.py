@@ -460,6 +460,53 @@ def test_mixcut_framework_blocks_tag_delete(client: TestClient) -> None:
     assert client.delete(f"{API}/mixcut/tags/{tag['id']}", headers=admin).status_code == 200
 
 
+def test_mixcut_framework_recent_usage_and_admin_scope(client: TestClient) -> None:
+    admin = admin_headers(client)
+    ids = _add_images(client, admin, 1)
+    suffix = uuid.uuid4().hex[:8]
+    admin_framework = client.post(
+        f"{API}/mixcut/frameworks",
+        json={"name": f"管理员框架-{suffix}", "config": _auto_config()},
+        headers=admin,
+    ).json()["data"]
+    _owner, user_headers = make_user(
+        client,
+        admin,
+        ["mixcut:framework:read", "mixcut:framework:write"],
+    )
+    user_framework = client.post(
+        f"{API}/mixcut/frameworks",
+        json={"name": f"用户框架-{suffix}", "config": _auto_config()},
+        headers=user_headers,
+    ).json()["data"]
+
+    all_rows = client.get(f"{API}/mixcut/frameworks", headers=admin).json()["data"]
+    assert {row["id"] for row in all_rows} >= {
+        admin_framework["id"],
+        user_framework["id"],
+    }
+    mine_rows = client.get(
+        f"{API}/mixcut/frameworks", params={"mine": True}, headers=admin
+    ).json()["data"]
+    mine_ids = {row["id"] for row in mine_rows}
+    assert admin_framework["id"] in mine_ids
+    assert user_framework["id"] not in mine_ids
+
+    client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "frameworkId": admin_framework["id"],
+            "cutCount": 1,
+            "scopeAssetIds": ids,
+        },
+        headers=admin,
+    )
+    refreshed = client.get(f"{API}/mixcut/frameworks", headers=admin).json()["data"]
+    used = {row["id"]: row["lastUsedAt"] for row in refreshed}
+    assert used[admin_framework["id"]]
+    assert used[user_framework["id"]] is None
+
+
 def test_mixcut_render_capacity_per_user(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

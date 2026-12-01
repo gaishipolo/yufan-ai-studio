@@ -1200,6 +1200,7 @@ export interface MixcutFrameworkOut {
   config: MixcutFrameworkConfig;
   createdAt: string;
   updatedAt: string;
+  lastUsedAt?: string | null;
 }
 
 /** MixcutFrameworkPatchIn */

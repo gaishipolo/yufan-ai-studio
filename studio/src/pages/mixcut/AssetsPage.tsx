@@ -23,6 +23,7 @@ import {
   ConfirmDialog,
   CoverImage,
   EmptyState,
+  Modal,
   PageHeader,
   Pager,
   SearchInput,
@@ -68,6 +69,8 @@ export default function MixcutAssetsPage() {
   const [taxonomyOpen, setTaxonomyOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | 'selected' | null>(null);
+  const [bulkTagMode, setBulkTagMode] = useState<'addTags' | 'removeTags' | null>(null);
+  const [bulkTagIds, setBulkTagIds] = useState<string[]>([]);
 
   const categories = useMemo(() => taxonomy.data?.categories ?? [], [taxonomy.data?.categories]);
   const tags = taxonomy.data?.tags ?? [];
@@ -106,13 +109,17 @@ export default function MixcutAssetsPage() {
     });
   };
 
-  const runBulk = (action: 'setCategory' | 'remove', nextCategoryId?: string) => {
+  const runBulk = (
+    action: 'setCategory' | 'remove' | 'addTags' | 'removeTags',
+    options: { categoryId?: string; tagIds?: string[] } = {},
+  ) => {
     if (selected.size === 0) return;
     bulk.mutate(
       {
         libraryAssetIds: [...selected],
         action,
-        categoryId: nextCategoryId,
+        categoryId: options.categoryId,
+        tagIds: options.tagIds ?? [],
       },
       {
         onSuccess: (result) => {
@@ -122,6 +129,20 @@ export default function MixcutAssetsPage() {
         onError: (error) => toast(error instanceof Error ? error.message : '操作失败'),
       },
     );
+  };
+
+  const openBulkTags = (mode: 'addTags' | 'removeTags') => {
+    setBulkTagIds([]);
+    setBulkTagMode(mode);
+  };
+
+  const applyBulkTags = () => {
+    if (!bulkTagMode || bulkTagIds.length === 0) return;
+    const mode = bulkTagMode;
+    const ids = [...bulkTagIds];
+    setBulkTagMode(null);
+    setBulkTagIds([]);
+    runBulk(mode, { tagIds: ids });
   };
 
   return (
@@ -202,9 +223,24 @@ export default function MixcutAssetsPage() {
           <Button
             size="sm"
             disabled={!bulkCategory || bulk.isPending}
-            onClick={() => runBulk('setCategory', bulkCategory)}
+            onClick={() => runBulk('setCategory', { categoryId: bulkCategory })}
           >
             设类别
+          </Button>
+          <Button
+            size="sm"
+            disabled={bulk.isPending || tags.length === 0}
+            onClick={() => openBulkTags('addTags')}
+          >
+            加标签
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={bulk.isPending || tags.length === 0}
+            onClick={() => openBulkTags('removeTags')}
+          >
+            去标签
           </Button>
           <Button
             size="sm"
@@ -382,6 +418,50 @@ export default function MixcutAssetsPage() {
         canManage={canManage}
         onClose={() => setDetailId(null)}
       />
+
+      <Modal
+        open={!!bulkTagMode}
+        onClose={() => setBulkTagMode(null)}
+        title={bulkTagMode === 'removeTags' ? '批量去标签' : '批量加标签'}
+        width={480}
+      >
+        <div className="flex flex-col gap-3 p-4.5">
+          <p className="text-meta text-ink-mute">
+            已选 {selected.size} 条素材。选择要
+            {bulkTagMode === 'removeTags' ? '移除' : '添加'}的标签。
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {tags.map((tag) => (
+              <button
+                key={tag.id}
+                type="button"
+                onClick={() =>
+                  setBulkTagIds((current) =>
+                    current.includes(tag.id)
+                      ? current.filter((id) => id !== tag.id)
+                      : [...current, tag.id],
+                  )
+                }
+              >
+                <Chip tone={bulkTagIds.includes(tag.id) ? 'primary' : 'default'}>
+                  {tag.name}
+                </Chip>
+              </button>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setBulkTagMode(null)}>取消</Button>
+            <Button
+              variant="primary"
+              disabled={bulkTagIds.length === 0}
+              loading={bulk.isPending}
+              onClick={applyBulkTags}
+            >
+              应用
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={!!confirmRemove}

@@ -25,7 +25,7 @@ export const mixcutKeys = {
   taxonomy: () => [...mixcutKeys.all, 'taxonomy'] as const,
   assets: (params: MixcutAssetListParams) => [...mixcutKeys.all, 'assets', params] as const,
   asset: (id: string) => [...mixcutKeys.all, 'asset', id] as const,
-  frameworks: () => [...mixcutKeys.all, 'frameworks'] as const,
+  frameworks: (mine = false) => [...mixcutKeys.all, 'frameworks', mine] as const,
   orders: (params: MixcutOrderListParams) => [...mixcutKeys.all, 'orders', params] as const,
   order: (id: string) => [...mixcutKeys.all, 'order', id] as const,
   reviewDetail: (id: string) => [...mixcutKeys.all, 'review-detail', id] as const,
@@ -136,17 +136,17 @@ export function useTagMutations() {
     }),
   };
 }
-export function useMixcutFrameworks() {
+export function useMixcutFrameworks(mine = false) {
   return useQuery({
-    queryKey: mixcutKeys.frameworks(),
-    queryFn: mixcutApi.listFrameworks,
+    queryKey: mixcutKeys.frameworks(mine),
+    queryFn: () => mixcutApi.listFrameworks(mine),
     staleTime: 15_000,
   });
 }
 
 export function useSaveMixcutFramework() {
   const client = useQueryClient();
-  const invalidate = () => void client.invalidateQueries({ queryKey: mixcutKeys.frameworks() });
+  const invalidate = () => void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'frameworks'] });
   return {
     create: useMutation({
       mutationFn: (body: MixcutFrameworkIn) => mixcutApi.createFramework(body),
@@ -241,6 +241,20 @@ export function useRetryMixcutCut() {
 }
 
 
+function useBlobUrl(data: Blob | undefined) {
+  const [url, setUrl] = useState<string | undefined>();
+  useEffect(() => {
+    if (!(data instanceof Blob)) {
+      setUrl(undefined);
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(data);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [data]);
+  return url;
+}
+
 export function useMixcutRenderVideo(renderId: string | null) {
   const query = useQuery({
     queryKey: [...mixcutKeys.all, 'render-video', renderId],
@@ -249,17 +263,18 @@ export function useMixcutRenderVideo(renderId: string | null) {
     staleTime: 5 * 60_000,
     queryFn: () => mixcutApi.video(renderId!),
   });
-  const [url, setUrl] = useState<string | undefined>();
-  useEffect(() => {
-    if (!(query.data instanceof Blob)) {
-      setUrl(undefined);
-      return undefined;
-    }
-    const objectUrl = URL.createObjectURL(query.data);
-    setUrl(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [query.data]);
-  return { url, ...query };
+  return { ...query, url: useBlobUrl(query.data) };
+}
+
+export function useMixcutAssetVideo(streamUrl: string | null) {
+  const query = useQuery({
+    queryKey: [...mixcutKeys.all, 'asset-video', streamUrl],
+    enabled: !!streamUrl,
+    retry: false,
+    staleTime: 5 * 60_000,
+    queryFn: () => mixcutApi.assetVideo(streamUrl!),
+  });
+  return { ...query, url: useBlobUrl(query.data) };
 }
 
 

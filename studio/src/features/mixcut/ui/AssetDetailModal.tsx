@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import type { MixcutCategoryOut, MixcutTagOut } from '@/shared/api/schema';
 import {
   useMixcutAssetDetail,
+  useMixcutAssetVideo,
   usePatchMixcutAsset,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { formatDuration } from '@/shared/lib/format';
@@ -27,6 +29,7 @@ export function AssetDetailModal({
 }: AssetDetailModalProps) {
   const detail = useMixcutAssetDetail(open ? assetId : null);
   const patch = usePatchMixcutAsset();
+  const navigate = useNavigate();
   const [categoryId, setCategoryId] = useState('');
   const [tagIds, setTagIds] = useState<string[]>([]);
 
@@ -37,6 +40,9 @@ export function AssetDetailModal({
   }, [detail.data]);
 
   const asset = detail.data;
+  const video = useMixcutAssetVideo(
+    asset?.kind === 'video' && asset.valid ? (asset.streamUrl ?? null) : null,
+  );
   const dirty =
     !!asset &&
     (categoryId !== asset.categoryId ||
@@ -57,12 +63,23 @@ export function AssetDetailModal({
           <p className="py-10 text-center text-xs text-ink-mute">加载中…</p>
         ) : (
           <>
-            <CoverImage
-              src={asset.coverUrl ?? undefined}
-              seed={asset.libraryAssetId}
-              alt={asset.name}
-              className="aspect-video w-full rounded-md"
-            />
+            {video.url ? (
+              <video
+                src={video.url}
+                controls
+                playsInline
+                className="aspect-video w-full rounded-md bg-black"
+              >
+                <track kind="captions" />
+              </video>
+            ) : (
+              <CoverImage
+                src={asset.coverUrl ?? undefined}
+                seed={asset.libraryAssetId}
+                alt={asset.name}
+                className="aspect-video w-full rounded-md"
+              />
+            )}
             <div className="flex items-center justify-between gap-2">
               <span className="min-w-0 truncate text-sm font-semibold text-ink">
                 {asset.name}
@@ -117,6 +134,14 @@ export function AssetDetailModal({
             )}
 
             <div className="flex justify-end gap-2">
+              <Button
+                onClick={() => {
+                  onClose();
+                  navigate(`/library?asset=${asset.libraryAssetId}`);
+                }}
+              >
+                打开原素材库
+              </Button>
               <Button onClick={onClose}>关闭</Button>
               {canManage && (
                 <Button

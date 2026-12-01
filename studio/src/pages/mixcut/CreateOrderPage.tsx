@@ -10,6 +10,7 @@ import {
 import { CreateOrderModal } from '@/features/mixcut/ui/CreateOrderModal';
 import { CustomOrderPanel } from '@/features/mixcut/ui/CustomOrderPanel';
 import { FrameworkDrawer } from '@/features/mixcut/ui/FrameworkDrawer';
+import { formatDateTime } from '@/shared/lib/format';
 import { Button, Chip, EmptyState, Notice, PageHeader, Panel, Tabs } from '@/shared/ui';
 
 type Mode = 'framework' | 'custom';
@@ -118,6 +119,11 @@ export default function MixcutCreateOrderPage() {
               </div>
               <p className="text-meta text-ink-mute">
                 上限：一个素材一批最多 {framework.config.limits?.assetMaxUsesPerOrder ?? 1} 次
+              </p>
+              <p className="text-meta text-ink-mute">
+                {framework.lastUsedAt
+                  ? `最近使用 ${formatDateTime(framework.lastUsedAt)}`
+                  : '尚未使用'}
               </p>
               <div className="mt-auto flex justify-end gap-1.5">
                 <Button
