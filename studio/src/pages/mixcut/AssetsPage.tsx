@@ -12,6 +12,7 @@ import {
   useRemoveMixcutAsset,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { AddToMixcutModal } from '@/features/mixcut/ui/AddToMixcutModal';
+import { AssetDetailModal } from '@/features/mixcut/ui/AssetDetailModal';
 import { TaxonomyManagerModal } from '@/features/mixcut/ui/TaxonomyManagerModal';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { formatDuration } from '@/shared/lib/format';
@@ -19,11 +20,13 @@ import { toast } from '@/shared/lib/toast';
 import {
   Button,
   Chip,
+  ConfirmDialog,
   CoverImage,
   EmptyState,
   PageHeader,
   Pager,
   SearchInput,
+  Select,
   Tabs,
 } from '@/shared/ui';
 
@@ -63,6 +66,8 @@ export default function MixcutAssetsPage() {
   const [pending, setPending] = useState<LibraryAssetOut[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [taxonomyOpen, setTaxonomyOpen] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | 'selected' | null>(null);
 
   const categories = useMemo(() => taxonomy.data?.categories ?? [], [taxonomy.data?.categories]);
   const tags = taxonomy.data?.tags ?? [];
@@ -183,18 +188,17 @@ export default function MixcutAssetsPage() {
       {canManage && selected.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-panel border border-line bg-panel-soft px-3 py-2 text-xs">
           <span className="font-semibold text-ink">已选 {selected.size} 条</span>
-          <select
+          <Select
             value={bulkCategory}
+            options={[
+              { value: '', label: '选类别…' },
+              ...categories.map((category) => ({
+                value: category.id,
+                label: category.name,
+              })),
+            ]}
             onChange={(event) => setBulkCategory(event.target.value)}
-            className="h-8 rounded-md border border-line bg-panel px-2 text-xs"
-          >
-            <option value="">选类别…</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
+          />
           <Button
             size="sm"
             disabled={!bulkCategory || bulk.isPending}
@@ -206,7 +210,7 @@ export default function MixcutAssetsPage() {
             size="sm"
             variant="ghost"
             disabled={bulk.isPending}
-            onClick={() => runBulk('remove')}
+            onClick={() => setConfirmRemove('selected')}
           >
             移出剪辑库
           </Button>
@@ -244,7 +248,16 @@ export default function MixcutAssetsPage() {
           {items.map((asset) => (
             <div
               key={asset.libraryAssetId}
-              className="group flex flex-col overflow-hidden rounded-panel border border-line bg-panel"
+              role="button"
+              tabIndex={0}
+              onClick={() => setDetailId(asset.libraryAssetId)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setDetailId(asset.libraryAssetId);
+                }
+              }}
+              className="group flex cursor-pointer flex-col overflow-hidden rounded-panel border border-line bg-panel hover:border-ink-soft"
             >
               <div className="relative">
                 <CoverImage
@@ -258,6 +271,7 @@ export default function MixcutAssetsPage() {
                     type="checkbox"
                     aria-label={`选择 ${asset.name}`}
                     checked={selected.has(asset.libraryAssetId)}
+                    onClick={(event) => event.stopPropagation()}
                     onChange={() => toggleSelected(asset.libraryAssetId)}
                     className="absolute left-2 top-2 h-4 w-4 accent-primary"
                   />
@@ -278,11 +292,10 @@ export default function MixcutAssetsPage() {
                       type="button"
                       aria-label={`移出 ${asset.name}`}
                       className="shrink-0 rounded p-0.5 text-ink-mute opacity-0 transition-opacity hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
-                      onClick={() =>
-                        remove.mutate(asset.libraryAssetId, {
-                          onSuccess: () => toast('已移出剪辑素材库'),
-                        })
-                      }
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setConfirmRemove(asset.libraryAssetId);
+                      }}
                     >
                       <X size={13} />
                     </button>
@@ -359,6 +372,43 @@ export default function MixcutAssetsPage() {
         categories={categories}
         tags={tags}
         onClose={() => setTaxonomyOpen(false)}
+      />
+
+      <AssetDetailModal
+        open={!!detailId}
+        assetId={detailId}
+        categories={categories}
+        tags={tags}
+        canManage={canManage}
+        onClose={() => setDetailId(null)}
+      />
+
+      <ConfirmDialog
+        open={!!confirmRemove}
+        title={confirmRemove === 'selected' ? '把选中的素材移出剪辑库？' : '把这条素材移出剪辑库？'}
+        description="只删除剪辑库里的分类与标签引用，不会删除素材库原片。"
+        details={[
+          {
+            label: '数量',
+            value: confirmRemove === 'selected' ? `${selected.size} 条` : '1 条',
+          },
+        ]}
+        confirmTone="danger"
+        confirmLabel="移出"
+        busy={bulk.isPending || remove.isPending}
+        onCancel={() => setConfirmRemove(null)}
+        onConfirm={() => {
+          if (!confirmRemove) return;
+          if (confirmRemove === 'selected') {
+            runBulk('remove');
+            setConfirmRemove(null);
+            return;
+          }
+          remove.mutate(confirmRemove, {
+            onSuccess: () => toast('已移出剪辑素材库'),
+            onSettled: () => setConfirmRemove(null),
+          });
+        }}
       />
     </div>
   );

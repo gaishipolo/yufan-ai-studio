@@ -206,7 +206,7 @@ async def _inherited_tag_ids(
 
 
 class GenerationIngest:
-    """一次入库操作。构造时拿 session / storage，`run()` 自己 commit。"""
+    """一次入库操作。构造时拿 session / storage；`run()` 只 flush，由调用方提交。"""
 
     def __init__(self, session: AsyncSession, storage: ObjectStorage) -> None:
         self.session = session
@@ -241,8 +241,16 @@ class GenerationIngest:
                 f"无权限使用这些参考素材（可能是他人的私有素材）：{denied}"
             )
 
+    async def run_and_commit(
+        self, request: IngestRequest, *, trusted: bool = False
+    ) -> IngestResult:
+        """HTTP 入口用：本 service 自己就是这次操作的业务边界。"""
+        result = await self.run(request, trusted=trusted)
+        await self.session.commit()
+        return result
+
     async def run(self, request: IngestRequest, *, trusted: bool = False) -> IngestResult:
-        """执行一次入库。
+        """执行一次入库；只 flush，不提交。
 
         `trusted` 标的是**调用方是不是服务端内部代码**：
 
@@ -314,7 +322,7 @@ class GenerationIngest:
                         },
                     )
                     if replaced is not None:
-                        await self.session.commit()
+                        await self.session.flush()
                         return IngestResult(asset_id=replaced.id, created=False)
                 except IntegrityError:
                     await self.session.rollback()
@@ -367,7 +375,7 @@ class GenerationIngest:
                     self.session, row.id, tag_ids, reject_groups=False
                 )
             try:
-                await self.session.commit()
+                await self.session.flush()
             except IntegrityError:
                 # 并发回调同一个 sourceKey：唯一索引兜底，回滚后按同一口径再查一次
                 await self.session.rollback()
@@ -606,7 +614,7 @@ class SqlLibraryIngest:
             return False
         row.state = "active"
         row.state_version = row.state_version + 1
-        await session.commit()
+        await session.flush()
         return True
 
 

@@ -459,7 +459,7 @@ async def ingest_generated(
     命中幂等（同一个 `sourceKey`，或同一份字节已在该 owner 的库里）时返回
     **200 + `created=false`**：调用方据此知道「这条已经入过库了」，不必再关联一次。
     """
-    result = await service.run(
+    result = await service.run_and_commit(
         IngestRequest(
             source_module=payload.source_module,
             source_task_id=payload.source_task_id,

@@ -3,7 +3,7 @@ import { can } from '@/shared/access/evaluate';
 import { useSubject } from '@/shared/access/use-access';
 import { PRODUCTS } from '@/shared/config/products';
 import { cn } from '@/shared/lib/cn';
-import { firstAccessiblePath } from '@/shared/registry/first-accessible';
+import { productHomePath } from '@/shared/registry/first-accessible';
 import { navGroupsForProduct, productForPath } from '@/shared/registry/products';
 import { useRegistry } from '@/shared/registry/use-registry';
 
@@ -19,23 +19,23 @@ export function ProductSwitch() {
     ),
   );
 
-  if (visible.length < 2) return null;
+  if (visible.length === 0) return null;
 
   return (
     <nav
       aria-label="切换产品"
-      className="flex items-center gap-0.5 rounded-pill border border-line bg-panel/70 p-0.5"
+      className="flex items-center gap-0.5 rounded-md border border-line bg-panel/70 p-0.5"
     >
       {visible.map((product) => {
         const active = product.id === current;
-        const target = active ? pathname : firstAccessiblePath(subject, registry, product.id);
+        const target = active ? pathname : productHomePath(subject, registry, product);
         return (
           <Link
             key={product.id}
             to={target}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'whitespace-nowrap rounded-pill px-2.5 py-1 text-micro font-semibold transition-colors',
+              'whitespace-nowrap rounded-md px-2.5 py-1 text-micro font-semibold transition-colors',
               active
                 ? 'bg-panel text-ink ring-1 ring-inset ring-line'
                 : 'text-ink-mute hover:text-ink',

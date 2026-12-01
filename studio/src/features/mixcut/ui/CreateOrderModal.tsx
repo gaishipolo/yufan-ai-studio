@@ -17,24 +17,24 @@ interface CreateOrderModalProps {
 }
 
 export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalProps) {
+  const [title, setTitle] = useState('');
   const [cutCount, setCutCount] = useState(1);
   const [scope, setScope] = useState<string[]>([]);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [reviewerId, setReviewerId] = useState('');
   const estimate = useEstimateMixcutOrder();
+  const { mutate: estimateOrder } = estimate;
   const create = useCreateMixcutOrder();
   const navigate = useNavigate();
 
   useEffect(() => {
     if (!open || !framework) return;
-    estimate.mutate({
+    estimateOrder({
       frameworkId: framework.id,
       cutCount,
       scopeAssetIds: scope,
     });
-    // 只在打开/条数变化时重算；estimate 对象每次渲染都会变，不能进依赖
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, framework?.id, cutCount, scope.join(',')]);
+  }, [open, framework, cutCount, scope, estimateOrder]);
 
   const maxCuts = estimate.data?.maxCuts ?? 0;
   const canSubmit = maxCuts >= cutCount && cutCount > 0;
@@ -42,6 +42,16 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
   return (
     <Modal open={open} onClose={onClose} title={framework ? `用「${framework.name}」下单` : '下单'} width={520}>
       <div className="flex flex-col gap-4 p-4.5">
+        <label className="flex flex-col gap-1 text-xs text-ink-soft">
+          工单名
+          <input
+            value={title}
+            maxLength={120}
+            placeholder="不填则按日期命名"
+            onChange={(event) => setTitle(event.target.value)}
+            className="h-9 rounded-md border border-line bg-panel px-2 text-xs text-ink outline-none"
+          />
+        </label>
         <label className="flex flex-col gap-1 text-xs text-ink-soft">
           出几条
           <input
@@ -92,13 +102,12 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
             取消
           </Button>
           <Button
-            variant="primary"
-            loading={create.isPending}
-            disabled={!framework || !canSubmit || !estimate.data}
+            disabled={!framework || !canSubmit || !estimate.data || create.isPending}
             onClick={() => {
               if (!framework || !estimate.data) return;
               create.mutate(
                 {
+                  title: title.trim() || undefined,
                   frameworkId: framework.id,
                   cutCount,
                   scopeAssetIds: scope,
@@ -107,7 +116,7 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
                 },
                 {
                   onSuccess: () => {
-                    toast('工单已创建');
+                    toast('草稿已保存');
                     onClose();
                     navigate('/mixcut/tasks');
                   },
@@ -117,7 +126,37 @@ export function CreateOrderModal({ open, framework, onClose }: CreateOrderModalP
               );
             }}
           >
-            创建工单
+            存草稿
+          </Button>
+          <Button
+            variant="primary"
+            loading={create.isPending}
+            disabled={!framework || !canSubmit || !estimate.data}
+            onClick={() => {
+              if (!framework || !estimate.data) return;
+              create.mutate(
+                {
+                  title: title.trim() || undefined,
+                  frameworkId: framework.id,
+                  cutCount,
+                  scopeAssetIds: scope,
+                  previewSeed: estimate.data.previewSeed,
+                  reviewerId: reviewerId || undefined,
+                  submit: true,
+                },
+                {
+                  onSuccess: (order) => {
+                    toast('工单已提交生成');
+                    onClose();
+                    navigate(`/mixcut/tasks?order=${order.id}`);
+                  },
+                  onError: (error) =>
+                    toast(error instanceof Error ? error.message : '提交失败'),
+                },
+              );
+            }}
+          >
+            提交生成
           </Button>
         </div>
       </div>

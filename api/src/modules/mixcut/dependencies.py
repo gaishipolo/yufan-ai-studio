@@ -16,13 +16,22 @@ def get_mixcut_service(session: SessionDep) -> MixcutAssetService:
     return MixcutAssetService(session)
 
 
-MixcutServiceDep = Annotated[MixcutAssetService, Depends(get_mixcut_service)]
-MixcutReadDep = Annotated[CurrentUser, Depends(require("mixcut:read"))]
+MixcutAssetServiceDep = Annotated[MixcutAssetService, Depends(get_mixcut_service)]
 MixcutAssetReadDep = Annotated[CurrentUser, Depends(require("mixcut:asset:read"))]
 MixcutAssetManageDep = Annotated[CurrentUser, Depends(require("mixcut:asset:manage"))]
 MixcutTaxonomyManageDep = Annotated[CurrentUser, Depends(require("mixcut:taxonomy:manage"))]
 MixcutFrameworkReadDep = Annotated[CurrentUser, Depends(require("mixcut:framework:read"))]
 MixcutFrameworkWriteDep = Annotated[CurrentUser, Depends(require("mixcut:framework:write"))]
+MixcutFrameworkWriteAnyDep = Annotated[
+    CurrentUser,
+    Depends(
+        require(
+            "mixcut:framework:write",
+            "mixcut:framework:manage:any",
+            mode="any",
+        )
+    ),
+]
 
 
 def get_mixcut_order_service(session: SessionDep) -> MixcutOrderService:

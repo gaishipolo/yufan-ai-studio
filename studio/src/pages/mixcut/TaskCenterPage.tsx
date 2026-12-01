@@ -1,201 +1,130 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { ListChecks } from 'lucide-react';
-import type { MixcutOrderOut, MixcutRenderOut } from '@/shared/api/schema';
-import {
-  useMixcutOrders,
-  useCancelMixcutOrder,
-  useMixcutTaxonomy,
-  useMixcutRenderVideo,
-  useRetryMixcutCut,
-  useSubmitMixcutOrder,
-} from '@/entities/mixcut/api/mixcut.queries';
-import { EditDraftModal } from '@/features/mixcut/ui/EditDraftModal';
-import { toast } from '@/shared/lib/toast';
-import { Button, Chip, EmptyState, PageHeader } from '@/shared/ui';
+import { useMixcutOrders } from '@/entities/mixcut/api/mixcut.queries';
+import { OrderDetailPanel } from '@/features/mixcut/ui/OrderDetailPanel';
+import { ORDER_STATUS_OPTIONS, orderStatusLabel } from '@/features/mixcut/model/status';
+import { formatDateTime } from '@/shared/lib/format';
+import { Button, Chip, EmptyState, PageHeader, Pager, Panel, Tabs } from '@/shared/ui';
 
-const STATUS_LABEL: Record<string, string> = {
-  draft: '草稿',
-  rendering: '生成中',
-  pending_review: '待审',
-  completed: '已完成',
-  failed: '失败',
-  discarded: '已废弃',
-};
-
-function RenderVideo({ render }: { render: MixcutRenderOut }) {
-  const { url } = useMixcutRenderVideo(render.videoUrl ? render.id : null);
-  if (!url) return null;
-  return (
-    <video
-      src={url}
-      controls
-      playsInline
-      className="mt-1.5 aspect-video w-full rounded-md bg-black"
-    >
-      <track kind="captions" />
-    </video>
-  );
-}
+const PAGE_SIZE = 12;
 
 export default function MixcutTaskCenterPage() {
-  const orders = useMixcutOrders();
-  const submit = useSubmitMixcutOrder();
-  const retry = useRetryMixcutCut();
-  const cancel = useCancelMixcutOrder();
-  const taxonomy = useMixcutTaxonomy();
-  const [editing, setEditing] = useState<MixcutOrderOut | null>(null);
-  const navigate = useNavigate();
-  const items = orders.data ?? [];
+  const [params, setParams] = useSearchParams();
+  const status = params.get('status') ?? '';
+  const mine = params.get('mine') === '1';
+  const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
+  const orderId = params.get('order');
+  const list = useMixcutOrders({
+    status: status || undefined,
+    mine,
+    page,
+    pageSize: PAGE_SIZE,
+  });
+  const items = list.data?.items ?? [];
+  const total = list.data?.total ?? 0;
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+
+  const update = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key !== 'page') next.delete('page');
+    setParams(next, { replace: true });
+  };
+
+  if (orderId) {
+    return (
+      <OrderDetailPanel
+        orderId={orderId}
+        onBack={() => {
+          const next = new URLSearchParams(params);
+          next.delete('order');
+          setParams(next, { replace: true });
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="任务中心" meta={`${items.length} 张工单`} />
+      <PageHeader
+        title="任务中心"
+        meta={`${total} 张工单`}
+        actions={
+          <Button
+            variant={mine ? 'primary' : 'secondary'}
+            onClick={() => update('mine', mine ? '' : '1')}
+          >
+            只看我的
+          </Button>
+        }
+      />
 
-      {items.length === 0 ? (
+      <Tabs
+        items={ORDER_STATUS_OPTIONS.map((option) => ({
+          value: option.value,
+          label: option.label,
+        }))}
+        value={status}
+        onChange={(value) => update('status', value)}
+      />
+
+      {list.isLoading ? (
+        <div className="grid gap-3 xl:grid-cols-2">
+          {Array.from({ length: 4 }, (_, index) => (
+            <div key={index} className="h-28 animate-pulse rounded-panel bg-panel-soft" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
         <EmptyState
           icon={<ListChecks size={28} />}
-          title="还没有混剪工单"
-          description="从创建工单选一个框架，预估能出几条后提交。"
-          action={
-            <Button variant="primary" onClick={() => navigate('/mixcut/create')}>
-              去创建工单
-            </Button>
-          }
+          title="没有符合条件的工单"
+          description="换个筛选，或去创建工单。"
         />
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
           {items.map((order) => (
-            <div
+            <button
               key={order.id}
-              className="flex flex-col gap-2 rounded-panel border border-line bg-panel p-3"
+              type="button"
+              onClick={() => update('order', order.id)}
+              className="text-left"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h3 className="truncate text-sm font-semibold text-ink">{order.title}</h3>
-                  <p className="mt-0.5 text-meta text-ink-mute">
-                    {order.cutCount} 条 · {new Date(order.createdAt).toLocaleString()}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Chip tone={order.status === 'failed' ? 'danger' : 'primary'}>
-                    {STATUS_LABEL[order.status] ?? order.status}
-                  </Chip>
-                  {order.status === 'draft' && (
-                    <Button size="sm" onClick={() => setEditing(order)}>
-                      编辑
-                    </Button>
-                  )}
-                  {order.status === 'draft' && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      loading={cancel.isPending}
-                      onClick={() =>
-                        cancel.mutate(order.id, {
-                          onSuccess: () => toast('工单已取消'),
-                          onError: (error) =>
-                            toast(error instanceof Error ? error.message : '取消失败'),
-                        })
-                      }
-                    >
-                      取消
-                    </Button>
-                  )}
-                  {order.status === 'rendering' && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      loading={cancel.isPending}
-                      onClick={() =>
-                        cancel.mutate(order.id, {
-                          onSuccess: () => toast('工单已取消'),
-                          onError: (error) =>
-                            toast(error instanceof Error ? error.message : '取消失败'),
-                        })
-                      }
-                    >
-                      取消
-                    </Button>
-                  )}
-                  {order.status === 'draft' && (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      loading={submit.isPending}
-                      onClick={() =>
-                        submit.mutate(order.id, {
-                          onSuccess: () => toast('已提交生成'),
-                          onError: (error) =>
-                            toast(error instanceof Error ? error.message : '提交失败'),
-                        })
-                      }
-                    >
-                      开始生成
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                {(order.cuts ?? []).map((cut) => (
-                  <div
-                    key={cut.id}
-                    className="rounded-md border border-line-soft bg-panel-soft px-2.5 py-1.5"
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-ink">第 {cut.index + 1} 条</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-meta text-ink-mute">
-                          {STATUS_LABEL[cut.status] ?? cut.status}
-                        </span>
-                        {cut.status === 'failed' && (
-                          <Button
-                            size="sm"
-                            loading={retry.isPending}
-                            onClick={() =>
-                              retry.mutate(cut.id, {
-                                onSuccess: () => toast('已重新排队'),
-                                onError: (error) =>
-                                  toast(error instanceof Error ? error.message : '重试失败'),
-                              })
-                            }
-                          >
-                            重试
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    <p className="mt-0.5 truncate text-meta text-ink-mute">
-                      {(cut.picks ?? []).map((pick) => pick.name).join(' / ') || '尚未选材'}
+              <Panel className="flex h-full flex-col gap-2 hover:border-ink-soft">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-semibold text-ink">{order.title}</h3>
+                    <p className="mt-0.5 text-meta text-ink-mute">
+                      {order.cuts?.length ?? 0} 条 · {formatDateTime(order.createdAt)}
                     </p>
-                    {cut.render && cut.render.status !== 'succeeded' && (
-                      <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-line-soft">
-                        <div
-                          className="h-full bg-primary transition-all"
-                          style={{ width: `${Math.max(3, cut.render.progress)}%` }}
-                        />
-                      </div>
-                    )}
-                    {cut.render?.status === 'failed' && (
-                      <p className="mt-1 text-meta text-danger">{cut.render.error}</p>
-                    )}
-                    {cut.render?.videoUrl && <RenderVideo render={cut.render} />}
                   </div>
-                ))}
-              </div>
-            </div>
+                  <Chip tone={order.status === 'failed' ? 'danger' : 'primary'}>
+                    {orderStatusLabel(order.status)}
+                  </Chip>
+                </div>
+                <p className="text-meta text-ink-mute">
+                  已通过 {(order.cuts ?? []).filter((cut) => cut.status === 'approved').length}
+                  {' · '}
+                  待审 {(order.cuts ?? []).filter((cut) => cut.status === 'pending_review').length}
+                </p>
+                <div className="mt-auto flex items-center justify-between text-meta text-ink-mute">
+                  <span>{order.error || '点击查看每条成片与操作'}</span>
+                  <span>查看详情 →</span>
+                </div>
+              </Panel>
+            </button>
           ))}
         </div>
       )}
 
-      <EditDraftModal
-        open={!!editing}
-        order={editing}
-        categories={taxonomy.data?.categories ?? []}
-        tags={taxonomy.data?.tags ?? []}
-        onClose={() => setEditing(null)}
-      />
+      {totalPages > 1 && (
+        <Pager
+          page={page}
+          totalPages={totalPages}
+          busy={list.isFetching}
+          onChange={(next) => update('page', String(next))}
+        />
+      )}
     </div>
   );
 }

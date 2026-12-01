@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +21,7 @@ class ReviewerRef:
     name: str
 
 
-class ReviewerDirectory:
+class ReviewerDirectory(Protocol):
     async def reviewers(self, session: AsyncSession, permission: str) -> Sequence[ReviewerRef]: ...
 
 

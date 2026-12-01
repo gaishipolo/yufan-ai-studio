@@ -259,7 +259,7 @@ def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> N
     used = [pick["assetId"] for cut in order["cuts"] for pick in cut["picks"]]
     assert len(used) == len(set(used)), "上限 1 时同一素材不能在批次里重复"
 
-    listed = client.get(f"{API}/mixcut/orders", headers=headers).json()["data"]
+    listed = client.get(f"{API}/mixcut/orders", headers=headers).json()["data"]["items"]
     assert any(item["id"] == order["id"] for item in listed)
 
     edited = client.patch(
@@ -379,14 +379,17 @@ def test_mixcut_render_review_approve_lands_in_library(client: TestClient) -> No
         json={"frameworkId": framework["id"], "cutCount": 1, "scopeAssetIds": ids},
         headers=headers,
     ).json()["data"]
-    submitted = client.post(f"{API}/mixcut/orders/{order['id']}/submit", headers=headers).json()["data"]
+    submitted = client.post(
+        f"{API}/mixcut/orders/{order['id']}/submit", headers=headers
+    ).json()["data"]
     cut = submitted["cuts"][0]
     render_id = cut["render"]["id"]
 
     async def mark_rendered() -> None:
         with tempfile.TemporaryDirectory(prefix="mixcut-flow-") as folder:
             output = Path(folder) / "out.mp4"
-            subprocess.run(
+            await asyncio.to_thread(
+                subprocess.run,
                 [
                     imageio_ffmpeg.get_ffmpeg_exe(),
                     "-y",
@@ -581,7 +584,12 @@ def test_mixcut_reject_discard_closes_order(client: TestClient) -> None:
             "name": f"驳回框架-{suffix}",
             "config": {
                 "segments": [
-                    {"key": "s1", "categoryId": "cat_front", "mode": "manual", "assetIds": [asset["id"]]}
+                    {
+                        "key": "s1",
+                        "categoryId": "cat_front",
+                        "mode": "manual",
+                        "assetIds": [asset["id"]],
+                    }
                 ],
                 "limits": {"assetMaxUsesPerOrder": 1},
             },
@@ -593,14 +601,17 @@ def test_mixcut_reject_discard_closes_order(client: TestClient) -> None:
         json={"frameworkId": framework["id"], "cutCount": 1, "scopeAssetIds": [asset["id"]]},
         headers=headers,
     ).json()["data"]
-    submitted = client.post(f"{API}/mixcut/orders/{order['id']}/submit", headers=headers).json()["data"]
+    submitted = client.post(
+        f"{API}/mixcut/orders/{order['id']}/submit", headers=headers
+    ).json()["data"]
     cut = submitted["cuts"][0]
     render_id = cut["render"]["id"]
 
     async def mark_rendered() -> None:
         with tempfile.TemporaryDirectory(prefix="mixcut-reject-") as folder:
             output = Path(folder) / "out.mp4"
-            subprocess.run(
+            await asyncio.to_thread(
+                subprocess.run,
                 [
                     imageio_ffmpeg.get_ffmpeg_exe(),
                     "-y",

@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Clapperboard, Plus, Settings2 } from 'lucide-react';
+import { Clapperboard, Settings2 } from 'lucide-react';
 import type { MixcutFrameworkOut } from '@/shared/api/schema';
 import { useMixcutFrameworks, useMixcutTaxonomy } from '@/entities/mixcut/api/mixcut.queries';
 import { CreateOrderModal } from '@/features/mixcut/ui/CreateOrderModal';
 import { CustomOrderPanel } from '@/features/mixcut/ui/CustomOrderPanel';
 import { FrameworkDrawer } from '@/features/mixcut/ui/FrameworkDrawer';
-import { Button, Chip, EmptyState, PageHeader, Tabs } from '@/shared/ui';
+import { Button, Chip, EmptyState, PageHeader, Panel, Tabs } from '@/shared/ui';
 
 type Mode = 'framework' | 'custom';
 
@@ -26,27 +26,15 @@ export default function MixcutCreateOrderPage() {
       <PageHeader
         title="创建工单"
         actions={
-          <div className="flex gap-1.5">
-            <Button
-              icon={<Settings2 size={14} />}
-              onClick={() => {
-                setInitialId(null);
-                setDrawerOpen(true);
-              }}
-            >
-              管理框架
-            </Button>
-            <Button
-              variant="primary"
-              icon={<Plus size={14} />}
-              onClick={() => {
-                setInitialId(null);
-                setDrawerOpen(true);
-              }}
-            >
-              新建框架
-            </Button>
-          </div>
+          <Button
+            icon={<Settings2 size={14} />}
+            onClick={() => {
+              setInitialId(null);
+              setDrawerOpen(true);
+            }}
+          >
+            管理框架
+          </Button>
         }
       />
 
@@ -60,7 +48,11 @@ export default function MixcutCreateOrderPage() {
       />
 
       {mode === 'custom' ? (
-        <CustomOrderPanel categories={categories} tags={tags} />
+        categories.length > 0 ? (
+          <CustomOrderPanel categories={categories} tags={tags} />
+        ) : (
+          <p className="py-16 text-center text-xs text-ink-mute">类别加载中…</p>
+        )
       ) : items.length === 0 ? (
         <EmptyState
           icon={<Clapperboard size={28} />}
@@ -81,10 +73,7 @@ export default function MixcutCreateOrderPage() {
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {items.map((framework) => (
-            <div
-              key={framework.id}
-              className="flex flex-col gap-2 rounded-panel border border-line bg-panel p-3"
-            >
+            <Panel key={framework.id} className="flex flex-col gap-2">
               <div className="flex items-start justify-between gap-2">
                 <span className="min-w-0 truncate text-sm font-semibold text-ink">
                   {framework.name}
@@ -112,7 +101,7 @@ export default function MixcutCreateOrderPage() {
                   使用
                 </Button>
               </div>
-            </div>
+            </Panel>
           ))}
         </div>
       )}

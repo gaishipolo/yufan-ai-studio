@@ -1048,9 +1048,10 @@ class GenerationRunner:
             if request is None:
                 return
             result = await get_library_ingest().ingest_generated(session, request)
+            await session.commit()
         except Exception:  # noqa: BLE001 - 见 docstring：生成成功不能被入库失败反噬
             logger.exception("生成结果入库失败 kind=%s id=%s", kind, record_id)
-            # 入库实现自己 commit / rollback 过；剩下没提交的半截语句在这里收尾，
+            # 入库口只 flush；失败时这里回滚未提交的半截语句，
             # 否则后续同一会话里的查询会撞在「事务已被中止」上。
             with contextlib.suppress(Exception):
                 await session.rollback()

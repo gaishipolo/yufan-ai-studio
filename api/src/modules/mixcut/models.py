@@ -6,12 +6,23 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Float, Index, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
-from db.base import Base, TimestampMixin, UUIDMixin
+from db.base import Base, TimestampMixin, UUIDMixin, utcnow
 
 
 class MixcutCategory(Base, UUIDMixin, TimestampMixin):
@@ -36,6 +47,30 @@ class MixcutAsset(Base, TimestampMixin):
     library_asset_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     category_id: Mapped[str] = mapped_column(String(32), nullable=False)
     created_by: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class MixcutAssetProjection(Base, TimestampMixin):
+    """素材库元数据的本地投影：列表/搜索/有效性判断不再跨模块实时查询。"""
+
+    __tablename__ = "mixcut_asset_projections"
+    __table_args__ = (
+        Index("ix_mixcut_asset_projections_valid", "valid"),
+        Index("ix_mixcut_asset_projections_synced", "synced_at"),
+    )
+
+    library_asset_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), default="video", nullable=False)
+    duration_sec: Mapped[float | None] = mapped_column(Float, nullable=True)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    has_audio: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    has_cover: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    valid: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    library_state: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    synced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 class MixcutFramework(Base, UUIDMixin, TimestampMixin):
@@ -64,6 +99,13 @@ class MixcutOrder(Base, UUIDMixin, TimestampMixin):
     seed: Mapped[str] = mapped_column(String(40), nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)
     error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    state_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class MixcutCut(Base, UUIDMixin, TimestampMixin):
@@ -106,10 +148,28 @@ class MixcutRender(Base, UUIDMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
     progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     temp_key: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    temp_size_bytes: Mapped[int] = mapped_column(
+        BigInteger, default=0, nullable=False
+    )
     duration: Mapped[float | None] = mapped_column(Float, nullable=True)
     error_code: Mapped[str] = mapped_column(String(40), default="", nullable=False)
     error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
     library_asset_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class MixcutReview(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "mixcut_reviews"
+    __table_args__ = (
+        Index("ix_mixcut_reviews_cut", "cut_id"),
+        Index("ix_mixcut_reviews_order", "order_id"),
+    )
+
+    order_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    cut_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    render_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    reviewer_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    decision: Mapped[str] = mapped_column(String(20), nullable=False)
+    reason: Mapped[str] = mapped_column(String(300), default="", nullable=False)
 
 
 class MixcutAssetTag(Base, UUIDMixin):

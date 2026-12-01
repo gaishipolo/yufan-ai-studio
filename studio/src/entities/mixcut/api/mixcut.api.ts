@@ -16,6 +16,8 @@ import type {
   MixcutOrderIn,
   MixcutOrderOut,
   MixcutOrderPatchIn,
+  MixcutOrderReviewOut,
+  MixcutRemovedOut,
   MixcutReviewBatchOut,
   MixcutReviewerOut,
   MixcutReviewIn,
@@ -26,8 +28,6 @@ import type {
   Page,
 } from '@/shared/api/schema';
 
-const REPEATED_ARRAY = { indexes: null } as const;
-
 export interface MixcutAssetListParams {
   categoryId?: string;
   tagIds?: string[];
@@ -37,13 +37,20 @@ export interface MixcutAssetListParams {
   pageSize?: number;
 }
 
+export interface MixcutOrderListParams {
+  status?: string;
+  mine?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
 export const mixcutApi = {
   taxonomy: () => api.get<MixcutTaxonomyOut>('/mixcut/taxonomy'),
   list: (params: MixcutAssetListParams) =>
-    api.get<Page<MixcutAssetOut>>('/mixcut/assets', { ...params }, {
-      paramsSerializer: REPEATED_ARRAY,
-    }),
+    api.get<Page<MixcutAssetOut>>('/mixcut/assets', { ...params }),
   add: (body: MixcutAssetsIn) => api.post<MixcutAssetsAddedOut>('/mixcut/assets', body),
+  detail: (libraryAssetId: string) =>
+    api.get<MixcutAssetOut>(`/mixcut/assets/${libraryAssetId}`),
   patch: (libraryAssetId: string, body: MixcutAssetPatchIn) =>
     api.patch<MixcutAssetOut>(`/mixcut/assets/${libraryAssetId}`, body),
   remove: (libraryAssetId: string) =>
@@ -53,24 +60,26 @@ export const mixcutApi = {
     api.post<MixcutCategoryOut>('/mixcut/categories', body),
   updateCategory: (id: string, body: MixcutTaxonomyPatchIn) =>
     api.patch<MixcutCategoryOut>(`/mixcut/categories/${id}`, body),
-  deleteCategory: (id: string) =>
-    api.delete<{ removed: boolean }>(`/mixcut/categories/${id}`),
+  deleteCategory: (id: string) => api.delete<MixcutRemovedOut>(`/mixcut/categories/${id}`),
   createTag: (body: MixcutTaxonomyNameIn) => api.post<MixcutTagOut>('/mixcut/tags', body),
   updateTag: (id: string, body: MixcutTaxonomyPatchIn) =>
     api.patch<MixcutTagOut>(`/mixcut/tags/${id}`, body),
-  deleteTag: (id: string) => api.delete<{ removed: boolean }>(`/mixcut/tags/${id}`),
+  deleteTag: (id: string) => api.delete<MixcutRemovedOut>(`/mixcut/tags/${id}`),
   listFrameworks: () => api.get<MixcutFrameworkOut[]>('/mixcut/frameworks'),
-  getFramework: (id: string) => api.get<MixcutFrameworkOut>(`/mixcut/frameworks/${id}`),
   createFramework: (body: MixcutFrameworkIn) =>
     api.post<MixcutFrameworkOut>('/mixcut/frameworks', body),
   updateFramework: (id: string, body: MixcutFrameworkPatchIn) =>
     api.patch<MixcutFrameworkOut>(`/mixcut/frameworks/${id}`, body),
   deleteFramework: (id: string) =>
-    api.delete<{ removed: boolean }>(`/mixcut/frameworks/${id}`),
+    api.delete<MixcutRemovedOut>(`/mixcut/frameworks/${id}`),
   estimateOrder: (body: MixcutEstimateIn) =>
     api.post<MixcutEstimateOut>('/mixcut/orders/estimate', body),
   createOrder: (body: MixcutOrderIn) => api.post<MixcutOrderOut>('/mixcut/orders', body),
-  listOrders: () => api.get<MixcutOrderOut[]>('/mixcut/orders'),
+  getOrder: (id: string) => api.get<MixcutOrderOut>(`/mixcut/orders/${id}`),
+  receiveOrderReview: (id: string) =>
+    api.get<MixcutOrderReviewOut>(`/mixcut/orders/${id}/review`),
+  listOrders: (params: MixcutOrderListParams) =>
+    api.get<Page<MixcutOrderOut>>('/mixcut/orders', { ...params }),
   updateOrder: (id: string, body: MixcutOrderPatchIn) =>
     api.patch<MixcutOrderOut>(`/mixcut/orders/${id}`, body),
   submitOrder: (id: string) => api.post<MixcutOrderOut>(`/mixcut/orders/${id}/submit`),
@@ -82,4 +91,6 @@ export const mixcutApi = {
     api.post<MixcutOrderOut>(`/mixcut/cuts/${id}/review`, body),
   approveAll: (orderId: string) =>
     api.post<MixcutReviewBatchOut>(`/mixcut/orders/${orderId}/review/approve-all`),
+  video: (renderId: string) =>
+    api.get<Blob>(`/mixcut/renders/${renderId}/video`, { responseType: 'blob' }),
 };

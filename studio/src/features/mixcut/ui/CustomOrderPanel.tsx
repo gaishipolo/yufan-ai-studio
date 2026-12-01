@@ -20,6 +20,7 @@ export function CustomOrderPanel({
   categories: MixcutCategoryOut[];
   tags: MixcutTagOut[];
 }) {
+  const [title, setTitle] = useState('');
   const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultConfig(categories));
   const [cutCount, setCutCount] = useState(1);
   const [scope, setScope] = useState<string[]>([]);
@@ -28,15 +29,14 @@ export function CustomOrderPanel({
   const [saveOpen, setSaveOpen] = useState(false);
   const [frameworkName, setFrameworkName] = useState('');
   const estimate = useEstimateMixcutOrder();
+  const { mutate: estimateOrder } = estimate;
   const create = useCreateMixcutOrder();
   const saveFramework = useSaveMixcutFramework();
   const navigate = useNavigate();
 
   useEffect(() => {
-    estimate.mutate({ config, cutCount, scopeAssetIds: scope });
-    // 配置/条数变化时重新预估；mutation 对象不能进依赖
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config, cutCount, scope.join(',')]);
+    estimateOrder({ config, cutCount, scopeAssetIds: scope });
+  }, [config, cutCount, scope, estimateOrder]);
 
   const maxCuts = estimate.data?.maxCuts ?? 0;
   const canSubmit = !!estimate.data && maxCuts >= cutCount;
@@ -48,6 +48,16 @@ export function CustomOrderPanel({
       </div>
 
       <aside className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-3">
+        <label className="flex flex-col gap-1 text-xs text-ink-soft">
+          工单名
+          <input
+            value={title}
+            maxLength={120}
+            placeholder="不填则按日期命名"
+            onChange={(event) => setTitle(event.target.value)}
+            className="h-8 rounded-md border border-line bg-panel px-2 text-xs outline-none"
+          />
+        </label>
         <label className="flex flex-col gap-1 text-xs text-ink-soft">
           出几条
           <input
@@ -70,35 +80,70 @@ export function CustomOrderPanel({
             </span>
           )}
         </div>
-        <Button
-          size="sm"
-          variant="primary"
-          loading={create.isPending}
-          disabled={!canSubmit}
-          onClick={() => {
-            if (!estimate.data) return;
-            create.mutate(
-              {
-                config,
-                cutCount,
-                scopeAssetIds: scope,
-                previewSeed: estimate.data.previewSeed,
-                reviewerId: reviewerId || undefined,
-              },
-              {
-                onSuccess: () => {
-                  toast('自定义工单已创建');
-                  navigate('/mixcut/tasks');
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            disabled={!canSubmit || create.isPending}
+            onClick={() => {
+              if (!estimate.data) return;
+              create.mutate(
+                {
+                  title: title.trim() || undefined,
+                  config,
+                  cutCount,
+                  scopeAssetIds: scope,
+                  previewSeed: estimate.data.previewSeed,
+                  reviewerId: reviewerId || undefined,
                 },
-                onError: (error) =>
-                  toast(error instanceof Error ? error.message : '创建失败'),
-              },
-            );
-          }}
-        >
-          创建工单
-        </Button>
+                {
+                  onSuccess: () => {
+                    toast('草稿已保存');
+                    navigate('/mixcut/tasks');
+                  },
+                  onError: (error) =>
+                    toast(error instanceof Error ? error.message : '保存失败'),
+                },
+              );
+            }}
+          >
+            存草稿
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            loading={create.isPending}
+            disabled={!canSubmit}
+            onClick={() => {
+              if (!estimate.data) return;
+              create.mutate(
+                {
+                  title: title.trim() || undefined,
+                  config,
+                  cutCount,
+                  scopeAssetIds: scope,
+                  previewSeed: estimate.data.previewSeed,
+                  reviewerId: reviewerId || undefined,
+                  submit: true,
+                },
+                {
+                  onSuccess: (order) => {
+                    toast('工单已提交生成');
+                    navigate(`/mixcut/tasks?order=${order.id}`);
+                  },
+                  onError: (error) =>
+                    toast(error instanceof Error ? error.message : '提交失败'),
+                },
+              );
+            }}
+          >
+            提交工单
+          </Button>
+        </div>
         <ReviewerSelect value={reviewerId} onChange={setReviewerId} />
+        <label className="flex items-center gap-2 text-xs text-ink-mute">
+          <input type="checkbox" disabled />
+          烧录字幕（后续）
+        </label>
 
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-mute">
           <span>{scope.length ? `范围：已选 ${scope.length} 条` : '范围：全库'}</span>

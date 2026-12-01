@@ -1,28 +1,29 @@
 import { useMixcutReviewers } from '@/entities/mixcut/api/mixcut.queries';
+import { Select } from '@/shared/ui';
 
-export function ReviewerSelect({
-  value,
-  onChange,
-}: {
+export interface ReviewerSelectProps {
   value: string;
   onChange: (value: string) => void;
-}) {
+}
+
+export function ReviewerSelect({ value, onChange }: ReviewerSelectProps) {
   const reviewers = useMixcutReviewers();
   return (
-    <label className="flex flex-col gap-1 text-xs text-ink-soft">
-      审片人
-      <select
+    <div className="flex flex-col gap-1 text-xs text-ink-soft">
+      <span>审片人</span>
+      <Select
+        block
+        aria-label="审片人"
         value={value}
+        options={[
+          { value: '', label: '自己（默认）' },
+          ...(reviewers.data ?? []).map((reviewer) => ({
+            value: reviewer.id,
+            label: reviewer.name,
+          })),
+        ]}
         onChange={(event) => onChange(event.target.value)}
-        className="h-8 rounded-md border border-line bg-panel px-2 text-xs"
-      >
-        <option value="">自己（默认）</option>
-        {(reviewers.data ?? []).map((reviewer) => (
-          <option key={reviewer.id} value={reviewer.id}>
-            {reviewer.name}
-          </option>
-        ))}
-      </select>
-    </label>
+      />
+    </div>
   );
 }

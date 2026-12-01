@@ -1,6 +1,6 @@
 import { can } from '@/shared/access/evaluate';
 import { HOME_PATH } from '@/shared/config/app';
-import type { ProductId } from '@/shared/config/products';
+import type { ProductDef, ProductId } from '@/shared/config/products';
 import type { Subject } from '@/shared/access/types';
 import { navGroupsForProduct } from './products';
 import type { AppRegistry } from './types';
@@ -30,4 +30,15 @@ export function firstAccessiblePath(
     }
   }
   return HOME_PATH;
+}
+
+/** 切产品优先落它的首页；首页没权限时退到该产品第一个可见页面。 */
+export function productHomePath(
+  subject: Subject | null | undefined,
+  registry: AppRegistry,
+  product: ProductDef,
+): string {
+  const route = registry.routes.find((item) => item.path === product.home);
+  if (route && can(subject, route.permissions)) return product.home;
+  return firstAccessiblePath(subject, registry, product.id);
 }

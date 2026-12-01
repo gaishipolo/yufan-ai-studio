@@ -1,4 +1,4 @@
-"""混剪工单：按框架随机选材，生成一批时间线；本期只落库，不渲染。"""
+"""混剪工单：按框架随机选材，生成时间线并投递渲染、审片与入库。"""
 
 from __future__ import annotations
 
@@ -6,12 +6,16 @@ import random
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core import audit
 from core.config import get_settings
 from core.context import CurrentUser
+from core.exceptions import AppError
+from core.logging import get_logger
 from core.ports.library_ingest import IngestRequest, get_library_ingest
 from core.ports.library_lookup import (
     LibraryAssetKind,
@@ -19,18 +23,24 @@ from core.ports.library_lookup import (
     LibraryAssetState,
     get_library_lookup,
 )
+from core.ports.reviewer_directory import get_reviewer_directory
+from core.response import Page, PageParams
+from db.base import utcnow
 from infra import get_queue, get_storage
 from infra.queue.base import Job
 from modules.mixcut.errors import (
     MixcutFrameworkForbidden,
     MixcutFrameworkNotFound,
+    MixcutIngestFailed,
     MixcutInsufficientAssets,
     MixcutInvalidFramework,
     MixcutOrderForbidden,
     MixcutOrderNotFound,
     MixcutOrderState,
+    MixcutRenderBusy,
     MixcutRenderNotFound,
     MixcutRenderNotReady,
+    MixcutReviewerInvalid,
     MixcutReviewInvalid,
     MixcutScopeInvalid,
 )
@@ -43,17 +53,29 @@ from modules.mixcut.models import (
     MixcutFramework,
     MixcutOrder,
     MixcutRender,
+    MixcutReview,
 )
 from modules.mixcut.schema import (
     MixcutCutOut,
     MixcutEstimateOut,
     MixcutOrderOut,
+    MixcutOrderReviewOut,
     MixcutPickOut,
     MixcutRenderOut,
     MixcutReviewBatchOut,
+    MixcutReviewerOut,
+    MixcutReviewOut,
     MixcutReviewResultOut,
     MixcutShortageOut,
 )
+from modules.mixcut.service import validate_framework_config
+from modules.mixcut.status import (
+    ACTIVE_CUT_STATUSES,
+    TERMINAL_CUT_STATUSES,
+    MixcutStatus,
+)
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,28 +135,21 @@ class MixcutOrderService:
         scope_asset_ids: Sequence[str],
         preview_seed: str | None,
         reviewer_id: str | None,
+        submit_now: bool = False,
     ) -> MixcutOrderOut:
         resolved, framework = await self._resolve_config(actor, framework_id, config)
         config = resolved
+        if reviewer_id:
+            await self._require_reviewer(reviewer_id)
+        if submit_now:
+            await self._assert_render_capacity(actor.id)
         candidates = await self._candidates(scope_asset_ids)
         by_segment = self._segment_candidates(config, candidates)
         seed = preview_seed or uuid.uuid4().hex[:12]
         generated, shortage = self._generate(config, by_segment, cut_count, seed)
         if len(generated) < cut_count:
             raise MixcutInsufficientAssets(
-                details={
-                    "maxCuts": len(generated),
-                    "shortages": (
-                        [
-                            {
-                                "segmentKey": shortage.segment_key,
-                                "available": shortage.available,
-                            }
-                        ]
-                        if shortage
-                        else []
-                    ),
-                }
+                details=self._shortage_details(len(generated), shortage)
             )
 
         scope = (
@@ -143,8 +158,7 @@ class MixcutOrderService:
             else {"mode": "all"}
         )
         order = MixcutOrder(
-            title=(title or "").strip()
-            or (framework.name if framework is not None else "自定义工单"),
+            title=(title or "").strip() or self._default_title(),
             owner_id=actor.id,
             reviewer_id=reviewer_id or actor.id,
             framework_id=framework.id if framework is not None else "",
@@ -152,22 +166,26 @@ class MixcutOrderService:
             scope=scope,
             cut_count=cut_count,
             seed=seed,
-            status="draft",
+            status=MixcutStatus.RENDERING if submit_now else MixcutStatus.DRAFT,
             error="",
+            state_version=1 if submit_now else 0,
+            submitted_at=utcnow() if submit_now else None,
         )
         self.session.add(order)
         await self.session.flush()
 
+        cuts: list[MixcutCut] = []
         for index, picks in enumerate(generated):
             cut = MixcutCut(
                 order_id=order.id,
                 index=index,
-                status="queued",
+                status=MixcutStatus.QUEUED,
                 seed=f"{seed}:{index}",
                 picks=picks,
             )
             self.session.add(cut)
             await self.session.flush()
+            cuts.append(cut)
             for pick in picks:
                 self.session.add(
                     MixcutCutAsset(
@@ -176,17 +194,47 @@ class MixcutOrderService:
                         asset_id=str(pick["assetId"]),
                     )
                 )
+        renders = [self._queue_render(cut) for cut in cuts] if submit_now else []
         await self.session.commit()
+        for render in renders:
+            await self._enqueue(render.id)
+        await audit.record(
+            "mixcut.order.create",
+            actor_id=actor.id,
+            target_type="mixcut_order",
+            target_id=order.id,
+            detail={"submitted": submit_now, "cutCount": cut_count},
+        )
         return await self.get(actor, order.id)
 
-    async def list(self, actor: CurrentUser) -> list[MixcutOrderOut]:
-        stmt = select(MixcutOrder).order_by(MixcutOrder.created_at.desc())
-        if not actor.has("mixcut:order:read:any"):
+    async def list_orders(
+        self,
+        actor: CurrentUser,
+        *,
+        status: str | None,
+        mine: bool,
+        params: PageParams,
+    ) -> Page[MixcutOrderOut]:
+        stmt = select(MixcutOrder)
+        if mine:
+            stmt = stmt.where(MixcutOrder.owner_id == actor.id)
+        elif not actor.has("mixcut:order:read:any"):
             stmt = stmt.where(
                 (MixcutOrder.owner_id == actor.id) | (MixcutOrder.reviewer_id == actor.id)
             )
-        orders = (await self.session.scalars(stmt)).all()
-        return await self._to_outs(orders)
+        if status:
+            stmt = stmt.where(MixcutOrder.status == status)
+        total = int(
+            await self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        )
+        orders = (
+            await self.session.scalars(
+                stmt.order_by(MixcutOrder.created_at.desc(), MixcutOrder.id)
+                .offset(params.offset)
+                .limit(params.limit)
+            )
+        ).all()
+        return Page.create(await self._to_outs(orders), total, params)
 
     async def get(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:
         order = await self.session.get(MixcutOrder, order_id)
@@ -209,10 +257,11 @@ class MixcutOrderService:
         order = await self.session.get(MixcutOrder, order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        if order.owner_id != actor.id:
-            raise MixcutOrderForbidden()
-        if order.status != "draft":
+        self._require_owner(order, actor)
+        if order.status != MixcutStatus.DRAFT:
             raise MixcutOrderState(details={"reason": "只有草稿可以编辑"})
+        if reviewer_id:
+            await self._require_reviewer(reviewer_id)
 
         resolved = (
             config if config is not None else MixcutFrameworkConfig.model_validate(order.config)
@@ -228,19 +277,7 @@ class MixcutOrderService:
         generated, shortage = self._generate(resolved, by_segment, next_count, seed)
         if len(generated) < next_count:
             raise MixcutInsufficientAssets(
-                details={
-                    "maxCuts": len(generated),
-                    "shortages": (
-                        [
-                            {
-                                "segmentKey": shortage.segment_key,
-                                "available": shortage.available,
-                            }
-                        ]
-                        if shortage
-                        else []
-                    ),
-                }
+                details=self._shortage_details(len(generated), shortage)
             )
 
         from sqlalchemy import delete
@@ -266,7 +303,7 @@ class MixcutOrderService:
             cut = MixcutCut(
                 order_id=order.id,
                 index=index,
-                status="queued",
+                status=MixcutStatus.QUEUED,
                 seed=f"{seed}:{index}",
                 picks=picks,
             )
@@ -281,16 +318,22 @@ class MixcutOrderService:
                     )
                 )
         await self.session.commit()
+        await audit.record(
+            "mixcut.order.update",
+            actor_id=actor.id,
+            target_type="mixcut_order",
+            target_id=order.id,
+        )
         return await self.get(actor, order.id)
 
     async def submit(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:
         order = await self.session.get(MixcutOrder, order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        if order.owner_id != actor.id:
-            raise MixcutOrderForbidden()
-        if order.status != "draft":
+        self._require_owner(order, actor)
+        if order.status != MixcutStatus.DRAFT:
             raise MixcutOrderState()
+        await self._assert_render_capacity(order.owner_id)
         cuts = (
             await self.session.scalars(
                 select(MixcutCut).where(MixcutCut.order_id == order.id).order_by(MixcutCut.index)
@@ -300,24 +343,20 @@ class MixcutOrderService:
             raise MixcutOrderState(details={"reason": "工单没有可渲染的片子"})
         renders: list[MixcutRender] = []
         for cut in cuts:
-            cut.status = "queued"
-            render = MixcutRender(
-                cut_id=cut.id,
-                order_id=order.id,
-                attempt=1,
-                status="queued",
-                progress=0,
-                temp_key="",
-                error_code="",
-                error="",
-                library_asset_id="",
-            )
-            self.session.add(render)
-            renders.append(render)
-        order.status = "rendering"
+            cut.status = MixcutStatus.QUEUED
+            renders.append(self._queue_render(cut))
+        order.status = MixcutStatus.RENDERING
+        order.submitted_at = utcnow()
+        order.state_version += 1
         await self.session.commit()
         for render in renders:
             await self._enqueue(render.id)
+        await audit.record(
+            "mixcut.order.submit",
+            actor_id=actor.id,
+            target_type="mixcut_order",
+            target_id=order.id,
+        )
         return await self.get(actor, order_id)
 
     async def retry_cut(self, actor: CurrentUser, cut_id: str) -> MixcutOrderOut:
@@ -327,47 +366,32 @@ class MixcutOrderService:
         order = await self.session.get(MixcutOrder, cut.order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        self._require_access(order, actor)
-        if cut.status != "failed":
+        self._require_owner(order, actor)
+        if cut.status != MixcutStatus.FAILED:
             raise MixcutOrderState(details={"reason": "只有渲染失败的片子可以重试"})
-        next_attempt = (
-            int(
-                await self.session.scalar(
-                    select(MixcutRender.attempt)
-                    .where(MixcutRender.cut_id == cut.id)
-                    .order_by(MixcutRender.attempt.desc())
-                    .limit(1)
-                )
-                or 0
-            )
-            + 1
-        )
-        cut.status = "queued"
-        order.status = "rendering"
+        await self._assert_render_capacity(order.owner_id, exclude_order_id=order.id)
+        cut.status = MixcutStatus.QUEUED
+        order.status = MixcutStatus.RENDERING
         order.error = ""
-        render = MixcutRender(
-            cut_id=cut.id,
-            order_id=order.id,
-            attempt=next_attempt,
-            status="queued",
-            progress=0,
-            temp_key="",
-            error_code="",
-            error="",
-            library_asset_id="",
-        )
-        self.session.add(render)
+        order.state_version += 1
+        render = self._queue_render(cut, await self._next_attempt(cut.id))
         await self.session.commit()
         await self._enqueue(render.id)
+        await audit.record(
+            "mixcut.order.retry",
+            actor_id=actor.id,
+            target_type="mixcut_cut",
+            target_id=cut.id,
+            detail={"orderId": order.id},
+        )
         return await self.get(actor, order.id)
 
     async def cancel(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:
         order = await self.session.get(MixcutOrder, order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        if order.owner_id != actor.id and not actor.has("mixcut:order:read:any"):
-            raise MixcutOrderForbidden()
-        if order.status not in {"draft", "rendering"}:
+        self._require_owner(order, actor)
+        if order.status not in {MixcutStatus.DRAFT, MixcutStatus.RENDERING}:
             raise MixcutOrderState(details={"reason": "只有草稿或生成中的工单可以取消"})
         for render in (
             await self.session.scalars(
@@ -377,17 +401,44 @@ class MixcutOrderService:
             if render.temp_key:
                 await get_storage().delete(render.temp_key)
                 render.temp_key = ""
-            if render.status in {"queued", "rendering"}:
-                render.status = "discarded"
+                render.temp_size_bytes = 0
+            if render.status in {MixcutStatus.QUEUED, MixcutStatus.RENDERING}:
+                render.status = MixcutStatus.DISCARDED
         for cut in (
             await self.session.scalars(select(MixcutCut).where(MixcutCut.order_id == order.id))
         ).all():
-            if cut.status in {"queued", "rendering", "pending_review"}:
-                cut.status = "discarded"
-        order.status = "discarded"
+            if cut.status in ACTIVE_CUT_STATUSES:
+                cut.status = MixcutStatus.DISCARDED
+        order.status = MixcutStatus.DISCARDED
         order.error = "工单已取消"
+        order.finished_at = utcnow()
+        order.state_version += 1
         await self.session.commit()
+        await audit.record(
+            "mixcut.order.cancel",
+            actor_id=actor.id,
+            target_type="mixcut_order",
+            target_id=order.id,
+        )
         return await self.get(actor, order.id)
+
+    async def video_key_for_cut(self, actor: CurrentUser, cut_id: str) -> str:
+        cut = await self.session.get(MixcutCut, cut_id)
+        if cut is None:
+            raise MixcutRenderNotFound()
+        order = await self.session.get(MixcutOrder, cut.order_id)
+        if order is None:
+            raise MixcutOrderNotFound()
+        self._require_access(order, actor)
+        temp_key = await self.session.scalar(
+            select(MixcutRender.temp_key)
+            .where(MixcutRender.cut_id == cut.id, MixcutRender.status == MixcutStatus.SUCCEEDED)
+            .order_by(MixcutRender.attempt.desc())
+            .limit(1)
+        )
+        if not temp_key:
+            raise MixcutRenderNotFound()
+        return str(temp_key)
 
     async def video_key(self, actor: CurrentUser, render_id: str) -> str:
         render = await self.session.get(MixcutRender, render_id)
@@ -448,6 +499,8 @@ class MixcutOrderService:
                 framework_id=order.framework_id,
                 status=order.status,
                 cut_count=order.cut_count,
+                state_version=order.state_version,
+                error=order.error,
                 config=MixcutFrameworkConfig.model_validate(order.config),
                 scope_asset_ids=[str(item) for item in (order.scope or {}).get("assetIds", [])],
                 cuts=[
@@ -461,14 +514,61 @@ class MixcutOrderService:
                     for cut in by_order.get(order.id, [])
                 ],
                 created_at=order.created_at,
+                submitted_at=order.submitted_at,
+                finished_at=order.finished_at,
             )
             for order in orders
         ]
 
+    async def reviewers(self) -> list[MixcutReviewerOut]:
+        directory = get_reviewer_directory()
+        if directory is None:
+            return []
+        rows = await directory.reviewers(self.session, "mixcut:review")
+        return [MixcutReviewerOut(id=row.id, name=row.name) for row in rows]
+
+    async def review_detail(self, actor: CurrentUser, order_id: str) -> MixcutOrderReviewOut:
+        order = await self.session.get(MixcutOrder, order_id)
+        if order is None:
+            raise MixcutOrderNotFound()
+        if order.reviewer_id != actor.id and not actor.has("mixcut:order:read:any"):
+            raise MixcutOrderForbidden()
+        cuts = (
+            await self.session.scalars(
+                select(MixcutCut).where(MixcutCut.order_id == order.id)
+            )
+        ).all()
+        reviews = (
+            await self.session.scalars(
+                select(MixcutReview)
+                .where(MixcutReview.order_id == order.id)
+                .order_by(MixcutReview.created_at, MixcutReview.id)
+            )
+        ).all()
+        return MixcutOrderReviewOut(
+            order=(await self._to_outs([order]))[0],
+            reviews=[
+                MixcutReviewOut(
+                    id=row.id,
+                    order_id=row.order_id,
+                    cut_id=row.cut_id,
+                    render_id=row.render_id,
+                    reviewer_id=row.reviewer_id,
+                    decision=row.decision,
+                    reason=row.reason,
+                    created_at=row.created_at,
+                )
+                for row in reviews
+            ],
+            approved_count=sum(1 for cut in cuts if cut.status == MixcutStatus.APPROVED),
+            rejected_count=sum(1 for cut in cuts if cut.status == MixcutStatus.DISCARDED),
+            pending_count=sum(1 for cut in cuts if cut.status == MixcutStatus.PENDING_REVIEW),
+        )
+
     async def review_orders(self, actor: CurrentUser) -> list[MixcutOrderOut]:
         stmt = (
             select(MixcutOrder)
-            .where(MixcutOrder.status == "pending_review")
+            .where(MixcutOrder.status == MixcutStatus.PENDING_REVIEW)
             .order_by(MixcutOrder.created_at.desc())
         )
         if not actor.has("mixcut:order:read:any"):
@@ -493,24 +593,48 @@ class MixcutOrderService:
             raise MixcutOrderNotFound()
         if order.reviewer_id != actor.id and not actor.has("mixcut:order:read:any"):
             raise MixcutOrderForbidden()
-        if cut.status != "pending_review":
+        if cut.status != MixcutStatus.PENDING_REVIEW:
             raise MixcutOrderState(details={"reason": "这条不在待审状态"})
 
+        render_id = await self._latest_render_id(cut.id)
+        pending_renders: list[MixcutRender] = []
         if decision == "approve":
-            await self._approve_cut(cut, order)
+            render_id = await self._approve_cut(cut, order)
         elif decision == "reject":
             if not reason.strip() or on_reject not in {"remake", "discard"}:
                 raise MixcutReviewInvalid()
             if on_reject == "remake":
-                await self._remake_cut(cut, order)
+                await self._assert_render_capacity(
+                    order.owner_id, exclude_order_id=order.id
+                )
+                pending_renders.append(await self._remake_cut(cut, order))
             else:
                 await self._discard_cut(cut, order)
         else:
             raise MixcutReviewInvalid()
 
+        self.session.add(
+            MixcutReview(
+                order_id=order.id,
+                cut_id=cut.id,
+                render_id=render_id,
+                reviewer_id=actor.id,
+                decision=decision,
+                reason=reason.strip(),
+            )
+        )
         await self.session.flush()
         await self._finish_if_done(order)
         await self.session.commit()
+        for render in pending_renders:
+            await self._enqueue(render.id)
+        await audit.record(
+            "mixcut.review",
+            actor_id=actor.id,
+            target_type="mixcut_cut",
+            target_id=cut.id,
+            detail={"orderId": order.id, "decision": decision, "onReject": on_reject},
+        )
         return await self.get(actor, order.id)
 
     async def approve_all(self, actor: CurrentUser, order_id: str) -> MixcutReviewBatchOut:
@@ -523,92 +647,118 @@ class MixcutOrderService:
             await self.session.scalars(
                 select(MixcutCut).where(
                     MixcutCut.order_id == order.id,
-                    MixcutCut.status == "pending_review",
+                    MixcutCut.status == MixcutStatus.PENDING_REVIEW,
                 )
             )
         ).all()
         results: list[MixcutReviewResultOut] = []
         for cut in cuts:
             try:
-                await self._approve_cut(cut, order)
-                results.append(MixcutReviewResultOut(cut_id=cut.id, ok=True))
-            except Exception as exc:  # noqa: BLE001 - 逐条返回失败，不能吞掉其它条
-                results.append(MixcutReviewResultOut(cut_id=cut.id, ok=False, message=str(exc)))
+                render_id = await self._approve_cut(cut, order)
+            except AppError as exc:
+                logger.warning(
+                    "混剪批量入库失败 order=%s cut=%s error=%s", order.id, cut.id, exc
+                )
+                results.append(
+                    MixcutReviewResultOut(cut_id=cut.id, ok=False, message=exc.message)
+                )
+                continue
+            self.session.add(
+                MixcutReview(
+                    order_id=order.id,
+                    cut_id=cut.id,
+                    render_id=render_id,
+                    reviewer_id=actor.id,
+                    decision="approve",
+                    reason="",
+                )
+            )
+            results.append(MixcutReviewResultOut(cut_id=cut.id, ok=True))
         await self.session.flush()
         await self._finish_if_done(order)
         await self.session.commit()
+        await audit.record(
+            "mixcut.review.batch",
+            actor_id=actor.id,
+            target_type="mixcut_order",
+            target_id=order.id,
+            detail={"approved": sum(1 for item in results if item.ok)},
+        )
         return MixcutReviewBatchOut(results=results)
 
-    async def _approve_cut(self, cut: MixcutCut, order: MixcutOrder) -> None:
+    async def _approve_cut(self, cut: MixcutCut, order: MixcutOrder) -> str:
         render = await self.session.scalar(
             select(MixcutRender)
-            .where(MixcutRender.cut_id == cut.id, MixcutRender.status == "succeeded")
+            .where(MixcutRender.cut_id == cut.id, MixcutRender.status == MixcutStatus.SUCCEEDED)
             .order_by(MixcutRender.attempt.desc())
             .limit(1)
         )
         if render is None or not render.temp_key:
             raise MixcutRenderNotReady()
         ingest = get_library_ingest()
-        result = await ingest.ingest_generated(
-            self.session,
-            IngestRequest(
-                source_module="mixcut",
-                source_task_id=cut.id,
-                source_key=f"mixcut:{order.id}:{cut.id}:{render.id}",
-                kind=LibraryAssetKind.VIDEO,
-                owner_id=order.owner_id,
-                name=f"{order.title}-第{cut.index + 1}条",
-                storage_key=render.temp_key,
-                mime_type="video/mp4",
-            ),
-        )
+        # 入库口按协议自行提交草稿行；确认只 flush，审片终态随外层事务一起提交。
+        try:
+            result = await ingest.ingest_generated(
+                self.session,
+                IngestRequest(
+                    source_module="mixcut",
+                    source_task_id=cut.id,
+                    source_key=f"mixcut:{order.id}:{cut.id}:{render.id}",
+                    kind=LibraryAssetKind.VIDEO,
+                    owner_id=order.owner_id,
+                    name=f"{order.title}-第{cut.index + 1}条",
+                    storage_key=render.temp_key,
+                    mime_type="video/mp4",
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001 - 入库失败必须回 502 且保持待审
+            logger.exception("混剪成片入库失败 order=%s cut=%s", order.id, cut.id)
+            raise MixcutIngestFailed() from exc
         if not await ingest.confirm_generated(self.session, result.asset_id):
-            raise MixcutRenderNotReady(details={"reason": "入库后确认失败"})
+            raise MixcutIngestFailed()
         render.library_asset_id = result.asset_id
         await get_storage().delete(render.temp_key)
         render.temp_key = ""
-        cut.status = "approved"
+        render.temp_size_bytes = 0
+        cut.status = MixcutStatus.APPROVED
+        return render.id
 
-    async def _remake_cut(self, cut: MixcutCut, order: MixcutOrder) -> None:
+    async def _remake_cut(self, cut: MixcutCut, order: MixcutOrder) -> MixcutRender:
         config = MixcutFrameworkConfig.model_validate(order.config)
         scope = [str(item) for item in (order.scope or {}).get("assetIds", [])]
-        candidates = await self._candidates(scope)
+        candidates = await self._candidates(scope, strict=False)
         by_segment = self._segment_candidates(config, candidates)
         seed = uuid.uuid4().hex[:12]
-        generated, shortage = self._generate(config, by_segment, 1, seed)
-        if not generated:
-            raise MixcutInsufficientAssets(
-                details={
-                    "maxCuts": 0,
-                    "shortages": (
-                        [
-                            {
-                                "segmentKey": shortage.segment_key,
-                                "available": shortage.available,
-                            }
-                        ]
-                        if shortage
-                        else []
-                    ),
-                }
-            )
-        previous = await self.session.scalars(
-            select(MixcutRender).where(MixcutRender.cut_id == cut.id)
+        generated, shortage = self._generate(
+            config,
+            by_segment,
+            1,
+            seed,
+            usage=await self._usage_excluding(cut),
         )
-        for render in previous.all():
+        if not generated:
+            raise MixcutInsufficientAssets(details=self._shortage_details(0, shortage))
+        for render in (
+            await self.session.scalars(
+                select(MixcutRender).where(MixcutRender.cut_id == cut.id)
+            )
+        ).all():
             if render.temp_key:
                 await get_storage().delete(render.temp_key)
-        await self.session.execute(select(MixcutCutAsset).where(MixcutCutAsset.cut_id == cut.id))
+                render.temp_key = ""
+                render.temp_size_bytes = 0
         for row in (
             await self.session.scalars(
                 select(MixcutCutAsset).where(MixcutCutAsset.cut_id == cut.id)
             )
         ).all():
             await self.session.delete(row)
+        await self.session.flush()
         cut.picks = generated[0]
         cut.seed = seed
-        cut.status = "queued"
-        order.status = "rendering"
+        cut.status = MixcutStatus.QUEUED
+        order.status = MixcutStatus.RENDERING
+        order.state_version += 1
         for pick in generated[0]:
             self.session.add(
                 MixcutCutAsset(
@@ -617,32 +767,9 @@ class MixcutOrderService:
                     asset_id=str(pick["assetId"]),
                 )
             )
-        next_attempt = (
-            int(
-                await self.session.scalar(
-                    select(MixcutRender.attempt)
-                    .where(MixcutRender.cut_id == cut.id)
-                    .order_by(MixcutRender.attempt.desc())
-                    .limit(1)
-                )
-                or 0
-            )
-            + 1
-        )
-        render = MixcutRender(
-            cut_id=cut.id,
-            order_id=order.id,
-            attempt=next_attempt,
-            status="queued",
-            progress=0,
-            temp_key="",
-            error_code="",
-            error="",
-            library_asset_id="",
-        )
-        self.session.add(render)
-        await self.session.commit()
-        await self._enqueue(render.id)
+        render = self._queue_render(cut, await self._next_attempt(cut.id))
+        await self.session.flush()
+        return render
 
     async def _discard_cut(self, cut: MixcutCut, order: MixcutOrder) -> None:
         for render in (
@@ -651,8 +778,9 @@ class MixcutOrderService:
             if render.temp_key:
                 await get_storage().delete(render.temp_key)
                 render.temp_key = ""
-        cut.status = "discarded"
-        order.status = "pending_review"
+                render.temp_size_bytes = 0
+        cut.status = MixcutStatus.DISCARDED
+        order.status = MixcutStatus.PENDING_REVIEW
 
     async def _finish_if_done(self, order: MixcutOrder) -> None:
         statuses = (
@@ -660,15 +788,22 @@ class MixcutOrderService:
                 select(MixcutCut.status).where(MixcutCut.order_id == order.id)
             )
         ).all()
-        if not statuses or any(status not in {"approved", "discarded"} for status in statuses):
+        if not statuses or any(status not in TERMINAL_CUT_STATUSES for status in statuses):
             return
-        order.status = "completed" if "approved" in statuses else "discarded"
+        order.status = (
+            MixcutStatus.COMPLETED
+            if MixcutStatus.APPROVED in statuses
+            else MixcutStatus.DISCARDED
+        )
+        order.finished_at = utcnow()
+        order.state_version += 1
 
     def _render_out(self, render: MixcutRender | None) -> MixcutRenderOut | None:
         if render is None:
             return None
         return MixcutRenderOut(
             id=render.id,
+            attempt=render.attempt,
             status=render.status,
             progress=render.progress,
             video_url=(
@@ -677,8 +812,84 @@ class MixcutOrderService:
                 else None
             ),
             library_asset_id=render.library_asset_id,
+            duration_sec=render.duration,
             error=render.error,
         )
+
+    @staticmethod
+    def _shortage_details(generated: int, shortage: Shortage | None) -> dict[str, object]:
+        return {
+            "maxCuts": generated,
+            "shortages": (
+                [{"segmentKey": shortage.segment_key, "available": shortage.available}]
+                if shortage
+                else []
+            ),
+        }
+
+    def _default_title(self) -> str:
+        return f"未命名工单-{datetime.now(UTC).date().isoformat()}"
+
+    def _queue_render(self, cut: MixcutCut, attempt: int = 1) -> MixcutRender:
+        render = MixcutRender(
+            cut_id=cut.id,
+            order_id=cut.order_id,
+            attempt=attempt,
+            status=MixcutStatus.QUEUED,
+            progress=0,
+            temp_key="",
+            error_code="",
+            error="",
+            library_asset_id="",
+        )
+        self.session.add(render)
+        return render
+
+    async def _next_attempt(self, cut_id: str) -> int:
+        current = await self.session.scalar(
+            select(MixcutRender.attempt)
+            .where(MixcutRender.cut_id == cut_id)
+            .order_by(MixcutRender.attempt.desc())
+            .limit(1)
+        )
+        return int(current or 0) + 1
+
+    async def _latest_render_id(self, cut_id: str) -> str:
+        return str(
+            await self.session.scalar(
+                select(MixcutRender.id)
+                .where(MixcutRender.cut_id == cut_id)
+                .order_by(MixcutRender.attempt.desc())
+                .limit(1)
+            )
+            or ""
+        )
+
+    async def _usage_excluding(self, cut: MixcutCut) -> dict[str, int]:
+        usage: dict[str, int] = {}
+        rows = (
+            await self.session.scalars(
+                select(MixcutCut).where(
+                    MixcutCut.order_id == cut.order_id,
+                    MixcutCut.id != cut.id,
+                    MixcutCut.status != MixcutStatus.DISCARDED,
+                )
+            )
+        ).all()
+        for row in rows:
+            for pick in row.picks or []:
+                asset_id = str(pick.get("assetId") or "")
+                if asset_id:
+                    usage[asset_id] = usage.get(asset_id, 0) + 1
+        return usage
+
+    async def _require_reviewer(self, reviewer_id: str) -> None:
+        directory = get_reviewer_directory()
+        if directory is None:
+            raise MixcutReviewerInvalid()
+        rows = await directory.reviewers(self.session, "mixcut:review")
+        if reviewer_id not in {row.id for row in rows}:
+            raise MixcutReviewerInvalid()
 
     async def _resolve_config(
         self,
@@ -687,11 +898,14 @@ class MixcutOrderService:
         config: MixcutFrameworkConfig | None,
     ) -> tuple[MixcutFrameworkConfig, MixcutFramework | None]:
         if config is not None:
+            await validate_framework_config(self.session, self.lookup, config)
             return config, None
         if not framework_id:
             raise MixcutInvalidFramework(details={"reason": "缺少框架或自定义配置"})
         framework = await self._load_framework(framework_id, actor)
-        return MixcutFrameworkConfig.model_validate(framework.config), framework
+        resolved = MixcutFrameworkConfig.model_validate(framework.config)
+        await validate_framework_config(self.session, self.lookup, resolved)
+        return resolved, framework
 
     async def _load_framework(self, framework_id: str, actor: CurrentUser) -> MixcutFramework:
         framework = await self.session.get(MixcutFramework, framework_id)
@@ -701,6 +915,26 @@ class MixcutOrderService:
             raise MixcutFrameworkForbidden()
         return framework
 
+    async def _assert_render_capacity(
+        self, owner_id: str, *, exclude_order_id: str = ""
+    ) -> None:
+        limit = self.settings.mixcut_max_rendering_orders_per_user
+        if limit <= 0:
+            return
+        stmt = select(func.count()).select_from(MixcutOrder).where(
+            MixcutOrder.owner_id == owner_id,
+            MixcutOrder.status == MixcutStatus.RENDERING,
+        )
+        if exclude_order_id:
+            stmt = stmt.where(MixcutOrder.id != exclude_order_id)
+        active = int(await self.session.scalar(stmt) or 0)
+        if active >= limit:
+            raise MixcutRenderBusy(details={"limit": limit, "active": active})
+
+    def _require_owner(self, order: MixcutOrder, actor: CurrentUser) -> None:
+        if order.owner_id != actor.id:
+            raise MixcutOrderForbidden()
+
     def _require_access(self, order: MixcutOrder, actor: CurrentUser) -> None:
         if (
             order.owner_id != actor.id
@@ -709,14 +943,20 @@ class MixcutOrderService:
         ):
             raise MixcutOrderForbidden()
 
-    async def _candidates(self, scope_asset_ids: Sequence[str]) -> dict[str, Candidate]:
-        rows = (await self.session.scalars(select(MixcutAsset))).all()
+    async def _candidates(
+        self, scope_asset_ids: Sequence[str], *, strict: bool = True
+    ) -> dict[str, Candidate]:
+        wanted = list(dict.fromkeys(scope_asset_ids))
+        stmt = select(MixcutAsset)
+        if wanted:
+            stmt = stmt.where(MixcutAsset.library_asset_id.in_(wanted))
+        rows = (await self.session.scalars(stmt)).all()
         by_id = {row.library_asset_id: row for row in rows}
-        if scope_asset_ids:
-            missing = [asset_id for asset_id in scope_asset_ids if asset_id not in by_id]
-            if missing:
+        if wanted:
+            missing = [asset_id for asset_id in wanted if asset_id not in by_id]
+            if missing and strict:
                 raise MixcutScopeInvalid(details={"assetIds": missing[:20]})
-            rows = [by_id[asset_id] for asset_id in dict.fromkeys(scope_asset_ids)]
+            rows = [by_id[asset_id] for asset_id in wanted if asset_id in by_id]
 
         ids = [row.library_asset_id for row in rows]
         refs = await self.lookup.get_many(self.session, ids)
@@ -770,9 +1010,11 @@ class MixcutOrderService:
         by_segment: dict[str, list[Candidate]],
         cut_count: int,
         seed: str,
+        *,
+        usage: dict[str, int] | None = None,
     ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
         cap = max(1, config.limits.asset_max_uses_per_order)
-        usage: dict[str, int] = {}
+        usage = dict(usage or {})
         generated: list[list[dict[str, object]]] = []
 
         for index in range(cut_count):

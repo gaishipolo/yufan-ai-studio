@@ -5,7 +5,7 @@ import {
   useTagMutations,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, Modal } from '@/shared/ui';
+import { Button, ConfirmDialog, Modal } from '@/shared/ui';
 
 interface TaxonomyManagerModalProps {
   open: boolean;
@@ -18,7 +18,15 @@ function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请重试';
 }
 
-function TaxonomySection<T extends { id: string; name: string; assetCount: number; sortOrder: number }>({
+function TaxonomySection<
+  T extends {
+    id: string;
+    name: string;
+    assetCount: number;
+    frameworkCount?: number;
+    sortOrder: number;
+  },
+>({
   title,
   items,
   onCreate,
@@ -89,7 +97,9 @@ function TaxonomySection<T extends { id: string; name: string; assetCount: numbe
             ) : (
               <>
                 <span className="min-w-0 flex-1 truncate text-xs text-ink">{item.name}</span>
-                <span className="text-meta tabular-nums text-ink-mute">{item.assetCount}</span>
+                <span className="text-meta tabular-nums text-ink-mute">
+                  {item.assetCount} 素材 · {item.frameworkCount ?? 0} 框架
+                </span>
                 <input
                   type="number"
                   aria-label={`${item.name} 排序`}
@@ -125,6 +135,11 @@ export function TaxonomyManagerModal({
 }: TaxonomyManagerModalProps) {
   const categoryMutations = useCategoryMutations();
   const tagMutations = useTagMutations();
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: 'category' | 'tag';
+    id: string;
+    name: string;
+  } | null>(null);
   const busy =
     categoryMutations.create.isPending ||
     categoryMutations.update.isPending ||
@@ -157,12 +172,10 @@ export function TaxonomyManagerModal({
           onSort={(id, sortOrder) =>
             categoryMutations.update.mutate({ id, body: { sortOrder } }, { onError: fail })
           }
-          onDelete={(id) =>
-            categoryMutations.remove.mutate(id, {
-              onError: fail,
-              onSuccess: () => toast('类别已删除'),
-            })
-          }
+          onDelete={(id) => {
+            const item = categories.find((category) => category.id === id);
+            setPendingDelete({ kind: 'category', id, name: item?.name ?? '' });
+          }}
         />
         <TaxonomySection
           title="标签"
@@ -183,14 +196,34 @@ export function TaxonomyManagerModal({
           onSort={(id, sortOrder) =>
             tagMutations.update.mutate({ id, body: { sortOrder } }, { onError: fail })
           }
-          onDelete={(id) =>
-            tagMutations.remove.mutate(id, {
-              onError: fail,
-              onSuccess: () => toast('标签已删除'),
-            })
-          }
+          onDelete={(id) => {
+            const item = tags.find((tag) => tag.id === id);
+            setPendingDelete({ kind: 'tag', id, name: item?.name ?? '' });
+          }}
         />
       </div>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title={`删除这个${pendingDelete?.kind === 'tag' ? '标签' : '类别'}？`}
+        description="仍被素材或框架使用时会被拒绝，不会级联删除内容。"
+        details={[{ label: '名称', value: pendingDelete?.name ?? '' }]}
+        confirmTone="danger"
+        confirmLabel="删除"
+        busy={categoryMutations.remove.isPending || tagMutations.remove.isPending}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          const mutation =
+            pendingDelete.kind === 'tag' ? tagMutations.remove : categoryMutations.remove;
+          mutation.mutate(pendingDelete.id, {
+            onError: fail,
+            onSuccess: () =>
+              toast(pendingDelete.kind === 'tag' ? '标签已删除' : '类别已删除'),
+            onSettled: () => setPendingDelete(null),
+          });
+        }}
+      />
     </Modal>
   );
 }

@@ -14,15 +14,15 @@ class MixcutAssetNotFound(AppError):
 
 
 class MixcutCategoryNotFound(AppError):
-    code = errors.code(400, 3)
+    code = errors.code(404, 5)
     message = "素材类别不存在，请刷新后重试"
-    http_status = 400
+    http_status = 404
 
 
 class MixcutTagNotFound(AppError):
-    code = errors.code(400, 4)
+    code = errors.code(404, 8)
     message = "素材标签不存在，请刷新后重试"
-    http_status = 400
+    http_status = 404
 
 
 class MixcutAssetUnreadable(AppError):
@@ -107,3 +107,21 @@ class MixcutRenderNotReady(AppError):
     code = errors.code(409, 7)
     message = "这条成片还没有渲染成功，不能通过"
     http_status = 409
+
+
+class MixcutRenderBusy(AppError):
+    code = errors.code(409, 8)
+    message = "同时渲染的工单太多，请等待当前工单完成或先取消"
+    http_status = 409
+
+
+class MixcutReviewerInvalid(AppError):
+    code = errors.code(400, 9)
+    message = "所选审片人没有审片权限，请重新选择"
+    http_status = 400
+
+
+class MixcutIngestFailed(AppError):
+    code = errors.code(502, 3)
+    message = "成片入库失败，请稍后重试"
+    http_status = 502

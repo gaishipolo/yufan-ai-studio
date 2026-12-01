@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     # 没有它，一条漏了索引的大表扫描会一直占着连接直到把池占满——
     # 故障形态不是「变慢」，而是「同时全部停住」。sqlite 无此概念，配了也不生效。
     db_statement_timeout_ms: int = 0
+    # 测试专用：PG 测试会在 TestClient 与多个 asyncio.run 之间切换事件循环，
+    # asyncpg 连接不能跨循环复用，打开后改用 NullPool。
+    db_null_pool: bool = False
 
     # ---------- 鉴权 ----------
     # 未携带令牌时是否回退到演示账号（None = dev/test 自动放开，prod 关闭）
@@ -275,6 +278,15 @@ class Settings(BaseSettings):
     # 届时按**供应商分组**做合计上限（`core/ports` 新增计数口 + 两个模块各
     # 注册一个来源 + create/retry 共四处闸门），不要把两个上限合并成一个。
     image_max_in_flight_per_user: int = 5
+
+    # ---------- 混剪渲染资源 ----------
+    # 同一账号最多同时有几张工单处于 rendering。`0` = 不限。
+    # 计数是近似值：提交/重做并发时两个请求可能同时通过检查，第一阶段接受这个窗口，
+    # 真正的硬上限仍是 worker 并发与 ffmpeg 超时。
+    mixcut_max_rendering_orders_per_user: int = 2
+    # 同一账号未审/未清理的临时成片总大小上限（MB）。`0` = 不限。
+    # 渲染完成前按「已占用 + 本次输出大小」检查；并发渲染同样存在近似窗口。
+    mixcut_temp_storage_limit_mb: int = 2048
 
     # ---------- 视频任务巡检 ----------
     # video 的链路比生图长（上传 → 提交 → 轮询 → 下载 → 落盘 → 入库），

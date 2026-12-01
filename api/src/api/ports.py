@@ -72,6 +72,7 @@ from core.audit import has_audit_sink
 from core.ports.accounts import has_account_status_checker
 from core.ports.export_sources import export_sources
 from core.ports.generation_feed import has_generation_feed
+from core.ports.library_asset_observer import has_library_asset_observer
 from core.ports.library_ingest import has_library_ingest
 from core.ports.library_lookup import has_library_lookup
 from core.ports.library_references import library_references_ready
@@ -136,6 +137,15 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         when_unregistered="record() 静默跳过：留痕是可选依赖，不能拖垮业务；"
         "但生产环境启动自检会直接报错",
         is_registered=has_audit_sink,
+    ),
+    PortSpec(
+        name="library-asset-observer",
+        module="core.ports.library_asset_observer",
+        protocol="LibraryAssetObserver",
+        implementer="modules/mixcut（维护 mixcut_asset_projections）",
+        when_unregistered="素材状态变化不通知投影方，投影由周期巡检补；"
+        "派生数据不应阻塞素材删除",
+        is_registered=has_library_asset_observer,
     ),
     PortSpec(
         name="generation-feed",

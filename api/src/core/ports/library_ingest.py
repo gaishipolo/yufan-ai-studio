@@ -115,7 +115,7 @@ class LibraryIngest(Protocol):
     async def ingest_generated(
         self, session: AsyncSession, request: IngestRequest
     ) -> IngestResult:
-        """幂等写入；实现方自己 commit（与调用方同一次事务）。"""
+        """幂等写入；实现方只 flush，由调用方在业务边界统一 commit。"""
         ...
 
     async def confirm_generated(self, session: AsyncSession, asset_id: str) -> bool:
@@ -123,6 +123,8 @@ class LibraryIngest(Protocol):
 
         生成结果默认进草稿箱；审片通过的成片需要立即可见，所以这里提供一个
         窄口：只改 `state=draft → active`，不改可见性、不改归属。
+
+        只 flush，不 commit：调用方把「确认」与自己的业务状态放进同一次提交。
         """
         ...
 

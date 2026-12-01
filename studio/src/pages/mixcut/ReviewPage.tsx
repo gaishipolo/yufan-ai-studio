@@ -1,58 +1,57 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { BadgeCheck } from 'lucide-react';
-import type { MixcutRenderOut } from '@/shared/api/schema';
 import {
   useApproveAllMixcutCuts,
-  useMixcutRenderVideo,
+  useMixcutReviewDetail,
   useMixcutReviewOrders,
   useReviewMixcutCut,
 } from '@/entities/mixcut/api/mixcut.queries';
+import { cutStatusLabel } from '@/features/mixcut/model/status';
+import { RenderVideo } from '@/features/mixcut/ui/RenderVideo';
+import { formatDateTime } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
-import { Button, Chip, EmptyState, Modal, PageHeader } from '@/shared/ui';
-
-function ReviewVideo({ render }: { render: MixcutRenderOut }) {
-  const { url } = useMixcutRenderVideo(render.videoUrl ? render.id : null);
-  if (!url) return null;
-  return (
-    <video src={url} controls playsInline className="aspect-video w-full rounded-md bg-black">
-      <track kind="captions" />
-    </video>
-  );
-}
+import { Button, Chip, ConfirmDialog, EmptyState, Modal, PageHeader, Panel } from '@/shared/ui';
 
 export default function MixcutReviewPage() {
+  const [params, setParams] = useSearchParams();
+  const selectedId = params.get('order');
   const orders = useMixcutReviewOrders();
+  const detail = useMixcutReviewDetail(selectedId);
   const review = useReviewMixcutCut();
   const approveAll = useApproveAllMixcutCuts();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [rejecting, setRejecting] = useState<{ cutId: string; reason: string; action: 'remake' | 'discard' } | null>(null);
+  const [rejecting, setRejecting] = useState<{
+    cutId: string;
+    reason: string;
+    action: 'remake' | 'discard';
+  } | null>(null);
+  const [confirmApproveAll, setConfirmApproveAll] = useState(false);
 
   const items = orders.data ?? [];
-  const selected = items.find((order) => order.id === selectedId) ?? null;
+  const order = detail.data?.order;
+  const cuts = order?.cuts ?? [];
+
+  const select = (id: string | null) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set('order', id);
+    else next.delete('order');
+    setParams(next, { replace: true });
+  };
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
         title="审片"
-        meta={`${items.length} 张待审工单`}
+        meta={
+          order
+            ? `已通过 ${detail.data?.approvedCount ?? 0} · 已驳回 ${detail.data?.rejectedCount ?? 0} · 待审 ${detail.data?.pendingCount ?? 0}`
+            : `${items.length} 张待审工单`
+        }
         actions={
-          selected ? (
-            <div className="flex gap-1.5">
-              <Button onClick={() => setSelectedId(null)}>返回列表</Button>
-              <Button
-                variant="primary"
-                loading={approveAll.isPending}
-                onClick={() =>
-                  approveAll.mutate(selected.id, {
-                    onSuccess: (result) => {
-                      const failed = (result.results ?? []).filter((item) => !item.ok).length;
-                      toast(failed ? `通过完成，${failed} 条失败` : '剩余成片已全部通过');
-                    },
-                    onError: (error) =>
-                      toast(error instanceof Error ? error.message : '批量通过失败'),
-                  })
-                }
-              >
+          order ? (
+            <div className="flex flex-wrap gap-1.5">
+              <Button onClick={() => select(null)}>返回列表</Button>
+              <Button variant="primary" onClick={() => setConfirmApproveAll(true)}>
                 一键全部通过
               </Button>
             </div>
@@ -60,8 +59,10 @@ export default function MixcutReviewPage() {
         }
       />
 
-      {!selected ? (
-        items.length === 0 ? (
+      {!order ? (
+        selectedId ? (
+          <p className="py-16 text-center text-xs text-ink-mute">审片数据加载中…</p>
+        ) : items.length === 0 ? (
           <EmptyState
             icon={<BadgeCheck size={28} />}
             title="没有待审的成片"
@@ -69,50 +70,66 @@ export default function MixcutReviewPage() {
           />
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {items.map((order) => (
+            {items.map((item) => (
               <button
-                key={order.id}
+                key={item.id}
                 type="button"
-                onClick={() => setSelectedId(order.id)}
-                className="flex flex-col gap-2 rounded-panel border border-line bg-panel p-3 text-left hover:border-ink-soft"
+                onClick={() => select(item.id)}
+                className="text-left"
               >
-                <span className="truncate text-sm font-semibold text-ink">{order.title}</span>
-                <span className="text-meta text-ink-mute">
-                  {order.cutCount} 条 · {new Date(order.createdAt).toLocaleString()}
-                </span>
-                <Chip>待审</Chip>
+                <Panel className="flex h-full flex-col gap-2 hover:border-ink-soft">
+                  <span className="truncate text-sm font-semibold text-ink">{item.title}</span>
+                  <span className="text-meta text-ink-mute">
+                    {item.cutCount} 条 · {formatDateTime(item.createdAt)}
+                  </span>
+                  <Chip>待审</Chip>
+                </Panel>
               </button>
             ))}
           </div>
         )
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
-          {(selected.cuts ?? []).map((cut) => (
-            <div key={cut.id} className="flex flex-col gap-2 rounded-panel border border-line bg-panel p-3">
+          {cuts.map((cut) => (
+            <Panel key={cut.id} className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-ink">第 {cut.index + 1} 条</span>
-                <Chip>{cut.status === 'approved' ? '已通过' : cut.status === 'discarded' ? '已废弃' : '待审'}</Chip>
+                <div className="flex items-center gap-1.5">
+                  {cut.render && (
+                    <span className="text-meta text-ink-mute">
+                      第 {cut.render.attempt} 次生成
+                    </span>
+                  )}
+                  <Chip
+                    tone={
+                      cut.status === 'discarded' || cut.status === 'failed' ? 'danger' : 'default'
+                    }
+                  >
+                    {cutStatusLabel(cut.status)}
+                  </Chip>
+                </div>
               </div>
-              {cut.render?.videoUrl && <ReviewVideo render={cut.render} />}
+              {cut.render?.videoUrl && <RenderVideo render={cut.render} />}
               <p className="truncate text-meta text-ink-mute">
                 {(cut.picks ?? []).map((pick) => pick.name).join(' / ')}
               </p>
               {cut.status === 'pending_review' && (
                 <div className="flex justify-end gap-1.5">
+                  <Button size="sm" disabled variant="ghost">
+                    编辑成片
+                  </Button>
                   <Button
                     size="sm"
                     variant="danger"
-                    disabled={review.isPending}
-                    onClick={() =>
-                      setRejecting({ cutId: cut.id, reason: '', action: 'remake' })
-                    }
+                    disabled={review.isPending && review.variables?.id === cut.id}
+                    onClick={() => setRejecting({ cutId: cut.id, reason: '', action: 'remake' })}
                   >
                     驳回
                   </Button>
                   <Button
                     size="sm"
                     variant="primary"
-                    disabled={review.isPending}
+                    loading={review.isPending && review.variables?.id === cut.id}
                     onClick={() =>
                       review.mutate(
                         { id: cut.id, body: { decision: 'approve' } },
@@ -128,8 +145,22 @@ export default function MixcutReviewPage() {
                   </Button>
                 </div>
               )}
-            </div>
+            </Panel>
           ))}
+        </div>
+      )}
+
+      {detail.data && (detail.data.reviews ?? []).length > 0 && (
+        <div className="rounded-panel border border-line bg-panel-soft p-3">
+          <p className="mb-1.5 text-xs font-semibold text-ink">审核记录</p>
+          <ul className="flex flex-col gap-1 text-meta text-ink-mute">
+            {(detail.data.reviews ?? []).map((row) => (
+              <li key={row.id}>
+                {formatDateTime(row.createdAt)} · {row.decision === 'approve' ? '通过' : '驳回'}
+                {row.reason ? ` · ${row.reason}` : ''}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -174,7 +205,7 @@ export default function MixcutReviewPage() {
             <Button
               variant="danger"
               disabled={!rejecting?.reason.trim()}
-              loading={review.isPending}
+              loading={!!rejecting && review.isPending && review.variables?.id === rejecting.cutId}
               onClick={() => {
                 if (!rejecting) return;
                 review.mutate(
@@ -202,6 +233,32 @@ export default function MixcutReviewPage() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmApproveAll}
+        title="通过这张工单剩余的全部成片？"
+        description="通过的成片会立即进入你的素材库并处于可用状态。"
+        details={[
+          { label: '工单', value: order?.title ?? '' },
+          { label: '待审', value: `${detail.data?.pendingCount ?? 0} 条` },
+        ]}
+        busy={approveAll.isPending}
+        onCancel={() => setConfirmApproveAll(false)}
+        onConfirm={() => {
+          if (!order) return;
+          approveAll.mutate(order.id, {
+            onSuccess: (result) => {
+              const failed = (result.results ?? []).filter((item) => !item.ok).length;
+              toast(failed ? `通过完成，${failed} 条失败` : '剩余成片已全部通过');
+              setConfirmApproveAll(false);
+            },
+            onError: (error) => {
+              toast(error instanceof Error ? error.message : '批量通过失败');
+              setConfirmApproveAll(false);
+            },
+          });
+        }}
+      />
     </div>
   );
 }

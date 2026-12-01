@@ -6,17 +6,21 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
+from core.ports.library_lookup import get_library_lookup
 from core.scheduler import periodic
 from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_storage
-from modules.mixcut.models import MixcutRender
+from modules.mixcut.models import MixcutAsset, MixcutAssetProjection, MixcutRender
+from modules.mixcut.service import refresh_asset_projections
 
 _TTL = timedelta(hours=24)
+_REFRESH_LIMIT = 500
+_STALE_AFTER = timedelta(minutes=10)
 
 
 @periodic("mixcut.tmp.gc", every=3600, leader_only=True)
-async def reclaim_temp_renders() -> int:
+async def reclaim_temp_renders() -> None:
     storage = get_storage()
     cutoff = utcnow() - _TTL
     async with get_session_factory()() as session:
@@ -26,11 +30,51 @@ async def reclaim_temp_renders() -> int:
                     MixcutRender.temp_key != "",
                     MixcutRender.updated_at < cutoff,
                 )
+                .order_by(MixcutRender.updated_at)
+                .limit(200)
             )
         ).all()
         for render in rows:
             await storage.delete(render.temp_key)
             render.temp_key = ""
+            render.temp_size_bytes = 0
         if rows:
             await session.commit()
-        return len(rows)
+
+
+@periodic("mixcut.projection.refresh", every=300, immediate=True, leader_only=True)
+async def refresh_asset_metadata() -> None:
+    """分批刷新素材元数据投影；缺失的行优先，其余按最旧同步时间轮转。"""
+    lookup = get_library_lookup()
+    async with get_session_factory()() as session:
+        ids = list(
+            await session.scalars(
+                select(MixcutAsset.library_asset_id)
+                .outerjoin(
+                    MixcutAssetProjection,
+                    MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+                )
+                .where(MixcutAssetProjection.library_asset_id.is_(None))
+                .order_by(MixcutAsset.created_at)
+                .limit(_REFRESH_LIMIT)
+            )
+        )
+        remaining = _REFRESH_LIMIT - len(ids)
+        if remaining > 0:
+            cutoff = utcnow() - _STALE_AFTER
+            ids.extend(
+                await session.scalars(
+                    select(MixcutAsset.library_asset_id)
+                    .join(
+                        MixcutAssetProjection,
+                        MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+                    )
+                    .where(MixcutAssetProjection.synced_at < cutoff)
+                    .order_by(MixcutAssetProjection.synced_at)
+                    .limit(remaining)
+                )
+            )
+        if not ids:
+            return
+        await refresh_asset_projections(session, lookup, ids)
+        await session.commit()

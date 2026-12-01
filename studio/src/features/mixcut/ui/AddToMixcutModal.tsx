@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LibraryAssetOut, MixcutCategoryOut, MixcutTagOut } from '@/shared/api/schema';
-import { Button, Chip, Modal } from '@/shared/ui';
+import { Button, Chip, Modal, Select } from '@/shared/ui';
 
 interface AddToMixcutModalProps {
   open: boolean;
@@ -36,20 +36,19 @@ export function AddToMixcutModal({
         <p className="text-meta text-ink-mute">
           已选 {assets.length} 条素材。选一个类别，全部按这个类别加入；标签可选。
         </p>
-        <label className="flex flex-col gap-1.5 text-xs text-ink-soft">
-          类别
-          <select
+        <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
+          <span>类别</span>
+          <Select
+            block
+            aria-label="类别"
             value={categoryId}
+            options={categories.map((category) => ({
+              value: category.id,
+              label: category.name,
+            }))}
             onChange={(event) => setCategoryId(event.target.value)}
-            className="h-9 rounded-md border border-line bg-panel px-2 text-xs text-ink outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70"
-          >
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
 
         {tags.length > 0 && (
           <div className="flex flex-col gap-1.5 text-xs text-ink-soft">

@@ -1,15 +1,17 @@
 """混剪：从剪辑素材库选材，按框架拼接成片。
 
-第一期只提供页面与权限骨架；素材库、框架、工单、渲染、审片随后按工单逐步接入。
+第一阶段包含剪辑素材库、框架、工单、ffmpeg 渲染与审片入库。
 """
 
 from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec
+from core.ports.library_asset_observer import register_library_asset_observer
 from core.ports.library_references import (
     LibraryReferenceSource,
     bind_library_reference_sources,
 )
+from modules.mixcut.observer import MixcutAssetObserver
 from modules.mixcut.references import CutAssetReferences
 from modules.mixcut.router import router
 from modules.mixcut.service import bootstrap, seed_defaults
@@ -26,6 +28,7 @@ LIBRARY_REFERENCE_SOURCES = (
     ),
 )
 bind_library_reference_sources("mixcut", LIBRARY_REFERENCE_SOURCES)
+register_library_asset_observer(MixcutAssetObserver())
 
 module = ModuleSpec(
     name="mixcut",
@@ -34,17 +37,6 @@ module = ModuleSpec(
     description="混剪：剪辑素材库、框架、工单、审片",
     order=45,
     permissions=(
-        PermissionSpec(
-            "mixcut:read",
-            "查看混剪",
-            group="混剪",
-            pages=(
-                "page:mixcut-assets",
-                "page:mixcut-create",
-                "page:mixcut-tasks",
-                "page:mixcut-review",
-            ),
-        ),
         PermissionSpec(
             "mixcut:asset:read",
             "查看剪辑素材库",
@@ -114,8 +106,9 @@ module = ModuleSpec(
     ),
     bootstrap=bootstrap,
     seed=seed_defaults,
+    startup=worker.recover_interrupted_renders,
     jobs=("mixcut.render",),
-    periodic=("mixcut.tmp.gc",),
+    periodic=("mixcut.tmp.gc", "mixcut.projection.refresh"),
     library_reference_sources=LIBRARY_REFERENCE_SOURCES,
     pages=(
         PageSpec(

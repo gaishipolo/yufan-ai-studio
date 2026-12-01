@@ -8,8 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from modules.mixcut.models import MixcutCut, MixcutCutAsset, MixcutOrder
+from modules.mixcut.status import ACTIVE_ORDER_STATUSES
 
-_ACTIVE = ("draft", "rendering", "failed", "pending_review")
+_ACTIVE = ACTIVE_ORDER_STATUSES
 
 
 class CutAssetReferences:

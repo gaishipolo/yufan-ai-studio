@@ -10,15 +10,12 @@ from core.schema import CamelModel, UtcDateTime
 from modules.mixcut.frameworks import MixcutFrameworkConfig
 
 
-class MixcutStatusOut(CamelModel):
-    ready: bool
-
-
 class MixcutCategoryOut(CamelModel):
     id: str
     name: str
     sort_order: int
     asset_count: int
+    framework_count: int = 0
 
 
 class MixcutTagOut(CamelModel):
@@ -26,6 +23,7 @@ class MixcutTagOut(CamelModel):
     name: str
     sort_order: int
     asset_count: int
+    framework_count: int = 0
 
 
 class MixcutTaxonomyOut(CamelModel):
@@ -66,6 +64,10 @@ class MixcutAssetPatchIn(CamelModel):
 
 
 class MixcutAssetRemovedOut(CamelModel):
+    removed: bool
+
+
+class MixcutRemovedOut(CamelModel):
     removed: bool
 
 
@@ -117,6 +119,7 @@ class MixcutOrderIn(CamelModel):
     scope_asset_ids: list[str] = Field(default_factory=list, max_length=500)
     preview_seed: str | None = None
     reviewer_id: str | None = None
+    submit: bool = False
 
 
 class MixcutPickOut(CamelModel):
@@ -132,10 +135,12 @@ class MixcutPickOut(CamelModel):
 
 class MixcutRenderOut(CamelModel):
     id: str
+    attempt: int
     status: str
     progress: int
     video_url: str | None = None
     library_asset_id: str = ""
+    duration_sec: float | None = None
     error: str = ""
 
 
@@ -155,10 +160,14 @@ class MixcutOrderOut(CamelModel):
     framework_id: str
     status: str
     cut_count: int
+    state_version: int = 0
+    error: str = ""
     config: MixcutFrameworkConfig
     scope_asset_ids: list[str] = Field(default_factory=list)
     cuts: list[MixcutCutOut] = Field(default_factory=list)
     created_at: UtcDateTime
+    submitted_at: UtcDateTime | None = None
+    finished_at: UtcDateTime | None = None
 
 
 class MixcutReviewIn(CamelModel):
@@ -180,6 +189,25 @@ class MixcutReviewBatchOut(CamelModel):
 class MixcutReviewerOut(CamelModel):
     id: str
     name: str
+
+
+class MixcutReviewOut(CamelModel):
+    id: str
+    order_id: str
+    cut_id: str
+    render_id: str
+    reviewer_id: str
+    decision: str
+    reason: str
+    created_at: UtcDateTime
+
+
+class MixcutOrderReviewOut(CamelModel):
+    order: MixcutOrderOut
+    reviews: list[MixcutReviewOut] = Field(default_factory=list)
+    approved_count: int = 0
+    rejected_count: int = 0
+    pending_count: int = 0
 
 
 class MixcutOrderPatchIn(CamelModel):

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   MixcutCategoryOut,
   MixcutFrameworkConfig,
@@ -10,7 +10,7 @@ import {
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, Modal } from '@/shared/ui';
+import { Button, ConfirmDialog, Modal } from '@/shared/ui';
 import { defaultConfig } from '../model/defaults';
 import { SegmentEditor } from './SegmentEditor';
 
@@ -35,7 +35,8 @@ export function FrameworkDrawer({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultConfig(categories));
-  const frameworks = list.data ?? [];
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const frameworks = useMemo(() => list.data ?? [], [list.data]);
 
   const load = (framework: MixcutFrameworkOut | null) => {
     if (framework) {
@@ -52,10 +53,10 @@ export function FrameworkDrawer({
   useEffect(() => {
     if (!open) return;
     const initial = initialId ? frameworks.find((item) => item.id === initialId) : null;
-    load(initial ?? null);
-    // 只在打开/初始 id 变化时重置，避免列表刷新冲掉正在编辑的内容
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialId]);
+    setSelectedId(initial?.id ?? null);
+    setName(initial?.name ?? '');
+    setConfig(initial?.config ?? defaultConfig(categories));
+  }, [open, initialId, frameworks, categories]);
 
   const busy = save.create.isPending || save.update.isPending || save.remove.isPending;
 
@@ -144,16 +145,7 @@ export function FrameworkDrawer({
                   variant="danger"
                   size="sm"
                   disabled={busy}
-                  onClick={() =>
-                    save.remove.mutate(selectedId, {
-                      onSuccess: () => {
-                        toast('框架已删除');
-                        load(null);
-                      },
-                      onError: (error) =>
-                        toast(error instanceof Error ? error.message : '删除失败'),
-                    })
-                  }
+                  onClick={() => setConfirmDelete(true)}
                 >
                   删除
                 </Button>
@@ -170,6 +162,31 @@ export function FrameworkDrawer({
           </div>
         </section>
       </div>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="删除这个框架？"
+        description="已创建的工单保存了快照，不受影响；之后的工单不能再选择它。"
+        details={[{ label: '框架', value: name }]}
+        confirmTone="danger"
+        confirmLabel="删除"
+        busy={save.remove.isPending}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          if (!selectedId) return;
+          save.remove.mutate(selectedId, {
+            onSuccess: () => {
+              toast('框架已删除');
+              setConfirmDelete(false);
+              load(null);
+            },
+            onError: (error) => {
+              toast(error instanceof Error ? error.message : '删除失败');
+              setConfirmDelete(false);
+            },
+          });
+        }}
+      />
     </Modal>
   );
 }

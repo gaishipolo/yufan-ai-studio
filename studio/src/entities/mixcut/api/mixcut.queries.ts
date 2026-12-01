@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { http } from '@/shared/api/http';
+
 import type {
   MixcutAssetPatchIn,
   MixcutAssetsIn,
@@ -14,14 +14,21 @@ import type {
   MixcutTaxonomyNameIn,
   MixcutTaxonomyPatchIn,
 } from '@/shared/api/schema';
-import { mixcutApi, type MixcutAssetListParams } from './mixcut.api';
+import {
+  mixcutApi,
+  type MixcutAssetListParams,
+  type MixcutOrderListParams,
+} from './mixcut.api';
 
 export const mixcutKeys = {
   all: ['mixcut'] as const,
   taxonomy: () => [...mixcutKeys.all, 'taxonomy'] as const,
   assets: (params: MixcutAssetListParams) => [...mixcutKeys.all, 'assets', params] as const,
+  asset: (id: string) => [...mixcutKeys.all, 'asset', id] as const,
   frameworks: () => [...mixcutKeys.all, 'frameworks'] as const,
-  orders: () => [...mixcutKeys.all, 'orders'] as const,
+  orders: (params: MixcutOrderListParams) => [...mixcutKeys.all, 'orders', params] as const,
+  order: (id: string) => [...mixcutKeys.all, 'order', id] as const,
+  reviewDetail: (id: string) => [...mixcutKeys.all, 'review-detail', id] as const,
 };
 
 export function useMixcutTaxonomy() {
@@ -37,6 +44,14 @@ export function useMixcutAssets(params: MixcutAssetListParams) {
     queryKey: mixcutKeys.assets(params),
     queryFn: () => mixcutApi.list(params),
     placeholderData: (previous) => previous,
+  });
+}
+
+export function useMixcutAssetDetail(libraryAssetId: string | null) {
+  return useQuery({
+    queryKey: mixcutKeys.asset(libraryAssetId ?? ''),
+    enabled: !!libraryAssetId,
+    queryFn: () => mixcutApi.detail(libraryAssetId!),
   });
 }
 
@@ -149,14 +164,32 @@ export function useSaveMixcutFramework() {
 }
 
 
-export function useMixcutOrders() {
+export function useMixcutOrders(params: MixcutOrderListParams) {
   return useQuery({
-    queryKey: mixcutKeys.orders(),
-    queryFn: mixcutApi.listOrders,
+    queryKey: mixcutKeys.orders(params),
+    queryFn: () => mixcutApi.listOrders(params),
     refetchInterval: (query) => {
-      const orders = query.state.data ?? [];
+      const orders = query.state.data?.items ?? [];
       return orders.some((order) => order.status === 'rendering') ? 2500 : false;
     },
+  });
+}
+
+export function useMixcutOrder(orderId: string | null) {
+  return useQuery({
+    queryKey: mixcutKeys.order(orderId ?? ''),
+    enabled: !!orderId,
+    queryFn: () => mixcutApi.getOrder(orderId!),
+    refetchInterval: (query) =>
+      query.state.data?.status === 'rendering' ? 2500 : false,
+  });
+}
+
+export function useMixcutReviewDetail(orderId: string | null) {
+  return useQuery({
+    queryKey: mixcutKeys.reviewDetail(orderId ?? ''),
+    enabled: !!orderId,
+    queryFn: () => mixcutApi.receiveOrderReview(orderId!),
   });
 }
 
@@ -171,7 +204,7 @@ export function useCreateMixcutOrder() {
   return useMutation({
     mutationFn: (body: MixcutOrderIn) => mixcutApi.createOrder(body),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+      void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
     },
   });
 }
@@ -182,7 +215,7 @@ export function useSubmitMixcutOrder() {
   return useMutation({
     mutationFn: (id: string) => mixcutApi.submitOrder(id),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+      void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
     },
   });
 }
@@ -192,7 +225,7 @@ export function useRetryMixcutCut() {
   return useMutation({
     mutationFn: (id: string) => mixcutApi.retryCut(id),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+      void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
     },
   });
 }
@@ -203,12 +236,7 @@ export function useMixcutRenderVideo(renderId: string | null) {
     queryKey: [...mixcutKeys.all, 'render-video', renderId],
     enabled: !!renderId,
     staleTime: 5 * 60_000,
-    queryFn: async () => {
-      const response = await http.get<Blob>(`/mixcut/renders/${renderId}/video`, {
-        responseType: 'blob',
-      });
-      return response.data;
-    },
+    queryFn: () => mixcutApi.video(renderId!),
   });
   const [url, setUrl] = useState<string | undefined>();
   useEffect(() => {
@@ -258,7 +286,7 @@ export function useCancelMixcutOrder() {
   return useMutation({
     mutationFn: (id: string) => mixcutApi.cancelOrder(id),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+      void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
     },
   });
 }
@@ -279,7 +307,7 @@ export function useUpdateMixcutDraft() {
     mutationFn: ({ id, body }: { id: string; body: MixcutOrderPatchIn }) =>
       mixcutApi.updateOrder(id, body),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.orders() });
+      void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
     },
   });
 }

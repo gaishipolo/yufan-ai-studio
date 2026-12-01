@@ -88,7 +88,9 @@ def _ingest_via_port(
 
     async def run():
         async with get_session_factory()() as session:
-            return await SqlLibraryIngest().ingest_generated(session, request)
+            result = await SqlLibraryIngest().ingest_generated(session, request)
+            await session.commit()
+            return result
 
     result = asyncio.run(run())
     return {"assetId": result.asset_id, "created": result.created}
@@ -427,6 +429,7 @@ def test_storage_key_branch_streams_the_object_instead_of_loading_it(
                 ),
                 trusted=True,
             )
+            await session.commit()
             return result.asset_id
 
     asset_id = asyncio.run(run())

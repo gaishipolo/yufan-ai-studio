@@ -6,32 +6,6 @@
     "version": "0.2.0"
   },
   "paths": {
-    "/api/v1/mixcut": {
-      "get": {
-        "tags": [
-          "混剪"
-        ],
-        "summary": "混剪工作台状态",
-        "operationId": "mixcut_status_api_v1_mixcut_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_MixcutStatusOut_"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
     "/api/v1/mixcut/orders/estimate": {
       "post": {
         "tags": [
@@ -79,45 +53,26 @@
       }
     },
     "/api/v1/mixcut/orders": {
-      "get": {
-        "tags": [
-          "混剪"
-        ],
-        "summary": "我的混剪工单",
-        "operationId": "list_orders_api_v1_mixcut_orders_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_list_MixcutOrderOut__"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      },
       "post": {
         "tags": [
           "混剪"
         ],
         "summary": "创建混剪工单",
         "operationId": "create_order_api_v1_mixcut_orders_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MixcutOrderIn"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -140,12 +95,96 @@
               }
             }
           }
-        },
+        }
+      },
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "我的混剪工单",
+        "operationId": "list_orders_api_v1_mixcut_orders_get",
         "security": [
           {
             "bearerAuth": []
           }
-        ]
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Mine"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "页码，从 1 开始",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "页码，从 1 开始"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "每页条数",
+              "default": 24,
+              "title": "Pagesize"
+            },
+            "description": "每页条数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Page_MixcutOrderOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/mixcut/orders/{order_id}": {
@@ -233,6 +272,53 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_MixcutOrderOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mixcut/orders/{order_id}/review": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "审片数据",
+        "operationId": "order_review_api_v1_mixcut_orders__order_id__review_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutOrderReviewOut_"
                 }
               }
             }
@@ -411,6 +497,51 @@
             "schema": {
               "type": "string",
               "title": "Render Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mixcut/cuts/{cut_id}/video": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "播放一条成片",
+        "operationId": "cut_video_api_v1_mixcut_cuts__cut_id__video_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cut_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cut Id"
             }
           }
         ],
@@ -791,7 +922,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_dict_str__bool__"
+                  "$ref": "#/components/schemas/ApiResponse_MixcutRemovedOut_"
                 }
               }
             }
@@ -1141,7 +1272,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_dict_str__bool__"
+                  "$ref": "#/components/schemas/ApiResponse_MixcutRemovedOut_"
                 }
               }
             }
@@ -1289,7 +1420,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_dict_str__bool__"
+                  "$ref": "#/components/schemas/ApiResponse_MixcutRemovedOut_"
                 }
               }
             }
@@ -1354,6 +1485,51 @@
       }
     },
     "/api/v1/mixcut/assets/{library_asset_id}": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "剪辑素材详情",
+        "operationId": "get_asset_api_v1_mixcut_assets__library_asset_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "library_asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Asset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutAssetOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "混剪"
@@ -11433,6 +11609,60 @@
         "type": "object",
         "title": "ApiResponse[MixcutOrderOut]"
       },
+      "ApiResponse_MixcutOrderReviewOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutOrderReviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutOrderReviewOut]"
+      },
+      "ApiResponse_MixcutRemovedOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutRemovedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutRemovedOut]"
+      },
       "ApiResponse_MixcutReviewBatchOut_": {
         "properties": {
           "code": {
@@ -11459,33 +11689,6 @@
         },
         "type": "object",
         "title": "ApiResponse[MixcutReviewBatchOut]"
-      },
-      "ApiResponse_MixcutStatusOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MixcutStatusOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[MixcutStatusOut]"
       },
       "ApiResponse_MixcutTagOut_": {
         "properties": {
@@ -11669,6 +11872,33 @@
         },
         "type": "object",
         "title": "ApiResponse[Page[MixcutAssetOut]]"
+      },
+      "ApiResponse_Page_MixcutOrderOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_MixcutOrderOut_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[Page[MixcutOrderOut]]"
       },
       "ApiResponse_Page_PackSummaryOut__": {
         "properties": {
@@ -12614,37 +12844,6 @@
         },
         "type": "object",
         "title": "ApiResponse[UserOut]"
-      },
-      "ApiResponse_dict_str__bool__": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "boolean"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data"
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[dict[str, bool]]"
       },
       "ApiResponse_list_DownloadJobOut__": {
         "properties": {
@@ -17367,6 +17566,11 @@
           "assetCount": {
             "type": "integer",
             "title": "Assetcount"
+          },
+          "frameworkCount": {
+            "type": "integer",
+            "title": "Frameworkcount",
+            "default": 0
           }
         },
         "type": "object",
@@ -17698,6 +17902,11 @@
               }
             ],
             "title": "Reviewerid"
+          },
+          "submit": {
+            "type": "boolean",
+            "title": "Submit",
+            "default": false
           }
         },
         "type": "object",
@@ -17733,6 +17942,16 @@
             "type": "integer",
             "title": "Cutcount"
           },
+          "stateVersion": {
+            "type": "integer",
+            "title": "Stateversion",
+            "default": 0
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
           "config": {
             "$ref": "#/components/schemas/MixcutFrameworkConfig"
           },
@@ -17754,6 +17973,30 @@
             "type": "string",
             "format": "date-time",
             "title": "Createdat"
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submittedat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
           }
         },
         "type": "object",
@@ -17836,6 +18079,40 @@
         "type": "object",
         "title": "MixcutOrderPatchIn"
       },
+      "MixcutOrderReviewOut": {
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/MixcutOrderOut"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutReviewOut"
+            },
+            "type": "array",
+            "title": "Reviews"
+          },
+          "approvedCount": {
+            "type": "integer",
+            "title": "Approvedcount",
+            "default": 0
+          },
+          "rejectedCount": {
+            "type": "integer",
+            "title": "Rejectedcount",
+            "default": 0
+          },
+          "pendingCount": {
+            "type": "integer",
+            "title": "Pendingcount",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "order"
+        ],
+        "title": "MixcutOrderReviewOut"
+      },
       "MixcutPickOut": {
         "properties": {
           "segmentKey": {
@@ -17902,11 +18179,28 @@
         ],
         "title": "MixcutPickOut"
       },
+      "MixcutRemovedOut": {
+        "properties": {
+          "removed": {
+            "type": "boolean",
+            "title": "Removed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "removed"
+        ],
+        "title": "MixcutRemovedOut"
+      },
       "MixcutRenderOut": {
         "properties": {
           "id": {
             "type": "string",
             "title": "Id"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
           },
           "status": {
             "type": "string",
@@ -17932,6 +18226,17 @@
             "title": "Libraryassetid",
             "default": ""
           },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
           "error": {
             "type": "string",
             "title": "Error",
@@ -17941,6 +18246,7 @@
         "type": "object",
         "required": [
           "id",
+          "attempt",
           "status",
           "progress"
         ],
@@ -17996,6 +18302,55 @@
           "decision"
         ],
         "title": "MixcutReviewIn"
+      },
+      "MixcutReviewOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "orderId": {
+            "type": "string",
+            "title": "Orderid"
+          },
+          "cutId": {
+            "type": "string",
+            "title": "Cutid"
+          },
+          "renderId": {
+            "type": "string",
+            "title": "Renderid"
+          },
+          "reviewerId": {
+            "type": "string",
+            "title": "Reviewerid"
+          },
+          "decision": {
+            "type": "string",
+            "title": "Decision"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "orderId",
+          "cutId",
+          "renderId",
+          "reviewerId",
+          "decision",
+          "reason",
+          "createdAt"
+        ],
+        "title": "MixcutReviewOut"
       },
       "MixcutReviewResultOut": {
         "properties": {
@@ -18099,19 +18454,6 @@
         ],
         "title": "MixcutShortageOut"
       },
-      "MixcutStatusOut": {
-        "properties": {
-          "ready": {
-            "type": "boolean",
-            "title": "Ready"
-          }
-        },
-        "type": "object",
-        "required": [
-          "ready"
-        ],
-        "title": "MixcutStatusOut"
-      },
       "MixcutTagOut": {
         "properties": {
           "id": {
@@ -18129,6 +18471,11 @@
           "assetCount": {
             "type": "integer",
             "title": "Assetcount"
+          },
+          "frameworkCount": {
+            "type": "integer",
+            "title": "Frameworkcount",
+            "default": 0
           }
         },
         "type": "object",
@@ -18526,6 +18873,34 @@
         },
         "type": "object",
         "title": "Page[MixcutAssetOut]"
+      },
+      "Page_MixcutOrderOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutOrderOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 24
+          }
+        },
+        "type": "object",
+        "title": "Page[MixcutOrderOut]"
       },
       "Page_PackSummaryOut_": {
         "properties": {

@@ -1,8 +1,7 @@
-import { useMemo, useState } from 'react';
-import type { MixcutAssetOut } from '@/shared/api/schema';
+import { useEffect, useMemo, useState } from 'react';
 import { useMixcutAssets } from '@/entities/mixcut/api/mixcut.queries';
-import { formatDuration } from '@/shared/lib/format';
-import { Button, CoverImage, Modal } from '@/shared/ui';
+import { Button, Modal } from '@/shared/ui';
+import { MixcutAssetGrid } from './MixcutAssetGrid';
 
 interface ManualAssetPickerProps {
   open: boolean;
@@ -28,52 +27,29 @@ export function ManualAssetPicker({
   });
   const items = useMemo(() => list.data?.items ?? [], [list.data?.items]);
 
+  useEffect(() => {
+    if (open) setPicked(value);
+  }, [open, value]);
+
   return (
     <Modal open={open} onClose={onClose} title="选择固定素材" width={760}>
       <div className="flex flex-col gap-3 p-4.5">
         <p className="text-meta text-ink-mute">
           只显示这个类别下有效的剪辑素材；出多条时会在选中的素材里随机。
         </p>
-        <div className="grid max-h-[50vh] grid-cols-2 gap-2 overflow-auto md:grid-cols-3">
-          {items.map((asset: MixcutAssetOut) => {
-            const checked = picked.includes(asset.libraryAssetId);
-            return (
-              <button
-                key={asset.libraryAssetId}
-                type="button"
-                aria-pressed={checked}
-                onClick={() =>
-                  setPicked((current) =>
-                    checked
-                      ? current.filter((id) => id !== asset.libraryAssetId)
-                      : [...current, asset.libraryAssetId],
-                  )
-                }
-                className={
-                  checked
-                    ? 'overflow-hidden rounded-panel border-2 border-primary bg-panel text-left'
-                    : 'overflow-hidden rounded-panel border border-line bg-panel text-left'
-                }
-              >
-                <CoverImage
-                  src={asset.coverUrl ?? undefined}
-                  seed={asset.libraryAssetId}
-                  alt={asset.name}
-                  className="aspect-video w-full"
-                />
-                <div className="flex items-center justify-between gap-2 p-2 text-xs">
-                  <span className="min-w-0 truncate">{asset.name}</span>
-                  <span className="shrink-0 text-meta text-ink-mute">
-                    {asset.durationSec ? formatDuration(asset.durationSec) : '—'}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-        {items.length === 0 && (
-          <p className="py-8 text-center text-xs text-ink-mute">这个类别下还没有有效素材。</p>
-        )}
+        <MixcutAssetGrid
+          items={items}
+          picked={picked}
+          columnsClassName="grid-cols-2 md:grid-cols-3"
+          emptyText="这个类别下还没有有效素材。"
+          onToggle={(assetId) =>
+            setPicked((current) =>
+              current.includes(assetId)
+                ? current.filter((id) => id !== assetId)
+                : [...current, assetId],
+            )
+          }
+        />
         <div className="flex items-center justify-between">
           <span className="text-xs text-ink-mute">已选 {picked.length} 条</span>
           <div className="flex gap-2">

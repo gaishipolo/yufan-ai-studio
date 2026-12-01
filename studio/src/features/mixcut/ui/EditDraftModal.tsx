@@ -43,9 +43,7 @@ export function EditDraftModal({
     setCutCount(order.cutCount);
     setScope(order.scopeAssetIds ?? []);
     setReviewerId(order.reviewerId ?? '');
-    // 只在切换到另一张草稿时回填，编辑中的状态不能被父级刷新冲掉
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, order?.id]);
+  }, [open, order, categories, seededId]);
 
   return (
     <Modal open={open} onClose={onClose} title="编辑草稿" width={980}>

@@ -6,7 +6,7 @@ import type {
   MixcutSegment,
   MixcutTagOut,
 } from '@/shared/api/schema';
-import { Button, Chip } from '@/shared/ui';
+import { Button, Chip, Select } from '@/shared/ui';
 import { ManualAssetPicker } from './ManualAssetPicker';
 
 interface SegmentEditorProps {
@@ -88,17 +88,15 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
         <div key={segment.key} className="rounded-panel border border-line bg-panel p-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="w-5 text-center font-mono text-meta text-ink-mute">{index + 1}</span>
-            <select
+            <Select
+              aria-label="段类别"
               value={segment.categoryId}
+              options={categories.map((category) => ({
+                value: category.id,
+                label: category.name,
+              }))}
               onChange={(event) => update(index, { categoryId: event.target.value })}
-              className="h-8 rounded-md border border-line bg-panel px-2 text-xs"
-            >
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
+            />
             <div className="flex overflow-hidden rounded-md border border-line">
               {(['auto', 'manual'] as const).map((mode) => (
                 <button

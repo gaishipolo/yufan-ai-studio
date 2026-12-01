@@ -8,22 +8,20 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 
 from api.deps import PageDep, rate_limit
-from core.ports.reviewer_directory import get_reviewer_directory
 from core.response import ApiResponse, Page
-from db.session import get_session_factory
 from infra import get_storage
 from modules.mixcut.dependencies import (
     MixcutAssetManageDep,
     MixcutAssetReadDep,
+    MixcutAssetServiceDep,
     MixcutFrameworkReadDep,
+    MixcutFrameworkWriteAnyDep,
     MixcutFrameworkWriteDep,
     MixcutOrderCreateDep,
     MixcutOrderReadDep,
     MixcutOrderServiceDep,
     MixcutOrderUpdateDep,
-    MixcutReadDep,
     MixcutReviewDep,
-    MixcutServiceDep,
     MixcutTaxonomyManageDep,
 )
 from modules.mixcut.frameworks import (
@@ -45,10 +43,11 @@ from modules.mixcut.schema import (
     MixcutOrderIn,
     MixcutOrderOut,
     MixcutOrderPatchIn,
+    MixcutOrderReviewOut,
+    MixcutRemovedOut,
     MixcutReviewBatchOut,
     MixcutReviewerOut,
     MixcutReviewIn,
-    MixcutStatusOut,
     MixcutTagOut,
     MixcutTaxonomyNameIn,
     MixcutTaxonomyOut,
@@ -60,11 +59,6 @@ router = APIRouter(
     tags=["混剪"],
     dependencies=[Depends(rate_limit("mixcut.api", limit=120))],
 )
-
-
-@router.get("", summary="混剪工作台状态")
-async def mixcut_status(actor: MixcutReadDep) -> ApiResponse[MixcutStatusOut]:
-    return ApiResponse.ok(MixcutStatusOut(ready=True))
 
 
 @router.post("/orders/estimate", summary="预估能出几条")
@@ -101,6 +95,7 @@ async def create_order(
             scope_asset_ids=payload.scope_asset_ids,
             preview_seed=payload.preview_seed,
             reviewer_id=payload.reviewer_id,
+            submit_now=payload.submit,
         )
     )
 
@@ -109,8 +104,13 @@ async def create_order(
 async def list_orders(
     service: MixcutOrderServiceDep,
     actor: MixcutOrderReadDep,
-) -> ApiResponse[list[MixcutOrderOut]]:
-    return ApiResponse.ok(await service.list(actor))
+    page: PageDep,
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+    mine: bool = False,
+) -> ApiResponse[Page[MixcutOrderOut]]:
+    return ApiResponse.ok(
+        await service.list_orders(actor, status=status_filter, mine=mine, params=page)
+    )
 
 
 @router.get("/orders/{order_id}", summary="混剪工单详情")
@@ -120,6 +120,15 @@ async def get_order(
     actor: MixcutOrderReadDep,
 ) -> ApiResponse[MixcutOrderOut]:
     return ApiResponse.ok(await service.get(actor, order_id))
+
+
+@router.get("/orders/{order_id}/review", summary="审片数据")
+async def order_review(
+    order_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutReviewDep,
+) -> ApiResponse[MixcutOrderReviewOut]:
+    return ApiResponse.ok(await service.review_detail(actor, order_id))
 
 
 @router.patch("/orders/{order_id}", summary="编辑草稿")
@@ -179,6 +188,16 @@ async def render_video(
     return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")
 
 
+@router.get("/cuts/{cut_id}/video", summary="播放一条成片")
+async def cut_video(
+    cut_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderReadDep,
+) -> StreamingResponse:
+    key = await service.video_key_for_cut(actor, cut_id)
+    return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")
+
+
 @router.get("/review/orders", summary="待审工单")
 async def review_orders(
     service: MixcutOrderServiceDep,
@@ -216,19 +235,15 @@ async def approve_all(
 
 @router.get("/reviewers", summary="可选审片人")
 async def list_reviewers(
+    service: MixcutOrderServiceDep,
     actor: MixcutOrderCreateDep,
 ) -> ApiResponse[list[MixcutReviewerOut]]:
-    directory = get_reviewer_directory()
-    if directory is None:
-        return ApiResponse.ok([])
-    async with get_session_factory()() as session:
-        rows = await directory.reviewers(session, "mixcut:review")
-    return ApiResponse.ok([MixcutReviewerOut(id=row.id, name=row.name) for row in rows])
+    return ApiResponse.ok(await service.reviewers())
 
 
 @router.get("/frameworks", summary="我的框架")
 async def list_frameworks(
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutFrameworkReadDep,
 ) -> ApiResponse[list[MixcutFrameworkOut]]:
     return ApiResponse.ok(await service.list_frameworks(actor))
@@ -237,7 +252,7 @@ async def list_frameworks(
 @router.post("/frameworks", status_code=status.HTTP_201_CREATED, summary="新建框架")
 async def create_framework(
     payload: MixcutFrameworkIn,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutFrameworkWriteDep,
 ) -> ApiResponse[MixcutFrameworkOut]:
     return ApiResponse.ok(
@@ -248,7 +263,7 @@ async def create_framework(
 @router.get("/frameworks/{framework_id}", summary="框架详情")
 async def get_framework(
     framework_id: str,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutFrameworkReadDep,
 ) -> ApiResponse[MixcutFrameworkOut]:
     return ApiResponse.ok(await service.get_framework(framework_id, actor))
@@ -258,8 +273,8 @@ async def get_framework(
 async def update_framework(
     framework_id: str,
     payload: MixcutFrameworkPatchIn,
-    service: MixcutServiceDep,
-    actor: MixcutFrameworkWriteDep,
+    service: MixcutAssetServiceDep,
+    actor: MixcutFrameworkWriteAnyDep,
 ) -> ApiResponse[MixcutFrameworkOut]:
     return ApiResponse.ok(
         await service.update_framework(
@@ -271,16 +286,16 @@ async def update_framework(
 @router.delete("/frameworks/{framework_id}", summary="删除框架")
 async def delete_framework(
     framework_id: str,
-    service: MixcutServiceDep,
-    actor: MixcutFrameworkWriteDep,
-) -> ApiResponse[dict[str, bool]]:
+    service: MixcutAssetServiceDep,
+    actor: MixcutFrameworkWriteAnyDep,
+) -> ApiResponse[MixcutRemovedOut]:
     await service.delete_framework(framework_id, actor)
-    return ApiResponse.ok({"removed": True})
+    return ApiResponse.ok(MixcutRemovedOut(removed=True))
 
 
 @router.get("/taxonomy", summary="类别与标签")
 async def taxonomy(
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutAssetReadDep,
 ) -> ApiResponse[MixcutTaxonomyOut]:
     return ApiResponse.ok(await service.taxonomy())
@@ -288,7 +303,7 @@ async def taxonomy(
 
 @router.get("/assets", summary="剪辑素材列表")
 async def list_assets(
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutAssetReadDep,
     page: PageDep,
     category_id: Annotated[str | None, Query(alias="categoryId")] = None,
@@ -310,7 +325,7 @@ async def list_assets(
 @router.post("/categories", status_code=status.HTTP_201_CREATED, summary="新增类别")
 async def create_category(
     payload: MixcutTaxonomyNameIn,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutTaxonomyManageDep,
 ) -> ApiResponse[MixcutCategoryOut]:
     return ApiResponse.ok(
@@ -322,7 +337,7 @@ async def create_category(
 async def update_category(
     category_id: str,
     payload: MixcutTaxonomyPatchIn,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutTaxonomyManageDep,
 ) -> ApiResponse[MixcutCategoryOut]:
     return ApiResponse.ok(
@@ -333,17 +348,17 @@ async def update_category(
 @router.delete("/categories/{category_id}", summary="删除类别")
 async def delete_category(
     category_id: str,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutTaxonomyManageDep,
-) -> ApiResponse[dict[str, bool]]:
+) -> ApiResponse[MixcutRemovedOut]:
     await service.delete_category(category_id)
-    return ApiResponse.ok({"removed": True})
+    return ApiResponse.ok(MixcutRemovedOut(removed=True))
 
 
 @router.post("/tags", status_code=status.HTTP_201_CREATED, summary="新增标签")
 async def create_tag(
     payload: MixcutTaxonomyNameIn,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutTaxonomyManageDep,
 ) -> ApiResponse[MixcutTagOut]:
     return ApiResponse.ok(
@@ -355,7 +370,7 @@ async def create_tag(
 async def update_tag(
     tag_id: str,
     payload: MixcutTaxonomyPatchIn,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutTaxonomyManageDep,
 ) -> ApiResponse[MixcutTagOut]:
     return ApiResponse.ok(
@@ -366,17 +381,17 @@ async def update_tag(
 @router.delete("/tags/{tag_id}", summary="删除标签")
 async def delete_tag(
     tag_id: str,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutTaxonomyManageDep,
-) -> ApiResponse[dict[str, bool]]:
+) -> ApiResponse[MixcutRemovedOut]:
     await service.delete_tag(tag_id)
-    return ApiResponse.ok({"removed": True})
+    return ApiResponse.ok(MixcutRemovedOut(removed=True))
 
 
 @router.post("/assets/bulk", summary="批量整理素材")
 async def bulk_assets(
     payload: MixcutBulkIn,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutAssetManageDep,
 ) -> ApiResponse[MixcutBulkOut]:
     return ApiResponse.ok(
@@ -396,7 +411,7 @@ async def bulk_assets(
 )
 async def add_assets(
     payload: MixcutAssetsIn,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutAssetManageDep,
 ) -> ApiResponse[MixcutAssetsAddedOut]:
     return ApiResponse.ok(
@@ -409,11 +424,20 @@ async def add_assets(
     )
 
 
+@router.get("/assets/{library_asset_id}", summary="剪辑素材详情")
+async def get_asset(
+    library_asset_id: str,
+    service: MixcutAssetServiceDep,
+    actor: MixcutAssetReadDep,
+) -> ApiResponse[MixcutAssetOut]:
+    return ApiResponse.ok(await service.asset_detail(library_asset_id))
+
+
 @router.patch("/assets/{library_asset_id}", summary="改类别或标签")
 async def patch_asset(
     library_asset_id: str,
     payload: MixcutAssetPatchIn,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutAssetManageDep,
 ) -> ApiResponse[MixcutAssetOut]:
     return ApiResponse.ok(
@@ -428,7 +452,7 @@ async def patch_asset(
 @router.delete("/assets/{library_asset_id}", summary="移出剪辑库")
 async def remove_asset(
     library_asset_id: str,
-    service: MixcutServiceDep,
+    service: MixcutAssetServiceDep,
     actor: MixcutAssetManageDep,
 ) -> ApiResponse[MixcutAssetRemovedOut]:
     await service.remove_asset(library_asset_id)
