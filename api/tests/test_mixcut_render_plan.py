@@ -54,3 +54,13 @@ def test_build_command_renders_mixed_sources(tmp_path: Path) -> None:
     )
     assert "1080x1920" in probe.stderr
     assert "Audio:" in probe.stderr
+
+def test_build_command_limits_ffmpeg_threads(tmp_path: Path) -> None:
+    segment = RenderSegment(
+        path=tmp_path / "input.mp4", duration=1.0, has_audio=False
+    )
+    command = build_command([segment], tmp_path / "out.mp4", threads=3)
+    assert command.count("-threads") == 1
+    assert command.count("-filter_threads") == 1
+    assert command[command.index("-threads") + 1] == "3"
+    assert command[command.index("-filter_threads") + 1] == "3"

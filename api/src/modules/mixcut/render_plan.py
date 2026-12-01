@@ -22,6 +22,8 @@ class RenderSegment:
 def build_command(
     segments: Sequence[RenderSegment],
     output: Path,
+    *,
+    threads: int = 2,
 ) -> list[str]:
     if not segments:
         raise ValueError("至少需要一段素材")
@@ -33,6 +35,8 @@ def build_command(
         "-loglevel",
         "error",
     ]
+    if threads > 0:
+        args += ["-filter_threads", str(threads)]
     for segment in segments:
         if segment.is_image:
             args += [
@@ -74,6 +78,7 @@ def build_command(
     args += [
         "-filter_complex",
         ";".join(filters),
+        *(["-threads", str(threads)] if threads > 0 else []),
         "-map",
         "[vout]",
         "-map",

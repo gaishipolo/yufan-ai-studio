@@ -482,3 +482,104 @@ app meta permissions.catalog    # 这个键的值 + 最近 20 次写入轨迹
 8. **租约用应用进程自己的时钟判定**（`utcnow()`），不是数据库时间。多实例部署必须
    跑 NTP：某台机器快 5 分钟，就会把别人正在跑的任务判成「过期」并接手。
    这也是 `QUEUE_LEASE_SEC` 不建议调到分钟以下的另一个理由（抖动同样会误判）。
+
+## 10. 混剪上线
+
+### 10.1 迁移与备份
+
+混剪从基线库带来的迁移顺序：
+
+```text
+b7c1d2e3f406  剪辑素材库
+c8d2e3f4a517  框架
+d9e3f4a5b628  工单
+e1f4a5b6c739  渲染记录
+f2a6b7c8d901  审核历史与工单生命周期字段
+a3b8c9d0e012  素材元数据投影
+b4c9d0e1f123  渲染临时大小
+```
+
+上线前：
+
+```bash
+app backup --out /backup/yufan --note "混剪上线前"
+alembic upgrade head
+alembic check
+app doctor --strict
+```
+
+**版本分叉检查（必做）**：部署前先对目标库执行 `alembic current`。如果当前版本号不在本次构建的 `migrations/versions/` 里（例如其他分支先合入了 `runtime_settings` 这类迁移），不要直接 `upgrade`，先把那个迁移合并进发布版本。本次本地演练就遇到 `yufan_studio` 已被 `i6c9d8e52f13` 推进、而混剪分支不含该迁移，因此改用同源库副本完成演练。
+
+`doctor` 里的混剪条目：
+
+| 检查 | 含义 |
+|---|---|
+| `mixcut.ffmpeg` | worker 找不到 ffmpeg → 所有渲染都会失败 |
+| `mixcut.projection` | 剪辑库有素材缺投影，列表/搜索会暂时看不到；等周期刷新或手动补 |
+| `mixcut.renders` | 超过 15 分钟仍在 rendering；先看 worker，再看启动恢复 |
+| `mixcut.temp` | 临时成片条数与占用；INFO，不阻塞上线 |
+
+### 10.2 配置
+
+| 变量 | 建议初始值 | 作用 |
+|---|---|---|
+| `MIXCUT_MAX_RENDERING_ORDERS_PER_USER` | `2` | 单账号同时渲染工单数，`0` 不限 |
+| `MIXCUT_TEMP_STORAGE_LIMIT_MB` | `2048` | 单账号临时成片总大小，`0` 不限 |
+| `MIXCUT_RENDER_TIMEOUT_SEC` | `900` | 单条 ffmpeg 超时；队列租约自动多 60 秒 |
+| `MIXCUT_FFMPEG_THREADS` | `2` | 限制单条渲染吃满 CPU；`0` 交给 ffmpeg |
+
+存储/归档必须指向生产 MinIO/S3；`/static` 只在本地驱动存在。
+
+### 10.3 灰度验收
+
+1. 用一个账号建一单 1 条成片，提交并等待渲染；
+2. 审片通过，确认个人素材库出现成片、临时视频被清理；
+3. 打开任务详情“查看成片”和“同款再下单”，确认深链和预填正常；
+4. 检查 `/metrics` 中 `jobs_processed_total{name="mixcut.render",outcome="ok"}` 增长；
+5. 再放量给一个真实剪辑账号。
+
+### 10.4 监控
+
+```promql
+# 渲染失败/超时速率
+sum(rate(jobs_processed_total{name="mixcut.render",outcome=~"error|timeout"}[5m]))
+# 渲染 P95 耗时
+histogram_quantile(0.95, sum by (le)
+  (rate(job_duration_seconds_bucket{name="mixcut.render"}[5m])))
+# worker 是否整体卡住（长期等于并发数）
+max(worker_jobs_in_flight)
+```
+
+数据库侧可用：
+
+```sql
+-- 超过 15 分钟仍在渲染
+select count(*) from mixcut_renders
+where status = 'rendering' and updated_at < now() - interval '15 minutes';
+
+-- 临时成片占用
+select count(*), coalesce(sum(temp_size_bytes), 0)
+from mixcut_renders where temp_key <> '';
+
+-- 投影缺口
+select count(*) from mixcut_assets ma
+left join mixcut_asset_projections p on p.library_asset_id = ma.library_asset_id
+where p.library_asset_id is null;
+```
+
+### 10.5 故障处理
+
+- **渲染卡住**：worker 重启会走启动恢复，把 `rendering` 置为失败；反复出现先查 worker 进程与队列积压。
+- **临时存储超限**：让用户先审片/取消；`mixcut.tmp.gc` 每小时清 24 小时以上的残留。
+- **投影缺失**：等 `mixcut.projection.refresh`，或重启带 worker 的实例触发 `immediate` 刷新。
+- **失败原因**：看 `mixcut_renders.error_code / error`；`RENDER_TEMP_QUOTA` 是配额，`RENDER_FAILED` 是 ffmpeg/素材。
+
+### 10.6 回滚
+
+优先**只回滚应用版本，不降级数据库**：混剪迁移都是新增表/列，旧版本不会读写它们，先回滚应用最安全。
+只有确认要删除混剪数据时才执行 `alembic downgrade`；这会删表，先备份并停 worker。
+
+### 10.7 已知边界
+
+- 暂未引入 Windows Job Object / cgroup 级内存与进程数硬限制；当前依靠 `MIXCUT_FFMPEG_THREADS`、渲染总超时、worker 并发、单账号工单与临时存储配额。出现单条异常媒体把 worker 内存/CPU 拖垮时，再补 OS 级隔离。
+- 审片人目录仍按「用户 × 有效权限」遍历；用户规模上千或下拉明显变慢时再做权限投影/缓存。

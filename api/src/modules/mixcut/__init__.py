@@ -11,6 +11,7 @@ from core.ports.library_references import (
     LibraryReferenceSource,
     bind_library_reference_sources,
 )
+from modules.mixcut.health import check as health_check
 from modules.mixcut.observer import MixcutAssetObserver
 from modules.mixcut.references import CutAssetReferences
 from modules.mixcut.router import router
@@ -105,6 +106,7 @@ module = ModuleSpec(
         ),
     ),
     bootstrap=bootstrap,
+    doctor=health_check,
     seed=seed_defaults,
     startup=worker.recover_interrupted_renders,
     jobs=("mixcut.render",),

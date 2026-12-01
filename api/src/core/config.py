@@ -290,6 +290,10 @@ class Settings(BaseSettings):
     # 同一账号未审/未清理的临时成片总大小上限（MB）。`0` = 不限。
     # 渲染完成前按「已占用 + 本次输出大小」检查；并发渲染同样存在近似窗口。
     mixcut_temp_storage_limit_mb: int = 2048
+    # 单条渲染/ffmpeg 超时（秒）。worker 用同一值限制子进程；队列租约额外留 60 秒。
+    mixcut_render_timeout_sec: int = 900
+    # ffmpeg 编码与滤镜线程数；0 = 交给 ffmpeg 自动决定。
+    mixcut_ffmpeg_threads: int = 2
 
     # ---------- 视频任务巡检 ----------
     # video 的链路比生图长（上传 → 提交 → 轮询 → 下载 → 落盘 → 入库），

@@ -461,7 +461,8 @@ class MixcutOrderService:
                 payload={"renderId": render_id},
                 idempotency_key=f"mixcut.render:{render_id}",
                 max_attempts=1,
-                timeout_sec=900,
+                # 队列租约要比 ffmpeg 超时多留一分钟，避免 worker 正在正常收尾时被重投。
+                timeout_sec=self.settings.mixcut_render_timeout_sec + 60,
             )
         )
 

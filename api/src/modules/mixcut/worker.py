@@ -167,13 +167,21 @@ async def _render(
             )
 
         output = root / "output.mp4"
-        command = [imageio_ffmpeg.get_ffmpeg_exe(), *build_command(segments, output)]
+        settings = get_settings()
+        command = [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            *build_command(
+                segments,
+                output,
+                threads=settings.mixcut_ffmpeg_threads,
+            ),
+        ]
         result = await asyncio.to_thread(
             subprocess.run,
             command,
             capture_output=True,
             text=True,
-            timeout=900,
+            timeout=settings.mixcut_render_timeout_sec,
         )
         if result.returncode != 0 or not output.is_file():
             logger.warning("ffmpeg 失败 render=%s stderr=%s", render.id, result.stderr[-800:])
