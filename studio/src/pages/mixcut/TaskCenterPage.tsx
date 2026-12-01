@@ -1,10 +1,16 @@
-import { useSearchParams } from 'react-router-dom';
-import { ListChecks } from 'lucide-react';
-import { useMixcutOrders } from '@/entities/mixcut/api/mixcut.queries';
+import { useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Check, ListChecks, Plus, RefreshCw } from 'lucide-react';
+import {
+  useMixcutOrders,
+  useMixcutReviewers,
+} from '@/entities/mixcut/api/mixcut.queries';
+import { useCan, useSubject } from '@/shared/access/use-access';
+import { MixcutOrderCard } from '@/features/mixcut/ui/MixcutOrderCard';
+import { MixcutSidebar } from '@/features/mixcut/ui/MixcutSidebar';
 import { OrderDetailPanel } from '@/features/mixcut/ui/OrderDetailPanel';
-import { ORDER_STATUS_OPTIONS, orderStatusLabel } from '@/features/mixcut/model/status';
-import { formatDateTime } from '@/shared/lib/format';
-import { Button, Chip, EmptyState, PageHeader, Pager, Panel, Tabs } from '@/shared/ui';
+import { ORDER_STATUS_OPTIONS } from '@/features/mixcut/model/status';
+import { Button, EmptyState, PageHeader, Pager } from '@/shared/ui';
 
 const PAGE_SIZE = 12;
 
@@ -14,6 +20,11 @@ export default function MixcutTaskCenterPage() {
   const mine = params.get('mine') === '1';
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
   const orderId = params.get('order');
+  const navigate = useNavigate();
+  const canReview = useCan('mixcut:review');
+  const canCreateOrder = useCan('mixcut:order:create');
+  const subject = useSubject();
+  const reviewers = useMixcutReviewers(canCreateOrder);
   const list = useMixcutOrders({
     status: status || undefined,
     mine,
@@ -23,6 +34,15 @@ export default function MixcutTaskCenterPage() {
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
+
+  const reviewerName = useMemo(
+    () => new Map((reviewers.data ?? []).map((reviewer) => [reviewer.id, reviewer.name])),
+    [reviewers.data],
+  );
+  const sidebarItems = useMemo(
+    () => ORDER_STATUS_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
+    [],
+  );
 
   const update = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -47,84 +67,132 @@ export default function MixcutTaskCenterPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader
-        title="任务中心"
-        meta={`${total} 张工单`}
-        actions={
-          <Button
-            variant={mine ? 'primary' : 'secondary'}
-            onClick={() => update('mine', mine ? '' : '1')}
-          >
-            只看我的
-          </Button>
-        }
-      />
+      <PageHeader title="任务中心" meta={`${total} 张工单`} />
 
-      <Tabs
-        items={ORDER_STATUS_OPTIONS.map((option) => ({
-          value: option.value,
-          label: option.label,
-        }))}
-        value={status}
-        onChange={(value) => update('status', value)}
-      />
-
-      {list.isLoading ? (
-        <div className="grid gap-3 xl:grid-cols-2">
-          {Array.from({ length: 4 }, (_, index) => (
-            <div key={index} className="h-28 animate-pulse rounded-panel bg-panel-soft" />
-          ))}
-        </div>
-      ) : items.length === 0 ? (
-        <EmptyState
-          icon={<ListChecks size={28} />}
-          title="没有符合条件的工单"
-          description="换个筛选，或去创建工单。"
-        />
-      ) : (
-        <div className="grid gap-3 xl:grid-cols-2">
-          {items.map((order) => (
+      <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[190px_minmax(0,1fr)] xl:items-start">
+        <MixcutSidebar
+          title="工单状态"
+          items={sidebarItems}
+          value={status}
+          onChange={(value) => update('status', value)}
+          footer={
             <button
-              key={order.id}
               type="button"
-              onClick={() => update('order', order.id)}
-              className="text-left"
+              aria-pressed={mine}
+              onClick={() => update('mine', mine ? '' : '1')}
+              className={
+                mine
+                  ? 'flex w-full items-center justify-between gap-2 rounded-md bg-panel-soft px-2 py-1.5 text-xs font-semibold text-ink'
+                  : 'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs text-ink-soft hover:bg-panel-soft hover:text-ink'
+              }
             >
-              <Panel className="flex h-full flex-col gap-2 hover:border-ink-soft">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-semibold text-ink">{order.title}</h3>
-                    <p className="mt-0.5 text-meta text-ink-mute">
-                      {order.cuts?.length ?? 0} 条 · {formatDateTime(order.createdAt)}
-                    </p>
-                  </div>
-                  <Chip tone={order.status === 'failed' ? 'danger' : 'primary'}>
-                    {orderStatusLabel(order.status)}
-                  </Chip>
-                </div>
-                <p className="text-meta text-ink-mute">
-                  已通过 {(order.cuts ?? []).filter((cut) => cut.status === 'approved').length}
-                  {' · '}
-                  待审 {(order.cuts ?? []).filter((cut) => cut.status === 'pending_review').length}
-                </p>
-                <div className="mt-auto flex items-center justify-between text-meta text-ink-mute">
-                  <span>{order.error || '点击查看每条成片与操作'}</span>
-                  <span>查看详情 →</span>
-                </div>
-              </Panel>
+              <span>只看我的</span>
+              {mine && <Check size={12} />}
             </button>
-          ))}
-        </div>
-      )}
-
-      {totalPages > 1 && (
-        <Pager
-          page={page}
-          totalPages={totalPages}
-          busy={list.isFetching}
-          onChange={(next) => update('page', String(next))}
+          }
         />
-      )}
+
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-meta text-ink-mute">
+              <input type="checkbox" disabled />
+              自动补齐（后续）
+            </label>
+            <label className="flex items-center gap-1.5 text-meta text-ink-mute">
+              <input type="checkbox" disabled />
+              显示内部测试（后续）
+            </label>
+            <div className="ml-auto flex gap-1.5">
+              <Button
+                size="sm"
+                icon={<RefreshCw size={13} />}
+                loading={list.isFetching}
+                onClick={() => void list.refetch()}
+              >
+                刷新
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus size={13} />}
+                onClick={() => navigate('/mixcut/create')}
+              >
+                新建工单
+              </Button>
+            </div>
+          </div>
+
+          {list.isLoading ? (
+            <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+              {Array.from({ length: 6 }, (_, index) => (
+                <div key={index} className="h-56 animate-pulse rounded-panel bg-panel-soft" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={<ListChecks size={28} />}
+              title="没有符合条件的工单"
+              description="换个筛选，或去创建工单。"
+            />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+              {items.map((order) => {
+                const cuts = order.cuts ?? [];
+                const approved = cuts.filter((cut) => cut.status === 'approved');
+                const pending = cuts.filter((cut) => cut.status === 'pending_review').length;
+                const firstAsset = approved.find(
+                  (cut) => cut.render?.libraryAssetId,
+                )?.render?.libraryAssetId;
+                return (
+                  <MixcutOrderCard
+                    key={order.id}
+                    order={order}
+                    ownerLabel={order.ownerId === subject?.id ? '我' : '—'}
+                    reviewerLabel={reviewerName.get(order.reviewerId) ?? '—'}
+                    onOpen={() => update('order', order.id)}
+                    actions={
+                      <>
+                        <Button size="sm" variant="ghost" disabled title="后续支持">
+                          改名
+                        </Button>
+                        <Button size="sm" variant="ghost" disabled title="后续支持">
+                          日志
+                        </Button>
+                        {pending > 0 && canReview && (
+                          <Button
+                            size="sm"
+                            onClick={() => navigate(`/mixcut/review?order=${order.id}`)}
+                          >
+                            去审片
+                          </Button>
+                        )}
+                        {firstAsset && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => navigate(`/library?asset=${firstAsset}`)}
+                          >
+                            看成片（{approved.length} 条）
+                          </Button>
+                        )}
+                      </>
+                    }
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <Pager
+              page={page}
+              totalPages={totalPages}
+              busy={list.isFetching}
+              onChange={(next) => update('page', String(next))}
+            />
+          )}
+        </div>
+      </div>
     </div>
   );
 }

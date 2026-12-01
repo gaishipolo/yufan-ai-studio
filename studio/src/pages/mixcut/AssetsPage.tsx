@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Library, Plus, Settings2, X } from 'lucide-react';
+import { Archive, Folder, Library, Plus, Settings2, X } from 'lucide-react';
 import type { LibraryAssetOut } from '@/shared/api/schema';
 import { useCan } from '@/shared/access/use-access';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
@@ -13,6 +13,7 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { AddToMixcutModal } from '@/features/mixcut/ui/AddToMixcutModal';
 import { AssetDetailModal } from '@/features/mixcut/ui/AssetDetailModal';
+import { MixcutSidebar } from '@/features/mixcut/ui/MixcutSidebar';
 import { TaxonomyManagerModal } from '@/features/mixcut/ui/TaxonomyManagerModal';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { formatDuration } from '@/shared/lib/format';
@@ -28,7 +29,6 @@ import {
   Pager,
   SearchInput,
   Select,
-  Tabs,
 } from '@/shared/ui';
 
 const PAGE_SIZE = 24;
@@ -80,6 +80,25 @@ export default function MixcutAssetsPage() {
   const categoryName = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
     [categories],
+  );
+  const sidebarItems = useMemo(
+    () => [
+      {
+        value: 'all',
+        label: '全部',
+        count:
+          !isInvalidTab && categoryId === 'all' && !q && !tagIds.length
+            ? total
+            : undefined,
+      },
+      ...categories.map((category) => ({
+        value: category.id,
+        label: category.name,
+        count: category.assetCount,
+      })),
+      { value: INVALID_TAB, label: '失效' },
+    ],
+    [categories, categoryId, isInvalidTab, q, tagIds.length, total],
   );
 
   const resetSelection = () => setSelected(new Set());
@@ -170,196 +189,217 @@ export default function MixcutAssetsPage() {
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs
-          items={[
-            { value: 'all', label: '全部', count: isInvalidTab ? undefined : total },
-            ...categories.map((category) => ({
-              value: category.id,
-              label: category.name,
-              count: category.assetCount,
-            })),
-            { value: INVALID_TAB, label: '失效' },
-          ]}
+      <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[190px_minmax(0,1fr)] xl:items-start">
+        <MixcutSidebar
+          title="类别"
+          items={sidebarItems}
           value={categoryId}
           onChange={(value) => updateParam('category', value === 'all' ? '' : value)}
-        />
-        <SearchInput
-          aria-label="搜索剪辑素材"
-          value={q}
-          placeholder="搜索素材名…"
-          onChange={(event) => updateParam('q', event.target.value)}
-          wrapperClassName="w-56"
-        />
-      </div>
+        >
+          {tags.length > 0 && (
+            <>
+              <p className="text-micro font-semibold tracking-[.1em] text-ink-mute">标签</p>
+              <div className="flex flex-wrap gap-1">
+                {tags.map((tag) => (
+                  <button key={tag.id} type="button" onClick={() => toggleTag(tag.id)}>
+                    <Chip tone={tagIds.includes(tag.id) ? 'primary' : 'default'}>
+                      {tag.name} {tag.assetCount}
+                    </Chip>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </MixcutSidebar>
 
-      {tags.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-meta text-ink-mute">标签</span>
-          {tags.map((tag) => (
-            <button key={tag.id} type="button" onClick={() => toggleTag(tag.id)}>
-              <Chip tone={tagIds.includes(tag.id) ? 'primary' : 'default'}>
-                {tag.name} {tag.assetCount}
-              </Chip>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {canManage && selected.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-panel border border-line bg-panel-soft px-3 py-2 text-xs">
-          <span className="font-semibold text-ink">已选 {selected.size} 条</span>
-          <Select
-            value={bulkCategory}
-            options={[
-              { value: '', label: '选类别…' },
-              ...categories.map((category) => ({
-                value: category.id,
-                label: category.name,
-              })),
-            ]}
-            onChange={(event) => setBulkCategory(event.target.value)}
-          />
-          <Button
-            size="sm"
-            disabled={!bulkCategory || bulk.isPending}
-            onClick={() => runBulk('setCategory', { categoryId: bulkCategory })}
-          >
-            设类别
-          </Button>
-          <Button
-            size="sm"
-            disabled={bulk.isPending || tags.length === 0}
-            onClick={() => openBulkTags('addTags')}
-          >
-            加标签
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={bulk.isPending || tags.length === 0}
-            onClick={() => openBulkTags('removeTags')}
-          >
-            去标签
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={bulk.isPending}
-            onClick={() => setConfirmRemove('selected')}
-          >
-            移出剪辑库
-          </Button>
-          <Button size="sm" variant="ghost" onClick={resetSelection}>
-            取消选择
-          </Button>
-        </div>
-      )}
-
-      {list.isLoading ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-          {Array.from({ length: 10 }, (_, index) => (
-            <div key={index} className="h-44 animate-pulse rounded-panel bg-panel-soft" />
-          ))}
-        </div>
-      ) : items.length === 0 ? (
-        <EmptyState
-          icon={<Library size={28} />}
-          title={q || tagIds.length || categoryId !== 'all' ? '没有匹配的素材' : '剪辑素材库还是空的'}
-          description={
-            q || tagIds.length || categoryId !== 'all'
-              ? '换个类别、标签或关键词试试。'
-              : '从素材库挑选视频或图片，设好类别后就能在这里管理。'
-          }
-          action={
-            canManage && !q && !tagIds.length && categoryId === 'all' ? (
-              <Button variant="primary" onClick={() => setPickerOpen(true)}>
-                从素材库添加
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchInput
+              aria-label="搜索剪辑素材"
+              value={q}
+              placeholder="搜索素材名…"
+              onChange={(event) => updateParam('q', event.target.value)}
+              wrapperClassName="w-56"
+            />
+            <div className="ml-auto flex gap-1.5">
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Archive size={13} />}
+                disabled
+                title="后续支持"
+              >
+                回收站
               </Button>
-            ) : null
-          }
-        />
-      ) : (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-          {items.map((asset) => (
-            <div
-              key={asset.libraryAssetId}
-              role="button"
-              tabIndex={0}
-              onClick={() => setDetailId(asset.libraryAssetId)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  setDetailId(asset.libraryAssetId);
-                }
-              }}
-              className="group flex cursor-pointer flex-col overflow-hidden rounded-panel border border-line bg-panel hover:border-ink-soft"
-            >
-              <div className="relative">
-                <CoverImage
-                  src={asset.coverUrl ?? undefined}
-                  seed={asset.libraryAssetId}
-                  alt={asset.name}
-                  className="aspect-video w-full"
-                />
-                {canManage && (
-                  <input
-                    type="checkbox"
-                    aria-label={`选择 ${asset.name}`}
-                    checked={selected.has(asset.libraryAssetId)}
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={() => toggleSelected(asset.libraryAssetId)}
-                    className="absolute left-2 top-2 h-4 w-4 accent-primary"
-                  />
-                )}
-                {!asset.valid && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-ink/55 text-xs font-semibold text-white">
-                    素材已失效
-                  </div>
-                )}
-              </div>
-              <div className="flex flex-1 flex-col gap-1.5 p-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <span className="min-w-0 truncate text-xs font-semibold text-ink" title={asset.name}>
-                    {asset.name}
-                  </span>
-                  {canManage && (
-                    <button
-                      type="button"
-                      aria-label={`移出 ${asset.name}`}
-                      className="shrink-0 rounded p-0.5 text-ink-mute opacity-0 transition-opacity hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setConfirmRemove(asset.libraryAssetId);
-                      }}
-                    >
-                      <X size={13} />
-                    </button>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 text-meta text-ink-mute">
-                  <Chip>{categoryName.get(asset.categoryId) ?? '未分类'}</Chip>
-                  <span>{asset.durationSec ? formatDuration(asset.durationSec) : '—'}</span>
-                </div>
-              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Folder size={13} />}
+                disabled
+                title="后续支持"
+              >
+                文件夹
+              </Button>
             </div>
-          ))}
-        </div>
-      )}
+          </div>
 
-      {totalPages > 1 && (
-        <Pager
-          page={page}
-          totalPages={totalPages}
-          busy={list.isFetching}
-          onChange={(next) => {
-            const paramsNext = new URLSearchParams(params);
-            paramsNext.set('page', String(next));
-            resetSelection();
-            setParams(paramsNext, { replace: true });
-          }}
-        />
-      )}
+          {canManage && selected.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-panel border border-line bg-panel-soft px-3 py-2 text-xs">
+              <span className="font-semibold text-ink">已选 {selected.size} 条</span>
+              <Select
+                value={bulkCategory}
+                options={[
+                  { value: '', label: '选类别…' },
+                  ...categories.map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                  })),
+                ]}
+                onChange={(event) => setBulkCategory(event.target.value)}
+              />
+              <Button
+                size="sm"
+                disabled={!bulkCategory || bulk.isPending}
+                onClick={() => runBulk('setCategory', { categoryId: bulkCategory })}
+              >
+                设类别
+              </Button>
+              <Button
+                size="sm"
+                disabled={bulk.isPending || tags.length === 0}
+                onClick={() => openBulkTags('addTags')}
+              >
+                加标签
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={bulk.isPending || tags.length === 0}
+                onClick={() => openBulkTags('removeTags')}
+              >
+                去标签
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={bulk.isPending}
+                onClick={() => setConfirmRemove('selected')}
+              >
+                移出剪辑库
+              </Button>
+              <Button size="sm" variant="ghost" onClick={resetSelection}>
+                取消选择
+              </Button>
+            </div>
+          )}
+
+          {list.isLoading ? (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+              {Array.from({ length: 10 }, (_, index) => (
+                <div key={index} className="h-44 animate-pulse rounded-panel bg-panel-soft" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={<Library size={28} />}
+              title={q || tagIds.length || categoryId !== 'all' ? '没有匹配的素材' : '剪辑素材库还是空的'}
+              description={
+                q || tagIds.length || categoryId !== 'all'
+                  ? '换个类别、标签或关键词试试。'
+                  : '从素材库挑选视频或图片，设好类别后就能在这里管理。'
+              }
+              action={
+                canManage && !q && !tagIds.length && categoryId === 'all' ? (
+                  <Button variant="primary" onClick={() => setPickerOpen(true)}>
+                    从素材库添加
+                  </Button>
+                ) : null
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+              {items.map((asset) => (
+                <div
+                  key={asset.libraryAssetId}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setDetailId(asset.libraryAssetId)}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setDetailId(asset.libraryAssetId);
+                    }
+                  }}
+                  className="group flex cursor-pointer flex-col overflow-hidden rounded-panel border border-line bg-panel hover:border-ink-soft"
+                >
+                  <div className="relative">
+                    <CoverImage
+                      src={asset.coverUrl ?? undefined}
+                      seed={asset.libraryAssetId}
+                      alt={asset.name}
+                      className="aspect-video w-full"
+                    />
+                    {canManage && (
+                      <input
+                        type="checkbox"
+                        aria-label={`选择 ${asset.name}`}
+                        checked={selected.has(asset.libraryAssetId)}
+                        onClick={(event) => event.stopPropagation()}
+                        onChange={() => toggleSelected(asset.libraryAssetId)}
+                        className="absolute left-2 top-2 h-4 w-4 accent-primary"
+                      />
+                    )}
+                    {!asset.valid && (
+                      <div className="absolute inset-0 flex items-center justify-center bg-ink/55 text-xs font-semibold text-white">
+                        素材已失效
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-1 flex-col gap-1.5 p-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="min-w-0 truncate text-xs font-semibold text-ink" title={asset.name}>
+                        {asset.name}
+                      </span>
+                      {canManage && (
+                        <button
+                          type="button"
+                          aria-label={`移出 ${asset.name}`}
+                          className="shrink-0 rounded p-0.5 text-ink-mute opacity-0 transition-opacity hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setConfirmRemove(asset.libraryAssetId);
+                          }}
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-meta text-ink-mute">
+                      <Chip>{categoryName.get(asset.categoryId) ?? '未分类'}</Chip>
+                      <span>{asset.durationSec ? formatDuration(asset.durationSec) : '—'}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <Pager
+              page={page}
+              totalPages={totalPages}
+              busy={list.isFetching}
+              onChange={(next) => {
+                const paramsNext = new URLSearchParams(params);
+                paramsNext.set('page', String(next));
+                resetSelection();
+                setParams(paramsNext, { replace: true });
+              }}
+            />
+          )}
+        </div>
+      </div>
 
       <LibraryPicker
         open={pickerOpen}

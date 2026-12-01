@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import type {
   MixcutCategoryOut,
@@ -6,7 +6,7 @@ import type {
   MixcutSegment,
   MixcutTagOut,
 } from '@/shared/api/schema';
-import { Button, Chip, Select } from '@/shared/ui';
+import { Button, Chip, Segmented, Select } from '@/shared/ui';
 import { ManualAssetPicker } from './ManualAssetPicker';
 
 interface SegmentEditorProps {
@@ -19,6 +19,10 @@ interface SegmentEditorProps {
 export function SegmentEditor({ config, categories, tags, onChange }: SegmentEditorProps) {
   const [picking, setPicking] = useState<number | null>(null);
   const segments = config.segments;
+  const categoryAssetCount = useMemo(
+    () => new Map(categories.map((category) => [category.id, category.assetCount])),
+    [categories],
+  );
 
   const update = (index: number, patch: Partial<MixcutSegment>) => {
     onChange({
@@ -59,15 +63,16 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
   };
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-xs font-semibold text-ink">段</h3>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold text-ink">框架</h3>
         <label className="flex items-center gap-1.5 text-meta text-ink-mute">
-          一个素材一批最多用
+          同一块最多用
           <input
             type="number"
             min={1}
             max={50}
+            aria-label="同一素材全单最多使用次数"
             value={config.limits?.assetMaxUsesPerOrder ?? 1}
             onChange={(event) =>
               onChange({
@@ -80,91 +85,136 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
             }
             className="h-7 w-16 rounded-md border border-line bg-panel px-2 text-xs text-ink outline-none"
           />
-          次
+          次（整张工单）
         </label>
       </div>
 
-      {segments.map((segment, index) => (
-        <div key={segment.key} className="rounded-panel border border-line bg-panel p-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="w-5 text-center font-mono text-meta text-ink-mute">{index + 1}</span>
-            <Select
-              aria-label="段类别"
-              value={segment.categoryId}
-              options={categories.map((category) => ({
-                value: category.id,
-                label: category.name,
-              }))}
-              onChange={(event) => update(index, { categoryId: event.target.value })}
-            />
-            <div className="flex overflow-hidden rounded-md border border-line">
-              {(['auto', 'manual'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => update(index, { mode })}
-                  className={
-                    (segment.mode ?? 'auto') === mode
-                      ? 'bg-panel-soft px-2.5 py-1 text-xs font-semibold text-ink'
-                      : 'px-2.5 py-1 text-xs text-ink-mute'
-                  }
-                >
-                  {mode === 'auto' ? '自动挑' : '手动指定'}
-                </button>
-              ))}
-            </div>
-            <div className="ml-auto flex gap-1">
-              <Button size="sm" variant="ghost" onClick={() => move(index, -1)}>
-                <ArrowUp size={13} />
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => move(index, 1)}>
-                <ArrowDown size={13} />
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => remove(index)}>
-                <Trash2 size={13} />
-              </Button>
-            </div>
+      <p className="text-meta text-ink-mute xl:hidden">左右滑动查看完整表格</p>
+
+      <div className="overflow-x-auto">
+        <div className="min-w-[760px]">
+          <div className="grid grid-cols-[28px_minmax(0,150px)_minmax(0,1.2fr)_72px_170px_96px] items-center gap-2 border-b border-line-soft px-2 pb-1 text-meta text-ink-mute">
+            <span>顺序</span>
+            <span>段落 / 子文件夹</span>
+            <span>功能标签</span>
+            <span>可挑素材</span>
+            <span>固定某一块</span>
+            <span />
           </div>
 
-          {(segment.mode ?? 'auto') === 'auto' ? (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-meta text-ink-mute">允许标签</span>
-              {tags.length === 0 && <span className="text-meta text-ink-mute">（还没有标签）</span>}
-              {tags.map((tag) => {
-                const checked = (segment.tagIds ?? []).includes(tag.id);
-                return (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    onClick={() =>
-                      update(index, {
-                        tagIds: checked
-                          ? (segment.tagIds ?? []).filter((id) => id !== tag.id)
-                          : [...(segment.tagIds ?? []), tag.id],
-                      })
-                    }
-                  >
-                    <Chip tone={checked ? 'primary' : 'default'}>{tag.name}</Chip>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="mt-2 flex items-center gap-2">
-              <span className="text-meta text-ink-mute">
-                已固定 {(segment.assetIds ?? []).length} 条
-              </span>
-              <Button size="sm" onClick={() => setPicking(index)}>
-                选素材
-              </Button>
-            </div>
-          )}
-        </div>
-      ))}
+          {segments.map((segment, index) => {
+            const manual = (segment.mode ?? 'auto') === 'manual';
+            const fixedCount = (segment.assetIds ?? []).length;
+            return (
+              <div
+                key={segment.key}
+                className="grid grid-cols-[28px_minmax(0,150px)_minmax(0,1.2fr)_72px_170px_96px] items-start gap-2 border-b border-line-soft px-2 py-2 text-xs last:border-b-0"
+              >
+                <span className="pt-1 font-mono text-meta text-ink-mute">{index + 1}</span>
 
-      <Button size="sm" onClick={add} disabled={segments.length >= 20 || categories.length === 0}>
-        + 加一段
-      </Button>
+                <Select
+                  block
+                  aria-label={`第 ${index + 1} 段类别`}
+                  value={segment.categoryId}
+                  options={categories.map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                  }))}
+                  onChange={(event) => update(index, { categoryId: event.target.value })}
+                />
+
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {manual ? (
+                    <span className="text-meta text-ink-mute">固定素材时不看标签</span>
+                  ) : tags.length === 0 ? (
+                    <span className="text-meta text-ink-mute">还没有标签</span>
+                  ) : (
+                    tags.map((tag) => {
+                      const checked = (segment.tagIds ?? []).includes(tag.id);
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() =>
+                            update(index, {
+                              tagIds: checked
+                                ? (segment.tagIds ?? []).filter((id) => id !== tag.id)
+                                : [...(segment.tagIds ?? []), tag.id],
+                            })
+                          }
+                        >
+                          <Chip tone={checked ? 'primary' : 'default'}>{tag.name}</Chip>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <span
+                  className="pt-1 text-meta text-ink-mute"
+                  title="按类别统计，标签筛选后会再收窄"
+                >
+                  {manual ? '已固定' : `${categoryAssetCount.get(segment.categoryId) ?? 0} 条`}
+                </span>
+
+                <div className="flex flex-col gap-1">
+                  <Segmented
+                    aria-label={`第 ${index + 1} 段选材方式`}
+                    options={[
+                      { value: 'auto', label: '自动挑' },
+                      { value: 'manual', label: '固定' },
+                    ]}
+                    value={segment.mode ?? 'auto'}
+                    onChange={(value) => update(index, { mode: value as MixcutSegment['mode'] })}
+                  />
+                  {manual && (
+                    <Button size="sm" onClick={() => setPicking(index)}>
+                      选素材（{fixedCount}）
+                    </Button>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-1">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`第 ${index + 1} 段上移`}
+                    onClick={() => move(index, -1)}
+                  >
+                    <ArrowUp size={13} />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`第 ${index + 1} 段下移`}
+                    onClick={() => move(index, 1)}
+                  >
+                    <ArrowDown size={13} />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`删除第 ${index + 1} 段`}
+                    onClick={() => remove(index)}
+                  >
+                    <Trash2 size={13} />
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button size="sm" onClick={add} disabled={segments.length >= 20 || categories.length === 0}>
+          + 加一段
+        </Button>
+        <p className="text-meta text-ink-mute">
+          每段从对应类别挑一块；标签收窄可挑范围；同一素材全单最多用{' '}
+          {config.limits?.assetMaxUsesPerOrder ?? 1} 次。
+        </p>
+      </div>
 
       {picking !== null && (
         <ManualAssetPicker

@@ -322,11 +322,12 @@ export function useCancelMixcutOrder() {
 }
 
 
-export function useMixcutReviewers() {
+export function useMixcutReviewers(enabled = true) {
   return useQuery({
     queryKey: [...mixcutKeys.all, 'reviewers'],
     queryFn: mixcutApi.listReviewers,
     staleTime: 60_000,
+    enabled,
   });
 }
 
