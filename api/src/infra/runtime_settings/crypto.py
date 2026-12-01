@@ -61,10 +61,16 @@ def encrypt_secret(key: str, plaintext: str) -> str:
 
 
 def decrypt_secret(key: str, payload: str) -> str:
+    # 先取主密钥再解析密文：缺密钥时的错误类型只由密钥状态决定，
+    # 不会被畸形 payload 抢先变成 ValueError（运维看到「未配置主密钥」
+    # 才知道该配什么，而不是去查密文格式）。
+    master_key = _master_key()
+    if payload.count(":") < 2:
+        raise ValueError("密文格式不正确")
     version, nonce, ciphertext = payload.split(":", 2)
     if version != _VERSION:
         raise ValueError(f"不支持的密文版本：{version}")
-    plaintext = AESGCM(_master_key()).decrypt(
+    plaintext = AESGCM(master_key).decrypt(
         _unb64(nonce), _unb64(ciphertext), _aad(key)
     )
     return plaintext.decode("utf-8")
