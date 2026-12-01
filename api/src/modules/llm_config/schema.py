@@ -30,7 +30,9 @@ class LlmProviderOut(CamelModel):
     api_key_masked: str = ""
     api_key_fingerprint: str = ""
     models: list[LlmModelOut] = Field(default_factory=list)
-    source: str = "none"
+    #: 生效值来自哪里：environment（进程环境变量）/ database（运行时配置库）/
+    #: default（都没配）。`.env` 已不是运行时配置来源，旧 env_file/none 取消。
+    source: str = "default"
     #: 该供应商自己的配置错误（模型列表解析失败）；其它供应商照常返回。
     config_error: str = ""
 

@@ -3181,7 +3181,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `PUT` | `/api/v1/llm-config/providers` | 新增或更新 LLM 供应商，下一次请求即生效 | 🔒 |
 | `DELETE` | `/api/v1/llm-config/providers/{name}` | 删除 LLM 供应商配置 | 🔒 |
 | `POST` | `/api/v1/llm-config/providers/{name}/models:fetch` | 从供应商网关拉取真实模型 id | 🔒 |
-| `POST` | `/api/v1/llm-config/providers/{name}/rename` | 重命名供应商（同步迁移 env 键、模型前缀、降级链） | 🔒 |
+| `POST` | `/api/v1/llm-config/providers/{name}/rename` | 重命名供应商（同步迁移键、模型前缀、降级链） | 🔒 |
 | `POST` | `/api/v1/llm-config/providers/{name}/test` | 对供应商发一次真实最小请求 | 🔒 |
 
 #### `PUT /api/v1/llm-config/model-chain`
@@ -3284,7 +3284,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 #### `POST /api/v1/llm-config/providers/{name}/rename`
 
-**重命名供应商（同步迁移 env 键、模型前缀、降级链）**
+**重命名供应商（同步迁移键、模型前缀、降级链）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|

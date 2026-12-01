@@ -5620,7 +5620,7 @@
         "tags": [
           "LLM 配置"
         ],
-        "summary": "重命名供应商（同步迁移 env 键、模型前缀、降级链）",
+        "summary": "重命名供应商（同步迁移键、模型前缀、降级链）",
         "operationId": "rename_provider_endpoint_api_v1_llm_config_providers__name__rename_post",
         "security": [
           {
@@ -14939,7 +14939,7 @@
           "source": {
             "type": "string",
             "title": "Source",
-            "default": "none"
+            "default": "default"
           },
           "configError": {
             "type": "string",

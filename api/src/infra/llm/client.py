@@ -43,7 +43,13 @@ from infra.llm.providers.openai_compatible import (
     load_provider,
     resolve_model,
 )
-from infra.llm.providers.source import provider_of
+from infra.llm.providers.source import (
+    MODEL_CHAIN_KEY,
+    effective,
+    parse_model_chain,
+    provider_of,
+)
+from infra.runtime_settings.resolve import get_resolver
 
 logger = get_logger(__name__)
 
@@ -530,8 +536,12 @@ async def complete(
             raise UpstreamError("LLM 调用超过总预算：未发出请求")
         return await _complete_one(request, request.model, timeout_sec=attempt_timeout)
 
+    # 链与配置页同源：都读 resolver 的运行时快照（env > 数据库 > 默认）。
+    # 以前读 `get_llm_settings().model_chain_ids()`，那是 pydantic 的 `.env`
+    # 字段——页面写进库的链要等重启、且两处解析迟早漂移。
     try:
-        chain = get_llm_settings().model_chain_ids()
+        raw, _ = effective(MODEL_CHAIN_KEY, get_resolver().values())
+        chain = parse_model_chain(raw)
     except ValueError as exc:
         raise BadRequest(f"LLM 模型优先链配置有误：{exc}") from exc
     if not chain:

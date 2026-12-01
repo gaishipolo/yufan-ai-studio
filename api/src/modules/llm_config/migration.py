@@ -1,13 +1,16 @@
-"""供应商重命名 / 旧 default 配置迁移。
+"""供应商重命名 / 旧 default 配置迁移（写数据库，单事务）。
 
 两种动作共用一套约束：
 
-- 迁移 `.env` 里的 `LLM_<OLD>_*` 键；
-- 把模型 id 从 `<old>/...` 改成 `<new>/...`；
-- 同步 `LLM_MODEL_CHAIN` 里的模型 id；
+- 读旧键（快照；迁移命令额外允许读 `.env` 文件里的历史键）；
+- 写新键 + 删除旧键 + 改模型 id 前缀 + 同步 `LLM_MODEL_CHAIN`，同一笔
+  `runtime_settings.store.write`（upsert / 删除 / revision 同事务）；
 - 返回 `model_ids` 映射，供调用方同步运行期引用（`app_meta.llm.random_rewrite`）。
 
 旧 `llm/*` 模型 id 只允许在「default → 具名供应商」迁移里出现，迁移后立即失效。
+
+`migrate_legacy_default` 是 CLI 一次性命令：旧键只在 `.env` 里，所以它读文件；
+**不写回 `.env`**（文件里的历史键由 Task 9 的 doctor 提示清理）。
 """
 
 from __future__ import annotations
@@ -15,39 +18,38 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.random_rewrite import RANDOM_REWRITE_META_KEY, renamed_model_reference
 from db.app_meta import get_json, set_json
-from infra.env_lock import env_write_lock
 from infra.llm.providers.source import (
+    MODEL_CHAIN_KEY,
     all_keys_of,
     encode_model_chain,
     normalize_model_chain,
     normalize_provider_name,
     parse_model_entries,
-    provider_config,
     read_file_values,
-    read_lines,
 )
+from infra.runtime_settings import store as runtime_store
+from infra.runtime_settings.resolve import get_resolver
 from modules.llm_config.store import (
-    ENV_LINE_RE,
-    MODEL_CHAIN_KEY,
     ModelMapping,
     ProviderOut,
+    _provider_out,
     encode_models,
-    mask_secret,
+    keys_of,
     parse_models,
     read_model_chain,
-    replace_env_lines,
-    secret_fingerprint,
     validate_base_url,
     validate_env_value,
-    write_env_file,
 )
+
+#: 迁移命令的写入者。审计与 `updated_by` 都记它。
+_CLI_ACTOR = "cli:llm-migrate-default"
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,10 +78,13 @@ def _renamed_models(
 
 
 def _renamed_chain(
-    old_name: str, new_name: str, mapping: dict[str, str]
+    old_name: str, new_name: str, chain: Sequence[str], mapping: Mapping[str, str]
 ) -> tuple[str, ...]:
-    # 读写都在 `.env` 上：本任务还没切数据库写入，链要以文件为准。
-    chain = read_model_chain(read_file_values())
+    """链里的模型 id 跟着改名。
+
+    先按 `mapping`（这次真的搬过去的模型）换；映射表里没有、但前缀是旧供应商的
+    也按前缀换 —— 否则改名会留下指向已不存在供应商的链项。
+    """
     old_prefix = f"{old_name}/"
     new_prefix = f"{new_name}/"
     renamed: list[str] = []
@@ -134,93 +139,73 @@ def _slug_upstream(upstream: str) -> str:
     return slug or "model"
 
 
-def _env_owned(keys: Sequence[str]) -> list[str]:
-    return [key for key in keys if key in os.environ]
+async def _fresh_values() -> Mapping[str, str]:
+    """改名/迁移都基于最新快照；库不可用时抛 `ConfigUnavailable`（router 转 503）。"""
+    resolver = get_resolver()
+    await resolver.refresh()
+    return resolver.values()
 
 
-def rename_provider(old_name: str, new_name: str) -> RenameResult:
-    """给具名供应商改名，并迁移 env 键、模型前缀和降级链。"""
+async def rename_provider(
+    session: AsyncSession, old_name: str, new_name: str, actor: str
+) -> RenameResult:
+    """给具名供应商改名，并迁移键、模型前缀和降级链（单事务）。"""
     old_name = normalize_provider_name(old_name)
     new_name = normalize_provider_name(new_name)
     if old_name == new_name:
         raise ValueError("新供应商名与原名相同")
-    values = read_file_values()
-    old_prefix = f"LLM_{old_name.upper()}_"
-    new_prefix = f"LLM_{new_name.upper()}_"
+    values = await _fresh_values()
     # 按**精确键名**取，不能用 `LLM_<OLD>_` 前缀：`alpha` 与 `alpha_two`
     # 共享前缀，前缀匹配会把兄弟供应商整组搬走（含密钥）。
-    old_keys = [key for key in all_keys_of(old_name) if key in values]
-    if not old_keys:
+    old_keys = set(all_keys_of(old_name))
+    if not any(key in values for key in old_keys):
         raise ValueError(f"供应商 {old_name} 不存在")
-    old_key_set = set(old_keys)
-    env_old = [key for key in all_keys_of(old_name) if key in os.environ]
-    if env_old:
-        raise ValueError("这些项由进程环境变量提供，不能改名：" + "、".join(sorted(env_old)))
+    overridden = [key for key in old_keys if key in os.environ]
+    if overridden:
+        raise ValueError("这些项由进程环境变量提供，不能改名：" + "、".join(sorted(overridden)))
     conflicts = [
         key for key in all_keys_of(new_name) if key in values or key in os.environ
     ]
     if conflicts:
         raise ValueError("目标供应商名已存在：" + new_name)
-
-    config = provider_config(old_name, values)
-    new_models, mapping = _renamed_models(
-        old_name, new_name, parse_models(config.models, old_name)
-    )
     if MODEL_CHAIN_KEY in os.environ:
         raise ValueError(f"模型优先链由进程环境变量提供，无法随供应商改名：{MODEL_CHAIN_KEY}")
-    chain = _renamed_chain(old_name, new_name, mapping)
 
-    changes: dict[str, str] = {}
+    old_url, old_key, old_models = keys_of(old_name)
+    if old_url not in values:
+        raise ValueError(f"供应商 {old_name} 缺少网关配置")
+    models = parse_models(values.get(old_models, ""), old_name)
+    renamed_models, mapping = _renamed_models(old_name, new_name, models)
+    new_url, new_key, new_models = keys_of(new_name)
+    changes: dict[str, str] = {
+        new_url: values[old_url],
+        new_models: encode_models(renamed_models),
+    }
+    secret_keys: set[str] = set()
+    if old_key in values:
+        # 快照里是解密后的明文：写新键时重新加密（`store.write` 的 secret_keys）。
+        changes[new_key] = values[old_key]
+        secret_keys.add(new_key)
+    # `_TIMEOUT_SEC` 等可选键跟着搬；`_MODEL` 已废弃，不带到新名字上。
+    old_prefix = f"LLM_{old_name.upper()}_"
     for key in old_keys:
         suffix = key[len(old_prefix) :]
-        # `_MODEL` 已废弃：改名时直接丢掉，不把旧字段带到新名字上。
-        if suffix == "MODEL":
+        if suffix in ("MODEL", "MODELS", "API_KEY", "BASE_URL") or key not in values:
             continue
-        value = values[key]
-        if suffix == "MODELS":
-            value = encode_models(new_models)
-        changes[f"{new_prefix}{suffix}"] = value
-    changes[MODEL_CHAIN_KEY] = encode_model_chain(chain)
-    overridden = _env_owned(tuple(changes))
-    if overridden:
-        raise ValueError("这些项由进程环境变量提供，不能改名：" + "、".join(sorted(overridden)))
+        changes[f"LLM_{new_name.upper()}_{suffix}"] = values[key]
 
-    with env_write_lock():
-        # 锁外读到算完的配置可能已被并发保存改掉：落盘前复核一次，
-        # 避免用旧值覆盖别人的修改，或与刚出现的同名供应商撞车。
-        fresh = read_file_values()
-        if any(fresh.get(key) != values.get(key) for key in old_keys):
-            raise ValueError("改名前配置已被其他会话修改，请刷新后重试")
-        conflicts_now = [
-            key for key in all_keys_of(new_name) if key in fresh or key in os.environ
-        ]
-        if conflicts_now:
-            raise ValueError(f"目标供应商名已存在：{new_name}")
-        kept = [
-            line
-            for line in read_lines()
-            if not (
-                (match := ENV_LINE_RE.match(line)) is not None
-                and match.group(1) in old_key_set
-            )
-        ]
-        write_env_file(replace_env_lines(kept, changes))
-    from infra.env_settings import clear_cache
+    chain = read_model_chain(values)
+    renamed_chain = _renamed_chain(old_name, new_name, chain, mapping)
+    changes[MODEL_CHAIN_KEY] = encode_model_chain(renamed_chain)
 
-    clear_cache()
+    await runtime_store.write(
+        session, changes, secret_keys=secret_keys, actor=actor, removals=old_keys
+    )
+    await get_resolver().refresh(force=True)
     return RenameResult(
-        provider=ProviderOut(
-            name=new_name,
-            base_url=config.base_url,
-            api_key_configured=bool(config.api_key),
-            api_key_masked=mask_secret(config.api_key),
-            api_key_fingerprint=secret_fingerprint(config.api_key) if config.api_key else "",
-            models=new_models,
-            source="env_file",
-            config_error="",
-        ),
+        provider=_provider_out(new_name, get_resolver().values()),
         model_ids=mapping,
-        chain=chain,
+        chain=renamed_chain,
     )
 
 
@@ -252,18 +237,25 @@ async def sync_random_settings_after_rename(
     return renamed
 
 
-def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
-    """把旧 default 的 LLM_* / llm/* 迁到具名供应商。"""
+async def migrate_legacy_default(
+    session: AsyncSession, target_name: str = "primary", *, actor: str = _CLI_ACTOR
+) -> RenameResult:
+    """把旧 default 的 LLM_* / llm/* 迁到具名供应商（写数据库，不写回 `.env`）。"""
     target = normalize_provider_name(target_name)
-    values = read_file_values()
-    new_prefix = f"LLM_{target.upper()}_"
+    # 旧键只在 `.env` 文件里：这是一次性迁移，运行时路径不读文件。
+    file_values = read_file_values()
+    values = await _fresh_values()
     conflicts = [
-        key for key in all_keys_of(target) if key in values or key in os.environ
+        key
+        for key in all_keys_of(target)
+        if key in values or key in os.environ or key in file_values
     ]
     if conflicts:
         raise ValueError("目标供应商名已存在：" + target)
 
-    legacy_base = "LLM_DEFAULT_BASE_URL" if "LLM_DEFAULT_BASE_URL" in values else "LLM_BASE_URL"
+    legacy_base = (
+        "LLM_DEFAULT_BASE_URL" if "LLM_DEFAULT_BASE_URL" in file_values else "LLM_BASE_URL"
+    )
     legacy_prefix = "LLM_DEFAULT_" if legacy_base == "LLM_DEFAULT_BASE_URL" else "LLM_"
     legacy_keys = (
         f"{legacy_prefix}BASE_URL",
@@ -272,7 +264,7 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
         f"{legacy_prefix}MODEL",
         f"{legacy_prefix}TIMEOUT_SEC",
     )
-    if not any(key in values for key in legacy_keys):
+    if not any(key in file_values for key in legacy_keys):
         raise ValueError("没有可迁移的 default 配置")
     env_legacy = [key for key in legacy_keys if key in os.environ]
     if env_legacy:
@@ -280,13 +272,15 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
     if MODEL_CHAIN_KEY in os.environ:
         raise ValueError(f"模型优先链由进程环境变量提供，不能迁移：{MODEL_CHAIN_KEY}")
 
-    base_url = validate_base_url(validate_env_value("网关地址", values.get(legacy_keys[0], "")))
-    api_key = values.get(legacy_keys[1], "")
-    entries = parse_model_entries(values.get(legacy_keys[2], ""))
-    if not entries and values.get(legacy_keys[3], "").strip():
+    base_url = validate_base_url(
+        validate_env_value("网关地址", file_values.get(legacy_keys[0], ""))
+    )
+    api_key = file_values.get(legacy_keys[1], "")
+    entries = parse_model_entries(file_values.get(legacy_keys[2], ""))
+    if not entries and file_values.get(legacy_keys[3], "").strip():
         # 旧 V1 只配了单值 LLM_MODEL：仅用它**派生**一条映射，不再把
         # `_MODEL` 写到新供应商（具名供应商的 `_MODEL` 已废弃）。
-        upstream = values[legacy_keys[3]].strip()
+        upstream = file_values[legacy_keys[3]].strip()
         slug = re.sub(r"[^a-z0-9]+", "-", upstream.lower()).strip("-") or "default"
         entries = ((f"llm/{slug}", upstream),)
     new_models: list[ModelMapping] = []
@@ -315,42 +309,33 @@ def migrate_legacy_default(target_name: str = "primary") -> RenameResult:
     if not new_models:
         raise ValueError("default 配置没有模型，无法确定默认模型")
 
-    chain = _rewrite_chain_for_migration(values.get(MODEL_CHAIN_KEY, ""), target, new_models)
+    # 链以库里的为准；库里还没有就从文件里的旧键换算。
+    raw_chain = values.get(MODEL_CHAIN_KEY, file_values.get(MODEL_CHAIN_KEY, ""))
+    chain = _rewrite_chain_for_migration(raw_chain, target, new_models)
+    new_url, new_key, new_models_key = keys_of(target)
     changes: dict[str, str] = {
-        f"{new_prefix}BASE_URL": base_url,
-        f"{new_prefix}MODELS": encode_models(tuple(new_models)),
+        new_url: base_url,
+        new_models_key: encode_models(tuple(new_models)),
         MODEL_CHAIN_KEY: encode_model_chain(chain),
     }
+    secret_keys: set[str] = set()
     if api_key.strip():
-        changes[f"{new_prefix}API_KEY"] = validate_env_value("密钥", api_key)
-    if values.get(legacy_keys[4], "").strip():
-        changes[f"{new_prefix}TIMEOUT_SEC"] = values[legacy_keys[4]]
-    overridden = _env_owned(tuple(changes))
+        changes[new_key] = validate_env_value("密钥", api_key)
+        secret_keys.add(new_key)
+    if file_values.get(legacy_keys[4], "").strip():
+        changes[f"LLM_{target.upper()}_TIMEOUT_SEC"] = file_values[legacy_keys[4]]
+    overridden = [key for key in changes if key in os.environ]
     if overridden:
         raise ValueError("这些项由进程环境变量提供，不能迁移：" + "、".join(sorted(overridden)))
 
-    remove = set(legacy_keys) | {"LLM_MODEL"}
-    with env_write_lock():
-        kept = [
-            line
-            for line in read_lines()
-            if not ((match := ENV_LINE_RE.match(line)) is not None and match.group(1) in remove)
-        ]
-        write_env_file(replace_env_lines(kept, changes))
-    from infra.env_settings import clear_cache
-
-    clear_cache()
+    # 库里若残留旧 default 键（曾导入过），一并清掉；`.env` 文件不动。
+    removals = {key for key in (*legacy_keys, "LLM_MODEL") if key in values}
+    await runtime_store.write(
+        session, changes, secret_keys=secret_keys, actor=actor, removals=removals
+    )
+    await get_resolver().refresh(force=True)
     return RenameResult(
-        provider=ProviderOut(
-            name=target,
-            base_url=base_url,
-            api_key_configured=bool(api_key),
-            api_key_masked=mask_secret(api_key),
-            api_key_fingerprint=secret_fingerprint(api_key) if api_key else "",
-            models=tuple(new_models),
-            source="env_file",
-            config_error="",
-        ),
+        provider=_provider_out(target, get_resolver().values()),
         model_ids=mapping,
         chain=chain,
     )

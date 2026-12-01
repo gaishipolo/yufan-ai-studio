@@ -2700,7 +2700,7 @@ export interface EndpointData {
   "DELETE /api/v1/llm-config/providers/{name}": LlmProvidersOut;
   /** 从供应商网关拉取真实模型 id */
   "POST /api/v1/llm-config/providers/{name}/models:fetch": FetchModelsOut;
-  /** 重命名供应商（同步迁移 env 键、模型前缀、降级链） */
+  /** 重命名供应商（同步迁移键、模型前缀、降级链） */
   "POST /api/v1/llm-config/providers/{name}/rename": LlmProviderOut;
   /** 对供应商发一次真实最小请求 */
   "POST /api/v1/llm-config/providers/{name}/test": ProviderTestOut;

@@ -4,8 +4,9 @@
 键工作。取值优先级与全局一致：**进程环境变量 > 数据库快照 > 默认**。
 
 快照就是 `get_resolver().values()`（`runtime_settings` 表，已解密）。本模块不直接
-读库：调用方把快照传进来，`values=None` 时才回落到当前进程快照。这样单元测试
-可以只喂一个 dict，不必起数据库。读取逻辑放在 infra 的原因很具体：
+读库：调用方把快照传进来。`values` **必填**——「不传就摸进程状态」的默认值会让
+页面、运行时、写路径各读一份快照，出问题时要靠猜；显式传参才只有一个来源。
+读取逻辑放在 infra 的原因很具体：
 
 - 运行时在 infra，按依赖方向不能 import 业务模块；
 - 业务模块 import infra 是允许的（见 `tests/test_architecture.py`）。
@@ -64,6 +65,10 @@ _DEFAULT_TIMEOUT_SEC = 120.0
 MAX_MODELS = 100
 #: 降级链最多多少个模型。太长的链意味着一次业务调用可能打穿多家供应商。
 MAX_CHAIN = 20
+
+#: 默认模型 + 降级链的全局键。放在 infra：运行时（client）与配置页都要读它，
+#: 而 infra 不能反向 import 业务模块。
+MODEL_CHAIN_KEY = "LLM_MODEL_CHAIN"
 
 
 def normalize_provider_name(raw: str) -> str:
@@ -135,8 +140,8 @@ def read_lines() -> list[str]:
     """读 `.env` 的原始行。
 
     **仅供 `llm-migrate-default` 一次性迁移命令使用**：运行时不再读 `.env`，
-    配置一律来自运行时快照（见 `snapshot()`）。导入命令有自己的文件解析
-    （`runtime_config_cli`），不复用这里。
+    配置一律来自运行时快照（`get_resolver().values()`）。导入命令有自己的文件
+    解析（`runtime_config_cli`），不复用这里。
     """
     try:
         return env_path().read_text(encoding="utf-8").splitlines()
@@ -158,30 +163,18 @@ def read_file_values() -> dict[str, str]:
     return values
 
 
-def snapshot() -> Mapping[str, str]:
-    """当前进程的运行时配置快照（来自数据库，已解密）。
-
-    局部 import：`runtime_settings` 依赖 db 层，而本模块在驱动配置/巡检的
-    import 链上，不能在模块加载期就把数据库拖进来。
-    """
-    from infra.runtime_settings.resolve import get_resolver
-
-    return get_resolver().values()
-
-
-def effective(key: str, values: Mapping[str, str] | None = None) -> tuple[str, str]:
+def effective(key: str, values: Mapping[str, str]) -> tuple[str, str]:
     """取生效值：进程环境变量 > 运行时快照 > 空。
 
-    `values` 显式给定时按它查（测试与导入命令）；`None` 表示用当前进程快照。
+    `values` 是调用方显式给的快照（页面、运行时、写路径各传自己那一份）；
     来源取值只有 `environment` / `database` / `default` —— `.env` 已不是运行时
     配置的来源，旧 `env_file` / `none` 两个词随之取消。
     """
     if key in os.environ:
         return os.environ[key], "environment"
-    source = snapshot() if values is None else values
     # 一次 `.get`：`in` + `[]` 之间若被并发删除就是 KeyError，而这是每次调用
     # 都走的读路径；值都是字符串，`None` 只可能是「没有这个键」。
-    value = source.get(key)
+    value = values.get(key)
     if value is not None:
         return value, "database"
     return "", "default"
@@ -191,7 +184,7 @@ def _env_keys() -> set[str]:
     return {key.upper() for key in os.environ if key.upper().startswith("LLM_")}
 
 
-def discover_provider_names(values: Mapping[str, str] | None = None) -> tuple[str, ...]:
+def discover_provider_names(values: Mapping[str, str]) -> tuple[str, ...]:
     """反推供应商名：凡是有 `LLM_*_BASE_URL` 的就认为存在。
 
     键集合 = 运行时快照的键 ∪ 进程环境变量里的 `LLM_*`。容器部署常把
@@ -201,8 +194,7 @@ def discover_provider_names(values: Mapping[str, str] | None = None) -> tuple[st
     只有具名供应商（`LLM_<NAME>_BASE_URL`）会被发现；default 旧形状不再列出，
     历史配置由迁移命令处理。
     """
-    source = snapshot() if values is None else values
-    file_keys = {key.upper() for key in source}
+    file_keys = {key.upper() for key in values}
     keys = file_keys | _env_keys()
 
     names: set[str] = set()
@@ -277,18 +269,15 @@ class ProviderConfig:
     models_env: str
 
 
-def provider_config(
-    name: str, values: Mapping[str, str] | None = None
-) -> ProviderConfig:
+def provider_config(name: str, values: Mapping[str, str]) -> ProviderConfig:
     """某个供应商的生效配置（env > 快照 > 默认）。"""
     name = normalize_provider_name(name)
-    source = snapshot() if values is None else values
     url_key, key_key, models_key = provider_keys(name)
-    base_url, _ = effective(url_key, source)
-    api_key, _ = effective(key_key, source)
-    models, _ = effective(models_key, source)
+    base_url, _ = effective(url_key, values)
+    api_key, _ = effective(key_key, values)
+    models, _ = effective(models_key, values)
     prefix = f"LLM_{name.upper()}"
-    timeout_raw, _ = effective(f"{prefix}_TIMEOUT_SEC", source)
+    timeout_raw, _ = effective(f"{prefix}_TIMEOUT_SEC", values)
     return ProviderConfig(
         name=name,
         base_url=base_url,
@@ -301,9 +290,7 @@ def provider_config(
     )
 
 
-def provider_settings(
-    name: str, values: Mapping[str, str] | None = None
-) -> LLMSettings:
+def provider_settings(name: str, values: Mapping[str, str]) -> LLMSettings:
     """某个供应商的 `LLMSettings`（运行时与配置页共用同一次解析）。
 
     延迟 import：`openai_compatible` 依赖本模块，模块级 import 会成环。
@@ -319,9 +306,7 @@ def provider_settings(
     )
 
 
-def credentials_of(
-    name: str, values: Mapping[str, str] | None = None
-) -> tuple[str, str]:
+def credentials_of(name: str, values: Mapping[str, str]) -> tuple[str, str]:
     """服务端内部取明文 (base_url, api_key)；不进任何出参。"""
     config = provider_config(name, values)
     return config.base_url, config.api_key
@@ -384,6 +369,7 @@ __all__ = [
     "LINE_RE",
     "MAX_CHAIN",
     "MAX_MODELS",
+    "MODEL_CHAIN_KEY",
     "normalize_model_chain",
     "encode_model_chain",
     "parse_model_chain",
@@ -403,7 +389,6 @@ __all__ = [
     "provider_settings",
     "read_file_values",
     "read_lines",
-    "snapshot",
 ]
 
 
