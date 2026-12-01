@@ -32,7 +32,7 @@ const secret = {
   configured: true,
   fingerprint: 'abcd1234',
   masked: 'sk-H***cdef',
-  source: 'env_file',
+  source: 'database',
   editable: true,
 };
 const whitelist = {
@@ -42,7 +42,7 @@ const whitelist = {
   secret: false,
   value: 'cos.example.com',
   configured: true,
-  source: 'env_file',
+  source: 'database',
   editable: true,
 };
 const missingRequired = {
@@ -52,7 +52,7 @@ const missingRequired = {
   secret: false,
   value: '',
   configured: false,
-  source: 'env_file',
+  source: 'database',
   editable: true,
   required: true,
 };
@@ -63,7 +63,7 @@ const toggle = {
   secret: false,
   value: 'false',
   configured: false,
-  source: 'env_file',
+  source: 'database',
   editable: true,
   inputType: 'boolean',
 };
@@ -90,6 +90,7 @@ describe('运维页 · 运行时配置', () => {
 
   it('非密钥项回填当前生效值，页面能看出现在配的是什么', async () => {
     renderSection();
+    expect(screen.getByText(/数据库 · 保存后约 1–2 秒全副本生效/)).toBeInTheDocument();
     const input = await screen.findByRole('textbox', { name: '成图 CDN 白名单' });
     // 输入框先以空值渲染，当前值在 effect 里回填；不能抢在 effect 前断言。
     await waitFor(() => expect(input).toHaveValue('cos.example.com'));

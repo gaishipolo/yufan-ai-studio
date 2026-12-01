@@ -6,7 +6,8 @@ import type { ConfigItemOut } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
 
 /**
- * 运行时配置：改 .env 里的白名单与供应商接入项，下一次请求即生效。
+ * 运行时配置：改数据库中的加密配置（白名单、供应商接入项与功能开关），
+ * 保存后本副本立即生效，其它副本约 1–2 秒内收敛。
  *
  * 输入框自己会说清楚状态，不靠旁边的说明文字：
  * - 非密钥项 value 就是当前生效值；
@@ -134,7 +135,7 @@ export default function RuntimeConfigSection() {
         <div>
           <h2 className="text-body font-medium text-ink">运行时配置</h2>
           <p className="mt-0.5 text-micro text-ink-mute">
-            {data?.envFile || '.env'} · 保存即生效，不用重启
+            数据库 · 保存后约 1–2 秒全副本生效
           </p>
         </div>
         <Button onClick={save} disabled={mutation.isPending || !hasDraft} aria-label="保存配置">
