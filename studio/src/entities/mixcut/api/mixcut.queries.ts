@@ -260,14 +260,20 @@ export function useMixcutReviewOrders() {
   });
 }
 
+function invalidateReviewData(client: ReturnType<typeof useQueryClient>) {
+  // 只刷新工单/审片数据。不要失效 render-video：通过后临时视频已删除，
+  // 重拉旧查询只会制造一次注定 404。
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'review-orders'] });
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'review-detail'] });
+}
+
 export function useReviewMixcutCut() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: MixcutReviewIn }) =>
       mixcutApi.reviewCut(id, body),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.all });
-    },
+    onSuccess: () => invalidateReviewData(client),
   });
 }
 
@@ -275,9 +281,7 @@ export function useApproveAllMixcutCuts() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (orderId: string) => mixcutApi.approveAll(orderId),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.all });
-    },
+    onSuccess: () => invalidateReviewData(client),
   });
 }
 
