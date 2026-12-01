@@ -55,6 +55,8 @@ Thumbs.db
 .workbuddy/
 # .qoder/better-harness-runs/：Better Harness 审查产物（含 canvas 与截图），本地留存
 /.qoder/better-harness-runs/
+# .qoderignore：Qoder 的本地索引忽略清单，属于个人偏好，不入库
+/.qoderignore
 # q-flow 生成的架构图（含 viewer 包，可从 docs/ARCHITECTURE.md 重建）：本地查看，不提交
 /docs/qgraphflow/
 # .tmp/：本地排查用的临时产物（接口快照、抽帧、pytest 输出）
