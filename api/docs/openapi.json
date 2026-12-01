@@ -13115,6 +13115,17 @@
             "title": "Title",
             "description": "展示标题（记录名）"
           },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "description": "归属用户 ID"
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "description": "归属用户显示名（按组织目录解析；查不到时为空串）",
+            "default": ""
+          },
           "status": {
             "type": "string",
             "title": "Status",
@@ -13256,6 +13267,7 @@
         "required": [
           "id",
           "title",
+          "ownerId",
           "status",
           "group",
           "createdAt"

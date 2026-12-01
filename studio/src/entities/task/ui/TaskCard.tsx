@@ -3,7 +3,9 @@ import { Play } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime, formatDuration } from '@/shared/lib/format';
 import { Chip } from '@/shared/ui';
+import { useSessionStore } from '@/shared/access/session';
 import { TASK_STATUS_LABEL, type VideoTask } from '../model/types';
+import { ownerLabel } from '../model/owner';
 import { TaskCardShell } from './TaskCardShell';
 
 export interface TaskCardProps {
@@ -41,6 +43,9 @@ export const TaskCard = memo(function TaskCard({
   queueHint,
   liveProgress,
 }: TaskCardProps) {
+  // 自己的任务不标归属：任务中心里大多数卡片都是自己的，重复名字只是噪声
+  const currentUserId = useSessionStore(state => state.subject.id);
+  const owner = ownerLabel(task.authorId, task.authorName, currentUserId);
   const inFlight = task.status === 'running' || task.status === 'queued';
   const erase = task.subtitleErase ?? null;
   const eraseRunning = erase?.status === 'queued' || erase?.status === 'running';
@@ -55,6 +60,7 @@ export const TaskCard = memo(function TaskCard({
       selected={selected}
       onToggleSelect={() => onToggleSelect(task.id)}
       onOpen={() => onOpen(task.id)}
+      ownerName={owner}
       overlay={
         <>
           <span

@@ -256,6 +256,9 @@ async def test_feed_image_source_groups_search_and_signed_urls(
     assert by_key["failed"]["errorMessage"] == "供应商超时"
 
     done = by_key["succeeded"]
+    # 任务中心要能看出「这是谁的生图」：表里只有 owner_id，出参要带显示名
+    assert done["image"]["ownerId"] == ADMIN
+    assert done["image"]["ownerName"] == "老大"
     assert done["image"]["size"] == "1024x1024"
     assert done["image"]["model"] == "生图模型"
     assert done["image"]["detailUrl"].startswith("/image?job=")

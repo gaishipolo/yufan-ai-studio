@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { ApiError } from '@/shared/api/types';
+import { GUEST_SUBJECT } from '@/shared/access/types';
+import { useSessionStore } from '@/shared/access/session';
 import { TaskPreviewModal } from './TaskPreviewModal';
 import type { VideoTask } from '@/entities/task/model/types';
 
@@ -23,6 +25,8 @@ vi.mock('@/shared/ui', async (load) => {
   return { ...actual, Modal: ({ children }: { children: ReactNode }) => <div>{children}</div> };
 });
 
+afterEach(() => useSessionStore.setState({ subject: GUEST_SUBJECT }));
+
 beforeEach(() => {
   localStorage.clear();
   mocks.task = {
@@ -33,6 +37,23 @@ beforeEach(() => {
     updatedAt: '2026-11-20T00:00:00Z',
     subtitleErase: { id: 'child-a', status: 'completed', progress: 100, outputUrl: '/erased.mp4' },
   };
+});
+
+describe('归属人', () => {
+  it('他人任务在任务 ID 下方显示归属用户，自己的不显示', () => {
+    mocks.task = { ...mocks.task, authorId: 'u_002', authorName: '林设计' };
+    const props = { taskId: 'parent-a', outputUrl: '/original.mp4', onClose: vi.fn() };
+    const view = render(<TaskPreviewModal {...props} />);
+    expect(screen.getByText('归属用户')).toBeInTheDocument();
+    expect(screen.getByText('林设计')).toBeInTheDocument();
+
+    view.unmount();
+    useSessionStore.setState({
+      subject: { id: 'u_002', name: '林设计', roles: [], permissions: [] },
+    });
+    render(<TaskPreviewModal {...props} />);
+    expect(screen.queryByText('归属用户')).not.toBeInTheDocument();
+  });
 });
 
 describe('去字幕播放器', () => {

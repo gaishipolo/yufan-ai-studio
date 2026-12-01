@@ -4974,6 +4974,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 |---|---|---|---|
 | `id` | `string` | 是 | 生图记录 ID |
 | `title` | `string` | 是 | 展示标题（记录名） |
+| `ownerId` | `string` | 是 | 归属用户 ID |
+| `ownerName` | `string` | 否 | 归属用户显示名（按组织目录解析；查不到时为空串） |
 | `status` | `string` | 是 | 原始状态：queued / running / succeeded / failed |
 | `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention"` | 是 | 统一筛选分组 |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |

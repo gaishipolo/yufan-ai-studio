@@ -587,6 +587,10 @@ export interface ImageFeedItem {
   id: string;
   /** 展示标题（记录名） */
   title: string;
+  /** 归属用户 ID */
+  ownerId: string;
+  /** 归属用户显示名（按组织目录解析；查不到时为空串） */
+  ownerName?: string;
   /** 原始状态：queued / running / succeeded / failed */
   status: string;
   /** 统一筛选分组 */

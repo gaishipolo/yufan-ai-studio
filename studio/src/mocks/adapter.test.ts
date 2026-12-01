@@ -150,6 +150,18 @@ describe('mock adapter · 任务中心三路聚合与批量操作', () => {
     expect(body.data?.stats.all).toBe(items.length);
   });
 
+  it('scope=mine 的生图也只返回本人记录，与视频同口径', async () => {
+    const mine = await call<TaskFeedResult>('get', '/tasks/feed', {
+      params: { source: 'image', scope: 'mine', pageSize: 100 },
+    });
+    expect(mine.body.data?.items.every((item) => item.image?.ownerId === 'u_001')).toBe(true);
+
+    const all = await call<TaskFeedResult>('get', '/tasks/feed', {
+      params: { source: 'image', scope: 'all', pageSize: 100 },
+    });
+    expect(all.body.data?.items.some((item) => item.image?.ownerId !== 'u_001')).toBe(true);
+  });
+
   it('PATCH 显式置收藏是幂等置位，不是切换', async () => {
     const list = await listTasks({ scope: 'all', pageSize: 1 });
     const id = list.body.data?.items[0].id as string;

@@ -1,8 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GUEST_SUBJECT, type Subject } from '@/shared/access/types';
+import { useSessionStore } from '@/shared/access/session';
 import { TaskCard } from './TaskCard';
 import type { VideoTask } from '../model/types';
+
+afterEach(() => useSessionStore.setState({ subject: GUEST_SUBJECT }));
 
 const task: VideoTask = {
   id: 'T20261105001',
@@ -85,6 +89,26 @@ describe('TaskCard', () => {
     expect(screen.getByText('生成中')).toBeInTheDocument();
     expect(screen.getByText('42%')).toBeInTheDocument();
     expect(screen.queryByText('11-05 03:32')).not.toBeInTheDocument();
+  });
+});
+
+describe('TaskCard · 归属人', () => {
+  const asUser = (id: string): Subject => ({ id, name: id, roles: [], permissions: [] });
+
+  it('他人的任务在标题下方显示归属人', () => {
+    useSessionStore.setState({ subject: asUser('u_002') });
+
+    setup();
+
+    expect(screen.getByText('归属 老大')).toBeInTheDocument();
+  });
+
+  it('自己的任务不重复显示归属人', () => {
+    useSessionStore.setState({ subject: asUser('u_001') });
+
+    setup();
+
+    expect(screen.queryByText(/^归属 /)).not.toBeInTheDocument();
   });
 });
 

@@ -6,6 +6,7 @@ import { toast } from '@/shared/lib/toast';
 import { downloadUrl } from '@/shared/lib/download';
 import { formatDateTime, formatDuration, generatedFileName } from '@/shared/lib/format';
 import { useCan } from '@/shared/access/use-access';
+import { useSessionStore } from '@/shared/access/session';
 import { useLibtvQueue } from '@/entities/libtv/api/libtv.queries';
 import {
   isLibtvModelId,
@@ -20,6 +21,7 @@ import {
   useToggleFavorite,
 } from '@/entities/task/api/task.queries';
 import { TASK_STATUS_LABEL, isTaskInFlight } from '@/entities/task/model/types';
+import { ownerLabel } from '@/entities/task/model/owner';
 import { PromptField } from './PromptField';
 
 export interface TaskPreviewModalProps {
@@ -57,6 +59,8 @@ export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModa
   const [confirmRetryId, setConfirmRetryId] = useState<string | null>(null);
   const [confirmEraseId, setConfirmEraseId] = useState<string | null>(null);
   const version = selection?.id === taskId ? selection.version : savedVersion(taskId);
+  const currentUserId = useSessionStore(state => state.subject.id);
+  const owner = ownerLabel(task?.authorId, task?.authorName, currentUserId);
   const erase = task?.subtitleErase ?? null;
   const erasedReady = erase?.status === 'completed' && Boolean(erase.outputUrl);
   const playingUrl = version === 'erased' && erasedReady ? erase?.outputUrl : outputUrl;
@@ -145,6 +149,13 @@ export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModa
             <dl className="grid grid-cols-[76px_minmax(0,1fr)] gap-x-2.5 gap-y-2 text-xs">
               <dt className="text-ink-mute">任务 ID</dt>
               <dd className="break-all text-ink">{task.id}</dd>
+
+              {owner ? (
+                <>
+                  <dt className="text-ink-mute">归属用户</dt>
+                  <dd className="break-all text-ink">{owner}</dd>
+                </>
+              ) : null}
 
               <dt className="text-ink-mute">状态</dt>
               <dd className="flex flex-wrap items-center gap-2">

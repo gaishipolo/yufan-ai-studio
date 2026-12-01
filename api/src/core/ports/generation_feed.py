@@ -52,6 +52,10 @@ class ImageFeedItem(CamelModel):
 
     id: str = Field(description="生图记录 ID")
     title: str = Field(description="展示标题（记录名）")
+    owner_id: str = Field(description="归属用户 ID")
+    owner_name: str = Field(
+        default="", description="归属用户显示名（按组织目录解析；查不到时为空串）"
+    )
     status: str = Field(description="原始状态：queued / running / succeeded / failed")
     group: FeedGroup = Field(description="统一筛选分组")
     created_at: UtcDateTime = Field(description="创建时间（UTC）")

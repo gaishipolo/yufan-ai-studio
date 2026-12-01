@@ -108,6 +108,7 @@ describe('任务中心页面', () => {
     outputUrl: '/static/cat.png',
     image: {
       id: 'img1', title: '一只猫', status: 'succeeded', group: 'completed',
+      ownerId: 'u_002', ownerName: '林设计',
       createdAt: task.createdAt, progress: 100, model: '生图模型', size: '1024x1024',
       count: 1, prompt: '一只猫', coverUrl: '/static/cat.png', outputUrl: '/static/cat.png',
       detailUrl: '/image?job=img1',
