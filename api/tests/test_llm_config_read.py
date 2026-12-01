@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import pytest
+
 from infra.llm.providers.source import (
     discover_provider_names,
     effective,
     provider_config,
 )
+from modules.llm_config.store import list_providers, read_model_chain
 
 
 def test_effective_priority(monkeypatch) -> None:
@@ -45,3 +48,28 @@ def test_provider_config_reads_values() -> None:
     )
     assert config.base_url == "https://db/v1"
     assert config.api_key == "sk"
+
+
+def test_页面读取走同一份快照(monkeypatch: pytest.MonkeyPatch) -> None:
+    """配置页与运行时读同一个 dict：不给 values 的地方会去摸进程状态。"""
+    monkeypatch.delenv("LLM_PRIMARY_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_PRIMARY_API_KEY", raising=False)
+    result = list_providers(
+        {
+            "LLM_PRIMARY_BASE_URL": "https://db/v1",
+            "LLM_PRIMARY_API_KEY": "sk-1234",
+            "LLM_PRIMARY_MODELS": '[{"id":"primary/a","upstream":"a"}]',
+        }
+    )
+    (provider,) = result.providers
+    assert provider.base_url == "https://db/v1"
+    assert provider.source == "database"
+    assert [model.id for model in provider.models] == ["primary/a"]
+
+
+def test_模型链也从快照读且环境变量优先(monkeypatch: pytest.MonkeyPatch) -> None:
+    snapshot = {"LLM_MODEL_CHAIN": '["primary/a"]'}
+    monkeypatch.delenv("LLM_MODEL_CHAIN", raising=False)
+    assert read_model_chain(snapshot) == ("primary/a",)
+    monkeypatch.setenv("LLM_MODEL_CHAIN", '["primary/b"]')
+    assert read_model_chain(snapshot) == ("primary/b",)
