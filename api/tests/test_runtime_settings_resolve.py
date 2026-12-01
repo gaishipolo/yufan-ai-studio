@@ -16,12 +16,19 @@ async def clean(monkeypatch: pytest.MonkeyPatch) -> None:
     from sqlalchemy import delete
 
     monkeypatch.setattr(get_settings(), "config_secret_key", "test-master-key")
-    async with get_session_factory()() as session:
-        await session.execute(delete(RuntimeSetting))
-        await session.commit()
+
+    async def wipe() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(delete(RuntimeSetting))
+            await session.commit()
+
+    await wipe()
     reset_resolver()
     yield
     reset_resolver()
+    # 收尾也要清：留下按「测试主密钥」加密的行，后面任何一次用真实（空的）
+    # 主密钥启动的应用都会在启动加载时炸掉——现场还看不出是这个用例留下的。
+    await wipe()
 
 
 async def test_env_beats_database_and_default(monkeypatch: pytest.MonkeyPatch) -> None:
