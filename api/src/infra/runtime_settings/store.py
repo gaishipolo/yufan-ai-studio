@@ -27,7 +27,7 @@ from core.config import get_settings
 from db.app_meta import read_entry, set_json
 from db.base import utcnow
 from db.runtime_settings import RuntimeSetting
-from infra.runtime_settings.crypto import decrypt_secret, encrypt_secret
+from infra.runtime_settings.crypto import SecretKeyMissing, decrypt_secret, encrypt_secret
 
 REVISION_KEY = "runtime.settings.revision"
 WRITE_RETRIES = 3
@@ -53,11 +53,28 @@ async def read_revision(session: AsyncSession) -> int:
     return int(entry.value or 0)
 
 
+def _decrypt_row(row: RuntimeSetting) -> str:
+    """解密一行；失败时点名是哪个键。
+
+    键名不是秘密，而「整份快照加载失败」的日志里只有一句畸形密文的报错时，运维
+    得靠猜是哪一行被手改过。密文与明文都不进这条消息。
+
+    缺主密钥是**整表**的条件（每一行都解不开），照原样抛 `SecretKeyMissing`：
+    调用方按它分流到「去配 `CONFIG_SECRET_KEY`」，套上键名只会误导。
+    """
+    try:
+        return decrypt_secret(row.key, row.value)
+    except SecretKeyMissing:
+        raise
+    except Exception as exc:
+        raise ValueError(f"{row.key} 解密失败：{exc}") from exc
+
+
 async def read_rows(session: AsyncSession) -> dict[str, StoredSetting]:
     rows = (await session.scalars(select(RuntimeSetting))).all()
     result: dict[str, StoredSetting] = {}
     for row in rows:
-        value = decrypt_secret(row.key, row.value) if row.is_secret else row.value
+        value = _decrypt_row(row) if row.is_secret else row.value
         result[row.key] = StoredSetting(
             key=row.key,
             value=value,

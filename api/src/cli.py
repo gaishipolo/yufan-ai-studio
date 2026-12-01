@@ -271,11 +271,12 @@ def _cmd_config_import_env(args: argparse.Namespace) -> None:
     发布闸门：运行时改读数据库之后，`.env` 里的 `LLM_<NAME>_*` 与
     `LLM_MODEL_CHAIN` 没有任何其它入口，不导入就是「页面零供应商」。
     导入范围、跳过规则与校验都在 `runtime_config_cli`；这里只负责把失败
-    翻译成一句能照着做的话（缺主密钥、值不合法、库不可用）。
+    翻译成一句能照着做的话（缺主密钥、值不合法、库不可用、CAS 冲突）。
     """
     from core.config import ENV_FILE
     from infra.runtime_settings.crypto import SecretKeyMissing
     from infra.runtime_settings.resolve import ConfigUnavailable
+    from infra.runtime_settings.store import RuntimeConflict
     from runtime_config_cli import import_env
 
     try:
@@ -284,6 +285,15 @@ def _cmd_config_import_env(args: argparse.Namespace) -> None:
         print(
             f"导入失败：{exc}。先用 `app config gen-key` 生成主密钥，"
             "注入所有副本的 CONFIG_SECRET_KEY 后再导入",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
+    except RuntimeConflict as exc:
+        # 连续 CAS 冲突（别的副本正在写配置）：没有任何一行落库，重跑一次就行。
+        # 不翻译的话这里会是一条 traceback，而发布脚本只看得懂退出码。
+        print(
+            f"导入失败：{exc}。没有写入任何配置，稍后重跑一次即可"
+            "（发布窗口内请先停掉页面上的配置修改）",
             file=sys.stderr,
         )
         raise SystemExit(1) from exc

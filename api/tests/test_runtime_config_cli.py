@@ -196,6 +196,71 @@ def test_collect_import_keys_keeps_only_the_scope() -> None:
     }
 
 
+async def test_blank_values_count_as_absent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`KEY=` / `KEY=   ` 等于「这次没配」，不能当成一个空值去写库。
+
+    `.env.example` 的样板就是「键在、值留空」。空值照原样走校验与写库会出三种事故：
+    空的白名单按必填挡住整次导入、空密钥在 `--overwrite` 下把已有密文清成空串、
+    空的可选项凭空造一行（页面从此显示已配置且默认值失效）。
+    """
+    _env_file(
+        monkeypatch,
+        tmp_path,
+        "IMAGE_ASSET_ALLOWED_HOSTS=\n"
+        "LIBRARY_INGEST_ALLOWED_HOSTS=   \n"
+        "LIBTV_FREE_QUEUE_ENABLED=\n"
+        "GRSAI_API_KEY=sk-old\n",
+    )
+
+    report = await import_env(dry_run=False, overwrite=False)
+
+    # 空值不进范围，也不挡必填校验
+    assert report.keys == ("GRSAI_API_KEY",)
+    assert report.to_write == ("GRSAI_API_KEY",)
+    rows = await _rows()
+    assert set(rows) == {"GRSAI_API_KEY"}
+    assert rows["GRSAI_API_KEY"].value == "sk-old"
+
+
+async def test_blank_secret_does_not_clear_an_existing_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """空密钥 + `--overwrite` 必须保留原密文：清空 key 是页面上的动作，不是导入的副作用。"""
+    async with get_session_factory()() as session:
+        await store.write(
+            session, {"GRSAI_API_KEY": "sk-keep"}, secret_keys={"GRSAI_API_KEY"}, actor="t"
+        )
+    async with get_session_factory()() as session:
+        before = await session.get(RuntimeSetting, "GRSAI_API_KEY")
+    assert before is not None
+    ciphertext = before.value
+
+    _env_file(monkeypatch, tmp_path, "GRSAI_API_KEY=\n")
+
+    report = await import_env(dry_run=False, overwrite=True)
+
+    assert report.keys == ()
+    async with get_session_factory()() as session:
+        after = await session.get(RuntimeSetting, "GRSAI_API_KEY")
+    assert after is not None and after.value == ciphertext
+    assert (await _rows())["GRSAI_API_KEY"].value == "sk-keep"
+
+
+def test_all_blank_env_file_fails_the_release_gate(tmp_path: Path) -> None:
+    """整份 `.env` 都是空值 → 与「文件不存在」同样处理：非 0 退出。"""
+    env_file = tmp_path / "prod.env"
+    env_file.write_text(
+        "IMAGE_ASSET_ALLOWED_HOSTS=\nGRSAI_API_KEY=   \n", encoding="utf-8"
+    )
+
+    result = _run("config", "import-env", extra_env={"SETTINGS_ENV_FILE": str(env_file)})
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "没有可导入的键" in result.stderr
+
+
 async def test_existing_keys_need_overwrite(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

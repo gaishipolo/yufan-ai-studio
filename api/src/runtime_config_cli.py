@@ -21,6 +21,11 @@ MODELS/TIMEOUT_SEC`、`LLM_MODEL_CHAIN` 和运维页那几个字段都只从数�
 ## 语义
 
 - **环境变量优先**：由进程环境提供的键跳过并报告 —— 写进库也不会被读到；
+- **空值等于没写**：`KEY=` / `KEY=   ` 这类行在导入前就被剔除。不剔除的话三种
+  事故都会发生：空的白名单按「必填项不能为空」挡住整次导入；空密钥在
+  `--overwrite` 下把库里已有的密文清成空串；空的可选项凭空造一行空值，
+  页面从此显示「已配置」而运行时读到的是空串（默认值也不再生效）。
+  真要把某项清掉，请到页面操作（可选非密钥置空 = 删除行），不要靠导入；
 - **默认不覆盖**：库里已有的键保留，`overwrite=True` 才改写；
 - **dry-run 不写库**：只报告范围、将要写入的键与其中哪些是密钥；
 - **密钥**：运维页 `secret=True` 的字段与 `LLM_*_API_KEY`，以 `secret_keys` 交给
@@ -93,7 +98,7 @@ _T = TypeVar("_T")
 class ImportReport:
     """一次导入的结果。键名不是秘密，值一律不出现。"""
 
-    #: 命中导入范围的全部键（含跳过与已存在的）
+    #: 命中导入范围的全部非空键（含跳过与已存在的）
     keys: tuple[str, ...]
     #: 本次会写入（或 dry-run 下「将要写入」）的键
     to_write: tuple[str, ...]
@@ -272,6 +277,23 @@ def _secret_keys(keys: Mapping[str, str]) -> set[str]:
     return secret
 
 
+def _non_blank(values: Mapping[str, str]) -> dict[str, str]:
+    """去掉 `KEY=` / `KEY=   ` 这类空值行。
+
+    `.env.example` 里大量样板就是「键在、值留空」，而导入的语义是「把配好的值
+    搬进库」。空值先剔除再走校验与写库，三件事才都成立：
+
+    - 空的白名单不按「必填项不能为空」挡住整次导入（它本来就没配）；
+    - 空的密钥在 `--overwrite` 下**不会**把库里已有的密文覆盖成空串（那是清空
+      key，不是「这次没配」）；
+    - 空的可选项不会凭空造出一行空值（有行 = 已配置，默认值不再生效）。
+
+    供应商发现也基于过滤后的视图：`LLM_<NAME>_BASE_URL` 是空的就等于没这个供应商，
+    它的其余键不该单独进库。
+    """
+    return {key: value for key, value in values.items() if value.strip()}
+
+
 def collect_import_keys(values: Mapping[str, str]) -> dict[str, str]:
     """从一份 `.env` 视图里挑出**导入范围**内的键（不改写值）。"""
     wanted = {field.key for field in FIELDS} | _llm_keys(values)
@@ -286,7 +308,7 @@ async def _stored_keys() -> set[str]:
 
 async def import_env(*, dry_run: bool, overwrite: bool) -> ImportReport:
     """把 `.env` 里的运行时配置搬进数据库（幂等；重复跑不会重复加分项）。"""
-    values = _read_env_file(Path(ENV_FILE))
+    values = _non_blank(_read_env_file(Path(ENV_FILE)))
     wanted = collect_import_keys(values)
     # 环境变量提供的键**先剔除再校验**：它们不会被写进库，`.env` 里那份是等着
     # 清理的残留，拿它去校验等于让一行过期的旧配置挡住整次发布。
@@ -337,7 +359,11 @@ def _write_private(path: Path, text: str) -> None:
     """
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
-        os.write(fd, text.encode("utf-8"))
+        # `os.write` 允许短写（部分平台/管道上很常见），一次就当成写完会静默
+        # 截断一份备份文件 —— 回滚时才发现少了半把 key。
+        data = memoryview(text.encode("utf-8"))
+        while data:
+            data = data[os.write(fd, data) :]
     finally:
         os.close(fd)
 
@@ -367,7 +393,13 @@ async def export_env(path: str, *, include_secrets: bool, force: bool = False) -
         if row.is_secret and not include_secrets:
             lines.append(f"# {row.key}=<masked>")
             continue
-        value = decrypt_secret(row.key, row.value) if row.is_secret else row.value
+        value = row.value
+        if row.is_secret:
+            try:
+                value = decrypt_secret(row.key, row.value)
+            except ValueError as exc:
+                # 与 store.read_rows 同一口径：坏在哪个键要说出来（键名不是秘密）
+                raise ValueError(f"{row.key} 解密失败：{exc}") from exc
         lines.append(f"{row.key}={value}")
     text = "\n".join(lines) + "\n"
     if include_secrets:
