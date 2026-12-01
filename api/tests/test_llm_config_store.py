@@ -614,6 +614,21 @@ async def test_改名到已存在的供应商名会拒绝() -> None:
     assert values["LLM_B_BASE_URL"] == "https://b.example/v1"
 
 
+async def test_改名只由环境变量提供的供应商报环境变量错误(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """env-only 供应商页面里看得见，改名必须说「环境变量」，不能说「不存在」。"""
+    monkeypatch.setenv("LLM_PRIMARY_BASE_URL", "https://env.example/v1")
+    assert [provider.name for provider in listed().providers] == ["primary"]
+
+    async with get_session_factory()() as session:
+        with pytest.raises(ValueError, match="环境变量") as excinfo:
+            await rename_provider(session, "primary", "primary2", actor=ACTOR)
+
+    assert "不存在" not in str(excinfo.value)
+    assert "LLM_PRIMARY_BASE_URL" in str(excinfo.value)
+
+
 # --------------------------------------------------------------------------- #
 # 旧 default 迁移（读 .env 文件 → 写库）
 # --------------------------------------------------------------------------- #

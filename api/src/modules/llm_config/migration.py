@@ -158,11 +158,14 @@ async def rename_provider(
     # 按**精确键名**取，不能用 `LLM_<OLD>_` 前缀：`alpha` 与 `alpha_two`
     # 共享前缀，前缀匹配会把兄弟供应商整组搬走（含密钥）。
     old_keys = set(all_keys_of(old_name))
-    if not any(key in values for key in old_keys):
-        raise ValueError(f"供应商 {old_name} 不存在")
+    # 先判环境变量：只在进程环境里注入的供应商不在快照里，先查存在性会把它
+    # 误报成「不存在」，用户照着去页面上找会发现它明明在（`discover_provider_names`
+    # 也把 env 键算作供应商）。
     overridden = [key for key in old_keys if key in os.environ]
     if overridden:
         raise ValueError("这些项由进程环境变量提供，不能改名：" + "、".join(sorted(overridden)))
+    if not any(key in values for key in old_keys):
+        raise ValueError(f"供应商 {old_name} 不存在")
     conflicts = [
         key for key in all_keys_of(new_name) if key in values or key in os.environ
     ]

@@ -22,7 +22,9 @@ def cmd_migrate_default(args: argparse.Namespace) -> None:
             except ValueError as exc:
                 raise SystemExit(f"迁移失败：{exc}") from exc
             except ConfigUnavailable as exc:
-                raise SystemExit(f"迁移失败：运行时配置不可用（{exc}），请检查数据库与 CONFIG_SECRET_KEY") from exc
+                raise SystemExit(
+                    f"迁移失败：运行时配置不可用（{exc}），请检查数据库与 CONFIG_SECRET_KEY"
+                ) from exc
 
             entry = await get_json(session, RANDOM_REWRITE_META_KEY)
             updated = ""
