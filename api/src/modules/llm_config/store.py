@@ -19,7 +19,8 @@ LLM_<NAME>_MODELS=[{"id":"<name>/flash","upstream":"..."}]
 `.env.example` 对齐、运维页字段发现全按「一个键一个值」工作。
 
 读取逻辑在 `infra/llm/providers/source.py`：页面与运行时必须读同一份解析，
-否则就是又一次断链。本文件只负责**写**与页面侧校验。
+否则就是又一次断链。读取用运行时快照（数据库，env 优先），本文件只负责**写**
+（目前仍写 `.env`）与页面侧校验。
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from infra.atomic_file import atomic_write_text
@@ -96,7 +97,7 @@ class ProviderOut:
     api_key_masked: str
     api_key_fingerprint: str
     models: tuple[ModelMapping, ...]
-    source: str  # environment / env_file / default
+    source: str  # environment / database / default
     #: 该供应商自己的配置错误（目前只有模型列表解析）。页面展示它，
     #: 但其它供应商照常返回——一个坏键不能把整个配置页变成 500。
     config_error: str = ""
@@ -141,22 +142,31 @@ def _normalize_models(
     return tuple(result)
 
 
-def credentials_of(name: str) -> tuple[str, str]:
+def credentials_of(
+    name: str, values: Mapping[str, str] | None = None
+) -> tuple[str, str]:
     """取某个供应商的 (base_url, api_key) 明文，仅供服务端内部调用。
 
-    明文不进任何出参 —— 页面拿到的只有掩码与指纹。
+    明文不进任何出参 —— 页面拿到的只有掩码与指纹。`values` 语义同
+    `provider_source.credentials_of`：`None` = 当前运行时快照。
     """
-    return provider_source.credentials_of(normalize_name(name))
+    return provider_source.credentials_of(normalize_name(name), values)
 
 
-def list_providers() -> ProviderListOut:
-    values = read_file_values()
+def list_providers(values: Mapping[str, str] | None = None) -> ProviderListOut:
+    """列出所有供应商的生效配置（env > 快照 > 默认）。
+
+    `values` 是运行时配置快照；`None` 表示当前进程快照。写成显式参数是为了
+    让「读页面的值」与「读运行时的值」在测试里能用同一个 dict 钉死，而不是
+    各自去摸进程状态。
+    """
+    source = provider_source.snapshot() if values is None else values
     providers: list[ProviderOut] = []
-    for name in discover_provider_names(values):
-        url_key, key_key, models_key = provider_keys(name, values)
-        base_url, source = effective(url_key, values)
-        api_key, _ = effective(key_key, values)
-        models_raw, _ = effective(models_key, values)
+    for name in discover_provider_names(source):
+        url_key, key_key, models_key = provider_keys(name)
+        base_url, origin = effective(url_key, source)
+        api_key, _ = effective(key_key, source)
+        models_raw, _ = effective(models_key, source)
         try:
             models = parse_models(models_raw, name)
             config_error = ""
@@ -173,23 +183,28 @@ def list_providers() -> ProviderListOut:
                 api_key_masked=mask_secret(api_key),
                 api_key_fingerprint=secret_fingerprint(api_key) if api_key else "",
                 models=models,
-                source=source,
+                source=origin,
                 config_error=config_error,
             )
         )
     return ProviderListOut(tuple(providers))
 
 
-def read_model_chain() -> tuple[str, ...]:
+def read_model_chain(values: Mapping[str, str] | None = None) -> tuple[str, ...]:
     """读取全局默认模型/降级链；坏 JSON 抛 `ValueError`。"""
-    raw, _ = effective(MODEL_CHAIN_KEY)
+    raw, _ = effective(MODEL_CHAIN_KEY, values)
     return parse_model_chain(raw)
 
 
 def _safe_read_chain() -> tuple[str, ...]:
-    """写供应商时剪链用：链坏了不该阻断本次供应商保存。"""
+    """写供应商时剪链用：链坏了不该阻断本次供应商保存。
+
+    写入路径仍落在 `.env`（Task 7 才切数据库），所以这里显式读文件值，
+    不能跟着 `read_model_chain()` 的默认快照走 —— 否则剪的是库里的链、
+    写的是文件里的链，两边越来越不一致。
+    """
     try:
-        return read_model_chain()
+        return read_model_chain(read_file_values())
     except ValueError:
         return ()
 
@@ -355,7 +370,7 @@ def save_model_chain(models: Sequence[str]) -> tuple[str, ...]:
     with env_write_lock():
         current = {
             model.id
-            for provider in list_providers().providers
+            for provider in list_providers(read_file_values()).providers
             for model in provider.models
         }
         unknown = [model_id for model_id in chain if model_id not in current]

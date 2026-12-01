@@ -78,7 +78,8 @@ def _renamed_models(
 def _renamed_chain(
     old_name: str, new_name: str, mapping: dict[str, str]
 ) -> tuple[str, ...]:
-    chain = read_model_chain()
+    # 读写都在 `.env` 上：本任务还没切数据库写入，链要以文件为准。
+    chain = read_model_chain(read_file_values())
     old_prefix = f"{old_name}/"
     new_prefix = f"{new_name}/"
     renamed: list[str] = []
@@ -161,7 +162,7 @@ def rename_provider(old_name: str, new_name: str) -> RenameResult:
     if conflicts:
         raise ValueError("目标供应商名已存在：" + new_name)
 
-    config = provider_config(old_name)
+    config = provider_config(old_name, values)
     new_models, mapping = _renamed_models(
         old_name, new_name, parse_models(config.models, old_name)
     )
