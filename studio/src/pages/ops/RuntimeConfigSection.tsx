@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { driverApi } from '@/entities/model/api/driver.api';
+import { modelKeys } from '@/entities/model/api/model.queries';
 import { Button, FormField, Notice, Panel, Switch, TextInput } from '@/shared/ui';
 import type { ConfigItemOut } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
@@ -91,14 +92,16 @@ function ConfigRow({
 function SwitchRow({
   item,
   checked,
-  onChange,
+  disabled,
+  onToggle,
 }: {
   item: ConfigItemOut;
   checked: boolean;
-  onChange: (key: string, value: string) => void;
+  disabled: boolean;
+  onToggle: (key: string, value: string) => void;
 }) {
   const id = `config-${item.key.toLowerCase().replace(/_/g, '-')}`;
-  const editable = item.editable !== false;
+  const editable = item.editable !== false && !disabled;
   const fromEnv = item.source === 'environment';
 
   return (
@@ -123,10 +126,12 @@ function SwitchRow({
           id={id}
           checked={checked}
           disabled={!editable}
-          onChange={(next) => onChange(item.key, next ? 'true' : 'false')}
+          onChange={(next) => onToggle(item.key, next ? 'true' : 'false')}
           ariaLabel={item.label}
         />
-        <span className="text-meta text-ink-soft">{checked ? '开启' : '关闭'}</span>
+        <span className="text-meta text-ink-soft">
+          {disabled ? '保存中…' : checked ? '开启' : '关闭'}
+        </span>
       </div>
     </div>
   );
@@ -143,11 +148,20 @@ export default function RuntimeConfigSection() {
 
   useEffect(() => {
     // 非密钥项回填当前值；密钥项留空，掩码在 placeholder 里。
-    const fresh: Record<string, string> = {};
-    for (const item of data?.items ?? []) {
-      fresh[item.key] = item.secret ? '' : (item.value ?? '');
-    }
-    setDrafts(fresh);
+    // 开关自动保存后同样会触发 refetch——此时保留用户还没保存的文本框草稿，
+    // 否则切一次开关就把正在编辑的白名单/网关冲掉。
+    setDrafts((prev) => {
+      const fresh: Record<string, string> = {};
+      for (const item of data?.items ?? []) {
+        const server = item.secret ? '' : (item.value ?? '');
+        const keepDraft =
+          item.inputType !== 'boolean' &&
+          prev[item.key] !== undefined &&
+          prev[item.key] !== server;
+        fresh[item.key] = keepDraft ? prev[item.key] : server;
+      }
+      return fresh;
+    });
     setSaved(null);
   }, [data]);
 
@@ -155,6 +169,10 @@ export default function RuntimeConfigSection() {
     mutationFn: driverApi.updateConfig,
     onSuccess: (result) => {
       setSaved(result.updated ?? []);
+      if (result.updated?.includes('LIBTV_FREE_QUEUE_ENABLED')) {
+        // 免费队列开关会改变 LibTV 模型的 billingMode 选项；让生成页下次读新目录
+        void queryClient.invalidateQueries({ queryKey: modelKeys.all });
+      }
       void queryClient.invalidateQueries({ queryKey: ['ops', 'runtime-config'] });
     },
   });
@@ -162,9 +180,11 @@ export default function RuntimeConfigSection() {
   const items = data?.items ?? [];
   const groups = data?.groups ?? ['白名单', VENDOR_GROUP];
   const editableItems = items.filter((item) => item.editable !== false);
+  // 开关是即时动作：切换就保存，不参与「保存配置」这一批
+  const batchItems = editableItems.filter((item) => item.inputType !== 'boolean');
   // 密钥的「原值」视为空：掩码在 placeholder 里，不是输入框的值，输入才算改
   const baseline = (item: ConfigItemOut) => (item.secret ? '' : (item.value ?? ''));
-  const hasDraft = editableItems.some(
+  const hasDraft = batchItems.some(
     (item) => (drafts[item.key] ?? '') !== baseline(item),
   );
 
@@ -173,10 +193,23 @@ export default function RuntimeConfigSection() {
     setSaved(null);
   }
 
+  function toggle(key: string, value: string) {
+    const previous = drafts[key];
+    setDrafts((prev) => ({ ...prev, [key]: value }));
+    setSaved(null);
+    mutation.mutate(
+      { values: { [key]: value } },
+      {
+        onError: () =>
+          setDrafts((prev) => ({ ...prev, [key]: previous ?? '' })),
+      },
+    );
+  }
+
   function save() {
     setSaved(null);
     const values: Record<string, string> = {};
-    for (const item of editableItems) {
+    for (const item of batchItems) {
       const draft = drafts[item.key] ?? '';
       if (draft !== baseline(item)) values[item.key] = draft;
     }
@@ -283,7 +316,8 @@ export default function RuntimeConfigSection() {
                           key={item.key}
                           item={item}
                           checked={(drafts[item.key] ?? '') === 'true'}
-                          onChange={change}
+                          disabled={!item.editable || mutation.isPending}
+                          onToggle={toggle}
                         />
                       ))}
                     </div>

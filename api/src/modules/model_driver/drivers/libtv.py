@@ -180,39 +180,49 @@ def _param_schema(profile: LibTVModelProfile) -> dict[str, object]:
     }
 
 
-MODELS: tuple[ModelSpec, ...] = (
-    *(
+def build_models() -> tuple[ModelSpec, ...]:
+    """按**当前**运行时配置构建模型定义。
+
+    不能只在 import 时算一次：`free_queue_enabled` 来自运行时配置库，
+    import 发生在 resolver 加载之前，会把开关当成默认的关闭状态；启动后
+    由 `refresh_models()` 再重建一次，运维页改开关时也调用它。
+    """
+    return (
+        *(
+            ModelSpec(
+                id=profile.id,
+                label=profile.label,
+                provider="libtv",
+                capability=Capability.VIDEO,
+                description=profile.description,
+                param_schema=_param_schema(profile),
+                max_references=profile.max_references,
+                # LibTV 的混合输入通道吃图片、视频与音频：图片是身份 / 商品 / 场景，
+                # 视频是原片或动作参考，音频是音轨 / 口型。三类共用同一条 `mixedList`。
+                reference_kinds=("image", "video", "audio"),
+                # 替换链的模型：有原片 + 素材包的档案工作区，能按模板做替换。
+                replacement=True,
+                aliases=profile.aliases,
+            )
+            for profile in LIBTV_PROFILES
+        ),
         ModelSpec(
-            id=profile.id,
-            label=profile.label,
+            id=DESUBTITLE_MODEL,
+            label="LibTV · 智能去字幕",
             provider="libtv",
             capability=Capability.VIDEO,
-            description=profile.description,
-            param_schema=_param_schema(profile),
-            max_references=profile.max_references,
-            # LibTV 的混合输入通道吃图片、视频与音频：图片是身份 / 商品 / 场景，
-            # 视频是原片或动作参考，音频是音轨 / 口型。三类共用同一条 `mixedList`。
-            reference_kinds=("image", "video", "audio"),
-            # 替换链的模型：有原片 + 素材包的档案工作区，能按模板做替换。
-            replacement=True,
-            aliases=profile.aliases,
-        )
-        for profile in LIBTV_PROFILES
-    ),
-    ModelSpec(
-        id=DESUBTITLE_MODEL,
-        label="LibTV · 智能去字幕",
-        provider="libtv",
-        capability=Capability.VIDEO,
-        description="AI 一键去除视频里的字幕（仅中英文），输入是另一条任务的成片",
-        # 不给用户任何参数：源视频、宽高、时长都由父任务决定。
-        # 暴露出来只会让人以为可以随便传一个 URL 进来。
-        param_schema={},
-        # 不进货架：它只能由「任务卡 → 智能去字幕」调用（源视频必须是某条任务的成片），
-        # 出现在创建页下拉里必然缺参。
-        internal=True,
-    ),
-)
+            description="AI 一键去除视频里的字幕（仅中英文），输入是另一条任务的成片",
+            # 不给用户任何参数：源视频、宽高、时长都由父任务决定。
+            # 暴露出来只会让人以为可以随便传一个 URL 进来。
+            param_schema={},
+            # 不进货架：它只能由「任务卡 → 智能去字幕」调用（源视频必须是某条任务的成片），
+            # 出现在创建页下拉里必然缺参。
+            internal=True,
+        ),
+    )
+
+
+MODELS: tuple[ModelSpec, ...] = build_models()
 
 
 def _request_ready(path: Path) -> bool:
@@ -604,6 +614,12 @@ class LibTVProvider:
 
     async def cancel(self, external_id: str) -> None:
         raise NotImplementedFeature("当前适配器不自动取消上游任务，请到 LibTV 核对")
+
+    # 免费队列开关会改变 billingMode 选项：声明动态刷新钩子，由装配层在
+    # 启动与配置保存后调用，避免 import 时配置尚未加载。
+    def refresh_models(self) -> tuple[ModelSpec, ...]:
+        self.models = build_models()
+        return self.models
 
 
 Driver = LibTVProvider

@@ -17,6 +17,7 @@ from core.audit import record as audit
 from core.config import ENV_FILE, settings
 from core.context import CurrentUser
 from core.exceptions import BadRequest, InvalidState, NotFound, Unavailable
+from core.logging import get_logger
 from core.ports.model_generation import GenerationTicket, SubmitSpec
 from core.response import ApiResponse
 from infra.runtime_settings.crypto import SecretKeyMissing
@@ -25,6 +26,7 @@ from infra.runtime_settings.store import RuntimeConflict
 from modules.model_driver.registry import (
     driver_summaries,
     load_errors,
+    refresh_dynamic_models,
 )
 from modules.model_driver.registry import (
     refresh as refresh_registry,
@@ -46,6 +48,7 @@ from modules.model_driver.schema import (
 from modules.model_driver.service import ModelGenerationFacade
 
 router = APIRouter(prefix="/model-driver", tags=["模型驱动"])
+logger = get_logger(__name__)
 
 
 def get_facade() -> ModelGenerationFacade:
@@ -298,6 +301,10 @@ async def put_runtime_config(
         raise InvalidState(str(exc)) from exc
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
+    # 有些驱动的模型 schema 依赖运行时配置（如队列开关）：保存后立即让它们
+    # 重建并刷新路由，页面刷新模型列表即可看到变化，不需要重启。
+    if result.updated:
+        refresh_dynamic_models()
     # 审计只记键名，不记值 —— 白名单值可回显，密钥值写进去就收不回来
     await audit(
         "model_driver.config.update",

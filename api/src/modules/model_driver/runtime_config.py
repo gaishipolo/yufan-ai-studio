@@ -171,7 +171,7 @@ _FEATURE_FIELDS: tuple[tuple[str, str, str], ...] = (
     (
         "free_queue_enabled",
         "免费队列",
-        "关闭后只保留积分队列；改回 true 并重启后端恢复选项",
+        "关闭后只保留积分队列；修改后模型选项与提交校验立即生效",
     ),
 )
 _FEATURE_GROUP = "功能开关"

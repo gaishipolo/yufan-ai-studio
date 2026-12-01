@@ -142,18 +142,22 @@ describe('运维页 · 运行时配置', () => {
     await waitFor(() => expect(input).toHaveValue('cos.example.com'));
     expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled();
   });
-  it('布尔开关用 Switch 渲染，点击提交 true', async () => {
-  const user = userEvent.setup();
-  renderSection();
-  const checkbox = await screen.findByRole('checkbox', { name: /LibTV/ });
-  expect(checkbox).not.toBeChecked();
-  await user.click(checkbox);
-  await user.click(screen.getByRole('button', { name: '保存配置' }));
-  await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
-  expect(updateMock.mock.calls[0][0]).toEqual({
-    values: { LIBTV_FREE_QUEUE_ENABLED: 'true' },
+  it('布尔开关切换即保存，不依赖「保存配置」按钮', async () => {
+    const user = userEvent.setup();
+    renderSection();
+    const checkbox = await screen.findByRole('checkbox', { name: /LibTV/ });
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled();
+
+    await user.click(checkbox);
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls[0][0]).toEqual({
+      values: { LIBTV_FREE_QUEUE_ENABLED: 'true' },
+    });
+    // 开关不进入批量保存，按钮仍保持禁用
+    expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled();
   });
-});
 
   it('供应商按厂商分卡展示，字段标签去掉重复的厂商前缀', async () => {
     renderSection();
