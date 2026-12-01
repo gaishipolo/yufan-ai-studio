@@ -8,16 +8,20 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, Depends, Query
 from starlette.concurrency import run_in_threadpool
 
-from api.deps import rate_limit, require
+from api.deps import SessionDep, rate_limit, require
 from core.audit import record as audit
 from core.config import ENV_FILE, settings
 from core.context import CurrentUser
-from core.exceptions import BadRequest, NotFound
+from core.exceptions import BadRequest, InvalidState, NotFound, Unavailable
 from core.ports.model_generation import GenerationTicket, SubmitSpec
 from core.response import ApiResponse
+from infra.runtime_settings.crypto import SecretKeyMissing
+from infra.runtime_settings.resolve import ConfigUnavailable, get_resolver
+from infra.runtime_settings.store import RuntimeConflict
 from modules.model_driver.registry import (
     driver_summaries,
     load_errors,
@@ -219,12 +223,27 @@ async def refresh_drivers(
 
 
 @router.get("/config", summary="运行时配置清单（密钥脱敏）")
-async def get_runtime_config(actor: ConfigReadDep) -> ApiResponse[ConfigListOut]:
+async def get_runtime_config(
+    actor: ConfigReadDep, session: SessionDep
+) -> ApiResponse[ConfigListOut]:
     """列出运维页可编辑的配置项。
 
     密钥字段的 `value` 恒为空，只有 `configured` 与 8 位指纹；
-    `source=environment` 的项由进程环境变量注入，改文件不生效，页面只读。
+    `source=environment` 的项由进程环境变量注入，改库不生效，页面只读。
+
+    先拉一次 revision：别的副本刚保存的改动要在这里可见。从未加载成功过
+    （库不可用 / 缺主密钥）直接 503 —— 返回一份空快照会让所有密钥看起来
+    「没配」，症状要到第一个任务才出现。
     """
+    try:
+        await get_resolver().refresh()
+    except ConfigUnavailable as exc:
+        raise Unavailable(str(exc)) from exc
+    except (SecretKeyMissing, InvalidTag) as exc:
+        # 当前 resolver 会把加载异常统一包成 ConfigUnavailable；这条分支留着，
+        # 免得哪天 refresh 改成原样抛出时解密失败变成 500。
+        raise Unavailable("运行时配置无法解密，请检查 CONFIG_SECRET_KEY") from exc
+
     items = list_items()
     return ApiResponse.ok(
         ConfigListOut(
@@ -255,29 +274,38 @@ async def get_runtime_config(actor: ConfigReadDep) -> ApiResponse[ConfigListOut]
 @router.put("/config", summary="修改运行时配置，下一次请求即生效")
 async def put_runtime_config(
     payload: ConfigUpdateIn,
+    session: SessionDep,
     actor: ConfigWriteDep,
     _: None = Depends(
         rate_limit("model_driver.config.write", limit=settings.rate_limit_default_per_min)
     ),
 ) -> ApiResponse[ConfigUpdateOut]:
-    """写回服务实际读取的 `.env`，并清掉配置缓存使其立即生效。
+    """把改动写进 `runtime_settings`，保存的这个副本立刻生效。
 
-    `values` 里只提交要改的键；密钥空串表示「不改」（要清空请走改文件）。
-    只接受声明清单里的键，白名单值做 host 校验，避免把 `.env` 写成 SSRF 后门。
+    `values` 里只提交要改的键；密钥空串表示「不改」，可选非密钥空串表示
+    「删除该行、回落默认值」。只接受声明清单里的键，白名单值做 host 校验，
+    避免把出网白名单写成 SSRF 后门。
     """
     try:
-        result = await run_in_threadpool(apply_updates, dict(payload.values))
+        result = await apply_updates(session, dict(payload.values), actor.id)
+    except SecretKeyMissing as exc:
+        # 缺主密钥是「这次保存配不上」，不是服务端坏了：400 + 指名要配什么
+        raise BadRequest(str(exc)) from exc
+    except InvalidTag as exc:
+        raise BadRequest("密钥解密失败：CONFIG_SECRET_KEY 可能已变更") from exc
+    except RuntimeConflict as exc:
+        # CAS 连续冲突：库里的版本一直在动，让用户稍后重试而不是覆盖别人的写入
+        raise InvalidState(str(exc)) from exc
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
     # 审计只记键名，不记值 —— 白名单值可回显，密钥值写进去就收不回来
-    if result.updated:
-        await audit(
-            "model_driver.config.update",
-            actor_id=actor.id,
-            target_type="runtime_config",
-            target_id="env",
-            detail={"keys": list(result.updated), "skipped": list(result.skipped)},
-        )
+    await audit(
+        "model_driver.config.update",
+        actor_id=actor.id,
+        target_type="runtime_config",
+        target_id="database",
+        detail={"keys": list(result.updated), "skipped": list(result.skipped)},
+    )
     return ApiResponse.ok(
         ConfigUpdateOut(
             updated=list(result.updated),

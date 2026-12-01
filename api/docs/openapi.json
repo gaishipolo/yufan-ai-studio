@@ -6152,7 +6152,7 @@
           "模型驱动"
         ],
         "summary": "运行时配置清单（密钥脱敏）",
-        "description": "列出运维页可编辑的配置项。\n\n密钥字段的 `value` 恒为空，只有 `configured` 与 8 位指纹；\n`source=environment` 的项由进程环境变量注入，改文件不生效，页面只读。",
+        "description": "列出运维页可编辑的配置项。\n\n密钥字段的 `value` 恒为空，只有 `configured` 与 8 位指纹；\n`source=environment` 的项由进程环境变量注入，改库不生效，页面只读。\n\n先拉一次 revision：别的副本刚保存的改动要在这里可见。从未加载成功过\n（库不可用 / 缺主密钥）直接 503 —— 返回一份空快照会让所有密钥看起来\n「没配」，症状要到第一个任务才出现。",
         "operationId": "get_runtime_config_api_v1_model_driver_config_get",
         "responses": {
           "200": {
@@ -6177,7 +6177,7 @@
           "模型驱动"
         ],
         "summary": "修改运行时配置，下一次请求即生效",
-        "description": "写回服务实际读取的 `.env`，并清掉配置缓存使其立即生效。\n\n`values` 里只提交要改的键；密钥空串表示「不改」（要清空请走改文件）。\n只接受声明清单里的键，白名单值做 host 校验，避免把 `.env` 写成 SSRF 后门。",
+        "description": "把改动写进 `runtime_settings`，保存的这个副本立刻生效。\n\n`values` 里只提交要改的键；密钥空串表示「不改」，可选非密钥空串表示\n「删除该行、回落默认值」。只接受声明清单里的键，白名单值做 host 校验，\n避免把出网白名单写成 SSRF 后门。",
         "operationId": "put_runtime_config_api_v1_model_driver_config_put",
         "requestBody": {
           "content": {

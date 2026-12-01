@@ -41,18 +41,14 @@ def test_两个线程不会同时进入临界区() -> None:
         ["b-in", "b-out", "a-in", "a-out"],
     )
 
-def test_模型运维页写入也使用同一把锁(monkeypatch) -> None:
-    from contextlib import contextmanager
+def test_运维页配置写入不再碰_env文件() -> None:
+    """运维页改读写数据库后，`.env` 写锁不该再出现在它身上。
 
+    留这条断言是因为「退回去写文件」不会有任何用例变红：页面上一切正常，
+    只是改动又只对处理该请求的那个副本生效、密钥又回到明文躺在 `.env` 里。
+    """
     from modules.model_driver import runtime_config
 
-    calls: list[int] = []
-
-    @contextmanager
-    def spy():
-        calls.append(1)
-        yield
-
-    monkeypatch.setattr(runtime_config, "env_write_lock", spy)
-    runtime_config.apply_updates({})
-    assert calls == [1]
+    assert not hasattr(runtime_config, "env_write_lock")
+    assert not hasattr(runtime_config, "_ENV_PATH")
+    assert not hasattr(runtime_config, "atomic_write_text")
