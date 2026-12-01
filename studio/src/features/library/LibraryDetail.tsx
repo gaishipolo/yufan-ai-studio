@@ -65,6 +65,7 @@ export interface LibraryDetailProps {
   tags: LibraryTagStatOut[];
   viewer: LibraryViewer;
   canUpdate: boolean;
+  errorTitle?: string;
   onClose: () => void;
   onAction: (action: LibraryCardAction, asset: LibraryAssetOut) => void;
 }
@@ -94,7 +95,11 @@ export function LibraryDetail(props: LibraryDetailProps) {
     >
       {query.error ? (
         <div className="p-4.5">
-          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+          <ErrorState
+            error={query.error}
+            title={props.errorTitle}
+            onRetry={() => void query.refetch()}
+          />
         </div>
       ) : !asset ? (
         <div className="space-y-3 p-4.5">

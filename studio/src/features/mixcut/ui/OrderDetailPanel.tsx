@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { MixcutOrderOut } from '@/shared/api/schema';
-import { useCan } from '@/shared/access/use-access';
+import { useCan, useSubject } from '@/shared/access/use-access';
 import {
   useCancelMixcutOrder,
   useMixcutOrder,
@@ -35,6 +35,8 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
   const cancel = useCancelMixcutOrder();
   const retry = useRetryMixcutCut();
   const canReview = useCan('mixcut:review');
+  const canCreate = useCan('mixcut:order:create');
+  const subject = useSubject();
   const navigate = useNavigate();
   const [editing, setEditing] = useState<MixcutOrderOut | null>(null);
   const [confirming, setConfirming] = useState<'submit' | 'cancel' | null>(null);
@@ -58,6 +60,10 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
   const approved = cuts.filter((cut) => cut.status === 'approved').length;
   const failed = cuts.filter((cut) => cut.status === 'failed').length;
   const busy = submit.isPending || cancel.isPending;
+  const canReuse =
+    canCreate &&
+    subject?.id === data.ownerId &&
+    ['completed', 'discarded', 'failed'].includes(data.status);
 
   const runConfirm = () => {
     if (!confirming) return;
@@ -104,6 +110,11 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
                   去审片
                 </Button>
               )}
+            {canReuse && (
+              <Button onClick={() => navigate(`/mixcut/create?reuse=${data.id}`)}>
+                同款再下单
+              </Button>
+            )}
             {approved > 0 && (
               <Button onClick={() => navigate('/library')}>查看已入库成片</Button>
             )}
@@ -155,7 +166,22 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
               </div>
             )}
             {cut.status === 'approved' && cut.render?.libraryAssetId && (
-              <p className="text-meta text-ink-mute">已入库 · {cut.render.libraryAssetId}</p>
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-meta text-ink-mute">
+                  成片：{data.title}-第{cut.index + 1}条
+                </span>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    navigate(`/library?asset=${cut.render?.libraryAssetId}`)
+                  }
+                >
+                  查看成片
+                </Button>
+              </div>
+            )}
+            {cut.status === 'discarded' && cut.reviewReason && (
+              <p className="text-meta text-danger">驳回原因：{cut.reviewReason}</p>
             )}
             {cut.status === 'pending_review' && cut.render?.videoUrl && (
               <RenderVideo render={cut.render} />

@@ -289,6 +289,53 @@
         }
       }
     },
+    "/api/v1/mixcut/orders/{order_id}/reuse": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "同款再下单预填",
+        "operationId": "reuse_order_api_v1_mixcut_orders__order_id__reuse_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutOrderReuseOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/orders/{order_id}/review": {
       "get": {
         "tags": [
@@ -11609,6 +11656,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutOrderOut]"
       },
+      "ApiResponse_MixcutOrderReuseOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutOrderReuseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutOrderReuseOut]"
+      },
       "ApiResponse_MixcutOrderReviewOut_": {
         "properties": {
           "code": {
@@ -17612,6 +17686,28 @@
                 "type": "null"
               }
             ]
+          },
+          "reviewDecision": {
+            "type": "string",
+            "title": "Reviewdecision",
+            "default": ""
+          },
+          "reviewReason": {
+            "type": "string",
+            "title": "Reviewreason",
+            "default": ""
+          },
+          "reviewedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewedat"
           }
         },
         "type": "object",
@@ -18078,6 +18174,47 @@
         },
         "type": "object",
         "title": "MixcutOrderPatchIn"
+      },
+      "MixcutOrderReuseOut": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "reviewerId": {
+            "type": "string",
+            "title": "Reviewerid"
+          },
+          "config": {
+            "$ref": "#/components/schemas/MixcutFrameworkConfig"
+          },
+          "scopeAssetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopeassetids"
+          },
+          "droppedScopeAssetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Droppedscopeassetids"
+          },
+          "cutCount": {
+            "type": "integer",
+            "title": "Cutcount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "reviewerId",
+          "config",
+          "cutCount"
+        ],
+        "title": "MixcutOrderReuseOut"
       },
       "MixcutOrderReviewOut": {
         "properties": {

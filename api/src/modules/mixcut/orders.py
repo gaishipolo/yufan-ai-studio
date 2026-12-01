@@ -47,6 +47,7 @@ from modules.mixcut.errors import (
 from modules.mixcut.frameworks import MixcutFrameworkConfig, MixcutSegment
 from modules.mixcut.models import (
     MixcutAsset,
+    MixcutAssetProjection,
     MixcutAssetTag,
     MixcutCut,
     MixcutCutAsset,
@@ -59,6 +60,7 @@ from modules.mixcut.schema import (
     MixcutCutOut,
     MixcutEstimateOut,
     MixcutOrderOut,
+    MixcutOrderReuseOut,
     MixcutOrderReviewOut,
     MixcutPickOut,
     MixcutRenderOut,
@@ -488,6 +490,20 @@ class MixcutOrderService:
         latest_render: dict[str, MixcutRender] = {}
         for render in renders:
             latest_render[render.cut_id] = render
+        reviews = (
+            (
+                await self.session.scalars(
+                    select(MixcutReview)
+                    .where(MixcutReview.cut_id.in_(cut_ids))
+                    .order_by(MixcutReview.created_at, MixcutReview.id)
+                )
+            ).all()
+            if cut_ids
+            else []
+        )
+        latest_review: dict[str, MixcutReview] = {}
+        for review in reviews:
+            latest_review[review.cut_id] = review
         for cut in cuts:
             by_order.setdefault(cut.order_id, []).append(cut)
         return [
@@ -510,6 +526,15 @@ class MixcutOrderService:
                         status=cut.status,
                         picks=[MixcutPickOut.model_validate(pick) for pick in cut.picks],
                         render=self._render_out(latest_render.get(cut.id)),
+                        review_decision=latest_review[cut.id].decision
+                        if cut.id in latest_review
+                        else "",
+                        review_reason=latest_review[cut.id].reason
+                        if cut.id in latest_review
+                        else "",
+                        reviewed_at=latest_review[cut.id].created_at
+                        if cut.id in latest_review
+                        else None,
                     )
                     for cut in by_order.get(order.id, [])
                 ],
@@ -526,6 +551,74 @@ class MixcutOrderService:
             return []
         rows = await directory.reviewers(self.session, "mixcut:review")
         return [MixcutReviewerOut(id=row.id, name=row.name) for row in rows]
+
+    async def reuse(self, actor: CurrentUser, order_id: str) -> MixcutOrderReuseOut:
+        order = await self.session.get(MixcutOrder, order_id)
+        if order is None:
+            raise MixcutOrderNotFound()
+        if order.owner_id != actor.id:
+            raise MixcutOrderForbidden()
+        if order.status not in {
+            MixcutStatus.COMPLETED,
+            MixcutStatus.DISCARDED,
+            MixcutStatus.FAILED,
+        }:
+            raise MixcutOrderState(details={"reason": "只有已结束的工单可以再来一单"})
+
+        config = MixcutFrameworkConfig.model_validate(order.config)
+        scope_ids = [str(item) for item in (order.scope or {}).get("assetIds", [])]
+        kept: list[str] = []
+        dropped: list[str] = []
+        if scope_ids:
+            rows = (
+                await self.session.execute(
+                    select(
+                        MixcutAsset.library_asset_id,
+                        MixcutAssetProjection.valid,
+                    )
+                    .outerjoin(
+                        MixcutAssetProjection,
+                        MixcutAssetProjection.library_asset_id
+                        == MixcutAsset.library_asset_id,
+                    )
+                    .where(MixcutAsset.library_asset_id.in_(scope_ids))
+                )
+            ).all()
+            valid = {
+                str(asset_id): bool(is_valid)
+                for asset_id, is_valid in rows
+            }
+            readable = await self.lookup.readable_ids(
+                self.session,
+                actor,
+                [asset_id for asset_id, is_valid in valid.items() if is_valid],
+            )
+            for asset_id in scope_ids:
+                if valid.get(asset_id) and asset_id in readable:
+                    kept.append(asset_id)
+                else:
+                    dropped.append(asset_id)
+
+        reviewer_id = order.reviewer_id
+        directory = get_reviewer_directory()
+        reviewer_ids: set[str] = set()
+        if directory is not None:
+            reviewer_ids = {
+                row.id
+                for row in await directory.reviewers(self.session, "mixcut:review")
+            }
+        if reviewer_id not in reviewer_ids:
+            reviewer_id = actor.id
+
+        suffix = "-再来一单"
+        return MixcutOrderReuseOut(
+            title=f"{order.title[: 120 - len(suffix)]}{suffix}",
+            reviewer_id=reviewer_id,
+            config=config,
+            scope_asset_ids=kept,
+            dropped_scope_asset_ids=dropped,
+            cut_count=order.cut_count,
+        )
 
     async def review_detail(self, actor: CurrentUser, order_id: str) -> MixcutOrderReviewOut:
         order = await self.session.get(MixcutOrder, order_id)

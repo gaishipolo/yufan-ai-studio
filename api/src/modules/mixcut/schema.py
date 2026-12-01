@@ -150,6 +150,9 @@ class MixcutCutOut(CamelModel):
     status: str
     picks: list[MixcutPickOut] = Field(default_factory=list)
     render: MixcutRenderOut | None = None
+    review_decision: str = ""
+    review_reason: str = ""
+    reviewed_at: UtcDateTime | None = None
 
 
 class MixcutOrderOut(CamelModel):
@@ -168,6 +171,15 @@ class MixcutOrderOut(CamelModel):
     created_at: UtcDateTime
     submitted_at: UtcDateTime | None = None
     finished_at: UtcDateTime | None = None
+
+
+class MixcutOrderReuseOut(CamelModel):
+    title: str
+    reviewer_id: str
+    config: MixcutFrameworkConfig
+    scope_asset_ids: list[str] = Field(default_factory=list)
+    dropped_scope_asset_ids: list[str] = Field(default_factory=list)
+    cut_count: int
 
 
 class MixcutReviewIn(CamelModel):

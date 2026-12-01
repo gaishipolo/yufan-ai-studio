@@ -43,6 +43,7 @@ from modules.mixcut.schema import (
     MixcutOrderIn,
     MixcutOrderOut,
     MixcutOrderPatchIn,
+    MixcutOrderReuseOut,
     MixcutOrderReviewOut,
     MixcutRemovedOut,
     MixcutReviewBatchOut,
@@ -120,6 +121,15 @@ async def get_order(
     actor: MixcutOrderReadDep,
 ) -> ApiResponse[MixcutOrderOut]:
     return ApiResponse.ok(await service.get(actor, order_id))
+
+
+@router.get("/orders/{order_id}/reuse", summary="同款再下单预填")
+async def reuse_order(
+    order_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderCreateDep,
+) -> ApiResponse[MixcutOrderReuseOut]:
+    return ApiResponse.ok(await service.reuse(actor, order_id))
 
 
 @router.get("/orders/{order_id}/review", summary="审片数据")

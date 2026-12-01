@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **198** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **199** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -310,7 +310,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 33 | 见下方 `4.8` |
+| 混剪 | 34 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1640,7 +1640,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（33 个）
+### 4.8 混剪（34 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1667,6 +1667,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `GET` | `/api/v1/mixcut/orders/{order_id}` | 混剪工单详情 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/orders/{order_id}` | 编辑草稿 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/cancel` | 取消工单 | 🔒 |
+| `GET` | `/api/v1/mixcut/orders/{order_id}/reuse` | 同款再下单预填 | 🔒 |
 | `GET` | `/api/v1/mixcut/orders/{order_id}/review` | 审片数据 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/review/approve-all` | 批量通过 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/submit` | 提交工单开始渲染 | 🔒 |
@@ -2213,6 +2214,25 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/mixcut/orders/{order_id}/reuse`
+
+**同款再下单预填**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutOrderReuseOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `droppedScopeAssetIds` | `string[]` | 否 |  |
+| `cutCount` | `number` | 是 |  |
 
 #### `GET /api/v1/mixcut/orders/{order_id}/review`
 
@@ -6340,6 +6360,9 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `status` | `string` | 是 |  |
 | `picks` | `MixcutPickOut[]` | 否 |  |
 | `render` | `MixcutRenderOut \| null` | 否 |  |
+| `reviewDecision` | `string` | 否 |  |
+| `reviewReason` | `string` | 否 |  |
+| `reviewedAt` | `string \| null` | 否 |  |
 
 ### `MixcutEstimateIn`
 
@@ -6441,6 +6464,17 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `cutCount` | `number \| null` | 否 |  |
 | `scopeAssetIds` | `string[] \| null` | 否 |  |
 | `reviewerId` | `string \| null` | 否 |  |
+
+### `MixcutOrderReuseOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `droppedScopeAssetIds` | `string[]` | 否 |  |
+| `cutCount` | `number` | 是 |  |
 
 ### `MixcutOrderReviewOut`
 

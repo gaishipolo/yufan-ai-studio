@@ -16,6 +16,7 @@ import type {
   MixcutOrderIn,
   MixcutOrderOut,
   MixcutOrderPatchIn,
+  MixcutOrderReuseOut,
   MixcutOrderReviewOut,
   MixcutRemovedOut,
   MixcutReviewBatchOut,
@@ -76,6 +77,8 @@ export const mixcutApi = {
     api.post<MixcutEstimateOut>('/mixcut/orders/estimate', body),
   createOrder: (body: MixcutOrderIn) => api.post<MixcutOrderOut>('/mixcut/orders', body),
   getOrder: (id: string) => api.get<MixcutOrderOut>(`/mixcut/orders/${id}`),
+  reuseOrder: (id: string) =>
+    api.get<MixcutOrderReuseOut>(`/mixcut/orders/${id}/reuse`),
   receiveOrderReview: (id: string) =>
     api.get<MixcutOrderReviewOut>(`/mixcut/orders/${id}/review`),
   listOrders: (params: MixcutOrderListParams) =>

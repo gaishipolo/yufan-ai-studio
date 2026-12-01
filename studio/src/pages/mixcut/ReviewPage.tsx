@@ -51,9 +51,11 @@ export default function MixcutReviewPage() {
           order ? (
             <div className="flex flex-wrap gap-1.5">
               <Button onClick={() => select(null)}>返回列表</Button>
-              <Button variant="primary" onClick={() => setConfirmApproveAll(true)}>
-                一键全部通过
-              </Button>
+              {(detail.data?.pendingCount ?? 0) > 0 && (
+                <Button variant="primary" onClick={() => setConfirmApproveAll(true)}>
+                  一键全部通过
+                </Button>
+              )}
             </div>
           ) : null
         }

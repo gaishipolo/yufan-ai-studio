@@ -1152,6 +1152,9 @@ export interface MixcutCutOut {
   status: string;
   picks?: MixcutPickOut[];
   render?: MixcutRenderOut | null;
+  reviewDecision?: string;
+  reviewReason?: string;
+  reviewedAt?: string | null;
 }
 
 /** MixcutEstimateIn */
@@ -1243,6 +1246,16 @@ export interface MixcutOrderPatchIn {
   cutCount?: number | null;
   scopeAssetIds?: string[] | null;
   reviewerId?: string | null;
+}
+
+/** MixcutOrderReuseOut */
+export interface MixcutOrderReuseOut {
+  title: string;
+  reviewerId: string;
+  config: MixcutFrameworkConfig;
+  scopeAssetIds?: string[];
+  droppedScopeAssetIds?: string[];
+  cutCount: number;
 }
 
 /** MixcutOrderReviewOut */
@@ -3026,6 +3039,8 @@ export interface EndpointData {
   "PATCH /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
   /** 取消工单 */
   "POST /api/v1/mixcut/orders/{order_id}/cancel": MixcutOrderOut;
+  /** 同款再下单预填 */
+  "GET /api/v1/mixcut/orders/{order_id}/reuse": MixcutOrderReuseOut;
   /** 审片数据 */
   "GET /api/v1/mixcut/orders/{order_id}/review": MixcutOrderReviewOut;
   /** 批量通过 */

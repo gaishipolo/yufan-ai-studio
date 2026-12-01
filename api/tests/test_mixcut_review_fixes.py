@@ -188,6 +188,10 @@ def test_mixcut_review_history_and_counts(client: TestClient) -> None:
     assert len(data["reviews"]) == 1
     assert data["reviews"][0]["decision"] == "reject"
     assert data["reviews"][0]["reason"] == "不要了"
+    order_detail = client.get(f"{API}/mixcut/orders/{order['id']}", headers=admin)
+    cut_out = order_detail.json()["data"]["cuts"][0]
+    assert cut_out["reviewDecision"] == "reject"
+    assert cut_out["reviewReason"] == "不要了"
 
 
 def test_mixcut_create_can_submit_and_list_filters(client: TestClient) -> None:
@@ -364,6 +368,63 @@ def test_mixcut_list_search_uses_projection(client: TestClient) -> None:
             )
 
     assert asyncio.run(projection_ids()) == {alpha["id"], beta["id"]}
+
+
+def test_mixcut_reuse_prefill_filters_scope_and_falls_back_reviewer(
+    client: TestClient,
+) -> None:
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutOrder
+
+    admin = admin_headers(client)
+    ids = _add_images(client, admin, 2)
+    order = client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "title": "复用测试",
+            "config": _auto_config(),
+            "cutCount": 1,
+            "scopeAssetIds": ids,
+        },
+        headers=admin,
+    ).json()["data"]
+    original_reviewer = order["reviewerId"]
+
+    early = client.get(f"{API}/mixcut/orders/{order['id']}/reuse", headers=admin)
+    assert early.status_code == 409, early.text
+
+    non_reviewer, non_reviewer_headers = make_user(
+        client, admin, ["mixcut:order:create"]
+    )
+    forbidden = client.get(
+        f"{API}/mixcut/orders/{order['id']}/reuse", headers=non_reviewer_headers
+    )
+    assert forbidden.status_code == 403, forbidden.text
+
+    async def finish_with_non_reviewer() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(MixcutOrder, order["id"])
+            assert row is not None
+            row.status = "completed"
+            row.reviewer_id = non_reviewer["id"]
+            await session.commit()
+
+    asyncio.run(finish_with_non_reviewer())
+    reused = client.get(f"{API}/mixcut/orders/{order['id']}/reuse", headers=admin)
+    assert reused.status_code == 200, reused.text
+    data = reused.json()["data"]
+    assert data["title"] == "复用测试-再来一单"
+    assert data["reviewerId"] == original_reviewer
+    assert data["reviewerId"] != non_reviewer["id"]
+    assert data["scopeAssetIds"] == ids
+    assert data["cutCount"] == 1
+
+    client.delete(f"{API}/library/assets/{ids[0]}", headers=admin)
+    filtered = client.get(f"{API}/mixcut/orders/{order['id']}/reuse", headers=admin)
+    assert filtered.status_code == 200, filtered.text
+    filtered_data = filtered.json()["data"]
+    assert filtered_data["scopeAssetIds"] == [ids[1]]
+    assert filtered_data["droppedScopeAssetIds"] == [ids[0]]
 
 
 def test_mixcut_framework_blocks_tag_delete(client: TestClient) -> None:

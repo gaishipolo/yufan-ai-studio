@@ -7,25 +7,38 @@ import {
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, Modal } from '@/shared/ui';
+import { Button, Modal, Notice } from '@/shared/ui';
 import { defaultConfig } from '../model/defaults';
 import { ReviewerSelect } from './ReviewerSelect';
 import { ScopePicker } from './ScopePicker';
 import { SegmentEditor } from './SegmentEditor';
 
+export interface CustomOrderPreset {
+  title: string;
+  config: MixcutFrameworkConfig;
+  cutCount: number;
+  scopeAssetIds: string[];
+  reviewerId: string;
+  droppedScopeAssetIds: string[];
+}
+
 export function CustomOrderPanel({
   categories,
   tags,
+  preset,
 }: {
   categories: MixcutCategoryOut[];
   tags: MixcutTagOut[];
+  preset?: CustomOrderPreset;
 }) {
-  const [title, setTitle] = useState('');
-  const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultConfig(categories));
-  const [cutCount, setCutCount] = useState(1);
-  const [scope, setScope] = useState<string[]>([]);
+  const [title, setTitle] = useState(preset?.title ?? '');
+  const [config, setConfig] = useState<MixcutFrameworkConfig>(
+    () => preset?.config ?? defaultConfig(categories),
+  );
+  const [cutCount, setCutCount] = useState(preset?.cutCount ?? 1);
+  const [scope, setScope] = useState<string[]>(preset?.scopeAssetIds ?? []);
   const [scopeOpen, setScopeOpen] = useState(false);
-  const [reviewerId, setReviewerId] = useState('');
+  const [reviewerId, setReviewerId] = useState(preset?.reviewerId ?? '');
   const [saveOpen, setSaveOpen] = useState(false);
   const [frameworkName, setFrameworkName] = useState('');
   const estimate = useEstimateMixcutOrder();
@@ -43,6 +56,11 @@ export function CustomOrderPanel({
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      {preset && preset.droppedScopeAssetIds.length > 0 && (
+        <Notice tone="warning" className="xl:col-span-2">
+          原素材范围有 {preset.droppedScopeAssetIds.length} 条素材已失效或不可用，已自动移除；请确认当前范围后再提交。
+        </Notice>
+      )}
       <div className="rounded-panel border border-line bg-panel p-3">
         <SegmentEditor config={config} categories={categories} tags={tags} onChange={setConfig} />
       </div>

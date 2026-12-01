@@ -29,6 +29,7 @@ export const mixcutKeys = {
   orders: (params: MixcutOrderListParams) => [...mixcutKeys.all, 'orders', params] as const,
   order: (id: string) => [...mixcutKeys.all, 'order', id] as const,
   reviewDetail: (id: string) => [...mixcutKeys.all, 'review-detail', id] as const,
+  reuse: (id: string) => [...mixcutKeys.all, 'reuse', id] as const,
 };
 
 export function useMixcutTaxonomy() {
@@ -172,6 +173,15 @@ export function useMixcutOrders(params: MixcutOrderListParams) {
       const orders = query.state.data?.items ?? [];
       return orders.some((order) => order.status === 'rendering') ? 2500 : false;
     },
+  });
+}
+
+export function useMixcutOrderReuse(orderId: string | null) {
+  return useQuery({
+    queryKey: mixcutKeys.reuse(orderId ?? ''),
+    enabled: !!orderId,
+    queryFn: () => mixcutApi.reuseOrder(orderId!),
+    retry: false,
   });
 }
 
