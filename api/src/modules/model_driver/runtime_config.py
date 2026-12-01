@@ -54,9 +54,12 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.logging import get_logger
 from infra.http import validate_public_url
 from infra.runtime_settings import store
-from infra.runtime_settings.resolve import get_resolver
+from infra.runtime_settings.resolve import ConfigUnavailable, get_resolver
+
+logger = get_logger(__name__)
 
 #: 单值长度上限。白名单/URL 都不会超；挡住误粘贴整段文本把库里的值撑坏。
 _MAX_VALUE_LEN = 2048
@@ -427,8 +430,16 @@ async def apply_updates(
         actor=actor,
         removals=real_removals,
     )
-    # 保存的这个副本立刻生效（其它副本靠 revision 轮询收敛）
-    await get_resolver().refresh(force=True)
+    # 保存的这个副本立刻生效（其它副本靠 revision 轮询收敛）。
+    #
+    # 库已经写进去了，这里只是让本地快照跟上：从未加载成功过（启动时库还不可用）
+    # 而这次读又失败时 `refresh` 会抛 `ConfigUnavailable`，说明快照读不到而不是
+    # 写入失败 —— 把它变成 500 会让用户以为没保存、再点一次「保存」，而那一笔会
+    # 因为「值没变」被当成 unchanged。交给下一轮轮询重试即可，其它异常照常上抛。
+    try:
+        await get_resolver().refresh(force=True)
+    except ConfigUnavailable:
+        logger.warning("运行时配置已写入，但本地快照刷新失败，将在下一轮轮询重试")
     return ConfigUpdate(
         updated=tuple([*real, *sorted(real_removals)]),
         unchanged=unchanged,

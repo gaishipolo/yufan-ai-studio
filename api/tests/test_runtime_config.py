@@ -335,6 +335,30 @@ def test_get_maps_unavailable_config_to_503(
     assert response.json()["code"] // 100 == 503
 
 
+def test_put_still_succeeds_when_post_write_refresh_is_unavailable(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """写入已经落库，本地快照刷新失败不该变成 500。
+
+    快照从未加载成功（启动时库还不可用）而写完这次读又失败时，`refresh` 抛
+    `ConfigUnavailable` —— 那是「本地还没跟上」，不是「没保存」。把它映射成 500
+    会诱导用户再点一次「保存」，而第二次因为值没变会被当成 unchanged。
+    """
+
+    async def unavailable(_self: object, *, force: bool = False) -> None:
+        raise ConfigUnavailable("运行时配置暂不可用")
+
+    monkeypatch.setattr(type(get_resolver()), "refresh", unavailable)
+
+    response = client.put(
+        f"{api}/model-driver/config",
+        json={"values": {"LIBRARY_INGEST_ALLOWED_HOSTS": "db.example.com"}},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["updated"] == ["LIBRARY_INGEST_ALLOWED_HOSTS"]
+
+
 def test_put_maps_cas_conflict_to_409(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
