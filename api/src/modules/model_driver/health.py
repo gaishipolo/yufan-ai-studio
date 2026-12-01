@@ -32,6 +32,41 @@ async def check(report: DoctorReportLike) -> None:
             f"自动载入 {len(ok)} 个驱动：" + "、".join(item.name for item in ok),
         )
     _report_config_fingerprints(report)
+    _report_migrated_env_keys(report)
+
+
+def _report_migrated_env_keys(report: DoctorReportLike) -> None:
+    """`.env` 里是否还留着已经搬进数据库的运维页配置。
+
+    迁移后这些键的唯一读写口是运维页 / `runtime_settings`：`.env` 里那份不再被
+    运行时读到，留着只会让下一个人以为「改这里有用」。所以报 WARN（不 FAIL）——
+    清理属于发布收尾，不该让自检红着上线。
+    """
+    from pathlib import Path
+
+    from core.config import ENV_FILE
+    from infra.llm.providers.source import LINE_RE
+    from modules.model_driver.runtime_config import FIELDS
+
+    path = Path(ENV_FILE)
+    if not path.exists():
+        return
+    present = {
+        match.group(1)
+        for match in (
+            LINE_RE.match(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+        )
+        if match is not None
+    }
+    leftover = sorted({field.key for field in FIELDS} & present)
+    if leftover:
+        report.add(
+            "model_driver.env_leftover",
+            "WARN",
+            "这些配置已迁移到数据库，但 .env 里还留着（可清理）："
+            + "、".join(leftover),
+        )
 
 
 def _report_config_fingerprints(report: DoctorReportLike) -> None:

@@ -151,6 +151,57 @@ async def test_vendor_settings_covers_aliased_fields(
     assert getter().node == "/opt/tools/node"
 
 
+async def test_vendor_settings_env_alias_beats_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """环境变量用**别名**提供时，库里的同名配置不能再压过它。
+
+    优先级是 env > DB，而 resolver 按「前缀 + 字段名」收覆盖值：库里的
+    `ALIASED_ENV_NODE` 会被交给 `AliasedSettings(node=...)`，而环境里配的是
+    旧别名 `LEGACY_NODE_BINARY`。pydantic 的 **init 参数优先于环境变量**，
+    于是环境变量静默失效 —— 而页面读 `effective(key)` 看的是别名，显示
+    「环境变量生效」。丢掉「环境里已有候选名」的字段即可让 env 真正赢。
+    """
+    from pydantic import AliasChoices, Field
+
+    from infra import driver_config as driver_config_module
+    from infra.driver_config import DriverSettings, driver_config
+    from infra.env_settings import clear_cache, vendor_settings
+
+    # 同 `test_vendor_settings_covers_aliased_fields`：假类不能留在巡检表里。
+    monkeypatch.setattr(
+        driver_config_module, "_REGISTRY", list(driver_config_module._REGISTRY)
+    )
+
+    class AliasedSettings(DriverSettings):
+        model_config = driver_config("ALIASED_ENV")
+
+        node: str = Field(
+            "node", validation_alias=AliasChoices("LEGACY_NODE_BINARY", "ALIASED_ENV_NODE")
+        )
+
+    for key in ("LEGACY_NODE_BINARY", "ALIASED_ENV_NODE"):
+        monkeypatch.delenv(key, raising=False)
+    async with get_session_factory()() as session:
+        await write(
+            session,
+            {"ALIASED_ENV_NODE": "/db/tools/node"},
+            secret_keys=set(),
+            actor="t",
+        )
+    resolver = get_resolver()
+    await resolver.refresh(force=True)
+
+    clear_cache()
+    getter = vendor_settings(AliasedSettings, env_prefix="ALIASED_ENV")
+    # 环境里没配：库里的值照样进实例
+    assert getter().node == "/db/tools/node"
+
+    monkeypatch.setenv("LEGACY_NODE_BINARY", "/env/tools/node")
+    clear_cache()
+    assert getter().node == "/env/tools/node"
+
+
 async def test_refresh_failure_keeps_last_good_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

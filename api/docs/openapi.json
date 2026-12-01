@@ -11480,6 +11480,7 @@
           "source": {
             "type": "string",
             "title": "Source",
+            "description": "environment = 进程环境变量；database = 配置库；default = 默认值",
             "default": "default"
           },
           "editable": {
@@ -14939,6 +14940,7 @@
           "source": {
             "type": "string",
             "title": "Source",
+            "description": "environment = 进程环境变量；database = 配置库；default = 默认值",
             "default": "default"
           },
           "configError": {

@@ -163,6 +163,7 @@ export interface ConfigItemOut {
   configured?: boolean;
   fingerprint?: string;
   masked?: string;
+  /** environment = 进程环境变量；database = 配置库；default = 默认值 */
   source?: string;
   editable?: boolean;
   hint?: string;
@@ -1016,6 +1017,7 @@ export interface LlmProviderOut {
   apiKeyMasked?: string;
   apiKeyFingerprint?: string;
   models?: LlmModelOut[];
+  /** environment = 进程环境变量；database = 配置库；default = 默认值 */
   source?: string;
   configError?: string;
 }

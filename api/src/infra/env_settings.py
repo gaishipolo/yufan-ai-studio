@@ -18,7 +18,9 @@
 
 - 数据库里的运行时配置变了 → revision 变（由轮询刷新到 resolver）→ 重建
 - 环境变量变了（容器注入 / 测试 monkeypatch）→ 快照指纹变 → 重建
-- 数据库覆盖值按前缀收进实例构造参数，环境变量**不进覆盖**（优先级 env > DB）
+- 数据库覆盖值按前缀收进实例构造参数，环境变量**不进覆盖**（优先级 env > DB）；
+  环境变量用**别名**提供时也算（`NODE_BINARY` 之于 `LibTvSettings.node`），
+  只看「库里有没有这个前缀的键」认不出那是同一个配置项（见 `_drop_env_locked`）
 - 写 `.env` 后由写入端 `clear_cache()` 让改动立刻生效
 - 坏配置**不缓存**（否则坏值被粘住，改好了也不生效）
 
@@ -65,6 +67,54 @@ def _env_snapshot(env_prefixes: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     )
 
 
+def _env_candidates(prefix: str, name: str, field: object) -> tuple[str, ...]:
+    """这个字段可能由哪些环境变量名提供（统一大写）。
+
+    两种形状：pydantic 默认的「前缀 + 字段名」，以及字段自己声明的
+    `validation_alias`（`str` 或 `AliasChoices`）。别名不带前缀 ——
+    pydantic 显式声明别名时不再套 `env_prefix`。
+    """
+    candidates = [f"{prefix}_{name}".upper()]
+    alias = getattr(field, "validation_alias", None)
+    if isinstance(alias, str):
+        candidates.append(alias.upper())
+    else:
+        candidates.extend(
+            choice.upper()
+            for choice in getattr(alias, "choices", ())
+            if isinstance(choice, str)
+        )
+    return tuple(candidates)
+
+
+def _drop_env_locked(cls: type, prefix: str, overrides: dict[str, str]) -> dict[str, str]:
+    """环境变量已经提供的字段，不再接受数据库覆盖值。
+
+    优先级是 env > DB，而 `overrides_for_prefix` 只按「前缀 + 键名」判断环境里
+    有没有这个配置项。`LibTvSettings.node` 的环境变量是别名 `NODE_BINARY`：
+    环境里配了它、库里同时有 `LIBTV_NODE` 时，那一层认不出两者是同一个字段，
+    于是库里的值被当成构造参数传进去 —— **init 参数优先于环境变量**，环境变量
+    静默失效。而页面读 `effective()` 用的是别名，显示「环境变量生效」。
+    所以覆盖前按字段名再筛一遍：名字对上任意一个候选就丢掉库里的值。
+    """
+    if not overrides or not os.environ:
+        return overrides
+    env_names = {name.upper() for name in os.environ}
+    fields = getattr(cls, "model_fields", {})
+    locked = {
+        name
+        for name in overrides
+        if name in fields
+        and any(
+            candidate in env_names
+            for candidate in _env_candidates(prefix, name, fields[name])
+        )
+    }
+    if not locked:
+        return overrides
+    return {key: value for key, value in overrides.items() if key not in locked}
+
+
 def vendor_settings(
     cls: type[T], *, env_prefix: str | tuple[str, ...]
 ) -> Callable[[], T]:
@@ -101,7 +151,7 @@ def vendor_settings(
         overrides = resolver.overrides_for_prefix(
             primary, tuple(getattr(cls, "model_fields", ()))
         )
-        instance = cls(**overrides)
+        instance = cls(**_drop_env_locked(cls, primary, overrides))
         _cache[key] = instance
         return instance
 

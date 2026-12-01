@@ -3242,7 +3242,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `apiKeyMasked` | `string` | 否 |  |
 | `apiKeyFingerprint` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `configError` | `string` | 否 |  |
 
 #### `DELETE /api/v1/llm-config/providers/{name}`
@@ -3306,7 +3306,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `apiKeyMasked` | `string` | 否 |  |
 | `apiKeyFingerprint` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `configError` | `string` | 否 |  |
 
 #### `POST /api/v1/llm-config/providers/{name}/test`
@@ -4554,7 +4554,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `configured` | `boolean` | 否 |  |
 | `fingerprint` | `string` | 否 |  |
 | `masked` | `string` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `editable` | `boolean` | 否 |  |
 | `hint` | `string` | 否 |  |
 | `required` | `boolean` | 否 |  |
@@ -5418,7 +5418,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `apiKeyMasked` | `string` | 否 |  |
 | `apiKeyFingerprint` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `configError` | `string` | 否 |  |
 
 ### `LlmProvidersOut`

@@ -597,6 +597,31 @@ def _check_http_channel(report: DoctorReport) -> None:
     )
 
 
+async def _check_runtime_settings(report: DoctorReport) -> None:
+    """运行时配置库是否读得动。
+
+    读不出来时运行时装作「什么都没配」：LLM 页面零供应商、白名单退回兜底，
+    而启动、健康检查、只读接口全绿。这里把「能不能解密整表」变成一条可查的
+    结论 —— 缺主密钥（`CONFIG_SECRET_KEY`）与库不可用是两种不同的处置。
+    """
+    from db.session import get_session_factory
+    from infra.runtime_settings import store
+    from infra.runtime_settings.crypto import SecretKeyMissing
+
+    try:
+        async with get_session_factory()() as session:
+            revision = await store.read_revision(session)
+            rows = await store.read_rows(session)
+    except SecretKeyMissing as exc:
+        report.add("runtime.config", "FAIL", f"密钥配置无法解密：{exc}")
+        return
+    except Exception as exc:  # noqa: BLE001 - 自检要报告而不是崩掉
+        report.add("runtime.config", "FAIL", f"读取失败：{type(exc).__name__}: {exc}")
+        return
+
+    report.add("runtime.config", "PASS", f"revision {revision}，共 {len(rows)} 项")
+
+
 async def run_doctor(*, sample: int = 10) -> DoctorReport:
     report = DoctorReport()
     _check_ports(report)
@@ -610,6 +635,7 @@ async def run_doctor(*, sample: int = 10) -> DoctorReport:
     _check_flags(report)
     _check_rate_limits(report)
     _check_db_pool(report)
+    await _check_runtime_settings(report)
     _check_http_channel(report)
     await asyncio.to_thread(_check_workspace_and_blobs, report, sample)
     await _check_modules(report)

@@ -7,6 +7,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
@@ -401,3 +404,82 @@ def test_put_maps_invalid_value_to_400(client: TestClient, api: str) -> None:
 
     assert response.status_code == 400, response.text
     assert "不能带 http" in response.json()["message"]
+
+
+# --------------------------------------------------------------------------- #
+# 自检：配置库能不能读、.env 里是否还留着已迁移的键
+# --------------------------------------------------------------------------- #
+async def test_doctor_reports_runtime_settings_revision() -> None:
+    """自检要能回答「库里的配置读出来了吗、是第几版」。
+
+    这条是迁移后的第一条排查线索：配置「看起来没配」时，先看能不能解密整表。
+    """
+    from api.diagnostics import DoctorReport, _check_runtime_settings
+
+    await _apply({"IMAGE_ASSET_ALLOWED_HOSTS": "cos.example.com"})
+    report = DoctorReport()
+    await _check_runtime_settings(report)
+
+    check = report.checks[-1]
+    assert (check.name, check.level) == ("runtime.config", "PASS")
+    assert str(await _revision()) in check.message
+    assert "1 项" in check.message
+
+
+async def test_doctor_fails_when_master_key_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """缺主密钥必须 FAIL：密钥行解不开，运行时会像「整份配置都没了」。"""
+    from api.diagnostics import DoctorReport, _check_runtime_settings
+
+    async with get_session_factory()() as session:
+        await store.write(
+            session, {"AGNES_API_KEY": "sk-x"}, secret_keys={"AGNES_API_KEY"}, actor="t"
+        )
+    monkeypatch.setattr(get_settings(), "config_secret_key", "")
+
+    report = DoctorReport()
+    await _check_runtime_settings(report)
+
+    check = report.checks[-1]
+    assert (check.name, check.level) == ("runtime.config", "FAIL")
+    assert "密钥" in check.message
+
+
+def test_module_health_warns_about_leftover_env_keys(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`.env` 里还留着已迁移的键 → 模块自检 WARN（不 FAIL），并点名是哪几个。
+
+    bootstrap 键（`LLM_ALLOWED_HOSTS`）必须排除：它**不能**搬进库，提示「可清理」
+    等于教人把私网网关白名单删掉。
+    """
+    from api.diagnostics import DoctorReport
+    from modules.llm_config import health as llm_health
+    from modules.model_driver import health as driver_health
+
+    env_file = tmp_path / "prod.env"
+    env_file.write_text(
+        "IMAGE_ASSET_ALLOWED_HOSTS=cos.example.com\n"
+        "LLM_PRIMARY_API_KEY=sk-x\n"
+        "LLM_ALLOWED_HOSTS=localhost\n"
+        "DB_URL=sqlite+aiosqlite:///x.db\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("core.config.ENV_FILE", env_file)
+    monkeypatch.setattr(llm_health, "ENV_FILE", env_file)
+
+    report = DoctorReport()
+    asyncio.run(driver_health.check(report))
+    asyncio.run(llm_health.check(report))
+
+    checks = {item.name: item for item in report.checks}
+    driver_check = checks["model_driver.env_leftover"]
+    assert driver_check.level == "WARN"
+    assert "IMAGE_ASSET_ALLOWED_HOSTS" in driver_check.message
+    assert "DB_URL" not in driver_check.message
+
+    llm_check = checks["llm_config.env_leftover"]
+    assert llm_check.level == "WARN"
+    assert "LLM_PRIMARY_API_KEY" in llm_check.message
+    assert "LLM_ALLOWED_HOSTS" not in llm_check.message
