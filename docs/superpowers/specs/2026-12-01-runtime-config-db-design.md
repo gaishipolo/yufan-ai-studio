@@ -127,9 +127,34 @@ return AgnesSettings(**overrides)
 - 数据库中不存在的键不传，默认值继续留在驱动代码；
 - getter 缓存键从「`.env` mtime」改为「配置 revision + 环境变量前缀快照」。
 
-### 7.4 LLM 的差异
+### 7.4 LLM 与 DriverSettings 的关系
 
-LLM 供应商名由用户定义，键是 `LLM_<NAME>_BASE_URL/API_KEY/MODELS` 与全局 `LLM_MODEL_CHAIN`。页面侧的供应商发现、命名规则与校验保持不变；运行时由 `infra/llm/providers/source.py` 通过 resolver 按 `LLM_` 前缀取键并组装。密钥明文只经 `credentials_of()` 在服务端内部使用。
+结论：**复用 DriverSettings 的类型与解析机制，不为每个 LLM 供应商生成 DriverSettings 子类。**
+
+两者生命周期不同：
+
+- `DriverSettings` 是代码里静态声明的：类在 import 时登记，新增供应商意味着改代码并重新部署；
+- LLM 供应商是运行期动态数据：名字由用户定义，可新增、改名、删除，模型映射是可编辑 JSON。为每家建一个类等于把「加供应商」变回发版动作，也会让 `_discover_vendor_fields` 的静态发现失去意义。
+
+现状已经部分复用了它：`infra/llm/providers/openai_compatible.py` 的 `LLMSettings` 本身就是 `DriverSettings` 子类（前缀 `LLM`），声明 `base_url / api_key / timeout_sec / models / model_chain / allowed_hosts`；其中 `LLM_MODEL_CHAIN`、`LLM_ALLOWED_HOSTS` 是真正的静态全局键，其余字段是按供应商动态取值的值对象。当前 `load_provider(name)` 是用 `LLM_<NAME>_*` 的原始值手工构造 `LLMSettings`。
+
+迁移到数据库后统一为：
+
+```python
+def provider_settings(name: str) -> LLMSettings:
+    # resolver：env > DB > 默认；按 (name, revision) 缓存
+    values = resolver.provider_values(name)  # LLM_<NAME>_BASE_URL / API_KEY / MODELS / TIMEOUT_SEC
+    return LLMSettings(**values)
+```
+
+- **类型统一**：每个供应商仍得到一个 `LLMSettings` 实例，享受 pydantic 的字段校验与默认值；
+- **来源统一**：与驱动 Settings 一样走 resolver 与 revision 缓存，删除单独的「手工读文件」路径；
+- **发现机制不统一**：驱动用 `_discover_vendor_fields()` 静态发现；LLM 继续用现有的动态供应商发现（扫描 `LLM_<NAME>_*` 键），因为名字本身就是数据；
+- **全局键**：`LLM_MODEL_CHAIN`、`LLM_ALLOWED_HOSTS` 仍由 `LLMSettings` 的字段承载，保持静态键语义。
+
+密钥明文仍只经 `credentials_of()` 在服务端内部使用，页面只拿掩码与指纹。
+
+只有当未来固定几家 LLM 供应商、且每家需要不同的鉴权字段（如 `app_id`、`region`）时，「一家一个 `DriverSettings` 子类」才值得做；当前 OpenAI 兼容的通用形态用「一个 Settings 类型 + 动态名字」更合适。
 
 ## 8. 读写链路
 
