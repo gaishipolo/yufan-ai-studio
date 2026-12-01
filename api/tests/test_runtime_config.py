@@ -65,6 +65,12 @@ async def _revision() -> int:
 # --------------------------------------------------------------------------- #
 # 密钥：落库加密、出参只有掩码与指纹
 # --------------------------------------------------------------------------- #
+async def test_llm_keys_belong_to_the_llm_page() -> None:
+    """运维页不再自动收 LLM 的旧默认供应商键（LLM 页管具名供应商）。"""
+    keys = {field.key for field in rc.FIELDS}
+    assert not {key for key in keys if key.startswith("LLM_")}
+
+
 async def test_secret_is_masked_and_encrypted() -> None:
     async with get_session_factory()() as session:
         await rc.apply_updates(session, {"GRSAI_API_KEY": "super-secret-value"}, actor="t")

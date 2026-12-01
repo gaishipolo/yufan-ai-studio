@@ -190,7 +190,16 @@ _FIELD_LABELS: tuple[tuple[str, str, str], ...] = (
         "供应商 API 地址，必须是完整的公网 http(s) URL（不能指向内网或本机）",
     ),
     ("browser_urls", "队列账号池", "逗号分隔的浏览器调试地址；换账号不必重启"),
-    ("browser_url", "队列账号", "浏览器调试地址；换账号不必重启"),
+    (
+        "credits_browser_url",
+        "积分队列账号",
+        "积分队列使用的浏览器调试地址；开启积分队列时必填",
+    ),
+    (
+        "browser_url",
+        "兜底队列账号",
+        "账号池为空时使用的浏览器调试地址；代码默认 http://127.0.0.1:9226",
+    ),
 )
 
 
@@ -203,6 +212,9 @@ def _discover_vendor_fields() -> tuple[ConfigField, ...]:
     —— 不需要记得来改这份清单。
 
     白名单 Settings（image / library）不带这些字段名，不会被误收进来。
+    `LLM` 前缀整体跳过：具名供应商由 LLM 配置页管理（`LLM_<NAME>_*`），
+    这里只会发现旧的 `LLM_BASE_URL` / `LLM_API_KEY`（默认供应商已废弃），
+    摆在运维页只会让人以为 LLM 没配。
     """
     import importlib
     import pkgutil
@@ -220,6 +232,8 @@ def _discover_vendor_fields() -> tuple[ConfigField, ...]:
     found: dict[str, ConfigField] = {}
     for cls in classes:
         prefix = str(cls.model_config.get("env_prefix") or "").upper()
+        if prefix.rstrip("_") == "LLM":
+            continue
         for name in cls.model_fields:
             lower = name.lower()
             feature = next(

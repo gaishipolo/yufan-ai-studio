@@ -154,4 +154,16 @@ describe('运维页 · 运行时配置', () => {
     values: { LIBTV_FREE_QUEUE_ENABLED: 'true' },
   });
 });
+
+  it('供应商按厂商分卡展示，字段标签去掉重复的厂商前缀', async () => {
+    renderSection();
+    expect(await screen.findByRole('heading', { name: '白名单' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '供应商接入' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'GRSAI' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'AGNES' })).toBeInTheDocument();
+    // 可见标签是「密钥」，但可访问名仍是完整字段名
+    expect(screen.getAllByText('密钥').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByLabelText('GRSAI 密钥')).toBeInTheDocument();
+    expect(screen.getByLabelText('AGNES 密钥')).toBeInTheDocument();
+  });
 });
