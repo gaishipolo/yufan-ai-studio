@@ -53,6 +53,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 if TYPE_CHECKING:
     from api.module import ModuleSpec
+    from infra.runtime_settings.resolve import RuntimeSettingsResolver
 
 DESCRIPTION = """
 雨范 AI 短视频工作台后端。
@@ -141,6 +142,42 @@ async def _bootstrap_dev_schema() -> None:
     logger.info("数据库已升到 head（%s）", plan.head)
 
 
+async def _load_runtime_config(resolver: RuntimeSettingsResolver) -> None:
+    """启动期加载配置快照，失败时把原因翻译成「该跑哪条命令」。
+
+    滚动上线时这两类失败几乎必然出现一次：新镜像先起、主密钥还没注入，或者
+    迁移还没跑。原来这里只说「运行时配置加载失败：「运行时配置暂不可用」」——
+    `ConfigUnavailable` 把真实原因藏进了 `__cause__`，现场只能去翻数据库连接，
+    而真正要做的事是 `app config gen-key` / `alembic upgrade head`。
+
+    仍是 `raise ... from exc`：链路上保留原始异常，日志里能看到完整 traceback。
+    """
+    from sqlalchemy.exc import OperationalError, ProgrammingError
+
+    from infra.runtime_settings.crypto import SecretKeyMissing
+
+    try:
+        await resolver.refresh(force=True)
+    except Exception as exc:  # noqa: BLE001
+        cause = exc.__cause__ or exc
+        if isinstance(cause, SecretKeyMissing):
+            raise RuntimeError(
+                "运行时配置加载失败：未配置 CONFIG_SECRET_KEY，密钥类配置无法解密。"
+                "先用 `app config gen-key` 生成主密钥并注入所有副本，再启动"
+            ) from exc
+        if isinstance(cause, (OperationalError, ProgrammingError)):
+            # 表不存在（sqlite 抛 OperationalError，PG 是 UndefinedTable/ProgrammingError）。
+            # 开发环境本来会自动建表，走到这里的多是生产或「库里还是旧 schema」。
+            raise RuntimeError(
+                "运行时配置加载失败：runtime_settings 表读不出来"
+                f"（{type(cause).__name__}: {cause}）。"
+                "先跑 `alembic upgrade head` 建表 / 补迁移，再启动"
+            ) from exc
+        raise RuntimeError(
+            f"运行时配置加载失败：{type(cause).__name__}: {cause}"
+        ) from exc
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
@@ -168,10 +205,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from infra.runtime_settings.resolve import get_resolver
 
     resolver = get_resolver()
-    try:
-        await resolver.refresh(force=True)
-    except Exception as exc:  # noqa: BLE001
-        raise RuntimeError(f"运行时配置加载失败：{exc}") from exc
+    # 失败原因要说清楚（缺主密钥 / 表没建 / 解不开某一行），见 `_load_runtime_config`。
+    await _load_runtime_config(resolver)
 
     from core.audit import ensure_audit_sink
     from infra.driver_config import (

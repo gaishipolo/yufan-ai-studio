@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -285,6 +286,108 @@ async def test_fingerprint_reflects_database_values(
     # 环境变量仍然压过库值：两边的指纹不该重合（env > DB）
     monkeypatch.setenv("FP_ALLOWED_HOSTS", "env.example.com")
     assert config_fingerprint(FingerprintSettings) != after
+
+
+async def test_second_resolver_sees_a_write_from_another_instance() -> None:
+    """多副本收敛：A 写库 + 刷新后，B 的 `refresh()` 靠 revision 看到新值。
+
+    这是「页面保存后所有副本约 1–2 秒内生效」的最小验证点：两个 resolver 各自
+    持有快照（= 两个副本），中间只有数据库这一条通道。轮询周期由 lifespan 起，
+    这里直接调 `refresh()` 验的是「下一次轮询会拿到什么」。
+    """
+    from infra.runtime_settings.resolve import RuntimeSettingsResolver
+
+    instance_a = RuntimeSettingsResolver()
+    instance_b = RuntimeSettingsResolver()
+    await instance_a.refresh(force=True)
+    await instance_b.refresh(force=True)
+
+    async with get_session_factory()() as session:
+        await write(
+            session, {"AGNES_BASE_URL": "https://multi"}, secret_keys=set(), actor="t"
+        )
+    await instance_a.refresh(force=True)
+
+    assert instance_a.effective("AGNES_BASE_URL") == ("https://multi", "database")
+    # 非 force 的 `refresh()` 就是轮询走的那条：revision 变了才整表重载
+    await instance_b.refresh()
+    assert instance_b.values()["AGNES_BASE_URL"] == "https://multi"
+    assert instance_b.revision() == instance_a.revision()
+
+
+async def test_database_row_beats_dotenv_for_a_migrated_driver_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """迁移后的驱动键：库里有一行就压过 `.env`，删掉行又回落到 `.env`。
+
+    这不是「还能从 `.env` 读」的承诺，而是**过渡期**的准确描述：`env_file` 还在
+    （bootstrap 键与驱动调优参数仍从那里来），于是库里没有行的已迁移键会被
+    pydantic-settings 从 `.env` 拾起。两个后果都要写进发布清单：
+
+    - 库里的行优先（构造参数 > dotenv），所以页面保存的值是真的生效；
+    - `.env` 是**最低优先级的兜底**，只对「还没清理的键」存在 —— 留着它既是误导
+      （改它「看起来」有效），也是「库里删了行、旧值悄悄回来」的来源。
+    """
+    from pydantic_settings import BaseSettings, SettingsConfigDict
+
+    from infra.env_settings import clear_cache, vendor_settings
+
+    env_file = tmp_path / "prod.env"
+    env_file.write_text(
+        "AGNES_BASE_URL=https://dotenv.example.com\nAGNES_API_KEY=sk-dotenv\n",
+        encoding="utf-8",
+    )
+
+    class DemoSettings(BaseSettings):
+        model_config = SettingsConfigDict(
+            env_prefix="AGNES_",
+            env_file=(env_file,),
+            env_file_encoding="utf-8",
+            case_sensitive=False,
+            extra="ignore",
+            validate_by_name=True,
+        )
+
+        api_key: str = ""
+        base_url: str = ""
+
+    for key in ("AGNES_API_KEY", "AGNES_BASE_URL"):
+        monkeypatch.delenv(key, raising=False)
+    getter = vendor_settings(DemoSettings, env_prefix="AGNES")
+
+    # 1) 库里没有行 → 回落到 `.env`（清理完成之前的行为）
+    await get_resolver().refresh(force=True)
+    clear_cache()
+    assert getter().base_url == "https://dotenv.example.com"
+
+    # 2) 库里有一行 → 压过 `.env`
+    async with get_session_factory()() as session:
+        await write(
+            session,
+            {"AGNES_BASE_URL": "https://db.example.com", "AGNES_API_KEY": "sk-db"},
+            secret_keys={"AGNES_API_KEY"},
+            actor="t",
+        )
+    await get_resolver().refresh(force=True)
+    clear_cache()
+    config = getter()
+    assert config.base_url == "https://db.example.com"
+    assert config.api_key == "sk-db"
+
+    # 3) 删掉行 → 又回落到 `.env`。清理之后就什么都没有 = 驱动默认值，
+    #    这正是「清理是发布必做步骤」的原因：兜底只能兜到清理为止。
+    async with get_session_factory()() as session:
+        await write(
+            session,
+            {},
+            secret_keys=set(),
+            actor="t",
+            removals=("AGNES_BASE_URL", "AGNES_API_KEY"),
+        )
+    await get_resolver().refresh(force=True)
+    clear_cache()
+    assert getter().base_url == "https://dotenv.example.com"
+    assert getter().api_key == "sk-dotenv"
 
 
 async def test_refresh_failure_keeps_last_good_snapshot(
