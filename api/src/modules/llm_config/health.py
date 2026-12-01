@@ -1,9 +1,16 @@
-"""LLM 配置模块自检：.env 是否残留已迁移的 LLM_<NAME>_* 键。
+"""LLM 配置模块自检：.env 里的已迁移 `LLM_<NAME>_*` 键分两档处置。
 
 迁移后 LLM 配置的唯一读写口是配置页（`runtime_settings`）；`.env` 里那份不再被
-运行时读到（`source.py` 的 `read_lines` 只剩一次性迁移命令在用）。留着不清理的
-代价是「按文档改 .env 却没反应」——这类问题排查成本高、页面看起来一切正常。
-只报 WARN：清理属于发布收尾，不该让自检红着上线。
+运行时读到（`source.py` 的 `read_lines` 只剩一次性迁移命令在用）。
+
+两种残留的**下一步动作正好相反**，所以分开报：
+
+- 库里已有行 → 迁移完成，`.env` 里是等着清理的残留（留着的话，「按文档改 .env
+  却没反应」这类问题排查成本高、页面看起来一切正常）；
+- 库里没有行 → 还没导入。这时清理 `.env` 才是真事故：运行时读库，清完这些配置
+  就等于被删了（LLM 页零供应商）。要先跑导入命令。
+
+两档都是 WARN 不 FAIL：清理属于发布收尾，不该让自检红着上线。
 """
 
 from __future__ import annotations
@@ -28,13 +35,50 @@ _BOOTSTRAP_KEYS = frozenset(
 
 async def check(report: DoctorReportLike) -> None:
     keys = _leftover_keys()
-    if keys:
+    if not keys:
+        return
+    stored = await _stored_keys()
+    if stored is None:
+        report.add(
+            "llm_config.env_leftover",
+            "WARN",
+            ".env 里还留着这些已迁移的 LLM 配置，但读不到 runtime_settings，"
+            "无法判断是否已导入（先看 runtime.config 那条）：" + "、".join(sorted(keys)),
+        )
+        return
+    pending = sorted(key for key in keys if key not in stored)
+    imported = sorted(key for key in keys if key in stored)
+    if pending:
+        report.add(
+            "llm_config.env_pending_import",
+            "WARN",
+            "这些 LLM 配置尚未导入，清理前先跑 app config import-env"
+            "（运行时已只读数据库）：" + "、".join(pending),
+        )
+    if imported:
         report.add(
             "llm_config.env_leftover",
             "WARN",
             "这些 LLM 配置已迁移到数据库，但 .env 里还留着（可清理）："
-            + "、".join(sorted(keys)),
+            + "、".join(imported),
         )
+
+
+async def _stored_keys() -> set[str] | None:
+    """库里已有的键名；读不到返回 None。
+
+    只要键名：判断「导没导过」不需要解密整表，缺主密钥时这条检查照样能跑。
+    """
+    from sqlalchemy import select
+
+    from db.runtime_settings import RuntimeSetting
+    from db.session import get_session_factory
+
+    try:
+        async with get_session_factory()() as session:
+            return set((await session.scalars(select(RuntimeSetting.key))).all())
+    except Exception:  # noqa: BLE001 - 库不可用由 runtime.config 那条报
+        return None
 
 
 def _leftover_keys() -> set[str]:

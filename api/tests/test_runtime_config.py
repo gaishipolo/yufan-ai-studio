@@ -468,18 +468,8 @@ async def test_doctor_warns_when_master_key_missing_and_table_empty(
     assert "拒绝" in check.message
 
 
-def test_module_health_warns_about_leftover_env_keys(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """`.env` 里还留着已迁移的键 → 模块自检 WARN（不 FAIL），并点名是哪几个。
-
-    bootstrap 键（`LLM_ALLOWED_HOSTS`）必须排除：它**不能**搬进库，提示「可清理」
-    等于教人把私网网关白名单删掉。
-    """
-    from api.diagnostics import DoctorReport
-    from modules.llm_config import health as llm_health
-    from modules.model_driver import health as driver_health
-
+def _env_with_migrated_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """一份含「已迁移键 + bootstrap 键」的 `.env`，两个模块自检共用。"""
     env_file = tmp_path / "prod.env"
     env_file.write_text(
         "IMAGE_ASSET_ALLOWED_HOSTS=cos.example.com\n"
@@ -489,7 +479,31 @@ def test_module_health_warns_about_leftover_env_keys(
         encoding="utf-8",
     )
     monkeypatch.setattr("core.config.ENV_FILE", env_file)
-    monkeypatch.setattr(llm_health, "ENV_FILE", env_file)
+    monkeypatch.setattr("modules.llm_config.health.ENV_FILE", env_file)
+    return env_file
+
+
+def test_module_health_warns_about_leftover_keys_already_imported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """库里已有行 + `.env` 还留着 → 「可清理」；bootstrap 键不能出现在这条里。
+
+    `LLM_ALLOWED_HOSTS` 是 bootstrap 级（不能搬进库），提示「可清理」等于教人
+    把私网网关白名单删掉。
+    """
+    from api.diagnostics import DoctorReport
+    from modules.llm_config import health as llm_health
+    from modules.model_driver import health as driver_health
+
+    _env_with_migrated_keys(tmp_path, monkeypatch)
+    asyncio.run(
+        _seed_rows(
+            {
+                "IMAGE_ASSET_ALLOWED_HOSTS": "cos.example.com",
+                "LLM_PRIMARY_API_KEY": "sk-x",
+            }
+        )
+    )
 
     report = DoctorReport()
     asyncio.run(driver_health.check(report))
@@ -505,3 +519,53 @@ def test_module_health_warns_about_leftover_env_keys(
     assert llm_check.level == "WARN"
     assert "LLM_PRIMARY_API_KEY" in llm_check.message
     assert "LLM_ALLOWED_HOSTS" not in llm_check.message
+
+    # 已经导过的不该再说「尚未导入」：那句话的下一步动作是「先导入」，方向相反
+    assert "model_driver.env_pending_import" not in checks
+    assert "llm_config.env_pending_import" not in checks
+
+
+def test_module_health_warns_about_keys_never_imported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`.env` 有、库里没有 → 「尚未导入」，**不能**说成「可清理」。
+
+    反过来的误报更贵：运行时已经只读数据库，照着「可清理」删掉 `.env` 等于把
+    白名单和供应商配置一起删了（白名单退回黑名单兜底、LLM 页零供应商）。
+    """
+    from api.diagnostics import DoctorReport
+    from modules.llm_config import health as llm_health
+    from modules.model_driver import health as driver_health
+
+    _env_with_migrated_keys(tmp_path, monkeypatch)
+
+    report = DoctorReport()
+    asyncio.run(driver_health.check(report))
+    asyncio.run(llm_health.check(report))
+
+    checks = {item.name: item for item in report.checks}
+    driver_check = checks["model_driver.env_pending_import"]
+    assert driver_check.level == "WARN"
+    assert "IMAGE_ASSET_ALLOWED_HOSTS" in driver_check.message
+    assert "尚未导入" in driver_check.message
+    assert "app config import-env" in driver_check.message
+    assert "可清理" not in driver_check.message
+
+    llm_check = checks["llm_config.env_pending_import"]
+    assert llm_check.level == "WARN"
+    assert "LLM_PRIMARY_API_KEY" in llm_check.message
+    assert "尚未导入" in llm_check.message
+    assert "LLM_ALLOWED_HOSTS" not in llm_check.message
+
+    assert "model_driver.env_leftover" not in checks
+    assert "llm_config.env_leftover" not in checks
+
+
+async def _seed_rows(values: dict[str, str]) -> None:
+    async with get_session_factory()() as session:
+        await store.write(
+            session,
+            values,
+            secret_keys={"LLM_PRIMARY_API_KEY"},
+            actor="tester",
+        )
