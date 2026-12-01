@@ -63,6 +63,22 @@ def _env_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str) -> Pat
     return path
 
 
+def _run(*args: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """起一个真 CLI 进程：退出码是发布脚本唯一看得懂的东西。"""
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", **(extra_env or {})}
+    return subprocess.run(
+        [sys.executable, "-m", "cli", *args],
+        cwd=API_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=180,
+        check=False,
+    )
+
+
 async def test_dry_run_writes_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _env_file(
         monkeypatch,
@@ -220,7 +236,101 @@ async def test_bad_values_are_rejected_before_writing(
     with pytest.raises(ValueError):
         await import_env(dry_run=False, overwrite=False)
 
+    # 密钥走页面的 `validate_env_value`：超长/带换行的值写进库，运行时发请求时才炸。
+    _env_file(
+        monkeypatch,
+        tmp_path,
+        f"LLM_PRIMARY_BASE_URL=https://api.example.com/v1\nLLM_PRIMARY_API_KEY={'k' * 2100}\n",
+    )
+    with pytest.raises(ValueError):
+        await import_env(dry_run=False, overwrite=False)
+
     assert await _rows() == {}
+
+
+async def test_model_id_must_carry_the_provider_prefix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """无前缀的 id 在运行时路由不到任何供应商：页面会拒，导入也得拒。"""
+    _env_file(
+        monkeypatch,
+        tmp_path,
+        "LLM_PRIMARY_BASE_URL=https://api.example.com/v1\n"
+        'LLM_PRIMARY_MODELS=[{"id":"fast","upstream":"fast-1"}]\n',
+    )
+
+    with pytest.raises(ValueError, match="primary/"):
+        await import_env(dry_run=False, overwrite=False)
+
+    assert await _rows() == {}
+
+
+async def test_duplicate_model_id_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """同一个平台 id 映射到两个上游名时，运行时只会随机命中其中一个。"""
+    _env_file(
+        monkeypatch,
+        tmp_path,
+        "LLM_PRIMARY_BASE_URL=https://api.example.com/v1\n"
+        'LLM_PRIMARY_MODELS=[{"id":"primary/fast","upstream":"fast-1"},'
+        '{"id":"primary/fast","upstream":"fast-2"}]\n',
+    )
+
+    with pytest.raises(ValueError, match="重复"):
+        await import_env(dry_run=False, overwrite=False)
+
+    assert await _rows() == {}
+
+
+async def test_chain_member_must_exist_in_the_import_or_the_database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """链里指向一个谁都没有的模型 = 页面显示默认模型、运行时 400。"""
+    _env_file(
+        monkeypatch,
+        tmp_path,
+        "LLM_PRIMARY_BASE_URL=https://api.example.com/v1\n"
+        'LLM_PRIMARY_MODELS=[{"id":"primary/fast","upstream":"fast-1"}]\n'
+        'LLM_MODEL_CHAIN=["primary/slow"]\n',
+    )
+    with pytest.raises(ValueError, match="primary/slow"):
+        await import_env(dry_run=False, overwrite=False)
+
+    # 库里已有的模型也算数：分成两次发布导入（先供应商、后链）是正常操作。
+    async with get_session_factory()() as session:
+        await store.write(
+            session,
+            {"LLM_PRIMARY_MODELS": '[{"id":"primary/slow","upstream":"slow-1"}]'},
+            secret_keys=set(),
+            actor="tester",
+        )
+    _env_file(monkeypatch, tmp_path, 'LLM_MODEL_CHAIN=["primary/slow"]\n')
+
+    await import_env(dry_run=False, overwrite=False)
+    assert (await _rows())["LLM_MODEL_CHAIN"].value == '["primary/slow"]'
+
+
+async def test_models_and_chain_are_stored_in_canonical_form(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """入库形状与页面写入的一致：JSON 收紧、上游名去空格、前缀补齐。"""
+    _env_file(
+        monkeypatch,
+        tmp_path,
+        "LLM_PRIMARY_BASE_URL=https://api.example.com/v1\n"
+        'LLM_PRIMARY_MODELS=[ { "id" : "primary/fast" , "upstream" : " fast-1 " } ]\n'
+        'LLM_MODEL_CHAIN=[ "primary/fast" ]\n',
+    )
+
+    await import_env(dry_run=False, overwrite=False)
+
+    rows = await _rows()
+    assert (
+        rows["LLM_PRIMARY_MODELS"].value
+        == '[{"id":"primary/fast","upstream":"fast-1"}]'
+    )
+    assert rows["LLM_MODEL_CHAIN"].value == '["primary/fast"]'
 
 
 async def test_missing_master_key_refuses_to_import_secrets(
@@ -262,6 +372,71 @@ async def test_export_masks_secrets_unless_asked(
 def test_gen_key_is_32_bytes_base64() -> None:
     raw = base64.b64decode(gen_key(), validate=True)
     assert len(raw) == 32
+
+
+async def test_export_refuses_to_overwrite_the_live_env_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """把快照写回 `.env` 之后，下次启动与 `import-env` 读到的都是导出内容。"""
+    live = tmp_path / ".env"
+    live.write_text("GRSAI_API_KEY=sk-live\n", encoding="utf-8")
+    monkeypatch.setattr("runtime_config_cli.ENV_FILE", live)
+    async with get_session_factory()() as session:
+        await store.write(
+            session,
+            {"IMAGE_ASSET_ALLOWED_HOSTS": "cdn.example.com"},
+            secret_keys=set(),
+            actor="tester",
+        )
+
+    with pytest.raises(ValueError, match="--force"):
+        await export_env(str(live), include_secrets=False)
+    assert live.read_text(encoding="utf-8") == "GRSAI_API_KEY=sk-live\n"
+
+    assert await export_env(str(live), include_secrets=False, force=True) == 1
+    assert "IMAGE_ASSET_ALLOWED_HOSTS=cdn.example.com" in live.read_text(encoding="utf-8")
+
+
+def test_cli_export_refuses_the_live_env_file_with_a_non_zero_exit(tmp_path: Path) -> None:
+    """退出码要非 0：发布脚本不会读中文提示。"""
+    live = tmp_path / ".env"
+    live.write_text("GRSAI_API_KEY=sk-live\n", encoding="utf-8")
+
+    result = _run(
+        "config",
+        "export-env",
+        "--out",
+        str(live),
+        extra_env={"SETTINGS_ENV_FILE": str(live)},
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "--force" in result.stderr
+    assert live.read_text(encoding="utf-8") == "GRSAI_API_KEY=sk-live\n"
+
+
+def test_empty_import_scope_fails_the_release_gate() -> None:
+    """0 个键 ≠ 成功：最可能是 `ENV_FILE` 指向了不存在的文件（相对路径按 cwd 解析）。"""
+    result = _run(
+        "config", "import-env", extra_env={"SETTINGS_ENV_FILE": "no-such.env"}
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "没有可导入的键" in result.stderr
+
+
+def test_import_twice_exits_zero_when_nothing_needs_writing(tmp_path: Path) -> None:
+    """幂等重跑不是失败：键都在、只是不必再写，发布脚本要能连跑两次。"""
+    env_file = tmp_path / "prod.env"
+    env_file.write_text("IMAGE_ASSET_ALLOWED_HOSTS=cdn.example.com\n", encoding="utf-8")
+    extra_env = {"SETTINGS_ENV_FILE": str(env_file)}
+
+    first = _run("config", "import-env", extra_env=extra_env)
+    assert first.returncode == 0, first.stdout + first.stderr
+
+    second = _run("config", "import-env", extra_env=extra_env)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert "已写入 0 个" in second.stdout
 
 
 def test_cli_config_gen_key_is_registered() -> None:

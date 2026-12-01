@@ -6,8 +6,8 @@ app seed [--reset]                 # 灌演示数据
 app create-admin --username admin  # 创建/修复超级管理员（生产首启必跑一次）
 app modules                        # 列出已发现的模块与权限点
 app models                         # 列出可用模型（供应商路由结果）
-app config import-env [--dry-run] [--overwrite]  # 把 .env 里的运行时配置搬进数据库
-app config export-env --out <file> [--include-secrets]  # 导出快照（默认脱敏），回滚用
+app config import-env [--dry-run] [--overwrite]  # 把 .env 运行时配置搬进数据库（0 键 = 非 0 退出）
+app config export-env --out <file> [--include-secrets] [--force]  # 导出快照（默认脱敏），回滚用
 app config gen-key                 # 生成 32 字节 base64 主密钥（CONFIG_SECRET_KEY）
 app export-openapi                 # 导出接口契约（docs/ + 前端 TS 类型）
 app migrate-storage                # 把本地 storage 根目录的对象搬进当前驱动（local → s3）
@@ -299,10 +299,13 @@ def _cmd_config_import_env(args: argparse.Namespace) -> None:
     if not report.keys:
         # 0 个键几乎总是「文件路径不对」：相对路径的 `.env` 按**当前工作目录**解析，
         # 在仓库根跑 `app config import-env` 会读到一份空文件却看起来一切正常。
+        # 这是发布闸门：**必须非 0 退出**，否则发布脚本会把「什么都没导入」当成成功。
+        # 幂等重跑（键都在、只是不需要再写）仍然退出 0——那种情况 `report.keys` 非空。
         print(
             f"没有可导入的键：确认 {ENV_FILE} 存在，且含运维页字段或 LLM_* 配置",
             file=sys.stderr,
         )
+        raise SystemExit(1)
     verb = "将写入" if args.dry_run else "已写入"
     print(
         f"导入范围 {len(report.keys)} 个键，{verb} {len(report.to_write)} 个"
@@ -322,21 +325,32 @@ def _cmd_config_import_env(args: argparse.Namespace) -> None:
 
 
 def _cmd_config_export_env(args: argparse.Namespace) -> None:
-    """应急导出：默认脱敏，`--include-secrets` 才写明文（并收紧文件权限）。"""
+    """应急导出：默认脱敏，`--include-secrets` 才写明文（落盘权限 0600）。
+
+    `--out` 指到 `ENV_FILE` 本身时默认拒绝（`export_env` 里判断）：那份文件是启动
+    配置与 `import-env` 的输入，被一份快照覆盖之后，下一次启动读到的就是导出内容。
+    """
     from infra.runtime_settings.crypto import SecretKeyMissing
     from runtime_config_cli import export_env
 
     try:
-        count = asyncio.run(export_env(args.out, include_secrets=args.include_secrets))
+        count = asyncio.run(
+            export_env(
+                args.out, include_secrets=args.include_secrets, force=args.force
+            )
+        )
     except SecretKeyMissing as exc:
         print(f"导出失败：{exc}（脱敏导出不需要主密钥，但明文导出需要）", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except ValueError as exc:
+        print(f"导出失败：{exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
     print(f"已导出 {count} 个键 → {args.out}")
     if args.include_secrets:
         print(
             "注意：文件含明文密钥。用完请删除或转移到受控位置"
-            "（Linux 上已收紧到 0600；Windows 的 chmod 只改只读位，别指望它）"
+            "（新建文件按 0600 创建；Windows 的权限位语义有限，别指望它）"
         )
     else:
         print("密钥已脱敏（值写成了注释行）。回滚要完整文件时加 --include-secrets。")
@@ -962,6 +976,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_config = sub.add_parser("config", help="运行时配置：导入 .env / 导出 / 生成主密钥")
     config_sub = p_config.add_subparsers(dest="config_action", required=True)
+    # 只为了让 `--force` 的帮助文案写出**真实**的 .env 路径（`SETTINGS_ENV_FILE`
+    # 可覆盖它，写死 ".env" 会让人对着另一份文件犯迷糊）。
+    from core.config import ENV_FILE as _env_file
 
     p_config_import = config_sub.add_parser(
         "import-env", help="把 .env 中的运行时配置导入数据库（幂等，默认不覆盖）"
@@ -977,7 +994,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_config_export.add_argument("--out", required=True, help="输出文件路径")
     p_config_export.add_argument(
-        "--include-secrets", action="store_true", help="连密钥明文一起导出（Linux 下落盘权限 0600）"
+        "--include-secrets", action="store_true", help="连密钥明文一起导出（新建文件按 0600 创建）"
+    )
+    p_config_export.add_argument(
+        "--force",
+        action="store_true",
+        help=f"允许把输出写到 {_env_file} 本身（默认拒绝：会把启动配置覆盖成一份快照）",
     )
     p_config_export.set_defaults(func=_cmd_config_export_env)
 

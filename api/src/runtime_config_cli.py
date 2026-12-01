@@ -26,6 +26,20 @@ MODELS/TIMEOUT_SEC`、`LLM_MODEL_CHAIN` 和运维页那几个字段都只从数�
 - **密钥**：运维页 `secret=True` 的字段与 `LLM_*_API_KEY`，以 `secret_keys` 交给
   `store.write` 加密（本模块不直接调 `encrypt_secret`），缺主密钥直接失败；
 - 写入行 `updated_by` 记为 `cli:config-import`，与页面修改区分开。
+
+## 与页面同一套校验
+
+`.env` 是手写的，页面上挡得住的东西它一样能带进来，所以导入不是「搬字符串」：
+
+- `LLM_<NAME>_MODELS` 交给页面那份 `llm_config.store.parse_models`（强制
+  `<name>/` 前缀、拒绝重复 id），入库的是 `encode_models` 的规范 JSON；
+- `LLM_MODEL_CHAIN` 交给 `parse_model_chain`，并交叉核对每个 id 都在
+  「本次导入的模型 ∪ 库里已有的模型 ∪ 环境变量提供的模型」里，入库的是
+  `encode_model_chain`；
+- `LLM_*_API_KEY` 走 `validate_env_value("密钥", ...)`（长度、换行、空字符）。
+
+否则同一个键会按「从页面写」还是「从 `.env` 导」长出两种形状，而页面对后者
+并不设防。
 """
 
 from __future__ import annotations
@@ -49,15 +63,20 @@ from infra.llm.providers.source import (
     LINE_RE,
     MODEL_CHAIN_KEY,
     discover_provider_names,
+    encode_model_chain,
     keys_of,
     parse_model_chain,
-    parse_model_entries,
     provider_config,
 )
 from infra.runtime_settings import store
 from infra.runtime_settings.crypto import decrypt_secret
 from infra.runtime_settings.resolve import get_resolver
-from modules.llm_config.store import validate_base_url
+from modules.llm_config.store import (
+    encode_models,
+    parse_models,
+    validate_base_url,
+    validate_env_value,
+)
 from modules.model_driver.runtime_config import FIELDS, validate_value
 
 _ACTOR = "cli:config-import"
@@ -135,12 +154,86 @@ def _checked(key: str, value: str, check: Callable[[str], _T]) -> _T:
         raise ValueError(f"{key}：{exc}") from exc
 
 
+def _provider_name_of(key: str, suffix: str) -> str:
+    """`LLM_<NAME>_<SUFFIX>` → `<name>`（小写，与运行时的供应商名同一形状）。"""
+    return key[len(_LLM_PREFIX) : -len(f"_{suffix}")].lower()
+
+
+def _canonical_models(raw: str, name: str) -> str:
+    """页面那份解析 + 编码：强制 `<name>/` 前缀、拒绝重复 id。"""
+    return encode_models(parse_models(raw, name))
+
+
+def _canonical_chain(raw: str) -> str:
+    return encode_model_chain(parse_model_chain(raw))
+
+
+def _model_ids(raw: str, name: str) -> set[str]:
+    """一份 `LLM_<NAME>_MODELS` 里的平台模型 id；坏值返回空集。
+
+    这份值可能来自库里或环境变量（不是本次要写的），坏掉时页面已经会把它显示成
+    `config_error`、运行时也会明确报错——它不能为链提供成员，但不该让整次导入
+    卡在这份「不归本次管」的旧配置上。
+    """
+    try:
+        return {model.id for model in parse_models(raw, name)}
+    except ValueError:
+        return set()
+
+
+async def _stored_models() -> set[str]:
+    """库里已有的模型 id。只认 `_MODELS` 行：它们从不加密，不必为了链校验解密整表。
+
+    代价是「库里模型列表被标成密钥」这种不可能的形状会被跳过（`is_secret` 行不解析），
+    换来的是**缺主密钥时这条校验照样能跑**——链的成员是公开信息。
+    """
+    async with get_session_factory()() as session:
+        rows = (
+            await session.execute(
+                select(RuntimeSetting.key, RuntimeSetting.value, RuntimeSetting.is_secret)
+            )
+        ).all()
+    ids: set[str] = set()
+    for key, value, is_secret in rows:
+        if is_secret or not key.startswith(_LLM_PREFIX):
+            continue
+        if not key.endswith(f"_{_MODELS_SUFFIX}"):
+            continue
+        ids |= _model_ids(value, _provider_name_of(key, _MODELS_SUFFIX))
+    return ids
+
+
+async def _check_chain_members(clean: Mapping[str, str]) -> None:
+    """链里的每个 id 必须真的存在，否则页面显示「默认模型」而运行时 400。
+
+    可用集合 = 本次导入的模型 ∪ 库里已有的模型 ∪ 环境变量提供的模型。第三项不能
+    漏：环境变量提供的 `_MODELS` 不进库（env > DB），但它在运行时照样是可用的。
+    """
+    raw = clean.get(MODEL_CHAIN_KEY)
+    if raw is None:
+        return
+    chain = parse_model_chain(raw)
+    if not chain:
+        return
+    available: set[str] = set()
+    for source in (clean, os.environ):
+        for key, value in source.items():
+            if key.startswith(_LLM_PREFIX) and key.endswith(f"_{_MODELS_SUFFIX}"):
+                available |= _model_ids(value, _provider_name_of(key, _MODELS_SUFFIX))
+    available |= await _stored_models()
+    unknown = [model_id for model_id in chain if model_id not in available]
+    if unknown:
+        raise ValueError(
+            f"{MODEL_CHAIN_KEY}：这些模型不在任何供应商的模型映射里：" + "、".join(unknown)
+        )
+
+
 def _validate_import(values: Mapping[str, str]) -> dict[str, str]:
     """按页面同一套校验走一遍，返回**归一化后**的值。
 
-    运维页字段与网关地址的校验函数本身有返回值（去空格、域名小写、去掉末尾
-    `/`），页面写入的就是它；导入若把 `.env` 原文塞进库，同一个键在两条路径上
-    会长得不一样。模型列表与降级链按原样入库：运行时解析的是同一份 JSON。
+    运维页字段、网关地址、模型列表与降级链的校验函数本身有返回值，页面写入的就是
+    那些返回值（去空格、域名小写、去掉末尾 `/`、模型 id 补前缀、JSON 收紧成一种
+    形状）；导入若把 `.env` 原文塞进库，同一个键在两条路径上会长得不一样。
     """
     fields = {field.key for field in FIELDS}
     clean: dict[str, str] = {}
@@ -149,13 +242,17 @@ def _validate_import(values: Mapping[str, str]) -> dict[str, str]:
             # `partial` 而不是 lambda：循环变量的绑定在这里就要定下来。
             clean[key] = _checked(key, value, partial(validate_value, key))
         elif key == MODEL_CHAIN_KEY:
-            _checked(key, value, parse_model_chain)
-            clean[key] = value
+            clean[key] = _checked(key, value, _canonical_chain)
         elif key.endswith(f"_{_BASE_URL_SUFFIX}"):
             clean[key] = _checked(key, value, validate_base_url)
         elif key.endswith(f"_{_MODELS_SUFFIX}"):
-            _checked(key, value, parse_model_entries)
-            clean[key] = value
+            clean[key] = _checked(
+                key,
+                value,
+                partial(_canonical_models, name=_provider_name_of(key, _MODELS_SUFFIX)),
+            )
+        elif key.endswith(f"_{_API_KEY_SUFFIX}"):
+            clean[key] = _checked(key, value, partial(validate_env_value, "密钥"))
         elif key.endswith(f"_{_TIMEOUT_SUFFIX}"):
             _validate_timeout(key, value)
             clean[key] = value
@@ -197,6 +294,8 @@ async def import_env(*, dry_run: bool, overwrite: bool) -> ImportReport:
     clean = _validate_import(
         {key: value for key, value in wanted.items() if key not in os.environ}
     )
+    # 链的成员校验要读库（「库里已有的模型」也算数），所以放在纯校验之后。
+    await _check_chain_members(clean)
     secret_keys = _secret_keys(clean)
 
     to_write = dict(clean)
@@ -222,13 +321,45 @@ async def import_env(*, dry_run: bool, overwrite: bool) -> ImportReport:
     )
 
 
-async def export_env(path: str, *, include_secrets: bool) -> int:
+def _is_live_env_file(target: Path) -> bool:
+    """输出路径是否就是运行时读的 `.env`（比较**解析后**的绝对路径）。
+
+    只做路径规范化与一次 stat：放在同步函数里，读起来明确它是「判断」而不是 IO。
+    """
+    return target.resolve() == Path(ENV_FILE).resolve()
+
+
+def _write_private(path: Path, text: str) -> None:
+    """创建那一刻就是 0600：明文密钥没有「先 0644 再 chmod」那个窗口。
+
+    代价是**已存在的文件保留它自己的权限**（`O_CREAT` 的 mode 只对新建生效）。
+    导出的正常用法就是给一个新路径；要覆盖旧文件请先确认它的权限。
+    """
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, text.encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+async def export_env(path: str, *, include_secrets: bool, force: bool = False) -> int:
     """把库里的运行时配置导出成 `.env` 形状，默认脱敏。
 
     这是**回滚**用的：清理 `.env` 之后要退回旧镜像，得先有这份文件。
     脱敏时密钥写成 `# KEY=<masked>`（注释行）—— dotenv 解析器不会把它读成值，
     也就不会用掩码把真密钥覆盖掉。只读键名时不碰密文，缺主密钥也能列清单。
+
+    `--out` 指向 `ENV_FILE` 本身时**默认拒绝**：那份文件是启动配置与 `import-env`
+    的输入，被一份快照（或一份全是注释的脱敏文件）覆盖之后，下一次启动读到的就是
+    导出内容，而且没有任何提示。`force=True` 才允许。
     """
+    target = Path(path)
+    if not force and _is_live_env_file(target):
+        raise ValueError(
+            f"{target} 就是运行时读取的 {ENV_FILE}：导出会把它覆盖成一份快照，"
+            "下次启动与 `config import-env` 读到的都是导出内容。"
+            "请换一个输出路径；确实要覆盖请显式加 --force"
+        )
     async with get_session_factory()() as session:
         rows = (await session.scalars(select(RuntimeSetting))).all()
     lines: list[str] = []
@@ -238,14 +369,14 @@ async def export_env(path: str, *, include_secrets: bool) -> int:
             continue
         value = decrypt_secret(row.key, row.value) if row.is_secret else row.value
         lines.append(f"{row.key}={value}")
-    target = Path(path)
-    # 写文件是阻塞调用：命令是一次性的，但 `export_env` 也可能被接口/脚本 await，
-    # 不把阻塞 IO 放进事件循环（与 `store.write` 之外的重活同一个处理）。
-    await asyncio.to_thread(target.write_text, "\n".join(lines) + "\n", encoding="utf-8")
+    text = "\n".join(lines) + "\n"
     if include_secrets:
-        # 明文密钥落盘：收紧到属主可读写。Windows 上 chmod 语义有限，真正兜底的是
-        # 「导出到受控目录、用完就删」这条运维纪律。
-        await asyncio.to_thread(target.chmod, 0o600)
+        # 明文密钥落盘：权限收紧在创建那一刻（见 `_write_private`）。
+        await asyncio.to_thread(_write_private, target, text)
+    else:
+        # 写文件是阻塞调用：命令是一次性的，但 `export_env` 也可能被接口/脚本
+        # await，不把阻塞 IO 放进事件循环。
+        await asyncio.to_thread(target.write_text, text, encoding="utf-8")
     return len(lines)
 
 
