@@ -747,7 +747,9 @@ class RuntimeSettingsResolver:
             self._loaded = True
 
     async def run_forever(self, stop: asyncio.Event) -> None:
-        interval = max(0.2, float(get_settings().config_cache_ttl_seconds))
+        from infra.runtime_settings import poll_interval_seconds
+
+        interval = poll_interval_seconds()
         while not stop.is_set():
             try:
                 await self.refresh()
@@ -1066,6 +1068,7 @@ def list_items() -> tuple[ConfigItem, ...]:
 
 ```python
     from core.exceptions import AppError, BadRequest, InvalidState
+    from cryptography.exceptions import InvalidTag
     from infra.runtime_settings.crypto import SecretKeyMissing
     from infra.runtime_settings.resolve import ConfigUnavailable
     from infra.runtime_settings.store import RuntimeConflict
@@ -1075,12 +1078,16 @@ def list_items() -> tuple[ConfigItem, ...]:
         await get_resolver().refresh()
     except ConfigUnavailable as exc:
         raise AppError(str(exc), http_status=503) from exc
+    except (SecretKeyMissing, InvalidTag) as exc:
+        raise AppError("运行时配置无法解密，请检查 CONFIG_SECRET_KEY", http_status=503) from exc
 
     # PUT：
     try:
         result = await apply_updates(session, dict(payload.values), actor.id)
     except SecretKeyMissing as exc:
         raise BadRequest(str(exc)) from exc
+    except InvalidTag as exc:
+        raise BadRequest("密钥解密失败：CONFIG_SECRET_KEY 可能已变更") from exc
     except RuntimeConflict as exc:
         raise InvalidState(str(exc)) from exc
     except ValueError as exc:
@@ -1432,7 +1439,7 @@ async def save_model_chain(session: AsyncSession, models: Sequence[str], actor: 
 
 所有调用点：加 `session: SessionDep`，把 `run_in_threadpool(save_provider, ...)` 改为 `await save_provider(session, ...)`；`list_providers` 用 `get_resolver().values()`，GET 前 `await get_resolver().refresh()`。删除 `run_in_threadpool` import（若不再使用）。
 
-错误映射：`SecretKeyMissing` → `BadRequest`（密钥写入 400）；`RuntimeConflict` → `InvalidState`（409）；`ConfigUnavailable` → `AppError(http_status=503)`。GET 列表在 `ConfigUnavailable` 时返回 503。
+错误映射：`SecretKeyMissing` → `BadRequest`（密钥写入 400）；`InvalidTag` → `BadRequest`（主密钥变更/错误）；`RuntimeConflict` → `InvalidState`（409）；`ConfigUnavailable` → `AppError(http_status=503)`。GET 列表在 `ConfigUnavailable` / `InvalidTag` 时返回 503。
 
 - [ ] **Step 5: 改 rename / 迁移**
 
