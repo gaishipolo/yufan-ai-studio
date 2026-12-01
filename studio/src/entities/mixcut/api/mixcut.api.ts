@@ -92,5 +92,9 @@ export const mixcutApi = {
   approveAll: (orderId: string) =>
     api.post<MixcutReviewBatchOut>(`/mixcut/orders/${orderId}/review/approve-all`),
   video: (renderId: string) =>
-    api.get<Blob>(`/mixcut/renders/${renderId}/video`, { responseType: 'blob' }),
+    api.get<Blob>(
+      `/mixcut/renders/${renderId}/video`,
+      undefined,
+      { responseType: 'blob' },
+    ),
 };

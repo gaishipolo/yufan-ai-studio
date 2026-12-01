@@ -235,6 +235,7 @@ export function useMixcutRenderVideo(renderId: string | null) {
   const query = useQuery({
     queryKey: [...mixcutKeys.all, 'render-video', renderId],
     enabled: !!renderId,
+    retry: false,
     staleTime: 5 * 60_000,
     queryFn: () => mixcutApi.video(renderId!),
   });

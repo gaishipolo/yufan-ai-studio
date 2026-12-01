@@ -109,7 +109,9 @@ export default function MixcutReviewPage() {
                   </Chip>
                 </div>
               </div>
-              {cut.render?.videoUrl && <RenderVideo render={cut.render} />}
+              {cut.status === 'pending_review' && cut.render?.videoUrl && (
+                <RenderVideo render={cut.render} />
+              )}
               <p className="truncate text-meta text-ink-mute">
                 {(cut.picks ?? []).map((pick) => pick.name).join(' / ')}
               </p>

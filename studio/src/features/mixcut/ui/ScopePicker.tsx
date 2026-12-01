@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useMixcutAssets } from '@/entities/mixcut/api/mixcut.queries';
-import { Button, Modal } from '@/shared/ui';
+import { Button, Modal, Pager } from '@/shared/ui';
 import { MixcutAssetGrid } from './MixcutAssetGrid';
+
+const PAGE_SIZE = 100;
 
 interface ScopePickerProps {
   open: boolean;
@@ -12,11 +14,17 @@ interface ScopePickerProps {
 
 export function ScopePicker({ open, value, onClose, onConfirm }: ScopePickerProps) {
   const [picked, setPicked] = useState<string[]>(value);
-  const list = useMixcutAssets({ invalid: false, page: 1, pageSize: 200 });
+  const [page, setPage] = useState(1);
+  const list = useMixcutAssets({ invalid: false, page, pageSize: PAGE_SIZE });
   const items = list.data?.items ?? [];
+  const total = list.data?.total ?? 0;
+  const totalPages = Math.ceil(total / PAGE_SIZE);
 
   useEffect(() => {
-    if (open) setPicked(value);
+    if (open) {
+      setPicked(value);
+      setPage(1);
+    }
   }, [open, value]);
 
   return (
@@ -38,6 +46,14 @@ export function ScopePicker({ open, value, onClose, onConfirm }: ScopePickerProp
             )
           }
         />
+        {totalPages > 1 && (
+          <Pager
+            page={page}
+            totalPages={totalPages}
+            busy={list.isFetching}
+            onChange={setPage}
+          />
+        )}
         <div className="flex items-center justify-between">
           <span className="text-xs text-ink-mute">已选 {picked.length} 条</span>
           <div className="flex gap-2">

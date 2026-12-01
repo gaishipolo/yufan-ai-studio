@@ -157,7 +157,9 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
             {cut.status === 'approved' && cut.render?.libraryAssetId && (
               <p className="text-meta text-ink-mute">已入库 · {cut.render.libraryAssetId}</p>
             )}
-            {cut.render?.videoUrl && <RenderVideo render={cut.render} />}
+            {cut.status === 'pending_review' && cut.render?.videoUrl && (
+              <RenderVideo render={cut.render} />
+            )}
           </Panel>
         ))}
       </div>
