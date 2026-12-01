@@ -13,7 +13,8 @@ from db.base import Base, utcnow
 class RuntimeSetting(Base):
     __tablename__ = "runtime_settings"
 
-    #: 与现有环境变量键完全同名，例如 AGNES_API_KEY、LLM_primary_BASE_URL
+    #: 与现有环境变量键完全同名，例如 AGNES_API_KEY、LLM_PRIMARY_BASE_URL
+    #: （键名一律大写、精确匹配：`LLM_primary_BASE_URL` 是另一个键，读不到）
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     #: 非密钥为明文；密钥为 v1:<nonce>:<ciphertext>
     value: Mapped[str] = mapped_column(Text, default="", nullable=False)
