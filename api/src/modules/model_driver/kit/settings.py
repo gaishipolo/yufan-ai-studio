@@ -1,4 +1,4 @@
-"""驱动配置的 mtime 指纹缓存 —— 兼容层。
+"""驱动配置的 revision 缓存 —— 兼容层。
 
 实现上移到 `infra/env_settings.py`：白名单（image / library 模块）也要用这套
 热生效机制，而业务模块之间禁止 import（`tests/test_architecture.py`）。

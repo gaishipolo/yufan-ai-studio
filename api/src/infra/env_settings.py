@@ -1,4 +1,4 @@
-"""驱动配置的 mtime 指纹缓存：改 `.env` 下次请求即生效，无需重启。
+"""驱动配置的 revision 缓存：改配置（`.env` / 环境变量 / 数据库）下次请求即生效。
 
 ## 为什么不用 `lru_cache`
 
@@ -14,17 +14,18 @@
 
 ## 缓存键
 
-`(ENV_FILE 的 mtime_ns, size)` + **进程内环境变量快照指纹**。
+**配置 revision + 环境变量前缀快照**。
 
-- 文件没变 → 1 次 `stat()`，复用实例（成本与原 lru_cache 相当）
-- 文件变了 → 重读 + 重建（下次请求生效）
+- 数据库里的运行时配置变了 → revision 变（由轮询刷新到 resolver）→ 重建
 - 环境变量变了（容器注入 / 测试 monkeypatch）→ 快照指纹变 → 重建
+- 数据库覆盖值按前缀收进实例构造参数，环境变量**不进覆盖**（优先级 env > DB）
+- 写 `.env` 后由写入端 `clear_cache()` 让改动立刻生效
 - 坏配置**不缓存**（否则坏值被粘住，改好了也不生效）
 
 ## 为什么不做成 TTL
 
 TTL 的「最长延迟 N 秒」在**改 key 止血**场景里意味着继续用坏 key 提交 N 秒。
-mtime 指纹是变更即生效，没有时间窗（对应 D3 拍板）。
+revision 是变更即生效：写入方 bump revision，各副本轮询到就重建（对应 D3 拍板）。
 """
 
 from __future__ import annotations
@@ -32,18 +33,12 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Callable
-from pathlib import Path
 from typing import TypeVar
-
-from core.config import ENV_FILE
-
-# ENV_FILE 在 core.config 里是字符串（测试可改），用 Path 包一层
-_ENV_PATH = Path(ENV_FILE)
 
 T = TypeVar("T")
 
-# 缓存项：(mtime_ns, size, env 快照指纹) → 实例
-_cache: dict[tuple[type, int, int, tuple[tuple[str, str], ...]], object] = {}
+# 缓存项：(类, 配置 revision, env 快照指纹) → 实例
+_cache: dict[tuple[type, int, tuple[tuple[str, str], ...]], object] = {}
 
 #: 缓存条目上限。键里含 env 快照，所以**每次 env 变化都会新增一条键**。
 #: 正常部署 env 长期不变（只有 1 条），但密钥轮转 / 容器注入频繁变动时会累积。
@@ -70,19 +65,10 @@ def _env_snapshot(env_prefixes: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     )
 
 
-def _file_fingerprint() -> tuple[int, int]:
-    try:
-        stat = _ENV_PATH.stat()
-    except OSError:
-        # 没有 .env 文件（纯环境变量部署）：用固定指纹，靠 env 快照感知变化
-        return (0, 0)
-    return (stat.st_mtime_ns, stat.st_size)
-
-
 def vendor_settings(
     cls: type[T], *, env_prefix: str | tuple[str, ...]
 ) -> Callable[[], T]:
-    """生成一个「按 mtime 指纹缓存」的 settings getter。
+    """生成一个「按配置 revision 缓存」的 settings getter。
 
     用法（驱动侧）：
         get_grsai_settings = vendor_settings(GrsaiSettings, env_prefix="GRSAI")
@@ -96,15 +82,23 @@ def vendor_settings(
     prefixes = (env_prefix,) if isinstance(env_prefix, str) else tuple(env_prefix)
 
     def getter() -> T:
-        mtime, size = _file_fingerprint()
+        from infra.runtime_settings.resolve import get_resolver
+
+        resolver = get_resolver()
         env_snapshot = _env_snapshot(prefixes)
-        key = (cls, mtime, size, env_snapshot)
+        key = (cls, resolver.revision(), env_snapshot)
         cached = _cache.get(key)
         if cached is not None:
             return cached  # type: ignore[return-value]
         if len(_cache) >= _MAX_CACHE_ENTRIES:
             _cache.clear()
-        instance = cls()
+        primary = prefixes[0]
+        # 只有 pydantic 的 Settings 知道自己的字段名；非 pydantic 的替身类没有
+        # `model_fields`，也就无从把数据库覆盖值映射成构造参数（不做覆盖）。
+        overrides = resolver.overrides_for_prefix(
+            primary, tuple(getattr(cls, "model_fields", ()))
+        )
+        instance = cls(**overrides)
         _cache[key] = instance
         return instance
 

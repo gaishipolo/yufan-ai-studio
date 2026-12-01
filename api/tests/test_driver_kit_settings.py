@@ -1,6 +1,7 @@
-"""配置热生效：mtime 指纹缓存 vs 原 lru_cache。
+"""配置热生效：revision 缓存 vs 原 lru_cache。
 
-钉住 D3 拍板：改 `.env` / 环境变量后**下次调用即生效**，无需重启。
+钉住 D3 拍板：改 `.env` / 环境变量 / 数据库里的运行时配置后**下次调用即生效**，
+无需重启。
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 
 import infra.env_settings as kit_settings
+from infra.runtime_settings.resolve import RuntimeSettingsResolver
 from modules.model_driver.kit.settings import clear_cache, vendor_settings
 
 
@@ -25,7 +27,7 @@ def test_env_change_invalidates_cache(monkeypatch) -> None:  # noqa: ANN001
     monkeypatch.setenv("TESTVENDOR_KEY", "first")
     assert getter().key == "first"
 
-    # 文件没变，但环境变量变了 → 快照指纹变 → 重建
+    # revision 没变，但环境变量变了 → 快照指纹变 → 重建
     monkeypatch.setenv("TESTVENDOR_KEY", "second")
     assert getter().key == "second"
 
@@ -36,14 +38,19 @@ def test_same_fingerprint_reuses_instance() -> None:
     assert getter() is getter()  # 命中缓存，不重建
 
 
-def test_env_file_mtime_change_invalidates(monkeypatch) -> None:  # noqa: ANN001
+def test_revision_change_invalidates(monkeypatch) -> None:  # noqa: ANN001
+    """数据库里的运行时配置变了（revision 推进）→ 下次调用重建实例。
+
+    以前这一条钉的是 `.env` 的 mtime：现在配置主存储换成数据库，变更信号是
+    revision（由轮询刷进 resolver），getter 按它作废缓存。
+    """
     clear_cache()
     getter = vendor_settings(FakeSettings, env_prefix="TESTVENDOR_")
     first = getter()
 
-    monkeypatch.setattr(kit_settings, "_file_fingerprint", lambda: (123456789, 99))
+    monkeypatch.setattr(RuntimeSettingsResolver, "revision", lambda self: 99)
     second = getter()
-    assert second is not first  # 指纹变了 → 重建
+    assert second is not first  # revision 变了 → 重建
 
 
 def test_bad_config_not_stuck(monkeypatch) -> None:  # noqa: ANN001
@@ -81,8 +88,8 @@ def test_no_driver_builds_its_own_cached_settings_getter() -> None:
     这正是 2026-11-23 空 key 事故的直接原因之一（改 `.env` 不生效，
     进程还在用旧值），也是 D3 要消灭的东西。
 
-    统一走 `kit/settings.py::vendor_settings`（mtime 指纹）：改 `.env`
-    下次请求即生效。
+    统一走 `kit/settings.py::vendor_settings`（revision 缓存）：改 `.env` /
+    环境变量 / 数据库里的运行时配置，下次请求即生效。
 
     `kit/settings.py` 自己不算违规（它在文档字符串里提到 `lru_cache`，
     且不导入它）。

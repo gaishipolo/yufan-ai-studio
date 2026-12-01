@@ -27,9 +27,6 @@ def env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         encoding="utf-8",
     )
     monkeypatch.setattr(rc, "_ENV_PATH", path)
-    from infra import env_settings
-
-    monkeypatch.setattr(env_settings, "_ENV_PATH", path)
     # pydantic-settings 的 env_file 在类定义时就固定了，测试里要一起指向临时文件
     from modules.library.ingest import IngestDownloadSettings
 
@@ -116,7 +113,7 @@ def test_secret_empty_value_means_no_change(env_file: Path) -> None:
 
 
 def test_whitelist_change_takes_effect_without_restart(env_file: Path) -> None:
-    """白名单 getter 走 mtime 指纹缓存：写文件后下一次读就是新值。"""
+    """白名单 getter 走 revision 缓存：写文件后 `clear_cache()` 让下一次读就是新值。"""
     from modules.library.ingest import get_ingest_download_settings
 
     before = get_ingest_download_settings().allowed_hosts

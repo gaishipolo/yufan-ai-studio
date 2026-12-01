@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -193,6 +193,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if settings.app_env != "prod":
         await _bootstrap_dev_schema()
 
+    # 运行时配置（数据库）必须在**任何读配置的动作之前**加载好：启动恢复会读
+    # 各驱动的设置，那时拿到的必须是这一版快照，而不是空快照回落成的默认值。
+    # 放在建表之后（第一次启动要读到刚建出来的 `runtime_settings` 表）。
+    from infra.runtime_settings.resolve import get_resolver
+
+    resolver = get_resolver()
+    try:
+        await resolver.refresh(force=True)
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"运行时配置加载失败：{exc}") from exc
+    config_stop = asyncio.Event()
+    config_task: asyncio.Task[None] | None = None
+    if settings.app_env != "test":
+        # 测试不启轮询：用例用显式 `await resolver.refresh(...)` 控制快照，
+        # 后台任务会和断言抢「这一版配置」的时序。
+        config_task = asyncio.create_task(resolver.run_forever(config_stop))
+
     # 启动恢复的唯一入口：模块自带的 startup 与框架恢复都在里面执行。
     # `worker_enabled` 是动作级约束（本实例不消费队列 → 不做恢复），
     # 贴在入口上才能同时覆盖两类实现（R13-01）。
@@ -270,6 +287,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # （比如任务内部抛了 RuntimeError）时，`finally` 直接中断，
         # 后面四个收尾动作**一个都不会执行**。现在每一段各自兜住并记账，
         # 收尾动作一个都不少。
+        # 轮询任务每 TTL 一次打库：只读、无副作用，先停它再走后面的收尾，
+        # 免得收尾期间它又建一个会话。
+        config_stop.set()
+        if config_task is not None:
+            config_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await config_task
+
         stop_scheduler.set()
         if scheduler_task is not None:
             # **先给宽限期，再强杀。** `serve()` 只在两轮之间检查 stop，
