@@ -7,7 +7,7 @@ import type { ConfigItemOut } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
 
 /**
- * 运行时配置：改数据库中的加密配置（白名单、供应商接入项与功能开关），
+ * 运行时配置：改数据库中的加密配置（白名单、混剪范围限制、供应商接入项与功能开关），
  * 保存后本副本立即生效，其它副本约 1–2 秒内收敛。
  *
  * 输入框自己会说清楚状态，不靠旁边的说明文字：
@@ -15,9 +15,70 @@ import { ApiError } from '@/shared/api/types';
  * - 密钥项 value 永远是空的，掩码放在 placeholder —— 看得到是哪把 key，
  *   一输入新值占位符自动让位，不输入就是不改；
  * - 只读项置灰 + 锁图标，原因放在 title 里（悬停可见，不占版面）。
+ *
+ * 每项下面还有一行「来源 · 默认值」：来源是环境变量时改库不生效，默认值决定
+ * 「取消改动 / 留空」之后回到哪。整数项在前端先按后端同一套区间挡一遍，
+ * 非法值（零、负数、超范围）当场说明原因并禁用保存。
  */
 
 const VENDOR_GROUP = '供应商接入';
+
+/**
+ * 一项配置的「来源 · 默认值」说明。
+ *
+ * 只写来源不够：看不到默认值，用户取消改动后不知道会回到哪；只写默认值也不够：
+ * 当前值可能来自环境变量，改库根本不生效。两项都摆在行下面，不改文案就都看得见。
+ */
+function sourceText(item: ConfigItemOut): string {
+  // 常态（库里覆盖、又没有默认值）不占一行：每项都挂一句「来源：数据库」只是噪声。
+  if (!item.default && item.source === 'database') return '';
+  const source =
+    item.source === 'environment'
+      ? '环境变量（只读）'
+      : item.source === 'database'
+        ? '数据库'
+        : '默认值';
+  if (item.source === 'default') {
+    return item.default
+      ? `来源：默认值（尚未覆盖，默认 ${item.default}）`
+      : '来源：默认值（尚未覆盖）';
+  }
+  return item.default
+    ? `来源：${source} · 默认 ${item.default}`
+    : `来源：${source}`;
+}
+
+/** 整数项的取值范围文案；与后端校验口径一致（只认十进制正整数）。 */
+function rangeText(item: ConfigItemOut): string {
+  const min = item.minimum;
+  const max = item.maximum;
+  if (min == null && max == null) return '整数';
+  if (min != null && max != null) return `${min}–${max} 的整数`;
+  if (min != null) return `不小于 ${min} 的整数`;
+  return `不大于 ${max} 的整数`;
+}
+
+/**
+ * 整数项在提交前的校验：后端会拒，但让人先在这里看到原因，不必等一次往返。
+ * 留空 = 恢复默认值（与其它可选配置项一致），不算非法。
+ */
+function integerError(item: ConfigItemOut, raw: string): string | undefined {
+  if (item.inputType !== 'integer') return undefined;
+  const text = raw.trim();
+  if (!text) return undefined;
+  const range = rangeText(item);
+  if (!/^[0-9]+$/.test(text)) {
+    return `只能是 ${range}（不能带负号、小数点或单位）`;
+  }
+  const value = Number(text);
+  if (
+    (item.minimum != null && value < item.minimum) ||
+    (item.maximum != null && value > item.maximum)
+  ) {
+    return `必须是 ${range}（当前 ${value}）`;
+  }
+  return undefined;
+}
 
 function splitVendor(label: string): { vendor: string; field: string } {
   const parts = label.trim().split(/\s+/);
@@ -62,30 +123,47 @@ function ConfigRow({
      后端也会拒绝写空值，页面得先让人看见这件事。 */
   const missing = Boolean(item.required) && !item.secret && !item.configured;
   const visibleLabel = label ?? item.label;
+  const invalid = integerError(item, value);
+  const error = missing ? '必填项当前未配置' : invalid;
 
   return (
-    <FormField
-      label={visibleLabel}
-      htmlFor={id}
-      required={item.required}
-      error={missing ? '必填项当前未配置' : undefined}
-    >
-      <TextInput
-        id={id}
-        value={value}
-        onChange={(event) => onChange(item.key, event.target.value)}
-        disabled={!editable}
-        autoComplete="off"
-        aria-invalid={missing || undefined}
-        placeholder={item.secret ? (item.masked || '未配置') : undefined}
-        title={
-          fromEnv
-            ? '由进程环境变量提供，页面改动不会影响生效值'
-            : item.hint || undefined
-        }
-        aria-label={item.label}
-      />
-    </FormField>
+    // 外面这层 div 是必须的：ConfigRow 被放进 grid 当作单元格，返回 Fragment 会让
+    // 「来源」那行单独占一格，输入框和说明就错位了。
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <FormField
+        label={visibleLabel}
+        htmlFor={id}
+        required={item.required}
+        hint={item.inputType === 'integer' ? rangeText(item) : undefined}
+        error={error}
+      >
+        <TextInput
+          id={id}
+          value={value}
+          onChange={(event) => onChange(item.key, event.target.value)}
+          disabled={!editable}
+          autoComplete="off"
+          inputMode={item.inputType === 'integer' ? 'numeric' : undefined}
+          aria-invalid={Boolean(error) || undefined}
+          placeholder={
+            item.secret
+              ? item.masked || '未配置'
+              : item.inputType === 'integer' && item.default
+                ? `留空恢复默认 ${item.default}`
+                : undefined
+          }
+          title={
+            fromEnv
+              ? '由进程环境变量提供，页面改动不会影响生效值'
+              : item.hint || undefined
+          }
+          aria-label={item.label}
+        />
+      </FormField>
+      {sourceText(item) ? (
+        <p className="text-micro text-ink-mute">{sourceText(item)}</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -119,6 +197,9 @@ function SwitchRow({
         </label>
         {item.hint ? (
           <p className="mt-0.5 text-micro text-ink-mute">{item.hint}</p>
+        ) : null}
+        {sourceText(item) ? (
+          <p className="mt-0.5 text-micro text-ink-mute">{sourceText(item)}</p>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -187,6 +268,10 @@ export default function RuntimeConfigSection() {
   const hasDraft = batchItems.some(
     (item) => (drafts[item.key] ?? '') !== baseline(item),
   );
+  // 前端先挡一道非法值（零、负数、超范围）：后端同样会拒，但没必要先让人等一次往返。
+  const hasInvalid = batchItems.some(
+    (item) => integerError(item, drafts[item.key] ?? '') !== undefined,
+  );
 
   function change(key: string, value: string) {
     setDrafts((prev) => ({ ...prev, [key]: value }));
@@ -231,12 +316,14 @@ export default function RuntimeConfigSection() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {hasDraft ? (
+            {hasInvalid ? (
+              <span className="text-micro text-danger">有非法值，请先修正</span>
+            ) : hasDraft ? (
               <span className="text-micro text-warn-deep">有未保存修改</span>
             ) : null}
             <Button
               onClick={save}
-              disabled={mutation.isPending || !hasDraft}
+              disabled={mutation.isPending || !hasDraft || hasInvalid}
               aria-label="保存配置"
             >
               {mutation.isPending ? '保存中…' : '保存配置'}
@@ -333,14 +420,27 @@ export default function RuntimeConfigSection() {
                     hint={group === '白名单' ? '必填；留空会让落盘与外部入库静默降级' : undefined}
                   />
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {groupItems.map((item) => (
-                      <ConfigRow
-                        key={item.key}
-                        item={item}
-                        value={drafts[item.key] ?? ''}
-                        onChange={change}
-                      />
-                    ))}
+                    {groupItems.map((item) =>
+                      // 同一组里可能既有数字输入又有开关（如「混剪」）：按项渲染，
+                      // 不再用「整组都是开关」去决定布局。
+                      item.inputType === 'boolean' ? (
+                        <div key={item.key} className="md:col-span-2">
+                          <SwitchRow
+                            item={item}
+                            checked={(drafts[item.key] ?? '') === 'true'}
+                            disabled={!item.editable || mutation.isPending}
+                            onToggle={toggle}
+                          />
+                        </div>
+                      ) : (
+                        <ConfigRow
+                          key={item.key}
+                          item={item}
+                          value={drafts[item.key] ?? ''}
+                          onChange={change}
+                        />
+                      ),
+                    )}
                   </div>
                 </section>
               );
