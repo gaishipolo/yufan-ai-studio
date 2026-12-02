@@ -60,11 +60,10 @@ export default function MixcutCreateOrderPage() {
             onManageFrameworks={() => openFrameworkDrawer()}
             preset={{
               title: reuse.data.title,
+              productId: reuse.data.productId,
               config: reuse.data.config,
               cutCount: reuse.data.cutCount,
-              scopeAssetIds: reuse.data.scopeAssetIds ?? [],
               reviewerId: reuse.data.reviewerId,
-              droppedScopeAssetIds: reuse.data.droppedScopeAssetIds ?? [],
             }}
           />
         )
