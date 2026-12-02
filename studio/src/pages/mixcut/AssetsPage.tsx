@@ -1,4 +1,10 @@
-import { useMemo, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Archive,
@@ -10,25 +16,44 @@ import {
   Settings2,
   X,
 } from 'lucide-react';
-import type { LibraryAssetOut, MixcutAssetOut } from '@/shared/api/schema';
+import type { LibraryAssetOut, MixcutAssetOut, MixcutFolderOut } from '@/shared/api/schema';
 import { useCan } from '@/shared/access/use-access';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
 import {
   useAddMixcutAssets,
   useBulkMixcutAssets,
+  useCopyMixcutAssets,
+  useCopyMixcutFolder,
+  useFolderMutations,
   useMixcutAssets,
   useMixcutFolders,
   useMixcutProducts,
   useMixcutTaxonomy,
+  useMoveMixcutAssets,
   useRemoveMixcutAsset,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { AddToMixcutModal } from '@/features/mixcut/ui/AddToMixcutModal';
 import { AssetDetailModal } from '@/features/mixcut/ui/AssetDetailModal';
+import {
+  ExplorerContextMenu,
+  type ExplorerMenuItem,
+} from '@/features/mixcut/ui/ExplorerContextMenu';
 import { FolderManagerModal } from '@/features/mixcut/ui/FolderManagerModal';
-import { FolderTreePanel } from '@/features/mixcut/ui/FolderTreePanel';
+import {
+  ASSET_DRAG_MIME,
+  FolderTreePanel,
+  type FolderMenuTarget,
+} from '@/features/mixcut/ui/FolderTreePanel';
 import { MixcutSidebar } from '@/features/mixcut/ui/MixcutSidebar';
 import { ProductManagerModal } from '@/features/mixcut/ui/ProductManagerModal';
 import { TaxonomyManagerModal } from '@/features/mixcut/ui/TaxonomyManagerModal';
+import {
+  canDropFolderInto,
+  clipboardSummary,
+  pasteSummary,
+  type ExplorerClipboard,
+} from '@/features/mixcut/model/explorer';
+import { folderErrorMessage } from '@/features/mixcut/model/folderMessages';
 import { flattenFolders, folderBreadcrumb } from '@/features/mixcut/model/folderTree';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { formatDuration } from '@/shared/lib/format';
@@ -56,8 +81,7 @@ type BulkAction =
   | 'remove'
   | 'addTags'
   | 'removeTags'
-  | 'setProduct'
-  | 'moveFolder';
+  | 'setProduct';
 
 /** 素材库的浏览位置：产品卡片墙 / 产品内目录 / 两个「未归属」视图 / 全量 / 失效。 */
 type LocationView = 'products' | 'product' | 'all' | 'unassigned' | 'unfiled' | 'invalid';
@@ -115,6 +139,11 @@ export default function MixcutAssetsPage() {
   const add = useAddMixcutAssets();
   const remove = useRemoveMixcutAsset();
   const bulk = useBulkMixcutAssets();
+  // 资源管理器：复制/移动素材、复制目录（跨产品粘贴也走这两个接口）。
+  const copyAssets = useCopyMixcutAssets();
+  const moveAssets = useMoveMixcutAssets();
+  const copyFolder = useCopyMixcutFolder();
+  const folderMutations = useFolderMutations();
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkCategory, setBulkCategory] = useState('');
@@ -129,7 +158,16 @@ export default function MixcutAssetsPage() {
   const [bulkTagMode, setBulkTagMode] = useState<'addTags' | 'removeTags' | null>(null);
   const [bulkTagIds, setBulkTagIds] = useState<string[]>([]);
   const [bulkProduct, setBulkProduct] = useState('');
-  const [bulkFolder, setBulkFolder] = useState('');
+  // 资源管理器状态：剪贴板、右键菜单、行内改名、拖拽中的目录、目录删除确认。
+  const [clipboard, setClipboard] = useState<ExplorerClipboard | null>(null);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    items: ExplorerMenuItem[];
+  } | null>(null);
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null);
+  const [confirmFolderDelete, setConfirmFolderDelete] = useState<MixcutFolderOut | null>(null);
   // 入库弹窗要按产品过滤目录：只在弹窗打开时拉一次全量，产品墙不为此多打接口。
   const allFolders = useMixcutFolders(undefined, { enabled: addOpen });
 
@@ -141,6 +179,19 @@ export default function MixcutAssetsPage() {
   const productRows = products.data ?? [];
   const folderRows = useMemo(() => flattenFolders(folders.data ?? []), [folders.data]);
   const activeProduct = productRows.find((product) => product.id === productId);
+  /** 当前所在目录（「全部目录」「未归档」不是目录本身，返回 null）。 */
+  const currentFolder = useMemo(
+    () =>
+      folderParam && folderParam !== UNFILED
+        ? (folderRows.find((row) => row.folder.id === folderParam)?.folder ?? null)
+        : null,
+    [folderParam, folderRows],
+  );
+  /**
+   * 粘贴落点：只有真实目录和「未归档」算位置（未归档 = folderId 空串）。
+   * 「全部目录」是跨目录的筛选视图，不是位置——此时 null，粘贴会被拒绝并提示先选目录。
+   */
+  const pasteTargetFolderId = currentFolder?.id ?? (folderParam === UNFILED ? '' : null);
   const categoryName = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
     [categories],
@@ -235,7 +286,6 @@ export default function MixcutAssetsPage() {
           toast(`已处理 ${result.affected} 条`);
           resetSelection();
           setBulkProduct('');
-          setBulkFolder('');
         },
         onError: (error) => toast(error instanceof Error ? error.message : '操作失败'),
       },
@@ -255,6 +305,353 @@ export default function MixcutAssetsPage() {
     setBulkTagIds([]);
     runBulk(mode, { tagIds: ids });
   };
+
+  const failAsset = (error: unknown) => toast(folderErrorMessage(error));
+  const failFolder = (error: unknown) => toast(folderErrorMessage(error));
+
+  /** 剪贴板里是素材还是目录，决定粘贴时允许谁来操作。 */
+  const canPasteHere =
+    !!clipboard && inProduct && (clipboard.kind === 'folder' ? canManageTaxonomy : canManage);
+
+  const rememberAssets = (mode: 'copy' | 'cut', ids: string[]) => {
+    if (ids.length === 0) return;
+    const next: ExplorerClipboard = {
+      mode,
+      kind: 'assets',
+      ids,
+      source: { productId, folderId: pasteTargetFolderId ?? '' },
+    };
+    setClipboard(next);
+    toast(clipboardSummary(next));
+  };
+
+  const rememberFolder = (mode: 'copy' | 'cut', folder: MixcutFolderOut) => {
+    const next: ExplorerClipboard = {
+      mode,
+      kind: 'folder',
+      ids: [folder.id],
+      source: { productId: folder.productId, folderId: folder.parentId ?? '' },
+    };
+    setClipboard(next);
+    toast(clipboardSummary(next, folder.name));
+  };
+
+  const pasteFolderInto = (targetFolderId: string) => {
+    if (!clipboard || clipboard.kind !== 'folder') return;
+    const folderId = clipboard.ids[0];
+    if (!folderId) return;
+    if (clipboard.mode === 'cut') {
+      // 目录属于产品：剪切粘贴 = 改 parent（同产品内），跨产品只能复制。
+      if (clipboard.source.productId !== productId) {
+        toast('目录不能跨产品移动，请改用复制');
+        return;
+      }
+      const folder = folderRows.find((row) => row.folder.id === folderId)?.folder;
+      if (!folder) {
+        toast('原目录已不在当前产品');
+        return;
+      }
+      const decision = canDropFolderInto(
+        folderRows.map((row) => row.folder),
+        folder.id,
+        targetFolderId,
+      );
+      if (!decision.ok) {
+        toast(decision.reason ?? '不能移动到该位置');
+        return;
+      }
+      if ((folder.parentId ?? '') === targetFolderId) {
+        setClipboard(null);
+        return;
+      }
+      folderMutations.update.mutate(
+        { id: folder.id, body: { parentId: targetFolderId } },
+        {
+          onSuccess: () => {
+            toast(`已把「${folder.name}」移到新位置`);
+            setClipboard(null);
+          },
+          onError: failFolder,
+        },
+      );
+      return;
+    }
+    copyFolder.mutate(
+      { id: folderId, body: { productId, parentId: targetFolderId } },
+      {
+        onSuccess: (result) => {
+          const skipped = result.skipped > 0 ? `，${result.skipped} 条重复跳过` : '';
+          toast(`已复制目录「${result.folder.name}」（${result.copiedAssets} 条引用${skipped}）`);
+        },
+        onError: failFolder,
+      },
+    );
+  };
+
+  const pasteInto = (targetFolderId: string) => {
+    if (!clipboard) {
+      toast('剪贴板是空的');
+      return;
+    }
+    if (!inProduct) {
+      toast('先进入一个产品再粘贴');
+      return;
+    }
+    if (clipboard.kind === 'folder') {
+      pasteFolderInto(targetFolderId);
+      return;
+    }
+    const body = { assetIds: clipboard.ids, productId, folderId: targetFolderId };
+    if (clipboard.mode === 'copy') {
+      copyAssets.mutate(body, {
+        onSuccess: (result) => toast(pasteSummary('复制', result.copied, result.skipped)),
+        onError: failAsset,
+      });
+      return;
+    }
+    moveAssets.mutate(body, {
+      onSuccess: (result) => {
+        toast(pasteSummary('移动', result.moved, result.skipped));
+        setClipboard(null);
+        resetSelection();
+      },
+      onError: failAsset,
+    });
+  };
+
+  /** 拖拽落点：素材只在本产品内移动；目录走 PATCH parent（同产品）。 */
+  const moveAssetsTo = (targetFolderId: string, referenceIds: string[]) => {
+    if (!inProduct || referenceIds.length === 0) return;
+    if (pasteTargetFolderId !== null && targetFolderId === pasteTargetFolderId) return;
+    moveAssets.mutate(
+      { assetIds: referenceIds, productId, folderId: targetFolderId },
+      {
+        onSuccess: (result) => {
+          toast(pasteSummary('移动', result.moved, result.skipped));
+          if (result.moved > 0) resetSelection();
+        },
+        onError: failAsset,
+      },
+    );
+  };
+
+  const moveFolderTo = (targetFolderId: string, draggedFolderId: string) => {
+    const folder = folderRows.find((row) => row.folder.id === draggedFolderId)?.folder;
+    if (!folder) return;
+    const decision = canDropFolderInto(
+      folderRows.map((row) => row.folder),
+      draggedFolderId,
+      targetFolderId,
+    );
+    if (!decision.ok) {
+      toast(decision.reason ?? '不能移动到该位置');
+      return;
+    }
+    if ((folder.parentId ?? '') === targetFolderId) return;
+    folderMutations.update.mutate(
+      { id: draggedFolderId, body: { parentId: targetFolderId } },
+      {
+        onSuccess: () => toast(`已把「${folder.name}」移到新位置`),
+        onError: failFolder,
+      },
+    );
+  };
+
+  const renameFolder = (folder: MixcutFolderOut, name: string) => {
+    setRenamingFolderId(null);
+    folderMutations.update.mutate(
+      { id: folder.id, body: { name } },
+      {
+        onSuccess: () => toast('已改名'),
+        onError: failFolder,
+      },
+    );
+  };
+
+  const deleteFolder = (folder: MixcutFolderOut) => {
+    folderMutations.remove.mutate(folder.id, {
+      onSuccess: () => {
+        toast('已删除目录');
+        if (folderParam === folder.id) updateParam('folder', folder.parentId ?? '');
+      },
+      onError: failFolder,
+      onSettled: () => setConfirmFolderDelete(null),
+    });
+  };
+
+  const openAssetMenu = (event: ReactMouseEvent, asset: MixcutAssetOut) => {
+    event.preventDefault();
+    const ids = selected.has(asset.id) ? [...selected] : [asset.id];
+    if (!selected.has(asset.id)) setSelected(new Set([asset.id]));
+    setMenu({
+      x: event.clientX,
+      y: event.clientY,
+      items: [
+        {
+          key: 'copy',
+          label: ids.length > 1 ? `复制 ${ids.length} 条` : '复制',
+          shortcut: 'Ctrl+C',
+          onSelect: () => rememberAssets('copy', ids),
+        },
+        {
+          key: 'cut',
+          label: ids.length > 1 ? `剪切 ${ids.length} 条` : '剪切',
+          shortcut: 'Ctrl+X',
+          onSelect: () => rememberAssets('cut', ids),
+        },
+        {
+          key: 'paste',
+          label: '粘贴到此处',
+          shortcut: 'Ctrl+V',
+          disabled: !canPasteHere,
+          onSelect: () => pasteInto(asset.folderId ?? ''),
+        },
+        {
+          key: 'remove',
+          label: '移出剪辑库',
+          shortcut: 'Delete',
+          danger: true,
+          onSelect: () => setConfirmRemove('selected'),
+        },
+      ],
+    });
+  };
+
+  const openFolderMenu = (event: ReactMouseEvent, target: FolderMenuTarget) => {
+    event.preventDefault();
+    if (target.kind === 'folder') {
+      const folder = target.folder;
+      setMenu({
+        x: event.clientX,
+        y: event.clientY,
+        items: [
+          {
+            key: 'paste',
+            label: `粘贴到「${folder.name}」`,
+            shortcut: 'Ctrl+V',
+            disabled: !canPasteHere,
+            onSelect: () => pasteInto(folder.id),
+          },
+          {
+            key: 'copy',
+            label: '复制此目录',
+            shortcut: 'Ctrl+C',
+            onSelect: () => rememberFolder('copy', folder),
+          },
+          {
+            key: 'cut',
+            label: '剪切此目录',
+            shortcut: 'Ctrl+X',
+            onSelect: () => rememberFolder('cut', folder),
+          },
+          {
+            key: 'rename',
+            label: '重命名',
+            shortcut: 'F2',
+            onSelect: () => setRenamingFolderId(folder.id),
+          },
+          {
+            key: 'delete',
+            label: '删除目录',
+            shortcut: 'Delete',
+            danger: true,
+            onSelect: () => setConfirmFolderDelete(folder),
+          },
+        ],
+      });
+      return;
+    }
+    setMenu({
+      x: event.clientX,
+      y: event.clientY,
+      items: [
+        {
+          key: 'paste',
+          label: '粘贴到未归档',
+          shortcut: 'Ctrl+V',
+          disabled: !canPasteHere,
+          onSelect: () => pasteInto(''),
+        },
+      ],
+    });
+  };
+
+  /* 键盘：Ctrl+C/X/V、F2、Delete。用 ref 拿最新闭包，避免每帧重挂监听。 */
+  const keyHandler = useRef<(event: KeyboardEvent) => void>(() => {});
+  keyHandler.current = (event) => {
+    if (!showsGrid) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('textarea, select, [contenteditable="true"]')) return;
+    if (
+      target instanceof HTMLInputElement &&
+      target.type !== 'checkbox' &&
+      target.type !== 'radio'
+    ) {
+      return;
+    }
+    // 弹窗打开时键盘归弹窗（Modal 自己处理 Escape/Tab）
+    if (document.querySelector('[role="dialog"]')) return;
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (mod && key === 'c') {
+      if (selected.size > 0) {
+        event.preventDefault();
+        rememberAssets('copy', [...selected]);
+      } else if (currentFolder) {
+        event.preventDefault();
+        rememberFolder('copy', currentFolder);
+      }
+      return;
+    }
+    if (mod && key === 'x') {
+      if (selected.size > 0) {
+        event.preventDefault();
+        rememberAssets('cut', [...selected]);
+      } else if (currentFolder) {
+        event.preventDefault();
+        rememberFolder('cut', currentFolder);
+      }
+      return;
+    }
+    if (mod && key === 'v') {
+      if (clipboard) {
+        event.preventDefault();
+        if (pasteTargetFolderId === null) {
+          toast('「全部目录」不是粘贴位置：先选一个目录或「未归档」');
+          return;
+        }
+        pasteInto(pasteTargetFolderId);
+      }
+      return;
+    }
+    if (key === 'f2') {
+      if (selected.size > 0) {
+        toast('素材名跟随素材库原片，这里只能改目录名');
+        return;
+      }
+      if (currentFolder && canManageTaxonomy) {
+        event.preventDefault();
+        setRenamingFolderId(currentFolder.id);
+      }
+      return;
+    }
+    if (event.key === 'Delete') {
+      if (selected.size > 0 && canManage) {
+        event.preventDefault();
+        setConfirmRemove('selected');
+        return;
+      }
+      if (currentFolder && canManageTaxonomy) {
+        event.preventDefault();
+        setConfirmFolderDelete(currentFolder);
+      }
+    }
+  };
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => keyHandler.current(event);
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
 
   const emptyText = () => {
     if (q || tagIds.length || categoryId !== 'all') {
@@ -301,6 +698,14 @@ export default function MixcutAssetsPage() {
         key={asset.id}
         role="button"
         tabIndex={0}
+        draggable={canManage}
+        onDragStart={(event) => {
+          if (!canManage) return;
+          const ids = selected.has(asset.id) ? [...selected] : [asset.id];
+          event.dataTransfer?.setData(ASSET_DRAG_MIME, JSON.stringify(ids));
+          if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+        }}
+        onContextMenu={(event) => openAssetMenu(event, asset)}
         onClick={() => setDetailId(asset.id)}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -412,6 +817,15 @@ export default function MixcutAssetsPage() {
               onChange={(value) => updateParam('folder', value)}
               canManage={canManageTaxonomy}
               onManage={() => setFoldersOpen(true)}
+              onDropAssets={moveAssetsTo}
+              onDropFolder={moveFolderTo}
+              onFolderDragStart={setDraggingFolderId}
+              onFolderDragEnd={() => setDraggingFolderId(null)}
+              draggingFolderId={draggingFolderId}
+              onContextMenu={openFolderMenu}
+              renamingId={renamingFolderId}
+              onRename={renameFolder}
+              onRenameCancel={() => setRenamingFolderId(null)}
             />
           )}
 
@@ -606,32 +1020,9 @@ export default function MixcutAssetsPage() {
                     设产品
                   </Button>
                   {inProduct && (
-                    <>
-                      <Select
-                        aria-label="批量移动目录"
-                        value={bulkFolder}
-                        options={[
-                          { value: '', label: '移动到…' },
-                          { value: CLEAR, label: '未归档' },
-                          ...folderRows.map(({ folder, depth }) => ({
-                            value: folder.id,
-                            label: `${'　'.repeat(depth)}${folder.name}`,
-                          })),
-                        ]}
-                        onChange={(event) => setBulkFolder(event.target.value)}
-                      />
-                      <Button
-                        size="sm"
-                        disabled={!bulkFolder || bulk.isPending}
-                        onClick={() =>
-                          runBulk('moveFolder', {
-                            folderId: bulkFolder === CLEAR ? '' : bulkFolder,
-                          })
-                        }
-                      >
-                        移动
-                      </Button>
-                    </>
+                    <span className="text-ink-mute">
+                      整理目录：选中后 Ctrl+X 剪切、到目标目录 Ctrl+V 粘贴，或直接拖拽
+                    </span>
                   )}
                   <Button
                     size="sm"
@@ -852,6 +1243,25 @@ export default function MixcutAssetsPage() {
             onSettled: () => setConfirmRemove(null),
           });
         }}
+      />
+
+      <ConfirmDialog
+        open={!!confirmFolderDelete}
+        title={`删除目录「${confirmFolderDelete?.name ?? ''}」？`}
+        description="只能删除空目录：目录里还有子目录或素材引用时会拒绝，并列出占用明细。"
+        confirmTone="danger"
+        confirmLabel="删除"
+        busy={folderMutations.remove.isPending}
+        onCancel={() => setConfirmFolderDelete(null)}
+        onConfirm={() => {
+          if (confirmFolderDelete) deleteFolder(confirmFolderDelete);
+        }}
+      />
+
+      <ExplorerContextMenu
+        position={menu ? { x: menu.x, y: menu.y } : null}
+        items={menu?.items ?? []}
+        onClose={() => setMenu(null)}
       />
     </div>
   );

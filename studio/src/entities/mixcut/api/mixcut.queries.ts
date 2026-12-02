@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
+  MixcutAssetCopyIn,
+  MixcutAssetMoveIn,
   MixcutAssetPatchIn,
   MixcutAssetsIn,
   MixcutBulkIn,
+  MixcutFolderCopyIn,
   MixcutFolderIn,
   MixcutFolderPatchIn,
   MixcutFrameworkIn,
@@ -122,6 +125,39 @@ export function useBulkMixcutAssets() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: MixcutBulkIn) => mixcutApi.bulk(body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.all });
+    },
+  });
+}
+
+/** 剪贴板粘贴素材：复制 = 新引用；移动 = 改位置（跨产品也允许）。 */
+export function useCopyMixcutAssets() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MixcutAssetCopyIn) => mixcutApi.copyAssets(body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.all });
+    },
+  });
+}
+
+export function useMoveMixcutAssets() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MixcutAssetMoveIn) => mixcutApi.moveAssets(body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: mixcutKeys.all });
+    },
+  });
+}
+
+/** 复制目录（含其中的引用）：跨产品粘贴也走这里。 */
+export function useCopyMixcutFolder() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: MixcutFolderCopyIn }) =>
+      mixcutApi.copyFolder(id, body),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: mixcutKeys.all });
     },

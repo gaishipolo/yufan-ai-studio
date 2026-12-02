@@ -1,15 +1,21 @@
 import { api } from '@/shared/api/http';
 import type {
+  MixcutAssetCopyIn,
+  MixcutAssetMoveIn,
   MixcutAssetOut,
   MixcutAssetPatchIn,
   MixcutAssetRemovedOut,
   MixcutAssetsAddedOut,
+  MixcutAssetsCopiedOut,
   MixcutAssetsIn,
+  MixcutAssetsMovedOut,
   MixcutBulkIn,
   MixcutBulkOut,
   MixcutCategoryOut,
   MixcutEstimateIn,
   MixcutEstimateOut,
+  MixcutFolderCopyIn,
+  MixcutFolderCopyOut,
   MixcutFolderIn,
   MixcutFolderOut,
   MixcutFolderPatchIn,
@@ -84,9 +90,17 @@ export const mixcutApi = {
   updateFolder: (id: string, body: MixcutFolderPatchIn) =>
     api.patch<MixcutFolderOut>(`/mixcut/folders/${id}`, body),
   deleteFolder: (id: string) => api.delete<MixcutRemovedOut>(`/mixcut/folders/${id}`),
+  // 复制目录：新目录树 + 其中的引用副本（跨产品粘贴也走它）。
+  copyFolder: (id: string, body: MixcutFolderCopyIn) =>
+    api.post<MixcutFolderCopyOut>(`/mixcut/folders/${id}/copy`, body),
   list: (params: MixcutAssetListParams) =>
     api.get<Page<MixcutAssetOut>>('/mixcut/assets', { ...params }),
   add: (body: MixcutAssetsIn) => api.post<MixcutAssetsAddedOut>('/mixcut/assets', body),
+  // 剪贴板：复制 = 新引用；移动跨产品也允许（拖拽只在产品内由界面限制）。
+  copyAssets: (body: MixcutAssetCopyIn) =>
+    api.post<MixcutAssetsCopiedOut>('/mixcut/assets/copy', body),
+  moveAssets: (body: MixcutAssetMoveIn) =>
+    api.post<MixcutAssetsMovedOut>('/mixcut/assets/move', body),
   // 详情 / 改 / 删都按**引用 id** 定位；素材库原片 id 只用于深链。
   detail: (referenceId: string) =>
     api.get<MixcutAssetOut>(`/mixcut/assets/${referenceId}`),

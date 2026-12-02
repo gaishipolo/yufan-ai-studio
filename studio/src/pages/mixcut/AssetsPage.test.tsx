@@ -36,6 +36,9 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useAddMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
   useRemoveMixcutAsset: () => ({ mutate: removeMock, isPending: false }),
   useBulkMixcutAssets: () => ({ mutate: bulkMock, isPending: false }),
+  useCopyMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+  useMoveMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+  useCopyMixcutFolder: () => ({ mutate: vi.fn(), isPending: false }),
   useProductMutations: mutationsStub,
   useFolderMutations: mutationsStub,
 }));
@@ -237,7 +240,7 @@ describe('剪辑素材库 · 批量整理', () => {
     );
   });
 
-  it('批量设产品与移动目录分别发出 setProduct / moveFolder', async () => {
+  it('批量设产品发出 setProduct；目录移动走资源管理器拖拽/剪贴板，不再有「移动到…」长列表', async () => {
     const user = userEvent.setup();
     renderPage('/mixcut/assets?view=product&product=prod_1');
 
@@ -249,14 +252,7 @@ describe('剪辑素材库 · 批量整理', () => {
       expect.objectContaining({ assetIds: ['ref_1'], action: 'setProduct', productId: 'prod_2' }),
       expect.anything(),
     );
-
-    await user.selectOptions(screen.getByLabelText('批量移动目录'), 'f_root');
-    await user.click(screen.getByRole('button', { name: '移动' }));
-
-    expect(bulkMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ assetIds: ['ref_1'], action: 'moveFolder', folderId: 'f_root' }),
-      expect.anything(),
-    );
+    expect(screen.queryByLabelText('批量移动目录')).not.toBeInTheDocument();
   });
 });
 
