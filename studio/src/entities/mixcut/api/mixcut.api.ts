@@ -27,6 +27,8 @@ import type {
   MixcutOrderPatchIn,
   MixcutOrderReuseOut,
   MixcutOrderReviewOut,
+  MixcutPoolPreviewIn,
+  MixcutPoolPreviewOut,
   MixcutProductIn,
   MixcutProductOut,
   MixcutProductPatchIn,
@@ -130,6 +132,9 @@ export const mixcutApi = {
     api.delete<MixcutRemovedOut>(`/mixcut/frameworks/${id}`),
   estimateOrder: (body: MixcutEstimateIn) =>
     api.post<MixcutEstimateOut>('/mixcut/orders/estimate', body),
+  // 补充/取消选择器：一次解析一段，返回硬边界内的原片与范围/池子标记
+  previewPool: (body: MixcutPoolPreviewIn) =>
+    api.post<MixcutPoolPreviewOut>('/mixcut/orders/pool-preview', body),
   createOrder: (body: MixcutOrderIn) => api.post<MixcutOrderOut>('/mixcut/orders', body),
   getOrder: (id: string) => api.get<MixcutOrderOut>(`/mixcut/orders/${id}`),
   reuseOrder: (id: string) =>

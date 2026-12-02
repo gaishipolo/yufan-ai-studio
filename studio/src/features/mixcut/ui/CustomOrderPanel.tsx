@@ -22,16 +22,22 @@ import {
   asOrderConfig,
   defaultOrderConfig,
 } from '../model/defaults';
+import { describeMixcutError } from '../model/errors';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 
 export interface CustomOrderPreset {
   title: string;
-  /** 复用旧工单时默认沿用原产品；换成别的产品是 05 的流程 */
+  /** 复用旧工单时默认沿用原产品；换成别的产品要清空目录与手选例外 */
   productId: string;
   config: MixcutOrderConfig;
   cutCount: number;
   reviewerId: string;
+  /**
+   * 「同款再下单」的来源工单：产品没改时才发给后端。
+   * 归档产品只能靠它新建（后端会校验来源可读且同产品）。
+   */
+  reuseOrderId?: string;
 }
 
 export function CustomOrderPanel({
@@ -58,7 +64,8 @@ export function CustomOrderPanel({
   const [frameworkOpen, setFrameworkOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [frameworkName, setFrameworkName] = useState('');
-  const products = useMixcutProducts({ includeArchived: false });
+  // 带上归档产品只为「同款再下单」：归档产品新建会被后端拒绝，但复用要先显示它
+  const products = useMixcutProducts({ includeArchived: true });
   const folders = useMixcutFolders(productId, { enabled: !!productId });
   const estimate = useEstimateMixcutOrder();
   const { mutate: estimateOrder } = estimate;
@@ -66,7 +73,15 @@ export function CustomOrderPanel({
   const saveFramework = useSaveMixcutFramework();
   const navigate = useNavigate();
 
-  const productOptions = useMemo(() => products.data ?? [], [products.data]);
+  // 新建只能用未归档产品；只有「同款再下单」的来源产品可以在下拉里保留（显示为已归档），
+  // 否则复用预填时下拉选不中来源产品，用户会以为产品丢了。
+  const productOptions = useMemo(
+    () =>
+      (products.data ?? []).filter(
+        (product) => !product.archived || product.id === preset?.productId,
+      ),
+    [products.data, preset?.productId],
+  );
 
   // 先选产品再谈范围：**只有一个**产品时直接选中，省一次点击；多产品时首屏
   // 保持「请选择产品」——产品是段池硬边界，替用户默认绑一个会悄悄换掉候选池。
@@ -117,10 +132,15 @@ export function CustomOrderPanel({
 
   const changeProduct = (nextId: string) => {
     setProductId(nextId);
-    // 换了产品，旧产品的目录不再合法：清空文件夹（补充/取消是 05 的事）。
+    // 换了产品，旧产品的目录与手选例外都不再合法：清空它们；类别/标签是配方，保留。
     setConfig((current) => ({
       ...current,
-      segments: current.segments.map((segment) => ({ ...segment, folderIds: [] })),
+      segments: current.segments.map((segment) => ({
+        ...segment,
+        folderIds: [],
+        includeAssetIds: [],
+        excludeAssetIds: [],
+      })),
     }));
     setTemplateId('');
   };
@@ -133,10 +153,18 @@ export function CustomOrderPanel({
         categoryId: row.categoryId,
         tagIds: row.tagIds,
         folderIds: row.folderIds ?? [],
+        includeAssetIds: row.includeAssetIds ?? [],
+        excludeAssetIds: row.excludeAssetIds ?? [],
       })),
     }));
     if (templateId) setTemplateId('');
   };
+
+  // 只在产品没改时承认「这是同一张工单的复用」：换了产品就是新范围
+  const reuseOrderId =
+    preset?.reuseOrderId && productId === preset.productId
+      ? preset.reuseOrderId
+      : undefined;
 
   const runCreate = (submit: boolean) => {
     if (!estimate.data || !productId) return;
@@ -149,13 +177,14 @@ export function CustomOrderPanel({
         previewSeed: estimate.data.previewSeed,
         reviewerId: reviewerId || undefined,
         submit,
+        reuseOrderId,
       },
       {
         onSuccess: (order) => {
           toast(submit ? '工单已提交生成' : '草稿已保存');
           navigate(submit ? `/mixcut/tasks?order=${order.id}` : '/mixcut/tasks');
         },
-        onError: (error) => toast(error instanceof Error ? error.message : '保存失败'),
+        onError: (error) => toast(describeMixcutError(error)),
       },
     );
   };
@@ -182,7 +211,7 @@ export function CustomOrderPanel({
               { value: '', label: products.isLoading ? '正在读取产品…' : '请选择产品' },
               ...productOptions.map((product) => ({
                 value: product.id,
-                label: product.name,
+                label: product.archived ? `${product.name}（已归档）` : product.name,
               })),
             ]}
             onChange={(event) => changeProduct(event.target.value)}
@@ -250,6 +279,7 @@ export function CustomOrderPanel({
           // 没选产品就没有「本产品的目录」：不传（undefined）比传空数组好，
           // 否则段编辑器会渲染一个永远空的目录列和「这个产品还没有目录」的假空态。
           folders={productId ? folders.data : undefined}
+          productId={productId || undefined}
           poolCounts={poolCounts}
           onChange={updateSegments}
         />
@@ -389,6 +419,9 @@ export function CustomOrderPanel({
 
       <div className="flex flex-col gap-2 rounded-panel border border-line bg-panel-soft px-4 py-3">
         <p className="text-xs text-ink-soft">{summary}</p>
+        {estimate.isError && (
+          <p className="text-meta text-danger">{describeMixcutError(estimate.error)}</p>
+        )}
         {shortSegments.length > 0 && (
           <p className="text-meta text-warn-deep">
             {shortSegments

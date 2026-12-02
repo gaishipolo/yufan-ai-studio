@@ -1313,6 +1313,7 @@ export interface MixcutOrderIn {
   previewSeed?: string | null;
   reviewerId?: string | null;
   submit?: boolean;
+  reuseOrderId?: string | null;
 }
 
 /** MixcutOrderOut */
@@ -1361,7 +1362,10 @@ export interface MixcutOrderReviewOut {
   pendingCount?: number;
 }
 
-/** 工单里的段：在配方上叠加本单的文件夹范围与（05 的）手选例外。 */
+/** 工单里的段：在配方上叠加本单的文件夹范围与手选例外。
+
+例外按**素材库原片 id** 记，不按引用 id：同一原片可能有多条引用（不同目录），
+用户想取消的是「这条素材」，而不是某一条组织关系。 */
 export interface MixcutOrderSegment {
   key: string;
   categoryId: string;
@@ -1381,6 +1385,36 @@ export interface MixcutPickOut {
   width?: number | null;
   height?: number | null;
   hasAudio?: boolean;
+}
+
+/** 池子里的一个原片（按原片去重，带代表引用所在目录与标签）。 */
+export interface MixcutPoolAssetOut {
+  libraryAssetId: string;
+  referenceId: string;
+  name: string;
+  durationSec?: number | null;
+  folderId?: string;
+  folderName?: string;
+  tagIds?: string[];
+  inScope?: boolean;
+  inPool?: boolean;
+}
+
+/** 补充/取消选择器的数据源：一次只解析一段。 */
+export interface MixcutPoolPreviewIn {
+  productId: string;
+  segment: MixcutOrderSegment;
+  limit?: number;
+}
+
+/** MixcutPoolPreviewOut */
+export interface MixcutPoolPreviewOut {
+  segmentKey: string;
+  categoryId: string;
+  candidateCount: number;
+  eligibleCount: number;
+  truncated?: boolean;
+  assets?: MixcutPoolAssetOut[];
 }
 
 /** MixcutProductIn */
@@ -1473,11 +1507,13 @@ export interface MixcutSegmentCountOut {
   libraryAssetCount: number;
 }
 
-/** 单段估算：候选数、按本段单独能出几条、缺口。 */
+/** 单段估算：候选数、补充/取消数、按本段单独能出几条、缺口。 */
 export interface MixcutSegmentEstimateOut {
   segmentKey: string;
   categoryId: string;
   candidateCount: number;
+  includeCount?: number;
+  excludeCount?: number;
   maxCuts: number;
   shortage?: number;
 }
@@ -3188,6 +3224,8 @@ export interface EndpointData {
   "POST /api/v1/mixcut/orders": MixcutOrderOut;
   /** 预估能出几条 */
   "POST /api/v1/mixcut/orders/estimate": MixcutEstimateOut;
+  /** 某段的候选池明细（补充/取消用） */
+  "POST /api/v1/mixcut/orders/pool-preview": MixcutPoolPreviewOut;
   /** 混剪工单详情 */
   "GET /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
   /** 编辑草稿 */

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   MixcutCategoryOut,
   MixcutEstimateIn,
+  MixcutOrderIn,
   MixcutProductOut,
   MixcutTagOut,
 } from '@/shared/api/schema';
@@ -14,21 +15,24 @@ import { CustomOrderPanel } from './CustomOrderPanel';
  * 两段估算：s1 够用、s2 差一条 —— 用来同时验候选数与缺口。
  * `vi.hoisted` 里建好，因为 mock 工厂在模块求值前就会被调用。
  */
-const { productsMock, foldersMock, estimateMutate, ESTIMATE } = vi.hoisted(() => ({
-  productsMock: vi.fn(),
-  foldersMock: vi.fn(),
-  estimateMutate: vi.fn(),
-  ESTIMATE: {
-    maxCuts: 1,
-    previewSeed: 'seed-1',
-    segments: [
-      // key 与 `defaultOrderConfig` 生成的段 key（s_1 / s_2）对齐
-      { segmentKey: 's_1', categoryId: 'cat_front', candidateCount: 3, maxCuts: 3, shortage: 0 },
-      { segmentKey: 's_2', categoryId: 'cat_back', candidateCount: 1, maxCuts: 1, shortage: 1 },
-    ],
-    shortages: [{ segmentKey: 's_2', available: 1, missing: 1 }],
-  },
-}));
+const { productsMock, foldersMock, estimateMutate, createMutate, ESTIMATE } = vi.hoisted(
+  () => ({
+    productsMock: vi.fn(),
+    foldersMock: vi.fn(),
+    estimateMutate: vi.fn(),
+    createMutate: vi.fn(),
+    ESTIMATE: {
+      maxCuts: 1,
+      previewSeed: 'seed-1',
+      segments: [
+        // key 与 `defaultOrderConfig` 生成的段 key（s_1 / s_2）对齐
+        { segmentKey: 's_1', categoryId: 'cat_front', candidateCount: 3, maxCuts: 3, shortage: 0 },
+        { segmentKey: 's_2', categoryId: 'cat_back', candidateCount: 1, maxCuts: 1, shortage: 1 },
+      ],
+      shortages: [{ segmentKey: 's_2', available: 1, missing: 1 }],
+    },
+  }),
+);
 
 vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useMixcutProducts: productsMock,
@@ -39,7 +43,7 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
     isError: false,
     data: ESTIMATE,
   }),
-  useCreateMixcutOrder: () => ({ mutate: vi.fn(), isPending: false }),
+  useCreateMixcutOrder: () => ({ mutate: createMutate, isPending: false }),
   useSaveMixcutFramework: () => ({
     create: { mutate: vi.fn(), isPending: false },
     update: { mutate: vi.fn(), isPending: false },
@@ -70,6 +74,11 @@ function lastEstimateBody(): MixcutEstimateIn {
   return call?.[0] as MixcutEstimateIn;
 }
 
+function lastCreateBody(): MixcutOrderIn {
+  const call = createMutate.mock.calls.at(-1);
+  return call?.[0] as MixcutOrderIn;
+}
+
 function renderPanel(preset?: Parameters<typeof CustomOrderPanel>[0]['preset']) {
   return render(
     <MemoryRouter>
@@ -83,6 +92,7 @@ describe('创建工单 · 选产品与段候选数', () => {
     productsMock.mockReset().mockReturnValue(productsOf(PRODUCTS));
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
+    createMutate.mockReset();
   });
 
   it('只有一个产品时自动选中，并按产品请求估算', async () => {
@@ -140,7 +150,7 @@ describe('创建工单 · 选产品与段候选数', () => {
     expect(estimateMutate).not.toHaveBeenCalled();
   });
 
-  it('换产品清空每段文件夹（旧产品的目录不能串到新工单）', async () => {
+  it('复用换产品：清空目录与手选例外、保留类别/标签，并不再带来源工单', async () => {
     const user = userEvent.setup();
     renderPanel({
       title: '旧工单',
@@ -148,22 +158,100 @@ describe('创建工单 · 选产品与段候选数', () => {
       config: {
         schemaVersion: 2,
         segments: [
-          { key: 's1', categoryId: 'cat_front', tagIds: [], folderIds: ['f_root'] },
+          {
+            key: 's1',
+            categoryId: 'cat_front',
+            tagIds: ['tag_a'],
+            folderIds: ['f_root'],
+            includeAssetIds: ['lib_out'],
+            excludeAssetIds: ['lib_in'],
+          },
           { key: 's2', categoryId: 'cat_back', tagIds: [], folderIds: [] },
         ],
       },
       cutCount: 1,
       reviewerId: '',
+      reuseOrderId: 'order_1',
     });
 
     await waitFor(() => expect(lastEstimateBody().productId).toBe('prod_1'));
     expect(lastEstimateBody().config?.segments[0].folderIds).toEqual(['f_root']);
+    expect(lastEstimateBody().config?.segments[0].includeAssetIds).toEqual(['lib_out']);
     expect(foldersMock).toHaveBeenLastCalledWith('prod_1', { enabled: true });
 
     await user.selectOptions(screen.getByLabelText('工单产品'), 'prod_2');
     await waitFor(() => expect(lastEstimateBody().productId).toBe('prod_2'));
-    expect(
-      lastEstimateBody().config?.segments.every((segment) => segment.folderIds?.length === 0),
-    ).toBe(true);
+    const segment = lastEstimateBody().config?.segments[0];
+    expect(segment?.folderIds).toEqual([]);
+    expect(segment?.includeAssetIds).toEqual([]);
+    expect(segment?.excludeAssetIds).toEqual([]);
+    expect(segment?.categoryId).toBe('cat_front');
+    expect(segment?.tagIds).toEqual(['tag_a']);
+
+    // 换了产品就是新范围：不能再拿旧工单当复用来源（归档产品只认同一产品的来源）
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(lastCreateBody().productId).toBe('prod_2');
+    expect(lastCreateBody().reuseOrderId).toBeUndefined();
+  });
+
+  it('同款再下单：预填目录与手选例外，产品未改时把来源工单发给后端', async () => {
+    const user = userEvent.setup();
+    renderPanel({
+      title: '旧工单',
+      productId: 'prod_1',
+      config: {
+        schemaVersion: 2,
+        segments: [
+          {
+            key: 's1',
+            categoryId: 'cat_front',
+            tagIds: ['tag_a'],
+            folderIds: ['f_root'],
+            includeAssetIds: ['lib_out'],
+            excludeAssetIds: ['lib_in'],
+          },
+        ],
+      },
+      cutCount: 1,
+      reviewerId: '',
+      reuseOrderId: 'order_1',
+    });
+
+    expect(screen.getByLabelText('工单产品')).toHaveValue('prod_1');
+    await waitFor(() => expect(lastEstimateBody().productId).toBe('prod_1'));
+    const segment = lastEstimateBody().config?.segments[0];
+    expect(segment?.folderIds).toEqual(['f_root']);
+    expect(segment?.includeAssetIds).toEqual(['lib_out']);
+    expect(segment?.excludeAssetIds).toEqual(['lib_in']);
+
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(lastCreateBody().productId).toBe('prod_1');
+    expect(lastCreateBody().reuseOrderId).toBe('order_1');
+  });
+
+  it('归档产品只在复用预填里出现，新建下拉不列其他归档产品', () => {
+    productsMock.mockReturnValue(
+      productsOf([
+        PRODUCTS[0],
+        { id: 'prod_old', name: '旧春装', sortOrder: 2, assetCount: 1, archived: true },
+        { id: 'prod_dead', name: '已废弃', sortOrder: 3, assetCount: 0, archived: true },
+      ]),
+    );
+    renderPanel({
+      title: '旧工单',
+      productId: 'prod_old',
+      config: { schemaVersion: 2, segments: [{ key: 's1', categoryId: 'cat_front', tagIds: [] }] },
+      cutCount: 1,
+      reviewerId: '',
+      reuseOrderId: 'order_1',
+    });
+
+    const select = screen.getByLabelText('工单产品');
+    expect(select).toHaveValue('prod_old');
+    // 归档产品要能被预填：列表必须带归档一起取，再在选项里过滤
+    expect(productsMock).toHaveBeenCalledWith({ includeArchived: true });
+    const labels = screen.getAllByRole('option').map((option) => option.textContent);
+    expect(labels).toContain('旧春装（已归档）');
+    expect(labels).not.toContain('已废弃（已归档）');
   });
 });

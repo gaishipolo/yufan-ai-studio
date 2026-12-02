@@ -43,10 +43,12 @@ function Harness({
   initial,
   folders,
   poolCounts,
+  productId,
 }: {
   initial: SegmentRangeRow[];
   folders?: MixcutFolderOut[];
   poolCounts?: Record<string, number>;
+  productId?: string;
 }) {
   const [rows, setRows] = useState(initial);
   return (
@@ -57,6 +59,7 @@ function Harness({
         categories={CATEGORIES}
         tags={TAGS}
         folders={folders}
+        productId={productId}
         poolCounts={poolCounts}
         onChange={setRows}
       />
@@ -137,5 +140,61 @@ describe('段范围编辑 · 目录与标签', () => {
     await user.selectOptions(screen.getByLabelText('第 1 段类别'), 'cat_back');
     expect(writtenRows()[0].categoryId).toBe('cat_back');
     expect(screen.getByText('3 条可选')).toBeInTheDocument();
+  });
+});
+
+describe('段范围编辑 · 手选例外', () => {
+  it('工单模式显示每段的补充数与取消数，并提供入口', () => {
+    render(
+      <Harness
+        initial={[row({ includeAssetIds: ['lib_a', 'lib_b'], excludeAssetIds: ['lib_c'] })]}
+        folders={FOLDERS}
+        productId="prod_1"
+        poolCounts={{ s1: 2 }}
+      />,
+    );
+
+    expect(screen.getByText('补充 / 取消')).toBeInTheDocument();
+    const entry = screen.getByRole('button', { name: '第 1 段补充或取消素材' });
+    expect(entry).toHaveTextContent('补 2 · 取 1');
+    // 候选数与手选数分列显示，别把「补了几条」当成「能出几条」
+    expect(screen.getByText('2 条可选')).toBeInTheDocument();
+  });
+
+  it('框架模式不出现手选例外列（框架不存工单级例外）', () => {
+    render(
+      <Harness
+        initial={[row({ includeAssetIds: ['lib_a'], excludeAssetIds: [] })]}
+        folders={FOLDERS}
+      />,
+    );
+
+    expect(screen.queryByText('补充 / 取消')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '第 1 段补充或取消素材' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('改类别清空手选例外（类别是硬边界，旧类别的例外不再合法）', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        initial={[
+          row({
+            includeAssetIds: ['lib_out'],
+            excludeAssetIds: ['lib_in'],
+            tagIds: ['tag_a'],
+          }),
+        ]}
+        folders={FOLDERS}
+        productId="prod_1"
+      />,
+    );
+
+    await user.selectOptions(screen.getByLabelText('第 1 段类别'), 'cat_back');
+    expect(writtenRows()[0].categoryId).toBe('cat_back');
+    expect(writtenRows()[0].includeAssetIds).toEqual([]);
+    expect(writtenRows()[0].excludeAssetIds).toEqual([]);
+    expect(writtenRows()[0].tagIds).toEqual(['tag_a']);
   });
 });

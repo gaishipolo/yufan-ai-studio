@@ -64,6 +64,8 @@ export default function MixcutCreateOrderPage() {
               config: reuse.data.config,
               cutCount: reuse.data.cutCount,
               reviewerId: reuse.data.reviewerId,
+              // 产品没改时把它带回后端：归档产品只能靠来源工单新建
+              reuseOrderId: reuseId ?? undefined,
             }}
           />
         )

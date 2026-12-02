@@ -15,6 +15,7 @@ import type {
   MixcutEstimateIn,
   MixcutOrderIn,
   MixcutOrderPatchIn,
+  MixcutOrderSegment,
   MixcutProductIn,
   MixcutProductPatchIn,
   MixcutReviewIn,
@@ -41,6 +42,8 @@ export const mixcutKeys = {
   order: (id: string) => [...mixcutKeys.all, 'order', id] as const,
   reviewDetail: (id: string) => [...mixcutKeys.all, 'review-detail', id] as const,
   reuse: (id: string) => [...mixcutKeys.all, 'reuse', id] as const,
+  poolPreview: (productId: string, segment: MixcutOrderSegment) =>
+    [...mixcutKeys.all, 'pool-preview', productId, segment] as const,
 };
 
 export function useMixcutTaxonomy() {
@@ -314,6 +317,25 @@ export function useMixcutReviewDetail(orderId: string | null) {
 export function useEstimateMixcutOrder() {
   return useMutation({
     mutationFn: (body: MixcutEstimateIn) => mixcutApi.estimateOrder(body),
+  });
+}
+
+/**
+ * 某一段的候选池明细（补充/取消选择器的数据源）。
+ *
+ * 只在选择器打开时才查：范围标记（是否已在目录/标签内）和最终池成员都由后端解析，
+ * 前端不自己重算一遍软边界，避免「界面说能补、接口报越界」。
+ */
+export function useMixcutPoolPreview(
+  productId: string,
+  segment: MixcutOrderSegment,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: mixcutKeys.poolPreview(productId, segment),
+    queryFn: () => mixcutApi.previewPool({ productId, segment }),
+    enabled: (options.enabled ?? true) && !!productId,
+    staleTime: 10_000,
   });
 }
 

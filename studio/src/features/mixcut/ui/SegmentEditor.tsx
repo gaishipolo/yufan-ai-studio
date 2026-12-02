@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, Trash2 } from 'lucide-react';
 import type {
   MixcutCategoryOut,
@@ -8,13 +8,18 @@ import type {
 import { Button, Chip, Select } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { flattenFolders } from '../model/folderTree';
+import { ManualExceptionPicker } from './ManualExceptionPicker';
 
-/** 一段的可编辑范围：框架只有类别/标签，工单多出文件夹（与 05 的手选例外）。 */
+/** 一段的可编辑范围：框架只有类别/标签，工单多出文件夹与手选例外。 */
 export interface SegmentRangeRow {
   key: string;
   categoryId: string;
   tagIds?: string[];
   folderIds?: string[];
+  /** 手动补充的素材库原片 id（可以越过目录/标签，但落在产品+类别内） */
+  includeAssetIds?: string[];
+  /** 手动取消的素材库原片 id（取消优先于补充） */
+  excludeAssetIds?: string[];
 }
 
 interface SegmentEditorProps {
@@ -26,6 +31,11 @@ interface SegmentEditorProps {
    * 框架不传 —— 框架不存文件夹，才能跨产品复用。
    */
   folders?: MixcutFolderOut[];
+  /**
+   * 工单模式：传了当前产品才出现「手选例外」列（补充/取消）。
+   * 框架不传 —— 框架不存例外，产品在工单级选择。
+   */
+  productId?: string;
   /** 每段候选数（来自估算接口，去重后的原片数）；不传则显示类别规模 */
   poolCounts?: Record<string, number>;
   disabled?: boolean;
@@ -43,15 +53,19 @@ export function SegmentEditor({
   categories,
   tags,
   folders,
+  productId,
   poolCounts,
   disabled = false,
   onChange,
 }: SegmentEditorProps) {
+  const [pickerIndex, setPickerIndex] = useState<number | null>(null);
   const categoryAssetCount = useMemo(
     () => new Map(categories.map((category) => [category.id, category.assetCount])),
     [categories],
   );
   const folderRows = useMemo(() => (folders ? flattenFolders(folders) : []), [folders]);
+  const manual = !!productId;
+  const pickerSegment = pickerIndex === null ? null : segments[pickerIndex];
 
   const update = (index: number, patch: Partial<SegmentRangeRow>) => {
     onChange(
@@ -80,13 +94,21 @@ export function SegmentEditor({
         categoryId: categories[0]?.id ?? '',
         tagIds: [],
         folderIds: folders ? [] : undefined,
+        includeAssetIds: manual ? [] : undefined,
+        excludeAssetIds: manual ? [] : undefined,
       },
     ]);
   };
 
-  const gridClass = folders
-    ? 'grid-cols-[28px_minmax(0,140px)_minmax(0,150px)_minmax(0,1fr)_92px_96px]'
-    : 'grid-cols-[28px_minmax(0,150px)_minmax(0,1fr)_92px_96px]';
+  // Tailwind 只能识别静态类名，不能拼字符串：列组合各写一份。
+  // 「已选产品但目录还在加载」时 manual 有、folders 无，列数必须跟着实际渲染的格子走。
+  const gridClass = manual
+    ? folders
+      ? 'grid-cols-[28px_minmax(0,140px)_minmax(0,150px)_minmax(0,1fr)_minmax(0,112px)_92px_96px]'
+      : 'grid-cols-[28px_minmax(0,150px)_minmax(0,1fr)_minmax(0,112px)_92px_96px]'
+    : folders
+      ? 'grid-cols-[28px_minmax(0,140px)_minmax(0,150px)_minmax(0,1fr)_92px_96px]'
+      : 'grid-cols-[28px_minmax(0,150px)_minmax(0,1fr)_92px_96px]';
 
   return (
     <div className="flex flex-col gap-3">
@@ -100,7 +122,7 @@ export function SegmentEditor({
       <p className="text-meta text-ink-mute xl:hidden">左右滑动查看完整表格</p>
 
       <div className="overflow-x-auto">
-        <div className={cn('min-w-[720px]', folders && 'min-w-[900px]')}>
+        <div className={cn('min-w-[720px]', folders && 'min-w-[900px]', manual && 'min-w-[980px]')}>
           <div
             className={cn(
               'grid items-center gap-2 border-b border-line-soft px-2 pb-1 text-meta text-ink-mute',
@@ -111,6 +133,7 @@ export function SegmentEditor({
             <span>类别</span>
             {folders && <span>目录（可多选）</span>}
             <span>标签（组内任一）</span>
+            {manual && <span>补充 / 取消</span>}
             <span>候选素材</span>
             <span />
           </div>
@@ -118,6 +141,8 @@ export function SegmentEditor({
           {segments.map((segment, index) => {
             const pickedFolders = segment.folderIds ?? [];
             const pickedTags = segment.tagIds ?? [];
+            const includeCount = (segment.includeAssetIds ?? []).length;
+            const excludeCount = (segment.excludeAssetIds ?? []).length;
             const count = poolCounts?.[segment.key];
             return (
               <div
@@ -138,7 +163,17 @@ export function SegmentEditor({
                     value: category.id,
                     label: category.name,
                   }))}
-                  onChange={(event) => update(index, { categoryId: event.target.value })}
+                  onChange={(event) => {
+                    const categoryId = event.target.value;
+                    // 类别是硬边界：换了类别，旧类别下的补充/取消都不再合法，
+                    // 留着只会让预估报错、选择器又打不开（无法反选），所以直接清掉。
+                    update(
+                      index,
+                      categoryId === segment.categoryId
+                        ? { categoryId }
+                        : { categoryId, includeAssetIds: [], excludeAssetIds: [] },
+                    );
+                  }}
                 />
 
                 {folders && (
@@ -226,6 +261,20 @@ export function SegmentEditor({
                   )}
                 </div>
 
+                {manual && (
+                  <Button
+                    size="sm"
+                    aria-label={`第 ${index + 1} 段补充或取消素材`}
+                    title="补充当前产品、当前类别里范围外的素材，或取消候选池里的素材"
+                    disabled={disabled}
+                    onClick={() => setPickerIndex(index)}
+                  >
+                    <span className="whitespace-nowrap font-mono text-meta">
+                      补 {includeCount} · 取 {excludeCount}
+                    </span>
+                  </Button>
+                )}
+
                 <span
                   className="pt-1 text-meta text-ink-mute"
                   title="当前产品、类别、目录与标签组合下，去重后可用的素材数"
@@ -275,9 +324,31 @@ export function SegmentEditor({
           + 加一段
         </Button>
         <p className="text-meta text-ink-mute">
-          每段从对应类别挑一块；目录与标签只收窄范围，不会越过产品与类别。
+          目录与标签只收窄范围；手动补充可以越过目录/标签，但不会越过产品与类别。
         </p>
       </div>
+
+      {manual && pickerSegment && (
+        <ManualExceptionPicker
+          open={pickerIndex !== null}
+          index={(pickerIndex ?? 0) + 1}
+          productId={productId}
+          tags={tags}
+          segment={{
+            key: pickerSegment.key,
+            categoryId: pickerSegment.categoryId,
+            tagIds: pickerSegment.tagIds ?? [],
+            folderIds: pickerSegment.folderIds ?? [],
+            includeAssetIds: pickerSegment.includeAssetIds ?? [],
+            excludeAssetIds: pickerSegment.excludeAssetIds ?? [],
+          }}
+          onChange={(patch) => {
+            if (pickerIndex === null) return;
+            update(pickerIndex, patch);
+          }}
+          onClose={() => setPickerIndex(null)}
+        />
+      )}
     </div>
   );
 }

@@ -57,6 +57,11 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
 
   const data = order.data;
   const cuts = data.cuts ?? [];
+  // 审片/成片详情要能核对「这条用了哪些原片、属于什么类别」：名称与类别都来自
+  // 下单时冻结的 picks，引用被删除或移动后这里仍然读得到。
+  const categoryName = new Map(
+    (taxonomy.data?.categories ?? []).map((category) => [category.id, category.name]),
+  );
   const approved = cuts.filter((cut) => cut.status === 'approved').length;
   const failed = cuts.filter((cut) => cut.status === 'failed').length;
   const busy = submit.isPending || cancel.isPending;
@@ -137,7 +142,14 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
               </div>
             </div>
             <p className="truncate text-meta text-ink-mute">
-              {(cut.picks ?? []).map((pick) => pick.name).join(' / ') || '尚未选材'}
+              {(cut.picks ?? [])
+                .map(
+                  (pick) =>
+                    `${pick.name}（${
+                      categoryName.get(pick.categoryId) ?? '未分类'
+                    }）`,
+                )
+                .join(' / ') || '尚未选材'}
             </p>
             {cut.render && cut.render.status !== 'succeeded' && (
               <div className="h-1 overflow-hidden rounded-full bg-line-soft">

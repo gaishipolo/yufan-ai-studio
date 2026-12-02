@@ -12,6 +12,7 @@ import {
   useUpdateMixcutDraft,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
+import { describeMixcutError } from '../model/errors';
 import { Button, Modal } from '@/shared/ui';
 import { defaultOrderConfig } from '../model/defaults';
 import { ReviewerSelect } from './ReviewerSelect';
@@ -39,7 +40,8 @@ export function EditDraftModal({
   const [reviewerId, setReviewerId] = useState('');
   const [seededId, setSeededId] = useState<string | null>(null);
   const productId = order?.productId ?? '';
-  const products = useMixcutProducts({ includeArchived: false });
+  // 草稿只展示产品名（不能换产品）：归档产品也要显示名字，否则历史草稿显示「未选择」
+  const products = useMixcutProducts({ includeArchived: true });
   const folders = useMixcutFolders(productId, { enabled: !!productId });
 
   useEffect(() => {
@@ -76,6 +78,8 @@ export function EditDraftModal({
         categoryId: row.categoryId,
         tagIds: row.tagIds,
         folderIds: row.folderIds ?? [],
+        includeAssetIds: row.includeAssetIds ?? [],
+        excludeAssetIds: row.excludeAssetIds ?? [],
       })),
     }));
   };
@@ -100,6 +104,7 @@ export function EditDraftModal({
           categories={categories}
           tags={tags}
           folders={folders.data ?? []}
+          productId={productId || undefined}
           poolCounts={poolCounts}
           onChange={updateSegments}
         />
@@ -145,8 +150,7 @@ export function EditDraftModal({
                     toast('草稿已更新');
                     onClose();
                   },
-                  onError: (error) =>
-                    toast(error instanceof Error ? error.message : '保存失败'),
+                  onError: (error) => toast(describeMixcutError(error)),
                 },
               );
             }}
