@@ -1079,6 +1079,7 @@ def test_mixcut_product_lifecycle_and_delete_guard(client: TestClient) -> None:
         "kind": "product",
         "assetCount": 1,
         "folderCount": 1,
+        "orderCount": 0,
     }
 
     archived = client.patch(

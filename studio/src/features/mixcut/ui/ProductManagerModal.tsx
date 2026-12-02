@@ -174,7 +174,7 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
       <ConfirmDialog
         open={!!pendingDelete}
         title="删除这个产品？"
-        description="只有没有任何目录和素材引用的产品才能删除；被使用过的产品请改为归档，历史工单仍能显示原产品名。"
+        description="只有没有任何目录、素材引用和工单的产品才能删除；被使用过的产品请改为归档，历史工单仍能显示原产品名。"
         details={[
           { label: '产品', value: pendingDelete?.name ?? '' },
           { label: '引用数', value: `${pendingDelete?.assetCount ?? 0} 条` },

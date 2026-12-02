@@ -232,7 +232,6 @@ Authorization: Bearer <accessToken>
 | `40089` | 400 | library | `LibraryTextInvalid` | 文本资产只支持 UTF-8 纯文本（.txt / .md），且不能为空 |
 | `40095` | 400 | mixcut | `MixcutAssetUnreadable` | 有素材已经不可读，请刷新素材库后重新选择 |
 | `40096` | 400 | mixcut | `MixcutInvalidFramework` | 框架配置不合法，请检查段、类别、标签和手动素材 |
-| `40097` | 400 | mixcut | `MixcutScopeInvalid` | 素材范围里有不在剪辑库或已失效的素材 |
 | `40098` | 400 | mixcut | `MixcutReviewInvalid` | 审片操作不合法：驳回必须填原因并选择重做或废弃 |
 | `40099` | 400 | mixcut | `MixcutReviewerInvalid` | 所选审片人没有审片权限，请重新选择 |
 | `40100` | 401 | 框架 | `Unauthorized` | 请先登录 |

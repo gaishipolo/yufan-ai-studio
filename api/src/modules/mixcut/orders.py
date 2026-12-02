@@ -104,6 +104,8 @@ class Shortage:
     segment_key: str
     available: int
     missing: int
+    #: 段级缺口之外的原因（v1 旧配置兜底）：没有它，details 只剩空 segmentKey。
+    reason: str = ""
 
 
 class MixcutOrderService:
@@ -914,7 +916,7 @@ class MixcutOrderService:
 
     @staticmethod
     def _shortage_details(generated: int, shortage: Shortage | None) -> dict[str, object]:
-        return {
+        details: dict[str, object] = {
             "maxCuts": generated,
             "shortages": (
                 [
@@ -928,6 +930,10 @@ class MixcutOrderService:
                 else []
             ),
         }
+        if shortage is not None and shortage.reason:
+            # 空 segmentKey 说不出「为什么不够」：把版本过旧这类原因直接给出来。
+            details["reason"] = shortage.reason
+        return details
 
     def _default_title(self) -> str:
         return f"未命名工单-{datetime.now(UTC).date().isoformat()}"
@@ -1145,9 +1151,15 @@ class MixcutOrderService:
     ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
         """按段池随机凑整单：一条成片里同一原片只出现一次，全单遵守使用上限。"""
         # 段为空只可能来自 v1 旧工单的兜底配置（07 清场前）：宁可报「素材不够」，
-        # 也不能悄悄建出没有 pick 的空成片。
+        # 也不能悄悄建出没有 pick 的空成片。details 里要写明原因——空的 segmentKey
+        # 只会让用户以为是目录/标签配错，其实是配置版本过旧。
         if not config.segments:
-            return [], Shortage(segment_key="", available=0, missing=cut_count)
+            return [], Shortage(
+                segment_key="",
+                available=0,
+                missing=cut_count,
+                reason="工单配置版本过旧，请重新下单",
+            )
         cap = max(1, config.limits.asset_max_uses_per_order)
         usage = dict(usage or {})
         generated: list[list[dict[str, object]]] = []

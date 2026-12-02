@@ -832,13 +832,22 @@ class MixcutAssetService:
             )
             or 0
         )
-        if asset_count or folder_count:
-            # 被引用（或还有目录）的产品只能归档：删掉会让历史工单和目录树丢上下文。
+        # 历史工单也钉住产品：API 允许删引用/移目录，只剩工单时硬删会让
+        # `productId` 悬空（详情显示一个不存在的产品、复用预填再建单 404）。
+        order_count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutOrder.product_id == product_id)
+            )
+            or 0
+        )
+        if asset_count or folder_count or order_count:
+            # 被引用（或还有目录/工单）的产品只能归档：删掉会让历史工单和目录树丢上下文。
             raise MixcutTaxonomyInUse(
                 details={
                     "kind": "product",
                     "assetCount": asset_count,
                     "folderCount": folder_count,
+                    "orderCount": order_count,
                 }
             )
         await self.session.delete(row)

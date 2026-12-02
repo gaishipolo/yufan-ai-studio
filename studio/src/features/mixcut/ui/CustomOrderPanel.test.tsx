@@ -99,6 +99,30 @@ describe('创建工单 · 选产品与段候选数', () => {
     ]);
   });
 
+  it('多个产品时不自动选中：先选产品才估算、才能提交', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    // 产品是段池硬边界：多产品时替用户默认绑第一个会悄悄换掉候选池
+    expect(estimateMutate).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('工单产品')).toHaveValue('');
+    expect(screen.getByText('先选一个产品，再为每段圈范围。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '开始生成' })).toBeDisabled();
+    // 没选产品就没有「本产品的目录」：不能出现空的目录列
+    expect(screen.queryByText('目录（可多选）')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('工单产品'), 'prod_1');
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(lastEstimateBody().productId).toBe('prod_1');
+
+    // 「请选择产品」要能停留：改回空值后不能被 effect 又绑回首项
+    const callsBefore = estimateMutate.mock.calls.length;
+    await user.selectOptions(screen.getByLabelText('工单产品'), '');
+    expect(screen.getByLabelText('工单产品')).toHaveValue('');
+    expect(estimateMutate).toHaveBeenCalledTimes(callsBefore);
+    expect(screen.getByRole('button', { name: '开始生成' })).toBeDisabled();
+  });
+
   it('每段显示候选数，缺口单独提示', async () => {
     renderPanel();
 

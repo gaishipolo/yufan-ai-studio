@@ -68,9 +68,10 @@ export function CustomOrderPanel({
 
   const productOptions = useMemo(() => products.data ?? [], [products.data]);
 
-  // 先选产品再谈范围：只有一个产品时直接选中，省一次点击；不选就什么都不估算。
+  // 先选产品再谈范围：**只有一个**产品时直接选中，省一次点击；多产品时首屏
+  // 保持「请选择产品」——产品是段池硬边界，替用户默认绑一个会悄悄换掉候选池。
   useEffect(() => {
-    if (productId || productOptions.length === 0) return;
+    if (productId || productOptions.length !== 1) return;
     setProductId(productOptions[0].id);
   }, [productId, productOptions]);
 
@@ -216,6 +217,17 @@ export function CustomOrderPanel({
           <span className="text-meta text-ink-mute">不填按日期命名</span>
         </label>
 
+        <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+          <span className="w-16 shrink-0">成片命名</span>
+          <input
+            disabled
+            aria-label="成片命名（后续支持）"
+            placeholder="如：你真帅（后续支持）"
+            className="h-8 min-w-48 flex-1 rounded-md border border-line bg-panel px-2 text-xs outline-none disabled:opacity-60"
+          />
+          <span className="text-meta text-ink-mute">后续支持按「名称+序号」命名</span>
+        </label>
+
         <FutureRow label="拼法" hint="整条拼接后续支持">
           <Segmented
             aria-label="拼法"
@@ -235,7 +247,9 @@ export function CustomOrderPanel({
           segments={config.segments}
           categories={categories}
           tags={tags}
-          folders={productId ? (folders.data ?? []) : []}
+          // 没选产品就没有「本产品的目录」：不传（undefined）比传空数组好，
+          // 否则段编辑器会渲染一个永远空的目录列和「这个产品还没有目录」的假空态。
+          folders={productId ? folders.data : undefined}
           poolCounts={poolCounts}
           onChange={updateSegments}
         />
