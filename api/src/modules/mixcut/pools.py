@@ -610,7 +610,24 @@ def _reference_where(
             )
         )
     if outside_scope:
-        where.append(not_(and_(*soft)) if soft else false())
+        if soft:
+            where.append(not_(and_(*soft)))
+            # 同一原片可能一条引用在范围内、另一条在范围外；范围外这一侧必须
+            # 排除「已经有范围内引用」的原片，否则它会同时出现在补充与取消两组，
+            # eligibleCount 也会重复计数。
+            in_scope_asset_ids = (
+                select(MixcutAsset.library_asset_id)
+                .where(
+                    MixcutAsset.product_id == product_id,
+                    MixcutAsset.category_id == segment.category_id,
+                    *soft,
+                )
+                .distinct()
+                .correlate(None)
+            )
+            where.append(MixcutAsset.library_asset_id.not_in(in_scope_asset_ids))
+        else:
+            where.append(false())
     else:
         where.extend(soft)
     return where

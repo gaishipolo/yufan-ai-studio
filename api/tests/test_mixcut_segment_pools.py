@@ -1053,6 +1053,32 @@ def test_pool_preview_truncates_each_side_on_its_own(client: TestClient) -> None
     assert data["candidateCount"] == 3 - 1 + 1, "范围内 3 - 取消 1 + 补充 1"
 
 
+def test_pool_preview_keeps_asset_on_scope_side_when_references_span_scope(
+    client: TestClient,
+) -> None:
+    """同一原片一条在范围内、一条在范围外时，只算在范围内那一侧。"""
+    headers = admin_headers(client)
+    product = _product(client, headers, "跨范围")
+    root = _folder(client, headers, product, "范围内")
+    asset = _upload(client, headers, 1, "span")[0]
+    _add(client, headers, [asset], product_id=product, folder_id=root)
+    _add(client, headers, [asset], product_id=product)  # 同原片的另一条引用在范围外
+
+    response = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={"productId": product, "segment": _segment(folder_ids=[root])},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["eligibleCount"] == 1, "硬边界只有 1 个原片，不能重复计数"
+    assert data["scopeCount"] == 1
+    assert data["outsideCount"] == 0
+    assert [item["libraryAssetId"] for item in data["scopeAssets"]] == [asset]
+    assert data["outsideAssets"] == [], "已有范围内引用的原片不能再出现在补充侧"
+    assert data["candidateCount"] == 1
+
+
 def test_review_and_detail_keep_picks_after_references_are_deleted(
     client: TestClient,
 ) -> None:
