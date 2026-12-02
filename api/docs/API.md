@@ -5381,6 +5381,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `default` | `string` | 否 |  |
 | `minimum` | `number \| null` | 否 |  |
 | `maximum` | `number \| null` | 否 |  |
+| `warning` | `string` | 否 | value 不可用时的解释（如环境变量值非法，运行时按默认值生效）；空串表示无需说明 |
 
 ### `ConfigListOut`
 

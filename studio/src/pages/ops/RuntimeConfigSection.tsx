@@ -19,6 +19,10 @@ import { ApiError } from '@/shared/api/types';
  * 每项下面还有一行「来源 · 默认值」：来源是环境变量时改库不生效，默认值决定
  * 「取消改动 / 留空」之后回到哪。整数项在前端先按后端同一套区间挡一遍，
  * 非法值（零、负数、超范围）当场说明原因并禁用保存。
+ *
+ * 「当前值」是运行时会用的那个值：环境变量写成 `yes` 这类合法别名时后端已经
+ * 归一成 `true`，写成 `abc` 这类非法值后端直接给默认值并附 `warning`。页面
+ * 不自己解释原文，否则开关的显示态会和运行态相反。
  */
 
 const VENDOR_GROUP = '供应商接入';
@@ -163,6 +167,9 @@ function ConfigRow({
       {sourceText(item) ? (
         <p className="text-micro text-ink-mute">{sourceText(item)}</p>
       ) : null}
+      {item.warning ? (
+        <p className="text-micro text-warn-deep">{item.warning}</p>
+      ) : null}
     </div>
   );
 }
@@ -175,6 +182,10 @@ function SwitchRow({
 }: {
   item: ConfigItemOut;
   checked: boolean;
+  /**
+   * 只表示「正在保存」；只读（环境变量）由 item.editable 自己管，
+   * 否则只读开关的状态文字会变成「保存中…」，看不出到底是开还是关。
+   */
   disabled: boolean;
   onToggle: (key: string, value: string) => void;
 }) {
@@ -200,6 +211,9 @@ function SwitchRow({
         ) : null}
         {sourceText(item) ? (
           <p className="mt-0.5 text-micro text-ink-mute">{sourceText(item)}</p>
+        ) : null}
+        {item.warning ? (
+          <p className="mt-0.5 text-micro text-warn-deep">{item.warning}</p>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -403,7 +417,7 @@ export default function RuntimeConfigSection() {
                           key={item.key}
                           item={item}
                           checked={(drafts[item.key] ?? '') === 'true'}
-                          disabled={!item.editable || mutation.isPending}
+                          disabled={mutation.isPending}
                           onToggle={toggle}
                         />
                       ))}
@@ -428,7 +442,7 @@ export default function RuntimeConfigSection() {
                           <SwitchRow
                             item={item}
                             checked={(drafts[item.key] ?? '') === 'true'}
-                            disabled={!item.editable || mutation.isPending}
+                            disabled={mutation.isPending}
                             onToggle={toggle}
                           />
                         </div>

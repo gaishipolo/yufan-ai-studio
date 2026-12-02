@@ -410,6 +410,8 @@ class ConfigItem:
     #: 整数项的合法区间，页面据此在提交前拦住非法值
     minimum: int | None = None
     maximum: int | None = None
+    #: 当前值不可用时的解释（空串 = 无需说明）。见 `_display_value`。
+    warning: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -438,6 +440,31 @@ def _mask(value: str) -> str:
     return f"{value[:_MASK_EDGE]}***{value[-_MASK_EDGE:]}"
 
 
+def _display_value(field: ConfigField, value: str, source: str) -> tuple[str, str]:
+    """页面要展示的值 + 「当前值不可用」时的解释。
+
+    `value` 必须是**运行时真的会用**的那个值：消费方（`modules.mixcut.
+    scope_config`）对环境变量和手改的库值都先按同一套规则归一，非法时回落默认值。
+    直接把原文透传会让页面说反话 —— `MIXCUT_FOLDER_INCLUDE_DESCENDANTS=yes`
+    是校验器明确接受并归一成 `true` 的写法，页面却只认字面量 `true`，开关显示
+    「关闭」而运行时是 true；`abc` 则连一句解释都没有（2026-12-04 评审 I1）。
+
+    归一用字段自己的 `validate`，不引入第二套规则。失败时 `value` 回落默认值，
+    原因原样带出（它已经写清了合法范围），页面照此显示。
+    """
+    if field.secret or field.input_type not in {"integer", "boolean"}:
+        return value, ""
+    if not value:
+        # 没配的开关按「关闭」展示（沿用既有行为）；整数项没有值就无可归一。
+        return ("false" if field.input_type == "boolean" else ""), ""
+    try:
+        return field.validate(value), ""
+    except ValueError as exc:
+        where = "环境变量值" if source == "environment" else "数据库中的值"
+        fallback = f"按默认值 {field.default} 生效" if field.default else "按空值生效"
+        return field.default, f"{where}非法（{exc}），运行时{fallback}"
+
+
 def list_items() -> tuple[ConfigItem, ...]:
     """当前生效的配置清单（密钥只有掩码与指纹，没有完整明文）。
 
@@ -448,8 +475,7 @@ def list_items() -> tuple[ConfigItem, ...]:
     items: list[ConfigItem] = []
     for field in FIELDS:
         value, source = resolver.effective(field.key, field.default)
-        if field.input_type == "boolean" and not value:
-            value = "false"
+        value, warning = _display_value(field, value, source)
         items.append(
             ConfigItem(
                 key=field.key,
@@ -468,6 +494,7 @@ def list_items() -> tuple[ConfigItem, ...]:
                 default=field.default,
                 minimum=field.minimum,
                 maximum=field.maximum,
+                warning=warning,
             )
         )
     return tuple(items)

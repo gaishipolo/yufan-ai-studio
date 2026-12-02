@@ -268,6 +268,7 @@ async def get_runtime_config(
                     default=item.default,
                     minimum=item.minimum,
                     maximum=item.maximum,
+                    warning=item.warning,
                 )
                 for item in items
             ],

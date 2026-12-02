@@ -172,6 +172,8 @@ export interface ConfigItemOut {
   default?: string;
   minimum?: number | null;
   maximum?: number | null;
+  /** value 不可用时的解释（如环境变量值非法，运行时按默认值生效）；空串表示无需说明 */
+  warning?: string;
 }
 
 /** ConfigListOut */

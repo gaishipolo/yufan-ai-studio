@@ -1384,3 +1384,91 @@ def test_vendor_guard_catches_a_violation(tmp_path: Path) -> None:
     )
     hits = _vendor_hits(sample)
     assert len(hits) == 2, f"自检失败：应抓到 2 处（常量 + 名称），实际 {hits}"
+
+
+# --------------------------------------------------------------------------- #
+# 混剪范围配置的唯一读取入口（ticket 06 / AC4）
+#
+# 「候选池解析、文件夹深度校验、默认子树开关都走同一访问器」这句话只靠
+# `scope_config.py` 的 docstring 是守不住的：ticket 04/02 的消费方最省事的写法
+# 就是 `get_resolver().effective("MIXCUT_SCOPE_MAX_POOL")`，那一刻页面上改了值、
+# 行为不变，而且没有任何报错 —— 运维页变成装饰。所以在这里钉住字面量出现的位置。
+# --------------------------------------------------------------------------- #
+#: 四个范围配置键
+_SCOPE_CONFIG_KEYS = (
+    "MIXCUT_SCOPE_MAX_POOL",
+    "MIXCUT_SCOPE_MAX_MANUAL",
+    "MIXCUT_FOLDER_MAX_DEPTH",
+    "MIXCUT_FOLDER_INCLUDE_DESCENDANTS",
+)
+
+#: 唯一允许出现这四个键字面量的两个文件：运维页清单（声明 + 校验）与访问器
+#: （语义 + 默认值）。两份声明是「业务模块不许互相 import」下的被迫例外，
+#: 由 `tests/test_mixcut_scope_config.py` 的守卫对账；但**读取点**只该有一个。
+SCOPE_KEY_DECLARATION_FILES = frozenset(
+    {
+        "modules/model_driver/runtime_config.py",
+        "modules/mixcut/scope_config.py",
+    }
+)
+
+
+def _scope_key_hits(path: Path) -> list[str]:
+    """一个文件里出现的范围配置键（`键:行号`）。"""
+    return [
+        f"{key}:{index}"
+        for key in _SCOPE_CONFIG_KEYS
+        for index, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if key in line
+    ]
+
+
+def test_scope_config_keys_only_appear_in_the_declaration_files() -> None:
+    """范围配置键不许出现在第三个文件里（消费方必须走 `get_scope_limits()`）。
+
+    失败方向是静默的：多一个读取点不会报错，只会让「哪个值说了算」变成两个答案，
+    而 OPS 页上的数字从此不再等于行为。
+    """
+    missing = sorted(
+        name for name in SCOPE_KEY_DECLARATION_FILES if not (SRC / name).is_file()
+    )
+    assert not missing, f"豁免清单指向不存在的文件（扫描口径变了）：{missing}"
+
+    problems: list[str] = []
+    scanned = 0
+    for path in sorted(_python_files(SRC)):
+        rel = path.relative_to(SRC).as_posix()
+        scanned += 1
+        if rel in SCOPE_KEY_DECLARATION_FILES:
+            continue
+        problems.extend(f"{rel}:{hit}" for hit in _scope_key_hits(path))
+
+    assert scanned >= 200, (
+        f"只扫到 {scanned} 个源码文件（预期 ≥200）：扫描口径坏了，这条守卫会永远绿"
+    )
+    assert not problems, (
+        "范围配置键出现在了声明/访问器以外的文件里：\n"
+        + "\n".join(f"  - {p}" for p in problems)
+        + "\n消费方应调用 modules.mixcut.scope_config.get_scope_limits()，"
+        "直接读 resolver 会让运维页改成装饰"
+    )
+
+
+def test_scope_config_key_guard_catches_a_violation(tmp_path: Path) -> None:
+    """守卫自身的自检：故意违规的样例必须被抓出来。
+
+    口径退化的守卫最危险 —— 它会永远绿。这里验证「扫得到键字面量」本身。
+    """
+    sample = tmp_path / "sample.py"
+    sample.write_text(
+        "from infra.runtime_settings.resolve import get_resolver\n"
+        "\n"
+        "def pool_limit():\n"
+        "    return int(get_resolver().effective('MIXCUT_SCOPE_MAX_POOL', '5000')[0])\n"
+        "\n"
+        "def unrelated():\n"
+        "    return 'MIXCUT_NOT_A_SCOPE_KEY'\n",
+        encoding="utf-8",
+    )
+    hits = _scope_key_hits(sample)
+    assert len(hits) == 1, f"自检失败：应抓到 1 处（第二行那个键不在清单里），实际 {hits}"

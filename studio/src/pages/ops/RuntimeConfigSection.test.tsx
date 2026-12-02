@@ -228,6 +228,24 @@ const includeDescendants = {
   default: 'true',
 };
 
+/* 环境变量来源：后端已把 `yes` 归一成生效值 `true`，页面只负责如实显示。
+   来源行要带默认值，否则「取消改动会回到哪」看不出来（评审 M7 / I1）。 */
+const descendantsFromEnv = {
+  ...includeDescendants,
+  value: 'true',
+  source: 'environment',
+  editable: false,
+};
+
+/* 非法 env：后端给的是运行时的兜底值，另附一句解释。页面不能只给一个安静的数字。 */
+const poolFromBrokenEnv = {
+  ...poolLimit,
+  source: 'environment',
+  editable: false,
+  warning:
+    '环境变量值非法（只能是 1–1000000 之间的整数（不能带负号、小数点或单位）：abc），运行时按默认值 5000 生效',
+};
+
 describe('运维页 · 混剪范围配置', () => {
   beforeEach(() => {
     configMock.mockReset().mockResolvedValue({
@@ -319,5 +337,38 @@ describe('运维页 · 混剪范围配置', () => {
     expect(updateMock.mock.calls[0][0]).toEqual({
       values: { MIXCUT_FOLDER_INCLUDE_DESCENDANTS: 'false' },
     });
+  });
+
+  it('环境变量来源的开关按生效值显示「开启」，来源行带默认值', async () => {
+    configMock.mockResolvedValue({
+      items: [descendantsFromEnv],
+      groups: ['混剪'],
+    });
+    renderSection();
+
+    const checkbox = await screen.findByRole('checkbox', {
+      name: '文件夹筛选默认含子树',
+    });
+    // env 写的是 `yes`，后端归一成 `true`：开关必须是开启，而不是「关闭 + 只读」
+    await waitFor(() => expect(checkbox).toBeChecked());
+    expect(checkbox).toBeDisabled();
+    expect(screen.getByText('开启')).toBeInTheDocument();
+    expect(
+      screen.getByText('来源：环境变量（只读） · 默认 true'),
+    ).toBeInTheDocument();
+  });
+
+  it('非法环境变量显示「按默认值生效」的说明', async () => {
+    configMock.mockResolvedValue({
+      items: [poolFromBrokenEnv],
+      groups: ['混剪'],
+    });
+    renderSection();
+
+    expect(await screen.findByText(/环境变量值非法/)).toBeInTheDocument();
+    expect(screen.getByText(/运行时按默认值 5000 生效/)).toBeInTheDocument();
+    const pool = screen.getByRole('textbox', { name: '单段候选池上限' });
+    await waitFor(() => expect(pool).toHaveValue('5000'));
+    expect(pool).toBeDisabled();
   });
 });

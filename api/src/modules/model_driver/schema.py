@@ -52,6 +52,15 @@ class ConfigItemOut(CamelModel):
     #: 整数项的合法区间；页面据此在提交前拦住负数、零与超范围的值
     minimum: int | None = None
     maximum: int | None = None
+    #: `value` 不可用时的解释：环境变量或库里写了非法值，运行时按默认值生效。
+    #: 空串 = 无需说明；页面把它当提示显示，不让人对「当前值」产生误解
+    warning: str = Field(
+        default="",
+        description=(
+            "value 不可用时的解释（如环境变量值非法，运行时按默认值生效）；"
+            "空串表示无需说明"
+        ),
+    )
 
 
 class ConfigListOut(CamelModel):
