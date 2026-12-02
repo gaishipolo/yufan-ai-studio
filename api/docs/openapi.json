@@ -1088,15 +1088,20 @@
         ],
         "summary": "新建产品（需 taxonomy 管理权限）",
         "operationId": "create_product_api_v1_mixcut_products_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MixcutProductIn"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -1119,12 +1124,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/mixcut/folders": {
