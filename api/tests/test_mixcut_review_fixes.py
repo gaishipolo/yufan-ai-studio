@@ -35,6 +35,17 @@ def _add_images(client: TestClient, headers: dict[str, str], count: int) -> list
     return ids
 
 
+def _reference_id(client: TestClient, headers: dict[str, str], library_asset_id: str) -> str:
+    """剪辑素材的主键是引用 id；原片 id 只在深链里用。"""
+    response = client.get(
+        f"{API}/mixcut/assets", params={"libraryAssetId": library_asset_id}, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["data"]["items"]
+    assert len(items) == 1, items
+    return str(items[0]["id"])
+
+
 def _auto_config() -> dict[str, object]:
     return {
         "segments": [{"key": "s1", "categoryId": "cat_front", "mode": "auto", "tagIds": []}],
@@ -152,7 +163,7 @@ def test_mixcut_removed_scope_asset_does_not_block_remake(client: TestClient) ->
     picked = order["cuts"][0]["picks"][0]["assetId"]
     _mark_pending_review(client, order["id"], [cut_id])
 
-    client.delete(f"{API}/mixcut/assets/{picked}", headers=admin)
+    client.delete(f"{API}/mixcut/assets/{_reference_id(client, admin, picked)}", headers=admin)
     remade = client.post(
         f"{API}/mixcut/cuts/{cut_id}/review",
         json={"decision": "reject", "reason": "换一条", "onReject": "remake"},
@@ -725,7 +736,9 @@ def test_mixcut_approve_all_reports_ingest_failure(client: TestClient) -> None:
 def test_mixcut_asset_detail_endpoint(client: TestClient) -> None:
     admin = admin_headers(client)
     ids = _add_images(client, admin, 1)
-    detail = client.get(f"{API}/mixcut/assets/{ids[0]}", headers=admin)
+    reference_id = _reference_id(client, admin, ids[0])
+    detail = client.get(f"{API}/mixcut/assets/{reference_id}", headers=admin)
     assert detail.status_code == 200, detail.text
     assert detail.json()["data"]["libraryAssetId"] == ids[0]
+    assert detail.json()["data"]["id"] == reference_id
     assert client.get(f"{API}/mixcut/assets/missing", headers=admin).status_code == 404

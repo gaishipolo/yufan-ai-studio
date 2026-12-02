@@ -1,7 +1,11 @@
-"""混剪剪辑素材库：类别、标签与对素材库资产的引用。
+"""混剪剪辑素材库：产品、文件夹、类别、标签与对素材库原片的引用。
 
-**不复制素材元数据**：名称、时长、封面实时从素材库读；这里只存混剪自己的
-分类（一个素材一个类别）和标签。原片被删或进回收站时，条目显示为失效。
+**一条引用一行**：同一个素材库原片可以在不同产品/文件夹下各有一条引用，
+每条引用有自己的类别和标签。`library_asset_id` 因此不再是主键，`id` 才是——
+接口和前端认引用 id，素材库原片 id 只在深链和元数据投影里出现。
+
+**不复制素材元数据**：名称、时长、封面由 `MixcutAssetProjection` 按原片维护；
+原片被删或进回收站时，引用显示为失效。
 """
 
 from __future__ import annotations
@@ -39,12 +43,48 @@ class MixcutTag(Base, UUIDMixin, TimestampMixin):
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
-class MixcutAsset(Base, TimestampMixin):
-    __tablename__ = "mixcut_assets"
-    __table_args__ = (Index("ix_mixcut_assets_category", "category_id"),)
+class MixcutProduct(Base, UUIDMixin, TimestampMixin):
+    """业务分组：一张工单一个产品；产品全站共享，被引用后只能归档。"""
 
-    # 一条素材库资产只能进剪辑库一次；主键就是素材库 id。
-    library_asset_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    __tablename__ = "mixcut_products"
+
+    name: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class MixcutFolder(Base, UUIDMixin, TimestampMixin):
+    """产品下的目录树；`parent_id` 为空串表示产品根目录。"""
+
+    __tablename__ = "mixcut_folders"
+    __table_args__ = (
+        Index("ix_mixcut_folders_product", "product_id"),
+        Index("ix_mixcut_folders_parent", "parent_id"),
+    )
+
+    product_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    parent_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class MixcutAsset(Base, UUIDMixin, TimestampMixin):
+    """一条剪辑素材引用：指向一个素材库原片 + 一个产品/文件夹位置。"""
+
+    __tablename__ = "mixcut_assets"
+    __table_args__ = (
+        Index("ix_mixcut_assets_library", "library_asset_id"),
+        Index("ix_mixcut_assets_category", "category_id"),
+        Index("ix_mixcut_assets_product", "product_id"),
+        Index("ix_mixcut_assets_folder", "folder_id"),
+    )
+
+    # 可重复：同一原片可以在不同产品/文件夹下各有一条引用。
+    library_asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    # 空串哨兵而不是 NULL：未归属产品 / 未归档，且 PG 与 SQLite 语义一致。
+    product_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    folder_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     category_id: Mapped[str] = mapped_column(String(32), nullable=False)
     created_by: Mapped[str] = mapped_column(String(32), nullable=False)
 
@@ -173,11 +213,13 @@ class MixcutReview(Base, UUIDMixin, TimestampMixin):
 
 
 class MixcutAssetTag(Base, UUIDMixin):
+    """标签挂在**引用**上，不是原片上：同一原片的两条引用可以有不同标签。"""
+
     __tablename__ = "mixcut_asset_tags"
     __table_args__ = (
-        UniqueConstraint("library_asset_id", "tag_id", name="uq_mixcut_asset_tags_asset_tag"),
+        UniqueConstraint("mixcut_asset_id", "tag_id", name="uq_mixcut_asset_tags_asset_tag"),
         Index("ix_mixcut_asset_tags_tag", "tag_id"),
     )
 
-    library_asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    mixcut_asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
     tag_id: Mapped[str] = mapped_column(String(32), nullable=False)

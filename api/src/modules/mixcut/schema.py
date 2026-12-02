@@ -31,8 +31,33 @@ class MixcutTaxonomyOut(CamelModel):
     tags: list[MixcutTagOut] = Field(default_factory=list)
 
 
+class MixcutProductOut(CamelModel):
+    id: str
+    name: str
+    sort_order: int
+    archived: bool = False
+    #: 引用数（不是去重后的素材数）
+    asset_count: int = 0
+    folder_count: int = 0
+
+
+class MixcutFolderOut(CamelModel):
+    id: str
+    product_id: str
+    #: 空串 = 产品根目录
+    parent_id: str = ""
+    name: str
+    sort_order: int
+    asset_count: int = 0
+
+
 class MixcutAssetOut(CamelModel):
+    #: 引用 id：接口与前端从此用它定位一条剪辑素材
+    id: str
     library_asset_id: str
+    #: 空串 = 未归属产品 / 未归档
+    product_id: str = ""
+    folder_id: str = ""
     name: str
     kind: str
     duration_sec: float | None = None
@@ -51,6 +76,8 @@ class MixcutAssetsIn(CamelModel):
     library_asset_ids: list[str] = Field(min_length=1, max_length=200)
     category_id: str
     tag_ids: list[str] = Field(default_factory=list)
+    product_id: str = ""
+    folder_id: str = ""
 
 
 class MixcutAssetsAddedOut(CamelModel):
@@ -82,7 +109,8 @@ class MixcutTaxonomyPatchIn(CamelModel):
 
 
 class MixcutBulkIn(CamelModel):
-    library_asset_ids: list[str] = Field(min_length=1, max_length=200)
+    #: 引用 id（不是素材库原片 id）
+    asset_ids: list[str] = Field(min_length=1, max_length=200)
     action: Literal["setCategory", "addTags", "removeTags", "remove"]
     category_id: str | None = None
     tag_ids: list[str] = Field(default_factory=list)

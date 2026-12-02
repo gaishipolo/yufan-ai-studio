@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 199 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 201 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 80 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 83 条。
 
@@ -91,6 +91,7 @@
 | POST | `/api/v1/mixcut/cuts/{}/retry` |
 | POST | `/api/v1/mixcut/cuts/{}/review` |
 | GET | `/api/v1/mixcut/cuts/{}/video` |
+| GET | `/api/v1/mixcut/folders` |
 | GET | `/api/v1/mixcut/frameworks` |
 | POST | `/api/v1/mixcut/frameworks` |
 | DELETE | `/api/v1/mixcut/frameworks/{}` |
@@ -106,6 +107,7 @@
 | POST | `/api/v1/mixcut/orders/{}/review/approve-all` |
 | POST | `/api/v1/mixcut/orders/{}/submit` |
 | POST | `/api/v1/mixcut/orders/estimate` |
+| GET | `/api/v1/mixcut/products` |
 | GET | `/api/v1/mixcut/renders/{}/video` |
 | GET | `/api/v1/mixcut/review/orders` |
 | GET | `/api/v1/mixcut/reviewers` |
@@ -156,4 +158,4 @@
 | GET | `/api/v1/template-specs/trash` |
 | POST | `/api/v1/template-specs/validate` |
 
-（未命中 116 条；已命中 83 条不在本表重复列出。）
+（未命中 118 条；已命中 83 条不在本表重复列出。）

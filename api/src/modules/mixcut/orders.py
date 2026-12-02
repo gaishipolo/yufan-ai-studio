@@ -1039,49 +1039,68 @@ class MixcutOrderService:
 
     async def _candidates(
         self, scope_asset_ids: Sequence[str], *, strict: bool = True
-    ) -> dict[str, Candidate]:
+    ) -> dict[tuple[str, str], Candidate]:
+        """按**原片 + 类别**折叠引用：同一原片在不同类别下各算一个候选。
+
+        判据是「该原片存在一条类别匹配的引用」——类别与标签都只取自该类别下的
+        引用，不会把别的类别的标签并进来，也不会「先读到哪条就用哪条类别」。
+        这样同一原片先加入前段、再加入后段时，两个类别的段候选都能拿到它，且
+        标签互不污染。段候选池的完整语义（产品/文件夹/标签叠加）由后续工单接管。
+
+        结果按 `library_asset_id, created_at, id` 排序读取，避免依赖物理行序。
+        """
         wanted = list(dict.fromkeys(scope_asset_ids))
         stmt = select(MixcutAsset)
         if wanted:
             stmt = stmt.where(MixcutAsset.library_asset_id.in_(wanted))
+        stmt = stmt.order_by(
+            MixcutAsset.library_asset_id, MixcutAsset.created_at, MixcutAsset.id
+        )
         rows = (await self.session.scalars(stmt)).all()
-        by_id = {row.library_asset_id: row for row in rows}
+        present = {row.library_asset_id for row in rows}
         if wanted:
-            missing = [asset_id for asset_id in wanted if asset_id not in by_id]
+            missing = [asset_id for asset_id in wanted if asset_id not in present]
             if missing and strict:
                 raise MixcutScopeInvalid(details={"assetIds": missing[:20]})
-            rows = [by_id[asset_id] for asset_id in wanted if asset_id in by_id]
 
-        ids = [row.library_asset_id for row in rows]
-        refs = await self.lookup.get_many(self.session, ids)
-        tag_rows = (
-            await self.session.execute(
-                select(MixcutAssetTag.library_asset_id, MixcutAssetTag.tag_id).where(
-                    MixcutAssetTag.library_asset_id.in_(ids)
+        ordered_ids = [asset_id for asset_id in wanted if asset_id in present]
+        refs = await self.lookup.get_many(self.session, ordered_ids)
+        # 标签先按「引用 id」收，再归并到「原片 + 类别」：只并同类别的引用标签。
+        reference_key = {row.id: (row.library_asset_id, row.category_id) for row in rows}
+        tags_by_key: dict[tuple[str, str], set[str]] = {}
+        if reference_key:
+            tag_rows = (
+                await self.session.execute(
+                    select(MixcutAssetTag.mixcut_asset_id, MixcutAssetTag.tag_id).where(
+                        MixcutAssetTag.mixcut_asset_id.in_(list(reference_key))
+                    )
                 )
-            )
-        ).all()
-        tags_by_asset: dict[str, set[str]] = {}
-        for asset_id, tag_id in tag_rows:
-            tags_by_asset.setdefault(asset_id, set()).add(tag_id)
+            ).all()
+            for reference_id, tag_id in tag_rows:
+                key = reference_key.get(str(reference_id))
+                if key is not None:
+                    tags_by_key.setdefault(key, set()).add(str(tag_id))
 
-        result: dict[str, Candidate] = {}
+        result: dict[tuple[str, str], Candidate] = {}
         for row in rows:
             ref = refs.get(row.library_asset_id)
             if ref is None or ref.state != LibraryAssetState.ACTIVE:
                 continue
-            result[row.library_asset_id] = Candidate(
+            key = (row.library_asset_id, row.category_id)
+            if key in result:
+                continue
+            result[key] = Candidate(
                 asset_id=row.library_asset_id,
                 category_id=row.category_id,
                 ref=ref,
-                tag_ids=frozenset(tags_by_asset.get(row.library_asset_id, set())),
+                tag_ids=frozenset(tags_by_key.get(key, set())),
             )
         return result
 
     def _segment_candidates(
         self,
         config: MixcutFrameworkConfig,
-        candidates: dict[str, Candidate],
+        candidates: dict[tuple[str, str], Candidate],
     ) -> dict[str, list[Candidate]]:
         result: dict[str, list[Candidate]] = {}
         for segment in config.segments:

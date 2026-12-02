@@ -5,6 +5,7 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { Button, Modal, Pager } from '@/shared/ui';
+import { useReferenceSelection } from '../model/referenceSelection';
 import { MixcutAssetFilters } from './MixcutAssetFilters';
 import { MixcutAssetGrid } from './MixcutAssetGrid';
 
@@ -13,9 +14,10 @@ const PAGE_SIZE = 100;
 interface ManualAssetPickerProps {
   open: boolean;
   categoryId: string;
+  /** 已保存的素材库原片 id（框架 v1 仍按原片圈料） */
   value: string[];
   onClose: () => void;
-  onConfirm: (assetIds: string[]) => void;
+  onConfirm: (libraryAssetIds: string[]) => void;
 }
 
 export function ManualAssetPicker({
@@ -25,7 +27,6 @@ export function ManualAssetPicker({
   onClose,
   onConfirm,
 }: ManualAssetPickerProps) {
-  const [picked, setPicked] = useState<string[]>(value);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [tagIds, setTagIds] = useState<string[]>([]);
@@ -42,15 +43,15 @@ export function ManualAssetPicker({
   const items = useMemo(() => list.data?.items ?? [], [list.data?.items]);
   const total = list.data?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
+  const selection = useReferenceSelection(open, value);
 
   useEffect(() => {
     if (open) {
-      setPicked(value);
       setPage(1);
       setQ('');
       setTagIds([]);
     }
-  }, [open, value]);
+  }, [open]);
 
   const toggleTag = (tagId: string) => {
     setTagIds((current) =>
@@ -69,8 +70,8 @@ export function ManualAssetPicker({
         </p>
         <MixcutAssetFilters
           q={q}
-          onQChange={(value) => {
-            setQ(value);
+          onQChange={(next) => {
+            setQ(next);
             setPage(1);
           }}
           tags={taxonomy.data?.tags ?? []}
@@ -79,16 +80,10 @@ export function ManualAssetPicker({
         />
         <MixcutAssetGrid
           items={items}
-          picked={picked}
+          isPicked={selection.isPicked}
           columnsClassName="grid-cols-2 md:grid-cols-3"
           emptyText="这个类别下还没有有效素材。"
-          onToggle={(assetId) =>
-            setPicked((current) =>
-              current.includes(assetId)
-                ? current.filter((id) => id !== assetId)
-                : [...current, assetId],
-            )
-          }
+          onToggle={selection.toggle}
         />
         {totalPages > 1 && (
           <Pager
@@ -99,14 +94,14 @@ export function ManualAssetPicker({
           />
         )}
         <div className="flex items-center justify-between">
-          <span className="text-xs text-ink-mute">已选 {picked.length} 条</span>
+          <span className="text-xs text-ink-mute">已选 {selection.count} 条</span>
           <div className="flex gap-2">
             <Button onClick={onClose}>取消</Button>
             <Button
               variant="primary"
-              disabled={picked.length === 0}
+              disabled={selection.count === 0}
               onClick={() => {
-                onConfirm(picked);
+                onConfirm(selection.libraryAssetIds);
                 onClose();
               }}
             >

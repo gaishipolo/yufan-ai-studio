@@ -514,3 +514,87 @@ def test_download_job_manifest_moves_to_the_link_table(
     assert counts == [("job-1", 3)], counts
     # 旧 JSON 列真的没了
     assert "asset_ids" not in columns, columns
+
+
+def test_mixcut_reference_rows_upgrade_keeps_assets_and_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """剪辑素材改成「引用一行」时，**带数据的库**不能丢素材也不能丢标签。
+
+    老库里 `library_asset_id` 就是主键，一条素材一条标签行。升级后：
+
+    - 每条老素材要拿到一条新的引用 id（且稳定、非空、互不相同）；
+    - 原片 id 降级成普通列，产品/文件夹落到空串哨兵（未归属 / 未归档）；
+    - 标签改挂引用 id，标签数一条不少。
+
+    迁移写错的表现不是报错，而是「标签静默消失」或「素材打不开」——
+    两种都要等到上线后才发现，所以这里连标签行数一起钉。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-refs.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "c3d4e5f6a7b8")  # 引用行之前那一版
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute(
+                "INSERT INTO mixcut_tags (id, name, sort_order, created_at, updated_at)"
+                " VALUES ('tag_up', '升级标签', 1, '2026-01-01', '2026-01-01')"
+            )
+            for asset_id, category in (
+                ("lib-asset-a", "cat_front"),
+                ("lib-asset-b", "cat_back"),
+            ):
+                conn.execute(
+                    "INSERT INTO mixcut_assets"
+                    " (library_asset_id, category_id, created_by, created_at, updated_at)"
+                    " VALUES (?, ?, 'u1', '2026-01-01', '2026-01-01')",
+                    (asset_id, category),
+                )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, library_asset_id, tag_id)"
+                " VALUES ('mtag-1', 'lib-asset-a', 'tag_up')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+
+        conn = sqlite3.connect(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT id, library_asset_id, product_id, folder_id, category_id"
+                " FROM mixcut_assets ORDER BY library_asset_id"
+            ).fetchall()
+            tags = conn.execute(
+                "SELECT mat.id, ma.library_asset_id, mat.tag_id"
+                " FROM mixcut_asset_tags AS mat"
+                " JOIN mixcut_assets AS ma ON ma.id = mat.mixcut_asset_id"
+            ).fetchall()
+            tables = {
+                row[0]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert [(row[1], row[2], row[3], row[4]) for row in rows] == [
+        ("lib-asset-a", "", "", "cat_front"),
+        ("lib-asset-b", "", "", "cat_back"),
+    ], rows
+    reference_ids = [row[0] for row in rows]
+    assert all(reference_ids), "每条老素材都要补上引用 id"
+    assert len(set(reference_ids)) == len(reference_ids), "引用 id 不能重复"
+    assert tags == [("mtag-1", "lib-asset-a", "tag_up")], "标签要跟着引用搬过去"
+    assert {"mixcut_products", "mixcut_folders"} <= tables

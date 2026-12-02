@@ -21,9 +21,9 @@ class MixcutAssetObserver:
             return
         tracked = list(
             await session.scalars(
-                select(MixcutAsset.library_asset_id).where(
-                    MixcutAsset.library_asset_id.in_(wanted)
-                )
+                select(MixcutAsset.library_asset_id)
+                .where(MixcutAsset.library_asset_id.in_(wanted))
+                .distinct()
             )
         )
         if not tracked:
