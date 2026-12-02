@@ -17,6 +17,49 @@ def _references(client: TestClient, headers: dict[str, str], **params: object) -
     return response.json()["data"]["items"]
 
 
+def _create_product(client: TestClient, headers: dict[str, str], name: str) -> str:
+    response = client.post(f"{API}/mixcut/products", json={"name": name}, headers=headers)
+    assert response.status_code == 201, response.text
+    return str(response.json()["data"]["id"])
+
+
+def _create_folder(
+    client: TestClient, headers: dict[str, str], product_id: str, name: str
+) -> str:
+    response = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "name": name},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return str(response.json()["data"]["id"])
+
+
+def _add_reference(
+    client: TestClient,
+    headers: dict[str, str],
+    library_asset_id: str,
+    *,
+    category_id: str = "cat_front",
+    tag_ids: list[str] | None = None,
+    product_id: str = "",
+    folder_id: str = "",
+) -> dict:
+    response = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [library_asset_id],
+            "categoryId": category_id,
+            "tagIds": tag_ids or [],
+            "productId": product_id,
+            "folderId": folder_id,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["data"]
+
+
 def test_mixcut_assets_lifecycle(client: TestClient) -> None:
     headers = admin_headers(client)
     first = upload_image(client, API, headers, name="mixcut-a.png", color="red")
@@ -74,28 +117,39 @@ def test_mixcut_assets_lifecycle(client: TestClient) -> None:
 
 
 def test_mixcut_reference_detail_and_duplicates(client: TestClient) -> None:
-    """同一原片可以有多条引用：不同位置各一条，标签与类别各归各的。"""
+    """同一原片可以有多条引用：**不同位置**各一条，标签与类别各归各的。
+
+    同一产品同一文件夹内同一原片唯一（03 加的唯一约束），所以这里用两个产品
+    放两条引用；同位置再来一次会跳过而不是报 500。
+    """
+    import uuid
+
     headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product_a = _create_product(client, headers, f"引用A-{suffix}")
+    product_b = _create_product(client, headers, f"引用B-{suffix}")
     asset = upload_image(client, API, headers, name="mixcut-dup.png", color="green")
 
-    first = client.post(
-        f"{API}/mixcut/assets",
-        json={"libraryAssetIds": [asset["id"]], "categoryId": "cat_front"},
-        headers=headers,
+    first = _add_reference(
+        client, headers, asset["id"], category_id="cat_front", product_id=product_a
     )
-    assert first.status_code == 201, first.text
-    second = client.post(
-        f"{API}/mixcut/assets",
-        json={"libraryAssetIds": [asset["id"]], "categoryId": "cat_back"},
-        headers=headers,
+    second = _add_reference(
+        client, headers, asset["id"], category_id="cat_back", product_id=product_b
     )
-    assert second.status_code == 201, second.text
-    assert second.json()["data"] == {"added": 1, "skipped": 0}
+    assert (first["added"], second["added"]) == (1, 1)
 
     refs = _references(client, headers, libraryAssetId=asset["id"])
     assert len(refs) == 2, "同一原片的两条引用都要在列表里"
     assert {item["categoryId"] for item in refs} == {"cat_front", "cat_back"}
     assert len({item["id"] for item in refs}) == 2
+    assert {item["productId"] for item in refs} == {product_a, product_b}
+
+    # 同一产品+同一文件夹内再来一条：跳过，不产生重复卡片
+    duplicate = _add_reference(
+        client, headers, asset["id"], category_id="cat_mid", product_id=product_a
+    )
+    assert duplicate == {"added": 0, "skipped": 1}
+    assert len(_references(client, headers, libraryAssetId=asset["id"])) == 2
 
     target = next(item for item in refs if item["categoryId"] == "cat_back")
     detail = client.get(f"{API}/mixcut/assets/{target['id']}", headers=headers)
@@ -116,6 +170,7 @@ def test_mixcut_reference_detail_and_duplicates(client: TestClient) -> None:
 def test_mixcut_projection_follows_the_original_not_the_reference(client: TestClient) -> None:
     """原片失效时每条引用都显示失效；投影按原片维护，删一条引用不连累另一条。"""
     import asyncio
+    import uuid
 
     from sqlalchemy import func, select
 
@@ -123,14 +178,20 @@ def test_mixcut_projection_follows_the_original_not_the_reference(client: TestCl
     from modules.mixcut.models import MixcutAssetProjection
 
     headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product = _create_product(client, headers, f"投影-{suffix}")
+    front_folder = _create_folder(client, headers, product, "前段")
+    back_folder = _create_folder(client, headers, product, "后段")
     asset = upload_image(client, API, headers, name="mixcut-projection.png", color="purple")
-    for category in ("cat_front", "cat_back"):
-        created = client.post(
-            f"{API}/mixcut/assets",
-            json={"libraryAssetIds": [asset["id"]], "categoryId": category},
-            headers=headers,
+    for category, folder_id in (("cat_front", front_folder), ("cat_back", back_folder)):
+        _add_reference(
+            client,
+            headers,
+            asset["id"],
+            category_id=category,
+            product_id=product,
+            folder_id=folder_id,
         )
-        assert created.status_code == 201, created.text
 
     refs = _references(client, headers, libraryAssetId=asset["id"])
     assert len(refs) == 2
@@ -191,17 +252,22 @@ def test_mixcut_duplicate_reference_candidates_stay_per_category(client: TestCli
     asset = upload_image(
         client, API, headers, name=f"mixcut-dup-cand-{suffix}.png", color=f"#{suffix[:6]}"
     )
-    for category, tag in (("cat_front", front_tag["id"]), ("cat_back", back_tag["id"])):
-        added = client.post(
-            f"{API}/mixcut/assets",
-            json={
-                "libraryAssetIds": [asset["id"]],
-                "categoryId": category,
-                "tagIds": [tag],
-            },
-            headers=headers,
+    product = _create_product(client, headers, f"候选-{suffix}")
+    front_folder = _create_folder(client, headers, product, "前段")
+    back_folder = _create_folder(client, headers, product, "后段")
+    for category, tag, folder_id in (
+        ("cat_front", front_tag["id"], front_folder),
+        ("cat_back", back_tag["id"], back_folder),
+    ):
+        _add_reference(
+            client,
+            headers,
+            asset["id"],
+            category_id=category,
+            tag_ids=[tag],
+            product_id=product,
+            folder_id=folder_id,
         )
-        assert added.status_code == 201, added.text
 
     def estimate(category_id: str, tag_ids: list[str]) -> dict:
         response = client.post(
@@ -250,13 +316,18 @@ def test_mixcut_bulk_remove_cleans_orphan_projection(client: TestClient) -> None
         name=f"mixcut-bulk-orphan-{uuid.uuid4().hex[:8]}.png",
         color=f"#{uuid.uuid4().hex[:6]}",
     )
-    for category in ("cat_front", "cat_back"):
-        created = client.post(
-            f"{API}/mixcut/assets",
-            json={"libraryAssetIds": [asset["id"]], "categoryId": category},
-            headers=headers,
+    product = _create_product(client, headers, f"批量孤儿-{uuid.uuid4().hex[:8]}")
+    first_folder = _create_folder(client, headers, product, "一")
+    second_folder = _create_folder(client, headers, product, "二")
+    for category, folder_id in (("cat_front", first_folder), ("cat_back", second_folder)):
+        _add_reference(
+            client,
+            headers,
+            asset["id"],
+            category_id=category,
+            product_id=product,
+            folder_id=folder_id,
         )
-        assert created.status_code == 201, created.text
     ref_ids = [row["id"] for row in _references(client, headers, libraryAssetId=asset["id"])]
     assert len(ref_ids) == 2
 
@@ -1412,3 +1483,227 @@ def test_mixcut_taxonomy_manage_gates_product_and_folder_writes(client: TestClie
     )
     assert client.patch(f"{API}/mixcut/products/nope", json={}, headers=reader).status_code == 403
     assert client.delete(f"{API}/mixcut/folders/nope", headers=reader).status_code == 403
+
+
+def test_mixcut_assets_copy_move_and_unique_location(client: TestClient) -> None:
+    """复制=新引用（克隆类别/标签，产品目录取目标）；移动落位；同位置重复跳过。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product_a = _create_product(client, headers, f"复制A-{suffix}")
+    product_b = _create_product(client, headers, f"复制B-{suffix}")
+    folder_a1 = _create_folder(client, headers, product_a, "A1")
+    folder_a2 = _create_folder(client, headers, product_a, "A2")
+    folder_b1 = _create_folder(client, headers, product_b, "B1")
+    tag = client.post(
+        f"{API}/mixcut/tags",
+        json={"name": f"复制标签-{suffix}", "sortOrder": 60},
+        headers=headers,
+    ).json()["data"]
+
+    asset = upload_image(client, API, headers, name=f"copy-{suffix}.png", color="black")
+    _add_reference(
+        client,
+        headers,
+        asset["id"],
+        category_id="cat_mid",
+        tag_ids=[tag["id"]],
+        product_id=product_a,
+        folder_id=folder_a1,
+    )
+    source = _references(client, headers, folderId=folder_a1)[0]
+
+    def copy(ids: list[str], product_id: str, folder_id: str):
+        return client.post(
+            f"{API}/mixcut/assets/copy",
+            json={"assetIds": ids, "productId": product_id, "folderId": folder_id},
+            headers=headers,
+        )
+
+    copied = copy([source["id"]], product_a, folder_a2)
+    assert copied.status_code == 200, copied.text
+    assert copied.json()["data"] == {"copied": 1, "skipped": 0}
+    clone = _references(client, headers, folderId=folder_a2)[0]
+    assert clone["id"] != source["id"], "复制出来的是新的引用 id"
+    assert clone["libraryAssetId"] == asset["id"], "只建引用，不复制字节"
+    assert (clone["categoryId"], clone["tagIds"]) == ("cat_mid", [tag["id"]]), (
+        "类别与标签从源引用克隆"
+    )
+    assert (clone["productId"], clone["folderId"]) == (product_a, folder_a2)
+    assert _references(client, headers, folderId=folder_a1)[0]["id"] == source["id"], (
+        "复制不改源引用"
+    )
+
+    repeated = copy([source["id"]], product_a, folder_a2)
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json()["data"] == {"copied": 0, "skipped": 1}
+    assert len(_references(client, headers, folderId=folder_a2)) == 1, "同位置不出现重复卡片"
+
+    cross = copy([source["id"]], product_b, "")
+    assert cross.status_code == 200, cross.text
+    assert cross.json()["data"] == {"copied": 1, "skipped": 0}
+    in_b_root = _references(client, headers, productId=product_b, folderId="")
+    assert [item["libraryAssetId"] for item in in_b_root] == [asset["id"]]
+    assert in_b_root[0]["id"] not in {source["id"], clone["id"]}
+
+    def move(ids: list[str], product_id: str, folder_id: str):
+        return client.post(
+            f"{API}/mixcut/assets/move",
+            json={"assetIds": ids, "productId": product_id, "folderId": folder_id},
+            headers=headers,
+        )
+
+    moved = move([in_b_root[0]["id"]], product_b, folder_b1)
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["data"] == {"moved": 1, "skipped": 0}
+    assert _references(client, headers, folderId=folder_b1)[0]["id"] == in_b_root[0]["id"]
+
+    # 目标位置已有同一原片：移动跳过、源引用留在原地；复制同样跳过
+    conflict = move([clone["id"]], product_b, folder_b1)
+    assert conflict.status_code == 200, conflict.text
+    assert conflict.json()["data"] == {"moved": 0, "skipped": 1}
+    assert _references(client, headers, folderId=folder_a2)[0]["id"] == clone["id"]
+
+    missing = move(["no-such-reference"], product_a, folder_a2)
+    assert missing.status_code == 404, missing.text
+    assert missing.json()["details"]["assetIds"] == ["no-such-reference"]
+    assert copy(["no-such-reference"], product_a, folder_a2).status_code == 404
+
+    # 删一张卡片只删这条引用：其他位置的引用和素材库原片都不受影响
+    assert client.delete(f"{API}/mixcut/assets/{source['id']}", headers=headers).status_code == 200
+    remaining = _references(client, headers, libraryAssetId=asset["id"])
+    assert {item["id"] for item in remaining} == {clone["id"], in_b_root[0]["id"]}
+    assert client.get(f"{API}/library/assets/{asset['id']}", headers=headers).status_code == 200
+
+
+def test_mixcut_folder_copy_copies_structure_and_references(client: TestClient) -> None:
+    """复制目录 = 新目录树 + 其中引用的新引用；可跨产品，引用 id 全部换新。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product_a = _create_product(client, headers, f"目录A-{suffix}")
+    product_b = _create_product(client, headers, f"目录B-{suffix}")
+    root = _create_folder(client, headers, product_a, "外套")
+    child_response = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_a, "parentId": root, "name": "内衬"},
+        headers=headers,
+    )
+    assert child_response.status_code == 201, child_response.text
+    child = child_response.json()["data"]["id"]
+    tag = client.post(
+        f"{API}/mixcut/tags",
+        json={"name": f"目录标签-{suffix}", "sortOrder": 61},
+        headers=headers,
+    ).json()["data"]
+
+    outer = upload_image(client, API, headers, name=f"folder-outer-{suffix}.png", color="silver")
+    inner = upload_image(client, API, headers, name=f"folder-inner-{suffix}.png", color="maroon")
+    _add_reference(
+        client, headers, outer["id"], category_id="cat_front",
+        tag_ids=[tag["id"]], product_id=product_a, folder_id=root,
+    )
+    _add_reference(
+        client, headers, inner["id"], category_id="cat_back",
+        product_id=product_a, folder_id=child,
+    )
+    source_refs = _references(client, headers, productId=product_a, pageSize=100)
+
+    def copy_folder(folder_id: str, product_id: str, parent_id: str = ""):
+        return client.post(
+            f"{API}/mixcut/folders/{folder_id}/copy",
+            json={"productId": product_id, "parentId": parent_id},
+            headers=headers,
+        )
+
+    copied = copy_folder(root, product_a)
+    assert copied.status_code == 201, copied.text
+    payload = copied.json()["data"]
+    assert payload["folder"]["name"] == "外套（副本）"
+    assert (payload["copiedFolders"], payload["copiedAssets"], payload["skipped"]) == (2, 2, 0)
+    new_root = payload["folder"]["id"]
+    assert payload["folder"]["assetCount"] == 1
+
+    folders = client.get(
+        f"{API}/mixcut/folders", params={"productId": product_a}, headers=headers
+    ).json()["data"]
+    new_child = next(
+        item for item in folders if item["parentId"] == new_root and item["name"] == "内衬"
+    )
+    new_refs = _references(client, headers, productId=product_a, pageSize=100)
+    assert len(new_refs) == len(source_refs) + 2
+    originals = {item["id"] for item in source_refs}
+    created = [item for item in new_refs if item["id"] not in originals]
+    assert {item["libraryAssetId"] for item in created} == {outer["id"], inner["id"]}
+    assert {item["folderId"] for item in created} == {new_root, new_child["id"]}
+    assert all(item["id"] not in originals for item in created), "新目录里的引用是新的引用 id"
+    copied_outer = next(item for item in created if item["libraryAssetId"] == outer["id"])
+    assert (copied_outer["categoryId"], copied_outer["tagIds"]) == ("cat_front", [tag["id"]])
+    assert copied_outer["folderId"] == new_root
+    still_source = _references(client, headers, productId=product_a, pageSize=100)
+    assert {item["id"] for item in still_source} >= originals, "复制不删源目录里的引用"
+
+    second = copy_folder(root, product_a)
+    assert second.status_code == 201, second.text
+    assert second.json()["data"]["folder"]["name"] == "外套（副本 2）"
+    before_cross = len(_references(client, headers, productId=product_a, pageSize=100))
+
+    cross = copy_folder(root, product_b)
+    assert cross.status_code == 201, cross.text
+    cross_payload = cross.json()["data"]
+    assert cross_payload["folder"]["name"] == "外套"
+    cross_refs = _references(client, headers, productId=product_b, pageSize=100)
+    assert {item["libraryAssetId"] for item in cross_refs} == {outer["id"], inner["id"]}
+    assert all(item["productId"] == product_b for item in cross_refs), (
+        "跨产品复制在目标产品下建引用"
+    )
+    assert all(item["id"] not in originals for item in cross_refs)
+    assert len(_references(client, headers, productId=product_a, pageSize=100)) == before_cross, (
+        "跨产品复制不动源产品"
+    )
+
+    # 深度守卫：根目录（高度 1）复制到第 7 层下面会超过上限（默认 8）
+    chain_parent = ""
+    for index in range(1, 8):
+        response = client.post(
+            f"{API}/mixcut/folders",
+            json={"productId": product_b, "parentId": chain_parent, "name": f"深{index}"},
+            headers=headers,
+        )
+        assert response.status_code == 201, response.text
+        chain_parent = response.json()["data"]["id"]
+    too_deep = copy_folder(root, product_b, chain_parent)
+    assert too_deep.status_code == 422, too_deep.text
+    assert too_deep.json()["details"]["maxDepth"] == 8
+
+
+def test_mixcut_copy_and_move_require_manage_permissions(client: TestClient) -> None:
+    """复制/移动素材要 asset:manage；复制目录要 taxonomy:manage。只读用户全部 403。"""
+    from library_support import make_user
+
+    admin = admin_headers(client)
+    _, reader = make_user(client, admin, ["mixcut:asset:read"])
+    copy_assets = client.post(
+        f"{API}/mixcut/assets/copy",
+        json={"assetIds": ["any"]},
+        headers=reader,
+    )
+    assert copy_assets.status_code == 403, copy_assets.text
+    assert (
+        client.post(
+            f"{API}/mixcut/assets/move",
+            json={"assetIds": ["any"]},
+            headers=reader,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"{API}/mixcut/folders/any/copy",
+            json={},
+            headers=reader,
+        ).status_code
+        == 403
+    )

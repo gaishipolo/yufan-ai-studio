@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 
-from sqlalchemy import delete, exists, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import get_settings
@@ -55,8 +55,11 @@ from modules.mixcut.models import (
 from modules.mixcut.schema import (
     MixcutAssetOut,
     MixcutAssetsAddedOut,
+    MixcutAssetsCopiedOut,
+    MixcutAssetsMovedOut,
     MixcutBulkOut,
     MixcutCategoryOut,
+    MixcutFolderCopyOut,
     MixcutFolderOut,
     MixcutProductOut,
     MixcutTagOut,
@@ -387,9 +390,12 @@ class MixcutAssetService:
         if missing:
             raise MixcutAssetUnreadable(details={"assetIds": missing[:20]})
 
-        # 同一原片允许重复引用：每次加入都建一条新引用，只有请求里重复的 id 才跳过。
+        # 同一产品+同一文件夹内同一原片唯一：请求内重复、以及目标位置已存在的都算跳过。
+        existing = await self._library_ids_at(product_id, folder_id, wanted)
         added = 0
         for asset_id in wanted:
+            if asset_id in existing:
+                continue
             row = MixcutAsset(
                 library_asset_id=asset_id,
                 product_id=product_id,
@@ -401,11 +407,12 @@ class MixcutAssetService:
             await self.session.flush()
             for tag_id in dict.fromkeys(tag_ids):
                 self.session.add(MixcutAssetTag(mixcut_asset_id=row.id, tag_id=tag_id))
+            existing.add(asset_id)
             added += 1
         await self.session.flush()
         await refresh_asset_projections(self.session, self.lookup, wanted)
         await self.session.commit()
-        return MixcutAssetsAddedOut(added=added, skipped=len(requested) - len(wanted))
+        return MixcutAssetsAddedOut(added=added, skipped=len(requested) - added)
 
     async def patch_asset(
         self,
@@ -456,6 +463,193 @@ class MixcutAssetService:
         # 投影按原片维护：只有最后一条引用消失时才清理。
         await self._drop_orphan_projections([row.library_asset_id])
         await self.session.commit()
+
+    async def copy_assets(
+        self,
+        actor: CurrentUser,
+        *,
+        reference_ids: Sequence[str],
+        product_id: str,
+        folder_id: str,
+    ) -> MixcutAssetsCopiedOut:
+        """复制成**新的引用**：克隆类别与标签，产品/文件夹取目标位置，不复制字节。
+
+        目标位置已有同一原片时跳过（不产出一条重复卡片），由界面提示跳过了几条。
+        """
+        rows = await self._require_references(reference_ids)
+        await self._require_location(product_id, folder_id)
+        if not rows:
+            return MixcutAssetsCopiedOut(copied=0, skipped=0)
+
+        tags_by_reference = await self._tags_by_reference([row.id for row in rows])
+        existing = await self._library_ids_at(
+            product_id, folder_id, [row.library_asset_id for row in rows]
+        )
+        copied = 0
+        skipped = 0
+        for row in sorted(rows, key=lambda item: (item.created_at, item.id)):
+            if row.library_asset_id in existing:
+                skipped += 1
+                continue
+            new_row = MixcutAsset(
+                library_asset_id=row.library_asset_id,
+                product_id=product_id,
+                folder_id=folder_id,
+                category_id=row.category_id,
+                created_by=actor.id,
+            )
+            self.session.add(new_row)
+            await self.session.flush()
+            for tag_id in tags_by_reference.get(row.id, []):
+                self.session.add(MixcutAssetTag(mixcut_asset_id=new_row.id, tag_id=tag_id))
+            existing.add(row.library_asset_id)
+            copied += 1
+        await self.session.flush()
+        await refresh_asset_projections(
+            self.session, self.lookup, [row.library_asset_id for row in rows]
+        )
+        await self.session.commit()
+        return MixcutAssetsCopiedOut(copied=copied, skipped=skipped)
+
+    async def move_assets(
+        self,
+        *,
+        reference_ids: Sequence[str],
+        product_id: str,
+        folder_id: str,
+    ) -> MixcutAssetsMovedOut:
+        """把引用移到目标位置；目标位置已有同一原片的那条**留在原地**并计入跳过。
+
+        拖拽只在当前产品内，但接口本身允许跨产品：剪贴板的剪切/粘贴要靠它，
+        跨产品时文件夹由调用方显式给出（空串 = 未归档）。
+        """
+        rows = await self._require_references(reference_ids)
+        await self._require_location(product_id, folder_id)
+        moved, skipped = await self._relocate(rows, lambda _row: (product_id, folder_id))
+        await self.session.commit()
+        return MixcutAssetsMovedOut(moved=moved, skipped=skipped)
+
+    async def copy_folder(
+        self,
+        actor: CurrentUser,
+        folder_id: str,
+        *,
+        product_id: str = "",
+        parent_id: str = "",
+        name: str | None = None,
+    ) -> MixcutFolderCopyOut:
+        """复制目录结构与其中的引用：新目录里的引用是**新的引用 id**。
+
+        目标产品为空 = 同产品复制（剪贴板粘到当前产品）；非空 = 跨产品复制。
+        目标父级与根目录同名时自动加「（副本）」，避免复制到同一父级直接撞名。
+        """
+        source = await self.session.get(MixcutFolder, folder_id)
+        if source is None:
+            raise MixcutFolderNotFound()
+        target_product_id = product_id or source.product_id
+        await self._require_product(target_product_id)
+        depths = await self._folder_depths(target_product_id)
+        if parent_id and parent_id not in depths:
+            raise MixcutFolderNotFound()
+        new_depth = (depths[parent_id] + 1) if parent_id else 1
+        height = await self._folder_subtree_height(source.product_id, source.id)
+        limit = get_scope_limits().folder_max_depth
+        if new_depth + height > limit:
+            raise MixcutFolderDepthExceeded(
+                details={"depth": new_depth + height, "maxDepth": limit}
+            )
+
+        source_rows = (
+            await self.session.execute(
+                select(
+                    MixcutFolder.id,
+                    MixcutFolder.parent_id,
+                    MixcutFolder.name,
+                    MixcutFolder.sort_order,
+                ).where(MixcutFolder.product_id == source.product_id)
+            )
+        ).all()
+        children: dict[str, list[str]] = {}
+        meta: dict[str, tuple[str, int]] = {}
+        for child_id, child_parent, child_name, child_sort in source_rows:
+            children.setdefault(str(child_parent or ""), []).append(str(child_id))
+            meta[str(child_id)] = (str(child_name), int(child_sort))
+        for siblings in children.values():
+            siblings.sort(key=lambda item: (meta[item][1], meta[item][0], item))
+
+        root_name = await self._unique_copy_folder_name(
+            target_product_id, parent_id, name or source.name
+        )
+        new_root = MixcutFolder(
+            product_id=target_product_id,
+            parent_id=parent_id,
+            name=root_name,
+            sort_order=source.sort_order,
+        )
+        self.session.add(new_root)
+        await self.session.flush()
+        folder_map: dict[str, str] = {source.id: new_root.id}
+        frontier = [source.id]
+        while frontier:
+            next_frontier: list[str] = []
+            for current in frontier:
+                for child in children.get(current, []):
+                    if child in folder_map:
+                        continue
+                    child_name, child_sort = meta[child]
+                    created = MixcutFolder(
+                        product_id=target_product_id,
+                        parent_id=folder_map[current],
+                        name=child_name,
+                        sort_order=child_sort,
+                    )
+                    self.session.add(created)
+                    await self.session.flush()
+                    folder_map[child] = created.id
+                    next_frontier.append(child)
+            frontier = next_frontier
+
+        references = (
+            await self.session.scalars(
+                select(MixcutAsset)
+                .where(MixcutAsset.folder_id.in_(list(folder_map)))
+                .order_by(MixcutAsset.created_at, MixcutAsset.id)
+            )
+        ).all()
+        tags_by_reference = await self._tags_by_reference([row.id for row in references])
+        copied_assets = 0
+        skipped = 0
+        seen: dict[str, set[str]] = {}
+        for row in references:
+            new_folder_id = folder_map[row.folder_id]
+            placed = seen.setdefault(new_folder_id, set())
+            if row.library_asset_id in placed:
+                skipped += 1
+                continue
+            new_row = MixcutAsset(
+                library_asset_id=row.library_asset_id,
+                product_id=target_product_id,
+                folder_id=new_folder_id,
+                category_id=row.category_id,
+                created_by=actor.id,
+            )
+            self.session.add(new_row)
+            await self.session.flush()
+            for tag_id in tags_by_reference.get(row.id, []):
+                self.session.add(MixcutAssetTag(mixcut_asset_id=new_row.id, tag_id=tag_id))
+            placed.add(row.library_asset_id)
+            copied_assets += 1
+        await self.session.flush()
+        await refresh_asset_projections(
+            self.session, self.lookup, [row.library_asset_id for row in references]
+        )
+        await self.session.commit()
+        return MixcutFolderCopyOut(
+            folder=self._folder_out(new_root, asset_count=len(seen.get(new_root.id, ()))),
+            copied_folders=len(folder_map),
+            copied_assets=copied_assets,
+            skipped=skipped,
+        )
 
     async def create_category(self, *, name: str, sort_order: int) -> MixcutCategoryOut:
         if await self.session.scalar(select(MixcutCategory.id).where(MixcutCategory.name == name)):
@@ -578,6 +772,7 @@ class MixcutAssetService:
         ).all()
         targets = [str(row.id) for row in rows]
         library_ids = list(dict.fromkeys(str(row.library_asset_id) for row in rows))
+        skipped = 0
 
         if action == "setCategory":
             if not category_id:
@@ -631,22 +826,22 @@ class MixcutAssetService:
                 await self._drop_orphan_projections(library_ids)
             affected = len(targets)
         elif action == "setProduct":
-            affected = await self._bulk_set_product(targets, product_id or "")
+            affected, skipped = await self._bulk_set_product(targets, product_id or "")
         elif action == "moveFolder":
-            affected = await self._bulk_move_folder(targets, folder_id or "")
+            affected, skipped = await self._bulk_move_folder(targets, folder_id or "")
         else:
             affected = 0
         await self.session.commit()
-        return MixcutBulkOut(affected=affected)
+        return MixcutBulkOut(affected=affected, skipped=skipped)
 
-    async def _bulk_set_product(self, targets: Sequence[str], product_id: str) -> int:
+    async def _bulk_set_product(self, targets: Sequence[str], product_id: str) -> tuple[int, int]:
         """批量设产品：换产品时清空**不属于新产品的**文件夹。
 
         同一产品内保留原目录（例如从「未归档」挑几条归位），换了产品就清空，
         否则会留下「产品 A 的素材挂在产品 B 的目录里」这种跨产品脏位置。
         """
         if not targets:
-            return 0
+            return 0, 0
         if product_id:
             await self._require_product(product_id)
         rows = (
@@ -660,29 +855,26 @@ class MixcutAssetService:
                 )
             ).all()
         }
-        for row in rows:
-            row.product_id = product_id
-            if not product_id or folder_products.get(row.folder_id) != product_id:
-                row.folder_id = ""
-        await self.session.flush()
-        return len(rows)
 
-    async def _bulk_move_folder(self, targets: Sequence[str], folder_id: str) -> int:
+        def destination(row: MixcutAsset) -> tuple[str, str]:
+            keep_folder = product_id and folder_products.get(row.folder_id) == product_id
+            return (product_id, row.folder_id if keep_folder else "")
+
+        return await self._relocate(rows, destination)
+
+    async def _bulk_move_folder(self, targets: Sequence[str], folder_id: str) -> tuple[int, int]:
         """批量移动文件夹：只允许落在素材当前产品的目录里。
 
         空串 = 移回「未归档」；非空要求每条引用的产品与目标目录的产品一致，
         否则会把引用放到一个它不该出现的目录里。
         """
         if not targets:
-            return 0
+            return 0, 0
         rows = (
             await self.session.scalars(select(MixcutAsset).where(MixcutAsset.id.in_(targets)))
         ).all()
         if not folder_id:
-            for row in rows:
-                row.folder_id = ""
-            await self.session.flush()
-            return len(rows)
+            return await self._relocate(rows, lambda row: (row.product_id, ""))
         folder = await self.session.get(MixcutFolder, folder_id)
         if folder is None:
             raise MixcutFolderNotFound()
@@ -695,10 +887,147 @@ class MixcutAssetService:
                     "reason": "文件夹必须与素材同产品",
                 }
             )
-        for row in rows:
-            row.folder_id = folder_id
+        return await self._relocate(rows, lambda row: (row.product_id, folder_id))
+
+    async def _relocate(
+        self,
+        rows: Sequence[MixcutAsset],
+        destination: Callable[[MixcutAsset], tuple[str, str]],
+    ) -> tuple[int, int]:
+        """把一批引用挪到各自目标位置，目标位置已有同一原片的行留在原地。
+
+        「同一产品+同一文件夹内同一原片唯一」由数据库约束兜底；这里先按位置占用
+        跳过冲突行，避免把用户的选择变成一条 500。按 `created_at, id` 顺序处理，
+        让结果与选择顺序无关。
+        """
+        if not rows:
+            return 0, 0
+        targets = {destination(row) for row in rows}
+        library_ids = list(dict.fromkeys(row.library_asset_id for row in rows))
+        occupied = await self._occupancy(targets, library_ids)
+        moved = 0
+        skipped = 0
+        for row in sorted(rows, key=lambda item: (item.created_at, item.id)):
+            target = destination(row)
+            occupants = occupied.setdefault(target, {}).setdefault(
+                row.library_asset_id, set()
+            )
+            if any(other != row.id for other in occupants):
+                skipped += 1
+                continue
+            previous = occupied.get((row.product_id, row.folder_id), {}).get(
+                row.library_asset_id
+            )
+            if previous is not None:
+                previous.discard(row.id)
+            row.product_id, row.folder_id = target
+            occupants.add(row.id)
+            moved += 1
         await self.session.flush()
-        return len(rows)
+        return moved, skipped
+
+    async def _occupancy(
+        self,
+        targets: set[tuple[str, str]],
+        library_ids: Sequence[str],
+    ) -> dict[tuple[str, str], dict[str, set[str]]]:
+        """目标位置上已有哪些引用（位置 → 原片 → 引用 id），用于移动前的冲突判定。"""
+        wanted = [item for item in dict.fromkeys(library_ids) if item]
+        if not targets or not wanted:
+            return {}
+        rows = (
+            await self.session.execute(
+                select(
+                    MixcutAsset.product_id,
+                    MixcutAsset.folder_id,
+                    MixcutAsset.library_asset_id,
+                    MixcutAsset.id,
+                )
+                .where(tuple_(MixcutAsset.product_id, MixcutAsset.folder_id).in_(list(targets)))
+                .where(MixcutAsset.library_asset_id.in_(wanted))
+            )
+        ).all()
+        occupied: dict[tuple[str, str], dict[str, set[str]]] = {}
+        for product_id, folder_id, library_asset_id, reference_id in rows:
+            occupied.setdefault((str(product_id), str(folder_id)), {}).setdefault(
+                str(library_asset_id), set()
+            ).add(str(reference_id))
+        return occupied
+
+    async def _library_ids_at(
+        self,
+        product_id: str,
+        folder_id: str,
+        library_ids: Sequence[str],
+    ) -> set[str]:
+        """某个位置已经引用了哪些原片（加入/复制时的跳过判定）。"""
+        wanted = [item for item in dict.fromkeys(library_ids) if item]
+        if not wanted:
+            return set()
+        return set(
+            await self.session.scalars(
+                select(MixcutAsset.library_asset_id).where(
+                    MixcutAsset.product_id == product_id,
+                    MixcutAsset.folder_id == folder_id,
+                    MixcutAsset.library_asset_id.in_(wanted),
+                )
+            )
+        )
+
+    async def _require_references(self, reference_ids: Sequence[str]) -> list[MixcutAsset]:
+        """按引用 id 取行；有任何一个不存在就整批拒绝（前端据此整批提示）。"""
+        wanted = [item for item in dict.fromkeys(reference_ids) if item]
+        if not wanted:
+            return []
+        rows = list(
+            await self.session.scalars(select(MixcutAsset).where(MixcutAsset.id.in_(wanted)))
+        )
+        found = {row.id for row in rows}
+        missing = [item for item in wanted if item not in found]
+        if missing:
+            raise MixcutAssetNotFound(details={"assetIds": missing[:20]})
+        return rows
+
+    async def _tags_by_reference(
+        self, reference_ids: Sequence[str]
+    ) -> dict[str, list[str]]:
+        wanted = [item for item in dict.fromkeys(reference_ids) if item]
+        if not wanted:
+            return {}
+        rows = (
+            await self.session.execute(
+                select(MixcutAssetTag.mixcut_asset_id, MixcutAssetTag.tag_id).where(
+                    MixcutAssetTag.mixcut_asset_id.in_(wanted)
+                )
+            )
+        ).all()
+        tags: dict[str, list[str]] = {}
+        for reference_id, tag_id in rows:
+            tags.setdefault(str(reference_id), []).append(str(tag_id))
+        return tags
+
+    async def _unique_copy_folder_name(
+        self, product_id: str, parent_id: str, base: str
+    ) -> str:
+        """复制目录的命名：原名可用就用原名，否则「（副本）」「（副本 2）」…"""
+        existing = set(
+            await self.session.scalars(
+                select(MixcutFolder.name).where(
+                    MixcutFolder.product_id == product_id,
+                    MixcutFolder.parent_id == parent_id,
+                )
+            )
+        )
+        trimmed = base[:80]
+        if trimmed not in existing:
+            return trimmed
+        index = 1
+        while True:
+            index += 1
+            suffix = "（副本）" if index == 2 else f"（副本 {index - 1}）"
+            candidate = f"{trimmed[: 80 - len(suffix)]}{suffix}"
+            if candidate not in existing:
+                return candidate
 
     async def _lock_projection_rows(self, library_ids: Sequence[str]) -> None:
         """删除引用**之前**，按确定顺序锁住涉及的投影行，串行化并发删除。

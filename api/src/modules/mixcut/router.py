@@ -30,16 +30,22 @@ from modules.mixcut.frameworks import (
     MixcutFrameworkPatchIn,
 )
 from modules.mixcut.schema import (
+    MixcutAssetCopyIn,
+    MixcutAssetMoveIn,
     MixcutAssetOut,
     MixcutAssetPatchIn,
     MixcutAssetRemovedOut,
     MixcutAssetsAddedOut,
+    MixcutAssetsCopiedOut,
     MixcutAssetsIn,
+    MixcutAssetsMovedOut,
     MixcutBulkIn,
     MixcutBulkOut,
     MixcutCategoryOut,
     MixcutEstimateIn,
     MixcutEstimateOut,
+    MixcutFolderCopyIn,
+    MixcutFolderCopyOut,
     MixcutFolderIn,
     MixcutFolderOut,
     MixcutFolderPatchIn,
@@ -427,6 +433,28 @@ async def delete_folder(
     return ApiResponse.ok(MixcutRemovedOut(removed=True))
 
 
+@router.post(
+    "/folders/{folder_id}/copy",
+    status_code=status.HTTP_201_CREATED,
+    summary="复制文件夹（目录结构 + 其中的引用）",
+)
+async def copy_folder(
+    folder_id: str,
+    payload: MixcutFolderCopyIn,
+    service: MixcutAssetServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutFolderCopyOut]:
+    return ApiResponse.ok(
+        await service.copy_folder(
+            actor,
+            folder_id,
+            product_id=payload.product_id,
+            parent_id=payload.parent_id,
+            name=payload.name,
+        )
+    )
+
+
 @router.get("/assets", summary="剪辑素材列表")
 async def list_assets(
     service: MixcutAssetServiceDep,
@@ -558,6 +586,37 @@ async def add_assets(
             library_asset_ids=payload.library_asset_ids,
             category_id=payload.category_id,
             tag_ids=payload.tag_ids,
+            product_id=payload.product_id,
+            folder_id=payload.folder_id,
+        )
+    )
+
+
+@router.post("/assets/copy", summary="复制素材为新的引用（按引用 id）")
+async def copy_assets(
+    payload: MixcutAssetCopyIn,
+    service: MixcutAssetServiceDep,
+    actor: MixcutAssetManageDep,
+) -> ApiResponse[MixcutAssetsCopiedOut]:
+    return ApiResponse.ok(
+        await service.copy_assets(
+            actor,
+            reference_ids=payload.asset_ids,
+            product_id=payload.product_id,
+            folder_id=payload.folder_id,
+        )
+    )
+
+
+@router.post("/assets/move", summary="移动素材到产品/文件夹（按引用 id）")
+async def move_assets(
+    payload: MixcutAssetMoveIn,
+    service: MixcutAssetServiceDep,
+    actor: MixcutAssetManageDep,
+) -> ApiResponse[MixcutAssetsMovedOut]:
+    return ApiResponse.ok(
+        await service.move_assets(
+            reference_ids=payload.asset_ids,
             product_id=payload.product_id,
             folder_id=payload.folder_id,
         )

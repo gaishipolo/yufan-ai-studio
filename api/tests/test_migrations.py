@@ -598,3 +598,123 @@ def test_mixcut_reference_rows_upgrade_keeps_assets_and_tags(
     assert len(set(reference_ids)) == len(reference_ids), "引用 id 不能重复"
     assert tags == [("mtag-1", "lib-asset-a", "tag_up")], "标签要跟着引用搬过去"
     assert {"mixcut_products", "mixcut_folders"} <= tables
+
+
+def test_mixcut_asset_location_unique_merge_keeps_earliest_and_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """加「同产品+同文件夹+同原片」唯一约束前，先把重复引用合并掉。
+
+    策略（与 ticket 03 约定一致）：保留最早一条（`created_at`，再按 `id`），
+    类别取最早那条，标签取并集；被删掉的重复引用不能再在列表里出现。
+    合并完再加唯一约束——有旧重复数据的库也要能一次升级成功。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-location-unique.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "a7c9e1b3d5f2")  # 唯一约束之前那一版
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute(
+                "INSERT INTO mixcut_products (id, name, sort_order, archived, created_by,"
+                " created_at, updated_at) VALUES ('prod_1', '产品一', 1, 0, 'u1',"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_folders (id, product_id, parent_id, name, sort_order,"
+                " created_at, updated_at) VALUES ('fold_1', 'prod_1', '', '目录', 1,"
+                " '2026-01-01', '2026-01-01')"
+            )
+            for tag_id in ("tag_a", "tag_b"):
+                conn.execute(
+                    "INSERT INTO mixcut_tags (id, name, sort_order, created_at, updated_at)"
+                    f" VALUES ('{tag_id}', '{tag_id}', 1, '2026-01-01', '2026-01-01')"
+                )
+            rows = (
+                ("ref_old", "cat_front", "2026-01-01"),
+                ("ref_new", "cat_back", "2026-02-01"),
+            )
+            for reference_id, category, created in rows:
+                conn.execute(
+                    "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                    " category_id, created_by, created_at, updated_at)"
+                    " VALUES (?, 'lib_1', 'prod_1', 'fold_1', ?, 'u1', ?, ?)",
+                    (reference_id, category, created, created),
+                )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, mixcut_asset_id, tag_id)"
+                " VALUES ('t1', 'ref_old', 'tag_a')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, mixcut_asset_id, tag_id)"
+                " VALUES ('t2', 'ref_new', 'tag_b')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, mixcut_asset_id, tag_id)"
+                " VALUES ('t3', 'ref_new', 'tag_a')"
+            )
+            # 另一个位置上的同一原片：不同文件夹，不算重复
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_other', 'lib_1', 'prod_1', '', 'cat_front', 'u1',"
+                " '2026-03-01', '2026-03-01')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+        command.downgrade(config, "a7c9e1b3d5f2")
+        command.upgrade(config, "head")
+
+        conn = sqlite3.connect(db_file)
+        try:
+            kept = conn.execute(
+                "SELECT id, category_id FROM mixcut_assets WHERE folder_id = 'fold_1'"
+            ).fetchall()
+            tags = conn.execute(
+                "SELECT mixcut_asset_id, tag_id FROM mixcut_asset_tags"
+                " WHERE mixcut_asset_id = 'ref_old' ORDER BY tag_id"
+            ).fetchall()
+            indexes = conn.execute("PRAGMA index_list('mixcut_assets')").fetchall()
+            unique_columns = []
+            for index_row in indexes:
+                if not index_row[2]:
+                    continue
+                unique_columns.append(
+                    tuple(
+                        info[2]
+                        for info in conn.execute(
+                            f"PRAGMA index_info('{index_row[1]}')"
+                        ).fetchall()
+                    )
+                )
+            duplicate_error = None
+            try:
+                conn.execute(
+                    "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                    " category_id, created_by, created_at, updated_at)"
+                    " VALUES ('ref_dup', 'lib_1', 'prod_1', 'fold_1', 'cat_front', 'u1',"
+                    " '2026-04-01', '2026-04-01')"
+                )
+            except sqlite3.IntegrityError as error:  # pragma: no cover - 断言用
+                duplicate_error = str(error)
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert kept == [("ref_old", "cat_front")], "保留最早一条，类别取最早那条"
+    assert tags == [("ref_old", "tag_a"), ("ref_old", "tag_b")], "标签取并集"
+    assert duplicate_error is not None, "唯一约束要真的落到库上"
+    assert ("product_id", "folder_id", "library_asset_id") in unique_columns, unique_columns

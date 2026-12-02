@@ -77,6 +77,14 @@ class MixcutAsset(Base, UUIDMixin, TimestampMixin):
 
     __tablename__ = "mixcut_assets"
     __table_args__ = (
+        # 同一产品、同一文件夹内，同一个原片最多一条引用；不同文件夹/产品可以各有一条。
+        # 空串哨兵保证「未归属产品 / 未归档」也参与唯一性（PG 与 SQLite 语义一致）。
+        UniqueConstraint(
+            "product_id",
+            "folder_id",
+            "library_asset_id",
+            name="uq_mixcut_assets_product_folder_library",
+        ),
         Index("ix_mixcut_assets_library", "library_asset_id"),
         Index("ix_mixcut_assets_category", "category_id"),
         Index("ix_mixcut_assets_product", "product_id"),

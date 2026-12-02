@@ -1429,6 +1429,63 @@
         }
       }
     },
+    "/api/v1/mixcut/folders/{folder_id}/copy": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "复制文件夹（目录结构 + 其中的引用）",
+        "operationId": "copy_folder_api_v1_mixcut_folders__folder_id__copy_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Folder Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutFolderCopyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutFolderCopyOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/assets": {
       "get": {
         "tags": [
@@ -1993,6 +2050,98 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_MixcutBulkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mixcut/assets/copy": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "复制素材为新的引用（按引用 id）",
+        "operationId": "copy_assets_api_v1_mixcut_assets_copy_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutAssetCopyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutAssetsCopiedOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mixcut/assets/move": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "移动素材到产品/文件夹（按引用 id）",
+        "operationId": "move_assets_api_v1_mixcut_assets_move_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutAssetMoveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutAssetsMovedOut_"
                 }
               }
             }
@@ -12005,6 +12154,60 @@
         "type": "object",
         "title": "ApiResponse[MixcutAssetsAddedOut]"
       },
+      "ApiResponse_MixcutAssetsCopiedOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutAssetsCopiedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutAssetsCopiedOut]"
+      },
+      "ApiResponse_MixcutAssetsMovedOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutAssetsMovedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutAssetsMovedOut]"
+      },
       "ApiResponse_MixcutBulkOut_": {
         "properties": {
           "code": {
@@ -12085,6 +12288,33 @@
         },
         "type": "object",
         "title": "ApiResponse[MixcutEstimateOut]"
+      },
+      "ApiResponse_MixcutFolderCopyOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutFolderCopyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutFolderCopyOut]"
       },
       "ApiResponse_MixcutFolderOut_": {
         "properties": {
@@ -18012,6 +18242,64 @@
         "title": "MeOut",
         "description": "`GET /identity/me`：前端靠 `permissions` 渲染菜单与按钮。"
       },
+      "MixcutAssetCopyIn": {
+        "properties": {
+          "assetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Assetids"
+          },
+          "productId": {
+            "type": "string",
+            "title": "Productid",
+            "default": ""
+          },
+          "folderId": {
+            "type": "string",
+            "title": "Folderid",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "assetIds"
+        ],
+        "title": "MixcutAssetCopyIn",
+        "description": "把选中的引用复制到目标位置：类别与标签从源引用克隆，不复制字节。"
+      },
+      "MixcutAssetMoveIn": {
+        "properties": {
+          "assetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Assetids"
+          },
+          "productId": {
+            "type": "string",
+            "title": "Productid",
+            "default": ""
+          },
+          "folderId": {
+            "type": "string",
+            "title": "Folderid",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "assetIds"
+        ],
+        "title": "MixcutAssetMoveIn",
+        "description": "把选中的引用移动到目标位置（剪贴板的剪切/粘贴；跨产品也允许）。"
+      },
       "MixcutAssetOut": {
         "properties": {
           "id": {
@@ -18195,6 +18483,24 @@
         ],
         "title": "MixcutAssetsAddedOut"
       },
+      "MixcutAssetsCopiedOut": {
+        "properties": {
+          "copied": {
+            "type": "integer",
+            "title": "Copied"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "copied"
+        ],
+        "title": "MixcutAssetsCopiedOut"
+      },
       "MixcutAssetsIn": {
         "properties": {
           "libraryAssetIds": {
@@ -18234,6 +18540,24 @@
           "categoryId"
         ],
         "title": "MixcutAssetsIn"
+      },
+      "MixcutAssetsMovedOut": {
+        "properties": {
+          "moved": {
+            "type": "integer",
+            "title": "Moved"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "moved"
+        ],
+        "title": "MixcutAssetsMovedOut"
       },
       "MixcutBulkIn": {
         "properties": {
@@ -18311,6 +18635,11 @@
           "affected": {
             "type": "integer",
             "title": "Affected"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
           }
         },
         "type": "object",
@@ -18491,6 +18820,63 @@
           "previewSeed"
         ],
         "title": "MixcutEstimateOut"
+      },
+      "MixcutFolderCopyIn": {
+        "properties": {
+          "productId": {
+            "type": "string",
+            "title": "Productid",
+            "default": ""
+          },
+          "parentId": {
+            "type": "string",
+            "title": "Parentid",
+            "default": ""
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "title": "MixcutFolderCopyIn",
+        "description": "复制文件夹：新目录 + 目录结构 + 其中引用的新引用。"
+      },
+      "MixcutFolderCopyOut": {
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/MixcutFolderOut"
+          },
+          "copiedFolders": {
+            "type": "integer",
+            "title": "Copiedfolders",
+            "default": 0
+          },
+          "copiedAssets": {
+            "type": "integer",
+            "title": "Copiedassets",
+            "default": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "folder"
+        ],
+        "title": "MixcutFolderCopyOut"
       },
       "MixcutFolderIn": {
         "properties": {

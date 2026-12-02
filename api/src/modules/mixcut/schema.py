@@ -111,6 +111,60 @@ class MixcutAssetsAddedOut(CamelModel):
     skipped: int
 
 
+class MixcutAssetCopyIn(CamelModel):
+    """把选中的引用复制到目标位置：类别与标签从源引用克隆，不复制字节。"""
+
+    #: 引用 id（不是素材库原片 id）
+    asset_ids: list[str] = Field(min_length=1, max_length=200)
+    #: 目标产品；空串 = 未归属产品
+    product_id: str = ""
+    #: 目标文件夹；空串 = 未归档。非空时必须属于目标产品
+    folder_id: str = ""
+
+
+class MixcutAssetMoveIn(CamelModel):
+    """把选中的引用移动到目标位置（剪贴板的剪切/粘贴；跨产品也允许）。"""
+
+    asset_ids: list[str] = Field(min_length=1, max_length=200)
+    product_id: str = ""
+    folder_id: str = ""
+
+
+class MixcutAssetsCopiedOut(CamelModel):
+    #: 真正新建的引用条数
+    copied: int
+    #: 目标位置已有同一原片而未复制的条数
+    skipped: int = 0
+
+
+class MixcutAssetsMovedOut(CamelModel):
+    #: 真正落位的引用条数（已在目标位置也算落位）
+    moved: int
+    #: 目标位置已有同一原片而留在原地的条数
+    skipped: int = 0
+
+
+class MixcutFolderCopyIn(CamelModel):
+    """复制文件夹：新目录 + 目录结构 + 其中引用的新引用。"""
+
+    #: 目标产品；空串 = 复制到源文件夹所在产品
+    product_id: str = ""
+    #: 目标父目录；空串 = 目标产品根目录
+    parent_id: str = ""
+    #: 不传则沿用原名；与目标父级同名时自动加「（副本）」
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+class MixcutFolderCopyOut(CamelModel):
+    folder: MixcutFolderOut
+    #: 新建的目录数（含根）
+    copied_folders: int = 0
+    #: 新建的引用数
+    copied_assets: int = 0
+    #: 因同一目录已有同一原片而跳过的条数
+    skipped: int = 0
+
+
 class MixcutAssetPatchIn(CamelModel):
     category_id: str | None = None
     tag_ids: list[str] | None = None
@@ -154,7 +208,10 @@ class MixcutBulkIn(CamelModel):
 
 
 class MixcutBulkOut(CamelModel):
+    #: 真正落位/生效的条数
     affected: int
+    #: 因目标位置已有同一原片而未移动的条数（只有移动类动作会非零）
+    skipped: int = 0
 
 
 class MixcutShortageOut(CamelModel):

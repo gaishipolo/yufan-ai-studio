@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **207** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **210** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -316,7 +316,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 42 | 见下方 `4.8` |
+| 混剪 | 45 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1646,13 +1646,15 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（42 个）
+### 4.8 混剪（45 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | `GET` | `/api/v1/mixcut/assets` | 剪辑素材列表 | 🔒 |
 | `POST` | `/api/v1/mixcut/assets` | 从素材库加入剪辑库 | 🔒 |
 | `POST` | `/api/v1/mixcut/assets/bulk` | 批量整理素材 | 🔒 |
+| `POST` | `/api/v1/mixcut/assets/copy` | 复制素材为新的引用（按引用 id） | 🔒 |
+| `POST` | `/api/v1/mixcut/assets/move` | 移动素材到产品/文件夹（按引用 id） | 🔒 |
 | `GET` | `/api/v1/mixcut/assets/{reference_id}` | 剪辑素材详情（按引用 id） | 🔒 |
 | `PATCH` | `/api/v1/mixcut/assets/{reference_id}` | 改类别或标签（按引用 id） | 🔒 |
 | `DELETE` | `/api/v1/mixcut/assets/{reference_id}` | 移出剪辑库（按引用 id） | 🔒 |
@@ -1666,6 +1668,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/folders` | 新建文件夹（受深度上限约束） | 🔒 |
 | `PATCH` | `/api/v1/mixcut/folders/{folder_id}` | 改名 / 排序 / 移动文件夹 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/folders/{folder_id}` | 删除空文件夹 | 🔒 |
+| `POST` | `/api/v1/mixcut/folders/{folder_id}/copy` | 复制文件夹（目录结构 + 其中的引用） | 🔒 |
 | `GET` | `/api/v1/mixcut/frameworks` | 我的框架 | 🔒 |
 | `POST` | `/api/v1/mixcut/frameworks` | 新建框架 | 🔒 |
 | `GET` | `/api/v1/mixcut/frameworks/{framework_id}` | 框架详情 | 🔒 |
@@ -1761,6 +1764,45 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `affected` | `number` | 是 |  |
+| `skipped` | `number` | 否 |  |
+
+#### `POST /api/v1/mixcut/assets/copy`
+
+**复制素材为新的引用（按引用 id）**
+
+**请求体** `MixcutAssetCopyIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetIds` | `string[]` | 是 |  |
+| `productId` | `string` | 否 |  |
+| `folderId` | `string` | 否 |  |
+
+**响应** `ApiResponse<MixcutAssetsCopiedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `copied` | `number` | 是 |  |
+| `skipped` | `number` | 否 |  |
+
+#### `POST /api/v1/mixcut/assets/move`
+
+**移动素材到产品/文件夹（按引用 id）**
+
+**请求体** `MixcutAssetMoveIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetIds` | `string[]` | 是 |  |
+| `productId` | `string` | 否 |  |
+| `folderId` | `string` | 否 |  |
+
+**响应** `ApiResponse<MixcutAssetsMovedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `moved` | `number` | 是 |  |
+| `skipped` | `number` | 否 |  |
 
 #### `GET /api/v1/mixcut/assets/{reference_id}`
 
@@ -2058,6 +2100,31 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
+
+#### `POST /api/v1/mixcut/folders/{folder_id}/copy`
+
+**复制文件夹（目录结构 + 其中的引用）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `folder_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutFolderCopyIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 否 |  |
+| `parentId` | `string` | 否 |  |
+| `name` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutFolderCopyOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `folder` | `MixcutFolderOut` | 是 |  |
+| `copiedFolders` | `number` | 否 |  |
+| `copiedAssets` | `number` | 否 |  |
+| `skipped` | `number` | 否 |  |
 
 #### `GET /api/v1/mixcut/frameworks`
 
@@ -6494,6 +6561,26 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 | `permissions` | `string[]` | 否 | 展开后的权限码；含 `*` 表示超级管理员 |
 
+### `MixcutAssetCopyIn`
+
+把选中的引用复制到目标位置：类别与标签从源引用克隆，不复制字节。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetIds` | `string[]` | 是 |  |
+| `productId` | `string` | 否 |  |
+| `folderId` | `string` | 否 |  |
+
+### `MixcutAssetMoveIn`
+
+把选中的引用移动到目标位置（剪贴板的剪切/粘贴；跨产品也允许）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetIds` | `string[]` | 是 |  |
+| `productId` | `string` | 否 |  |
+| `folderId` | `string` | 否 |  |
+
 ### `MixcutAssetOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -6535,6 +6622,13 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `added` | `number` | 是 |  |
 | `skipped` | `number` | 是 |  |
 
+### `MixcutAssetsCopiedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `copied` | `number` | 是 |  |
+| `skipped` | `number` | 否 |  |
+
 ### `MixcutAssetsIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -6544,6 +6638,13 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `tagIds` | `string[]` | 否 |  |
 | `productId` | `string` | 否 |  |
 | `folderId` | `string` | 否 |  |
+
+### `MixcutAssetsMovedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `moved` | `number` | 是 |  |
+| `skipped` | `number` | 否 |  |
 
 ### `MixcutBulkIn`
 
@@ -6561,6 +6662,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `affected` | `number` | 是 |  |
+| `skipped` | `number` | 否 |  |
 
 ### `MixcutCategoryOut`
 
@@ -6602,6 +6704,25 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `maxCuts` | `number` | 是 |  |
 | `previewSeed` | `string` | 是 |  |
 | `shortages` | `MixcutShortageOut[]` | 否 |  |
+
+### `MixcutFolderCopyIn`
+
+复制文件夹：新目录 + 目录结构 + 其中引用的新引用。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 否 |  |
+| `parentId` | `string` | 否 |  |
+| `name` | `string \| null` | 否 |  |
+
+### `MixcutFolderCopyOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `folder` | `MixcutFolderOut` | 是 |  |
+| `copiedFolders` | `number` | 否 |  |
+| `copiedAssets` | `number` | 否 |  |
+| `skipped` | `number` | 否 |  |
 
 ### `MixcutFolderIn`
 

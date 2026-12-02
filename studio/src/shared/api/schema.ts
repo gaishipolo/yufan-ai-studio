@@ -1093,6 +1093,20 @@ export interface MeOut {
   permissions?: string[];
 }
 
+/** 把选中的引用复制到目标位置：类别与标签从源引用克隆，不复制字节。 */
+export interface MixcutAssetCopyIn {
+  assetIds: string[];
+  productId?: string;
+  folderId?: string;
+}
+
+/** 把选中的引用移动到目标位置（剪贴板的剪切/粘贴；跨产品也允许）。 */
+export interface MixcutAssetMoveIn {
+  assetIds: string[];
+  productId?: string;
+  folderId?: string;
+}
+
 /** MixcutAssetOut */
 export interface MixcutAssetOut {
   id: string;
@@ -1130,6 +1144,12 @@ export interface MixcutAssetsAddedOut {
   skipped: number;
 }
 
+/** MixcutAssetsCopiedOut */
+export interface MixcutAssetsCopiedOut {
+  copied: number;
+  skipped?: number;
+}
+
 /** MixcutAssetsIn */
 export interface MixcutAssetsIn {
   libraryAssetIds: string[];
@@ -1137,6 +1157,12 @@ export interface MixcutAssetsIn {
   tagIds?: string[];
   productId?: string;
   folderId?: string;
+}
+
+/** MixcutAssetsMovedOut */
+export interface MixcutAssetsMovedOut {
+  moved: number;
+  skipped?: number;
 }
 
 /** MixcutBulkIn */
@@ -1152,6 +1178,7 @@ export interface MixcutBulkIn {
 /** MixcutBulkOut */
 export interface MixcutBulkOut {
   affected: number;
+  skipped?: number;
 }
 
 /** MixcutCategoryOut */
@@ -1189,6 +1216,21 @@ export interface MixcutEstimateOut {
   maxCuts: number;
   previewSeed: string;
   shortages?: MixcutShortageOut[];
+}
+
+/** 复制文件夹：新目录 + 目录结构 + 其中引用的新引用。 */
+export interface MixcutFolderCopyIn {
+  productId?: string;
+  parentId?: string;
+  name?: string | null;
+}
+
+/** MixcutFolderCopyOut */
+export interface MixcutFolderCopyOut {
+  folder: MixcutFolderOut;
+  copiedFolders?: number;
+  copiedAssets?: number;
+  skipped?: number;
 }
 
 /** MixcutFolderIn */
@@ -3066,6 +3108,10 @@ export interface EndpointData {
   "POST /api/v1/mixcut/assets": MixcutAssetsAddedOut;
   /** 批量整理素材 */
   "POST /api/v1/mixcut/assets/bulk": MixcutBulkOut;
+  /** 复制素材为新的引用（按引用 id） */
+  "POST /api/v1/mixcut/assets/copy": MixcutAssetsCopiedOut;
+  /** 移动素材到产品/文件夹（按引用 id） */
+  "POST /api/v1/mixcut/assets/move": MixcutAssetsMovedOut;
   /** 移出剪辑库（按引用 id） */
   "DELETE /api/v1/mixcut/assets/{reference_id}": MixcutAssetRemovedOut;
   /** 剪辑素材详情（按引用 id） */
@@ -3092,6 +3138,8 @@ export interface EndpointData {
   "DELETE /api/v1/mixcut/folders/{folder_id}": MixcutRemovedOut;
   /** 改名 / 排序 / 移动文件夹 */
   "PATCH /api/v1/mixcut/folders/{folder_id}": MixcutFolderOut;
+  /** 复制文件夹（目录结构 + 其中的引用） */
+  "POST /api/v1/mixcut/folders/{folder_id}/copy": MixcutFolderCopyOut;
   /** 我的框架 */
   "GET /api/v1/mixcut/frameworks": MixcutFrameworkOut[];
   /** 新建框架 */
