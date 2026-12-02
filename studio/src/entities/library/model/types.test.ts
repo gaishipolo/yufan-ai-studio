@@ -103,9 +103,9 @@ describe('删除按钮的显示规则（§3.4）', () => {
     expect(deleteOffer(asset(), viewer)).toBe('trash');
   });
 
-  it('本人已共享资产：只能取消共享，不能直接删', () => {
-    expect(deleteOffer(asset({ visibility: 'group' }), viewer)).toBe('revoke');
-    expect(deleteOffer(asset({ visibility: 'team' }), viewer)).toBe('revoke');
+  it('本人已共享资产：删除时会先取消共享', () => {
+    expect(deleteOffer(asset({ visibility: 'group' }), viewer)).toBe('revoke-trash');
+    expect(deleteOffer(asset({ visibility: 'team' }), viewer)).toBe('revoke-trash');
   });
 
   it('他人资产：普通用户没有删除入口', () => {

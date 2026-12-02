@@ -166,6 +166,7 @@ class BulkService:
                 asset_id,
                 actor,
                 revoke_own_group_share=bool(data.get("revokeOwnGroupShare")),
+                revoke_shared=bool(data.get("revokeShared")),
                 reason=str(data.get("reason") or ""),
             )
             return

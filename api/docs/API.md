@@ -1979,6 +1979,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|---|
 | `asset_id` | path | `string` | 是 |  |
 | `revokeOwnGroupShare` | query | `boolean` | 否 | 组长的窄口：本人所有、仅共享给本组时，一步撤销共享并删除 |
+| `revokeShared` | query | `boolean` | 否 | 所有者的合并动作：删除已共享给团队/小组的资产时，自动写一条已通过的自审撤销单并移入回收站；理由可省略 |
 | `reason` | query | `string` | 否 |  |
 
 **响应** `ApiResponse<null>`（前端取 `res.data`）

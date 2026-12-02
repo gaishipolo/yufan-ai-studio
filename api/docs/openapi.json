@@ -3741,6 +3741,18 @@
             "description": "组长的窄口：本人所有、仅共享给本组时，一步撤销共享并删除"
           },
           {
+            "name": "revokeShared",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "所有者的合并动作：删除已共享给团队/小组的资产时，自动写一条已通过的自审撤销单并移入回收站；理由可省略",
+              "default": false,
+              "title": "Revokeshared"
+            },
+            "description": "所有者的合并动作：删除已共享给团队/小组的资产时，自动写一条已通过的自审撤销单并移入回收站；理由可省略"
+          },
+          {
             "name": "reason",
             "in": "query",
             "required": false,

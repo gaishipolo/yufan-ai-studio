@@ -554,7 +554,7 @@ function DetailBody({
           </>
         ) : (
           <>
-            {offer === 'revoke' ? (
+            {offer === 'revoke' || offer === 'revoke-trash' ? (
               <Button size="sm" variant="secondary" icon={<Undo2 size={13} />} onClick={() => onAction('revoke', asset)}>
                 取消共享
               </Button>
@@ -563,9 +563,9 @@ function DetailBody({
                 共享到…
               </Button>
             ) : null}
-            {offer === 'trash' && (
+            {(offer === 'trash' || offer === 'revoke-trash') && (
               <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => onAction('delete', asset)}>
-                移入回收站
+                {offer === 'revoke-trash' ? '取消共享并删除' : '移入回收站'}
               </Button>
             )}
             {offer === 'force' && (
