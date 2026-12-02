@@ -988,3 +988,329 @@ def test_mixcut_reject_discard_closes_order(client: TestClient) -> None:
     data = rejected.json()["data"]
     assert data["status"] == "discarded"
     assert data["cuts"][0]["status"] == "discarded"
+
+
+def test_mixcut_product_lifecycle_and_delete_guard(client: TestClient) -> None:
+    """产品 CRUD：重名拒绝；被目录/引用使用的产品只能归档，清空后才能硬删。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    name = f"产品-{suffix}"
+    created = client.post(
+        f"{API}/mixcut/products",
+        json={"name": name, "sortOrder": 2},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    product = created.json()["data"]
+    product_id = product["id"]
+    assert (product["name"], product["sortOrder"], product["archived"]) == (name, 2, False)
+
+    duplicate = client.post(
+        f"{API}/mixcut/products", json={"name": name}, headers=headers
+    )
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["details"] == {"name": name}
+
+    renamed = client.patch(
+        f"{API}/mixcut/products/{product_id}",
+        json={"name": f"{name}-改", "sortOrder": 5},
+        headers=headers,
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["data"]["name"] == f"{name}-改"
+
+    folder = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "name": "归档目录", "sortOrder": 1},
+        headers=headers,
+    )
+    assert folder.status_code == 201, folder.text
+    folder_id = folder.json()["data"]["id"]
+
+    asset = upload_image(client, API, headers, name=f"product-{suffix}.png", color="#334455")
+    placed = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "categoryId": "cat_front",
+            "productId": product_id,
+            "folderId": folder_id,
+        },
+        headers=headers,
+    )
+    assert placed.status_code == 201, placed.text
+    reference_id = _references(client, headers, productId=product_id)[0]["id"]
+
+    blocked = client.delete(f"{API}/mixcut/products/{product_id}", headers=headers)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["details"] == {
+        "kind": "product",
+        "assetCount": 1,
+        "folderCount": 1,
+    }
+
+    archived = client.patch(
+        f"{API}/mixcut/products/{product_id}",
+        json={"archived": True},
+        headers=headers,
+    )
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["data"]["archived"] is True
+    assert (
+        client.delete(f"{API}/mixcut/products/{product_id}", headers=headers).status_code
+        == 409
+    ), "归档不能绕过删除守卫"
+
+    assert client.delete(f"{API}/mixcut/assets/{reference_id}", headers=headers).status_code == 200
+    emptied = client.delete(f"{API}/mixcut/folders/{folder_id}", headers=headers)
+    assert emptied.status_code == 200, emptied.text
+    removed = client.delete(f"{API}/mixcut/products/{product_id}", headers=headers)
+    assert removed.status_code == 200, removed.text
+    products = client.get(f"{API}/mixcut/products", headers=headers).json()["data"]
+    assert product_id not in {item["id"] for item in products}
+
+
+def test_mixcut_folder_tree_guards_name_depth_and_cycles(client: TestClient) -> None:
+    """目录树：同父级重名拒绝、深度走运维上限、移动拒绝成环、只删空目录。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product_id = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"目录产品-{suffix}"},
+        headers=headers,
+    ).json()["data"]["id"]
+
+    root = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "name": "根目录"},
+        headers=headers,
+    )
+    assert root.status_code == 201, root.text
+    root_id = root.json()["data"]["id"]
+
+    duplicate = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "name": "根目录"},
+        headers=headers,
+    )
+    assert duplicate.status_code == 409, duplicate.text
+
+    child = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "parentId": root_id, "name": "根目录"},
+        headers=headers,
+    )
+    assert child.status_code == 201, "不同父级允许同名"
+    child_id = child.json()["data"]["id"]
+
+    renamed = client.patch(
+        f"{API}/mixcut/folders/{child_id}",
+        json={"name": "子目录", "sortOrder": 4},
+        headers=headers,
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert (renamed.json()["data"]["name"], renamed.json()["data"]["sortOrder"]) == (
+        "子目录",
+        4,
+    )
+
+    # 默认深度上限 8：根目录 = 1，一路建到第 8 层，第 9 层必须拒绝。
+    cursor = root_id
+    deepest_id = root_id
+    for depth in range(2, 9):
+        step = client.post(
+            f"{API}/mixcut/folders",
+            json={"productId": product_id, "parentId": cursor, "name": f"层{depth}"},
+            headers=headers,
+        )
+        assert step.status_code == 201, step.text
+        cursor = step.json()["data"]["id"]
+        deepest_id = cursor
+
+    too_deep = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "parentId": deepest_id, "name": "层9"},
+        headers=headers,
+    )
+    assert too_deep.status_code == 422, too_deep.text
+    assert too_deep.json()["details"] == {"depth": 9, "maxDepth": 8}
+
+    cycle = client.patch(
+        f"{API}/mixcut/folders/{root_id}",
+        json={"parentId": deepest_id},
+        headers=headers,
+    )
+    assert cycle.status_code == 422, cycle.text
+    assert cycle.json()["details"]["reason"] == "不能移动到自己的子目录"
+
+    # 空目录可删；有子目录的拒绝并列出占用的子目录名。
+    empty = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "parentId": root_id, "name": "空目录"},
+        headers=headers,
+    ).json()["data"]
+    assert client.delete(f"{API}/mixcut/folders/{empty['id']}", headers=headers).status_code == 200
+
+    non_empty = client.delete(f"{API}/mixcut/folders/{root_id}", headers=headers)
+    assert non_empty.status_code == 409, non_empty.text
+    details = non_empty.json()["details"]
+    assert details["kind"] == "folder"
+    assert "子目录" in details["childFolders"]
+    assert details["assetCount"] == 0
+
+    # 有引用也不能删；details 里给出引用数。
+    asset = upload_image(
+        client, API, headers, name=f"folder-{suffix}.png", color=f"#{suffix[:6]}"
+    )
+    placed = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "categoryId": "cat_front",
+            "productId": product_id,
+            "folderId": child_id,
+        },
+        headers=headers,
+    )
+    assert placed.status_code == 201, placed.text
+    occupied = client.delete(f"{API}/mixcut/folders/{child_id}", headers=headers)
+    assert occupied.status_code == 409, occupied.text
+    assert occupied.json()["details"]["assetCount"] == 1
+
+
+def test_mixcut_bulk_set_product_and_move_folder(client: TestClient) -> None:
+    """批量设产品会清掉不属于新产品的目录；跨产品移动目录被明确拒绝。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product_a = client.post(
+        f"{API}/mixcut/products", json={"name": f"A-{suffix}"}, headers=headers
+    ).json()["data"]["id"]
+    product_b = client.post(
+        f"{API}/mixcut/products", json={"name": f"B-{suffix}"}, headers=headers
+    ).json()["data"]["id"]
+    folder_a1 = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_a, "name": "A1"},
+        headers=headers,
+    ).json()["data"]["id"]
+    folder_b1 = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_b, "name": "B1"},
+        headers=headers,
+    ).json()["data"]["id"]
+
+    assets = [
+        upload_image(
+            client,
+            API,
+            headers,
+            name=f"bulk-loc-{suffix}-{index}.png",
+            color=f"#{suffix[:4]}{index}{index}",
+        )
+        for index in range(2)
+    ]
+    for asset in assets:
+        added = client.post(
+            f"{API}/mixcut/assets",
+            json={"libraryAssetIds": [asset["id"]], "categoryId": "cat_front"},
+            headers=headers,
+        )
+        assert added.status_code == 201, added.text
+    reference_ids = [
+        _references(client, headers, libraryAssetId=asset["id"])[0]["id"] for asset in assets
+    ]
+
+    assigned = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": reference_ids, "action": "setProduct", "productId": product_a},
+        headers=headers,
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["data"]["affected"] == 2
+    rows = _references(client, headers, productId=product_a, pageSize=100)
+    assert {item["id"] for item in rows} >= set(reference_ids)
+    assert all(item["folderId"] == "" for item in rows if item["id"] in reference_ids)
+
+    moved = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": reference_ids, "action": "moveFolder", "folderId": folder_a1},
+        headers=headers,
+    )
+    assert moved.status_code == 200, moved.text
+    rows = _references(client, headers, folderId=folder_a1, pageSize=100)
+    assert {item["id"] for item in rows} == set(reference_ids)
+
+    same_product = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": reference_ids, "action": "setProduct", "productId": product_a},
+        headers=headers,
+    )
+    assert same_product.status_code == 200, same_product.text
+    assert {
+        item["id"]
+        for item in _references(client, headers, folderId=folder_a1, pageSize=100)
+    } == set(reference_ids), "设成同一产品时保留原目录"
+
+    switched = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": reference_ids, "action": "setProduct", "productId": product_b},
+        headers=headers,
+    )
+    assert switched.status_code == 200, switched.text
+    in_b = _references(client, headers, productId=product_b, pageSize=100)
+    assert {item["id"] for item in in_b} >= set(reference_ids)
+    assert all(item["folderId"] == "" for item in in_b if item["id"] in reference_ids), (
+        "换产品后不能留在旧产品的目录里"
+    )
+
+    cross_product = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": reference_ids, "action": "moveFolder", "folderId": folder_a1},
+        headers=headers,
+    )
+    assert cross_product.status_code == 422, cross_product.text
+    assert cross_product.json()["details"]["reason"] == "文件夹必须与素材同产品"
+
+    moved_b = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": reference_ids, "action": "moveFolder", "folderId": folder_b1},
+        headers=headers,
+    )
+    assert moved_b.status_code == 200, moved_b.text
+    assert {
+        item["id"]
+        for item in _references(client, headers, folderId=folder_b1, pageSize=100)
+    } == set(reference_ids)
+
+
+def test_mixcut_taxonomy_manage_gates_product_and_folder_writes(client: TestClient) -> None:
+    """产品/文件夹的增删改受 mixcut:taxonomy:manage 守护；能读素材库的用户仍可浏览。"""
+    from library_support import make_user
+
+    admin = admin_headers(client)
+    _, reader = make_user(client, admin, ["mixcut:asset:read"])
+
+    assert client.get(f"{API}/mixcut/products", headers=reader).status_code == 200
+    assert client.get(f"{API}/mixcut/folders", headers=reader).status_code == 200
+    assert (
+        client.post(
+            f"{API}/mixcut/products", json={"name": "越权产品"}, headers=reader
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"{API}/mixcut/folders",
+            json={"productId": "nope", "name": "越权目录"},
+            headers=reader,
+        ).status_code
+        == 403
+    )
+    assert client.patch(f"{API}/mixcut/products/nope", json={}, headers=reader).status_code == 403
+    assert client.delete(f"{API}/mixcut/folders/nope", headers=reader).status_code == 403

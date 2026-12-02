@@ -1142,9 +1142,11 @@ export interface MixcutAssetsIn {
 /** MixcutBulkIn */
 export interface MixcutBulkIn {
   assetIds: string[];
-  action: "setCategory" | "addTags" | "removeTags" | "remove";
+  action: "setCategory" | "addTags" | "removeTags" | "remove" | "setProduct" | "moveFolder";
   categoryId?: string | null;
   tagIds?: string[];
+  productId?: string | null;
+  folderId?: string | null;
 }
 
 /** MixcutBulkOut */
@@ -1189,6 +1191,14 @@ export interface MixcutEstimateOut {
   shortages?: MixcutShortageOut[];
 }
 
+/** MixcutFolderIn */
+export interface MixcutFolderIn {
+  productId: string;
+  parentId?: string;
+  name: string;
+  sortOrder?: number;
+}
+
 /** MixcutFolderOut */
 export interface MixcutFolderOut {
   id: string;
@@ -1197,6 +1207,13 @@ export interface MixcutFolderOut {
   name: string;
   sortOrder: number;
   assetCount?: number;
+}
+
+/** MixcutFolderPatchIn */
+export interface MixcutFolderPatchIn {
+  name?: string | null;
+  parentId?: string | null;
+  sortOrder?: number | null;
 }
 
 /** MixcutFrameworkConfig */
@@ -1306,6 +1323,12 @@ export interface MixcutPickOut {
   hasAudio?: boolean;
 }
 
+/** MixcutProductIn */
+export interface MixcutProductIn {
+  name: string;
+  sortOrder?: number;
+}
+
 /** MixcutProductOut */
 export interface MixcutProductOut {
   id: string;
@@ -1314,6 +1337,13 @@ export interface MixcutProductOut {
   archived?: boolean;
   assetCount?: number;
   folderCount?: number;
+}
+
+/** MixcutProductPatchIn */
+export interface MixcutProductPatchIn {
+  name?: string | null;
+  sortOrder?: number | null;
+  archived?: boolean | null;
 }
 
 /** MixcutRemovedOut */
@@ -3056,6 +3086,12 @@ export interface EndpointData {
   "GET /api/v1/mixcut/cuts/{cut_id}/video": unknown;
   /** 文件夹列表（只读，前端自己拼树） */
   "GET /api/v1/mixcut/folders": MixcutFolderOut[];
+  /** 新建文件夹（受深度上限约束） */
+  "POST /api/v1/mixcut/folders": MixcutFolderOut;
+  /** 删除空文件夹 */
+  "DELETE /api/v1/mixcut/folders/{folder_id}": MixcutRemovedOut;
+  /** 改名 / 排序 / 移动文件夹 */
+  "PATCH /api/v1/mixcut/folders/{folder_id}": MixcutFolderOut;
   /** 我的框架 */
   "GET /api/v1/mixcut/frameworks": MixcutFrameworkOut[];
   /** 新建框架 */
@@ -3088,6 +3124,12 @@ export interface EndpointData {
   "POST /api/v1/mixcut/orders/{order_id}/submit": MixcutOrderOut;
   /** 产品列表（只读） */
   "GET /api/v1/mixcut/products": MixcutProductOut[];
+  /** 新建产品（需 taxonomy 管理权限） */
+  "POST /api/v1/mixcut/products": MixcutProductOut;
+  /** 删除未使用的产品 */
+  "DELETE /api/v1/mixcut/products/{product_id}": MixcutRemovedOut;
+  /** 改名 / 排序 / 归档产品 */
+  "PATCH /api/v1/mixcut/products/{product_id}": MixcutProductOut;
   /** 播放临时成片 */
   "GET /api/v1/mixcut/renders/{render_id}/video": unknown;
   /** 待审工单 */

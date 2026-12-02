@@ -59,6 +59,9 @@ class MixcutFolder(Base, UUIDMixin, TimestampMixin):
 
     __tablename__ = "mixcut_folders"
     __table_args__ = (
+        UniqueConstraint(
+            "product_id", "parent_id", "name", name="uq_mixcut_folders_product_parent_name"
+        ),
         Index("ix_mixcut_folders_product", "product_id"),
         Index("ix_mixcut_folders_parent", "parent_id"),
     )

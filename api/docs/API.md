@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **201** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **207** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -253,6 +253,8 @@ Authorization: Bearer <accessToken>
 | `40422` | 404 | identity | `RoleNotFound` | 角色不存在 |
 | `40423` | 404 | identity | `SessionNotFound` | 会话不存在或已失效 |
 | `40424` | 404 | identity | `GroupNotFound` | 小组不存在 |
+| `40491` | 404 | mixcut | `MixcutProductNotFound` | 产品不存在或已删除 |
+| `40492` | 404 | mixcut | `MixcutFolderNotFound` | 文件夹不存在或已删除 |
 | `40493` | 404 | mixcut | `MixcutAssetNotFound` | 剪辑素材不存在 |
 | `40494` | 404 | mixcut | `MixcutFrameworkNotFound` | 框架不存在或已删除 |
 | `40495` | 404 | mixcut | `MixcutCategoryNotFound` | 素材类别不存在，请刷新后重试 |
@@ -280,18 +282,21 @@ Authorization: Bearer <accessToken>
 | `40989` | 409 | library | `DownloadNotReady` | 打包任务尚未完成或已失效 |
 | `40991` | 409 | export | `ExportBusy` | 同一份数据正在导出中，请等待它完成 |
 | `40992` | 409 | export | `ExportNotReady` | 导出尚未生成完成，请稍后再试 |
-| `40993` | 409 | mixcut | `MixcutTaxonomyInUse` | 该类别或标签仍被使用，不能删除 |
+| `40993` | 409 | mixcut | `MixcutTaxonomyInUse` | 仍有内容在使用，不能删除；请先清空，或对产品或文件夹改用归档 |
 | `40994` | 409 | mixcut | `MixcutTaxonomyExists` | 同名类别或标签已存在 |
 | `40995` | 409 | mixcut | `MixcutInsufficientAssets` | 可用素材不够，请减少条数或补充素材 |
 | `40996` | 409 | mixcut | `MixcutOrderState` | 工单当前状态不允许这个操作 |
 | `40997` | 409 | mixcut | `MixcutRenderNotReady` | 这条成片还没有渲染成功，不能通过 |
 | `40998` | 409 | mixcut | `MixcutRenderBusy` | 同时渲染的工单太多，请等待当前工单完成或先取消 |
+| `40999` | 409 | mixcut | `MixcutNameExists` | 同名产品或文件夹已存在，请换一个名称 |
 | `41091` | 410 | export | `ExportGone` | 导出文件已过保留期被回收，请重新导出 |
 | `41381` | 413 | library | `LibraryFileTooLarge` | 文件不能超过 300MB |
 | `41382` | 413 | library | `DownloadTooLarge` | 单次打包超出上限 |
 | `41383` | 413 | library | `LibraryTextTooLarge` | 文本资产不能超过 1MB |
 | `41391` | 413 | export | `ExportTooLarge` | 导出内容过大，请缩小筛选范围后重试 |
 | `42291` | 422 | mixcut | `MixcutLocationInvalid` | 产品与文件夹不匹配，请重新选择存放位置 |
+| `42292` | 422 | mixcut | `MixcutFolderDepthExceeded` | 文件夹层级超过运维配置的上限，请调整目录结构 |
+| `42293` | 422 | mixcut | `MixcutFolderMoveInvalid` | 不能把文件夹移到自己的子目录下 |
 | `42900` | 429 | 框架 | `RateLimited` | 请求过于频繁，请稍后再试 |
 | `50100` | 501 | 框架 | `NotImplementedFeature` | 该功能尚未实现 |
 | `50200` | 502 | 框架 | `UpstreamError` | 上游服务异常 |
@@ -311,7 +316,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 36 | 见下方 `4.8` |
+| 混剪 | 42 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1641,7 +1646,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（36 个）
+### 4.8 混剪（42 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1658,6 +1663,9 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/review` | 审核一条成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/cuts/{cut_id}/video` | 播放一条成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/folders` | 文件夹列表（只读，前端自己拼树） | 🔒 |
+| `POST` | `/api/v1/mixcut/folders` | 新建文件夹（受深度上限约束） | 🔒 |
+| `PATCH` | `/api/v1/mixcut/folders/{folder_id}` | 改名 / 排序 / 移动文件夹 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/folders/{folder_id}` | 删除空文件夹 | 🔒 |
 | `GET` | `/api/v1/mixcut/frameworks` | 我的框架 | 🔒 |
 | `POST` | `/api/v1/mixcut/frameworks` | 新建框架 | 🔒 |
 | `GET` | `/api/v1/mixcut/frameworks/{framework_id}` | 框架详情 | 🔒 |
@@ -1674,6 +1682,9 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/orders/{order_id}/review/approve-all` | 批量通过 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/submit` | 提交工单开始渲染 | 🔒 |
 | `GET` | `/api/v1/mixcut/products` | 产品列表（只读） | 🔒 |
+| `POST` | `/api/v1/mixcut/products` | 新建产品（需 taxonomy 管理权限） | 🔒 |
+| `PATCH` | `/api/v1/mixcut/products/{product_id}` | 改名 / 排序 / 归档产品 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/products/{product_id}` | 删除未使用的产品 | 🔒 |
 | `GET` | `/api/v1/mixcut/renders/{render_id}/video` | 播放临时成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/review/orders` | 待审工单 | 🔒 |
 | `GET` | `/api/v1/mixcut/reviewers` | 可选审片人 | 🔒 |
@@ -1739,9 +1750,11 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `assetIds` | `string[]` | 是 |  |
-| `action` | `"setCategory" \| "addTags" \| "removeTags" \| "remove"` | 是 |  |
+| `action` | `"setCategory" \| "addTags" \| "removeTags" \| "remove" \| "setProduct" \| "moveFolder"` | 是 |  |
 | `categoryId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `folderId` | `string \| null` | 否 |  |
 
 **响应** `ApiResponse<MixcutBulkOut>`（前端取 `res.data`）
 
@@ -1980,6 +1993,71 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `[].name` | `string` | 是 |  |
 | `[].sortOrder` | `number` | 是 |  |
 | `[].assetCount` | `number` | 否 |  |
+
+#### `POST /api/v1/mixcut/folders`
+
+**新建文件夹（受深度上限约束）**
+
+**请求体** `MixcutFolderIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 是 |  |
+| `parentId` | `string` | 否 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
+**响应** `ApiResponse<MixcutFolderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
+| `parentId` | `string` | 否 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 否 |  |
+
+#### `PATCH /api/v1/mixcut/folders/{folder_id}`
+
+**改名 / 排序 / 移动文件夹**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `folder_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutFolderPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `parentId` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutFolderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
+| `parentId` | `string` | 否 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 否 |  |
+
+#### `DELETE /api/v1/mixcut/folders/{folder_id}`
+
+**删除空文件夹**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `folder_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutRemovedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
 
 #### `GET /api/v1/mixcut/frameworks`
 
@@ -2351,6 +2429,69 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `[].archived` | `boolean` | 否 |  |
 | `[].assetCount` | `number` | 否 |  |
 | `[].folderCount` | `number` | 否 |  |
+
+#### `POST /api/v1/mixcut/products`
+
+**新建产品（需 taxonomy 管理权限）**
+
+**请求体** `MixcutProductIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
+**响应** `ApiResponse<MixcutProductOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `archived` | `boolean` | 否 |  |
+| `assetCount` | `number` | 否 |  |
+| `folderCount` | `number` | 否 |  |
+
+#### `PATCH /api/v1/mixcut/products/{product_id}`
+
+**改名 / 排序 / 归档产品**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `product_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutProductPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
+| `archived` | `boolean \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutProductOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `archived` | `boolean` | 否 |  |
+| `assetCount` | `number` | 否 |  |
+| `folderCount` | `number` | 否 |  |
+
+#### `DELETE /api/v1/mixcut/products/{product_id}`
+
+**删除未使用的产品**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `product_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutRemovedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
 
 #### `GET /api/v1/mixcut/renders/{render_id}/video`
 
@@ -6405,9 +6546,11 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `assetIds` | `string[]` | 是 |  |
-| `action` | `"setCategory" \| "addTags" \| "removeTags" \| "remove"` | 是 |  |
+| `action` | `"setCategory" \| "addTags" \| "removeTags" \| "remove" \| "setProduct" \| "moveFolder"` | 是 |  |
 | `categoryId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `folderId` | `string \| null` | 否 |  |
 
 ### `MixcutBulkOut`
 
@@ -6456,6 +6599,15 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `previewSeed` | `string` | 是 |  |
 | `shortages` | `MixcutShortageOut[]` | 否 |  |
 
+### `MixcutFolderIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 是 |  |
+| `parentId` | `string` | 否 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
 ### `MixcutFolderOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -6466,6 +6618,14 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string` | 是 |  |
 | `sortOrder` | `number` | 是 |  |
 | `assetCount` | `number` | 否 |  |
+
+### `MixcutFolderPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `parentId` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
 
 ### `MixcutFrameworkConfig`
 
@@ -6585,6 +6745,13 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `height` | `number \| null` | 否 |  |
 | `hasAudio` | `boolean` | 否 |  |
 
+### `MixcutProductIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
 ### `MixcutProductOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -6595,6 +6762,14 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `archived` | `boolean` | 否 |  |
 | `assetCount` | `number` | 否 |  |
 | `folderCount` | `number` | 否 |  |
+
+### `MixcutProductPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
+| `archived` | `boolean \| null` | 否 |  |
 
 ### `MixcutRemovedOut`
 

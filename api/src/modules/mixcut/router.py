@@ -40,13 +40,17 @@ from modules.mixcut.schema import (
     MixcutCategoryOut,
     MixcutEstimateIn,
     MixcutEstimateOut,
+    MixcutFolderIn,
     MixcutFolderOut,
+    MixcutFolderPatchIn,
     MixcutOrderIn,
     MixcutOrderOut,
     MixcutOrderPatchIn,
     MixcutOrderReuseOut,
     MixcutOrderReviewOut,
+    MixcutProductIn,
     MixcutProductOut,
+    MixcutProductPatchIn,
     MixcutRemovedOut,
     MixcutReviewBatchOut,
     MixcutReviewerOut,
@@ -331,6 +335,95 @@ async def list_folders(
     return ApiResponse.ok(await service.list_folders(product_id))
 
 
+@router.post(
+    "/products",
+    status_code=status.HTTP_201_CREATED,
+    summary="新建产品（需 taxonomy 管理权限）",
+)
+async def create_product(
+    payload: MixcutProductIn,
+    service: MixcutAssetServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutProductOut]:
+    return ApiResponse.ok(
+        await service.create_product(actor, name=payload.name, sort_order=payload.sort_order)
+    )
+
+
+@router.patch("/products/{product_id}", summary="改名 / 排序 / 归档产品")
+async def update_product(
+    product_id: str,
+    payload: MixcutProductPatchIn,
+    service: MixcutAssetServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutProductOut]:
+    return ApiResponse.ok(
+        await service.update_product(
+            product_id,
+            name=payload.name,
+            sort_order=payload.sort_order,
+            archived=payload.archived,
+        )
+    )
+
+
+@router.delete("/products/{product_id}", summary="删除未使用的产品")
+async def delete_product(
+    product_id: str,
+    service: MixcutAssetServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutRemovedOut]:
+    await service.delete_product(product_id)
+    return ApiResponse.ok(MixcutRemovedOut(removed=True))
+
+
+@router.post(
+    "/folders",
+    status_code=status.HTTP_201_CREATED,
+    summary="新建文件夹（受深度上限约束）",
+)
+async def create_folder(
+    payload: MixcutFolderIn,
+    service: MixcutAssetServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutFolderOut]:
+    return ApiResponse.ok(
+        await service.create_folder(
+            product_id=payload.product_id,
+            parent_id=payload.parent_id,
+            name=payload.name,
+            sort_order=payload.sort_order,
+        )
+    )
+
+
+@router.patch("/folders/{folder_id}", summary="改名 / 排序 / 移动文件夹")
+async def update_folder(
+    folder_id: str,
+    payload: MixcutFolderPatchIn,
+    service: MixcutAssetServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutFolderOut]:
+    return ApiResponse.ok(
+        await service.update_folder(
+            folder_id,
+            name=payload.name,
+            parent_id=payload.parent_id,
+            sort_order=payload.sort_order,
+        )
+    )
+
+
+@router.delete("/folders/{folder_id}", summary="删除空文件夹")
+async def delete_folder(
+    folder_id: str,
+    service: MixcutAssetServiceDep,
+    actor: MixcutTaxonomyManageDep,
+) -> ApiResponse[MixcutRemovedOut]:
+    await service.delete_folder(folder_id)
+    return ApiResponse.ok(MixcutRemovedOut(removed=True))
+
+
 @router.get("/assets", summary="剪辑素材列表")
 async def list_assets(
     service: MixcutAssetServiceDep,
@@ -440,6 +533,8 @@ async def bulk_assets(
             action=payload.action,
             category_id=payload.category_id,
             tag_ids=payload.tag_ids,
+            product_id=payload.product_id,
+            folder_id=payload.folder_id,
         )
     )
 

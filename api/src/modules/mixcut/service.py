@@ -23,10 +23,15 @@ from modules.mixcut.errors import (
     MixcutAssetNotFound,
     MixcutAssetUnreadable,
     MixcutCategoryNotFound,
+    MixcutFolderDepthExceeded,
+    MixcutFolderMoveInvalid,
+    MixcutFolderNotFound,
     MixcutFrameworkForbidden,
     MixcutFrameworkNotFound,
     MixcutInvalidFramework,
     MixcutLocationInvalid,
+    MixcutNameExists,
+    MixcutProductNotFound,
     MixcutTagNotFound,
     MixcutTaxonomyExists,
     MixcutTaxonomyInUse,
@@ -57,6 +62,7 @@ from modules.mixcut.schema import (
     MixcutTagOut,
     MixcutTaxonomyOut,
 )
+from modules.mixcut.scope_config import get_scope_limits
 
 DEFAULT_CATEGORIES: tuple[tuple[str, str, int], ...] = (
     ("cat_front", "前段", 1),
@@ -559,6 +565,8 @@ class MixcutAssetService:
         action: str,
         category_id: str | None,
         tag_ids: Sequence[str],
+        product_id: str | None = None,
+        folder_id: str | None = None,
     ) -> MixcutBulkOut:
         ids = list(dict.fromkeys(item for item in reference_ids if item))
         rows = (
@@ -622,10 +630,75 @@ class MixcutAssetService:
                 await self.session.flush()
                 await self._drop_orphan_projections(library_ids)
             affected = len(targets)
+        elif action == "setProduct":
+            affected = await self._bulk_set_product(targets, product_id or "")
+        elif action == "moveFolder":
+            affected = await self._bulk_move_folder(targets, folder_id or "")
         else:
             affected = 0
         await self.session.commit()
         return MixcutBulkOut(affected=affected)
+
+    async def _bulk_set_product(self, targets: Sequence[str], product_id: str) -> int:
+        """批量设产品：换产品时清空**不属于新产品的**文件夹。
+
+        同一产品内保留原目录（例如从「未归档」挑几条归位），换了产品就清空，
+        否则会留下「产品 A 的素材挂在产品 B 的目录里」这种跨产品脏位置。
+        """
+        if not targets:
+            return 0
+        if product_id:
+            await self._require_product(product_id)
+        rows = (
+            await self.session.scalars(select(MixcutAsset).where(MixcutAsset.id.in_(targets)))
+        ).all()
+        folder_products = {
+            str(folder_id): str(folder_product_id)
+            for folder_id, folder_product_id in (
+                await self.session.execute(
+                    select(MixcutFolder.id, MixcutFolder.product_id)
+                )
+            ).all()
+        }
+        for row in rows:
+            row.product_id = product_id
+            if not product_id or folder_products.get(row.folder_id) != product_id:
+                row.folder_id = ""
+        await self.session.flush()
+        return len(rows)
+
+    async def _bulk_move_folder(self, targets: Sequence[str], folder_id: str) -> int:
+        """批量移动文件夹：只允许落在素材当前产品的目录里。
+
+        空串 = 移回「未归档」；非空要求每条引用的产品与目标目录的产品一致，
+        否则会把引用放到一个它不该出现的目录里。
+        """
+        if not targets:
+            return 0
+        rows = (
+            await self.session.scalars(select(MixcutAsset).where(MixcutAsset.id.in_(targets)))
+        ).all()
+        if not folder_id:
+            for row in rows:
+                row.folder_id = ""
+            await self.session.flush()
+            return len(rows)
+        folder = await self.session.get(MixcutFolder, folder_id)
+        if folder is None:
+            raise MixcutFolderNotFound()
+        mismatched = [row.id for row in rows if row.product_id != folder.product_id]
+        if mismatched:
+            raise MixcutLocationInvalid(
+                details={
+                    "folderId": folder_id,
+                    "assetIds": mismatched[:20],
+                    "reason": "文件夹必须与素材同产品",
+                }
+            )
+        for row in rows:
+            row.folder_id = folder_id
+        await self.session.flush()
+        return len(rows)
 
     async def _lock_projection_rows(self, library_ids: Sequence[str]) -> None:
         """删除引用**之前**，按确定顺序锁住涉及的投影行，串行化并发删除。
@@ -731,6 +804,313 @@ class MixcutAssetService:
             )
             for row in rows
         ]
+
+    async def create_product(
+        self, actor: CurrentUser, *, name: str, sort_order: int
+    ) -> MixcutProductOut:
+        await self._require_unique_product_name(name)
+        row = MixcutProduct(name=name, sort_order=sort_order, archived=False, created_by=actor.id)
+        self.session.add(row)
+        await self.session.commit()
+        return self._product_out(row)
+
+    async def update_product(
+        self,
+        product_id: str,
+        *,
+        name: str | None,
+        sort_order: int | None,
+        archived: bool | None,
+    ) -> MixcutProductOut:
+        row = await self._require_product(product_id)
+        if name is not None and name != row.name:
+            await self._require_unique_product_name(name, exclude_id=product_id)
+            row.name = name
+        if sort_order is not None:
+            row.sort_order = sort_order
+        if archived is not None:
+            row.archived = archived
+        await self.session.commit()
+        return await self._product_out_with_counts(row)
+
+    async def delete_product(self, product_id: str) -> None:
+        row = await self._require_product(product_id)
+        asset_count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutAsset.product_id == product_id)
+            )
+            or 0
+        )
+        folder_count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutFolder.product_id == product_id)
+            )
+            or 0
+        )
+        if asset_count or folder_count:
+            # 被引用（或还有目录）的产品只能归档：删掉会让历史工单和目录树丢上下文。
+            raise MixcutTaxonomyInUse(
+                details={
+                    "kind": "product",
+                    "assetCount": asset_count,
+                    "folderCount": folder_count,
+                }
+            )
+        await self.session.delete(row)
+        await self.session.commit()
+
+    async def create_folder(
+        self,
+        *,
+        product_id: str,
+        parent_id: str,
+        name: str,
+        sort_order: int,
+    ) -> MixcutFolderOut:
+        await self._require_product(product_id)
+        depths = await self._folder_depths(product_id)
+        depth = 1
+        if parent_id:
+            if parent_id not in depths:
+                raise MixcutFolderNotFound()
+            depth = depths[parent_id] + 1
+        limit = get_scope_limits().folder_max_depth
+        if depth > limit:
+            raise MixcutFolderDepthExceeded(details={"depth": depth, "maxDepth": limit})
+        await self._require_unique_folder_name(product_id, parent_id, name)
+        row = MixcutFolder(
+            product_id=product_id,
+            parent_id=parent_id,
+            name=name,
+            sort_order=sort_order,
+        )
+        self.session.add(row)
+        await self.session.commit()
+        return self._folder_out(row, asset_count=0)
+
+    async def update_folder(
+        self,
+        folder_id: str,
+        *,
+        name: str | None,
+        parent_id: str | None,
+        sort_order: int | None,
+    ) -> MixcutFolderOut:
+        row = await self.session.get(MixcutFolder, folder_id)
+        if row is None:
+            raise MixcutFolderNotFound()
+        if parent_id is not None and parent_id != row.parent_id:
+            await self._move_folder(row, parent_id)
+        if name is not None and name != row.name:
+            await self._require_unique_folder_name(
+                row.product_id, row.parent_id, name, exclude_id=row.id
+            )
+            row.name = name
+        if sort_order is not None:
+            row.sort_order = sort_order
+        await self.session.commit()
+        count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutAsset.folder_id == folder_id)
+            )
+            or 0
+        )
+        return self._folder_out(row, asset_count=count)
+
+    async def _move_folder(self, row: MixcutFolder, parent_id: str) -> None:
+        """改父目录：同产品、不能进自己的子树、移动后子树深度不能超上限。"""
+        if parent_id == row.id:
+            raise MixcutFolderMoveInvalid(details={"reason": "不能移动到自身"})
+        depths = await self._folder_depths(row.product_id)
+        if parent_id and parent_id not in depths:
+            raise MixcutFolderNotFound()
+        # 目标父目录在 row 的子树里 → 会成环。
+        cursor: str | None = parent_id
+        while cursor:
+            if cursor == row.id:
+                raise MixcutFolderMoveInvalid(details={"reason": "不能移动到自己的子目录"})
+            cursor = await self.session.scalar(
+                select(MixcutFolder.parent_id).where(MixcutFolder.id == cursor)
+            )
+        new_depth = (depths[parent_id] + 1) if parent_id else 1
+        height = await self._folder_subtree_height(row.product_id, row.id)
+        limit = get_scope_limits().folder_max_depth
+        if new_depth + height > limit:
+            raise MixcutFolderDepthExceeded(
+                details={"depth": new_depth + height, "maxDepth": limit}
+            )
+        if parent_id:
+            await self._require_unique_folder_name(
+                row.product_id, parent_id, row.name, exclude_id=row.id
+            )
+        row.parent_id = parent_id
+
+    async def delete_folder(self, folder_id: str) -> None:
+        row = await self.session.get(MixcutFolder, folder_id)
+        if row is None:
+            raise MixcutFolderNotFound()
+        child_names = list(
+            await self.session.scalars(
+                select(MixcutFolder.name)
+                .where(MixcutFolder.parent_id == folder_id)
+                .order_by(MixcutFolder.sort_order, MixcutFolder.name)
+            )
+        )
+        asset_count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutAsset.folder_id == folder_id)
+            )
+            or 0
+        )
+        if child_names or asset_count:
+            # 非空目录拒绝删除，并把占用的子目录/引用数明确列出来。
+            raise MixcutTaxonomyInUse(
+                details={
+                    "kind": "folder",
+                    "childFolders": child_names,
+                    "assetCount": asset_count,
+                }
+            )
+        await self.session.delete(row)
+        await self.session.commit()
+
+    async def _require_product(self, product_id: str) -> MixcutProduct:
+        row = await self.session.get(MixcutProduct, product_id)
+        if row is None:
+            raise MixcutProductNotFound()
+        return row
+
+    async def _require_unique_product_name(
+        self, name: str, *, exclude_id: str = ""
+    ) -> None:
+        stmt = select(MixcutProduct.id).where(MixcutProduct.name == name)
+        if exclude_id:
+            stmt = stmt.where(MixcutProduct.id != exclude_id)
+        if await self.session.scalar(stmt):
+            raise MixcutNameExists(details={"name": name})
+
+    async def _require_unique_folder_name(
+        self,
+        product_id: str,
+        parent_id: str,
+        name: str,
+        *,
+        exclude_id: str = "",
+    ) -> None:
+        stmt = select(MixcutFolder.id).where(
+            MixcutFolder.product_id == product_id,
+            MixcutFolder.parent_id == parent_id,
+            MixcutFolder.name == name,
+        )
+        if exclude_id:
+            stmt = stmt.where(MixcutFolder.id != exclude_id)
+        if await self.session.scalar(stmt):
+            raise MixcutNameExists(details={"name": name, "parentId": parent_id})
+
+    async def _folder_depths(self, product_id: str) -> dict[str, int]:
+        """产品下每个文件夹的绝对深度（根目录 = 1）。
+
+        一次读出父子关系在内存里展开，避免每层一次查询；脏数据成环时跳过该支，
+        不让一个坏节点把整个产品卡死。
+        """
+        parent_rows = (
+            await self.session.execute(
+                select(MixcutFolder.id, MixcutFolder.parent_id).where(
+                    MixcutFolder.product_id == product_id
+                )
+            )
+        ).all()
+        parents = {str(folder_id): str(pid or "") for folder_id, pid in parent_rows}
+        depths: dict[str, int] = {}
+        for folder_id in parents:
+            if folder_id in depths:
+                continue
+            chain: list[str] = []
+            seen: set[str] = set()
+            cursor = folder_id
+            while cursor and cursor not in depths:
+                if cursor in seen:
+                    break
+                seen.add(cursor)
+                chain.append(cursor)
+                cursor = parents.get(cursor, "")
+            base = depths.get(cursor, 0) if cursor else 0
+            for item in reversed(chain):
+                base += 1
+                depths[item] = base
+        return depths
+
+    async def _folder_subtree_height(self, product_id: str, folder_id: str) -> int:
+        """文件夹自身相对子树的高度：叶子 = 0，每深一层 +1。"""
+        parent_rows = (
+            await self.session.execute(
+                select(MixcutFolder.id, MixcutFolder.parent_id).where(
+                    MixcutFolder.product_id == product_id
+                )
+            )
+        ).all()
+        children: dict[str, list[str]] = {}
+        for child_id, pid in parent_rows:
+            children.setdefault(str(pid or ""), []).append(str(child_id))
+        height = 0
+        frontier = [folder_id]
+        seen = {folder_id}
+        while frontier:
+            next_frontier: list[str] = []
+            for current in frontier:
+                for child in children.get(current, []):
+                    if child in seen:
+                        continue
+                    seen.add(child)
+                    next_frontier.append(child)
+            if next_frontier:
+                height += 1
+                frontier = next_frontier
+            else:
+                break
+        return height
+
+    def _product_out(self, row: MixcutProduct) -> MixcutProductOut:
+        return MixcutProductOut(
+            id=row.id,
+            name=row.name,
+            sort_order=row.sort_order,
+            archived=row.archived,
+            asset_count=0,
+            folder_count=0,
+        )
+
+    async def _product_out_with_counts(self, row: MixcutProduct) -> MixcutProductOut:
+        asset_count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutAsset.product_id == row.id)
+            )
+            or 0
+        )
+        folder_count = int(
+            await self.session.scalar(
+                select(func.count()).where(MixcutFolder.product_id == row.id)
+            )
+            or 0
+        )
+        return MixcutProductOut(
+            id=row.id,
+            name=row.name,
+            sort_order=row.sort_order,
+            archived=row.archived,
+            asset_count=asset_count,
+            folder_count=folder_count,
+        )
+
+    def _folder_out(self, row: MixcutFolder, *, asset_count: int) -> MixcutFolderOut:
+        return MixcutFolderOut(
+            id=row.id,
+            product_id=row.product_id,
+            parent_id=row.parent_id,
+            name=row.name,
+            sort_order=row.sort_order,
+            asset_count=asset_count,
+        )
 
     async def list_frameworks(
         self, actor: CurrentUser, *, mine: bool = False

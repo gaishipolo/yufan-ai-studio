@@ -40,13 +40,43 @@ class MixcutLocationInvalid(AppError):
 
 class MixcutTaxonomyInUse(AppError):
     code = errors.code(409, 3)
-    message = "该类别或标签仍被使用，不能删除"
+    message = "仍有内容在使用，不能删除；请先清空，或对产品或文件夹改用归档"
     http_status = 409
 
 
 class MixcutTaxonomyExists(AppError):
     code = errors.code(409, 4)
     message = "同名类别或标签已存在"
+    http_status = 409
+
+
+class MixcutProductNotFound(AppError):
+    code = errors.code(404, 1)
+    message = "产品不存在或已删除"
+    http_status = 404
+
+
+class MixcutFolderNotFound(AppError):
+    code = errors.code(404, 2)
+    message = "文件夹不存在或已删除"
+    http_status = 404
+
+
+class MixcutFolderDepthExceeded(AppError):
+    code = errors.code(422, 2)
+    message = "文件夹层级超过运维配置的上限，请调整目录结构"
+    http_status = 422
+
+
+class MixcutFolderMoveInvalid(AppError):
+    code = errors.code(422, 3)
+    message = "不能把文件夹移到自己的子目录下"
+    http_status = 422
+
+
+class MixcutNameExists(AppError):
+    code = errors.code(409, 9)
+    message = "同名产品或文件夹已存在，请换一个名称"
     http_status = 409
 
 
