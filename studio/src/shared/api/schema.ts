@@ -1407,14 +1407,21 @@ export interface MixcutPoolPreviewIn {
   limit?: number;
 }
 
-/** MixcutPoolPreviewOut */
+/** 两组成员分开返回：范围内（取消侧）与范围外（补充侧）各自截断、各自计数。
+
+分开是为了让「范围内」的素材不被范围外的素材挤出前 N 条：大产品 + 小范围时，
+取消侧仍能拿到要取消的那几条，补充侧收窄目录/标签也确实会换一批条目。 */
 export interface MixcutPoolPreviewOut {
   segmentKey: string;
   categoryId: string;
   candidateCount: number;
   eligibleCount: number;
-  truncated?: boolean;
-  assets?: MixcutPoolAssetOut[];
+  scopeCount?: number;
+  scopeTruncated?: boolean;
+  scopeAssets?: MixcutPoolAssetOut[];
+  outsideCount?: number;
+  outsideTruncated?: boolean;
+  outsideAssets?: MixcutPoolAssetOut[];
 }
 
 /** MixcutProductIn */

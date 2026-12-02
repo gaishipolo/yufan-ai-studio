@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
@@ -26,6 +27,57 @@ API = "/api/v1"
 
 def _suffix() -> str:
     return uuid.uuid4().hex[:8]
+
+
+def _seed_library_assets(count: int, *, owner_id: str, label: str) -> list[str]:
+    """直接造一批可用原片（素材库行），给「池子比 limit 大」的用例用。
+
+    上传接口有 20 条/分钟的闸门，250 条走不了 HTTP；这里只跳过「造原片」这一步，
+    引用仍然走 `POST /mixcut/assets` —— 要验的是池子解析，不是上传。
+    """
+    from db.session import get_session_factory
+    from modules.library.models import LibraryAsset
+
+    async def run() -> list[str]:
+        async with get_session_factory()() as session:
+            rows = [
+                LibraryAsset(
+                    name=f"seed-{label}-{index:03d}.png",
+                    kind="image",
+                    mime_type="image/png",
+                    size_bytes=1024,
+                    width=4,
+                    height=4,
+                    owner_id=owner_id,
+                    visibility="personal",
+                    state="active",
+                )
+                for index in range(count)
+            ]
+            session.add_all(rows)
+            await session.commit()
+            return [row.id for row in rows]
+
+    return asyncio.run(run())
+
+
+def _add_many(
+    client: TestClient,
+    headers: dict[str, str],
+    library_ids: list[str],
+    *,
+    product_id: str,
+    folder_id: str = "",
+) -> None:
+    """批量建引用：接口一次最多 200 个原片 id。"""
+    for start in range(0, len(library_ids), 100):
+        _add(
+            client,
+            headers,
+            library_ids[start : start + 100],
+            product_id=product_id,
+            folder_id=folder_id,
+        )
 
 
 def _product(client: TestClient, headers: dict[str, str], label: str = "产品") -> str:
@@ -876,7 +928,7 @@ def test_reuse_prefills_product_folders_and_manual_exceptions(
 
 
 def test_pool_preview_marks_scope_pool_and_eligible(client: TestClient) -> None:
-    """补充/取消选择器的数据源：范围标记、最终池、可补充范围都来自同一次解析。"""
+    """补充/取消选择器的数据源：范围标记、最终池、两组窗口都来自同一次解析。"""
     headers = admin_headers(client)
     product = _product(client, headers, "选择器")
     root = _folder(client, headers, product, "根目录")
@@ -900,20 +952,27 @@ def test_pool_preview_marks_scope_pool_and_eligible(client: TestClient) -> None:
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["segmentKey"] == "s1"
-    assert data["candidateCount"] == 2, "范围 1 条 + 补充 1 条 - 取消 1 条"
+    assert data["candidateCount"] == 2, "范围 2 条 + 补充 1 条 - 取消 1 条"
     assert data["eligibleCount"] == 3, "硬边界内一共 3 条，都能出现在选择器里"
-    assert data["truncated"] is False
+    assert data["scopeCount"] == 2, "范围内（取消侧）两条"
+    assert data["outsideCount"] == 1, "范围外（补充侧）一条"
+    assert data["scopeTruncated"] is False
+    assert data["outsideTruncated"] is False
 
-    by_id = {item["libraryAssetId"]: item for item in data["assets"]}
-    assert by_id[in_root]["inScope"] is True
-    assert by_id[in_root]["inPool"] is True
-    assert by_id[in_root]["folderName"] == "根目录"
-    assert by_id[in_root]["tagIds"] == [tag], "标签是代表引用的属性，选择器要能显示"
-    assert by_id[in_child]["inScope"] is True
-    assert by_id[in_child]["inPool"] is False, "取消优先：它在候选池外"
-    assert by_id[outside]["inScope"] is False
-    assert by_id[outside]["inPool"] is True
-    assert by_id[outside]["folderName"] == ""
+    scope = {item["libraryAssetId"]: item for item in data["scopeAssets"]}
+    assert set(scope) == {in_root, in_child}, "取消侧只列范围内，不掺范围外"
+    assert scope[in_root]["inScope"] is True
+    assert scope[in_root]["inPool"] is True
+    assert scope[in_root]["folderName"] == "根目录"
+    assert scope[in_root]["tagIds"] == [tag], "标签是代表引用的属性，选择器要能显示"
+    assert scope[in_child]["inScope"] is True
+    assert scope[in_child]["inPool"] is False, "取消优先：它在候选池外"
+
+    outside_rows = {item["libraryAssetId"]: item for item in data["outsideAssets"]}
+    assert set(outside_rows) == {outside}, "补充侧只列范围外"
+    assert outside_rows[outside]["inScope"] is False
+    assert outside_rows[outside]["inPool"] is True, "补充进来的范围外原片在候选池里"
+    assert outside_rows[outside]["folderName"] == ""
 
     limited = client.post(
         f"{API}/mixcut/orders/pool-preview",
@@ -921,9 +980,77 @@ def test_pool_preview_marks_scope_pool_and_eligible(client: TestClient) -> None:
         headers=headers,
     )
     assert limited.status_code == 200, limited.text
-    assert limited.json()["data"]["truncated"] is True
-    assert len(limited.json()["data"]["assets"]) == 1
-    assert limited.json()["data"]["candidateCount"] == 3, "截断只影响明细，不影响总数"
+    limited_data = limited.json()["data"]
+    # 没选目录/标签：全部都在范围内，范围外为空；截断只影响明细，不影响总数
+    assert limited_data["scopeCount"] == 3
+    assert limited_data["scopeTruncated"] is True
+    assert len(limited_data["scopeAssets"]) == 1
+    assert limited_data["outsideCount"] == 0
+    assert limited_data["outsideTruncated"] is False
+    assert limited_data["outsideAssets"] == []
+    assert limited_data["candidateCount"] == 3
+
+
+def test_pool_preview_truncates_each_side_on_its_own(client: TestClient) -> None:
+    """大产品 + 小范围（I1）：范围外素材再多，也挤不掉取消侧的目标素材。
+
+    产品 + 类别 250 条，只把 3 条放进所选目录，`limit` 取 20：
+
+    - 取消侧（范围内）只有 3 条，必须全部给出且不截断；
+    - 补充侧（范围外）247 条，按原片 id 取前 20 条，且不掺范围内的素材；
+    - 补充侧窗口里的第一条是确定的（排序最小），钉住「补的目标拿得到」。
+    """
+    headers = admin_headers(client)
+    admin_id = client.get(f"{API}/identity/me", headers=headers).json()["data"]["id"]
+    product = _product(client, headers, "大产品")
+    root = _folder(client, headers, product, "小范围")
+    seeded = _seed_library_assets(250, owner_id=admin_id, label="large")
+    scoped = seeded[:3]
+    rest = seeded[3:]
+    _add_many(client, headers, scoped, product_id=product, folder_id=root)
+    _add_many(client, headers, rest, product_id=product)
+    # 顺序由 library_asset_id 决定（随机 id），测试里先算好期望窗口
+    scoped_sorted = sorted(scoped)
+    outside_sorted = sorted(rest)
+    include_target = outside_sorted[0]
+    exclude_target = scoped_sorted[0]
+
+    response = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={
+            "productId": product,
+            "segment": _segment(
+                folder_ids=[root],
+                include=[include_target],
+                exclude=[exclude_target],
+            ),
+            "limit": 20,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["eligibleCount"] == 250
+    assert data["scopeCount"] == 3, "范围内只有 3 条，不会被 247 条范围外素材挤掉"
+    assert data["scopeTruncated"] is False, "3 条 < limit，取消侧不该被截断"
+    assert [item["libraryAssetId"] for item in data["scopeAssets"]] == scoped_sorted
+    scope = {item["libraryAssetId"]: item for item in data["scopeAssets"]}
+    assert scope[exclude_target]["inPool"] is False
+    assert all(
+        item["inPool"] for asset_id, item in scope.items() if asset_id != exclude_target
+    )
+
+    assert data["outsideCount"] == 247
+    assert data["outsideTruncated"] is True
+    outside_ids = [item["libraryAssetId"] for item in data["outsideAssets"]]
+    assert outside_ids == outside_sorted[:20], "补充侧取自己那侧的前 20 条"
+    assert not set(outside_ids) & set(scoped_sorted), "补充侧不能混进范围内素材"
+    assert include_target in outside_ids, "补充的目标素材在窗口里"
+    assert all(item["inScope"] is False for item in data["outsideAssets"])
+    assert {item["libraryAssetId"] for item in data["outsideAssets"] if item["inPool"]} == {
+        include_target
+    }
+    assert data["candidateCount"] == 3 - 1 + 1, "范围内 3 - 取消 1 + 补充 1"
 
 
 def test_review_and_detail_keep_picks_after_references_are_deleted(

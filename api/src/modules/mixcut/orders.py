@@ -171,10 +171,11 @@ class MixcutOrderService:
         segment: MixcutOrderSegment,
         limit: int,
     ) -> MixcutPoolPreviewOut:
-        """补充/取消选择器的数据源：硬边界内的原片 + 是否在范围内/候选池里。
+        """补充/取消选择器的数据源：范围内、范围外两组原片，各自截断各自计数。
 
         与建单共用 `resolve_pool_preview`：选择器里看到的「在范围内」「可补充」
         就是真正下单时的判定，不会出现「界面说能补、接口报越界」。
+        两组是分开截断的 —— 范围外的素材再多也挤不掉取消侧的目标素材。
         """
         if await self.session.get(MixcutProduct, product_id) is None:
             raise MixcutProductNotFound(details={"productId": product_id})
@@ -183,33 +184,63 @@ class MixcutOrderService:
             product_id=product_id,
             segment=segment,
             lookup=self.lookup,
+            limit=limit,
             limits=get_scope_limits(),
         )
         folder_names = await self._folder_names(
-            {asset.folder_id for asset in preview.candidates}
+            {asset.folder_id for asset in (*preview.scope_assets, *preview.outside_assets)}
         )
+        included = set(segment.include_asset_ids)
+        excluded = set(segment.exclude_asset_ids)
         return MixcutPoolPreviewOut(
             segment_key=preview.segment_key,
             category_id=preview.category_id,
-            candidate_count=len(preview.pool),
-            eligible_count=len(preview.candidates),
-            truncated=len(preview.candidates) > limit,
-            assets=[
-                MixcutPoolAssetOut(
-                    library_asset_id=asset.library_asset_id,
-                    reference_id=asset.reference_id,
-                    name=asset.ref.name,
-                    duration_sec=(
-                        asset.ref.duration_ms / 1000 if asset.ref.duration_ms else None
-                    ),
-                    folder_id=asset.folder_id,
-                    folder_name=folder_names.get(asset.folder_id, ""),
-                    tag_ids=list(asset.tag_ids),
-                    in_scope=asset.library_asset_id in preview.in_scope,
-                    in_pool=asset.library_asset_id in preview.pool,
+            candidate_count=preview.candidate_count,
+            eligible_count=preview.scope_count + preview.outside_count,
+            scope_count=preview.scope_count,
+            scope_truncated=preview.scope_truncated,
+            scope_assets=[
+                self._pool_asset_out(
+                    asset,
+                    folder_names=folder_names,
+                    in_scope=True,
+                    in_pool=asset.library_asset_id not in excluded,
                 )
-                for asset in preview.candidates[:limit]
+                for asset in preview.scope_assets
             ],
+            outside_count=preview.outside_count,
+            outside_truncated=preview.outside_truncated,
+            outside_assets=[
+                self._pool_asset_out(
+                    asset,
+                    folder_names=folder_names,
+                    in_scope=False,
+                    in_pool=asset.library_asset_id in included,
+                )
+                for asset in preview.outside_assets
+            ],
+        )
+
+    @staticmethod
+    def _pool_asset_out(
+        asset: PoolAsset,
+        *,
+        folder_names: dict[str, str],
+        in_scope: bool,
+        in_pool: bool,
+    ) -> MixcutPoolAssetOut:
+        return MixcutPoolAssetOut(
+            library_asset_id=asset.library_asset_id,
+            reference_id=asset.reference_id,
+            name=asset.ref.name,
+            duration_sec=(
+                asset.ref.duration_ms / 1000 if asset.ref.duration_ms else None
+            ),
+            folder_id=asset.folder_id,
+            folder_name=folder_names.get(asset.folder_id, ""),
+            tag_ids=list(asset.tag_ids),
+            in_scope=in_scope,
+            in_pool=in_pool,
         )
 
     async def _folder_names(self, folder_ids: set[str]) -> dict[str, str]:

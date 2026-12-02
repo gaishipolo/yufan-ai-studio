@@ -2340,8 +2340,12 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `categoryId` | `string` | 是 |  |
 | `candidateCount` | `number` | 是 |  |
 | `eligibleCount` | `number` | 是 |  |
-| `truncated` | `boolean` | 否 |  |
-| `assets` | `MixcutPoolAssetOut[]` | 否 |  |
+| `scopeCount` | `number` | 否 |  |
+| `scopeTruncated` | `boolean` | 否 |  |
+| `scopeAssets` | `MixcutPoolAssetOut[]` | 否 |  |
+| `outsideCount` | `number` | 否 |  |
+| `outsideTruncated` | `boolean` | 否 |  |
+| `outsideAssets` | `MixcutPoolAssetOut[]` | 否 |  |
 
 #### `GET /api/v1/mixcut/orders/{order_id}`
 
@@ -6961,14 +6965,23 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 ### `MixcutPoolPreviewOut`
 
+两组成员分开返回：范围内（取消侧）与范围外（补充侧）各自截断、各自计数。
+
+分开是为了让「范围内」的素材不被范围外的素材挤出前 N 条：大产品 + 小范围时，
+取消侧仍能拿到要取消的那几条，补充侧收窄目录/标签也确实会换一批条目。
+
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `segmentKey` | `string` | 是 |  |
 | `categoryId` | `string` | 是 |  |
 | `candidateCount` | `number` | 是 |  |
 | `eligibleCount` | `number` | 是 |  |
-| `truncated` | `boolean` | 否 |  |
-| `assets` | `MixcutPoolAssetOut[]` | 否 |  |
+| `scopeCount` | `number` | 否 |  |
+| `scopeTruncated` | `boolean` | 否 |  |
+| `scopeAssets` | `MixcutPoolAssetOut[]` | 否 |  |
+| `outsideCount` | `number` | 否 |  |
+| `outsideTruncated` | `boolean` | 否 |  |
+| `outsideAssets` | `MixcutPoolAssetOut[]` | 否 |  |
 
 ### `MixcutProductIn`
 

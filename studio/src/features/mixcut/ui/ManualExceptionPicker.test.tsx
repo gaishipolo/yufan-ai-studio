@@ -6,8 +6,8 @@ import type { MixcutOrderSegment, MixcutTagOut } from '@/shared/api/schema';
 import { ManualExceptionPicker } from './ManualExceptionPicker';
 
 /**
- * 池子明细由后端解析，这里只喂一份典型结果：
- * 范围内一条（有目录/标签）、范围外一条（可补充）、取消一条仍在列表里（可反选）。
+ * 池子明细由后端解析，这里只喂一份典型结果：后端把范围内、范围外分成两组
+ * 各自截断返回，前端按当前模式选对应那一组。
  */
 const { previewMock, PREVIEW } = vi.hoisted(() => ({
   previewMock: vi.fn(),
@@ -16,8 +16,9 @@ const { previewMock, PREVIEW } = vi.hoisted(() => ({
     categoryId: 'cat_front',
     candidateCount: 2,
     eligibleCount: 3,
-    truncated: false,
-    assets: [
+    scopeCount: 2,
+    scopeTruncated: false,
+    scopeAssets: [
       {
         libraryAssetId: 'lib_in',
         referenceId: 'ref_in',
@@ -28,6 +29,20 @@ const { previewMock, PREVIEW } = vi.hoisted(() => ({
         inScope: true,
         inPool: true,
       },
+      {
+        libraryAssetId: 'lib_cut',
+        referenceId: 'ref_cut',
+        name: '已取消.mp4',
+        folderId: 'f_root',
+        folderName: '根目录',
+        tagIds: [],
+        inScope: true,
+        inPool: false,
+      },
+    ],
+    outsideCount: 1,
+    outsideTruncated: false,
+    outsideAssets: [
       {
         libraryAssetId: 'lib_out',
         referenceId: 'ref_out',
@@ -121,7 +136,7 @@ describe('段手选例外 · 补充与取消', () => {
 
     await user.click(screen.getByRole('radio', { name: '取消 0' }));
     expect(screen.getByText('范围内.mp4')).toBeInTheDocument();
-    expect(screen.getByText('目录：根目录')).toBeInTheDocument();
+    expect(screen.getAllByText('目录：根目录').length).toBeGreaterThan(0);
     expect(screen.getByText('口播')).toBeInTheDocument();
     expect(screen.queryByText('范围外.mp4')).not.toBeInTheDocument();
 
@@ -139,15 +154,87 @@ describe('段手选例外 · 补充与取消', () => {
     expect(written().excludeAssetIds).toEqual([]);
   });
 
-  it('候选更大时说明只列了前 N 条', () => {
+  it('补充侧截断只说范围外那一组的前 N 条', () => {
     previewMock.mockReturnValue({
-      data: { ...PREVIEW, truncated: true, eligibleCount: 900 },
+      data: { ...PREVIEW, outsideCount: 900, outsideTruncated: true },
       isLoading: false,
       isPending: false,
       isError: false,
     });
     render(<Harness initial={segment()} />);
-    expect(screen.getByText(/只列出前 2 条/)).toBeInTheDocument();
+    expect(screen.getByText(/范围外素材共 900 条，这里只列前 1 条/)).toBeInTheDocument();
+  });
+
+  it('取消侧截断只说范围内那一组，并提示收窄会换一批条目', async () => {
+    const user = userEvent.setup();
+    previewMock.mockReturnValue({
+      data: { ...PREVIEW, scopeCount: 900, scopeTruncated: true },
+      isLoading: false,
+      isPending: false,
+      isError: false,
+    });
+    render(<Harness initial={segment()} />);
+
+    await user.click(screen.getByRole('radio', { name: '取消 0' }));
+    expect(screen.getByText(/所选范围内共 900 条，这里只列前 2 条/)).toBeInTheDocument();
+    expect(screen.getByText(/收窄目录或标签会换一批条目/)).toBeInTheDocument();
+  });
+
+  it('取消侧只列范围内那一组：范围外再多也不掺进来', async () => {
+    const user = userEvent.setup();
+    previewMock.mockReturnValue({
+      data: {
+        ...PREVIEW,
+        outsideCount: 250,
+        outsideTruncated: true,
+        outsideAssets: [
+          ...PREVIEW.outsideAssets,
+          {
+            libraryAssetId: 'lib_out_2',
+            referenceId: 'ref_out_2',
+            name: '范围外二.mp4',
+            folderId: '',
+            folderName: '',
+            tagIds: [],
+            inScope: false,
+            inPool: false,
+          },
+        ],
+      },
+      isLoading: false,
+      isPending: false,
+      isError: false,
+    });
+    render(<Harness initial={segment()} />);
+
+    await user.click(screen.getByRole('radio', { name: '取消 0' }));
+    // 取回范围外素材再多，取消侧也只看范围内那一组（目标素材不会被挤掉）
+    expect(screen.getByText('范围内.mp4')).toBeInTheDocument();
+    expect(screen.queryByText('范围外.mp4')).not.toBeInTheDocument();
+    expect(screen.queryByText('范围外二.mp4')).not.toBeInTheDocument();
+  });
+
+  it('范围内为空时不说「候选池还是空的」，直接说清这一侧没有素材', async () => {
+    const user = userEvent.setup();
+    previewMock.mockReturnValue({
+      data: {
+        ...PREVIEW,
+        scopeCount: 0,
+        scopeAssets: [],
+        candidateCount: 0,
+        outsideCount: 250,
+        outsideTruncated: true,
+      },
+      isLoading: false,
+      isPending: false,
+      isError: false,
+    });
+    render(<Harness initial={segment()} />);
+
+    await user.click(screen.getByRole('radio', { name: '取消 0' }));
+    expect(screen.queryByText(/候选池还是空的/)).not.toBeInTheDocument();
+    expect(screen.getByText(/所选目录与标签范围内没有素材/)).toBeInTheDocument();
+    expect(screen.queryByText('范围外.mp4')).not.toBeInTheDocument();
   });
 
   it('范围变化后失效的取消仍能反选：已取消的原片一直在列表里', async () => {

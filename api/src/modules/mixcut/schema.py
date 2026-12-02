@@ -259,7 +259,8 @@ class MixcutPoolPreviewIn(CamelModel):
 
     product_id: str = Field(min_length=1, max_length=32)
     segment: MixcutOrderSegment
-    #: 最多返回多少条原片；池子更大时前端按 `candidateCount` 说明「只显示前 N 条」
+    #: 范围内、范围外**各**最多返回多少条原片；某一侧更多时前端按该侧的
+    #: `scopeCount` / `outsideCount` 与 `*Truncated` 说明「只显示前 N 条」
     limit: int = Field(default=200, ge=1, le=500)
 
 
@@ -280,15 +281,30 @@ class MixcutPoolAssetOut(CamelModel):
 
 
 class MixcutPoolPreviewOut(CamelModel):
+    """两组成员分开返回：范围内（取消侧）与范围外（补充侧）各自截断、各自计数。
+
+    分开是为了让「范围内」的素材不被范围外的素材挤出前 N 条：大产品 + 小范围时，
+    取消侧仍能拿到要取消的那几条，补充侧收窄目录/标签也确实会换一批条目。
+    """
+
     segment_key: str
     category_id: str
     #: 最终候选池的原片数
     candidate_count: int
     #: 硬边界内（当前产品 + 类别）的原片总数：「能补充的范围」有多大
     eligible_count: int
-    #: 返回的条目是否被 `limit` 截断
-    truncated: bool = False
-    assets: list[MixcutPoolAssetOut] = Field(default_factory=list)
+    #: 落在当前目录/标签范围内的原片总数
+    scope_count: int = 0
+    #: `scope_assets` 是否被 `limit` 截断
+    scope_truncated: bool = False
+    #: 范围内原片的明细（取消侧的数据源）
+    scope_assets: list[MixcutPoolAssetOut] = Field(default_factory=list)
+    #: 硬边界内、目录/标签范围外的原片总数
+    outside_count: int = 0
+    #: `outside_assets` 是否被 `limit` 截断
+    outside_truncated: bool = False
+    #: 范围外原片的明细（补充侧的数据源）
+    outside_assets: list[MixcutPoolAssetOut] = Field(default_factory=list)
 
 
 class MixcutOrderIn(CamelModel):

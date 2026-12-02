@@ -34,8 +34,10 @@ export interface ManualExceptionPickerProps {
  * - 同一原片只能站在一侧：勾选一侧会把另一侧的同一条去掉，冲突留给后端兜底
  *   （接口仍会 400 并说明，见 `describeMixcutError`）。
  *
- * 「在不在范围内」由后端的池子解析给出（`inScope`），前端不复刻文件夹子树与标签
- * 的规则 —— 否则界面和接口迟早各说各话。
+ * 「在不在范围内」由后端的池子解析给出，前端不复刻文件夹子树与标签的规则 ——
+ * 否则界面和接口迟早各说各话。后端把范围内、范围外**分成两组各自截断**返回
+ * （`scopeAssets` / `outsideAssets`）：范围外的素材再多也挤不掉取消侧要取消的
+ * 那几条，补充侧收窄目录/标签也真的会换一批条目。
  */
 export function ManualExceptionPicker({
   open,
@@ -59,26 +61,38 @@ export function ManualExceptionPicker({
     [tags],
   );
 
-  const assets = useMemo(() => preview.data?.assets ?? [], [preview.data]);
+  const scopeAssets = useMemo(() => preview.data?.scopeAssets ?? [], [preview.data]);
+  const outsideAssets = useMemo(() => preview.data?.outsideAssets ?? [], [preview.data]);
+  const assets = useMemo(() => {
+    // 补充侧只看范围外那一组；取消侧只看范围内那一组。已勾选的原片永远带上，
+    // 否则范围（目录/标签/类别）改了以后就再也反选不掉。
+    const picked =
+      mode === 'include'
+        ? [
+            ...outsideAssets,
+            ...scopeAssets.filter((asset) => included.includes(asset.libraryAssetId)),
+          ]
+        : [
+            ...scopeAssets,
+            ...outsideAssets.filter(
+              (asset) =>
+                included.includes(asset.libraryAssetId) ||
+                excluded.includes(asset.libraryAssetId),
+            ),
+          ];
+    // 两组按原片互斥；已勾选的条目可能两侧都命中，按原片 id 去重
+    return [...new Map(picked.map((asset) => [asset.libraryAssetId, asset])).values()];
+  }, [mode, scopeAssets, outsideAssets, included, excluded]);
+
   const rows = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
-    return assets.filter((asset) => {
-      // 已勾选的原片永远留在列表里：范围（目录/标签/类别）改了以后，
-      // 补充可能变成「范围内」、取消可能变成「范围外」，但也得能反选掉。
-      const listed =
-        mode === 'include'
-          ? !asset.inScope || included.includes(asset.libraryAssetId)
-          : asset.inScope ||
-            included.includes(asset.libraryAssetId) ||
-            excluded.includes(asset.libraryAssetId);
-      if (!listed) return false;
-      if (!needle) return true;
-      return (
+    if (!needle) return assets;
+    return assets.filter(
+      (asset) =>
         asset.name.toLowerCase().includes(needle) ||
-        (asset.folderName ?? '').toLowerCase().includes(needle)
-      );
-    });
-  }, [assets, keyword, mode, included, excluded]);
+        (asset.folderName ?? '').toLowerCase().includes(needle),
+    );
+  }, [assets, keyword]);
 
   const setInclude = (assetId: string, next: boolean) => {
     onChange({
@@ -101,6 +115,13 @@ export function ManualExceptionPicker({
 
   const errorText = preview.isError ? describeMixcutError(preview.error) : '';
   const total = preview.data?.eligibleCount ?? 0;
+  // 两个窗口各自截断：提示必须说清当前列表是哪一组的前 N 条
+  const scopeCount = preview.data?.scopeCount ?? 0;
+  const outsideCount = preview.data?.outsideCount ?? 0;
+  const windowCount = mode === 'include' ? outsideAssets.length : scopeAssets.length;
+  const windowTotal = mode === 'include' ? outsideCount : scopeCount;
+  const truncated =
+    mode === 'include' ? !!preview.data?.outsideTruncated : !!preview.data?.scopeTruncated;
 
   return (
     <Modal open={open} onClose={onClose} title={`第 ${index} 段 · 补充 / 取消素材`} width={760}>
@@ -135,9 +156,11 @@ export function ManualExceptionPicker({
         />
 
         {errorText && <Notice tone="error" title="读取候选池失败">{errorText}</Notice>}
-        {preview.data?.truncated && (
+        {truncated && (
           <Notice tone="warning">
-            候选池较大，只列出前 {assets.length} 条；先用目录或标签收窄范围，再回来补/取消。
+            {mode === 'include'
+              ? `范围外素材共 ${windowTotal} 条，这里只列前 ${windowCount} 条（按素材库原片顺序）。`
+              : `所选范围内共 ${windowTotal} 条，这里只列前 ${windowCount} 条（按素材库原片顺序）；收窄目录或标签会换一批条目。`}
           </Notice>
         )}
 
@@ -152,7 +175,9 @@ export function ManualExceptionPicker({
             <p className="py-12 text-center text-xs text-ink-mute">
               {mode === 'include'
                 ? '当前产品与类别里没有范围外的素材可补充。'
-                : '这个候选池还是空的：先选目录或标签，或补充几条素材。'}
+                : scopeCount === 0
+                  ? '所选目录与标签范围内没有素材：先选目录或标签，或在「补充」里加几条。'
+                  : '当前列表里没有范围内素材，清掉筛选再看看。'}
             </p>
           ) : (
             <ul className="divide-y divide-line-soft">

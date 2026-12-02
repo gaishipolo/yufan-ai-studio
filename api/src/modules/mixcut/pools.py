@@ -22,10 +22,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 
-from sqlalchemy import Select, select
+from sqlalchemy import ColumnElement, Select, and_, distinct, false, func, not_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.logging import get_logger
@@ -85,16 +85,28 @@ class SegmentPool:
 class SegmentPreview:
     """一段的池子明细：给补充/取消选择器用，不参与建单。
 
-    `candidates` 是硬边界内的全部原片（含软边界外的），`in_scope` 是落在软边界
-    （文件夹 + 标签）内的原片，`pool` 是最终候选池（去掉取消、加上补充）。
-    三者都是去重后的原片 id，前端据此决定每个原片能出现在哪个选择器里。
+    明细分成**两组互斥的窗口**，各自最多 `limit` 条、各自带总数与截断标记：
+
+    - `scope_assets`：落在软边界（文件夹 + 标签）内的原片 —— 取消侧看这个；
+    - `outside_assets`：硬边界内、软边界外的原片 —— 补充侧看这个。
+
+    分开的理由是截断口径：两组按 `library_asset_id` 各自排序取前 N 条，大产品下
+    范围外的素材再多，也挤不掉取消侧要取消的那几条（ticket 05 的 I1）。
+    `candidate_count` 是最终候选池条数（范围内去掉取消，加上补进来的范围外原片）。
     """
 
     segment_key: str
     category_id: str
-    candidates: tuple[PoolAsset, ...] = ()
-    in_scope: frozenset[str] = field(default_factory=frozenset)
-    pool: frozenset[str] = field(default_factory=frozenset)
+    scope_assets: tuple[PoolAsset, ...] = ()
+    outside_assets: tuple[PoolAsset, ...] = ()
+    #: 范围内原片总数（按原片去重，SQL 侧数，不把整段读进内存）
+    scope_count: int = 0
+    #: 范围外原片总数（硬边界减去范围）
+    outside_count: int = 0
+    #: 最终候选池条数
+    candidate_count: int = 0
+    scope_truncated: bool = False
+    outside_truncated: bool = False
 
 
 async def expand_folder_scope(
@@ -230,12 +242,20 @@ async def resolve_pool_preview(
     product_id: str,
     segment: MixcutOrderSegment,
     lookup: LibraryLookup,
+    limit: int,
     limits: ScopeLimits | None = None,
 ) -> SegmentPreview:
     """解析单段的池子明细（补充/取消选择器的数据源）。
 
-    与 `resolve_pools` 共用同一套规则：选择器里看到的「在范围内 / 可补充」与真正
-    建单时的判定不会分叉。硬边界内的原片按代表引用排序返回，供调用方截断。
+    与 `resolve_pools` 共用同一套判定：手选例外的冲突/越界/上限照样在这里报，
+    选择器里看到的「在范围内」「可补充」与真正建单时的结果不会分叉。
+
+    截断口径：范围内、范围外**各取前 `limit` 条**。曾经是先按硬边界全集排序再截断，
+    大产品下取消侧要取消的那条会被范围外素材挤出窗口（看起来像「候选池是空的」），
+    补充侧收窄目录/标签也不会改变拿到的条目。分组之后两侧互不影响。
+    两侧的总数与候选数都在 SQL 侧数（`count(distinct library_asset_id)`），
+    不再把整个池子读进内存再切。已知口径差：素材库侧已失效的原片仍算进总数
+    （明细里会被跳过，候选池解析也不含它）——为了不再把整段读一遍，这里接受这点偏差。
     """
     scope_limits = limits or get_scope_limits()
     subtree = await expand_folder_scope(
@@ -244,35 +264,162 @@ async def resolve_pool_preview(
         folder_ids=segment.folder_ids,
         include_descendants=scope_limits.folder_include_descendants,
     )
-    candidates = await _resolve_assets(
-        session,
-        product_id=product_id,
-        segment=segment.model_copy(update={"folder_ids": [], "tag_ids": []}),
-        folder_scope=None,
-        lookup=lookup,
-    )
-    in_scope = await _resolve_assets(
+    folder_scope = subtree if segment.folder_ids else None
+    # 例外先校验：冲突/超限/补充越界都直接报，与建单同一入口（`_validated_manual`）。
+    # 这里不传 `present`：预览没有「已在池子里」的基集，每条补充都要能进硬边界。
+    manual = await _validated_manual(
         session,
         product_id=product_id,
         segment=segment,
-        folder_scope=subtree if segment.folder_ids else None,
-        lookup=lookup,
-    )
-    pool = await _apply_manual(
-        session,
-        product_id=product_id,
-        segment=segment,
-        base=in_scope,
         lookup=lookup,
         limits=scope_limits,
+    )
+    manual_ids = [*manual.include, *manual.exclude]
+    manual_in_scope = await _scope_subset(
+        session,
+        product_id=product_id,
+        segment=segment,
+        folder_scope=folder_scope,
+        library_asset_ids=manual_ids,
+    )
+    scope_count = await _count_assets(
+        session,
+        _reference_where(
+            product_id=product_id, segment=segment, folder_scope=folder_scope
+        ),
+    )
+    outside_count = await _count_assets(
+        session,
+        _reference_where(
+            product_id=product_id,
+            segment=segment,
+            folder_scope=folder_scope,
+            outside_scope=True,
+        ),
+    )
+    scope_assets, scope_truncated = await _bounded_assets(
+        session,
+        product_id=product_id,
+        segment=segment,
+        folder_scope=folder_scope,
+        outside_scope=False,
+        limit=limit,
+        lookup=lookup,
+    )
+    outside_assets, outside_truncated = await _bounded_assets(
+        session,
+        product_id=product_id,
+        segment=segment,
+        folder_scope=folder_scope,
+        outside_scope=True,
+        limit=limit,
+        lookup=lookup,
+    )
+    # 候选池 = 范围内 - 范围内被取消的 + 范围外补进来的（冲突/越界已在上面报过）
+    excluded_in_scope = sum(1 for asset_id in manual.exclude if asset_id in manual_in_scope)
+    included_outside = sum(
+        1 for asset_id in manual.include if asset_id not in manual_in_scope
     )
     return SegmentPreview(
         segment_key=segment.key,
         category_id=segment.category_id,
-        candidates=tuple(candidates),
-        in_scope=frozenset(asset.library_asset_id for asset in in_scope),
-        pool=frozenset(asset.library_asset_id for asset in pool),
+        scope_assets=tuple(scope_assets),
+        outside_assets=tuple(outside_assets),
+        scope_count=scope_count,
+        outside_count=outside_count,
+        candidate_count=scope_count - excluded_in_scope + included_outside,
+        scope_truncated=scope_truncated,
+        outside_truncated=outside_truncated,
     )
+
+
+async def _scope_subset(
+    session: AsyncSession,
+    *,
+    product_id: str,
+    segment: MixcutOrderSegment,
+    folder_scope: set[str] | None,
+    library_asset_ids: Sequence[str],
+) -> set[str]:
+    """给手选例外用的「其中哪些落在范围内」。
+
+    入参只有勾选过的那几条（受 `maxManual` 限制，两侧合计最多 2×），规模有界。
+    """
+    if not library_asset_ids:
+        return set()
+    rows = await session.scalars(
+        select(MixcutAsset.library_asset_id)
+        .where(
+            *_reference_where(
+                product_id=product_id,
+                segment=segment,
+                folder_scope=folder_scope,
+                library_asset_ids=library_asset_ids,
+            )
+        )
+        .distinct()
+    )
+    return {str(library_asset_id) for library_asset_id in rows.all()}
+
+
+async def _count_assets(
+    session: AsyncSession, where: Sequence[ColumnElement[bool]]
+) -> int:
+    """按原片去重后的条数：只数不读，大库也不会把整段拉进内存。"""
+    total = await session.scalar(
+        select(func.count(distinct(MixcutAsset.library_asset_id))).where(*where)
+    )
+    return int(total or 0)
+
+
+async def _bounded_assets(
+    session: AsyncSession,
+    *,
+    product_id: str,
+    segment: MixcutOrderSegment,
+    folder_scope: set[str] | None,
+    outside_scope: bool,
+    limit: int,
+    lookup: LibraryLookup,
+) -> tuple[list[PoolAsset], bool]:
+    """取一侧（范围内 / 范围外）的前 `limit` 个原片，附带是否被截断。
+
+    先按原片 id 取前 `limit + 1` 个 id 再回查整行：截断发生在「原片」这一层，
+    不会被同一原片的多条引用吃掉名额，也不依赖方言的 `DISTINCT ON`。
+    """
+    where = _reference_where(
+        product_id=product_id,
+        segment=segment,
+        folder_scope=folder_scope,
+        outside_scope=outside_scope,
+    )
+    ids = [
+        str(library_asset_id)
+        for library_asset_id in (
+            await session.scalars(
+                select(MixcutAsset.library_asset_id)
+                .where(*where)
+                .distinct()
+                .order_by(MixcutAsset.library_asset_id)
+                .limit(limit + 1)
+            )
+        ).all()
+    ]
+    truncated = len(ids) > limit
+    if not ids:
+        return [], False
+    rows = (
+        await session.execute(
+            _reference_stmt(
+                product_id=product_id,
+                segment=segment,
+                folder_scope=folder_scope,
+                library_asset_ids=ids[:limit],
+                outside_scope=outside_scope,
+            )
+        )
+    ).all()
+    return await _assets_from_rows(session, rows, lookup), truncated
 
 
 async def _segment_assets(
@@ -301,6 +448,16 @@ async def _segment_assets(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Manual:
+    """校验通过的手选例外：去重后的 id，外加硬边界内取到的补充条目。"""
+
+    include: tuple[str, ...]
+    exclude: tuple[str, ...]
+    #: 补充原片 -> 硬边界内的代表引用（只有真的需要补的才会有）
+    additions: dict[str, PoolAsset] = field(default_factory=dict)
+
+
 async def _apply_manual(
     session: AsyncSession,
     *,
@@ -314,6 +471,39 @@ async def _apply_manual(
 
     取消按原片 id 生效（同一原片的多条引用一起消失）；补充同样按原片 id，代表引用
     取硬边界内 `(library_asset_id, created_at, id)` 的第一条，与普通池子一致。
+    """
+    present = {asset.library_asset_id for asset in base}
+    manual = await _validated_manual(
+        session,
+        product_id=product_id,
+        segment=segment,
+        lookup=lookup,
+        limits=limits,
+        present=present,
+    )
+    excluded = set(manual.exclude)
+    kept = [asset for asset in base if asset.library_asset_id not in excluded]
+    remaining = {asset.library_asset_id for asset in kept}
+    missing = [asset_id for asset_id in manual.include if asset_id not in remaining]
+    if not missing:
+        return kept
+    # 补充按用户勾选的顺序追加，结果可复现；同一原片已经在池子里的不会重复出现。
+    return [*kept, *(manual.additions[asset_id] for asset_id in missing)]
+
+
+async def _validated_manual(
+    session: AsyncSession,
+    *,
+    product_id: str,
+    segment: MixcutOrderSegment,
+    lookup: LibraryLookup,
+    limits: ScopeLimits,
+    present: Collection[str] = (),
+) -> _Manual:
+    """校验并解析手选例外（建单与预览共用，避免两处判定各说各话）。
+
+    `present` 是已经在基集里的原片 id：省掉一次「它们是否还在硬边界内」的查询。
+    预览没有基集，传空即可 —— 每条补充都要能进硬边界，正是选择器要看到的结论。
     """
     include = list(dict.fromkeys(segment.include_asset_ids))
     exclude = list(dict.fromkeys(segment.exclude_asset_ids))
@@ -331,12 +521,9 @@ async def _apply_manual(
     if conflict:
         raise MixcutManualConflict(details={"segment": segment.key, "assetIds": conflict})
 
-    excluded = set(exclude)
-    kept = [asset for asset in base if asset.library_asset_id not in excluded]
-    present = {asset.library_asset_id for asset in kept}
     missing = [asset_id for asset_id in include if asset_id not in present]
     if not missing:
-        return kept
+        return _Manual(tuple(include), tuple(exclude))
 
     additions, out_of_scope, unavailable = await _include_assets(
         session,
@@ -354,8 +541,7 @@ async def _apply_manual(
             details["unavailableAssetIds"] = unavailable
             details["reason"] = "补充的素材已失效或不可读"
         raise MixcutManualOutOfScope(details=details)
-    # 补充按用户勾选的顺序追加，结果可复现；同一原片已经在池子里的不会重复出现。
-    return [*kept, *(additions[asset_id] for asset_id in missing)]
+    return _Manual(tuple(include), tuple(exclude), additions)
 
 
 async def _include_assets(
@@ -393,33 +579,67 @@ async def _include_assets(
     return available, out_of_scope, unavailable
 
 
-def _reference_stmt(
+def _reference_where(
     *,
     product_id: str,
     segment: MixcutOrderSegment,
     folder_scope: set[str] | None,
     library_asset_ids: Sequence[str] | None = None,
-) -> Select[str, str, str]:
-    stmt = select(
-        MixcutAsset.id, MixcutAsset.library_asset_id, MixcutAsset.folder_id
-    ).where(
+    outside_scope: bool = False,
+) -> list[ColumnElement[bool]]:
+    """引用行的过滤条件（硬边界 + 软边界），两套查询共用一份定义。
+
+    `outside_scope=True` 取**软边界的补集**：硬边界内、但不满足文件夹/标签
+    条件的那些行。没有软边界时全部都在范围内，补集为空 —— 不能退化成「全部」。
+    """
+    where: list[ColumnElement[bool]] = [
         MixcutAsset.product_id == product_id,
         MixcutAsset.category_id == segment.category_id,
-    )
-    if folder_scope is not None:
-        stmt = stmt.where(MixcutAsset.folder_id.in_(sorted(folder_scope)))
+    ]
     if library_asset_ids is not None:
-        stmt = stmt.where(MixcutAsset.library_asset_id.in_(list(library_asset_ids)))
+        where.append(MixcutAsset.library_asset_id.in_(list(library_asset_ids)))
+    soft: list[ColumnElement[bool]] = []
+    if folder_scope is not None:
+        soft.append(MixcutAsset.folder_id.in_(sorted(folder_scope)))
     if segment.tag_ids:
-        stmt = stmt.where(
+        soft.append(
             MixcutAsset.id.in_(
                 select(MixcutAssetTag.mixcut_asset_id).where(
                     MixcutAssetTag.tag_id.in_(list(dict.fromkeys(segment.tag_ids)))
                 )
             )
         )
-    return stmt.order_by(
-        MixcutAsset.library_asset_id, MixcutAsset.created_at, MixcutAsset.id
+    if outside_scope:
+        where.append(not_(and_(*soft)) if soft else false())
+    else:
+        where.extend(soft)
+    return where
+
+
+def _reference_stmt(
+    *,
+    product_id: str,
+    segment: MixcutOrderSegment,
+    folder_scope: set[str] | None,
+    library_asset_ids: Sequence[str] | None = None,
+    outside_scope: bool = False,
+) -> Select[str, str, str]:
+    return (
+        select(
+            MixcutAsset.id, MixcutAsset.library_asset_id, MixcutAsset.folder_id
+        )
+        .where(
+            *_reference_where(
+                product_id=product_id,
+                segment=segment,
+                folder_scope=folder_scope,
+                library_asset_ids=library_asset_ids,
+                outside_scope=outside_scope,
+            )
+        )
+        .order_by(
+            MixcutAsset.library_asset_id, MixcutAsset.created_at, MixcutAsset.id
+        )
     )
 
 
