@@ -2,7 +2,7 @@
 
 框架不存产品、文件夹和手选例外：产品在下单时选择（工单级），所以同一份配方
 可以拿到别的产品上复用。工单配置 = 框架配方快照 + 本单每段的运行范围
-（`folderIds`，以及留给 05 的补充/取消例外）。
+（`folderIds` + 补充/取消的原片例外）。
 """
 
 from __future__ import annotations
@@ -27,13 +27,17 @@ class MixcutSegment(CamelModel):
 
 
 class MixcutOrderSegment(MixcutSegment):
-    """工单里的段：在配方上叠加本单的文件夹范围与（05 的）手选例外。"""
+    """工单里的段：在配方上叠加本单的文件夹范围与手选例外。
+
+    例外按**素材库原片 id** 记，不按引用 id：同一原片可能有多条引用（不同目录），
+    用户想取消的是「这条素材」，而不是某一条组织关系。
+    """
 
     #: 空 = 不按文件夹过滤；多选 = 所选目录子树的并集
     folder_ids: list[str] = Field(default_factory=list)
-    #: 留给 05：手动补充的原片 id（当前只接受空列表）
+    #: 手动补充的原片 id：可越过文件夹/标签，但必须落在当前产品 + 段类别内
     include_asset_ids: list[str] = Field(default_factory=list)
-    #: 留给 05：手动取消的原片 id（当前只接受空列表）
+    #: 手动取消的原片 id：取消优先于补充，同时出现在两边会报冲突
     exclude_asset_ids: list[str] = Field(default_factory=list)
 
 

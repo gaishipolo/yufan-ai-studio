@@ -52,6 +52,52 @@
         ]
       }
     },
+    "/api/v1/mixcut/orders/pool-preview": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "某段的候选池明细（补充/取消用）",
+        "operationId": "pool_preview_api_v1_mixcut_orders_pool_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutPoolPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutPoolPreviewOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/mixcut/orders": {
       "post": {
         "tags": [
@@ -12451,6 +12497,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutOrderReviewOut]"
       },
+      "ApiResponse_MixcutPoolPreviewOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutPoolPreviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutPoolPreviewOut]"
+      },
       "ApiResponse_MixcutProductOut_": {
         "properties": {
           "code": {
@@ -19247,6 +19320,18 @@
             "type": "boolean",
             "title": "Submit",
             "default": false
+          },
+          "reuseOrderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reuseorderid"
           }
         },
         "type": "object",
@@ -19526,7 +19611,7 @@
           "categoryId"
         ],
         "title": "MixcutOrderSegment",
-        "description": "工单里的段：在配方上叠加本单的文件夹范围与（05 的）手选例外。"
+        "description": "工单里的段：在配方上叠加本单的文件夹范围与手选例外。\n\n例外按**素材库原片 id** 记，不按引用 id：同一原片可能有多条引用（不同目录），\n用户想取消的是「这条素材」，而不是某一条组织关系。"
       },
       "MixcutPickOut": {
         "properties": {
@@ -19593,6 +19678,135 @@
           "name"
         ],
         "title": "MixcutPickOut"
+      },
+      "MixcutPoolAssetOut": {
+        "properties": {
+          "libraryAssetId": {
+            "type": "string",
+            "title": "Libraryassetid"
+          },
+          "referenceId": {
+            "type": "string",
+            "title": "Referenceid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "folderId": {
+            "type": "string",
+            "title": "Folderid",
+            "default": ""
+          },
+          "folderName": {
+            "type": "string",
+            "title": "Foldername",
+            "default": ""
+          },
+          "tagIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tagids"
+          },
+          "inScope": {
+            "type": "boolean",
+            "title": "Inscope",
+            "default": false
+          },
+          "inPool": {
+            "type": "boolean",
+            "title": "Inpool",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "libraryAssetId",
+          "referenceId",
+          "name"
+        ],
+        "title": "MixcutPoolAssetOut",
+        "description": "池子里的一个原片（按原片去重，带代表引用所在目录与标签）。"
+      },
+      "MixcutPoolPreviewIn": {
+        "properties": {
+          "productId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Productid"
+          },
+          "segment": {
+            "$ref": "#/components/schemas/MixcutOrderSegment"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 200
+          }
+        },
+        "type": "object",
+        "required": [
+          "productId",
+          "segment"
+        ],
+        "title": "MixcutPoolPreviewIn",
+        "description": "补充/取消选择器的数据源：一次只解析一段。"
+      },
+      "MixcutPoolPreviewOut": {
+        "properties": {
+          "segmentKey": {
+            "type": "string",
+            "title": "Segmentkey"
+          },
+          "categoryId": {
+            "type": "string",
+            "title": "Categoryid"
+          },
+          "candidateCount": {
+            "type": "integer",
+            "title": "Candidatecount"
+          },
+          "eligibleCount": {
+            "type": "integer",
+            "title": "Eligiblecount"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          },
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutPoolAssetOut"
+            },
+            "type": "array",
+            "title": "Assets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segmentKey",
+          "categoryId",
+          "candidateCount",
+          "eligibleCount"
+        ],
+        "title": "MixcutPoolPreviewOut"
       },
       "MixcutProductIn": {
         "properties": {
@@ -19968,6 +20182,16 @@
             "type": "integer",
             "title": "Candidatecount"
           },
+          "includeCount": {
+            "type": "integer",
+            "title": "Includecount",
+            "default": 0
+          },
+          "excludeCount": {
+            "type": "integer",
+            "title": "Excludecount",
+            "default": 0
+          },
           "maxCuts": {
             "type": "integer",
             "title": "Maxcuts"
@@ -19986,7 +20210,7 @@
           "maxCuts"
         ],
         "title": "MixcutSegmentEstimateOut",
-        "description": "单段估算：候选数、按本段单独能出几条、缺口。"
+        "description": "单段估算：候选数、补充/取消数、按本段单独能出几条、缺口。"
       },
       "MixcutShortageOut": {
         "properties": {

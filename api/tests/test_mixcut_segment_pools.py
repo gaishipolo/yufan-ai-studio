@@ -108,13 +108,38 @@ def _segment(
     category_id: str = "cat_front",
     tag_ids: list[str] | None = None,
     folder_ids: list[str] | None = None,
+    include: list[str] | None = None,
+    exclude: list[str] | None = None,
 ) -> dict:
     return {
         "key": key,
         "categoryId": category_id,
         "tagIds": tag_ids or [],
         "folderIds": folder_ids or [],
+        "includeAssetIds": include or [],
+        "excludeAssetIds": exclude or [],
     }
+
+
+def _order_body(
+    product_id: str,
+    segments: list[dict],
+    *,
+    cut_count: int = 1,
+    limits: dict | None = None,
+    reuse_order_id: str | None = None,
+) -> dict:
+    body: dict = {
+        "productId": product_id,
+        "config": {
+            "segments": segments,
+            "limits": limits or {"assetMaxUsesPerOrder": 1},
+        },
+        "cutCount": cut_count,
+    }
+    if reuse_order_id:
+        body["reuseOrderId"] = reuse_order_id
+    return body
 
 
 def _estimate(
@@ -128,14 +153,9 @@ def _estimate(
 ) -> dict:
     response = client.post(
         f"{API}/mixcut/orders/estimate",
-        json={
-            "productId": product_id,
-            "config": {
-                "segments": segments,
-                "limits": limits or {"assetMaxUsesPerOrder": 1},
-            },
-            "cutCount": cut_count,
-        },
+        json=_order_body(
+            product_id, segments, cut_count=cut_count, limits=limits
+        ),
         headers=headers,
     )
     assert response.status_code == 200, response.text
@@ -150,17 +170,17 @@ def _create(
     *,
     cut_count: int = 1,
     limits: dict | None = None,
+    reuse_order_id: str | None = None,
 ) -> dict:
     response = client.post(
         f"{API}/mixcut/orders",
-        json={
-            "productId": product_id,
-            "config": {
-                "segments": segments,
-                "limits": limits or {"assetMaxUsesPerOrder": 1},
-            },
-            "cutCount": cut_count,
-        },
+        json=_order_body(
+            product_id,
+            segments,
+            cut_count=cut_count,
+            limits=limits,
+            reuse_order_id=reuse_order_id,
+        ),
         headers=headers,
     )
     assert response.status_code == 201, response.text
@@ -533,26 +553,182 @@ def test_folders_must_belong_to_the_order_product(client: TestClient) -> None:
     assert response.json()["details"]["productId"] == product
 
 
-def test_manual_exceptions_are_reserved_but_not_implemented(client: TestClient) -> None:
-    """手选补充/取消属于 05：字段先留着，非空必须明确拒绝而不是静默忽略。"""
+def test_manual_include_crosses_soft_boundaries_but_not_hard_ones(
+    client: TestClient,
+) -> None:
+    """补充可以越过文件夹/标签，但越不过产品与类别；补充数要如实回传。"""
     headers = admin_headers(client)
-    product = _product(client, headers, "手选")
-    ids = _upload(client, headers, 1, "manual")
+    product = _product(client, headers, "补充")
+    other_product = _product(client, headers, "补充别家")
+    root = _folder(client, headers, product, "根")
+    tag = _tag(client, headers, "补充标签")
+
+    in_scope = _upload(client, headers, 1, "scope")[0]
+    outside = _upload(client, headers, 1, "outside")[0]
+    wrong_category = _upload(client, headers, 1, "wrong-cat")[0]
+    foreign = _upload(client, headers, 1, "foreign")[0]
+    _add(client, headers, [in_scope], product_id=product, folder_id=root, tag_ids=[tag])
+    _add(client, headers, [outside], product_id=product)  # 同产品同类别，但没目录/标签
+    _add(client, headers, [wrong_category], product_id=product, category_id="cat_back")
+    _add(client, headers, [foreign], product_id=other_product)
+
+    scoped = _segment(folder_ids=[root], tag_ids=[tag])
+    assert _estimate(client, headers, product, [scoped])["segments"][0][
+        "candidateCount"
+    ] == 1, "基线：只算范围内的那条"
+
+    included = _segment(folder_ids=[root], tag_ids=[tag], include=[outside])
+    estimate = _estimate(client, headers, product, [included])["segments"][0]
+    assert estimate["candidateCount"] == 2, "补充可以越过文件夹/标签"
+    assert estimate["includeCount"] == 1
+    assert estimate["excludeCount"] == 0
+
+    for asset_id in (wrong_category, foreign):
+        response = client.post(
+            f"{API}/mixcut/orders/estimate",
+            json=_order_body(
+                product,
+                [_segment(folder_ids=[root], tag_ids=[tag], include=[asset_id])],
+            ),
+            headers=headers,
+        )
+        assert response.status_code == 400, response.text
+        details = response.json()["details"]
+        assert details["assetIds"] == [asset_id], "越界的补充要点名是哪条"
+        assert details["segment"] == "s1"
+        assert "引用" in details["reason"]
+
+    order = _create(
+        client,
+        headers,
+        product,
+        [_segment(folder_ids=[root], tag_ids=[tag], include=[outside])],
+    )
+    assert order["segmentCounts"] == [{"segmentKey": "s1", "libraryAssetCount": 2}]
+    assert order["config"]["segments"][0]["includeAssetIds"] == [outside], "补充要落在工单配置里"
+    picked = {pick["assetId"] for cut in order["cuts"] for pick in cut["picks"]}
+    assert picked <= {in_scope, outside}, "补充进池，但硬边界外的素材仍然进不来"
+
+
+def test_manual_exclude_wins_over_include_and_counts_are_reported(
+    client: TestClient,
+) -> None:
+    """取消按原片生效（同一原片的多条引用一起消失），并在候选数与快照里体现。"""
+    headers = admin_headers(client)
+    product = _product(client, headers, "取消")
+    root = _folder(client, headers, product, "根")
+    child = _folder(client, headers, product, "子", parent_id=root)
+    shared, kept, outside = _upload(client, headers, 3, "exclude")
+    _add(client, headers, [shared], product_id=product, folder_id=root)
+    _add(client, headers, [shared], product_id=product, folder_id=child)
+    _add(client, headers, [kept], product_id=product, folder_id=root)
+    _add(client, headers, [outside], product_id=product)  # 范围外：只能靠补充进来
+
+    estimate = _estimate(
+        client,
+        headers,
+        product,
+        [_segment(folder_ids=[root], exclude=[shared], include=[outside])],
+    )["segments"][0]
+    assert estimate["candidateCount"] == 2, "取消 1 条（同一原片两条引用一起走）、补充 1 条"
+    assert estimate["excludeCount"] == 1
+    assert estimate["includeCount"] == 1
+
+    order = _create(
+        client,
+        headers,
+        product,
+        [_segment(folder_ids=[root], exclude=[shared], include=[outside])],
+    )
+    assert order["segmentCounts"] == [{"segmentKey": "s1", "libraryAssetCount": 2}]
+    picked = {pick["assetId"] for cut in order["cuts"] for pick in cut["picks"]}
+    assert picked <= {kept, outside}
+    assert order["config"]["segments"][0]["excludeAssetIds"] == [shared]
+
+    # 草稿改范围重新冻结，取消仍然生效
+    patched = client.patch(
+        f"{API}/mixcut/orders/{order['id']}", json={"cutCount": 1}, headers=headers
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["data"]["segmentCounts"] == [
+        {"segmentKey": "s1", "libraryAssetCount": 2}
+    ]
+
+
+def test_manual_conflict_is_rejected(client: TestClient) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers, "冲突")
+    asset = _upload(client, headers, 1, "conflict")[0]
+    _add(client, headers, [asset], product_id=product)
+    segment = _segment(include=[asset], exclude=[asset])
+
+    estimate = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json=_order_body(product, [segment]),
+        headers=headers,
+    )
+    assert estimate.status_code == 400, estimate.text
+    assert estimate.json()["details"] == {"segment": "s1", "assetIds": [asset]}
+
+    created = client.post(
+        f"{API}/mixcut/orders",
+        json=_order_body(product, [segment]),
+        headers=headers,
+    )
+    assert created.status_code == 400, "同时补充和取消时不能悄悄按取消处理"
+
+
+def test_manual_limits_come_from_ops_config(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers, "手选上限")
+    ids = _upload(client, headers, 2, "manual-limit")
     _add(client, headers, ids, product_id=product)
+
+    monkeypatch.setenv(sc.MANUAL_KEY, "1")
+    for kind, field in (("include", "include"), ("exclude", "exclude")):
+        response = client.post(
+            f"{API}/mixcut/orders/estimate",
+            json=_order_body(product, [_segment(**{field: ids})]),
+            headers=headers,
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["details"] == {
+            "segment": "s1",
+            "kind": kind,
+            "count": 2,
+            "maxManual": 1,
+        }, f"{kind} 的上限只从运维配置读，报错里要说清是哪一侧"
+
+    monkeypatch.setenv(sc.MANUAL_KEY, "2")
+    estimate = _estimate(client, headers, product, [_segment(include=ids)])
+    assert estimate["segments"][0]["includeCount"] == 2
+
+
+def test_manual_include_requires_a_reference_in_the_hard_boundary(
+    client: TestClient,
+) -> None:
+    """补充的原片在该段硬边界内没有引用：拒绝并说明（不能静默丢掉）。"""
+    headers = admin_headers(client)
+    product = _product(client, headers, "无引用补充")
+    asset = _upload(client, headers, 1, "gone")[0]
+    _add(client, headers, [asset], product_id=product)
+    references = _order_reference_ids(client, headers, product)
+    assert len(references) == 1
+    removed = client.delete(f"{API}/mixcut/assets/{references[0]}", headers=headers)
+    assert removed.status_code == 200, removed.text
 
     response = client.post(
         f"{API}/mixcut/orders/estimate",
-        json={
-            "productId": product,
-            "config": {
-                "segments": [{**_segment(), "includeAssetIds": ids}],
-            },
-            "cutCount": 1,
-        },
+        json=_order_body(product, [_segment(include=[asset])]),
         headers=headers,
     )
     assert response.status_code == 400, response.text
-    assert "暂未支持" in response.json()["details"]["reason"]
+    details = response.json()["details"]
+    assert details["assetIds"] == [asset]
+    assert details["segment"] == "s1"
+    assert "引用" in details["reason"]
 
 
 # --------------------------------------------------------------------------- #
@@ -603,28 +779,186 @@ def test_product_with_orders_cannot_be_hard_deleted(client: TestClient) -> None:
     assert removed.status_code == 200, removed.text
 
 
-def test_archived_product_still_estimates_and_creates_orders(client: TestClient) -> None:
-    """归档产品能否**新建**工单留给 05 决策：本票只钉住当前行为（放行）。
+def test_archived_product_needs_a_reuse_source_to_create(client: TestClient) -> None:
+    """归档口径（04 留给 05 的裁决）：新建必须未归档，复用（同款再下单）允许归档。
 
-    评审裁决：02 的归档语义是「从选择器隐藏 + 不可硬删」，不是段池硬边界；
-    现在拦会把「同款再下单」对已归档的历史产品判死。05 的入参契约要显式区分
-    「新建拒绝归档 / 复用允许归档」，届时改这条 pin。
+    `estimate` 仍然放行归档产品：换产品复用要先看到候选数才能决定要不要改范围。
     """
     headers = admin_headers(client)
     product = _product(client, headers, "归档下单")
     _add(client, headers, _upload(client, headers, 1, "archived"), product_id=product)
+    # 先有一张历史工单（它引用了这个产品），再归档
+    history = _create(client, headers, product, [_segment()])
     archived = client.patch(
         f"{API}/mixcut/products/{product}", json={"archived": True}, headers=headers
     )
     assert archived.status_code == 200, archived.text
     assert archived.json()["data"]["archived"] is True
 
-    # 归档后 UI 用 includeArchived=false 隐藏，但 API 仍可估算与建单（留给 05）
     assert _estimate(client, headers, product, [_segment()])["segments"][0][
         "candidateCount"
-    ] == 1
+    ] == 1, "复用预填还要能估算"
+
+    blocked = client.post(
+        f"{API}/mixcut/orders",
+        json=_order_body(product, [_segment()]),
+        headers=headers,
+    )
+    assert blocked.status_code == 400, blocked.text
+    assert blocked.json()["details"] == {"productId": product}
+
+    # 复用来源必须是同一个产品：换产品等于换候选池，只能走「同款再下单」重新预填
+    other = _product(client, headers, "归档用别家")
+    mismatched = client.post(
+        f"{API}/mixcut/orders",
+        json=_order_body(other, [_segment()], reuse_order_id=history["id"]),
+        headers=headers,
+    )
+    assert mismatched.status_code == 400, mismatched.text
+    assert mismatched.json()["details"] == {
+        "reuseOrderId": history["id"],
+        "productId": other,
+        "sourceProductId": product,
+    }
+
+    recreated = _create(
+        client, headers, product, [_segment()], reuse_order_id=history["id"]
+    )
+    assert recreated["productId"] == product
+
+    # 「同款再下单」预填仍可读取归档产品的工单（工单要先结束）
+    cancelled = client.post(
+        f"{API}/mixcut/orders/{history['id']}/cancel", headers=headers
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    reuse = client.get(f"{API}/mixcut/orders/{history['id']}/reuse", headers=headers)
+    assert reuse.status_code == 200, reuse.text
+    assert reuse.json()["data"]["productId"] == product
+
+
+def test_reuse_prefills_product_folders_and_manual_exceptions(
+    client: TestClient,
+) -> None:
+    """同款再下单预填：产品、目录、补充/取消都沿用；换产品后的清场由前端负责。"""
+    headers = admin_headers(client)
+    product = _product(client, headers, "复用预填")
+    root = _folder(client, headers, product, "根")
+    tag = _tag(client, headers, "复用标签")
+    kept, dropped, outside = _upload(client, headers, 3, "reuse-fill")
+    _add(client, headers, [kept], product_id=product, folder_id=root, tag_ids=[tag])
+    _add(client, headers, [dropped], product_id=product, folder_id=root, tag_ids=[tag])
+    _add(client, headers, [outside], product_id=product)
+
+    segments = [
+        _segment(
+            folder_ids=[root],
+            tag_ids=[tag],
+            include=[outside],
+            exclude=[dropped],
+        )
+    ]
+    order = _create(client, headers, product, segments)
+    cancelled = client.post(
+        f"{API}/mixcut/orders/{order['id']}/cancel", headers=headers
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+    reuse = client.get(f"{API}/mixcut/orders/{order['id']}/reuse", headers=headers)
+    assert reuse.status_code == 200, reuse.text
+    data = reuse.json()["data"]
+    assert data["productId"] == product, "默认沿用原产品"
+    segment = data["config"]["segments"][0]
+    assert segment["folderIds"] == [root]
+    assert segment["includeAssetIds"] == [outside], "补充也要预填，账才能对上"
+    assert segment["excludeAssetIds"] == [dropped]
+    assert segment["categoryId"] == "cat_front"
+    assert segment["tagIds"] == [tag], "类别与标签是配方的一部分，换产品也要保留"
+
+
+def test_pool_preview_marks_scope_pool_and_eligible(client: TestClient) -> None:
+    """补充/取消选择器的数据源：范围标记、最终池、可补充范围都来自同一次解析。"""
+    headers = admin_headers(client)
+    product = _product(client, headers, "选择器")
+    root = _folder(client, headers, product, "根目录")
+    child = _folder(client, headers, product, "子目录", parent_id=root)
+    tag = _tag(client, headers, "选择器标签")
+    in_root, in_child, outside = _upload(client, headers, 3, "picker")
+    _add(client, headers, [in_root], product_id=product, folder_id=root, tag_ids=[tag])
+    _add(client, headers, [in_child], product_id=product, folder_id=child, tag_ids=[tag])
+    _add(client, headers, [outside], product_id=product)
+
+    response = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={
+            "productId": product,
+            "segment": _segment(
+                folder_ids=[root], tag_ids=[tag], include=[outside], exclude=[in_child]
+            ),
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["segmentKey"] == "s1"
+    assert data["candidateCount"] == 2, "范围 1 条 + 补充 1 条 - 取消 1 条"
+    assert data["eligibleCount"] == 3, "硬边界内一共 3 条，都能出现在选择器里"
+    assert data["truncated"] is False
+
+    by_id = {item["libraryAssetId"]: item for item in data["assets"]}
+    assert by_id[in_root]["inScope"] is True
+    assert by_id[in_root]["inPool"] is True
+    assert by_id[in_root]["folderName"] == "根目录"
+    assert by_id[in_root]["tagIds"] == [tag], "标签是代表引用的属性，选择器要能显示"
+    assert by_id[in_child]["inScope"] is True
+    assert by_id[in_child]["inPool"] is False, "取消优先：它在候选池外"
+    assert by_id[outside]["inScope"] is False
+    assert by_id[outside]["inPool"] is True
+    assert by_id[outside]["folderName"] == ""
+
+    limited = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={"productId": product, "segment": _segment(), "limit": 1},
+        headers=headers,
+    )
+    assert limited.status_code == 200, limited.text
+    assert limited.json()["data"]["truncated"] is True
+    assert len(limited.json()["data"]["assets"]) == 1
+    assert limited.json()["data"]["candidateCount"] == 3, "截断只影响明细，不影响总数"
+
+
+def test_review_and_detail_keep_picks_after_references_are_deleted(
+    client: TestClient,
+) -> None:
+    """历史工单靠快照：引用删光后，审片/详情仍能看到原片名称与类别。"""
+    headers = admin_headers(client)
+    product = _product(client, headers, "快照审片")
+    uploaded = upload_image(
+        client,
+        API,
+        headers,
+        name=f"snapshot-{_suffix()}.png",
+        color=f"#{uuid.uuid4().hex[:6]}",
+    )
+    _add(client, headers, [uploaded["id"]], product_id=product)
     order = _create(client, headers, product, [_segment()])
-    assert order["productId"] == product
+
+    for reference_id in _order_reference_ids(client, headers, product):
+        assert (
+            client.delete(f"{API}/mixcut/assets/{reference_id}", headers=headers).status_code
+            == 200
+        )
+
+    detail = client.get(f"{API}/mixcut/orders/{order['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    pick = detail.json()["data"]["cuts"][0]["picks"][0]
+    assert pick["name"] == uploaded["name"]
+    assert pick["categoryId"] == "cat_front"
+
+    review = client.get(f"{API}/mixcut/orders/{order['id']}/review", headers=headers)
+    assert review.status_code == 200, review.text
+    review_pick = review.json()["data"]["order"]["cuts"][0]["picks"][0]
+    assert review_pick["name"] == uploaded["name"]
+    assert review_pick["categoryId"] == "cat_front"
 
 
 # --------------------------------------------------------------------------- #

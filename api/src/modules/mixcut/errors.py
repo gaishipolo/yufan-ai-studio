@@ -116,6 +116,50 @@ class MixcutOrderForbidden(AppError):
     http_status = 403
 
 
+class MixcutManualConflict(AppError):
+    """同一个原片既补充又取消：不替用户猜哪边优先，直接报冲突。
+
+    用 400 而不是 409：409 号段（`409*1`/`409*2`）已被同 slot 的 export 占用，
+    而这里本来就是「请求里的两组原片自相矛盾」，属于请求内容不合法。
+    """
+
+    code = errors.code(400, 1)
+    message = "同一素材不能同时补充和取消，请去掉其中一个"
+    http_status = 400
+
+
+class MixcutManualLimitExceeded(AppError):
+    """每段手动补充 / 取消各自的原片条数超过运维配置的上限。"""
+
+    code = errors.code(422, 4)
+    message = "手动补充或取消的素材条数超过上限，请减少后再试"
+    http_status = 422
+
+
+class MixcutManualOutOfScope(AppError):
+    """补充的素材必须落在当前产品 + 当前类别的硬边界内，且仍然可用。"""
+
+    code = errors.code(400, 2)
+    message = "补充的素材必须属于当前产品与类别，并且仍然可用"
+    http_status = 400
+
+
+class MixcutProductArchived(AppError):
+    """归档产品不能再被直接选来新建工单，只能从历史工单复用。"""
+
+    code = errors.code(400, 3)
+    message = "产品已归档，请从历史工单用「同款再下单」复用"
+    http_status = 400
+
+
+class MixcutReuseMismatch(AppError):
+    """复用的源工单与请求里的产品不一致：换产品要用新的范围，不能沿用旧单。"""
+
+    code = errors.code(400, 4)
+    message = "复用来源与所选产品不一致，请改用「同款再下单」重新预填"
+    http_status = 400
+
+
 class MixcutScopeTooLarge(AppError):
     """单段候选池超过运维配置的上限：范围太大，收窄后再试。"""
 

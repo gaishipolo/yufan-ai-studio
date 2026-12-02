@@ -41,10 +41,12 @@ from modules.mixcut.errors import (
     MixcutOrderForbidden,
     MixcutOrderNotFound,
     MixcutOrderState,
+    MixcutProductArchived,
     MixcutProductNotFound,
     MixcutRenderBusy,
     MixcutRenderNotFound,
     MixcutRenderNotReady,
+    MixcutReuseMismatch,
     MixcutReviewerInvalid,
     MixcutReviewInvalid,
 )
@@ -59,6 +61,7 @@ from modules.mixcut.frameworks import (
 from modules.mixcut.models import (
     MixcutCut,
     MixcutCutAsset,
+    MixcutFolder,
     MixcutFramework,
     MixcutOrder,
     MixcutProduct,
@@ -69,6 +72,7 @@ from modules.mixcut.models import (
 from modules.mixcut.pools import (
     PoolAsset,
     SegmentPool,
+    resolve_pool_preview,
     resolve_pools,
     validate_segment_ranges,
 )
@@ -79,6 +83,8 @@ from modules.mixcut.schema import (
     MixcutOrderReuseOut,
     MixcutOrderReviewOut,
     MixcutPickOut,
+    MixcutPoolAssetOut,
+    MixcutPoolPreviewOut,
     MixcutRenderOut,
     MixcutReviewBatchOut,
     MixcutReviewerOut,
@@ -134,6 +140,8 @@ class MixcutOrderService:
                 segment_key=segment.key,
                 category_id=segment.category_id,
                 candidate_count=pools[segment.key].count,
+                include_count=len(segment.include_asset_ids),
+                exclude_count=len(segment.exclude_asset_ids),
                 max_cuts=pools[segment.key].count * cap,
                 shortage=max(0, cut_count - pools[segment.key].count * cap),
             )
@@ -156,6 +164,67 @@ class MixcutOrderService:
             ),
         )
 
+    async def pool_preview(
+        self,
+        *,
+        product_id: str,
+        segment: MixcutOrderSegment,
+        limit: int,
+    ) -> MixcutPoolPreviewOut:
+        """补充/取消选择器的数据源：硬边界内的原片 + 是否在范围内/候选池里。
+
+        与建单共用 `resolve_pool_preview`：选择器里看到的「在范围内」「可补充」
+        就是真正下单时的判定，不会出现「界面说能补、接口报越界」。
+        """
+        if await self.session.get(MixcutProduct, product_id) is None:
+            raise MixcutProductNotFound(details={"productId": product_id})
+        preview = await resolve_pool_preview(
+            self.session,
+            product_id=product_id,
+            segment=segment,
+            lookup=self.lookup,
+            limits=get_scope_limits(),
+        )
+        folder_names = await self._folder_names(
+            {asset.folder_id for asset in preview.candidates}
+        )
+        return MixcutPoolPreviewOut(
+            segment_key=preview.segment_key,
+            category_id=preview.category_id,
+            candidate_count=len(preview.pool),
+            eligible_count=len(preview.candidates),
+            truncated=len(preview.candidates) > limit,
+            assets=[
+                MixcutPoolAssetOut(
+                    library_asset_id=asset.library_asset_id,
+                    reference_id=asset.reference_id,
+                    name=asset.ref.name,
+                    duration_sec=(
+                        asset.ref.duration_ms / 1000 if asset.ref.duration_ms else None
+                    ),
+                    folder_id=asset.folder_id,
+                    folder_name=folder_names.get(asset.folder_id, ""),
+                    tag_ids=list(asset.tag_ids),
+                    in_scope=asset.library_asset_id in preview.in_scope,
+                    in_pool=asset.library_asset_id in preview.pool,
+                )
+                for asset in preview.candidates[:limit]
+            ],
+        )
+
+    async def _folder_names(self, folder_ids: set[str]) -> dict[str, str]:
+        wanted = {folder_id for folder_id in folder_ids if folder_id}
+        if not wanted:
+            return {}
+        rows = (
+            await self.session.execute(
+                select(MixcutFolder.id, MixcutFolder.name).where(
+                    MixcutFolder.id.in_(sorted(wanted))
+                )
+            )
+        ).all()
+        return {str(folder_id): str(name) for folder_id, name in rows}
+
     async def create(
         self,
         actor: CurrentUser,
@@ -168,7 +237,9 @@ class MixcutOrderService:
         preview_seed: str | None,
         reviewer_id: str | None,
         submit_now: bool = False,
+        reuse_order_id: str | None = None,
     ) -> MixcutOrderOut:
+        await self._require_creatable_product(actor, product_id, reuse_order_id)
         resolved = await self._resolve_config(actor, product_id, framework_id, config)
         if reviewer_id:
             await self._require_reviewer(reviewer_id)
@@ -617,7 +688,8 @@ class MixcutOrderService:
             reviewer_id = actor.id
 
         suffix = "-再来一单"
-        # 产品默认沿用原工单；换产品并清空文件夹/例外属于 ticket 05 的复用流程。
+        # 产品默认沿用原工单，配置连同文件夹与补充/取消一起预填；用户改成别的
+        # 产品时由前端清空这些工单级范围（类别与标签保留），见 ticket 05。
         return MixcutOrderReuseOut(
             title=f"{order.title[: 120 - len(suffix)]}{suffix}",
             reviewer_id=reviewer_id,
@@ -998,6 +1070,35 @@ class MixcutOrderService:
         rows = await directory.reviewers(self.session, "mixcut:review")
         if reviewer_id not in {row.id for row in rows}:
             raise MixcutReviewerInvalid()
+
+    async def _require_creatable_product(
+        self, actor: CurrentUser, product_id: str, reuse_order_id: str | None
+    ) -> None:
+        """新建 vs 复用的归档口径：新建必须未归档，复用（同款再下单）允许归档。
+
+        归档产品还留在历史工单和框架上，不能让「同款再下单」对它们判死；但也
+        不能让归档产品被直接选来新建。所以放行的条件写死在这三件事上：带了来源
+        工单、来源对当前用户可读、来源与请求是同一个产品。
+        """
+        product = await self.session.get(MixcutProduct, product_id)
+        if product is None:
+            raise MixcutProductNotFound(details={"productId": product_id})
+        if reuse_order_id:
+            source = await self.session.get(MixcutOrder, reuse_order_id)
+            if source is None:
+                raise MixcutOrderNotFound(details={"reuseOrderId": reuse_order_id})
+            self._require_access(source, actor)
+            if source.product_id != product_id:
+                raise MixcutReuseMismatch(
+                    details={
+                        "reuseOrderId": reuse_order_id,
+                        "productId": product_id,
+                        "sourceProductId": source.product_id,
+                    }
+                )
+            return
+        if product.archived:
+            raise MixcutProductArchived(details={"productId": product_id})
 
     async def _resolve_config(
         self,

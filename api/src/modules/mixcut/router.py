@@ -54,6 +54,8 @@ from modules.mixcut.schema import (
     MixcutOrderPatchIn,
     MixcutOrderReuseOut,
     MixcutOrderReviewOut,
+    MixcutPoolPreviewIn,
+    MixcutPoolPreviewOut,
     MixcutProductIn,
     MixcutProductOut,
     MixcutProductPatchIn,
@@ -92,6 +94,21 @@ async def estimate_order(
     )
 
 
+@router.post("/orders/pool-preview", summary="某段的候选池明细（补充/取消用）")
+async def pool_preview(
+    payload: MixcutPoolPreviewIn,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderCreateDep,
+) -> ApiResponse[MixcutPoolPreviewOut]:
+    return ApiResponse.ok(
+        await service.pool_preview(
+            product_id=payload.product_id,
+            segment=payload.segment,
+            limit=payload.limit,
+        )
+    )
+
+
 @router.post("/orders", status_code=status.HTTP_201_CREATED, summary="创建混剪工单")
 async def create_order(
     payload: MixcutOrderIn,
@@ -109,6 +126,7 @@ async def create_order(
             preview_seed=payload.preview_seed,
             reviewer_id=payload.reviewer_id,
             submit_now=payload.submit,
+            reuse_order_id=payload.reuse_order_id,
         )
     )
 

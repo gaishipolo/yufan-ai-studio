@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from core.schema import CamelModel, UtcDateTime
-from modules.mixcut.frameworks import MixcutOrderConfig
+from modules.mixcut.frameworks import MixcutOrderConfig, MixcutOrderSegment
 
 
 class MixcutCategoryOut(CamelModel):
@@ -223,12 +223,15 @@ class MixcutShortageOut(CamelModel):
 
 
 class MixcutSegmentEstimateOut(CamelModel):
-    """单段估算：候选数、按本段单独能出几条、缺口。"""
+    """单段估算：候选数、补充/取消数、按本段单独能出几条、缺口。"""
 
     segment_key: str
     category_id: str
-    #: 去重后的可用原片数（候选池大小）
+    #: 去重后的可用原片数（候选池大小，已去掉取消、加上补充）
     candidate_count: int
+    #: 手动补充 / 取消的原片条数（选了多少，不是生效了多少）
+    include_count: int = 0
+    exclude_count: int = 0
     #: 只按这一段算，最多能凑出几条整单（候选数 × 同一素材最多用几次）
     max_cuts: int
     #: = max(0, 条数 - 可出条数)
@@ -251,6 +254,43 @@ class MixcutEstimateOut(CamelModel):
     shortages: list[MixcutShortageOut] = Field(default_factory=list)
 
 
+class MixcutPoolPreviewIn(CamelModel):
+    """补充/取消选择器的数据源：一次只解析一段。"""
+
+    product_id: str = Field(min_length=1, max_length=32)
+    segment: MixcutOrderSegment
+    #: 最多返回多少条原片；池子更大时前端按 `candidateCount` 说明「只显示前 N 条」
+    limit: int = Field(default=200, ge=1, le=500)
+
+
+class MixcutPoolAssetOut(CamelModel):
+    """池子里的一个原片（按原片去重，带代表引用所在目录与标签）。"""
+
+    library_asset_id: str
+    reference_id: str
+    name: str
+    duration_sec: float | None = None
+    folder_id: str = ""
+    folder_name: str = ""
+    tag_ids: list[str] = Field(default_factory=list)
+    #: 是否落在当前文件夹/标签范围内：在范围内就不必再「补充」
+    in_scope: bool = False
+    #: 是否在最终候选池里（取消优先：取消了就不在）
+    in_pool: bool = False
+
+
+class MixcutPoolPreviewOut(CamelModel):
+    segment_key: str
+    category_id: str
+    #: 最终候选池的原片数
+    candidate_count: int
+    #: 硬边界内（当前产品 + 类别）的原片总数：「能补充的范围」有多大
+    eligible_count: int
+    #: 返回的条目是否被 `limit` 截断
+    truncated: bool = False
+    assets: list[MixcutPoolAssetOut] = Field(default_factory=list)
+
+
 class MixcutOrderIn(CamelModel):
     title: str | None = Field(default=None, max_length=120)
     #: 工单必选产品；框架本身不存产品，可以跨产品复用
@@ -261,6 +301,8 @@ class MixcutOrderIn(CamelModel):
     preview_seed: str | None = None
     reviewer_id: str | None = None
     submit: bool = False
+    #: 「同款再下单」的来源工单：归档产品只能靠它新建。只是请求字段，不落单
+    reuse_order_id: str | None = Field(default=None, max_length=32)
 
 
 class MixcutPickOut(CamelModel):
@@ -325,7 +367,7 @@ class MixcutOrderOut(CamelModel):
 class MixcutOrderReuseOut(CamelModel):
     title: str
     reviewer_id: str
-    #: 默认沿用原工单产品；换产品是 05 的复用流程
+    #: 默认沿用原工单产品；用户换产品后由前端清空文件夹与手选例外
     product_id: str
     config: MixcutOrderConfig
     cut_count: int

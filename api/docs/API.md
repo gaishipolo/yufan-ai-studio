@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **210** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **211** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -230,6 +230,10 @@ Authorization: Bearer <accessToken>
 | `40086` | 400 | library | `DownloadEmpty` | 选中的条目都不在可下载范围内 |
 | `40088` | 400 | library | `AssetNotEditable` | 回收站里的素材不能修改，请先恢复 |
 | `40089` | 400 | library | `LibraryTextInvalid` | 文本资产只支持 UTF-8 纯文本（.txt / .md），且不能为空 |
+| `40091` | 400 | mixcut | `MixcutManualConflict` | 同一素材不能同时补充和取消，请去掉其中一个 |
+| `40092` | 400 | mixcut | `MixcutManualOutOfScope` | 补充的素材必须属于当前产品与类别，并且仍然可用 |
+| `40093` | 400 | mixcut | `MixcutProductArchived` | 产品已归档，请从历史工单用「同款再下单」复用 |
+| `40094` | 400 | mixcut | `MixcutReuseMismatch` | 复用来源与所选产品不一致，请改用「同款再下单」重新预填 |
 | `40095` | 400 | mixcut | `MixcutAssetUnreadable` | 有素材已经不可读，请刷新素材库后重新选择 |
 | `40096` | 400 | mixcut | `MixcutInvalidFramework` | 框架配置不合法，请检查段、类别、标签和手动素材 |
 | `40098` | 400 | mixcut | `MixcutReviewInvalid` | 审片操作不合法：驳回必须填原因并选择重做或废弃 |
@@ -297,6 +301,7 @@ Authorization: Bearer <accessToken>
 | `42291` | 422 | mixcut | `MixcutLocationInvalid` | 产品与文件夹不匹配，请重新选择存放位置 |
 | `42292` | 422 | mixcut | `MixcutFolderDepthExceeded` | 文件夹层级超过运维配置的上限，请调整目录结构 |
 | `42293` | 422 | mixcut | `MixcutFolderMoveInvalid` | 不能把文件夹移到自己的子目录下 |
+| `42294` | 422 | mixcut | `MixcutManualLimitExceeded` | 手动补充或取消的素材条数超过上限，请减少后再试 |
 | `42900` | 429 | 框架 | `RateLimited` | 请求过于频繁，请稍后再试 |
 | `50100` | 501 | 框架 | `NotImplementedFeature` | 该功能尚未实现 |
 | `50200` | 502 | 框架 | `UpstreamError` | 上游服务异常 |
@@ -316,7 +321,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 45 | 见下方 `4.8` |
+| 混剪 | 46 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1646,7 +1651,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（45 个）
+### 4.8 混剪（46 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1677,6 +1682,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/orders` | 创建混剪工单 | 🔒 |
 | `GET` | `/api/v1/mixcut/orders` | 我的混剪工单 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/estimate` | 预估能出几条 | 🔒 |
+| `POST` | `/api/v1/mixcut/orders/pool-preview` | 某段的候选池明细（补充/取消用） | 🔒 |
 | `GET` | `/api/v1/mixcut/orders/{order_id}` | 混剪工单详情 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/orders/{order_id}` | 编辑草稿 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/cancel` | 取消工单 | 🔒 |
@@ -2248,6 +2254,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `previewSeed` | `string \| null` | 否 |  |
 | `reviewerId` | `string \| null` | 否 |  |
 | `submit` | `boolean` | 否 |  |
+| `reuseOrderId` | `string \| null` | 否 |  |
 
 **响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
 
@@ -2312,6 +2319,29 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `previewSeed` | `string` | 是 |  |
 | `segments` | `MixcutSegmentEstimateOut[]` | 否 |  |
 | `shortages` | `MixcutShortageOut[]` | 否 |  |
+
+#### `POST /api/v1/mixcut/orders/pool-preview`
+
+**某段的候选池明细（补充/取消用）**
+
+**请求体** `MixcutPoolPreviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 是 |  |
+| `segment` | `MixcutOrderSegment` | 是 |  |
+| `limit` | `number` | 否 |  |
+
+**响应** `ApiResponse<MixcutPoolPreviewOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentKey` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `candidateCount` | `number` | 是 |  |
+| `eligibleCount` | `number` | 是 |  |
+| `truncated` | `boolean` | 否 |  |
+| `assets` | `MixcutPoolAssetOut[]` | 否 |  |
 
 #### `GET /api/v1/mixcut/orders/{order_id}`
 
@@ -6822,6 +6852,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `previewSeed` | `string \| null` | 否 |  |
 | `reviewerId` | `string \| null` | 否 |  |
 | `submit` | `boolean` | 否 |  |
+| `reuseOrderId` | `string \| null` | 否 |  |
 
 ### `MixcutOrderOut`
 
@@ -6875,7 +6906,10 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 ### `MixcutOrderSegment`
 
-工单里的段：在配方上叠加本单的文件夹范围与（05 的）手选例外。
+工单里的段：在配方上叠加本单的文件夹范围与手选例外。
+
+例外按**素材库原片 id** 记，不按引用 id：同一原片可能有多条引用（不同目录），
+用户想取消的是「这条素材」，而不是某一条组织关系。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -6898,6 +6932,43 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `width` | `number \| null` | 否 |  |
 | `height` | `number \| null` | 否 |  |
 | `hasAudio` | `boolean` | 否 |  |
+
+### `MixcutPoolAssetOut`
+
+池子里的一个原片（按原片去重，带代表引用所在目录与标签）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetId` | `string` | 是 |  |
+| `referenceId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `folderId` | `string` | 否 |  |
+| `folderName` | `string` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `inScope` | `boolean` | 否 |  |
+| `inPool` | `boolean` | 否 |  |
+
+### `MixcutPoolPreviewIn`
+
+补充/取消选择器的数据源：一次只解析一段。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 是 |  |
+| `segment` | `MixcutOrderSegment` | 是 |  |
+| `limit` | `number` | 否 |  |
+
+### `MixcutPoolPreviewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentKey` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `candidateCount` | `number` | 是 |  |
+| `eligibleCount` | `number` | 是 |  |
+| `truncated` | `boolean` | 否 |  |
+| `assets` | `MixcutPoolAssetOut[]` | 否 |  |
 
 ### `MixcutProductIn`
 
@@ -7007,13 +7078,15 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 ### `MixcutSegmentEstimateOut`
 
-单段估算：候选数、按本段单独能出几条、缺口。
+单段估算：候选数、补充/取消数、按本段单独能出几条、缺口。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `segmentKey` | `string` | 是 |  |
 | `categoryId` | `string` | 是 |  |
 | `candidateCount` | `number` | 是 |  |
+| `includeCount` | `number` | 否 |  |
+| `excludeCount` | `number` | 否 |  |
 | `maxCuts` | `number` | 是 |  |
 | `shortage` | `number` | 否 |  |
 

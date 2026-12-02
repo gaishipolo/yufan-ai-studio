@@ -163,7 +163,7 @@ async def validate_framework_config(
     """v2 配方校验：段 key 唯一、类别存在、标签存在。
 
     产品/文件夹/手动素材都不在框架里 —— 它们在工单上（产品必选、文件夹属于本单
-    产品、手选例外留给 05），所以这里只认类别与标签这两张全站词表。
+    产品、补充/取消按原片落在硬边界内），所以这里只认类别与标签这两张全站词表。
     """
     try:
         validate_segment_keys(config.segments)
