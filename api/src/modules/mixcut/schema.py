@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from core.schema import CamelModel, UtcDateTime
-from modules.mixcut.frameworks import MixcutFrameworkConfig
+from modules.mixcut.frameworks import MixcutOrderConfig
 
 
 class MixcutCategoryOut(CamelModel):
@@ -158,30 +158,49 @@ class MixcutBulkOut(CamelModel):
 
 
 class MixcutShortageOut(CamelModel):
+    """某一段不够用：`available` 是去重后可用的原片数，缺口 = 条数 - 可出条数。"""
+
     segment_key: str
     available: int
+    missing: int = 0
+
+
+class MixcutSegmentEstimateOut(CamelModel):
+    """单段估算：候选数、按本段单独能出几条、缺口。"""
+
+    segment_key: str
+    category_id: str
+    #: 去重后的可用原片数（候选池大小）
+    candidate_count: int
+    #: 只按这一段算，最多能凑出几条整单（候选数 × 同一素材最多用几次）
+    max_cuts: int
+    #: = max(0, 条数 - 可出条数)
+    shortage: int = 0
 
 
 class MixcutEstimateIn(CamelModel):
+    #: 工单必选产品：段的硬边界从它开始，所以估算也要它
+    product_id: str = Field(min_length=1, max_length=32)
     framework_id: str | None = None
-    config: MixcutFrameworkConfig | None = None
+    config: MixcutOrderConfig | None = None
     cut_count: int = Field(default=1, ge=1, le=50)
-    scope_asset_ids: list[str] = Field(default_factory=list, max_length=500)
     preview_seed: str | None = None
 
 
 class MixcutEstimateOut(CamelModel):
     max_cuts: int
     preview_seed: str
+    segments: list[MixcutSegmentEstimateOut] = Field(default_factory=list)
     shortages: list[MixcutShortageOut] = Field(default_factory=list)
 
 
 class MixcutOrderIn(CamelModel):
     title: str | None = Field(default=None, max_length=120)
+    #: 工单必选产品；框架本身不存产品，可以跨产品复用
+    product_id: str = Field(min_length=1, max_length=32)
     framework_id: str | None = None
-    config: MixcutFrameworkConfig | None = None
+    config: MixcutOrderConfig | None = None
     cut_count: int = Field(default=1, ge=1, le=50)
-    scope_asset_ids: list[str] = Field(default_factory=list, max_length=500)
     preview_seed: str | None = None
     reviewer_id: str | None = None
     submit: bool = False
@@ -220,18 +239,26 @@ class MixcutCutOut(CamelModel):
     reviewed_at: UtcDateTime | None = None
 
 
+class MixcutSegmentCountOut(CamelModel):
+    """工单详情里的段池规模：只给数量，不回传大池。"""
+
+    segment_key: str
+    library_asset_count: int
+
+
 class MixcutOrderOut(CamelModel):
     id: str
     title: str
     owner_id: str
     reviewer_id: str
     framework_id: str
+    product_id: str
     status: str
     cut_count: int
     state_version: int = 0
     error: str = ""
-    config: MixcutFrameworkConfig
-    scope_asset_ids: list[str] = Field(default_factory=list)
+    config: MixcutOrderConfig
+    segment_counts: list[MixcutSegmentCountOut] = Field(default_factory=list)
     cuts: list[MixcutCutOut] = Field(default_factory=list)
     created_at: UtcDateTime
     submitted_at: UtcDateTime | None = None
@@ -241,9 +268,9 @@ class MixcutOrderOut(CamelModel):
 class MixcutOrderReuseOut(CamelModel):
     title: str
     reviewer_id: str
-    config: MixcutFrameworkConfig
-    scope_asset_ids: list[str] = Field(default_factory=list)
-    dropped_scope_asset_ids: list[str] = Field(default_factory=list)
+    #: 默认沿用原工单产品；换产品是 05 的复用流程
+    product_id: str
+    config: MixcutOrderConfig
     cut_count: int
 
 
@@ -289,7 +316,6 @@ class MixcutOrderReviewOut(CamelModel):
 
 class MixcutOrderPatchIn(CamelModel):
     title: str | None = Field(default=None, max_length=120)
-    config: MixcutFrameworkConfig | None = None
+    config: MixcutOrderConfig | None = None
     cut_count: int | None = Field(default=None, ge=1, le=50)
-    scope_asset_ids: list[str] | None = None
     reviewer_id: str | None = None

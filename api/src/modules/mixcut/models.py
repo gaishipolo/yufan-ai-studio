@@ -130,14 +130,16 @@ class MixcutOrder(Base, UUIDMixin, TimestampMixin):
     __table_args__ = (
         Index("ix_mixcut_orders_owner", "owner_id"),
         Index("ix_mixcut_orders_status", "status"),
+        Index("ix_mixcut_orders_product", "product_id"),
     )
 
     title: Mapped[str] = mapped_column(String(120), nullable=False)
     owner_id: Mapped[str] = mapped_column(String(32), nullable=False)
     reviewer_id: Mapped[str] = mapped_column(String(32), nullable=False)
     framework_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    #: 工单必选产品：段的硬边界从它开始（框架本身不存产品）
+    product_id: Mapped[str] = mapped_column(String(32), nullable=False)
     config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
-    scope: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     cut_count: Mapped[int] = mapped_column(Integer, nullable=False)
     seed: Mapped[str] = mapped_column(String(40), nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)
@@ -175,6 +177,32 @@ class MixcutCutAsset(Base, UUIDMixin):
     cut_id: Mapped[str] = mapped_column(String(32), nullable=False)
     segment_key: Mapped[str] = mapped_column(String(40), nullable=False)
     asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class MixcutSegmentPool(Base, UUIDMixin, TimestampMixin):
+    """段候选池快照：下单时按**素材库原片**去重后冻结，重做与审片可复现。
+
+    同一原片只留一行，`mixcut_asset_id` 是当时那条代表引用；之后目录移动或
+    引用被删都不影响这里 —— 历史工单仍靠 `library_asset_id` 找原片。
+    """
+
+    __tablename__ = "mixcut_segment_pools"
+    __table_args__ = (
+        UniqueConstraint(
+            "order_id",
+            "segment_key",
+            "library_asset_id",
+            name="uq_mixcut_segment_pools_order_segment_asset",
+        ),
+        Index("ix_mixcut_segment_pools_order", "order_id"),
+        Index("ix_mixcut_segment_pools_library", "library_asset_id"),
+    )
+
+    order_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    segment_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    library_asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 代表引用 id（可空语义用空串）：引用删除后快照仍靠原片 id 渲染
+    mixcut_asset_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
 
 
 class MixcutRender(Base, UUIDMixin, TimestampMixin):

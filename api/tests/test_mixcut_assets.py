@@ -35,9 +35,16 @@ def test_mixcut_assets_lifecycle(client: TestClient) -> None:
     # 请求里重复的原片 id 只建一条引用
     assert added.json()["data"] == {"added": 2, "skipped": 1}
 
+    # 只数「未归属产品」的引用：同一会话里别的用例会往 cat_front 里加产品内素材，
+    # 这里的 total 断言不能依赖文件执行顺序。
     listed = client.get(
         f"{API}/mixcut/assets",
-        params={"categoryId": "cat_front", "page": 1, "pageSize": 10},
+        params={
+            "categoryId": "cat_front",
+            "unassignedProduct": True,
+            "page": 1,
+            "pageSize": 10,
+        },
         headers=headers,
     )
     assert listed.status_code == 200, listed.text
@@ -60,7 +67,7 @@ def test_mixcut_assets_lifecycle(client: TestClient) -> None:
 
     remaining = client.get(
         f"{API}/mixcut/assets",
-        params={"categoryId": "cat_front"},
+        params={"categoryId": "cat_front", "unassignedProduct": True},
         headers=headers,
     ).json()["data"]
     assert [item["libraryAssetId"] for item in remaining["items"]] == [first["id"]]
@@ -170,14 +177,20 @@ def test_mixcut_projection_follows_the_original_not_the_reference(client: TestCl
 def test_mixcut_duplicate_reference_candidates_stay_per_category(client: TestClient) -> None:
     """同一原片在前段/后段各一条引用：两个类别的段候选都能拿到它，标签不互相污染。
 
-    候选按「原片 + 类别」折叠（而不是「任意一条引用的类别 + 全部标签」）：否则前段
-    引用与后段引用会互相吞并，出现「素材明明加了却选不到」或「前段候选带着后段标签」。
+    候选按「引用自己的类别 + 标签」过滤（而不是「该原片任意一条引用的类别 + 全部
+    标签」）：否则前段引用与后段引用会互相吞并，出现「素材明明加了却选不到」或
+    「前段候选带着后段标签」。
     """
     headers = admin_headers(client)
 
     import uuid
 
     suffix = uuid.uuid4().hex[:8]
+    product = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"候选产品-{suffix}", "sortOrder": 0},
+        headers=headers,
+    ).json()["data"]
     front_tag = client.post(
         f"{API}/mixcut/tags",
         json={"name": f"前段标签-{suffix}", "sortOrder": 50},
@@ -198,6 +211,7 @@ def test_mixcut_duplicate_reference_candidates_stay_per_category(client: TestCli
                 "libraryAssetIds": [asset["id"]],
                 "categoryId": category,
                 "tagIds": [tag],
+                "productId": product["id"],
             },
             headers=headers,
         )
@@ -207,18 +221,17 @@ def test_mixcut_duplicate_reference_candidates_stay_per_category(client: TestCli
         response = client.post(
             f"{API}/mixcut/orders/estimate",
             json={
+                "productId": product["id"],
                 "config": {
                     "segments": [
                         {
                             "key": "s1",
                             "categoryId": category_id,
-                            "mode": "auto",
                             "tagIds": tag_ids,
                         }
                     ]
                 },
                 "cutCount": 1,
-                "scopeAssetIds": [asset["id"]],
             },
             headers=headers,
         )
@@ -482,8 +495,8 @@ def test_mixcut_framework_crud_and_validation(client: TestClient) -> None:
     suffix = uuid.uuid4().hex[:8]
     config = {
         "segments": [
-            {"key": "s1", "categoryId": "cat_front", "mode": "auto", "tagIds": []},
-            {"key": "s2", "categoryId": "cat_back", "mode": "auto", "tagIds": []},
+            {"key": "s1", "categoryId": "cat_front", "tagIds": []},
+            {"key": "s2", "categoryId": "cat_back", "tagIds": []},
         ],
         "limits": {"assetMaxUsesPerOrder": 2},
     }
@@ -494,7 +507,10 @@ def test_mixcut_framework_crud_and_validation(client: TestClient) -> None:
     )
     assert created.status_code == 201, created.text
     framework = created.json()["data"]
+    assert framework["config"]["schemaVersion"] == 2
     assert [segment["key"] for segment in framework["config"]["segments"]] == ["s1", "s2"]
+    assert "mode" not in framework["config"]["segments"][0]
+    assert "assetIds" not in framework["config"]["segments"][0]
 
     listed = client.get(f"{API}/mixcut/frameworks", headers=headers).json()["data"]
     assert any(item["id"] == framework["id"] for item in listed)
@@ -504,7 +520,7 @@ def test_mixcut_framework_crud_and_validation(client: TestClient) -> None:
         json={
             "name": f"坏框架-{suffix}",
             "config": {
-                "segments": [{"key": "s1", "categoryId": "missing", "mode": "auto", "tagIds": []}]
+                "segments": [{"key": "s1", "categoryId": "missing", "tagIds": []}]
             },
         },
         headers=headers,
@@ -528,6 +544,11 @@ def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> N
 
     headers = admin_headers(client)
     suffix = uuid.uuid4().hex[:8]
+    product = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"下单产品-{suffix}", "sortOrder": 0},
+        headers=headers,
+    ).json()["data"]
     colors = [f"#{uuid.uuid4().hex[:6]}" for _ in range(4)]
     assets = [
         upload_image(client, API, headers, name=f"mixcut-order-{suffix}-{i}.png", color=colors[i])
@@ -536,25 +557,19 @@ def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> N
     ids = [asset["id"] for asset in assets]
     added = client.post(
         f"{API}/mixcut/assets",
-        json={"libraryAssetIds": ids, "categoryId": "cat_front"},
+        json={
+            "libraryAssetIds": ids,
+            "categoryId": "cat_front",
+            "productId": product["id"],
+        },
         headers=headers,
     )
     assert added.status_code == 201, added.text
 
     config = {
         "segments": [
-            {
-                "key": "s1",
-                "categoryId": "cat_front",
-                "mode": "manual",
-                "assetIds": ids[:2],
-            },
-            {
-                "key": "s2",
-                "categoryId": "cat_front",
-                "mode": "manual",
-                "assetIds": ids[2:],
-            },
+            {"key": "s1", "categoryId": "cat_front", "tagIds": []},
+            {"key": "s2", "categoryId": "cat_front", "tagIds": []},
         ],
         "limits": {"assetMaxUsesPerOrder": 1},
     }
@@ -566,30 +581,41 @@ def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> N
 
     estimate = client.post(
         f"{API}/mixcut/orders/estimate",
-        json={"frameworkId": framework["id"], "cutCount": 2, "scopeAssetIds": ids},
+        json={"productId": product["id"], "frameworkId": framework["id"], "cutCount": 2},
         headers=headers,
     )
     assert estimate.status_code == 200, estimate.text
     assert estimate.json()["data"]["maxCuts"] == 2
+    per_segment = estimate.json()["data"]["segments"]
+    assert [(item["segmentKey"], item["candidateCount"]) for item in per_segment] == [
+        ("s1", 4),
+        ("s2", 4),
+    ], "估算要按段回候选数（去重后的原片数）"
+    assert all(item["shortage"] == 0 for item in per_segment)
     seed = estimate.json()["data"]["previewSeed"]
 
     created = client.post(
         f"{API}/mixcut/orders",
         json={
             "title": f"测试工单-{suffix}",
+            "productId": product["id"],
             "frameworkId": framework["id"],
             "cutCount": 2,
-            "scopeAssetIds": ids,
             "previewSeed": seed,
         },
         headers=headers,
     )
     assert created.status_code == 201, created.text
     order = created.json()["data"]
+    assert order["productId"] == product["id"]
     assert len(order["cuts"]) == 2
     assert all(len(cut["picks"]) == 2 for cut in order["cuts"])
     used = [pick["assetId"] for cut in order["cuts"] for pick in cut["picks"]]
     assert len(used) == len(set(used)), "上限 1 时同一素材不能在批次里重复"
+    assert order["segmentCounts"] == [
+        {"segmentKey": "s1", "libraryAssetCount": 4},
+        {"segmentKey": "s2", "libraryAssetCount": 4},
+    ], "快照落库后详情只回每段候选数，不回大池"
 
     listed = client.get(f"{API}/mixcut/orders", headers=headers).json()["data"]["items"]
     assert any(item["id"] == order["id"] for item in listed)
@@ -621,7 +647,7 @@ def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> N
 
     tight = {
         "segments": [
-            {"key": f"s{i}", "categoryId": "cat_front", "mode": "manual", "assetIds": [ids[i]]}
+            {"key": f"s{i}", "categoryId": "cat_front", "tagIds": []}
             for i in range(3)
         ],
         "limits": {"assetMaxUsesPerOrder": 1},
@@ -633,11 +659,12 @@ def test_mixcut_framework_order_generation_and_shortage(client: TestClient) -> N
     ).json()["data"]
     shortage = client.post(
         f"{API}/mixcut/orders",
-        json={"frameworkId": tight_framework["id"], "cutCount": 2, "scopeAssetIds": ids[:3]},
+        json={"productId": product["id"], "frameworkId": tight_framework["id"], "cutCount": 2},
         headers=headers,
     )
     assert shortage.status_code == 409, shortage.text
     assert shortage.json()["details"]["maxCuts"] == 1
+    assert shortage.json()["details"]["shortages"][0]["missing"] == 1
 
 
 def test_mixcut_permissions_gate_actions(client: TestClient) -> None:
@@ -671,6 +698,11 @@ def test_mixcut_render_review_approve_lands_in_library(client: TestClient) -> No
 
     headers = admin_headers(client)
     suffix = uuid.uuid4().hex[:8]
+    product = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"链路产品-{suffix}", "sortOrder": 0},
+        headers=headers,
+    ).json()["data"]
     colors = [f"#{uuid.uuid4().hex[:6]}" for _ in range(2)]
     assets = [
         upload_image(client, API, headers, name=f"mixcut-flow-{suffix}-{i}.png", color=colors[i])
@@ -679,7 +711,11 @@ def test_mixcut_render_review_approve_lands_in_library(client: TestClient) -> No
     ids = [asset["id"] for asset in assets]
     client.post(
         f"{API}/mixcut/assets",
-        json={"libraryAssetIds": ids, "categoryId": "cat_front"},
+        json={
+            "libraryAssetIds": ids,
+            "categoryId": "cat_front",
+            "productId": product["id"],
+        },
         headers=headers,
     )
     framework = client.post(
@@ -688,18 +724,8 @@ def test_mixcut_render_review_approve_lands_in_library(client: TestClient) -> No
             "name": f"链路框架-{suffix}",
             "config": {
                 "segments": [
-                    {
-                        "key": "s1",
-                        "categoryId": "cat_front",
-                        "mode": "manual",
-                        "assetIds": [ids[0]],
-                    },
-                    {
-                        "key": "s2",
-                        "categoryId": "cat_front",
-                        "mode": "manual",
-                        "assetIds": [ids[1]],
-                    },
+                    {"key": "s1", "categoryId": "cat_front", "tagIds": []},
+                    {"key": "s2", "categoryId": "cat_front", "tagIds": []},
                 ],
                 "limits": {"assetMaxUsesPerOrder": 1},
             },
@@ -708,7 +734,7 @@ def test_mixcut_render_review_approve_lands_in_library(client: TestClient) -> No
     ).json()["data"]
     order = client.post(
         f"{API}/mixcut/orders",
-        json={"frameworkId": framework["id"], "cutCount": 1, "scopeAssetIds": ids},
+        json={"productId": product["id"], "frameworkId": framework["id"], "cutCount": 1},
         headers=headers,
     ).json()["data"]
     submitted = client.post(
@@ -789,12 +815,21 @@ def test_mixcut_active_order_blocks_library_purge_and_cancel_releases(client: Te
 
     headers = admin_headers(client)
     suffix = uuid.uuid4().hex[:8]
+    product = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"引用产品-{suffix}", "sortOrder": 0},
+        headers=headers,
+    ).json()["data"]
     asset = upload_image(
         client, API, headers, name=f"mixcut-ref-{suffix}.png", color=f"#{uuid.uuid4().hex[:6]}"
     )
     client.post(
         f"{API}/mixcut/assets",
-        json={"libraryAssetIds": [asset["id"]], "categoryId": "cat_front"},
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "categoryId": "cat_front",
+            "productId": product["id"],
+        },
         headers=headers,
     )
     framework = client.post(
@@ -802,14 +837,7 @@ def test_mixcut_active_order_blocks_library_purge_and_cancel_releases(client: Te
         json={
             "name": f"引用框架-{suffix}",
             "config": {
-                "segments": [
-                    {
-                        "key": "s1",
-                        "categoryId": "cat_front",
-                        "mode": "manual",
-                        "assetIds": [asset["id"]],
-                    }
-                ],
+                "segments": [{"key": "s1", "categoryId": "cat_front", "tagIds": []}],
                 "limits": {"assetMaxUsesPerOrder": 1},
             },
         },
@@ -817,7 +845,7 @@ def test_mixcut_active_order_blocks_library_purge_and_cancel_releases(client: Te
     ).json()["data"]
     order = client.post(
         f"{API}/mixcut/orders",
-        json={"frameworkId": framework["id"], "cutCount": 1, "scopeAssetIds": [asset["id"]]},
+        json={"productId": product["id"], "frameworkId": framework["id"], "cutCount": 1},
         headers=headers,
     ).json()["data"]
     client.post(f"{API}/mixcut/orders/{order['id']}/submit", headers=headers)
@@ -902,12 +930,21 @@ def test_mixcut_reject_discard_closes_order(client: TestClient) -> None:
 
     headers = admin_headers(client)
     suffix = uuid.uuid4().hex[:8]
+    product = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"驳回产品-{suffix}", "sortOrder": 0},
+        headers=headers,
+    ).json()["data"]
     asset = upload_image(
         client, API, headers, name=f"mixcut-reject-{suffix}.png", color=f"#{uuid.uuid4().hex[:6]}"
     )
     client.post(
         f"{API}/mixcut/assets",
-        json={"libraryAssetIds": [asset["id"]], "categoryId": "cat_front"},
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "categoryId": "cat_front",
+            "productId": product["id"],
+        },
         headers=headers,
     )
     framework = client.post(
@@ -915,14 +952,7 @@ def test_mixcut_reject_discard_closes_order(client: TestClient) -> None:
         json={
             "name": f"驳回框架-{suffix}",
             "config": {
-                "segments": [
-                    {
-                        "key": "s1",
-                        "categoryId": "cat_front",
-                        "mode": "manual",
-                        "assetIds": [asset["id"]],
-                    }
-                ],
+                "segments": [{"key": "s1", "categoryId": "cat_front", "tagIds": []}],
                 "limits": {"assetMaxUsesPerOrder": 1},
             },
         },
@@ -930,7 +960,7 @@ def test_mixcut_reject_discard_closes_order(client: TestClient) -> None:
     ).json()["data"]
     order = client.post(
         f"{API}/mixcut/orders",
-        json={"frameworkId": framework["id"], "cutCount": 1, "scopeAssetIds": [asset["id"]]},
+        json={"productId": product["id"], "frameworkId": framework["id"], "cutCount": 1},
         headers=headers,
     ).json()["data"]
     submitted = client.post(

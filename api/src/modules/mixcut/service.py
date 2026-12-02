@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import get_settings
 from core.context import CurrentUser
+from core.logging import get_logger
 from core.ports.library_lookup import (
     LibraryAssetRef,
     LibraryAssetState,
@@ -39,6 +40,8 @@ from modules.mixcut.errors import (
 from modules.mixcut.frameworks import (
     MixcutFrameworkConfig,
     MixcutFrameworkOut,
+    MixcutOrderConfig,
+    load_framework_config,
     validate_segment_keys,
 )
 from modules.mixcut.models import (
@@ -69,6 +72,8 @@ DEFAULT_CATEGORIES: tuple[tuple[str, str, int], ...] = (
     ("cat_mid", "中段", 2),
     ("cat_back", "后段", 3),
 )
+
+logger = get_logger(__name__)
 
 
 async def bootstrap() -> None:
@@ -149,8 +154,14 @@ async def refresh_asset_projections(
 
 
 async def validate_framework_config(
-    session: AsyncSession, lookup: LibraryLookup, config: MixcutFrameworkConfig
+    session: AsyncSession,
+    config: MixcutFrameworkConfig | MixcutOrderConfig,
 ) -> None:
+    """v2 配方校验：段 key 唯一、类别存在、标签存在。
+
+    产品/文件夹/手动素材都不在框架里 —— 它们在工单上（产品必选、文件夹属于本单
+    产品、手选例外留给 05），所以这里只认类别与标签这两张全站词表。
+    """
     try:
         validate_segment_keys(config.segments)
     except ValueError as exc:
@@ -158,24 +169,6 @@ async def validate_framework_config(
 
     categories = set(await session.scalars(select(MixcutCategory.id)))
     tags = set(await session.scalars(select(MixcutTag.id)))
-    manual_ids = {
-        asset_id
-        for segment in config.segments
-        if segment.mode == "manual"
-        for asset_id in segment.asset_ids
-    }
-    # 同一原片可能有多条引用：按原片折叠，任一条引用满足类别就算命中。
-    categories_by_library: dict[str, set[str]] = {}
-    if manual_ids:
-        for library_asset_id, category_id in (
-            await session.execute(
-                select(MixcutAsset.library_asset_id, MixcutAsset.category_id).where(
-                    MixcutAsset.library_asset_id.in_(manual_ids)
-                )
-            )
-        ).all():
-            categories_by_library.setdefault(str(library_asset_id), set()).add(str(category_id))
-    refs = await lookup.get_many(session, list(manual_ids))
     for segment in config.segments:
         if segment.category_id not in categories:
             raise MixcutInvalidFramework(
@@ -184,21 +177,6 @@ async def validate_framework_config(
         missing_tags = [tag_id for tag_id in segment.tag_ids if tag_id not in tags]
         if missing_tags:
             raise MixcutInvalidFramework(details={"segment": segment.key, "tagIds": missing_tags})
-        if segment.mode == "manual":
-            if not segment.asset_ids:
-                raise MixcutInvalidFramework(
-                    details={"segment": segment.key, "reason": "手动段至少选一条素材"}
-                )
-            for asset_id in segment.asset_ids:
-                ref = refs.get(asset_id)
-                if (
-                    segment.category_id not in categories_by_library.get(asset_id, set())
-                    or ref is None
-                    or ref.state == LibraryAssetState.TRASH
-                ):
-                    raise MixcutInvalidFramework(
-                        details={"segment": segment.key, "assetId": asset_id}
-                    )
 
 
 class MixcutAssetService:
@@ -1149,7 +1127,15 @@ class MixcutAssetService:
             str(framework_id): created_at
             for framework_id, created_at in usage_rows
         }
-        return [self._framework_out(row, last_used_at=usage.get(row.id)) for row in rows]
+        items: list[MixcutFrameworkOut] = []
+        for row in rows:
+            try:
+                items.append(self._framework_out(row, last_used_at=usage.get(row.id)))
+            except MixcutInvalidFramework:
+                # v1 旧行还没被 ticket 07 清场：列出来也点不开，直接跳过并留痕，
+                # 不让一条旧配置把整个框架列表变成 400。
+                logger.warning("跳过旧版本框架配置 framework=%s", row.id)
+        return items
 
     async def get_framework(self, framework_id: str, actor: CurrentUser) -> MixcutFrameworkOut:
         row = await self.session.get(MixcutFramework, framework_id)
@@ -1202,7 +1188,7 @@ class MixcutAssetService:
         await self.session.commit()
 
     async def _validate_framework_config(self, config: MixcutFrameworkConfig) -> None:
-        await validate_framework_config(self.session, self.lookup, config)
+        await validate_framework_config(self.session, config)
 
     def _require_framework_access(self, row: MixcutFramework, actor: CurrentUser) -> None:
         if row.owner_id != actor.id and not actor.has("mixcut:framework:manage:any"):
@@ -1211,11 +1197,15 @@ class MixcutAssetService:
     def _framework_out(
         self, row: MixcutFramework, *, last_used_at: datetime | None = None
     ) -> MixcutFrameworkOut:
+        try:
+            config = load_framework_config(row.config)
+        except ValueError as exc:
+            raise MixcutInvalidFramework(details={"reason": str(exc)}) from exc
         return MixcutFrameworkOut(
             id=row.id,
             name=row.name,
             owner_id=row.owner_id,
-            config=MixcutFrameworkConfig.model_validate(row.config),
+            config=config,
             created_at=row.created_at,
             updated_at=row.updated_at,
             last_used_at=last_used_at,

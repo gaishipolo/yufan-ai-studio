@@ -1,23 +1,40 @@
-"""混剪框架：段顺序 + 每段类别/标签/手动素材 + 批次上限。"""
+"""混剪框架：**产品无关**的配方 —— 段顺序 + 每段类别/标签 + 批次上限与设置。
+
+框架不存产品、文件夹和手选例外：产品在下单时选择（工单级），所以同一份配方
+可以拿到别的产品上复用。工单配置 = 框架配方快照 + 本单每段的运行范围
+（`folderIds`，以及留给 05 的补充/取消例外）。
+"""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Literal
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
 
 from pydantic import Field
 
 from core.schema import CamelModel, UtcDateTime
 
-SegmentMode = Literal["auto", "manual"]
+#: 框架与工单配置共用同一个版本号：v2 起只描述「段 + 类别 + 标签 + 上限 + 设置」。
+SCHEMA_VERSION: Literal[2] = 2
 
 
 class MixcutSegment(CamelModel):
+    """框架里的段：类别是硬边界，标签是软边界（空 = 不按标签过滤，多选 = 组内 OR）。"""
+
     key: str = Field(min_length=1, max_length=40)
     category_id: str
-    mode: SegmentMode = "auto"
     tag_ids: list[str] = Field(default_factory=list)
-    asset_ids: list[str] = Field(default_factory=list)
+
+
+class MixcutOrderSegment(MixcutSegment):
+    """工单里的段：在配方上叠加本单的文件夹范围与（05 的）手选例外。"""
+
+    #: 空 = 不按文件夹过滤；多选 = 所选目录子树的并集
+    folder_ids: list[str] = Field(default_factory=list)
+    #: 留给 05：手动补充的原片 id（当前只接受空列表）
+    include_asset_ids: list[str] = Field(default_factory=list)
+    #: 留给 05：手动取消的原片 id（当前只接受空列表）
+    exclude_asset_ids: list[str] = Field(default_factory=list)
 
 
 class MixcutFrameworkLimits(CamelModel):
@@ -25,8 +42,15 @@ class MixcutFrameworkLimits(CamelModel):
 
 
 class MixcutFrameworkConfig(CamelModel):
-    schema_version: int = 1
+    schema_version: Literal[2] = SCHEMA_VERSION
     segments: list[MixcutSegment] = Field(min_length=1, max_length=20)
+    limits: MixcutFrameworkLimits = Field(default_factory=MixcutFrameworkLimits)
+    settings: dict[str, object] = Field(default_factory=dict)
+
+
+class MixcutOrderConfig(CamelModel):
+    schema_version: Literal[2] = SCHEMA_VERSION
+    segments: list[MixcutOrderSegment] = Field(min_length=1, max_length=20)
     limits: MixcutFrameworkLimits = Field(default_factory=MixcutFrameworkLimits)
     settings: dict[str, object] = Field(default_factory=dict)
 
@@ -55,3 +79,63 @@ def validate_segment_keys(segments: Sequence[MixcutSegment]) -> None:
     keys = [segment.key for segment in segments]
     if len(set(keys)) != len(keys):
         raise ValueError("段的 key 不能重复")
+
+
+def _stored_version(raw: Mapping[str, Any]) -> Any:
+    return raw.get("schemaVersion", raw.get("schema_version"))
+
+
+def load_framework_config(raw: Mapping[str, Any]) -> MixcutFrameworkConfig:
+    """读库里存的框架配置；v1 旧行明确报「版本已停用」，不按 v2 猜。
+
+    旧行的清场归 ticket 07：在那之前留着它们的读路径只会让列表 500，
+    而这里把原因说清楚（框架页会显示这条 message）。
+    """
+    version = _stored_version(raw)
+    if version != SCHEMA_VERSION:
+        raise ValueError(
+            f"框架配置版本 {version!r} 已停用，请重新保存为 schemaVersion {SCHEMA_VERSION}"
+        )
+    return MixcutFrameworkConfig.model_validate(raw)
+
+
+def load_order_config(raw: Mapping[str, Any]) -> MixcutOrderConfig:
+    """读工单配置：与框架同样的版本口径（工单配置只多出运行范围）。"""
+    version = _stored_version(raw)
+    if version != SCHEMA_VERSION:
+        raise ValueError(
+            f"工单配置版本 {version!r} 已停用（旧 scope 语义已删除），请重新下单"
+        )
+    return MixcutOrderConfig.model_validate(raw)
+
+
+def as_order_config(config: MixcutFrameworkConfig) -> MixcutOrderConfig:
+    """框架配方 → 工单配置：只多出空的运行范围，不改类别/标签/上限。"""
+    return MixcutOrderConfig(
+        segments=[
+            MixcutOrderSegment(
+                key=segment.key,
+                category_id=segment.category_id,
+                tag_ids=list(segment.tag_ids),
+            )
+            for segment in config.segments
+        ],
+        limits=config.limits,
+        settings=dict(config.settings),
+    )
+
+
+def as_framework_config(config: MixcutOrderConfig) -> MixcutFrameworkConfig:
+    """工单配置 → 配方：丢掉工单级运行范围（保存为框架时用）。"""
+    return MixcutFrameworkConfig(
+        segments=[
+            MixcutSegment(
+                key=segment.key,
+                category_id=segment.category_id,
+                tag_ids=list(segment.tag_ids),
+            )
+            for segment in config.segments
+        ],
+        limits=config.limits,
+        settings=dict(config.settings),
+    )

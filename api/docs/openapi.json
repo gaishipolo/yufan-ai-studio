@@ -18416,6 +18416,12 @@
       },
       "MixcutEstimateIn": {
         "properties": {
+          "productId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Productid"
+          },
           "frameworkId": {
             "anyOf": [
               {
@@ -18430,7 +18436,7 @@
           "config": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MixcutFrameworkConfig"
+                "$ref": "#/components/schemas/MixcutOrderConfig"
               },
               {
                 "type": "null"
@@ -18443,14 +18449,6 @@
             "minimum": 1.0,
             "title": "Cutcount",
             "default": 1
-          },
-          "scopeAssetIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 500,
-            "title": "Scopeassetids"
           },
           "previewSeed": {
             "anyOf": [
@@ -18465,6 +18463,9 @@
           }
         },
         "type": "object",
+        "required": [
+          "productId"
+        ],
         "title": "MixcutEstimateIn"
       },
       "MixcutEstimateOut": {
@@ -18476,6 +18477,13 @@
           "previewSeed": {
             "type": "string",
             "title": "Previewseed"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutSegmentEstimateOut"
+            },
+            "type": "array",
+            "title": "Segments"
           },
           "shortages": {
             "items": {
@@ -18607,8 +18615,9 @@
         "properties": {
           "schemaVersion": {
             "type": "integer",
+            "const": 2,
             "title": "Schemaversion",
-            "default": 1
+            "default": 2
           },
           "segments": {
             "items": {
@@ -18746,6 +18755,38 @@
         "type": "object",
         "title": "MixcutFrameworkPatchIn"
       },
+      "MixcutOrderConfig": {
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "const": 2,
+            "title": "Schemaversion",
+            "default": 2
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutOrderSegment"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Segments"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/MixcutFrameworkLimits"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segments"
+        ],
+        "title": "MixcutOrderConfig"
+      },
       "MixcutOrderIn": {
         "properties": {
           "title": {
@@ -18759,6 +18800,12 @@
               }
             ],
             "title": "Title"
+          },
+          "productId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Productid"
           },
           "frameworkId": {
             "anyOf": [
@@ -18774,7 +18821,7 @@
           "config": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MixcutFrameworkConfig"
+                "$ref": "#/components/schemas/MixcutOrderConfig"
               },
               {
                 "type": "null"
@@ -18787,14 +18834,6 @@
             "minimum": 1.0,
             "title": "Cutcount",
             "default": 1
-          },
-          "scopeAssetIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 500,
-            "title": "Scopeassetids"
           },
           "previewSeed": {
             "anyOf": [
@@ -18825,6 +18864,9 @@
           }
         },
         "type": "object",
+        "required": [
+          "productId"
+        ],
         "title": "MixcutOrderIn"
       },
       "MixcutOrderOut": {
@@ -18849,6 +18891,10 @@
             "type": "string",
             "title": "Frameworkid"
           },
+          "productId": {
+            "type": "string",
+            "title": "Productid"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -18868,14 +18914,14 @@
             "default": ""
           },
           "config": {
-            "$ref": "#/components/schemas/MixcutFrameworkConfig"
+            "$ref": "#/components/schemas/MixcutOrderConfig"
           },
-          "scopeAssetIds": {
+          "segmentCounts": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/MixcutSegmentCountOut"
             },
             "type": "array",
-            "title": "Scopeassetids"
+            "title": "Segmentcounts"
           },
           "cuts": {
             "items": {
@@ -18921,6 +18967,7 @@
           "ownerId",
           "reviewerId",
           "frameworkId",
+          "productId",
           "status",
           "cutCount",
           "config",
@@ -18945,7 +18992,7 @@
           "config": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MixcutFrameworkConfig"
+                "$ref": "#/components/schemas/MixcutOrderConfig"
               },
               {
                 "type": "null"
@@ -18964,20 +19011,6 @@
               }
             ],
             "title": "Cutcount"
-          },
-          "scopeAssetIds": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scopeassetids"
           },
           "reviewerId": {
             "anyOf": [
@@ -19004,22 +19037,12 @@
             "type": "string",
             "title": "Reviewerid"
           },
+          "productId": {
+            "type": "string",
+            "title": "Productid"
+          },
           "config": {
-            "$ref": "#/components/schemas/MixcutFrameworkConfig"
-          },
-          "scopeAssetIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Scopeassetids"
-          },
-          "droppedScopeAssetIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Droppedscopeassetids"
+            "$ref": "#/components/schemas/MixcutOrderConfig"
           },
           "cutCount": {
             "type": "integer",
@@ -19030,6 +19053,7 @@
         "required": [
           "title",
           "reviewerId",
+          "productId",
           "config",
           "cutCount"
         ],
@@ -19068,6 +19092,55 @@
           "order"
         ],
         "title": "MixcutOrderReviewOut"
+      },
+      "MixcutOrderSegment": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Key"
+          },
+          "categoryId": {
+            "type": "string",
+            "title": "Categoryid"
+          },
+          "tagIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tagids"
+          },
+          "folderIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Folderids"
+          },
+          "includeAssetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Includeassetids"
+          },
+          "excludeAssetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excludeassetids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "categoryId"
+        ],
+        "title": "MixcutOrderSegment",
+        "description": "工单里的段：在配方上叠加本单的文件夹范围与（05 的）手选例外。"
       },
       "MixcutPickOut": {
         "properties": {
@@ -19460,28 +19533,12 @@
             "type": "string",
             "title": "Categoryid"
           },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "auto",
-              "manual"
-            ],
-            "title": "Mode",
-            "default": "auto"
-          },
           "tagIds": {
             "items": {
               "type": "string"
             },
             "type": "array",
             "title": "Tagids"
-          },
-          "assetIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Assetids"
           }
         },
         "type": "object",
@@ -19489,7 +19546,61 @@
           "key",
           "categoryId"
         ],
-        "title": "MixcutSegment"
+        "title": "MixcutSegment",
+        "description": "框架里的段：类别是硬边界，标签是软边界（空 = 不按标签过滤，多选 = 组内 OR）。"
+      },
+      "MixcutSegmentCountOut": {
+        "properties": {
+          "segmentKey": {
+            "type": "string",
+            "title": "Segmentkey"
+          },
+          "libraryAssetCount": {
+            "type": "integer",
+            "title": "Libraryassetcount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segmentKey",
+          "libraryAssetCount"
+        ],
+        "title": "MixcutSegmentCountOut",
+        "description": "工单详情里的段池规模：只给数量，不回传大池。"
+      },
+      "MixcutSegmentEstimateOut": {
+        "properties": {
+          "segmentKey": {
+            "type": "string",
+            "title": "Segmentkey"
+          },
+          "categoryId": {
+            "type": "string",
+            "title": "Categoryid"
+          },
+          "candidateCount": {
+            "type": "integer",
+            "title": "Candidatecount"
+          },
+          "maxCuts": {
+            "type": "integer",
+            "title": "Maxcuts"
+          },
+          "shortage": {
+            "type": "integer",
+            "title": "Shortage",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "segmentKey",
+          "categoryId",
+          "candidateCount",
+          "maxCuts"
+        ],
+        "title": "MixcutSegmentEstimateOut",
+        "description": "单段估算：候选数、按本段单独能出几条、缺口。"
       },
       "MixcutShortageOut": {
         "properties": {
@@ -19500,6 +19611,11 @@
           "available": {
             "type": "integer",
             "title": "Available"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing",
+            "default": 0
           }
         },
         "type": "object",
@@ -19507,7 +19623,8 @@
           "segmentKey",
           "available"
         ],
-        "title": "MixcutShortageOut"
+        "title": "MixcutShortageOut",
+        "description": "某一段不够用：`available` 是去重后可用的原片数，缺口 = 条数 - 可出条数。"
       },
       "MixcutTagOut": {
         "properties": {
