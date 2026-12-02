@@ -5,11 +5,15 @@ import type {
   MixcutAssetPatchIn,
   MixcutAssetsIn,
   MixcutBulkIn,
+  MixcutFolderIn,
+  MixcutFolderPatchIn,
   MixcutFrameworkIn,
   MixcutFrameworkPatchIn,
   MixcutEstimateIn,
   MixcutOrderIn,
   MixcutOrderPatchIn,
+  MixcutProductIn,
+  MixcutProductPatchIn,
   MixcutReviewIn,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyPatchIn,
@@ -120,6 +124,47 @@ export function useBulkMixcutAssets() {
       void client.invalidateQueries({ queryKey: mixcutKeys.all });
     },
   });
+}
+
+/** 产品/文件夹的增删改：由 `mixcut:taxonomy:manage` 守护，改完刷新整棵组织视图。 */
+export function useProductMutations() {
+  const client = useQueryClient();
+  const invalidate = () => void client.invalidateQueries({ queryKey: mixcutKeys.all });
+  return {
+    create: useMutation({
+      mutationFn: (body: MixcutProductIn) => mixcutApi.createProduct(body),
+      onSuccess: invalidate,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, body }: { id: string; body: MixcutProductPatchIn }) =>
+        mixcutApi.updateProduct(id, body),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => mixcutApi.deleteProduct(id),
+      onSuccess: invalidate,
+    }),
+  };
+}
+
+export function useFolderMutations() {
+  const client = useQueryClient();
+  const invalidate = () => void client.invalidateQueries({ queryKey: mixcutKeys.all });
+  return {
+    create: useMutation({
+      mutationFn: (body: MixcutFolderIn) => mixcutApi.createFolder(body),
+      onSuccess: invalidate,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, body }: { id: string; body: MixcutFolderPatchIn }) =>
+        mixcutApi.updateFolder(id, body),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => mixcutApi.deleteFolder(id),
+      onSuccess: invalidate,
+    }),
+  };
 }
 
 export function useCategoryMutations() {

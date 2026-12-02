@@ -2,14 +2,22 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MixcutAssetOut, MixcutProductOut } from '@/shared/api/schema';
+import type { MixcutAssetOut, MixcutFolderOut, MixcutProductOut } from '@/shared/api/schema';
 import MixcutAssetsPage from './AssetsPage';
 
-const { listMock, productsMock, foldersMock } = vi.hoisted(() => ({
-  listMock: vi.fn(),
-  productsMock: vi.fn(),
-  foldersMock: vi.fn(),
-}));
+const { listMock, productsMock, foldersMock, bulkMock, removeMock, mutationsStub } =
+  vi.hoisted(() => ({
+    listMock: vi.fn(),
+    productsMock: vi.fn(),
+    foldersMock: vi.fn(),
+    bulkMock: vi.fn(),
+    removeMock: vi.fn(),
+    mutationsStub: () => ({
+      create: { mutate: vi.fn(), isPending: false },
+      update: { mutate: vi.fn(), isPending: false },
+      remove: { mutate: vi.fn(), isPending: false },
+    }),
+  }));
 
 vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useMixcutTaxonomy: () => ({
@@ -26,8 +34,10 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useMixcutFolders: foldersMock,
   useMixcutAssets: listMock,
   useAddMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
-  useRemoveMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
-  useBulkMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+  useRemoveMixcutAsset: () => ({ mutate: removeMock, isPending: false }),
+  useBulkMixcutAssets: () => ({ mutate: bulkMock, isPending: false }),
+  useProductMutations: mutationsStub,
+  useFolderMutations: mutationsStub,
 }));
 
 vi.mock('@/shared/access/use-access', () => ({ useCan: () => true }));
@@ -54,6 +64,29 @@ const REFERENCE: MixcutAssetOut = {
   createdAt: '2026-12-01T00:00:00Z',
 };
 
+const PRODUCT: MixcutProductOut = {
+  id: 'prod_1',
+  name: '春装',
+  sortOrder: 1,
+  assetCount: 3,
+  folderCount: 2,
+};
+
+function folder(
+  id: string,
+  name: string,
+  parentId = '',
+  sortOrder = 0,
+  assetCount = 0,
+): MixcutFolderOut {
+  return { id, productId: 'prod_1', parentId, name, sortOrder, assetCount };
+}
+
+const FOLDERS: MixcutFolderOut[] = [
+  folder('f_root', '根目录', '', 1, 3),
+  folder('f_child', '子目录', 'f_root', 1, 2),
+];
+
 function queryOf(items: MixcutAssetOut[], total = items.length) {
   return {
     data: { items, total, page: 1, pageSize: 24 },
@@ -64,6 +97,10 @@ function queryOf(items: MixcutAssetOut[], total = items.length) {
 }
 
 function productsOf(items: MixcutProductOut[]) {
+  return { data: items, isLoading: false, error: null };
+}
+
+function foldersOf(items: MixcutFolderOut[]) {
   return { data: items, isLoading: false, error: null };
 }
 
@@ -88,27 +125,29 @@ describe('剪辑素材库 · 产品卡片墙', () => {
   beforeEach(() => {
     listMock.mockReset().mockReturnValue(queryOf([]));
     productsMock.mockReset().mockReturnValue(productsOf([]));
-    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    foldersMock.mockReset().mockReturnValue(foldersOf([]));
+    bulkMock.mockReset();
   });
 
-  it('没有产品时说清这是产品墙的空状态，并把建产品标成后续支持', () => {
+  it('没有产品时给出产品墙空状态，并可打开产品管理新建产品', async () => {
+    const user = userEvent.setup();
     renderPage();
 
     expect(screen.getByText('还没有产品')).toBeInTheDocument();
-    expect(screen.getByText(/产品和文件夹的创建与管理在后续版本开放/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '新建产品' })).toBeDisabled();
+    expect(screen.getByText(/先建一个产品/)).toBeInTheDocument();
+    const create = screen.getByRole('button', { name: '新建产品' });
+    expect(create).toBeEnabled();
     // 产品墙不该顺手打一次引用列表：列表查询被显式关掉
     expect(lastListCall().options).toEqual({ enabled: false });
-    // 目录树同理：没进产品就不拉全量文件夹
+    // 目录树同理：没进产品就不拉全量文件夹；入库弹窗没开也不拉
     expect(foldersMock.mock.calls.at(-1)?.[1]).toEqual({ enabled: false });
+
+    await user.click(create);
+    expect(within(screen.getByRole('dialog')).getByText('管理产品')).toBeInTheDocument();
   });
 
   it('产品卡片显示引用数与目录数，点进去按产品筛引用', async () => {
-    productsMock.mockReturnValue(
-      productsOf([
-        { id: 'prod_1', name: '春装', sortOrder: 1, assetCount: 3, folderCount: 2 },
-      ]),
-    );
+    productsMock.mockReturnValue(productsOf([PRODUCT]));
     const user = userEvent.setup();
     renderPage();
 
@@ -124,11 +163,109 @@ describe('剪辑素材库 · 产品卡片墙', () => {
   });
 });
 
+describe('剪辑素材库 · 目录树与面包屑', () => {
+  beforeEach(() => {
+    listMock.mockReset().mockReturnValue(queryOf([REFERENCE]));
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCT]));
+    foldersMock.mockReset().mockReturnValue(foldersOf(FOLDERS));
+    bulkMock.mockReset();
+  });
+
+  it('进入产品后显示目录树，点目录按 folderId 筛选', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=product&product=prod_1');
+
+    const tree = screen.getByLabelText('目录树');
+    expect(within(tree).getByRole('button', { name: /^根目录/ })).toBeInTheDocument();
+    expect(within(tree).getByRole('button', { name: /^子目录/ })).toBeInTheDocument();
+
+    await user.click(within(tree).getByRole('button', { name: /^根目录/ }));
+
+    expect(lastListCall().params).toMatchObject({ productId: 'prod_1', folderId: 'f_root' });
+  });
+
+  it('面包屑按父子关系展开，且中间层可点回上级', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_child');
+
+    const nav = screen.getByRole('navigation', { name: '当前位置' });
+    expect(within(nav).getByText('全部产品')).toBeInTheDocument();
+    expect(within(nav).getByText('春装')).toBeInTheDocument();
+    expect(within(nav).getByText('根目录')).toBeInTheDocument();
+    expect(within(nav).getByText('子目录')).toBeInTheDocument();
+
+    await user.click(within(nav).getByRole('button', { name: '根目录' }));
+    expect(lastListCall().params).toMatchObject({ folderId: 'f_root' });
+  });
+
+  it('目录树可以收起和展开子目录', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=product&product=prod_1');
+
+    const tree = screen.getByLabelText('目录树');
+    expect(within(tree).getByRole('button', { name: /^子目录/ })).toBeInTheDocument();
+
+    await user.click(within(tree).getByRole('button', { name: '收起 根目录' }));
+    expect(within(tree).queryByRole('button', { name: /^子目录/ })).not.toBeInTheDocument();
+
+    await user.click(within(tree).getByRole('button', { name: '展开 根目录' }));
+    expect(within(tree).getByRole('button', { name: /^子目录/ })).toBeInTheDocument();
+  });
+});
+
+describe('剪辑素材库 · 批量整理', () => {
+  beforeEach(() => {
+    listMock.mockReset().mockReturnValue(queryOf([REFERENCE]));
+    productsMock.mockReset().mockReturnValue(
+      productsOf([PRODUCT, { id: 'prod_2', name: '秋装', sortOrder: 2 }]),
+    );
+    foldersMock.mockReset().mockReturnValue(foldersOf(FOLDERS));
+    bulkMock.mockReset();
+  });
+
+  it('未归属视图可以批量移出剪辑库', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=unassigned');
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 前段素材.png' }));
+    await user.click(screen.getByRole('button', { name: '移出剪辑库' }));
+    await user.click(screen.getByRole('button', { name: '移出' }));
+
+    expect(bulkMock).toHaveBeenCalledWith(
+      expect.objectContaining({ assetIds: ['ref_1'], action: 'remove' }),
+      expect.anything(),
+    );
+  });
+
+  it('批量设产品与移动目录分别发出 setProduct / moveFolder', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=product&product=prod_1');
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 前段素材.png' }));
+    await user.selectOptions(screen.getByLabelText('批量设产品'), 'prod_2');
+    await user.click(screen.getByRole('button', { name: '设产品' }));
+
+    expect(bulkMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assetIds: ['ref_1'], action: 'setProduct', productId: 'prod_2' }),
+      expect.anything(),
+    );
+
+    await user.selectOptions(screen.getByLabelText('批量移动目录'), 'f_root');
+    await user.click(screen.getByRole('button', { name: '移动' }));
+
+    expect(bulkMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assetIds: ['ref_1'], action: 'moveFolder', folderId: 'f_root' }),
+      expect.anything(),
+    );
+  });
+});
+
 describe('剪辑素材库 · 未归属 / 未归档视图', () => {
   beforeEach(() => {
     listMock.mockReset();
     productsMock.mockReset().mockReturnValue(productsOf([]));
-    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    foldersMock.mockReset().mockReturnValue(foldersOf([]));
+    bulkMock.mockReset();
   });
 
   it('未归属视图只查未归属引用，卡片标出位置', () => {

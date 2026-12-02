@@ -24,9 +24,12 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { AddToMixcutModal } from '@/features/mixcut/ui/AddToMixcutModal';
 import { AssetDetailModal } from '@/features/mixcut/ui/AssetDetailModal';
+import { FolderManagerModal } from '@/features/mixcut/ui/FolderManagerModal';
+import { FolderTreePanel } from '@/features/mixcut/ui/FolderTreePanel';
 import { MixcutSidebar } from '@/features/mixcut/ui/MixcutSidebar';
+import { ProductManagerModal } from '@/features/mixcut/ui/ProductManagerModal';
 import { TaxonomyManagerModal } from '@/features/mixcut/ui/TaxonomyManagerModal';
-import { flattenFolders } from '@/features/mixcut/model/folderTree';
+import { flattenFolders, folderBreadcrumb } from '@/features/mixcut/model/folderTree';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { formatDuration } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
@@ -45,6 +48,16 @@ import {
 
 const PAGE_SIZE = 24;
 const UNFILED = 'unfiled';
+/** 批量下拉里的「未归属 / 未归档」哨兵：空字符串留给「还没选」。 */
+const CLEAR = '__clear';
+
+type BulkAction =
+  | 'setCategory'
+  | 'remove'
+  | 'addTags'
+  | 'removeTags'
+  | 'setProduct'
+  | 'moveFolder';
 
 /** 素材库的浏览位置：产品卡片墙 / 产品内目录 / 两个「未归属」视图 / 全量 / 失效。 */
 type LocationView = 'products' | 'product' | 'all' | 'unassigned' | 'unfiled' | 'invalid';
@@ -109,10 +122,16 @@ export default function MixcutAssetsPage() {
   const [pending, setPending] = useState<LibraryAssetOut[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [taxonomyOpen, setTaxonomyOpen] = useState(false);
+  const [productsOpen, setProductsOpen] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | 'selected' | null>(null);
   const [bulkTagMode, setBulkTagMode] = useState<'addTags' | 'removeTags' | null>(null);
   const [bulkTagIds, setBulkTagIds] = useState<string[]>([]);
+  const [bulkProduct, setBulkProduct] = useState('');
+  const [bulkFolder, setBulkFolder] = useState('');
+  // 入库弹窗要按产品过滤目录：只在弹窗打开时拉一次全量，产品墙不为此多打接口。
+  const allFolders = useMixcutFolders(undefined, { enabled: addOpen });
 
   const categories = useMemo(() => taxonomy.data?.categories ?? [], [taxonomy.data?.categories]);
   const tags = taxonomy.data?.tags ?? [];
@@ -129,6 +148,14 @@ export default function MixcutAssetsPage() {
   const folderName = useMemo(
     () => new Map(folderRows.map((row) => [row.folder.id, row.folder.name])),
     [folderRows],
+  );
+  const breadcrumb = useMemo(
+    () =>
+      folderBreadcrumb(
+        folderRows.map((row) => row.folder),
+        folderParam === UNFILED ? '' : folderParam,
+      ),
+    [folderParam, folderRows],
   );
 
   const sidebarItems = useMemo(
@@ -185,8 +212,13 @@ export default function MixcutAssetsPage() {
   };
 
   const runBulk = (
-    action: 'setCategory' | 'remove' | 'addTags' | 'removeTags',
-    options: { categoryId?: string; tagIds?: string[] } = {},
+    action: BulkAction,
+    options: {
+      categoryId?: string;
+      tagIds?: string[];
+      productId?: string;
+      folderId?: string;
+    } = {},
   ) => {
     if (selected.size === 0) return;
     bulk.mutate(
@@ -195,11 +227,15 @@ export default function MixcutAssetsPage() {
         action,
         categoryId: options.categoryId,
         tagIds: options.tagIds ?? [],
+        productId: options.productId,
+        folderId: options.folderId,
       },
       {
         onSuccess: (result) => {
           toast(`已处理 ${result.affected} 条`);
           resetSelection();
+          setBulkProduct('');
+          setBulkFolder('');
         },
         onError: (error) => toast(error instanceof Error ? error.message : '操作失败'),
       },
@@ -218,15 +254,6 @@ export default function MixcutAssetsPage() {
     setBulkTagMode(null);
     setBulkTagIds([]);
     runBulk(mode, { tagIds: ids });
-  };
-
-  /** 加入剪辑库时带当前位置：产品内浏览就落在当前产品 / 当前目录。 */
-  const addLocation = () => {
-    if (!inProduct) return {};
-    return {
-      productId,
-      ...(folderParam && folderParam !== UNFILED ? { folderId: folderParam } : {}),
-    };
   };
 
   const emptyText = () => {
@@ -344,6 +371,11 @@ export default function MixcutAssetsPage() {
         actions={
           <div className="flex gap-1.5">
             {canManageTaxonomy && (
+              <Button icon={<Package size={14} />} onClick={() => setProductsOpen(true)}>
+                管理产品
+              </Button>
+            )}
+            {canManageTaxonomy && (
               <Button icon={<Settings2 size={14} />} onClick={() => setTaxonomyOpen(true)}>
                 管理类别/标签
               </Button>
@@ -372,6 +404,16 @@ export default function MixcutAssetsPage() {
               updateParams({ view: value === 'products' ? '' : value, product: '', folder: '' });
             }}
           />
+
+          {inProduct && (
+            <FolderTreePanel
+              folders={folders.data ?? []}
+              value={folderParam}
+              onChange={(value) => updateParam('folder', value)}
+              canManage={canManageTaxonomy}
+              onManage={() => setFoldersOpen(true)}
+            />
+          )}
 
           {showsGrid && (
             <MixcutSidebar
@@ -417,9 +459,14 @@ export default function MixcutAssetsPage() {
               <EmptyState
                 icon={<Package size={28} />}
                 title="还没有产品"
-                description="产品用来给混剪素材分组，一张工单只混一个产品。产品和文件夹的创建与管理在后续版本开放。"
+                description="产品用来给混剪素材分组，一张工单只混一个产品。先建一个产品，再在它下面建目录、归档素材。"
                 action={
-                  <Button disabled title="后续支持">
+                  <Button
+                    variant="primary"
+                    disabled={!canManageTaxonomy}
+                    title={canManageTaxonomy ? undefined : '需要产品管理权限'}
+                    onClick={() => setProductsOpen(true)}
+                  >
                     新建产品
                   </Button>
                 }
@@ -448,7 +495,10 @@ export default function MixcutAssetsPage() {
           ) : (
             <>
               {inProduct && (
-                <nav aria-label="当前位置" className="flex flex-wrap items-center gap-1.5 text-xs">
+                <nav
+                  aria-label="当前位置"
+                  className="flex flex-wrap items-center gap-1.5 text-xs"
+                >
                   <button
                     type="button"
                     className="text-ink-mute hover:text-ink"
@@ -457,33 +507,36 @@ export default function MixcutAssetsPage() {
                     全部产品
                   </button>
                   <span className="text-ink-mute">/</span>
-                  <span className="font-semibold text-ink">
+                  <button
+                    type="button"
+                    className="text-ink-mute hover:text-ink"
+                    onClick={() => updateParam('folder', '')}
+                  >
                     {activeProduct?.name ?? '未知产品'}
-                  </span>
-                </nav>
-              )}
-
-              {inProduct && folderRows.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button type="button" onClick={() => updateParam('folder', '')}>
-                    <Chip tone={folderParam === '' ? 'primary' : 'default'}>全部目录</Chip>
                   </button>
-                  <button type="button" onClick={() => updateParam('folder', UNFILED)}>
-                    <Chip tone={folderParam === UNFILED ? 'primary' : 'default'}>未归档</Chip>
-                  </button>
-                  {folderRows.map((row) => (
-                    <button
-                      key={row.folder.id}
-                      type="button"
-                      onClick={() => updateParam('folder', row.folder.id)}
-                    >
-                      <Chip tone={folderParam === row.folder.id ? 'primary' : 'default'}>
-                        {'　'.repeat(row.depth)}
-                        {row.folder.name} {row.folder.assetCount ?? 0}
-                      </Chip>
-                    </button>
+                  {breadcrumb.map((folder) => (
+                    <span key={folder.id} className="flex items-center gap-1.5">
+                      <span className="text-ink-mute">/</span>
+                      {folder.id === folderParam ? (
+                        <span className="font-semibold text-ink">{folder.name}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="text-ink-mute hover:text-ink"
+                          onClick={() => updateParam('folder', folder.id)}
+                        >
+                          {folder.name}
+                        </button>
+                      )}
+                    </span>
                   ))}
-                </div>
+                  {folderParam === UNFILED && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="text-ink-mute">/</span>
+                      <span className="font-semibold text-ink">未归档</span>
+                    </span>
+                  )}
+                </nav>
               )}
 
               <div className="flex flex-wrap items-center gap-2">
@@ -528,6 +581,58 @@ export default function MixcutAssetsPage() {
                   >
                     设类别
                   </Button>
+                  <Select
+                    aria-label="批量设产品"
+                    value={bulkProduct}
+                    options={[
+                      { value: '', label: '设产品…' },
+                      { value: CLEAR, label: '未归属产品' },
+                      ...productRows.map((product) => ({
+                        value: product.id,
+                        label: product.name,
+                      })),
+                    ]}
+                    onChange={(event) => setBulkProduct(event.target.value)}
+                  />
+                  <Button
+                    size="sm"
+                    disabled={!bulkProduct || bulk.isPending}
+                    onClick={() =>
+                      runBulk('setProduct', {
+                        productId: bulkProduct === CLEAR ? '' : bulkProduct,
+                      })
+                    }
+                  >
+                    设产品
+                  </Button>
+                  {inProduct && (
+                    <>
+                      <Select
+                        aria-label="批量移动目录"
+                        value={bulkFolder}
+                        options={[
+                          { value: '', label: '移动到…' },
+                          { value: CLEAR, label: '未归档' },
+                          ...folderRows.map(({ folder, depth }) => ({
+                            value: folder.id,
+                            label: `${'　'.repeat(depth)}${folder.name}`,
+                          })),
+                        ]}
+                        onChange={(event) => setBulkFolder(event.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        disabled={!bulkFolder || bulk.isPending}
+                        onClick={() =>
+                          runBulk('moveFolder', {
+                            folderId: bulkFolder === CLEAR ? '' : bulkFolder,
+                          })
+                        }
+                      >
+                        移动
+                      </Button>
+                    </>
+                  )}
                   <Button
                     size="sm"
                     disabled={bulk.isPending || tags.length === 0}
@@ -618,15 +723,20 @@ export default function MixcutAssetsPage() {
         assets={pending}
         categories={categories}
         tags={tags}
+        products={productRows}
+        folders={allFolders.data ?? []}
+        initialProductId={inProduct ? productId : ''}
+        initialFolderId={folderParam && folderParam !== UNFILED ? folderParam : ''}
         busy={add.isPending}
         onClose={() => setAddOpen(false)}
-        onConfirm={(nextCategoryId, nextTagIds) => {
+        onConfirm={(nextCategoryId, nextTagIds, nextProductId, nextFolderId) => {
           add.mutate(
             {
               libraryAssetIds: pending.map((asset) => asset.id),
               categoryId: nextCategoryId,
               tagIds: nextTagIds,
-              ...addLocation(),
+              productId: nextProductId,
+              folderId: nextFolderId,
             },
             {
               onSuccess: (result) => {
@@ -641,6 +751,19 @@ export default function MixcutAssetsPage() {
             },
           );
         }}
+      />
+
+      <ProductManagerModal
+        open={productsOpen}
+        products={productRows}
+        onClose={() => setProductsOpen(false)}
+      />
+
+      <FolderManagerModal
+        open={foldersOpen}
+        productId={productId}
+        folders={folders.data ?? []}
+        onClose={() => setFoldersOpen(false)}
       />
 
       <TaxonomyManagerModal

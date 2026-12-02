@@ -10,7 +10,9 @@ import type {
   MixcutCategoryOut,
   MixcutEstimateIn,
   MixcutEstimateOut,
+  MixcutFolderIn,
   MixcutFolderOut,
+  MixcutFolderPatchIn,
   MixcutFrameworkIn,
   MixcutFrameworkOut,
   MixcutFrameworkPatchIn,
@@ -19,7 +21,9 @@ import type {
   MixcutOrderPatchIn,
   MixcutOrderReuseOut,
   MixcutOrderReviewOut,
+  MixcutProductIn,
   MixcutProductOut,
+  MixcutProductPatchIn,
   MixcutRemovedOut,
   MixcutReviewBatchOut,
   MixcutReviewerOut,
@@ -57,8 +61,18 @@ export interface MixcutOrderListParams {
 export const mixcutApi = {
   taxonomy: () => api.get<MixcutTaxonomyOut>('/mixcut/taxonomy'),
   products: () => api.get<MixcutProductOut[]>('/mixcut/products'),
+  createProduct: (body: MixcutProductIn) =>
+    api.post<MixcutProductOut>('/mixcut/products', body),
+  updateProduct: (id: string, body: MixcutProductPatchIn) =>
+    api.patch<MixcutProductOut>(`/mixcut/products/${id}`, body),
+  deleteProduct: (id: string) => api.delete<MixcutRemovedOut>(`/mixcut/products/${id}`),
   folders: (productId?: string) =>
     api.get<MixcutFolderOut[]>('/mixcut/folders', { productId: productId || undefined }),
+  createFolder: (body: MixcutFolderIn) =>
+    api.post<MixcutFolderOut>('/mixcut/folders', body),
+  updateFolder: (id: string, body: MixcutFolderPatchIn) =>
+    api.patch<MixcutFolderOut>(`/mixcut/folders/${id}`, body),
+  deleteFolder: (id: string) => api.delete<MixcutRemovedOut>(`/mixcut/folders/${id}`),
   list: (params: MixcutAssetListParams) =>
     api.get<Page<MixcutAssetOut>>('/mixcut/assets', { ...params }),
   add: (body: MixcutAssetsIn) => api.post<MixcutAssetsAddedOut>('/mixcut/assets', body),

@@ -42,3 +42,29 @@ export function flattenFolders(folders: MixcutFolderOut[]): FlatFolder[] {
   }
   return rows;
 }
+
+/**
+ * 面包屑：从产品根目录到当前文件夹的祖先链（根在左、当前在右）。
+ *
+ * 只按 `parentId` 往上走，不依赖列表顺序；找不到的祖先直接截断，脏数据成环时
+ * 也不会无限循环。空 id（全部目录 / 未归档）返回空数组。
+ */
+export function folderBreadcrumb(
+  folders: MixcutFolderOut[],
+  folderId: string,
+): MixcutFolderOut[] {
+  if (!folderId) return [];
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const path: MixcutFolderOut[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined = folderId;
+  while (cursor) {
+    if (seen.has(cursor)) break;
+    seen.add(cursor);
+    const folder = byId.get(cursor);
+    if (!folder) break;
+    path.unshift(folder);
+    cursor = folder.parentId || '';
+  }
+  return path;
+}
