@@ -2,31 +2,36 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type {
   MixcutCategoryOut,
-  MixcutFrameworkConfig,
   MixcutFrameworkOut,
+  MixcutOrderConfig,
   MixcutTagOut,
 } from '@/shared/api/schema';
 import {
   useCreateMixcutOrder,
   useEstimateMixcutOrder,
+  useMixcutFolders,
+  useMixcutProducts,
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime } from '@/shared/lib/format';
-import { Button, Chip, Modal, Notice, Segmented } from '@/shared/ui';
-import { defaultConfig } from '../model/defaults';
+import { Button, Chip, Modal, Notice, Segmented, Select } from '@/shared/ui';
+import {
+  asFrameworkConfig,
+  asOrderConfig,
+  defaultOrderConfig,
+} from '../model/defaults';
 import { ReviewerSelect } from './ReviewerSelect';
-import { ScopePicker } from './ScopePicker';
-import { SegmentEditor } from './SegmentEditor';
+import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 
 export interface CustomOrderPreset {
   title: string;
-  config: MixcutFrameworkConfig;
+  /** 复用旧工单时默认沿用原产品；换成别的产品是 05 的流程 */
+  productId: string;
+  config: MixcutOrderConfig;
   cutCount: number;
-  scopeAssetIds: string[];
   reviewerId: string;
-  droppedScopeAssetIds: string[];
 }
 
 export function CustomOrderPanel({
@@ -43,40 +48,63 @@ export function CustomOrderPanel({
   onManageFrameworks?: () => void;
 }) {
   const [title, setTitle] = useState(preset?.title ?? '');
-  const [config, setConfig] = useState<MixcutFrameworkConfig>(
-    () => preset?.config ?? defaultConfig(categories),
+  const [productId, setProductId] = useState(preset?.productId ?? '');
+  const [config, setConfig] = useState<MixcutOrderConfig>(
+    () => preset?.config ?? defaultOrderConfig(categories),
   );
   const [cutCount, setCutCount] = useState(preset?.cutCount ?? 1);
-  const [scope, setScope] = useState<string[]>(preset?.scopeAssetIds ?? []);
-  const [scopeOpen, setScopeOpen] = useState(false);
   const [reviewerId, setReviewerId] = useState(preset?.reviewerId ?? '');
   const [templateId, setTemplateId] = useState('');
   const [frameworkOpen, setFrameworkOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [frameworkName, setFrameworkName] = useState('');
+  const products = useMixcutProducts({ includeArchived: false });
+  const folders = useMixcutFolders(productId, { enabled: !!productId });
   const estimate = useEstimateMixcutOrder();
   const { mutate: estimateOrder } = estimate;
   const create = useCreateMixcutOrder();
   const saveFramework = useSaveMixcutFramework();
   const navigate = useNavigate();
 
+  const productOptions = useMemo(() => products.data ?? [], [products.data]);
+
+  // 先选产品再谈范围：**只有一个**产品时直接选中，省一次点击；多产品时首屏
+  // 保持「请选择产品」——产品是段池硬边界，替用户默认绑一个会悄悄换掉候选池。
   useEffect(() => {
-    estimateOrder({ config, cutCount, scopeAssetIds: scope });
-  }, [config, cutCount, scope, estimateOrder]);
+    if (productId || productOptions.length !== 1) return;
+    setProductId(productOptions[0].id);
+  }, [productId, productOptions]);
+
+  useEffect(() => {
+    if (!productId) return;
+    estimateOrder({ productId, config, cutCount });
+  }, [productId, config, cutCount, estimateOrder]);
 
   const categoryName = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
     [categories],
   );
   const maxCuts = estimate.data?.maxCuts ?? 0;
-  const canSubmit = !!estimate.data && maxCuts >= cutCount;
-  const summary = estimate.isPending
-    ? '正在预估能出几条…'
-    : estimate.isError
-      ? '预估失败，请调整配置'
-      : `按 ${config.segments
-          .map((segment) => categoryName.get(segment.categoryId) ?? '未分类')
-          .join(' → ')} 拼，每段挑一块；预计最多可出 ${maxCuts} 条。`;
+  const canSubmit = !!productId && !!estimate.data && maxCuts >= cutCount;
+  const poolCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const segment of estimate.data?.segments ?? []) {
+      counts[segment.segmentKey] = segment.candidateCount;
+    }
+    return estimate.data ? counts : undefined;
+  }, [estimate.data]);
+  const shortSegments = (estimate.data?.segments ?? []).filter(
+    (segment) => (segment.shortage ?? 0) > 0,
+  );
+  const summary = !productId
+    ? '先选一个产品，再为每段圈范围。'
+    : estimate.isPending
+      ? '正在预估能出几条…'
+      : estimate.isError
+        ? '预估失败，请调整范围'
+        : `按 ${config.segments
+            .map((segment) => categoryName.get(segment.categoryId) ?? '未分类')
+            .join(' → ')} 拼，每段挑一块；预计最多可出 ${maxCuts} 条。`;
 
   const selectedFramework =
     frameworks.find((framework) => framework.id === templateId) ?? null;
@@ -84,17 +112,40 @@ export function CustomOrderPanel({
   const applyFramework = (id: string) => {
     setTemplateId(id);
     const framework = frameworks.find((item) => item.id === id);
-    if (framework) setConfig(framework.config);
+    if (framework) setConfig(asOrderConfig(framework.config));
+  };
+
+  const changeProduct = (nextId: string) => {
+    setProductId(nextId);
+    // 换了产品，旧产品的目录不再合法：清空文件夹（补充/取消是 05 的事）。
+    setConfig((current) => ({
+      ...current,
+      segments: current.segments.map((segment) => ({ ...segment, folderIds: [] })),
+    }));
+    setTemplateId('');
+  };
+
+  const updateSegments = (rows: SegmentRangeRow[]) => {
+    setConfig((current) => ({
+      ...current,
+      segments: rows.map((row) => ({
+        key: row.key,
+        categoryId: row.categoryId,
+        tagIds: row.tagIds,
+        folderIds: row.folderIds ?? [],
+      })),
+    }));
+    if (templateId) setTemplateId('');
   };
 
   const runCreate = (submit: boolean) => {
-    if (!estimate.data) return;
+    if (!estimate.data || !productId) return;
     create.mutate(
       {
         title: title.trim() || undefined,
+        productId,
         config,
         cutCount,
-        scopeAssetIds: scope,
         previewSeed: estimate.data.previewSeed,
         reviewerId: reviewerId || undefined,
         submit,
@@ -111,33 +162,47 @@ export function CustomOrderPanel({
 
   return (
     <div className="flex flex-col gap-4">
-      {preset && preset.droppedScopeAssetIds.length > 0 && (
-        <Notice tone="warning">
-          原素材范围有 {preset.droppedScopeAssetIds.length} 条素材已失效或不可用，已自动移除；请确认当前范围后再提交。
+      {!products.isLoading && productOptions.length === 0 && (
+        <Notice tone="warning" title="还没有产品">
+          去素材库建一个产品，把素材归档进去，再回来选它下单。产品是工单的硬边界。
         </Notice>
       )}
 
       <section className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-4">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="w-16 shrink-0 text-ink-soft">素材</span>
-          <span className="text-ink-mute">
-            {scope.length ? `已选 ${scope.length} 条` : '全库'}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+          <span className="w-16 shrink-0">产品</span>
+          <Select
+            aria-label="工单产品"
+            aria-describedby="mixcut-order-product-hint"
+            block={false}
+            className="min-w-56"
+            value={productId}
+            disabled={products.isLoading || productOptions.length === 0}
+            options={[
+              { value: '', label: products.isLoading ? '正在读取产品…' : '请选择产品' },
+              ...productOptions.map((product) => ({
+                value: product.id,
+                label: product.name,
+              })),
+            ]}
+            onChange={(event) => changeProduct(event.target.value)}
+          />
+          <span id="mixcut-order-product-hint" className="text-meta text-ink-mute">
+            一张工单只混一个产品的素材；框架不绑产品，可以换产品复用
           </span>
-          <Button size="sm" onClick={() => setScopeOpen(true)}>
-            去勾选
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+          <span className="w-16 shrink-0 font-semibold text-ink">框架模板</span>
+          <Button size="sm" className="max-w-56" onClick={() => setFrameworkOpen(true)}>
+            <span className="truncate">
+              {selectedFramework ? selectedFramework.name : '选择框架'}
+            </span>
           </Button>
-          {scope.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => setScope([])}>
-              清空
-            </Button>
-          )}
-          <div className="flex flex-wrap gap-1.5">
-            {categories.map((category) => (
-              <Chip key={category.id}>
-                {category.name} {category.assetCount}
-              </Chip>
-            ))}
-          </div>
+          <Button size="sm" onClick={() => setSaveOpen(true)}>
+            保存为框架
+          </Button>
+          <span className="text-meta text-ink-mute">套用后仍可逐段修改</span>
         </div>
 
         <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
@@ -156,6 +221,7 @@ export function CustomOrderPanel({
           <span className="w-16 shrink-0">成片命名</span>
           <input
             disabled
+            aria-label="成片命名（后续支持）"
             placeholder="如：你真帅（后续支持）"
             className="h-8 min-w-48 flex-1 rounded-md border border-line bg-panel px-2 text-xs outline-none disabled:opacity-60"
           />
@@ -177,26 +243,15 @@ export function CustomOrderPanel({
       </section>
 
       <section className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-4">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-          <span className="font-semibold text-ink">框架模板</span>
-          <Button size="sm" className="max-w-56" onClick={() => setFrameworkOpen(true)}>
-            <span className="truncate">
-              {selectedFramework ? selectedFramework.name : '选择框架'}
-            </span>
-          </Button>
-          <Button size="sm" onClick={() => setSaveOpen(true)}>
-            保存为框架
-          </Button>
-          <span className="text-meta text-ink-mute">套用后仍可逐段修改</span>
-        </div>
         <SegmentEditor
-          config={config}
+          segments={config.segments}
           categories={categories}
           tags={tags}
-          onChange={(next) => {
-            setConfig(next);
-            if (templateId) setTemplateId('');
-          }}
+          // 没选产品就没有「本产品的目录」：不传（undefined）比传空数组好，
+          // 否则段编辑器会渲染一个永远空的目录列和「这个产品还没有目录」的假空态。
+          folders={productId ? folders.data : undefined}
+          poolCounts={poolCounts}
+          onChange={updateSegments}
         />
       </section>
 
@@ -305,6 +360,28 @@ export function CustomOrderPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="w-16 shrink-0 text-ink-soft">同一素材最多用</span>
+          <input
+            type="number"
+            min={1}
+            max={50}
+            aria-label="同一素材全单最多使用次数"
+            value={config.limits?.assetMaxUsesPerOrder ?? 1}
+            onChange={(event) =>
+              setConfig((current) => ({
+                ...current,
+                limits: {
+                  ...current.limits,
+                  assetMaxUsesPerOrder: Math.max(1, Number(event.target.value) || 1),
+                },
+              }))
+            }
+            className="h-8 w-16 rounded-md border border-line bg-panel px-2 text-xs outline-none"
+          />
+          <span className="text-ink-mute">次（整张工单）</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="w-16 shrink-0 text-ink-soft">审片人</span>
           <ReviewerSelect inline value={reviewerId} onChange={setReviewerId} />
         </div>
@@ -312,14 +389,22 @@ export function CustomOrderPanel({
 
       <div className="flex flex-col gap-2 rounded-panel border border-line bg-panel-soft px-4 py-3">
         <p className="text-xs text-ink-soft">{summary}</p>
+        {shortSegments.length > 0 && (
+          <p className="text-meta text-warn-deep">
+            {shortSegments
+              .map(
+                (segment) =>
+                  `${segment.segmentKey} 段差 ${segment.shortage} 条（候选 ${segment.candidateCount}）`,
+              )
+              .join('；')}
+          </p>
+        )}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setScopeOpen(true)}>
-            改素材
-          </Button>
           <Button
             size="sm"
             loading={estimate.isPending}
-            onClick={() => estimateOrder({ config, cutCount, scopeAssetIds: scope })}
+            disabled={!productId}
+            onClick={() => estimateOrder({ productId, config, cutCount })}
           >
             先看看能出几条
           </Button>
@@ -375,7 +460,9 @@ export function CustomOrderPanel({
                     <span className="min-w-0 truncate text-sm font-semibold text-ink">
                       {framework.name}
                     </span>
-                    <Chip>{framework.config.segments.length} 段</Chip>
+                    <span className="flex gap-1">
+                      <Chip>{framework.config.segments.length} 段</Chip>
+                    </span>
                   </div>
                   <p className="text-meta text-ink-mute">
                     段落：
@@ -415,6 +502,9 @@ export function CustomOrderPanel({
 
       <Modal open={saveOpen} onClose={() => setSaveOpen(false)} title="保存为框架" width={420}>
         <div className="flex flex-col gap-3 p-4.5">
+          <p className="text-meta text-ink-mute">
+            框架只保存段、类别、标签与上限；产品、目录和手选例外属于这张工单，不会存进框架。
+          </p>
           <input
             value={frameworkName}
             maxLength={80}
@@ -430,7 +520,7 @@ export function CustomOrderPanel({
               disabled={!frameworkName.trim()}
               onClick={() =>
                 saveFramework.create.mutate(
-                  { name: frameworkName.trim(), config },
+                  { name: frameworkName.trim(), config: asFrameworkConfig(config) },
                   {
                     onSuccess: () => {
                       toast('框架已保存');
@@ -448,13 +538,6 @@ export function CustomOrderPanel({
           </div>
         </div>
       </Modal>
-
-      <ScopePicker
-        open={scopeOpen}
-        value={scope}
-        onClose={() => setScopeOpen(false)}
-        onConfirm={setScope}
-      />
     </div>
   );
 }

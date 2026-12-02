@@ -83,10 +83,10 @@ async def estimate_order(
     return ApiResponse.ok(
         await service.estimate(
             actor,
+            product_id=payload.product_id,
             framework_id=payload.framework_id,
             config=payload.config,
             cut_count=payload.cut_count,
-            scope_asset_ids=payload.scope_asset_ids,
             preview_seed=payload.preview_seed,
         )
     )
@@ -102,10 +102,10 @@ async def create_order(
         await service.create(
             actor,
             title=payload.title,
+            product_id=payload.product_id,
             framework_id=payload.framework_id,
             config=payload.config,
             cut_count=payload.cut_count,
-            scope_asset_ids=payload.scope_asset_ids,
             preview_seed=payload.preview_seed,
             reviewer_id=payload.reviewer_id,
             submit_now=payload.submit,
@@ -167,7 +167,6 @@ async def update_draft(
             title=payload.title,
             config=payload.config,
             cut_count=payload.cut_count,
-            scope_asset_ids=payload.scope_asset_ids,
             reviewer_id=payload.reviewer_id,
         )
     )

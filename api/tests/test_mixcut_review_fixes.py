@@ -13,8 +13,18 @@ from sqlalchemy import select
 API = "/api/v1"
 
 
-def _add_images(client: TestClient, headers: dict[str, str], count: int) -> list[str]:
+def _add_images(
+    client: TestClient, headers: dict[str, str], count: int
+) -> tuple[str, list[str]]:
+    """建一个产品并把新素材挂进去（v2 起工单必选产品）。返回 (产品 id, 原片 id)。"""
     suffix = uuid.uuid4().hex[:8]
+    product = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"混剪产品-{suffix}", "sortOrder": 0},
+        headers=headers,
+    )
+    assert product.status_code == 201, product.text
+    product_id = product.json()["data"]["id"]
     assets = [
         upload_image(
             client,
@@ -28,11 +38,15 @@ def _add_images(client: TestClient, headers: dict[str, str], count: int) -> list
     ids = [asset["id"] for asset in assets]
     added = client.post(
         f"{API}/mixcut/assets",
-        json={"libraryAssetIds": ids, "categoryId": "cat_front"},
+        json={
+            "libraryAssetIds": ids,
+            "categoryId": "cat_front",
+            "productId": product_id,
+        },
         headers=headers,
     )
     assert added.status_code == 201, added.text
-    return ids
+    return product_id, ids
 
 
 def _reference_id(client: TestClient, headers: dict[str, str], library_asset_id: str) -> str:
@@ -48,7 +62,7 @@ def _reference_id(client: TestClient, headers: dict[str, str], library_asset_id:
 
 def _auto_config() -> dict[str, object]:
     return {
-        "segments": [{"key": "s1", "categoryId": "cat_front", "mode": "auto", "tagIds": []}],
+        "segments": [{"key": "s1", "categoryId": "cat_front", "tagIds": []}],
         "limits": {"assetMaxUsesPerOrder": 1},
     }
 
@@ -73,7 +87,7 @@ def _mark_pending_review(client: TestClient, order_id: str, cut_ids: list[str]) 
 
 def test_mixcut_reviewer_must_hold_review_permission(client: TestClient) -> None:
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 1)
+    product, ids = _add_images(client, admin, 1)
     _reviewer, reviewer_headers = make_user(client, admin, ["mixcut:order:create"])
 
     rejected = client.post(
@@ -81,7 +95,7 @@ def test_mixcut_reviewer_must_hold_review_permission(client: TestClient) -> None
         json={
             "config": _auto_config(),
             "cutCount": 1,
-            "scopeAssetIds": ids,
+            "productId": product,
             "reviewerId": "not-a-reviewer",
         },
         headers=reviewer_headers,
@@ -90,7 +104,7 @@ def test_mixcut_reviewer_must_hold_review_permission(client: TestClient) -> None
 
     created = client.post(
         f"{API}/mixcut/orders",
-        json={"config": _auto_config(), "cutCount": 1, "scopeAssetIds": ids},
+        json={"config": _auto_config(), "cutCount": 1, "productId": product},
         headers=reviewer_headers,
     )
     assert created.status_code == 201, created.text
@@ -110,7 +124,7 @@ def test_mixcut_framework_blocks_taxonomy_delete(client: TestClient) -> None:
             "name": f"占用框架-{suffix}",
             "config": {
                 "segments": [
-                    {"key": "s1", "categoryId": category["id"], "mode": "auto", "tagIds": []}
+                    {"key": "s1", "categoryId": category["id"], "tagIds": []}
                 ]
             },
         },
@@ -131,10 +145,10 @@ def test_mixcut_framework_blocks_taxonomy_delete(client: TestClient) -> None:
 
 def test_mixcut_remake_respects_batch_usage_cap(client: TestClient) -> None:
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 3)
+    product, ids = _add_images(client, admin, 3)
     order = client.post(
         f"{API}/mixcut/orders",
-        json={"config": _auto_config(), "cutCount": 2, "scopeAssetIds": ids},
+        json={"config": _auto_config(), "cutCount": 2, "productId": product},
         headers=admin,
     ).json()["data"]
     cut_ids = [cut["id"] for cut in order["cuts"]]
@@ -151,34 +165,60 @@ def test_mixcut_remake_respects_batch_usage_cap(client: TestClient) -> None:
     assert len(used) == len(set(used)), "重做后整批仍要遵守每素材最多用几次"
 
 
-def test_mixcut_removed_scope_asset_does_not_block_remake(client: TestClient) -> None:
+def test_mixcut_remake_reads_the_frozen_snapshot(client: TestClient) -> None:
+    """重做读下单时冻结的段池：删掉那条引用、素材仍在池里，重做照常能出一片。
+
+    这是「历史工单的候选池是快照」的最小证据：现在连「选到别的素材」都不能断言了
+    —— 池子不会因为删引用而变小（这正是 04 要的行为）。
+    """
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 2)
+    product, ids = _add_images(client, admin, 2)
     order = client.post(
         f"{API}/mixcut/orders",
-        json={"config": _auto_config(), "cutCount": 1, "scopeAssetIds": ids},
+        json={"config": _auto_config(), "cutCount": 1, "productId": product},
         headers=admin,
     ).json()["data"]
     cut_id = order["cuts"][0]["id"]
     picked = order["cuts"][0]["picks"][0]["assetId"]
+    assert order["segmentCounts"] == [
+        {"segmentKey": "s1", "libraryAssetCount": 2}
+    ]
     _mark_pending_review(client, order["id"], [cut_id])
 
     client.delete(f"{API}/mixcut/assets/{_reference_id(client, admin, picked)}", headers=admin)
+
+    async def snapshot_ids() -> set[str]:
+        from sqlalchemy import select
+
+        from db.session import get_session_factory
+        from modules.mixcut.models import MixcutSegmentPool
+
+        async with get_session_factory()() as session:
+            return set(
+                await session.scalars(
+                    select(MixcutSegmentPool.library_asset_id).where(
+                        MixcutSegmentPool.order_id == order["id"]
+                    )
+                )
+            )
+
+    assert picked in asyncio.run(snapshot_ids()), "删引用不能回头改已经冻结的段池"
+
     remade = client.post(
         f"{API}/mixcut/cuts/{cut_id}/review",
         json={"decision": "reject", "reason": "换一条", "onReject": "remake"},
         headers=admin,
     )
     assert remade.status_code == 200, remade.text
-    assert remade.json()["data"]["cuts"][0]["picks"][0]["assetId"] != picked
+    assert remade.json()["data"]["cuts"][0]["picks"][0]["assetId"] in ids
 
 
 def test_mixcut_review_history_and_counts(client: TestClient) -> None:
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 1)
+    product, ids = _add_images(client, admin, 1)
     order = client.post(
         f"{API}/mixcut/orders",
-        json={"config": _auto_config(), "cutCount": 1, "scopeAssetIds": ids},
+        json={"config": _auto_config(), "cutCount": 1, "productId": product},
         headers=admin,
     ).json()["data"]
     cut_id = order["cuts"][0]["id"]
@@ -207,14 +247,14 @@ def test_mixcut_review_history_and_counts(client: TestClient) -> None:
 
 def test_mixcut_create_can_submit_and_list_filters(client: TestClient) -> None:
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 1)
+    product, ids = _add_images(client, admin, 1)
     created = client.post(
         f"{API}/mixcut/orders",
         json={
             "title": "直接提交的工单",
             "config": _auto_config(),
             "cutCount": 1,
-            "scopeAssetIds": ids,
+            "productId": product,
             "submit": True,
         },
         headers=admin,
@@ -240,13 +280,13 @@ def test_mixcut_startup_recovery_fails_interrupted_renders(client: TestClient) -
     from modules.mixcut.worker import recover_interrupted_renders
 
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 1)
+    product, ids = _add_images(client, admin, 1)
     order = client.post(
         f"{API}/mixcut/orders",
         json={
             "config": _auto_config(),
             "cutCount": 1,
-            "scopeAssetIds": ids,
+            "productId": product,
             "submit": True,
         },
         headers=admin,
@@ -281,13 +321,13 @@ def test_mixcut_worker_keeps_order_failed_when_a_sibling_failed(client: TestClie
     from modules.mixcut.worker import render_cut
 
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 2)
+    product, ids = _add_images(client, admin, 2)
     order = client.post(
         f"{API}/mixcut/orders",
         json={
             "config": _auto_config(),
             "cutCount": 2,
-            "scopeAssetIds": ids,
+            "productId": product,
             "submit": True,
         },
         headers=admin,
@@ -381,21 +421,26 @@ def test_mixcut_list_search_uses_projection(client: TestClient) -> None:
     assert asyncio.run(projection_ids()) == {alpha["id"], beta["id"]}
 
 
-def test_mixcut_reuse_prefill_filters_scope_and_falls_back_reviewer(
+def test_mixcut_reuse_prefill_keeps_product_and_falls_back_reviewer(
     client: TestClient,
 ) -> None:
+    """复用预填交回原产品与配方；「换产品清文件夹」是 05 的复用流程。
+
+    这一条钉住的是「产品在工单上、配方可以跨产品复用」：预填必须带上原产品 id，
+    否则前端只能让用户瞎猜。审片人掉权限时回落到操作者本人（既有行为）。
+    """
     from db.session import get_session_factory
     from modules.mixcut.models import MixcutOrder
 
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 2)
+    product, ids = _add_images(client, admin, 2)
     order = client.post(
         f"{API}/mixcut/orders",
         json={
             "title": "复用测试",
             "config": _auto_config(),
             "cutCount": 1,
-            "scopeAssetIds": ids,
+            "productId": product,
         },
         headers=admin,
     ).json()["data"]
@@ -427,15 +472,10 @@ def test_mixcut_reuse_prefill_filters_scope_and_falls_back_reviewer(
     assert data["title"] == "复用测试-再来一单"
     assert data["reviewerId"] == original_reviewer
     assert data["reviewerId"] != non_reviewer["id"]
-    assert data["scopeAssetIds"] == ids
+    assert data["productId"] == product
+    assert data["config"]["schemaVersion"] == 2
+    assert [segment["key"] for segment in data["config"]["segments"]] == ["s1"]
     assert data["cutCount"] == 1
-
-    client.delete(f"{API}/library/assets/{ids[0]}", headers=admin)
-    filtered = client.get(f"{API}/mixcut/orders/{order['id']}/reuse", headers=admin)
-    assert filtered.status_code == 200, filtered.text
-    filtered_data = filtered.json()["data"]
-    assert filtered_data["scopeAssetIds"] == [ids[1]]
-    assert filtered_data["droppedScopeAssetIds"] == [ids[0]]
 
 
 def test_mixcut_framework_blocks_tag_delete(client: TestClient) -> None:
@@ -455,7 +495,6 @@ def test_mixcut_framework_blocks_tag_delete(client: TestClient) -> None:
                     {
                         "key": "s1",
                         "categoryId": "cat_front",
-                        "mode": "auto",
                         "tagIds": [tag["id"]],
                     }
                 ]
@@ -473,7 +512,7 @@ def test_mixcut_framework_blocks_tag_delete(client: TestClient) -> None:
 
 def test_mixcut_framework_recent_usage_and_admin_scope(client: TestClient) -> None:
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 1)
+    product, ids = _add_images(client, admin, 1)
     suffix = uuid.uuid4().hex[:8]
     admin_framework = client.post(
         f"{API}/mixcut/frameworks",
@@ -508,7 +547,7 @@ def test_mixcut_framework_recent_usage_and_admin_scope(client: TestClient) -> No
         json={
             "frameworkId": admin_framework["id"],
             "cutCount": 1,
-            "scopeAssetIds": ids,
+            "productId": product,
         },
         headers=admin,
     )
@@ -526,7 +565,7 @@ def test_mixcut_render_capacity_per_user(
     settings = get_settings()
     monkeypatch.setattr(settings, "mixcut_max_rendering_orders_per_user", 1)
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 1)
+    product, ids = _add_images(client, admin, 1)
     config = _auto_config()
     _owner, headers = make_user(
         client,
@@ -541,13 +580,13 @@ def test_mixcut_render_capacity_per_user(
 
     first = client.post(
         f"{API}/mixcut/orders",
-        json={"config": config, "cutCount": 1, "scopeAssetIds": ids, "submit": True},
+        json={"config": config, "cutCount": 1, "productId": product, "submit": True},
         headers=headers,
     )
     assert first.status_code == 201, first.text
     second = client.post(
         f"{API}/mixcut/orders",
-        json={"config": config, "cutCount": 1, "scopeAssetIds": ids},
+        json={"config": config, "cutCount": 1, "productId": product},
         headers=headers,
     ).json()["data"]
     busy = client.post(f"{API}/mixcut/orders/{second['id']}/submit", headers=headers)
@@ -568,13 +607,13 @@ def test_mixcut_temp_storage_quota_fails_render(
     settings = get_settings()
     monkeypatch.setattr(settings, "mixcut_temp_storage_limit_mb", 1)
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 2)
+    product, ids = _add_images(client, admin, 2)
     order = client.post(
         f"{API}/mixcut/orders",
         json={
             "config": _auto_config(),
             "cutCount": 2,
-            "scopeAssetIds": ids,
+            "productId": product,
             "submit": True,
         },
         headers=admin,
@@ -633,13 +672,13 @@ def test_mixcut_approve_failure_keeps_pending_and_retries(client: TestClient) ->
     from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender
 
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 1)
+    product, ids = _add_images(client, admin, 1)
     order = client.post(
         f"{API}/mixcut/orders",
         json={
             "config": _auto_config(),
             "cutCount": 1,
-            "scopeAssetIds": ids,
+            "productId": product,
             "submit": True,
         },
         headers=admin,
@@ -695,13 +734,13 @@ def test_mixcut_approve_all_reports_ingest_failure(client: TestClient) -> None:
     from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender
 
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 1)
+    product, ids = _add_images(client, admin, 1)
     order = client.post(
         f"{API}/mixcut/orders",
         json={
             "config": _auto_config(),
             "cutCount": 1,
-            "scopeAssetIds": ids,
+            "productId": product,
             "submit": True,
         },
         headers=admin,
@@ -735,7 +774,7 @@ def test_mixcut_approve_all_reports_ingest_failure(client: TestClient) -> None:
 
 def test_mixcut_asset_detail_endpoint(client: TestClient) -> None:
     admin = admin_headers(client)
-    ids = _add_images(client, admin, 1)
+    product, ids = _add_images(client, admin, 1)
     reference_id = _reference_id(client, admin, ids[0])
     detail = client.get(f"{API}/mixcut/assets/{reference_id}", headers=admin)
     assert detail.status_code == 200, detail.text

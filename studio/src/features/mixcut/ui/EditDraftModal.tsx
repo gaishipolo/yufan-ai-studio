@@ -1,17 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   MixcutCategoryOut,
-  MixcutFrameworkConfig,
+  MixcutOrderConfig,
   MixcutOrderOut,
   MixcutTagOut,
 } from '@/shared/api/schema';
-import { useUpdateMixcutDraft } from '@/entities/mixcut/api/mixcut.queries';
+import {
+  useEstimateMixcutOrder,
+  useMixcutFolders,
+  useMixcutProducts,
+  useUpdateMixcutDraft,
+} from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
 import { Button, Modal } from '@/shared/ui';
-import { defaultConfig } from '../model/defaults';
+import { defaultOrderConfig } from '../model/defaults';
 import { ReviewerSelect } from './ReviewerSelect';
-import { ScopePicker } from './ScopePicker';
-import { SegmentEditor } from './SegmentEditor';
+import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 
 export function EditDraftModal({
   open,
@@ -27,27 +31,61 @@ export function EditDraftModal({
   onClose: () => void;
 }) {
   const update = useUpdateMixcutDraft();
+  const estimate = useEstimateMixcutOrder();
+  const { mutate: estimateOrder } = estimate;
   const [title, setTitle] = useState('');
-  const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultConfig(categories));
+  const [config, setConfig] = useState<MixcutOrderConfig>(() => defaultOrderConfig(categories));
   const [cutCount, setCutCount] = useState(1);
-  const [scope, setScope] = useState<string[]>([]);
   const [reviewerId, setReviewerId] = useState('');
-  const [scopeOpen, setScopeOpen] = useState(false);
   const [seededId, setSeededId] = useState<string | null>(null);
+  const productId = order?.productId ?? '';
+  const products = useMixcutProducts({ includeArchived: false });
+  const folders = useMixcutFolders(productId, { enabled: !!productId });
 
   useEffect(() => {
     if (!open || !order || seededId === order.id) return;
     setSeededId(order.id);
     setTitle(order.title);
-    setConfig(order.config ?? defaultConfig(categories));
+    setConfig(order.config ?? defaultOrderConfig(categories));
     setCutCount(order.cutCount);
-    setScope(order.scopeAssetIds ?? []);
     setReviewerId(order.reviewerId ?? '');
   }, [open, order, categories, seededId]);
+
+  useEffect(() => {
+    if (!open || !productId) return;
+    estimateOrder({ productId, config, cutCount });
+  }, [open, productId, config, cutCount, estimateOrder]);
+
+  const productName = useMemo(
+    () => products.data?.find((product) => product.id === productId)?.name ?? '未选择',
+    [products.data, productId],
+  );
+  const poolCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const segment of estimate.data?.segments ?? []) {
+      counts[segment.segmentKey] = segment.candidateCount;
+    }
+    return estimate.data ? counts : undefined;
+  }, [estimate.data]);
+
+  const updateSegments = (rows: SegmentRangeRow[]) => {
+    setConfig((current) => ({
+      ...current,
+      segments: rows.map((row) => ({
+        key: row.key,
+        categoryId: row.categoryId,
+        tagIds: row.tagIds,
+        folderIds: row.folderIds ?? [],
+      })),
+    }));
+  };
 
   return (
     <Modal open={open} onClose={onClose} title="编辑草稿" width={980}>
       <div className="flex flex-col gap-3 p-4.5">
+        <p className="text-meta text-ink-mute">
+          产品：{productName}（草稿不能换产品；要换产品用「同款再下单」）
+        </p>
         <label className="flex flex-col gap-1 text-xs text-ink-soft">
           工单名
           <input
@@ -57,7 +95,14 @@ export function EditDraftModal({
             className="h-8 rounded-md border border-line bg-panel px-2 text-xs outline-none"
           />
         </label>
-        <SegmentEditor config={config} categories={categories} tags={tags} onChange={setConfig} />
+        <SegmentEditor
+          segments={config.segments}
+          categories={categories}
+          tags={tags}
+          folders={folders.data ?? []}
+          poolCounts={poolCounts}
+          onChange={updateSegments}
+        />
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-1.5 text-xs text-ink-soft">
             出几条
@@ -71,9 +116,11 @@ export function EditDraftModal({
             />
           </label>
           <ReviewerSelect value={reviewerId} onChange={setReviewerId} />
-          <Button size="sm" onClick={() => setScopeOpen(true)}>
-            范围：{scope.length ? `已选 ${scope.length} 条` : '全库'}
-          </Button>
+          <span className="text-meta text-ink-mute">
+            {estimate.data
+              ? `按当前范围最多可出 ${estimate.data.maxCuts} 条`
+              : '正在预估…'}
+          </span>
         </div>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
@@ -90,7 +137,6 @@ export function EditDraftModal({
                     title,
                     config,
                     cutCount,
-                    scopeAssetIds: scope,
                     reviewerId: reviewerId || undefined,
                   },
                 },
@@ -109,12 +155,6 @@ export function EditDraftModal({
           </Button>
         </div>
       </div>
-      <ScopePicker
-        open={scopeOpen}
-        value={scope}
-        onClose={() => setScopeOpen(false)}
-        onConfirm={setScope}
-      />
     </Modal>
   );
 }

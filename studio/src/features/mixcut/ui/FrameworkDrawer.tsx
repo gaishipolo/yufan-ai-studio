@@ -13,8 +13,8 @@ import { useCan } from '@/shared/access/use-access';
 import { formatDateTime } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
 import { Button, ConfirmDialog, Modal } from '@/shared/ui';
-import { defaultConfig } from '../model/defaults';
-import { SegmentEditor } from './SegmentEditor';
+import { defaultFrameworkConfig } from '../model/defaults';
+import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 
 interface FrameworkDrawerProps {
   open: boolean;
@@ -38,7 +38,7 @@ export function FrameworkDrawer({
   const save = useSaveMixcutFramework();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState('');
-  const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultConfig(categories));
+  const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultFrameworkConfig(categories));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const frameworks = useMemo(() => list.data ?? [], [list.data]);
 
@@ -50,7 +50,7 @@ export function FrameworkDrawer({
     } else {
       setSelectedId(null);
       setName('');
-      setConfig(defaultConfig(categories));
+      setConfig(defaultFrameworkConfig(categories));
     }
   };
 
@@ -59,7 +59,7 @@ export function FrameworkDrawer({
     const initial = initialId ? frameworks.find((item) => item.id === initialId) : null;
     setSelectedId(initial?.id ?? null);
     setName(initial?.name ?? '');
-    setConfig(initial?.config ?? defaultConfig(categories));
+    setConfig(initial?.config ?? defaultFrameworkConfig(categories));
   }, [open, initialId, frameworks, categories]);
 
   const busy = save.create.isPending || save.update.isPending || save.remove.isPending;
@@ -166,11 +166,35 @@ export function FrameworkDrawer({
             />
           </label>
           <SegmentEditor
-            config={config}
+            segments={config.segments}
             categories={categories}
             tags={tags}
-            onChange={setConfig}
+            onChange={(rows: SegmentRangeRow[]) =>
+              setConfig({ ...config, segments: rows.map(({ key, categoryId, tagIds }) => ({ key, categoryId, tagIds })) })
+            }
           />
+          {/* 上限是配方的一部分（段/类别/标签/上限）；工单页在运行参数里也能改。 */}
+          <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+            <span className="shrink-0">同一素材最多用</span>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              aria-label="框架同一素材全单最多使用次数"
+              value={config.limits?.assetMaxUsesPerOrder ?? 1}
+              onChange={(event) =>
+                setConfig({
+                  ...config,
+                  limits: {
+                    ...config.limits,
+                    assetMaxUsesPerOrder: Math.max(1, Number(event.target.value) || 1),
+                  },
+                })
+              }
+              className="h-8 w-16 rounded-md border border-line bg-panel px-2 text-xs text-ink outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70"
+            />
+            <span className="text-ink-mute">次（整张工单）</span>
+          </label>
           <div className="mt-auto flex items-center justify-between pt-3">
             <div>
               {selectedId && (

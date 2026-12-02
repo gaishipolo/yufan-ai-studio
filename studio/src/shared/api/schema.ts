@@ -1204,10 +1204,10 @@ export interface MixcutCutOut {
 
 /** MixcutEstimateIn */
 export interface MixcutEstimateIn {
+  productId: string;
   frameworkId?: string | null;
-  config?: MixcutFrameworkConfig | null;
+  config?: MixcutOrderConfig | null;
   cutCount?: number;
-  scopeAssetIds?: string[];
   previewSeed?: string | null;
 }
 
@@ -1215,6 +1215,7 @@ export interface MixcutEstimateIn {
 export interface MixcutEstimateOut {
   maxCuts: number;
   previewSeed: string;
+  segments?: MixcutSegmentEstimateOut[];
   shortages?: MixcutShortageOut[];
 }
 
@@ -1260,7 +1261,7 @@ export interface MixcutFolderPatchIn {
 
 /** MixcutFrameworkConfig */
 export interface MixcutFrameworkConfig {
-  schemaVersion?: number;
+  schemaVersion?: 2;
   segments: MixcutSegment[];
   limits?: MixcutFrameworkLimits;
   settings?: Record<string, unknown>;
@@ -1294,13 +1295,21 @@ export interface MixcutFrameworkPatchIn {
   config?: MixcutFrameworkConfig | null;
 }
 
+/** MixcutOrderConfig */
+export interface MixcutOrderConfig {
+  schemaVersion?: 2;
+  segments: MixcutOrderSegment[];
+  limits?: MixcutFrameworkLimits;
+  settings?: Record<string, unknown>;
+}
+
 /** MixcutOrderIn */
 export interface MixcutOrderIn {
   title?: string | null;
+  productId: string;
   frameworkId?: string | null;
-  config?: MixcutFrameworkConfig | null;
+  config?: MixcutOrderConfig | null;
   cutCount?: number;
-  scopeAssetIds?: string[];
   previewSeed?: string | null;
   reviewerId?: string | null;
   submit?: boolean;
@@ -1313,12 +1322,13 @@ export interface MixcutOrderOut {
   ownerId: string;
   reviewerId: string;
   frameworkId: string;
+  productId: string;
   status: string;
   cutCount: number;
   stateVersion?: number;
   error?: string;
-  config: MixcutFrameworkConfig;
-  scopeAssetIds?: string[];
+  config: MixcutOrderConfig;
+  segmentCounts?: MixcutSegmentCountOut[];
   cuts?: MixcutCutOut[];
   createdAt: string;
   submittedAt?: string | null;
@@ -1328,9 +1338,8 @@ export interface MixcutOrderOut {
 /** MixcutOrderPatchIn */
 export interface MixcutOrderPatchIn {
   title?: string | null;
-  config?: MixcutFrameworkConfig | null;
+  config?: MixcutOrderConfig | null;
   cutCount?: number | null;
-  scopeAssetIds?: string[] | null;
   reviewerId?: string | null;
 }
 
@@ -1338,9 +1347,8 @@ export interface MixcutOrderPatchIn {
 export interface MixcutOrderReuseOut {
   title: string;
   reviewerId: string;
-  config: MixcutFrameworkConfig;
-  scopeAssetIds?: string[];
-  droppedScopeAssetIds?: string[];
+  productId: string;
+  config: MixcutOrderConfig;
   cutCount: number;
 }
 
@@ -1351,6 +1359,16 @@ export interface MixcutOrderReviewOut {
   approvedCount?: number;
   rejectedCount?: number;
   pendingCount?: number;
+}
+
+/** 工单里的段：在配方上叠加本单的文件夹范围与（05 的）手选例外。 */
+export interface MixcutOrderSegment {
+  key: string;
+  categoryId: string;
+  tagIds?: string[];
+  folderIds?: string[];
+  includeAssetIds?: string[];
+  excludeAssetIds?: string[];
 }
 
 /** MixcutPickOut */
@@ -1442,19 +1460,33 @@ export interface MixcutReviewerOut {
   name: string;
 }
 
-/** MixcutSegment */
+/** 框架里的段：类别是硬边界，标签是软边界（空 = 不按标签过滤，多选 = 组内 OR）。 */
 export interface MixcutSegment {
   key: string;
   categoryId: string;
-  mode?: "auto" | "manual";
   tagIds?: string[];
-  assetIds?: string[];
 }
 
-/** MixcutShortageOut */
+/** 工单详情里的段池规模：只给数量，不回传大池。 */
+export interface MixcutSegmentCountOut {
+  segmentKey: string;
+  libraryAssetCount: number;
+}
+
+/** 单段估算：候选数、按本段单独能出几条、缺口。 */
+export interface MixcutSegmentEstimateOut {
+  segmentKey: string;
+  categoryId: string;
+  candidateCount: number;
+  maxCuts: number;
+  shortage?: number;
+}
+
+/** 某一段不够用：`available` 是去重后可用的原片数，缺口 = 条数 - 可出条数。 */
 export interface MixcutShortageOut {
   segmentKey: string;
   available: number;
+  missing?: number;
 }
 
 /** MixcutTagOut */

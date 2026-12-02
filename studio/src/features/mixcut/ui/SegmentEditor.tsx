@@ -1,36 +1,62 @@
-import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
+import { useMemo } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, Trash2 } from 'lucide-react';
 import type {
   MixcutCategoryOut,
-  MixcutFrameworkConfig,
-  MixcutSegment,
+  MixcutFolderOut,
   MixcutTagOut,
 } from '@/shared/api/schema';
-import { Button, Chip, Segmented, Select } from '@/shared/ui';
-import { ManualAssetPicker } from './ManualAssetPicker';
+import { Button, Chip, Select } from '@/shared/ui';
+import { cn } from '@/shared/lib/cn';
+import { flattenFolders } from '../model/folderTree';
 
-interface SegmentEditorProps {
-  config: MixcutFrameworkConfig;
-  categories: MixcutCategoryOut[];
-  tags: MixcutTagOut[];
-  onChange: (config: MixcutFrameworkConfig) => void;
+/** 一段的可编辑范围：框架只有类别/标签，工单多出文件夹（与 05 的手选例外）。 */
+export interface SegmentRangeRow {
+  key: string;
+  categoryId: string;
+  tagIds?: string[];
+  folderIds?: string[];
 }
 
-export function SegmentEditor({ config, categories, tags, onChange }: SegmentEditorProps) {
-  const [picking, setPicking] = useState<number | null>(null);
-  const segments = config.segments;
+interface SegmentEditorProps {
+  segments: SegmentRangeRow[];
+  categories: MixcutCategoryOut[];
+  tags: MixcutTagOut[];
+  /**
+   * 工单模式：传入当前产品的文件夹后出现「目录」列。
+   * 框架不传 —— 框架不存文件夹，才能跨产品复用。
+   */
+  folders?: MixcutFolderOut[];
+  /** 每段候选数（来自估算接口，去重后的原片数）；不传则显示类别规模 */
+  poolCounts?: Record<string, number>;
+  disabled?: boolean;
+  onChange: (segments: SegmentRangeRow[]) => void;
+}
+
+/**
+ * 段范围编辑器：类别（硬边界）→ 文件夹（软边界，默认含子树）→ 标签（软边界，组内 OR）。
+ *
+ * 候选数由调用方用估算接口算好传进来：这一段「实际能出几条」取决于产品、类别、
+ * 目录与标签的全部组合，前端不自己猜。
+ */
+export function SegmentEditor({
+  segments,
+  categories,
+  tags,
+  folders,
+  poolCounts,
+  disabled = false,
+  onChange,
+}: SegmentEditorProps) {
   const categoryAssetCount = useMemo(
     () => new Map(categories.map((category) => [category.id, category.assetCount])),
     [categories],
   );
+  const folderRows = useMemo(() => (folders ? flattenFolders(folders) : []), [folders]);
 
-  const update = (index: number, patch: Partial<MixcutSegment>) => {
-    onChange({
-      ...config,
-      segments: segments.map((segment, at) =>
-        at === index ? { ...segment, ...patch } : segment,
-      ),
-    });
+  const update = (index: number, patch: Partial<SegmentRangeRow>) => {
+    onChange(
+      segments.map((segment, at) => (at === index ? { ...segment, ...patch } : segment)),
+    );
   };
 
   const move = (index: number, delta: number) => {
@@ -39,76 +65,67 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
     const next = [...segments];
     const [item] = next.splice(index, 1);
     next.splice(target, 0, item);
-    onChange({ ...config, segments: next });
+    onChange(next);
   };
 
   const remove = (index: number) => {
-    onChange({ ...config, segments: segments.filter((_, at) => at !== index) });
+    onChange(segments.filter((_, at) => at !== index));
   };
 
   const add = () => {
-    onChange({
-      ...config,
-      segments: [
-        ...segments,
-        {
-          key: `s_${Math.random().toString(36).slice(2, 8)}`,
-          categoryId: categories[0]?.id ?? '',
-          mode: 'auto',
-          tagIds: [],
-          assetIds: [],
-        },
-      ],
-    });
+    onChange([
+      ...segments,
+      {
+        key: `s_${Math.random().toString(36).slice(2, 8)}`,
+        categoryId: categories[0]?.id ?? '',
+        tagIds: [],
+        folderIds: folders ? [] : undefined,
+      },
+    ]);
   };
+
+  const gridClass = folders
+    ? 'grid-cols-[28px_minmax(0,140px)_minmax(0,150px)_minmax(0,1fr)_92px_96px]'
+    : 'grid-cols-[28px_minmax(0,150px)_minmax(0,1fr)_92px_96px]';
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-ink">框架</h3>
-        <label className="flex items-center gap-1.5 text-meta text-ink-mute">
-          同一块最多用
-          <input
-            type="number"
-            min={1}
-            max={50}
-            aria-label="同一素材全单最多使用次数"
-            value={config.limits?.assetMaxUsesPerOrder ?? 1}
-            onChange={(event) =>
-              onChange({
-                ...config,
-                limits: {
-                  ...config.limits,
-                  assetMaxUsesPerOrder: Math.max(1, Number(event.target.value) || 1),
-                },
-              })
-            }
-            className="h-7 w-16 rounded-md border border-line bg-panel px-2 text-xs text-ink outline-none"
-          />
-          次（整张工单）
-        </label>
+        <h3 className="text-xs font-semibold text-ink">段落范围</h3>
+        <span className="text-meta text-ink-mute">
+          先按类别圈，再可选地收窄目录与标签；目录默认包含子目录
+        </span>
       </div>
 
       <p className="text-meta text-ink-mute xl:hidden">左右滑动查看完整表格</p>
 
       <div className="overflow-x-auto">
-        <div className="min-w-[760px]">
-          <div className="grid grid-cols-[28px_minmax(0,150px)_minmax(0,1.2fr)_72px_170px_96px] items-center gap-2 border-b border-line-soft px-2 pb-1 text-meta text-ink-mute">
+        <div className={cn('min-w-[720px]', folders && 'min-w-[900px]')}>
+          <div
+            className={cn(
+              'grid items-center gap-2 border-b border-line-soft px-2 pb-1 text-meta text-ink-mute',
+              gridClass,
+            )}
+          >
             <span>顺序</span>
-            <span>段落 / 子文件夹</span>
-            <span>功能标签</span>
-            <span>可挑素材</span>
-            <span>固定某一块</span>
+            <span>类别</span>
+            {folders && <span>目录（可多选）</span>}
+            <span>标签（组内任一）</span>
+            <span>候选素材</span>
             <span />
           </div>
 
           {segments.map((segment, index) => {
-            const manual = (segment.mode ?? 'auto') === 'manual';
-            const fixedCount = (segment.assetIds ?? []).length;
+            const pickedFolders = segment.folderIds ?? [];
+            const pickedTags = segment.tagIds ?? [];
+            const count = poolCounts?.[segment.key];
             return (
               <div
                 key={segment.key}
-                className="grid grid-cols-[28px_minmax(0,150px)_minmax(0,1.2fr)_72px_170px_96px] items-start gap-2 border-b border-line-soft px-2 py-2 text-xs last:border-b-0"
+                className={cn(
+                  'grid items-start gap-2 border-b border-line-soft px-2 py-2 text-xs last:border-b-0',
+                  gridClass,
+                )}
               >
                 <span className="pt-1 font-mono text-meta text-ink-mute">{index + 1}</span>
 
@@ -116,6 +133,7 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
                   block
                   aria-label={`第 ${index + 1} 段类别`}
                   value={segment.categoryId}
+                  disabled={disabled}
                   options={categories.map((category) => ({
                     value: category.id,
                     label: category.name,
@@ -123,23 +141,81 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
                   onChange={(event) => update(index, { categoryId: event.target.value })}
                 />
 
+                {folders && (
+                  <details className="relative">
+                    <summary
+                      className={cn(
+                        'flex h-8 cursor-pointer list-none items-center justify-between gap-2 rounded-md border border-line bg-panel px-2 text-xs text-ink-soft',
+                        disabled && 'pointer-events-none opacity-60',
+                      )}
+                      aria-label={`第 ${index + 1} 段目录`}
+                    >
+                      <span className="truncate">
+                        {pickedFolders.length === 0
+                          ? '全部目录'
+                          : `已选 ${pickedFolders.length} 个目录`}
+                      </span>
+                      <ChevronDown size={12} className="shrink-0 text-ink-mute" />
+                    </summary>
+                    <div className="absolute z-20 mt-1 max-h-60 w-64 overflow-auto rounded-md border border-line bg-panel p-1 shadow-lg">
+                      <label className="flex items-center gap-2 rounded px-1.5 py-1 text-meta text-ink-soft hover:bg-panel-soft">
+                        <input
+                          type="checkbox"
+                          aria-label={`第 ${index + 1} 段全部目录`}
+                          checked={pickedFolders.length === 0}
+                          onChange={() => update(index, { folderIds: [] })}
+                        />
+                        全部目录
+                      </label>
+                      {folderRows.length === 0 ? (
+                        <p className="px-1.5 py-2 text-meta text-ink-mute">这个产品还没有目录</p>
+                      ) : (
+                        folderRows.map(({ folder, depth }) => {
+                          const checked = pickedFolders.includes(folder.id);
+                          return (
+                            <label
+                              key={folder.id}
+                              className="flex items-center gap-2 rounded px-1.5 py-1 text-meta text-ink-soft hover:bg-panel-soft"
+                              style={{ paddingLeft: 6 + depth * 14 }}
+                            >
+                              <input
+                                type="checkbox"
+                                aria-label={`第 ${index + 1} 段目录 ${folder.name}`}
+                                checked={checked}
+                                onChange={() =>
+                                  update(index, {
+                                    folderIds: checked
+                                      ? pickedFolders.filter((id) => id !== folder.id)
+                                      : [...pickedFolders, folder.id],
+                                  })
+                                }
+                              />
+                              <span className="truncate">{folder.name}</span>
+                              <span className="ml-auto text-ink-mute">{folder.assetCount}</span>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  </details>
+                )}
+
                 <div className="flex flex-wrap gap-1 pt-0.5">
-                  {manual ? (
-                    <span className="text-meta text-ink-mute">固定素材时不看标签</span>
-                  ) : tags.length === 0 ? (
+                  {tags.length === 0 ? (
                     <span className="text-meta text-ink-mute">还没有标签</span>
                   ) : (
                     tags.map((tag) => {
-                      const checked = (segment.tagIds ?? []).includes(tag.id);
+                      const checked = pickedTags.includes(tag.id);
                       return (
                         <button
                           key={tag.id}
                           type="button"
+                          disabled={disabled}
                           onClick={() =>
                             update(index, {
                               tagIds: checked
-                                ? (segment.tagIds ?? []).filter((id) => id !== tag.id)
-                                : [...(segment.tagIds ?? []), tag.id],
+                                ? pickedTags.filter((id) => id !== tag.id)
+                                : [...pickedTags, tag.id],
                             })
                           }
                         >
@@ -152,33 +228,19 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
 
                 <span
                   className="pt-1 text-meta text-ink-mute"
-                  title="按类别统计，标签筛选后会再收窄"
+                  title="当前产品、类别、目录与标签组合下，去重后可用的素材数"
                 >
-                  {manual ? '已固定' : `${categoryAssetCount.get(segment.categoryId) ?? 0} 条`}
+                  {count === undefined
+                    ? `${categoryAssetCount.get(segment.categoryId) ?? 0} 条类别`
+                    : `${count} 条可选`}
                 </span>
-
-                <div className="flex flex-col gap-1">
-                  <Segmented
-                    aria-label={`第 ${index + 1} 段选材方式`}
-                    options={[
-                      { value: 'auto', label: '自动挑' },
-                      { value: 'manual', label: '固定' },
-                    ]}
-                    value={segment.mode ?? 'auto'}
-                    onChange={(value) => update(index, { mode: value as MixcutSegment['mode'] })}
-                  />
-                  {manual && (
-                    <Button size="sm" onClick={() => setPicking(index)}>
-                      选素材（{fixedCount}）
-                    </Button>
-                  )}
-                </div>
 
                 <div className="flex justify-end gap-1">
                   <Button
                     size="sm"
                     variant="ghost"
                     aria-label={`第 ${index + 1} 段上移`}
+                    disabled={disabled}
                     onClick={() => move(index, -1)}
                   >
                     <ArrowUp size={13} />
@@ -187,6 +249,7 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
                     size="sm"
                     variant="ghost"
                     aria-label={`第 ${index + 1} 段下移`}
+                    disabled={disabled}
                     onClick={() => move(index, 1)}
                   >
                     <ArrowDown size={13} />
@@ -195,6 +258,7 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
                     size="sm"
                     variant="ghost"
                     aria-label={`删除第 ${index + 1} 段`}
+                    disabled={disabled}
                     onClick={() => remove(index)}
                   >
                     <Trash2 size={13} />
@@ -207,24 +271,13 @@ export function SegmentEditor({ config, categories, tags, onChange }: SegmentEdi
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button size="sm" onClick={add} disabled={segments.length >= 20 || categories.length === 0}>
+        <Button size="sm" onClick={add} disabled={disabled || segments.length >= 20 || categories.length === 0}>
           + 加一段
         </Button>
         <p className="text-meta text-ink-mute">
-          每段从对应类别挑一块；标签收窄可挑范围；同一素材全单最多用{' '}
-          {config.limits?.assetMaxUsesPerOrder ?? 1} 次。
+          每段从对应类别挑一块；目录与标签只收窄范围，不会越过产品与类别。
         </p>
       </div>
-
-      {picking !== null && (
-        <ManualAssetPicker
-          open
-          categoryId={segments[picking]?.categoryId ?? ''}
-          value={segments[picking]?.assetIds ?? []}
-          onClose={() => setPicking(null)}
-          onConfirm={(assetIds) => update(picking, { assetIds })}
-        />
-      )}
     </div>
   );
 }

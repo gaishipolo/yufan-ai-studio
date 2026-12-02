@@ -232,7 +232,6 @@ Authorization: Bearer <accessToken>
 | `40089` | 400 | library | `LibraryTextInvalid` | 文本资产只支持 UTF-8 纯文本（.txt / .md），且不能为空 |
 | `40095` | 400 | mixcut | `MixcutAssetUnreadable` | 有素材已经不可读，请刷新素材库后重新选择 |
 | `40096` | 400 | mixcut | `MixcutInvalidFramework` | 框架配置不合法，请检查段、类别、标签和手动素材 |
-| `40097` | 400 | mixcut | `MixcutScopeInvalid` | 素材范围里有不在剪辑库或已失效的素材 |
 | `40098` | 400 | mixcut | `MixcutReviewInvalid` | 审片操作不合法：驳回必须填原因并选择重做或废弃 |
 | `40099` | 400 | mixcut | `MixcutReviewerInvalid` | 所选审片人没有审片权限，请重新选择 |
 | `40100` | 401 | 框架 | `Unauthorized` | 请先登录 |
@@ -294,6 +293,7 @@ Authorization: Bearer <accessToken>
 | `41382` | 413 | library | `DownloadTooLarge` | 单次打包超出上限 |
 | `41383` | 413 | library | `LibraryTextTooLarge` | 文本资产不能超过 1MB |
 | `41391` | 413 | export | `ExportTooLarge` | 导出内容过大，请缩小筛选范围后重试 |
+| `41392` | 413 | mixcut | `MixcutScopeTooLarge` | 这一段可用的素材太多，请收窄范围（文件夹或标签）后再试 |
 | `42291` | 422 | mixcut | `MixcutLocationInvalid` | 产品与文件夹不匹配，请重新选择存放位置 |
 | `42292` | 422 | mixcut | `MixcutFolderDepthExceeded` | 文件夹层级超过运维配置的上限，请调整目录结构 |
 | `42293` | 422 | mixcut | `MixcutFolderMoveInvalid` | 不能把文件夹移到自己的子目录下 |
@@ -1960,12 +1960,13 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `ownerId` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 | `stateVersion` | `number` | 否 |  |
 | `error` | `string` | 否 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
+| `segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `cuts` | `MixcutCutOut[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
@@ -1996,12 +1997,13 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `ownerId` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 | `stateVersion` | `number` | 否 |  |
 | `error` | `string` | 否 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
+| `segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `cuts` | `MixcutCutOut[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
@@ -2239,10 +2241,10 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `title` | `string \| null` | 否 |  |
+| `productId` | `string` | 是 |  |
 | `frameworkId` | `string \| null` | 否 |  |
-| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `config` | `MixcutOrderConfig \| null` | 否 |  |
 | `cutCount` | `number` | 否 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
 | `previewSeed` | `string \| null` | 否 |  |
 | `reviewerId` | `string \| null` | 否 |  |
 | `submit` | `boolean` | 否 |  |
@@ -2256,12 +2258,13 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `ownerId` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 | `stateVersion` | `number` | 否 |  |
 | `error` | `string` | 否 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
+| `segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `cuts` | `MixcutCutOut[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
@@ -2295,10 +2298,10 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `productId` | `string` | 是 |  |
 | `frameworkId` | `string \| null` | 否 |  |
-| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `config` | `MixcutOrderConfig \| null` | 否 |  |
 | `cutCount` | `number` | 否 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
 | `previewSeed` | `string \| null` | 否 |  |
 
 **响应** `ApiResponse<MixcutEstimateOut>`（前端取 `res.data`）
@@ -2307,6 +2310,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|
 | `maxCuts` | `number` | 是 |  |
 | `previewSeed` | `string` | 是 |  |
+| `segments` | `MixcutSegmentEstimateOut[]` | 否 |  |
 | `shortages` | `MixcutShortageOut[]` | 否 |  |
 
 #### `GET /api/v1/mixcut/orders/{order_id}`
@@ -2326,12 +2330,13 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `ownerId` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 | `stateVersion` | `number` | 否 |  |
 | `error` | `string` | 否 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
+| `segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `cuts` | `MixcutCutOut[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
@@ -2350,9 +2355,8 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `title` | `string \| null` | 否 |  |
-| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `config` | `MixcutOrderConfig \| null` | 否 |  |
 | `cutCount` | `number \| null` | 否 |  |
-| `scopeAssetIds` | `string[] \| null` | 否 |  |
 | `reviewerId` | `string \| null` | 否 |  |
 
 **响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
@@ -2364,12 +2368,13 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `ownerId` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 | `stateVersion` | `number` | 否 |  |
 | `error` | `string` | 否 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
+| `segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `cuts` | `MixcutCutOut[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
@@ -2392,12 +2397,13 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `ownerId` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 | `stateVersion` | `number` | 否 |  |
 | `error` | `string` | 否 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
+| `segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `cuts` | `MixcutCutOut[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
@@ -2417,9 +2423,8 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|
 | `title` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
-| `droppedScopeAssetIds` | `string[]` | 否 |  |
+| `productId` | `string` | 是 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 
 #### `GET /api/v1/mixcut/orders/{order_id}/review`
@@ -2471,12 +2476,13 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `ownerId` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 | `stateVersion` | `number` | 否 |  |
 | `error` | `string` | 否 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
+| `segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `cuts` | `MixcutCutOut[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
@@ -2587,12 +2593,13 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `[].ownerId` | `string` | 是 |  |
 | `[].reviewerId` | `string` | 是 |  |
 | `[].frameworkId` | `string` | 是 |  |
+| `[].productId` | `string` | 是 |  |
 | `[].status` | `string` | 是 |  |
 | `[].cutCount` | `number` | 是 |  |
 | `[].stateVersion` | `number` | 否 |  |
 | `[].error` | `string` | 否 |  |
-| `[].config` | `MixcutFrameworkConfig` | 是 |  |
-| `[].scopeAssetIds` | `string[]` | 否 |  |
+| `[].config` | `MixcutOrderConfig` | 是 |  |
+| `[].segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `[].cuts` | `MixcutCutOut[]` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
 | `[].submittedAt` | `string \| null` | 否 |  |
@@ -6691,10 +6698,10 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `productId` | `string` | 是 |  |
 | `frameworkId` | `string \| null` | 否 |  |
-| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `config` | `MixcutOrderConfig \| null` | 否 |  |
 | `cutCount` | `number` | 否 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
 | `previewSeed` | `string \| null` | 否 |  |
 
 ### `MixcutEstimateOut`
@@ -6703,6 +6710,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 |---|---|---|---|
 | `maxCuts` | `number` | 是 |  |
 | `previewSeed` | `string` | 是 |  |
+| `segments` | `MixcutSegmentEstimateOut[]` | 否 |  |
 | `shortages` | `MixcutShortageOut[]` | 否 |  |
 
 ### `MixcutFolderCopyIn`
@@ -6756,7 +6764,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `schemaVersion` | `number` | 否 |  |
+| `schemaVersion` | `2` | 否 |  |
 | `segments` | `MixcutSegment[]` | 是 |  |
 | `limits` | `MixcutFrameworkLimits` | 否 |  |
 | `settings` | `Record<string, unknown>` | 否 |  |
@@ -6793,15 +6801,24 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string \| null` | 否 |  |
 | `config` | `MixcutFrameworkConfig \| null` | 否 |  |
 
+### `MixcutOrderConfig`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `schemaVersion` | `2` | 否 |  |
+| `segments` | `MixcutOrderSegment[]` | 是 |  |
+| `limits` | `MixcutFrameworkLimits` | 否 |  |
+| `settings` | `Record<string, unknown>` | 否 |  |
+
 ### `MixcutOrderIn`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `title` | `string \| null` | 否 |  |
+| `productId` | `string` | 是 |  |
 | `frameworkId` | `string \| null` | 否 |  |
-| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `config` | `MixcutOrderConfig \| null` | 否 |  |
 | `cutCount` | `number` | 否 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
 | `previewSeed` | `string \| null` | 否 |  |
 | `reviewerId` | `string \| null` | 否 |  |
 | `submit` | `boolean` | 否 |  |
@@ -6815,12 +6832,13 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `ownerId` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
+| `productId` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 | `stateVersion` | `number` | 否 |  |
 | `error` | `string` | 否 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
+| `segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `cuts` | `MixcutCutOut[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
@@ -6831,9 +6849,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `title` | `string \| null` | 否 |  |
-| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `config` | `MixcutOrderConfig \| null` | 否 |  |
 | `cutCount` | `number \| null` | 否 |  |
-| `scopeAssetIds` | `string[] \| null` | 否 |  |
 | `reviewerId` | `string \| null` | 否 |  |
 
 ### `MixcutOrderReuseOut`
@@ -6842,9 +6859,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 |---|---|---|---|
 | `title` | `string` | 是 |  |
 | `reviewerId` | `string` | 是 |  |
-| `config` | `MixcutFrameworkConfig` | 是 |  |
-| `scopeAssetIds` | `string[]` | 否 |  |
-| `droppedScopeAssetIds` | `string[]` | 否 |  |
+| `productId` | `string` | 是 |  |
+| `config` | `MixcutOrderConfig` | 是 |  |
 | `cutCount` | `number` | 是 |  |
 
 ### `MixcutOrderReviewOut`
@@ -6856,6 +6872,19 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `approvedCount` | `number` | 否 |  |
 | `rejectedCount` | `number` | 否 |  |
 | `pendingCount` | `number` | 否 |  |
+
+### `MixcutOrderSegment`
+
+工单里的段：在配方上叠加本单的文件夹范围与（05 的）手选例外。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `folderIds` | `string[]` | 否 |  |
+| `includeAssetIds` | `string[]` | 否 |  |
+| `excludeAssetIds` | `string[]` | 否 |  |
 
 ### `MixcutPickOut`
 
@@ -6959,20 +6988,44 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 ### `MixcutSegment`
 
+框架里的段：类别是硬边界，标签是软边界（空 = 不按标签过滤，多选 = 组内 OR）。
+
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `key` | `string` | 是 |  |
 | `categoryId` | `string` | 是 |  |
-| `mode` | `"auto" \| "manual"` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
-| `assetIds` | `string[]` | 否 |  |
+
+### `MixcutSegmentCountOut`
+
+工单详情里的段池规模：只给数量，不回传大池。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentKey` | `string` | 是 |  |
+| `libraryAssetCount` | `number` | 是 |  |
+
+### `MixcutSegmentEstimateOut`
+
+单段估算：候选数、按本段单独能出几条、缺口。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentKey` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `candidateCount` | `number` | 是 |  |
+| `maxCuts` | `number` | 是 |  |
+| `shortage` | `number` | 否 |  |
 
 ### `MixcutShortageOut`
+
+某一段不够用：`available` 是去重后可用的原片数，缺口 = 条数 - 可出条数。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `segmentKey` | `string` | 是 |  |
 | `available` | `number` | 是 |  |
+| `missing` | `number` | 否 |  |
 
 ### `MixcutTagOut`
 

@@ -116,10 +116,12 @@ class MixcutOrderForbidden(AppError):
     http_status = 403
 
 
-class MixcutScopeInvalid(AppError):
-    code = errors.code(400, 7)
-    message = "素材范围里有不在剪辑库或已失效的素材"
-    http_status = 400
+class MixcutScopeTooLarge(AppError):
+    """单段候选池超过运维配置的上限：范围太大，收窄后再试。"""
+
+    code = errors.code(413, 2)
+    message = "这一段可用的素材太多，请收窄范围（文件夹或标签）后再试"
+    http_status = 413
 
 
 class MixcutOrderState(AppError):
