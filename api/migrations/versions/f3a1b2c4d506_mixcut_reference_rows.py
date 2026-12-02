@@ -129,6 +129,15 @@ def upgrade() -> None:
         .execute(sa.text("SELECT id, library_asset_id, tag_id FROM mixcut_asset_tags"))
         .fetchall()
     )
+
+    # PostgreSQL 的唯一约束名在同一 schema 内全局唯一：旧表还在时建同名约束
+    # `uq_mixcut_asset_tags_asset_tag` 会报 `relation ... already exists`。
+    # 这里先把标签读进内存、删掉旧表腾出约束名，再建同名约束的替代表——数据不丢，
+    # 最终表也保留模型声明的约束名（否则 `alembic check` / `compare_metadata`
+    # 会因约束名与模型不一致而判出差异）。不能用 batch_alter_table：换表更快、
+    # 两种库一致，也是本条迁移既定的做法。
+    op.drop_index("ix_mixcut_asset_tags_tag", table_name=_TAGS)
+    op.drop_table(_TAGS)
     op.create_table(
         _TAGS_V2,
         sa.Column("id", sa.String(length=32), nullable=False),
@@ -157,8 +166,6 @@ def upgrade() -> None:
             tag_payload,
         )
 
-    op.drop_index("ix_mixcut_asset_tags_tag", table_name=_TAGS)
-    op.drop_table(_TAGS)
     op.rename_table(_TAGS_V2, _TAGS)
     op.create_index("ix_mixcut_asset_tags_tag", _TAGS, ["tag_id"])
 
@@ -232,6 +239,11 @@ def downgrade() -> None:
         )
         .fetchall()
     )
+
+    # 同升级：旧表还在时同名唯一约束会被 PostgreSQL 拒绝（relation already exists）。
+    # 先读进内存、删旧表腾出约束名，再建同名约束的替代表，最终表沿用模型声明的约束名。
+    op.drop_index("ix_mixcut_asset_tags_tag", table_name=_TAGS)
+    op.drop_table(_TAGS)
     op.create_table(
         "mixcut_asset_tags_old",
         sa.Column("id", sa.String(length=32), nullable=False),
@@ -261,8 +273,6 @@ def downgrade() -> None:
             tag_payload,
         )
 
-    op.drop_index("ix_mixcut_asset_tags_tag", table_name=_TAGS)
-    op.drop_table(_TAGS)
     op.rename_table("mixcut_asset_tags_old", _TAGS)
     op.create_index("ix_mixcut_asset_tags_tag", _TAGS, ["tag_id"])
 

@@ -167,6 +167,134 @@ def test_mixcut_projection_follows_the_original_not_the_reference(client: TestCl
     assert asyncio.run(projection_count()) == 0
 
 
+def test_mixcut_duplicate_reference_candidates_stay_per_category(client: TestClient) -> None:
+    """同一原片在前段/后段各一条引用：两个类别的段候选都能拿到它，标签不互相污染。
+
+    候选按「原片 + 类别」折叠（而不是「任意一条引用的类别 + 全部标签」）：否则前段
+    引用与后段引用会互相吞并，出现「素材明明加了却选不到」或「前段候选带着后段标签」。
+    """
+    headers = admin_headers(client)
+
+    import uuid
+
+    suffix = uuid.uuid4().hex[:8]
+    front_tag = client.post(
+        f"{API}/mixcut/tags",
+        json={"name": f"前段标签-{suffix}", "sortOrder": 50},
+        headers=headers,
+    ).json()["data"]
+    back_tag = client.post(
+        f"{API}/mixcut/tags",
+        json={"name": f"后段标签-{suffix}", "sortOrder": 51},
+        headers=headers,
+    ).json()["data"]
+    asset = upload_image(
+        client, API, headers, name=f"mixcut-dup-cand-{suffix}.png", color=f"#{suffix[:6]}"
+    )
+    for category, tag in (("cat_front", front_tag["id"]), ("cat_back", back_tag["id"])):
+        added = client.post(
+            f"{API}/mixcut/assets",
+            json={
+                "libraryAssetIds": [asset["id"]],
+                "categoryId": category,
+                "tagIds": [tag],
+            },
+            headers=headers,
+        )
+        assert added.status_code == 201, added.text
+
+    def estimate(category_id: str, tag_ids: list[str]) -> dict:
+        response = client.post(
+            f"{API}/mixcut/orders/estimate",
+            json={
+                "config": {
+                    "segments": [
+                        {
+                            "key": "s1",
+                            "categoryId": category_id,
+                            "mode": "auto",
+                            "tagIds": tag_ids,
+                        }
+                    ]
+                },
+                "cutCount": 1,
+                "scopeAssetIds": [asset["id"]],
+            },
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    assert estimate("cat_front", [])["maxCuts"] == 1, "前段候选要能拿到这条原片"
+    assert estimate("cat_back", [])["maxCuts"] == 1, "后段候选也要能拿到同一条原片"
+    polluted = estimate("cat_front", [back_tag["id"]])
+    assert polluted["maxCuts"] == 0, "前段候选不能带上只在后段引用上打的标签"
+    assert [item["segmentKey"] for item in polluted["shortages"]] == ["s1"]
+
+
+def test_mixcut_bulk_remove_cleans_orphan_projection(client: TestClient) -> None:
+    """批量删掉同一原片的最后一条引用时，投影也要清理（单删之外的另一条路径）。"""
+    import asyncio
+    import uuid
+
+    from sqlalchemy import func, select
+
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutAssetProjection
+
+    headers = admin_headers(client)
+    asset = upload_image(
+        client,
+        API,
+        headers,
+        name=f"mixcut-bulk-orphan-{uuid.uuid4().hex[:8]}.png",
+        color=f"#{uuid.uuid4().hex[:6]}",
+    )
+    for category in ("cat_front", "cat_back"):
+        created = client.post(
+            f"{API}/mixcut/assets",
+            json={"libraryAssetIds": [asset["id"]], "categoryId": category},
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+    ref_ids = [row["id"] for row in _references(client, headers, libraryAssetId=asset["id"])]
+    assert len(ref_ids) == 2
+
+    def projection_count() -> int:
+        async def run() -> int:
+            async with get_session_factory()() as session:
+                return int(
+                    await session.scalar(
+                        select(func.count()).where(
+                            MixcutAssetProjection.library_asset_id == asset["id"]
+                        )
+                    )
+                    or 0
+                )
+
+        return asyncio.run(run())
+
+    assert projection_count() == 1
+
+    partial = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": [ref_ids[0]], "action": "remove"},
+        headers=headers,
+    )
+    assert partial.status_code == 200, partial.text
+    assert partial.json()["data"]["affected"] == 1
+    assert projection_count() == 1, "还有引用时投影不能删"
+
+    final = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": [ref_ids[1]], "action": "remove"},
+        headers=headers,
+    )
+    assert final.status_code == 200, final.text
+    assert final.json()["data"]["affected"] == 1
+    assert projection_count() == 0, "最后一条引用被批量删除后，投影要清理"
+
+
 def test_mixcut_assets_require_category_and_known_location(client: TestClient) -> None:
     headers = admin_headers(client)
     asset = upload_image(client, API, headers, name="mixcut-location.png", color="orange")

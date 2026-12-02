@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import get_settings
@@ -440,21 +440,15 @@ class MixcutAssetService:
         row = await self.session.get(MixcutAsset, reference_id)
         if row is None:
             raise MixcutAssetNotFound()
+        # 先锁投影行再删引用：让「删最后一条引用 → 清孤儿投影」串行化（见 helper 注释）。
+        await self._lock_projection_rows([row.library_asset_id])
         await self.session.execute(
             delete(MixcutAssetTag).where(MixcutAssetTag.mixcut_asset_id == row.id)
         )
         await self.session.delete(row)
         await self.session.flush()
         # 投影按原片维护：只有最后一条引用消失时才清理。
-        remaining = await self.session.scalar(
-            select(func.count()).where(MixcutAsset.library_asset_id == row.library_asset_id)
-        )
-        if not remaining:
-            await self.session.execute(
-                delete(MixcutAssetProjection).where(
-                    MixcutAssetProjection.library_asset_id == row.library_asset_id
-                )
-            )
+        await self._drop_orphan_projections([row.library_asset_id])
         await self.session.commit()
 
     async def create_category(self, *, name: str, sort_order: int) -> MixcutCategoryOut:
@@ -617,6 +611,8 @@ class MixcutAssetService:
             affected = len(targets)
         elif action == "remove":
             if targets:
+                # 先锁投影行再删引用，与单删走同一套串行化（见 helper 注释）。
+                await self._lock_projection_rows(library_ids)
                 await self.session.execute(
                     delete(MixcutAssetTag).where(MixcutAssetTag.mixcut_asset_id.in_(targets))
                 )
@@ -631,25 +627,44 @@ class MixcutAssetService:
         await self.session.commit()
         return MixcutBulkOut(affected=affected)
 
-    async def _drop_orphan_projections(self, library_ids: Sequence[str]) -> None:
-        """投影按原片维护：最后一条引用被删掉时才清理。"""
+    async def _lock_projection_rows(self, library_ids: Sequence[str]) -> None:
+        """删除引用**之前**，按确定顺序锁住涉及的投影行，串行化并发删除。
+
+        两个事务各删同一原片的一条引用时，若不串行化，双方都看得到对方尚未提交的
+        引用 → 都不删投影 → 提交后原片零引用却留下孤儿投影。这里对投影行做
+        `SELECT ... FOR UPDATE`（按 `library_asset_id` 升序，避免多行时交叉死锁），
+        让后到的事务等前一个提交；此时 `NOT EXISTS` 才能看到对方已删的引用。
+
+        SQLite 不支持 FOR UPDATE（编译期忽略），但它用库级写锁天然串行；该行锁
+        语义真正在 PostgreSQL 上生效（测试默认跑 SQLite，故并发窗口靠推理 + PG 验证）。
+        """
         wanted = [item for item in dict.fromkeys(library_ids) if item]
         if not wanted:
             return
-        still_referenced = set(
-            await self.session.scalars(
-                select(MixcutAsset.library_asset_id).where(
-                    MixcutAsset.library_asset_id.in_(wanted)
-                )
+        await self.session.execute(
+            select(MixcutAssetProjection.library_asset_id)
+            .where(MixcutAssetProjection.library_asset_id.in_(wanted))
+            .order_by(MixcutAssetProjection.library_asset_id)
+            .with_for_update()
+        )
+
+    async def _drop_orphan_projections(self, library_ids: Sequence[str]) -> None:
+        """投影按原片维护：一条语句删掉「已无任何引用」的投影行。
+
+        `NOT EXISTS` 表达唯一不变量（有投影 ⇔ 至少一条引用），单删与批量删共用这一份
+        实现，不再各自 count 再删，避免两份逻辑漂移。
+        """
+        wanted = [item for item in dict.fromkeys(library_ids) if item]
+        if not wanted:
+            return
+        await self.session.execute(
+            delete(MixcutAssetProjection).where(
+                MixcutAssetProjection.library_asset_id.in_(wanted),
+                ~exists().where(
+                    MixcutAsset.library_asset_id == MixcutAssetProjection.library_asset_id
+                ),
             )
         )
-        orphans = [item for item in wanted if item not in still_referenced]
-        if orphans:
-            await self.session.execute(
-                delete(MixcutAssetProjection).where(
-                    MixcutAssetProjection.library_asset_id.in_(orphans)
-                )
-            )
 
     async def list_products(self) -> list[MixcutProductOut]:
         """产品卡片墙的数据源：只读列表 + 引用数。"""
