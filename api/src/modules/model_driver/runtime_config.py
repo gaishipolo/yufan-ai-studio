@@ -451,17 +451,26 @@ def _display_value(field: ConfigField, value: str, source: str) -> tuple[str, st
 
     归一用字段自己的 `validate`，不引入第二套规则。失败时 `value` 回落默认值，
     原因原样带出（它已经写清了合法范围），页面照此显示。
+
+    空值要分两种：`source == "default"` 是「没配」（布尔开关显示关闭、整数空白），
+    而环境变量或库里**写成空串**是「配错了」—— 访问器对空串同样回落默认值，
+    所以这里必须走一遍校验并给出说明，否则开关显示「关闭」、运行时却是开启
+    （2026-12-04 复评 F1）。
     """
     if field.secret or field.input_type not in {"integer", "boolean"}:
         return value, ""
-    if not value:
+    if not value and source == "default":
         # 没配的开关按「关闭」展示（沿用既有行为）；整数项没有值就无可归一。
         return ("false" if field.input_type == "boolean" else ""), ""
     try:
         return field.validate(value), ""
     except ValueError as exc:
         where = "环境变量值" if source == "environment" else "数据库中的值"
-        fallback = f"按默认值 {field.default} 生效" if field.default else "按空值生效"
+        fallback = (
+            f"按默认值 {field.default} 生效"
+            if field.default
+            else "这一项没有默认值，运行时取不到合法值"
+        )
         return field.default, f"{where}非法（{exc}），运行时{fallback}"
 
 

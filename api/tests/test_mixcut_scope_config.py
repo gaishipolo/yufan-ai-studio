@@ -290,6 +290,35 @@ async def test_invalid_environment_boolean_is_explained_to_the_page(
     assert sc.get_scope_limits().folder_include_descendants is True
 
 
+async def test_empty_environment_value_is_not_shown_as_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """env 写成空串也是「配错了」，不能显示成关闭。
+
+    `.env` 里留着 `KEY=` 是运维最常犯的写法之一：访问器把它当非法值回落默认值
+    （true），页面若把空串直接映射成 `false`，开关显示关闭、运行时却开启 ——
+    与 I1 同一条反例，只差一个字符（2026-12-04 复评 F1）。
+    """
+    monkeypatch.setenv(sc.DESCENDANTS_KEY, "")
+
+    item = (await _items())[sc.DESCENDANTS_KEY]
+    assert (item.value, item.source, item.editable) == ("true", "environment", False)
+    assert "环境变量值非法" in item.warning
+    assert "默认值 true" in item.warning
+    assert sc.get_scope_limits().folder_include_descendants is True
+
+
+async def test_empty_environment_integer_uses_the_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(sc.DEPTH_KEY, "")
+
+    item = (await _items())[sc.DEPTH_KEY]
+    assert (item.value, item.source) == ("8", "environment")
+    assert "默认值 8" in item.warning
+    assert sc.get_scope_limits().folder_max_depth == 8
+
+
 async def test_invalid_environment_value_falls_back_and_warns_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
