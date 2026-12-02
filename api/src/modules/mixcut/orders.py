@@ -1144,6 +1144,10 @@ class MixcutOrderService:
         usage: dict[str, int] | None = None,
     ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
         """按段池随机凑整单：一条成片里同一原片只出现一次，全单遵守使用上限。"""
+        # 段为空只可能来自 v1 旧工单的兜底配置（07 清场前）：宁可报「素材不够」，
+        # 也不能悄悄建出没有 pick 的空成片。
+        if not config.segments:
+            return [], Shortage(segment_key="", available=0, missing=cut_count)
         cap = max(1, config.limits.asset_max_uses_per_order)
         usage = dict(usage or {})
         generated: list[list[dict[str, object]]] = []
