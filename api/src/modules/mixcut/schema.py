@@ -134,14 +134,14 @@ class MixcutAssetsCopiedOut(CamelModel):
     #: 真正新建的引用条数
     copied: int
     #: 目标位置已有同一原片而未复制的条数
-    skipped: int = 0
+    skipped: int
 
 
 class MixcutAssetsMovedOut(CamelModel):
     #: 真正落位的引用条数（已在目标位置也算落位）
     moved: int
     #: 目标位置已有同一原片而留在原地的条数
-    skipped: int = 0
+    skipped: int
 
 
 class MixcutFolderCopyIn(CamelModel):
@@ -158,11 +158,11 @@ class MixcutFolderCopyIn(CamelModel):
 class MixcutFolderCopyOut(CamelModel):
     folder: MixcutFolderOut
     #: 新建的目录数（含根）
-    copied_folders: int = 0
+    copied_folders: int
     #: 新建的引用数
-    copied_assets: int = 0
+    copied_assets: int
     #: 因同一目录已有同一原片而跳过的条数
-    skipped: int = 0
+    skipped: int
 
 
 class MixcutAssetPatchIn(CamelModel):
@@ -211,7 +211,7 @@ class MixcutBulkOut(CamelModel):
     #: 真正落位/生效的条数
     affected: int
     #: 因目标位置已有同一原片而未移动的条数（只有移动类动作会非零）
-    skipped: int = 0
+    skipped: int
 
 
 class MixcutShortageOut(CamelModel):

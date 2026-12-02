@@ -18491,13 +18491,13 @@
           },
           "skipped": {
             "type": "integer",
-            "title": "Skipped",
-            "default": 0
+            "title": "Skipped"
           }
         },
         "type": "object",
         "required": [
-          "copied"
+          "copied",
+          "skipped"
         ],
         "title": "MixcutAssetsCopiedOut"
       },
@@ -18549,13 +18549,13 @@
           },
           "skipped": {
             "type": "integer",
-            "title": "Skipped",
-            "default": 0
+            "title": "Skipped"
           }
         },
         "type": "object",
         "required": [
-          "moved"
+          "moved",
+          "skipped"
         ],
         "title": "MixcutAssetsMovedOut"
       },
@@ -18638,13 +18638,13 @@
           },
           "skipped": {
             "type": "integer",
-            "title": "Skipped",
-            "default": 0
+            "title": "Skipped"
           }
         },
         "type": "object",
         "required": [
-          "affected"
+          "affected",
+          "skipped"
         ],
         "title": "MixcutBulkOut"
       },
@@ -18858,23 +18858,23 @@
           },
           "copiedFolders": {
             "type": "integer",
-            "title": "Copiedfolders",
-            "default": 0
+            "title": "Copiedfolders"
           },
           "copiedAssets": {
             "type": "integer",
-            "title": "Copiedassets",
-            "default": 0
+            "title": "Copiedassets"
           },
           "skipped": {
             "type": "integer",
-            "title": "Skipped",
-            "default": 0
+            "title": "Skipped"
           }
         },
         "type": "object",
         "required": [
-          "folder"
+          "folder",
+          "copiedFolders",
+          "copiedAssets",
+          "skipped"
         ],
         "title": "MixcutFolderCopyOut"
       },

@@ -1764,7 +1764,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `affected` | `number` | 是 |  |
-| `skipped` | `number` | 否 |  |
+| `skipped` | `number` | 是 |  |
 
 #### `POST /api/v1/mixcut/assets/copy`
 
@@ -1783,7 +1783,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `copied` | `number` | 是 |  |
-| `skipped` | `number` | 否 |  |
+| `skipped` | `number` | 是 |  |
 
 #### `POST /api/v1/mixcut/assets/move`
 
@@ -1802,7 +1802,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `moved` | `number` | 是 |  |
-| `skipped` | `number` | 否 |  |
+| `skipped` | `number` | 是 |  |
 
 #### `GET /api/v1/mixcut/assets/{reference_id}`
 
@@ -2122,9 +2122,9 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `folder` | `MixcutFolderOut` | 是 |  |
-| `copiedFolders` | `number` | 否 |  |
-| `copiedAssets` | `number` | 否 |  |
-| `skipped` | `number` | 否 |  |
+| `copiedFolders` | `number` | 是 |  |
+| `copiedAssets` | `number` | 是 |  |
+| `skipped` | `number` | 是 |  |
 
 #### `GET /api/v1/mixcut/frameworks`
 
@@ -6627,7 +6627,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `copied` | `number` | 是 |  |
-| `skipped` | `number` | 否 |  |
+| `skipped` | `number` | 是 |  |
 
 ### `MixcutAssetsIn`
 
@@ -6644,7 +6644,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `moved` | `number` | 是 |  |
-| `skipped` | `number` | 否 |  |
+| `skipped` | `number` | 是 |  |
 
 ### `MixcutBulkIn`
 
@@ -6662,7 +6662,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `affected` | `number` | 是 |  |
-| `skipped` | `number` | 否 |  |
+| `skipped` | `number` | 是 |  |
 
 ### `MixcutCategoryOut`
 
@@ -6720,9 +6720,9 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `folder` | `MixcutFolderOut` | 是 |  |
-| `copiedFolders` | `number` | 否 |  |
-| `copiedAssets` | `number` | 否 |  |
-| `skipped` | `number` | 否 |  |
+| `copiedFolders` | `number` | 是 |  |
+| `copiedAssets` | `number` | 是 |  |
+| `skipped` | `number` | 是 |  |
 
 ### `MixcutFolderIn`
 

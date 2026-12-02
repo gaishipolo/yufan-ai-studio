@@ -1147,7 +1147,7 @@ export interface MixcutAssetsAddedOut {
 /** MixcutAssetsCopiedOut */
 export interface MixcutAssetsCopiedOut {
   copied: number;
-  skipped?: number;
+  skipped: number;
 }
 
 /** MixcutAssetsIn */
@@ -1162,7 +1162,7 @@ export interface MixcutAssetsIn {
 /** MixcutAssetsMovedOut */
 export interface MixcutAssetsMovedOut {
   moved: number;
-  skipped?: number;
+  skipped: number;
 }
 
 /** MixcutBulkIn */
@@ -1178,7 +1178,7 @@ export interface MixcutBulkIn {
 /** MixcutBulkOut */
 export interface MixcutBulkOut {
   affected: number;
-  skipped?: number;
+  skipped: number;
 }
 
 /** MixcutCategoryOut */
@@ -1228,9 +1228,9 @@ export interface MixcutFolderCopyIn {
 /** MixcutFolderCopyOut */
 export interface MixcutFolderCopyOut {
   folder: MixcutFolderOut;
-  copiedFolders?: number;
-  copiedAssets?: number;
-  skipped?: number;
+  copiedFolders: number;
+  copiedAssets: number;
+  skipped: number;
 }
 
 /** MixcutFolderIn */
