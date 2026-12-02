@@ -1,4 +1,4 @@
-"""运维页可编辑的运行时配置：声明清单 + 原子写 `.env` + 脱敏。
+"""运维页可编辑的运行时配置：声明清单 + 加密落库 + 脱敏。
 
 ## 为什么放在 model_driver 模块
 
@@ -7,9 +7,9 @@
 业务模块之间又不许互相 import，所以清单只能放在运维页所属的模块里。
 白名单的两个 key 只是字符串声明，不需要 import image / library。
 
-写入机制（解析 env、原子替换）是本模块内部实现，不跨模块复用；
-热生效缓存本身在 `infra/env_settings.py`，那里不含任何供应商名。
-读-改-写互斥锁在 `infra/env_lock.py`，与 LLM 配置页共用同一把锁。
+读写机制在 `infra/runtime_settings`（加解密、revision CAS、快照解析），
+本模块只负责「哪些键能改、怎么校验、怎么脱敏」。加密 KV 里不含任何供应商名，
+所以它可以放在框架层。
 
 ## 清单从哪来
 
@@ -22,17 +22,21 @@
 
 ## 写入语义
 
-- **只改声明过的键**，其它行原样保留（含注释、空行、顺序）；
-- 原子写：同目录临时文件 + `os.replace()`，中途失败不留半截 `.env`；
-- 写完清掉配置缓存（`infra.env_settings.clear_cache()`），下一次请求即生效；
+- **只改声明过的键**，其它键原样保留（`runtime_settings` 是键值表，没有「整份文件」）；
+- 单事务写：加密 upsert + revision 自增（`store.write`），CAS 冲突整笔重试；
+- 写完立刻刷新本地 resolver，保存的这个副本下一次读就是新值，不必重启；
+  其它副本靠 revision 轮询（约 1~2 秒）收敛；
 - 审计只记「哪个键变了」，**不记值**（密钥写进审计表就收不回来）。
+
+空值语义：必填项拒绝空值；可选非密钥置空 = 删除该行（回落默认值）；
+密钥留空 = 不改。
 
 ## 环境变量优先级与只读项
 
-pydantic-settings 的优先级是 `os.environ > .env 文件 > 默认值`。若某个键由
-进程环境变量注入（容器 secrets / systemd Environment），改 `.env` **不会生效**。
-这类项在清单里标 `source=environment`、`editable=False`，页面明说原因，
-而不是让用户改完一片绿、下次请求还是旧值。
+优先级是 `os.environ > 数据库 > 默认值`（`resolver.effective` 里环境变量
+实时读取）。若某个键由进程环境变量注入（容器 secrets / systemd Environment），
+改库**不会生效**。这类项在清单里标 `source=environment`、`editable=False`，
+页面明说原因，而不是让用户改完一片绿、下次请求还是旧值。
 
 ## 密钥脱敏
 
@@ -47,17 +51,17 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
-from core.config import ENV_FILE
-from infra.atomic_file import atomic_write_text
-from infra.env_lock import env_write_lock
-from infra.env_settings import clear_cache
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.logging import get_logger
 from infra.http import validate_public_url
+from infra.runtime_settings import store
+from infra.runtime_settings.resolve import ConfigUnavailable, get_resolver
 
-_ENV_PATH = Path(ENV_FILE)
+logger = get_logger(__name__)
 
-#: 单值长度上限。白名单/URL 都不会超；挡住误粘贴整段文本把 .env 写坏。
+#: 单值长度上限。白名单/URL 都不会超；挡住误粘贴整段文本把库里的值撑坏。
 _MAX_VALUE_LEN = 2048
 #: 域名白名单单项：只认 host[:port]，不认带协议/路径的 URL（那是 SSRF 入口）。
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$")
@@ -167,7 +171,7 @@ _FEATURE_FIELDS: tuple[tuple[str, str, str], ...] = (
     (
         "free_queue_enabled",
         "免费队列",
-        "关闭后只保留积分队列；改回 true 并重启后端恢复选项",
+        "关闭后只保留积分队列；修改后模型选项与提交校验立即生效",
     ),
 )
 _FEATURE_GROUP = "功能开关"
@@ -186,7 +190,16 @@ _FIELD_LABELS: tuple[tuple[str, str, str], ...] = (
         "供应商 API 地址，必须是完整的公网 http(s) URL（不能指向内网或本机）",
     ),
     ("browser_urls", "队列账号池", "逗号分隔的浏览器调试地址；换账号不必重启"),
-    ("browser_url", "队列账号", "浏览器调试地址；换账号不必重启"),
+    (
+        "credits_browser_url",
+        "积分队列账号",
+        "积分队列使用的浏览器调试地址；开启积分队列时必填",
+    ),
+    (
+        "browser_url",
+        "兜底队列账号",
+        "账号池为空时使用的浏览器调试地址；代码默认 http://127.0.0.1:9226",
+    ),
 )
 
 
@@ -199,6 +212,9 @@ def _discover_vendor_fields() -> tuple[ConfigField, ...]:
     —— 不需要记得来改这份清单。
 
     白名单 Settings（image / library）不带这些字段名，不会被误收进来。
+    `LLM` 前缀整体跳过：具名供应商由 LLM 配置页管理（`LLM_<NAME>_*`），
+    这里只会发现旧的 `LLM_BASE_URL` / `LLM_API_KEY`（默认供应商已废弃），
+    摆在运维页只会让人以为 LLM 没配。
     """
     import importlib
     import pkgutil
@@ -216,6 +232,8 @@ def _discover_vendor_fields() -> tuple[ConfigField, ...]:
     found: dict[str, ConfigField] = {}
     for cls in classes:
         prefix = str(cls.model_config.get("env_prefix") or "").upper()
+        if prefix.rstrip("_") == "LLM":
+            continue
         for name in cls.model_fields:
             lower = name.lower()
             feature = next(
@@ -282,7 +300,7 @@ class ConfigItem:
     configured: bool
     fingerprint: str
     masked: str
-    source: str  # environment / env_file / default
+    source: str  # environment / database / default
     editable: bool
     hint: str
     required: bool
@@ -296,44 +314,6 @@ class ConfigUpdate:
     updated: tuple[str, ...]
     unchanged: tuple[str, ...]
     skipped: tuple[str, ...]
-
-
-def _read_env_lines() -> list[str]:
-    try:
-        return _ENV_PATH.read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError:
-        return []
-    except OSError:
-        # 读不了就别装作能写：让上层报出来，不静默吞掉
-        raise
-
-
-def _env_file_values(lines: list[str]) -> dict[str, str]:
-    """只认 `KEY=value` / `export KEY=value`，忽略注释与空行。"""
-    values: dict[str, str] = {}
-    pattern = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
-    for line in lines:
-        match = pattern.match(line)
-        if match is None:
-            continue
-        raw = match.group(2).strip()
-        # 去掉成对的引号（.env 常见写法），不做变量展开
-        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
-            raw = raw[1:-1]
-        values[match.group(1)] = raw
-    return values
-
-
-def _effective(key: str, file_values: dict[str, str]) -> tuple[str, str, bool]:
-    """返回 (当前生效值, 来源, 是否可编辑)。
-
-    进程环境变量优先于 `.env` 文件：由环境变量提供时页面改文件没用，标只读。
-    """
-    if key in os.environ:
-        return os.environ[key], "environment", False
-    if key in file_values:
-        return file_values[key], "env_file", True
-    return "", "default", True
 
 
 def _fingerprint(value: str) -> str:
@@ -354,50 +334,34 @@ def _mask(value: str) -> str:
 
 
 def list_items() -> tuple[ConfigItem, ...]:
-    """当前生效的配置清单（密钥只有掩码与指纹，没有完整明文）。"""
-    lines = _read_env_lines()
-    file_values = _env_file_values(lines)
+    """当前生效的配置清单（密钥只有掩码与指纹，没有完整明文）。
+
+    读的是进程内快照（resolver），不会为每次 GET 打库：刷新由启动任务、
+    写入后的显式 refresh 与周期轮询负责。
+    """
+    resolver = get_resolver()
     items: list[ConfigItem] = []
     for field in FIELDS:
-        value, source, editable = _effective(field.key, file_values)
+        value, source = resolver.effective(field.key)
         if field.input_type == "boolean" and not value:
             value = "false"
-        if field.secret:
-            items.append(
-                ConfigItem(
-                    key=field.key,
-                    label=field.label,
-                    group=field.group,
-                    secret=True,
-                    value="",
-                    configured=bool(value),
-                    fingerprint=_fingerprint(value) if value else "",
-                    masked=_mask(value),
-                    source=source,
-                    editable=editable,
-                    hint=field.hint,
-                    required=field.required,
-                    input_type=field.input_type,
-                )
+        items.append(
+            ConfigItem(
+                key=field.key,
+                label=field.label,
+                group=field.group,
+                secret=field.secret,
+                value="" if field.secret else value,
+                configured=bool(value),
+                fingerprint=_fingerprint(value) if field.secret and value else "",
+                masked=_mask(value) if field.secret else "",
+                source=source,
+                editable=source != "environment",
+                hint=field.hint,
+                required=field.required,
+                input_type=field.input_type,
             )
-        else:
-            items.append(
-                ConfigItem(
-                    key=field.key,
-                    label=field.label,
-                    group=field.group,
-                    secret=False,
-                    value=value,
-                    configured=bool(value),
-                    fingerprint="",
-                    masked="",
-                    source=source,
-                    editable=editable,
-                    hint=field.hint,
-                    required=field.required,
-                    input_type=field.input_type,
-                )
-            )
+        )
     return tuple(items)
 
 
@@ -413,84 +377,96 @@ def _validate_value(field: ConfigField, value: str) -> str:
     # 非公网 IP 字面量与明显的内网域名，不解析 DNS —— 防线看着还在，实际没了。
     # 页面上一项还标着「必填」，只有重启时的启动自检才会报，运维的人看不出问题。
     #
-    # 密钥的空串另有含义（留空 = 不改），在 `apply_updates` 里提前 return 了，
+    # 密钥的空串另有含义（留空 = 不改），在 `apply_updates` 里提前跳过了，
     # 走不到这里；这里管的是「写一个空的白名单」。
+    # 可选非密钥置空会先被当成「删除行」处理，同样走不到这里。
     if field.required and not normalized.strip():
         raise ValueError(f"{field.label} 是必填项，不能写成空值")
     return normalized
 
 
-def apply_updates(values: dict[str, str]) -> ConfigUpdate:
-    """把改动写回 `.env`，返回哪些真改了、哪些没变、哪些被跳过。
+def validate_value(key: str, value: str) -> str:
+    """导入命令复用页面同一套校验；未知键直接拒绝。"""
+    field = _FIELDS_BY_KEY.get(key)
+    if field is None:
+        raise ValueError(f"不支持编辑的配置项：{key}")
+    return _validate_value(field, value)
+
+
+async def apply_updates(
+    session: AsyncSession, values: dict[str, str], actor: str
+) -> ConfigUpdate:
+    """把改动写进 `runtime_settings`，返回哪些真改了、哪些没变、哪些被跳过。
 
     `values` 里未声明的键直接拒绝（由路由层转成 400），避免绕过清单写任意键。
     由进程环境变量提供的项跳过并说明 —— 写了也不生效，不能骗用户。
+    值没变的不写库：revision 一涨，所有副本都要重读并解密一遍整表。
     """
     unknown = set(values) - set(_FIELDS_BY_KEY)
     if unknown:
         raise ValueError("不支持编辑的配置项：" + "、".join(sorted(unknown)))
-    # 与 LLM 配置页共用同一把 `.env` 写锁：两个页面同时保存时不能丢更新。
-    with env_write_lock():
-        return _apply_updates_locked(values)
 
-
-def _apply_updates_locked(values: dict[str, str]) -> ConfigUpdate:
-    lines = _read_env_lines()
-    before = _env_file_values(lines)
-    skipped = tuple(
-        key for key in values if not _effective(key, before)[2]
-    )
+    skipped: list[str] = []
     changes: dict[str, str] = {}
+    removals: set[str] = set()
+    secret_keys: set[str] = set()
     for key, raw in values.items():
         field = _FIELDS_BY_KEY[key]
-        if key in skipped:
+        if key in os.environ:
+            skipped.append(key)
             continue
         # 密钥空串 = 不改：页面上的密码框留空提交不能把现有密钥清掉
         if field.secret and not raw.strip():
             continue
-        value = _validate_value(field, raw)
-        if before.get(key, "") == value:
+        # 可选非密钥置空 = 删除行，回落默认值。判断放在校验之前：开关
+        # （`true/false` 校验）与地址一样，清空是「用默认值」而不是格式错误。
+        if not field.required and not field.secret and not raw.strip():
+            removals.add(key)
             continue
+        value = _validate_value(field, raw)
+        if field.secret:
+            secret_keys.add(key)
         changes[key] = value
 
-    unchanged = tuple(key for key in values if key not in skipped and key not in changes)
-    if not changes:
-        return ConfigUpdate(updated=(), unchanged=unchanged, skipped=skipped)
+    current = {field.key: get_resolver().effective(field.key)[0] for field in FIELDS}
+    real = {key: value for key, value in changes.items() if current.get(key, "") != value}
+    real_removals = {key for key in removals if current.get(key, "")}
+    unchanged = tuple(
+        key for key in changes if key not in real and key not in real_removals
+    )
+    if not real and not real_removals:
+        return ConfigUpdate(updated=(), unchanged=unchanged, skipped=tuple(skipped))
 
-    new_lines = _replace_lines(lines, changes)
-    _atomic_write(new_lines)
-    # 清缓存：下一次请求/提交就读到新值，不必重启
-    clear_cache()
-
+    await store.write(
+        session,
+        real,
+        secret_keys=secret_keys,
+        actor=actor,
+        removals=real_removals,
+    )
+    # 保存的这个副本立刻生效（其它副本靠 revision 轮询收敛）。
+    #
+    # 库已经写进去了，这里只是让本地快照跟上：从未加载成功过（启动时库还不可用）
+    # 而这次读又失败时 `refresh` 会抛 `ConfigUnavailable`，说明快照读不到而不是
+    # 写入失败 —— 把它变成 500 会让用户以为没保存、再点一次「保存」，而那一笔会
+    # 因为「值没变」被当成 unchanged。交给下一轮轮询重试即可，其它异常照常上抛。
+    try:
+        await get_resolver().refresh(force=True)
+    except ConfigUnavailable:
+        logger.warning("运行时配置已写入，但本地快照刷新失败，将在下一轮轮询重试")
     return ConfigUpdate(
-        updated=tuple(changes),
+        updated=tuple([*real, *sorted(real_removals)]),
         unchanged=unchanged,
-        skipped=skipped,
+        skipped=tuple(skipped),
     )
 
 
-def _replace_lines(lines: list[str], changes: dict[str, str]) -> list[str]:
-    """替换已知键那一行，保留注释、空行、顺序；没出现过的键追加到末尾。"""
-    pattern = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
-    result: list[str] = []
-    seen: set[str] = set()
-    for line in lines:
-        match = pattern.match(line)
-        if match is None or match.group(1) not in changes:
-            result.append(line)
-            continue
-        key = match.group(1)
-        seen.add(key)
-        prefix = "export " if line.lstrip().startswith("export ") else ""
-        result.append(f"{prefix}{key}={changes[key]}")
-    for key, value in changes.items():
-        if key not in seen:
-            result.append(f"{key}={value}")
-    return result
-
-
-def _atomic_write(lines: list[str]) -> None:
-    """同目录临时文件 + 原子替换，失败不留半截文件；权限与目录项由工具处理。"""
-    atomic_write_text(_ENV_PATH, "\n".join(lines) + "\n")
-
-__all__ = ["FIELDS", "ConfigField", "ConfigItem", "ConfigUpdate", "apply_updates", "list_items"]
+__all__ = [
+    "FIELDS",
+    "ConfigField",
+    "ConfigItem",
+    "ConfigUpdate",
+    "apply_updates",
+    "list_items",
+    "validate_value",
+]

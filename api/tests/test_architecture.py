@@ -95,15 +95,23 @@ def test_api_layer_does_not_import_business_modules() -> None:
 
 # 顶层脚本（CLI / 种子）允许直接 import 的业务模块。
 #
-# **现在是空的**：`ModuleSpec.cli` 与 `ModuleSpec.seed` 落地之后，`cli.py` 与
-# `seed.py` 都不再认识任何业务模块——建号、清审计、归档迁移搬进了
-# `modules/identity/cli.py` 与 `modules/asset/cli.py`，演示数据搬进了各自的
-# `modules/*/seed.py`。
+# `ModuleSpec.cli` 与 `ModuleSpec.seed` 落地之后，`cli.py` 与 `seed.py` 都不再
+# 认识任何业务模块——建号、清审计、归档迁移搬进了 `modules/identity/cli.py` 与
+# `modules/asset/cli.py`，演示数据搬进了各自的 `modules/*/seed.py`。
 #
-# 空字典不是「这条守卫没用了」，恰恰相反：它现在是零容忍。谁哪天为了让新功能
-# 跑起来在顶层脚本里写一句 `from modules.xxx import ...`，CI 立刻红。
-# 真有必要加，就带着**退出条件**一起加进来（那是临时豁免，不是永久许可）。
-KNOWN_SCRIPT_MODULE_IMPORTS: dict[str, frozenset[str]] = {}
+# 所以这张表默认是**零容忍**：谁为了让新功能跑起来在顶层脚本里写一句
+# `from modules.xxx import ...`，CI 立刻红。真有必要加，就带着**退出条件**
+# 一起加进来（那是临时豁免，不是永久许可）。
+KNOWN_SCRIPT_MODULE_IMPORTS: dict[str, frozenset[str]] = {
+    # 导入命令的范围是「运维页能改哪些键」（`model_driver.runtime_config.FIELDS`）
+    # 加 LLM 写入侧同一套校验（`llm_config.store`）。这两处都不该下移到 infra：
+    # 公共层不认识供应商，复制一份清单就等于把「唯一来源」拆成两份。
+    # 退出条件：发布窗口结束、`.env` 里已迁移的键清理完成后，连同
+    # `src/runtime_config_cli.py` 与 `app config import-env` 一起删除。
+    "runtime_config_cli.py": frozenset(
+        {"modules.llm_config.store", "modules.model_driver.runtime_config"}
+    ),
+}
 
 
 

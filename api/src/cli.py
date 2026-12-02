@@ -6,6 +6,9 @@ app seed [--reset]                 # 灌演示数据
 app create-admin --username admin  # 创建/修复超级管理员（生产首启必跑一次）
 app modules                        # 列出已发现的模块与权限点
 app models                         # 列出可用模型（供应商路由结果）
+app config import-env [--dry-run] [--overwrite]  # 把 .env 运行时配置搬进数据库（0 键 = 非 0 退出）
+app config export-env --out <file> [--include-secrets] [--force]  # 导出快照（默认脱敏），回滚用
+app config gen-key                 # 生成 32 字节 base64 主密钥（CONFIG_SECRET_KEY）
 app export-openapi                 # 导出接口契约（docs/ + 前端 TS 类型）
 app migrate-storage                # 把本地 storage 根目录的对象搬进当前驱动（local → s3）
 app migrate-archive                # 把本地归档根的内容搬进当前归档驱动（local → s3）
@@ -259,6 +262,122 @@ def _cmd_llm_check(args: argparse.Namespace) -> None:
     print(
         f"  usage：prompt {result.usage.prompt_tokens}"
         f" / completion {result.usage.completion_tokens}"
+    )
+
+
+def _cmd_config_import_env(args: argparse.Namespace) -> None:
+    """把 `.env` 里的运行时配置导入数据库。
+
+    发布闸门：运行时改读数据库之后，`.env` 里的 `LLM_<NAME>_*` 与
+    `LLM_MODEL_CHAIN` 没有任何其它入口，不导入就是「页面零供应商」。
+    导入范围、跳过规则与校验都在 `runtime_config_cli`；这里只负责把失败
+    翻译成一句能照着做的话（缺主密钥、值不合法、库不可用、CAS 冲突）。
+    """
+    from core.config import ENV_FILE
+    from infra.runtime_settings.crypto import SecretKeyMissing
+    from infra.runtime_settings.resolve import ConfigUnavailable
+    from infra.runtime_settings.store import RuntimeConflict
+    from runtime_config_cli import import_env
+
+    try:
+        report = asyncio.run(import_env(dry_run=args.dry_run, overwrite=args.overwrite))
+    except SecretKeyMissing as exc:
+        print(
+            f"导入失败：{exc}。先用 `app config gen-key` 生成主密钥，"
+            "注入所有副本的 CONFIG_SECRET_KEY 后再导入",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
+    except RuntimeConflict as exc:
+        # 连续 CAS 冲突（别的副本正在写配置）：没有任何一行落库，重跑一次就行。
+        # 不翻译的话这里会是一条 traceback，而发布脚本只看得懂退出码。
+        print(
+            f"导入失败：{exc}。没有写入任何配置，稍后重跑一次即可"
+            "（发布窗口内请先停掉页面上的配置修改）",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
+    except ValueError as exc:
+        print(f"导入失败：{exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except ConfigUnavailable as exc:
+        print(f"导入失败：运行时配置不可用（{exc}），请检查数据库连接", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+    if args.dry_run:
+        print("dry-run：不写库（去掉 --dry-run 才真正导入）")
+    if not report.keys:
+        # 0 个键几乎总是「文件路径不对」：相对路径的 `.env` 按**当前工作目录**解析，
+        # 在仓库根跑 `app config import-env` 会读到一份空文件却看起来一切正常。
+        # 这是发布闸门：**必须非 0 退出**，否则发布脚本会把「什么都没导入」当成成功。
+        # 幂等重跑（键都在、只是不需要再写）仍然退出 0——那种情况 `report.keys` 非空。
+        print(
+            f"没有可导入的键：确认 {ENV_FILE} 存在，且含运维页字段或 LLM_* 配置",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    verb = "将写入" if args.dry_run else "已写入"
+    print(
+        f"导入范围 {len(report.keys)} 个键，{verb} {len(report.to_write)} 个"
+        f"（其中密钥 {len(report.secret)} 个）"
+    )
+    for label, keys in (
+        ("跳过（由进程环境变量提供，写库也不生效）", report.skipped_env),
+        ("跳过（库里已有，加 --overwrite 才覆盖）", report.skipped_existing),
+    ):
+        if not keys:
+            continue
+        print(f"{label}：{len(keys)} 个")
+        for key in keys:
+            print(f"  {key}")
+    for key in report.to_write:
+        print(f"  {key}{'（密钥）' if key in report.secret else ''}")
+
+
+def _cmd_config_export_env(args: argparse.Namespace) -> None:
+    """应急导出：默认脱敏，`--include-secrets` 才写明文（落盘权限 0600）。
+
+    `--out` 指到 `ENV_FILE` 本身时默认拒绝（`export_env` 里判断）：那份文件是启动
+    配置与 `import-env` 的输入，被一份快照覆盖之后，下一次启动读到的就是导出内容。
+    """
+    from infra.runtime_settings.crypto import SecretKeyMissing
+    from runtime_config_cli import export_env
+
+    try:
+        count = asyncio.run(
+            export_env(
+                args.out, include_secrets=args.include_secrets, force=args.force
+            )
+        )
+    except SecretKeyMissing as exc:
+        print(f"导出失败：{exc}（脱敏导出不需要主密钥，但明文导出需要）", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except ValueError as exc:
+        print(f"导出失败：{exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+    print(f"已导出 {count} 个键 → {args.out}")
+    if args.include_secrets:
+        print(
+            "注意：文件含明文密钥。用完请删除或转移到受控位置"
+            "（新建文件按 0600 创建；Windows 的权限位语义有限，别指望它）"
+        )
+    else:
+        print("密钥已脱敏（值写成了注释行）。回滚要完整文件时加 --include-secrets。")
+
+
+def _cmd_config_gen_key(_: argparse.Namespace) -> None:
+    """打印一把新的主密钥。
+
+    提示写 stderr：stdout 只有那串 base64，方便直接 `$(...)` 取走。
+    """
+    from runtime_config_cli import gen_key
+
+    print(gen_key())
+    print(
+        "把这一行填进所有副本的 CONFIG_SECRET_KEY（必须是同一个值）："
+        "换掉它，库里已有的密钥就再也解不开。",
+        file=sys.stderr,
     )
 
 
@@ -864,6 +983,38 @@ def main(argv: list[str] | None = None) -> int:
         help="平台模型 id（默认 llm/default，即 LLM 配置页的默认模型/降级链）",
     )
     p_llm_check.set_defaults(func=_cmd_llm_check)
+
+    p_config = sub.add_parser("config", help="运行时配置：导入 .env / 导出 / 生成主密钥")
+    config_sub = p_config.add_subparsers(dest="config_action", required=True)
+    # 只为了让 `--force` 的帮助文案写出**真实**的 .env 路径（`SETTINGS_ENV_FILE`
+    # 可覆盖它，写死 ".env" 会让人对着另一份文件犯迷糊）。
+    from core.config import ENV_FILE as _env_file
+
+    p_config_import = config_sub.add_parser(
+        "import-env", help="把 .env 中的运行时配置导入数据库（幂等，默认不覆盖）"
+    )
+    p_config_import.add_argument("--dry-run", action="store_true", help="只报告，不写库")
+    p_config_import.add_argument(
+        "--overwrite", action="store_true", help="覆盖库里已有的键（默认保留现有值）"
+    )
+    p_config_import.set_defaults(func=_cmd_config_import_env)
+
+    p_config_export = config_sub.add_parser(
+        "export-env", help="导出数据库配置到文件（默认脱敏，回滚用）"
+    )
+    p_config_export.add_argument("--out", required=True, help="输出文件路径")
+    p_config_export.add_argument(
+        "--include-secrets", action="store_true", help="连密钥明文一起导出（新建文件按 0600 创建）"
+    )
+    p_config_export.add_argument(
+        "--force",
+        action="store_true",
+        help=f"允许把输出写到 {_env_file} 本身（默认拒绝：会把启动配置覆盖成一份快照）",
+    )
+    p_config_export.set_defaults(func=_cmd_config_export_env)
+
+    p_config_key = config_sub.add_parser("gen-key", help="生成 32 字节 base64 主密钥")
+    p_config_key.set_defaults(func=_cmd_config_gen_key)
 
     p_export = sub.add_parser(
         "export-openapi", help="导出接口契约（docs/openapi.json + docs/API.md + 前端 schema.ts）"

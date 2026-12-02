@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import TypedDict
 
 from core.exceptions import BadRequest
@@ -249,6 +250,35 @@ class ModelRouter:
             for spec in self.models(capability)
             if not spec.internal and not spec.placeholder
         )
+
+    def replace_specs(self, provider_name: str, specs: tuple[ModelSpec, ...]) -> None:
+        """替换某供应商的模型定义；**id 集合必须不变**。
+
+        用于「模型 id 不变、参数 schema 随运行时配置变化」的场景（LibTV
+        免费队列开关）。id 集合变化涉及别名与默认模型重算，走注册/摘除，
+        不在这里悄悄改。
+        """
+        old_ids = {
+            spec.id for spec in self._models.values() if spec.provider == provider_name
+        }
+        new_ids = {spec.id for spec in specs}
+        if not old_ids:
+            raise RegistryError(f"供应商 {provider_name!r} 尚未注册")
+        if old_ids != new_ids:
+            raise RegistryError(
+                f"供应商 {provider_name!r} 的模型 id 集合变化（{sorted(old_ids)} → "
+                f"{sorted(new_ids)}）：请重新注册，不要原地替换"
+            )
+        for spec in specs:
+            if spec.provider != provider_name:
+                raise RegistryError(
+                    f"模型 {spec.id} 声明归属 {spec.provider}，但由 {provider_name} 替换"
+                )
+            self._models[spec.id] = spec
+        provider = self._providers.get(provider_name)
+        # 只读 provider 也可以只更新路由里的定义
+        with contextlib.suppress(AttributeError, TypeError):
+            provider.models = specs  # type: ignore[attr-defined]
 
     def provider_names(self) -> list[str]:
         return self._providers.names()

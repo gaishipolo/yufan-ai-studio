@@ -4,6 +4,8 @@ import type { ImageFeedItem } from '@/shared/api/schema';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime } from '@/shared/lib/format';
 import { Chip } from '@/shared/ui';
+import { useSessionStore } from '@/shared/access/session';
+import { ownerLabel } from '../model/owner';
 import { TaskCardShell } from './TaskCardShell';
 
 export interface ImageTaskCardProps {
@@ -35,6 +37,8 @@ export const ImageTaskCard = memo(function ImageTaskCard({
   onToggleSelect,
   onOpen,
 }: ImageTaskCardProps) {
+  const currentUserId = useSessionStore(state => state.subject.id);
+  const owner = ownerLabel(item.ownerId, item.ownerName, currentUserId);
   const inFlight = item.status === 'queued' || item.status === 'running';
   const cover = item.coverUrl || item.outputUrl || '';
 
@@ -47,6 +51,7 @@ export const ImageTaskCard = memo(function ImageTaskCard({
       selected={selected}
       onToggleSelect={() => onToggleSelect(item.id)}
       onOpen={() => onOpen(item.id)}
+      ownerName={owner}
       overlay={
         <>
           <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-pill bg-scrim/50 px-1.5 py-px text-micro text-white backdrop-blur-[6px]">

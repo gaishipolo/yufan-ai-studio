@@ -1,6 +1,6 @@
 import type { AspectRatio, TaskStatus, VideoTask } from '@/entities/task/model/types';
 import type { TaskFeedItem } from '@/entities/task/model/feed.types';
-import { db, type MockImageJob } from '../db';
+import { db, MOCK_ME_ID, type MockImageJob } from '../db';
 import { HttpError, type MockContext, type MockRoute } from '../kernel';
 
 /* ---------------- 任务 ---------------- */
@@ -86,6 +86,7 @@ export const routes: MockRoute[] = [
       db.tick();
       const source = String(ctx.params.source ?? 'all');
       const status = String(ctx.params.status ?? 'all');
+      const scope = String(ctx.params.scope ?? 'mine');
       const keyword = String(ctx.params.keyword ?? '').trim().toLowerCase();
       const sort = String(ctx.params.sort ?? 'createdAt_desc');
       const onlyAuthorized = String(ctx.params.onlyAuthorized) === 'true';
@@ -98,6 +99,8 @@ export const routes: MockRoute[] = [
       }));
 
       const imageItems: TaskFeedItem[] = source === 'video' ? [] : db.imageJobs
+        // 与真实来源同口径：scope=mine 只回本人，否则「我的任务」里会混进别人的生图
+        .filter(job => scope !== 'mine' || job.ownerId === MOCK_ME_ID)
         .filter(job => !keyword || [job.name, job.prompt, job.model, job.id].some(value => String(value ?? '').toLowerCase().includes(keyword)))
         .filter(job => !onlyAuthorized || Boolean(job.outputUrl))
         .map((job) => {
@@ -109,6 +112,7 @@ export const routes: MockRoute[] = [
             sourceName: '', outputUrl: job.outputUrl, errorMessage: job.errorMessage, detailUrl,
             image: {
               id: job.id, title: job.name, status: job.status, group,
+              ownerId: job.ownerId, ownerName: job.ownerName,
               createdAt: job.createdAt, progress: job.progress, model: job.model,
               modelId: job.modelId, size: job.size, count: job.count, prompt: job.prompt,
               coverUrl: job.coverUrl, outputUrl: job.outputUrl,

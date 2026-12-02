@@ -184,8 +184,10 @@ class BailianSettings(DriverSettings):
     download_timeout_sec: float = 45
 
 
-# 配置热生效（D3）：mtime 指纹缓存 —— 改 `.env` 下次请求即生效，
-# 且不再每次请求都整读一遍 `.env`（原实现靠 `lru_cache`，改配置要重启进程）。
+# 配置热生效（D3）：缓存键是「运行时配置 revision + 环境变量快照」——经配置
+# 写入接口改的值下一次请求即生效，容器注入的环境变量变了同样立刻重建，也不再每次
+# 请求都整读一遍 `.env`（原实现靠 `lru_cache`，改配置要重启进程）。
+# **手改 `.env` 不再热生效**：没有写入端推进 revision，快照不会变，要重启。
 get_bailian_settings = vendor_settings(BailianSettings, env_prefix="BAILIAN")
 
 

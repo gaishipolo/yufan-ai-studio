@@ -188,6 +188,12 @@ class Settings(BaseSettings):
                 )
         return value
 
+    # ---------- 运行时配置（数据库）----------
+    # 加密库中密钥的主密钥。空 = 只允许读写非密钥项。
+    config_secret_key: str = ""
+    # 各副本轮询配置 revision 的间隔（秒）。下限由 resolve 层兜住。
+    config_cache_ttl_seconds: float = 1.0
+
     # ---------- 基础设施（策略选择）----------
     # 刻意不使用 Literal：新增驱动/供应商不应该需要修改本文件。
     # 名字对应 `infra.<kind>.<name>` 模块，未实现时启动即报错。

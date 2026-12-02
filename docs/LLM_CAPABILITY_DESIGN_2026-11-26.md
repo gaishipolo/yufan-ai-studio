@@ -64,7 +64,7 @@
 | 件 | 位置 | 用途 |
 |---|---|---|
 | `DriverSettings` + `driver_config(prefix)` | `infra/driver_config.py` | 供应商私有配置基座，前缀即环境变量前缀 |
-| `vendor_settings(cls, env_prefix)` | `infra/env_settings.py` | mtime 指纹缓存，**改 `.env` 下次请求即生效**（无需重启） |
+| `vendor_settings(cls, env_prefix)` | `infra/env_settings.py` | revision 缓存，**改 `.env` / 数据库配置下次请求即生效**（无需重启） |
 | ~~`get_http()`~~ | `infra/http.py` | **LLM 不复用**：它是为「产物下载」造的（GET stream + 逐跳 SSRF 校验 + 大小上限），只有 `fetch_bytes`/`fetch_file` 两处调用；供应商 POST 一律自建 client，理由见 §7 |
 | `require_api_key` | `modules/model_driver/kit/credentials.py` | 缺密钥 = 4xx（不是 5xx）——**必须复用，不能另写** |
 | `classify_http_error` | `modules/model_driver/kit/errors.py` | HTTP 错误分类的唯一实现 |

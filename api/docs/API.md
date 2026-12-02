@@ -4000,7 +4000,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `PUT` | `/api/v1/llm-config/providers` | 新增或更新 LLM 供应商，下一次请求即生效 | 🔒 |
 | `DELETE` | `/api/v1/llm-config/providers/{name}` | 删除 LLM 供应商配置 | 🔒 |
 | `POST` | `/api/v1/llm-config/providers/{name}/models:fetch` | 从供应商网关拉取真实模型 id | 🔒 |
-| `POST` | `/api/v1/llm-config/providers/{name}/rename` | 重命名供应商（同步迁移 env 键、模型前缀、降级链） | 🔒 |
+| `POST` | `/api/v1/llm-config/providers/{name}/rename` | 重命名供应商（同步迁移键、模型前缀、降级链） | 🔒 |
 | `POST` | `/api/v1/llm-config/providers/{name}/test` | 对供应商发一次真实最小请求 | 🔒 |
 
 #### `PUT /api/v1/llm-config/model-chain`
@@ -4061,7 +4061,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `apiKeyMasked` | `string` | 否 |  |
 | `apiKeyFingerprint` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `configError` | `string` | 否 |  |
 
 #### `DELETE /api/v1/llm-config/providers/{name}`
@@ -4103,7 +4103,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 #### `POST /api/v1/llm-config/providers/{name}/rename`
 
-**重命名供应商（同步迁移 env 键、模型前缀、降级链）**
+**重命名供应商（同步迁移键、模型前缀、降级链）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -4125,7 +4125,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `apiKeyMasked` | `string` | 否 |  |
 | `apiKeyFingerprint` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `configError` | `string` | 否 |  |
 
 #### `POST /api/v1/llm-config/providers/{name}/test`
@@ -4173,7 +4173,11 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 列出运维页可编辑的配置项。
 
 密钥字段的 `value` 恒为空，只有 `configured` 与 8 位指纹；
-`source=environment` 的项由进程环境变量注入，改文件不生效，页面只读。
+`source=environment` 的项由进程环境变量注入，改库不生效，页面只读。
+
+先拉一次 revision：别的副本刚保存的改动要在这里可见。从未加载成功过
+（库不可用 / 缺主密钥）直接 503 —— 返回一份空快照会让所有密钥看起来
+「没配」，症状要到第一个任务才出现。
 
 **响应** `ApiResponse<ConfigListOut>`（前端取 `res.data`）
 
@@ -4187,10 +4191,11 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 **修改运行时配置，下一次请求即生效**
 
-写回服务实际读取的 `.env`，并清掉配置缓存使其立即生效。
+把改动写进 `runtime_settings`，保存的这个副本立刻生效。
 
-`values` 里只提交要改的键；密钥空串表示「不改」（要清空请走改文件）。
-只接受声明清单里的键，白名单值做 host 校验，避免把 `.env` 写成 SSRF 后门。
+`values` 里只提交要改的键；密钥空串表示「不改」，可选非密钥空串表示
+「删除该行、回落默认值」。只接受声明清单里的键，白名单值做 host 校验，
+避免把出网白名单写成 SSRF 后门。
 
 **请求体** `ConfigUpdateIn`
 
@@ -5368,7 +5373,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `configured` | `boolean` | 否 |  |
 | `fingerprint` | `string` | 否 |  |
 | `masked` | `string` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `editable` | `boolean` | 否 |  |
 | `hint` | `string` | 否 |  |
 | `required` | `boolean` | 否 |  |
@@ -5793,6 +5798,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 |---|---|---|---|
 | `id` | `string` | 是 | 生图记录 ID |
 | `title` | `string` | 是 | 展示标题（记录名） |
+| `ownerId` | `string` | 是 | 归属用户 ID |
+| `ownerName` | `string` | 否 | 归属用户显示名（按组织目录解析；查不到时为空串） |
 | `status` | `string` | 是 | 原始状态：queued / running / succeeded / failed |
 | `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention"` | 是 | 统一筛选分组 |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -6230,7 +6237,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `apiKeyMasked` | `string` | 否 |  |
 | `apiKeyFingerprint` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `configError` | `string` | 否 |  |
 
 ### `LlmProvidersOut`

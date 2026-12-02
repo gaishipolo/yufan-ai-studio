@@ -120,7 +120,7 @@ class IngestDownloadSettings(DriverSettings):
     timeout_sec: float = 120.0
 
 
-# 配置热生效：与供应商配置同一套 mtime 指纹缓存。白名单写进 .env 后下一次
+# 配置热生效：与供应商配置同一套 revision 缓存。白名单经配置接口写进库后下一次
 # 入库即生效 —— 否则「补上 CDN 域名还得重启」正是这次漏配事故的延续。
 get_ingest_download_settings = vendor_settings(
     IngestDownloadSettings, env_prefix="LIBRARY_INGEST"

@@ -109,7 +109,8 @@ class GrsaiSettings(DriverSettings):
     timeout_sec: float = 30.0
 
 
-# 配置热生效（D3）：mtime 指纹缓存替代原 lru_cache，改 .env 下次请求即生效。
+# 配置热生效（D3）：缓存键是「运行时配置 revision + 环境变量快照」，经配置写入
+# 接口改的值下次请求即生效（手改 `.env` 要重启或经配置接口落库）。
 # getter 名字与签名不变，测试里的 monkeypatch 与调用点都无需改。
 get_grsai_settings = vendor_settings(GrsaiSettings, env_prefix="GRSAI")
 

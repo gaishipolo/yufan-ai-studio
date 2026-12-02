@@ -163,6 +163,7 @@ export interface ConfigItemOut {
   configured?: boolean;
   fingerprint?: string;
   masked?: string;
+  /** environment = 进程环境变量；database = 配置库；default = 默认值 */
   source?: string;
   editable?: boolean;
   hint?: string;
@@ -587,6 +588,10 @@ export interface ImageFeedItem {
   id: string;
   /** 展示标题（记录名） */
   title: string;
+  /** 归属用户 ID */
+  ownerId: string;
+  /** 归属用户显示名（按组织目录解析；查不到时为空串） */
+  ownerName?: string;
   /** 原始状态：queued / running / succeeded / failed */
   status: string;
   /** 统一筛选分组 */
@@ -1012,6 +1017,7 @@ export interface LlmProviderOut {
   apiKeyMasked?: string;
   apiKeyFingerprint?: string;
   models?: LlmModelOut[];
+  /** environment = 进程环境变量；database = 配置库；default = 默认值 */
   source?: string;
   configError?: string;
 }
@@ -2990,7 +2996,7 @@ export interface EndpointData {
   "DELETE /api/v1/llm-config/providers/{name}": LlmProvidersOut;
   /** 从供应商网关拉取真实模型 id */
   "POST /api/v1/llm-config/providers/{name}/models:fetch": FetchModelsOut;
-  /** 重命名供应商（同步迁移 env 键、模型前缀、降级链） */
+  /** 重命名供应商（同步迁移键、模型前缀、降级链） */
   "POST /api/v1/llm-config/providers/{name}/rename": LlmProviderOut;
   /** 对供应商发一次真实最小请求 */
   "POST /api/v1/llm-config/providers/{name}/test": ProviderTestOut;

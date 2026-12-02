@@ -7314,7 +7314,7 @@
         "tags": [
           "LLM 配置"
         ],
-        "summary": "重命名供应商（同步迁移 env 键、模型前缀、降级链）",
+        "summary": "重命名供应商（同步迁移键、模型前缀、降级链）",
         "operationId": "rename_provider_endpoint_api_v1_llm_config_providers__name__rename_post",
         "security": [
           {
@@ -7846,7 +7846,7 @@
           "模型驱动"
         ],
         "summary": "运行时配置清单（密钥脱敏）",
-        "description": "列出运维页可编辑的配置项。\n\n密钥字段的 `value` 恒为空，只有 `configured` 与 8 位指纹；\n`source=environment` 的项由进程环境变量注入，改文件不生效，页面只读。",
+        "description": "列出运维页可编辑的配置项。\n\n密钥字段的 `value` 恒为空，只有 `configured` 与 8 位指纹；\n`source=environment` 的项由进程环境变量注入，改库不生效，页面只读。\n\n先拉一次 revision：别的副本刚保存的改动要在这里可见。从未加载成功过\n（库不可用 / 缺主密钥）直接 503 —— 返回一份空快照会让所有密钥看起来\n「没配」，症状要到第一个任务才出现。",
         "operationId": "get_runtime_config_api_v1_model_driver_config_get",
         "responses": {
           "200": {
@@ -7871,7 +7871,7 @@
           "模型驱动"
         ],
         "summary": "修改运行时配置，下一次请求即生效",
-        "description": "写回服务实际读取的 `.env`，并清掉配置缓存使其立即生效。\n\n`values` 里只提交要改的键；密钥空串表示「不改」（要清空请走改文件）。\n只接受声明清单里的键，白名单值做 host 校验，避免把 `.env` 写成 SSRF 后门。",
+        "description": "把改动写进 `runtime_settings`，保存的这个副本立刻生效。\n\n`values` 里只提交要改的键；密钥空串表示「不改」，可选非密钥空串表示\n「删除该行、回落默认值」。只接受声明清单里的键，白名单值做 host 校验，\n避免把出网白名单写成 SSRF 后门。",
         "operationId": "put_runtime_config_api_v1_model_driver_config_put",
         "requestBody": {
           "content": {
@@ -13699,6 +13699,7 @@
           "source": {
             "type": "string",
             "title": "Source",
+            "description": "environment = 进程环境变量；database = 配置库；default = 默认值",
             "default": "default"
           },
           "editable": {
@@ -15334,6 +15335,17 @@
             "title": "Title",
             "description": "展示标题（记录名）"
           },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "description": "归属用户 ID"
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "description": "归属用户显示名（按组织目录解析；查不到时为空串）",
+            "default": ""
+          },
           "status": {
             "type": "string",
             "title": "Status",
@@ -15475,6 +15487,7 @@
         "required": [
           "id",
           "title",
+          "ownerId",
           "status",
           "group",
           "createdAt"
@@ -17146,7 +17159,8 @@
           "source": {
             "type": "string",
             "title": "Source",
-            "default": "none"
+            "description": "environment = 进程环境变量；database = 配置库；default = 默认值",
+            "default": "default"
           },
           "configError": {
             "type": "string",
