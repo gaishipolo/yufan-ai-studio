@@ -1182,6 +1182,104 @@ def test_mixcut_folder_tree_guards_name_depth_and_cycles(client: TestClient) -> 
     assert occupied.json()["details"]["assetCount"] == 1
 
 
+def test_mixcut_folder_move_checks_root_uniqueness_and_allows_valid_target(
+    client: TestClient,
+) -> None:
+    """移动目录：目标父级重名（含产品根目录）走 40999，合法父级成功。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product_id = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"移动产品-{suffix}"},
+        headers=headers,
+    ).json()["data"]["id"]
+
+    def create(name: str, parent_id: str = "") -> dict:
+        payload: dict[str, object] = {"productId": product_id, "name": name}
+        if parent_id:
+            payload["parentId"] = parent_id
+        response = client.post(f"{API}/mixcut/folders", json=payload, headers=headers)
+        assert response.status_code == 201, response.text
+        return response.json()["data"]
+
+    # 根目录已有「外套」；A/B 两个根目录下各挂一个同名子目录。
+    root_target = create("外套")
+    folder_a = create("A")
+    folder_b = create("B")
+    child_a = create("外套", folder_a["id"])
+    child_b = create("外套", folder_b["id"])
+
+    # 把 B 的同名子目录移到根目录 → 与根目录的「外套」重名：40999，而不是 DB 约束的 40900。
+    to_root = client.patch(
+        f"{API}/mixcut/folders/{child_b['id']}",
+        json={"parentId": ""},
+        headers=headers,
+    )
+    assert to_root.status_code == 409, to_root.text
+    assert to_root.json()["code"] == 40999, to_root.text
+    assert to_root.json()["message"], "重名要给出可读文案"
+    parents = {
+        item["id"]: item["parentId"]
+        for item in client.get(
+            f"{API}/mixcut/folders", params={"productId": product_id}, headers=headers
+        ).json()["data"]
+    }
+    assert parents[child_b["id"]] == folder_b["id"], "重名失败不能留下半个移动"
+
+    # 移到另一个合法父目录：成功，parentId 跟着变。
+    moved = client.patch(
+        f"{API}/mixcut/folders/{child_b['id']}",
+        json={"parentId": root_target["id"]},
+        headers=headers,
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["data"]["parentId"] == root_target["id"]
+
+    # 无重名时移回根目录也成功。
+    loose = create("内衬", folder_b["id"])
+    back = client.patch(
+        f"{API}/mixcut/folders/{loose['id']}",
+        json={"parentId": ""},
+        headers=headers,
+    )
+    assert back.status_code == 200, back.text
+    assert back.json()["data"]["parentId"] == ""
+    assert child_a["parentId"] == folder_a["id"], "A 下的同名子目录没有被动过"
+
+
+def test_mixcut_products_include_archived_filter(client: TestClient) -> None:
+    """产品列表默认包含归档；includeArchived=false 只回未归档。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    active_id = client.post(
+        f"{API}/mixcut/products", json={"name": f"在用-{suffix}"}, headers=headers
+    ).json()["data"]["id"]
+    archived_id = client.post(
+        f"{API}/mixcut/products", json={"name": f"归档-{suffix}"}, headers=headers
+    ).json()["data"]["id"]
+    archived = client.patch(
+        f"{API}/mixcut/products/{archived_id}", json={"archived": True}, headers=headers
+    )
+    assert archived.status_code == 200, archived.text
+
+    def list_ids(**params: object) -> set[str]:
+        response = client.get(f"{API}/mixcut/products", params=params, headers=headers)
+        assert response.status_code == 200, response.text
+        return {item["id"] for item in response.json()["data"]}
+
+    default_ids = list_ids()
+    assert {active_id, archived_id} <= default_ids, "默认保持 01/02 的产品墙语义：含归档"
+    assert list_ids(includeArchived="true") == default_ids
+
+    filtered_ids = list_ids(includeArchived="false")
+    assert active_id in filtered_ids
+    assert archived_id not in filtered_ids
+
+
 def test_mixcut_bulk_set_product_and_move_folder(client: TestClient) -> None:
     """批量设产品会清掉不属于新产品的目录；跨产品移动目录被明确拒绝。"""
     import uuid

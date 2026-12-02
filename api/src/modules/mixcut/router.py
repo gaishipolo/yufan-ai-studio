@@ -318,12 +318,15 @@ async def taxonomy(
     return ApiResponse.ok(await service.taxonomy())
 
 
-@router.get("/products", summary="产品列表（只读）")
+@router.get("/products", summary="产品列表（只读，可选是否包含归档）")
 async def list_products(
     service: MixcutAssetServiceDep,
     actor: MixcutAssetReadDep,
+    include_archived: Annotated[bool, Query(alias="includeArchived")] = True,
 ) -> ApiResponse[list[MixcutProductOut]]:
-    return ApiResponse.ok(await service.list_products())
+    # 默认包含归档，保持产品墙（01/02）语义；产品选择器这类「只给可选项」的
+    # 消费方应显式传 includeArchived=false。
+    return ApiResponse.ok(await service.list_products(include_archived=include_archived))
 
 
 @router.get("/folders", summary="文件夹列表（只读，前端自己拼树）")

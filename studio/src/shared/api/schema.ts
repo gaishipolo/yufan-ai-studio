@@ -3122,7 +3122,7 @@ export interface EndpointData {
   "POST /api/v1/mixcut/orders/{order_id}/review/approve-all": MixcutReviewBatchOut;
   /** 提交工单开始渲染 */
   "POST /api/v1/mixcut/orders/{order_id}/submit": MixcutOrderOut;
-  /** 产品列表（只读） */
+  /** 产品列表（只读，可选是否包含归档） */
   "GET /api/v1/mixcut/products": MixcutProductOut[];
   /** 新建产品（需 taxonomy 管理权限） */
   "POST /api/v1/mixcut/products": MixcutProductOut;

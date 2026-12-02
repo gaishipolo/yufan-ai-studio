@@ -51,6 +51,14 @@ export interface MixcutAssetListParams {
   pageSize?: number;
 }
 
+export interface MixcutProductListParams {
+  /**
+   * 是否包含归档产品。不传 = 后端默认（包含），产品墙据此把归档产品也排进卡片墙；
+   * 产品选择器这类「只给可选项」的场景应显式传 `false`。
+   */
+  includeArchived?: boolean;
+}
+
 export interface MixcutOrderListParams {
   status?: string;
   mine?: boolean;
@@ -60,7 +68,10 @@ export interface MixcutOrderListParams {
 
 export const mixcutApi = {
   taxonomy: () => api.get<MixcutTaxonomyOut>('/mixcut/taxonomy'),
-  products: () => api.get<MixcutProductOut[]>('/mixcut/products'),
+  products: (params: MixcutProductListParams = {}) =>
+    api.get<MixcutProductOut[]>('/mixcut/products', {
+      includeArchived: params.includeArchived,
+    }),
   createProduct: (body: MixcutProductIn) =>
     api.post<MixcutProductOut>('/mixcut/products', body),
   updateProduct: (id: string, body: MixcutProductPatchIn) =>

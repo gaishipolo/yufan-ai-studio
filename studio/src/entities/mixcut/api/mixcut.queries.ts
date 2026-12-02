@@ -22,12 +22,14 @@ import {
   mixcutApi,
   type MixcutAssetListParams,
   type MixcutOrderListParams,
+  type MixcutProductListParams,
 } from './mixcut.api';
 
 export const mixcutKeys = {
   all: ['mixcut'] as const,
   taxonomy: () => [...mixcutKeys.all, 'taxonomy'] as const,
-  products: () => [...mixcutKeys.all, 'products'] as const,
+  products: (includeArchived?: boolean) =>
+    [...mixcutKeys.all, 'products', includeArchived ?? 'default'] as const,
   folders: (productId?: string) => [...mixcutKeys.all, 'folders', productId ?? ''] as const,
   assets: (params: MixcutAssetListParams) => [...mixcutKeys.all, 'assets', params] as const,
   asset: (id: string) => [...mixcutKeys.all, 'asset', id] as const,
@@ -47,10 +49,10 @@ export function useMixcutTaxonomy() {
 }
 
 /** 素材库产品卡片墙的数据源：只读列表 + 引用数。 */
-export function useMixcutProducts() {
+export function useMixcutProducts(params: MixcutProductListParams = {}) {
   return useQuery({
-    queryKey: mixcutKeys.products(),
-    queryFn: mixcutApi.products,
+    queryKey: mixcutKeys.products(params.includeArchived),
+    queryFn: () => mixcutApi.products(params),
     staleTime: 15_000,
   });
 }

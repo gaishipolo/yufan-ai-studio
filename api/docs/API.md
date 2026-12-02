@@ -1681,7 +1681,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `GET` | `/api/v1/mixcut/orders/{order_id}/review` | 审片数据 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/review/approve-all` | 批量通过 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/submit` | 提交工单开始渲染 | 🔒 |
-| `GET` | `/api/v1/mixcut/products` | 产品列表（只读） | 🔒 |
+| `GET` | `/api/v1/mixcut/products` | 产品列表（只读，可选是否包含归档） | 🔒 |
 | `POST` | `/api/v1/mixcut/products` | 新建产品（需 taxonomy 管理权限） | 🔒 |
 | `PATCH` | `/api/v1/mixcut/products/{product_id}` | 改名 / 排序 / 归档产品 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/products/{product_id}` | 删除未使用的产品 | 🔒 |
@@ -2417,7 +2417,11 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 #### `GET /api/v1/mixcut/products`
 
-**产品列表（只读）**
+**产品列表（只读，可选是否包含归档）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `includeArchived` | query | `boolean` | 否 |  |
 
 **响应** `ApiResponse<MixcutProductOut[]>`（前端取 `res.data`）
 

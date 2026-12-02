@@ -739,8 +739,12 @@ class MixcutAssetService:
             )
         )
 
-    async def list_products(self) -> list[MixcutProductOut]:
-        """产品卡片墙的数据源：只读列表 + 引用数。"""
+    async def list_products(self, include_archived: bool = True) -> list[MixcutProductOut]:
+        """产品卡片墙的数据源：只读列表 + 引用数。
+
+        `include_archived` 默认 True，保持 01/02 的产品墙语义（归档产品也展示并标
+        「已归档」）；需要「只给可选项」的消费方（如 04 的产品选择器）显式传 False。
+        """
         asset_rows = (
             await self.session.execute(
                 select(MixcutAsset.product_id, func.count()).group_by(MixcutAsset.product_id)
@@ -753,9 +757,12 @@ class MixcutAssetService:
             )
         ).all()
         folder_counts = {str(product_id): int(count) for product_id, count in folder_rows}
+        stmt = select(MixcutProduct)
+        if not include_archived:
+            stmt = stmt.where(MixcutProduct.archived.is_(False))
         rows = (
             await self.session.scalars(
-                select(MixcutProduct).order_by(MixcutProduct.sort_order, MixcutProduct.name)
+                stmt.order_by(MixcutProduct.sort_order, MixcutProduct.name)
             )
         ).all()
         return [
@@ -939,10 +946,10 @@ class MixcutAssetService:
             raise MixcutFolderDepthExceeded(
                 details={"depth": new_depth + height, "maxDepth": limit}
             )
-        if parent_id:
-            await self._require_unique_folder_name(
-                row.product_id, parent_id, row.name, exclude_id=row.id
-            )
+        # 同父级唯一对根目录（parent_id = ""）同样生效：不能靠 DB 约束兜底成通用 40900。
+        await self._require_unique_folder_name(
+            row.product_id, parent_id, row.name, exclude_id=row.id
+        )
         row.parent_id = parent_id
 
     async def delete_folder(self, folder_id: str) -> None:

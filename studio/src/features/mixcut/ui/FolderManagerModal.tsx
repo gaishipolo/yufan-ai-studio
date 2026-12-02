@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { MixcutFolderOut } from '@/shared/api/schema';
+import { ApiError } from '@/shared/api/types';
 import { useFolderMutations } from '@/entities/mixcut/api/mixcut.queries';
 import { flattenFolders } from '@/features/mixcut/model/folderTree';
 import { toast } from '@/shared/lib/toast';
@@ -16,11 +17,35 @@ function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请重试';
 }
 
+interface FolderInUseDetails {
+  kind?: string;
+  childFolders?: string[];
+  assetCount?: number;
+}
+
+/**
+ * 非空目录的 409 会在 `details` 里带占用明细（子目录名 + 引用数）。
+ *
+ * 只 toast 通用文案等于让用户自己猜「到底被谁占着」——AC2 要求把占用列出来，
+ * 所以这里按 `details` 分支把明细拼进提示（同 `LibraryWorkspace` 的做法）。
+ */
+function inUseMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const details = error.details as FolderInUseDetails | undefined;
+  if (details?.kind !== 'folder') return null;
+  const parts: string[] = [];
+  const children = details.childFolders ?? [];
+  if (children.length > 0) parts.push(`子目录：${children.join('、')}`);
+  const assetCount = details.assetCount ?? 0;
+  if (assetCount > 0) parts.push(`引用：${assetCount} 条`);
+  return parts.length > 0 ? `${toMessage(error)}（${parts.join('；')}）` : null;
+}
+
 /**
  * 目录管理：在选定父目录下新建、改名、排序、删除空目录。
  *
  * 「移动目录」不在这个弹窗里：拖拽/剪贴板是 ticket 03；后端的 parent 更新已经
- * 带循环与深度守卫，等交互落地时直接复用。
+ * 带循环、深度与「同父级唯一（含产品根目录）」守卫，等交互落地时直接复用。
  */
 export function FolderManagerModal({
   open,
@@ -37,7 +62,7 @@ export function FolderManagerModal({
   const busy =
     mutations.create.isPending || mutations.update.isPending || mutations.remove.isPending;
 
-  const fail = (error: unknown) => toast(toMessage(error));
+  const fail = (error: unknown) => toast(inUseMessage(error) ?? toMessage(error));
 
   const parentOptions = [
     { value: '', label: '产品根目录' },
