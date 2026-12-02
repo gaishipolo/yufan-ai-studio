@@ -487,28 +487,40 @@ app meta permissions.catalog    # 这个键的值 + 最近 20 次写入轨迹
 
 ### 10.1 迁移与备份
 
-混剪从基线库带来的迁移顺序：
+混剪发布分支已包含主线的 `runtime_settings`，并用合并迁移 `c3d4e5f6a7b8` 把两条链收成单 head：
 
 ```text
-b7c1d2e3f406  剪辑素材库
-c8d2e3f4a517  框架
-d9e3f4a5b628  工单
-e1f4a5b6c739  渲染记录
-f2a6b7c8d901  审核历史与工单生命周期字段
-a3b8c9d0e012  素材元数据投影
-b4c9d0e1f123  渲染临时大小
+h3f6d4a35c97
+├── i6c9d8e52f13  运行时配置 KV 表（主线）
+└── b7c1d2e3f406  剪辑素材库
+    c8d2e3f4a517  框架
+    d9e3f4a5b628  工单
+    e1f4a5b6c739  渲染记录
+    f2a6b7c8d901  审核历史与工单生命周期字段
+    a3b8c9d0e012  素材元数据投影
+    b4c9d0e1f123  渲染临时大小
+i6c9 + b4c9 -> c3d4e5f6a7b8  合并点（无 DDL）
 ```
 
 上线前：
 
 ```bash
 app backup --out /backup/yufan --note "混剪上线前"
-alembic upgrade head
+alembic current          # 生产当前应为 i6c9d8e52f13
+alembic upgrade head     # 从 i6c9 或 b4c9 都收敛到 c3d4e5f6a7b8
 alembic check
 app doctor --strict
 ```
 
-**版本分叉检查（必做）**：部署前先对目标库执行 `alembic current`。如果当前版本号不在本次构建的 `migrations/versions/` 里（例如其他分支先合入了 `runtime_settings` 这类迁移），不要直接 `upgrade`，先把那个迁移合并进发布版本。本次本地演练就遇到 `yufan_studio` 已被 `i6c9d8e52f13` 推进、而混剪分支不含该迁移，因此改用同源库副本完成演练。
+**版本分叉检查（必做）**：部署前先对目标库执行 `alembic current`。如果版本号不在本次构建的 `migrations/versions/` 里，停止升级，先确认是否还有其他分支的迁移没有合并进发布版本。
+
+本次分叉已在 2026-12-02 收口：发布分支合并了 `main` 并新增合并迁移 `c3d4e5f6a7b8`。本地双路径演练结果：
+
+- 生产同构库 `i6c9`（21 条运行时配置、97 条素材）→ `c3d4...`：配置数据保留，混剪表创建，doctor 除环境告警外全过；
+- 混剪开发库 `b4c9`（12 条混剪素材、6 张工单）→ `c3d4...`：混剪数据保留，`runtime_settings` 表创建；
+- 空库按 CI 方式 `upgrade head → downgrade c3d8e1f04a7b → upgrade head` 成功。
+
+注意：真实数据不要执行 CI 的降级锚点往返。本次在有数据的库上演练时，降级会在主分支旧迁移 `submission_receipts.run_id` 回缩列类型处因现有值超长而失败；这是“只回应用、不降级生产库”的又一理由，见 §10.6。
 
 `doctor` 里的混剪条目：
 
@@ -576,8 +588,9 @@ where p.library_asset_id is null;
 
 ### 10.6 回滚
 
-优先**只回滚应用版本，不降级数据库**：混剪迁移都是新增表/列，旧版本不会读写它们，先回滚应用最安全。
-只有确认要删除混剪数据时才执行 `alembic downgrade`；这会删表，先备份并停 worker。
+优先**只回滚应用版本，不降级数据库**：合并后的库对旧应用只多出混剪表/列，旧版本不读写它们，直接切回旧版本最安全。
+不要在存有真实数据的库上执行 CI 的降级锚点：主线更早的迁移会回缩列类型，现有数据可能直接让 `ALTER TABLE` 失败。本次演练就在 `submission_receipts.run_id` 上复现了 `value too long for varchar(32)`。
+只有确认要删除混剪数据时才执行 `alembic downgrade`；这会删表，先备份并停 worker。合并图有两个父节点，**不要试图用一条 `downgrade i6c9` 同时收干净**；没有明确删数据需求时，保留新库、只回应用。
 
 ### 10.7 已知边界
 

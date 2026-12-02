@@ -52,6 +52,13 @@ CI 的「迁移 · PostgreSQL（观察期）」job 会跑一次降级往返：
 
 从 head 往回走，第一道遇到的不可逆迁移正好同时满足这两条。
 
+## 合并迁移
+
+发布分支可能带一条合并迁移（`down_revision` 是元组），把两条并行推进的链
+收成单个 head。这里把迁移图当成 DAG 做拓扑排序：**必须恰好一个 base、一个
+head**；两个 head 没被合并仍然算分叉报错；孤儿父节点或环算断链。锚点取
+「深度最大」的不可逆迁移，线性链上的行为与以前完全一致。
+
 ## 用法
 
     python scripts/downgrade_anchor.py            # 打印锚点 revision id
@@ -119,51 +126,93 @@ def _revision_of(path: Path) -> str:
     return revision
 
 
-def _down_revision_of(path: Path) -> str | None:
+def _down_revisions_of(path: Path) -> tuple[str, ...]:
+    """一道迁移的父 revision 列表；合并迁移会有两个。"""
     module = _load_module(path)
     down = getattr(module, "down_revision", None)
-    return down if isinstance(down, str) else None
+    if down is None:
+        return ()
+    if isinstance(down, str):
+        return (down,)
+    if isinstance(down, (tuple, list)) and all(
+        isinstance(item, str) and item for item in down
+    ):
+        return tuple(down)
+    raise RuntimeError(f"迁移 {path.name} 的 down_revision 写法不支持：{down!r}")
 
 
-def _chain(versions_dir: Path | None = None) -> list[tuple[str, Path]]:
-    """按**从 base 到 head** 的顺序返回 (revision, 文件路径)。
+def _graph(versions_dir: Path | None = None) -> tuple[list[tuple[str, Path]], dict[str, int]]:
+    """返回 (base→head 的拓扑顺序, 每个 revision 的深度)。
 
     不用 alembic 的 `ScriptDirectory` —— 它要求 `alembic.ini` 里的
     `script_location` 指向对位置，而脚本要在任何工作目录下都能跑。
-    这里自己按 `down_revision` 串链：迁移链是单 head 的线性链，
-    从「没有 down_revision 的那道」往后走就是完整顺序。
-
-    `versions_dir` 是给测试用的：让用例能在临时目录里造一条迷你链，
-    而不必往仓库的迁移目录里塞文件（那会污染工作区）。
+    这里自己按 `down_revision` 建图：必须恰好一个 base、一个 head；
+    未合并的双头、孤儿父节点和环都会报错，避免锚点只覆盖半条链。
     """
     files = _migration_files(versions_dir)
     if not files:
         root = versions_dir if versions_dir is not None else API_ROOT / "migrations" / "versions"
         raise RuntimeError(f"没找到迁移文件：{root}")
 
-    by_down: dict[str | None, Path] = {}
+    nodes: dict[str, Path] = {}
+    parents: dict[str, tuple[str, ...]] = {}
     for path in files:
-        down = _down_revision_of(path)
-        if down in by_down:
-            raise RuntimeError(
-                f"迁移链分叉：{by_down[down].name} 与 {path.name} 的 down_revision 都是 {down}"
-            )
-        by_down[down] = path
-
-    if None not in by_down:
-        raise RuntimeError("迁移链找不到 base（没有 down_revision 为空的那道迁移）")
-
-    ordered: list[tuple[str, Path]] = []
-    cursor: str | None = None
-    while cursor in by_down:
-        path = by_down[cursor]
         revision = _revision_of(path)
-        ordered.append((revision, path))
-        cursor = revision
-    if len(ordered) != len(files):
-        missing = sorted(p.name for p in files if p not in {q for _, q in ordered})
-        raise RuntimeError("迁移链断了（有些迁移不在链上）：" + ", ".join(missing))
-    return ordered
+        if revision in nodes:
+            raise RuntimeError(
+                f"迁移 revision 重复：{revision}"
+                f"（{nodes[revision].name} 与 {path.name}）"
+            )
+        nodes[revision] = path
+        parents[revision] = _down_revisions_of(path)
+
+    children: dict[str, list[str]] = {revision: [] for revision in nodes}
+    roots: list[str] = []
+    for revision, downs in parents.items():
+        if len(set(downs)) != len(downs):
+            raise RuntimeError(f"迁移 {revision} 的 down_revision 有重复")
+        if not downs:
+            roots.append(revision)
+            continue
+        for parent in downs:
+            if parent not in nodes:
+                raise RuntimeError(
+                    f"迁移链断了：{nodes[revision].name} 的 down_revision {parent} 不存在"
+                )
+            children[parent].append(revision)
+
+    if len(roots) != 1:
+        raise RuntimeError(f"迁移链分叉：找到 {len(roots)} 个 base")
+    heads = [revision for revision in nodes if not children[revision]]
+    if len(heads) != 1:
+        raise RuntimeError(
+            "迁移链分叉：多个 head 还没被合并：" + ", ".join(sorted(heads))
+        )
+
+    pending_parents = {revision: len(downs) for revision, downs in parents.items()}
+    ordered: list[str] = []
+    depth: dict[str, int] = {roots[0]: 0}
+    ready = [roots[0]]
+    while ready:
+        ready.sort()
+        revision = ready.pop(0)
+        ordered.append(revision)
+        for child in sorted(children[revision]):
+            depth[child] = max(depth.get(child, -1), depth[revision] + 1)
+            pending_parents[child] -= 1
+            if pending_parents[child] == 0:
+                ready.append(child)
+
+    if len(ordered) != len(nodes):
+        remaining = sorted(set(nodes) - set(ordered))
+        raise RuntimeError("迁移链断了（存在环或不可达迁移）：" + ", ".join(remaining))
+
+    return [(revision, nodes[revision]) for revision in ordered], depth
+
+
+def _chain(versions_dir: Path | None = None) -> list[tuple[str, Path]]:
+    """按 base→head 的拓扑顺序返回 (revision, 文件路径)。"""
+    return _graph(versions_dir)[0]
 
 
 def find_anchor(versions_dir: Path | None = None) -> tuple[str, list[str]]:
@@ -172,12 +221,16 @@ def find_anchor(versions_dir: Path | None = None) -> tuple[str, list[str]]:
     返回 `(锚点 revision, 全部不可逆迁移的 revision 列表)`。
     没有不可逆迁移时锚点取 head —— 那种情况下可以一路降到 base。
     """
-    chain = _chain(versions_dir)
+    chain, depth = _graph(versions_dir)
     irreversible = [revision for revision, path in chain if _is_irreversible(path)]
     if not irreversible:
         return chain[-1][0], []
-    # 链是从 base 到 head 排的，最后一个不可逆的离 head 最近。
-    return irreversible[-1], irreversible
+    # 深度最大的那道最靠近 head；同深度时按拓扑顺序取后者。
+    anchor = irreversible[0]
+    for revision in irreversible[1:]:
+        if depth[revision] >= depth[anchor]:
+            anchor = revision
+    return anchor, irreversible
 
 
 def main(argv: list[str] | None = None) -> int:
