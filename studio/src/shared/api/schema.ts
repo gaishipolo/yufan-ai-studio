@@ -169,6 +169,9 @@ export interface ConfigItemOut {
   hint?: string;
   required?: boolean;
   inputType?: string;
+  default?: string;
+  minimum?: number | null;
+  maximum?: number | null;
 }
 
 /** ConfigListOut */

@@ -14,8 +14,18 @@
 ## 清单从哪来
 
 - 白名单两项固定声明（安全防线，归 image / library，文案必须精确）；
+- 混剪范围限制四项固定声明（键名与默认值在同一份声明里，见下）；
 - 供应商接入项**从已登记的 `DriverSettings` 自动发现** —— 新增供应商只要按约定
   声明 `api_key` / `base_url`，运维页就自动出现，不需要记得来改这里。
+
+## 混剪范围限制为什么在这里声明
+
+范围限制的**读取入口**是 `modules.mixcut.scope_config`（候选池解析、文件夹深度
+校验、筛选器默认值都从那里拿）。但「哪些键能改、标签、校验」必须写在 OPS 页
+所属模块里 —— 业务模块之间不许互相 import，而本清单是 import 期常量，也不能等
+别的模块启动后再 bind。所以键名与默认值在两处各有一份，由
+`tests/test_mixcut_scope_config.py` 的守卫钉死（键名 / 默认值 / 上下限不一致就红）。
+新增范围键要同时改两处，仍然是一次发版动作。
 
 「哪些配置能在页面上改」只有这一处来源：前端展示、写入键校验、脱敏规则都读它。
 少一处就会漂移 —— 要么页面摆了改不动的控件，要么接口收了不该收的键。
@@ -66,6 +76,8 @@ _MAX_VALUE_LEN = 2048
 #: 域名白名单单项：只认 host[:port]，不认带协议/路径的 URL（那是 SSRF 入口）。
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$")
 _URL_RE = re.compile(r"^https?://[^\s]+$", re.IGNORECASE)
+#: 整数配置只认十进制正整数；`-1` / `+1` / `1_000` / `8.5` 一律拒绝。
+_INTEGER_RE = re.compile(r"[0-9]+")
 
 
 def _validate_hosts(value: str) -> str:
@@ -117,6 +129,30 @@ def _validate_any(value: str) -> str:
     return value.strip()
 
 
+def _int_bounds(lo: int, hi: int) -> Callable[[str], str]:
+    """整数配置的校验器：区间由闭包给定，报错必须说明「合法范围是什么」。
+
+    页面上的数字输入框不挡人：负数、零、`8.5`、`1e3` 都能敲进去。这里统一口径：
+    只认十进制正整数（不认符号、小数、千分位），超出区间当场拒绝并说原因 ——
+    静默夹到边界会让运维以为改成功了。
+    """
+
+    def validate(value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError(f"必须是 {lo}–{hi} 之间的整数，不能写成空值")
+        if not _INTEGER_RE.fullmatch(text):
+            raise ValueError(
+                f"只能是 {lo}–{hi} 之间的整数（不能带负号、小数点或单位）：{text}"
+            )
+        number = int(text)
+        if not lo <= number <= hi:
+            raise ValueError(f"必须在 {lo}–{hi} 之间（当前 {number}）")
+        return str(number)
+
+    return validate
+
+
 @dataclass(frozen=True, slots=True)
 class ConfigField:
     """一个可在运维页编辑的配置项。"""
@@ -128,8 +164,14 @@ class ConfigField:
     validate: Callable[[str], str] = _validate_any
     hint: str = ""
     required: bool = False
-    #: 前端控件类型：文本输入 / 布尔开关。布尔项的值统一存 `true`/`false`。
+    #: 前端控件类型：文本输入 / 布尔开关 / 整数输入。布尔项的值统一存 `true`/`false`。
     input_type: str = "text"
+    #: 没有数据库行、也没有环境变量时生效的值。页面要能展示「默认值是多少」，
+    #: 否则用户取消改动后看不出会回到哪。空串 = 这一项没有默认值。
+    default: str = ""
+    #: 整数项的合法区间；前端据此在提交前拦住非法值，后端用同一对边界校验。
+    minimum: int | None = None
+    maximum: int | None = None
 
 
 # 白名单是安全防线，不是某个供应商的接入参数：文案固定、必填、host 校验。
@@ -163,6 +205,62 @@ _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
         validate=_validate_hosts,
         required=True,
         hint="从外部链接入库时允许下载的域名（逗号分隔）；缺域名会让成片进不了草稿箱",
+    ),
+)
+
+# 混剪范围限制：键名 / 默认值 / 区间必须与 `modules.mixcut.scope_config` 一致
+# （守卫在 `tests/test_mixcut_scope_config.py`）。这里是**唯一**的校验口径：
+# 访问器只做容错回读，不做第二套规则。
+_MIXCUT_GROUP = "混剪"
+_INT_SLOT = _int_bounds(1, 1_000_000)
+_DEPTH_SLOT = _int_bounds(1, 32)
+
+_MIXCUT_FIELDS: tuple[ConfigField, ...] = (
+    ConfigField(
+        "MIXCUT_SCOPE_MAX_POOL",
+        "单段候选池上限",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_INT_SLOT,
+        hint="一段候选池去重后最多多少条素材；超出时下单会被拒绝并提示收窄范围",
+        input_type="integer",
+        default="5000",
+        minimum=1,
+        maximum=1_000_000,
+    ),
+    ConfigField(
+        "MIXCUT_SCOPE_MAX_MANUAL",
+        "手动补充 / 取消上限",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_INT_SLOT,
+        hint="每段手动补充与手动取消各自最多多少条原片",
+        input_type="integer",
+        default="500",
+        minimum=1,
+        maximum=1_000_000,
+    ),
+    ConfigField(
+        "MIXCUT_FOLDER_MAX_DEPTH",
+        "文件夹最大深度",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_DEPTH_SLOT,
+        hint="产品下文件夹允许嵌套的层数；建目录或移动时超过会被拒绝",
+        input_type="integer",
+        default="8",
+        minimum=1,
+        maximum=32,
+    ),
+    ConfigField(
+        "MIXCUT_FOLDER_INCLUDE_DESCENDANTS",
+        "文件夹筛选默认含子树",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_validate_bool,
+        hint="段范围选择器里勾选文件夹时默认是否连带子孙目录",
+        input_type="boolean",
+        default="true",
     ),
 )
 
@@ -281,7 +379,9 @@ def _discover_vendor_fields() -> tuple[ConfigField, ...]:
     return tuple(found[key] for key in sorted(found))
 
 
-FIELDS: tuple[ConfigField, ...] = _ALLOWLIST_FIELDS + _discover_vendor_fields()
+FIELDS: tuple[ConfigField, ...] = (
+    _ALLOWLIST_FIELDS + _MIXCUT_FIELDS + _discover_vendor_fields()
+)
 
 _FIELDS_BY_KEY = {field.key: field for field in FIELDS}
 if len(_FIELDS_BY_KEY) != len(FIELDS):  # pragma: no cover - 声明写错时必须早炸
@@ -305,6 +405,11 @@ class ConfigItem:
     hint: str
     required: bool
     input_type: str
+    #: 没有数据库行、也没有环境变量时生效的值（空串 = 无默认值）
+    default: str = ""
+    #: 整数项的合法区间，页面据此在提交前拦住非法值
+    minimum: int | None = None
+    maximum: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,7 +447,7 @@ def list_items() -> tuple[ConfigItem, ...]:
     resolver = get_resolver()
     items: list[ConfigItem] = []
     for field in FIELDS:
-        value, source = resolver.effective(field.key)
+        value, source = resolver.effective(field.key, field.default)
         if field.input_type == "boolean" and not value:
             value = "false"
         items.append(
@@ -360,6 +465,9 @@ def list_items() -> tuple[ConfigItem, ...]:
                 hint=field.hint,
                 required=field.required,
                 input_type=field.input_type,
+                default=field.default,
+                minimum=field.minimum,
+                maximum=field.maximum,
             )
         )
     return tuple(items)
@@ -428,9 +536,17 @@ async def apply_updates(
             secret_keys.add(key)
         changes[key] = value
 
-    current = {field.key: get_resolver().effective(field.key)[0] for field in FIELDS}
+    # 比较基准是**生效值**（数据库 > 默认值），不是「库里有没有这一行」：
+    # 把默认值原样填回来不算改动，revision 不该涨。
+    current = {
+        field.key: get_resolver().effective(field.key, field.default)[0]
+        for field in FIELDS
+    }
     real = {key: value for key, value in changes.items() if current.get(key, "") != value}
-    real_removals = {key for key in removals if current.get(key, "")}
+    # 置空 = 删除覆盖行。只有库里真有这一行时才需要写：否则删一个不存在的键
+    # 也会推高 revision，所有副本白重读一遍整表。
+    stored_keys = set(get_resolver().values())
+    real_removals = {key for key in removals if key in stored_keys}
     unchanged = tuple(
         key for key in changes if key not in real and key not in real_removals
     )

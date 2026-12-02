@@ -265,6 +265,9 @@ async def get_runtime_config(
                     hint=item.hint,
                     required=item.required,
                     input_type=item.input_type,
+                    default=item.default,
+                    minimum=item.minimum,
+                    maximum=item.maximum,
                 )
                 for item in items
             ],
