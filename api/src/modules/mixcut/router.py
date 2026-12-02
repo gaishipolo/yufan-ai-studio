@@ -40,11 +40,13 @@ from modules.mixcut.schema import (
     MixcutCategoryOut,
     MixcutEstimateIn,
     MixcutEstimateOut,
+    MixcutFolderOut,
     MixcutOrderIn,
     MixcutOrderOut,
     MixcutOrderPatchIn,
     MixcutOrderReuseOut,
     MixcutOrderReviewOut,
+    MixcutProductOut,
     MixcutRemovedOut,
     MixcutReviewBatchOut,
     MixcutReviewerOut,
@@ -312,11 +314,33 @@ async def taxonomy(
     return ApiResponse.ok(await service.taxonomy())
 
 
+@router.get("/products", summary="产品列表（只读）")
+async def list_products(
+    service: MixcutAssetServiceDep,
+    actor: MixcutAssetReadDep,
+) -> ApiResponse[list[MixcutProductOut]]:
+    return ApiResponse.ok(await service.list_products())
+
+
+@router.get("/folders", summary="文件夹列表（只读，前端自己拼树）")
+async def list_folders(
+    service: MixcutAssetServiceDep,
+    actor: MixcutAssetReadDep,
+    product_id: Annotated[str | None, Query(alias="productId")] = None,
+) -> ApiResponse[list[MixcutFolderOut]]:
+    return ApiResponse.ok(await service.list_folders(product_id))
+
+
 @router.get("/assets", summary="剪辑素材列表")
 async def list_assets(
     service: MixcutAssetServiceDep,
     actor: MixcutAssetReadDep,
     page: PageDep,
+    product_id: Annotated[str | None, Query(alias="productId")] = None,
+    folder_id: Annotated[str | None, Query(alias="folderId")] = None,
+    unassigned_product: Annotated[bool, Query(alias="unassignedProduct")] = False,
+    unfiled: Annotated[bool, Query()] = False,
+    library_asset_id: Annotated[str | None, Query(alias="libraryAssetId")] = None,
     category_id: Annotated[str | None, Query(alias="categoryId")] = None,
     tag_ids: Annotated[list[str] | None, Query(alias="tagIds")] = None,
     keyword: Annotated[str | None, Query(alias="q")] = None,
@@ -324,6 +348,11 @@ async def list_assets(
 ) -> ApiResponse[Page[MixcutAssetOut]]:
     return ApiResponse.ok(
         await service.list_assets(
+            product_id=product_id,
+            folder_id=folder_id,
+            unassigned_product=unassigned_product,
+            unfiled=unfiled,
+            library_asset_id=library_asset_id,
             category_id=category_id,
             tag_ids=tag_ids or [],
             keyword=keyword,
@@ -407,7 +436,7 @@ async def bulk_assets(
 ) -> ApiResponse[MixcutBulkOut]:
     return ApiResponse.ok(
         await service.bulk_assets(
-            payload.library_asset_ids,
+            payload.asset_ids,
             action=payload.action,
             category_id=payload.category_id,
             tag_ids=payload.tag_ids,
@@ -431,40 +460,42 @@ async def add_assets(
             library_asset_ids=payload.library_asset_ids,
             category_id=payload.category_id,
             tag_ids=payload.tag_ids,
+            product_id=payload.product_id,
+            folder_id=payload.folder_id,
         )
     )
 
 
-@router.get("/assets/{library_asset_id}", summary="剪辑素材详情")
+@router.get("/assets/{reference_id}", summary="剪辑素材详情（按引用 id）")
 async def get_asset(
-    library_asset_id: str,
+    reference_id: str,
     service: MixcutAssetServiceDep,
     actor: MixcutAssetReadDep,
 ) -> ApiResponse[MixcutAssetOut]:
-    return ApiResponse.ok(await service.asset_detail(library_asset_id))
+    return ApiResponse.ok(await service.asset_detail(reference_id))
 
 
-@router.patch("/assets/{library_asset_id}", summary="改类别或标签")
+@router.patch("/assets/{reference_id}", summary="改类别或标签（按引用 id）")
 async def patch_asset(
-    library_asset_id: str,
+    reference_id: str,
     payload: MixcutAssetPatchIn,
     service: MixcutAssetServiceDep,
     actor: MixcutAssetManageDep,
 ) -> ApiResponse[MixcutAssetOut]:
     return ApiResponse.ok(
         await service.patch_asset(
-            library_asset_id,
+            reference_id,
             category_id=payload.category_id,
             tag_ids=payload.tag_ids,
         )
     )
 
 
-@router.delete("/assets/{library_asset_id}", summary="移出剪辑库")
+@router.delete("/assets/{reference_id}", summary="移出剪辑库（按引用 id）")
 async def remove_asset(
-    library_asset_id: str,
+    reference_id: str,
     service: MixcutAssetServiceDep,
     actor: MixcutAssetManageDep,
 ) -> ApiResponse[MixcutAssetRemovedOut]:
-    await service.remove_asset(library_asset_id)
+    await service.remove_asset(reference_id)
     return ApiResponse.ok(MixcutAssetRemovedOut(removed=True))

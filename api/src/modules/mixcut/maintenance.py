@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from core.ports.library_lookup import get_library_lookup
 from core.scheduler import periodic
@@ -55,7 +55,9 @@ async def refresh_asset_metadata() -> None:
                     MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
                 )
                 .where(MixcutAssetProjection.library_asset_id.is_(None))
-                .order_by(MixcutAsset.created_at)
+                # 同一原片可能有多条引用：按原片分组，别让重复行吃掉本批配额。
+                .group_by(MixcutAsset.library_asset_id)
+                .order_by(func.min(MixcutAsset.created_at))
                 .limit(_REFRESH_LIMIT)
             )
         )
@@ -70,7 +72,8 @@ async def refresh_asset_metadata() -> None:
                         MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
                     )
                     .where(MixcutAssetProjection.synced_at < cutoff)
-                    .order_by(MixcutAssetProjection.synced_at)
+                    .group_by(MixcutAsset.library_asset_id)
+                    .order_by(func.min(MixcutAssetProjection.synced_at))
                     .limit(remaining)
                 )
             )

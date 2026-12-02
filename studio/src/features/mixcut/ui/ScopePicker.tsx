@@ -6,6 +6,7 @@ import {
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { toast } from '@/shared/lib/toast';
 import { Button, Modal, Pager } from '@/shared/ui';
+import { useReferenceSelection } from '../model/referenceSelection';
 import { MixcutAssetFilters } from './MixcutAssetFilters';
 import { MixcutAssetGrid } from './MixcutAssetGrid';
 
@@ -14,13 +15,13 @@ const MAX_SCOPE = 500;
 
 interface ScopePickerProps {
   open: boolean;
+  /** 已保存的素材库原片 id（工单范围 v1 仍按原片圈料） */
   value: string[];
   onClose: () => void;
-  onConfirm: (assetIds: string[]) => void;
+  onConfirm: (libraryAssetIds: string[]) => void;
 }
 
 export function ScopePicker({ open, value, onClose, onConfirm }: ScopePickerProps) {
-  const [picked, setPicked] = useState<string[]>(value);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [tagIds, setTagIds] = useState<string[]>([]);
@@ -36,15 +37,15 @@ export function ScopePicker({ open, value, onClose, onConfirm }: ScopePickerProp
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
+  const selection = useReferenceSelection(open, value);
 
   useEffect(() => {
     if (open) {
-      setPicked(value);
       setPage(1);
       setQ('');
       setTagIds([]);
     }
-  }, [open, value]);
+  }, [open]);
 
   const toggleTag = (tagId: string) => {
     setTagIds((current) =>
@@ -55,6 +56,14 @@ export function ScopePicker({ open, value, onClose, onConfirm }: ScopePickerProp
     setPage(1);
   };
 
+  const toggle = (asset: Parameters<typeof selection.toggle>[0]) => {
+    if (!selection.isPicked(asset) && selection.count >= MAX_SCOPE) {
+      toast(`一次最多选择 ${MAX_SCOPE} 条素材`);
+      return;
+    }
+    selection.toggle(asset);
+  };
+
   return (
     <Modal open={open} onClose={onClose} title="限定素材范围" width={820}>
       <div className="flex flex-col gap-3 p-4.5">
@@ -63,8 +72,8 @@ export function ScopePicker({ open, value, onClose, onConfirm }: ScopePickerProp
         </p>
         <MixcutAssetFilters
           q={q}
-          onQChange={(value) => {
-            setQ(value);
+          onQChange={(next) => {
+            setQ(next);
             setPage(1);
           }}
           tags={taxonomy.data?.tags ?? []}
@@ -73,21 +82,10 @@ export function ScopePicker({ open, value, onClose, onConfirm }: ScopePickerProp
         />
         <MixcutAssetGrid
           items={items}
-          picked={picked}
+          isPicked={selection.isPicked}
           columnsClassName="grid-cols-2 md:grid-cols-4"
           emptyText="剪辑素材库还没有有效素材。"
-          onToggle={(assetId) =>
-            setPicked((current) => {
-              if (current.includes(assetId)) {
-                return current.filter((id) => id !== assetId);
-              }
-              if (current.length >= MAX_SCOPE) {
-                toast(`一次最多选择 ${MAX_SCOPE} 条素材`);
-                return current;
-              }
-              return [...current, assetId];
-            })
-          }
+          onToggle={toggle}
         />
         {totalPages > 1 && (
           <Pager
@@ -98,13 +96,13 @@ export function ScopePicker({ open, value, onClose, onConfirm }: ScopePickerProp
           />
         )}
         <div className="flex items-center justify-between">
-          <span className="text-xs text-ink-mute">已选 {picked.length} 条</span>
+          <span className="text-xs text-ink-mute">已选 {selection.count} 条</span>
           <div className="flex gap-2">
             <Button onClick={onClose}>取消</Button>
             <Button
               variant="primary"
               onClick={() => {
-                onConfirm(picked);
+                onConfirm(selection.libraryAssetIds);
                 onClose();
               }}
             >

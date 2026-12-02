@@ -1,4 +1,4 @@
-"""剪辑素材库：引用素材库资产，只维护混剪自己的类别与标签。"""
+"""剪辑素材库：引用素材库原片，维护混剪自己的产品、文件夹、类别与标签。"""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from modules.mixcut.errors import (
     MixcutFrameworkForbidden,
     MixcutFrameworkNotFound,
     MixcutInvalidFramework,
+    MixcutLocationInvalid,
     MixcutTagNotFound,
     MixcutTaxonomyExists,
     MixcutTaxonomyInUse,
@@ -40,8 +41,10 @@ from modules.mixcut.models import (
     MixcutAssetProjection,
     MixcutAssetTag,
     MixcutCategory,
+    MixcutFolder,
     MixcutFramework,
     MixcutOrder,
+    MixcutProduct,
     MixcutTag,
 )
 from modules.mixcut.schema import (
@@ -49,6 +52,8 @@ from modules.mixcut.schema import (
     MixcutAssetsAddedOut,
     MixcutBulkOut,
     MixcutCategoryOut,
+    MixcutFolderOut,
+    MixcutProductOut,
     MixcutTagOut,
     MixcutTaxonomyOut,
 )
@@ -153,14 +158,17 @@ async def validate_framework_config(
         if segment.mode == "manual"
         for asset_id in segment.asset_ids
     }
-    rows = {
-        row.library_asset_id: row
-        for row in (
-            await session.scalars(
-                select(MixcutAsset).where(MixcutAsset.library_asset_id.in_(manual_ids))
+    # 同一原片可能有多条引用：按原片折叠，任一条引用满足类别就算命中。
+    categories_by_library: dict[str, set[str]] = {}
+    if manual_ids:
+        for library_asset_id, category_id in (
+            await session.execute(
+                select(MixcutAsset.library_asset_id, MixcutAsset.category_id).where(
+                    MixcutAsset.library_asset_id.in_(manual_ids)
+                )
             )
-        ).all()
-    }
+        ).all():
+            categories_by_library.setdefault(str(library_asset_id), set()).add(str(category_id))
     refs = await lookup.get_many(session, list(manual_ids))
     for segment in config.segments:
         if segment.category_id not in categories:
@@ -176,11 +184,9 @@ async def validate_framework_config(
                     details={"segment": segment.key, "reason": "手动段至少选一条素材"}
                 )
             for asset_id in segment.asset_ids:
-                row = rows.get(asset_id)
                 ref = refs.get(asset_id)
                 if (
-                    row is None
-                    or row.category_id != segment.category_id
+                    segment.category_id not in categories_by_library.get(asset_id, set())
                     or ref is None
                     or ref.state == LibraryAssetState.TRASH
                 ):
@@ -256,6 +262,11 @@ class MixcutAssetService:
     async def list_assets(
         self,
         *,
+        product_id: str | None,
+        folder_id: str | None,
+        unassigned_product: bool,
+        unfiled: bool,
+        library_asset_id: str | None,
         category_id: str | None,
         tag_ids: Sequence[str],
         keyword: str | None,
@@ -266,13 +277,23 @@ class MixcutAssetService:
             MixcutAssetProjection,
             MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
         )
+        if product_id:
+            stmt = stmt.where(MixcutAsset.product_id == product_id)
+        if folder_id:
+            stmt = stmt.where(MixcutAsset.folder_id == folder_id)
+        if unassigned_product:
+            stmt = stmt.where(MixcutAsset.product_id == "")
+        if unfiled:
+            stmt = stmt.where(MixcutAsset.folder_id == "")
+        if library_asset_id:
+            stmt = stmt.where(MixcutAsset.library_asset_id == library_asset_id)
         if category_id:
             stmt = stmt.where(MixcutAsset.category_id == category_id)
         if tag_ids:
-            tagged = select(MixcutAssetTag.library_asset_id).where(
+            tagged = select(MixcutAssetTag.mixcut_asset_id).where(
                 MixcutAssetTag.tag_id.in_(list(tag_ids))
             )
-            stmt = stmt.where(MixcutAsset.library_asset_id.in_(tagged))
+            stmt = stmt.where(MixcutAsset.id.in_(tagged))
         needle = (keyword or "").strip().casefold()
         if needle:
             stmt = stmt.where(func.lower(MixcutAssetProjection.name).like(f"%{needle}%"))
@@ -291,49 +312,47 @@ class MixcutAssetService:
         )
         rows = (
             await self.session.execute(
-                stmt.order_by(MixcutAsset.created_at.desc(), MixcutAsset.library_asset_id)
+                stmt.order_by(MixcutAsset.created_at.desc(), MixcutAsset.id)
                 .offset(params.offset)
                 .limit(params.limit)
             )
         ).all()
 
-        ids = [row.library_asset_id for row, _ in rows]
+        reference_ids = [row.id for row, _ in rows]
         tag_rows = (
             await self.session.execute(
-                select(MixcutAssetTag.library_asset_id, MixcutAssetTag.tag_id).where(
-                    MixcutAssetTag.library_asset_id.in_(ids)
+                select(MixcutAssetTag.mixcut_asset_id, MixcutAssetTag.tag_id).where(
+                    MixcutAssetTag.mixcut_asset_id.in_(reference_ids)
                 )
             )
         ).all()
-        tags_by_asset: dict[str, list[str]] = {}
-        for asset_id, tag_id in tag_rows:
-            tags_by_asset.setdefault(asset_id, []).append(tag_id)
+        tags_by_reference: dict[str, list[str]] = {}
+        for reference_id, tag_id in tag_rows:
+            tags_by_reference.setdefault(reference_id, []).append(tag_id)
 
         items = [
             self._to_out(
                 row,
                 projection,
-                tag_ids=tags_by_asset.get(row.library_asset_id, []),
+                tag_ids=tags_by_reference.get(row.id, []),
             )
             for row, projection in rows
         ]
         return Page.create(items, total, params)
 
-    async def asset_detail(self, library_asset_id: str) -> MixcutAssetOut:
-        row = await self.session.get(MixcutAsset, library_asset_id)
+    async def asset_detail(self, reference_id: str) -> MixcutAssetOut:
+        row = await self.session.get(MixcutAsset, reference_id)
         if row is None:
             raise MixcutAssetNotFound()
-        projection = await self.session.get(MixcutAssetProjection, library_asset_id)
+        projection = await self.session.get(MixcutAssetProjection, row.library_asset_id)
         tag_ids = list(
             await self.session.scalars(
-                select(MixcutAssetTag.tag_id).where(
-                    MixcutAssetTag.library_asset_id == library_asset_id
-                )
+                select(MixcutAssetTag.tag_id).where(MixcutAssetTag.mixcut_asset_id == row.id)
             )
         )
         if projection is None:
-            ref = (await self.lookup.get_many(self.session, [library_asset_id])).get(
-                library_asset_id
+            ref = (await self.lookup.get_many(self.session, [row.library_asset_id])).get(
+                row.library_asset_id
             )
             return self._to_out_live(row, ref=ref, tag_ids=tag_ids)
         return self._to_out(row, projection, tag_ids=tag_ids)
@@ -345,51 +364,51 @@ class MixcutAssetService:
         library_asset_ids: Sequence[str],
         category_id: str,
         tag_ids: Sequence[str],
+        product_id: str = "",
+        folder_id: str = "",
     ) -> MixcutAssetsAddedOut:
-        wanted = list(dict.fromkeys(item for item in library_asset_ids if item))
+        requested = [item for item in library_asset_ids if item]
+        wanted = list(dict.fromkeys(requested))
         if not wanted:
             return MixcutAssetsAddedOut(added=0, skipped=0)
 
         await self._require_category(category_id)
         await self._require_tags(tag_ids)
+        await self._require_location(product_id, folder_id)
 
         readable = await self.lookup.readable_ids(self.session, actor, wanted)
         missing = [asset_id for asset_id in wanted if asset_id not in readable]
         if missing:
             raise MixcutAssetUnreadable(details={"assetIds": missing[:20]})
 
-        existing = set(
-            await self.session.scalars(
-                select(MixcutAsset.library_asset_id).where(MixcutAsset.library_asset_id.in_(wanted))
-            )
-        )
+        # 同一原片允许重复引用：每次加入都建一条新引用，只有请求里重复的 id 才跳过。
         added = 0
         for asset_id in wanted:
-            if asset_id in existing:
-                continue
-            self.session.add(
-                MixcutAsset(
-                    library_asset_id=asset_id,
-                    category_id=category_id,
-                    created_by=actor.id,
-                )
+            row = MixcutAsset(
+                library_asset_id=asset_id,
+                product_id=product_id,
+                folder_id=folder_id,
+                category_id=category_id,
+                created_by=actor.id,
             )
-            for tag_id in tag_ids:
-                self.session.add(MixcutAssetTag(library_asset_id=asset_id, tag_id=tag_id))
+            self.session.add(row)
+            await self.session.flush()
+            for tag_id in dict.fromkeys(tag_ids):
+                self.session.add(MixcutAssetTag(mixcut_asset_id=row.id, tag_id=tag_id))
             added += 1
         await self.session.flush()
         await refresh_asset_projections(self.session, self.lookup, wanted)
         await self.session.commit()
-        return MixcutAssetsAddedOut(added=added, skipped=len(wanted) - added)
+        return MixcutAssetsAddedOut(added=added, skipped=len(requested) - len(wanted))
 
     async def patch_asset(
         self,
-        library_asset_id: str,
+        reference_id: str,
         *,
         category_id: str | None,
         tag_ids: Sequence[str] | None,
     ) -> MixcutAssetOut:
-        row = await self.session.get(MixcutAsset, library_asset_id)
+        row = await self.session.get(MixcutAsset, reference_id)
         if row is None:
             raise MixcutAssetNotFound()
         if category_id is not None:
@@ -398,40 +417,44 @@ class MixcutAssetService:
         if tag_ids is not None:
             await self._require_tags(tag_ids)
             await self.session.execute(
-                delete(MixcutAssetTag).where(MixcutAssetTag.library_asset_id == library_asset_id)
+                delete(MixcutAssetTag).where(MixcutAssetTag.mixcut_asset_id == row.id)
             )
             for tag_id in dict.fromkeys(tag_ids):
-                self.session.add(MixcutAssetTag(library_asset_id=library_asset_id, tag_id=tag_id))
+                self.session.add(MixcutAssetTag(mixcut_asset_id=row.id, tag_id=tag_id))
         await self.session.commit()
 
         current_tags = list(
             await self.session.scalars(
-                select(MixcutAssetTag.tag_id).where(
-                    MixcutAssetTag.library_asset_id == library_asset_id
-                )
+                select(MixcutAssetTag.tag_id).where(MixcutAssetTag.mixcut_asset_id == row.id)
             )
         )
-        projection = await self.session.get(MixcutAssetProjection, library_asset_id)
+        projection = await self.session.get(MixcutAssetProjection, row.library_asset_id)
         if projection is None:
-            ref = (await self.lookup.get_many(self.session, [library_asset_id])).get(
-                library_asset_id
+            ref = (await self.lookup.get_many(self.session, [row.library_asset_id])).get(
+                row.library_asset_id
             )
             return self._to_out_live(row, ref=ref, tag_ids=current_tags)
         return self._to_out(row, projection, tag_ids=current_tags)
 
-    async def remove_asset(self, library_asset_id: str) -> None:
-        row = await self.session.get(MixcutAsset, library_asset_id)
+    async def remove_asset(self, reference_id: str) -> None:
+        row = await self.session.get(MixcutAsset, reference_id)
         if row is None:
             raise MixcutAssetNotFound()
         await self.session.execute(
-            delete(MixcutAssetTag).where(MixcutAssetTag.library_asset_id == library_asset_id)
-        )
-        await self.session.execute(
-            delete(MixcutAssetProjection).where(
-                MixcutAssetProjection.library_asset_id == library_asset_id
-            )
+            delete(MixcutAssetTag).where(MixcutAssetTag.mixcut_asset_id == row.id)
         )
         await self.session.delete(row)
+        await self.session.flush()
+        # 投影按原片维护：只有最后一条引用消失时才清理。
+        remaining = await self.session.scalar(
+            select(func.count()).where(MixcutAsset.library_asset_id == row.library_asset_id)
+        )
+        if not remaining:
+            await self.session.execute(
+                delete(MixcutAssetProjection).where(
+                    MixcutAssetProjection.library_asset_id == row.library_asset_id
+                )
+            )
         await self.session.commit()
 
     async def create_category(self, *, name: str, sort_order: int) -> MixcutCategoryOut:
@@ -537,19 +560,22 @@ class MixcutAssetService:
 
     async def bulk_assets(
         self,
-        library_asset_ids: Sequence[str],
+        reference_ids: Sequence[str],
         *,
         action: str,
         category_id: str | None,
         tag_ids: Sequence[str],
     ) -> MixcutBulkOut:
-        ids = list(dict.fromkeys(item for item in library_asset_ids if item))
-        existing = set(
-            await self.session.scalars(
-                select(MixcutAsset.library_asset_id).where(MixcutAsset.library_asset_id.in_(ids))
+        ids = list(dict.fromkeys(item for item in reference_ids if item))
+        rows = (
+            await self.session.execute(
+                select(MixcutAsset.id, MixcutAsset.library_asset_id).where(
+                    MixcutAsset.id.in_(ids)
+                )
             )
-        )
-        targets = [asset_id for asset_id in ids if asset_id in existing]
+        ).all()
+        targets = [str(row.id) for row in rows]
+        library_ids = list(dict.fromkeys(str(row.library_asset_id) for row in rows))
 
         if action == "setCategory":
             if not category_id:
@@ -558,7 +584,7 @@ class MixcutAssetService:
             if targets:
                 await self.session.execute(
                     update(MixcutAsset)
-                    .where(MixcutAsset.library_asset_id.in_(targets))
+                    .where(MixcutAsset.id.in_(targets))
                     .values(category_id=category_id)
                 )
             affected = len(targets)
@@ -567,22 +593,24 @@ class MixcutAssetService:
             pairs = set(
                 (
                     await self.session.execute(
-                        select(MixcutAssetTag.library_asset_id, MixcutAssetTag.tag_id).where(
-                            MixcutAssetTag.library_asset_id.in_(targets)
+                        select(MixcutAssetTag.mixcut_asset_id, MixcutAssetTag.tag_id).where(
+                            MixcutAssetTag.mixcut_asset_id.in_(targets)
                         )
                     )
                 ).all()
             )
-            for asset_id in targets:
+            for reference_id in targets:
                 for tag_id in tag_ids:
-                    if (asset_id, tag_id) not in pairs:
-                        self.session.add(MixcutAssetTag(library_asset_id=asset_id, tag_id=tag_id))
+                    if (reference_id, tag_id) not in pairs:
+                        self.session.add(
+                            MixcutAssetTag(mixcut_asset_id=reference_id, tag_id=tag_id)
+                        )
             affected = len(targets)
         elif action == "removeTags":
             if targets and tag_ids:
                 await self.session.execute(
                     delete(MixcutAssetTag).where(
-                        MixcutAssetTag.library_asset_id.in_(targets),
+                        MixcutAssetTag.mixcut_asset_id.in_(targets),
                         MixcutAssetTag.tag_id.in_(list(tag_ids)),
                     )
                 )
@@ -590,21 +618,104 @@ class MixcutAssetService:
         elif action == "remove":
             if targets:
                 await self.session.execute(
-                    delete(MixcutAssetTag).where(MixcutAssetTag.library_asset_id.in_(targets))
+                    delete(MixcutAssetTag).where(MixcutAssetTag.mixcut_asset_id.in_(targets))
                 )
                 await self.session.execute(
-                    delete(MixcutAsset).where(MixcutAsset.library_asset_id.in_(targets))
+                    delete(MixcutAsset).where(MixcutAsset.id.in_(targets))
                 )
-                await self.session.execute(
-                    delete(MixcutAssetProjection).where(
-                        MixcutAssetProjection.library_asset_id.in_(targets)
-                    )
-                )
+                await self.session.flush()
+                await self._drop_orphan_projections(library_ids)
             affected = len(targets)
         else:
             affected = 0
         await self.session.commit()
         return MixcutBulkOut(affected=affected)
+
+    async def _drop_orphan_projections(self, library_ids: Sequence[str]) -> None:
+        """投影按原片维护：最后一条引用被删掉时才清理。"""
+        wanted = [item for item in dict.fromkeys(library_ids) if item]
+        if not wanted:
+            return
+        still_referenced = set(
+            await self.session.scalars(
+                select(MixcutAsset.library_asset_id).where(
+                    MixcutAsset.library_asset_id.in_(wanted)
+                )
+            )
+        )
+        orphans = [item for item in wanted if item not in still_referenced]
+        if orphans:
+            await self.session.execute(
+                delete(MixcutAssetProjection).where(
+                    MixcutAssetProjection.library_asset_id.in_(orphans)
+                )
+            )
+
+    async def list_products(self) -> list[MixcutProductOut]:
+        """产品卡片墙的数据源：只读列表 + 引用数。"""
+        asset_rows = (
+            await self.session.execute(
+                select(MixcutAsset.product_id, func.count()).group_by(MixcutAsset.product_id)
+            )
+        ).all()
+        asset_counts = {str(product_id): int(count) for product_id, count in asset_rows}
+        folder_rows = (
+            await self.session.execute(
+                select(MixcutFolder.product_id, func.count()).group_by(MixcutFolder.product_id)
+            )
+        ).all()
+        folder_counts = {str(product_id): int(count) for product_id, count in folder_rows}
+        rows = (
+            await self.session.scalars(
+                select(MixcutProduct).order_by(MixcutProduct.sort_order, MixcutProduct.name)
+            )
+        ).all()
+        return [
+            MixcutProductOut(
+                id=row.id,
+                name=row.name,
+                sort_order=row.sort_order,
+                archived=row.archived,
+                asset_count=asset_counts.get(row.id, 0),
+                folder_count=folder_counts.get(row.id, 0),
+            )
+            for row in rows
+        ]
+
+    async def list_folders(self, product_id: str | None) -> list[MixcutFolderOut]:
+        """文件夹只读列表：前端自己按 parentId 拼树。"""
+        stmt = select(MixcutFolder)
+        if product_id:
+            stmt = stmt.where(MixcutFolder.product_id == product_id)
+        rows = (
+            await self.session.scalars(
+                stmt.order_by(
+                    MixcutFolder.product_id,
+                    MixcutFolder.parent_id,
+                    MixcutFolder.sort_order,
+                    MixcutFolder.name,
+                )
+            )
+        ).all()
+        counts = {
+            str(folder_id): int(count)
+            for folder_id, count in (
+                await self.session.execute(
+                    select(MixcutAsset.folder_id, func.count()).group_by(MixcutAsset.folder_id)
+                )
+            ).all()
+        }
+        return [
+            MixcutFolderOut(
+                id=row.id,
+                product_id=row.product_id,
+                parent_id=row.parent_id,
+                name=row.name,
+                sort_order=row.sort_order,
+                asset_count=counts.get(row.id, 0),
+            )
+            for row in rows
+        ]
 
     async def list_frameworks(
         self, actor: CurrentUser, *, mine: bool = False
@@ -724,6 +835,24 @@ class MixcutAssetService:
                     break
         return used
 
+    async def _require_location(self, product_id: str, folder_id: str) -> None:
+        """空串是「未归属 / 未归档」哨兵；有文件夹就必须有产品，且文件夹属于该产品。"""
+        if not folder_id:
+            if product_id and not await self.session.scalar(
+                select(MixcutProduct.id).where(MixcutProduct.id == product_id)
+            ):
+                raise MixcutLocationInvalid(details={"productId": product_id})
+            return
+        if not product_id:
+            raise MixcutLocationInvalid(details={"reason": "文件夹必须挂在产品下"})
+        folder_product = await self.session.scalar(
+            select(MixcutFolder.product_id).where(MixcutFolder.id == folder_id)
+        )
+        if folder_product is None or folder_product != product_id:
+            raise MixcutLocationInvalid(
+                details={"productId": product_id, "folderId": folder_id}
+            )
+
     async def _require_category(self, category_id: str) -> None:
         found = await self.session.scalar(
             select(MixcutCategory.id).where(MixcutCategory.id == category_id)
@@ -751,7 +880,10 @@ class MixcutAssetService:
     ) -> MixcutAssetOut:
         prefix = self.settings.api_prefix
         return MixcutAssetOut(
+            id=row.id,
             library_asset_id=row.library_asset_id,
+            product_id=row.product_id,
+            folder_id=row.folder_id,
             name=projection.name or "素材已失效",
             kind=projection.kind,
             duration_sec=projection.duration_sec,
@@ -785,7 +917,10 @@ class MixcutAssetService:
         prefix = self.settings.api_prefix
         if ref is None:
             return MixcutAssetOut(
+                id=row.id,
                 library_asset_id=row.library_asset_id,
+                product_id=row.product_id,
+                folder_id=row.folder_id,
                 name="素材已失效",
                 kind="video",
                 category_id=row.category_id,
@@ -795,7 +930,10 @@ class MixcutAssetService:
             )
         kind = ref.kind.value
         return MixcutAssetOut(
+            id=row.id,
             library_asset_id=row.library_asset_id,
+            product_id=row.product_id,
+            folder_id=row.folder_id,
             name=ref.name,
             kind=kind,
             duration_sec=ref.duration_ms / 1000 if ref.duration_ms else None,

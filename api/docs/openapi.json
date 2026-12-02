@@ -1035,6 +1035,86 @@
         ]
       }
     },
+    "/api/v1/mixcut/products": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "产品列表（只读）",
+        "operationId": "list_products_api_v1_mixcut_products_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_MixcutProductOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mixcut/folders": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "文件夹列表（只读，前端自己拼树）",
+        "operationId": "list_folders_api_v1_mixcut_folders_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Productid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_MixcutFolderOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/assets": {
       "get": {
         "tags": [
@@ -1048,6 +1128,74 @@
           }
         ],
         "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "folderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Folderid"
+            }
+          },
+          {
+            "name": "unassignedProduct",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unassignedproduct"
+            }
+          },
+          {
+            "name": "unfiled",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unfiled"
+            }
+          },
+          {
+            "name": "libraryAssetId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Libraryassetid"
+            }
+          },
           {
             "name": "categoryId",
             "in": "query",
@@ -1553,13 +1701,13 @@
         ]
       }
     },
-    "/api/v1/mixcut/assets/{library_asset_id}": {
+    "/api/v1/mixcut/assets/{reference_id}": {
       "get": {
         "tags": [
           "混剪"
         ],
-        "summary": "剪辑素材详情",
-        "operationId": "get_asset_api_v1_mixcut_assets__library_asset_id__get",
+        "summary": "剪辑素材详情（按引用 id）",
+        "operationId": "get_asset_api_v1_mixcut_assets__reference_id__get",
         "security": [
           {
             "bearerAuth": []
@@ -1567,12 +1715,12 @@
         ],
         "parameters": [
           {
-            "name": "library_asset_id",
+            "name": "reference_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Library Asset Id"
+              "title": "Reference Id"
             }
           }
         ],
@@ -1603,8 +1751,8 @@
         "tags": [
           "混剪"
         ],
-        "summary": "改类别或标签",
-        "operationId": "patch_asset_api_v1_mixcut_assets__library_asset_id__patch",
+        "summary": "改类别或标签（按引用 id）",
+        "operationId": "patch_asset_api_v1_mixcut_assets__reference_id__patch",
         "security": [
           {
             "bearerAuth": []
@@ -1612,12 +1760,12 @@
         ],
         "parameters": [
           {
-            "name": "library_asset_id",
+            "name": "reference_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Library Asset Id"
+              "title": "Reference Id"
             }
           }
         ],
@@ -1658,8 +1806,8 @@
         "tags": [
           "混剪"
         ],
-        "summary": "移出剪辑库",
-        "operationId": "remove_asset_api_v1_mixcut_assets__library_asset_id__delete",
+        "summary": "移出剪辑库（按引用 id）",
+        "operationId": "remove_asset_api_v1_mixcut_assets__reference_id__delete",
         "security": [
           {
             "bearerAuth": []
@@ -1667,12 +1815,12 @@
         ],
         "parameters": [
           {
-            "name": "library_asset_id",
+            "name": "reference_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Library Asset Id"
+              "title": "Reference Id"
             }
           }
         ],
@@ -13096,6 +13244,37 @@
         "type": "object",
         "title": "ApiResponse[list[LibraryTagStatOut]]"
       },
+      "ApiResponse_list_MixcutFolderOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MixcutFolderOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[MixcutFolderOut]]"
+      },
       "ApiResponse_list_MixcutFrameworkOut__": {
         "properties": {
           "code": {
@@ -13157,6 +13336,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[MixcutOrderOut]]"
+      },
+      "ApiResponse_list_MixcutProductOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MixcutProductOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[MixcutProductOut]]"
       },
       "ApiResponse_list_MixcutReviewerOut__": {
         "properties": {
@@ -17403,9 +17613,23 @@
       },
       "MixcutAssetOut": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
           "libraryAssetId": {
             "type": "string",
             "title": "Libraryassetid"
+          },
+          "productId": {
+            "type": "string",
+            "title": "Productid",
+            "default": ""
+          },
+          "folderId": {
+            "type": "string",
+            "title": "Folderid",
+            "default": ""
           },
           "name": {
             "type": "string",
@@ -17498,6 +17722,7 @@
         },
         "type": "object",
         "required": [
+          "id",
           "libraryAssetId",
           "name",
           "kind",
@@ -17590,6 +17815,16 @@
             },
             "type": "array",
             "title": "Tagids"
+          },
+          "productId": {
+            "type": "string",
+            "title": "Productid",
+            "default": ""
+          },
+          "folderId": {
+            "type": "string",
+            "title": "Folderid",
+            "default": ""
           }
         },
         "type": "object",
@@ -17601,14 +17836,14 @@
       },
       "MixcutBulkIn": {
         "properties": {
-          "libraryAssetIds": {
+          "assetIds": {
             "items": {
               "type": "string"
             },
             "type": "array",
             "maxItems": 200,
             "minItems": 1,
-            "title": "Libraryassetids"
+            "title": "Assetids"
           },
           "action": {
             "type": "string",
@@ -17641,7 +17876,7 @@
         },
         "type": "object",
         "required": [
-          "libraryAssetIds",
+          "assetIds",
           "action"
         ],
         "title": "MixcutBulkIn"
@@ -17831,6 +18066,44 @@
           "previewSeed"
         ],
         "title": "MixcutEstimateOut"
+      },
+      "MixcutFolderOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "productId": {
+            "type": "string",
+            "title": "Productid"
+          },
+          "parentId": {
+            "type": "string",
+            "title": "Parentid",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "title": "Sortorder"
+          },
+          "assetCount": {
+            "type": "integer",
+            "title": "Assetcount",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "productId",
+          "name",
+          "sortOrder"
+        ],
+        "title": "MixcutFolderOut"
       },
       "MixcutFrameworkConfig": {
         "properties": {
@@ -18363,6 +18636,44 @@
           "name"
         ],
         "title": "MixcutPickOut"
+      },
+      "MixcutProductOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "title": "Sortorder"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          },
+          "assetCount": {
+            "type": "integer",
+            "title": "Assetcount",
+            "default": 0
+          },
+          "folderCount": {
+            "type": "integer",
+            "title": "Foldercount",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "sortOrder"
+        ],
+        "title": "MixcutProductOut"
       },
       "MixcutRemovedOut": {
         "properties": {

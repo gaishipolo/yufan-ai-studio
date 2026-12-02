@@ -23,6 +23,8 @@ import {
 export const mixcutKeys = {
   all: ['mixcut'] as const,
   taxonomy: () => [...mixcutKeys.all, 'taxonomy'] as const,
+  products: () => [...mixcutKeys.all, 'products'] as const,
+  folders: (productId?: string) => [...mixcutKeys.all, 'folders', productId ?? ''] as const,
   assets: (params: MixcutAssetListParams) => [...mixcutKeys.all, 'assets', params] as const,
   asset: (id: string) => [...mixcutKeys.all, 'asset', id] as const,
   frameworks: (mine = false) => [...mixcutKeys.all, 'frameworks', mine] as const,
@@ -40,19 +42,42 @@ export function useMixcutTaxonomy() {
   });
 }
 
-export function useMixcutAssets(params: MixcutAssetListParams) {
+/** 素材库产品卡片墙的数据源：只读列表 + 引用数。 */
+export function useMixcutProducts() {
+  return useQuery({
+    queryKey: mixcutKeys.products(),
+    queryFn: mixcutApi.products,
+    staleTime: 15_000,
+  });
+}
+
+/** 产品下的文件夹（只读列表，前端自己按 parentId 拼树）。 */
+export function useMixcutFolders(productId?: string, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: mixcutKeys.folders(productId),
+    queryFn: () => mixcutApi.folders(productId),
+    staleTime: 15_000,
+    enabled: options.enabled ?? true,
+  });
+}
+
+export function useMixcutAssets(
+  params: MixcutAssetListParams,
+  options: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: mixcutKeys.assets(params),
     queryFn: () => mixcutApi.list(params),
     placeholderData: (previous) => previous,
+    enabled: options.enabled ?? true,
   });
 }
 
-export function useMixcutAssetDetail(libraryAssetId: string | null) {
+export function useMixcutAssetDetail(referenceId: string | null) {
   return useQuery({
-    queryKey: mixcutKeys.asset(libraryAssetId ?? ''),
-    enabled: !!libraryAssetId,
-    queryFn: () => mixcutApi.detail(libraryAssetId!),
+    queryKey: mixcutKeys.asset(referenceId ?? ''),
+    enabled: !!referenceId,
+    queryFn: () => mixcutApi.detail(referenceId!),
   });
 }
 

@@ -1,4 +1,7 @@
-"""剪辑素材库 v1：加入、列表、改类别、移出，且不复制原片。"""
+"""剪辑素材库：引用行（reference row）的加入、读取、列表、重复引用与移出。
+
+接口和前端只认引用 id；`libraryAssetId` 只用来打开素材库原片深链。
+"""
 
 from __future__ import annotations
 
@@ -6,6 +9,12 @@ from fastapi.testclient import TestClient
 from library_support import admin_headers, upload_image
 
 API = "/api/v1"
+
+
+def _references(client: TestClient, headers: dict[str, str], **params: object) -> list[dict]:
+    response = client.get(f"{API}/mixcut/assets", params=params, headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()["data"]["items"]
 
 
 def test_mixcut_assets_lifecycle(client: TestClient) -> None:
@@ -23,15 +32,8 @@ def test_mixcut_assets_lifecycle(client: TestClient) -> None:
         headers=headers,
     )
     assert added.status_code == 201, added.text
-    assert added.json()["data"] == {"added": 2, "skipped": 0}
-
-    again = client.post(
-        f"{API}/mixcut/assets",
-        json={"libraryAssetIds": [first["id"]], "categoryId": "cat_mid"},
-        headers=headers,
-    )
-    assert again.status_code == 201, again.text
-    assert again.json()["data"] == {"added": 0, "skipped": 1}
+    # 请求里重复的原片 id 只建一条引用
+    assert added.json()["data"] == {"added": 2, "skipped": 1}
 
     listed = client.get(
         f"{API}/mixcut/assets",
@@ -42,11 +44,14 @@ def test_mixcut_assets_lifecycle(client: TestClient) -> None:
     page = listed.json()["data"]
     assert page["total"] == 2
     assert {item["libraryAssetId"] for item in page["items"]} == {first["id"], second["id"]}
+    assert all(item["id"] for item in page["items"]), "每条引用都要有稳定的引用 id"
+    assert all(item["productId"] == "" and item["folderId"] == "" for item in page["items"])
     assert all(item["valid"] for item in page["items"])
     assert all(item["categoryId"] == "cat_front" for item in page["items"])
 
+    reference = next(item for item in page["items"] if item["libraryAssetId"] == second["id"])
     patched = client.patch(
-        f"{API}/mixcut/assets/{second['id']}",
+        f"{API}/mixcut/assets/{reference['id']}",
         json={"categoryId": "cat_mid"},
         headers=headers,
     )
@@ -60,12 +65,208 @@ def test_mixcut_assets_lifecycle(client: TestClient) -> None:
     ).json()["data"]
     assert [item["libraryAssetId"] for item in remaining["items"]] == [first["id"]]
 
-    removed = client.delete(f"{API}/mixcut/assets/{first['id']}", headers=headers)
+    removed = client.delete(f"{API}/mixcut/assets/{reference['id']}", headers=headers)
     assert removed.status_code == 200, removed.text
     assert removed.json()["data"] == {"removed": True}
 
     original = client.get(f"{API}/library/assets/{first['id']}", headers=headers)
     assert original.status_code == 200, "移出剪辑库不能删除素材库原片"
+
+
+def test_mixcut_reference_detail_and_duplicates(client: TestClient) -> None:
+    """同一原片可以有多条引用：不同位置各一条，标签与类别各归各的。"""
+    headers = admin_headers(client)
+    asset = upload_image(client, API, headers, name="mixcut-dup.png", color="green")
+
+    first = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": [asset["id"]], "categoryId": "cat_front"},
+        headers=headers,
+    )
+    assert first.status_code == 201, first.text
+    second = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": [asset["id"]], "categoryId": "cat_back"},
+        headers=headers,
+    )
+    assert second.status_code == 201, second.text
+    assert second.json()["data"] == {"added": 1, "skipped": 0}
+
+    refs = _references(client, headers, libraryAssetId=asset["id"])
+    assert len(refs) == 2, "同一原片的两条引用都要在列表里"
+    assert {item["categoryId"] for item in refs} == {"cat_front", "cat_back"}
+    assert len({item["id"] for item in refs}) == 2
+
+    target = next(item for item in refs if item["categoryId"] == "cat_back")
+    detail = client.get(f"{API}/mixcut/assets/{target['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["data"]["id"] == target["id"]
+    assert detail.json()["data"]["libraryAssetId"] == asset["id"]
+    assert client.get(f"{API}/mixcut/assets/missing", headers=headers).status_code == 404
+
+    # 删一条引用不影响另一条，也不影响原片
+    assert client.delete(f"{API}/mixcut/assets/{target['id']}", headers=headers).status_code == 200
+    left = _references(client, headers, libraryAssetId=asset["id"])
+    assert [item["id"] for item in left] == [
+        next(item["id"] for item in refs if item["categoryId"] == "cat_front")
+    ]
+    assert client.get(f"{API}/library/assets/{asset['id']}", headers=headers).status_code == 200
+
+
+def test_mixcut_projection_follows_the_original_not_the_reference(client: TestClient) -> None:
+    """原片失效时每条引用都显示失效；投影按原片维护，删一条引用不连累另一条。"""
+    import asyncio
+
+    from sqlalchemy import func, select
+
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutAssetProjection
+
+    headers = admin_headers(client)
+    asset = upload_image(client, API, headers, name="mixcut-projection.png", color="purple")
+    for category in ("cat_front", "cat_back"):
+        created = client.post(
+            f"{API}/mixcut/assets",
+            json={"libraryAssetIds": [asset["id"]], "categoryId": category},
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+
+    refs = _references(client, headers, libraryAssetId=asset["id"])
+    assert len(refs) == 2
+    name = refs[0]["name"]
+
+    async def projection_count() -> int:
+        async with get_session_factory()() as session:
+            return int(
+                await session.scalar(
+                    select(func.count()).where(
+                        MixcutAssetProjection.library_asset_id == asset["id"]
+                    )
+                )
+                or 0
+            )
+
+    assert asyncio.run(projection_count()) == 1, "投影按原片维护，两条引用共用一行"
+
+    trashed = client.delete(f"{API}/library/assets/{asset['id']}", headers=headers)
+    assert trashed.status_code == 200, trashed.text
+    stale = _references(client, headers, libraryAssetId=asset["id"])
+    assert [item["valid"] for item in stale] == [False, False], "原片失效时每条引用都要显示失效"
+
+    # 删掉其中一条引用：另一条还在，投影不能跟着删（否则名称/封面直接没了）
+    assert client.delete(f"{API}/mixcut/assets/{refs[0]['id']}", headers=headers).status_code == 200
+    survivor = _references(client, headers, libraryAssetId=asset["id"])
+    assert [item["id"] for item in survivor] == [refs[1]["id"]]
+    assert survivor[0]["valid"] is False
+    assert survivor[0]["name"] == name
+    assert asyncio.run(projection_count()) == 1
+
+    # 最后一条引用也删掉：投影才清理
+    assert client.delete(f"{API}/mixcut/assets/{refs[1]['id']}", headers=headers).status_code == 200
+    assert asyncio.run(projection_count()) == 0
+
+
+def test_mixcut_assets_require_category_and_known_location(client: TestClient) -> None:
+    headers = admin_headers(client)
+    asset = upload_image(client, API, headers, name="mixcut-location.png", color="orange")
+
+    no_category = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": [asset["id"]]},
+        headers=headers,
+    )
+    assert no_category.status_code == 422, "类别是必选"
+
+    unknown_product = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "categoryId": "cat_front",
+            "productId": "no-such-product",
+        },
+        headers=headers,
+    )
+    assert unknown_product.status_code == 422, unknown_product.text
+
+    folder_without_product = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "categoryId": "cat_front",
+            "folderId": "loose-folder",
+        },
+        headers=headers,
+    )
+    assert folder_without_product.status_code == 422, folder_without_product.text
+
+
+def test_mixcut_products_and_folders_are_readable(client: TestClient) -> None:
+    """产品墙和目录树的数据源：只读列表带引用数，空库返回空数组。"""
+    import asyncio
+
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutFolder, MixcutProduct
+
+    headers = admin_headers(client)
+    assert client.get(f"{API}/mixcut/products", headers=headers).status_code == 200
+
+    product = MixcutProduct(id="prod_demo", name="演示产品", sort_order=1, archived=False)
+    folder = MixcutFolder(
+        id="fold_demo", product_id="prod_demo", parent_id="", name="目录 A", sort_order=1
+    )
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(product)
+            session.add(folder)
+            await session.commit()
+
+    asyncio.run(seed())
+
+    products = client.get(f"{API}/mixcut/products", headers=headers).json()["data"]
+    demo = next(item for item in products if item["id"] == "prod_demo")
+    assert (demo["name"], demo["folderCount"], demo["archived"]) == ("演示产品", 1, False)
+
+    folders = client.get(
+        f"{API}/mixcut/folders", params={"productId": "prod_demo"}, headers=headers
+    ).json()["data"]
+    assert [(item["id"], item["parentId"], item["name"]) for item in folders] == [
+        ("fold_demo", "", "目录 A")
+    ]
+
+    asset = upload_image(client, API, headers, name="mixcut-product.png", color="teal")
+    placed = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "categoryId": "cat_front",
+            "productId": "prod_demo",
+            "folderId": "fold_demo",
+        },
+        headers=headers,
+    )
+    assert placed.status_code == 201, placed.text
+
+    placed_refs = _references(client, headers, productId="prod_demo", folderId="fold_demo")
+    assert [item["libraryAssetId"] for item in placed_refs] == [asset["id"]]
+    assert placed_refs[0]["productId"] == "prod_demo"
+    assert placed_refs[0]["folderId"] == "fold_demo"
+
+    # 「未归属 / 未归档」视图：有产品或有文件夹的引用不出现在这两个视图里
+    unassigned = _references(client, headers, unassignedProduct=True, pageSize=100)
+    assert all(item["productId"] == "" for item in unassigned)
+    assert asset["id"] not in {item["libraryAssetId"] for item in unassigned}
+    unfiled = _references(client, headers, unfiled=True, pageSize=100)
+    assert all(item["folderId"] == "" for item in unfiled)
+    assert asset["id"] not in {item["libraryAssetId"] for item in unfiled}
+
+    products_after = client.get(f"{API}/mixcut/products", headers=headers).json()["data"]
+    assert next(item for item in products_after if item["id"] == "prod_demo")["assetCount"] == 1
+    folders_after = client.get(
+        f"{API}/mixcut/folders", params={"productId": "prod_demo"}, headers=headers
+    ).json()["data"]
+    assert folders_after[0]["assetCount"] == 1
 
 
 def test_mixcut_taxonomy_has_default_categories(client: TestClient) -> None:
@@ -96,18 +297,21 @@ def test_mixcut_taxonomy_bulk_and_invalid(client: TestClient) -> None:
     assert tag.status_code == 201, tag.text
     tag_id = tag.json()["data"]["id"]
 
-    asset = upload_image(client, API, headers, name=f"mixcut-bulk-{suffix}.png")
+    asset = upload_image(
+        client, API, headers, name=f"mixcut-bulk-{suffix}.png", color=f"#{suffix[:6]}"
+    )
     added = client.post(
         f"{API}/mixcut/assets",
         json={"libraryAssetIds": [asset["id"]], "categoryId": category_id},
         headers=headers,
     )
     assert added.status_code == 201, added.text
+    reference_id = _references(client, headers, libraryAssetId=asset["id"])[0]["id"]
 
     tagged = client.post(
         f"{API}/mixcut/assets/bulk",
         json={
-            "libraryAssetIds": [asset["id"]],
+            "assetIds": [reference_id],
             "action": "addTags",
             "tagIds": [tag_id],
         },
@@ -135,7 +339,7 @@ def test_mixcut_taxonomy_bulk_and_invalid(client: TestClient) -> None:
     ).json()["data"]["items"]
     assert asset["id"] not in {item["libraryAssetId"] for item in valid_items}
 
-    removed = client.delete(f"{API}/mixcut/assets/{asset['id']}", headers=headers)
+    removed = client.delete(f"{API}/mixcut/assets/{reference_id}", headers=headers)
     assert removed.status_code == 200, removed.text
     assert client.delete(f"{API}/mixcut/tags/{tag_id}", headers=headers).status_code == 200
     assert (

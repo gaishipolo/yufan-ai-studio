@@ -10,6 +10,7 @@ import type {
   MixcutCategoryOut,
   MixcutEstimateIn,
   MixcutEstimateOut,
+  MixcutFolderOut,
   MixcutFrameworkIn,
   MixcutFrameworkOut,
   MixcutFrameworkPatchIn,
@@ -18,6 +19,7 @@ import type {
   MixcutOrderPatchIn,
   MixcutOrderReuseOut,
   MixcutOrderReviewOut,
+  MixcutProductOut,
   MixcutRemovedOut,
   MixcutReviewBatchOut,
   MixcutReviewerOut,
@@ -34,6 +36,13 @@ export interface MixcutAssetListParams {
   tagIds?: string[];
   q?: string;
   invalid?: boolean;
+  /** 引用位置筛选：空串哨兵的语义用 unassignedProduct / unfiled 表达 */
+  productId?: string;
+  folderId?: string;
+  unassignedProduct?: boolean;
+  unfiled?: boolean;
+  /** 素材库原片 id：找某个原片的全部引用、或做深链回查 */
+  libraryAssetId?: string;
   page?: number;
   pageSize?: number;
 }
@@ -47,15 +56,19 @@ export interface MixcutOrderListParams {
 
 export const mixcutApi = {
   taxonomy: () => api.get<MixcutTaxonomyOut>('/mixcut/taxonomy'),
+  products: () => api.get<MixcutProductOut[]>('/mixcut/products'),
+  folders: (productId?: string) =>
+    api.get<MixcutFolderOut[]>('/mixcut/folders', { productId: productId || undefined }),
   list: (params: MixcutAssetListParams) =>
     api.get<Page<MixcutAssetOut>>('/mixcut/assets', { ...params }),
   add: (body: MixcutAssetsIn) => api.post<MixcutAssetsAddedOut>('/mixcut/assets', body),
-  detail: (libraryAssetId: string) =>
-    api.get<MixcutAssetOut>(`/mixcut/assets/${libraryAssetId}`),
-  patch: (libraryAssetId: string, body: MixcutAssetPatchIn) =>
-    api.patch<MixcutAssetOut>(`/mixcut/assets/${libraryAssetId}`, body),
-  remove: (libraryAssetId: string) =>
-    api.delete<MixcutAssetRemovedOut>(`/mixcut/assets/${libraryAssetId}`),
+  // 详情 / 改 / 删都按**引用 id** 定位；素材库原片 id 只用于深链。
+  detail: (referenceId: string) =>
+    api.get<MixcutAssetOut>(`/mixcut/assets/${referenceId}`),
+  patch: (referenceId: string, body: MixcutAssetPatchIn) =>
+    api.patch<MixcutAssetOut>(`/mixcut/assets/${referenceId}`, body),
+  remove: (referenceId: string) =>
+    api.delete<MixcutAssetRemovedOut>(`/mixcut/assets/${referenceId}`),
   bulk: (body: MixcutBulkIn) => api.post<MixcutBulkOut>('/mixcut/assets/bulk', body),
   createCategory: (body: MixcutTaxonomyNameIn) =>
     api.post<MixcutCategoryOut>('/mixcut/categories', body),

@@ -31,6 +31,13 @@ class MixcutAssetUnreadable(AppError):
     http_status = 400
 
 
+class MixcutLocationInvalid(AppError):
+    #: 400/1-9 已被本模块占满，位置不合法用 422 段（语义就是「参数不可处理」）。
+    code = errors.code(422, 1)
+    message = "产品与文件夹不匹配，请重新选择存放位置"
+    http_status = 422
+
+
 class MixcutTaxonomyInUse(AppError):
     code = errors.code(409, 3)
     message = "该类别或标签仍被使用，不能删除"

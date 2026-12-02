@@ -4,15 +4,16 @@ import { CoverImage } from '@/shared/ui';
 
 interface MixcutAssetGridProps {
   items: MixcutAssetOut[];
-  picked: string[];
+  /** 按引用 id 判断是否选中（同一原片可能有多条引用） */
+  isPicked: (asset: MixcutAssetOut) => boolean;
   columnsClassName?: string;
   emptyText: string;
-  onToggle: (assetId: string) => void;
+  onToggle: (asset: MixcutAssetOut) => void;
 }
 
 export function MixcutAssetGrid({
   items,
-  picked,
+  isPicked,
   columnsClassName = 'grid-cols-2 md:grid-cols-3',
   emptyText,
   onToggle,
@@ -23,13 +24,13 @@ export function MixcutAssetGrid({
         className={`grid max-h-[50vh] gap-2 overflow-auto ${columnsClassName}`}
       >
         {items.map((asset) => {
-          const checked = picked.includes(asset.libraryAssetId);
+          const checked = isPicked(asset);
           return (
             <button
-              key={asset.libraryAssetId}
+              key={asset.id}
               type="button"
               aria-pressed={checked}
-              onClick={() => onToggle(asset.libraryAssetId)}
+              onClick={() => onToggle(asset)}
               className={
                 checked
                   ? 'overflow-hidden rounded-panel border-2 border-primary bg-panel text-left'

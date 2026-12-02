@@ -41,7 +41,7 @@ async def check(report: DoctorReportLike) -> None:
     async with get_session_factory()() as session:
         missing_projection = int(
             await session.scalar(
-                select(func.count())
+                select(func.count(func.distinct(MixcutAsset.library_asset_id)))
                 .select_from(MixcutAsset)
                 .outerjoin(
                     MixcutAssetProjection,

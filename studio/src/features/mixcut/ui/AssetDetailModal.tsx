@@ -12,7 +12,8 @@ import { Button, Chip, CoverImage, Modal, Select } from '@/shared/ui';
 
 interface AssetDetailModalProps {
   open: boolean;
-  assetId: string | null;
+  /** 引用 id：详情与改类别/标签都按它定位 */
+  referenceId: string | null;
   categories: MixcutCategoryOut[];
   tags: MixcutTagOut[];
   canManage: boolean;
@@ -21,13 +22,13 @@ interface AssetDetailModalProps {
 
 export function AssetDetailModal({
   open,
-  assetId,
+  referenceId,
   categories,
   tags,
   canManage,
   onClose,
 }: AssetDetailModalProps) {
-  const detail = useMixcutAssetDetail(open ? assetId : null);
+  const detail = useMixcutAssetDetail(open ? referenceId : null);
   const patch = usePatchMixcutAsset();
   const navigate = useNavigate();
   const [categoryId, setCategoryId] = useState('');
@@ -137,6 +138,7 @@ export function AssetDetailModal({
               <Button
                 onClick={() => {
                   onClose();
+                  // 素材库原片深链仍用原片 id（素材库只认它）
                   navigate(`/library?asset=${asset.libraryAssetId}`);
                 }}
               >
@@ -150,7 +152,7 @@ export function AssetDetailModal({
                   loading={patch.isPending}
                   onClick={() =>
                     patch.mutate(
-                      { id: asset.libraryAssetId, body: { categoryId, tagIds } },
+                      { id: asset.id, body: { categoryId, tagIds } },
                       {
                         onSuccess: () => toast('已更新分类与标签'),
                         onError: (error) =>

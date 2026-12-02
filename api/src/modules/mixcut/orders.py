@@ -1040,33 +1040,40 @@ class MixcutOrderService:
     async def _candidates(
         self, scope_asset_ids: Sequence[str], *, strict: bool = True
     ) -> dict[str, Candidate]:
+        """按**素材库原片**折叠引用：同一原片多条引用只算一个候选。
+
+        段候选池的完整语义（产品/文件夹/标签叠加）由后续工单接管；这里保持
+        第一阶段「原片 + 类别 + 标签」的选材口径，避免工单行为随引用重建而变。
+        """
         wanted = list(dict.fromkeys(scope_asset_ids))
         stmt = select(MixcutAsset)
         if wanted:
             stmt = stmt.where(MixcutAsset.library_asset_id.in_(wanted))
         rows = (await self.session.scalars(stmt)).all()
-        by_id = {row.library_asset_id: row for row in rows}
+        by_library: dict[str, MixcutAsset] = {}
+        for row in rows:
+            by_library.setdefault(row.library_asset_id, row)
         if wanted:
-            missing = [asset_id for asset_id in wanted if asset_id not in by_id]
+            missing = [asset_id for asset_id in wanted if asset_id not in by_library]
             if missing and strict:
                 raise MixcutScopeInvalid(details={"assetIds": missing[:20]})
-            rows = [by_id[asset_id] for asset_id in wanted if asset_id in by_id]
 
-        ids = [row.library_asset_id for row in rows]
+        ordered = [by_library[asset_id] for asset_id in wanted if asset_id in by_library]
+        ids = [row.library_asset_id for row in ordered]
         refs = await self.lookup.get_many(self.session, ids)
         tag_rows = (
             await self.session.execute(
-                select(MixcutAssetTag.library_asset_id, MixcutAssetTag.tag_id).where(
-                    MixcutAssetTag.library_asset_id.in_(ids)
-                )
+                select(MixcutAssetTag.tag_id, MixcutAsset.library_asset_id)
+                .join(MixcutAsset, MixcutAsset.id == MixcutAssetTag.mixcut_asset_id)
+                .where(MixcutAsset.library_asset_id.in_(ids))
             )
         ).all()
         tags_by_asset: dict[str, set[str]] = {}
-        for asset_id, tag_id in tag_rows:
-            tags_by_asset.setdefault(asset_id, set()).add(tag_id)
+        for tag_id, library_asset_id in tag_rows:
+            tags_by_asset.setdefault(str(library_asset_id), set()).add(str(tag_id))
 
         result: dict[str, Candidate] = {}
-        for row in rows:
+        for row in ordered:
             ref = refs.get(row.library_asset_id)
             if ref is None or ref.state != LibraryAssetState.ACTIVE:
                 continue
