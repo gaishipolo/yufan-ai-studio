@@ -157,7 +157,10 @@ def inspect(path: Path, extension: str) -> MediaInfo:
                     "duration": 0,
                     "hasAudio": False,
                 }
-        except (OSError, Image.DecompressionBombError) as exc:
+        # Pillow 对不同损坏形态抛三类异常：截断/无法识别是 OSError，
+        # PNG 校验和损坏是 SyntaxError，解压炸弹是 DecompressionBombError。
+        # 只接 OSError 会让「坏图片」变成 500，而用户只需要换一个文件。
+        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
             raise BadRequest("图片无法解析") from exc
     probe = _probe_stream(path)
     duration = re.search(r"Duration: (\d+):(\d+):([\d.]+)", probe)

@@ -7,13 +7,34 @@ MP4 视频」；抛别的类型就落进兜底分支变成 500「服务器内部
 
 from __future__ import annotations
 
+import io
 import subprocess
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from core.exceptions import BadRequest
 from infra import media_probe
+
+
+def _broken_png(path: Path) -> Path:
+    """CRC 损坏的 PNG：Pillow 的 PNG 插件抛 `SyntaxError`，不是 OSError。"""
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(buffer, format="PNG")
+    data = bytearray(buffer.getvalue())
+    idat = data.find(b"IDAT")
+    assert idat > 0
+    length = int.from_bytes(data[idat - 4 : idat], "big")
+    crc_at = idat + 4 + length
+    data[crc_at : crc_at + 4] = b"\x00\x00\x00\x00"
+    path.write_bytes(bytes(data))
+    return path
+
+
+def test_broken_png_is_a_bad_request_not_a_500(tmp_path: Path) -> None:
+    with pytest.raises(BadRequest, match="图片无法解析"):
+        media_probe.inspect(_broken_png(tmp_path / "broken.png"), ".png")
 
 
 def _fake_mp4(path: Path) -> Path:
