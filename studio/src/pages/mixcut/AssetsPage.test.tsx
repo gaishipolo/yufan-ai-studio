@@ -181,6 +181,8 @@ describe('剪辑素材库 · 目录树与面包屑', () => {
     const user = userEvent.setup();
     renderPage('/mixcut/assets?view=product&product=prod_1');
 
+    expect(lastListCall().params).toMatchObject({ productId: 'prod_1', unfiled: true });
+
     const tree = screen.getByLabelText('目录树');
     expect(within(tree).getByRole('button', { name: /^根目录/ })).toBeInTheDocument();
     expect(within(tree).getByRole('button', { name: /^子目录/ })).toBeInTheDocument();

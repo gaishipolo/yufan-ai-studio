@@ -279,15 +279,15 @@ describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
     expect(transfer.getData(ASSET_DRAG_MIME)).toBe('');
   });
 
-  it('素材拖到「未归档」= 清空目录（folderId 空串）', () => {
+  it('素材拖到「产品根目录」= 清空目录（folderId 空串）', () => {
     renderExplorer();
     const transfer = dragTransfer();
     fireEvent.dragStart(screen.getByText('素材一'), { dataTransfer: transfer });
-    const unfiled = within(
+    const root = within(
       screen.getByRole('list', { name: '目录树' }).closest('aside') as HTMLElement,
-    ).getByRole('button', { name: '未归档' });
-    fireEvent.dragOver(unfiled, { dataTransfer: transfer });
-    fireEvent.drop(unfiled, { dataTransfer: transfer });
+    ).getByRole('button', { name: '产品根目录' });
+    fireEvent.dragOver(root, { dataTransfer: transfer });
+    fireEvent.drop(root, { dataTransfer: transfer });
 
     expect(moveMock).toHaveBeenCalledWith(
       { assetIds: ['ref_1'], productId: 'prod_1', folderId: '' },
@@ -295,7 +295,7 @@ describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
     );
   });
 
-  it('「全部目录」不是粘贴位置：Ctrl+V 不发请求，提示先选目录', async () => {
+  it('产品根目录是粘贴位置：Ctrl+V 复制到 folderId 空串', async () => {
     const user = userEvent.setup();
     renderExplorer('/mixcut/assets?view=product&product=prod_1');
 
@@ -303,8 +303,10 @@ describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
     await user.keyboard('{Control>}c{/Control}');
     await user.keyboard('{Control>}v{/Control}');
 
-    expect(copyMock).not.toHaveBeenCalled();
-    expect(toastMock).toHaveBeenCalledWith('「全部目录」不是粘贴位置：先选一个目录或「未归档」');
+    expect(copyMock).toHaveBeenCalledWith(
+      { assetIds: ['ref_1'], productId: 'prod_1', folderId: '' },
+      expect.anything(),
+    );
   });
 
   it('右键复制目录再粘到另一个目录 = 复制目录结构与引用', async () => {

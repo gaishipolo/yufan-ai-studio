@@ -143,7 +143,7 @@ export default function MixcutAssetsPage() {
         invalid: boolean;
       } = { productId, invalid: false };
       if (folderParam && folderParam !== UNFILED) scope.folderId = folderParam;
-      if (folderParam === UNFILED) scope.unfiled = true;
+      else scope.unfiled = true;
       return scope;
     }
     if (view === 'unassigned') return { unassignedProduct: true, invalid: false };
@@ -162,10 +162,11 @@ export default function MixcutAssetsPage() {
   const list = useMixcutAssets(
     {
       ...(inProduct ? { productId } : {}),
-      ...(inProduct && folderParam && folderParam !== UNFILED
-        ? { folderId: folderParam }
+      ...(inProduct
+        ? folderParam && folderParam !== UNFILED
+          ? { folderId: folderParam }
+          : { unfiled: true }
         : {}),
-      ...(inProduct && folderParam === UNFILED ? { unfiled: true } : {}),
       ...(view === 'unassigned' ? { unassignedProduct: true } : {}),
       ...(view === 'unfiled' ? { unfiled: true } : {}),
       ...(view === 'invalid' ? { invalid: true } : { invalid: false }),
@@ -226,11 +227,6 @@ export default function MixcutAssetsPage() {
     if (!inProduct || folderParam === UNFILED) return [];
     return (folders.data ?? []).filter((folder) => (folder.parentId ?? '') === folderParam);
   }, [folderParam, folders.data, inProduct]);
-  const unfiledInProduct = Math.max(
-    0,
-    (activeProduct?.assetCount ?? 0) -
-      (folders.data ?? []).reduce((sum, folder) => sum + (folder.assetCount ?? 0), 0),
-  );
   const showFolderCards =
     inProduct && folderParam !== UNFILED && (folderParam === '' || directFolders.length > 0);
   const scopeCategoryTotal = categories.reduce(
@@ -249,7 +245,7 @@ export default function MixcutAssetsPage() {
     if (value === 'invalid') return summary.data.invalid ?? 0;
     return 0;
   };
-  /** 当前所在目录（「全部目录」「未归档」不是目录本身，返回 null）。 */
+  /** 当前所在目录（产品根目录 / 未归档不是目录本身，返回 null）。 */
   const currentFolder = useMemo(
     () =>
       folderParam && folderParam !== UNFILED
@@ -258,10 +254,11 @@ export default function MixcutAssetsPage() {
     [folderParam, folderRows],
   );
   /**
-   * 粘贴落点：只有真实目录和「未归档」算位置（未归档 = folderId 空串）。
-   * 「全部目录」是跨目录的筛选视图，不是位置——此时 null，粘贴会被拒绝并提示先选目录。
+   * 粘贴落点：真实目录用目录 id；产品根目录和未归档都是 folderId 空串。
+   * 只有不在产品内时没有落点。
    */
-  const pasteTargetFolderId = currentFolder?.id ?? (folderParam === UNFILED ? '' : null);
+  const pasteTargetFolderId =
+    currentFolder?.id ?? (folderParam === '' || folderParam === UNFILED ? '' : null);
   const categoryName = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
     [categories],
@@ -626,7 +623,7 @@ export default function MixcutAssetsPage() {
       items: [
         {
           key: 'paste',
-          label: '粘贴到未归档',
+          label: '粘贴到产品根目录',
           shortcut: 'Ctrl+V',
           disabled: !canPasteHere,
           onSelect: () => pasteInto(''),
@@ -675,11 +672,7 @@ export default function MixcutAssetsPage() {
     if (mod && key === 'v') {
       if (clipboard) {
         event.preventDefault();
-        if (pasteTargetFolderId === null) {
-          toast('「全部目录」不是粘贴位置：先选一个目录或「未归档」');
-          return;
-        }
-        pasteInto(pasteTargetFolderId);
+        pasteInto(pasteTargetFolderId ?? '');
       }
       return;
     }
@@ -1010,7 +1003,7 @@ export default function MixcutAssetsPage() {
                     {folderParam === '' ? (
                       <>
                         <span className="text-ink-mute">/</span>
-                        <span className="font-semibold text-ink">全部目录</span>
+                        <span className="font-semibold text-ink">产品根目录</span>
                       </>
                     ) : folderParam === UNFILED ? (
                       <>
@@ -1156,16 +1149,6 @@ export default function MixcutAssetsPage() {
                     </p>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                    {folderParam === '' && (
-                      <FolderCard
-                        name="未归档"
-                        count={unfiledInProduct}
-                        muted
-                        onClick={() => updateParam('folder', UNFILED)}
-                        onDropAssets={(ids) => moveAssetsTo('', ids)}
-                        onDropFolder={(id) => moveFolderTo('', id)}
-                      />
-                    )}
                     {directFolders.map((folder) => (
                       <FolderCard
                         key={folder.id}

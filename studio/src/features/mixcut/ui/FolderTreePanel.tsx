@@ -13,14 +13,14 @@ import { SectionLabel } from './SectionLabel';
 export const ASSET_DRAG_MIME = 'application/x-mixcut-assets';
 export const FOLDER_DRAG_MIME = 'application/x-mixcut-folder';
 
-/** 右键菜单的落点：真实目录或「未归档」；「全部目录」只是筛选视图，不是位置。 */
+/** 右键菜单的落点：真实目录或产品根目录。 */
 export type FolderMenuTarget =
   | { kind: 'unfiled' }
   | { kind: 'folder'; folder: MixcutFolderOut };
 
 interface FolderTreePanelProps {
   folders: MixcutFolderOut[];
-  /** '' = 全部目录；'unfiled' = 未归档；其余是文件夹 id */
+  /** '' = 产品根目录；'unfiled' = 兼容旧链接的未归档；其余是文件夹 id */
   value: string;
   onChange: (value: string) => void;
   canManage: boolean;
@@ -214,19 +214,12 @@ export function FolderTreePanel({
         <FolderRow
           depth={0}
           icon={<FolderOpen size={13} className="shrink-0 text-ink-mute" />}
-          label="全部目录"
-          selected={value === ''}
+          label="产品根目录"
+          selected={value === '' || value === UNFILED}
           onSelect={() => onChange('')}
-        />
-        <FolderRow
-          depth={0}
-          icon={<Folder size={13} className="shrink-0 text-ink-mute" />}
-          label="未归档"
-          selected={value === UNFILED}
-          onSelect={() => onChange(UNFILED)}
-          rowClassName={dropKey === '__unfiled' ? 'bg-panel-soft ring-1 ring-line-strong' : undefined}
+          rowClassName={dropKey === '__root' ? 'bg-panel-soft ring-1 ring-line-strong' : undefined}
           rowProps={{
-            ...dropProps('__unfiled', ''),
+            ...dropProps('__root', ''),
             ...contextProps({ kind: 'unfiled' }, canManage),
           }}
         />
