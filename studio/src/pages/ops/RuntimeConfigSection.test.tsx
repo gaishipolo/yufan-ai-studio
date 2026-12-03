@@ -129,6 +129,38 @@ describe('运维页 · 运行时配置', () => {
     });
   });
 
+  it('保存成功后配置刷新不会清掉成功提示', async () => {
+    const user = userEvent.setup();
+    const payload = {
+      items: [whitelist, secret, fromEnv, missingRequired, toggle],
+      groups: ['白名单', '供应商接入', '功能开关'],
+      envFile: 'var/prod-8081.env',
+    };
+    configMock.mockReset();
+    configMock.mockResolvedValueOnce(payload);
+    // 保存成功后服务端回读到新值：data 引用会变，effect 会重跑
+    configMock.mockResolvedValue({
+      ...payload,
+      items: payload.items.map((item) =>
+        item.key === 'IMAGE_ASSET_ALLOWED_HOSTS'
+          ? { ...item, value: 'new.example.com' }
+          : item,
+      ),
+    });
+
+    renderSection();
+    const input = await screen.findByRole('textbox', { name: '成图 CDN 白名单' });
+    await waitFor(() => expect(input).toHaveValue('cos.example.com'));
+
+    await user.clear(input);
+    await user.type(input, 'new.example.com');
+    await user.click(screen.getByRole('button', { name: '保存配置' }));
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(configMock.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(screen.getByText('已生效')).toBeInTheDocument();
+  });
+
   it('必填但没配的项标出来，不让人以为已经填好了', async () => {
     renderSection();
     const input = await screen.findByRole('textbox', { name: '素材入库来源白名单' });

@@ -162,7 +162,9 @@ export default function RuntimeConfigSection() {
       }
       return fresh;
     });
-    setSaved(null);
+    // 这里**不**清 saved：保存成功会 invalidate 配置查询，refetch 回来的新
+    // data 正是这次保存的结果。在这里清掉会让「已生效」一闪而过。
+    // 用户下一次编辑（change / toggle）时才清。
   }, [data]);
 
   const mutation = useMutation({
