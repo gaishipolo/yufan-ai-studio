@@ -37,6 +37,34 @@ def test_broken_png_is_a_bad_request_not_a_500(tmp_path: Path) -> None:
         media_probe.inspect(_broken_png(tmp_path / "broken.png"), ".png")
 
 
+def test_image_size_reports_pillow_syntax_error_as_bad_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`image_size` 也必须把 Pillow 的 SyntaxError 归成 400。"""
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise SyntaxError("broken PNG file")
+
+    monkeypatch.setattr(media_probe.Image, "open", boom)
+    with pytest.raises(BadRequest, match="无法解析"):
+        media_probe.image_size(b"not-an-image")
+
+
+def test_previews_treat_pillow_syntax_error_as_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """派生封面/大图遇到 Pillow 的 SyntaxError 时返回 False，不把 500 抛给上层。"""
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise SyntaxError("broken PNG file")
+
+    monkeypatch.setattr(media_probe.Image, "open", boom)
+    source = tmp_path / "broken.png"
+
+    assert media_probe.create_preview(source, tmp_path / "cover.jpg", "image") is False
+    assert media_probe.create_large_preview(source, tmp_path / "large.jpg") is False
+
+
 def _fake_mp4(path: Path) -> Path:
     """够过「非空 + 不超过 300MB」检查的假文件；内容不重要，探测会被打桩。"""
     path.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64)

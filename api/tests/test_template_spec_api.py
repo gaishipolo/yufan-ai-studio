@@ -381,6 +381,23 @@ def test_published_list_only_shows_published(client: TestClient) -> None:
     assert item["ownerName"] != item["ownerId"]
 
 
+def test_author_list_resolves_owner_name_for_unpublished_specs(
+    client: TestClient,
+) -> None:
+    """草稿页没有任何发布版本时，列表也不能退化成裸 ownerId。"""
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+
+    listing = client.get(
+        f"{API}", params={"keyword": draft["key"]}, headers=headers
+    ).json()["data"]
+    item = next(item for item in listing["items"] if item["key"] == draft["key"])
+    assert item["ownerName"]
+    assert item["ownerName"] != item["ownerId"]
+
+
 def test_delete_moves_spec_to_trash_and_restore_brings_it_back(
     client: TestClient,
 ) -> None:

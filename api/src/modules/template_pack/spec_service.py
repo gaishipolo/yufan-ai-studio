@@ -246,40 +246,40 @@ async def _spec_outs_of(
     `(spec_id, version) IN (...)` 这种方言敏感的行值比较。
     """
     wanted = [head for head in heads if head.current_version > 0]
+    out: list[TemplateSpecOut] = []
     if not wanted:
-        return [_spec_out(head, None, [], include_draft=include_draft) for head in heads]
-
-    latest_by_spec: dict[str, TemplateSpecVersion] = {}
-    version_rows = await session.scalars(
-        select(TemplateSpecVersion).where(
-            TemplateSpecVersion.spec_id.in_([head.id for head in wanted])
-        )
-    )
-    current = {head.id: head.current_version for head in wanted}
-    for version in version_rows:
-        if version.version == current.get(version.spec_id):
-            latest_by_spec[version.spec_id] = version
-
-    slots_by_version: dict[str, list[TemplateSpecSlot]] = {}
-    version_ids = [row.id for row in latest_by_spec.values()]
-    if version_ids:
-        slot_rows = await session.scalars(
-            select(TemplateSpecSlot)
-            .where(TemplateSpecSlot.version_id.in_(version_ids))
-            .order_by(
-                TemplateSpecSlot.version_id,
-                TemplateSpecSlot.position,
-                TemplateSpecSlot.slot_key,
+        out = [_spec_out(head, None, [], include_draft=include_draft) for head in heads]
+    else:
+        latest_by_spec: dict[str, TemplateSpecVersion] = {}
+        version_rows = await session.scalars(
+            select(TemplateSpecVersion).where(
+                TemplateSpecVersion.spec_id.in_([head.id for head in wanted])
             )
         )
-        for slot in slot_rows:
-            slots_by_version.setdefault(slot.version_id, []).append(slot)
+        current = {head.id: head.current_version for head in wanted}
+        for version in version_rows:
+            if version.version == current.get(version.spec_id):
+                latest_by_spec[version.spec_id] = version
 
-    out: list[TemplateSpecOut] = []
-    for head in heads:
-        latest = latest_by_spec.get(head.id)
-        slots = slots_by_version.get(latest.id, []) if latest is not None else []
-        out.append(_spec_out(head, latest, slots, include_draft=include_draft))
+        slots_by_version: dict[str, list[TemplateSpecSlot]] = {}
+        version_ids = [row.id for row in latest_by_spec.values()]
+        if version_ids:
+            slot_rows = await session.scalars(
+                select(TemplateSpecSlot)
+                .where(TemplateSpecSlot.version_id.in_(version_ids))
+                .order_by(
+                    TemplateSpecSlot.version_id,
+                    TemplateSpecSlot.position,
+                    TemplateSpecSlot.slot_key,
+                )
+            )
+            for slot in slot_rows:
+                slots_by_version.setdefault(slot.version_id, []).append(slot)
+
+        for head in heads:
+            latest = latest_by_spec.get(head.id)
+            slots = slots_by_version.get(latest.id, []) if latest is not None else []
+            out.append(_spec_out(head, latest, slots, include_draft=include_draft))
     names = await user_names(session, [head.owner_id for head in heads])
     for item in out:
         item.owner_name = names.get(item.owner_id, "")

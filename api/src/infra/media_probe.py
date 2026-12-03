@@ -157,9 +157,9 @@ def inspect(path: Path, extension: str) -> MediaInfo:
                     "duration": 0,
                     "hasAudio": False,
                 }
-        # Pillow 对不同损坏形态抛三类异常：截断/无法识别是 OSError，
-        # PNG 校验和损坏是 SyntaxError，解压炸弹是 DecompressionBombError。
-        # 只接 OSError 会让「坏图片」变成 500，而用户只需要换一个文件。
+        # Pillow 对不同损坏形态抛不同异常：截断/无法识别是 OSError，
+        # PNG 校验和损坏是 SyntaxError，解压炸弹是 DecompressionBombError，
+        # 还有部分格式抛 ValueError。漏任何一个都会让「坏图片」变成 500。
         except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
             raise BadRequest("图片无法解析") from exc
     probe = _probe_stream(path)
@@ -204,7 +204,7 @@ def image_size(data: bytes) -> tuple[int, int]:
         # 压缩后只有几十 KB，能轻松通过体积上限。而那个尺寸任何供应商都不收，
         # 给一句「先缩小」比让用户看堆栈强。
         raise BadRequest("图片像素过大，请先缩小后再传") from exc
-    except (OSError, ValueError) as exc:
+    except (OSError, SyntaxError, ValueError) as exc:
         raise BadRequest("图片无法解析") from exc
 
 
@@ -243,7 +243,7 @@ def create_preview(source: Path, destination: Path, kind: str) -> bool:
             with Image.open(source) as image:
                 image.thumbnail((360, 240))
                 image.convert("RGB").save(destination, format="JPEG", quality=82)
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, SyntaxError, ValueError, subprocess.TimeoutExpired):
             # 与 create_browser_preview 同口径：封面生成失败就是「这张素材坏了
             # / 这条视频解不开」，不是服务端故障。抛出去会让上传 / 入库变成
             # 500，而上传链是**先写 blob 再落库**——于是主存储里多出一份没人
@@ -303,7 +303,7 @@ def create_large_preview(source: Path, destination: Path) -> bool:
                 image.convert("RGB").save(
                     destination, format="JPEG", quality=LARGE_PREVIEW_QUALITY
                 )
-        except (OSError, Image.DecompressionBombError):
+        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
             # 与 `create_preview` 同口径：派生失败是「这张素材坏了」，
             # 不是服务端故障。抛出去会让取件端点变成 500。
             return False
