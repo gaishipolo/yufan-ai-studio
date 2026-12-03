@@ -20,6 +20,7 @@ class MixcutCategoryOut(CamelModel):
 
 class MixcutTagOut(CamelModel):
     id: str
+    category_id: str
     name: str
     sort_order: int
     asset_count: int
@@ -190,6 +191,10 @@ class MixcutRemovedOut(CamelModel):
 class MixcutTaxonomyNameIn(CamelModel):
     name: str = Field(min_length=1, max_length=40)
     sort_order: int = 0
+
+
+class MixcutTagCreateIn(MixcutTaxonomyNameIn):
+    category_id: str = Field(min_length=1, max_length=32)
 
 
 class MixcutTaxonomyPatchIn(CamelModel):

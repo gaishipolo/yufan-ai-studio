@@ -9,6 +9,7 @@ import {
 import { formatDuration } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
 import { Button, Chip, CoverImage, Modal, Select } from '@/shared/ui';
+import { TagChipPicker } from './TagChipPicker';
 
 interface AssetDetailModalProps {
   open: boolean;
@@ -48,13 +49,16 @@ export function AssetDetailModal({
     !!asset &&
     (categoryId !== asset.categoryId ||
       [...tagIds].sort().join(',') !== [...(asset.tagIds ?? [])].sort().join(','));
+  const categoryTags = tags.filter((tag) => tag.categoryId === categoryId);
 
-  const toggleTag = (tagId: string) => {
-    setTagIds((current) =>
-      current.includes(tagId)
-        ? current.filter((id) => id !== tagId)
-        : [...current, tagId],
+  const changeCategory = (nextCategoryId: string) => {
+    setCategoryId(nextCategoryId);
+    const allowed = new Set(
+      tags
+        .filter((tag) => tag.categoryId === nextCategoryId)
+        .map((tag) => tag.id),
     );
+    setTagIds((current) => current.filter((id) => allowed.has(id)));
   };
 
   return (
@@ -102,22 +106,17 @@ export function AssetDetailModal({
                       value: category.id,
                       label: category.name,
                     }))}
-                    onChange={(event) => setCategoryId(event.target.value)}
+                    onChange={(event) => changeCategory(event.target.value)}
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs text-ink-soft">标签</span>
-                  {tags.length === 0 ? (
-                    <span className="text-meta text-ink-mute">还没有标签</span>
-                  ) : (
-                    tags.map((tag) => (
-                      <button key={tag.id} type="button" onClick={() => toggleTag(tag.id)}>
-                        <Chip tone={tagIds.includes(tag.id) ? 'primary' : 'default'}>
-                          {tag.name}
-                        </Chip>
-                      </button>
-                    ))
-                  )}
+                  <TagChipPicker
+                    tags={categoryTags}
+                    value={tagIds}
+                    onChange={setTagIds}
+                    emptyText="这个类别还没有标签"
+                  />
                 </div>
               </>
             ) : (

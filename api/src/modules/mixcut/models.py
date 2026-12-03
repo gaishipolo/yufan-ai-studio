@@ -37,9 +37,16 @@ class MixcutCategory(Base, UUIDMixin, TimestampMixin):
 
 
 class MixcutTag(Base, UUIDMixin, TimestampMixin):
-    __tablename__ = "mixcut_tags"
+    """二级标签：挂在类别下；不同类别允许同名标签。"""
 
-    name: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
+    __tablename__ = "mixcut_tags"
+    __table_args__ = (
+        UniqueConstraint("category_id", "name", name="uq_mixcut_tags_category_name"),
+        Index("ix_mixcut_tags_category", "category_id"),
+    )
+
+    category_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 

@@ -20,6 +20,8 @@ export type FolderMenuTarget =
 
 interface FolderTreePanelProps {
   folders: MixcutFolderOut[];
+  /** 根节点显示名：产品名本身就是产品根目录。 */
+  rootLabel?: string;
   /** '' = 产品根目录；'unfiled' = 兼容旧链接的未归档；其余是文件夹 id */
   value: string;
   onChange: (value: string) => void;
@@ -96,6 +98,7 @@ function RenameInput({
  */
 export function FolderTreePanel({
   folders,
+  rootLabel = '产品根目录',
   value,
   onChange,
   canManage,
@@ -214,7 +217,7 @@ export function FolderTreePanel({
         <FolderRow
           depth={0}
           icon={<FolderOpen size={13} className="shrink-0 text-ink-mute" />}
-          label="产品根目录"
+          label={rootLabel}
           selected={value === '' || value === UNFILED}
           onSelect={() => onChange('')}
           rowClassName={dropKey === '__root' ? 'bg-panel-soft ring-1 ring-line-strong' : undefined}

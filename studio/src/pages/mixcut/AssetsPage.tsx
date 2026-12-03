@@ -11,10 +11,15 @@ import {
   Archive,
   Folder,
   FolderOpen,
+  Layers,
   Library,
   Package,
+  Pencil,
+  Play,
   Plus,
   Settings2,
+  Tags,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { LibraryAssetOut, MixcutAssetOut, MixcutFolderOut } from '@/shared/api/schema';
@@ -28,6 +33,7 @@ import {
   useFolderMutations,
   useMixcutAssetSummary,
   useMixcutAssets,
+  useMixcutAssetVideo,
   useMixcutFolders,
   useMixcutProducts,
   useMixcutTaxonomy,
@@ -36,6 +42,11 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { AddToMixcutModal } from '@/features/mixcut/ui/AddToMixcutModal';
 import { AssetDetailModal } from '@/features/mixcut/ui/AssetDetailModal';
+import { AssetPreviewModal } from '@/features/mixcut/ui/AssetPreviewModal';
+import {
+  AssetQuickEditModal,
+  type AssetQuickEditMode,
+} from '@/features/mixcut/ui/AssetQuickEditModal';
 import {
   ExplorerContextMenu,
   type ExplorerMenuItem,
@@ -51,6 +62,7 @@ import {
 
 import { ProductManagerModal } from '@/features/mixcut/ui/ProductManagerModal';
 import { SectionLabel } from '@/features/mixcut/ui/SectionLabel';
+import { TagChipPicker } from '@/features/mixcut/ui/TagChipPicker';
 import { TaxonomyManagerModal } from '@/features/mixcut/ui/TaxonomyManagerModal';
 import {
   canDropFolderInto,
@@ -82,6 +94,8 @@ import {
 const PAGE_SIZE = 24;
 const ASSET_PANE_GRID =
   'grid gap-4 xl:grid-cols-[200px_minmax(0,1fr)] xl:items-start';
+const ASSET_CARD_GRID =
+  'grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8';
 const UNFILED = 'unfiled';
 /** 批量下拉里的「未归属 / 未归档」哨兵：空字符串留给「还没选」。 */
 const CLEAR = '__clear';
@@ -197,6 +211,12 @@ export default function MixcutAssetsPage() {
   const [productsOpen, setProductsOpen] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [quickEdit, setQuickEdit] = useState<{
+    asset: MixcutAssetOut;
+    mode: AssetQuickEditMode;
+  } | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | 'selected' | null>(null);
   const [bulkTagMode, setBulkTagMode] = useState<'addTags' | 'removeTags' | null>(null);
   const [bulkTagIds, setBulkTagIds] = useState<string[]>([]);
@@ -216,8 +236,8 @@ export default function MixcutAssetsPage() {
   const allFolders = useMixcutFolders(undefined, { enabled: addOpen });
 
   const categories = useMemo(() => taxonomy.data?.categories ?? [], [taxonomy.data?.categories]);
-  const tags = taxonomy.data?.tags ?? [];
-  const items = list.data?.items ?? [];
+  const tags = useMemo(() => taxonomy.data?.tags ?? [], [taxonomy.data?.tags]);
+  const items = useMemo(() => list.data?.items ?? [], [list.data?.items]);
   const total = list.data?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
   const productRows = products.data ?? [];
@@ -233,10 +253,59 @@ export default function MixcutAssetsPage() {
     (sum, category) => sum + (category.assetCount ?? 0),
     0,
   );
-  const tagOptions = tags.map((tag) => ({
+  const categoryName = useMemo(
+    () => new Map(categories.map((category) => [category.id, category.name])),
+    [categories],
+  );
+  const categoryTags = useMemo(
+    () =>
+      categoryId === 'all'
+        ? tags
+        : tags.filter((tag) => tag.categoryId === categoryId),
+    [categoryId, tags],
+  );
+  const tagOptions = categoryTags.map((tag) => ({
     value: tag.id,
-    label: `${tag.name} · ${tag.assetCount ?? 0}`,
+    label:
+      categoryId === 'all'
+        ? `${categoryName.get(tag.categoryId) ?? '未分类'} / ${tag.name} · ${tag.assetCount ?? 0}`
+        : `${tag.name} · ${tag.assetCount ?? 0}`,
   }));
+  const selectedAssets = useMemo(
+    () => items.filter((item) => selected.has(item.id)),
+    [items, selected],
+  );
+  const selectedCategoryIds = useMemo(
+    () => new Set(selectedAssets.map((item) => item.categoryId)),
+    [selectedAssets],
+  );
+  const bulkTagCategoryId =
+    selectedCategoryIds.size === 1 ? [...selectedCategoryIds][0] : null;
+  const bulkTags = useMemo(
+    () => (bulkTagCategoryId ? tags.filter((tag) => tag.categoryId === bulkTagCategoryId) : []),
+    [bulkTagCategoryId, tags],
+  );
+  const quickEditTags = useMemo(
+    () =>
+      quickEdit
+        ? tags.filter((tag) => tag.categoryId === quickEdit.asset.categoryId)
+        : [],
+    [quickEdit, tags],
+  );
+  const playingAsset = playingId
+    ? (items.find((item) => item.id === playingId) ?? null)
+    : null;
+  const inlineVideo = useMixcutAssetVideo(
+    playingAsset?.kind === 'video' && playingAsset.valid
+      ? (playingAsset.streamUrl ?? null)
+      : null,
+  );
+
+  useEffect(() => {
+    if (playingId && !items.some((item) => item.id === playingId)) {
+      setPlayingId(null);
+    }
+  }, [items, playingId]);
   const specialCount = (value: LocationView): number | string => {
     if (!summary.data) return '—';
     if (value === 'all') return summary.data.allReferences ?? 0;
@@ -259,10 +328,6 @@ export default function MixcutAssetsPage() {
    */
   const pasteTargetFolderId =
     currentFolder?.id ?? (folderParam === '' || folderParam === UNFILED ? '' : null);
-  const categoryName = useMemo(
-    () => new Map(categories.map((category) => [category.id, category.name])),
-    [categories],
-  );
   const folderName = useMemo(
     () => new Map(folderRows.map((row) => [row.folder.id, row.folder.name])),
     [folderRows],
@@ -283,6 +348,17 @@ export default function MixcutAssetsPage() {
     if (value) next.set(key, value);
     else next.delete(key);
     if (key !== 'page') next.delete('page');
+    resetSelection();
+    setParams(next, { replace: true });
+  };
+
+  /** 标签是类别下的二级词表：换类别时旧标签筛选不再有意义，一并清掉。 */
+  const setCategoryFilter = (nextCategoryId: string) => {
+    const next = new URLSearchParams(params);
+    if (nextCategoryId) next.set('category', nextCategoryId);
+    else next.delete('category');
+    next.delete('tags');
+    next.delete('page');
     resetSelection();
     setParams(next, { replace: true });
   };
@@ -745,6 +821,8 @@ export default function MixcutAssetsPage() {
       : asset.productId
         ? '未归档'
         : '未归属产品';
+    const isPlaying =
+      playingId === asset.id && asset.kind === 'video' && asset.valid;
     return (
       <article
         key={asset.id}
@@ -756,38 +834,91 @@ export default function MixcutAssetsPage() {
           if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
         }}
         onContextMenu={(event) => openAssetMenu(event, asset)}
-        className="group relative flex flex-col overflow-hidden rounded-panel border border-line bg-panel hover:border-ink-soft focus-within:ring-2 focus-within:ring-primary/70"
+        className="relative flex aspect-[9/16] flex-col overflow-hidden rounded-panel border border-line bg-panel hover:border-ink-soft focus-within:ring-2 focus-within:ring-primary/70"
       >
-        <button
-          type="button"
-          aria-label={`打开 ${asset.name}`}
-          onClick={() => setDetailId(asset.id)}
-          className="flex min-w-0 flex-1 cursor-pointer flex-col text-left focus-visible:outline-none"
-        >
-          <div className="relative">
-            <CoverImage
-              src={asset.coverUrl ?? undefined}
-              seed={asset.libraryAssetId}
-              alt={asset.name}
-              className="aspect-video w-full"
+        <div className="relative min-h-0 flex-1">
+          {isPlaying ? (
+            inlineVideo.url ? (
+              <video
+                src={inlineVideo.url}
+                poster={asset.coverUrl ?? undefined}
+                controls
+                autoPlay
+                playsInline
+                aria-label={`播放 ${asset.name}`}
+                className="h-full w-full bg-black object-contain"
+              >
+                <track kind="captions" />
+              </video>
+            ) : (
+              <>
+                <CoverImage
+                  src={asset.coverUrl ?? undefined}
+                  seed={asset.libraryAssetId}
+                  alt={asset.name}
+                  className="h-full w-full opacity-60"
+                />
+                <span className="absolute inset-0 flex items-center justify-center text-micro text-ink-soft">
+                  {inlineVideo.isPending ? '正在读取视频…' : '视频暂时读不出来'}
+                </span>
+              </>
+            )
+          ) : (
+            <>
+              <CoverImage
+                src={asset.coverUrl ?? undefined}
+                seed={asset.libraryAssetId}
+                alt={asset.name}
+                className="h-full w-full"
+              />
+              {asset.kind === 'video' && asset.valid ? (
+                <button
+                  type="button"
+                  aria-label={`播放 ${asset.name}`}
+                  onClick={() => setPlayingId(asset.id)}
+                  className="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors hover:bg-black/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-ink shadow">
+                    <Play size={14} className="translate-x-[1px]" />
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`打开 ${asset.name}`}
+                  onClick={() => {
+                    setPlayingId(null);
+                    setPreviewId(asset.id);
+                  }}
+                  className="absolute inset-0 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
+                />
+              )}
+              {!asset.valid && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-ink/55 text-xs font-semibold text-white">
+                  素材已失效
+                </div>
+              )}
+            </>
+          )}
+          {isPlaying && (
+            <IconButton
+              icon={<X size={13} />}
+              label={`收起 ${asset.name}`}
+              className="absolute right-1.5 top-1.5 z-10 bg-panel/90"
+              onClick={() => setPlayingId(null)}
             />
-            {!asset.valid && (
-              <div className="absolute inset-0 flex items-center justify-center bg-ink/55 text-xs font-semibold text-white">
-                素材已失效
-              </div>
-            )}
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col gap-1 p-2">
+          <span className="min-w-0 truncate text-xs font-semibold text-ink" title={asset.name}>
+            {asset.name}
+          </span>
+          <div className="flex flex-wrap items-center gap-1 text-meta text-ink-mute">
+            <Chip>{categoryName.get(asset.categoryId) ?? '未分类'}</Chip>
+            <Chip>{where}</Chip>
+            <span>{asset.durationSec ? formatDuration(asset.durationSec) : '—'}</span>
           </div>
-          <div className="flex flex-1 flex-col gap-1.5 p-2.5">
-            <span className="min-w-0 truncate text-xs font-semibold text-ink" title={asset.name}>
-              {asset.name}
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5 text-meta text-ink-mute">
-              <Chip>{categoryName.get(asset.categoryId) ?? '未分类'}</Chip>
-              <Chip>{where}</Chip>
-              <span>{asset.durationSec ? formatDuration(asset.durationSec) : '—'}</span>
-            </div>
-          </div>
-        </button>
+        </div>
 
         {canManage && (
           <label className="absolute left-1 top-1 z-10 grid h-6 w-6 cursor-pointer place-items-center rounded">
@@ -802,12 +933,39 @@ export default function MixcutAssetsPage() {
         )}
 
         {canManage && (
-          <IconButton
-            icon={<X size={13} />}
-            label={`移出 ${asset.name}`}
-            className="absolute right-1.5 top-1.5 z-10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-            onClick={() => setConfirmRemove(asset.id)}
-          />
+          <div
+            role="group"
+            aria-label={`操作 ${asset.name}`}
+            className="flex shrink-0 items-stretch border-t border-line bg-panel"
+          >
+            <IconButton
+              icon={<Pencil size={13} />}
+              label={`编辑 ${asset.name}`}
+              className="h-7 min-w-0 flex-1 rounded-none"
+              onClick={() => {
+                setPlayingId(null);
+                setDetailId(asset.id);
+              }}
+            />
+            <IconButton
+              icon={<Tags size={13} />}
+              label={`设置 ${asset.name} 的标签`}
+              className="h-7 min-w-0 flex-1 rounded-none border-l border-line"
+              onClick={() => setQuickEdit({ asset, mode: 'tags' })}
+            />
+            <IconButton
+              icon={<Layers size={13} />}
+              label={`设置 ${asset.name} 的类别`}
+              className="h-7 min-w-0 flex-1 rounded-none border-l border-line"
+              onClick={() => setQuickEdit({ asset, mode: 'category' })}
+            />
+            <IconButton
+              icon={<Trash2 size={13} />}
+              label={`移出 ${asset.name}`}
+              className="h-7 min-w-0 flex-1 rounded-none border-l border-line"
+              onClick={() => setConfirmRemove(asset.id)}
+            />
+          </div>
         )}
       </article>
     );
@@ -865,6 +1023,7 @@ export default function MixcutAssetsPage() {
         ) : (
           <FolderTreePanel
             folders={folders.data ?? []}
+            rootLabel={activeProduct?.name ?? (products.isLoading ? '读取中…' : '产品')}
             value={folderParam}
             onChange={(value) => updateParam('folder', value)}
             canManage={canManageTaxonomy}
@@ -993,24 +1152,25 @@ export default function MixcutAssetsPage() {
                 <span className="text-ink-mute">/</span>
                 {inProduct ? (
                   <>
-                    <button
-                      type="button"
-                      className="text-ink-mute hover:text-ink"
-                      onClick={() => updateParam('folder', '')}
-                    >
-                      {activeProduct?.name ?? (products.isLoading ? '读取中…' : '未知产品')}
-                    </button>
                     {folderParam === '' ? (
-                      <>
-                        <span className="text-ink-mute">/</span>
-                        <span className="font-semibold text-ink">产品根目录</span>
-                      </>
-                    ) : folderParam === UNFILED ? (
+                      <span className="font-semibold text-ink">
+                        {activeProduct?.name ?? (products.isLoading ? '读取中…' : '未知产品')}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="text-ink-mute hover:text-ink"
+                        onClick={() => updateParam('folder', '')}
+                      >
+                        {activeProduct?.name ?? (products.isLoading ? '读取中…' : '未知产品')}
+                      </button>
+                    )}
+                    {folderParam === UNFILED ? (
                       <>
                         <span className="text-ink-mute">/</span>
                         <span className="font-semibold text-ink">未归档</span>
                       </>
-                    ) : (
+                    ) : folderParam ? (
                       breadcrumb.map((folder) => (
                         <span key={folder.id} className="flex items-center gap-1.5">
                           <span className="text-ink-mute">/</span>
@@ -1027,7 +1187,7 @@ export default function MixcutAssetsPage() {
                           )}
                         </span>
                       ))
-                    )}
+                    ) : null}
                   </>
                 ) : (
                   <span className="font-semibold text-ink">
@@ -1096,7 +1256,7 @@ export default function MixcutAssetsPage() {
                   <SectionLabel as="span" className="mr-1">
                     类别
                   </SectionLabel>
-                  <button type="button" aria-pressed={categoryId === 'all'} className="rounded-pill focus-ring" onClick={() => updateParam('category', '')}>
+                  <button type="button" aria-pressed={categoryId === 'all'} className="rounded-pill focus-ring" onClick={() => setCategoryFilter('')}>
                     <Chip tone={categoryId === 'all' ? 'primary' : 'default'}>
                       全部类别{' '}
                       <span className="ml-1 inline-block min-w-4 text-right tabular-nums">
@@ -1111,7 +1271,7 @@ export default function MixcutAssetsPage() {
                       aria-pressed={categoryId === category.id}
                       className="rounded-pill focus-ring"
                       onClick={() =>
-                        updateParam('category', categoryId === category.id ? '' : category.id)
+                        setCategoryFilter(categoryId === category.id ? '' : category.id)
                       }
                     >
                       <Chip tone={categoryId === category.id ? 'primary' : 'default'}>
@@ -1145,7 +1305,7 @@ export default function MixcutAssetsPage() {
                   <div className="mt-1 flex items-end justify-between gap-3">
                     <SectionLabel>文件夹</SectionLabel>
                     <p className="text-meta text-ink-mute">
-                      {folderParam === '' ? '当前层：产品根目录' : '当前层子目录'} · 点击进入
+                      {folderParam === '' ? `当前层：${activeProduct?.name ?? '产品'}` : '当前层子目录'} · 点击进入
                     </p>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
@@ -1217,9 +1377,19 @@ export default function MixcutAssetsPage() {
                       整理目录：选中后 Ctrl+X 剪切、到目标目录 Ctrl+V 粘贴，或直接拖拽
                     </span>
                   )}
+                  {selectedCategoryIds.size > 1 && (
+                    <span className="text-meta text-ink-mute">
+                      标签按类别：先统一类别，再批量加/去标签
+                    </span>
+                  )}
                   <Button
                     size="sm"
-                    disabled={bulk.isPending || tags.length === 0}
+                    disabled={bulk.isPending || bulkTags.length === 0}
+                    title={
+                      selectedCategoryIds.size > 1
+                        ? '所选素材类别不同，请先统一类别'
+                        : undefined
+                    }
                     onClick={() => openBulkTags('addTags')}
                   >
                     加标签
@@ -1227,7 +1397,12 @@ export default function MixcutAssetsPage() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={bulk.isPending || tags.length === 0}
+                    disabled={bulk.isPending || bulkTags.length === 0}
+                    title={
+                      selectedCategoryIds.size > 1
+                        ? '所选素材类别不同，请先统一类别'
+                        : undefined
+                    }
                     onClick={() => openBulkTags('removeTags')}
                   >
                     去标签
@@ -1247,9 +1422,9 @@ export default function MixcutAssetsPage() {
               )}
 
               {list.isLoading ? (
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-                  {Array.from({ length: 10 }, (_, index) => (
-                    <Skeleton key={index} className="h-44 rounded-panel" />
+                <div className={ASSET_CARD_GRID}>
+                  {Array.from({ length: 16 }, (_, index) => (
+                    <Skeleton key={index} className="aspect-[9/16] rounded-panel" />
                   ))}
                 </div>
               ) : items.length === 0 ? (
@@ -1266,7 +1441,7 @@ export default function MixcutAssetsPage() {
                   }
                 />
               ) : (
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+                <div className={ASSET_CARD_GRID}>
                   {items.map(renderCard)}
                 </div>
               )}
@@ -1366,6 +1541,21 @@ export default function MixcutAssetsPage() {
         onClose={() => setDetailId(null)}
       />
 
+      <AssetPreviewModal
+        open={!!previewId}
+        referenceId={previewId}
+        onClose={() => setPreviewId(null)}
+      />
+
+      <AssetQuickEditModal
+        open={!!quickEdit}
+        mode={quickEdit?.mode ?? 'tags'}
+        asset={quickEdit?.asset ?? null}
+        categories={categories}
+        tags={quickEditTags}
+        onClose={() => setQuickEdit(null)}
+      />
+
       <Modal
         open={!!bulkTagMode}
         onClose={() => setBulkTagMode(null)}
@@ -1377,25 +1567,7 @@ export default function MixcutAssetsPage() {
             已选 {selected.size} 条素材。选择要
             {bulkTagMode === 'removeTags' ? '移除' : '添加'}的标签。
           </p>
-          <div className="flex flex-wrap gap-1.5">
-            {tags.map((tag) => (
-              <button
-                key={tag.id}
-                type="button"
-                onClick={() =>
-                  setBulkTagIds((current) =>
-                    current.includes(tag.id)
-                      ? current.filter((id) => id !== tag.id)
-                      : [...current, tag.id],
-                  )
-                }
-              >
-                <Chip tone={bulkTagIds.includes(tag.id) ? 'primary' : 'default'}>
-                  {tag.name}
-                </Chip>
-              </button>
-            ))}
-          </div>
+          <TagChipPicker tags={bulkTags} value={bulkTagIds} onChange={setBulkTagIds} />
           <div className="flex justify-end gap-2">
             <Button onClick={() => setBulkTagMode(null)}>取消</Button>
             <Button

@@ -254,12 +254,12 @@ def test_mixcut_duplicate_reference_candidates_stay_per_category(client: TestCli
     ).json()["data"]
     front_tag = client.post(
         f"{API}/mixcut/tags",
-        json={"name": f"前段标签-{suffix}", "sortOrder": 50},
+        json={"name": f"前段标签-{suffix}", "sortOrder": 50, "categoryId": "cat_front"},
         headers=headers,
     ).json()["data"]
     back_tag = client.post(
         f"{API}/mixcut/tags",
-        json={"name": f"后段标签-{suffix}", "sortOrder": 51},
+        json={"name": f"后段标签-{suffix}", "sortOrder": 51, "categoryId": "cat_back"},
         headers=headers,
     ).json()["data"]
     asset = upload_image(
@@ -305,9 +305,25 @@ def test_mixcut_duplicate_reference_candidates_stay_per_category(client: TestCli
 
     assert estimate("cat_front", [])["maxCuts"] == 1, "前段候选要能拿到这条原片"
     assert estimate("cat_back", [])["maxCuts"] == 1, "后段候选也要能拿到同一条原片"
-    polluted = estimate("cat_front", [back_tag["id"]])
-    assert polluted["maxCuts"] == 0, "前段候选不能带上只在后段引用上打的标签"
-    assert [item["segmentKey"] for item in polluted["shortages"]] == ["s1"]
+    polluted = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={
+            "productId": product["id"],
+            "config": {
+                "segments": [
+                    {
+                        "key": "s1",
+                        "categoryId": "cat_front",
+                        "tagIds": [back_tag["id"]],
+                    }
+                ]
+            },
+            "cutCount": 1,
+        },
+        headers=headers,
+    )
+    assert polluted.status_code == 400, "后段标签不能用于前段范围"
+    assert polluted.json()["details"]["tagIds"] == [back_tag["id"]]
 
 
 def test_mixcut_bulk_remove_cleans_orphan_projection(client: TestClient) -> None:
@@ -502,7 +518,7 @@ def test_mixcut_taxonomy_bulk_and_invalid(client: TestClient) -> None:
     category_id = category.json()["data"]["id"]
     tag = client.post(
         f"{API}/mixcut/tags",
-        json={"name": f"测试标签-{suffix}", "sortOrder": 9},
+        json={"name": f"测试标签-{suffix}", "sortOrder": 9, "categoryId": category_id},
         headers=headers,
     )
     assert tag.status_code == 201, tag.text
@@ -558,6 +574,100 @@ def test_mixcut_taxonomy_bulk_and_invalid(client: TestClient) -> None:
     )
 
 
+def test_mixcut_tags_are_scoped_to_category(client: TestClient) -> None:
+    """类别是一级、标签是二级：同名可跨类别，资产只能挂本类别的标签。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    name = f"共用标签-{suffix}"
+
+    def create_tag(category_id: str):
+        return client.post(
+            f"{API}/mixcut/tags",
+            json={"name": name, "categoryId": category_id},
+            headers=headers,
+        )
+
+    front_tag = create_tag("cat_front")
+    back_tag = create_tag("cat_back")
+    assert front_tag.status_code == 201, front_tag.text
+    assert back_tag.status_code == 201, back_tag.text
+    assert create_tag("cat_front").status_code == 409, "同一类别下不能同名"
+
+    taxonomy = client.get(f"{API}/mixcut/taxonomy", headers=headers).json()["data"]
+    tags = {item["id"]: item for item in taxonomy["tags"]}
+    assert tags[front_tag.json()["data"]["id"]]["categoryId"] == "cat_front"
+    assert tags[back_tag.json()["data"]["id"]]["categoryId"] == "cat_back"
+
+    asset = upload_image(
+        client, API, headers, name=f"tag-scope-{suffix}.png", color=f"#{suffix[:6]}"
+    )
+    wrong = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "categoryId": "cat_front",
+            "tagIds": [back_tag.json()["data"]["id"]],
+        },
+        headers=headers,
+    )
+    assert wrong.status_code == 422, "后段标签不能打到前段素材"
+
+    added = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "categoryId": "cat_front",
+            "tagIds": [front_tag.json()["data"]["id"]],
+        },
+        headers=headers,
+    )
+    assert added.status_code == 201, added.text
+    reference = _references(client, headers, libraryAssetId=asset["id"])[0]
+    assert reference["tagIds"] == [front_tag.json()["data"]["id"]]
+
+    patched = client.patch(
+        f"{API}/mixcut/assets/{reference['id']}",
+        json={"categoryId": "cat_back"},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["data"]["tagIds"] == [], "换类别会清空旧类别标签"
+
+    bulk_wrong = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={
+            "assetIds": [reference["id"]],
+            "action": "addTags",
+            "tagIds": [front_tag.json()["data"]["id"]],
+        },
+        headers=headers,
+    )
+    assert bulk_wrong.status_code == 422, "批量加标签也受类别约束"
+
+    # 类别下仍有标签时不能删类别；先删标签再删类别。
+    temp_category = client.post(
+        f"{API}/mixcut/categories",
+        json={"name": f"临时类别-{suffix}", "sortOrder": 99},
+        headers=headers,
+    ).json()["data"]
+    temp_tag = client.post(
+        f"{API}/mixcut/tags",
+        json={"name": f"临时标签-{suffix}", "categoryId": temp_category["id"]},
+        headers=headers,
+    ).json()["data"]
+    assert (
+        client.delete(f"{API}/mixcut/categories/{temp_category['id']}", headers=headers).status_code
+        == 409
+    )
+    assert client.delete(f"{API}/mixcut/tags/{temp_tag['id']}", headers=headers).status_code == 200
+    assert (
+        client.delete(f"{API}/mixcut/categories/{temp_category['id']}", headers=headers).status_code
+        == 200
+    )
+
+
 def test_mixcut_taxonomy_counts_follow_scope_and_invalid(client: TestClient) -> None:
     """类别/标签计数必须跟产品、目录和失效范围走，和列表看到的条数一致。"""
     import uuid
@@ -571,7 +681,7 @@ def test_mixcut_taxonomy_counts_follow_scope_and_invalid(client: TestClient) -> 
     ).json()["data"]["id"]
     tag_id = client.post(
         f"{API}/mixcut/tags",
-        json={"name": f"范围标签-{suffix}", "sortOrder": 9},
+        json={"name": f"范围标签-{suffix}", "sortOrder": 9, "categoryId": category_id},
         headers=headers,
     ).json()["data"]["id"]
     product_id = _create_product(client, headers, f"范围产品-{suffix}")
@@ -1644,7 +1754,7 @@ def test_mixcut_assets_copy_move_and_unique_location(client: TestClient) -> None
     folder_b1 = _create_folder(client, headers, product_b, "B1")
     tag = client.post(
         f"{API}/mixcut/tags",
-        json={"name": f"复制标签-{suffix}", "sortOrder": 60},
+        json={"name": f"复制标签-{suffix}", "sortOrder": 60, "categoryId": "cat_mid"},
         headers=headers,
     ).json()["data"]
 
@@ -1741,7 +1851,7 @@ def test_mixcut_folder_copy_copies_structure_and_references(client: TestClient) 
     child = child_response.json()["data"]["id"]
     tag = client.post(
         f"{API}/mixcut/tags",
-        json={"name": f"目录标签-{suffix}", "sortOrder": 61},
+        json={"name": f"目录标签-{suffix}", "sortOrder": 61, "categoryId": "cat_front"},
         headers=headers,
     ).json()["data"]
 

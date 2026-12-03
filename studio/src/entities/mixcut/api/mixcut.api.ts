@@ -37,6 +37,7 @@ import type {
   MixcutReviewBatchOut,
   MixcutReviewerOut,
   MixcutReviewIn,
+  MixcutTagCreateIn,
   MixcutTagOut,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyOut,
@@ -127,7 +128,7 @@ export const mixcutApi = {
   updateCategory: (id: string, body: MixcutTaxonomyPatchIn) =>
     api.patch<MixcutCategoryOut>(`/mixcut/categories/${id}`, body),
   deleteCategory: (id: string) => api.delete<MixcutRemovedOut>(`/mixcut/categories/${id}`),
-  createTag: (body: MixcutTaxonomyNameIn) => api.post<MixcutTagOut>('/mixcut/tags', body),
+  createTag: (body: MixcutTagCreateIn) => api.post<MixcutTagOut>('/mixcut/tags', body),
   updateTag: (id: string, body: MixcutTaxonomyPatchIn) =>
     api.patch<MixcutTagOut>(`/mixcut/tags/${id}`, body),
   deleteTag: (id: string) => api.delete<MixcutRemovedOut>(`/mixcut/tags/${id}`),

@@ -62,7 +62,7 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
 }));
 
 const TAGS: MixcutTagOut[] = [
-  { id: 'tag_a', name: '口播', sortOrder: 1, assetCount: 1, frameworkCount: 0 },
+  { id: 'tag_a', categoryId: 'cat_front', name: '口播', sortOrder: 1, assetCount: 1, frameworkCount: 0 },
 ];
 
 function segment(overrides: Partial<MixcutOrderSegment> = {}): MixcutOrderSegment {

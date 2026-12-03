@@ -15,8 +15,9 @@ const CATEGORIES: MixcutCategoryOut[] = [
 ];
 
 const TAGS: MixcutTagOut[] = [
-  { id: 'tag_a', name: '口播', sortOrder: 1, assetCount: 0, frameworkCount: 0 },
-  { id: 'tag_b', name: '夜景', sortOrder: 2, assetCount: 0, frameworkCount: 0 },
+  { id: 'tag_a', categoryId: 'cat_front', name: '口播', sortOrder: 1, assetCount: 0, frameworkCount: 0 },
+  { id: 'tag_b', categoryId: 'cat_front', name: '夜景', sortOrder: 2, assetCount: 0, frameworkCount: 0 },
+  { id: 'tag_back', categoryId: 'cat_back', name: '后段专属', sortOrder: 3, assetCount: 0, frameworkCount: 0 },
 ];
 
 const FOLDERS: MixcutFolderOut[] = [
@@ -175,7 +176,7 @@ describe('段范围编辑 · 手选例外', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('改类别清空手选例外（类别是硬边界，旧类别的例外不再合法）', async () => {
+  it('改类别清空旧类别的手选与标签（类别是硬边界）', async () => {
     const user = userEvent.setup();
     render(
       <Harness
@@ -195,6 +196,18 @@ describe('段范围编辑 · 手选例外', () => {
     expect(writtenRows()[0].categoryId).toBe('cat_back');
     expect(writtenRows()[0].includeAssetIds).toEqual([]);
     expect(writtenRows()[0].excludeAssetIds).toEqual([]);
-    expect(writtenRows()[0].tagIds).toEqual(['tag_a']);
+    expect(writtenRows()[0].tagIds).toEqual([]);
+  });
+
+  it('标签只显示当前类别的词表', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[row()]} />);
+
+    expect(screen.getByText('口播')).toBeInTheDocument();
+    expect(screen.queryByText('后段专属')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('第 1 段类别'), 'cat_back');
+    expect(screen.queryByText('口播')).not.toBeInTheDocument();
+    expect(screen.getByText('后段专属')).toBeInTheDocument();
   });
 });

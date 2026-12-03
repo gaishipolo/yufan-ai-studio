@@ -1540,9 +1540,17 @@ export interface MixcutShortageOut {
   missing?: number;
 }
 
+/** MixcutTagCreateIn */
+export interface MixcutTagCreateIn {
+  name: string;
+  sortOrder?: number;
+  categoryId: string;
+}
+
 /** MixcutTagOut */
 export interface MixcutTagOut {
   id: string;
+  categoryId: string;
   name: string;
   sortOrder: number;
   assetCount: number;

@@ -42,6 +42,9 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useCopyMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
   useMoveMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
   useCopyMixcutFolder: () => ({ mutate: vi.fn(), isPending: false }),
+  usePatchMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
+  useMixcutAssetDetail: () => ({ data: undefined, isLoading: false }),
+  useMixcutAssetVideo: () => ({ url: null, isLoading: false }),
   useProductMutations: mutationsStub,
   useFolderMutations: mutationsStub,
 }));

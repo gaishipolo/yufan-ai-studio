@@ -50,6 +50,14 @@ class MixcutTaxonomyExists(AppError):
     http_status = 409
 
 
+class MixcutTagCategoryMismatch(AppError):
+    """标签属于类别下的二级词表：不能把 A 类别的标签打到 B 类别的素材/段上。"""
+
+    code = errors.code(422, 5)
+    message = "标签不属于所选类别，请重新选择"
+    http_status = 422
+
+
 class MixcutProductNotFound(AppError):
     code = errors.code(404, 1)
     message = "产品不存在或已删除"

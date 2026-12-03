@@ -13,6 +13,7 @@ const {
   taxonomyMock,
   summaryMock,
   moveMutate,
+  patchMutate,
   folderMutations,
   toastMock,
 } = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ const {
   taxonomyMock: vi.fn(),
   summaryMock: vi.fn(),
   moveMutate: vi.fn(),
+  patchMutate: vi.fn(),
   folderMutations: {
     create: { mutate: vi.fn(), isPending: false },
     update: { mutate: vi.fn(), isPending: false },
@@ -42,6 +44,9 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useCopyMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
   useMoveMixcutAssets: () => ({ mutate: moveMutate, isPending: false }),
   useCopyMixcutFolder: () => ({ mutate: vi.fn(), isPending: false }),
+  usePatchMixcutAsset: () => ({ mutate: patchMutate, isPending: false }),
+  useMixcutAssetDetail: () => ({ data: undefined, isLoading: false }),
+  useMixcutAssetVideo: () => ({ url: null, isLoading: false }),
   useProductMutations: () => ({
     create: { mutate: vi.fn(), isPending: false },
     update: { mutate: vi.fn(), isPending: false },
@@ -113,13 +118,17 @@ function setup() {
         { id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 2 },
         { id: 'cat_mid', name: '中段', sortOrder: 2, assetCount: 1 },
       ],
-      tags: [{ id: 'tag_1', name: 'test1', sortOrder: 1, assetCount: 1 }],
+      tags: [
+        { id: 'tag_1', categoryId: 'cat_front', name: 'test1', sortOrder: 1, assetCount: 1 },
+        { id: 'tag_2', categoryId: 'cat_mid', name: '中段标签', sortOrder: 2, assetCount: 1 },
+      ],
     },
   });
   summaryMock.mockReset().mockReturnValue({
     data: { allReferences: 16, unassigned: 1, unfiled: 1, invalid: 0 },
   });
   moveMutate.mockReset();
+  patchMutate.mockReset();
   folderMutations.update.mutate.mockReset();
   toastMock.mockReset();
 }
@@ -157,6 +166,17 @@ describe('剪辑素材库 · 新布局', () => {
     expect(taxonomyMock.mock.calls.at(-1)?.[0]).toEqual({ invalid: false });
   });
 
+  it('产品根目录直接用产品名作为树根，不再重复“产品根目录”', () => {
+    renderPage('/mixcut/assets?view=product&product=prod_1');
+
+    const nav = screen.getByRole('navigation', { name: '当前位置' });
+    expect(within(nav).getByText('春装')).toBeInTheDocument();
+    expect(within(nav).queryByText('产品根目录')).not.toBeInTheDocument();
+
+    const tree = screen.getByRole('list', { name: '目录树' }).closest('aside') as HTMLElement;
+    expect(within(tree).getByRole('button', { name: '春装' })).toBeInTheDocument();
+  });
+
   it('内容页不显示产品导航，类别计数按产品/目录范围请求', async () => {
     const user = userEvent.setup();
     renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
@@ -181,6 +201,28 @@ describe('剪辑素材库 · 新布局', () => {
       folderId: 'f_child',
       invalid: false,
     });
+  });
+
+  it('标签筛选只列当前类别，换类别会清空标签条件', async () => {
+    const user = userEvent.setup();
+    renderPage(
+      '/mixcut/assets?view=product&product=prod_1&folder=f_root&category=cat_front&tags=tag_1',
+    );
+
+    await user.click(screen.getByLabelText('标签筛选'));
+    expect(screen.getByRole('checkbox', { name: 'test1 · 1' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('checkbox', { name: /中段标签/ }),
+    ).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: /^中段/ }));
+    expect(lastListParams()).toMatchObject({ categoryId: 'cat_mid' });
+    expect(lastListParams()?.tagIds).toBeUndefined();
+
+    await user.click(screen.getByLabelText('标签筛选'));
+    expect(screen.getByRole('checkbox', { name: '中段标签 · 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /test1/ })).not.toBeInTheDocument();
   });
 
   it('切回产品墙再进另一个产品会清空类别、标签和搜索', async () => {
@@ -210,6 +252,54 @@ describe('剪辑素材库 · 新布局', () => {
     expect(within(open).queryByRole('button')).toBeNull();
     expect(screen.getByRole('checkbox', { name: '选择 前段素材.png' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '移出 前段素材.png' })).toBeInTheDocument();
+  });
+
+  it('每张素材卡底部有单条操作，不必先进入批量', () => {
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+
+    const group = screen.getByRole('group', { name: '操作 前段素材.png' });
+    expect(within(group).getAllByRole('button')).toHaveLength(4);
+    expect(within(group).getByRole('button', { name: '编辑 前段素材.png' })).toBeInTheDocument();
+
+    fireEvent.click(within(group).getByRole('button', { name: '设置 前段素材.png 的标签' }));
+    let dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('设置标签')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'test1' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+
+    fireEvent.click(within(group).getByRole('button', { name: '设置 前段素材.png 的类别' }));
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('设置类别')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('类别'), { target: { value: 'cat_mid' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+    expect(patchMutate).toHaveBeenCalledWith(
+      { id: 'ref_1', body: { categoryId: 'cat_mid' } },
+      expect.any(Object),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+
+    fireEvent.click(within(group).getByRole('button', { name: '移出 前段素材.png' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('把这条素材移出剪辑库？')).toBeInTheDocument();
+  });
+
+  it('视频卡点击播放按钮在卡片内播放，不弹编辑框', () => {
+    const video: MixcutAssetOut = {
+      ...REFERENCE,
+      id: 'ref_video',
+      name: '片段.mp4',
+      kind: 'video',
+    };
+    listMock.mockReturnValue(queryOf([video]));
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+
+    fireEvent.click(screen.getByRole('button', { name: '播放 片段.mp4' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('视频暂时读不出来')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '收起 片段.mp4' })).toBeInTheDocument();
   });
 
   it('主区文件夹卡可作为素材拖拽落点', () => {

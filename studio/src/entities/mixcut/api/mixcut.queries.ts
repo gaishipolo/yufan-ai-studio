@@ -19,6 +19,7 @@ import type {
   MixcutProductIn,
   MixcutProductPatchIn,
   MixcutReviewIn,
+  MixcutTagCreateIn,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyPatchIn,
 } from '@/shared/api/schema';
@@ -246,7 +247,7 @@ export function useTagMutations() {
   const invalidate = () => void client.invalidateQueries({ queryKey: mixcutKeys.all });
   return {
     create: useMutation({
-      mutationFn: (body: MixcutTaxonomyNameIn) => mixcutApi.createTag(body),
+      mutationFn: (body: MixcutTagCreateIn) => mixcutApi.createTag(body),
       onSuccess: invalidate,
     }),
     update: useMutation({

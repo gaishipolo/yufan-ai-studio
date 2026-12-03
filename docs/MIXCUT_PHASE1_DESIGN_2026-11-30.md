@@ -278,7 +278,7 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 | 表 | 关键字段 | 说明 |
 |---|---|---|
 | `mixcut_categories` | id, name, sort_order, created_at | 类别，默认三条；全局 |
-| `mixcut_tags` | id, name, sort_order, created_at | 标签，全局 |
+| `mixcut_tags` | id, category_id, name, sort_order, created_at | 二级标签：挂在类别下；`(category_id, name)` 唯一，同名可跨类别 |
 | `mixcut_assets` | **library_asset_id (PK)**, category_id, created_by, created_at | 只存引用 + 混剪自己的分类 |
 | `mixcut_asset_projections` | **library_asset_id (PK)**, name, kind, duration_sec, width, height, has_audio, has_cover, valid, library_state, synced_at | 素材元数据本地投影；列表/搜索/有效性判断只查它 |
 | `mixcut_asset_tags` | library_asset_id, tag_id | 多对多；唯一键 |

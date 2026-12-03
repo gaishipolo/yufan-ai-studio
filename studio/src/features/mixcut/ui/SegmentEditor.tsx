@@ -141,6 +141,9 @@ export function SegmentEditor({
           {segments.map((segment, index) => {
             const pickedFolders = segment.folderIds ?? [];
             const pickedTags = segment.tagIds ?? [];
+            const segmentTags = tags.filter(
+              (tag) => tag.categoryId === segment.categoryId,
+            );
             const includeCount = (segment.includeAssetIds ?? []).length;
             const excludeCount = (segment.excludeAssetIds ?? []).length;
             const count = poolCounts?.[segment.key];
@@ -171,7 +174,12 @@ export function SegmentEditor({
                       index,
                       categoryId === segment.categoryId
                         ? { categoryId }
-                        : { categoryId, includeAssetIds: [], excludeAssetIds: [] },
+                        : {
+                            categoryId,
+                            tagIds: [],
+                            includeAssetIds: [],
+                            excludeAssetIds: [],
+                          },
                     );
                   }}
                 />
@@ -236,10 +244,10 @@ export function SegmentEditor({
                 )}
 
                 <div className="flex flex-wrap gap-1 pt-0.5">
-                  {tags.length === 0 ? (
-                    <span className="text-meta text-ink-mute">还没有标签</span>
+                  {segmentTags.length === 0 ? (
+                    <span className="text-meta text-ink-mute">这个类别还没有标签</span>
                   ) : (
-                    tags.map((tag) => {
+                    segmentTags.map((tag) => {
                       const checked = pickedTags.includes(tag.id);
                       return (
                         <button

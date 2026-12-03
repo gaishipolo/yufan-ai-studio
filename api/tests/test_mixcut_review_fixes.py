@@ -483,7 +483,7 @@ def test_mixcut_framework_blocks_tag_delete(client: TestClient) -> None:
     suffix = uuid.uuid4().hex[:8]
     tag = client.post(
         f"{API}/mixcut/tags",
-        json={"name": f"占用标签-{suffix}", "sortOrder": 90},
+        json={"name": f"占用标签-{suffix}", "sortOrder": 90, "categoryId": "cat_front"},
         headers=admin,
     ).json()["data"]
     framework = client.post(

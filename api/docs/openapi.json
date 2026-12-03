@@ -2041,7 +2041,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MixcutTaxonomyNameIn"
+                "$ref": "#/components/schemas/MixcutTagCreateIn"
               }
             }
           },
@@ -20419,11 +20419,42 @@
         "title": "MixcutShortageOut",
         "description": "某一段不够用：`available` 是去重后可用的原片数，缺口 = 条数 - 可出条数。"
       },
+      "MixcutTagCreateIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "title": "Sortorder",
+            "default": 0
+          },
+          "categoryId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Categoryid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "categoryId"
+        ],
+        "title": "MixcutTagCreateIn"
+      },
       "MixcutTagOut": {
         "properties": {
           "id": {
             "type": "string",
             "title": "Id"
+          },
+          "categoryId": {
+            "type": "string",
+            "title": "Categoryid"
           },
           "name": {
             "type": "string",
@@ -20446,6 +20477,7 @@
         "type": "object",
         "required": [
           "id",
+          "categoryId",
           "name",
           "sortOrder",
           "assetCount"

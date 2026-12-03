@@ -36,9 +36,10 @@ from modules.mixcut.errors import (
     MixcutManualLimitExceeded,
     MixcutManualOutOfScope,
     MixcutScopeTooLarge,
+    MixcutTagCategoryMismatch,
 )
 from modules.mixcut.frameworks import MixcutOrderSegment
-from modules.mixcut.models import MixcutAsset, MixcutAssetTag, MixcutFolder
+from modules.mixcut.models import MixcutAsset, MixcutAssetTag, MixcutFolder, MixcutTag
 from modules.mixcut.scope_config import ScopeLimits, get_scope_limits
 
 __all__ = [
@@ -177,6 +178,32 @@ async def validate_segment_ranges(
                             "productId": product_id,
                         }
                     )
+
+    wanted_tags = {tag_id for segment in segments for tag_id in segment.tag_ids}
+    if wanted_tags:
+        tag_categories = dict(
+            (
+                await session.execute(
+                    select(MixcutTag.id, MixcutTag.category_id).where(
+                        MixcutTag.id.in_(list(wanted_tags))
+                    )
+                )
+            ).all()
+        )
+        for segment in segments:
+            wrong = [
+                tag_id
+                for tag_id in segment.tag_ids
+                if tag_categories.get(tag_id) != segment.category_id
+            ]
+            if wrong:
+                raise MixcutTagCategoryMismatch(
+                    details={
+                        "segment": segment.key,
+                        "categoryId": segment.category_id,
+                        "tagIds": wrong,
+                    }
+                )
 
 
 async def resolve_pools(

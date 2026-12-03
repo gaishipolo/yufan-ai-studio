@@ -302,6 +302,7 @@ Authorization: Bearer <accessToken>
 | `42292` | 422 | mixcut | `MixcutFolderDepthExceeded` | 文件夹层级超过运维配置的上限，请调整目录结构 |
 | `42293` | 422 | mixcut | `MixcutFolderMoveInvalid` | 不能把文件夹移到自己的子目录下 |
 | `42294` | 422 | mixcut | `MixcutManualLimitExceeded` | 手动补充或取消的素材条数超过上限，请减少后再试 |
+| `42295` | 422 | mixcut | `MixcutTagCategoryMismatch` | 标签不属于所选类别，请重新选择 |
 | `42900` | 429 | 框架 | `RateLimited` | 请求过于频繁，请稍后再试 |
 | `50100` | 501 | 框架 | `NotImplementedFeature` | 该功能尚未实现 |
 | `50200` | 502 | 框架 | `UpstreamError` | 上游服务异常 |
@@ -2668,18 +2669,20 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 **新增标签**
 
-**请求体** `MixcutTaxonomyNameIn`
+**请求体** `MixcutTagCreateIn`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `name` | `string` | 是 |  |
 | `sortOrder` | `number` | 否 |  |
+| `categoryId` | `string` | 是 |  |
 
 **响应** `ApiResponse<MixcutTagOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
 | `name` | `string` | 是 |  |
 | `sortOrder` | `number` | 是 |  |
 | `assetCount` | `number` | 是 |  |
@@ -2705,6 +2708,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
 | `name` | `string` | 是 |  |
 | `sortOrder` | `number` | 是 |  |
 | `assetCount` | `number` | 是 |  |
@@ -7146,11 +7150,20 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `available` | `number` | 是 |  |
 | `missing` | `number` | 否 |  |
 
+### `MixcutTagCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+| `categoryId` | `string` | 是 |  |
+
 ### `MixcutTagOut`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
 | `name` | `string` | 是 |  |
 | `sortOrder` | `number` | 是 |  |
 | `assetCount` | `number` | 是 |  |

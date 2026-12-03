@@ -106,10 +106,19 @@ def _folder(
     return str(response.json()["data"]["id"])
 
 
-def _tag(client: TestClient, headers: dict[str, str], label: str = "标签") -> str:
+def _tag(
+    client: TestClient,
+    headers: dict[str, str],
+    label: str = "标签",
+    category_id: str = "cat_front",
+) -> str:
     response = client.post(
         f"{API}/mixcut/tags",
-        json={"name": f"{label}-{_suffix()}", "sortOrder": 60},
+        json={
+            "name": f"{label}-{_suffix()}",
+            "sortOrder": 60,
+            "categoryId": category_id,
+        },
         headers=headers,
     )
     assert response.status_code == 201, response.text

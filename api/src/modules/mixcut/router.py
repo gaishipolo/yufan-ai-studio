@@ -64,6 +64,7 @@ from modules.mixcut.schema import (
     MixcutReviewBatchOut,
     MixcutReviewerOut,
     MixcutReviewIn,
+    MixcutTagCreateIn,
     MixcutTagOut,
     MixcutTaxonomyNameIn,
     MixcutTaxonomyOut,
@@ -560,12 +561,16 @@ async def delete_category(
 
 @router.post("/tags", status_code=status.HTTP_201_CREATED, summary="新增标签")
 async def create_tag(
-    payload: MixcutTaxonomyNameIn,
+    payload: MixcutTagCreateIn,
     service: MixcutAssetServiceDep,
     actor: MixcutTaxonomyManageDep,
 ) -> ApiResponse[MixcutTagOut]:
     return ApiResponse.ok(
-        await service.create_tag(name=payload.name, sort_order=payload.sort_order)
+        await service.create_tag(
+            category_id=payload.category_id,
+            name=payload.name,
+            sort_order=payload.sort_order,
+        )
     )
 
 

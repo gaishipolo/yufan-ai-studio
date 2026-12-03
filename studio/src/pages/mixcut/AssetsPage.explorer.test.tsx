@@ -51,6 +51,9 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useCopyMixcutAssets: () => ({ mutate: copyMock, isPending: false }),
   useMoveMixcutAssets: () => ({ mutate: moveMock, isPending: false }),
   useCopyMixcutFolder: () => ({ mutate: copyFolderMock, isPending: false }),
+  usePatchMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
+  useMixcutAssetDetail: () => ({ data: undefined, isLoading: false }),
+  useMixcutAssetVideo: () => ({ url: null, isLoading: false }),
   useProductMutations: () => ({
     create: { mutate: vi.fn(), isPending: false },
     update: { mutate: vi.fn(), isPending: false },
@@ -285,7 +288,7 @@ describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
     fireEvent.dragStart(screen.getByText('素材一'), { dataTransfer: transfer });
     const root = within(
       screen.getByRole('list', { name: '目录树' }).closest('aside') as HTMLElement,
-    ).getByRole('button', { name: '产品根目录' });
+    ).getByRole('button', { name: '春装' });
     fireEvent.dragOver(root, { dataTransfer: transfer });
     fireEvent.drop(root, { dataTransfer: transfer });
 
