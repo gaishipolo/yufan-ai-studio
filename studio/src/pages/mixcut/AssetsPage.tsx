@@ -48,7 +48,7 @@ import {
   FolderTreePanel,
   type FolderMenuTarget,
 } from '@/features/mixcut/ui/FolderTreePanel';
-import { MixcutSidebar } from '@/features/mixcut/ui/MixcutSidebar';
+
 import { ProductManagerModal } from '@/features/mixcut/ui/ProductManagerModal';
 import { SectionLabel } from '@/features/mixcut/ui/SectionLabel';
 import { TaxonomyManagerModal } from '@/features/mixcut/ui/TaxonomyManagerModal';
@@ -102,14 +102,14 @@ const SPECIAL_VIEWS: {
   description: string;
   icon: typeof Package;
 }[] = [
-  { value: 'all', label: '全部引用', description: '所有产品的引用', icon: Library },
+  { value: 'all', label: '全部素材', description: '所有产品的素材', icon: Library },
   { value: 'unassigned', label: '未归属', description: '还没选产品', icon: Package },
   { value: 'unfiled', label: '未归档', description: '停在产品根目录', icon: FolderOpen },
   { value: 'invalid', label: '失效', description: '原片已删除', icon: Archive },
 ];
 
 const SPECIAL_LABELS: Record<string, string> = {
-  all: '全部引用',
+  all: '全部素材',
   unassigned: '未归属',
   unfiled: '未归档',
   invalid: '失效',
@@ -435,7 +435,7 @@ export default function MixcutAssetsPage() {
       {
         onSuccess: (result) => {
           const skipped = result.skipped > 0 ? `，${result.skipped} 条重复跳过` : '';
-          toast(`已复制目录「${result.folder.name}」（${result.copiedAssets} 条引用${skipped}）`);
+          toast(`已复制目录「${result.folder.name}」（${result.copiedAssets} 条素材${skipped}）`);
         },
         onError: failFolder,
       },
@@ -725,13 +725,13 @@ export default function MixcutAssetsPage() {
     if (view === 'unfiled') {
       return {
         title: '没有未归档的素材',
-        description: '这里列出还没放进任何目录的引用。',
+        description: '这里列出还没放进任何目录的素材。',
       };
     }
     if (view === 'invalid') {
       return {
         title: '没有失效的素材',
-        description: '原片被删除或进回收站后，这里能看到对应的引用。',
+        description: '原片被删除或进回收站后，这里能看到对应的素材。',
       };
     }
     if (inProduct) {
@@ -830,8 +830,8 @@ export default function MixcutAssetsPage() {
               ? '正在读取产品…'
               : `${productRows.length} 个产品`
             : list.isLoading
-              ? '正在读取引用…'
-              : `${total} 条引用`
+              ? '正在读取素材…'
+              : `${total} 条素材`
         }
         actions={
           <div className="flex gap-1.5">
@@ -858,49 +858,7 @@ export default function MixcutAssetsPage() {
         }
       />
 
-      <div
-        className={
-          view === 'products'
-            ? ASSET_PANE_GRID
-            : inProduct
-              ? ASSET_PANE_GRID
-              : 'flex flex-col gap-4'
-        }
-      >
-        {view === 'products' && products.isLoading ? (
-          <aside
-            aria-busy
-            className="flex flex-col gap-2 rounded-panel border border-line bg-panel p-2"
-          >
-            <Skeleton className="mx-2 mt-1 h-3 w-10 rounded" />
-            {Array.from({ length: 3 }, (_, index) => (
-              <Skeleton key={index} className="h-8 rounded-md" />
-            ))}
-          </aside>
-        ) : view === 'products' ? (
-          <MixcutSidebar
-            title="产品"
-            mobileHorizontal
-            items={[
-              { value: 'all', label: '全部产品', count: productRows.length },
-              ...productRows.map((product) => ({
-                value: product.id,
-                label: product.archived ? `${product.name}（已归档）` : product.name,
-                count: product.assetCount ?? 0,
-              })),
-            ]}
-            value="all"
-            onChange={(next) => {
-              if (next === 'all') goTo({ view: 'products' });
-              else goTo({ view: 'product', product: next });
-            }}
-          >
-            <p className="text-micro leading-relaxed text-ink-mute max-xl:hidden">
-              产品快捷切换；归档产品保留入口。
-            </p>
-          </MixcutSidebar>
-        ) : null}
-
+      <div className={inProduct ? ASSET_PANE_GRID : 'flex flex-col gap-4'}>
         {inProduct && (folders.isLoading ? (
           <aside
             aria-busy
@@ -980,7 +938,7 @@ export default function MixcutAssetsPage() {
                         {product.archived && <Chip>已归档</Chip>}
                       </span>
                       <span className="mt-auto text-meta text-ink-mute">
-                        {product.assetCount ?? 0} 条引用 · {product.folderCount ?? 0} 个目录
+                        {product.assetCount ?? 0} 条素材 · {product.folderCount ?? 0} 个目录
                       </span>
                       <span
                         aria-hidden
@@ -1080,7 +1038,7 @@ export default function MixcutAssetsPage() {
                   </>
                 ) : (
                   <span className="font-semibold text-ink">
-                    {SPECIAL_LABELS[view] ?? '全部引用'}
+                    {SPECIAL_LABELS[view] ?? '全部素材'}
                   </span>
                 )}
               </nav>
@@ -1472,7 +1430,7 @@ export default function MixcutAssetsPage() {
       <ConfirmDialog
         open={!!confirmRemove}
         title={confirmRemove === 'selected' ? '把选中的素材移出剪辑库？' : '把这条素材移出剪辑库？'}
-        description="只删除剪辑库里的这条引用（组织关系），不会删除素材库原片，也不影响同一原片在其他位置的引用。"
+        description="只删除剪辑库里的这条素材（组织关系），不会删除素材库原片，也不影响同一原片在其他位置的素材。"
         details={[
           {
             label: '数量',
@@ -1512,7 +1470,7 @@ export default function MixcutAssetsPage() {
       <ConfirmDialog
         open={!!confirmFolderDelete}
         title={`删除目录「${confirmFolderDelete?.name ?? ''}」？`}
-        description="只能删除空目录：目录里还有子目录或素材引用时会拒绝，并列出占用明细。"
+        description="只能删除空目录：目录里还有子目录或素材时会拒绝，并列出占用明细。"
         confirmTone="danger"
         confirmLabel="删除"
         busy={folderMutations.remove.isPending}
@@ -1596,7 +1554,7 @@ function FolderCard({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-xs font-semibold text-ink">{name}</span>
-        <span className="mt-1 block text-meta text-ink-mute">{count} 条引用</span>
+        <span className="mt-1 block text-meta text-ink-mute">{count} 条素材</span>
       </span>
     </button>
   );

@@ -112,7 +112,7 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
                       {product.archived && <Chip>已归档</Chip>}
                     </span>
                     <span className="text-meta tabular-nums text-ink-mute">
-                      {product.assetCount ?? 0} 引用 · {product.folderCount ?? 0} 目录
+                      {product.assetCount ?? 0} 条素材 · {product.folderCount ?? 0} 个目录
                     </span>
                     <TextInput
                       type="number"
@@ -171,10 +171,10 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
       <ConfirmDialog
         open={!!pendingDelete}
         title="删除这个产品？"
-        description="只有没有任何目录、素材引用和工单的产品才能删除；被使用过的产品请改为归档，历史工单仍能显示原产品名。"
+        description="只有没有任何目录、素材和工单的产品才能删除；被使用过的产品请改为归档，历史工单仍能显示原产品名。"
         details={[
           { label: '产品', value: pendingDelete?.name ?? '' },
-          { label: '引用数', value: `${pendingDelete?.assetCount ?? 0} 条` },
+          { label: '素材数', value: `${pendingDelete?.assetCount ?? 0} 条` },
           { label: '目录数', value: `${pendingDelete?.folderCount ?? 0} 个` },
         ]}
         confirmTone="danger"

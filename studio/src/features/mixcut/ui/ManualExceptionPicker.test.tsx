@@ -257,7 +257,7 @@ describe('段手选例外 · 补充与取消', () => {
       isLoading: false,
       isPending: false,
       isError: true,
-      error: new Error('补充的素材在当前产品与类别下没有任何引用'),
+      error: new Error('补充的素材在当前产品与类别下没有可用的素材'),
     });
     render(
       <Harness

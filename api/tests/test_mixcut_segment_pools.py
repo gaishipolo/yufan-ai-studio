@@ -648,7 +648,7 @@ def test_manual_include_crosses_soft_boundaries_but_not_hard_ones(
         details = response.json()["details"]
         assert details["assetIds"] == [asset_id], "越界的补充要点名是哪条"
         assert details["segment"] == "s1"
-        assert "引用" in details["reason"]
+        assert "素材" in details["reason"]
 
     order = _create(
         client,
@@ -780,7 +780,7 @@ def test_manual_include_requires_a_reference_in_the_hard_boundary(
     details = response.json()["details"]
     assert details["assetIds"] == [asset]
     assert details["segment"] == "s1"
-    assert "引用" in details["reason"]
+    assert "素材" in details["reason"]
 
 
 # --------------------------------------------------------------------------- #

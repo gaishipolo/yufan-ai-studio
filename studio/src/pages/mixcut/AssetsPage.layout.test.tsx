@@ -139,11 +139,12 @@ function lastListParams() {
 describe('剪辑素材库 · 新布局', () => {
   beforeEach(setup);
 
-  it('产品墙显示产品导航、四张特殊卡，不显示类别/标签筛选', () => {
+  it('产品墙直接展示产品卡与四张特殊卡，不再显示左侧产品列表', () => {
     renderPage();
 
-    expect(screen.getByText('产品快捷切换；归档产品保留入口。')).toBeInTheDocument();
-    expect(screen.getByText('全部引用')).toBeInTheDocument();
+    expect(screen.getByText('春装')).toBeInTheDocument();
+    expect(screen.queryByText('全部产品')).not.toBeInTheDocument();
+    expect(screen.getByText('全部素材')).toBeInTheDocument();
     expect(screen.getByText('未归属')).toBeInTheDocument();
     expect(screen.getByText('未归档')).toBeInTheDocument();
     expect(screen.getByText('失效')).toBeInTheDocument();
@@ -151,7 +152,7 @@ describe('剪辑素材库 · 新布局', () => {
     expect(screen.queryByText(/全部类别/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('标签筛选')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('全部引用'));
+    fireEvent.click(screen.getByText('全部素材'));
     expect(lastListParams()).toMatchObject({ invalid: false });
     expect(taxonomyMock.mock.calls.at(-1)?.[0]).toEqual({ invalid: false });
   });
@@ -174,7 +175,7 @@ describe('剪辑素材库 · 新布局', () => {
     });
 
     expect(screen.getAllByText('子目录').length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('button', { name: /子目录.*1 条引用/ }));
+    await user.click(screen.getByRole('button', { name: /子目录.*1 条素材/ }));
     expect(lastListParams()).toMatchObject({
       productId: 'prod_1',
       folderId: 'f_child',
@@ -189,7 +190,7 @@ describe('剪辑素材库 · 新布局', () => {
     );
 
     await user.click(screen.getByRole('button', { name: '全部产品' }));
-    const card = screen.getByRole('button', { name: /秋装.*1 条引用 · 1 个目录/ });
+    const card = screen.getByRole('button', { name: /秋装.*1 条素材 · 1 个目录/ });
     await user.click(card);
     await new Promise((resolve) => setTimeout(resolve, 300));
 
@@ -213,7 +214,7 @@ describe('剪辑素材库 · 新布局', () => {
 
   it('主区文件夹卡可作为素材拖拽落点', () => {
     renderPage('/mixcut/assets?view=product&product=prod_1');
-    const card = screen.getByRole('button', { name: /根目录.*2 条引用/ });
+    const card = screen.getByRole('button', { name: /根目录.*2 条素材/ });
     const store = new Map([[ASSET_DRAG_MIME, JSON.stringify(['ref_1'])]]);
     const transfer = {
       types: [ASSET_DRAG_MIME],

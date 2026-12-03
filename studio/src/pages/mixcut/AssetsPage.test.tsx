@@ -152,13 +152,13 @@ describe('剪辑素材库 · 产品卡片墙', () => {
     expect(within(screen.getByRole('dialog')).getByText('管理产品')).toBeInTheDocument();
   });
 
-  it('产品卡片显示引用数与目录数，点进去按产品筛引用', async () => {
+  it('产品卡片显示素材数与目录数，点进去按产品筛素材', async () => {
     productsMock.mockReturnValue(productsOf([PRODUCT]));
     const user = userEvent.setup();
     renderPage();
 
-    const card = screen.getByRole('button', { name: /春装.*3 条引用 · 2 个目录/ });
-    expect(within(card).getByText('3 条引用 · 2 个目录')).toBeInTheDocument();
+    const card = screen.getByRole('button', { name: /春装.*3 条素材 · 2 个目录/ });
+    expect(within(card).getByText('3 条素材 · 2 个目录')).toBeInTheDocument();
 
     await user.click(card);
 

@@ -12,7 +12,7 @@ interface FolderInUseDetails {
 }
 
 /**
- * 非空目录的 409 会在 `details` 里带占用明细（子目录名 + 引用数）。
+ * 非空目录的 409 会在 `details` 里带占用明细（子目录名 + 素材数）。
  *
  * 只 toast 通用文案等于让用户自己猜「到底被谁占着」——AC2 要求把占用列出来，
  * 所以这里按 `details` 分支把明细拼进提示（同 `LibraryWorkspace` 的做法）。
@@ -25,7 +25,7 @@ export function inUseMessage(error: unknown): string | null {
   const children = details.childFolders ?? [];
   if (children.length > 0) parts.push(`子目录：${children.join('、')}`);
   const assetCount = details.assetCount ?? 0;
-  if (assetCount > 0) parts.push(`引用：${assetCount} 条`);
+  if (assetCount > 0) parts.push(`素材：${assetCount} 条`);
   return parts.length > 0 ? `${toMessage(error)}（${parts.join('；')}）` : null;
 }
 

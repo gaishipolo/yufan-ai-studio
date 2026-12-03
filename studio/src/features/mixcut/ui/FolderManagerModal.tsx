@@ -51,7 +51,7 @@ export function FolderManagerModal({
     <Modal open={open} onClose={onClose} title="管理目录" width={640}>
       <div className="flex flex-col gap-3 p-4.5">
         <p className="text-meta text-ink-mute">
-          目录最多嵌套到运维配置的深度；同一父目录下不能重名。只能删除没有子目录和素材引用的空目录。
+          目录最多嵌套到运维配置的深度；同一父目录下不能重名。只能删除没有子目录和素材的空目录。
         </p>
 
         <div className="flex flex-wrap items-end gap-1.5">
@@ -114,7 +114,7 @@ export function FolderManagerModal({
                   meta={
                     editing?.id === folder.id ? undefined : (
                       <span className="text-meta tabular-nums text-ink-mute">
-                        {folder.assetCount ?? 0} 条引用
+                        {folder.assetCount ?? 0} 条素材
                       </span>
                     )
                   }
@@ -189,10 +189,10 @@ export function FolderManagerModal({
       <ConfirmDialog
         open={!!pendingDelete}
         title="删除这个目录？"
-        description="只有空目录能删除；目录里还有子目录或素材引用时会被拒绝，请先把内容移走。"
+        description="只有空目录能删除；目录里还有子目录或素材时会被拒绝，请先把内容移走。"
         details={[
           { label: '目录', value: pendingDelete?.name ?? '' },
-          { label: '引用数', value: `${pendingDelete?.assetCount ?? 0} 条` },
+          { label: '素材数', value: `${pendingDelete?.assetCount ?? 0} 条` },
         ]}
         confirmTone="danger"
         confirmLabel="删除"

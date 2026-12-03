@@ -25,7 +25,7 @@ const FOLDERS: MixcutFolderOut[] = [
 ];
 
 describe('目录管理 · 非空目录删除的占用明细', () => {
-  it('被拒时把子目录与引用数拼进提示，而不是只弹一句通用文案', async () => {
+  it('被拒时把子目录与素材数拼进提示，而不是只弹一句通用文案', async () => {
     const user = userEvent.setup();
     removeMutate.mockImplementationOnce(
       (_id: string, options: { onError: (error: unknown) => void; onSettled?: () => void }) => {
@@ -50,7 +50,7 @@ describe('目录管理 · 非空目录删除的占用明细', () => {
 
     expect(removeMutate).toHaveBeenCalledWith('f_root', expect.anything());
     expect(toastMock).toHaveBeenCalledWith(
-      '仍有内容在使用，不能删除（子目录：内衬、纽扣；引用：3 条）',
+      '仍有内容在使用，不能删除（子目录：内衬、纽扣；素材：3 条）',
     );
   });
 });

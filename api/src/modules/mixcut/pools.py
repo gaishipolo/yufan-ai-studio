@@ -536,7 +536,7 @@ async def _validated_manual(
         details: dict[str, object] = {"segment": segment.key, "productId": product_id}
         if out_of_scope:
             details["assetIds"] = out_of_scope
-            details["reason"] = "补充的素材在当前产品与类别下没有任何引用"
+            details["reason"] = "补充的素材在当前产品与类别下没有可用的素材"
         if unavailable:
             details["unavailableAssetIds"] = unavailable
             details["reason"] = "补充的素材已失效或不可读"
