@@ -30,6 +30,7 @@ from core.exceptions import BadRequest, Conflict, NotFound, StateChanged
 from core.param_schema import resolve_params
 from core.ports.library_lookup import get_library_lookup
 from core.ports.model_generation import get_model_generation
+from core.ports.org_directory import user_names
 from core.ports.template_usage import template_usage_counts
 from core.template_spec import (
     CompiledRequest,
@@ -229,7 +230,10 @@ async def _spec_out_of(
 ) -> TemplateSpecOut:
     latest = await _latest(session, head)
     slots = await _slots(session, latest.id) if latest is not None else []
-    return _spec_out(head, latest, slots, include_draft=include_draft)
+    out = _spec_out(head, latest, slots, include_draft=include_draft)
+    names = await user_names(session, [head.owner_id])
+    out.owner_name = names.get(head.owner_id, "")
+    return out
 
 
 async def _spec_outs_of(
@@ -276,6 +280,9 @@ async def _spec_outs_of(
         latest = latest_by_spec.get(head.id)
         slots = slots_by_version.get(latest.id, []) if latest is not None else []
         out.append(_spec_out(head, latest, slots, include_draft=include_draft))
+    names = await user_names(session, [head.owner_id for head in heads])
+    for item in out:
+        item.owner_name = names.get(item.owner_id, "")
     return out
 
 

@@ -179,6 +179,12 @@ function TemplateCard({
           </div>
         )}
         <span
+          className="truncate text-micro text-ink-mute"
+          title={`封装人：${item.ownerName || item.ownerId}`}
+        >
+          封装人 · {item.ownerName || item.ownerId}
+        </span>
+        <span
           className="text-micro text-ink"
           title="从模板库提交的生成尝试，含失败与进行中"
         >

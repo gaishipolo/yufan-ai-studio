@@ -3882,6 +3882,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -4211,6 +4212,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -4243,6 +4245,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -4311,6 +4314,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -4370,6 +4374,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -4408,6 +4413,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -6443,6 +6449,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |

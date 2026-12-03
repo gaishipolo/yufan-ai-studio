@@ -1989,6 +1989,8 @@ export interface TemplateSpecOut {
   name: string;
   description: string;
   ownerId: string;
+  /** 封装人显示名 */
+  ownerName?: string;
   status: "draft" | "published" | "disabled";
   revision: number;
   fingerprint: string;

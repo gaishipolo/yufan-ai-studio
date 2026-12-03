@@ -18755,6 +18755,12 @@
             "type": "string",
             "title": "Ownerid"
           },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "description": "封装人显示名",
+            "default": ""
+          },
           "status": {
             "type": "string",
             "enum": [

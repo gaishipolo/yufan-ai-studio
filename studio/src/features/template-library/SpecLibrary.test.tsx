@@ -110,6 +110,7 @@ const SPEC: TemplateSpecOut = {
   name: '商品替换',
   description: '',
   ownerId: 'u1',
+  ownerName: '老大',
   status: 'published',
   revision: 1,
   fingerprint: 'fp',
@@ -231,6 +232,13 @@ async function fillRequiredSlot(user: ReturnType<typeof userEvent.setup>) {
   const item = await screen.findByTitle('商品图.png');
   await user.click(item);
 }
+
+describe('模板库：卡片信息', () => {
+  it('模板卡显示封装人', async () => {
+    renderLibrary();
+    expect((await screen.findAllByText(/封装人 · 老大/)).length).toBeGreaterThan(0);
+  });
+});
 
 describe('模板库：生成前的二次确认', () => {
   it('点「生成视频」先弹确认框，此时还没提交任何东西', async () => {

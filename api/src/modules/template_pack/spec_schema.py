@@ -280,6 +280,8 @@ class TemplateSpecOut(CamelModel):
     name: str
     description: str
     owner_id: str
+    #: 封装人显示名（按组织目录实时解析；查不到时为空串）。
+    owner_name: str = Field(default="", description="封装人显示名")
     status: Literal["draft", "published", "disabled"]
     revision: int
     fingerprint: str

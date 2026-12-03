@@ -376,7 +376,9 @@ def test_published_list_only_shows_published(client: TestClient) -> None:
 
     client.post(f"{API}/{draft['key']}/publish", headers=headers)
     after = client.get(f"{API}/published", headers=headers).json()["data"]
-    assert draft["key"] in {item["key"] for item in after["items"]}
+    item = next(item for item in after["items"] if item["key"] == draft["key"])
+    assert item["ownerName"], "模板库要能显示封装人"
+    assert item["ownerName"] != item["ownerId"]
 
 
 def test_delete_moves_spec_to_trash_and_restore_brings_it_back(
