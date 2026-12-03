@@ -6,6 +6,8 @@ import { cn } from '@/shared/lib/cn';
 import { flattenFolders } from '@/features/mixcut/model/folderTree';
 import { canDropFolderInto } from '@/features/mixcut/model/explorer';
 import { Button } from '@/shared/ui';
+import { FolderRow } from './FolderRow';
+import { SectionLabel } from './SectionLabel';
 
 /** 拖拽载荷的 MIME：素材是引用 id 的 JSON 数组，目录是单个目录 id。 */
 export const ASSET_DRAG_MIME = 'application/x-mixcut-assets';
@@ -140,14 +142,6 @@ export function FolderTreePanel({
     });
   };
 
-  const rowClass = (active: boolean) =>
-    cn(
-      'flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-      active
-        ? 'bg-panel-soft font-semibold text-ink'
-        : 'text-ink-soft hover:bg-panel-soft hover:text-ink',
-    );
-
   /** 落点判断：目录拖拽按「不能进自己子树」拒绝，其余看 MIME。 */
   const acceptsDrop = (event: ReactDragEvent, targetFolderId: string): boolean => {
     const types = Array.from(event.dataTransfer?.types ?? []);
@@ -203,7 +197,7 @@ export function FolderTreePanel({
   return (
     <aside className="flex flex-col gap-2 rounded-panel border border-line bg-panel p-2">
       <div className="flex items-center justify-between gap-1 px-2 pt-1">
-        <p className="text-micro font-semibold tracking-[.1em] text-ink-mute">目录</p>
+        <SectionLabel>目录</SectionLabel>
         {canManage && (
           <Button
             size="sm"
@@ -217,35 +211,25 @@ export function FolderTreePanel({
       </div>
 
       <div className="flex flex-col">
-        <div className="rounded-md">
-          <button
-            type="button"
-            aria-pressed={value === ''}
-            onClick={() => onChange('')}
-            className={rowClass(value === '')}
-          >
-            <FolderOpen size={13} className="shrink-0 text-ink-mute" />
-            <span className="min-w-0 flex-1 truncate">全部目录</span>
-          </button>
-        </div>
-        <div
-          {...dropProps('__unfiled', '')}
-          {...contextProps({ kind: 'unfiled' }, canManage)}
-          className={cn(
-            'rounded-md',
-            dropKey === '__unfiled' && 'bg-panel-soft ring-1 ring-line-strong',
-          )}
-        >
-          <button
-            type="button"
-            aria-pressed={value === UNFILED}
-            onClick={() => onChange(UNFILED)}
-            className={rowClass(value === UNFILED)}
-          >
-            <Folder size={13} className="shrink-0 text-ink-mute" />
-            <span className="min-w-0 flex-1 truncate">未归档</span>
-          </button>
-        </div>
+        <FolderRow
+          depth={0}
+          icon={<FolderOpen size={13} className="shrink-0 text-ink-mute" />}
+          label="全部目录"
+          selected={value === ''}
+          onSelect={() => onChange('')}
+        />
+        <FolderRow
+          depth={0}
+          icon={<Folder size={13} className="shrink-0 text-ink-mute" />}
+          label="未归档"
+          selected={value === UNFILED}
+          onSelect={() => onChange(UNFILED)}
+          rowClassName={dropKey === '__unfiled' ? 'bg-panel-soft ring-1 ring-line-strong' : undefined}
+          rowProps={{
+            ...dropProps('__unfiled', ''),
+            ...contextProps({ kind: 'unfiled' }, canManage),
+          }}
+        />
       </div>
 
       {visible.length > 0 && (
@@ -256,65 +240,77 @@ export function FolderTreePanel({
             const renaming = renamingId === folder.id;
             return (
               <li key={folder.id}>
-                <div
-                  className={cn(
-                    'flex items-center gap-0.5 rounded-md',
-                    active && 'bg-panel-soft',
-                    dropKey === folder.id && 'ring-1 ring-line-strong',
-                  )}
-                  style={{ paddingLeft: depth * 12 }}
-                  {...dropProps(folder.id, folder.id)}
-                  {...contextProps({ kind: 'folder', folder }, canManage)}
-                >
-                  {hasChildren.has(folder.id) ? (
-                    <button
-                      type="button"
-                      aria-label={`${isCollapsed ? '展开' : '收起'} ${folder.name}`}
-                      aria-expanded={!isCollapsed}
-                      onClick={() => toggle(folder.id)}
-                      className="shrink-0 rounded p-0.5 text-ink-mute hover:text-ink"
-                    >
-                      <ChevronRight
-                        size={12}
-                        className={cn('transition-transform', !isCollapsed && 'rotate-90')}
+                <FolderRow
+                  depth={depth}
+                  leading={
+                    hasChildren.has(folder.id) ? (
+                      <button
+                        type="button"
+                        aria-label={`${isCollapsed ? '展开' : '收起'} ${folder.name}`}
+                        aria-expanded={!isCollapsed}
+                        onClick={() => toggle(folder.id)}
+                        className="shrink-0 rounded p-0.5 text-ink-mute hover:text-ink focus-ring"
+                      >
+                        <ChevronRight
+                          size={12}
+                          className={cn('transition-transform', !isCollapsed && 'rotate-90')}
+                        />
+                      </button>
+                    ) : (
+                      <span className="w-4 shrink-0" aria-hidden="true" />
+                    )
+                  }
+                  icon={
+                    isCollapsed ? (
+                      <Folder size={13} className="shrink-0 text-ink-mute" />
+                    ) : (
+                      <FolderOpen size={13} className="shrink-0 text-ink-mute" />
+                    )
+                  }
+                  label={
+                    renaming ? (
+                      <RenameInput
+                        folder={folder}
+                        onRename={(target, name) => onRename?.(target, name)}
+                        onCancel={() => onRenameCancel?.()}
                       />
-                    </button>
-                  ) : (
-                    <span className="w-[17px] shrink-0" aria-hidden="true" />
-                  )}
-                  {renaming ? (
-                    <RenameInput
-                      folder={folder}
-                      onRename={(target, name) => onRename?.(target, name)}
-                      onCancel={() => onRenameCancel?.()}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      aria-pressed={active}
-                      draggable={canManage}
-                      onDragStart={(event) => {
-                        if (!canManage) return;
-                        event.dataTransfer?.setData(FOLDER_DRAG_MIME, folder.id);
-                        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-                        onFolderDragStart?.(folder.id);
-                      }}
-                      onDragEnd={() => onFolderDragEnd?.()}
-                      onClick={() => onChange(folder.id)}
-                      className={rowClass(active)}
-                    >
-                      {isCollapsed ? (
-                        <Folder size={13} className="shrink-0 text-ink-mute" />
-                      ) : (
-                        <FolderOpen size={13} className="shrink-0 text-ink-mute" />
-                      )}
-                      <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+                    ) : (
+                      folder.name
+                    )
+                  }
+                  inlineLabel={renaming}
+                  meta={
+                    renaming ? undefined : (
                       <span className="font-mono text-meta tabular-nums text-ink-mute">
                         {folder.assetCount ?? 0}
                       </span>
-                    </button>
+                    )
+                  }
+                  selected={active}
+                  onSelect={renaming ? undefined : () => onChange(folder.id)}
+                  buttonProps={
+                    renaming
+                      ? undefined
+                      : {
+                          draggable: canManage,
+                          onDragStart: (event) => {
+                            if (!canManage) return;
+                            event.dataTransfer?.setData(FOLDER_DRAG_MIME, folder.id);
+                            if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+                            onFolderDragStart?.(folder.id);
+                          },
+                          onDragEnd: () => onFolderDragEnd?.(),
+                        }
+                  }
+                  rowClassName={cn(
+                    active && 'bg-panel-soft',
+                    dropKey === folder.id && 'ring-1 ring-line-strong',
                   )}
-                </div>
+                  rowProps={{
+                    ...dropProps(folder.id, folder.id),
+                    ...contextProps({ kind: 'folder', folder }, canManage),
+                  }}
+                />
               </li>
             );
           })}

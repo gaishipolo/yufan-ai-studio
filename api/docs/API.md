@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **211** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **212** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -321,7 +321,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 46 | 见下方 `4.8` |
+| 混剪 | 47 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1651,7 +1651,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（46 个）
+### 4.8 混剪（47 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1660,6 +1660,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/assets/bulk` | 批量整理素材 | 🔒 |
 | `POST` | `/api/v1/mixcut/assets/copy` | 复制素材为新的引用（按引用 id） | 🔒 |
 | `POST` | `/api/v1/mixcut/assets/move` | 移动素材到产品/文件夹（按引用 id） | 🔒 |
+| `GET` | `/api/v1/mixcut/assets/summary` | 素材特殊范围计数 | 🔒 |
 | `GET` | `/api/v1/mixcut/assets/{reference_id}` | 剪辑素材详情（按引用 id） | 🔒 |
 | `PATCH` | `/api/v1/mixcut/assets/{reference_id}` | 改类别或标签（按引用 id） | 🔒 |
 | `DELETE` | `/api/v1/mixcut/assets/{reference_id}` | 移出剪辑库（按引用 id） | 🔒 |
@@ -1700,7 +1701,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/tags` | 新增标签 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/tags/{tag_id}` | 改标签 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/tags/{tag_id}` | 删除标签 | 🔒 |
-| `GET` | `/api/v1/mixcut/taxonomy` | 类别与标签 | 🔒 |
+| `GET` | `/api/v1/mixcut/taxonomy` | 类别与标签（计数跟随当前范围） | 🔒 |
 
 #### `GET /api/v1/mixcut/assets`
 
@@ -1809,6 +1810,19 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|
 | `moved` | `number` | 是 |  |
 | `skipped` | `number` | 是 |  |
+
+#### `GET /api/v1/mixcut/assets/summary`
+
+**素材特殊范围计数**
+
+**响应** `ApiResponse<MixcutAssetSummaryOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `allReferences` | `number` | 否 |  |
+| `unassigned` | `number` | 否 |  |
+| `unfiled` | `number` | 否 |  |
+| `invalid` | `number` | 否 |  |
 
 #### `GET /api/v1/mixcut/assets/{reference_id}`
 
@@ -2712,7 +2726,15 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 #### `GET /api/v1/mixcut/taxonomy`
 
-**类别与标签**
+**类别与标签（计数跟随当前范围）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `productId` | query | `string | null` | 否 |  |
+| `folderId` | query | `string | null` | 否 |  |
+| `unassignedProduct` | query | `boolean` | 否 |  |
+| `unfiled` | query | `boolean` | 否 |  |
+| `invalid` | query | `boolean | null` | 否 |  |
 
 **响应** `ApiResponse<MixcutTaxonomyOut>`（前端取 `res.data`）
 
@@ -6655,6 +6677,17 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
+
+### `MixcutAssetSummaryOut`
+
+产品墙特殊卡的全站计数。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `allReferences` | `number` | 否 |  |
+| `unassigned` | `number` | 否 |  |
+| `unfiled` | `number` | 否 |  |
+| `invalid` | `number` | 否 |  |
 
 ### `MixcutAssetsAddedOut`
 

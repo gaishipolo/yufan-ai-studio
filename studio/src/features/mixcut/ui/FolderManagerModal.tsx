@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
+import { Folder } from 'lucide-react';
 import type { MixcutFolderOut } from '@/shared/api/schema';
 import { useFolderMutations } from '@/entities/mixcut/api/mixcut.queries';
 import { folderErrorMessage } from '@/features/mixcut/model/folderMessages';
 import { flattenFolders } from '@/features/mixcut/model/folderTree';
 import { toast } from '@/shared/lib/toast';
-import { Button, ConfirmDialog, Modal, Select } from '@/shared/ui';
+import { Button, ConfirmDialog, Modal, Select, TextInput } from '@/shared/ui';
+import { FolderRow } from './FolderRow';
+import { InlineNameInput } from './InlineNameInput';
 
 interface FolderManagerModalProps {
   open: boolean;
@@ -52,13 +55,13 @@ export function FolderManagerModal({
         </p>
 
         <div className="flex flex-wrap items-end gap-1.5">
-          <input
+          <TextInput
             value={draft}
             maxLength={80}
             aria-label="新目录名称"
             placeholder="新目录名称"
             onChange={(event) => setDraft(event.target.value)}
-            className="h-8 min-w-0 flex-1 rounded-md border border-line bg-panel px-2 text-xs outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70"
+            className="h-8 min-w-0 flex-1 px-2 text-xs"
           />
           <Select
             aria-label="上级目录"
@@ -92,85 +95,91 @@ export function FolderManagerModal({
         ) : (
           <ul className="flex flex-col divide-y divide-line">
             {rows.map(({ folder, depth }) => (
-              <li
-                key={folder.id}
-                className="flex flex-wrap items-center gap-2 py-1.5"
-                style={{ paddingLeft: depth * 14 }}
-              >
-                {editing?.id === folder.id ? (
-                  <>
-                    <input
-                      value={editing.name}
-                      maxLength={80}
-                      aria-label={`${folder.name} 名称`}
-                      onChange={(event) =>
-                        setEditing({ ...editing, name: event.target.value })
-                      }
-                      className="h-7 min-w-0 flex-1 rounded-md border border-line bg-panel px-2 text-xs outline-none"
-                    />
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      disabled={!editing.name.trim() || busy}
-                      onClick={() => {
-                        const name = editing.name.trim();
-                        mutations.update.mutate(
-                          { id: folder.id, body: { name } },
-                          {
-                            onError: fail,
-                            onSuccess: () => {
-                              setEditing(null);
-                              toast('目录已改名');
-                            },
-                          },
-                        );
-                      }}
-                    >
-                      保存
-                    </Button>
-                    <Button size="sm" onClick={() => setEditing(null)}>
-                      取消
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <span className="min-w-0 flex-1 truncate text-xs text-ink">
-                      {folder.name}
-                    </span>
-                    <span className="text-meta tabular-nums text-ink-mute">
-                      {folder.assetCount ?? 0} 条引用
-                    </span>
-                    <input
-                      type="number"
-                      aria-label={`${folder.name} 排序`}
-                      value={folder.sortOrder ?? 0}
-                      onChange={(event) =>
-                        mutations.update.mutate(
-                          {
-                            id: folder.id,
-                            body: { sortOrder: Number(event.target.value) || 0 },
-                          },
-                          { onError: fail },
-                        )
-                      }
-                      className="h-7 w-14 rounded-md border border-line bg-panel px-1 text-center text-meta"
-                    />
-                    <Button
-                      size="sm"
-                      onClick={() => setEditing({ id: folder.id, name: folder.name })}
-                    >
-                      改名
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() => setPendingDelete(folder)}
-                    >
-                      删除
-                    </Button>
-                  </>
-                )}
+              <li key={folder.id}>
+                <FolderRow
+                  depth={depth}
+                  icon={<Folder size={13} className="shrink-0 text-ink-mute" />}
+                  label={
+                    editing?.id === folder.id ? (
+                      <InlineNameInput
+                        label={`${folder.name} 名称`}
+                        value={editing.name}
+                        onChange={(name) => setEditing({ ...editing, name })}
+                      />
+                    ) : (
+                      folder.name
+                    )
+                  }
+                  inlineLabel={editing?.id === folder.id}
+                  meta={
+                    editing?.id === folder.id ? undefined : (
+                      <span className="text-meta tabular-nums text-ink-mute">
+                        {folder.assetCount ?? 0} 条引用
+                      </span>
+                    )
+                  }
+                  trailing={
+                    editing?.id === folder.id ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={!editing.name.trim() || busy}
+                          onClick={() => {
+                            const name = editing.name.trim();
+                            mutations.update.mutate(
+                              { id: folder.id, body: { name } },
+                              {
+                                onError: fail,
+                                onSuccess: () => {
+                                  setEditing(null);
+                                  toast('目录已改名');
+                                },
+                              },
+                            );
+                          }}
+                        >
+                          保存
+                        </Button>
+                        <Button size="sm" onClick={() => setEditing(null)}>
+                          取消
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <TextInput
+                          type="number"
+                          aria-label={`${folder.name} 排序`}
+                          value={folder.sortOrder ?? 0}
+                          onChange={(event) =>
+                            mutations.update.mutate(
+                              {
+                                id: folder.id,
+                                body: { sortOrder: Number(event.target.value) || 0 },
+                              },
+                              { onError: fail },
+                            )
+                          }
+                          className="h-7 w-14 px-1 text-center text-meta"
+                        />
+                        <Button
+                          size="sm"
+                          onClick={() => setEditing({ id: folder.id, name: folder.name })}
+                        >
+                          改名
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => setPendingDelete(folder)}
+                        >
+                          删除
+                        </Button>
+                      </>
+                    )
+                  }
+                />
               </li>
             ))}
           </ul>

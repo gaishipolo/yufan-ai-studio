@@ -2,7 +2,8 @@ import { useState } from 'react';
 import type { MixcutProductOut } from '@/shared/api/schema';
 import { useProductMutations } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, Chip, ConfirmDialog, Modal } from '@/shared/ui';
+import { Button, Chip, ConfirmDialog, Modal, TextInput } from '@/shared/ui';
+import { InlineNameInput } from './InlineNameInput';
 
 interface ProductManagerModalProps {
   open: boolean;
@@ -38,13 +39,13 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
         </p>
 
         <div className="flex gap-1.5">
-          <input
+          <TextInput
             value={draft}
             maxLength={80}
             aria-label="新产品名称"
             placeholder="新产品名称"
             onChange={(event) => setDraft(event.target.value)}
-            className="h-8 min-w-0 flex-1 rounded-md border border-line bg-panel px-2 text-xs outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70"
+            className="h-8 min-w-0 flex-1 px-2 text-xs"
           />
           <Button
             size="sm"
@@ -75,14 +76,10 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
               <li key={product.id} className="flex flex-wrap items-center gap-2 py-1.5">
                 {editing?.id === product.id ? (
                   <>
-                    <input
+                    <InlineNameInput
+                      label={`${product.name} 名称`}
                       value={editing.name}
-                      maxLength={80}
-                      aria-label={`${product.name} 名称`}
-                      onChange={(event) =>
-                        setEditing({ ...editing, name: event.target.value })
-                      }
-                      className="h-7 min-w-0 flex-1 rounded-md border border-line bg-panel px-2 text-xs outline-none"
+                      onChange={(name) => setEditing({ ...editing, name })}
                     />
                     <Button
                       size="sm"
@@ -117,7 +114,7 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
                     <span className="text-meta tabular-nums text-ink-mute">
                       {product.assetCount ?? 0} 引用 · {product.folderCount ?? 0} 目录
                     </span>
-                    <input
+                    <TextInput
                       type="number"
                       aria-label={`${product.name} 排序`}
                       value={product.sortOrder ?? 0}
@@ -130,7 +127,7 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
                           { onError: fail },
                         )
                       }
-                      className="h-7 w-14 rounded-md border border-line bg-panel px-1 text-center text-meta"
+                      className="h-7 w-14 px-1 text-center text-meta"
                     />
                     <Button
                       size="sm"

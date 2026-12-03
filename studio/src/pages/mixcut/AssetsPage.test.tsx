@@ -30,6 +30,9 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
       tags: [],
     },
   }),
+  useMixcutAssetSummary: () => ({
+    data: { allReferences: 4, unassigned: 1, unfiled: 2, invalid: 0 },
+  }),
   useMixcutProducts: productsMock,
   useMixcutFolders: foldersMock,
   useMixcutAssets: listMock,
@@ -141,7 +144,7 @@ describe('剪辑素材库 · 产品卡片墙', () => {
     const create = screen.getByRole('button', { name: '新建产品' });
     expect(create).toBeEnabled();
     // 产品墙不该顺手打一次引用列表：列表查询被显式关掉
-    expect(lastListCall().options).toEqual({ enabled: false });
+    expect(lastListCall().options).toEqual({ enabled: false, keepPreviousData: false });
     // 目录树同理：没进产品就不拉全量文件夹；入库弹窗没开也不拉
     expect(foldersMock.mock.calls.at(-1)?.[1]).toEqual({ enabled: false });
 
@@ -154,7 +157,7 @@ describe('剪辑素材库 · 产品卡片墙', () => {
     const user = userEvent.setup();
     renderPage();
 
-    const card = screen.getByRole('button', { name: /春装/ });
+    const card = screen.getByRole('button', { name: /春装.*3 条引用 · 2 个目录/ });
     expect(within(card).getByText('3 条引用 · 2 个目录')).toBeInTheDocument();
 
     await user.click(card);

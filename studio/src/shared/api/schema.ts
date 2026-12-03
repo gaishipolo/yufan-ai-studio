@@ -1138,6 +1138,14 @@ export interface MixcutAssetRemovedOut {
   removed: boolean;
 }
 
+/** 产品墙特殊卡的全站计数。 */
+export interface MixcutAssetSummaryOut {
+  allReferences?: number;
+  unassigned?: number;
+  unfiled?: number;
+  invalid?: number;
+}
+
 /** MixcutAssetsAddedOut */
 export interface MixcutAssetsAddedOut {
   added: number;
@@ -3187,6 +3195,8 @@ export interface EndpointData {
   "POST /api/v1/mixcut/assets/copy": MixcutAssetsCopiedOut;
   /** 移动素材到产品/文件夹（按引用 id） */
   "POST /api/v1/mixcut/assets/move": MixcutAssetsMovedOut;
+  /** 素材特殊范围计数 */
+  "GET /api/v1/mixcut/assets/summary": MixcutAssetSummaryOut;
   /** 移出剪辑库（按引用 id） */
   "DELETE /api/v1/mixcut/assets/{reference_id}": MixcutAssetRemovedOut;
   /** 剪辑素材详情（按引用 id） */
@@ -3267,7 +3277,7 @@ export interface EndpointData {
   "DELETE /api/v1/mixcut/tags/{tag_id}": MixcutRemovedOut;
   /** 改标签 */
   "PATCH /api/v1/mixcut/tags/{tag_id}": MixcutTagOut;
-  /** 类别与标签 */
+  /** 类别与标签（计数跟随当前范围） */
   "GET /api/v1/mixcut/taxonomy": MixcutTaxonomyOut;
   /** 运行时配置清单（密钥脱敏） */
   "GET /api/v1/model-driver/config": ConfigListOut;

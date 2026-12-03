@@ -5,6 +5,7 @@ import type {
   MixcutAssetOut,
   MixcutAssetPatchIn,
   MixcutAssetRemovedOut,
+  MixcutAssetSummaryOut,
   MixcutAssetsAddedOut,
   MixcutAssetsCopiedOut,
   MixcutAssetsIn,
@@ -59,6 +60,14 @@ export interface MixcutAssetListParams {
   pageSize?: number;
 }
 
+export interface MixcutTaxonomyParams {
+  productId?: string;
+  folderId?: string;
+  unassignedProduct?: boolean;
+  unfiled?: boolean;
+  invalid?: boolean;
+}
+
 export interface MixcutProductListParams {
   /**
    * 是否包含归档产品。不传 = 后端默认（包含），产品墙据此把归档产品也排进卡片墙；
@@ -75,7 +84,9 @@ export interface MixcutOrderListParams {
 }
 
 export const mixcutApi = {
-  taxonomy: () => api.get<MixcutTaxonomyOut>('/mixcut/taxonomy'),
+  taxonomy: (params: MixcutTaxonomyParams = {}) =>
+    api.get<MixcutTaxonomyOut>('/mixcut/taxonomy', { ...params }),
+  assetSummary: () => api.get<MixcutAssetSummaryOut>('/mixcut/assets/summary'),
   products: (params: MixcutProductListParams = {}) =>
     api.get<MixcutProductOut[]>('/mixcut/products', {
       includeArchived: params.includeArchived,

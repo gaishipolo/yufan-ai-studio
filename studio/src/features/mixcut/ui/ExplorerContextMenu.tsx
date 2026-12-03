@@ -101,7 +101,7 @@ export function ExplorerContextMenu({ position, items, onClose }: ExplorerContex
             item.onSelect();
           }}
           className={cn(
-            'flex items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
+            'flex items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors focus-ring',
             item.disabled
               ? 'cursor-not-allowed text-ink-mute/60'
               : item.danger

@@ -7,6 +7,7 @@ from datetime import datetime
 
 from sqlalchemy import delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from core.config import get_settings
 from core.context import CurrentUser
@@ -60,6 +61,7 @@ from modules.mixcut.schema import (
     MixcutAssetsAddedOut,
     MixcutAssetsCopiedOut,
     MixcutAssetsMovedOut,
+    MixcutAssetSummaryOut,
     MixcutBulkOut,
     MixcutCategoryOut,
     MixcutFolderCopyOut,
@@ -75,6 +77,37 @@ DEFAULT_CATEGORIES: tuple[tuple[str, str, int], ...] = (
     ("cat_mid", "中段", 2),
     ("cat_back", "后段", 3),
 )
+
+
+def _asset_scope_filters(
+    *,
+    product_id: str | None = None,
+    folder_id: str | None = None,
+    unassigned_product: bool = False,
+    unfiled: bool = False,
+    invalid: bool | None = None,
+) -> list[ColumnElement[bool]]:
+    """列表、类别计数、特殊卡计数共用的引用范围条件。"""
+    filters: list[ColumnElement[bool]] = []
+    if product_id:
+        filters.append(MixcutAsset.product_id == product_id)
+    if folder_id:
+        filters.append(MixcutAsset.folder_id == folder_id)
+    if unassigned_product:
+        filters.append(MixcutAsset.product_id == "")
+    if unfiled:
+        filters.append(MixcutAsset.folder_id == "")
+    if invalid is True:
+        filters.append(
+            or_(
+                MixcutAssetProjection.library_asset_id.is_(None),
+                MixcutAssetProjection.valid.is_(False),
+            )
+        )
+    elif invalid is False:
+        filters.append(MixcutAssetProjection.valid.is_(True))
+    return filters
+
 
 logger = get_logger(__name__)
 
@@ -188,10 +221,33 @@ class MixcutAssetService:
         self.lookup = get_library_lookup()
         self.settings = get_settings()
 
-    async def taxonomy(self) -> MixcutTaxonomyOut:
+    async def taxonomy(
+        self,
+        *,
+        product_id: str | None = None,
+        folder_id: str | None = None,
+        unassigned_product: bool = False,
+        unfiled: bool = False,
+        invalid: bool | None = None,
+    ) -> MixcutTaxonomyOut:
+        """类别与标签；计数跟当前范围走，和列表点进去看到的条数一致。"""
+        filters = _asset_scope_filters(
+            product_id=product_id,
+            folder_id=folder_id,
+            unassigned_product=unassigned_product,
+            unfiled=unfiled,
+            invalid=invalid,
+        )
         category_rows = (
             await self.session.execute(
-                select(MixcutAsset.category_id, func.count()).group_by(MixcutAsset.category_id)
+                select(MixcutAsset.category_id, func.count())
+                .select_from(MixcutAsset)
+                .outerjoin(
+                    MixcutAssetProjection,
+                    MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+                )
+                .where(*filters)
+                .group_by(MixcutAsset.category_id)
             )
         ).all()
         category_counts: dict[str, int] = {
@@ -199,7 +255,15 @@ class MixcutAssetService:
         }
         tag_rows = (
             await self.session.execute(
-                select(MixcutAssetTag.tag_id, func.count()).group_by(MixcutAssetTag.tag_id)
+                select(MixcutAssetTag.tag_id, func.count())
+                .select_from(MixcutAssetTag)
+                .join(MixcutAsset, MixcutAsset.id == MixcutAssetTag.mixcut_asset_id)
+                .outerjoin(
+                    MixcutAssetProjection,
+                    MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+                )
+                .where(*filters)
+                .group_by(MixcutAssetTag.tag_id)
             )
         ).all()
         tag_counts: dict[str, int] = {str(tag): int(count) for tag, count in tag_rows}
@@ -246,6 +310,33 @@ class MixcutAssetService:
             ],
         )
 
+    async def asset_summary(self) -> MixcutAssetSummaryOut:
+        """产品墙特殊卡的计数；有效引用与「失效」分开。"""
+        valid = MixcutAssetProjection.valid.is_(True)
+        invalid = or_(
+            MixcutAssetProjection.library_asset_id.is_(None),
+            MixcutAssetProjection.valid.is_(False),
+        )
+
+        async def count(*conditions: ColumnElement[bool]) -> int:
+            stmt = (
+                select(func.count())
+                .select_from(MixcutAsset)
+                .outerjoin(
+                    MixcutAssetProjection,
+                    MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+                )
+                .where(*conditions)
+            )
+            return int(await self.session.scalar(stmt) or 0)
+
+        return MixcutAssetSummaryOut(
+            all_references=await count(valid),
+            unassigned=await count(MixcutAsset.product_id == "", valid),
+            unfiled=await count(MixcutAsset.folder_id == "", valid),
+            invalid=await count(invalid),
+        )
+
     async def list_assets(
         self,
         *,
@@ -260,18 +351,22 @@ class MixcutAssetService:
         invalid: bool | None,
         params: PageParams,
     ) -> Page[MixcutAssetOut]:
-        stmt = select(MixcutAsset, MixcutAssetProjection).outerjoin(
-            MixcutAssetProjection,
-            MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+        stmt = (
+            select(MixcutAsset, MixcutAssetProjection)
+            .outerjoin(
+                MixcutAssetProjection,
+                MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+            )
+            .where(
+                *_asset_scope_filters(
+                    product_id=product_id,
+                    folder_id=folder_id,
+                    unassigned_product=unassigned_product,
+                    unfiled=unfiled,
+                    invalid=invalid,
+                )
+            )
         )
-        if product_id:
-            stmt = stmt.where(MixcutAsset.product_id == product_id)
-        if folder_id:
-            stmt = stmt.where(MixcutAsset.folder_id == folder_id)
-        if unassigned_product:
-            stmt = stmt.where(MixcutAsset.product_id == "")
-        if unfiled:
-            stmt = stmt.where(MixcutAsset.folder_id == "")
         if library_asset_id:
             stmt = stmt.where(MixcutAsset.library_asset_id == library_asset_id)
         if category_id:
@@ -284,15 +379,6 @@ class MixcutAssetService:
         needle = (keyword or "").strip().casefold()
         if needle:
             stmt = stmt.where(func.lower(MixcutAssetProjection.name).like(f"%{needle}%"))
-        if invalid is True:
-            stmt = stmt.where(
-                or_(
-                    MixcutAssetProjection.library_asset_id.is_(None),
-                    MixcutAssetProjection.valid.is_(False),
-                )
-            )
-        elif invalid is False:
-            stmt = stmt.where(MixcutAssetProjection.valid.is_(True))
 
         total = int(
             await self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0

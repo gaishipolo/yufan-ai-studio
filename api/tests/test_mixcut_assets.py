@@ -558,6 +558,122 @@ def test_mixcut_taxonomy_bulk_and_invalid(client: TestClient) -> None:
     )
 
 
+def test_mixcut_taxonomy_counts_follow_scope_and_invalid(client: TestClient) -> None:
+    """类别/标签计数必须跟产品、目录和失效范围走，和列表看到的条数一致。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    category_id = client.post(
+        f"{API}/mixcut/categories",
+        json={"name": f"范围类别-{suffix}", "sortOrder": 9},
+        headers=headers,
+    ).json()["data"]["id"]
+    tag_id = client.post(
+        f"{API}/mixcut/tags",
+        json={"name": f"范围标签-{suffix}", "sortOrder": 9},
+        headers=headers,
+    ).json()["data"]["id"]
+    product_id = _create_product(client, headers, f"范围产品-{suffix}")
+    folder_id = _create_folder(client, headers, product_id, "范围目录")
+    in_product = upload_image(client, API, headers, name=f"scope-a-{suffix}.png", color="red")
+    unassigned = upload_image(client, API, headers, name=f"scope-b-{suffix}.png", color="blue")
+    _add_reference(
+        client,
+        headers,
+        in_product["id"],
+        category_id=category_id,
+        tag_ids=[tag_id],
+        product_id=product_id,
+        folder_id=folder_id,
+    )
+    _add_reference(
+        client,
+        headers,
+        unassigned["id"],
+        category_id=category_id,
+        tag_ids=[tag_id],
+    )
+
+    def counts(**params: object) -> tuple[int, int]:
+        data = client.get(
+            f"{API}/mixcut/taxonomy",
+            params={"invalid": "false", **params},
+            headers=headers,
+        ).json()["data"]
+        category = next(item for item in data["categories"] if item["id"] == category_id)
+        tag = next(item for item in data["tags"] if item["id"] == tag_id)
+        return category["assetCount"], tag["assetCount"]
+
+    assert counts(productId=product_id) == (1, 1)
+    assert counts(productId=product_id, folderId=folder_id) == (1, 1)
+    assert counts(unassignedProduct="true") == (1, 1)
+    assert counts(productId=product_id, folderId="other") == (0, 0)
+
+    assert client.delete(
+        f"{API}/library/assets/{unassigned['id']}", headers=headers
+    ).status_code == 200
+    invalid = client.get(
+        f"{API}/mixcut/taxonomy",
+        params={"unassignedProduct": "true", "invalid": "true"},
+        headers=headers,
+    ).json()["data"]
+    assert next(item for item in invalid["categories"] if item["id"] == category_id)[
+        "assetCount"
+    ] == 1
+    assert next(item for item in invalid["tags"] if item["id"] == tag_id)["assetCount"] == 1
+    assert counts(unassignedProduct="true") == (0, 0)
+
+    for asset_id in (in_product["id"], unassigned["id"]):
+        for reference in _references(client, headers, libraryAssetId=asset_id):
+            client.delete(f"{API}/mixcut/assets/{reference['id']}", headers=headers)
+    client.delete(f"{API}/mixcut/folders/{folder_id}", headers=headers)
+    client.delete(f"{API}/mixcut/products/{product_id}", headers=headers)
+    client.delete(f"{API}/mixcut/tags/{tag_id}", headers=headers)
+    client.delete(f"{API}/mixcut/categories/{category_id}", headers=headers)
+
+
+def test_mixcut_asset_summary_reports_special_scopes(client: TestClient) -> None:
+    """产品墙特殊卡：全部引用 / 未归属 / 未归档 / 失效按同一口径计数。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    before = client.get(f"{API}/mixcut/assets/summary", headers=headers).json()["data"]
+    product_id = _create_product(client, headers, f"汇总产品-{suffix}")
+    folder_id = _create_folder(client, headers, product_id, "汇总目录")
+    filed = upload_image(client, API, headers, name=f"summary-a-{suffix}.png", color="green")
+    unassigned = upload_image(client, API, headers, name=f"summary-b-{suffix}.png", color="purple")
+    _add_reference(
+        client,
+        headers,
+        filed["id"],
+        product_id=product_id,
+        folder_id=folder_id,
+    )
+    _add_reference(client, headers, unassigned["id"])
+
+    after = client.get(f"{API}/mixcut/assets/summary", headers=headers).json()["data"]
+    assert after["allReferences"] == before["allReferences"] + 2
+    assert after["unassigned"] == before["unassigned"] + 1
+    assert after["unfiled"] == before["unfiled"] + 1
+
+    assert client.delete(
+        f"{API}/library/assets/{unassigned['id']}", headers=headers
+    ).status_code == 200
+    invalid = client.get(f"{API}/mixcut/assets/summary", headers=headers).json()["data"]
+    assert invalid["invalid"] == before["invalid"] + 1
+    assert invalid["allReferences"] == after["allReferences"] - 1
+    assert invalid["unassigned"] == after["unassigned"] - 1
+    assert invalid["unfiled"] == after["unfiled"] - 1
+
+    for asset_id in (filed["id"], unassigned["id"]):
+        for reference in _references(client, headers, libraryAssetId=asset_id):
+            client.delete(f"{API}/mixcut/assets/{reference['id']}", headers=headers)
+    client.delete(f"{API}/mixcut/folders/{folder_id}", headers=headers)
+    client.delete(f"{API}/mixcut/products/{product_id}", headers=headers)
+
+
 def test_mixcut_framework_crud_and_validation(client: TestClient) -> None:
     import uuid
 

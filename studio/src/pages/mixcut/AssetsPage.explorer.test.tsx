@@ -39,6 +39,9 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
       tags: [],
     },
   }),
+  useMixcutAssetSummary: () => ({
+    data: { allReferences: 4, unassigned: 1, unfiled: 2, invalid: 0 },
+  }),
   useMixcutProducts: productsMock,
   useMixcutFolders: foldersMock,
   useMixcutAssets: listMock,

@@ -1060,8 +1060,83 @@
         "tags": [
           "混剪"
         ],
-        "summary": "类别与标签",
+        "summary": "类别与标签（计数跟随当前范围）",
         "operationId": "taxonomy_api_v1_mixcut_taxonomy_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "folderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Folderid"
+            }
+          },
+          {
+            "name": "unassignedProduct",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unassignedproduct"
+            }
+          },
+          {
+            "name": "unfiled",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unfiled"
+            }
+          },
+          {
+            "name": "invalid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Invalid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1072,13 +1147,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/mixcut/products": {
@@ -1530,6 +1610,32 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/mixcut/assets/summary": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "素材特殊范围计数",
+        "operationId": "asset_summary_api_v1_mixcut_assets_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutAssetSummaryOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/mixcut/assets": {
@@ -12173,6 +12279,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutAssetRemovedOut]"
       },
+      "ApiResponse_MixcutAssetSummaryOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutAssetSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutAssetSummaryOut]"
+      },
       "ApiResponse_MixcutAssetsAddedOut_": {
         "properties": {
           "code": {
@@ -18537,6 +18670,33 @@
           "removed"
         ],
         "title": "MixcutAssetRemovedOut"
+      },
+      "MixcutAssetSummaryOut": {
+        "properties": {
+          "allReferences": {
+            "type": "integer",
+            "title": "Allreferences",
+            "default": 0
+          },
+          "unassigned": {
+            "type": "integer",
+            "title": "Unassigned",
+            "default": 0
+          },
+          "unfiled": {
+            "type": "integer",
+            "title": "Unfiled",
+            "default": 0
+          },
+          "invalid": {
+            "type": "integer",
+            "title": "Invalid",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "MixcutAssetSummaryOut",
+        "description": "产品墙特殊卡的全站计数。"
       },
       "MixcutAssetsAddedOut": {
         "properties": {

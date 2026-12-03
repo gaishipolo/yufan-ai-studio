@@ -39,6 +39,7 @@ from modules.mixcut.schema import (
     MixcutAssetsCopiedOut,
     MixcutAssetsIn,
     MixcutAssetsMovedOut,
+    MixcutAssetSummaryOut,
     MixcutBulkIn,
     MixcutBulkOut,
     MixcutCategoryOut,
@@ -333,12 +334,25 @@ async def delete_framework(
     return ApiResponse.ok(MixcutRemovedOut(removed=True))
 
 
-@router.get("/taxonomy", summary="类别与标签")
+@router.get("/taxonomy", summary="类别与标签（计数跟随当前范围）")
 async def taxonomy(
     service: MixcutAssetServiceDep,
     actor: MixcutAssetReadDep,
+    product_id: Annotated[str | None, Query(alias="productId")] = None,
+    folder_id: Annotated[str | None, Query(alias="folderId")] = None,
+    unassigned_product: Annotated[bool, Query(alias="unassignedProduct")] = False,
+    unfiled: Annotated[bool, Query()] = False,
+    invalid: Annotated[bool | None, Query()] = None,
 ) -> ApiResponse[MixcutTaxonomyOut]:
-    return ApiResponse.ok(await service.taxonomy())
+    return ApiResponse.ok(
+        await service.taxonomy(
+            product_id=product_id,
+            folder_id=folder_id,
+            unassigned_product=unassigned_product,
+            unfiled=unfiled,
+            invalid=invalid,
+        )
+    )
 
 
 @router.get("/products", summary="产品列表（只读，可选是否包含归档）")
@@ -470,6 +484,14 @@ async def copy_folder(
             name=payload.name,
         )
     )
+
+
+@router.get("/assets/summary", summary="素材特殊范围计数")
+async def asset_summary(
+    service: MixcutAssetServiceDep,
+    actor: MixcutAssetReadDep,
+) -> ApiResponse[MixcutAssetSummaryOut]:
+    return ApiResponse.ok(await service.asset_summary())
 
 
 @router.get("/assets", summary="剪辑素材列表")

@@ -27,11 +27,14 @@ import {
   type MixcutAssetListParams,
   type MixcutOrderListParams,
   type MixcutProductListParams,
+  type MixcutTaxonomyParams,
 } from './mixcut.api';
 
 export const mixcutKeys = {
   all: ['mixcut'] as const,
-  taxonomy: () => [...mixcutKeys.all, 'taxonomy'] as const,
+  taxonomy: (params: MixcutTaxonomyParams = {}) =>
+    [...mixcutKeys.all, 'taxonomy', params] as const,
+  assetSummary: () => [...mixcutKeys.all, 'asset-summary'] as const,
   products: (includeArchived?: boolean) =>
     [...mixcutKeys.all, 'products', includeArchived ?? 'default'] as const,
   folders: (productId?: string) => [...mixcutKeys.all, 'folders', productId ?? ''] as const,
@@ -46,11 +49,20 @@ export const mixcutKeys = {
     [...mixcutKeys.all, 'pool-preview', productId, segment] as const,
 };
 
-export function useMixcutTaxonomy() {
+export function useMixcutTaxonomy(params: MixcutTaxonomyParams = {}) {
   return useQuery({
-    queryKey: mixcutKeys.taxonomy(),
-    queryFn: mixcutApi.taxonomy,
+    queryKey: mixcutKeys.taxonomy(params),
+    queryFn: () => mixcutApi.taxonomy(params),
     staleTime: 30_000,
+  });
+}
+
+/** 产品墙特殊卡：全部引用 / 未归属 / 未归档 / 失效。 */
+export function useMixcutAssetSummary() {
+  return useQuery({
+    queryKey: mixcutKeys.assetSummary(),
+    queryFn: mixcutApi.assetSummary,
+    staleTime: 15_000,
   });
 }
 
@@ -75,12 +87,13 @@ export function useMixcutFolders(productId?: string, options: { enabled?: boolea
 
 export function useMixcutAssets(
   params: MixcutAssetListParams,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; keepPreviousData?: boolean } = {},
 ) {
   return useQuery({
     queryKey: mixcutKeys.assets(params),
     queryFn: () => mixcutApi.list(params),
-    placeholderData: (previous) => previous,
+    // 翻页时保留上一页避免闪空；切换产品/视图/筛选时不要拿旧范围的数据顶替。
+    placeholderData: options.keepPreviousData === false ? undefined : (previous) => previous,
     enabled: options.enabled ?? true,
   });
 }

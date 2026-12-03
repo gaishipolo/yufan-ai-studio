@@ -5,7 +5,8 @@ import {
   useTagMutations,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, ConfirmDialog, Modal } from '@/shared/ui';
+import { Button, ConfirmDialog, Modal, TextInput } from '@/shared/ui';
+import { InlineNameInput } from './InlineNameInput';
 
 interface TaxonomyManagerModalProps {
   open: boolean;
@@ -50,12 +51,13 @@ function TaxonomySection<
     <section className="flex min-w-0 flex-1 flex-col gap-2">
       <h3 className="text-xs font-semibold text-ink">{title}</h3>
       <div className="flex gap-1.5">
-        <input
+        <TextInput
           value={draft}
           maxLength={40}
+          aria-label={`新增${title}名称`}
           placeholder={`新增${title}`}
           onChange={(event) => setDraft(event.target.value)}
-          className="h-8 min-w-0 flex-1 rounded-md border border-line bg-panel px-2 text-xs outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70"
+          className="h-8 min-w-0 flex-1 px-2 text-xs"
         />
         <Button
           size="sm"
@@ -73,11 +75,11 @@ function TaxonomySection<
           <li key={item.id} className="flex items-center gap-2 py-1.5">
             {editing?.id === item.id ? (
               <>
-                <input
+                <InlineNameInput
+                  label={`${item.name} 名称`}
                   value={editing.name}
                   maxLength={40}
-                  onChange={(event) => setEditing({ ...editing, name: event.target.value })}
-                  className="h-7 min-w-0 flex-1 rounded-md border border-line bg-panel px-2 text-xs outline-none"
+                  onChange={(name) => setEditing({ ...editing, name })}
                 />
                 <Button
                   size="sm"
@@ -100,12 +102,12 @@ function TaxonomySection<
                 <span className="text-meta tabular-nums text-ink-mute">
                   {item.assetCount} 素材 · {item.frameworkCount ?? 0} 框架
                 </span>
-                <input
+                <TextInput
                   type="number"
                   aria-label={`${item.name} 排序`}
                   value={item.sortOrder}
                   onChange={(event) => onSort(item.id, Number(event.target.value) || 0)}
-                  className="h-7 w-14 rounded-md border border-line bg-panel px-1 text-center text-meta"
+                  className="h-7 w-14 px-1 text-center text-meta"
                 />
                 <Button size="sm" onClick={() => setEditing({ id: item.id, name: item.name })}>
                   改名

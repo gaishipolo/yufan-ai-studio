@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/shared/lib/cn';
+import { SectionLabel } from './SectionLabel';
 
 export interface MixcutSidebarItem {
   value: string;
@@ -15,6 +16,8 @@ interface MixcutSidebarProps {
   children?: ReactNode;
   footer?: ReactNode;
   className?: string;
+  /** 移动端横向排：产品快捷导航这类小列表用，桌面仍保持竖栏。 */
+  mobileHorizontal?: boolean;
 }
 
 export function MixcutSidebar({
@@ -25,6 +28,7 @@ export function MixcutSidebar({
   children,
   footer,
   className,
+  mobileHorizontal = false,
 }: MixcutSidebarProps) {
   return (
     <aside
@@ -33,10 +37,10 @@ export function MixcutSidebar({
         className,
       )}
     >
-      <p className="px-2 pt-1 text-micro font-semibold tracking-[.1em] text-ink-mute">
+      <SectionLabel className={cn('px-2 pt-1', mobileHorizontal && 'max-xl:hidden')}>
         {title}
-      </p>
-      <div className="flex flex-col">
+      </SectionLabel>
+      <div className={cn('flex flex-col', mobileHorizontal && 'max-xl:flex-row max-xl:flex-wrap')}>
         {items.map((item) => {
           const active = item.value === value;
           return (
@@ -46,7 +50,8 @@ export function MixcutSidebar({
               aria-pressed={active}
               onClick={() => onChange(item.value)}
               className={cn(
-                'flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+                'flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-ring',
+                mobileHorizontal && 'max-xl:shrink-0',
                 active
                   ? 'bg-panel-soft font-semibold text-ink'
                   : 'text-ink-soft hover:bg-panel-soft hover:text-ink',
@@ -54,7 +59,7 @@ export function MixcutSidebar({
             >
               <span className="min-w-0 truncate">{item.label}</span>
               {typeof item.count === 'number' && (
-                <span className="font-mono text-meta tabular-nums text-ink-mute">
+                <span className="min-w-4 text-right font-mono text-meta tabular-nums text-ink-mute">
                   {item.count}
                 </span>
               )}

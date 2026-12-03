@@ -31,6 +31,15 @@ class MixcutTaxonomyOut(CamelModel):
     tags: list[MixcutTagOut] = Field(default_factory=list)
 
 
+class MixcutAssetSummaryOut(CamelModel):
+    """产品墙特殊卡的全站计数。"""
+
+    all_references: int = 0
+    unassigned: int = 0
+    unfiled: int = 0
+    invalid: int = 0
+
+
 class MixcutProductOut(CamelModel):
     id: str
     name: str
