@@ -355,6 +355,53 @@ describe('AI 分类 · 审核建议', () => {
     });
   });
 
+  it('应用后的完成摘要与计数行同时给出已应用/成功（未应用）/失败/跳过，不再只剩成功 0、失败 0', async () => {
+    // 应用后的任务：两条建议状态从 succeeded 变 applied（hook 会把响应的 task 写回缓存）
+    const appliedTask: MixcutClassifyTaskOut = {
+      ...TASK,
+      suggestions: [
+        {
+          ...TASK.suggestions![0],
+          status: 'applied',
+          appliedCategoryId: 'cat_front',
+          appliedTagIds: ['tag_front'],
+        },
+        {
+          ...TASK.suggestions![1],
+          status: 'applied',
+          appliedCategoryId: 'cat_front',
+          appliedTagIds: ['tag_front_2'],
+        },
+        TASK.suggestions![2],
+        TASK.suggestions![3],
+        TASK.suggestions![4],
+      ],
+    };
+    taskMock.mockReturnValue({
+      data: appliedTask,
+      isError: false,
+      error: null,
+      isPending: false,
+    });
+    renderDialog();
+
+    const notice = screen.getByText('分类完成').closest('[role="status"]') as HTMLElement;
+    // 成功只算「还没应用」的：应用后成功归零，但同一句里给出已应用、失败与跳过
+    expect(
+      within(notice).getByText(
+        /已应用 3 条、成功（未应用） 0 条、失败 1 条、跳过 1 条/,
+      ),
+    ).toBeInTheDocument();
+    // 旧口径「成功 0 条、失败 0 条」不再单独出现（会让人误以为这一批什么都没做）
+    expect(within(notice).queryByText(/成功 0 条、失败 0 条/)).toBeNull();
+
+    // 进度计数行（隐藏视图仍在 DOM 里）同步补上已应用/跳过，避免 0/0 误读
+    expect(screen.getByText('已应用 3')).toBeInTheDocument();
+    expect(screen.getByText('成功（未应用） 0')).toBeInTheDocument();
+    expect(screen.getByText('失败 1')).toBeInTheDocument();
+    expect(screen.getByText('跳过 1')).toBeInTheDocument();
+  });
+
   it('类别切到别的类别时标签选项跟着换，原类别标签不能提交', async () => {
     applyMock.mockImplementation(
       (_vars: unknown, options: { onSuccess: (out: MixcutClassifyApplyOut) => void }) =>

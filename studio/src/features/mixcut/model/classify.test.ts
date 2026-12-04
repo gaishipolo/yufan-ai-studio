@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { MixcutClassifyTaskOut } from '@/shared/api/schema';
-import { classifyBlockedReason, classifyProgress, classifyReviewReady } from './classify';
+import {
+  classifyBlockedReason,
+  classifyCountEntries,
+  classifyProgress,
+  classifyReviewReady,
+} from './classify';
 
 const VIDEO = { categoryId: null, kind: 'video', valid: true, durationSec: 12 };
 
@@ -105,6 +110,28 @@ describe('AI 分类进度', () => {
       }),
     );
     expect(progress).toMatchObject({ applied: 1, done: 3, percent: 100, active: false });
+  });
+
+  it('摘要计数把已应用与未应用的成功分开，顺序固定为已应用/成功/失败/跳过', () => {
+    const entries = classifyCountEntries(
+      classifyProgress(
+        task({
+          status: 'completed',
+          suggestions: [
+            { id: 's1', assetId: 'a', status: 'succeeded' },
+            { id: 's2', assetId: 'b', status: 'applied' },
+            { id: 's3', assetId: 'c', status: 'failed' },
+            { id: 's4', assetId: 'd', status: 'skipped' },
+          ],
+        }),
+      ),
+    );
+    expect(entries.map((entry) => `${entry.label}:${entry.value}`)).toEqual([
+      '已应用:1',
+      '成功（未应用）:1',
+      '失败:1',
+      '跳过:1',
+    ]);
   });
 });
 

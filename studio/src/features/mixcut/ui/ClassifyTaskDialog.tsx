@@ -30,6 +30,7 @@ import {
   Select,
 } from '@/shared/ui';
 import {
+  classifyCountEntries,
   classifyProgress,
   classifyReviewReady,
 } from '../model/classify';
@@ -266,8 +267,10 @@ function ClassifyRun({
             )}
             {data.status === 'completed' && (
               <Notice tone="success" title="分类完成">
-                成功 {progress.succeeded} 条、失败 {progress.failed} 条。结果只是建议，
-                审核确认后才会写入素材。
+                {classifyCountEntries(progress)
+                  .map((entry) => `${entry.label} ${entry.value} 条`)
+                  .join('、')}
+                。未应用的建议需要审核确认后才会写入素材。
               </Notice>
             )}
             {data.status === 'failed' && (
@@ -310,9 +313,11 @@ function ClassifyRun({
                   <span className="font-semibold text-ink">
                     已完成 {progress.done} / {progress.total}
                   </span>
-                  <span>成功 {progress.succeeded}</span>
-                  <span>失败 {progress.failed}</span>
-                  {progress.skipped > 0 && <span>跳过 {progress.skipped}</span>}
+                  {classifyCountEntries(progress).map((entry) => (
+                    <span key={entry.key}>
+                      {entry.label} {entry.value}
+                    </span>
+                  ))}
                   {progress.currentPosition > 0 && (
                     <span className="text-ink-soft">
                       正在处理第 {progress.currentPosition} 条

@@ -71,6 +71,7 @@ export function classifyBlockedReason(
 
 export interface ClassifyProgress {
   total: number;
+  /** 只数**还没应用**的建议；应用后同一条会变成 `applied`。 */
   succeeded: number;
   failed: number;
   skipped: number;
@@ -122,4 +123,27 @@ export function classifyProgress(task: MixcutClassifyTaskOut | undefined): Class
         ? Math.min(runningRow.position + 1, total)
         : 0,
   };
+}
+
+/** 完成提示与进度计数行共用的一条计数；顺序固定，避免两处口径漂移。 */
+export interface ClassifyCountEntry {
+  key: 'applied' | 'succeeded' | 'failed' | 'skipped';
+  label: string;
+  value: number;
+}
+
+/**
+ * 展示用计数口径：已应用 → 成功（未应用）→ 失败 → 跳过。
+ *
+ * `succeeded` 只数还没应用的建议（状态仍是 `succeeded`）；应用后同一行变成
+ * `applied`，只报成功/失败会把应用过的批次显示成「成功 0、失败 0」。所以两处
+ * 摘要都要把已应用和跳过一起摆出来，成功后面标注「未应用」。
+ */
+export function classifyCountEntries(progress: ClassifyProgress): ClassifyCountEntry[] {
+  return [
+    { key: 'applied', label: '已应用', value: progress.applied },
+    { key: 'succeeded', label: '成功（未应用）', value: progress.succeeded },
+    { key: 'failed', label: '失败', value: progress.failed },
+    { key: 'skipped', label: '跳过', value: progress.skipped },
+  ];
 }
