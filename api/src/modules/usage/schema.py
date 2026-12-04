@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import Field
 
@@ -137,6 +138,87 @@ class UsageOverviewOut(CamelModel):
     sources: list[str] = Field(description="实际接上的数据来源标识")
 
 
+# --------------------------------------------------------------------------- #
+# 花费
+# --------------------------------------------------------------------------- #
+# 金额一律整数「分」；`amount_fen` 为 `None` 表示未知，**不是 0**。
+
+
+class UsageCostItemOut(CamelModel):
+    """一条记录的花费。
+
+    形状与任务中心的 `TaskCostOut` 一致（模块之间不互相 import，所以在这里
+    定义同形状的一份）。看板明细不做「免费队列」覆盖：生图作业没有
+    `billing_mode`，免费与否只有任务侧知道，明细照抄端口的状态。
+    """
+
+    amount_fen: int | None = Field(
+        default=None, description="净花费（整数分）；null = 未知，不是 0"
+    )
+    state: Literal["settled", "estimate", "unknown", "free"] = Field(
+        default="unknown",
+        description="settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列",
+    )
+    kind: Literal["money", "credits"] | None = Field(
+        default=None, description="计费单位：money 现金 / credits 积分；未知为 null"
+    )
+    converted: bool = Field(
+        default=False, description="金额是否由积分按比例换算得出（换算过就有误差）"
+    )
+    refunded_fen: int = Field(default=0, description="已退回的积分/金额（整数分），无退款为 0")
+    occurred_at: UtcDateTime | None = Field(
+        default=None, description="花费发生的时刻（UTC）；未知为 null"
+    )
+
+
+class UsageCostSummaryOut(CamelModel):
+    """区间花费汇总。
+
+    `coveredTasks` / `uncoveredTasks` 的口径见读模型：有净额事件且金额已知的
+    任务算「覆盖」，只有预估 / 金额未知算「未覆盖」，一条事件都没有的任务
+    两个数都不计（前端显示「—」）。所以两数之和可能小于区间任务数。
+    """
+
+    total_fen: int = Field(description="净花费合计（整数分）")
+    actual_fen: int = Field(description="其中实付（非折算）的金额（整数分）")
+    converted_fen: int = Field(description="其中由积分按比例折算的金额（整数分）")
+    covered_tasks: int = Field(description="金额已知的任务数")
+    uncovered_tasks: int = Field(description="只有预估 / 金额未知的任务数")
+
+
+class UsageCostTrendPointOut(CamelModel):
+    """花费趋势上的一个点（区间内没花钱的那天也会补一个 0）。"""
+
+    bucket: str = Field(description="时间桶键：day=YYYY-MM-DD，week=该周周一")
+    amount_fen: int = Field(description="净花费（整数分）")
+    actual_fen: int = Field(description="实付金额（整数分）")
+    converted_fen: int = Field(description="折算金额（整数分）")
+
+
+class UsageCostGroupOut(CamelModel):
+    """花费分解的一行（按用户 / 按模板）。"""
+
+    key: str = Field(description="维度内的稳定键：用户 ID / 模板 key")
+    label: str = Field(description="展示名")
+    amount_fen: int = Field(description="净花费（整数分）")
+    actual_fen: int = Field(description="实付金额（整数分）")
+    converted_fen: int = Field(description="折算金额（整数分）")
+    tasks: int = Field(description="这一组里的任务数")
+
+
+class UsageCostOut(CamelModel):
+    """用量花费：汇总 + 趋势 + 按人 + 按模板（一次请求拿齐）。"""
+
+    summary: UsageCostSummaryOut = Field(description="区间汇总")
+    trend: list[UsageCostTrendPointOut] = Field(description="时间趋势（区间内补零）")
+    by_user: list[UsageCostGroupOut] = Field(
+        description="按使用人分解；没有 `usage:read:all` 时只有本人"
+    )
+    by_template: list[UsageCostGroupOut] = Field(
+        description="按模板分解；直接生成的任务归到「未使用模板」"
+    )
+
+
 class UsageRecordOut(CamelModel):
     """一条用量明细。"""
 
@@ -152,10 +234,26 @@ class UsageRecordOut(CamelModel):
     owner_id: str = Field(description="使用人 ID")
     owner_name: str = Field(description="使用人可读名")
     detail_url: str = Field(description="详情页深链接")
+    # 与 `summary` 的其它字段同一个理由：出参里一定有这个键（值是 null 表示没有
+    # 模板），不给默认值 —— 让契约上「有没有这个字段」不再是一个可选项。
+    template_key: str | None = Field(
+        description="模板 key（提交时快照）；直接生成时为 null"
+    )
+    template_name: str | None = Field(
+        description="模板名（提交时快照）；直接生成时为 null"
+    )
+    cost: UsageCostItemOut = Field(
+        description="这一条的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示"
+    )
 
 
 __all__ = [
     "UsageBreakdownItemOut",
+    "UsageCostGroupOut",
+    "UsageCostItemOut",
+    "UsageCostOut",
+    "UsageCostSummaryOut",
+    "UsageCostTrendPointOut",
     "UsageDimension",
     "UsageGranularity",
     "UsageOverviewOut",

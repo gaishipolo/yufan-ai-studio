@@ -105,6 +105,16 @@ const record: UsageRecordOut = {
   ownerId: 'u_1',
   ownerName: '我',
   detailUrl: '/tasks?source=video&keyword=task1',
+  templateKey: null,
+  templateName: null,
+  cost: {
+    amountFen: null,
+    state: 'unknown',
+    kind: null,
+    converted: false,
+    refundedFen: 0,
+    occurredAt: null,
+  },
 };
 
 function App({

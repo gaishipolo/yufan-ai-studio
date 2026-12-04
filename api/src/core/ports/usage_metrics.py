@@ -149,6 +149,10 @@ class UsageRecord(CamelModel):
     owner_id: str = Field(default="", description="使用人 ID")
     owner_name: str = Field(default="", description="使用人可读名；拿不到时留空")
     detail_url: str = Field(default="", description="详情页深链接")
+    #: 从模板提交的记录带着模板身份（提交时快照）；直接生成为 `None`。
+    #: 看板明细用它显示「模板」列，与「模板 × 使用人」矩阵同一份快照。
+    template_key: str | None = Field(default=None, description="模板 key；直接生成时为 null")
+    template_name: str | None = Field(default=None, description="模板名快照；直接生成时为 null")
 
 
 class UsageRecordPage(CamelModel):

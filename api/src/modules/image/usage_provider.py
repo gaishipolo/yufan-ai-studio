@@ -190,6 +190,8 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
                     ImageJob.count,
                     ImageJob.created_at,
                     ImageJob.owner_id,
+                    ImageJob.template_key,
+                    ImageJob.template_name,
                 )
                 .where(*conditions)
                 .order_by(ImageJob.created_at.desc(), ImageJob.id.desc())
@@ -212,6 +214,8 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
             owner_id=owner_id,
             owner_name=names.get(str(owner_id), ""),
             detail_url=f"/image?job={record_id}",
+            template_key=template_key,
+            template_name=template_name,
         )
         for (
             record_id,
@@ -222,6 +226,8 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
             count,
             created_at,
             owner_id,
+            template_key,
+            template_name,
         ) in rows
     ]
     return UsageRecordPage(items=items, total=total)

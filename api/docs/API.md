@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **165** 个接口 / **13** 个模块
+> 版本 `0.2.0`｜共 **167** 个接口 / **13** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -276,8 +276,8 @@ Authorization: Bearer <accessToken>
 | 资产库 | 48 | 见下方 `4.9` |
 | LLM 配置 | 7 | 见下方 `4.10` |
 | 模型驱动 | 12 | 见下方 `4.11` |
-| 模板封装 | 29 | 见下方 `4.12` |
-| 用量看板 | 2 | 见下方 `4.13` |
+| 模板封装 | 30 | 见下方 `4.12` |
+| 用量看板 | 3 | 见下方 `4.13` |
 
 ### 4.1 身份（42 个）
 
@@ -3575,7 +3575,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.12 模板封装（29 个）
+### 4.12 模板封装（30 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3605,6 +3605,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `DELETE` | `/api/v1/template-specs/{key}` | 移进回收站（软删，可恢复） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/compile` | 填表结果 → 执行请求体（纯映射，不落库） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/disable` | 下架（历史版本保留） | 🔒 |
+| `GET` | `/api/v1/template-specs/{key}/estimated-cost` | 模板预估花费（近 30 天成功任务均值） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/publish` | 发布：把当前草稿冻结成新版本 | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/restore` | 从回收站恢复 | 🔒 |
 | `PATCH` | `/api/v1/template-specs/{key}/tags` | 给模板打标签（完整替换，不改草稿/不发版） | 🔒 |
@@ -4332,6 +4333,35 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
+#### `GET /api/v1/template-specs/{key}/estimated-cost`
+
+**模板预估花费（近 30 天成功任务均值）**
+
+模板库右侧栏的「大概要花多少」。
+
+**不校验 key 是否存在**：这是纯聚合值，一个从没被结算过的模板（或 key
+拼错）得到的都是「样本不足」，404 只会让前端多写一段无用的分支。
+端口未接上 / 读失败同样给空预估 —— 花费是次要信息，不能挡住选模板。
+
+声明在 `GET /{key}` 之前：虽然两段路径不会被单段的 `/{key}` 吃掉，但
+`key` 下的只读子资源都排在同一处（与 `/published`、`/trash`、`/limits`
+一个规矩），从上往下读路由表时不用逐个确认哪条会先命中。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `version` | query | `number | null` | 否 | 模板版本；不传 = 按整个模板 |
+
+**响应** `ApiResponse<TemplateCostEstimateOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `amountFen` | `number \| null` | 否 | 预估净额（整数分）；null = 样本不足，不是 0 |
+| `samples` | `number` | 否 | 参与均值的成功任务数 |
+| `scope` | `"version" \| "key" \| "insufficient"` | 否 | 口径：version 按指定版本 / key 回退到整个模板 / insufficient 样本不足 |
+| `convertedShare` | `number` | 否 | 样本里由积分按比例折算的占比，0-1（换算过就有误差） |
+| `windowDays` | `number` | 否 | 均值窗口（天） |
+
 #### `POST /api/v1/template-specs/{key}/publish`
 
 **发布：把当前草稿冻结成新版本**
@@ -4431,12 +4461,33 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.13 用量看板（2 个）
+### 4.13 用量看板（3 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
+| `GET` | `/api/v1/usage/cost` | 用量花费（趋势 / 用户 / 模板） | 🔒 |
 | `GET` | `/api/v1/usage/overview` | 用量总览（汇总 / 趋势 / 构成） | 🔒 |
 | `GET` | `/api/v1/usage/records` | 用量明细 | 🔒 |
+
+#### `GET /api/v1/usage/cost`
+
+**用量花费（趋势 / 用户 / 模板）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `start` | query | `string | null` | 否 | 区间起点（含，YYYY-MM-DD）。默认：结束日往前推 30 天 |
+| `end` | query | `string | null` | 否 | 区间终点（含，YYYY-MM-DD）。默认：今天 |
+| `granularity` | query | `UsageGranularity` | 否 | 时间桶粒度：day / week |
+| `scope` | query | `UsageScope` | 否 | 数据范围：mine（自己）/ all（全部成员，需要 usage:read:all） |
+
+**响应** `ApiResponse<UsageCostOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `summary` | `UsageCostSummaryOut` | 是 | 区间汇总 |
+| `trend` | `UsageCostTrendPointOut[]` | 是 | 时间趋势（区间内补零） |
+| `byUser` | `UsageCostGroupOut[]` | 是 | 按使用人分解；没有 `usage:read:all` 时只有本人 |
+| `byTemplate` | `UsageCostGroupOut[]` | 是 | 按模板分解；直接生成的任务归到「未使用模板」 |
 
 #### `GET /api/v1/usage/overview`
 
@@ -6436,6 +6487,23 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `description` | `string \| null` | 否 |  |
 | `category` | `string \| null` | 否 |  |
 
+### `TemplateCostEstimateOut`
+
+模板预估花费：近 30 天成功任务的结算净额均值。
+
+`scope` 说的是这个均值**按什么口径**算的：`version` 是按指定版本，
+`key` 是版本样本不足后回退到「同模板所有版本」，`insufficient` 是样本
+不够（`amountFen` 为 null，前端显示「样本不足」）。`amountFen` 是整数分，
+null 不是 0。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `amountFen` | `number \| null` | 否 | 预估净额（整数分）；null = 样本不足，不是 0 |
+| `samples` | `number` | 否 | 参与均值的成功任务数 |
+| `scope` | `"version" \| "key" \| "insufficient"` | 否 | 口径：version 按指定版本 / key 回退到整个模板 / insufficient 样本不足 |
+| `convertedShare` | `number` | 否 | 样本里由积分按比例折算的占比，0-1（换算过就有误差） |
+| `windowDays` | `number` | 否 | 均值窗口（天） |
+
 ### `TemplateSpecIn`
 
 一份规格（草稿的整份内容）。`key` 是幂等边界，发布后不可改名。
@@ -6596,6 +6664,74 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `durationSec` | `number` | 是 | 已产出视频总时长（秒） |
 | `share` | `number` | 是 | 占全部尝试次数的比例，0-1 |
 
+### `UsageCostGroupOut`
+
+花费分解的一行（按用户 / 按模板）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 | 维度内的稳定键：用户 ID / 模板 key |
+| `label` | `string` | 是 | 展示名 |
+| `amountFen` | `number` | 是 | 净花费（整数分） |
+| `actualFen` | `number` | 是 | 实付金额（整数分） |
+| `convertedFen` | `number` | 是 | 折算金额（整数分） |
+| `tasks` | `number` | 是 | 这一组里的任务数 |
+
+### `UsageCostItemOut`
+
+一条记录的花费。
+
+形状与任务中心的 `TaskCostOut` 一致（模块之间不互相 import，所以在这里
+定义同形状的一份）。看板明细不做「免费队列」覆盖：生图作业没有
+`billing_mode`，免费与否只有任务侧知道，明细照抄端口的状态。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `amountFen` | `number \| null` | 否 | 净花费（整数分）；null = 未知，不是 0 |
+| `state` | `"settled" \| "estimate" \| "unknown" \| "free"` | 否 | settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列 |
+| `kind` | `"money" \| "credits" \| null` | 否 | 计费单位：money 现金 / credits 积分；未知为 null |
+| `converted` | `boolean` | 否 | 金额是否由积分按比例换算得出（换算过就有误差） |
+| `refundedFen` | `number` | 否 | 已退回的积分/金额（整数分），无退款为 0 |
+| `occurredAt` | `string \| null` | 否 | 花费发生的时刻（UTC）；未知为 null |
+
+### `UsageCostOut`
+
+用量花费：汇总 + 趋势 + 按人 + 按模板（一次请求拿齐）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `summary` | `UsageCostSummaryOut` | 是 | 区间汇总 |
+| `trend` | `UsageCostTrendPointOut[]` | 是 | 时间趋势（区间内补零） |
+| `byUser` | `UsageCostGroupOut[]` | 是 | 按使用人分解；没有 `usage:read:all` 时只有本人 |
+| `byTemplate` | `UsageCostGroupOut[]` | 是 | 按模板分解；直接生成的任务归到「未使用模板」 |
+
+### `UsageCostSummaryOut`
+
+区间花费汇总。
+
+`coveredTasks` / `uncoveredTasks` 的口径见读模型：有净额事件且金额已知的
+任务算「覆盖」，只有预估 / 金额未知算「未覆盖」，一条事件都没有的任务
+两个数都不计（前端显示「—」）。所以两数之和可能小于区间任务数。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `totalFen` | `number` | 是 | 净花费合计（整数分） |
+| `actualFen` | `number` | 是 | 其中实付（非折算）的金额（整数分） |
+| `convertedFen` | `number` | 是 | 其中由积分按比例折算的金额（整数分） |
+| `coveredTasks` | `number` | 是 | 金额已知的任务数 |
+| `uncoveredTasks` | `number` | 是 | 只有预估 / 金额未知的任务数 |
+
+### `UsageCostTrendPointOut`
+
+花费趋势上的一个点（区间内没花钱的那天也会补一个 0）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `bucket` | `string` | 是 | 时间桶键：day=YYYY-MM-DD，week=该周周一 |
+| `amountFen` | `number` | 是 | 净花费（整数分） |
+| `actualFen` | `number` | 是 | 实付金额（整数分） |
+| `convertedFen` | `number` | 是 | 折算金额（整数分） |
+
 ### `UsageDimension`（枚举）
 
 取值：`model`、`kind`、`owner`、`status`、`template`
@@ -6634,6 +6770,9 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `ownerId` | `string` | 是 | 使用人 ID |
 | `ownerName` | `string` | 是 | 使用人可读名 |
 | `detailUrl` | `string` | 是 | 详情页深链接 |
+| `templateKey` | `string \| null` | 是 | 模板 key（提交时快照）；直接生成时为 null |
+| `templateName` | `string \| null` | 是 | 模板名（提交时快照）；直接生成时为 null |
+| `cost` | `UsageCostItemOut` | 是 | 这一条的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示 |
 
 ### `UsageScope`（枚举）
 

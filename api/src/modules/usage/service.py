@@ -10,6 +10,12 @@
 2. **趋势补零**。来源方只报「有数据的桶」，空的那天由这里补一个 0 ——
    否则折线会跳过没做生成的那天，看起来像「那天没生成过」而不是「那天是 0」。
 3. **越权降级而不是 403**。详见 `_resolve_scope` 的注释。
+
+## 花费是次要数据源
+
+花费来自 `core.ports.billing`，未接上或读失败时一律按**未知**处理（`amountFen`
+为 null、状态 `unknown`），看板本身照常出数 —— 计费表缺失 / 迁移没跑 /
+数据库抖动都不该让统计页 500。
 """
 
 from __future__ import annotations
@@ -19,6 +25,8 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from core.context import CurrentUser
 from core.exceptions import BadRequest
+from core.logging import get_logger
+from core.ports.billing import CostBucket, CostGroup, CostQuery, TaskCost, billing
 from core.ports.usage_metrics import (
     UsageBreakdownItem,
     UsageQuery,
@@ -30,6 +38,11 @@ from core.response import Page, PageParams
 from modules.usage.permissions import READ_ALL
 from modules.usage.schema import (
     UsageBreakdownItemOut,
+    UsageCostGroupOut,
+    UsageCostItemOut,
+    UsageCostOut,
+    UsageCostSummaryOut,
+    UsageCostTrendPointOut,
     UsageGranularity,
     UsageOverviewOut,
     UsageRecordOut,
@@ -39,6 +52,8 @@ from modules.usage.schema import (
     UsageTemplateUserOut,
     UsageTrendPointOut,
 )
+
+logger = get_logger(__name__)
 
 #: 默认区间（天）。看板默认看最近一个月 —— 再短看不出趋势，再长没人等。
 DEFAULT_RANGE_DAYS = 30
@@ -319,6 +334,53 @@ class UsageService:
         )
 
     # ------------------------------------------------------------------ #
+    # 花费
+    # ------------------------------------------------------------------ #
+    async def cost(
+        self,
+        *,
+        start: date | None = None,
+        end: date | None = None,
+        granularity: UsageGranularity = UsageGranularity.DAY,
+        scope: UsageScope = UsageScope.MINE,
+    ) -> UsageCostOut:
+        """区间花费：汇总 + 趋势 + 按人 + 按模板。
+
+        与 `overview` 同一个区间 / 范围口径（含越权降级），但数据来自计费端口
+        而不是业务表。端口未接上或读失败时返回中性值：看板照常能看用量，
+        只是花费那一块显示「暂无数据」。
+        """
+        start_at, end_at, _clamped = self._resolve_range(start, end)
+        effective_scope = self._resolve_scope(scope)
+        port = billing()
+        if port is None:
+            return _neutral_cost()
+        try:
+            aggregate = await port.usage_cost(
+                CostQuery(
+                    start_at=start_at,
+                    end_at=end_at,
+                    granularity="week" if granularity == UsageGranularity.WEEK else "day",
+                    owner_id=self._actor.id if effective_scope == UsageScope.MINE else None,
+                )
+            )
+        except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让看板跟着挂
+            logger.warning("读取用量花费失败，按未知处理", exc_info=True)
+            return _neutral_cost()
+        return UsageCostOut(
+            summary=UsageCostSummaryOut(
+                total_fen=aggregate.total_fen,
+                actual_fen=aggregate.actual_fen,
+                converted_fen=aggregate.converted_fen,
+                covered_tasks=aggregate.covered_tasks,
+                uncovered_tasks=aggregate.uncovered_tasks,
+            ),
+            trend=_merge_cost_trend(aggregate.trend, start_at, end_at, granularity),
+            by_user=[_cost_group(item) for item in aggregate.by_user],
+            by_template=[_cost_group(item) for item in aggregate.by_template],
+        )
+
+    # ------------------------------------------------------------------ #
     # 明细
     # ------------------------------------------------------------------ #
     async def records(
@@ -358,6 +420,7 @@ class UsageService:
         # （视频按时间排完，生图排在后面 —— 但全局顺序应该是按时间的）。
         collected.sort(key=lambda record: (as_utc(record.created_at), record.id), reverse=True)
         window = collected[page_params.offset : page_params.offset + page_params.limit]
+        costs = await _load_costs(window)
         items = [
             UsageRecordOut(
                 id=record.id,
@@ -372,6 +435,9 @@ class UsageService:
                 owner_id=record.owner_id,
                 owner_name=record.owner_name,
                 detail_url=record.detail_url,
+                template_key=record.template_key,
+                template_name=record.template_name,
+                cost=_cost_item(costs.get(record.source, {}).get(record.id)),
             )
             for record in window
         ]
@@ -393,6 +459,127 @@ def _zero_point(bucket: str) -> UsageTrendPointOut:
         quantity=0,
         duration_sec=0,
     )
+
+
+def _zero_cost_point(bucket: str) -> UsageCostTrendPointOut:
+    """一个没花钱的桶（口径同 `_zero_point`：显式给全 0）。"""
+    return UsageCostTrendPointOut(
+        bucket=bucket,
+        amount_fen=0,
+        actual_fen=0,
+        converted_fen=0,
+    )
+
+
+def _merge_cost_trend(
+    trend: tuple[CostBucket, ...],
+    start_at: datetime,
+    end_at: datetime,
+    granularity: UsageGranularity,
+) -> list[UsageCostTrendPointOut]:
+    """花费趋势补零。
+
+    计费读模型只报「有事件的桶」；空的那天由这里补 0 —— 与用量趋势同一个
+    理由：折线跳过一天会被读成「那天没花钱」，而不是「那天花了 0」。
+    读模型给出的桶**原样保留**（它的归日按 `Asia/Shanghai`，区间边界上可能
+    多出一个桶），缺的键再补 —— 宁可多一列，也不能把一笔钱从图上漏掉。
+    """
+    merged = {
+        item.bucket: UsageCostTrendPointOut(
+            bucket=item.bucket,
+            amount_fen=item.amount_fen,
+            actual_fen=item.actual_fen,
+            converted_fen=item.converted_fen,
+        )
+        for item in trend
+    }
+    for bucket in _bucket_keys(start_at, end_at, granularity):
+        merged.setdefault(bucket, _zero_cost_point(bucket))
+    return [merged[key] for key in sorted(merged)]
+
+
+def _cost_group(item: CostGroup) -> UsageCostGroupOut:
+    """端口的一组（按人 / 按模板）→ 出参。两处共用一份映射，口径不会漂。"""
+    return UsageCostGroupOut(
+        key=item.key,
+        label=item.label,
+        amount_fen=item.amount_fen,
+        actual_fen=item.actual_fen,
+        converted_fen=item.converted_fen,
+        tasks=item.tasks,
+    )
+
+
+def _neutral_cost() -> UsageCostOut:
+    """没有计费数据时的中性值：全零汇总、空趋势与空分解。
+
+    `amount_fen` 为 null 说的是「不知道这一条花了多少」；这里已经是聚合，
+    没有可 null 的单条金额 —— 全 0 表示「读不出任何花费」，前端据空列表
+    显示「暂无数据」。
+    """
+    return UsageCostOut(
+        summary=UsageCostSummaryOut(
+            total_fen=0,
+            actual_fen=0,
+            converted_fen=0,
+            covered_tasks=0,
+            uncovered_tasks=0,
+        ),
+        trend=[],
+        by_user=[],
+        by_template=[],
+    )
+
+
+def _cost_item(cost: TaskCost | None) -> UsageCostItemOut:
+    """端口结果 → 明细里的花费。没有记录就是 `unknown`，不是 0。
+
+    明细不做「免费队列」覆盖：生图作业没有 `billing_mode`，免费与否只有任务
+    那一侧知道；这里照抄端口的状态。
+    """
+    if cost is None:
+        return UsageCostItemOut()
+    return UsageCostItemOut(
+        amount_fen=cost.amount_fen,
+        state=cost.state,
+        kind=cost.kind,
+        converted=cost.converted,
+        refunded_fen=cost.refunded_fen,
+        occurred_at=cost.occurred_at,
+    )
+
+
+async def _load_costs(records: list[UsageRecord]) -> dict[str, dict[str, TaskCost]]:
+    """按来源批量取一页记录的花费：`{source: {task_id: cost}}`。
+
+    计费是**次要数据源**：端口没接上、或读失败时返回空表，调用方按「没有计费
+    数据」处理 —— 事件表缺列 / 迁移没跑 / 数据库抖动都不该让明细页 500。
+
+    一次来源一次查询（不是逐条）：一页最多几十条，逐条查会把延迟按条数相加。
+    `asyncio.CancelledError` 继承自 `BaseException`，下面的 `except Exception`
+    捕不到它，取消语义不受影响。
+    """
+    port = billing()
+    if port is None or not records:
+        return {}
+    by_source: dict[str, list[str]] = {}
+    for record in records:
+        by_source.setdefault(record.source, []).append(record.id)
+    costs: dict[str, dict[str, TaskCost]] = {}
+    for source in sorted(by_source):
+        try:
+            costs[source] = await port.task_costs(
+                source=source, task_ids=by_source[source]
+            )
+        except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让明细页跟着挂
+            logger.warning(
+                "读取用量明细花费失败，按未知处理 source=%s count=%d",
+                source,
+                len(by_source[source]),
+                exc_info=True,
+            )
+            costs[source] = {}
+    return costs
 
 
 def _bucket_keys(

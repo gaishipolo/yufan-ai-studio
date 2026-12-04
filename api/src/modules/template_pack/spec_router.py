@@ -20,6 +20,8 @@ from fastapi import APIRouter, Depends, Query, status
 from api.deps import SessionDep, rate_limit, require
 from core.config import settings
 from core.context import CurrentUser
+from core.logging import get_logger
+from core.ports.billing import billing
 from core.response import ApiResponse
 from modules.template_pack.dependencies import (
     TemplatePackCreateDep,
@@ -48,6 +50,7 @@ from modules.template_pack.spec_schema import (
     TagIn,
     TagOut,
     TagParentIn,
+    TemplateCostEstimateOut,
     TemplateSpecIn,
     TemplateSpecListOut,
     TemplateSpecOut,
@@ -67,6 +70,8 @@ from modules.template_pack.spec_service import (
 from modules.template_pack.tags import TagService
 
 router = APIRouter(prefix="/template-specs", tags=["模板规格"])
+
+logger = get_logger(__name__)
 
 _WRITE_LIMIT = Depends(
     rate_limit("template_pack.create", limit=settings.rate_limit_default_per_min)
@@ -275,6 +280,43 @@ async def get_spec_limits(actor: TemplatePackReadDep) -> ApiResponse[SpecLimitsO
     必须声明在 `/{key}` 之前，否则 `limits` 会被当成一个规格 key。
     """
     return ApiResponse.ok(SpecLimitsOut())
+
+
+@router.get("/{key}/estimated-cost", summary="模板预估花费（近 30 天成功任务均值）")
+async def get_estimated_cost(
+    key: str,
+    actor: TemplatePackReadDep,
+    version: Annotated[int | None, Query(ge=1, description="模板版本；不传 = 按整个模板")] = None,
+) -> ApiResponse[TemplateCostEstimateOut]:
+    """模板库右侧栏的「大概要花多少」。
+
+    **不校验 key 是否存在**：这是纯聚合值，一个从没被结算过的模板（或 key
+    拼错）得到的都是「样本不足」，404 只会让前端多写一段无用的分支。
+    端口未接上 / 读失败同样给空预估 —— 花费是次要信息，不能挡住选模板。
+
+    声明在 `GET /{key}` 之前：虽然两段路径不会被单段的 `/{key}` 吃掉，但
+    `key` 下的只读子资源都排在同一处（与 `/published`、`/trash`、`/limits`
+    一个规矩），从上往下读路由表时不用逐个确认哪条会先命中。
+    """
+    empty = TemplateCostEstimateOut()
+    port = billing()
+    if port is None:
+        return ApiResponse.ok(empty)
+    try:
+        estimate = await port.template_estimate(
+            key=key, version=str(version) if version is not None else None
+        )
+    except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让模板库跟着挂
+        logger.warning("读取模板预估失败，按样本不足处理 key=%s", key, exc_info=True)
+        return ApiResponse.ok(empty)
+    return ApiResponse.ok(
+        TemplateCostEstimateOut(
+            amount_fen=estimate.amount_fen,
+            samples=estimate.samples,
+            scope=estimate.scope,
+            converted_share=estimate.converted_share,
+        )
+    )
 
 
 @router.get("/{key}", summary="规格详情（含草稿与最近发布）")
