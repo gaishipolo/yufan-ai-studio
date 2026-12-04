@@ -8,15 +8,15 @@
 3. **越权降级**：没有 `usage:read:all` 却传 `scope=all`，端口只收到本人。
 4. **端口缺失 / 读失败**：中性值（全零汇总 + 补零趋势），不 500。
 5. **明细带花费与模板**：批量一次取数、逐条映射；读失败按未知。
-6. **同一套日历**：事件按上海归日，补零轴也按上海 —— 跨上海零点的 UTC 夜晚
-   时间必须落在次日桶里，轴上不能多出区间外的列。
+6. **同一套日历**：事件按上海归日，取数窗口与补零轴也都按上海日切 ——
+   两端各偏 8 小时的窗口会漏掉首日 00:00–08:00 的钱、多算末日之后那半天。
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -39,23 +39,32 @@ from infra.billing import store
 TODAY = datetime.now(UTC).date()
 
 
-def _shanghai_days(start: date, end: date) -> list[str]:
-    """UTC 日期区间在 `Asia/Shanghai` 日历上覆盖到的全部日期。
+def _sh_midnight_utc(day: date) -> datetime:
+    """上海日历某天 00:00 对应的 UTC 时刻。
 
-    区间右端是 `end` 当天 23:59:59 UTC，换算到上海已经是次日 07:59，所以
-    「最后一天」是 `end + 1`。这不是多出来的一列，而是区间尾巴所在的上海日。
+    自己按固定 +08:00 算，而不是调被测实现 —— 期望值必须有独立的来源，否则
+    断言只是把实现重算了一遍。中国自 1991 年起没有夏令时，固定偏移与
+    `ZoneInfo` 对这里所有日期都等价。
     """
-    first, last = start, end + timedelta(days=1)
-    span = (last - first).days + 1
-    return [(first + timedelta(days=offset)).isoformat() for offset in range(span)]
+    shanghai = timezone(timedelta(hours=8), "Asia/Shanghai")
+    return datetime.combine(day, time.min, tzinfo=shanghai).astimezone(UTC)
+
+
+def _shanghai_days(start: date, end: date) -> list[str]:
+    """请求 `start..end` 时花费趋势应有的上海日历轴（含两端）。
+
+    取数窗口是 `[start 00:00 上海, end+1 00:00 上海)`，所以轴上恰好是
+    `start` 到 `end` 的每一天 —— 不多出请求区间之外的一列。
+    """
+    span = (end - start).days + 1
+    return [(start + timedelta(days=offset)).isoformat() for offset in range(span)]
 
 
 def _shanghai_mondays(start: date, end: date) -> list[str]:
-    """周粒度的轴：从 `start` 所在周的周一到 `end + 1` 之前的每个周一。"""
+    """周粒度的轴：从 `start` 所在周的周一到 `end` 为止（含 `end` 所在周）。"""
     cursor = start - timedelta(days=start.weekday())
-    last = end + timedelta(days=1)
     keys: list[str] = []
-    while cursor <= last:
+    while cursor <= end:
         keys.append(cursor.isoformat())
         cursor += timedelta(days=7)
     return keys
@@ -238,7 +247,9 @@ def test_usage_cost_maps_aggregate(client: TestClient, port: Any) -> None:
 
     query = port.queries[-1]
     assert query.granularity == "day"
-    assert query.start_at == datetime.combine(start, datetime.min.time(), tzinfo=UTC)
+    # 窗口按上海日历日切：start 00:00 上海 → end 的次日 00:00 上海（半开）
+    assert query.start_at == _sh_midnight_utc(start)
+    assert query.end_at == _sh_midnight_utc(TODAY + timedelta(days=1))
     # 默认 scope=mine：只查本人
     assert query.owner_id == user["id"]
 
@@ -374,7 +385,7 @@ def test_usage_cost_ignores_buckets_outside_the_axis(client: TestClient) -> None
         )
     finally:
         reset_billing()
-    assert [point["bucket"] for point in body["trend"]] == ["2026-12-03", "2026-12-04"]
+    assert [point["bucket"] for point in body["trend"]] == ["2026-12-03"]
     assert body["summary"]["totalFen"] == 1200
     assert all(point["amountFen"] == 0 for point in body["trend"])
 
@@ -382,10 +393,10 @@ def test_usage_cost_ignores_buckets_outside_the_axis(client: TestClient) -> None
 def test_usage_cost_buckets_events_on_the_shanghai_calendar(
     client: TestClient,
 ) -> None:
-    """UTC 2026-12-03 20:30 已是上海 12-04：钱落在上海那天，补零轴也包含它。
+    """UTC 2026-12-03 20:30 已是上海 12-04：请求上海 12-04 必须把它算进来。
 
     走真实端口（conftest 在 import 期注册了 `infra.billing.read`），而不是
-    让假端口自报一个桶 —— 这样「事件归日」与「补零轴」两件事才真的对上。
+    让假端口自报一个桶 —— 这样「事件归日」与「取数窗口 / 补零轴」才真的对上。
     """
     user, headers = make_user(client, admin_headers(client), ["usage:read"])
     task_id = "cost-midnight-axis"
@@ -410,15 +421,65 @@ def test_usage_cost_buckets_events_on_the_shanghai_calendar(
             client.get(
                 "/api/v1/usage/cost",
                 headers=headers,
-                params={"start": "2026-12-03", "end": "2026-12-03"},
+                params={"start": "2026-12-04", "end": "2026-12-04"},
             ).json()["data"]
         )
     finally:
         _delete_events([task_id])
     trend = {point["bucket"]: point for point in body["trend"]}
-    assert list(trend) == ["2026-12-03", "2026-12-04"]
-    assert trend["2026-12-03"]["amountFen"] == 0
+    assert list(trend) == ["2026-12-04"]
     assert trend["2026-12-04"]["amountFen"] == 1234
+
+
+def test_usage_cost_window_is_the_requested_shanghai_days(client: TestClient) -> None:
+    """请求「上海日历 12-10 这一天」：窗口是 [12-10 00:00, 12-11 00:00) 上海时间。
+
+    三笔钱卡在两个边界的里外：
+
+    - 12-09 16:30Z = 上海 12-10 00:30 → 在内（旧的 UTC 窗口会把它排除）；
+    - 12-09 23:30Z = 上海 12-10 07:30 → 在内；
+    - 12-10 16:30Z = 上海 12-11 00:30 → 在外（旧的 UTC 窗口会把它算成 12-10）。
+    """
+    user, headers = make_user(client, admin_headers(client), ["usage:read"])
+    cases = [
+        ("cost-shanghai-open", datetime(2026, 12, 9, 16, 30, tzinfo=UTC), "1.00"),
+        ("cost-shanghai-utc-night", datetime(2026, 12, 9, 23, 30, tzinfo=UTC), "2.00"),
+        ("cost-shanghai-next-day", datetime(2026, 12, 10, 16, 30, tzinfo=UTC), "4.00"),
+    ]
+    for task_id, moment, amount in cases:
+        asyncio.run(
+            store.append_event(
+                source="video",
+                task_id=task_id,
+                owner_id=user["id"],
+                provider="libtv",
+                model=None,
+                template_key=None,
+                template_version=None,
+                template_name=None,
+                billing_mode=None,
+                task_state="succeeded",
+                sample=BillingSample(
+                    "money", Decimal(amount), "cny_yuan", "settled", f"e-{task_id}"
+                ),
+                occurred_at=moment,
+            )
+        )
+    try:
+        body = (
+            client.get(
+                "/api/v1/usage/cost",
+                headers=headers,
+                params={"start": "2026-12-10", "end": "2026-12-10"},
+            ).json()["data"]
+        )
+    finally:
+        _delete_events([task_id for task_id, _moment, _amount in cases])
+    # 1.00 + 2.00 元 = 300 分；上海 12-11 00:30 的那 400 分不在区间内。
+    assert body["summary"]["totalFen"] == 300
+    assert body["summary"]["coveredTasks"] == 2
+    assert [point["bucket"] for point in body["trend"]] == ["2026-12-10"]
+    assert body["trend"][0]["amountFen"] == 300
 
 
 # --------------------------------------------------------------------------- #

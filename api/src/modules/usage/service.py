@@ -35,7 +35,7 @@ from core.ports.usage_metrics import (
     usage_metrics_providers,
 )
 from core.response import Page, PageParams
-from infra.billing.read import bucket_keys
+from infra.billing.read import bucket_keys, shanghai_day_window
 from modules.usage.permissions import READ_ALL
 from modules.usage.schema import (
     UsageBreakdownItemOut,
@@ -89,13 +89,10 @@ class UsageService:
             return UsageScope.MINE
         return scope
 
-    def _resolve_range(
+    def _resolve_days(
         self, start: date | None, end: date | None
-    ) -> tuple[datetime, datetime, bool]:
-        """把「日期」口径的区间收敛成 UTC 的闭区间。
-
-        `end` 是**含**的：传 `2026-11-22` 表示含 11-22 当天。
-        """
+    ) -> tuple[date, date, bool]:
+        """把「日期」口径的入参收敛成一对有序、未超长的日期（`end` 含）。"""
         today = datetime.now(UTC).date()
         resolved_end = end or today
         resolved_start = start or (resolved_end - timedelta(days=DEFAULT_RANGE_DAYS - 1))
@@ -106,11 +103,36 @@ class UsageService:
         clamped = resolved_start < earliest
         if clamped:
             resolved_start = earliest
+        return resolved_start, resolved_end, clamped
+
+    def _resolve_range(
+        self, start: date | None, end: date | None
+    ) -> tuple[datetime, datetime, bool]:
+        """把「日期」口径的区间收敛成 UTC 的闭区间。
+
+        `end` 是**含**的：传 `2026-11-22` 表示含 11-22 当天。用量来源按 UTC 归日
+        （`created_at` 本身就是 UTC），所以这里保持 UTC 日边界。
+        """
+        resolved_start, resolved_end, clamped = self._resolve_days(start, end)
         return (
             datetime.combine(resolved_start, time.min, tzinfo=UTC),
             datetime.combine(resolved_end, time.max, tzinfo=UTC),
             clamped,
         )
+
+    def _resolve_cost_range(
+        self, start: date | None, end: date | None
+    ) -> tuple[datetime, datetime]:
+        """花费的取数窗口：同一对日期，但按 **上海日历日** 切（半开区间）。
+
+        花费按实际扣费时间的上海日归日（`infra.billing.read._bucket`），取数窗口
+        必须用同一张日历。沿用 UTC 日边界会让两端各偏 8 小时 —— 首日上海
+        00:00–08:00 的扣费读不到（UTC 还是前一天），而末日之后上海那半天（UTC
+        还是末日）却被算成末日。日期本身（默认区间、写反、超长）与用量侧共用
+        `_resolve_days`，两边不会对「问的是哪几天」产生分歧。
+        """
+        resolved_start, resolved_end, _clamped = self._resolve_days(start, end)
+        return shanghai_day_window(resolved_start, resolved_end)
 
     def _query(
         self,
@@ -347,12 +369,13 @@ class UsageService:
     ) -> UsageCostOut:
         """区间花费：汇总 + 趋势 + 按人 + 按模板。
 
-        与 `overview` 同一个区间 / 范围口径（含越权降级），但数据来自计费端口
-        而不是业务表。端口未接上或读失败时返回中性值：看板照常能看用量，
+        与 `overview` 问的是同一对日期（含越权降级），但取数窗口按**上海日历日**
+        切（`_resolve_cost_range`）：计费事件按实际扣费时间的上海日归日。数据来自
+        计费端口而不是业务表；端口未接上或读失败时返回中性值：看板照常能看用量，
         只是花费那一块显示「暂无数据」。趋势**始终**按区间补零 —— 空数组会让
         折线没有轴，前端只能退化成「这个区间不存在」。
         """
-        start_at, end_at, _clamped = self._resolve_range(start, end)
+        start_at, end_at = self._resolve_cost_range(start, end)
         effective_scope = self._resolve_scope(scope)
         port = billing()
         if port is None:
@@ -485,9 +508,8 @@ def _merge_cost_trend(
     理由：折线跳过一天会被读成「那天没花钱」，而不是「那天花了 0」。
 
     轴的唯一来源是 `infra.billing.read.bucket_keys`（`Asia/Shanghai`，周取
-    周一）：它与读模型给事件归日用的是同一套规则。以前这里用 UTC 日历生成
-    补零键、再把端口给的桶并进来，等于两张日历混用 —— 区间边界上会多出一列
-    请求区间之外的桶。
+    周一）：它与读模型给事件归日用的是同一套规则，与取数窗口也是同一张日历，
+    所以轴上恰好是请求的那几天（含两端），不多一列也不少一列。
     """
     axis = bucket_keys(
         start_at,

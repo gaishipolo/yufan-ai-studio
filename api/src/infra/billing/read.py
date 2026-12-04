@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
@@ -108,12 +108,15 @@ def bucket_keys(start_at: datetime, end_at: datetime, granularity: str) -> list[
     与 `_bucket` **同一套规则**（日 / 周一为一周首日，上海时区）：两边各用一套
     日历，区间边界上就会多出一个请求区间之外的桶，或者把一笔钱放到轴外。
 
-    这里的每个桶都至少与区间有交集：区间右端是 `end_at` 当天 23:59:59（UTC），
-    换算到上海已是次日 07:59，所以日 / 周的最后一桶常常落在次日 —— 那不是
-    多出来的一列，而是区间尾巴所在的上海日历日，落在那里的事件必须有位置。
+    右端是**开**区间，所以「最后一天」取窗口内最后一个瞬间（`end_at - 1µs`）所在
+    的上海日：`shanghai_day_window` 给的右端正好是某天 00:00（上海），这样轴不会
+    多出一列；而旧的「`end_at` 当天 23:59:59 UTC」口径仍落在上海次日 07:59，
+    与之前一致。
     """
     first = _as_utc(start_at).astimezone(_TZ)
-    last_day = _as_utc(end_at).astimezone(_TZ).date()
+    last_day = (_as_utc(end_at) - timedelta(microseconds=1)).astimezone(_TZ).date()
+    if last_day < first.date():
+        return []
     if granularity == "week":
         cursor = (first - timedelta(days=first.weekday())).date()
         step = timedelta(days=7)
@@ -125,6 +128,21 @@ def bucket_keys(start_at: datetime, end_at: datetime, granularity: str) -> list[
         keys.append(cursor.isoformat())
         cursor += step
     return keys
+
+
+def shanghai_day_window(start: date, end: date) -> tuple[datetime, datetime]:
+    """`start` 到 `end`（含）这段上海日历日 → 供查询的 UTC 半开区间。
+
+    花费按「实际扣费时间的上海日历日」归日（`_bucket`），所以**取数窗口**也必须
+    按上海日切。用 UTC 日边界会让两端各偏 8 小时：首日上海 00:00–08:00 的钱读不到
+    （UTC 还是前一天），末日之后上海那半天（UTC 还是末日）却被算进来。
+
+    右端是 `end` 的次日 00:00（开区间）：`end` 当天 23:59:59 仍在窗口内，与
+    `usage_cost` 的 `occurred_at < end_at` 正好对上。
+    """
+    first = datetime.combine(start, time.min, tzinfo=_TZ)
+    last = datetime.combine(end + timedelta(days=1), time.min, tzinfo=_TZ)
+    return first.astimezone(UTC), last.astimezone(UTC)
 
 
 @dataclass
@@ -437,6 +455,7 @@ __all__ = [
     "bucket_keys",
     "pending_settlements",
     "recent_settled",
+    "shanghai_day_window",
     "task_costs",
     "template_estimate",
     "usage_cost",
