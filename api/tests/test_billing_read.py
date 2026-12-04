@@ -193,6 +193,29 @@ def test_template_estimate_skips_unknown_amounts(monkeypatch: pytest.MonkeyPatch
     assert estimate.scope == "insufficient"
 
 
+def test_template_estimate_qualifies_by_task_then_sums_all_net_rows() -> None:
+    """「成功」是**任务级**判定，不是行级：对账写入的 settled 与事后修正都带
+    `task_state=None`（runner 不传）。
+
+    逐行过滤会把它们丢掉 ——（a）只靠对账兜底的结算任务永远进不了均值；
+    （b）有修正的任务按旧的结算值计价（10 而不是 12）。
+    """
+    day = datetime.now(tz=UTC) - timedelta(days=1)
+    for index in range(2):
+        _settled("10", occurred_at=day, task_id=f"n{index}", external_ref=f"en{index}")
+    # 结算 10（成功行）+ 修正到 12：修正行没有 task_state。
+    _settled("10", occurred_at=day, task_id="nc", external_ref="enc")
+    _settled("12", occurred_at=day, task_id="nc", external_ref="enc", task_state=None)
+    # 只有对账补写的结算（没有任何 succeeded 行）：保守排除，不进均值。
+    _settled("100", occurred_at=day, task_id="nr", external_ref="enr", task_state=None)
+
+    estimate = asyncio.run(read.template_estimate(key="6036", version="2"))
+
+    assert estimate.samples == 3
+    # (50 + 50 + 60) / 3 = 53.33 → 53；按逐行口径是 (50 + 50 + 50) / 3 = 50。
+    assert estimate.amount_fen == 53
+
+
 def test_usage_cost_buckets_and_coverage() -> None:
     now = datetime.now(tz=UTC)
     _settled("10", occurred_at=now - timedelta(hours=1), task_id="a", external_ref="ea")

@@ -242,8 +242,17 @@ async def append_event(
             )
             if already is not None:
                 return
+            # 修正 = 「新值 − 已落库净额」，而**新值必须用当初的比例**：运维在结算与
+            # 修正之间改过比例时，拿当前比例算等于把整单按新价重新定价，违反「扣费时
+            # 快照比例，历史不重算」。只有基础行没有快照（结算时未配比例、之后才补上）
+            # 才退回当前比例 —— 那时没有可沿用的历史值。
+            correction_rate = rate if sample.kind == "credits" else None
+            correction_amount = amount
+            if sample.kind == "credits" and existing.rate_snapshot is not None:
+                correction_rate = existing.rate_snapshot
+                correction_amount = to_amount_fen(sample, correction_rate)
             settled = await _settled_total(session, key=key)
-            if settled is None or amount is None:
+            if settled is None or correction_amount is None:
                 # 金额未知时不能把 `None` 当 0 算差额：那会写出一条看着合理的错数字。
                 logger.warning(
                     "结算差额无法计算（金额未知），未追加 correction task=%s provider=%s ref=%s",
@@ -252,7 +261,7 @@ async def append_event(
                     sample.external_ref,
                 )
                 return
-            delta = amount - settled
+            delta = correction_amount - settled
             if delta == 0:
                 return
             session.add(
@@ -270,7 +279,9 @@ async def append_event(
                     kind=sample.kind,
                     raw_value=sample.value,
                     raw_unit=sample.unit,
-                    rate_snapshot=rate,
+                    # 快照记实际定价用的比例，不是「此刻」的比例：这一行日后被审计时，
+                    # 差额与比例必须对得上。
+                    rate_snapshot=correction_rate,
                     external_ref=sample.external_ref,
                     occurred_at=now,
                     stage="correction",

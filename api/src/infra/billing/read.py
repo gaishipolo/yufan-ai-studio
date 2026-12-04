@@ -270,18 +270,26 @@ async def template_estimate(
             stmt = select(GenerationChargeEvent).where(
                 GenerationChargeEvent.template_key == key,
                 GenerationChargeEvent.stage.in_(_NET_STAGES),
-                GenerationChargeEvent.task_state == _SUCCEEDED,
                 GenerationChargeEvent.occurred_at >= since,
             )
             if where_version is not None:
                 stmt = stmt.where(GenerationChargeEvent.template_version == where_version)
             rows = list((await session.scalars(stmt)).all())
-        per_task: dict[str, list[GenerationChargeEvent]] = {}
+        # 「成功」是**任务级**事实，不是行级：对账写入的 settled 与事后修正都带
+        # `task_state=None`（runner 不传）。先按任务归组再判定合格，然后对该任务的
+        # **全部**净额行求和 —— 逐行过滤会丢掉修正（按旧的结算值计价），也会让只靠
+        # 对账兜底的结算任务永远进不了均值。
+        per_task: dict[tuple[str, str], list[GenerationChargeEvent]] = {}
         for row in rows:
-            per_task.setdefault(row.task_id, []).append(row)
+            per_task.setdefault((row.source, row.task_id), []).append(row)
         totals: list[int] = []
         converted = 0
         for events in per_task.values():
+            if not any(
+                item.stage == "settled" and item.task_state == _SUCCEEDED for item in events
+            ):
+                # 没有任何「成功」结算行（例如只有对账补写的结算）：保守排除。
+                continue
             effective = _effective_kind(events)
             amount = _net_amount(effective)
             if amount is None:

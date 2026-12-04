@@ -169,14 +169,20 @@ def test_third_distinct_value_appends_delta_against_running_total() -> None:
 
 
 def test_unknown_amount_never_appends_a_fake_correction(monkeypatch: pytest.MonkeyPatch) -> None:
-    """金额未知时不能把 `None` 当 0 算出一个差额。"""
+    """金额未知时不能把 `None` 当 0 算出一个差额。
+
+    首条结算时积分没有比例 → `amount_fen` 为 NULL。之后即使配上了比例也不补修正：
+    差额要对着「已落库净额」算，而那个值是未知的。修正是把**已知**的新值折算回结算
+    时的比例，不是用一个后配的比例去猜历史。
+    """
+    monkeypatch.setattr(rates, "credit_rate", lambda provider: None)
     asyncio.run(
         store.append_event(  # type: ignore[arg-type]
             **_fields(),
             sample=BillingSample("credits", Decimal("10"), "credit", "settled", "e8"),
         )
     )
-    monkeypatch.setattr(rates, "credit_rate", lambda provider: None)
+    monkeypatch.setattr(rates, "credit_rate", lambda provider: Decimal("0.05"))
     asyncio.run(
         store.append_event(  # type: ignore[arg-type]
             **_fields(),
@@ -185,7 +191,7 @@ def test_unknown_amount_never_appends_a_fake_correction(monkeypatch: pytest.Monk
     )
     rows = asyncio.run(_rows())
     assert [row.stage for row in rows] == ["settled"]
-    assert rows[0].amount_fen == 50
+    assert rows[0].amount_fen is None
 
 
 @pytest.mark.parametrize("stage", ["estimated", "corrected", "SETTLED", ""])
@@ -304,6 +310,35 @@ def test_rate_snapshot_is_frozen_at_write_time() -> None:
         "credits": Decimal("0.05"),
         "money": None,
     }
+
+
+def test_correction_reuses_the_settled_rate_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """扣费时快照比例，历史不重算：修正是原结算的差额，不能按今天的比例把整单重定价。
+
+    对账/轮询的修正可能落在运维改过比例之后；用当前比例算「新值」，差额会凭空多出
+    一段，净额不再等于「新积分值 × 扣费时比例」。
+    """
+    monkeypatch.setattr(rates, "credit_rate", lambda provider: Decimal("0.05"))
+    asyncio.run(
+        store.append_event(  # type: ignore[arg-type]
+            **_fields(),
+            sample=BillingSample("credits", Decimal("10"), "credit", "settled", "e16"),
+        )
+    )
+    monkeypatch.setattr(rates, "credit_rate", lambda provider: Decimal("0.10"))
+    asyncio.run(
+        store.append_event(  # type: ignore[arg-type]
+            **_fields(),
+            sample=BillingSample("credits", Decimal("12"), "credit", "settled", "e16"),
+        )
+    )
+    rows = asyncio.run(_rows())
+    assert [row.stage for row in rows] == ["settled", "correction"]
+    assert rows[0].rate_snapshot == Decimal("0.05")
+    assert rows[0].amount_fen == 50  # 10 × 0.05
+    # 12 × 0.05 − 50 = 10；按当前比例 0.10 会变成 120 − 50 = 70。
+    assert rows[1].amount_fen == 10
+    assert rows[1].rate_snapshot == Decimal("0.05")
 
 
 def test_concurrent_same_key_insert_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:

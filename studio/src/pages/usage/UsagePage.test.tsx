@@ -288,6 +288,23 @@ describe('用量看板 · 花费页签', () => {
     fireEvent.click(screen.getByRole('radio', {name: '按周'}));
     expect(mock.costParams.granularity).toBe('week');
   });
+
+  it('花费的「今天」按上海日历，概览仍按 UTC', () => {
+    /* UTC 2026-12-04 17:00 = 上海 12 月 5 日凌晨 1 点，UTC 日期还停在 4 号。
+       花费按扣费时的上海日历归日（后端 `shanghai_today`），最后一桶必须是 5 号；
+       换成 UTC 日期就会停在 4 号，上海 0–8 点之间的花费整段掉出「近 7 天」。 */
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date('2026-12-04T17:00:00Z'));
+    try {
+      render(<App entry="/usage?tab=cost" />);
+
+      expect(mock.costParams).toMatchObject({start: '2026-11-06', end: '2026-12-05'});
+      /* 计数图表不动：概览与明细仍按 UTC 取日期（近 30 天 = 11-05 → 12-04）。 */
+      expect(mock.overviewParams).toMatchObject({start: '2026-11-05', end: '2026-12-04'});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('用量看板 · 明细的金额与模板', () => {
