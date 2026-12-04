@@ -613,3 +613,77 @@ def test_read_all_implies_access_to_the_dashboard(client: TestClient, api: str) 
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["data"]["summary"]["scope"] == "all"
+
+
+def test_video_usage_shows_the_current_nickname_not_the_task_snapshot(
+    client: TestClient, api: str
+) -> None:
+    """视频来源按 author_id 实时取名，旧任务不再把账号名带到看板上。
+
+    现场反馈：账号建号时昵称默认等于用户名，后来改成了中文名；但任务表里的
+    `author_name` 是建任务时的快照（改名不回填），视频来源直接用它，于是
+    「按使用人」「模板 × 使用人」「明细」里同一个人一半账号名一半昵称。
+    """
+    user, headers = _make_user(client, ["usage:read", "usage:read:all"])
+    moment = datetime.now(UTC) - timedelta(days=1)
+
+    video_id = _insert_video(
+        author_id=user["id"],
+        author_name=user["username"],  # 建任务时的旧名字
+        status="completed",
+        created_at=moment,
+        template_key="tpl-rename",
+        template_name="改名模板",
+        template_version=1,
+    )
+
+    async def rename() -> None:
+        from db.session import get_session_factory
+        from modules.identity.models import User
+
+        async with get_session_factory()() as session:
+            row = await session.get(User, user["id"])
+            assert row is not None
+            row.display_name = "崔晓丹"
+            await session.commit()
+
+    asyncio.run(rename())
+
+    try:
+        data = client.get(
+            f"{api}/usage/overview", headers=headers, params=_range()
+        ).json()["data"]
+        owner_rows = [
+            item for item in data["breakdown"] if item["dimension"] == "owner"
+        ]
+        labels = {
+            item["label"]
+            for item in data["breakdown"]
+            if item["dimension"] == "owner" and item["key"] == user["id"]
+        }
+        assert labels == {"崔晓丹"}, owner_rows
+        cells = [item for item in data["templateUsers"] if item["ownerId"] == user["id"]]
+        assert cells and all(item["ownerName"] == "崔晓丹" for item in cells)
+
+        records = client.get(
+            f"{api}/usage/records", headers=headers, params=_range()
+        ).json()["data"]["items"]
+        video_rows = [
+            row
+            for row in records
+            if row["source"] == "video" and row["id"] == video_id
+        ]
+        assert video_rows and video_rows[0]["ownerName"] == "崔晓丹"
+    finally:
+
+        async def cleanup() -> None:
+            from sqlalchemy import delete
+
+            from db.session import get_session_factory
+            from modules.task.models import VideoTask
+
+            async with get_session_factory()() as session:
+                await session.execute(delete(VideoTask).where(VideoTask.id == video_id))
+                await session.commit()
+
+        asyncio.run(cleanup())
