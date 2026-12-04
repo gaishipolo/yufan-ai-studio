@@ -228,3 +228,55 @@ def test_overlong_idempotency_key_raises_instead_of_truncating() -> None:
     with pytest.raises(ValueError):
         asyncio.run(store.append_event(**_fields(), sample=sample))  # type: ignore[arg-type]
     assert asyncio.run(_rows()) == []
+
+
+# --- 修复轮：列宽守卫、LIKE 通配符转义 ----------------------------------------------
+
+
+def test_overlong_external_ref_raises_instead_of_truncating() -> None:
+    """`external_ref` 是 `String(128)`：129 字符过得了键长校验，但 PG 会整条拒收。"""
+    sample = BillingSample(
+        kind="credits",
+        value=Decimal("1"),
+        unit="credit",
+        stage="settled",
+        external_ref="x" * 129,
+    )
+    with pytest.raises(ValueError):
+        asyncio.run(store.append_event(**_fields(), sample=sample))  # type: ignore[arg-type]
+    assert asyncio.run(_rows()) == []
+
+
+def test_external_ref_at_column_width_is_accepted() -> None:
+    """边界的另一侧：正好 128 字符还能落库，守卫不能误伤合法引用。"""
+    ref = "x" * 128
+    asyncio.run(
+        store.append_event(  # type: ignore[arg-type]
+            **_fields(),
+            sample=BillingSample("credits", Decimal("1"), "credit", "settled", ref),
+        )
+    )
+    rows = asyncio.run(_rows())
+    assert [(row.stage, row.external_ref) for row in rows] == [("settled", ref)]
+
+
+def test_like_wildcards_in_external_ref_do_not_leak_across_families() -> None:
+    """`_` 在 LIKE 里是通配符：找同键族必须 autoescape，否则邻居的修正会算进净额。"""
+
+    def settle(ref: str, value: str) -> None:
+        sample = BillingSample("credits", Decimal(value), "credit", "settled", ref)
+        asyncio.run(store.append_event(**_fields(), sample=sample))  # type: ignore[arg-type]
+
+    for ref in ("a_b", "axb"):
+        settle(ref, "10")
+        settle(ref, "12")  # 两族各留一条 +10 的修正行
+    settle("a_b", "15")  # 不转义时，`a_b` 的前缀会连 `axb` 的修正行一起匹配
+
+    rows = asyncio.run(_rows())
+
+    def net(ref: str) -> tuple[int, int]:
+        mine = [row.amount_fen for row in rows if row.external_ref == ref]
+        return len(mine), sum(amount or 0 for amount in mine)
+
+    assert net("a_b") == (3, 75)  # 50 + 10 + 15：差额仍对着本族净额 60
+    assert net("axb") == (2, 60)  # 50 + 10：邻居的第三条没有漏进来

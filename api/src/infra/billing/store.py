@@ -27,6 +27,8 @@ ALLOWED_STAGES = frozenset({"estimate", "settled", "refund", "correction"})
 ALLOWED_KINDS = frozenset({"credits", "money"})
 #: 幂等键列宽（`db.billing_events.idempotency_key` 是 `String(255)`）。
 IDEMPOTENCY_KEY_MAX = 255
+#: `external_ref` 列宽（`db.billing_events.external_ref` 是 `String(128)`）。
+EXTERNAL_REF_MAX = 128
 
 _CORRECTION_MARK = ":correction:"
 
@@ -46,6 +48,18 @@ def _guard_key(key: str) -> str:
             f"幂等键长度 {len(key)} 超过列宽 {IDEMPOTENCY_KEY_MAX}，拒绝截断：{key!r}"
         )
     return key
+
+
+def _guard_ref(ref: str | None) -> None:
+    """`external_ref` 超长**必须报错**：它直接落列，截断会把两个供应商任务并成一个。
+
+    键长校验守不住这段：129–255 字符的引用拼出的幂等键并没超 255，于是 sqlite
+    默默收下、PostgreSQL 整条拒收（`String(128)`）。那个空隙由这里补。
+    """
+    if ref is not None and len(ref) > EXTERNAL_REF_MAX:
+        raise ValueError(
+            f"external_ref 长度 {len(ref)} 超过列宽 {EXTERNAL_REF_MAX}，拒绝截断：{ref[:32]!r}…"
+        )
 
 
 def _idempotency_key(*, provider: str, task_id: str, sample: BillingSample) -> str:
@@ -69,13 +83,18 @@ async def _settled_total(session: AsyncSession, *, key: str) -> int | None:
     """同键族（首条结算 + 已落库的修正）的净额；任一条未知则整体未知。
 
     只对着首条结算值算差额，第三次的修正就会把净额算错（净额是求和，不是覆盖）。
+
+    前缀必须 `autoescape`：`external_ref` 里一个 `_` / `%` 在 LIKE 里就是通配符，
+    会把邻居任务的修正行也算进来，净额与差额一起走歪。
     """
     amounts = (
         await session.scalars(
             select(GenerationChargeEvent.amount_fen).where(
                 or_(
                     GenerationChargeEvent.idempotency_key == key,
-                    GenerationChargeEvent.idempotency_key.startswith(f"{key}{_CORRECTION_MARK}"),
+                    GenerationChargeEvent.idempotency_key.startswith(
+                        f"{key}{_CORRECTION_MARK}", autoescape=True
+                    ),
                 )
             )
         )
@@ -101,6 +120,7 @@ async def append_event(
     occurred_at: datetime | None = None,
 ) -> None:
     _validate(stage=sample.stage, kind=sample.kind)
+    _guard_ref(sample.external_ref)
     if sample.stage == "refund" and not sample.event_seq:
         # 没有消歧位就分不清「重放」与「第二笔退款」；重复冲减会静默低估花费。
         # 漏记一次退款只会让花费偏高，可由对账任务带流水号补回。
@@ -128,6 +148,9 @@ async def append_event(
                 # 预估 / 退款不覆盖已落库的结算值，避免把净额改乱。
                 return
             correction_key = _guard_key(_correction_key(key=key, sample=sample))
+            # 已知局限：修正键按「值」去重，表达不了「回到一个见过的值」——A→B→A 时
+            # 第三次上报会撞上 `correction:A` 而按重放忽略，净额停在 B。v1 接受；
+            # 真要纠偏只能靠对账任务，用供应商的交易流水号重放（那会换一条键）。
             already = await session.scalar(
                 select(GenerationChargeEvent.id).where(
                     GenerationChargeEvent.idempotency_key == correction_key
