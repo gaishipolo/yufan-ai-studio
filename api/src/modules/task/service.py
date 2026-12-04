@@ -103,11 +103,28 @@ def cost_out(cost: TaskCost | None, *, billing_mode: str | None = None) -> TaskC
 
 
 async def load_costs(*, source: str, task_ids: Sequence[str]) -> dict[str, TaskCost]:
-    """一次批量读花费。端口没接上时返回空表：调用方按「没有计费数据」处理。"""
+    """一次批量读花费。端口没接上、或读失败时返回空表：调用方按「没有计费数据」处理。
+
+    计费是**次要数据源**：事件表缺列 / 迁移没跑 / 数据库抖动都不该让任务中心
+    （详情、列表、任务中心 feed）整页 500。读不出来就是「不知道花了多少」，
+    前端显示「暂无花费」，等下一次请求再试。
+
+    `asyncio.CancelledError` 继承自 `BaseException`，下面的 `except Exception`
+    捕不到它，取消语义不受影响。
+    """
     port = billing()
     if port is None or not task_ids:
         return {}
-    return await port.task_costs(source=source, task_ids=task_ids)
+    try:
+        return await port.task_costs(source=source, task_ids=task_ids)
+    except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让任务中心跟着挂
+        logger.warning(
+            "读取任务花费失败，按未知处理 source=%s count=%d",
+            source,
+            len(task_ids),
+            exc_info=True,
+        )
+        return {}
 
 #: 去字幕模型的 id（驱动里同名常量；这里只用它写库与解析规格）
 DESUBTITLE_MODEL_ID = "libtv-subtitle-eraser"

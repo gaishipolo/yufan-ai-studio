@@ -76,6 +76,24 @@ def test_unknown_task_is_unknown(port: Any) -> None:
     assert out.amount_fen is None
 
 
+class _FailingPort(_Port):
+    """读路径炸掉：等价于计费事件表被删 / 迁移没跑 / 数据库抖动。"""
+
+    async def task_costs(self, *, source: str, task_ids: Any) -> dict[str, TaskCost]:
+        raise RuntimeError(f"no such table: billing_events (source={source})")
+
+
+def test_billing_read_failure_degrades_to_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """计费是次要数据源：读不出来只能给「未知」，不能让任务中心整页 500。"""
+    from modules.task.service import TaskService
+
+    monkeypatch.setattr("modules.task.service.billing", lambda: _FailingPort({}))
+    service = TaskService.__new__(TaskService)
+    out = asyncio.run(service._cost_out(source="video", task_id="t1", billing_mode="credits"))
+    assert out.state == "unknown"
+    assert out.amount_fen is None
+
+
 def test_present_many_reads_costs_in_one_batch(port: Any) -> None:
     """一页 24 条不能变成 24 次端口往返；免费覆盖也要在批量路径上生效。"""
     from types import SimpleNamespace

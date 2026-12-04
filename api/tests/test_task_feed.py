@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 import pytest
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 from test_task_api import _bearer
 from tests_template_helpers import ADMIN, API
 
+from core.ports.billing import TaskCost
 from core.ports.generation_feed import (
     has_generation_feed,
     register_generation_feed,
@@ -337,3 +339,99 @@ def test_feed_image_permissions_and_unregistered_reader(client: TestClient) -> N
         assert mixed["warnings"] == [], "未接上生图来源是中性状态，不是故障"
     finally:
         register_generation_feed(read_generation_feed)
+
+
+class _CostPort:
+    """假计费端口：记下每次读取的（来源, id 列表），按 id 回放固定花费。"""
+
+    def __init__(self, costs: dict[str, TaskCost]) -> None:
+        self._costs = costs
+        self.calls: list[tuple[str, tuple[str, ...]]] = []
+
+    async def task_costs(
+        self, *, source: str, task_ids: Sequence[str]
+    ) -> dict[str, TaskCost]:
+        self.calls.append((source, tuple(task_ids)))
+        return {task_id: self._costs[task_id] for task_id in task_ids if task_id in self._costs}
+
+
+async def test_feed_fills_costs_from_both_sources(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """视频与生图是两套上游记录：一页里两路各读一次，且只带自己那侧的 id。
+
+    钉住两件事：路径没有退化成「每条一次往返」，也没有把视频 id 混进生图查询
+    （反之亦然）——两路混用会让一半卡片拿到别人的花费。
+    """
+    from sqlalchemy import delete
+
+    keyword = "花费聚合" + uuid.uuid4().hex[:6]
+    video_id = image_id = ""
+    async with get_session_factory()() as session:
+        video = VideoTask(
+            title=keyword,
+            prompt=keyword,
+            status=TaskStatus.COMPLETED.value,
+            model="Seedance 2.5",
+            # 积分队列：状态照抄端口（免费队列会被 `billingMode` 覆盖成 free，
+            # 那条规则由 `test_task_cost_out.py` 的批量用例钉住）。
+            billing_mode="credits",
+            author_id=ADMIN,
+            author_name="聚合测试",
+            created_at=datetime(2031, 1, 1, tzinfo=UTC),
+        )
+        image = ImageJob(
+            name=keyword,
+            prompt=keyword,
+            size="1024x1024",
+            count=1,
+            status=STATUS_SUCCEEDED,
+            model="生图模型",
+            owner_id=ADMIN,
+            output_url="images/cost.png",
+            created_at=datetime(2031, 1, 2, tzinfo=UTC),
+        )
+        session.add_all([video, image])
+        await session.flush()
+        video_id, image_id = video.id, image.id
+        await session.commit()
+
+    try:
+        port = _CostPort(
+            {
+                video_id: TaskCost(700, "settled", "credits", False, 0, None),
+                image_id: TaskCost(300, "settled", "money", False, 0, None),
+            }
+        )
+        monkeypatch.setattr("modules.task.service.billing", lambda: port)
+
+        response = client.get(
+            f"{API}/tasks/feed", params={"pageSize": 100, "keyword": keyword}
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+
+        by_source: dict[str, list[tuple[str, ...]]] = {}
+        for source, ids in port.calls:
+            by_source.setdefault(source, []).append(ids)
+        assert by_source == {"image": [(image_id,)], "video": [(video_id,)]}
+
+        items = {item["key"]: item for item in data["items"]}
+        assert set(items) == {f"image:{image_id}", f"video:{video_id}"}
+        video_cost = items[f"video:{video_id}"]["cost"]
+        assert (video_cost["amountFen"], video_cost["state"], video_cost["kind"]) == (
+            700,
+            "settled",
+            "credits",
+        )
+        image_cost = items[f"image:{image_id}"]["cost"]
+        assert (image_cost["amountFen"], image_cost["state"], image_cost["kind"]) == (
+            300,
+            "settled",
+            "money",
+        )
+    finally:
+        async with get_session_factory()() as session:
+            await session.execute(delete(VideoTask).where(VideoTask.id == video_id))
+            await session.execute(delete(ImageJob).where(ImageJob.id == image_id))
+            await session.commit()
