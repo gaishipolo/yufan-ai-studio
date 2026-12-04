@@ -12,6 +12,7 @@ import type {
   TemplateSpecIn,
   TemplateSpecListOut,
   TemplateSpecOut,
+  TemplateCostEstimateOut,
 } from '@/shared/api/schema';
 
 /**
@@ -38,6 +39,12 @@ export const specApi = {
   published: (params: {keyword?: string; tagIds?: string[]; page?: number; pageSize?: number}) =>
     api.get<TemplateSpecListOut>('/template-specs/published', params, { paramsSerializer: REPEATED_ARRAY }),
   detail: (key: string) => api.get<TemplateSpecOut>(`/template-specs/${key}`),
+  /** 近 30 天成功任务的结算净额均值。口径（按版本 / 回退整个模板 / 样本不足）由后端给。 */
+  estimatedCost: (key: string, version?: number) =>
+    api.get<TemplateCostEstimateOut>(
+      `/template-specs/${encodeURIComponent(key)}/estimated-cost`,
+      version !== undefined ? {version} : undefined,
+    ),
   /** 编辑页要显示的上限（存草稿 / 可发布）。真值在后端常量，前端不抄数字。 */
   limits: () => api.get<SpecLimitsOut>('/template-specs/limits'),
   validate: (payload: TemplateSpecIn) =>

@@ -37,6 +37,7 @@ MODULES_PACKAGE = "modules"
 FRAMEWORK_MODELS = (
     "db.app_meta",
     "db.audit",
+    "db.billing_events",
     "db.jobs",
     "db.outbox",
     "db.runtime_settings",

@@ -151,6 +151,13 @@ class ImageJobStore:
             cover_url=job.cover_url or None,
             error=job.error_message,
             created_at=job.created_at,
+            # 模板快照原样带出：计费事件按 `(key, version)` 归并，缺了只能算「无模板」。
+            # 版本列是整数，计费契约里版本一律是字符串，在这里统一转换一次。
+            template_key=job.template_key,
+            template_version=(
+                None if job.template_version is None else str(job.template_version)
+            ),
+            template_name=job.template_name,
             # 与 task 同口径：本轮起点由 `started_at` 决定，不由创建时间决定
             timeout_started_at=job.started_at,
             submit_attempts=job.submit_attempts,

@@ -422,6 +422,7 @@ export default function TaskCenterPage() {
                   <ImageTaskCard
                     key={item.key}
                     item={item.image}
+                    cost={item.cost}
                     selected={selected.has(item.id)}
                     onToggleSelect={toggleSelect}
                     onOpen={openPreview}

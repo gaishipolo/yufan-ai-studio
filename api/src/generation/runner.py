@@ -36,6 +36,7 @@ from core.exceptions import AppError, RateLimited
 from core.logging import get_logger
 from core.metrics import METRICS
 from core.ports.accounts import account_is_active
+from core.ports.billing import BillingSample, billing
 from core.ports.library_ingest import get_library_ingest, has_library_ingest
 from core.ports.library_lookup import get_library_lookup, has_library_lookup
 from db.outbox import record as record_event
@@ -67,6 +68,7 @@ from infra.ai.base import (
     GenerationState,
     ModelProvider,
     PollPacing,
+    SettledBillingCapable,
     SubmitBudget,
 )
 from infra.ai.router import ModelUnavailable
@@ -79,11 +81,36 @@ logger = get_logger(__name__)
 #: 已提示过「记录缺时间字段」的 id；上限防长期进程内存膨胀。
 _BUDGET_MISSING_WARNED: set[str] = set()
 
+#: 已提示过「字段超长被截断」的 (列名, 任务号)；上限同上。
+#:
+#: 轮询每一跳都会重新落一次事件，一个**永久**超长的标签否则会每跳每字段吼一次：
+#: 日志量按任务量放大，真正的新问题反而被埋掉。所以按 (字段, 任务) 去重 ——
+#: 不按字段全局去重，是为了换一条记录时仍能留下可寻的线索。
+_CLIP_WARNED: set[tuple[str, str]] = set()
+
 JOB_SUBMIT = "generation.submit"
 JOB_POLL = "generation.poll"
 
 _MAX_ERROR_LEN = 500
 _MAX_BACKOFF_SEC = 30.0
+#: 计费事件表快照列的宽度（`db.billing_events.GenerationChargeEvent`）。
+#:
+#: 业务表的同名列并不比这里宽：`template_key` 两张业务表都是 80，而事件表只有 64。
+#: 原样透传时，一个 65 字符的 key 会让 PostgreSQL 把**整条事件**拒收 —— 而调用方
+#: 只会看到「计费写入失败」一行日志，那笔已经发生的花费就这么静默消失了。
+#: 所以落事件前按事件列宽截断（模板快照只用于看板归组，截断不改变归属判断）。
+_EVENT_TEMPLATE_KEY_MAX = 64
+_EVENT_TEMPLATE_VERSION_MAX = 32
+_EVENT_TEMPLATE_NAME_MAX = 200
+#: 事件表里另外三个「取自记录/驱动、长度不受我们控制」的列，同样会撑破列宽。
+#:
+#: `billing_mode` 来自前端参数、`model` 来自模型目录、`provider` 来自驱动名：
+#: 任何一个超长，PostgreSQL 都会把**整条事件**拒收 —— 症状只是「计费写入失败」
+#: 一行日志，那笔花费静默消失。所以落事件前统一按列宽截断并留警告；
+#: `task_id` / `owner_id` 不在其中（身份字段被裁会压键，超长必须报错）。
+_EVENT_MODEL_MAX = 64
+_EVENT_PROVIDER_MAX = 32
+_EVENT_BILLING_MODE_MAX = 16
 # 免费队列排队动辄十几分钟，排队期间放宽轮询间隔（不浪费上游配额与本地线程），
 # 且不消耗 `generation_max_polls` 次数（仍受 3 小时墙钟硬上限兜底）。
 _QUEUED_POLL_INTERVAL_SEC = 15.0
@@ -165,6 +192,39 @@ def _throttle_delays() -> tuple[float, ...]:
         if value > 0:
             delays.append(value)
     return tuple(delays)
+
+
+def _clip_snapshot(
+    value: str | None, limit: int, column: str, *, kind: str, task_id: str
+) -> str | None:
+    """把「可截断的列」裁到计费事件表的列宽，超长时留一条警告。
+
+    适用于模板快照与 `model` / `provider` / `billing_mode` 这类展示、归组用的
+    标签：截断只会让看板少识别一个变体，不落事件则会让一笔已发生的花费消失。
+
+    **不要**拿它处理 `task_id` / `owner_id` / `external_ref`：身份字段被裁会把
+    两条不同的事件压成一个键，那种超长必须报错（见 `infra.billing.store` 的
+    `_guard_*`）。
+
+    警告按 (列名, 任务号) 只留一条（见 `_CLIP_WARNED`）：截断本身每次都做，
+    只是不再每跳重复同一句话。
+    """
+    if value is None or len(value) <= limit:
+        return value
+    key = (column, task_id)
+    if key not in _CLIP_WARNED:
+        if len(_CLIP_WARNED) > 512:
+            _CLIP_WARNED.clear()
+        _CLIP_WARNED.add(key)
+        logger.warning(
+            "计费事件字段超长，按列宽截断 column=%s limit=%d len=%d kind=%s id=%s",
+            column,
+            limit,
+            len(value),
+            kind,
+            task_id,
+        )
+    return value[:limit]
 
 
 # 「这次提交有没有可能已被上游受理」由 `infra/delivery.py` **统一**判定。
@@ -478,6 +538,17 @@ class GenerationRunner:
                     sync_result = None
                     resolved_id = delivered
 
+                # 同步供应商在 submit 里就给了终态快照：它带的消耗样本属于
+                # 「这次响应」，此刻就落事件，不要等终态收尾（那条路径可能提前返回）。
+                if sync_result is not None:
+                    await self._record_billing(
+                        kind=kind,
+                        record=record,
+                        provider_name=getattr(provider, "name", ""),
+                        sample=sync_result.billing,
+                        task_state=sync_result.state.value,
+                    )
+
                 if not await store.mark_submitted(record_id, resolved_id):
                     # 提交期间被取消：供应商那边**可能已经受理**（钱照花），而记录
                     # 已是终态，既不能继续轮询写回结果，也不会被启动恢复捞到。
@@ -499,6 +570,11 @@ class GenerationRunner:
                     with contextlib.suppress(Exception):
                         await provider.cancel(resolved_id)
                     return
+                # `mark_submitted` 只发一条 UPDATE，**不会**把新任务号回写进刚读出来的
+                # 这份记录（`generation/store.py` 的接口约定就是如此）。不在这里补一句，
+                # 下面同一分支上的同步终态补拉与 `_settle(external_id=...)` 拿到的都是
+                # `None` —— 补拉就会带着空 `external_ref` 去问上游，等于没问。
+                record.external_id = resolved_id
                 await session.commit()
                 await self._emit(
                     EVT_GENERATION_SUBMITTED,
@@ -511,6 +587,18 @@ class GenerationRunner:
 
                 if sync_result is not None and sync_result.state.terminal:
                     # 已经出结果，再排一次轮询只是白跑一跳
+                    #
+                    # 同步供应商同样享有「终态补拉一次」：它在 submit 里就拿到了终态，
+                    # 之后一次轮询都不会走 —— 漏掉这里，声明了 `SettledBillingCapable`
+                    # 的同步驱动永远拿不到真实结算值（只有预估）。放在 `_settle` 之前：
+                    # 落库之后这条记录就冻结了，补拉再失败也只留日志，不影响判定。
+                    # 「至多一次」的边界见 `_settle_billing`（重放只会重复问上游）。
+                    await self._settle_billing(
+                        kind=kind,
+                        record=record,
+                        provider=provider,
+                        task_state=sync_result.state.value,
+                    )
                     await self._settle(
                         store=store,
                         session=session,
@@ -746,6 +834,16 @@ class GenerationRunner:
                         )
                         next_delay = self._backoff(polls, base=interval)
                     else:
+                        # 每一次响应都可能带消耗样本（积分 / 金额）。先落事件再判状态：
+                        # 样本属于「这次响应」这个时间点，`task_state` 也用它报的状态，
+                        # 而不是下面落库后才变成的业务状态。
+                        await self._record_billing(
+                            kind=kind,
+                            record=record,
+                            provider_name=getattr(provider, "name", ""),
+                            sample=result.billing,
+                            task_state=result.state.value,
+                        )
                         state = result.state
                         # 诊断：这一跳拿到的状态是排下一跳还是写终态，全靠它分辨。
                         logger.debug(
@@ -759,6 +857,15 @@ class GenerationRunner:
                         )
 
                         if state == GenerationState.SUCCEEDED:
+                            # 终态补拉一次真实结算值（驱动支持的话）：预估与实扣
+                            # 常常不等，差额由 store 按同键异值合成修正事件。
+                            # 「至多一次」的边界见 `_settle_billing`（重放只会重复问上游）。
+                            await self._settle_billing(
+                                kind=kind,
+                                record=record,
+                                provider=provider,
+                                task_state=state.value,
+                            )
                             # 落盘（可能几百 MB）**不能**在轮询预算里跑。
                             # 预算（`job.timeout_sec * 0.8` = 48 秒）是给「问一次
                             # 供应商」留的：一套 300MB 的成片下载塞进去就把它耗光，
@@ -774,6 +881,16 @@ class GenerationRunner:
                             ):
                                 next_delay = self._backoff(polls, base=interval)
                             else:
+                                # 失败也是终态：驱动支持的话补拉一次结算值。
+                                # 放在落终态**之前**调 —— 落库之后这条记录就
+                                # 冻结了，补拉再失败也只留日志，不影响判定。
+                                # 「至多一次」的边界见 `_settle_billing`。
+                                await self._settle_billing(
+                                    kind=kind,
+                                    record=record,
+                                    provider=provider,
+                                    task_state=state.value,
+                                )
                                 if not await self._settle_failed(
                                     store=store,
                                     session=session,
@@ -1218,6 +1335,126 @@ class GenerationRunner:
         if cover and result.output_url and stored and cover == result.output_url:
             return stored
         return cover
+
+    # ------------------------------------------------------------------ 计费
+    async def _record_billing(
+        self,
+        *,
+        kind: str,
+        record: GenerationRecord,
+        provider_name: str,
+        sample: BillingSample | None,
+        task_state: str | None,
+    ) -> None:
+        """把驱动解析到的消耗落成一条事件。没接计费端口 / 没有样本就直接返回。
+
+        计费是**旁路**：端口未注册、写库失败都只留日志，绝不能改变任务结局
+        ——「图已经出了、事后再报失败」比账单少一条糟得多。
+
+        `task_state` 必须是**样本发生那一刻**的供应商状态，不是落库后的业务状态：
+        模板预估只认 `succeeded`，整条链路写成 `running` 会让模板均价永远「样本不足」。
+        金额只透传，这里不做任何算术（净额由 `infra.billing` 在读时聚合）。
+        """
+        port = billing()
+        if port is None or sample is None:
+            return
+        params = record.params or {}
+        template_key = _clip_snapshot(
+            record.template_key,
+            _EVENT_TEMPLATE_KEY_MAX,
+            "template_key",
+            kind=kind,
+            task_id=record.id,
+        )
+        template_version = _clip_snapshot(
+            record.template_version,
+            _EVENT_TEMPLATE_VERSION_MAX,
+            "template_version",
+            kind=kind,
+            task_id=record.id,
+        )
+        template_name = _clip_snapshot(
+            record.template_name,
+            _EVENT_TEMPLATE_NAME_MAX,
+            "template_name",
+            kind=kind,
+            task_id=record.id,
+        )
+        # 这三列同样来自记录/驱动，长度不受我们控制（`billingMode` 直接来自请求体）。
+        # 原样透传时一个超长标签会让 PG 拒收整条事件 —— 见 `_EVENT_MODEL_MAX`。
+        model = _clip_snapshot(
+            record.model or None, _EVENT_MODEL_MAX, "model", kind=kind, task_id=record.id
+        )
+        provider_label = _clip_snapshot(
+            provider_name or None,
+            _EVENT_PROVIDER_MAX,
+            "provider",
+            kind=kind,
+            task_id=record.id,
+        )
+        billing_mode = _clip_snapshot(
+            str(params.get("billingMode") or "") or None,
+            _EVENT_BILLING_MODE_MAX,
+            "billing_mode",
+            kind=kind,
+            task_id=record.id,
+        )
+        try:
+            await port.record_sample(
+                source=kind if kind in ("video", "image") else "driver",
+                task_id=record.id,
+                owner_id=record.owner_id,
+                provider=provider_label or "",
+                model=model,
+                template_key=template_key,
+                template_version=template_version,
+                template_name=template_name,
+                billing_mode=billing_mode,
+                task_state=task_state,
+                sample=sample,
+            )
+        except Exception:  # noqa: BLE001 - 计费失败绝不能影响任务状态
+            logger.warning("计费事件写入失败 kind=%s id=%s", kind, record.id, exc_info=True)
+
+    async def _settle_billing(
+        self,
+        *,
+        kind: str,
+        record: GenerationRecord,
+        provider: Any,
+        task_state: str | None,
+    ) -> None:
+        """终态补拉一次真实结算值（驱动没实现这个能力就跳过）。
+
+        **「至多一次」是按「观察到的终态跃迁」算，不是按任务**：进程若在终态落库
+        之前崩过，下一跳会再观察到同一个终态、再调一次驱动。那是**重复问一次上游**，
+        不是重复扣费 —— 事件存储按幂等键合成（同值忽略、异值追加修正），账本仍然对。
+
+        这里不对账、不重试，补拉失败只留日志。补拉拿到的样本走与轮询完全相同的
+        落库路径，幂等键的重放保护由 store 负责。
+
+        没有计费端口时连上游都不问：样本拿回来也没人收，白花一次调用配额 ——
+        与 `_record_billing` 的「静默跳过」同一条规则。
+        """
+        if billing() is None:
+            return
+        if not isinstance(provider, SettledBillingCapable):
+            return
+        external_ref = record.external_id or ""
+        try:
+            sample = await provider.fetch_settled_billing(
+                task_id=record.id, external_ref=external_ref
+            )
+        except Exception:  # noqa: BLE001 - 终态已定，补齐账单不该反噬任务
+            logger.warning("结算补拉失败 kind=%s id=%s", kind, record.id, exc_info=True)
+            return
+        await self._record_billing(
+            kind=kind,
+            record=record,
+            provider_name=getattr(provider, "name", ""),
+            sample=sample,
+            task_state=task_state,
+        )
 
     async def _settle(
         self,

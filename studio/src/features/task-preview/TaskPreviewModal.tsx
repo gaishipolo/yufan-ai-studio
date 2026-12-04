@@ -21,6 +21,7 @@ import {
   useToggleFavorite,
 } from '@/entities/task/api/task.queries';
 import { TASK_STATUS_LABEL, isTaskInFlight } from '@/entities/task/model/types';
+import { detailCostLabel } from '@/entities/task/model/cost';
 import { ownerLabel } from '@/entities/task/model/owner';
 import { PromptField } from './PromptField';
 
@@ -179,6 +180,9 @@ export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModa
 
               <dt className="text-ink-mute">创建时间</dt>
               <dd className="text-ink">{formatDateTime(task.createdAt)}</dd>
+
+              <dt className="text-ink-mute">花费</dt>
+              <dd className="min-w-0 text-ink">{detailCostLabel(task.cost)}</dd>
 
               <dt className="text-ink-mute">画面描述</dt>
               <dd className="min-w-0 text-ink">

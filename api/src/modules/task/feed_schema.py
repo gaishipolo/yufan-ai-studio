@@ -9,7 +9,7 @@ from pydantic import Field
 from core.ports.generation_feed import FeedGroup, ImageFeedItem
 from core.response import Page
 from core.schema import CamelModel, UtcDateTime
-from modules.task.schema import TaskOut
+from modules.task.schema import TaskCostOut, TaskOut
 
 FeedSource = Literal["all", "video", "image"]
 FeedStatus = FeedGroup
@@ -30,6 +30,13 @@ class TaskFeedItem(CamelModel):
     )
     error_message: str | None = Field(default=None, description="失败或需处理原因")
     detail_url: str | None = Field(default=None, description="来源页面的深链接")
+    cost: TaskCostOut = Field(
+        default_factory=TaskCostOut,
+        description=(
+            "这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。"
+            "生图没有免费队列概念，不会出现 `free`"
+        ),
+    )
     video: TaskOut | None = Field(
         default=None, description="通用视频任务数据；其他来源为 null"
     )

@@ -56,6 +56,64 @@ describe('归属人', () => {
   });
 });
 
+describe('花费', () => {
+  it('详情给出花费全称，退款额追加在同一行', () => {
+    mocks.task = {
+      ...mocks.task,
+      cost: {
+        amountFen: 1234, state: 'settled', kind: 'money',
+        converted: false, refundedFen: 500, occurredAt: null,
+      },
+    };
+    render(<TaskPreviewModal taskId="parent-a" outputUrl="/original.mp4" onClose={vi.fn()} />);
+
+    expect(screen.getByText('花费')).toBeInTheDocument();
+    expect(screen.getByText('实付 ¥12.34 · 已退款 ¥5.00')).toBeInTheDocument();
+  });
+
+  it('预估未结算与未知各有自己的写法', () => {
+    const props = { taskId: 'parent-a', outputUrl: null, onClose: vi.fn() };
+    mocks.task = { ...mocks.task, cost: { amountFen: 990, state: 'estimate' } };
+    const view = render(<TaskPreviewModal {...props} />);
+    expect(screen.getByText('预估（未结算） ¥9.90')).toBeInTheDocument();
+    view.unmount();
+
+    mocks.task = { ...mocks.task, cost: { amountFen: null, state: 'unknown' } };
+    render(<TaskPreviewModal {...props} />);
+    expect(screen.getByText('未知（—）')).toBeInTheDocument();
+  });
+
+  it('免费队列不摆金额', () => {
+    mocks.task = { ...mocks.task, cost: { amountFen: 0, state: 'free', kind: null } };
+    render(<TaskPreviewModal taskId="parent-a" outputUrl="/original.mp4" onClose={vi.fn()} />);
+
+    expect(screen.getByText('免费')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
+
+  it('免费队列即使全额退款，详情也只说免费', () => {
+    mocks.task = {
+      ...mocks.task,
+      cost: {
+        amountFen: 0, state: 'free', kind: null,
+        converted: false, refundedFen: 500, occurredAt: null,
+      },
+    };
+    render(<TaskPreviewModal taskId="parent-a" outputUrl="/original.mp4" onClose={vi.fn()} />);
+
+    expect(screen.getByText('免费')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/已退款/)).not.toBeInTheDocument();
+  });
+
+  it('没有花费数据时详情说「未知」，与 unknown 状态同一套说法', () => {
+    render(<TaskPreviewModal taskId="parent-a" outputUrl="/original.mp4" onClose={vi.fn()} />);
+
+    expect(screen.getByText('未知（—）')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
+});
+
 describe('去字幕播放器', () => {
   it('去字幕是下载、重新生成、收藏后的第四个操作', () => {
     render(<TaskPreviewModal taskId="parent-a" outputUrl="/original.mp4" onClose={vi.fn()} />);

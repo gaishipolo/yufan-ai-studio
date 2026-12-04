@@ -17,7 +17,7 @@
 ## 为什么不写「扫所有 getattr」
 
 `getattr` 本身不是坏事——读 `route.path`、读 ORM 行的 `rowcount`、读
-`ModuleSpec` 的可选字段，都是正当用法。所以这里只盯**这 6 个能力名**：
+`ModuleSpec` 的可选字段，都是正当用法。所以这里只盯**这 7 个能力名**：
 它们已经有协议了，不许再退回 `getattr` 探测。
 """
 
@@ -50,6 +50,10 @@ PROTOCOLIZED_CAPABILITIES: frozenset[str] = frozenset(
         "supports_poll",
         "strict_model",
         "fail_on_model_gone",
+        # Task 7 起 `generation.runner` 用 `isinstance(provider, SettledBillingCapable)`
+        # 探测它；名字一旦回到 `getattr(provider, "fetch_settled_billing", None)`，
+        # 改名或拼错就只会安静地「这个供应商不结算」，账单差额永远查不出来。
+        "fetch_settled_billing",
     }
 )
 

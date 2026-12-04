@@ -21,9 +21,15 @@ import { useCreateTask } from '@/entities/task/api/task.queries';
 import {
   usePublishedSpecs,
   useSpecCompile,
+  useSpecEstimatedCost,
   useTemplateTags,
 } from '@/entities/template-spec/api/spec.queries';
-import type { SpecCompileOut, SpecSlotOut, TemplateSpecOut } from '@/shared/api/schema';
+import type {
+  SpecCompileOut,
+  SpecSlotOut,
+  TemplateCostEstimateOut,
+  TemplateSpecOut,
+} from '@/shared/api/schema';
 import { AssetPicker, type PickedAsset } from '@/features/template-specs/AssetPicker';
 import { ApiError, errorHttpStatus } from '@/shared/api/types';
 import { confirmStillValid } from './submitGuard';
@@ -41,6 +47,7 @@ import {
   Skeleton,
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
+import { formatCny } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useStickyFitHeight } from '@/shared/hooks/useStickyFitHeight';
@@ -214,6 +221,23 @@ function TemplateCard({
   );
 }
 
+/**
+ * 右栏那一行预估：`近 30 天预估 ¥12.34（3 次成功任务，跨版本，含折算）`。
+ *
+ * 口径必须写进括号里：`key` 是版本样本不够、回退到整个模板的均值；折算过的
+ * 金额是积分按比例换算的，带着误差。省略这两句，读者会把它当成精确报价。
+ * 没有样本、端口没接（mock 环境）都是同一句话 —— 不编造金额，也不摆 ¥0。
+ */
+function estimatedCostText(estimate: TemplateCostEstimateOut | undefined): string {
+  if (!estimate || estimate.scope === 'insufficient' || estimate.amountFen == null) {
+    return '近 30 天样本不足，暂无预估';
+  }
+  const extras = `${estimate.scope === 'key' ? '，跨版本' : ''}${
+    (estimate.convertedShare ?? 0) > 0 ? '，含折算' : ''
+  }`;
+  return `近 30 天预估 ${formatCny(estimate.amountFen)}（${estimate.samples ?? 0} 次成功任务${extras}）`;
+}
+
 /** 右栏分区：标题一行 + 内容；分区之间用细线，不再套一层边框盒。 */
 function PanelSection({
   title,
@@ -339,6 +363,10 @@ export function SpecLibrary() {
   }, [spec]);
   const version = spec?.latest;
   const focused = spec?.key ?? null;
+  /* 预估跟着「选中的模板 + 版本」走：换模板、换版本都要重新问，没选就不问。
+     它是右栏的一条辅助信息，失败也不该影响填表 —— 所以只降级成一句话。 */
+  const estimateQuery = useSpecEstimatedCost(focused, version?.version ?? null);
+  const estimateText = estimatedCostText(estimateQuery.data);
   /* 所有派生值一次算完：可见槽位、最低数量、文案格、缺料、提交值、确认行。
      页面只消费 plan，不再在 state 之间各自重算。 */
   const plan = useMemo(
@@ -850,6 +878,19 @@ export function SpecLibrary() {
                 </div>
               </div>
             </header>
+
+            {/* 预估花费贴在头下面、滚动区外面：它是「选这个模板大概要花多少」，
+                属于挑模板的一部分，不能随素材区滚走。高度写死（31px = 15 行高 +
+                8×2 内边距）：加载中换成「计算中…」时右栏不会跳；长了就截断，
+                完整口径放在 title 里。 */}
+            {focused ? (
+              <p
+                className="h-[31px] shrink-0 truncate border-b border-line-soft px-4 py-2 text-micro text-ink-mute"
+                title={estimateQuery.isPending ? undefined : estimateText}
+              >
+                {estimateQuery.isPending ? '预估花费计算中…' : estimateText}
+              </p>
+            ) : null}
 
             {/* 滚动条用细的（`scroll-thin`，见 index.css）：这栏只有 400px 宽，
                 8px 的全局滚动条会把槽位块挤窄。"stable" 让有没有滚动条两种情况等宽，

@@ -427,6 +427,29 @@ class SpecLimitsOut(CamelModel):
     image_prompt_execution_limit: int = prompt_limit_for_capability("image")
 
 
+class TemplateCostEstimateOut(CamelModel):
+    """模板预估花费：近 30 天成功任务的结算净额均值。
+
+    `scope` 说的是这个均值**按什么口径**算的：`version` 是按指定版本，
+    `key` 是版本样本不足后回退到「同模板所有版本」，`insufficient` 是样本
+    不够（`amountFen` 为 null，前端显示「样本不足」）。`amountFen` 是整数分，
+    null 不是 0。
+    """
+
+    amount_fen: int | None = Field(
+        default=None, description="预估净额（整数分）；null = 样本不足，不是 0"
+    )
+    samples: int = Field(default=0, description="参与均值的成功任务数")
+    scope: Literal["version", "key", "insufficient"] = Field(
+        default="insufficient",
+        description="口径：version 按指定版本 / key 回退到整个模板 / insufficient 样本不足",
+    )
+    converted_share: float = Field(
+        default=0.0, description="样本里由积分按比例折算的占比，0-1（换算过就有误差）"
+    )
+    window_days: int = Field(default=30, description="均值窗口（天）")
+
+
 # ---- 模板独立标签词表（2026-11-27）----
 # 与素材库词表互不影响：模板的分类轴是另一回事。标签存在 head 的 tag_ids
 # JSON 列，改了立即生效，不进发布快照。

@@ -2,32 +2,36 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useCan } from '@/shared/access/use-access';
 import { ErrorState, Notice, PageHeader, Segmented, Tabs, type TabItem } from '@/shared/ui';
-import { useUsageOverview, useUsageRecords } from '@/entities/usage/api/usage.queries';
+import { useUsageCost, useUsageOverview, useUsageRecords } from '@/entities/usage/api/usage.queries';
 import type { UsageGranularity, UsageScope } from '@/entities/usage/model/types';
 import { OverviewSection } from './OverviewSection';
+import CostSection from './CostSection';
 import { RecordsSection } from './RecordsSection';
 import {
   GRANULARITY_OPTIONS,
   RANGE_OPTIONS,
   SCOPE_OPTIONS,
   rangeBounds,
+  shanghaiRangeBounds,
   type RangeKey,
 } from './range';
 
 /** 明细每页条数。后端上限 100，这里取 20 —— 一屏能扫完，又不至于一次拉太多。 */
 const PAGE_SIZE = 20;
 
-type TabKey = 'overview' | 'records';
+type TabKey = 'overview' | 'cost' | 'records';
 
 /**
  * 用量看板。
  *
- * ## 页面为什么分成「概览 / 明细」两页签
+ * ## 页面为什么分成「概览 / 花费 / 明细」三页签
  *
- * 两者的读者不是同一个人：管理者看**概览**（这段时间生成了多少、趋势如何、
- * 谁用得最多），执行的人看**明细**（我昨天那条成片到底有没有算进去）。
+ * 三者的读者不是同一个人：管理者看**概览**（这段时间生成了多少、趋势如何、
+ * 谁用得最多），财务/负责人看**花费**（花了多少、谁花的、哪个模板花的），
+ * 执行的人看**明细**（我昨天那条成片到底有没有算进去）。
  * 混在一屏里，明细的表格会把上方的指标卡挤到折叠线以下 —— 首屏变成一张
- * 要滚的表，趋势图反而没人看。
+ * 要滚的表，趋势图反而没人看。花费还多一层理由：它读的是计费事件表，
+ * 与业务表不是同一个数据源，塞进概览会让只看用量的人白等一次聚合。
  *
  * ## 筛选条件全部挂在 URL 上
  *
@@ -51,7 +55,9 @@ export default function UsagePage() {
      回收）。后端会把越权请求降级成 mine，界面也必须显示 mine —— 否则用户看着
      「全部成员」，数据其实只有自己的，这个不一致比不给看更糟。 */
   const scope: UsageScope = requestedScope === 'all' && canReadAll ? 'all' : 'mine';
-  const tab: TabKey = searchParams.get('tab') === 'records' ? 'records' : 'overview';
+  const tabParam = searchParams.get('tab');
+  const tab: TabKey =
+    tabParam === 'records' ? 'records' : tabParam === 'cost' ? 'cost' : 'overview';
   const page = Math.max(1, Math.floor(Number(searchParams.get('page') ?? '1') || 1));
 
   const patchParams = useCallback(
@@ -80,8 +86,12 @@ export default function UsagePage() {
     [patchParams],
   );
 
-  /* 区间按 UTC 算，和后端的桶边界一致（图里的今天 = 列表里的今天）。 */
+  /* 区间按 UTC 算，和后端计数图表的桶边界一致（图里的今天 = 列表里的今天）。 */
   const bounds = useMemo(() => rangeBounds(range), [range]);
+
+  /* 花费的归日是上海日历（后端 `shanghai_today`），取数区间也得用同一张日历：
+     UTC 0–8 点之间「今天」会差一天，当天花费整段掉出「近 7 天」。 */
+  const costBounds = useMemo(() => shanghaiRangeBounds(range), [range]);
 
   const overviewParams = useMemo(
     () => ({ start: bounds.start, end: bounds.end, granularity, scope }),
@@ -91,17 +101,30 @@ export default function UsagePage() {
     () => ({ start: bounds.start, end: bounds.end, scope, page, pageSize: PAGE_SIZE }),
     [bounds.start, bounds.end, scope, page],
   );
+  /* 花费与总览的差别只有日历：同一屏上的「趋势」和「合计」仍是同一段时间，
+     粒度与范围也一致，只是首尾日期按上海算。 */
+  const costParams = useMemo(
+    () => ({ start: costBounds.start, end: costBounds.end, granularity, scope }),
+    [costBounds.start, costBounds.end, granularity, scope],
+  );
 
   const overview = useUsageOverview(overviewParams, tab === 'overview');
+  const cost = useUsageCost(costParams, tab === 'cost');
   const records = useUsageRecords(recordsParams, tab === 'records');
 
   const tabItems: TabItem<TabKey>[] = [
     { value: 'overview', label: '概览' },
+    { value: 'cost', label: '花费' },
     { value: 'records', label: '明细' },
   ];
 
   const rangeLabel = RANGE_OPTIONS.find((option) => option.value === range)?.label ?? '近 30 天';
   const scopeLabel = scope === 'all' ? '全部成员' : '我的';
+  /* 表头的日期跟着页签走：概览与明细的桶按 UTC 归日，花费按上海日历归日。
+     花费页签继续写「UTC」就是把上海日说成 UTC 日 —— 上海 0–8 点差一天，
+     用户照表头核对区间会核对错。 */
+  const headerBounds = tab === 'cost' ? costBounds : bounds;
+  const headerZone = tab === 'cost' ? '（上海日）' : ' UTC';
   const totalPages = records.data ? Math.max(1, Math.ceil(records.data.total / PAGE_SIZE)) : 0;
 
   return (
@@ -115,7 +138,7 @@ export default function UsagePage() {
             <span>{scopeLabel}</span>
             <span>·</span>
             <span className="font-mono tabular-nums">
-              {bounds.start} → {bounds.end} UTC
+              {headerBounds.start} → {headerBounds.end}{headerZone}
             </span>
           </span>
         }
@@ -128,7 +151,8 @@ export default function UsagePage() {
         }
       />
 
-      {/* 筛选条：三组互斥选项，各管一件事。粒度只影响趋势图，所以只在概览页签下显示 —— */}
+      {/* 筛选条：三组互斥选项，各管一件事。粒度只影响趋势图（概览与花费各有一张），
+          明细没有趋势，所以明细页签下不显示。 */}
       <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-2.5">
         <Segmented
           className="max-sm:w-full"
@@ -137,7 +161,7 @@ export default function UsagePage() {
           onChange={(value) => patchFilter({ range: value === '30d' ? undefined : value })}
           aria-label="时间区间"
         />
-        {tab === 'overview' && (
+        {tab !== 'records' && (
           <Segmented
             className="max-sm:w-full"
             options={GRANULARITY_OPTIONS}
@@ -194,6 +218,17 @@ export default function UsagePage() {
               <OverviewSection data={overview.data} granularity={granularity} />
             </>
           ) : null}
+        </div>
+      ) : tab === 'cost' ? (
+        <div className="mt-3.5">
+          <CostSection
+            data={cost.data}
+            isPending={cost.isPending}
+            error={cost.error}
+            onRetry={() => void cost.refetch()}
+            retrying={cost.isFetching}
+            granularity={granularity}
+          />
         </div>
       ) : (
         <div className="mt-3.5">

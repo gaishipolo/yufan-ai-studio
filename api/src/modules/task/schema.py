@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, field_validator
 
@@ -34,6 +34,38 @@ class TaskVariantOut(CamelModel):
     progress: int = Field(default=0, description="生成进度 0-100")
     output_url: str | None = Field(default=None, description="去字幕成片地址；未完成时为 null")
     error_message: str | None = Field(default=None, description="失败原因，成功时为 null")
+
+
+class TaskCostOut(CamelModel):
+    """一次生成的花费。
+
+    `amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。
+    免费队列（业务行 `billingMode="free"`，端口不产生这个状态）分两档：
+    **没有净额**（端口没这条记录，或净额为 0，例如扣过又全额退回）时是
+    `free`；真留下正数净额时是端口的 `settled` + 真实金额——异常扣费
+    不能被盖成「免费」。`refundedFen` 是已退回的分，净额已含退款，
+    这里单独给出来是为了让用户看到「退过一次」。
+    """
+
+    amount_fen: int | None = Field(
+        default=None, description="净花费（整数分）；null = 未知，不是 0"
+    )
+    state: Literal["settled", "estimate", "unknown", "free"] = Field(
+        default="unknown",
+        description=(
+            "settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列（未花钱）"
+        ),
+    )
+    kind: Literal["money", "credits"] | None = Field(
+        default=None, description="计费单位：money 现金 / credits 积分；未知为 null"
+    )
+    converted: bool = Field(
+        default=False, description="金额是否由积分按比例换算得出（换算过就有误差）"
+    )
+    refunded_fen: int = Field(default=0, description="已退回的积分/金额（整数分），无退款为 0")
+    occurred_at: UtcDateTime | None = Field(
+        default=None, description="花费发生的时刻（UTC）；未知为 null"
+    )
 
 
 class TaskOut(CamelModel):
@@ -87,6 +119,10 @@ class TaskOut(CamelModel):
             "LibTV 的队列位次只能按上游 task_id 查，前端拿它拆出 task_id 去"
             "`POST /model-driver/libtv/progress`，不必由后端再存一份排队快照"
         ),
+    )
+    cost: TaskCostOut = Field(
+        default_factory=TaskCostOut,
+        description="本次生成的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示",
     )
 
 

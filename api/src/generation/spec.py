@@ -65,6 +65,10 @@ class GenerationRecord:
     submit_mode: str | None = None
     # 业务表的「终态」取值可能不同（如任务表用 completed），由 store 在映射时指定
     terminal_statuses: tuple[str, ...] = (STATUS_SUCCEEDED, STATUS_FAILED)
+    #: 任务行上的模板快照（`driver_jobs` 没有模板，恒为 None）。
+    template_key: str | None = None
+    template_version: str | None = None
+    template_name: str | None = None
     # 业务可指定本轮执行/人工恢复起点；未提供时仍按创建时间计算预算。
     timeout_started_at: datetime | None = None
 

@@ -31,6 +31,7 @@ from core.idempotency import fingerprint_matches, request_fingerprint
 from core.library_refs import resolve_reference_images
 from core.library_text import dumps_text_refs, freeze_text_refs
 from core.logging import get_logger
+from core.ports.billing import TaskCost, billing
 from core.ports.library_lookup import LibraryAssetKind
 from core.ports.submission_ledger import abandon_submission
 from core.ports.template_catalog import get_template_catalog, has_template_catalog
@@ -69,6 +70,7 @@ from modules.task.pipeline import KIND_VIDEO
 from modules.task.repository import TaskRepository
 from modules.task.schema import (
     CreateTaskIn,
+    TaskCostOut,
     TaskListOut,
     TaskListQuery,
     TaskOut,
@@ -78,6 +80,60 @@ from modules.task.schema import (
 )
 
 logger = get_logger(__name__)
+
+
+def cost_out(cost: TaskCost | None, *, billing_mode: str | None = None) -> TaskCostOut:
+    """端口结果 → 出参。
+
+    状态优先级（前一条压过后面所有）：
+
+    1. `billingMode == "free"` 且**没有净额**（端口没这条记录，或记录里
+       `amount_fen` 为空 / 为 0）→ `free`。免费队列按定义没花钱：端口可能因为
+       供应商不上报而给不出值，也可能是扣过又全额退回后净额归零——后者说
+       「免费」比说「已结算 ¥0.00」更准确。
+    2. 其余情况照抄端口的状态与金额，**不**把 None 说成 `settled`——未知就是
+       未知，前端据此显示「暂无花费」而不是「0」。
+
+    所以免费队列若真留下正数净额（`amount_fen` > 0），出参是端口的 `settled`
+    + 真实金额：那是异常扣费，必须让它露出来，不能被 `free` 盖掉——`free`
+    的含义就是「没花钱」，两者同时成立是自相矛盾。
+    """
+    free = billing_mode == "free" and (cost is None or cost.amount_fen in (None, 0))
+    if cost is None:
+        return TaskCostOut(state="free" if free else "unknown")
+    return TaskCostOut(
+        amount_fen=cost.amount_fen,
+        state="free" if free else cost.state,
+        kind=cost.kind,
+        converted=cost.converted,
+        refunded_fen=cost.refunded_fen,
+        occurred_at=cost.occurred_at,
+    )
+
+
+async def load_costs(*, source: str, task_ids: Sequence[str]) -> dict[str, TaskCost]:
+    """一次批量读花费。端口没接上、或读失败时返回空表：调用方按「没有计费数据」处理。
+
+    计费是**次要数据源**：事件表缺列 / 迁移没跑 / 数据库抖动都不该让任务中心
+    （详情、列表、任务中心 feed）整页 500。读不出来就是「不知道花了多少」，
+    前端显示「暂无花费」，等下一次请求再试。
+
+    `asyncio.CancelledError` 继承自 `BaseException`，下面的 `except Exception`
+    捕不到它，取消语义不受影响。
+    """
+    port = billing()
+    if port is None or not task_ids:
+        return {}
+    try:
+        return await port.task_costs(source=source, task_ids=task_ids)
+    except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让任务中心跟着挂
+        logger.warning(
+            "读取任务花费失败，按未知处理 source=%s count=%d",
+            source,
+            len(task_ids),
+            exc_info=True,
+        )
+        return {}
 
 #: 去字幕模型的 id（驱动里同名常量；这里只用它写库与解析规格）
 DESUBTITLE_MODEL_ID = "libtv-subtitle-eraser"
@@ -986,6 +1042,9 @@ class TaskService:
         favorited = bool(await self.repo.favorite_task_ids(actor.id, [task.id]))
         out = self.to_out(task, favorited=favorited)
         out.subtitle_erase = await self._subtitle_variant(task)
+        out.cost = await self._cost_out(
+            source="video", task_id=task.id, billing_mode=task.billing_mode
+        )
         if out.cover_url:
             try:
                 out.cover_url = (await artifact_urls([out.cover_url]))[0] or out.cover_url
@@ -996,6 +1055,13 @@ class TaskService:
     async def _subtitle_variant(self, task: VideoTask) -> TaskVariantOut | None:
         """这条任务的去字幕版（没有就 None），成片地址现签。"""
         return (await self.subtitle_variants([task.id])).get(task.id)
+
+    async def _cost_out(
+        self, *, source: str, task_id: str, billing_mode: str | None
+    ) -> TaskCostOut:
+        """单条花费。批量场景用 `load_costs` + `cost_out`，不要逐条走这里。"""
+        costs = await load_costs(source=source, task_ids=[task_id])
+        return cost_out(costs.get(task_id), billing_mode=billing_mode)
 
     async def subtitle_variants(self, task_ids: Sequence[str]) -> dict[str, TaskVariantOut]:
         """列表与详情共用一次批量查询、一次地址转换，避免逐卡查派生任务。"""
@@ -1034,6 +1100,10 @@ class TaskService:
         variants = await self.subtitle_variants([task.id for task in tasks])
         for out in outs:
             out.subtitle_erase = variants.get(out.id)
+        # 一页一次批量取花费：逐条查就是 24 次端口往返。
+        costs = await load_costs(source="video", task_ids=[task.id for task in tasks])
+        for out, task in zip(outs, tasks, strict=True):
+            out.cost = cost_out(costs.get(task.id), billing_mode=task.billing_mode)
         keys = [out.cover_url for out in outs]
         if not any(keys):
             return outs

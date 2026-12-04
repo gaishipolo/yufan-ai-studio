@@ -16,6 +16,8 @@
 - 白名单两项固定声明（安全防线，归 image / library，文案必须精确）；
 - 供应商接入项**从已登记的 `DriverSettings` 自动发现** —— 新增供应商只要按约定
   声明 `api_key` / `base_url`，运维页就自动出现，不需要记得来改这里。
+- 积分换算比例项（`计费`）**按已加载的驱动名派生**（`driver_summaries()`）：
+  键名规则与 `infra.billing.rates` 读的一致，公共代码里不出现任何供应商名。
 
 「哪些配置能在页面上改」只有这一处来源：前端展示、写入键校验、脱敏规则都读它。
 少一处就会漂移 —— 要么页面摆了改不动的控件，要么接口收了不该收的键。
@@ -51,10 +53,12 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.logging import get_logger
+from infra.billing.rates import RATE_KEY_PREFIX
 from infra.http import validate_public_url
 from infra.runtime_settings import store
 from infra.runtime_settings.resolve import ConfigUnavailable, get_resolver
@@ -66,6 +70,10 @@ _MAX_VALUE_LEN = 2048
 #: 域名白名单单项：只认 host[:port]，不认带协议/路径的 URL（那是 SSRF 入口）。
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$")
 _URL_RE = re.compile(r"^https?://[^\s]+$", re.IGNORECASE)
+#: 积分换算比例的上界 / 下界 / 归一化后的字符上限（下界见 `_validate_rate`）。
+_MAX_RATE = Decimal("1000")
+_MIN_RATE = Decimal("1e-9")
+_MAX_RATE_TEXT_LEN = 24
 
 
 def _validate_hosts(value: str) -> str:
@@ -143,6 +151,39 @@ def _validate_bool(value: str) -> str:
     if normalized in ("0", "false", "no", "off"):
         return "false"
     raise ValueError("只接受 true / false")
+
+
+def _validate_rate(value: str) -> str:
+    """积分 → 人民币比例：正十进制；留空表示不换算（删除该行）。
+
+    `rates.credit_rate` 把 0 与非法值一律当「未知」，所以这里对 0 直接拒绝
+    （提示文案里另有说明）。`is_finite()` 必须排在比较之前：`Decimal("NaN") <= 0`
+    本身就会抛 `InvalidOperation`，而那是 `ArithmeticError`，不是 `ValueError`。
+
+    下界不是洁癖：`1e-1000000` 是正的有限十进制，能过「> 0」，但下面要把它展开成
+    普通定点字符串存进 `runtime_settings` —— 那是一百多万字符，每个副本解密一遍。
+    `Decimal()` 的指数因此必须被下界先截住（比较是精确的，不展开位数）。
+    """
+    text = value.strip()
+    if not text:
+        return ""
+    try:
+        rate = Decimal(text)
+    except InvalidOperation as exc:
+        raise ValueError("积分换算比例必须是十进制数，例如 0.05") from exc
+    if not rate.is_finite() or rate <= 0 or rate > _MAX_RATE:
+        raise ValueError(f"积分换算比例必须大于 0 且不超过 {_MAX_RATE}")
+    if rate < _MIN_RATE:
+        # 文案写普通小数：`_MIN_RATE` 直接格式化是科学计数法（1E-9），对运维不好读。
+        raise ValueError("积分换算比例必须不小于 0.000000001（即 1e-9），例如 0.05")
+    # `normalize()` 按上下文精度（28 位有效数字）收敛，长度已基本有界；
+    # 这条长度兜底防的是「日后有人调低下界」时同样的撑库问题。
+    normalized = format(rate.normalize(), "f")
+    if len(normalized) > _MAX_RATE_TEXT_LEN:
+        raise ValueError(
+            f"积分换算比例精度过高（最多 {_MAX_RATE_TEXT_LEN} 个字符），例如 0.05"
+        )
+    return normalized
 
 
 _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
@@ -281,11 +322,88 @@ def _discover_vendor_fields() -> tuple[ConfigField, ...]:
     return tuple(found[key] for key in sorted(found))
 
 
-FIELDS: tuple[ConfigField, ...] = _ALLOWLIST_FIELDS + _discover_vendor_fields()
+_BILLING_GROUP = "计费"
 
-_FIELDS_BY_KEY = {field.key: field for field in FIELDS}
-if len(_FIELDS_BY_KEY) != len(FIELDS):  # pragma: no cover - 声明写错时必须早炸
-    raise RuntimeError("runtime_config.FIELDS 有重复 key")
+
+def _discover_billing_fields() -> tuple[ConfigField, ...]:
+    """按已加载驱动派生积分换算比例项。键用驱动名，公共代码不写供应商名。
+
+    比例归 `infra.billing.rates` 读，键名规则只有那一处来源：前缀直接取
+    `RATE_KEY_PREFIX`，拼法与该模块的 `rate_key()` 一致（前缀 + 大写驱动名）。
+    这里自己写一遍前缀就会漂移 —— 页面上填得下、计费侧永远读不到。
+    import 放在函数里：`driver_summaries()` 会触发驱动发现，顶层导入会成环。
+    """
+    from modules.model_driver.registry import driver_summaries
+
+    fields: list[ConfigField] = []
+    for item in driver_summaries():
+        if not item.loaded:
+            continue
+        key = f"{RATE_KEY_PREFIX}{item.name.upper()}"
+        fields.append(
+            ConfigField(
+                key,
+                f"{item.name} 积分换算（元/积分）",
+                _BILLING_GROUP,
+                secret=False,
+                validate=_validate_rate,
+                hint=(
+                    "仅当该供应商按积分计费时需要；1 积分 = 该值人民币；"
+                    "留空表示不换算（费用显示未知）；填 0 等同未配置，费用显示未知"
+                ),
+            )
+        )
+    return tuple(sorted(fields, key=lambda field: field.key))
+
+
+#: 整份可编辑清单：白名单 + 供应商接入项 + 按驱动派生的积分换算比例。
+#:
+#: **首次访问时才构建**（见 `_build_fields`），运行期由模块级 `__getattr__`
+#: 提供 —— `from ...runtime_config import FIELDS` 与 `runtime_config.FIELDS`
+#: 都照常用。这里只写类型标注、不赋值，是为了让类型检查认得这个名字。
+FIELDS: tuple[ConfigField, ...]
+
+
+def _build_fields() -> tuple[ConfigField, ...]:
+    """构建整份清单，并守住「key 不重复」。
+
+    为什么不在 import 期直接算：积分比例项来自 `driver_summaries()`，那会触发
+    驱动发现，发现完还要把驱动自报的端点挂到 `modules.model_driver.router` 上。
+    而本模块正是被 `router` 顶层 import 的（它要用 `apply_updates` / `list_items`），
+    于是 import 期算清单就会在「router 模块还没执行完、`router` 对象还不存在」时
+    回头 import 它 —— 循环导入。清单改为首次使用时构建（进程内只构建一次），
+    那时 `router` 早已加载完毕。
+    """
+    fields = _ALLOWLIST_FIELDS + _discover_vendor_fields() + _discover_billing_fields()
+    by_key = {field.key: field for field in fields}
+    if len(by_key) != len(fields):  # pragma: no cover - 声明写错时必须早炸
+        raise RuntimeError("runtime_config.FIELDS 有重复 key")
+    return fields
+
+
+_FIELDS_CACHE: tuple[ConfigField, ...] | None = None
+_FIELDS_BY_KEY_CACHE: dict[str, ConfigField] | None = None
+
+
+def _fields() -> tuple[ConfigField, ...]:
+    global _FIELDS_CACHE
+    if _FIELDS_CACHE is None:
+        _FIELDS_CACHE = _build_fields()
+    return _FIELDS_CACHE
+
+
+def _fields_by_key() -> dict[str, ConfigField]:
+    global _FIELDS_BY_KEY_CACHE
+    if _FIELDS_BY_KEY_CACHE is None:
+        _FIELDS_BY_KEY_CACHE = {field.key: field for field in _fields()}
+    return _FIELDS_BY_KEY_CACHE
+
+
+def __getattr__(name: str) -> tuple[ConfigField, ...]:
+    """PEP 562：清单惰性构建，名字对外仍是 `runtime_config.FIELDS`。"""
+    if name == "FIELDS":
+        return _fields()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,7 +459,7 @@ def list_items() -> tuple[ConfigItem, ...]:
     """
     resolver = get_resolver()
     items: list[ConfigItem] = []
-    for field in FIELDS:
+    for field in _fields():
         value, source = resolver.effective(field.key)
         if field.input_type == "boolean" and not value:
             value = "false"
@@ -387,7 +505,7 @@ def _validate_value(field: ConfigField, value: str) -> str:
 
 def validate_value(key: str, value: str) -> str:
     """导入命令复用页面同一套校验；未知键直接拒绝。"""
-    field = _FIELDS_BY_KEY.get(key)
+    field = _fields_by_key().get(key)
     if field is None:
         raise ValueError(f"不支持编辑的配置项：{key}")
     return _validate_value(field, value)
@@ -402,7 +520,8 @@ async def apply_updates(
     由进程环境变量提供的项跳过并说明 —— 写了也不生效，不能骗用户。
     值没变的不写库：revision 一涨，所有副本都要重读并解密一遍整表。
     """
-    unknown = set(values) - set(_FIELDS_BY_KEY)
+    by_key = _fields_by_key()
+    unknown = set(values) - set(by_key)
     if unknown:
         raise ValueError("不支持编辑的配置项：" + "、".join(sorted(unknown)))
 
@@ -411,7 +530,7 @@ async def apply_updates(
     removals: set[str] = set()
     secret_keys: set[str] = set()
     for key, raw in values.items():
-        field = _FIELDS_BY_KEY[key]
+        field = by_key[key]
         if key in os.environ:
             skipped.append(key)
             continue
@@ -428,7 +547,7 @@ async def apply_updates(
             secret_keys.add(key)
         changes[key] = value
 
-    current = {field.key: get_resolver().effective(field.key)[0] for field in FIELDS}
+    current = {field.key: get_resolver().effective(field.key)[0] for field in _fields()}
     real = {key: value for key, value in changes.items() if current.get(key, "") != value}
     real_removals = {key for key in removals if current.get(key, "")}
     unchanged = tuple(

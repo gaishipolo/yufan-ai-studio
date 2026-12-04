@@ -202,6 +202,8 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
                     VideoTask.created_at,
                     VideoTask.author_id,
                     VideoTask.author_name,
+                    VideoTask.template_key,
+                    VideoTask.template_name,
                 )
                 .where(*conditions)
                 .order_by(VideoTask.created_at.desc(), VideoTask.id.desc())
@@ -225,6 +227,8 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
             owner_id=author_id,
             owner_name=names.get(str(author_id)) or (author_name or ""),
             detail_url=f"/tasks?source=video&keyword={record_id}",
+            template_key=template_key,
+            template_name=template_name,
         )
         for (
             record_id,
@@ -236,6 +240,8 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
             created_at,
             author_id,
             author_name,
+            template_key,
+            template_name,
         ) in rows
     ]
     return UsageRecordPage(items=items, total=total)
