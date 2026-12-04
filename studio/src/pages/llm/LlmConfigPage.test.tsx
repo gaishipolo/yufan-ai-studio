@@ -189,7 +189,14 @@ describe('LLM 配置页', () => {
         name: 'minimax2',
         baseUrl: provider.baseUrl,
         apiKey: '',
-        models: [{ id: 'minimax2/flash', upstream: 'MiniMax-M3.1-Flash' }],
+        models: [
+          {
+            id: 'minimax2/flash',
+            upstream: 'MiniMax-M3.1-Flash',
+            // 旧配置没有 capabilities：按文本读，保存时明确提交
+            capabilities: ['text'],
+          },
+        ],
       }),
     );
   });
@@ -211,8 +218,147 @@ describe('LLM 配置页', () => {
       name: 'minimax',
       baseUrl: 'https://api.minimaxi.com/v1',
       apiKey: 'sk-secret',
-      models: [{ id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash' }],
+      models: [
+        {
+          id: 'minimax/flash',
+          upstream: 'MiniMax-M3.1-Flash',
+          capabilities: ['text'],
+        },
+      ],
     });
+  });
+
+  it('每个模型行都有文本/图片/视频能力勾选，新模型默认只有文本', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /新增供应商/ }));
+    await user.click(screen.getByRole('button', { name: /加一个模型映射/ }));
+
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeChecked();
+    expect(screen.getByLabelText('模型 1 图片能力')).not.toBeChecked();
+    expect(screen.getByLabelText('模型 1 视频能力')).not.toBeChecked();
+  });
+
+  it('能力可以多选组合，保存时按 text/image/video 顺序提交', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({ providers: [provider] });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    await user.click(screen.getByLabelText('模型 1 视频能力'));
+    await user.click(screen.getByLabelText('模型 1 图片能力'));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['text', 'image', 'video'],
+            },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('取消文本后保留其它能力，不会提交空能力', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({ providers: [provider] });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    await user.click(screen.getByLabelText('模型 1 视频能力'));
+    // 已有视频垫底，文本可以取消
+    await user.click(screen.getByLabelText('模型 1 文本能力'));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash', capabilities: ['video'] },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('最后一种能力不能取消：检查框置灰，避免提交空能力被服务端拒绝', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({ providers: [provider] });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    // 只有文本时它是最后一种能力
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeDisabled();
+    expect(screen.getByLabelText('模型 1 视频能力')).toBeEnabled();
+
+    await user.click(screen.getByLabelText('模型 1 视频能力'));
+    // 有了视频，文本可以取消
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeEnabled();
+    await user.click(screen.getByLabelText('模型 1 文本能力'));
+    // 现在视频是最后一种能力，锁住
+    expect(screen.getByLabelText('模型 1 视频能力')).toBeDisabled();
+    expect(screen.getByLabelText('模型 1 视频能力')).toBeChecked();
+  });
+
+  it('供应商卡片按模型展示能力，旧数据没有能力字段时显示文本', async () => {
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash' },
+            {
+              id: 'minimax/vl',
+              upstream: 'MiniMax-VL',
+              capabilities: ['text', 'image', 'video'],
+            },
+          ],
+        },
+      ],
+      modelChain: [],
+    });
+    renderPage();
+    expect(await screen.findByText('文本')).toBeInTheDocument();
+    expect(screen.getByText('文本 · 图片 · 视频')).toBeInTheDocument();
+  });
+
+  it('页面不认识的能力标记原样保留，并给出可取消的勾选框', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['text', 'audio'],
+            },
+          ],
+        },
+      ],
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    const audio = screen.getByLabelText('模型 1 audio能力');
+    expect(audio).toBeChecked();
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash', capabilities: ['text', 'audio'] },
+          ],
+        }),
+      ),
+    );
   });
 
   it('拉取的模型列在编辑弹窗里，点一下加进映射，已加的置灰', async () => {
