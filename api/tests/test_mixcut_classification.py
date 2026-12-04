@@ -3,6 +3,10 @@
 这些用例不打通真实模型：`modules.mixcut.classification.llm_complete` 被替换成
 记录请求的假函数，`get_resolver` 返回一份假的 LLM 供应商快照。断言的是
 HTTP 外部行为 + 真正发给 LLM 的请求形状（原始字节、提示词、参数、预算）。
+
+网关错误那几条走真实链路（`infra.llm.complete` → 供应商加载 → 客户端），
+只把客户端的 `httpx` 传输换成 `MockTransport`：验的是「4xx/413/429 原样透传」，
+不是「把假异常再抛一次」。
 """
 
 from __future__ import annotations
@@ -10,9 +14,12 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 from library_support import (
     insert_asset,
@@ -20,6 +27,7 @@ from library_support import (
     put_blob,
 )
 
+from core import audit
 from infra.llm import LlmResponse, LlmUsage
 from modules.mixcut import classification
 from modules.mixcut.schema import MixcutClassifyTestIn
@@ -28,6 +36,9 @@ API = "/api/v1"
 PROVIDER = "clsfy"
 VIDEO_MODEL = f"{PROVIDER}/vlm"
 TEXT_MODEL = f"{PROVIDER}/text"
+#: 网关错误用例用的供应商：走环境变量（真实 resolver 路径），与假快照互不干扰。
+GATEWAY_PROVIDER = "gwtest"
+GATEWAY_MODEL = f"{GATEWAY_PROVIDER}/vlm"
 VIDEO_BYTES = b"\x00\x00\x00\x18ftypmp42fake-video-payload-for-classification"
 
 
@@ -546,3 +557,257 @@ def test_schema_defaults_match_the_contract() -> None:
     assert payload.timeout_sec == 120
     assert payload.budget_sec == 180
     assert payload.extra_params == {}
+
+
+# --------------------------------------------------------------------------- #
+# 网关拒绝：4xx / 413 / 429 原样透传，不重试、不换模型、不改写上游原因
+# --------------------------------------------------------------------------- #
+
+
+def _env_provider(monkeypatch) -> None:
+    """用环境变量装一个真供应商：真实 resolver + 真实 `load_provider` 都能读到。
+
+    错误透传必须验真实链路（加载供应商 → 适配层 → 客户端分类），只在
+    `classification.llm_complete` 上抛假异常测不到「分类没被抹平」。
+    """
+    prefix = f"LLM_{GATEWAY_PROVIDER.upper()}"
+    monkeypatch.setenv(f"{prefix}_BASE_URL", "https://gateway.example.com/v1")
+    monkeypatch.setenv(f"{prefix}_API_KEY", "sk-gateway")
+    monkeypatch.setenv(
+        f"{prefix}_MODELS",
+        json.dumps(
+            [
+                {
+                    "id": GATEWAY_MODEL,
+                    "upstream": "vlm",
+                    "capabilities": ["text", "video"],
+                }
+            ]
+        ),
+    )
+
+
+def _install_gateway(monkeypatch, status: int, *, detail: str) -> list[httpx.Request]:
+    """把适配层的 httpx 客户端换成 MockTransport：不发真实请求。"""
+    from infra.llm.client import OpenAICompatibleClient
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status, json={"error": detail})
+
+    def fake_client(self: Any) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=10.0)
+
+    monkeypatch.setattr(OpenAICompatibleClient, "_client", fake_client)
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("status", "http_status"),
+    [
+        (400, 400),  # 普通 4xx：原样 400，不重试
+        (413, 400),  # 请求体过大：上游原因要看得见
+        (429, 429),  # 限流：429 语义不能变
+    ],
+)
+def test_gateway_rejection_is_passed_through(
+    client: TestClient, monkeypatch, status: int, http_status: int
+) -> None:
+    headers, owner_id = _admin(client)
+    _env_provider(monkeypatch)
+    calls = _install_gateway(monkeypatch, status, detail="payload too large")
+    reference_id, _ = _video_reference(client, headers, owner_id)
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id, modelId=GATEWAY_MODEL),
+        headers=headers,
+    )
+    assert response.status_code == http_status, response.text
+    message = response.json()["message"]
+    # 分类（异常类型 + 状态码）与上游原因都原样出来，不被包成 500 / 统一文案。
+    assert f"HTTP {status}" in message
+    assert "payload too large" in message
+    # 显式模型 id 只发一次：网关拒绝不触发降级、不重试、不换模型。
+    assert len(calls) == 1
+    assert str(calls[0].url) == "https://gateway.example.com/v1/chat/completions"
+
+
+def test_missing_asset_reference_is_404(client: TestClient, monkeypatch) -> None:
+    headers, _ = _admin(client)
+    _install_provider(monkeypatch)
+    seen = _install_completion(monkeypatch, text=_answer("", []))
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload("not-a-real-reference"),
+        headers=headers,
+    )
+    assert response.status_code == 404, response.text
+    assert response.json()["message"] == "剪辑素材不存在"
+    assert seen == []
+
+
+def test_unreadable_original_is_40095(client: TestClient, monkeypatch) -> None:
+    """原片不可读沿用 40095：配置管理员有测试权限，但没有这条素材的读权限。"""
+    admin, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    seen = _install_completion(monkeypatch, text=_answer("", []))
+    reference_id, _ = _video_reference(client, admin, owner_id)
+
+    _, viewer = make_user(client, admin, ["llm_config:write"])
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id),
+        headers=viewer,
+    )
+    assert response.status_code == 400, response.text
+    body = response.json()
+    assert body["code"] == 40095
+    assert "不可读" in body["message"]
+    assert seen == []
+
+
+def test_production_llm_config_is_not_modified(
+    client: TestClient, monkeypatch
+) -> None:
+    """测试只调模型：生产配置（供应商、模型、能力、降级链）跑完一字不差。"""
+    headers, owner_id = _admin(client)
+    _env_provider(monkeypatch)
+    _install_completion(monkeypatch, text=_answer("", []))
+    reference_id, _ = _video_reference(client, headers, owner_id)
+
+    before = client.get(f"{API}/llm-config/providers", headers=headers)
+    assert before.status_code == 200, before.text
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id, modelId=GATEWAY_MODEL),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+    after = client.get(f"{API}/llm-config/providers", headers=headers)
+    assert after.status_code == 200, after.text
+    assert after.json()["data"] == before.json()["data"]
+
+
+# --------------------------------------------------------------------------- #
+# 付费调用留痕：模型、用量、耗时、是否成功；不记提示词与回复正文
+# --------------------------------------------------------------------------- #
+
+
+@pytest.fixture
+def captured_audit() -> Iterator[list[audit.AuditEntry]]:
+    """收集审计条目；用例结束后把写入端还原成 app 启动时注册的数据库实现。"""
+    from db.audit_sink import write
+
+    entries: list[audit.AuditEntry] = []
+
+    async def sink(entry: audit.AuditEntry) -> None:
+        entries.append(entry)
+
+    audit.set_audit_sink(sink)
+    yield entries
+    audit.set_audit_sink(write)
+
+
+def _classification_audits(entries: list[audit.AuditEntry]) -> list[audit.AuditEntry]:
+    return [entry for entry in entries if entry.action == "mixcut.classification.test"]
+
+
+def test_paid_call_is_audited_without_prompt_or_response(
+    client: TestClient, monkeypatch, captured_audit: list[audit.AuditEntry]
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _install_completion(monkeypatch, text=_answer("", []), usage=(21, 9, 30))
+    reference_id, _ = _video_reference(client, headers, owner_id)
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+    entries = _classification_audits(captured_audit)
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.target_type == "mixcut_asset"
+    assert entry.target_id == reference_id
+    assert entry.actor_id
+    # 只记「花了多少」与「成没成」，不记提示词 / 回复正文 / 密钥。
+    assert set(entry.detail) == {
+        "model",
+        "prompt_tokens",
+        "completion_tokens",
+        "elapsed_ms",
+        "ok",
+    }
+    assert entry.detail["model"] == VIDEO_MODEL
+    assert entry.detail["prompt_tokens"] == 21
+    assert entry.detail["completion_tokens"] == 9
+    assert entry.detail["elapsed_ms"] >= 0
+    assert entry.detail["ok"] is True
+    assert "自定义分类提示词" not in json.dumps(entry.detail, ensure_ascii=False)
+
+
+def test_parse_failure_is_audited_as_not_ok(
+    client: TestClient, monkeypatch, captured_audit: list[audit.AuditEntry]
+) -> None:
+    """解析失败也照实记：调用已计费，账要对得上，但 ok=false。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    raw = "我觉得这是前段，但我不太确定。"
+    _install_completion(monkeypatch, text=raw)
+    reference_id, _ = _video_reference(client, headers, owner_id)
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["ok"] is False
+
+    entries = _classification_audits(captured_audit)
+    assert len(entries) == 1
+    assert entries[0].detail["ok"] is False
+    assert raw not in json.dumps(entries[0].detail, ensure_ascii=False)
+
+
+# --------------------------------------------------------------------------- #
+# 预算与耗时：总预算从读盘前开始，elapsedMs 只算模型调用
+# --------------------------------------------------------------------------- #
+
+
+def test_budget_clock_starts_before_reading_the_video(
+    client: TestClient, monkeypatch
+) -> None:
+    """总预算是「整次测试」的预算：读盘、查词表、拼提示词都算在里面。
+
+    用假时钟把三个时刻固定下来：预算起点 1000、调用起点 1010、调用结束 1012。
+    如果预算从调用前才开始（旧行为），deadline 会是 1070 而不是 1060。
+    """
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    seen = _install_completion(monkeypatch, text=_answer("", []))
+    reference_id, _ = _video_reference(client, headers, owner_id)
+
+    stamps = [1000.0, 1010.0, 1012.0]
+    monkeypatch.setattr(
+        classification, "time", SimpleNamespace(monotonic=lambda: stamps.pop(0))
+    )
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id, budgetSec=60),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert seen[0].deadline == 1060.0
+    # 读盘的 10 秒不算进「模型调用耗时」。
+    assert response.json()["data"]["elapsedMs"] == 2000

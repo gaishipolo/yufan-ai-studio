@@ -362,6 +362,99 @@ def provider_config(name: str, values: Mapping[str, str]) -> ProviderConfig:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class ProviderProfile:
+    """一个供应商「可直接使用」的快照：生效配置 + 规范化后的模型规格表。
+
+    运行时加载（`load_provider`）与业务预检（如素材分类测试）共用：网关是否
+    配好、模型表是否合法、模型 id 是否规范都只判一次，不各写一套口径。
+    """
+
+    config: ProviderConfig
+    #: 每项 `id` 已规范成 `<供应商>/<名字>`，且保证不重复。
+    specs: tuple[ModelSpec, ...]
+
+    def spec_of(self, platform_id: str) -> ModelSpec | None:
+        """按**规范化后**的平台模型 id 取规格；不在表里返回 None。"""
+        return next((spec for spec in self.specs if spec.id == platform_id), None)
+
+
+@dataclass(frozen=True, slots=True)
+class ModelProfile:
+    """平台模型 id 的解析结果：所属供应商的配置 + 该模型的规格（含能力标记）。"""
+
+    #: 规范化后的平台模型 id（`<供应商>/<名字>`）
+    model_id: str
+    provider: ProviderConfig
+    spec: ModelSpec
+
+
+def model_specs_of(config: ProviderConfig) -> tuple[ModelSpec, ...]:
+    """某个供应商的模型规格表：id 统一规范成 `<供应商>/<名字>`，重复 id 明确报错。
+
+    以前运行时建映射表、业务预检查能力各写一遍 normalize：同一份旧配置（没带
+    供应商前缀）在运行时 400、在预检里却能命中，两边结论相反。现在只有这里。
+    """
+    specs: list[ModelSpec] = []
+    seen: set[str] = set()
+    for spec in parse_model_specs(config.models):
+        model_id = normalize_model_id(config.name, spec.id)
+        if model_id in seen:
+            raise ValueError(f"模型 id 重复：{model_id}")
+        seen.add(model_id)
+        specs.append(ModelSpec(model_id, spec.upstream, spec.capabilities))
+    return tuple(specs)
+
+
+def load_provider_profile(name: str, values: Mapping[str, str]) -> ProviderProfile:
+    """读一个供应商的生效配置与模型规格表（缺网关 / 坏模型表都是 `ValueError`）。
+
+    `ValueError` 的文案可直接展示给用户；调用方决定包成哪个错误（运行时 400、
+    分类测试 40097）。这里**不判密钥**：运行时是发请求时才判（`require_api_key`），
+    保持原有语义；需要提前拦的调用方自己再查 `config.api_key`。
+    """
+    try:
+        config = provider_config(name, values)
+    except ValueError as exc:
+        raise ValueError(f"LLM 供应商配置有误：{exc}") from exc
+    if not config.base_url.strip():
+        raise ValueError(
+            f"LLM 供应商 {config.name} 未配置：请设置 {config.base_url_env}"
+            "（OpenAI 兼容端点）"
+        )
+    try:
+        specs = model_specs_of(config)
+    except ValueError as exc:
+        raise ValueError(
+            f"LLM 供应商 {config.name} 的模型映射（{config.models_env}）有误：{exc}"
+        ) from exc
+    return ProviderProfile(config=config, specs=specs)
+
+
+def resolve_model_profile(model_id: str, values: Mapping[str, str]) -> ModelProfile:
+    """平台模型 id → 供应商配置 + 模型规格（能力标记）。
+
+    「模型 id → 规格/能力」的唯一公开入口：id 语法、供应商网关、模型表、id
+    规范与查重都在这里判一次。失败一律 `ValueError`，文案可直接展示给用户。
+    密钥也提前判：预检方通常要为这次调用读大对象，缺密钥应该在读之前就拒绝。
+    """
+    wanted = model_id.strip()
+    provider_name = provider_of(wanted)
+    profile = load_provider_profile(provider_name, values)
+    config = profile.config
+    if not config.api_key.strip():
+        raise ValueError(
+            f"LLM 供应商 {config.name} 未配置：请设置 {config.api_key_env}"
+        )
+    normalized = normalize_model_id(provider_name, wanted)
+    spec = profile.spec_of(normalized)
+    if spec is None:
+        raise ValueError(
+            f"模型不在供应商 {config.name} 的模型映射（{config.models_env}）里：{normalized}"
+        )
+    return ModelProfile(model_id=normalized, provider=config, spec=spec)
+
+
 def provider_settings(name: str, values: Mapping[str, str]) -> LLMSettings:
     """某个供应商的 `LLMSettings`（运行时与配置页共用同一次解析）。
 
@@ -447,15 +540,19 @@ __all__ = [
     "MAX_CHAIN",
     "MAX_MODELS",
     "MODEL_CHAIN_KEY",
+    "ModelProfile",
     "ModelSpec",
     "ProviderConfig",
+    "ProviderProfile",
     "all_keys_of",
     "credentials_of",
     "discover_provider_names",
     "effective",
     "encode_model_chain",
     "keys_of",
+    "load_provider_profile",
     "model_prefix",
+    "model_specs_of",
     "normalize_capabilities",
     "normalize_model_chain",
     "normalize_model_id",
@@ -469,6 +566,7 @@ __all__ = [
     "provider_settings",
     "read_file_values",
     "read_lines",
+    "resolve_model_profile",
 ]
 
 

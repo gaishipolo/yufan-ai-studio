@@ -2,6 +2,9 @@
 
 只做后端能力，**不写素材、不写建议、不改生产配置**：测试接口是只读的，
 模型回复解析失败也按「测试结果」返回，由页面同时展示原始响应与原因。
+唯一会落库的是付费调用的留痕（`mixcut.classification.test`：模型、token 用量、
+耗时、解析是否成功），不记提示词与回复正文 —— 与 `llm_config.provider.test`
+同一习惯，因为这次调用是真花钱的。
 
 为什么限制放在这里而不是 `infra.llm`：50MB / 30 秒是**业务上限**，不是协议
 能力；生产分类任务（后续 Task）会复用这里的常量与校验。适配层只负责把视频
@@ -33,6 +36,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.audit import record as audit
 from core.context import CurrentUser
 from core.exceptions import UpstreamError
 from core.ports.library_lookup import (
@@ -50,13 +54,7 @@ from infra.llm import (
     LlmVideoPart,
 )
 from infra.llm import complete as llm_complete
-from infra.llm.providers.source import (
-    CAPABILITY_VIDEO,
-    ModelSpec,
-    parse_model_specs,
-    provider_config,
-    provider_of,
-)
+from infra.llm.providers.source import CAPABILITY_VIDEO, resolve_model_profile
 from infra.runtime_settings.resolve import get_resolver
 from modules.mixcut.errors import (
     MixcutAssetNotFound,
@@ -125,48 +123,27 @@ def _reject(message: str) -> MixcutClassifyRejected:
     return MixcutClassifyRejected(message)
 
 
-def _require_video_model(model_id: str) -> None:
-    """模型必须已在 LLM 配置里标记「视频」能力。
+def _require_video_model(model_id: str) -> str:
+    """模型必须已在 LLM 配置里标记「视频」能力；返回规范化后的平台模型 id。
 
     网关 `/models` 不给能力字段，能力只能人工标注；没标视频就发视频，等于把
     失败留给上游（还照样计费）。这里在读取 50MB 原片之前就明确拒绝。
+
+    模型 id → 供应商配置 / 规格 / 能力走 `infra.llm` 的 `resolve_model_profile`：
+    与运行时加载供应商是**同一处口径**，预检不再自己重做一遍 model/provider 校验
+    （以前两边对「没带前缀的旧模型 id」会给出相反的结论）。
     """
-    wanted = model_id.strip()
     try:
-        provider_name = provider_of(wanted)
+        profile = resolve_model_profile(model_id, get_resolver().values())
     except ValueError as exc:
-        raise _reject(f"模型 id 不合法：{exc}") from exc
-
-    values = get_resolver().values()
-    try:
-        config = provider_config(provider_name, values)
-    except ValueError as exc:
-        raise _reject(f"LLM 供应商 {provider_name} 的配置有误：{exc}") from exc
-    if not config.base_url.strip():
+        # 文案来自 `infra.llm`，已按用户视角写清是前缀、网关、密钥还是模型表的问题。
+        raise _reject(str(exc)) from exc
+    if CAPABILITY_VIDEO not in profile.spec.capabilities:
         raise _reject(
-            f"LLM 供应商 {provider_name} 未配置网关：请设置 {config.base_url_env}"
-        )
-    if not config.api_key.strip():
-        raise _reject(
-            f"LLM 供应商 {provider_name} 未配置密钥：请设置 {config.api_key_env}"
-        )
-
-    try:
-        specs: tuple[ModelSpec, ...] = parse_model_specs(config.models)
-    except ValueError as exc:
-        raise _reject(f"LLM 供应商 {provider_name} 的模型映射有误：{exc}") from exc
-
-    spec = next((item for item in specs if item.id == wanted), None)
-    if spec is None:
-        raise _reject(
-            f"模型不在供应商 {provider_name} 的模型映射里：{wanted}；"
-            "请先在 LLM 配置页登记该模型"
-        )
-    if CAPABILITY_VIDEO not in spec.capabilities:
-        raise _reject(
-            f"模型 {wanted} 未标记「视频」能力，不能用于素材分类测试；"
+            f"模型 {profile.model_id} 未标记「视频」能力，不能用于素材分类测试；"
             "请先在 LLM 配置页为它勾选视频能力"
         )
+    return profile.model_id
 
 
 def _check_extra_params(extra_params: dict[str, Any]) -> None:
@@ -439,12 +416,45 @@ def _usage_of(answer: LlmResponse) -> MixcutClassifyUsageOut:
     )
 
 
+async def _audit_paid_call(
+    *,
+    actor: CurrentUser,
+    reference_id: str,
+    model: str,
+    usage: MixcutClassifyUsageOut,
+    elapsed_ms: int,
+    ok: bool,
+) -> None:
+    """一次付费调用的留痕：模型、token 用量、耗时、解析是否成功。
+
+    与 `llm_config.provider.test` 同一习惯：**不记**提示词、模型回复正文与密钥。
+    留痕失败不影响测试结果（`core.audit.record` 自己吞异常）。
+    """
+    await audit(
+        "mixcut.classification.test",
+        actor_id=actor.id,
+        target_type="mixcut_asset",
+        target_id=reference_id,
+        detail={
+            "model": model,
+            "prompt_tokens": usage.prompt_tokens,
+            "completion_tokens": usage.completion_tokens,
+            "elapsed_ms": elapsed_ms,
+            "ok": ok,
+        },
+    )
+
+
 async def run_classification_test(
     session: AsyncSession,
     actor: CurrentUser,
     payload: MixcutClassifyTestIn,
 ) -> MixcutClassifyTestOut:
     """执行一次单条素材分类测试：只读、不落建议、不改生产配置。"""
+    # 整次测试的总预算从**进入接口**就开始算：读盘、查词表、拼提示词都花在里面。
+    # `elapsedMs` 仍然只表示模型调用耗时，两个时钟分开。
+    budget_deadline = time.monotonic() + payload.budget_sec
+
     row = await session.get(MixcutAsset, payload.asset_id)
     if row is None:
         raise MixcutAssetNotFound()
@@ -459,7 +469,7 @@ async def run_classification_test(
         raise MixcutAssetUnreadable()
 
     # 模型能力在读取 50MB 原片之前校验：能力不对时连字节都不读。
-    _require_video_model(payload.model_id)
+    model_id = _require_video_model(payload.model_id)
     _check_extra_params(payload.extra_params)
     _require_video_asset(ref)
 
@@ -496,7 +506,7 @@ async def run_classification_test(
         **payload.extra_params,
     }
     request = LlmRequest(
-        model=payload.model_id.strip(),
+        model=model_id,
         messages=messages,
         params=params,
     )
@@ -507,7 +517,7 @@ async def run_classification_test(
         answer = await llm_complete(
             request,
             timeout_sec=payload.timeout_sec,
-            deadline=started + payload.budget_sec,
+            deadline=budget_deadline,
         )
     except httpx.HTTPError as exc:
         # 网络层异常（连不上 / 超时）客户端不包装；给一句不泄露细节的明确错误。
@@ -515,10 +525,18 @@ async def run_classification_test(
     elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
 
     usage = _usage_of(answer)
-    model = answer.platform_model or payload.model_id.strip()
+    model = answer.platform_model or model_id
     try:
         parsed = parse_classification_answer(answer.text, taxonomy)
     except ClassificationParseError as exc:
+        await _audit_paid_call(
+            actor=actor,
+            reference_id=payload.asset_id,
+            model=model,
+            usage=usage,
+            elapsed_ms=elapsed_ms,
+            ok=False,
+        )
         # HTTP 200 + ok=false：调用成功且已计费，解析失败是测试结果而不是传输错误。
         return MixcutClassifyTestOut(
             ok=False,
@@ -530,6 +548,14 @@ async def run_classification_test(
             elapsed_ms=elapsed_ms,
             error=str(exc),
         )
+    await _audit_paid_call(
+        actor=actor,
+        reference_id=payload.asset_id,
+        model=model,
+        usage=usage,
+        elapsed_ms=elapsed_ms,
+        ok=True,
+    )
     return MixcutClassifyTestOut(
         ok=True,
         model=model,

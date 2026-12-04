@@ -511,7 +511,8 @@ async def classification_test(
     _: None = Depends(
         rate_limit(
             "mixcut.classify.test",
-            # 一次测试会把整段视频发给付费模型；默认 120/min 的模块限流对这条太宽。
+            # 一次测试会把整段视频发给付费模型；模块默认 60/min 对这条太宽，
+            # 收到 20/min（与 `rate_limit_default_per_min` 取小，配置调低时仍然生效）。
             limit=min(settings.rate_limit_default_per_min, 20),
         )
     ),
