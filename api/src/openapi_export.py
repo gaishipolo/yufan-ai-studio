@@ -774,7 +774,6 @@ def export(
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         staged.append((path, content))
-        status[key] = "written"
 
     if check and stale:
         raise SystemExit(
@@ -791,6 +790,10 @@ def export(
     # `check=True` 走不到这里：那条路径只比对、不写盘。
     if staged:
         _write_all(staged)
+        # 状态在**真的写完之后**才置「written」：写盘失败时抛异常，
+        # 调用方拿不到这个字典 —— 但也不该有「报成功、其实没写」的时刻。
+        for path, _content in staged:
+            status[str(path)] = "written"
     return status
 
 
@@ -799,6 +802,13 @@ def _write_all(staged: list[tuple[Path, str]]) -> None:
 
     写阶段失败 → 一份都没替换，原文件原样保留（而不是「前两份已新」）。
     替换阶段用 `os.replace`：同卷内是原子的，不会出现「目标文件写了一半」。
+
+    两处**没有**做到的，别当成有：
+    - 替换阶段中途失败 → 前几份已替换、后面没替换，仍是混合状态（跨文件的
+      「全有或全无」需要事务或目录级切换，这里不做）；
+    - 临时文件落在**目标目录**（同卷才能原子替换），所以 `studio/` 下的
+      dev server 可能在毫秒级看到 `*.tmp` 文件。文件名带 `.tmp` 后缀、
+      生命周期只有一次写盘，正常不会被当作产物。
     """
     temporaries: list[tuple[Path, Path]] = []
     try:
