@@ -106,6 +106,9 @@ PERM_DRAFT_REVIEW = "library:draft:review"
 PERM_DELETE_ANY = "library:delete:any"
 #: 封装协作：改**别人**封装的名字/成员（仍要求这个包对本人可见）。
 PERM_PACK_UPDATE_ANY = "library:pack:update:any"
+#: 往可见封装里加入「不归自己、但自己可读」的素材。只放宽成员归属这一条，
+#: 不改变谁能编辑包，也不改变移出规则。
+PERM_PACK_MEMBER_ANY = "library:pack:member:any"
 
 #: 资产用途：`purpose = CASE` 表示「模板库的展示案例」。空串是普通素材。
 #: 用常量而不是散落的字符串字面量：这个值同时出现在 SQL 分支（`active_visible_clause`）、

@@ -106,6 +106,16 @@ module = ModuleSpec(
             pages=("page:library",),
         ),
         PermissionSpec(
+            "library:pack:member:any",
+            "往可见封装加入任意可读素材",
+            group="资产库",
+            description=(
+                "允许把自己可读、但不归自己所有的素材加入封装；"
+                "封装须对本人可见，移出规则不变"
+            ),
+            pages=("page:library",),
+        ),
+        PermissionSpec(
             "library:draft:review",
             "审核他人草稿",
             group="资产库",
