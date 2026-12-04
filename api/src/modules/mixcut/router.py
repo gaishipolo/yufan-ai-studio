@@ -11,6 +11,7 @@ from api.deps import PageDep, SessionDep, rate_limit
 from core.config import settings
 from core.response import ApiResponse, Page
 from infra import get_storage
+from modules.mixcut import classification_tasks
 from modules.mixcut.classification import run_classification_test
 from modules.mixcut.classification_config import settings_payload
 from modules.mixcut.classification_settings import (
@@ -22,6 +23,7 @@ from modules.mixcut.dependencies import (
     MixcutAssetManageDep,
     MixcutAssetReadDep,
     MixcutAssetServiceDep,
+    MixcutClassifyDep,
     MixcutClassifySettingsReadDep,
     MixcutClassifySettingsWriteDep,
     MixcutClassifyTestDep,
@@ -56,6 +58,8 @@ from modules.mixcut.schema import (
     MixcutCategoryOut,
     MixcutClassificationSettingsIn,
     MixcutClassificationSettingsOut,
+    MixcutClassifyTaskIn,
+    MixcutClassifyTaskOut,
     MixcutClassifyTestIn,
     MixcutClassifyTestOut,
     MixcutEstimateIn,
@@ -599,6 +603,77 @@ async def put_classification_settings(
         actor=actor.id,
     )
     return ApiResponse.ok(_classification_settings_out(state))
+
+
+@router.post(
+    "/classification/tasks",
+    status_code=status.HTTP_201_CREATED,
+    summary="从未分类素材发起 AI 分类任务（排队，逐条产出建议）",
+)
+async def create_classification_task(
+    payload: MixcutClassifyTaskIn,
+    session: SessionDep,
+    actor: MixcutClassifyDep,
+    _: None = Depends(
+        rate_limit(
+            "mixcut.classify.task",
+            # 一次任务 = 最多 10 次付费调用；按模块默认 60/min 太宽，收到 20/min。
+            limit=min(settings.rate_limit_default_per_min, 20),
+        )
+    ),
+) -> ApiResponse[MixcutClassifyTaskOut]:
+    """校验通过后建任务与逐条建议占位，状态 `queued`；本接口不调用模型。
+
+    - 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；
+    - 素材：1–10 条、不能重复、全部未分类、全部视频、原片 ≤50MB 且 ≤30 秒；
+    - 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；
+    - 同一素材同时只能有一条未处理的建议（不重复计费）。
+    """
+    return ApiResponse.ok(
+        await classification_tasks.create_task(session, actor, payload.asset_ids)
+    )
+
+
+@router.get(
+    "/classification/tasks/{task_id}",
+    summary="分类任务状态、汇总与逐条建议",
+)
+async def get_classification_task(
+    task_id: str,
+    session: SessionDep,
+    actor: MixcutClassifyDep,
+    include_raw: Annotated[
+        bool,
+        Query(
+            alias="includeRaw",
+            description="是否返回模型原始回复；默认不返回（可能几 KB/条）",
+        ),
+    ] = False,
+) -> ApiResponse[MixcutClassifyTaskOut]:
+    """重新打开历史任务的结果。
+
+    - 权限：`mixcut:asset:classify`（与发起同一开关：能看到付费结果的人就是能发起的人）；
+    - 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。
+    """
+    return ApiResponse.ok(
+        await classification_tasks.get_task(session, task_id, include_raw=include_raw)
+    )
+
+
+@router.post(
+    "/classification/tasks/{task_id}/cancel",
+    summary="取消分类任务（未开始的素材不再发送）",
+)
+async def cancel_classification_task(
+    task_id: str,
+    session: SessionDep,
+    actor: MixcutClassifyDep,
+) -> ApiResponse[MixcutClassifyTaskOut]:
+    """把任务标记为取消，未开始的建议置为「已跳过」。
+
+    本接口不打断在途请求（它跑完但不会被自动应用）；已结束的任务返回 422。
+    """
+    return ApiResponse.ok(await classification_tasks.cancel_task(session, actor, task_id))
 
 
 @router.get("/assets", summary="剪辑素材列表")

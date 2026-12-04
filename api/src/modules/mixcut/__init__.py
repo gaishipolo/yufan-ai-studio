@@ -51,6 +51,16 @@ module = ModuleSpec(
             pages=("page:mixcut-assets",),
         ),
         PermissionSpec(
+            "mixcut:asset:classify",
+            "发起、取消 AI 分类任务并应用分类建议",
+            description=(
+                "AI 分类会逐条调用付费视频模型（单批最多 10 条），因此与"
+                "「管理剪辑素材」分开：能改素材标签不等于能花钱调用模型。"
+            ),
+            group="混剪",
+            pages=("page:mixcut-assets",),
+        ),
+        PermissionSpec(
             "mixcut:taxonomy:manage",
             "管理剪辑素材的类别与标签",
             group="混剪",

@@ -228,3 +228,31 @@ class MixcutClassifyRejected(AppError):
     code = errors.code(400, 7)
     message = "素材不符合视频分类测试的条件，请换一条素材或模型后重试"
     http_status = 400
+
+
+class MixcutClassifyTaskNotFound(AppError):
+    """分类任务不存在（或已被清理）：历史记录不会随素材删除而消失，只可能是 id 不对。"""
+
+    code = errors.code(404, 9)
+    message = "分类任务不存在，请刷新分类历史后重试"
+    http_status = 404
+
+
+class MixcutClassifyTaskInvalid(AppError):
+    """发起分类时**选中的那批素材**不满足条件：条数、重复、已分类、已在别的任务里。
+
+    用 422 而不是 400/409：这是「请求里这组素材不能这样处理」，用户要做的是改选，
+    不是换素材文件（那是 `MixcutClassifyRejected` 的 400/7）。
+    """
+
+    code = errors.code(422, 6)
+    message = "选中的素材不能这样发起分类，请按提示调整选择后重试"
+    http_status = 422
+
+
+class MixcutClassifyTaskState(AppError):
+    """任务当前状态不允许这个操作（取消已完成/已取消的任务等）。"""
+
+    code = errors.code(422, 7)
+    message = "分类任务当前状态不允许这个操作，请刷新后重试"
+    http_status = 422

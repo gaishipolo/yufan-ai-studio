@@ -532,6 +532,7 @@ class MixcutAssetService:
         row = await self.session.get(MixcutAsset, reference_id)
         if row is None:
             raise MixcutAssetNotFound()
+        touched = False
         if category_id is not None:
             await self._require_category(category_id)
             if category_id != row.category_id:
@@ -542,6 +543,7 @@ class MixcutAssetService:
                     )
                 )
             row.category_id = category_id
+            touched = True
         if tag_ids is not None:
             await self._require_tags(row.category_id, tag_ids)
             await self.session.execute(
@@ -549,6 +551,10 @@ class MixcutAssetService:
             )
             for tag_id in dict.fromkeys(tag_ids):
                 self.session.add(MixcutAssetTag(mixcut_asset_id=row.id, tag_id=tag_id))
+            touched = True
+        if touched:
+            # 分类状态变了：版本 +1，让「发起时快照」的 AI 建议在应用时能被判为过期。
+            row.state_version += 1
         await self.session.commit()
 
         current_tags = list(
@@ -932,7 +938,11 @@ class MixcutAssetService:
                 await self.session.execute(
                     update(MixcutAsset)
                     .where(MixcutAsset.id.in_(targets))
-                    .values(category_id=category_id)
+                    .values(
+                        category_id=category_id,
+                        # 分类状态被改写：版本 +1（AI 建议的过期判断靠它）。
+                        state_version=MixcutAsset.state_version + 1,
+                    )
                 )
                 changed = [target for target in targets if category_of[target] != category_id]
                 if changed:
@@ -965,6 +975,8 @@ class MixcutAssetService:
                         self.session.add(
                             MixcutAssetTag(mixcut_asset_id=reference_id, tag_id=tag_id)
                         )
+            if targets and tag_ids:
+                await self._bump_versions(targets)
             affected = len(targets)
         elif action == "removeTags":
             if targets and tag_ids:
@@ -974,6 +986,7 @@ class MixcutAssetService:
                         MixcutAssetTag.tag_id.in_(list(tag_ids)),
                     )
                 )
+                await self._bump_versions(targets)
             affected = len(targets)
         elif action == "remove":
             if targets:
@@ -1895,6 +1908,20 @@ class MixcutAssetService:
             raise MixcutTagCategoryMismatch(
                 details={"categoryId": category_id, "tagIds": wrong}
             )
+
+    async def _bump_versions(self, reference_ids: Sequence[str]) -> None:
+        """批量改标签后递增分类版本：AI 建议的应用要用它判断素材是否被人工动过。
+
+        一次 `UPDATE` 而不是逐行 `+= 1`：目标可能上百条，逐行读改写会让这批
+        引用在事务里来回取行锁。重复递增没有副作用（应用方只比较相等）。
+        """
+        if not reference_ids:
+            return
+        await self.session.execute(
+            update(MixcutAsset)
+            .where(MixcutAsset.id.in_(list(reference_ids)))
+            .values(state_version=MixcutAsset.state_version + 1)
+        )
 
     def _to_out(
         self,

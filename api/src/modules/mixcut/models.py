@@ -22,6 +22,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -106,6 +107,13 @@ class MixcutAsset(Base, UUIDMixin, TimestampMixin):
     # 可空 = 「未分类」：允许先入库再补类别；不变量是未分类行**没有**标签。
     category_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_by: Mapped[str] = mapped_column(String(32), nullable=False)
+    # 分类状态的乐观锁版本：改类别 / 改标签时递增，**其他写（移动、复制）不动它**。
+    #
+    # 为什么需要：AI 建议是「发起时的判断」，人工可能在这期间已经把素材归好类。
+    # 应用建议时必须能证明「这条素材从发起到现在没被人动过」，只比 `category_id`
+    # 不够——人工把类别改成 B 又改回 A，两次写之间 AI 的结论已经不能代表现在。
+    # 分类任务在建任务时把当前版本抄进建议（`asset_version`），应用时做 CAS。
+    state_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
 class MixcutAssetProjection(Base, TimestampMixin):
@@ -270,3 +278,88 @@ class MixcutAssetTag(Base, UUIDMixin):
 
     mixcut_asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
     tag_id: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class MixcutClassificationTask(Base, UUIDMixin, TimestampMixin):
+    """一次手动发起的批量分类运行（最多 10 条素材，串行调用）。
+
+    **历史独立于素材**：任务与建议都不建外键、不随素材删除级联清理。删掉一条
+    素材之后，"谁在什么时候用哪个模型给它判过什么" 仍然要查得到（对账与追溯
+    的对象是那次付费调用，不是那条素材）。
+
+    设置快照在**发起时**冻结：之后配置页改了模型或提示词，重开历史任务看到的
+    仍是当时真正发出去的那一份，而不是现在生效的配置。
+    """
+
+    __tablename__ = "mixcut_classification_tasks"
+    __table_args__ = (
+        Index("ix_mixcut_classification_tasks_user", "created_by"),
+        Index("ix_mixcut_classification_tasks_status", "status"),
+    )
+
+    #: 发起人（谁付的这次调用）
+    created_by: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
+    #: 平台模型 id（已标「视频」能力的那一个）
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    #: 内置任务说明 + JSON schema 的版本号；改了提示词结构就换一个新值。
+    #: 它和 system prompt（可配置，快照里另存）不是一回事：后者是用户的话，前者是契约。
+    prompt_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    #: 发起时生效的设置快照：模型、温度、token、超时/预算、额外参数、system prompt。
+    #: 出参只回前几项，system prompt 只在库里留底（页面读它去配置页）。
+    settings: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    total_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    succeeded_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: 任务级失败原因（整批无法继续时）；单条失败写在建议的 `error` 上。
+    error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class MixcutClassificationSuggestion(Base, UUIDMixin, TimestampMixin):
+    """模型对**一条素材**给出的建议；建议不是事实，只有应用后才写素材。
+
+    `asset_id` 是剪辑素材**引用** id；`library_asset_id` 是发起时的原片 id，
+    只做溯源快照（引用被删后仍能回答"当时分类的是哪个文件"）。两者都不做外键。
+    """
+
+    __tablename__ = "mixcut_classification_suggestions"
+    __table_args__ = (
+        Index("ix_mixcut_classification_suggestions_task", "task_id"),
+        Index("ix_mixcut_classification_suggestions_asset", "asset_id"),
+        Index("ix_mixcut_classification_suggestions_status", "status"),
+    )
+
+    task_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 剪辑素材引用 id（接口与前端认这个）
+    asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 发起时的素材库原片 id（溯源用，不做外键）
+    library_asset_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    #: 空值 = 模型判断不出类别（或还没跑）；此时 `tag_ids` 必为空。
+    category_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    tag_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reason: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    #: 模型原始回复：留底用于「是模型问题还是解析问题」；读取接口默认不返回。
+    raw_response: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: 模型调用耗时（毫秒）；没跑过是 0
+    elapsed_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: 发起时的素材版本（`MixcutAsset.state_version`）：应用时用它做 CAS。
+    asset_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: 应用信息：谁、何时、真正写进素材的类别/标签（人工可改建议后再应用）
+    applied_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    applied_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    applied_category_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    applied_tag_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)

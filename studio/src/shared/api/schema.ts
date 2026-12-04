@@ -1261,6 +1261,78 @@ export interface MixcutClassifyParsedOut {
   reason: string;
 }
 
+/** 一条素材的建议与它的执行结果。
+
+`raw_response` 默认不返回（可能几 KB，一屏 10 条纯浪费带宽）：
+需要定位「模型问题还是解析问题」时带 `includeRaw=true` 再读。 */
+export interface MixcutClassifySuggestionOut {
+  id: string;
+  assetId: string;
+  libraryAssetId?: string;
+  status: string;
+  categoryId?: string | null;
+  tagIds?: string[];
+  confidence?: number | null;
+  reason?: string;
+  error?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  elapsedMs?: number;
+  assetVersion?: number;
+  appliedBy?: string;
+  appliedAt?: string | null;
+  appliedCategoryId?: string | null;
+  appliedTagIds?: string[];
+  rawResponse?: string;
+}
+
+/** 从未分类素材发起一次分类任务。
+
+只传素材：模型、提示词与参数来自 LLM 配置页保存的生产配置，并在发起时冻结
+成任务快照——否则「确认弹窗里的模型」和「真正发出去的模型」可能不是同一个。 */
+export interface MixcutClassifyTaskIn {
+  /** 剪辑素材引用 id 列表；10 条以内、不能重复、且必须都是未分类视频 */
+  assetIds?: string[];
+}
+
+/** 任务状态、汇总与逐条建议。
+
+汇总三个计数由执行方维护（总数在建任务时确定）；逐条状态才是界面上的进度
+来源——`succeeded + failed` 与已完成条数不一定相等（取消留下的「已跳过」）。 */
+export interface MixcutClassifyTaskOut {
+  id: string;
+  status: string;
+  createdBy: string;
+  model: string;
+  promptVersion: string;
+  settings: MixcutClassifyTaskSettingsOut;
+  totalCount?: number;
+  succeededCount?: number;
+  failedCount?: number;
+  error?: string;
+  createdAt: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  suggestions?: MixcutClassifySuggestionOut[];
+}
+
+/** 发起时冻结的分类设置快照（不含 system prompt：提示词在 LLM 配置页管）。 */
+export interface MixcutClassifyTaskSettingsOut {
+  /** 发起时使用的平台模型 id */
+  model: string;
+  /** 采样温度 0–2 */
+  temperature: number;
+  /** 最大输出 token */
+  maxTokens: number;
+  /** 单条请求超时（秒） */
+  timeoutSec: number;
+  /** 整次任务总预算（秒） */
+  budgetSec: number;
+  /** 发起时使用的额外供应商参数 */
+  extraParams?: Record<string, unknown>;
+}
+
 /** LLM 配置页「素材分类测试」的一次运行参数。
 
 测试只读：不写素材、不写建议、不改生产配置。`asset_id` 是剪辑素材**引用**
@@ -3354,6 +3426,12 @@ export interface EndpointData {
   "GET /api/v1/mixcut/classification/settings": MixcutClassificationSettingsOut;
   /** 保存素材分类生产配置（只有显式保存才写） */
   "PUT /api/v1/mixcut/classification/settings": MixcutClassificationSettingsOut;
+  /** 从未分类素材发起 AI 分类任务（排队，逐条产出建议） */
+  "POST /api/v1/mixcut/classification/tasks": MixcutClassifyTaskOut;
+  /** 分类任务状态、汇总与逐条建议 */
+  "GET /api/v1/mixcut/classification/tasks/{task_id}": MixcutClassifyTaskOut;
+  /** 取消分类任务（未开始的素材不再发送） */
+  "POST /api/v1/mixcut/classification/tasks/{task_id}/cancel": MixcutClassifyTaskOut;
   /** 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） */
   "POST /api/v1/mixcut/classification/test": MixcutClassifyTestOut;
   /** 重试失败的片子 */

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **215** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **218** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -117,6 +117,7 @@ Authorization: Bearer <accessToken>
 
 | 权限码 | 名称 | 说明 |
 |---|---|---|
+| `mixcut:asset:classify` | 发起、取消 AI 分类任务并应用分类建议 | AI 分类会逐条调用付费视频模型（单批最多 10 条），因此与「管理剪辑素材」分开：能改素材标签不等于能花钱调用模型。 |
 | `mixcut:asset:manage` | 管理剪辑素材（加入 / 移出 / 改类别标签） |  |
 | `mixcut:asset:read` | 查看剪辑素材库 |  |
 | `mixcut:framework:manage:any` | 管理所有人的混剪框架 |  |
@@ -265,6 +266,7 @@ Authorization: Bearer <accessToken>
 | `40496` | 404 | mixcut | `MixcutOrderNotFound` | 混剪工单不存在 |
 | `40497` | 404 | mixcut | `MixcutRenderNotFound` | 渲染记录不存在 |
 | `40498` | 404 | mixcut | `MixcutTagNotFound` | 素材标签不存在，请刷新后重试 |
+| `40499` | 404 | mixcut | `MixcutClassifyTaskNotFound` | 分类任务不存在，请刷新分类历史后重试 |
 | `40900` | 409 | 框架 | `Conflict` | 资源冲突 |
 | `40902` | 409 | 框架 | `InvalidState` | 当前状态不允许该操作 |
 | `40921` | 409 | identity | `UsernameTaken` | 用户名已被占用 |
@@ -304,6 +306,8 @@ Authorization: Bearer <accessToken>
 | `42293` | 422 | mixcut | `MixcutFolderMoveInvalid` | 不能把文件夹移到自己的子目录下 |
 | `42294` | 422 | mixcut | `MixcutManualLimitExceeded` | 手动补充或取消的素材条数超过上限，请减少后再试 |
 | `42295` | 422 | mixcut | `MixcutTagCategoryMismatch` | 标签不属于所选类别，请重新选择 |
+| `42296` | 422 | mixcut | `MixcutClassifyTaskInvalid` | 选中的素材不能这样发起分类，请按提示调整选择后重试 |
+| `42297` | 422 | mixcut | `MixcutClassifyTaskState` | 分类任务当前状态不允许这个操作，请刷新后重试 |
 | `42900` | 429 | 框架 | `RateLimited` | 请求过于频繁，请稍后再试 |
 | `50100` | 501 | 框架 | `NotImplementedFeature` | 该功能尚未实现 |
 | `50200` | 502 | 框架 | `UpstreamError` | 上游服务异常 |
@@ -323,7 +327,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 50 | 见下方 `4.8` |
+| 混剪 | 53 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1653,7 +1657,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（50 个）
+### 4.8 混剪（53 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1671,6 +1675,9 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `DELETE` | `/api/v1/mixcut/categories/{category_id}` | 删除类别 | 🔒 |
 | `GET` | `/api/v1/mixcut/classification/settings` | 读取素材分类生产配置（未保存过返回代码默认值） | 🔒 |
 | `PUT` | `/api/v1/mixcut/classification/settings` | 保存素材分类生产配置（只有显式保存才写） | 🔒 |
+| `POST` | `/api/v1/mixcut/classification/tasks` | 从未分类素材发起 AI 分类任务（排队，逐条产出建议） | 🔒 |
+| `GET` | `/api/v1/mixcut/classification/tasks/{task_id}` | 分类任务状态、汇总与逐条建议 | 🔒 |
+| `POST` | `/api/v1/mixcut/classification/tasks/{task_id}/cancel` | 取消分类任务（未开始的素材不再发送） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/test` | 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/retry` | 重试失败的片子 | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/review` | 审核一条成片 | 🔒 |
@@ -2029,6 +2036,106 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | `budgetSec` | `number` | 是 | 整次任务总预算（秒） |
 | `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象） |
 | `customized` | `boolean` | 否 | 是否保存过覆盖配置；false 表示代码默认值 |
+
+#### `POST /api/v1/mixcut/classification/tasks`
+
+**从未分类素材发起 AI 分类任务（排队，逐条产出建议）**
+
+校验通过后建任务与逐条建议占位，状态 `queued`；本接口不调用模型。
+
+- 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；
+- 素材：1–10 条、不能重复、全部未分类、全部视频、原片 ≤50MB 且 ≤30 秒；
+- 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；
+- 同一素材同时只能有一条未处理的建议（不重复计费）。
+
+**请求体** `MixcutClassifyTaskIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetIds` | `string[]` | 否 | 剪辑素材引用 id 列表；10 条以内、不能重复、且必须都是未分类视频 |
+
+**响应** `ApiResponse<MixcutClassifyTaskOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `createdBy` | `string` | 是 |  |
+| `model` | `string` | 是 |  |
+| `promptVersion` | `string` | 是 |  |
+| `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
+| `totalCount` | `number` | 否 |  |
+| `succeededCount` | `number` | 否 |  |
+| `failedCount` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `suggestions` | `MixcutClassifySuggestionOut[]` | 否 |  |
+
+#### `GET /api/v1/mixcut/classification/tasks/{task_id}`
+
+**分类任务状态、汇总与逐条建议**
+
+重新打开历史任务的结果。
+
+- 权限：`mixcut:asset:classify`（与发起同一开关：能看到付费结果的人就是能发起的人）；
+- 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `task_id` | path | `string` | 是 |  |
+| `includeRaw` | query | `boolean` | 否 | 是否返回模型原始回复；默认不返回（可能几 KB/条） |
+
+**响应** `ApiResponse<MixcutClassifyTaskOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `createdBy` | `string` | 是 |  |
+| `model` | `string` | 是 |  |
+| `promptVersion` | `string` | 是 |  |
+| `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
+| `totalCount` | `number` | 否 |  |
+| `succeededCount` | `number` | 否 |  |
+| `failedCount` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `suggestions` | `MixcutClassifySuggestionOut[]` | 否 |  |
+
+#### `POST /api/v1/mixcut/classification/tasks/{task_id}/cancel`
+
+**取消分类任务（未开始的素材不再发送）**
+
+把任务标记为取消，未开始的建议置为「已跳过」。
+
+本接口不打断在途请求（它跑完但不会被自动应用）；已结束的任务返回 422。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `task_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutClassifyTaskOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `createdBy` | `string` | 是 |  |
+| `model` | `string` | 是 |  |
+| `promptVersion` | `string` | 是 |  |
+| `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
+| `totalCount` | `number` | 否 |  |
+| `succeededCount` | `number` | 否 |  |
+| `failedCount` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `suggestions` | `MixcutClassifySuggestionOut[]` | 否 |  |
 
 #### `POST /api/v1/mixcut/classification/test`
 
@@ -6923,6 +7030,83 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `tagNames` | `string[]` | 否 | 建议标签名列表 |
 | `confidence` | `number` | 是 | 置信度 0–1 |
 | `reason` | `string` | 是 | 模型给出的简短理由 |
+
+### `MixcutClassifySuggestionOut`
+
+一条素材的建议与它的执行结果。
+
+`raw_response` 默认不返回（可能几 KB，一屏 10 条纯浪费带宽）：
+需要定位「模型问题还是解析问题」时带 `includeRaw=true` 再读。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `assetId` | `string` | 是 |  |
+| `libraryAssetId` | `string` | 否 |  |
+| `status` | `string` | 是 |  |
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `confidence` | `number \| null` | 否 |  |
+| `reason` | `string` | 否 |  |
+| `error` | `string` | 否 |  |
+| `promptTokens` | `number` | 否 |  |
+| `completionTokens` | `number` | 否 |  |
+| `totalTokens` | `number` | 否 |  |
+| `elapsedMs` | `number` | 否 |  |
+| `assetVersion` | `number` | 否 |  |
+| `appliedBy` | `string` | 否 |  |
+| `appliedAt` | `string \| null` | 否 |  |
+| `appliedCategoryId` | `string \| null` | 否 |  |
+| `appliedTagIds` | `string[]` | 否 |  |
+| `rawResponse` | `string` | 否 |  |
+
+### `MixcutClassifyTaskIn`
+
+从未分类素材发起一次分类任务。
+
+只传素材：模型、提示词与参数来自 LLM 配置页保存的生产配置，并在发起时冻结
+成任务快照——否则「确认弹窗里的模型」和「真正发出去的模型」可能不是同一个。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetIds` | `string[]` | 否 | 剪辑素材引用 id 列表；10 条以内、不能重复、且必须都是未分类视频 |
+
+### `MixcutClassifyTaskOut`
+
+任务状态、汇总与逐条建议。
+
+汇总三个计数由执行方维护（总数在建任务时确定）；逐条状态才是界面上的进度
+来源——`succeeded + failed` 与已完成条数不一定相等（取消留下的「已跳过」）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `createdBy` | `string` | 是 |  |
+| `model` | `string` | 是 |  |
+| `promptVersion` | `string` | 是 |  |
+| `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
+| `totalCount` | `number` | 否 |  |
+| `succeededCount` | `number` | 否 |  |
+| `failedCount` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `suggestions` | `MixcutClassifySuggestionOut[]` | 否 |  |
+
+### `MixcutClassifyTaskSettingsOut`
+
+发起时冻结的分类设置快照（不含 system prompt：提示词在 LLM 配置页管）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 是 | 发起时使用的平台模型 id |
+| `temperature` | `number` | 是 | 采样温度 0–2 |
+| `maxTokens` | `number` | 是 | 最大输出 token |
+| `timeoutSec` | `number` | 是 | 单条请求超时（秒） |
+| `budgetSec` | `number` | 是 | 整次任务总预算（秒） |
+| `extraParams` | `Record<string, unknown>` | 否 | 发起时使用的额外供应商参数 |
 
 ### `MixcutClassifyTestIn`
 

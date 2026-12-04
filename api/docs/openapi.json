@@ -1757,6 +1757,161 @@
         ]
       }
     },
+    "/api/v1/mixcut/classification/tasks": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "从未分类素材发起 AI 分类任务（排队，逐条产出建议）",
+        "description": "校验通过后建任务与逐条建议占位，状态 `queued`；本接口不调用模型。\n\n- 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；\n- 素材：1–10 条、不能重复、全部未分类、全部视频、原片 ≤50MB 且 ≤30 秒；\n- 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；\n- 同一素材同时只能有一条未处理的建议（不重复计费）。",
+        "operationId": "create_classification_task_api_v1_mixcut_classification_tasks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutClassifyTaskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutClassifyTaskOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mixcut/classification/tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "分类任务状态、汇总与逐条建议",
+        "description": "重新打开历史任务的结果。\n\n- 权限：`mixcut:asset:classify`（与发起同一开关：能看到付费结果的人就是能发起的人）；\n- 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。",
+        "operationId": "get_classification_task_api_v1_mixcut_classification_tasks__task_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "includeRaw",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "是否返回模型原始回复；默认不返回（可能几 KB/条）",
+              "default": false,
+              "title": "Includeraw"
+            },
+            "description": "是否返回模型原始回复；默认不返回（可能几 KB/条）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutClassifyTaskOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mixcut/classification/tasks/{task_id}/cancel": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "取消分类任务（未开始的素材不再发送）",
+        "description": "把任务标记为取消，未开始的建议置为「已跳过」。\n\n本接口不打断在途请求（它跑完但不会被自动应用）；已结束的任务返回 422。",
+        "operationId": "cancel_classification_task_api_v1_mixcut_classification_tasks__task_id__cancel_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutClassifyTaskOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/assets": {
       "get": {
         "tags": [
@@ -12597,6 +12752,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutClassificationSettingsOut]"
       },
+      "ApiResponse_MixcutClassifyTaskOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutClassifyTaskOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutClassifyTaskOut]"
+      },
       "ApiResponse_MixcutClassifyTestOut_": {
         "properties": {
           "code": {
@@ -19291,6 +19473,294 @@
         ],
         "title": "MixcutClassifyParsedOut",
         "description": "模型输出里解析出来的建议（测试不落库）。"
+      },
+      "MixcutClassifySuggestionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "assetId": {
+            "type": "string",
+            "title": "Assetid"
+          },
+          "libraryAssetId": {
+            "type": "string",
+            "title": "Libraryassetid",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "categoryId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoryid"
+          },
+          "tagIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tagids"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "promptTokens": {
+            "type": "integer",
+            "title": "Prompttokens",
+            "default": 0
+          },
+          "completionTokens": {
+            "type": "integer",
+            "title": "Completiontokens",
+            "default": 0
+          },
+          "totalTokens": {
+            "type": "integer",
+            "title": "Totaltokens",
+            "default": 0
+          },
+          "elapsedMs": {
+            "type": "integer",
+            "title": "Elapsedms",
+            "default": 0
+          },
+          "assetVersion": {
+            "type": "integer",
+            "title": "Assetversion",
+            "default": 0
+          },
+          "appliedBy": {
+            "type": "string",
+            "title": "Appliedby",
+            "default": ""
+          },
+          "appliedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliedat"
+          },
+          "appliedCategoryId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliedcategoryid"
+          },
+          "appliedTagIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Appliedtagids"
+          },
+          "rawResponse": {
+            "type": "string",
+            "title": "Rawresponse",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "assetId",
+          "status"
+        ],
+        "title": "MixcutClassifySuggestionOut",
+        "description": "一条素材的建议与它的执行结果。\n\n`raw_response` 默认不返回（可能几 KB，一屏 10 条纯浪费带宽）：\n需要定位「模型问题还是解析问题」时带 `includeRaw=true` 再读。"
+      },
+      "MixcutClassifyTaskIn": {
+        "properties": {
+          "assetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Assetids",
+            "description": "剪辑素材引用 id 列表；10 条以内、不能重复、且必须都是未分类视频"
+          }
+        },
+        "type": "object",
+        "title": "MixcutClassifyTaskIn",
+        "description": "从未分类素材发起一次分类任务。\n\n只传素材：模型、提示词与参数来自 LLM 配置页保存的生产配置，并在发起时冻结\n成任务快照——否则「确认弹窗里的模型」和「真正发出去的模型」可能不是同一个。"
+      },
+      "MixcutClassifyTaskOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "promptVersion": {
+            "type": "string",
+            "title": "Promptversion"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/MixcutClassifyTaskSettingsOut"
+          },
+          "totalCount": {
+            "type": "integer",
+            "title": "Totalcount",
+            "default": 0
+          },
+          "succeededCount": {
+            "type": "integer",
+            "title": "Succeededcount",
+            "default": 0
+          },
+          "failedCount": {
+            "type": "integer",
+            "title": "Failedcount",
+            "default": 0
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutClassifySuggestionOut"
+            },
+            "type": "array",
+            "title": "Suggestions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "createdBy",
+          "model",
+          "promptVersion",
+          "settings",
+          "createdAt"
+        ],
+        "title": "MixcutClassifyTaskOut",
+        "description": "任务状态、汇总与逐条建议。\n\n汇总三个计数由执行方维护（总数在建任务时确定）；逐条状态才是界面上的进度\n来源——`succeeded + failed` 与已完成条数不一定相等（取消留下的「已跳过」）。"
+      },
+      "MixcutClassifyTaskSettingsOut": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "发起时使用的平台模型 id"
+          },
+          "temperature": {
+            "type": "number",
+            "title": "Temperature",
+            "description": "采样温度 0–2"
+          },
+          "maxTokens": {
+            "type": "integer",
+            "title": "Maxtokens",
+            "description": "最大输出 token"
+          },
+          "timeoutSec": {
+            "type": "number",
+            "title": "Timeoutsec",
+            "description": "单条请求超时（秒）"
+          },
+          "budgetSec": {
+            "type": "number",
+            "title": "Budgetsec",
+            "description": "整次任务总预算（秒）"
+          },
+          "extraParams": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Extraparams",
+            "description": "发起时使用的额外供应商参数"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "temperature",
+          "maxTokens",
+          "timeoutSec",
+          "budgetSec"
+        ],
+        "title": "MixcutClassifyTaskSettingsOut",
+        "description": "发起时冻结的分类设置快照（不含 system prompt：提示词在 LLM 配置页管）。"
       },
       "MixcutClassifyTestIn": {
         "properties": {

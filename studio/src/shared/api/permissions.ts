@@ -64,6 +64,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     group: '混剪',
     items: [
+      { code: 'mixcut:asset:classify', name: '发起、取消 AI 分类任务并应用分类建议', description: 'AI 分类会逐条调用付费视频模型（单批最多 10 条），因此与「管理剪辑素材」分开：能改素材标签不等于能花钱调用模型。' },
       { code: 'mixcut:asset:manage', name: '管理剪辑素材（加入 / 移出 / 改类别标签）', description: '' },
       { code: 'mixcut:asset:read', name: '查看剪辑素材库', description: '' },
       { code: 'mixcut:framework:manage:any', name: '管理所有人的混剪框架', description: '' },
@@ -138,7 +139,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { code: 'page:image', name: '生图', description: '关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any', requires: ['catalog:read', 'image:create', 'image:delete', 'image:read', 'image:read:all', 'image:retry:any'], route: '/image' },
       { code: 'page:library', name: '资产库', description: '关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update', requires: ['library:case:read', 'library:create', 'library:delete', 'library:delete:any', 'library:draft:review', 'library:generation:ingest', 'library:pack:update:any', 'library:read', 'library:share', 'library:share:approve', 'library:share:approve:group', 'library:share:approve:team', 'library:share:direct', 'library:tag:manage', 'library:update'], route: '/library' },
       { code: 'page:llm', name: 'LLM 配置', description: '关联接口：llm_config:read, llm_config:write', requires: ['llm_config:read', 'llm_config:write'], route: '/llm' },
-      { code: 'page:mixcut-assets', name: '剪辑素材库', description: '剪辑专用素材的分类、标签与引用', requires: ['mixcut:asset:manage', 'mixcut:asset:read', 'mixcut:taxonomy:manage'], route: '/mixcut/assets' },
+      { code: 'page:mixcut-assets', name: '剪辑素材库', description: '剪辑专用素材的分类、标签与引用', requires: ['mixcut:asset:classify', 'mixcut:asset:manage', 'mixcut:asset:read', 'mixcut:taxonomy:manage'], route: '/mixcut/assets' },
       { code: 'page:mixcut-create', name: '创建工单', description: '用框架或自定义配置创建混剪工单', requires: ['mixcut:asset:read', 'mixcut:framework:manage:any', 'mixcut:framework:read', 'mixcut:framework:write', 'mixcut:order:create'], route: '/mixcut/create' },
       { code: 'page:mixcut-review', name: '混剪审片', description: '审核混剪成片并通过入库', requires: ['mixcut:order:read', 'mixcut:order:read:any', 'mixcut:review'], route: '/mixcut/review' },
       { code: 'page:mixcut-tasks', name: '混剪任务中心', description: '查看混剪工单与生成进度', requires: ['mixcut:order:read', 'mixcut:order:read:any', 'mixcut:order:update'], route: '/mixcut/tasks' },
@@ -197,6 +198,7 @@ export const PERMISSION_CODES = [
   'library:update',
   'llm_config:read',
   'llm_config:write',
+  'mixcut:asset:classify',
   'mixcut:asset:manage',
   'mixcut:asset:read',
   'mixcut:framework:manage:any',

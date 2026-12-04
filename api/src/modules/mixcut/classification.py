@@ -81,6 +81,13 @@ from modules.mixcut.schema import (
 MAX_VIDEO_BYTES = 50 * 1024 * 1024
 MAX_VIDEO_DURATION_SEC = 30.0
 
+#: 内置任务说明 + 输出 JSON schema 的版本号。
+#
+# 为什么单独一个值：`system_prompt` 是**用户可配**的话，改了它不代表"我们要求
+# 模型返回的结构"变了；而任务说明、JSON schema、词表注入方式一旦变了，历史建议
+# 的解读口径就变了。任务表里记的是这个值，配置页的提示词快照另存。
+CLASSIFICATION_PROMPT_VERSION = "2026-12-04.1"
+
 #: 本适配层认的视频格式在 `openai_compatible.SUPPORTED_VIDEO_MEDIA_TYPES`；
 #: 这里只负责把素材元数据翻译成 media_type，非白名单值会被适配层明确 400。
 _VIDEO_MIME_BY_SUFFIX = {
@@ -135,18 +142,23 @@ def _check_extra_params(extra_params: dict[str, Any]) -> None:
         raise _reject(str(exc)) from exc
 
 
-def _require_video_asset(ref: LibraryAssetRef) -> None:
+def require_video_asset(ref: LibraryAssetRef) -> None:
+    """分类的素材前置条件：原片可用、是视频、有文件。
+
+    生产任务与配置页测试走同一份判断：两处各写一遍，漂移的方向总是「生产少校验
+    一条」，于是超限/非视频的请求照样发出去、照样计费。
+    """
     if ref.state != LibraryAssetState.ACTIVE:
         raise _reject("素材原片不在可用状态（草稿或回收站），请刷新素材库后重新选择")
     if ref.kind != LibraryAssetKind.VIDEO:
         raise _reject(
-            f"首版只支持视频素材，当前素材类型是 {ref.kind.value}，不能用于分类测试"
+            f"首版只支持视频素材，当前素材类型是 {ref.kind.value}，不能用于分类"
         )
     if not ref.storage_key.strip():
         raise _reject("素材原片没有可读取的文件，请刷新素材库后重试")
 
 
-def _duration_seconds(
+def material_duration_sec(
     ref: LibraryAssetRef, projection: MixcutAssetProjection | None
 ) -> float | None:
     """素材时长：优先素材库原片，退化到混剪投影；两处都没有就不猜。"""
@@ -157,7 +169,8 @@ def _duration_seconds(
     return None
 
 
-def _check_limits(ref: LibraryAssetRef, duration_sec: float | None) -> None:
+def check_video_limits(ref: LibraryAssetRef, duration_sec: float | None) -> None:
+    """50MB / 30 秒的全局业务上限；超限在发送前拒绝。"""
     max_mb = MAX_VIDEO_BYTES / (1024 * 1024)
     if ref.size_bytes > MAX_VIDEO_BYTES:
         raise _reject(
@@ -173,7 +186,7 @@ def _check_limits(ref: LibraryAssetRef, duration_sec: float | None) -> None:
         )
 
 
-def _video_media_type(ref: LibraryAssetRef) -> str:
+def video_media_type(ref: LibraryAssetRef) -> str:
     """素材元数据 → 视频 media_type；非白名单格式交给适配层明确拒绝。"""
     mime = (ref.mime_type or "").strip().lower()
     if mime not in _GENERIC_MIME_TYPES:
@@ -450,12 +463,12 @@ async def run_classification_test(
     # 模型能力在读取 50MB 原片之前校验：能力不对时连字节都不读。
     model_id = _require_video_model(payload.model_id)
     _check_extra_params(payload.extra_params)
-    _require_video_asset(ref)
+    require_video_asset(ref)
 
     projection = await session.get(MixcutAssetProjection, row.library_asset_id)
-    duration_sec = _duration_seconds(ref, projection)
-    _check_limits(ref, duration_sec)
-    if duration_sec is None:  # pragma: no cover - _check_limits 已拒绝未知时长
+    duration_sec = material_duration_sec(ref, projection)
+    check_video_limits(ref, duration_sec)
+    if duration_sec is None:  # pragma: no cover - check_video_limits 已拒绝未知时长
         raise _reject("无法确认素材时长，不能校验 30 秒上限；请刷新素材库后重试")
 
     taxonomy = await _load_taxonomy(session)
@@ -477,7 +490,7 @@ async def run_classification_test(
         asset_name=ref.name or row.library_asset_id,
         duration_sec=duration_sec,
         video=video,
-        media_type=_video_media_type(ref),
+        media_type=video_media_type(ref),
     )
     params: dict[str, Any] = {
         "temperature": payload.temperature,
@@ -547,12 +560,17 @@ async def run_classification_test(
 
 
 __all__ = [
+    "CLASSIFICATION_PROMPT_VERSION",
     "ClassificationParseError",
     "ClassificationTaxonomy",
     "DEFAULT_SYSTEM_PROMPT",
     "MAX_VIDEO_BYTES",
     "MAX_VIDEO_DURATION_SEC",
     "build_classification_messages",
+    "check_video_limits",
+    "material_duration_sec",
     "parse_classification_answer",
+    "require_video_asset",
     "run_classification_test",
+    "video_media_type",
 ]

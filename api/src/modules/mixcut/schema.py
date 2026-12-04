@@ -12,6 +12,7 @@ from modules.mixcut.classification_config import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SEC,
+    MAX_CLASSIFY_BATCH_SIZE,
     MAX_MODEL_ID_LENGTH,
     MAX_SYSTEM_PROMPT,
     MAX_TOKENS_LIMIT,
@@ -245,6 +246,98 @@ class MixcutClassifyTestOut(CamelModel):
     elapsed_ms: int = Field(default=0, description="模型调用耗时（毫秒）")
     #: 解析失败原因；`ok=true` 时为空串
     error: str = Field(default="", description="解析失败原因；ok=true 时为空")
+
+
+class MixcutClassifyTaskIn(CamelModel):
+    """从未分类素材发起一次分类任务。
+
+    只传素材：模型、提示词与参数来自 LLM 配置页保存的生产配置，并在发起时冻结
+    成任务快照——否则「确认弹窗里的模型」和「真正发出去的模型」可能不是同一个。
+    """
+
+    #: 剪辑素材引用 id（不是素材库原片 id）；去重后必须是 1–10 条
+    asset_ids: list[str] = Field(
+        default_factory=list,
+        description=(
+            f"剪辑素材引用 id 列表；{MAX_CLASSIFY_BATCH_SIZE} 条以内、不能重复、"
+            "且必须都是未分类视频"
+        ),
+    )
+
+
+class MixcutClassifyTaskSettingsOut(CamelModel):
+    """发起时冻结的分类设置快照（不含 system prompt：提示词在 LLM 配置页管）。"""
+
+    model: str = Field(description="发起时使用的平台模型 id")
+    temperature: float = Field(description="采样温度 0–2")
+    max_tokens: int = Field(description="最大输出 token")
+    timeout_sec: float = Field(description="单条请求超时（秒）")
+    budget_sec: float = Field(description="整次任务总预算（秒）")
+    extra_params: dict[str, Any] = Field(
+        default_factory=dict, description="发起时使用的额外供应商参数"
+    )
+
+
+class MixcutClassifySuggestionOut(CamelModel):
+    """一条素材的建议与它的执行结果。
+
+    `raw_response` 默认不返回（可能几 KB，一屏 10 条纯浪费带宽）：
+    需要定位「模型问题还是解析问题」时带 `includeRaw=true` 再读。
+    """
+
+    id: str
+    #: 剪辑素材引用 id；引用被删后历史仍保留这一行
+    asset_id: str
+    #: 发起时的素材库原片 id（溯源用）
+    library_asset_id: str = ""
+    #: 待处理 / 运行 / 成功 / 失败 / 已应用 / 已跳过
+    status: str
+    #: 空值 = 模型判断不出类别（或还没跑）；此时 `tag_ids` 为空
+    category_id: str | None = None
+    tag_ids: list[str] = Field(default_factory=list)
+    confidence: float | None = None
+    reason: str = ""
+    #: 失败或跳过的原因（成功时为空）
+    error: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    elapsed_ms: int = 0
+    #: 发起时的素材版本：应用时用它判断素材是否已被人工改过
+    asset_version: int = 0
+    applied_by: str = ""
+    applied_at: UtcDateTime | None = None
+    applied_category_id: str | None = None
+    applied_tag_ids: list[str] = Field(default_factory=list)
+    #: 模型原始回复；只有 `includeRaw=true` 时才有值
+    raw_response: str = ""
+
+
+class MixcutClassifyTaskOut(CamelModel):
+    """任务状态、汇总与逐条建议。
+
+    汇总三个计数由执行方维护（总数在建任务时确定）；逐条状态才是界面上的进度
+    来源——`succeeded + failed` 与已完成条数不一定相等（取消留下的「已跳过」）。
+    """
+
+    id: str
+    #: 排队 / 运行 / 完成 / 取消 / 失败
+    status: str
+    #: 发起人
+    created_by: str
+    model: str
+    #: 内置任务说明与 JSON schema 的版本
+    prompt_version: str
+    settings: MixcutClassifyTaskSettingsOut
+    total_count: int = 0
+    succeeded_count: int = 0
+    failed_count: int = 0
+    #: 任务级失败原因（整批无法继续时）；单条失败看 `suggestions[].error`
+    error: str = ""
+    created_at: UtcDateTime
+    started_at: UtcDateTime | None = None
+    finished_at: UtcDateTime | None = None
+    suggestions: list[MixcutClassifySuggestionOut] = Field(default_factory=list)
 
 
 class MixcutClassificationSettingsOut(CamelModel):

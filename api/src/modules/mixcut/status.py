@@ -38,3 +38,43 @@ AWAITING_REVIEW_STATUSES = (
     MixcutStatus.APPROVED,
     MixcutStatus.DISCARDED,
 )
+
+
+class ClassifyTaskStatus(StrEnum):
+    """一次 AI 分类任务的整体状态。
+
+    与工单/片子的状态机无关：分类任务不产片子，只是「一批付费调用」的容器。
+    取消后仍然保留记录（历史可重新打开），因此 `CANCELLED` 是终态而不是删除。
+    """
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    FAILED = "failed"
+
+
+#: 任务还在推进（可以取消；worker 逐条处理前要检查它）
+CLASSIFY_TASK_ACTIVE_STATUSES = (ClassifyTaskStatus.QUEUED, ClassifyTaskStatus.RUNNING)
+
+
+class ClassifySuggestionStatus(StrEnum):
+    """单条建议的状态：一条素材一行，独立成败。
+
+    `PENDING` / `RUNNING` 之外的四个都是终态；`SKIPPED` 有两种来源（取消后用
+    「未开始」跳过、应用时用「已被人工处理」跳过），原因写在 `error` 里。
+    """
+
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    APPLIED = "applied"
+    SKIPPED = "skipped"
+
+
+#: 已被某个任务占用、尚未有结论的建议：同一素材同一时间只能有一条。
+CLASSIFY_SUGGESTION_ACTIVE_STATUSES = (
+    ClassifySuggestionStatus.PENDING,
+    ClassifySuggestionStatus.RUNNING,
+)
