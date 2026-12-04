@@ -179,6 +179,13 @@ class VideoTaskStore:
             # 用户看到的就是「点重试，瞬间还是同一句生成超时」。
             # 与 `model_driver/store.py` 同口径（那边传的是 `job.started_at`）。
             timeout_started_at=task.started_at,
+            # 模板快照原样带出：计费事件按 `(key, version)` 归并，缺了只能算「无模板」。
+            # 版本列是整数，计费契约里版本一律是字符串，在这里统一转换一次。
+            template_key=task.template_key,
+            template_version=(
+                None if task.template_version is None else str(task.template_version)
+            ),
+            template_name=task.template_name,
             submit_attempts=task.submit_attempts,
             submit_mode=task.submit_mode,
             terminal_statuses=_TERMINAL,
@@ -198,6 +205,11 @@ class VideoTaskStore:
             progress=task.progress,
             error=task.error_message,
             created_at=task.created_at,
+            template_key=task.template_key,
+            template_version=(
+                None if task.template_version is None else str(task.template_version)
+            ),
+            template_name=task.template_name,
             timeout_started_at=task.started_at,
             submit_attempts=task.submit_attempts,
             submit_mode=task.submit_mode,
