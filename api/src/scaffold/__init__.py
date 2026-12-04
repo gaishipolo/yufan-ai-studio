@@ -15,10 +15,12 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.pages import page_catalog
 from scaffold.templates import (
     DEPENDENCIES_TMPL,
     ERRORS_TMPL,
@@ -177,6 +179,47 @@ def _used_codes(root: Path) -> dict[int, str]:
     return used
 
 
+def _declared_pages(root: Path) -> dict[str, str]:
+    """既有模块声明的页面：页面码 → 路由。
+
+    **两个来源合并，缺一不可**：
+
+    - **运行时的 `page_catalog`**（权威）：模块发现时已经声明过页面，
+      而且只有它认得出**用常量写的页面码** —— `modules/usage` 的
+      `PageSpec(code=PAGE, ...)` 里 `PAGE` 来自另一个模块，AST 扫不出来；
+    - **文件系统的 AST 扫描**：还没被发现的模块也要算进来
+      （新建模块落在别的根时的测试、或先建目录再启动的场景）。
+
+    读 AST 而不是正则：`PageSpec(` 后面换不换行都算数，而多行写法在真实
+    模块里很常见（`usage` / `catalog` / `image` 都是）。
+    """
+    pages: dict[str, str] = {page.code: page.route for page in page_catalog.all()}
+    modules_dir = root / "src" / "modules"
+    if not modules_dir.is_dir():
+        return pages
+    for init_file in modules_dir.glob("*/__init__.py"):
+        try:
+            tree = ast.parse(init_file.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+            if name != "PageSpec":
+                continue
+            code = route = ""
+            for keyword in node.keywords:
+                if keyword.arg == "code" and isinstance(keyword.value, ast.Constant):
+                    code = str(keyword.value.value)
+                elif keyword.arg == "route" and isinstance(keyword.value, ast.Constant):
+                    route = str(keyword.value.value)
+            if code:
+                pages[code] = route
+    return pages
+
+
 def create_module(plan: ModulePlan, root: Path) -> list[Path]:
     """在 `<root>/src/modules/<name>/` 下生成文件。
 
@@ -195,6 +238,26 @@ def create_module(plan: ModulePlan, root: Path) -> list[Path]:
     target = modules_dir / plan.name
     if target.exists():
         raise ScaffoldError(f"目录已存在，拒绝覆盖: {target}")
+
+    # 生成的模块会声明一个页面（`page:<perm>` / `/<perm>`），
+    # 所以页面码与路由都不能和既有页面撞：撞了的话装配期 `PageCatalog.declare`
+    # 抛 RegistryError —— **整个后端起不来**，而脚手架当时报的是「生成成功」。
+    #
+    # `--perm` 与模块名是独立的，所以 `--perm library` 就能撞上 page:library
+    # 的 /library 路由；这一条必须在生成前拦住。
+    declared = _declared_pages(root)
+    page_code = f"page:{plan.perm}"
+    page_route = f"/{plan.perm}"
+    if page_code in declared:
+        raise ScaffoldError(
+            f"页面码 {page_code} 已被既有模块占用（路由 {declared[page_code]}）："
+            "请换一个 --perm"
+        )
+    for code, route in declared.items():
+        if route == page_route:
+            raise ScaffoldError(
+                f"路由 {page_route} 已被页面 {code} 占用：请换一个 --perm"
+            )
 
     files = render(plan)
 

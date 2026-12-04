@@ -410,3 +410,64 @@ def test_dangerous_label_creates_no_files(tmp_path) -> None:
             ModulePlan(name="music", label='AI "配音"', perm="music", slot=4), tmp_path
         )
     assert not (tmp_path / "src" / "modules" / "music").exists()
+
+
+def test_colliding_page_code_is_rejected(tmp_path) -> None:
+    """生成的页面码不能和既有页面撞 —— 撞了整个后端起不来。
+
+    `--perm` 与模块名是独立的：`--perm library` 就能撞上 page:library。
+    脚手架当时报「生成成功」，炸在装配期 `PageCatalog.declare`（RegistryError），
+    而那时的报错说的是「页面权限码冲突」，没人会想到是自己刚跑的那条命令。
+    """
+    from scaffold import ScaffoldError, create_module
+
+    modules = tmp_path / "src" / "modules"
+    (modules / "library").mkdir(parents=True)
+    (modules / "library" / "__init__.py").write_text(
+        'pages=(PageSpec(code="page:library", name="资产库", route="/library"),),\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ScaffoldError, match="page:library"):
+        create_module(
+            ModulePlan(name="music", label="音乐", perm="library", slot=4), tmp_path
+        )
+    assert not (modules / "music").exists()
+
+
+def test_colliding_page_route_is_rejected(tmp_path) -> None:
+    """路由撞了也要拦：页面码不同、路由相同同样是「页面路由重复」。"""
+    from scaffold import ScaffoldError, create_module
+
+    modules = tmp_path / "src" / "modules"
+    (modules / "other").mkdir(parents=True)
+    (modules / "other" / "__init__.py").write_text(
+        'PageSpec(code="page:other", name="别的页", route="/music")\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ScaffoldError, match="/music"):
+        create_module(
+            ModulePlan(name="music", label="音乐", perm="music", slot=4), tmp_path
+        )
+    assert not (modules / "music").exists()
+
+
+def test_declared_pages_sees_pages_written_with_a_constant() -> None:
+    """用常量写的页面码也必须被看见。
+
+    `modules/usage` 写的是 `PageSpec(code=PAGE, ...)`，而 `PAGE` 来自
+    `modules.usage.permissions` —— AST 只认字面量，扫不出来。
+    漏掉它的后果很具体：`--perm usage` 能绕过碰撞预检，生成一个与
+    `page:usage` 抢 /usage 路由的页面，装配期整个后端起不来。
+    """
+    from pathlib import Path
+
+    from api.discovery import discover_modules
+    from scaffold import _declared_pages
+
+    discover_modules()  # 让 page_catalog 装上真实页面
+    pages = _declared_pages(Path(__file__).resolve().parents[1])
+
+    assert "page:usage" in pages, "常量写的页面码没被扫到（AST 只认字面量）"
+    assert pages["page:usage"] == "/usage"
