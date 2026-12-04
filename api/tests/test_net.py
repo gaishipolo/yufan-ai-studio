@@ -116,3 +116,16 @@ def test_ipv4_mapped_ipv6_peer_matches_an_ipv4_network(
     assert (
         net.client_ip(_request("::ffff:10.0.0.5", "198.51.100.7")) == "198.51.100.7"
     )
+
+
+def test_client_ip_is_normalized_not_only_the_trust_decision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """归一不只用于「判可信」，**限流键本身也要归一**。
+
+    不归一的话，同一台机器用 `203.0.113.9` 与 `::ffff:203.0.113.9` 两种形态
+    连进来就是两个桶 —— 等于白送一份额度，而且没有任何异常信号。
+    """
+    monkeypatch.setattr(settings, "trusted_proxies", "")
+    assert net.client_ip(_request("::ffff:203.0.113.9")) == "203.0.113.9"
+    assert net.client_ip(_request("203.0.113.9")) == "203.0.113.9"

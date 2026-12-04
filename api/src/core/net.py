@@ -82,6 +82,17 @@ def _as_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     return addr
 
 
+def _normalized_host(host: str) -> str:
+    """把 host 归一成可比对的形态（IPv4-mapped IPv6 → IPv4）。
+
+    归一不只用在「判可信」上，**限流键也必须是归一后的**：同一台机器用
+    `203.0.113.9` 与 `::ffff:203.0.113.9` 两种形态连进来，不归一就是两个桶，
+    等于白送一份额度。审计里记的来源 IP 也用归一后的形态。
+    """
+    addr = _as_ip(host)
+    return str(addr) if addr is not None else host
+
+
 def _is_trusted(host: str, nets: _Networks) -> bool:
     """`host` 是否落在可信网段内。
 
@@ -98,7 +109,7 @@ def client_ip(request: Request) -> str:
     nets = trusted_networks()
     if not peer or not nets or not _is_trusted(peer, nets):
         # 直连对端不可信（或没配代理）：头里的值一个字都不信
-        return peer
+        return _normalized_host(peer)
 
     forwarded = request.headers.get("x-forwarded-for", "")
     if not forwarded:
@@ -111,9 +122,9 @@ def client_ip(request: Request) -> str:
             continue
         # 取到不可信但格式非法的段：说明链被污染，退回直连对端，
         # 不让一个非法字符串成为限流键（那等于每请求换一个键）
-        return hop if _as_ip(hop) is not None else peer
+        return _normalized_host(hop) if _as_ip(hop) is not None else _normalized_host(peer)
     # 整条链都是可信代理：说明客户端本身在内网，最左一段就是它
-    return hops[0] if hops else peer
+    return _normalized_host(hops[0]) if hops else _normalized_host(peer)
 
 
 __all__ = ["client_ip", "trusted_networks"]
