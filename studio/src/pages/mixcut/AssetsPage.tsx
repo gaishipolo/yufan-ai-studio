@@ -443,9 +443,17 @@ export default function MixcutAssetsPage() {
     setParams(next, { replace: true });
   };
 
+  /**
+   * 清掉筛选条件。
+   *
+   * 「未分类」视图的类别来自 view 本身（不是 category 参数），只删参数会原地
+   * 不动——按钮看着像死控件。所以这里把它一并落回「全部素材」，点了就一定
+   * 看到更宽的列表。
+   */
   const clearFilters = () => {
     const next = new URLSearchParams(params);
     for (const key of ['category', 'tags', 'q', 'page']) next.delete(key);
+    if (view === 'unclassified') next.set('view', 'all');
     resetSelection();
     setParams(next, { replace: true });
   };
@@ -869,15 +877,22 @@ export default function MixcutAssetsPage() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
+  /**
+   * 空状态文案：先回答「是不是筛选/搜索筛选掉了」，再说这个范围本身为什么空。
+   *
+   * 「未分类」视图的类别也是哨兵值，它算**范围**而不是筛选条件；先比它会
+   * 让「在未分类里搜不到东西」显示成「素材都设好类别了」，与事实相反。
+   */
   const emptyText = () => {
-    if (categoryId === UNCLASSIFIED || view === 'unclassified') {
+    const unclassifiedScope = categoryId === UNCLASSIFIED;
+    if (q || tagIds.length || (!unclassifiedScope && categoryId !== 'all')) {
+      return { title: '没有匹配的素材', description: '换个类别、标签或关键词试试。' };
+    }
+    if (unclassifiedScope) {
       return {
         title: '没有未分类的素材',
         description: '素材都设好类别了。入库时选「暂不分类」的素材会出现在这里。',
       };
-    }
-    if (q || tagIds.length || categoryId !== 'all') {
-      return { title: '没有匹配的素材', description: '换个类别、标签或关键词试试。' };
     }
     if (view === 'unassigned') {
       return {

@@ -487,7 +487,7 @@ app meta permissions.catalog    # 这个键的值 + 最近 20 次写入轨迹
 
 ### 10.1 迁移与备份
 
-混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`：
+混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`；AI 分类上线后 head 为 `e4b1c9a72d38`（详见 §10.8）：
 
 ```text
 h3f6d4a35c97
@@ -504,15 +504,18 @@ c3d4e5f6a7b8 -> f3a1b2c4d506  素材改为引用行 + 产品/文件夹
 f3a1b2c4d506 -> a7c9e1b3d5f2  产品/文件夹名唯一
 a7c9e1b3d5f2 -> c4e6f8a2b3d4  段级候选池 + 工单产品 + 快照
 a7c9e1b3d5f2 -> b9d5e7f1a2c3  素材位置唯一
-c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点（当前 head）
+c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
+后接：d1e2f3a4b5c6 -> f6a1c8d2e940  素材标签改为类别下的二级词表
+      f6a1c8d2e940 -> a7c3e9f12b84  素材允许「未分类」（类别可空）
+      a7c3e9f12b84 -> e4b1c9a72d38  AI 分类任务与建议表（当前 head）
 ```
 
 上线前：
 
 ```bash
 app backup --out /backup/yufan --note "混剪上线前"
-alembic current          # 生产当前应为 i6c9d8e52f13（或 c3d4e5f6a7b8）
-alembic upgrade head     # 收敛到 d1e2f3a4b5c6
+alembic current          # 生产当前应为 i6c9d8e52f13 / c3d4e5f6a7b8 / d1e2f3a4b5c6
+alembic upgrade head     # 收敛到 e4b1c9a72d38（含 AI 分类表）
 alembic check
 app doctor --strict
 ```
@@ -612,3 +615,58 @@ where p.library_asset_id is null;
 - 02 的产品/文件夹 6 个写端点仍无 mock 路由；mock/design QA 模式下这些写操作会失败，真实后端验收不受影响。
 - 03/04/05 的少量反馈精度问题（413 收窄信息在部分页面未展示、归档产品草稿显示“未选择”、目录下拉在窄屏可能被裁切、部分测试断言偏弱）已知，不阻塞上线，随后续批次清理。
 - 浏览器验收覆盖桌面 1600 宽：建产品/目录/归档、拖拽/剪贴板/同目录去重/跨产品粘贴、建单→渲染→审片→复用、OPS 限流；移动端和键盘焦点未做穷举。
+
+### 10.8 AI 分类上线与回退
+
+**新 head**：`e4b1c9a72d38`（分类任务与逐条建议两张表）。它下面一级 `a7c3e9f12b84`
+只把素材类别放宽为可空（「未分类」），**升级路径不写任何业务数据**。部署前
+`alembic current` 应停在 `d1e2f3a4b5c6` / `f6a1c8d2e940` / `a7c3e9f12b84` 之一，
+`alembic upgrade head` 后为 `e4b1c9a72d38`；随后 `alembic check`、`app doctor --strict`。
+
+**权限**：分类是逐条付费调用，权限与「管理剪辑素材」分开。发起 / 取消 / 重试 /
+应用建议需要 `mixcut:asset:classify`；读取任务历史与建议需要 `mixcut:asset:read`
+**或** `mixcut:asset:classify` 任一。没有分类权限时批量入口仍然可见但禁用并写明
+所需权限；两种读权限都没有时「分类任务历史」入口不渲染。LLM 配置页的「素材分类
+测试」页签受既有 LLM 配置管理权限控制，测试不写素材库。
+
+**模型与配置**：生产分类只接受在 LLM 配置页标记了「视频」能力的模型；任务发起时
+冻结模型、提示词版本与参数快照，之后改配置只影响新任务。生产配置（模型、
+system prompt、温度、max tokens、单次超时、总预算、额外参数）在 LLM 配置页显式
+保存后热生效，保存时会再校验一次「视频能力」。
+
+**输入限制（全局，首版不按模型覆盖）**：
+
+- 只处理**视频**素材；原片 ≤ **50MB**、时长 ≤ **30 秒**，超限在发出请求前拒绝；
+- 整段视频以 **base64 data URL 内联**发送（不抽帧、不压缩、不用 File ID）；
+- 供应商适配层当前只实现 `video/mp4`，`.mov` / `.webm` / `.mkv` 会被明确拒绝，
+  不会静默转码；
+- 网关对请求体或视频 token 的上限更小时，按供应商错误原样展示并计入该条失败。
+
+**失败与超时**：连接没建立（请求未发出、不计费）自动重试一次；其余失败（读超时、
+5xx、429、解析失败）**不自动重试**，由用户显式重试单条。worker 重启会做一次启动
+恢复；此外每分钟一轮的周期巡检会把「超过 job 超时仍在 running」的任务与建议判为
+失败，未开始的建议一并失败，**绝不自动重发**（那次请求可能已经计费）。巡检只按
+「job 超时阈值 + 最后更新时间」判死，正常在途的那一条不会被误伤。
+
+```sql
+-- 巡检每分钟收口一次：这里的计数长期 > 0 说明 worker 整体卡住或队列没在消费
+select count(*) from mixcut_classification_tasks
+where status in ('queued', 'running') and updated_at < now() - interval '5 minutes';
+
+-- 建议层面的同一件事：running 会占住素材，让这条素材无法重新分类
+select count(*) from mixcut_classification_suggestions
+where status = 'running' and updated_at < now() - interval '5 minutes';
+```
+
+**回退是两段有损操作**：
+
+- `a7c3e9f12b84` 的 downgrade 要把类别收回 NOT NULL，会把**未分类素材回填**到
+  排序最靠前的类别（一个类别都没有时兜底建「前段」）——「未分类」这一状态在旧
+  结构里不存在；
+- `e4b1c9a72d38` 的 downgrade 直接**删除**分类任务/建议表，并去掉素材上的分类
+  版本列——待审核的建议、token 用量与应用轨迹都会丢。
+
+所以要降级，先停 worker，导出 `mixcut_classification_tasks` /
+`mixcut_classification_suggestions` 以及素材当前的类别与分类版本，再整库备份，
+最后才 `alembic downgrade`。没有明确删数据需求时，只回应用版本（旧版本不读这些
+表/列）。

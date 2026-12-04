@@ -382,6 +382,131 @@ def test_mixcut_classification_upgrade_keeps_assets_and_tags(
     assert "state_version" not in columns, columns
 
 
+def test_mixcut_unclassified_downgrade_backfills_the_first_category(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """把 `category_id` 收回 NOT NULL 前，未分类行必须先回填到「排序最靠前」的类别。
+
+    `a7c3e9f12b84` 的 `downgrade()` 是唯一会**写业务数据**的迁移路径（升级不写）。
+    没有用例钉住它，回退时就只能靠读代码猜：未分类行会被设成哪个类别、已有类别
+    的行会不会被一起改掉。这里用真实 sqlite 文件跑 `downgrade`，断言三件事：
+    未分类行回填到排第一的类别、已分类行原样保留、列重新变回 NOT NULL。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-unclassified-backfill.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "a7c3e9f12b84")
+        conn = sqlite3.connect(db_file)
+        try:
+            # 迁移链会在早期版本塞默认类别：先清空，回填结果只由本用例的行决定。
+            conn.execute("DELETE FROM mixcut_categories")
+            # 排序与插入顺序相反：回填必须按 sort_order，不是按插入顺序。
+            conn.execute(
+                "INSERT INTO mixcut_categories (id, name, sort_order,"
+                " created_at, updated_at) VALUES ('cat_late', '后段', 9,"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_categories (id, name, sort_order,"
+                " created_at, updated_at) VALUES ('cat_front', '前段', 1,"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_unclassified', 'lib_u', '', '', NULL, 'u1',"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_late', 'lib_l', '', '', 'cat_late', 'u1',"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.downgrade(config, "f6a1c8d2e940")  # a7c3 的父版本
+
+        conn = sqlite3.connect(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT id, category_id FROM mixcut_assets ORDER BY id"
+            ).fetchall()
+            columns = {
+                row[1]: row for row in conn.execute("PRAGMA table_info(mixcut_assets)")
+            }
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert rows == [("ref_late", "cat_late"), ("ref_unclassified", "cat_front")], rows
+    assert columns["category_id"][3] == 1, "回退后 category_id 必须重新是 NOT NULL"
+
+
+def test_mixcut_unclassified_downgrade_creates_the_front_category(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """一条类别都没有时，回退要兜底建 `cat_front`（与 `f6a1c8d2e940` 同一取舍）。
+
+    否则 NOT NULL 收紧会失败，整个回退卡在半路——库停在「可空」状态而没人知道。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-unclassified-default.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "a7c3e9f12b84")
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute("DELETE FROM mixcut_categories")
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_unclassified', 'lib_u', '', '', NULL, 'u1',"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.downgrade(config, "f6a1c8d2e940")
+
+        conn = sqlite3.connect(db_file)
+        try:
+            categories = conn.execute(
+                "SELECT id, name FROM mixcut_categories ORDER BY id"
+            ).fetchall()
+            rows = conn.execute(
+                "SELECT id, category_id FROM mixcut_assets"
+            ).fetchall()
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert categories == [("cat_front", "前段")], categories
+    assert rows == [("ref_unclassified", "cat_front")], rows
+
+
 def _render_diff(diff: list) -> str:
     lines = ["模型与迁移不一致（生产会用迁移建表，缺的列/表只会在生产炸）："]
     for item in diff:

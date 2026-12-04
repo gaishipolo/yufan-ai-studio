@@ -398,4 +398,29 @@ describe('剪辑素材库 · 未分类', () => {
     );
     expect(screen.getByText('没有未分类的素材')).toBeInTheDocument();
   });
+
+  it('未分类视图里搜不到东西时说「没有匹配」，不说「素材都设好类别了」', () => {
+    listMock.mockReturnValue(queryOf([]));
+    renderPage('/mixcut/assets?view=unclassified&q=zzz');
+
+    // 搜索是筛选条件，优先级高于范围本身：否则文案与事实相反。
+    expect(screen.getByText('没有匹配的素材')).toBeInTheDocument();
+    expect(screen.queryByText('没有未分类的素材')).not.toBeInTheDocument();
+  });
+
+  it('未分类视图的「清除筛选」会回到全部素材，不做死控件', async () => {
+    listMock.mockReturnValue(queryOf([]));
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=unclassified');
+
+    await user.click(screen.getByRole('button', { name: '清除筛选' }));
+
+    expect(lastListCall().params).not.toHaveProperty('unclassified');
+    expect(lastListCall().params?.categoryId).toBeUndefined();
+    // 回到了全站范围：类别高亮落在「全部类别」上。
+    expect(screen.getByRole('button', { name: /全部类别/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
 });

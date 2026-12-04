@@ -132,7 +132,11 @@ module = ModuleSpec(
     seed=seed_defaults,
     startup=_recover_interrupted,
     jobs=("mixcut.render", "mixcut.classify"),
-    periodic=("mixcut.tmp.gc", "mixcut.projection.refresh"),
+    periodic=(
+        "mixcut.tmp.gc",
+        "mixcut.projection.refresh",
+        "mixcut.classify.sweep",
+    ),
     library_reference_sources=LIBRARY_REFERENCE_SOURCES,
     pages=(
         PageSpec(

@@ -398,7 +398,7 @@ describe('剪辑素材库 · AI 分类入口', () => {
     await user.click(within(history).getByRole('button', { name: /查看结果/ }));
 
     expect((await screen.findAllByText('任务已取消')).length).toBeGreaterThan(0);
-    expect(screen.getByText(/未开始的 1 条不会再发送/)).toBeInTheDocument();
+    expect(screen.getByText(/已跳过 1 条/)).toBeInTheDocument();
     expect(screen.getByText('已完成 2 / 3')).toBeInTheDocument();
     expect(screen.getByText(/正在请求的那条会跑完/)).toBeInTheDocument();
     // 取消后任务终态，但在途那条仍在跑：页面继续显示「处理中」，轮询由查询层守着。

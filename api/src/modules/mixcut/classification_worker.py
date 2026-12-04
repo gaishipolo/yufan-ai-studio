@@ -32,6 +32,11 @@
 「请手动重试」，绝不自动重发；剩下的待处理条目一并判失败、整条任务置 `failed`——
 与 `mixcut.render` 的启动恢复同一取舍：宁可留下一条可排查的记录。
 
+启动恢复只在进程启动时跑一次。任务卡在 `running` 还有两种「进程没死」的形状：
+队列驱动重启丢掉了 job（`queued` 永远没人取）、job 超时被队列取消但 handler 的
+收尾没写完。这两种只有**周期巡检**（`sweep_stale_classifications`）能收口：按
+「job 超时阈值 + 最后更新时间」判死，与在途执行者靠同一组时间口径错开。
+
 ## 一次编码
 
 原片只 `storage.get()` 一次，交给 `LlmVideoPart` 的是**原始字节**；base64 只在供应商
@@ -55,6 +60,7 @@ from core.audit import record as audit
 from core.exceptions import AppError
 from core.logging import get_logger
 from core.ports.library_lookup import LibraryAssetRef, get_library_lookup
+from core.scheduler import periodic
 from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_storage
@@ -74,6 +80,7 @@ from modules.mixcut.classification import (
     video_media_type,
 )
 from modules.mixcut.classification_config import (
+    DEFAULT_BUDGET_SEC,
     check_extra_params,
     classify_job_timeout_sec,
     require_video_model,
@@ -436,6 +443,9 @@ async def _process_one(
         return
     # 这条结论的审计记在任务发起人名下（系统代其执行）。
     actor_id = task.created_by
+    # 逐条预算从**读盘之前**就开始算：读文件、拼提示词都花在这一次调用里。
+    # 也正因为如此，整批的硬超时（`budget_sec × 条数 + 余量`）才撑得住每一条。
+    deadline = time.monotonic() + snapshot.budget_sec
 
     try:
         prepared = await _prepare(session, suggestion)
@@ -466,8 +476,7 @@ async def _process_one(
         media_type=video_media_type(prepared.ref),
     )
     request = LlmRequest(model=snapshot.model, messages=messages, params=snapshot.params)
-    # 逐条预算从「读盘之前」就开始算：读文件、拼提示词都花在这一次调用里。
-    deadline = time.monotonic() + snapshot.budget_sec
+    # 耗时只记模型调用这一跳；预算截止点在上面（读盘之前）已经定下。
     started = time.monotonic()
     try:
         answer = await _complete(request, snapshot=snapshot, deadline=deadline)
@@ -527,7 +536,9 @@ async def _prepare(
     if row is None:
         raise MixcutClassifyRejected("素材引用已被删除，无法分类")
     if row.category_id:
-        raise MixcutClassifyRejected("素材已经有类别，不再重复分类；如需重判请先在素材库里清空类别")
+        raise MixcutClassifyRejected(
+            "素材已经有类别，不再重复分类；首版不支持重新分类已有类别的素材"
+        )
 
     lookup = get_library_lookup()
     refs = await lookup.get_many(session, [row.library_asset_id])
@@ -965,6 +976,213 @@ async def _finalize(
 
 
 # --------------------------------------------------------------------------- #
+# 周期巡检：卡在 running（或排队没人取）的任务
+# --------------------------------------------------------------------------- #
+#: 巡检周期。判死阈值最小也是「逐条预算 + 60 秒」，一分钟一轮足够让卡住的任务
+#: 在两分钟内收口，又不会给库添压力。
+SWEEP_EVERY_SEC = 60
+
+#: 一轮最多处理多少条任务 / 多少个持有 `running` 建议的任务。巡检是兜底，
+#: 不该把一次 tick 拖成批量重写；剩下的下一轮继续。
+_SWEEP_BATCH = 200
+
+#: `queued` 任务的额外等待窗口（秒）。job 还躺在队列里没被取走时，「job 超时」
+#: 并不是它的年龄上限——前面可能排着一条几十分钟的渲染。只在超过这个宽限之后
+#: 才认为「队列把它丢了」。`running` 不需要这层宽限：那时 job 已经开始计时。
+_QUEUED_GRACE_SEC = 900.0
+
+
+def _snapshot_budget(task: MixcutClassificationTask | None) -> float:
+    """任务快照里的逐条预算；读不到时回落到代码默认值（与执行侧同一口径）。"""
+    raw = (task.settings if task is not None else None) or {}
+    try:
+        budget = float(raw.get("budget_sec") or 0)
+    except (TypeError, ValueError):
+        budget = 0.0
+    return budget if budget > 0 else DEFAULT_BUDGET_SEC
+
+
+async def _sweep_running_suggestions(session: AsyncSession, *, now: datetime) -> int:
+    """把**超过单条 job 超时**还停在 `running` 的建议判失败，释放它占着的素材。
+
+    为什么按 `updated_at` 而不是只看任务状态：同一任务允许两个执行者（停机重投
+    后 `_claim_task` 会接 `running`）。另一个执行者手里刚认领、正在等模型的那一条
+    不能被误判——判失败会把它那笔已发出的付费调用白花掉，还会让结论无处可写。
+    阈值用 `classify_job_timeout_sec(budget, 1)`：与入队时给单条重试 job 的硬超时
+    是同一个函数，正常在途的那一条不可能超过它。
+
+    `running` 是「已被某个执行者认领」的活动态，会占住素材的唯一索引，让这条素材
+    永远无法再发起分类；所以这里必须收口，而不是等下一个任务。
+    """
+    task_ids = list(
+        await session.scalars(
+            select(MixcutClassificationSuggestion.task_id)
+            .where(
+                MixcutClassificationSuggestion.status
+                == str(ClassifySuggestionStatus.RUNNING)
+            )
+            .group_by(MixcutClassificationSuggestion.task_id)
+            .limit(_SWEEP_BATCH)
+        )
+    )
+    if not task_ids:
+        return 0
+    tasks = {
+        task.id: task
+        for task in (
+            await session.scalars(
+                select(MixcutClassificationTask).where(
+                    MixcutClassificationTask.id.in_(task_ids)
+                )
+            )
+        ).all()
+    }
+
+    reason = (
+        "分类执行超时仍未收尾（worker 可能中断），请求可能已发出并计费；"
+        "请手动重试这一条"
+    )
+    facts: list[dict[str, Any]] = []
+    touched: set[str] = set()
+    for task_id in task_ids:
+        budget = _snapshot_budget(tasks.get(task_id))
+        stale_before = now - timedelta(seconds=classify_job_timeout_sec(budget, 1))
+        rows = cast(
+            CursorResult[Any],
+            await session.execute(
+                update(MixcutClassificationSuggestion)
+                .where(
+                    MixcutClassificationSuggestion.task_id == task_id,
+                    MixcutClassificationSuggestion.status
+                    == str(ClassifySuggestionStatus.RUNNING),
+                    MixcutClassificationSuggestion.updated_at < stale_before,
+                )
+                .values(
+                    status=str(ClassifySuggestionStatus.FAILED),
+                    error=reason,
+                )
+                # 审计跟着这次 UPDATE 真正命中的行走：与执行方并发时，「读到的
+                # running」可能刚好被它写成结论，那条不能被报成失败。
+                .returning(*_SUGGESTION_FACT_COLUMNS)
+                .execution_options(synchronize_session=False)
+            ),
+        ).all()
+        if not rows:
+            continue
+        touched.add(task_id)
+        facts.extend(
+            _row_fact(row, status=str(ClassifySuggestionStatus.FAILED), error=reason)
+            for row in rows
+        )
+    if not facts:
+        return 0
+    for task_id in touched:
+        await refresh_task_counts(session, task_id)
+    await session.commit()
+    for fact in facts:
+        await audit_suggestion_finish(actor_id=None, **fact)
+    return len(facts)
+
+
+async def _sweep_stale_tasks(session: AsyncSession, *, now: datetime) -> int:
+    """把超过**整批 job 超时**仍是 `queued` / `running` 的任务收口成 `failed`。
+
+    两种卡法都在这里收口：队列驱动重启把 job 弄丢了（`queued` 永远没人取），
+    或者 job 被队列超时取消但 handler 的收尾没写完（`running`）。不处理的话任务
+    永远不是终态——审核视图进不去、失败条目不能重试，素材也可能被 `pending`
+    建议一直占着。
+
+    阈值按每份任务快照的预算算（`budget_sec × 条数 + 收尾余量`），与入队时的
+    job 超时同源：正常执行的任务每落定一条都会刷新 `updated_at`，因此不会在
+    「另一条还在发请求」的时候被判死。`queued` 还额外给 `_QUEUED_GRACE_SEC`
+    宽限——job 没被取走时，前面可能排着一条很长的渲染。
+    """
+    active = [str(status) for status in CLASSIFY_TASK_ACTIVE_STATUSES]
+    tasks = (
+        await session.scalars(
+            select(MixcutClassificationTask)
+            .where(MixcutClassificationTask.status.in_(active))
+            .order_by(MixcutClassificationTask.updated_at)
+            .limit(_SWEEP_BATCH)
+        )
+    ).all()
+    if not tasks:
+        return 0
+
+    # 每份快照的超时不同：按超时值分组，一组一条带阈值的 SELECT（避免逐任务查）。
+    buckets: dict[float, list[str]] = {}
+    budgets: dict[str, float] = {}
+    for task in tasks:
+        budget = _snapshot_budget(task)
+        budgets[task.id] = budget
+        timeout = classify_job_timeout_sec(budget, max(1, int(task.total_count or 1)))
+        if task.status == str(ClassifyTaskStatus.QUEUED):
+            # 还在排队：前面可能排着长任务，只有超过宽限才算「队列把 job 丢了」。
+            timeout = max(timeout, _QUEUED_GRACE_SEC)
+        buckets.setdefault(timeout, []).append(task.id)
+
+    stale_ids: list[str] = []
+    for timeout, ids in buckets.items():
+        stale_ids.extend(
+            await session.scalars(
+                select(MixcutClassificationTask.id).where(
+                    MixcutClassificationTask.id.in_(ids),
+                    MixcutClassificationTask.status.in_(active),
+                    MixcutClassificationTask.updated_at
+                    < now - timedelta(seconds=timeout),
+                )
+            )
+        )
+    if not stale_ids:
+        return 0
+
+    message = (
+        "分类任务超过执行时限仍未收尾（worker 可能中断）；"
+        "未完成的素材已置为失败，请手动重试失败的素材"
+    )
+    for task_id in stale_ids:
+        await _fail_remaining(session, task_id, message)
+        await _finalize(
+            session,
+            task_id,
+            desired_status=str(ClassifyTaskStatus.FAILED),
+            error=message,
+        )
+        # `_finalize` 的审计记的是「任务结束」，这里补一条「谁判的」：不是用户
+        # 取消、也不是 worker 自己收尾，而是巡检认定它超时了。
+        await audit(
+            "mixcut.classification.task.sweep",
+            actor_id=None,
+            target_type="mixcut_classification_task",
+            target_id=task_id,
+            detail={
+                "status": str(ClassifyTaskStatus.FAILED),
+                "reason": message,
+                "budget_sec": budgets.get(task_id, DEFAULT_BUDGET_SEC),
+            },
+        )
+    return len(stale_ids)
+
+
+@periodic("mixcut.classify.sweep", every=SWEEP_EVERY_SEC, leader_only=True)
+async def sweep_stale_classifications() -> None:
+    """`mixcut.classify.sweep`：把超时未收尾的分类任务与建议判失败。
+
+    与启动恢复（`recover_interrupted_classifications`）同一取舍——**绝不自动重发**
+    可能已计费的请求，只留一条可排查、可手动重试的失败记录——区别是这条链路
+    在进程活着的时候也生效。
+    """
+    now = utcnow()
+    async with get_session_factory()() as session:
+        items = await _sweep_running_suggestions(session, now=now)
+        tasks = await _sweep_stale_tasks(session, now=now)
+    if items or tasks:
+        logger.warning(
+            "分类巡检：%s 条建议、%s 条任务超时未收尾，已置为失败", items, tasks
+        )
+
+
+# --------------------------------------------------------------------------- #
 # 启动恢复
 # --------------------------------------------------------------------------- #
 async def recover_interrupted_classifications() -> None:
@@ -1083,4 +1301,9 @@ async def recover_interrupted_classifications() -> None:
             )
 
 
-__all__ = ["classify_task", "recover_interrupted_classifications"]
+__all__ = [
+    "SWEEP_EVERY_SEC",
+    "classify_task",
+    "recover_interrupted_classifications",
+    "sweep_stale_classifications",
+]

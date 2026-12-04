@@ -259,7 +259,11 @@ function ClassifyRun({
 
             {data.status === 'cancelled' && (
               <Notice tone="warning" title="任务已取消">
-                未开始的 {progress.skipped} 条不会再发送
+                {/* 跳过有两种来源：取消时还没开始、应用时素材已被人工处理。
+                    说成「未开始的 N 条」会把后者算进去，所以只报「已跳过」。 */}
+                {progress.skipped > 0
+                  ? `已跳过 ${progress.skipped} 条（未开始的素材不会再发送）`
+                  : '未开始的素材不会再发送'}
                 {progress.running > 0
                   ? '；正在请求的那条会跑完，但不会自动写入素材。'
                   : '。已产生的建议仍然保留，可在审核视图里逐条确认。'}

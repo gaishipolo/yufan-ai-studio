@@ -199,7 +199,7 @@ def _require_unclassified(rows: Sequence[MixcutAsset]) -> None:
     if classified:
         raise MixcutClassifyTaskInvalid(
             f"有 {len(classified)} 条素材已经有类别，AI 分类只处理未分类素材；"
-            "请把它们从选中里去掉，或在素材库里清空类别后再发起",
+            "请把它们从选中里去掉。首版不支持重新分类已有类别的素材",
             details={"assetIds": classified},
         )
 
@@ -968,7 +968,7 @@ async def retry_suggestion(
         raise MixcutAssetNotFound(details={"assetIds": [suggestion.asset_id]})
     if row.category_id:
         raise MixcutClassifyTaskState(
-            "素材已经有类别，不需要再重试 AI 分类；如需重判请先在素材库里清空类别"
+            "素材已经有类别，不需要再重试 AI 分类；首版不支持重新分类已有类别的素材"
         )
 
     # 失败建议不占素材：这条素材可能已经被新任务接管。重置为 pending 会撞上
