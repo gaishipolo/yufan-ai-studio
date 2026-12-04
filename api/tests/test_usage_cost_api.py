@@ -560,6 +560,32 @@ def test_usage_cost_default_window_ends_on_the_shanghai_today(
 
 
 # --------------------------------------------------------------------------- #
+# 边界：`end` 取时间能表示的最远一天
+# --------------------------------------------------------------------------- #
+def test_usage_cost_accepts_the_last_representable_day(client: TestClient, port: Any) -> None:
+    """`end=9999-12-31`：没有「次日 00:00」可表示，接口不能 500。
+
+    取数窗口的右端是 `end` 的**次日** 00:00，在 `date.max` 上直接构造会
+    OverflowError → 500，而 `/usage/overview` 同一个入参是好的（它用
+    `datetime.combine(end, time.max)`，不跨日）。右端应退到「时间能表示的最晚
+    瞬间」：语义仍是开区间 —— 区间外没有更晚的数据，轴恰好停在请求的最后一天。
+    """
+    headers = _headers(client, ["usage:read"])
+    response = client.get(
+        "/api/v1/usage/cost", headers=headers, params={"end": date.max.isoformat()}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()["data"]
+    last_day = date.max
+    first_day = last_day - timedelta(days=DEFAULT_RANGE_DAYS - 1)
+    assert [point["bucket"] for point in body["trend"]] == _shanghai_days(first_day, last_day)
+    query = port.queries[-1]
+    # 窗口仍按上海日切，且末日整段落在窗口内（右端是开区间，在它之后收口）
+    assert query.start_at == _sh_midnight_utc(first_day)
+    assert query.end_at > _sh_midnight_utc(last_day)
+
+
+# --------------------------------------------------------------------------- #
 # 明细里的花费与模板
 # --------------------------------------------------------------------------- #
 def test_usage_records_carry_template_and_cost(

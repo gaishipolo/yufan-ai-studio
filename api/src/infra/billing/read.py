@@ -49,6 +49,9 @@ _SUCCEEDED = "succeeded"
 _UNTEMPLATED = "untemplated"
 #: 有模板快照但既无名字也无 key 时的兜底文案。
 _UNTEMPLATED_LABEL = "未使用模板"
+#: 时间能表示的最晚瞬间。`end = date.max` 时没有「次日 00:00」可表示，
+#: 窗口右端退到这里：它仍是开区间，只是「区间外」本来就没有任何数据。
+_END_OF_TIME = datetime.max.replace(tzinfo=UTC)
 
 
 def _effective_kind(events: Sequence[GenerationChargeEvent]) -> list[GenerationChargeEvent]:
@@ -102,6 +105,20 @@ def _bucket(occurred_at: datetime, granularity: str) -> str:
     return local.date().isoformat()
 
 
+def _last_shanghai_day(end_at: datetime) -> date:
+    """开区间右端 `end_at` 之前最后一个瞬间所在的上海日。
+
+    右端可能是 `_END_OF_TIME`（`end = date.max` 的退路）：把 `datetime.max`
+    换算到上海已越过 `date.max`（+08:00 加 8 小时），此时「最后一个上海日」
+    就是 `date.max` 本身，而不是溢出。
+    """
+    moment = _as_utc(end_at) - timedelta(microseconds=1)
+    try:
+        return moment.astimezone(_TZ).date()
+    except OverflowError:
+        return date.max
+
+
 def bucket_keys(start_at: datetime, end_at: datetime, granularity: str) -> list[str]:
     """`[start_at, end_at)` 在 `Asia/Shanghai` 日历上覆盖到的全部桶键。
 
@@ -111,10 +128,10 @@ def bucket_keys(start_at: datetime, end_at: datetime, granularity: str) -> list[
     右端是**开**区间，所以「最后一天」取窗口内最后一个瞬间（`end_at - 1µs`）所在
     的上海日：`shanghai_day_window` 给的右端正好是某天 00:00（上海），这样轴不会
     多出一列；而旧的「`end_at` 当天 23:59:59 UTC」口径仍落在上海次日 07:59，
-    与之前一致。
+    与之前一致。`end_at` 是 `_END_OF_TIME` 时最后一天就是 `date.max`。
     """
     first = _as_utc(start_at).astimezone(_TZ)
-    last_day = (_as_utc(end_at) - timedelta(microseconds=1)).astimezone(_TZ).date()
+    last_day = _last_shanghai_day(end_at)
     if last_day < first.date():
         return []
     if granularity == "week":
@@ -126,6 +143,10 @@ def bucket_keys(start_at: datetime, end_at: datetime, granularity: str) -> list[
     keys: list[str] = []
     while cursor <= last_day:
         keys.append(cursor.isoformat())
+        if date.max - cursor < step:
+            # 已经到时间能表示的最后一刻：`cursor + step` 会 OverflowError。
+            # 桶到 `date.max` 为止，不存在更晚的日期。
+            break
         cursor += step
     return keys
 
@@ -152,8 +173,14 @@ def shanghai_day_window(start: date, end: date) -> tuple[datetime, datetime]:
 
     右端是 `end` 的次日 00:00（开区间）：`end` 当天 23:59:59 仍在窗口内，与
     `usage_cost` 的 `occurred_at < end_at` 正好对上。
+
+    `end = date.max` 时「次日 00:00」不存在（`date.max + 1 天` 直接
+    OverflowError），右端退到 `_END_OF_TIME` —— 语义没变：更晚的数据本来就没有，
+    末日整段仍在窗口内，接口也不会因为入参而 500。
     """
     first = datetime.combine(start, time.min, tzinfo=_TZ)
+    if end >= date.max:
+        return first.astimezone(UTC), _END_OF_TIME
     last = datetime.combine(end + timedelta(days=1), time.min, tzinfo=_TZ)
     return first.astimezone(UTC), last.astimezone(UTC)
 
