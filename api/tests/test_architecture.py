@@ -717,6 +717,32 @@ def test_every_pipeline_kind_declares_a_recovery_slot() -> None:
             )
 
 
+def test_every_kind_with_recovery_has_a_periodic_reconcile() -> None:
+    """声明了 `recovery_kinds` 的模块必须有对应的**周期巡检**。
+
+    「有恢复能力」不等于「会恢复」：启动恢复只在**进程启动**时跑一次，
+    用户不会为了一个卡住的任务去重启服务。task 与 image 各有 reconcile，
+    model_driver 曾经没有 —— poll 链一断，记录就永久停在 running，
+    前端一直转圈，而没有任何东西会再推进它。
+
+    命名规则：周期任务名 = `<ModuleSpec.name>.reconcile`
+    （task.reconcile / image.reconcile / model_driver.reconcile）。
+    """
+    from core.scheduler import periodic_jobs
+
+    specs = discover_modules()  # 先发现：周期任务在模块 import 期注册
+    registered = {job.name for job in periodic_jobs()}
+    missing = [
+        f"{spec.name}（期望周期任务 {spec.name}.reconcile）"
+        for spec in specs
+        if spec.recovery_kinds and f"{spec.name}.reconcile" not in registered
+    ]
+    assert not missing, (
+        "这些 kind 声明了 recovery_kinds 却没有周期巡检，"
+        f"链路一断就会永久卡住：{missing}"
+    )
+
+
 def test_every_kind_has_a_user_retry_exit() -> None:
     """`SUBMIT_UNKNOWN_MESSAGE` 写着「请核对后手动重试」，不能是空头支票。
 

@@ -86,7 +86,14 @@ def test_queued_poll_does_not_burn_max_polls_budget() -> None:
     runner = GenerationRunner(MemoryJobQueue())
     scheduled: list[tuple[str, str, int, float]] = []
 
-    async def fake_schedule(kind: str, record_id: str, *, polls: int, delay: float) -> None:
+    async def fake_schedule(
+        kind: str,
+        record_id: str,
+        *,
+        polls: int,
+        delay: float,
+        external_id: str | None = None,
+    ) -> None:
         scheduled.append((kind, record_id, polls, delay))
 
     class _FakeSession:
@@ -159,7 +166,14 @@ def test_queued_poll_commits_deadline_extension_even_when_progress_unchanged() -
     commits = 0
     extended = 0
 
-    async def fake_schedule(kind: str, record_id: str, *, polls: int, delay: float) -> None:
+    async def fake_schedule(
+        kind: str,
+        record_id: str,
+        *,
+        polls: int,
+        delay: float,
+        external_id: str | None = None,
+    ) -> None:
         return None
 
     class _FakeSession:
@@ -286,7 +300,14 @@ def test_queued_poll_persists_started_at_with_real_db_store() -> None:
 
     runner = GenerationRunner(MemoryJobQueue())
 
-    async def fake_schedule(kind: str, record_id: str, *, polls: int, delay: float) -> None:
+    async def fake_schedule(
+        kind: str,
+        record_id: str,
+        *,
+        polls: int,
+        delay: float,
+        external_id: str | None = None,
+    ) -> None:
         return None
 
     orig_provider_for = runner_mod._provider_for

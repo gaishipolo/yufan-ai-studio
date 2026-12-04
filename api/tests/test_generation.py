@@ -1281,6 +1281,75 @@ def test_every_store_implementation_guards_the_submit_slot_with_a_cas() -> None:
     assert not missing, f"这些 mark_submitting 没有 submit_attempts 的 CAS 谓词：{missing}"
 
 
+def test_a_poll_from_an_older_round_is_not_counted_into_the_new_one() -> None:
+    """旧轮次的 poll 不得把轮数带进新一轮。
+
+    用户点重试后任务号会换，而队列的幂等键只认 `poll:<kind>:<record_id>` ——
+    新一轮的 poll 在旧一轮还在队列里时会撞上同键，载荷被丢弃（队列不覆盖
+    在途行的载荷：那是对带租约行的丢失更新）。
+
+    于是旧轮次那一跳醒来时，载荷里的 external_id 与记录当前的任务号对不上：
+    这一跳属于旧轮次，不能计入新一轮的轮数，要改排一条 polls=0 的。
+    """
+    from generation import runner as runner_module
+
+    scheduled: list[tuple[int, str]] = []
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            return GenerationRecord(
+                id=record_id,
+                kind="test-stale-round",
+                model="seedance-2.5",
+                prompt="p",
+                status="running",
+                owner_id="u_001",
+                external_id="ext-new",  # 新一轮的任务号
+            )
+
+    class _Pipeline:
+        kind = "test-stale-round"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:  # pragma: no cover
+            return None
+
+    async def fake_schedule(
+        self: GenerationRunner,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int = 0,
+        delay: float = 0,
+        external_id: str | None = None,
+    ) -> None:
+        scheduled.append((polls, external_id or ""))
+
+    register_pipeline(_Pipeline)
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(runner_module.GenerationRunner, "_schedule_poll", fake_schedule)
+    try:
+        job = Job(
+            name=JOB_POLL,
+            payload={
+                "kind": "test-stale-round",
+                "record_id": "r1",
+                "polls": 7,
+                "external_id": "ext-old",  # 旧轮次的任务号
+            },
+        )
+        asyncio.run(GenerationRunner(MemoryJobQueue()).handle_poll(job))
+    finally:
+        monkey.undo()
+
+    assert scheduled == [(0, "ext-new")], (
+        f"旧轮次的 poll 必须改排一条 polls=0 的新一轮，实际排了：{scheduled}"
+    )
+
+
 def test_strict_pipeline_wins_through_the_router_not_a_backdoor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1411,7 +1480,13 @@ def test_poll_fails_immediately_when_model_is_gone(
         return None
 
     async def fake_schedule(
-        self: GenerationRunner, kind: str, record_id: str, *, polls: int = 0, delay: float = 0
+        self: GenerationRunner,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int = 0,
+        delay: float = 0,
+        external_id: str | None = None,
     ) -> None:
         scheduled.append(polls)
 
@@ -1707,7 +1782,13 @@ def test_next_poll_follows_the_chain_pacing(monkeypatch: pytest.MonkeyPatch) -> 
     scheduled: list[float] = []
 
     async def fake_schedule(
-        self: GenerationRunner, kind: str, record_id: str, *, polls: int = 0, delay: float = 0
+        self: GenerationRunner,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int = 0,
+        delay: float = 0,
+        external_id: str | None = None,
     ) -> None:
         scheduled.append(delay)
 
@@ -1743,7 +1824,13 @@ def test_first_poll_follows_the_chain_pacing(monkeypatch: pytest.MonkeyPatch) ->
     scheduled: list[float] = []
 
     async def fake_schedule(
-        self: GenerationRunner, kind: str, record_id: str, *, polls: int = 0, delay: float = 0
+        self: GenerationRunner,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int = 0,
+        delay: float = 0,
+        external_id: str | None = None,
     ) -> None:
         scheduled.append(delay)
 

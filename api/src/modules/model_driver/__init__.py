@@ -55,6 +55,7 @@ module = ModuleSpec(
         "model_driver.workspace.gc",
         "model_driver.drivers.refresh",
         "model_driver.billing.reconcile",
+        "model_driver.reconcile",
     ),
     recovery_kinds=(KIND_MODEL_DRIVER,),
     bootstrap=bootstrap,

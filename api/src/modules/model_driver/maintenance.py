@@ -28,12 +28,13 @@ from pathlib import Path
 from core.logging import get_logger
 from core.ports.billing import Billing, BillingSample, PendingSettlement, SettledCandidate, billing
 from core.scheduler import periodic
+from generation.recovery import max_submit_budget_sec, recover_kind
 from infra.ai import get_model_router
 from infra.ai.base import MutableBillingDeclared, SettledBillingCapable
 from infra.archive.base import lock_file_is_held
 from infra.archive.runs import existing_runs, runs_root
 from modules.model_driver.libtv.state import RUN_LOCK
-from modules.model_driver.models import TERMINAL_STATUSES
+from modules.model_driver.models import KIND_MODEL_DRIVER, TERMINAL_STATUSES
 
 logger = get_logger(__name__)
 
@@ -94,6 +95,73 @@ def workspace_is_locked(folder: Path) -> bool:
     return any(
         lock_file_is_held(lock) for lock in (runs_root() / ".locks").glob("*.lock")
     )
+
+
+# --------------------------------------------------------------------------- #
+# 未完成任务的周期巡检
+# --------------------------------------------------------------------------- #
+#
+# 为什么必须有它：启动恢复（generation.recovery）只在**进程启动**时跑一次。
+# 用户不会为了一个卡住的任务去重启服务，而这条链路很长（上传 → 提交 → 轮询 →
+# 结算），任何一环的 job 进死信，记录就停在 running：前端一直转圈，
+# 而**没有任何东西会再推进它**。task 与 image 各有 reconcile，这里曾经没有。
+#
+# 巡检只处理「很久没有写入」的记录（判据由 recover_kind 传给 list_unfinished），
+# 正在正常推进的任务不会被重新排队。
+
+#: 巡检间隔（秒）。5 分钟：这条链路的单跳比视频更长，扫得太勤没有收益。
+RECONCILE_EVERY_SEC = 300.0
+
+#: 单轮捞多少条。给上限是为了不让一轮把所有残留都排进队列。
+RECONCILE_BATCH = 50
+
+#: 巡检阈值的下限（秒）。真正的阈值还要按驱动提交预算往上抬（见 _stale_after_sec）。
+_MIN_STALE_AFTER_SEC = 900.0
+
+#: 上一次「阈值按驱动预算抬高」告警的生效值：同一进程内同一数值只吼一次。
+_warned_floor: int | None = None
+
+
+def _stale_after_sec() -> int:
+    """巡检阈值不得低于已注册驱动的最长提交预算。
+
+    libtv 的提交窗口可达 1650 秒：一条正在上传 / 提交的任务会被巡检判死，
+    上游随后返回结果，用户重试就是第二笔账单。宁可多等一会儿。
+    """
+    required = max_submit_budget_sec(KIND_MODEL_DRIVER)
+    minimum = max(_MIN_STALE_AFTER_SEC, int(required or 0))
+    if minimum > _MIN_STALE_AFTER_SEC:
+        global _warned_floor
+        if _warned_floor != minimum:
+            logger.warning(
+                "model_driver 巡检阈值按驱动提交预算抬到 %d 秒（下限 %d 秒）",
+                minimum,
+                _MIN_STALE_AFTER_SEC,
+            )
+            _warned_floor = minimum
+    return minimum
+
+
+@periodic("model_driver.reconcile", every=RECONCILE_EVERY_SEC, immediate=False)
+async def reconcile_stale_driver_jobs() -> None:
+    """把长时间没有推进的驱动任务接回轮询 / 重新入队。
+
+    `recover_kind` 对已有 `external_id` 的记录只 `resume()`（续轮询），
+    绝不 `dispatch()`（重新提交）—— 后者就是第二笔账单。
+    """
+    try:
+        counts = await recover_kind(
+            KIND_MODEL_DRIVER,
+            stale_after_sec=_stale_after_sec(),
+            limit=RECONCILE_BATCH,
+        )
+    except Exception:  # noqa: BLE001 - 单轮失败不该让调度器记一次「handler 崩了」
+        logger.exception("驱动任务巡检失败（下一轮继续）")
+        return
+
+    count = sum(counts.values())
+    if count:
+        logger.info("巡检接回 %d 个未完成的驱动任务：%s", count, counts)
 
 
 @periodic("model_driver.workspace.gc", every=GC_EVERY_SEC, immediate=False, leader_only=True)

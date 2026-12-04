@@ -670,7 +670,15 @@ class GenerationRunner:
                 "首跳节奏解析失败，按默认节奏 kind=%s id=%s", kind, record_id
             )
             interval = self._pacing(pipeline, None)
-        await self._schedule_poll(kind, record_id, polls=0, delay=interval)
+        await self._schedule_poll(
+            kind,
+            record_id,
+            polls=0,
+            delay=interval,
+            # 用记录上的任务号（它刚被写成 resolved_id）：不依赖局部分支里的
+            # 临时变量在某条路径上是否已经绑定。
+            external_id=record.external_id,
+        )
 
     # ------------------------------------------------------------------ 轮询
     async def handle_poll(self, job: Job) -> None:
@@ -684,6 +692,9 @@ class GenerationRunner:
         # 业务链路声明。用于两处「供应商解析不了也必须有值」的地方 —— 次数上限
         # 的折算与退避底（模型下线、路由异常时都要继续往下走）。
         base_interval = self._pacing(pipeline, None)
+        # 记录可能因为「读库就抛异常」而根本没被赋值：下一跳要用它的任务号，
+        # 所以先给个空值（下面读到了会被覆盖）。
+        record: GenerationRecord | None = None
 
         try:
             # 这一跳的预算只覆盖「问一次供应商」。
@@ -733,6 +744,31 @@ class GenerationRunner:
                             kind,
                             record_id,
                             polls,
+                        )
+                        return
+                    stale_external = str(job.payload.get("external_id") or "")
+                    if stale_external and stale_external != record.external_id:
+                        # 这一跳属于**旧轮次**（用户点过重试，任务号已经换了）。
+                        #
+                        # 旧轮次的轮询次数不能算进新轮次：新一轮的 poll 在入队时
+                        # 撞上了同幂等键的在途行，载荷被丢弃（队列不覆盖在途行的
+                        # 载荷 —— 那是对带租约行的丢失更新）。所以这里补排一条
+                        # polls=0 的新轮询：它走「续接」机制写进父行的 next_job，
+                        # 由 ack 原地转成 pending，不新建行也不占幂等键。
+                        logger.info(
+                            "轮询属于旧轮次，改排新一轮 kind=%s id=%s polls=%d old=%s new=%s",
+                            kind,
+                            record_id,
+                            polls,
+                            stale_external,
+                            record.external_id,
+                        )
+                        await self._schedule_poll(
+                            kind,
+                            record_id,
+                            polls=0,
+                            delay=base_interval,
+                            external_id=record.external_id,
                         )
                         return
 
@@ -1092,7 +1128,13 @@ class GenerationRunner:
                 next_delay,
                 queued_wait,
             )
-            await self._schedule_poll(kind, record_id, polls=next_polls, delay=next_delay)
+            await self._schedule_poll(
+                kind,
+                record_id,
+                polls=next_polls,
+                delay=next_delay,
+                external_id=record.external_id if record is not None else None,
+            )
 
     # ------------------------------------------------------------------ 内部
     async def _persist(
@@ -1707,10 +1749,33 @@ class GenerationRunner:
             + _POLL_FINISH_MARGIN_SEC
         )
 
-    async def _schedule_poll(self, kind: str, record_id: str, *, polls: int, delay: float) -> None:
+    async def _schedule_poll(
+        self,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int,
+        delay: float,
+        external_id: str | None = None,
+    ) -> None:
+        """排一条轮询作业。
+
+        **载荷里带上这一轮的任务号**（`external_id`）：用户点重试后任务号会换，
+        而队列的幂等键只认 `poll:<kind>:<record_id>` —— 新一轮的 poll 在旧一轮
+        还在队列里时会撞上同键，载荷被丢弃（队列不覆盖在途行的载荷，那是对
+        带租约行的丢失更新）。带上任务号，执行时就能认出「这一跳属于旧轮次」，
+        并补排一条新一轮的（走「续接」机制写进父行，ack 时原地转 pending）。
+        """
+        if external_id is None:
+            external_id = await self._external_id_of(kind, record_id)
         job = Job(
             name=JOB_POLL,
-            payload={"kind": kind, "record_id": record_id, "polls": polls},
+            payload={
+                "kind": kind,
+                "record_id": record_id,
+                "polls": polls,
+                "external_id": external_id or "",
+            },
             # 幂等：同一记录在队列中最多一个待执行的轮询
             idempotency_key=f"poll:{kind}:{record_id}",
             max_attempts=1,
@@ -1727,6 +1792,18 @@ class GenerationRunner:
             except Exception:  # noqa: BLE001
                 logger.exception("轮询入队再次失败，标记任务失败 kind=%s id=%s", kind, record_id)
                 await self._fail_orphan(kind, record_id, "轮询调度失败，请重试")
+
+    async def _external_id_of(self, kind: str, record_id: str) -> str:
+        """读一次记录的任务号（只用于补齐 poll 载荷；读不到就留空）。
+
+        轮询热路径不查库：调用方拿得到记录时直接把 `external_id` 传进来。
+        """
+        try:
+            async with get_session_factory()() as session:
+                record = await get_pipeline(kind).store(session).load(record_id)
+        except Exception:  # noqa: BLE001 - 读不到就让载荷留空，不该挡住排队列
+            return ""
+        return (record.external_id or "") if record is not None else ""
 
     async def _fail_orphan(self, kind: str, record_id: str, message: str) -> None:
         """链路已断时的兜底：无供应商任务号的才判失败；已受理的留给巡检续接。"""
