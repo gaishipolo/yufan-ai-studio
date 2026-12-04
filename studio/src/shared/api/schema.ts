@@ -1204,6 +1204,78 @@ export interface MixcutCategoryOut {
   frameworkCount?: number;
 }
 
+/** 模型输出里解析出来的建议（测试不落库）。 */
+export interface MixcutClassifyParsedOut {
+  /** 建议类别 id；空串表示判断不出 */
+  categoryId: string;
+  /** 建议类别名 */
+  categoryName?: string;
+  /** 建议标签 id 列表 */
+  tagIds?: string[];
+  /** 建议标签名列表 */
+  tagNames?: string[];
+  /** 置信度 0–1 */
+  confidence: number;
+  /** 模型给出的简短理由 */
+  reason: string;
+}
+
+/** LLM 配置页「素材分类测试」的一次运行参数。
+
+测试只读：不写素材、不写建议、不改生产配置。`asset_id` 是剪辑素材**引用**
+id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File ID。 */
+export interface MixcutClassifyTestIn {
+  /** 剪辑素材引用 id（不是素材库原片 id） */
+  assetId: string;
+  /** 平台模型 id；必须已在 LLM 配置里标记 video 能力 */
+  modelId: string;
+  /** 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） */
+  systemPrompt?: string;
+  /** 采样温度 0–2 */
+  temperature?: number;
+  /** 最大输出 token */
+  maxTokens?: number;
+  /** 单次请求超时（秒），上限 600 */
+  timeoutSec?: number;
+  /** 整次测试总预算（秒），上限 600 */
+  budgetSec?: number;
+  /** 额外供应商参数（如 top_p）；不能包含 model/messages/stream/temperature/max_tokens */
+  extraParams?: Record<string, unknown>;
+}
+
+/** 分类测试结果：解析结果、原始响应、用量与耗时。
+
+`ok=false` 表示**模型回复解析失败**（HTTP 仍是 200，因为调用本身成功且已计费）；
+这时 `raw_response` 与 `error` 一定同时返回，页面必须把两者都显示出来。 */
+export interface MixcutClassifyTestOut {
+  /** 模型回复是否解析成功；false 时看 error 与 rawResponse */
+  ok: boolean;
+  /** 实际使用的平台模型 id */
+  model?: string;
+  /** 解析后的建议；ok=false 时为 null */
+  result?: MixcutClassifyParsedOut | null;
+  /** 模型原始回复 */
+  rawResponse?: string;
+  /** 上游 finish_reason */
+  finishReason?: string;
+  /** token 用量 */
+  usage?: MixcutClassifyUsageOut;
+  /** 模型调用耗时（毫秒） */
+  elapsedMs?: number;
+  /** 解析失败原因；ok=true 时为空 */
+  error?: string;
+}
+
+/** MixcutClassifyUsageOut */
+export interface MixcutClassifyUsageOut {
+  /** 输入 token */
+  promptTokens?: number;
+  /** 输出 token */
+  completionTokens?: number;
+  /** 合计 token */
+  totalTokens?: number;
+}
+
 /** MixcutCutOut */
 export interface MixcutCutOut {
   id: string;
@@ -3237,6 +3309,8 @@ export interface EndpointData {
   "DELETE /api/v1/mixcut/categories/{category_id}": MixcutRemovedOut;
   /** 改类别 */
   "PATCH /api/v1/mixcut/categories/{category_id}": MixcutCategoryOut;
+  /** 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） */
+  "POST /api/v1/mixcut/classification/test": MixcutClassifyTestOut;
   /** 重试失败的片子 */
   "POST /api/v1/mixcut/cuts/{cut_id}/retry": MixcutOrderOut;
   /** 审核一条成片 */

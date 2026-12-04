@@ -216,3 +216,15 @@ class MixcutIngestFailed(AppError):
     code = errors.code(502, 3)
     message = "成片入库失败，请稍后重试"
     http_status = 502
+
+
+class MixcutClassifyRejected(AppError):
+    """分类测试的素材 / 模型不满足条件：明确拒绝，不做抽帧、压缩或格式降级。
+
+    400 段只剩 seq 7：视频超限、时长超限、不是视频、模型没标视频能力都用这一个
+    码，由 `message` 说清是哪一条。前端只判断 `code !== 0`，文案直接展示。
+    """
+
+    code = errors.code(400, 7)
+    message = "素材不符合视频分类测试的条件，请换一条素材或模型后重试"
+    http_status = 400

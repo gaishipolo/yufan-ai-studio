@@ -1638,6 +1638,53 @@
         ]
       }
     },
+    "/api/v1/mixcut/classification/test": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "用一条现有素材测试视频分类（只读，不写素材/建议/生产配置）",
+        "description": "LLM 配置页的「素材分类测试」。\n\n- 权限：现有 `llm_config:write`（测试不是生产分类，不占用 `mixcut:asset:classify`）；\n- 只读：不写素材、不写建议、不改模型/提示词配置；\n- 限制：原片 ≤50MB、时长 ≤30 秒，超限在发送前 400，不抽帧/压缩；\n- 模型必须已标记「视频」能力；\n- 解析失败返回 HTTP 200 + `ok=false` + 原始响应与原因（调用已计费，不是传输错误）。",
+        "operationId": "classification_test_api_v1_mixcut_classification_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutClassifyTestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutClassifyTestOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/mixcut/assets": {
       "get": {
         "tags": [
@@ -12451,6 +12498,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutCategoryOut]"
       },
+      "ApiResponse_MixcutClassifyTestOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutClassifyTestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutClassifyTestOut]"
+      },
       "ApiResponse_MixcutEstimateOut_": {
         "properties": {
           "code": {
@@ -18950,6 +19024,208 @@
           "assetCount"
         ],
         "title": "MixcutCategoryOut"
+      },
+      "MixcutClassifyParsedOut": {
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "title": "Categoryid",
+            "description": "建议类别 id；空串表示判断不出"
+          },
+          "categoryName": {
+            "type": "string",
+            "title": "Categoryname",
+            "description": "建议类别名",
+            "default": ""
+          },
+          "tagIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tagids",
+            "description": "建议标签 id 列表"
+          },
+          "tagNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tagnames",
+            "description": "建议标签名列表"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence",
+            "description": "置信度 0–1"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "模型给出的简短理由"
+          }
+        },
+        "type": "object",
+        "required": [
+          "categoryId",
+          "confidence",
+          "reason"
+        ],
+        "title": "MixcutClassifyParsedOut",
+        "description": "模型输出里解析出来的建议（测试不落库）。"
+      },
+      "MixcutClassifyTestIn": {
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Assetid",
+            "description": "剪辑素材引用 id（不是素材库原片 id）"
+          },
+          "modelId": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Modelid",
+            "description": "平台模型 id；必须已在 LLM 配置里标记 video 能力"
+          },
+          "systemPrompt": {
+            "type": "string",
+            "title": "Systemprompt",
+            "description": "临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置）",
+            "default": ""
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "description": "采样温度 0–2",
+            "default": 0.2
+          },
+          "maxTokens": {
+            "type": "integer",
+            "maximum": 128000.0,
+            "minimum": 1.0,
+            "title": "Maxtokens",
+            "description": "最大输出 token",
+            "default": 1024
+          },
+          "timeoutSec": {
+            "type": "number",
+            "maximum": 600.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutsec",
+            "description": "单次请求超时（秒），上限 600",
+            "default": 120
+          },
+          "budgetSec": {
+            "type": "number",
+            "maximum": 600.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Budgetsec",
+            "description": "整次测试总预算（秒），上限 600",
+            "default": 180
+          },
+          "extraParams": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Extraparams",
+            "description": "额外供应商参数（如 top_p）；不能包含 model/messages/stream/temperature/max_tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assetId",
+          "modelId"
+        ],
+        "title": "MixcutClassifyTestIn",
+        "description": "LLM 配置页「素材分类测试」的一次运行参数。\n\n测试只读：不写素材、不写建议、不改生产配置。`asset_id` 是剪辑素材**引用**\nid；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File ID。"
+      },
+      "MixcutClassifyTestOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "模型回复是否解析成功；false 时看 error 与 rawResponse"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "实际使用的平台模型 id",
+            "default": ""
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutClassifyParsedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "解析后的建议；ok=false 时为 null"
+          },
+          "rawResponse": {
+            "type": "string",
+            "title": "Rawresponse",
+            "description": "模型原始回复",
+            "default": ""
+          },
+          "finishReason": {
+            "type": "string",
+            "title": "Finishreason",
+            "description": "上游 finish_reason",
+            "default": ""
+          },
+          "usage": {
+            "$ref": "#/components/schemas/MixcutClassifyUsageOut",
+            "description": "token 用量"
+          },
+          "elapsedMs": {
+            "type": "integer",
+            "title": "Elapsedms",
+            "description": "模型调用耗时（毫秒）",
+            "default": 0
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "description": "解析失败原因；ok=true 时为空",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "MixcutClassifyTestOut",
+        "description": "分类测试结果：解析结果、原始响应、用量与耗时。\n\n`ok=false` 表示**模型回复解析失败**（HTTP 仍是 200，因为调用本身成功且已计费）；\n这时 `raw_response` 与 `error` 一定同时返回，页面必须把两者都显示出来。"
+      },
+      "MixcutClassifyUsageOut": {
+        "properties": {
+          "promptTokens": {
+            "type": "integer",
+            "title": "Prompttokens",
+            "description": "输入 token",
+            "default": 0
+          },
+          "completionTokens": {
+            "type": "integer",
+            "title": "Completiontokens",
+            "description": "输出 token",
+            "default": 0
+          },
+          "totalTokens": {
+            "type": "integer",
+            "title": "Totaltokens",
+            "description": "合计 token",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "MixcutClassifyUsageOut"
       },
       "MixcutCutOut": {
         "properties": {

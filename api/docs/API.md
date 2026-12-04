@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **212** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **213** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -236,6 +236,7 @@ Authorization: Bearer <accessToken>
 | `40094` | 400 | mixcut | `MixcutReuseMismatch` | 复用来源与所选产品不一致，请改用「同款再下单」重新预填 |
 | `40095` | 400 | mixcut | `MixcutAssetUnreadable` | 有素材已经不可读，请刷新素材库后重新选择 |
 | `40096` | 400 | mixcut | `MixcutInvalidFramework` | 框架配置不合法，请检查段、类别、标签和手动素材 |
+| `40097` | 400 | mixcut | `MixcutClassifyRejected` | 素材不符合视频分类测试的条件，请换一条素材或模型后重试 |
 | `40098` | 400 | mixcut | `MixcutReviewInvalid` | 审片操作不合法：驳回必须填原因并选择重做或废弃 |
 | `40099` | 400 | mixcut | `MixcutReviewerInvalid` | 所选审片人没有审片权限，请重新选择 |
 | `40100` | 401 | 框架 | `Unauthorized` | 请先登录 |
@@ -322,7 +323,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 47 | 见下方 `4.8` |
+| 混剪 | 48 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1652,7 +1653,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（47 个）
+### 4.8 混剪（48 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1668,6 +1669,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/categories` | 新增类别 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/categories/{category_id}` | 改类别 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/categories/{category_id}` | 删除类别 | 🔒 |
+| `POST` | `/api/v1/mixcut/classification/test` | 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/retry` | 重试失败的片子 | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/review` | 审核一条成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/cuts/{cut_id}/video` | 播放一条成片 | 🔒 |
@@ -1965,6 +1967,44 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
+
+#### `POST /api/v1/mixcut/classification/test`
+
+**用一条现有素材测试视频分类（只读，不写素材/建议/生产配置）**
+
+LLM 配置页的「素材分类测试」。
+
+- 权限：现有 `llm_config:write`（测试不是生产分类，不占用 `mixcut:asset:classify`）；
+- 只读：不写素材、不写建议、不改模型/提示词配置；
+- 限制：原片 ≤50MB、时长 ≤30 秒，超限在发送前 400，不抽帧/压缩；
+- 模型必须已标记「视频」能力；
+- 解析失败返回 HTTP 200 + `ok=false` + 原始响应与原因（调用已计费，不是传输错误）。
+
+**请求体** `MixcutClassifyTestIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetId` | `string` | 是 | 剪辑素材引用 id（不是素材库原片 id） |
+| `modelId` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
+| `systemPrompt` | `string` | 否 | 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） |
+| `temperature` | `number` | 否 | 采样温度 0–2 |
+| `maxTokens` | `number` | 否 | 最大输出 token |
+| `timeoutSec` | `number` | 否 | 单次请求超时（秒），上限 600 |
+| `budgetSec` | `number` | 否 | 整次测试总预算（秒），上限 600 |
+| `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（如 top_p）；不能包含 model/messages/stream/temperature/max_tokens |
+
+**响应** `ApiResponse<MixcutClassifyTestOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 是 | 模型回复是否解析成功；false 时看 error 与 rawResponse |
+| `model` | `string` | 否 | 实际使用的平台模型 id |
+| `result` | `MixcutClassifyParsedOut \| null` | 否 | 解析后的建议；ok=false 时为 null |
+| `rawResponse` | `string` | 否 | 模型原始回复 |
+| `finishReason` | `string` | 否 | 上游 finish_reason |
+| `usage` | `MixcutClassifyUsageOut` | 否 | token 用量 |
+| `elapsedMs` | `number` | 否 | 模型调用耗时（毫秒） |
+| `error` | `string` | 否 | 解析失败原因；ok=true 时为空 |
 
 #### `POST /api/v1/mixcut/cuts/{cut_id}/retry`
 
@@ -6776,6 +6816,63 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `sortOrder` | `number` | 是 |  |
 | `assetCount` | `number` | 是 |  |
 | `frameworkCount` | `number` | 否 |  |
+
+### `MixcutClassifyParsedOut`
+
+模型输出里解析出来的建议（测试不落库）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `categoryId` | `string` | 是 | 建议类别 id；空串表示判断不出 |
+| `categoryName` | `string` | 否 | 建议类别名 |
+| `tagIds` | `string[]` | 否 | 建议标签 id 列表 |
+| `tagNames` | `string[]` | 否 | 建议标签名列表 |
+| `confidence` | `number` | 是 | 置信度 0–1 |
+| `reason` | `string` | 是 | 模型给出的简短理由 |
+
+### `MixcutClassifyTestIn`
+
+LLM 配置页「素材分类测试」的一次运行参数。
+
+测试只读：不写素材、不写建议、不改生产配置。`asset_id` 是剪辑素材**引用**
+id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File ID。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetId` | `string` | 是 | 剪辑素材引用 id（不是素材库原片 id） |
+| `modelId` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
+| `systemPrompt` | `string` | 否 | 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） |
+| `temperature` | `number` | 否 | 采样温度 0–2 |
+| `maxTokens` | `number` | 否 | 最大输出 token |
+| `timeoutSec` | `number` | 否 | 单次请求超时（秒），上限 600 |
+| `budgetSec` | `number` | 否 | 整次测试总预算（秒），上限 600 |
+| `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（如 top_p）；不能包含 model/messages/stream/temperature/max_tokens |
+
+### `MixcutClassifyTestOut`
+
+分类测试结果：解析结果、原始响应、用量与耗时。
+
+`ok=false` 表示**模型回复解析失败**（HTTP 仍是 200，因为调用本身成功且已计费）；
+这时 `raw_response` 与 `error` 一定同时返回，页面必须把两者都显示出来。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 是 | 模型回复是否解析成功；false 时看 error 与 rawResponse |
+| `model` | `string` | 否 | 实际使用的平台模型 id |
+| `result` | `MixcutClassifyParsedOut \| null` | 否 | 解析后的建议；ok=false 时为 null |
+| `rawResponse` | `string` | 否 | 模型原始回复 |
+| `finishReason` | `string` | 否 | 上游 finish_reason |
+| `usage` | `MixcutClassifyUsageOut` | 否 | token 用量 |
+| `elapsedMs` | `number` | 否 | 模型调用耗时（毫秒） |
+| `error` | `string` | 否 | 解析失败原因；ok=true 时为空 |
+
+### `MixcutClassifyUsageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `promptTokens` | `number` | 否 | 输入 token |
+| `completionTokens` | `number` | 否 | 输出 token |
+| `totalTokens` | `number` | 否 | 合计 token |
 
 ### `MixcutCutOut`
 

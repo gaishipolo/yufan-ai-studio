@@ -7,13 +7,16 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 
-from api.deps import PageDep, rate_limit
+from api.deps import PageDep, SessionDep, rate_limit
+from core.config import settings
 from core.response import ApiResponse, Page
 from infra import get_storage
+from modules.mixcut.classification import run_classification_test
 from modules.mixcut.dependencies import (
     MixcutAssetManageDep,
     MixcutAssetReadDep,
     MixcutAssetServiceDep,
+    MixcutClassifyTestDep,
     MixcutFrameworkReadDep,
     MixcutFrameworkWriteAnyDep,
     MixcutFrameworkWriteDep,
@@ -43,6 +46,8 @@ from modules.mixcut.schema import (
     MixcutBulkIn,
     MixcutBulkOut,
     MixcutCategoryOut,
+    MixcutClassifyTestIn,
+    MixcutClassifyTestOut,
     MixcutEstimateIn,
     MixcutEstimateOut,
     MixcutFolderCopyIn,
@@ -493,6 +498,33 @@ async def asset_summary(
     actor: MixcutAssetReadDep,
 ) -> ApiResponse[MixcutAssetSummaryOut]:
     return ApiResponse.ok(await service.asset_summary())
+
+
+@router.post(
+    "/classification/test",
+    summary="用一条现有素材测试视频分类（只读，不写素材/建议/生产配置）",
+)
+async def classification_test(
+    payload: MixcutClassifyTestIn,
+    session: SessionDep,
+    actor: MixcutClassifyTestDep,
+    _: None = Depends(
+        rate_limit(
+            "mixcut.classify.test",
+            # 一次测试会把整段视频发给付费模型；默认 120/min 的模块限流对这条太宽。
+            limit=min(settings.rate_limit_default_per_min, 20),
+        )
+    ),
+) -> ApiResponse[MixcutClassifyTestOut]:
+    """LLM 配置页的「素材分类测试」。
+
+    - 权限：现有 `llm_config:write`（测试不是生产分类，不占用 `mixcut:asset:classify`）；
+    - 只读：不写素材、不写建议、不改模型/提示词配置；
+    - 限制：原片 ≤50MB、时长 ≤30 秒，超限在发送前 400，不抽帧/压缩；
+    - 模型必须已标记「视频」能力；
+    - 解析失败返回 HTTP 200 + `ok=false` + 原始响应与原因（调用已计费，不是传输错误）。
+    """
+    return ApiResponse.ok(await run_classification_test(session, actor, payload))
 
 
 @router.get("/assets", summary="剪辑素材列表")

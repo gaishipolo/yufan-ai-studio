@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -138,6 +138,92 @@ class MixcutAssetsIn(CamelModel):
 class MixcutAssetsAddedOut(CamelModel):
     added: int
     skipped: int
+
+
+class MixcutClassifyTestIn(CamelModel):
+    """LLM 配置页「素材分类测试」的一次运行参数。
+
+    测试只读：不写素材、不写建议、不改生产配置。`asset_id` 是剪辑素材**引用**
+    id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File ID。
+    """
+
+    #: 剪辑素材引用 id（不是素材库原片 id）
+    asset_id: str = Field(
+        min_length=1, max_length=32, description="剪辑素材引用 id（不是素材库原片 id）"
+    )
+    #: 平台模型 id（必须已标记「视频」能力，形如 primary/qwen-vl）
+    model_id: str = Field(
+        min_length=1,
+        max_length=120,
+        description="平台模型 id；必须已在 LLM 配置里标记 video 能力",
+    )
+    #: 临时 system prompt；留空用内置默认提示词（任务说明与输出 schema 始终内置）
+    system_prompt: str = Field(
+        default="",
+        description="临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置）",
+    )
+    temperature: float = Field(default=0.2, ge=0, le=2, description="采样温度 0–2")
+    max_tokens: int = Field(
+        default=1024, ge=1, le=128000, description="最大输出 token"
+    )
+    #: 单次请求超时（秒）；总预算更小时以总预算为准
+    timeout_sec: float = Field(
+        default=120, gt=0, le=600, description="单次请求超时（秒），上限 600"
+    )
+    #: 整次测试的总预算（秒），从发起时刻算起
+    budget_sec: float = Field(
+        default=180, gt=0, le=600, description="整次测试总预算（秒），上限 600"
+    )
+    #: 额外透传给供应商的请求参数（如 top_p / seed）；不能覆盖结构字段与专用参数
+    extra_params: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "额外供应商参数（如 top_p）；不能包含 "
+            "model/messages/stream/temperature/max_tokens"
+        ),
+    )
+
+
+class MixcutClassifyParsedOut(CamelModel):
+    """模型输出里解析出来的建议（测试不落库）。"""
+
+    #: 空串 = 模型判断不出类别（此时 tag_ids 必为空）
+    category_id: str = Field(description="建议类别 id；空串表示判断不出")
+    category_name: str = Field(default="", description="建议类别名")
+    tag_ids: list[str] = Field(default_factory=list, description="建议标签 id 列表")
+    tag_names: list[str] = Field(default_factory=list, description="建议标签名列表")
+    confidence: float = Field(description="置信度 0–1")
+    reason: str = Field(description="模型给出的简短理由")
+
+
+class MixcutClassifyUsageOut(CamelModel):
+    prompt_tokens: int = Field(default=0, description="输入 token")
+    completion_tokens: int = Field(default=0, description="输出 token")
+    total_tokens: int = Field(default=0, description="合计 token")
+
+
+class MixcutClassifyTestOut(CamelModel):
+    """分类测试结果：解析结果、原始响应、用量与耗时。
+
+    `ok=false` 表示**模型回复解析失败**（HTTP 仍是 200，因为调用本身成功且已计费）；
+    这时 `raw_response` 与 `error` 一定同时返回，页面必须把两者都显示出来。
+    """
+
+    ok: bool = Field(description="模型回复是否解析成功；false 时看 error 与 rawResponse")
+    #: 实际使用的平台模型 id（响应里没有时回填请求值）
+    model: str = Field(default="", description="实际使用的平台模型 id")
+    #: 解析成功时的建议；解析失败为 None
+    result: MixcutClassifyParsedOut | None = Field(
+        default=None, description="解析后的建议；ok=false 时为 null"
+    )
+    raw_response: str = Field(default="", description="模型原始回复")
+    finish_reason: str = Field(default="", description="上游 finish_reason")
+    usage: MixcutClassifyUsageOut = Field(
+        default_factory=MixcutClassifyUsageOut, description="token 用量"
+    )
+    elapsed_ms: int = Field(default=0, description="模型调用耗时（毫秒）")
+    #: 解析失败原因；`ok=true` 时为空串
+    error: str = Field(default="", description="解析失败原因；ok=true 时为空")
 
 
 class MixcutAssetCopyIn(CamelModel):

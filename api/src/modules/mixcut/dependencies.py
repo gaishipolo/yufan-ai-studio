@@ -19,6 +19,11 @@ def get_mixcut_service(session: SessionDep) -> MixcutAssetService:
 MixcutAssetServiceDep = Annotated[MixcutAssetService, Depends(get_mixcut_service)]
 MixcutAssetReadDep = Annotated[CurrentUser, Depends(require("mixcut:asset:read"))]
 MixcutAssetManageDep = Annotated[CurrentUser, Depends(require("mixcut:asset:manage"))]
+#: 素材分类**测试**属于 LLM 配置页的调试能力，用现有配置写权限控制；
+#: 生产分类的 `mixcut:asset:classify` 尚未实现，测试不占用也不依赖它。
+MixcutClassifyTestDep = Annotated[
+    CurrentUser, Depends(require("llm_config:write"))
+]
 MixcutTaxonomyManageDep = Annotated[CurrentUser, Depends(require("mixcut:taxonomy:manage"))]
 MixcutFrameworkReadDep = Annotated[CurrentUser, Depends(require("mixcut:framework:read"))]
 MixcutFrameworkWriteDep = Annotated[CurrentUser, Depends(require("mixcut:framework:write"))]
