@@ -30,7 +30,10 @@ import { Button, Chip, FormField, Notice, SearchInput, Select, TextInput } from 
 const CODE_BOX =
   'scroll-thin max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line-soft bg-panel-soft p-3 font-mono text-micro leading-relaxed text-ink';
 
-/** 与后端 `classification_config` 的上限保持一致；改一处要一起改。 */
+/**
+ * 与后端 `classification_config.MAX_SYSTEM_PROMPT` 一致；改一处要一起改。
+ * 只约束**保存生产配置**：`MixcutClassifyTestIn.system_prompt` 没有 max_length。
+ */
 const MAX_SYSTEM_PROMPT = 20_000;
 const MAX_TOKENS_LIMIT = 128_000;
 const TIMEOUT_LIMIT_SEC = 600;
@@ -77,6 +80,16 @@ function assetDuration(asset: MixcutAssetOut): string {
     : '时长未知';
 }
 
+/** 用量缺失时显示「—」：0 token 是真实结果，缺字段不是。 */
+function tokensText(usage: MixcutClassifyTestOut['usage']): string {
+  if (!usage) return '—';
+  return `${usage.promptTokens} / ${usage.completionTokens}（合计 ${usage.totalTokens}）`;
+}
+
+function elapsedText(elapsedMs: MixcutClassifyTestOut['elapsedMs']): string {
+  return typeof elapsedMs === 'number' ? `${elapsedMs} ms` : '—';
+}
+
 function ResultField({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex gap-1.5">
@@ -95,7 +108,6 @@ function ClassifyResult({ result }: { result: MixcutClassifyTestOut }) {
         ? parsed.tagIds
         : ['（无标签）']
     : [];
-  const usage = result.usage;
   return (
     <div className="mt-4 flex flex-col gap-3 border-t border-line-soft pt-3">
       <Notice
@@ -123,13 +135,8 @@ function ClassifyResult({ result }: { result: MixcutClassifyTestOut }) {
           value={parsed ? parsed.confidence.toFixed(2) : '—'}
         />
         <ResultField label="finish" value={result.finishReason || '—'} />
-        <ResultField
-          label="tokens"
-          value={`${usage?.promptTokens ?? 0} / ${usage?.completionTokens ?? 0}（合计 ${
-            usage?.totalTokens ?? 0
-          }）`}
-        />
-        <ResultField label="耗时" value={`${result.elapsedMs ?? 0} ms`} />
+        <ResultField label="tokens" value={tokensText(result.usage)} />
+        <ResultField label="耗时" value={elapsedText(result.elapsedMs)} />
       </dl>
 
       {parsed?.reason && (
@@ -219,8 +226,13 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
   /**
    * 表单 → 可提交的数字与参数。
    *
-   * `mode` 只差在两处**契约要求**：生产配置的 prompt 不能为空；总预算不能小于
-   * 单次超时（保存时钳到下限并把表单一起改过来，运行测试时直接报错）。
+   * `mode` 只差在**保存契约**（后端 `save_classification_settings` /
+   * `MixcutClassificationSettingsIn`）：生产配置的 prompt 不能为空、不能超过
+   * 20000 字；总预算不能小于单次超时（保存时钳到下限，表单一起改）。
+   *
+   * 运行测试的请求体（`MixcutClassifyTestIn`）没有这三条约束：prompt 留空用内置
+   * 默认提示词、没有 max_length，总预算就是后端的 deadline——比单次超时小是合法的
+   * 「只给这么多时间」。所以运行侧不复制保存规则，否则会拒掉后端接受的请求。
    */
   const buildSettings = (mode: 'run' | 'save') => {
     if (!modelIsVideo) {
@@ -229,15 +241,17 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
       );
       return null;
     }
-    if (mode === 'save' && !form.systemPrompt.trim()) {
-      setLocalError('System prompt 不能为空（生产分类必须有角色说明）');
-      return null;
-    }
-    if (form.systemPrompt.length > MAX_SYSTEM_PROMPT) {
-      setLocalError(
-        `System prompt 最多 ${MAX_SYSTEM_PROMPT} 字，当前 ${form.systemPrompt.length} 字`,
-      );
-      return null;
+    if (mode === 'save') {
+      if (!form.systemPrompt.trim()) {
+        setLocalError('System prompt 不能为空（生产分类必须有角色说明）');
+        return null;
+      }
+      if (form.systemPrompt.length > MAX_SYSTEM_PROMPT) {
+        setLocalError(
+          `System prompt 最多 ${MAX_SYSTEM_PROMPT} 字才能存为生产配置，当前 ${form.systemPrompt.length} 字；运行测试不受这条限制`,
+        );
+        return null;
+      }
     }
     const temperature = Number(form.temperature);
     if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
@@ -272,13 +286,10 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
       return null;
     }
     let clamped = false;
-    if (budgetSec < timeoutSec) {
-      if (mode === 'run') {
-        setLocalError('总预算不能小于单次超时');
-        return null;
-      }
+    if (mode === 'save' && budgetSec < timeoutSec) {
       // 保存契约要求总预算 ≥ 单次超时：提交前钳到下限，表单同步改过来，
       // 不留下「看到的 60 秒、存进去的 120 秒」这种对不上的状态。
+      // 运行测试不钳也不报错：预算就是后端的一次 deadline，短于单次超时是合法选择。
       budgetSec = timeoutSec;
       clamped = true;
       patch({ budgetSec: String(budgetSec) });
@@ -354,7 +365,9 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
   const saveError = save.error ? errorText(save.error) : '';
   const shownError = localError || requestError || saveError;
   const errorTitle = localError ? '操作失败' : requestError ? '测试失败' : '保存失败';
-  const results = assets.data?.items ?? [];
+  /* 分类测试只接受视频：素材列表里的图片/音频不列出来，免得选了才吃后端 400。
+     过滤在客户端做——`/mixcut/assets` 没有按 kind 筛选的参数。 */
+  const results = (assets.data?.items ?? []).filter((item) => item.kind === 'video');
 
   return (
     <section
@@ -467,7 +480,7 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
           ) : assets.isLoading ? (
             <p className="px-1 py-1 text-meta text-ink-mute">素材加载中…</p>
           ) : results.length === 0 ? (
-            <p className="px-1 py-1 text-meta text-ink-mute">没有匹配的素材</p>
+            <p className="px-1 py-1 text-meta text-ink-mute">没有匹配的视频素材</p>
           ) : (
             <ul className="flex flex-col gap-1">
               {results.map((item) => {
@@ -487,7 +500,7 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
                       )}
                     >
                       <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                      <Chip className="shrink-0">{item.kind === 'video' ? '视频' : item.kind}</Chip>
+                      <Chip className="shrink-0">视频</Chip>
                       <span className="shrink-0 tabular-nums text-ink-mute">
                         {assetDuration(item)}
                       </span>
@@ -510,7 +523,11 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
         </p>
       </fieldset>
 
-      <FormField label="System prompt" htmlFor="classify-system">
+      <FormField
+        label="System prompt"
+        htmlFor="classify-system"
+        hint="运行测试不限长度；存为生产配置最多 20000 字"
+      >
         <textarea
           id="classify-system"
           className={cn(

@@ -48,6 +48,17 @@ const ASSETS = [
     valid: true,
     createdAt: '2026-12-01T09:10:00Z',
   },
+  {
+    // 素材列表里会有图片：分类测试只接受视频，样本列表不该把它列出来。
+    id: 'ref-cover',
+    libraryAssetId: 'lib-cover',
+    name: '封面图.png',
+    kind: 'image',
+    durationSec: null,
+    categoryId: null,
+    valid: true,
+    createdAt: '2026-12-01T09:20:00Z',
+  },
 ];
 
 const SETTINGS = {
@@ -110,7 +121,7 @@ beforeEach(() => {
   settingsMock.mockResolvedValue(SETTINGS);
   testMock.mockResolvedValue(OK_RESULT);
   saveMock.mockResolvedValue(SETTINGS);
-  listMock.mockResolvedValue({ items: ASSETS, total: 2, page: 1, pageSize: 20 });
+  listMock.mockResolvedValue({ items: ASSETS, total: 3, page: 1, pageSize: 20 });
 });
 
 describe('素材分类测试面板', () => {
@@ -181,6 +192,72 @@ describe('素材分类测试面板', () => {
 
     // 测试只调用分类测试接口：没有保存生产配置，也没有写素材库的调用可走。
     expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('样本素材只列视频，图片不出现', async () => {
+    renderPanel();
+    expect(await screen.findByText('雨天街道.mp4')).toBeInTheDocument();
+    expect(screen.getByText('晴天海边.mp4')).toBeInTheDocument();
+    expect(screen.queryByText('封面图.png')).not.toBeInTheDocument();
+  });
+
+  it('运行测试允许总预算小于单次超时（预算就是后端 deadline）', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByLabelText('System prompt')).toHaveValue('你是分类助手。'),
+    );
+    await user.clear(screen.getByLabelText('总预算（秒）'));
+    await user.type(screen.getByLabelText('总预算（秒）'), '60');
+    await pickAsset(user, /雨天街道/);
+    await user.click(screen.getByRole('button', { name: '运行测试' }));
+
+    await waitFor(() =>
+      expect(testMock).toHaveBeenCalledWith(
+        expect.objectContaining({ timeoutSec: 120, budgetSec: 60 }),
+      ),
+    );
+    // 保存规则不搬到运行侧：既不改值，也不报错。
+    expect(screen.queryByText('操作失败')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('总预算（秒）')).toHaveValue(60);
+  });
+
+  it('运行测试不按保存上限拒绝超长 prompt', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByLabelText('System prompt')).toHaveValue('你是分类助手。'),
+    );
+    const prompt = screen.getByLabelText('System prompt');
+    await user.clear(prompt);
+    await user.click(prompt);
+    const longPrompt = '分'.repeat(20_001);
+    await user.paste(longPrompt);
+    await pickAsset(user, /雨天街道/);
+    await user.click(screen.getByRole('button', { name: '运行测试' }));
+
+    await waitFor(() =>
+      expect(testMock).toHaveBeenCalledWith(
+        expect.objectContaining({ systemPrompt: longPrompt }),
+      ),
+    );
+    expect(screen.queryByText('操作失败')).not.toBeInTheDocument();
+  });
+
+  it('用量与耗时缺失时显示「—」而不是 0', async () => {
+    testMock.mockResolvedValue({
+      ...OK_RESULT,
+      usage: undefined,
+      elapsedMs: undefined,
+    });
+    const user = userEvent.setup();
+    renderPanel();
+    await pickAsset(user, /雨天街道/);
+    await user.click(screen.getByRole('button', { name: '运行测试' }));
+
+    expect(await screen.findByText('解析成功')).toBeInTheDocument();
+    expect(screen.getByText('tokens').closest('div')).toHaveTextContent(/^tokens—$/);
+    expect(screen.getByText('耗时').closest('div')).toHaveTextContent(/^耗时—$/);
   });
 
   it('解析失败时同时显示原始响应与解析原因', async () => {
