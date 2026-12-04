@@ -198,12 +198,14 @@ async def set_json(
 
     现在两条路径都落成**一条带谓词的 UPDATE**，由数据库判定成败：
 
-    - 覆盖写（`expected_version=None`）：`WHERE key = ?`，不带版本谓词；
-    - CAS（`expected_version=n`）：`WHERE key = ? AND version = ?`，命中 0 行即冲突。
+    - CAS（`expected_version=n`）：`WHERE key = ? AND version = ?`，命中 0 行即冲突；
+    - 覆盖写（`expected_version=None`）：先读版本，再按那个版本写（命中即新版本 =
+      旧版本 + 1），被别人抢先改过就重读再写 —— 这就是「最后写入者胜」。
 
     冲突只是一个 `False`：不抛异常、不回滚会话，调用方同会话里的其它写入不受影响。
-    版本号在 SQL 侧推进（覆盖写是 `version = version + 1`），审计行记的是
-    **写完之后**的真实版本号。
+    版本号是**算出来的**（谓词命中就等于 `旧版本 + 1`），不必写完再读一次 ——
+    所以不存在「写成功了却读不回版本号」这种半截状态：
+    **返回 `False` 时这一行一定没被改过**。
     """
     actor = actor or current_actor()
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True)
@@ -216,22 +218,20 @@ async def set_json(
         return True
 
     if expected_version is None:
-        # 覆盖写：UPDATE 不带版本谓词，谁最后写谁赢
-        written, version = await _overwrite(session, key, payload, actor)
-        if not written:
-            # 这一行还不存在 → 新建；并发被别人抢先插入时再覆盖一次
-            if await _insert(session, key, payload, actor):
-                await _record(session, key, 1, actor, detail)
+        # 覆盖写：谁最后写谁赢。先读版本再按那个版本写，命中即新版本 = 旧版本 + 1。
+        for _ in range(WRITE_RETRIES):
+            version = await _read_version(session, key)
+            if version is None:
+                # 这一行还不存在 → 新建；被别人抢先插入就再来一轮
+                if await _insert(session, key, payload, actor):
+                    await _record(session, key, 1, actor, detail)
+                    return True
+                continue
+            new_version = await _cas_update(session, key, payload, actor, version)
+            if new_version is not None:
+                await _record(session, key, new_version, actor, detail)
                 return True
-            written, version = await _overwrite(session, key, payload, actor)
-            if not written:
-                return False
-        if version is None:
-            # 写成功了却读不回版本号：这一行在写与读之间被人删了。同一事务里我们
-            # 持着行锁，实际上到不了这里；但审计行不能瞎记版本，宁可不记。
-            return False
-        await _record(session, key, version, actor, detail)
-        return True
+        return False
 
     # CAS：只有当前版本仍是 expected_version 才写
     version = await _cas_update(session, key, payload, actor, expected_version)
@@ -239,31 +239,6 @@ async def set_json(
         return False
     await _record(session, key, version, actor, detail)
     return True
-
-
-async def _overwrite(
-    session: AsyncSession, key: str, payload: str, actor: str
-) -> tuple[bool, int | None]:
-    """覆盖写一行。返回 `(是否写到, 写完之后的版本号)`。
-
-    版本号在 SQL 侧推进（`version = version + 1`），并发覆盖也不会把版本号写重。
-    写完再读一次版本号，是为了让审计行记**真实**的新版本 —— 覆盖写没有版本
-    谓词，之前读到的旧版本推不出新版本（读与写之间可能已经别人改过）。
-    """
-    result = await session.execute(
-        update(AppMeta)
-        .where(AppMeta.key == key)
-        .values(
-            value=payload,
-            version=AppMeta.version + 1,
-            updated_by=actor,
-            updated_at=utcnow(),
-        )
-        .execution_options(synchronize_session="fetch")
-    )
-    if (cast(CursorResult[Any], result).rowcount or 0) == 0:
-        return False, None
-    return True, await _read_version(session, key)
 
 
 async def _cas_update(
