@@ -567,7 +567,7 @@ async def set_tags(
     口径）。孤立一级（没有下级的维度）仍可打 —— 删维度后提升上来的取值也
     是这个形状，拦掉会让正在用的词一夜之间选不了。
     """
-    from modules.template_pack.tags import all_tags, children_of
+    from modules.template_pack.tags import all_tags, children_of, write_spec_tag_ids
 
     head = await _find(session, key)
     if head is None:
@@ -587,8 +587,15 @@ async def set_tags(
     if invalid:
         names = "、".join(by_id[item].name for item in invalid[:5])
         raise BadRequest(f"这些是分组维度，不能打在模板上：{names}")
-    head.tag_ids = wanted
+    # 分类写入统一走 `write_spec_tag_ids`：只改 tag_ids，不推进 `updated_at`
+    # （列表按 `updated_at desc` 排，推进它会让卡片跳到第一格、把滚到底部的人
+    # 带回顶部）。影响 0 行说明这行在读与写之间被删了，按并发冲突处理。
+    if await write_spec_tag_ids(session, head.id, wanted) == 0:
+        raise Conflict("模板状态已被改变，请刷新后重试")
     await session.commit()
+    # Core UPDATE 不刷新 identity map，而 session 是 `expire_on_commit=False`；
+    # 不 refresh 的话返回体会带着旧的 tag_ids。
+    await session.refresh(head)
     return await _spec_out_of(session, head)
 
 

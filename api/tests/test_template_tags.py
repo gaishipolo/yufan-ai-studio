@@ -284,3 +284,94 @@ def test_only_the_author_can_change_template_tags(client: TestClient) -> None:
 
     current = client.get(f"{API}/{key}", headers=owner_h).json()["data"]
     assert current["tagIds"] == [], "越权请求不能改到别人的模板标签"
+
+
+def _pin_updated_at(older: str, newer: str) -> None:
+    """把两条模板的 `updated_at` 钉到固定日期，让列表顺序可断言。"""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import update
+
+    from db.session import get_session_factory
+    from modules.template_pack.models import TemplateSpec
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(TemplateSpec)
+                .where(TemplateSpec.spec_key == older)
+                .values(updated_at=datetime(2026, 1, 1, tzinfo=UTC))
+            )
+            await session.execute(
+                update(TemplateSpec)
+                .where(TemplateSpec.spec_key == newer)
+                .values(updated_at=datetime(2026, 1, 2, tzinfo=UTC))
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _order_of(client: TestClient, headers: dict[str, str], keys: set[str]) -> list[str]:
+    listing = client.get(
+        API, params={"keyword": "建的模板", "pageSize": 100}, headers=headers
+    ).json()["data"]["items"]
+    return [item["key"] for item in listing if item["key"] in keys]
+
+
+def test_打标签不推进_updated_at_也不重排列表(client: TestClient) -> None:
+    """打标签是分类动作，不是编辑：`updated_at` 不动，列表顺序不变。
+
+    列表按 `updated_at desc` 排。以前 `head.tag_ids = ...` 直接 commit 会触发
+    `TimestampMixin` 的 onupdate，刚打完标签的卡片跳到第一格；浏览器滚动锚点
+    跟着它走，滚到列表底部的人会被带回顶部（2026-12-04 现场反馈）。
+    """
+    headers = _headers(client)
+    dimension = _tag(client, headers, "抖动")
+    value = _tag(client, headers, "取值", dimension)
+
+    older = _spec(client, headers, "先建的模板")
+    newer = _spec(client, headers, "后建的模板")
+    # 时间钉死，避免两次建号落在同一微秒时顺序随机。
+    _pin_updated_at(older, newer)
+
+    before = client.get(f"{API}/{older}", headers=headers).json()["data"]
+    assert before["updatedAt"].startswith("2026-01-01"), "钉时间没有生效，下面的顺序断言不可信"
+
+    response = client.patch(
+        f"{API}/{older}/tags", json={"tagIds": [value]}, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["updatedAt"] == before["updatedAt"]
+    assert response.json()["data"]["tagIds"] == [value]
+    assert _order_of(client, headers, {older, newer}) == [newer, older]
+
+
+def test_删标签词条也不推进_updated_at_也不重排列表(client: TestClient) -> None:
+    """删词表是同一个分类写点：清掉模板身上的 id，但不动 `updated_at`。
+
+    以前 `TagService.delete` 用 `spec.tag_ids = kept` 的 ORM 赋值，照样触发
+    onupdate —— 修了打标签却没修删词表，同一个滚动跳顶会从另一个入口复现。
+    """
+    headers = _headers(client)
+    dimension = _tag(client, headers, "删词表")
+    value = _tag(client, headers, "取值", dimension)
+
+    older = _spec(client, headers, "先建的模板")
+    newer = _spec(client, headers, "后建的模板")
+    _pin_updated_at(older, newer)
+
+    tagged = client.patch(
+        f"{API}/{older}/tags", json={"tagIds": [value]}, headers=headers
+    )
+    assert tagged.status_code == 200, tagged.text
+    before = client.get(f"{API}/{older}", headers=headers).json()["data"]
+    assert before["updatedAt"].startswith("2026-01-01"), "钉时间没有生效"
+
+    removed = client.delete(f"{API}/tags/{value}", headers=headers)
+    assert removed.status_code == 200, removed.text
+
+    after = client.get(f"{API}/{older}", headers=headers).json()["data"]
+    assert after["updatedAt"] == before["updatedAt"]
+    assert after["tagIds"] == []
+    assert _order_of(client, headers, {older, newer}) == [newer, older]
