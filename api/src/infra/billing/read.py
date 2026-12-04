@@ -102,6 +102,31 @@ def _bucket(occurred_at: datetime, granularity: str) -> str:
     return local.date().isoformat()
 
 
+def bucket_keys(start_at: datetime, end_at: datetime, granularity: str) -> list[str]:
+    """`[start_at, end_at)` 在 `Asia/Shanghai` 日历上覆盖到的全部桶键。
+
+    与 `_bucket` **同一套规则**（日 / 周一为一周首日，上海时区）：两边各用一套
+    日历，区间边界上就会多出一个请求区间之外的桶，或者把一笔钱放到轴外。
+
+    这里的每个桶都至少与区间有交集：区间右端是 `end_at` 当天 23:59:59（UTC），
+    换算到上海已是次日 07:59，所以日 / 周的最后一桶常常落在次日 —— 那不是
+    多出来的一列，而是区间尾巴所在的上海日历日，落在那里的事件必须有位置。
+    """
+    first = _as_utc(start_at).astimezone(_TZ)
+    last_day = _as_utc(end_at).astimezone(_TZ).date()
+    if granularity == "week":
+        cursor = (first - timedelta(days=first.weekday())).date()
+        step = timedelta(days=7)
+    else:
+        cursor = first.date()
+        step = timedelta(days=1)
+    keys: list[str] = []
+    while cursor <= last_day:
+        keys.append(cursor.isoformat())
+        cursor += step
+    return keys
+
+
 @dataclass
 class _Tally:
     """聚合途中的累加器：金额拆成实付 / 折算两栏，另计任务数。"""
@@ -409,6 +434,7 @@ async def recent_settled(
 
 
 __all__ = [
+    "bucket_keys",
     "pending_settlements",
     "recent_settled",
     "task_costs",

@@ -3,18 +3,21 @@
 覆盖：
 
 1. **形状**：`{summary, trend, byUser, byTemplate}`。
-2. **趋势补零**：来源只报有数据的桶（`infra.billing.read` 不补零），接口要补满，
-   否则折线会「跳过」没花钱的那天。
+2. **趋势补零**：来源只报有数据的桶（`infra.billing.read` 不补零），接口按
+   `Asia/Shanghai` 日历（周取周一）补满，否则折线会「跳过」没花钱的那天。
 3. **越权降级**：没有 `usage:read:all` 却传 `scope=all`，端口只收到本人。
-4. **端口缺失 / 读失败**：中性值，不 500。
+4. **端口缺失 / 读失败**：中性值（全零汇总 + 补零趋势），不 500。
 5. **明细带花费与模板**：批量一次取数、逐条映射；读失败按未知。
+6. **同一套日历**：事件按上海归日，补零轴也按上海 —— 跨上海零点的 UTC 夜晚
+   时间必须落在次日桶里，轴上不能多出区间外的列。
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -23,6 +26,7 @@ from library_support import admin_headers, make_user
 from test_usage_api import _insert_image, _insert_video, _range
 
 from core.ports.billing import (
+    BillingSample,
     CostAggregate,
     CostBucket,
     CostGroup,
@@ -30,8 +34,53 @@ from core.ports.billing import (
     register_billing,
     reset_billing,
 )
+from infra.billing import store
 
 TODAY = datetime.now(UTC).date()
+
+
+def _shanghai_days(start: date, end: date) -> list[str]:
+    """UTC 日期区间在 `Asia/Shanghai` 日历上覆盖到的全部日期。
+
+    区间右端是 `end` 当天 23:59:59 UTC，换算到上海已经是次日 07:59，所以
+    「最后一天」是 `end + 1`。这不是多出来的一列，而是区间尾巴所在的上海日。
+    """
+    first, last = start, end + timedelta(days=1)
+    span = (last - first).days + 1
+    return [(first + timedelta(days=offset)).isoformat() for offset in range(span)]
+
+
+def _shanghai_mondays(start: date, end: date) -> list[str]:
+    """周粒度的轴：从 `start` 所在周的周一到 `end + 1` 之前的每个周一。"""
+    cursor = start - timedelta(days=start.weekday())
+    last = end + timedelta(days=1)
+    keys: list[str] = []
+    while cursor <= last:
+        keys.append(cursor.isoformat())
+        cursor += timedelta(days=7)
+    return keys
+
+
+def _delete_events(task_ids: list[str]) -> None:
+    """删掉本文件落的计费事件：真实端口按全表聚合，残留会串进别人的断言。"""
+    if not task_ids:
+        return
+
+    async def run() -> None:
+        from sqlalchemy import delete
+
+        from db.billing_events import GenerationChargeEvent
+        from db.session import get_session_factory
+
+        async with get_session_factory()() as session:
+            await session.execute(
+                delete(GenerationChargeEvent).where(
+                    GenerationChargeEvent.task_id.in_(task_ids)
+                )
+            )
+            await session.commit()
+
+    asyncio.run(run())
 
 
 def _delete_rows(rows: list[tuple[str, str]]) -> None:
@@ -195,7 +244,7 @@ def test_usage_cost_maps_aggregate(client: TestClient, port: Any) -> None:
 
 
 def test_usage_cost_zero_fills_days(client: TestClient) -> None:
-    """端口只报有数据的桶（空表就是零个桶）：接口仍给满 7 天的零。"""
+    """端口只报有数据的桶（空表就是零个桶）：接口仍按上海日历补满区间。"""
     reset_billing()
     register_billing(_Port(CostAggregate(0, 0, 0, 0, 0, (), (), ())))
     try:
@@ -206,13 +255,12 @@ def test_usage_cost_zero_fills_days(client: TestClient) -> None:
     finally:
         reset_billing()
     buckets = [point["bucket"] for point in body["trend"]]
-    assert len(buckets) == 7
-    assert buckets == sorted(buckets)
+    assert buckets == _shanghai_days(TODAY - timedelta(days=6), TODAY)
     assert all(point["amountFen"] == 0 for point in body["trend"])
 
 
 def test_usage_cost_zero_fills_weeks_on_mondays(client: TestClient) -> None:
-    """周粒度的桶键是周一，补零也要按周走。"""
+    """周粒度的桶键是周一，补零轴也按周走（与读模型的周归日同一口径）。"""
     reset_billing()
     register_billing(_Port(CostAggregate(0, 0, 0, 0, 0, (), (), ())))
     try:
@@ -226,10 +274,9 @@ def test_usage_cost_zero_fills_weeks_on_mondays(client: TestClient) -> None:
         )
     finally:
         reset_billing()
-    buckets = [datetime.fromisoformat(point["bucket"]) for point in body["trend"]]
-    assert buckets == sorted(buckets)
-    assert all(moment.weekday() == 0 for moment in buckets)
-    assert len(buckets) >= 3
+    buckets = [point["bucket"] for point in body["trend"]]
+    assert buckets == _shanghai_mondays(TODAY - timedelta(days=20), TODAY)
+    assert all(datetime.fromisoformat(bucket).weekday() == 0 for bucket in buckets)
 
 
 # --------------------------------------------------------------------------- #
@@ -266,9 +313,10 @@ def test_usage_cost_scope_all_with_permission_queries_everyone(client: TestClien
 # 端口缺失 / 读失败
 # --------------------------------------------------------------------------- #
 def test_usage_cost_without_port_is_neutral(client: TestClient) -> None:
+    """端口没接上：汇总全零，但趋势**照样按区间补零** —— 折线要有轴才画得出来。"""
     reset_billing()
     headers = _headers(client, ["usage:read"])
-    response = client.get("/api/v1/usage/cost", headers=headers, params=_range())
+    response = client.get("/api/v1/usage/cost", headers=headers, params=_range(7))
     assert response.status_code == 200, response.text
     body = response.json()["data"]
     assert body["summary"] == {
@@ -278,20 +326,99 @@ def test_usage_cost_without_port_is_neutral(client: TestClient) -> None:
         "coveredTasks": 0,
         "uncoveredTasks": 0,
     }
-    assert body["trend"] == []
+    assert [point["bucket"] for point in body["trend"]] == _shanghai_days(
+        TODAY - timedelta(days=6), TODAY
+    )
+    assert all(
+        point == {
+            "bucket": point["bucket"],
+            "amountFen": 0,
+            "actualFen": 0,
+            "convertedFen": 0,
+        }
+        for point in body["trend"]
+    )
     assert body["byUser"] == [] and body["byTemplate"] == []
 
 
 def test_usage_cost_degrades_when_port_read_fails(client: TestClient) -> None:
+    """读失败：与端口缺失同一份中性值（趋势仍是补零的轴，不是空数组）。"""
     reset_billing()
     register_billing(_Port(usage_boom=True))
     try:
         headers = _headers(client, ["usage:read"])
-        response = client.get("/api/v1/usage/cost", headers=headers, params=_range())
+        response = client.get("/api/v1/usage/cost", headers=headers, params=_range(7))
         assert response.status_code == 200, response.text
-        assert response.json()["data"]["summary"]["totalFen"] == 0
+        body = response.json()["data"]
     finally:
         reset_billing()
+    assert body["summary"]["totalFen"] == 0
+    assert [point["bucket"] for point in body["trend"]] == _shanghai_days(
+        TODAY - timedelta(days=6), TODAY
+    )
+    assert all(point["amountFen"] == 0 for point in body["trend"])
+
+
+def test_usage_cost_ignores_buckets_outside_the_axis(client: TestClient) -> None:
+    """端口给了区间外的桶：不留成多出来的一列（同一口径下它不该出现）。"""
+    reset_billing()
+    register_billing(_Port(_aggregate(bucket="2026-12-05", owner_id=None)))
+    try:
+        headers = _headers(client, ["usage:read"])
+        body = (
+            client.get(
+                "/api/v1/usage/cost",
+                headers=headers,
+                params={"start": "2026-12-03", "end": "2026-12-03"},
+            ).json()["data"]
+        )
+    finally:
+        reset_billing()
+    assert [point["bucket"] for point in body["trend"]] == ["2026-12-03", "2026-12-04"]
+    assert body["summary"]["totalFen"] == 1200
+    assert all(point["amountFen"] == 0 for point in body["trend"])
+
+
+def test_usage_cost_buckets_events_on_the_shanghai_calendar(
+    client: TestClient,
+) -> None:
+    """UTC 2026-12-03 20:30 已是上海 12-04：钱落在上海那天，补零轴也包含它。
+
+    走真实端口（conftest 在 import 期注册了 `infra.billing.read`），而不是
+    让假端口自报一个桶 —— 这样「事件归日」与「补零轴」两件事才真的对上。
+    """
+    user, headers = make_user(client, admin_headers(client), ["usage:read"])
+    task_id = "cost-midnight-axis"
+    asyncio.run(
+        store.append_event(
+            source="video",
+            task_id=task_id,
+            owner_id=user["id"],
+            provider="libtv",
+            model=None,
+            template_key=None,
+            template_version=None,
+            template_name=None,
+            billing_mode=None,
+            task_state="succeeded",
+            sample=BillingSample("money", Decimal("12.34"), "cny_yuan", "settled", "e-midnight"),
+            occurred_at=datetime(2026, 12, 3, 20, 30, tzinfo=UTC),
+        )
+    )
+    try:
+        body = (
+            client.get(
+                "/api/v1/usage/cost",
+                headers=headers,
+                params={"start": "2026-12-03", "end": "2026-12-03"},
+            ).json()["data"]
+        )
+    finally:
+        _delete_events([task_id])
+    trend = {point["bucket"]: point for point in body["trend"]}
+    assert list(trend) == ["2026-12-03", "2026-12-04"]
+    assert trend["2026-12-03"]["amountFen"] == 0
+    assert trend["2026-12-04"]["amountFen"] == 1234
 
 
 # --------------------------------------------------------------------------- #

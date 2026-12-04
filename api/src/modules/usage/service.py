@@ -35,6 +35,7 @@ from core.ports.usage_metrics import (
     usage_metrics_providers,
 )
 from core.response import Page, PageParams
+from infra.billing.read import bucket_keys
 from modules.usage.permissions import READ_ALL
 from modules.usage.schema import (
     UsageBreakdownItemOut,
@@ -348,13 +349,14 @@ class UsageService:
 
         与 `overview` 同一个区间 / 范围口径（含越权降级），但数据来自计费端口
         而不是业务表。端口未接上或读失败时返回中性值：看板照常能看用量，
-        只是花费那一块显示「暂无数据」。
+        只是花费那一块显示「暂无数据」。趋势**始终**按区间补零 —— 空数组会让
+        折线没有轴，前端只能退化成「这个区间不存在」。
         """
         start_at, end_at, _clamped = self._resolve_range(start, end)
         effective_scope = self._resolve_scope(scope)
         port = billing()
         if port is None:
-            return _neutral_cost()
+            return _neutral_cost(start_at, end_at, granularity)
         try:
             aggregate = await port.usage_cost(
                 CostQuery(
@@ -366,7 +368,7 @@ class UsageService:
             )
         except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让看板跟着挂
             logger.warning("读取用量花费失败，按未知处理", exc_info=True)
-            return _neutral_cost()
+            return _neutral_cost(start_at, end_at, granularity)
         return UsageCostOut(
             summary=UsageCostSummaryOut(
                 total_fen=aggregate.total_fen,
@@ -481,21 +483,29 @@ def _merge_cost_trend(
 
     计费读模型只报「有事件的桶」；空的那天由这里补 0 —— 与用量趋势同一个
     理由：折线跳过一天会被读成「那天没花钱」，而不是「那天花了 0」。
-    读模型给出的桶**原样保留**（它的归日按 `Asia/Shanghai`，区间边界上可能
-    多出一个桶），缺的键再补 —— 宁可多一列，也不能把一笔钱从图上漏掉。
+
+    轴的唯一来源是 `infra.billing.read.bucket_keys`（`Asia/Shanghai`，周取
+    周一）：它与读模型给事件归日用的是同一套规则。以前这里用 UTC 日历生成
+    补零键、再把端口给的桶并进来，等于两张日历混用 —— 区间边界上会多出一列
+    请求区间之外的桶。
     """
-    merged = {
-        item.bucket: UsageCostTrendPointOut(
-            bucket=item.bucket,
-            amount_fen=item.amount_fen,
-            actual_fen=item.actual_fen,
-            converted_fen=item.converted_fen,
-        )
-        for item in trend
-    }
-    for bucket in _bucket_keys(start_at, end_at, granularity):
-        merged.setdefault(bucket, _zero_cost_point(bucket))
-    return [merged[key] for key in sorted(merged)]
+    axis = bucket_keys(
+        start_at,
+        end_at,
+        "week" if granularity == UsageGranularity.WEEK else "day",
+    )
+    merged = {bucket: _zero_cost_point(bucket) for bucket in axis}
+    for item in trend:
+        point = merged.get(item.bucket)
+        if point is None:
+            # 同一口径下不会发生：轴覆盖了区间里事件可能落到的每一个桶。
+            # 真出现说明端口与轴不是一套日历，多画一列会把区间外的钱算进来。
+            logger.warning("用量花费的桶不在请求区间内，已忽略 bucket=%s", item.bucket)
+            continue
+        point.amount_fen = item.amount_fen
+        point.actual_fen = item.actual_fen
+        point.converted_fen = item.converted_fen
+    return [merged[bucket] for bucket in axis]
 
 
 def _cost_group(item: CostGroup) -> UsageCostGroupOut:
@@ -510,12 +520,17 @@ def _cost_group(item: CostGroup) -> UsageCostGroupOut:
     )
 
 
-def _neutral_cost() -> UsageCostOut:
-    """没有计费数据时的中性值：全零汇总、空趋势与空分解。
+def _neutral_cost(
+    start_at: datetime,
+    end_at: datetime,
+    granularity: UsageGranularity,
+) -> UsageCostOut:
+    """没有计费数据时的中性值：全零汇总、补零趋势与空分解。
 
     `amount_fen` 为 null 说的是「不知道这一条花了多少」；这里已经是聚合，
     没有可 null 的单条金额 —— 全 0 表示「读不出任何花费」，前端据空列表
-    显示「暂无数据」。
+    显示「暂无数据」。中性的是**数字**，不是趋势的形状：轴照样按区间补齐，
+    否则折线没有可画的东西。
     """
     return UsageCostOut(
         summary=UsageCostSummaryOut(
@@ -525,7 +540,7 @@ def _neutral_cost() -> UsageCostOut:
             covered_tasks=0,
             uncovered_tasks=0,
         ),
-        trend=[],
+        trend=_merge_cost_trend((), start_at, end_at, granularity),
         by_user=[],
         by_template=[],
     )
@@ -587,7 +602,16 @@ def _bucket_keys(
     end_at: datetime,
     granularity: UsageGranularity,
 ) -> list[str]:
-    """区间内应有的全部时间桶（用来补零）。"""
+    """区间内应有的全部时间桶（**用量**趋势补零用）。
+
+    口径必须跟来源的桶一致：`core.ports.usage_metrics.bucket_key` 把
+    `created_at`（UTC）按 **UTC 日历**归日，所以补零轴也按 UTC 走。换成上海
+    日历会让「来源给的桶」和「补零的轴」各用一套日历 —— 那是这次花费侧修掉
+    的同一个毛病，不能搬到用量上。
+
+    花费趋势的轴在 `infra.billing.read.bucket_keys`（`Asia/Shanghai`），因为
+    计费事件本来就按上海归日。两边各自与自己的事件口径对齐。
+    """
     keys: list[str] = []
     cursor = start_at
     step = timedelta(days=7 if granularity == UsageGranularity.WEEK else 1)
