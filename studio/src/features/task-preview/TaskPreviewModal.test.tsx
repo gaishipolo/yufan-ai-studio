@@ -90,6 +90,28 @@ describe('花费', () => {
     expect(screen.getByText('免费')).toBeInTheDocument();
     expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
   });
+
+  it('免费队列即使全额退款，详情也只说免费', () => {
+    mocks.task = {
+      ...mocks.task,
+      cost: {
+        amountFen: 0, state: 'free', kind: null,
+        converted: false, refundedFen: 500, occurredAt: null,
+      },
+    };
+    render(<TaskPreviewModal taskId="parent-a" outputUrl="/original.mp4" onClose={vi.fn()} />);
+
+    expect(screen.getByText('免费')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/已退款/)).not.toBeInTheDocument();
+  });
+
+  it('没有花费数据时详情说「未知」，与 unknown 状态同一套说法', () => {
+    render(<TaskPreviewModal taskId="parent-a" outputUrl="/original.mp4" onClose={vi.fn()} />);
+
+    expect(screen.getByText('未知（—）')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
 });
 
 describe('去字幕播放器', () => {

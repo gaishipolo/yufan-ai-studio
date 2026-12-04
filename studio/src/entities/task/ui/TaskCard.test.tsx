@@ -161,6 +161,19 @@ describe('TaskCard · 花费', () => {
     expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
   });
 
+  it('免费队列即使全额退款，卡片和 title 也一个金额都不摆', () => {
+    // 免费队列被扣过又全额退回：净额 0 → free，但 refundedFen > 0。
+    // 「免费不摆金额」是对这张卡的整体约束，退款额也不能从 title 漏出来。
+    const { container } = setup({
+      cost: cost({ state: 'free', amountFen: 0, kind: null, refundedFen: 1234 }),
+    });
+
+    const line = costLine(container);
+    expect(line?.textContent).toBe('免费');
+    expect(line?.getAttribute('title') ?? '').not.toContain('¥');
+    expect(line?.getAttribute('title') ?? '').not.toContain('已退款');
+  });
+
   it('未知显示占位符，不写成 ¥0.00', () => {
     setup({ cost: cost({ state: 'unknown', amountFen: null, kind: null }) });
 

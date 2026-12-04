@@ -11,7 +11,7 @@ import type { TaskCost } from './types';
  * 改一处口径就得在两个文件里找（CODE_STYLE 3.4）。
  *
  * 五条判定对所有调用方都一样：
- *   - `free` 是「免费队列」，一个金额都不摆（即便 `amountFen` 是 0）；
+ *   - `free` 是「免费队列」，一个金额都不摆（即便 `amountFen` 是 0，退款额也不摆）；
  *   - `settled` 有金额才说实付 / 折算，金额缺失退化成未知；
  *   - `estimate` 只是预估，卡片上不占文字，详情里写明「未结算」；
  *   - `unknown` 是「没有计费数据」，写占位符，不编造 ¥0；
@@ -36,19 +36,21 @@ export function costLabel(cost?: TaskCost): string {
   }
 }
 
-/** 卡片那一行的悬浮说明：退款额优先，其次才是「为什么这行没数字」。 */
+/** 卡片那一行的悬浮说明：先看「免费不摆金额」，再谈退款额与「为什么这行没数字」。 */
 export function costTitle(cost?: TaskCost): string | undefined {
   if (!cost) return undefined;
+  /* free 先于退款判断：「免费」是对这张卡的整体约束，退过的钱也不该从 title 漏出来 */
+  if (cost.state === 'free') return undefined;
   if ((cost.refundedFen ?? 0) > 0) return `已退款 ${formatCny(cost.refundedFen)}`;
   if (cost.state === 'estimate') return '预估（未结算）';
   const hasNumber = cost.state === 'settled' && cost.amountFen != null;
-  if (cost.state === 'free') return undefined;
   return hasNumber ? undefined : '暂无花费数据';
 }
 
 /** 详情里的花费：`实付 ¥12.34` / `折算 ¥12.34` / `预估（未结算） ¥9.90` / `未知（—）` / `免费`。 */
 export function detailCostLabel(cost?: TaskCost): string {
-  if (!cost) return '—';
+  /* 没有数据不是「空」，是「不知道」：与 unknown 用同一个词，别让读者去猜破折号 */
+  if (!cost) return '未知（—）';
   const amount = cost.amountFen != null ? formatCny(cost.amountFen) : null;
   let label: string;
   switch (cost.state) {
