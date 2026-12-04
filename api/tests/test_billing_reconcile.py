@@ -137,6 +137,36 @@ class _Router:
         return self._providers[spec.provider]
 
 
+class _RecordingRouter:
+    """记下每次 `provider_for` 的实参，用来钉住 `allow_fallback=False`。
+
+    兜底一旦打开，模型下线/改名后的对账会打到**另一家**供应商的接口上。
+    """
+
+    def __init__(self, providers: dict[str, object], models: dict[str, str]) -> None:
+        self._providers = providers
+        self._models = models
+        self.calls: list[dict[str, Any]] = []
+
+    def provider_for(self, model: str, /, *args: Any, **kwargs: Any) -> object:
+        self.calls.append({"model": model, "args": args, **kwargs})
+        provider_name = self._models.get(model)
+        if provider_name is None:
+            raise LookupError(f"未注册模型 {model!r}")
+        return self._providers[provider_name]
+
+
+class _EmptyRouter:
+    """解析不到就返回 `None`（而不是抛错）的路由：两条失败路径都要能跳过。"""
+
+    def __init__(self) -> None:
+        self.called_with: list[str] = []
+
+    def provider_for(self, model: str, /, *args: Any, **kwargs: Any) -> None:
+        self.called_with.append(model)
+        return None
+
+
 @pytest.fixture()
 def port() -> _Port:
     reset_billing()
@@ -151,10 +181,13 @@ def test_reconcile_pulls_missing_settlement(port: _Port, monkeypatch: pytest.Mon
 
     port.pending = (_pending(),)
     monkeypatch.setattr(maintenance, "provider_for_model", lambda model: _Driver())
+    # 复查名单不读真实驱动目录：本用例只测补拉，调用次数与名单都不该取决于装配。
+    monkeypatch.setattr(maintenance, "mutable_provider_names", lambda: ())
     asyncio.run(maintenance.run_billing_reconcile())
     assert len(port.recorded) == 1
     assert port.recorded[0]["task_id"] == "t1"
     assert port.recorded[0]["sample"].value == Decimal("37")
+    assert port.settled_queries == []
 
 
 def test_reconcile_skips_driver_without_capability(
@@ -168,8 +201,10 @@ def test_reconcile_skips_driver_without_capability(
         name = "agnes"
 
     monkeypatch.setattr(maintenance, "provider_for_model", lambda model: _Plain())
+    monkeypatch.setattr(maintenance, "mutable_provider_names", lambda: ())
     asyncio.run(maintenance.run_billing_reconcile())
     assert port.recorded == []
+    assert port.settled_queries == []
 
 
 def test_reconcile_records_sample_without_task_state(
@@ -180,6 +215,7 @@ def test_reconcile_records_sample_without_task_state(
 
     port.pending = (_pending(),)
     monkeypatch.setattr(maintenance, "provider_for_model", lambda model: _Driver())
+    monkeypatch.setattr(maintenance, "mutable_provider_names", lambda: ())
     asyncio.run(maintenance.run_billing_reconcile())
     recorded = port.recorded[0]
     assert recorded["task_state"] is None
@@ -188,6 +224,7 @@ def test_reconcile_records_sample_without_task_state(
     assert recorded["provider"] == "libtv"
     assert recorded["model"] == "libtv-x"
     assert recorded["billing_mode"] == "credits"
+    assert port.settled_queries == []
 
 
 def test_reconcile_rechecks_only_mutable_drivers(
@@ -238,8 +275,10 @@ def test_reconcile_continues_after_one_driver_fails(
 
     port.pending = (_pending("t1"), _pending("t2"))
     monkeypatch.setattr(maintenance, "provider_for_model", lambda model: _Flaky())
+    monkeypatch.setattr(maintenance, "mutable_provider_names", lambda: ())
     asyncio.run(maintenance.run_billing_reconcile())
     assert [item["task_id"] for item in port.recorded] == ["t2"]
+    assert port.settled_queries == []
 
 
 def test_reconcile_continues_after_one_write_fails(
@@ -259,6 +298,7 @@ def test_reconcile_continues_after_one_write_fails(
     register_billing(impl)
     try:
         monkeypatch.setattr(maintenance, "provider_for_model", lambda model: _Driver())
+        monkeypatch.setattr(maintenance, "mutable_provider_names", lambda: ())
         with caplog.at_level(logging.WARNING, logger="modules.model_driver.maintenance"):
             asyncio.run(maintenance.run_billing_reconcile())
     finally:
@@ -279,3 +319,86 @@ def test_reconcile_is_noop_without_billing_port() -> None:
 
     reset_billing()
     asyncio.run(maintenance.run_billing_reconcile())
+
+
+def test_provider_for_model_never_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """解析走严格模式：不打开「只有一个供应商就兜底」。
+
+    兜底是给本地 echo 联调用的；对账是拿**历史记录**里的模型名去要账单，
+    兜底一旦生效，模型下线/改名后这笔账会打到另一家供应商的接口上。
+    """
+    from modules.model_driver import maintenance
+
+    driver = _Driver()
+    router = _RecordingRouter({"libtv": driver}, {"libtv-x": "libtv"})
+    monkeypatch.setattr(maintenance, "get_model_router", lambda: router)
+
+    assert maintenance.provider_for_model("libtv-x") is driver
+
+    assert len(router.calls) == 1
+    call = router.calls[0]
+    assert call["model"] == "libtv-x"
+    # 关键字传参与位置传参都算，只断言生效值
+    effective = call["args"][0] if call["args"] else call.get("allow_fallback")
+    assert effective is False
+
+
+def test_reconcile_skips_candidate_with_unresolved_model(
+    port: _Port, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """模型解析不出来（路由抛错）就跳过这一条，不落账也不猜供应商。"""
+    from modules.model_driver import maintenance
+
+    port.pending = (_pending("t1"),)
+    router = _RecordingRouter({"libtv": _Driver()}, {"other-model": "libtv"})
+    monkeypatch.setattr(maintenance, "get_model_router", lambda: router)
+    monkeypatch.setattr(maintenance, "mutable_provider_names", lambda: ())
+
+    asyncio.run(maintenance.run_billing_reconcile())
+
+    assert port.recorded == []
+    # 确实拿事件里的模型去解析过：跳过是因为解析失败，不是候选没进来
+    assert [call["model"] for call in router.calls] == ["libtv-x"]
+
+
+def test_reconcile_skips_candidate_when_router_returns_no_provider(
+    port: _Port, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """路由不抛错但返回 `None` 时同样跳过（不 `.fetch_settled_billing`）。"""
+    from modules.model_driver import maintenance
+
+    port.pending = (_pending("t1"),)
+    router = _EmptyRouter()
+    monkeypatch.setattr(maintenance, "get_model_router", lambda: router)
+    monkeypatch.setattr(maintenance, "mutable_provider_names", lambda: ())
+
+    asyncio.run(maintenance.run_billing_reconcile())
+
+    assert port.recorded == []
+    assert router.called_with == ["libtv-x"]
+
+
+def test_reconcile_skips_unsettled_sample_and_continues(
+    port: _Port, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """驱动返回 `None`（供应商还没定稿）不落账，同一轮的下一条照常补拉。"""
+    from modules.model_driver import maintenance
+
+    class _LateDriver:
+        name = "libtv"
+        billing_mutable = True
+
+        async def fetch_settled_billing(
+            self, *, task_id: str, external_ref: str
+        ) -> BillingSample | None:
+            if task_id == "t1":
+                return None
+            return BillingSample("credits", Decimal("37"), "credit", "settled", external_ref)
+
+    port.pending = (_pending("t1"), _pending("t2"))
+    monkeypatch.setattr(maintenance, "provider_for_model", lambda model: _LateDriver())
+    monkeypatch.setattr(maintenance, "mutable_provider_names", lambda: ())
+
+    asyncio.run(maintenance.run_billing_reconcile())
+
+    assert [item["task_id"] for item in port.recorded] == ["t2"]
