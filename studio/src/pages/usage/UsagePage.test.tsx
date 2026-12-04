@@ -305,6 +305,38 @@ describe('用量看板 · 花费页签', () => {
       vi.useRealTimers();
     }
   });
+
+  it('表头日期跟着页签换日历：花费用上海日，且不再写 UTC', () => {
+    /* 表头原先固定写「{计数区间} UTC」。花费页签取的是上海日区间，同一屏上
+       日期和「UTC」对不上：上海 0–8 点会差一天，用户照表头去核对就核对错。 */
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date('2026-12-04T17:00:00Z'));
+    try {
+      render(<App entry="/usage?tab=cost" />);
+
+      expect(screen.getByText(/2026-11-06 → 2026-12-05（上海日）/).textContent).toBe(
+        '2026-11-06 → 2026-12-05（上海日）',
+      );
+      expect(screen.queryByText(/UTC/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('概览页签的表头仍是 UTC 区间', () => {
+    /* 计数图表的桶按 UTC 归日，概览与明细这一侧的表头必须继续标 UTC。 */
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date('2026-12-04T17:00:00Z'));
+    try {
+      render(<App />);
+
+      expect(screen.getByText(/2026-11-05 → 2026-12-04 UTC/).textContent).toBe(
+        '2026-11-05 → 2026-12-04 UTC',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('用量看板 · 明细的金额与模板', () => {

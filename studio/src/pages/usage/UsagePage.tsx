@@ -120,6 +120,11 @@ export default function UsagePage() {
 
   const rangeLabel = RANGE_OPTIONS.find((option) => option.value === range)?.label ?? '近 30 天';
   const scopeLabel = scope === 'all' ? '全部成员' : '我的';
+  /* 表头的日期跟着页签走：概览与明细的桶按 UTC 归日，花费按上海日历归日。
+     花费页签继续写「UTC」就是把上海日说成 UTC 日 —— 上海 0–8 点差一天，
+     用户照表头核对区间会核对错。 */
+  const headerBounds = tab === 'cost' ? costBounds : bounds;
+  const headerZone = tab === 'cost' ? '（上海日）' : ' UTC';
   const totalPages = records.data ? Math.max(1, Math.ceil(records.data.total / PAGE_SIZE)) : 0;
 
   return (
@@ -133,7 +138,7 @@ export default function UsagePage() {
             <span>{scopeLabel}</span>
             <span>·</span>
             <span className="font-mono tabular-nums">
-              {bounds.start} → {bounds.end} UTC
+              {headerBounds.start} → {headerBounds.end}{headerZone}
             </span>
           </span>
         }
