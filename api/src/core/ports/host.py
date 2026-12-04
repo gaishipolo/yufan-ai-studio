@@ -40,9 +40,22 @@ from typing import Generic, TypeVar
 
 from core.exceptions import RegistryError
 
-__all__ = ["Port"]
+__all__ = ["Port", "PortUnavailable"]
 
 T = TypeVar("T")
+
+
+class PortUnavailable(RuntimeError):
+    """这个注入口**现在**没有实现 —— 等一会儿可能会好。
+
+    与 `RegistryError` 的区别是「该怎么处置」：
+
+    - `RegistryError` = 写错了（重名、缺 key）→ 必须立刻炸；
+    - 这个 = 还没上线 / 暂时没接上 → 调用方可以选择**挂起**再等。
+
+    outbox 用它区分「暂时失败」与「永久失败」：挂起的事件不涨 `attempts`、
+    不进 `failed` 留档，等实现接上后自然被重投。
+    """
 
 #: 单例形态下唯一的键。取值不重要，只要不与多实现的 key 冲突即可。
 _SINGLE_KEY = ""
