@@ -1540,6 +1540,16 @@ export default function MixcutAssetsPage() {
                   aria-label="批量操作"
                   className="fixed inset-x-4 bottom-4 z-drawer mx-auto flex max-w-6xl flex-wrap items-center gap-2 rounded-panel border border-line-strong bg-panel px-3 py-2 text-xs shadow-float"
                 >
+                  {classifyBlocked && (
+                    /* 浮在栏上方并截断：绝不作为 flex 子项参与排版，
+                       否则禁用原因出现/消失会让 fixed 浮层改高度、顶动页面。 */
+                    <span
+                      className="pointer-events-none absolute inset-x-3 bottom-full mb-1 truncate rounded-md border border-danger-line bg-danger-soft px-2 py-1 text-meta text-danger-deep shadow-float"
+                      title={classifyBlocked}
+                    >
+                      {classifyBlocked}
+                    </span>
+                  )}
                   <span className="font-semibold text-ink">已选 {selected.size} 条</span>
                   {canManage && (
                     <>
@@ -1596,9 +1606,6 @@ export default function MixcutAssetsPage() {
                   >
                     AI 分类
                   </Button>
-                  {classifyBlocked && (
-                    <span className="text-meta text-ink-mute">{classifyBlocked}</span>
-                  )}
                   {canManage && inProduct && (
                     <span className="text-ink-mute max-xl:hidden">
                       整理目录：选中后 Ctrl+X 剪切、到目标目录 Ctrl+V 粘贴，或直接拖拽

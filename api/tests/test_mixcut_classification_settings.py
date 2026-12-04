@@ -267,3 +267,37 @@ def test_permissions_follow_llm_config_read_and_write(
     denied_read = client.get(f"{API}/mixcut/classification/settings", headers=writer)
     assert denied_read.status_code == 403, denied_read.text
     assert "llm_config:read" in denied_read.json()["message"]
+
+
+def test_model_only_read_uses_classify_permission_and_hides_prompt(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """发起确认只需要模型 id：classify 用户可见，且不下发提示词与采样参数。"""
+    admin = _admin(client)
+    _install_provider(monkeypatch)
+
+    # 只有 classify、没有 llm_config:read 的人也能读到生产模型。
+    _, classifier = make_user(client, admin, ["mixcut:asset:classify"])
+    before = client.get(f"{API}/mixcut/classification/model", headers=classifier)
+    assert before.status_code == 200, before.text
+    assert before.json()["data"] == {"model": ""}
+
+    saved = client.put(
+        f"{API}/mixcut/classification/settings",
+        json=_payload(),
+        headers=admin,
+    )
+    assert saved.status_code == 200, saved.text
+
+    after = client.get(f"{API}/mixcut/classification/model", headers=classifier)
+    assert after.status_code == 200, after.text
+    data = after.json()["data"]
+    assert data == {"model": VIDEO_MODEL}
+    # 轻量只读：提示词 / 参数 / 预算一个都不下发，那些仍归配置读权限。
+    assert set(data) == {"model"}
+
+    # 反向也守住：只有 llm_config:read 不是发起确认的口径，走配置接口而不是这里。
+    _, config_reader = make_user(client, admin, ["llm_config:read"])
+    denied = client.get(f"{API}/mixcut/classification/model", headers=config_reader)
+    assert denied.status_code == 403, denied.text
+    assert "mixcut:asset:classify" in denied.json()["message"]

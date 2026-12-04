@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **219** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **220** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -327,7 +327,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 54 | 见下方 `4.8` |
+| 混剪 | 55 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1657,7 +1657,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（54 个）
+### 4.8 混剪（55 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1673,6 +1673,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/categories` | 新增类别 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/categories/{category_id}` | 改类别 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/categories/{category_id}` | 删除类别 | 🔒 |
+| `GET` | `/api/v1/mixcut/classification/model` | 读取当前生产分类模型 id（轻量只读，不含提示词/参数） | 🔒 |
 | `GET` | `/api/v1/mixcut/classification/settings` | 读取素材分类生产配置（未保存过返回代码默认值） | 🔒 |
 | `PUT` | `/api/v1/mixcut/classification/settings` | 保存素材分类生产配置（只有显式保存才写） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/tasks` | 从未分类素材发起 AI 分类任务（排队，逐条产出建议） | 🔒 |
@@ -1977,6 +1978,24 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
+
+#### `GET /api/v1/mixcut/classification/model`
+
+**读取当前生产分类模型 id（轻量只读，不含提示词/参数）**
+
+素材库发起确认用：只回答「会调用哪个付费模型」。
+
+- 权限：`mixcut:asset:classify`，与发起任务同一口径；发起的人不必额外持有
+  `llm_config:read` 才能看到模型；
+- 只回模型 id：system prompt、采样参数与预算仍由
+  `GET /classification/settings`（`llm_config:read`）管理；
+- `model` 为空串表示还没保存视频模型，此时发起任务会被后端拒绝。
+
+**响应** `ApiResponse<MixcutClassifyModelOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 否 | 当前生产分类模型 id；空串表示还没保存 |
 
 #### `GET /api/v1/mixcut/classification/settings`
 
@@ -7053,6 +7072,20 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `budgetSec` | `number` | 是 | 单条调用的总预算（秒）；保证不小于单次超时 |
 | `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象） |
 | `customized` | `boolean` | 否 | 是否保存过覆盖配置；false 表示代码默认值 |
+
+### `MixcutClassifyModelOut`
+
+当前生产分类模型 id（轻量只读）。
+
+素材库发起确认只需要摊开「会调用哪个付费模型」；提示词、采样参数和预算
+仍留在 ``GET /mixcut/classification/settings``（``llm_config:read``），
+不因为发起确认的 ``mixcut:asset:classify`` 权限一起下发。
+
+``model`` 为空串表示还没保存过视频模型，此时后端拒绝发起任务。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 否 | 当前生产分类模型 id；空串表示还没保存 |
 
 ### `MixcutClassifyParsedOut`
 

@@ -1245,6 +1245,18 @@ export interface MixcutClassificationSettingsOut {
   customized?: boolean;
 }
 
+/** 当前生产分类模型 id（轻量只读）。
+
+素材库发起确认只需要摊开「会调用哪个付费模型」；提示词、采样参数和预算
+仍留在 ``GET /mixcut/classification/settings``（``llm_config:read``），
+不因为发起确认的 ``mixcut:asset:classify`` 权限一起下发。
+
+``model`` 为空串表示还没保存过视频模型，此时后端拒绝发起任务。 */
+export interface MixcutClassifyModelOut {
+  /** 当前生产分类模型 id；空串表示还没保存 */
+  model?: string;
+}
+
 /** 模型输出里解析出来的建议（测试不落库）。 */
 export interface MixcutClassifyParsedOut {
   /** 建议类别 id；空串表示判断不出 */
@@ -3423,6 +3435,8 @@ export interface EndpointData {
   "DELETE /api/v1/mixcut/categories/{category_id}": MixcutRemovedOut;
   /** 改类别 */
   "PATCH /api/v1/mixcut/categories/{category_id}": MixcutCategoryOut;
+  /** 读取当前生产分类模型 id（轻量只读，不含提示词/参数） */
+  "GET /api/v1/mixcut/classification/model": MixcutClassifyModelOut;
   /** 读取素材分类生产配置（未保存过返回代码默认值） */
   "GET /api/v1/mixcut/classification/settings": MixcutClassificationSettingsOut;
   /** 保存素材分类生产配置（只有显式保存才写） */

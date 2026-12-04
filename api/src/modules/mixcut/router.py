@@ -58,6 +58,7 @@ from modules.mixcut.schema import (
     MixcutCategoryOut,
     MixcutClassificationSettingsIn,
     MixcutClassificationSettingsOut,
+    MixcutClassifyModelOut,
     MixcutClassifyTaskIn,
     MixcutClassifyTaskOut,
     MixcutClassifyTestIn,
@@ -548,6 +549,26 @@ def _classification_settings_out(
     return MixcutClassificationSettingsOut(
         **settings_payload(state.settings), customized=state.customized
     )
+
+
+@router.get(
+    "/classification/model",
+    summary="读取当前生产分类模型 id（轻量只读，不含提示词/参数）",
+)
+async def get_classification_model(
+    session: SessionDep,
+    actor: MixcutClassifyDep,
+) -> ApiResponse[MixcutClassifyModelOut]:
+    """素材库发起确认用：只回答「会调用哪个付费模型」。
+
+    - 权限：`mixcut:asset:classify`，与发起任务同一口径；发起的人不必额外持有
+      `llm_config:read` 才能看到模型；
+    - 只回模型 id：system prompt、采样参数与预算仍由
+      `GET /classification/settings`（`llm_config:read`）管理；
+    - `model` 为空串表示还没保存视频模型，此时发起任务会被后端拒绝。
+    """
+    state = await read_classification_settings(session)
+    return ApiResponse.ok(MixcutClassifyModelOut(model=state.settings.model))
 
 
 @router.get(

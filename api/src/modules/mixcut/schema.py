@@ -367,6 +367,20 @@ class MixcutClassificationSettingsOut(CamelModel):
     )
 
 
+class MixcutClassifyModelOut(CamelModel):
+    """当前生产分类模型 id（轻量只读）。
+
+    素材库发起确认只需要摊开「会调用哪个付费模型」；提示词、采样参数和预算
+    仍留在 ``GET /mixcut/classification/settings``（``llm_config:read``），
+    不因为发起确认的 ``mixcut:asset:classify`` 权限一起下发。
+
+    ``model`` 为空串表示还没保存过视频模型，此时后端拒绝发起任务。
+    """
+
+    #: 平台模型 id；空串 = 还没保存过视频模型
+    model: str = Field(default="", description="当前生产分类模型 id；空串表示还没保存")
+
+
 class MixcutClassificationSettingsIn(CamelModel):
     """保存素材分类生产配置；测试页只有显式保存才提交这一份。"""
 

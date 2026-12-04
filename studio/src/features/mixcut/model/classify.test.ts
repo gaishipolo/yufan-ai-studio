@@ -92,4 +92,18 @@ describe('AI 分类进度', () => {
   it('任务还没返回逐条数据时进度为 0，不显示 NaN', () => {
     expect(classifyProgress(undefined)).toMatchObject({ total: 0, percent: 0, active: false });
   });
+
+  it('已应用也计入完成，审核应用后进度不会掉到 100% 以下', () => {
+    const progress = classifyProgress(
+      task({
+        status: 'completed',
+        suggestions: [
+          { id: 's1', assetId: 'a', status: 'succeeded' },
+          { id: 's2', assetId: 'b', status: 'applied' },
+          { id: 's3', assetId: 'c', status: 'skipped' },
+        ],
+      }),
+    );
+    expect(progress).toMatchObject({ applied: 1, done: 3, percent: 100, active: false });
+  });
 });

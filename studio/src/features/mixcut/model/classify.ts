@@ -58,6 +58,8 @@ export interface ClassifyProgress {
   succeeded: number;
   failed: number;
   skipped: number;
+  /** 已应用建议的条数（Task 4 写入）：完成数要算上，否则会掉到 100% 以下。 */
+  applied: number;
   /** 还在等 worker 取走的条数（取消后这批会一直等到被标成已跳过）。 */
   pending: number;
   /** 正在请求模型的条数（最多 1 条：串行执行）。 */
@@ -72,7 +74,8 @@ export interface ClassifyProgress {
 
 /**
  * 进度以**逐条建议状态**为准，不用汇总字段：取消留下的「已跳过」不计入
- * `succeeded + failed`，用汇总算会出现永远走不满的进度条。
+ * `succeeded + failed`，用汇总算会出现永远走不满的进度条。已应用（Task 4）
+ * 同样算完成，否则审核应用过的建议会让进度从 100% 掉回去。
  */
 export function classifyProgress(task: MixcutClassifyTaskOut | undefined): ClassifyProgress {
   const suggestions = task?.suggestions ?? [];
@@ -81,16 +84,18 @@ export function classifyProgress(task: MixcutClassifyTaskOut | undefined): Class
   const succeeded = count('succeeded');
   const failed = count('failed');
   const skipped = count('skipped');
+  const applied = count('applied');
   const pending = count('pending');
   const running = count('running');
   const total = task?.totalCount ?? suggestions.length;
-  const done = succeeded + failed + skipped;
+  const done = succeeded + failed + skipped + applied;
   const runningRow = suggestions.find((suggestion) => suggestion.status === 'running');
   return {
     total,
     succeeded,
     failed,
     skipped,
+    applied,
     pending,
     running,
     done,

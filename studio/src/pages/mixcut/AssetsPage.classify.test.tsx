@@ -19,6 +19,8 @@ const {
   taskMock,
   canMock,
   toastMock,
+  classificationModelMock,
+  classificationSettingsMock,
   mutationsStub,
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
@@ -29,6 +31,8 @@ const {
   taskMock: vi.fn(),
   canMock: vi.fn(),
   toastMock: vi.fn(),
+  classificationModelMock: vi.fn(),
+  classificationSettingsMock: vi.fn(),
   mutationsStub: () => ({
     create: { mutate: vi.fn(), isPending: false },
     update: { mutate: vi.fn(), isPending: false },
@@ -68,15 +72,9 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
 
 vi.mock('@/entities/llm/api/llm-config.api', () => ({
   llmConfigApi: {
-    classificationSettings: vi.fn(async () => ({
-      model: 'video-model-x',
-      systemPrompt: 'prompt',
-      temperature: 0.2,
-      maxTokens: 1024,
-      timeoutSec: 120,
-      budgetSec: 180,
-      customized: true,
-    })),
+    // 发起确认只读模型 id（classify 权限），完整配置归 LLM 配置页。
+    classificationModel: classificationModelMock,
+    classificationSettings: classificationSettingsMock,
   },
 }));
 
@@ -188,6 +186,8 @@ describe('剪辑素材库 · AI 分类入口', () => {
     });
     canMock.mockReset().mockReturnValue(true);
     toastMock.mockReset();
+    classificationModelMock.mockReset().mockResolvedValue({ model: 'video-model-x' });
+    classificationSettingsMock.mockReset();
   });
 
   it('混合选择时入口禁用并说明只能选全部未分类的素材', async () => {
@@ -253,6 +253,25 @@ describe('剪辑素材库 · AI 分类入口', () => {
     );
   });
 
+  it('只有分类权限也能看到生产模型：确认弹窗不依赖 llm_config:read', async () => {
+    // 只给 classify，不给 manage / llm_config:read：仍要能勾选并在确认前看到模型。
+    canMock.mockImplementation(
+      (permission: string) => permission === 'mixcut:asset:classify',
+    );
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A]));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 待整理A.mp4' }));
+    await user.click(screen.getByRole('button', { name: /AI 分类/ }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText('video-model-x')).toBeInTheDocument();
+    // 只读模型 id；完整配置（提示词/参数）仍归 LLM 配置页，没被顺带请求。
+    expect(classificationModelMock).toHaveBeenCalledTimes(1);
+    expect(classificationSettingsMock).not.toHaveBeenCalled();
+  });
+
   it('重新打开已取消的任务时显示跳过条数与在途说明，且不再提供取消', async () => {
     const cancelled: MixcutClassifyTaskOut = {
       ...TASK,
@@ -275,6 +294,8 @@ describe('剪辑素材库 · AI 分类入口', () => {
     expect(screen.getByText(/未开始的 1 条不会再发送/)).toBeInTheDocument();
     expect(screen.getByText('已完成 2 / 3')).toBeInTheDocument();
     expect(screen.getByText(/正在请求的那条会跑完/)).toBeInTheDocument();
+    // 取消后任务终态，但在途那条仍在跑：页面继续显示「处理中」，轮询由查询层守着。
+    expect(screen.getByText('正在处理第 2 条')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '取消任务' })).not.toBeInTheDocument();
   });
 

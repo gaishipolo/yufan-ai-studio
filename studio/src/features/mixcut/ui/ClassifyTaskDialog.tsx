@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { llmConfigApi } from '@/entities/llm/api/llm-config.api';
+import { useClassificationModel } from '@/entities/llm/api/llm-config.queries';
 import {
   useCancelMixcutClassifyTask,
   useCreateMixcutClassifyTask,
@@ -12,7 +11,6 @@ import type {
   MixcutTagOut,
 } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
-import { useCan } from '@/shared/access/use-access';
 import { cn } from '@/shared/lib/cn';
 import { formatRelative } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
@@ -104,26 +102,20 @@ function ClassifyConfirm({
 }) {
   const create = useCreateMixcutClassifyTask();
   const [error, setError] = useState<string | null>(null);
-  // 生产配置（模型）挂在 LLM 配置实体：读取它要 `llm_config:read`。
-  const canReadSettings = useCan('llm_config:read');
-  const settings = useQuery({
-    queryKey: ['llm', 'classification-settings'],
-    queryFn: llmConfigApi.classificationSettings,
-    enabled: canReadSettings,
-    staleTime: 30_000,
-  });
+  // 只要 `mixcut:asset:classify` 就能读到生产模型 id（轻量只读，不含提示词/参数）。
+  const settings = useClassificationModel();
   const count = assetIds.length;
   const model = settings.data?.model?.trim();
-  // 只有「读到了配置」才能断言模型为空；读取失败时交给后端校验，别把入口锁死。
-  const modelKnown = canReadSettings && settings.isSuccess;
+  // 只有「读到了模型」才能断言它为空；读取失败时交给后端校验，别把入口锁死。
+  const modelKnown = settings.isSuccess;
   const modelText = model
     ? model
     : modelKnown
       ? '还没保存视频模型'
-      : canReadSettings && settings.isLoading
+      : settings.isLoading
         ? '读取中…'
         : 'LLM 配置页保存的生产配置模型';
-  // 能读到配置且模型为空时，后端一定 422：提前挡住，别让人白等一次失败。
+  // 确认模型为空时后端一定 422：提前挡住，别让人白等一次失败。
   const blocked = modelKnown && !model;
 
   const submit = () => {

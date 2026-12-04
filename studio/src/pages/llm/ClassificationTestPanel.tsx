@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { Play, RotateCcw, Save } from 'lucide-react';
 import {
   llmConfigApi,
@@ -8,6 +8,7 @@ import {
   type MixcutClassifyTestIn,
   type MixcutClassifyTestOut,
 } from '@/entities/llm/api/llm-config.api';
+import { useClassificationSettings } from '@/entities/llm/api/llm-config.queries';
 import { useMixcutAssets } from '@/entities/mixcut/api/mixcut.queries';
 import type { MixcutAssetOut } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
@@ -152,10 +153,7 @@ function ClassifyResult({ result }: { result: MixcutClassifyTestOut }) {
 }
 
 export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOption[] }) {
-  const settings = useQuery({
-    queryKey: ['llm', 'classification-settings'],
-    queryFn: llmConfigApi.classificationSettings,
-  });
+  const settings = useClassificationSettings();
 
   const [form, setForm] = useState<FormState>({
     model: '',

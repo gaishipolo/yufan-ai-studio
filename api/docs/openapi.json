@@ -1685,6 +1685,33 @@
         ]
       }
     },
+    "/api/v1/mixcut/classification/model": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "读取当前生产分类模型 id（轻量只读，不含提示词/参数）",
+        "description": "素材库发起确认用：只回答「会调用哪个付费模型」。\n\n- 权限：`mixcut:asset:classify`，与发起任务同一口径；发起的人不必额外持有\n  `llm_config:read` 才能看到模型；\n- 只回模型 id：system prompt、采样参数与预算仍由\n  `GET /classification/settings`（`llm_config:read`）管理；\n- `model` 为空串表示还没保存视频模型，此时发起任务会被后端拒绝。",
+        "operationId": "get_classification_model_api_v1_mixcut_classification_model_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutClassifyModelOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/mixcut/classification/settings": {
       "get": {
         "tags": [
@@ -12809,6 +12836,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutClassificationSettingsOut]"
       },
+      "ApiResponse_MixcutClassifyModelOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutClassifyModelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutClassifyModelOut]"
+      },
       "ApiResponse_MixcutClassifyTaskOut_": {
         "properties": {
           "code": {
@@ -19481,6 +19535,19 @@
         ],
         "title": "MixcutClassificationSettingsOut",
         "description": "素材分类的生产配置：模型、提示词、参数与预算。\n\n`customized=false` 表示库里没有保存过，返回的是代码默认值；`model` 为空串\n说明还没有选择视频模型，生产任务发起前必须显式保存。"
+      },
+      "MixcutClassifyModelOut": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "当前生产分类模型 id；空串表示还没保存",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "MixcutClassifyModelOut",
+        "description": "当前生产分类模型 id（轻量只读）。\n\n素材库发起确认只需要摊开「会调用哪个付费模型」；提示词、采样参数和预算\n仍留在 ``GET /mixcut/classification/settings``（``llm_config:read``），\n不因为发起确认的 ``mixcut:asset:classify`` 权限一起下发。\n\n``model`` 为空串表示还没保存过视频模型，此时后端拒绝发起任务。"
       },
       "MixcutClassifyParsedOut": {
         "properties": {

@@ -497,6 +497,19 @@ export function isClassifyTaskActive(status: string | undefined): boolean {
 }
 
 /**
+ * 是否继续轮询分类任务。
+ *
+ * 取消只会把任务置为 `cancelled`，正在请求的那一条要等模型返回才收口；
+ * 如果只看任务状态就停轮询，弹窗会把「处理中」冻住成僵尸。所以任务终态后
+ * 仍要看有没有 `running` 建议，等它落定再停。
+ */
+export function classifyTaskNeedsPolling(task: MixcutClassifyTaskOut | undefined): boolean {
+  if (!task) return false;
+  if (isClassifyTaskActive(task.status)) return true;
+  return (task.suggestions ?? []).some((suggestion) => suggestion.status === 'running');
+}
+
+/**
  * 发起一次 AI 分类任务。
  *
  * 建任务不改素材（只有建议），所以这里不刷新列表；等任务走到终态时
@@ -509,11 +522,12 @@ export function useCreateMixcutClassifyTask() {
 }
 
 /**
- * 读取分类任务并**只在进行中轮询**（2.5s）。终态一次后停。
+ * 读取分类任务并**只在进行中轮询**（2.5s）。任务与在途建议都落定后停。
  *
  * 任务在后台跑，弹窗只是观察者：关闭弹窗停止轮询，任务继续；重新打开时
- * 立刻拉一次最新状态。终态时刷新素材列表/计数，因为建议虽然不自动写素材，
- * 用户仍需要看到最新的未分类计数（以及后续审核页的结果）。
+ * 立刻拉一次最新状态。取消后任务虽是终态，但在途那条仍会跑完——轮询继续
+ * 到它落定，否则弹窗会停在「处理中」。终态时刷新素材列表/计数，因为建议
+ * 虽然不自动写素材，用户仍需要看到最新的未分类计数（以及后续审核页的结果）。
  */
 export function useMixcutClassifyTask(taskId: string | null) {
   const client = useQueryClient();
@@ -521,9 +535,9 @@ export function useMixcutClassifyTask(taskId: string | null) {
     queryKey: mixcutKeys.classifyTask(taskId ?? ''),
     enabled: !!taskId,
     queryFn: () => mixcutApi.classificationTask(taskId!),
-    // 排队也能被 worker 很快领走，用短间隔；终态后 refetchInterval 变 false。
+    // 排队也能被 worker 很快领走，用短间隔；取消后仍有在途建议时继续跟到落定。
     refetchInterval: (current) =>
-      isClassifyTaskActive(current.state.data?.status) ? 2500 : false,
+      classifyTaskNeedsPolling(current.state.data) ? 2500 : false,
   });
 
   // 同一个任务只刷新一次列表：轮询可能多次返回同一终态。

@@ -7,6 +7,7 @@ import type {
   LlmProvidersOut,
   MixcutClassificationSettingsIn,
   MixcutClassificationSettingsOut,
+  MixcutClassifyModelOut,
   MixcutClassifyTestIn,
   MixcutClassifyTestOut,
   ProviderTestOut,
@@ -71,6 +72,14 @@ export const llmConfigApi = {
   /** 读取分类生产配置；没保存过时返回代码默认值（`customized=false`）。 */
   classificationSettings: () =>
     api.get<MixcutClassificationSettingsOut>('/mixcut/classification/settings'),
+  /**
+   * 只读当前生产分类模型 id（`mixcut:asset:classify`）。
+   *
+   * 素材库发起确认只需要摊开「会调用哪个付费模型」，不该因此拿到提示词与
+   * 采样参数；完整的生产配置仍走 `classificationSettings`（`llm_config:read`）。
+   */
+  classificationModel: () =>
+    api.get<MixcutClassifyModelOut>('/mixcut/classification/model'),
   /** 显式覆盖生产配置：只有点「覆盖生产配置」才写，测试运行不经过这里。 */
   saveClassificationSettings: (payload: MixcutClassificationSettingsIn) =>
     api.put<MixcutClassificationSettingsOut>('/mixcut/classification/settings', payload),
@@ -81,6 +90,7 @@ export type {
   LlmProviderOut,
   MixcutClassificationSettingsIn,
   MixcutClassificationSettingsOut,
+  MixcutClassifyModelOut,
   MixcutClassifyTestIn,
   MixcutClassifyTestOut,
   RandomRewriteSettingsIn,

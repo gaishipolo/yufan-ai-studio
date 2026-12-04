@@ -338,4 +338,19 @@ describe('剪辑素材库 · 新布局', () => {
       expect.any(Object),
     );
   });
+
+  it('批量栏禁用原因浮在栏上方，0px 高度抖动', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=all');
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 前段素材.png' }));
+
+    const bar = screen.getByRole('region', { name: '批量操作' });
+    const reason = within(bar).getByText('只能对全部未分类的素材发起 AI 分类');
+    /* 原因绝对定位 + 截断：脱离 flex 文档流，出现/消失不会改变 fixed 批量栏高度。 */
+    expect(reason).toHaveClass('absolute');
+    expect(reason).toHaveClass('truncate');
+    expect(reason.parentElement).toBe(bar);
+    expect(reason).toHaveAttribute('title', '只能对全部未分类的素材发起 AI 分类');
+  });
 });
