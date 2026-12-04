@@ -18051,7 +18051,7 @@
         },
         "type": "object",
         "title": "TaskCostOut",
-        "description": "一次生成的花费。\n\n`amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。\n`state=\"free\"` 由业务行的 `billingMode` 覆盖得出（端口不产生这个值）：\n免费队列没花钱，和「未知」是两件事。`refundedFen` 是已退回的分，\n净额已含退款，这里单独给出来是为了让用户看到「退过一次」。"
+        "description": "一次生成的花费。\n\n`amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。\n免费队列（业务行 `billingMode=\"free\"`，端口不产生这个状态）分两档：\n**没有净额**（端口没这条记录，或净额为 0，例如扣过又全额退回）时是\n`free`；真留下正数净额时是端口的 `settled` + 真实金额——异常扣费\n不能被盖成「免费」。`refundedFen` 是已退回的分，净额已含退款，\n这里单独给出来是为了让用户看到「退过一次」。"
       },
       "TaskFeedItem": {
         "properties": {

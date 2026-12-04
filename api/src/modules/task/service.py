@@ -87,17 +87,18 @@ def cost_out(cost: TaskCost | None, *, billing_mode: str | None = None) -> TaskC
 
     状态优先级（前一条压过后面所有）：
 
-    1. `billingMode == "free"` 且**没有金额**（端口没这条记录，或记录里
-       `amount_fen` 为空）→ `free`。免费队列按定义没花钱，端口也可能因为
-       供应商不上报而给不出值。
+    1. `billingMode == "free"` 且**没有净额**（端口没这条记录，或记录里
+       `amount_fen` 为空 / 为 0）→ `free`。免费队列按定义没花钱：端口可能因为
+       供应商不上报而给不出值，也可能是扣过又全额退回后净额归零——后者说
+       「免费」比说「已结算 ¥0.00」更准确。
     2. 其余情况照抄端口的状态与金额，**不**把 None 说成 `settled`——未知就是
        未知，前端据此显示「暂无花费」而不是「0」。
 
-    所以免费队列若真记了一笔钱（`amount_fen` 有值），出参是端口的 `settled`
+    所以免费队列若真留下正数净额（`amount_fen` > 0），出参是端口的 `settled`
     + 真实金额：那是异常扣费，必须让它露出来，不能被 `free` 盖掉——`free`
     的含义就是「没花钱」，两者同时成立是自相矛盾。
     """
-    free = billing_mode == "free" and (cost is None or cost.amount_fen is None)
+    free = billing_mode == "free" and (cost is None or cost.amount_fen in (None, 0))
     if cost is None:
         return TaskCostOut(state="free" if free else "unknown")
     return TaskCostOut(

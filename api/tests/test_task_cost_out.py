@@ -44,6 +44,8 @@ def port() -> Any:
             "t1": TaskCost(500, "settled", "credits", True, 0, datetime.now(tz=UTC)),
             # 免费队列常见的形状：端口有这条记录，但没有金额。
             "t_free": TaskCost(None, "unknown", None, False, 0, None),
+            # 扣过又全额退回：净额 0，`refunded_fen` 记着退了多少。
+            "t_zero": TaskCost(0, "settled", "credits", True, 800, datetime.now(tz=UTC)),
         }
     )
     register_billing(impl)
@@ -79,6 +81,26 @@ def test_free_billing_mode_with_amount_keeps_charge(port: Any) -> None:
     out = asyncio.run(service._cost_out(source="video", task_id="t1", billing_mode="free"))
     assert out.state == "settled"
     assert out.amount_fen == 500
+
+
+def test_free_billing_mode_with_zero_net_is_free(port: Any) -> None:
+    """免费队列扣过又全额退回：净额 0 也是「没花钱」，比「settled ¥0.00」更准。"""
+    from modules.task.service import TaskService
+
+    service = TaskService.__new__(TaskService)
+    out = asyncio.run(service._cost_out(source="video", task_id="t_zero", billing_mode="free"))
+    assert out.state == "free"
+    assert out.amount_fen == 0
+
+
+def test_zero_net_outside_free_mode_stays_settled(port: Any) -> None:
+    """零净额只在免费队列里算「免费」；付费队列退光了仍是已结算的 0。"""
+    from modules.task.service import TaskService
+
+    service = TaskService.__new__(TaskService)
+    out = asyncio.run(service._cost_out(source="video", task_id="t_zero", billing_mode="credits"))
+    assert out.state == "settled"
+    assert out.amount_fen == 0
 
 
 def test_unknown_task_is_unknown(port: Any) -> None:
