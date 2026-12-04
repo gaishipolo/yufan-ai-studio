@@ -3,12 +3,14 @@ import { useMutation } from '@tanstack/react-query';
 import { Play, RotateCcw, Save } from 'lucide-react';
 import {
   llmConfigApi,
-  type MixcutClassificationSettingsIn,
   type MixcutClassificationSettingsOut,
   type MixcutClassifyTestIn,
   type MixcutClassifyTestOut,
 } from '@/entities/llm/api/llm-config.api';
-import { useClassificationSettings } from '@/entities/llm/api/llm-config.queries';
+import {
+  useClassificationSettings,
+  useSaveClassificationSettings,
+} from '@/entities/llm/api/llm-config.queries';
 import { useMixcutAssets } from '@/entities/mixcut/api/mixcut.queries';
 import type { MixcutAssetOut } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
@@ -194,23 +196,9 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
     mutationFn: (payload: MixcutClassifyTestIn) =>
       llmConfigApi.classificationTest(payload),
   });
-  const save = useMutation({
-    mutationFn: (payload: MixcutClassificationSettingsIn) =>
-      llmConfigApi.saveClassificationSettings(payload),
-    onSuccess: (data) => {
-      setForm((prev) => ({
-        ...prev,
-        ...formOf(data),
-        model: data.model ?? prev.model,
-      }));
-      setSaved(
-        budgetClampedRef.current
-          ? `已覆盖生产配置；总预算按「不小于单次超时」钳到 ${data.budgetSec} 秒`
-          : '已覆盖生产配置；下一次素材分类立即使用这份模型与提示词',
-      );
-      void settings.refetch();
-    },
-  });
+  /* 保存走实体的 hook：它同时写回完整配置并失效轻量模型查询，
+     否则素材库确认弹窗会在 30s staleTime 里继续显示刚换掉的旧模型。 */
+  const save = useSaveClassificationSettings();
 
   const options: ModelOption[] = [{ id: '', label: videoModels.length ? '请选择视频模型' : '没有视频模型可测' }];
   for (const model of videoModels) options.push(model);
@@ -340,15 +328,32 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
     const values = buildSettings('save');
     if (!values) return;
     budgetClampedRef.current = values.clamped;
-    save.mutate({
-      model: form.model,
-      systemPrompt: form.systemPrompt.trim(),
-      temperature: values.temperature,
-      maxTokens: values.maxTokens,
-      timeoutSec: values.timeoutSec,
-      budgetSec: values.budgetSec,
-      extraParams: values.extraParams,
-    });
+    save.mutate(
+      {
+        model: form.model,
+        systemPrompt: form.systemPrompt.trim(),
+        temperature: values.temperature,
+        maxTokens: values.maxTokens,
+        timeoutSec: values.timeoutSec,
+        budgetSec: values.budgetSec,
+        extraParams: values.extraParams,
+      },
+      {
+        onSuccess: (data) => {
+          // 保存后的服务端值是权威（总预算可能被钳过），表单跟着它走。
+          setForm((prev) => ({
+            ...prev,
+            ...formOf(data),
+            model: data.model ?? prev.model,
+          }));
+          setSaved(
+            budgetClampedRef.current
+              ? `已覆盖生产配置；总预算按「不小于单次超时」钳到 ${data.budgetSec} 秒`
+              : '已覆盖生产配置；下一次素材分类立即使用这份模型与提示词',
+          );
+        },
+      },
+    );
   };
 
   const restoreSaved = () => {

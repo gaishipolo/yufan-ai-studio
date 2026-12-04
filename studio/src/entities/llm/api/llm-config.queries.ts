@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import { llmConfigApi } from './llm-config.api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { llmConfigApi, type MixcutClassificationSettingsIn } from './llm-config.api';
 
 /**
  * 素材分类生产配置的查询键与 hook。
@@ -34,5 +34,25 @@ export function useClassificationModel() {
     queryKey: llmConfigKeys.classificationModel,
     queryFn: llmConfigApi.classificationModel,
     staleTime: 30_000,
+  });
+}
+
+/**
+ * 覆盖生产配置，并把**两份缓存一起**处理。
+ *
+ * 只刷 `classificationSettings` 不够：模型 id 走的是另一条查询，还带 30s
+ * staleTime——保存完再打开素材库确认弹窗，会在这 30s 里显示刚被换掉的旧模型。
+ * 所以保存成功既写回完整配置（同一份数据的完整视图，省一次请求），也失效
+ * 轻量模型查询（它可能没挂载：弹窗关着，失效后下次打开才重取）。
+ */
+export function useSaveClassificationSettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: MixcutClassificationSettingsIn) =>
+      llmConfigApi.saveClassificationSettings(payload),
+    onSuccess: (saved) => {
+      client.setQueryData(llmConfigKeys.classificationSettings, saved);
+      void client.invalidateQueries({ queryKey: llmConfigKeys.classificationModel });
+    },
   });
 }
