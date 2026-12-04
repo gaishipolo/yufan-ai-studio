@@ -95,6 +95,15 @@ _MAX_BACKOFF_SEC = 30.0
 _EVENT_TEMPLATE_KEY_MAX = 64
 _EVENT_TEMPLATE_VERSION_MAX = 32
 _EVENT_TEMPLATE_NAME_MAX = 200
+#: 事件表里另外三个「取自记录/驱动、长度不受我们控制」的列，同样会撑破列宽。
+#:
+#: `billing_mode` 来自前端参数、`model` 来自模型目录、`provider` 来自驱动名：
+#: 任何一个超长，PostgreSQL 都会把**整条事件**拒收 —— 症状只是「计费写入失败」
+#: 一行日志，那笔花费静默消失。所以落事件前统一按列宽截断并留警告；
+#: `task_id` / `owner_id` 不在其中（身份字段被裁会压键，超长必须报错）。
+_EVENT_MODEL_MAX = 64
+_EVENT_PROVIDER_MAX = 32
+_EVENT_BILLING_MODE_MAX = 16
 # 免费队列排队动辄十几分钟，排队期间放宽轮询间隔（不浪费上游配额与本地线程），
 # 且不消耗 `generation_max_polls` 次数（仍受 3 小时墙钟硬上限兜底）。
 _QUEUED_POLL_INTERVAL_SEC = 15.0
@@ -181,15 +190,19 @@ def _throttle_delays() -> tuple[float, ...]:
 def _clip_snapshot(
     value: str | None, limit: int, column: str, *, kind: str, task_id: str
 ) -> str | None:
-    """把模板快照裁到计费事件表的列宽，超长时留一条警告。
+    """把「可截断的列」裁到计费事件表的列宽，超长时留一条警告。
 
-    只裁快照：`task_id` / `external_ref` 这类身份字段超长必须报错，裁掉会把
-    两条不同的事件压成一个键（见 `infra.billing.store` 的 `_guard_*`）。
+    适用于模板快照与 `model` / `provider` / `billing_mode` 这类展示、归组用的
+    标签：截断只会让看板少识别一个变体，不落事件则会让一笔已发生的花费消失。
+
+    **不要**拿它处理 `task_id` / `owner_id` / `external_ref`：身份字段被裁会把
+    两条不同的事件压成一个键，那种超长必须报错（见 `infra.billing.store` 的
+    `_guard_*`）。
     """
     if value is None or len(value) <= limit:
         return value
     logger.warning(
-        "计费事件快照超长，按列宽截断 column=%s limit=%d len=%d kind=%s id=%s",
+        "计费事件字段超长，按列宽截断 column=%s limit=%d len=%d kind=%s id=%s",
         column,
         limit,
         len(value),
@@ -554,6 +567,17 @@ class GenerationRunner:
 
                 if sync_result is not None and sync_result.state.terminal:
                     # 已经出结果，再排一次轮询只是白跑一跳
+                    #
+                    # 同步供应商同样享有「终态补拉一次」：它在 submit 里就拿到了终态，
+                    # 之后一次轮询都不会走 —— 漏掉这里，声明了 `SettledBillingCapable`
+                    # 的同步驱动永远拿不到真实结算值（只有预估）。放在 `_settle` 之前：
+                    # 落库之后这条记录就冻结了，补拉再失败也只留日志，不影响判定。
+                    await self._settle_billing(
+                        kind=kind,
+                        record=record,
+                        provider=provider,
+                        task_state=sync_result.state.value,
+                    )
                     await self._settle(
                         store=store,
                         session=session,
@@ -1333,17 +1357,36 @@ class GenerationRunner:
             kind=kind,
             task_id=record.id,
         )
+        # 这三列同样来自记录/驱动，长度不受我们控制（`billingMode` 直接来自请求体）。
+        # 原样透传时一个超长标签会让 PG 拒收整条事件 —— 见 `_EVENT_MODEL_MAX`。
+        model = _clip_snapshot(
+            record.model or None, _EVENT_MODEL_MAX, "model", kind=kind, task_id=record.id
+        )
+        provider_label = _clip_snapshot(
+            provider_name or None,
+            _EVENT_PROVIDER_MAX,
+            "provider",
+            kind=kind,
+            task_id=record.id,
+        )
+        billing_mode = _clip_snapshot(
+            str(params.get("billingMode") or "") or None,
+            _EVENT_BILLING_MODE_MAX,
+            "billing_mode",
+            kind=kind,
+            task_id=record.id,
+        )
         try:
             await port.record_sample(
                 source=kind if kind in ("video", "image") else "driver",
                 task_id=record.id,
                 owner_id=record.owner_id,
-                provider=provider_name,
-                model=record.model or None,
+                provider=provider_label or "",
+                model=model,
                 template_key=template_key,
                 template_version=template_version,
                 template_name=template_name,
-                billing_mode=str(params.get("billingMode") or "") or None,
+                billing_mode=billing_mode,
                 task_state=task_state,
                 sample=sample,
             )
