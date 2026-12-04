@@ -191,7 +191,8 @@ class BillingSample:
 
 | 条件 | `state` | 展示 |
 |---|---|---|
-| 业务行 `billing_mode = free`（由展示方覆盖） | `free` | “免费” |
+| 业务行 `billing_mode = free` 且净额为空或 0（由展示方覆盖） | `free` | “免费” |
+| 业务行 `billing_mode = free` 但存在正数净额（异常扣费） | `settled` | 真实金额（异常要露出来，不能被“免费”盖住） |
 | 存在 settled/refund/correction 且 `amount_fen` 非空 | `settled` | 实付或折算金额（净额） |
 | 只有 estimate | `estimate` | 详情显示“预估（未结算）”，卡片与看板不显示金额 |
 | 没有任何金额事件，或积分未配置比例 | `unknown` | “—” |
