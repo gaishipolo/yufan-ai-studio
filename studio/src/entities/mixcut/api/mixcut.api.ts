@@ -17,6 +17,7 @@ import type {
   MixcutClassifyApplyOut,
   MixcutClassifyTaskIn,
   MixcutClassifyTaskOut,
+  MixcutClassifyTaskSummaryOut,
   MixcutEstimateIn,
   MixcutEstimateOut,
   MixcutFolderCopyIn,
@@ -73,6 +74,11 @@ export interface MixcutTaxonomyParams {
   unassignedProduct?: boolean;
   unfiled?: boolean;
   invalid?: boolean;
+}
+
+export interface MixcutClassifyTaskListParams {
+  page?: number;
+  pageSize?: number;
 }
 
 export interface MixcutProductListParams {
@@ -133,6 +139,11 @@ export const mixcutApi = {
      生产配置（模型 / 提示词）仍由 LLM 配置页实体管理，这里只消费任务。 */
   createClassificationTask: (body: MixcutClassifyTaskIn) =>
     api.post<MixcutClassifyTaskOut>('/mixcut/classification/tasks', body),
+  // 历史列表：全部任务、按发起时间倒序分页；只回汇总（逐条建议在详情里）。
+  classificationTasks: (params: MixcutClassifyTaskListParams = {}) =>
+    api.get<Page<MixcutClassifyTaskSummaryOut>>('/mixcut/classification/tasks', {
+      ...params,
+    }),
   classificationTask: (taskId: string) =>
     api.get<MixcutClassifyTaskOut>(`/mixcut/classification/tasks/${taskId}`),
   cancelClassificationTask: (taskId: string) =>

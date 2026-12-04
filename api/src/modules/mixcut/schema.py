@@ -309,6 +309,8 @@ class MixcutClassifySuggestionOut(CamelModel):
     #: 发起时的素材分类版本：应用时用它判断素材是否已被人工改过
     asset_version: int = 0
     applied_by: str = ""
+    #: 应用人显示名（按当前昵称现取；未应用时为空）
+    applied_by_name: str = ""
     applied_at: UtcDateTime | None = None
     applied_category_id: str | None = None
     applied_tag_ids: list[str] = Field(default_factory=list)
@@ -329,6 +331,8 @@ class MixcutClassifyTaskOut(CamelModel):
     status: str
     #: 发起人
     created_by: str
+    #: 发起人显示名（按当前昵称现取；查不到时退回昵称/用户名，为空则只显示 id）
+    created_by_name: str = ""
     model: str
     #: 内置任务说明与 JSON schema 的版本
     prompt_version: str
@@ -346,6 +350,35 @@ class MixcutClassifyTaskOut(CamelModel):
     started_at: UtcDateTime | None = None
     finished_at: UtcDateTime | None = None
     suggestions: list[MixcutClassifySuggestionOut] = Field(default_factory=list)
+
+
+class MixcutClassifyTaskSummaryOut(CamelModel):
+    """任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。
+
+    刻意不带逐条建议：历史列表一页 20 条、每条最多 10 条建议，全带上就是一次
+    200 行的读取，而这个页面只用来挑一条任务重新打开。要看建议就点进去读详情。
+    """
+
+    id: str
+    #: 排队 / 运行 / 完成 / 取消 / 失败
+    status: str
+    #: 发起人 id 与显示名（显示名按当前昵称现取）
+    created_by: str
+    created_by_name: str = ""
+    model: str
+    #: 内置任务说明与 JSON schema 的版本（不是可配的 system prompt）
+    prompt_version: str
+    total_count: int = 0
+    #: 成功条数；已应用的也算成功（与详情同一口径）
+    succeeded_count: int = 0
+    failed_count: int = 0
+    #: 定案为跳过的条数（取消时未开始的、应用时素材已被人工处理/明确不采纳的）
+    skipped_count: int = 0
+    #: 任务级失败原因；单条失败看详情里的逐条建议
+    error: str = ""
+    created_at: UtcDateTime
+    started_at: UtcDateTime | None = None
+    finished_at: UtcDateTime | None = None
 
 
 class MixcutClassifyApplyItemIn(CamelModel):

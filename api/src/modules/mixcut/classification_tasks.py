@@ -54,7 +54,7 @@ job。token 与耗时**不清零**：那行记录的是一次素材分类的总�
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -67,6 +67,8 @@ from core.audit import record as audit
 from core.context import CurrentUser
 from core.logging import get_logger
 from core.ports.library_lookup import get_library_lookup
+from core.ports.org_directory import user_names
+from core.response import Page, PageParams
 from db.base import utcnow
 from infra import get_queue
 from infra.queue.base import Job
@@ -110,6 +112,7 @@ from modules.mixcut.schema import (
     MixcutClassifySuggestionOut,
     MixcutClassifyTaskOut,
     MixcutClassifyTaskSettingsOut,
+    MixcutClassifyTaskSummaryOut,
 )
 from modules.mixcut.status import (
     CLASSIFY_SUGGESTION_ACTIVE_STATUSES,
@@ -388,7 +391,10 @@ def _settings_out(snapshot: dict[str, Any]) -> MixcutClassifyTaskSettingsOut:
 
 
 def _suggestion_out(
-    row: MixcutClassificationSuggestion, *, include_raw: bool
+    row: MixcutClassificationSuggestion,
+    *,
+    include_raw: bool,
+    names: Mapping[str, str],
 ) -> MixcutClassifySuggestionOut:
     return MixcutClassifySuggestionOut(
         id=row.id,
@@ -407,6 +413,8 @@ def _suggestion_out(
         elapsed_ms=row.elapsed_ms,
         asset_version=row.asset_version,
         applied_by=row.applied_by,
+        # 应用人按**当前**昵称现取（与 usage 同一口径）；账号已删时留空，前端退回 id。
+        applied_by_name=names.get(row.applied_by, "") if row.applied_by else "",
         applied_at=row.applied_at,
         applied_category_id=row.applied_category_id,
         applied_tag_ids=list(row.applied_tag_ids or []),
@@ -419,11 +427,13 @@ def _task_out(
     suggestions: Sequence[MixcutClassificationSuggestion],
     *,
     include_raw: bool,
+    names: Mapping[str, str],
 ) -> MixcutClassifyTaskOut:
     return MixcutClassifyTaskOut(
         id=row.id,
         status=row.status,
         created_by=row.created_by,
+        created_by_name=names.get(row.created_by, ""),
         model=row.model,
         prompt_version=row.prompt_version,
         settings=_settings_out(row.settings or {}),
@@ -442,9 +452,30 @@ def _task_out(
         started_at=row.started_at,
         finished_at=row.finished_at,
         suggestions=[
-            _suggestion_out(item, include_raw=include_raw) for item in suggestions
+            _suggestion_out(item, include_raw=include_raw, names=names)
+            for item in suggestions
         ],
     )
+
+
+async def _task_payload(
+    session: AsyncSession,
+    task: MixcutClassificationTask,
+    suggestions: Sequence[MixcutClassificationSuggestion],
+    *,
+    include_raw: bool,
+) -> MixcutClassifyTaskOut:
+    """任务出参（含发起人/应用人显示名）。
+
+    名字一次批量取：发起人 + 本任务里所有应用人，最多 11 个 id，一次查询足够；
+    逐条现查会让一屏 10 条变成 10 个往返。名字只用于**展示**，不落库快照——
+    账号改名后历史应显示当前昵称（与 usage 同一口径）。
+    """
+    names = await user_names(
+        session,
+        [task.created_by, *(item.applied_by for item in suggestions)],
+    )
+    return _task_out(task, suggestions, include_raw=include_raw, names=names)
 
 
 # --------------------------------------------------------------------------- #
@@ -696,7 +727,7 @@ async def create_task(
             )
         )
     )
-    return _task_out(task, suggestions, include_raw=False)
+    return await _task_payload(session, task, suggestions, include_raw=False)
 
 
 async def get_task(
@@ -706,6 +737,13 @@ async def get_task(
 
     `include_raw=False` 时不返回模型原始回复：一屏 10 条、每条几百到几千字，
     常态读取不需要它；要定位解析问题时再带 `includeRaw=true` 读一次。
+
+    详情本身就是审计入口：谁（`createdByName`）、何时（`createdAt`/`appliedAt`）、
+    什么模型与提示词版本（`model`/`promptVersion`）、对哪条素材建议了什么
+    （`assetId` + `categoryId`/`tagIds`/`reason`）、实际写了什么
+    （`appliedCategoryId`/`appliedTagIds`/`appliedBy(Name)`）、为什么跳过
+    （`error`）以及用量/耗时（`*Tokens`/`elapsedMs`）。快照里的 system prompt
+    与原始视频正文**不出参**：前者在 LLM 配置页，后者从不落库。
     """
     task = await session.get(MixcutClassificationTask, task_id)
     if task is None:
@@ -720,7 +758,79 @@ async def get_task(
             )
         )
     )
-    return _task_out(task, suggestions, include_raw=include_raw)
+    return await _task_payload(session, task, suggestions, include_raw=include_raw)
+
+
+async def list_tasks(
+    session: AsyncSession, params: PageParams
+) -> Page[MixcutClassifyTaskSummaryOut]:
+    """任务历史：按发起时间倒序分页，只回汇总，不带逐条建议。
+
+    为什么**不按人过滤**：分类结果一直是共享的（详情接口对 `mixcut:asset:read`
+    开放，第三方能读别人的任务）。历史列表若只看本人，「别人发起、我刚看过的那条」
+    就在历史里消失了；同一条可见性规则只在一个入口生效，比两套口径更难解释。
+
+    计数口径与详情一致：`succeeded_count` 含已应用，`skipped_count` 按建议真实
+    状态现算（取消时未开始、应用时素材已被人工处理/明确不采纳）。跳过条数用
+    **一次分组查询**取整页，不逐行 COUNT——它只是列表上的一行小字，不该变成
+    20 个往返。
+    """
+    total = int(
+        await session.scalar(select(func.count()).select_from(MixcutClassificationTask))
+        or 0
+    )
+    rows = list(
+        await session.scalars(
+            select(MixcutClassificationTask)
+            # 同一微秒内建的两条任务用 id 兜底排序：翻页需要一个稳定顺序，
+            # 否则「按 created_at 排」在打平时可能重复或漏行。
+            .order_by(
+                MixcutClassificationTask.created_at.desc(),
+                MixcutClassificationTask.id.desc(),
+            )
+            .offset(params.offset)
+            .limit(params.limit)
+        )
+    )
+    if not rows:
+        return Page.create([], total, params)
+
+    task_ids = [row.id for row in rows]
+    skipped = {
+        str(task_id): int(count)
+        for task_id, count in (
+            await session.execute(
+                select(MixcutClassificationSuggestion.task_id, func.count())
+                .where(
+                    MixcutClassificationSuggestion.task_id.in_(task_ids),
+                    MixcutClassificationSuggestion.status
+                    == str(ClassifySuggestionStatus.SKIPPED),
+                )
+                .group_by(MixcutClassificationSuggestion.task_id)
+            )
+        ).all()
+    }
+    names = await user_names(session, [row.created_by for row in rows])
+    items = [
+        MixcutClassifyTaskSummaryOut(
+            id=row.id,
+            status=row.status,
+            created_by=row.created_by,
+            created_by_name=names.get(row.created_by, ""),
+            model=row.model,
+            prompt_version=row.prompt_version,
+            total_count=row.total_count,
+            succeeded_count=row.succeeded_count,
+            failed_count=row.failed_count,
+            skipped_count=skipped.get(row.id, 0),
+            error=row.error,
+            created_at=row.created_at,
+            started_at=row.started_at,
+            finished_at=row.finished_at,
+        )
+        for row in rows
+    ]
+    return Page.create(items, total, params)
 
 
 #: 取消报错里用的中文状态名；与 `ClassifyTaskStatus` 一一对应，漏一个就退回原值。
@@ -1379,6 +1489,7 @@ __all__ = [
     "cancel_task",
     "create_task",
     "get_task",
+    "list_tasks",
     "refresh_task_counts",
     "retry_suggestion",
     "suggestion_counts",

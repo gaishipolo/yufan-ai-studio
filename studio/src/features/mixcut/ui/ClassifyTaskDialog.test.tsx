@@ -139,6 +139,9 @@ const TASK: MixcutClassifyTaskOut = {
       categoryId: 'cat_back',
       appliedCategoryId: 'cat_back',
       appliedTagIds: ['tag_back'],
+      appliedBy: 'u_reviewer',
+      appliedByName: '审片员',
+      appliedAt: '2026-12-04T01:00:00Z',
     },
     { id: 'sug_5', assetId: 'ref_e', position: 4, status: 'skipped', error: '素材已经有类别' },
   ],
@@ -200,6 +203,8 @@ describe('AI 分类 · 审核建议', () => {
     expect(review.getAllByText('已出建议')).toHaveLength(2);
     expect(review.getByText('模型超时')).toHaveClass('text-danger');
     expect(screen.getByText('已写入：后段 · 街拍')).toBeInTheDocument();
+    // 追溯：应用人与应用时间可回看（时间只断言前缀，不绑相对时间的具体数值）
+    expect(screen.getByText(/应用人 审片员/)).toBeInTheDocument();
     // 跳过不是失败：用中性色，别让人误以为出错了
     expect(review.getByText('素材已经有类别')).toHaveClass('text-ink-mute');
     expect(review.getByText('素材已经有类别')).not.toHaveClass('text-danger');

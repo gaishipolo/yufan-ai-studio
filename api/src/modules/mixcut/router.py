@@ -63,6 +63,7 @@ from modules.mixcut.schema import (
     MixcutClassifyModelOut,
     MixcutClassifyTaskIn,
     MixcutClassifyTaskOut,
+    MixcutClassifyTaskSummaryOut,
     MixcutClassifyTestIn,
     MixcutClassifyTestOut,
     MixcutEstimateIn,
@@ -655,6 +656,27 @@ async def create_classification_task(
     return ApiResponse.ok(
         await classification_tasks.create_task(session, actor, payload.asset_ids)
     )
+
+
+@router.get(
+    "/classification/tasks",
+    summary="分类任务历史（按发起时间倒序分页，只回汇总）",
+)
+async def list_classification_tasks(
+    session: SessionDep,
+    actor: MixcutClassifyDep,
+    page: PageDep,
+) -> ApiResponse[Page[MixcutClassifyTaskSummaryOut]]:
+    """历史任务列表：重新打开一条旧任务之前的那一屏。
+
+    - 权限：`mixcut:asset:classify`——历史入口属于「发起/审核」这条工作流，
+      没有它的人看不到素材库页头的入口；打开详情仍走 `mixcut:asset:read`；
+    - 可见范围：**全部任务**（与详情/取消同一共享口径），不按发起人过滤；
+    - 排序：发起时间倒序（同一微秒用 id 兜底），分页参数 `page`/`pageSize`；
+    - 只回汇总（谁、何时、模型、提示词版本、总数/成功/失败/跳过、状态、起止时间），
+      不逐条回建议——要看逐条结果点进详情。
+    """
+    return ApiResponse.ok(await classification_tasks.list_tasks(session, page))
 
 
 @router.get(

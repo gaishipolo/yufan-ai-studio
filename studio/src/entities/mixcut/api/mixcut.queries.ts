@@ -30,6 +30,7 @@ import type {
 import {
   mixcutApi,
   type MixcutAssetListParams,
+  type MixcutClassifyTaskListParams,
   type MixcutOrderListParams,
   type MixcutProductListParams,
   type MixcutTaxonomyParams,
@@ -53,6 +54,8 @@ export const mixcutKeys = {
   poolPreview: (productId: string, segment: MixcutOrderSegment) =>
     [...mixcutKeys.all, 'pool-preview', productId, segment] as const,
   classifyTask: (taskId: string) => [...mixcutKeys.all, 'classify-task', taskId] as const,
+  classifyHistory: (params: MixcutClassifyTaskListParams = {}) =>
+    [...mixcutKeys.all, 'classify-history', params] as const,
 };
 
 export function useMixcutTaxonomy(params: MixcutTaxonomyParams = {}) {
@@ -520,6 +523,21 @@ export function classifyTaskNeedsPolling(task: MixcutClassifyTaskOut | undefined
 export function useCreateMixcutClassifyTask() {
   return useMutation({
     mutationFn: (body: MixcutClassifyTaskIn) => mixcutApi.createClassificationTask(body),
+  });
+}
+
+/**
+ * 分类任务历史：全部任务、按发起时间倒序分页。
+ *
+ * 不做缓存（`staleTime: 0` + 每次打开重取）：这一屏就是用来找「刚刚跑完的那条」，
+ * 拿着几分钟前的列表点进去会看到旧状态。列表只回汇总，重量在详情里。
+ */
+export function useMixcutClassifyHistory(params: MixcutClassifyTaskListParams = {}) {
+  return useQuery({
+    queryKey: mixcutKeys.classifyHistory(params),
+    queryFn: () => mixcutApi.classificationTasks(params),
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 }
 

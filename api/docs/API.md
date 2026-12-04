@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **221** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **222** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -327,7 +327,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 56 | 见下方 `4.8` |
+| 混剪 | 57 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1657,7 +1657,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（56 个）
+### 4.8 混剪（57 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1677,6 +1677,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `GET` | `/api/v1/mixcut/classification/settings` | 读取素材分类生产配置（未保存过返回代码默认值） | 🔒 |
 | `PUT` | `/api/v1/mixcut/classification/settings` | 保存素材分类生产配置（只有显式保存才写） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/tasks` | 从未分类素材发起 AI 分类任务（排队，逐条产出建议） | 🔒 |
+| `GET` | `/api/v1/mixcut/classification/tasks` | 分类任务历史（按发起时间倒序分页，只回汇总） | 🔒 |
 | `GET` | `/api/v1/mixcut/classification/tasks/{task_id}` | 分类任务状态、汇总与逐条建议 | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/tasks/{task_id}/apply` | 应用人工编辑后的分类建议（冲突条目跳过，不覆盖人工结果） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/tasks/{task_id}/cancel` | 取消分类任务（未开始的素材不再发送） | 🔒 |
@@ -2082,6 +2083,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | `id` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `createdBy` | `string` | 是 |  |
+| `createdByName` | `string` | 否 |  |
 | `model` | `string` | 是 |  |
 | `promptVersion` | `string` | 是 |  |
 | `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
@@ -2094,6 +2096,33 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | `startedAt` | `string \| null` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 | `suggestions` | `MixcutClassifySuggestionOut[]` | 否 |  |
+
+#### `GET /api/v1/mixcut/classification/tasks`
+
+**分类任务历史（按发起时间倒序分页，只回汇总）**
+
+历史任务列表：重新打开一条旧任务之前的那一屏。
+
+- 权限：`mixcut:asset:classify`——历史入口属于「发起/审核」这条工作流，
+  没有它的人看不到素材库页头的入口；打开详情仍走 `mixcut:asset:read`；
+- 可见范围：**全部任务**（与详情/取消同一共享口径），不按发起人过滤；
+- 排序：发起时间倒序（同一微秒用 id 兜底），分页参数 `page`/`pageSize`；
+- 只回汇总（谁、何时、模型、提示词版本、总数/成功/失败/跳过、状态、起止时间），
+  不逐条回建议——要看逐条结果点进详情。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<MixcutClassifyTaskSummaryOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutClassifyTaskSummaryOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
 
 #### `GET /api/v1/mixcut/classification/tasks/{task_id}`
 
@@ -2116,6 +2145,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | `id` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `createdBy` | `string` | 是 |  |
+| `createdByName` | `string` | 否 |  |
 | `model` | `string` | 是 |  |
 | `promptVersion` | `string` | 是 |  |
 | `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
@@ -2186,6 +2216,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | `id` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `createdBy` | `string` | 是 |  |
+| `createdByName` | `string` | 否 |  |
 | `model` | `string` | 是 |  |
 | `promptVersion` | `string` | 是 |  |
 | `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
@@ -2222,6 +2253,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | `id` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `createdBy` | `string` | 是 |  |
+| `createdByName` | `string` | 否 |  |
 | `model` | `string` | 是 |  |
 | `promptVersion` | `string` | 是 |  |
 | `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
@@ -7220,6 +7252,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `elapsedMs` | `number` | 否 |  |
 | `assetVersion` | `number` | 否 |  |
 | `appliedBy` | `string` | 否 |  |
+| `appliedByName` | `string` | 否 |  |
 | `appliedAt` | `string \| null` | 否 |  |
 | `appliedCategoryId` | `string \| null` | 否 |  |
 | `appliedTagIds` | `string[]` | 否 |  |
@@ -7249,6 +7282,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `id` | `string` | 是 |  |
 | `status` | `string` | 是 |  |
 | `createdBy` | `string` | 是 |  |
+| `createdByName` | `string` | 否 |  |
 | `model` | `string` | 是 |  |
 | `promptVersion` | `string` | 是 |  |
 | `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
@@ -7274,6 +7308,30 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `timeoutSec` | `number` | 是 | 单条请求超时（秒） |
 | `budgetSec` | `number` | 是 | 单条素材调用的总预算（秒）；整批串行按条累计 |
 | `extraParams` | `Record<string, unknown>` | 否 | 发起时使用的额外供应商参数 |
+
+### `MixcutClassifyTaskSummaryOut`
+
+任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。
+
+刻意不带逐条建议：历史列表一页 20 条、每条最多 10 条建议，全带上就是一次
+200 行的读取，而这个页面只用来挑一条任务重新打开。要看建议就点进去读详情。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `createdBy` | `string` | 是 |  |
+| `createdByName` | `string` | 否 |  |
+| `model` | `string` | 是 |  |
+| `promptVersion` | `string` | 是 |  |
+| `totalCount` | `number` | 否 |  |
+| `succeededCount` | `number` | 否 |  |
+| `failedCount` | `number` | 否 |  |
+| `skippedCount` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
 
 ### `MixcutClassifyTestIn`
 

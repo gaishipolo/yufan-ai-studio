@@ -1338,6 +1338,7 @@ export interface MixcutClassifySuggestionOut {
   elapsedMs?: number;
   assetVersion?: number;
   appliedBy?: string;
+  appliedByName?: string;
   appliedAt?: string | null;
   appliedCategoryId?: string | null;
   appliedTagIds?: string[];
@@ -1362,6 +1363,7 @@ export interface MixcutClassifyTaskOut {
   id: string;
   status: string;
   createdBy: string;
+  createdByName?: string;
   model: string;
   promptVersion: string;
   settings: MixcutClassifyTaskSettingsOut;
@@ -1390,6 +1392,27 @@ export interface MixcutClassifyTaskSettingsOut {
   budgetSec: number;
   /** 发起时使用的额外供应商参数 */
   extraParams?: Record<string, unknown>;
+}
+
+/** 任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。
+
+刻意不带逐条建议：历史列表一页 20 条、每条最多 10 条建议，全带上就是一次
+200 行的读取，而这个页面只用来挑一条任务重新打开。要看建议就点进去读详情。 */
+export interface MixcutClassifyTaskSummaryOut {
+  id: string;
+  status: string;
+  createdBy: string;
+  createdByName?: string;
+  model: string;
+  promptVersion: string;
+  totalCount?: number;
+  succeededCount?: number;
+  failedCount?: number;
+  skippedCount?: number;
+  error?: string;
+  createdAt: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
 }
 
 /** LLM 配置页「素材分类测试」的一次运行参数。
@@ -3487,6 +3510,8 @@ export interface EndpointData {
   "GET /api/v1/mixcut/classification/settings": MixcutClassificationSettingsOut;
   /** 保存素材分类生产配置（只有显式保存才写） */
   "PUT /api/v1/mixcut/classification/settings": MixcutClassificationSettingsOut;
+  /** 分类任务历史（按发起时间倒序分页，只回汇总） */
+  "GET /api/v1/mixcut/classification/tasks": Page<MixcutClassifyTaskSummaryOut>;
   /** 从未分类素材发起 AI 分类任务（排队，逐条产出建议） */
   "POST /api/v1/mixcut/classification/tasks": MixcutClassifyTaskOut;
   /** 分类任务状态、汇总与逐条建议 */

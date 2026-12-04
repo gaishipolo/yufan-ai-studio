@@ -5,18 +5,20 @@ import type {
   MixcutClassifyApplyResultOut,
   MixcutClassifySuggestionOut,
   MixcutClassifyTaskOut,
+  MixcutClassifyTaskSummaryOut,
   MixcutTagOut,
+  Page,
 } from '@/shared/api/schema';
 import { HttpError, type MockContext, type MockRoute } from '@/mocks/kernel';
 
 /* ---------------- 混剪 · AI 分类审核 ----------------
  *
- * 只覆盖「审核建议 → 应用」这一条演示链路：一条已完成的演示任务、演示素材与
- * 类别/标签词表。素材列表/产品墙不在本 mock 的范围内（混剪其余接口仍走真实后端）。
+ * 只覆盖「任务历史 → 审核建议 → 应用」这一条演示链路：一条已完成的演示任务、
+ * 演示素材与类别/标签词表。素材列表/产品墙不在本 mock 的范围内（混剪其余接口
+ * 仍走真实后端）。
  *
- * 演示任务 id 固定为 `demo`：在浏览器控制台执行
- *   localStorage.setItem('mixcut.classify.recent-task', 'demo')
- * 后刷新素材库，点页头「最近分类任务」即可进入审核视图。
+ * 演示任务 id 固定为 `demo`：刷新素材库后点页头「分类任务历史」，列表里点演示
+ * 任务即可进入审核视图（列表与详情读的是同一份可变状态）。
  */
 
 const CATEGORIES: MixcutCategoryOut[] = [
@@ -117,6 +119,28 @@ function currentTask(): MixcutClassifyTaskOut {
   return task(status, suggestions.map((item) => ({ ...item })));
 }
 
+/** 历史列表的一行：与详情读同一份可变状态，取消/应用后重新打开能看到新汇总。 */
+function historyPage(): Page<MixcutClassifyTaskSummaryOut> {
+  const current = currentTask();
+  const summary: MixcutClassifyTaskSummaryOut = {
+    id: current.id,
+    status: current.status,
+    createdBy: current.createdBy,
+    createdByName: '演示账号',
+    model: current.model,
+    promptVersion: current.promptVersion,
+    totalCount: current.totalCount,
+    succeededCount: current.succeededCount,
+    failedCount: current.failedCount,
+    skippedCount: current.skippedCount,
+    error: current.error ?? '',
+    createdAt: current.createdAt,
+    startedAt: current.startedAt ?? null,
+    finishedAt: current.finishedAt ?? null,
+  };
+  return { items: [summary], total: 1, page: 1, pageSize: 20 };
+}
+
 function tagBelongsTo(tagId: string, categoryId: string): boolean {
   return TAGS.some((tag) => tag.id === tagId && tag.categoryId === categoryId);
 }
@@ -136,6 +160,12 @@ export const routes: MockRoute[] = [
       if (!asset) throw new HttpError(404, '素材不存在');
       return asset;
     },
+  },
+  {
+    method: 'GET',
+    // 历史列表与详情都读同一份可变状态；`/tasks/{id}` 需要多一段，不会撞车。
+    pattern: /^\/mixcut\/classification\/tasks$/,
+    handler: () => historyPage(),
   },
   {
     method: 'GET',

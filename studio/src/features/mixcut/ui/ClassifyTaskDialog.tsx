@@ -50,7 +50,7 @@ import { TagChipPicker } from './TagChipPicker';
  *
  * 两条边界：
  * - 分类任务只产出**建议**，不写素材；应用必须在终态任务的审核视图里显式确认；
- * - 弹窗是观察者：关闭后任务继续，可从页头「最近分类任务」重新打开。
+ * - 弹窗是观察者：关闭后任务继续，可从页头「分类任务历史」重新打开。
  *
  * 模型与调用次数必须在确认前摊开：一次任务最多 10 次付费视频调用。
  */
@@ -699,6 +699,14 @@ function ReviewRow({
             {appliedTags.length > 0 ? ` · ${appliedTags.join('、')}` : ''}
           </p>
         )}
+        {suggestion.status === 'applied' &&
+          (suggestion.appliedBy || suggestion.appliedAt) && (
+            // 追溯：这条素材是谁在什么时候应用进去的（显示名按当前昵称现取）。
+            <p className="text-meta text-ink-mute">
+              应用人 {suggestion.appliedByName || suggestion.appliedBy || '—'}
+              {suggestion.appliedAt ? ` · ${formatRelative(suggestion.appliedAt)}` : ''}
+            </p>
+          )}
         {suggestion.status === 'failed' && suggestion.error && (
           <p className="text-meta text-danger">{suggestion.error}</p>
         )}

@@ -11,6 +11,7 @@ import {
   Archive,
   Folder,
   FolderOpen,
+  History,
   Layers,
   Library,
   Package,
@@ -44,6 +45,7 @@ import {
 import { AddToMixcutModal } from '@/features/mixcut/ui/AddToMixcutModal';
 import { AssetDetailModal } from '@/features/mixcut/ui/AssetDetailModal';
 import { AssetPreviewModal } from '@/features/mixcut/ui/AssetPreviewModal';
+import { ClassifyHistoryDialog } from '@/features/mixcut/ui/ClassifyHistoryDialog';
 import { ClassifyTaskDialog } from '@/features/mixcut/ui/ClassifyTaskDialog';
 import {
   AssetQuickEditModal,
@@ -104,16 +106,6 @@ const UNFILED = 'unfiled';
 const UNCLASSIFIED = '__unclassified';
 /** 批量下拉里的「未归属 / 未归档」哨兵：空字符串留给「还没选」。 */
 const CLEAR = '__clear';
-/** 最近一次 AI 分类任务 id：关闭弹窗/刷新页面后还能重新打开（Task 5 换成任务历史）。 */
-const RECENT_CLASSIFY_KEY = 'mixcut.classify.recent-task';
-
-function readRecentClassifyTask(): string | null {
-  try {
-    return localStorage.getItem(RECENT_CLASSIFY_KEY);
-  } catch {
-    return null;
-  }
-}
 
 type BulkAction =
   | 'setCategory'
@@ -249,9 +241,8 @@ export default function MixcutAssetsPage() {
     assetIds: string[];
     taskId: string | null;
   } | null>(null);
-  const [recentClassifyTask, setRecentClassifyTask] = useState<string | null>(
-    readRecentClassifyTask,
-  );
+  // 任务历史：挑一条旧任务（含刚跑完的）重新打开进度/审核，不再依赖本地存的「最近一次」。
+  const [classifyHistoryOpen, setClassifyHistoryOpen] = useState(false);
   const [bulkCategory, setBulkCategory] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pending, setPending] = useState<LibraryAssetOut[]>([]);
@@ -416,30 +407,14 @@ export default function MixcutAssetsPage() {
     setClassifySession({ assetIds: [...selected], taskId: null });
   };
 
-  /** 重新打开最近一次任务（弹窗关闭后任务仍在后台跑）。 */
-  const openRecentClassify = () => {
-    if (!recentClassifyTask) return;
-    setClassifySession({ assetIds: [], taskId: recentClassifyTask });
+  /** 从历史里重新打开一条任务（弹窗关闭后任务仍在后台跑）。 */
+  const openClassifyTask = (taskId: string) => {
+    setClassifyHistoryOpen(false);
+    setClassifySession({ assetIds: [], taskId });
   };
 
-  const rememberClassifyTask = (taskId: string) => {
-    setRecentClassifyTask(taskId);
-    try {
-      localStorage.setItem(RECENT_CLASSIFY_KEY, taskId);
-    } catch {
-      /* 隐私模式下写不了本地存储：本次会话内仍能重新打开。 */
-    }
-  };
-
-  const forgetClassifyTask = () => {
-    setRecentClassifyTask(null);
-    setClassifySession(null);
-    try {
-      localStorage.removeItem(RECENT_CLASSIFY_KEY);
-    } catch {
-      /* 同上 */
-    }
-  };
+  /** 历史任务已失效（404/403）：关掉弹窗即可，历史列表下次打开会重新取。 */
+  const forgetClassifyTask = () => setClassifySession(null);
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -1106,13 +1081,13 @@ export default function MixcutAssetsPage() {
         }
         actions={
           <div className="flex gap-1.5">
-            {recentClassifyTask && (
+            {canClassify && (
               <Button
-                icon={<Sparkles size={14} />}
-                title="重新打开最近一次 AI 分类任务（关闭弹窗后任务仍在后台运行）"
-                onClick={openRecentClassify}
+                icon={<History size={14} />}
+                title="查看全部 AI 分类任务：运行中可继续看进度，结束后可回看并审核建议"
+                onClick={() => setClassifyHistoryOpen(true)}
               >
-                最近分类任务
+                分类任务历史
               </Button>
             )}
             {canManageTaxonomy && (
@@ -1864,6 +1839,13 @@ export default function MixcutAssetsPage() {
         }}
       />
 
+      {classifyHistoryOpen && (
+        <ClassifyHistoryDialog
+          onClose={() => setClassifyHistoryOpen(false)}
+          onOpenTask={openClassifyTask}
+        />
+      )}
+
       {classifySession && (
         <ClassifyTaskDialog
           assetIds={classifySession.assetIds}
@@ -1873,7 +1855,6 @@ export default function MixcutAssetsPage() {
           tags={tags}
           onClose={() => setClassifySession(null)}
           onCreated={(taskId) => {
-            rememberClassifyTask(taskId);
             setClassifySession((current) =>
               current ? { ...current, taskId } : current,
             );

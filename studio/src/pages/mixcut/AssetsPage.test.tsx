@@ -59,6 +59,13 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   }),
   useApplyMixcutClassifyTask: () => ({ mutate: vi.fn(), isPending: false }),
   useRetryMixcutClassifySuggestion: () => ({ mutate: vi.fn(), isPending: false }),
+  useMixcutClassifyHistory: () => ({
+    data: { items: [], total: 0, page: 1, pageSize: 10 },
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+  }),
 }));
 
 vi.mock('@/shared/access/use-access', () => ({ useCan: () => true }));

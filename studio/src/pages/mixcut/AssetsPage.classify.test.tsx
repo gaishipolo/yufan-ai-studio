@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   MixcutAssetOut,
   MixcutClassifyTaskOut,
+  MixcutClassifyTaskSummaryOut,
   MixcutProductOut,
 } from '@/shared/api/schema';
 import MixcutAssetsPage from './AssetsPage';
@@ -17,6 +18,7 @@ const {
   createTaskMock,
   cancelTaskMock,
   taskMock,
+  historyMock,
   canMock,
   toastMock,
   classificationModelMock,
@@ -29,6 +31,7 @@ const {
   createTaskMock: vi.fn(),
   cancelTaskMock: vi.fn(),
   taskMock: vi.fn(),
+  historyMock: vi.fn(),
   canMock: vi.fn(),
   toastMock: vi.fn(),
   classificationModelMock: vi.fn(),
@@ -70,6 +73,7 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useApplyMixcutClassifyTask: () => ({ mutate: vi.fn(), isPending: false }),
   useRetryMixcutClassifySuggestion: () => ({ mutate: vi.fn(), isPending: false }),
   useMixcutClassifyTask: taskMock,
+  useMixcutClassifyHistory: historyMock,
 }));
 
 vi.mock('@/entities/llm/api/llm-config.api', () => ({
@@ -159,6 +163,35 @@ function queryOf(items: MixcutAssetOut[]) {
   };
 }
 
+function summary(
+  patch: Partial<MixcutClassifyTaskSummaryOut> &
+    Pick<MixcutClassifyTaskSummaryOut, 'id' | 'status'>,
+): MixcutClassifyTaskSummaryOut {
+  return {
+    createdBy: 'user_1',
+    createdByName: '管理员',
+    model: 'video-model-x',
+    promptVersion: 'v1',
+    totalCount: 3,
+    succeededCount: 1,
+    failedCount: 0,
+    skippedCount: 0,
+    error: '',
+    createdAt: '2026-12-04T00:00:00Z',
+    ...patch,
+  };
+}
+
+function historyOf(items: MixcutClassifyTaskSummaryOut[]) {
+  return {
+    data: { items, total: items.length, page: 1, pageSize: 10 },
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+  };
+}
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -174,7 +207,6 @@ function renderPage() {
 
 describe('剪辑素材库 · AI 分类入口', () => {
   beforeEach(() => {
-    localStorage.removeItem('mixcut.classify.recent-task');
     listMock.mockReset();
     productsMock.mockReset().mockReturnValue({ data: [PRODUCT], isLoading: false });
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false });
@@ -186,6 +218,7 @@ describe('剪辑素材库 · AI 分类入口', () => {
       error: null,
       isPending: false,
     });
+    historyMock.mockReset().mockReturnValue(historyOf([]));
     canMock.mockReset().mockReturnValue(true);
     toastMock.mockReset();
     classificationModelMock.mockReset().mockResolvedValue({ model: 'video-model-x' });
@@ -274,7 +307,26 @@ describe('剪辑素材库 · AI 分类入口', () => {
     expect(classificationSettingsMock).not.toHaveBeenCalled();
   });
 
-  it('重新打开已取消的任务时显示跳过条数与在途说明，且不再提供取消', async () => {
+  it('没有分类权限时不显示任务历史入口', async () => {
+    canMock.mockImplementation((permission: string) => permission !== 'mixcut:asset:classify');
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A]));
+    const user = userEvent.setup();
+    renderPage();
+
+    // 历史入口属于发起/审核工作流：没有 classify 连按钮都不出现。
+    expect(
+      screen.queryByRole('button', { name: /分类任务历史/ }),
+    ).not.toBeInTheDocument();
+
+    // 批量入口仍可见但禁用，并点名需要的权限（可见即可知找谁开）。
+    await user.click(screen.getByRole('checkbox', { name: '选择 待整理A.mp4' }));
+    expect(screen.getByRole('button', { name: /AI 分类/ })).toBeDisabled();
+    expect(
+      screen.getByText('需要「发起、取消 AI 分类任务并应用分类建议」权限'),
+    ).toBeInTheDocument();
+  });
+
+  it('从任务历史重新打开已取消的任务：显示跳过条数与在途说明，且不再提供取消', async () => {
     const cancelled: MixcutClassifyTaskOut = {
       ...TASK,
       status: 'cancelled',
@@ -285,12 +337,17 @@ describe('剪辑素材库 · AI 分类入口', () => {
       ],
     };
     taskMock.mockReturnValue({ data: cancelled, isError: false, error: null, isPending: false });
-    localStorage.setItem('mixcut.classify.recent-task', 'task_1');
+    historyMock.mockReturnValue(
+      historyOf([summary({ id: 'task_1', status: 'cancelled', skippedCount: 1 })]),
+    );
     listMock.mockReturnValue(queryOf([UNCLASSIFIED_A, UNCLASSIFIED_B]));
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: /最近分类任务/ }));
+    await user.click(screen.getByRole('button', { name: /分类任务历史/ }));
+    const history = screen.getByRole('dialog');
+    expect(within(history).getByText(/共 3 条 · 成功 1/)).toBeInTheDocument();
+    await user.click(within(history).getByRole('button', { name: /查看结果/ }));
 
     expect((await screen.findAllByText('任务已取消')).length).toBeGreaterThan(0);
     expect(screen.getByText(/未开始的 1 条不会再发送/)).toBeInTheDocument();
@@ -301,8 +358,11 @@ describe('剪辑素材库 · AI 分类入口', () => {
     expect(screen.queryByRole('button', { name: '取消任务' })).not.toBeInTheDocument();
   });
 
-  it('关闭弹窗后可从「最近分类任务」重新打开，并可取消未开始的素材', async () => {
+  it('关闭弹窗后可从任务历史重新打开，并可取消未开始的素材', async () => {
     taskMock.mockReturnValue({ data: TASK, isError: false, error: null, isPending: false });
+    historyMock.mockReturnValue(
+      historyOf([summary({ id: 'task_1', status: 'running', succeededCount: 1 })]),
+    );
     createTaskMock.mockImplementation(
       (_body, options: { onSuccess: (task: MixcutClassifyTaskOut) => void }) => {
         options.onSuccess(TASK);
@@ -325,9 +385,12 @@ describe('剪辑素材库 · AI 分类入口', () => {
     expect(screen.getByText('正在处理第 2 条')).toBeInTheDocument();
     expect(screen.getByText('前段')).toBeInTheDocument();
 
-    // 关闭弹窗只停止观察，任务本身继续（本次会话里可从页头重新打开）
+    // 关闭弹窗只停止观察，任务本身继续；运行中的任务可以从历史里继续看进度
     await user.click(screen.getAllByRole('button', { name: '关闭' }).at(-1) as HTMLElement);
-    await user.click(screen.getByRole('button', { name: /最近分类任务/ }));
+    await user.click(screen.getByRole('button', { name: /分类任务历史/ }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /查看进度/ }),
+    );
 
     expect(screen.getByText('已完成 1 / 3')).toBeInTheDocument();
 
