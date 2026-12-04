@@ -651,16 +651,23 @@ class LibTVProvider:
         """
         if not external_ref:
             return None
+        # `external_ref` 有两种形状：`submit()` 返回的 `run_id:task_id`（runner 落的
+        # `record.external_id` 就是它）与裸上游任务号。消费明细按 `originalBizNo`
+        # 记账，那是**裸**上游号，所以比较前先剥掉框架侧前缀 —— 不剥就永远不命中。
+        # `rpartition` 在没有冒号时 tail 就是整串，裸号原样使用。
+        # 返回值也用剥好的号：`BillingSample.external_ref` 是供应商的原始任务引用，
+        # 与 `poll()` 落的样本同键，store 才能把「同键异值」合成修正。
+        ref = external_ref.rpartition(":")[2] or external_ref
         for page in range(1, 6):
             result = await libtv_account.consumption(page=page, page_size=20)
             for item in result.items:
-                if item.task_id == external_ref:
+                if item.task_id == ref:
                     return BillingSample(
                         kind="credits",
                         value=Decimal(item.amount),
                         unit="credit",
                         stage="settled",
-                        external_ref=external_ref,
+                        external_ref=ref,
                     )
             if page * 20 >= result.total:
                 break
