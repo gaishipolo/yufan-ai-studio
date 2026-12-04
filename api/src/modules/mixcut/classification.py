@@ -54,8 +54,11 @@ from infra.llm import (
     LlmVideoPart,
 )
 from infra.llm import complete as llm_complete
-from infra.llm.providers.source import CAPABILITY_VIDEO, resolve_model_profile
-from infra.runtime_settings.resolve import get_resolver
+from modules.mixcut.classification_config import (
+    DEFAULT_SYSTEM_PROMPT,
+    check_extra_params,
+    require_video_model,
+)
 from modules.mixcut.errors import (
     MixcutAssetNotFound,
     MixcutAssetUnreadable,
@@ -78,12 +81,6 @@ from modules.mixcut.schema import (
 MAX_VIDEO_BYTES = 50 * 1024 * 1024
 MAX_VIDEO_DURATION_SEC = 30.0
 
-#: 页面留空 system prompt 时的默认角色说明；任务说明与 JSON schema 始终追加在用户消息里。
-DEFAULT_SYSTEM_PROMPT = (
-    "你是混剪素材分类助手。只根据视频画面与内容做判断，"
-    "只从给定的现有类别和标签里选择，不发明新词；只输出 JSON。"
-)
-
 #: 本适配层认的视频格式在 `openai_compatible.SUPPORTED_VIDEO_MEDIA_TYPES`；
 #: 这里只负责把素材元数据翻译成 media_type，非白名单值会被适配层明确 400。
 _VIDEO_MIME_BY_SUFFIX = {
@@ -94,11 +91,6 @@ _VIDEO_MIME_BY_SUFFIX = {
     ".mkv": "video/x-matroska",
 }
 _GENERIC_MIME_TYPES = frozenset({"", "application/octet-stream", "binary/octet-stream"})
-
-#: 这些参数由服务端结构字段或专用输入决定，额外参数里再传一遍只会制造歧义。
-_RESERVED_EXTRA_PARAMS = frozenset(
-    {"model", "messages", "stream", "temperature", "max_tokens"}
-)
 
 
 class ClassificationParseError(ValueError):
@@ -128,32 +120,19 @@ def _require_video_model(model_id: str) -> str:
 
     网关 `/models` 不给能力字段，能力只能人工标注；没标视频就发视频，等于把
     失败留给上游（还照样计费）。这里在读取 50MB 原片之前就明确拒绝。
-
-    模型 id → 供应商配置 / 规格 / 能力走 `infra.llm` 的 `resolve_model_profile`：
-    与运行时加载供应商是**同一处口径**，预检不再自己重做一遍 model/provider 校验
-    （以前两边对「没带前缀的旧模型 id」会给出相反的结论）。
     """
     try:
-        profile = resolve_model_profile(model_id, get_resolver().values())
+        return require_video_model(model_id, purpose="素材分类测试")
     except ValueError as exc:
         # 文案来自 `infra.llm`，已按用户视角写清是前缀、网关、密钥还是模型表的问题。
         raise _reject(str(exc)) from exc
-    if CAPABILITY_VIDEO not in profile.spec.capabilities:
-        raise _reject(
-            f"模型 {profile.model_id} 未标记「视频」能力，不能用于素材分类测试；"
-            "请先在 LLM 配置页为它勾选视频能力"
-        )
-    return profile.model_id
 
 
 def _check_extra_params(extra_params: dict[str, Any]) -> None:
-    reserved = sorted(_RESERVED_EXTRA_PARAMS.intersection(extra_params))
-    if reserved:
-        raise _reject(
-            "额外参数不能包含："
-            + "、".join(reserved)
-            + "（model/messages/stream 由服务端决定；temperature/max_tokens 用专用字段）"
-        )
+    try:
+        check_extra_params(extra_params)
+    except ValueError as exc:
+        raise _reject(str(exc)) from exc
 
 
 def _require_video_asset(ref: LibraryAssetRef) -> None:

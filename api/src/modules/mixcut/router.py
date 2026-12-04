@@ -12,10 +12,18 @@ from core.config import settings
 from core.response import ApiResponse, Page
 from infra import get_storage
 from modules.mixcut.classification import run_classification_test
+from modules.mixcut.classification_config import settings_payload
+from modules.mixcut.classification_settings import (
+    ClassificationSettingsState,
+    read_classification_settings,
+    save_classification_settings,
+)
 from modules.mixcut.dependencies import (
     MixcutAssetManageDep,
     MixcutAssetReadDep,
     MixcutAssetServiceDep,
+    MixcutClassifySettingsReadDep,
+    MixcutClassifySettingsWriteDep,
     MixcutClassifyTestDep,
     MixcutFrameworkReadDep,
     MixcutFrameworkWriteAnyDep,
@@ -46,6 +54,8 @@ from modules.mixcut.schema import (
     MixcutBulkIn,
     MixcutBulkOut,
     MixcutCategoryOut,
+    MixcutClassificationSettingsIn,
+    MixcutClassificationSettingsOut,
     MixcutClassifyTestIn,
     MixcutClassifyTestOut,
     MixcutEstimateIn,
@@ -526,6 +536,69 @@ async def classification_test(
     - 解析失败返回 HTTP 200 + `ok=false` + 原始响应与原因（调用已计费，不是传输错误）。
     """
     return ApiResponse.ok(await run_classification_test(session, actor, payload))
+
+
+def _classification_settings_out(
+    state: ClassificationSettingsState,
+) -> MixcutClassificationSettingsOut:
+    return MixcutClassificationSettingsOut(
+        **settings_payload(state.settings), customized=state.customized
+    )
+
+
+@router.get(
+    "/classification/settings",
+    summary="读取素材分类生产配置（未保存过返回代码默认值）",
+)
+async def get_classification_settings(
+    session: SessionDep,
+    actor: MixcutClassifySettingsReadDep,
+) -> ApiResponse[MixcutClassificationSettingsOut]:
+    """LLM 配置页「素材分类测试」读取生产配置。
+
+    - 权限：`llm_config:read`（测试页受 LLM 配置管理权限控制）；
+    - `customized=false` 表示库里没有保存过，各字段是代码默认值；
+    - `model` 为空串说明还没有选择视频模型，需要显式保存后才能用于生产任务。
+    """
+    state = await read_classification_settings(session)
+    return ApiResponse.ok(_classification_settings_out(state))
+
+
+@router.put(
+    "/classification/settings",
+    summary="保存素材分类生产配置（只有显式保存才写）",
+)
+async def put_classification_settings(
+    payload: MixcutClassificationSettingsIn,
+    session: SessionDep,
+    actor: MixcutClassifySettingsWriteDep,
+    _: None = Depends(
+        rate_limit(
+            "mixcut.classify.settings",
+            limit=settings.rate_limit_default_per_min,
+        )
+    ),
+) -> ApiResponse[MixcutClassificationSettingsOut]:
+    """LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token 与预算。
+
+    - 权限：`llm_config:write`；
+    - 校验：模型必须已标记「视频」能力、prompt 不能为空或只有空白、
+      总预算不小于单次超时、额外参数必须是 JSON 对象且不能覆盖结构字段；
+    - 写入 `app_meta.mixcut.classification.settings`，带版本 CAS；并发保存 409；
+    - 测试页的临时运行不经过这里，只有显式保存才会写。
+    """
+    state = await save_classification_settings(
+        session,
+        model=payload.model,
+        system_prompt=payload.system_prompt,
+        temperature=payload.temperature,
+        max_tokens=payload.max_tokens,
+        timeout_sec=payload.timeout_sec,
+        budget_sec=payload.budget_sec,
+        extra_params=payload.extra_params,
+        actor=actor.id,
+    )
+    return ApiResponse.ok(_classification_settings_out(state))
 
 
 @router.get("/assets", summary="剪辑素材列表")

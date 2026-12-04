@@ -29,7 +29,7 @@ from library_support import (
 
 from core import audit
 from infra.llm import LlmResponse, LlmUsage
-from modules.mixcut import classification
+from modules.mixcut import classification, classification_config
 from modules.mixcut.schema import MixcutClassifyTestIn
 
 API = "/api/v1"
@@ -83,7 +83,7 @@ def _install_provider(
         f"LLM_{PROVIDER.upper()}_MODELS": json.dumps(table),
     }
     monkeypatch.setattr(
-        classification,
+        classification_config,
         "get_resolver",
         lambda: SimpleNamespace(values=lambda: values),
     )
@@ -518,6 +518,31 @@ def test_test_run_does_not_write_asset_or_tags(client: TestClient, monkeypatch) 
     after = client.get(f"{API}/mixcut/assets/{reference_id}", headers=headers)
     assert after.status_code == 200, after.text
     assert after.json()["data"] == before.json()["data"]
+
+
+def test_test_run_does_not_write_production_classification_settings(
+    client: TestClient, monkeypatch
+) -> None:
+    """测试页的临时参数不落生产配置：只有显式保存接口才写。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _install_completion(monkeypatch, text=_answer("", []))
+    reference_id, _ = _video_reference(client, headers, owner_id)
+
+    before = client.get(f"{API}/mixcut/classification/settings", headers=headers)
+    assert before.status_code == 200, before.text
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id, systemPrompt="临时提示词", temperature=0.9),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+    after = client.get(f"{API}/mixcut/classification/settings", headers=headers)
+    assert after.status_code == 200, after.text
+    assert after.json()["data"] == before.json()["data"]
+    assert after.json()["data"]["customized"] is False
 
 
 def test_permission_is_llm_config_write_not_classify(

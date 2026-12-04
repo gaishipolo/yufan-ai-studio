@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **213** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **215** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -323,7 +323,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 48 | 见下方 `4.8` |
+| 混剪 | 50 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1653,7 +1653,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（48 个）
+### 4.8 混剪（50 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1669,6 +1669,8 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/categories` | 新增类别 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/categories/{category_id}` | 改类别 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/categories/{category_id}` | 删除类别 | 🔒 |
+| `GET` | `/api/v1/mixcut/classification/settings` | 读取素材分类生产配置（未保存过返回代码默认值） | 🔒 |
+| `PUT` | `/api/v1/mixcut/classification/settings` | 保存素材分类生产配置（只有显式保存才写） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/test` | 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/retry` | 重试失败的片子 | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/review` | 审核一条成片 | 🔒 |
@@ -1967,6 +1969,66 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
+
+#### `GET /api/v1/mixcut/classification/settings`
+
+**读取素材分类生产配置（未保存过返回代码默认值）**
+
+LLM 配置页「素材分类测试」读取生产配置。
+
+- 权限：`llm_config:read`（测试页受 LLM 配置管理权限控制）；
+- `customized=false` 表示库里没有保存过，各字段是代码默认值；
+- `model` 为空串说明还没有选择视频模型，需要显式保存后才能用于生产任务。
+
+**响应** `ApiResponse<MixcutClassificationSettingsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 否 | 平台模型 id；空串表示还没保存 |
+| `systemPrompt` | `string` | 是 | 生产分类的 system prompt |
+| `temperature` | `number` | 是 | 采样温度 0–2 |
+| `maxTokens` | `number` | 是 | 最大输出 token |
+| `timeoutSec` | `number` | 是 | 单次请求超时（秒） |
+| `budgetSec` | `number` | 是 | 整次任务总预算（秒） |
+| `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象） |
+| `customized` | `boolean` | 否 | 是否保存过覆盖配置；false 表示代码默认值 |
+
+#### `PUT /api/v1/mixcut/classification/settings`
+
+**保存素材分类生产配置（只有显式保存才写）**
+
+LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token 与预算。
+
+- 权限：`llm_config:write`；
+- 校验：模型必须已标记「视频」能力、prompt 不能为空或只有空白、
+  总预算不小于单次超时、额外参数必须是 JSON 对象且不能覆盖结构字段；
+- 写入 `app_meta.mixcut.classification.settings`，带版本 CAS；并发保存 409；
+- 测试页的临时运行不经过这里，只有显式保存才会写。
+
+**请求体** `MixcutClassificationSettingsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
+| `systemPrompt` | `string` | 是 | 生产分类的 system prompt；不能为空或只有空白 |
+| `temperature` | `number` | 否 | 采样温度 0–2 |
+| `maxTokens` | `number` | 否 | 最大输出 token |
+| `timeoutSec` | `number` | 否 | 单次请求超时（秒） |
+| `budgetSec` | `number` | 否 | 整次任务总预算（秒），不能小于单次超时 |
+| `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象）；不能包含 model/messages/stream/temperature/max_tokens |
+
+**响应** `ApiResponse<MixcutClassificationSettingsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 否 | 平台模型 id；空串表示还没保存 |
+| `systemPrompt` | `string` | 是 | 生产分类的 system prompt |
+| `temperature` | `number` | 是 | 采样温度 0–2 |
+| `maxTokens` | `number` | 是 | 最大输出 token |
+| `timeoutSec` | `number` | 是 | 单次请求超时（秒） |
+| `budgetSec` | `number` | 是 | 整次任务总预算（秒） |
+| `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象） |
+| `customized` | `boolean` | 否 | 是否保存过覆盖配置；false 表示代码默认值 |
 
 #### `POST /api/v1/mixcut/classification/test`
 
@@ -6816,6 +6878,38 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `sortOrder` | `number` | 是 |  |
 | `assetCount` | `number` | 是 |  |
 | `frameworkCount` | `number` | 否 |  |
+
+### `MixcutClassificationSettingsIn`
+
+保存素材分类生产配置；测试页只有显式保存才提交这一份。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
+| `systemPrompt` | `string` | 是 | 生产分类的 system prompt；不能为空或只有空白 |
+| `temperature` | `number` | 否 | 采样温度 0–2 |
+| `maxTokens` | `number` | 否 | 最大输出 token |
+| `timeoutSec` | `number` | 否 | 单次请求超时（秒） |
+| `budgetSec` | `number` | 否 | 整次任务总预算（秒），不能小于单次超时 |
+| `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象）；不能包含 model/messages/stream/temperature/max_tokens |
+
+### `MixcutClassificationSettingsOut`
+
+素材分类的生产配置：模型、提示词、参数与预算。
+
+`customized=false` 表示库里没有保存过，返回的是代码默认值；`model` 为空串
+说明还没有选择视频模型，生产任务发起前必须显式保存。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 否 | 平台模型 id；空串表示还没保存 |
+| `systemPrompt` | `string` | 是 | 生产分类的 system prompt |
+| `temperature` | `number` | 是 | 采样温度 0–2 |
+| `maxTokens` | `number` | 是 | 最大输出 token |
+| `timeoutSec` | `number` | 是 | 单次请求超时（秒） |
+| `budgetSec` | `number` | 是 | 整次任务总预算（秒） |
+| `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象） |
+| `customized` | `boolean` | 否 | 是否保存过覆盖配置；false 表示代码默认值 |
 
 ### `MixcutClassifyParsedOut`
 

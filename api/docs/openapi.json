@@ -1685,6 +1685,78 @@
         ]
       }
     },
+    "/api/v1/mixcut/classification/settings": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "读取素材分类生产配置（未保存过返回代码默认值）",
+        "description": "LLM 配置页「素材分类测试」读取生产配置。\n\n- 权限：`llm_config:read`（测试页受 LLM 配置管理权限控制）；\n- `customized=false` 表示库里没有保存过，各字段是代码默认值；\n- `model` 为空串说明还没有选择视频模型，需要显式保存后才能用于生产任务。",
+        "operationId": "get_classification_settings_api_v1_mixcut_classification_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutClassificationSettingsOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "保存素材分类生产配置（只有显式保存才写）",
+        "description": "LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token 与预算。\n\n- 权限：`llm_config:write`；\n- 校验：模型必须已标记「视频」能力、prompt 不能为空或只有空白、\n  总预算不小于单次超时、额外参数必须是 JSON 对象且不能覆盖结构字段；\n- 写入 `app_meta.mixcut.classification.settings`，带版本 CAS；并发保存 409；\n- 测试页的临时运行不经过这里，只有显式保存才会写。",
+        "operationId": "put_classification_settings_api_v1_mixcut_classification_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutClassificationSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutClassificationSettingsOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/mixcut/assets": {
       "get": {
         "tags": [
@@ -12498,6 +12570,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutCategoryOut]"
       },
+      "ApiResponse_MixcutClassificationSettingsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutClassificationSettingsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutClassificationSettingsOut]"
+      },
       "ApiResponse_MixcutClassifyTestOut_": {
         "properties": {
           "code": {
@@ -19025,6 +19124,125 @@
         ],
         "title": "MixcutCategoryOut"
       },
+      "MixcutClassificationSettingsIn": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Model",
+            "description": "平台模型 id；必须已在 LLM 配置里标记 video 能力"
+          },
+          "systemPrompt": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Systemprompt",
+            "description": "生产分类的 system prompt；不能为空或只有空白"
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "description": "采样温度 0–2",
+            "default": 0.2
+          },
+          "maxTokens": {
+            "type": "integer",
+            "maximum": 128000.0,
+            "minimum": 1.0,
+            "title": "Maxtokens",
+            "description": "最大输出 token",
+            "default": 1024
+          },
+          "timeoutSec": {
+            "type": "number",
+            "maximum": 600.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Timeoutsec",
+            "description": "单次请求超时（秒）",
+            "default": 120.0
+          },
+          "budgetSec": {
+            "type": "number",
+            "maximum": 600.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Budgetsec",
+            "description": "整次任务总预算（秒），不能小于单次超时",
+            "default": 180.0
+          },
+          "extraParams": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Extraparams",
+            "description": "额外供应商参数（必须是 JSON 对象）；不能包含 model/messages/stream/temperature/max_tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "systemPrompt"
+        ],
+        "title": "MixcutClassificationSettingsIn",
+        "description": "保存素材分类生产配置；测试页只有显式保存才提交这一份。"
+      },
+      "MixcutClassificationSettingsOut": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "平台模型 id；空串表示还没保存",
+            "default": ""
+          },
+          "systemPrompt": {
+            "type": "string",
+            "title": "Systemprompt",
+            "description": "生产分类的 system prompt"
+          },
+          "temperature": {
+            "type": "number",
+            "title": "Temperature",
+            "description": "采样温度 0–2"
+          },
+          "maxTokens": {
+            "type": "integer",
+            "title": "Maxtokens",
+            "description": "最大输出 token"
+          },
+          "timeoutSec": {
+            "type": "number",
+            "title": "Timeoutsec",
+            "description": "单次请求超时（秒）"
+          },
+          "budgetSec": {
+            "type": "number",
+            "title": "Budgetsec",
+            "description": "整次任务总预算（秒）"
+          },
+          "extraParams": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Extraparams",
+            "description": "额外供应商参数（必须是 JSON 对象）"
+          },
+          "customized": {
+            "type": "boolean",
+            "title": "Customized",
+            "description": "是否保存过覆盖配置；false 表示代码默认值",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "systemPrompt",
+          "temperature",
+          "maxTokens",
+          "timeoutSec",
+          "budgetSec"
+        ],
+        "title": "MixcutClassificationSettingsOut",
+        "description": "素材分类的生产配置：模型、提示词、参数与预算。\n\n`customized=false` 表示库里没有保存过，返回的是代码默认值；`model` 为空串\n说明还没有选择视频模型，生产任务发起前必须显式保存。"
+      },
       "MixcutClassifyParsedOut": {
         "properties": {
           "categoryId": {
@@ -19118,7 +19336,7 @@
             "exclusiveMinimum": 0.0,
             "title": "Timeoutsec",
             "description": "单次请求超时（秒），上限 600",
-            "default": 120
+            "default": 120.0
           },
           "budgetSec": {
             "type": "number",
@@ -19126,7 +19344,7 @@
             "exclusiveMinimum": 0.0,
             "title": "Budgetsec",
             "description": "整次测试总预算（秒），上限 600",
-            "default": 180
+            "default": 180.0
           },
           "extraParams": {
             "additionalProperties": true,

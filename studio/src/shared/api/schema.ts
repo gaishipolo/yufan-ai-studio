@@ -1204,6 +1204,47 @@ export interface MixcutCategoryOut {
   frameworkCount?: number;
 }
 
+/** 保存素材分类生产配置；测试页只有显式保存才提交这一份。 */
+export interface MixcutClassificationSettingsIn {
+  /** 平台模型 id；必须已在 LLM 配置里标记 video 能力 */
+  model: string;
+  /** 生产分类的 system prompt；不能为空或只有空白 */
+  systemPrompt: string;
+  /** 采样温度 0–2 */
+  temperature?: number;
+  /** 最大输出 token */
+  maxTokens?: number;
+  /** 单次请求超时（秒） */
+  timeoutSec?: number;
+  /** 整次任务总预算（秒），不能小于单次超时 */
+  budgetSec?: number;
+  /** 额外供应商参数（必须是 JSON 对象）；不能包含 model/messages/stream/temperature/max_tokens */
+  extraParams?: Record<string, unknown>;
+}
+
+/** 素材分类的生产配置：模型、提示词、参数与预算。
+
+`customized=false` 表示库里没有保存过，返回的是代码默认值；`model` 为空串
+说明还没有选择视频模型，生产任务发起前必须显式保存。 */
+export interface MixcutClassificationSettingsOut {
+  /** 平台模型 id；空串表示还没保存 */
+  model?: string;
+  /** 生产分类的 system prompt */
+  systemPrompt: string;
+  /** 采样温度 0–2 */
+  temperature: number;
+  /** 最大输出 token */
+  maxTokens: number;
+  /** 单次请求超时（秒） */
+  timeoutSec: number;
+  /** 整次任务总预算（秒） */
+  budgetSec: number;
+  /** 额外供应商参数（必须是 JSON 对象） */
+  extraParams?: Record<string, unknown>;
+  /** 是否保存过覆盖配置；false 表示代码默认值 */
+  customized?: boolean;
+}
+
 /** 模型输出里解析出来的建议（测试不落库）。 */
 export interface MixcutClassifyParsedOut {
   /** 建议类别 id；空串表示判断不出 */
@@ -3309,6 +3350,10 @@ export interface EndpointData {
   "DELETE /api/v1/mixcut/categories/{category_id}": MixcutRemovedOut;
   /** 改类别 */
   "PATCH /api/v1/mixcut/categories/{category_id}": MixcutCategoryOut;
+  /** 读取素材分类生产配置（未保存过返回代码默认值） */
+  "GET /api/v1/mixcut/classification/settings": MixcutClassificationSettingsOut;
+  /** 保存素材分类生产配置（只有显式保存才写） */
+  "PUT /api/v1/mixcut/classification/settings": MixcutClassificationSettingsOut;
   /** 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） */
   "POST /api/v1/mixcut/classification/test": MixcutClassifyTestOut;
   /** 重试失败的片子 */

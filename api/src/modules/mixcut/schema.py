@@ -7,6 +7,16 @@ from typing import Any, Literal
 from pydantic import Field
 
 from core.schema import CamelModel, UtcDateTime
+from modules.mixcut.classification_config import (
+    DEFAULT_BUDGET_SEC,
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_TEMPERATURE,
+    DEFAULT_TIMEOUT_SEC,
+    MAX_MODEL_ID_LENGTH,
+    MAX_SYSTEM_PROMPT,
+    MAX_TOKENS_LIMIT,
+    TIMEOUT_LIMIT_SEC,
+)
 from modules.mixcut.frameworks import MixcutOrderConfig, MixcutOrderSegment
 
 
@@ -162,17 +172,28 @@ class MixcutClassifyTestIn(CamelModel):
         default="",
         description="临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置）",
     )
-    temperature: float = Field(default=0.2, ge=0, le=2, description="采样温度 0–2")
+    temperature: float = Field(
+        default=DEFAULT_TEMPERATURE, ge=0, le=2, description="采样温度 0–2"
+    )
     max_tokens: int = Field(
-        default=1024, ge=1, le=128000, description="最大输出 token"
+        default=DEFAULT_MAX_TOKENS,
+        ge=1,
+        le=MAX_TOKENS_LIMIT,
+        description="最大输出 token",
     )
     #: 单次请求超时（秒）；总预算更小时以总预算为准
     timeout_sec: float = Field(
-        default=120, gt=0, le=600, description="单次请求超时（秒），上限 600"
+        default=DEFAULT_TIMEOUT_SEC,
+        gt=0,
+        le=TIMEOUT_LIMIT_SEC,
+        description="单次请求超时（秒），上限 600",
     )
     #: 整次测试的总预算（秒），从发起时刻算起
     budget_sec: float = Field(
-        default=180, gt=0, le=600, description="整次测试总预算（秒），上限 600"
+        default=DEFAULT_BUDGET_SEC,
+        gt=0,
+        le=TIMEOUT_LIMIT_SEC,
+        description="整次测试总预算（秒），上限 600",
     )
     #: 额外透传给供应商的请求参数（如 top_p / seed）；不能覆盖结构字段与专用参数
     extra_params: dict[str, Any] = Field(
@@ -224,6 +245,73 @@ class MixcutClassifyTestOut(CamelModel):
     elapsed_ms: int = Field(default=0, description="模型调用耗时（毫秒）")
     #: 解析失败原因；`ok=true` 时为空串
     error: str = Field(default="", description="解析失败原因；ok=true 时为空")
+
+
+class MixcutClassificationSettingsOut(CamelModel):
+    """素材分类的生产配置：模型、提示词、参数与预算。
+
+    `customized=false` 表示库里没有保存过，返回的是代码默认值；`model` 为空串
+    说明还没有选择视频模型，生产任务发起前必须显式保存。
+    """
+
+    #: 平台模型 id；空串 = 还没保存过视频模型
+    model: str = Field(default="", description="平台模型 id；空串表示还没保存")
+    system_prompt: str = Field(description="生产分类的 system prompt")
+    temperature: float = Field(description="采样温度 0–2")
+    max_tokens: int = Field(description="最大输出 token")
+    #: 单次请求超时（秒）
+    timeout_sec: float = Field(description="单次请求超时（秒）")
+    #: 整次任务逐条调用的总预算（秒），保证不小于单次超时
+    budget_sec: float = Field(description="整次任务总预算（秒）")
+    extra_params: dict[str, Any] = Field(
+        default_factory=dict, description="额外供应商参数（必须是 JSON 对象）"
+    )
+    customized: bool = Field(
+        default=False, description="是否保存过覆盖配置；false 表示代码默认值"
+    )
+
+
+class MixcutClassificationSettingsIn(CamelModel):
+    """保存素材分类生产配置；测试页只有显式保存才提交这一份。"""
+
+    #: 平台模型 id（必须已标记「视频」能力）
+    model: str = Field(
+        min_length=1,
+        max_length=MAX_MODEL_ID_LENGTH,
+        description="平台模型 id；必须已在 LLM 配置里标记 video 能力",
+    )
+    system_prompt: str = Field(
+        max_length=MAX_SYSTEM_PROMPT,
+        description="生产分类的 system prompt；不能为空或只有空白",
+    )
+    temperature: float = Field(
+        default=DEFAULT_TEMPERATURE, ge=0, le=2, description="采样温度 0–2"
+    )
+    max_tokens: int = Field(
+        default=DEFAULT_MAX_TOKENS,
+        ge=1,
+        le=MAX_TOKENS_LIMIT,
+        description="最大输出 token",
+    )
+    timeout_sec: float = Field(
+        default=DEFAULT_TIMEOUT_SEC,
+        gt=0,
+        le=TIMEOUT_LIMIT_SEC,
+        description="单次请求超时（秒）",
+    )
+    budget_sec: float = Field(
+        default=DEFAULT_BUDGET_SEC,
+        gt=0,
+        le=TIMEOUT_LIMIT_SEC,
+        description="整次任务总预算（秒），不能小于单次超时",
+    )
+    extra_params: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "额外供应商参数（必须是 JSON 对象）；不能包含 "
+            "model/messages/stream/temperature/max_tokens"
+        ),
+    )
 
 
 class MixcutAssetCopyIn(CamelModel):
