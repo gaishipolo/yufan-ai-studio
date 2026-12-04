@@ -345,6 +345,56 @@ async def test_一百个模型可保存且不被长度卡住() -> None:
         await save("x", models=models + (ModelMapping("x/extra", "u"),))
 
 
+# --------------------------------------------------------------------------- #
+# 模型能力：默认文本；标了的要落盘并在读写两侧原样保留
+# --------------------------------------------------------------------------- #
+async def test_模型能力落库并原样读回() -> None:
+    await save(
+        "primary",
+        api_key="k",
+        models=(
+            ModelMapping("primary/text", "t"),
+            ModelMapping("primary/video", "v", ("text", "video")),
+        ),
+    )
+    raw = await _raw_row("LLM_PRIMARY_MODELS")
+    assert raw is not None
+    assert json.loads(raw.value) == [
+        {"id": "primary/text", "upstream": "t"},
+        {"id": "primary/video", "upstream": "v", "capabilities": ["text", "video"]},
+    ]
+    by_id = {model.id: model for model in listed().providers[0].models}
+    assert by_id["primary/text"].capabilities == ("text",)
+    assert by_id["primary/video"].capabilities == ("text", "video")
+
+
+async def test_默认文本能力落盘保持历史形状() -> None:
+    """没标能力就写历史形状：保存一次不会因为补了默认值产生无意义 diff。"""
+    await save("primary", api_key="k", models=(ModelMapping("primary/a", "a"),))
+    raw = await _raw_row("LLM_PRIMARY_MODELS")
+    assert raw is not None
+    assert raw.value == '[{"id":"primary/a","upstream":"a"}]'
+
+
+async def test_改名会保留模型能力() -> None:
+    """改名顺手把视频能力抹成文本，分类任务会在改名后突然找不到视频模型。"""
+    await save(
+        "minimax",
+        api_key="k",
+        models=(ModelMapping("minimax/video", "v", ("text", "video")),),
+    )
+
+    async with get_session_factory()() as session:
+        result = await rename_provider(session, "minimax", "minimax2", actor=ACTOR)
+
+    assert result.provider.models[0].capabilities == ("text", "video")
+    (provider,) = listed().providers
+    assert (provider.models[0].id, provider.models[0].capabilities) == (
+        "minimax2/video",
+        ("text", "video"),
+    )
+
+
 async def test_私网网关需要LLM_ALLOWED_HOSTS(monkeypatch: pytest.MonkeyPatch) -> None:
     from infra.env_settings import clear_cache
 

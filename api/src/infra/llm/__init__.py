@@ -13,8 +13,10 @@ from infra.llm.base import (
     LlmMessage,
     LlmRequest,
     LlmResponse,
+    LlmTextPart,
     LlmToolCall,
     LlmUsage,
+    LlmVideoPart,
 )
 from infra.llm.client import OpenAICompatibleClient, complete
 
@@ -22,8 +24,10 @@ __all__ = [
     "LlmMessage",
     "LlmRequest",
     "LlmResponse",
+    "LlmTextPart",
     "LlmToolCall",
     "LlmUsage",
+    "LlmVideoPart",
     "OpenAICompatibleClient",
     "complete",
 ]

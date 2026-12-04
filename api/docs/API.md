@@ -6573,10 +6573,16 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 ### `LlmModelOut`
 
+一个模型：平台 id、上游名、能力标记。
+
+能力默认 `text`：网关 `/models` 不带能力字段，只能人工标注；旧页面不带
+这个字段提交/读取时，行为与以前一致（纯文本模型）。
+
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | `string` | 是 |  |
 | `upstream` | `string` | 是 |  |
+| `capabilities` | `string[]` | 否 | 模型能力：text / image / video；省略为 text |
 
 ### `LlmProviderOut`
 

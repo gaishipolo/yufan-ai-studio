@@ -66,6 +66,18 @@ MAX_MODELS = 100
 #: 降级链最多多少个模型。太长的链意味着一次业务调用可能打穿多家供应商。
 MAX_CHAIN = 20
 
+#: 模型能力标记。网关的 `/models` 只给 id、不给能力字段，所以能力只能人工配置；
+#: 没写 `capabilities` 的历史配置按「只有文本」读（默认值）。
+CAPABILITY_TEXT = "text"
+CAPABILITY_IMAGE = "image"
+CAPABILITY_VIDEO = "video"
+#: 规范顺序：出参与落盘都按它排列，避免同一份配置每次序列化出不同顺序。
+CAPABILITIES = (CAPABILITY_TEXT, CAPABILITY_IMAGE, CAPABILITY_VIDEO)
+_CAPABILITY_KEYS = frozenset(CAPABILITIES)
+#: 能力的容器用元组（不是集合）：规范顺序固定，出参、落盘、`dataclasses.asdict`
+#: 与 JSON 序列化都不用再转换一次。
+DEFAULT_CAPABILITIES: tuple[str, ...] = (CAPABILITY_TEXT,)
+
 #: 默认模型 + 降级链的全局键。放在 infra：运行时（client）与配置页都要读它，
 #: 而 infra 不能反向 import 业务模块。
 MODEL_CHAIN_KEY = "LLM_MODEL_CHAIN"
@@ -100,11 +112,56 @@ def all_keys_of(name: str) -> tuple[str, str, str, str, str]:
     return base_url, api_key, models, f"{prefix}_MODEL", f"{prefix}_TIMEOUT_SEC"
 
 
-def parse_model_entries(raw: str) -> tuple[tuple[str, str], ...]:
-    """解析 ``LLM_*_MODELS`` 的 JSON 数组，返回 ``(平台 id, 上游名)``。
+def normalize_capabilities(items: object, *, label: str = "模型能力") -> tuple[str, ...]:
+    """把能力标记收敛成规范元组（小写、去重、按 `CAPABILITIES` 顺序）；非法值明确报错。
+
+    空数组也算错：写 `[]` 多半是前端漏了默认勾选，读回时又当文本会变成
+    「存的和看到的不一样」。默认文本由**缺省字段**表达，不由空数组表达。
+    """
+    if isinstance(items, str) or not isinstance(items, (list, tuple, set, frozenset)):
+        raise ValueError(f"{label} 必须是数组")
+    caps: set[str] = set()
+    for item in items:
+        if not isinstance(item, str):
+            raise ValueError(f"{label} 只能放字符串")
+        cap = item.strip().lower()
+        if cap not in _CAPABILITY_KEYS:
+            raise ValueError(
+                f"{label} 不支持：{item}（可选 " + "、".join(CAPABILITIES) + "）"
+            )
+        caps.add(cap)
+    if not caps:
+        raise ValueError(f"{label} 不能为空：至少要有 {CAPABILITY_TEXT}")
+    return tuple(cap for cap in CAPABILITIES if cap in caps)
+
+
+@dataclass(frozen=True, slots=True)
+class ModelSpec:
+    """一个模型：平台 id、上游 model 名、能力标记。
+
+    构造即校验：能力在这里统一收敛（小写、去重、规范顺序），
+    所以落盘、出参、运行时读到的是同一份形状。
+    """
+
+    id: str
+    upstream: str
+    capabilities: tuple[str, ...] = DEFAULT_CAPABILITIES
+
+    def __post_init__(self) -> None:
+        caps = normalize_capabilities(
+            self.capabilities, label=f"模型 {self.id} 的能力"
+        )
+        object.__setattr__(self, "capabilities", caps)
+
+
+def parse_model_specs(raw: str) -> tuple[ModelSpec, ...]:
+    """解析 ``LLM_*_MODELS``：``{id, upstream, capabilities?}`` 数组。
 
     页面读取、保存和运行时加载共用这一处：坏 JSON 不再出现"页面 500、
     运行时静默忽略"两套行为。空串表示没配置，返回空元组。
+
+    历史配置没有 `capabilities` 字段（V1 只有文本）：按默认文本读，
+    不因为缺字段就拒绝整个模型列表。
     """
     text = raw.strip()
     if not text:
@@ -117,7 +174,7 @@ def parse_model_entries(raw: str) -> tuple[tuple[str, str], ...]:
         raise ValueError("必须是 JSON 数组")
     if len(parsed) > MAX_MODELS:
         raise ValueError(f"最多 {MAX_MODELS} 个模型")
-    entries: list[tuple[str, str]] = []
+    specs: list[ModelSpec] = []
     for item in parsed:
         if not isinstance(item, dict):
             raise ValueError("每个模型项必须是对象")
@@ -127,8 +184,23 @@ def parse_model_entries(raw: str) -> tuple[tuple[str, str], ...]:
             raise ValueError("模型的 id 不能为空")
         if not isinstance(upstream, str) or not upstream.strip():
             raise ValueError(f"模型 {model_id.strip()} 的上游名不能为空")
-        entries.append((model_id.strip(), upstream.strip()))
-    return tuple(entries)
+        raw_caps = item.get("capabilities")
+        specs.append(
+            ModelSpec(
+                model_id.strip(),
+                upstream.strip(),
+                DEFAULT_CAPABILITIES if raw_caps is None else raw_caps,
+            )
+        )
+    return tuple(specs)
+
+
+def parse_model_entries(raw: str) -> tuple[tuple[str, str], ...]:
+    """只取 ``(平台 id, 上游名)``：给只需要映射表的调用方（含历史迁移命令）。
+
+    能力标记请看 `parse_model_specs`；两处解析同一份 JSON，不各写一份。
+    """
+    return tuple((spec.id, spec.upstream) for spec in parse_model_specs(raw))
 
 
 def provider_keys(name: str) -> tuple[str, str, str]:
@@ -366,23 +438,31 @@ def normalize_model_chain(
 
 
 __all__ = [
+    "CAPABILITIES",
+    "CAPABILITY_IMAGE",
+    "CAPABILITY_TEXT",
+    "CAPABILITY_VIDEO",
+    "DEFAULT_CAPABILITIES",
     "LINE_RE",
     "MAX_CHAIN",
     "MAX_MODELS",
     "MODEL_CHAIN_KEY",
-    "normalize_model_chain",
-    "encode_model_chain",
-    "parse_model_chain",
+    "ModelSpec",
     "ProviderConfig",
     "all_keys_of",
     "credentials_of",
     "discover_provider_names",
     "effective",
+    "encode_model_chain",
     "keys_of",
     "model_prefix",
+    "normalize_capabilities",
+    "normalize_model_chain",
     "normalize_model_id",
     "normalize_provider_name",
+    "parse_model_chain",
     "parse_model_entries",
+    "parse_model_specs",
     "provider_config",
     "provider_keys",
     "provider_of",

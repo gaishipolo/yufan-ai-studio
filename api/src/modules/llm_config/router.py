@@ -174,7 +174,10 @@ def _provider_out(item) -> LlmProviderOut:
         api_key_configured=item.api_key_configured,
         api_key_masked=item.api_key_masked,
         api_key_fingerprint=item.api_key_fingerprint,
-        models=[LlmModelOut(id=m.id, upstream=m.upstream) for m in item.models],
+        models=[
+            LlmModelOut(id=m.id, upstream=m.upstream, capabilities=list(m.capabilities))
+            for m in item.models
+        ],
         source=item.source,
         config_error=item.config_error,
     )
@@ -199,7 +202,10 @@ async def put_provider(
             payload.name,
             base_url=payload.base_url,
             api_key=payload.api_key,
-            models=tuple(ModelMapping(m.id, m.upstream) for m in payload.models),
+            models=tuple(
+                ModelMapping(m.id, m.upstream, tuple(m.capabilities))
+                for m in payload.models
+            ),
             actor=actor.id,
         )
     await audit(

@@ -73,7 +73,9 @@ def _renamed_models(
             raise ValueError(f"模型 id 不属于供应商 {old_name}：{model.id}")
         new_id = new_prefix + model.id[len(old_prefix) :]
         mapping[model.id] = new_id
-        renamed.append(ModelMapping(new_id, model.upstream))
+        # 能力标记跟着模型走；改名顺手把「视频/图片」抹成默认文本，
+        # 会让分类任务在改名后突然找不到视频模型。
+        renamed.append(ModelMapping(new_id, model.upstream, model.capabilities))
     return tuple(renamed), mapping
 
 

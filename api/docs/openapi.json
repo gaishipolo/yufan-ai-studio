@@ -18172,6 +18172,14 @@
           "upstream": {
             "type": "string",
             "title": "Upstream"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capabilities",
+            "description": "模型能力：text / image / video；省略为 text"
           }
         },
         "type": "object",
@@ -18179,7 +18187,8 @@
           "id",
           "upstream"
         ],
-        "title": "LlmModelOut"
+        "title": "LlmModelOut",
+        "description": "一个模型：平台 id、上游名、能力标记。\n\n能力默认 `text`：网关 `/models` 不带能力字段，只能人工标注；旧页面不带\n这个字段提交/读取时，行为与以前一致（纯文本模型）。"
       },
       "LlmProviderOut": {
         "properties": {

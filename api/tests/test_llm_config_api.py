@@ -58,13 +58,72 @@ def test_put_then_get_reads_database(client: TestClient, api: str) -> None:
     (provider,) = response.json()["data"]["providers"]
     assert provider["name"] == "primary"
     assert provider["source"] == "database"
-    assert provider["models"] == [{"id": "primary/a", "upstream": "a"}]
+    # 不带 capabilities 提交的模型按文本处理：历史页面/旧请求不必改
+    assert provider["models"] == [
+        {"id": "primary/a", "upstream": "a", "capabilities": ["text"]}
+    ]
     # 明文不进任何出参
     assert "sk-123456" not in response.text
 
     deleted = client.delete(f"{api}/llm-config/providers/primary")
     assert deleted.status_code == 200, deleted.text
     assert deleted.json()["data"]["providers"] == []
+
+
+def test_模型能力可保存并读回(client: TestClient, api: str) -> None:
+    """能力逐模型标注：视频模型要能被分类测试页筛出来。"""
+    response = client.put(
+        f"{api}/llm-config/providers",
+        json={
+            **_SAVE,
+            "models": [
+                {"id": "primary/text", "upstream": "t"},
+                {
+                    "id": "primary/video",
+                    "upstream": "v",
+                    "capabilities": ["video", "text"],
+                },
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    # 规范顺序输出（text → image → video），不受提交顺序影响
+    assert response.json()["data"]["models"] == [
+        {"id": "primary/text", "upstream": "t", "capabilities": ["text"]},
+        {"id": "primary/video", "upstream": "v", "capabilities": ["text", "video"]},
+    ]
+
+    response = client.get(f"{api}/llm-config/providers")
+    (provider,) = response.json()["data"]["providers"]
+    assert {model["id"]: model["capabilities"] for model in provider["models"]} == {
+        "primary/text": ["text"],
+        "primary/video": ["text", "video"],
+    }
+
+
+def test_未知或空模型能力是400(client: TestClient, api: str) -> None:
+    """能力写错不能静默当成文本：保存当场拒绝，并说清可选值。"""
+    bad = client.put(
+        f"{api}/llm-config/providers",
+        json={
+            **_SAVE,
+            "models": [
+                {"id": "primary/a", "upstream": "a", "capabilities": ["audio"]}
+            ],
+        },
+    )
+    assert bad.status_code == 400, bad.text
+    assert "可选" in bad.json()["message"]
+
+    empty = client.put(
+        f"{api}/llm-config/providers",
+        json={
+            **_SAVE,
+            "models": [{"id": "primary/a", "upstream": "a", "capabilities": []}],
+        },
+    )
+    assert empty.status_code == 400, empty.text
+    assert "不能为空" in empty.json()["message"]
 
 
 def test_put_maps_validation_error_to_400(client: TestClient, api: str) -> None:

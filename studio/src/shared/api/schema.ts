@@ -1008,10 +1008,15 @@ export interface LibraryTagStatOut {
   createdAt: string;
 }
 
-/** LlmModelOut */
+/** 一个模型：平台 id、上游名、能力标记。
+
+能力默认 `text`：网关 `/models` 不带能力字段，只能人工标注；旧页面不带
+这个字段提交/读取时，行为与以前一致（纯文本模型）。 */
 export interface LlmModelOut {
   id: string;
   upstream: string;
+  /** 模型能力：text / image / video；省略为 text */
+  capabilities?: string[];
 }
 
 /** LlmProviderOut */

@@ -11,17 +11,47 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
+class LlmTextPart:
+    """多模态消息里的一段文本。"""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class LlmVideoPart:
+    """多模态消息里的一段视频内容。
+
+    这里放**原始字节**，不放 base64 串：编码成 `data:<media-type>;base64,...`
+    由供应商适配层做（见 `providers/openai_compatible.py`），全仓只有一个编码点，
+    调用方不会因为「传了已经 base64 的串」被二次编码。
+    """
+
+    data: bytes
+    #: 只声明内容类型；适配层据此决定是否支持（当前只认 video/mp4）。
+    media_type: str = "video/mp4"
+
+
+#: 统一内容段：供应商适配层负责映射到各自的 wire format。
+LlmContentPart = LlmTextPart | LlmVideoPart
+
+
+@dataclass(frozen=True, slots=True)
 class LlmMessage:
-    """一条消息。字段名与 OpenAI 兼容协议对齐，不另造一套。"""
+    """一条消息。字段名与 OpenAI 兼容协议对齐，不另造一套。
+
+    `content` 是文本（纯文本调用方唯一会用到、也不会被改写的形状），或是
+    按顺序排列的内容段数组（文本段 + 视频段）。两种形状都走到适配层再翻译，
+    调用方不拼供应商方言。
+    """
 
     role: str  # system | user | assistant | tool
-    content: str
+    content: str | Sequence[LlmContentPart]
     name: str = ""  # 作者名（tool 角色时是工具名）
     # role=tool 时必填：agent 把工具结果喂回去，上游靠它和 assistant 的
     # tool_calls[].id 配对。V1 不拼 tool 消息，但字段必须现在就有。
@@ -78,9 +108,12 @@ class LlmResponse:
 
 
 __all__ = [
+    "LlmContentPart",
     "LlmMessage",
     "LlmRequest",
     "LlmResponse",
+    "LlmTextPart",
     "LlmToolCall",
     "LlmUsage",
+    "LlmVideoPart",
 ]

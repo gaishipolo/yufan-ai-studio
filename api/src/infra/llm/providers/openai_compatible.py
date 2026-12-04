@@ -12,12 +12,20 @@ V1 只做这一家；将来真要并存第二家，另建一个 `providers/<name
 
 from __future__ import annotations
 
+import base64
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from core.exceptions import BadRequest
 from infra.driver_config import DriverSettings, driver_config
 from infra.env_settings import vendor_settings
+from infra.llm.base import (
+    LlmContentPart,
+    LlmMessage,
+    LlmTextPart,
+    LlmVideoPart,
+)
 from infra.llm.providers.source import (
     MAX_CHAIN,
     ProviderConfig,
@@ -86,6 +94,10 @@ get_llm_settings = vendor_settings(LLMSettings, env_prefix="LLM")
 
 #: 平台 id → 上游 model 名。保留给将来的代码内映射；页面配置优先。
 MODELS: dict[str, str] = {}
+
+#: 本适配层认的视频格式。只认一种：`video_url` + base64 data URL。
+#: 其它格式（webm / mov / 网关私有字段）一律明确报错，不静默抽帧或转码降级。
+SUPPORTED_VIDEO_MEDIA_TYPES = frozenset({"video/mp4"})
 
 @dataclass(frozen=True, slots=True)
 class ProviderRuntime:
@@ -162,14 +174,73 @@ def resolve_model(
     raise ValueError(f"未知的 LLM 模型 id：{platform_id}（未在供应商模型映射里登记）")
 
 
+def wire_message(message: LlmMessage) -> dict[str, Any]:
+    """LlmMessage → OpenAI message。有值才发，不塞空串给上游。"""
+    wire: dict[str, Any] = {"role": message.role, "content": wire_content(message.content)}
+    if message.name:
+        wire["name"] = message.name
+    if message.tool_call_id:
+        wire["tool_call_id"] = message.tool_call_id
+    return wire
+
+
+def wire_content(content: str | Sequence[LlmContentPart]) -> Any:
+    """统一内容段 → 本供应商的 wire 形状。
+
+    - 纯文本原样发字符串（现有调用方的请求体一个字节都不变）；
+    - 内容段数组翻译成 OpenAI 多模态片段数组：文本段 → `{"type": "text"}`，
+      视频段 → `{"type": "video_url", "video_url": {"url": "data:video/mp4;base64,..."}}`；
+    - 不认识的段类型 / 不支持的视频格式：`BadRequest`，不猜方言、不静默降级。
+    """
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, (tuple, list)) or not content:
+        raise BadRequest(
+            "LLM 消息内容必须是文本，或至少一段的文本/视频内容段数组"
+        )
+    parts: list[dict[str, Any]] = []
+    for part in content:
+        if isinstance(part, LlmTextPart):
+            parts.append({"type": "text", "text": part.text})
+        elif isinstance(part, LlmVideoPart):
+            parts.append({"type": "video_url", "video_url": {"url": video_data_url(part)}})
+        else:
+            raise BadRequest(
+                f"不支持的 LLM 内容段类型：{type(part).__name__}"
+                "（当前只支持文本段与视频段）"
+            )
+    return parts
+
+
+def video_data_url(part: LlmVideoPart) -> str:
+    """视频段 → `data:<media-type>;base64,<payload>`。
+
+    格式不在白名单里就明确拒绝：网关认不认是它的事，我们自己不能装作能发。
+    """
+    media_type = part.media_type.strip().lower()
+    if media_type not in SUPPORTED_VIDEO_MEDIA_TYPES:
+        raise BadRequest(
+            f"不支持的视频格式：{part.media_type or '（空）'}；当前适配层只支持 "
+            + "、".join(sorted(SUPPORTED_VIDEO_MEDIA_TYPES))
+            + "（以 base64 data URL 内联，不做转码/抽帧）"
+        )
+    if not part.data:
+        raise BadRequest("视频内容为空：请检查选取的素材文件")
+    return f"data:{media_type};base64," + base64.b64encode(part.data).decode("ascii")
+
+
 __all__ = [
     "LLMSettings",
     "MAX_CHAIN",
-    "normalize_model_chain",
     "MODELS",
     "ProviderRuntime",
+    "SUPPORTED_VIDEO_MEDIA_TYPES",
     "get_llm_settings",
     "load_provider",
+    "normalize_model_chain",
     "parse_model_chain",
     "resolve_model",
+    "video_data_url",
+    "wire_content",
+    "wire_message",
 ]

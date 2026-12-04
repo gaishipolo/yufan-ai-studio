@@ -42,6 +42,7 @@ from infra.llm.providers.openai_compatible import (
     get_llm_settings,
     load_provider,
     resolve_model,
+    wire_message,
 )
 from infra.llm.providers.source import (
     MODEL_CHAIN_KEY,
@@ -207,13 +208,12 @@ class OpenAICompatibleClient:
         )
 
     def _wire_message(self, message: LlmMessage) -> dict[str, Any]:
-        """LlmMessage → OpenAI message。有值才发，不塞空串给上游。"""
-        wire: dict[str, Any] = {"role": message.role, "content": message.content}
-        if message.name:
-            wire["name"] = message.name
-        if message.tool_call_id:
-            wire["tool_call_id"] = message.tool_call_id
-        return wire
+        """LlmMessage → OpenAI message。
+
+        wire 形状由供应商适配层决定（`wire_message`）：文本段原样发字符串，
+        视频段翻译成 `video_url` + base64 data URL；不支持的格式在那里报 400。
+        """
+        return wire_message(message)
 
     def _redact(self, text: str) -> str:
         """上游错误正文可能回显 key；出站前必须抹掉。"""
