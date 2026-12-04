@@ -7,7 +7,7 @@ import type {TagOut, TemplateSpecOut} from '@/shared/api/schema';
 import {SpecLibrary} from './SpecLibrary';
 import {confirmStillValid} from './submitGuard';
 
-const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, tagState} = vi.hoisted(() => ({
+const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, tagState, estimateState} = vi.hoisted(() => ({
   compileMock: vi.fn(),
   createTaskMock: vi.fn(),
   generateImageMock: vi.fn(),
@@ -23,6 +23,11 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
   /* 筛选条选中后传给 usePublishedSpecs 的 tagIds —— 守卫「真的发后端筛了」。 */
   publishedTagCalls: [] as string[][],
   tagState: {current: [] as TagOut[]},
+  /* 右栏预估：钩子返回什么、被哪一对 (key, version) 调用过。 */
+  estimateState: {
+    current: {isPending: false, error: null as unknown, data: undefined as unknown},
+    calls: [] as [string | null, number | null][],
+  },
 }));
 
 vi.mock('@/entities/template-spec/api/spec.queries', () => ({
@@ -47,6 +52,10 @@ vi.mock('@/entities/template-spec/api/spec.queries', () => ({
   },
   useTemplateTags: () => ({data: tagState.current, isPending: false}),
   useSpecCompile: () => ({mutateAsync: compileMock, isPending: false}),
+  useSpecEstimatedCost: (key: string | null, version: number | null) => {
+    estimateState.calls.push([key, version]);
+    return estimateState.current;
+  },
 }));
 
 vi.mock('@/entities/task/api/task.queries', () => ({
@@ -199,6 +208,12 @@ beforeEach(() => {
   tagState.current = TEMPLATE_TAGS;
   publishedState.emptyWhenFiltered = false;
   publishedTagCalls.length = 0;
+  estimateState.calls.length = 0;
+  estimateState.current = {
+    isPending: false,
+    error: null,
+    data: {amountFen: 1234, samples: 3, scope: 'version', convertedShare: 0, windowDays: 30},
+  };
   modelsMock.mockImplementation((capability: string) =>
     capability === 'video' ? [LIBTV] : [],
   );
@@ -874,5 +889,54 @@ describe('模板库：模型目录未就绪', () => {
     expect(button).toBeDisabled();
     expect(createTaskMock).not.toHaveBeenCalled();
     expect(generateImageMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('模板库：右栏预估花费', () => {
+  it('按选中的模板与版本取近 30 天预估', async () => {
+    renderLibrary();
+
+    expect(await screen.findByText('近 30 天预估 ¥12.34（3 次成功任务）')).toBeInTheDocument();
+    /* 预估是「这个模板这一版」的：换模板、换版本都要重新问。 */
+    expect(estimateState.calls.at(-1)).toEqual(['product-replace', 3]);
+  });
+
+  it('样本不足时说明暂无预估，不编造金额', async () => {
+    estimateState.current = {
+      isPending: false,
+      error: null,
+      data: {amountFen: null, samples: 0, scope: 'insufficient', convertedShare: 0, windowDays: 30},
+    };
+    renderLibrary();
+
+    expect(await screen.findByText('近 30 天样本不足，暂无预估')).toBeInTheDocument();
+    expect(screen.queryByText(/近 30 天预估/)).toBeNull();
+  });
+
+  it('回退到整个模板 / 含折算时把口径写在括号里', async () => {
+    estimateState.current = {
+      isPending: false,
+      error: null,
+      data: {amountFen: 1234, samples: 5, scope: 'key', convertedShare: 0.4, windowDays: 30},
+    };
+    renderLibrary();
+
+    expect(
+      await screen.findByText('近 30 天预估 ¥12.34（5 次成功任务，跨版本，含折算）'),
+    ).toBeInTheDocument();
+  });
+
+  it('接口不可用（mock / 端口未接）时按样本不足处理', async () => {
+    estimateState.current = {isPending: false, error: new Error('端口未接'), data: undefined};
+    renderLibrary();
+
+    expect(await screen.findByText('近 30 天样本不足，暂无预估')).toBeInTheDocument();
+  });
+
+  it('还在算的时候先占住一行，不让右栏跳', async () => {
+    estimateState.current = {isPending: true, error: null, data: undefined};
+    renderLibrary();
+
+    expect(await screen.findByText('预估花费计算中…')).toBeInTheDocument();
   });
 });

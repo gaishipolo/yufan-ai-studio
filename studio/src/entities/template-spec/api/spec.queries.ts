@@ -91,6 +91,24 @@ export function useSpecCompile() {
   });
 }
 
+/**
+ * 右栏的预估花费：这个模板（这一版）近 30 天每次成功的平均净额。
+ *
+ * `enabled` 挂在 key 上：没选模板就不问。预估只是给人一个量级 —— 端口没接
+ * （mock 环境）、样本不足都不该让右栏变成错误页，所以不做重试：失败一次就
+ * 让调用方显示「样本不足」，这比连打三次后端更诚实。
+ */
+export function useSpecEstimatedCost(key: string | null, version: number | null) {
+  const owner = useSessionStore(s => s.subject.id);
+  return useQuery({
+    queryKey: [...specKeys.all(owner), 'estimated-cost', key, version] as const,
+    queryFn: () => specApi.estimatedCost(key as string, version ?? undefined),
+    enabled: Boolean(key),
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
 export function useSpecMutations() {
   const client = useQueryClient();
   const owner = useSessionStore(s => s.subject.id);

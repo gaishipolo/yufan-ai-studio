@@ -40,6 +40,21 @@ interface MockRow {
   ownerName: string;
   kind: string;
   detailUrl: string;
+  /** 模板快照；直接生成（生图 mock）为 null，与后端 `UsageRecordOut` 同形状 */
+  templateKey: string | null;
+  templateName: string | null;
+}
+
+/** 模板快照：mock 的任务本身没有模板，按序号稳定地挂几个，好让「按模板」不是空的。 */
+const MOCK_TEMPLATES = [
+  {key: 'product-replace', name: '商品替换'},
+  {key: 'person-swap', name: '人物替换'},
+  {key: 'scene-restyle', name: '场景重绘'},
+] as const;
+
+/** 每 4 条里留 1 条「直接生成」（没有模板快照），与真实数据同形状。 */
+function templateOf(index: number): {key: string; name: string} | null {
+  return index % 4 === 3 ? null : MOCK_TEMPLATES[index % MOCK_TEMPLATES.length];
 }
 
 /** 状态词 → 三桶。与后端 `classify_status` 同义。 */
@@ -56,22 +71,27 @@ function slug(value: string): string {
 
 /** 视频 + 生图两路记录。 */
 function buildRows(): MockRow[] {
-  const video: MockRow[] = db.tasks.map((task) => ({
-    id: task.id,
-    source: 'video',
-    title: task.title,
-    status: task.status,
-    modelId: slug(task.model),
-    modelName: task.model,
-    quantity: 1,
-    durationSec: task.durationSec,
-    createdAt: task.createdAt,
-    ownerId: task.authorId,
-    ownerName: task.authorName,
-    // mock 的任务没有参考图，一律算文生视频
-    kind: '文生视频',
-    detailUrl: `/tasks?source=video&keyword=${task.id}`,
-  }));
+  const video: MockRow[] = db.tasks.map((task, index) => {
+    const template = templateOf(index);
+    return {
+      id: task.id,
+      source: 'video',
+      title: task.title,
+      status: task.status,
+      modelId: slug(task.model),
+      modelName: task.model,
+      quantity: 1,
+      durationSec: task.durationSec,
+      createdAt: task.createdAt,
+      ownerId: task.authorId,
+      ownerName: task.authorName,
+      // mock 的任务没有参考图，一律算文生视频
+      kind: '文生视频',
+      detailUrl: `/tasks?source=video&keyword=${task.id}`,
+      templateKey: template?.key ?? null,
+      templateName: template?.name ?? null,
+    };
+  });
 
   const image: MockRow[] = db.imageJobs.map((job) => ({
     id: job.id,
@@ -87,6 +107,9 @@ function buildRows(): MockRow[] {
     ownerName: '',
     kind: '生图',
     detailUrl: `/image?job=${job.id}`,
+    // 生图是直接生成：没有模板快照，看板把它归到「未使用模板」
+    templateKey: null,
+    templateName: null,
   }));
 
   return [...video, ...image];
@@ -143,6 +166,90 @@ function bucketKeys(range: Range, granularity: string): string[] {
     cursor = shiftDays(cursor, step);
   }
   return keys;
+}
+
+/** 一条记录落在哪个趋势桶：按日是当天，按周对齐到周一（与后端 `bucket_key` 一致）。 */
+function bucketOf(row: MockRow, granularity: string): string {
+  if (granularity !== 'week') return dayKey(row.createdAt);
+  const weekday = new Date(row.createdAt).getUTCDay();
+  return shiftDays(dayKey(row.createdAt), weekday === 0 ? -6 : 1 - weekday);
+}
+
+/** 一条记录的花费。形状与 `UsageCostItemOut` 一致。 */
+interface MockCost {
+  amountFen: number | null;
+  state: 'settled' | 'unknown';
+  kind: 'money' | 'credits' | null;
+  converted: boolean;
+  refundedFen: number;
+  occurredAt: string | null;
+}
+
+/**
+ * mock 的花费只有两种状态，与后端「明细路径不会产出免费队列」一致：
+ * 成功的算已结算，失败 / 进行中的没有计费数据（`unknown`，金额为 null 而不是 0）。
+ * 金额由 id 稳定推出 —— 刷新页面数字不会变，否则每次都对不上自己刚看到的数。
+ */
+function costOf(row: MockRow): MockCost {
+  if (classify(row.status) !== 'succeeded') {
+    return {
+      amountFen: null,
+      state: 'unknown',
+      kind: null,
+      converted: false,
+      refundedFen: 0,
+      occurredAt: null,
+    };
+  }
+  const seed = [...row.id].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const base = row.source === 'image' ? 30 : 120;
+  const amountFen = base + (seed % 7) * 15;
+  /* 每 5 条里 1 条走积分折算：看板据此把金额拆进「折算」而不是「实付」。 */
+  const converted = seed % 5 === 0;
+  return {
+    amountFen,
+    state: 'settled',
+    kind: converted ? 'credits' : 'money',
+    converted,
+    refundedFen: 0,
+    occurredAt: row.createdAt,
+  };
+}
+
+/** 花费分解的一行（趋势、按人、按模板共用）。 */
+interface CostTally {
+  label: string;
+  amountFen: number;
+  actualFen: number;
+  convertedFen: number;
+  tasks: number;
+}
+
+function emptyTally(label: string): CostTally {
+  return { label, amountFen: 0, actualFen: 0, convertedFen: 0, tasks: 0 };
+}
+
+/** 把一条花费记进一格。未知金额贡献「没有」而不是 0 元 —— 与后端同一个口径。 */
+function accumulate(tally: CostTally, cost: MockCost): void {
+  const value = cost.amountFen ?? 0;
+  tally.amountFen += value;
+  if (cost.converted) tally.convertedFen += value;
+  else tally.actualFen += value;
+  tally.tasks += 1;
+}
+
+/** 按金额从高到低：表的顺序应当先给「花得最多的那一格」。 */
+function tallyRows(map: Map<string, CostTally>) {
+  return [...map.entries()]
+    .sort((a, b) => b[1].amountFen - a[1].amountFen)
+    .map(([key, tally]) => ({
+      key,
+      label: tally.label,
+      amountFen: tally.amountFen,
+      actualFen: tally.actualFen,
+      convertedFen: tally.convertedFen,
+      tasks: tally.tasks,
+    }));
 }
 
 /** 计数块：来源汇总与趋势点共用同一组字段。 */
@@ -223,13 +330,7 @@ export const routes: MockRoute[] = [
         }
         bySource.set(sourceKey, sourcePoint);
 
-        const bucketDay =
-          granularity === 'week'
-            ? (() => {
-                const weekday = new Date(row.createdAt).getUTCDay();
-                return shiftDays(dayKey(row.createdAt), weekday === 0 ? -6 : 1 - weekday);
-              })()
-            : dayKey(row.createdAt);
+        const bucketDay = bucketOf(row, granularity);
         const point = trend.get(bucketDay) ?? emptyCounts();
         point.total += 1;
         point[bucket] += 1;
@@ -299,6 +400,71 @@ export const routes: MockRoute[] = [
   },
   {
     method: 'GET',
+    pattern: /^\/usage\/cost$/,
+    handler: (ctx: MockContext) => {
+      const range = resolveRange(ctx);
+      const granularity = ctx.params.granularity === 'week' ? 'week' : 'day';
+      const rows = selectRows(ctx, range);
+
+      const trend = new Map<string, CostTally>();
+      const byUser = new Map<string, CostTally>();
+      const byTemplate = new Map<string, CostTally>();
+      const summary = {
+        totalFen: 0,
+        actualFen: 0,
+        convertedFen: 0,
+        coveredTasks: 0,
+        uncoveredTasks: 0,
+      };
+
+      rows.forEach((row) => {
+        const cost = costOf(row);
+        const value = cost.amountFen ?? 0;
+        /* 覆盖 = 有净额且金额已知；只有未知/预估的算「未覆盖」。一条事件都没有的
+           任务两个数都不计 —— mock 里没有这种行，口径与后端保持一致即可。 */
+        if (cost.amountFen === null) summary.uncoveredTasks += 1;
+        else summary.coveredTasks += 1;
+        summary.totalFen += value;
+        if (cost.converted) summary.convertedFen += value;
+        else summary.actualFen += value;
+
+        const bucketDay = bucketOf(row, granularity);
+        const point = trend.get(bucketDay) ?? emptyTally(bucketDay);
+        accumulate(point, cost);
+        trend.set(bucketDay, point);
+
+        const ownerKey = row.ownerId || 'unknown';
+        const owner = byUser.get(ownerKey) ?? emptyTally(row.ownerName || row.ownerId || '未知');
+        accumulate(owner, cost);
+        byUser.set(ownerKey, owner);
+
+        const templateKey = row.templateKey || 'untemplated';
+        const template =
+          byTemplate.get(templateKey) ??
+          emptyTally(row.templateName || row.templateKey || '未使用模板');
+        accumulate(template, cost);
+        byTemplate.set(templateKey, template);
+      });
+
+      return {
+        summary,
+        /* 趋势始终按区间补零：空数组会让折线没有轴，前端只能退化成「这个区间不存在」。 */
+        trend: bucketKeys(range, granularity).map((key) => {
+          const point = trend.get(key);
+          return {
+            bucket: key,
+            amountFen: point?.amountFen ?? 0,
+            actualFen: point?.actualFen ?? 0,
+            convertedFen: point?.convertedFen ?? 0,
+          };
+        }),
+        byUser: tallyRows(byUser),
+        byTemplate: tallyRows(byTemplate),
+      };
+    },
+  },
+  {
+    method: 'GET',
     pattern: /^\/usage\/records$/,
     handler: (ctx: MockContext) => {
       const range = resolveRange(ctx);
@@ -324,6 +490,9 @@ export const routes: MockRoute[] = [
           ownerId: row.ownerId,
           ownerName: row.ownerName,
           detailUrl: row.detailUrl,
+          templateKey: row.templateKey,
+          templateName: row.templateName,
+          cost: costOf(row),
         })),
         total: rows.length,
         page,
