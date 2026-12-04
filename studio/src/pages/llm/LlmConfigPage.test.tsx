@@ -361,6 +361,124 @@ describe('LLM 配置页', () => {
     );
   });
 
+  it('只剩一种页面不认识的能力时也能取消，不会被锁死', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['audio'],
+            },
+          ],
+        },
+      ],
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    const audio = screen.getByLabelText('模型 1 audio能力');
+    // 未知能力提交就会被服务端拒，唯一出路是取消它 → 不能锁
+    expect(audio).toBeChecked();
+    expect(audio).toBeEnabled();
+    await user.click(audio);
+    // 取消后这枚未知能力的勾选框随之消失（它只在已勾选时列出来）
+    expect(screen.queryByLabelText('模型 1 audio能力')).toBeNull();
+    // 取消唯一能力后回落到文本
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash', capabilities: ['text'] },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('取消 text 后只剩未知能力音频，音频仍可取消', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['text', 'audio'],
+            },
+          ],
+        },
+      ],
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    await user.click(screen.getByLabelText('模型 1 文本能力'));
+    const audio = screen.getByLabelText('模型 1 audio能力');
+    expect(audio).toBeChecked();
+    expect(audio).toBeEnabled();
+    await user.click(audio);
+    // 取消全部能力后回落到文本，不会提交空能力
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash', capabilities: ['text'] },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('保存时展开保留模型上的未知字段，只收敛能力', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['video', 'text'],
+              // 前端不认识的模型字段（未来版本新增或手改配置）：不该被抹掉
+              contextWindow: 200_000,
+            },
+          ],
+        },
+      ],
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['text', 'video'],
+              contextWindow: 200_000,
+            },
+          ],
+        }),
+      ),
+    );
+  });
+
   it('拉取的模型列在编辑弹窗里，点一下加进映射，已加的置灰', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue({

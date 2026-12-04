@@ -3,6 +3,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Plus, Trash2, Zap, ChevronUp, ChevronDown, Star } from 'lucide-react';
 import { llmConfigApi, type LlmModelOut, type LlmProviderOut } from '@/entities/llm/api/llm-config.api';
 import {
+  CAPABILITY_OPTIONS,
+  capabilitiesOf,
+  capabilityLabel,
+  isCapabilityLocked,
+  isKnownCapability,
+  normalizeCapabilities,
+  toggleCapability,
+} from '@/entities/llm/model/capabilities';
+import {
   Button,
   Chip,
   ConfirmDialog,
@@ -27,48 +36,6 @@ import { RewriteDebugPanel } from './RewriteDebugPanel';
  * 密钥输入框永远空着，掩码在 placeholder —— 看得到是哪把 key，
  * 输入新值才覆盖，留空表示不改（与运维页配置同一口径）。
  */
-
-/**
- * 模型能力。网关的 `/models` 只给 id、不给能力字段，所以只能手工勾选；
- * 顺序即落盘/出参的规范顺序（与服务端 `CAPABILITIES` 一致）。
- */
-const CAPABILITY_OPTIONS = [
-  { value: 'text', label: '文本' },
-  { value: 'image', label: '图片' },
-  { value: 'video', label: '视频' },
-] as const;
-const CAPABILITY_VALUES = CAPABILITY_OPTIONS.map((option) => option.value) as string[];
-const CAPABILITY_LABELS = new Map<string, string>(
-  CAPABILITY_OPTIONS.map((option) => [option.value as string, option.label]),
-);
-
-/** 旧配置没有 `capabilities`（或缺省成空数组）：按「只有文本」读，与服务端默认一致。 */
-function capabilitiesOf(model: LlmModelOut): string[] {
-  const caps = (model.capabilities ?? []).filter((cap) => typeof cap === 'string' && cap.trim());
-  return caps.length > 0 ? caps : ['text'];
-}
-
-/**
- * 收敛成能提交的形状：去重、已知能力按规范顺序排在前面，页面不认识的值原样留在后面
- * （不认识的标记看得见、能取消，不会被悄悄写回一条服务端必然拒绝的配置）。
- * 空数组回落 `text`：服务端拒绝空能力，这里兜最后一道。
- */
-function normalizeCapabilities(caps: string[]): string[] {
-  const unique = [...new Set(caps)];
-  const known = CAPABILITY_VALUES.filter((value) => unique.includes(value));
-  const unknown = unique.filter((value) => !CAPABILITY_LABELS.has(value));
-  return known.length + unknown.length > 0 ? [...known, ...unknown] : ['text'];
-}
-
-function toggleCapability(caps: string[], value: string): string[] {
-  return normalizeCapabilities(
-    caps.includes(value) ? caps.filter((cap) => cap !== value) : [...caps, value],
-  );
-}
-
-function capabilityLabel(cap: string): string {
-  return CAPABILITY_LABELS.get(cap) ?? cap;
-}
 
 interface Draft {
   name: string;
@@ -216,8 +183,9 @@ function ModelChainPanel({
 /**
  * 一个模型的能力勾选：文本 / 图片 / 视频可以任意组合。
  *
- * 最后一项不能取消（检查框直接置灰）：服务端明确拒绝空能力，与其让用户取消完
- * 再吃一个 400，不如当场挡住并说明原因。
+ * 仅剩的**已知**能力不能取消（检查框直接置灰）：服务端明确拒绝空能力，与其让用户
+ * 取消完再吃一个 400，不如当场挡住并说明原因。页面不认识的能力（如 `audio`）永远
+ * 不锁 —— 它提交就会被服务端拒，用户唯一的出路就是取消它。
  */
 function CapabilityPicker({
   modelIndex,
@@ -233,7 +201,7 @@ function CapabilityPicker({
     ...CAPABILITY_OPTIONS.map((option) => ({ value: option.value as string, label: option.label })),
     // 页面不认识的能力也列出来：否则它们既看不见、也取消不掉。
     ...caps
-      .filter((cap) => !CAPABILITY_LABELS.has(cap))
+      .filter((cap) => !isKnownCapability(cap))
       .map((cap) => ({ value: cap, label: cap })),
   ];
 
@@ -246,7 +214,7 @@ function CapabilityPicker({
       <span className="text-micro text-ink-mute">能力</span>
       {options.map((option) => {
         const checked = caps.includes(option.value);
-        const locked = checked && caps.length === 1;
+        const locked = checked && isCapabilityLocked(caps, option.value);
         return (
           <label
             key={option.value}
