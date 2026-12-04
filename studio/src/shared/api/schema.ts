@@ -1801,6 +1801,27 @@ export interface TagOut {
   specCount?: number;
 }
 
+/** 一次生成的花费。
+
+`amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。
+`state="free"` 由业务行的 `billingMode` 覆盖得出（端口不产生这个值）：
+免费队列没花钱，和「未知」是两件事。`refundedFen` 是已退回的分，
+净额已含退款，这里单独给出来是为了让用户看到「退过一次」。 */
+export interface TaskCostOut {
+  /** 净花费（整数分）；null = 未知，不是 0 */
+  amountFen?: number | null;
+  /** settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列（未花钱） */
+  state?: "settled" | "estimate" | "unknown" | "free";
+  /** 计费单位：money 现金 / credits 积分；未知为 null */
+  kind?: "money" | "credits" | null;
+  /** 金额是否由积分按比例换算得出（换算过就有误差） */
+  converted?: boolean;
+  /** 已退回的积分/金额（整数分），无退款为 0 */
+  refundedFen?: number;
+  /** 花费发生的时刻（UTC）；未知为 null */
+  occurredAt?: string | null;
+}
+
 /** TaskFeedItem */
 export interface TaskFeedItem {
   /** 带来源前缀的唯一键，不是上游任务 ID */
@@ -1827,6 +1848,8 @@ export interface TaskFeedItem {
   errorMessage?: string | null;
   /** 来源页面的深链接 */
   detailUrl?: string | null;
+  /** 这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。生图没有免费队列概念，不会出现 `free` */
+  cost?: TaskCostOut;
   /** 通用视频任务数据；其他来源为 null */
   video?: modules__task__schema__TaskOut | null;
   /** 生图任务数据；其他来源为 null */
@@ -2473,6 +2496,8 @@ export interface modules__task__schema__TaskOut {
   subtitleErase?: TaskVariantOut | null;
   /** 上游任务标识，形如 `<归档工作区>:<上游 task_id>`。**给排队查询用**：LibTV 的队列位次只能按上游 task_id 查，前端拿它拆出 task_id 去`POST /model-driver/libtv/progress`，不必由后端再存一份排队快照 */
   externalId?: string | null;
+  /** 本次生成的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示 */
+  cost?: TaskCostOut;
 }
 
 /** 新建 / 重命名标签。`parentId` 留空 = 一级维度。 */

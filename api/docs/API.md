@@ -6259,6 +6259,24 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `depth` | `number` | 否 |  |
 | `specCount` | `number` | 否 |  |
 
+### `TaskCostOut`
+
+一次生成的花费。
+
+`amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。
+`state="free"` 由业务行的 `billingMode` 覆盖得出（端口不产生这个值）：
+免费队列没花钱，和「未知」是两件事。`refundedFen` 是已退回的分，
+净额已含退款，这里单独给出来是为了让用户看到「退过一次」。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `amountFen` | `number \| null` | 否 | 净花费（整数分）；null = 未知，不是 0 |
+| `state` | `"settled" \| "estimate" \| "unknown" \| "free"` | 否 | settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列（未花钱） |
+| `kind` | `"money" \| "credits" \| null` | 否 | 计费单位：money 现金 / credits 积分；未知为 null |
+| `converted` | `boolean` | 否 | 金额是否由积分按比例换算得出（换算过就有误差） |
+| `refundedFen` | `number` | 否 | 已退回的积分/金额（整数分），无退款为 0 |
+| `occurredAt` | `string \| null` | 否 | 花费发生的时刻（UTC）；未知为 null |
+
 ### `TaskFeedItem`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -6275,6 +6293,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `outputUrl` | `string \| null` | 否 | 成片 / 成图地址，两路都已按当前存储驱动现签；没有产物时为 null |
 | `errorMessage` | `string \| null` | 否 | 失败或需处理原因 |
 | `detailUrl` | `string \| null` | 否 | 来源页面的深链接 |
+| `cost` | `TaskCostOut` | 否 | 这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。生图没有免费队列概念，不会出现 `free` |
 | `video` | `modules__task__schema__TaskOut \| null` | 否 | 通用视频任务数据；其他来源为 null |
 | `image` | `ImageFeedItem \| null` | 否 | 生图任务数据；其他来源为 null |
 
@@ -6884,6 +6903,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `startedAt` | `string \| null` | 否 | 开始生成时间，未开始为 null |
 | `subtitleErase` | `TaskVariantOut \| null` | 否 | 去字幕版；没有派生过时为 null。前端据此显示进度与「原片/去字幕」切换 |
 | `externalId` | `string \| null` | 否 | 上游任务标识，形如 `<归档工作区>:<上游 task_id>`。**给排队查询用**：LibTV 的队列位次只能按上游 task_id 查，前端拿它拆出 task_id 去`POST /model-driver/libtv/progress`，不必由后端再存一份排队快照 |
+| `cost` | `TaskCostOut` | 否 | 本次生成的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示 |
 
 ### `modules__template_pack__spec_schema__TagIn`
 
