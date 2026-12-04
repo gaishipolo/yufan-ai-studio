@@ -108,6 +108,14 @@ from modules.mixcut.status import (
 #: 前端弹窗只显示 message，排在后面的用户也看不到。
 _MAX_PROBLEM_ITEMS = 3
 
+#: 取消 / 入队失败时逐条审计要的事实列（只写状态与原因，用量不在这两条路径上）。
+_SUGGESTION_AUDIT_COLUMNS = (
+    MixcutClassificationSuggestion.id,
+    MixcutClassificationSuggestion.task_id,
+    MixcutClassificationSuggestion.asset_id,
+    MixcutClassificationSuggestion.library_asset_id,
+)
+
 logger = get_logger(__name__)
 
 
@@ -532,30 +540,22 @@ async def _fail_enqueue(
     重新发起。
     """
     active = [str(status) for status in CLASSIFY_TASK_ACTIVE_STATUSES]
-    failed_rows = (
+    failed_rows = cast(
+        CursorResult[Any],
         await session.execute(
-            select(
-                MixcutClassificationSuggestion.id,
-                MixcutClassificationSuggestion.task_id,
-                MixcutClassificationSuggestion.asset_id,
-                MixcutClassificationSuggestion.library_asset_id,
-            ).where(
+            update(MixcutClassificationSuggestion)
+            .where(
                 MixcutClassificationSuggestion.task_id == task_id,
                 MixcutClassificationSuggestion.status
                 == str(ClassifySuggestionStatus.PENDING),
             )
-        )
+            .values(status=str(ClassifySuggestionStatus.FAILED), error=message)
+            # 审计跟着这次 UPDATE 真正命中的行走：先 SELECT 再 UPDATE 时，中间被
+            # worker 认领成 `running` 的那条不会被判失败，却会被报成「失败」。
+            .returning(*_SUGGESTION_AUDIT_COLUMNS)
+            .execution_options(synchronize_session=False)
+        ),
     ).all()
-    await session.execute(
-        update(MixcutClassificationSuggestion)
-        .where(
-            MixcutClassificationSuggestion.task_id == task_id,
-            MixcutClassificationSuggestion.status
-            == str(ClassifySuggestionStatus.PENDING),
-        )
-        .values(status=str(ClassifySuggestionStatus.FAILED), error=message)
-        .execution_options(synchronize_session=False)
-    )
     await refresh_task_counts(session, task_id)
     await session.execute(
         update(MixcutClassificationTask)
@@ -730,20 +730,6 @@ async def cancel_task(
     task.status = str(ClassifyTaskStatus.CANCELLED)
     task.finished_at = utcnow()
     skip_reason = "任务已取消，这条素材没有开始处理"
-    skipped_rows = (
-        await session.execute(
-            select(
-                MixcutClassificationSuggestion.id,
-                MixcutClassificationSuggestion.task_id,
-                MixcutClassificationSuggestion.asset_id,
-                MixcutClassificationSuggestion.library_asset_id,
-            ).where(
-                MixcutClassificationSuggestion.task_id == task.id,
-                MixcutClassificationSuggestion.status
-                == str(ClassifySuggestionStatus.PENDING),
-            )
-        )
-    ).all()
     skipped = cast(
         CursorResult[Any],
         await session.execute(
@@ -757,8 +743,14 @@ async def cancel_task(
                 status=str(ClassifySuggestionStatus.SKIPPED),
                 error=skip_reason,
             )
+            # 审计跟着这次 UPDATE 真正命中的行走：先 SELECT 再 UPDATE 时，中间被
+            # worker 认领成 `running` 的那条不会被跳过（在途请求照跑），却被报成
+            # 「已跳过」——审计与建议行就对不上了。
+            .returning(*_SUGGESTION_AUDIT_COLUMNS)
+            .execution_options(synchronize_session=False)
         ),
     )
+    skipped_rows = skipped.all()
     await session.commit()
 
     await audit(
@@ -768,7 +760,7 @@ async def cancel_task(
         target_id=task.id,
         detail={
             "model": task.model,
-            "skipped": int(skipped.rowcount or 0),
+            "skipped": len(skipped_rows),
             "total_count": task.total_count,
         },
     )

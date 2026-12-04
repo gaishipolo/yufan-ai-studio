@@ -26,7 +26,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from library_support import insert_asset, make_user, put_blob
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from core import audit
 from core.context import CurrentUser
@@ -1420,22 +1420,70 @@ def test_a_stale_running_item_is_failed_before_continuing(
     assert len(model.calls) == 1
 
 
-def test_retry_job_that_cannot_claim_the_suggestion_does_not_complete_the_task(
+def test_retry_job_that_cannot_claim_an_in_flight_suggestion_leaves_the_task_running(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """认领不到建议时，另一个执行者可能还在跑：不能把任务提前标完成。"""
+    """这一条还在别人手里（running）：收尾交给它，不能把任务提前标完成。"""
     headers, owner_id = _admin(client)
     _install_provider(monkeypatch)
     _save_settings(client, headers)
     reference_id = _video_reference(client, headers, owner_id)
     task_id = _create(client, headers, [reference_id])["id"]
     _set_task_status(task_id, "running")
-    suggestion_id = _set_suggestion_status(task_id, "succeeded")[0]
+    suggestion_id = _set_suggestion(task_id, 0, "running")
     model = _install_model(monkeypatch, FakeModel([]))
 
     _run_task(task_id, suggestion_id)
 
-    assert _task(client, headers, task_id)["status"] == "running"
+    task = _task(client, headers, task_id)
+    assert task["status"] == "running"
+    assert task["suggestions"][0]["status"] == "running"
+    assert model.calls == []
+
+
+def test_retry_job_closes_the_task_when_the_held_suggestion_already_finished(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """认领失败但这一条已是终态：没有人会替它收尾，任务不能永久卡在 running。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    _set_task_status(task_id, "running")
+    suggestion_id = _set_suggestion(task_id, 0, "succeeded")
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    _run_task(task_id, suggestion_id)
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "completed"
+    assert task["finishedAt"] is not None
+    # 结论是那条建议自己的事实，收口不改写它。
+    assert task["suggestions"][0]["status"] == "succeeded"
+    assert model.calls == []
+
+
+def test_retry_job_leaves_the_task_running_while_another_item_is_pending(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同一任务还有 pending 条目：这次 job 只认领失败一条，整批收口轮不到它。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    _set_task_status(task_id, "running")
+    suggestion_id = _set_suggestion(task_id, 0, "succeeded")
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    _run_task(task_id, suggestion_id)
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "running"
+    assert task["suggestions"][0]["status"] == "succeeded"
+    assert task["suggestions"][1]["status"] == "pending"
     assert model.calls == []
 
 
@@ -1504,3 +1552,223 @@ def test_cancel_audits_every_skipped_suggestion(
     assert {entry.detail["asset_id"] for entry in finishes} == {first, second}
     assert {entry.detail["status"] for entry in finishes} == {"skipped"}
     assert all("取消" in entry.detail["error"] for entry in finishes)
+
+
+# --------------------------------------------------------------------------- #
+# 审计与建议行对齐：UPDATE 没命中的那条不许被报成「跳过 / 失败」
+# --------------------------------------------------------------------------- #
+def _is_suggestion_update(statement: Any) -> bool:
+    table = getattr(statement, "table", None)
+    return getattr(table, "name", "") == MixcutClassificationSuggestion.__tablename__
+
+
+class _RaceOnSuggestionUpdate:
+    """在「判定这一行该变」与「真正 UPDATE」之间插一次并发改写。
+
+    代理会话在第一次对建议表发 UPDATE 之前先执行 `race`（同一事务内），模拟
+    另一个执行者刚好在这一刻改掉了某一行：这一行不会被被测语句命中，所以它
+    既不该被改写，也不该出现在逐条审计里（审计跟着命中集合走，不是先读到的集合）。
+    """
+
+    def __init__(self, session: Any, race: Callable[[Any], Awaitable[None]]) -> None:
+        self._session = session
+        self._race = race
+        self._fired = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._session, name)
+
+    async def execute(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        if not self._fired and _is_suggestion_update(statement):
+            self._fired = True
+            await self._race(self._session)
+        return await self._session.execute(statement, *args, **kwargs)
+
+
+async def _move_row(session: Any, suggestion_id: str, status: str) -> None:
+    await session.execute(
+        update(MixcutClassificationSuggestion)
+        .where(MixcutClassificationSuggestion.id == suggestion_id)
+        .values(status=status)
+    )
+
+
+def _settle(task_id: str) -> None:
+    """收尾：把还挂着的活动建议置为失败，别留给别的用例的恢复扫描。"""
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(MixcutClassificationSuggestion)
+                .where(
+                    MixcutClassificationSuggestion.task_id == task_id,
+                    MixcutClassificationSuggestion.status.in_(["pending", "running"]),
+                )
+                .values(status="failed", error="用例收尾")
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _finishes(captured: list[audit.AuditEntry]) -> list[audit.AuditEntry]:
+    return [
+        entry
+        for entry in captured
+        if entry.action == "mixcut.classification.suggestion.finish"
+    ]
+
+
+def test_cancel_audits_only_the_rows_it_actually_skipped(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    captured_audit: list[audit.AuditEntry],
+) -> None:
+    """取消时被 worker 抢先认领成 running 的那条不会被跳过，也不许报成「已跳过」。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    victim = _set_suggestion(task_id, 0, "pending")
+    _set_suggestion(task_id, 1, "pending")
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            proxy = _RaceOnSuggestionUpdate(
+                session, lambda target: _move_row(target, victim, "running")
+            )
+            actor = CurrentUser(
+                id=owner_id,
+                name="admin",
+                permissions=frozenset({"mixcut:asset:classify"}),
+            )
+            await classification_tasks.cancel_task(proxy, actor, task_id)
+
+    asyncio.run(run())
+
+    task = _task(client, headers, task_id)
+    by_asset = {item["assetId"]: item for item in task["suggestions"]}
+    # 抢先被认领的那条照旧跑（在途），另一条才是真正被跳过的。
+    assert by_asset[first]["status"] == "running"
+    assert by_asset[second]["status"] == "skipped"
+    finishes = _finishes(captured_audit)
+    assert [entry.detail["asset_id"] for entry in finishes] == [second]
+    cancel_entry = next(
+        entry
+        for entry in captured_audit
+        if entry.action == "mixcut.classification.task.cancel"
+    )
+    assert cancel_entry.detail["skipped"] == 1
+    _settle(task_id)
+
+
+def test_enqueue_failure_audits_only_the_rows_it_actually_failed(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    captured_audit: list[audit.AuditEntry],
+) -> None:
+    """入队失败收尾时，中间被认领成 running 的那条不会被判失败，也不进审计。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    victim = _set_suggestion(task_id, 0, "pending")
+    _set_suggestion(task_id, 1, "pending")
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            proxy = _RaceOnSuggestionUpdate(
+                session, lambda target: _move_row(target, victim, "running")
+            )
+            await classification_tasks._fail_enqueue(
+                proxy, task_id, "分类任务排队失败，请重新发起", actor_id=owner_id
+            )
+
+    asyncio.run(run())
+
+    task = _task(client, headers, task_id)
+    by_asset = {item["assetId"]: item for item in task["suggestions"]}
+    assert task["status"] == "failed"
+    assert by_asset[first]["status"] == "running"
+    assert by_asset[first]["error"] == ""
+    assert by_asset[second]["status"] == "failed"
+    assert "排队失败" in by_asset[second]["error"]
+    finishes = _finishes(captured_audit)
+    assert [entry.detail["asset_id"] for entry in finishes] == [second]
+    _settle(task_id)
+
+
+def test_batch_abort_audits_only_the_rows_it_actually_failed(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    captured_audit: list[audit.AuditEntry],
+) -> None:
+    """整批中止时，刚好被别处判成功的那条不会被判失败，也不进审计。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    victim = _set_suggestion(task_id, 0, "pending")
+    _set_suggestion(task_id, 1, "pending")
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            proxy = _RaceOnSuggestionUpdate(
+                session, lambda target: _move_row(target, victim, "succeeded")
+            )
+            await classification_worker._fail_remaining(
+                proxy, task_id, "整批中止：模型不可用", actor_id=owner_id
+            )
+
+    asyncio.run(run())
+
+    task = _task(client, headers, task_id)
+    by_asset = {item["assetId"]: item for item in task["suggestions"]}
+    assert by_asset[first]["status"] == "succeeded"
+    assert by_asset[second]["status"] == "failed"
+    assert "整批中止" in by_asset[second]["error"]
+    finishes = _finishes(captured_audit)
+    assert [entry.detail["asset_id"] for entry in finishes] == [second]
+
+
+def test_stale_running_item_is_audited_without_body_text(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    captured_audit: list[audit.AuditEntry],
+) -> None:
+    """上一次执行中断的 running 条目判失败时，也要留下逐条审计。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    _set_task_status(task_id, "running")
+    _set_suggestion(task_id, 0, "running", age_sec=1000)
+    model = _install_model(monkeypatch, FakeModel([_answer("", [])]))
+
+    _run_task(task_id)
+
+    finishes = [
+        entry
+        for entry in _finishes(captured_audit)
+        if entry.detail["asset_id"] == first
+    ]
+    assert len(finishes) == 1
+    detail = finishes[0].detail
+    assert detail["status"] == "failed"
+    assert "上一次执行中断" in detail["error"]
+    assert detail["task_id"] == task_id
+    assert detail["library_asset_id"]
+    assert detail["total_tokens"] == 0
+    assert detail["elapsed_ms"] == 0
+    rendered = json.dumps(detail, ensure_ascii=False)
+    assert "生产分类提示词" not in rendered
+    assert "待分类-" not in rendered
+    assert len(model.calls) == 1
