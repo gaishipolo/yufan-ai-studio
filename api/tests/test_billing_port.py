@@ -52,6 +52,29 @@ def test_registered_impl_is_returned() -> None:
     reset_billing()
 
 
+def test_restore_helper_registers_real_impl_again() -> None:
+    """清空之后能恢复成真实的 `BillingService`，而不是一直 `None`。
+
+    `reset_billing()` 是上面两个用例正文里要做的事（验未注册的中性值），但实现是
+    **import 期注册**的，模块已在 `sys.modules` 里不会重跑，不复位的话整场会话后续
+    `billing()` 都是 `None`——后续用例（T6/T7）拿到的是不报错的中性值。
+    `conftest._restore_billing_port` 在每个用例正文之后调这个助手；这里在**同一个用例里**
+    把「清空 → 恢复」走完，不依赖任何跨用例的执行顺序。
+    """
+    from billing_support import restore_billing_port
+
+    from infra.billing.service import BillingService
+
+    reset_billing()
+    assert has_billing() is False
+    assert billing() is None
+
+    restore_billing_port()
+
+    assert has_billing() is True
+    assert isinstance(billing(), BillingService)
+
+
 def test_billing_sample_is_frozen() -> None:
     sample = BillingSample(
         kind="credits", value=Decimal("12"), unit="credit", stage="settled", external_ref="x"
