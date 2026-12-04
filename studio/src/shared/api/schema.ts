@@ -2646,7 +2646,7 @@ export interface EndpointData {
   /** 我的导出记录 */
   "GET /api/v1/exports": Page<ExportOut>;
   /** 创建导出（异步生成，202） */
-  "POST /api/v1/exports": unknown;
+  "POST /api/v1/exports": ExportOut;
   /** 可导出的数据源 */
   "GET /api/v1/exports/sources": ExportSourceOut[];
   /** 删除导出（连带产物） */
@@ -2792,7 +2792,7 @@ export interface EndpointData {
   /** 我最近发起的打包任务 */
   "GET /api/v1/library/downloads": DownloadJobOut[];
   /** 发起批量打包（异步，返回任务） */
-  "POST /api/v1/library/downloads": unknown;
+  "POST /api/v1/library/downloads": DownloadJobOut;
   /** 打包任务状态 */
   "GET /api/v1/library/downloads/{job_id}": DownloadJobOut;
   /** 取打包好的 zip */

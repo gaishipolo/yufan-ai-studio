@@ -1643,7 +1643,23 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `dataSource` | `ExportSource` | 是 | 数据源，见 enums.ExportSource |
 | `params` | `ExportParams` | 否 | 筛选条件；不填表示该源的全量 |
 
-**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+**响应** `ApiResponse<ExportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `dataSource` | `string` | 是 |  |
+| `params` | `Record<string, unknown>` | 否 |  |
+| `status` | `string` | 是 |  |
+| `rowCount` | `number` | 否 |  |
+| `byteSize` | `number` | 否 |  |
+| `error` | `string \| null` | 否 |  |
+| `attempts` | `number` | 否 |  |
+| `requestedBy` | `string` | 是 |  |
+| `createdAt` | `string \| null` | 否 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
 
 #### `GET /api/v1/exports/sources`
 
@@ -2329,7 +2345,20 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|
 | `ids` | `string[]` | 是 |  |
 
-**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+**响应** `ApiResponse<DownloadJobOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `assetCount` | `number` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `downloadUrl` | `string \| null` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `skipped` | `DownloadSkip[]` | 否 |  |
 
 #### `GET /api/v1/library/downloads/{job_id}`
 

@@ -281,7 +281,14 @@ def _inline_data_type(name: str, spec: Spec) -> str:
 def _response_data_type(operation: Schema, spec: Spec) -> str:
     responses = operation.get("responses") or {}
     schemas: dict[str, Schema] = spec.get("components", {}).get("schemas", {})
-    for status in ("200", "201", 200, 201):
+    # 取**第一个 2xx 且带 json content** 的状态码。写死 200/201 会让异步接口
+    # （202）的 data 类型退化成 `unknown` —— 结构在 openapi.json 里明明有，
+    # 前端却拿不到类型。
+    for status in sorted(responses, key=str):
+        # 只看 2xx：4xx/5xx 那一栏是**错误响应**（422 的校验错误结构），
+        # 它不是这个接口成功时返回的 data —— 拿它当 data 类型是误导。
+        if not str(status).startswith("2"):
+            continue
         resp = responses.get(status) or responses.get(str(status))
         if not resp:
             continue
