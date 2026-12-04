@@ -22,17 +22,23 @@ const TONE_MAP = {
  *   - `estimate` 只是预估、还没结算：标出来，别让人拿它对账；
  *   - `unknown`（以及没见过的状态）是「没有计费数据」：写占位符，不编造 0。
  * `settled` 才直接落在 `formatCny` 上 —— 金额缺失时它也退化成「—」。
+ *
+ * 金额是**净额**，退款已经扣在里面：只给一个数会让人以为这单实花这么多，
+ * 所以有退款时必须把退款额标出来（口径与任务卡片的 `detailCostLabel` 同一份）。
+ * `free` 先于退款判断：「免费不摆任何金额」是对整格的约束，退过的钱也不能漏。
  */
 function recordCostLabel(cost: UsageRecordOut['cost']): string {
+  if (cost?.state === 'free') return '免费';
+  const refundedFen = cost?.refundedFen ?? 0;
+  const refundNote = refundedFen > 0 ? ` · 已退款 ${formatCny(refundedFen)}` : '';
+
   switch (cost?.state) {
-    case 'free':
-      return '免费';
     case 'estimate':
-      return '预估（未结算）';
+      return `预估（未结算）${refundNote}`;
     case 'settled':
-      return formatCny(cost.amountFen);
+      return `${formatCny(cost.amountFen)}${refundNote}`;
     default:
-      return '—';
+      return `—${refundNote}`;
   }
 }
 

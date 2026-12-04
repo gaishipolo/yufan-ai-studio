@@ -178,7 +178,7 @@ function bucketOf(row: MockRow, granularity: string): string {
 /** 一条记录的花费。形状与 `UsageCostItemOut` 一致。 */
 interface MockCost {
   amountFen: number | null;
-  state: 'settled' | 'unknown';
+  state: 'settled' | 'unknown' | 'free';
   kind: 'money' | 'credits' | null;
   converted: boolean;
   refundedFen: number;
@@ -186,9 +186,27 @@ interface MockCost {
 }
 
 /**
- * mock 的花费只有两种状态，与后端「明细路径不会产出免费队列」一致：
- * 成功的算已结算，失败 / 进行中的没有计费数据（`unknown`，金额为 null 而不是 0）。
- * 金额由 id 稳定推出 —— 刷新页面数字不会变，否则每次都对不上自己刚看到的数。
+ * 演示用的两种特殊账：有退款的一条、免费队列的一条。
+ *
+ * 写死在稳定的夹具 id 上，不用 `seed % n`：夹具改一条标题就会让取模结果整体
+ * 平移，退款样例悄悄消失，而「明细里看不见退款」只会在人肉点开 mock 时才发现。
+ */
+const REFUNDED_IDS = new Set([
+  /* 产品开箱特写 4K 精修版 */
+  'T202611051006',
+  /* 厨房烹饪特写 手部细节 */
+  'T202611051015',
+]);
+const FREE_ID = 'T202611051011'; /* 直播间口播开场 30s 成片 */
+
+/**
+ * mock 的花费有三种状态：
+ * - 失败 / 进行中：没有计费数据（`unknown`，金额为 null 而不是 0）；
+ * - 成功：已结算，金额由 id 稳定推出 —— 刷新页面数字不会变，否则每次都对不上
+ *   自己刚看到的数；
+ * - 演示用的 1 条免费队列 + 2 条有退款：明细的「免费不摆金额」「退款要标注」
+ *   两条写法在 mock 模式下否则永远看不到。
+ * `amountFen` 是**净额**（毛额 − 退款），`refundedFen` 只是给读者看的退款明细。
  */
 function costOf(row: MockRow): MockCost {
   if (classify(row.status) !== 'succeeded') {
@@ -201,17 +219,29 @@ function costOf(row: MockRow): MockCost {
       occurredAt: null,
     };
   }
+  if (row.id === FREE_ID) {
+    /* 免费队列：净额 0，且没有可退的账 */
+    return {
+      amountFen: 0,
+      state: 'free',
+      kind: null,
+      converted: false,
+      refundedFen: 0,
+      occurredAt: null,
+    };
+  }
   const seed = [...row.id].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
   const base = row.source === 'image' ? 30 : 120;
-  const amountFen = base + (seed % 7) * 15;
+  const gross = base + (seed % 7) * 15;
+  const refundedFen = REFUNDED_IDS.has(row.id) ? Math.min(45, gross) : 0;
   /* 每 5 条里 1 条走积分折算：看板据此把金额拆进「折算」而不是「实付」。 */
   const converted = seed % 5 === 0;
   return {
-    amountFen,
+    amountFen: gross - refundedFen,
     state: 'settled',
     kind: converted ? 'credits' : 'money',
     converted,
-    refundedFen: 0,
+    refundedFen,
     occurredAt: row.createdAt,
   };
 }

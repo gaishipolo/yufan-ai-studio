@@ -370,4 +370,50 @@ describe('用量看板 · 明细的金额与模板', () => {
     const estimateRow = screen.getByText('预估值视频').closest('tr') as HTMLElement;
     expect(within(estimateRow).getByText('预估（未结算）')).toBeInTheDocument();
   });
+
+  it('金额是净额：有退款时把退款额标出来，免费队列连退款也不摆', () => {
+    const refunded = recordWith({
+      id: 'refunded',
+      title: '退款视频',
+      cost: {
+        amountFen: 1200,
+        state: 'settled',
+        kind: 'money',
+        converted: false,
+        refundedFen: 450,
+        occurredAt: '2026-11-20T04:00:00Z',
+      },
+    });
+    const freeRefunded = recordWith({
+      id: 'free-refunded',
+      title: '免费退款视频',
+      cost: {
+        amountFen: 0,
+        state: 'free',
+        kind: null,
+        converted: false,
+        refundedFen: 1234,
+        occurredAt: null,
+      },
+    });
+    mock.records = {
+      data: {items: [refunded, freeRefunded], total: 2, page: 1, pageSize: 20},
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+
+    render(<App entry="/usage?tab=records" />);
+
+    /* 「金额为净额，有退款时必须标注」：只给 ¥12.00 会让人以为这单实花十二块。 */
+    const refundedRow = screen.getByText('退款视频').closest('tr') as HTMLElement;
+    expect(within(refundedRow).getByText(/已退款/).textContent).toBe('¥12.00 · 已退款 ¥4.50');
+
+    /* 免费队列不摆任何金额 —— 退款额也不能从这一格漏出来。 */
+    const freeRow = screen.getByText('免费退款视频').closest('tr') as HTMLElement;
+    expect(within(freeRow).getByText('免费')).toBeInTheDocument();
+    expect(within(freeRow).queryByText(/¥/)).toBeNull();
+  });
 });

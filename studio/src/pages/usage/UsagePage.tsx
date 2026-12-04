@@ -88,6 +88,9 @@ export default function UsagePage() {
   /* 区间按 UTC 算，和后端的桶边界一致（图里的今天 = 列表里的今天）。 */
   const bounds = useMemo(() => rangeBounds(range), [range]);
 
+  /* 花费与总览是同一个区间口径：同一屏上的「趋势」和「合计」必须是同一段时间。
+     参数也完全一样（start / end / granularity / scope），所以共用一份 memo ——
+     两份一样的参数会让人以为它们哪天会分叉，改漏一处才发现。 */
   const overviewParams = useMemo(
     () => ({ start: bounds.start, end: bounds.end, granularity, scope }),
     [bounds.start, bounds.end, granularity, scope],
@@ -96,14 +99,9 @@ export default function UsagePage() {
     () => ({ start: bounds.start, end: bounds.end, scope, page, pageSize: PAGE_SIZE }),
     [bounds.start, bounds.end, scope, page],
   );
-  /* 花费与总览同一个区间口径：同一屏上的「趋势」和「合计」必须是同一段时间。 */
-  const costParams = useMemo(
-    () => ({ start: bounds.start, end: bounds.end, granularity, scope }),
-    [bounds.start, bounds.end, granularity, scope],
-  );
 
   const overview = useUsageOverview(overviewParams, tab === 'overview');
-  const cost = useUsageCost(costParams, tab === 'cost');
+  const cost = useUsageCost(overviewParams, tab === 'cost');
   const records = useUsageRecords(recordsParams, tab === 'records');
 
   const tabItems: TabItem<TabKey>[] = [

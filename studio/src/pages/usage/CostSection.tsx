@@ -263,10 +263,14 @@ export default function CostSection({
           title="花费趋势"
           meta={`${trend.length} 个${bucketUnit}桶 · 合计 ${formatCny(summary.totalFen)}`}
         />
-        {trend.length > 0 ? (
-          <CostTrend points={trend} granularity={granularity} />
-        ) : (
+        {/* 后端会把区间补满零桶：趋势非空、峰值是 0 时画的是一排看不见的柱，
+            读者只会以为图坏了。直接说「没花钱」，汇总卡留着 —— 0 是有效金额。 */}
+        {trend.length === 0 ? (
           <p className="py-6 text-center text-meta text-ink-mute">该区间没有趋势数据</p>
+        ) : peakOf(trend) === 0 ? (
+          <p className="py-6 text-center text-meta text-ink-mute">该区间没有花费</p>
+        ) : (
+          <CostTrend points={trend} granularity={granularity} />
         )}
       </Panel>
 

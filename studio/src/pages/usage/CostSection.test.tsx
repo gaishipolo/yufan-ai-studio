@@ -85,4 +85,25 @@ describe('CostSection', () => {
     render(<CostSection data={undefined} isPending={false} error={new Error('boom')} />);
     expect(screen.getByText('花费加载失败')).toBeInTheDocument();
   });
+
+  it('区间补零、但一分钱没花时说明「没有花费」，不画一排空柱', () => {
+    render(
+      <CostSection
+        data={costOut({
+          /* 后端把区间内的每一天都补成一个 0 桶：趋势非空，但峰值是 0。 */
+          trend: [
+            { bucket: '2026-12-01', amountFen: 0, actualFen: 0, convertedFen: 0 },
+            { bucket: '2026-12-02', amountFen: 0, actualFen: 0, convertedFen: 0 },
+          ],
+        })}
+        isPending={false}
+        error={null}
+      />,
+    );
+
+    expect(screen.getByText('该区间没有花费')).toBeInTheDocument();
+    /* 汇总卡留着：0 是有效金额，不能因为没花钱就把「实付 ¥0.00」也藏起来。 */
+    expect(screen.getByText('实付')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /花费趋势图/ })).toBeNull();
+  });
 });
