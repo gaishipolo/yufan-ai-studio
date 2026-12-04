@@ -2555,6 +2555,11 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `[].archived` | `boolean` | 否 |  |
 | `[].assetCount` | `number` | 否 |  |
 | `[].folderCount` | `number` | 否 |  |
+| `[].videoCount` | `number` | 否 |  |
+| `[].imageCount` | `number` | 否 |  |
+| `[].totalDurationSec` | `number` | 否 |  |
+| `[].updatedAt` | `string \| null` | 否 |  |
+| `[].previewAssets` | `MixcutProductPreviewOut[]` | 否 |  |
 
 #### `POST /api/v1/mixcut/products`
 
@@ -2577,6 +2582,11 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `archived` | `boolean` | 否 |  |
 | `assetCount` | `number` | 否 |  |
 | `folderCount` | `number` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `imageCount` | `number` | 否 |  |
+| `totalDurationSec` | `number` | 否 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `previewAssets` | `MixcutProductPreviewOut[]` | 否 |  |
 
 #### `PATCH /api/v1/mixcut/products/{product_id}`
 
@@ -2604,6 +2614,11 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `archived` | `boolean` | 否 |  |
 | `assetCount` | `number` | 否 |  |
 | `folderCount` | `number` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `imageCount` | `number` | 否 |  |
+| `totalDurationSec` | `number` | 否 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `previewAssets` | `MixcutProductPreviewOut[]` | 否 |  |
 
 #### `DELETE /api/v1/mixcut/products/{product_id}`
 
@@ -7037,6 +7052,11 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `archived` | `boolean` | 否 |  |
 | `assetCount` | `number` | 否 |  |
 | `folderCount` | `number` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `imageCount` | `number` | 否 |  |
+| `totalDurationSec` | `number` | 否 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `previewAssets` | `MixcutProductPreviewOut[]` | 否 |  |
 
 ### `MixcutProductPatchIn`
 
@@ -7045,6 +7065,17 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string \| null` | 否 |  |
 | `sortOrder` | `number \| null` | 否 |  |
 | `archived` | `boolean \| null` | 否 |  |
+
+### `MixcutProductPreviewOut`
+
+产品卡上的视频缩略图（取最近加入、可用且有封面的视频）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `referenceId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `coverUrl` | `string \| null` | 否 |  |
 
 ### `MixcutRemovedOut`
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
-from sqlalchemy import delete, exists, func, or_, select, tuple_, update
+from sqlalchemy import and_, case, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -68,6 +68,7 @@ from modules.mixcut.schema import (
     MixcutFolderCopyOut,
     MixcutFolderOut,
     MixcutProductOut,
+    MixcutProductPreviewOut,
     MixcutTagOut,
     MixcutTaxonomyOut,
 )
@@ -1201,23 +1202,103 @@ class MixcutAssetService:
         )
 
     async def list_products(self, include_archived: bool = True) -> list[MixcutProductOut]:
-        """产品卡片墙的数据源：只读列表 + 引用数。
+        """产品卡片墙的数据源：只读列表 + 引用数 + 最近视频缩略图。
 
         `include_archived` 默认 True，保持 01/02 的产品墙语义（归档产品也展示并标
         「已归档」）；需要「只给可选项」的消费方（如 04 的产品选择器）显式传 False。
         """
-        asset_rows = (
+        stat_rows = (
             await self.session.execute(
-                select(MixcutAsset.product_id, func.count()).group_by(MixcutAsset.product_id)
+                select(
+                    MixcutAsset.product_id,
+                    func.count().label("asset_count"),
+                    func.sum(
+                        case((MixcutAssetProjection.kind == "video", 1), else_=0)
+                    ).label("video_count"),
+                    func.sum(
+                        case((MixcutAssetProjection.kind == "image", 1), else_=0)
+                    ).label("image_count"),
+                    func.sum(
+                        case(
+                            (
+                                and_(
+                                    MixcutAssetProjection.kind == "video",
+                                    MixcutAssetProjection.valid.is_(True),
+                                ),
+                                MixcutAssetProjection.duration_sec,
+                            ),
+                            else_=0,
+                        )
+                    ).label("duration"),
+                    func.max(MixcutAsset.updated_at).label("updated_at"),
+                )
+                .select_from(MixcutAsset)
+                .outerjoin(
+                    MixcutAssetProjection,
+                    MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+                )
+                .group_by(MixcutAsset.product_id)
             )
         ).all()
-        asset_counts = {str(product_id): int(count) for product_id, count in asset_rows}
+        stats = {str(row.product_id): row for row in stat_rows}
+
         folder_rows = (
             await self.session.execute(
                 select(MixcutFolder.product_id, func.count()).group_by(MixcutFolder.product_id)
             )
         ).all()
         folder_counts = {str(product_id): int(count) for product_id, count in folder_rows}
+
+        ranked_previews = (
+            select(
+                MixcutAsset.product_id.label("product_id"),
+                MixcutAsset.id.label("reference_id"),
+                MixcutAsset.library_asset_id.label("library_asset_id"),
+                MixcutAssetProjection.name.label("name"),
+                MixcutAssetProjection.duration_sec.label("duration_sec"),
+                MixcutAssetProjection.has_cover.label("has_cover"),
+                func.row_number()
+                .over(
+                    partition_by=MixcutAsset.product_id,
+                    order_by=(MixcutAsset.created_at.desc(), MixcutAsset.id.desc()),
+                )
+                .label("rank"),
+            )
+            .select_from(MixcutAsset)
+            .join(
+                MixcutAssetProjection,
+                MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+            )
+            .where(
+                MixcutAssetProjection.valid.is_(True),
+                MixcutAssetProjection.kind == "video",
+                MixcutAssetProjection.has_cover.is_(True),
+            )
+            .subquery()
+        )
+        preview_rows = (
+            await self.session.execute(
+                select(ranked_previews)
+                .where(ranked_previews.c.rank <= 4)
+                .order_by(ranked_previews.c.product_id, ranked_previews.c.rank)
+            )
+        ).all()
+        prefix = self.settings.api_prefix
+        previews: dict[str, list[MixcutProductPreviewOut]] = {}
+        for row in preview_rows:
+            previews.setdefault(str(row.product_id), []).append(
+                MixcutProductPreviewOut(
+                    reference_id=str(row.reference_id),
+                    name=str(row.name or ""),
+                    duration_sec=row.duration_sec,
+                    cover_url=(
+                        f"{prefix}/library/assets/{row.library_asset_id}/thumbnail"
+                        if row.has_cover
+                        else None
+                    ),
+                )
+            )
+
         stmt = select(MixcutProduct)
         if not include_archived:
             stmt = stmt.where(MixcutProduct.archived.is_(False))
@@ -1226,17 +1307,30 @@ class MixcutAssetService:
                 stmt.order_by(MixcutProduct.sort_order, MixcutProduct.name)
             )
         ).all()
-        return [
-            MixcutProductOut(
-                id=row.id,
-                name=row.name,
-                sort_order=row.sort_order,
-                archived=row.archived,
-                asset_count=asset_counts.get(row.id, 0),
-                folder_count=folder_counts.get(row.id, 0),
+        result: list[MixcutProductOut] = []
+        for row in rows:
+            stat = stats.get(row.id)
+            updated = [row.updated_at]
+            if stat is not None and stat.updated_at is not None:
+                updated.append(stat.updated_at)
+            result.append(
+                MixcutProductOut(
+                    id=row.id,
+                    name=row.name,
+                    sort_order=row.sort_order,
+                    archived=row.archived,
+                    asset_count=int(stat.asset_count) if stat is not None else 0,
+                    folder_count=folder_counts.get(row.id, 0),
+                    video_count=int(stat.video_count or 0) if stat is not None else 0,
+                    image_count=int(stat.image_count or 0) if stat is not None else 0,
+                    total_duration_sec=(
+                        float(stat.duration or 0) if stat is not None else 0.0
+                    ),
+                    updated_at=max(updated),
+                    preview_assets=previews.get(row.id, []),
+                )
             )
-            for row in rows
-        ]
+        return result
 
     async def list_folders(self, product_id: str | None) -> list[MixcutFolderOut]:
         """文件夹只读列表：前端自己按 parentId 拼树。"""

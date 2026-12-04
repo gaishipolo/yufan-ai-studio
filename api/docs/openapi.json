@@ -20039,6 +20039,40 @@
             "type": "integer",
             "title": "Foldercount",
             "default": 0
+          },
+          "videoCount": {
+            "type": "integer",
+            "title": "Videocount",
+            "default": 0
+          },
+          "imageCount": {
+            "type": "integer",
+            "title": "Imagecount",
+            "default": 0
+          },
+          "totalDurationSec": {
+            "type": "number",
+            "title": "Totaldurationsec",
+            "default": 0
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          },
+          "previewAssets": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutProductPreviewOut"
+            },
+            "type": "array",
+            "title": "Previewassets"
           }
         },
         "type": "object",
@@ -20089,6 +20123,47 @@
         },
         "type": "object",
         "title": "MixcutProductPatchIn"
+      },
+      "MixcutProductPreviewOut": {
+        "properties": {
+          "referenceId": {
+            "type": "string",
+            "title": "Referenceid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "coverUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverurl"
+          }
+        },
+        "type": "object",
+        "required": [
+          "referenceId",
+          "name"
+        ],
+        "title": "MixcutProductPreviewOut",
+        "description": "产品卡上的视频缩略图（取最近加入、可用且有封面的视频）。"
       },
       "MixcutRemovedOut": {
         "properties": {

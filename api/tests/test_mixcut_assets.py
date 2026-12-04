@@ -432,8 +432,10 @@ def test_mixcut_products_and_folders_are_readable(client: TestClient) -> None:
     """产品墙和目录树的数据源：只读列表带引用数，空库返回空数组。"""
     import asyncio
 
+    from sqlalchemy import update
+
     from db.session import get_session_factory
-    from modules.mixcut.models import MixcutFolder, MixcutProduct
+    from modules.mixcut.models import MixcutAssetProjection, MixcutFolder, MixcutProduct
 
     headers = admin_headers(client)
     assert client.get(f"{API}/mixcut/products", headers=headers).status_code == 200
@@ -479,6 +481,38 @@ def test_mixcut_products_and_folders_are_readable(client: TestClient) -> None:
     assert [item["libraryAssetId"] for item in placed_refs] == [asset["id"]]
     assert placed_refs[0]["productId"] == "prod_demo"
     assert placed_refs[0]["folderId"] == "fold_demo"
+
+    # 产品卡预览：把这条引用改成「有封面的有效视频」，列表要带缩略图与统计。
+    async def promote_preview() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(MixcutAssetProjection)
+                .where(MixcutAssetProjection.library_asset_id == asset["id"])
+                .values(
+                    kind="video",
+                    has_cover=True,
+                    valid=True,
+                    duration_sec=8,
+                    library_state="active",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(promote_preview())
+    demo = next(
+        item
+        for item in client.get(f"{API}/mixcut/products", headers=headers).json()["data"]
+        if item["id"] == "prod_demo"
+    )
+    assert (demo["assetCount"], demo["folderCount"]) == (1, 1)
+    assert (demo["videoCount"], demo["imageCount"]) == (1, 0)
+    assert demo["totalDurationSec"] == 8
+    assert demo["updatedAt"]
+    assert len(demo["previewAssets"]) == 1
+    preview = demo["previewAssets"][0]
+    assert preview["referenceId"] == placed_refs[0]["id"]
+    assert preview["durationSec"] == 8
+    assert preview["coverUrl"].endswith(f"/library/assets/{asset['id']}/thumbnail")
 
     # 「未归属 / 未归档」视图：有产品或有文件夹的引用不出现在这两个视图里
     unassigned = _references(client, headers, unassignedProduct=True, pageSize=100)

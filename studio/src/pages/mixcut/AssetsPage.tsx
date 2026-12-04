@@ -73,7 +73,7 @@ import {
 import { folderErrorMessage } from '@/features/mixcut/model/folderMessages';
 import { flattenFolders, folderBreadcrumb } from '@/features/mixcut/model/folderTree';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
-import { formatDuration } from '@/shared/lib/format';
+import { formatDuration, formatRelative } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
 import {
   Button,
@@ -95,7 +95,7 @@ const PAGE_SIZE = 24;
 const ASSET_PANE_GRID =
   'grid gap-4 xl:grid-cols-[200px_minmax(0,1fr)] xl:items-start';
 const ASSET_CARD_GRID =
-  'grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8';
+  'grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7';
 const UNFILED = 'unfiled';
 /** 批量下拉里的「未归属 / 未归档」哨兵：空字符串留给「还没选」。 */
 const CLEAR = '__clear';
@@ -1077,29 +1077,88 @@ export default function MixcutAssetsPage() {
                 />
               ) : (
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-                  {productRows.map((product) => (
-                    <button
-                      key={product.id}
-                      type="button"
-                      onClick={() => goTo({ view: 'product', product: product.id })}
-                      className="group relative flex min-h-32 flex-col gap-2 rounded-panel border border-line bg-panel p-3 text-left transition-colors hover:border-ink-soft focus-ring"
-                    >
-                      <span className="flex min-w-0 items-center gap-2 text-xs font-semibold text-ink">
-                        <Package size={14} className="shrink-0 text-ink-mute" />
-                        <span className="min-w-0 truncate">{product.name}</span>
-                        {product.archived && <Chip>已归档</Chip>}
-                      </span>
-                      <span className="mt-auto text-meta text-ink-mute">
-                        {product.assetCount ?? 0} 条素材 · {product.folderCount ?? 0} 个目录
-                      </span>
-                      <span
-                        aria-hidden
-                        className="absolute right-3 top-3 text-meta text-ink-mute transition-transform group-hover:translate-x-0.5"
+                  {productRows.map((product) => {
+                    const previews = product.previewAssets ?? [];
+                    return (
+                      <button
+                        key={product.id}
+                        type="button"
+                        onClick={() => goTo({ view: 'product', product: product.id })}
+                        className="group relative flex min-h-44 flex-col gap-2.5 rounded-panel border border-line bg-panel p-3 text-left transition-colors hover:border-ink-soft focus-ring"
                       >
-                        →
-                      </span>
-                    </button>
-                  ))}
+                        <span className="flex min-w-0 items-center gap-2 text-xs font-semibold text-ink">
+                          <Package size={14} className="shrink-0 text-ink-mute" />
+                          <span className="min-w-0 truncate">{product.name}</span>
+                          {product.archived && <Chip>已归档</Chip>}
+                          <span
+                            aria-hidden
+                            className="ml-auto shrink-0 text-meta text-ink-mute transition-transform group-hover:translate-x-0.5"
+                          >
+                            →
+                          </span>
+                        </span>
+
+                        <span aria-hidden className="grid grid-cols-4 gap-1.5">
+                          {previews.map((preview) => (
+                            <span
+                              key={preview.referenceId}
+                              className="relative aspect-[9/16] overflow-hidden rounded-md bg-line-soft"
+                            >
+                              <CoverImage
+                                src={preview.coverUrl ?? undefined}
+                                seed={preview.referenceId}
+                                className="h-full w-full"
+                              />
+                              {preview.durationSec ? (
+                                <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-micro text-white">
+                                  {formatDuration(Math.round(preview.durationSec))}
+                                </span>
+                              ) : null}
+                            </span>
+                          ))}
+                          {Array.from(
+                            { length: Math.max(0, 4 - previews.length) },
+                            (_, index) => (
+                              <span
+                                key={`empty-${index}`}
+                                className="aspect-[9/16] rounded-md border border-dashed border-line-soft bg-panel-soft/40"
+                              />
+                            ),
+                          )}
+                        </span>
+
+                        <span className="mt-auto flex flex-col gap-1 text-meta text-ink-mute">
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span>
+                              {product.assetCount ?? 0} 条素材 · {product.folderCount ?? 0} 个目录
+                            </span>
+                            {(product.videoCount ?? 0) > 0 && (
+                              <>
+                                <span aria-hidden>·</span>
+                                <span>{product.videoCount} 视频</span>
+                              </>
+                            )}
+                            {(product.imageCount ?? 0) > 0 && (
+                              <>
+                                <span aria-hidden>·</span>
+                                <span>{product.imageCount} 图片</span>
+                              </>
+                            )}
+                          </span>
+                          <span className="flex flex-wrap items-center gap-x-2 text-micro">
+                            {(product.totalDurationSec ?? 0) > 0 && (
+                              <span>
+                                总时长 {formatDuration(Math.round(product.totalDurationSec ?? 0))}
+                              </span>
+                            )}
+                            {product.updatedAt && (
+                              <span>最近更新 {formatRelative(product.updatedAt)}</span>
+                            )}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 

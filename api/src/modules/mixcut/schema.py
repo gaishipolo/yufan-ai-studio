@@ -41,6 +41,15 @@ class MixcutAssetSummaryOut(CamelModel):
     invalid: int = 0
 
 
+class MixcutProductPreviewOut(CamelModel):
+    """产品卡上的视频缩略图（取最近加入、可用且有封面的视频）。"""
+
+    reference_id: str
+    name: str
+    duration_sec: float | None = None
+    cover_url: str | None = None
+
+
 class MixcutProductOut(CamelModel):
     id: str
     name: str
@@ -49,6 +58,11 @@ class MixcutProductOut(CamelModel):
     #: 引用数（不是去重后的素材数）
     asset_count: int = 0
     folder_count: int = 0
+    video_count: int = 0
+    image_count: int = 0
+    total_duration_sec: float = 0
+    updated_at: UtcDateTime | None = None
+    preview_assets: list[MixcutProductPreviewOut] = Field(default_factory=list)
 
 
 class MixcutFolderOut(CamelModel):

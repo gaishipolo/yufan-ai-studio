@@ -1446,6 +1446,11 @@ export interface MixcutProductOut {
   archived?: boolean;
   assetCount?: number;
   folderCount?: number;
+  videoCount?: number;
+  imageCount?: number;
+  totalDurationSec?: number;
+  updatedAt?: string | null;
+  previewAssets?: MixcutProductPreviewOut[];
 }
 
 /** MixcutProductPatchIn */
@@ -1453,6 +1458,14 @@ export interface MixcutProductPatchIn {
   name?: string | null;
   sortOrder?: number | null;
   archived?: boolean | null;
+}
+
+/** 产品卡上的视频缩略图（取最近加入、可用且有封面的视频）。 */
+export interface MixcutProductPreviewOut {
+  referenceId: string;
+  name: string;
+  durationSec?: number | null;
+  coverUrl?: string | null;
 }
 
 /** MixcutRemovedOut */
