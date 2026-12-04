@@ -60,11 +60,26 @@ def trusted_networks() -> _Networks:
 
 
 def _as_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    """解析成地址对象；不是合法 IP 就返回 None（IPv6 带方括号也认）。"""
+    """解析成地址对象；不是合法 IP 就返回 None（IPv6 带方括号也认）。
+
+    **IPv4-mapped IPv6（`::ffff:127.0.0.1`）归一成 IPv4**：dual-stack 监听
+    （`--host ::`）下对端就是这个形态，而 `IPv4Network.__contains__(IPv6Address)`
+    直接返回 False（**不抛错**）→ 可信代理认不出来 → 完全不读 XFF →
+    限流全站共用一个桶、审计来源 IP 全是代理。归一之后
+    `TRUSTED_PROXIES=127.0.0.1` 两种写法等价。
+
+    `ipaddress.IPv6Address.ipv4_mapped` 是 3.13 才有的属性，而 `pyproject` 写的是
+    `>=3.11`，所以这里按字节前缀自己判。
+    """
     try:
-        return ipaddress.ip_address(host.strip().strip("[]"))
+        addr = ipaddress.ip_address(host.strip().strip("[]"))
     except ValueError:
         return None
+    if isinstance(addr, ipaddress.IPv6Address):
+        packed = addr.packed
+        if packed[:12] == b"\x00" * 10 + b"\xff\xff":
+            return ipaddress.IPv4Address(packed[12:])
+    return addr
 
 
 def _is_trusted(host: str, nets: _Networks) -> bool:
