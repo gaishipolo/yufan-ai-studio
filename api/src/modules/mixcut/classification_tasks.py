@@ -1,10 +1,17 @@
-"""AI 分类任务：发起、读取、取消、单条重试。
+"""AI 分类任务：发起、读取、取消、单条重试与应用建议。
 
-这一层**不调用模型**，也**不写素材**：它把「一次批量分类运行」这件事本身落库
-（任务 + 逐条建议占位），并在提交后把 `mixcut.classify` 投进队列；真正的串行
-调用在 `classification_worker` 里做，审核与应用在更后面。分开的理由是**钱**：
-发起一次错误的批量 = 立刻产生 N 次付费调用，而这几条校验（未分类、1–10 条、
-视频、50MB / 30 秒、视频模型）必须比任何一次请求都早失败。
+这一层**不调用模型**：发起/读取/取消/重试只管理任务与建议，真正的串行调用在
+`classification_worker` 里做。**应用**（`apply_suggestions`）是唯一在这里写素材的
+路径——人工审核确认后，才把建议里的类别/标签原子写进素材；建议本身永远不会自动
+应用。这样分开的理由是**钱**：发起一次错误的批量 = 立刻产生 N 次付费调用，而
+这几条校验（未分类、1–10 条、视频、50MB / 30 秒、视频模型）必须比任何一次请求
+都早失败。
+
+## 应用为什么逐条跳过而不是整批失败
+
+审核时素材可能刚好被人工整理过，或者词表被改过。一条冲突让另外九条作废，用户就
+得重新发起一次付费任务。所以应用只写「仍未分类且版本与发起快照一致」的素材，
+其余条目置为「已跳过」并在结果与审计里写清原因；人工结果永远不被覆盖。
 
 ## 为什么设置在这里冻结
 
@@ -48,9 +55,10 @@ job。token 与耗时**不清零**：那行记录的是一次素材分类的总�
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, cast
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -89,10 +97,16 @@ from modules.mixcut.errors import (
 from modules.mixcut.models import (
     MixcutAsset,
     MixcutAssetProjection,
+    MixcutAssetTag,
+    MixcutCategory,
     MixcutClassificationSuggestion,
     MixcutClassificationTask,
+    MixcutTag,
 )
 from modules.mixcut.schema import (
+    MixcutClassifyApplyIn,
+    MixcutClassifyApplyOut,
+    MixcutClassifyApplyResultOut,
     MixcutClassifySuggestionOut,
     MixcutClassifyTaskOut,
     MixcutClassifyTaskSettingsOut,
@@ -100,6 +114,7 @@ from modules.mixcut.schema import (
 from modules.mixcut.status import (
     CLASSIFY_SUGGESTION_ACTIVE_STATUSES,
     CLASSIFY_TASK_ACTIVE_STATUSES,
+    ClassifyApplyOutcome,
     ClassifySuggestionStatus,
     ClassifyTaskStatus,
 )
@@ -900,7 +915,390 @@ async def retry_suggestion(
     return await get_task(session, task_id)
 
 
+# --------------------------------------------------------------------------- #
+# 审核与应用：把人工确认后的类别/标签原子写进素材
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True, slots=True)
+class _ApplyItem:
+    """一次应用请求里的一条：建议 id + 人工编辑后的类别/标签。"""
+
+    suggestion_id: str
+    category_id: str | None
+    tag_ids: tuple[str, ...]
+
+
+#: 建议当前状态不能应用时的固定文案。`succeeded` 不在这里：它才可应用，
+#: 冲突由素材侧判断。漏掉的状态退回带中文状态名的通用文案。
+_NOT_APPLICABLE_REASONS: dict[str, str] = {
+    str(ClassifySuggestionStatus.APPLIED): "这条建议已经应用过，未重复写入",
+    str(ClassifySuggestionStatus.SKIPPED): "这条建议已经跳过，未应用",
+    str(ClassifySuggestionStatus.PENDING): "这条素材还没有分类结果，不能应用",
+    str(ClassifySuggestionStatus.RUNNING): "这条素材还在分类中，不能应用",
+    str(ClassifySuggestionStatus.FAILED): "这条素材分类失败，不能应用；请重新发起或重试",
+}
+
+
+def _normalize_apply_items(payload: MixcutClassifyApplyIn) -> list[_ApplyItem]:
+    """校验请求形状：1–10 条、建议 id 非空且不重复、类别空白归一为空。
+
+    与发起任务同一批上限：一个任务最多 10 条建议，应用也不该接受更多。
+    重复建议直接拒绝而不是静默去重：同一行写两次会让「应用了几条」与实际不一致。
+    """
+    items = payload.items
+    if not items:
+        raise MixcutClassifyTaskInvalid("请至少选择一条要应用的建议")
+    if len(items) > MAX_CLASSIFY_BATCH_SIZE:
+        raise MixcutClassifyTaskInvalid(
+            f"一次最多应用 {MAX_CLASSIFY_BATCH_SIZE} 条建议，当前提交了 {len(items)} 条"
+        )
+    normalized: list[_ApplyItem] = []
+    seen: set[str] = set()
+    for item in items:
+        suggestion_id = item.suggestion_id.strip()
+        if not suggestion_id:
+            raise MixcutClassifyTaskInvalid("建议 id 不能为空，请刷新结果后重试")
+        if suggestion_id in seen:
+            raise MixcutClassifyTaskInvalid("同一条建议不能在一次应用里重复出现，请去掉重复项")
+        seen.add(suggestion_id)
+        category_id = (item.category_id or "").strip() or None
+        # 标签去重但保序：标签行有唯一约束，重复会让整笔写入失败。
+        tag_ids = tuple(
+            dict.fromkeys(tag.strip() for tag in item.tag_ids if tag and tag.strip())
+        )
+        normalized.append(
+            _ApplyItem(
+                suggestion_id=suggestion_id,
+                category_id=category_id,
+                tag_ids=tag_ids,
+            )
+        )
+    return normalized
+
+
+async def _load_apply_context(
+    session: AsyncSession, task_id: str, wanted: Sequence[_ApplyItem]
+) -> tuple[
+    MixcutClassificationTask,
+    dict[str, MixcutClassificationSuggestion],
+    dict[str, MixcutAsset],
+]:
+    """锁住要写的素材与建议，返回锁内读到的最新状态。
+
+    锁顺序刻意与 `create_task` 一致（**先素材、后任务**，素材按 id 排序）：两个
+    批次交叉勾选时不会互相等成死锁。建议行也在锁内重读一次：预检后、提交前可能
+    已经有人应用过同一条，必须按最新状态决定是写还是跳过。
+
+    SQLite 没有行锁但单写者本来就串行，SQLAlchemy 会静默忽略 `FOR UPDATE`
+    （与 `create_task` 同一约定）。
+    """
+    task = await session.get(MixcutClassificationTask, task_id)
+    if task is None:
+        raise MixcutClassifyTaskNotFound()
+
+    wanted_ids = [item.suggestion_id for item in wanted]
+    initial = list(
+        await session.scalars(
+            select(MixcutClassificationSuggestion).where(
+                MixcutClassificationSuggestion.id.in_(wanted_ids)
+            )
+        )
+    )
+    initial_by_id = {row.id: row for row in initial}
+    missing = [suggestion_id for suggestion_id in wanted_ids if suggestion_id not in initial_by_id]
+    if missing:
+        # 没有 404 号段可用（本模块 404 的 seq 已满），与单条重试同一口径。
+        raise MixcutClassifyTaskInvalid("有建议不存在，请刷新分类结果后重试")
+    foreign = [
+        suggestion_id
+        for suggestion_id in wanted_ids
+        if initial_by_id[suggestion_id].task_id != task.id
+    ]
+    if foreign:
+        raise MixcutClassifyTaskInvalid("有建议不属于该分类任务，请刷新分类结果后重试")
+
+    asset_ids = [initial_by_id[suggestion_id].asset_id for suggestion_id in wanted_ids]
+    assets = list(
+        await session.scalars(
+            select(MixcutAsset)
+            .where(MixcutAsset.id.in_(asset_ids))
+            .order_by(MixcutAsset.id)
+            .with_for_update()
+        )
+    )
+    asset_by_id = {row.id: row for row in assets}
+
+    # 素材锁之后才锁任务（与 `create_task` 同一顺序）；重读一次拿最新状态，
+    # 顺带把并发的 `refresh_task_counts` 排到我们后面。
+    locked_task = await session.scalar(
+        select(MixcutClassificationTask)
+        .where(MixcutClassificationTask.id == task.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked_task is None:  # 并发删除：历史任务本不该消失，按不存在处理
+        raise MixcutClassifyTaskNotFound()
+
+    locked_suggestions = list(
+        await session.scalars(
+            select(MixcutClassificationSuggestion)
+            .where(MixcutClassificationSuggestion.id.in_(wanted_ids))
+            .order_by(MixcutClassificationSuggestion.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    suggestion_by_id = {row.id: row for row in locked_suggestions}
+    return locked_task, suggestion_by_id, asset_by_id
+
+
+async def _load_apply_taxonomy(
+    session: AsyncSession, wanted: Sequence[_ApplyItem]
+) -> tuple[set[str], dict[str, str]]:
+    """一次读出请求里出现的类别与标签，返回 (类别 id 集合, 标签→类别)。"""
+    category_ids = {item.category_id for item in wanted if item.category_id}
+    tag_ids = {tag_id for item in wanted for tag_id in item.tag_ids}
+    known_categories: set[str] = set()
+    if category_ids:
+        known_categories = set(
+            await session.scalars(
+                select(MixcutCategory.id).where(MixcutCategory.id.in_(category_ids))
+            )
+        )
+    tag_category: dict[str, str] = {}
+    if tag_ids:
+        tag_category = {
+            str(tag_id): str(category_id)
+            for tag_id, category_id in (
+                await session.execute(
+                    select(MixcutTag.id, MixcutTag.category_id).where(
+                        MixcutTag.id.in_(tag_ids)
+                    )
+                )
+            ).all()
+        }
+    return known_categories, tag_category
+
+
+def _blocking_reason(
+    *,
+    suggestion: MixcutClassificationSuggestion,
+    asset: MixcutAsset | None,
+    item: _ApplyItem,
+    known_categories: set[str],
+    tag_category: dict[str, str],
+) -> str:
+    """这条建议为什么不能应用；空串 = 可以写。
+
+    顺序就是优先级：建议状态 → 是否明确跳过 → 素材是否还在/仍唯一可写 →
+    类别是否存在 → 标签是否属于该类别。所有拒绝都只影响这一条，不抛异常。
+    """
+    if suggestion.status != str(ClassifySuggestionStatus.SUCCEEDED):
+        return _NOT_APPLICABLE_REASONS.get(
+            suggestion.status,
+            f"建议当前是「"
+            f"{_SUGGESTION_LABELS.get(suggestion.status, suggestion.status)}」，"
+            "不能应用",
+        )
+    if not item.category_id:
+        return "没有选择类别，素材保持未分类"
+    if asset is None:
+        return "素材已被删除，未应用"
+    if asset.category_id:
+        return "素材已经有类别，可能已被人工处理，未覆盖人工结果"
+    if asset.classification_version != suggestion.asset_version:
+        return "素材分类状态已变化（可能已被人工处理），未应用"
+    if item.category_id not in known_categories:
+        return "类别不存在，可能已被删除，未应用"
+    unknown = [tag_id for tag_id in item.tag_ids if tag_id not in tag_category]
+    if unknown:
+        return "有标签不存在，可能已被删除，未应用"
+    mismatched = [
+        tag_id
+        for tag_id in item.tag_ids
+        if tag_category[tag_id] != item.category_id
+    ]
+    if mismatched:
+        return "标签不属于所选类别，未应用"
+    return ""
+
+
+async def apply_suggestions(
+    session: AsyncSession,
+    actor: CurrentUser,
+    task_id: str,
+    payload: MixcutClassifyApplyIn,
+) -> MixcutClassifyApplyOut:
+    """应用一批人工编辑后的建议：能写的原子写入，不能写的逐条跳过并说明原因。
+
+    ## 原子性
+
+    一条建议的「类别 + 标签 + 版本 + 建议状态」在同一个事务里写；批内某条冲突只
+    把这一条置为「已跳过」，其余照常提交。整批不回滚：审核弹窗里一条人工刚处理过
+    的素材不该让另外九条作废。
+
+    ## 不覆盖人工结果
+
+    应用前锁素材行并重读：只有**仍未分类**且 `classification_version` 与发起快照
+    一致时才写。人工改过类别/标签（即使又清空）版本都会前进，因此不会被 AI 覆盖。
+
+    ## 计数
+
+    `applied` 计入任务成功数（与 worker 的 `succeeded` 一样）；被跳过的那条从
+    `succeeded` 挪到 `skipped`，随后按建议真实状态重算任务汇总，二者不会对不上。
+    """
+    wanted = _normalize_apply_items(payload)
+    task, suggestion_by_id, asset_by_id = await _load_apply_context(
+        session, task_id, wanted
+    )
+    known_categories, tag_category = await _load_apply_taxonomy(session, wanted)
+
+    applied = 0
+    skipped = 0
+    results: list[MixcutClassifyApplyResultOut] = []
+    #: (suggestion, 结果状态, 实际写入类别, 实际写入标签, 跳过原因, 版本前/后)
+    audit_rows: list[
+        tuple[
+            MixcutClassificationSuggestion,
+            str,
+            str | None,
+            list[str],
+            str,
+            int | None,
+            int | None,
+        ]
+    ] = []
+
+    for item in wanted:
+        suggestion = suggestion_by_id[item.suggestion_id]
+        asset = asset_by_id.get(suggestion.asset_id)
+        reason = _blocking_reason(
+            suggestion=suggestion,
+            asset=asset,
+            item=item,
+            known_categories=known_categories,
+            tag_category=tag_category,
+        )
+        if reason:
+            # 只有「本来可应用」的建议才落到 skipped；已经应用/失败的行保持原状态
+            # （历史是事实，不能因为一次重复提交被改写）。
+            if suggestion.status == str(ClassifySuggestionStatus.SUCCEEDED):
+                suggestion.status = str(ClassifySuggestionStatus.SKIPPED)
+                suggestion.error = reason
+            skipped += 1
+            results.append(
+                MixcutClassifyApplyResultOut(
+                    suggestion_id=suggestion.id,
+                    asset_id=suggestion.asset_id,
+                    status=str(ClassifyApplyOutcome.SKIPPED),
+                    reason=reason,
+                )
+            )
+            audit_rows.append(
+                (suggestion, str(ClassifyApplyOutcome.SKIPPED), None, [], reason, None, None)
+            )
+            continue
+
+        # 走到这里 `_blocking_reason` 已保证：asset 非空、未分类、版本一致、
+        # 类别存在、标签都属于该类别。
+        assert asset is not None and item.category_id is not None
+        previous_version = int(asset.classification_version or 0)
+        # 未分类素材本来不该有标签；先清空再写，保证「最终标签 = 本次应用结果」。
+        await session.execute(
+            delete(MixcutAssetTag).where(MixcutAssetTag.mixcut_asset_id == asset.id)
+        )
+        asset.category_id = item.category_id
+        asset.classification_version = previous_version + 1
+        for tag_id in item.tag_ids:
+            session.add(MixcutAssetTag(mixcut_asset_id=asset.id, tag_id=tag_id))
+
+        suggestion.status = str(ClassifySuggestionStatus.APPLIED)
+        suggestion.applied_by = actor.id
+        suggestion.applied_at = utcnow()
+        suggestion.applied_category_id = item.category_id
+        suggestion.applied_tag_ids = list(item.tag_ids)
+        suggestion.error = ""
+        applied += 1
+        written_tags = list(item.tag_ids)
+        results.append(
+            MixcutClassifyApplyResultOut(
+                suggestion_id=suggestion.id,
+                asset_id=suggestion.asset_id,
+                status=str(ClassifyApplyOutcome.APPLIED),
+                category_id=item.category_id,
+                tag_ids=written_tags,
+            )
+        )
+        audit_rows.append(
+            (
+                suggestion,
+                str(ClassifyApplyOutcome.APPLIED),
+                item.category_id,
+                written_tags,
+                "",
+                previous_version,
+                previous_version + 1,
+            )
+        )
+
+    # 建议状态变了，任务汇总必须同步：`applied` 计入成功，跳过的从成功挪走。
+    await refresh_task_counts(session, task.id)
+    await session.commit()
+
+    # 汇总是 Core UPDATE 写的，身份映射里那份还是旧值；丢弃后重读一次。
+    session.expire(task)
+    task_out = await get_task(session, task_id)
+
+    # 审计只记动作与结果（谁、哪条素材、实际写了什么、为什么跳过），不记模型
+    # 正文或提示词：它们已经在建议行与任务快照里，长期保留的审计不需要第二份。
+    for (
+        suggestion,
+        outcome,
+        written_category,
+        written_tags,
+        reason,
+        version_before,
+        version_after,
+    ) in audit_rows:
+        await audit(
+            "mixcut.classification.suggestion.apply",
+            actor_id=actor.id,
+            target_type="mixcut_classification_suggestion",
+            target_id=suggestion.id,
+            detail={
+                "task_id": task_out.id,
+                "asset_id": suggestion.asset_id,
+                "library_asset_id": suggestion.library_asset_id,
+                "status": outcome,
+                "applied_category_id": written_category,
+                "applied_tag_ids": written_tags,
+                "reason": reason[:300],
+                "asset_version_before": version_before,
+                "asset_version_after": version_after,
+            },
+        )
+    await audit(
+        "mixcut.classification.task.apply",
+        actor_id=actor.id,
+        target_type="mixcut_classification_task",
+        target_id=task_out.id,
+        detail={
+            "model": task_out.model,
+            "applied": applied,
+            "skipped": skipped,
+            "total_count": task_out.total_count,
+        },
+    )
+
+    return MixcutClassifyApplyOut(
+        applied=applied,
+        skipped=skipped,
+        results=results,
+        task=task_out,
+    )
+
+
 __all__ = [
+    "apply_suggestions",
     "audit_suggestion_finish",
     "cancel_task",
     "create_task",

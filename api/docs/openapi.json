@@ -1996,6 +1996,64 @@
         }
       }
     },
+    "/api/v1/mixcut/classification/tasks/{task_id}/apply": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "应用人工编辑后的分类建议（冲突条目跳过，不覆盖人工结果）",
+        "description": "把审核弹窗里勾选/编辑后的建议写进素材。\n\n- 权限：`mixcut:asset:classify`（与发起/取消/重试同一口径）；\n- 入参：建议 id + 人工确认后的类别/标签；可只提交勾选中的部分；\n- `categoryId` 为空 = 明确跳过这条，素材保持未分类；只写类别、标签留空也允许；\n- 服务端重新校验：建议属于该任务且已完成、类别存在、标签属于类别、素材仍为\n  未分类且版本与发起快照一致；\n- 冲突/已处理逐条跳过并返回原因，不让整批失败，也不覆盖人工结果；\n- 应用成功的条目在同一事务里写素材类别+标签并递增 `classification_version`；\n  任务汇总按建议真实状态重算，返回刷新后的任务。",
+        "operationId": "apply_classification_suggestions_api_v1_mixcut_classification_tasks__task_id__apply_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutClassifyApplyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutClassifyApplyOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/assets": {
       "get": {
         "tags": [
@@ -12836,6 +12894,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutClassificationSettingsOut]"
       },
+      "ApiResponse_MixcutClassifyApplyOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutClassifyApplyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutClassifyApplyOut]"
+      },
       "ApiResponse_MixcutClassifyModelOut_": {
         "properties": {
           "code": {
@@ -19535,6 +19620,137 @@
         ],
         "title": "MixcutClassificationSettingsOut",
         "description": "素材分类的生产配置：模型、提示词、参数与预算。\n\n`customized=false` 表示库里没有保存过，返回的是代码默认值；`model` 为空串\n说明还没有选择视频模型，生产任务发起前必须显式保存。"
+      },
+      "MixcutClassifyApplyIn": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutClassifyApplyItemIn"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "要应用的建议及人工编辑后的类别/标签；1–10 条"
+          }
+        },
+        "type": "object",
+        "title": "MixcutClassifyApplyIn",
+        "description": "应用一批（部分或全部）已完成的建议。\n\n一次请求只处理这个任务里被勾选的条目；未出现的建议保持原状。批内某条冲突\n（素材已被人工分类、版本已变、标签非法等）不会让整批失败，结果里逐条给出原因。"
+      },
+      "MixcutClassifyApplyItemIn": {
+        "properties": {
+          "suggestionId": {
+            "type": "string",
+            "title": "Suggestionid",
+            "description": "分类建议 id"
+          },
+          "categoryId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoryid",
+            "description": "人工确认后的类别 id；null 表示跳过这条建议、素材保持未分类"
+          },
+          "tagIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tagids",
+            "description": "人工勾选后的标签 id；必须属于所选类别，空数组表示只写类别"
+          }
+        },
+        "type": "object",
+        "required": [
+          "suggestionId"
+        ],
+        "title": "MixcutClassifyApplyItemIn",
+        "description": "应用一条建议时**人工编辑后**的类别与标签。\n\n`category_id` 为空 = 操作人明确不采纳这条建议：服务端把建议置为「已跳过」，\n素材保持未分类，不写任何标签（未分类素材不能带标签）。`tag_ids` 可以留空，\n表示只写类别；换类别时标签必须一起换成新类别词表里的项，否则整条跳过。"
+      },
+      "MixcutClassifyApplyOut": {
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "title": "Applied",
+            "default": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutClassifyApplyResultOut"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "task": {
+            "$ref": "#/components/schemas/MixcutClassifyTaskOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task"
+        ],
+        "title": "MixcutClassifyApplyOut",
+        "description": "一次应用的结果汇总 + 刷新后的任务（建议状态与任务计数一致）。"
+      },
+      "MixcutClassifyApplyResultOut": {
+        "properties": {
+          "suggestionId": {
+            "type": "string",
+            "title": "Suggestionid"
+          },
+          "assetId": {
+            "type": "string",
+            "title": "Assetid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "skipped"
+            ],
+            "title": "Status"
+          },
+          "categoryId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoryid"
+          },
+          "tagIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tagids"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "suggestionId",
+          "assetId",
+          "status"
+        ],
+        "title": "MixcutClassifyApplyResultOut",
+        "description": "单条建议的应用结果：`applied` 才真正写入素材。"
       },
       "MixcutClassifyModelOut": {
         "properties": {

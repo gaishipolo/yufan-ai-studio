@@ -343,6 +343,67 @@ class MixcutClassifyTaskOut(CamelModel):
     suggestions: list[MixcutClassifySuggestionOut] = Field(default_factory=list)
 
 
+class MixcutClassifyApplyItemIn(CamelModel):
+    """应用一条建议时**人工编辑后**的类别与标签。
+
+    `category_id` 为空 = 操作人明确不采纳这条建议：服务端把建议置为「已跳过」，
+    素材保持未分类，不写任何标签（未分类素材不能带标签）。`tag_ids` 可以留空，
+    表示只写类别；换类别时标签必须一起换成新类别词表里的项，否则整条跳过。
+    """
+
+    #: 要应用的建议 id（必须属于路径里的任务）
+    suggestion_id: str = Field(description="分类建议 id")
+    #: 空 = 跳过这条建议，素材保持未分类
+    category_id: str | None = Field(
+        default=None,
+        description="人工确认后的类别 id；null 表示跳过这条建议、素材保持未分类",
+    )
+    #: 人工勾选后的标签；空数组 = 只写类别
+    tag_ids: list[str] = Field(
+        default_factory=list,
+        description="人工勾选后的标签 id；必须属于所选类别，空数组表示只写类别",
+    )
+
+
+class MixcutClassifyApplyIn(CamelModel):
+    """应用一批（部分或全部）已完成的建议。
+
+    一次请求只处理这个任务里被勾选的条目；未出现的建议保持原状。批内某条冲突
+    （素材已被人工分类、版本已变、标签非法等）不会让整批失败，结果里逐条给出原因。
+    """
+
+    items: list[MixcutClassifyApplyItemIn] = Field(
+        default_factory=list,
+        description="要应用的建议及人工编辑后的类别/标签；1–10 条",
+    )
+
+
+class MixcutClassifyApplyResultOut(CamelModel):
+    """单条建议的应用结果：`applied` 才真正写入素材。"""
+
+    suggestion_id: str
+    #: 剪辑素材引用 id（建议上的那份快照）
+    asset_id: str
+    #: applied = 已写入素材；skipped = 未写入，原因见 reason
+    status: Literal["applied", "skipped"]
+    #: 实际写入素材的类别；跳过时为 null
+    category_id: str | None = None
+    #: 实际写入素材的标签；跳过时为空
+    tag_ids: list[str] = Field(default_factory=list)
+    #: 跳过原因（已应用 / 已分类 / 版本变化 / 标签非法等）；应用成功为空串
+    reason: str = ""
+
+
+class MixcutClassifyApplyOut(CamelModel):
+    """一次应用的结果汇总 + 刷新后的任务（建议状态与任务计数一致）。"""
+
+    applied: int = 0
+    skipped: int = 0
+    results: list[MixcutClassifyApplyResultOut] = Field(default_factory=list)
+    #: 应用后的任务详情：建议状态、逐条建议与重新计算的汇总都在这里
+    task: MixcutClassifyTaskOut
+
+
 class MixcutClassificationSettingsOut(CamelModel):
     """素材分类的生产配置：模型、提示词、参数与预算。
 

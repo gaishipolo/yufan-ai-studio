@@ -1245,6 +1245,47 @@ export interface MixcutClassificationSettingsOut {
   customized?: boolean;
 }
 
+/** 应用一批（部分或全部）已完成的建议。
+
+一次请求只处理这个任务里被勾选的条目；未出现的建议保持原状。批内某条冲突
+（素材已被人工分类、版本已变、标签非法等）不会让整批失败，结果里逐条给出原因。 */
+export interface MixcutClassifyApplyIn {
+  /** 要应用的建议及人工编辑后的类别/标签；1–10 条 */
+  items?: MixcutClassifyApplyItemIn[];
+}
+
+/** 应用一条建议时**人工编辑后**的类别与标签。
+
+`category_id` 为空 = 操作人明确不采纳这条建议：服务端把建议置为「已跳过」，
+素材保持未分类，不写任何标签（未分类素材不能带标签）。`tag_ids` 可以留空，
+表示只写类别；换类别时标签必须一起换成新类别词表里的项，否则整条跳过。 */
+export interface MixcutClassifyApplyItemIn {
+  /** 分类建议 id */
+  suggestionId: string;
+  /** 人工确认后的类别 id；null 表示跳过这条建议、素材保持未分类 */
+  categoryId?: string | null;
+  /** 人工勾选后的标签 id；必须属于所选类别，空数组表示只写类别 */
+  tagIds?: string[];
+}
+
+/** 一次应用的结果汇总 + 刷新后的任务（建议状态与任务计数一致）。 */
+export interface MixcutClassifyApplyOut {
+  applied?: number;
+  skipped?: number;
+  results?: MixcutClassifyApplyResultOut[];
+  task: MixcutClassifyTaskOut;
+}
+
+/** 单条建议的应用结果：`applied` 才真正写入素材。 */
+export interface MixcutClassifyApplyResultOut {
+  suggestionId: string;
+  assetId: string;
+  status: "applied" | "skipped";
+  categoryId?: string | null;
+  tagIds?: string[];
+  reason?: string;
+}
+
 /** 当前生产分类模型 id（轻量只读）。
 
 素材库发起确认只需要摊开「会调用哪个付费模型」；提示词、采样参数和预算
@@ -3445,6 +3486,8 @@ export interface EndpointData {
   "POST /api/v1/mixcut/classification/tasks": MixcutClassifyTaskOut;
   /** 分类任务状态、汇总与逐条建议 */
   "GET /api/v1/mixcut/classification/tasks/{task_id}": MixcutClassifyTaskOut;
+  /** 应用人工编辑后的分类建议（冲突条目跳过，不覆盖人工结果） */
+  "POST /api/v1/mixcut/classification/tasks/{task_id}/apply": MixcutClassifyApplyOut;
   /** 取消分类任务（未开始的素材不再发送） */
   "POST /api/v1/mixcut/classification/tasks/{task_id}/cancel": MixcutClassifyTaskOut;
   /** 手动重试一条失败的分类建议（只重发这一条） */

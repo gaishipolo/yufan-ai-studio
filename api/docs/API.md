@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **220** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **221** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -327,7 +327,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 55 | 见下方 `4.8` |
+| 混剪 | 56 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1657,7 +1657,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（55 个）
+### 4.8 混剪（56 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1678,6 +1678,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `PUT` | `/api/v1/mixcut/classification/settings` | 保存素材分类生产配置（只有显式保存才写） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/tasks` | 从未分类素材发起 AI 分类任务（排队，逐条产出建议） | 🔒 |
 | `GET` | `/api/v1/mixcut/classification/tasks/{task_id}` | 分类任务状态、汇总与逐条建议 | 🔒 |
+| `POST` | `/api/v1/mixcut/classification/tasks/{task_id}/apply` | 应用人工编辑后的分类建议（冲突条目跳过，不覆盖人工结果） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/tasks/{task_id}/cancel` | 取消分类任务（未开始的素材不再发送） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/tasks/{task_id}/suggestions/{suggestion_id}/retry` | 手动重试一条失败的分类建议（只重发这一条） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/test` | 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） | 🔒 |
@@ -2125,6 +2126,40 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | `startedAt` | `string \| null` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 | `suggestions` | `MixcutClassifySuggestionOut[]` | 否 |  |
+
+#### `POST /api/v1/mixcut/classification/tasks/{task_id}/apply`
+
+**应用人工编辑后的分类建议（冲突条目跳过，不覆盖人工结果）**
+
+把审核弹窗里勾选/编辑后的建议写进素材。
+
+- 权限：`mixcut:asset:classify`（与发起/取消/重试同一口径）；
+- 入参：建议 id + 人工确认后的类别/标签；可只提交勾选中的部分；
+- `categoryId` 为空 = 明确跳过这条，素材保持未分类；只写类别、标签留空也允许；
+- 服务端重新校验：建议属于该任务且已完成、类别存在、标签属于类别、素材仍为
+  未分类且版本与发起快照一致；
+- 冲突/已处理逐条跳过并返回原因，不让整批失败，也不覆盖人工结果；
+- 应用成功的条目在同一事务里写素材类别+标签并递增 `classification_version`；
+  任务汇总按建议真实状态重算，返回刷新后的任务。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `task_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutClassifyApplyIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutClassifyApplyItemIn[]` | 否 | 要应用的建议及人工编辑后的类别/标签；1–10 条 |
+
+**响应** `ApiResponse<MixcutClassifyApplyOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `applied` | `number` | 否 |  |
+| `skipped` | `number` | 否 |  |
+| `results` | `MixcutClassifyApplyResultOut[]` | 否 |  |
+| `task` | `MixcutClassifyTaskOut` | 是 |  |
 
 #### `POST /api/v1/mixcut/classification/tasks/{task_id}/cancel`
 
@@ -7072,6 +7107,55 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `budgetSec` | `number` | 是 | 单条调用的总预算（秒）；保证不小于单次超时 |
 | `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象） |
 | `customized` | `boolean` | 否 | 是否保存过覆盖配置；false 表示代码默认值 |
+
+### `MixcutClassifyApplyIn`
+
+应用一批（部分或全部）已完成的建议。
+
+一次请求只处理这个任务里被勾选的条目；未出现的建议保持原状。批内某条冲突
+（素材已被人工分类、版本已变、标签非法等）不会让整批失败，结果里逐条给出原因。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutClassifyApplyItemIn[]` | 否 | 要应用的建议及人工编辑后的类别/标签；1–10 条 |
+
+### `MixcutClassifyApplyItemIn`
+
+应用一条建议时**人工编辑后**的类别与标签。
+
+`category_id` 为空 = 操作人明确不采纳这条建议：服务端把建议置为「已跳过」，
+素材保持未分类，不写任何标签（未分类素材不能带标签）。`tag_ids` 可以留空，
+表示只写类别；换类别时标签必须一起换成新类别词表里的项，否则整条跳过。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `suggestionId` | `string` | 是 | 分类建议 id |
+| `categoryId` | `string \| null` | 否 | 人工确认后的类别 id；null 表示跳过这条建议、素材保持未分类 |
+| `tagIds` | `string[]` | 否 | 人工勾选后的标签 id；必须属于所选类别，空数组表示只写类别 |
+
+### `MixcutClassifyApplyOut`
+
+一次应用的结果汇总 + 刷新后的任务（建议状态与任务计数一致）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `applied` | `number` | 否 |  |
+| `skipped` | `number` | 否 |  |
+| `results` | `MixcutClassifyApplyResultOut[]` | 否 |  |
+| `task` | `MixcutClassifyTaskOut` | 是 |  |
+
+### `MixcutClassifyApplyResultOut`
+
+单条建议的应用结果：`applied` 才真正写入素材。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `suggestionId` | `string` | 是 |  |
+| `assetId` | `string` | 是 |  |
+| `status` | `"applied" \| "skipped"` | 是 |  |
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `reason` | `string` | 否 |  |
 
 ### `MixcutClassifyModelOut`
 

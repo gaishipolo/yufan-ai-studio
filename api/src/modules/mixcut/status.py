@@ -78,3 +78,10 @@ CLASSIFY_SUGGESTION_ACTIVE_STATUSES = (
     ClassifySuggestionStatus.PENDING,
     ClassifySuggestionStatus.RUNNING,
 )
+
+
+class ClassifyApplyOutcome(StrEnum):
+    """一次应用里单条建议的结果：要么真的写进素材，要么带原因跳过。"""
+
+    APPLIED = "applied"
+    SKIPPED = "skipped"
