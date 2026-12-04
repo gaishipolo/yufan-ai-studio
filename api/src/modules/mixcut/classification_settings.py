@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import BadRequest, Conflict
+from core.model_references import CLASSIFICATION_SETTINGS_META_KEY
 from db.app_meta import get_json, read_entry, set_json
 from modules.mixcut.classification_config import (
     DEFAULT_BUDGET_SEC,
@@ -36,8 +37,10 @@ from modules.mixcut.classification_config import (
     require_video_model,
 )
 
-#: 键带域名前缀，与 `llm.random_rewrite` / `permissions.catalog` 同一约定。
-CLASSIFICATION_SETTINGS_KEY = "mixcut.classification.settings"
+#: 键与字段名归 core 管：`llm_config` 的改名/迁移要改这里的模型 id，而业务模块之间
+#: 不许互相 import。仍按域名前缀命名，与 `llm.random_rewrite` / `permissions.catalog`
+#: 同一约定。
+CLASSIFICATION_SETTINGS_KEY = CLASSIFICATION_SETTINGS_META_KEY
 
 
 @dataclass(frozen=True, slots=True)

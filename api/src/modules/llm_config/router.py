@@ -33,7 +33,7 @@ from infra.llm.providers.source import normalize_provider_name, provider_config
 from infra.runtime_settings.crypto import SecretKeyMissing
 from infra.runtime_settings.resolve import ConfigUnavailable, get_resolver
 from infra.runtime_settings.store import RuntimeConflict
-from modules.llm_config.migration import rename_provider, sync_random_settings_after_rename
+from modules.llm_config.migration import rename_provider
 from modules.llm_config.schema import (
     FetchModelsIn,
     FetchModelsOut,
@@ -254,11 +254,9 @@ async def rename_provider_endpoint(
     _: None = Depends(rate_limit("llm_config.write", limit=settings.rate_limit_default_per_min)),
 ) -> ApiResponse[LlmProviderOut]:
     with _write_errors():
+        # 键、模型前缀、降级链、运行期模型引用（随机改写 / 素材分类）在同一笔提交里
+        # 一起迁移：引用没跟上时分类任务会静默指向不存在的模型。
         result = await rename_provider(session, name, payload.name, actor.id)
-    # 运行期随机改写配置里可能存着 old/* 的模型 id；一并跟着改名。
-    await sync_random_settings_after_rename(
-        session, name, result, actor=actor.id
-    )
     await audit(
         "llm_config.provider.rename",
         actor_id=actor.id,
