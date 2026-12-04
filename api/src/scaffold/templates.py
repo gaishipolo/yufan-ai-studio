@@ -308,7 +308,12 @@ class ${Name}Store:
     async def mark_submitting(self, record_id: str) -> bool:
         # 调供应商**之前**落一次「提交意图」：进程崩在「已受理 → 写库」之间时，
         # 这是唯一能说明「可能已计费」的痕迹，没有它重启会重复提交
-        raise NotImplementedFeature("TODO: submit_attempts += 1")
+        #
+        # **必须带 CAS**：只有 `submit_attempts == 0` 时才写。租约过期后两个
+        # worker 会同时接手同一行，没有这个谓词两边都能抢到提交权 →
+        # 各调一次 submit() → 双计费。用 `db.guarded_update.update_with_predicate`
+        # 把 `submit_attempts == 0` 放进同一条 SQL，不要读-改-写。
+        raise NotImplementedFeature("TODO: submit_attempts += 1（且只在 submit_attempts == 0 时写）")
 
     async def clear_submit_attempt(self, record_id: str) -> bool:
         # 拿到了明确异常，说明本次提交没成功，清掉意图以便安全重试

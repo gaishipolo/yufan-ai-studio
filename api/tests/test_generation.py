@@ -1051,7 +1051,13 @@ def test_submit_budget_follows_driver_declaration(
 
 
 def test_submit_budget_falls_back_when_driver_silent() -> None:
-    """驱动没声明预算时回退框架默认值，且不能因为解析失败而拒绝提交。"""
+    """驱动没声明预算时回退框架默认值，且不能因为解析失败而拒绝提交。
+
+    **认不出形态时按同步算**（兜底也带上落盘预算）：预算是上限，多给只会让
+    「卡住的提交」晚一点被杀掉；少给则会让同步供应商的落盘被 job 硬超时腰斩
+    → 重投 → 走轮询 → 同步驱动判死 → 已付费的结果丢失。
+    """
+    from core.config import settings
 
     class _Store:
         async def load(self, record_id: str) -> GenerationRecord:
@@ -1071,7 +1077,10 @@ def test_submit_budget_falls_back_when_driver_silent() -> None:
     budget = asyncio.run(
         GenerationRunner(MemoryJobQueue())._submit_budget("test-budget-missing", "r1")
     )
-    assert budget == GenerationRunner._DEFAULT_SUBMIT_TIMEOUT_SEC
+    assert budget >= GenerationRunner._DEFAULT_SUBMIT_TIMEOUT_SEC
+    assert budget >= float(settings.generation_persist_timeout_sec), (
+        "兜底预算必须容得下落盘：形态认不出来时按同步算"
+    )
 
 
 def test_build_request_failure_is_not_treated_as_delivered() -> None:
@@ -1129,6 +1138,147 @@ def test_build_request_failure_is_not_treated_as_delivered() -> None:
 
     assert "无法构造" in failed["error"]
     assert "可能已计费" not in failed["error"], "请求没发出去，别把锅推给上游"
+
+
+def test_submit_slot_taken_backs_off_instead_of_failing() -> None:
+    """提交权被别人抢走 → 退避重试，**不能判失败**。
+
+    CAS 生效后，两个 worker 可能同时接手同一行：一个抢到提交权，另一个
+    `mark_submitting` 返回 False。后者的正确处置是「让位、稍后再来」——
+    判成失败会让用户以为这次生成没发生，而赢家那边其实已经在提交了。
+    """
+    failed: dict[str, str] = {}
+    reads: list[int] = []
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            # 第一次读：还没被别人抢（submit_attempts=0）→ 走过「提交结果未知」
+            # 那个早退分支；第二次读（CAS 失败后重读）：别人已经抢走了。
+            reads.append(1)
+            return GenerationRecord(
+                id=record_id,
+                kind="test-slot-taken",
+                model="seedance-2.5",
+                prompt="p",
+                status="queued",
+                owner_id="u_001",
+                submit_attempts=0 if len(reads) == 1 else 1,
+            )
+
+        async def mark_submitting(self, record_id: str) -> bool:
+            return False  # CAS 失败：提交权已被别人占用
+
+        async def mark_failed(self, record_id: str, error: str) -> bool:
+            failed["error"] = error
+            return True
+
+    class _Pipeline:
+        kind = "test-slot-taken"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:
+            raise AssertionError("抢不到提交权就不该构造请求")
+
+    register_pipeline(_Pipeline)
+    with pytest.raises(Exception):
+        asyncio.run(
+            GenerationRunner(MemoryJobQueue()).handle_submit(
+                Job(
+                    name=JOB_SUBMIT,
+                    payload={"kind": "test-slot-taken", "record_id": "r1"},
+                )
+            )
+        )
+
+    assert not failed, f"抢不到提交权不该判失败，却写了：{failed.get('error')}"
+
+
+def test_submit_slot_taken_by_a_finished_submission_does_not_resubmit() -> None:
+    """别人已经提交成功 → 放弃本次提交，**绝不重复提交**。
+
+    记录上已经有 external_id 时，赢家会排轮询；这里再提交一次就是第二笔账单。
+    """
+    failed: dict[str, str] = {}
+    reads: list[int] = []
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            # 第一次读：还没拿到任务号；第二次读（CAS 失败后重读）：赢家已经提交成功
+            reads.append(1)
+            return GenerationRecord(
+                id=record_id,
+                kind="test-slot-done",
+                model="seedance-2.5",
+                prompt="p",
+                status="queued" if len(reads) == 1 else "running",
+                owner_id="u_001",
+                external_id=None if len(reads) == 1 else "ext-1",
+            )
+
+        async def mark_submitting(self, record_id: str) -> bool:
+            return False
+
+        async def mark_failed(self, record_id: str, error: str) -> bool:
+            failed["error"] = error
+            return True
+
+    class _Pipeline:
+        kind = "test-slot-done"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:
+            raise AssertionError("记录已由他人提交，不该再构造请求")
+
+    register_pipeline(_Pipeline)
+    asyncio.run(
+        GenerationRunner(MemoryJobQueue()).handle_submit(
+            Job(name=JOB_SUBMIT, payload={"kind": "test-slot-done", "record_id": "r1"})
+        )
+    )
+
+    assert not failed, f"记录已由他人提交，不该判失败：{failed.get('error')}"
+
+
+def test_every_store_implementation_guards_the_submit_slot_with_a_cas() -> None:
+    """**每个** `mark_submitting` 实现都必须带 `submit_attempts == 0` 谓词。
+
+    终态谓词不够：租约过期后两个 worker 会同时接手同一行，两边都「不是终态」
+    → 都抢到提交权 → 各调一次 `provider.submit()` → 双计费。
+    这里是静态守卫：新增模块的 store 忘了 CAS，CI 直接红。
+    """
+    import ast
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "src"
+    targets = [
+        src / "modules" / "task" / "pipeline.py",
+        src / "modules" / "image" / "pipeline.py",
+        src / "modules" / "model_driver" / "store.py",
+    ]
+    missing: list[str] = []
+    for path in targets:
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        found = False
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.AsyncFunctionDef) or node.name != "mark_submitting":
+                continue
+            for sub in ast.walk(node):
+                if (
+                    isinstance(sub, ast.Compare)
+                    and isinstance(sub.left, ast.Attribute)
+                    and sub.left.attr == "submit_attempts"
+                ):
+                    found = True
+        if not found:
+            missing.append(str(path.relative_to(src)))
+    assert not missing, f"这些 mark_submitting 没有 submit_attempts 的 CAS 谓词：{missing}"
 
 
 def test_strict_pipeline_wins_through_the_router_not_a_backdoor(

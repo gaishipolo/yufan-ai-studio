@@ -38,6 +38,7 @@ from core.metrics import METRICS
 from core.ports.accounts import account_is_active
 from core.ports.billing import BillingSample, billing
 from core.ports.library_ingest import get_library_ingest, has_library_ingest
+from core.ports.host import PortUnavailable
 from core.ports.library_lookup import get_library_lookup, has_library_lookup
 from db.outbox import record as record_event
 from db.session import get_session_factory
@@ -271,8 +272,19 @@ class GenerationRunner:
         框架按 120 秒取消 handler，任务重投时 `submit_attempts=1` 且没有
         external_id，于是被判「提交结果未知」——钱可能花了、图丢了、还不许重试。
         预算解析失败一律回退默认值：算不出来也必须能提交。
+
+        **同步形态（`supports_poll=False`）必须把落盘预算也算进来**：同步供应商在
+        `submit` 里就等到了结果，落盘发生在**同一个 submit job 内**（见
+        `handle_submit` 的 `_settle`）。轮询侧早就把落盘放在查询预算之外
+        （`_poll_job_timeout` = 查询 + 落盘 + 余量）——提交侧漏了这一项，
+        落盘就会被 job 的硬超时腰斩：重投 → 走轮询 → 同步驱动判死 →
+        已付费的产物丢失，而失败文案还引导用户重试（= 第二笔账单）。
+
+        **形态认不出来时按同步算**：预算是上限，多给只会让「卡住的提交」
+        晚一点被杀掉，不会让正常提交变慢。
         """
         declared: object = None
+        sync_shape = True
         try:
             async with get_session_factory()() as session:
                 record = await get_pipeline(kind).store(session).load(record_id)
@@ -283,11 +295,18 @@ class GenerationRunner:
                     if isinstance(provider, SubmitBudget)
                     else None
                 )
+                sync_shape = not provider.supports_poll
         except Exception:  # noqa: BLE001 - 预算算不出来不该阻止提交
             logger.warning("提交超时预算解析失败，按默认值 kind=%s id=%s", kind, record_id)
         if not isinstance(declared, (int, float)) or isinstance(declared, bool) or declared <= 0:
-            return self._DEFAULT_SUBMIT_TIMEOUT_SEC
-        return float(declared) + self._SUBMIT_TIMEOUT_MARGIN_SEC
+            base = self._DEFAULT_SUBMIT_TIMEOUT_SEC
+        else:
+            base = float(declared)
+        budget = base + self._SUBMIT_TIMEOUT_MARGIN_SEC
+        if sync_shape:
+            # 同步形态的落盘就在这个 job 里，得给它留出预算
+            budget += float(settings.generation_persist_timeout_sec)
+        return budget
 
     async def resume(self, kind: str, record_id: str, *, delay: float = 0) -> None:
         """进程重启后恢复：只续轮询，**绝不重新提交**。
@@ -365,13 +384,33 @@ class GenerationRunner:
                 # 「记录提交意图」不是「调用供应商」：它出错说明代码有问题
                 # （典型是脚手架里的占位实现），此时请求根本没发出去。
                 # 必须在 try 之外拦下来：落进下面的分支会被误判成「可能已计费」（R4-03）
+                slot_taken = False
                 try:
                     if not await store.mark_submitting(record_id):
-                        # 排队期间已被取消（或记录被删）：不能再向供应商提交，
-                        # 否则用户已经看到「已取消」，账单却照样产生
-                        logger.info("记录已终态，放弃提交 kind=%s id=%s", kind, record_id)
-                        return
-                    await session.commit()
+                        # 抢不到提交权：**三种情况必须分开**。合成一种就会把
+                        # 「别人正在提交」当成「记录已终态」而放弃本轮，
+                        # 或者把「别人已经提交成功」当成失败。
+                        fresh = await store.load(record_id)
+                        if fresh is None or fresh.terminal:
+                            # 排队期间已被取消（或记录被删）：不能再向供应商提交，
+                            # 否则用户已经看到「已取消」，账单却照样产生
+                            logger.info("记录已终态，放弃提交 kind=%s id=%s", kind, record_id)
+                            return
+                        if fresh.submitted:
+                            # 别人已经提交成功：赢家会排轮询，这里绝不重复提交
+                            logger.info(
+                                "记录已由他人提交，放弃本次提交 kind=%s id=%s",
+                                kind,
+                                record_id,
+                            )
+                            return
+                        # 未终态、未提交：别人正持有提交权 → 退避重试（不判失败）
+                        logger.info(
+                            "提交权已被他人占用，退避重试 kind=%s id=%s", kind, record_id
+                        )
+                        slot_taken = True
+                    else:
+                        await session.commit()
                 except Exception as exc:  # noqa: BLE001
                     logger.exception(
                         "提交准备失败（未调用供应商）kind=%s id=%s", kind, record_id
@@ -385,6 +424,12 @@ class GenerationRunner:
                         message=f"提交准备失败：{exc}"[:_MAX_ERROR_LEN],
                     )
                     return
+
+                if slot_taken:
+                    # 别人持有提交权 → 抛出去让 worker 退避重试。
+                    # **不能在上面的 try 里 raise**：那会被 except 捕到并判成
+                    # 「提交准备失败」而把任务判死 —— 那正是要避免的结果。
+                    raise
 
                 # 「解析供应商 + 构造请求」都发生在请求发出**之前**，出错是我们
                 # 自己的 bug（模型配置写错、记录缺字段）。放进下面的 try 会被
@@ -607,7 +652,12 @@ class GenerationRunner:
                         owner_id=record.owner_id,
                         model=record.model,
                         result=sync_result,
-                        external_id=record.external_id,
+                        # 用**刚拿到的**任务号，不是提交前读到的快照：
+                        # record 是进 submit 之前加载的，那时的 external_id 还是空的
+                        # —— 落盘失败时 OutputNotPersisted 的文案里就会说
+                        # 「（未取得任务号）」，而真实任务号已经入库了。
+                        # 这个异常的设计目的正是让用户凭任务号去核对。
+                        external_id=resolved_id,
                     )
                     return
 
@@ -668,14 +718,22 @@ class GenerationRunner:
                         )
                         return
                     if not record.external_id:
-                        # 状态被重置过（如手动重试），重新走提交
+                        # 记录没有任务号：**不在这儿发起提交**。
+                        #
+                        # 旧实现在这里 dispatch，理由是「状态被重置过（如手动重试）
+                        # 就重新走提交」。但手动重试自己会排一条提交作业，而
+                        # **用户点重试后旧的轮询作业还留在队列里**——旧作业醒来时
+                        # 记录可能恰好没有 external_id（新提交还没完成），于是它
+                        # 再发一次提交 = 第二笔账单。
+                        #
+                        # 现在只记日志返回：提交归提交作业，这里再排一次就是双提交。
                         logger.info(
-                            "轮询改走提交：记录没有 external_id kind=%s id=%s polls=%d",
+                            "轮询跳过：记录没有 external_id（提交由提交作业负责）"
+                            " kind=%s id=%s polls=%d",
                             kind,
                             record_id,
                             polls,
                         )
-                        await self.dispatch(kind, record_id)
                         return
 
                     if self._timed_out(record):
@@ -767,7 +825,12 @@ class GenerationRunner:
                                 polls,
                                 exc,
                             )
-                            next_delay = self._backoff(polls, base=base_interval)
+                            # **必须在这里收手**：解析供应商失败时 `provider` 根本没绑定，
+                            # 往下走就是 NameError → 被下面那个 `except Exception`
+                            # 当成「轮询失败（稍后重试）」吞掉：日志里只剩一句误导性的
+                            # 重试提示，真因（模型已下线）被埋掉，任务还在队列里反复空转。
+                            # 声明「保留等人工核对」的流水线，正是不该再自动轮询。
+                            return
                         else:
                             message = str(exc)[:_MAX_ERROR_LEN]
                             logger.warning(
@@ -897,7 +960,7 @@ class GenerationRunner:
                                     kind=kind,
                                     record_id=record_id,
                                     owner_id=record.owner_id,
-                                    message=(result.error or "生成失败")[:_MAX_ERROR_LEN],
+                                    message=self._failure_message(record, result),
                                 ):
                                     return
                                 await session.commit()
@@ -1155,7 +1218,10 @@ class GenerationRunner:
                 "资产库入库端口未注册，生成结果不落草稿箱 kind=%s id=%s", kind, record_id
             )
             if raise_on_error:
-                raise RuntimeError("资产库入库端口未注册，等待可用后重试")
+                # 用**专用异常**：outbox 据此判断「这是暂时失败，挂起等库上线」，
+                # 而不是「重试几次后转 failed 留档」——后者会让生成成功的任务
+                # 在草稿箱里永远缺一条，而这条链路的承诺恰恰是「等库上线后补齐」。
+                raise PortUnavailable("资产库入库端口未注册，等待可用后重试")
             return
         try:
             record = await pipeline.store(session).load(record_id)
@@ -1283,6 +1349,27 @@ class GenerationRunner:
         )
         SETTLED.inc(kind=kind, outcome="succeeded")
         return True
+
+    @staticmethod
+    def _failure_message(record: GenerationRecord, result: GenerationProgress) -> str:
+        """失败文案：同步形态不能引导「重新提交」。
+
+        同步供应商的 `poll()` 只会说「不支持轮询；请重新提交」——而那条记录
+        **可能已经付费完成**，照着做就是第二笔账单。这里换成「结果未知，
+        请到供应商后台核对」。
+
+        `submit_mode` 是提交时落库的形态快照（"sync" / "async"）；
+        迁移前的老记录是 None，那时保持原文案（认不出来就不改）。
+        """
+        message = (result.error or "生成失败")[:_MAX_ERROR_LEN]
+        if record.submit_mode == "sync" and (
+            "请重新提交" in message or "不支持轮询" in message
+        ):
+            return (
+                "同步供应商的结果未能确认（可能已付费完成）："
+                "请到供应商后台核对，不要直接重新提交（会产生第二笔账单）"
+            )[:_MAX_ERROR_LEN]
+        return message
 
     async def _settle_failed(
         self,

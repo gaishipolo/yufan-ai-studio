@@ -27,7 +27,7 @@ from core.naming import generated_file_name
 from core.ports.library_ingest import IngestRequest
 from core.ports.library_lookup import LibraryAssetKind
 from core.ports.org_directory import user_names
-from db.guarded_update import update_unless_terminal
+from db.guarded_update import update_with_predicate, update_unless_terminal
 from generation.pipeline import register_pipeline
 from generation.spec import (
     STATUS_FAILED,
@@ -199,16 +199,21 @@ class ImageJobStore:
 
         同时记下 `started_at`：巡检按「什么时候开始提交」判陈旧，
         才不会把排队很久、其实刚开始干活的任务当成孤儿（见 maintenance）。
+
+        **CAS：`submit_attempts` 必须是 0 才写**。租约过期后两个 worker 会同时
+        接手同一行；没有这个谓词，两边都能抢到提交权 → 各调一次
+        `provider.submit()` → 双计费。
         """
-        return await update_unless_terminal(
+        return await update_with_predicate(
             self.session,
             ImageJob,
             record_id,
-            _TERMINAL,
             {
                 "submit_attempts": ImageJob.submit_attempts + 1,
                 "started_at": datetime.now(tz=UTC),
             },
+            ImageJob.status.not_in(tuple(_TERMINAL)),
+            ImageJob.submit_attempts == 0,
         )
 
     async def clear_submit_attempt(self, record_id: str) -> bool:

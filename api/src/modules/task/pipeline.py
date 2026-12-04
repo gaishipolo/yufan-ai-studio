@@ -22,7 +22,7 @@ from core.logging import get_logger
 from core.naming import generated_file_name
 from core.ports.library_ingest import IngestRequest
 from core.ports.library_lookup import LibraryAssetKind, LibraryAssetRef, get_library_lookup
-from db.guarded_update import update_unless_terminal
+from db.guarded_update import update_with_predicate, update_unless_terminal
 from db.session import get_session_factory
 from generation.pipeline import register_pipeline
 from generation.spec import GenerationRecord
@@ -236,16 +236,22 @@ class VideoTaskStore:
         return [self._to_recovery_record(row) for row in rows]
 
     async def mark_submitting(self, record_id: str) -> bool:
-        """调用供应商前先落一次「提交意图」，崩在中途时重启能识别出来。"""
-        return await update_unless_terminal(
+        """调用供应商前先落一次「提交意图」，崩在中途时重启能识别出来。
+
+        **CAS：`submit_attempts` 必须是 0 才写**。租约过期后两个 worker 会同时
+        接手同一行；没有这个谓词，两边都能抢到提交权 → 各调一次
+        `provider.submit()` → 双计费。
+        """
+        return await update_with_predicate(
             self.session,
             VideoTask,
             record_id,
-            _TERMINAL,
             {
                 "submit_attempts": VideoTask.submit_attempts + 1,
                 "started_at": datetime.now(tz=UTC),
             },
+            VideoTask.status.not_in(tuple(_TERMINAL)),
+            VideoTask.submit_attempts == 0,
         )
 
     async def clear_submit_attempt(self, record_id: str) -> bool:
