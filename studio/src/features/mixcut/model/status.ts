@@ -33,3 +33,28 @@ export function orderStatusLabel(status: string): string {
 export function cutStatusLabel(status: string): string {
   return CUT_STATUS_LABEL[status] ?? status;
 }
+
+const CLASSIFY_TASK_STATUS_LABEL: Record<string, string> = {
+  queued: '排队中',
+  running: '运行中',
+  completed: '已完成',
+  cancelled: '已取消',
+  failed: '失败',
+};
+
+const CLASSIFY_SUGGESTION_STATUS_LABEL: Record<string, string> = {
+  pending: '等待',
+  running: '处理中',
+  succeeded: '已出建议',
+  failed: '失败',
+  applied: '已应用',
+  skipped: '已跳过',
+};
+
+export function classifyTaskStatusLabel(status: string): string {
+  return CLASSIFY_TASK_STATUS_LABEL[status] ?? status;
+}
+
+export function classifySuggestionStatusLabel(status: string): string {
+  return CLASSIFY_SUGGESTION_STATUS_LABEL[status] ?? status;
+}

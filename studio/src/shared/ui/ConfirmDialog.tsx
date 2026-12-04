@@ -31,6 +31,11 @@ export interface ConfirmDialogProps {
   confirmTone?: 'primary' | 'danger';
   confirmLabel?: string;
   cancelLabel?: string;
+  /**
+   * 确认按钮额外禁用：例如重复提交的前置条件是「生产模型还没保存」。
+   * 只影响确认按钮，取消仍然可用 —— 让人退得出去。
+   */
+  confirmDisabled?: boolean;
   /** 提交中：确认按钮转圈并禁用，取消也禁用。 */
   busy?: boolean;
   onCancel: () => void;
@@ -63,6 +68,7 @@ export function ConfirmDialog({
   confirmTone = 'primary',
   confirmLabel = '确认',
   cancelLabel = '取消',
+  confirmDisabled,
   busy,
   onCancel,
   onConfirm,
@@ -120,7 +126,13 @@ export function ConfirmDialog({
           <Button size="sm" variant="ghost" className="ml-auto" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
-          <Button size="sm" variant={confirmTone} loading={busy} onClick={onConfirm}>
+          <Button
+            size="sm"
+            variant={confirmTone}
+            loading={busy}
+            disabled={confirmDisabled}
+            onClick={onConfirm}
+          >
             {confirmLabel}
           </Button>
         </div>

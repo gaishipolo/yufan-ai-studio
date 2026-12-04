@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
@@ -7,6 +7,8 @@ import type {
   MixcutAssetPatchIn,
   MixcutAssetsIn,
   MixcutBulkIn,
+  MixcutClassifyTaskIn,
+  MixcutClassifyTaskOut,
   MixcutFolderCopyIn,
   MixcutFolderIn,
   MixcutFolderPatchIn,
@@ -48,6 +50,7 @@ export const mixcutKeys = {
   reuse: (id: string) => [...mixcutKeys.all, 'reuse', id] as const,
   poolPreview: (productId: string, segment: MixcutOrderSegment) =>
     [...mixcutKeys.all, 'pool-preview', productId, segment] as const,
+  classifyTask: (taskId: string) => [...mixcutKeys.all, 'classify-task', taskId] as const,
 };
 
 export function useMixcutTaxonomy(params: MixcutTaxonomyParams = {}) {
@@ -484,6 +487,69 @@ export function useUpdateMixcutDraft() {
       mixcutApi.updateOrder(id, body),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+    },
+  });
+}
+
+/** 任务还在产出建议：只有排队/运行时才值得轮询。 */
+export function isClassifyTaskActive(status: string | undefined): boolean {
+  return status === 'queued' || status === 'running';
+}
+
+/**
+ * 发起一次 AI 分类任务。
+ *
+ * 建任务不改素材（只有建议），所以这里不刷新列表；等任务走到终态时
+ * 由 `useMixcutClassifyTask` 统一刷新一次，避免「刚发起就闪一下」。
+ */
+export function useCreateMixcutClassifyTask() {
+  return useMutation({
+    mutationFn: (body: MixcutClassifyTaskIn) => mixcutApi.createClassificationTask(body),
+  });
+}
+
+/**
+ * 读取分类任务并**只在进行中轮询**（2.5s）。终态一次后停。
+ *
+ * 任务在后台跑，弹窗只是观察者：关闭弹窗停止轮询，任务继续；重新打开时
+ * 立刻拉一次最新状态。终态时刷新素材列表/计数，因为建议虽然不自动写素材，
+ * 用户仍需要看到最新的未分类计数（以及后续审核页的结果）。
+ */
+export function useMixcutClassifyTask(taskId: string | null) {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: mixcutKeys.classifyTask(taskId ?? ''),
+    enabled: !!taskId,
+    queryFn: () => mixcutApi.classificationTask(taskId!),
+    // 排队也能被 worker 很快领走，用短间隔；终态后 refetchInterval 变 false。
+    refetchInterval: (current) =>
+      isClassifyTaskActive(current.state.data?.status) ? 2500 : false,
+  });
+
+  // 同一个任务只刷新一次列表：轮询可能多次返回同一终态。
+  const refreshedTask = useRef<string | null>(null);
+  const status = query.data?.status;
+  useEffect(() => {
+    if (!taskId || !status || isClassifyTaskActive(status)) return;
+    if (refreshedTask.current === taskId) return;
+    refreshedTask.current = taskId;
+    // 只刷素材集合/计数：任务与建议自己就是这次查询的数据。
+    void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'assets'] });
+    void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'asset'] });
+    void client.invalidateQueries({ queryKey: mixcutKeys.assetSummary() });
+    void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'taxonomy'] });
+  }, [client, status, taskId]);
+
+  return query;
+}
+
+/** 取消任务：未开始的建议会被后端置为「已跳过」，把返回值写回缓存省一次读取。 */
+export function useCancelMixcutClassifyTask() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) => mixcutApi.cancelClassificationTask(taskId),
+    onSuccess: (task: MixcutClassifyTaskOut) => {
+      client.setQueryData(mixcutKeys.classifyTask(task.id), task);
     },
   });
 }

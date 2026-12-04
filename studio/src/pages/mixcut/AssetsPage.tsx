@@ -18,6 +18,7 @@ import {
   Play,
   Plus,
   Settings2,
+  Sparkles,
   Tags,
   Trash2,
   X,
@@ -43,6 +44,7 @@ import {
 import { AddToMixcutModal } from '@/features/mixcut/ui/AddToMixcutModal';
 import { AssetDetailModal } from '@/features/mixcut/ui/AssetDetailModal';
 import { AssetPreviewModal } from '@/features/mixcut/ui/AssetPreviewModal';
+import { ClassifyTaskDialog } from '@/features/mixcut/ui/ClassifyTaskDialog';
 import {
   AssetQuickEditModal,
   type AssetQuickEditMode,
@@ -70,6 +72,7 @@ import {
   pasteSummary,
   type ExplorerClipboard,
 } from '@/features/mixcut/model/explorer';
+import { classifyBlockedReason } from '@/features/mixcut/model/classify';
 import { folderErrorMessage } from '@/features/mixcut/model/folderMessages';
 import { flattenFolders, folderBreadcrumb } from '@/features/mixcut/model/folderTree';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
@@ -101,6 +104,16 @@ const UNFILED = 'unfiled';
 const UNCLASSIFIED = '__unclassified';
 /** 批量下拉里的「未归属 / 未归档」哨兵：空字符串留给「还没选」。 */
 const CLEAR = '__clear';
+/** 最近一次 AI 分类任务 id：关闭弹窗/刷新页面后还能重新打开（Task 5 换成任务历史）。 */
+const RECENT_CLASSIFY_KEY = 'mixcut.classify.recent-task';
+
+function readRecentClassifyTask(): string | null {
+  try {
+    return localStorage.getItem(RECENT_CLASSIFY_KEY);
+  } catch {
+    return null;
+  }
+}
 
 type BulkAction =
   | 'setCategory'
@@ -167,6 +180,9 @@ export default function MixcutAssetsPage() {
 
   const canManage = useCan('mixcut:asset:manage');
   const canManageTaxonomy = useCan('mixcut:taxonomy:manage');
+  // AI 分类会花钱，权限独立于「管理素材」；没有它入口仍然可见但禁用。
+  const canClassify = useCan('mixcut:asset:classify');
+  const canSelect = canManage || canClassify;
   const inProduct = view === 'product' && !!productId;
   const taxonomyScope = useMemo(() => {
     if (inProduct) {
@@ -228,6 +244,14 @@ export default function MixcutAssetsPage() {
   const folderMutations = useFolderMutations();
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // AI 分类弹窗：确认阶段带素材 id，运行阶段带任务 id；关闭只关弹窗，任务继续跑。
+  const [classifySession, setClassifySession] = useState<{
+    assetIds: string[];
+    taskId: string | null;
+  } | null>(null);
+  const [recentClassifyTask, setRecentClassifyTask] = useState<string | null>(
+    readRecentClassifyTask,
+  );
   const [bulkCategory, setBulkCategory] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pending, setPending] = useState<LibraryAssetOut[]>([]);
@@ -325,6 +349,8 @@ export default function MixcutAssetsPage() {
       : selectedUnclassified
         ? '未分类素材没有标签，请先设类别'
         : undefined;
+  /** AI 分类入口被禁用的原因；空 = 可以发起。规则与后端发起校验一致。 */
+  const classifyBlocked = classifyBlockedReason(selectedAssets, selected.size, canClassify);
   const quickEditTags = useMemo(
     () =>
       quickEdit
@@ -383,6 +409,37 @@ export default function MixcutAssetsPage() {
   );
 
   const resetSelection = () => setSelected(new Set());
+
+  /** 发起 AI 分类：先把当前选择快照进弹窗，确认后才真正建任务。 */
+  const openClassify = () => {
+    if (classifyBlocked || selected.size === 0) return;
+    setClassifySession({ assetIds: [...selected], taskId: null });
+  };
+
+  /** 重新打开最近一次任务（弹窗关闭后任务仍在后台跑）。 */
+  const openRecentClassify = () => {
+    if (!recentClassifyTask) return;
+    setClassifySession({ assetIds: [], taskId: recentClassifyTask });
+  };
+
+  const rememberClassifyTask = (taskId: string) => {
+    setRecentClassifyTask(taskId);
+    try {
+      localStorage.setItem(RECENT_CLASSIFY_KEY, taskId);
+    } catch {
+      /* 隐私模式下写不了本地存储：本次会话内仍能重新打开。 */
+    }
+  };
+
+  const forgetClassifyTask = () => {
+    setRecentClassifyTask(null);
+    setClassifySession(null);
+    try {
+      localStorage.removeItem(RECENT_CLASSIFY_KEY);
+    } catch {
+      /* 同上 */
+    }
+  };
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -763,6 +820,8 @@ export default function MixcutAssetsPage() {
   const keyHandler = useRef<(event: KeyboardEvent) => void>(() => {});
   keyHandler.current = (event) => {
     if (!showsGrid) return;
+    // 键盘快捷键都是整理动作；只有 classify 权限的人用不上，别让它发出注定 403 的请求。
+    if (!canManage) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest('textarea, select, [contenteditable="true"]')) return;
     if (
@@ -890,7 +949,9 @@ export default function MixcutAssetsPage() {
           event.dataTransfer?.setData(ASSET_DRAG_MIME, JSON.stringify(ids));
           if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
         }}
-        onContextMenu={(event) => openAssetMenu(event, asset)}
+        onContextMenu={(event) => {
+          if (canManage) openAssetMenu(event, asset);
+        }}
         className="relative flex aspect-[9/16] flex-col overflow-hidden rounded-panel border border-line bg-panel hover:border-ink-soft focus-within:ring-2 focus-within:ring-primary/70"
       >
         <div className="relative min-h-0 flex-1">
@@ -979,7 +1040,7 @@ export default function MixcutAssetsPage() {
           </div>
         </div>
 
-        {canManage && (
+        {canSelect && (
           <label className="absolute left-1 top-1 z-10 grid h-6 w-6 cursor-pointer place-items-center rounded">
             <input
               type="checkbox"
@@ -1045,6 +1106,15 @@ export default function MixcutAssetsPage() {
         }
         actions={
           <div className="flex gap-1.5">
+            {recentClassifyTask && (
+              <Button
+                icon={<Sparkles size={14} />}
+                title="重新打开最近一次 AI 分类任务（关闭弹窗后任务仍在后台运行）"
+                onClick={openRecentClassify}
+              >
+                最近分类任务
+              </Button>
+            )}
             {canManageTaxonomy && (
               <Button icon={<Package size={14} />} onClick={() => setProductsOpen(true)}>
                 管理产品
@@ -1464,88 +1534,108 @@ export default function MixcutAssetsPage() {
                 </>
               ) : null}
 
-              {canManage && selected.size > 0 && (
+              {canSelect && selected.size > 0 && (
                 <div
                   role="region"
                   aria-label="批量操作"
                   className="fixed inset-x-4 bottom-4 z-drawer mx-auto flex max-w-6xl flex-wrap items-center gap-2 rounded-panel border border-line-strong bg-panel px-3 py-2 text-xs shadow-float"
                 >
                   <span className="font-semibold text-ink">已选 {selected.size} 条</span>
-                  <Select
-                    value={bulkCategory}
-                    options={[
-                      { value: '', label: '选类别…' },
-                      ...categories.map((category) => ({
-                        value: category.id,
-                        label: category.name,
-                      })),
-                    ]}
-                    onChange={(event) => setBulkCategory(event.target.value)}
-                  />
+                  {canManage && (
+                    <>
+                      <Select
+                        value={bulkCategory}
+                        options={[
+                          { value: '', label: '选类别…' },
+                          ...categories.map((category) => ({
+                            value: category.id,
+                            label: category.name,
+                          })),
+                        ]}
+                        onChange={(event) => setBulkCategory(event.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        disabled={!bulkCategory || bulk.isPending}
+                        onClick={() => runBulk('setCategory', { categoryId: bulkCategory })}
+                      >
+                        设类别
+                      </Button>
+                      <Select
+                        aria-label="批量设产品"
+                        value={bulkProduct}
+                        options={[
+                          { value: '', label: '设产品…' },
+                          { value: CLEAR, label: '未归属产品' },
+                          ...productRows.map((product) => ({
+                            value: product.id,
+                            label: product.name,
+                          })),
+                        ]}
+                        onChange={(event) => setBulkProduct(event.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        disabled={!bulkProduct || bulk.isPending}
+                        onClick={() =>
+                          runBulk('setProduct', {
+                            productId: bulkProduct === CLEAR ? '' : bulkProduct,
+                          })
+                        }
+                      >
+                        设产品
+                      </Button>
+                    </>
+                  )}
                   <Button
                     size="sm"
-                    disabled={!bulkCategory || bulk.isPending}
-                    onClick={() => runBulk('setCategory', { categoryId: bulkCategory })}
+                    icon={<Sparkles size={13} />}
+                    disabled={!!classifyBlocked || bulk.isPending}
+                    title={classifyBlocked}
+                    onClick={openClassify}
                   >
-                    设类别
+                    AI 分类
                   </Button>
-                  <Select
-                    aria-label="批量设产品"
-                    value={bulkProduct}
-                    options={[
-                      { value: '', label: '设产品…' },
-                      { value: CLEAR, label: '未归属产品' },
-                      ...productRows.map((product) => ({
-                        value: product.id,
-                        label: product.name,
-                      })),
-                    ]}
-                    onChange={(event) => setBulkProduct(event.target.value)}
-                  />
-                  <Button
-                    size="sm"
-                    disabled={!bulkProduct || bulk.isPending}
-                    onClick={() =>
-                      runBulk('setProduct', {
-                        productId: bulkProduct === CLEAR ? '' : bulkProduct,
-                      })
-                    }
-                  >
-                    设产品
-                  </Button>
-                  {inProduct && (
+                  {classifyBlocked && (
+                    <span className="text-meta text-ink-mute">{classifyBlocked}</span>
+                  )}
+                  {canManage && inProduct && (
                     <span className="text-ink-mute max-xl:hidden">
                       整理目录：选中后 Ctrl+X 剪切、到目标目录 Ctrl+V 粘贴，或直接拖拽
                     </span>
                   )}
-                  {tagsBlockedReason && (
+                  {canManage && tagsBlockedReason && (
                     <span className="text-meta text-ink-mute">{tagsBlockedReason}</span>
                   )}
-                  <Button
-                    size="sm"
-                    disabled={bulk.isPending || bulkTags.length === 0}
-                    title={tagsBlockedReason}
-                    onClick={() => openBulkTags('addTags')}
-                  >
-                    加标签
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={bulk.isPending || bulkTags.length === 0}
-                    title={tagsBlockedReason}
-                    onClick={() => openBulkTags('removeTags')}
-                  >
-                    去标签
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={bulk.isPending}
-                    onClick={() => setConfirmRemove('selected')}
-                  >
-                    移出剪辑库
-                  </Button>
+                  {canManage && (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={bulk.isPending || bulkTags.length === 0}
+                        title={tagsBlockedReason}
+                        onClick={() => openBulkTags('addTags')}
+                      >
+                        加标签
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={bulk.isPending || bulkTags.length === 0}
+                        title={tagsBlockedReason}
+                        onClick={() => openBulkTags('removeTags')}
+                      >
+                        去标签
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={bulk.isPending}
+                        onClick={() => setConfirmRemove('selected')}
+                      >
+                        移出剪辑库
+                      </Button>
+                    </>
+                  )}
                   <Button size="sm" variant="ghost" onClick={resetSelection}>
                     取消选择
                   </Button>
@@ -1766,6 +1856,26 @@ export default function MixcutAssetsPage() {
           if (confirmFolderDelete) deleteFolder(confirmFolderDelete);
         }}
       />
+
+      {classifySession && (
+        <ClassifyTaskDialog
+          assetIds={classifySession.assetIds}
+          taskId={classifySession.taskId}
+          canClassify={canClassify}
+          categories={categories}
+          tags={tags}
+          onClose={() => setClassifySession(null)}
+          onCreated={(taskId) => {
+            rememberClassifyTask(taskId);
+            setClassifySession((current) =>
+              current ? { ...current, taskId } : current,
+            );
+            // 任务已接管这批素材：旧选择继续挂着会和刷新后的列表对不上。
+            resetSelection();
+          }}
+          onForget={forgetClassifyTask}
+        />
+      )}
 
       <ExplorerContextMenu
         position={menu ? { x: menu.x, y: menu.y } : null}

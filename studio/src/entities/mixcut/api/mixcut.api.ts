@@ -13,6 +13,8 @@ import type {
   MixcutBulkIn,
   MixcutBulkOut,
   MixcutCategoryOut,
+  MixcutClassifyTaskIn,
+  MixcutClassifyTaskOut,
   MixcutEstimateIn,
   MixcutEstimateOut,
   MixcutFolderCopyIn,
@@ -125,6 +127,14 @@ export const mixcutApi = {
   remove: (referenceId: string) =>
     api.delete<MixcutAssetRemovedOut>(`/mixcut/assets/${referenceId}`),
   bulk: (body: MixcutBulkIn) => api.post<MixcutBulkOut>('/mixcut/assets/bulk', body),
+  /* AI 分类：发起与取消会花钱（`mixcut:asset:classify`），读取只要素材读权限。
+     生产配置（模型 / 提示词）仍由 LLM 配置页实体管理，这里只消费任务。 */
+  createClassificationTask: (body: MixcutClassifyTaskIn) =>
+    api.post<MixcutClassifyTaskOut>('/mixcut/classification/tasks', body),
+  classificationTask: (taskId: string) =>
+    api.get<MixcutClassifyTaskOut>(`/mixcut/classification/tasks/${taskId}`),
+  cancelClassificationTask: (taskId: string) =>
+    api.post<MixcutClassifyTaskOut>(`/mixcut/classification/tasks/${taskId}/cancel`),
   createCategory: (body: MixcutTaxonomyNameIn) =>
     api.post<MixcutCategoryOut>('/mixcut/categories', body),
   updateCategory: (id: string, body: MixcutTaxonomyPatchIn) =>

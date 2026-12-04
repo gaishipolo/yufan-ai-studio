@@ -1,0 +1,319 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  MixcutAssetOut,
+  MixcutClassifyTaskOut,
+  MixcutProductOut,
+} from '@/shared/api/schema';
+import MixcutAssetsPage from './AssetsPage';
+
+const {
+  listMock,
+  productsMock,
+  foldersMock,
+  createTaskMock,
+  cancelTaskMock,
+  taskMock,
+  canMock,
+  toastMock,
+  mutationsStub,
+} = vi.hoisted(() => ({
+  listMock: vi.fn(),
+  productsMock: vi.fn(),
+  foldersMock: vi.fn(),
+  createTaskMock: vi.fn(),
+  cancelTaskMock: vi.fn(),
+  taskMock: vi.fn(),
+  canMock: vi.fn(),
+  toastMock: vi.fn(),
+  mutationsStub: () => ({
+    create: { mutate: vi.fn(), isPending: false },
+    update: { mutate: vi.fn(), isPending: false },
+    remove: { mutate: vi.fn(), isPending: false },
+  }),
+}));
+
+vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
+  useMixcutTaxonomy: () => ({
+    data: {
+      categories: [{ id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 1 }],
+      tags: [],
+      unclassified: 2,
+    },
+  }),
+  useMixcutAssetSummary: () => ({
+    data: { allReferences: 3, unassigned: 0, unfiled: 0, unclassified: 2, invalid: 0 },
+  }),
+  useMixcutProducts: productsMock,
+  useMixcutFolders: foldersMock,
+  useMixcutAssets: listMock,
+  useAddMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+  useRemoveMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
+  useBulkMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+  useCopyMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+  useMoveMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+  useCopyMixcutFolder: () => ({ mutate: vi.fn(), isPending: false }),
+  usePatchMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
+  useMixcutAssetDetail: () => ({ data: undefined, isLoading: false }),
+  useMixcutAssetVideo: () => ({ url: null, isLoading: false }),
+  useProductMutations: mutationsStub,
+  useFolderMutations: mutationsStub,
+  useCreateMixcutClassifyTask: () => ({ mutate: createTaskMock, isPending: false }),
+  useCancelMixcutClassifyTask: () => ({ mutate: cancelTaskMock, isPending: false }),
+  useMixcutClassifyTask: taskMock,
+}));
+
+vi.mock('@/entities/llm/api/llm-config.api', () => ({
+  llmConfigApi: {
+    classificationSettings: vi.fn(async () => ({
+      model: 'video-model-x',
+      systemPrompt: 'prompt',
+      temperature: 0.2,
+      maxTokens: 1024,
+      timeoutSec: 120,
+      budgetSec: 180,
+      customized: true,
+    })),
+  },
+}));
+
+vi.mock('@/shared/access/use-access', () => ({ useCan: canMock }));
+vi.mock('@/shared/lib/toast', () => ({ toast: toastMock }));
+
+vi.mock('@/entities/library/ui/LibraryPicker', () => ({ LibraryPicker: () => null }));
+vi.mock('@/features/mixcut/ui/AddToMixcutModal', () => ({ AddToMixcutModal: () => null }));
+vi.mock('@/features/mixcut/ui/AssetDetailModal', () => ({ AssetDetailModal: () => null }));
+vi.mock('@/features/mixcut/ui/TaxonomyManagerModal', () => ({
+  TaxonomyManagerModal: () => null,
+}));
+vi.mock('@/features/mixcut/ui/ProductManagerModal', () => ({
+  ProductManagerModal: () => null,
+}));
+vi.mock('@/features/mixcut/ui/FolderManagerModal', () => ({
+  FolderManagerModal: () => null,
+}));
+
+const PRODUCT: MixcutProductOut = { id: 'prod_1', name: '春装', sortOrder: 1, assetCount: 2 };
+
+function asset(patch: Partial<MixcutAssetOut> & Pick<MixcutAssetOut, 'id'>): MixcutAssetOut {
+  return {
+    libraryAssetId: `lib_${patch.id}`,
+    name: `${patch.id}.mp4`,
+    kind: 'video',
+    categoryId: null,
+    tagIds: [],
+    valid: true,
+    durationSec: 12,
+    createdAt: '2026-12-01T00:00:00Z',
+    ...patch,
+  };
+}
+
+const UNCLASSIFIED_A = asset({ id: 'ref_a', name: '待整理A.mp4' });
+const UNCLASSIFIED_B = asset({ id: 'ref_b', name: '待整理B.mp4' });
+const CLASSIFIED = asset({ id: 'ref_c', name: '已分类.mp4', categoryId: 'cat_front' });
+const LONG_VIDEO = asset({ id: 'ref_long', name: '超长.mp4', durationSec: 45 });
+
+const TASK: MixcutClassifyTaskOut = {
+  id: 'task_1',
+  status: 'running',
+  createdBy: 'user_1',
+  model: 'video-model-x',
+  promptVersion: 'v1',
+  settings: {
+    model: 'video-model-x',
+    temperature: 0.2,
+    maxTokens: 1024,
+    timeoutSec: 120,
+    budgetSec: 180,
+  },
+  totalCount: 3,
+  createdAt: '2026-12-04T00:00:00Z',
+  suggestions: [
+    {
+      id: 'sug_1',
+      assetId: 'ref_a',
+      position: 0,
+      status: 'succeeded',
+      categoryId: 'cat_front',
+      tagIds: [],
+      confidence: 0.9,
+      reason: '前段口播',
+      totalTokens: 120,
+      elapsedMs: 1500,
+    },
+    { id: 'sug_2', assetId: 'ref_b', position: 1, status: 'running' },
+    { id: 'sug_3', assetId: 'ref_c', position: 2, status: 'pending' },
+  ],
+};
+
+function queryOf(items: MixcutAssetOut[]) {
+  return {
+    data: { items, total: items.length, page: 1, pageSize: 24 },
+    isLoading: false,
+    isFetching: false,
+    error: null,
+  };
+}
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/mixcut/assets?view=all']}>
+        <MixcutAssetsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('剪辑素材库 · AI 分类入口', () => {
+  beforeEach(() => {
+    localStorage.removeItem('mixcut.classify.recent-task');
+    listMock.mockReset();
+    productsMock.mockReset().mockReturnValue({ data: [PRODUCT], isLoading: false });
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false });
+    createTaskMock.mockReset();
+    cancelTaskMock.mockReset();
+    taskMock.mockReset().mockReturnValue({
+      data: undefined,
+      isError: false,
+      error: null,
+      isPending: false,
+    });
+    canMock.mockReset().mockReturnValue(true);
+    toastMock.mockReset();
+  });
+
+  it('混合选择时入口禁用并说明只能选全部未分类的素材', async () => {
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A, CLASSIFIED]));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 待整理A.mp4' }));
+    await user.click(screen.getByRole('checkbox', { name: '选择 已分类.mp4' }));
+
+    const button = screen.getByRole('button', { name: /AI 分类/ });
+    expect(button).toBeDisabled();
+    expect(screen.getByText('只能对全部未分类的素材发起 AI 分类')).toBeInTheDocument();
+  });
+
+  it('没有分类权限时入口可见但禁用，并点名需要的权限', async () => {
+    canMock.mockImplementation((permission: string) => permission !== 'mixcut:asset:classify');
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A]));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 待整理A.mp4' }));
+
+    const button = screen.getByRole('button', { name: /AI 分类/ });
+    expect(button).toBeDisabled();
+    expect(
+      screen.getByText('需要「发起、取消 AI 分类任务并应用分类建议」权限'),
+    ).toBeInTheDocument();
+  });
+
+  it('原片超过 30 秒时前端提前挡住', async () => {
+    listMock.mockReturnValue(queryOf([LONG_VIDEO]));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 超长.mp4' }));
+
+    expect(screen.getByRole('button', { name: /AI 分类/ })).toBeDisabled();
+    expect(screen.getByText('原片超过 30 秒，无法分类')).toBeInTheDocument();
+  });
+
+  it('发起前确认条数、模型与调用次数，确认后按素材 id 建任务', async () => {
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A, UNCLASSIFIED_B]));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 待整理A.mp4' }));
+    await user.click(screen.getByRole('checkbox', { name: '选择 待整理B.mp4' }));
+    await user.click(screen.getByRole('button', { name: /AI 分类/ }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('用 AI 分类所选素材？')).toBeInTheDocument();
+    expect(within(dialog).getByText('2 条')).toBeInTheDocument();
+    expect(within(dialog).getByText('2 次（每条 1 次）')).toBeInTheDocument();
+    // 模型来自 LLM 配置页保存的生产配置
+    expect(await within(dialog).findByText('video-model-x')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: '开始分类' }));
+
+    expect(createTaskMock).toHaveBeenCalledWith(
+      { assetIds: ['ref_a', 'ref_b'] },
+      expect.anything(),
+    );
+  });
+
+  it('重新打开已取消的任务时显示跳过条数与在途说明，且不再提供取消', async () => {
+    const cancelled: MixcutClassifyTaskOut = {
+      ...TASK,
+      status: 'cancelled',
+      suggestions: [
+        TASK.suggestions![0],
+        TASK.suggestions![1],
+        { id: 'sug_3', assetId: 'ref_c', position: 2, status: 'skipped', error: '任务已取消' },
+      ],
+    };
+    taskMock.mockReturnValue({ data: cancelled, isError: false, error: null, isPending: false });
+    localStorage.setItem('mixcut.classify.recent-task', 'task_1');
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A, UNCLASSIFIED_B]));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: /最近分类任务/ }));
+
+    expect((await screen.findAllByText('任务已取消')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/未开始的 1 条不会再发送/)).toBeInTheDocument();
+    expect(screen.getByText('已完成 2 / 3')).toBeInTheDocument();
+    expect(screen.getByText(/正在请求的那条会跑完/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '取消任务' })).not.toBeInTheDocument();
+  });
+
+  it('关闭弹窗后可从「最近分类任务」重新打开，并可取消未开始的素材', async () => {
+    taskMock.mockReturnValue({ data: TASK, isError: false, error: null, isPending: false });
+    createTaskMock.mockImplementation(
+      (_body, options: { onSuccess: (task: MixcutClassifyTaskOut) => void }) => {
+        options.onSuccess(TASK);
+      },
+    );
+    cancelTaskMock.mockImplementation(
+      (_id: string, options: { onSuccess: () => void }) => options.onSuccess(),
+    );
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A, UNCLASSIFIED_B]));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 待整理A.mp4' }));
+    await user.click(screen.getByRole('checkbox', { name: '选择 待整理B.mp4' }));
+    await user.click(screen.getByRole('button', { name: /AI 分类/ }));
+    await user.click(screen.getByRole('button', { name: '开始分类' }));
+
+    // 进度以逐条建议为准：已完成 1 / 3，正在处理第 2 条
+    expect(screen.getByText('已完成 1 / 3')).toBeInTheDocument();
+    expect(screen.getByText('正在处理第 2 条')).toBeInTheDocument();
+    expect(screen.getByText('前段')).toBeInTheDocument();
+
+    // 关闭弹窗只停止观察，任务本身继续（本次会话里可从页头重新打开）
+    await user.click(screen.getAllByRole('button', { name: '关闭' }).at(-1) as HTMLElement);
+    await user.click(screen.getByRole('button', { name: /最近分类任务/ }));
+
+    expect(screen.getByText('已完成 1 / 3')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '取消任务' }));
+    const confirm = screen.getAllByRole('dialog').at(-1) as HTMLElement;
+    expect(within(confirm).getByText(/未开始的素材不再发送/)).toBeInTheDocument();
+    await user.click(within(confirm).getByRole('button', { name: '取消任务' }));
+
+    await waitFor(() => expect(cancelTaskMock).toHaveBeenCalledWith('task_1', expect.anything()));
+    expect(toastMock).toHaveBeenCalledWith('已取消：未开始的素材不会再发送');
+  });
+});
