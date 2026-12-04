@@ -373,8 +373,9 @@ async def test_feed_fills_costs_from_both_sources(
             prompt=keyword,
             status=TaskStatus.COMPLETED.value,
             model="Seedance 2.5",
-            # 积分队列：状态照抄端口（免费队列会被 `billingMode` 覆盖成 free，
-            # 那条规则由 `test_task_cost_out.py` 的批量用例钉住）。
+            # 积分队列：让这条明确走「照抄端口」的分支。`billingMode="free"`
+            # 只在端口没给金额时才压成 free，那条优先级由 `test_task_cost_out.py`
+            # 的免费用例钉住。
             billing_mode="credits",
             author_id=ADMIN,
             author_name="聚合测试",

@@ -42,6 +42,8 @@ def port() -> Any:
     impl = _Port(
         {
             "t1": TaskCost(500, "settled", "credits", True, 0, datetime.now(tz=UTC)),
+            # 免费队列常见的形状：端口有这条记录，但没有金额。
+            "t_free": TaskCost(None, "unknown", None, False, 0, None),
         }
     )
     register_billing(impl)
@@ -59,12 +61,24 @@ def test_task_out_carries_cost(port: Any) -> None:
     assert out.converted is True
 
 
-def test_free_billing_mode_overrides_state(port: Any) -> None:
+def test_free_billing_mode_without_amount_is_free(port: Any) -> None:
+    """免费队列且端口没给金额：按定义没花钱，出参说 `free`。"""
+    from modules.task.service import TaskService
+
+    service = TaskService.__new__(TaskService)
+    out = asyncio.run(service._cost_out(source="video", task_id="t_free", billing_mode="free"))
+    assert out.state == "free"
+    assert out.amount_fen is None
+
+
+def test_free_billing_mode_with_amount_keeps_charge(port: Any) -> None:
+    """免费队列却真记了一笔钱：异常必须暴露成 settled + 金额，不能被盖成 free。"""
     from modules.task.service import TaskService
 
     service = TaskService.__new__(TaskService)
     out = asyncio.run(service._cost_out(source="video", task_id="t1", billing_mode="free"))
-    assert out.state == "free"
+    assert out.state == "settled"
+    assert out.amount_fen == 500
 
 
 def test_unknown_task_is_unknown(port: Any) -> None:
