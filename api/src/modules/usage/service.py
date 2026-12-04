@@ -603,8 +603,8 @@ def _neutral_cost(
 def _cost_item(cost: TaskCost | None) -> UsageCostItemOut:
     """端口结果 → 明细里的花费。没有记录就是 `unknown`，不是 0。
 
-    明细不做「免费队列」覆盖：生图作业没有 `billing_mode`，免费与否只有任务
-    那一侧知道；这里照抄端口的状态。
+    明细不按 `billing_mode` 做「免费队列」覆盖：生图作业没有这个字段。供应商
+    明确上报 0 元时照抄 `settled + 0`（前端显示 ¥0.00），不改成 `free`。
     """
     if cost is None:
         return UsageCostItemOut()

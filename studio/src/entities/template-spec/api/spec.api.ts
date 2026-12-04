@@ -13,6 +13,7 @@ import type {
   TemplateSpecListOut,
   TemplateSpecOut,
   TemplateCostEstimateOut,
+  TemplateCostModelsOut,
 } from '@/shared/api/schema';
 
 /**
@@ -39,12 +40,26 @@ export const specApi = {
   published: (params: {keyword?: string; tagIds?: string[]; page?: number; pageSize?: number}) =>
     api.get<TemplateSpecListOut>('/template-specs/published', params, { paramsSerializer: REPEATED_ARRAY }),
   detail: (key: string) => api.get<TemplateSpecOut>(`/template-specs/${key}`),
-  /** 近 30 天成功任务的结算净额均值。口径（按版本 / 回退整个模板 / 样本不足）由后端给。 */
-  estimatedCost: (key: string, version?: number) =>
-    api.get<TemplateCostEstimateOut>(
+  /** 近 30 天成功任务的结算净额均值。口径（模型/版本/回退/样本不足）由后端给。 */
+  estimatedCost: (key: string, version?: number, model?: string) => {
+    const params: {version?: number; model?: string} = {};
+    if (version !== undefined) params.version = version;
+    if (model) params.model = model;
+    return api.get<TemplateCostEstimateOut>(
       `/template-specs/${encodeURIComponent(key)}/estimated-cost`,
-      version !== undefined ? {version} : undefined,
-    ),
+      Object.keys(params).length > 0 ? params : undefined,
+    );
+  },
+  /** 多模型模板：各模型各一份预估，前端据此算区间；不做跨模型回退。 */
+  estimatedCostModels: (key: string, version: number | undefined, models: string[]) => {
+    const params: {version?: number; models?: string} = {};
+    if (version !== undefined) params.version = version;
+    if (models.length > 0) params.models = models.join(',');
+    return api.get<TemplateCostModelsOut>(
+      `/template-specs/${encodeURIComponent(key)}/estimated-cost/models`,
+      Object.keys(params).length > 0 ? params : undefined,
+    );
+  },
   /** 编辑页要显示的上限（存草稿 / 可发布）。真值在后端常量，前端不抄数字。 */
   limits: () => api.get<SpecLimitsOut>('/template-specs/limits'),
   validate: (payload: TemplateSpecIn) =>

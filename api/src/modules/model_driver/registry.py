@@ -31,7 +31,7 @@ from core.exceptions import BadRequest, RegistryError
 from core.logging import get_logger
 from core.ports.model_generation import DriverSummary
 from infra import get_model_router
-from infra.ai.base import ModelProvider, PollCapable
+from infra.ai.base import CreditBillingDeclared, ModelProvider, PollCapable
 from infra.ai.router import ModelRouter
 from modules.model_driver import spec as standard
 
@@ -452,6 +452,24 @@ def driver_summaries() -> tuple[DriverSummary, ...]:
     ensure_drivers_registered()
     items = [item.summary for item in (_state or {}).values()]
     return tuple(sorted(items, key=lambda item: item.name))
+
+
+def credit_billing_drivers() -> tuple[str, ...]:
+    """声明「按积分计费」的已加载驱动名（运维页据此生成换算比例项）。
+
+    不能按「所有已加载驱动」生成：按金额计费或免费的驱动（含本地占位驱动）
+    永远不读这个比例，页面上多出来的输入框只会让运维误以为填了会影响账单。
+    """
+    ensure_drivers_registered()
+    return tuple(
+        sorted(
+            name
+            for name, item in (_state or {}).items()
+            if item.provider is not None
+            and isinstance(item.provider, CreditBillingDeclared)
+            and item.provider.billing_credits
+        )
+    )
 
 
 def load_errors() -> tuple[str, ...]:

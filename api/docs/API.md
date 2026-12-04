@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **167** 个接口 / **13** 个模块
+> 版本 `0.2.0`｜共 **168** 个接口 / **13** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -276,7 +276,7 @@ Authorization: Bearer <accessToken>
 | 资产库 | 48 | 见下方 `4.9` |
 | LLM 配置 | 7 | 见下方 `4.10` |
 | 模型驱动 | 12 | 见下方 `4.11` |
-| 模板封装 | 30 | 见下方 `4.12` |
+| 模板封装 | 31 | 见下方 `4.12` |
 | 用量看板 | 3 | 见下方 `4.13` |
 
 ### 4.1 身份（42 个）
@@ -3575,7 +3575,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.12 模板封装（30 个）
+### 4.12 模板封装（31 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3606,6 +3606,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `POST` | `/api/v1/template-specs/{key}/compile` | 填表结果 → 执行请求体（纯映射，不落库） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/disable` | 下架（历史版本保留） | 🔒 |
 | `GET` | `/api/v1/template-specs/{key}/estimated-cost` | 模板预估花费（近 30 天成功任务均值） | 🔒 |
+| `GET` | `/api/v1/template-specs/{key}/estimated-cost/models` | 多模型模板的各模型预估（不回退到别的模型） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/publish` | 发布：把当前草稿冻结成新版本 | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/restore` | 从回收站恢复 | 🔒 |
 | `PATCH` | `/api/v1/template-specs/{key}/tags` | 给模板打标签（完整替换，不改草稿/不发版） | 🔒 |
@@ -4351,6 +4352,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 |---|---|---|---|---|
 | `key` | path | `string` | 是 |  |
 | `version` | query | `number | null` | 否 | 模板版本；不传 = 按整个模板 |
+| `model` | query | `string | null` | 否 | 模型 id；不传 = 该模板全部模型 |
 
 **响应** `ApiResponse<TemplateCostEstimateOut>`（前端取 `res.data`）
 
@@ -4358,8 +4360,31 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 |---|---|---|---|
 | `amountFen` | `number \| null` | 否 | 预估净额（整数分）；null = 样本不足，不是 0 |
 | `samples` | `number` | 否 | 参与均值的成功任务数 |
-| `scope` | `"version" \| "key" \| "insufficient"` | 否 | 口径：version 按指定版本 / key 回退到整个模板 / insufficient 样本不足 |
+| `scope` | `"model" \| "model_key" \| "version" \| "key" \| "insufficient"` | 否 | 口径：model 当前模型+当前版本 / model_key 当前模型跨版本 / version 当前版本跨模型 / key 整个模板 / insufficient 样本不足 |
 | `convertedShare` | `number` | 否 | 样本里由积分按比例折算的占比，0-1（换算过就有误差） |
+| `windowDays` | `number` | 否 | 均值窗口（天） |
+
+#### `GET /api/v1/template-specs/{key}/estimated-cost/models`
+
+**多模型模板的各模型预估（不回退到别的模型）**
+
+多模型模板的右侧栏区间：**每个模型各算一份**，前端取最小/最大。
+
+与单模型预估的区别：这里不做跨模型回退。一个模型样本不足时，它的
+`amountFen` 就是 null，由前端说明「覆盖了几个模型」，而不是拿别的模型
+的价格冒充它。端口未接 / 读失败同样返回空列表，不挡住模板库。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `version` | query | `number | null` | 否 | 模板版本；不传 = 按整个模板 |
+| `models` | query | `string | null` | 否 | 逗号分隔的模型 id；前端按模板 allowedModels 传 |
+
+**响应** `ApiResponse<TemplateCostModelsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `models` | `TemplateModelEstimateOut[]` | 否 | 按请求的模型顺序返回；样本不足的项 amountFen 为 null |
 | `windowDays` | `number` | 否 | 均值窗口（天） |
 
 #### `POST /api/v1/template-specs/{key}/publish`
@@ -6315,11 +6340,11 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 一次生成的花费。
 
 `amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。
-免费队列（业务行 `billingMode="free"`，端口不产生这个状态）分两档：
-**没有净额**（端口没这条记录，或净额为 0，例如扣过又全额退回）时是
-`free`；真留下正数净额时是端口的 `settled` + 真实金额——异常扣费
-不能被盖成「免费」。`refundedFen` 是已退回的分，净额已含退款，
-这里单独给出来是为了让用户看到「退过一次」。
+供应商明确上报 0 元时照抄 `settled + 0`，前端显示 `¥0.00`；无论免费供应商
+还是付费供应商，0 元都只有这一种展示，不改写成 `free`。`free` 只留给
+「免费队列且没有净额（无记录或金额为空）」：免费队列真留下 0 或正数净额时
+同样照抄端口（0 元 / 异常扣费都要看得见）。付费队列扣过又全额退回时净额为 0，
+但 `refundedFen` 保留退款记录，也不显示成免费。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -6346,7 +6371,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `outputUrl` | `string \| null` | 否 | 成片 / 成图地址，两路都已按当前存储驱动现签；没有产物时为 null |
 | `errorMessage` | `string \| null` | 否 | 失败或需处理原因 |
 | `detailUrl` | `string \| null` | 否 | 来源页面的深链接 |
-| `cost` | `TaskCostOut` | 否 | 这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。生图没有免费队列概念，不会出现 `free` |
+| `cost` | `TaskCostOut` | 否 | 这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。供应商上报 0 元是 settled + ¥0.00；`free` 只表示免费队列 |
 | `video` | `modules__task__schema__TaskOut \| null` | 否 | 通用视频任务数据；其他来源为 null |
 | `image` | `ImageFeedItem \| null` | 否 | 生图任务数据；其他来源为 null |
 
@@ -6491,8 +6516,9 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 模板预估花费：近 30 天成功任务的结算净额均值。
 
-`scope` 说的是这个均值**按什么口径**算的：`version` 是按指定版本，
-`key` 是版本样本不足后回退到「同模板所有版本」，`insufficient` 是样本
+`scope` 说的是这个均值**按什么口径**算的：`model` 是当前模型 + 当前版本；
+`model_key` 是当前模型样本不足后回退到「同模型所有版本」；`version` 是
+当前版本、跨模型；`key` 是跨模型跨版本（整个模板）；`insufficient` 是样本
 不够（`amountFen` 为 null，前端显示「样本不足」）。`amountFen` 是整数分，
 null 不是 0。
 
@@ -6500,9 +6526,30 @@ null 不是 0。
 |---|---|---|---|
 | `amountFen` | `number \| null` | 否 | 预估净额（整数分）；null = 样本不足，不是 0 |
 | `samples` | `number` | 否 | 参与均值的成功任务数 |
-| `scope` | `"version" \| "key" \| "insufficient"` | 否 | 口径：version 按指定版本 / key 回退到整个模板 / insufficient 样本不足 |
+| `scope` | `"model" \| "model_key" \| "version" \| "key" \| "insufficient"` | 否 | 口径：model 当前模型+当前版本 / model_key 当前模型跨版本 / version 当前版本跨模型 / key 整个模板 / insufficient 样本不足 |
 | `convertedShare` | `number` | 否 | 样本里由积分按比例折算的占比，0-1（换算过就有误差） |
 | `windowDays` | `number` | 否 | 均值窗口（天） |
+
+### `TemplateCostModelsOut`
+
+多模型模板的各模型预估（前端据此算区间）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `models` | `TemplateModelEstimateOut[]` | 否 | 按请求的模型顺序返回；样本不足的项 amountFen 为 null |
+| `windowDays` | `number` | 否 | 均值窗口（天） |
+
+### `TemplateModelEstimateOut`
+
+多模型模板里单个模型的预估（不回退到别的模型）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 是 | 模型 id |
+| `amountFen` | `number \| null` | 否 | 该模型的预估净额（整数分）；null = 样本不足 |
+| `samples` | `number` | 否 | 该模型参与均值的成功任务数 |
+| `scope` | `"model" \| "model_key" \| "insufficient"` | 否 | 模型口径：model 当前版本 / model_key 同模型跨版本 / insufficient 样本不足 |
+| `convertedShare` | `number` | 否 | 该模型样本里积分折算的占比 |
 
 ### `TemplateSpecIn`
 

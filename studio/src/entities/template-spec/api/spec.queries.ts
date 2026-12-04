@@ -92,18 +92,45 @@ export function useSpecCompile() {
 }
 
 /**
- * 右栏的预估花费：这个模板（这一版）近 30 天每次成功的平均净额。
+ * 右栏的预估花费：这个模板（这一版、当前选中模型）近 30 天每次成功的平均净额。
+ * 模型进 query key：同模板不同模型单价不同，换模型必须重新问。
  *
  * `enabled` 挂在 key 上：没选模板就不问。预估只是给人一个量级 —— 端口没接
  * （mock 环境）、样本不足都不该让右栏变成错误页，所以不做重试：失败一次就
  * 让调用方显示「样本不足」，这比连打三次后端更诚实。
  */
-export function useSpecEstimatedCost(key: string | null, version: number | null) {
+export function useSpecEstimatedCost(
+  key: string | null,
+  version: number | null,
+  model: string | null,
+  enabled = true,
+) {
   const owner = useSessionStore(s => s.subject.id);
   return useQuery({
-    queryKey: [...specKeys.all(owner), 'estimated-cost', key, version] as const,
-    queryFn: () => specApi.estimatedCost(key as string, version ?? undefined),
-    enabled: Boolean(key),
+    queryKey: [...specKeys.all(owner), 'estimated-cost', key, version, model] as const,
+    queryFn: () => specApi.estimatedCost(key as string, version ?? undefined, model ?? undefined),
+    enabled: enabled && Boolean(key),
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * 多模型模板的各模型预估：一次请求带回每个模型一份，前端算区间。
+ * 只在模板声明了多款模型时启用；单模型仍走 `useSpecEstimatedCost`。
+ */
+export function useSpecEstimatedCostModels(
+  key: string | null,
+  version: number | null,
+  models: string[],
+) {
+  const owner = useSessionStore(s => s.subject.id);
+  const modelKey = models.join(',');
+  return useQuery({
+    queryKey: [...specKeys.all(owner), 'estimated-cost-models', key, version, modelKey] as const,
+    queryFn: () =>
+      specApi.estimatedCostModels(key as string, version ?? undefined, models),
+    enabled: Boolean(key) && models.length > 1,
     staleTime: 60_000,
     retry: false,
   });

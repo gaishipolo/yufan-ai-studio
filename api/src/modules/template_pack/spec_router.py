@@ -20,9 +20,11 @@ from fastapi import APIRouter, Depends, Query, status
 from api.deps import SessionDep, rate_limit, require
 from core.config import settings
 from core.context import CurrentUser
+from core.exceptions import BadRequest
 from core.logging import get_logger
 from core.ports.billing import billing
 from core.response import ApiResponse
+from core.template_spec import MAX_ALLOWED_MODELS
 from modules.template_pack.dependencies import (
     TemplatePackCreateDep,
     TemplatePackPublishDep,
@@ -51,6 +53,8 @@ from modules.template_pack.spec_schema import (
     TagOut,
     TagParentIn,
     TemplateCostEstimateOut,
+    TemplateCostModelsOut,
+    TemplateModelEstimateOut,
     TemplateSpecIn,
     TemplateSpecListOut,
     TemplateSpecOut,
@@ -282,11 +286,73 @@ async def get_spec_limits(actor: TemplatePackReadDep) -> ApiResponse[SpecLimitsO
     return ApiResponse.ok(SpecLimitsOut())
 
 
+@router.get(
+    "/{key}/estimated-cost/models",
+    summary="多模型模板的各模型预估（不回退到别的模型）",
+)
+async def get_estimated_cost_models(
+    key: str,
+    actor: TemplatePackReadDep,
+    version: Annotated[int | None, Query(ge=1, description="模板版本；不传 = 按整个模板")] = None,
+    models: Annotated[
+        str | None,
+        Query(max_length=1000, description="逗号分隔的模型 id；前端按模板 allowedModels 传"),
+    ] = None,
+) -> ApiResponse[TemplateCostModelsOut]:
+    """多模型模板的右侧栏区间：**每个模型各算一份**，前端取最小/最大。
+
+    与单模型预估的区别：这里不做跨模型回退。一个模型样本不足时，它的
+    `amountFen` 就是 null，由前端说明「覆盖了几个模型」，而不是拿别的模型
+    的价格冒充它。端口未接 / 读失败同样返回空列表，不挡住模板库。
+    """
+    names: list[str] = []
+    seen: set[str] = set()
+    for raw in (models or "").split(","):
+        name = raw.strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+    if len(names) > MAX_ALLOWED_MODELS:
+        raise BadRequest(f"一次最多查询 {MAX_ALLOWED_MODELS} 个模型的预估")
+
+    port = billing()
+    if port is None or not names:
+        return ApiResponse.ok(TemplateCostModelsOut())
+    try:
+        estimates = await port.template_model_estimates(
+            key=key,
+            version=str(version) if version is not None else None,
+            models=names,
+        )
+    except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让模板库跟着挂
+        logger.warning("读取多模型预估失败，按样本不足处理 key=%s", key, exc_info=True)
+        return ApiResponse.ok(TemplateCostModelsOut())
+    return ApiResponse.ok(
+        TemplateCostModelsOut(
+            models=[
+                TemplateModelEstimateOut(
+                    model=item.model,
+                    amount_fen=item.amount_fen,
+                    samples=item.samples,
+                    scope=item.scope,
+                    converted_share=item.converted_share,
+                )
+                for item in estimates
+            ]
+        )
+    )
+
+
 @router.get("/{key}/estimated-cost", summary="模板预估花费（近 30 天成功任务均值）")
 async def get_estimated_cost(
     key: str,
     actor: TemplatePackReadDep,
     version: Annotated[int | None, Query(ge=1, description="模板版本；不传 = 按整个模板")] = None,
+    model: Annotated[
+        str | None,
+        Query(max_length=80, description="模型 id；不传 = 该模板全部模型"),
+    ] = None,
 ) -> ApiResponse[TemplateCostEstimateOut]:
     """模板库右侧栏的「大概要花多少」。
 
@@ -304,7 +370,9 @@ async def get_estimated_cost(
         return ApiResponse.ok(empty)
     try:
         estimate = await port.template_estimate(
-            key=key, version=str(version) if version is not None else None
+            key=key,
+            version=str(version) if version is not None else None,
+            model=(model or "").strip() or None,
         )
     except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让模板库跟着挂
         logger.warning("读取模板预估失败，按样本不足处理 key=%s", key, exc_info=True)

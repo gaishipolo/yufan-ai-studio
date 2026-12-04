@@ -46,6 +46,8 @@ def port() -> Any:
             "t_free": TaskCost(None, "unknown", None, False, 0, None),
             # 扣过又全额退回：净额 0，`refunded_fen` 记着退了多少。
             "t_zero": TaskCost(0, "settled", "credits", True, 800, datetime.now(tz=UTC)),
+            # 供应商明确上报 0 元（Agnes 免费）：结算 0，没有退款。
+            "t_free_provider": TaskCost(0, "settled", "money", False, 0, datetime.now(tz=UTC)),
         }
     )
     register_billing(impl)
@@ -83,13 +85,26 @@ def test_free_billing_mode_with_amount_keeps_charge(port: Any) -> None:
     assert out.amount_fen == 500
 
 
-def test_free_billing_mode_with_zero_net_is_free(port: Any) -> None:
-    """免费队列扣过又全额退回：净额 0 也是「没花钱」，比「settled ¥0.00」更准。"""
+def test_free_billing_mode_with_zero_net_stays_settled(port: Any) -> None:
+    """免费队列只要有净额记录就照抄端口：0 元显示 0 元，不盖成「免费」。"""
     from modules.task.service import TaskService
 
     service = TaskService.__new__(TaskService)
     out = asyncio.run(service._cost_out(source="video", task_id="t_zero", billing_mode="free"))
-    assert out.state == "free"
+    assert out.state == "settled"
+    assert out.amount_fen == 0
+    assert out.refunded_fen == 800
+
+
+def test_zero_settled_without_refund_stays_settled(port: Any) -> None:
+    """供应商上报 0 元（免费或付费）统一显示 `¥0.00`，不改写成 `free`。"""
+    from modules.task.service import TaskService
+
+    service = TaskService.__new__(TaskService)
+    out = asyncio.run(
+        service._cost_out(source="image", task_id="t_free_provider", billing_mode=None)
+    )
+    assert out.state == "settled"
     assert out.amount_fen == 0
 
 

@@ -640,6 +640,36 @@ def test_usage_records_carry_template_and_cost(
         reset_billing()
 
 
+def test_usage_records_zero_settlement_stays_settled(
+    client: TestClient, created: list[tuple[str, str]]
+) -> None:
+    """供应商上报 0 元统一显示 ¥0.00，不改成「免费」。"""
+    reset_billing()
+    impl = _Port()
+    register_billing(impl)
+    try:
+        user, headers = make_user(client, admin_headers(client), ["usage:read"])
+        moment = datetime.now(UTC) - timedelta(days=1)
+        image_id = _insert_image(owner_id=user["id"], status="succeeded", created_at=moment)
+        created.append(("image", image_id))
+
+        async def fake_task_costs(*, source: str, task_ids: Any) -> dict[str, TaskCost]:
+            impl.cost_calls.append((source, tuple(task_ids)))
+            return {image_id: TaskCost(0, "settled", "money", False, 0, moment)}
+
+        impl.task_costs = fake_task_costs  # type: ignore[method-assign]
+
+        items = (
+            client.get("/api/v1/usage/records", headers=headers, params=_range())
+            .json()["data"]["items"]
+        )
+        row = next(item for item in items if item["id"] == image_id)
+        assert row["cost"]["state"] == "settled"
+        assert row["cost"]["amountFen"] == 0
+    finally:
+        reset_billing()
+
+
 def test_usage_records_without_cost_are_unknown(
     client: TestClient, created: list[tuple[str, str]]
 ) -> None:

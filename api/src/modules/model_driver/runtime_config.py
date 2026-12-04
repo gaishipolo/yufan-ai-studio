@@ -16,8 +16,9 @@
 - 白名单两项固定声明（安全防线，归 image / library，文案必须精确）；
 - 供应商接入项**从已登记的 `DriverSettings` 自动发现** —— 新增供应商只要按约定
   声明 `api_key` / `base_url`，运维页就自动出现，不需要记得来改这里。
-- 积分换算比例项（`计费`）**按已加载的驱动名派生**（`driver_summaries()`）：
+- 积分换算比例项（`计费`）**按声明按积分计费的驱动名派生**：
   键名规则与 `infra.billing.rates` 读的一致，公共代码里不出现任何供应商名。
+  按金额计费或免费的驱动不生成这一项 —— 它们永远不读比例，摆出来只会误导。
 
 「哪些配置能在页面上改」只有这一处来源：前端展示、写入键校验、脱敏规则都读它。
 少一处就会漂移 —— 要么页面摆了改不动的控件，要么接口收了不该收的键。
@@ -326,24 +327,22 @@ _BILLING_GROUP = "计费"
 
 
 def _discover_billing_fields() -> tuple[ConfigField, ...]:
-    """按已加载驱动派生积分换算比例项。键用驱动名，公共代码不写供应商名。
+    """按声明「按积分计费」的已加载驱动派生换算比例项。
 
     比例归 `infra.billing.rates` 读，键名规则只有那一处来源：前缀直接取
     `RATE_KEY_PREFIX`，拼法与该模块的 `rate_key()` 一致（前缀 + 大写驱动名）。
     这里自己写一遍前缀就会漂移 —— 页面上填得下、计费侧永远读不到。
-    import 放在函数里：`driver_summaries()` 会触发驱动发现，顶层导入会成环。
+    import 放在函数里：驱动发现会触发路由注册，顶层导入会成环。
     """
-    from modules.model_driver.registry import driver_summaries
+    from modules.model_driver.registry import credit_billing_drivers
 
     fields: list[ConfigField] = []
-    for item in driver_summaries():
-        if not item.loaded:
-            continue
-        key = f"{RATE_KEY_PREFIX}{item.name.upper()}"
+    for name in credit_billing_drivers():
+        key = f"{RATE_KEY_PREFIX}{name.upper()}"
         fields.append(
             ConfigField(
                 key,
-                f"{item.name} 积分换算（元/积分）",
+                f"{name} 积分换算（元/积分）",
                 _BILLING_GROUP,
                 secret=False,
                 validate=_validate_rate,

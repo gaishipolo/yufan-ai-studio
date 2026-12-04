@@ -329,6 +329,8 @@ class LibTVProvider:
     submit_timeout_sec = 1650.0
     # 上游积分会在提交后继续修正（进度里的 power 与消费明细可能不同），对账要复查。
     billing_mutable = True
+    # 上游按积分计费：运维页需要为这个驱动配「1 积分 = 多少元」。
+    billing_credits = True
 
     # 素材通道：**工作区**（落盘到归档工作区，由本地执行器读文件）。
     #

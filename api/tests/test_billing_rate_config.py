@@ -25,22 +25,34 @@ def test_rate_fields_exist_for_loaded_drivers() -> None:
     assert all("填 0 等同未配置" in field.hint for field in rate_fields)
 
 
-def test_rate_field_keys_follow_loaded_drivers() -> None:
-    from modules.model_driver.registry import driver_summaries
+def test_rate_field_keys_follow_credit_billing_drivers() -> None:
+    from modules.model_driver.registry import credit_billing_drivers
 
     expected = {
-        f"BILLING_CREDIT_CNY_RATE_{item.name.upper()}"
-        for item in driver_summaries()
-        if item.loaded
+        f"BILLING_CREDIT_CNY_RATE_{name.upper()}" for name in credit_billing_drivers()
     }
     actual = {
         field.key
         for field in runtime_config.FIELDS
         if field.key.startswith("BILLING_CREDIT_CNY_RATE_")
     }
-    # 清单是「首次访问时」的快照：只断言「当前已加载的驱动都在」，不比等齐全集，
-    # 否则用例结果会取决于前面有没有人装过示例驱动。
     assert expected <= actual
+    # 按金额计费 / 免费 / 本地占位的驱动不生成换算项：它们永远不读这个比例。
+    loaded = {item.name for item in _driver_summaries() if item.loaded}
+    for name in loaded - set(credit_billing_drivers()):
+        assert f"BILLING_CREDIT_CNY_RATE_{name.upper()}" not in actual
+
+
+def test_echo_is_not_in_rate_fields() -> None:
+    """echo 是本地占位驱动，从不计费；给它摆换算项只会误导运维。"""
+    keys = {field.key for field in runtime_config.FIELDS}
+    assert "BILLING_CREDIT_CNY_RATE_ECHO" not in keys
+
+
+def _driver_summaries():
+    from modules.model_driver.registry import driver_summaries
+
+    return driver_summaries()
 
 
 def test_rate_field_key_matches_rates_rate_key() -> None:

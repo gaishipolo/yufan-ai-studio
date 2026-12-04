@@ -272,6 +272,17 @@ class MutableBillingDeclared(Protocol):
     billing_mutable: bool
 
 
+@runtime_checkable
+class CreditBillingDeclared(Protocol):
+    """声明账务以积分为单位：运维页据此生成该驱动的「积分 → 人民币」换算项。
+
+    按金额计费的驱动（含免费）不声明：给它们摆一个换算比例，运维会以为
+    填了就能让账单出现数字，而实际读的永远是供应商直接给的金额。
+    """
+
+    billing_credits: bool
+
+
 @dataclass(frozen=True, slots=True)
 class ReferenceLimit:
     """某个供应商对**一类**参考素材的硬性限制。所有字段 `0` 表示不限。

@@ -23,7 +23,11 @@ BillingUnit = Literal["credit", "cny_yuan", "cny_fen"]
 # Σ amount_fen WHERE stage IN (settled, refund, correction)」里 store 独占的差额语义。
 BillingStage = Literal["estimate", "settled", "refund"]
 CostState = Literal["settled", "estimate", "unknown"]
-EstimateScope = Literal["version", "key", "insufficient"]
+#: 模板预估的回退层级：model 当前模型 + 当前版本 / model_key 当前模型跨版本 /
+#: version 当前版本跨模型 / key 跨模型跨版本 / insufficient 样本不足。
+EstimateScope = Literal["model", "model_key", "version", "key", "insufficient"]
+#: 多模型区间里的**单模型**口径：不会出现跨模型的两档。
+ModelEstimateScope = Literal["model", "model_key", "insufficient"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +68,17 @@ class TemplateEstimate:
     amount_fen: int | None
     samples: int
     scope: EstimateScope
+    converted_share: float
+
+
+@dataclass(frozen=True, slots=True)
+class ModelTemplateEstimate:
+    """多模型模板里**单个模型**的预估（不回退到别的模型）。"""
+
+    model: str
+    amount_fen: int | None
+    samples: int
+    scope: ModelEstimateScope
     converted_share: float
 
 
@@ -163,9 +178,20 @@ class Billing(Protocol):
         *,
         key: str,
         version: str | None,
+        model: str | None = None,
         window_days: int = 30,
         min_samples: int = 3,
     ) -> TemplateEstimate: ...
+
+    async def template_model_estimates(
+        self,
+        *,
+        key: str,
+        version: str | None,
+        models: Sequence[str],
+        window_days: int = 30,
+        min_samples: int = 3,
+    ) -> tuple[ModelTemplateEstimate, ...]: ...
 
     async def usage_cost(self, query: CostQuery) -> CostAggregate: ...
 

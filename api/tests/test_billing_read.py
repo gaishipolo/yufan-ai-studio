@@ -177,6 +177,178 @@ def test_template_estimate_prefers_version_then_key() -> None:
     assert empty.amount_fen is None
 
 
+def test_template_estimate_scopes_by_model_and_version() -> None:
+    """不同模型单价不同：同一模板的预估不能把模型混在一起平均。"""
+    day = datetime.now(tz=UTC) - timedelta(days=1)
+    for index in range(3):
+        _settled(
+            "10",
+            occurred_at=day,
+            task_id=f"a{index}",
+            external_ref=f"ea{index}",
+            model="model-a",
+            template_version="2",
+        )
+    for index in range(3):
+        _settled(
+            "20",
+            occurred_at=day,
+            task_id=f"b{index}",
+            external_ref=f"eb{index}",
+            model="model-b",
+            template_version="2",
+        )
+
+    a = asyncio.run(read.template_estimate(key="6036", version="2", model="model-a"))
+    b = asyncio.run(read.template_estimate(key="6036", version="2", model="model-b"))
+    mixed = asyncio.run(read.template_estimate(key="6036", version="2"))
+
+    assert (a.scope, a.samples, a.amount_fen) == ("model", 3, 50)
+    assert (b.scope, b.samples, b.amount_fen) == ("model", 3, 100)
+    # 不传模型仍是「当前版本跨模型」的混合均值（兼容既有调用方）。
+    assert (mixed.scope, mixed.samples, mixed.amount_fen) == ("version", 6, 75)
+
+
+def test_template_estimate_prefers_same_model_across_versions() -> None:
+    """当前模型在当前版本样本不足 → 先放宽版本，而不是先换成别的模型。"""
+    day = datetime.now(tz=UTC) - timedelta(days=1)
+    _settled(
+        "10",
+        occurred_at=day,
+        task_id="a-v2",
+        external_ref="eav2",
+        model="model-a",
+        template_version="2",
+    )
+    for index in range(2):
+        _settled(
+            "10",
+            occurred_at=day,
+            task_id=f"a-v1-{index}",
+            external_ref=f"eav1{index}",
+            model="model-a",
+            template_version="1",
+        )
+    # 别的模型在当前版本有足够样本，但不能抢在「同模型跨版本」前面。
+    for index in range(3):
+        _settled(
+            "50",
+            occurred_at=day,
+            task_id=f"b-{index}",
+            external_ref=f"eb{index}",
+            model="model-b",
+            template_version="2",
+        )
+
+    estimate = asyncio.run(read.template_estimate(key="6036", version="2", model="model-a"))
+
+    assert (estimate.scope, estimate.samples, estimate.amount_fen) == ("model_key", 3, 50)
+
+
+def test_template_estimate_falls_back_to_version_then_key() -> None:
+    """同模型跨版本也不足 → 当前版本跨模型 → 整个模板。"""
+    day = datetime.now(tz=UTC) - timedelta(days=1)
+    _settled(
+        "10",
+        occurred_at=day,
+        task_id="a-v2",
+        external_ref="eav2",
+        model="model-a",
+        template_version="2",
+    )
+    for index in range(2):
+        _settled(
+            "20",
+            occurred_at=day,
+            task_id=f"b-v2-{index}",
+            external_ref=f"ebv2{index}",
+            model="model-b",
+            template_version="2",
+        )
+
+    cross_model = asyncio.run(
+        read.template_estimate(key="6036", version="2", model="model-a")
+    )
+    # 当前版本共有 3 个样本（model-a 1 个 + model-b 2 个）→ 跨模型均值。
+    assert (cross_model.scope, cross_model.samples) == ("version", 3)
+    assert cross_model.amount_fen == (50 + 100 + 100) // 3
+
+    # 当前版本也不足时退到整个模板（跨模型 + 跨版本）。这里把 version 换成 9。
+    whole = asyncio.run(read.template_estimate(key="6036", version="9", model="model-a"))
+    # version=9 下没有任何样本，按「先 model_key（已有 1 个不足）→ version
+    # （0 个）→ key（3 个）」的顺序落到 key。
+    assert (whole.scope, whole.samples) == ("key", 3)
+
+
+def test_template_model_estimates_are_per_model_without_cross_fallback() -> None:
+    """多模型区间：每个模型各算一份，样本不足不回退到别的模型。"""
+    day = datetime.now(tz=UTC) - timedelta(days=1)
+    for index in range(3):
+        _settled(
+            "10",
+            occurred_at=day,
+            task_id=f"a{index}",
+            external_ref=f"ea{index}",
+            model="model-a",
+            template_version="2",
+        )
+    for index in range(2):
+        _settled(
+            "20",
+            occurred_at=day,
+            task_id=f"b{index}",
+            external_ref=f"eb{index}",
+            model="model-b",
+            template_version="2",
+        )
+
+    results = asyncio.run(
+        read.template_model_estimates(
+            key="6036", version="2", models=["model-a", "model-b", "model-a"]
+        )
+    )
+
+    # 去重且保序。
+    assert [item.model for item in results] == ["model-a", "model-b"]
+    a, b = results
+    assert (a.scope, a.samples, a.amount_fen) == ("model", 3, 50)
+    # model-b 只有 2 个样本：不能拿 model-a 的 3 个来凑。
+    assert (b.scope, b.samples, b.amount_fen) == ("insufficient", 2, None)
+
+
+def test_template_model_estimates_fall_back_to_same_model_versions() -> None:
+    """单模型样本不足时只放宽版本，仍不跨模型。"""
+    day = datetime.now(tz=UTC) - timedelta(days=1)
+    for index in range(3):
+        _settled(
+            "10",
+            occurred_at=day,
+            task_id=f"a-v1-{index}",
+            external_ref=f"eav1{index}",
+            model="model-a",
+            template_version="1",
+        )
+    for index in range(3):
+        _settled(
+            "50",
+            occurred_at=day,
+            task_id=f"b-v2-{index}",
+            external_ref=f"ebv2{index}",
+            model="model-b",
+            template_version="2",
+        )
+
+    results = asyncio.run(
+        read.template_model_estimates(
+            key="6036", version="2", models=["model-a", "model-b"]
+        )
+    )
+
+    a, b = results
+    assert (a.scope, a.samples, a.amount_fen) == ("model_key", 3, 50)
+    assert (b.scope, b.samples, b.amount_fen) == ("model", 3, 250)
+
+
 def test_template_estimate_skips_unknown_amounts(monkeypatch: pytest.MonkeyPatch) -> None:
     """金额未知的结算样本不进均值：把它当 0 会把预估拉低。"""
     monkeypatch.setattr(rates, "credit_rate", lambda provider: None)

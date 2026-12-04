@@ -34,7 +34,7 @@ class TaskFeedItem(CamelModel):
         default_factory=TaskCostOut,
         description=(
             "这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。"
-            "生图没有免费队列概念，不会出现 `free`"
+            "供应商上报 0 元是 settled + ¥0.00；`free` 只表示免费队列"
         ),
     )
     video: TaskOut | None = Field(

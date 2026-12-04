@@ -7,6 +7,7 @@ from decimal import Decimal
 from core.ports.billing import BillingSample
 from generation.spec import GenerationRecord
 from infra.ai.base import (
+    CreditBillingDeclared,
     GenerationProgress,
     GenerationState,
     MutableBillingDeclared,
@@ -34,6 +35,11 @@ def test_optional_capability_protocols() -> None:
 
     assert isinstance(_Driver(), SettledBillingCapable)
     assert isinstance(_Driver(), MutableBillingDeclared)
+
+    class _CreditDriver:
+        billing_credits = True
+
+    assert isinstance(_CreditDriver(), CreditBillingDeclared)
 
 
 def test_record_has_template_snapshot() -> None:

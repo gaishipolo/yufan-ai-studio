@@ -23,6 +23,8 @@ from core.ports.billing import (
     CostQuery,
     CostState,
     EstimateScope,
+    ModelEstimateScope,
+    ModelTemplateEstimate,
     PendingSettlement,
     SettledCandidate,
     TaskCost,
@@ -260,60 +262,158 @@ async def task_costs(*, source: str, task_ids: Sequence[str]) -> dict[str, TaskC
     return result
 
 
-async def template_estimate(
-    *, key: str, version: str | None, window_days: int = 30, min_samples: int = 3
-) -> TemplateEstimate:
-    since = datetime.now(tz=UTC) - timedelta(days=window_days)
+async def _template_samples(
+    *,
+    key: str,
+    version: str | None,
+    model: str | None,
+    since: datetime,
+) -> tuple[int, int, int]:
+    """按模板 / 版本 / 模型筛事件，返回 (成功任务数, 净额合计, 积分样本数)。
 
-    async def _collect(where_version: str | None) -> tuple[int, int, int]:
-        async with get_session_factory()() as session:
-            stmt = select(GenerationChargeEvent).where(
-                GenerationChargeEvent.template_key == key,
-                GenerationChargeEvent.stage.in_(_NET_STAGES),
-                GenerationChargeEvent.occurred_at >= since,
-            )
-            if where_version is not None:
-                stmt = stmt.where(GenerationChargeEvent.template_version == where_version)
-            rows = list((await session.scalars(stmt)).all())
-        # 「成功」是**任务级**事实，不是行级：对账写入的 settled 与事后修正都带
-        # `task_state=None`（runner 不传）。先按任务归组再判定合格，然后对该任务的
-        # **全部**净额行求和 —— 逐行过滤会丢掉修正（按旧的结算值计价），也会让只靠
-        # 对账兜底的结算任务永远进不了均值。
-        per_task: dict[tuple[str, str], list[GenerationChargeEvent]] = {}
-        for row in rows:
-            per_task.setdefault((row.source, row.task_id), []).append(row)
-        totals: list[int] = []
-        converted = 0
-        for events in per_task.values():
-            if not any(
-                item.stage == "settled" and item.task_state == _SUCCEEDED for item in events
-            ):
-                # 没有任何「成功」结算行（例如只有对账补写的结算）：保守排除。
-                continue
-            effective = _effective_kind(events)
-            amount = _net_amount(effective)
-            if amount is None:
-                # 金额未知不能进均值：把它当 0 会把预估拉低成「看起来很便宜」。
-                continue
-            totals.append(amount)
-            converted += 1 if effective[0].kind == "credits" else 0
-        return len(totals), sum(totals), converted
+    事件先按任务归组再判定「成功」：对账写入的 settled 与事后修正都带
+    `task_state=None`（runner 不传）。逐行过滤会丢掉修正（按旧结算值计价），
+    也会让只靠对账兜底的结算任务永远进不了均值。
+    """
+    async with get_session_factory()() as session:
+        stmt = select(GenerationChargeEvent).where(
+            GenerationChargeEvent.template_key == key,
+            GenerationChargeEvent.stage.in_(_NET_STAGES),
+            GenerationChargeEvent.occurred_at >= since,
+        )
+        if version is not None:
+            stmt = stmt.where(GenerationChargeEvent.template_version == version)
+        if model is not None:
+            stmt = stmt.where(GenerationChargeEvent.model == model)
+        rows = list((await session.scalars(stmt)).all())
+    per_task: dict[tuple[str, str], list[GenerationChargeEvent]] = {}
+    for row in rows:
+        per_task.setdefault((row.source, row.task_id), []).append(row)
+    totals: list[int] = []
+    converted = 0
+    for events in per_task.values():
+        if not any(
+            item.stage == "settled" and item.task_state == _SUCCEEDED for item in events
+        ):
+            # 没有任何「成功」结算行（例如只有对账补写的结算）：保守排除。
+            continue
+        effective = _effective_kind(events)
+        amount = _net_amount(effective)
+        if amount is None:
+            # 金额未知不能进均值：把它当 0 会把预估拉低成「看起来很便宜」。
+            continue
+        totals.append(amount)
+        converted += 1 if effective[0].kind == "credits" else 0
+    return len(totals), sum(totals), converted
 
-    # 没给版本时样本口径本来就只有 key，不能报成 version。
-    scope: EstimateScope = "key" if version is None else "version"
-    samples, total, converted = await _collect(version)
-    if samples < min_samples and version is not None:
-        # 版本口径样本不足 → 回退到 key 口径（同模板不同版本的消费仍然可比）。
-        samples, total, converted = await _collect(None)
-        scope = "key"
+
+def _estimate_from(
+    samples: int,
+    total: int,
+    converted: int,
+    scope: EstimateScope,
+    min_samples: int,
+) -> TemplateEstimate | None:
     if samples < min_samples:
-        return TemplateEstimate(None, samples, "insufficient", 0.0)
+        return None
     return TemplateEstimate(
         amount_fen=total // samples,
         samples=samples,
         scope=scope,
         converted_share=converted / samples,
     )
+
+
+async def template_estimate(
+    *,
+    key: str,
+    version: str | None,
+    model: str | None = None,
+    window_days: int = 30,
+    min_samples: int = 3,
+) -> TemplateEstimate:
+    since = datetime.now(tz=UTC) - timedelta(days=window_days)
+
+    # 回退顺序：**模型比版本更重要**。不同模型的单价差异通常远大于同模板的
+    # 版本差异，所以先保住「当前模型」，再放宽版本，最后才退到跨模型。
+    # 每个口径至少要有 `min_samples` 个成功任务，否则继续放宽。
+    last_samples = 0
+
+    async def _attempt(
+        where_version: str | None,
+        where_model: str | None,
+        scope: EstimateScope,
+    ) -> TemplateEstimate | None:
+        nonlocal last_samples
+        samples, total, converted = await _template_samples(
+            key=key, version=where_version, model=where_model, since=since
+        )
+        last_samples = samples
+        return _estimate_from(samples, total, converted, scope, min_samples)
+
+    if model is not None:
+        # 当前模型：先当前版本，再同模型跨版本。
+        if version is not None:
+            found = await _attempt(version, model, "model")
+            if found is not None:
+                return found
+        found = await _attempt(None, model, "model_key")
+        if found is not None:
+            return found
+    if version is not None:
+        # 当前版本、跨模型；再退到整个模板。
+        found = await _attempt(version, None, "version")
+        if found is not None:
+            return found
+    found = await _attempt(None, None, "key")
+    if found is not None:
+        return found
+    return TemplateEstimate(None, last_samples, "insufficient", 0.0)
+
+
+async def template_model_estimates(
+    *,
+    key: str,
+    version: str | None,
+    models: Sequence[str],
+    window_days: int = 30,
+    min_samples: int = 3,
+) -> tuple[ModelTemplateEstimate, ...]:
+    """多模型模板：**每个模型各算一份**，不回退到别的模型。
+
+    这里的数用于展示「各模型区间」，所以不能像单模型预估那样跨模型回退 ——
+    那会把别的模型的价格混进来，区间也就不再是模型之间的差异。每个模型只允许
+    「当前模型当前版本 → 当前模型跨版本」两档，仍不足就标记 `insufficient`，
+    由调用方决定区间覆盖了几个模型。
+    """
+    since = datetime.now(tz=UTC) - timedelta(days=window_days)
+    estimates: list[ModelTemplateEstimate] = []
+    seen: set[str] = set()
+    for raw in models:
+        name = (raw or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        scope: ModelEstimateScope = "model" if version is not None else "model_key"
+        samples, total, converted = await _template_samples(
+            key=key, version=version, model=name, since=since
+        )
+        if samples < min_samples and version is not None:
+            samples, total, converted = await _template_samples(
+                key=key, version=None, model=name, since=since
+            )
+            scope = "model_key"
+        found = _estimate_from(samples, total, converted, scope, min_samples)
+        estimates.append(
+            ModelTemplateEstimate(
+                model=name,
+                amount_fen=found.amount_fen if found is not None else None,
+                samples=samples,
+                scope=scope if found is not None else "insufficient",
+                converted_share=found.converted_share if found is not None else 0.0,
+            )
+        )
+    return tuple(estimates)
 
 
 async def usage_cost(query: CostQuery) -> CostAggregate:
@@ -507,5 +607,6 @@ __all__ = [
     "shanghai_today",
     "task_costs",
     "template_estimate",
+    "template_model_estimates",
     "usage_cost",
 ]

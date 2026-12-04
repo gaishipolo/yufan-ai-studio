@@ -9,6 +9,7 @@ from core.ports.billing import (
     BillingSample,
     CostAggregate,
     CostQuery,
+    ModelTemplateEstimate,
     PendingSettlement,
     SettledCandidate,
     TaskCost,
@@ -53,10 +54,37 @@ class BillingService:
         return await read.task_costs(source=source, task_ids=task_ids)
 
     async def template_estimate(
-        self, *, key: str, version: str | None, window_days: int = 30, min_samples: int = 3
+        self,
+        *,
+        key: str,
+        version: str | None,
+        model: str | None = None,
+        window_days: int = 30,
+        min_samples: int = 3,
     ) -> TemplateEstimate:
         return await read.template_estimate(
-            key=key, version=version, window_days=window_days, min_samples=min_samples
+            key=key,
+            version=version,
+            model=model,
+            window_days=window_days,
+            min_samples=min_samples,
+        )
+
+    async def template_model_estimates(
+        self,
+        *,
+        key: str,
+        version: str | None,
+        models: Sequence[str],
+        window_days: int = 30,
+        min_samples: int = 3,
+    ) -> tuple[ModelTemplateEstimate, ...]:
+        return await read.template_model_estimates(
+            key=key,
+            version=version,
+            models=models,
+            window_days=window_days,
+            min_samples=min_samples,
         )
 
     async def usage_cost(self, query: CostQuery) -> CostAggregate:

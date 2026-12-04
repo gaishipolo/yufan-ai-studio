@@ -1804,11 +1804,11 @@ export interface TagOut {
 /** 一次生成的花费。
 
 `amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。
-免费队列（业务行 `billingMode="free"`，端口不产生这个状态）分两档：
-**没有净额**（端口没这条记录，或净额为 0，例如扣过又全额退回）时是
-`free`；真留下正数净额时是端口的 `settled` + 真实金额——异常扣费
-不能被盖成「免费」。`refundedFen` 是已退回的分，净额已含退款，
-这里单独给出来是为了让用户看到「退过一次」。 */
+供应商明确上报 0 元时照抄 `settled + 0`，前端显示 `¥0.00`；无论免费供应商
+还是付费供应商，0 元都只有这一种展示，不改写成 `free`。`free` 只留给
+「免费队列且没有净额（无记录或金额为空）」：免费队列真留下 0 或正数净额时
+同样照抄端口（0 元 / 异常扣费都要看得见）。付费队列扣过又全额退回时净额为 0，
+但 `refundedFen` 保留退款记录，也不显示成免费。 */
 export interface TaskCostOut {
   /** 净花费（整数分）；null = 未知，不是 0 */
   amountFen?: number | null;
@@ -1850,7 +1850,7 @@ export interface TaskFeedItem {
   errorMessage?: string | null;
   /** 来源页面的深链接 */
   detailUrl?: string | null;
-  /** 这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。生图没有免费队列概念，不会出现 `free` */
+  /** 这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。供应商上报 0 元是 settled + ¥0.00；`free` 只表示免费队列 */
   cost?: TaskCostOut;
   /** 通用视频任务数据；其他来源为 null */
   video?: modules__task__schema__TaskOut | null;
@@ -1986,8 +1986,9 @@ export interface TemplateCaseUpdateIn {
 
 /** 模板预估花费：近 30 天成功任务的结算净额均值。
 
-`scope` 说的是这个均值**按什么口径**算的：`version` 是按指定版本，
-`key` 是版本样本不足后回退到「同模板所有版本」，`insufficient` 是样本
+`scope` 说的是这个均值**按什么口径**算的：`model` 是当前模型 + 当前版本；
+`model_key` 是当前模型样本不足后回退到「同模型所有版本」；`version` 是
+当前版本、跨模型；`key` 是跨模型跨版本（整个模板）；`insufficient` 是样本
 不够（`amountFen` 为 null，前端显示「样本不足」）。`amountFen` 是整数分，
 null 不是 0。 */
 export interface TemplateCostEstimateOut {
@@ -1995,12 +1996,34 @@ export interface TemplateCostEstimateOut {
   amountFen?: number | null;
   /** 参与均值的成功任务数 */
   samples?: number;
-  /** 口径：version 按指定版本 / key 回退到整个模板 / insufficient 样本不足 */
-  scope?: "version" | "key" | "insufficient";
+  /** 口径：model 当前模型+当前版本 / model_key 当前模型跨版本 / version 当前版本跨模型 / key 整个模板 / insufficient 样本不足 */
+  scope?: "model" | "model_key" | "version" | "key" | "insufficient";
   /** 样本里由积分按比例折算的占比，0-1（换算过就有误差） */
   convertedShare?: number;
   /** 均值窗口（天） */
   windowDays?: number;
+}
+
+/** 多模型模板的各模型预估（前端据此算区间）。 */
+export interface TemplateCostModelsOut {
+  /** 按请求的模型顺序返回；样本不足的项 amountFen 为 null */
+  models?: TemplateModelEstimateOut[];
+  /** 均值窗口（天） */
+  windowDays?: number;
+}
+
+/** 多模型模板里单个模型的预估（不回退到别的模型）。 */
+export interface TemplateModelEstimateOut {
+  /** 模型 id */
+  model: string;
+  /** 该模型的预估净额（整数分）；null = 样本不足 */
+  amountFen?: number | null;
+  /** 该模型参与均值的成功任务数 */
+  samples?: number;
+  /** 模型口径：model 当前版本 / model_key 同模型跨版本 / insufficient 样本不足 */
+  scope?: "model" | "model_key" | "insufficient";
+  /** 该模型样本里积分折算的占比 */
+  convertedShare?: number;
 }
 
 /** 一份规格（草稿的整份内容）。`key` 是幂等边界，发布后不可改名。 */
@@ -2942,6 +2965,8 @@ export interface EndpointData {
   "POST /api/v1/template-specs/{key}/disable": TemplateSpecOut;
   /** 模板预估花费（近 30 天成功任务均值） */
   "GET /api/v1/template-specs/{key}/estimated-cost": TemplateCostEstimateOut;
+  /** 多模型模板的各模型预估（不回退到别的模型） */
+  "GET /api/v1/template-specs/{key}/estimated-cost/models": TemplateCostModelsOut;
   /** 发布：把当前草稿冻结成新版本 */
   "POST /api/v1/template-specs/{key}/publish": SpecPublishOut;
   /** 从回收站恢复 */
