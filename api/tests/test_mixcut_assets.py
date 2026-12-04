@@ -398,12 +398,29 @@ def test_mixcut_assets_require_category_and_known_location(client: TestClient) -
     headers = admin_headers(client)
     asset = upload_image(client, API, headers, name="mixcut-location.png", color="orange")
 
+    # 不传类别 = 暂不分类：允许入库，但不能再带标签。
     no_category = client.post(
         f"{API}/mixcut/assets",
         json={"libraryAssetIds": [asset["id"]]},
         headers=headers,
     )
-    assert no_category.status_code == 422, "类别是必选"
+    assert no_category.status_code == 201, no_category.text
+    unclassified = _references(client, headers, libraryAssetId=asset["id"])
+    assert [item["categoryId"] for item in unclassified] == [None]
+    assert unclassified[0]["tagIds"] == []
+
+    tags_without_category = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [asset["id"]],
+            "tagIds": ["tag-whatever"],
+            "productId": "another-product",
+        },
+        headers=headers,
+    )
+    assert tags_without_category.status_code == 422, "未分类素材不能带标签"
+    assert tags_without_category.json()["code"] == 42295  # mixcut 的标签/类别不匹配
+    assert "未分类" in tags_without_category.json()["message"]
 
     unknown_product = client.post(
         f"{API}/mixcut/assets",
@@ -426,6 +443,100 @@ def test_mixcut_assets_require_category_and_known_location(client: TestClient) -
         headers=headers,
     )
     assert folder_without_product.status_code == 422, folder_without_product.text
+
+    for reference in unclassified:
+        client.delete(f"{API}/mixcut/assets/{reference['id']}", headers=headers)
+
+
+def test_mixcut_unclassified_assets_are_filterable_and_counted(client: TestClient) -> None:
+    """未分类是独立维度：列表能单独筛出来，类别统计与范围汇总都带上它的条数。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product_id = _create_product(client, headers, f"未分类产品-{suffix}")
+    folder_id = _create_folder(client, headers, product_id, "未分类目录")
+    classified = upload_image(
+        client, API, headers, name=f"unclassified-a-{suffix}.png", color="red"
+    )
+    pending = upload_image(
+        client, API, headers, name=f"unclassified-b-{suffix}.png", color="blue"
+    )
+    outside = upload_image(
+        client, API, headers, name=f"unclassified-c-{suffix}.png", color="green"
+    )
+    _add_reference(
+        client,
+        headers,
+        classified["id"],
+        category_id="cat_front",
+        product_id=product_id,
+        folder_id=folder_id,
+    )
+
+    before_summary = client.get(f"{API}/mixcut/assets/summary", headers=headers).json()["data"]
+    added = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [pending["id"]],
+            "productId": product_id,
+            "folderId": folder_id,
+        },
+        headers=headers,
+    )
+    assert added.status_code == 201, added.text
+    # 另一个产品的未分类素材：不能混进本产品的筛选与计数
+    assert client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": [outside["id"]]},
+        headers=headers,
+    ).status_code == 201
+
+    scoped = _references(
+        client, headers, productId=product_id, unclassified="true", pageSize=100
+    )
+    assert [item["libraryAssetId"] for item in scoped] == [pending["id"]]
+    assert scoped[0]["categoryId"] is None and scoped[0]["tagIds"] == []
+
+    # 传了 categoryId 也以未分类为准：两者互斥，未分类不落到任何具体类别。
+    ignored = _references(
+        client,
+        headers,
+        productId=product_id,
+        unclassified="true",
+        categoryId="cat_front",
+        pageSize=100,
+    )
+    assert [item["libraryAssetId"] for item in ignored] == [pending["id"]]
+
+    taxonomy = client.get(
+        f"{API}/mixcut/taxonomy",
+        params={"productId": product_id, "invalid": "false"},
+        headers=headers,
+    ).json()["data"]
+    assert taxonomy["unclassified"] == 1
+    assert sum(item["assetCount"] for item in taxonomy["categories"]) == 1
+
+    summary = client.get(f"{API}/mixcut/assets/summary", headers=headers).json()["data"]
+    assert summary["unclassified"] == before_summary["unclassified"] + 2
+
+    # 手动补类别后就不再是未分类，也不出现在未分类筛选里
+    patched = client.patch(
+        f"{API}/mixcut/assets/{scoped[0]['id']}",
+        json={"categoryId": "cat_mid"},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["data"]["categoryId"] == "cat_mid"
+    assert (
+        _references(client, headers, productId=product_id, unclassified="true") == []
+    )
+
+    for asset_id in (classified["id"], pending["id"], outside["id"]):
+        for reference in _references(client, headers, libraryAssetId=asset_id):
+            client.delete(f"{API}/mixcut/assets/{reference['id']}", headers=headers)
+    client.delete(f"{API}/mixcut/folders/{folder_id}", headers=headers)
+    client.delete(f"{API}/mixcut/products/{product_id}", headers=headers)
 
 
 def test_mixcut_products_and_folders_are_readable(client: TestClient) -> None:

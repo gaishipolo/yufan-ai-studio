@@ -281,6 +281,46 @@ def test_product_and_category_are_hard_boundaries(client: TestClient) -> None:
     assert unknown.status_code == 404, unknown.text
 
 
+def test_unclassified_assets_stay_out_of_segment_pools(client: TestClient) -> None:
+    """未分类素材不进类别候选池：不能估算进池，也不能被手动补充进段范围。"""
+    headers = admin_headers(client)
+    product = _product(client, headers, "未分类池")
+    classified = _upload(client, headers, 1, "classified")
+    pending = _upload(client, headers, 1, "unclassified")
+    _add(client, headers, classified, product_id=product, category_id="cat_front")
+    created = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": pending, "productId": product},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+
+    estimate = _estimate(client, headers, product, [_segment()])
+    assert estimate["segments"][0]["candidateCount"] == 1, "未分类素材不算候选"
+    assert estimate["maxCuts"] == 1
+
+    preview = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={"productId": product, "segment": _segment()},
+        headers=headers,
+    )
+    assert preview.status_code == 200, preview.text
+    ids = {
+        item["libraryAssetId"]
+        for item in preview.json()["data"]["scopeAssets"]
+        + preview.json()["data"]["outsideAssets"]
+    }
+    assert pending[0] not in ids
+    assert classified[0] in ids
+
+    manual = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json=_order_body(product, [_segment(include=pending)]),
+        headers=headers,
+    )
+    assert manual.status_code == 400, "未分类素材不能手动补充进段范围"
+
+
 def test_order_requires_a_product(client: TestClient) -> None:
     headers = admin_headers(client)
     missing = client.post(

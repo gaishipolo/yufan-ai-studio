@@ -1787,6 +1787,16 @@
             }
           },
           {
+            "name": "unclassified",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unclassified"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -18595,7 +18605,14 @@
             "title": "Streamurl"
           },
           "categoryId": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Categoryid"
           },
           "tagIds": {
@@ -18688,6 +18705,11 @@
             "title": "Unfiled",
             "default": 0
           },
+          "unclassified": {
+            "type": "integer",
+            "title": "Unclassified",
+            "default": 0
+          },
           "invalid": {
             "type": "integer",
             "title": "Invalid",
@@ -18746,7 +18768,14 @@
             "title": "Libraryassetids"
           },
           "categoryId": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Categoryid"
           },
           "tagIds": {
@@ -18769,8 +18798,7 @@
         },
         "type": "object",
         "required": [
-          "libraryAssetIds",
-          "categoryId"
+          "libraryAssetIds"
         ],
         "title": "MixcutAssetsIn"
       },
@@ -20594,6 +20622,11 @@
             },
             "type": "array",
             "title": "Tags"
+          },
+          "unclassified": {
+            "type": "integer",
+            "title": "Unclassified",
+            "default": 0
           }
         },
         "type": "object",

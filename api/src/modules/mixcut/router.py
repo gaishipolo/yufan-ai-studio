@@ -509,6 +509,7 @@ async def list_assets(
     tag_ids: Annotated[list[str] | None, Query(alias="tagIds")] = None,
     keyword: Annotated[str | None, Query(alias="q")] = None,
     invalid: Annotated[bool | None, Query()] = None,
+    unclassified: Annotated[bool, Query()] = False,
 ) -> ApiResponse[Page[MixcutAssetOut]]:
     return ApiResponse.ok(
         await service.list_assets(
@@ -521,6 +522,7 @@ async def list_assets(
             tag_ids=tag_ids or [],
             keyword=keyword,
             invalid=invalid,
+            unclassified=unclassified,
             params=page,
         )
     )

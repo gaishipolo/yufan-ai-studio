@@ -1121,7 +1121,7 @@ export interface MixcutAssetOut {
   hasAudio?: boolean;
   coverUrl?: string | null;
   streamUrl?: string | null;
-  categoryId: string;
+  categoryId: string | null;
   tagIds?: string[];
   valid: boolean;
   createdAt: string;
@@ -1143,6 +1143,7 @@ export interface MixcutAssetSummaryOut {
   allReferences?: number;
   unassigned?: number;
   unfiled?: number;
+  unclassified?: number;
   invalid?: number;
 }
 
@@ -1161,7 +1162,7 @@ export interface MixcutAssetsCopiedOut {
 /** MixcutAssetsIn */
 export interface MixcutAssetsIn {
   libraryAssetIds: string[];
-  categoryId: string;
+  categoryId?: string | null;
   tagIds?: string[];
   productId?: string;
   folderId?: string;
@@ -1580,6 +1581,7 @@ export interface MixcutTaxonomyNameIn {
 export interface MixcutTaxonomyOut {
   categories?: MixcutCategoryOut[];
   tags?: MixcutTagOut[];
+  unclassified?: number;
 }
 
 /** MixcutTaxonomyPatchIn */

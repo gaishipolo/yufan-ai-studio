@@ -268,8 +268,23 @@ class MixcutAssetService:
             )
         ).all()
         category_counts: dict[str, int] = {
-            str(category): int(count) for category, count in category_rows
+            str(category): int(count)
+            for category, count in category_rows
+            # 未分类（category_id 为 NULL）单独作为 unclassified 维度返回
+            if category is not None
         }
+        unclassified = int(
+            await self.session.scalar(
+                select(func.count())
+                .select_from(MixcutAsset)
+                .outerjoin(
+                    MixcutAssetProjection,
+                    MixcutAssetProjection.library_asset_id == MixcutAsset.library_asset_id,
+                )
+                .where(*filters, MixcutAsset.category_id.is_(None))
+            )
+            or 0
+        )
         tag_rows = (
             await self.session.execute(
                 select(MixcutAssetTag.tag_id, func.count())
@@ -326,6 +341,7 @@ class MixcutAssetService:
                 )
                 for row in tags
             ],
+            unclassified=unclassified,
         )
 
     async def asset_summary(self) -> MixcutAssetSummaryOut:
@@ -352,6 +368,7 @@ class MixcutAssetService:
             all_references=await count(valid),
             unassigned=await count(MixcutAsset.product_id == "", valid),
             unfiled=await count(MixcutAsset.folder_id == "", valid),
+            unclassified=await count(MixcutAsset.category_id.is_(None), valid),
             invalid=await count(invalid),
         )
 
@@ -367,6 +384,7 @@ class MixcutAssetService:
         tag_ids: Sequence[str],
         keyword: str | None,
         invalid: bool | None,
+        unclassified: bool = False,
         params: PageParams,
     ) -> Page[MixcutAssetOut]:
         stmt = (
@@ -387,7 +405,10 @@ class MixcutAssetService:
         )
         if library_asset_id:
             stmt = stmt.where(MixcutAsset.library_asset_id == library_asset_id)
-        if category_id:
+        if unclassified:
+            # 未分类是独立维度：`categoryId` 这时不该同时传，传了也以未分类为准。
+            stmt = stmt.where(MixcutAsset.category_id.is_(None))
+        elif category_id:
             stmt = stmt.where(MixcutAsset.category_id == category_id)
         if tag_ids:
             tagged = select(MixcutAssetTag.mixcut_asset_id).where(
@@ -453,7 +474,7 @@ class MixcutAssetService:
         actor: CurrentUser,
         *,
         library_asset_ids: Sequence[str],
-        category_id: str,
+        category_id: str | None,
         tag_ids: Sequence[str],
         product_id: str = "",
         folder_id: str = "",
@@ -463,7 +484,12 @@ class MixcutAssetService:
         if not wanted:
             return MixcutAssetsAddedOut(added=0, skipped=0)
 
-        await self._require_category(category_id)
+        # 空串等同「不传」：老前端把下拉的空值直接抄进请求体，不能因此写出
+        # `category_id = ''`（那是一条非法类别，而不是未分类）。
+        category_id = (category_id or "").strip() or None
+        # 不传类别 = 暂不分类：未分类素材不能带标签（标签是类别下的二级词表）。
+        if category_id:
+            await self._require_category(category_id)
         await self._require_tags(category_id, tag_ids)
         await self._require_location(product_id, folder_id)
 
@@ -891,7 +917,11 @@ class MixcutAssetService:
         ).all()
         targets = [str(row.id) for row in rows]
         library_ids = list(dict.fromkeys(str(row.library_asset_id) for row in rows))
-        category_of = {str(row.id): str(row.category_id) for row in rows}
+        # None = 未分类；保留 None 供批量校验区分「没有类别」与某个具体类别。
+        category_of: dict[str, str | None] = {
+            str(row.id): (str(row.category_id) if row.category_id else None)
+            for row in rows
+        }
         skipped = 0
 
         if action == "setCategory":
@@ -1838,10 +1868,16 @@ class MixcutAssetService:
         if found is None:
             raise MixcutCategoryNotFound()
 
-    async def _require_tags(self, category_id: str, tag_ids: Sequence[str]) -> None:
+    async def _require_tags(self, category_id: str | None, tag_ids: Sequence[str]) -> None:
         wanted = list(dict.fromkeys(tag_ids))
         if not wanted:
             return
+        if not category_id:
+            # 未分类素材不能带标签：没有类别就没有合法的二级词表。
+            raise MixcutTagCategoryMismatch(
+                "未分类素材不能带标签，请先选择类别",
+                details={"reason": "unclassified-assets-cannot-have-tags", "tagIds": wanted},
+            )
         found = dict(
             (
                 await self.session.execute(

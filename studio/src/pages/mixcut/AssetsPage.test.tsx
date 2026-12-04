@@ -28,10 +28,11 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
         { id: 'cat_back', name: '后段', sortOrder: 3, assetCount: 0 },
       ],
       tags: [],
+      unclassified: 1,
     },
   }),
   useMixcutAssetSummary: () => ({
-    data: { allReferences: 4, unassigned: 1, unfiled: 2, invalid: 0 },
+    data: { allReferences: 4, unassigned: 1, unfiled: 2, unclassified: 2, invalid: 0 },
   }),
   useMixcutProducts: productsMock,
   useMixcutFolders: foldersMock,
@@ -297,5 +298,86 @@ describe('剪辑素材库 · 未归属 / 未归档视图', () => {
     renderPage('/mixcut/assets?view=unassigned');
 
     expect(screen.getByText('没有未归属的素材')).toBeInTheDocument();
+  });
+});
+describe('剪辑素材库 · 未分类', () => {
+  beforeEach(() => {
+    listMock.mockReset();
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCT]));
+    foldersMock.mockReset().mockReturnValue(foldersOf(FOLDERS));
+    bulkMock.mockReset();
+  });
+
+  it('产品墙有未分类全站入口，点进去只查未分类素材', async () => {
+    listMock.mockReturnValue(queryOf([]));
+    const user = userEvent.setup();
+    renderPage();
+
+    const card = screen.getByRole('button', { name: /未分类/ });
+    expect(within(card).getByText('还没设类别')).toBeInTheDocument();
+    // 计数来自 /mixcut/assets/summary 的 unclassified
+    expect(within(card).getByText('2')).toBeInTheDocument();
+
+    await user.click(card);
+
+    expect(lastListCall().params).toMatchObject({ unclassified: true, invalid: false });
+    expect(lastListCall().params?.categoryId).toBeUndefined();
+  });
+
+  it('未分类素材卡显示「未分类」，不显示任何类别名', () => {
+    listMock.mockReturnValue(
+      queryOf([
+        { ...REFERENCE, id: 'ref_u', name: '待整理.png', categoryId: null, tagIds: [] },
+      ]),
+    );
+    renderPage('/mixcut/assets?view=all');
+
+    const card = screen.getByText('待整理.png').closest('article') as HTMLElement;
+    expect(within(card).getByText('未分类')).toBeInTheDocument();
+    expect(within(card).queryByText('前段')).not.toBeInTheDocument();
+  });
+
+  it('产品内可按未分类筛选，计数跟当前范围走且标签筛选不可用', async () => {
+    listMock.mockReturnValue(queryOf([{ ...REFERENCE, categoryId: null }]));
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=product&product=prod_1');
+
+    const chip = screen.getByRole('button', { name: /未分类/ });
+    expect(chip).toHaveTextContent('1');
+    expect(chip).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(chip);
+
+    expect(lastListCall().params).toMatchObject({
+      productId: 'prod_1',
+      unclassified: true,
+    });
+    expect(lastListCall().params?.categoryId).toBeUndefined();
+    // 未分类素材没有标签：标签筛选这时没有意义
+    expect(screen.getByLabelText('标签筛选')).toBeDisabled();
+  });
+
+  it('从全站未分类视图点具体类别会离开这个视图', async () => {
+    listMock.mockReturnValue(queryOf([]));
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=unclassified&category=__unclassified');
+
+    await user.click(screen.getByRole('button', { name: /前段/ }));
+
+    expect(lastListCall().params).toMatchObject({ categoryId: 'cat_front' });
+    expect(lastListCall().params).not.toHaveProperty('unclassified');
+  });
+
+  it('没有未分类素材时给出专属空状态', () => {
+    listMock.mockReturnValue(queryOf([]));
+    // 手写链接只带 view、不带 category 哨兵：筛选与高亮都要落在未分类上
+    renderPage('/mixcut/assets?view=unclassified');
+
+    expect(lastListCall().params).toMatchObject({ unclassified: true });
+    expect(screen.getByRole('button', { name: /未分类/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByText('没有未分类的素材')).toBeInTheDocument();
   });
 });

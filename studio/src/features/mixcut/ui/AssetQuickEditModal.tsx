@@ -30,15 +30,17 @@ export function AssetQuickEditModal({
 
   useEffect(() => {
     if (!open || !asset) return;
-    setCategoryId(asset.categoryId);
+    // 空串 = 未分类：下拉里显示「未分类」，保存时要求先选具体类别。
+    setCategoryId(asset.categoryId ?? '');
     setTagIds(asset.tagIds ?? []);
   }, [open, asset]);
 
   if (!asset) return null;
 
+  const unclassified = !asset.categoryId;
   const dirty =
     mode === 'category'
-      ? categoryId !== asset.categoryId
+      ? categoryId !== (asset.categoryId ?? '')
       : [...tagIds].sort().join(',') !== [...(asset.tagIds ?? [])].sort().join(',');
 
   const save = () => {
@@ -80,14 +82,19 @@ export function AssetQuickEditModal({
               <Select
                 aria-label="类别"
                 value={categoryId}
-                options={categories.map((category) => ({
-                  value: category.id,
-                  label: category.name,
-                }))}
+                options={[
+                  // 只有本来就未分类的素材才需要这个占位项：已分类素材的
+                  // 下拉保持原样，避免出现一个「选了也存不了」的选项。
+                  ...(unclassified ? [{ value: '', label: '未分类' }] : []),
+                  ...categories.map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                  })),
+                ]}
                 onChange={(event) => setCategoryId(event.target.value)}
               />
               <p className="text-meta text-ink-mute">
-                切换类别后，原类别下的标签会自动清空。
+                切换类别后，原类别下的标签会自动清空；未分类素材不能带标签。
               </p>
             </>
           )
@@ -96,7 +103,9 @@ export function AssetQuickEditModal({
             tags={tags}
             value={tagIds}
             onChange={setTagIds}
-            emptyText="这个类别还没有标签"
+            emptyText={
+              unclassified ? '未分类素材没有标签，先设置类别' : '这个类别还没有标签'
+            }
           />
         )}
 
@@ -104,7 +113,7 @@ export function AssetQuickEditModal({
           <Button onClick={onClose}>取消</Button>
           <Button
             variant="primary"
-            disabled={!dirty || patch.isPending}
+            disabled={!dirty || patch.isPending || !categoryId}
             loading={patch.isPending}
             onClick={save}
           >

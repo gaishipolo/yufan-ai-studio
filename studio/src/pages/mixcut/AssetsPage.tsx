@@ -97,6 +97,8 @@ const ASSET_PANE_GRID =
 const ASSET_CARD_GRID =
   'grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7';
 const UNFILED = 'unfiled';
+/** `category` 参数里的未分类哨兵：不传具体类别 id，改走 `unclassified=true`。 */
+const UNCLASSIFIED = '__unclassified';
 /** 批量下拉里的「未归属 / 未归档」哨兵：空字符串留给「还没选」。 */
 const CLEAR = '__clear';
 
@@ -107,18 +109,34 @@ type BulkAction =
   | 'removeTags'
   | 'setProduct';
 
-/** 素材库的浏览位置：产品卡片墙 / 产品内目录 / 两个「未归属」视图 / 全量 / 失效。 */
-type LocationView = 'products' | 'product' | 'all' | 'unassigned' | 'unfiled' | 'invalid';
+/** 素材库的浏览位置：产品卡片墙 / 产品内目录 / 三个「未归属」视图 / 全量 / 失效。 */
+type LocationView =
+  | 'products'
+  | 'product'
+  | 'all'
+  | 'unassigned'
+  | 'unfiled'
+  | 'unclassified'
+  | 'invalid';
 
 const SPECIAL_VIEWS: {
   value: Exclude<LocationView, 'products' | 'product'>;
   label: string;
   description: string;
   icon: typeof Package;
+  /** 进入视图时一并带上的类别筛选（未分类不是真实类别，用哨兵表达）。 */
+  category?: string;
 }[] = [
   { value: 'all', label: '全部素材', description: '所有产品的素材', icon: Library },
   { value: 'unassigned', label: '未归属', description: '还没选产品', icon: Package },
   { value: 'unfiled', label: '未归档', description: '停在产品根目录', icon: FolderOpen },
+  {
+    value: 'unclassified',
+    label: '未分类',
+    description: '还没设类别',
+    icon: Tags,
+    category: UNCLASSIFIED,
+  },
   { value: 'invalid', label: '失效', description: '原片已删除', icon: Archive },
 ];
 
@@ -126,6 +144,7 @@ const SPECIAL_LABELS: Record<string, string> = {
   all: '全部素材',
   unassigned: '未归属',
   unfiled: '未归档',
+  unclassified: '未分类',
   invalid: '失效',
 };
 
@@ -134,7 +153,8 @@ export default function MixcutAssetsPage() {
   const view = (params.get('view') as LocationView | null) ?? 'products';
   const productId = params.get('product') ?? '';
   const folderParam = params.get('folder') ?? '';
-  const categoryId = params.get('category') ?? 'all';
+  const categoryId =
+    params.get('category') ?? (view === 'unclassified' ? UNCLASSIFIED : 'all');
   const tagIds = useMemo(
     () => (params.get('tags') ?? '').split(',').filter(Boolean),
     [params],
@@ -162,6 +182,7 @@ export default function MixcutAssetsPage() {
     }
     if (view === 'unassigned') return { unassignedProduct: true, invalid: false };
     if (view === 'unfiled') return { unfiled: true, invalid: false };
+    if (view === 'unclassified') return { invalid: false };
     if (view === 'invalid') return { invalid: true };
     if (view === 'all') return { invalid: false };
     return {};
@@ -183,8 +204,12 @@ export default function MixcutAssetsPage() {
         : {}),
       ...(view === 'unassigned' ? { unassignedProduct: true } : {}),
       ...(view === 'unfiled' ? { unfiled: true } : {}),
+      ...(view === 'unclassified' ? { unclassified: true } : {}),
       ...(view === 'invalid' ? { invalid: true } : { invalid: false }),
-      categoryId: categoryId === 'all' ? undefined : categoryId,
+      ...(categoryId === UNCLASSIFIED ? { unclassified: true } : {}),
+      // 未分类是独立维度：选了它就不再带具体类别，两者互斥。
+      categoryId:
+        categoryId === 'all' || categoryId === UNCLASSIFIED ? undefined : categoryId,
       tagIds: tagIds.length ? tagIds : undefined,
       q: listQ || undefined,
       page,
@@ -249,19 +274,23 @@ export default function MixcutAssetsPage() {
   }, [folderParam, folders.data, inProduct]);
   const showFolderCards =
     inProduct && folderParam !== UNFILED && (folderParam === '' || directFolders.length > 0);
-  const scopeCategoryTotal = categories.reduce(
-    (sum, category) => sum + (category.assetCount ?? 0),
-    0,
-  );
+  const unclassifiedCount = taxonomy.data?.unclassified ?? 0;
+  // 「全部类别」是「不筛选」，所以它要包含未分类那部分，才和列表条数对得上。
+  const scopeCategoryTotal =
+    categories.reduce((sum, category) => sum + (category.assetCount ?? 0), 0) +
+    unclassifiedCount;
   const categoryName = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
     [categories],
   );
   const categoryTags = useMemo(
-    () =>
-      categoryId === 'all'
+    () => {
+      // 未分类素材没有标签：这时候标签筛选没有意义，选项留空。
+      if (categoryId === UNCLASSIFIED) return [];
+      return categoryId === 'all'
         ? tags
-        : tags.filter((tag) => tag.categoryId === categoryId),
+        : tags.filter((tag) => tag.categoryId === categoryId);
+    },
     [categoryId, tags],
   );
   const tagOptions = categoryTags.map((tag) => ({
@@ -285,6 +314,17 @@ export default function MixcutAssetsPage() {
     () => (bulkTagCategoryId ? tags.filter((tag) => tag.categoryId === bulkTagCategoryId) : []),
     [bulkTagCategoryId, tags],
   );
+  const selectedUnclassified = useMemo(
+    () => selectedAssets.some((item) => !item.categoryId),
+    [selectedAssets],
+  );
+  /** 批量加/去标签被禁用的原因：类别不一或含未分类（未分类没有合法标签）。 */
+  const tagsBlockedReason =
+    selectedCategoryIds.size > 1
+      ? '所选素材类别不同，请先统一类别'
+      : selectedUnclassified
+        ? '未分类素材没有标签，请先设类别'
+        : undefined;
   const quickEditTags = useMemo(
     () =>
       quickEdit
@@ -311,6 +351,7 @@ export default function MixcutAssetsPage() {
     if (value === 'all') return summary.data.allReferences ?? 0;
     if (value === 'unassigned') return summary.data.unassigned ?? 0;
     if (value === 'unfiled') return summary.data.unfiled ?? 0;
+    if (value === 'unclassified') return summary.data.unclassified ?? 0;
     if (value === 'invalid') return summary.data.invalid ?? 0;
     return 0;
   };
@@ -355,6 +396,10 @@ export default function MixcutAssetsPage() {
   /** 标签是类别下的二级词表：换类别时旧标签筛选不再有意义，一并清掉。 */
   const setCategoryFilter = (nextCategoryId: string) => {
     const next = new URLSearchParams(params);
+    // 「未分类」全站视图只筛未分类：点任何其它类别（含「全部类别」）都回到全量视图。
+    if (view === 'unclassified' && nextCategoryId !== UNCLASSIFIED) {
+      next.set('view', 'all');
+    }
     if (nextCategoryId) next.set('category', nextCategoryId);
     else next.delete('category');
     next.delete('tags');
@@ -371,11 +416,17 @@ export default function MixcutAssetsPage() {
   };
 
   /** 切产品/特殊视图：清掉类别、标签、搜索和目录，避免带旧筛选进新范围。 */
-  const goTo = (next: { view: LocationView; product?: string; folder?: string }) => {
+  const goTo = (next: {
+    view: LocationView;
+    product?: string;
+    folder?: string;
+    category?: string;
+  }) => {
     const nextParams = new URLSearchParams();
     if (next.view !== 'products') nextParams.set('view', next.view);
     if (next.product) nextParams.set('product', next.product);
     if (next.folder) nextParams.set('folder', next.folder);
+    if (next.category) nextParams.set('category', next.category);
     resetSelection();
     setParams(nextParams, { replace: true });
   };
@@ -782,6 +833,12 @@ export default function MixcutAssetsPage() {
   }, []);
 
   const emptyText = () => {
+    if (categoryId === UNCLASSIFIED || view === 'unclassified') {
+      return {
+        title: '没有未分类的素材',
+        description: '素材都设好类别了。入库时选「暂不分类」的素材会出现在这里。',
+      };
+    }
     if (q || tagIds.length || categoryId !== 'all') {
       return { title: '没有匹配的素材', description: '换个类别、标签或关键词试试。' };
     }
@@ -914,7 +971,9 @@ export default function MixcutAssetsPage() {
             {asset.name}
           </span>
           <div className="flex flex-wrap items-center gap-1 text-meta text-ink-mute">
-            <Chip>{categoryName.get(asset.categoryId) ?? '未分类'}</Chip>
+            <Chip>
+              {asset.categoryId ? (categoryName.get(asset.categoryId) ?? '未分类') : '未分类'}
+            </Chip>
             <Chip>{where}</Chip>
             <span>{asset.durationSec ? formatDuration(asset.durationSec) : '—'}</span>
           </div>
@@ -1175,7 +1234,7 @@ export default function MixcutAssetsPage() {
                     <button
                       key={item.value}
                       type="button"
-                      onClick={() => goTo({ view: item.value })}
+                      onClick={() => goTo({ view: item.value, category: item.category })}
                       className="flex min-h-20 items-start gap-2.5 rounded-panel border border-dashed border-line-strong bg-panel/40 p-3 text-left transition-colors hover:border-ink-soft hover:bg-panel focus-ring"
                     >
                       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-line bg-panel text-ink-mute">
@@ -1268,9 +1327,15 @@ export default function MixcutAssetsPage() {
                     options={tagOptions}
                     value={tagIds}
                     onChange={(next) => updateParam('tags', next.join(','))}
-                    placeholder={taxonomy.isLoading ? '标签：读取中…' : '标签：全部'}
+                    placeholder={
+                      taxonomy.isLoading
+                        ? '标签：读取中…'
+                        : categoryId === UNCLASSIFIED
+                          ? '未分类素材没有标签'
+                          : '标签：全部'
+                    }
                     emptyText="还没有标签"
-                    disabled={taxonomy.isLoading}
+                    disabled={taxonomy.isLoading || categoryId === UNCLASSIFIED}
                     ariaLabel="标签筛选"
                     searchable
                     searchPlaceholder="搜索标签"
@@ -1320,6 +1385,23 @@ export default function MixcutAssetsPage() {
                       全部类别{' '}
                       <span className="ml-1 inline-block min-w-4 text-right tabular-nums">
                         {scopeCategoryTotal}
+                      </span>
+                    </Chip>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={categoryId === UNCLASSIFIED}
+                    className="rounded-pill focus-ring"
+                    onClick={() =>
+                      setCategoryFilter(
+                        categoryId === UNCLASSIFIED ? '' : UNCLASSIFIED,
+                      )
+                    }
+                  >
+                    <Chip tone={categoryId === UNCLASSIFIED ? 'primary' : 'default'}>
+                      未分类{' '}
+                      <span className="ml-1 inline-block min-w-4 text-right tabular-nums">
+                        {unclassifiedCount}
                       </span>
                     </Chip>
                   </button>
@@ -1436,19 +1518,13 @@ export default function MixcutAssetsPage() {
                       整理目录：选中后 Ctrl+X 剪切、到目标目录 Ctrl+V 粘贴，或直接拖拽
                     </span>
                   )}
-                  {selectedCategoryIds.size > 1 && (
-                    <span className="text-meta text-ink-mute">
-                      标签按类别：先统一类别，再批量加/去标签
-                    </span>
+                  {tagsBlockedReason && (
+                    <span className="text-meta text-ink-mute">{tagsBlockedReason}</span>
                   )}
                   <Button
                     size="sm"
                     disabled={bulk.isPending || bulkTags.length === 0}
-                    title={
-                      selectedCategoryIds.size > 1
-                        ? '所选素材类别不同，请先统一类别'
-                        : undefined
-                    }
+                    title={tagsBlockedReason}
                     onClick={() => openBulkTags('addTags')}
                   >
                     加标签
@@ -1457,11 +1533,7 @@ export default function MixcutAssetsPage() {
                     size="sm"
                     variant="ghost"
                     disabled={bulk.isPending || bulkTags.length === 0}
-                    title={
-                      selectedCategoryIds.size > 1
-                        ? '所选素材类别不同，请先统一类别'
-                        : undefined
-                    }
+                    title={tagsBlockedReason}
                     onClick={() => openBulkTags('removeTags')}
                   >
                     去标签
@@ -1551,7 +1623,8 @@ export default function MixcutAssetsPage() {
           add.mutate(
             {
               libraryAssetIds: pending.map((asset) => asset.id),
-              categoryId: nextCategoryId,
+              // 空串 = 暂不分类：请求里干脆不带 categoryId。
+              categoryId: nextCategoryId || undefined,
               tagIds: nextTagIds,
               productId: nextProductId,
               folderId: nextFolderId,

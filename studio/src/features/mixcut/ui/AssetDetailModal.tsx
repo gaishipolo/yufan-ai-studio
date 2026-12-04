@@ -37,7 +37,8 @@ export function AssetDetailModal({
 
   useEffect(() => {
     if (!detail.data) return;
-    setCategoryId(detail.data.categoryId);
+    // 空串 = 未分类：下拉里显示「未分类」，保存时必须先选具体类别。
+    setCategoryId(detail.data.categoryId ?? '');
     setTagIds(detail.data.tagIds ?? []);
   }, [detail.data]);
 
@@ -47,7 +48,7 @@ export function AssetDetailModal({
   );
   const dirty =
     !!asset &&
-    (categoryId !== asset.categoryId ||
+    (categoryId !== (asset.categoryId ?? '') ||
       [...tagIds].sort().join(',') !== [...(asset.tagIds ?? [])].sort().join(','));
   const categoryTags = tags.filter((tag) => tag.categoryId === categoryId);
 
@@ -102,10 +103,15 @@ export function AssetDetailModal({
                   <Select
                     aria-label="类别"
                     value={categoryId}
-                    options={categories.map((category) => ({
-                      value: category.id,
-                      label: category.name,
-                    }))}
+                    options={[
+                      // 只有本来就未分类的素材才显示这个占位项：已分类素材的
+                      // 下拉保持原样，避免出现一个「选了也存不了」的选项。
+                      ...(asset.categoryId ? [] : [{ value: '', label: '未分类' }]),
+                      ...categories.map((category) => ({
+                        value: category.id,
+                        label: category.name,
+                      })),
+                    ]}
                     onChange={(event) => changeCategory(event.target.value)}
                   />
                 </div>
@@ -115,7 +121,9 @@ export function AssetDetailModal({
                     tags={categoryTags}
                     value={tagIds}
                     onChange={setTagIds}
-                    emptyText="这个类别还没有标签"
+                    emptyText={
+                      categoryId ? '这个类别还没有标签' : '未分类素材没有标签，先设置类别'
+                    }
                   />
                 </div>
               </>
@@ -147,7 +155,7 @@ export function AssetDetailModal({
               {canManage && (
                 <Button
                   variant="primary"
-                  disabled={!dirty || patch.isPending}
+                  disabled={!dirty || !categoryId || patch.isPending}
                   loading={patch.isPending}
                   onClick={() =>
                     patch.mutate(

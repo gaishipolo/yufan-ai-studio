@@ -1719,6 +1719,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `tagIds` | query | `string[] | null` | 否 |  |
 | `q` | query | `string | null` | 否 |  |
 | `invalid` | query | `boolean | null` | 否 |  |
+| `unclassified` | query | `boolean` | 否 |  |
 | `page` | query | `number` | 否 | 页码，从 1 开始 |
 | `pageSize` | query | `number` | 否 | 每页条数 |
 
@@ -1740,7 +1741,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `libraryAssetIds` | `string[]` | 是 |  |
-| `categoryId` | `string` | 是 |  |
+| `categoryId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `productId` | `string` | 否 |  |
 | `folderId` | `string` | 否 |  |
@@ -1823,6 +1824,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `allReferences` | `number` | 否 |  |
 | `unassigned` | `number` | 否 |  |
 | `unfiled` | `number` | 否 |  |
+| `unclassified` | `number` | 否 |  |
 | `invalid` | `number` | 否 |  |
 
 #### `GET /api/v1/mixcut/assets/{reference_id}`
@@ -1849,7 +1851,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `hasAudio` | `boolean` | 否 |  |
 | `coverUrl` | `string \| null` | 否 |  |
 | `streamUrl` | `string \| null` | 否 |  |
-| `categoryId` | `string` | 是 |  |
+| `categoryId` | `string \| null` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `valid` | `boolean` | 是 |  |
 | `createdAt` | `string` | 是 |  |
@@ -1885,7 +1887,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `hasAudio` | `boolean` | 否 |  |
 | `coverUrl` | `string \| null` | 否 |  |
 | `streamUrl` | `string \| null` | 否 |  |
-| `categoryId` | `string` | 是 |  |
+| `categoryId` | `string \| null` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `valid` | `boolean` | 是 |  |
 | `createdAt` | `string` | 是 |  |
@@ -2761,6 +2763,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|
 | `categories` | `MixcutCategoryOut[]` | 否 |  |
 | `tags` | `MixcutTagOut[]` | 否 |  |
+| `unclassified` | `number` | 否 |  |
 
 ### 4.9 导出（6 个）
 
@@ -6679,7 +6682,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `hasAudio` | `boolean` | 否 |  |
 | `coverUrl` | `string \| null` | 否 |  |
 | `streamUrl` | `string \| null` | 否 |  |
-| `categoryId` | `string` | 是 |  |
+| `categoryId` | `string \| null` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `valid` | `boolean` | 是 |  |
 | `createdAt` | `string` | 是 |  |
@@ -6706,6 +6709,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `allReferences` | `number` | 否 |  |
 | `unassigned` | `number` | 否 |  |
 | `unfiled` | `number` | 否 |  |
+| `unclassified` | `number` | 否 |  |
 | `invalid` | `number` | 否 |  |
 
 ### `MixcutAssetsAddedOut`
@@ -6727,7 +6731,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `libraryAssetIds` | `string[]` | 是 |  |
-| `categoryId` | `string` | 是 |  |
+| `categoryId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `productId` | `string` | 否 |  |
 | `folderId` | `string` | 否 |  |
@@ -7213,6 +7217,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 |---|---|---|---|
 | `categories` | `MixcutCategoryOut[]` | 否 |  |
 | `tags` | `MixcutTagOut[]` | 否 |  |
+| `unclassified` | `number` | 否 |  |
 
 ### `MixcutTaxonomyPatchIn`
 

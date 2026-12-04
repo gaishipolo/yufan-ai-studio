@@ -103,7 +103,8 @@ class MixcutAsset(Base, UUIDMixin, TimestampMixin):
     # 空串哨兵而不是 NULL：未归属产品 / 未归档，且 PG 与 SQLite 语义一致。
     product_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     folder_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
-    category_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    # 可空 = 「未分类」：允许先入库再补类别；不变量是未分类行**没有**标签。
+    category_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_by: Mapped[str] = mapped_column(String(32), nullable=False)
 
 

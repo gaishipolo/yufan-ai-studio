@@ -47,6 +47,8 @@ import type {
 
 export interface MixcutAssetListParams {
   categoryId?: string;
+  /** 只看未分类素材：与 `categoryId` 互斥，传了就以未分类为准 */
+  unclassified?: boolean;
   tagIds?: string[];
   q?: string;
   invalid?: boolean;

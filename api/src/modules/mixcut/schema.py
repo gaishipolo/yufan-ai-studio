@@ -30,6 +30,8 @@ class MixcutTagOut(CamelModel):
 class MixcutTaxonomyOut(CamelModel):
     categories: list[MixcutCategoryOut] = Field(default_factory=list)
     tags: list[MixcutTagOut] = Field(default_factory=list)
+    #: 当前范围内未分类的引用数：类别计数之和 + 它 = 范围内有效引用数
+    unclassified: int = 0
 
 
 class MixcutAssetSummaryOut(CamelModel):
@@ -38,6 +40,7 @@ class MixcutAssetSummaryOut(CamelModel):
     all_references: int = 0
     unassigned: int = 0
     unfiled: int = 0
+    unclassified: int = 0
     invalid: int = 0
 
 
@@ -116,7 +119,8 @@ class MixcutAssetOut(CamelModel):
     has_audio: bool = False
     cover_url: str | None = None
     stream_url: str | None = None
-    category_id: str
+    #: None = 未分类（此时 `tag_ids` 一定为空）
+    category_id: str | None
     tag_ids: list[str] = Field(default_factory=list)
     valid: bool
     created_at: UtcDateTime
@@ -124,7 +128,8 @@ class MixcutAssetOut(CamelModel):
 
 class MixcutAssetsIn(CamelModel):
     library_asset_ids: list[str] = Field(min_length=1, max_length=200)
-    category_id: str
+    #: 不传 = 暂不分类；此时不能再传标签
+    category_id: str | None = None
     tag_ids: list[str] = Field(default_factory=list)
     product_id: str = ""
     folder_id: str = ""

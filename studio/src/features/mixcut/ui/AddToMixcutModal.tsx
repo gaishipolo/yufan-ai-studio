@@ -21,6 +21,7 @@ interface AddToMixcutModalProps {
   initialFolderId?: string;
   busy?: boolean;
   onClose: () => void;
+  /** `categoryId` 为空串 = 暂不分类（不传类别、也不传标签）。 */
   onConfirm: (
     categoryId: string,
     tagIds: string[],
@@ -30,10 +31,11 @@ interface AddToMixcutModalProps {
 }
 
 /**
- * 入库表单：类别必选，产品/目录可选；**选了产品才能选目录**。
+ * 入库表单：类别可选（空 = 暂不分类），产品/目录可选；**选了产品才能选目录**。
  *
  * 目录属于产品，先选产品能把「产品 A 的目录」从下拉里排除掉——否则后端会用
- * 422 拒绝，用户白填一遍。
+ * 422 拒绝，用户白填一遍。标签是类别下的二级词表：暂不分类时不可选，换类别
+ * 时清空，列表也只看当前类别的标签。
  */
 export function AddToMixcutModal({
   open,
@@ -63,6 +65,11 @@ export function AddToMixcutModal({
   }, [open, categories, initialProductId, initialFolderId]);
 
   const folderRows = useMemo(() => flattenFolders(folders), [folders]);
+  const unclassified = !categoryId;
+  const categoryTags = useMemo(
+    () => (categoryId ? tags.filter((tag) => tag.categoryId === categoryId) : []),
+    [categoryId, tags],
+  );
 
   const folderOptions = useMemo(
     () => [
@@ -81,7 +88,7 @@ export function AddToMixcutModal({
     <Modal open={open} onClose={onClose} title="加入剪辑素材库" width={520}>
       <div className="flex flex-col gap-4 p-4.5">
         <p className="text-meta text-ink-mute">
-          已选 {assets.length} 条素材。选一个类别，全部按这个类别加入；产品、目录和标签可选。
+          已选 {assets.length} 条素材。可以选一个类别全部按这个类别加入，也可以暂不分类；产品、目录和标签可选。
         </p>
         <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
           <span>类别</span>
@@ -89,12 +96,24 @@ export function AddToMixcutModal({
             block
             aria-label="类别"
             value={categoryId}
-            options={categories.map((category) => ({
-              value: category.id,
-              label: category.name,
-            }))}
-            onChange={(event) => setCategoryId(event.target.value)}
+            options={[
+              ...categories.map((category) => ({
+                value: category.id,
+                label: category.name,
+              })),
+              { value: '', label: '暂不分类' },
+            ]}
+            onChange={(event) => {
+              setCategoryId(event.target.value);
+              // 标签属于旧类别：换类别（或转未分类）后原选择不再成立。
+              setTagIds([]);
+            }}
           />
+          {unclassified && (
+            <span className="text-meta text-ink-mute">
+              暂不分类的素材没有标签，之后可以在剪辑素材库里手动补类别，或用 AI 分类。
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -131,11 +150,11 @@ export function AddToMixcutModal({
           </div>
         </div>
 
-        {tags.length > 0 && (
+        {unclassified ? null : categoryTags.length > 0 ? (
           <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
             标签
             <div className="flex flex-wrap gap-1.5">
-              {tags.map((tag) => {
+              {categoryTags.map((tag) => {
                 const checked = tagIds.includes(tag.id);
                 return (
                   <button
@@ -154,6 +173,8 @@ export function AddToMixcutModal({
               })}
             </div>
           </div>
+        ) : (
+          <p className="text-meta text-ink-mute">这个类别还没有标签，直接加入即可。</p>
         )}
 
         <div className="flex justify-end gap-2">
@@ -163,7 +184,6 @@ export function AddToMixcutModal({
           <Button
             variant="primary"
             loading={busy}
-            disabled={!categoryId}
             onClick={() => onConfirm(categoryId, tagIds, productId, folderId)}
           >
             加入
