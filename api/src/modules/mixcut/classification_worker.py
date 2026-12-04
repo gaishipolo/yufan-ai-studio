@@ -235,22 +235,24 @@ async def _run_task(session: AsyncSession, task_id: str) -> None:
         message = str(exc)[:_TEXT_MAX]
         logger.warning("分类任务无法继续 task=%s：%s", task_id, message)
         await session.rollback()
-        await _fail_remaining(session, task.id, message)
+        # rollback 会让身份映射里的 `task` 全部过期，再读 `task.id` 就是一次隐式
+        # 同步 IO（异步会话里直接炸 MissingGreenlet）。收尾一律用入参里的 id。
+        await _fail_remaining(session, task_id, message)
         await _finalize(
-            session, task.id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
+            session, task_id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
         )
         return
     except Exception:  # noqa: BLE001 - 整批兜底：任务不能停在 running
         logger.exception("分类任务执行异常 task=%s", task_id)
         message = "分类任务执行异常中断，请稍后重试"
         await session.rollback()
-        await _fail_remaining(session, task.id, message)
+        await _fail_remaining(session, task_id, message)
         await _finalize(
-            session, task.id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
+            session, task_id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
         )
         return
 
-    await _finalize(session, task.id, desired_status=str(ClassifyTaskStatus.COMPLETED))
+    await _finalize(session, task_id, desired_status=str(ClassifyTaskStatus.COMPLETED))
 
 
 async def _run_pending(
@@ -320,26 +322,27 @@ async def _run_single(session: AsyncSession, task_id: str, suggestion_id: str) -
         await session.commit()
         if not await _claim_suggestion(session, suggestion_id):
             await _finalize(
-                session, task.id, desired_status=str(ClassifyTaskStatus.COMPLETED)
+                session, task_id, desired_status=str(ClassifyTaskStatus.COMPLETED)
             )
             return
-        if await _task_status(session, task.id) not in _ACTIVE_TASK_STATUSES:
+        if await _task_status(session, task_id) not in _ACTIVE_TASK_STATUSES:
             await _skip_unstarted(session, suggestion_id)
             return
         await _process_one(session, task, suggestion_id, snapshot, taxonomy)
     except _TaskAborted as exc:
         message = str(exc)[:_TEXT_MAX]
         await session.rollback()
+        # 同 `_run_task`：rollback 之后 `task` 已过期，收尾只能用 id 字符串。
         await _fail_suggestion(session, suggestion_id, message)
         await _finalize(
-            session, task.id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
+            session, task_id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
         )
         return
     except Exception:  # noqa: BLE001
         logger.exception("分类重试执行异常 task=%s suggestion=%s", task_id, suggestion_id)
         await session.rollback()
         await _fail_suggestion(session, suggestion_id, "分类重试异常中断，请稍后重试")
-    await _finalize(session, task.id, desired_status=str(ClassifyTaskStatus.COMPLETED))
+    await _finalize(session, task_id, desired_status=str(ClassifyTaskStatus.COMPLETED))
 
 
 # --------------------------------------------------------------------------- #

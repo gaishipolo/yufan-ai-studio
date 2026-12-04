@@ -90,6 +90,23 @@ def _install_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def _drop_video_capability(monkeypatch: pytest.MonkeyPatch) -> None:
+    """把生产模型的「视频」能力摘掉：模拟「发起之后配置页改了配置 / 模型下线」。"""
+    monkeypatch.setattr(
+        classification_config,
+        "get_resolver",
+        lambda: SimpleNamespace(
+            values=lambda: {
+                f"LLM_{PROVIDER.upper()}_BASE_URL": "https://llm.example.com/v1",
+                f"LLM_{PROVIDER.upper()}_API_KEY": "sk-test",
+                f"LLM_{PROVIDER.upper()}_MODELS": json.dumps(
+                    [{"id": VIDEO_MODEL, "upstream": "vlm", "capabilities": ["text"]}]
+                ),
+            }
+        ),
+    )
+
+
 async def _clear_settings() -> None:
     async with get_session_factory()() as session:
         await session.execute(
@@ -499,6 +516,68 @@ def test_second_job_for_a_finished_task_does_not_call_the_model_again(
 
     assert len(model.calls) == 1
     assert _task(client, headers, task_id)["status"] == "completed"
+
+
+def test_execution_aborts_the_whole_batch_when_the_model_loses_video_capability(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """保存之后模型被摘掉「视频」能力：整批判失败，一条请求都不发。
+
+    这是「整批中止」与「单条失败」的唯一分界：十条都会以同一种方式失败，各打一次
+    只会浪费十分钟和十次连接，所以执行前发现就整批收口，让用户改完配置后逐条重试。
+    """
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+
+    _drop_video_capability(monkeypatch)
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    _run_task(task_id)
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "failed"
+    assert "视频" in task["error"]
+    # 还没开始的建议一并判失败：任务与建议状态始终一致，不留 pending 挡下一批。
+    assert [row["status"] for row in task["suggestions"]] == ["failed", "failed"]
+    assert all("视频" in row["error"] for row in task["suggestions"])
+    assert task["failedCount"] == 2
+    assert task["finishedAt"] is not None
+    assert model.calls == []
+
+
+def test_unexpected_batch_failure_fails_the_task_instead_of_leaving_it_running(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """整批兜底：异常发生在第一条之前，任务必须收口成 failed（绝不能停在 running）。
+
+    「停在 running」不只是难看：它会让 `retry_suggestion` 一直 422（活动态不许重试），
+    这一批素材也被自己的 pending 建议挡着，只有重启恢复才能解开。
+    """
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    async def boom(session: Any) -> Any:
+        raise RuntimeError("类别词表读取失败")
+
+    monkeypatch.setattr(classification_worker, "load_taxonomy", boom)
+
+    _run_task(task_id)
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "failed"
+    assert "执行异常中断" in task["error"]
+    assert task["suggestions"][0]["status"] == "failed"
+    assert task["failedCount"] == 1
+    assert task["finishedAt"] is not None
+    assert model.calls == []
 
 
 # --------------------------------------------------------------------------- #
@@ -973,6 +1052,38 @@ def test_retry_requires_the_classify_permission(
     response = _retry(client, reader, task_id, suggestion_id)
     assert response.status_code == 403, response.text
     assert "mixcut:asset:classify" in response.json()["message"]
+
+
+def test_retry_aborts_when_the_model_is_no_longer_a_video_model(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """单条重试也走同一套执行前校验：模型没了视频能力，这一条判失败、任务收口。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    model = _install_model(monkeypatch, FakeModel(["我觉得是前段。"]))
+    _run_task(task_id)
+    failed_row = _task(client, headers, task_id)["suggestions"][0]
+    assert failed_row["status"] == "failed"
+
+    # 重试排进队列之后，配置页把模型的「视频」能力摘掉。
+    _drop_video_capability(monkeypatch)
+    retried = _retry(client, headers, task_id, failed_row["id"])
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["data"]["status"] == "running"
+
+    _run_task(task_id, failed_row["id"])
+
+    task = _task(client, headers, task_id)
+    # 收口成 failed，而不是把任务留在 running 让整条任务卡死。
+    assert task["status"] == "failed"
+    assert "视频" in task["error"]
+    assert task["suggestions"][0]["status"] == "failed"
+    assert "视频" in task["suggestions"][0]["error"]
+    # 重试没有真的发出请求：只有第一次那一次付费调用。
+    assert len(model.calls) == 1
 
 
 # --------------------------------------------------------------------------- #
