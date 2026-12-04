@@ -19,6 +19,9 @@
 from __future__ import annotations
 
 import json
+import os
+import uuid
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -757,6 +760,7 @@ def export(
 
     status: dict[str, str] = {}
     stale: list[str] = []
+    staged: list[tuple[Path, str]] = []
     for path, content in payloads.items():
         exists = path.exists()
         same = exists and path.read_text(encoding="utf-8") == content
@@ -769,7 +773,7 @@ def export(
             stale.append(key)
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        staged.append((path, content))
         status[key] = "written"
 
     if check and stale:
@@ -777,7 +781,42 @@ def export(
             "接口契约文件与代码不一致（请运行 `app export-openapi` 重新生成）：\n  "
             + "\n  ".join(stale)
         )
+
+    # 两阶段写盘：先把四份内容都写进临时文件，**全部写成功**后才逐个原子替换。
+    #
+    # 逐个 `write_text` 的风险是「第 3 份写失败」（磁盘满、只读属性、路径被占用）：
+    # 前两份已经新、后两份仍旧，仓库停在混合状态 —— 前端照旧类型写，
+    # CI 报的是「与代码不一致」，但看不出是哪一次写到一半断的。
+    #
+    # `check=True` 走不到这里：那条路径只比对、不写盘。
+    if staged:
+        _write_all(staged)
     return status
+
+
+def _write_all(staged: list[tuple[Path, str]]) -> None:
+    """把几份内容写成临时文件，再逐个原子替换。
+
+    写阶段失败 → 一份都没替换，原文件原样保留（而不是「前两份已新」）。
+    替换阶段用 `os.replace`：同卷内是原子的，不会出现「目标文件写了一半」。
+    """
+    temporaries: list[tuple[Path, Path]] = []
+    try:
+        for path, content in staged:
+            temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+            try:
+                temporary.write_text(content, encoding="utf-8")
+            except OSError as exc:
+                raise OSError(
+                    f"写契约文件失败：{path}（{exc}）—— 本轮没有改动任何一份生成物"
+                ) from exc
+            temporaries.append((path, temporary))
+        for path, temporary in temporaries:
+            os.replace(temporary, path)
+    finally:
+        for _path, temporary in temporaries:
+            with suppress(OSError):
+                temporary.unlink(missing_ok=True)
 
 
 __all__ = [

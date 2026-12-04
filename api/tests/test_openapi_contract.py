@@ -266,6 +266,44 @@ def test_malformed_authorization_does_not_500(client: TestClient, api: str, head
     assert resp.status_code in (200, 401), resp.text
 
 
+def test_export_leaves_no_mixed_state_when_a_write_fails(tmp_path, monkeypatch) -> None:
+    """四份生成物要么全新、要么全旧 —— 不能停在混合状态。
+
+    逐个 `write_text` 的风险是第 3 份写失败：前两份已新、后两份仍旧，
+    前端照旧类型写，仓库停在要人工重跑的状态。
+    """
+    from pathlib import Path
+
+    from openapi_export import export
+
+    targets = {
+        "json_path": tmp_path / "openapi.json",
+        "md_path": tmp_path / "API.md",
+        "ts_path": tmp_path / "schema.ts",
+        "perms_path": tmp_path / "permissions.ts",
+    }
+    for path in targets.values():
+        path.write_text("旧内容", encoding="utf-8")
+
+    real_write_text = Path.write_text
+
+    def _boom(self: Path, *args: object, **kwargs: object) -> int:
+        if self.name.startswith("schema.ts"):
+            raise OSError("磁盘满了")
+        return real_write_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", _boom)
+
+    with pytest.raises(OSError):
+        export(**targets)
+
+    # 写阶段失败 → 一份都没替换
+    assert targets["json_path"].read_text(encoding="utf-8") == "旧内容"
+    assert targets["md_path"].read_text(encoding="utf-8") == "旧内容"
+    # 也没留下临时文件
+    assert not list(tmp_path.glob("*.tmp"))
+
+
 # --------------------------------------------------------------------------- #
 # 7. 异步接口的 data 类型 + 写盘不能停在混合状态
 # --------------------------------------------------------------------------- #
