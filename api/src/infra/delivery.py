@@ -54,6 +54,11 @@ def possibly_delivered(exc: BaseException) -> bool:
     与 `infra/llm/client.py::_should_fallback` **问的不是同一件事**，别合并：
     那一条问的是「能不能换一个模型重试」（LLM 调用不产生订单、换模型没有二次计费问题），
     这一条问的是「这次提交是不是可能已经产生了订单」。两者对 5xx 的答案正好相反。
+
+    408 特例的前提是「408 在各驱动里语义一致」（请求已发出、没拿到确认）。
+    若将来某个驱动**有意**把 408 映射成 `RateLimited`（= 明确拒绝、可安全重试），
+    这条规则会把它判成「可能已受理」而禁止重试 —— 那时要给该驱动另开一个显式声明，
+    而不是回来改这里。
     """
     if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
         return False
