@@ -31,13 +31,21 @@ def cmd_migrate_default(args: argparse.Namespace) -> None:
             if isinstance(entry, dict):
                 model = entry.get("model")
                 if isinstance(model, str) and model in result.model_ids:
-                    await set_json(
+                    written = await set_json(
                         session,
                         RANDOM_REWRITE_META_KEY,
                         {**entry, "model": result.model_ids[model]},
                         actor="cli:llm-migrate-default",
                         detail="default 供应商迁移",
                     )
+                    if not written:
+                        # 迁移本身已经落库，这里没同步上 → 随机改写会拿着一个已经
+                        # 不存在的模型 id 去调用。非零退出，别让人以为迁移是完整的。
+                        raise SystemExit(
+                            "迁移未完全完成：default 供应商已迁走，但运行期随机改写"
+                            "配置的模型引用没能同步（写入冲突），请手工核对 "
+                            "app_meta.llm.random_rewrite"
+                        )
                     await session.commit()
                     updated = result.model_ids[model]
         return result, updated

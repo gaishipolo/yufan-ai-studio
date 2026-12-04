@@ -2028,7 +2028,10 @@ class IdentityService:
             await self.session.commit()
             logger.info("团队基础权限已播种：%s", missing)
         else:
-            # 别的实例抢先写了标记：丢掉旧会话状态，播种本身幂等，不必回滚
+            # 别的实例抢先写了标记：本次不再写标记。
+            # `expire_all` 只丢会话里的缓存对象，**不会**丢已经 flush 的授权写入
+            #（只有还没 flush 的脏对象会被它丢掉）；那些授权与别的实例写的是同一份，
+            # 幂等，随本会话后续的提交一起落库。
             self.session.expire_all()
             logger.info("团队基础权限快照被其他实例写入，本次跳过")
         return len(missing)
@@ -2418,6 +2421,7 @@ class IdentityService:
             if added:
                 logger.info("页面权限迁移：%d 处授权补上了页面码 %s", len(added), added)
         else:  # pragma: no cover - 别的实例抢先写了标记
+            # 同上：`expire_all` 不会丢掉已经 flush 的授权写入
             self.session.expire_all()
         return written
 

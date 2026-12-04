@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.exceptions import Conflict
 from core.random_rewrite import RANDOM_REWRITE_META_KEY, renamed_model_reference
 from db.app_meta import get_json, set_json
 from infra.llm.providers.source import (
@@ -229,13 +230,21 @@ async def sync_random_settings_after_rename(
     renamed = renamed_model_reference(model, old_name, result.provider.name)
     if renamed is None:
         return ""
-    await set_json(
+    written = await set_json(
         session,
         RANDOM_REWRITE_META_KEY,
         {**entry, "model": renamed},
         actor=actor,
         detail=f"供应商 {old_name} 改名为 {result.provider.name}",
     )
+    if not written:
+        # 改名已经落库（`rename_provider` 自己提交过），这里的模型引用没同步上
+        # → 随机改写会拿着一个已经不存在的模型 id 去调用。不能悄悄放过：
+        # 抛出去，让调用方知道这次改名只做了一半。
+        raise Conflict(
+            "供应商改名已生效，但运行期随机改写配置的模型引用没能同步（写入冲突）；"
+            "请手工核对 app_meta.llm.random_rewrite"
+        )
     await session.commit()
     return renamed
 
