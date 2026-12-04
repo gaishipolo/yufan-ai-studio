@@ -217,15 +217,19 @@ async def set_json(
 
     if expected_version is None:
         # 覆盖写：UPDATE 不带版本谓词，谁最后写谁赢
-        version = await _overwrite(session, key, payload, actor)
-        if version is None:
+        written, version = await _overwrite(session, key, payload, actor)
+        if not written:
             # 这一行还不存在 → 新建；并发被别人抢先插入时再覆盖一次
             if await _insert(session, key, payload, actor):
                 await _record(session, key, 1, actor, detail)
                 return True
-            version = await _overwrite(session, key, payload, actor)
-            if version is None:
+            written, version = await _overwrite(session, key, payload, actor)
+            if not written:
                 return False
+        if version is None:
+            # 写成功了却读不回版本号：这一行在写与读之间被人删了。同一事务里我们
+            # 持着行锁，实际上到不了这里；但审计行不能瞎记版本，宁可不记。
+            return False
         await _record(session, key, version, actor, detail)
         return True
 
@@ -239,8 +243,8 @@ async def set_json(
 
 async def _overwrite(
     session: AsyncSession, key: str, payload: str, actor: str
-) -> int | None:
-    """覆盖写一行，返回写完之后的版本号；这一行不存在返回 `None`。
+) -> tuple[bool, int | None]:
+    """覆盖写一行。返回 `(是否写到, 写完之后的版本号)`。
 
     版本号在 SQL 侧推进（`version = version + 1`），并发覆盖也不会把版本号写重。
     写完再读一次版本号，是为了让审计行记**真实**的新版本 —— 覆盖写没有版本
@@ -258,8 +262,8 @@ async def _overwrite(
         .execution_options(synchronize_session="fetch")
     )
     if (cast(CursorResult[Any], result).rowcount or 0) == 0:
-        return None
-    return await _read_version(session, key)
+        return False, None
+    return True, await _read_version(session, key)
 
 
 async def _cas_update(
