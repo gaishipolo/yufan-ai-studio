@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LlmConfigPage from './LlmConfigPage';
@@ -17,6 +17,10 @@ const {
   chainMock,
   debugTemplatesMock,
   debugRewriteMock,
+  classifySettingsMock,
+  classifyTestMock,
+  saveClassifySettingsMock,
+  assetListMock,
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   saveMock: vi.fn(),
@@ -27,6 +31,10 @@ const {
   chainMock: vi.fn(),
   debugTemplatesMock: vi.fn(),
   debugRewriteMock: vi.fn(),
+  classifySettingsMock: vi.fn(),
+  classifyTestMock: vi.fn(),
+  saveClassifySettingsMock: vi.fn(),
+  assetListMock: vi.fn(),
 }));
 vi.mock('@/entities/llm/api/llm-config.api', () => ({
   llmConfigApi: {
@@ -40,7 +48,14 @@ vi.mock('@/entities/llm/api/llm-config.api', () => ({
     debugTemplates: debugTemplatesMock,
     debugRewrite: debugRewriteMock,
     saveRandomSettings: vi.fn().mockResolvedValue({}),
+    classificationSettings: classifySettingsMock,
+    classificationTest: classifyTestMock,
+    saveClassificationSettings: saveClassifySettingsMock,
   },
+}));
+// 分类测试页读素材列表挑样本；写素材的接口故意不 mock，误写会直接炸出来。
+vi.mock('@/entities/mixcut/api/mixcut.api', () => ({
+  mixcutApi: { list: assetListMock },
 }));
 vi.mock('@/shared/access/use-access', () => ({ useCan: () => true }));
 
@@ -98,6 +113,28 @@ describe('LLM 配置页', () => {
       systemPrompt: '',
       userPayload: '',
     });
+    classifySettingsMock.mockResolvedValue({
+      model: '',
+      systemPrompt: '你是混剪素材分类助手。',
+      temperature: 0.2,
+      maxTokens: 1024,
+      timeoutSec: 120,
+      budgetSec: 180,
+      extraParams: {},
+      customized: false,
+    });
+    classifyTestMock.mockResolvedValue({ ok: true, rawResponse: '', elapsedMs: 1 });
+    saveClassifySettingsMock.mockResolvedValue({
+      model: 'primary/qwen-vl',
+      systemPrompt: '你是混剪素材分类助手。',
+      temperature: 0.2,
+      maxTokens: 1024,
+      timeoutSec: 120,
+      budgetSec: 180,
+      extraParams: {},
+      customized: true,
+    });
+    assetListMock.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
   });
 
   it('空态显示还没有供应商', async () => {
@@ -538,7 +575,7 @@ describe('LLM 配置页', () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 
-  it('顶部三个子页面可切换，调试页按权限出现', async () => {
+  it('顶部子页面可切换，调试与分类测试页按权限出现', async () => {
     const user = userEvent.setup();
     renderPage();
     expect(
@@ -546,6 +583,7 @@ describe('LLM 配置页', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '供应商配置'})).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '随机改写调试'})).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: '素材分类测试'})).toBeInTheDocument();
 
     await switchTab(user, '默认模型与降级顺序');
     expect(
@@ -554,6 +592,37 @@ describe('LLM 配置页', () => {
 
     await switchTab(user, '随机改写调试');
     expect(await screen.findByRole('heading', {name: '随机改写调试'})).toBeInTheDocument();
+  });
+
+  it('素材分类测试页签只列带视频能力的模型', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash' },
+            {
+              id: 'primary/qwen-vl',
+              upstream: 'qwen-vl',
+              capabilities: ['text', 'video'],
+            },
+          ],
+        },
+      ],
+      modelChain: [],
+    });
+    renderPage();
+    await switchTab(user, '素材分类测试');
+    expect(
+      await screen.findByRole('heading', {name: '素材分类测试'}),
+    ).toBeInTheDocument();
+
+    const values = within(screen.getByLabelText('模型'))
+      .getAllByRole('option')
+      .map((option) => option.getAttribute('value'));
+    expect(values).toContain('primary/qwen-vl');
+    expect(values).not.toContain('minimax/flash');
   });
 
   it('模型可设为默认，并在当前默认模型上显示徽标', async () => {
@@ -588,7 +657,8 @@ describe('LLM 配置页', () => {
     const user = userEvent.setup();
     listMock.mockResolvedValue({ providers: [provider] });
     renderPage();
-    await user.click(await screen.findByRole('button', { name: /测试/ }));
+    // 精确匹配「测试」：页签里有「素材分类测试」，用 /测试/ 会点错按钮。
+    await user.click(await screen.findByRole('button', { name: '测试' }));
     expect(await screen.findByText(/连通正常/)).toBeInTheDocument();
     expect(screen.getByText(/回复「OK」/)).toBeInTheDocument();
   });

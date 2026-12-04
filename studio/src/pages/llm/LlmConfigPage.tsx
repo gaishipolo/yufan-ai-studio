@@ -27,11 +27,15 @@ import { cn } from '@/shared/lib/cn';
 import { ApiError } from '@/shared/api/types';
 import { useCan } from '@/shared/access/use-access';
 import { RewriteDebugPanel } from './RewriteDebugPanel';
+import { ClassificationTestPanel } from './ClassificationTestPanel';
 
 /**
  * LLM 供应商配置：增删供应商、维护「平台 id → 上游模型名」映射、
  * 逐个模型标记文本 / 图片 / 视频能力、从网关拉真实模型 id、
  * 发一条最小请求验文本往返。
+ *
+ * 末两个页签是调试台：「随机改写调试」试提示词，「素材分类测试」用一条**现有**
+ * 剪辑素材试视频分类 —— 测试只调用模型，只有显式「覆盖生产配置」才写生产配置。
  *
  * 密钥输入框永远空着，掩码在 placeholder —— 看得到是哪把 key，
  * 输入新值才覆盖，留空表示不改（与运维页配置同一口径）。
@@ -553,11 +557,13 @@ function ProviderCard({
   );
 }
 
-type LlmTab = 'chain' | 'providers' | 'debug';
+type LlmTab = 'chain' | 'providers' | 'debug' | 'classify';
 
 export default function LlmConfigPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<LlmTab>('providers');
+  /** 只有这两个页签吃页头的通用提示；调试页各自显示自己的结果。 */
+  const isConfigTab = tab === 'chain' || tab === 'providers';
   const canWrite = useCan('llm_config:write');
   const [editor, setEditor] = useState<{ initial: Draft; name: string } | null>(null);
   const [deleting, setDeleting] = useState<LlmProviderOut | null>(null);
@@ -577,6 +583,13 @@ export default function LlmConfigPage() {
       provider: provider.name,
       upstream: model.upstream,
     })),
+  );
+  /* 分类测试页只列「视频」模型：能力是人工标的，选错模型不能靠上游报错兜底。
+     页面在别处也用它判断「有没有视频模型」，所以只算这一份。 */
+  const videoModels = providers.flatMap((provider) =>
+    (provider.models ?? [])
+      .filter((model) => capabilitiesOf(model).includes('video'))
+      .map((model) => ({ id: model.id, label: `${model.id} · ${model.upstream}` })),
   );
 
   useEffect(() => {
@@ -738,14 +751,21 @@ export default function LlmConfigPage() {
         items={[
           {value: 'chain', label: '默认模型与降级顺序'},
           {value: 'providers', label: '供应商配置'},
-          ...(canWrite ? [{value: 'debug' as const, label: '随机改写调试'}] : []),
+          ...(canWrite
+            ? [
+                {value: 'debug' as const, label: '随机改写调试'},
+                {value: 'classify' as const, label: '素材分类测试'},
+              ]
+            : []),
         ]}
         value={tab}
         onChange={setTab}
         className="mt-3 border-b border-line-soft"
       />
 
-      {tab !== 'debug' && notice && (
+      {/* 调试页与分类测试页各自管操作提示：页头的通用提示不该盖住它们的结果。
+          但「供应商配置加载失败」对分类测试同样成立（模型列表就没出来），要留着。 */}
+      {isConfigTab && notice && (
         <Notice tone="info" title="操作结果" onClose={() => setNotice(null)}>
           {notice}
         </Notice>
@@ -753,7 +773,7 @@ export default function LlmConfigPage() {
       {tab !== 'debug' && error instanceof Error && (
         <Notice tone="error" title="加载失败">{error.message}</Notice>
       )}
-      {tab !== 'debug' && isLoading && <p className="text-meta text-ink-mute">加载中…</p>}
+      {isConfigTab && isLoading && <p className="text-meta text-ink-mute">加载中…</p>}
 
       <div className="flex flex-col gap-3.5">
         {tab === 'chain' && (
@@ -797,6 +817,9 @@ export default function LlmConfigPage() {
               label: `${model.id} · ${model.upstream}`,
             }))}
           />
+        )}
+        {tab === 'classify' && canWrite && (
+          <ClassificationTestPanel videoModels={videoModels} />
         )}
       </div>
 
