@@ -385,3 +385,28 @@ def test_every_generated_permission_is_bound_to_the_generated_page() -> None:
         assert set(permission.pages) <= page_codes, (
             f"权限码 {permission.code} 绑到了不存在的页面：{permission.pages}"
         )
+
+
+@pytest.mark.parametrize("label", ['AI "配音"', "反斜杠\\", "换行\n标签"])
+def test_dangerous_label_is_rejected(label: str) -> None:
+    """引号 / 反斜杠 / 控制字符会让生成的 7 个文件语法全废。
+
+    失败还发生得很晚：文件已经落盘（目录也建好了），模块发现时才抛 RuntimeError，
+    新人看到的是「模块加载失败」，要自己回溯到「哦是我 label 里有个引号」。
+    """
+    from scaffold import ScaffoldError, validate
+
+    with pytest.raises(ScaffoldError):
+        validate(ModulePlan(name="music", label=label, perm="music", slot=4))
+
+
+def test_dangerous_label_creates_no_files(tmp_path) -> None:
+    """校验失败时一个文件都不该落盘（目录也不该建）。"""
+    from scaffold import ScaffoldError, create_module
+
+    (tmp_path / "src" / "modules").mkdir(parents=True)
+    with pytest.raises(ScaffoldError):
+        create_module(
+            ModulePlan(name="music", label='AI "配音"', perm="music", slot=4), tmp_path
+        )
+    assert not (tmp_path / "src" / "modules" / "music").exists()

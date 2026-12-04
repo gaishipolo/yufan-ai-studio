@@ -31,6 +31,10 @@ from scaffold.templates import (
 )
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+#: 会写进 Python 源码的字符串里、因此必须挡住的字符：引号（会截断字面量）、
+#: 反斜杠（会转义掉后面的引号）、控制字符（会破坏缩进与 lint）。
+#: 报错要早、要清楚 —— 否则失败点在「模块发现」而不是「你 --label 里有个引号」。
+_UNSAFE_TEXT_RE = re.compile(r'["\\\x00-\x1f]')
 # 从现有模块的 errors.py 里读出号段，用来把下标还原成完整码值
 _SLOT_RE = re.compile(r"""ModuleErrors\(\s*["'][\w]+["']\s*,\s*slot\s*=\s*(\d)""")
 # 只认 `code = errors.code(409, 1)` 这种**定义行**。docstring 里常写
@@ -42,6 +46,15 @@ _CODE_DEF_RE = re.compile(
 
 class ScaffoldError(RuntimeError):
     pass
+
+
+def _escape_literal(value: str) -> str:
+    """把值转义成可以放进 Python 双引号字面量的样子。
+
+    兜底用：`validate` 已经挡住引号与反斜杠，这里再转一次是给
+    「以后新增模板落点」用的 —— 漏一处转义，生成的就是一份编译不过的源码。
+    """
+    return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,10 +85,12 @@ class ModulePlan:
         return {
             "name": self.name,
             "Name": self.pascal,
-            "label": self.label,
+            # 兜底转义：`validate` 已经挡住引号与反斜杠，这里再转一次是给
+            # 「以后新增模板落点」用的 —— 漏一处转义，生成的就是一份编译不过的源码。
+            "label": _escape_literal(self.label),
             "perm": self.perm,
             "slot": self.slot,
-            "group": self.group,
+            "group": _escape_literal(self.group),
             "table": self.table,
             # 流水线骨架里的能力枚举名（大写成员名），如 CAPABILITY -> IMAGE
             "capability": self.capability.upper(),
@@ -97,6 +112,12 @@ def validate(plan: ModulePlan) -> None:
         raise ScaffoldError(f"模块名必须是 snake_case：{plan.name!r}")
     if not plan.label.strip():
         raise ScaffoldError("必须提供模块中文名（--label）")
+    for field, value in (("--label", plan.label), ("--group", plan.group)):
+        if _UNSAFE_TEXT_RE.search(value):
+            raise ScaffoldError(
+                f"{field} 里不能有引号、反斜杠或控制字符（当前 {value!r}）："
+                "它们会被写进 Python 源码的字面量，生成的文件无法导入"
+            )
     if not _NAME_RE.match(plan.perm):
         raise ScaffoldError(f"权限前缀必须是 snake_case：{plan.perm!r}")
     if not 1 <= plan.slot <= 9:
