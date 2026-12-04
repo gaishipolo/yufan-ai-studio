@@ -497,6 +497,7 @@ CROSS_MODULE_CONSTANT_CODES: dict[str, tuple[str, ...]] = {
         "modules.library.tags:",
     ),
     "library:pack:member:any": ("modules.library.service:",),
+    "library:pack:member:remove:any": ("modules.library.service:",),
 }
 
 

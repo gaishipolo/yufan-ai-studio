@@ -148,7 +148,8 @@ Authorization: Bearer <accessToken>
 | `library:delete:any` | 删除 / 恢复任何人的资产 |  |
 | `library:draft:review` | 审核他人草稿 |  |
 | `library:generation:ingest` | 生成结果入库（草稿箱） |  |
-| `library:pack:member:any` | 往可见封装加入任意可读素材 | 允许把自己可读、但不归自己所有的素材加入封装；封装须对本人可见，移出规则不变 |
+| `library:pack:member:any` | 往可见封装加入任意可读素材 | 允许把自己可读、但不归自己所有的素材加入封装；封装须对本人可见，移出他人成员需 library:pack:member:remove:any |
+| `library:pack:member:remove:any` | 从可见封装移出他人素材 | 允许把别人加入封装的素材移出；封装须对本人可见，不改变谁能编辑包，也不因此获得删除素材的能力 |
 | `library:pack:update:any` | 修改任何人的封装（名字 / 成员） |  |
 | `library:read` | 查看资产库 |  |
 | `library:share` | 发起共享与撤销共享申请 |  |
@@ -174,7 +175,7 @@ Authorization: Bearer <accessToken>
 | 权限码 | 名称 | 说明 |
 |---|---|---|
 | `page:image` | 生图 | 关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any |
-| `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
+| `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:member:remove:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
 | `page:llm` | LLM 配置 | 关联接口：llm_config:read, llm_config:write |
 | `page:ops` | 运维 | 关联接口：model_driver:config:read, model_driver:config:write, model_driver:refresh |
 | `page:shots` | 镜头库 | 关联接口：shot:read |

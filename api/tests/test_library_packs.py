@@ -652,6 +652,108 @@ def test_pack_collaborator_cannot_remove_others_assets(client: TestClient) -> No
     assert renamed.status_code == 200, renamed.text
 
 
+def test_pack_member_remove_any_lets_a_collaborator_remove_others_assets(
+    client: TestClient,
+) -> None:
+    """持有 member:remove:any 的协作者可以替 A 做减法：移出 A 的成员。
+
+    只放宽「不能移出他人成员」这一条；素材本身仍归 A，只是从包里解绑。
+    """
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, LIB_RW)
+    _, collaborator = make_user(
+        client,
+        admin,
+        [
+            *LIB_RW,
+            "library:pack:update:any",
+            "library:pack:member:remove:any",
+        ],
+    )
+
+    first = upload_image(client, API, owner, name="A-正面.png", color="violet")
+    second = upload_image(client, API, owner, name="A-三视图.png", color="wheat")
+    _shared(client, owner, [first["id"], second["id"]])
+    pack = _pack(client, owner, "A 的产品包", [first["id"], second["id"]]).json()["data"]
+    _share_pack_to_team(pack["id"])
+
+    removed = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"assetIds": [first["id"]]},
+        headers=collaborator,
+    )
+    assert removed.status_code == 200, removed.text
+    assert [member["id"] for member in removed.json()["data"]["members"]] == [
+        first["id"]
+    ]
+
+    # 移出只是解绑：素材仍在 A 的库里，没有被删除
+    still_there = client.get(f"{API}/library/assets/{second['id']}", headers=owner)
+    assert still_there.status_code == 200, still_there.text
+
+
+def test_pack_member_remove_any_still_requires_the_pack_to_be_visible(
+    client: TestClient,
+) -> None:
+    """减法同样只对「自己看得见的包」生效：看不见的私有包仍按不存在处理。"""
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, LIB_RW)
+    _, collaborator = make_user(
+        client,
+        admin,
+        [
+            *LIB_RW,
+            "library:pack:update:any",
+            "library:pack:member:remove:any",
+        ],
+    )
+
+    first = upload_image(client, API, owner, name="私有正面.png", color="crimson")
+    second = upload_image(client, API, owner, name="私有三视图.png", color="teal")
+    _shared(client, owner, [first["id"], second["id"]])
+    pack = _pack(client, owner, "私有包", [first["id"], second["id"]]).json()["data"]
+
+    denied = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"assetIds": [first["id"]]},
+        headers=collaborator,
+    )
+    assert denied.status_code == 404, denied.text
+
+    detail = client.get(f"{API}/library/packs/{pack['id']}", headers=owner)
+    assert detail.status_code == 200, detail.text
+    assert [member["id"] for member in detail.json()["data"]["members"]] == [
+        first["id"],
+        second["id"],
+    ]
+
+
+def test_pack_member_any_alone_still_cannot_remove_others_assets(
+    client: TestClient,
+) -> None:
+    """增删分开：只有 member:any（加）而没有 remove:any（减），移出仍要 403。"""
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, LIB_RW)
+    _, collaborator = make_user(
+        client,
+        admin,
+        [*LIB_RW, "library:pack:update:any", "library:pack:member:any"],
+    )
+
+    first = upload_image(client, API, owner, name="A-正面.png", color="violet")
+    second = upload_image(client, API, owner, name="A-三视图.png", color="wheat")
+    _shared(client, owner, [first["id"], second["id"]])
+    pack = _pack(client, owner, "A 的产品包", [first["id"], second["id"]]).json()["data"]
+    _share_pack_to_team(pack["id"])
+
+    removed = client.patch(
+        f"{API}/library/packs/{pack['id']}",
+        json={"assetIds": [first["id"]]},
+        headers=collaborator,
+    )
+    assert removed.status_code == 403, removed.text
+
+
 def test_pack_member_any_lets_a_collaborator_add_readable_foreign_assets(
     client: TestClient,
 ) -> None:

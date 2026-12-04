@@ -111,7 +111,17 @@ module = ModuleSpec(
             group="资产库",
             description=(
                 "允许把自己可读、但不归自己所有的素材加入封装；"
-                "封装须对本人可见，移出规则不变"
+                "封装须对本人可见，移出他人成员需 library:pack:member:remove:any"
+            ),
+            pages=("page:library",),
+        ),
+        PermissionSpec(
+            "library:pack:member:remove:any",
+            "从可见封装移出他人素材",
+            group="资产库",
+            description=(
+                "允许把别人加入封装的素材移出；封装须对本人可见，"
+                "不改变谁能编辑包，也不因此获得删除素材的能力"
             ),
             pages=("page:library",),
         ),

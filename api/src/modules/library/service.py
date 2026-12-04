@@ -948,7 +948,13 @@ class LibraryService:
                 for member in (await self._pack_members([row.id])).get(row.id, [])
             }
             # 协作者不能把别人原有的成员移出去：允许加自己的素材，不允许替 A 做减法。
-            if row.owner_id != actor.id and not actor.has(access.PERM_DELETE_ANY):
+            # `member:remove:any` 是显式可分配的能力：拿到它的人可以做减法，
+            # 但它不给跨人删除素材的能力——素材本身还在原主人库里。
+            if (
+                row.owner_id != actor.id
+                and not actor.has(access.PERM_DELETE_ANY)
+                and not actor.has(access.PERM_PACK_MEMBER_REMOVE_ANY)
+            ):
                 foreign_removed = [
                     item
                     for item, member in existing_members.items()

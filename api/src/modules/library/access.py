@@ -109,6 +109,9 @@ PERM_PACK_UPDATE_ANY = "library:pack:update:any"
 #: 往可见封装里加入「不归自己、但自己可读」的素材。只放宽成员归属这一条，
 #: 不改变谁能编辑包，也不改变移出规则。
 PERM_PACK_MEMBER_ANY = "library:pack:member:any"
+#: 从可见封装里移出**别人**加入的成员。与 `member:any` 分开：加是加、减是减，
+#: 协作方默认只能加自己的；减法要单独授予，且不因此获得跨人删除素材的能力。
+PERM_PACK_MEMBER_REMOVE_ANY = "library:pack:member:remove:any"
 
 #: 资产用途：`purpose = CASE` 表示「模板库的展示案例」。空串是普通素材。
 #: 用常量而不是散落的字符串字面量：这个值同时出现在 SQL 分支（`active_visible_clause`）、
