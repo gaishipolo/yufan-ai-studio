@@ -12,6 +12,7 @@ import { useSessionStore } from '@/shared/access/session';
 import { PromptField } from './PromptField';
 import { taskKeys } from '@/entities/task/api/task.queries';
 import { ownerLabel } from '@/entities/task/model/owner';
+import { detailCostLabel } from '@/entities/task/model/cost';
 import { CACHE_PREFIX } from '@/shared/api/query-keys';
 import type { TaskFeedItem } from '@/entities/task/model/feed.types';
 
@@ -104,6 +105,10 @@ export function ImagePreviewModal({ item, onClose }: ImagePreviewModalProps) {
 
               <dt className="text-ink-mute">创建时间</dt>
               <dd className="text-ink">{formatDateTime(image.createdAt)}</dd>
+
+              {/* 生图的花费在 feed 条目上（`ImageFeedItem` 不带计费信息） */}
+              <dt className="text-ink-mute">花费</dt>
+              <dd className="min-w-0 text-ink">{detailCostLabel(item.cost)}</dd>
 
               <dt className="text-ink-mute">画面描述</dt>
               <dd className="min-w-0 text-ink">

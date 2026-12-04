@@ -5,6 +5,7 @@ import { formatDateTime, formatDuration } from '@/shared/lib/format';
 import { Chip } from '@/shared/ui';
 import { useSessionStore } from '@/shared/access/session';
 import { TASK_STATUS_LABEL, type VideoTask } from '../model/types';
+import { costLabel, costTitle } from '../model/cost';
 import { ownerLabel } from '../model/owner';
 import { TaskCardShell } from './TaskCardShell';
 
@@ -140,6 +141,15 @@ export const TaskCard = memo(function TaskCard({
           去字幕失败：{erase.errorMessage || '请打开详情重试'}
         </p>
       ) : null}
+      {/* 花费行在**每种状态**下都占住这 16px：预估与未知也会出现，没数字时留空，
+          卡片高度才不会随结算状态跳一下（CODE_STYLE 3.10 布局稳定）。金额是数据，
+          用等宽字与右侧时间戳同一列对齐。 */}
+      <p
+        className="mt-1 min-h-4 truncate font-mono text-micro tabular-nums text-ink-mute"
+        title={costTitle(task.cost)}
+      >
+        {costLabel(task.cost)}
+      </p>
     </TaskCardShell>
   );
 });

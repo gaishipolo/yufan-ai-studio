@@ -44,11 +44,11 @@ const item: TaskFeedItem = {
 
 const asUser = (id: string): Subject => ({ id, name: id, roles: [], permissions: [] });
 
-function renderModal() {
+function renderModal(overrides: Partial<TaskFeedItem> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ImagePreviewModal item={item} onClose={vi.fn()} />
+      <ImagePreviewModal item={{ ...item, ...overrides }} onClose={vi.fn()} />
     </QueryClientProvider>,
   );
 }
@@ -71,5 +71,23 @@ describe('ImagePreviewModal · 归属人', () => {
     renderModal();
 
     expect(screen.queryByText('归属用户')).not.toBeInTheDocument();
+  });
+});
+
+describe('ImagePreviewModal · 花费', () => {
+  it('生图的花费来自 feed 条目，折算过的标成「折算」', () => {
+    renderModal({
+      cost: { amountFen: 300, state: 'settled', kind: 'money', converted: true, refundedFen: 0, occurredAt: null },
+    });
+
+    expect(screen.getByText('花费')).toBeInTheDocument();
+    expect(screen.getByText('折算 ¥3.00')).toBeInTheDocument();
+  });
+
+  it('免费队列不摆金额', () => {
+    renderModal({ cost: { amountFen: 0, state: 'free', kind: null } });
+
+    expect(screen.getByText('免费')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
   });
 });
