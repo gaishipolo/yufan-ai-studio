@@ -13,6 +13,8 @@ import type {
   MixcutBulkIn,
   MixcutBulkOut,
   MixcutCategoryOut,
+  MixcutClassifyApplyIn,
+  MixcutClassifyApplyOut,
   MixcutClassifyTaskIn,
   MixcutClassifyTaskOut,
   MixcutEstimateIn,
@@ -135,6 +137,16 @@ export const mixcutApi = {
     api.get<MixcutClassifyTaskOut>(`/mixcut/classification/tasks/${taskId}`),
   cancelClassificationTask: (taskId: string) =>
     api.post<MixcutClassifyTaskOut>(`/mixcut/classification/tasks/${taskId}/cancel`),
+  // 应用是逐条确认的写入：类别/标签由审核视图人工改过后再提交。
+  applyClassificationTask: (taskId: string, body: MixcutClassifyApplyIn) =>
+    api.post<MixcutClassifyApplyOut>(
+      `/mixcut/classification/tasks/${taskId}/apply`,
+      body,
+    ),
+  retryClassificationSuggestion: (taskId: string, suggestionId: string) =>
+    api.post<MixcutClassifyTaskOut>(
+      `/mixcut/classification/tasks/${taskId}/suggestions/${suggestionId}/retry`,
+    ),
   createCategory: (body: MixcutTaxonomyNameIn) =>
     api.post<MixcutCategoryOut>('/mixcut/categories', body),
   updateCategory: (id: string, body: MixcutTaxonomyPatchIn) =>

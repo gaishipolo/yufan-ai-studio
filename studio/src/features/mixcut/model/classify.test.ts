@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MixcutClassifyTaskOut } from '@/shared/api/schema';
-import { classifyBlockedReason, classifyProgress } from './classify';
+import { classifyBlockedReason, classifyProgress, classifyReviewReady } from './classify';
 
 const VIDEO = { categoryId: null, kind: 'video', valid: true, durationSec: 12 };
 
@@ -105,5 +105,33 @@ describe('AI 分类进度', () => {
       }),
     );
     expect(progress).toMatchObject({ applied: 1, done: 3, percent: 100, active: false });
+  });
+});
+
+describe('审核视图就绪判定', () => {
+  it('只有终态任务能进审核；运行中还不行', () => {
+    expect(classifyReviewReady(task({ status: 'running' }))).toBe(false);
+    expect(classifyReviewReady(task({ status: 'completed' }))).toBe(true);
+    expect(classifyReviewReady(task({ status: 'failed' }))).toBe(true);
+    expect(classifyReviewReady(task({ status: 'cancelled' }))).toBe(true);
+  });
+
+  it('取消后在途那条落定前停在进度视图', () => {
+    expect(
+      classifyReviewReady(
+        task({
+          status: 'cancelled',
+          suggestions: [{ id: 's2', assetId: 'b', status: 'running' }],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      classifyReviewReady(
+        task({
+          status: 'cancelled',
+          suggestions: [{ id: 's2', assetId: 'b', status: 'skipped' }],
+        }),
+      ),
+    ).toBe(true);
   });
 });

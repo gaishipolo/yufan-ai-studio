@@ -67,6 +67,8 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useFolderMutations: mutationsStub,
   useCreateMixcutClassifyTask: () => ({ mutate: createTaskMock, isPending: false }),
   useCancelMixcutClassifyTask: () => ({ mutate: cancelTaskMock, isPending: false }),
+  useApplyMixcutClassifyTask: () => ({ mutate: vi.fn(), isPending: false }),
+  useRetryMixcutClassifySuggestion: () => ({ mutate: vi.fn(), isPending: false }),
   useMixcutClassifyTask: taskMock,
 }));
 

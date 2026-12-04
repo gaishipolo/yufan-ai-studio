@@ -12,6 +12,22 @@ export const CLASSIFY_BATCH_LIMIT = 10;
 /** 与后端一致的时长上限（秒）；超过直接拒绝，不抽帧/压缩。 */
 export const CLASSIFY_MAX_DURATION_SEC = 30;
 
+/** 只有终态任务才允许应用建议（后端同步收紧）。 */
+export function isClassifyTaskTerminal(status: string | undefined): boolean {
+  return status === 'completed' || status === 'failed' || status === 'cancelled';
+}
+
+/**
+ * 审核视图是否就绪：任务已终态，且没有还在请求模型的建议。
+ *
+ * 取消后的任务虽然已是终态，但在途那条要等模型返回才落定；这时切到审核会让
+ * 「处理中」看起来像冻住的僵尸，所以先停在进度视图，落定后再进审核。
+ */
+export function classifyReviewReady(task: MixcutClassifyTaskOut | undefined): boolean {
+  if (!task || !isClassifyTaskTerminal(task.status)) return false;
+  return !(task.suggestions ?? []).some((suggestion) => suggestion.status === 'running');
+}
+
 export interface ClassifyCandidate {
   categoryId?: string | null;
   kind: string;

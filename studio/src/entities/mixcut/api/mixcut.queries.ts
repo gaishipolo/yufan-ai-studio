@@ -7,6 +7,8 @@ import type {
   MixcutAssetPatchIn,
   MixcutAssetsIn,
   MixcutBulkIn,
+  MixcutClassifyApplyIn,
+  MixcutClassifyApplyOut,
   MixcutClassifyTaskIn,
   MixcutClassifyTaskOut,
   MixcutFolderCopyIn,
@@ -562,6 +564,54 @@ export function useCancelMixcutClassifyTask() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (taskId: string) => mixcutApi.cancelClassificationTask(taskId),
+    onSuccess: (task: MixcutClassifyTaskOut) => {
+      client.setQueryData(mixcutKeys.classifyTask(task.id), task);
+    },
+  });
+}
+
+/**
+ * 应用建议后素材真的被改了：列表、详情、未分类计数和类别/标签统计一起失效。
+ *
+ * 任务与建议用响应里的 `task` 直接写回缓存（应用接口已返回重算后的汇总），
+ * 少一次读取，也避免「审核页显示已应用、进度条还是旧的」。
+ */
+function invalidateClassifiedAssets(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'assets'] });
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'asset'] });
+  void client.invalidateQueries({ queryKey: mixcutKeys.assetSummary() });
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'taxonomy'] });
+}
+
+/**
+ * 应用一批（部分/全部）已完成的建议。
+ *
+ * 单条冲突不会让整批失败：调用方根据 `results` 逐条展示 applied/skipped 与原因；
+ * 任务缓存用响应里的 `task` 写回，其它建议的结果保持不变。
+ */
+export function useApplyMixcutClassifyTask() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, body }: { taskId: string; body: MixcutClassifyApplyIn }) =>
+      mixcutApi.applyClassificationTask(taskId, body),
+    onSuccess: (result: MixcutClassifyApplyOut) => {
+      client.setQueryData(mixcutKeys.classifyTask(result.task.id), result.task);
+      invalidateClassifiedAssets(client);
+    },
+  });
+}
+
+/** 重试一条失败建议：任务会退回 running，后台只重跑这一条。 */
+export function useRetryMixcutClassifySuggestion() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      taskId,
+      suggestionId,
+    }: {
+      taskId: string;
+      suggestionId: string;
+    }) => mixcutApi.retryClassificationSuggestion(taskId, suggestionId),
     onSuccess: (task: MixcutClassifyTaskOut) => {
       client.setQueryData(mixcutKeys.classifyTask(task.id), task);
     },

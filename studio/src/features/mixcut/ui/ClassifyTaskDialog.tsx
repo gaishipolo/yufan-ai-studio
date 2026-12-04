@@ -1,28 +1,55 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useClassificationModel } from '@/entities/llm/api/llm-config.queries';
 import {
+  useApplyMixcutClassifyTask,
   useCancelMixcutClassifyTask,
   useCreateMixcutClassifyTask,
+  useMixcutAssetDetail,
   useMixcutClassifyTask,
+  useRetryMixcutClassifySuggestion,
 } from '@/entities/mixcut/api/mixcut.queries';
 import type {
   MixcutCategoryOut,
+  MixcutClassifyApplyResultOut,
   MixcutClassifySuggestionOut,
+  MixcutClassifyTaskOut,
   MixcutTagOut,
 } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
 import { cn } from '@/shared/lib/cn';
-import { formatRelative } from '@/shared/lib/format';
+import { formatDuration, formatRelative } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
-import { Button, Chip, ConfirmDialog, Modal, Notice } from '@/shared/ui';
-import { classifyProgress } from '../model/classify';
+import {
+  Button,
+  Chip,
+  ConfirmDialog,
+  CoverImage,
+  Modal,
+  Notice,
+  Segmented,
+  Select,
+} from '@/shared/ui';
+import {
+  classifyProgress,
+  classifyReviewReady,
+} from '../model/classify';
+import {
+  buildApplyItems,
+  changeReviewCategory,
+  countSelectedSkips,
+  draftOf,
+  isReviewApplicable,
+  tagsForCategory,
+  type ReviewDraft,
+} from '../model/review';
 import { classifySuggestionStatusLabel, classifyTaskStatusLabel } from '../model/status';
+import { TagChipPicker } from './TagChipPicker';
 
 /**
- * AI 分类：发起确认 → 运行进度，同一个弹窗两种视图。
+ * AI 分类：发起确认 → 运行进度 / 审核建议，同一个弹窗三种状态。
  *
  * 两条边界：
- * - 分类任务只产出**建议**，不写素材（应用在审核视图里显式确认，Task 4）；
+ * - 分类任务只产出**建议**，不写素材；应用必须在终态任务的审核视图里显式确认；
  * - 弹窗是观察者：关闭后任务继续，可从页头「最近分类任务」重新打开。
  *
  * 模型与调用次数必须在确认前摊开：一次任务最多 10 次付费视频调用。
@@ -182,9 +209,13 @@ function ClassifyRun({
   const task = useMixcutClassifyTask(taskId);
   const cancel = useCancelMixcutClassifyTask();
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // 终态后默认进审核；运行中/取消后在途那条落定前强制停在进度。
+  const [view, setView] = useState<'review' | 'progress'>('review');
 
   const data = task.data;
   const progress = classifyProgress(data);
+  const reviewReady = classifyReviewReady(data);
+  const effectiveView = reviewReady ? view : 'progress';
   const categoryName = new Map(categories.map((category) => [category.id, category.name]));
   const tagName = new Map(tags.map((tag) => [tag.id, tag.name]));
   const unavailable = task.isError && !data;
@@ -203,7 +234,7 @@ function ClassifyRun({
   };
 
   return (
-    <Modal open onClose={onClose} title="AI 分类任务" width={620}>
+    <Modal open onClose={onClose} title="AI 分类任务" width={720}>
       <div className="flex flex-col gap-3 p-4.5">
         {unavailable ? (
           <Notice tone="error" title="任务读取失败">
@@ -226,44 +257,12 @@ function ClassifyRun({
               <span>发起于 {formatRelative(data.createdAt)}</span>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <div
-                role="progressbar"
-                aria-label="分类进度"
-                aria-valuemin={0}
-                aria-valuemax={progress.total}
-                aria-valuenow={progress.done}
-                className="h-1.5 overflow-hidden rounded-full bg-line-soft"
-              >
-                <div
-                  className={cn(
-                    'h-full transition-all',
-                    data.status === 'failed' ? 'bg-danger' : 'bg-primary',
-                  )}
-                  style={{ width: `${progress.percent}%` }}
-                />
-              </div>
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-ink-mute">
-                <span className="font-semibold text-ink">
-                  已完成 {progress.done} / {progress.total}
-                </span>
-                <span>成功 {progress.succeeded}</span>
-                <span>失败 {progress.failed}</span>
-                {progress.skipped > 0 && <span>跳过 {progress.skipped}</span>}
-                {progress.currentPosition > 0 && (
-                  <span className="text-ink-soft">
-                    正在处理第 {progress.currentPosition} 条
-                  </span>
-                )}
-              </p>
-            </div>
-
             {data.status === 'cancelled' && (
               <Notice tone="warning" title="任务已取消">
                 未开始的 {progress.skipped} 条不会再发送
                 {progress.running > 0
                   ? '；正在请求的那条会跑完，但不会自动写入素材。'
-                  : '。已产生的建议仍然保留。'}
+                  : '。已产生的建议仍然保留，可在审核视图里逐条确认。'}
               </Notice>
             )}
             {data.status === 'completed' && (
@@ -278,25 +277,82 @@ function ClassifyRun({
               </Notice>
             )}
 
-            <ul
-              aria-label="逐条分类结果"
-              className="scroll-thin flex max-h-[42vh] flex-col divide-y divide-line-soft overflow-auto rounded-lg border border-line-soft"
-            >
-              {(data.suggestions ?? []).map((suggestion, index) => (
-                <SuggestionRow
-                  key={suggestion.id}
-                  suggestion={suggestion}
-                  index={index}
-                  categoryName={categoryName}
-                  tagName={tagName}
+            {reviewReady && (
+              <Segmented
+                aria-label="分类任务视图"
+                options={[
+                  { value: 'review', label: '审核建议' },
+                  { value: 'progress', label: '进度' },
+                ]}
+                value={view}
+                onChange={setView}
+              />
+            )}
+
+            <div className={cn('flex flex-col gap-3', effectiveView !== 'progress' && 'hidden')}>
+              <div className="flex flex-col gap-1.5">
+                <div
+                  role="progressbar"
+                  aria-label="分类进度"
+                  aria-valuemin={0}
+                  aria-valuemax={progress.total}
+                  aria-valuenow={progress.done}
+                  className="h-1.5 overflow-hidden rounded-full bg-line-soft"
+                >
+                  <div
+                    className={cn(
+                      'h-full transition-all',
+                      data.status === 'failed' ? 'bg-danger' : 'bg-primary',
+                    )}
+                    style={{ width: `${progress.percent}%` }}
+                  />
+                </div>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-ink-mute">
+                  <span className="font-semibold text-ink">
+                    已完成 {progress.done} / {progress.total}
+                  </span>
+                  <span>成功 {progress.succeeded}</span>
+                  <span>失败 {progress.failed}</span>
+                  {progress.skipped > 0 && <span>跳过 {progress.skipped}</span>}
+                  {progress.currentPosition > 0 && (
+                    <span className="text-ink-soft">
+                      正在处理第 {progress.currentPosition} 条
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <ul
+                aria-label="逐条分类结果"
+                className="scroll-thin flex max-h-[42vh] flex-col divide-y divide-line-soft overflow-auto rounded-lg border border-line-soft"
+              >
+                {(data.suggestions ?? []).map((suggestion, index) => (
+                  <SuggestionRow
+                    key={suggestion.id}
+                    suggestion={suggestion}
+                    index={index}
+                    categoryName={categoryName}
+                    tagName={tagName}
+                  />
+                ))}
+                {(data.suggestions ?? []).length === 0 && (
+                  <li className="px-3 py-4 text-center text-meta text-ink-mute">
+                    这个任务还没有逐条记录。
+                  </li>
+                )}
+              </ul>
+            </div>
+
+            {reviewReady && (
+              <div className={cn(effectiveView !== 'review' && 'hidden')}>
+                <ClassifyReview
+                  task={data}
+                  canClassify={canClassify}
+                  categories={categories}
+                  tags={tags}
                 />
-              ))}
-              {(data.suggestions ?? []).length === 0 && (
-                <li className="px-3 py-4 text-center text-meta text-ink-mute">
-                  这个任务还没有逐条记录。
-                </li>
-              )}
-            </ul>
+              </div>
+            )}
           </>
         )}
 
@@ -309,7 +365,7 @@ function ClassifyRun({
           <Button size="sm" variant="ghost" className="ml-auto" onClick={onClose}>
             关闭
           </Button>
-          {data && progress.active && (
+          {data && effectiveView === 'progress' && progress.active && (
             <Button
               size="sm"
               variant="ghost"
@@ -338,6 +394,376 @@ function ClassifyRun({
         />
       </div>
     </Modal>
+  );
+}
+
+const APPLY_PERMISSION = '需要「发起、取消 AI 分类任务并应用分类建议」权限';
+
+/**
+ * 审核视图：逐条编辑类别/标签、勾选应用，并保留每次请求的逐条结果。
+ *
+ * 应用只提交勾选且仍为 `succeeded` 的条目；未选类别是**明确跳过**（素材保持
+ * 未分类），校验失败（类别/标签写错）不会把建议定案，改对后可再次应用。
+ * 部分成功只更新本次返回条目的结果，其它条目的历史结果不清空。
+ */
+function ClassifyReview({
+  task,
+  canClassify,
+  categories,
+  tags,
+}: {
+  task: MixcutClassifyTaskOut;
+  canClassify: boolean;
+  categories: MixcutCategoryOut[];
+  tags: MixcutTagOut[];
+}) {
+  const apply = useApplyMixcutClassifyTask();
+  const retry = useRetryMixcutClassifySuggestion();
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [drafts, setDrafts] = useState<Record<string, ReviewDraft>>({});
+  const [results, setResults] = useState<Record<string, MixcutClassifyApplyResultOut>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+
+  const suggestions = task.suggestions ?? [];
+  const applicable = suggestions.filter((suggestion) =>
+    isReviewApplicable(suggestion.status),
+  );
+  // 应用/重试后建议状态会变：已定案的条目要从勾选集合里移除，避免下次误提交。
+  useEffect(() => {
+    const valid = new Set(
+      (task.suggestions ?? [])
+        .filter((suggestion) => isReviewApplicable(suggestion.status))
+        .map((suggestion) => suggestion.id),
+    );
+    setSelected((previous) => {
+      const next = new Set([...previous].filter((id) => valid.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [task.suggestions]);
+
+  const allSelected = applicable.length > 0 && applicable.every((s) => selected.has(s.id));
+  const skipCount = countSelectedSkips(suggestions, drafts, selected);
+  const canRetryTask = task.status === 'completed' || task.status === 'failed';
+  const applyDisabled = !canClassify || selected.size === 0 || apply.isPending;
+
+  const toggleAll = () => {
+    setSelected(
+      allSelected ? new Set<string>() : new Set(applicable.map((suggestion) => suggestion.id)),
+    );
+  };
+
+  const toggleOne = (suggestionId: string) => {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(suggestionId)) next.delete(suggestionId);
+      else next.add(suggestionId);
+      return next;
+    });
+  };
+
+  const updateDraft = (suggestion: MixcutClassifySuggestionOut, next: ReviewDraft) => {
+    setDrafts((previous) => ({ ...previous, [suggestion.id]: next }));
+  };
+
+  const applySelected = () => {
+    setError(null);
+    const items = buildApplyItems(suggestions, drafts, selected, tags);
+    if (items.length === 0) return;
+    apply.mutate(
+      { taskId: task.id, body: { items } },
+      {
+        onSuccess: (out) => {
+          setResults((previous) => {
+            const next = { ...previous };
+            for (const result of out.results ?? []) next[result.suggestionId] = result;
+            return next;
+          });
+          const statusById = new Map(
+            (out.task.suggestions ?? []).map((suggestion) => [
+              suggestion.id,
+              suggestion.status,
+            ]),
+          );
+          setSelected(
+            (previous) =>
+              new Set([...previous].filter((id) => statusById.get(id) === 'succeeded')),
+          );
+          toast(
+            `已应用 ${out.applied ?? 0} 条${
+              (out.skipped ?? 0) > 0 ? `，跳过 ${out.skipped} 条` : ''
+            }`,
+          );
+        },
+        onError: (cause) => setError(errorText(cause)),
+      },
+    );
+  };
+
+  const retryOne = (suggestionId: string) => {
+    setError(null);
+    setRetryingId(suggestionId);
+    retry.mutate(
+      { taskId: task.id, suggestionId },
+      {
+        onSuccess: () => toast('已重新提交这一条，任务会继续在后台执行'),
+        onError: (cause) => setError(errorText(cause)),
+        onSettled: () => setRetryingId(null),
+      },
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      {!canClassify && (
+        <Notice tone="warning" title="没有应用权限">
+          {APPLY_PERMISSION}。建议可以查看，但应用按钮已禁用。
+        </Notice>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line-soft bg-panel-soft px-3 py-2">
+        <label className="flex items-center gap-1.5 text-meta text-ink-soft">
+          <input
+            type="checkbox"
+            aria-label="全选可应用建议"
+            checked={allSelected}
+            disabled={!canClassify || applicable.length === 0}
+            onChange={toggleAll}
+            className="h-4 w-4 accent-primary"
+          />
+          全选可应用（{applicable.length}）
+        </label>
+        <span className="text-meta text-ink-mute">
+          已选 {selected.size} 条
+          {skipCount > 0 ? `，其中 ${skipCount} 条未选类别将按「跳过」处理` : ''}
+        </span>
+        <Button
+          size="sm"
+          variant="primary"
+          className="ml-auto"
+          disabled={applyDisabled}
+          title={canClassify ? undefined : APPLY_PERMISSION}
+          loading={apply.isPending}
+          onClick={applySelected}
+        >
+          应用所选
+        </Button>
+      </div>
+
+      <ul
+        aria-label="审核分类建议"
+        className="scroll-thin flex max-h-[50vh] flex-col divide-y divide-line-soft overflow-auto rounded-lg border border-line-soft"
+      >
+        {suggestions.map((suggestion, index) => (
+          <ReviewRow
+            key={suggestion.id}
+            suggestion={suggestion}
+            index={index}
+            categories={categories}
+            tags={tags}
+            draft={draftOf(drafts, suggestion)}
+            selected={selected.has(suggestion.id)}
+            canClassify={canClassify}
+            canRetryTask={canRetryTask}
+            retrying={retryingId === suggestion.id}
+            result={results[suggestion.id]}
+            onToggle={() => toggleOne(suggestion.id)}
+            onDraftChange={(next) => updateDraft(suggestion, next)}
+            onRetry={() => retryOne(suggestion.id)}
+          />
+        ))}
+        {suggestions.length === 0 && (
+          <li className="px-3 py-4 text-center text-meta text-ink-mute">
+            这个任务还没有逐条建议。
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function ReviewRow({
+  suggestion,
+  index,
+  categories,
+  tags,
+  draft,
+  selected,
+  canClassify,
+  canRetryTask,
+  retrying,
+  result,
+  onToggle,
+  onDraftChange,
+  onRetry,
+}: {
+  suggestion: MixcutClassifySuggestionOut;
+  index: number;
+  categories: MixcutCategoryOut[];
+  tags: MixcutTagOut[];
+  draft: ReviewDraft;
+  selected: boolean;
+  canClassify: boolean;
+  canRetryTask: boolean;
+  retrying: boolean;
+  result?: MixcutClassifyApplyResultOut;
+  onToggle: () => void;
+  onDraftChange: (next: ReviewDraft) => void;
+  onRetry: () => void;
+}) {
+  // 建议只存引用 id：名称与缩略图按引用 id 现取（同一素材可能在多个任务里出现）。
+  const detail = useMixcutAssetDetail(suggestion.assetId);
+  const asset = detail.data;
+  const name = asset?.name ?? `第 ${index + 1} 条素材`;
+  const categoryName = new Map(categories.map((category) => [category.id, category.name]));
+  const tagName = new Map(tags.map((tag) => [tag.id, tag.name]));
+  const applicable = isReviewApplicable(suggestion.status);
+  const categoryTags = tagsForCategory(tags, draft.categoryId);
+  const suggestedCategory = suggestion.categoryId
+    ? (categoryName.get(suggestion.categoryId) ?? '未知类别')
+    : '判不出类别';
+  const suggestedTags = (suggestion.tagIds ?? [])
+    .map((id) => tagName.get(id))
+    .filter((tag): tag is string => !!tag);
+  const confidence =
+    typeof suggestion.confidence === 'number'
+      ? `${Math.round(suggestion.confidence * 100)}%`
+      : null;
+  const appliedCategory = suggestion.appliedCategoryId
+    ? (categoryName.get(suggestion.appliedCategoryId) ?? '未知类别')
+    : '';
+  const appliedTags = (suggestion.appliedTagIds ?? [])
+    .map((id) => tagName.get(id))
+    .filter((tag): tag is string => !!tag);
+  // 建议里的类别可能已被删除：保留成一个可选值，别让下拉悄悄跳回「不采纳」。
+  const orphanCategory =
+    suggestion.categoryId && !categoryName.has(suggestion.categoryId)
+      ? [{ value: suggestion.categoryId, label: '原类别已删除' }]
+      : [];
+  const categoryOptions = [
+    { value: '', label: '不采纳（跳过）' },
+    ...categories.map((category) => ({ value: category.id, label: category.name })),
+    ...orphanCategory,
+  ];
+  const selectable = applicable && canClassify;
+
+  return (
+    <li className="flex gap-2.5 px-3 py-2.5">
+      <div className="flex shrink-0 flex-col items-center gap-1.5">
+        <input
+          type="checkbox"
+          aria-label={`应用建议：${name}`}
+          checked={selected}
+          disabled={!selectable}
+          onChange={onToggle}
+          className="h-4 w-4 accent-primary"
+        />
+        <CoverImage
+          src={asset?.coverUrl ?? undefined}
+          seed={suggestion.libraryAssetId || suggestion.assetId}
+          className="h-16 w-9 shrink-0 rounded-md"
+        />
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-1.5 text-meta">
+          <span className="min-w-0 truncate font-semibold text-ink" title={name}>
+            {name}
+          </span>
+          <Chip
+            tone={
+              SUGGESTION_CHIP_TONE[
+                suggestion.status as keyof typeof SUGGESTION_CHIP_TONE
+              ] ?? 'default'
+            }
+          >
+            {classifySuggestionStatusLabel(suggestion.status)}
+          </Chip>
+          {confidence && <span className="text-ink-soft">置信度 {confidence}</span>}
+          {asset?.durationSec != null && (
+            <span className="text-ink-mute">{formatDuration(asset.durationSec)}</span>
+          )}
+        </div>
+
+        <p className="min-w-0 text-meta text-ink-soft">
+          AI 建议：{suggestedCategory}
+          {suggestedTags.length > 0 ? ` · ${suggestedTags.join('、')}` : ''}
+        </p>
+        {applicable && suggestion.reason && (
+          <p className="line-clamp-2 text-meta text-ink-mute">{suggestion.reason}</p>
+        )}
+        {suggestion.status === 'applied' && (
+          <p className="text-meta text-ok-deep">
+            已写入：{appliedCategory || '—'}
+            {appliedTags.length > 0 ? ` · ${appliedTags.join('、')}` : ''}
+          </p>
+        )}
+        {(suggestion.status === 'failed' || suggestion.status === 'skipped') &&
+          suggestion.error && <p className="text-meta text-danger">{suggestion.error}</p>}
+
+        {applicable && canClassify && (
+          <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-panel-soft/60 p-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-meta text-ink-mute">类别</span>
+              <Select
+                aria-label={`第 ${index + 1} 条类别`}
+                value={draft.categoryId}
+                options={categoryOptions}
+                onChange={(event) =>
+                  onDraftChange(changeReviewCategory(tags, draft, event.target.value))
+                }
+              />
+              <span className="text-meta text-ink-mute">标签</span>
+            </div>
+            <TagChipPicker
+              tags={categoryTags}
+              value={draft.tagIds}
+              onChange={(tagIds) => onDraftChange({ ...draft, tagIds })}
+              emptyText={
+                draft.categoryId
+                  ? '这个类别还没有标签'
+                  : '未选类别：应用时按「跳过」处理，素材保持未分类'
+              }
+            />
+          </div>
+        )}
+
+        {result?.status === 'applied' && (
+          <p className="text-meta text-ok-deep">
+            本次已应用：
+            {result.categoryId ? (categoryName.get(result.categoryId) ?? '未知类别') : '—'}
+            {(result.tagIds ?? []).length > 0
+              ? ` · ${(result.tagIds ?? [])
+                  .map((id) => tagName.get(id))
+                  .filter((tag): tag is string => !!tag)
+                  .join('、')}`
+              : ''}
+          </p>
+        )}
+        {result?.status === 'skipped' && (
+          <p className="text-meta text-warn-deep">
+            上次未应用：{result.reason || '未写入素材'}
+            {applicable ? '；改对后可再次应用' : ''}
+          </p>
+        )}
+
+        {suggestion.status === 'failed' && canRetryTask && (
+          <div>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!canClassify || retrying}
+              title={canClassify ? undefined : APPLY_PERMISSION}
+              loading={retrying}
+              onClick={onRetry}
+            >
+              重试这条
+            </Button>
+          </div>
+        )}
+      </div>
+    </li>
   );
 }
 

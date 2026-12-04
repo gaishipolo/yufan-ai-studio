@@ -3,8 +3,8 @@
 # Mock 覆盖率（只记录，不作门禁）
 
 后端端点 221 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 80 条（来自 `mockRouteTable()`），
-按「同方法 + 正则能匹配」判定疑似覆盖 83 条。
+已注册 mock 路由 86 条（来自 `mockRouteTable()`），
+按「同方法 + 正则能匹配」判定疑似覆盖 89 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
 > 一条 handler 可以覆盖多个端点（例如 `/tasks/([\w-]+)` 同时命中详情与删除），
@@ -14,7 +14,7 @@
 
 ## 模块级覆盖率
 
-**4 / 13** 个模块带 `mock.ts`。
+**5 / 13** 个模块带 `mock.ts`。
 
 | 模块 | mock.ts |
 | --- | --- |
@@ -22,7 +22,7 @@
 | `image` | — |
 | `library` | ✓ |
 | `llm` | — |
-| `mixcut` | — |
+| `mixcut` | ✓ |
 | `ops` | — |
 | `shots` | — |
 | `storyboards` | — |
@@ -82,7 +82,6 @@
 | GET | `/api/v1/mixcut/assets` |
 | POST | `/api/v1/mixcut/assets` |
 | DELETE | `/api/v1/mixcut/assets/{}` |
-| GET | `/api/v1/mixcut/assets/{}` |
 | PATCH | `/api/v1/mixcut/assets/{}` |
 | POST | `/api/v1/mixcut/assets/bulk` |
 | POST | `/api/v1/mixcut/assets/copy` |
@@ -95,10 +94,6 @@
 | GET | `/api/v1/mixcut/classification/settings` |
 | PUT | `/api/v1/mixcut/classification/settings` |
 | POST | `/api/v1/mixcut/classification/tasks` |
-| GET | `/api/v1/mixcut/classification/tasks/{}` |
-| POST | `/api/v1/mixcut/classification/tasks/{}/apply` |
-| POST | `/api/v1/mixcut/classification/tasks/{}/cancel` |
-| POST | `/api/v1/mixcut/classification/tasks/{}/suggestions/{}/retry` |
 | POST | `/api/v1/mixcut/classification/test` |
 | POST | `/api/v1/mixcut/cuts/{}/retry` |
 | POST | `/api/v1/mixcut/cuts/{}/review` |
@@ -134,7 +129,6 @@
 | POST | `/api/v1/mixcut/tags` |
 | DELETE | `/api/v1/mixcut/tags/{}` |
 | PATCH | `/api/v1/mixcut/tags/{}` |
-| GET | `/api/v1/mixcut/taxonomy` |
 | GET | `/api/v1/model-driver/config` |
 | PUT | `/api/v1/model-driver/config` |
 | GET | `/api/v1/model-driver/drivers` |
@@ -178,4 +172,4 @@
 | GET | `/api/v1/template-specs/trash` |
 | POST | `/api/v1/template-specs/validate` |
 
-（未命中 138 条；已命中 83 条不在本表重复列出。）
+（未命中 132 条；已命中 89 条不在本表重复列出。）
