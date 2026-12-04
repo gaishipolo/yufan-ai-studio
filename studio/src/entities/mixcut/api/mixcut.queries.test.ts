@@ -1,14 +1,20 @@
 import { createElement, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { MixcutClassifyApplyOut, MixcutClassifyTaskOut } from '@/shared/api/schema';
+import type {
+  MixcutClassifyApplyOut,
+  MixcutClassifyTaskOut,
+  MixcutClassifyTaskSummaryOut,
+  Page,
+} from '@/shared/api/schema';
 import { mixcutApi } from './mixcut.api';
 import {
   classifyTaskNeedsPolling,
   isClassifyTaskActive,
   mixcutKeys,
   useApplyMixcutClassifyTask,
+  useMixcutClassifyHistory,
 } from './mixcut.queries';
 
 function task(patch: Partial<MixcutClassifyTaskOut> = {}): MixcutClassifyTaskOut {
@@ -139,5 +145,71 @@ describe('应用分类建议后的刷新链路', () => {
     ]);
     // 写回的是响应里的任务，不是本地推断的
     expect(client.getQueryData(mixcutKeys.classifyTask('task_1'))).toEqual(appliedTask);
+  });
+});
+
+describe('分类任务历史分页', () => {
+  function row(id: string): MixcutClassifyTaskSummaryOut {
+    return {
+      id,
+      status: 'completed',
+      createdBy: 'user_1',
+      createdByName: '管理员',
+      model: 'model-x',
+      promptVersion: 'v1',
+      totalCount: 1,
+      succeededCount: 1,
+      failedCount: 0,
+      skippedCount: 0,
+      error: '',
+      createdAt: '2026-12-04T00:00:00Z',
+    };
+  }
+
+  it('翻页保留上一页，避免列表闪空；第二页到位后替换', async () => {
+    const first: Page<MixcutClassifyTaskSummaryOut> = {
+      items: [row('task_1')],
+      total: 2,
+      page: 1,
+      pageSize: 10,
+    };
+    const second: Page<MixcutClassifyTaskSummaryOut> = {
+      items: [row('task_2')],
+      total: 2,
+      page: 2,
+      pageSize: 10,
+    };
+    let releaseSecond: ((page: Page<MixcutClassifyTaskSummaryOut>) => void) | undefined;
+    const spy = vi
+      .spyOn(mixcutApi, 'classificationTasks')
+      .mockResolvedValueOnce(first)
+      .mockImplementationOnce(
+        () =>
+          new Promise<Page<MixcutClassifyTaskSummaryOut>>((resolve) => {
+            releaseSecond = resolve;
+          }),
+      );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    const { result, rerender } = renderHook(
+      ({ page }: { page: number }) =>
+        useMixcutClassifyHistory({ page, pageSize: 10 }, { keepPreviousData: page > 1 }),
+      { wrapper, initialProps: { page: 1 } },
+    );
+
+    await waitFor(() => expect(result.current.data?.items[0]?.id).toBe('task_1'));
+
+    rerender({ page: 2 });
+    // 第二页还在飞：上一页仍显示，不回落成空列表/骨架。
+    expect(result.current.data?.items[0]?.id).toBe('task_1');
+    expect(result.current.isFetching).toBe(true);
+
+    await act(async () => {
+      releaseSecond?.(second);
+    });
+    await waitFor(() => expect(result.current.data?.items[0]?.id).toBe('task_2'));
+    expect(spy).toHaveBeenLastCalledWith({ page: 2, pageSize: 10 });
   });
 });

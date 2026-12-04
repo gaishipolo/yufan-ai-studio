@@ -20,11 +20,24 @@ MixcutAssetServiceDep = Annotated[MixcutAssetService, Depends(get_mixcut_service
 MixcutAssetReadDep = Annotated[CurrentUser, Depends(require("mixcut:asset:read"))]
 MixcutAssetManageDep = Annotated[CurrentUser, Depends(require("mixcut:asset:manage"))]
 #: AI 分类的生产权限：发起任务、取消任务、重试失败建议、应用建议都用它。
-#: 读取任务与建议不在这里：那是只读回看，用 `mixcut:asset:read`（看结果不等于
-#: 能再花钱发起一次）。刻意**不并入** `mixcut:asset:manage`：分类会花真钱调用付费
-#: 模型，而「管理素材」是日常整理动作；把两者绑在一起意味着每个能改标签的人都
-#: 自动获得了花钱的开关。
+#: 刻意**不并入** `mixcut:asset:manage`：分类会花真钱调用付费模型，而「管理素材」
+#: 是日常整理动作；把两者绑在一起意味着每个能改标签的人都自动获得了花钱的开关。
 MixcutClassifyDep = Annotated[CurrentUser, Depends(require("mixcut:asset:classify"))]
+#: 读取分类任务与建议：**读或分类任一**即可。
+#: 只有读权限的人要看「AI 建议了什么、最后写了什么」是审计需求，不该逼他拿到
+#: 花钱的开关；只有分类权限（没有素材读权限）的人刚发起完任务，也必须能打开
+#: 自己那一批的结果。反过来，看结果绝不授予发起/取消/重试/应用——那四个动作
+#: 仍只认 `MixcutClassifyDep`。
+MixcutClassifyReadDep = Annotated[
+    CurrentUser,
+    Depends(
+        require(
+            "mixcut:asset:read",
+            "mixcut:asset:classify",
+            mode="any",
+        )
+    ),
+]
 #: 素材分类**测试**属于 LLM 配置页的调试能力，用现有配置写权限控制；
 #: 与生产分类的 `mixcut:asset:classify` 分开：调提示词的人不必同时获得生产发起权。
 MixcutClassifyTestDep = Annotated[

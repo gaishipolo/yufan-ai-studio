@@ -1,28 +1,19 @@
 import { useState } from 'react';
-import { useMixcutClassifyHistory } from '@/entities/mixcut/api/mixcut.queries';
+import {
+  isClassifyTaskActive,
+  useMixcutClassifyHistory,
+} from '@/entities/mixcut/api/mixcut.queries';
 import type { MixcutClassifyTaskSummaryOut } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
 import { formatRelative } from '@/shared/lib/format';
 import { Chip, EmptyState, Modal, Notice, Pager, Skeleton } from '@/shared/ui';
-import { classifyTaskStatusLabel } from '../model/status';
+import { classifyTaskStatusLabel, TASK_CHIP_TONE } from '../model/status';
 
 const PAGE_SIZE = 10;
-
-const STATUS_TONE = {
-  queued: 'warn',
-  running: 'brand',
-  completed: 'ok',
-  cancelled: 'default',
-  failed: 'danger',
-} as const;
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return error instanceof Error ? error.message : '读取失败';
-}
-
-function isActive(status: string): boolean {
-  return status === 'queued' || status === 'running';
 }
 
 /**
@@ -30,10 +21,10 @@ function isActive(status: string): boolean {
  *
  * 这一屏只回答「挑哪一条打开」：状态、模型、发起人、几成几败、起止时间。
  * 逐条建议、实际写入与跳过原因在点进去的进度/审核弹窗里看——历史列表把
- * 200 行建议一起拉下来，既慢又没人读。
+ * 每页 10 条 × 最多 10 条建议一起拉下来，既慢又没人读。
  *
- * 入口只在有 `mixcut:asset:classify` 时出现（发起/审核这条工作流的一部分）；
- * 打开后的详情仍按 `mixcut:asset:read` 校验。
+ * 入口在有 `mixcut:asset:read` 或 `mixcut:asset:classify` 任一时出现（只读审计
+ * 与刚发起的人都能回看）；点进去的详情同一口径，应用/重试/取消仍只认 classify。
  */
 export function ClassifyHistoryDialog({
   onClose,
@@ -43,10 +34,18 @@ export function ClassifyHistoryDialog({
   onOpenTask: (taskId: string) => void;
 }) {
   const [page, setPage] = useState(1);
-  const history = useMixcutClassifyHistory({ page, pageSize: PAGE_SIZE });
+  // 翻页保留上一页；首次打开不拿缓存冒充最新（详见查询层注释）。
+  const history = useMixcutClassifyHistory(
+    { page, pageSize: PAGE_SIZE },
+    { keepPreviousData: page > 1 },
+  );
   const items = history.data?.items ?? [];
   const total = history.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // 越界页（别处删了任务，当前页已经空了但总数还在）：Pager 会把页码收回有效
+  // 范围并触发重取。这一帧按「加载中」占位，别先显示一帧「还没有任务」。
+  const recovering = page > totalPages && total > 0;
+  const loading = history.isLoading || recovering;
 
   return (
     <Modal open onClose={onClose} title="AI 分类任务历史" width={720}>
@@ -60,7 +59,7 @@ export function ClassifyHistoryDialog({
           <Notice tone="error" title="历史读取失败">
             {errorText(history.error)}
           </Notice>
-        ) : history.isLoading ? (
+        ) : loading ? (
           // 骨架按整页条数铺满同一个滚动区：数据到位时弹窗不因 3 行→10 行突然长高。
           <ul
             aria-busy
@@ -91,13 +90,21 @@ export function ClassifyHistoryDialog({
           </ul>
         )}
 
-        <Pager
-          page={page}
-          totalPages={totalPages}
-          busy={history.isFetching}
-          onChange={setPage}
-          className="border-t-0 px-0"
-        />
+        {/*
+          分页条槽位定高（h-11 = 分页条本身在 border-t-0 时的行高）：
+          不满一页时 Pager 返回 null，槽位仍在，出现时不会把弹窗顶高一截。
+        */}
+        <div className="flex h-11 shrink-0 items-center" data-testid="classify-history-pager">
+          <div className="w-full">
+            <Pager
+              page={page}
+              totalPages={totalPages}
+              busy={history.isFetching}
+              onChange={setPage}
+              className="border-t-0 px-0"
+            />
+          </div>
+        </div>
       </div>
     </Modal>
   );
@@ -110,10 +117,12 @@ function TaskRow({
   task: MixcutClassifyTaskSummaryOut;
   onOpen: () => void;
 }) {
+  const active = isClassifyTaskActive(task.status);
+  // 名字按当前昵称现取；账号已删时留空，这里退回 id（不编「未知用户」）。
   const creator = task.createdByName || task.createdBy || '未知';
   const timing = task.finishedAt
     ? `开始 ${formatRelative(task.startedAt ?? task.createdAt)} · 结束 ${formatRelative(task.finishedAt)}`
-    : isActive(task.status)
+    : active
       ? '还在处理，点开可看逐条进度'
       : '还没开始';
   // 拼成一整串再渲染：既能被 `getByText` 一次匹配，也避免 JSX 空白把数字拆散。
@@ -133,9 +142,7 @@ function TaskRow({
       className="flex w-full flex-col gap-1 px-3 py-2 text-left transition-colors hover:bg-line-soft/40 focus-visible:bg-line-soft/40 focus-visible:outline-none"
     >
       <span className="flex flex-wrap items-center gap-2">
-        <Chip
-          tone={STATUS_TONE[task.status as keyof typeof STATUS_TONE] ?? 'default'}
-        >
+        <Chip tone={TASK_CHIP_TONE[task.status as keyof typeof TASK_CHIP_TONE] ?? 'default'}>
           {classifyTaskStatusLabel(task.status)}
         </Chip>
         <span className="min-w-0 truncate text-xs text-ink" title={task.model}>
@@ -155,9 +162,7 @@ function TaskRow({
       <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-ink-mute">
         <span>{timing}</span>
         <span aria-hidden>·</span>
-        <span className="text-ink-soft">
-          {isActive(task.status) ? '查看进度' : '查看结果'}
-        </span>
+        <span className="text-ink-soft">{active ? '查看进度' : '查看结果'}</span>
         {task.status === 'failed' && task.error && (
           <span className="min-w-0 truncate text-danger" title={task.error}>
             {task.error}

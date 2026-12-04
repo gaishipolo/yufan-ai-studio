@@ -808,7 +808,7 @@ def test_cancel_finished_task_is_rejected(
 
 
 # --------------------------------------------------------------------------- #
-# 权限：读取归 `mixcut:asset:read`；发起/取消归 `mixcut:asset:classify`
+# 权限：读取 read 或 classify 任一；发起/取消/重试/应用归 `mixcut:asset:classify`
 # --------------------------------------------------------------------------- #
 def test_read_permission_views_tasks_but_classify_is_needed_to_spend(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -831,13 +831,12 @@ def test_read_permission_views_tasks_but_classify_is_needed_to_spend(
     )
     assert cancel.status_code == 403, cancel.text
 
-    # 只有 classify、没有 read：读不到任务（读走 `mixcut:asset:read`）。
+    # 只有 classify、没有 read：也能读任务（发起完总得能打开自己那一批的结果）。
     _, classifier = make_user(client, admin, ["mixcut:asset:classify"])
-    denied_read = client.get(
+    classify_read = client.get(
         f"{API}/mixcut/classification/tasks/{task_id}", headers=classifier
     )
-    assert denied_read.status_code == 403, denied_read.text
-    assert "mixcut:asset:read" in denied_read.json()["message"]
+    assert classify_read.status_code == 200, classify_read.text
 
     # 分类结果共享：有读权限的第三方能看到别人发起的任务。
     _, other_reader = make_user(client, admin, ["mixcut:asset:read"])

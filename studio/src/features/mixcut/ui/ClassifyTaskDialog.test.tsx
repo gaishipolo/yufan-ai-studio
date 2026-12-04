@@ -99,6 +99,7 @@ const TASK: MixcutClassifyTaskOut = {
   id: 'task_1',
   status: 'completed',
   createdBy: 'user_1',
+  createdByName: '发起人甲',
   model: 'video-model-x',
   promptVersion: 'v1',
   settings: {
@@ -205,6 +206,8 @@ describe('AI 分类 · 审核建议', () => {
     expect(screen.getByText('已写入：后段 · 街拍')).toBeInTheDocument();
     // 追溯：应用人与应用时间可回看（时间只断言前缀，不绑相对时间的具体数值）
     expect(screen.getByText(/应用人 审片员/)).toBeInTheDocument();
+    // 追溯：谁发起的这一批（名字按当前昵称现取）
+    expect(screen.getByText('发起人 发起人甲')).toBeInTheDocument();
     // 跳过不是失败：用中性色，别让人误以为出错了
     expect(review.getByText('素材已经有类别')).toHaveClass('text-ink-mute');
     expect(review.getByText('素材已经有类别')).not.toHaveClass('text-danger');
@@ -212,6 +215,18 @@ describe('AI 分类 · 审核建议', () => {
     expect(screen.getByRole('button', { name: '应用所选' })).toBeDisabled();
     // 进度仍可切回去
     expect(screen.getByRole('radio', { name: '进度' })).toBeInTheDocument();
+  });
+
+  it('发起人账号已删（名字为空）时退回 id，不显示空白', async () => {
+    taskMock.mockReturnValue({
+      data: { ...TASK, createdByName: '' },
+      isError: false,
+      error: null,
+      isPending: false,
+    });
+    renderDialog();
+
+    expect(await screen.findByText('发起人 user_1')).toBeInTheDocument();
   });
 
   it('勾选可应用条目后按任务顺序提交原建议', async () => {

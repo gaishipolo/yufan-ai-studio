@@ -42,7 +42,11 @@ import {
   tagsForCategory,
   type ReviewDraft,
 } from '../model/review';
-import { classifySuggestionStatusLabel, classifyTaskStatusLabel } from '../model/status';
+import {
+  classifySuggestionStatusLabel,
+  classifyTaskStatusLabel,
+  TASK_CHIP_TONE,
+} from '../model/status';
 import { TagChipPicker } from './TagChipPicker';
 
 /**
@@ -73,14 +77,6 @@ function errorText(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return error instanceof Error ? error.message : '操作失败';
 }
-
-const TASK_CHIP_TONE = {
-  queued: 'warn',
-  running: 'brand',
-  completed: 'ok',
-  cancelled: 'default',
-  failed: 'danger',
-} as const;
 
 const SUGGESTION_CHIP_TONE = {
   pending: 'default',
@@ -253,6 +249,9 @@ function ClassifyRun({
               </span>
               <span aria-hidden>·</span>
               <span>提示词 {data.promptVersion || '—'}</span>
+              <span aria-hidden>·</span>
+              {/* 审计：谁发起的这一批。名字按当前昵称现取，账号已删时退回 id。 */}
+              <span>发起人 {data.createdByName || data.createdBy || '—'}</span>
               <span aria-hidden>·</span>
               <span>发起于 {formatRelative(data.createdAt)}</span>
             </div>

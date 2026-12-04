@@ -138,7 +138,8 @@ function historyPage(): Page<MixcutClassifyTaskSummaryOut> {
     startedAt: current.startedAt ?? null,
     finishedAt: current.finishedAt ?? null,
   };
-  return { items: [summary], total: 1, page: 1, pageSize: 20 };
+  // 历史弹窗显式要一页 10 条（后端不传 pageSize 时默认 24），演示只有一条。
+  return { items: [summary], total: 1, page: 1, pageSize: 10 };
 }
 
 function tagBelongsTo(tagId: string, categoryId: string): boolean {

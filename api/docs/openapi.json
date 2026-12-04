@@ -1835,7 +1835,7 @@
           "混剪"
         ],
         "summary": "分类任务历史（按发起时间倒序分页，只回汇总）",
-        "description": "历史任务列表：重新打开一条旧任务之前的那一屏。\n\n- 权限：`mixcut:asset:classify`——历史入口属于「发起/审核」这条工作流，\n  没有它的人看不到素材库页头的入口；打开详情仍走 `mixcut:asset:read`；\n- 可见范围：**全部任务**（与详情/取消同一共享口径），不按发起人过滤；\n- 排序：发起时间倒序（同一微秒用 id 兜底），分页参数 `page`/`pageSize`；\n- 只回汇总（谁、何时、模型、提示词版本、总数/成功/失败/跳过、状态、起止时间），\n  不逐条回建议——要看逐条结果点进详情。",
+        "description": "历史任务列表：重新打开一条旧任务之前的那一屏。\n\n- 权限：`mixcut:asset:read` 或 `mixcut:asset:classify` **任一**即可读——\n  只读审计的人不必拿到花钱的开关，刚发起完任务的人也不必额外有素材读权限；\n- 入口：素材库页头「分类任务历史」在有两者任一时出现；\n- 可见范围：**全部任务**（与详情/取消同一共享口径），不按发起人过滤；\n- 排序：发起时间倒序（同一微秒用 id 兜底），分页参数 `page`/`pageSize`\n  （不传时后端默认一页 24 条，历史弹窗显式要 10 条）；\n- 只回汇总（谁、何时、模型、提示词版本、总数/成功/失败/跳过、状态、起止时间），\n  不逐条回建议——要看逐条结果点进详情。",
         "operationId": "list_classification_tasks_api_v1_mixcut_classification_tasks_get",
         "security": [
           {
@@ -1901,7 +1901,7 @@
           "混剪"
         ],
         "summary": "分类任务状态、汇总与逐条建议",
-        "description": "重新打开历史任务的结果。\n\n- 权限：`mixcut:asset:read`（查看付费结果不额外收钱；发起/取消才要 classify）；\n- 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。",
+        "description": "重新打开历史任务的结果。\n\n- 权限：`mixcut:asset:read` 或 `mixcut:asset:classify` **任一**（查看结果不\n  额外收钱；发起/取消/重试/应用仍只认 classify）；\n- 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。",
         "operationId": "get_classification_task_api_v1_mixcut_classification_tasks__task_id__get",
         "security": [
           {
@@ -20305,7 +20305,7 @@
           "createdAt"
         ],
         "title": "MixcutClassifyTaskSummaryOut",
-        "description": "任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。\n\n刻意不带逐条建议：历史列表一页 20 条、每条最多 10 条建议，全带上就是一次\n200 行的读取，而这个页面只用来挑一条任务重新打开。要看建议就点进去读详情。"
+        "description": "任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。\n\n刻意不带逐条建议：分页默认一页 24 条（素材库历史弹窗显式要 10 条）、每条最多\n10 条建议，全带上就是一页 240 行的读取，而这个页面只用来挑一条任务重新打开。\n要看建议就点进去读详情。"
       },
       "MixcutClassifyTestIn": {
         "properties": {

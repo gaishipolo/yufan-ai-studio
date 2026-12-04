@@ -1396,8 +1396,9 @@ export interface MixcutClassifyTaskSettingsOut {
 
 /** 任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。
 
-刻意不带逐条建议：历史列表一页 20 条、每条最多 10 条建议，全带上就是一次
-200 行的读取，而这个页面只用来挑一条任务重新打开。要看建议就点进去读详情。 */
+刻意不带逐条建议：分页默认一页 24 条（素材库历史弹窗显式要 10 条）、每条最多
+10 条建议，全带上就是一页 240 行的读取，而这个页面只用来挑一条任务重新打开。
+要看建议就点进去读详情。 */
 export interface MixcutClassifyTaskSummaryOut {
   id: string;
   status: string;

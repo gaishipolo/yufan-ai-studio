@@ -772,8 +772,8 @@ async def list_tasks(
 
     计数口径与详情一致：`succeeded_count` 含已应用，`skipped_count` 按建议真实
     状态现算（取消时未开始、应用时素材已被人工处理/明确不采纳）。跳过条数用
-    **一次分组查询**取整页，不逐行 COUNT——它只是列表上的一行小字，不该变成
-    20 个往返。
+    **一次分组查询**取整页，不逐行 COUNT——它只是列表上的一行小字，不该按行
+    变成一页 N 次往返。
     """
     total = int(
         await session.scalar(select(func.count()).select_from(MixcutClassificationTask))
@@ -784,6 +784,9 @@ async def list_tasks(
             select(MixcutClassificationTask)
             # 同一微秒内建的两条任务用 id 兜底排序：翻页需要一个稳定顺序，
             # 否则「按 created_at 排」在打平时可能重复或漏行。
+            # 索引现状：`created_at` 只有单列索引，倒序可取，`id` 仅用于打平兜底。
+            # 更贴合分页的是 (created_at, id) 复合索引，但改索引要走迁移并在真实
+            # PG 上验升级/回退，留给 5b——本任务不偷偷加。
             .order_by(
                 MixcutClassificationTask.created_at.desc(),
                 MixcutClassificationTask.id.desc(),

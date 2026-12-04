@@ -174,6 +174,9 @@ export default function MixcutAssetsPage() {
   const canManageTaxonomy = useCan('mixcut:taxonomy:manage');
   // AI 分类会花钱，权限独立于「管理素材」；没有它入口仍然可见但禁用。
   const canClassify = useCan('mixcut:asset:classify');
+  // 回看任务历史是审计需求：素材读权限或分类权限任一即可（与后端同一口径）。
+  const canReadAssets = useCan('mixcut:asset:read');
+  const canViewClassifyHistory = canClassify || canReadAssets;
   const canSelect = canManage || canClassify;
   const inProduct = view === 'product' && !!productId;
   const taxonomyScope = useMemo(() => {
@@ -1081,7 +1084,7 @@ export default function MixcutAssetsPage() {
         }
         actions={
           <div className="flex gap-1.5">
-            {canClassify && (
+            {canViewClassifyHistory && (
               <Button
                 icon={<History size={14} />}
                 title="查看全部 AI 分类任务：运行中可继续看进度，结束后可回看并审核建议"

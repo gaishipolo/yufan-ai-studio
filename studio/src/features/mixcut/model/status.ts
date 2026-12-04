@@ -55,6 +55,20 @@ export function classifyTaskStatusLabel(status: string): string {
   return CLASSIFY_TASK_STATUS_LABEL[status] ?? status;
 }
 
+/**
+ * 分类任务状态 → 徽章色调（历史列表与任务详情共用一份）。
+ *
+ * 两处都摊开同一列状态：各写一份的话，改颜色时很容易只改一处，
+ * 同一个任务在历史里是黄、点进去变青。
+ */
+export const TASK_CHIP_TONE = {
+  queued: 'warn',
+  running: 'brand',
+  completed: 'ok',
+  cancelled: 'default',
+  failed: 'danger',
+} as const;
+
 export function classifySuggestionStatusLabel(status: string): string {
   return CLASSIFY_SUGGESTION_STATUS_LABEL[status] ?? status;
 }

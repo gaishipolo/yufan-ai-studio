@@ -52,6 +52,7 @@ module = ModuleSpec(
         PermissionSpec(
             "mixcut:asset:read",
             "查看剪辑素材库",
+            description="含 AI 分类任务历史与逐条结果（与 `mixcut:asset:classify` 任一即可读）。",
             group="混剪",
             pages=("page:mixcut-assets", "page:mixcut-create"),
         ),

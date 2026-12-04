@@ -24,6 +24,7 @@ from modules.mixcut.dependencies import (
     MixcutAssetReadDep,
     MixcutAssetServiceDep,
     MixcutClassifyDep,
+    MixcutClassifyReadDep,
     MixcutClassifySettingsReadDep,
     MixcutClassifySettingsWriteDep,
     MixcutClassifyTestDep,
@@ -664,15 +665,17 @@ async def create_classification_task(
 )
 async def list_classification_tasks(
     session: SessionDep,
-    actor: MixcutClassifyDep,
+    actor: MixcutClassifyReadDep,
     page: PageDep,
 ) -> ApiResponse[Page[MixcutClassifyTaskSummaryOut]]:
     """历史任务列表：重新打开一条旧任务之前的那一屏。
 
-    - 权限：`mixcut:asset:classify`——历史入口属于「发起/审核」这条工作流，
-      没有它的人看不到素材库页头的入口；打开详情仍走 `mixcut:asset:read`；
+    - 权限：`mixcut:asset:read` 或 `mixcut:asset:classify` **任一**即可读——
+      只读审计的人不必拿到花钱的开关，刚发起完任务的人也不必额外有素材读权限；
+    - 入口：素材库页头「分类任务历史」在有两者任一时出现；
     - 可见范围：**全部任务**（与详情/取消同一共享口径），不按发起人过滤；
-    - 排序：发起时间倒序（同一微秒用 id 兜底），分页参数 `page`/`pageSize`；
+    - 排序：发起时间倒序（同一微秒用 id 兜底），分页参数 `page`/`pageSize`
+      （不传时后端默认一页 24 条，历史弹窗显式要 10 条）；
     - 只回汇总（谁、何时、模型、提示词版本、总数/成功/失败/跳过、状态、起止时间），
       不逐条回建议——要看逐条结果点进详情。
     """
@@ -686,7 +689,7 @@ async def list_classification_tasks(
 async def get_classification_task(
     task_id: str,
     session: SessionDep,
-    actor: MixcutAssetReadDep,
+    actor: MixcutClassifyReadDep,
     include_raw: Annotated[
         bool,
         Query(
@@ -697,7 +700,8 @@ async def get_classification_task(
 ) -> ApiResponse[MixcutClassifyTaskOut]:
     """重新打开历史任务的结果。
 
-    - 权限：`mixcut:asset:read`（查看付费结果不额外收钱；发起/取消才要 classify）；
+    - 权限：`mixcut:asset:read` 或 `mixcut:asset:classify` **任一**（查看结果不
+      额外收钱；发起/取消/重试/应用仍只认 classify）；
     - 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。
     """
     return ApiResponse.ok(

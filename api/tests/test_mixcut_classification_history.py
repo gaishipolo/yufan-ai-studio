@@ -4,8 +4,9 @@
 断言的是 HTTP 外部行为——历史列表回答「哪几条任务、谁发起、几成几败」，
 详情回答「每条素材建议了什么、实际写了什么、谁在何时写的、为什么跳过」。
 
-历史列表只回汇总、不回逐条建议：一页 20 条 × 最多 10 条建议全带上就是 200 行，
-而这一屏只用来挑一条任务重新打开。
+历史列表只回汇总、不回逐条建议：后端分页默认一页 24 条（素材库历史弹窗显式要
+10 条）× 每条最多 10 条建议，全带上就是一页两三百行，而这一屏只用来挑一条任务
+重新打开。
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from library_support import insert_asset, make_user, put_blob
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from db.session import get_session_factory
 from modules.mixcut import classification_config
@@ -395,30 +396,95 @@ def test_history_paginates_without_overlap(
 
 
 # --------------------------------------------------------------------------- #
-# 权限：classify 才能看历史；范围是全部任务，不按发起人过滤
+# 权限：读（历史/详情）read 或 classify 任一；写（应用）只认 classify
 # --------------------------------------------------------------------------- #
-def test_history_requires_classify_and_shows_tasks_from_others(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    admin, owner_id = _admin(client)
+def _settled_task_for_permissions(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, admin: dict[str, str], owner_id: str
+) -> tuple[str, str]:
+    """建一条已完成、有一条可应用建议的任务，返回 (任务 id, 建议 id)。"""
     _install_provider(monkeypatch)
     _save_settings(client, admin)
     reference = _video_reference(client, admin, owner_id)
     task_id = _create_task(client, admin, [reference])
+    _settle_task(task_id, status="completed", suggestion_status="succeeded", succeeded=1)
+    _set_suggestion_usage(task_id, status="succeeded", category_id="cat_front")
+    return task_id, _suggestion_id(task_id)
 
-    # 只有素材读权限：历史入口属于发起/审核工作流，直接 403 并点名缺哪个权限。
+
+def test_read_only_can_view_history_and_detail_but_not_apply(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, owner_id = _admin(client)
+    task_id, suggestion_id = _settled_task_for_permissions(
+        client, monkeypatch, admin, owner_id
+    )
+
+    # 只有素材读权限：历史与详情都能读（审计回看不该顺带拿到花钱的开关）。
     _, reader = make_user(client, admin, ["mixcut:asset:read"])
-    denied = _history(client, reader)
-    assert denied.status_code == 403, denied.text
-    assert "mixcut:asset:classify" in denied.json()["message"]
-
-    # 另一个有 classify 的人（不是发起人）能看到这条任务：范围是全部任务。
-    _, classifier = make_user(client, admin, ["mixcut:asset:classify"])
-    allowed = _history(client, classifier, pageSize=100)
+    allowed = _history(client, reader, pageSize=100)
     assert allowed.status_code == 200, allowed.text
     ids = [item["id"] for item in allowed.json()["data"]["items"]]
     assert task_id in ids
-    assert allowed.json()["data"]["total"] >= 1
+    detail = client.get(f"{API}/mixcut/classification/tasks/{task_id}", headers=reader)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["data"]["id"] == task_id
+
+    # 读不等于能应用：写入仍只认 classify，并点名缺哪个权限。
+    denied = client.post(
+        f"{API}/mixcut/classification/tasks/{task_id}/apply",
+        json={"items": [{"suggestionId": suggestion_id, "categoryId": "cat_front"}]},
+        headers=reader,
+    )
+    assert denied.status_code == 403, denied.text
+    assert "mixcut:asset:classify" in denied.json()["message"]
+
+
+def test_classify_only_can_read_history_detail_and_apply(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, owner_id = _admin(client)
+    task_id, suggestion_id = _settled_task_for_permissions(
+        client, monkeypatch, admin, owner_id
+    )
+
+    # 只有 classify（没有素材读权限）：刚发起完的人必须能打开自己那一批的详情。
+    _, classifier = make_user(client, admin, ["mixcut:asset:classify"])
+    allowed = _history(client, classifier, pageSize=100)
+    assert allowed.status_code == 200, allowed.text
+    assert task_id in [item["id"] for item in allowed.json()["data"]["items"]]
+    detail = client.get(f"{API}/mixcut/classification/tasks/{task_id}", headers=classifier)
+    assert detail.status_code == 200, detail.text
+
+    applied = client.post(
+        f"{API}/mixcut/classification/tasks/{task_id}/apply",
+        json={"items": [{"suggestionId": suggestion_id, "categoryId": "cat_front"}]},
+        headers=classifier,
+    )
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["data"]["applied"] == 1
+
+
+def test_history_and_detail_need_read_or_classify(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, owner_id = _admin(client)
+    task_id, _ = _settled_task_for_permissions(client, monkeypatch, admin, owner_id)
+
+    # 两者都没有：历史与详情都 403，并点名两个可替代权限。
+    _, nobody = make_user(client, admin, [])
+    denied = _history(client, nobody)
+    assert denied.status_code == 403, denied.text
+    assert "mixcut:asset:read" in denied.json()["message"]
+    assert "mixcut:asset:classify" in denied.json()["message"]
+    denied_detail = client.get(
+        f"{API}/mixcut/classification/tasks/{task_id}", headers=nobody
+    )
+    assert denied_detail.status_code == 403, denied_detail.text
+    # 取消是写动作：读权限不够。
+    denied_cancel = client.post(
+        f"{API}/mixcut/classification/tasks/{task_id}/cancel", headers=nobody
+    )
+    assert denied_cancel.status_code == 403, denied_cancel.text
 
 
 # --------------------------------------------------------------------------- #
@@ -538,3 +604,58 @@ def test_detail_explains_skipped_suggestions(
     row = next(item for item in history["items"] if item["id"] == task_id)
     assert row["status"] == "cancelled"
     assert row["skippedCount"] == 1
+
+# --------------------------------------------------------------------------- #
+# 账号已删：名字留空、id 照旧（前端按 id 回退），不编造「未知用户」
+# --------------------------------------------------------------------------- #
+def _repoint_creator(task_id: str, *, ghost_id: str) -> None:
+    """把任务发起人与建议应用人指向一个查不到名字的 id（模拟账号已删）。"""
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            task = await session.get(MixcutClassificationTask, task_id)
+            assert task is not None
+            task.created_by = ghost_id
+            await session.execute(
+                update(MixcutClassificationSuggestion)
+                .where(MixcutClassificationSuggestion.task_id == task_id)
+                .values(applied_by=ghost_id)
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def test_missing_account_keeps_ids_and_leaves_names_empty(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, owner_id = _admin(client)
+    task_id, suggestion_id = _settled_task_for_permissions(
+        client, monkeypatch, admin, owner_id
+    )
+    _, editor = make_user(client, admin, ["mixcut:asset:classify"])
+    applied = client.post(
+        f"{API}/mixcut/classification/tasks/{task_id}/apply",
+        json={"items": [{"suggestionId": suggestion_id, "categoryId": "cat_front"}]},
+        headers=editor,
+    )
+    assert applied.status_code == 200, applied.text
+
+    ghost = f"u_ghost_{uuid.uuid4().hex[:8]}"
+    _repoint_creator(task_id, ghost_id=ghost)
+
+    # 详情：名字留空（不编「未知」「已删除」），id 仍可追溯；前端按 id 回退显示。
+    detail = client.get(f"{API}/mixcut/classification/tasks/{task_id}", headers=admin)
+    assert detail.status_code == 200, detail.text
+    task = detail.json()["data"]
+    assert task["createdBy"] == ghost
+    assert task["createdByName"] == ""
+    suggestion = task["suggestions"][0]
+    assert suggestion["appliedBy"] == ghost
+    assert suggestion["appliedByName"] == ""
+
+    # 历史列表同一口径：批量取名字只对能查到的人给值，查不到就空着。
+    history = _history(client, admin, pageSize=100).json()["data"]
+    row = next(item for item in history["items"] if item["id"] == task_id)
+    assert row["createdBy"] == ghost
+    assert row["createdByName"] == ""

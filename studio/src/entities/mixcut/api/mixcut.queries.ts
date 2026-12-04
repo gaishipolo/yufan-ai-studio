@@ -531,13 +531,20 @@ export function useCreateMixcutClassifyTask() {
  *
  * 不做缓存（`staleTime: 0` + 每次打开重取）：这一屏就是用来找「刚刚跑完的那条」，
  * 拿着几分钟前的列表点进去会看到旧状态。列表只回汇总，重量在详情里。
+ *
+ * `keepPreviousData` 只在翻页时为真：切页时保留上一页，避免列表闪成骨架/空态；
+ * 首次打开仍然是「没有旧数据」→ 老老实实显示骨架，不拿缓存冒充最新。
  */
-export function useMixcutClassifyHistory(params: MixcutClassifyTaskListParams = {}) {
+export function useMixcutClassifyHistory(
+  params: MixcutClassifyTaskListParams = {},
+  options: { keepPreviousData?: boolean } = {},
+) {
   return useQuery({
     queryKey: mixcutKeys.classifyHistory(params),
     queryFn: () => mixcutApi.classificationTasks(params),
     staleTime: 0,
     refetchOnMount: 'always',
+    placeholderData: options.keepPreviousData ? (previous) => previous : undefined,
   });
 }
 

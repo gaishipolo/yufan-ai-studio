@@ -636,6 +636,22 @@ def test_apply_skips_conflict_and_applies_the_rest(
     assert data["task"]["failedCount"] == 0
     assert data["task"]["skippedCount"] == 1
 
+    # 历史列表的跳过口径与详情/应用响应一致：同一页一次分组查询现算，
+    # 不会出现「详情跳过 1、列表跳过 0」这种按入口变化的两个数。
+    history = client.get(
+        f"{API}/mixcut/classification/tasks",
+        params={"pageSize": 100},
+        headers=headers,
+    )
+    assert history.status_code == 200, history.text
+    row = next(
+        item for item in history.json()["data"]["items"] if item["id"] == task_id
+    )
+    assert row["status"] == "completed"
+    assert row["succeededCount"] == 1
+    assert row["failedCount"] == 0
+    assert row["skippedCount"] == 1
+
 
 def test_version_change_without_category_stays_retryable(
     client: TestClient, monkeypatch: pytest.MonkeyPatch

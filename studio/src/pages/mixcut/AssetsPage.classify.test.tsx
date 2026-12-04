@@ -43,38 +43,42 @@ const {
   }),
 }));
 
-vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
-  useMixcutTaxonomy: () => ({
-    data: {
-      categories: [{ id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 1 }],
-      tags: [],
-      unclassified: 2,
-    },
-  }),
-  useMixcutAssetSummary: () => ({
-    data: { allReferences: 3, unassigned: 0, unfiled: 0, unclassified: 2, invalid: 0 },
-  }),
-  useMixcutProducts: productsMock,
-  useMixcutFolders: foldersMock,
-  useMixcutAssets: listMock,
-  useAddMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
-  useRemoveMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
-  useBulkMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
-  useCopyMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
-  useMoveMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
-  useCopyMixcutFolder: () => ({ mutate: vi.fn(), isPending: false }),
-  usePatchMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
-  useMixcutAssetDetail: () => ({ data: undefined, isLoading: false }),
-  useMixcutAssetVideo: () => ({ url: null, isLoading: false }),
-  useProductMutations: mutationsStub,
-  useFolderMutations: mutationsStub,
-  useCreateMixcutClassifyTask: () => ({ mutate: createTaskMock, isPending: false }),
-  useCancelMixcutClassifyTask: () => ({ mutate: cancelTaskMock, isPending: false }),
-  useApplyMixcutClassifyTask: () => ({ mutate: vi.fn(), isPending: false }),
-  useRetryMixcutClassifySuggestion: () => ({ mutate: vi.fn(), isPending: false }),
-  useMixcutClassifyTask: taskMock,
-  useMixcutClassifyHistory: historyMock,
-}));
+vi.mock('@/entities/mixcut/api/mixcut.queries', async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return {
+    ...actual,
+    useMixcutTaxonomy: () => ({
+      data: {
+        categories: [{ id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 1 }],
+        tags: [],
+        unclassified: 2,
+      },
+    }),
+    useMixcutAssetSummary: () => ({
+      data: { allReferences: 3, unassigned: 0, unfiled: 0, unclassified: 2, invalid: 0 },
+    }),
+    useMixcutProducts: productsMock,
+    useMixcutFolders: foldersMock,
+    useMixcutAssets: listMock,
+    useAddMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+    useRemoveMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
+    useBulkMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+    useCopyMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+    useMoveMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
+    useCopyMixcutFolder: () => ({ mutate: vi.fn(), isPending: false }),
+    usePatchMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
+    useMixcutAssetDetail: () => ({ data: undefined, isLoading: false }),
+    useMixcutAssetVideo: () => ({ url: null, isLoading: false }),
+    useProductMutations: mutationsStub,
+    useFolderMutations: mutationsStub,
+    useCreateMixcutClassifyTask: () => ({ mutate: createTaskMock, isPending: false }),
+    useCancelMixcutClassifyTask: () => ({ mutate: cancelTaskMock, isPending: false }),
+    useApplyMixcutClassifyTask: () => ({ mutate: vi.fn(), isPending: false }),
+    useRetryMixcutClassifySuggestion: () => ({ mutate: vi.fn(), isPending: false }),
+    useMixcutClassifyTask: taskMock,
+    useMixcutClassifyHistory: historyMock,
+  };
+});
 
 vi.mock('@/entities/llm/api/llm-config.api', () => ({
   llmConfigApi: {
@@ -307,13 +311,47 @@ describe('剪辑素材库 · AI 分类入口', () => {
     expect(classificationSettingsMock).not.toHaveBeenCalled();
   });
 
-  it('没有分类权限时不显示任务历史入口', async () => {
-    canMock.mockImplementation((permission: string) => permission !== 'mixcut:asset:classify');
+  it('只有素材读权限时：历史入口可见、能打开详情，但不能应用', async () => {
+    // 读或分类任一即可回看历史（与后端同一口径）；写入仍只认 classify。
+    canMock.mockImplementation((permission: string) => permission === 'mixcut:asset:read');
+    taskMock.mockReturnValue({
+      data: {
+        ...TASK,
+        status: 'completed',
+        // 没有在途建议才进审核视图（否则停在进度）。
+        suggestions: [
+          { id: 'sug_1', assetId: 'ref_a', position: 0, status: 'succeeded', categoryId: 'cat_front', tagIds: [] },
+          { id: 'sug_2', assetId: 'ref_b', position: 1, status: 'failed', error: '模型超时' },
+        ],
+      },
+      isError: false,
+      error: null,
+      isPending: false,
+    });
+    historyMock.mockReturnValue(
+      historyOf([summary({ id: 'task_1', status: 'completed' })]),
+    );
     listMock.mockReturnValue(queryOf([UNCLASSIFIED_A]));
     const user = userEvent.setup();
     renderPage();
 
-    // 历史入口属于发起/审核工作流：没有 classify 连按钮都不出现。
+    await user.click(screen.getByRole('button', { name: /分类任务历史/ }));
+    const history = screen.getByRole('dialog');
+    expect(within(history).getByText(/共 3 条 · 成功 1/)).toBeInTheDocument();
+    await user.click(within(history).getByRole('button', { name: /查看结果/ }));
+
+    // 详情能打开（读权限足够），但应用被禁用并说明缺哪个权限。
+    expect(await screen.findByText('没有应用权限')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '应用所选' })).toBeDisabled();
+  });
+
+  it('只有管理素材权限时：不显示历史入口，批量入口仍可见禁用', async () => {
+    // manage 能进页面、能勾选，但没有读/分类权限 → 看不到审计入口。
+    canMock.mockImplementation((permission: string) => permission === 'mixcut:asset:manage');
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A]));
+    const user = userEvent.setup();
+    renderPage();
+
     expect(
       screen.queryByRole('button', { name: /分类任务历史/ }),
     ).not.toBeInTheDocument();
@@ -324,6 +362,16 @@ describe('剪辑素材库 · AI 分类入口', () => {
     expect(
       screen.getByText('需要「发起、取消 AI 分类任务并应用分类建议」权限'),
     ).toBeInTheDocument();
+  });
+
+  it('读与分类权限都没有时不显示任务历史入口', () => {
+    canMock.mockReturnValue(false);
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A]));
+    renderPage();
+
+    expect(
+      screen.queryByRole('button', { name: /分类任务历史/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('从任务历史重新打开已取消的任务：显示跳过条数与在途说明，且不再提供取消', async () => {
