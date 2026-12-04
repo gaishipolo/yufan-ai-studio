@@ -1268,7 +1268,10 @@ export interface MixcutClassifyApplyItemIn {
   tagIds?: string[];
 }
 
-/** 一次应用的结果汇总 + 刷新后的任务（建议状态与任务计数一致）。 */
+/** 一次应用的结果汇总 + 刷新后的任务（建议状态与任务计数一致）。
+
+`skipped` 是**这次请求**没写成的条数（含「类别写错、改对重试」这类校验失败），
+与 `task.skippedCount`（建议真正定案为已跳过的条数）不是同一口径。 */
 export interface MixcutClassifyApplyOut {
   applied?: number;
   skipped?: number;
@@ -1352,8 +1355,9 @@ export interface MixcutClassifyTaskIn {
 
 /** 任务状态、汇总与逐条建议。
 
-汇总三个计数由执行方维护（总数在建任务时确定）；逐条状态才是界面上的进度
-来源——`succeeded + failed` 与已完成条数不一定相等（取消留下的「已跳过」）。 */
+汇总计数由执行方维护（总数在建任务时确定；跳过条数按建议现算）；逐条状态才是
+界面上的进度来源——`succeeded + failed + skipped` 与任务总数不一定相等（还在
+排队/运行的条目既不算成功也不算跳过）。 */
 export interface MixcutClassifyTaskOut {
   id: string;
   status: string;
@@ -1364,6 +1368,7 @@ export interface MixcutClassifyTaskOut {
   totalCount?: number;
   succeededCount?: number;
   failedCount?: number;
+  skippedCount?: number;
   error?: string;
   createdAt: string;
   startedAt?: string | null;

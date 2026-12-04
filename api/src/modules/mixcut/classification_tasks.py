@@ -430,6 +430,13 @@ def _task_out(
         total_count=row.total_count,
         succeeded_count=row.succeeded_count,
         failed_count=row.failed_count,
+        # 跳过条数按传入的建议现算，不另存一列：它只用于展示「这几条已经定案、
+        # 不会再有结论」，与逐条建议天然一致；存成列反而会多一个需要同步的计数。
+        skipped_count=sum(
+            1
+            for item in suggestions
+            if item.status == str(ClassifySuggestionStatus.SKIPPED)
+        ),
         error=row.error,
         created_at=row.created_at,
         started_at=row.started_at,
@@ -994,6 +1001,8 @@ async def _load_apply_context(
     task = await session.get(MixcutClassificationTask, task_id)
     if task is None:
         raise MixcutClassifyTaskNotFound()
+    # 先按当前状态便宜地拦一次（不建锁、不读建议）；锁内还会按最新状态再拦一次。
+    _require_settled_task(task)
 
     wanted_ids = [item.suggestion_id for item in wanted]
     initial = list(
@@ -1037,6 +1046,9 @@ async def _load_apply_context(
     )
     if locked_task is None:  # 并发删除：历史任务本不该消失，按不存在处理
         raise MixcutClassifyTaskNotFound()
+    # 锁内重读的最新状态：拿到锁之前任务可能刚好被重新排队/重试回 `running`，
+    # 那时写入会和工作线程抢同一批素材。
+    _require_settled_task(locked_task)
 
     locked_suggestions = list(
         await session.scalars(
@@ -1079,6 +1091,35 @@ async def _load_apply_taxonomy(
     return known_categories, tag_category
 
 
+@dataclass(frozen=True, slots=True)
+class _ApplyBlock:
+    """一条建议这次为什么没写进素材，以及这条建议是否就此定案。
+
+    `settles=True`：这是**终局判断**——素材已经被人工分类/删除，或操作人明确
+    不采纳。建议落成 `skipped`，不再允许重试；
+    `settles=False`：只是这次提交的内容不合法（类别/标签不存在、素材版本已变
+    但仍未分类）。建议保持 `succeeded`，改对之后再提交一次即可；把这类失败也
+    记成 `skipped` 会让「一次手滑选错类别」变成不可挽回的定案。
+    """
+
+    reason: str
+    settles: bool
+
+
+def _require_settled_task(task: MixcutClassificationTask) -> None:
+    """只有任务走到终态才允许应用建议。
+
+    排队/运行时工作线程正在逐条落结论，审核弹窗也不该在这个阶段出现；此时允许
+    应用会让「应用」和「在途结果」抢同一批素材，计数与审计都难说清。
+    """
+    active = {str(status) for status in CLASSIFY_TASK_ACTIVE_STATUSES}
+    if task.status in active:
+        raise MixcutClassifyTaskState(
+            f"任务还是「{_STATUS_LABELS.get(task.status, task.status)}」，"
+            "请等分类结束后再审核并应用"
+        )
+
+
 def _blocking_reason(
     *,
     suggestion: MixcutClassificationSuggestion,
@@ -1086,40 +1127,52 @@ def _blocking_reason(
     item: _ApplyItem,
     known_categories: set[str],
     tag_category: dict[str, str],
-) -> str:
-    """这条建议为什么不能应用；空串 = 可以写。
+) -> _ApplyBlock | None:
+    """这条建议为什么不能应用；None = 可以写。
 
-    顺序就是优先级：建议状态 → 是否明确跳过 → 素材是否还在/仍唯一可写 →
-    类别是否存在 → 标签是否属于该类别。所有拒绝都只影响这一条，不抛异常。
+    顺序就是优先级：建议状态 → 素材是否还在/是否已被人工分类 → 是否明确跳过
+    （类别留空）→ 素材版本 → 类别是否存在 → 标签是否属于该类别。素材侧的冲突
+    排在「没有选择类别」之前：素材都被删了/早就有类别了，「你没选类别」就不再
+    是事实，说了反而误导。所有拒绝都只影响这一条，不抛异常。
     """
     if suggestion.status != str(ClassifySuggestionStatus.SUCCEEDED):
-        return _NOT_APPLICABLE_REASONS.get(
-            suggestion.status,
-            f"建议当前是「"
-            f"{_SUGGESTION_LABELS.get(suggestion.status, suggestion.status)}」，"
-            "不能应用",
+        return _ApplyBlock(
+            reason=_NOT_APPLICABLE_REASONS.get(
+                suggestion.status,
+                f"建议当前是「"
+                f"{_SUGGESTION_LABELS.get(suggestion.status, suggestion.status)}」，"
+                "不能应用",
+            ),
+            # 已经应用/已跳过/失败/在跑：状态本身就是事实，这次既不写也不改。
+            settles=False,
+        )
+    if asset is None:
+        return _ApplyBlock(reason="素材已被删除，未应用", settles=True)
+    if asset.category_id:
+        return _ApplyBlock(
+            reason="素材已经有类别，可能已被人工处理，未覆盖人工结果",
+            settles=True,
         )
     if not item.category_id:
-        return "没有选择类别，素材保持未分类"
-    if asset is None:
-        return "素材已被删除，未应用"
-    if asset.category_id:
-        return "素材已经有类别，可能已被人工处理，未覆盖人工结果"
+        return _ApplyBlock(reason="没有选择类别，素材保持未分类", settles=True)
     if asset.classification_version != suggestion.asset_version:
-        return "素材分类状态已变化（可能已被人工处理），未应用"
+        return _ApplyBlock(
+            reason="素材分类状态已变化（可能已被人工处理），未应用；请按素材当前状态重新发起分类",
+            settles=False,
+        )
     if item.category_id not in known_categories:
-        return "类别不存在，可能已被删除，未应用"
+        return _ApplyBlock(reason="类别不存在，可能已被删除，未应用", settles=False)
     unknown = [tag_id for tag_id in item.tag_ids if tag_id not in tag_category]
     if unknown:
-        return "有标签不存在，可能已被删除，未应用"
+        return _ApplyBlock(reason="有标签不存在，可能已被删除，未应用", settles=False)
     mismatched = [
         tag_id
         for tag_id in item.tag_ids
         if tag_category[tag_id] != item.category_id
     ]
     if mismatched:
-        return "标签不属于所选类别，未应用"
-    return ""
+        return _ApplyBlock(reason="标签不属于所选类别，未应用", settles=False)
+    return None
 
 
 async def apply_suggestions(
@@ -1129,6 +1182,11 @@ async def apply_suggestions(
     payload: MixcutClassifyApplyIn,
 ) -> MixcutClassifyApplyOut:
     """应用一批人工编辑后的建议：能写的原子写入，不能写的逐条跳过并说明原因。
+
+    ## 何时允许
+
+    只有任务走到终态（完成/取消/失败）才允许应用；排队/运行中直接 422，不写
+    任何东西——工作线程正在落结论，此时写入会让两条路径抢同一批素材。
 
     ## 原子性
 
@@ -1141,10 +1199,17 @@ async def apply_suggestions(
     应用前锁素材行并重读：只有**仍未分类**且 `classification_version` 与发起快照
     一致时才写。人工改过类别/标签（即使又清空）版本都会前进，因此不会被 AI 覆盖。
 
+    ## 跳过 ≠ 定案
+
+    素材已被人工分类/删除、操作人明确不采纳（类别留空）才是终局：建议置
+    `skipped`。类别或标签不存在、素材版本已变但仍未分类属于**这次提交不合法**，
+    建议保持 `succeeded`，只在结果与审计里报原因，改对后可再次应用。
+
     ## 计数
 
-    `applied` 计入任务成功数（与 worker 的 `succeeded` 一样）；被跳过的那条从
-    `succeeded` 挪到 `skipped`，随后按建议真实状态重算任务汇总，二者不会对不上。
+    `applied` 计入任务成功数（与 worker 的 `succeeded` 一样）；结果里的 `skipped`
+    是**这次请求**没写成的条数（含校验失败），任务汇总里的 `skipped_count` 是
+    建议里真正定案为 `skipped` 的条数，两者口径不同、都要保留。
     """
     wanted = _normalize_apply_items(payload)
     task, suggestion_by_id, asset_by_id = await _load_apply_context(
@@ -1171,30 +1236,41 @@ async def apply_suggestions(
     for item in wanted:
         suggestion = suggestion_by_id[item.suggestion_id]
         asset = asset_by_id.get(suggestion.asset_id)
-        reason = _blocking_reason(
+        block = _blocking_reason(
             suggestion=suggestion,
             asset=asset,
             item=item,
             known_categories=known_categories,
             tag_category=tag_category,
         )
-        if reason:
-            # 只有「本来可应用」的建议才落到 skipped；已经应用/失败的行保持原状态
-            # （历史是事实，不能因为一次重复提交被改写）。
-            if suggestion.status == str(ClassifySuggestionStatus.SUCCEEDED):
+        if block is not None:
+            # 只有「终局判断」才把建议落成 skipped（素材已被人工处理/删除、明确
+            # 不采纳）；类别/标签写错、素材版本已变这类校验失败不改建议状态，
+            # 建议仍是 succeeded，用户改对之后再应用一次就行。
+            if block.settles and suggestion.status == str(
+                ClassifySuggestionStatus.SUCCEEDED
+            ):
                 suggestion.status = str(ClassifySuggestionStatus.SKIPPED)
-                suggestion.error = reason
+                suggestion.error = block.reason
             skipped += 1
             results.append(
                 MixcutClassifyApplyResultOut(
                     suggestion_id=suggestion.id,
                     asset_id=suggestion.asset_id,
                     status=str(ClassifyApplyOutcome.SKIPPED),
-                    reason=reason,
+                    reason=block.reason,
                 )
             )
             audit_rows.append(
-                (suggestion, str(ClassifyApplyOutcome.SKIPPED), None, [], reason, None, None)
+                (
+                    suggestion,
+                    str(ClassifyApplyOutcome.SKIPPED),
+                    None,
+                    [],
+                    block.reason,
+                    None,
+                    None,
+                )
             )
             continue
 

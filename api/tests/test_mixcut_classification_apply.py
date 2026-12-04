@@ -471,7 +471,7 @@ def test_apply_category_only_leaves_tags_empty(
 # --------------------------------------------------------------------------- #
 # 跳过：标签跨类别、素材冲突、版本变化、明确不采纳
 # --------------------------------------------------------------------------- #
-def test_tag_from_another_category_is_skipped(
+def test_tag_from_another_category_stays_retryable(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
     captured_audit: list[audit.AuditEntry],
@@ -481,6 +481,7 @@ def test_tag_from_another_category_is_skipped(
     _save_settings(client, headers)
     reference_id = _video_reference(client, headers, owner_id)
     tag_front = _create_tag(client, headers, "cat_front", "前段标签")
+    tag_back = _create_tag(client, headers, "cat_back", "后段标签")
 
     task_id = _create_task(client, headers, [reference_id])
     _complete_task(task_id, {reference_id: ("cat_front", [tag_front])})
@@ -514,12 +515,14 @@ def test_tag_from_another_category_is_skipped(
         "classification_version": 0,
     }
     assert _asset_tags(reference_id) == []
-    # 建议置为跳过并留下原因；任务成功数归零。
+    # 标签写错是**这次提交**的问题，不是对这条建议的定案：建议仍是成功了，
+    # 任务里既没有失败也没有跳过，改对标签后再应用一次即可。
     suggestion = _suggestion_row(task_id, reference_id)
-    assert suggestion["status"] == "skipped"
-    assert "不属于所选类别" in suggestion["error"]
-    assert data["task"]["succeededCount"] == 0
+    assert suggestion["status"] == "succeeded"
+    assert suggestion["error"] == ""
+    assert data["task"]["succeededCount"] == 1
     assert data["task"]["failedCount"] == 0
+    assert data["task"]["skippedCount"] == 0
     applies = [
         entry
         for entry in captured_audit
@@ -527,6 +530,32 @@ def test_tag_from_another_category_is_skipped(
     ]
     assert applies[0].detail["status"] == "skipped"
     assert "不属于所选类别" in applies[0].detail["reason"]
+
+    # 换成新类别词表里的标签再应用：这次写得进去。
+    corrected = _apply(
+        client,
+        headers,
+        task_id,
+        [
+            {
+                "suggestionId": suggestion_id,
+                "categoryId": "cat_back",
+                "tagIds": [tag_back],
+            }
+        ],
+    )
+    assert corrected.status_code == 200, corrected.text
+    corrected_data = corrected.json()["data"]
+    assert corrected_data["applied"] == 1
+    assert corrected_data["skipped"] == 0
+    assert corrected_data["task"]["succeededCount"] == 1
+    assert corrected_data["task"]["skippedCount"] == 0
+    assert _asset_row(reference_id) == {
+        "category_id": "cat_back",
+        "classification_version": 1,
+    }
+    assert _asset_tags(reference_id) == [tag_back]
+    assert _suggestion_row(task_id, reference_id)["status"] == "applied"
 
 
 def _suggestion_row(task_id: str, reference_id: str) -> dict[str, Any]:
@@ -600,14 +629,15 @@ def test_apply_skips_conflict_and_applies_the_rest(
     }
     assert _asset_tags(second) == []
 
-    # 建议状态与任务计数一致：应用 1 + 跳过 1，没有失败。
+    # 建议状态与任务计数一致：应用 1 + 跳过 1，没有失败；跳过的那条已定案。
     assert _suggestion_row(task_id, first)["status"] == "applied"
     assert _suggestion_row(task_id, second)["status"] == "skipped"
     assert data["task"]["succeededCount"] == 1
     assert data["task"]["failedCount"] == 0
+    assert data["task"]["skippedCount"] == 1
 
 
-def test_version_change_without_category_is_skipped(
+def test_version_change_without_category_stays_retryable(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     headers, owner_id = _admin(client)
@@ -638,7 +668,12 @@ def test_version_change_without_category_is_skipped(
         "category_id": None,
         "classification_version": 2,
     }
-    assert _suggestion_row(task_id, reference_id)["status"] == "skipped"
+    # 版本变化是环境变化而不是这条建议的结论：建议保持成功，不被定案成跳过。
+    suggestion = _suggestion_row(task_id, reference_id)
+    assert suggestion["status"] == "succeeded"
+    assert suggestion["error"] == ""
+    assert data["task"]["succeededCount"] == 1
+    assert data["task"]["skippedCount"] == 0
 
 
 def test_empty_category_explicitly_skips_and_keeps_unclassified(
@@ -672,9 +707,83 @@ def test_empty_category_explicitly_skips_and_keeps_unclassified(
     }
     assert _suggestion_row(task_id, reference_id)["status"] == "skipped"
     assert data["task"]["succeededCount"] == 0
+    assert data["task"]["skippedCount"] == 1
 
 
-def test_unknown_tag_and_category_are_skipped(
+def test_classified_asset_reports_conflict_before_missing_category(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """素材早就有类别时，原因必须说「素材已经有类别」，而不是「没有选择类别」。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+
+    task_id = _create_task(client, headers, [reference_id])
+    _complete_task(task_id, {reference_id: ("cat_front", [])})
+    suggestion_id = _suggestion_id(task_id, reference_id)
+    # 人工先给它定了类别（版本随之前进），然后审核弹窗里这条没勾类别。
+    patched = client.patch(
+        f"{API}/mixcut/assets/{reference_id}",
+        json={"categoryId": "cat_back"},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+
+    response = _apply(
+        client,
+        headers,
+        task_id,
+        [{"suggestionId": suggestion_id, "categoryId": None, "tagIds": []}],
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["skipped"] == 1
+    reason = data["results"][0]["reason"]
+    assert "已经有类别" in reason
+    assert "没有选择类别" not in reason
+    # 人工结果不被覆盖，建议定案为跳过（素材已被人工处理）。
+    assert _asset_row(reference_id)["category_id"] == "cat_back"
+    assert _suggestion_row(task_id, reference_id)["status"] == "skipped"
+    assert data["task"]["skippedCount"] == 1
+
+
+def test_deleted_asset_is_skipped_and_settled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """素材引用已被删除：就算操作人没勾类别，原因也得说「已删除」并定案。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+
+    task_id = _create_task(client, headers, [reference_id])
+    _complete_task(task_id, {reference_id: ("cat_front", [])})
+    suggestion_id = _suggestion_id(task_id, reference_id)
+    removed = client.delete(f"{API}/mixcut/assets/{reference_id}", headers=headers)
+    assert removed.status_code == 200, removed.text
+
+    response = _apply(
+        client,
+        headers,
+        task_id,
+        [{"suggestionId": suggestion_id, "categoryId": None, "tagIds": []}],
+    )
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["applied"] == 0
+    assert data["skipped"] == 1
+    reason = data["results"][0]["reason"]
+    assert "已被删除" in reason
+    assert "没有选择类别" not in reason
+    # 历史保留、建议定案：素材没了，这条建议不可能再应用。
+    assert _suggestion_row(task_id, reference_id)["status"] == "skipped"
+    assert data["task"]["skippedCount"] == 1
+
+
+def test_unknown_tag_and_category_stay_retryable(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     headers, owner_id = _admin(client)
@@ -693,11 +802,11 @@ def test_unknown_tag_and_category_are_skipped(
         [{"suggestionId": suggestion_id, "categoryId": "no-such-category"}],
     )
     assert missing_category.status_code == 200, missing_category.text
-    # 第一次已把建议置为 skipped，第二次的结果会是「已经跳过」；先恢复成功再测标签。
     assert "类别不存在" in missing_category.json()["data"]["results"][0]["reason"]
-    assert _suggestion_row(task_id, reference_id)["status"] == "skipped"
+    # 类别写错不定案：建议仍是成功，换一个存在的类别就能应用。
+    assert _suggestion_row(task_id, reference_id)["status"] == "succeeded"
+    assert missing_category.json()["data"]["task"]["skippedCount"] == 0
 
-    _reset_suggestion(task_id, reference_id)
     missing_tag = _apply(
         client,
         headers,
@@ -717,22 +826,21 @@ def test_unknown_tag_and_category_are_skipped(
         "classification_version": 0,
     }
 
-
-def _reset_suggestion(task_id: str, reference_id: str) -> None:
-    async def run() -> None:
-        async with get_session_factory()() as session:
-            row = await session.scalar(
-                select(MixcutClassificationSuggestion).where(
-                    MixcutClassificationSuggestion.task_id == task_id,
-                    MixcutClassificationSuggestion.asset_id == reference_id,
-                )
-            )
-            assert row is not None
-            row.status = "succeeded"
-            row.error = ""
-            await session.commit()
-
-    asyncio.run(run())
+    corrected = _apply(
+        client,
+        headers,
+        task_id,
+        [{"suggestionId": suggestion_id, "categoryId": "cat_front", "tagIds": []}],
+    )
+    assert corrected.status_code == 200, corrected.text
+    corrected_data = corrected.json()["data"]
+    assert corrected_data["applied"] == 1
+    assert corrected_data["task"]["succeededCount"] == 1
+    assert corrected_data["task"]["skippedCount"] == 0
+    assert _asset_row(reference_id) == {
+        "category_id": "cat_front",
+        "classification_version": 1,
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -817,11 +925,12 @@ def test_failed_and_pending_suggestions_are_skipped(
     reasons = [item["reason"] for item in data["results"]]
     assert any("分类失败" in reason for reason in reasons)
     assert any("还没有分类结果" in reason for reason in reasons)
-    # 失败与待处理都保持原状态，不被应用改写成「已跳过」。
+    # 失败与待处理都保持原状态，不被应用改写成「已跳过」；任务汇总里也没有跳过。
     assert _suggestion_row(task_id, failed_ref)["status"] == "failed"
     assert _suggestion_row(task_id, pending_ref)["status"] == "pending"
     assert _asset_row(failed_ref)["category_id"] is None
     assert _asset_row(pending_ref)["category_id"] is None
+    assert data["task"]["skippedCount"] == 0
 
 
 def _force_status(task_id: str, reference_id: str, status: str) -> None:
@@ -843,6 +952,55 @@ def _force_status(task_id: str, reference_id: str, status: str) -> None:
 # --------------------------------------------------------------------------- #
 # 请求校验 / 权限 / 不存在
 # --------------------------------------------------------------------------- #
+def test_apply_is_rejected_while_task_is_still_active(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    captured_audit: list[audit.AuditEntry],
+) -> None:
+    """排队/运行中的任务整批 422，一条都不写：此时工作线程还在落结论。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+
+    task_id = _create_task(client, headers, [reference_id])
+    suggestion_id = _suggestion_id(task_id, reference_id)
+    assert _suggestion_row(task_id, reference_id)["status"] == "pending"
+
+    response = _apply(
+        client,
+        headers,
+        task_id,
+        [{"suggestionId": suggestion_id, "categoryId": "cat_front", "tagIds": []}],
+    )
+    assert response.status_code == 422, response.text
+    assert "分类结束后" in response.json()["message"]
+    # 没有写入：素材仍未分类，建议还是待处理，也没有应用审计。
+    assert _asset_row(reference_id) == {
+        "category_id": None,
+        "classification_version": 0,
+    }
+    assert _suggestion_row(task_id, reference_id)["status"] == "pending"
+    assert [
+        entry
+        for entry in captured_audit
+        if entry.action
+        in {"mixcut.classification.suggestion.apply", "mixcut.classification.task.apply"}
+    ] == []
+
+    # 任务落定之后同一条请求就能应用：拦的是任务状态，不是建议本身。
+    _complete_task(task_id, {reference_id: ("cat_front", [])})
+    applied = _apply(
+        client,
+        headers,
+        task_id,
+        [{"suggestionId": suggestion_id, "categoryId": "cat_front", "tagIds": []}],
+    )
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["data"]["applied"] == 1
+    assert _asset_row(reference_id)["category_id"] == "cat_front"
+
+
 def test_foreign_or_unknown_suggestion_is_rejected(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

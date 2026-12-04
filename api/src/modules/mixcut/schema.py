@@ -319,8 +319,9 @@ class MixcutClassifySuggestionOut(CamelModel):
 class MixcutClassifyTaskOut(CamelModel):
     """任务状态、汇总与逐条建议。
 
-    汇总三个计数由执行方维护（总数在建任务时确定）；逐条状态才是界面上的进度
-    来源——`succeeded + failed` 与已完成条数不一定相等（取消留下的「已跳过」）。
+    汇总计数由执行方维护（总数在建任务时确定；跳过条数按建议现算）；逐条状态才是
+    界面上的进度来源——`succeeded + failed + skipped` 与任务总数不一定相等（还在
+    排队/运行的条目既不算成功也不算跳过）。
     """
 
     id: str
@@ -333,8 +334,12 @@ class MixcutClassifyTaskOut(CamelModel):
     prompt_version: str
     settings: MixcutClassifyTaskSettingsOut
     total_count: int = 0
+    #: 成功条数；**已应用的也算成功**（应用只是建议的下一步，不是失败）
     succeeded_count: int = 0
     failed_count: int = 0
+    #: 已跳过条数：取消时还没开始的、应用时素材已被人工处理/删除/明确不采纳的；
+    #: 按建议真实状态现算，与 `suggestions[].status == "skipped"` 的条数一致
+    skipped_count: int = 0
     #: 任务级失败原因（整批无法继续时）；单条失败看 `suggestions[].error`
     error: str = ""
     created_at: UtcDateTime
@@ -390,12 +395,18 @@ class MixcutClassifyApplyResultOut(CamelModel):
     category_id: str | None = None
     #: 实际写入素材的标签；跳过时为空
     tag_ids: list[str] = Field(default_factory=list)
-    #: 跳过原因（已应用 / 已分类 / 版本变化 / 标签非法等）；应用成功为空串
+    #: 跳过原因（已应用 / 已分类 / 版本变化 / 标签非法等）；应用成功为空串。
+    #: `skipped` 不等于建议被定案：已分类/已删除/明确不采纳才把建议置 `skipped`，
+    #: 类别或标签写错的条目建议保持可应用，改对后可重试
     reason: str = ""
 
 
 class MixcutClassifyApplyOut(CamelModel):
-    """一次应用的结果汇总 + 刷新后的任务（建议状态与任务计数一致）。"""
+    """一次应用的结果汇总 + 刷新后的任务（建议状态与任务计数一致）。
+
+    `skipped` 是**这次请求**没写成的条数（含「类别写错、改对重试」这类校验失败），
+    与 `task.skippedCount`（建议真正定案为已跳过的条数）不是同一口径。
+    """
 
     applied: int = 0
     skipped: int = 0

@@ -748,13 +748,17 @@ async def apply_classification_suggestions(
     """把审核弹窗里勾选/编辑后的建议写进素材。
 
     - 权限：`mixcut:asset:classify`（与发起/取消/重试同一口径）；
+    - 只有任务进入终态（完成/取消/失败）才能应用；排队/运行中返回 422，不写任何东西；
     - 入参：建议 id + 人工确认后的类别/标签；可只提交勾选中的部分；
     - `categoryId` 为空 = 明确跳过这条，素材保持未分类；只写类别、标签留空也允许；
     - 服务端重新校验：建议属于该任务且已完成、类别存在、标签属于类别、素材仍为
       未分类且版本与发起快照一致；
+    - 素材已被人工分类/删除、明确不采纳 → 建议置「已跳过」；类别/标签写错等待修正
+      的校验失败只报原因，建议保持可应用；
     - 冲突/已处理逐条跳过并返回原因，不让整批失败，也不覆盖人工结果；
     - 应用成功的条目在同一事务里写素材类别+标签并递增 `classification_version`；
-      任务汇总按建议真实状态重算，返回刷新后的任务。
+      任务汇总按建议真实状态重算（`applied` 计入成功，另给 `skippedCount`），
+      返回刷新后的任务。
     """
     return ApiResponse.ok(
         await classification_tasks.apply_suggestions(session, actor, task_id, payload)
