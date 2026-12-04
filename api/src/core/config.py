@@ -581,6 +581,18 @@ class Settings(BaseSettings):
             problems.append("JWT_SECRET 仍是样例值，请用 `openssl rand -hex 32` 生成")
         elif len(self.jwt_secret.encode()) < _MIN_SECRET_BYTES:
             problems.append(f"JWT_SECRET 长度不足 {_MIN_SECRET_BYTES} 字节")
+        # 主密钥派生的密钥用 HKDF，没有盐也没有拉伸：口令弱 = 拿到库备份就能
+        # 离线暴力破解全部供应商密钥。所以弱口令要在启动期就挡住。
+        #
+        # 「缺主密钥」（空值）**不在这里拦**：没用到运行时配置的部署根本不需要它，
+        # 硬拦会让无关部署起不来；那种情况由 `doctor` 报「未配置 CONFIG_SECRET_KEY」。
+        if self.config_secret_key:
+            if self.config_secret_key.startswith(_WEAK_SECRET_PREFIXES):
+                problems.append(
+                    "CONFIG_SECRET_KEY 仍是样例值，请用 `app config gen-key` 生成"
+                )
+            elif len(self.config_secret_key.encode()) < _MIN_SECRET_BYTES:
+                problems.append(f"CONFIG_SECRET_KEY 长度不足 {_MIN_SECRET_BYTES} 字节")
         if "*" in self.cors_origins:
             problems.append("CORS_ORIGINS 不允许通配 *，请写具体来源")
         if self.debug:

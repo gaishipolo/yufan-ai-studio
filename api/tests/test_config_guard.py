@@ -47,6 +47,32 @@ def test_prod_rejects_short_secret() -> None:
         _prod(jwt_secret="short")
 
 
+def test_prod_rejects_weak_config_secret_key() -> None:
+    """主密钥弱 = 拿到库备份就能离线暴力破解全部供应商密钥。
+
+    派生用的 HKDF 没有盐也没有拉伸，口令强度就是全部安全性。
+    `JWT_SECRET` 早就有同样的守卫，主密钥却没有 —— 而它护着的正是供应商 API key。
+    """
+    with pytest.raises(ValueError, match="CONFIG_SECRET_KEY"):
+        _prod(config_secret_key="short")
+
+
+def test_prod_rejects_sample_config_secret_key() -> None:
+    """样例值也要挡：`.env.example` 里的占位值最容易被原样抄走。"""
+    with pytest.raises(ValueError, match="CONFIG_SECRET_KEY"):
+        _prod(config_secret_key="change-me-in-production")
+
+
+def test_prod_accepts_a_strong_config_secret_key() -> None:
+    """够长的主密钥不该被误伤（`app config gen-key` 生成的就是 32 字节 base64）。"""
+    assert _prod(config_secret_key="9f" * 32).config_secret_key == "9f" * 32
+
+
+def test_dev_allows_a_short_config_secret_key() -> None:
+    """非生产不拦：开发环境用短主密钥是常见做法，不该挡在启动期。"""
+    assert Settings(config_secret_key="short").config_secret_key == "short"
+
+
 def test_prod_rejects_wildcard_cors() -> None:
     with pytest.raises(ValueError, match="CORS_ORIGINS"):
         _prod(cors_origins=["*"])
