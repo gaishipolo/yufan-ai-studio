@@ -294,6 +294,24 @@ def _force_suggestion_status(asset_id: str, status: str) -> None:
     asyncio.run(run())
 
 
+def _force_task_counts(
+    task_id: str, *, succeeded: int | None = None, failed: int | None = None
+) -> None:
+    """直接改任务汇总：模拟 worker 已经按建议状态重算过一次。"""
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(MixcutClassificationTask, task_id)
+            assert row is not None
+            if succeeded is not None:
+                row.succeeded_count = succeeded
+            if failed is not None:
+                row.failed_count = failed
+            await session.commit()
+
+    asyncio.run(run())
+
+
 def _seed_pending_suggestion(reference_id: str, library_asset_id: str) -> str:
     """直接插一条「待处理」建议：模拟另一个任务已经占用这条素材；返回任务 id。"""
 
@@ -503,6 +521,8 @@ def test_new_task_supersedes_an_unapplied_succeeded_suggestion(
 
     first_task = _create(client, headers, [reference_id]).json()["data"]["id"]
     _force_suggestion_status(reference_id, "succeeded")
+    # 上一轮 worker 已按建议状态重算过：旧任务此刻显示「成功 1」。
+    _force_task_counts(first_task, succeeded=1)
 
     created = _create(client, headers, [reference_id])
     assert created.status_code == 201, created.text
@@ -517,6 +537,9 @@ def test_new_task_supersedes_an_unapplied_succeeded_suggestion(
     )
     assert old_task.status_code == 200, old_task.text
     assert old_task.json()["data"]["suggestions"][0]["status"] == "skipped"
+    # 接管同时重算旧任务汇总：不能留着「成功 1」而建议其实已跳过。
+    assert old_task.json()["data"]["succeededCount"] == 0
+    assert old_task.json()["data"]["failedCount"] == 0
 
     new_rows = _suggestion_rows(second_task)
     assert [row["status"] for row in new_rows] == ["pending"]

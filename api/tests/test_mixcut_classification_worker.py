@@ -18,6 +18,7 @@ import json
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -31,6 +32,7 @@ from core import audit
 from core.context import CurrentUser
 from core.exceptions import UpstreamError
 from db.app_meta import AppMeta
+from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_queue
 from infra.llm import LlmResponse, LlmUsage
@@ -348,6 +350,65 @@ def _set_task_status(task_id: str, status: str) -> None:
             await session.commit()
 
     asyncio.run(run())
+
+
+def _set_suggestion(
+    task_id: str, position: int, status: str, *, age_sec: int = 0
+) -> str:
+    """把任务里第 `position` 条建议改成指定状态；`age_sec` 把 updated_at 拨旧。"""
+    suggestion_id = ""
+
+    async def run() -> None:
+        nonlocal suggestion_id
+        async with get_session_factory()() as session:
+            row = await session.scalar(
+                select(MixcutClassificationSuggestion)
+                .where(
+                    MixcutClassificationSuggestion.task_id == task_id,
+                    MixcutClassificationSuggestion.position == position,
+                )
+                .limit(1)
+            )
+            assert row is not None
+            row.status = status
+            if age_sec:
+                row.updated_at = utcnow() - timedelta(seconds=age_sec)
+            await session.commit()
+            suggestion_id = row.id
+
+    asyncio.run(run())
+    return suggestion_id
+
+
+def _seed_active_suggestion(
+    asset_id: str, library_asset_id: str, status: str = "pending"
+) -> str:
+    """另造一条任务占用同一素材（模拟「失败建议之外，素材已被新任务接管」）。"""
+
+    async def run() -> str:
+        async with get_session_factory()() as session:
+            task = MixcutClassificationTask(
+                created_by="someone",
+                status="queued",
+                model=VIDEO_MODEL,
+                prompt_version="test",
+                settings={"model": VIDEO_MODEL},
+                total_count=1,
+            )
+            session.add(task)
+            await session.flush()
+            session.add(
+                MixcutClassificationSuggestion(
+                    task_id=task.id,
+                    asset_id=asset_id,
+                    library_asset_id=library_asset_id,
+                    status=status,
+                )
+            )
+            await session.commit()
+            return task.id
+
+    return asyncio.run(run())
 
 
 def _set_library_duration(reference_id: str, duration: float) -> None:
@@ -1189,3 +1250,257 @@ def test_restart_recovery_fails_interrupted_items_without_resending(
     # 恢复之后重投那条 job 也不会再花钱（任务已不是活动态）。
     _run_task(task_id)
     assert model.calls == []
+
+
+# --------------------------------------------------------------------------- #
+# 回归：重试占用冲突、收尾谓词、启动恢复、快照保真、陈旧判定、逐条审计
+# --------------------------------------------------------------------------- #
+def test_retry_rejects_when_the_asset_is_already_held_by_another_task(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """失败建议不占素材：重试前必须再看一次，否则会把素材推进双任务冲突。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    suggestion_id = _set_suggestion_status(task_id, "failed")[0]
+    _set_task_status(task_id, "completed")
+    # 另一个任务已经接管这条素材（pending 是活动态）。
+    _seed_active_suggestion(reference_id, f"lib-{reference_id}", status="pending")
+
+    response = _retry(client, headers, task_id, suggestion_id)
+
+    assert response.status_code == 422, response.text
+    assert "已经在另一次分类任务里" in response.json()["message"]
+    # 失败建议保持原状：不能先被改成 pending 再撞索引。
+    assert _task(client, headers, task_id)["suggestions"][0]["status"] == "failed"
+
+
+def test_retry_collision_on_commit_is_reported_as_422(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """预检之后的并发窗口：部分唯一索引拒绝时转 422，不能冒成 500。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    suggestion_id = _set_suggestion_status(task_id, "failed")[0]
+    _set_task_status(task_id, "completed")
+    _seed_active_suggestion(reference_id, f"lib-{reference_id}", status="pending")
+
+    async def skip_precheck(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(
+        classification_tasks, "_require_no_other_active_suggestion", skip_precheck
+    )
+
+    response = _retry(client, headers, task_id, suggestion_id)
+
+    assert response.status_code == 422, response.text
+    assert "刚刚被另一次分类任务占用" in response.json()["message"]
+    # 整笔回滚：失败建议仍是 failed，任务没有停在 running。
+    task = _task(client, headers, task_id)
+    assert task["status"] == "completed"
+    assert task["suggestions"][0]["status"] == "failed"
+
+
+def test_finalize_does_not_overwrite_a_cancelled_task(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """收尾 UPDATE 必须带「仍是活动态」谓词：并发取消不能被回写成完成。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    _set_task_status(task_id, "cancelled")
+
+    async def finalize() -> None:
+        async with get_session_factory()() as session:
+            await classification_worker._finalize(
+                session, task_id, desired_status="completed"
+            )
+
+    asyncio.run(finalize())
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "cancelled"
+    # 取消方没写结束时间，收尾也不许补：证明这次 UPDATE 一行都没改。
+    assert task["finishedAt"] is None
+
+
+def test_restart_recovery_releases_a_running_suggestion_on_a_cancelled_task(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """已取消任务里停在 running 的建议也要清理，否则该素材永远无法再分类。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    _set_suggestion_status(task_id, "running")
+    _set_task_status(task_id, "cancelled")
+
+    asyncio.run(classification_worker.recover_interrupted_classifications())
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "cancelled"
+    assert task["suggestions"][0]["status"] == "failed"
+    assert "服务重启" in task["suggestions"][0]["error"]
+
+    # 素材不再被活动建议占用：可以重新发起。
+    again = _create(client, headers, [reference_id])
+    assert again["status"] == "queued"
+
+
+def test_zero_temperature_snapshot_is_sent_verbatim(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """temperature=0 是合法采样温度，不能被数值解析回落到 0.2。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers, temperature=0)
+    reference_id = _video_reference(client, headers, owner_id)
+    created = _create(client, headers, [reference_id])
+    assert created["settings"]["temperature"] == 0
+    model = _install_model(monkeypatch, FakeModel([_answer("", [])]))
+
+    _run_task(created["id"])
+
+    assert model.calls[0].request.params["temperature"] == 0
+    assert model.calls[0].request.params["temperature"] != 0.2
+
+
+def test_a_fresh_running_item_from_another_executor_is_left_alone(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """另一个执行者刚认领、还在途的 running 条目不是「陈旧」，不许被误判失败。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    _set_task_status(task_id, "running")
+    _set_suggestion(task_id, 0, "running")
+    model = _install_model(monkeypatch, FakeModel([_answer("", [])]))
+
+    _run_task(task_id)
+
+    task = _task(client, headers, task_id)
+    assert task["suggestions"][0]["status"] == "running"
+    assert task["suggestions"][0]["error"] == ""
+    assert task["suggestions"][1]["status"] == "succeeded"
+    assert len(model.calls) == 1
+
+
+def test_a_stale_running_item_is_failed_before_continuing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """真正陈旧的 running（超过单条 job 超时）仍要判失败，避免任务卡住。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    _set_task_status(task_id, "running")
+    _set_suggestion(task_id, 0, "running", age_sec=1000)
+    model = _install_model(monkeypatch, FakeModel([_answer("", [])]))
+
+    _run_task(task_id)
+
+    task = _task(client, headers, task_id)
+    assert task["suggestions"][0]["status"] == "failed"
+    assert "上一次执行中断" in task["suggestions"][0]["error"]
+    assert task["suggestions"][1]["status"] == "succeeded"
+    assert len(model.calls) == 1
+
+
+def test_retry_job_that_cannot_claim_the_suggestion_does_not_complete_the_task(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """认领不到建议时，另一个执行者可能还在跑：不能把任务提前标完成。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    _set_task_status(task_id, "running")
+    suggestion_id = _set_suggestion_status(task_id, "succeeded")[0]
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    _run_task(task_id, suggestion_id)
+
+    assert _task(client, headers, task_id)["status"] == "running"
+    assert model.calls == []
+
+
+def test_each_suggestion_outcome_is_audited_without_body_text(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    captured_audit: list[audit.AuditEntry],
+) -> None:
+    """逐条 suggestion.finish：素材、状态、错误与用量；不记提示词/素材正文。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    _install_model(
+        monkeypatch,
+        FakeModel([UpstreamError("上游返回 HTTP 502：bad gateway"), _answer("cat_front", [])]),
+    )
+
+    _run_task(task_id)
+
+    finishes = [
+        entry
+        for entry in captured_audit
+        if entry.action == "mixcut.classification.suggestion.finish"
+    ]
+    assert len(finishes) == 2
+    by_asset = {entry.detail["asset_id"]: entry for entry in finishes}
+    assert by_asset[first].detail["status"] == "failed"
+    assert "502" in by_asset[first].detail["error"]
+    assert by_asset[second].detail["status"] == "succeeded"
+    assert by_asset[second].detail["total_tokens"] == 18
+    for entry in finishes:
+        assert entry.detail["task_id"] == task_id
+        assert entry.detail["asset_id"] in (first, second)
+        assert entry.detail["library_asset_id"]
+        rendered = json.dumps(entry.detail, ensure_ascii=False)
+        assert "生产分类提示词" not in rendered
+        assert "待分类-" not in rendered
+
+
+def test_cancel_audits_every_skipped_suggestion(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    captured_audit: list[audit.AuditEntry],
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+
+    cancelled = client.post(
+        f"{API}/mixcut/classification/tasks/{task_id}/cancel", headers=headers
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+    finishes = [
+        entry
+        for entry in captured_audit
+        if entry.action == "mixcut.classification.suggestion.finish"
+    ]
+    assert len(finishes) == 2
+    assert {entry.detail["asset_id"] for entry in finishes} == {first, second}
+    assert {entry.detail["status"] for entry in finishes} == {"skipped"}
+    assert all("取消" in entry.detail["error"] for entry in finishes)

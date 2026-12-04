@@ -208,6 +208,35 @@ async def _require_no_active_suggestion(
         )
 
 
+async def _require_no_other_active_suggestion(
+    session: AsyncSession, asset_id: str, suggestion_id: str
+) -> None:
+    """单条重试前再查一次素材占用：这条失败建议之外，不能还有别的活动建议。
+
+    为什么重试也要查：`failed` 不占素材，所以「这条失败建议所属的素材」完全可能
+    已经被另一次新任务（`pending` / `running`）接管。把这一行重置为 `pending`
+    会撞上部分唯一索引（`status IN (pending,running)` 时 `asset_id` 唯一），
+    数据库报 IntegrityError，接口就变成 500。这里先给出可读的 422；
+    真正的并发窗口仍由提交时的索引兜底（见 `retry_suggestion`）。
+    """
+    busy = await session.scalar(
+        select(MixcutClassificationSuggestion.id)
+        .where(
+            MixcutClassificationSuggestion.asset_id == asset_id,
+            MixcutClassificationSuggestion.id != suggestion_id,
+            MixcutClassificationSuggestion.status.in_(
+                [str(status) for status in CLASSIFY_SUGGESTION_ACTIVE_STATUSES]
+            ),
+        )
+        .limit(1)
+    )
+    if busy:
+        raise MixcutClassifyTaskInvalid(
+            "该素材已经在另一次分类任务里，同一素材同时只能有一条待处理的建议；"
+            "请等那次任务结束或取消后再重试"
+        )
+
+
 async def _supersede_stale_suggestions(
     session: AsyncSession, asset_ids: Sequence[str]
 ) -> None:
@@ -219,8 +248,24 @@ async def _supersede_stale_suggestions(
 
     `failed` 不动：失败建议的正路是手动重试（ticket 03），把它一并跳过会让「重试」
     在发起新任务后失去对象；`applied` 更不能动（那是已经写进素材的事实）。
+
+    接管会改变**旧任务**的 `succeeded_count`（从 succeeded 挪到 skipped），旧任务
+    必须就地重算：否则它永远显示「成功 1」，而历史里那条建议早就是「已跳过」了。
     """
     if not asset_ids:
+        return
+    superseded_task_ids = list(
+        dict.fromkeys(
+            await session.scalars(
+                select(MixcutClassificationSuggestion.task_id).where(
+                    MixcutClassificationSuggestion.asset_id.in_(list(asset_ids)),
+                    MixcutClassificationSuggestion.status
+                    == str(ClassifySuggestionStatus.SUCCEEDED),
+                )
+            )
+        )
+    )
+    if not superseded_task_ids:
         return
     await session.execute(
         update(MixcutClassificationSuggestion)
@@ -234,6 +279,9 @@ async def _supersede_stale_suggestions(
             error="该素材已由更新的分类任务接管，这条旧建议未应用，已跳过",
         )
     )
+    # 同一个事务里重算旧任务汇总：接管与计数要么一起生效，要么一起回滚。
+    for old_task_id in superseded_task_ids:
+        await refresh_task_counts(session, old_task_id)
 
 
 def _snapshot(state: ClassificationSettingsState) -> tuple[str, dict[str, Any]]:
@@ -406,6 +454,45 @@ async def refresh_task_counts(session: AsyncSession, task_id: str) -> dict[str, 
     return counts
 
 
+async def audit_suggestion_finish(
+    *,
+    actor_id: str | None,
+    task_id: str,
+    suggestion_id: str,
+    asset_id: str,
+    library_asset_id: str,
+    status: str,
+    error: str = "",
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    total_tokens: int = 0,
+    elapsed_ms: int = 0,
+) -> None:
+    """逐条建议落定时的审计：素材、状态、错误/跳过原因与用量。
+
+    只记事实字段，**不记正文**：模型的 `reason` / `raw_response` 与提示词全文都
+    不进审计（它们已经在建议行/任务快照里）。`error` 同时承担「失败原因」与
+    「跳过原因」两种语义，前端与对账都按这一列读。
+    """
+    await audit(
+        "mixcut.classification.suggestion.finish",
+        actor_id=actor_id,
+        target_type="mixcut_classification_suggestion",
+        target_id=suggestion_id,
+        detail={
+            "task_id": task_id,
+            "asset_id": asset_id,
+            "library_asset_id": library_asset_id,
+            "status": status,
+            "error": (error or "")[:300],
+            "prompt_tokens": int(prompt_tokens or 0),
+            "completion_tokens": int(completion_tokens or 0),
+            "total_tokens": int(total_tokens or 0),
+            "elapsed_ms": int(elapsed_ms or 0),
+        },
+    )
+
+
 async def _enqueue_task(task_id: str, *, budget_sec: float, item_count: int) -> None:
     """整批入队：按任务 id 幂等，重复发起同一条任务只保留一条 job。"""
     await get_queue().enqueue(
@@ -434,7 +521,9 @@ async def _enqueue_retry(
     )
 
 
-async def _fail_enqueue(session: AsyncSession, task_id: str, message: str) -> None:
+async def _fail_enqueue(
+    session: AsyncSession, task_id: str, message: str, *, actor_id: str | None = None
+) -> None:
     """入队失败时的收尾：任务与未开始的建议一起判失败。
 
     为什么不能只把异常抛给调用方：任务已经落库，`queued` + `pending` 建议会挡住
@@ -443,6 +532,20 @@ async def _fail_enqueue(session: AsyncSession, task_id: str, message: str) -> No
     重新发起。
     """
     active = [str(status) for status in CLASSIFY_TASK_ACTIVE_STATUSES]
+    failed_rows = (
+        await session.execute(
+            select(
+                MixcutClassificationSuggestion.id,
+                MixcutClassificationSuggestion.task_id,
+                MixcutClassificationSuggestion.asset_id,
+                MixcutClassificationSuggestion.library_asset_id,
+            ).where(
+                MixcutClassificationSuggestion.task_id == task_id,
+                MixcutClassificationSuggestion.status
+                == str(ClassifySuggestionStatus.PENDING),
+            )
+        )
+    ).all()
     await session.execute(
         update(MixcutClassificationSuggestion)
         .where(
@@ -468,6 +571,16 @@ async def _fail_enqueue(session: AsyncSession, task_id: str, message: str) -> No
         .execution_options(synchronize_session=False)
     )
     await session.commit()
+    for row in failed_rows:
+        await audit_suggestion_finish(
+            actor_id=actor_id,
+            task_id=row.task_id,
+            suggestion_id=row.id,
+            asset_id=row.asset_id,
+            library_asset_id=row.library_asset_id,
+            status=str(ClassifySuggestionStatus.FAILED),
+            error=message,
+        )
 
 
 async def create_task(
@@ -533,7 +646,9 @@ async def create_task(
     except Exception:
         # 队列不可用：任务已经落库，不能留一个永远排队、还挡住这批素材的任务。
         logger.exception("分类任务入队失败 task=%s", task.id)
-        await _fail_enqueue(session, task.id, "分类任务排队失败，请重新发起")
+        await _fail_enqueue(
+            session, task.id, "分类任务排队失败，请重新发起", actor_id=actor.id
+        )
         raise
 
     # 审计只记「谁、用哪个模型、几版提示词、多少条」：视频正文与提示词全文都不进来，
@@ -614,6 +729,21 @@ async def cancel_task(
 
     task.status = str(ClassifyTaskStatus.CANCELLED)
     task.finished_at = utcnow()
+    skip_reason = "任务已取消，这条素材没有开始处理"
+    skipped_rows = (
+        await session.execute(
+            select(
+                MixcutClassificationSuggestion.id,
+                MixcutClassificationSuggestion.task_id,
+                MixcutClassificationSuggestion.asset_id,
+                MixcutClassificationSuggestion.library_asset_id,
+            ).where(
+                MixcutClassificationSuggestion.task_id == task.id,
+                MixcutClassificationSuggestion.status
+                == str(ClassifySuggestionStatus.PENDING),
+            )
+        )
+    ).all()
     skipped = cast(
         CursorResult[Any],
         await session.execute(
@@ -625,7 +755,7 @@ async def cancel_task(
             )
             .values(
                 status=str(ClassifySuggestionStatus.SKIPPED),
-                error="任务已取消，这条素材没有开始处理",
+                error=skip_reason,
             )
         ),
     )
@@ -642,6 +772,16 @@ async def cancel_task(
             "total_count": task.total_count,
         },
     )
+    for row in skipped_rows:
+        await audit_suggestion_finish(
+            actor_id=actor.id,
+            task_id=row.task_id,
+            suggestion_id=row.id,
+            asset_id=row.asset_id,
+            library_asset_id=row.library_asset_id,
+            status=str(ClassifySuggestionStatus.SKIPPED),
+            error=skip_reason,
+        )
     return await get_task(session, task.id)
 
 
@@ -704,6 +844,10 @@ async def retry_suggestion(
             "素材已经有类别，不需要再重试 AI 分类；如需重判请先在素材库里清空类别"
         )
 
+    # 失败建议不占素材：这条素材可能已经被新任务接管。重置为 pending 会撞上
+    # 部分唯一索引（pending/running 时 asset_id 唯一），所以先给 422、提交时再兜底。
+    await _require_no_other_active_suggestion(session, suggestion.asset_id, suggestion.id)
+
     previous_error = suggestion.error
     previous_total_tokens = suggestion.total_tokens
     # 先取值：下面会让任务实例过期（见 `session.expire`），过期属性在异步会话里
@@ -722,8 +866,17 @@ async def retry_suggestion(
     task.status = str(ClassifyTaskStatus.RUNNING)
     task.finished_at = None
     task.error = ""
-    await refresh_task_counts(session, task.id)
-    await session.commit()
+    try:
+        await refresh_task_counts(session, task.id)
+        await session.commit()
+    except IntegrityError as exc:
+        # 并发窗口：预检之后、提交之前，另一次任务给同一素材插入了活动建议。
+        # 整笔回滚（任务状态与建议状态都别留下半成品），按同一种 422 报出去。
+        await session.rollback()
+        raise MixcutClassifyTaskInvalid(
+            "该素材刚刚被另一次分类任务占用，已经在另一次分类任务里；"
+            "同一素材同时只能有一条待处理的建议，请刷新后重试"
+        ) from exc
 
     # 入队失败同上：这一条会卡在 pending、任务停在 running，谁也执行不了它。
     try:
@@ -732,7 +885,9 @@ async def retry_suggestion(
         logger.exception(
             "分类重试入队失败 task=%s suggestion=%s", task_id, suggestion.id
         )
-        await _fail_enqueue(session, task_id, "分类重试排队失败，请稍后再试")
+        await _fail_enqueue(
+            session, task_id, "分类重试排队失败，请稍后再试", actor_id=actor.id
+        )
         raise
 
     await audit(
@@ -754,6 +909,7 @@ async def retry_suggestion(
 
 
 __all__ = [
+    "audit_suggestion_finish",
     "cancel_task",
     "create_task",
     "get_task",

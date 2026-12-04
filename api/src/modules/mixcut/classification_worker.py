@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 import httpx
@@ -74,9 +75,13 @@ from modules.mixcut.classification import (
 )
 from modules.mixcut.classification_config import (
     check_extra_params,
+    classify_job_timeout_sec,
     require_video_model,
 )
-from modules.mixcut.classification_tasks import refresh_task_counts
+from modules.mixcut.classification_tasks import (
+    audit_suggestion_finish,
+    refresh_task_counts,
+)
 from modules.mixcut.errors import MixcutClassifyRejected
 from modules.mixcut.models import (
     MixcutAsset,
@@ -139,12 +144,43 @@ class _Prepared:
     video: bytes
 
 
-def _number(raw: Any, default: float) -> float:
+def _number(raw: Any, default: float, *, allow_zero: bool = False) -> float:
+    """把快照里的数值收敛成可执行值；非数值/非正数回落到默认。
+
+    `allow_zero` 给 temperature 用：0 是合法的「贪心」采样温度，不能被当成
+    「没填」悄悄替换成默认的 0.2（那会让任务实际发出的参数与快照不一致）。
+    """
     try:
         value = float(raw)
     except (TypeError, ValueError):
         return default
-    return value if value > 0 else default
+    if value > 0:
+        return value
+    return value if allow_zero and value == 0 else default
+
+
+def _row_fact(row: Any, *, status: str, error: str) -> dict[str, Any]:
+    """把一条建议行拍平成审计参数：素材、状态、错误/跳过原因与累计用量。
+
+    只取事实列，不碰 `reason` / `raw_response`（正文不进审计）。调用方要在
+    commit 之前拍平：审计写入发生在提交之后，那时对象可能已过期。
+    """
+    return {
+        "task_id": str(row.task_id),
+        "suggestion_id": str(row.id),
+        "asset_id": str(row.asset_id),
+        "library_asset_id": str(row.library_asset_id),
+        "status": status,
+        "error": error,
+        "prompt_tokens": int(getattr(row, "prompt_tokens", 0) or 0),
+        "completion_tokens": int(getattr(row, "completion_tokens", 0) or 0),
+        "total_tokens": int(getattr(row, "total_tokens", 0) or 0),
+        "elapsed_ms": int(getattr(row, "elapsed_ms", 0) or 0),
+    }
+
+
+def _suggestion_fact(row: MixcutClassificationSuggestion) -> dict[str, Any]:
+    return _row_fact(row, status=str(row.status), error=str(row.error or ""))
 
 
 def _read_snapshot(task: MixcutClassificationTask) -> _Snapshot:
@@ -171,7 +207,7 @@ def _read_snapshot(task: MixcutClassificationTask) -> _Snapshot:
     return _Snapshot(
         model=model,
         system_prompt=str(raw.get("system_prompt") or ""),
-        temperature=_number(raw.get("temperature"), 0.2),
+        temperature=_number(raw.get("temperature"), 0.2, allow_zero=True),
         max_tokens=int(_number(raw.get("max_tokens"), 1024)),
         timeout_sec=_number(raw.get("timeout_sec"), 120.0),
         budget_sec=_number(raw.get("budget_sec"), 180.0),
@@ -212,9 +248,11 @@ async def _run_task(session: AsyncSession, task_id: str) -> None:
         return
 
     model = str(task.model or "")
+    # rollback 会让身份映射里的 `task` 全部过期，收尾统一用提交前拍下的纯值。
+    actor_id = task.created_by
     await audit(
         "mixcut.classification.task.start",
-        actor_id=task.created_by,
+        actor_id=actor_id,
         target_type="mixcut_classification_task",
         target_id=task.id,
         detail={
@@ -227,7 +265,11 @@ async def _run_task(session: AsyncSession, task_id: str) -> None:
     try:
         snapshot = _read_snapshot(task)
         # 上一次进程停在「请求已发出、结论未落库」的条目：可能已计费，不自动重发。
-        await _fail_stale_running(session, task.id)
+        # 只处理真正陈旧的（超过单条 job 超时），还在另一个执行者手里的在途条目不碰。
+        stale_before = utcnow() - timedelta(
+            seconds=classify_job_timeout_sec(snapshot.budget_sec, 1)
+        )
+        await _fail_stale_running(session, task.id, stale_before=stale_before)
         taxonomy = await load_taxonomy(session)
         await session.commit()
         await _run_pending(session, task, snapshot, taxonomy)
@@ -237,7 +279,7 @@ async def _run_task(session: AsyncSession, task_id: str) -> None:
         await session.rollback()
         # rollback 会让身份映射里的 `task` 全部过期，再读 `task.id` 就是一次隐式
         # 同步 IO（异步会话里直接炸 MissingGreenlet）。收尾一律用入参里的 id。
-        await _fail_remaining(session, task_id, message)
+        await _fail_remaining(session, task_id, message, actor_id=actor_id)
         await _finalize(
             session, task_id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
         )
@@ -246,7 +288,7 @@ async def _run_task(session: AsyncSession, task_id: str) -> None:
         logger.exception("分类任务执行异常 task=%s", task_id)
         message = "分类任务执行异常中断，请稍后重试"
         await session.rollback()
-        await _fail_remaining(session, task_id, message)
+        await _fail_remaining(session, task_id, message, actor_id=actor_id)
         await _finalize(
             session, task_id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
         )
@@ -286,7 +328,9 @@ async def _run_pending(
         # 认领之后再看一眼任务：取消可能刚发生在「这是一条 pending」与「它变成
         # running」之间。这时还没发出请求，把它退回「已跳过」，一条都不多花。
         if await _task_status(session, task.id) not in _ACTIVE_TASK_STATUSES:
-            await _skip_unstarted(session, str(suggestion_id))
+            await _skip_unstarted(
+                session, str(suggestion_id), actor_id=task.created_by
+            )
             return
         await _process_one(session, task, str(suggestion_id), snapshot, taxonomy)
 
@@ -304,9 +348,11 @@ async def _run_single(session: AsyncSession, task_id: str, suggestion_id: str) -
         # 发起重试之后又被取消 / 结束：不发出请求，建议保持 pending 由取消方处置。
         return
     model = str(task.model or "")
+    # 收尾分支可能 rollback；先拍下纯值，后面不再读身份映射里的 `task`。
+    actor_id = task.created_by
     await audit(
         "mixcut.classification.task.start",
-        actor_id=task.created_by,
+        actor_id=actor_id,
         target_type="mixcut_classification_task",
         target_id=task.id,
         detail={
@@ -321,19 +367,24 @@ async def _run_single(session: AsyncSession, task_id: str, suggestion_id: str) -
         taxonomy = await load_taxonomy(session)
         await session.commit()
         if not await _claim_suggestion(session, suggestion_id):
-            await _finalize(
-                session, task_id, desired_status=str(ClassifyTaskStatus.COMPLETED)
+            # 拿不到这一条：别人先动了它（重复投递 / 另一执行者已认领）。
+            # 不要把任务提前标成 completed——在途的那次执行还没收尾，完成态会
+            # 掩盖它随后的失败。
+            logger.info(
+                "分类重试未认领到建议，交由当前持有者收尾 task=%s suggestion=%s",
+                task_id,
+                suggestion_id,
             )
             return
         if await _task_status(session, task_id) not in _ACTIVE_TASK_STATUSES:
-            await _skip_unstarted(session, suggestion_id)
+            await _skip_unstarted(session, suggestion_id, actor_id=actor_id)
             return
         await _process_one(session, task, suggestion_id, snapshot, taxonomy)
     except _TaskAborted as exc:
         message = str(exc)[:_TEXT_MAX]
         await session.rollback()
         # 同 `_run_task`：rollback 之后 `task` 已过期，收尾只能用 id 字符串。
-        await _fail_suggestion(session, suggestion_id, message)
+        await _fail_suggestion(session, suggestion_id, message, actor_id=actor_id)
         await _finalize(
             session, task_id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
         )
@@ -341,7 +392,9 @@ async def _run_single(session: AsyncSession, task_id: str, suggestion_id: str) -
     except Exception:  # noqa: BLE001
         logger.exception("分类重试执行异常 task=%s suggestion=%s", task_id, suggestion_id)
         await session.rollback()
-        await _fail_suggestion(session, suggestion_id, "分类重试异常中断，请稍后重试")
+        await _fail_suggestion(
+            session, suggestion_id, "分类重试异常中断，请稍后重试", actor_id=actor_id
+        )
     await _finalize(session, task_id, desired_status=str(ClassifyTaskStatus.COMPLETED))
 
 
@@ -365,21 +418,27 @@ async def _process_one(
     )
     if suggestion is None:
         return
+    # 这条结论的审计记在任务发起人名下（系统代其执行）。
+    actor_id = task.created_by
 
     try:
         prepared = await _prepare(session, suggestion)
     except AppError as exc:
         # 素材/权限/装配类拒绝：文案已经是给用户看的那一句。
-        await _fail_suggestion(session, suggestion_id, exc.message)
+        await _fail_suggestion(
+            session, suggestion_id, exc.message, actor_id=actor_id
+        )
         return
     except Exception:  # noqa: BLE001 - 素材侧异常同样只影响这一条
         logger.exception("分类素材准备失败 suggestion=%s", suggestion_id)
-        await _fail_suggestion(session, suggestion_id, "素材准备失败，请稍后重试")
+        await _fail_suggestion(
+            session, suggestion_id, "素材准备失败，请稍后重试", actor_id=actor_id
+        )
         return
 
     # 读盘结束：取消可能发生在这几秒里，发出前再确认一次（这条还没花钱）。
     if await _task_status(session, task.id) not in _ACTIVE_TASK_STATUSES:
-        await _skip_unstarted(session, suggestion_id)
+        await _skip_unstarted(session, suggestion_id, actor_id=actor_id)
         return
 
     messages = build_classification_messages(
@@ -399,7 +458,11 @@ async def _process_one(
     except Exception as exc:  # noqa: BLE001 - 失败原因必须落库，不能只进日志
         elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
         await _fail_suggestion(
-            session, suggestion_id, _failure_message(exc), elapsed_ms=elapsed_ms
+            session,
+            suggestion_id,
+            _failure_message(exc),
+            elapsed_ms=elapsed_ms,
+            actor_id=actor_id,
         )
         return
     elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
@@ -415,6 +478,7 @@ async def _process_one(
             str(exc),
             elapsed_ms=elapsed_ms,
             answer=answer,
+            actor_id=actor_id,
         )
         return
 
@@ -426,8 +490,12 @@ async def _process_one(
     suggestion.raw_response = answer.text
     suggestion.error = ""
     _accumulate_usage(suggestion, usage, elapsed_ms)
-    await refresh_task_counts(session, task.id)
+    finish = _suggestion_fact(suggestion)
+    task_id = task.id
+    await refresh_task_counts(session, task_id)
     await session.commit()
+    # 逐条留痕：素材、状态、用量与耗时；模型的 reason / raw_response 不进审计。
+    await audit_suggestion_finish(actor_id=actor_id, **finish)
 
 
 async def _prepare(
@@ -577,32 +645,67 @@ async def _task_status(session: AsyncSession, task_id: str) -> str | None:
     return str(status) if status is not None else None
 
 
-async def _skip_unstarted(session: AsyncSession, suggestion_id: str) -> None:
+async def _skip_unstarted(
+    session: AsyncSession, suggestion_id: str, *, actor_id: str | None = None
+) -> None:
     """取消后把「已认领但还没发出去」的一条退回「已跳过」，保持状态一致。"""
-    await session.execute(
-        update(MixcutClassificationSuggestion)
-        .where(
-            MixcutClassificationSuggestion.id == suggestion_id,
-            MixcutClassificationSuggestion.status
-            == str(ClassifySuggestionStatus.RUNNING),
+    reason = "任务已取消，这条素材没有发出"
+    row = (
+        await session.execute(
+            select(
+                MixcutClassificationSuggestion.id,
+                MixcutClassificationSuggestion.task_id,
+                MixcutClassificationSuggestion.asset_id,
+                MixcutClassificationSuggestion.library_asset_id,
+                MixcutClassificationSuggestion.prompt_tokens,
+                MixcutClassificationSuggestion.completion_tokens,
+                MixcutClassificationSuggestion.total_tokens,
+                MixcutClassificationSuggestion.elapsed_ms,
+            ).where(MixcutClassificationSuggestion.id == suggestion_id)
         )
-        .values(
-            status=str(ClassifySuggestionStatus.SKIPPED),
-            error="任务已取消，这条素材没有发出",
-        )
-        .execution_options(synchronize_session=False)
+    ).first()
+    result = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(MixcutClassificationSuggestion)
+            .where(
+                MixcutClassificationSuggestion.id == suggestion_id,
+                MixcutClassificationSuggestion.status
+                == str(ClassifySuggestionStatus.RUNNING),
+            )
+            .values(
+                status=str(ClassifySuggestionStatus.SKIPPED),
+                error=reason,
+            )
+            .execution_options(synchronize_session=False)
+        ),
     )
     await session.commit()
+    if row is None or not (result.rowcount or 0):
+        return
+    await audit_suggestion_finish(
+        actor_id=actor_id,
+        **_row_fact(row, status=str(ClassifySuggestionStatus.SKIPPED), error=reason),
+    )
 
 
-async def _fail_stale_running(session: AsyncSession, task_id: str) -> None:
-    """把上一次执行中断、停在 `running` 的条目判失败：可能已计费，不自动重发。"""
+async def _fail_stale_running(
+    session: AsyncSession, task_id: str, *, stale_before: datetime
+) -> None:
+    """把上一次执行中断、停在 `running` 的条目判失败：可能已计费，不自动重发。
+
+    只处理 `updated_at < stale_before`（超过单条 job 超时）的条目：
+    `_claim_task` 接受 `running` 是为了让停机重投能续跑，同一任务因此可能有
+    两个执行者在跑。另一个执行者手里「刚认领、还在等模型」的条目没有被超时，
+    绝不能在这里被误判为中断——那会让在途的那一次付费调用白花。
+    """
     await session.execute(
         update(MixcutClassificationSuggestion)
         .where(
             MixcutClassificationSuggestion.task_id == task_id,
             MixcutClassificationSuggestion.status
             == str(ClassifySuggestionStatus.RUNNING),
+            MixcutClassificationSuggestion.updated_at < stale_before,
         )
         .values(
             status=str(ClassifySuggestionStatus.FAILED),
@@ -620,6 +723,7 @@ async def _fail_suggestion(
     *,
     elapsed_ms: int = 0,
     answer: LlmResponse | None = None,
+    actor_id: str | None = None,
 ) -> None:
     """写一条失败结论；用量与耗时照实累加（调用可能已经计费）。"""
     suggestion = await session.get(
@@ -638,8 +742,10 @@ async def _fail_suggestion(
         _accumulate_usage(suggestion, answer.usage, elapsed_ms)
     elif elapsed_ms:
         suggestion.elapsed_ms = (suggestion.elapsed_ms or 0) + elapsed_ms
+    finish = _suggestion_fact(suggestion)
     await refresh_task_counts(session, suggestion.task_id)
     await session.commit()
+    await audit_suggestion_finish(actor_id=actor_id, **finish)
 
 
 def _accumulate_usage(
@@ -663,8 +769,33 @@ def _accumulate_usage(
     suggestion.elapsed_ms = int(suggestion.elapsed_ms or 0) + max(0, int(elapsed_ms))
 
 
-async def _fail_remaining(session: AsyncSession, task_id: str, message: str) -> None:
+async def _fail_remaining(
+    session: AsyncSession, task_id: str, message: str, *, actor_id: str | None = None
+) -> None:
     """整批无法继续：把还没结论的条目一并判失败（保留「为什么」）。"""
+    reason = (message or "")[:_TEXT_MAX]
+    rows = (
+        await session.execute(
+            select(
+                MixcutClassificationSuggestion.id,
+                MixcutClassificationSuggestion.task_id,
+                MixcutClassificationSuggestion.asset_id,
+                MixcutClassificationSuggestion.library_asset_id,
+                MixcutClassificationSuggestion.prompt_tokens,
+                MixcutClassificationSuggestion.completion_tokens,
+                MixcutClassificationSuggestion.total_tokens,
+                MixcutClassificationSuggestion.elapsed_ms,
+            ).where(
+                MixcutClassificationSuggestion.task_id == task_id,
+                MixcutClassificationSuggestion.status.in_(
+                    [
+                        str(ClassifySuggestionStatus.PENDING),
+                        str(ClassifySuggestionStatus.RUNNING),
+                    ]
+                ),
+            )
+        )
+    ).all()
     await session.execute(
         update(MixcutClassificationSuggestion)
         .where(
@@ -678,12 +809,17 @@ async def _fail_remaining(session: AsyncSession, task_id: str, message: str) -> 
         )
         .values(
             status=str(ClassifySuggestionStatus.FAILED),
-            error=(message or "")[:_TEXT_MAX],
+            error=reason,
         )
         .execution_options(synchronize_session=False)
     )
     await refresh_task_counts(session, task_id)
     await session.commit()
+    for row in rows:
+        await audit_suggestion_finish(
+            actor_id=actor_id,
+            **_row_fact(row, status=str(ClassifySuggestionStatus.FAILED), error=reason),
+        )
 
 
 async def _finalize(
@@ -693,31 +829,38 @@ async def _finalize(
     desired_status: str,
     error: str = "",
 ) -> None:
-    """收尾：刷新计数、落状态与结束时间；**已取消的任务不会被改回完成**。"""
+    """收尾：刷新计数、落状态与结束时间；**只改写仍在活动态的任务**。
+
+    「先读状态、再写状态」两条语句之间有窗口：用户恰好在这个窗口里点了取消，
+    旧的写会把它从 `cancelled` 覆盖回 `completed`。这里把「必须还是活动态」
+    放进 UPDATE 的 WHERE：`rowcount=0` 就说明任务已经被取消（或已由另一个
+    执行者收尾），只补计数、保留对方写下的状态——取消是用户决定，不能被回写。
+    """
     await refresh_task_counts(session, task_id)
-    status = await session.scalar(
-        select(MixcutClassificationTask.status).where(
-            MixcutClassificationTask.id == task_id
-        )
-    )
-    if status is None:
-        await session.commit()
-        return
-    if status == str(ClassifyTaskStatus.CANCELLED):
-        # 取消是用户的动作，收尾只补计数：在途那条刚跑完的结论仍然保留。
-        await session.commit()
-    else:
+    active = [str(status) for status in CLASSIFY_TASK_ACTIVE_STATUSES]
+    updated = cast(
+        CursorResult[Any],
         await session.execute(
             update(MixcutClassificationTask)
-            .where(MixcutClassificationTask.id == task_id)
+            .where(
+                MixcutClassificationTask.id == task_id,
+                MixcutClassificationTask.status.in_(active),
+            )
             .values(
                 status=desired_status,
                 finished_at=utcnow(),
                 error=(error or "")[:_TEXT_MAX],
             )
             .execution_options(synchronize_session=False)
+        ),
+    )
+    await session.commit()
+    if (updated.rowcount or 0) == 0:
+        logger.info(
+            "分类任务收尾时已不是活动态，保留现状态 task=%s desired=%s",
+            task_id,
+            desired_status,
         )
-        await session.commit()
 
     task = await session.get(
         MixcutClassificationTask, task_id, populate_existing=True
@@ -748,19 +891,90 @@ async def recover_interrupted_classifications() -> None:
     为什么不自动续跑那条 `running` 建议：它可能已经把整个视频发出去并被计费，
     重发就是重复付费。剩下的 `pending` 条目也不再处理——队列里的 job 可能已经
     随进程消失（memory 驱动重启即丢），任务不能永远挂在 `running` 上。
+
+    扫两遍：
+
+    1. **建议**按自己的状态扫（不只按任务状态）。一条已取消任务里残留的
+       `running` 建议仍然是活动态，会一直占着素材（部分唯一索引），让这条素材
+       永远无法再分类；
+    2. **任务**停在 `running` 的，把剩余 `pending` 一并判失败并收口任务。
+       任务 UPDATE 带 `status='running'` 谓词，不会把并发取消改写的终态覆盖掉。
     """
+    running_error = "服务重启导致分类中断；请求可能已发出并计费，请手动重试"
+    task_error = "服务重启导致分类中断，请手动重试失败的素材"
+    suggestion_columns = (
+        MixcutClassificationSuggestion.id,
+        MixcutClassificationSuggestion.task_id,
+        MixcutClassificationSuggestion.asset_id,
+        MixcutClassificationSuggestion.library_asset_id,
+        MixcutClassificationSuggestion.prompt_tokens,
+        MixcutClassificationSuggestion.completion_tokens,
+        MixcutClassificationSuggestion.total_tokens,
+        MixcutClassificationSuggestion.elapsed_ms,
+    )
     async with get_session_factory()() as session:
+        # ① 任何停在 running 的建议（含已取消 / 已结束任务里的）都判失败。
+        facts: dict[str, dict[str, Any]] = {}
+        stuck = (
+            await session.execute(
+                select(*suggestion_columns).where(
+                    MixcutClassificationSuggestion.status
+                    == str(ClassifySuggestionStatus.RUNNING)
+                )
+            )
+        ).all()
+        for row in stuck:
+            result = cast(
+                CursorResult[Any],
+                await session.execute(
+                    update(MixcutClassificationSuggestion)
+                    .where(
+                        MixcutClassificationSuggestion.id == row.id,
+                        MixcutClassificationSuggestion.status
+                        == str(ClassifySuggestionStatus.RUNNING),
+                    )
+                    .values(
+                        status=str(ClassifySuggestionStatus.FAILED),
+                        error=running_error,
+                    )
+                    .execution_options(synchronize_session=False)
+                ),
+            )
+            if result.rowcount:
+                facts[str(row.id)] = _row_fact(
+                    row, status=str(ClassifySuggestionStatus.FAILED), error=running_error
+                )
+
+        # ② 任务本身停在 running：剩余 pending 一并判失败，任务收口。
         tasks = (
             await session.scalars(
                 select(MixcutClassificationTask)
-                .where(MixcutClassificationTask.status == str(ClassifyTaskStatus.RUNNING))
+                .where(
+                    MixcutClassificationTask.status == str(ClassifyTaskStatus.RUNNING)
+                )
                 .order_by(MixcutClassificationTask.updated_at)
                 .limit(100)
             )
         ).all()
-        if not tasks:
-            return
         for task in tasks:
+            pending = (
+                await session.execute(
+                    select(*suggestion_columns).where(
+                        MixcutClassificationSuggestion.task_id == task.id,
+                        MixcutClassificationSuggestion.status
+                        == str(ClassifySuggestionStatus.PENDING),
+                    )
+                )
+            ).all()
+            for row in pending:
+                facts.setdefault(
+                    str(row.id),
+                    _row_fact(
+                        row,
+                        status=str(ClassifySuggestionStatus.FAILED),
+                        error=running_error,
+                    ),
+                )
             await session.execute(
                 update(MixcutClassificationSuggestion)
                 .where(
@@ -774,23 +988,40 @@ async def recover_interrupted_classifications() -> None:
                 )
                 .values(
                     status=str(ClassifySuggestionStatus.FAILED),
-                    error="服务重启导致分类中断；请求可能已发出并计费，请手动重试",
+                    error=running_error,
                 )
                 .execution_options(synchronize_session=False)
             )
-            await refresh_task_counts(session, task.id)
             await session.execute(
                 update(MixcutClassificationTask)
-                .where(MixcutClassificationTask.id == task.id)
+                .where(
+                    MixcutClassificationTask.id == task.id,
+                    MixcutClassificationTask.status
+                    == str(ClassifyTaskStatus.RUNNING),
+                )
                 .values(
                     status=str(ClassifyTaskStatus.FAILED),
                     finished_at=utcnow(),
-                    error="服务重启导致分类中断，请手动重试失败的素材",
+                    error=task_error,
                 )
                 .execution_options(synchronize_session=False)
             )
+
+        touched = {fact["task_id"] for fact in facts.values()} | {
+            task.id for task in tasks
+        }
+        for task_id in touched:
+            await refresh_task_counts(session, task_id)
         await session.commit()
-        logger.warning("混剪启动恢复：%s 条中断的分类任务已置为失败", len(tasks))
+
+        for fact in facts.values():
+            await audit_suggestion_finish(actor_id=None, **fact)
+        if facts or tasks:
+            logger.warning(
+                "混剪启动恢复：%s 条中断的任务、%s 条建议已置为失败",
+                len(tasks),
+                len(facts),
+            )
 
 
 __all__ = ["classify_task", "recover_interrupted_classifications"]
