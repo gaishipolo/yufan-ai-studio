@@ -1,14 +1,18 @@
 """只追加的事件写入：幂等、差额修正、独立事务。
 
 写事件**不能**和任务状态更新共用事务：任务已经成功落库，计费事件写失败
-只该记日志，不该把任务回滚成失败。
+不该把任务回滚成失败。本模块自己只吞一种失败——**并发同键**（唯一约束上的
+`IntegrityError` 说明这条已被别的 worker 写下，回滚即可）；其它数据库错误
+照常抛出，由调用方决定怎么记日志。
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.logging import get_logger
@@ -20,9 +24,10 @@ from infra.billing.normalize import to_amount_fen
 
 logger = get_logger(__name__)
 
-#: 事件表 `stage` 列的合法取值。`correction` 只由本模块从「同键异值」的结算差额合成，
-#: 驱动永远不该直接上报它——所以白名单在这里守，而不是放宽 `BillingStage`。
-ALLOWED_STAGES = frozenset({"estimate", "settled", "refund", "correction"})
+#: **驱动能上报**的 `stage`。`correction` 刻意不在这里：它只由本模块从「同键异值」的
+#: 结算差额合成。让它过关等于把差额语义交给调用方——任何一条 runtime 造出来的
+#: `BillingSample(stage="correction")` 都会以基础行的身份落库，谁也不再核对金额。
+ALLOWED_STAGES = frozenset({"estimate", "settled", "refund"})
 #: 事件表 `kind` 列的合法取值。
 ALLOWED_KINDS = frozenset({"credits", "money"})
 #: 幂等键列宽（`db.billing_events.idempotency_key` 是 `String(255)`）。
@@ -79,26 +84,105 @@ def _correction_key(*, key: str, sample: BillingSample) -> str:
     return f"{key}{_CORRECTION_MARK}{sample.value}:{sample.unit}"
 
 
+def _event_row(
+    *,
+    source: str,
+    task_id: str,
+    owner_id: str,
+    provider: str,
+    model: str | None,
+    template_key: str | None,
+    template_version: str | None,
+    template_name: str | None,
+    billing_mode: str | None,
+    task_state: str | None,
+    kind: str,
+    raw_value: Decimal,
+    raw_unit: str,
+    rate_snapshot: Decimal | None,
+    external_ref: str | None,
+    occurred_at: datetime,
+    stage: str,
+    amount_fen: int | None,
+    idempotency_key: str,
+) -> GenerationChargeEvent:
+    """一条事件行的**唯一**构造点：基础行与差额修正行都从这里出去。
+
+    两处各写一遍这 20 个字段时，将来给事件表加列只会改一处：另一条路径要么静默
+    写 NULL（列有默认值），要么撞 NOT NULL（列没有）。共享字段在这里只声明一次，
+    两种行的差别只剩 `stage` / `amount_fen` / `idempotency_key` 三个入参。
+    """
+    return GenerationChargeEvent(
+        source=source,
+        task_id=task_id,
+        owner_id=owner_id,
+        provider=provider,
+        model=model,
+        template_key=template_key,
+        template_version=template_version,
+        template_name=template_name,
+        billing_mode=billing_mode,
+        task_state=task_state,
+        kind=kind,
+        stage=stage,
+        raw_value=raw_value,
+        raw_unit=raw_unit,
+        rate_snapshot=rate_snapshot,
+        amount_fen=amount_fen,
+        external_ref=external_ref,
+        occurred_at=occurred_at,
+        idempotency_key=idempotency_key,
+    )
+
+
+async def _commit_ignoring_duplicate(session: AsyncSession, *, key: str) -> None:
+    """并发同键撞上唯一约束：说明这条已经被别的 worker 写了，回滚即可。
+
+    不重试、不合并：另一条事务写的是同一份事实，再补一条就是重复扣减。别的数据库
+    错误（连接断、列宽拒收…）不属于这种情况，照常抛给调用方。
+
+    这张表上一次单行插入能触发的唯一约束只有 `idempotency_key`，其余 NOT NULL
+    列都由上面的校验与 dataclass 保证非空，所以把 `IntegrityError` 整体当作
+    「重复」不会掩盖别的写失败。
+    """
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        logger.info("幂等键已被并发写入，本条事件跳过 key=%s", key[:80])
+
+
 async def _settled_total(session: AsyncSession, *, key: str) -> int | None:
     """同键族（首条结算 + 已落库的修正）的净额；任一条未知则整体未知。
 
     只对着首条结算值算差额，第三次的修正就会把净额算错（净额是求和，不是覆盖）。
 
     前缀必须 `autoescape`：`external_ref` 里一个 `_` / `%` 在 LIKE 里就是通配符，
-    会把邻居任务的修正行也算进来，净额与差额一起走歪。
+    会把邻居任务的修正行也算进来，净额与差额一起走歪。SQL 这一层仍只是**粗筛**，
+    族成员最终由下面的大小写敏感判定定案。
     """
-    amounts = (
-        await session.scalars(
-            select(GenerationChargeEvent.amount_fen).where(
+    prefix = f"{key}{_CORRECTION_MARK}"
+    rows = (
+        await session.execute(
+            select(
+                GenerationChargeEvent.idempotency_key,
+                GenerationChargeEvent.amount_fen,
+            ).where(
                 or_(
                     GenerationChargeEvent.idempotency_key == key,
-                    GenerationChargeEvent.idempotency_key.startswith(
-                        f"{key}{_CORRECTION_MARK}", autoescape=True
-                    ),
+                    GenerationChargeEvent.idempotency_key.startswith(prefix, autoescape=True),
                 )
             )
         )
     ).all()
+    amounts = [
+        amount
+        for row_key, amount in rows
+        # `LIKE` 的 ASCII 大小写折叠是方言相关的（sqlite 折叠 → 查 `E7` 会捞到 `e7`
+        # 的行；PostgreSQL 不折叠），测试库与生产库会给出不同的净额。而净额是钱，
+        # 所以按 SQL 的结果再用大小写敏感的 `startswith` 筛一遍。
+        if row_key == key or row_key.startswith(prefix)
+    ]
     if any(amount is None for amount in amounts):
         return None
     return sum(amount for amount in amounts if amount is not None)
@@ -171,9 +255,8 @@ async def append_event(
             delta = amount - settled
             if delta == 0:
                 return
-            _validate(stage="correction", kind=sample.kind)
             session.add(
-                GenerationChargeEvent(
+                _event_row(
                     source=source,
                     task_id=task_id,
                     owner_id=owner_id,
@@ -185,21 +268,21 @@ async def append_event(
                     billing_mode=billing_mode,
                     task_state=task_state,
                     kind=sample.kind,
-                    stage="correction",
                     raw_value=sample.value,
                     raw_unit=sample.unit,
                     rate_snapshot=rate,
-                    amount_fen=delta,
                     external_ref=sample.external_ref,
                     occurred_at=now,
+                    stage="correction",
+                    amount_fen=delta,
                     idempotency_key=correction_key,
                 )
             )
-            await session.commit()
+            await _commit_ignoring_duplicate(session, key=correction_key)
             return
 
         session.add(
-            GenerationChargeEvent(
+            _event_row(
                 source=source,
                 task_id=task_id,
                 owner_id=owner_id,
@@ -211,15 +294,15 @@ async def append_event(
                 billing_mode=billing_mode,
                 task_state=task_state,
                 kind=sample.kind,
-                stage=sample.stage,
                 raw_value=sample.value,
                 raw_unit=sample.unit,
                 rate_snapshot=rate,
-                amount_fen=amount,
                 external_ref=sample.external_ref,
                 occurred_at=now,
+                stage=sample.stage,
+                amount_fen=amount,
                 idempotency_key=key,
             )
         )
-        await session.commit()
+        await _commit_ignoring_duplicate(session, key=key)
     logger.debug("计费事件已落库 task=%s stage=%s amount=%s", task_id, sample.stage, amount)

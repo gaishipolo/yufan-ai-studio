@@ -216,18 +216,126 @@ def test_invalid_kind_raises(kind: str) -> None:
     assert asyncio.run(_rows()) == []
 
 
-def test_overlong_idempotency_key_raises_instead_of_truncating() -> None:
-    """截断会撞键，超长必须直接报错。"""
+# --- 评审修复轮 2：键长守卫覆盖、stage 白名单、比例快照、并发撞键 --------------------
+
+
+@pytest.mark.parametrize(
+    ("overrides", "ref"),
+    [
+        ({"provider": "p" * 300}, "e11"),
+        # `external_ref` 留空时键里的引用段就是 `task_id`，它同样没人守。
+        ({"task_id": "t" * 300}, None),
+    ],
+)
+def test_overlong_idempotency_key_raises_instead_of_truncating(
+    overrides: dict[str, object], ref: str | None
+) -> None:
+    """截断会撞键，超长必须直接报错。
+
+    这里刻意用 `provider` / `task_id`（都没有列宽守卫）把键撑破：早前用超长
+    `external_ref` 时，`_guard_ref` 先一步抛错，255 这道闸门一次都没被走到。
+    """
+    sample = BillingSample("credits", Decimal("1"), "credit", "settled", ref)
+    with pytest.raises(ValueError, match="幂等键"):
+        asyncio.run(
+            store.append_event(**_fields(**overrides), sample=sample)  # type: ignore[arg-type]
+        )
+    assert asyncio.run(_rows()) == []
+
+
+def test_overlong_correction_key_raises_and_writes_nothing() -> None:
+    """基础键放得下、修正键放不下时，也必须报错而不是截断。
+
+    近列宽的 `external_ref`（128）加一个长得离谱的积分值，把 `:correction:<值>:<单位>`
+    这段后缀顶过 255。修正键的守卫在 `_settled_total` 之前，所以此时还没有任何写入。
+    """
+    ref = "x" * 128
+    asyncio.run(
+        store.append_event(  # type: ignore[arg-type]
+            **_fields(),
+            sample=BillingSample("credits", Decimal("10"), "credit", "settled", ref),
+        )
+    )
+    huge = Decimal("1" + "0" * 99)  # str() 长 100，够把修正键顶过 255
+    with pytest.raises(ValueError, match="幂等键"):
+        asyncio.run(
+            store.append_event(  # type: ignore[arg-type]
+                **_fields(),
+                sample=BillingSample("credits", huge, "credit", "settled", ref),
+            )
+        )
+    rows = asyncio.run(_rows())
+    assert [(row.stage, row.external_ref) for row in rows] == [("settled", ref)]
+
+
+def test_correction_stage_sample_is_rejected() -> None:
+    """`correction` 只能由 store 从差额里合成，驱动报一条就得报错。"""
     sample = BillingSample(
         kind="credits",
         value=Decimal("1"),
         unit="credit",
-        stage="settled",
-        external_ref="x" * 300,
+        stage="correction",  # type: ignore[arg-type]
+        external_ref="e12",
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="stage"):
         asyncio.run(store.append_event(**_fields(), sample=sample))  # type: ignore[arg-type]
     assert asyncio.run(_rows()) == []
+
+
+def test_rate_snapshot_is_frozen_at_write_time() -> None:
+    """比例快照必须随事件落库：事后改配置不能改写历史花费。
+
+    `money` 事件不经积分换算，快照留 `None`——写一个比例进去会让人以为它参与过计算。
+    """
+    asyncio.run(
+        store.append_event(  # type: ignore[arg-type]
+            **_fields(),
+            sample=BillingSample("credits", Decimal("10"), "credit", "settled", "e13"),
+        )
+    )
+    asyncio.run(
+        store.append_event(  # type: ignore[arg-type]
+            **_fields(),
+            sample=BillingSample("money", Decimal("2"), "cny_yuan", "refund", "e14", "r1"),
+        )
+    )
+    rows = asyncio.run(_rows())
+    assert {row.kind: row.rate_snapshot for row in rows} == {
+        "credits": Decimal("0.05"),
+        "money": None,
+    }
+
+
+def test_concurrent_same_key_insert_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """另一 worker 在 SELECT 与 COMMIT 之间抢先落库时，后来者不该抛 `IntegrityError`。
+
+    真实交错（两个协程在同一瞬间各查一次空表再提交）没法稳定复现，所以只伪装那一步：
+    先真造出一条同键行，再让新会话的 SELECT 装瞎——之后的写入走的是**真的**唯一约束
+    与真的 `IntegrityError`，吞掉它才是被测的行为。
+    """
+    sample = BillingSample("credits", Decimal("10"), "credit", "settled", "e15")
+    asyncio.run(store.append_event(**_fields(), sample=sample))  # 另一个 worker 已落库
+
+    real_factory = store.get_session_factory
+
+    async def _blind_scalar(*args: object, **kwargs: object) -> None:
+        return None
+
+    def factory() -> object:
+        maker = real_factory()
+
+        def make() -> object:
+            session = maker()
+            session.scalar = _blind_scalar  # type: ignore[method-assign]
+            return session
+
+        return make
+
+    monkeypatch.setattr(store, "get_session_factory", factory)
+    asyncio.run(store.append_event(**_fields(), sample=sample))  # 不抛
+    rows = asyncio.run(_rows())
+    assert [row.stage for row in rows] == ["settled"]
+    assert rows[0].idempotency_key == "libtv:e15:credits:settled"
 
 
 # --- 修复轮：列宽守卫、LIKE 通配符转义 ----------------------------------------------
@@ -280,3 +388,29 @@ def test_like_wildcards_in_external_ref_do_not_leak_across_families() -> None:
 
     assert net("a_b") == (3, 75)  # 50 + 10 + 15：差额仍对着本族净额 60
     assert net("axb") == (2, 60)  # 50 + 10：邻居的第三条没有漏进来
+
+
+def test_family_net_is_case_sensitive() -> None:
+    """`LIKE` 的大小写折叠是方言相关的：sqlite 折叠 `E7`/`e7`，PostgreSQL 不折叠。
+
+    SQL 只当粗筛，族成员必须再按大小写敏感定案——否则同一份数据在测试库与生产库上
+    会算出两个净额。
+    """
+
+    def settle(ref: str, value: str) -> None:
+        sample = BillingSample("credits", Decimal(value), "credit", "settled", ref)
+        asyncio.run(store.append_event(**_fields(), sample=sample))  # type: ignore[arg-type]
+
+    for ref in ("E7", "e7"):
+        settle(ref, "10")
+        settle(ref, "12")  # 两族各留一条 +10 的修正行
+    settle("E7", "15")
+
+    rows = asyncio.run(_rows())
+
+    def net(ref: str) -> tuple[int, int]:
+        mine = [row.amount_fen for row in rows if row.external_ref == ref]
+        return len(mine), sum(amount or 0 for amount in mine)
+
+    assert net("E7") == (3, 75)  # 差额对着 60（本族），不是 70（被 e7 抬高的那个）
+    assert net("e7") == (2, 60)
