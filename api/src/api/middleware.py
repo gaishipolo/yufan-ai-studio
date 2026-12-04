@@ -20,7 +20,7 @@ from core.context import reset_request_context, set_request_id
 from core.exceptions import ErrorCode, RateLimited
 from core.logging import get_logger
 from core.net import client_ip
-from core.ratelimit import get_rate_limiter, retry_after_seconds
+from core.ratelimit import get_rate_limiter, resolve_budget, retry_after_seconds
 
 logger = get_logger("app.access")
 
@@ -145,8 +145,17 @@ class GlobalRateLimitMiddleware:
         # （认 `TRUSTED_PROXIES`、按 X-Forwarded-For 从右往左找第一个不可信
         # 段），限流键必须走它，不能在这里另写一份。
         subject = client_ip(Request(scope, receive))
+        # 额度走 `resolve_budget`：和路由级限流同一份口径，
+        # `RATE_LIMIT_SCALE` 与 `RATE_LIMIT_OVERRIDES` 对全局限流同样生效。
+        # 之前绕开了它 —— 于是 `RATE_LIMIT_SCALE=0`（「全关」）关不掉全局限流，
+        # `RATE_LIMIT_OVERRIDES` 也调不了它（`global` 还没登记成正式 scope）。
+        budget = resolve_budget("global", limit=self.limit, window=60.0)
+        if budget.disabled:
+            # `RATE_LIMIT_SCALE=0` 是「整体关闸」的唯一入口（见 core.ratelimit）
+            await self.app(scope, receive, send)
+            return
         decision = await get_rate_limiter().hit(
-            subject, scope="global", limit=self.limit, window=60.0
+            subject, scope="global", limit=budget.limit, window=budget.window
         )
         if decision.allowed:
             await self.app(scope, receive, send)

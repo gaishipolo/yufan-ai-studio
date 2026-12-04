@@ -181,3 +181,49 @@ def test_proxied_clients_do_not_share_one_bucket(monkeypatch: pytest.MonkeyPatch
     statuses = asyncio.run(scenario())
     # 两个不同的真实客户端，各自有桶：额度 2 时都不该被限
     assert statuses == [200, 200], statuses
+
+
+async def test_scale_zero_disables_the_global_limit(
+    limiter: RateLimiter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`RATE_LIMIT_SCALE=0` 是「整体关闸」——全局限流也必须跟着关。
+
+    之前中间件把裸 `limit` 直接交给 `hit()`，绕开了 `resolve_budget`，
+    于是 .env 里写「全关」而线上照限 —— 故障期想放宽的人会以为已经放开了。
+    """
+    from core.config import settings
+    from core.ratelimit import reset_rate_limits
+
+    monkeypatch.setattr(settings, "rate_limit_scale", 0.0)
+    reset_rate_limits()
+    try:
+        app = _StubApp()
+        mw = GlobalRateLimitMiddleware(app, limit_per_min=1, exclude=())
+        assert [_status(await _call(mw)) for _ in range(3)] == [200] * 3
+        assert app.calls == 3
+    finally:
+        reset_rate_limits()
+
+
+async def test_overrides_can_tune_the_global_limit(
+    limiter: RateLimiter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`RATE_LIMIT_OVERRIDES={"global": 2}` 对全局限流同样生效。"""
+    from core.config import settings
+    from core.ratelimit import reset_rate_limits
+
+    monkeypatch.setattr(settings, "rate_limit_overrides", '{"global": 2}')
+    reset_rate_limits()
+    try:
+        app = _StubApp()
+        mw = GlobalRateLimitMiddleware(app, limit_per_min=100, exclude=())
+        assert [_status(await _call(mw)) for _ in range(3)] == [200, 200, 429]
+    finally:
+        reset_rate_limits()
+
+
+def test_global_scope_is_registered_for_override_reconciliation() -> None:
+    """`global` 不是路由声明的 scope，不显式登记就会被对账判成「不存在的 scope」。"""
+    from core.ratelimit import declared_scopes
+
+    assert "global" in declared_scopes()
