@@ -16,6 +16,7 @@ INIT_TMPL = Template(
 """
 
 from api.module import ModuleSpec
+from core.pages import PageSpec
 from core.permissions import PermissionSpec
 ${generation_import}from modules.${name}.router import router
 
@@ -25,21 +26,26 @@ module = ModuleSpec(
     tags=["${label}"],
     description="${label}",
     permissions=(
-        PermissionSpec("${perm}:read", "查看${label}", group="${group}"),
-        PermissionSpec("${perm}:create", "创建${label}", group="${group}"),
-        # `pages=` 是「这个接口归哪一页管」；没有前端页面的模块不写（不受门控）。
+        PermissionSpec("${perm}:read", "查看${label}", group="${group}",
+                       pages=("page:${perm}",)),
+        PermissionSpec("${perm}:create", "创建${label}", group="${group}",
+                       pages=("page:${perm}",)),
         PermissionSpec("${perm}:update", "编辑${label}", group="${group}",
                        pages=("page:${perm}",)),
         PermissionSpec("${perm}:delete", "删除${label}", group="${group}",
                        pages=("page:${perm}",)),
     ),
-    # 前端页面：有页面时把下面这段填上，并把 `studio/src/modules/<id>/module.ts`
-    # 的 `permissions` 改成这个页面码（见 docs/PERMISSION_PAGES.md）。
-    # 不填 = 这个模块的接口不受页面门控约束（适合纯后台能力）。
+    # 这个模块的前端页面。
     #
-    # pages=(
-    #     PageSpec(code="page:${perm}", name="${label}", route="/${perm}"),
-    # ),
+    # **`pages=` 与这里的 `PageSpec` 必须成对出现**：权限点声明了页面、
+    # 页面却不存在 → 装配期 `PageCatalog.bind` 抛 RegistryError，
+    # 整个后端起不来，而脚手架当时报的是「生成成功」。
+    #
+    # 前端侧还要补一个模块（`npm run gen:module`），并把它的 `permissions`
+    # 指向这个页面码（见 docs/PERMISSION_PAGES.md）。
+    pages=(
+        PageSpec(code="page:${perm}", name="${label}", route="/${perm}"),
+    ),
 )
 '''
 )
