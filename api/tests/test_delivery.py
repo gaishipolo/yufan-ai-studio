@@ -8,10 +8,49 @@
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import httpx
 
 from core.exceptions import BadRequest, NotImplementedFeature, RateLimited, UpstreamError
 from infra.delivery import possibly_delivered
+
+_DRIVERS_DIR = (
+    Path(__file__).resolve().parents[1] / "src" / "modules" / "model_driver" / "drivers"
+)
+
+
+def _declared_status_maps() -> list[tuple[int, str]]:
+    """各驱动声明的 `status_map={上游状态码: 异常类}`。
+
+    用 AST 读：`status_map` 可能写成模块级常量（`grsai_video` 的
+    `_STATUS_MAP` 指的是**生成状态**、不是 HTTP 状态码，那张表不参与本守卫）。
+    """
+    found: list[tuple[int, str]] = []
+    for path in sorted(_DRIVERS_DIR.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            for keyword in node.keywords:
+                if keyword.arg != "status_map" or not isinstance(keyword.value, ast.Dict):
+                    continue
+                for key, value in zip(keyword.value.keys, keyword.value.values):
+                    if (
+                        isinstance(key, ast.Constant)
+                        and isinstance(key.value, int)
+                        and isinstance(value, ast.Name)
+                    ):
+                        found.append((key.value, value.id))
+    return found
+
+
+def _exception_of(class_name: str) -> Exception:
+    """按类名造一个异常实例（异常类都从 `core.exceptions` 来）。"""
+    import core.exceptions as exceptions
+
+    return getattr(exceptions, class_name)("上游错误")
 
 
 def _with_upstream(exc: Exception, status: int) -> Exception:
@@ -72,3 +111,39 @@ def test_connection_failure_never_reached_the_upstream() -> None:
 def test_unknown_errors_are_treated_as_possibly_delivered() -> None:
     """未知异常按「可能已送达」处理：宁可失败等人核对，也不能赌它没送达。"""
     assert possibly_delivered(RuntimeError("?")) is True
+
+
+def test_driver_status_maps_never_downgrade_a_5xx_to_a_4xx_class() -> None:
+    """驱动把上游状态映射成异常类时，不能把「可能已受理」降级成「确定没送达」。
+
+    P1-1 的判据是「平台异常类带业务语义」——所以一旦某个驱动把**普通 5xx**
+    映射成 4xx 类，`.http_status` 就成了 4xx，按类语义判会允许一次自动重提，
+    也就是第二笔账单。这条守卫让那个洞在**写下来的时候**就红，而不是等上线。
+    """
+    import core.exceptions as exceptions
+
+    offenders: list[str] = []
+    for status, class_name in _declared_status_maps():
+        http_status = int(getattr(exceptions, class_name).http_status)
+        if status >= 500 and http_status < 500:
+            offenders.append(f"{status} → {class_name}({http_status})")
+    assert not offenders, (
+        "这些映射把上游 5xx 降级成了 4xx 异常类，等于把「可能已受理」"
+        f"变成「确定没送达」：{offenders}"
+    )
+
+
+def test_every_declared_status_map_keeps_possibly_delivered_consistent() -> None:
+    """每个声明过的映射，按上游原始状态判出来的「可能已受理」必须与语义一致。
+
+    408 在 agnes / grsai 里都显式映射成 `BadRequest`（按类语义判会变成
+    「确定没送达」），是 P1-1 那条规则把它救回来的。这条用例把「救回来」变成
+    可回归的事实：将来谁改了 delivery 的判据，它立刻红。
+    """
+    for status, class_name in _declared_status_maps():
+        exc = _exception_of(class_name)
+        exc.upstream_status = status  # type: ignore[attr-defined]
+        expected = status == 408 or status >= 500
+        assert possibly_delivered(exc) is expected, (
+            f"{status} → {class_name}：上游状态说「可能已受理」={expected}"
+        )
