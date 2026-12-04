@@ -97,6 +97,9 @@ def load_extension_points() -> None:
     from db import outbox as _outbox  # noqa: F401
     from generation import worker as _generation_worker  # noqa: F401
 
+    # 计费端口实现：import 即注册（未注册时各读接口返回中性值）。
+    from infra import billing as _billing  # noqa: F401
+
 
 async def _bootstrap_dev_schema() -> None:
     """开发/测试环境的建表：按判据分流，只有一条建表路径。

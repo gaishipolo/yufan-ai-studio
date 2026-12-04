@@ -1,0 +1,417 @@
+"""净额 / 模板预估 / 看板聚合 / 对账候选。全部按事件聚合，不读业务表。
+
+净额 = `Σ amount_fen WHERE stage IN (settled, refund, correction)`，`estimate` 只留审计。
+`amount_fen` 为 NULL 表示「未知」（积分没配比例）：**任一条**净额事件未知时整个任务的
+金额就是未知 —— 绝不把它当 0 求和，也不拿其余事件做部分求和，那会给出一个看起来
+合理、实则错的数字。`money` 与 `credits` 同时结算时只算 `money`（避免重复计费）。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import select
+
+from core.ports.billing import (
+    BillingKind,
+    CostAggregate,
+    CostBucket,
+    CostGroup,
+    CostQuery,
+    CostState,
+    EstimateScope,
+    PendingSettlement,
+    SettledCandidate,
+    TaskCost,
+    TemplateEstimate,
+)
+from core.ports.org_directory import user_names
+from db.billing_events import GenerationChargeEvent
+from db.session import get_session_factory
+
+try:
+    # 归日口径是运维看到的中国日历。Linux（生产 / CI）有系统时区库；
+    # Windows 开发机没有，不装 `tzdata` 时退到固定 +08:00 —— 中国自 1991 年起
+    # 没有夏令时，两者对任何本系统日期都等价。
+    _TZ: tzinfo = ZoneInfo("Asia/Shanghai")
+except ZoneInfoNotFoundError:
+    _TZ = timezone(timedelta(hours=8), "Asia/Shanghai")
+
+#: 进净额的阶段。`estimate` 刻意不在里面。
+_NET_STAGES = ("settled", "refund", "correction")
+#: 模板预估只认成功任务的结算值。`GenerationState` 的枚举值由落事件的一侧写入；
+#: 万一它不是小写 `succeeded`，口径只改这一行。
+_SUCCEEDED = "succeeded"
+#: 没有任何模板快照的事件归到这一组。
+_UNTEMPLATED = "untemplated"
+#: 有模板快照但既无名字也无 key 时的兜底文案。
+_UNTEMPLATED_LABEL = "未使用模板"
+
+
+def _effective_kind(events: Sequence[GenerationChargeEvent]) -> list[GenerationChargeEvent]:
+    """有效 kind：一个任务同时有 `money` 与 `credits` 结算时，净额只算 `money`。"""
+    money = [item for item in events if item.kind == "money"]
+    return money or list(events)
+
+
+def _kind_of(item: GenerationChargeEvent | None) -> BillingKind | None:
+    """事件表的 `kind` 是字符串，收窄到契约的两个取值；其它一律按未知。
+
+    写入口（`infra.billing.store`）已有白名单，所以「其它」不会出现；真出现了也
+    不能硬塞进 `TaskCost.kind`，那会让展示层按一个不认识的 kind 去解释金额。
+    """
+    if item is None:
+        return None
+    if item.kind == "money":
+        return "money"
+    if item.kind == "credits":
+        return "credits"
+    return None
+
+
+def _net_amount(events: Sequence[GenerationChargeEvent]) -> int | None:
+    """净额。没有事件或任一条金额未知都是 `None` —— `None` 不是 0。"""
+    if not events:
+        return None
+    total = 0
+    for item in events:
+        if item.amount_fen is None:
+            return None
+        total += item.amount_fen
+    return total
+
+
+def _ordered(events: Sequence[GenerationChargeEvent]) -> list[GenerationChargeEvent]:
+    """按发生时间定序：读模型取的「第一条 / 最后一条」不能依赖 SQL 的行返回顺序。"""
+    return sorted(events, key=lambda item: (item.occurred_at, item.idempotency_key))
+
+
+def _as_utc(moment: datetime) -> datetime:
+    """库里的 naive 值按 UTC 解释（sqlite 不存时区，PostgreSQL 的 `timestamptz` 是 aware）。"""
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+
+
+def _bucket(occurred_at: datetime, granularity: str) -> str:
+    """归日 / 归周（周一为一周首日）都在 `Asia/Shanghai` 做，与运维看到的日历一致。"""
+    local = _as_utc(occurred_at).astimezone(_TZ)
+    if granularity == "week":
+        return (local - timedelta(days=local.weekday())).date().isoformat()
+    return local.date().isoformat()
+
+
+@dataclass
+class _Tally:
+    """聚合途中的累加器：金额拆成实付 / 折算两栏，另计任务数。"""
+
+    label: str = ""
+    amount_fen: int = 0
+    actual_fen: int = 0
+    converted_fen: int = 0
+    tasks: int = 0
+
+    def add(self, amount_fen: int, *, converted: bool) -> None:
+        self.amount_fen += amount_fen
+        self.tasks += 1
+        if converted:
+            self.converted_fen += amount_fen
+        else:
+            self.actual_fen += amount_fen
+
+
+async def task_costs(*, source: str, task_ids: Sequence[str]) -> dict[str, TaskCost]:
+    ids = [item for item in dict.fromkeys(task_ids) if item]
+    if not ids:
+        return {}
+    async with get_session_factory()() as session:
+        rows = list(
+            (
+                await session.scalars(
+                    select(GenerationChargeEvent).where(
+                        GenerationChargeEvent.source == source,
+                        GenerationChargeEvent.task_id.in_(ids),
+                    )
+                )
+            ).all()
+        )
+    by_task: dict[str, list[GenerationChargeEvent]] = {}
+    for row in rows:
+        by_task.setdefault(row.task_id, []).append(row)
+
+    result: dict[str, TaskCost] = {}
+    for task_id in ids:
+        events = by_task.get(task_id, [])
+        if not events:
+            # 一条事件都没有：不是 0 元，也不是「只有预估」，前端显示「—」。
+            result[task_id] = TaskCost(None, "unknown", None, False, 0, None)
+            continue
+        net = [item for item in events if item.stage in _NET_STAGES]
+        effective = _effective_kind(net)
+        amount = _net_amount(effective)
+        refunded = 0
+        for item in effective:
+            if item.stage == "refund" and item.amount_fen is not None:
+                # 退款事件本身存负值，展示口径是正数。
+                refunded -= item.amount_fen
+        settled_at = max(
+            (item.occurred_at for item in effective if item.stage == "settled"),
+            default=None,
+        )
+        if amount is not None:
+            state: CostState = "settled"
+        elif net:
+            state = "unknown"
+        else:
+            state = "estimate"
+        kind = _kind_of(effective[0] if effective else None)
+        result[task_id] = TaskCost(
+            amount_fen=amount,
+            state=state,
+            kind=kind,
+            converted=kind == "credits",
+            refunded_fen=refunded,
+            occurred_at=settled_at,
+        )
+    return result
+
+
+async def template_estimate(
+    *, key: str, version: str | None, window_days: int = 30, min_samples: int = 3
+) -> TemplateEstimate:
+    since = datetime.now(tz=UTC) - timedelta(days=window_days)
+
+    async def _collect(where_version: str | None) -> tuple[int, int, int]:
+        async with get_session_factory()() as session:
+            stmt = select(GenerationChargeEvent).where(
+                GenerationChargeEvent.template_key == key,
+                GenerationChargeEvent.stage.in_(_NET_STAGES),
+                GenerationChargeEvent.task_state == _SUCCEEDED,
+                GenerationChargeEvent.occurred_at >= since,
+            )
+            if where_version is not None:
+                stmt = stmt.where(GenerationChargeEvent.template_version == where_version)
+            rows = list((await session.scalars(stmt)).all())
+        per_task: dict[str, list[GenerationChargeEvent]] = {}
+        for row in rows:
+            per_task.setdefault(row.task_id, []).append(row)
+        totals: list[int] = []
+        converted = 0
+        for events in per_task.values():
+            effective = _effective_kind(events)
+            amount = _net_amount(effective)
+            if amount is None:
+                # 金额未知不能进均值：把它当 0 会把预估拉低成「看起来很便宜」。
+                continue
+            totals.append(amount)
+            converted += 1 if effective[0].kind == "credits" else 0
+        return len(totals), sum(totals), converted
+
+    # 没给版本时样本口径本来就只有 key，不能报成 version。
+    scope: EstimateScope = "key" if version is None else "version"
+    samples, total, converted = await _collect(version)
+    if samples < min_samples and version is not None:
+        # 版本口径样本不足 → 回退到 key 口径（同模板不同版本的消费仍然可比）。
+        samples, total, converted = await _collect(None)
+        scope = "key"
+    if samples < min_samples:
+        return TemplateEstimate(None, samples, "insufficient", 0.0)
+    return TemplateEstimate(
+        amount_fen=total // samples,
+        samples=samples,
+        scope=scope,
+        converted_share=converted / samples,
+    )
+
+
+async def usage_cost(query: CostQuery) -> CostAggregate:
+    async with get_session_factory()() as session:
+        stmt = select(GenerationChargeEvent).where(
+            GenerationChargeEvent.occurred_at >= query.start_at,
+            GenerationChargeEvent.occurred_at < query.end_at,
+        )
+        if query.owner_id is not None:
+            stmt = stmt.where(GenerationChargeEvent.owner_id == query.owner_id)
+        rows = list((await session.scalars(stmt)).all())
+        names = await user_names(session, sorted({row.owner_id for row in rows}))
+
+    # 任务身份是 (source, task_id)：两个来源的同名 id 不是同一个任务，金额不能合并。
+    per_task: dict[tuple[str, str], list[GenerationChargeEvent]] = {}
+    for row in rows:
+        per_task.setdefault((row.source, row.task_id), []).append(row)
+
+    trend: dict[str, _Tally] = {}
+    by_user: dict[str, _Tally] = {}
+    by_template: dict[str, _Tally] = {}
+    total = actual = converted = 0
+    covered = uncovered = 0
+
+    for events in per_task.values():
+        ordered = _ordered(events)
+        net = [item for item in ordered if item.stage in _NET_STAGES]
+        effective = _effective_kind(net)
+        amount = _net_amount(effective)
+        # 覆盖 = 有净额事件且金额全都已知。只有预估 / 金额未知的任务算「未覆盖」，
+        # 一条事件都没有的任务两个数都不计（前端显示「—」）。
+        is_covered = amount is not None
+        covered += 1 if is_covered else 0
+        uncovered += 0 if is_covered else 1
+        # 未知金额对总额的贡献是「没有」，不是 0 元。
+        value = 0 if amount is None else amount
+        is_converted = bool(effective) and effective[0].kind == "credits"
+        total += value
+        if is_converted:
+            converted += value
+        else:
+            actual += value
+
+        moment = (effective or ordered)[-1].occurred_at
+        trend.setdefault(_bucket(moment, query.granularity), _Tally()).add(
+            value, converted=is_converted
+        )
+
+        owner_id = ordered[0].owner_id
+        by_user.setdefault(owner_id, _Tally(names.get(owner_id, owner_id))).add(
+            value, converted=is_converted
+        )
+
+        template_key = ordered[0].template_key or _UNTEMPLATED
+        template_label = ordered[0].template_name or ordered[0].template_key or _UNTEMPLATED_LABEL
+        by_template.setdefault(template_key, _Tally(template_label)).add(
+            value, converted=is_converted
+        )
+
+    return CostAggregate(
+        total_fen=total,
+        actual_fen=actual,
+        converted_fen=converted,
+        covered_tasks=covered,
+        uncovered_tasks=uncovered,
+        trend=tuple(
+            CostBucket(key, tally.amount_fen, tally.actual_fen, tally.converted_fen)
+            for key, tally in sorted(trend.items())
+        ),
+        by_user=tuple(
+            CostGroup(
+                key,
+                tally.label,
+                tally.amount_fen,
+                tally.actual_fen,
+                tally.converted_fen,
+                tally.tasks,
+            )
+            for key, tally in sorted(by_user.items(), key=lambda pair: -pair[1].amount_fen)
+        ),
+        by_template=tuple(
+            CostGroup(
+                key,
+                tally.label,
+                tally.amount_fen,
+                tally.actual_fen,
+                tally.converted_fen,
+                tally.tasks,
+            )
+            for key, tally in sorted(by_template.items(), key=lambda pair: -pair[1].amount_fen)
+        ),
+    )
+
+
+async def pending_settlements(
+    *, lookback_hours: int = 24, limit: int = 200
+) -> tuple[PendingSettlement, ...]:
+    since = datetime.now(tz=UTC) - timedelta(hours=lookback_hours)
+    async with get_session_factory()() as session:
+        estimated = list(
+            (
+                await session.scalars(
+                    select(GenerationChargeEvent)
+                    .where(
+                        GenerationChargeEvent.stage == "estimate",
+                        GenerationChargeEvent.occurred_at >= since,
+                    )
+                    .order_by(GenerationChargeEvent.occurred_at.desc())
+                )
+            ).all()
+        )
+        settled_rows = (
+            await session.execute(
+                select(GenerationChargeEvent.source, GenerationChargeEvent.task_id).where(
+                    GenerationChargeEvent.stage.in_(_NET_STAGES),
+                    GenerationChargeEvent.occurred_at >= since,
+                )
+            )
+        ).all()
+    settled_tasks = {(source, task_id) for source, task_id in settled_rows}
+    seen: set[tuple[str, str]] = set()
+    items: list[PendingSettlement] = []
+    for row in estimated:
+        identity = (row.source, row.task_id)
+        if identity in settled_tasks or identity in seen:
+            continue
+        seen.add(identity)
+        items.append(
+            PendingSettlement(
+                source=row.source,
+                task_id=row.task_id,
+                owner_id=row.owner_id,
+                provider=row.provider,
+                model=row.model,
+                external_ref=row.external_ref,
+                kind=row.kind,  # type: ignore[arg-type]
+                template_key=row.template_key,
+                template_version=row.template_version,
+                template_name=row.template_name,
+                billing_mode=row.billing_mode,
+            )
+        )
+    return tuple(items[:limit])
+
+
+async def recent_settled(
+    *, providers: Sequence[str], lookback_hours: int = 24, limit: int = 200
+) -> tuple[SettledCandidate, ...]:
+    names = [item for item in dict.fromkeys(providers) if item]
+    if not names:
+        return ()
+    since = datetime.now(tz=UTC) - timedelta(hours=lookback_hours)
+    async with get_session_factory()() as session:
+        rows = list(
+            (
+                await session.scalars(
+                    select(GenerationChargeEvent)
+                    .where(
+                        GenerationChargeEvent.provider.in_(names),
+                        GenerationChargeEvent.stage == "settled",
+                        GenerationChargeEvent.occurred_at >= since,
+                    )
+                    .order_by(GenerationChargeEvent.occurred_at.desc())
+                    .limit(limit)
+                )
+            ).all()
+        )
+    return tuple(
+        SettledCandidate(
+            source=row.source,
+            task_id=row.task_id,
+            owner_id=row.owner_id,
+            provider=row.provider,
+            model=row.model,
+            external_ref=row.external_ref,
+            kind=row.kind,  # type: ignore[arg-type]
+            template_key=row.template_key,
+            template_version=row.template_version,
+            template_name=row.template_name,
+            billing_mode=row.billing_mode,
+        )
+        for row in rows
+    )
+
+
+__all__ = [
+    "pending_settlements",
+    "recent_settled",
+    "task_costs",
+    "template_estimate",
+    "usage_cost",
+]
