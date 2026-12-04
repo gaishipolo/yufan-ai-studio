@@ -81,6 +81,13 @@ logger = get_logger(__name__)
 #: 已提示过「记录缺时间字段」的 id；上限防长期进程内存膨胀。
 _BUDGET_MISSING_WARNED: set[str] = set()
 
+#: 已提示过「字段超长被截断」的 (列名, 任务号)；上限同上。
+#:
+#: 轮询每一跳都会重新落一次事件，一个**永久**超长的标签否则会每跳每字段吼一次：
+#: 日志量按任务量放大，真正的新问题反而被埋掉。所以按 (字段, 任务) 去重 ——
+#: 不按字段全局去重，是为了换一条记录时仍能留下可寻的线索。
+_CLIP_WARNED: set[tuple[str, str]] = set()
+
 JOB_SUBMIT = "generation.submit"
 JOB_POLL = "generation.poll"
 
@@ -198,17 +205,25 @@ def _clip_snapshot(
     **不要**拿它处理 `task_id` / `owner_id` / `external_ref`：身份字段被裁会把
     两条不同的事件压成一个键，那种超长必须报错（见 `infra.billing.store` 的
     `_guard_*`）。
+
+    警告按 (列名, 任务号) 只留一条（见 `_CLIP_WARNED`）：截断本身每次都做，
+    只是不再每跳重复同一句话。
     """
     if value is None or len(value) <= limit:
         return value
-    logger.warning(
-        "计费事件字段超长，按列宽截断 column=%s limit=%d len=%d kind=%s id=%s",
-        column,
-        limit,
-        len(value),
-        kind,
-        task_id,
-    )
+    key = (column, task_id)
+    if key not in _CLIP_WARNED:
+        if len(_CLIP_WARNED) > 512:
+            _CLIP_WARNED.clear()
+        _CLIP_WARNED.add(key)
+        logger.warning(
+            "计费事件字段超长，按列宽截断 column=%s limit=%d len=%d kind=%s id=%s",
+            column,
+            limit,
+            len(value),
+            kind,
+            task_id,
+        )
     return value[:limit]
 
 
@@ -555,6 +570,11 @@ class GenerationRunner:
                     with contextlib.suppress(Exception):
                         await provider.cancel(resolved_id)
                     return
+                # `mark_submitted` 只发一条 UPDATE，**不会**把新任务号回写进刚读出来的
+                # 这份记录（`generation/store.py` 的接口约定就是如此）。不在这里补一句，
+                # 下面同一分支上的同步终态补拉与 `_settle(external_id=...)` 拿到的都是
+                # `None` —— 补拉就会带着空 `external_ref` 去问上游，等于没问。
+                record.external_id = resolved_id
                 await session.commit()
                 await self._emit(
                     EVT_GENERATION_SUBMITTED,
@@ -572,6 +592,7 @@ class GenerationRunner:
                     # 之后一次轮询都不会走 —— 漏掉这里，声明了 `SettledBillingCapable`
                     # 的同步驱动永远拿不到真实结算值（只有预估）。放在 `_settle` 之前：
                     # 落库之后这条记录就冻结了，补拉再失败也只留日志，不影响判定。
+                    # 「至多一次」的边界见 `_settle_billing`（重放只会重复问上游）。
                     await self._settle_billing(
                         kind=kind,
                         record=record,
@@ -838,6 +859,7 @@ class GenerationRunner:
                         if state == GenerationState.SUCCEEDED:
                             # 终态补拉一次真实结算值（驱动支持的话）：预估与实扣
                             # 常常不等，差额由 store 按同键异值合成修正事件。
+                            # 「至多一次」的边界见 `_settle_billing`（重放只会重复问上游）。
                             await self._settle_billing(
                                 kind=kind,
                                 record=record,
@@ -862,6 +884,7 @@ class GenerationRunner:
                                 # 失败也是终态：驱动支持的话补拉一次结算值。
                                 # 放在落终态**之前**调 —— 落库之后这条记录就
                                 # 冻结了，补拉再失败也只留日志，不影响判定。
+                                # 「至多一次」的边界见 `_settle_billing`。
                                 await self._settle_billing(
                                     kind=kind,
                                     record=record,
@@ -1403,10 +1426,18 @@ class GenerationRunner:
     ) -> None:
         """终态补拉一次真实结算值（驱动没实现这个能力就跳过）。
 
-        每个终态最多调一次：这里不对账、不重试，补拉失败只留日志。
-        补拉拿到的样本走与轮询完全相同的落库路径，幂等键的重放保护由 store 负责
-        （同值重复上报会被忽略，异值才会追加修正）。
+        **「至多一次」是按「观察到的终态跃迁」算，不是按任务**：进程若在终态落库
+        之前崩过，下一跳会再观察到同一个终态、再调一次驱动。那是**重复问一次上游**，
+        不是重复扣费 —— 事件存储按幂等键合成（同值忽略、异值追加修正），账本仍然对。
+
+        这里不对账、不重试，补拉失败只留日志。补拉拿到的样本走与轮询完全相同的
+        落库路径，幂等键的重放保护由 store 负责。
+
+        没有计费端口时连上游都不问：样本拿回来也没人收，白花一次调用配额 ——
+        与 `_record_billing` 的「静默跳过」同一条规则。
         """
+        if billing() is None:
+            return
         if not isinstance(provider, SettledBillingCapable):
             return
         external_ref = record.external_id or ""
