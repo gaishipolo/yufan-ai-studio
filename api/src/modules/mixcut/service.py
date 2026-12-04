@@ -554,7 +554,7 @@ class MixcutAssetService:
             touched = True
         if touched:
             # 分类状态变了：版本 +1，让「发起时快照」的 AI 建议在应用时能被判为过期。
-            row.state_version += 1
+            row.classification_version += 1
         await self.session.commit()
 
         current_tags = list(
@@ -941,7 +941,7 @@ class MixcutAssetService:
                     .values(
                         category_id=category_id,
                         # 分类状态被改写：版本 +1（AI 建议的过期判断靠它）。
-                        state_version=MixcutAsset.state_version + 1,
+                        classification_version=MixcutAsset.classification_version + 1,
                     )
                 )
                 changed = [target for target in targets if category_of[target] != category_id]
@@ -1920,7 +1920,7 @@ class MixcutAssetService:
         await self.session.execute(
             update(MixcutAsset)
             .where(MixcutAsset.id.in_(list(reference_ids)))
-            .values(state_version=MixcutAsset.state_version + 1)
+            .values(classification_version=MixcutAsset.classification_version + 1)
         )
 
     def _to_out(

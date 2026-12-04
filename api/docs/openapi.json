@@ -1763,7 +1763,7 @@
           "混剪"
         ],
         "summary": "从未分类素材发起 AI 分类任务（排队，逐条产出建议）",
-        "description": "校验通过后建任务与逐条建议占位，状态 `queued`；本接口不调用模型。\n\n- 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；\n- 素材：1–10 条、不能重复、全部未分类、全部视频、原片 ≤50MB 且 ≤30 秒；\n- 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；\n- 同一素材同时只能有一条未处理的建议（不重复计费）。",
+        "description": "校验通过后建任务与逐条建议占位，状态 `queued`；本接口不调用模型。\n\n- 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；\n- 素材：1–10 条、不能重复、全部未分类、全部视频、原片 ≤50MB 且 ≤30 秒；\n- 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；\n- 同一素材同时只能有一条待处理/运行中的建议（不重复计费）。",
         "operationId": "create_classification_task_api_v1_mixcut_classification_tasks_post",
         "requestBody": {
           "content": {
@@ -1810,7 +1810,7 @@
           "混剪"
         ],
         "summary": "分类任务状态、汇总与逐条建议",
-        "description": "重新打开历史任务的结果。\n\n- 权限：`mixcut:asset:classify`（与发起同一开关：能看到付费结果的人就是能发起的人）；\n- 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。",
+        "description": "重新打开历史任务的结果。\n\n- 权限：`mixcut:asset:read`（查看付费结果不额外收钱；发起/取消才要 classify）；\n- 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。",
         "operationId": "get_classification_task_api_v1_mixcut_classification_tasks__task_id__get",
         "security": [
           {
@@ -19489,6 +19489,11 @@
             "title": "Libraryassetid",
             "default": ""
           },
+          "position": {
+            "type": "integer",
+            "title": "Position",
+            "default": 0
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -19615,7 +19620,7 @@
             },
             "type": "array",
             "title": "Assetids",
-            "description": "剪辑素材引用 id 列表；10 条以内、不能重复、且必须都是未分类视频"
+            "description": "剪辑素材引用 id 列表；10 条以内、重复直接拒绝（不去重）、且必须都是未分类视频"
           }
         },
         "type": "object",

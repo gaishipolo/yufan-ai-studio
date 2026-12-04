@@ -255,12 +255,12 @@ class MixcutClassifyTaskIn(CamelModel):
     成任务快照——否则「确认弹窗里的模型」和「真正发出去的模型」可能不是同一个。
     """
 
-    #: 剪辑素材引用 id（不是素材库原片 id）；去重后必须是 1–10 条
+    #: 剪辑素材引用 id（不是素材库原片 id）；1–10 条、重复直接拒绝
     asset_ids: list[str] = Field(
         default_factory=list,
         description=(
-            f"剪辑素材引用 id 列表；{MAX_CLASSIFY_BATCH_SIZE} 条以内、不能重复、"
-            "且必须都是未分类视频"
+            f"剪辑素材引用 id 列表；{MAX_CLASSIFY_BATCH_SIZE} 条以内、重复直接拒绝"
+            "（不去重）、且必须都是未分类视频"
         ),
     )
 
@@ -290,6 +290,8 @@ class MixcutClassifySuggestionOut(CamelModel):
     asset_id: str
     #: 发起时的素材库原片 id（溯源用）
     library_asset_id: str = ""
+    #: 任务内顺序 = 发起时用户勾选的顺序；读取按它排序
+    position: int = 0
     #: 待处理 / 运行 / 成功 / 失败 / 已应用 / 已跳过
     status: str
     #: 空值 = 模型判断不出类别（或还没跑）；此时 `tag_ids` 为空
@@ -303,7 +305,7 @@ class MixcutClassifySuggestionOut(CamelModel):
     completion_tokens: int = 0
     total_tokens: int = 0
     elapsed_ms: int = 0
-    #: 发起时的素材版本：应用时用它判断素材是否已被人工改过
+    #: 发起时的素材分类版本：应用时用它判断素材是否已被人工改过
     asset_version: int = 0
     applied_by: str = ""
     applied_at: UtcDateTime | None = None

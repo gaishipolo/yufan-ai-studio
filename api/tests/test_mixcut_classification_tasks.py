@@ -19,12 +19,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from library_support import insert_asset, make_user, put_blob
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from core import audit
 from db.app_meta import AppMeta
 from db.session import get_session_factory
-from modules.mixcut import classification_config
+from modules.mixcut import classification_config, classification_tasks
 from modules.mixcut.classification_settings import CLASSIFICATION_SETTINGS_KEY
 from modules.mixcut.models import (
     MixcutAsset,
@@ -205,8 +205,42 @@ def _asset_row(reference_id: str) -> dict[str, Any]:
             assert row is not None
             return {
                 "category_id": row.category_id,
-                "state_version": row.state_version,
+                "classification_version": row.classification_version,
             }
+
+    return asyncio.run(run())
+
+
+def _task_count() -> int:
+    async def run() -> int:
+        async with get_session_factory()() as session:
+            return int(
+                (await session.scalar(select(func.count()).select_from(MixcutClassificationTask)))
+                or 0
+            )
+
+    return asyncio.run(run())
+
+
+def _suggestion_rows(task_id: str) -> list[dict[str, Any]]:
+    async def run() -> list[dict[str, Any]]:
+        async with get_session_factory()() as session:
+            rows = (
+                await session.scalars(
+                    select(MixcutClassificationSuggestion)
+                    .where(MixcutClassificationSuggestion.task_id == task_id)
+                    .order_by(MixcutClassificationSuggestion.position)
+                )
+            ).all()
+            return [
+                {
+                    "asset_id": row.asset_id,
+                    "position": row.position,
+                    "status": row.status,
+                    "error": row.error,
+                }
+                for row in rows
+            ]
 
     return asyncio.run(run())
 
@@ -240,10 +274,30 @@ def _force_task_status(task_id: str, status: str) -> None:
     asyncio.run(run())
 
 
-def _seed_pending_suggestion(reference_id: str, library_asset_id: str) -> None:
-    """直接插一条「待处理」建议：模拟另一个任务已经占用这条素材。"""
+def _force_suggestion_status(asset_id: str, status: str) -> None:
+    """把某素材上的建议直接改成指定状态（模拟 worker 已跑完）。"""
 
     async def run() -> None:
+        async with get_session_factory()() as session:
+            rows = (
+                await session.scalars(
+                    select(MixcutClassificationSuggestion).where(
+                        MixcutClassificationSuggestion.asset_id == asset_id
+                    )
+                )
+            ).all()
+            assert rows
+            for row in rows:
+                row.status = status
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _seed_pending_suggestion(reference_id: str, library_asset_id: str) -> str:
+    """直接插一条「待处理」建议：模拟另一个任务已经占用这条素材；返回任务 id。"""
+
+    async def run() -> str:
         async with get_session_factory()() as session:
             task = MixcutClassificationTask(
                 created_by="someone",
@@ -264,8 +318,9 @@ def _seed_pending_suggestion(reference_id: str, library_asset_id: str) -> None:
                 )
             )
             await session.commit()
+            return task.id
 
-    asyncio.run(run())
+    return asyncio.run(run())
 
 
 # --------------------------------------------------------------------------- #
@@ -308,6 +363,8 @@ def test_create_task_queues_task_and_pending_suggestions(
 
     suggestions = data["suggestions"]
     assert [item["assetId"] for item in suggestions] == [first, second]
+    # 顺序 = 用户勾选顺序（position 从 0 起）；读取也按它排，不靠时间戳。
+    assert [item["position"] for item in suggestions] == [0, 1]
     for item in suggestions:
         assert item["status"] == "pending"
         assert item["categoryId"] is None
@@ -433,6 +490,87 @@ def test_asset_already_in_another_task_is_rejected(
 
 
 # --------------------------------------------------------------------------- #
+# 占用口径：只锁「待处理 / 运行中」；旧的已成功未应用建议被新任务接管
+# --------------------------------------------------------------------------- #
+def test_new_task_supersedes_an_unapplied_succeeded_suggestion(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧建议已出结论但没应用：新任务接管素材，旧建议置为「已跳过」但保留历史。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+
+    first_task = _create(client, headers, [reference_id]).json()["data"]["id"]
+    _force_suggestion_status(reference_id, "succeeded")
+
+    created = _create(client, headers, [reference_id])
+    assert created.status_code == 201, created.text
+    second_task = created.json()["data"]["id"]
+
+    old_rows = _suggestion_rows(first_task)
+    assert [row["status"] for row in old_rows] == ["skipped"]
+    assert "接管" in old_rows[0]["error"]
+    # 历史仍可打开：旧任务与它的建议都还在，只是不再挡路。
+    old_task = client.get(
+        f"{API}/mixcut/classification/tasks/{first_task}", headers=headers
+    )
+    assert old_task.status_code == 200, old_task.text
+    assert old_task.json()["data"]["suggestions"][0]["status"] == "skipped"
+
+    new_rows = _suggestion_rows(second_task)
+    assert [row["status"] for row in new_rows] == ["pending"]
+
+
+def test_failed_suggestion_neither_blocks_nor_is_superseded(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """失败建议不挡新任务，也不会被新任务改成「已跳过」（手动重试还要用它）。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+
+    first_task = _create(client, headers, [reference_id]).json()["data"]["id"]
+    _force_suggestion_status(reference_id, "failed")
+
+    created = _create(client, headers, [reference_id])
+    assert created.status_code == 201, created.text
+    assert [row["status"] for row in _suggestion_rows(first_task)] == ["failed"]
+
+
+def test_duplicate_active_suggestion_is_caught_by_the_unique_index(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """应用层的「查无占用」漏掉并发插入时，部分唯一索引必须兜住（回 422，不是双收费）。
+
+    串行测试构造不出真并发，这里把「锁内查占用」这一步短路掉，复现那个窗口：
+    另一个请求在两次查询之间插入了同一素材的 `pending` 建议。若没有数据库索引，
+    第二个任务会插进去，同一素材被两个任务各收一次费。
+    """
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    seed_task = _seed_pending_suggestion(reference_id, f"lib-{reference_id}")
+
+    async def skip_check(session: object, asset_ids: object) -> None:
+        return None
+
+    monkeypatch.setattr(
+        classification_tasks, "_require_no_active_suggestion", skip_check
+    )
+    before = _task_count()
+
+    response = _create(client, headers, [reference_id])
+    assert response.status_code == 422, response.text
+    assert "已经在另一次分类任务里" in response.json()["message"]
+    # 整笔回滚：冲突失败的任务行不能留下（否则历史里多一条永远排队的任务）。
+    assert _task_count() == before
+    assert [row["status"] for row in _suggestion_rows(seed_task)] == ["pending"]
+
+
+# --------------------------------------------------------------------------- #
 # 发起校验：模型与原片
 # --------------------------------------------------------------------------- #
 def test_missing_model_is_rejected(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -547,6 +685,49 @@ def test_raw_response_is_hidden_until_requested(
     )
 
 
+def test_suggestions_are_read_in_position_order(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """读取按 `position` 排序，而不是创建时间。
+
+    同一批建议的时间戳可能打平（Windows 的 datetime 精度比 Linux 低），靠时间戳
+    排序会让「用户勾选顺序」在进度条上随机跳。这里把两条的 position 对调：读取
+    结果必须跟着 position 翻过来，证明排序依据就是它。
+    """
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second]).json()["data"]["id"]
+
+    async def swap() -> None:
+        async with get_session_factory()() as session:
+            rows = {
+                row.asset_id: row
+                for row in (
+                    await session.scalars(
+                        select(MixcutClassificationSuggestion).where(
+                            MixcutClassificationSuggestion.task_id == task_id
+                        )
+                    )
+                ).all()
+            }
+            rows[first].position, rows[second].position = 1, 0
+            await session.commit()
+
+    asyncio.run(swap())
+
+    detail = client.get(
+        f"{API}/mixcut/classification/tasks/{task_id}", headers=headers
+    )
+    assert detail.status_code == 200, detail.text
+    assert [item["assetId"] for item in detail.json()["data"]["suggestions"]] == [
+        second,
+        first,
+    ]
+
+
 def test_unknown_task_is_404(client: TestClient) -> None:
     headers, _ = _admin(client)
     response = client.get(
@@ -604,9 +785,9 @@ def test_cancel_finished_task_is_rejected(
 
 
 # --------------------------------------------------------------------------- #
-# 权限：发起、读取、取消都归 `mixcut:asset:classify`
+# 权限：读取归 `mixcut:asset:read`；发起/取消归 `mixcut:asset:classify`
 # --------------------------------------------------------------------------- #
-def test_classify_permission_gates_every_task_endpoint(
+def test_read_permission_views_tasks_but_classify_is_needed_to_spend(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     admin, owner_id = _admin(client)
@@ -615,33 +796,47 @@ def test_classify_permission_gates_every_task_endpoint(
     reference_id = _video_reference(client, admin, owner_id)
     task_id = _create(client, admin, [reference_id]).json()["data"]["id"]
 
+    # 只有读权限：能回看任务与建议（看结果不再花钱），不能发起/取消。
     _, reader = make_user(client, admin, ["mixcut:asset:read"])
+    read = client.get(f"{API}/mixcut/classification/tasks/{task_id}", headers=reader)
+    assert read.status_code == 200, read.text
     create = _create(client, reader, [reference_id])
     assert create.status_code == 403, create.text
-    read = client.get(f"{API}/mixcut/classification/tasks/{task_id}", headers=reader)
-    assert read.status_code == 403, read.text
+    assert "mixcut:asset:classify" in create.json()["message"]
     cancel = client.post(
         f"{API}/mixcut/classification/tasks/{task_id}/cancel", headers=reader
     )
     assert cancel.status_code == 403, cancel.text
 
-    # 有权限的另一个用户能看到同一个任务（分类结果是共享的，不是发起人的私产）。
-    _, classifier = make_user(client, admin, ["mixcut:asset:read", "mixcut:asset:classify"])
-    allowed = client.get(f"{API}/mixcut/classification/tasks/{task_id}", headers=classifier)
-    assert allowed.status_code == 200, allowed.text
+    # 只有 classify、没有 read：读不到任务（读走 `mixcut:asset:read`）。
+    _, classifier = make_user(client, admin, ["mixcut:asset:classify"])
+    denied_read = client.get(
+        f"{API}/mixcut/classification/tasks/{task_id}", headers=classifier
+    )
+    assert denied_read.status_code == 403, denied_read.text
+    assert "mixcut:asset:read" in denied_read.json()["message"]
+
+    # 分类结果共享：有读权限的第三方能看到别人发起的任务。
+    _, other_reader = make_user(client, admin, ["mixcut:asset:read"])
+    shared = client.get(
+        f"{API}/mixcut/classification/tasks/{task_id}", headers=other_reader
+    )
+    assert shared.status_code == 200, shared.text
 
 
 # --------------------------------------------------------------------------- #
-# 素材版本：改了分类状态就要 +1，否则「发起时版本」形同虚设
+# 素材分类版本：改了类别/标签就要 +1，否则「发起时版本」形同虚设
 # --------------------------------------------------------------------------- #
-def test_asset_version_bumps_on_classification_writes(
+def test_classification_version_bumps_on_classification_writes(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import uuid
+
     headers, owner_id = _admin(client)
     _install_provider(monkeypatch)
     _save_settings(client, headers)
     reference_id = _video_reference(client, headers, owner_id)
-    assert _asset_row(reference_id)["state_version"] == 0
+    assert _asset_row(reference_id)["classification_version"] == 0
 
     patched = client.patch(
         f"{API}/mixcut/assets/{reference_id}",
@@ -649,7 +844,7 @@ def test_asset_version_bumps_on_classification_writes(
         headers=headers,
     )
     assert patched.status_code == 200, patched.text
-    assert _asset_row(reference_id)["state_version"] == 1
+    assert _asset_row(reference_id)["classification_version"] == 1
 
     bulk = client.post(
         f"{API}/mixcut/assets/bulk",
@@ -659,7 +854,34 @@ def test_asset_version_bumps_on_classification_writes(
     assert bulk.status_code == 200, bulk.text
     row = _asset_row(reference_id)
     assert row["category_id"] == "cat_mid"
-    assert row["state_version"] == 2
+    assert row["classification_version"] == 2
+
+    # 批量加/摘标签同样属于分类状态：各 +1（应用建议的过期判断靠这个版本）。
+    tag = client.post(
+        f"{API}/mixcut/tags",
+        json={
+            "name": f"分类版本标签-{uuid.uuid4().hex[:8]}",
+            "categoryId": "cat_mid",
+        },
+        headers=headers,
+    )
+    assert tag.status_code == 201, tag.text
+    tag_id = tag.json()["data"]["id"]
+    added = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": [reference_id], "action": "addTags", "tagIds": [tag_id]},
+        headers=headers,
+    )
+    assert added.status_code == 200, added.text
+    assert _asset_row(reference_id)["classification_version"] == 3
+
+    removed = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": [reference_id], "action": "removeTags", "tagIds": [tag_id]},
+        headers=headers,
+    )
+    assert removed.status_code == 200, removed.text
+    assert _asset_row(reference_id)["classification_version"] == 4
 
     # 只改位置（不属于分类状态）不动版本：否则每次移动都会让在途建议「过期」。
     moved = client.post(
@@ -668,4 +890,7 @@ def test_asset_version_bumps_on_classification_writes(
         headers=headers,
     )
     assert moved.status_code == 200, moved.text
-    assert _asset_row(reference_id)["state_version"] == 2
+    assert _asset_row(reference_id)["classification_version"] == 4
+
+    # 造的标签用完删掉：别把词表留给别的文件的计数断言。
+    assert client.delete(f"{API}/mixcut/tags/{tag_id}", headers=headers).status_code == 200

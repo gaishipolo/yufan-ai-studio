@@ -627,7 +627,7 @@ async def create_classification_task(
     - 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；
     - 素材：1–10 条、不能重复、全部未分类、全部视频、原片 ≤50MB 且 ≤30 秒；
     - 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；
-    - 同一素材同时只能有一条未处理的建议（不重复计费）。
+    - 同一素材同时只能有一条待处理/运行中的建议（不重复计费）。
     """
     return ApiResponse.ok(
         await classification_tasks.create_task(session, actor, payload.asset_ids)
@@ -641,7 +641,7 @@ async def create_classification_task(
 async def get_classification_task(
     task_id: str,
     session: SessionDep,
-    actor: MixcutClassifyDep,
+    actor: MixcutAssetReadDep,
     include_raw: Annotated[
         bool,
         Query(
@@ -652,7 +652,7 @@ async def get_classification_task(
 ) -> ApiResponse[MixcutClassifyTaskOut]:
     """重新打开历史任务的结果。
 
-    - 权限：`mixcut:asset:classify`（与发起同一开关：能看到付费结果的人就是能发起的人）；
+    - 权限：`mixcut:asset:read`（查看付费结果不额外收钱；发起/取消才要 classify）；
     - 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。
     """
     return ApiResponse.ok(

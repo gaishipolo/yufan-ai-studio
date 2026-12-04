@@ -1269,6 +1269,7 @@ export interface MixcutClassifySuggestionOut {
   id: string;
   assetId: string;
   libraryAssetId?: string;
+  position?: number;
   status: string;
   categoryId?: string | null;
   tagIds?: string[];
@@ -1292,7 +1293,7 @@ export interface MixcutClassifySuggestionOut {
 只传素材：模型、提示词与参数来自 LLM 配置页保存的生产配置，并在发起时冻结
 成任务快照——否则「确认弹窗里的模型」和「真正发出去的模型」可能不是同一个。 */
 export interface MixcutClassifyTaskIn {
-  /** 剪辑素材引用 id 列表；10 条以内、不能重复、且必须都是未分类视频 */
+  /** 剪辑素材引用 id 列表；10 条以内、重复直接拒绝（不去重）、且必须都是未分类视频 */
   assetIds?: string[];
 }
 

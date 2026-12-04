@@ -1,21 +1,31 @@
 """AI 分类：任务表、建议表，以及素材的分类版本列。
 
-三件事一起上，因为它们是同一个不变量的三个部分：
+四件事一起上，因为它们是同一个不变量的几个部分：
 
 1. `mixcut_classification_tasks`：一次批量分类运行（发起人、模型、提示词版本、
    设置快照、状态、总数/成功/失败、起止与错误）；
-2. `mixcut_classification_suggestions`：逐条建议（状态、类别/标签/置信度/理由、
-   原始响应、用量、耗时、**发起时的素材版本**、应用信息）；
-3. `mixcut_assets.state_version`：素材分类状态的乐观锁版本。
+2. `mixcut_classification_suggestions`：逐条建议（顺序 `position`、状态、类别/标签/
+   置信度/理由、原始响应、用量、耗时、**发起时的素材分类版本**、应用信息）；
+3. `mixcut_assets.classification_version`：素材分类状态的版本；
+4. `uq_mixcut_classification_suggestions_active_asset`：**部分唯一索引**——同一素材
+   同时最多一条 `pending` / `running` 建议。应用层的「查一下有没有被占用」挡不住
+   两个并发发起：两次查询都看不到对方，于是同一条素材被两个任务各收一次费。
+   唯一索引把这条不变量交给数据库，第二个插入失败后由接口转成 422。
 
-## 为什么现在加 `state_version`
+## 为什么叫 `classification_version` 而不是 `state_version`
+
+工单（`mixcut_orders`）与素材库资产（`assets`）的 `state_version` 是通用乐观锁：
+任何一次业务写都会前进。这里的列只在**分类状态**（类别 / 标签）被写时前进，
+移动/复制/改名都不动它；同名会让人误以为可以拿它做通用并发控制。
+
+## 为什么现在加这一列
 
 建议记的是「发起那一刻的判断」。人工可能在这期间已经把素材归好类；应用建议时
 必须能证明这条素材从发起到现在没被改过。只比 `category_id` 不够——人工把它改成
 B 又改回 A，两次写之间 AI 的结论已经不能代表现在。版本列默认 0，
 **已有行不需要回填**（历史行没有在途建议，0 就是它们的真实版本）。
 
-升级不写任何数据；回退**删掉这三样**（任务与建议是本次新增的能力，没有它时
+升级不写任何数据；回退**删掉这四样**（任务与建议是本次新增的能力，没有它时
 这些行没有任何读者）。回退是有损的：已经产生的分类历史随能力一起消失。
 
 Revision ID: e4b1c9a72d38
@@ -38,6 +48,10 @@ depends_on = None
 _TASKS = "mixcut_classification_tasks"
 _SUGGESTIONS = "mixcut_classification_suggestions"
 _ASSETS = "mixcut_assets"
+
+#: 「待处理 / 运行中」的占用条件：与 `status.py` 的
+#: `CLASSIFY_SUGGESTION_ACTIVE_STATUSES` 必须一致（部分索引的谓词是写死的 SQL）。
+_ACTIVE_STATUSES = "status IN ('pending', 'running')"
 
 
 def upgrade() -> None:
@@ -77,6 +91,8 @@ def upgrade() -> None:
         sa.Column("task_id", sa.String(length=32), nullable=False),
         sa.Column("asset_id", sa.String(length=32), nullable=False),
         sa.Column("library_asset_id", sa.String(length=32), nullable=False),
+        # 发起时用户勾选的顺序：读取按它排序（同一批的时间戳会打平）。
+        sa.Column("position", sa.Integer(), nullable=False),
         sa.Column("status", sa.String(length=20), nullable=False),
         sa.Column("category_id", sa.String(length=32), nullable=True),
         sa.Column("tag_ids", sa.JSON(), nullable=False),
@@ -109,13 +125,23 @@ def upgrade() -> None:
     op.create_index(
         "ix_mixcut_classification_suggestions_created_at", _SUGGESTIONS, ["created_at"]
     )
+    # 部分唯一索引：同一素材同时最多一条「待处理 / 运行中」建议。PG 与 sqlite 都支持
+    # 带 WHERE 的索引；必须同时给两个方言参数，测试（sqlite）与生产（PG）才都生效。
+    op.create_index(
+        "uq_mixcut_classification_suggestions_active_asset",
+        _SUGGESTIONS,
+        ["asset_id"],
+        unique=True,
+        sqlite_where=sa.text(_ACTIVE_STATUSES),
+        postgresql_where=sa.text(_ACTIVE_STATUSES),
+    )
 
     # 新列必须带 server_default：batch 模式重建表时 `INSERT ... SELECT` 只带原有列，
     # NOT NULL 的新列没有默认值就会在**有数据的库**上炸（本仓踩过一次）。
     with op.batch_alter_table(_ASSETS) as batch:
         batch.add_column(
             sa.Column(
-                "state_version",
+                "classification_version",
                 sa.Integer(),
                 nullable=False,
                 server_default="0",
@@ -124,8 +150,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 回退顺序与升级相反：先撤列，再删两张表。分类历史随能力一起下线。
+    # 回退顺序与升级相反：先撤列，再删表（索引随表一起消失）。分类历史随能力下线。
     with op.batch_alter_table(_ASSETS) as batch:
-        batch.drop_column("state_version")
+        batch.drop_column("classification_version")
     op.drop_table(_SUGGESTIONS)
     op.drop_table(_TASKS)

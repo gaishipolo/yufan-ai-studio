@@ -22,6 +22,18 @@
 取消只改状态、不打断任何在途请求（本层手上根本没有请求）：`queued` / `running`
 的任务置为 `cancelled`，还没开始的建议置为 `skipped`。执行方每次取下一 条之前
 必须重新读任务状态；在途那一条跑完由它自己落结论，但**不得自动应用**。
+
+## 同一素材不被两个任务重复收费
+
+「一条素材同时只能属于一条待处理/运行中建议」有三道闸：
+
+1. 建任务前 `SELECT ... FOR UPDATE` 锁住选中的素材行（PG 上行锁；SQLite 单写者
+   本来就串行，SQLAlchemy 会静默忽略这个子句）。锁在**按 id 排序**后获取，避免
+   两个批次交叉勾选时互相等出死锁；
+2. 锁内查一遍有没有 `pending` / `running` 建议，有就 422；
+3. 建议表的**部分唯一索引**（`status IN ('pending','running')` 时 `asset_id` 唯一）
+   兜底：应用层两次「查无占用」都通过时，第二条插入由数据库拒绝，接口照样回 422。
+   没有它，两个人同时点发起就是同一素材被收两次费。
 """
 
 from __future__ import annotations
@@ -31,6 +43,7 @@ from typing import Any, cast
 
 from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.audit import record as audit
@@ -115,10 +128,20 @@ def _problem_message(headline: str, problems: Sequence[str]) -> str:
 async def _load_references(
     session: AsyncSession, asset_ids: Sequence[str]
 ) -> list[MixcutAsset]:
-    """按请求顺序取引用行；缺一条就整体拒绝（不能只分类"还在的那几条"）。"""
+    """按请求顺序取引用行（并锁住选中行）；缺一条就整体拒绝。
+
+    `FOR UPDATE` 把「同一素材的两次发起」串行化：第二个请求要等第一个提交后才拿
+    得到行，那时它再查占用就能看到刚插进去的 `pending` 建议。锁按 `id` 排序获取，
+    两个批次勾选顺序不同也不会交叉等锁。SQLite 没有行锁但单写者本来就串行，
+    SQLAlchemy 会静默忽略 `FOR UPDATE`（与 `library.access.load_asset_for_update`
+    同一约定）。
+    """
     rows = (
         await session.scalars(
-            select(MixcutAsset).where(MixcutAsset.id.in_(list(asset_ids)))
+            select(MixcutAsset)
+            .where(MixcutAsset.id.in_(list(asset_ids)))
+            .order_by(MixcutAsset.id)
+            .with_for_update()
         )
     ).all()
     by_id = {row.id: row for row in rows}
@@ -142,9 +165,11 @@ def _require_unclassified(rows: Sequence[MixcutAsset]) -> None:
 async def _require_no_active_suggestion(
     session: AsyncSession, asset_ids: Sequence[str]
 ) -> None:
-    """一条素材同一时间最多属于一个未应用建议。
+    """一条素材同一时间最多属于一条「待处理 / 运行中」建议。
 
-    否则同一素材会被两个任务各收一次费，审核时也分不清该应用哪一条。
+    占用只看 `pending` / `running`：已有结论的 `succeeded` 不挡新任务（新任务会把
+    它置为「已跳过」并保留历史），`failed` 则留给手动重试，不能因为一次失败就永久
+    锁住这条素材。否则同一素材会被两个任务各收一次费，审核时也分不清该应用哪一条。
     """
     busy = list(
         await session.scalars(
@@ -162,9 +187,37 @@ async def _require_no_active_suggestion(
         # 具体是哪几条放在 details 里给排障和前端高亮用。
         raise MixcutClassifyTaskInvalid(
             f"有 {len(unique)} 条素材已经在另一次分类任务里，"
-            "同一素材同时只能有一条未处理的建议；请等那次任务结束或取消后再发起",
+            "同一素材同时只能有一条待处理的建议；请等那次任务结束或取消后再发起",
             details={"assetIds": unique},
         )
+
+
+async def _supersede_stale_suggestions(
+    session: AsyncSession, asset_ids: Sequence[str]
+) -> None:
+    """新任务接管素材：旧的、已有结论但从未应用的 `succeeded` 建议置为「已跳过」。
+
+    为什么不留着当候选：审核视图里一条素材出现两条候选建议，操作人无从选择，
+    也分不清哪条的素材版本还对得上。历史仍然保留（状态改为 `skipped`、写清原因），
+    「谁在什么时候用哪个模型判过什么」照样查得到。
+
+    `failed` 不动：失败建议的正路是手动重试（ticket 03），把它一并跳过会让「重试」
+    在发起新任务后失去对象；`applied` 更不能动（那是已经写进素材的事实）。
+    """
+    if not asset_ids:
+        return
+    await session.execute(
+        update(MixcutClassificationSuggestion)
+        .where(
+            MixcutClassificationSuggestion.asset_id.in_(list(asset_ids)),
+            MixcutClassificationSuggestion.status
+            == str(ClassifySuggestionStatus.SUCCEEDED),
+        )
+        .values(
+            status=str(ClassifySuggestionStatus.SKIPPED),
+            error="该素材已由更新的分类任务接管，这条旧建议未应用，已跳过",
+        )
+    )
 
 
 def _snapshot(state: ClassificationSettingsState) -> tuple[str, dict[str, Any]]:
@@ -254,6 +307,7 @@ def _suggestion_out(
         id=row.id,
         asset_id=row.asset_id,
         library_asset_id=row.library_asset_id,
+        position=row.position,
         status=row.status,
         category_id=row.category_id,
         tag_ids=list(row.tag_ids or []),
@@ -312,6 +366,9 @@ async def create_task(
     model, snapshot = _snapshot(await read_classification_settings(session))
     await _check_media(session, actor, rows)
 
+    # 所有校验都通过之后才动旧建议：校验失败的请求不该把别人的历史改掉。
+    await _supersede_stale_suggestions(session, wanted)
+
     task = MixcutClassificationTask(
         created_by=actor.id,
         status=str(ClassifyTaskStatus.QUEUED),
@@ -322,18 +379,29 @@ async def create_task(
     )
     session.add(task)
     await session.flush()
-    for row in rows:
+    for position, row in enumerate(rows):
         session.add(
             MixcutClassificationSuggestion(
                 task_id=task.id,
                 asset_id=row.id,
                 library_asset_id=row.library_asset_id,
+                # 任务内顺序 = 用户勾选顺序；读取按它排序。
+                position=position,
                 status=str(ClassifySuggestionStatus.PENDING),
-                # 发起时的素材版本：应用时用它判断素材是否已被人工改过。
-                asset_version=row.state_version,
+                # 发起时的素材分类版本：应用时用它判断素材是否已被人工改过。
+                asset_version=row.classification_version,
             )
         )
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        # 部分唯一索引兜底：另一个请求在我们「查无占用」之后、提交之前插入了同一
+        # 素材的 pending 建议。回滚整笔（任务行也不能留下），按同一种 422 报出去。
+        await session.rollback()
+        raise MixcutClassifyTaskInvalid(
+            "有素材刚刚被另一次分类任务占用，已经在另一次分类任务里；"
+            "同一素材同时只能有一条待处理的建议，请刷新后重试"
+        ) from exc
 
     # TODO(3b): 入队 `mixcut.classify`——`payload={"taskId": task.id}`，
     # `idempotency_key=f"mixcut.classify:{task.id}"`，`max_attempts=1`（与
@@ -358,7 +426,10 @@ async def create_task(
         await session.scalars(
             select(MixcutClassificationSuggestion)
             .where(MixcutClassificationSuggestion.task_id == task.id)
-            .order_by(MixcutClassificationSuggestion.created_at)
+            .order_by(
+                MixcutClassificationSuggestion.position,
+                MixcutClassificationSuggestion.id,
+            )
         )
     )
     return _task_out(task, suggestions, include_raw=False)
@@ -379,7 +450,10 @@ async def get_task(
         await session.scalars(
             select(MixcutClassificationSuggestion)
             .where(MixcutClassificationSuggestion.task_id == task.id)
-            .order_by(MixcutClassificationSuggestion.created_at)
+            .order_by(
+                MixcutClassificationSuggestion.position,
+                MixcutClassificationSuggestion.id,
+            )
         )
     )
     return _task_out(task, suggestions, include_raw=include_raw)

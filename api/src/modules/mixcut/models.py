@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -107,13 +108,17 @@ class MixcutAsset(Base, UUIDMixin, TimestampMixin):
     # 可空 = 「未分类」：允许先入库再补类别；不变量是未分类行**没有**标签。
     category_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_by: Mapped[str] = mapped_column(String(32), nullable=False)
-    # 分类状态的乐观锁版本：改类别 / 改标签时递增，**其他写（移动、复制）不动它**。
+    # 分类状态的版本：改类别 / 改标签时递增，**其他写（移动、复制）不动它**。
     #
     # 为什么需要：AI 建议是「发起时的判断」，人工可能在这期间已经把素材归好类。
     # 应用建议时必须能证明「这条素材从发起到现在没被人动过」，只比 `category_id`
     # 不够——人工把类别改成 B 又改回 A，两次写之间 AI 的结论已经不能代表现在。
     # 分类任务在建任务时把当前版本抄进建议（`asset_version`），应用时做 CAS。
-    state_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # 刻意**不叫** `state_version`：工单与素材库资产的 `state_version` 是通用乐观锁，
+    # 这里只在分类状态（类别/标签）写入时前进，两者语义不同，别混用。
+    classification_version: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
 
 
 class MixcutAssetProjection(Base, TimestampMixin):
@@ -326,6 +331,12 @@ class MixcutClassificationSuggestion(Base, UUIDMixin, TimestampMixin):
 
     `asset_id` 是剪辑素材**引用** id；`library_asset_id` 是发起时的原片 id，
     只做溯源快照（引用被删后仍能回答"当时分类的是哪个文件"）。两者都不做外键。
+
+    ## 「同一素材最多一条待处理建议」由数据库兜底
+
+    `uq_mixcut_classification_suggestions_active_asset` 是**部分唯一索引**：只对
+    `pending` / `running` 的行生效。应用层先查一遍再插，但两人同时发起时两次
+    「查无占用」都能通过；只有索引能让第二条插入失败（转成 422，而不是双收费）。
     """
 
     __tablename__ = "mixcut_classification_suggestions"
@@ -333,6 +344,15 @@ class MixcutClassificationSuggestion(Base, UUIDMixin, TimestampMixin):
         Index("ix_mixcut_classification_suggestions_task", "task_id"),
         Index("ix_mixcut_classification_suggestions_asset", "asset_id"),
         Index("ix_mixcut_classification_suggestions_status", "status"),
+        # 部分唯一索引：同一素材同时最多一条「待处理 / 运行中」建议。
+        # `sqlite_where` 与 `postgresql_where` 都要给：测试跑 sqlite、生产跑 PG。
+        Index(
+            "uq_mixcut_classification_suggestions_active_asset",
+            "asset_id",
+            unique=True,
+            sqlite_where=text("status IN ('pending', 'running')"),
+            postgresql_where=text("status IN ('pending', 'running')"),
+        ),
     )
 
     task_id: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -340,6 +360,8 @@ class MixcutClassificationSuggestion(Base, UUIDMixin, TimestampMixin):
     asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
     #: 发起时的素材库原片 id（溯源用，不做外键）
     library_asset_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    #: 任务内的顺序 = 发起时用户勾选的顺序；读取按它排序（时间戳在同批里会打平）。
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
     #: 空值 = 模型判断不出类别（或还没跑）；此时 `tag_ids` 必为空。
     category_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -354,7 +376,7 @@ class MixcutClassificationSuggestion(Base, UUIDMixin, TimestampMixin):
     total_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     #: 模型调用耗时（毫秒）；没跑过是 0
     elapsed_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    #: 发起时的素材版本（`MixcutAsset.state_version`）：应用时用它做 CAS。
+    #: 发起时的素材分类版本（`MixcutAsset.classification_version`）：应用时用它做 CAS。
     asset_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     #: 应用信息：谁、何时、真正写进素材的类别/标签（人工可改建议后再应用）
     applied_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)

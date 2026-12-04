@@ -2046,13 +2046,13 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 - 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；
 - 素材：1–10 条、不能重复、全部未分类、全部视频、原片 ≤50MB 且 ≤30 秒；
 - 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；
-- 同一素材同时只能有一条未处理的建议（不重复计费）。
+- 同一素材同时只能有一条待处理/运行中的建议（不重复计费）。
 
 **请求体** `MixcutClassifyTaskIn`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `assetIds` | `string[]` | 否 | 剪辑素材引用 id 列表；10 条以内、不能重复、且必须都是未分类视频 |
+| `assetIds` | `string[]` | 否 | 剪辑素材引用 id 列表；10 条以内、重复直接拒绝（不去重）、且必须都是未分类视频 |
 
 **响应** `ApiResponse<MixcutClassifyTaskOut>`（前端取 `res.data`）
 
@@ -2079,7 +2079,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 
 重新打开历史任务的结果。
 
-- 权限：`mixcut:asset:classify`（与发起同一开关：能看到付费结果的人就是能发起的人）；
+- 权限：`mixcut:asset:read`（查看付费结果不额外收钱；发起/取消才要 classify）；
 - 默认不返回 `rawResponse`（每条约几 KB），定位解析问题时带 `includeRaw=true`。
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
@@ -7043,6 +7043,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `id` | `string` | 是 |  |
 | `assetId` | `string` | 是 |  |
 | `libraryAssetId` | `string` | 否 |  |
+| `position` | `number` | 否 |  |
 | `status` | `string` | 是 |  |
 | `categoryId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
@@ -7069,7 +7070,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `assetIds` | `string[]` | 否 | 剪辑素材引用 id 列表；10 条以内、不能重复、且必须都是未分类视频 |
+| `assetIds` | `string[]` | 否 | 剪辑素材引用 id 列表；10 条以内、重复直接拒绝（不去重）、且必须都是未分类视频 |
 
 ### `MixcutClassifyTaskOut`
 

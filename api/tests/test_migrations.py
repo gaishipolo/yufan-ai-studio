@@ -313,6 +313,75 @@ def test_call_chain_upgrade_preserves_queued_jobs(tmp_path, monkeypatch) -> None
         db_session.reset_state_for_tests()
 
 
+def test_mixcut_classification_upgrade_keeps_assets_and_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """分类迁移在**有数据的库**上：素材与标签一行不少，新版本列默认 0。
+
+    这条守的是 `mixcut_assets` 加 `classification_version` 的那一步：sqlite 用
+    batch 模式重建表，`INSERT ... SELECT` 只带原有列，新列必须靠自己的
+    `server_default` 落值。空库跑一百遍也发现不了「有数据时炸」——本仓已经踩过。
+
+    做法：升到分类迁移之前那一版（`a7c3e9f12b84`，已允许未分类）→ 手工塞一条
+    未分类素材 + 一条标签 → 升到 head → 行、标签都在，`classification_version=0`。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-classified.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "a7c3e9f12b84")
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute(
+                "INSERT INTO mixcut_tags (id, category_id, name, sort_order,"
+                " created_at, updated_at)"
+                " VALUES ('tag_up', 'cat_front', '升级标签', 1, '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_up', 'lib_up', '', '', NULL, 'u1', '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, mixcut_asset_id, tag_id)"
+                " VALUES ('mtag_up', 'ref_up', 'tag_up')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+
+        conn = sqlite3.connect(db_file)
+        try:
+            assets = conn.execute(
+                "SELECT id, category_id, classification_version FROM mixcut_assets"
+            ).fetchall()
+            tags = conn.execute(
+                "SELECT mixcut_asset_id, tag_id FROM mixcut_asset_tags"
+            ).fetchall()
+            columns = [
+                row[1] for row in conn.execute("PRAGMA table_info(mixcut_assets)")
+            ]
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert assets == [("ref_up", None, 0)], assets
+    assert tags == [("ref_up", "tag_up")], tags
+    assert "classification_version" in columns, columns
+    assert "state_version" not in columns, columns
+
+
 def _render_diff(diff: list) -> str:
     lines = ["模型与迁移不一致（生产会用迁移建表，缺的列/表只会在生产炸）："]
     for item in diff:
