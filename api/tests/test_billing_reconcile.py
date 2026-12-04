@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from decimal import Decimal
 from typing import Any
 
@@ -239,6 +240,37 @@ def test_reconcile_continues_after_one_driver_fails(
     monkeypatch.setattr(maintenance, "provider_for_model", lambda model: _Flaky())
     asyncio.run(maintenance.run_billing_reconcile())
     assert [item["task_id"] for item in port.recorded] == ["t2"]
+
+
+def test_reconcile_continues_after_one_write_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """一条写事件失败（非重复键）只记警告，不动摇同一轮里剩下的候选。"""
+    from modules.model_driver import maintenance
+
+    class _FlakyWrite(_Port):
+        async def record_sample(self, **kwargs: Any) -> None:
+            if kwargs["task_id"] == "t1":
+                raise RuntimeError("写事件失败")
+            await super().record_sample(**kwargs)
+
+    reset_billing()
+    impl = _FlakyWrite(pending=(_pending("t1"), _pending("t2")))
+    register_billing(impl)
+    try:
+        monkeypatch.setattr(maintenance, "provider_for_model", lambda model: _Driver())
+        with caplog.at_level(logging.WARNING, logger="modules.model_driver.maintenance"):
+            asyncio.run(maintenance.run_billing_reconcile())
+    finally:
+        reset_billing()
+
+    # 整轮跑完，第二条照常落账
+    assert [item["task_id"] for item in impl.recorded] == ["t2"]
+    # 失败不是重新抛出来的，而是一条带 task id 的警告
+    assert any(
+        "t1" in record.getMessage() and record.levelno == logging.WARNING
+        for record in caplog.records
+    )
 
 
 def test_reconcile_is_noop_without_billing_port() -> None:

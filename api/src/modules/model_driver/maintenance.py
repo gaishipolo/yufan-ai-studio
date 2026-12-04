@@ -316,7 +316,10 @@ async def run_billing_reconcile() -> None:
         if sample is None:
             # 供应商还没定稿：下一轮窗口内再看，超过窗口自然不再重试
             continue
-        await _record_reconciled(port, item, sample)
+        try:
+            await _record_reconciled(port, item, sample)
+        except Exception:  # noqa: BLE001 - 一条写失败不能拖垮整轮对账
+            logger.warning("对账写入失败 task=%s", item.task_id, exc_info=True)
 
 
 @periodic(
