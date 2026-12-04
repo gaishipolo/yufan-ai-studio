@@ -1,10 +1,10 @@
-"""AI 分类任务：发起、读取、取消。
+"""AI 分类任务：发起、读取、取消、单条重试。
 
 这一层**不调用模型**，也**不写素材**：它把「一次批量分类运行」这件事本身落库
-（任务 + 逐条建议占位），真正的串行调用在后面那张工单（worker）里做，审核与
-应用在更后面。分开的理由是**钱**：发起一次错误的批量 = 立刻产生 N 次付费调用，
-而这几条校验（未分类、1–10 条、视频、50MB / 30 秒、视频模型）必须比任何一次
-请求都早失败。
+（任务 + 逐条建议占位），并在提交后把 `mixcut.classify` 投进队列；真正的串行
+调用在 `classification_worker` 里做，审核与应用在更后面。分开的理由是**钱**：
+发起一次错误的批量 = 立刻产生 N 次付费调用，而这几条校验（未分类、1–10 条、
+视频、50MB / 30 秒、视频模型）必须比任何一次请求都早失败。
 
 ## 为什么设置在这里冻结
 
@@ -22,6 +22,15 @@
 取消只改状态、不打断任何在途请求（本层手上根本没有请求）：`queued` / `running`
 的任务置为 `cancelled`，还没开始的建议置为 `skipped`。执行方每次取下一 条之前
 必须重新读任务状态；在途那一条跑完由它自己落结论，但**不得自动应用**。
+
+## 单条重试
+
+已发出的付费请求不自动重试（见 `classification_worker` 的重试口径）。这里只提供
+**显式**入口：只有 `failed` 的建议能重试，且任务不能还在排队/运行中——否则两个
+重试会和整批执行叠在一起，同一任务出现并发付费调用。重试把这一行重置为
+`pending`、任务退回 `running`（结束时间清空），再投一条只带 `suggestionId` 的
+job。token 与耗时**不清零**：那行记录的是一次素材分类的总花费，含之前失败过、
+已经计费的那几次尝试。
 
 ## 同一素材不被两个任务重复收费
 
@@ -41,15 +50,18 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.audit import record as audit
 from core.context import CurrentUser
+from core.logging import get_logger
 from core.ports.library_lookup import get_library_lookup
 from db.base import utcnow
+from infra import get_queue
+from infra.queue.base import Job
 from modules.mixcut.classification import (
     CLASSIFICATION_PROMPT_VERSION,
     check_video_limits,
@@ -57,7 +69,9 @@ from modules.mixcut.classification import (
     require_video_asset,
 )
 from modules.mixcut.classification_config import (
+    CLASSIFY_JOB_NAME,
     MAX_CLASSIFY_BATCH_SIZE,
+    classify_job_timeout_sec,
     require_video_model,
 )
 from modules.mixcut.classification_settings import (
@@ -93,6 +107,8 @@ from modules.mixcut.status import (
 #: 报错里最多列几条素材名：一次 10 条全列出来会把 message 撑成一堵墙，
 #: 前端弹窗只显示 message，排在后面的用户也看不到。
 _MAX_PROBLEM_ITEMS = 3
+
+logger = get_logger(__name__)
 
 
 def _normalize_ids(asset_ids: Sequence[str]) -> list[str]:
@@ -353,12 +369,113 @@ def _task_out(
     )
 
 
+# --------------------------------------------------------------------------- #
+# 计数与入队（worker 也会用；放在这里是为了让「谁在写计数」只有一处）
+# --------------------------------------------------------------------------- #
+async def suggestion_counts(session: AsyncSession, task_id: str) -> dict[str, int]:
+    """逐状态条数：进度与汇总的唯一来源。"""
+    rows = (
+        await session.execute(
+            select(MixcutClassificationSuggestion.status, func.count())
+            .where(MixcutClassificationSuggestion.task_id == task_id)
+            .group_by(MixcutClassificationSuggestion.status)
+        )
+    ).all()
+    return {str(status): int(count) for status, count in rows}
+
+
+async def refresh_task_counts(session: AsyncSession, task_id: str) -> dict[str, int]:
+    """按建议的真实状态重写任务汇总；返回逐状态条数。
+
+    为什么每次重算而不是自增：取消、重试、失败隔离都会让「上一次的计数」变成
+    谎言（重试把一条从 failed 挪回 pending），重算不会因为漏减一次就永久偏一位。
+    `applied` 计入成功：应用只是建议的下一步，不是失败。
+    """
+    await session.flush()
+    counts = await suggestion_counts(session, task_id)
+    succeeded = counts.get(str(ClassifySuggestionStatus.SUCCEEDED), 0) + counts.get(
+        str(ClassifySuggestionStatus.APPLIED), 0
+    )
+    failed = counts.get(str(ClassifySuggestionStatus.FAILED), 0)
+    await session.execute(
+        update(MixcutClassificationTask)
+        .where(MixcutClassificationTask.id == task_id)
+        .values(succeeded_count=succeeded, failed_count=failed)
+        .execution_options(synchronize_session=False)
+    )
+    return counts
+
+
+async def _enqueue_task(task_id: str, *, budget_sec: float, item_count: int) -> None:
+    """整批入队：按任务 id 幂等，重复发起同一条任务只保留一条 job。"""
+    await get_queue().enqueue(
+        Job(
+            name=CLASSIFY_JOB_NAME,
+            payload={"taskId": task_id},
+            idempotency_key=f"{CLASSIFY_JOB_NAME}:{task_id}",
+            max_attempts=1,
+            timeout_sec=classify_job_timeout_sec(budget_sec, item_count),
+        )
+    )
+
+
+async def _enqueue_retry(
+    task_id: str, suggestion_id: str, *, budget_sec: float
+) -> None:
+    """单条重试入队：键里带建议 id，同一任务的不同重试不会互相顶掉。"""
+    await get_queue().enqueue(
+        Job(
+            name=CLASSIFY_JOB_NAME,
+            payload={"taskId": task_id, "suggestionId": suggestion_id},
+            idempotency_key=f"{CLASSIFY_JOB_NAME}:{task_id}:{suggestion_id}",
+            max_attempts=1,
+            timeout_sec=classify_job_timeout_sec(budget_sec, 1),
+        )
+    )
+
+
+async def _fail_enqueue(session: AsyncSession, task_id: str, message: str) -> None:
+    """入队失败时的收尾：任务与未开始的建议一起判失败。
+
+    为什么不能只把异常抛给调用方：任务已经落库，`queued` + `pending` 建议会挡住
+    同一批素材的下一次发起（「已经在另一次分类任务里」），而这条任务永远不会有人
+    执行——用户既没结果也没法重来。判失败后历史里留得下「排队失败」，素材立刻可
+    重新发起。
+    """
+    active = [str(status) for status in CLASSIFY_TASK_ACTIVE_STATUSES]
+    await session.execute(
+        update(MixcutClassificationSuggestion)
+        .where(
+            MixcutClassificationSuggestion.task_id == task_id,
+            MixcutClassificationSuggestion.status
+            == str(ClassifySuggestionStatus.PENDING),
+        )
+        .values(status=str(ClassifySuggestionStatus.FAILED), error=message)
+        .execution_options(synchronize_session=False)
+    )
+    await refresh_task_counts(session, task_id)
+    await session.execute(
+        update(MixcutClassificationTask)
+        .where(
+            MixcutClassificationTask.id == task_id,
+            MixcutClassificationTask.status.in_(active),
+        )
+        .values(
+            status=str(ClassifyTaskStatus.FAILED),
+            error=message,
+            finished_at=utcnow(),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+
+
 async def create_task(
     session: AsyncSession,
     actor: CurrentUser,
     asset_ids: Sequence[str],
 ) -> MixcutClassifyTaskOut:
-    """建任务 + 逐条建议占位；状态 `queued`，等执行方接手。"""
+    """建任务 + 逐条建议占位；状态 `queued`，并向队列投一条 `mixcut.classify`。"""
     wanted = _normalize_ids(asset_ids)
     rows = await _load_references(session, wanted)
     _require_unclassified(rows)
@@ -403,11 +520,21 @@ async def create_task(
             "同一素材同时只能有一条待处理的建议，请刷新后重试"
         ) from exc
 
-    # TODO(3b): 入队 `mixcut.classify`——`payload={"taskId": task.id}`，
-    # `idempotency_key=f"mixcut.classify:{task.id}"`，`max_attempts=1`（与
-    # `mixcut.render` 同一套 `infra.queue`）。这张工单只落到 `queued`：handler 还没
-    # 注册，先入队只会让任务在队列里重试到 `failed`，比「没有队列」更难排查。
-    # 执行方接手时先按 id 重读任务状态（取消与重复入队都在那里判断）。
+    # 任务行先提交、再入队（与 `mixcut.render` 同一顺序）：worker 接手时第一件事
+    # 就是按 id 重读任务状态，取消与重复投递都在那里判断。`max_attempts=1`：
+    # 这条 job 失败就是失败，**不能靠队列自动重跑整批**——那等于把十次付费调用
+    # 再花一遍；失败的单条走显式重试接口。
+    try:
+        await _enqueue_task(
+            task.id,
+            budget_sec=float(snapshot.get("budget_sec") or 0),
+            item_count=len(rows),
+        )
+    except Exception:
+        # 队列不可用：任务已经落库，不能留一个永远排队、还挡住这批素材的任务。
+        logger.exception("分类任务入队失败 task=%s", task.id)
+        await _fail_enqueue(session, task.id, "分类任务排队失败，请重新发起")
+        raise
 
     # 审计只记「谁、用哪个模型、几版提示词、多少条」：视频正文与提示词全文都不进来，
     # 它们已经在任务快照里，长期保留的审计表不需要第二份。
@@ -518,4 +645,119 @@ async def cancel_task(
     return await get_task(session, task.id)
 
 
-__all__ = ["cancel_task", "create_task", "get_task"]
+#: 重试报错里用的中文建议状态名；与 `ClassifySuggestionStatus` 一一对应。
+_SUGGESTION_LABELS: dict[str, str] = {
+    str(ClassifySuggestionStatus.PENDING): "待处理",
+    str(ClassifySuggestionStatus.RUNNING): "运行中",
+    str(ClassifySuggestionStatus.SUCCEEDED): "已完成",
+    str(ClassifySuggestionStatus.FAILED): "失败",
+    str(ClassifySuggestionStatus.APPLIED): "已应用",
+    str(ClassifySuggestionStatus.SKIPPED): "已跳过",
+}
+
+
+async def retry_suggestion(
+    session: AsyncSession, actor: CurrentUser, task_id: str, suggestion_id: str
+) -> MixcutClassifyTaskOut:
+    """手动重试**一条**失败建议：重置这一行、任务退回 `running`、投一条单条 job。
+
+    为什么锁任务行：两个「重试」同时进来会各投一条 job，同一任务里就有两条付费
+    调用并发跑（违背「串行」）。行锁 + 锁内再判状态让第二个请求看到 `running` 后
+    422；SQLite 单写者本来就串行，会静默忽略 `FOR UPDATE`（与 `create_task` 同一
+    约定）。已经发出去的那次失败请求不会被自动重发，重试只由这里显式触发。
+    """
+    task = await session.scalar(
+        select(MixcutClassificationTask)
+        .where(MixcutClassificationTask.id == task_id)
+        .with_for_update()
+    )
+    if task is None:
+        raise MixcutClassifyTaskNotFound()
+    if task.status in CLASSIFY_TASK_ACTIVE_STATUSES:
+        raise MixcutClassifyTaskState(
+            f"任务当前是「{_STATUS_LABELS.get(task.status, task.status)}」，"
+            "请等这一批结束后再重试单条素材"
+        )
+    if task.status == str(ClassifyTaskStatus.CANCELLED):
+        # 取消是用户的「止损」决定：单条重试会把任务重新拉回 running，等于撤销它。
+        raise MixcutClassifyTaskState(
+            "任务已取消，不能再重试单条素材；如需重判请重新发起分类"
+        )
+
+    suggestion = await session.get(MixcutClassificationSuggestion, suggestion_id)
+    if suggestion is None or suggestion.task_id != task.id:
+        # 没有 404 号段可用（本模块 404 的 seq 已满），用 422 并说清是「不属于」。
+        raise MixcutClassifyTaskInvalid("这条建议不存在或不属于该分类任务，请刷新后重试")
+    if suggestion.status != str(ClassifySuggestionStatus.FAILED):
+        raise MixcutClassifyTaskState(
+            f"这条建议当前是「"
+            f"{_SUGGESTION_LABELS.get(suggestion.status, suggestion.status)}」，"
+            "只有失败的素材可以重试"
+        )
+
+    # 素材可能已经被人工分类：再花钱判一次没有意义，也不会被应用。
+    row = await session.get(MixcutAsset, suggestion.asset_id)
+    if row is None:
+        raise MixcutAssetNotFound(details={"assetIds": [suggestion.asset_id]})
+    if row.category_id:
+        raise MixcutClassifyTaskState(
+            "素材已经有类别，不需要再重试 AI 分类；如需重判请先在素材库里清空类别"
+        )
+
+    previous_error = suggestion.error
+    previous_total_tokens = suggestion.total_tokens
+    # 先取值：下面会让任务实例过期（见 `session.expire`），过期属性在异步会话里
+    # 不能再惰性加载。
+    budget_sec = float((task.settings or {}).get("budget_sec") or 0)
+    model = task.model
+
+    suggestion.status = str(ClassifySuggestionStatus.PENDING)
+    suggestion.category_id = None
+    suggestion.tag_ids = []
+    suggestion.confidence = None
+    suggestion.reason = ""
+    suggestion.raw_response = ""
+    suggestion.error = ""
+    # token 与耗时不清零：这一行记录的是一条素材分类的累计花费（含已计费的失败尝试）。
+    task.status = str(ClassifyTaskStatus.RUNNING)
+    task.finished_at = None
+    task.error = ""
+    await refresh_task_counts(session, task.id)
+    await session.commit()
+
+    # 入队失败同上：这一条会卡在 pending、任务停在 running，谁也执行不了它。
+    try:
+        await _enqueue_retry(task_id, suggestion.id, budget_sec=budget_sec)
+    except Exception:
+        logger.exception(
+            "分类重试入队失败 task=%s suggestion=%s", task_id, suggestion.id
+        )
+        await _fail_enqueue(session, task_id, "分类重试排队失败，请稍后再试")
+        raise
+
+    await audit(
+        "mixcut.classification.suggestion.retry",
+        actor_id=actor.id,
+        target_type="mixcut_classification_suggestion",
+        target_id=suggestion.id,
+        detail={
+            "task_id": task_id,
+            "model": model,
+            "previous_error": previous_error[:300],
+            "previous_total_tokens": previous_total_tokens,
+        },
+    )
+    # 汇总是用 Core UPDATE 写的，身份映射里那份还是旧值：丢弃后再读一次，
+    # 否则返回的仍是「重试前」的失败条数。
+    session.expire(task)
+    return await get_task(session, task_id)
+
+
+__all__ = [
+    "cancel_task",
+    "create_task",
+    "get_task",
+    "refresh_task_counts",
+    "retry_suggestion",
+    "suggestion_counts",
+]

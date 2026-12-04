@@ -195,7 +195,7 @@ def video_media_type(ref: LibraryAssetRef) -> str:
     return _VIDEO_MIME_BY_SUFFIX.get(suffix, "application/octet-stream")
 
 
-async def _load_taxonomy(session: AsyncSession) -> ClassificationTaxonomy:
+async def load_taxonomy(session: AsyncSession) -> ClassificationTaxonomy:
     categories = (
         await session.scalars(
             select(MixcutCategory).order_by(MixcutCategory.sort_order, MixcutCategory.name)
@@ -471,7 +471,7 @@ async def run_classification_test(
     if duration_sec is None:  # pragma: no cover - check_video_limits 已拒绝未知时长
         raise _reject("无法确认素材时长，不能校验 30 秒上限；请刷新素材库后重试")
 
-    taxonomy = await _load_taxonomy(session)
+    taxonomy = await load_taxonomy(session)
 
     storage = get_storage()
     video = await storage.get(ref.storage_key.strip())
@@ -568,6 +568,7 @@ __all__ = [
     "MAX_VIDEO_DURATION_SEC",
     "build_classification_messages",
     "check_video_limits",
+    "load_taxonomy",
     "material_duration_sec",
     "parse_classification_answer",
     "require_video_asset",

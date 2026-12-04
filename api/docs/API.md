@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **218** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **219** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -327,7 +327,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 53 | 见下方 `4.8` |
+| 混剪 | 54 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1657,7 +1657,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（53 个）
+### 4.8 混剪（54 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1678,6 +1678,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/classification/tasks` | 从未分类素材发起 AI 分类任务（排队，逐条产出建议） | 🔒 |
 | `GET` | `/api/v1/mixcut/classification/tasks/{task_id}` | 分类任务状态、汇总与逐条建议 | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/tasks/{task_id}/cancel` | 取消分类任务（未开始的素材不再发送） | 🔒 |
+| `POST` | `/api/v1/mixcut/classification/tasks/{task_id}/suggestions/{suggestion_id}/retry` | 手动重试一条失败的分类建议（只重发这一条） | 🔒 |
 | `POST` | `/api/v1/mixcut/classification/test` | 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/retry` | 重试失败的片子 | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/review` | 审核一条成片 | 🔒 |
@@ -1996,7 +1997,7 @@ LLM 配置页「素材分类测试」读取生产配置。
 | `temperature` | `number` | 是 | 采样温度 0–2 |
 | `maxTokens` | `number` | 是 | 最大输出 token |
 | `timeoutSec` | `number` | 是 | 单次请求超时（秒） |
-| `budgetSec` | `number` | 是 | 整次任务总预算（秒） |
+| `budgetSec` | `number` | 是 | 单条调用的总预算（秒）；保证不小于单次超时 |
 | `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象） |
 | `customized` | `boolean` | 否 | 是否保存过覆盖配置；false 表示代码默认值 |
 
@@ -2033,7 +2034,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | `temperature` | `number` | 是 | 采样温度 0–2 |
 | `maxTokens` | `number` | 是 | 最大输出 token |
 | `timeoutSec` | `number` | 是 | 单次请求超时（秒） |
-| `budgetSec` | `number` | 是 | 整次任务总预算（秒） |
+| `budgetSec` | `number` | 是 | 单条调用的总预算（秒）；保证不小于单次超时 |
 | `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象） |
 | `customized` | `boolean` | 否 | 是否保存过覆盖配置；false 表示代码默认值 |
 
@@ -2117,6 +2118,41 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `task_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutClassifyTaskOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `createdBy` | `string` | 是 |  |
+| `model` | `string` | 是 |  |
+| `promptVersion` | `string` | 是 |  |
+| `settings` | `MixcutClassifyTaskSettingsOut` | 是 |  |
+| `totalCount` | `number` | 否 |  |
+| `succeededCount` | `number` | 否 |  |
+| `failedCount` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `suggestions` | `MixcutClassifySuggestionOut[]` | 否 |  |
+
+#### `POST /api/v1/mixcut/classification/tasks/{task_id}/suggestions/{suggestion_id}/retry`
+
+**手动重试一条失败的分类建议（只重发这一条）**
+
+把一条失败建议退回待处理并投一条单条 job；任务退回 `running`。
+
+- 权限：`mixcut:asset:classify`（重试会再花一次钱）；
+- 只有「失败」的建议能重试；任务还在排队/运行中返回 422（同一任务不并发付费）；
+- 已发出的付费请求不会被自动重发（见 `classification_worker` 的重试口径）；
+- 素材已被人工分类或引用已删除时 422 / 404，不发出注定无用的调用。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `task_id` | path | `string` | 是 |  |
+| `suggestion_id` | path | `string` | 是 |  |
 
 **响应** `ApiResponse<MixcutClassifyTaskOut>`（前端取 `res.data`）
 
@@ -7014,7 +7050,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `temperature` | `number` | 是 | 采样温度 0–2 |
 | `maxTokens` | `number` | 是 | 最大输出 token |
 | `timeoutSec` | `number` | 是 | 单次请求超时（秒） |
-| `budgetSec` | `number` | 是 | 整次任务总预算（秒） |
+| `budgetSec` | `number` | 是 | 单条调用的总预算（秒）；保证不小于单次超时 |
 | `extraParams` | `Record<string, unknown>` | 否 | 额外供应商参数（必须是 JSON 对象） |
 | `customized` | `boolean` | 否 | 是否保存过覆盖配置；false 表示代码默认值 |
 
@@ -7106,7 +7142,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `temperature` | `number` | 是 | 采样温度 0–2 |
 | `maxTokens` | `number` | 是 | 最大输出 token |
 | `timeoutSec` | `number` | 是 | 单条请求超时（秒） |
-| `budgetSec` | `number` | 是 | 整次任务总预算（秒） |
+| `budgetSec` | `number` | 是 | 单条素材调用的总预算（秒）；整批串行按条累计 |
 | `extraParams` | `Record<string, unknown>` | 否 | 发起时使用的额外供应商参数 |
 
 ### `MixcutClassifyTestIn`

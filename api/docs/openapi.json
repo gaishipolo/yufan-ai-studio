@@ -1912,6 +1912,63 @@
         }
       }
     },
+    "/api/v1/mixcut/classification/tasks/{task_id}/suggestions/{suggestion_id}/retry": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "手动重试一条失败的分类建议（只重发这一条）",
+        "description": "把一条失败建议退回待处理并投一条单条 job；任务退回 `running`。\n\n- 权限：`mixcut:asset:classify`（重试会再花一次钱）；\n- 只有「失败」的建议能重试；任务还在排队/运行中返回 422（同一任务不并发付费）；\n- 已发出的付费请求不会被自动重发（见 `classification_worker` 的重试口径）；\n- 素材已被人工分类或引用已删除时 422 / 404，不发出注定无用的调用。",
+        "operationId": "retry_classification_suggestion_api_v1_mixcut_classification_tasks__task_id__suggestions__suggestion_id__retry_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "suggestion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Suggestion Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutClassifyTaskOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/assets": {
       "get": {
         "tags": [
@@ -19399,7 +19456,7 @@
           "budgetSec": {
             "type": "number",
             "title": "Budgetsec",
-            "description": "整次任务总预算（秒）"
+            "description": "单条调用的总预算（秒）；保证不小于单次超时"
           },
           "extraParams": {
             "additionalProperties": true,
@@ -19747,7 +19804,7 @@
           "budgetSec": {
             "type": "number",
             "title": "Budgetsec",
-            "description": "整次任务总预算（秒）"
+            "description": "单条素材调用的总预算（秒）；整批串行按条累计"
           },
           "extraParams": {
             "additionalProperties": true,

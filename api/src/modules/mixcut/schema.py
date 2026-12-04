@@ -272,7 +272,8 @@ class MixcutClassifyTaskSettingsOut(CamelModel):
     temperature: float = Field(description="采样温度 0–2")
     max_tokens: int = Field(description="最大输出 token")
     timeout_sec: float = Field(description="单条请求超时（秒）")
-    budget_sec: float = Field(description="整次任务总预算（秒）")
+    #: 逐条预算：一条素材从读盘到模型调用结束的总时长上限（整批串行、按条累计）
+    budget_sec: float = Field(description="单条素材调用的总预算（秒）；整批串行按条累计")
     extra_params: dict[str, Any] = Field(
         default_factory=dict, description="发起时使用的额外供应商参数"
     )
@@ -356,8 +357,8 @@ class MixcutClassificationSettingsOut(CamelModel):
     max_tokens: int = Field(description="最大输出 token")
     #: 单次请求超时（秒）
     timeout_sec: float = Field(description="单次请求超时（秒）")
-    #: 整次任务逐条调用的总预算（秒），保证不小于单次超时
-    budget_sec: float = Field(description="整次任务总预算（秒）")
+    #: 逐条调用的总预算（秒），保证不小于单次超时：生产任务按条累计
+    budget_sec: float = Field(description="单条调用的总预算（秒）；保证不小于单次超时")
     extra_params: dict[str, Any] = Field(
         default_factory=dict, description="额外供应商参数（必须是 JSON 对象）"
     )

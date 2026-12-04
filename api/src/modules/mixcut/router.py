@@ -676,6 +676,35 @@ async def cancel_classification_task(
     return ApiResponse.ok(await classification_tasks.cancel_task(session, actor, task_id))
 
 
+@router.post(
+    "/classification/tasks/{task_id}/suggestions/{suggestion_id}/retry",
+    summary="手动重试一条失败的分类建议（只重发这一条）",
+)
+async def retry_classification_suggestion(
+    task_id: str,
+    suggestion_id: str,
+    session: SessionDep,
+    actor: MixcutClassifyDep,
+    _: None = Depends(
+        rate_limit(
+            "mixcut.classify.retry",
+            # 一次重试 = 一次付费调用；与发起任务同一档（20/min）。
+            limit=min(settings.rate_limit_default_per_min, 20),
+        )
+    ),
+) -> ApiResponse[MixcutClassifyTaskOut]:
+    """把一条失败建议退回待处理并投一条单条 job；任务退回 `running`。
+
+    - 权限：`mixcut:asset:classify`（重试会再花一次钱）；
+    - 只有「失败」的建议能重试；任务还在排队/运行中返回 422（同一任务不并发付费）；
+    - 已发出的付费请求不会被自动重发（见 `classification_worker` 的重试口径）；
+    - 素材已被人工分类或引用已删除时 422 / 404，不发出注定无用的调用。
+    """
+    return ApiResponse.ok(
+        await classification_tasks.retry_suggestion(session, actor, task_id, suggestion_id)
+    )
+
+
 @router.get("/assets", summary="剪辑素材列表")
 async def list_assets(
     service: MixcutAssetServiceDep,

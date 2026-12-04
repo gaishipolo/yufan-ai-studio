@@ -1237,7 +1237,7 @@ export interface MixcutClassificationSettingsOut {
   maxTokens: number;
   /** 单次请求超时（秒） */
   timeoutSec: number;
-  /** 整次任务总预算（秒） */
+  /** 单条调用的总预算（秒）；保证不小于单次超时 */
   budgetSec: number;
   /** 额外供应商参数（必须是 JSON 对象） */
   extraParams?: Record<string, unknown>;
@@ -1328,7 +1328,7 @@ export interface MixcutClassifyTaskSettingsOut {
   maxTokens: number;
   /** 单条请求超时（秒） */
   timeoutSec: number;
-  /** 整次任务总预算（秒） */
+  /** 单条素材调用的总预算（秒）；整批串行按条累计 */
   budgetSec: number;
   /** 发起时使用的额外供应商参数 */
   extraParams?: Record<string, unknown>;
@@ -3433,6 +3433,8 @@ export interface EndpointData {
   "GET /api/v1/mixcut/classification/tasks/{task_id}": MixcutClassifyTaskOut;
   /** 取消分类任务（未开始的素材不再发送） */
   "POST /api/v1/mixcut/classification/tasks/{task_id}/cancel": MixcutClassifyTaskOut;
+  /** 手动重试一条失败的分类建议（只重发这一条） */
+  "POST /api/v1/mixcut/classification/tasks/{task_id}/suggestions/{suggestion_id}/retry": MixcutClassifyTaskOut;
   /** 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） */
   "POST /api/v1/mixcut/classification/test": MixcutClassifyTestOut;
   /** 重试失败的片子 */

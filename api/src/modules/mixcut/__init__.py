@@ -17,8 +17,19 @@ from modules.mixcut.references import CutAssetReferences
 from modules.mixcut.router import router
 from modules.mixcut.service import bootstrap, seed_defaults
 
-# 副作用导入：注册 mixcut.render handler；漏了会启动期核对失败。
-from modules.mixcut import maintenance, worker  # noqa: E402,F401  isort: skip
+# 副作用导入：注册 mixcut.render / mixcut.classify handler；漏了会启动期核对失败。
+from modules.mixcut import classification_worker, maintenance, worker  # noqa: E402,F401  isort: skip
+
+
+async def _recover_interrupted() -> None:
+    """启动恢复：渲染与 AI 分类各自把自己停在 `running` 的记录判失败。
+
+    两条链的取舍一致：进程断在「请求已发出、结论未落库」的窗口里时，宁可留一条
+    可排查的失败记录，也不自动重发（重新发一次 = 再付一次费）。
+    """
+    await worker.recover_interrupted_renders()
+    await classification_worker.recover_interrupted_classifications()
+
 
 LIBRARY_REFERENCE_SOURCES = (
     LibraryReferenceSource(
@@ -118,8 +129,8 @@ module = ModuleSpec(
     bootstrap=bootstrap,
     doctor=health_check,
     seed=seed_defaults,
-    startup=worker.recover_interrupted_renders,
-    jobs=("mixcut.render",),
+    startup=_recover_interrupted,
+    jobs=("mixcut.render", "mixcut.classify"),
     periodic=("mixcut.tmp.gc", "mixcut.projection.refresh"),
     library_reference_sources=LIBRARY_REFERENCE_SOURCES,
     pages=(

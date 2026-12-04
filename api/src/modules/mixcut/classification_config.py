@@ -31,6 +31,15 @@ DEFAULT_BUDGET_SEC = 180.0
 #: 与 `MIXCUT_MAX_RENDERING_ORDERS_PER_USER` 不同，它不是运维可调的并发闸门。
 MAX_CLASSIFY_BATCH_SIZE = 10
 
+#: 分类任务的 job 名（`workers.register_handler` 的 key，也是 `ModuleSpec.jobs` 的声明）。
+#: 与 `mixcut.render` 一样：发起方（API）与执行方（worker）都从这里取，改名只改一处。
+CLASSIFY_JOB_NAME = "mixcut.classify"
+
+#: 单条建议的 job 超时余量：读盘、拼提示词、落库都算在里面。
+#: 逐条预算是任务快照里的 `budget_sec`，串行最多 10 条，所以整批最坏耗时就是
+#: `budget_sec × 条数`；多给一分钟收尾，别让任务在写最后一条时被判超时。
+CLASSIFY_JOB_MARGIN_SEC = 60.0
+
 #: system prompt 上限。与模板规格一样取 20000：多行提示词不是无限文本。
 MAX_SYSTEM_PROMPT = 20000
 MAX_MODEL_ID_LENGTH = 120
@@ -41,6 +50,17 @@ TIMEOUT_LIMIT_SEC = 600.0
 _RESERVED_EXTRA_PARAMS = frozenset(
     {"model", "messages", "stream", "temperature", "max_tokens"}
 )
+
+
+def classify_job_timeout_sec(budget_sec: float, item_count: int) -> float:
+    """整批 job 的硬超时：逐条预算 × 条数 + 收尾余量。
+
+    与 `mixcut.render` 的「ffmpeg 超时 + 60 秒」同一口径：job 超时必须覆盖正常
+    执行时间，否则 worker 会在 handler 正在正常收尾时把它取消掉。
+    """
+    items = max(1, int(item_count))
+    budget = float(budget_sec) if budget_sec and budget_sec > 0 else DEFAULT_BUDGET_SEC
+    return budget * items + CLASSIFY_JOB_MARGIN_SEC
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +150,8 @@ def check_extra_params(extra_params: Mapping[str, Any]) -> None:
 
 
 __all__ = [
+    "CLASSIFY_JOB_MARGIN_SEC",
+    "CLASSIFY_JOB_NAME",
     "DEFAULT_BUDGET_SEC",
     "DEFAULT_MAX_TOKENS",
     "DEFAULT_SYSTEM_PROMPT",
@@ -142,6 +164,7 @@ __all__ = [
     "TIMEOUT_LIMIT_SEC",
     "ClassificationSettings",
     "check_extra_params",
+    "classify_job_timeout_sec",
     "defaults",
     "normalize_settings",
     "require_video_model",

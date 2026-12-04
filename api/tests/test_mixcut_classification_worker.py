@@ -1,0 +1,1080 @@
+"""AI 分类后台执行：串行、逐条落库、失败隔离、取消与手动重试。
+
+这一层才真的花钱，所以用例只验三件事：
+
+1. **发了什么**：一次一条、原始字节（不是 base64）、发起时冻结的参数与预算；
+2. **落成了什么**：每条建议自己的状态、类别/标签、用量、耗时、原始回复与错误；
+3. **什么时候不发**：连不上时自动重试一次，其余失败不自动重试；取消后未开始的
+   素材不再发送；已发出的请求跑完但**不写素材**。
+
+模型调用全部替换成记录请求的假函数（`classification_worker.llm_complete`）；
+网关级错误直接抛 httpx 异常，用真实的错误分类路径断言「哪些会重试」。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import uuid
+from collections.abc import Awaitable, Callable, Iterator
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from library_support import insert_asset, make_user, put_blob
+from sqlalchemy import delete, select
+
+from core import audit
+from core.context import CurrentUser
+from core.exceptions import UpstreamError
+from db.app_meta import AppMeta
+from db.session import get_session_factory
+from infra import get_queue
+from infra.llm import LlmResponse, LlmUsage
+from infra.queue.base import Job
+from modules.library.models import LibraryAsset
+from modules.mixcut import classification_config, classification_tasks, classification_worker
+from modules.mixcut.classification_settings import CLASSIFICATION_SETTINGS_KEY
+from modules.mixcut.models import (
+    MixcutAsset,
+    MixcutAssetTag,
+    MixcutClassificationSuggestion,
+    MixcutClassificationTask,
+)
+
+API = "/api/v1"
+PROVIDER = "clsrun"
+VIDEO_MODEL = f"{PROVIDER}/vlm"
+TEXT_MODEL = f"{PROVIDER}/text"
+VIDEO_BYTES = b"\x00\x00\x00\x18ftypmp42fake-video-payload-for-classification"
+
+#: 本文件造的剪辑素材引用：用例结束删掉，别把「未分类 / 未归属」计数留给素材用例。
+_CREATED_REFERENCES: list[str] = []
+
+
+# --------------------------------------------------------------------------- #
+# 夹具与助手
+# --------------------------------------------------------------------------- #
+def _admin(client: TestClient) -> tuple[dict[str, str], str]:
+    response = client.post(
+        f"{API}/identity/login",
+        json={"username": "admin", "password": "admin@12345"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()["data"]
+    return {"Authorization": f"Bearer {body['accessToken']}"}, str(body["user"]["id"])
+
+
+def _install_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    values = {
+        f"LLM_{PROVIDER.upper()}_BASE_URL": "https://llm.example.com/v1",
+        f"LLM_{PROVIDER.upper()}_API_KEY": "sk-test",
+        f"LLM_{PROVIDER.upper()}_MODELS": json.dumps(
+            [
+                {
+                    "id": VIDEO_MODEL,
+                    "upstream": "vlm",
+                    "capabilities": ["text", "video"],
+                },
+                {"id": TEXT_MODEL, "upstream": "text-small", "capabilities": ["text"]},
+            ]
+        ),
+    }
+    monkeypatch.setattr(
+        classification_config,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: values),
+    )
+
+
+async def _clear_settings() -> None:
+    async with get_session_factory()() as session:
+        await session.execute(
+            delete(AppMeta).where(AppMeta.key == CLASSIFICATION_SETTINGS_KEY)
+        )
+        await session.commit()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_settings() -> Iterator[None]:
+    asyncio.run(_clear_settings())
+    yield
+    asyncio.run(_clear_settings())
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_references() -> Iterator[None]:
+    """用例结束后删掉本文件造的剪辑素材引用（原片行不计数，留着）。"""
+    yield
+    reference_ids, _CREATED_REFERENCES[:] = list(_CREATED_REFERENCES), []
+    if not reference_ids:
+        return
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(
+                delete(MixcutAssetTag).where(
+                    MixcutAssetTag.mixcut_asset_id.in_(reference_ids)
+                )
+            )
+            await session.execute(
+                delete(MixcutAsset).where(MixcutAsset.id.in_(reference_ids))
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+@pytest.fixture
+def captured_audit() -> Iterator[list[audit.AuditEntry]]:
+    from db.audit_sink import write
+
+    entries: list[audit.AuditEntry] = []
+
+    async def sink(entry: audit.AuditEntry) -> None:
+        entries.append(entry)
+
+    audit.set_audit_sink(sink)
+    yield entries
+    audit.set_audit_sink(write)
+
+
+def _save_settings(client: TestClient, headers: dict[str, str], **overrides: Any) -> None:
+    body: dict[str, Any] = {
+        "model": VIDEO_MODEL,
+        "systemPrompt": "生产分类提示词",
+        "temperature": 0.4,
+        "maxTokens": 512,
+        "timeoutSec": 60,
+        "budgetSec": 90,
+        "extraParams": {"top_p": 0.9},
+    }
+    body.update(overrides)
+    response = client.put(
+        f"{API}/mixcut/classification/settings", json=body, headers=headers
+    )
+    assert response.status_code == 200, response.text
+
+
+def _video_reference(
+    client: TestClient,
+    headers: dict[str, str],
+    owner_id: str,
+    *,
+    duration: float = 12.0,
+    size_bytes: int | None = None,
+    kind: str = "video",
+    mime_type: str = "video/mp4",
+) -> str:
+    key = put_blob(f"mixcut-classify-run/{uuid.uuid4().hex}.mp4", VIDEO_BYTES, mime_type)
+    library_asset_id = insert_asset(
+        owner_id=owner_id,
+        state="active",
+        kind=kind,
+        mime_type=mime_type,
+        storage_key=key,
+        duration=duration,
+        size_bytes=len(VIDEO_BYTES) if size_bytes is None else size_bytes,
+        name=f"待分类-{uuid.uuid4().hex[:6]}.mp4",
+    )
+    added = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": [library_asset_id]},
+        headers=headers,
+    )
+    assert added.status_code == 201, added.text
+    items = client.get(
+        f"{API}/mixcut/assets",
+        params={"libraryAssetId": library_asset_id},
+        headers=headers,
+    ).json()["data"]["items"]
+    assert len(items) == 1, items
+    reference_id = str(items[0]["id"])
+    _CREATED_REFERENCES.append(reference_id)
+    return reference_id
+
+
+def _create(client: TestClient, headers: dict[str, str], asset_ids: list[str]) -> dict[str, Any]:
+    response = client.post(
+        f"{API}/mixcut/classification/tasks",
+        json={"assetIds": asset_ids},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["data"]
+
+
+def _task(client: TestClient, headers: dict[str, str], task_id: str) -> dict[str, Any]:
+    response = client.get(
+        f"{API}/mixcut/classification/tasks/{task_id}",
+        params={"includeRaw": True},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+def _answer(category_id: str, tag_ids: list[str], confidence: float = 0.82) -> str:
+    return "```json\n" + json.dumps(
+        {
+            "categoryId": category_id,
+            "tagIds": tag_ids,
+            "confidence": confidence,
+            "reason": "画面与类别描述一致",
+        },
+        ensure_ascii=False,
+    ) + "\n```"
+
+
+class _Call:
+    def __init__(self, request: Any, timeout_sec: float | None, deadline: float | None):
+        self.request = request
+        self.timeout_sec = timeout_sec
+        self.deadline = deadline
+
+
+#: 假模型的单个返回值：文本、要抛的异常，或一个自己处理请求的协程。
+_Result = str | BaseException | Callable[..., Awaitable[LlmResponse]]
+
+
+class FakeModel:
+    """按顺序吐出结果的假模型；记录每次调用与它的请求。"""
+
+    def __init__(self, results: list[_Result], *, usage: tuple[int, int, int] = (11, 7, 18)):
+        self._results = list(results)
+        self._usage = usage
+        self.calls: list[_Call] = []
+
+    async def __call__(
+        self, request: Any, *, timeout_sec: float | None = None, deadline: float | None = None
+    ) -> LlmResponse:
+        self.calls.append(_Call(request, timeout_sec, deadline))
+        if not self._results:
+            raise AssertionError("没有预料到的额外模型调用")
+        item = self._results.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        if callable(item):
+            return await item(request, timeout_sec, deadline)
+        prompt, completion, total = self._usage
+        return LlmResponse(
+            text=item,
+            model="vlm",
+            finish_reason="stop",
+            usage=LlmUsage(prompt, completion, total),
+            platform_model=VIDEO_MODEL,
+        )
+
+
+def _install_model(monkeypatch: pytest.MonkeyPatch, model: FakeModel) -> FakeModel:
+    monkeypatch.setattr(classification_worker, "llm_complete", model)
+    return model
+
+
+class _CountingStorage:
+    """记录读过哪些 key：用来断言一条素材只读一次盘（重试不重读）。"""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.keys: list[str] = []
+
+    async def get(self, key: str, *args: Any, **kwargs: Any) -> Any:
+        self.keys.append(key)
+        return await self._inner.get(key, *args, **kwargs)
+
+
+def _wrap_storage(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    from infra import get_storage as real_storage
+
+    proxy = _CountingStorage(real_storage())
+    monkeypatch.setattr(classification_worker, "get_storage", lambda: proxy)
+    return proxy.keys
+
+
+def _run_task(task_id: str, suggestion_id: str | None = None) -> None:
+    payload: dict[str, Any] = {"taskId": task_id}
+    if suggestion_id:
+        payload["suggestionId"] = suggestion_id
+    asyncio.run(classification_worker.classify_task(Job(name="mixcut.classify", payload=payload)))
+
+
+def _set_suggestion_status(task_id: str, status: str) -> list[str]:
+    """把任务里的建议直接改成指定状态（模拟执行方已经跑过一轮）。"""
+
+    async def run() -> list[str]:
+        async with get_session_factory()() as session:
+            rows = (
+                await session.scalars(
+                    select(MixcutClassificationSuggestion)
+                    .where(MixcutClassificationSuggestion.task_id == task_id)
+                    .order_by(MixcutClassificationSuggestion.position)
+                )
+            ).all()
+            for row in rows:
+                row.status = status
+                row.error = "上一轮失败原因"
+            await session.commit()
+            return [row.id for row in rows]
+
+    return asyncio.run(run())
+
+
+def _set_task_status(task_id: str, status: str) -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(MixcutClassificationTask, task_id)
+            assert row is not None
+            row.status = status
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _set_library_duration(reference_id: str, duration: float) -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            asset = await session.get(MixcutAsset, reference_id)
+            assert asset is not None
+            row = await session.get(LibraryAsset, asset.library_asset_id)
+            assert row is not None
+            row.duration = duration
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _asset_category(reference_id: str) -> str | None:
+    async def run() -> str | None:
+        async with get_session_factory()() as session:
+            asset = await session.get(MixcutAsset, reference_id)
+            assert asset is not None
+            return asset.category_id
+
+    return asyncio.run(run())
+
+
+def _queued_task_keys() -> set[str]:
+    return {
+        str(job["key"])
+        for job in get_queue().snapshot()  # type: ignore[attr-defined]
+        if job.get("key")
+    }
+
+
+# --------------------------------------------------------------------------- #
+# 装配：job 名与 handler 注册名、ModuleSpec 声明必须一致
+# --------------------------------------------------------------------------- #
+def test_job_name_is_registered_and_declared() -> None:
+    """`CLASSIFY_JOB_NAME` 是入队用的，注册处写成字面量（AST 守卫只认字面量）。"""
+    from api.discovery import discover_modules
+    from workers import handler_names
+
+    assert classification_config.CLASSIFY_JOB_NAME in handler_names()
+    mixcut = next(spec for spec in discover_modules() if spec.name == "mixcut")
+    assert classification_config.CLASSIFY_JOB_NAME in mixcut.jobs
+
+
+# --------------------------------------------------------------------------- #
+# 整批执行
+# --------------------------------------------------------------------------- #
+def test_worker_runs_items_serially_and_writes_every_result(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    created = _create(client, headers, [first, second])
+    model = _install_model(
+        monkeypatch,
+        FakeModel([_answer("cat_front", []), _answer("", [], confidence=0.1)]),
+    )
+
+    assert created["status"] == "queued"
+    assert f"mixcut.classify:{created['id']}" in _queued_task_keys()
+
+    started = time.monotonic()
+    _run_task(created["id"])
+
+    task = _task(client, headers, created["id"])
+    assert task["status"] == "completed"
+    assert task["totalCount"] == 2
+    assert task["succeededCount"] == 2
+    assert task["failedCount"] == 0
+    assert task["error"] == ""
+    assert task["startedAt"] is not None and task["finishedAt"] is not None
+
+    first_row, second_row = task["suggestions"]
+    assert first_row["assetId"] == first and second_row["assetId"] == second
+    assert [row["status"] for row in task["suggestions"]] == ["succeeded", "succeeded"]
+    assert first_row["categoryId"] == "cat_front"
+    assert first_row["tagIds"] == []
+    assert first_row["confidence"] == 0.82
+    assert first_row["reason"] == "画面与类别描述一致"
+    # 判不出也照实落库：类别为空、标签为空，状态仍是「已完成」（调用已经成功）。
+    assert second_row["categoryId"] is None
+    assert second_row["tagIds"] == []
+    assert second_row["confidence"] == 0.1
+    for row in task["suggestions"]:
+        assert row["totalTokens"] == 18
+        assert row["promptTokens"] == 11
+        assert row["completionTokens"] == 7
+        assert row["elapsedMs"] >= 0
+        assert row["error"] == ""
+    assert first_row["rawResponse"].startswith("```json")
+
+    # 一次一条、按勾选顺序、只带一个视频段，且交的是原始字节。
+    assert len(model.calls) == 2
+    for call in model.calls:
+        assert call.request.model == VIDEO_MODEL
+        assert call.request.params == {
+            "temperature": 0.4,
+            "max_tokens": 512,
+            "top_p": 0.9,
+        }
+        assert call.timeout_sec == 60
+        assert call.deadline is not None
+        assert started < call.deadline <= started + 90.5
+        system, user = call.request.messages
+        assert system.content == "生产分类提示词"
+        text_part, video_part = user.content
+        assert "素材时长：12.0 秒" in text_part.text
+        assert video_part.data == VIDEO_BYTES
+        assert not isinstance(video_part.data, str)
+        assert video_part.media_type == "video/mp4"
+
+    # 建议永不自动应用：素材仍然是未分类。
+    assert _asset_category(first) is None
+    assert _asset_category(second) is None
+
+
+def test_worker_audits_start_and_completion_without_prompt_or_video(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    captured_audit: list[audit.AuditEntry],
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    _install_model(monkeypatch, FakeModel([_answer("", [])]))
+
+    _run_task(task_id)
+
+    start = [e for e in captured_audit if e.action == "mixcut.classification.task.start"]
+    done = [e for e in captured_audit if e.action == "mixcut.classification.task.complete"]
+    assert len(start) == 1 and len(done) == 1
+    assert start[0].target_id == task_id
+    assert start[0].actor_id == owner_id
+    assert start[0].detail["model"] == VIDEO_MODEL
+    assert start[0].detail["prompt_version"] == "2026-12-04.1"
+    assert done[0].detail["status"] == "completed"
+    assert done[0].detail["succeeded"] == 1
+    assert done[0].detail["failed"] == 0
+    # 只记「谁、什么模型、几条、成没成」：提示词与视频正文都不进审计。
+    for entry in (*start, *done):
+        rendered = json.dumps(entry.detail, ensure_ascii=False)
+        assert "生产分类提示词" not in rendered
+        assert "待分类-" not in rendered
+
+
+def test_second_job_for_a_finished_task_does_not_call_the_model_again(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """幂等：同一条任务被重复投递时，第二次不能再花一遍钱。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    model = _install_model(monkeypatch, FakeModel([_answer("", [])]))
+
+    _run_task(task_id)
+    _run_task(task_id)
+
+    assert len(model.calls) == 1
+    assert _task(client, headers, task_id)["status"] == "completed"
+
+
+# --------------------------------------------------------------------------- #
+# 失败隔离与重试口径
+# --------------------------------------------------------------------------- #
+def test_one_failure_does_not_block_the_remaining_items(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    model = _install_model(
+        monkeypatch,
+        FakeModel([UpstreamError("上游返回 HTTP 502：bad gateway"), _answer("", [])]),
+    )
+
+    _run_task(task_id)
+
+    task = _task(client, headers, task_id)
+    # 整批跑完 => 完成；失败计数与逐条错误说明哪一条没成。
+    assert task["status"] == "completed"
+    assert task["succeededCount"] == 1
+    assert task["failedCount"] == 1
+    failed_row, ok_row = task["suggestions"]
+    assert failed_row["status"] == "failed"
+    assert "502" in failed_row["error"]
+    assert failed_row["categoryId"] is None
+    assert ok_row["status"] == "succeeded"
+    assert len(model.calls) == 2
+
+
+def test_connect_failure_is_retried_exactly_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """连接没建立 = 请求没送出去、不会计费：允许自动再试一次。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    reads = _wrap_storage(monkeypatch)
+    model = _install_model(
+        monkeypatch,
+        FakeModel([httpx.ConnectError("connection refused"), _answer("cat_front", [])]),
+    )
+
+    _run_task(task_id)
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "completed"
+    assert task["suggestions"][0]["status"] == "succeeded"
+    assert task["suggestions"][0]["categoryId"] == "cat_front"
+    assert len(model.calls) == 2
+    # 原片只读一次：第二次尝试复用的是同一份字节，不是重新读盘（更不是先 base64
+    # 再传一遍）。编码只发生在供应商适配层，这里能保证的是「只交了一次原始字节」。
+    assert len(reads) == 1
+    assert (
+        model.calls[0].request.messages[1].content[1].data
+        is model.calls[1].request.messages[1].content[1].data
+    )
+
+
+def test_two_connect_failures_stop_after_the_single_retry(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    model = _install_model(
+        monkeypatch,
+        FakeModel(
+            [
+                httpx.ConnectTimeout("connect timeout"),
+                httpx.ConnectError("still refused"),
+            ]
+        ),
+    )
+
+    _run_task(task_id)
+
+    row = _task(client, headers, task_id)["suggestions"][0]
+    assert row["status"] == "failed"
+    assert "未发出" in row["error"] and "手动重试" in row["error"]
+    assert len(model.calls) == 2
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        # 请求已发出：可能已被受理并计费，不能自动重发。
+        httpx.ReadTimeout("read timeout"),
+        # 上游明确拒绝但请求已送达。
+        UpstreamError("上游返回 HTTP 503：busy"),
+    ],
+)
+def test_paid_failures_are_not_retried_automatically(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, error: BaseException
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    model = _install_model(monkeypatch, FakeModel([error]))
+
+    _run_task(task_id)
+
+    row = _task(client, headers, task_id)["suggestions"][0]
+    assert row["status"] == "failed"
+    assert row["error"]
+    assert len(model.calls) == 1
+
+
+def test_parse_failure_keeps_raw_response_usage_and_error(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    raw = "我觉得这是前段，但我不太确定。"
+    model = _install_model(monkeypatch, FakeModel([raw]))
+
+    _run_task(task_id)
+
+    task = _task(client, headers, task_id)
+    row = task["suggestions"][0]
+    assert task["status"] == "completed"
+    assert task["failedCount"] == 1
+    assert row["status"] == "failed"
+    # 调用成功且已计费：用量、耗时与原始回复都要留下，只是解析判失败。
+    assert row["totalTokens"] == 18
+    assert row["elapsedMs"] >= 0
+    assert row["rawResponse"] == raw
+    assert "JSON" in row["error"]
+    assert len(model.calls) == 1
+
+
+def test_execution_revalidates_the_asset_before_spending(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """发起之后素材被改到超限：执行方在发请求之前拒绝，一条都不花钱。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id, duration=12.0)
+    task_id = _create(client, headers, [reference_id])["id"]
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    _set_library_duration(reference_id, 31.0)
+    _run_task(task_id)
+
+    row = _task(client, headers, task_id)["suggestions"][0]
+    assert row["status"] == "failed"
+    assert "30 秒上限" in row["error"]
+    assert model.calls == []
+
+
+def test_already_classified_asset_is_not_sent_again(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    patched = client.patch(
+        f"{API}/mixcut/assets/{reference_id}",
+        json={"categoryId": "cat_front"},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+
+    _run_task(task_id)
+
+    row = _task(client, headers, task_id)["suggestions"][0]
+    assert row["status"] == "failed"
+    assert "已经有类别" in row["error"]
+    assert model.calls == []
+
+
+# --------------------------------------------------------------------------- #
+# 取消
+# --------------------------------------------------------------------------- #
+def _cancel_from_inside(
+    *,
+    task_id: str,
+    actor_id: str,
+    during: Callable[[], Awaitable[LlmResponse]],
+) -> Callable[..., Awaitable[LlmResponse]]:
+    """假模型：先模拟「用户点了取消」，再按 `during` 返回结果。"""
+
+    async def run(request: Any, timeout_sec: float | None, deadline: float | None):
+        async with get_session_factory()() as session:
+            actor = CurrentUser(id=actor_id, name="admin", permissions=frozenset({"*"}))
+            await classification_tasks.cancel_task(session, actor, task_id)
+        return await during()
+
+    return run
+
+
+def test_cancel_stops_before_sending_the_remaining_items(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    third = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second, third])["id"]
+
+    async def answer() -> LlmResponse:
+        return LlmResponse(
+            text=_answer("cat_front", []),
+            model="vlm",
+            finish_reason="stop",
+            usage=LlmUsage(11, 7, 18),
+            platform_model=VIDEO_MODEL,
+        )
+
+    model = _install_model(
+        monkeypatch,
+        FakeModel([_cancel_from_inside(task_id=task_id, actor_id=owner_id, during=answer)]),
+    )
+
+    _run_task(task_id)
+
+    # 只有第一条被发出：取消发生在第一条的调用期间，后面两条一条都不再发送。
+    assert len(model.calls) == 1
+    task = _task(client, headers, task_id)
+    assert task["status"] == "cancelled"
+    assert task["finishedAt"] is not None
+    # 在途那条跑完了：结论保留（钱已经花了），但**没有**写进素材。
+    assert task["suggestions"][0]["status"] == "succeeded"
+    assert task["suggestions"][0]["categoryId"] == "cat_front"
+    assert _asset_category(first) is None
+    # 未开始的两条被取消置为「已跳过」，不是「待处理」。
+    assert [row["status"] for row in task["suggestions"][1:]] == ["skipped", "skipped"]
+    assert all("取消" in row["error"] for row in task["suggestions"][1:])
+    # 计数跟着真实状态走：成功 1 条，没有失败。
+    assert task["succeededCount"] == 1
+    assert task["failedCount"] == 0
+
+
+def test_cancel_between_items_stops_before_the_next_request(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """第一条失败之后取消：第二条不再发送，任务与建议状态一致。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+
+    async def fail() -> LlmResponse:
+        raise UpstreamError("上游返回 HTTP 500：boom")
+
+    model = _install_model(
+        monkeypatch,
+        FakeModel([_cancel_from_inside(task_id=task_id, actor_id=owner_id, during=fail)]),
+    )
+
+    _run_task(task_id)
+
+    assert len(model.calls) == 1
+    task = _task(client, headers, task_id)
+    assert task["status"] == "cancelled"
+    assert [row["status"] for row in task["suggestions"]] == ["failed", "skipped"]
+    assert task["failedCount"] == 1
+
+
+def test_cancelled_task_is_not_executed_by_a_late_job(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    cancelled = client.post(
+        f"{API}/mixcut/classification/tasks/{task_id}/cancel", headers=headers
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    _run_task(task_id)
+
+    assert model.calls == []
+    assert _task(client, headers, task_id)["status"] == "cancelled"
+
+
+# --------------------------------------------------------------------------- #
+# 手动重试（单条）
+# --------------------------------------------------------------------------- #
+def _retry(client: TestClient, headers: dict[str, str], task_id: str, suggestion_id: str):
+    return client.post(
+        f"{API}/mixcut/classification/tasks/{task_id}/suggestions/{suggestion_id}/retry",
+        headers=headers,
+    )
+
+
+def test_manual_retry_reruns_only_the_failed_suggestion(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, captured_audit: list[audit.AuditEntry]
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    # 第一条解析失败（已计费 18 token），第二条正常。
+    model = _install_model(
+        monkeypatch, FakeModel(["我觉得是前段。", _answer("", [])])
+    )
+    _run_task(task_id)
+
+    failed_row = _task(client, headers, task_id)["suggestions"][0]
+    assert failed_row["status"] == "failed"
+    assert failed_row["totalTokens"] == 18
+
+    retried = _retry(client, headers, task_id, failed_row["id"])
+    assert retried.status_code == 200, retried.text
+    data = retried.json()["data"]
+    assert data["status"] == "running"
+    assert data["finishedAt"] is None
+    assert data["failedCount"] == 0
+    assert data["suggestions"][0]["status"] == "pending"
+    assert data["suggestions"][0]["error"] == ""
+    # 另一条不受影响。
+    assert data["suggestions"][1]["status"] == "succeeded"
+    # 单条重试有自己的幂等键，不会和整批那条互相顶掉。
+    assert f"mixcut.classify:{task_id}:{failed_row['id']}" in _queued_task_keys()
+
+    entries = [
+        e for e in captured_audit if e.action == "mixcut.classification.suggestion.retry"
+    ]
+    assert len(entries) == 1
+    assert entries[0].target_id == failed_row["id"]
+    assert entries[0].detail["task_id"] == task_id
+    assert "JSON" in entries[0].detail["previous_error"]
+    assert entries[0].detail["previous_total_tokens"] == 18
+
+    # 只重跑这一条：第二条不会再调用一次。
+    model._results.append(_answer("cat_front", []))
+    _run_task(task_id, failed_row["id"])
+
+    assert len(model.calls) == 3
+    task = _task(client, headers, task_id)
+    assert task["status"] == "completed"
+    assert task["succeededCount"] == 2
+    assert task["failedCount"] == 0
+    retried_row = task["suggestions"][0]
+    assert retried_row["status"] == "succeeded"
+    assert retried_row["categoryId"] == "cat_front"
+    # 用量累计：失败那次的 18 个 token 仍然算在这条素材的花费上。
+    assert retried_row["totalTokens"] == 36
+
+
+def test_retry_rejects_a_suggestion_that_did_not_fail(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    _install_model(monkeypatch, FakeModel([_answer("", [])]))
+    _run_task(task_id)
+    row = _task(client, headers, task_id)["suggestions"][0]
+    assert row["status"] == "succeeded"
+
+    response = _retry(client, headers, task_id, row["id"])
+    assert response.status_code == 422, response.text
+    assert "只有失败的素材可以重试" in response.json()["message"]
+
+
+def test_retry_is_rejected_while_the_task_is_running(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    suggestion_id = _set_suggestion_status(task_id, "failed")[0]
+    _set_task_status(task_id, "running")
+
+    response = _retry(client, headers, task_id, suggestion_id)
+    assert response.status_code == 422, response.text
+    assert "请等这一批结束后" in response.json()["message"]
+
+
+def test_retry_is_rejected_on_a_cancelled_task(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    suggestion_id = _set_suggestion_status(task_id, "failed")[0]
+    _set_task_status(task_id, "cancelled")
+
+    response = _retry(client, headers, task_id, suggestion_id)
+    assert response.status_code == 422, response.text
+    assert "已取消" in response.json()["message"]
+
+
+def test_retry_rejects_an_already_classified_asset(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    suggestion_id = _set_suggestion_status(task_id, "failed")[0]
+    _set_task_status(task_id, "completed")
+    patched = client.patch(
+        f"{API}/mixcut/assets/{reference_id}",
+        json={"categoryId": "cat_front"},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+
+    response = _retry(client, headers, task_id, suggestion_id)
+    assert response.status_code == 422, response.text
+    assert "已经有类别" in response.json()["message"]
+
+
+def test_retry_rejects_unknown_task_and_foreign_suggestion(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])["id"]
+    suggestion_id = _set_suggestion_status(task_id, "failed")[0]
+    _set_task_status(task_id, "completed")
+
+    missing_task = _retry(client, headers, "no-such-task", suggestion_id)
+    assert missing_task.status_code == 404, missing_task.text
+
+    foreign = _retry(client, headers, task_id, "no-such-suggestion")
+    assert foreign.status_code == 422, foreign.text
+    assert "不属于该分类任务" in foreign.json()["message"]
+
+
+def test_retry_requires_the_classify_permission(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, admin)
+    reference_id = _video_reference(client, admin, owner_id)
+    task_id = _create(client, admin, [reference_id])["id"]
+    suggestion_id = _set_suggestion_status(task_id, "failed")[0]
+    _set_task_status(task_id, "completed")
+
+    _, reader = make_user(client, admin, ["mixcut:asset:read"])
+    response = _retry(client, reader, task_id, suggestion_id)
+    assert response.status_code == 403, response.text
+    assert "mixcut:asset:classify" in response.json()["message"]
+
+
+# --------------------------------------------------------------------------- #
+# 中断恢复
+# --------------------------------------------------------------------------- #
+def test_enqueue_failure_leaves_no_queued_task_blocking_the_assets(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """队列不可用时任务不能停在 queued：否则这批素材会永远被自己的 pending 建议挡住。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+
+    class _BrokenQueue:
+        async def enqueue(self, job: Any, *, delay: float = 0) -> str:
+            raise RuntimeError("队列不可用")
+
+    monkeypatch.setattr(classification_tasks, "get_queue", lambda: _BrokenQueue())
+    # TestClient 默认把服务端异常原样抛出来（线上是 500），这里断言的是「抛出之后
+    # 库里必须已经收尾」。
+    with pytest.raises(RuntimeError):
+        client.post(
+            f"{API}/mixcut/classification/tasks",
+            json={"assetIds": [reference_id]},
+            headers=headers,
+        )
+
+    async def latest() -> dict[str, Any]:
+        async with get_session_factory()() as session:
+            task = await session.scalar(
+                select(MixcutClassificationTask)
+                .where(MixcutClassificationTask.created_by == owner_id)
+                .order_by(MixcutClassificationTask.created_at.desc())
+                .limit(1)
+            )
+            assert task is not None
+            rows = (
+                await session.scalars(
+                    select(MixcutClassificationSuggestion).where(
+                        MixcutClassificationSuggestion.task_id == task.id
+                    )
+                )
+            ).all()
+            return {
+                "status": task.status,
+                "error": task.error,
+                "finished_at": task.finished_at,
+                "suggestions": [row.status for row in rows],
+            }
+
+    failed = asyncio.run(latest())
+    assert failed["status"] == "failed"
+    assert "排队失败" in failed["error"]
+    assert failed["finished_at"] is not None
+    assert failed["suggestions"] == ["failed"]
+
+    # 素材已经不被占用：同一条素材可以重新发起（这才是判失败的意义）。
+    monkeypatch.undo()
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    again = _create(client, headers, [reference_id])
+    assert again["status"] == "queued"
+
+
+def test_restart_recovery_fails_interrupted_items_without_resending(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """停在 running 的那条可能已经计费：判失败、等手动重试，绝不自动重发。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    _set_task_status(task_id, "running")
+    _set_suggestion_status(task_id, "pending")
+
+    async def mark_running() -> None:
+        async with get_session_factory()() as session:
+            row = await session.scalar(
+                select(MixcutClassificationSuggestion)
+                .where(MixcutClassificationSuggestion.task_id == task_id)
+                .order_by(MixcutClassificationSuggestion.position)
+                .limit(1)
+            )
+            assert row is not None
+            row.status = "running"
+            await session.commit()
+
+    asyncio.run(mark_running())
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    asyncio.run(classification_worker.recover_interrupted_classifications())
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "failed"
+    assert "服务重启" in task["error"]
+    assert [row["status"] for row in task["suggestions"]] == ["failed", "failed"]
+    assert all("手动重试" in row["error"] for row in task["suggestions"])
+    assert model.calls == []
+
+    # 恢复之后重投那条 job 也不会再花钱（任务已不是活动态）。
+    _run_task(task_id)
+    assert model.calls == []
