@@ -216,13 +216,33 @@ def video_data_url(part: LlmVideoPart) -> str:
     """视频段 → `data:<media-type>;base64,<payload>`。
 
     格式不在白名单里就明确拒绝：网关认不认是它的事，我们自己不能装作能发。
+
+    类型守卫与格式白名单同等重要：dataclass 不做运行期校验，`str`（已 base64 的串）
+    或 `media_type=None` 一旦漏进来，`b64encode` / `.strip()` 会抛 TypeError /
+    AttributeError，出站变 500 —— 那是把「调用方传错形状」伪装成服务端故障，
+    还让降级链白白重打一次。所以在**发请求之前**统一 400，文案说清正确形状。
     """
+    if not isinstance(part.media_type, str):
+        raise BadRequest(
+            "视频媒体类型必须是字符串："
+            + f"收到 {type(part.media_type).__name__}（形如 video/mp4）"
+        )
     media_type = part.media_type.strip().lower()
     if media_type not in SUPPORTED_VIDEO_MEDIA_TYPES:
         raise BadRequest(
             f"不支持的视频格式：{part.media_type or '（空）'}；当前适配层只支持 "
             + "、".join(sorted(SUPPORTED_VIDEO_MEDIA_TYPES))
             + "（以 base64 data URL 内联，不做转码/抽帧）"
+        )
+    if isinstance(part.data, str):
+        raise BadRequest(
+            "视频内容必须是原始字节，不能是已 base64 的字符串"
+            "（编码由适配层统一做，传原始字节即可）"
+        )
+    if not isinstance(part.data, (bytes, bytearray, memoryview)):
+        raise BadRequest(
+            "视频内容必须是 bytes/bytearray/memoryview："
+            + f"收到 {type(part.data).__name__}"
         )
     if not part.data:
         raise BadRequest("视频内容为空：请检查选取的素材文件")

@@ -30,6 +30,10 @@ class LlmVideoPart:
     这里放**原始字节**，不放 base64 串：编码成 `data:<media-type>;base64,...`
     由供应商适配层做（见 `providers/openai_compatible.py`），全仓只有一个编码点，
     调用方不会因为「传了已经 base64 的串」被二次编码。
+
+    dataclass 不做运行期类型校验，所以形状由适配层守：`data` 不是
+    bytes/bytearray/memoryview、`media_type` 不是 str，都在发请求之前 400，
+    不让 TypeError/AttributeError 变成 500。
     """
 
     data: bytes
