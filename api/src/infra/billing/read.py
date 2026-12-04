@@ -130,6 +130,19 @@ def bucket_keys(start_at: datetime, end_at: datetime, granularity: str) -> list[
     return keys
 
 
+def shanghai_today(now: datetime | None = None) -> date:
+    """上海日历上的「今天」。
+
+    花费的默认区间右端必须用它：`datetime.now(UTC).date()` 在 UTC 16:00–24:00
+    （上海次日 00:00–08:00）还停在昨天，默认窗口会把上海「今天」整段漏掉 ——
+    而归日用的正是这张日历。
+
+    `now` 只给测试钉住时刻用；生产路径不传，取当前时间。
+    """
+    moment = datetime.now(tz=UTC) if now is None else now
+    return _as_utc(moment).astimezone(_TZ).date()
+
+
 def shanghai_day_window(start: date, end: date) -> tuple[datetime, datetime]:
     """`start` 到 `end`（含）这段上海日历日 → 供查询的 UTC 半开区间。
 
@@ -456,6 +469,7 @@ __all__ = [
     "pending_settlements",
     "recent_settled",
     "shanghai_day_window",
+    "shanghai_today",
     "task_costs",
     "template_estimate",
     "usage_cost",

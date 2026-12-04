@@ -35,6 +35,8 @@ from core.ports.billing import (
     reset_billing,
 )
 from infra.billing import store
+from infra.billing.read import shanghai_today
+from modules.usage.service import DEFAULT_RANGE_DAYS
 
 TODAY = datetime.now(UTC).date()
 
@@ -480,6 +482,81 @@ def test_usage_cost_window_is_the_requested_shanghai_days(client: TestClient) ->
     assert body["summary"]["coveredTasks"] == 2
     assert [point["bucket"] for point in body["trend"]] == ["2026-12-10"]
     assert body["trend"][0]["amountFen"] == 300
+
+
+# --------------------------------------------------------------------------- #
+# 默认区间
+# --------------------------------------------------------------------------- #
+def test_shanghai_today_follows_the_shanghai_calendar() -> None:
+    """同一时刻在两本日历上可以是不同的「今天」：UTC 16:00 已是上海次日 00:00。"""
+    assert shanghai_today(datetime(2026, 12, 4, 15, 59, tzinfo=UTC)) == date(2026, 12, 4)
+    assert shanghai_today(datetime(2026, 12, 4, 16, 0, tzinfo=UTC)) == date(2026, 12, 5)
+
+
+def test_usage_cost_default_window_ends_on_the_shanghai_today(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """不传 start/end：默认区间右端取**上海**的今天，不是 UTC 的今天。
+
+    UTC 2026-12-04 17:00 已是上海 12-05 01:00。按 UTC 的今天（12-04）收口，
+    默认窗口只到上海 12-05 00:00 —— 上海「今天」凌晨那几个小时扣的钱整段落在
+    区间之外，看板上「今天花了多少」少一截。两笔钱卡在这个边界的两侧。
+    """
+    frozen = datetime(2026, 12, 4, 17, 0, tzinfo=UTC)
+    # 钉住「现在」：两本日历的今天都从这一时刻推出来，否则断言会随运行日期漂移。
+    monkeypatch.setattr("modules.usage.service._utc_today", lambda: frozen.date())
+    monkeypatch.setattr(
+        "modules.usage.service.shanghai_today", lambda: shanghai_today(frozen)
+    )
+    user, headers = make_user(client, admin_headers(client), ["usage:read"])
+    cases = [
+        # 上海 12-05 00:30 —— 默认右端是上海今天时必须在内
+        ("cost-default-shanghai-day", datetime(2026, 12, 4, 16, 30, tzinfo=UTC), "12.34"),
+        # 上海 12-06 00:30 —— 默认右端之外（右端是开区间）
+        (
+            "cost-default-next-shanghai-day",
+            datetime(2026, 12, 5, 16, 30, tzinfo=UTC),
+            "40.00",
+        ),
+    ]
+    for task_id, moment, amount in cases:
+        asyncio.run(
+            store.append_event(
+                source="video",
+                task_id=task_id,
+                owner_id=user["id"],
+                provider="libtv",
+                model=None,
+                template_key=None,
+                template_version=None,
+                template_name=None,
+                billing_mode=None,
+                task_state="succeeded",
+                sample=BillingSample(
+                    "money", Decimal(amount), "cny_yuan", "settled", f"e-{task_id}"
+                ),
+                occurred_at=moment,
+            )
+        )
+    try:
+        body = client.get("/api/v1/usage/cost", headers=headers).json()["data"]
+    finally:
+        _delete_events([task_id for task_id, _moment, _amount in cases])
+    # 上海 12-05 00:30 的 1234 分必须在默认区间里；12-06 00:30 的 4000 分不在。
+    assert body["summary"]["totalFen"] == 1234
+    assert body["summary"]["coveredTasks"] == 1
+    expected_axis = [
+        (date(2026, 11, 6) + timedelta(days=offset)).isoformat()
+        for offset in range(DEFAULT_RANGE_DAYS)
+    ]
+    assert [point["bucket"] for point in body["trend"]] == expected_axis
+    assert body["trend"][-1] == {
+        "bucket": "2026-12-05",
+        "amountFen": 1234,
+        "actualFen": 1234,
+        "convertedFen": 0,
+    }
+    assert all(point["amountFen"] == 0 for point in body["trend"][:-1])
 
 
 # --------------------------------------------------------------------------- #
