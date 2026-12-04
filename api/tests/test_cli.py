@@ -132,6 +132,62 @@ def test_jobs_lists_and_redrives_a_dead_letter() -> None:
         asyncio.run(_forget_job(job_id))
 
 
+# --------------------------------------------------------------------------- #
+# 命令注册：撞名必须硬失败
+# --------------------------------------------------------------------------- #
+def _conflicting_spec() -> object:
+    """一个会顶掉框架命令的假模块。"""
+
+    class _Spec:
+        name = "demo"
+
+        @staticmethod
+        def cli(sub: object) -> None:
+            import argparse
+
+            # 顶掉框架命令（`backup` 是「出事时才跑」的那类）
+            sub.choices["backup"] = argparse.ArgumentParser(prog="backup")  # type: ignore[attr-defined]
+
+    return _Spec()
+
+
+def test_colliding_command_name_fails_loudly(monkeypatch: object) -> None:
+    """模块的命令名撞上框架命令 → 必须抛错，不能静默吞掉。
+
+    之前撞名检查与「注册失败」共用一个 `except Exception`：框架命令被还原（对），
+    但模块那条命令静默消失、退出码还是 0 —— CI 不会红，
+    而被顶掉的 `backup` / `restore` 只有出事时才会有人用到。
+    """
+    import argparse
+
+    import pytest
+
+    import cli as cli_mod
+    from core.exceptions import RegistryError
+
+    monkeypatch.setattr("api.discovery.active_modules", lambda: [_conflicting_spec()])  # type: ignore[attr-defined]
+
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers()
+    original = sub.add_parser("backup")
+
+    with pytest.raises(RegistryError):
+        cli_mod._register_module_commands(sub)
+
+    assert sub.choices["backup"] is original, "被顶掉的框架命令必须还原"
+
+
+def test_main_exits_non_zero_on_command_name_collision(monkeypatch: object) -> None:
+    """撞名时 CLI 要以非零退出码结束（能被 CI 看见），而不是打印一行然后当成功。"""
+    import pytest
+
+    import cli as cli_mod
+
+    monkeypatch.setattr("api.discovery.active_modules", lambda: [_conflicting_spec()])  # type: ignore[attr-defined]
+
+    assert cli_mod.main(["meta"]) == 2
+
+
 def test_jobs_refuses_to_redrive_an_inflight_job() -> None:
     """在途任务不能被「重投」：那等于人手伸进 worker 的状态机，让它被执行两遍。"""
     import asyncio

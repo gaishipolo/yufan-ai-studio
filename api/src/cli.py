@@ -910,23 +910,29 @@ def _register_module_commands(sub: argparse._SubParsersAction[argparse.ArgumentP
         snapshot = dict(sub.choices)
         try:
             spec.cli(sub)
-            for name, parser_obj in snapshot.items():
-                if sub.choices.get(name) is not parser_obj:
-                    # **把被顶掉的命令还回去再报错**：只检查不修复的话，框架命令
-                    # （`backup` / `restore` 这类救命命令）在那之后就已经是坏的，
-                    # 而报错只是打印一行——用户手里的 CLI 已经不能用了。
-                    sub.choices[name] = parser_obj
-                    raise RegistryError(
-                        f"模块 {spec.name} 用命令名 {name!r} 覆盖了已有的命令"
-                    )
         except Exception as exc:  # noqa: BLE001 - 见函数说明第 1 条
             print(
                 f"模块 {spec.name} 的命令行注册失败（{exc}），它的运维命令将不可用",
                 file=sys.stderr,
             )
+            continue
+        # 撞名检查**放在 try 之外**：它是配置错误，不是「某个模块加载失败」，
+        # 吞掉它等于让模块的命令静默消失、退出码还是 0 —— CI 不会红，
+        # 而框架命令（`backup` / `restore`）曾经被顶掉过。
+        for name, parser_obj in snapshot.items():
+            if sub.choices.get(name) is not parser_obj:
+                # **把被顶掉的命令还回去再报错**：只检查不修复的话，框架命令
+                # （`backup` / `restore` 这类救命命令）在那之后就已经是坏的，
+                # 而报错只是打印一行——用户手里的 CLI 已经不能用了。
+                sub.choices[name] = parser_obj
+                raise RegistryError(
+                    f"模块 {spec.name} 用命令名 {name!r} 覆盖了已有的命令"
+                )
 
 
 def main(argv: list[str] | None = None) -> int:
+    from core.exceptions import RegistryError
+
     parser = argparse.ArgumentParser(prog="app", description="雨范 AI 短视频工作台后端")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1128,7 +1134,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_new.set_defaults(func=_cmd_new_module)
 
-    _register_module_commands(sub)
+    try:
+        _register_module_commands(sub)
+    except RegistryError as exc:
+        # 撞名是配置错误，必须硬失败（退出码非 0），不能降级成一行警告
+        print(f"命令行注册冲突：{exc}", file=sys.stderr)
+        return 2
 
     args = parser.parse_args(argv)
     args.func(args)
