@@ -58,6 +58,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.logging import get_logger
+from infra.billing.rates import RATE_KEY_PREFIX
 from infra.http import validate_public_url
 from infra.runtime_settings import store
 from infra.runtime_settings.resolve import ConfigUnavailable, get_resolver
@@ -69,6 +70,10 @@ _MAX_VALUE_LEN = 2048
 #: 域名白名单单项：只认 host[:port]，不认带协议/路径的 URL（那是 SSRF 入口）。
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$")
 _URL_RE = re.compile(r"^https?://[^\s]+$", re.IGNORECASE)
+#: 积分换算比例的上界 / 下界 / 归一化后的字符上限（下界见 `_validate_rate`）。
+_MAX_RATE = Decimal("1000")
+_MIN_RATE = Decimal("1e-9")
+_MAX_RATE_TEXT_LEN = 24
 
 
 def _validate_hosts(value: str) -> str:
@@ -154,6 +159,10 @@ def _validate_rate(value: str) -> str:
     `rates.credit_rate` 把 0 与非法值一律当「未知」，所以这里对 0 直接拒绝
     （提示文案里另有说明）。`is_finite()` 必须排在比较之前：`Decimal("NaN") <= 0`
     本身就会抛 `InvalidOperation`，而那是 `ArithmeticError`，不是 `ValueError`。
+
+    下界不是洁癖：`1e-1000000` 是正的有限十进制，能过「> 0」，但下面要把它展开成
+    普通定点字符串存进 `runtime_settings` —— 那是一百多万字符，每个副本解密一遍。
+    `Decimal()` 的指数因此必须被下界先截住（比较是精确的，不展开位数）。
     """
     text = value.strip()
     if not text:
@@ -162,9 +171,19 @@ def _validate_rate(value: str) -> str:
         rate = Decimal(text)
     except InvalidOperation as exc:
         raise ValueError("积分换算比例必须是十进制数，例如 0.05") from exc
-    if not rate.is_finite() or rate <= 0 or rate > Decimal("1000"):
-        raise ValueError("积分换算比例必须大于 0 且不超过 1000")
-    return format(rate.normalize(), "f")
+    if not rate.is_finite() or rate <= 0 or rate > _MAX_RATE:
+        raise ValueError(f"积分换算比例必须大于 0 且不超过 {_MAX_RATE}")
+    if rate < _MIN_RATE:
+        # 文案写普通小数：`_MIN_RATE` 直接格式化是科学计数法（1E-9），对运维不好读。
+        raise ValueError("积分换算比例必须不小于 0.000000001（即 1e-9），例如 0.05")
+    # `normalize()` 按上下文精度（28 位有效数字）收敛，长度已基本有界；
+    # 这条长度兜底防的是「日后有人调低下界」时同样的撑库问题。
+    normalized = format(rate.normalize(), "f")
+    if len(normalized) > _MAX_RATE_TEXT_LEN:
+        raise ValueError(
+            f"积分换算比例精度过高（最多 {_MAX_RATE_TEXT_LEN} 个字符），例如 0.05"
+        )
+    return normalized
 
 
 _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
@@ -309,7 +328,9 @@ _BILLING_GROUP = "计费"
 def _discover_billing_fields() -> tuple[ConfigField, ...]:
     """按已加载驱动派生积分换算比例项。键用驱动名，公共代码不写供应商名。
 
-    比例归 `infra.billing.rates` 读（同样的键名规则），这里只负责「能在页面上填」。
+    比例归 `infra.billing.rates` 读，键名规则只有那一处来源：前缀直接取
+    `RATE_KEY_PREFIX`，拼法与该模块的 `rate_key()` 一致（前缀 + 大写驱动名）。
+    这里自己写一遍前缀就会漂移 —— 页面上填得下、计费侧永远读不到。
     import 放在函数里：`driver_summaries()` 会触发驱动发现，顶层导入会成环。
     """
     from modules.model_driver.registry import driver_summaries
@@ -318,7 +339,7 @@ def _discover_billing_fields() -> tuple[ConfigField, ...]:
     for item in driver_summaries():
         if not item.loaded:
             continue
-        key = f"BILLING_CREDIT_CNY_RATE_{item.name.upper()}"
+        key = f"{RATE_KEY_PREFIX}{item.name.upper()}"
         fields.append(
             ConfigField(
                 key,

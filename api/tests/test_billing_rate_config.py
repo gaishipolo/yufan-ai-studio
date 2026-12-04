@@ -38,9 +38,35 @@ def test_rate_field_keys_follow_loaded_drivers() -> None:
         for field in runtime_config.FIELDS
         if field.key.startswith("BILLING_CREDIT_CNY_RATE_")
     }
-    # 清单是 import 期快照：只断言「当前已加载的驱动都在」，不比等齐全集，
+    # 清单是「首次访问时」的快照：只断言「当前已加载的驱动都在」，不比等齐全集，
     # 否则用例结果会取决于前面有没有人装过示例驱动。
     assert expected <= actual
+
+
+def test_rate_field_key_matches_rates_rate_key() -> None:
+    """比例项的键必须与 `infra.billing.rates` 读的键完全同形。
+
+    构键来源只有 `rates.RATE_KEY_PREFIX` 一处；这条断言钉住「前缀 + 大写驱动名」
+    这个组合方式 —— 改前缀、改大小写、改分隔都会红，而不是等运维页填了值却
+    永远读不到。
+    """
+    from infra.billing.rates import RATE_KEY_PREFIX, rate_key
+    from modules.model_driver.registry import driver_summaries
+
+    rate_fields = [
+        field
+        for field in runtime_config.FIELDS
+        if field.key.startswith(RATE_KEY_PREFIX)
+    ]
+    assert rate_fields, "至少一个已加载驱动应有比例项"
+    for field in rate_fields:
+        provider = field.key.removeprefix(RATE_KEY_PREFIX)
+        assert rate_key(provider.lower()) == field.key, field.key
+
+    # 真实驱动名与键的等价关系：`rate_key()` 组合出来的键必须真的在清单里。
+    loaded = [item.name for item in driver_summaries() if item.loaded]
+    field_keys = {field.key for field in rate_fields}
+    assert any(rate_key(name) in field_keys for name in loaded)
 
 
 def test_rate_validator() -> None:
@@ -58,6 +84,26 @@ def test_rate_validator_rejects_non_finite_and_huge() -> None:
     for bad in ("Infinity", "-Infinity", "NaN", "1e30"):
         with pytest.raises(ValueError):
             runtime_config._validate_rate(bad)
+
+
+def test_rate_validator_rejects_tiny_values() -> None:
+    """下界挡住「合法但荒谬」的指数写法。
+
+    `1e-1000000` 是正的有限十进制，能过「> 0」那道检查，但 `format(..., "f")`
+    会把它展开成一百多万字符存进 `runtime_settings`，每个副本解密一遍。
+    """
+    for bad in ("1e-1000000", "1e-12", "0.0000000001"):
+        with pytest.raises(ValueError):
+            runtime_config._validate_rate(bad)
+    # 下界本身仍然可写，且归一化后是普通定点短串。
+    assert runtime_config._validate_rate("1e-9") == "0.000000001"
+
+
+def test_rate_validator_rejects_absurd_precision() -> None:
+    """归一化后长度仍有兜底：误粘贴一长串小数不该原样进库。"""
+    with pytest.raises(ValueError):
+        runtime_config._validate_rate("0.0000000010000000000000001")
+    assert runtime_config._validate_rate("0.000000001") == "0.000000001"
 
 
 def test_rate_validator_normalizes_to_plain_decimal() -> None:

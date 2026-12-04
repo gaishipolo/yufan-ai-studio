@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -193,6 +194,47 @@ async def test_optional_boolean_is_cleared_back_to_default(
     assert result.updated == ("LIBTV_FREE_QUEUE_ENABLED",)
     assert await _stored("LIBTV_FREE_QUEUE_ENABLED") is None
     assert (await _items())["LIBTV_FREE_QUEUE_ENABLED"].value == "false"
+
+
+# --------------------------------------------------------------------------- #
+# 计费：运维页写的比例 → `infra.billing.rates` 读到同一个键
+# --------------------------------------------------------------------------- #
+def _a_rate_field() -> rc.ConfigField:
+    """从清单里取一个计费比例项，不写死供应商名。"""
+    from infra.billing.rates import RATE_KEY_PREFIX
+
+    fields = [field for field in rc.FIELDS if field.key.startswith(RATE_KEY_PREFIX)]
+    assert fields, "至少一个已加载驱动应有比例项"
+    return fields[0]
+
+
+async def test_rate_written_from_ops_page_is_read_by_billing() -> None:
+    """端到端钉住键形状：页面写 `BILLING_CREDIT_CNY_RATE_<NAME>`，计费读得到。"""
+    from infra.billing.rates import RATE_KEY_PREFIX, credit_rate
+
+    field = _a_rate_field()
+    provider = field.key.removeprefix(RATE_KEY_PREFIX).lower()
+
+    result = await _apply({field.key: "0.05"})
+
+    assert result.updated == (field.key,)
+    assert await _stored(field.key) is not None
+    assert credit_rate(provider) == Decimal("0.05")
+
+
+async def test_cleared_rate_removes_row_and_reads_as_unset() -> None:
+    """留空 = 删除该行 = 未配置：不能留空串，也不能被当成 0（「免费」）。"""
+    from infra.billing.rates import RATE_KEY_PREFIX, credit_rate
+
+    field = _a_rate_field()
+    provider = field.key.removeprefix(RATE_KEY_PREFIX).lower()
+    await _apply({field.key: "0.05"})
+
+    result = await _apply({field.key: ""})
+
+    assert result.updated == (field.key,)
+    assert await _stored(field.key) is None
+    assert credit_rate(provider) is None
 
 
 # --------------------------------------------------------------------------- #
