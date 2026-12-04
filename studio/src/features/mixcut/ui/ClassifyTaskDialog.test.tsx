@@ -148,8 +148,8 @@ function applyOut(patch: Partial<MixcutClassifyApplyOut>): MixcutClassifyApplyOu
   return { applied: 0, skipped: 0, results: [], task: TASK, ...patch };
 }
 
-function renderDialog(canClassify = true) {
-  return render(
+function dialogElement(canClassify = true) {
+  return (
     <ClassifyTaskDialog
       assetIds={[]}
       taskId="task_1"
@@ -158,8 +158,12 @@ function renderDialog(canClassify = true) {
       tags={TAGS}
       onClose={vi.fn()}
       onCreated={vi.fn()}
-    />,
+    />
   );
+}
+
+function renderDialog(canClassify = true) {
+  return render(dialogElement(canClassify));
 }
 
 function rowOf(name: string): HTMLElement {
@@ -194,9 +198,11 @@ describe('AI 分类 · 审核建议', () => {
     // 进度视图仍在 DOM 里（隐藏），只在审核列表内数状态
     const review = within(screen.getByRole('list', { name: '审核分类建议' }));
     expect(review.getAllByText('已出建议')).toHaveLength(2);
-    expect(review.getByText('模型超时')).toBeInTheDocument();
+    expect(review.getByText('模型超时')).toHaveClass('text-danger');
     expect(screen.getByText('已写入：后段 · 街拍')).toBeInTheDocument();
-    expect(review.getByText('素材已经有类别')).toBeInTheDocument();
+    // 跳过不是失败：用中性色，别让人误以为出错了
+    expect(review.getByText('素材已经有类别')).toHaveClass('text-ink-mute');
+    expect(review.getByText('素材已经有类别')).not.toHaveClass('text-danger');
     // 没勾选时不能应用
     expect(screen.getByRole('button', { name: '应用所选' })).toBeDisabled();
     // 进度仍可切回去
@@ -251,6 +257,84 @@ describe('AI 分类 · 审核建议', () => {
     expect(toastMock).toHaveBeenCalledWith('已应用 2 条');
   });
 
+  it('应用后已定案条目立刻失去勾选，不会用旧集合再提交一次', async () => {
+    const appliedTask: MixcutClassifyTaskOut = {
+      ...TASK,
+      suggestions: [
+        {
+          ...TASK.suggestions![0],
+          status: 'applied',
+          appliedCategoryId: 'cat_front',
+          appliedTagIds: ['tag_front'],
+        },
+        TASK.suggestions![1],
+        TASK.suggestions![2],
+        TASK.suggestions![3],
+        TASK.suggestions![4],
+      ],
+    };
+    // 任务数据随应用结果变化（真实 hook 会把响应的 task 写回缓存）
+    let currentTask = TASK;
+    taskMock.mockImplementation(() => ({
+      data: currentTask,
+      isError: false,
+      error: null,
+      isPending: false,
+    }));
+    applyMock
+      .mockImplementationOnce(
+        (_vars: unknown, options: { onSuccess: (out: MixcutClassifyApplyOut) => void }) => {
+          currentTask = appliedTask;
+          options.onSuccess(
+            applyOut({
+              applied: 1,
+              results: [
+                {
+                  suggestionId: 'sug_1',
+                  assetId: 'ref_a',
+                  status: 'applied',
+                  categoryId: 'cat_front',
+                  tagIds: ['tag_front'],
+                },
+              ],
+              task: appliedTask,
+            }),
+          );
+        },
+      )
+      .mockImplementationOnce(
+        (_vars: unknown, options: { onSuccess: (out: MixcutClassifyApplyOut) => void }) =>
+          options.onSuccess(applyOut({ applied: 1 })),
+      );
+    const user = userEvent.setup();
+    const view = renderDialog();
+
+    await user.click(screen.getByRole('checkbox', { name: '应用建议：A.mp4' }));
+    await user.click(screen.getByRole('button', { name: '应用所选' }));
+
+    expect(await screen.findByText('本次已应用：前段 · 口播')).toBeInTheDocument();
+    // 真实链路里应用会写回任务缓存并触发父组件重渲染，这里手动重渲染模拟那一次刷新。
+    view.rerender(dialogElement());
+
+    // 已定案的条目从派生勾选集合里消失：计数归零、按钮禁用、复选框不可再点
+    expect(screen.getByText('已选 0 条')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '应用所选' })).toBeDisabled();
+    const writtenCheckbox = screen.getByRole('checkbox', { name: '应用建议：A.mp4' });
+    expect(writtenCheckbox).not.toBeChecked();
+    expect(writtenCheckbox).toBeDisabled();
+    // 同一件事只留一处：本次结果已经说明写入内容，不再重复「已写入」
+    expect(screen.queryByText('已写入：前段 · 口播')).toBeNull();
+
+    // 再全选时只勾剩下的可应用条目，旧 id 不会被重新提交
+    await user.click(screen.getByRole('checkbox', { name: '全选可应用建议' }));
+    await user.click(screen.getByRole('button', { name: '应用所选' }));
+    expect(applyMock).toHaveBeenCalledTimes(2);
+    expect(applyMock.mock.calls[1][0]).toEqual({
+      taskId: 'task_1',
+      body: { items: [{ suggestionId: 'sug_2', categoryId: 'cat_front', tagIds: ['tag_front_2'] }] },
+    });
+  });
+
   it('类别切到别的类别时标签选项跟着换，原类别标签不能提交', async () => {
     applyMock.mockImplementation(
       (_vars: unknown, options: { onSuccess: (out: MixcutClassifyApplyOut) => void }) =>
@@ -292,7 +376,7 @@ describe('AI 分类 · 审核建议', () => {
     await user.click(screen.getByRole('checkbox', { name: '应用建议：B.mp4' }));
     await user.selectOptions(screen.getByLabelText('第 2 条类别'), '');
 
-    expect(screen.getByText(/其中 1 条未选类别将按「跳过」处理/)).toBeInTheDocument();
+    expect(screen.getByText(/其中 1 条将按「跳过」处理（未选类别或原类别已删除）/)).toBeInTheDocument();
     expect(
       within(rowOf('B.mp4')).getByText('未选类别：应用时按「跳过」处理，素材保持未分类'),
     ).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useClassificationModel } from '@/entities/llm/api/llm-config.queries';
 import {
   useApplyMixcutClassifyTask,
@@ -429,23 +429,20 @@ function ClassifyReview({
   const applicable = suggestions.filter((suggestion) =>
     isReviewApplicable(suggestion.status),
   );
-  // 应用/重试后建议状态会变：已定案的条目要从勾选集合里移除，避免下次误提交。
-  useEffect(() => {
-    const valid = new Set(
-      (task.suggestions ?? [])
-        .filter((suggestion) => isReviewApplicable(suggestion.status))
-        .map((suggestion) => suggestion.id),
-    );
-    setSelected((previous) => {
-      const next = new Set([...previous].filter((id) => valid.has(id)));
-      return next.size === previous.size ? previous : next;
-    });
-  }, [task.suggestions]);
+  // 勾选集合只存「点过勾选」的 id；应用/重试会让建议状态变化，可应用范围每帧重算，
+  // 于是选中数、提交内容和禁用态都直接看派生集合——不会出现「界面已不可应用，
+  // 但旧的 selected 还让它看起来可选、点下去却什么都没提交」的一帧错位。
+  const applicableIds = new Set(applicable.map((suggestion) => suggestion.id));
+  const selectedApplicable = new Set(
+    [...selected].filter((id) => applicableIds.has(id)),
+  );
+  const categoryIds = new Set(categories.map((category) => category.id));
 
-  const allSelected = applicable.length > 0 && applicable.every((s) => selected.has(s.id));
-  const skipCount = countSelectedSkips(suggestions, drafts, selected);
+  const allSelected =
+    applicable.length > 0 && applicable.every((s) => selectedApplicable.has(s.id));
+  const skipCount = countSelectedSkips(suggestions, drafts, selectedApplicable, categoryIds);
   const canRetryTask = task.status === 'completed' || task.status === 'failed';
-  const applyDisabled = !canClassify || selected.size === 0 || apply.isPending;
+  const applyDisabled = !canClassify || selectedApplicable.size === 0 || apply.isPending;
 
   const toggleAll = () => {
     setSelected(
@@ -468,7 +465,7 @@ function ClassifyReview({
 
   const applySelected = () => {
     setError(null);
-    const items = buildApplyItems(suggestions, drafts, selected, tags);
+    const items = buildApplyItems(suggestions, drafts, selectedApplicable, tags);
     if (items.length === 0) return;
     apply.mutate(
       { taskId: task.id, body: { items } },
@@ -479,16 +476,6 @@ function ClassifyReview({
             for (const result of out.results ?? []) next[result.suggestionId] = result;
             return next;
           });
-          const statusById = new Map(
-            (out.task.suggestions ?? []).map((suggestion) => [
-              suggestion.id,
-              suggestion.status,
-            ]),
-          );
-          setSelected(
-            (previous) =>
-              new Set([...previous].filter((id) => statusById.get(id) === 'succeeded')),
-          );
           toast(
             `已应用 ${out.applied ?? 0} 条${
               (out.skipped ?? 0) > 0 ? `，跳过 ${out.skipped} 条` : ''
@@ -535,8 +522,10 @@ function ClassifyReview({
           全选可应用（{applicable.length}）
         </label>
         <span className="text-meta text-ink-mute">
-          已选 {selected.size} 条
-          {skipCount > 0 ? `，其中 ${skipCount} 条未选类别将按「跳过」处理` : ''}
+          已选 {selectedApplicable.size} 条
+          {skipCount > 0
+            ? `，其中 ${skipCount} 条将按「跳过」处理（未选类别或原类别已删除）`
+            : ''}
         </span>
         <Button
           size="sm"
@@ -563,7 +552,7 @@ function ClassifyReview({
             categories={categories}
             tags={tags}
             draft={draftOf(drafts, suggestion)}
-            selected={selected.has(suggestion.id)}
+            selected={selectedApplicable.has(suggestion.id)}
             canClassify={canClassify}
             canRetryTask={canRetryTask}
             retrying={retryingId === suggestion.id}
@@ -633,9 +622,20 @@ function ReviewRow({
   const appliedCategory = suggestion.appliedCategoryId
     ? (categoryName.get(suggestion.appliedCategoryId) ?? '未知类别')
     : '';
-  const appliedTags = (suggestion.appliedTagIds ?? [])
+  const appliedCategoryId = suggestion.appliedCategoryId ?? null;
+  const appliedTagIds = suggestion.appliedTagIds ?? [];
+  const appliedTags = appliedTagIds
     .map((id) => tagName.get(id))
     .filter((tag): tag is string => !!tag);
+  // 建议状态为 applied 且确实带着写入快照，才值得单独说「已写入」。
+  const hasWrittenSnapshot = !!appliedCategoryId || appliedTagIds.length > 0;
+  // 本次响应描述的就是这份快照时只留一处（「本次已应用」），避免同一行说两遍。
+  const resultMatchesWritten =
+    result?.status === 'applied' &&
+    (result.categoryId ?? null) === appliedCategoryId &&
+    (result.tagIds ?? []).length === appliedTagIds.length &&
+    (result.tagIds ?? []).every((id) => appliedTagIds.includes(id));
+  const showWritten = hasWrittenSnapshot && !resultMatchesWritten;
   // 建议里的类别可能已被删除：保留成一个可选值，别让下拉悄悄跳回「不采纳」。
   const orphanCategory =
     suggestion.categoryId && !categoryName.has(suggestion.categoryId)
@@ -693,14 +693,19 @@ function ReviewRow({
         {applicable && suggestion.reason && (
           <p className="line-clamp-2 text-meta text-ink-mute">{suggestion.reason}</p>
         )}
-        {suggestion.status === 'applied' && (
+        {suggestion.status === 'applied' && showWritten && (
           <p className="text-meta text-ok-deep">
             已写入：{appliedCategory || '—'}
             {appliedTags.length > 0 ? ` · ${appliedTags.join('、')}` : ''}
           </p>
         )}
-        {(suggestion.status === 'failed' || suggestion.status === 'skipped') &&
-          suggestion.error && <p className="text-meta text-danger">{suggestion.error}</p>}
+        {suggestion.status === 'failed' && suggestion.error && (
+          <p className="text-meta text-danger">{suggestion.error}</p>
+        )}
+        {suggestion.status === 'skipped' && suggestion.error && (
+          // 跳过不是失败：任务取消、素材已被人工处理、明确不采纳都走这里，用中性色。
+          <p className="text-meta text-ink-mute">{suggestion.error}</p>
+        )}
 
         {applicable && canClassify && (
           <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-panel-soft/60 p-2">
@@ -821,8 +826,11 @@ function SuggestionRow({
       {suggestion.status === 'succeeded' && suggestion.reason && (
         <p className="line-clamp-2 text-meta text-ink-mute">{suggestion.reason}</p>
       )}
-      {(suggestion.status === 'failed' || suggestion.status === 'skipped') && suggestion.error && (
+      {suggestion.status === 'failed' && suggestion.error && (
         <p className="text-meta text-danger">{suggestion.error}</p>
+      )}
+      {suggestion.status === 'skipped' && suggestion.error && (
+        <p className="text-meta text-ink-mute">{suggestion.error}</p>
       )}
     </li>
   );

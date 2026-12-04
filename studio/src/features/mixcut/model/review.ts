@@ -92,16 +92,22 @@ export function buildApplyItems(
   return items;
 }
 
-/** 已勾选但没选类别的条数：这些条目应用时会被明确跳过，操作栏要提前说清。 */
+/**
+ * 已勾选但应用时会被跳过的条数，操作栏要提前说清：
+ *
+ * - 未选类别 = 明确不采纳（跳过，素材保持未分类）；
+ * - 原类别已删除 = 提交必然被判「类别不存在」而跳过，同样算进来，别让人以为会写入。
+ */
 export function countSelectedSkips(
   suggestions: MixcutClassifySuggestionOut[],
   drafts: Record<string, ReviewDraft>,
   selected: ReadonlySet<string>,
+  validCategoryIds: ReadonlySet<string>,
 ): number {
   return suggestions.filter(
     (suggestion) =>
       selected.has(suggestion.id) &&
       isReviewApplicable(suggestion.status) &&
-      !draftOf(drafts, suggestion).categoryId,
+      !validCategoryIds.has(draftOf(drafts, suggestion).categoryId),
   ).length;
 }

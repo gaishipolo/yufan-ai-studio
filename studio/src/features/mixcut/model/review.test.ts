@@ -91,6 +91,18 @@ describe('审核建议编辑', () => {
         [S1, S2],
         { sug_1: { categoryId: '', tagIds: [] }, sug_2: { categoryId: 'cat_front', tagIds: [] } },
         new Set(['sug_1', 'sug_2']),
+        new Set(['cat_front', 'cat_back']),
+      ),
+    ).toBe(1);
+  });
+
+  it('原类别已删除的条目也算将跳过：提交必然被判类别不存在', () => {
+    expect(
+      countSelectedSkips(
+        [S1, S2],
+        { sug_1: { categoryId: 'cat_gone', tagIds: [] } },
+        new Set(['sug_1', 'sug_2']),
+        new Set(['cat_front', 'cat_back']),
       ),
     ).toBe(1);
   });

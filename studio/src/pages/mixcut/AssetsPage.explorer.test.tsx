@@ -60,6 +60,17 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
     remove: { mutate: vi.fn(), isPending: false },
   }),
   useFolderMutations: () => folderMutations,
+  // AI 分类相关：本文件不打开弹窗，只补桩，避免以后打开审核视图因缺 hook 直接崩。
+  useCreateMixcutClassifyTask: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelMixcutClassifyTask: () => ({ mutate: vi.fn(), isPending: false }),
+  useMixcutClassifyTask: () => ({
+    data: undefined,
+    isError: false,
+    error: null,
+    isPending: false,
+  }),
+  useApplyMixcutClassifyTask: () => ({ mutate: vi.fn(), isPending: false }),
+  useRetryMixcutClassifySuggestion: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 vi.mock('@/shared/access/use-access', () => ({ useCan: () => true }));
