@@ -221,6 +221,18 @@ def resolve_params(
             details={"unknownParams": unknown, "availableParams": list(schema)},
         )
 
+    nulls = sorted(key for key, value in values.items() if value is None)
+    if nulls:
+        # `null` 不是「没传」：传了 null 的参数被静默丢掉的话，用户以为改了那个值
+        # 而它其实没生效，而页面上看起来一切正常。
+        #
+        # **口径收在这里**（core 是唯一事实源）：生图、任务受理、模型驱动、模板
+        # 参数四条链都走这一个函数 —— 早先任务链自己抄了一份，两条链的答案不同。
+        raise BadRequest(
+            f"参数 {'、'.join(nulls)} 不能为 null",
+            details={"field": "params", "nullParams": nulls},
+        )
+
     resolved: dict[str, object] = {}
     for key, raw_field in schema.items():
         field = dict(raw_field) if isinstance(raw_field, dict) else {}

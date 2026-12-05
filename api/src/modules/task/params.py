@@ -233,14 +233,8 @@ def resolve_extra_params(
             details={"unknownParams": unknown, "availableParams": sorted(schema)},
         )
 
-    nulls = sorted(key for key, value in values.items() if value is None)
-    if nulls:
-        # `null` 不是「没传」：传了 null 的参数被静默丢掉的话，用户以为改了
-        # 那个值而它其实没生效，而页面上看起来一切正常。
-        raise BadRequest(
-            f"参数 {'、'.join(nulls)} 不能为 null",
-            details={"field": "params", "nullParams": nulls},
-        )
+    # `null` 的判定在 core（`resolve_params`）：四条链共用一份口径，
+    # 早先这里自己抄了一份，与生图链的答案不同（同一条计划 P2-12）。
 
     # 只对**用户真给了值**的键做收敛：把 schema 收窄成这些键，
     # `resolve_params` 就不会把「没给值但有默认值」的键也补进来 ——
