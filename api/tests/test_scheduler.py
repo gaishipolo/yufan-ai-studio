@@ -206,6 +206,53 @@ async def test_a_hung_handler_is_cancelled_instead_of_freezing_every_job() -> No
     assert ran == ["ok"]
 
 
+async def test_lease_acquisition_has_a_timeout(monkeypatch) -> None:
+    """抢租约必须有上限：存储卡死时不能把整个调度器按住。
+
+    `acquire` 是同步阻塞调用，包在 `to_thread` 里。挂死的 SMB 挂载、卡住的 S3
+    会让那个线程永远不回来 —— 没有上限时 `run_once` 被整体按住，**所有**周期
+    任务（含 outbox 投递与巡检）一起停摆，日志里只有一条在等。
+
+    超时按「没抢到」处理（这一轮不跑）：失败方向安全，下一轮再试。
+    """
+    import core.scheduler as scheduler_mod
+
+    # `raising=False`：没有这个常量的旧实现也要能跑到**行为断言**，
+    # 否则红绿验证退化成一个 `AttributeError` —— 那只能证明常量存在，
+    # 证明不了「超时真的生效」。
+    monkeypatch.setattr(scheduler_mod, "ACQUIRE_TIMEOUT_SEC", 0.1, raising=False)
+    ran: list[str] = []
+
+    class _HungLease:
+        """抢租约永远不回来（模拟挂死的存储）。"""
+
+        name = "hung"
+
+        def acquire(self, lease: str, *, ttl: float = 60.0) -> bool:
+            time.sleep(5)
+            return True
+
+        def release(self, lease: str) -> None:
+            return None
+
+    async def handler() -> None:
+        ran.append("ran")
+
+    scheduler = Scheduler(
+        [PeriodicJob("image.gc", 60, handler, immediate=True, leader_only=True)],
+        elector=_HungLease(),  # type: ignore[arg-type]
+    )
+    scheduler.start(now=0.0)
+
+    started = time.perf_counter()
+    executed = await scheduler.run_once(0.0)
+    elapsed = time.perf_counter() - started
+
+    assert elapsed < 3.0, f"抢租约没有上限：run_once 被按住 {elapsed:.1f} 秒"
+    assert executed == []
+    assert ran == [], "没抢到租约却执行了不可逆任务"
+
+
 async def test_leader_only_lease_call_does_not_block_the_event_loop() -> None:
     """抢租约是同步阻塞调用（文件锁 / S3 条件写），不能按在事件循环上。
 

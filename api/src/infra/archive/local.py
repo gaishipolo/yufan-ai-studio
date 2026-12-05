@@ -18,7 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from core.exceptions import BadRequest, Conflict, UpstreamError
-from infra.archive.base import Location, checksum, read_json, within, write_json
+from infra.archive.base import Location, checksum, is_temporary_key, read_json, within, write_json
 from infra.driver_config import DriverSettings, driver_config
 
 
@@ -165,7 +165,15 @@ class LocalArchiveStorage:
             return []
         root = self.root()
         keys = [p.relative_to(root).as_posix() for p in base.rglob("*") if p.is_file()]
-        return sorted(key for key in keys if key.endswith(suffix))
+        # 过滤原子写留下的 `<名字>.<32hex>.tmp`：进程崩在 rename 之前它就留在盘上。
+        # `create` / `copy` 的注释里说「留一个 .tmp 是无害的」—— 那是对**写入**而言；
+        # 对**枚举**不是：`migrate-archive` 不带 suffix 枚举，会把它当对象搬进目标桶，
+        # 之后每次读都是半截内容（`is_temporary_key` 的说明里记着这条）。
+        return sorted(
+            key
+            for key in keys
+            if key.endswith(suffix) and not is_temporary_key(key)
+        )
 
     def copy(self, source: Path, destination: Location, digest: str | None = None) -> str:
         expected = digest or checksum(source)

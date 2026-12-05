@@ -1373,15 +1373,27 @@ def test_provider_resolution_failure_with_references_fails_closed(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """拿不到供应商声明时不能跳过参考素材校验：宁可 502，也不放行到上游。"""
-    from infra import get_model_router
+    from infra.ai.router import ModelRouter
 
     asset = upload_image(client, api, {}, name="ref.png", color="gold")
-    router = get_model_router()
 
-    def explode(model: str, *, allow_fallback: bool = True) -> None:
+    calls: list[tuple[object, object]] = []
+
+    def explode(self: object, model: str, *, allow_fallback: bool = True) -> None:
+        # **必须带 `self`**：打在类上的替身，经实例访问时会被绑定
+        #（`router.provider_for(model)` 实际传的是 `explode(router, model, …)`）。
+        # 少写一个 `self` 会抛 arity 不匹配的 `TypeError`，而服务层 `except Exception`
+        # 够宽 → 用例仍绿，但它验证的已经不是「供应商解析失败」这件事。
+        calls.append((self, model))
         raise RuntimeError("assembly half-initialized")
 
-    monkeypatch.setattr(router, "provider_for", explode)
+    # 打在**类**上，不是 `get_model_router()` 那个共享实例上。
+    #
+    # `monkeypatch` 还原实例属性时是把**旧值写回实例**（`setattr`），而 `provider_for`
+    # 原本在类上 —— 于是还原之后实例 `__dict__` 里多出一条同名属性，**盖住**后面
+    # 用例打在类上的桩：那些用例的桩静默失效，走真实 provider → 501。
+    # 症状是「单跑绿、整文件跑红」，而失败信息指向完全无关的用例。
+    monkeypatch.setattr(ModelRouter, "provider_for", explode)
     resp = client.post(
         f"{api}/tasks",
         json={
@@ -1392,6 +1404,11 @@ def test_provider_resolution_failure_with_references_fails_closed(
     )
     assert resp.status_code == 502, resp.text
     assert "无法校验参考素材" in resp.json()["message"]
+    # 桩**确实被调到了**、且参数绑对了：只看 502 分不清「解析失败」与
+    # 「替身签名写错（arity 的 TypeError）」—— 服务层的 `except Exception`
+    # 两者都接，用例会因错误的原因变绿。
+    assert calls, "替身没被调用：桩没生效或签名绑错了"
+    assert isinstance(calls[0][1], str), f"第一个位置参数不是 model：{calls[0]!r}"
 
 
 def test_blank_prompt_is_rejected_and_blank_title_falls_back(
@@ -1914,7 +1931,7 @@ def test_cancel_upstream_failure_is_reported_as_unknown_and_keeps_running(
 
 
 def test_cancel_driver_programming_error_surfaces_instead_of_unknown(
-    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch, caplog
 ) -> None:
     """驱动里的编程错误不能被包装成「供应商结果未知」。
 
@@ -1945,8 +1962,28 @@ def test_cancel_driver_programming_error_surfaces_instead_of_unknown(
         lambda self, model, *, allow_fallback=True: _Provider(),
     )
 
-    # 默认 raise_server_exceptions=True：未被吞掉的异常会直接抛回来
-    with pytest.raises(NameError):
-        client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    # 编程错误要**响亮地失败**：500 + 标准封套 + 错误日志里带原始 traceback。
+    #
+    # 这里不再断言「异常从 TestClient 原样抛出」：`UnhandledErrorMiddleware`
+    # （批次 8 / P2-17）**有意**把未捕获异常收敛成 500 响应，好让跨域头与
+    # `X-Request-Id` 一起带上 —— 直接抛出去时前端既读不到封套、也没有 request id
+    # 可对账。用例要钉的是「别被包装成 502 供应商结果未知」，这条与中间件不冲突。
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+
+    assert resp.status_code == 500, resp.text
+    body = resp.json()
+    assert body["code"] == 50000
+    assert "结果未知" not in body["message"], "编程错误被包装成了供应商问题"
+    # 原始异常必须进日志（用户看不到 traceback，运维必须看得到）。
+    captured = [
+        record
+        for record in caplog.records
+        if record.exc_info and "未捕获异常" in record.message
+    ]
+    assert captured, "编程错误的 traceback 没进日志"
+    assert any(
+        record.exc_info is not None and record.exc_info[0].__name__ == "NameError"
+        for record in captured
+    ), "日志里的异常不是原始的那个"
 
     assert _task_row(task["id"])["status"] == "running", "仍是未知结果，不能擅自落终态"
