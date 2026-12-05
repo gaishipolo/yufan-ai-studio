@@ -32,6 +32,7 @@ from core.config import settings
 from core.context import CurrentUser
 from core.exceptions import Conflict, NotFound, StateChanged
 from core.logging import get_logger
+from core.ports.library_asset_observer import notify_assets_changed
 from core.ports.library_references import ask_library_references
 from infra.storage.base import ObjectStorage
 from modules.library import access
@@ -345,6 +346,7 @@ class LifecycleService:
         row.state_version += 1
         await self.session.flush()
         await refresh_pack_projections(self.session, [row.id])
+        await self._notify_projection(row.id)
         await self.session.commit()
         await audit(
             "library.asset.restore",
@@ -517,6 +519,7 @@ class LifecycleService:
         )
         if affected_packs:
             await refresh_pack_ids(self.session, sorted(affected_packs))
+        await self._notify_projection(asset_id)
         await self.session.commit()
 
         if doomed:
@@ -697,6 +700,14 @@ class LifecycleService:
             )
         )
 
+    async def _notify_projection(self, asset_id: str) -> None:
+        """投影同步是派生数据的旁路，失败只能留日志，不能影响删除/恢复。"""
+        try:
+            async with self.session.begin_nested():
+                await notify_assets_changed(self.session, [asset_id])
+        except Exception:  # noqa: BLE001 - 旁路失败不拖垮生命周期动作
+            logger.exception("素材变化通知投影失败 asset=%s", asset_id)
+
     async def _to_trash(
         self,
         row: LibraryAsset,
@@ -731,6 +742,7 @@ class LifecycleService:
         # 成员进了回收站：所属包的封面/共同标签要按「只剩活跃成员」重算。
         await self.session.flush()
         await refresh_pack_projections(self.session, [row.id])
+        await self._notify_projection(row.id)
         if commit:
             await self.session.commit()
             await audit(

@@ -106,7 +106,8 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 | GET | `/mixcut/assets/{libraryAssetId}` | `mixcut:asset:read` | 详情（叠加实时素材信息） |
 
 - 返回值里每条带 `libraryAssetId / name / duration / coverUrl / category / tags / valid`；
-  名称、时长、封面来自素材库实时查询，不落剪辑库。
+  名称、时长、封面、有效性来自本地投影表（`mixcut_asset_projections`）。素材状态变化时由
+  素材库观察者即时同步，周期巡检兜底；列表/搜索/有效性筛选都在本地 SQL 完成。
 - 加入时校验：资产可读、类别存在；不可读直接 400，不静默跳过。
 - 从素材库选原片复用现有 `GET /library/assets`，不新做一套选片接口。
 
@@ -278,7 +279,8 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 |---|---|---|
 | `mixcut_categories` | id, name, sort_order, created_at | 类别，默认三条；全局 |
 | `mixcut_tags` | id, name, sort_order, created_at | 标签，全局 |
-| `mixcut_assets` | **library_asset_id (PK)**, category_id, created_by, created_at | 只存引用 + 混剪自己的分类；名称/时长/封面实时读素材库 |
+| `mixcut_assets` | **library_asset_id (PK)**, category_id, created_by, created_at | 只存引用 + 混剪自己的分类 |
+| `mixcut_asset_projections` | **library_asset_id (PK)**, name, kind, duration_sec, width, height, has_audio, has_cover, valid, library_state, synced_at | 素材元数据本地投影；列表/搜索/有效性判断只查它 |
 | `mixcut_asset_tags` | library_asset_id, tag_id | 多对多；唯一键 |
 | `mixcut_frameworks` | id, name, owner_id, config(JSON), created_at, updated_at | 框架；个人，管理员可管全部 |
 | `mixcut_orders` | id, title, owner_id, reviewer_id, framework_id?, config(JSON), scope(JSON), cut_count, seed, status, error, state_version, submitted_at, finished_at | 下单时复制框架配置 |
@@ -306,6 +308,7 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 - `mode=auto`：候选 = 范围内该类别、带任一允许标签的素材；`tagIds` 为空表示该类别全部。
 - `mode=manual`：候选 = `assetIds`，必须都属于该类别且有效。
 - `settings` 本期只占位，不参与渲染。
+- 投影表是派生数据：加入剪辑库时写入；素材删除/恢复时由素材库观察者同步；`mixcut.projection.refresh` 周期巡检补齐缺失与过期行。渲染前仍以素材库实时查询为准。
 - 一个素材一条成片最多一次是代码不变量，不是配置项。
 
 ---
@@ -461,3 +464,25 @@ queued ─▶ rendering ─▶ pending_review ─▶ approved
 6. 批量通过逐条返回结果；入库失败的单条保持待审。
 7. 临时成片保留 24 小时，超时清理；通过/废弃立即清理。
 8. 工单名可空，默认“未命名工单-日期”；成片名 = 工单名 + 序号。
+---
+
+## 16. 工程取舍与触发条件
+
+**数据库**
+- 本地开发使用 Docker PostgreSQL 专用库；单元测试默认临时 SQLite，CI 额外用 PostgreSQL 跑混剪用例（JSON、时间、随机选材、审片状态机）。
+- 触发升级：其余模块的 SQLite/PG 分叉开始影响发布时，再把更多用例迁到 CI PostgreSQL。
+
+**框架 JSON 完整性**
+- 第一阶段保留 JSON；保存时由 `validate_framework_config` 校验，删除类别/标签时由 `_framework_usage` 扫描全部框架，二者共用同一类判据。
+- 不拆 `mixcut_framework_segments` 的理由：当前框架数量与段数都小，拆表会把「编辑一个配置」变成多表事务。
+- 触发拆表：需要按段查询/统计框架、单账号框架数量达到数千、或出现并发编辑冲突。
+
+**渲染资源**
+- 已有：单条 ffmpeg 900 秒超时、worker 并发上限、每账号同时渲染工单数、每账号临时成片存储上限、24 小时临时回收。
+- 输入按不可信处理：不经过 shell、只读本地临时文件、ffmpeg 使用 `-nostdin`。
+- 延后：Windows Job Object / cgroup 级 CPU、内存、进程数硬限制。触发条件：出现用户上传异常媒体导致 worker 内存或 CPU 被单条渲染拖垮。
+
+**产品壳与审片人目录**
+- 两个产品继续用 `product` 字段；产品数增长到需要独立导航/权限/构建时，升级为多应用壳，不再堆字段。
+- 审片人目录当前遍历用户求有效权限；出现明显延迟或用户规模上千时，加权限投影或缓存。
+- 不引入 Temporal/Celery 等外部工作流引擎；保持现有队列 + 状态机 + 启动恢复。

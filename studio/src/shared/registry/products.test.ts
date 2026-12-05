@@ -1,0 +1,73 @@
+import { Boxes } from 'lucide-react';
+import { describe, expect, it } from 'vitest';
+import type { Subject } from '@/shared/access/types';
+import { createRegistry } from './create-registry';
+import { defineModule } from './define-module';
+import { firstAccessiblePath } from './first-accessible';
+import { navGroupsForProduct, productForPath } from './products';
+
+const load = () => Promise.resolve({ default: () => null });
+
+const registry = createRegistry([
+  defineModule({
+    id: 'task-center',
+    routes: [
+      {
+        path: 'tasks',
+        load,
+        permissions: ['page:task-center'],
+        nav: { label: '任务中心', icon: Boxes, group: 'AI', groupOrder: 1, order: 1 },
+      },
+    ],
+  }),
+  defineModule({
+    id: 'mixcut',
+    product: 'mixcut',
+    routes: [
+      {
+        path: 'mixcut/assets',
+        load,
+        permissions: ['page:mixcut-assets'],
+        nav: { label: '剪辑素材库', icon: Boxes, group: '混剪', groupOrder: 0, order: 1 },
+      },
+      {
+        path: 'mixcut/tasks',
+        load,
+        permissions: ['page:mixcut-tasks'],
+        nav: { label: '任务中心', icon: Boxes, group: '混剪', groupOrder: 0, order: 2 },
+      },
+    ],
+  }),
+]);
+
+const subject = (permissions: string[]): Subject => ({
+  id: 'u_test',
+  name: '测试',
+  roles: [],
+  permissions,
+});
+
+describe('产品隔离', () => {
+  it('侧栏按产品过滤，不把两个产品的入口混在一起', () => {
+    expect(navGroupsForProduct(registry.navGroups, 'ai').flatMap((g) => g.items).map((i) => i.label)).toEqual([
+      '任务中心',
+    ]);
+    expect(
+      navGroupsForProduct(registry.navGroups, 'mixcut').flatMap((g) => g.items).map((i) => i.label),
+    ).toEqual(['剪辑素材库', '任务中心']);
+  });
+
+  it('嵌套详情页跟着父路由归到同一产品', () => {
+    expect(productForPath(registry.routes, '/mixcut/tasks/ord_1')).toBe('mixcut');
+    expect(productForPath(registry.routes, '/tasks/anything')).toBe('ai');
+  });
+
+  it('产品切换的落地页只在该产品里找有权限的页面', () => {
+    expect(firstAccessiblePath(subject(['page:mixcut-tasks']), registry, 'mixcut')).toBe(
+      '/mixcut/tasks',
+    );
+    expect(firstAccessiblePath(subject(['page:task-center', 'page:mixcut-tasks']), registry, 'mixcut')).toBe(
+      '/mixcut/tasks',
+    );
+  });
+});

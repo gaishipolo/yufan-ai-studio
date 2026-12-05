@@ -1088,6 +1088,286 @@ export interface MeOut {
   permissions?: string[];
 }
 
+/** MixcutAssetOut */
+export interface MixcutAssetOut {
+  libraryAssetId: string;
+  name: string;
+  kind: string;
+  durationSec?: number | null;
+  width?: number | null;
+  height?: number | null;
+  hasAudio?: boolean;
+  coverUrl?: string | null;
+  streamUrl?: string | null;
+  categoryId: string;
+  tagIds?: string[];
+  valid: boolean;
+  createdAt: string;
+}
+
+/** MixcutAssetPatchIn */
+export interface MixcutAssetPatchIn {
+  categoryId?: string | null;
+  tagIds?: string[] | null;
+}
+
+/** MixcutAssetRemovedOut */
+export interface MixcutAssetRemovedOut {
+  removed: boolean;
+}
+
+/** MixcutAssetsAddedOut */
+export interface MixcutAssetsAddedOut {
+  added: number;
+  skipped: number;
+}
+
+/** MixcutAssetsIn */
+export interface MixcutAssetsIn {
+  libraryAssetIds: string[];
+  categoryId: string;
+  tagIds?: string[];
+}
+
+/** MixcutBulkIn */
+export interface MixcutBulkIn {
+  libraryAssetIds: string[];
+  action: "setCategory" | "addTags" | "removeTags" | "remove";
+  categoryId?: string | null;
+  tagIds?: string[];
+}
+
+/** MixcutBulkOut */
+export interface MixcutBulkOut {
+  affected: number;
+}
+
+/** MixcutCategoryOut */
+export interface MixcutCategoryOut {
+  id: string;
+  name: string;
+  sortOrder: number;
+  assetCount: number;
+  frameworkCount?: number;
+}
+
+/** MixcutCutOut */
+export interface MixcutCutOut {
+  id: string;
+  index: number;
+  status: string;
+  picks?: MixcutPickOut[];
+  render?: MixcutRenderOut | null;
+}
+
+/** MixcutEstimateIn */
+export interface MixcutEstimateIn {
+  frameworkId?: string | null;
+  config?: MixcutFrameworkConfig | null;
+  cutCount?: number;
+  scopeAssetIds?: string[];
+  previewSeed?: string | null;
+}
+
+/** MixcutEstimateOut */
+export interface MixcutEstimateOut {
+  maxCuts: number;
+  previewSeed: string;
+  shortages?: MixcutShortageOut[];
+}
+
+/** MixcutFrameworkConfig */
+export interface MixcutFrameworkConfig {
+  schemaVersion?: number;
+  segments: MixcutSegment[];
+  limits?: MixcutFrameworkLimits;
+  settings?: Record<string, unknown>;
+}
+
+/** MixcutFrameworkIn */
+export interface MixcutFrameworkIn {
+  name: string;
+  config: MixcutFrameworkConfig;
+}
+
+/** MixcutFrameworkLimits */
+export interface MixcutFrameworkLimits {
+  assetMaxUsesPerOrder?: number;
+}
+
+/** MixcutFrameworkOut */
+export interface MixcutFrameworkOut {
+  id: string;
+  name: string;
+  ownerId: string;
+  config: MixcutFrameworkConfig;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** MixcutFrameworkPatchIn */
+export interface MixcutFrameworkPatchIn {
+  name?: string | null;
+  config?: MixcutFrameworkConfig | null;
+}
+
+/** MixcutOrderIn */
+export interface MixcutOrderIn {
+  title?: string | null;
+  frameworkId?: string | null;
+  config?: MixcutFrameworkConfig | null;
+  cutCount?: number;
+  scopeAssetIds?: string[];
+  previewSeed?: string | null;
+  reviewerId?: string | null;
+  submit?: boolean;
+}
+
+/** MixcutOrderOut */
+export interface MixcutOrderOut {
+  id: string;
+  title: string;
+  ownerId: string;
+  reviewerId: string;
+  frameworkId: string;
+  status: string;
+  cutCount: number;
+  stateVersion?: number;
+  error?: string;
+  config: MixcutFrameworkConfig;
+  scopeAssetIds?: string[];
+  cuts?: MixcutCutOut[];
+  createdAt: string;
+  submittedAt?: string | null;
+  finishedAt?: string | null;
+}
+
+/** MixcutOrderPatchIn */
+export interface MixcutOrderPatchIn {
+  title?: string | null;
+  config?: MixcutFrameworkConfig | null;
+  cutCount?: number | null;
+  scopeAssetIds?: string[] | null;
+  reviewerId?: string | null;
+}
+
+/** MixcutOrderReviewOut */
+export interface MixcutOrderReviewOut {
+  order: MixcutOrderOut;
+  reviews?: MixcutReviewOut[];
+  approvedCount?: number;
+  rejectedCount?: number;
+  pendingCount?: number;
+}
+
+/** MixcutPickOut */
+export interface MixcutPickOut {
+  segmentKey: string;
+  categoryId: string;
+  assetId: string;
+  name: string;
+  durationSec?: number | null;
+  width?: number | null;
+  height?: number | null;
+  hasAudio?: boolean;
+}
+
+/** MixcutRemovedOut */
+export interface MixcutRemovedOut {
+  removed: boolean;
+}
+
+/** MixcutRenderOut */
+export interface MixcutRenderOut {
+  id: string;
+  attempt: number;
+  status: string;
+  progress: number;
+  videoUrl?: string | null;
+  libraryAssetId?: string;
+  durationSec?: number | null;
+  error?: string;
+}
+
+/** MixcutReviewBatchOut */
+export interface MixcutReviewBatchOut {
+  results?: MixcutReviewResultOut[];
+}
+
+/** MixcutReviewIn */
+export interface MixcutReviewIn {
+  decision: "approve" | "reject";
+  reason?: string;
+  onReject?: "remake" | "discard" | null;
+}
+
+/** MixcutReviewOut */
+export interface MixcutReviewOut {
+  id: string;
+  orderId: string;
+  cutId: string;
+  renderId: string;
+  reviewerId: string;
+  decision: string;
+  reason: string;
+  createdAt: string;
+}
+
+/** MixcutReviewResultOut */
+export interface MixcutReviewResultOut {
+  cutId: string;
+  ok: boolean;
+  message?: string;
+}
+
+/** MixcutReviewerOut */
+export interface MixcutReviewerOut {
+  id: string;
+  name: string;
+}
+
+/** MixcutSegment */
+export interface MixcutSegment {
+  key: string;
+  categoryId: string;
+  mode?: "auto" | "manual";
+  tagIds?: string[];
+  assetIds?: string[];
+}
+
+/** MixcutShortageOut */
+export interface MixcutShortageOut {
+  segmentKey: string;
+  available: number;
+}
+
+/** MixcutTagOut */
+export interface MixcutTagOut {
+  id: string;
+  name: string;
+  sortOrder: number;
+  assetCount: number;
+  frameworkCount?: number;
+}
+
+/** MixcutTaxonomyNameIn */
+export interface MixcutTaxonomyNameIn {
+  name: string;
+  sortOrder?: number;
+}
+
+/** MixcutTaxonomyOut */
+export interface MixcutTaxonomyOut {
+  categories?: MixcutCategoryOut[];
+  tags?: MixcutTagOut[];
+}
+
+/** MixcutTaxonomyPatchIn */
+export interface MixcutTaxonomyPatchIn {
+  name?: string | null;
+  sortOrder?: number | null;
+}
+
 /** ModelChainIn */
 export interface ModelChainIn {
   models?: string[];
@@ -2869,6 +3149,72 @@ export interface EndpointData {
   "POST /api/v1/llm-config/providers/{name}/rename": LlmProviderOut;
   /** 对供应商发一次真实最小请求 */
   "POST /api/v1/llm-config/providers/{name}/test": ProviderTestOut;
+  /** 剪辑素材列表 */
+  "GET /api/v1/mixcut/assets": Page<MixcutAssetOut>;
+  /** 从素材库加入剪辑库 */
+  "POST /api/v1/mixcut/assets": MixcutAssetsAddedOut;
+  /** 批量整理素材 */
+  "POST /api/v1/mixcut/assets/bulk": MixcutBulkOut;
+  /** 移出剪辑库 */
+  "DELETE /api/v1/mixcut/assets/{library_asset_id}": MixcutAssetRemovedOut;
+  /** 剪辑素材详情 */
+  "GET /api/v1/mixcut/assets/{library_asset_id}": MixcutAssetOut;
+  /** 改类别或标签 */
+  "PATCH /api/v1/mixcut/assets/{library_asset_id}": MixcutAssetOut;
+  /** 新增类别 */
+  "POST /api/v1/mixcut/categories": MixcutCategoryOut;
+  /** 删除类别 */
+  "DELETE /api/v1/mixcut/categories/{category_id}": MixcutRemovedOut;
+  /** 改类别 */
+  "PATCH /api/v1/mixcut/categories/{category_id}": MixcutCategoryOut;
+  /** 重试失败的片子 */
+  "POST /api/v1/mixcut/cuts/{cut_id}/retry": MixcutOrderOut;
+  /** 审核一条成片 */
+  "POST /api/v1/mixcut/cuts/{cut_id}/review": MixcutOrderOut;
+  /** 播放一条成片 */
+  "GET /api/v1/mixcut/cuts/{cut_id}/video": unknown;
+  /** 我的框架 */
+  "GET /api/v1/mixcut/frameworks": MixcutFrameworkOut[];
+  /** 新建框架 */
+  "POST /api/v1/mixcut/frameworks": MixcutFrameworkOut;
+  /** 删除框架 */
+  "DELETE /api/v1/mixcut/frameworks/{framework_id}": MixcutRemovedOut;
+  /** 框架详情 */
+  "GET /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
+  /** 编辑框架 */
+  "PATCH /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
+  /** 我的混剪工单 */
+  "GET /api/v1/mixcut/orders": Page<MixcutOrderOut>;
+  /** 创建混剪工单 */
+  "POST /api/v1/mixcut/orders": MixcutOrderOut;
+  /** 预估能出几条 */
+  "POST /api/v1/mixcut/orders/estimate": MixcutEstimateOut;
+  /** 混剪工单详情 */
+  "GET /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
+  /** 编辑草稿 */
+  "PATCH /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
+  /** 取消工单 */
+  "POST /api/v1/mixcut/orders/{order_id}/cancel": MixcutOrderOut;
+  /** 审片数据 */
+  "GET /api/v1/mixcut/orders/{order_id}/review": MixcutOrderReviewOut;
+  /** 批量通过 */
+  "POST /api/v1/mixcut/orders/{order_id}/review/approve-all": MixcutReviewBatchOut;
+  /** 提交工单开始渲染 */
+  "POST /api/v1/mixcut/orders/{order_id}/submit": MixcutOrderOut;
+  /** 播放临时成片 */
+  "GET /api/v1/mixcut/renders/{render_id}/video": unknown;
+  /** 待审工单 */
+  "GET /api/v1/mixcut/review/orders": MixcutOrderOut[];
+  /** 可选审片人 */
+  "GET /api/v1/mixcut/reviewers": MixcutReviewerOut[];
+  /** 新增标签 */
+  "POST /api/v1/mixcut/tags": MixcutTagOut;
+  /** 删除标签 */
+  "DELETE /api/v1/mixcut/tags/{tag_id}": MixcutRemovedOut;
+  /** 改标签 */
+  "PATCH /api/v1/mixcut/tags/{tag_id}": MixcutTagOut;
+  /** 类别与标签 */
+  "GET /api/v1/mixcut/taxonomy": MixcutTaxonomyOut;
   /** 运行时配置清单（密钥脱敏） */
   "GET /api/v1/model-driver/config": ConfigListOut;
   /** 修改运行时配置，下一次请求即生效 */

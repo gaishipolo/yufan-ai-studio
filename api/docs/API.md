@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **171** 个接口 / **13** 个模块
+> 版本 `0.2.0`｜共 **204** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -115,6 +115,22 @@ Authorization: Bearer <accessToken>
 | `usage:read` | 查看用量看板 | 查看自己在指定区间内的生成用量（次数 / 时长 / 张数） |
 | `usage:read:all` | 查看全部用量 | 用量看板的数据范围可以切到「全部成员」，并按使用人查看构成 |
 
+**混剪**
+
+| 权限码 | 名称 | 说明 |
+|---|---|---|
+| `mixcut:asset:manage` | 管理剪辑素材（加入 / 移出 / 改类别标签） |  |
+| `mixcut:asset:read` | 查看剪辑素材库 |  |
+| `mixcut:framework:manage:any` | 管理所有人的混剪框架 |  |
+| `mixcut:framework:read` | 查看自己的混剪框架 |  |
+| `mixcut:framework:write` | 新建、编辑、删除自己的混剪框架 |  |
+| `mixcut:order:create` | 创建混剪工单 |  |
+| `mixcut:order:read` | 查看自己或被指派的混剪工单 |  |
+| `mixcut:order:read:any` | 查看所有混剪工单 |  |
+| `mixcut:order:update` | 提交、重试、取消自己的混剪工单 |  |
+| `mixcut:review` | 审核混剪成片 |  |
+| `mixcut:taxonomy:manage` | 管理剪辑素材的类别与标签 |  |
+
 **系统**
 
 | 权限码 | 名称 | 说明 |
@@ -179,6 +195,10 @@ Authorization: Bearer <accessToken>
 | `page:image` | 生图 | 关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any |
 | `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:member:remove:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
 | `page:llm` | LLM 配置 | 关联接口：llm_config:read, llm_config:write |
+| `page:mixcut-assets` | 剪辑素材库 | 剪辑专用素材的分类、标签与引用 |
+| `page:mixcut-create` | 创建工单 | 用框架或自定义配置创建混剪工单 |
+| `page:mixcut-review` | 混剪审片 | 审核混剪成片并通过入库 |
+| `page:mixcut-tasks` | 混剪任务中心 | 查看混剪工单与生成进度 |
 | `page:ops` | 运维 | 关联接口：model_driver:config:read, model_driver:config:write, model_driver:refresh |
 | `page:shots` | 镜头库 | 关联接口：shot:read |
 | `page:storyboards` | 分镜模板库 | 关联接口：storyboard:read |
@@ -214,6 +234,11 @@ Authorization: Bearer <accessToken>
 | `40086` | 400 | library | `DownloadEmpty` | 选中的条目都不在可下载范围内 |
 | `40088` | 400 | library | `AssetNotEditable` | 回收站里的素材不能修改，请先恢复 |
 | `40089` | 400 | library | `LibraryTextInvalid` | 文本资产只支持 UTF-8 纯文本（.txt / .md），且不能为空 |
+| `40095` | 400 | mixcut | `MixcutAssetUnreadable` | 有素材已经不可读，请刷新素材库后重新选择 |
+| `40096` | 400 | mixcut | `MixcutInvalidFramework` | 框架配置不合法，请检查段、类别、标签和手动素材 |
+| `40097` | 400 | mixcut | `MixcutScopeInvalid` | 素材范围里有不在剪辑库或已失效的素材 |
+| `40098` | 400 | mixcut | `MixcutReviewInvalid` | 审片操作不合法：驳回必须填原因并选择重做或废弃 |
+| `40099` | 400 | mixcut | `MixcutReviewerInvalid` | 所选审片人没有审片权限，请重新选择 |
 | `40100` | 401 | 框架 | `Unauthorized` | 请先登录 |
 | `40121` | 401 | identity | `CredentialInvalid` | 用户名或密码错误 |
 | `40122` | 401 | identity | `RefreshTokenInvalid` | 刷新令牌已失效，请重新登录 |
@@ -225,11 +250,19 @@ Authorization: Bearer <accessToken>
 | `40381` | 403 | library | `DraftReviewForbidden` | 没有审核他人草稿的权限 |
 | `40382` | 403 | library | `ShareNotOwned` | 撤销共享只能由资产所有者发起 |
 | `40383` | 403 | library | `IngestKeyNotOwned` | 该存储键不属于你，无法入库 |
+| `40393` | 403 | mixcut | `MixcutFrameworkForbidden` | 只能管理自己创建的框架 |
+| `40394` | 403 | mixcut | `MixcutOrderForbidden` | 没有权限操作这张工单 |
 | `40400` | 404 | 框架 | `NotFound` | 资源不存在 |
 | `40421` | 404 | identity | `UserNotFound` | 用户不存在 |
 | `40422` | 404 | identity | `RoleNotFound` | 角色不存在 |
 | `40423` | 404 | identity | `SessionNotFound` | 会话不存在或已失效 |
 | `40424` | 404 | identity | `GroupNotFound` | 小组不存在 |
+| `40493` | 404 | mixcut | `MixcutAssetNotFound` | 剪辑素材不存在 |
+| `40494` | 404 | mixcut | `MixcutFrameworkNotFound` | 框架不存在或已删除 |
+| `40495` | 404 | mixcut | `MixcutCategoryNotFound` | 素材类别不存在，请刷新后重试 |
+| `40496` | 404 | mixcut | `MixcutOrderNotFound` | 混剪工单不存在 |
+| `40497` | 404 | mixcut | `MixcutRenderNotFound` | 渲染记录不存在 |
+| `40498` | 404 | mixcut | `MixcutTagNotFound` | 素材标签不存在，请刷新后重试 |
 | `40900` | 409 | 框架 | `Conflict` | 资源冲突 |
 | `40902` | 409 | 框架 | `InvalidState` | 当前状态不允许该操作 |
 | `40921` | 409 | identity | `UsernameTaken` | 用户名已被占用 |
@@ -251,6 +284,12 @@ Authorization: Bearer <accessToken>
 | `40989` | 409 | library | `DownloadNotReady` | 打包任务尚未完成或已失效 |
 | `40991` | 409 | export | `ExportBusy` | 同一份数据正在导出中，请等待它完成 |
 | `40992` | 409 | export | `ExportNotReady` | 导出尚未生成完成，请稍后再试 |
+| `40993` | 409 | mixcut | `MixcutTaxonomyInUse` | 该类别或标签仍被使用，不能删除 |
+| `40994` | 409 | mixcut | `MixcutTaxonomyExists` | 同名类别或标签已存在 |
+| `40995` | 409 | mixcut | `MixcutInsufficientAssets` | 可用素材不够，请减少条数或补充素材 |
+| `40996` | 409 | mixcut | `MixcutOrderState` | 工单当前状态不允许这个操作 |
+| `40997` | 409 | mixcut | `MixcutRenderNotReady` | 这条成片还没有渲染成功，不能通过 |
+| `40998` | 409 | mixcut | `MixcutRenderBusy` | 同时渲染的工单太多，请等待当前工单完成或先取消 |
 | `41091` | 410 | export | `ExportGone` | 导出文件已过保留期被回收，请重新导出 |
 | `41381` | 413 | library | `LibraryFileTooLarge` | 文件不能超过 300MB |
 | `41382` | 413 | library | `DownloadTooLarge` | 单次打包超出上限 |
@@ -259,6 +298,7 @@ Authorization: Bearer <accessToken>
 | `42900` | 429 | 框架 | `RateLimited` | 请求过于频繁，请稍后再试 |
 | `50100` | 501 | 框架 | `NotImplementedFeature` | 该功能尚未实现 |
 | `50200` | 502 | 框架 | `UpstreamError` | 上游服务异常 |
+| `50293` | 502 | mixcut | `MixcutIngestFailed` | 成片入库失败，请稍后重试 |
 | `50300` | 503 | 框架 | `Unavailable` | 服务暂不可用，请稍后再试 |
 
 ---
@@ -274,12 +314,13 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 导出 | 6 | 见下方 `4.8` |
-| 资产库 | 48 | 见下方 `4.9` |
-| LLM 配置 | 7 | 见下方 `4.10` |
-| 模型驱动 | 12 | 见下方 `4.11` |
-| 模板封装 | 33 | 见下方 `4.12` |
-| 用量看板 | 3 | 见下方 `4.13` |
+| 混剪 | 33 | 见下方 `4.8` |
+| 导出 | 6 | 见下方 `4.9` |
+| 资产库 | 48 | 见下方 `4.10` |
+| LLM 配置 | 7 | 见下方 `4.11` |
+| 模型驱动 | 12 | 见下方 `4.12` |
+| 模板封装 | 33 | 见下方 `4.13` |
+| 用量看板 | 3 | 见下方 `4.14` |
 
 ### 4.1 身份（42 个）
 
@@ -1621,7 +1662,757 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 导出（6 个）
+### 4.8 混剪（33 个）
+
+| 方法 | 路径 | 说明 | 鉴权 |
+|---|---|---|---|
+| `GET` | `/api/v1/mixcut/assets` | 剪辑素材列表 | 🔒 |
+| `POST` | `/api/v1/mixcut/assets` | 从素材库加入剪辑库 | 🔒 |
+| `POST` | `/api/v1/mixcut/assets/bulk` | 批量整理素材 | 🔒 |
+| `GET` | `/api/v1/mixcut/assets/{library_asset_id}` | 剪辑素材详情 | 🔒 |
+| `PATCH` | `/api/v1/mixcut/assets/{library_asset_id}` | 改类别或标签 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/assets/{library_asset_id}` | 移出剪辑库 | 🔒 |
+| `POST` | `/api/v1/mixcut/categories` | 新增类别 | 🔒 |
+| `PATCH` | `/api/v1/mixcut/categories/{category_id}` | 改类别 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/categories/{category_id}` | 删除类别 | 🔒 |
+| `POST` | `/api/v1/mixcut/cuts/{cut_id}/retry` | 重试失败的片子 | 🔒 |
+| `POST` | `/api/v1/mixcut/cuts/{cut_id}/review` | 审核一条成片 | 🔒 |
+| `GET` | `/api/v1/mixcut/cuts/{cut_id}/video` | 播放一条成片 | 🔒 |
+| `GET` | `/api/v1/mixcut/frameworks` | 我的框架 | 🔒 |
+| `POST` | `/api/v1/mixcut/frameworks` | 新建框架 | 🔒 |
+| `GET` | `/api/v1/mixcut/frameworks/{framework_id}` | 框架详情 | 🔒 |
+| `PATCH` | `/api/v1/mixcut/frameworks/{framework_id}` | 编辑框架 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/frameworks/{framework_id}` | 删除框架 | 🔒 |
+| `POST` | `/api/v1/mixcut/orders` | 创建混剪工单 | 🔒 |
+| `GET` | `/api/v1/mixcut/orders` | 我的混剪工单 | 🔒 |
+| `POST` | `/api/v1/mixcut/orders/estimate` | 预估能出几条 | 🔒 |
+| `GET` | `/api/v1/mixcut/orders/{order_id}` | 混剪工单详情 | 🔒 |
+| `PATCH` | `/api/v1/mixcut/orders/{order_id}` | 编辑草稿 | 🔒 |
+| `POST` | `/api/v1/mixcut/orders/{order_id}/cancel` | 取消工单 | 🔒 |
+| `GET` | `/api/v1/mixcut/orders/{order_id}/review` | 审片数据 | 🔒 |
+| `POST` | `/api/v1/mixcut/orders/{order_id}/review/approve-all` | 批量通过 | 🔒 |
+| `POST` | `/api/v1/mixcut/orders/{order_id}/submit` | 提交工单开始渲染 | 🔒 |
+| `GET` | `/api/v1/mixcut/renders/{render_id}/video` | 播放临时成片 | 🔒 |
+| `GET` | `/api/v1/mixcut/review/orders` | 待审工单 | 🔒 |
+| `GET` | `/api/v1/mixcut/reviewers` | 可选审片人 | 🔒 |
+| `POST` | `/api/v1/mixcut/tags` | 新增标签 | 🔒 |
+| `PATCH` | `/api/v1/mixcut/tags/{tag_id}` | 改标签 | 🔒 |
+| `DELETE` | `/api/v1/mixcut/tags/{tag_id}` | 删除标签 | 🔒 |
+| `GET` | `/api/v1/mixcut/taxonomy` | 类别与标签 | 🔒 |
+
+#### `GET /api/v1/mixcut/assets`
+
+**剪辑素材列表**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `categoryId` | query | `string | null` | 否 |  |
+| `tagIds` | query | `string[] | null` | 否 |  |
+| `q` | query | `string | null` | 否 |  |
+| `invalid` | query | `boolean | null` | 否 |  |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<MixcutAssetOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutAssetOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
+
+#### `POST /api/v1/mixcut/assets`
+
+**从素材库加入剪辑库**
+
+**请求体** `MixcutAssetsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<MixcutAssetsAddedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `added` | `number` | 是 |  |
+| `skipped` | `number` | 是 |  |
+
+#### `POST /api/v1/mixcut/assets/bulk`
+
+**批量整理素材**
+
+**请求体** `MixcutBulkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `action` | `"setCategory" \| "addTags" \| "removeTags" \| "remove"` | 是 |  |
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<MixcutBulkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `affected` | `number` | 是 |  |
+
+#### `GET /api/v1/mixcut/assets/{library_asset_id}`
+
+**剪辑素材详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `library_asset_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutAssetOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `kind` | `string` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `width` | `number \| null` | 否 |  |
+| `height` | `number \| null` | 否 |  |
+| `hasAudio` | `boolean` | 否 |  |
+| `coverUrl` | `string \| null` | 否 |  |
+| `streamUrl` | `string \| null` | 否 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `valid` | `boolean` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+
+#### `PATCH /api/v1/mixcut/assets/{library_asset_id}`
+
+**改类别或标签**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `library_asset_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutAssetPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[] \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutAssetOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `kind` | `string` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `width` | `number \| null` | 否 |  |
+| `height` | `number \| null` | 否 |  |
+| `hasAudio` | `boolean` | 否 |  |
+| `coverUrl` | `string \| null` | 否 |  |
+| `streamUrl` | `string \| null` | 否 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `valid` | `boolean` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+
+#### `DELETE /api/v1/mixcut/assets/{library_asset_id}`
+
+**移出剪辑库**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `library_asset_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutAssetRemovedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
+
+#### `POST /api/v1/mixcut/categories`
+
+**新增类别**
+
+**请求体** `MixcutTaxonomyNameIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
+**响应** `ApiResponse<MixcutCategoryOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+| `frameworkCount` | `number` | 否 |  |
+
+#### `PATCH /api/v1/mixcut/categories/{category_id}`
+
+**改类别**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `category_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutTaxonomyPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutCategoryOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+| `frameworkCount` | `number` | 否 |  |
+
+#### `DELETE /api/v1/mixcut/categories/{category_id}`
+
+**删除类别**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `category_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutRemovedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
+
+#### `POST /api/v1/mixcut/cuts/{cut_id}/retry`
+
+**重试失败的片子**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `cut_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `stateVersion` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `POST /api/v1/mixcut/cuts/{cut_id}/review`
+
+**审核一条成片**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `cut_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutReviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `decision` | `"approve" \| "reject"` | 是 |  |
+| `reason` | `string` | 否 |  |
+| `onReject` | `"remake" \| "discard" \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `stateVersion` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/mixcut/cuts/{cut_id}/video`
+
+**播放一条成片**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `cut_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
+#### `GET /api/v1/mixcut/frameworks`
+
+**我的框架**
+
+**响应** `ApiResponse<MixcutFrameworkOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 是 |  |
+| `[].ownerId` | `string` | 是 |  |
+| `[].config` | `MixcutFrameworkConfig` | 是 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].updatedAt` | `string` | 是 |  |
+
+#### `POST /api/v1/mixcut/frameworks`
+
+**新建框架**
+
+**请求体** `MixcutFrameworkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+
+**响应** `ApiResponse<MixcutFrameworkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `GET /api/v1/mixcut/frameworks/{framework_id}`
+
+**框架详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `framework_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutFrameworkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `PATCH /api/v1/mixcut/frameworks/{framework_id}`
+
+**编辑框架**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `framework_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutFrameworkPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutFrameworkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `DELETE /api/v1/mixcut/frameworks/{framework_id}`
+
+**删除框架**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `framework_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutRemovedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
+
+#### `POST /api/v1/mixcut/orders`
+
+**创建混剪工单**
+
+**请求体** `MixcutOrderIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `cutCount` | `number` | 否 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `previewSeed` | `string \| null` | 否 |  |
+| `reviewerId` | `string \| null` | 否 |  |
+| `submit` | `boolean` | 否 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `stateVersion` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/mixcut/orders`
+
+**我的混剪工单**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `status` | query | `string | null` | 否 |  |
+| `mine` | query | `boolean` | 否 |  |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<MixcutOrderOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutOrderOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
+
+#### `POST /api/v1/mixcut/orders/estimate`
+
+**预估能出几条**
+
+**请求体** `MixcutEstimateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `cutCount` | `number` | 否 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `previewSeed` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutEstimateOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `maxCuts` | `number` | 是 |  |
+| `previewSeed` | `string` | 是 |  |
+| `shortages` | `MixcutShortageOut[]` | 否 |  |
+
+#### `GET /api/v1/mixcut/orders/{order_id}`
+
+**混剪工单详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `stateVersion` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `PATCH /api/v1/mixcut/orders/{order_id}`
+
+**编辑草稿**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutOrderPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `cutCount` | `number \| null` | 否 |  |
+| `scopeAssetIds` | `string[] \| null` | 否 |  |
+| `reviewerId` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `stateVersion` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `POST /api/v1/mixcut/orders/{order_id}/cancel`
+
+**取消工单**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `stateVersion` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/mixcut/orders/{order_id}/review`
+
+**审片数据**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutOrderReviewOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `order` | `MixcutOrderOut` | 是 |  |
+| `reviews` | `MixcutReviewOut[]` | 否 |  |
+| `approvedCount` | `number` | 否 |  |
+| `rejectedCount` | `number` | 否 |  |
+| `pendingCount` | `number` | 否 |  |
+
+#### `POST /api/v1/mixcut/orders/{order_id}/review/approve-all`
+
+**批量通过**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutReviewBatchOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `results` | `MixcutReviewResultOut[]` | 否 |  |
+
+#### `POST /api/v1/mixcut/orders/{order_id}/submit`
+
+**提交工单开始渲染**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `stateVersion` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/mixcut/renders/{render_id}/video`
+
+**播放临时成片**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `render_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
+#### `GET /api/v1/mixcut/review/orders`
+
+**待审工单**
+
+**响应** `ApiResponse<MixcutOrderOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].title` | `string` | 是 |  |
+| `[].ownerId` | `string` | 是 |  |
+| `[].reviewerId` | `string` | 是 |  |
+| `[].frameworkId` | `string` | 是 |  |
+| `[].status` | `string` | 是 |  |
+| `[].cutCount` | `number` | 是 |  |
+| `[].stateVersion` | `number` | 否 |  |
+| `[].error` | `string` | 否 |  |
+| `[].config` | `MixcutFrameworkConfig` | 是 |  |
+| `[].scopeAssetIds` | `string[]` | 否 |  |
+| `[].cuts` | `MixcutCutOut[]` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].submittedAt` | `string \| null` | 否 |  |
+| `[].finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/mixcut/reviewers`
+
+**可选审片人**
+
+**响应** `ApiResponse<MixcutReviewerOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 是 |  |
+
+#### `POST /api/v1/mixcut/tags`
+
+**新增标签**
+
+**请求体** `MixcutTaxonomyNameIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
+**响应** `ApiResponse<MixcutTagOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+| `frameworkCount` | `number` | 否 |  |
+
+#### `PATCH /api/v1/mixcut/tags/{tag_id}`
+
+**改标签**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `tag_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutTaxonomyPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
+
+**响应** `ApiResponse<MixcutTagOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+| `frameworkCount` | `number` | 否 |  |
+
+#### `DELETE /api/v1/mixcut/tags/{tag_id}`
+
+**删除标签**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `tag_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutRemovedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
+
+#### `GET /api/v1/mixcut/taxonomy`
+
+**类别与标签**
+
+**响应** `ApiResponse<MixcutTaxonomyOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `categories` | `MixcutCategoryOut[]` | 否 |  |
+| `tags` | `MixcutTagOut[]` | 否 |  |
+
+### 4.9 导出（6 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1741,7 +2532,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.9 资产库（48 个）
+### 4.10 资产库（48 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3224,7 +4015,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `rejectReason` | `string \| null` | 否 |  |
 | `trashedFromState` | `string \| null` | 否 |  |
 
-### 4.10 LLM 配置（7 个）
+### 4.11 LLM 配置（7 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3382,7 +4173,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `promptTokens` | `number` | 否 |  |
 | `completionTokens` | `number` | 否 |  |
 
-### 4.11 模型驱动（12 个）
+### 4.12 模型驱动（12 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3624,7 +4415,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.12 模板封装（33 个）
+### 4.13 模板封装（33 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -4588,7 +5379,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.13 用量看板（3 个）
+### 4.14 用量看板（3 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -5662,6 +6453,320 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 | `permissions` | `string[]` | 否 | 展开后的权限码；含 `*` 表示超级管理员 |
+
+### `MixcutAssetOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `kind` | `string` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `width` | `number \| null` | 否 |  |
+| `height` | `number \| null` | 否 |  |
+| `hasAudio` | `boolean` | 否 |  |
+| `coverUrl` | `string \| null` | 否 |  |
+| `streamUrl` | `string \| null` | 否 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `valid` | `boolean` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `MixcutAssetPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[] \| null` | 否 |  |
+
+### `MixcutAssetRemovedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
+
+### `MixcutAssetsAddedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `added` | `number` | 是 |  |
+| `skipped` | `number` | 是 |  |
+
+### `MixcutAssetsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
+
+### `MixcutBulkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `action` | `"setCategory" \| "addTags" \| "removeTags" \| "remove"` | 是 |  |
+| `categoryId` | `string \| null` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+
+### `MixcutBulkOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `affected` | `number` | 是 |  |
+
+### `MixcutCategoryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+| `frameworkCount` | `number` | 否 |  |
+
+### `MixcutCutOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `index` | `number` | 是 |  |
+| `status` | `string` | 是 |  |
+| `picks` | `MixcutPickOut[]` | 否 |  |
+| `render` | `MixcutRenderOut \| null` | 否 |  |
+
+### `MixcutEstimateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `cutCount` | `number` | 否 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `previewSeed` | `string \| null` | 否 |  |
+
+### `MixcutEstimateOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `maxCuts` | `number` | 是 |  |
+| `previewSeed` | `string` | 是 |  |
+| `shortages` | `MixcutShortageOut[]` | 否 |  |
+
+### `MixcutFrameworkConfig`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `schemaVersion` | `number` | 否 |  |
+| `segments` | `MixcutSegment[]` | 是 |  |
+| `limits` | `MixcutFrameworkLimits` | 否 |  |
+| `settings` | `Record<string, unknown>` | 否 |  |
+
+### `MixcutFrameworkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+
+### `MixcutFrameworkLimits`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetMaxUsesPerOrder` | `number` | 否 |  |
+
+### `MixcutFrameworkOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `MixcutFrameworkPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+
+### `MixcutOrderIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `cutCount` | `number` | 否 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `previewSeed` | `string \| null` | 否 |  |
+| `reviewerId` | `string \| null` | 否 |  |
+| `submit` | `boolean` | 否 |  |
+
+### `MixcutOrderOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `frameworkId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `stateVersion` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `config` | `MixcutFrameworkConfig` | 是 |  |
+| `scopeAssetIds` | `string[]` | 否 |  |
+| `cuts` | `MixcutCutOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+### `MixcutOrderPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+| `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+| `cutCount` | `number \| null` | 否 |  |
+| `scopeAssetIds` | `string[] \| null` | 否 |  |
+| `reviewerId` | `string \| null` | 否 |  |
+
+### `MixcutOrderReviewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `order` | `MixcutOrderOut` | 是 |  |
+| `reviews` | `MixcutReviewOut[]` | 否 |  |
+| `approvedCount` | `number` | 否 |  |
+| `rejectedCount` | `number` | 否 |  |
+| `pendingCount` | `number` | 否 |  |
+
+### `MixcutPickOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentKey` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `assetId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `width` | `number \| null` | 否 |  |
+| `height` | `number \| null` | 否 |  |
+| `hasAudio` | `boolean` | 否 |  |
+
+### `MixcutRemovedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `removed` | `boolean` | 是 |  |
+
+### `MixcutRenderOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `attempt` | `number` | 是 |  |
+| `status` | `string` | 是 |  |
+| `progress` | `number` | 是 |  |
+| `videoUrl` | `string \| null` | 否 |  |
+| `libraryAssetId` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `error` | `string` | 否 |  |
+
+### `MixcutReviewBatchOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `results` | `MixcutReviewResultOut[]` | 否 |  |
+
+### `MixcutReviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `decision` | `"approve" \| "reject"` | 是 |  |
+| `reason` | `string` | 否 |  |
+| `onReject` | `"remake" \| "discard" \| null` | 否 |  |
+
+### `MixcutReviewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `orderId` | `string` | 是 |  |
+| `cutId` | `string` | 是 |  |
+| `renderId` | `string` | 是 |  |
+| `reviewerId` | `string` | 是 |  |
+| `decision` | `string` | 是 |  |
+| `reason` | `string` | 是 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `MixcutReviewResultOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `cutId` | `string` | 是 |  |
+| `ok` | `boolean` | 是 |  |
+| `message` | `string` | 否 |  |
+
+### `MixcutReviewerOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+
+### `MixcutSegment`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `categoryId` | `string` | 是 |  |
+| `mode` | `"auto" \| "manual"` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `assetIds` | `string[]` | 否 |  |
+
+### `MixcutShortageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentKey` | `string` | 是 |  |
+| `available` | `number` | 是 |  |
+
+### `MixcutTagOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 是 |  |
+| `assetCount` | `number` | 是 |  |
+| `frameworkCount` | `number` | 否 |  |
+
+### `MixcutTaxonomyNameIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sortOrder` | `number` | 否 |  |
+
+### `MixcutTaxonomyOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `categories` | `MixcutCategoryOut[]` | 否 |  |
+| `tags` | `MixcutTagOut[]` | 否 |  |
+
+### `MixcutTaxonomyPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `sortOrder` | `number \| null` | 否 |  |
 
 ### `ModelChainIn`
 

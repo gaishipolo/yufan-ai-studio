@@ -7,6 +7,7 @@ import { cn } from '@/shared/lib/cn';
 import { isPathActive } from '@/shared/lib/path';
 import { Slot } from '@/shared/registry/Slot';
 import { useRegistry } from '@/shared/registry/use-registry';
+import { navGroupsForProduct, productForPath } from '@/shared/registry/products';
 import type { NavGroup, ResolvedNavItem } from '@/shared/registry/types';
 import { useCollapsedGroups } from './use-collapsed-groups';
 
@@ -113,14 +114,18 @@ function SidebarGroup({
 }
 
 export function Sidebar() {
-  const { navGroups } = useRegistry();
+  const { navGroups, routes } = useRegistry();
   const { pathname } = useLocation();
   const subject = useSubject();
   const { isCollapsed, toggle, expand } = useCollapsedGroups();
   const groupIdPrefix = useId();
 
+  // 侧栏只显示当前产品：URL 已经决定了产品，不需要额外状态，刷新也不会串。
+  const product = productForPath(routes, pathname);
+  const scopedNavGroups = navGroupsForProduct(navGroups, product);
+
   // 无可见项的分组不渲染标题 —— 否则会留下一个点了没反应的折叠头
-  const groups = navGroups
+  const groups = scopedNavGroups
     .map((group) => ({
       group,
       items: group.items.filter((item) => can(subject, item.permissions)),

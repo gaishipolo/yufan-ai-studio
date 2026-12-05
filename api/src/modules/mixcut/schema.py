@@ -1,0 +1,218 @@
+"""混剪出入参。字段 snake_case，序列化自动转 camelCase。"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+
+from core.schema import CamelModel, UtcDateTime
+from modules.mixcut.frameworks import MixcutFrameworkConfig
+
+
+class MixcutCategoryOut(CamelModel):
+    id: str
+    name: str
+    sort_order: int
+    asset_count: int
+    framework_count: int = 0
+
+
+class MixcutTagOut(CamelModel):
+    id: str
+    name: str
+    sort_order: int
+    asset_count: int
+    framework_count: int = 0
+
+
+class MixcutTaxonomyOut(CamelModel):
+    categories: list[MixcutCategoryOut] = Field(default_factory=list)
+    tags: list[MixcutTagOut] = Field(default_factory=list)
+
+
+class MixcutAssetOut(CamelModel):
+    library_asset_id: str
+    name: str
+    kind: str
+    duration_sec: float | None = None
+    width: int | None = None
+    height: int | None = None
+    has_audio: bool = False
+    cover_url: str | None = None
+    stream_url: str | None = None
+    category_id: str
+    tag_ids: list[str] = Field(default_factory=list)
+    valid: bool
+    created_at: UtcDateTime
+
+
+class MixcutAssetsIn(CamelModel):
+    library_asset_ids: list[str] = Field(min_length=1, max_length=200)
+    category_id: str
+    tag_ids: list[str] = Field(default_factory=list)
+
+
+class MixcutAssetsAddedOut(CamelModel):
+    added: int
+    skipped: int
+
+
+class MixcutAssetPatchIn(CamelModel):
+    category_id: str | None = None
+    tag_ids: list[str] | None = None
+
+
+class MixcutAssetRemovedOut(CamelModel):
+    removed: bool
+
+
+class MixcutRemovedOut(CamelModel):
+    removed: bool
+
+
+class MixcutTaxonomyNameIn(CamelModel):
+    name: str = Field(min_length=1, max_length=40)
+    sort_order: int = 0
+
+
+class MixcutTaxonomyPatchIn(CamelModel):
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    sort_order: int | None = None
+
+
+class MixcutBulkIn(CamelModel):
+    library_asset_ids: list[str] = Field(min_length=1, max_length=200)
+    action: Literal["setCategory", "addTags", "removeTags", "remove"]
+    category_id: str | None = None
+    tag_ids: list[str] = Field(default_factory=list)
+
+
+class MixcutBulkOut(CamelModel):
+    affected: int
+
+
+class MixcutShortageOut(CamelModel):
+    segment_key: str
+    available: int
+
+
+class MixcutEstimateIn(CamelModel):
+    framework_id: str | None = None
+    config: MixcutFrameworkConfig | None = None
+    cut_count: int = Field(default=1, ge=1, le=50)
+    scope_asset_ids: list[str] = Field(default_factory=list, max_length=500)
+    preview_seed: str | None = None
+
+
+class MixcutEstimateOut(CamelModel):
+    max_cuts: int
+    preview_seed: str
+    shortages: list[MixcutShortageOut] = Field(default_factory=list)
+
+
+class MixcutOrderIn(CamelModel):
+    title: str | None = Field(default=None, max_length=120)
+    framework_id: str | None = None
+    config: MixcutFrameworkConfig | None = None
+    cut_count: int = Field(default=1, ge=1, le=50)
+    scope_asset_ids: list[str] = Field(default_factory=list, max_length=500)
+    preview_seed: str | None = None
+    reviewer_id: str | None = None
+    submit: bool = False
+
+
+class MixcutPickOut(CamelModel):
+    segment_key: str
+    category_id: str
+    asset_id: str
+    name: str
+    duration_sec: float | None = None
+    width: int | None = None
+    height: int | None = None
+    has_audio: bool = False
+
+
+class MixcutRenderOut(CamelModel):
+    id: str
+    attempt: int
+    status: str
+    progress: int
+    video_url: str | None = None
+    library_asset_id: str = ""
+    duration_sec: float | None = None
+    error: str = ""
+
+
+class MixcutCutOut(CamelModel):
+    id: str
+    index: int
+    status: str
+    picks: list[MixcutPickOut] = Field(default_factory=list)
+    render: MixcutRenderOut | None = None
+
+
+class MixcutOrderOut(CamelModel):
+    id: str
+    title: str
+    owner_id: str
+    reviewer_id: str
+    framework_id: str
+    status: str
+    cut_count: int
+    state_version: int = 0
+    error: str = ""
+    config: MixcutFrameworkConfig
+    scope_asset_ids: list[str] = Field(default_factory=list)
+    cuts: list[MixcutCutOut] = Field(default_factory=list)
+    created_at: UtcDateTime
+    submitted_at: UtcDateTime | None = None
+    finished_at: UtcDateTime | None = None
+
+
+class MixcutReviewIn(CamelModel):
+    decision: Literal["approve", "reject"]
+    reason: str = Field(default="", max_length=300)
+    on_reject: Literal["remake", "discard"] | None = None
+
+
+class MixcutReviewResultOut(CamelModel):
+    cut_id: str
+    ok: bool
+    message: str = ""
+
+
+class MixcutReviewBatchOut(CamelModel):
+    results: list[MixcutReviewResultOut] = Field(default_factory=list)
+
+
+class MixcutReviewerOut(CamelModel):
+    id: str
+    name: str
+
+
+class MixcutReviewOut(CamelModel):
+    id: str
+    order_id: str
+    cut_id: str
+    render_id: str
+    reviewer_id: str
+    decision: str
+    reason: str
+    created_at: UtcDateTime
+
+
+class MixcutOrderReviewOut(CamelModel):
+    order: MixcutOrderOut
+    reviews: list[MixcutReviewOut] = Field(default_factory=list)
+    approved_count: int = 0
+    rejected_count: int = 0
+    pending_count: int = 0
+
+
+class MixcutOrderPatchIn(CamelModel):
+    title: str | None = Field(default=None, max_length=120)
+    config: MixcutFrameworkConfig | None = None
+    cut_count: int | None = Field(default=None, ge=1, le=50)
+    scope_asset_ids: list[str] | None = None
+    reviewer_id: str | None = None

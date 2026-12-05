@@ -5,6 +5,7 @@ import { Slot } from '@/shared/registry/Slot';
 import { BrandMark, IconButton } from '@/shared/ui';
 import { APP_BRAND, APP_BRAND_EN, APP_NAME, APP_VERSION, HOME_PATH } from '@/shared/config/app';
 import { UserMenu } from '@/widgets/user-menu/UserMenu';
+import { ProductSwitch } from './ProductSwitch';
 
 export function TopBar() {
   return (
@@ -27,6 +28,8 @@ export function TopBar() {
         </Link>
 
         <div className="flex shrink-0 items-center gap-2">
+          {/* 产品切换：只有两个产品都可见时才出现，避免单产品用户看到无意义的开关 */}
+          <ProductSwitch />
           {/* 顶栏动作插槽：搜索、全局新建、通知中心等由模块注入 */}
           <Slot name="topbar.actions" />
           <IconButton icon={<Bell size={16} />} label="消息" onClick={() => toast('暂无新消息')} />
