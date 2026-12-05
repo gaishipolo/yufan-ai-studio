@@ -24,7 +24,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { LibraryAssetOut, MixcutAssetOut, MixcutFolderOut } from '@/shared/api/schema';
+import type {
+  LibraryAssetOut,
+  MixcutAssetOut,
+  MixcutFolderOut,
+  MixcutTagOut,
+} from '@/shared/api/schema';
+import type { MixcutAssetSort } from '@/entities/mixcut/api/mixcut.api';
 import { useCan } from '@/shared/access/use-access';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
 import {
@@ -57,6 +63,7 @@ import {
 } from '@/features/mixcut/ui/ExplorerContextMenu';
 import { FolderManagerModal } from '@/features/mixcut/ui/FolderManagerModal';
 import { FolderMoveModal } from '@/features/mixcut/ui/FolderMoveModal';
+import { MixcutTagBar } from '@/features/mixcut/ui/MixcutTagBar';
 import {
   ASSET_DRAG_MIME,
   FOLDER_DRAG_MIME,
@@ -88,7 +95,6 @@ import {
   EmptyState,
   IconButton,
   Modal,
-  MultiSelect,
   PageHeader,
   Pager,
   SearchInput,
@@ -97,6 +103,13 @@ import {
 } from '@/shared/ui';
 
 const PAGE_SIZE = 24;
+const ASSET_SORT_OPTIONS: ReadonlyArray<{ value: MixcutAssetSort; label: string }> = [
+  { value: '-createdAt', label: '最新创建' },
+  { value: 'createdAt', label: '最早创建' },
+  { value: 'name', label: '名称' },
+  { value: 'duration', label: '时长从长到短' },
+];
+const ASSET_SORT_VALUES = new Set<string>(ASSET_SORT_OPTIONS.map((item) => item.value));
 const ASSET_PANE_GRID =
   'grid gap-4 xl:grid-cols-[200px_minmax(0,1fr)] xl:items-start';
 const ASSET_CARD_GRID =
@@ -169,6 +182,10 @@ export default function MixcutAssetsPage() {
   // 清空搜索要立即生效；只有正在输入的内容才需要防抖。
   const listQ = q.trim() ? debouncedQ : '';
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
+  const sortParam = params.get('sort') ?? '';
+  const sort: MixcutAssetSort = ASSET_SORT_VALUES.has(sortParam)
+    ? (sortParam as MixcutAssetSort)
+    : '-createdAt';
 
   const canManage = useCan('mixcut:asset:manage');
   const canManageTaxonomy = useCan('mixcut:taxonomy:manage');
@@ -223,6 +240,7 @@ export default function MixcutAssetsPage() {
         categoryId === 'all' || categoryId === UNCLASSIFIED ? undefined : categoryId,
       tagIds: tagIds.length ? tagIds : undefined,
       q: listQ || undefined,
+      sort,
       page,
       pageSize: PAGE_SIZE,
     },
@@ -243,9 +261,13 @@ export default function MixcutAssetsPage() {
   const [classifySession, setClassifySession] = useState<{
     assetIds: string[];
     taskId: string | null;
+    /** 从历史列表点进来的任务：关闭详情要退回历史，而不是直接回页面。 */
+    fromHistory?: boolean;
   } | null>(null);
   // 任务历史：挑一条旧任务（含刚跑完的）重新打开进度/审核，不再依赖本地存的「最近一次」。
   const [classifyHistoryOpen, setClassifyHistoryOpen] = useState(false);
+  // 从任务详情退回历史时跳过入场动画，避免遮罩淡入让页面明暗闪一下。
+  const [classifyHistoryInstant, setClassifyHistoryInstant] = useState(false);
   const [bulkCategory, setBulkCategory] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pending, setPending] = useState<LibraryAssetOut[]>([]);
@@ -301,23 +323,6 @@ export default function MixcutAssetsPage() {
     () => new Map(categories.map((category) => [category.id, category.name])),
     [categories],
   );
-  const categoryTags = useMemo(
-    () => {
-      // 未分类素材没有标签：这时候标签筛选没有意义，选项留空。
-      if (categoryId === UNCLASSIFIED) return [];
-      return categoryId === 'all'
-        ? tags
-        : tags.filter((tag) => tag.categoryId === categoryId);
-    },
-    [categoryId, tags],
-  );
-  const tagOptions = categoryTags.map((tag) => ({
-    value: tag.id,
-    label:
-      categoryId === 'all'
-        ? `${categoryName.get(tag.categoryId) ?? '未分类'} / ${tag.name} · ${tag.assetCount ?? 0}`
-        : `${tag.name} · ${tag.assetCount ?? 0}`,
-  }));
   const selectedAssets = useMemo(
     () => items.filter((item) => selected.has(item.id)),
     [items, selected],
@@ -413,11 +418,21 @@ export default function MixcutAssetsPage() {
   /** 从历史里重新打开一条任务（弹窗关闭后任务仍在后台跑）。 */
   const openClassifyTask = (taskId: string) => {
     setClassifyHistoryOpen(false);
-    setClassifySession({ assetIds: [], taskId });
+    setClassifySession({ assetIds: [], taskId, fromHistory: true });
   };
 
-  /** 历史任务已失效（404/403）：关掉弹窗即可，历史列表下次打开会重新取。 */
-  const forgetClassifyTask = () => setClassifySession(null);
+  /** 关闭分类详情；从历史进来的退回历史列表，历史列表重新挂载会刷新数据。 */
+  const closeClassifySession = () => {
+    const fromHistory = classifySession?.fromHistory;
+    setClassifySession(null);
+    if (fromHistory) {
+      setClassifyHistoryInstant(true);
+      setClassifyHistoryOpen(true);
+    }
+  };
+
+  /** 历史任务已失效（404/403）：同样退回历史列表。 */
+  const forgetClassifyTask = closeClassifySession;
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -438,6 +453,20 @@ export default function MixcutAssetsPage() {
     if (nextCategoryId) next.set('category', nextCategoryId);
     else next.delete('category');
     next.delete('tags');
+    next.delete('page');
+    resetSelection();
+    setParams(next, { replace: true });
+  };
+
+  /** 二级标签单选：点标签时若父类别未选中，自动切到它所属的类别。 */
+  const setTagFilter = (tag: MixcutTagOut | null) => {
+    const next = new URLSearchParams(params);
+    if (!tag) {
+      next.delete('tags');
+    } else {
+      next.set('tags', tag.id);
+      if (categoryId !== tag.categoryId) next.set('category', tag.categoryId);
+    }
     next.delete('page');
     resetSelection();
     setParams(next, { replace: true });
@@ -479,6 +508,20 @@ export default function MixcutAssetsPage() {
       const next = new Set(current);
       if (next.has(referenceId)) next.delete(referenceId);
       else next.add(referenceId);
+      return next;
+    });
+  };
+
+  const allPageSelected =
+    items.length > 0 && items.every((item) => selected.has(item.id));
+  const toggleAllPage = () => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (allPageSelected) {
+        for (const item of items) next.delete(item.id);
+      } else {
+        for (const item of items) next.add(item.id);
+      }
       return next;
     });
   };
@@ -1103,7 +1146,10 @@ export default function MixcutAssetsPage() {
               <Button
                 icon={<History size={14} />}
                 title="查看全部 AI 分类任务：运行中可继续看进度，结束后可回看并审核建议"
-                onClick={() => setClassifyHistoryOpen(true)}
+                onClick={() => {
+                  setClassifyHistoryInstant(false);
+                  setClassifyHistoryOpen(true);
+                }}
               >
                 分类任务历史
               </Button>
@@ -1385,23 +1431,15 @@ export default function MixcutAssetsPage() {
                   onChange={(event) => updateParam('q', event.target.value)}
                   wrapperClassName="w-56"
                 />
-                <div className="w-60">
-                  <MultiSelect
-                    options={tagOptions}
-                    value={tagIds}
-                    onChange={(next) => updateParam('tags', next.join(','))}
-                    placeholder={
-                      taxonomy.isLoading
-                        ? '标签：读取中…'
-                        : categoryId === UNCLASSIFIED
-                          ? '未分类素材没有标签'
-                          : '标签：全部'
-                    }
-                    emptyText="还没有标签"
-                    disabled={taxonomy.isLoading || categoryId === UNCLASSIFIED}
-                    ariaLabel="标签筛选"
-                    searchable
-                    searchPlaceholder="搜索标签"
+                <div className="w-36">
+                  <Select
+                    aria-label="素材排序"
+                    value={sort}
+                    options={ASSET_SORT_OPTIONS.map((item) => ({
+                      value: item.value,
+                      label: item.label,
+                    }))}
+                    onChange={(event) => updateParam('sort', event.target.value)}
                   />
                 </div>
                 {(q || tagIds.length > 0 || categoryId !== 'all') && (
@@ -1413,81 +1451,30 @@ export default function MixcutAssetsPage() {
                     清除筛选
                   </button>
                 )}
-                <div className="ml-auto">
+                {canSelect && items.length > 0 && (
                   <Button
                     size="sm"
                     variant="ghost"
-                    icon={<Archive size={13} />}
-                    disabled
-                    title="后续支持"
+                    className="ml-auto"
+                    onClick={toggleAllPage}
                   >
-                    回收站
+                    {allPageSelected ? '取消全选本页' : '全选本页'}
                   </Button>
-                </div>
+                )}
               </div>
 
-              {taxonomy.isLoading ? (
-                <div aria-busy className="flex flex-wrap items-center gap-1.5">
-                  <SectionLabel as="span" className="mr-1">
-                    类别
-                  </SectionLabel>
-                  {Array.from({ length: 5 }, (_, index) => (
-                    <Skeleton
-                      key={index}
-                      className="h-6 w-16 rounded-pill"
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <SectionLabel as="span" className="mr-1">
-                    类别
-                  </SectionLabel>
-                  <button type="button" aria-pressed={categoryId === 'all'} className="rounded-pill focus-ring" onClick={() => setCategoryFilter('')}>
-                    <Chip tone={categoryId === 'all' ? 'primary' : 'default'}>
-                      全部类别{' '}
-                      <span className="ml-1 inline-block min-w-4 text-right tabular-nums">
-                        {scopeCategoryTotal}
-                      </span>
-                    </Chip>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={categoryId === UNCLASSIFIED}
-                    className="rounded-pill focus-ring"
-                    onClick={() =>
-                      setCategoryFilter(
-                        categoryId === UNCLASSIFIED ? '' : UNCLASSIFIED,
-                      )
-                    }
-                  >
-                    <Chip tone={categoryId === UNCLASSIFIED ? 'primary' : 'default'}>
-                      未分类{' '}
-                      <span className="ml-1 inline-block min-w-4 text-right tabular-nums">
-                        {unclassifiedCount}
-                      </span>
-                    </Chip>
-                  </button>
-                  {categories.map((category) => (
-                    <button
-                      key={category.id}
-                      type="button"
-                      aria-pressed={categoryId === category.id}
-                      className="rounded-pill focus-ring"
-                      onClick={() =>
-                        setCategoryFilter(categoryId === category.id ? '' : category.id)
-                      }
-                    >
-                      <Chip tone={categoryId === category.id ? 'primary' : 'default'}>
-                        {category.name}{' '}
-                        <span className="ml-1 inline-block min-w-4 text-right tabular-nums">
-                          {category.assetCount ?? 0}
-                        </span>
-                      </Chip>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <MixcutTagBar
+                categories={categories}
+                tags={tags}
+                categoryId={categoryId}
+                unclassifiedId={UNCLASSIFIED}
+                selectedTagId={tagIds[0] ?? null}
+                unclassifiedCount={unclassifiedCount}
+                scopeCategoryTotal={scopeCategoryTotal}
+                loading={taxonomy.isLoading}
+                onCategoryChange={setCategoryFilter}
+                onTagChange={setTagFilter}
+              />
 
               {inProduct && folderParam !== UNFILED && folders.isLoading ? (
                 <>
@@ -1861,6 +1848,7 @@ export default function MixcutAssetsPage() {
         <ClassifyHistoryDialog
           onClose={() => setClassifyHistoryOpen(false)}
           onOpenTask={openClassifyTask}
+          instant={classifyHistoryInstant}
         />
       )}
 
@@ -1871,7 +1859,9 @@ export default function MixcutAssetsPage() {
           canClassify={canClassify}
           categories={categories}
           tags={tags}
-          onClose={() => setClassifySession(null)}
+          onClose={closeClassifySession}
+          onBack={classifySession.fromHistory ? closeClassifySession : undefined}
+          instant={classifySession.fromHistory}
           onCreated={(taskId) => {
             setClassifySession((current) =>
               current ? { ...current, taskId } : current,

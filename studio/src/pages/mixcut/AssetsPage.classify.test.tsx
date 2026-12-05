@@ -345,6 +345,32 @@ describe('剪辑素材库 · AI 分类入口', () => {
     expect(screen.getByRole('button', { name: '应用所选' })).toBeDisabled();
   });
 
+  it('从历史点进任务详情后，返回按钮和右上角关闭都回到历史列表', async () => {
+    taskMock.mockReturnValue({ data: TASK, isError: false, error: null, isPending: false });
+    historyMock.mockReturnValue(
+      historyOf([summary({ id: 'task_1', status: 'running', succeededCount: 1 })]),
+    );
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A]));
+    const user = userEvent.setup();
+    renderPage();
+
+    const openDetail = async () => {
+      await user.click(screen.getByRole('button', { name: /分类任务历史/ }));
+      await user.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: /查看进度/ }),
+      );
+      expect(screen.getByRole('dialog')).toHaveTextContent('AI 分类任务');
+    };
+
+    await openDetail();
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('AI 分类任务历史');
+
+    await openDetail();
+    await user.click(screen.getByRole('button', { name: '返回历史' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('AI 分类任务历史');
+  });
+
   it('只有管理素材权限时：不显示历史入口，批量入口仍可见禁用', async () => {
     // manage 能进页面、能勾选，但没有读/分类权限 → 看不到审计入口。
     canMock.mockImplementation((permission: string) => permission === 'mixcut:asset:manage');

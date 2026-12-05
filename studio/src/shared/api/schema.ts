@@ -1723,6 +1723,7 @@ export interface MixcutProductOut {
   videoCount?: number;
   imageCount?: number;
   totalDurationSec?: number;
+  createdAt?: string | null;
   updatedAt?: string | null;
   previewAssets?: MixcutProductPreviewOut[];
 }

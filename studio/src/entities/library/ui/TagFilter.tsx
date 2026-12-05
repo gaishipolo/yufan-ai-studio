@@ -3,6 +3,11 @@ import { X } from 'lucide-react';
 import type { LibraryTagStatOut } from '@/shared/api/schema';
 import { cn } from '@/shared/lib/cn';
 import {
+  TAG_ACTIVE as ACTIVE,
+  TAG_IDLE as IDLE,
+  TAG_PILL as PILL,
+} from '@/shared/ui/tagPill';
+import {
   leafTagsForSelection,
   selectableTags,
   tagLabel,
@@ -52,12 +57,6 @@ export interface TagFilterProps {
   /** 行标题 */
   title?: string;
 }
-
-const PILL =
-  'inline-flex shrink-0 items-center gap-1 rounded-xs border px-2 py-[2px] text-micro leading-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70';
-const IDLE =
-  'border-line-soft bg-panel-soft text-ink-soft hover:border-primary-line hover:bg-primary-soft/60 hover:text-primary-deep';
-const ACTIVE = 'border-primary bg-primary text-white shadow-sm';
 
 /**
  * 标签筛选条（选择器用）：**两行**，一级维度 / 二级取值。

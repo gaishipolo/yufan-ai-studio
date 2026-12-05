@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { MixcutProductOut } from '@/shared/api/schema';
 import { useProductMutations } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, Chip, ConfirmDialog, Modal, TextInput } from '@/shared/ui';
+import { Button, Chip, ConfirmDialog, Modal, Select, TextInput } from '@/shared/ui';
 import { InlineNameInput } from './InlineNameInput';
 
 interface ProductManagerModalProps {
@@ -26,6 +26,23 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
   const [draft, setDraft] = useState('');
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MixcutProductOut | null>(null);
+  const [sortMode, setSortMode] = useState<'created' | 'name'>('created');
+  const sortedProducts = useMemo(() => {
+    const list = [...products];
+    if (sortMode === 'name') {
+      return list.sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'));
+    }
+    return list.sort((left, right) => {
+      const leftAt = left.createdAt ? Date.parse(left.createdAt) : Number.NaN;
+      const rightAt = right.createdAt ? Date.parse(right.createdAt) : Number.NaN;
+      if (Number.isFinite(leftAt) && Number.isFinite(rightAt) && leftAt !== rightAt) {
+        return leftAt - rightAt;
+      }
+      return (
+        (left.sortOrder ?? 0) - (right.sortOrder ?? 0) || left.id.localeCompare(right.id)
+      );
+    });
+  }, [products, sortMode]);
   const busy =
     mutations.create.isPending || mutations.update.isPending || mutations.remove.isPending;
 
@@ -37,6 +54,21 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
         <p className="text-meta text-ink-mute">
           产品用来给混剪素材分组，一张工单只混一个产品。被目录或素材使用的产品只能归档，不能删除。
         </p>
+
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-meta text-ink-mute">排序方式</span>
+          <div className="w-40">
+            <Select
+              aria-label="产品排序"
+              value={sortMode}
+              onChange={(event) => setSortMode(event.target.value as 'created' | 'name')}
+              options={[
+                { value: 'created', label: '创建顺序' },
+                { value: 'name', label: '名称' },
+              ]}
+            />
+          </div>
+        </div>
 
         <div className="flex gap-1.5">
           <TextInput
@@ -72,7 +104,7 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
           <p className="py-6 text-center text-xs text-ink-mute">还没有产品</p>
         ) : (
           <ul className="flex flex-col divide-y divide-line">
-            {products.map((product) => (
+            {sortedProducts.map((product) => (
               <li key={product.id} className="flex flex-wrap items-center gap-2 py-1.5">
                 {editing?.id === product.id ? (
                   <>
@@ -114,21 +146,6 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
                     <span className="text-meta tabular-nums text-ink-mute">
                       {product.assetCount ?? 0} 条素材 · {product.folderCount ?? 0} 个目录
                     </span>
-                    <TextInput
-                      type="number"
-                      aria-label={`${product.name} 排序`}
-                      value={product.sortOrder ?? 0}
-                      onChange={(event) =>
-                        mutations.update.mutate(
-                          {
-                            id: product.id,
-                            body: { sortOrder: Number(event.target.value) || 0 },
-                          },
-                          { onError: fail },
-                        )
-                      }
-                      className="h-7 w-14 px-1 text-center text-meta"
-                    />
                     <Button
                       size="sm"
                       onClick={() => setEditing({ id: product.id, name: product.name })}

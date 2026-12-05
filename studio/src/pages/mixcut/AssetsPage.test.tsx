@@ -371,8 +371,12 @@ describe('剪辑素材库 · 未分类', () => {
       unclassified: true,
     });
     expect(lastListCall().params?.categoryId).toBeUndefined();
-    // 未分类素材没有标签：标签筛选这时没有意义
-    expect(screen.getByLabelText('标签筛选')).toBeDisabled();
+    // 未分类素材没有标签：标签行只说明原因，不给可点的“全部标签”。
+    expect(
+      within(screen.getByRole('group', { name: '标签筛选' })).getByText(
+        '未分类素材没有标签',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('从全站未分类视图点具体类别会离开这个视图', async () => {

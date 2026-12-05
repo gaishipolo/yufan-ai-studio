@@ -50,6 +50,8 @@ import type {
   Page,
 } from '@/shared/api/schema';
 
+export type MixcutAssetSort = '-createdAt' | 'createdAt' | 'name' | 'duration';
+
 export interface MixcutAssetListParams {
   categoryId?: string;
   /** 只看未分类素材：与 `categoryId` 互斥，传了就以未分类为准 */
@@ -64,6 +66,7 @@ export interface MixcutAssetListParams {
   unfiled?: boolean;
   /** 素材库原片 id：找某个原片的全部引用、或做深链回查 */
   libraryAssetId?: string;
+  sort?: MixcutAssetSort;
   page?: number;
   pageSize?: number;
 }

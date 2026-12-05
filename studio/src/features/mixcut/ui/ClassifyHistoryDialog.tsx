@@ -29,9 +29,12 @@ function errorText(error: unknown): string {
 export function ClassifyHistoryDialog({
   onClose,
   onOpenTask,
+  instant,
 }: {
   onClose: () => void;
   onOpenTask: (taskId: string) => void;
+  /** 从任务详情退回时跳过入场动画，避免页面明暗闪一下。 */
+  instant?: boolean;
 }) {
   const [page, setPage] = useState(1);
   // 翻页保留上一页；首次打开不拿缓存冒充最新（详见查询层注释）。
@@ -48,7 +51,7 @@ export function ClassifyHistoryDialog({
   const loading = history.isLoading || recovering;
 
   return (
-    <Modal open onClose={onClose} title="AI 分类任务历史" width={720}>
+    <Modal open onClose={onClose} title="AI 分类任务历史" width={720} instant={instant}>
       <div className="flex flex-col gap-3 p-4.5">
         <p className="text-meta text-ink-mute">
           全部任务按发起时间倒序（共 {history.isLoading ? '…' : total} 条）；运行中的任务

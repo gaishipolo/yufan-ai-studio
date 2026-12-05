@@ -75,6 +75,7 @@ class MixcutProductOut(CamelModel):
     video_count: int = 0
     image_count: int = 0
     total_duration_sec: float = 0
+    created_at: UtcDateTime | None = None
     updated_at: UtcDateTime | None = None
     preview_assets: list[MixcutProductPreviewOut] = Field(default_factory=list)
 

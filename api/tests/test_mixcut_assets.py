@@ -567,6 +567,7 @@ def test_mixcut_products_and_folders_are_readable(client: TestClient) -> None:
     products = client.get(f"{API}/mixcut/products", headers=headers).json()["data"]
     demo = next(item for item in products if item["id"] == "prod_demo")
     assert (demo["name"], demo["folderCount"], demo["archived"]) == ("演示产品", 1, False)
+    assert demo["createdAt"]
 
     folders = client.get(
         f"{API}/mixcut/folders", params={"productId": "prod_demo"}, headers=headers
@@ -639,6 +640,89 @@ def test_mixcut_products_and_folders_are_readable(client: TestClient) -> None:
         f"{API}/mixcut/folders", params={"productId": "prod_demo"}, headers=headers
     ).json()["data"]
     assert folders_after[0]["assetCount"] == 1
+
+
+def test_mixcut_folder_counts_include_descendants(client: TestClient) -> None:
+    """父目录的素材数包含所有子目录，而不是只算直属引用。"""
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product_id = _create_product(client, headers, f"树计数产品-{suffix}")
+    root = _create_folder(client, headers, product_id, "根")
+    child = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "parentId": root, "name": "子"},
+        headers=headers,
+    ).json()["data"]["id"]
+    grandchild = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "parentId": child, "name": "孙"},
+        headers=headers,
+    ).json()["data"]["id"]
+
+    for index, folder_id in enumerate((root, child, grandchild)):
+        asset = upload_image(
+            client,
+            API,
+            headers,
+            name=f"folder-count-{suffix}-{index}.png",
+            color=f"#{suffix[:6]}",
+        )
+        _add_reference(
+            client,
+            headers,
+            asset["id"],
+            product_id=product_id,
+            folder_id=folder_id,
+        )
+
+    folders = client.get(
+        f"{API}/mixcut/folders", params={"productId": product_id}, headers=headers
+    ).json()["data"]
+    counts = {item["id"]: item["assetCount"] for item in folders}
+    assert counts == {root: 3, child: 2, grandchild: 1}
+
+    for reference in _references(client, headers, productId=product_id, pageSize=100):
+        client.delete(f"{API}/mixcut/assets/{reference['id']}", headers=headers)
+    for folder_id in (grandchild, child, root):
+        client.delete(f"{API}/mixcut/folders/{folder_id}", headers=headers)
+    client.delete(f"{API}/mixcut/products/{product_id}", headers=headers)
+
+
+def test_mixcut_asset_list_sorts_by_name_and_created(client: TestClient) -> None:
+    import uuid
+
+    headers = admin_headers(client)
+    suffix = uuid.uuid4().hex[:8]
+    product_id = _create_product(client, headers, f"排序产品-{suffix}")
+    for name, color in ((f"z-{suffix}.png", "black"), (f"a-{suffix}.png", "white")):
+        asset = upload_image(client, API, headers, name=name, color=color)
+        _add_reference(client, headers, asset["id"], product_id=product_id)
+
+    def names(sort: str) -> list[str]:
+        response = client.get(
+            f"{API}/mixcut/assets",
+            params={"productId": product_id, "sort": sort, "pageSize": 100},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        return [item["name"] for item in response.json()["data"]["items"]]
+
+    assert names("name") == [f"a-{suffix}.png", f"z-{suffix}.png"]
+    assert names("createdAt") == [f"z-{suffix}.png", f"a-{suffix}.png"]
+    assert (
+        client.get(
+            f"{API}/mixcut/assets",
+            params={"productId": product_id, "sort": "bogus"},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+
+    for reference in _references(client, headers, productId=product_id, pageSize=100):
+        client.delete(f"{API}/mixcut/assets/{reference['id']}", headers=headers)
+    client.delete(f"{API}/mixcut/products/{product_id}", headers=headers)
 
 
 def test_mixcut_taxonomy_has_default_categories(client: TestClient) -> None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
@@ -806,6 +806,9 @@ async def list_assets(
     keyword: Annotated[str | None, Query(alias="q")] = None,
     invalid: Annotated[bool | None, Query()] = None,
     unclassified: Annotated[bool, Query()] = False,
+    sort: Annotated[
+        Literal["-createdAt", "createdAt", "name", "duration"], Query()
+    ] = "-createdAt",
 ) -> ApiResponse[Page[MixcutAssetOut]]:
     return ApiResponse.ok(
         await service.list_assets(
@@ -819,6 +822,7 @@ async def list_assets(
             keyword=keyword,
             invalid=invalid,
             unclassified=unclassified,
+            sort=sort,
             params=page,
         )
     )

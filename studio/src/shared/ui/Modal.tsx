@@ -45,6 +45,11 @@ export interface ModalProps {
   children: ReactNode;
   width?: number;
   className?: string;
+  /**
+   * 替换另一个弹窗时跳过入场动画：遮罩若从透明重新淡入，
+   * 页面会先亮一下再变暗，看起来像闪屏。首次打开仍保留动画。
+   */
+  instant?: boolean;
 }
 
 export function Modal({
@@ -55,6 +60,7 @@ export function Modal({
   children,
   width = 780,
   className,
+  instant = false,
 }: ModalProps) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -163,7 +169,10 @@ export function Modal({
       ref={backdropRef}
       role="presentation"
       style={{ zIndex }}
-      className="fixed inset-0 grid place-items-center overflow-auto bg-scrim/[0.55] p-6 backdrop-blur-[3px] animate-fadeIn"
+      className={cn(
+        'fixed inset-0 grid place-items-center overflow-auto bg-scrim/[0.55] p-6 backdrop-blur-[3px]',
+        !instant && 'animate-fadeIn',
+      )}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) closeRef.current();
       }}
@@ -180,7 +189,8 @@ export function Modal({
           /* 弹窗是「压在台面上的东西」：半径给到 16（面板级），
              配 shadow-pop。它跟白卡的 12 拉开一档，
              用户不用看描边就知道这层浮在别的东西上面。 */
-          'max-h-[88vh] max-w-[94vw] overflow-auto rounded-2xl bg-panel shadow-pop animate-popIn',
+          'max-h-[88vh] max-w-[94vw] overflow-auto rounded-2xl bg-panel shadow-pop',
+          !instant && 'animate-popIn',
           'outline-none',
           className,
         )}

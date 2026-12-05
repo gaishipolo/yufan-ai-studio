@@ -69,6 +69,10 @@ export interface ClassifyTaskDialogProps {
   categories: MixcutCategoryOut[];
   tags: MixcutTagOut[];
   onClose: () => void;
+  /** 从历史列表打开时提供：关闭详情退回历史，而不是直接回页面。 */
+  onBack?: () => void;
+  /** 替换历史弹窗时跳过入场动画，避免页面明暗闪一下。 */
+  instant?: boolean;
   onCreated: (taskId: string) => void;
   /** 最近任务记录已失效（404/403）时清掉入口。 */
   onForget?: () => void;
@@ -95,6 +99,8 @@ export function ClassifyTaskDialog({
   categories,
   tags,
   onClose,
+  onBack,
+  instant,
   onCreated,
   onForget,
 }: ClassifyTaskDialogProps) {
@@ -110,6 +116,8 @@ export function ClassifyTaskDialog({
       categories={categories}
       tags={tags}
       onClose={onClose}
+      onBack={onBack}
+      instant={instant}
       onForget={onForget}
     />
   );
@@ -194,6 +202,8 @@ function ClassifyRun({
   categories,
   tags,
   onClose,
+  onBack,
+  instant,
   onForget,
 }: {
   taskId: string;
@@ -201,6 +211,8 @@ function ClassifyRun({
   categories: MixcutCategoryOut[];
   tags: MixcutTagOut[];
   onClose: () => void;
+  onBack?: () => void;
+  instant?: boolean;
   onForget?: () => void;
 }) {
   const task = useMixcutClassifyTask(taskId);
@@ -231,7 +243,13 @@ function ClassifyRun({
   };
 
   return (
-    <Modal open onClose={onClose} title="AI 分类任务" width={720}>
+    <Modal
+      open
+      onClose={onBack ?? onClose}
+      title="AI 分类任务"
+      width={720}
+      instant={instant}
+    >
       <div className="flex flex-col gap-3 p-4.5">
         {unavailable ? (
           <Notice tone="error" title="任务读取失败">
@@ -370,8 +388,13 @@ function ClassifyRun({
               清除记录
             </Button>
           )}
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={onClose}>
-            关闭
+          <Button
+            size="sm"
+            variant="ghost"
+            className="ml-auto"
+            onClick={onBack ?? onClose}
+          >
+            {onBack ? '返回历史' : '关闭'}
           </Button>
           {data && effectiveView === 'progress' && progress.active && (
             <Button

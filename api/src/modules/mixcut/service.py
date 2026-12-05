@@ -385,6 +385,7 @@ class MixcutAssetService:
         keyword: str | None,
         invalid: bool | None,
         unclassified: bool = False,
+        sort: str = "-createdAt",
         params: PageParams,
     ) -> Page[MixcutAssetOut]:
         stmt = (
@@ -422,9 +423,29 @@ class MixcutAssetService:
         total = int(
             await self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         )
+        if sort == "createdAt":
+            ordering = (MixcutAsset.created_at.asc(), MixcutAsset.id)
+        elif sort == "name":
+            ordering = (
+                func.lower(MixcutAssetProjection.name).asc(),
+                MixcutAsset.created_at.desc(),
+                MixcutAsset.id,
+            )
+        elif sort == "duration":
+            ordering = (
+                case(
+                    (MixcutAssetProjection.duration_sec.is_(None), 1),
+                    else_=0,
+                ),
+                MixcutAssetProjection.duration_sec.desc(),
+                MixcutAsset.created_at.desc(),
+                MixcutAsset.id,
+            )
+        else:
+            ordering = (MixcutAsset.created_at.desc(), MixcutAsset.id)
         rows = (
             await self.session.execute(
-                stmt.order_by(MixcutAsset.created_at.desc(), MixcutAsset.id)
+                stmt.order_by(*ordering)
                 .offset(params.offset)
                 .limit(params.limit)
             )
@@ -1369,6 +1390,7 @@ class MixcutAssetService:
                     total_duration_sec=(
                         float(stat.duration or 0) if stat is not None else 0.0
                     ),
+                    created_at=row.created_at,
                     updated_at=max(updated),
                     preview_assets=previews.get(row.id, []),
                 )
@@ -1376,7 +1398,7 @@ class MixcutAssetService:
         return result
 
     async def list_folders(self, product_id: str | None) -> list[MixcutFolderOut]:
-        """文件夹只读列表：前端自己按 parentId 拼树。"""
+        """文件夹只读列表：前端自己按 parentId 拼树；计数含所有子目录。"""
         stmt = select(MixcutFolder)
         if product_id:
             stmt = stmt.where(MixcutFolder.product_id == product_id)
@@ -1390,7 +1412,7 @@ class MixcutAssetService:
                 )
             )
         ).all()
-        counts = {
+        direct_counts = {
             str(folder_id): int(count)
             for folder_id, count in (
                 await self.session.execute(
@@ -1398,6 +1420,26 @@ class MixcutAssetService:
                 )
             ).all()
         }
+        children: dict[str, list[str]] = {}
+        for row in rows:
+            children.setdefault(row.parent_id or "", []).append(row.id)
+        subtree_counts: dict[str, int] = {}
+
+        def subtree_count(folder_id: str, visiting: set[str]) -> int:
+            if folder_id in subtree_counts:
+                return subtree_counts[folder_id]
+            if folder_id in visiting:
+                return direct_counts.get(folder_id, 0)
+            visiting.add(folder_id)
+            total = direct_counts.get(folder_id, 0)
+            for child_id in children.get(folder_id, ()):
+                total += subtree_count(child_id, visiting)
+            visiting.remove(folder_id)
+            subtree_counts[folder_id] = total
+            return total
+
+        for row in rows:
+            subtree_count(row.id, set())
         return [
             MixcutFolderOut(
                 id=row.id,
@@ -1405,7 +1447,7 @@ class MixcutAssetService:
                 parent_id=row.parent_id,
                 name=row.name,
                 sort_order=row.sort_order,
-                asset_count=counts.get(row.id, 0),
+                asset_count=subtree_counts.get(row.id, 0),
             )
             for row in rows
         ]
@@ -1692,6 +1734,7 @@ class MixcutAssetService:
             archived=row.archived,
             asset_count=0,
             folder_count=0,
+            created_at=row.created_at,
         )
 
     async def _product_out_with_counts(self, row: MixcutProduct) -> MixcutProductOut:
@@ -1714,6 +1757,7 @@ class MixcutAssetService:
             archived=row.archived,
             asset_count=asset_count,
             folder_count=folder_count,
+            created_at=row.created_at,
         )
 
     def _folder_out(self, row: MixcutFolder, *, asset_count: int) -> MixcutFolderOut:

@@ -1735,6 +1735,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `q` | query | `string | null` | 否 |  |
 | `invalid` | query | `boolean | null` | 否 |  |
 | `unclassified` | query | `boolean` | 否 |  |
+| `sort` | query | `"-createdAt" | "createdAt" | "name" | "duration"` | 否 |  |
 | `page` | query | `number` | 否 | 页码，从 1 开始 |
 | `pageSize` | query | `number` | 否 | 每页条数 |
 
@@ -2902,6 +2903,7 @@ LLM 配置页的「素材分类测试」。
 | `[].videoCount` | `number` | 否 |  |
 | `[].imageCount` | `number` | 否 |  |
 | `[].totalDurationSec` | `number` | 否 |  |
+| `[].createdAt` | `string \| null` | 否 |  |
 | `[].updatedAt` | `string \| null` | 否 |  |
 | `[].previewAssets` | `MixcutProductPreviewOut[]` | 否 |  |
 
@@ -2929,6 +2931,7 @@ LLM 配置页的「素材分类测试」。
 | `videoCount` | `number` | 否 |  |
 | `imageCount` | `number` | 否 |  |
 | `totalDurationSec` | `number` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string \| null` | 否 |  |
 | `previewAssets` | `MixcutProductPreviewOut[]` | 否 |  |
 
@@ -2961,6 +2964,7 @@ LLM 配置页的「素材分类测试」。
 | `videoCount` | `number` | 否 |  |
 | `imageCount` | `number` | 否 |  |
 | `totalDurationSec` | `number` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string \| null` | 否 |  |
 | `previewAssets` | `MixcutProductPreviewOut[]` | 否 |  |
 
@@ -7669,6 +7673,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `videoCount` | `number` | 否 |  |
 | `imageCount` | `number` | 否 |  |
 | `totalDurationSec` | `number` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string \| null` | 否 |  |
 | `previewAssets` | `MixcutProductPreviewOut[]` | 否 |  |
 

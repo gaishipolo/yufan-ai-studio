@@ -200,7 +200,8 @@ describe('剪辑素材库 · 新布局', () => {
     renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
 
     expect(screen.queryByText('产品快捷切换；归档产品保留入口。')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('标签筛选')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '回收站' })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '标签筛选' })).toBeInTheDocument();
     expect(taxonomyMock).toHaveBeenCalledWith({
       productId: 'prod_1',
       folderId: 'f_root',
@@ -221,26 +222,53 @@ describe('剪辑素材库 · 新布局', () => {
     });
   });
 
-  it('标签筛选只列当前类别，换类别会清空标签条件', async () => {
+  it('可以按名称/创建时间排序，当前页可全选', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+
+    expect(lastListParams()).toMatchObject({ sort: '-createdAt' });
+    await user.selectOptions(screen.getByLabelText('素材排序'), 'name');
+    expect(lastListParams()).toMatchObject({ sort: 'name' });
+
+    const checkbox = screen.getByRole('checkbox', { name: '选择 前段素材.png' });
+    await user.click(screen.getByRole('button', { name: '全选本页' }));
+    expect(checkbox).toBeChecked();
+    expect(screen.getByText(/已选 1 条/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '取消全选本页' }));
+    expect(checkbox).not.toBeChecked();
+  });
+
+  it('类别和标签是两级单选，标签只列当前类别', async () => {
     const user = userEvent.setup();
     renderPage(
       '/mixcut/assets?view=product&product=prod_1&folder=f_root&category=cat_front&tags=tag_1',
     );
 
-    await user.click(screen.getByLabelText('标签筛选'));
-    expect(screen.getByRole('checkbox', { name: 'test1 · 1' })).toBeInTheDocument();
-    expect(
-      screen.queryByRole('checkbox', { name: /中段标签/ }),
-    ).not.toBeInTheDocument();
-    await user.keyboard('{Escape}');
+    let tagGroup = screen.getByRole('group', { name: '标签筛选' });
+    expect(within(tagGroup).getByRole('button', { name: /test1/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(tagGroup).queryByRole('button', { name: /中段标签/ })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^中段/ }));
     expect(lastListParams()).toMatchObject({ categoryId: 'cat_mid' });
     expect(lastListParams()?.tagIds).toBeUndefined();
 
-    await user.click(screen.getByLabelText('标签筛选'));
-    expect(screen.getByRole('checkbox', { name: '中段标签 · 1' })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: /test1/ })).not.toBeInTheDocument();
+    tagGroup = screen.getByRole('group', { name: '标签筛选' });
+    const midTag = within(tagGroup).getByRole('button', { name: /中段标签/ });
+    expect(within(tagGroup).queryByRole('button', { name: /test1/ })).not.toBeInTheDocument();
+    await user.click(midTag);
+    expect(lastListParams()).toMatchObject({ categoryId: 'cat_mid', tagIds: ['tag_2'] });
+  });
+
+  it('未选类别时点二级标签会自动选中父类别', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+
+    await user.click(screen.getByRole('button', { name: /^中段标签/ }));
+    expect(lastListParams()).toMatchObject({ categoryId: 'cat_mid', tagIds: ['tag_2'] });
   });
 
   it('切回产品墙再进另一个产品会清空类别、标签和搜索', async () => {
