@@ -116,7 +116,10 @@ RECONCILE_EVERY_SEC = 300.0
 RECONCILE_BATCH = 50
 
 #: 巡检阈值的下限（秒）。真正的阈值还要按驱动提交预算往上抬（见 _stale_after_sec）。
-_MIN_STALE_AFTER_SEC = 900.0
+#: **必须是 int**：阈值本身是整秒（`max(下限, 驱动预算)` 的结果要能直接当
+#: 计数与返回值用；写成 900.0 会让 `max()` 推断成 float，mypy 随即在
+#: `_warned_floor` 与返回值两处报「float 给 int」。
+_MIN_STALE_AFTER_SEC = 900
 
 #: 上一次「阈值按驱动预算抬高」告警的生效值：同一进程内同一数值只吼一次。
 _warned_floor: int | None = None
