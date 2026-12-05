@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 
 import type {
   MixcutAssetCopyIn,
@@ -57,6 +62,31 @@ export const mixcutKeys = {
   classifyHistory: (params: MixcutClassifyTaskListParams = {}) =>
     [...mixcutKeys.all, 'classify-history', params] as const,
 };
+
+/**
+ * 素材写操作后只刷新素材相关视图。
+ *
+ * 不再整体失效 `mixcutKeys.all`：整体失效会把分类任务/建议和订单一起打回重拉，
+ * 正在轮询的分类任务会被打断（重新排队、看起来像卡住）。这里按前缀精确失效。
+ *
+ * `folders` 默认刷新（移动/入库会改目录计数）；`products` 只在会改产品卡引用数
+ * 的写操作上显式打开（搬移/复制可能跨产品，入参与源产品无关，无法就地判断）。
+ */
+function invalidateAssetViews(
+  client: QueryClient,
+  options: { products?: boolean; folders?: boolean } = {},
+) {
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'assets'] });
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'asset'] });
+  void client.invalidateQueries({ queryKey: mixcutKeys.assetSummary() });
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'taxonomy'] });
+  if (options.folders ?? true) {
+    void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'folders'] });
+  }
+  if (options.products) {
+    void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'products'] });
+  }
+}
 
 export function useMixcutTaxonomy(params: MixcutTaxonomyParams = {}) {
   return useQuery({
@@ -119,9 +149,7 @@ export function useAddMixcutAssets() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: MixcutAssetsIn) => mixcutApi.add(body),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.all });
-    },
+    onSuccess: () => invalidateAssetViews(client),
   });
 }
 
@@ -130,9 +158,7 @@ export function usePatchMixcutAsset() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: MixcutAssetPatchIn }) =>
       mixcutApi.patch(id, body),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.all });
-    },
+    onSuccess: () => invalidateAssetViews(client),
   });
 }
 
@@ -140,9 +166,7 @@ export function useRemoveMixcutAsset() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => mixcutApi.remove(id),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.all });
-    },
+    onSuccess: () => invalidateAssetViews(client),
   });
 }
 
@@ -150,9 +174,7 @@ export function useBulkMixcutAssets() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: MixcutBulkIn) => mixcutApi.bulk(body),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.all });
-    },
+    onSuccess: () => invalidateAssetViews(client),
   });
 }
 
@@ -161,9 +183,8 @@ export function useCopyMixcutAssets() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: MixcutAssetCopyIn) => mixcutApi.copyAssets(body),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.all });
-    },
+    // 可能复制到别的产品，产品卡引用数一起刷新。
+    onSuccess: () => invalidateAssetViews(client, { products: true }),
   });
 }
 
@@ -171,9 +192,8 @@ export function useMoveMixcutAssets() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: MixcutAssetMoveIn) => mixcutApi.moveAssets(body),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.all });
-    },
+    // 可能搬去别的产品，源/目标产品卡引用数都要重算。
+    onSuccess: () => invalidateAssetViews(client, { products: true }),
   });
 }
 
@@ -183,9 +203,7 @@ export function useCopyMixcutFolder() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: MixcutFolderCopyIn }) =>
       mixcutApi.copyFolder(id, body),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mixcutKeys.all });
-    },
+    onSuccess: () => invalidateAssetViews(client, { products: true }),
   });
 }
 
@@ -601,11 +619,9 @@ export function useCancelMixcutClassifyTask() {
  * 任务与建议用响应里的 `task` 直接写回缓存（应用接口已返回重算后的汇总），
  * 少一次读取，也避免「审核页显示已应用、进度条还是旧的」。
  */
-function invalidateClassifiedAssets(client: ReturnType<typeof useQueryClient>) {
-  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'assets'] });
-  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'asset'] });
-  void client.invalidateQueries({ queryKey: mixcutKeys.assetSummary() });
-  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'taxonomy'] });
+function invalidateClassifiedAssets(client: QueryClient) {
+  // 分类只改类别/标签：素材集合、详情、未分类计数、词表统计；目录计数不变。
+  invalidateAssetViews(client, { folders: false });
 }
 
 /**

@@ -13,8 +13,15 @@ import {
   classifyTaskNeedsPolling,
   isClassifyTaskActive,
   mixcutKeys,
+  useAddMixcutAssets,
   useApplyMixcutClassifyTask,
+  useBulkMixcutAssets,
+  useCopyMixcutAssets,
+  useCopyMixcutFolder,
   useMixcutClassifyHistory,
+  useMoveMixcutAssets,
+  usePatchMixcutAsset,
+  useRemoveMixcutAsset,
 } from './mixcut.queries';
 
 function task(patch: Partial<MixcutClassifyTaskOut> = {}): MixcutClassifyTaskOut {
@@ -145,6 +152,99 @@ describe('应用分类建议后的刷新链路', () => {
     ]);
     // 写回的是响应里的任务，不是本地推断的
     expect(client.getQueryData(mixcutKeys.classifyTask('task_1'))).toEqual(appliedTask);
+  });
+});
+
+describe('素材写操作的查询失效范围', () => {
+  function wrapper() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    // 只观察本文件里的失效调用，不受 QueryClient 内部行为干扰。
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+    const component = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    return { invalidateSpy, component };
+  }
+
+  async function keysAfterMutation<TVariables>(
+    hook: () => { mutateAsync: (variables: TVariables) => Promise<unknown> },
+    variables: TVariables,
+  ) {
+    const { invalidateSpy, component } = wrapper();
+    const { result } = renderHook(hook, { wrapper: component });
+    await act(async () => {
+      await result.current.mutateAsync(variables);
+    });
+    return invalidateSpy.mock.calls.map(([filters]) => filters?.queryKey);
+  }
+
+  it('改素材只失效素材、计数、词表和目录，不动分类任务', async () => {
+    vi.spyOn(mixcutApi, 'patch').mockResolvedValue({ id: 'ref_1' } as never);
+
+    const keys = await keysAfterMutation(() => usePatchMixcutAsset(), {
+      id: 'ref_1',
+      body: { categoryId: 'cat_front' },
+    });
+
+    expect(keys).toEqual([
+      [...mixcutKeys.all, 'assets'],
+      [...mixcutKeys.all, 'asset'],
+      [...mixcutKeys.all, 'asset-summary'],
+      [...mixcutKeys.all, 'taxonomy'],
+      [...mixcutKeys.all, 'folders'],
+    ]);
+    // 整体失效会把分类任务/建议一起打回重拉，打断分类轮询。
+    expect(keys).not.toContainEqual([...mixcutKeys.all]);
+    expect(keys).not.toContainEqual(mixcutKeys.classifyTask('task_1'));
+  });
+
+  it('入库/删除/批量不整体失效，也不碰分类任务与订单', async () => {
+    vi.spyOn(mixcutApi, 'add').mockResolvedValue({} as never);
+    vi.spyOn(mixcutApi, 'remove').mockResolvedValue({} as never);
+    vi.spyOn(mixcutApi, 'bulk').mockResolvedValue({} as never);
+
+    const addKeys = await keysAfterMutation(() => useAddMixcutAssets(), {
+      libraryAssetIds: ['lib_1'],
+    });
+    const removeKeys = await keysAfterMutation(() => useRemoveMixcutAsset(), 'ref_1');
+    const bulkKeys = await keysAfterMutation(() => useBulkMixcutAssets(), {
+      assetIds: ['ref_1'],
+      action: 'remove',
+    });
+
+    for (const keys of [addKeys, removeKeys, bulkKeys]) {
+      expect(keys).not.toContainEqual([...mixcutKeys.all]);
+      expect(keys).not.toContainEqual(mixcutKeys.classifyTask('task_1'));
+      expect(keys).not.toContainEqual([...mixcutKeys.all, 'orders']);
+      expect(keys).toContainEqual([...mixcutKeys.all, 'assets']);
+    }
+  });
+
+  it('搬移/复制素材与复制目录额外刷新产品墙计数', async () => {
+    vi.spyOn(mixcutApi, 'copyAssets').mockResolvedValue({} as never);
+    vi.spyOn(mixcutApi, 'moveAssets').mockResolvedValue({} as never);
+    vi.spyOn(mixcutApi, 'copyFolder').mockResolvedValue({} as never);
+
+    const copyKeys = await keysAfterMutation(() => useCopyMixcutAssets(), {
+      assetIds: ['ref_1'],
+      productId: 'prod_2',
+    });
+    const moveKeys = await keysAfterMutation(() => useMoveMixcutAssets(), {
+      assetIds: ['ref_1'],
+      productId: 'prod_2',
+    });
+    const folderKeys = await keysAfterMutation(() => useCopyMixcutFolder(), {
+      id: 'f_1',
+      body: { productId: 'prod_2' },
+    });
+
+    for (const keys of [copyKeys, moveKeys, folderKeys]) {
+      // 跨产品搬移/复制会改产品卡的引用数，必须一起刷新。
+      expect(keys).toContainEqual([...mixcutKeys.all, 'products']);
+      expect(keys).not.toContainEqual([...mixcutKeys.all]);
+      expect(keys).not.toContainEqual(mixcutKeys.classifyTask('task_1'));
+    }
   });
 });
 
