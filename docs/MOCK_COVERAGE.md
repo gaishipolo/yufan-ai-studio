@@ -3,8 +3,8 @@
 # Mock 覆盖率（只记录，不作门禁）
 
 后端端点 171 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 100 条（来自 `mockRouteTable()`），
-按「同方法 + 正则能匹配」判定疑似覆盖 103 条。
+已注册 mock 路由 117 条（来自 `mockRouteTable()`），
+按「同方法 + 正则能匹配」判定疑似覆盖 120 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
 > 一条 handler 可以覆盖多个端点（例如 `/tasks/([\w-]+)` 同时命中详情与删除），
@@ -64,11 +64,6 @@
 | POST | `/api/v1/library/assets/{}/text/restore` |
 | GET | `/api/v1/library/assets/{}/text/versions` |
 | GET | `/api/v1/library/assets/{}/text/versions/{}` |
-| GET | `/api/v1/library/packs` |
-| POST | `/api/v1/library/packs` |
-| GET | `/api/v1/library/packs/{}` |
-| PATCH | `/api/v1/library/packs/{}` |
-| GET | `/api/v1/library/packs/page` |
 | PATCH | `/api/v1/library/tags/{}/parent` |
 | POST | `/api/v1/library/text-assets` |
 | PUT | `/api/v1/llm-config/model-chain` |
@@ -91,20 +86,8 @@
 | POST | `/api/v1/model-driver/tasks/{}/cancel` |
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
-| GET | `/api/v1/template-cases` |
-| POST | `/api/v1/template-cases` |
-| DELETE | `/api/v1/template-cases/{}` |
-| GET | `/api/v1/template-cases/{}` |
-| PATCH | `/api/v1/template-cases/{}` |
-| POST | `/api/v1/template-cases/{}/offline` |
-| POST | `/api/v1/template-cases/{}/online` |
-| POST | `/api/v1/template-cases/{}/restore` |
 | POST | `/api/v1/template-specs/debug/rewrite` |
 | PUT | `/api/v1/template-specs/debug/settings` |
 | GET | `/api/v1/template-specs/debug/templates` |
-| POST | `/api/v1/template-specs/tags` |
-| DELETE | `/api/v1/template-specs/tags/{}` |
-| PATCH | `/api/v1/template-specs/tags/{}` |
-| PATCH | `/api/v1/template-specs/tags/{}/parent` |
 
-（未命中 68 条；已命中 103 条不在本表重复列出。）
+（未命中 51 条；已命中 120 条不在本表重复列出。）
