@@ -87,25 +87,6 @@ class PageSpec:
         if not self.route.startswith("/"):
             raise ValueError(f"页面路由必须以 / 开头，收到 {self.route!r}")
 
-    @property
-    def permission(self) -> PermissionSpec:
-        """页面权限码在**权限目录**里的样子。
-
-        为什么要进同一个目录：不然管理员无处勾选它。授权体系（角色 / 小组 /
-        团队 / 个人）只认 `PermissionSpec`，页面权限不该另起一套授权入口 ——
-        两套入口意味着两套「谁能改」的规则，迟早对不上。
-
-        关联接口的说明不在这里拼：声明期还不知道谁归这一页（那是别人写的），
-        由 `PageCatalog.permission_specs()` 在 `bind()` 之后补上。
-        """
-        return PermissionSpec(
-            code=self.code,
-            name=self.name,
-            group="页面",
-            description=self.description,
-        )
-
-
 class PageCatalog:
     """全量页面目录 + 「接口 ↔ 页面」双向索引。
 
