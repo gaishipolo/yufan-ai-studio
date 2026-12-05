@@ -175,6 +175,7 @@ const ADD_SLOT_BASE = [
 const STATUS_LABELS: Record<string, string> = {
   draft: '草稿',
   published: '已发布',
+  testing: '测试中',
   disabled: '已停用',
 };
 
@@ -214,8 +215,17 @@ export function SpecWorkspace() {
   const list = useSpecs('', effectiveTagIds);
   const trash = useTrashedSpecs();
   const specTagMutation = useSpecTagMutations();
-  const {validate, save, refreshRevision, publish, disable, remove, restore} =
-    useSpecMutations();
+  const {
+    validate,
+    save,
+    refreshRevision,
+    publish,
+    publishTest,
+    withdraw,
+    disable,
+    remove,
+    restore,
+  } = useSpecMutations();
   // 规格可以指向视频模型，也可以指向图片模型；两组的参数区都由服务端 schema 驱动。
   const videoModels = useModels('video');
   const imageModels = useModels('image');
@@ -322,6 +332,8 @@ export function SpecWorkspace() {
     validate.isPending ||
     save.isPending ||
     publish.isPending ||
+    publishTest.isPending ||
+    withdraw.isPending ||
     disable.isPending ||
     remove.isPending ||
     restore.isPending ||
@@ -395,7 +407,9 @@ export function SpecWorkspace() {
     setError(reason instanceof Error ? reason.message : String(reason));
 
   /** 返回是否**成功**：离开保护要靠它判断「存住了没有、能不能走」。 */
-  const submit = async (action: 'validate' | 'save' | 'publish'): Promise<boolean> => {
+  const submit = async (
+    action: 'validate' | 'save' | 'publish' | 'publishTest',
+  ): Promise<boolean> => {
     if (!draft) return false;
     clear();
     try {
@@ -440,10 +454,16 @@ export function SpecWorkspace() {
         );
         return true;
       }
-      const receipt = await publish.mutateAsync({
-        key: saved.key,
-        expectedRevision: saved.revision,
-      });
+      const receipt =
+        action === 'publishTest'
+          ? await publishTest.mutateAsync({
+              key: saved.key,
+              expectedRevision: saved.revision,
+            })
+          : await publish.mutateAsync({
+              key: saved.key,
+              expectedRevision: saved.revision,
+            });
       const afterPublish = draftRef.current;
       const publishUnchanged =
         afterPublish !== null && authoredFingerprint(afterPublish) === submitted;
@@ -457,9 +477,11 @@ export function SpecWorkspace() {
         );
       }
       toast(
-        publishUnchanged
-          ? `已发布 v${receipt.version}`
-          : `已发布 v${receipt.version}；发布期间的新输入还未提交`,
+        action === 'publishTest'
+          ? `已生成测试版 v${receipt.version}；切到模板库「测试中」筛选即可测试`
+          : publishUnchanged
+            ? `已发布 v${receipt.version}`
+            : `已发布 v${receipt.version}；发布期间的新输入还未提交`,
         'success',
       );
       return true;
@@ -573,6 +595,8 @@ export function SpecWorkspace() {
   /* 「移进回收站」的二次确认：删除是**不可逆的方向**（虽然能恢复），
      所以要有一层页面内的确认，而不是浏览器的原生弹窗。 */
   const [trashingSpec, setTrashingSpec] = useState<TemplateSpecOut | null>(null);
+  /* 「转测试」的二次确认：一旦撤回，**别人**就立刻用不了了，得先讲清影响。 */
+  const [withdrawingSpec, setWithdrawingSpec] = useState<TemplateSpecOut | null>(null);
   /* 案例的写操作（发布 / 编辑 / 下架 / 上架 / 删除 / 恢复）。 */
   const caseMutations = useCaseMutations();
   /* 案例库里已有的分类：发布案例时给几个现成的点选。 */
@@ -581,6 +605,14 @@ export function SpecWorkspace() {
      案例上记的版本由后端定，这里只是给作者一个「我发的是哪一版」的提示。 */
   const draftVersion = useMemo(
     () => (list.data?.items ?? []).find(item => item.key === draft?.key)?.currentVersion ?? 0,
+    [list.data, draft?.key],
+  );
+  /* 编辑器里当前这份模板**线上是什么状态**：同样从列表缓存里找。
+     找不到（刚新建、还没进列表）按草稿算 —— 那时「测试发布」本来就该在。
+     用它藏掉已发布模板的「测试发布」：已发布的要下线只能走卡片的
+     「转测试」（带确认框），编辑器里那颗点了会**无声地**把模板撤成测试中。 */
+  const draftStatus = useMemo(
+    () => (list.data?.items ?? []).find(item => item.key === draft?.key)?.status ?? 'draft',
     [list.data, draft?.key],
   );
   const [error, setError] = useState('');
@@ -908,6 +940,22 @@ export function SpecWorkspace() {
     remove.mutateAsync(item.key).then(() => toast(`已移进回收站：${item.name}`, 'success'), fail);
   };
 
+  /* 已发布 → 测试中：不新增版本，只是把「其他人能用」收回。 */
+  const confirmWithdraw = () => {
+    const item = withdrawingSpec;
+    if (!item) return;
+    /* 上一次操作留下的内联错误/提示先清掉：不然后面这条成功 toast
+       旁边还挂着一条旧报错，看起来像这次也失败了。 */
+    clear();
+    withdraw
+      .mutateAsync(item.key)
+      .then(() => {
+        toast(`已转为测试中：${item.name}`, 'success');
+        setWithdrawingSpec(null);
+      })
+      .catch(fail);
+  };
+
   /**
    * 从案例复用：把案例的配置快照打开成一份**新草稿**。
    *
@@ -1087,12 +1135,15 @@ export function SpecWorkspace() {
                            这时候说「已发布 v1」会让人以为又发了一版。 */
                         item.status === 'disabled'
                           ? `已启用 ${item.name}`
-                          : `已发布 ${item.name} v${result.version}`,
+                          : item.status === 'testing'
+                            ? `已正式发布 ${item.name} v${result.version}`
+                            : `已发布 ${item.name} v${result.version}`,
                         'success',
                       ),
                     )
                     .catch(fail)
                 }
+                onWithdraw={() => setWithdrawingSpec(item)}
                 onDisable={() =>
                   disable
                     .mutateAsync(item.key)
@@ -1154,6 +1205,25 @@ export function SpecWorkspace() {
           onCancel={() => setTrashingSpec(null)}
           onConfirm={confirmTrash}
         />
+
+        {/* 转测试中的确认：讲清「谁受影响」「之后怎么恢复」，别让人把它
+            当成一次普通的保存。 */}
+        <ConfirmDialog
+          open={withdrawingSpec !== null}
+          title="转为测试中？"
+          description={`「${withdrawingSpec?.name ?? ''}」会立即从其他人的模板库中移除，作者仍可继续测试。`}
+          details={[
+            {label: '模板', value: withdrawingSpec?.name ?? '—'},
+            {label: '影响', value: '其他用户无法再填表或生成'},
+            {label: '作者', value: '仍可在模板库「测试中」筛选下使用'},
+          ]}
+          notice="不会新增版本；之后点「正式发布」即可恢复所有人可用。"
+          noticeTone="warn"
+          confirmTone="danger"
+          confirmLabel="转为测试中"
+          onCancel={() => setWithdrawingSpec(null)}
+          onConfirm={confirmWithdraw}
+        />
       </section>
     );
   }
@@ -1214,13 +1284,17 @@ export function SpecWorkspace() {
                 <Library size={14} /> 发布为案例
               </Button>
             )}
-            {/* 三个动作的权重必须分开：一页只留一个实心按钮（保存并发布），
-                否则三颗长得一样的白按钮并排，用户每次都要读字才知道该点哪个。
+            {/* 动作的权重必须分开：一页只留一个实心按钮（保存并发布），
+                否则几颗长得一样的白按钮并排，用户每次都要读字才知道该点哪个。
 
-                三档靠**有没有填充**分，不靠「有没有边框」——
+                分档靠**有没有填充**分，不靠「有没有边框」——
                 以前「预检」是无边框的 ghost，夹在两个有边框的按钮中间，
-                看着像贴着的一段说明文字。三颗现在都是按钮，只有
+                看着像贴着的一段说明文字。现在几颗都是按钮，只有
                 「保存并发布」是实心的。
+
+                「测试发布」紧挨在「保存并发布」左边：两者都是「存一份并
+                暴露出去」，区别只在**给谁看**（只有作者 / 所有人），
+                摆在一起才读得出这层关系。
 
                 别把它做成「淡灰色的描边按钮」：那读起来像**禁用**。
                 预检只是不改数据，不是不可点。 */}
@@ -1230,6 +1304,18 @@ export function SpecWorkspace() {
             <Button variant="secondary" disabled={busy} onClick={() => void submit('save')}>
               保存草稿
             </Button>
+            {/* 已发布的模板**不画**「测试发布」：那颗按钮不做二次确认，
+                点下去会立刻把模板撤成测试中，别人就用不了了。下线只能走
+                卡片上的「转测试」（有确认框），这里不给这条无声的捷径。 */}
+            {draftStatus !== 'published' && (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void submit('publishTest')}
+              >
+                测试发布
+              </Button>
+            )}
             <Button variant="primary" disabled={busy} onClick={() => void submit('publish')}>
               保存并发布
             </Button>
@@ -1894,6 +1980,7 @@ function SpecCard({
   onSetTags,
   onEdit,
   onPublish,
+  onWithdraw,
   onDisable,
   onRemove,
   onRestore,
@@ -1910,6 +1997,7 @@ function SpecCard({
   onSetTags: (key: string, tagIds: string[]) => void;
   onEdit: () => void;
   onPublish: () => void;
+  onWithdraw: () => void;
   onDisable: () => void;
   onRemove: () => void;
   onRestore: () => void;
@@ -1973,7 +2061,11 @@ function SpecCard({
           ) : (
             <Chip
               tone={
-                item.status === 'published' ? 'ok' : item.status === 'disabled' ? 'warn' : 'default'
+                item.status === 'published'
+                  ? 'ok'
+                  : item.status === 'disabled' || item.status === 'testing'
+                    ? 'warn'
+                    : 'default'
               }
               className="backdrop-blur-sm"
             >
@@ -2036,9 +2128,11 @@ function SpecCard({
         )}
       </div>
 
-      {/* 脚上四个动作：都是**按钮**，不是一行文字链接。
+      {/* 脚上的动作随状态 3～5 个：「编辑」+ 状态动作（草稿「发布」、
+          已发布「转测试 + 停用」、测试中「发布 + 停用」、已停用「启用」）
+          + 「打标签」+「删除」。都是**按钮**，不是一行文字链接。
           以前是 11px 无边框的裸文字（`px-1.5 py-1`），既没有可点面积的暗示，
-          四个又同样弱 ——「编辑」是蓝字、「删除」是灰字，剩下的分不出轻重。
+          几个又同样弱 ——「编辑」是蓝字、「删除」是灰字，剩下的分不出轻重。
           现在统一成 `size="sm"` 的小按钮（与全局 Button 同一种形状），
           差别只靠字色与 hover 的底色表达。 */}
       {/* 5 列下卡片内宽约 215px，5 个按钮要塞进一行，靠两处收紧：
@@ -2063,25 +2157,56 @@ function SpecCard({
             >
               编辑
             </Button>
-            {/* 「发布」与「启用」是同一个动作（`POST /publish`），但说的不是一回事：
-                发布 = 把当前草稿冻结成新版本；启用 = 把下架的模板放回去。
-                停用后再点「发布」会让人以为又要发一版。
+            {/* 已发布的卡片上**不画「发布」**：那种状态下再点一次，用户以为
+                是在更新线上版本，实际只是幂等重发。更新走编辑器里的
+                「保存并发布」，卡片上只留「转测试」（收回其他人的使用权）。
+
+                「发布」与「启用」是同一个动作（`POST /publish`），但说的不是
+                一回事：发布 = 把当前草稿冻结成新版本（测试中→正式公开）；
+                启用 = 把下架的模板放回去。
 
                 以前停用态**整个按钮都不画**（`status !== 'disabled'` 才显示），
                 于是下架的模板只剩「编辑」和「删除」—— 想放回去没有任何入口，
                 是条死胡同。 */}
-            <Button size="sm" disabled={busy} onClick={onPublish}>
-              {item.status === 'disabled' ? '启用' : '发布'}
-            </Button>
-            {item.status === 'published' && (
-              <Button
-                size="sm"
-                className="hover:border-warn-line hover:bg-warn-soft hover:text-warn-deep"
-                disabled={busy}
-                onClick={onDisable}
-              >
-                停用
-              </Button>
+            {item.status === 'published' ? (
+              <>
+                <Button size="sm" disabled={busy} onClick={onWithdraw}>
+                  转测试
+                </Button>
+                <Button
+                  size="sm"
+                  className="hover:border-warn-line hover:bg-warn-soft hover:text-warn-deep"
+                  disabled={busy}
+                  onClick={onDisable}
+                >
+                  停用
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={onPublish}
+                  title={
+                    item.status === 'testing'
+                      ? '正式发布：所有模板库用户可用'
+                      : undefined
+                  }
+                >
+                  {item.status === 'disabled' ? '启用' : '发布'}
+                </Button>
+                {item.status === 'testing' && (
+                  <Button
+                    size="sm"
+                    className="hover:border-warn-line hover:bg-warn-soft hover:text-warn-deep"
+                    disabled={busy}
+                    onClick={onDisable}
+                  >
+                    停用
+                  </Button>
+                )}
+              </>
             )}
             {canTag && (
               /* 图标按钮：5 列下卡片内宽约 256px，5 个文字按钮要 284px，

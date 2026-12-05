@@ -375,3 +375,29 @@ def test_删标签词条也不推进_updated_at_也不重排列表(client: TestC
     assert after["updatedAt"] == before["updatedAt"]
     assert after["tagIds"] == []
     assert _order_of(client, headers, {older, newer}) == [newer, older]
+
+
+def test_模板库标签计数跟随状态筛选(client: TestClient) -> None:
+    owner = _headers(client)
+    reader = _headers(client)
+    dimension = _tag(client, owner, "测试中计数")
+    value = _tag(client, owner, "计数取值", dimension)
+    key = _spec(client, owner, "测试中模板")
+    client.patch(
+        f"{API}/{key}/tags", json={"tagIds": [value]}, headers=owner
+    )
+    tested = client.post(f"{API}/{key}/publish-test", headers=owner)
+    assert tested.status_code == 200, tested.text
+
+    def count(headers: dict[str, str], status: str) -> int:
+        rows = client.get(
+            f"{API}/tags",
+            params={"scope": "published", "status": status},
+            headers=headers,
+        ).json()["data"]
+        return next(item["specCount"] for item in rows if item["id"] == value)
+
+    assert count(owner, "published") == 0
+    assert count(owner, "testing") == 1
+    assert count(reader, "published") == 0
+    assert count(reader, "testing") == 1

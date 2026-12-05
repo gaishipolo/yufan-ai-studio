@@ -235,14 +235,19 @@ async def review_draft(
 
 
 async def review_publish(
-    session: AsyncSession, actor: CurrentUser, payload: TemplateSpecIn
+    session: AsyncSession,
+    actor: CurrentUser,
+    payload: TemplateSpecIn,
+    *,
+    require_public: bool = True,
 ) -> GateReport:
-    """发布预演：全员可读、内联、内联后上限都查；通过时才产出冻结快照。"""
+    """发布预演。`require_public=False` 只用于测试发布：
+    固定素材/展示案例按作者可读判定；正式发布仍要求全员可读。"""
     fingerprint = fingerprint_of(payload)
     spec = to_core(payload)
     checks = (
         *_base_checks(spec),
-        *_asset_checks(session, actor, spec, require_public=True),
+        *_asset_checks(session, actor, spec, require_public=require_public),
         (
             "fixed_text_placeholder",
             "slots",

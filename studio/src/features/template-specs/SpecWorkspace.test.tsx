@@ -39,6 +39,8 @@ const { specs, trashedSpecs, listState, mutations, canState, templateTags, specF
     ),
     refreshRevision: vi.fn(() => Promise.resolve({ key: 'spec-1', revision: 7 })),
     publish: vi.fn(() => Promise.resolve({ version: 3, spec: {} })),
+    publishTest: vi.fn(() => Promise.resolve({version: 4, spec: {}})),
+    withdraw: vi.fn(() => Promise.resolve({status: 'testing'})),
     disable: vi.fn(() => Promise.resolve({})),
     restore: vi.fn(() => Promise.resolve({})),
     remove: vi.fn(() => Promise.resolve({})),
@@ -97,6 +99,8 @@ vi.mock('@/entities/template-spec/api/spec.queries', () => ({
     save: { mutateAsync: mutations.save, isPending: false },
   refreshRevision: { mutateAsync: mutations.refreshRevision, isPending: false },
     publish: { mutateAsync: mutations.publish, isPending: false },
+    publishTest: {mutateAsync: mutations.publishTest, isPending: false},
+    withdraw: {mutateAsync: mutations.withdraw, isPending: false},
     disable: { mutateAsync: mutations.disable, isPending: false },
     remove: { mutateAsync: mutations.remove, isPending: false },
     restore: { mutateAsync: mutations.restore, isPending: false },
@@ -205,12 +209,71 @@ describe('模板封装 · 列表卡片的操作集合', () => {
     expect(card.queryByRole('button', { name: '启用' })).not.toBeInTheDocument();
   });
 
-  it('已发布：有「发布」和「停用」', () => {
-    renderWorkspace([specOf({ status: 'published', currentVersion: 2 })]);
+  it('已发布：有「转测试」和「停用」，没有「发布」', () => {
+    renderWorkspace([specOf({status: 'published', currentVersion: 2})]);
 
     const card = cardOf('商品图模板');
-    expect(card.getByRole('button', { name: '发布' })).toBeInTheDocument();
-    expect(card.getByRole('button', { name: '停用' })).toBeInTheDocument();
+    expect(card.getByRole('button', {name: '转测试'})).toBeInTheDocument();
+    expect(card.getByRole('button', {name: '停用'})).toBeInTheDocument();
+    expect(card.queryByRole('button', {name: '发布'})).not.toBeInTheDocument();
+  });
+
+  it('测试中：有「发布」和「停用」，发布按钮提示所有人可见', () => {
+    renderWorkspace([specOf({status: 'testing', currentVersion: 2})]);
+
+    const card = cardOf('商品图模板');
+    const publish = card.getByRole('button', {name: '发布'});
+    expect(publish).toHaveAttribute('title', '正式发布：所有模板库用户可用');
+    expect(card.getByRole('button', {name: '停用'})).toBeInTheDocument();
+    /* 状态徽标必须说得出「测试中」：不然作者以为这份已经对所有人上线了。 */
+    expect(card.getByText('测试中')).toBeInTheDocument();
+  });
+
+  it('点「转测试」先确认，确认后调用 withdraw', async () => {
+    /* 断言「没调 publish」要看调用次数，先清掉前面用例留下的记录。 */
+    mutations.withdraw.mockClear();
+    mutations.publish.mockClear();
+    const user = userEvent.setup();
+    renderWorkspace([specOf({status: 'published', currentVersion: 2})]);
+
+    await user.click(cardOf('商品图模板').getByRole('button', {name: '转测试'}));
+    expect(screen.getByRole('dialog', {name: '转为测试中？'})).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', {name: '转为测试中'}));
+    expect(mutations.withdraw).toHaveBeenCalledWith('spec-1');
+    /* 撤回不是发布：走错接口会额外生成一个版本，还把模板重新公开了。 */
+    expect(mutations.publish).not.toHaveBeenCalled();
+  });
+
+  it('点「转测试」再取消：不发 withdraw', async () => {
+    mutations.withdraw.mockClear();
+    const user = userEvent.setup();
+    renderWorkspace([specOf({status: 'published', currentVersion: 2})]);
+
+    await user.click(cardOf('商品图模板').getByRole('button', {name: '转测试'}));
+    await user.click(screen.getByRole('button', {name: '取消'}));
+
+    expect(mutations.withdraw).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', {name: '转为测试中？'})).not.toBeInTheDocument();
+  });
+
+  it('编辑页有「测试发布」按钮', async () => {
+    const user = userEvent.setup();
+    renderWorkspace([specOf({status: 'draft'})]);
+    await user.click(cardOf('商品图模板').getByRole('button', {name: '编辑'}));
+
+    expect(screen.getByRole('button', {name: '测试发布'})).toBeInTheDocument();
+  });
+
+  /* 已发布的模板在编辑器里**不给**「测试发布」：那颗按钮不做确认，
+     点下去会无声地把模板撤成测试中。下线只能走卡片的「转测试」。 */
+  it('已发布的模板：编辑页没有「测试发布」，但仍有「保存并发布」', async () => {
+    const user = userEvent.setup();
+    renderWorkspace([specOf({status: 'published', currentVersion: 2})]);
+    await user.click(cardOf('商品图模板').getByRole('button', {name: '编辑'}));
+
+    expect(screen.queryByRole('button', {name: '测试发布'})).not.toBeInTheDocument();
+    expect(screen.getByRole('button', {name: '保存并发布'})).toBeInTheDocument();
   });
 
   /* 这条是这个测试文件存在的理由：停用态**必须**给一条回到上线的路。
