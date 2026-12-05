@@ -192,6 +192,60 @@ def test_overview_aggregates_video_and_image(client: TestClient, api: str) -> No
     assert set(data["sources"]) == {"video", "image"}
 
 
+def test_one_broken_source_does_not_break_the_board(client: TestClient, api: str) -> None:
+    """一个来源挂掉不该让整个看板 500：另一路的数字照样返回，坏的那路如实标注。
+
+    「用量看板」回答的是「我生成了多少」。视频那一路临时故障时，生图那一路
+    的数字仍然是好的 —— 让整个接口 500 等于「一个来源的故障 = 全站用量看不到」。
+
+    坏的那路**必须出现在 sources 里并带错误说明**：把它悄悄��掉，用户看到的是
+    「这一路本来就是 0」，把故障伪装成没有数据比报错更难查。
+    """
+    from core.ports.usage_metrics import register_usage_metrics, reset_usage_metrics
+    from modules.image.usage_provider import ImageUsageProvider
+    from modules.task.usage_provider import VideoUsageProvider
+
+    class _BrokenProvider:
+        async def aggregate(self, query: object) -> object:
+            raise RuntimeError("模拟来源故障")
+
+        async def records(self, query: object) -> object:
+            raise RuntimeError("模拟来源故障")
+
+    user, headers = _make_user(client, ["usage:read"])
+    moment = datetime.now(tz=UTC) - timedelta(days=1)
+    _insert_video(
+        author_id=user["id"],
+        author_name="我",
+        status="completed",
+        created_at=moment,
+        duration_sec=12,
+    )
+
+    reset_usage_metrics()
+    try:
+        register_usage_metrics("video", VideoUsageProvider())
+        register_usage_metrics("broken", _BrokenProvider())
+        overview = client.get(f"{api}/usage/overview", headers=headers, params=_range())
+        records = client.get(f"{api}/usage/records", headers=headers, params=_range())
+    finally:
+        reset_usage_metrics()
+        register_usage_metrics("video", VideoUsageProvider())
+        register_usage_metrics("image", ImageUsageProvider())
+
+    assert overview.status_code == 200, overview.text
+    assert records.status_code == 200, records.text
+    data = overview.json()["data"]
+    sources = {item["source"]: item for item in data["summary"]["sources"]}
+    # 好的一路照常返回
+    assert sources["video"]["total"] == 1
+    # 坏的一路也在，且带错误说明
+    assert "broken" in sources
+    assert sources["broken"]["error"]
+    assert sources["broken"]["total"] == 0
+    assert "broken" in data["sources"]
+
+
 def test_template_dimension_and_user_matrix(client: TestClient, api: str) -> None:
     """模板维度与「模板 × 使用人」只统计带模板身份的记录。"""
     user, headers = _make_user(client, ["usage:read", "usage:read:all"])

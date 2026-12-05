@@ -2317,6 +2317,8 @@ export interface UsageSourceOut {
   quantity: number;
   /** 已产出视频总时长（秒） */
   durationSec: number;
+  /** 该来源取数失败时的原因；正常时为 null */
+  error?: string | null;
 }
 
 /** 区间汇总。 */

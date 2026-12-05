@@ -66,6 +66,10 @@ class UsageSourceOut(CamelModel):
     pending: int = Field(description="排队 / 进行中")
     quantity: int = Field(description="已产出数量")
     duration_sec: int = Field(description="已产出视频总时长（秒）")
+    error: str | None = Field(
+        default=None,
+        description="该来源取数失败时的原因；正常时为 null",
+    )
 
 
 class UsageSummaryOut(CamelModel):

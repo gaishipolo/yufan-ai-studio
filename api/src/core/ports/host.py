@@ -36,13 +36,20 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from typing import Generic, TypeVar
 
-from core.exceptions import RegistryError
+from core.exceptions import AppError, RegistryError
+from core.logging import get_logger
 
-__all__ = ["Port", "PortUnavailable"]
+__all__ = ["Port", "PortUnavailable", "SourceFailure", "call_sources"]
+
+logger = get_logger(__name__)
 
 T = TypeVar("T")
+R = TypeVar("R")
 
 
 class PortUnavailable(RuntimeError):
@@ -160,3 +167,51 @@ class Port(Generic[T]):
     @staticmethod
     def _who(owner: str) -> str:
         return f"（{owner}）" if owner else ""
+
+
+@dataclass(frozen=True, slots=True)
+class SourceFailure:
+    """一个来源调用失败的事实：来源标识 + 可展示的错误说明。"""
+
+    source: str
+    error: str
+
+
+async def call_sources(
+    providers: Sequence[tuple[str, T]],
+    call: Callable[[T], Awaitable[R]],
+) -> tuple[list[tuple[str, R]], list[SourceFailure]]:
+    """并发调用各个来源，**一个来源失败不影响其余来源**。
+
+    多实现注入口的聚合必须做异常隔离：视频那一路挂了，生图那一路的数据
+    仍然是好的 —— 让整个接口 500 等于「一个来源的故障 = 全站用量看不到」。
+    并发是刻意的：串行会把各来源的延迟相加（首屏变成「一个来源慢 = 整个慢」）。
+
+    失败的事实**如实带回**（不静默丢）：调用方要能告诉用户「这一路没取到」，
+    而不是把缺口伪装成「这一路本来就是 0」。
+    """
+    if not providers:
+        return [], []
+    results = await asyncio.gather(
+        *(call(provider) for _key, provider in providers),
+        return_exceptions=True,
+    )
+    ok: list[tuple[str, R]] = []
+    failures: list[SourceFailure] = []
+    for (key, _provider), result in zip(providers, results, strict=True):
+        if isinstance(result, asyncio.CancelledError):
+            # 取消不是「这一路失败」：吞掉它会让外层以为这一跳正常结束了。
+            raise result
+        if isinstance(result, BaseException):
+            if isinstance(result, AppError):
+                # **业务异常照常冒出去**：它是给用户的明确答复（例如「数据量过大，
+                # 请缩小范围」）。把它当成「这一路故障」吞掉，用户看到的就变成
+                # 「看板空着，而且不知道为什么」—— 比报错更难查。
+                raise result
+            logger.exception("数据来源调用失败，已跳过该来源 source=%s", key)
+            failures.append(
+                SourceFailure(source=key, error=f"{type(result).__name__}: {result}")
+            )
+            continue
+        ok.append((key, result))
+    return ok, failures

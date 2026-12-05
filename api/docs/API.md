@@ -6889,6 +6889,7 @@ null 不是 0。
 | `pending` | `number` | 是 | 排队 / 进行中 |
 | `quantity` | `number` | 是 | 已产出数量 |
 | `durationSec` | `number` | 是 | 已产出视频总时长（秒） |
+| `error` | `string \| null` | 否 | 该来源取数失败时的原因；正常时为 null |
 
 ### `UsageSummaryOut`
 

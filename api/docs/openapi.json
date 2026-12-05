@@ -20324,6 +20324,18 @@
             "type": "integer",
             "title": "Durationsec",
             "description": "已产出视频总时长（秒）"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "该来源取数失败时的原因；正常时为 null"
           }
         },
         "type": "object",

@@ -20,13 +20,14 @@
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
 from core.context import CurrentUser
 from core.exceptions import BadRequest
 from core.logging import get_logger
 from core.ports.billing import CostBucket, CostGroup, CostQuery, TaskCost, billing
+from core.ports.host import SourceFailure, call_sources
 from core.ports.usage_metrics import (
     UsageBreakdownItem,
     UsageQuery,
@@ -209,17 +210,22 @@ class UsageService:
 
         # 各来源并发取数：串行会把首屏延迟相加；每个 provider 自己开 session，
         # 结果仍各自是同一时刻的快照（跨来源不保证同一快照，见 L7）。
-        aggregates = list(
-            await asyncio.gather(
-                *(
-                    provider.aggregate(query)
-                    for _key, provider in usage_metrics_providers()
-                )
-            )
+        # **一个来源失败不影响其余来源**（`call_sources`）—— 否则视频那一路
+        # 挂了就整个看板 500，而生图那一路的数据是好的。
+        ok, failures = await call_sources(
+            usage_metrics_providers(),
+            lambda provider: provider.aggregate(query),
         )
+        aggregates = [aggregate for _key, aggregate in ok]
 
         summary = self._merge_summary(
-            aggregates, start_at, end_at, granularity, effective_scope, clamped=clamped
+            aggregates,
+            start_at,
+            end_at,
+            granularity,
+            effective_scope,
+            clamped=clamped,
+            failures=failures,
         )
         trend = self._merge_trend(aggregates, start_at, end_at, granularity)
         breakdown = self._merge_breakdown(aggregates, summary.total)
@@ -228,7 +234,11 @@ class UsageService:
             trend=trend,
             breakdown=breakdown,
             template_users=self._merge_template_users(aggregates),
-            sources=[agg.source for agg in aggregates],
+            # 取数失败的来源也要列出来：少了它，用户看到的是「这一路本来就是 0」
+            # —— 把故障伪装成没有数据，比报错更难查。
+            sources=sorted(
+                [agg.source for agg in aggregates] + [item.source for item in failures]
+            ),
         )
 
     def _merge_summary(
@@ -239,6 +249,7 @@ class UsageService:
         granularity: UsageGranularity,
         scope: UsageScope,
         clamped: bool = False,
+        failures: Sequence[SourceFailure] = (),
     ) -> UsageSummaryOut:
         total = succeeded = failed = pending = quantity = duration_sec = 0
         sources: list[UsageSourceOut] = []
@@ -259,6 +270,21 @@ class UsageService:
                     pending=item.pending,
                     quantity=item.quantity,
                     duration_sec=item.duration_sec,
+                )
+            )
+        # 取数失败的来源也进分项：数字全 0，但带 error —— 前端据此显示
+        # 「这一路没取到」，而不是让用户以为这段时间真的没有用量。
+        for item in failures:
+            sources.append(
+                UsageSourceOut(
+                    source=item.source,
+                    total=0,
+                    succeeded=0,
+                    failed=0,
+                    pending=0,
+                    quantity=0,
+                    duration_sec=0,
+                    error=item.error,
                 )
             )
         video_succeeded = next(
@@ -466,10 +492,14 @@ class UsageService:
             offset=page_params.offset,
         )
 
+        # 同样逐来源隔离：一路取数失败不该让整个明细接口 500。
+        ok, _failures = await call_sources(
+            usage_metrics_providers(),
+            lambda provider: provider.records(query),
+        )
         collected: list[UsageRecord] = []
         total = 0
-        for _key, provider in usage_metrics_providers():
-            page = await provider.records(query)
+        for _key, page in ok:
             total += page.total
             collected.extend(page.items)
 
