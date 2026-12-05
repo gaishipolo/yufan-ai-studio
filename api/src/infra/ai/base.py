@@ -30,10 +30,15 @@ class GenerationState(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
     @property
     def terminal(self) -> bool:
-        return self in (GenerationState.SUCCEEDED, GenerationState.FAILED)
+        return self in (
+            GenerationState.SUCCEEDED,
+            GenerationState.FAILED,
+            GenerationState.CANCELLED,
+        )
 
 
 @dataclass(frozen=True, slots=True)

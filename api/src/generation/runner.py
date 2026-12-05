@@ -25,7 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,6 +43,7 @@ from core.ports.library_lookup import get_library_lookup, has_library_lookup
 from db.outbox import record as record_event
 from db.session import get_session_factory
 from generation.events import (
+    EVT_GENERATION_CANCELLED,
     EVT_GENERATION_FAILED,
     EVT_GENERATION_FINALIZE,
     EVT_GENERATION_PROGRESS,
@@ -62,7 +63,7 @@ from generation.pipeline import (
     strict_model,
 )
 from generation.spec import GenerationRecord
-from generation.store import GenerationStore
+from generation.store import CancelSettleable, GenerationStore
 from infra import get_model_router
 from infra.ai.base import (
     GenerationProgress,
@@ -1027,6 +1028,20 @@ class GenerationRunner:
                                     return
                                 await session.commit()
                                 return
+                        elif state == GenerationState.CANCELLED:
+                            # 取消不是「成功/失败」的结算点：不补拉结算，避免把
+                            # 上游还没结算的取消误记成一笔账。
+                            if not await self._settle_cancelled(
+                                store=store,
+                                session=session,
+                                kind=kind,
+                                record_id=record_id,
+                                owner_id=record.owner_id,
+                                message=(result.error or "上游已取消该任务")[:_MAX_ERROR_LEN],
+                            ):
+                                return
+                            await session.commit()
+                            return
                         else:
                             # 「排队」不等于「在生成」：免费队列按名额串行、限流队列按上游
                             # 节拍，把这段等待算进墙钟就等于「排得越久越容易被判超时」
@@ -1464,6 +1479,48 @@ class GenerationRunner:
         SETTLED.inc(kind=kind, outcome="failed")
         return True
 
+    async def _settle_cancelled(
+        self,
+        *,
+        store: GenerationStore,
+        session: AsyncSession,
+        kind: str,
+        record_id: str,
+        owner_id: str,
+        message: str,
+    ) -> bool:
+        """取消终态与事件同事务。
+
+        存储没有实现可选协议时按失败收尾：宁可让用户看到「生成失败」，
+        也不要把一条其实没有取消能力的记录标成 cancelled。
+        """
+        if not isinstance(store, CancelSettleable):
+            logger.warning(
+                "存储不支持取消终态，按失败收尾 kind=%s id=%s", kind, record_id
+            )
+            return await self._settle_failed(
+                store=store,
+                session=session,
+                kind=kind,
+                record_id=record_id,
+                owner_id=owner_id,
+                message=message,
+            )
+        settler = cast(CancelSettleable, store)
+        if not await settler.mark_cancelled(record_id, message):
+            logger.info("记录已终态，跳过取消收尾 kind=%s id=%s", kind, record_id)
+            return False
+        await record_event(
+            session,
+            EVT_GENERATION_CANCELLED,
+            kind=kind,
+            record_id=record_id,
+            owner_id=owner_id,
+            error=message,
+        )
+        SETTLED.inc(kind=kind, outcome="cancelled")
+        return True
+
     async def finalize(self, kind: str, record_id: str) -> None:
         """成功后的可重放收尾（outbox `generation.finalize` 的消费者）。"""
         async with get_session_factory()() as session:
@@ -1684,6 +1741,20 @@ class GenerationRunner:
                 output_url=output_url,
                 cover_url=cover_url,
                 progress=result.progress or 100,
+            ):
+                return
+            await session.commit()
+            return
+
+        if result.state == GenerationState.CANCELLED:
+            message = (result.error or "上游已取消该任务")[:_MAX_ERROR_LEN]
+            if not await self._settle_cancelled(
+                store=store,
+                session=session,
+                kind=kind,
+                record_id=record_id,
+                owner_id=owner_id,
+                message=message,
             ):
                 return
             await session.commit()

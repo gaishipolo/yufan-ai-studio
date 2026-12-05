@@ -213,3 +213,16 @@ class DriverJobStore:
                 "finished_at": datetime.now(tz=UTC),
             },
         )
+
+    async def mark_cancelled(self, record_id: str, reason: str = "") -> bool:
+        return await update_with_predicate(
+            self.session,
+            DriverJob,
+            record_id,
+            {
+                "status": "cancelled",
+                "error_message": None,
+                "finished_at": datetime.now(tz=UTC),
+            },
+            DriverJob.status.in_((STATUS_QUEUED, STATUS_RUNNING)),
+        )

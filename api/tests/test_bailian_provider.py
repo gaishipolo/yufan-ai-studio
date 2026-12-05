@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 from storage_stub import DirStorage
 
-from core.exceptions import BadRequest, NotFound, UpstreamError
+from core.exceptions import BadRequest, Conflict, NotFound, UpstreamError
 from db.session import get_session_factory
 from infra.ai.base import Capability, GenerationRequest, GenerationState
 from infra.storage.base import StorageError
@@ -519,7 +519,12 @@ async def test_poll_billing_falls_back_to_requested_duration(workspace):
 
 @pytest.mark.parametrize(
     "status, state",
-    [("PENDING", "queued"), ("RUNNING", "running"), ("FAILED", "failed"), ("CANCELED", "failed")],
+    [
+        ("PENDING", "queued"),
+        ("RUNNING", "running"),
+        ("FAILED", "failed"),
+        ("CANCELED", "cancelled"),
+    ],
 )
 async def test_poll_normalizes_statuses(workspace, status, state):
     p = provider(
@@ -533,6 +538,40 @@ async def test_poll_normalizes_statuses(workspace, status, state):
     progress = await p.poll("run:task")
     assert progress.state == state
     assert "test-secret" not in (progress.error or "")
+
+
+async def test_cancel_posts_to_upstream_cancel_and_accepts_success(workspace):
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        assert request.method == "POST"
+        assert request.url.path.endswith("/tasks/task-123/cancel")
+        assert request.headers["Authorization"] == "Bearer test-secret"
+        return httpx.Response(200, json={"request_id": "req-1"})
+
+    await provider(handle).cancel("run:task-123")
+
+    assert len(seen) == 1
+
+
+async def test_cancel_rejects_non_pending_with_conflict(workspace):
+    def handle(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={"code": "InvalidParameter", "message": "task status is not PENDING"},
+        )
+
+    with pytest.raises(Conflict, match="无法取消"):
+        await provider(handle).cancel("run:task-123")
+
+
+async def test_cancel_network_error_is_upstream_error(workspace):
+    def handle(_: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out")
+
+    with pytest.raises(UpstreamError, match="结果未知"):
+        await provider(handle).cancel("run:task-123")
 
 
 async def test_submit_revalidates_prepared_payload_limits_before_paid_request(workspace):

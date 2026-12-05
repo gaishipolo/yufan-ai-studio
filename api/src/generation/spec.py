@@ -23,8 +23,9 @@ STATUS_QUEUED = "queued"
 STATUS_RUNNING = "running"
 STATUS_SUCCEEDED = "succeeded"
 STATUS_FAILED = "failed"
+STATUS_CANCELLED = "cancelled"
 
-TERMINAL_STATUSES = frozenset({STATUS_SUCCEEDED, STATUS_FAILED})
+TERMINAL_STATUSES = frozenset({STATUS_SUCCEEDED, STATUS_FAILED, STATUS_CANCELLED})
 
 # 与供应商状态的一一映射（业务表不直接暴露供应商词汇）
 STATE_TO_STATUS: Mapping[GenerationState, str] = {
@@ -32,6 +33,7 @@ STATE_TO_STATUS: Mapping[GenerationState, str] = {
     GenerationState.RUNNING: STATUS_RUNNING,
     GenerationState.SUCCEEDED: STATUS_SUCCEEDED,
     GenerationState.FAILED: STATUS_FAILED,
+    GenerationState.CANCELLED: STATUS_CANCELLED,
 }
 
 

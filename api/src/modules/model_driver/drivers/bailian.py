@@ -73,7 +73,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from core.exceptions import BadRequest, NotImplementedFeature, UpstreamError
+from core.exceptions import BadRequest, Conflict, UpstreamError
 from core.ports.billing import BillingSample
 from core.prompt_refs import (
     REFERENCE_LABELS,
@@ -122,7 +122,7 @@ META = DriverMeta(
 _STATUS_MAP: Mapping[str, GenerationState] = {
     "succeeded": GenerationState.SUCCEEDED,
     "failed": GenerationState.FAILED,
-    "canceled": GenerationState.FAILED,
+    "canceled": GenerationState.CANCELLED,
     "unknown": GenerationState.FAILED,
     "pending": GenerationState.QUEUED,
     "running": GenerationState.RUNNING,
@@ -486,6 +486,7 @@ class BailianProvider:
     capabilities = frozenset({Capability.VIDEO})
     models = MODELS
     supports_poll = True
+    supports_cancel = True
     # 不声明 `preferred_for`：替换渠道的模型不该抢通用生成页的默认视频模型，
     # 默认值仍由 echo/libtv 那侧的决定。这里只是「可被显式选中」。
     submit_timeout_sec = _SUBMIT_BUDGET_SEC
@@ -808,6 +809,12 @@ class BailianProvider:
                 GenerationState.FAILED,
                 error="百炼任务失败或已失效，请核对上游任务档案",
             )
+        if state is GenerationState.CANCELLED:
+            return GenerationProgress(
+                external_id,
+                GenerationState.CANCELLED,
+                error="百炼任务已取消",
+            )
         if state is None:
             # 认不出来的状态**抛错**，不是当成「还在跑」：百炼的状态词是枚举，
             # 出现表外的值说明上游改了协议 —— 继续轮询只会一直转圈。
@@ -845,7 +852,34 @@ class BailianProvider:
             await asyncio.to_thread(temporary.unlink, missing_ok=True)
 
     async def cancel(self, external_id: str) -> None:
-        raise NotImplementedFeature("百炼任务请到官方控制台核对和取消")
+        """取消上游任务。百炼只允许取消 PENDING（尚未开始）的任务。"""
+        run_id, _, task_id = external_id.partition(":")
+        if not run_id or not re.fullmatch(r"[a-zA-Z0-9_-]+", task_id):
+            raise BadRequest("百炼上游任务标识无效")
+        async with self._client() as client:
+            try:
+                response = await client.post(
+                    self._url(f"/tasks/{task_id}/cancel"),
+                    headers=self._headers(),
+                )
+            except httpx.HTTPError as exc:
+                raise UpstreamError("百炼取消结果未知，请稍后再试") from exc
+        if response.status_code == 429:
+            raise BadRequest("百炼请求过于频繁，请稍后重试")
+        if response.status_code in (400, 404, 409):
+            raise Conflict("百炼任务已开始生成或已结束，无法取消")
+        if response.status_code >= 500:
+            raise UpstreamError("百炼取消结果未知，请稍后再试")
+        if response.status_code >= 400:
+            raise BadRequest(f"百炼拒绝取消（HTTP {response.status_code}）")
+        if not response.content:
+            return
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise UpstreamError("百炼取消响应无法解析，结果未知，请稍后再试") from exc
+        if isinstance(body, dict) and body.get("code"):
+            raise Conflict(f"百炼未取消：{body.get('message') or body.get('code')}")
 
 
 Driver = BailianProvider

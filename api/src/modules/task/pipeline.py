@@ -419,6 +419,26 @@ class VideoTaskStore:
             },
         )
 
+    async def mark_cancelled(self, record_id: str, reason: str = "") -> bool:
+        """只允许从 queued/running 进入 cancelled。
+
+        不能用 `update_unless_terminal`：cancelled 本身就是终态，用它等于永远写不进去。
+        """
+        values: dict[str, object] = {
+            "status": TaskStatus.CANCELLED.value,
+            "error_message": None,
+            "finished_at": datetime.now(tz=UTC),
+        }
+        return await update_with_predicate(
+            self.session,
+            VideoTask,
+            record_id,
+            values,
+            VideoTask.status.in_(
+                (TaskStatus.QUEUED.value, TaskStatus.RUNNING.value)
+            ),
+        )
+
 
 @register_pipeline
 class VideoGenerationPipeline:
