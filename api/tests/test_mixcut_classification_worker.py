@@ -1510,6 +1510,37 @@ def test_retry_job_leaves_the_task_running_while_another_item_is_pending(
     assert model.calls == []
 
 
+def test_retry_job_keeps_the_task_running_while_another_item_is_in_flight(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """另一条还在别人手里（running）：这次重试只落定自己那条，不能写终态。
+
+    与整批同一个口径：还有 `pending` / `running` 的条目时只刷新计数，终态留给
+    最后一个收尾的人。否则在途那条的结论会被一条「已完成」的任务挡住。
+    """
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    _set_task_status(task_id, "running")
+    _set_suggestion(task_id, 0, "running")
+    pending_id = _set_suggestion(task_id, 1, "pending")
+    model = _install_model(monkeypatch, FakeModel([_answer("cat_front", [])]))
+
+    _run_task(task_id, pending_id)
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "running"
+    assert task["finishedAt"] is None
+    # 计数照刷：落定的那条计入成功，在途的那条仍是 running。
+    assert task["succeededCount"] == 1
+    assert task["suggestions"][0]["status"] == "running"
+    assert task["suggestions"][1]["status"] == "succeeded"
+    assert len(model.calls) == 1
+
+
 def test_each_suggestion_outcome_is_audited_without_body_text(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

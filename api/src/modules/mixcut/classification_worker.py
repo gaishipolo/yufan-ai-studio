@@ -423,6 +423,12 @@ async def _run_single(session: AsyncSession, task_id: str, suggestion_id: str) -
         await _fail_suggestion(
             session, suggestion_id, "分类重试异常中断，请稍后重试", actor_id=actor_id
         )
+    if await _has_active_suggestion(session, task_id):
+        # 同一任务还有 pending / running 的条目（在另一个执行者手里，或还没轮到）：
+        # 与 `_run_task` 同一口径——只刷新计数，终态留给最后一个收尾的人。
+        await refresh_task_counts(session, task_id)
+        await session.commit()
+        return
     await _finalize(session, task_id, desired_status=str(ClassifyTaskStatus.COMPLETED))
 
 
