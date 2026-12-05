@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T14:50:27.832Z",
+  "generatedAt": "2026-12-05T16:50:08.036Z",
   "sources": {
     "loginScan": true,
     "authScan": true,
@@ -14,12 +14,5 @@
   "violations": [],
   "blockingViolations": 0,
   "failedSteps": [],
-  "unstableComparisons": [
-    "视觉比对未过：tasks-desktop（差异 39.83%，阈值 2.00%）",
-    "视觉比对未过：tasks-mobile（差异 47.85%，阈值 2.00%）",
-    "视觉比对未过：templates-library-desktop（差异 11.91%，阈值 2.00%）",
-    "视觉比对未过：templates-library-mobile（差异 29.92%，阈值 2.00%）",
-    "视觉比对未过：templates-specs-desktop（差异 17.32%，阈值 2.00%）",
-    "视觉比对未过：usage-desktop（差异 6.63%，阈值 2.00%）"
-  ]
+  "unstableComparisons": []
 }
