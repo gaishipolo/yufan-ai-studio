@@ -323,7 +323,7 @@ export function LibraryCard({
                 原来摆着按钮、旁边挂一句「共享与删除操作需要权限」——
                 那句小字在替一个**点了必然 403 的按钮**发声。
                 按权限藏按钮（与 `Can` 组件的约定一致）比说明更干净。 */}
-            {canShare && view !== 'drafts' && view !== 'trash' && offer === 'revoke' && (
+            {canShare && view !== 'drafts' && view !== 'trash' && (offer === 'revoke' || offer === 'revoke-trash') && (
               <IconButton
                 icon={<Undo2 size={13} />}
                 label="取消共享"
@@ -331,7 +331,7 @@ export function LibraryCard({
               />
             )}
 
-            {canShare && view !== 'drafts' && view !== 'trash' && offer !== 'revoke' && (
+            {canShare && view !== 'drafts' && view !== 'trash' && offer !== 'revoke' && offer !== 'revoke-trash' && (
               <IconButton
                 icon={<Share2 size={13} />}
                 label={asset.visibility === 'personal' ? '共享到…' : '改共享'}
@@ -339,10 +339,10 @@ export function LibraryCard({
               />
             )}
 
-            {view !== 'drafts' && view !== 'trash' && offer === 'trash' && (
+            {view !== 'drafts' && view !== 'trash' && (offer === 'trash' || offer === 'revoke-trash') && (
               <IconButton
                 icon={<Trash2 size={13} />}
-                label="移入回收站"
+                label={offer === 'revoke-trash' ? '取消共享并移入回收站' : '移入回收站'}
                 className="text-danger/80 hover:bg-danger-soft hover:text-danger-deep"
                 onClick={() => onAction('delete', asset)}
               />

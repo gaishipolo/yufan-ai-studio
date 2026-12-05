@@ -1,0 +1,463 @@
+# 混剪第一阶段方案 · 按页面与接口拆
+
+> 状态：**待评审**。只覆盖第一阶段，不实现后续功能。
+> 决策来源：2026-11-30 的设计访谈（顶栏切换 / 剪辑素材库 / 规则/框架 / 随机与重做 / 审片 / 任务中心）。
+> 本文按“页面 → 接口 → 数据 → 状态 → 权限”组织，方便逐页评审和拆工单。
+
+---
+
+## 0. 范围与硬规则
+
+**第一阶段只做：**
+
+1. 一个独立的一级产品「混剪」，顶栏与「AI 工作台」切换。
+2. 剪辑素材库：引用现有素材库的资产，自己维护类别与标签。
+3. 创建工单：用框架快速出片，或自定义配置；可按标签自动挑，也可手动指定素材。
+4. 平台用 ffmpeg 拼接成片（不接外部模型）。
+5. 审片：逐条通过/驳回，驳回可重做或废弃。
+6. 任务中心：所有工单与生成进度。
+
+**硬规则（不再讨论）：**
+
+- 一个素材只属于一个类别；标签可以多个。
+- 一条成片里同一个素材最多出现一次。
+- 随机只在“生成/重做”时抽一次；抽中结果落库，重试不换素材。
+- 一条工单的同一素材有“最多用几次”的上限（跨这一批的所有成片）。
+- 素材不够时**整体拒绝创建**，并告诉用户最多能出几条；不自动放宽、不静默少出。
+- 审片通过才进素材库；驳回/废弃的成片不进素材库。
+- 看板、字幕、转场、变速、成片精修本期不做。
+
+---
+
+## 1. 产品壳与导航
+
+### 1.1 顶部切换
+
+- 顶栏放两个产品：`AI 工作台` / `混剪`。切换后进入各自首页。
+- 进入混剪后，左侧导航只显示混剪四页：
+
+| 导航 | 路由 | 页面码 |
+|---|---|---|
+| 剪辑素材库 | `/mixcut/assets` | `page:mixcut-assets` |
+| 创建工单 | `/mixcut/create` | `page:mixcut-create` |
+| 任务中心 | `/mixcut/tasks` | `page:mixcut-tasks` |
+| 审片 | `/mixcut/review` | `page:mixcut-review` |
+
+- 没有任一项混剪页面权限的人，看不到「混剪」切换。
+- 只有部分页面权限时，导航只显示有权限的项；切换后落到第一个可见页面。
+- 产品切换统一跳产品首页，不保留上一个产品的中间状态（避免两个产品各记一半）。
+
+### 1.2 需要的前端骨架改动
+
+现有模块注册表只认识 `nav.group`，不认识“产品”。需要一次性加：
+
+1. `AppModule`（或 module 级）新增 `product?: 'ai' | 'mixcut'`，默认 `ai`。
+2. `create-registry` 按 `product` 分组导航；路由仍全部注册。
+3. `TopBar` 增加产品切换；`Sidebar` 只渲染当前产品的导航。
+4. 产品首页映射：`ai → /studio`，`mixcut → /mixcut/assets`。
+5. 回归测试：切产品后导航不串、路由守卫仍按页面码生效。
+
+---
+
+## 2. 页面：剪辑素材库
+
+### 2.1 页面区块
+
+```
+PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理类别/标签]
+─────────────────────────────────────────────────────────────
+类别 Tabs：全部 | 前段 | 中段 | 后段 | 失效        [搜索] [标签筛选]
+─────────────────────────────────────────────────────────────
+卡片网格（封面 / 名称 / 时长 / 类别徽标 / 标签 / 勾选）
+─────────────────────────────────────────────────────────────
+批量条（勾选后出现）：设类别 | 加标签 | 去标签 | 移出剪辑库
+```
+
+- **类别 Tabs**：来自可配置类别，默认内置前段/中段/后段；另有「失效」筛选。
+- **标签筛选**：可多选，命中任一即显示（OR）。
+- **卡片**：复用封面、悬浮预览、视频播放；“失效”条目加遮罩，显示“素材已失效”。
+- **详情抽屉**：预览、改类别、改标签、打开原素材库条目；不含删除原片。
+- **空状态**：引导“从素材库添加”。
+
+### 2.2 交互
+
+- **从素材库添加**：复用现有选素材弹窗，多选后统一选类别，可再统一加标签；已存在的跳过并汇总提示。
+- **批量设类别/标签**：只改混剪自己的分类，不改素材库。
+- **移出剪辑库**：只删混剪这条引用，不删素材库原片；已提交工单里已经选中的素材不受影响（工单存的是资产 id）。
+- **失效素材**：原片被彻底删除或进回收站时，列表标失效；自动选择跳过；手动选择时禁止保存。
+- **类别/标签管理**：见 §6.1。
+
+### 2.3 接口
+
+| 方法 | 路径 | 权限 | 作用 |
+|---|---|---|---|
+| GET | `/mixcut/taxonomy` | `mixcut:asset:read` | 类别 + 标签（含使用计数） |
+| POST | `/mixcut/categories` | `mixcut:taxonomy:manage` | 新增类别 |
+| PATCH | `/mixcut/categories/{id}` | `mixcut:taxonomy:manage` | 改名 / 排序 |
+| DELETE | `/mixcut/categories/{id}` | `mixcut:taxonomy:manage` | 删除；被素材或框架使用时 409 |
+| POST | `/mixcut/tags` | `mixcut:taxonomy:manage` | 新增标签 |
+| PATCH | `/mixcut/tags/{id}` | `mixcut:taxonomy:manage` | 改名 / 排序 |
+| DELETE | `/mixcut/tags/{id}` | `mixcut:taxonomy:manage` | 删除；被框架使用时 409，仅被素材使用时级联移除 |
+| GET | `/mixcut/assets` | `mixcut:asset:read` | 分页列表：`categoryId / tagIds / q / invalid / page` |
+| POST | `/mixcut/assets` | `mixcut:asset:manage` | 批量加入：`{libraryAssetIds, categoryId, tagIds}`；幂等 |
+| PATCH | `/mixcut/assets/{libraryAssetId}` | `mixcut:asset:manage` | 改类别 / 标签 |
+| DELETE | `/mixcut/assets/{libraryAssetId}` | `mixcut:asset:manage` | 移出剪辑库（只删引用） |
+| POST | `/mixcut/assets/bulk` | `mixcut:asset:manage` | `{ids, action: setCategory\|addTags\|removeTags\|remove, ...}` |
+| GET | `/mixcut/assets/{libraryAssetId}` | `mixcut:asset:read` | 详情（叠加实时素材信息） |
+
+- 返回值里每条带 `libraryAssetId / name / duration / coverUrl / category / tags / valid`；
+  名称、时长、封面来自素材库实时查询，不落剪辑库。
+- 加入时校验：资产可读、类别存在；不可读直接 400，不静默跳过。
+- 从素材库选原片复用现有 `GET /library/assets`，不新做一套选片接口。
+
+---
+
+## 3. 页面：创建工单
+
+### 3.1 页面区块
+
+顶部：
+
+```
+[用框架] [自定义]       工单名 ______      审片人 [默认自己 ▾]
+```
+
+**用框架（快速三步）：**
+
+1. 选框架卡片（名称 / 段数 / 上限 / 最近使用）。
+2. 选素材范围（可选“只在这些素材里挑”）+ 出几条。
+3. 看“预计可出 N 条”与缺口，提交。
+
+**自定义（单页）：**
+
+```
+左：片段顺序
+  [1] 前段 · 标签[钩子] · (自动/手动)      ↑ ↓ 删除
+  [2] 中段 · 标签[产品介绍][卖点演示] ...
+  [+ 加一段]
+中：素材范围（全库 / 勾选 N 条）+ 出几条
+右：预计可出 N 条 / 每段可用数
+    [输出设置（后续，占位）]
+    [保存为框架]  [提交工单]
+```
+
+- 段卡片是同一个组件，框架编辑也复用它（避免两套 UI）。
+- 每段可选 `自动`（按类别 + 允许标签挑）或 `手动`（指定若干条素材）。
+- 手动段：多选素材，出多条时在这几条里随机；手动素材必须属于该段类别。
+- 段顺序用上移/下移按钮，不做拖拽。
+- 输出设置区只放占位开关（如“烧录字幕”灰掉），本期不实现。
+- 审片人下拉默认创建者；候选 = 有审片权限的用户。
+
+### 3.2 预计可出几条
+
+- 输入变化后调用预估接口；显示“可出 N 条”和每段“可用 X 条”。
+- 提交时如果 N < 请求条数，直接 409，返回 `maxCuts` 和缺口，不创建工单。
+- 预估和提交使用同一个种子，保证“看到几条就能出几条”。
+- 范围留空 = 整个剪辑素材库；勾选范围最多 500 条。
+
+### 3.3 接口
+
+| 方法 | 路径 | 权限 | 作用 |
+|---|---|---|---|
+| GET | `/mixcut/frameworks` | `mixcut:framework:read` | 我的框架；管理员可看全部 |
+| POST | `/mixcut/frameworks` | `mixcut:framework:write` | 新建框架 |
+| GET | `/mixcut/frameworks/{id}` | `mixcut:framework:read` | 框架详情 |
+| PATCH | `/mixcut/frameworks/{id}` | `mixcut:framework:write` / `:manage:any` | 编辑 |
+| DELETE | `/mixcut/frameworks/{id}` | `mixcut:framework:write` / `:manage:any` | 删除；已下工单靠快照不受影响 |
+| GET | `/mixcut/reviewers` | `mixcut:order:create` | 审片人候选（有审片权限的用户） |
+| POST | `/mixcut/orders/estimate` | `mixcut:order:create` | 预估：`{config?, frameworkId?, scopeAssetIds?, cutCount}` → `{maxCuts, previewSeed, shortages}` |
+| POST | `/mixcut/orders` | `mixcut:order:create` | 创建草稿或直接提交：`{title, reviewerId?, frameworkId?/config?, scopeAssetIds?, cutCount, previewSeed?, submit}` |
+| PATCH | `/mixcut/orders/{id}` | `mixcut:order:update` | 只改草稿 |
+| POST | `/mixcut/orders/{id}/submit` | `mixcut:order:update` | 草稿 → 排队生成 |
+
+- 框架下单时服务端读取框架配置并**复制**进工单；之后改框架不影响这张工单。
+- “保存为框架”= 把当前自定义配置提交到 `POST /frameworks`，名称必填。
+- 框架校验：段非空、类别存在、标签存在、手动段至少一条有效素材、上限 ≥1。
+
+---
+
+## 4. 页面：任务中心
+
+### 4.1 页面区块
+
+```
+筛选 Tabs：全部 | 草稿 | 生成中 | 失败 | 待审 | 已完成 | 已废弃      [只看我的]
+─────────────────────────────────────────────────────────────
+工单卡片：
+  标题 · 创建人 · 时间
+  出 5 条 / 已出 3 条 · 进度条
+  状态徽标
+  操作：继续编辑（草稿）| 取消生成（生成中）| 重试失败 | 去审片 | 查看结果
+```
+
+- 卡片点击进入**工单详情页**（`/mixcut/tasks/:orderId`，同一页面码，不新增导航）。
+- 详情：每条片子的序号、状态、进度、成片；操作与卡片一致。
+- 生成中自动轮询（复用任务中心 2.5s 的轮询范式），完成后停止。
+- “去审片”跳 `/mixcut/review/:orderId`（有审片权限且是该工单审片人/管理员）。
+- “查看结果”打开已通过的成片（素材库条目）。
+
+### 4.2 接口
+
+| 方法 | 路径 | 权限 | 作用 |
+|---|---|---|---|
+| GET | `/mixcut/orders` | `mixcut:order:read` (+`:read:any`) | 列表：`status / mine / page` |
+| GET | `/mixcut/orders/{id}` | `mixcut:order:read` (+`:read:any`) | 详情 + 每条 cut 的进度与当前成片 |
+| POST | `/mixcut/orders/{id}/cancel` | `mixcut:order:update` | 草稿/生成中取消；临时成片删除 |
+| POST | `/mixcut/cuts/{id}/retry` | `mixcut:order:update` | 渲染失败重试；素材与顺序不变 |
+| GET | `/mixcut/cuts/{id}/video` | `mixcut:order:read` (+`:read:any`) | 播放当前临时成片（审核用） |
+
+- 列表仅返回当前用户可看的工单：本人、被指派为审片人的、或持 `:read:any`。
+- 进度字段：`rendered / total`、当前 cut 的 `progress`。
+
+---
+
+## 5. 页面：审片
+
+### 5.1 页面区块
+
+```
+待审工单列表（卡片） → 点进审核工作台
+─────────────────────────────────────────────────────────────
+审核工作台：
+  顶部：工单名 · 出 N 条 · 已通过 X / 已驳回 Y · [一键全部通过]
+  卡片网格（每条成片）：
+    第 1 条 · 时长 · 第 1 次生成
+    <video 播放器>
+    [通过] [驳回] [编辑成片（灰）]
+  底部：全部处理完 → 返回列表
+```
+
+- 驳回弹窗：必填一句原因；选择“用原配置重做”或“废弃这条”。
+- 重做替换原位置，生成新版本；旧版本保留在记录里，不在列表里并排。
+- 通过即入库；入库失败则该条保持待审并提示，可重试。
+- 一键全部通过只处理仍在待审的条目；逐条结果返回，失败的不隐藏。
+- “编辑成片”本期只占位。
+
+### 5.2 接口
+
+| 方法 | 路径 | 权限 | 作用 |
+|---|---|---|---|
+| GET | `/mixcut/review/orders` | `mixcut:review` | 指派给我的待审工单；管理员可看全部 |
+| GET | `/mixcut/orders/{id}/review` | `mixcut:review` | 审核数据：每条 cut、当前 attempt、视频地址、历史结论 |
+| POST | `/mixcut/cuts/{id}/review` | `mixcut:review` | `{decision: approve\|reject, reason?, onReject?: remake\|discard}` |
+| POST | `/mixcut/orders/{id}/review/approve-all` | `mixcut:review` | 批量通过；返回逐条结果 |
+
+- `approve`：调用入库口 → 成功后才置为通过；失败返回 502 并保持待审。
+- `reject + remake`：该条回排队，用新种子重新选材；工单回到“生成中”。
+- `reject + discard`：该条废弃，临时文件删除；其余条继续审。
+- 所有条终态后：至少一条通过 → 工单“已完成”；全部废弃 → “已废弃”。
+
+---
+
+## 6. 共享弹窗与抽屉
+
+### 6.1 类别/标签管理
+
+- 入口：剪辑素材库右上角。
+- 两个 Tab：类别、标签；列表显示名称、排序、被多少素材/框架使用。
+- 新增、改名、排序；删除按 §2.3 的守卫。
+- 默认数据：前段、中段、后段；标签初始为空或由管理员预置。
+
+### 6.2 框架管理抽屉
+
+- 入口：创建工单页“管理框架”。
+- 列表（我的；管理员可切全部）、新建、编辑、删除。
+- 编辑器复用“自定义工单”的段编辑组件。
+- 删除框架不影响已创建工单（工单是快照）。
+
+### 6.3 手动选素材
+
+- 段切到“手动”后打开：只列该类别下、有效的剪辑素材；支持搜索/标签筛选；多选。
+- 选中的素材出多条时随机取；不足时报“该段最多几条”。
+
+---
+
+## 7. 数据模型
+
+| 表 | 关键字段 | 说明 |
+|---|---|---|
+| `mixcut_categories` | id, name, sort_order, created_at | 类别，默认三条；全局 |
+| `mixcut_tags` | id, name, sort_order, created_at | 标签，全局 |
+| `mixcut_assets` | **library_asset_id (PK)**, category_id, created_by, created_at | 只存引用 + 混剪自己的分类；名称/时长/封面实时读素材库 |
+| `mixcut_asset_tags` | library_asset_id, tag_id | 多对多；唯一键 |
+| `mixcut_frameworks` | id, name, owner_id, config(JSON), created_at, updated_at | 框架；个人，管理员可管全部 |
+| `mixcut_orders` | id, title, owner_id, reviewer_id, framework_id?, config(JSON), scope(JSON), cut_count, seed, status, error, state_version, submitted_at, finished_at | 下单时复制框架配置 |
+| `mixcut_cuts` | id, order_id, index, status, seed, picks(JSON), created_at | 一条片；`picks` 含每段最终素材与事实 |
+| `mixcut_renders` | id, cut_id, attempt, status, progress, temp_key, duration, error_code, error, library_asset_id, started_at, finished_at | 每次渲染尝试 |
+| `mixcut_reviews` | id, cut_id, render_id, reviewer_id, decision, reason, created_at | 审核历史 |
+| `mixcut_cut_assets` | cut_id, segment_key, asset_id | 供引用检查、批次用量统计 |
+
+**配置文档（框架/工单共用）：**
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "segments": [
+    { "key": "s1", "categoryId": "cat_front", "mode": "auto",
+      "tagIds": ["tag_hook"], "assetIds": [] },
+    { "key": "s2", "categoryId": "cat_mid", "mode": "manual",
+      "tagIds": [], "assetIds": ["lib_a", "lib_b"] }
+  ],
+  "limits": { "assetMaxUsesPerOrder": 2 },
+  "settings": { "burnSubtitles": false }
+}
+```
+
+- `mode=auto`：候选 = 范围内该类别、带任一允许标签的素材；`tagIds` 为空表示该类别全部。
+- `mode=manual`：候选 = `assetIds`，必须都属于该类别且有效。
+- `settings` 本期只占位，不参与渲染。
+- 一个素材一条成片最多一次是代码不变量，不是配置项。
+
+---
+
+## 8. 状态流转
+
+### 8.1 工单
+
+```
+draft ──submit──▶ rendering ──全部渲完──▶ pending_review ──▶ completed
+  │                   │                        │
+  │                   ├─有失败──▶ failed ──retry──▶ rendering
+  └──cancel───────────┴──────────────────────────▶ discarded
+                                                 （全部驳回/废弃）
+```
+
+- `failed`：只要有一条渲染失败就停在这里；重试失败条目后回 `rendering`。
+- `pending_review`：所有条目都渲完且无失败。
+- `completed`：至少一条通过，其余通过或废弃。
+- `discarded`：全部废弃或取消。
+
+### 8.2 单条
+
+```
+queued ─▶ rendering ─▶ pending_review ─▶ approved
+              │               │
+              ├─失败─▶ failed  ├─驳回+重做─▶ queued（新种子/新尝试）
+              │        │       └─驳回+废弃─▶ discarded
+              └─retry──┘
+```
+
+- 通过：入库成功后才置 `approved`（带 `library_asset_id`）。
+- 重做：同一序号，新 attempt，新种子；旧 attempt 保留在 `mixcut_renders` / `mixcut_reviews`。
+- 重试：同一 picks、同一种子，只重渲。
+
+---
+
+## 9. 生成、随机与上限
+
+1. 提交时生成一个工单种子；每条 cut 由 `(seed, cutIndex)` 派生子种子。
+2. 逐条生成：每段在候选里随机取一条，跳过本条已用、跳过达到批次上限的素材。
+3. 任一段取不到 → 整体不创建，返回“最多能出 K 条”和缺口段。
+4. `picks` 落库后，渲染只用它；重试不重新抽。
+5. “重做”生成新种子和新 picks；旧 picks 从上限统计里释放。
+6. 批次上限统计以“当前未废弃条的 picks”为准；历史 attempt 不计。
+
+**预估**：同一套算法用 `previewSeed` 干跑，返回 `maxCuts`；提交带同一个 `previewSeed`，保证预估与实际一致。范围为空 = 当前全部有效剪辑素材。
+
+---
+
+## 10. 渲染、临时文件与入库
+
+- 渲染 worker：`@register_handler("mixcut.render")`，一次只跑一条，失败不自动重试。
+- 输出先写临时对象存储前缀 `mixcut/tmp/<order>/<cut>/<attempt>.mp4`；审核通过后入库、删除临时文件；废弃/取消删除临时文件。
+- 定时清理超过 24 小时的临时文件（periodic job）。
+- 入库：
+  - `sourceKey = mixcut:<orderId>:<cutId>:<attempt>`，每次尝试唯一；
+  - `origin=mixcut`（字符串列，无需迁移）；
+  - 通过审片后置为**个人库可用**状态（需要给入库口加一个仅受信任模块可用的“确认/激活”参数；默认仍是草稿）；
+  - 名称 = 工单名 + “-第 N 条”；不带标签，用户可自行整理。
+- 引用检查：工单处于 `draft / rendering / failed / pending_review` 时，`mixcut_cut_assets` 阻止原片彻底删除；工单完成/废弃后释放。剪辑素材库的引用**不阻止**删除，失效条目按 §2.2 处理。
+
+---
+
+## 11. 权限与页面码
+
+### 11.1 页面
+
+| 页面码 | 路由 |
+|---|---|
+| `page:mixcut-assets` | `/mixcut/assets` |
+| `page:mixcut-create` | `/mixcut/create` |
+| `page:mixcut-tasks` | `/mixcut/tasks` |
+| `page:mixcut-review` | `/mixcut/review` |
+
+### 11.2 接口权限
+
+| 权限码 | 含义 | 归属页面 |
+|---|---|---|
+| `mixcut:asset:read` | 看剪辑素材库/分类/标签 | assets, create |
+| `mixcut:asset:manage` | 加入/移出/改类别标签 | assets |
+| `mixcut:taxonomy:manage` | 增删改类别/标签 | assets |
+| `mixcut:framework:read` | 看自己的框架 | create |
+| `mixcut:framework:write` | 增改删自己的框架 | create |
+| `mixcut:framework:manage:any` | 管理所有人的框架 | create |
+| `mixcut:order:create` | 创建/预估/选审片人 | create |
+| `mixcut:order:read` | 看自己的或被指派的工单 | tasks, review |
+| `mixcut:order:read:any` | 看所有工单 | tasks, review |
+| `mixcut:order:update` | 改草稿/提交/取消/重试 | tasks |
+| `mixcut:review` | 审片（通过/驳回/批量） | review |
+
+- 审片人候选 = 持 `mixcut:review` 的用户；需要一个“按权限列用户”的小能力（现有权限目录只支持按用户查权限）。
+- 页面权限决定顶栏切换是否出现：任一 `page:mixcut-*` 可见即出现。
+
+---
+
+## 12. 需要的小范围改动（不改变现有功能）
+
+1. **前端骨架**：模块 `product` 字段 + 顶栏产品切换 + 侧栏按产品过滤（§1.2）。
+2. **入库口**：增加受信任的“确认/激活”能力，让审片通过的成片进入个人库可用状态；默认草稿行为不变。
+3. **权限目录**：增加“按权限码列用户”，供审片人下拉。
+4. **错误码**：与 `export` 共用 9 号段（媒体生产），`seq` 避开已占用的 1、2；按仓库错误码规范声明。
+5. **契约**：新模块四份生成物（openapi / API.md / schema.ts / permissions.ts）随导出更新。
+6. **引用检查**：`ModuleSpec.library_reference_sources` 声明 `mixcut_cut_assets`。
+
+---
+
+## 13. 本期不做
+
+- 看板；字幕烧录；BGM；转场；变速；入点/出点。
+- 成片在线编辑（只留按钮位置）。
+- 框架/素材的团队共享与协作。
+- 移动端专门适配（沿用桌面壳）。
+- 自动重试、通知推送、导出到本地。
+
+---
+
+## 14. 验收清单
+
+**剪辑素材库**
+- 从素材库多选加入，统一设类别；重复加入不产生两行。
+- 改类别/标签只影响剪辑库；原片删除后条目标失效，自动选择跳过。
+- 被素材或框架使用的类别/标签不能删。
+
+**创建工单**
+- 框架三步：选框架 → 填 3 条 → 预估 3 条 → 提交成功。
+- 自定义：每段可切自动/手动；手动选 2 条、出 3 条时在这 2 条里随机。
+- 素材不足：提示最多 2 条，不创建工单。
+- 保存为框架后，下次可直接选用。
+
+**任务中心**
+- 草稿可继续编辑；生成中可取消；失败可重试（素材不变）。
+- 进度自动刷新；完成后状态变“待审”。
+
+**审片**
+- 逐条通过；一键通过剩余；驳回填原因。
+- 重做替换同一序号，新片素材组合不同；废弃进回收逻辑（临时文件删除）。
+- 通过的成片出现在素材库个人库；素材库删除原片不会影响已入库成片。
+
+**权限**
+- 只给“创建工单”不给“审片”的人看不到审片页、接口 403。
+- 审片人下拉只出现有审片权限的人。
+
+---
+
+## 15. 默认口径（评审时如无异议按此实现）
+
+1. 审片通过的成片进**个人库、可用状态**；共享仍走素材库现有流程。
+2. 剪辑素材库的引用不阻止原片删除；进行中的工单阻止；失效条目可见可移除。
+3. 框架默认私有，管理员可管理全部；团队共享后续再做。
+4. 删除框架不影响已创建工单（工单存快照）。
+5. 类别/标签被使用时禁止删除；改名/排序随时可做。
+6. 批量通过逐条返回结果；入库失败的单条保持待审。
+7. 临时成片保留 24 小时，超时清理；通过/废弃立即清理。
+8. 工单名可空，默认“未命名工单-日期”；成片名 = 工单名 + 序号。

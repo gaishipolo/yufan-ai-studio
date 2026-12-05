@@ -1,7 +1,17 @@
-/** 任务状态机：queued → running → completed | failed */
+/** 任务状态机：queued → running → completed | failed | cancelled */
 import type { Paginated } from '@/shared/api/types';
+import type { TaskCostOut } from '@/shared/api/schema';
 
-export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+/**
+ * 单次生成的花费投影。
+ *
+ * 形状以生成物为准（CODE_STYLE 3.1）：后端 `TaskCostOut` 的字段全是可选的
+ * （未知时省略），手写一份「全必填」的副本永远无法和它互相赋值，编译器也就不报错。
+ * 这里只给它一个前端好用的名字，读的地方按「字段可能缺失」处理。
+ */
+export type TaskCost = TaskCostOut;
 
 export type AspectRatio = '9:16' | '16:9' | '1:1';
 
@@ -42,6 +52,8 @@ export interface VideoTask {
   authorName: string;
   favorited: boolean;
   downloadable: boolean;
+  /** 当前状态是否允许取消（不含权限判断；权限由页面另行判断） */
+  canCancel?: boolean;
   errorMessage?: string;
   createdAt: string;
   updatedAt: string;
@@ -56,6 +68,8 @@ export interface VideoTask {
   externalId?: string | null;
   /** 去字幕版：没有派生过时为 null；卡片与弹窗据此显示进度和「原片/去字幕」切换 */
   subtitleErase?: SubtitleErase | null;
+  /** 本次生成的花费；没有计费数据时 `state` 为 unknown —— 别当 0 显示 */
+  cost?: TaskCost;
 }
 
 export type TaskSort = 'createdAt_desc' | 'createdAt_asc' | 'title_asc';
@@ -133,6 +147,7 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   running: '生成中',
   completed: '已完成',
   failed: '生成失败',
+  cancelled: '已取消',
 };
 
 /** 状态为「未结束」→ 列表需要继续轮询 */
@@ -146,6 +161,7 @@ export interface TaskStats {
   running: number;
   completed: number;
   failed: number;
+  cancelled: number;
 }
 
 export interface TaskListResult extends Paginated<VideoTask> {

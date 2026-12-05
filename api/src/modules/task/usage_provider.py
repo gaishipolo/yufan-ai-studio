@@ -17,6 +17,7 @@ from sqlalchemy import Text, case, cast, func, select
 
 from core.config import settings
 from core.exceptions import BadRequest
+from core.ports.org_directory import user_names
 from core.ports.usage_metrics import (
     UsageAggregate,
     UsageQuery,
@@ -30,6 +31,10 @@ from modules.task.models import VideoTask
 
 #: 来源标识，会出现在看板的 `sources` 里。
 SOURCE = "video"
+
+#: 「没带模板」的记录在模板维度里的展示名 —— **由来源方自己声明**，
+#: 端口不写死（写死就得每接一种生成能力都改 core 一次，而那份清单迟早对不上）。
+DIRECT_TEMPLATE_LABEL = "生成工作台"
 
 #: 生成方式（`kind` 维度）的取值。
 #:
@@ -104,7 +109,9 @@ async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
                     VideoTask.model_id,
                     has_refs.label("has_refs"),
                     VideoTask.author_id,
-                    VideoTask.author_name,
+                    # 只用快照做「账号已删」时的兜底；分组只按 author_id，
+                    # 否则同一个人改了昵称会裂成两行。
+                    func.max(VideoTask.author_name).label("author_name"),
                     VideoTask.template_key,
                     VideoTask.template_name,
                     VideoTask.template_version,
@@ -119,7 +126,6 @@ async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
                     VideoTask.model_id,
                     has_refs,
                     VideoTask.author_id,
-                    VideoTask.author_name,
                     VideoTask.template_key,
                     VideoTask.template_name,
                     VideoTask.template_version,
@@ -130,6 +136,9 @@ async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
         ).all()
         if len(rows) > MAX_AGGREGATE_ROWS:
             raise BadRequest("区间数据量过大，请缩小时间范围后再看")
+        # `author_name` 是建任务时的快照，改名不回填；看板要的是「现在这个人
+        # 用了多少」，所以按 author_id 实时查用户表，快照只兜底已删账号。
+        names = await user_names(session, [str(row.author_id) for row in rows])
 
     normalized = [
         UsageRow(
@@ -142,7 +151,7 @@ async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
             quantity=int(attempts),
             duration_sec=int(duration or 0),
             owner_id=author_id,
-            owner_name=author_name or "",
+            owner_name=names.get(str(author_id)) or (author_name or ""),
             kind=_KIND_IMAGE if has_refs_value else _KIND_TEXT,
             template_key=template_key or "",
             template_name=template_name or "",
@@ -163,7 +172,9 @@ async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
             duration,
         ) in rows
     ]
-    return aggregate_rows(SOURCE, normalized, query.granularity)
+    return aggregate_rows(
+        SOURCE, normalized, query.granularity, direct_template_label=DIRECT_TEMPLATE_LABEL
+    )
 
 
 async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
@@ -197,12 +208,16 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
                     VideoTask.created_at,
                     VideoTask.author_id,
                     VideoTask.author_name,
+                    VideoTask.template_key,
+                    VideoTask.template_name,
                 )
                 .where(*conditions)
                 .order_by(VideoTask.created_at.desc(), VideoTask.id.desc())
                 .limit(fetch)
             )
         ).all()
+        # 与汇总同一口径：名字按 author_id 实时补齐，快照只兜底已删账号。
+        names = await user_names(session, [str(row.author_id) for row in rows])
 
     items = [
         UsageRecord(
@@ -216,8 +231,10 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
             duration_sec=duration_sec or 0,
             created_at=created_at,
             owner_id=author_id,
-            owner_name=author_name or "",
+            owner_name=names.get(str(author_id)) or (author_name or ""),
             detail_url=f"/tasks?source=video&keyword={record_id}",
+            template_key=template_key,
+            template_name=template_name,
         )
         for (
             record_id,
@@ -229,6 +246,8 @@ async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
             created_at,
             author_id,
             author_name,
+            template_key,
+            template_name,
         ) in rows
     ]
     return UsageRecordPage(items=items, total=total)

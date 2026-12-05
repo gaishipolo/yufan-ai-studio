@@ -64,7 +64,7 @@
 | 件 | 位置 | 用途 |
 |---|---|---|
 | `DriverSettings` + `driver_config(prefix)` | `infra/driver_config.py` | 供应商私有配置基座，前缀即环境变量前缀 |
-| `vendor_settings(cls, env_prefix)` | `infra/env_settings.py` | mtime 指纹缓存，**改 `.env` 下次请求即生效**（无需重启） |
+| `vendor_settings(cls, env_prefix)` | `infra/env_settings.py` | revision 缓存，**改 `.env` / 数据库配置下次请求即生效**（无需重启） |
 | ~~`get_http()`~~ | `infra/http.py` | **LLM 不复用**：它是为「产物下载」造的（GET stream + 逐跳 SSRF 校验 + 大小上限），只有 `fetch_bytes`/`fetch_file` 两处调用；供应商 POST 一律自建 client，理由见 §7 |
 | `require_api_key` | `modules/model_driver/kit/credentials.py` | 缺密钥 = 4xx（不是 5xx）——**必须复用，不能另写** |
 | `classify_http_error` | `modules/model_driver/kit/errors.py` | HTTP 错误分类的唯一实现 |
@@ -289,7 +289,7 @@ LLM_MODEL_CHAIN=["minimax/flash","llm/qwen-plus","bailian/deepseek-v3"]
 
 ### 5.7 部署与权限边界（2026-11-27）
 
-- **`.env` 写锁**：LLM 配置页与模型运维页的「读整个 `.env` → 改 → 原子替换」共用 `infra/env_lock.py` 的文件锁（Windows `msvcrt` / POSIX `fcntl`），锁区间覆盖整个读-改-写，跨进程避免丢更新；超时 10 秒按 409 返回，不无限等待。
+- **`.env` 写锁（已下线 · 2026-12-05）**：配置写入早已迁到数据库（`infra/runtime_settings`），`infra/env_lock.py` 与 `infra/atomic_file.py` 随之删除（批次 10）—— 它们已无任何生产调用点，留着只会让人以为运维页还在写 `.env`，排查时找错方向。现在的写库路径是「单事务 upsert + revision CAS」，跨副本靠 revision 轮询收敛。
 - **私网白名单**：页面保存网关仍默认只允许公网；`LLM_ALLOWED_HOSTS`（逗号分隔，host 或 host:port）里的主机额外放行，用于 Ollama / VPC 内 one-api。白名单是**额外**放行，不替换公网校验；未登记的主机照常走 `validate_public_url`。
 - **写权限边界**：`llm_config:write` 可以修改网关并用已存密钥发起连通测试——这等价于能让密钥出网到新网关，所以权限描述里写明"只授予运维"；保存供应商、拉取模型、连通测试的审计都记录网关地址。不强制改网关时重填密钥（按 2026-11-27 拍板保留现状）。
 

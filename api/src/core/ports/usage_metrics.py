@@ -75,13 +75,6 @@ _BUCKET_LABELS: dict[str, str] = {
     "pending": "进行中",
 }
 
-#: 没有模板来源的记录按入口命名：视频 = 生成工作台，生图 = 生图。
-_DIRECT_TEMPLATE_LABELS: dict[str, str] = {
-    "video": "生成工作台",
-    "image": "生图",
-}
-
-
 class UsageQuery(CamelModel):
     """看板 → 来源方：已经按权限收敛过的查询条件。"""
 
@@ -149,6 +142,10 @@ class UsageRecord(CamelModel):
     owner_id: str = Field(default="", description="使用人 ID")
     owner_name: str = Field(default="", description="使用人可读名；拿不到时留空")
     detail_url: str = Field(default="", description="详情页深链接")
+    #: 从模板提交的记录带着模板身份（提交时快照）；直接生成为 `None`。
+    #: 看板明细用它显示「模板」列，与「模板 × 使用人」矩阵同一份快照。
+    template_key: str | None = Field(default=None, description="模板 key；直接生成时为 null")
+    template_name: str | None = Field(default=None, description="模板名快照；直接生成时为 null")
 
 
 class UsageRecordPage(CamelModel):
@@ -287,6 +284,8 @@ def aggregate_rows(
     source: str,
     rows: Iterable[UsageRow],
     granularity: UsageGranularity,
+    *,
+    direct_template_label: str,
 ) -> UsageAggregate:
     """把归一化的行算成汇总 / 趋势 / 构成。
 
@@ -295,6 +294,10 @@ def aggregate_rows(
     - `total` 是**尝试次数**（所有行）；
     - `quantity`（已产出数量）与 `duration_sec`（已产出时长）**只计成功行**；
     - 趋势按 `granularity` 分桶，桶内不补零（补零由看板做）。
+
+    `direct_template_label` 是「这条记录没带模板」时在模板维度里显示的名字，
+    **由来源方声明**（视频 = 生成工作台，生图 = 生图）—— 端口不写死：写死就得
+    每接一种生成能力都改 core 一次，而那份清单迟早和来源对不上。
     """
     summary = UsageSourceSummary(source=source)
     trend: dict[str, UsageTrendPoint] = {}
@@ -345,7 +348,7 @@ def aggregate_rows(
         template_label = (
             row.template_name or row.template_key
             if row.template_key
-            else _DIRECT_TEMPLATE_LABELS.get(source, "未使用模板")
+            else direct_template_label
         )
         dimensions: tuple[tuple[UsageDimension, str, str], ...] = (
             ("model", model_key, model_label),

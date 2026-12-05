@@ -413,15 +413,15 @@ function ProviderCard({
           <dt className="text-ink-mute">来源</dt>
           <dd className="text-ink">{provider.source === 'environment'
               ? '环境变量'
-              : provider.source === 'none'
-                ? '未配置'
-                : '配置文件'}</dd>
+              : provider.source === 'database'
+                ? '数据库'
+                : '未配置'}</dd>
         </div>
       </dl>
 
       {provider.configError ? (
         <p className="mt-3 rounded-md border border-line-soft bg-panel-soft px-2 py-1 text-meta text-danger-deep">
-          模型映射配置有误：{provider.configError}。修正 .env 里的模型列表，或点「编辑」重新填写（保存会覆盖这份无效配置）。
+          模型映射配置有误：{provider.configError}。点「编辑」重新填写即可覆盖这份无效配置。
         </p>
       ) : provider.models?.length ? (
         <ul className="mt-3 flex flex-col gap-1.5">

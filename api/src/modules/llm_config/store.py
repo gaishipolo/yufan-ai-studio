@@ -1,4 +1,4 @@
-"""LLM 供应商配置的持久化：解析 / 写回 `api/.env` 里的扁平键。
+"""LLM 供应商配置的读写：运行时快照（`runtime_settings` 表）。
 
 形状（每个供应商一组，名字由用户在页面上定，必须是 `[a-z][a-z0-9_]*`）：
 
@@ -15,11 +15,20 @@ LLM_<NAME>_MODELS=[{"id":"<name>/flash","upstream":"..."}]
 `LLM_<NAME>_*`。另有一个**全局**键 `LLM_MODEL_CHAIN`：平台模型 id 的有序
 数组，第一项为默认模型，`llm/default` 调用失败时按顺序降级。
 
-为什么不用一张 JSON 大键：`runtime_config.apply_updates` 的密钥脱敏、
-`.env.example` 对齐、运维页字段发现全按「一个键一个值」工作。
+为什么不用一张 JSON 大键：运维页的密钥脱敏、字段发现、`runtime_settings` 的
+逐键加密都按「一个键一个值」工作。
 
-读取逻辑在 `infra/llm/providers/source.py`：页面与运行时必须读同一份解析，
-否则就是又一次断链。本文件只负责**写**与页面侧校验。
+## 读与写
+
+读取走 `infra/llm/providers/source.py`（页面与运行时共用一份解析）；本文件只做
+**页面侧**的组装与校验、以及**写入**。
+
+写入 = `infra.runtime_settings.store.write`：密钥按 `secret_keys` 加密、revision
+CAS、upsert 与删除在同一事务。因此这里不再有「整份文件读-改-写」的锁，也不
+再写 `.env` —— `.env` 只在 `llm-migrate-default` 一次性迁移里被**读**。
+
+读取函数一律要求显式的 `values`（`get_resolver().values()`）：不传就摸进程
+状态的默认值会让页面、运行时、写路径各读一份快照。
 """
 
 from __future__ import annotations
@@ -27,16 +36,17 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from infra.atomic_file import atomic_write_text
-from infra.env_lock import env_write_lock
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from infra.llm.providers import source as provider_source
 from infra.llm.providers.openai_compatible import get_llm_settings
 from infra.llm.providers.source import (
     MAX_CHAIN,
     MAX_MODELS,
+    MODEL_CHAIN_KEY,
     all_keys_of,
     discover_provider_names,
     effective,
@@ -47,21 +57,33 @@ from infra.llm.providers.source import (
     normalize_provider_name,
     parse_model_chain,
     parse_model_entries,
-    provider_keys,
     provider_of,
-    read_file_values,
-    read_lines,
 )
+from infra.runtime_settings import store as runtime_store
+from infra.runtime_settings.resolve import get_resolver
 
-ENV_LINE_RE = provider_source.LINE_RE
 _MAX_VALUE_LEN = 2048
-#: 模型表允许更长：100 个映射的 JSON 很容易超过 2048，不能一边说最多 100 个
-#: 一边在 20 个时因行长拒绝。
-_MAX_MODELS_VALUE_LEN = 32 * 1024
 _MASK_EDGE = 2
 
-#: 默认模型 + 降级链的全局键。
-MODEL_CHAIN_KEY = "LLM_MODEL_CHAIN"
+__all__ = [
+    "MAX_CHAIN",
+    "MAX_MODELS",
+    "MODEL_CHAIN_KEY",
+    "ModelMapping",
+    "ProviderListOut",
+    "ProviderOut",
+    "credentials_of",
+    "delete_provider",
+    "keys_of",
+    "list_providers",
+    "normalize_model_id",
+    "normalize_name",
+    "read_model_chain",
+    "save_model_chain",
+    "save_provider",
+    "validate_base_url",
+    "validate_env_value",
+]
 
 
 def normalize_name(raw: str) -> str:
@@ -96,7 +118,7 @@ class ProviderOut:
     api_key_masked: str
     api_key_fingerprint: str
     models: tuple[ModelMapping, ...]
-    source: str  # environment / env_file / default
+    source: str  # environment / database / default
     #: 该供应商自己的配置错误（目前只有模型列表解析）。页面展示它，
     #: 但其它供应商照常返回——一个坏键不能把整个配置页变成 500。
     config_error: str = ""
@@ -141,59 +163,55 @@ def _normalize_models(
     return tuple(result)
 
 
-def credentials_of(name: str) -> tuple[str, str]:
+def credentials_of(name: str, values: Mapping[str, str]) -> tuple[str, str]:
     """取某个供应商的 (base_url, api_key) 明文，仅供服务端内部调用。
 
     明文不进任何出参 —— 页面拿到的只有掩码与指纹。
     """
-    return provider_source.credentials_of(normalize_name(name))
+    return provider_source.credentials_of(normalize_name(name), values)
 
 
-def list_providers() -> ProviderListOut:
-    values = read_file_values()
-    providers: list[ProviderOut] = []
-    for name in discover_provider_names(values):
-        url_key, key_key, models_key = provider_keys(name, values)
-        base_url, source = effective(url_key, values)
-        api_key, _ = effective(key_key, values)
-        models_raw, _ = effective(models_key, values)
-        try:
-            models = parse_models(models_raw, name)
-            config_error = ""
-        except ValueError as exc:
-            # 一个供应商的坏模型列表不能把整个页面变成 500；运行时加载
-            # 该供应商时会明确 400（见 load_provider）。
-            models = ()
-            config_error = f"{models_key}：{exc}"
-        providers.append(
-            ProviderOut(
-                name=name,
-                base_url=base_url,
-                api_key_configured=bool(api_key),
-                api_key_masked=mask_secret(api_key),
-                api_key_fingerprint=secret_fingerprint(api_key) if api_key else "",
-                models=models,
-                source=source,
-                config_error=config_error,
-            )
-        )
-    return ProviderListOut(tuple(providers))
-
-
-def read_model_chain() -> tuple[str, ...]:
-    """读取全局默认模型/降级链；坏 JSON 抛 `ValueError`。"""
-    raw, _ = effective(MODEL_CHAIN_KEY)
-    return parse_model_chain(raw)
-
-
-def _safe_read_chain() -> tuple[str, ...]:
-    """写供应商时剪链用：链坏了不该阻断本次供应商保存。"""
+def _provider_out(name: str, values: Mapping[str, str]) -> ProviderOut:
+    """按生效值组装一个供应商。来源取**网关**那一项：它决定这家从哪来。"""
+    url_key, key_key, models_key = keys_of(name)
+    base_url, source = effective(url_key, values)
+    api_key, _ = effective(key_key, values)
+    models_raw, _ = effective(models_key, values)
     try:
-        return read_model_chain()
-    except ValueError:
-        return ()
+        models = parse_models(models_raw, name)
+        config_error = ""
+    except ValueError as exc:
+        # 一个供应商的坏模型列表不能把整个页面变成 500；运行时加载
+        # 该供应商时会明确 400（见 load_provider）。
+        models = ()
+        config_error = f"{models_key}：{exc}"
+    return ProviderOut(
+        name=name,
+        base_url=base_url,
+        api_key_configured=bool(api_key),
+        api_key_masked=mask_secret(api_key),
+        api_key_fingerprint=secret_fingerprint(api_key) if api_key else "",
+        models=models,
+        source=source,
+        config_error=config_error,
+    )
 
 
+def list_providers(values: Mapping[str, str]) -> ProviderListOut:
+    """列出所有供应商的生效配置（env > 快照 > 默认）。
+
+    纯函数：只读传进来的快照。页面读 `get_resolver().values()`，测试喂一个
+    dict 即可，不必起数据库。
+    """
+    return ProviderListOut(
+        tuple(_provider_out(name, values) for name in discover_provider_names(values))
+    )
+
+
+def read_model_chain(values: Mapping[str, str]) -> tuple[str, ...]:
+    """读取全局默认模型/降级链；坏 JSON 抛 `ValueError`。"""
+    raw, _ = effective(MODEL_CHAIN_KEY, values)
+    return parse_model_chain(raw)
 
 
 def encode_models(models: Sequence[ModelMapping]) -> str:
@@ -230,6 +248,8 @@ def validate_base_url(url: str) -> str:
 
     host = (parts.hostname or "").lower()
     netloc = parts.netloc.rsplit("@", 1)[-1].lower()
+    # `LLM_ALLOWED_HOSTS` 是 bootstrap 级配置：允许保留 `.env` 兜底（见
+    # `LLMSettings.allowed_host_set`），不必进数据库。
     allowed = get_llm_settings().allowed_host_set()
     # 白名单是**额外**放行，不是替换公网校验：没登记的主机仍按公网规则校验。
     if host not in allowed and netloc not in allowed:
@@ -242,14 +262,34 @@ def validate_base_url(url: str) -> str:
     return url.rstrip("/")
 
 
-def _prune_chain(changes: dict[str, str], name: str, models: Sequence[ModelMapping]) -> None:
+async def _fresh_values() -> Mapping[str, str]:
+    """写入前对齐一次快照。
+
+    剪链、校验都基于快照；拿一份旧快照写回会覆盖别人的新改动（CAS 只守
+    revision，不守我们读到的内容）。库不可用时这里抛 `ConfigUnavailable`，
+    由 router 转 503 —— 不写、也不假装写成功。
+    """
+    resolver = get_resolver()
+    await resolver.refresh()
+    return resolver.values()
+
+
+def _prune_chain(
+    changes: dict[str, str],
+    name: str,
+    models: Sequence[ModelMapping],
+    values: Mapping[str, str],
+) -> None:
     """供应商的模型变了/被删了，链里不能再留着它。
 
     环境变量提供的链改不了，跳过；链本身坏了也不阻断本次供应商保存。
     """
     if MODEL_CHAIN_KEY in os.environ:
         return
-    chain = _safe_read_chain()
+    try:
+        chain = read_model_chain(values)
+    except ValueError:
+        return
     if not chain:
         return
     available = {model.id for model in models}
@@ -268,12 +308,14 @@ def _prune_chain(changes: dict[str, str], name: str, models: Sequence[ModelMappi
         changes[MODEL_CHAIN_KEY] = encode_model_chain(remaining)
 
 
-def save_provider(
+async def save_provider(
+    session: AsyncSession,
     name: str,
     *,
     base_url: str,
     api_key: str,
     models: tuple[ModelMapping, ...],
+    actor: str,
 ) -> ProviderOut:
     """新增或更新一个供应商。api_key 留空 = 不改已有的密钥。"""
     name = normalize_name(name)
@@ -281,60 +323,46 @@ def save_provider(
         raise ValueError(f"模型最多 {MAX_MODELS} 个")
     models = _normalize_models(name, models)
     clean_url = validate_base_url(validate_env_value("网关地址", base_url))
-    # 读-改-写整段加锁：另一个页面/进程同时保存时不能丢更新。
-    with env_write_lock():
-        return _save_provider_locked(
-            name=name, clean_url=clean_url, api_key=api_key, models=models
-        )
-
-
-def _save_provider_locked(
-    *,
-    name: str,
-    clean_url: str,
-    api_key: str,
-    models: tuple[ModelMapping, ...],
-) -> ProviderOut:
-    lines = read_lines()
-    before = read_file_values()
     url_key, key_key, models_key = keys_of(name)
-
-    changes: dict[str, str] = {url_key: clean_url}
-
+    changes: dict[str, str] = {url_key: clean_url, models_key: encode_models(models)}
+    secret_keys: set[str] = set()
     if api_key.strip():
         changes[key_key] = validate_env_value("密钥", api_key)
-    elif key_key in before and not os.environ.get(key_key):
-        # 留空 = 不改；但只有 .env 里有值、且不被环境变量覆盖时才成立
-        pass
-
-    changes[models_key] = validate_env_value(
-        "模型列表", encode_models(models), max_len=_MAX_MODELS_VALUE_LEN
-    )
-    _prune_chain(changes, name, models)
-
+        secret_keys.add(key_key)
     # 环境变量提供的项写了也不生效，明确拒绝，不骗用户。
-    overridden = [k for k in changes if k in os.environ]
+    overridden = [key for key in changes if key in os.environ]
     if overridden:
         raise ValueError("这些项由进程环境变量提供，不能在页面改：" + "、".join(sorted(overridden)))
 
-    write_env_file(replace_env_lines(lines, changes))
-    from infra.env_settings import clear_cache
-
-    clear_cache()
-
-    # 状态要给的是**生效值**：环境变量优先于 `.env`。只看 changes 会把
+    values = await _fresh_values()
+    _prune_chain(changes, name, models, values)
+    await runtime_store.write(session, changes, secret_keys=secret_keys, actor=actor)
+    await get_resolver().refresh(force=True)
+    # 状态要给的是**生效值**：环境变量优先于数据库。只看 changes 会把
     # 「页面没改、但 env 注入了一把新 key」显示成旧指纹，运维据此误判没换密钥。
-    final_key, key_source = provider_source.effective(key_key, before)
-    return ProviderOut(
-        name=name,
-        base_url=clean_url,
-        api_key_configured=bool(final_key),
-        api_key_masked=mask_secret(final_key),
-        api_key_fingerprint=secret_fingerprint(final_key) if final_key else "",
-        models=models,
-        source=key_source,
-        config_error="",
+    return _provider_out(name, get_resolver().values())
+
+
+async def delete_provider(session: AsyncSession, name: str, actor: str) -> None:
+    """删除一个供应商的全部键（含已废弃的 `_MODEL` / `_TIMEOUT_SEC`）。
+
+    按**精确键名**清，不能用 `LLM_<NAME>_` 前缀：`alpha` 与 `alpha_two`
+    共享前缀，前缀删除会把兄弟供应商一起搬走。剪链与删除同一事务。
+    """
+    name = normalize_name(name)
+    keys = set(all_keys_of(name))
+    overridden = [key for key in keys if key in os.environ]
+    if overridden:
+        raise ValueError("这些项由进程环境变量提供，不能删除：" + "、".join(sorted(overridden)))
+    values = await _fresh_values()
+    if not any(key in values for key in keys):
+        raise ValueError(f"供应商 {name} 不存在")
+    changes: dict[str, str] = {}
+    _prune_chain(changes, name, (), values)
+    await runtime_store.write(
+        session, changes, secret_keys=set(), actor=actor, removals=keys
     )
+    await get_resolver().refresh(force=True)
 
 
 def _normalize_chain(models: Sequence[str]) -> tuple[str, ...]:
@@ -342,95 +370,29 @@ def _normalize_chain(models: Sequence[str]) -> tuple[str, ...]:
     return normalize_model_chain([str(raw) for raw in models], label="模型优先链")
 
 
-def save_model_chain(models: Sequence[str]) -> tuple[str, ...]:
+async def save_model_chain(
+    session: AsyncSession, models: Sequence[str], actor: str
+) -> tuple[str, ...]:
     """保存默认模型/降级顺序；每个 id 必须已存在于某个供应商的模型映射里。
 
-    校验与写入在同一把锁内完成：否则「列表里还有 → 另一个页面删掉供应商 →
-    链写入」会留下指向不存在模型的链。
+    校验与写入都在数据库之上：读到旧快照会误拒刚存进来的模型，所以先对齐
+    一次 revision。
     """
     chain = _normalize_chain(models)
     if MODEL_CHAIN_KEY in os.environ:
         raise ValueError(f"这些项由进程环境变量提供，不能在页面改：{MODEL_CHAIN_KEY}")
-
-    with env_write_lock():
-        current = {
-            model.id
-            for provider in list_providers().providers
-            for model in provider.models
-        }
-        unknown = [model_id for model_id in chain if model_id not in current]
-        if unknown:
-            raise ValueError("这些模型不在任何供应商的模型映射里：" + "、".join(unknown))
-        lines = read_lines()
-        changes = {MODEL_CHAIN_KEY: validate_env_value("模型优先链", encode_model_chain(chain))}
-        write_env_file(replace_env_lines(lines, changes))
-        from infra.env_settings import clear_cache
-
-        clear_cache()
+    values = await _fresh_values()
+    current = {
+        model.id for provider in list_providers(values).providers for model in provider.models
+    }
+    unknown = [model_id for model_id in chain if model_id not in current]
+    if unknown:
+        raise ValueError("这些模型不在任何供应商的模型映射里：" + "、".join(unknown))
+    await runtime_store.write(
+        session,
+        {MODEL_CHAIN_KEY: validate_env_value("模型优先链", encode_model_chain(chain))},
+        secret_keys=set(),
+        actor=actor,
+    )
+    await get_resolver().refresh(force=True)
     return chain
-
-
-def delete_provider(name: str) -> None:
-    name = normalize_name(name)
-    keys = set(all_keys_of(name))
-    with env_write_lock():
-        lines = read_lines()
-        values = read_file_values()
-        overridden = [k for k in keys if k in os.environ]
-        if overridden:
-            raise ValueError(
-                "这些项由进程环境变量提供，不能删除：" + "、".join(sorted(overridden))
-            )
-        if not any(k in values for k in keys):
-            raise ValueError(f"供应商 {name} 不存在")
-        kept = [
-            line
-            for line in lines
-            if not ((match := ENV_LINE_RE.match(line)) is not None and match.group(1) in keys)
-        ]
-        changes: dict[str, str] = {}
-        _prune_chain(changes, name, ())
-        write_env_file(replace_env_lines(kept, changes) if changes else kept)
-        from infra.env_settings import clear_cache
-
-        clear_cache()
-
-
-def replace_env_lines(lines: list[str], changes: dict[str, str]) -> list[str]:
-    result: list[str] = []
-    seen: set[str] = set()
-    for line in lines:
-        match = ENV_LINE_RE.match(line)
-        if match is None or match.group(1) not in changes:
-            result.append(line)
-            continue
-        key = match.group(1)
-        seen.add(key)
-        prefix = "export " if line.lstrip().startswith("export ") else ""
-        result.append(f"{prefix}{key}={changes[key]}")
-    for key, value in changes.items():
-        if key not in seen:
-            result.append(f"{key}={value}")
-    return result
-
-
-def write_env_file(lines: list[str]) -> None:
-    atomic_write_text(provider_source.env_path(), "\n".join(lines) + "\n")
-
-__all__ = [
-    "MAX_CHAIN",
-    "MAX_MODELS",
-    "MODEL_CHAIN_KEY",
-    "ModelMapping",
-    "ProviderListOut",
-    "ProviderOut",
-    "credentials_of",
-    "delete_provider",
-    "keys_of",
-    "list_providers",
-    "normalize_model_id",
-    "normalize_name",
-    "read_model_chain",
-    "save_model_chain",
-    "save_provider",
-]

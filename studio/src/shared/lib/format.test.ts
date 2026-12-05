@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fileStamp,
   formatBytes,
+  formatCny,
   formatDateTime,
   formatDuration,
   formatElapsed,
@@ -70,6 +71,27 @@ describe('formatBytes', () => {
 describe('formatNumber', () => {
   it('千分位', () => {
     expect(formatNumber(1234)).toBe('1,234');
+  });
+});
+
+describe('formatCny', () => {
+  it('分转元并固定两位小数', () => {
+    expect(formatCny(1234)).toBe('¥12.34');
+    expect(formatCny(5)).toBe('¥0.05');
+    expect(formatCny(0)).toBe('¥0.00');
+  });
+
+  it('千分位按 zh-CN 分组', () => {
+    expect(formatCny(123_456_789)).toBe('¥1,234,567.89');
+  });
+
+  it('未知值不编造金额', () => {
+    expect(formatCny(null)).toBe('—');
+    expect(formatCny(undefined)).toBe('—');
+  });
+
+  it('负数的符号放在币种前面，不写成 ¥-12.34', () => {
+    expect(formatCny(-1234)).toBe('-¥12.34');
   });
 });
 

@@ -25,26 +25,92 @@ from __future__ import annotations
 import time
 import uuid
 from contextlib import suppress
+from datetime import datetime
 from functools import lru_cache
 from typing import Any, Protocol, runtime_checkable
 
 from core.config import settings
-from infra.archive import ArchiveStorage, get_archive_storage
+from core.exceptions import Unavailable
 
 __all__ = [
     "BackendLeaderElector",
     "LeaderElector",
+    "LeaderLeaseStore",
     "LocalLeaderElector",
+    "bind_leader_lease_store",
     "get_leader_elector",
+    "get_leader_lease_store",
     "reset_leader_elector",
 ]
 
 LEASE_PREFIX = "system/leases"
 
+
+@runtime_checkable
+class LeaderLeaseStore(Protocol):
+    """选主租约需要的能力（**窄协议**）。
+
+    core 是最底层，不能反向 import `infra` —— 以前这里直接 import 了
+    `infra.archive.ArchiveStorage` 与 `get_archive_storage()`：import 期就把
+    平台实现拉进来，方向倒置、且一旦 infra 引入 core 就成环。
+
+    现在 core 只声明「要用哪几个方法」，实现由 infra 层注入
+    （见 `bind_leader_lease_store`）。
+    """
+
+    def exists(self, location: Any) -> bool: ...
+
+    def read(self, location: Any) -> Any: ...
+
+    def create(self, location: Any, value: Any) -> bool: ...
+
+    def remove(self, location: Any) -> None: ...
+
+    def modified_at(self, location: Any) -> datetime | None: ...
+
+
+#: 已注入的租约存储实现（由 infra 层在装配期 bind 进来）。
+_lease_store: LeaderLeaseStore | None = None
+
+
+def bind_leader_lease_store(store: LeaderLeaseStore) -> None:
+    """注入「租约存储」的实现（由 infra 层调用）。
+
+    没有默认值是有意的：`LEADER_ELECTOR=backend` 时如果没人接线，
+    **响亮失败**（见 `get_leader_lease_store`）—— 静默退回 local 选主 =
+    多实例各跑一份不可逆的删除，那正是这个机制要防的事故。
+    """
+    global _lease_store
+    _lease_store = store
+
+
+def get_leader_lease_store() -> LeaderLeaseStore:
+    """取租约存储；没装配就**响亮失败**，不静默退回。"""
+    if _lease_store is None:
+        raise Unavailable(
+            "选主租约存储未装配：core 不认识归档驱动，实现要由 infra 层 bind 进来"
+        )
+    return _lease_store
+
 # 接管标记的有效期。接管本身是毫秒级动作，这个值只决定「接管者崩在中间之后，
 # 别人要等多久才能接手」。不要调小到分钟以下：集群里各实例的墙钟可能差几秒，
 # 太小会让「刚写下、还没做完」的标记被误判为过期。
 TAKEOVER_TICKET_TTL_SEC = 300.0
+
+# 「读不动的租约」的宽限期：文件刚被改过就先不接管。
+#
+# 为什么需要：独占创建与内容发布之间有一个极短的窗口（`O_EXCL` 占位 → 发布），
+# 读者会看到一个**空文件**。那可能是写者正在发布，也可能是写者崩了 —— 两者的
+# 区别只有「距今多久」。抢走一个正在发布的租约 = 两个实例同时当 leader，一起跑
+# 不可逆的删除；所以刚被改过的先放过这一轮，等它老到不可能还在写。
+#
+# 30 秒足以容忍集群里几秒的墙钟偏移（`TAKEOVER_TICKET_TTL_SEC` 的注释里
+# 记着同一件事）。读不到修改时间的存储驱动按「不新」处理。
+LEASE_CORRUPT_GRACE_SEC = 30.0
+
+
+class _CorruptLease(Exception):
+    """租约文件在，但内容读不动（半截 JSON / 空文件）。"""
 
 
 
@@ -115,11 +181,11 @@ class BackendLeaderElector:
 
     def __init__(
         self,
-        storage: ArchiveStorage | None = None,
+        storage: LeaderLeaseStore | None = None,
         *,
         instance_id: str = "",
     ) -> None:
-        self.storage = storage if storage is not None else get_archive_storage()
+        self.storage = storage if storage is not None else get_leader_lease_store()
         self.instance_id = instance_id or uuid.uuid4().hex
 
     @staticmethod
@@ -131,14 +197,55 @@ class BackendLeaderElector:
         """接管权键名：只由「被接管的那份租约」决定，与谁在抢无关。"""
         return f"{LEASE_PREFIX}/{name}.takeover-{int(expires_at * 1000)}.json"
 
+    @staticmethod
+    def _broken_ticket_key(name: str) -> str:
+        """接管「读不动的租约」用的票据键。
+
+        与按到期时刻算出来的票据**分开**：到期时刻是「这份租约的代际标识」，
+        而读不动的租约没有可信的到期时刻，只能用一把固定的键。所有竞争者算出的
+        键名相同 → `create` 的原子性照样给出唯一赢家。
+        """
+        return f"{LEASE_PREFIX}/{name}.takeover-broken.json"
+
     def _read(self, key: str) -> dict[str, Any] | None:
+        """读一份租约。
+
+        返回 `None` = **文件不存在**；抛 `_CorruptLease` = 文件在但读不动。
+        这两种情况必须分开：不存在 → 去创建；读不动 → 当成过期租约走接管。
+
+        早先把两者都当成「不存在」，于是写者崩在写文件中途留下的半截 JSON
+        让 `create` 永远返回 `False`（文件已存在），`_take_over` 永不进入 ——
+        回收站 GC、工作区 GC、导出回收、自动备份全部永久停摆，只有一条 debug 日志。
+        """
         try:
             if not self.storage.exists(key):
                 return None
             value = self.storage.read(key)
-        except (FileNotFoundError, OSError, ValueError):
+        except FileNotFoundError:
             return None
-        return value if isinstance(value, dict) else None
+        except (OSError, ValueError) as exc:
+            raise _CorruptLease(f"{key} 读不动") from exc
+        if not isinstance(value, dict):
+            raise _CorruptLease(f"{key} 的内容不是一份租约")
+        return value
+
+    def _recently_modified(self, key: str) -> bool:
+        """这个键刚被改过吗（可能是写者正在发布内容）。
+
+        存储驱动没实现 `modified_at`（或读不到）时按「不新」处理：宁可少一层
+        保护，也不能把一份健康的租约当成损坏的。
+        """
+        try:
+            modified = self.storage.modified_at(key)
+        except Exception:  # noqa: BLE001 - 读不到时间就当它不新
+            return False
+        if modified is None:
+            return False
+        try:
+            age = time.time() - modified.timestamp()
+        except (AttributeError, OSError, OverflowError, ValueError):
+            return False
+        return age < LEASE_CORRUPT_GRACE_SEC
 
     def _claim(self, key: str, now: float, ttl: float) -> bool:
         """原子创建租约；输家返回 False。"""
@@ -155,8 +262,22 @@ class BackendLeaderElector:
         try:
             if self.storage.create(ticket, payload):
                 return True
-            existing = self._read(ticket)
         except Exception:  # noqa: BLE001 - 抢不到就是没抢到，失败方向是安全
+            return False
+        try:
+            existing = self._read(ticket)
+        except _CorruptLease:
+            # 标记读不动：上一位接管者崩在了写标记的路上。跟租约一样处理 ——
+            # 刚被改过的先不动（可能正有人在写），旧的当过期处理：删掉重抢。
+            if self._recently_modified(ticket):
+                return False
+            with suppress(Exception):
+                self.storage.remove(ticket)
+            try:
+                return self.storage.create(ticket, payload)
+            except Exception:  # noqa: BLE001
+                return False
+        except Exception:  # noqa: BLE001
             return False
         if existing is None:
             # 刚好被清掉（上一次接管崩在中间）：再抢一次
@@ -181,7 +302,16 @@ class BackendLeaderElector:
     def acquire(self, name: str, *, ttl: float = 60.0) -> bool:
         key = self._key(name)
         now = time.time()
-        current = self._read(key)
+        try:
+            current = self._read(key)
+        except _CorruptLease:
+            # 读不动 = 写者崩在「独占创建」与「内容发布」之间留下的半截文件。
+            # 当成过期租约走接管；但刚被改过的先放过这一轮（可能正有人在发布）。
+            if self._recently_modified(key):
+                return False
+            return self._take_over(
+                key, self._broken_ticket_key(name), now, ttl, only_if_corrupt=True
+            )
         if current is None:
             return self._claim(key, now, ttl)
         holder = str(current.get("holder", ""))
@@ -193,14 +323,29 @@ class BackendLeaderElector:
             # 未过期：只有我自己能「续租」。**不要在这里删别人的租约**——
             # 那一句正是上面那段竞态的入口。
             return holder == self.instance_id
-        return self._take_over(name, key, expires_at, now, ttl)
+        return self._take_over(key, self._ticket_key(name, expires_at), now, ttl)
 
     def _take_over(
-        self, name: str, key: str, expires_at: float, now: float, ttl: float
+        self,
+        key: str,
+        ticket: str,
+        now: float,
+        ttl: float,
+        *,
+        only_if_corrupt: bool = False,
     ) -> bool:
-        ticket = self._ticket_key(name, expires_at)
         if not self._claim_ticket(ticket, now):
             return False
+        if only_if_corrupt:
+            # 重新确认这一行还是「读不动」：抢到票据的这段时间里，可能已经有别人
+            # 把它换成了一份正常的租约。那份租约不该被我们删掉 —— 删了它，它的
+            # 持有者还以为自己是 leader，我们又建一份，两个 leader 同时跑不可逆的活。
+            try:
+                self._read(key)
+            except _CorruptLease:
+                pass
+            else:
+                return False
         # 到此为止我是唯一有权清理这份过期租约的实例
         try:
             self.storage.remove(key)
@@ -216,7 +361,13 @@ class BackendLeaderElector:
 
     def release(self, name: str) -> None:
         key = self._key(name)
-        current = self._read(key)
+        try:
+            current = self._read(key)
+        except _CorruptLease:
+            # 读不动就不知道是不是我写的那份：不删（接管路径会收拾它）。
+            return
+        except Exception:  # noqa: BLE001
+            return
         if current is None or str(current.get("holder", "")) != self.instance_id:
             return
         try:

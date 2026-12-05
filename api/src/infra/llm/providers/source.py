@@ -1,7 +1,12 @@
-"""LLM 供应商配置的**读取**（进程环境变量 + `.env`）。
+"""LLM 供应商配置的**读取**（进程环境变量 + 运行时配置快照）。
 
 配置页（`modules/llm_config`）负责写，运行时（`infra.llm`）负责读；两边按同一组
-键工作。读取逻辑放在 infra 的原因很具体：
+键工作。取值优先级与全局一致：**进程环境变量 > 数据库快照 > 默认**。
+
+快照就是 `get_resolver().values()`（`runtime_settings` 表，已解密）。本模块不直接
+读库：调用方把快照传进来。`values` **必填**——「不传就摸进程状态」的默认值会让
+页面、运行时、写路径各读一份快照，出问题时要靠猜；显式传参才只有一个来源。
+读取逻辑放在 infra 的原因很具体：
 
 - 运行时在 infra，按依赖方向不能 import 业务模块；
 - 业务模块 import infra 是允许的（见 `tests/test_architecture.py`）。
@@ -21,6 +26,9 @@ LLM_<NAME>_BASE_URL / _API_KEY / _MODELS / _TIMEOUT_SEC
 旧 `default` 供应商（`LLM_BASE_URL` 等无名字键）已停用；历史配置通过
 `app llm-migrate-default --name primary` 一次性迁移。
 
+`read_lines` / `read_file_values` 只剩迁移命令在用（把旧 `.env` 搬进数据库）；
+运行时路径一律走快照，不再读 `.env`。
+
 `LLM_MODEL_CHAIN` 是**全局**键，不属于任何供应商；它由 `openai_compatible`
 按「平台模型 id 的有序列表」解析，第一项即默认模型。
 """
@@ -30,11 +38,15 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from core.config import ENV_FILE
+
+if TYPE_CHECKING:  # openai_compatible 反向 import 本模块，只在类型/调用时取。
+    from infra.llm.providers.openai_compatible import LLMSettings
 
 _ENV_PATH = Path(ENV_FILE)
 
@@ -53,6 +65,10 @@ _DEFAULT_TIMEOUT_SEC = 120.0
 MAX_MODELS = 100
 #: 降级链最多多少个模型。太长的链意味着一次业务调用可能打穿多家供应商。
 MAX_CHAIN = 20
+
+#: 默认模型 + 降级链的全局键。放在 infra：运行时（client）与配置页都要读它，
+#: 而 infra 不能反向 import 业务模块。
+MODEL_CHAIN_KEY = "LLM_MODEL_CHAIN"
 
 
 def normalize_provider_name(raw: str) -> str:
@@ -115,12 +131,18 @@ def parse_model_entries(raw: str) -> tuple[tuple[str, str], ...]:
     return tuple(entries)
 
 
-def provider_keys(name: str, file_values: dict[str, str]) -> tuple[str, str, str]:
+def provider_keys(name: str) -> tuple[str, str, str]:
     """供应商的三个 env 键。已不再兼容 default / LLM_MODEL 旧形状。"""
     return keys_of(name)
 
 
 def read_lines() -> list[str]:
+    """读 `.env` 的原始行。
+
+    **仅供 `llm-migrate-default` 一次性迁移命令使用**：运行时不再读 `.env`，
+    配置一律来自运行时快照（`get_resolver().values()`）。导入命令有自己的文件
+    解析（`runtime_config_cli`），不复用这里。
+    """
     try:
         return env_path().read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
@@ -128,6 +150,7 @@ def read_lines() -> list[str]:
 
 
 def read_file_values() -> dict[str, str]:
+    """读 `.env` 的扁平键值。同样**仅供一次性迁移命令使用**。"""
     values: dict[str, str] = {}
     for line in read_lines():
         match = LINE_RE.match(line)
@@ -140,30 +163,37 @@ def read_file_values() -> dict[str, str]:
     return values
 
 
-def effective(key: str, file_values: dict[str, str] | None = None) -> tuple[str, str]:
-    """取生效值：进程环境变量 > `.env` > 空。"""
+def effective(key: str, values: Mapping[str, str]) -> tuple[str, str]:
+    """取生效值：进程环境变量 > 运行时快照 > 空。
+
+    `values` 是调用方显式给的快照（页面、运行时、写路径各传自己那一份）；
+    来源取值只有 `environment` / `database` / `default` —— `.env` 已不是运行时
+    配置的来源，旧 `env_file` / `none` 两个词随之取消。
+    """
     if key in os.environ:
         return os.environ[key], "environment"
-    values = read_file_values() if file_values is None else file_values
-    if key in values:
-        return values[key], "env_file"
-    return "", "none"
+    # 一次 `.get`：`in` + `[]` 之间若被并发删除就是 KeyError，而这是每次调用
+    # 都走的读路径；值都是字符串，`None` 只可能是「没有这个键」。
+    value = values.get(key)
+    if value is not None:
+        return value, "database"
+    return "", "default"
 
 
 def _env_keys() -> set[str]:
     return {key.upper() for key in os.environ if key.upper().startswith("LLM_")}
 
 
-def discover_provider_names(file_values: dict[str, str] | None = None) -> tuple[str, ...]:
+def discover_provider_names(values: Mapping[str, str]) -> tuple[str, ...]:
     """反推供应商名：凡是有 `LLM_*_BASE_URL` 的就认为存在。
 
-    必须同时看进程环境变量：容器部署常把 `LLM_<NAME>_*` 注入环境，只扫 `.env`
-    会让页面显示"还没有供应商"，而运行时其实是好的。
+    键集合 = 运行时快照的键 ∪ 进程环境变量里的 `LLM_*`。容器部署常把
+    `LLM_<NAME>_*` 注入环境，只看快照会让页面显示"还没有供应商"，而运行时
+    其实是好的。
 
     只有具名供应商（`LLM_<NAME>_BASE_URL`）会被发现；default 旧形状不再列出，
     历史配置由迁移命令处理。
     """
-    values = read_file_values() if file_values is None else file_values
     file_keys = {key.upper() for key in values}
     keys = file_keys | _env_keys()
 
@@ -239,10 +269,10 @@ class ProviderConfig:
     models_env: str
 
 
-def provider_config(name: str) -> ProviderConfig:
+def provider_config(name: str, values: Mapping[str, str]) -> ProviderConfig:
+    """某个供应商的生效配置（env > 快照 > 默认）。"""
     name = normalize_provider_name(name)
-    values = read_file_values()
-    url_key, key_key, models_key = provider_keys(name, values)
+    url_key, key_key, models_key = provider_keys(name)
     base_url, _ = effective(url_key, values)
     api_key, _ = effective(key_key, values)
     models, _ = effective(models_key, values)
@@ -260,9 +290,25 @@ def provider_config(name: str) -> ProviderConfig:
     )
 
 
-def credentials_of(name: str) -> tuple[str, str]:
+def provider_settings(name: str, values: Mapping[str, str]) -> LLMSettings:
+    """某个供应商的 `LLMSettings`（运行时与配置页共用同一次解析）。
+
+    延迟 import：`openai_compatible` 依赖本模块，模块级 import 会成环。
+    """
+    from infra.llm.providers.openai_compatible import LLMSettings
+
+    config = provider_config(name, values)
+    return LLMSettings(
+        base_url=config.base_url,
+        api_key=config.api_key,
+        timeout_sec=config.timeout_sec,
+        models=config.models,
+    )
+
+
+def credentials_of(name: str, values: Mapping[str, str]) -> tuple[str, str]:
     """服务端内部取明文 (base_url, api_key)；不进任何出参。"""
-    config = provider_config(name)
+    config = provider_config(name, values)
     return config.base_url, config.api_key
 
 
@@ -323,6 +369,7 @@ __all__ = [
     "LINE_RE",
     "MAX_CHAIN",
     "MAX_MODELS",
+    "MODEL_CHAIN_KEY",
     "normalize_model_chain",
     "encode_model_chain",
     "parse_model_chain",
@@ -339,6 +386,7 @@ __all__ = [
     "provider_config",
     "provider_keys",
     "provider_of",
+    "provider_settings",
     "read_file_values",
     "read_lines",
 ]

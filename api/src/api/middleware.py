@@ -20,7 +20,7 @@ from core.context import reset_request_context, set_request_id
 from core.exceptions import ErrorCode, RateLimited
 from core.logging import get_logger
 from core.net import client_ip
-from core.ratelimit import get_rate_limiter, retry_after_seconds
+from core.ratelimit import get_rate_limiter, resolve_budget, retry_after_seconds
 
 logger = get_logger("app.access")
 
@@ -145,8 +145,17 @@ class GlobalRateLimitMiddleware:
         # （认 `TRUSTED_PROXIES`、按 X-Forwarded-For 从右往左找第一个不可信
         # 段），限流键必须走它，不能在这里另写一份。
         subject = client_ip(Request(scope, receive))
+        # 额度走 `resolve_budget`：和路由级限流同一份口径，
+        # `RATE_LIMIT_SCALE` 与 `RATE_LIMIT_OVERRIDES` 对全局限流同样生效。
+        # 之前绕开了它 —— 于是 `RATE_LIMIT_SCALE=0`（「全关」）关不掉全局限流，
+        # `RATE_LIMIT_OVERRIDES` 也调不了它（`global` 还没登记成正式 scope）。
+        budget = resolve_budget("global", limit=self.limit, window=60.0)
+        if budget.disabled:
+            # `RATE_LIMIT_SCALE=0` 是「整体关闸」的唯一入口（见 core.ratelimit）
+            await self.app(scope, receive, send)
+            return
         decision = await get_rate_limiter().hit(
-            subject, scope="global", limit=self.limit, window=60.0
+            subject, scope="global", limit=budget.limit, window=budget.window
         )
         if decision.allowed:
             await self.app(scope, receive, send)
@@ -155,13 +164,30 @@ class GlobalRateLimitMiddleware:
         logger.warning(
             "全局限流命中：ip=%s path=%s used=%d/%d", subject, path, decision.used, decision.limit
         )
-        await _send_rate_limited(send, retry_after=retry_after_seconds(decision))
+        await _send_rate_limited(
+            send,
+            retry_after=retry_after_seconds(decision),
+            limit=decision.limit,
+        )
 
 
-async def _send_rate_limited(send: Send, *, retry_after: int) -> None:
-    """不经过 FastAPI 的异常处理器：中间件在路由之前，那时还没有路由上下文。"""
+async def _send_rate_limited(send: Send, *, retry_after: int, limit: int) -> None:
+    """不经过 FastAPI 的异常处理器：中间件在路由之前，那时还没有路由上下文。
+
+    **形状与路由级 429 完全一致**：`details.retryAfter` 是重试倒计时的唯一来源，
+    两条路都从封套里读。
+
+    早先这里额外发了一个 `Retry-After` **头**，而路由级那条明确「不设头」
+    （见 `api/deps.py`）—— 两处对「头算不算契约」的判断相反，调用方读哪边
+    取决于撞上哪条限流。现在统一：**封套是契约，头不留**。
+    """
     body = json.dumps(
-        {"code": int(ErrorCode.RATE_LIMITED), "message": RateLimited.message, "data": None},
+        {
+            "code": int(ErrorCode.RATE_LIMITED),
+            "message": f"操作过于频繁，请 {retry_after} 秒后再试",
+            "data": None,
+            "details": {"scope": "global", "limit": limit, "retryAfter": retry_after},
+        },
         ensure_ascii=False,
     ).encode()
     await send(
@@ -171,7 +197,6 @@ async def _send_rate_limited(send: Send, *, retry_after: int) -> None:
             "headers": [
                 (b"content-type", b"application/json; charset=utf-8"),
                 (b"content-length", str(len(body)).encode()),
-                (b"retry-after", str(retry_after).encode()),
             ],
         }
     )

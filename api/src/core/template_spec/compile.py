@@ -67,6 +67,8 @@ def compile_spec(
     text_ids: list[str] = []
     counter = 0
     text_counter = 0
+    # 参与编号的素材 id → 它第一次出现的槽位（用于「同一素材进两个槽位」的报错）
+    seen_assets: dict[str, str] = {}
 
     for slot in ordered:
         assets = _assets_of(slot, fills.get(slot.key))
@@ -102,6 +104,17 @@ def compile_spec(
                 raise BadRequest(
                     f"槽位「{_label(slot)}」要 {slot.type}，填进来的是 {asset.kind}"
                 )
+            if slot.ref_mode == "mixed" and asset.asset_id in seen_assets:
+                # 同一张素材进两个槽位 → 编号与参考列表对不上：
+                # 受理时去重成一条，提示词里的第二个编号却指向不存在的素材
+                # （`core/prompt_refs.py` 的 `translate_prompt_with` 抛
+                # 「提示词引用了不存在的 Mixed 素材」——而提示词里从来没有 Mixed 字样）。
+                #
+                # 在**编译期**说清是谁和谁重复，比在受理时抛一句天书有用得多。
+                raise BadRequest(
+                    f"同一个素材不能进两个槽位：{asset.asset_id} 同时出现在"
+                    f"「{seen_assets[asset.asset_id]}」和「{_label(slot)}」"
+                )
 
         if slot.ref_mode == "attachment":
             # 附加输入不占**视觉**编号：音频/文本塞进 Mixed 会让后面的图整体偏移。
@@ -125,6 +138,8 @@ def compile_spec(
         )
         counter += len(assets)
         tokens[slot.key] = assigned
+        for asset in assets:
+            seen_assets.setdefault(asset.asset_id, _label(slot))
         mixed_ids.extend(asset.asset_id for asset in assets)
 
     if counter > MAX_SLOT_REFS:

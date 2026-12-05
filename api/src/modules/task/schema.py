@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, field_validator
 
@@ -36,13 +36,47 @@ class TaskVariantOut(CamelModel):
     error_message: str | None = Field(default=None, description="失败原因，成功时为 null")
 
 
+class TaskCostOut(CamelModel):
+    """一次生成的花费。
+
+    `amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。
+    供应商明确上报 0 元时照抄 `settled + 0`，前端显示 `¥0.00`；无论免费供应商
+    还是付费供应商，0 元都只有这一种展示，不改写成 `free`。`free` 只留给
+    「免费队列且没有净额（无记录或金额为空）」：免费队列真留下 0 或正数净额时
+    同样照抄端口（0 元 / 异常扣费都要看得见）。付费队列扣过又全额退回时净额为 0，
+    但 `refundedFen` 保留退款记录，也不显示成免费。
+    """
+
+    amount_fen: int | None = Field(
+        default=None, description="净花费（整数分）；null = 未知，不是 0"
+    )
+    state: Literal["settled", "estimate", "unknown", "free"] = Field(
+        default="unknown",
+        description=(
+            "settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列（未花钱）"
+        ),
+    )
+    kind: Literal["money", "credits"] | None = Field(
+        default=None, description="计费单位：money 现金 / credits 积分；未知为 null"
+    )
+    converted: bool = Field(
+        default=False, description="金额是否由积分按比例换算得出（换算过就有误差）"
+    )
+    refunded_fen: int = Field(default=0, description="已退回的积分/金额（整数分），无退款为 0")
+    occurred_at: UtcDateTime | None = Field(
+        default=None, description="花费发生的时刻（UTC）；未知为 null"
+    )
+
+
 class TaskOut(CamelModel):
     """任务出参：字段名与前端 `VideoTask` 完全一致。"""
 
     id: str = Field(description="任务 ID")
     title: str = Field(description="标题")
     status: TaskStatus = Field(
-        description="状态：queued 排队 / running 生成中 / completed 完成 / failed 失败"
+        description=(
+            "状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 / cancelled 已取消"
+        )
     )
     model: str = Field(description="模型展示名，如 `Seedance 2.5`")
     # 目录 id：与 `GET /models` 的 `id` 可直接对齐（聚合、筛选、回到创建页都用它）
@@ -71,6 +105,13 @@ class TaskOut(CamelModel):
     author_id: str = Field(description="作者用户 ID")
     author_name: str = Field(default="", description="作者昵称快照（改名不回填历史）")
     favorited: bool = Field(default=False, description="当前账号是否已收藏")
+    can_cancel: bool = Field(
+        default=False,
+        description=(
+            "任务当前是否可取消（不含权限判断）：未提交的排队任务可直接取消；"
+            "已提交的只有供应商仍在排队且驱动声明支持取消时才为 true"
+        ),
+    )
     downloadable: bool = Field(default=False, description="是否允许下载：已成功且有产物")
     error_message: str | None = Field(default=None, description="失败原因，成功时为 null")
     created_at: UtcDateTime = Field(description="创建时间（UTC）")
@@ -88,6 +129,10 @@ class TaskOut(CamelModel):
             "`POST /model-driver/libtv/progress`，不必由后端再存一份排队快照"
         ),
     )
+    cost: TaskCostOut = Field(
+        default_factory=TaskCostOut,
+        description="本次生成的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示",
+    )
 
 
 class TaskStats(CamelModel):
@@ -98,6 +143,7 @@ class TaskStats(CamelModel):
     running: int = Field(default=0, description="生成中")
     completed: int = Field(default=0, description="已完成")
     failed: int = Field(default=0, description="失败")
+    cancelled: int = Field(default=0, description="已取消")
 
 
 class TaskListOut(Page[TaskOut]):

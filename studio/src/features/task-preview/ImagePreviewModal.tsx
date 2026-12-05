@@ -11,6 +11,8 @@ import { imageApi } from '@/entities/image/api/image.api';
 import { useSessionStore } from '@/shared/access/session';
 import { PromptField } from './PromptField';
 import { taskKeys } from '@/entities/task/api/task.queries';
+import { ownerLabel } from '@/entities/task/model/owner';
+import { detailCostLabel } from '@/entities/task/model/cost';
 import { CACHE_PREFIX } from '@/shared/api/query-keys';
 import type { TaskFeedItem } from '@/entities/task/model/feed.types';
 
@@ -38,6 +40,7 @@ export function ImagePreviewModal({ item, onClose }: ImagePreviewModalProps) {
   const [needConfirm, setNeedConfirm] = useState(false);
   const image = item?.image;
   const me = useSessionStore(state => state.subject.name);
+  const currentUserId = useSessionStore(state => state.subject.id);
 
   useEffect(() => setNeedConfirm(false), [item?.id]);
 
@@ -61,6 +64,7 @@ export function ImagePreviewModal({ item, onClose }: ImagePreviewModalProps) {
 
   const outputUrl = image?.outputUrl ?? null;
   const inAttention = image?.group === 'attention';
+  const owner = ownerLabel(image?.ownerId, image?.ownerName, currentUserId);
 
   return (
     <Modal open={Boolean(item)} onClose={onClose} title={image?.title ?? '生图详情'} width={780}>
@@ -78,6 +82,13 @@ export function ImagePreviewModal({ item, onClose }: ImagePreviewModalProps) {
               <dt className="text-ink-mute">任务 ID</dt>
               <dd className="break-all text-ink">{image.id}</dd>
 
+              {owner ? (
+                <>
+                  <dt className="text-ink-mute">归属用户</dt>
+                  <dd className="break-all text-ink">{owner}</dd>
+                </>
+              ) : null}
+
               <dt className="text-ink-mute">状态</dt>
               <dd>
                 <Chip tone={image.status === 'failed' ? 'danger' : image.status === 'succeeded' ? 'ok' : 'primary'}>
@@ -94,6 +105,10 @@ export function ImagePreviewModal({ item, onClose }: ImagePreviewModalProps) {
 
               <dt className="text-ink-mute">创建时间</dt>
               <dd className="text-ink">{formatDateTime(image.createdAt)}</dd>
+
+              {/* 生图的花费在 feed 条目上（`ImageFeedItem` 不带计费信息） */}
+              <dt className="text-ink-mute">花费</dt>
+              <dd className="min-w-0 text-ink">{detailCostLabel(item.cost)}</dd>
 
               <dt className="text-ink-mute">画面描述</dt>
               <dd className="min-w-0 text-ink">

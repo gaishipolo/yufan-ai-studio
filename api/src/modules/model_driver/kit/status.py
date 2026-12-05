@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from core.ports.billing import BillingSample
 from infra.ai.base import GenerationProgress, GenerationState
 
 __all__ = ["progress_from_status", "resolve_state"]
@@ -69,6 +70,7 @@ def progress_from_status(
     unknown_state: GenerationState = GenerationState.FAILED,
     unknown_error: str | None = None,
     failed_progress: int | None = None,
+    billing: BillingSample | None = None,
 ) -> GenerationProgress:
     """上游状态 → 平台进度（异步驱动 poll 的统一骨架）。
 
@@ -80,6 +82,9 @@ def progress_from_status(
       （与「命中了一个失败状态」是两条路，进度口径也不同）。
     - `failed_progress`：命中失败状态时显示的进度；`None` = 用上游给的进度
       （agnes 跟着上游，grsai 记 100）。
+    - `billing`：**只在成功分支**挂上。失败响应里即便带了 usage 也不落账：
+      供应商失败是否计费没有统一口径，按「没花钱」处理会把异常扣费藏起来，
+      而按「已花钱」又可能凭空造账；这类金额留给对账任务去核。
 
     成功/失败的判定顺序固定：**先看状态，再看产物**。上游说完成了却没给地址，
     判失败而不是「成功但地址为空」——后者会让下游以为有产物可取。
@@ -119,6 +124,7 @@ def progress_from_status(
             progress=100,
             output_url=output_url,
             cover_url=cover_url,
+            billing=billing,
         )
 
     if state is GenerationState.FAILED:

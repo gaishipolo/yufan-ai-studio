@@ -24,6 +24,7 @@ vi.mock('@/entities/task/api/task.queries', () => ({
   useToggleFavorite: () => ({mutateAsync: vi.fn(), isPending: false}),
   // 任务卡与弹窗都会用到；返回同形状的空 mutation，避免「mock 缺导出」整页崩
   useDesubtitle: () => ({mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false}),
+  useCancelTask: () => ({mutate: vi.fn(), isPending: false}),
   useDeleteTasks: () => ({
     mutateAsync: vi.fn(async (ids: string[]) => { mock.deleteCalls.push(ids); return mock.deleted; }),
     isPending: false,
@@ -50,7 +51,7 @@ const task: VideoTask = {
 function listResult(overrides: Partial<TaskFeedResult> = {}): TaskFeedResult {
   return {
     items: [{key: 'video:task1', id: task.id, title: task.title, status: task.status, group: 'completed', source: 'video', createdAt: task.createdAt, progress: 100, sourceName: '', video: task}], total: 1, page: 1, pageSize: 48,
-    stats: {all: 1, running: 0, completed: 1, failed: 0, attention: 0},
+    stats: {all: 1, running: 0, completed: 1, failed: 0, attention: 0, cancelled: 0},
     canReadAll: false, warnings: [],
     ...overrides,
   };
@@ -108,6 +109,7 @@ describe('任务中心页面', () => {
     outputUrl: '/static/cat.png',
     image: {
       id: 'img1', title: '一只猫', status: 'succeeded', group: 'completed',
+      ownerId: 'u_002', ownerName: '林设计',
       createdAt: task.createdAt, progress: 100, model: '生图模型', size: '1024x1024',
       count: 1, prompt: '一只猫', coverUrl: '/static/cat.png', outputUrl: '/static/cat.png',
       detailUrl: '/image?job=img1',
@@ -187,5 +189,10 @@ describe('写操作按权限渲染', () => {
 
     expect(screen.queryByRole('button', {name: '创建任务'})).not.toBeInTheDocument();
     expect(screen.queryByText('创建视频任务')).not.toBeInTheDocument();
+  });
+
+  it('已取消页签在筛选条里可见', () => {
+    render(<App />);
+    expect(screen.getByRole('button', { name: /已取消/ })).toBeInTheDocument();
   });
 });

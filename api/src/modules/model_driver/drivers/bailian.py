@@ -66,13 +66,15 @@ import re
 import time
 import uuid
 from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
-from core.exceptions import BadRequest, NotImplementedFeature, UpstreamError
+from core.exceptions import BadRequest, Conflict, UpstreamError
+from core.ports.billing import BillingSample
 from core.prompt_refs import (
     REFERENCE_LABELS,
     REFERENCE_TYPES,
@@ -120,7 +122,7 @@ META = DriverMeta(
 _STATUS_MAP: Mapping[str, GenerationState] = {
     "succeeded": GenerationState.SUCCEEDED,
     "failed": GenerationState.FAILED,
-    "canceled": GenerationState.FAILED,
+    "canceled": GenerationState.CANCELLED,
     "unknown": GenerationState.FAILED,
     "pending": GenerationState.QUEUED,
     "running": GenerationState.RUNNING,
@@ -129,6 +131,21 @@ _STATUS_MAP: Mapping[str, GenerationState] = {
 MODEL_ID = "bailian-wan3-replacement"
 PRIME_MODEL_ID = "bailian-wan3-prime-replacement"
 _MODELS = {MODEL_ID: "wan3.0-video", PRIME_MODEL_ID: "wan3.0-video-prime"}
+
+#: 上游返回 `usage` 里的消耗明细，金额要按「成片秒数 × 分辨率单价」自己算。
+#: 单价表来自模型定价页（2026-12-04 核对）：元 / 秒，按**输出**分辨率档位。
+_VIDEO_RATES: dict[str, dict[str, Decimal]] = {
+    "wan3.0-video-prime": {
+        "480": Decimal("0.45"),
+        "720": Decimal("0.90"),
+        "1080": Decimal("1.80"),
+    },
+    "wan3.0-video": {
+        "480": Decimal("0.30"),
+        "720": Decimal("0.60"),
+        "1080": Decimal("1.20"),
+    },
+}
 
 _PARAM_SCHEMA = {
     # 键名与 `modules/task/params.py` 对齐：前端按 paramSchema 渲染，不加代码。
@@ -184,8 +201,10 @@ class BailianSettings(DriverSettings):
     download_timeout_sec: float = 45
 
 
-# 配置热生效（D3）：mtime 指纹缓存 —— 改 `.env` 下次请求即生效，
-# 且不再每次请求都整读一遍 `.env`（原实现靠 `lru_cache`，改配置要重启进程）。
+# 配置热生效（D3）：缓存键是「运行时配置 revision + 环境变量快照」——经配置
+# 写入接口改的值下一次请求即生效，容器注入的环境变量变了同样立刻重建，也不再每次
+# 请求都整读一遍 `.env`（原实现靠 `lru_cache`，改配置要重启进程）。
+# **手改 `.env` 不再热生效**：没有写入端推进 revision，快照不会变，要重启。
 get_bailian_settings = vendor_settings(BailianSettings, env_prefix="BAILIAN")
 
 
@@ -214,6 +233,90 @@ def _real_model(model: str) -> str:
     if model not in _MODELS:
         raise BadRequest("不支持的百炼模型")
     return _MODELS[model]
+
+
+def _billing_from_usage(
+    result: Mapping[str, Any], output: Mapping[str, Any], *, model: str, task_id: str
+) -> BillingSample | None:
+    """按 `usage` 自算本次花费（供应商不直接返回金额）。
+
+    计费 = 输出成片秒数 × 单价；`video_count` 是一次生成几条成片，成片是一起
+    计费的。参考视频（`input_video_duration`）只作为输入素材，不按秒计价 ——
+    定价页的「元/秒」说的是**输出**时长。
+
+    任何一项解析不出来（缺 SR、缺时长、型号不在价目表）都返回 `None`（未知），
+    不猜：百炼一次生成动辄几块到几十块，猜错比显示「未知」更难发现。
+    """
+    usage = _bailian_usage(result, output)
+    if usage is None:
+        return None
+    served = str(usage.get("served_model") or "").strip()
+    # 上游报的型号优先；报了但不认识就不要退回请求型号 —— 那会拿另一档价目
+    # 给未知型号定价。只有**没报**时才按请求的目录 id 还原。
+    rates = _VIDEO_RATES.get(served) if served else _VIDEO_RATES.get(
+        _catalog_real_model(model) or ""
+    )
+    if rates is None:
+        return None
+    rate = rates.get(_resolution_key(usage.get("SR") or usage.get("sr")))
+    if rate is None:
+        return None
+    seconds = _positive_decimal(usage.get("output_video_duration"))
+    if seconds is None:
+        seconds = _positive_decimal(usage.get("duration"))
+    if seconds is None:
+        return None
+    count = _positive_int(usage.get("video_count")) or 1
+    return BillingSample(
+        kind="money",
+        value=seconds * count * rate,
+        unit="cny_yuan",
+        stage="settled",
+        external_ref=task_id,
+    )
+
+
+def _bailian_usage(
+    result: Mapping[str, Any], output: Mapping[str, Any]
+) -> Mapping[str, Any] | None:
+    """`usage` 在顶层或 `output` 内都认（上游两种形态都出现过）。"""
+    for candidate in (result.get("usage"), output.get("usage")):
+        if isinstance(candidate, Mapping):
+            return candidate
+    return None
+
+
+def _catalog_real_model(model: str) -> str | None:
+    """历史记录里的 `model` 可能是目录 id，也可能已经是上游名。"""
+    if model in _MODELS:
+        return _MODELS[model]
+    return model if model in _VIDEO_RATES else None
+
+
+def _resolution_key(value: Any) -> str:
+    """`SR` 的 `"720P"` / `"720p"` / `720` 都归一到价目表的档位键。"""
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    return digits if digits in {"480", "720", "1080"} else ""
+
+
+def _positive_decimal(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return number if number.is_finite() and number > 0 else None
+
+
+def _positive_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = int(str(value))
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
 
 
 def _local_file(folder: Path, relative: str) -> Path:
@@ -383,6 +486,7 @@ class BailianProvider:
     capabilities = frozenset({Capability.VIDEO})
     models = MODELS
     supports_poll = True
+    supports_cancel = True
     # 不声明 `preferred_for`：替换渠道的模型不该抢通用生成页的默认视频模型，
     # 默认值仍由 echo/libtv 那侧的决定。这里只是「可被显式选中」。
     submit_timeout_sec = _SUBMIT_BUDGET_SEC
@@ -407,8 +511,14 @@ class BailianProvider:
         settings: BailianSettings | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self.settings = settings or get_bailian_settings()
+        # 显式传入的 settings 只给测试用；生产路径每次读 getter，见下面的 property。
+        self._settings = settings
         self.transport = transport
+
+    @property
+    def settings(self) -> BailianSettings:
+        """每次取最新配置，不在实例上缓存（驱动先于运行时配置加载被实例化）。"""
+        return self._settings or get_bailian_settings()
 
     # ------------------------------------------------------ 可选协议：素材准备
     def unavailable_reason(self) -> str:
@@ -689,12 +799,21 @@ class BailianProvider:
                 GenerationState.SUCCEEDED,
                 100,
                 output_url=executor_output_url(run_id),
+                billing=_billing_from_usage(
+                    result, output, model=model, task_id=task_id
+                ),
             )
         if state is GenerationState.FAILED:
             return GenerationProgress(
                 external_id,
                 GenerationState.FAILED,
                 error="百炼任务失败或已失效，请核对上游任务档案",
+            )
+        if state is GenerationState.CANCELLED:
+            return GenerationProgress(
+                external_id,
+                GenerationState.CANCELLED,
+                error="百炼任务已取消",
             )
         if state is None:
             # 认不出来的状态**抛错**，不是当成「还在跑」：百炼的状态词是枚举，
@@ -733,7 +852,34 @@ class BailianProvider:
             await asyncio.to_thread(temporary.unlink, missing_ok=True)
 
     async def cancel(self, external_id: str) -> None:
-        raise NotImplementedFeature("百炼任务请到官方控制台核对和取消")
+        """取消上游任务。百炼只允许取消 PENDING（尚未开始）的任务。"""
+        run_id, _, task_id = external_id.partition(":")
+        if not run_id or not re.fullmatch(r"[a-zA-Z0-9_-]+", task_id):
+            raise BadRequest("百炼上游任务标识无效")
+        async with self._client() as client:
+            try:
+                response = await client.post(
+                    self._url(f"/tasks/{task_id}/cancel"),
+                    headers=self._headers(),
+                )
+            except httpx.HTTPError as exc:
+                raise UpstreamError("百炼取消结果未知，请稍后再试") from exc
+        if response.status_code == 429:
+            raise BadRequest("百炼请求过于频繁，请稍后重试")
+        if response.status_code in (400, 404, 409):
+            raise Conflict("百炼任务已开始生成或已结束，无法取消")
+        if response.status_code >= 500:
+            raise UpstreamError("百炼取消结果未知，请稍后再试")
+        if response.status_code >= 400:
+            raise BadRequest(f"百炼拒绝取消（HTTP {response.status_code}）")
+        if not response.content:
+            return
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise UpstreamError("百炼取消响应无法解析，结果未知，请稍后再试") from exc
+        if isinstance(body, dict) and body.get("code"):
+            raise Conflict(f"百炼未取消：{body.get('message') or body.get('code')}")
 
 
 Driver = BailianProvider

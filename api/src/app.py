@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from api.discovery import active_modules
-from api.errors import register_exception_handlers
+from api.errors import UnhandledErrorMiddleware, register_exception_handlers
 from api.middleware import (
     DEFAULT_RATE_LIMIT_EXCLUDE,
     GlobalRateLimitMiddleware,
@@ -36,7 +36,7 @@ from core.logging import get_logger, setup_logging
 from core.permissions import catalog
 from core.scheduler import Scheduler, periodic_jobs
 from core.security import shutdown_hash_pool
-from db.session import dispose_engine, init_db
+from db.session import dispose_engine
 from infra import get_queue
 from workers import Worker, handler_names
 
@@ -53,6 +53,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 if TYPE_CHECKING:
     from api.module import ModuleSpec
+    from infra.runtime_settings.resolve import RuntimeSettingsResolver
 
 DESCRIPTION = """
 雨范 AI 短视频工作台后端。
@@ -96,6 +97,16 @@ def load_extension_points() -> None:
     from db import outbox as _outbox  # noqa: F401
     from generation import worker as _generation_worker  # noqa: F401
 
+    # 计费端口实现：import 即注册（未注册时各读接口返回中性值）。
+    from infra import billing as _billing  # noqa: F401
+
+    # 选主租约存储：core 只声明窄协议（不反向 import infra），实现在这里接线。
+    # `LEADER_ELECTOR=backend` 时 core 直接用这份实现；没接线就响亮失败，
+    # 绝不静默退回 local 选主（多实例各跑一份不可逆删除）。
+    from infra.archive import bind_core_lease_store
+
+    bind_core_lease_store()
+
 
 async def _bootstrap_dev_schema() -> None:
     """开发/测试环境的建表：按判据分流，只有一条建表路径。
@@ -115,30 +126,46 @@ async def _bootstrap_dev_schema() -> None:
     **迁移失败不阻断启动**：开发环境里迁移写错了还要改代码继续调，
     起不来的话连改都改不了。失败会记 error 日志，`app doctor` 也会报出来。
     """
-    from db.migrations import SchemaAction, plan_schema_bootstrap, upgrade_to_head
-    from db.session import get_engine
+    from db.migrations import apply_schema_bootstrap
 
-    engine = get_engine()
-    plan = await plan_schema_bootstrap(engine)
-    if plan.action == SchemaAction.CREATE_ALL:
-        logger.info("按 ORM 元数据建表：%s", plan.reason)
-        await init_db()
-        return
-    if plan.action == SchemaAction.NONE:
-        logger.info("schema 维持现状：%s", plan.reason)
-        return
+    # 判据与实现在 `db/migrations.py`：`app init-db` 与 `app seed` 走同一份。
+    await apply_schema_bootstrap(allow_migration_failure=True)
 
-    logger.info("升级数据库：%s", plan.reason)
+
+async def _load_runtime_config(resolver: RuntimeSettingsResolver) -> None:
+    """启动期加载配置快照，失败时把原因翻译成「该跑哪条命令」。
+
+    滚动上线时这两类失败几乎必然出现一次：新镜像先起、主密钥还没注入，或者
+    迁移还没跑。原来这里只说「运行时配置加载失败：「运行时配置暂不可用」」——
+    `ConfigUnavailable` 把真实原因藏进了 `__cause__`，现场只能去翻数据库连接，
+    而真正要做的事是 `app config gen-key` / `alembic upgrade head`。
+
+    仍是 `raise ... from exc`：链路上保留原始异常，日志里能看到完整 traceback。
+    """
+    from sqlalchemy.exc import OperationalError, ProgrammingError
+
+    from infra.runtime_settings.crypto import SecretKeyMissing
+
     try:
-        await asyncio.to_thread(upgrade_to_head)
-    except Exception as exc:  # noqa: BLE001 - 迁移失败不该让开发环境起不来
-        logger.error(
-            "自动迁移失败：%s: %s。请手工执行 `alembic upgrade head` 看清原因。",
-            type(exc).__name__,
-            exc,
-        )
-        return
-    logger.info("数据库已升到 head（%s）", plan.head)
+        await resolver.refresh(force=True)
+    except Exception as exc:  # noqa: BLE001
+        cause = exc.__cause__ or exc
+        if isinstance(cause, SecretKeyMissing):
+            raise RuntimeError(
+                "运行时配置加载失败：未配置 CONFIG_SECRET_KEY，密钥类配置无法解密。"
+                "先用 `app config gen-key` 生成主密钥并注入所有副本，再启动"
+            ) from exc
+        if isinstance(cause, (OperationalError, ProgrammingError)):
+            # 表不存在（sqlite 抛 OperationalError，PG 是 UndefinedTable/ProgrammingError）。
+            # 开发环境本来会自动建表，走到这里的多是生产或「库里还是旧 schema」。
+            raise RuntimeError(
+                "运行时配置加载失败：runtime_settings 表读不出来"
+                f"（{type(cause).__name__}: {cause}）。"
+                "先跑 `alembic upgrade head` 建表 / 补迁移，再启动"
+            ) from exc
+        raise RuntimeError(
+            f"运行时配置加载失败：{type(cause).__name__}: {cause}"
+        ) from exc
 
 
 @asynccontextmanager
@@ -149,11 +176,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     load_extension_points()
 
-    # ---- 配置自检：必须在任何副作用之前（R13-03）----
-    # 以前这两道断言在 lifespan 末尾：启动失败前已经跑完全部恢复（可能判死几条
-    # 记录、发几条失败通知）、起完后 worker，而 `try: yield` 在那之后，
-    # `finally` 根本进不去——worker 后台任务与 engine 都不会被回收。
-    # 运维补上配置重启后，上一轮「失败的启动」留下的状态改写不会回滚。
+    # ---- 顺序：建表 → 加载配置快照 → 配置断言 ----
+    # 1. 建表 / 迁移（仅非生产）：resolver 要读 `runtime_settings` 表，第一次启动
+    #    时那张表还不存在。
+    # 2. resolver 加载快照：之后所有读配置的动作（守卫、启动恢复、驱动 getter）
+    #    看的都必须是这一版。
+    # 3. 配置断言：判据是**生效值**（env > DB > 默认），不是一份只看 .env 的
+    #    `cls()`。配置的唯一读写口已经换成配置库，发布收尾会清掉 `.env` 里那些
+    #    键 —— 断言排在加载之前的话，库里配好的必填项会被判成缺失，生产起不来。
+    #
+    # 断言仍然排在**任何业务副作用之前**（R13-03）：启动恢复、worker、调度器都在
+    # 后面。以前它们在 lifespan 末尾，启动失败前已经跑完全部恢复（可能判死几条
+    # 记录、发几条失败通知）、起完后 worker，而 `try: yield` 在那之后，`finally`
+    # 根本进不去——worker 后台任务与 engine 都不会被回收。
+    if settings.app_env != "prod":
+        await _bootstrap_dev_schema()
+
+    from infra.runtime_settings.resolve import get_resolver
+
+    resolver = get_resolver()
+    # 失败原因要说清楚（缺主密钥 / 表没建 / 解不开某一行），见 `_load_runtime_config`。
+    await _load_runtime_config(resolver)
+
     from core.audit import ensure_audit_sink
     from infra.driver_config import (
         ensure_prod_driver_settings,
@@ -164,7 +208,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # 审计写入端是唯一「没接上会静默丢数据」的注入口：record() 按设计吞掉一切，
     # 不抛异常也不打日志。生产环境必须在启动期炸掉，不能等到对账时才发现全是空的。
     ensure_audit_sink(settings.app_env)
-    # 成图下载校验没配白名单时会静默回落到黑名单兜底（挡不住 DNS 解析到内网）
+    # 成图下载校验没配白名单时会静默回落到黑名单兜底（挡不住 DNS 解析到内网）。
+    # 这里读的是「生效值」（env > DB），必须在 `resolver.refresh()` 之后。
     ensure_prod_driver_settings(settings.app_env)
     # 进程内队列在生产里等于「重启丢任务 + 多实例各跑各的」，且与共享库/盘冲突
     ensure_prod_queue_driver(settings.app_env, settings.queue_driver)
@@ -189,9 +234,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     elector = get_leader_elector()
     logger.info("周期任务选主策略：%s", elector.name)
-
-    if settings.app_env != "prod":
-        await _bootstrap_dev_schema()
 
     # 启动恢复的唯一入口：模块自带的 startup 与框架恢复都在里面执行。
     # `worker_enabled` 是动作级约束（本实例不消费队列 → 不做恢复），
@@ -258,7 +300,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "METRICS_ENABLED 已开但未设置 METRICS_TOKEN：/metrics 将返回 403，抓不到任何指标"
         )
 
+    config_stop = asyncio.Event()
+    config_task: asyncio.Task[None] | None = None
     try:
+        # 轮询任务**在 try 之内**创建，且与 `yield` 之间不再夹任何启动动作：
+        # 之前它建在 `try` 前面，中间任何一步失败都会带着一个没人取消的后台任务
+        # 退出启动流程（每 TTL 一次打库，`finally` 又进不去）。
+        if settings.app_env != "test":
+            # 测试不启轮询：用例用显式 `await resolver.refresh(...)` 控制快照，
+            # 后台任务会和断言抢「这一版配置」的时序。
+            config_task = asyncio.create_task(resolver.run_forever(config_stop))
         yield
     finally:
         # 停机必须**按顺序全部走完**：调度器 → 队列 worker → 出站连接 → 数据库
@@ -270,6 +321,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # （比如任务内部抛了 RuntimeError）时，`finally` 直接中断，
         # 后面四个收尾动作**一个都不会执行**。现在每一段各自兜住并记账，
         # 收尾动作一个都不少。
+        # 轮询任务每 TTL 一次打库：只读、无副作用，先停它再走后面的收尾，
+        # 免得收尾期间它又建一个会话。
+        config_stop.set()
+        if config_task is not None:
+            config_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await config_task
+
         stop_scheduler.set()
         if scheduler_task is not None:
             # **先给宽限期，再强杀。** `serve()` 只在两轮之间检查 stop，
@@ -413,6 +472,11 @@ def create_app() -> FastAPI:
     # 否则「谁被限了」只能靠猜。默认关闭（额度 0 时整层透传，零开销）。
     # `/assets` 是前端打包出来的静态文件，一个人打开一个页面就是十几个请求：
     # 把它们算进按 IP 的限流桶，等于「页面越复杂越容易 429」，所以一并排除。
+    # **兜底 500 必须落在最内层**：它接住的异常不再往外传，而它生成的 500 响应
+    # 会向外流经 RequestContext（补 X-Request-Id）与 CORS（补跨域头）。
+    # Starlette 的 add_middleware 把新项插到列表最前（= 最外层），所以**最先
+    # 加的反而最内层** —— 这里必须放在其它中间件之前。
+    app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(
         GlobalRateLimitMiddleware,
         limit_per_min=settings.rate_limit_global_per_min,

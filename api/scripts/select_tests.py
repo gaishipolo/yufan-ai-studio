@@ -58,6 +58,7 @@ import ast
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 API_ROOT = Path(__file__).resolve().parent.parent
@@ -470,6 +471,15 @@ def _select_tests(
     return selected | set(Path(p).name for p in ALWAYS_RUN)
 
 
+def _existing_tests(names: Iterable[str]) -> set[str]:
+    """只留下**磁盘上还在**的测试文件。
+
+    清理类改动会删测试文件（连同它测的东西一起删）。命令里留着它，pytest 会
+    因为「文件不存在」直接报错 —— 整条门禁命令都跑不起来。
+    """
+    return {name for name in names if (TESTS / name).exists()}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="按改动范围算该跑哪些测试")
     parser.add_argument("--diff", help="git diff 范围，默认工作区相对 HEAD")
@@ -484,7 +494,7 @@ def main(argv: list[str] | None = None) -> int:
 
     level = "full" if args.full else _classify(changed, affected, graph, hunks)
 
-    selected = _select_tests(changed, affected, graph, level)
+    selected = _existing_tests(_select_tests(changed, affected, graph, level))
 
     # 契约层：生成物比对必须单独跑
     commands: list[str] = []

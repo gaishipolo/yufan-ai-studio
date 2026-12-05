@@ -19,11 +19,25 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
-from infra.archive import ArchiveStorage
+
+@runtime_checkable
+class ArchiveReader(Protocol):
+    """core 需要的**只读**归档能力（窄协议）。
+
+    core 是最底层，不能反向 import `infra` —— 以前这里 import 了
+    `infra.archive.ArchiveStorage`（只为类型标注）：方向倒置，且一旦 infra
+    引入 core 就成环。现在 core 只声明「要用哪两个方法」，实现留在 infra。
+    """
+
+    def list_keys(self, prefix: str, *, suffix: str = "") -> list[str]: ...
+
+    def read(self, location: Any) -> Any: ...
+
 
 __all__ = [
+    "ArchiveReader",
     "as_datetime",
     "dict_or_none",
     "load_json",
@@ -56,7 +70,7 @@ def dict_or_none(value: Any) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def load_json(storage: ArchiveStorage, prefix: str, notes: list[str]) -> list[dict]:
+def load_json(storage: ArchiveReader, prefix: str, notes: list[str]) -> list[dict]:
     """枚举前缀下所有 JSON。单个文件坏掉只跳过它，不中断整次导入。"""
     rows: list[dict] = []
     for key in storage.list_keys(prefix, suffix=".json"):

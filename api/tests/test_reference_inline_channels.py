@@ -61,6 +61,20 @@ async def test_base64_only_inlines_and_reads_bytes_once(storage: _FakeStorage) -
     assert not plans["refs/small.png"].fell_back
 
 
+async def test_base64_only_rejects_what_does_not_fit(storage: _FakeStorage) -> None:
+    """只声明 Base64 时，装不下也要按同一口径 400 —— 不能绕过通道上限。
+
+    早先的单通道分支直接构造 ChannelPlan，绕过了大小上限：13MB 的素材被内联成
+    ~17MB 的 data URI，而同样输入走多通道路径会明确 400「超出所有可用通道的上限」。
+    """
+    with pytest.raises(BadRequest, match="超出所有可用通道的上限"):
+        await _prepare(
+            ["refs/big.png"],
+            accepted={"image": frozenset({MediaChannel.BASE64})},
+            base64_max_bytes=10,
+        )
+
+
 async def test_oss_only_never_reads_bytes(storage: _FakeStorage) -> None:
     """走 OSS / 工作区的素材：框架一个字节都不碰（物化器自己去取）。"""
     uris, plans = await _prepare(

@@ -174,12 +174,14 @@ export function useDeleteAsset() {
     mutationFn: ({
       id,
       revokeOwnGroupShare,
+      revokeShared,
       reason,
     }: {
       id: string;
       revokeOwnGroupShare?: boolean;
+      revokeShared?: boolean;
       reason?: string;
-    }) => libraryApi.remove(id, { revokeOwnGroupShare, reason }),
+    }) => libraryApi.remove(id, { revokeOwnGroupShare, revokeShared, reason }),
     onSuccess: invalidate,
   });
 }

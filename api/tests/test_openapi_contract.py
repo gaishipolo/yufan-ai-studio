@@ -264,3 +264,74 @@ def test_malformed_authorization_does_not_500(client: TestClient, api: str, head
     headers = {"Authorization": header} if header else {}
     resp = client.get(f"{api}/tasks", headers=headers)
     assert resp.status_code in (200, 401), resp.text
+
+
+def test_export_leaves_no_mixed_state_when_a_write_fails(tmp_path, monkeypatch) -> None:
+    """四份生成物要么全新、要么全旧 —— 不能停在混合状态。
+
+    逐个 `write_text` 的风险是第 3 份写失败：前两份已新、后两份仍旧，
+    前端照旧类型写，仓库停在要人工重跑的状态。
+    """
+    from pathlib import Path
+
+    from openapi_export import export
+
+    targets = {
+        "json_path": tmp_path / "openapi.json",
+        "md_path": tmp_path / "API.md",
+        "ts_path": tmp_path / "schema.ts",
+        "perms_path": tmp_path / "permissions.ts",
+    }
+    for path in targets.values():
+        path.write_text("旧内容", encoding="utf-8")
+
+    real_write_text = Path.write_text
+
+    def _boom(self: Path, *args: object, **kwargs: object) -> int:
+        if self.name.startswith("schema.ts"):
+            raise OSError("磁盘满了")
+        return real_write_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", _boom)
+
+    with pytest.raises(OSError):
+        export(**targets)
+
+    # 写阶段失败 → 一份都没替换
+    assert targets["json_path"].read_text(encoding="utf-8") == "旧内容"
+    assert targets["md_path"].read_text(encoding="utf-8") == "旧内容"
+    # 也没留下临时文件
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+# --------------------------------------------------------------------------- #
+# 7. 异步接口的 data 类型 + 写盘不能停在混合状态
+# --------------------------------------------------------------------------- #
+def test_async_endpoints_keep_their_data_type() -> None:
+    """202 接口的 data 类型不能退化成 `unknown`。
+
+    写死 200/201 的后果：结构在 openapi.json 里明明有，前端却拿不到类型
+    （创建导出、发起批量打包这两个异步接口）。
+    """
+    types = render_typescript(build_spec())
+    assert '"POST /api/v1/exports": unknown;' not in types
+    assert '"POST /api/v1/library/downloads": unknown;' not in types
+    assert '"POST /api/v1/exports": ExportOut;' in types
+    assert '"POST /api/v1/library/downloads": DownloadJobOut;' in types
+
+
+def test_error_responses_are_not_used_as_the_data_type() -> None:
+    """只有 2xx 才是「这个接口成功时返回的 data」。
+
+    422 的校验错误结构（HTTPValidationError）不是成功响应 ——
+    把它当 data 类型，前端就会以为删除接口会返回一份错误对象。
+    """
+    spec = build_spec()
+    offenders: list[str] = []
+    for path, operations in spec["paths"].items():
+        for method, operation in operations.items():
+            if method not in ("get", "post", "put", "patch", "delete"):
+                continue
+            if "HTTPValidationError" in _response_data_type(operation, spec):
+                offenders.append(f"{method.upper()} {path}")
+    assert not offenders, f"这些接口的 data 类型用了错误响应的结构：{offenders}"

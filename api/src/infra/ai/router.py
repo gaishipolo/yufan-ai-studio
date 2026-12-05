@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import TypedDict
 
 from core.exceptions import BadRequest
@@ -156,7 +157,10 @@ class ModelRouter:
         两个供应商都叫「Seedance 2.5」时，先注册的会永远赢，后一个模型
         在日志里没有任何痕迹——排查「为什么请求打到了另一家」会非常痛苦。
         """
-        for alias in (spec.label, *(getattr(spec, "aliases", ()) or ())):
+        # `aliases` 是 `ModelSpec` 的**已声明字段**（默认空元组）→ 直接读。
+        # 用 `getattr` 探测等于把「字段改名/漏声明」藏起来：拼错的名字会安静地
+        # 变成「没有别名」，别名表里少一条却没人知道（口径见 `infra/ai/base.py`）。
+        for alias in (spec.label, *spec.aliases):
             if not alias or alias == spec.id:
                 continue
             existing = self._alias.get(alias)
@@ -250,6 +254,35 @@ class ModelRouter:
             if not spec.internal and not spec.placeholder
         )
 
+    def replace_specs(self, provider_name: str, specs: tuple[ModelSpec, ...]) -> None:
+        """替换某供应商的模型定义；**id 集合必须不变**。
+
+        用于「模型 id 不变、参数 schema 随运行时配置变化」的场景（LibTV
+        免费队列开关）。id 集合变化涉及别名与默认模型重算，走注册/摘除，
+        不在这里悄悄改。
+        """
+        old_ids = {
+            spec.id for spec in self._models.values() if spec.provider == provider_name
+        }
+        new_ids = {spec.id for spec in specs}
+        if not old_ids:
+            raise RegistryError(f"供应商 {provider_name!r} 尚未注册")
+        if old_ids != new_ids:
+            raise RegistryError(
+                f"供应商 {provider_name!r} 的模型 id 集合变化（{sorted(old_ids)} → "
+                f"{sorted(new_ids)}）：请重新注册，不要原地替换"
+            )
+        for spec in specs:
+            if spec.provider != provider_name:
+                raise RegistryError(
+                    f"模型 {spec.id} 声明归属 {spec.provider}，但由 {provider_name} 替换"
+                )
+            self._models[spec.id] = spec
+        provider = self._providers.get(provider_name)
+        # 只读 provider 也可以只更新路由里的定义
+        with contextlib.suppress(AttributeError, TypeError):
+            provider.models = specs  # type: ignore[attr-defined]
+
     def provider_names(self) -> list[str]:
         return self._providers.names()
 
@@ -269,7 +302,7 @@ class ModelRouter:
         specs = [spec for spec in self._models.values() if spec.provider == provider_name]
         for spec in specs:
             self._models.pop(spec.id, None)
-            for alias in (spec.label, *(getattr(spec, "aliases", ()) or ())):
+            for alias in (spec.label, *spec.aliases):
                 if self._alias.get(alias) == spec.id:
                     self._alias.pop(alias, None)
         self._providers.remove(provider_name)

@@ -12,7 +12,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db.guarded_update import update_unless_terminal
+from db.clock import now_expr
+from db.guarded_update import update_unless_terminal, update_with_predicate
 from generation.spec import (
     STATUS_FAILED,
     STATUS_QUEUED,
@@ -84,15 +85,23 @@ class DriverJobStore:
         return [self._to_record(row) for row in rows]
 
     async def mark_submitting(self, record_id: str) -> bool:
-        return await update_unless_terminal(
+        """落一次「提交意图」；**CAS：`submit_attempts` 必须是 0 才写**。
+
+        租约过期后两个 worker 会同时接手同一行；没有这个谓词，两边都能抢到
+        提交权 → 各调一次 `provider.submit()` → 双计费。
+        """
+        return await update_with_predicate(
             self.session,
             DriverJob,
             record_id,
-            TERMINAL_STATUSES,
             {
                 "submit_attempts": DriverJob.submit_attempts + 1,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写：起点与超时判定必须同源，否则多实例
+                # 的时钟偏差会随时长累积（见 `db/clock.py`）。
+                "started_at": now_expr(),
             },
+            DriverJob.status.not_in(tuple(TERMINAL_STATUSES)),
+            DriverJob.submit_attempts == 0,
         )
 
     async def clear_submit_attempt(self, record_id: str) -> bool:
@@ -116,7 +125,8 @@ class DriverJobStore:
             {
                 "external_id": external_id,
                 "status": STATUS_RUNNING,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写（见 `db/clock.py`）。
+                "started_at": now_expr(),
                 "progress": case(
                     (DriverJob.progress < 1, 1),
                     else_=DriverJob.progress,
@@ -163,7 +173,7 @@ class DriverJobStore:
             DriverJob,
             record_id,
             TERMINAL_STATUSES,
-            {"started_at": datetime.now(tz=UTC)},
+            {"started_at": now_expr()},
         )
 
     async def list_claimed_external_ids(self) -> set[str]:
@@ -206,4 +216,17 @@ class DriverJobStore:
                 "error_message": error,
                 "finished_at": datetime.now(tz=UTC),
             },
+        )
+
+    async def mark_cancelled(self, record_id: str, reason: str = "") -> bool:
+        return await update_with_predicate(
+            self.session,
+            DriverJob,
+            record_id,
+            {
+                "status": "cancelled",
+                "error_message": None,
+                "finished_at": datetime.now(tz=UTC),
+            },
+            DriverJob.status.in_((STATUS_QUEUED, STATUS_RUNNING)),
         )

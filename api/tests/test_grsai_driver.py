@@ -310,6 +310,62 @@ async def test_poll_succeeded_returns_url() -> None:
     assert progress.cover_url == "https://file.example.com/out.png"
 
 
+async def test_poll_succeeded_carries_usage_credits() -> None:
+    recorder = _Recorder(
+        _json(
+            {
+                "id": "task-1",
+                "status": "succeeded",
+                "results": [{"url": "https://file.example.com/out.png"}],
+                "usage": {"credits": 1200},
+            }
+        )
+    )
+    driver = GrsaiImageDriver(transport=httpx.MockTransport(recorder))
+
+    progress = await driver.poll("task-1")
+
+    assert progress.billing is not None
+    assert progress.billing.kind == "credits"
+    assert progress.billing.value == 1200
+    assert progress.billing.unit == "credit"
+    assert progress.billing.stage == "settled"
+    assert progress.billing.external_ref == "task-1"
+
+
+async def test_running_poll_does_not_carry_billing() -> None:
+    """进行中的响应不带结算样本：提前落账会把一次花费记在未完成的任务上。"""
+    recorder = _Recorder(
+        _json({"id": "task-1", "status": "running", "progress": 40, "usage": {"credits": 1}})
+    )
+    driver = GrsaiImageDriver(transport=httpx.MockTransport(recorder))
+
+    progress = await driver.poll("task-1")
+
+    assert progress.billing is None
+
+
+async def test_submit_immediate_success_carries_billing() -> None:
+    """上游快到出图即返时，submit 直接给终态 —— 消耗样本不能丢在这一跳。"""
+    recorder = _Recorder(
+        _json(
+            {
+                "id": "task-fast",
+                "status": "succeeded",
+                "results": [{"url": "https://file.example.com/fast.png"}],
+                "usage": {"credits": 30},
+            }
+        )
+    )
+    driver = GrsaiImageDriver(transport=httpx.MockTransport(recorder))
+
+    progress = await driver.submit(_image_request())
+
+    assert progress.billing is not None
+    assert progress.billing.value == 30
+    assert progress.billing.external_ref == "task-fast"
+
+
 async def test_poll_failed_is_terminal_and_not_retryable() -> None:
     """失败是终态：重试只会重复计费。"""
     recorder = _Recorder(
@@ -473,6 +529,65 @@ async def test_video_poll_succeeded() -> None:
 
 
 # ------------------------------------------------------------------ 标准符合性
+async def test_video_poll_carries_usage_credits() -> None:
+    recorder = _Recorder(
+        _json(
+            {
+                "id": "task-v1",
+                "status": "succeeded",
+                "results": [{"url": "https://file.example.com/out.mp4"}],
+                "usage": {"credits": 1200},
+            }
+        )
+    )
+    driver = GrsaiVideoDriver(transport=httpx.MockTransport(recorder))
+
+    progress = await driver.poll("task-v1")
+
+    assert progress.billing is not None
+    assert progress.billing.kind == "credits"
+    assert progress.billing.value == 1200
+    assert progress.billing.external_ref == "task-v1"
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [None, {}, {"credits": "abc"}, {"credits": -1}, {"credits": True}, "1200"],
+)
+def test_credit_sample_rejects_unparseable_usage(usage: Any) -> None:
+    """解析不出来就是未知，不能把「没读到」当 0 —— 那等于静默抹掉一笔花费。"""
+    from modules.model_driver.drivers.grsai import grsai_credit_sample
+
+    body = {"id": "task-1"} if usage is None else {"id": "task-1", "usage": usage}
+    assert grsai_credit_sample(body, external_ref="task-1") is None
+
+
+def test_drivers_read_settings_per_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """驱动实例不能缓存配置快照。
+
+    驱动在运行时配置加载**之前**就被注册表实例化；若把 `get_grsai_settings()`
+    存进 `__init__`，之后运维页保存的密钥永远不会生效，症状是页面显示已配置、
+    提交却一直报「未配置 GRSAI_API_KEY」，且重启也复现（顺序不变）。
+    """
+    from modules.model_driver.drivers import grsai as module
+    from modules.model_driver.drivers import grsai_video as video_module
+
+    first = module.GrsaiSettings(_env_file=None, api_key="")
+    second = module.GrsaiSettings(_env_file=None, api_key="sk-new")
+    current = {"settings": first}
+    monkeypatch.setattr(module, "get_grsai_settings", lambda: current["settings"])
+    monkeypatch.setattr(video_module, "get_grsai_settings", lambda: current["settings"])
+
+    image = GrsaiImageDriver(transport=httpx.MockTransport(lambda _: httpx.Response(500)))
+    video = GrsaiVideoDriver(transport=httpx.MockTransport(lambda _: httpx.Response(500)))
+
+    assert image.settings is first
+    assert video.settings is first
+    current["settings"] = second
+    assert image.settings is second
+    assert video.settings is second
+
+
 def test_driver_passes_contract_validation() -> None:
     """驱动契约自检（返回值是问题清单，空 = 通过）。"""
     from modules.model_driver.spec import validate_driver

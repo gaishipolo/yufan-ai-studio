@@ -67,6 +67,10 @@ logger = get_logger(__name__)
 
 #: 自审窄口写进申请单的标记，运营查账时按它筛出「合并动作」的记录。
 SELF_LEADER_NOTE = "self_leader_combined"
+#: 所有者「删除时自动撤销共享」写进申请单的标记。
+OWNER_DELETE_NOTE = "owner_delete_combined"
+#: 所有者没填理由时的默认撤销理由。
+OWNER_DELETE_REASON = "删除共享素材时自动撤销共享"
 
 
 class LifecycleService:
@@ -82,6 +86,7 @@ class LifecycleService:
         actor: CurrentUser,
         *,
         revoke_own_group_share: bool = False,
+        revoke_shared: bool = False,
         reason: str = "",
     ) -> None:
         """移入回收站。权限矩阵见设计 §3.4。
@@ -110,6 +115,18 @@ class LifecycleService:
 
         group_ids = (await access.asset_group_ids(self.session, [row.id])).get(row.id, [])
         pending = await self._pending_revoke(row.id)
+
+        # 所有者勾选「删除时同时取消共享」：团队 / 小组共享都一步撤销并回收站。
+        # 仍然留一条已通过的自审撤销单，审计与申请单一一对应；理由可省略。
+        if (
+            revoke_shared
+            and row.owner_id == actor.id
+            and (row.visibility in ("team", "group") or group_ids)
+        ):
+            if pending is not None:
+                raise ShareRevokePending()
+            await self._owner_revoke_and_delete(row, actor, group_ids, reason)
+            return
 
         if not is_admin:
             if row.visibility == "team":
@@ -210,12 +227,47 @@ class LifecycleService:
             detail={"requestId": request.id, "groupId": group_id},
         )
 
+    async def _owner_revoke_and_delete(
+        self, row: LibraryAsset, actor: CurrentUser, group_ids: list[str], reason: str
+    ) -> None:
+        await self._revoke_requests_and_trash(
+            row,
+            actor,
+            group_ids,
+            reason.strip() or OWNER_DELETE_REASON,
+            note=OWNER_DELETE_NOTE,
+            audit_action="library.asset.owner_delete",
+        )
+
     async def _admin_delete(
         self, row: LibraryAsset, actor: CurrentUser, group_ids: list[str], reason: str
     ) -> None:
+        await self._revoke_requests_and_trash(
+            row,
+            actor,
+            group_ids,
+            reason.strip(),
+            note="admin_forced",
+            audit_action="library.asset.admin_delete",
+        )
+
+    async def _revoke_requests_and_trash(
+        self,
+        row: LibraryAsset,
+        actor: CurrentUser,
+        group_ids: list[str],
+        reason: str,
+        *,
+        note: str,
+        audit_action: str,
+    ) -> None:
+        """写已通过的自审撤销单 → 移入回收站，同一事务。
+
+        团队共享登记成一条 `target=team` 的撤销单；小组共享逐组登记。
+        管理员的强制删除与所有者的「删除时撤销共享」共用这一条路径，
+        差别只在申请单标记与审计动作。
+        """
         now = datetime.now(UTC)
-        # 团队共享登记成一条 target=team 的撤销单；小组共享逐组登记。
-        # 哪怕管理员只是「直接删掉」，也要留下「撤销存在过」的证据。
         targets: list[dict[str, str]] = (
             [{"target": "team", "group_id": ""}]
             if row.visibility == "team"
@@ -231,8 +283,8 @@ class LifecycleService:
                 group_id=item["group_id"],
                 status="approved",
                 reviewer_id=actor.id,
-                note="admin_forced",
-                reason=reason.strip(),
+                note=note,
+                reason=reason,
                 decided_at=now,
                 expected_version=row.state_version,
             )
@@ -242,7 +294,7 @@ class LifecycleService:
         await self._to_trash(row, actor, reason="deleted", commit=False)
         await self.session.commit()
         await audit(
-            "library.asset.admin_delete",
+            audit_action,
             actor_id=actor.id,
             target_type="library_asset",
             target_id=row.id,

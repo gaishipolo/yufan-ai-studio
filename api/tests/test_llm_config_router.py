@@ -21,7 +21,7 @@ def _provider(
         api_key_masked="",
         api_key_fingerprint="",
         models=models,
-        source="env_file",
+        source="database",
         config_error=config_error,
     )
 

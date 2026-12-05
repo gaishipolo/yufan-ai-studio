@@ -21,6 +21,12 @@ const cover = (seed: string, w = 400, h = 500) => `https://picsum.photos/seed/${
 const MODELS = ['Seedance 2.5', 'Seedance 2.0', '可灵 2.1', 'Vidu Q1', '海螺 01'];
 const RATIOS: AspectRatio[] = ['9:16', '16:9', '1:1'];
 
+/** mock 当前登录用户：与 `modules/auth/mock.ts` 的演示账号一致 */
+export const MOCK_ME_ID = 'u_001';
+export const MOCK_ME_NAME = '老大';
+const MOCK_OTHER_ID = 'u_002';
+const MOCK_OTHER_NAME = '林设计';
+
 const TASK_SEEDS: Array<{ title: string; status: TaskStatus; minutes: number }> = [
   { title: '按照@图1图片1故事板进行生成_超市场景补拍', status: 'completed', minutes: 12 },
   { title: '美国超市抢购裂变2-胡佛·一、视频开场镜头', status: 'completed', minutes: 47 },
@@ -55,8 +61,8 @@ function buildTasks(): VideoTask[] {
       progress: seed.status === 'running' ? 30 + ((i * 13) % 40) : seed.status === 'completed' ? 100 : 18,
       coverUrl: cover(`sf-task-${i}`),
       prompt: '超市抢购场景，手持镜头跟拍，人群涌动，暖色顶光，电影感浅景深',
-      authorId: seed.status === 'failed' || i % 4 !== 0 ? 'u_001' : 'u_002',
-      authorName: seed.status === 'failed' || i % 4 !== 0 ? '老大' : '林设计',
+      authorId: seed.status === 'failed' || i % 4 !== 0 ? MOCK_ME_ID : MOCK_OTHER_ID,
+      authorName: seed.status === 'failed' || i % 4 !== 0 ? MOCK_ME_NAME : MOCK_OTHER_NAME,
       favorited: i % 5 === 0,
       downloadable: seed.status === 'completed',
       errorMessage: seed.status === 'failed' ? '参考图分辨率过低（640×360），请上传 1080P 以上素材' : undefined,
@@ -105,6 +111,9 @@ const shots: ShotPreset[] = [
 export type MockImageJob = ImageJob & {
   status: 'queued' | 'running' | 'succeeded' | 'failed';
   progress: number;
+  /** 归属人：后端只在任务中心出参里给，这里补在 mock 行上方便演示 */
+  ownerId: string;
+  ownerName: string;
 };
 
 const imageJobs: MockImageJob[] = [
@@ -127,6 +136,8 @@ const imageJobs: MockImageJob[] = [
     outputUrl: url,
     errorMessage: null,
     createdAt: minutesAgo(30 + i * 90),
+    ownerId: i % 3 === 1 ? MOCK_OTHER_ID : MOCK_ME_ID,
+    ownerName: i % 3 === 1 ? MOCK_OTHER_NAME : MOCK_ME_NAME,
   };
 });
 
@@ -204,8 +215,8 @@ export const db = {
       progress: 0,
       coverUrl: cover(`sf-new-${seq}`),
       prompt: input.prompt,
-      authorId: 'u_001',
-      authorName: '老大',
+      authorId: MOCK_ME_ID,
+      authorName: MOCK_ME_NAME,
       favorited: false,
       downloadable: false,
       createdAt: new Date().toISOString(),

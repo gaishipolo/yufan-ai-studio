@@ -23,6 +23,32 @@ class _Impl:
         self.tag = tag
 
 
+def test_duplicate_reference_source_name_is_rejected() -> None:
+    """同名来源重复注册 → 硬错，不许静默覆盖。
+
+    静默覆盖的后果：先注册的那一方被顶掉，删除检查就少问一方 ——
+    「查不到就算没人用」在这里等于永久丢数据（v2 资产的彻底删除不可逆）。
+    这个注入口以前是全仓**唯一**不走 `Port` 的：重名检查只覆盖「声明」，
+    「实现」那一侧是直接 `_sources[key] = ...`。
+    """
+    from core.ports.library_references import (
+        register_library_references,
+        reset_library_references,
+    )
+
+    class _Checker:
+        async def references(self, session: object, asset_ids: object) -> dict[str, list[str]]:
+            return {}
+
+    reset_library_references()
+    try:
+        register_library_references(_Checker(), name="dup", module="_runtime")
+        with pytest.raises(RegistryError):
+            register_library_references(_Checker(), name="dup", module="_runtime")
+    finally:
+        reset_library_references()
+
+
 # --------------------------------------------------------------------------- #
 # 单例形态
 # --------------------------------------------------------------------------- #

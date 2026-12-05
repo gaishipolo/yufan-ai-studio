@@ -47,6 +47,54 @@ def test_prod_rejects_short_secret() -> None:
         _prod(jwt_secret="short")
 
 
+def test_prod_rejects_weak_config_secret_key() -> None:
+    """主密钥弱 = 拿到库备份就能离线暴力破解全部供应商密钥。
+
+    派生用的 HKDF 没有盐也没有拉伸，口令强度就是全部安全性。
+    `JWT_SECRET` 早就有同样的守卫，主密钥却没有 —— 而它护着的正是供应商 API key。
+    """
+    with pytest.raises(ValueError, match="CONFIG_SECRET_KEY"):
+        _prod(config_secret_key="short")
+
+
+def test_prod_rejects_sample_config_secret_key() -> None:
+    """样例值也要挡：`.env.example` 里的占位值最容易被原样抄走。"""
+    with pytest.raises(ValueError, match="CONFIG_SECRET_KEY"):
+        _prod(config_secret_key="change-me-in-production")
+
+
+def test_prod_accepts_a_strong_config_secret_key() -> None:
+    """够长的主密钥不该被误伤（`app config gen-key` 生成的就是 32 字节 base64）。
+
+    取值必须与 `_SAFE_PROD` 里的 `jwt_secret` 不同 —— 主密钥与 JWT 密钥
+    相同是另一条红线（一个泄露同时废掉两样）。
+    """
+    strong = "a1" * 32
+    assert _prod(config_secret_key=strong).config_secret_key == strong
+
+
+def test_dev_allows_a_short_config_secret_key() -> None:
+    """非生产不拦：开发环境用短主密钥是常见做法，不该挡在启动期。"""
+    assert Settings(config_secret_key="short").config_secret_key == "short"
+
+
+def test_prod_rejects_config_secret_key_equal_to_jwt_secret() -> None:
+    """主密钥与 JWT 密钥相同 = 一个泄露同时废掉两样。"""
+    shared = "9f" * 32
+    with pytest.raises(ValueError, match="CONFIG_SECRET_KEY"):
+        _prod(jwt_secret=shared, config_secret_key=shared)
+
+
+def test_prod_error_says_that_changing_the_key_locks_the_old_rows() -> None:
+    """换主密钥 = 库里已加密的配置全部解不开 —— 报错必须说这件事。
+
+    HKDF 从口令派生、没有「换密钥再包装」的机制，所以这不是「补一个配置项」，
+    是「要把密钥类的配置重新导入一遍」。不说清楚，运维会当成前者。
+    """
+    with pytest.raises(ValueError, match="解不开"):
+        _prod(config_secret_key="short")
+
+
 def test_prod_rejects_wildcard_cors() -> None:
     with pytest.raises(ValueError, match="CORS_ORIGINS"):
         _prod(cors_origins=["*"])
@@ -162,6 +210,8 @@ def _driver_settings() -> tuple[type[BaseSettings], ...]:
             # 入库下载的白名单（`LIBRARY_INGEST_*`）：与成图落盘同一个模式，
             # 也是业务模块自带的驱动配置，不在 infra/ 扫描范围。
             "modules.library.ingest",
+            # 成片下载的白名单（`TASK_ASSET_*`）：同上。
+            "modules.task.pipeline",
             *_driver_modules(),
         )
     )

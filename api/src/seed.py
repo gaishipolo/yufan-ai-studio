@@ -18,7 +18,8 @@ from api.discovery import active_modules
 from api.module import SeedContext
 from core.config import get_settings
 from db.base import Base
-from db.session import get_session_factory, init_db
+from db.migrations import apply_schema_bootstrap
+from db.session import get_session_factory
 
 # `--reset` 不清的表：框架记账（`app_meta` 里是权限目录快照、目录版本这类
 # 「bootstrap 写过、本轮不会再写」的值）。清掉它的后果见 `reset` 分支的注释。
@@ -28,7 +29,9 @@ FRAMEWORK_TABLES = frozenset({"app_meta", "app_meta_history"})
 
 
 async def seed(*, reset: bool = False) -> dict[str, int]:
-    await init_db()
+    # 建表判据与启动期、`app init-db` 同一份：版本落后时**跑迁移**，不是
+    # 默默往旧 schema 里写演示数据（见 `db/migrations.py::apply_schema_bootstrap`）。
+    await apply_schema_bootstrap()
 
     settings = get_settings()
     context = SeedContext(

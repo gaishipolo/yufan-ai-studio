@@ -1,21 +1,29 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessProvider } from '@/shared/access/AccessProvider';
 import type {
+  UsageCostOut,
   UsageOverviewOut,
   UsageRecordOut,
 } from '@/entities/usage/model/types';
-import type { UsageOverviewParams, UsageRecordsParams } from '@/entities/usage/api/usage.api';
+import type {
+  UsageCostParams,
+  UsageOverviewParams,
+  UsageRecordsParams,
+} from '@/entities/usage/api/usage.api';
 import UsagePage from './UsagePage';
 
 const mock = vi.hoisted(() => ({
   overviewParams: {} as UsageOverviewParams,
   recordsParams: {} as UsageRecordsParams,
+  costParams: {} as UsageCostParams,
   overviewEnabled: true,
   recordsEnabled: true,
+  costEnabled: false,
   overview: {} as unknown,
   records: {} as unknown,
+  cost: {} as unknown,
 }));
 
 vi.mock('@/entities/usage/api/usage.queries', () => ({
@@ -28,6 +36,11 @@ vi.mock('@/entities/usage/api/usage.queries', () => ({
     mock.recordsParams = params;
     mock.recordsEnabled = enabled;
     return mock.records;
+  },
+  useUsageCost: (params: UsageCostParams, enabled = true) => {
+    mock.costParams = params;
+    mock.costEnabled = enabled;
+    return mock.cost;
   },
 }));
 
@@ -92,6 +105,18 @@ function overviewResult(overrides: Partial<UsageOverviewOut> = {}): UsageOvervie
   };
 }
 
+function costResult(overrides: Partial<UsageCostOut> = {}): UsageCostOut {
+  return {
+    summary: { totalFen: 1234, actualFen: 1000, convertedFen: 234, coveredTasks: 3, uncoveredTasks: 1 },
+    trend: [{ bucket: '2026-11-20', amountFen: 1234, actualFen: 1000, convertedFen: 234 }],
+    byUser: [{ key: 'u_1', label: '我', amountFen: 1234, actualFen: 1000, convertedFen: 234, tasks: 3 }],
+    byTemplate: [
+      { key: 'tpl-a', label: '模板 A', amountFen: 1234, actualFen: 1000, convertedFen: 234, tasks: 3 },
+    ],
+    ...overrides,
+  };
+}
+
 const record: UsageRecordOut = {
   id: 'task1',
   source: 'video',
@@ -105,7 +130,21 @@ const record: UsageRecordOut = {
   ownerId: 'u_1',
   ownerName: '我',
   detailUrl: '/tasks?source=video&keyword=task1',
+  templateKey: null,
+  templateName: null,
+  cost: {
+    amountFen: null,
+    state: 'unknown',
+    kind: null,
+    converted: false,
+    refundedFen: 0,
+    occurredAt: null,
+  },
 };
+
+function recordWith(overrides: Partial<UsageRecordOut>): UsageRecordOut {
+  return {...record, ...overrides};
+}
 
 function App({
   permissions = ['usage:read'],
@@ -126,6 +165,7 @@ function App({
 beforeEach(() => {
   mock.overviewEnabled = true;
   mock.recordsEnabled = true;
+  mock.costEnabled = false;
   mock.overview = {
     data: overviewResult(),
     isLoading: false,
@@ -137,6 +177,14 @@ beforeEach(() => {
   mock.records = {
     data: {items: [record], total: 1, page: 1, pageSize: 20},
     isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  };
+  mock.cost = {
+    data: costResult(),
+    isPending: false,
     isFetching: false,
     isError: false,
     error: null,
@@ -217,5 +265,204 @@ describe('用量看板页面', () => {
     fireEvent.click(screen.getByRole('radio', {name: '按周'}));
     expect(mock.overviewParams.granularity).toBe('week');
     expect(mock.recordsParams).not.toHaveProperty('granularity');
+  });
+});
+
+describe('用量看板 · 花费页签', () => {
+  it('花费页签只请求花费接口，并显示实付与未覆盖', () => {
+    render(<App />);
+    /* 没点到花费页签时不发这次计费聚合 —— 只看用量的人不该白等。 */
+    expect(mock.costEnabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', {name: '花费'}));
+
+    expect(mock.costEnabled).toBe(true);
+    expect(mock.overviewEnabled).toBe(false);
+    expect(mock.recordsEnabled).toBe(false);
+    expect(screen.getAllByText('¥12.34').length).toBeGreaterThan(0);
+    expect(screen.getByText(/未覆盖 1/)).toBeInTheDocument();
+  });
+
+  it('花费趋势也能按周看', () => {
+    render(<App entry="/usage?tab=cost" />);
+    fireEvent.click(screen.getByRole('radio', {name: '按周'}));
+    expect(mock.costParams.granularity).toBe('week');
+  });
+
+  it('花费的「今天」按上海日历，概览仍按 UTC', () => {
+    /* UTC 2026-12-04 17:00 = 上海 12 月 5 日凌晨 1 点，UTC 日期还停在 4 号。
+       花费按扣费时的上海日历归日（后端 `shanghai_today`），最后一桶必须是 5 号；
+       换成 UTC 日期就会停在 4 号，上海 0–8 点之间的花费整段掉出「近 7 天」。 */
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date('2026-12-04T17:00:00Z'));
+    try {
+      render(<App entry="/usage?tab=cost" />);
+
+      expect(mock.costParams).toMatchObject({start: '2026-11-06', end: '2026-12-05'});
+      /* 计数图表不动：概览与明细仍按 UTC 取日期（近 30 天 = 11-05 → 12-04）。 */
+      expect(mock.overviewParams).toMatchObject({start: '2026-11-05', end: '2026-12-04'});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('表头日期跟着页签换日历：花费用上海日，且不再写 UTC', () => {
+    /* 表头原先固定写「{计数区间} UTC」。花费页签取的是上海日区间，同一屏上
+       日期和「UTC」对不上：上海 0–8 点会差一天，用户照表头去核对就核对错。 */
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date('2026-12-04T17:00:00Z'));
+    try {
+      render(<App entry="/usage?tab=cost" />);
+
+      expect(screen.getByText(/2026-11-06 → 2026-12-05（上海日）/).textContent).toBe(
+        '2026-11-06 → 2026-12-05（上海日）',
+      );
+      expect(screen.queryByText(/UTC/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('概览页签的表头仍是 UTC 区间', () => {
+    /* 计数图表的桶按 UTC 归日，概览与明细这一侧的表头必须继续标 UTC。 */
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date('2026-12-04T17:00:00Z'));
+    try {
+      render(<App />);
+
+      expect(screen.getByText(/2026-11-05 → 2026-12-04 UTC/).textContent).toBe(
+        '2026-11-05 → 2026-12-04 UTC',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('用量看板 · 明细的金额与模板', () => {
+  it('金额与模板两列：免费不摆金额，未知不冒充 0，预估标明未结算', () => {
+    const paid = recordWith({
+      id: 'paid',
+      title: '付费视频',
+      templateKey: 'tpl-a',
+      templateName: '模板 A',
+      cost: {
+        amountFen: 1234,
+        state: 'settled',
+        kind: 'money',
+        converted: false,
+        refundedFen: 0,
+        occurredAt: '2026-11-20T03:00:00Z',
+      },
+    });
+    const free = recordWith({
+      id: 'free',
+      title: '免费视频',
+      cost: {
+        amountFen: 0,
+        state: 'free',
+        kind: null,
+        converted: false,
+        refundedFen: 0,
+        occurredAt: null,
+      },
+    });
+    const unknown = recordWith({
+      id: 'unknown',
+      title: '无数据视频',
+      cost: {
+        amountFen: null,
+        state: 'unknown',
+        kind: null,
+        converted: false,
+        refundedFen: 0,
+        occurredAt: null,
+      },
+    });
+    const estimate = recordWith({
+      id: 'estimate',
+      title: '预估值视频',
+      cost: {
+        amountFen: 990,
+        state: 'estimate',
+        kind: 'money',
+        converted: false,
+        refundedFen: 0,
+        occurredAt: null,
+      },
+    });
+    mock.records = {
+      data: {items: [paid, free, unknown, estimate], total: 4, page: 1, pageSize: 20},
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+
+    render(<App entry="/usage?tab=records" />);
+
+    expect(screen.getByRole('columnheader', {name: '金额'})).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', {name: '模板'})).toBeInTheDocument();
+    expect(screen.getByText('模板 A')).toBeInTheDocument();
+    expect(screen.getByText('¥12.34')).toBeInTheDocument();
+
+    const freeRow = screen.getByText('免费视频').closest('tr') as HTMLElement;
+    expect(within(freeRow).getByText('免费')).toBeInTheDocument();
+    /* 免费队列：一个金额都不摆，¥0.00 也不行 —— 那会被读成「花了 0 元」。 */
+    expect(within(freeRow).queryByText(/¥/)).toBeNull();
+
+    const unknownRow = screen.getByText('无数据视频').closest('tr') as HTMLElement;
+    /* 模板与金额都未知：两格都是占位符，不退化成 0。 */
+    expect(within(unknownRow).getAllByText('—').length).toBeGreaterThanOrEqual(2);
+
+    const estimateRow = screen.getByText('预估值视频').closest('tr') as HTMLElement;
+    expect(within(estimateRow).getByText('预估（未结算）')).toBeInTheDocument();
+  });
+
+  it('金额是净额：有退款时把退款额标出来，免费队列连退款也不摆', () => {
+    const refunded = recordWith({
+      id: 'refunded',
+      title: '退款视频',
+      cost: {
+        amountFen: 1200,
+        state: 'settled',
+        kind: 'money',
+        converted: false,
+        refundedFen: 450,
+        occurredAt: '2026-11-20T04:00:00Z',
+      },
+    });
+    const freeRefunded = recordWith({
+      id: 'free-refunded',
+      title: '免费退款视频',
+      cost: {
+        amountFen: 0,
+        state: 'free',
+        kind: null,
+        converted: false,
+        refundedFen: 1234,
+        occurredAt: null,
+      },
+    });
+    mock.records = {
+      data: {items: [refunded, freeRefunded], total: 2, page: 1, pageSize: 20},
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+
+    render(<App entry="/usage?tab=records" />);
+
+    /* 「金额为净额，有退款时必须标注」：只给 ¥12.00 会让人以为这单实花十二块。 */
+    const refundedRow = screen.getByText('退款视频').closest('tr') as HTMLElement;
+    expect(within(refundedRow).getByText(/已退款/).textContent).toBe('¥12.00 · 已退款 ¥4.50');
+
+    /* 免费队列不摆任何金额 —— 退款额也不能从这一格漏出来。 */
+    const freeRow = screen.getByText('免费退款视频').closest('tr') as HTMLElement;
+    expect(within(freeRow).getByText('免费')).toBeInTheDocument();
+    expect(within(freeRow).queryByText(/¥/)).toBeNull();
   });
 });

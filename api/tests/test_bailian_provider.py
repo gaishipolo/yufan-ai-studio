@@ -1,13 +1,14 @@
 import hashlib
 import json
 import shutil
+from decimal import Decimal
 
 import httpx
 import pytest
 from sqlalchemy import select
 from storage_stub import DirStorage
 
-from core.exceptions import BadRequest, NotFound, UpstreamError
+from core.exceptions import BadRequest, Conflict, NotFound, UpstreamError
 from db.session import get_session_factory
 from infra.ai.base import Capability, GenerationRequest, GenerationState
 from infra.storage.base import StorageError
@@ -406,7 +407,15 @@ async def test_poll_downloads_before_reporting_success(workspace):
                     "output": {
                         "task_status": "SUCCEEDED",
                         "video_url": "https://result.example/video.mp4?secret=x",
-                    }
+                    },
+                    "usage": {
+                        "served_model": "wan3.0-video",
+                        "video_count": 1,
+                        "duration": 5,
+                        "SR": "720",
+                        "output_video_duration": 5,
+                        "input_video_duration": 8,
+                    },
                 },
             )
         assert "Authorization" not in request.headers
@@ -416,11 +425,106 @@ async def test_poll_downloads_before_reporting_success(workspace):
     assert progress.state == GenerationState.SUCCEEDED
     assert progress.output_url == "/api/v1/templates/replacement-runs/run/output"
     assert (workspace / "outputs/generated.mp4").read_bytes() == b"video-result"
+    # 5 秒 × 0.60 元/秒（720P 标准版）；参考视频的 8 秒不计费。
+    billing = progress.billing
+    assert billing is not None
+    assert (billing.kind, billing.unit, billing.stage) == ("money", "cny_yuan", "settled")
+    assert billing.value == 3
+    assert billing.external_ref == "task-123"
+
+
+async def test_poll_billing_uses_prime_rate_and_video_count(workspace):
+    """高速版 1080P 1.80 元/秒；一次多条成片按条数计。"""
+
+    def handle(request):
+        if request.url.path.endswith("/tasks/task-9"):
+            return httpx.Response(
+                200,
+                json={
+                    "output": {
+                        "task_status": "SUCCEEDED",
+                        "video_url": "https://result.example/video.mp4",
+                    },
+                    "usage": {
+                        "video_count": 2,
+                        "SR": "1080P",
+                        "output_video_duration": 6,
+                    },
+                },
+            )
+        return httpx.Response(200, content=b"video-result")
+
+    progress = await provider(handle).poll(
+        "run:task-9", model="bailian-wan3-prime-replacement"
+    )
+
+    assert progress.billing is not None
+    assert progress.billing.value == Decimal("21.6")
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        {"SR": "4k", "output_video_duration": 5},
+        {"SR": "", "output_video_duration": 5},
+        {"SR": "720", "output_video_duration": 0},
+        {"SR": "720"},
+        {"served_model": "wan-unknown", "SR": "720", "output_video_duration": 5},
+    ],
+)
+async def test_poll_billing_is_unknown_when_usage_cannot_be_priced(workspace, usage):
+    """缺分辨率、缺时长、型号不在价目表：未知，不猜一个金额。"""
+
+    def handle(request):
+        if "/tasks/" in request.url.path:
+            return httpx.Response(
+                200,
+                json={
+                    "output": {
+                        "task_status": "SUCCEEDED",
+                        "video_url": "https://result.example/file",
+                    },
+                    "usage": usage,
+                },
+            )
+        return httpx.Response(200, content=b"video-result")
+
+    progress = await provider(handle).poll("run:task-unknown", model="bailian-wan3-replacement")
+
+    assert progress.billing is None
+
+
+async def test_poll_billing_falls_back_to_requested_duration(workspace):
+    """`output_video_duration` 缺失时才用 `duration`（请求时长）。"""
+
+    def handle(request):
+        if "/tasks/" in request.url.path:
+            return httpx.Response(
+                200,
+                json={
+                    "output": {
+                        "task_status": "SUCCEEDED",
+                        "video_url": "https://result.example/file",
+                    },
+                    "usage": {"served_model": "wan3.0-video", "SR": "480", "duration": 5},
+                },
+            )
+        return httpx.Response(200, content=b"video-result")
+
+    progress = await provider(handle).poll("run:task-fallback")
+
+    assert progress.billing is not None
+    assert progress.billing.value == 1.5
 
 
 @pytest.mark.parametrize(
     "status, state",
-    [("PENDING", "queued"), ("RUNNING", "running"), ("FAILED", "failed"), ("CANCELED", "failed")],
+    [
+        ("PENDING", "queued"),
+        ("RUNNING", "running"),
+        ("FAILED", "failed"),
+        ("CANCELED", "cancelled"),
+    ],
 )
 async def test_poll_normalizes_statuses(workspace, status, state):
     p = provider(
@@ -434,6 +538,40 @@ async def test_poll_normalizes_statuses(workspace, status, state):
     progress = await p.poll("run:task")
     assert progress.state == state
     assert "test-secret" not in (progress.error or "")
+
+
+async def test_cancel_posts_to_upstream_cancel_and_accepts_success(workspace):
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        assert request.method == "POST"
+        assert request.url.path.endswith("/tasks/task-123/cancel")
+        assert request.headers["Authorization"] == "Bearer test-secret"
+        return httpx.Response(200, json={"request_id": "req-1"})
+
+    await provider(handle).cancel("run:task-123")
+
+    assert len(seen) == 1
+
+
+async def test_cancel_rejects_non_pending_with_conflict(workspace):
+    def handle(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={"code": "InvalidParameter", "message": "task status is not PENDING"},
+        )
+
+    with pytest.raises(Conflict, match="无法取消"):
+        await provider(handle).cancel("run:task-123")
+
+
+async def test_cancel_network_error_is_upstream_error(workspace):
+    def handle(_: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out")
+
+    with pytest.raises(UpstreamError, match="结果未知"):
+        await provider(handle).cancel("run:task-123")
 
 
 async def test_submit_revalidates_prepared_payload_limits_before_paid_request(workspace):
@@ -484,6 +622,21 @@ async def test_poll_bounded_download_removes_partial_file_and_keeps_task(workspa
         await provider(handle).poll("run:task")
     assert "secret" not in str(error.value)
     assert not list((workspace / "outputs").iterdir())
+
+
+def test_provider_reads_settings_per_request(monkeypatch):
+    """与 GRSAI 同一条纪律：实例只认当前配置，不能把启动时的空快照钉死。"""
+    first = bailian.BailianSettings(api_key="", _env_file=None)
+    second = bailian.BailianSettings(api_key="sk-new", _env_file=None)
+    current = {"settings": first}
+    monkeypatch.setattr(bailian, "get_bailian_settings", lambda: current["settings"])
+
+    instance = bailian.BailianProvider(
+        transport=httpx.MockTransport(lambda _: httpx.Response(500))
+    )
+    assert instance.settings is first
+    current["settings"] = second
+    assert instance.settings is second
 
 
 def test_translate_prompt_is_idempotent_and_rejects_unknown_references():

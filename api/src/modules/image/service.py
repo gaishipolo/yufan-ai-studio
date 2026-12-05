@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
 from sqlalchemy import select
@@ -32,6 +31,7 @@ from core.logging import get_logger
 from core.param_schema import resolve_params
 from core.ports.submission_ledger import abandon_submission
 from core.response import Page, PageParams
+from db.clock import read_now
 from db.repository import BaseRepository
 from generation.runner import get_runner
 from generation.spec import STATUS_FAILED, STATUS_QUEUED, STATUS_RUNNING
@@ -510,7 +510,10 @@ class ImageService:
         job.submit_mode = None  # 重新提交时由 mark_submitted 重写快照
         # 新一轮从现在起算：清成 None 会让框架回落到 `created_at`，
         # 重试一条刚超时的任务就会立刻再超时。
-        job.started_at = datetime.now(tz=UTC)
+        #
+        # 取**数据库时钟**：本轮起点与超时判定必须同源，否则多实例的时钟偏差
+        # 会随时长累积（见 `db/clock.py`）。
+        job.started_at = await read_now(self.session)
         job.finished_at = None
 
         # 与视频链同一口径：先作废台账、再提交复位。abandon 是独立事务；
