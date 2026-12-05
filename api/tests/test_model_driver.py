@@ -289,6 +289,22 @@ def test_catalog_and_driver_endpoints(client: TestClient, example_drivers: None)
     assert body["errors"] == []
 
 
+def test_运维页配置写入不再碰_env文件() -> None:
+    """运维页改读写数据库后，`.env` 写锁不该再出现在它身上。
+
+    留这条断言是因为「退回去写文件」不会有任何用例变红：页面上一切正常，
+    只是改动又只对处理该请求的那个副本生效、密钥又回到明文躺在 `.env` 里。
+
+    （原来的 `infra/env_lock.py` / `infra/atomic_file.py` 已随本条一起删除 ——
+    配置写入迁到数据库之后它们没有任何生产调用点。）
+    """
+    from modules.model_driver import runtime_config
+
+    assert not hasattr(runtime_config, "env_write_lock")
+    assert not hasattr(runtime_config, "_ENV_PATH")
+    assert not hasattr(runtime_config, "atomic_write_text")
+
+
 def test_cli_check_passes(client: TestClient, capsys: pytest.CaptureFixture[str]) -> None:
     namespace = argparse.Namespace()
     cmd_list(namespace)
