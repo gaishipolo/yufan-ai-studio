@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 API_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -130,6 +132,133 @@ def test_jobs_lists_and_redrives_a_dead_letter() -> None:
         assert job_id in pending.stdout, "重投后没回到 pending"
     finally:
         asyncio.run(_forget_job(job_id))
+
+
+# --------------------------------------------------------------------------- #
+# migrate-storage 的「剥旧地址」：只碰候选行、分批提交
+# --------------------------------------------------------------------------- #
+@pytest.fixture()
+def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """一个**独立**的库。
+
+    剥地址是**改数据**的命令，跑在共享的测试库上会把别的用例的种子数据改掉
+    （那些用例断言的还是老地址）——所以这里换成自己的库。
+    """
+    import asyncio
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "app.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        yield db_file
+    finally:
+        asyncio.run(db_session.dispose_engine())
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+
+class _LocalLikeStorage:
+    """只提供 `url_for`：剥地址只用到它。"""
+
+    def url_for(self, key: str) -> str:
+        return "/static/"
+
+
+def test_strip_legacy_urls_only_reads_candidate_rows(isolated_db: Path) -> None:
+    """迁移只该碰「带本服务前缀」的行，而且要分批。
+
+    早先的写法是整表 `select(table)` 读进内存再逐行改：大库上内存随行数线性涨，
+    每行一次往返。这里插一批**不带前缀**的用户当尺子 —— 扫过的行数必须等于
+    候选行数，而不是整表行数。
+    """
+    import asyncio
+    import uuid
+
+    from sqlalchemy import func, select
+
+    from cli import _strip_legacy_urls
+    from db import session as db_session
+    from modules.identity.models import User
+
+    async def scenario() -> tuple[int, int, list[str | None], int]:
+        await db_session.init_db()
+        async with db_session.get_session_factory()() as session:
+            for _ in range(40):
+                session.add(User(username=f"bulk-{uuid.uuid4().hex}", password_hash="x"))
+            session.add(
+                User(
+                    username="legacy-1",
+                    password_hash="x",
+                    avatar_url="/static/avatars/a.png",
+                )
+            )
+            session.add(
+                User(
+                    username="legacy-2",
+                    password_hash="x",
+                    avatar_url="/static/avatars/b.png",
+                )
+            )
+            await session.commit()
+
+        # batch_size=1：两行候选 → 两批，每批一次事务
+        rewritten, scanned = await _strip_legacy_urls(_LocalLikeStorage(), batch_size=1)
+
+        async with db_session.get_session_factory()() as session:
+            rows = (
+                await session.execute(
+                    select(User).where(User.username.in_(["legacy-1", "legacy-2"]))
+                )
+            ).scalars().all()
+            bulk = int(
+                await session.scalar(
+                    select(func.count()).select_from(User).where(User.username.like("bulk-%"))
+                )
+                or 0
+            )
+            return rewritten, scanned, sorted(row.avatar_url or "" for row in rows), bulk
+
+    rewritten, scanned, avatars, bulk = asyncio.run(scenario())
+
+    assert avatars == ["avatars/a.png", "avatars/b.png"], avatars
+    assert scanned == 2, f"只该扫候选行（2 行），不该把整表读进来：{scanned}"
+    assert rewritten == 2
+    assert bulk == 40, "不带前缀的行不该被改动"
+
+
+def test_strip_legacy_urls_is_idempotent(isolated_db: Path) -> None:
+    """重跑是安全的：已剥掉的地址不再匹配前缀，不会被二次处理。"""
+    import asyncio
+    import uuid
+
+    from cli import _strip_legacy_urls
+    from db import session as db_session
+    from modules.identity.models import User
+
+    async def scenario() -> tuple[int, int, int]:
+        await db_session.init_db()
+        async with db_session.get_session_factory()() as session:
+            session.add(
+                User(
+                    username=f"legacy-{uuid.uuid4().hex}",
+                    password_hash="x",
+                    avatar_url="/static/avatars/a.png",
+                )
+            )
+            await session.commit()
+
+        first = await _strip_legacy_urls(_LocalLikeStorage())
+        second = await _strip_legacy_urls(_LocalLikeStorage())
+        return first[0], first[1], second[0]
+
+    first_rewritten, first_scanned, second_rewritten = asyncio.run(scenario())
+
+    assert first_rewritten == 1 and first_scanned == 1
+    assert second_rewritten == 0, "重跑又改了一遍"
 
 
 # --------------------------------------------------------------------------- #
