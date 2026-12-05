@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetOut } from '@/shared/api/schema';
 import { LIBRARY_ASSET_DRAG_TYPE, type LibraryAssetDrag } from '@/shared/lib/libraryDrag';
 import type { ModelSpec } from '@/entities/model/model/types';
@@ -699,6 +699,57 @@ describe('StudioPage · 视频参数也按模型 schema 走（2026-11-26）', ()
     // 顶层那两个仍然各归各位（接口形状，不是「参数」）
     expect(payload.durationSec).toBe(5);
     expect(payload.aspectRatio).toBe('16:9');
+  });
+});
+
+describe('StudioPage · 窄屏底部操作条（2026-12-05 UX 评审 B3）', () => {
+  /* jsdom 里没有 matchMedia，useMediaQuery 会走 fallback（宽屏）。
+     这里显式装一个：窄屏行为不能只靠「宽屏时看不见」来证明。 */
+  const originalMatchMedia = window.matchMedia;
+
+  function stubViewport(matches: boolean) {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+  }
+
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: originalMatchMedia,
+    });
+  });
+
+  it('窄屏：主按钮钉在屏幕底部，页面上只出现一次', () => {
+    stubViewport(false);
+    render(<StudioPage />);
+
+    const buttons = screen.getAllByRole('button', { name: '生成视频任务' });
+    // 两个同名按钮会让人不知道该点哪个，也会让读屏读到两遍
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest('.fixed.inset-x-0')).not.toBeNull();
+  });
+
+  it('宽屏：底部不出操作条，按钮仍留在创作输入面板里', () => {
+    stubViewport(true);
+    render(<StudioPage />);
+
+    expect(document.querySelector('.fixed.inset-x-0.bottom-0')).toBeNull();
+    const buttons = screen.getAllByRole('button', { name: '生成视频任务' });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest('.fixed')).toBeNull();
   });
 });
 

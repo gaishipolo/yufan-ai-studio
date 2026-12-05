@@ -15,6 +15,9 @@ export { SearchInput } from './SearchInput';
 export { FormField, TextInput } from './FormField';
 export type { FormFieldProps } from './FormField';
 
+export { BottomActionBar } from './BottomActionBar';
+export type { BottomActionBarProps } from './BottomActionBar';
+
 export { Switch } from './Switch';
 export type { SwitchProps } from './Switch';
 

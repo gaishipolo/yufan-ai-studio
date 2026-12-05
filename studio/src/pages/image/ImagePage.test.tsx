@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetOut } from '@/shared/api/schema';
 import { LIBRARY_ASSET_DRAG_TYPE, type LibraryAssetDrag } from '@/shared/lib/libraryDrag';
 import type { ModelSpec } from '@/entities/model/model/types';
@@ -15,6 +15,35 @@ function renderPage() {
     </MemoryRouter>,
   );
 }
+
+/* 窄屏底部操作条（2026-12-05 UX 评审 B3）：jsdom 里没有 matchMedia，
+   useMediaQuery 会走 fallback（宽屏），窄屏行为得显式装一个视口才验得到。 */
+const originalMatchMedia = window.matchMedia;
+
+function stubViewport(matches: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: (query: string) => ({
+      matches,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
+}
+
+afterEach(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: originalMatchMedia,
+  });
+});
 
 /* restoreMocks: true 会把 vi.fn 的实现也清掉，所以每个 beforeEach 都要重设 */
 const { modelsMock, imagesMock, mutateMock, toastMock, uploadMock, selectionMock } = vi.hoisted(
@@ -578,6 +607,28 @@ describe('ImagePage · 异步状态在页面上看得见', () => {
 
     // 成图上分不出「哪张是照着参考图做的」，对比时只能靠这个角标回溯
     expect(screen.getByText('参考 2')).toBeInTheDocument();
+  });
+});
+
+describe('ImagePage · 窄屏底部操作条（2026-12-05 UX 评审 B3）', () => {
+  it('窄屏：主按钮钉在屏幕底部，页面上只出现一次', () => {
+    stubViewport(false);
+    renderPage();
+
+    const buttons = screen.getAllByRole('button', { name: '开始生成' });
+    // 两个同名按钮会让人不知道该点哪个，也会让读屏读到两遍
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest('.fixed.inset-x-0')).not.toBeNull();
+  });
+
+  it('宽屏：底部不出操作条，按钮仍留在图片生成面板里', () => {
+    stubViewport(true);
+    renderPage();
+
+    expect(document.querySelector('.fixed.inset-x-0.bottom-0')).toBeNull();
+    const buttons = screen.getAllByRole('button', { name: '开始生成' });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest('.fixed')).toBeNull();
   });
 });
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Wand2 } from 'lucide-react';
 import {
+  BottomActionBar,
   Button,
   CardSkeletonGrid,
   Chip,
@@ -20,6 +21,7 @@ import { toast } from '@/shared/lib/toast';
 import { formatDateTime } from '@/shared/lib/format';
 import { useImageModels } from '@/entities/model/api/model.queries';
 import { useCan } from '@/shared/access/use-access';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { ParamFields } from '@/entities/model/ui/ParamFields';
 import { LibraryFlyout } from '@/entities/library/ui/LibraryFlyout';
 import { TextRefPicker } from '@/features/library/TextRefPicker';
@@ -102,12 +104,37 @@ export default function ImagePage() {
   // 否则一次网络抖动就会把用户从第 3 页踢回第 1 页。越界回收统一在 Pager 里做。
   const totalPages = data ? Math.max(1, Math.ceil(total / pageSize)) : 0;
 
+  /* 窄屏（单列）时提交按钮要滚完整页才够得着 —— 把它钉在屏幕底部。
+     宽屏仍留在左侧面板里，不同时出现两个同名按钮。 */
+  const isWide = useMediaQuery('(min-width: 1024px)');
+  /* 素材库悬浮栏是 fixed 面板，底部固定条会压住它 —— 悬浮栏开着时先收底栏 */
+  const flyoutOpen = libraryOpen && maxReferences > 0;
+  const generateButton = (
+    <Button
+      variant="primary"
+      size="lg"
+      block
+      className={cn(isWide && 'mt-3')}
+      icon={<Wand2 size={15} />}
+      loading={pending}
+      disabled={!canSubmit}
+      title={canGenerate ? undefined : '当前账号没有生图权限（image:create）'}
+      onClick={() => void submit()}
+    >
+      开始生成
+    </Button>
+  );
+
 
   return (
     <>
       <PageHeader title="生图" />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.6fr)] 2xl:grid-cols-[minmax(0,0.7fr)_minmax(0,1.9fr)]">
+      <div className={cn(
+        'mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.6fr)] 2xl:grid-cols-[minmax(0,0.7fr)_minmax(0,1.9fr)]',
+        /* 底部操作条是 fixed，会盖住页面最后一块内容 —— 窄屏留出等高的下边距 */
+        !isWide && 'pb-24',
+      )}>
         <Panel className="self-start">
           <PanelHeader title="图片生成" />
 
@@ -181,19 +208,7 @@ export default function ImagePage() {
             onChange={setParam}
           />
 
-          <Button
-            variant="primary"
-            size="lg"
-            block
-            className="mt-3"
-            icon={<Wand2 size={15} />}
-            loading={pending}
-            disabled={!canSubmit}
-            title={canGenerate ? undefined : '当前账号没有生图权限（image:create）'}
-            onClick={() => void submit()}
-          >
-            开始生成
-          </Button>
+          {isWide && generateButton}
         </Panel>
 
         <Panel>
@@ -294,13 +309,20 @@ export default function ImagePage() {
       </div>
 
       {/* 悬浮在页面之上、不加遮罩：遮罩会挡住左侧参考图区，拖拽就落不下去了 */}
-      {libraryOpen && maxReferences > 0 && (
+      {flyoutOpen && (
         <LibraryFlyout
           onClose={() => setLibraryOpen(false)}
           max={maxReferences}
           pickedIds={references.map((item) => item.id)}
           onPick={addLibraryAsset}
         />
+      )}
+
+      {/* 窄屏把主按钮钉在底部：单列布局里它离提交点太远 */}
+      {!isWide && !flyoutOpen && (
+        <BottomActionBar>
+          {generateButton}
+        </BottomActionBar>
       )}
 
       <GenerationModelSwitchDialog

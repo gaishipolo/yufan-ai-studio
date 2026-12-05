@@ -42,6 +42,7 @@ import {
   Button,
   Chip,
   ConfirmDialog,
+  BottomActionBar,
   EmptyState,
   ErrorState,
   SearchInput,
@@ -1369,7 +1370,7 @@ export function SpecLibrary() {
       {/* 移动端操作条：右栏在窄屏会落到卡片流底部，挑完模板要滚完整页才能生成。
           这里只留「当前模板 + 下一步」：缺素材就带去填写，齐全就直接确认。 */}
       {!isDesktop && spec && version && (
-        <div className="fixed inset-x-0 bottom-0 z-drawer border-t border-line bg-panel/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-pop backdrop-blur">
+        <BottomActionBar>
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="truncate text-body font-medium text-ink">{spec.name}</div>
@@ -1406,7 +1407,7 @@ export function SpecLibrary() {
               </Button>
             )}
           </div>
-        </div>
+        </BottomActionBar>
       )}
 
       <AssetPicker
