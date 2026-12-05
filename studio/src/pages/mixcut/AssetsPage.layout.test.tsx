@@ -175,6 +175,10 @@ function lastListParams() {
   return listMock.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined;
 }
 
+function lastListOptions() {
+  return listMock.mock.calls.at(-1)?.[1] as { enabled?: boolean } | undefined;
+}
+
 describe('剪辑素材库 · 新布局', () => {
   beforeEach(setup);
 
@@ -577,5 +581,44 @@ describe('剪辑素材库 · 新布局', () => {
         expect.objectContaining({ location: '未归属产品' }),
       ),
     );
+  });
+});
+
+describe('剪辑素材库 · URL 参数归一', () => {
+  beforeEach(setup);
+
+  it('非法 view 回落产品墙，且不查引用列表', () => {
+    renderPage('/mixcut/assets?view=bogus');
+
+    expect(screen.getByText('春装')).toBeInTheDocument();
+    expect(screen.queryByText('全部产品')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('标签筛选')).not.toBeInTheDocument();
+    expect(lastListOptions()).toMatchObject({ enabled: false });
+  });
+
+  it('view=product 但缺产品参数时同样回产品墙', () => {
+    renderPage('/mixcut/assets?view=product');
+
+    expect(screen.getByText('春装')).toBeInTheDocument();
+    expect(screen.queryByLabelText('标签筛选')).not.toBeInTheDocument();
+    expect(lastListOptions()).toMatchObject({ enabled: false });
+  });
+
+  it('page 取整：page=1.5 按第 1 页查询', () => {
+    listMock.mockReturnValue({
+      data: { items: [], total: 100, page: 1, pageSize: 24 },
+      isLoading: false,
+      isFetching: false,
+      error: null,
+    });
+    renderPage('/mixcut/assets?view=all&page=1.5');
+
+    expect(lastListParams()).toMatchObject({ page: 1 });
+  });
+
+  it('搜索词防抖后去掉首尾空格再发给后端', async () => {
+    renderPage('/mixcut/assets?view=all&q=%20abc%20');
+
+    await waitFor(() => expect(lastListParams()).toMatchObject({ q: 'abc' }));
   });
 });

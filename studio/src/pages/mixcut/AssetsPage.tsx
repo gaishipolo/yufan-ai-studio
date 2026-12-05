@@ -169,10 +169,35 @@ const SPECIAL_LABELS: Record<string, string> = {
   invalid: '失效',
 };
 
+/** URL 里的 `view` 只认这几个值：手改地址、旧链接带来的其他值一律回落产品墙。 */
+const LOCATION_VIEW_VALUES: readonly LocationView[] = [
+  'products',
+  'product',
+  'all',
+  'unassigned',
+  'unfiled',
+  'unclassified',
+  'invalid',
+];
+
+function normalizeView(raw: string | null, productId: string): LocationView {
+  if (!raw || !LOCATION_VIEW_VALUES.includes(raw as LocationView)) return 'products';
+  // 产品内视图离不开产品 id：缺了就回产品墙，别落到一个没有范围的空列表。
+  if (raw === 'product' && !productId) return 'products';
+  return raw as LocationView;
+}
+
+/** 页码取整数：`1.5`、非数字、小于 1 都按第 1 页查。 */
+function normalizePage(raw: string | null): number {
+  const value = Number(raw ?? 1);
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(1, Math.floor(value));
+}
+
 export default function MixcutAssetsPage() {
   const [params, setParams] = useSearchParams();
-  const view = (params.get('view') as LocationView | null) ?? 'products';
   const productId = params.get('product') ?? '';
+  const view = normalizeView(params.get('view'), productId);
   const folderParam = params.get('folder') ?? '';
   const categoryId =
     params.get('category') ?? (view === 'unclassified' ? UNCLASSIFIED : 'all');
@@ -181,10 +206,11 @@ export default function MixcutAssetsPage() {
     [params],
   );
   const q = params.get('q') ?? '';
-  const debouncedQ = useDebouncedValue(q, 250);
+  // 搜索词进防抖前先 trim：带空格的 q 不能原样落到请求参数和缓存键上。
+  const debouncedQ = useDebouncedValue(q.trim(), 250);
   // 清空搜索要立即生效；只有正在输入的内容才需要防抖。
   const listQ = q.trim() ? debouncedQ : '';
-  const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
+  const page = normalizePage(params.get('page'));
   const sortParam = params.get('sort') ?? '';
   const sort: MixcutAssetSort = ASSET_SORT_VALUES.has(sortParam)
     ? (sortParam as MixcutAssetSort)
