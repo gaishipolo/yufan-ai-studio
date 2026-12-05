@@ -84,7 +84,9 @@ def test_committed_event_survives_crash_before_publish() -> None:
         assert asyncio.run(dispatch_pending()).delivered == 0
         assert len(seen) == 1
     finally:
-        bus.clear()
+        # 只摘自己那一个：`clear()` 会连 import 期注册的生产订阅者一起清掉，
+        # 后续用例（`test_generation_ingest`）随即静默失效。
+        bus.remove("demo.crash", handler)
 
 
 def test_failed_subscriber_backs_off_instead_of_hot_looping() -> None:
@@ -124,7 +126,7 @@ def test_failed_subscriber_backs_off_instead_of_hot_looping() -> None:
         assert row.available_at.replace(tzinfo=UTC) > utcnow()
         assert asyncio.run(dispatch_pending()).delivered == 0
     finally:
-        bus.clear()
+        bus.remove("demo.broken", boom)
 
 
 def test_one_broken_subscriber_does_not_block_the_others() -> None:
@@ -155,7 +157,8 @@ def test_one_broken_subscriber_does_not_block_the_others() -> None:
         assert report.failed == 1
         assert asyncio.run(_rows())[0].status == OUTBOX_PENDING
     finally:
-        bus.clear()
+        bus.remove("demo.mixed", ok)
+        bus.remove("demo.mixed", boom)
 
 
 def test_exhausted_event_is_marked_failed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -181,7 +184,7 @@ def test_exhausted_event_is_marked_failed(monkeypatch: pytest.MonkeyPatch) -> No
         assert row.status == OUTBOX_FAILED
         assert row.attempts == 1
     finally:
-        bus.clear()
+        bus.remove("demo.giveup", boom)
 
 
 def test_prune_removes_only_old_finished_events() -> None:
@@ -279,7 +282,8 @@ def test_delivered_progress_survives_a_cancelled_batch(
         )
         assert rows["demo.batch.second"].status == OUTBOX_PENDING
     finally:
-        bus.clear()
+        bus.remove("demo.batch.first", quick)
+        bus.remove("demo.batch.second", slow)
 
 
 def test_attempts_are_incremented_by_the_database() -> None:
@@ -336,7 +340,7 @@ def test_temporarily_unavailable_port_parks_the_event_instead_of_failing_it(
         assert report.parked == 1
         assert report.failed == 0
     finally:
-        bus.clear()
+        bus.remove("demo.parked", no_port)
 
 
 def test_dispatch_loop_respects_switch(monkeypatch: pytest.MonkeyPatch) -> None:
