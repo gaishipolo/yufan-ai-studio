@@ -563,16 +563,25 @@ class MixcutAssetService:
                         MixcutAssetTag.mixcut_asset_id == row.id
                     )
                 )
-            row.category_id = category_id
-            touched = True
+                row.category_id = category_id
+                touched = True
         if tag_ids is not None:
             await self._require_tags(row.category_id, tag_ids)
-            await self.session.execute(
-                delete(MixcutAssetTag).where(MixcutAssetTag.mixcut_asset_id == row.id)
+            current = set(
+                await self.session.scalars(
+                    select(MixcutAssetTag.tag_id).where(
+                        MixcutAssetTag.mixcut_asset_id == row.id
+                    )
+                )
             )
-            for tag_id in dict.fromkeys(tag_ids):
-                self.session.add(MixcutAssetTag(mixcut_asset_id=row.id, tag_id=tag_id))
-            touched = True
+            desired = set(tag_ids)
+            if current != desired:
+                await self.session.execute(
+                    delete(MixcutAssetTag).where(MixcutAssetTag.mixcut_asset_id == row.id)
+                )
+                for tag_id in dict.fromkeys(tag_ids):
+                    self.session.add(MixcutAssetTag(mixcut_asset_id=row.id, tag_id=tag_id))
+                touched = True
         if touched:
             # 分类状态变了：版本 +1，让「发起时快照」的 AI 建议在应用时能被判为过期。
             row.classification_version += 1
@@ -956,17 +965,17 @@ class MixcutAssetService:
                 raise MixcutCategoryNotFound()
             await self._require_category(category_id)
             if targets:
-                await self.session.execute(
-                    update(MixcutAsset)
-                    .where(MixcutAsset.id.in_(targets))
-                    .values(
-                        category_id=category_id,
-                        # 分类状态被改写：版本 +1（AI 建议的过期判断靠它）。
-                        classification_version=MixcutAsset.classification_version + 1,
-                    )
-                )
                 changed = [target for target in targets if category_of[target] != category_id]
                 if changed:
+                    await self.session.execute(
+                        update(MixcutAsset)
+                        .where(MixcutAsset.id.in_(changed))
+                        .values(
+                            category_id=category_id,
+                            # 分类状态被改写：版本 +1（AI 建议的过期判断靠它）。
+                            classification_version=MixcutAsset.classification_version + 1,
+                        )
+                    )
                     await self.session.execute(
                         delete(MixcutAssetTag).where(
                             MixcutAssetTag.mixcut_asset_id.in_(changed)
@@ -990,24 +999,38 @@ class MixcutAssetService:
                     )
                 ).all()
             )
+            added_targets: set[str] = set()
             for reference_id in targets:
                 for tag_id in tag_ids:
                     if (reference_id, tag_id) not in pairs:
                         self.session.add(
                             MixcutAssetTag(mixcut_asset_id=reference_id, tag_id=tag_id)
                         )
-            if targets and tag_ids:
-                await self._bump_versions(targets)
+                        added_targets.add(reference_id)
+            if added_targets:
+                await self._bump_versions(sorted(added_targets))
             affected = len(targets)
         elif action == "removeTags":
             if targets and tag_ids:
-                await self.session.execute(
-                    delete(MixcutAssetTag).where(
-                        MixcutAssetTag.mixcut_asset_id.in_(targets),
-                        MixcutAssetTag.tag_id.in_(list(tag_ids)),
+                attached = {
+                    str(reference_id)
+                    for reference_id, _tag_id in (
+                        await self.session.execute(
+                            select(MixcutAssetTag.mixcut_asset_id, MixcutAssetTag.tag_id).where(
+                                MixcutAssetTag.mixcut_asset_id.in_(targets),
+                                MixcutAssetTag.tag_id.in_(list(tag_ids)),
+                            )
+                        )
+                    ).all()
+                }
+                if attached:
+                    await self.session.execute(
+                        delete(MixcutAssetTag).where(
+                            MixcutAssetTag.mixcut_asset_id.in_(targets),
+                            MixcutAssetTag.tag_id.in_(list(tag_ids)),
+                        )
                     )
-                )
-                await self._bump_versions(targets)
+                    await self._bump_versions(sorted(attached))
             affected = len(targets)
         elif action == "remove":
             if targets:

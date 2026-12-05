@@ -916,3 +916,95 @@ def test_classification_version_bumps_on_classification_writes(
 
     # 造的标签用完删掉：别把词表留给别的文件的计数断言。
     assert client.delete(f"{API}/mixcut/tags/{tag_id}", headers=headers).status_code == 200
+
+
+def test_same_category_and_tags_do_not_bump_classification_version(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """无变化保存不作废已付费建议：类别/标签集合没变就不递增版本。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+
+    changed = client.patch(
+        f"{API}/mixcut/assets/{reference_id}",
+        json={"categoryId": "cat_front"},
+        headers=headers,
+    )
+    assert changed.status_code == 200, changed.text
+    assert _asset_row(reference_id)["classification_version"] == 1
+
+    same = client.patch(
+        f"{API}/mixcut/assets/{reference_id}",
+        json={"categoryId": "cat_front"},
+        headers=headers,
+    )
+    assert same.status_code == 200, same.text
+    assert _asset_row(reference_id)["classification_version"] == 1
+
+    bulk = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": [reference_id], "action": "setCategory", "categoryId": "cat_front"},
+        headers=headers,
+    )
+    assert bulk.status_code == 200, bulk.text
+    assert _asset_row(reference_id)["classification_version"] == 1
+
+
+def test_bulk_tag_writes_without_a_real_change_keep_the_version(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """重复加同一条标签、摘一条没挂上的标签都不是分类变化。"""
+    import uuid
+
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    assert (
+        client.patch(
+            f"{API}/mixcut/assets/{reference_id}",
+            json={"categoryId": "cat_front"},
+            headers=headers,
+        ).status_code
+        == 200
+    )
+    assert _asset_row(reference_id)["classification_version"] == 1
+
+    tag = client.post(
+        f"{API}/mixcut/tags",
+        json={"name": f"无变化标签-{uuid.uuid4().hex[:8]}", "categoryId": "cat_front"},
+        headers=headers,
+    )
+    assert tag.status_code == 201, tag.text
+    tag_id = tag.json()["data"]["id"]
+    try:
+        for _ in range(2):
+            added = client.post(
+                f"{API}/mixcut/assets/bulk",
+                json={"assetIds": [reference_id], "action": "addTags", "tagIds": [tag_id]},
+                headers=headers,
+            )
+            assert added.status_code == 200, added.text
+        # 第一次真的加了标签 +1，第二次同一条标签不该再 +1。
+        assert _asset_row(reference_id)["classification_version"] == 2
+
+        # 摘一条从没挂上的标签：集合没变，版本不动。
+        other = client.post(
+            f"{API}/mixcut/tags",
+            json={"name": f"未挂标签-{uuid.uuid4().hex[:8]}", "categoryId": "cat_front"},
+            headers=headers,
+        )
+        assert other.status_code == 201, other.text
+        other_id = other.json()["data"]["id"]
+        removed = client.post(
+            f"{API}/mixcut/assets/bulk",
+            json={"assetIds": [reference_id], "action": "removeTags", "tagIds": [other_id]},
+            headers=headers,
+        )
+        assert removed.status_code == 200, removed.text
+        assert _asset_row(reference_id)["classification_version"] == 2
+        assert client.delete(f"{API}/mixcut/tags/{other_id}", headers=headers).status_code == 200
+    finally:
+        assert client.delete(f"{API}/mixcut/tags/{tag_id}", headers=headers).status_code == 200
