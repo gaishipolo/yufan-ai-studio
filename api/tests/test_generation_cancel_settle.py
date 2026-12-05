@@ -8,11 +8,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from generation.runner import GenerationRunner, JOB_POLL
+from generation.runner import JOB_POLL, GenerationRunner
 from generation.store import CancelSettleable
 from infra.ai.base import Capability, GenerationProgress, GenerationState
-from infra.queue.memory import MemoryJobQueue
 from infra.queue.base import Job
+from infra.queue.memory import MemoryJobQueue
 
 
 @pytest.fixture(autouse=True)
