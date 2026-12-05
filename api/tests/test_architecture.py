@@ -30,15 +30,72 @@ API_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = API_ROOT / "scripts"
 
 
+def _package_of(path: Path) -> tuple[str, ...]:
+    """这个文件所属的包（相对 `src` 的目录部分）。
+
+    不在 `src` 下时（合成文件）退回父目录名 —— 守卫只扫 `src` 里的真实文件，
+    这条兜底只服务测试。
+    """
+    try:
+        return path.relative_to(SRC).parts[:-1]
+    except ValueError:
+        return (path.parent.name,)
+
+
+def _dynamic_imports(node: ast.Call) -> set[str]:
+    """`importlib.import_module("...")` 这类**字符串**导入。
+
+    AST 里它根本不是 import 节点 —— 只扫 import 语句的话，
+    `importlib.import_module("modules.x")` 会从网眼里溜过去。
+    """
+    func = node.func
+    if isinstance(func, ast.Attribute):
+        if func.attr != "import_module" or not isinstance(func.value, ast.Name):
+            return set()
+        if func.value.id != "importlib":
+            return set()
+    elif isinstance(func, ast.Name):
+        if func.id != "import_module":
+            return set()
+    else:
+        return set()
+    return {
+        arg.value
+        for arg in node.args
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+    }
+
+
 def _imported_modules(path: Path) -> set[str]:
+    """这个文件导入的**模块名**（一律解析成绝对形式）。
+
+    三种写法都要看：
+
+    - `import x.y` / `from x.y import z`（绝对）；
+    - `from . import z` / `from ..x import z`（相对）—— 解析成绝对形式，
+      否则 `from ...modules.x import y` 这种跨层反向依赖会从扫描里溜过去；
+    - `importlib.import_module("modules.x")`（字符串）—— 见 `_dynamic_imports`。
+    """
     tree = ast.parse(path.read_text(encoding="utf-8"))
+    package = _package_of(path)
     found: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            found.add(node.module)
+        if isinstance(node, ast.ImportFrom):
+            if node.level:
+                # 相对 import：`level=1` 是当前包，`level=2` 是父包……
+                base = package[: max(0, len(package) - (node.level - 1))]
+                if node.module:
+                    found.add(".".join([*base, node.module]))
+                else:
+                    # `from . import x` → x 是当前包下的子模块
+                    found.update(".".join([*base, alias.name]) for alias in node.names)
+            elif node.module:
+                found.add(node.module)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 found.add(alias.name)
+        elif isinstance(node, ast.Call):
+            found.update(_dynamic_imports(node))
     return found
 
 
@@ -115,6 +172,31 @@ KNOWN_SCRIPT_MODULE_IMPORTS: dict[str, frozenset[str]] = {
     ),
 }
 
+
+
+def test_import_scanner_sees_relative_and_string_imports(tmp_path: Path) -> None:
+    """扫描器要看得见**相对 import**与**字符串 import**。
+
+    只看绝对 import 时，`from ...modules.x import y` 与
+    `importlib.import_module("modules.x")` 都从网眼里溜过去 —— 而这两种
+    正是绕过「底层不许反向依赖业务模块」最容易想到的写法。
+
+    守卫本身现在**零违规**（这是补网，不是补红线）→ 没有真实违规可抓时，
+    只能用合成文件证明「网眼补上了」。
+    """
+    source = tmp_path / "core" / "sneaky.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "from ...modules.image.models import ImageJob\n"
+        "import importlib\n"
+        "importlib.import_module('modules.task.models')\n",
+        encoding="utf-8",
+    )
+
+    found = _imported_modules(source)
+
+    assert "modules.image.models" in found, "相对 import 没被解析成绝对模块名"
+    assert "modules.task.models" in found, "字符串 import 没被扫到"
 
 
 def test_repo_scripts_are_importable() -> None:
