@@ -32,6 +32,13 @@ describe('ErrorState', () => {
     expect(screen.getByText('连接不上服务')).toBeInTheDocument();
   });
 
+  it('501 说清是接口没实现，不说「连接不上服务」', () => {
+    render(<ErrorState error={new ApiError('[mock] 未实现的接口：GET /api/v1/xxx', 501)} />);
+
+    expect(screen.getByText('这个接口还没有实现')).toBeInTheDocument();
+    expect(screen.queryByText('连接不上服务')).toBeNull();
+  });
+
   it('非 ApiError 用调用方给的语境标题兜底', () => {
     render(<ErrorState error="boom" title="任务加载失败" />);
 

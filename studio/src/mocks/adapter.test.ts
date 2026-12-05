@@ -98,6 +98,52 @@ describe('mock adapter · 单个任务', () => {
   it('未实现的接口直接报错，不会静默返回空数据', async () => {
     await expect(call('get', '/unknown-endpoint')).rejects.toThrow(/未实现的接口/);
   });
+
+  it('未实现的接口给 501：前端要能把它与「连不上服务」分开', async () => {
+    /* 没有 response 的裸错误会被归一成 status < 0，界面于是说
+       「连接不上服务 / 请确认后端已启动」—— 方向指错了。 */
+    await expect(call('get', '/unknown-endpoint')).rejects.toMatchObject({
+      response: { status: 501 },
+    });
+  });
+});
+
+describe('mock adapter · 模板规格', () => {
+  /* templates 模块以前没有 mock，模板库与模板封装在 mock 模式下整页报
+     「连接不上服务」。这里钉住：列表、详情、编译、标签、上限都能拿到。 */
+  it('已发布列表与详情都能命中', async () => {
+    const list = await call<{ items: { key: string }[]; total: number }>(
+      'get',
+      '/template-specs/published',
+    );
+    expect(list.body.data?.items.length).toBeGreaterThan(0);
+    expect(list.body.data?.total).toBe(list.body.data?.items.length);
+
+    const key = list.body.data?.items[0].key as string;
+    const detail = await call<{ key: string }>('get', `/template-specs/${key}`);
+    expect(detail.body.data?.key).toBe(key);
+  });
+
+  it('编译按模板给回提示词与模型', async () => {
+    const { body } = await call<{ prompt: string; model: string }>(
+      'post',
+      '/template-specs/chaoshi/compile',
+    );
+    expect(body.data?.prompt).toContain('超市抢购');
+    expect(body.data?.model).toBe('seedance-2.5');
+  });
+
+  it('标签词表与发布上限拿得到', async () => {
+    const tags = await call<{ id: string }[]>('get', '/template-specs/tags');
+    expect(tags.body.data?.length).toBeGreaterThan(0);
+
+    const limits = await call<{ promptExecutionLimit: number }>('get', '/template-specs/limits');
+    expect(limits.body.data?.promptExecutionLimit).toBeGreaterThan(0);
+  });
+
+  it('不存在的模板给 404 语义的业务错误，而不是空对象', async () => {
+    await expect(call('get', '/template-specs/not-exist')).rejects.toThrow('模板不存在');
+  });
 });
 
 describe('mock adapter · 写操作', () => {

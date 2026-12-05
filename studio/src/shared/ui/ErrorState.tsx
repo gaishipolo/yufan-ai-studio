@@ -37,6 +37,15 @@ function describe(error: unknown, fallbackTitle: string): { title: string; detai
   if (status === -1) {
     return { title: '连接不上服务', detail: '请检查网络，或确认后端服务已启动。' };
   }
+  if (status === 501) {
+    /* 501 是「这个接口没实现」，不是「服务没起来」。
+       mock 演示环境里它通常是「这一条还没写假数据」——
+       说成连不上服务会把人引去查后端进程，方向就错了。 */
+    return {
+      title: '这个接口还没有实现',
+      detail: error.message || '该接口在当前环境里不可用。',
+    };
+  }
   if (status >= 500) {
     return { title: '服务端出错了', detail: error.message || '请稍后重试；若持续失败请联系管理员。' };
   }

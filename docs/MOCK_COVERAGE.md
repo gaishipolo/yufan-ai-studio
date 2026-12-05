@@ -3,8 +3,8 @@
 # Mock 覆盖率（只记录，不作门禁）
 
 后端端点 171 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 82 条（来自 `mockRouteTable()`），
-按「同方法 + 正则能匹配」判定疑似覆盖 85 条。
+已注册 mock 路由 100 条（来自 `mockRouteTable()`），
+按「同方法 + 正则能匹配」判定疑似覆盖 103 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
 > 一条 handler 可以覆盖多个端点（例如 `/tasks/([\w-]+)` 同时命中详情与删除），
@@ -99,30 +99,12 @@
 | POST | `/api/v1/template-cases/{}/offline` |
 | POST | `/api/v1/template-cases/{}/online` |
 | POST | `/api/v1/template-cases/{}/restore` |
-| GET | `/api/v1/template-specs` |
-| POST | `/api/v1/template-specs` |
-| DELETE | `/api/v1/template-specs/{}` |
-| GET | `/api/v1/template-specs/{}` |
-| POST | `/api/v1/template-specs/{}/compile` |
-| POST | `/api/v1/template-specs/{}/disable` |
-| GET | `/api/v1/template-specs/{}/estimated-cost` |
-| GET | `/api/v1/template-specs/{}/estimated-cost/models` |
-| POST | `/api/v1/template-specs/{}/publish` |
-| POST | `/api/v1/template-specs/{}/publish-test` |
-| POST | `/api/v1/template-specs/{}/restore` |
-| PATCH | `/api/v1/template-specs/{}/tags` |
-| POST | `/api/v1/template-specs/{}/withdraw` |
 | POST | `/api/v1/template-specs/debug/rewrite` |
 | PUT | `/api/v1/template-specs/debug/settings` |
 | GET | `/api/v1/template-specs/debug/templates` |
-| GET | `/api/v1/template-specs/limits` |
-| GET | `/api/v1/template-specs/published` |
-| GET | `/api/v1/template-specs/tags` |
 | POST | `/api/v1/template-specs/tags` |
 | DELETE | `/api/v1/template-specs/tags/{}` |
 | PATCH | `/api/v1/template-specs/tags/{}` |
 | PATCH | `/api/v1/template-specs/tags/{}/parent` |
-| GET | `/api/v1/template-specs/trash` |
-| POST | `/api/v1/template-specs/validate` |
 
-（未命中 86 条；已命中 85 条不在本表重复列出。）
+（未命中 68 条；已命中 103 条不在本表重复列出。）
