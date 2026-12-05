@@ -192,6 +192,27 @@ def validate_declared_params(
         raise BadRequest("模板参数有误：" + "；".join(problems))
 
 
+def reject_unknown_params(
+    model_id: str, schema: Mapping[str, Any], values: Mapping[str, Any]
+) -> None:
+    """有参数不在模型声明的 `param_schema` 里 → 400。
+
+    **口径只有这一份**（core 是唯一事实源）。以前任务链自己抄了一遍，而生图链
+    走的是 `resolve_params` 里那段内联检查 —— 两处都在，改一处就会分叉。
+
+    单独抽成函数的原因：`resolve_params` 的调用方有时会传一个**收窄过的**
+    schema（只含用户真给了值的键，避免把默认值补进来落库）。那种情况下
+    `resolve_params` 内部的检查永远命中不了（values 的键必然都在收窄的 schema
+    里），必须由调用方拿**完整 schema** 单独调这一句。
+    """
+    unknown = [key for key in values if key not in schema]
+    if unknown:
+        raise BadRequest(
+            f"模型 {model_id!r} 不接受参数 {unknown}，可用参数: {list(schema) or '无'}",
+            details={"unknownParams": unknown, "availableParams": list(schema)},
+        )
+
+
 def resolve_params(
     model_id: str,
     schema: Mapping[str, Any],
@@ -214,12 +235,7 @@ def resolve_params(
         # 恰恰是这个模型唯一接受的参数。原样透传，交给供应商判断。
         return dict(values)
 
-    unknown = [key for key in values if key not in schema]
-    if unknown:
-        raise BadRequest(
-            f"模型 {model_id!r} 不接受参数 {unknown}，可用参数: {list(schema) or '无'}",
-            details={"unknownParams": unknown, "availableParams": list(schema)},
-        )
+    reject_unknown_params(model_id, schema, values)
 
     nulls = sorted(key for key, value in values.items() if value is None)
     if nulls:

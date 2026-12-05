@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from core.exceptions import BadRequest
-from core.param_schema import resolve_params
+from core.param_schema import reject_unknown_params, resolve_params
 from infra.ai.base import Capability, ModelSpec
 from infra.ai.router import ModelRouter
 
@@ -225,13 +225,13 @@ def resolve_extra_params(
         # 参数。原样透传，交给供应商判断（与 `resolve_params` 同一口径）。
         return dict(values)
 
-    unknown = sorted(key for key in values if key not in schema)
-    if unknown:
-        raise BadRequest(
-            f"模型 {spec.label!r} 不接受参数 {unknown}，"
-            f"可用参数: {sorted(schema) or '无'}",
-            details={"unknownParams": unknown, "availableParams": sorted(schema)},
-        )
+    # 「未声明键一律拒绝」的口径在 core（唯一事实源）：这里必须传**完整 schema**，
+    # 因为下面交出去的 `subset` 是收窄过的（见末段的说明）—— 收窄之后
+    # `resolve_params` 内部的同一条检查就再也命中不了了。
+    #
+    # 实证：把这一句删掉（只删本文件原来的预检、不补这一句）不会变回「静默忽略」，
+    # 而是未声明的键流进 `_coerce` 直接 500 —— 比 400 更难查。
+    reject_unknown_params(spec.label, schema, values)
 
     # `null` 的判定在 core（`resolve_params`）：四条链共用一份口径，
     # 早先这里自己抄了一份，与生图链的答案不同（同一条计划 P2-12）。
