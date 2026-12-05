@@ -52,7 +52,13 @@ _SNAPSHOT_KEYS = ("assetId", "name", "version", "sha256", "content", "sizeBytes"
 
 
 def _total_bytes(refs: Sequence[Mapping[str, Any]]) -> int:
-    return sum(len(str(item.get("content") or "")) for item in refs)
+    """正文总量（**字节**）。
+
+    按字符数算的话，中文 UTF-8 三字节一字 → 256K 字符 ≈ 768KB，闸门实际放宽
+    约 3 倍，而报错里的「KB」与真实字节对不上。常量名与注释说的都是字节，
+    所以这是实现错了，不是口径要改。
+    """
+    return sum(len(str(item.get("content") or "").encode("utf-8")) for item in refs)
 
 
 def dumps_text_refs(refs: Sequence[Mapping[str, Any]]) -> str:
