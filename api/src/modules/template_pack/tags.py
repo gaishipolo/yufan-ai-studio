@@ -155,7 +155,11 @@ class TagService:
         self.session = session
 
     async def list_tags(
-        self, actor: CurrentUser, *, scope: str = "all"
+        self,
+        actor: CurrentUser,
+        *,
+        scope: str = "all",
+        status: str = "published",
     ) -> list[TagOut]:
         """词表 + 每个标签的模板数。
 
@@ -164,6 +168,9 @@ class TagService:
         - `mine`（模板封装）：本人、未删除的全部状态；
         - `published`（模板库）：所有已发布、未删除；
         - `all`：全部未删除。
+
+        `scope=published` 时必须同时给 `status`：模板库默认只看已发布，
+        切到测试中时计数也必须只算测试中，否则会出现“标签写 3、点进去 0 条”。
         """
         rows = await all_tags(self.session)
         _parent, depth, path = tree_index(rows)
@@ -171,7 +178,7 @@ class TagService:
         if scope == "mine":
             spec_stmt = spec_stmt.where(TemplateSpec.owner_id == actor.id)
         elif scope == "published":
-            spec_stmt = spec_stmt.where(TemplateSpec.status == "published")
+            spec_stmt = spec_stmt.where(TemplateSpec.status == status)
         specs = (await self.session.scalars(spec_stmt)).all()
         counts: dict[str, int] = {row.id: 0 for row in rows}
         children = children_of(rows)

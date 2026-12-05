@@ -4,10 +4,11 @@ import userEvent from '@testing-library/user-event';
 import {MemoryRouter} from 'react-router-dom';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {TagOut, TemplateSpecOut} from '@/shared/api/schema';
+import {useSessionStore} from '@/shared/access/session';
 import {SpecLibrary} from './SpecLibrary';
 import {confirmStillValid} from './submitGuard';
 
-const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, tagState, estimateState, rangeState} = vi.hoisted(() => ({
+const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, publishedStatusCalls, testingState, tagState, estimateState, rangeState} = vi.hoisted(() => ({
   compileMock: vi.fn(),
   createTaskMock: vi.fn(),
   generateImageMock: vi.fn(),
@@ -19,9 +20,15 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
     error: null as unknown,
     refetch: vi.fn(),
     emptyWhenFiltered: false,
+    /* 模拟切档时的加载：工具栏与状态筛选必须留着，只有网格换骨架。 */
+    loading: false,
   },
   /* 筛选条选中后传给 usePublishedSpecs 的 tagIds —— 守卫「真的发后端筛了」。 */
   publishedTagCalls: [] as string[][],
+  /* 每次请求带的状态 —— 守卫「默认已发布、切档真的换了集合」。 */
+  publishedStatusCalls: [] as ('published' | 'testing')[],
+  /* 「测试中」集合：只有它非空时，切到测试中才有卡片。 */
+  testingState: {current: null as TemplateSpecOut | null},
   tagState: {current: [] as TagOut[]},
   /* 右栏预估：钩子返回什么、被哪一组 (key, version, model) 调用过。 */
   estimateState: {
@@ -36,26 +43,31 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
 }));
 
 vi.mock('@/entities/template-spec/api/spec.queries', () => ({
-  usePublishedSpecs: (tagIds: string[] = []) => {
+  usePublishedSpecs: (tagIds: string[] = [], status: 'published' | 'testing' = 'published') => {
     publishedTagCalls.push(tagIds);
+    publishedStatusCalls.push(status);
+    const baseItems =
+      status === 'testing'
+        ? testingState.current
+          ? [testingState.current]
+          : []
+        : [specState.current];
+    const items =
+      publishedState.emptyWhenFiltered && tagIds.length ? [] : baseItems;
     return {
-      data: publishedState.isError
-        ? undefined
-        : {
-            items:
-              publishedState.emptyWhenFiltered && tagIds.length
-                ? []
-                : [specState.current],
-            total: publishedState.emptyWhenFiltered && tagIds.length ? 0 : 1,
-          },
-      isLoading: false,
+      data: publishedState.isError ? undefined : {items, total: items.length},
+      isLoading: publishedState.loading,
       isError: publishedState.isError,
       error: publishedState.error,
       isFetching: false,
       refetch: publishedState.refetch,
     };
   },
-  useTemplateTags: () => ({data: tagState.current, isPending: false}),
+  useTemplateTags: (_scope?: string, _status?: string) => ({
+    data: tagState.current,
+    isPending: false,
+    isFetching: false,
+  }),
   useSpecCompile: () => ({mutateAsync: compileMock, isPending: false}),
   useSpecEstimatedCost: (key: string | null, version: number | null, model: string | null) => {
     estimateState.calls.push([key, version, model]);
@@ -168,6 +180,27 @@ const SPEC: TemplateSpecOut = {
   },
 };
 
+/** 别人（`u2`）放在「测试中」的模板：非作者看得见卡片，但选中不了。 */
+const OTHER_TESTING: TemplateSpecOut = {
+  ...SPEC,
+  id: 's2',
+  key: 'product-testing',
+  name: '测试中的商品替换',
+  ownerId: 'u2',
+  status: 'testing',
+  latest: {
+    ...SPEC.latest!,
+    prompt: '',
+    params: {},
+    slots: [],
+    demoAssetId: null,
+  },
+  demoAssetId: null,
+};
+
+/** 登录成 `u1`：`SPEC` 的作者。用例里各自改 id 来测「是不是作者」。 */
+const SIGNED_IN = {id: 'u1', name: 'u1', roles: [], permissions: []};
+
 const LIBTV = {
   id: 'libtv-wan3-replacement',
   label: 'LibTV · 720P 视频替换',
@@ -222,9 +255,14 @@ const TEMPLATE_TAGS: TagOut[] = [
 
 beforeEach(() => {
   specState.current = SPEC;
+  testingState.current = null;
   tagState.current = TEMPLATE_TAGS;
   publishedState.emptyWhenFiltered = false;
+  publishedState.loading = false;
   publishedTagCalls.length = 0;
+  publishedStatusCalls.length = 0;
+  /* 会话是全局 store：上一个用例登录成谁，会带进下一个用例。 */
+  useSessionStore.setState({subject: SIGNED_IN});
   estimateState.calls.length = 0;
   estimateState.current = {
     isPending: false,
@@ -870,6 +908,89 @@ describe('模板库：标签筛选与卡片标签', () => {
       expect(within(value).queryByRole('button', {name: /6036/})).toBeNull(),
     );
     expect(within(value).getByRole('button', {name: /写实/})).toBeInTheDocument();
+  });
+});
+
+
+describe('模板库：已发布 / 测试中', () => {
+  it('默认请求已发布，切到测试中后请求 testing', async () => {
+    const user = userEvent.setup();
+    renderLibrary();
+
+    expect(publishedStatusCalls.at(-1)).toBe('published');
+
+    await user.click(screen.getByRole('radio', {name: '测试中'}));
+
+    expect(publishedStatusCalls.at(-1)).toBe('testing');
+  });
+
+  it('非作者看到测试中卡片但不能选中/生成', async () => {
+    useSessionStore.setState({
+      subject: {id: 'u1', name: 'u1', roles: [], permissions: []},
+    });
+    testingState.current = OTHER_TESTING;
+    const user = userEvent.setup();
+    renderLibrary();
+
+    await user.click(screen.getByRole('radio', {name: '测试中'}));
+    await user.click(screen.getByRole('button', {name: /测试中的商品替换/}));
+
+    expect(screen.getByText('仅作者可测试')).toBeInTheDocument();
+    expect(compileMock).not.toHaveBeenCalled();
+  });
+
+  it('作者自己的测试中卡片可以选中', async () => {
+    useSessionStore.setState({
+      subject: {id: 'u1', name: 'u1', roles: [], permissions: []},
+    });
+    testingState.current = {...OTHER_TESTING, ownerId: 'u1'};
+    const user = userEvent.setup();
+    renderLibrary();
+
+    await user.click(screen.getByRole('radio', {name: '测试中'}));
+    await user.click(screen.getByRole('button', {name: /测试中的商品替换/}));
+
+    expect(screen.queryByText('仅作者可测试')).not.toBeInTheDocument();
+  });
+
+  it('加载中时工具栏与状态筛选留在原地，网格换骨架而不是空态', () => {
+    publishedState.loading = true;
+    const {container} = renderLibrary();
+
+    /* 切档加载是「换集合」，不是跳页：搜索框和两档状态都得还在，
+       否则用户刚要换个档就没得换了。 */
+    expect(screen.getByLabelText('搜索模板')).toBeInTheDocument();
+    expect(screen.getByRole('radio', {name: '已发布'})).toBeInTheDocument();
+    expect(screen.getByRole('radio', {name: '测试中'})).toBeInTheDocument();
+
+    /* 网格里是骨架（6 张），不是「没有符合筛选条件的模板」或整页空态。 */
+    expect(
+      container.querySelectorAll('.animate-pulse').length,
+    ).toBeGreaterThanOrEqual(6);
+    expect(screen.queryByText('没有符合筛选条件的模板')).not.toBeInTheDocument();
+    expect(screen.queryByText('还没有已发布的模板')).not.toBeInTheDocument();
+  });
+
+  it('已发布档一张能用的都没有时，右栏是中性占位而不是「正在测试中」', () => {
+    /* 已发布档里只有别人的测试中模板：能用的一张都没有，但当前档不是「测试中」，
+       兜底文案不能把它们说成「这些模板正在测试中」。 */
+    specState.current = OTHER_TESTING;
+    renderLibrary();
+
+    expect(screen.getByText('左侧选一个模板')).toBeInTheDocument();
+    expect(screen.queryByText('这些模板正在测试中')).not.toBeInTheDocument();
+  });
+
+  it('测试中档没有能用的模板时，右栏仍说明「只有作者可以填表和生成」', async () => {
+    testingState.current = OTHER_TESTING;
+    const user = userEvent.setup();
+    renderLibrary();
+
+    await user.click(screen.getByRole('radio', {name: '测试中'}));
+
+    expect(screen.getByText('这些模板正在测试中')).toBeInTheDocument();
+    expect(screen.getByText('只有作者可以填表和生成。')).toBeInTheDocument();
+    expect(screen.queryByText('左侧选一个模板')).not.toBeInTheDocument();
   });
 });
 

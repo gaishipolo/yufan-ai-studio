@@ -66,10 +66,12 @@ from modules.template_pack.spec_service import (
     get_out,
     list_out,
     publish,
+    publish_test,
     restore,
     save,
     set_tags,
     validate,
+    withdraw,
 )
 from modules.template_pack.tags import TagService
 
@@ -142,10 +144,19 @@ async def list_tags(
     session: SessionDep,
     actor: TemplatePackReadDep,
     scope: Literal["all", "mine", "published"] = Query(
-        default="all", description="计数口径：all / 我的全部状态 / 已发布"
+        default="all", description="计数口径：all / 我的全部状态 / 模板库"
+    ),
+    status_filter: Literal["published", "testing"] = Query(
+        default="published",
+        alias="status",
+        description="scope=published 时的计数状态",
     ),
 ) -> ApiResponse[list[TagOut]]:
-    return ApiResponse.ok(await TagService(session).list_tags(actor, scope=scope))
+    return ApiResponse.ok(
+        await TagService(session).list_tags(
+            actor, scope=scope, status=status_filter
+        )
+    )
 
 
 @router.post(
@@ -229,10 +240,14 @@ async def list_specs(
     )
 
 
-@router.get("/published", summary="模板库：已发布的规格卡片")
+@router.get("/published", summary="模板库：已发布 / 测试中卡片")
 async def list_published_specs(
     session: SessionDep,
     actor: TemplatePackReadDep,
+    status_filter: Annotated[
+        Literal["published", "testing"],
+        Query(alias="status", description="已发布 / 测试中"),
+    ] = "published",
     keyword: str = Query(default="", max_length=80),
     tag_ids: Annotated[list[str] | None, Query(alias="tagIds")] = None,
     target: Annotated[
@@ -247,6 +262,7 @@ async def list_published_specs(
             session,
             actor,
             published_only=True,
+            library_status=status_filter,
             keyword=keyword,
             tag_ids=tuple(tag_ids or ()),
             target=target,
@@ -421,6 +437,38 @@ async def publish_spec(
     return ApiResponse.ok(
         await publish(session, actor, key, expected_revision=expected_revision)
     )
+
+
+@router.post(
+    "/{key}/publish-test",
+    summary="发布测试版（仅作者可测试）",
+    dependencies=[_WRITE_LIMIT],
+)
+async def publish_test_spec(
+    key: str,
+    session: SessionDep,
+    actor: TemplatePackPublishDep,
+    expected_revision: Annotated[
+        int | None,
+        Query(alias="expectedRevision", ge=1, description="预检/保存时看到的修订号"),
+    ] = None,
+) -> ApiResponse[SpecPublishOut]:
+    return ApiResponse.ok(
+        await publish_test(
+            session, actor, key, expected_revision=expected_revision
+        )
+    )
+
+
+@router.post(
+    "/{key}/withdraw",
+    summary="已发布 → 测试中（立即取消其他人的使用资格）",
+    dependencies=[_WRITE_LIMIT],
+)
+async def withdraw_spec(
+    key: str, session: SessionDep, actor: TemplatePackPublishDep
+) -> ApiResponse[TemplateSpecOut]:
+    return ApiResponse.ok(await withdraw(session, actor, key))
 
 
 @router.post("/{key}/disable", summary="下架（历史版本保留）", dependencies=[_WRITE_LIMIT])
