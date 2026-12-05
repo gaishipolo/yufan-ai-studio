@@ -619,13 +619,13 @@ export default function MixcutAssetsPage() {
     if (!clipboard || clipboard.kind !== 'folder') return;
     const folderId = clipboard.ids[0];
     if (!folderId) return;
+    const folder = folderRows.find((row) => row.folder.id === folderId)?.folder;
     if (clipboard.mode === 'cut') {
       // 目录属于产品：剪切粘贴 = 改 parent（同产品内），跨产品只能复制。
       if (clipboard.source.productId !== productId) {
         toast('目录不能跨产品移动，请改用复制');
         return;
       }
-      const folder = folderRows.find((row) => row.folder.id === folderId)?.folder;
       if (!folder) {
         toast('原目录已不在当前产品');
         return;
@@ -654,6 +654,19 @@ export default function MixcutAssetsPage() {
         },
       );
       return;
+    }
+    // 复制也要挡成环：后端会拒绝，但前端先说清楚原因，别等一次 422。
+    // 原目录不在当前产品树上时拿不到祖先链（跨产品复制），交给后端兜底。
+    if (folder) {
+      const decision = canDropFolderInto(
+        folderRows.map((row) => row.folder),
+        folder.id,
+        targetFolderId,
+      );
+      if (!decision.ok) {
+        toast(decision.reason ?? '不能放到该位置');
+        return;
+      }
     }
     copyFolder.mutate(
       { id: folderId, body: { productId, parentId: targetFolderId } },

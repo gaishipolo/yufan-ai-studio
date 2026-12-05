@@ -348,6 +348,22 @@ describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
     );
   });
 
+  it('复制目录到自己的子目录被拒绝，不发复制请求', async () => {
+    const user = userEvent.setup();
+    renderExplorer();
+
+    fireEvent.contextMenu(treeItem('根目录'));
+    let menu = await screen.findByRole('menu');
+    await user.click(within(menu).getByRole('menuitem', { name: /复制此目录/ }));
+
+    fireEvent.contextMenu(treeItem('子目录'));
+    menu = await screen.findByRole('menu');
+    await user.click(within(menu).getByRole('menuitem', { name: /粘贴到「子目录」/ }));
+
+    expect(copyFolderMock).not.toHaveBeenCalled();
+    expect(toastMock).toHaveBeenCalledWith('不能把目录移到自己的子目录');
+  });
+
   it('剪切目录后粘到别的分支 = 改 parent，不进自己的子树', async () => {
     const user = userEvent.setup();
     renderExplorer();
