@@ -290,3 +290,82 @@ def test_lease_ttl_must_outlive_the_execution_budget() -> None:
     explicit = PeriodicJob("image.reconcile", 3600.0, handler, timeout=120.0)
     assert handler_timeout(explicit) == 120.0
     assert lease_ttl(explicit) > 120.0
+
+
+class _RecordingLease:
+    """记录抢/放的次数：用来断言「超时那轮不释放租约」。"""
+
+    name = "recording"
+
+    def __init__(self) -> None:
+        self.acquired = 0
+        self.released = 0
+
+    def acquire(self, name: str, *, ttl: float = 60.0) -> bool:
+        self.acquired += 1
+        return True
+
+    def release(self, name: str) -> None:
+        self.released += 1
+
+
+async def test_timed_out_leader_only_job_keeps_its_lease() -> None:
+    """超时的那一轮**不释放租约**。
+
+    `wait_for` 只取消协程：卡在 `to_thread` 里的阻塞活（`shutil.rmtree`、
+    sqlite 的 backup API……）还在跑。立刻把租约交出去 = 邀请别的实例同时做同一件
+    不可逆的事 —— `lease_ttl` 留的那段余量就是为这个场景准备的，之前它
+    在超时路径上从未被用上。
+    """
+
+    async def hang() -> None:
+        await asyncio.sleep(3600)
+
+    elector = _RecordingLease()
+    scheduler = Scheduler(
+        [
+            PeriodicJob(
+                "asset.gc", 60.0, hang, immediate=True, leader_only=True, timeout=0.05
+            )
+        ],
+        elector=elector,  # type: ignore[arg-type]
+    )
+    scheduler.start(now=0.0)
+
+    executed = await asyncio.wait_for(scheduler.run_once(0.0), timeout=5)
+
+    assert executed == [], "超时不算执行成功"
+    assert elector.acquired == 1
+    assert elector.released == 0, (
+        "超时后把租约释放了：别的实例会同时接管这件不可逆的事"
+    )
+
+
+async def test_timed_out_leader_only_job_is_not_started_again_before_the_lease_expires() -> None:
+    """同一实例也不能在冷却期内再起一次不可逆任务。
+
+    租约没过期时 `acquire` 对「自己是持有者」是放行的（续租语义）——所以光靠
+    保留租约挡不住**本实例**再跑一次。冷却期补上这一段：宁可晚点做，也不要
+    把同一件不可逆的事做两遍。
+    """
+    calls: list[int] = []
+
+    async def hang() -> None:
+        calls.append(1)
+        await asyncio.sleep(3600)
+
+    scheduler = Scheduler(
+        [
+            PeriodicJob(
+                "asset.gc", 60.0, hang, immediate=True, leader_only=True, timeout=0.05
+            )
+        ],
+        elector=_RecordingLease(),  # type: ignore[arg-type]
+    )
+    scheduler.start(now=0.0)
+
+    await asyncio.wait_for(scheduler.run_once(0.0), timeout=5)
+    # 下一轮已经到期（every=60），但租约还没过期（TTL = 120 秒）→ 必须跳过
+    await asyncio.wait_for(scheduler.run_once(60.0), timeout=5)
+
+    assert calls == [1], "同一个不可逆任务被起了第二次"

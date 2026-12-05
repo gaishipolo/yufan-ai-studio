@@ -41,6 +41,10 @@ async def reconcile() -> None:
 `to_thread` 里的 handler 在取消之后还会再跑一会儿。留出余量，活着但卡住的
 实例才不会和接管者同时动手做同一件不可逆的事。
 
+所以超时那一轮**不释放租约**：`wait_for` 只取消协程，取消不掉的那个线程还在
+跑，立刻把租约交出去等于邀请别的实例同时动手。租约自然过期之前，本实例也不再
+起同一个任务 —— 宁可晚点做，不要同时做。
+
 删除/新增一个周期任务只改模块文件，`app.py` 不认识任何具体任务——这是它存在的意义。
 """
 
@@ -172,6 +176,10 @@ class Scheduler:
     ) -> None:
         self._jobs = list(periodic_jobs() if jobs is None else jobs)
         self._last: dict[str, float] = {}
+        # 超时后的冷却期：键是任务名，值是「冷却到什么时候」。
+        # 与 `run_once(now)` 用同一个单调钟。超时的那一轮里，那个「取消不掉」的
+        # 线程可能还在跑不可逆的活，所以到租约自然过期之前不再起同一个任务。
+        self._cooldown: dict[str, float] = {}
         # 不传就用单机选主器：直接构造的 Scheduler（测试、CLI）行为与以前一致
         self._elector: LeaderElector = elector if elector is not None else LocalLeaderElector()
 
@@ -237,20 +245,30 @@ class Scheduler:
             timeout = handler_timeout(job)
             acquired = False
             if job.leader_only:
+                # 上一轮超时：那个「取消不掉」的线程可能还在跑不可逆的活，
+                # 租约也还在手上（超时那轮故意不释放）。这一轮不能再起第二次 ——
+                # 宁可晚点做，也不要把同一件不可逆的事做两遍。
+                if self._cooldown.get(job.name, 0.0) > now:
+                    logger.debug(
+                        "周期任务 %s 上一轮超时，租约还没到期，本轮跳过", job.name
+                    )
+                    continue
                 # 租约 TTL 比执行上限长（见 `lease_ttl`）：老 handler 超时后
                 # 还在收尾时，租约仍在我手上，别人不会同时接管这件不可逆的事。
                 acquired = await self._acquire(job.name, lease_ttl(job))
                 if not acquired:
                     logger.debug("周期任务 %s 未抢到集群租约，跳过本轮", job.name)
                     continue
+            timed_out = False
             try:
                 await asyncio.wait_for(job.handler(), timeout=timeout)
             except TimeoutError:
                 # 单独一条日志：这是「代码没错、但它就是回不来」，和抛异常是两回事
                 # （超时多半是外部依赖卡住，异常多半是逻辑错）。两者排查方向完全不同。
+                timed_out = True
                 logger.error(
-                    "周期任务超时（>%.0f 秒）已取消：%s —— 期间本轮其它任务被推迟，"
-                    "且租约已到期，别的实例可能已接管",
+                    "周期任务超时（>%.0f 秒）已取消：%s —— 期间本轮其它任务被推迟；"
+                    "租约保留到自然过期，别的实例不会同时接管这件不可逆的事",
                     timeout,
                     job.name,
                 )
@@ -260,7 +278,14 @@ class Scheduler:
                 continue
             finally:
                 if acquired:
-                    await self._release(job.name)
+                    if timed_out:
+                        # **不释放租约**：那个取消不掉的线程可能还在跑不可逆的活，
+                        # 立刻释放等于邀请别的实例同时做同一件事（`lease_ttl` 的
+                        # 余量就是为这个场景留的）。租约自然过期之前，本实例也
+                        # 不再起这个任务。
+                        self._cooldown[job.name] = now + lease_ttl(job)
+                    else:
+                        await self._release(job.name)
             executed.append(job.name)
         return executed
 
