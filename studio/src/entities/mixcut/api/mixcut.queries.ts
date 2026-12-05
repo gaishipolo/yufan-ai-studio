@@ -80,6 +80,8 @@ function invalidateAssetViews(
   void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'asset'] });
   void client.invalidateQueries({ queryKey: mixcutKeys.assetSummary() });
   void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'taxonomy'] });
+  // 片段候选池按产品/目录/标签取素材：素材或分类一变，预览不能再挂旧候选。
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'pool-preview'] });
   if (options.folders ?? true) {
     void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'folders'] });
   }

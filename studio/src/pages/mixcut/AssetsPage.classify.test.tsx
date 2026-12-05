@@ -311,6 +311,21 @@ describe('剪辑素材库 · AI 分类入口', () => {
     expect(classificationSettingsMock).not.toHaveBeenCalled();
   });
 
+  it('只有分类权限时 Esc 也能撤销选择', async () => {
+    canMock.mockImplementation(
+      (permission: string) => permission === 'mixcut:asset:classify',
+    );
+    listMock.mockReturnValue(queryOf([UNCLASSIFIED_A]));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 待整理A.mp4' }));
+    expect(screen.getByText(/已选 1 条/)).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(/已选 1 条/)).not.toBeInTheDocument();
+  });
+
   it('只有素材读权限时：历史入口可见、能打开详情，但不能应用', async () => {
     // 读或分类任一即可回看历史（与后端同一口径）；写入仍只认 classify。
     canMock.mockImplementation((permission: string) => permission === 'mixcut:asset:read');

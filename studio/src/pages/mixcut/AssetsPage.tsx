@@ -33,6 +33,7 @@ import type {
 } from '@/shared/api/schema';
 import type { MixcutAssetSort } from '@/entities/mixcut/api/mixcut.api';
 import { useCan } from '@/shared/access/use-access';
+import { cn } from '@/shared/lib/cn';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
 import {
   useAddMixcutAssets,
@@ -894,8 +895,6 @@ export default function MixcutAssetsPage() {
   const keyHandler = useRef<(event: KeyboardEvent) => void>(() => {});
   keyHandler.current = (event) => {
     if (!showsGrid) return;
-    // 键盘快捷键都是整理动作；只有 classify 权限的人用不上，别让它发出注定 403 的请求。
-    if (!canManage) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest('textarea, select, [contenteditable="true"]')) return;
     if (
@@ -912,6 +911,8 @@ export default function MixcutAssetsPage() {
       resetSelection();
       return;
     }
+    // 其余快捷键都是整理动作；只有 classify 权限的人用不上，别发出注定 403 的请求。
+    if (!canManage) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (mod && key === 'c') {
@@ -1040,9 +1041,10 @@ export default function MixcutAssetsPage() {
         onContextMenu={(event) => {
           if (canManage) openAssetMenu(event, asset);
         }}
-        className={`relative flex aspect-[9/16] flex-col overflow-hidden rounded-panel border bg-panel hover:border-ink-soft focus-within:ring-2 focus-within:ring-primary/70 ${
-          isSelected ? 'border-primary ring-2 ring-primary/60' : 'border-line'
-        }`}
+        className={cn(
+          'relative flex aspect-[9/16] flex-col overflow-hidden rounded-panel border bg-panel hover:border-ink-soft focus-within:ring-2 focus-within:ring-primary/70',
+          isSelected ? 'border-primary shadow-selected' : 'border-line',
+        )}
       >
         <div className="relative min-h-0 flex-1">
           {isPlaying ? (

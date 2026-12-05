@@ -483,7 +483,7 @@ describe('剪辑素材库 · 新布局', () => {
     expect(article).not.toBeNull();
 
     await user.click(screen.getByRole('checkbox', { name: '选择 前段素材.png' }));
-    expect(article).toHaveClass('ring-2');
+    expect(article).toHaveClass('shadow-selected');
     expect(screen.getByText(/已选 1 条/)).toBeInTheDocument();
 
     await user.keyboard('{Escape}');

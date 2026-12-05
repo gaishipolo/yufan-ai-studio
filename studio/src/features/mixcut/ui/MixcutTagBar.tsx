@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { MixcutCategoryOut, MixcutTagOut } from '@/shared/api/schema';
 import { cn } from '@/shared/lib/cn';
 import { Skeleton } from '@/shared/ui';
@@ -23,6 +23,9 @@ interface MixcutTagBarProps {
   onCategoryChange: (categoryId: string) => void;
   onTagChange: (tag: MixcutTagOut | null) => void;
 }
+
+const TAG_ACTION =
+  'shrink-0 text-body text-ink-mute transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70';
 
 function CountBadge({ count, active }: { count: number; active: boolean }) {
   return (
@@ -52,6 +55,10 @@ export function MixcutTagBar({
   const [categoryQuery, setCategoryQuery] = useState('');
   const [tagQuery, setTagQuery] = useState('');
   const [showZeroTags, setShowZeroTags] = useState(false);
+  // 展开 0 条标签是当前类别的临时选择：换类别后回到默认收起。
+  useEffect(() => {
+    setShowZeroTags(false);
+  }, [categoryId]);
   const categoryTags = useMemo(() => {
     if (categoryId === 'all') return tags;
     if (categoryId === unclassifiedId) return [];
@@ -167,7 +174,7 @@ export function MixcutTagBar({
               onTagChange(null);
               onCategoryChange('');
             }}
-            className="shrink-0 text-body text-ink-mute underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            className={cn(TAG_ACTION, 'underline-offset-2 hover:underline')}
           >
             清除筛选
           </button>
@@ -230,7 +237,7 @@ export function MixcutTagBar({
               <button
                 type="button"
                 onClick={() => setShowZeroTags(true)}
-                className="shrink-0 text-body text-ink-mute transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                className={TAG_ACTION}
               >
                 显示 {hiddenZeroTagCount} 个 0 条标签
               </button>
@@ -239,7 +246,7 @@ export function MixcutTagBar({
               <button
                 type="button"
                 onClick={() => setShowZeroTags(false)}
-                className="shrink-0 text-body text-ink-mute transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                className={TAG_ACTION}
               >
                 收起 0 条标签
               </button>

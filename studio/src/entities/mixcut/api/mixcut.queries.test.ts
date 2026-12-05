@@ -143,12 +143,13 @@ describe('应用分类建议后的刷新链路', () => {
     });
     // 任务/建议不回读：响应的 task 直接写回分类任务缓存
     expect(setDataSpy).toHaveBeenCalledWith(mixcutKeys.classifyTask('task_1'), appliedTask);
-    // 列表、单个素材详情、未分类计数、类别/标签统计一起失效（前缀各自独立）
+    // 列表、单个素材详情、未分类计数、类别/标签统计、片段候选池一起失效（前缀各自独立）
     expect(invalidateSpy.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
       [...mixcutKeys.all, 'assets'],
       [...mixcutKeys.all, 'asset'],
       [...mixcutKeys.all, 'asset-summary'],
       [...mixcutKeys.all, 'taxonomy'],
+      [...mixcutKeys.all, 'pool-preview'],
     ]);
     // 写回的是响应里的任务，不是本地推断的
     expect(client.getQueryData(mixcutKeys.classifyTask('task_1'))).toEqual(appliedTask);
@@ -192,6 +193,7 @@ describe('素材写操作的查询失效范围', () => {
       [...mixcutKeys.all, 'asset'],
       [...mixcutKeys.all, 'asset-summary'],
       [...mixcutKeys.all, 'taxonomy'],
+      [...mixcutKeys.all, 'pool-preview'],
       [...mixcutKeys.all, 'folders'],
     ]);
     // 整体失效会把分类任务/建议一起打回重拉，打断分类轮询。
@@ -218,6 +220,7 @@ describe('素材写操作的查询失效范围', () => {
       expect(keys).not.toContainEqual(mixcutKeys.classifyTask('task_1'));
       expect(keys).not.toContainEqual([...mixcutKeys.all, 'orders']);
       expect(keys).toContainEqual([...mixcutKeys.all, 'assets']);
+      expect(keys).toContainEqual([...mixcutKeys.all, 'pool-preview']);
       expect(keys).toContainEqual([...mixcutKeys.all, 'products']);
     }
   });
@@ -243,6 +246,7 @@ describe('素材写操作的查询失效范围', () => {
     for (const keys of [copyKeys, moveKeys, folderKeys]) {
       // 跨产品搬移/复制会改产品卡的引用数，必须一起刷新。
       expect(keys).toContainEqual([...mixcutKeys.all, 'products']);
+      expect(keys).toContainEqual([...mixcutKeys.all, 'pool-preview']);
       expect(keys).not.toContainEqual([...mixcutKeys.all]);
       expect(keys).not.toContainEqual(mixcutKeys.classifyTask('task_1'));
     }

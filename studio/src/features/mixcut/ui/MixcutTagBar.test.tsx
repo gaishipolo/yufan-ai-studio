@@ -67,6 +67,29 @@ describe('标签筛选 · 零计数折叠与弱化', () => {
     expect(screen.queryByRole('button', { name: /显示 .* 0 条标签/ })).not.toBeInTheDocument();
   });
 
+  it('换类别后 0 条标签重新收起', async () => {
+    const user = userEvent.setup();
+    const view = renderBar();
+    await user.click(screen.getByRole('button', { name: /显示 1 个 0 条标签/ }));
+    expect(within(tagGroup()).getByRole('button', { name: /^空标签/ })).toBeInTheDocument();
+
+    view.rerender(
+      <MixcutTagBar
+        categories={CATEGORIES}
+        tags={TAGS}
+        categoryId="c1"
+        unclassifiedId="unclassified"
+        selectedTagId={null}
+        unclassifiedCount={0}
+        scopeCategoryTotal={2}
+        onCategoryChange={vi.fn()}
+        onTagChange={vi.fn()}
+      />,
+    );
+
+    expect(within(tagGroup()).queryByRole('button', { name: /^空标签/ })).not.toBeInTheDocument();
+  });
+
   it('选中的零计数标签不会因为折叠消失', () => {
     renderBar({ selectedTagId: 't2' });
 

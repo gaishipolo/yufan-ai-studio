@@ -157,6 +157,7 @@ export function FolderManagerModal({
                     ) : (
                       <>
                         <TextInput
+                          key={folder.sortOrder ?? 0}
                           type="number"
                           aria-label={`${folder.name} 排序`}
                           defaultValue={folder.sortOrder ?? 0}
