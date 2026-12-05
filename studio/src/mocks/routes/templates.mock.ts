@@ -116,11 +116,51 @@ const TESTING = makeSpec({
 /** 内存态：写操作改这里，列表与详情都从这里读 */
 const specs: TemplateSpecOut[] = [makeSpec(), TESTING];
 
-const TAGS: TagOut[] = [
+let TAGS: TagOut[] = [
   { id: 'tag-product', name: '产品', depth: 1, specCount: 1 },
   { id: 'tag-3030', name: '3030', parentId: 'tag-product', parentName: '产品', depth: 2, specCount: 1 },
   { id: 'tag-role', name: '角色', depth: 1, specCount: 0 },
 ];
+
+
+/* ------------------------------------------------------------------
+   词表 CRUD（模板标签）
+   ------------------------------------------------------------------
+   后端是 TagService：两级（parentId 空 = 一级维度）、同名冲突、
+   删父提子、删词表顺手清模板身上挂的 id。mock 只实现界面用得到的那几条，
+   但**状态是真的**：改了词表，卡片上的标签跟着变。
+   ------------------------------------------------------------------ */
+
+let tagSeq = 100;
+
+function tagOf(id: string): TagOut {
+  const tag = TAGS.find(item => item.id === id);
+  if (!tag) throw new Error('标签不存在');
+  return tag;
+}
+
+/** 计数口径与后端一致：一条标签的数字 = 挂了它自己**或它下级**的模板数。 */
+function recountTags() {
+  for (const tag of TAGS) {
+    const ids = [tag.id, ...TAGS.filter(item => item.parentId === tag.id).map(item => item.id)];
+    tag.specCount = specs.filter(
+      spec => !spec.deletedAt && (spec.tagIds ?? []).some(id => ids.includes(id)),
+    ).length;
+  }
+}
+
+function makeTag(name: string, parentId?: string): TagOut {
+  tagSeq += 1;
+  const parent = parentId ? tagOf(parentId) : undefined;
+  return {
+    id: `tag-${tagSeq}`,
+    name,
+    parentId: parent?.id ?? null,
+    parentName: parent?.name ?? null,
+    depth: parent ? 2 : 1,
+    specCount: 0,
+  };
+}
 
 function list(status?: string, keyword?: string): TemplateSpecOut[] {
   let items = specs.filter((spec) => !spec.deletedAt);
@@ -138,6 +178,14 @@ function list(status?: string, keyword?: string): TemplateSpecOut[] {
 function findSpec(key: string): TemplateSpecOut | undefined {
   return specs.find((spec) => spec.key === key);
 }
+/**
+ * 案例库要拿模板的**当前草稿**做快照，模板数据只存在这一份里。
+ * 所以查找函数从这里导出，不在案例 mock 里另抄一份模板（抄的那份迟早漂移）。
+ */
+export function templateSpecByKey(key: string): TemplateSpecOut | undefined {
+  return findSpec(key);
+}
+
 
 /** 路径里的模板 key：`/template-specs/<key>[/<action>]` 的第 3 段。
  *  `ctx.params` 只是 query 参数，拿不到路径参数。 */
@@ -344,4 +392,63 @@ export const routes: MockRoute[] = [
       return spec;
     },
   },
+  {
+    method: 'POST',
+    pattern: /^\/template-specs\/tags$/,
+    handler: (ctx) => {
+      const body = (ctx.body ?? {}) as {name?: string; parentId?: string | null};
+      const name = String(body.name ?? '').trim();
+      if (!name) throw new Error('标签名不能为空');
+      const tag = makeTag(name, body.parentId ? String(body.parentId) : undefined);
+      TAGS.push(tag);
+      recountTags();
+      return tag;
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: /^\/template-specs\/tags\/([^/]+)$/,
+    handler: (ctx) => {
+      const tag = tagOf(ctx.path.split('/')[3] ?? '');
+      const body = (ctx.body ?? {}) as {name?: string};
+      const name = String(body.name ?? '').trim();
+      if (!name) throw new Error('标签名不能为空');
+      tag.name = name;
+      recountTags();
+      return tag;
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: /^\/template-specs\/tags\/([^/]+)\/parent$/,
+    handler: (ctx) => {
+      const tag = tagOf(ctx.path.split('/')[3] ?? '');
+      const body = (ctx.body ?? {}) as {parentId?: string | null};
+      const parent = body.parentId ? tagOf(String(body.parentId)) : undefined;
+      tag.parentId = parent?.id ?? null;
+      tag.parentName = parent?.name ?? null;
+      tag.depth = parent ? 2 : 1;
+      recountTags();
+      return tag;
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/template-specs\/tags\/([^/]+)$/,
+    handler: (ctx) => {
+      const id = ctx.path.split('/')[3] ?? '';
+      tagOf(id);
+      /* 删父提子：下级变一级（id 不变，仍能打在模板上）。 */
+      TAGS = TAGS.filter(item => item.id !== id && item.parentId !== id);
+      /* 模板身上挂的这个 id 一并清掉（与后端同口径）。 */
+      for (const spec of specs) {
+        if ((spec.tagIds ?? []).includes(id)) {
+          spec.tagIds = (spec.tagIds ?? []).filter(tagId => tagId !== id);
+        }
+      }
+      recountTags();
+      return null;
+    },
+  },
+
 ];

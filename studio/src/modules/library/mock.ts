@@ -4,6 +4,9 @@ import type {
   LibraryAssetOut,
   LibraryGroupOut,
   LibraryTagStatOut,
+  PackMemberOut,
+  PackOut,
+  PackSummaryOut,
   ShareRequestOut,
 } from '@/shared/api/schema';
 
@@ -243,6 +246,116 @@ function seed() {
 }
 seed();
 
+/* ---------------------------------------------------------------- 封装（pack）
+
+   封装 = 一组素材打成的一个包，模板库的槽位选择器用它一次填好几格。
+   真后端里包是**一张资产**（kind='pack'），mock 里另起一份状态：
+   成员仍然指向 ASSETS 里的真实条目，所以标签过滤、封面都对得上。
+   ---------------------------------------------------------------- */
+
+interface MockPack {
+  id: string;
+  name: string;
+  /** 成员资产 id（顺序 = 包内顺序） */
+  memberIds: string[];
+  stateVersion: number;
+}
+
+let packSeq = 0;
+let PACKS: MockPack[] = [];
+
+function packMembers(pack: MockPack): PackMemberOut[] {
+  return pack.memberIds
+    .map(id => ASSETS.find(row => row.id === id))
+    .filter((row): row is LibraryAssetDetailOut => Boolean(row))
+    .map(row => ({
+      id: row.id,
+      name: row.name,
+      kind: row.kind,
+      coverUrl: row.coverUrl ?? null,
+      tagIds: (row.tags ?? []).map(tag => tag.id),
+      deleted: row.state !== 'active',
+    }));
+}
+
+function packSummary(pack: MockPack): PackSummaryOut {
+  const members = packMembers(pack);
+  return {
+    id: pack.id,
+    name: pack.name,
+    coverUrl: members[0]?.coverUrl ?? null,
+    memberCount: members.length,
+    stateVersion: pack.stateVersion,
+    /* 包的标签是**成员标签的并集**（后端是派生值，标签一变就重算）。 */
+    tagIds: [...new Set(members.flatMap(member => member.tagIds ?? []))],
+  };
+}
+
+function packOut(pack: MockPack): PackOut {
+  return {...packSummary(pack), members: packMembers(pack)};
+}
+
+function packOf(id: string): MockPack {
+  const pack = PACKS.find(item => item.id === id);
+  if (!pack) throw new HttpError(404, '封装不存在');
+  return pack;
+}
+
+/**
+ * 筛选口径与后端 list_packs 一致：
+ *   - mode=any（默认）：与包内**成员标签**有交集就返回 —— 「这个包能不能填这一格」；
+ *   - mode=all：成员标签的并集要覆盖全部 tagIds —— 「能不能把这一组格子都填上」。
+ */
+function listPacks(ctx: MockContext): MockPack[] {
+  const tagIds = String(ctx.params.tagIds ?? '')
+    .split(',')
+    .filter(Boolean);
+  const keyword = String(ctx.params.keyword ?? '').trim().toLowerCase();
+  const mode = String(ctx.params.mode ?? 'any');
+
+  let rows = PACKS;
+  if (keyword) rows = rows.filter(pack => pack.name.toLowerCase().includes(keyword));
+  if (tagIds.length) {
+    rows = rows.filter(pack => {
+      const owned = new Set(packMembers(pack).flatMap(member => member.tagIds ?? []));
+      return mode === 'all'
+        ? tagIds.every(id => owned.has(id))
+        : tagIds.some(id => owned.has(id));
+    });
+  }
+  return rows;
+}
+
+/** 演示数据：三个包，覆盖「同组多格」「一个人物」「原片 + 配音」三种用法。 */
+function seedPacks() {
+  const idsOf = (names: string[]) =>
+    names
+      .map(name => ASSETS.find(row => row.name === name)?.id)
+      .filter((id): id is string => Boolean(id));
+
+  PACKS = [
+    {
+      id: 'p101',
+      name: '超市抢购套图',
+      memberIds: idsOf(['超市抢购·主视觉 01', '产品开箱特写 · 白底']),
+      stateVersion: 1,
+    },
+    {
+      id: 'p102',
+      name: '人物三视图包',
+      memberIds: idsOf(['人物三视图 · v3']),
+      stateVersion: 1,
+    },
+    {
+      id: 'p103',
+      name: '原片与配音',
+      memberIds: idsOf(['夜跑城市街头 运镜 A', '旁白配音 · 女声 01']),
+      stateVersion: 1,
+    },
+  ];
+}
+
+seedPacks();
 /* ---------------------------------------------------------------- 共享申请 */
 
 let requests: ShareRequestOut[] = [
@@ -940,5 +1053,77 @@ export const routes: MockRoute[] = [
     method: 'DELETE',
     pattern: /^\/library\/tags\/([^/]+)$/,
     handler: () => (null),
+  },
+  /* ---------------- 封装（pack） ---------------- */
+
+  {
+    method: 'GET',
+    pattern: /^\/library\/packs$/,
+    handler: (ctx) => listPacks(ctx).map(packSummary),
+  },
+  {
+    /* 分页版要排在 /packs/:id 前面：否则 'page' 会被当成包 id。 */
+    method: 'GET',
+    pattern: /^\/library\/packs\/page$/,
+    handler: (ctx) => {
+      const all = listPacks(ctx);
+      const page = Number(ctx.params.page ?? 1);
+      const pageSize = Number(ctx.params.pageSize ?? 100);
+      const start = Math.max(0, (page - 1) * pageSize);
+      return {
+        items: all.slice(start, start + pageSize).map(packSummary),
+        total: all.length,
+        page,
+        pageSize,
+      };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/library\/packs\/([^/]+)$/,
+    handler: (ctx) => packOut(packOf(ctx.path.split('/')[3] ?? '')),
+  },
+  {
+    method: 'POST',
+    pattern: /^\/library\/packs$/,
+    status: 201,
+    handler: (ctx) => {
+      const name = String(ctx.body.name ?? '').trim();
+      if (!name) throw new HttpError(400, '封装名不能为空');
+      const assetIds = Array.isArray(ctx.body.assetIds)
+        ? ctx.body.assetIds.map(String)
+        : [];
+      packSeq += 1;
+      const pack: MockPack = {
+        id: 'p' + (200 + packSeq),
+        name,
+        memberIds: assetIds,
+        stateVersion: 1,
+      };
+      PACKS.unshift(pack);
+      return packOut(pack);
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: /^\/library\/packs\/([^/]+)$/,
+    handler: (ctx) => {
+      const pack = packOf(ctx.path.split('/')[3] ?? '');
+      /* 版本冲突与真后端同口径：带着旧版本号来改 → 409，让调用方刷新。 */
+      if (
+        ctx.body.expectedVersion !== undefined &&
+        Number(ctx.body.expectedVersion) !== pack.stateVersion
+      ) {
+        throw new HttpError(409, '封装已被别人改过，请刷新后重试');
+      }
+      if (ctx.body.name !== undefined) pack.name = String(ctx.body.name);
+      if (ctx.body.assetIds !== undefined) {
+        pack.memberIds = Array.isArray(ctx.body.assetIds)
+          ? ctx.body.assetIds.map(String)
+          : [];
+      }
+      pack.stateVersion += 1;
+      return packOut(pack);
+    },
   },
 ];
