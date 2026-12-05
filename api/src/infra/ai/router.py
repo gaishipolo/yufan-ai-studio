@@ -157,7 +157,10 @@ class ModelRouter:
         两个供应商都叫「Seedance 2.5」时，先注册的会永远赢，后一个模型
         在日志里没有任何痕迹——排查「为什么请求打到了另一家」会非常痛苦。
         """
-        for alias in (spec.label, *(getattr(spec, "aliases", ()) or ())):
+        # `aliases` 是 `ModelSpec` 的**已声明字段**（默认空元组）→ 直接读。
+        # 用 `getattr` 探测等于把「字段改名/漏声明」藏起来：拼错的名字会安静地
+        # 变成「没有别名」，别名表里少一条却没人知道（口径见 `infra/ai/base.py`）。
+        for alias in (spec.label, *spec.aliases):
             if not alias or alias == spec.id:
                 continue
             existing = self._alias.get(alias)
@@ -299,7 +302,7 @@ class ModelRouter:
         specs = [spec for spec in self._models.values() if spec.provider == provider_name]
         for spec in specs:
             self._models.pop(spec.id, None)
-            for alias in (spec.label, *(getattr(spec, "aliases", ()) or ())):
+            for alias in (spec.label, *spec.aliases):
                 if self._alias.get(alias) == spec.id:
                     self._alias.pop(alias, None)
         self._providers.remove(provider_name)
