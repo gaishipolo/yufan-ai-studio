@@ -23,6 +23,7 @@ export const taskKeys = {
   lists: () => [...taskKeys.all, 'list'] as const,
   list: (params: TaskListParams) => [...taskKeys.lists(), params] as const,
   detail: (id: string) => [...taskKeys.all, 'detail', id] as const,
+  outputUrl: (id: string) => [...taskKeys.all, 'output-url', id] as const,
 };
 
 const POLL_INTERVAL = 2_500;
@@ -67,6 +68,35 @@ export function useTaskList(params: TaskListParams) {
       const data = query.state.data as { items: VideoTask[] } | undefined;
       return data?.items.some(needsPolling) ? POLL_INTERVAL : false;
     },
+  });
+}
+
+/**
+ * 单条任务的成片地址。
+ *
+ * 详情接口**刻意不返回**它（成片只走 feed 的 `TaskFeedItem.outputUrl`），
+ * 所以预览想播片就得从 feed 拿一次。这里按 id 定位：feed 的 keyword 是
+ * 模糊匹配（标题 / 模型 / id 都参与），取几条再在客户端按 id 对上，
+ * 免得匹配到同名的别条任务。
+ *
+ * 只在预览打开时查（`enabled`），平时不多打一次接口；
+ * 地址是现签的，短时间不必反复要。
+ */
+export function useTaskOutputUrl(id: string | null) {
+  return useQuery({
+    queryKey: taskKeys.outputUrl(id ?? ''),
+    queryFn: async () => {
+      const result = await taskApi.feed({
+        keyword: id ?? '',
+        scope: 'mine',
+        source: 'video',
+        page: 1,
+        pageSize: 5,
+      });
+      return result.items.find(item => item.id === id)?.outputUrl ?? null;
+    },
+    enabled: Boolean(id),
+    staleTime: 30_000,
   });
 }
 

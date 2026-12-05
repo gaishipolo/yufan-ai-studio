@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from sqlalchemy import ColumnElement, and_, false, func, select, true, update
 from sqlalchemy.engine import CursorResult
@@ -286,6 +286,57 @@ async def _spec_outs_of(
     return out
 
 
+async def _hide_testing_content(
+    session: AsyncSession,
+    actor: CurrentUser,
+    items: Sequence[TemplateSpecOut],
+) -> None:
+    """非作者看 testing 只看卡片。
+
+    测试版本可能含未完成提示词、私有固定素材与私有封面；列表是所有登录用户
+    都能调的，不能把 `prompt` / `slots` / `params` 顺手带出去。
+    """
+    foreign = [
+        item
+        for item in items
+        if item.status == "testing" and item.owner_id != actor.id
+    ]
+    if not foreign:
+        return
+
+    demo_ids = [
+        item.latest.demo_asset_id
+        for item in foreign
+        if item.latest is not None and item.latest.demo_asset_id
+    ]
+    readable = (
+        await get_library_lookup().readable_ids(session, actor, demo_ids)
+        if demo_ids
+        else set()
+    )
+    for item in foreign:
+        item.draft = None
+        item.demo_asset_id = None  # 草稿里的展示案例也不外露
+        latest = item.latest
+        if latest is None:
+            continue
+        demo = latest.demo_asset_id if latest.demo_asset_id in readable else None
+        item.latest = SpecVersionOut(
+            version=latest.version,
+            model=latest.model,
+            allowed_models=[],
+            params={},
+            prompt="",
+            random_prompt="",
+            demo_asset_id=demo,
+            slots=[],
+            groups=[],
+            fingerprint="",
+            published_by="",
+            published_at=None,
+        )
+
+
 # --------------------------------------------------------------------------- #
 # 预检：结构（core） + 现实（模型目录 / 资产库）
 # --------------------------------------------------------------------------- #
@@ -402,8 +453,11 @@ async def publish(
     key: str,
     *,
     expected_revision: int | None = None,
+    target: Literal["testing", "published"] = "published",
 ) -> SpecPublishOut:
     """把当前草稿冻结成一个不可变版本。同草稿重复发布返回同一版本（幂等）。
+
+    `target=testing` 只对作者开放测试；`target=published` 才对外公开。
 
     `expected_revision` 是预检/保存时看到的修订号：不带就按现有语义发布，
     带了就必须命中。否则 A 标签页预检通过、B 标签页覆盖草稿后，A 点发布会
@@ -423,7 +477,9 @@ async def publish(
         raise BadRequest("还没有保存任何内容，无法发布")
 
     payload = TemplateSpecIn.model_validate(head.draft)
-    report = await review_publish(session, actor, payload)
+    report = await review_publish(
+        session, actor, payload, require_public=target == "published"
+    )
     _raise_first(report)
     snapshot = report.snapshot
     assert snapshot is not None
@@ -446,9 +502,13 @@ async def publish(
         #
         # `published_at` 不动：它记的是**这个版本首次发布**的时间，
         # 这次没有新版本，改它会让「发布于何时」说谎。
-        if head.status != "published":
+        if head.status != target:
             # 条件里带上「我读到的状态」：并发下架先提交时，这里不能把它改回
             # 上线（两个请求都会 200，但模板仍在库里对外）。
+            values: dict[str, Any] = {"status": target, "disabled_at": None}
+            # 测试冻结不写 public 时间；正式公开且从未公开过时才落时间。
+            if target == "published" and head.published_at is None:
+                values["published_at"] = utcnow()
             revived = await session.execute(
                 update(SpecRow)
                 .where(
@@ -456,7 +516,7 @@ async def publish(
                     SpecRow.status == head.status,
                     SpecRow.deleted_at.is_(None),
                 )
-                .values(status="published", disabled_at=None)
+                .values(**values)
             )
             if (cast(CursorResult[Any], revived).rowcount or 0) == 0:
                 await session.rollback()
@@ -536,6 +596,9 @@ async def publish(
             )
         )
     head.current_version = version
+    values = {"status": target, "disabled_at": None}
+    if target == "published":
+        values["published_at"] = utcnow()
     marked = await session.execute(
         update(SpecRow)
         .where(
@@ -544,7 +607,7 @@ async def publish(
             SpecRow.status == head.status,
             SpecRow.deleted_at.is_(None),
         )
-        .values(status="published", published_at=utcnow(), disabled_at=None)
+        .values(**values)
     )
     if (cast(CursorResult[Any], marked).rowcount or 0) == 0:
         await session.rollback()
@@ -556,6 +619,61 @@ async def publish(
     out = await _spec_out_of(session, head)
     await session.commit()
     return SpecPublishOut(version=version, spec=out)
+
+
+async def publish_test(
+    session: AsyncSession,
+    actor: CurrentUser,
+    key: str,
+    *,
+    expected_revision: int | None = None,
+) -> SpecPublishOut:
+    """发布测试版：冻结版本，但只有作者能编译/生成。"""
+    return await publish(
+        session,
+        actor,
+        key,
+        expected_revision=expected_revision,
+        target="testing",
+    )
+
+
+async def withdraw(
+    session: AsyncSession, actor: CurrentUser, key: str
+) -> TemplateSpecOut:
+    """已发布 → 测试中：立即取消其他人的使用资格。
+
+    这是**紧急撤回**，不重新发版、不重新校验：模板已经坏了时，
+    不应因为素材被删/校验失败而拦住“先撤下来”。
+    """
+    head = await _find(session, key)
+    if head is None:
+        raise NotFound(f"配置不存在：{key}")
+    if head.owner_id != actor.id:
+        raise Conflict(f"配置 {key} 属于其他用户")
+    if head.status == "testing":
+        out = await _spec_out_of(session, head)
+        await session.commit()
+        return out
+    if head.status != "published":
+        raise Conflict("只有已发布模板可以转为测试中")
+
+    updated = await session.execute(
+        update(SpecRow)
+        .where(
+            SpecRow.id == head.id,
+            SpecRow.status == "published",
+            SpecRow.deleted_at.is_(None),
+        )
+        .values(status="testing")
+    )
+    if (cast(CursorResult[Any], updated).rowcount or 0) == 0:
+        await session.rollback()
+        raise Conflict("模板状态已被改变，请刷新后重试")
+    await session.refresh(head)
+    out = await _spec_out_of(session, head)
+    await session.commit()
+    return out
 
 
 async def set_tags(
@@ -687,6 +805,7 @@ async def list_out(
     status: str = "",
     keyword: str = "",
     published_only: bool = False,
+    library_status: str = "published",
     target: str = "all",
     trashed: bool = False,
     tag_ids: tuple[str, ...] = (),
@@ -717,8 +836,8 @@ async def list_out(
         # 回收站只按删除时间排，不认 status / target：已经删掉的东西再筛状态没有意义。
         pass
     elif published_only:
-        stmt = stmt.where(SpecRow.status == "published")
-        count_stmt = count_stmt.where(SpecRow.status == "published")
+        stmt = stmt.where(SpecRow.status == library_status)
+        count_stmt = count_stmt.where(SpecRow.status == library_status)
     elif status:
         stmt = stmt.where(SpecRow.status == status)
         count_stmt = count_stmt.where(SpecRow.status == status)
@@ -777,6 +896,8 @@ async def list_out(
     counts = await template_usage_counts([item.key for item in items])
     for item in items:
         item.usage_count = counts.get(item.key, 0)
+    if published_only:
+        await _hide_testing_content(session, actor, items)
     return TemplateSpecListOut(items=items, total=total)
 
 
@@ -855,6 +976,10 @@ async def compile_for(
     """
     head = await _find(session, key)
     if head is None:
+        raise NotFound(f"配置不存在：{key}")
+    # 与 get_out 同一口径：published 是公开的；draft/testing 只有作者能碰。
+    # 非作者越权时回 404，避免确认 key 是否存在。
+    if head.status != "published" and head.owner_id != actor.id:
         raise NotFound(f"配置不存在：{key}")
     if head.status == "disabled":
         raise Conflict(f"配置 {key} 已停用，不能用于新建任务")

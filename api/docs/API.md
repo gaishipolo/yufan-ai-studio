@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **202** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **204** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -319,7 +319,7 @@ Authorization: Bearer <accessToken>
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
 | 模型驱动 | 12 | 见下方 `4.12` |
-| 模板封装 | 31 | 见下方 `4.13` |
+| 模板封装 | 33 | 见下方 `4.13` |
 | 用量看板 | 3 | 见下方 `4.14` |
 
 ### 4.1 身份（42 个）
@@ -4415,7 +4415,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.13 模板封装（31 个）
+### 4.13 模板封装（33 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -4433,7 +4433,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `PUT` | `/api/v1/template-specs/debug/settings` | LLM 调试台：把当前 system prompt / 温度 / 模型保存为生产配置 | 🔒 |
 | `GET` | `/api/v1/template-specs/debug/templates` | LLM 调试台：可调试的模板与默认改写参数 | 🔒 |
 | `GET` | `/api/v1/template-specs/limits` | 编辑页要显示的上限（存草稿 / 可发布） | 🔒 |
-| `GET` | `/api/v1/template-specs/published` | 模板库：已发布的规格卡片 | 🔒 |
+| `GET` | `/api/v1/template-specs/published` | 模板库：已发布 / 测试中卡片 | 🔒 |
 | `GET` | `/api/v1/template-specs/tags` | 模板标签词表（两级平铺，含每个标签的模板数） | 🔒 |
 | `POST` | `/api/v1/template-specs/tags` | 新建模板标签（同父同名返回已有那条） | 🔒 |
 | `PATCH` | `/api/v1/template-specs/tags/{tag_id}` | 重命名模板标签 | 🔒 |
@@ -4448,8 +4448,10 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `GET` | `/api/v1/template-specs/{key}/estimated-cost` | 模板预估花费（近 30 天成功任务均值） | 🔒 |
 | `GET` | `/api/v1/template-specs/{key}/estimated-cost/models` | 多模型模板的各模型预估（不回退到别的模型） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/publish` | 发布：把当前草稿冻结成新版本 | 🔒 |
+| `POST` | `/api/v1/template-specs/{key}/publish-test` | 发布测试版（仅作者可测试） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/restore` | 从回收站恢复 | 🔒 |
 | `PATCH` | `/api/v1/template-specs/{key}/tags` | 给模板打标签（完整替换，不改草稿/不发版） | 🔒 |
+| `POST` | `/api/v1/template-specs/{key}/withdraw` | 已发布 → 测试中（立即取消其他人的使用资格） | 🔒 |
 
 #### `GET /api/v1/template-cases`
 
@@ -4727,7 +4729,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
 | `ownerName` | `string` | 否 | 封装人显示名 |
-| `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
+| `status` | `"draft" \| "published" \| "testing" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
 | `currentVersion` | `number` | 是 |  |
@@ -4872,10 +4874,11 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 #### `GET /api/v1/template-specs/published`
 
-**模板库：已发布的规格卡片**
+**模板库：已发布 / 测试中卡片**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
+| `status` | query | `"published" | "testing"` | 否 | 已发布 / 测试中 |
 | `keyword` | query | `string` | 否 |  |
 | `tagIds` | query | `string[] | null` | 否 |  |
 | `target` | query | `"all" | "replacement" | "generation"` | 否 | 按模型声明的替换能力筛：replacement / generation / all |
@@ -4895,7 +4898,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `scope` | query | `"all" | "mine" | "published"` | 否 | 计数口径：all / 我的全部状态 / 已发布 |
+| `scope` | query | `"all" | "mine" | "published"` | 否 | 计数口径：all / 我的全部状态 / 模板库 |
+| `status` | query | `"published" | "testing"` | 否 | scope=published 时的计数状态 |
 
 **响应** `ApiResponse<TagOut[]>`（前端取 `res.data`）
 
@@ -5057,7 +5061,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
 | `ownerName` | `string` | 否 | 封装人显示名 |
-| `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
+| `status` | `"draft" \| "published" \| "testing" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
 | `currentVersion` | `number` | 是 |  |
@@ -5090,7 +5094,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
 | `ownerName` | `string` | 否 | 封装人显示名 |
-| `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
+| `status` | `"draft" \| "published" \| "testing" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
 | `currentVersion` | `number` | 是 |  |
@@ -5159,7 +5163,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
 | `ownerName` | `string` | 否 | 封装人显示名 |
-| `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
+| `status` | `"draft" \| "published" \| "testing" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
 | `currentVersion` | `number` | 是 |  |
@@ -5254,6 +5258,22 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `version` | `number` | 是 |  |
 | `spec` | `TemplateSpecOut` | 是 |  |
 
+#### `POST /api/v1/template-specs/{key}/publish-test`
+
+**发布测试版（仅作者可测试）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `expectedRevision` | query | `number | null` | 否 | 预检/保存时看到的修订号 |
+
+**响应** `ApiResponse<SpecPublishOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `number` | 是 |  |
+| `spec` | `TemplateSpecOut` | 是 |  |
+
 #### `POST /api/v1/template-specs/{key}/restore`
 
 **从回收站恢复**
@@ -5272,7 +5292,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
 | `ownerName` | `string` | 否 | 封装人显示名 |
-| `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
+| `status` | `"draft" \| "published" \| "testing" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
 | `currentVersion` | `number` | 是 |  |
@@ -5311,7 +5331,40 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
 | `ownerName` | `string` | 否 | 封装人显示名 |
-| `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
+| `status` | `"draft" \| "published" \| "testing" \| "disabled"` | 是 |  |
+| `revision` | `number` | 是 |  |
+| `fingerprint` | `string` | 是 |  |
+| `currentVersion` | `number` | 是 |  |
+| `publishedAt` | `string \| null` | 否 |  |
+| `disabledAt` | `string \| null` | 否 |  |
+| `deletedAt` | `string \| null` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `draft` | `TemplateSpecIn \| null` | 否 |  |
+| `demoAssetId` | `string \| null` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
+| `latest` | `SpecVersionOut \| null` | 否 |  |
+
+#### `POST /api/v1/template-specs/{key}/withdraw`
+
+**已发布 → 测试中（立即取消其他人的使用资格）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TemplateSpecOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `key` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `description` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
+| `status` | `"draft" \| "published" \| "testing" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
 | `currentVersion` | `number` | 是 |  |
@@ -7744,7 +7797,7 @@ null 不是 0。
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
 | `ownerName` | `string` | 否 | 封装人显示名 |
-| `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
+| `status` | `"draft" \| "published" \| "testing" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
 | `currentVersion` | `number` | 是 |  |

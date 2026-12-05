@@ -52,20 +52,27 @@ export function useSpecLimits() {
   });
 }
 
-/** 模板库（填表）读的是**已发布**的规格，与「我的草稿」不是一个集合。 */
-export function usePublishedSpecs(tagIds: string[] = []) {
+/** 模板库（填表）的两个集合：已发布、测试中。 */
+export type LibraryStatus = 'published' | 'testing';
+
+/** 模板库（填表）读的是**已发布 / 测试中**的规格，与「我的草稿」不是一个集合。 */
+export function usePublishedSpecs(
+  tagIds: string[] = [],
+  status: LibraryStatus = 'published',
+) {
   const owner = useSessionStore(s => s.subject.id);
   return useQuery({
-    queryKey: [...specKeys.all(owner), 'published', tagIds],
+    queryKey: [...specKeys.all(owner), 'published', status, tagIds],
     queryFn: () =>
       specApi.published({
+        status,
         tagIds: tagIds.length ? tagIds : undefined,
         pageSize: 100,
       }),
-    /* 切标签只是换筛选条件，页面结构不变：保留上一份结果，等新数据回来再替换。
-       没有它会整页进入 isLoading 骨架屏，标签栏和卡片一起闪掉再重建 ——
-       看起来就是整个模板库在抖。 */
-    placeholderData: (previous) => previous,
+    /* 切标签只换筛选，保留上一份结果；切状态是换集合，不能用上一状态的数据顶替。
+       没有它切标签会整页进入 isLoading 骨架屏，标签栏和卡片一起闪掉再重建。 */
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[3] === status ? previous : undefined,
   });
 }
 
@@ -73,13 +80,20 @@ export function usePublishedSpecs(tagIds: string[] = []) {
  * 模板独立标签词表。词表改动影响所有模板卡片，缓存 30 秒够用。
  *
  * `scope` 是**计数口径**，不是词表范围：词表始终是同一份，只是数字按入口
- * 对齐（模板封装=我的全部状态，模板库=已发布）——否则标签写 N、点进去不是 N。
+ * 对齐（模板封装=我的全部状态，模板库=已发布/测试中）——否则标签写 N、点进去不是 N。
  */
-export function useTemplateTags(scope: 'all' | 'mine' | 'published' = 'all') {
+export function useTemplateTags(
+  scope: 'all' | 'mine' | 'published' = 'all',
+  status: LibraryStatus = 'published',
+) {
+  const countStatus = scope === 'published' ? status : null;
   return useQuery({
-    queryKey: ['template-specs', 'tags', scope],
-    queryFn: () => specApi.tags(scope),
+    queryKey: ['template-specs', 'tags', scope, countStatus],
+    queryFn: () => specApi.tags(scope, status),
     staleTime: 30_000,
+    /* 切模板库状态时保留标签栏；只有同一 scope 的旧数据才可顶替。 */
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === scope ? previous : undefined,
   });
 }
 
@@ -145,6 +159,10 @@ export function useSpecMutations() {
     // 曾经还失效过一个 `['template-library', owner]` —— 那个键**不存在**
     // （没有任何查询用它），空转却让人以为有第二个缓存命名空间（审查 3.5）。
     void client.invalidateQueries({queryKey: specKeys.all(owner)});
+    /* 标签上的计数按入口分状态统计（模板库读的是「已发布 / 测试中」），
+       发布/停用会让这些数字变，而 `['template-specs', 'tags', ...]` 不在
+       `specKeys.all(owner)` 这棵前缀下面，得单独失效一次。 */
+    void client.invalidateQueries({queryKey: ['template-specs', 'tags']});
   };
   return {
     validate: useMutation({mutationFn: specApi.validate}),
@@ -156,7 +174,18 @@ export function useSpecMutations() {
         specApi.publish(key, expectedRevision),
       onSettled: refresh,
     }),
+    publishTest: useMutation({
+      mutationFn: ({
+        key,
+        expectedRevision,
+      }: {
+        key: string;
+        expectedRevision?: number;
+      }) => specApi.publishTest(key, expectedRevision),
+      onSettled: refresh,
+    }),
     disable: useMutation({mutationFn: specApi.disable, onSettled: refresh}),
+    withdraw: useMutation({mutationFn: specApi.withdraw, onSettled: refresh}),
     remove: useMutation({mutationFn: specApi.remove, onSettled: refresh}),
     restore: useMutation({mutationFn: specApi.restore, onSettled: refresh}),
   };

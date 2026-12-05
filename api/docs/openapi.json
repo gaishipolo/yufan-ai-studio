@@ -9024,11 +9024,27 @@
                 "published"
               ],
               "type": "string",
-              "description": "计数口径：all / 我的全部状态 / 已发布",
+              "description": "计数口径：all / 我的全部状态 / 模板库",
               "default": "all",
               "title": "Scope"
             },
-            "description": "计数口径：all / 我的全部状态 / 已发布"
+            "description": "计数口径：all / 我的全部状态 / 模板库"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "published",
+                "testing"
+              ],
+              "type": "string",
+              "description": "scope=published 时的计数状态",
+              "default": "published",
+              "title": "Status"
+            },
+            "description": "scope=published 时的计数状态"
           }
         ],
         "responses": {
@@ -9474,7 +9490,7 @@
           "模板封装",
           "模板规格"
         ],
-        "summary": "模板库：已发布的规格卡片",
+        "summary": "模板库：已发布 / 测试中卡片",
         "operationId": "list_published_specs_api_v1_template_specs_published_get",
         "security": [
           {
@@ -9482,6 +9498,22 @@
           }
         ],
         "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "published",
+                "testing"
+              ],
+              "type": "string",
+              "description": "已发布 / 测试中",
+              "default": "published",
+              "title": "Status"
+            },
+            "description": "已发布 / 测试中"
+          },
           {
             "name": "keyword",
             "in": "query",
@@ -9998,6 +10030,121 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_SpecPublishOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/template-specs/{key}/publish-test": {
+      "post": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "发布测试版（仅作者可测试）",
+        "operationId": "publish_test_spec_api_v1_template_specs__key__publish_test_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "expectedRevision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "预检/保存时看到的修订号",
+              "title": "Expectedrevision"
+            },
+            "description": "预检/保存时看到的修订号"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SpecPublishOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/template-specs/{key}/withdraw": {
+      "post": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "已发布 → 测试中（立即取消其他人的使用资格）",
+        "operationId": "withdraw_spec_api_v1_template_specs__key__withdraw_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TemplateSpecOut_"
                 }
               }
             }
@@ -22827,6 +22974,7 @@
             "enum": [
               "draft",
               "published",
+              "testing",
               "disabled"
             ],
             "title": "Status"

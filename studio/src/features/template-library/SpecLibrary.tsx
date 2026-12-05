@@ -25,6 +25,7 @@ import {
   useSpecEstimatedCostModels,
   useTemplateTags,
 } from '@/entities/template-spec/api/spec.queries';
+import type { LibraryStatus } from '@/entities/template-spec/api/spec.queries';
 import type {
   SpecCompileOut,
   SpecSlotOut,
@@ -76,6 +77,7 @@ import {
 import { SpecTagBar } from '@/features/template-specs/SpecTagBar';
 import { templateTagLabel } from '@/features/template-specs/specTagUtils';
 import { tagRequestIds } from '@/shared/lib/tagSelection';
+import { useSessionStore } from '@/shared/access/session';
 
 /** `POST /generations/image` 的结果有 `name`，`POST /tasks` 的结果有 `title`。 */
 function isImageJob(result: VideoTask | ImageJob): result is ImageJob {
@@ -119,6 +121,7 @@ function TemplateCard({
   onSelect,
   modelLabel,
   tagLabels,
+  disabled = false,
 }: {
   item: TemplateSpecOut;
   selected: boolean;
@@ -127,6 +130,8 @@ function TemplateCard({
   modelLabel?: string;
   /** 由 `item.tagIds` 经词表映射出的**全路径**标签（父 / 名）。 */
   tagLabels: string[];
+  /** 看得见但选不了（别人的测试中模板）。卡片仍然渲染：让人知道自己有这一张。 */
+  disabled?: boolean;
 }) {
   /* 悬停态挂在**整张卡**上：封面只占卡片上半截，鼠标落在名称/标签那一带时
      视频区收不到 mouseenter，看起来就是「这张卡不会动」。 */
@@ -135,6 +140,9 @@ function TemplateCard({
     <button
       type="button"
       onClick={onSelect}
+      /* 用 `aria-disabled` 而不是 `disabled`：原生禁用会把卡片变成不可聚焦、
+         也不能点 —— 那样单击连「为什么点不进去」都说不出来。 */
+      aria-disabled={disabled}
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
       className={cn(
@@ -145,6 +153,7 @@ function TemplateCard({
         selected
           ? 'border-primary bg-primary-soft/20 shadow-pop ring-2 ring-primary/45'
           : 'border-line-soft hover:border-line-strong',
+        disabled && 'cursor-not-allowed hover:border-line-soft',
       )}
     >
       {/* 显式 w-full + shrink-0：这层是卡片里第一个 flex item，某些 Edge 内核
@@ -152,13 +161,22 @@ function TemplateCard({
           于是它宽度算成 0，下面 absolute 的封面跟着全塌（图片其实早已解码成功）。
           钉死宽度并禁止压缩，任何内核都按卡片内容宽度渲染。 */}
       <div className="relative w-full shrink-0 overflow-hidden rounded-xl">
+        {/* 禁用态只把**封面**调暗，不整卡 opacity：整卡半透明会把名称、封装人、
+            「仅作者可测试」和「测试中」徽标一起压到读不清 —— 而这几处正是解释
+            「为什么点不进去」的地方。 */}
         <CaseCover
           assetId={item.latest?.demoAssetId ?? item.demoAssetId}
           seed={item.key}
-          className="aspect-[4/5] w-full shrink-0"
+          className={cn('aspect-[4/5] w-full shrink-0', disabled && 'opacity-60')}
           hoverPlay
-          active={hovering}
+          active={hovering && !disabled}
         />
+        {/* 状态徽标压在封面左上角：这一张能不能用，比它长什么样更要紧。 */}
+        {item.status === 'testing' && (
+          <span className="absolute left-2 top-2 rounded-pill bg-warn-soft px-1.5 py-0.5 text-micro font-medium text-warn-deep ring-1 ring-inset ring-warn-line">
+            测试中
+          </span>
+        )}
       </div>
 
       <div className="flex flex-col gap-1.5 px-1.5 pb-1.5 pt-2.5">
@@ -193,6 +211,10 @@ function TemplateCard({
         >
           封装人 · {item.ownerName || item.ownerId}
         </span>
+        {/* 禁用态必须说出来**为什么**：只把卡片调暗，用户会以为它在加载。 */}
+        {disabled && (
+          <span className="text-micro text-ink-mute">仅作者可测试</span>
+        )}
         <span
           className="text-micro text-ink"
           title="从模板库提交的生成尝试，含失败与进行中"
@@ -318,14 +340,25 @@ export function SpecLibrary() {
   /* 标签筛选留在组件 state（不进 URL）：模板库是填表入口，筛选只是这次浏览的
      视角，不该变成可以分享/回退的页面状态。 */
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
-  const tagsQuery = useTemplateTags('published');
+  /* 已发布 / 测试中：两个**集合**，不是同一次查询的过滤条件。默认已发布 ——
+     使用者真正能用的只有这一档；测试中是作者自己试用的入口。 */
+  const [libraryStatus, setLibraryStatus] = useState<LibraryStatus>('published');
+  const currentUserId = useSessionStore(s => s.subject.id);
+  const tagsQuery = useTemplateTags('published', libraryStatus);
   const tags = useMemo(() => tagsQuery.data ?? [], [tagsQuery.data]);
   /* 界面上可以「维度 + 取值」同时高亮，但请求只发二级取值。 */
   const effectiveTagIds = useMemo(
     () => tagRequestIds(tags, selectedTagIds),
     [tags, selectedTagIds],
   );
-  const published = usePublishedSpecs(effectiveTagIds);
+  const published = usePublishedSpecs(effectiveTagIds, libraryStatus);
+  /* 测试中的模板只有作者能填：别人的卡片看得见（知道自己有模板在测试），
+     但选中它毫无意义 —— 后端对非所有者也不给详情，填表填不出东西。 */
+  const canUse = useCallback(
+    (item: TemplateSpecOut) =>
+      item.status !== 'testing' || item.ownerId === currentUserId,
+    [currentUserId],
+  );
   const compile = useSpecCompile();
   const createTask = useCreateTask();
   const navigate = useNavigate();
@@ -399,13 +432,16 @@ export function SpecLibrary() {
 
   /* 选中的模板被筛选隐藏时**保留右栏**：回退到 `items[0]` 会把正在填的表
      换成另一个模板（effect 依赖 focused），用户只是搜了一下就丢了填写。
-     记住最后一次展示的 key，筛选暂时隐身时仍用它。 */
+     记住最后一次展示的 key，筛选暂时隐身时仍用它。
+     自动选中只挑**能用**的：测试中且不是自己的卡片挑进去也填不了。 */
   const allItems = published.data?.items ?? [];
   const lastShownKey = useRef<string | null>(null);
   const spec =
-    allItems.find(item => item.key === selectedKey) ??
-    items[0] ??
-    allItems.find(item => item.key === lastShownKey.current);
+    allItems.find(item => item.key === selectedKey && canUse(item)) ??
+    items.find(canUse) ??
+    allItems.find(
+      item => item.key === lastShownKey.current && canUse(item),
+    );
   const specHiddenByFilter =
     spec !== undefined && !items.some(item => item.key === spec.key);
   useEffect(() => {
@@ -795,16 +831,6 @@ export function SpecLibrary() {
     }
   };
 
-  if (published.isLoading) {
-    return (
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {Array.from({length: 6}).map((_, index) => (
-          <Skeleton key={index} className="h-[360px] rounded-2xl" />
-        ))}
-      </div>
-    );
-  }
-
   if (published.isError) {
     return (
       <ErrorState
@@ -816,7 +842,22 @@ export function SpecLibrary() {
     );
   }
 
-  if (items.length === 0 && !hasActiveFilter) {
+  /* 整页空状态只在「这个状态下一张都没有」时出现：加载中不摆（切档那一刻
+     还没回来，说「还没有」是假话），有筛选时也不摆（那是筛选的问题，
+     网格里给「没有符合筛选条件的模板」）。 */
+  if (items.length === 0 && !hasActiveFilter && !published.isLoading) {
+    if (libraryStatus === 'testing') {
+      return (
+        <EmptyState
+          title="还没有测试中的模板"
+          action={
+            <Button size="sm" variant="secondary" onClick={() => setLibraryStatus('published')}>
+              看已发布模板
+            </Button>
+          }
+        />
+      );
+    }
     return (
       /* 空状态是一次邀请，不是段说明：按钮里直接写「去哪儿做」，
          就不用在下面再补一句「先在模板封装里定一张表并发布」。 */
@@ -838,13 +879,24 @@ export function SpecLibrary() {
             偏移 54px 是顶栏高度（那条 `sticky top-0` 的 header 在最上层，不躲开会被盖住）；
             底部用渐变淡出而不是一条硬线 —— 内容从工具栏底下"化"进去，
             看起来是浮在上层，而不是被一刀切开。 */}
-        <div className="sticky top-[59px] z-10 -mx-1 flex items-center gap-2.5 bg-gradient-to-b from-panel from-0% via-panel via-[72%] to-panel/0 px-1 pb-3 pt-2">
+        <div className="sticky top-[59px] z-10 -mx-1 flex flex-wrap items-center gap-2.5 bg-gradient-to-b from-panel from-0% via-panel via-[72%] to-panel/0 px-1 pb-3 pt-2">
           <SearchInput
             value={keyword}
             onChange={event => setKeyword(event.target.value)}
             aria-label="搜索模板"
             placeholder="按名称筛选"
             wrapperClassName="w-56"
+          />
+          {/* 状态是**换集合**，不是再加一个筛选条件：所以它比标签更高一层，
+              就摆在搜索框旁边。窄屏靠工具栏的 flex-wrap 换行，不把数量挤出去。 */}
+          <Segmented
+            options={[
+              {value: 'published', label: '已发布'},
+              {value: 'testing', label: '测试中'},
+            ]}
+            value={libraryStatus}
+            onChange={setLibraryStatus}
+            aria-label="模板状态"
           />
           <span className="rounded-xs bg-panel-soft px-2 py-[2px] text-micro text-ink-soft ring-1 ring-inset ring-line-soft">
             {items.length} 个模板
@@ -865,7 +917,7 @@ export function SpecLibrary() {
           <SpecTagBar
             tags={tags}
             selected={selectedTagIds}
-            busy={tagsQuery.isPending}
+            busy={tagsQuery.isPending || tagsQuery.isFetching}
             onChange={setSelectedTagIds}
           />
         )}
@@ -873,7 +925,15 @@ export function SpecLibrary() {
             就只能靠 1px 描边区分，看一眼全是线。给托盘一点底色，卡片立刻浮起来
             —— 比给每张卡加更重的阴影更省、也更不会脏。 */}
         <div className="rounded-2xl bg-canvas/40 p-2.5 shadow-well ring-1 ring-inset ring-line">
-          {items.length === 0 ? (
+          {published.isLoading ? (
+            /* 骨架只在**网格里**：切「已发布 / 测试中」时工具栏、筛选和标签栏
+               留在原地，变的只有右边这一块 —— 整页闪骨架会让人以为跳了页。 */
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {Array.from({length: 6}).map((_, index) => (
+                <Skeleton key={index} className="h-[360px] rounded-2xl" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
             <EmptyState
               title="没有符合筛选条件的模板"
               action={
@@ -891,18 +951,30 @@ export function SpecLibrary() {
             />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {items.map(item => (
-                <TemplateCard
-                  key={item.key}
-                  item={item}
-                  selected={item.key === spec?.key}
-                  onSelect={() => setSelectedKey(item.key)}
-                  modelLabel={modelLabelOf(item.latest?.model ?? '')}
-                  tagLabels={(item.tagIds ?? [])
-                    .map(id => tagLabelById.get(id))
-                    .filter((label): label is string => !!label)}
-                />
-              ))}
+              {items.map(item => {
+                const disabled = !canUse(item);
+                return (
+                  <TemplateCard
+                    key={item.key}
+                    item={item}
+                    disabled={disabled}
+                    selected={item.key === spec?.key}
+                    onSelect={() => {
+                      /* 别人的测试中模板：卡片在、但点不进去 —— 说一句原因，
+                         比点了没反应好。 */
+                      if (disabled) {
+                        toast('测试中模板仅作者可测试', 'info');
+                        return;
+                      }
+                      setSelectedKey(item.key);
+                    }}
+                    modelLabel={modelLabelOf(item.latest?.model ?? '')}
+                    tagLabels={(item.tagIds ?? [])
+                      .map(id => tagLabelById.get(id))
+                      .filter((label): label is string => !!label)}
+                  />
+                );
+              })}
             </div>
           )}
         </div>
@@ -1267,8 +1339,30 @@ export function SpecLibrary() {
             </div>
             )}
           </>
+        ) : published.isLoading ? (
+          /* 切档时右栏先占住位置：不留空白，也不把上一档的表单留在那里 ——
+             那样看起来能填，其实填的是另一批模板。 */
+          <div className="p-6">
+            <Skeleton className="h-[420px] rounded-2xl" />
+          </div>
+        ) : libraryStatus === 'testing' && !hasActiveFilter ? (
+          /* 测试中档、一张能用的都没有（列表里的都是别人的测试中模板）：
+             不再渲染空表单，也就没有一批选不了的控件排在 Tab 顺序里。 */
+          <div className="p-6">
+            <EmptyState
+              title="这些模板正在测试中"
+              description="只有作者可以填表和生成。"
+            />
+          </div>
         ) : (
-          <p className="px-4 py-8 text-center text-xs text-ink-mute">左侧选一个模板。</p>
+          /* 已发布档，或搜索/标签把列表筛空了：兜底文案不能再说「正在测试中」，
+             否则用户会以为整批模板都在测试，而不是自己筛得太窄。 */
+          <div className="p-6">
+            <EmptyState
+              title="左侧选一个模板"
+              description="用搜索和标签缩小范围，或切换状态。"
+            />
+          </div>
         )}
       </aside>
 

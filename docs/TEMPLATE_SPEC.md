@@ -523,7 +523,7 @@ override 必得同一结果。
 | `spec_key` | 唯一；发布后不可改（幂等边界） |
 | `name` / `description` | |
 | `owner_id` | |
-| `status` | `draft / published / disabled`（`disabled` 是下架，不清历史） |
+| `status` | `draft / published / testing / disabled`（`testing` = 有冻结版本，仅作者可测试；`disabled` 是下架，不清历史） |
 | `draft` | **JSON**：编辑中的整份 spec（未发布内容） |
 | `revision` | 乐观锁，每次保存 +1 |
 | `fingerprint` | draft 的结构摘要（幂等判定 + 冲突检测） |
@@ -573,6 +573,8 @@ override 必得同一结果。
 | `POST` | `/template-specs` | 保存草稿；`key + fingerprint` 幂等，`revision` 冲突 409 |
 | `GET` | `/template-specs` / `/template-specs/{key}` | 列表 / 详情（含 draft 与最新版本） |
 | `POST` | `/template-specs/{key}/publish` | 冻结发布：draft → version + slots，回执含 `version` 与 `tokensPreview` |
+| `POST` | `/template-specs/{key}/publish-test` | 冻结测试版本；只有作者能编译/生成 |
+| `POST` | `/template-specs/{key}/withdraw` | 已发布 → 测试中；立即取消其他人的使用资格，不新增版本 |
 | `POST` | `/template-specs/{key}/disable` | 下架（历史版本保留） |
 | — | `demoAssetId`（`POST`/`GET` 出参） | 展示案例：图或视频的资产 id。**只存在草稿、不进发布快照** —— 改案例不用发新版。挑选走 `/library/selection?purpose=case`（案例池，要 `library:case:read`）；从「我的素材」挑的那条会先转成案例（要 `library:case:write`），所以**没有该权限时整条「设置案例」入口不出现** |
 | — | `allowedModels`（`POST`/`GET` 出参） | 使用模板时允许选用的模型清单。草稿里可改，**进发布快照**（见 §4.3） |
@@ -580,14 +582,22 @@ override 必得同一结果。
 | `POST` | `/template-specs/{key}/restore` | 从回收站恢复 |
 | `GET` | `/template-specs/trash` | 回收站列表（按删除时间倒序；不看 status / target） |
 
+> **测试发布与正式发布的闸门差异**：`publish-test` 走放宽版发布闸门
+> （`review_publish(..., require_public=False)`），固定素材与展示案例只按**作者可读**判定，
+> 所以测试版本可以引用作者自己的私有固定素材；正式 `publish` 仍要求全员可读（`require_public=True`）。
+> `validate` 与 `publish` 保持公开严格闸门，只有 `publish-test` 放宽。
+
 消费侧：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` | `/template-specs/published` | 模板库卡片：已发布版本的快照（slots + prompt + model + params），不返回 draft。`?target=replacement\|generation\|all` 按**模型声明**筛（见 §11.0），不按槽位形状猜 |
+| `GET` | `/template-specs/published` | 模板库卡片：已发布版本的快照（slots + prompt + model + params），不返回 draft。`?status=published\|testing` 选卡片集合，默认 `published`；`?target=replacement\|generation\|all` 按**模型声明**筛（见 §11.0），不按槽位形状猜 |
 | `POST` | `/template-specs/{key}/compile` | **纯函数式**：入参 `{version?, model?, slotValues}`，出参见 §6。不落库、不调 task。`model` = 使用者挑的那款，必须落在该版本的允许清单里（§4.3）；不传 = 固定模型 |
 
 `compile` 之所以存在：展开与校验是**模板语义**，不能下放前端（否则编号规则有两份），也不该让封装去调 task（跨模块）。它只做映射，不产生副作用，天然可缓存、可单测。
+
+非作者在 `status=testing` 下只拿到卡片摘要：不含 `draft`、`prompt`、`slots`、`params`
+与不可读封面；详情与 `compile` 仍返回 404。
 
 模板库拿到 `compile` 出参后，由前端提交到**模型能力对应的接口**（2026-11-14 起）：
 
@@ -1378,6 +1388,10 @@ P3 补上 capability 判据后，迁移只需要让这份守卫继续绿，就�
 选中标签按一级维度分组——**同维度 OR、跨维度 AND**。因为 tag_ids 是 JSON 列
 且模板数量少，筛选在 Python 里做（`tags.group_by_dimension` + `spec_matches_groups`），
 total 与 items 走同一份过滤后的列表，避免分页错位。
+
+标签计数跟随模板库当前页签：`GET /template-specs/tags` 的 `scope=published` 接受
+`status=published|testing`（默认 `published`），切到「测试中」时计数也只算测试中，
+否则会出现「标签写 3、点进去 0 条」。
 
 ### 前端
 

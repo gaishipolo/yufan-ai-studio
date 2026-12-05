@@ -2342,7 +2342,7 @@ export interface TemplateSpecOut {
   ownerId: string;
   /** 封装人显示名 */
   ownerName?: string;
-  status: "draft" | "published" | "disabled";
+  status: "draft" | "published" | "testing" | "disabled";
   revision: number;
   fingerprint: string;
   currentVersion: number;
@@ -3295,7 +3295,7 @@ export interface EndpointData {
   "GET /api/v1/template-specs/debug/templates": RewriteDebugOptionsOut;
   /** 编辑页要显示的上限（存草稿 / 可发布） */
   "GET /api/v1/template-specs/limits": SpecLimitsOut;
-  /** 模板库：已发布的规格卡片 */
+  /** 模板库：已发布 / 测试中卡片 */
   "GET /api/v1/template-specs/published": TemplateSpecListOut;
   /** 模板标签词表（两级平铺，含每个标签的模板数） */
   "GET /api/v1/template-specs/tags": TagOut[];
@@ -3325,10 +3325,14 @@ export interface EndpointData {
   "GET /api/v1/template-specs/{key}/estimated-cost/models": TemplateCostModelsOut;
   /** 发布：把当前草稿冻结成新版本 */
   "POST /api/v1/template-specs/{key}/publish": SpecPublishOut;
+  /** 发布测试版（仅作者可测试） */
+  "POST /api/v1/template-specs/{key}/publish-test": SpecPublishOut;
   /** 从回收站恢复 */
   "POST /api/v1/template-specs/{key}/restore": TemplateSpecOut;
   /** 给模板打标签（完整替换，不改草稿/不发版） */
   "PATCH /api/v1/template-specs/{key}/tags": TemplateSpecOut;
+  /** 已发布 → 测试中（立即取消其他人的使用资格） */
+  "POST /api/v1/template-specs/{key}/withdraw": TemplateSpecOut;
   /** 用量花费（趋势 / 用户 / 模板） */
   "GET /api/v1/usage/cost": UsageCostOut;
   /** 用量总览（汇总 / 趋势 / 构成） */

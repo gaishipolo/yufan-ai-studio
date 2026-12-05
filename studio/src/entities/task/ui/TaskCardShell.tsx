@@ -73,6 +73,11 @@ export function TaskCardShell({
         {overlay}
 
         {/* 勾选是独立动作：浮在整卡按钮之上，阻止冒泡开卡 */}
+        {/* 勾选框**常显**：原来未选中是 `opacity-0 group-hover:opacity-100`，
+            触屏没有 hover —— 这个按钮永远不出现，「批量选择」这条能力等于没有。
+            命中区从 17px 提到 24px（DESIGN.md 的触控目标下限）。
+            描边与底色照抄资产卡（features/library/LibraryCard.tsx）：白底 + 深描边 +
+            白色外晕 + 投影，压在深浅两种封面上都看得见。 */}
         <button
           type="button"
           aria-label={selected ? `取消选择：${title}` : `选择${kindLabel}：${title}`}
@@ -82,14 +87,14 @@ export function TaskCardShell({
             onToggleSelect();
           }}
           className={cn(
-            'absolute right-2 top-2 z-overlay grid h-[17px] w-[17px] pointer-events-auto place-items-center rounded-md border-[1.5px] transition-opacity',
+            'absolute right-2 top-2 z-overlay grid h-6 w-6 pointer-events-auto place-items-center rounded-md border-2 transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
             selected
-              ? 'border-primary bg-primary text-white opacity-100'
-              : 'border-white/85 bg-scrim/25 text-white opacity-0 group-hover:opacity-100',
+              ? 'border-primary bg-primary text-white shadow-pick-on'
+              : 'border-scrim/[0.55] bg-white/95 text-transparent shadow-pick-off hover:border-scrim/[0.72]',
           )}
         >
-          {selected && <Check size={11} strokeWidth={3} />}
+          <Check size={14} strokeWidth={3} />
         </button>
       </div>
 
