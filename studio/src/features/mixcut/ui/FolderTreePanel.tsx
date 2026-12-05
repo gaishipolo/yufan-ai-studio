@@ -42,8 +42,6 @@ interface FolderTreePanelProps {
   onRenameCancel?: () => void;
 }
 
-const UNFILED = 'unfiled';
-
 function RenameInput({
   folder,
   onRename,
@@ -218,7 +216,7 @@ export function FolderTreePanel({
           depth={0}
           icon={<FolderOpen size={13} className="shrink-0 text-ink-mute" />}
           label={rootLabel}
-          selected={value === '' || value === UNFILED}
+          selected={value === ''}
           onSelect={() => onChange('')}
           rowClassName={dropKey === '__root' ? 'bg-panel-soft ring-1 ring-line-strong' : undefined}
           rowProps={{
