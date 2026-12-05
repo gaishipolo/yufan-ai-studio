@@ -106,6 +106,74 @@ def test_unparsable_container_is_a_bad_request(
         media_probe.inspect(_fake_mp4(tmp_path / "bad.mp4"), ".mp4")
 
 
+# ffmpeg 7.1 对真实 mp4 的输出（实测：仓库自带的二进制跑出来的原文）。
+# 关键形态：ffmpeg 自己的字段行**行首恰好两个空格**，文件里的元数据是四空格，
+# 多行元数据值的续行带「                    : 」前缀 —— 三者不会互相误认。
+_FFMPEG_OUTPUT = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'clip.mp4':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2mp41
+    encoder         : Lavf61.7.100
+    comment         : Duration: 00:01:40.00
+  Duration: 00:00:02.00, start: 0.000000, bitrate: 161 kb/s
+  Stream #0:0[0x1](und): Video: mpeg4 (Simple Profile), yuv420p, 320x240 [SAR 1:1 DAR 4:3], 157 kb/
+s, 10 fps, 10 tbr, 10240 tbn (default)
+      Metadata:
+        handler_name    : VideoHandler
+        vendor_id       : [0][0][0][0]
+        encoder         : Lavc61.19.100 mpeg4
+"""
+
+
+def test_forged_metadata_cannot_fake_the_duration_or_the_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """元数据里伪造的 Duration / Video 行不能被当成容器信息。
+
+    上传的文件可以带任意元数据，ffmpeg 会把它们打印出来。早先的实现对整段
+    stderr 做正则、取**首个**匹配 → 拿到的就是伪造值：100 秒的成片被当成
+    5 秒，1–15 秒门禁直接被绕过。
+    """
+
+    class Result:
+        returncode = 1
+        stderr = _FFMPEG_OUTPUT
+
+    monkeypatch.setattr(media_probe.subprocess, "run", lambda *a, **k: Result())
+
+    info = media_probe.inspect(_fake_mp4(tmp_path / "clip.mp4"), ".mp4")
+
+    assert info["duration"] == 2, info
+    assert (info["width"], info["height"]) == (320, 240), info
+
+
+def test_forged_metadata_cannot_make_a_non_audio_file_pass_as_audio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """伪造的 Audio 行也不能让一个没有音频流的文件通过音频校验。
+
+    四处判定（时长、MP4 有效性、音频有效性、分辨率）必须走同一个过滤 ——
+    只改时长那一处，另外三处还在被伪造翻转。
+    """
+    forged = _FFMPEG_OUTPUT.replace(
+        "    comment         : Duration: 00:01:40.00",
+        "    comment         : Audio: aac (LC), 44100 Hz, stereo, fltp, 128 kb/s",
+    )
+
+    class Result:
+        returncode = 1
+        stderr = forged
+
+    monkeypatch.setattr(media_probe.subprocess, "run", lambda *a, **k: Result())
+
+    source = tmp_path / "clip.mp3"
+    source.write_bytes(b"\x00" * 64)
+
+    with pytest.raises(BadRequest, match="音频文件"):
+        media_probe.inspect(source, ".mp3")
+
+
 # --------------------------------------------------------------------------- 封面生成
 #
 # 封面生成失败必须返回 False，而不是把异常抛出去：上传链是「先写 blob、再落库」，

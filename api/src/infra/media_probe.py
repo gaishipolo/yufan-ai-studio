@@ -163,7 +163,12 @@ def inspect(path: Path, extension: str) -> MediaInfo:
         except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
             raise BadRequest("图片无法解析") from exc
     probe = _probe_stream(path)
-    duration = re.search(r"Duration: (\d+):(\d+):([\d.]+)", probe)
+    # 只认**容器信息段**：文件里的元数据可以伪造出 `Duration: 00:01:40.00` /
+    # `Video: 9999x9999` 这样的行，直接对整段 stderr 做正则就会拿到伪造值
+    # → 时长与分辨率失真，1–15 秒门禁被绕过。四处判定（时长、MP4 有效性、
+    # 音频有效性、分辨率）必须走同一个过滤，否则改了一处另外三处还在被翻转。
+    info = _container_info(probe)
+    duration = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
     if not duration:
         raise BadRequest("音视频文件无法解析")
     seconds = normalize_duration(
@@ -172,16 +177,16 @@ def inspect(path: Path, extension: str) -> MediaInfo:
     if extension == ".mp4":
         with path.open("rb") as stream:
             header = stream.read(12)
-        if header[4:8] != b"ftyp" or "Video:" not in probe:
+        if header[4:8] != b"ftyp" or "Video:" not in info:
             raise BadRequest("请使用有效的 MP4 视频")
-    elif "Audio:" not in probe:
+    elif "Audio:" not in info:
         raise BadRequest("请使用有效的音频文件")
-    size = re.search(r"Video:.*? (\d{2,5})x(\d{2,5})", probe)
+    size = re.search(r"Video:.*? (\d{2,5})x(\d{2,5})", info)
     return {
         "width": int(size[1]) if size else 0,
         "height": int(size[2]) if size else 0,
         "duration": seconds,
-        "hasAudio": "Audio:" in probe,
+        "hasAudio": "Audio:" in info,
     }
 
 
@@ -206,6 +211,44 @@ def image_size(data: bytes) -> tuple[int, int]:
         raise BadRequest("图片像素过大，请先缩小后再传") from exc
     except (OSError, SyntaxError, ValueError) as exc:
         raise BadRequest("图片无法解析") from exc
+
+
+def _container_info(probe: str) -> str:
+    """从 ffmpeg 的 stderr 里取出**容器信息段**。
+
+    只认行首**恰好两个空格**的行（`  Duration: …` / `  Stream #0:0…`）以及
+    它们在第 0 列的折行续行。
+
+    为什么不能直接对整段 stderr 做正则：文件里的**元数据**会被打印成
+    `    key : value`，而元数据的值可以伪造出一行 `Duration: 00:01:40.00`
+    —— 早先的 `re.search` 取首个匹配，拿到的就是伪造值。
+
+    实测（ffmpeg 7.1，用仓库自带的二进制跑真实 mp4）：ffmpeg 自己的字段行都是
+    2 空格缩进；元数据行是 4 空格；**多行元数据值的续行带 `                    : `
+    前缀** —— 三种形态都不会被误认成容器信息。
+
+    残留依赖：这套规则认的是 ffmpeg 的输出缩进。哪天 ffmpeg 改了缩进，这里会
+    **取不到值**（于是报「音视频文件无法解析」）而不是**取到错值** —— 失败方向
+    是安全的。
+    """
+    kept: list[str] = []
+    lines = probe.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if not (line.startswith("  ") and not line.startswith("   ")):
+            continue
+        kept.append(line)
+        # ffmpeg 按终端宽度折行，续行落在第 0 列
+        while index < len(lines):
+            follow = lines[index]
+            if follow.strip() and not follow.startswith((" ", "\t")):
+                kept.append(follow)
+                index += 1
+                continue
+            break
+    return "\n".join(kept)
 
 
 def _probe_stream(path: Path) -> str:
