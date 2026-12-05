@@ -429,6 +429,23 @@ describe('剪辑素材库 · 新布局', () => {
     expect(reason).toHaveAttribute('title', '只能对全部未分类的素材发起 AI 分类');
   });
 
+  it('产品内页头同时说明当前层与产品总数', () => {
+    renderPage('/mixcut/assets?view=product&product=prod_1');
+
+    expect(screen.getByText('当前层 1 条 · 产品共 3 条')).toBeInTheDocument();
+  });
+
+  it('批量禁用原因使用中性提示，不再伪装成错误', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=all');
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 前段素材.png' }));
+
+    const reason = screen.getByText('只能对全部未分类的素材发起 AI 分类');
+    expect(reason).toHaveClass('bg-panel-soft');
+    expect(reason).not.toHaveClass('text-danger-deep');
+  });
+
   it('单条移出成功后从选择集移除，避免已选条数虚高', async () => {
     const user = userEvent.setup();
     removeMock.mockImplementation(

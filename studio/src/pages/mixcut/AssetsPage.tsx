@@ -311,6 +311,23 @@ export default function MixcutAssetsPage() {
   const productRows = products.data ?? [];
   const folderRows = useMemo(() => flattenFolders(folders.data ?? []), [folders.data]);
   const activeProduct = productRows.find((product) => product.id === productId);
+  /**
+   * 页头副标题：产品内要说清「这一层多少、整个产品多少」。
+   *
+   * 只报当前层条数时，页头写着 2 条而产品卡写着「14 条素材」，用户会以为
+   * 目录里的素材丢了。加载中就只报状态，不先报 0 条。
+   */
+  const productTotal = inProduct ? (activeProduct?.assetCount ?? null) : null;
+  const headerMeta =
+    view === 'products'
+      ? products.isLoading
+        ? '正在读取产品…'
+        : `${productRows.length} 个产品`
+      : list.isLoading
+        ? '正在读取素材…'
+        : productTotal != null
+          ? `当前层 ${total} 条 · 产品共 ${productTotal} 条`
+          : `${total} 条素材`;
   const directFolders = useMemo(() => {
     if (!inProduct || folderParam === UNFILED) return [];
     return (folders.data ?? []).filter((folder) => (folder.parentId ?? '') === folderParam);
@@ -1160,17 +1177,10 @@ export default function MixcutAssetsPage() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="剪辑素材库"
-        meta={
-          view === 'products'
-            ? products.isLoading
-              ? '正在读取产品…'
-              : `${productRows.length} 个产品`
-            : list.isLoading
-              ? '正在读取素材…'
-              : `${total} 条素材`
-        }
+        meta={headerMeta}
         actions={
-          <div className="flex gap-1.5">
+          /* 420px 下四个操作按一行排会溢出：允许换行，右对齐保持与标题同侧。 */
+          <div className="flex flex-wrap justify-end gap-1.5">
             {canViewClassifyHistory && (
               <Button
                 icon={<History size={14} />}
@@ -1552,15 +1562,19 @@ export default function MixcutAssetsPage() {
                 >
                   {classifyBlocked && (
                     /* 浮在栏上方并截断：绝不作为 flex 子项参与排版，
-                       否则禁用原因出现/消失会让 fixed 浮层改高度、顶动页面。 */
+                       否则禁用原因出现/消失会让 fixed 浮层改高度、顶动页面。
+                       颜色走中性提示：这是「暂时不能」，不是出错。 */
                     <span
-                      className="pointer-events-none absolute inset-x-3 bottom-full mb-1 truncate rounded-md border border-danger-line bg-danger-soft px-2 py-1 text-meta text-danger-deep shadow-float"
+                      className="pointer-events-none absolute inset-x-3 bottom-full mb-1 truncate rounded-md border border-line bg-panel-soft px-2 py-1 text-meta text-ink-soft shadow-float"
                       title={classifyBlocked}
                     >
                       {classifyBlocked}
                     </span>
                   )}
                   <span className="font-semibold text-ink">已选 {selected.size} 条</span>
+                  <Button size="sm" variant="ghost" onClick={resetSelection}>
+                    取消选择
+                  </Button>
                   {canManage && (
                     <>
                       <Select
@@ -1617,8 +1631,9 @@ export default function MixcutAssetsPage() {
                     AI 分类
                   </Button>
                   {canManage && inProduct && (
-                    <span className="text-ink-mute max-xl:hidden">
-                      整理目录：选中后 Ctrl+X 剪切、到目标目录 Ctrl+V 粘贴，或直接拖拽
+                    /* 只在很宽的屏上露出来：420px～1440px 时这句长说明会把栏挤散。 */
+                    <span className="text-ink-mute hidden 2xl:inline">
+                      整理目录：Ctrl+X 剪切 → Ctrl+V 粘贴，或直接拖拽
                     </span>
                   )}
                   {canManage && tagsBlockedReason && (
@@ -1643,6 +1658,8 @@ export default function MixcutAssetsPage() {
                       >
                         去标签
                       </Button>
+                      {/* 发丝线把危险操作和普通操作分开：免得手滑点到「移出」。 */}
+                      <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1653,9 +1670,6 @@ export default function MixcutAssetsPage() {
                       </Button>
                     </>
                   )}
-                  <Button size="sm" variant="ghost" onClick={resetSelection}>
-                    取消选择
-                  </Button>
                 </div>
               )}
 
