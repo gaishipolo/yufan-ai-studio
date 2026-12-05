@@ -1871,3 +1871,75 @@ def test_cancelled_queued_task_is_not_submitted(
     asyncio.run(run())
     assert submitted == []
     assert _task_row(task["id"])["status"] == "cancelled"
+
+
+def test_cancel_upstream_failure_is_reported_as_unknown_and_keeps_running(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """传输层失败 = 结果未知：502，任务保持 running，等轮询收口。"""
+    from core.exceptions import UpstreamError
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-unknown", "取消结果未知", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-5", submit_attempts=0
+    )
+
+    class _Provider:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            raise UpstreamError("网关超时")
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 502, resp.text
+    assert "结果未知" in resp.json()["message"]
+    assert _task_row(task["id"])["status"] == "running"
+
+
+def test_cancel_driver_programming_error_surfaces_instead_of_unknown(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """驱动里的编程错误不能被包装成「供应商结果未知」。
+
+    2026-12-05 真实事故：百炼 `cancel()` 引用了没导入的名字，兜底的
+    `except Exception` 把它改写成 502「供应商取消结果未知」，用户被引导去查
+    上游，真实原因（我们自己的代码坏了）只留在审计 detail 里。
+    编程错误必须冒出来变成 500 并进日志。
+    """
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-bug", "取消编程错误", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-6", submit_attempts=0
+    )
+
+    class _Provider:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            raise NameError("name 'NotImplementedFeature' is not defined")
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    # 默认 raise_server_exceptions=True：未被吞掉的异常会直接抛回来
+    with pytest.raises(NameError):
+        client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+
+    assert _task_row(task["id"])["status"] == "running", "仍是未知结果，不能擅自落终态"

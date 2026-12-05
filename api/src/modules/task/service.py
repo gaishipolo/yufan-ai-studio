@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -907,13 +908,27 @@ class TaskService:
                     actor, task, outcome="rejected", error=str(exc)
                 )
                 raise
-            except Exception as exc:  # noqa: BLE001 - 结果未知必须保持 running
+            except (UpstreamError, httpx.HTTPError, TimeoutError, OSError) as exc:
+                # 只有**传输层**失败才是「结果未知」：请求可能已经到了上游，
+                # 也可能没到，本地只能保持 running 等下一跳轮询收口。
                 await self._audit_cancel(
                     actor, task, outcome="unknown", error=str(exc)
                 )
                 raise UpstreamError(
                     f"供应商取消结果未知：{exc}，请稍后重试"
                 ) from exc
+            except Exception as exc:  # noqa: BLE001 - 编程错误必须暴露，不能伪装成上游问题
+                # NameError / TypeError / AttributeError 之类是**我们的代码坏了**，
+                # 不是「供应商没说清」。以前这里兜底成 502「结果未知」，用户被引导去
+                # 查上游，真正的原因（驱动里用了没导入的名字）却只留在 detail 里
+                # —— 2026-12-05 就这么把一次 NameError 报成了供应商问题。
+                logger.exception(
+                    "取消任务时驱动抛了非上游异常 task=%s provider=%s", task.id, model
+                )
+                await self._audit_cancel(
+                    actor, task, outcome="bug", error=repr(exc)
+                )
+                raise
 
             if not await self._mark_cancelled(task_id, external_id=task.external_id):
                 fresh = await self._reload_task(task_id)
