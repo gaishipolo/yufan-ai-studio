@@ -79,6 +79,31 @@ def test_declared_budget_without_timeout_is_loud(
         dc.registered_submit_budgets("image")
 
 
+def test_submit_budget_uses_the_effective_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """提交预算按**生效值**算（env > DB > 默认），不是 `cls()` 一份环境变量配置。
+
+    配置已经搬进数据库，发布收尾会清掉 `.env` 里那些键：只按 env/.env 判，
+    清理之后「库里配好了」的超时值会被读成默认值 → 巡检阈值偏小 → 在途提交
+    被当成死记录判掉（钱照花、任务判死）。
+    """
+    from infra import env_settings
+
+    class FakeSettings:
+        submit_budget_for = frozenset({"image"})
+
+        def __init__(self, **overrides: str) -> None:
+            self.timeout_sec = float(overrides.get("timeout_sec", "90"))
+
+    monkeypatch.setattr(
+        env_settings, "driver_overrides", lambda cls: {"timeout_sec": "1650"}
+    )
+    monkeypatch.setattr(dc, "registered_driver_settings", lambda: (FakeSettings,))  # type: ignore[arg-type]
+
+    assert dc.registered_submit_budgets("image") == [1650.0]
+
+
 def test_no_budget_returns_none_instead_of_guessing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

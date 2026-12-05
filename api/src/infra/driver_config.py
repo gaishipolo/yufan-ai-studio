@@ -155,7 +155,15 @@ def registered_submit_budgets(capability: str) -> list[float]:
     for cls in registered_driver_settings():
         if capability not in cls.submit_budget_for:
             continue
-        value = getattr(cls(), "timeout_sec", None)
+        # **判据是生效值**（env > DB > 默认），不是 `cls()` 一份环境变量配置：
+        # 配置已经搬进数据库，发布收尾会清掉 `.env` 里那些键；只按 env/.env 判，
+        # 清理之后「库里配好了」的超时值会被读成默认值 → 巡检阈值偏小 →
+        # 在途提交被当成死记录判掉（钱照花、任务判死）。
+        # 与 `ensure_prod_driver_settings` 同一份实现（口径见 `env_settings.py`）。
+        from infra.env_settings import driver_overrides
+
+        instance = cls(**driver_overrides(cls))  # type: ignore[arg-type]
+        value = getattr(instance, "timeout_sec", None)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise RuntimeError(
                 f"{cls.__name__} 声明了 {capability} 的提交预算，"
