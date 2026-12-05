@@ -1822,3 +1822,52 @@ def test_can_cancel_projection_follows_state_and_provider(
     )
     detail = client.get(f"{api}/tasks/{task['id']}", headers=owner).json()["data"]
     assert detail["canCancel"] is False
+
+
+def test_cancelled_queued_task_is_not_submitted(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """取消后 worker 再取到提交作业也不能调供应商。"""
+    from generation.runner import JOB_SUBMIT, GenerationRunner
+    from infra.ai.router import ModelRouter
+    from infra.queue.base import Job
+    from infra.queue.memory import MemoryJobQueue
+
+    owner = _bearer(
+        client, "cancel-no-submit", "取消不提交", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=0
+    )
+
+    submitted: list[str] = []
+
+    class _Provider:
+        supports_cancel = False
+
+        async def submit(self, request: object) -> str:
+            submitted.append("called")
+            return "should-not-happen"
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    cancelled = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert cancelled.status_code == 200, cancelled.text
+
+    async def run() -> None:
+        await GenerationRunner(MemoryJobQueue()).handle_submit(
+            Job(
+                name=JOB_SUBMIT,
+                payload={"kind": "video", "record_id": task["id"]},
+                max_attempts=1,
+            )
+        )
+
+    asyncio.run(run())
+    assert submitted == []
+    assert _task_row(task["id"])["status"] == "cancelled"

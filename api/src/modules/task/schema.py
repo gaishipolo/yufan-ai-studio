@@ -74,7 +74,9 @@ class TaskOut(CamelModel):
     id: str = Field(description="任务 ID")
     title: str = Field(description="标题")
     status: TaskStatus = Field(
-        description="状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 / cancelled 已取消"
+        description=(
+            "状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 / cancelled 已取消"
+        )
     )
     model: str = Field(description="模型展示名，如 `Seedance 2.5`")
     # 目录 id：与 `GET /models` 的 `id` 可直接对齐（聚合、筛选、回到创建页都用它）
