@@ -10,6 +10,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import re
 import sys
 import time
 import uuid
@@ -158,6 +159,11 @@ class ArchiveStorage(Protocol):
     def list_keys(self, prefix: str, *, suffix: str = "") -> list[str]:
         """枚举前缀下的 key（递归），按字典序返回。
 
+        **实现方必须过滤自己的内部临时文件**（见 `is_temporary_key`）：
+        原子写会留下 `<名字>.<32 位 hex>.tmp`，进程崩在 rename 之前它就留在盘上。
+        `migrate-archive` 那样**不带 suffix** 的调用会把它当归档对象搬走 ——
+        搬到目标桶里就是一份半截内容，之后每次读都是坏字节。
+
         **枚举必须走这里，不要在 `root()` 上 `glob`。** 后者把「有本地根目录」
         又塞回协议里：远端驱动直接抛错，封装列表与任务发现整块不可用（T17）。
         本地驱动用目录遍历，对象存储用 `ListObjectsV2`，返回的都是存储无关 key，
@@ -205,6 +211,17 @@ class ArchiveStorage(Protocol):
         ...
 
     def remove(self, location: Location) -> None: ...
+
+
+#: 原子写的临时文件：`<名字>.<32 位 hex>.tmp`（见 `local.py` 的 create / copy）。
+#: 精确匹配 UUID 形状而不是 `.tmp` 后缀：后缀一刀切会误伤**用户真名**叫
+#: `xxx.tmp` 的归档对象，而那种名字在这里是合法的。
+_TEMP_SUFFIX_RE = re.compile(r"\.[0-9a-f]{32}\.tmp$")
+
+
+def is_temporary_key(key: str) -> bool:
+    """这个 key 是不是原子写留下的临时文件（不是真正的归档对象）。"""
+    return bool(_TEMP_SUFFIX_RE.search(key))
 
 
 def within(base: Path, relative: str) -> Path:
