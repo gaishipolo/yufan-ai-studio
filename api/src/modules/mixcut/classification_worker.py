@@ -1204,6 +1204,9 @@ async def recover_interrupted_classifications() -> None:
        永远无法再分类；
     2. **任务**停在 `running` 的，把剩余 `pending` 一并判失败并收口任务。
        任务 UPDATE 带 `status='running'` 谓词，不会把并发取消改写的终态覆盖掉。
+
+    当前按单实例部署设计（2026-12-05 决策）：多实例需要给在途建议加实例归属/心跳，
+    只回收失联实例的条目，否则滚动重启会打断别的实例正在跑的付费调用。
     """
     running_error = "服务重启导致分类中断；请求可能已发出并计费，请手动重试"
     task_error = "服务重启导致分类中断，请手动重试失败的素材"

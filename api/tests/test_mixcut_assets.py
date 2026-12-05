@@ -2224,11 +2224,12 @@ def test_copy_folder_into_own_subtree_is_rejected(client: TestClient) -> None:
 
 
 def test_mixcut_copy_and_move_require_manage_permissions(client: TestClient) -> None:
-    """复制/移动素材要 asset:manage；复制目录要 taxonomy:manage。只读用户全部 403。"""
+    """复制/移动素材与复制目录都要 asset:manage；只读与仅词表管理员都 403。"""
     from library_support import make_user
 
     admin = admin_headers(client)
     _, reader = make_user(client, admin, ["mixcut:asset:read"])
+    _, taxonomy_manager = make_user(client, admin, ["mixcut:taxonomy:manage"])
     copy_assets = client.post(
         f"{API}/mixcut/assets/copy",
         json={"assetIds": ["any"]},
@@ -2250,4 +2251,22 @@ def test_mixcut_copy_and_move_require_manage_permissions(client: TestClient) -> 
             headers=reader,
         ).status_code
         == 403
+    )
+    # 复制目录会创建素材引用：只认 asset:manage，词表管理员不再放行。
+    assert (
+        client.post(
+            f"{API}/mixcut/folders/any/copy",
+            json={},
+            headers=taxonomy_manager,
+        ).status_code
+        == 403
+    )
+    _, asset_manager = make_user(client, admin, ["mixcut:asset:manage"])
+    assert (
+        client.post(
+            f"{API}/mixcut/folders/any/copy",
+            json={},
+            headers=asset_manager,
+        ).status_code
+        == 404
     )

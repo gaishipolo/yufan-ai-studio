@@ -489,6 +489,8 @@ async def delete_folder(
     return ApiResponse.ok(MixcutRemovedOut(removed=True))
 
 
+# 复制目录会创建新的素材引用：归 mixcut:asset:manage（2026-12-05 决策），
+# 改目录结构的移动/改名/删除仍归 mixcut:taxonomy:manage。
 @router.post(
     "/folders/{folder_id}/copy",
     status_code=status.HTTP_201_CREATED,
@@ -498,7 +500,7 @@ async def copy_folder(
     folder_id: str,
     payload: MixcutFolderCopyIn,
     service: MixcutAssetServiceDep,
-    actor: MixcutTaxonomyManageDep,
+    actor: MixcutAssetManageDep,
 ) -> ApiResponse[MixcutFolderCopyOut]:
     return ApiResponse.ok(
         await service.copy_folder(

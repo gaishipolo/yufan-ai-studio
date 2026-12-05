@@ -16,6 +16,7 @@ const {
   copyFolderMock,
   folderMutations,
   toastMock,
+  canMock,
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   productsMock: vi.fn(),
@@ -30,6 +31,7 @@ const {
     remove: { mutate: vi.fn(), isPending: false },
   },
   toastMock: vi.fn(),
+  canMock: vi.fn(),
 }));
 
 vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
@@ -80,7 +82,7 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   }),
 }));
 
-vi.mock('@/shared/access/use-access', () => ({ useCan: () => true }));
+vi.mock('@/shared/access/use-access', () => ({ useCan: canMock }));
 vi.mock('@/shared/lib/toast', () => ({ toast: toastMock }));
 
 vi.mock('@/entities/library/ui/LibraryPicker', () => ({ LibraryPicker: () => null }));
@@ -184,6 +186,7 @@ describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
     folderMutations.update.mutate.mockReset();
     folderMutations.remove.mutate.mockReset();
     toastMock.mockReset();
+    canMock.mockReset().mockReturnValue(true);
   });
 
   it('Ctrl+C / Ctrl+V 把选中素材复制到当前目录，Ctrl+X / Ctrl+V 改为移动', async () => {
@@ -362,6 +365,21 @@ describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
 
     expect(copyFolderMock).not.toHaveBeenCalled();
     expect(toastMock).toHaveBeenCalledWith('不能把目录移到自己的子目录');
+  });
+
+  it('只有素材管理权限时，目录菜单只给复制，不给改名/移动/删除', async () => {
+    canMock.mockImplementation(
+      (permission: string) => permission === 'mixcut:asset:manage',
+    );
+    renderExplorer();
+
+    fireEvent.contextMenu(treeItem('根目录'));
+    const menu = await screen.findByRole('menu');
+
+    expect(within(menu).getByRole('menuitem', { name: /复制此目录/ })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: /重命名/ })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: /移动到/ })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: /删除目录/ })).not.toBeInTheDocument();
   });
 
   it('剪切目录后粘到别的分支 = 改 parent，不进自己的子树', async () => {

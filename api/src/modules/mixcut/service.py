@@ -373,6 +373,8 @@ class MixcutAssetService:
             invalid=await count(invalid),
         )
 
+    # 引用元数据全站共享（2026-12-05 决策）：有 mixcut:asset:read 即可看名称、时长与
+    # 原片深链；原片字节仍由资产库 ACL 保护，不在这里再按原片可读性裁剪。
     async def list_assets(
         self,
         *,

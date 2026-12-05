@@ -26,6 +26,8 @@ interface FolderTreePanelProps {
   value: string;
   onChange: (value: string) => void;
   canManage: boolean;
+  /** 右键菜单是否可开：复制目录归 asset:manage，可能与管理目录权限不同。 */
+  canOpenMenu?: boolean;
   onManage: () => void;
   /** 素材拖到目录上（'' = 产品根目录 / 未归档） */
   onDropAssets?: (targetFolderId: string, referenceIds: string[]) => void;
@@ -100,6 +102,7 @@ export function FolderTreePanel({
   value,
   onChange,
   canManage,
+  canOpenMenu = canManage,
   onManage,
   onDropAssets,
   onDropFolder,
@@ -221,7 +224,7 @@ export function FolderTreePanel({
           rowClassName={dropKey === '__root' ? 'bg-panel-soft ring-1 ring-line-strong' : undefined}
           rowProps={{
             ...dropProps('__root', ''),
-            ...contextProps({ kind: 'unfiled' }, canManage),
+            ...contextProps({ kind: 'unfiled' }, canOpenMenu),
           }}
         />
       </div>
@@ -302,7 +305,7 @@ export function FolderTreePanel({
                   )}
                   rowProps={{
                     ...dropProps(folder.id, folder.id),
-                    ...contextProps({ kind: 'folder', folder }, canManage),
+                    ...contextProps({ kind: 'folder', folder }, canOpenMenu),
                   }}
                 />
               </li>

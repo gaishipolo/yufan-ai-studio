@@ -635,7 +635,13 @@ export default function MixcutAssetsPage() {
 
   /** 剪贴板里是素材还是目录，决定粘贴时允许谁来操作。 */
   const canPasteHere =
-    !!clipboard && inProduct && (clipboard.kind === 'folder' ? canManageTaxonomy : canManage);
+    !!clipboard &&
+    inProduct &&
+    (clipboard.kind === 'folder'
+      ? clipboard.mode === 'copy'
+        ? canManage
+        : canManageTaxonomy
+      : canManage);
 
   const rememberAssets = (mode: 'copy' | 'cut', ids: string[]) => {
     if (ids.length === 0) return;
@@ -874,36 +880,45 @@ export default function MixcutAssetsPage() {
             disabled: !canPasteHere,
             onSelect: () => pasteInto(folder.id),
           },
-          {
-            key: 'copy',
-            label: '复制此目录',
-            shortcut: 'Ctrl+C',
-            onSelect: () => rememberFolder('copy', folder),
-          },
-          {
-            key: 'cut',
-            label: '剪切此目录',
-            shortcut: 'Ctrl+X',
-            onSelect: () => rememberFolder('cut', folder),
-          },
-          {
-            key: 'move',
-            label: '移动到…',
-            onSelect: () => setMovingFolder(folder),
-          },
-          {
-            key: 'rename',
-            label: '重命名',
-            shortcut: 'F2',
-            onSelect: () => setRenamingFolderId(folder.id),
-          },
-          {
-            key: 'delete',
-            label: '删除目录',
-            shortcut: 'Delete',
-            danger: true,
-            onSelect: () => setConfirmFolderDelete(folder),
-          },
+          // 复制目录会创建素材引用，归 asset:manage；其余改目录结构归 taxonomy:manage。
+          ...(canManage
+            ? [
+                {
+                  key: 'copy',
+                  label: '复制此目录',
+                  shortcut: 'Ctrl+C',
+                  onSelect: () => rememberFolder('copy', folder),
+                },
+              ]
+            : []),
+          ...(canManageTaxonomy
+            ? [
+                {
+                  key: 'cut',
+                  label: '剪切此目录',
+                  shortcut: 'Ctrl+X',
+                  onSelect: () => rememberFolder('cut', folder),
+                },
+                {
+                  key: 'move',
+                  label: '移动到…',
+                  onSelect: () => setMovingFolder(folder),
+                },
+                {
+                  key: 'rename',
+                  label: '重命名',
+                  shortcut: 'F2',
+                  onSelect: () => setRenamingFolderId(folder.id),
+                },
+                {
+                  key: 'delete',
+                  label: '删除目录',
+                  shortcut: 'Delete',
+                  danger: true,
+                  onSelect: () => setConfirmFolderDelete(folder),
+                },
+              ]
+            : []),
         ],
       });
       return;
@@ -1317,6 +1332,7 @@ export default function MixcutAssetsPage() {
                   value={folderParam}
                   onChange={(value) => updateParam('folder', value)}
                   canManage={canManageTaxonomy}
+                  canOpenMenu={canManageTaxonomy || canManage}
                   onManage={() => setFoldersOpen(true)}
                   onDropAssets={moveAssetsTo}
                   onDropFolder={moveFolderTo}
