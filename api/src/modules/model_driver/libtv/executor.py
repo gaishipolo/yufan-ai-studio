@@ -13,6 +13,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 import uuid
 from contextlib import suppress
 from pathlib import Path
@@ -83,7 +85,22 @@ class LibTvSettings(DriverSettings):
     # 积分队列专用账号。9411 的积分快用完了，积分加速（`billingMode=credits`）
     # 必须落到还有额度的那个账号上，所以**单独一个键**，不从账号池里挑：
     # 从池子里挑意味着「谁在线谁接单」，而积分只在这个账号上有。
+    #
+    # 单账号部署仍然用这个键；**两个号都有积分**时改用下面的 `credits_browser_urls`，
+    # 此时这个键作为池子的兜底（池子为空时才看它）。
     credits_browser_url: str = ""
+    # 积分账号池，逗号分隔。适合「多个账号都还有积分、想一起吃积分队列」的部署：
+    # 新任务按「最久没被分到」的顺序轮流落到**在线**账号上，两个账号的上传/提交
+    # 各有一把 `host-port` 锁（见 `process.account_lock_name`），所以能并行交接，
+    # 出片能力约等于几个账号的上游队列相加。
+    #
+    # 两条边界：
+    # - 池子里的账号**必须都已登录、都能付积分**。掉线（CDP 连不上）会被跳过，但
+    #   **登录态与余额不在这里判断**：探一次登录态要起一个 node 子进程，而选号发生在
+    #   每一次上传/提交之前。没登录的号会被分到任务，然后在 login 阶段失败。
+    # - 已经绑定过账号的任务不重挑（`run.json::browser_url`），所以中途改池子
+    #   只影响还没上传的新任务。
+    credits_browser_urls: str = ""
 
     #: 免费队列开关。下线后：模型 schema 只留 `credits`，提交侧拒绝 `free`。
     #: 在运维页改完，提交校验下次请求即生效；模型 schema 在 import 时生成，需重启后端。
@@ -126,9 +143,32 @@ def account_urls() -> tuple[str, ...]:
     return tuple(dict.fromkeys(urls))
 
 
+def credit_account_urls() -> tuple[str, ...]:
+    """积分队列可用的账号，按配置顺序去重。
+
+    `LIBTV_CREDITS_BROWSER_URLS` 是多账号写法（两个号都还有积分时用）；
+    没配就退回 `LIBTV_CREDITS_BROWSER_URL` 这个单账号键，再没有就返回空元组，
+    由调用方回退到默认账号。空串不会被当成「一个空账号」——`browser_online("")`
+    恒为 False，混进来会让选号永远落到兜底分支。
+    """
+    settings = get_libtv_settings()
+    raw = str(getattr(settings, "credits_browser_urls", "") or "")
+    raw = raw.replace(";", ",").replace("\n", ",")
+    urls = [_normalize_url(item) for item in raw.split(",") if item.strip()]
+    if urls:
+        return tuple(dict.fromkeys(urls))
+    single = _normalize_url(settings.credits_browser_url)
+    return (single,) if single else ()
+
+
 def credit_account_url() -> str:
-    """积分队列账号；没配就是空串，由调用方回退到默认账号。"""
-    return _normalize_url(get_libtv_settings().credits_browser_url)
+    """积分队列的**默认**账号（池子第一个）；没配就是空串，由调用方回退。
+
+    池子里有多个账号时，这个函数只代表「第一个」，不代表「唯一」——
+    查额度、展示状态用它够；给任务选号必须走 `select_browser`。
+    """
+    urls = credit_account_urls()
+    return urls[0] if urls else ""
 
 
 # CDP 探测的超时。这个值不能大：它挡在每一次上传/提交前面，
@@ -154,17 +194,51 @@ def browser_online(url: str) -> bool:
         return False
 
 
+#: 积分账号池的轮转游标：`账号 -> 上次被分到的时间戳`（monotonic）。
+#:
+#: 为什么不按「在途条数」排序：在途数只存在于各任务的 `run.json` 里，要在选号
+#: 这一步数它就得扫归档目录（可能是共享盘），而选号发生在**每一次上传/提交之前**，
+#: 这个开销不值。同一个账号的上传/提交本来就有一把串行锁，所以「最久没被分到」
+#: 已经足够把两个账号喂匀：轮到谁，谁的锁就是空的。
+#:
+#: 进程内状态：重启后从零开始，最多第一轮按配置顺序各分一次，没有正确性问题。
+_credit_cursor: dict[str, float] = {}
+_credit_cursor_lock = threading.Lock()
+
+
+def _pick_credit_account(candidates: tuple[str, ...]) -> str:
+    """从候选里挑最久没被分到的那个（同分按配置顺序）。
+
+    `time.monotonic()` 而不是 `time.time()`：系统时间被校准往回跳时，
+    用墙钟会让某个账号长时间「永远最旧」，任务全压到它一个号上。
+    """
+    now = time.monotonic()
+    with _credit_cursor_lock:
+        chosen = min(
+            candidates,
+            key=lambda url: (_credit_cursor.get(url, float("-inf")), candidates.index(url)),
+        )
+        _credit_cursor[chosen] = now
+        # 池子改小以后旧账号的时间戳没必要留着，顺手清掉，避免字典无限长。
+        for stale in tuple(_credit_cursor):
+            if stale not in candidates:
+                del _credit_cursor[stale]
+    return chosen
+
+
 def select_browser(billing_mode: str, *, has_task: bool) -> str:
     """按计费模式挑一个浏览器账号。
 
-    三条规则，顺序即优先级：
+    规则顺序即优先级：
 
     1. **已经有上游 `task_id` 的任务不换号**。这时返回的是账号池第一位，
        也就是单账号时代唯一那个账号 —— 历史任务都是它提交的，换号后
        查询会得到「任务不存在」，而且看起来像上游把任务弄丢了。
-    2. **积分队列只认 `LIBTV_CREDITS_BROWSER_URL`**，不做「它掉线就用别的
-       账号」的降级：另一个账号上没有积分，降级过去只会换来一次被拒绝的提交。
-       没配这个键时才回退到默认账号（单账号部署）。
+    2. **积分队列走积分账号池**：池里只有一个账号时行为与从前完全一致
+       （它掉线也照样返回它，让报错带上具体端口，而不是换到一个没配的号上）；
+       有两个及以上时，先筛掉没在线的，再按「最久没被分到」轮流分配 ——
+       多个账号都还有积分时，这样两个号才能一起吃积分队列，否则第二个号
+       永远接不到单（9412 空转就是这么来的）。
     3. **免费队列按顺序取第一个在线的**：免费不花积分，优先用额度快用完的
        那个；它没起来才往后取。
     """
@@ -173,7 +247,14 @@ def select_browser(billing_mode: str, *, has_task: bool) -> str:
     if has_task:
         return primary
     if billing_mode == "credits":
-        return credit_account_url() or primary
+        credits = credit_account_urls()
+        if not credits:
+            return primary
+        if len(credits) == 1:
+            return credits[0]
+        online = tuple(url for url in credits if browser_online(url))
+        # 全掉线时仍然按轮转返回一个真实端口：错误消息要能指着某个号去查。
+        return _pick_credit_account(online or credits)
     for url in pool:
         if browser_online(url):
             return url

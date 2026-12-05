@@ -5,4 +5,4 @@ cd /d "%~dp0"
 rem Drop shim vars that would change unlink semantics in child processes.
 set "PYTHONPATH="
 set "NODE_OPTIONS="
-".venv\Scripts\python.exe" -m cli serve --host 127.0.0.1 --port 8080 >> "var\serve.log" 2>&1
+".venv\Scripts\python.exe" -m cli serve --host 0.0.0.0 --port 5173 >> "var\serve.log" 2>&1

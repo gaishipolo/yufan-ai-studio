@@ -33,15 +33,23 @@ def _settings(
     browser_url: str = FREE,
     browser_urls: str = "",
     credits_browser_url: str = "",
+    credits_browser_urls: str = "",
     node: str = "node",
 ) -> SimpleNamespace:
     return SimpleNamespace(
         browser_url=browser_url,
         browser_urls=browser_urls,
         credits_browser_url=credits_browser_url,
+        credits_browser_urls=credits_browser_urls,
         # node 随设置一起搬进了供应商侧（以前在全局配置里）。
         node=node,
     )
+
+
+@pytest.fixture(autouse=True)
+def _reset_credit_cursor() -> None:
+    """选号游标是进程内状态：每个用例都从「谁都没被分过」开始。"""
+    libtv._credit_cursor.clear()
 
 
 @pytest.fixture
@@ -137,6 +145,64 @@ def test_existing_upstream_task_stays_on_the_submitting_account(
 ) -> None:
     """已经有 task_id 的历史任务：换号查不到任务，所以不按计费模式重挑。"""
     assert libtv.select_browser("credits", has_task=True) == FREE
+
+
+# ---------- 积分账号池：两个号都有积分时轮流接单 ----------
+
+
+def _two_credit_accounts(
+    monkeypatch: pytest.MonkeyPatch, *, online: tuple[str, ...] = (FREE, CREDITS)
+) -> None:
+    """两个账号都在积分池里，免费池留空（免费队列已下线）。"""
+    monkeypatch.setattr(
+        libtv,
+        "get_libtv_settings",
+        lambda: _settings(credits_browser_urls=f"{FREE},{CREDITS}"),
+    )
+    monkeypatch.setattr(libtv, "browser_online", lambda url: url in online)
+
+
+def test_credits_pool_alternates_between_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """两个号都还有积分：新任务按「最久没被分到」轮流落，否则 9412 永远接不到单。"""
+    _two_credit_accounts(monkeypatch)
+    picks = [libtv.select_browser("credits", has_task=False) for _ in range(4)]
+    assert picks == [FREE, CREDITS, FREE, CREDITS]
+
+
+def test_credits_pool_skips_the_offline_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    """池子里掉线的那个跳过，不让任务落到一个没有浏览器在听的端口上。"""
+    _two_credit_accounts(monkeypatch, online=(CREDITS,))
+    picks = [libtv.select_browser("credits", has_task=False) for _ in range(3)]
+    assert picks == [CREDITS, CREDITS, CREDITS]
+
+
+def test_credits_pool_still_names_a_port_when_every_browser_is_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """全掉线也要返回池里的真实端口：报错消息得指着某个号去查。"""
+    _two_credit_accounts(monkeypatch, online=())
+    assert libtv.select_browser("credits", has_task=False) in (FREE, CREDITS)
+
+
+def test_credits_pool_parsing_accepts_separators_and_dedupes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        libtv,
+        "get_libtv_settings",
+        lambda: _settings(credits_browser_urls=f" {FREE}/ ; {CREDITS}\n{CREDITS} "),
+    )
+    assert libtv.credit_account_urls() == (FREE, CREDITS)
+    # 默认账号（查额度、展示状态用）就是池子第一个。
+    assert libtv.credit_account_url() == FREE
+
+
+def test_credits_pool_falls_back_to_the_single_account_key(
+    two_accounts: None,
+) -> None:
+    """只配了 `LIBTV_CREDITS_BROWSER_URL` 的老部署：池子就是那一个号。"""
+    assert libtv.credit_account_urls() == (CREDITS,)
+    assert libtv.select_browser("credits", has_task=False) == CREDITS
 
 
 # ---------- 账号绑定 ----------
