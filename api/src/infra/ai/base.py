@@ -201,6 +201,17 @@ class PollPacing(Protocol):
 
 
 @runtime_checkable
+class CancelCapable(Protocol):
+    """供应商是否支持「取消上游任务」的显式声明。
+
+    不声明 = 不支持。与 `supports_poll` 同一条约定：缺省按能力缺失处理，
+    不要拿 `cancel()` 的空实现当作「已取消」。
+    """
+
+    supports_cancel: bool
+
+
+@runtime_checkable
 class SubmitBudget(Protocol):
     """提交这一步的预算（秒）。没声明按框架默认值。"""
 

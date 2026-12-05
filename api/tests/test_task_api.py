@@ -1534,3 +1534,291 @@ def test_concurrent_in_flight_bypass_is_rejected_after_commit(
                 await session.commit()
 
         asyncio.run(cleanup())
+
+
+def _create_for(
+    client: TestClient, api: str, headers: dict[str, str], **overrides: object
+) -> dict:
+    payload = {
+        "prompt": "取消测试",
+        "model": "Seedance 2.5",
+        "durationSec": 5,
+        "aspectRatio": "9:16",
+    } | overrides
+    resp = client.post(f"{api}/tasks", headers=headers, json=payload)
+    assert resp.status_code == 201, resp.text
+    return resp.json()["data"]
+
+
+def _set_task_fields(task_id: str, **values: object) -> None:
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            task = await session.get(VideoTask, task_id)
+            assert task is not None
+            for key, value in values.items():
+                setattr(task, key, value)
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _task_row(task_id: str) -> dict:
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+
+    async def run() -> dict:
+        async with get_session_factory()() as session:
+            task = await session.get(VideoTask, task_id)
+            assert task is not None
+            return {
+                "status": task.status,
+                "external_id": task.external_id,
+                "submit_attempts": task.submit_attempts,
+                "finished_at": task.finished_at,
+                "error_message": task.error_message,
+            }
+
+    return asyncio.run(run())
+
+
+def test_cancel_queued_task_is_idempotent_and_audited(client: TestClient, api: str) -> None:
+    import json
+
+    from sqlalchemy import select
+
+    from db.audit import AuditEvent
+    from db.session import get_session_factory
+
+    owner = _bearer(
+        client,
+        "cancel-owner",
+        "取消排队",
+        ["task:read", "task:create", "task:update", "task:delete", "task:cancel"],
+    )
+    task = _create_for(client, api, owner)
+    # 测试库可能被后台 worker 推进过：把「还没开始提交」的现场固定下来。
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=0
+    )
+
+    first = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["status"] == "cancelled"
+    assert first.json()["data"]["canCancel"] is False
+
+    second = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert second.status_code == 200, second.text
+    assert second.json()["data"]["status"] == "cancelled"
+
+    row = _task_row(task["id"])
+    assert row["status"] == "cancelled"
+    assert row["finished_at"] is not None
+    assert row["error_message"] is None
+
+    async def audit_detail() -> dict:
+        async with get_session_factory()() as session:
+            event = await session.scalar(
+                select(AuditEvent).where(
+                    AuditEvent.action == "task.cancel",
+                    AuditEvent.target_id == task["id"],
+                )
+            )
+            assert event is not None
+            return json.loads(event.detail)
+
+    detail = asyncio.run(audit_detail())
+    assert detail["outcome"] == "local"
+
+
+def test_cancel_during_submit_is_rejected(client: TestClient, api: str) -> None:
+    owner = _bearer(
+        client, "cancel-submitting", "提交中取消", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=1
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 409, resp.text
+    assert "提交中" in resp.json()["message"]
+    assert _task_row(task["id"])["status"] == "queued"
+
+
+def test_cancel_finished_task_is_rejected(client: TestClient, api: str) -> None:
+    owner = _bearer(
+        client, "cancel-finished", "结束任务取消", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(task["id"], status="completed")
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 409, resp.text
+    assert "已结束" in resp.json()["message"]
+    assert _task_row(task["id"])["status"] == "completed"
+
+
+def test_cancel_other_users_task_requires_cancel_any(
+    client: TestClient, api: str
+) -> None:
+    owner = _bearer(
+        client, "cancel-owner-2", "被取消者", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=0
+    )
+
+    peer = _bearer(
+        client, "cancel-peer", "只能取消自己", ["task:read", "task:cancel"]
+    )
+    denied = client.post(f"{api}/tasks/{task['id']}/cancel", headers=peer)
+    assert denied.status_code == 403, denied.text
+
+    operator = _bearer(
+        client, "cancel-op", "客服取消", ["task:read", "task:cancel", "task:cancel:any"]
+    )
+    allowed = client.post(f"{api}/tasks/{task['id']}/cancel", headers=operator)
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["data"]["status"] == "cancelled"
+
+
+def test_cancel_running_task_calls_provider_and_marks_cancelled(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-provider", "供应商取消", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-1", submit_attempts=0
+    )
+
+    calls: list[str] = []
+
+    class _Provider:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            calls.append(external_id)
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 200, resp.text
+    assert calls == ["run-1:task-1"]
+    assert _task_row(task["id"])["status"] == "cancelled"
+
+
+def test_cancel_provider_rejection_keeps_running(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from core.exceptions import Conflict
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-reject", "供应商拒绝", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-2", submit_attempts=0
+    )
+
+    class _Provider:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            raise Conflict("上游已开始生成，无法取消")
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 409, resp.text
+    assert "无法取消" in resp.json()["message"]
+    assert _task_row(task["id"])["status"] == "running"
+
+
+def test_cancel_unsupported_provider_keeps_running(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-unsupported", "不支持取消", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-3", submit_attempts=0
+    )
+
+    class _Provider:
+        pass
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 501, resp.text
+    assert _task_row(task["id"])["status"] == "running"
+
+
+def test_can_cancel_projection_follows_state_and_provider(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-projection", "可见性", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=0
+    )
+
+    detail = client.get(f"{api}/tasks/{task['id']}", headers=owner).json()["data"]
+    assert detail["canCancel"] is True, "未提交的排队任务可以直接取消"
+
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-4", submit_attempts=0
+    )
+
+    class _Supported:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            return None
+
+    class _Unsupported:
+        pass
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Supported(),
+    )
+    detail = client.get(f"{api}/tasks/{task['id']}", headers=owner).json()["data"]
+    assert detail["canCancel"] is True
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Unsupported(),
+    )
+    detail = client.get(f"{api}/tasks/{task['id']}", headers=owner).json()["data"]
+    assert detail["canCancel"] is False

@@ -7056,6 +7056,55 @@
         }
       }
     },
+    "/api/v1/tasks/{task_id}/cancel": {
+      "post": {
+        "tags": [
+          "任务"
+        ],
+        "summary": "取消生成任务",
+        "operationId": "cancel_task_api_v1_tasks__task_id__cancel_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "任务 ID",
+              "title": "Task Id"
+            },
+            "description": "任务 ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core__response__ApiResponse_TaskOut___2"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tasks/{task_id}/desubtitle": {
       "post": {
         "tags": [
@@ -21373,6 +21422,12 @@
             "type": "boolean",
             "title": "Favorited",
             "description": "当前账号是否已收藏",
+            "default": false
+          },
+          "canCancel": {
+            "type": "boolean",
+            "title": "Cancancel",
+            "description": "任务当前是否可取消（不含权限判断）：未提交的排队任务可直接取消；已提交的只有供应商仍在排队且驱动声明支持取消时才为 true",
             "default": false
           },
           "downloadable": {

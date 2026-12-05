@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **168** 个接口 / **13** 个模块
+> 版本 `0.2.0`｜共 **169** 个接口 / **13** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -94,6 +94,8 @@ Authorization: Bearer <accessToken>
 | `model_driver:retry:any` | 重试他人生成任务 | 会消耗额度：重试他人任务前额外校验此权限 |
 | `shot:read` | 查看镜头库 |  |
 | `storyboard:read` | 查看分镜模板 |  |
+| `task:cancel` | 取消自己的生成任务 | 只能取消未开始的排队任务；已提交供应商的仅在上游仍排队时可取消 |
+| `task:cancel:any` | 取消他人的生成任务 | 影响别人正在或即将执行的生成；不认 task:read:all |
 | `task:create` | 创建生成任务 |  |
 | `task:delete` | 删除任务 |  |
 | `task:read` | 查看任务 |  |
@@ -181,7 +183,7 @@ Authorization: Bearer <accessToken>
 | `page:shots` | 镜头库 | 关联接口：shot:read |
 | `page:storyboards` | 分镜模板库 | 关联接口：storyboard:read |
 | `page:studio` | 生成工作台 | 关联接口：catalog:read, image:create, task:create |
-| `page:task-center` | 任务中心 | 关联接口：image:read, model_driver:read, task:create, task:delete, task:read, task:read:all, task:retry:any, task:update |
+| `page:task-center` | 任务中心 | 关联接口：image:read, model_driver:read, task:cancel, task:cancel:any, task:create, task:delete, task:read, task:read:all, task:retry:any, task:update |
 | `page:template-specs` | 模板封装 | 关联接口：library:case:read, library:case:write, library:read, template_pack:case:read, template_pack:case:write, template_pack:create, template_pack:publish, template_pack:read |
 | `page:templates` | 模板库 | 关联接口：template_pack:read |
 | `page:usage` | 用量看板 | 按区间查看生成次数、已产出时长 / 张数、趋势与构成 |
@@ -266,7 +268,7 @@ Authorization: Bearer <accessToken>
 | 模块 | 接口数 | 说明 |
 |---|---|---|
 | 身份 | 42 | 见下方 `4.1` |
-| 任务 | 10 | 见下方 `4.2` |
+| 任务 | 11 | 见下方 `4.2` |
 | 模型 | 1 | 见下方 `4.3` |
 | 生图 | 4 | 见下方 `4.4` |
 | 分镜模板 | 1 | 见下方 `4.5` |
@@ -1145,7 +1147,7 @@ Authorization: Bearer <accessToken>
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 
-### 4.2 任务（10 个）
+### 4.2 任务（11 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1156,6 +1158,7 @@ Authorization: Bearer <accessToken>
 | `GET` | `/api/v1/tasks/stats` | 任务统计（侧边栏角标） | 🔒 |
 | `GET` | `/api/v1/tasks/{task_id}` | 任务详情 | 🔒 |
 | `PATCH` | `/api/v1/tasks/{task_id}` | 更新任务（标题 / 收藏） | 🔒 |
+| `POST` | `/api/v1/tasks/{task_id}/cancel` | 取消生成任务 | 🔒 |
 | `POST` | `/api/v1/tasks/{task_id}/desubtitle` | 给成片派生去字幕版 | 🔒 |
 | `POST` | `/api/v1/tasks/{task_id}/favorite` | 收藏 / 取消收藏 | 🔒 |
 | `POST` | `/api/v1/tasks/{task_id}/retry` | 重试任务 | 🔒 |
@@ -1310,6 +1313,22 @@ Authorization: Bearer <accessToken>
 |---|---|---|---|
 | `title` | `string \| null` | 否 | 新标题 |
 | `favorited` | `boolean \| null` | 否 | 收藏状态 |
+
+**响应** `ApiResponse<core__response__ApiResponse_TaskOut___2>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `code` | `number` | 否 | 0 表示成功，其余为业务错误码 |
+| `message` | `string` | 否 |  |
+| `data` | `modules__task__schema__TaskOut \| null` | 否 |  |
+
+#### `POST /api/v1/tasks/{task_id}/cancel`
+
+**取消生成任务**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `task_id` | path | `string` | 是 | 任务 ID |
 
 **响应** `ApiResponse<core__response__ApiResponse_TaskOut___2>`（前端取 `res.data`）
 
@@ -7116,6 +7135,7 @@ null 不是 0。
 | `authorId` | `string` | 是 | 作者用户 ID |
 | `authorName` | `string` | 否 | 作者昵称快照（改名不回填历史） |
 | `favorited` | `boolean` | 否 | 当前账号是否已收藏 |
+| `canCancel` | `boolean` | 否 | 任务当前是否可取消（不含权限判断）：未提交的排队任务可直接取消；已提交的只有供应商仍在排队且驱动声明支持取消时才为 true |
 | `downloadable` | `boolean` | 否 | 是否允许下载：已成功且有产物 |
 | `errorMessage` | `string \| null` | 否 | 失败原因，成功时为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |

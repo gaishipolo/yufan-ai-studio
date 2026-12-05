@@ -24,6 +24,7 @@ from core.exceptions import (
     Conflict,
     Forbidden,
     InvalidState,
+    NotImplementedFeature,
     RateLimited,
     UpstreamError,
 )
@@ -37,8 +38,10 @@ from core.ports.submission_ledger import abandon_submission
 from core.ports.template_catalog import get_template_catalog, has_template_catalog
 from core.reference_limits import check_side_lengths
 from core.response import PageParams
+from db.guarded_update import update_with_predicate
 from generation.runner import get_runner
 from infra.ai.base import (
+    CancelCapable,
     Capability,
     ModelReferenceLimitsCapable,
     ModelSpec,
@@ -48,7 +51,7 @@ from infra.ai.base import (
 from infra.ai.router import ModelRouter
 from infra.artifacts import artifact_urls
 from infra.queue.base import JobQueue
-from modules.task.enums import AspectRatio, TaskScope, TaskStatus
+from modules.task.enums import STATUS_LABEL, AspectRatio, TaskScope, TaskStatus
 from modules.task.models import (
     TaskAssetReference,
     TaskFavorite,
@@ -65,7 +68,11 @@ from modules.task.params import (
     resolve_model,
     resolve_style_preset,
 )
-from modules.task.permissions import PERM_READ_ALL, PERM_RETRY_ANY
+from modules.task.permissions import (
+    PERM_CANCEL_ANY,
+    PERM_READ_ALL,
+    PERM_RETRY_ANY,
+)
 from modules.task.pipeline import KIND_VIDEO
 from modules.task.repository import TaskRepository
 from modules.task.schema import (
@@ -851,6 +858,149 @@ class TaskService:
         await self._dispatch(task)
         return task
 
+    async def cancel_task(self, task_id: str, actor: CurrentUser) -> VideoTask:
+        """取消一条视频任务。
+
+        两层语义：
+        - 未提交供应商：一条条件 UPDATE 就够。runner 的 `mark_submitting` 谓词是
+          「状态不在终态」，写入成功后提交会自然被拦住；
+        - 已提交供应商：先调驱动 `cancel()`，**只有供应商确认成功**才落本地取消。
+          结果未知时保持 running，等轮询看到上游 CANCELED 再收口。
+        """
+        task = await self.repo.get_or_404(task_id, "任务不存在")
+        if task.author_id != actor.id and not actor.has(PERM_CANCEL_ANY):
+            raise Forbidden("无权取消他人的生成任务")
+
+        if task.status == TaskStatus.CANCELLED.value:
+            return task
+        if task.status not in (TaskStatus.QUEUED.value, TaskStatus.RUNNING.value):
+            label = STATUS_LABEL[TaskStatus(task.status)]
+            raise Conflict(f"任务已结束（{label}），不能取消")
+        if not task.external_id and task.submit_attempts > 0:
+            raise Conflict(
+                "任务正在提交中（已发出请求、尚未拿到供应商任务号），"
+                "此刻取消可能造成供应商侧继续计费却无法停止；请稍后重试"
+            )
+
+        if task.external_id:
+            model = task.model_id or task.model
+            if not self._provider_supports_cancel(model):
+                raise NotImplementedFeature(
+                    "该供应商不支持自动取消上游任务，请到供应商控制台核对"
+                )
+            provider = self.router.provider_for(model)
+            try:
+                await provider.cancel(task.external_id)
+            except NotImplementedFeature:
+                await self._audit_cancel(actor, task, outcome="unsupported")
+                raise
+            except Conflict as exc:
+                await self._audit_cancel(
+                    actor, task, outcome="rejected", error=str(exc)
+                )
+                fresh = await self._reload_task(task_id)
+                if fresh.status == TaskStatus.CANCELLED.value:
+                    return fresh
+                raise
+            except BadRequest as exc:
+                await self._audit_cancel(
+                    actor, task, outcome="rejected", error=str(exc)
+                )
+                raise
+            except Exception as exc:  # noqa: BLE001 - 结果未知必须保持 running
+                await self._audit_cancel(
+                    actor, task, outcome="unknown", error=str(exc)
+                )
+                raise UpstreamError(
+                    f"供应商取消结果未知：{exc}，请稍后重试"
+                ) from exc
+
+            if not await self._mark_cancelled(task_id, external_id=task.external_id):
+                fresh = await self._reload_task(task_id)
+                await self._audit_cancel(
+                    actor, fresh, outcome="provider_confirmed_local_missed"
+                )
+                return fresh
+            await self.session.commit()
+            await self._audit_cancel(actor, task, outcome="provider")
+            return await self._reload_task(task_id)
+
+        if not await self._mark_cancelled(task_id, external_id=None):
+            fresh = await self._reload_task(task_id)
+            if fresh.status == TaskStatus.CANCELLED.value:
+                return fresh
+            if not fresh.external_id and fresh.submit_attempts > 0:
+                raise Conflict(
+                    "任务正在提交中（已发出请求、尚未拿到供应商任务号），请稍后重试"
+                )
+            raise Conflict("任务状态已变化，请刷新后重试")
+        await self.session.commit()
+        await self._audit_cancel(actor, task, outcome="local")
+        return await self._reload_task(task_id)
+
+    def _provider_supports_cancel(self, model: str) -> bool:
+        try:
+            provider = self.router.provider_for(model)
+        except Exception:  # noqa: BLE001 - 模型下线/路由异常按不支持处理
+            return False
+        return isinstance(provider, CancelCapable) and bool(provider.supports_cancel)
+
+    async def _mark_cancelled(
+        self, task_id: str, *, external_id: str | None
+    ) -> bool:
+        """条件置取消。`external_id` 为空时同时要求「还没提交、没有提交意图」。"""
+        conditions: list[Any] = [
+            VideoTask.status.in_(
+                (TaskStatus.QUEUED.value, TaskStatus.RUNNING.value)
+            )
+        ]
+        if external_id is None:
+            conditions.extend(
+                [
+                    VideoTask.external_id.is_(None),
+                    VideoTask.submit_attempts == 0,
+                ]
+            )
+        else:
+            conditions.append(VideoTask.external_id == external_id)
+        return await update_with_predicate(
+            self.session,
+            VideoTask,
+            task_id,
+            {
+                "status": TaskStatus.CANCELLED.value,
+                "error_message": None,
+                "finished_at": datetime.now(tz=UTC),
+            },
+            *conditions,
+        )
+
+    async def _reload_task(self, task_id: str) -> VideoTask:
+        await self.session.rollback()
+        return await self.repo.get_or_404(task_id, "任务不存在")
+
+    async def _audit_cancel(
+        self,
+        actor: CurrentUser,
+        task: VideoTask,
+        *,
+        outcome: str,
+        error: str = "",
+    ) -> None:
+        await audit(
+            "task.cancel",
+            actor_id=actor.id,
+            target_type="video_task",
+            target_id=task.id,
+            detail={
+                "outcome": outcome,
+                "status": task.status,
+                "externalId": task.external_id or "",
+                "submitAttempts": task.submit_attempts,
+                **({"error": error[:200]} if error else {}),
+            },
+        )
+
     async def toggle_favorite(self, task_id: str, actor: CurrentUser) -> VideoTask:
         """收藏切换，**按账号**存。
 
@@ -1015,6 +1165,13 @@ class TaskService:
         return len(owned), skipped
 
     # ------------------------------------------------------------------ 内部
+    def _can_cancel(self, task: VideoTask) -> bool:
+        if task.status == TaskStatus.QUEUED.value:
+            return task.submit_attempts == 0 and not task.external_id
+        if task.status == TaskStatus.RUNNING.value and task.external_id:
+            return self._provider_supports_cancel(task.model_id or task.model)
+        return False
+
     def to_out(self, task: VideoTask, *, favorited: bool = False) -> TaskOut:
         """ORM → 出参，并补齐 `modelId`。
 
@@ -1028,6 +1185,7 @@ class TaskService:
         """
         out = TaskOut.model_validate(task)
         out.favorited = favorited
+        out.can_cancel = self._can_cancel(task)
         if not out.model_id:
             spec = self.router.spec_for(task.model)
             out.model_id = spec.id if spec else None

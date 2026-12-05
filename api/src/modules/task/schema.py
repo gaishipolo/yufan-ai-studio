@@ -103,6 +103,13 @@ class TaskOut(CamelModel):
     author_id: str = Field(description="作者用户 ID")
     author_name: str = Field(default="", description="作者昵称快照（改名不回填历史）")
     favorited: bool = Field(default=False, description="当前账号是否已收藏")
+    can_cancel: bool = Field(
+        default=False,
+        description=(
+            "任务当前是否可取消（不含权限判断）：未提交的排队任务可直接取消；"
+            "已提交的只有供应商仍在排队且驱动声明支持取消时才为 true"
+        ),
+    )
     downloadable: bool = Field(default=False, description="是否允许下载：已成功且有产物")
     error_message: str | None = Field(default=None, description="失败原因，成功时为 null")
     created_at: UtcDateTime = Field(description="创建时间（UTC）")

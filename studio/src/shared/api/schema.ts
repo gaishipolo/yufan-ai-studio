@@ -2614,6 +2614,8 @@ export interface modules__task__schema__TaskOut {
   authorName?: string;
   /** 当前账号是否已收藏 */
   favorited?: boolean;
+  /** 任务当前是否可取消（不含权限判断）：未提交的排队任务可直接取消；已提交的只有供应商仍在排队且驱动声明支持取消时才为 true */
+  canCancel?: boolean;
   /** 是否允许下载：已成功且有产物 */
   downloadable?: boolean;
   /** 失败原因，成功时为 null */
@@ -2909,6 +2911,8 @@ export interface EndpointData {
   "GET /api/v1/tasks/{task_id}": core__response__ApiResponse_TaskOut___2;
   /** 更新任务（标题 / 收藏） */
   "PATCH /api/v1/tasks/{task_id}": core__response__ApiResponse_TaskOut___2;
+  /** 取消生成任务 */
+  "POST /api/v1/tasks/{task_id}/cancel": core__response__ApiResponse_TaskOut___2;
   /** 给成片派生去字幕版 */
   "POST /api/v1/tasks/{task_id}/desubtitle": core__response__ApiResponse_TaskOut___2;
   /** 收藏 / 取消收藏 */
