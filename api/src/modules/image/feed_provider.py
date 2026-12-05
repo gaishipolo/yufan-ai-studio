@@ -75,6 +75,9 @@ def _status_condition(status: str) -> Any:
         return literal(status) == _GROUP
     if status == "queued":
         return ImageJob.status == STATUS_QUEUED
+    if status == "cancelled":
+        # 生图没有取消状态：返回一个恒假条件，避免取消页签退化成「显示全部生图」。
+        return ImageJob.status == "cancelled"
     return None
 
 

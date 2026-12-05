@@ -1240,7 +1240,7 @@ Authorization: Bearer <accessToken>
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `source` | query | `"all" | "video" | "image"` | 否 |  |
-| `status` | query | `"all" | "queued" | "running" | "completed" | "failed" | "attention"` | 否 |  |
+| `status` | query | `"all" | "queued" | "running" | "completed" | "failed" | "attention" | "cancelled"` | 否 |  |
 | `keyword` | query | `string` | 否 |  |
 | `sort` | query | `TaskSort` | 否 |  |
 | `scope` | query | `TaskScope` | 否 |  |
@@ -1278,6 +1278,7 @@ Authorization: Bearer <accessToken>
 | `running` | `number` | 否 | 生成中 |
 | `completed` | `number` | 否 | 已完成 |
 | `failed` | `number` | 否 | 失败 |
+| `cancelled` | `number` | 否 | 已取消 |
 
 #### `GET /api/v1/tasks/{task_id}`
 
@@ -5096,7 +5097,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `ownerId` | `string` | 是 | 归属用户 ID |
 | `ownerName` | `string` | 否 | 归属用户显示名（按组织目录解析；查不到时为空串） |
 | `status` | `string` | 是 | 原始状态：queued / running / succeeded / failed |
-| `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention"` | 是 | 统一筛选分组 |
+| `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention" \| "cancelled"` | 是 | 统一筛选分组 |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `progress` | `number` | 否 | 生成进度 0-100 |
 | `model` | `string` | 否 | 模型可读名 |
@@ -6393,7 +6394,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `source` | `"video" \| "image"` | 是 | 任务来源 |
 | `title` | `string` | 是 | 展示标题 |
 | `status` | `string` | 是 | 原始状态，保留各链路的精确状态 |
-| `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention"` | 是 | 统一筛选分组；running 包含排队 |
+| `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention" \| "cancelled"` | 是 | 统一筛选分组；running 包含排队 |
 | `createdAt` | `string` | 是 | 创建时间 |
 | `progress` | `number` | 否 | 生成进度 |
 | `sourceName` | `string` | 否 | 来源名称（当前两路都留空） |
@@ -6425,6 +6426,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `completed` | `number` | 否 | 生成完成，不代表人工验收通过 |
 | `failed` | `number` | 否 | 执行失败 |
 | `attention` | `number` | 否 | 等待核对、免费额度、登录或人工处理 |
+| `cancelled` | `number` | 否 | 已取消 |
 
 ### `TaskListOut`
 
@@ -6471,14 +6473,15 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `running` | `number` | 否 | 生成中 |
 | `completed` | `number` | 否 | 已完成 |
 | `failed` | `number` | 否 | 失败 |
+| `cancelled` | `number` | 否 | 已取消 |
 
 ### `TaskStatus`（枚举）
 
-取值：`queued`、`running`、`completed`、`failed`
+取值：`queued`、`running`、`completed`、`failed`、`cancelled`
 
 ### `TaskStatusFilter`（枚举）
 
-取值：`all`、`queued`、`running`、`completed`、`failed`
+取值：`all`、`queued`、`running`、`completed`、`failed`、`cancelled`
 
 ### `TaskVariantOut`
 
@@ -7098,7 +7101,7 @@ null 不是 0。
 |---|---|---|---|
 | `id` | `string` | 是 | 任务 ID |
 | `title` | `string` | 是 | 标题 |
-| `status` | `TaskStatus` | 是 | 状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 |
+| `status` | `TaskStatus` | 是 | 状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 / cancelled 已取消 |
 | `model` | `string` | 是 | 模型展示名，如 `Seedance 2.5` |
 | `modelId` | `string \| null` | 否 | 模型目录 id，与 `GET /api/v1/models` 的 `id` 对齐 |
 | `durationSec` | `number` | 是 | 视频时长（秒） |

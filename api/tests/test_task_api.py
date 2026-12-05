@@ -94,7 +94,9 @@ def test_list_shape_and_stats(client: TestClient, api: str) -> None:
     assert data["pageSize"] == 5
     assert isinstance(data["items"], list)
     stats = data["stats"]
-    assert stats["all"] == sum(stats[k] for k in ("queued", "running", "completed", "failed"))
+    assert stats["all"] == sum(
+        stats[k] for k in ("queued", "running", "completed", "failed", "cancelled")
+    )
     assert {"id", "status", "model", "durationSec", "aspectRatio", "createdAt"} <= set(
         data["items"][0]
     )

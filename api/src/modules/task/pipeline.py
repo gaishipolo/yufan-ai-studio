@@ -81,7 +81,11 @@ _SUPPORTED_CHANNELS = frozenset(
 
 # 任务表的终态用 completed/failed（前端契约），与框架默认的 succeeded 不同，
 # 因此显式声明终态集合。
-_TERMINAL = (TaskStatus.COMPLETED.value, TaskStatus.FAILED.value)
+_TERMINAL = (
+    TaskStatus.COMPLETED.value,
+    TaskStatus.FAILED.value,
+    TaskStatus.CANCELLED.value,
+)
 
 
 class VideoTaskStore:

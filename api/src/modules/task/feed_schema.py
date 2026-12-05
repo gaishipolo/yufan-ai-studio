@@ -51,6 +51,7 @@ class TaskFeedStats(CamelModel):
     completed: int = Field(default=0, description="生成完成，不代表人工验收通过")
     failed: int = Field(default=0, description="执行失败")
     attention: int = Field(default=0, description="等待核对、免费额度、登录或人工处理")
+    cancelled: int = Field(default=0, description="已取消")
 
 
 class TaskFeedOut(Page[TaskFeedItem]):

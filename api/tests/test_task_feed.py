@@ -133,7 +133,8 @@ async def test_feed_mixed_pagination_and_stats(
     assert {item["source"] for item in all_data["items"]} == {"video", "image"}
     stats = all_data["stats"]
     assert stats["all"] == sum(
-        stats[key] for key in ("running", "completed", "failed", "attention")
+        stats[key]
+        for key in ("running", "completed", "failed", "attention", "cancelled")
     )
 
     pages = [
@@ -215,7 +216,8 @@ async def test_feed_stats_only_skips_item_assembly(client: TestClient, feed_vide
 
 
 @pytest.mark.parametrize(
-    "status", ["all", "queued", "running", "completed", "failed", "attention"]
+    "status",
+    ["all", "queued", "running", "completed", "failed", "attention", "cancelled"],
 )
 async def test_feed_stats_only_total_follows_status_tab(
     client: TestClient, feed_videos, status: str
@@ -435,4 +437,41 @@ async def test_feed_fills_costs_from_both_sources(
         async with get_session_factory()() as session:
             await session.execute(delete(VideoTask).where(VideoTask.id == video_id))
             await session.execute(delete(ImageJob).where(ImageJob.id == image_id))
+            await session.commit()
+
+
+async def test_feed_video_cancelled_group_and_tab(client: TestClient) -> None:
+    """已取消是独立分组：不能被并进 failed，也不能在取消页签里消失。"""
+    from sqlalchemy import delete
+
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+
+    async with get_session_factory()() as session:
+        task = VideoTask(
+            title="聚合测试已取消",
+            prompt="聚合测试",
+            status="cancelled",
+            model="Seedance 2.5",
+            author_id=ADMIN,
+            author_name="聚合测试",
+            created_at=datetime(2030, 4, 1, tzinfo=UTC),
+        )
+        session.add(task)
+        await session.flush()
+        task_id = task.id
+        await session.commit()
+
+    try:
+        data = client.get(
+            f"{API}/tasks/feed",
+            params={"source": "video", "status": "cancelled", "scope": "all"},
+        ).json()["data"]
+        item = next(entry for entry in data["items"] if entry["id"] == task_id)
+        assert item["status"] == "cancelled"
+        assert item["group"] == "cancelled"
+        assert data["stats"]["cancelled"] >= 1
+    finally:
+        async with get_session_factory()() as session:
+            await session.execute(delete(VideoTask).where(VideoTask.id == task_id))
             await session.commit()

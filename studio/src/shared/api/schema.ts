@@ -89,13 +89,13 @@ export const TaskScope_VALUES = ["mine", "team", "all"] as const;
 export type TaskSort = "createdAt_desc" | "createdAt_asc" | "title_asc";
 export const TaskSort_VALUES = ["createdAt_desc", "createdAt_asc", "title_asc"] as const;
 
-/** 取值：queued, running, completed, failed */
-export type TaskStatus = "queued" | "running" | "completed" | "failed";
-export const TaskStatus_VALUES = ["queued", "running", "completed", "failed"] as const;
+/** 取值：queued, running, completed, failed, cancelled */
+export type TaskStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export const TaskStatus_VALUES = ["queued", "running", "completed", "failed", "cancelled"] as const;
 
-/** 取值：all, queued, running, completed, failed */
-export type TaskStatusFilter = "all" | "queued" | "running" | "completed" | "failed";
-export const TaskStatusFilter_VALUES = ["all", "queued", "running", "completed", "failed"] as const;
+/** 取值：all, queued, running, completed, failed, cancelled */
+export type TaskStatusFilter = "all" | "queued" | "running" | "completed" | "failed" | "cancelled";
+export const TaskStatusFilter_VALUES = ["all", "queued", "running", "completed", "failed", "cancelled"] as const;
 
 /** 取值：image, audio, video, text */
 export type UploadKind = "image" | "audio" | "video" | "text";
@@ -595,7 +595,7 @@ export interface ImageFeedItem {
   /** 原始状态：queued / running / succeeded / failed */
   status: string;
   /** 统一筛选分组 */
-  group: "all" | "queued" | "running" | "completed" | "failed" | "attention";
+  group: "all" | "queued" | "running" | "completed" | "failed" | "attention" | "cancelled";
   /** 创建时间（UTC） */
   createdAt: string;
   /** 生成进度 0-100 */
@@ -1837,7 +1837,7 @@ export interface TaskFeedItem {
   /** 原始状态，保留各链路的精确状态 */
   status: string;
   /** 统一筛选分组；running 包含排队 */
-  group: "all" | "queued" | "running" | "completed" | "failed" | "attention";
+  group: "all" | "queued" | "running" | "completed" | "failed" | "attention" | "cancelled";
   /** 创建时间 */
   createdAt: string;
   /** 生成进度 */
@@ -1884,6 +1884,8 @@ export interface TaskFeedStats {
   failed?: number;
   /** 等待核对、免费额度、登录或人工处理 */
   attention?: number;
+  /** 已取消 */
+  cancelled?: number;
 }
 
 /** TaskListOut */
@@ -1925,6 +1927,8 @@ export interface TaskStats {
   completed?: number;
   /** 失败 */
   failed?: number;
+  /** 已取消 */
+  cancelled?: number;
 }
 
 /** 一条派生任务（目前只有「去字幕版」）。 */
@@ -2580,7 +2584,7 @@ export interface modules__task__schema__TaskOut {
   id: string;
   /** 标题 */
   title: string;
-  /** 状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 */
+  /** 状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 / cancelled 已取消 */
   status: TaskStatus;
   /** 模型展示名，如 `Seedance 2.5` */
   model: string;

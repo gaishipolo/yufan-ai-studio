@@ -101,7 +101,7 @@ async def list_feed(
             warnings.append("生图任务暂时无法读取，请稍后刷新；当前统计不含生图任务。")
 
     stats = TaskFeedStats()
-    for name in ("all", "running", "completed", "failed", "attention"):
+    for name in ("all", "running", "completed", "failed", "attention", "cancelled"):
         setattr(stats, name, getattr(stats, name) + getattr(image_page.stats, name))
     base = service.repo.base_query(query, actor) if want_video else None
     if base is not None:
@@ -110,6 +110,7 @@ async def list_feed(
         stats.running += video_stats.running + video_stats.queued
         stats.completed += video_stats.completed
         stats.failed += video_stats.failed
+        stats.cancelled += video_stats.cancelled
 
     image_total = image_page.total
 

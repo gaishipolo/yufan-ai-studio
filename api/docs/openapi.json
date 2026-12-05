@@ -6517,7 +6517,8 @@
                 "running",
                 "completed",
                 "failed",
-                "attention"
+                "attention",
+                "cancelled"
               ],
               "type": "string",
               "default": "all",
@@ -13505,7 +13506,8 @@
               "running",
               "completed",
               "failed",
-              "attention"
+              "attention",
+              "cancelled"
             ],
             "title": "Group",
             "description": "统一筛选分组"
@@ -18445,7 +18447,8 @@
               "running",
               "completed",
               "failed",
-              "attention"
+              "attention",
+              "cancelled"
             ],
             "title": "Group",
             "description": "统一筛选分组；running 包含排队"
@@ -18620,6 +18623,12 @@
             "title": "Attention",
             "description": "等待核对、免费额度、登录或人工处理",
             "default": 0
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled",
+            "description": "已取消",
+            "default": 0
           }
         },
         "type": "object",
@@ -18739,6 +18748,12 @@
             "title": "Failed",
             "description": "失败",
             "default": 0
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled",
+            "description": "已取消",
+            "default": 0
           }
         },
         "type": "object",
@@ -18751,7 +18766,8 @@
           "queued",
           "running",
           "completed",
-          "failed"
+          "failed",
+          "cancelled"
         ],
         "title": "TaskStatus"
       },
@@ -18762,7 +18778,8 @@
           "queued",
           "running",
           "completed",
-          "failed"
+          "failed",
+          "cancelled"
         ],
         "title": "TaskStatusFilter",
         "description": "列表筛选值：`all` 与具体状态并列，避免路由层出现联合类型。"
@@ -21258,7 +21275,7 @@
           },
           "status": {
             "$ref": "#/components/schemas/TaskStatus",
-            "description": "状态：queued 排队 / running 生成中 / completed 完成 / failed 失败"
+            "description": "状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 / cancelled 已取消"
           },
           "model": {
             "type": "string",
