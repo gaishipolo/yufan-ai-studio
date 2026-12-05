@@ -271,6 +271,24 @@ def test_a_freshly_modified_corrupted_lease_is_left_alone() -> None:
     assert storage.data[LEASE_KEY] == "{", "一个可能正在发布的租约被抢走了"
 
 
+def test_the_grace_period_boundary_is_where_it_says() -> None:
+    """宽限期的边界要钉住：刚改过的放过，老的接管。
+
+    宽限期拿「**写者**的文件系统时钟」比「**读者**的墙钟」——写者时钟慢几秒
+    是常见情况（集群里各实例的墙钟本来就可能差几秒），所以边界附近的行为
+    必须明确：差几秒 → 放过；超过宽限期 → 接管。
+    """
+    fresh = _TimedStorage(modified_at=time.time() - 5)
+    fresh.data[LEASE_KEY] = "{"
+    assert BackendLeaderElector(storage=fresh, instance_id="b").acquire("asset.gc") is False
+    assert fresh.data[LEASE_KEY] == "{", "刚改过的损坏租约被抢走了"
+
+    old = _TimedStorage(modified_at=time.time() - 31)
+    old.data[LEASE_KEY] = "{"
+    assert BackendLeaderElector(storage=old, instance_id="b").acquire("asset.gc") is True
+    assert old.data[LEASE_KEY]["holder"] == "b"
+
+
 def test_a_corrupted_takeover_ticket_does_not_lock_the_task_forever() -> None:
     """接管标记读不动（上一位接管者崩在写标记的路上）→ 不能永久挡住接管。"""
     storage = _MemoryLeaseStorage()
