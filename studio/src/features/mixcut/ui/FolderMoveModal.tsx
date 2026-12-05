@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Folder, FolderOpen } from 'lucide-react';
 import type { MixcutFolderOut } from '@/shared/api/schema';
 import { Button, Modal } from '@/shared/ui';
@@ -23,6 +23,12 @@ export function FolderMoveModal({
   onMove,
 }: FolderMoveModalProps) {
   const [targetId, setTargetId] = useState(folder?.parentId ?? '');
+
+  // 弹窗常驻挂载（folder 为 null 时只是不渲染）：换目录打开时重置目标，
+  // 否则上一轮的落点会被带到新目录上，误点就把目录搬进不相干的位置。
+  useEffect(() => {
+    setTargetId(folder?.parentId ?? '');
+  }, [folder?.id, folder?.parentId]);
 
   if (!folder) return null;
   const rows = flattenFolders(folders);
