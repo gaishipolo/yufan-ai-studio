@@ -48,6 +48,8 @@ describe('素材预览弹窗', () => {
     expect(video).toHaveAttribute('src', 'blob:video');
     expect(video).toHaveAttribute('controls');
     expect(video).toHaveAttribute('autoplay');
+    // 自动播放必须静音，否则浏览器会拦截并留下一个不动的首帧。
+    expect((video as HTMLVideoElement).muted).toBe(true);
     expect(screen.queryByLabelText('类别')).not.toBeInTheDocument();
   });
 

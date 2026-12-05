@@ -33,6 +33,7 @@ export function AssetPreviewModal({ open, referenceId, onClose }: AssetPreviewMo
                 src={video.url}
                 controls
                 autoPlay
+                muted
                 playsInline
                 className="max-h-[70vh] w-full rounded-md bg-black"
               >
