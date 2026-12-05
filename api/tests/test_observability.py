@@ -30,6 +30,44 @@ def test_runtime_status_distinguishes_degraded_from_down() -> None:
     assert down.down
 
 
+def test_static_mount_requests_share_one_label() -> None:
+    """静态挂载的请求只能占**一条**时间序列。
+
+    `/assets/index-<内容hash>.js` 这种文件名每次 build 都变 —— 按真实路径记标签，
+    每个文件一条序列（再乘状态码），旧序列永不消失，指标序列额度会被静态资源吃光。
+
+    Starlette 不给 Mount 设 `scope["route"]`，所以判据是**挂载点前缀**
+    （`scope["root_path"]`）：命中挂载 → "/assets"；压根没匹配上 → "unmatched"。
+    """
+    from api.instrumentation import route_template
+
+    mounted = {
+        "path": "/assets/index-abc123.js",
+        "root_path": "/assets",
+        "path_params": {},
+    }
+    assert route_template(mounted) == "/assets"
+
+    # 另一个 hash 的文件 → 同一条序列（不是各占一条）
+    other = dict(mounted, path="/assets/index-def456.css")
+    assert route_template(other) == "/assets"
+
+    # 真的 404：没命中任何挂载，仍然是 unmatched
+    assert (
+        route_template({"path": "/no-such-page", "root_path": "", "path_params": {}})
+        == "unmatched"
+    )
+
+    # root_path 不是路径的前缀时（服务器自己的 root_path 之类）→ 不能拿它当标签：
+    # 标签必须是真实路径的前缀，不能是一句与真实路径无关的话。
+    assert (
+        route_template(
+            {"path": "/no-such-page", "root_path": "/prefix", "path_params": {}}
+        )
+        == "unmatched"
+    )
+
+
 def test_route_template_replaces_only_the_parameter_segment() -> None:
     """标签里的参数位必须整段替换，不能做子串替换。
 

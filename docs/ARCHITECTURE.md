@@ -135,7 +135,6 @@
 | `core/ports/accounts.py` | 账号状态注入口（从 `api/` 下移）：低层（`generation`）也能问「发起人还在不在」，三态语义，未注册按放行。 |
 | `core/ports/generation_feed.py` | 任务中心的**生成来源**注入口（`Port(multi=False)` + 注册 / 复位 / 探测三件套）：来源方自带筛选、统计、分页候选与产物现签，聚合方不认识它的表。来源是「视频（tasks）+ 生图（image_jobs）」两路；未注册返回空页是合法状态，视频那一路照常显示。 |
 | `core/ports/template_usage.py` | 模板累计使用次数注入口（`Port(multi=True)`）：视频 / 生图各自按 `template_key` 计数，模板卡片合并；未注册返回空字典（显示 0 次），不影响生成。 |
-| `core/library_assets.py` | 批量取 v2 资产元数据与可读性：可读性只转发 `LibraryLookup`，没传 actor 时 fail-closed。 |
 | `core/legacy_json.py` | 老归档盘 JSON 的读取约定（两种字段写法都认、坏文件只跳过）；`import-template-packs` 与 `import-template-runs` 各用一半。 |
 | `core/template_spec/` | 模板规格的跨模块词汇与纯函数：`InputSlot`（`type` = 资产库的 kind，含 `image\|video\|audio\|text` × `binding(fixed\|user)` × `refMode(mixed\|attachment)`；`tag_ids` 是候选集范围（一组标签，任意级别））、`TemplateSpec`（两段提示词 + 槽位 + 模型/参数）、`validate_spec()` 与 `compile_spec()`。**编号是编译产物**：spec 只写 `{{slot:key}}`，`{{Mixed N}}` 按 `position` 与实际填充量算出来，不落库。详见 `TEMPLATE_SPEC.md`。 |
 | `core/scheduler.py` | 周期任务扩展点：`@periodic("模块.动作", every=秒)` 注册，进程内单调度器；模块自己说「多久问一次」，框架不认识任何具体任务。 |
@@ -200,7 +199,7 @@
 | `modules/model_driver/libtv/worker.py` | `libtv.download` 后台作业：成片下载是 240 秒量级的非计费工作，不占轮询那一跳的预算。 |
 | `modules/model_driver/libtv/state.py` | 适配器的持久化状态（`run.json` 的 schema）与启动方 ⇄ 监督进程的参数协议版本。 |
 | `modules/model_driver/libtv/runtime/` | Node 桥接层与固定版适配器快照：`vendor/manifest.json` 逐文件 sha256 校验，源仓库 `libtv-canvas 1.2.0`。 |
-| `modules/model_driver/kit/` | 供应商工具箱：**只放逐行验证过等价**的通用件 —— `credentials`（缺密钥的唯一判定口径）、`errors`（HTTP 异常分类的唯一实现）、`settings`（配置前缀工厂 + mtime 指纹缓存，改 `.env` 下次请求即生效）、`submission_guard`（提交台账与三态判定：**抢占裁决 / 恢复 / 结算**的唯一实现，与框架 runner 同一份「可能已受理」判定）。**不放** HTTP 映射表 / 剥前缀 / 素材分类：A1 假设验证失败，那些差异是业务语义（见设计文档 §1.1 A1）。 |
+| `modules/model_driver/kit/` | 供应商工具箱：**只放逐行验证过等价**的通用件 —— `credentials`（缺密钥的唯一判定口径）、`errors`（HTTP 异常分类的唯一实现）、`settings`（配置前缀工厂 + revision 缓存：改**数据库**里的运行时配置下次请求即生效，`.env` 只作清理前的最低优先级兜底）、`submission_guard`（提交台账与三态判定：**抢占裁决 / 恢复 / 结算**的唯一实现，与框架 runner 同一份「可能已受理」判定）。**不放** HTTP 映射表 / 剥前缀 / 素材分类：A1 假设验证失败，那些差异是业务语义（见设计文档 §1.1 A1）。 |
 | `modules/model_driver/registry.py` | 驱动注册表：扫 `drivers/` → 逐文件校验 → 注册进 `ModelRouter`，并收集驱动自报的 `EXTRA_ROUTES` / `EXTRA_JOBS` / `EXTRA_SCHEMAS`（装配失败 = **启动失败**，端点不许凭空消失）。`refresh()` 把**新增**的文件热接上（`POST /api/v1/model-driver/refresh`）：**加文件生效，改已加载的文件不热替换**（`reload` 会丢 in-flight 实例状态），只提醒重启。 |
 | `infra/queue/base.py` | 任务队列抽象。 |
 | `infra/queue/memory.py` | 内存队列：开发 / 单测使用，进程重启即丢。 |

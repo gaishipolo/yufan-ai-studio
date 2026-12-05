@@ -114,6 +114,40 @@ def test_success_envelope_uses_code_zero(client: TestClient, api: str) -> None:
     assert "code" not in body["data"]
 
 
+def test_unhandled_exception_still_carries_cors_and_request_id(
+    client: TestClient,
+) -> None:
+    """兜底 500 必须在 CORS **内侧**生成。
+
+    早先那条 `Exception` 处理器落在最外层的 `ServerErrorMiddleware` 里 → 那个
+    500 响应绕过 CORS 与 RequestContext：跨源部署下浏览器按 CORS 失败处理
+    （前端连错误正文都拿不到），日志里也没有 request id 可对账。
+    """
+
+    @client.app.get("/__test/unhandled")
+    async def _boom() -> None:
+        raise RuntimeError("故意炸一个")
+
+    # 这条路由是加在**共享** app 上的（app fixture 是会话级）→ 用完必须撤掉，
+    # 否则它会进 OpenAPI 契约（契约测试比的就是 served openapi.json）。
+    added = client.app.router.routes[-1]
+    try:
+        response = client.get(
+            "/__test/unhandled", headers={"Origin": "http://localhost:5173"}
+        )
+    finally:
+        client.app.router.routes.remove(added)
+
+    assert response.status_code == 500
+    body = response.json()
+    assert body["code"] == ErrorCode.INTERNAL_ERROR
+    assert body["message"] == "服务器内部错误"
+    assert response.headers.get("x-request-id"), "500 也要有 request id 才能对账"
+    assert response.headers.get("access-control-allow-origin") == (
+        "http://localhost:5173"
+    ), "500 也要带跨域头，否则浏览器按 CORS 失败处理"
+
+
 def test_storage_error_is_reported_as_502_not_500() -> None:
     """存储故障是「上游出问题」，不是「我们代码写错了」。
 

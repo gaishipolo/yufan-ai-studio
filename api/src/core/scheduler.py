@@ -41,6 +41,10 @@ async def reconcile() -> None:
 `to_thread` 里的 handler 在取消之后还会再跑一会儿。留出余量，活着但卡住的
 实例才不会和接管者同时动手做同一件不可逆的事。
 
+所以超时那一轮**不释放租约**：`wait_for` 只取消协程，取消不掉的那个线程还在
+跑，立刻把租约交出去等于邀请别的实例同时动手。租约自然过期之前，本实例也不再
+起同一个任务 —— 宁可晚点做，不要同时做。
+
 删除/新增一个周期任务只改模块文件，`app.py` 不认识任何具体任务——这是它存在的意义。
 """
 
@@ -77,6 +81,29 @@ def handler_timeout(job: PeriodicJob) -> float:
     if job.timeout is not None and job.timeout > 0:
         return float(job.timeout)
     return max(60.0, job.every * 2)
+
+
+# 冷却期要比租约再多留这一段。
+#
+# 租约的到期时刻是**抢到租约之后**才起算的，而冷却期从「这一轮开始」算 ——
+# 两者差着「抢租约本身的耗时」（backend 选主器下是几次存储往返）。集群各实例的
+# 墙钟也可能差几秒（接管因此可能早几秒发生）。冷却期若短于租约，就有一小段
+# 窗口：本实例拿到「自己的租约」又跑一次，而那个取消不掉的线程可能还在跑 ——
+# 正是这块要防的「同一件不可逆的事做两遍」。
+COOLDOWN_MARGIN_SEC = 60.0
+
+#: 抢租约本身的超时（秒）。
+#:
+#: `acquire` 是几次存储往返（`head` / `put`，接管路径更多），正常是几百毫秒。
+#: 但没有上限时，挂死的 SMB 挂载或卡住的 S3 会让 `to_thread` 永远不回来 ——
+#: `run_once` 被整体按住，**所有**周期任务（含 outbox 投递、巡检）一起停摆，
+#: 而日志里只有一条「抢租约」在等。这个值与 `handler_timeout` 的 60 秒起步
+#: 分开给：抢租约不该占掉 handler 的预算，也不该跟着 `every` 变。
+#:
+#: 超时按「没抢到」处理（这一轮不跑）—— 失败方向安全。被丢下的那个线程可能
+#: 最终抢到了租约，但协作层本身是原子的（`_claim_ticket` 只有一个赢家），
+#: 下一轮 `acquire` 会看到「holder 是本实例」而直接返回 True。
+ACQUIRE_TIMEOUT_SEC = 30.0
 
 
 def lease_ttl(job: PeriodicJob) -> float:
@@ -172,6 +199,10 @@ class Scheduler:
     ) -> None:
         self._jobs = list(periodic_jobs() if jobs is None else jobs)
         self._last: dict[str, float] = {}
+        # 超时后的冷却期：键是任务名，值是「冷却到什么时候」。
+        # 与 `run_once(now)` 用同一个单调钟。超时的那一轮里，那个「取消不掉」的
+        # 线程可能还在跑不可逆的活，所以到租约自然过期之前不再起同一个任务。
+        self._cooldown: dict[str, float] = {}
         # 不传就用单机选主器：直接构造的 Scheduler（测试、CLI）行为与以前一致
         self._elector: LeaderElector = elector if elector is not None else LocalLeaderElector()
 
@@ -215,7 +246,19 @@ class Scheduler:
         吞掉各自的异常，这里再包一层是为了挡住自定义实现漏吞的情况。
         """
         try:
-            return await asyncio.to_thread(self._elector.acquire, name, ttl=ttl)
+            # 必须有上限：存储卡死时 `to_thread` 不会自己回来，`run_once` 会被
+            # 整体按住（见 `ACQUIRE_TIMEOUT_SEC` 的说明）。
+            return await asyncio.wait_for(
+                asyncio.to_thread(self._elector.acquire, name, ttl=ttl),
+                timeout=ACQUIRE_TIMEOUT_SEC,
+            )
+        except TimeoutError:
+            logger.warning(
+                "抢集群租约超时（>%.0f 秒），跳过本轮：%s —— 存储可能已卡死",
+                ACQUIRE_TIMEOUT_SEC,
+                name,
+            )
+            return False
         except Exception:  # noqa: BLE001 - 抢不到就是这一轮不跑，失败方向是安全
             logger.warning("抢集群租约失败，跳过本轮：%s", name)
             return False
@@ -237,20 +280,30 @@ class Scheduler:
             timeout = handler_timeout(job)
             acquired = False
             if job.leader_only:
+                # 上一轮超时：那个「取消不掉」的线程可能还在跑不可逆的活，
+                # 租约也还在手上（超时那轮故意不释放）。这一轮不能再起第二次 ——
+                # 宁可晚点做，也不要把同一件不可逆的事做两遍。
+                if self._cooldown.get(job.name, 0.0) > now:
+                    logger.debug(
+                        "周期任务 %s 上一轮超时，租约还没到期，本轮跳过", job.name
+                    )
+                    continue
                 # 租约 TTL 比执行上限长（见 `lease_ttl`）：老 handler 超时后
                 # 还在收尾时，租约仍在我手上，别人不会同时接管这件不可逆的事。
                 acquired = await self._acquire(job.name, lease_ttl(job))
                 if not acquired:
                     logger.debug("周期任务 %s 未抢到集群租约，跳过本轮", job.name)
                     continue
+            timed_out = False
             try:
                 await asyncio.wait_for(job.handler(), timeout=timeout)
             except TimeoutError:
                 # 单独一条日志：这是「代码没错、但它就是回不来」，和抛异常是两回事
                 # （超时多半是外部依赖卡住，异常多半是逻辑错）。两者排查方向完全不同。
+                timed_out = True
                 logger.error(
-                    "周期任务超时（>%.0f 秒）已取消：%s —— 期间本轮其它任务被推迟，"
-                    "且租约已到期，别的实例可能已接管",
+                    "周期任务超时（>%.0f 秒）已取消：%s —— 期间本轮其它任务被推迟；"
+                    "租约保留到自然过期，别的实例不会同时接管这件不可逆的事",
                     timeout,
                     job.name,
                 )
@@ -260,7 +313,16 @@ class Scheduler:
                 continue
             finally:
                 if acquired:
-                    await self._release(job.name)
+                    if timed_out:
+                        # **不释放租约**：那个取消不掉的线程可能还在跑不可逆的活，
+                        # 立刻释放等于邀请别的实例同时做同一件事（`lease_ttl` 的
+                        # 余量就是为这个场景留的）。租约自然过期之前，本实例也
+                        # 不再起这个任务。
+                        self._cooldown[job.name] = (
+                            now + lease_ttl(job) + COOLDOWN_MARGIN_SEC
+                        )
+                    else:
+                        await self._release(job.name)
             executed.append(job.name)
         return executed
 

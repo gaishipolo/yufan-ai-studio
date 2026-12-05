@@ -31,7 +31,7 @@ from core.exceptions import BadRequest, RegistryError
 from core.logging import get_logger
 from core.ports.model_generation import DriverSummary
 from infra import get_model_router
-from infra.ai.base import ModelProvider, PollCapable
+from infra.ai.base import CreditBillingDeclared, ModelProvider, PollCapable
 from infra.ai.router import ModelRouter
 from modules.model_driver import spec as standard
 
@@ -454,6 +454,24 @@ def driver_summaries() -> tuple[DriverSummary, ...]:
     return tuple(sorted(items, key=lambda item: item.name))
 
 
+def credit_billing_drivers() -> tuple[str, ...]:
+    """声明「按积分计费」的已加载驱动名（运维页据此生成换算比例项）。
+
+    不能按「所有已加载驱动」生成：按金额计费或免费的驱动（含本地占位驱动）
+    永远不读这个比例，页面上多出来的输入框只会让运维误以为填了会影响账单。
+    """
+    ensure_drivers_registered()
+    return tuple(
+        sorted(
+            name
+            for name, item in (_state or {}).items()
+            if item.provider is not None
+            and isinstance(item.provider, CreditBillingDeclared)
+            and item.provider.billing_credits
+        )
+    )
+
+
 def load_errors() -> tuple[str, ...]:
     ensure_drivers_registered()
     return tuple(_errors)
@@ -763,5 +781,29 @@ async def bootstrap() -> None:
 
     import 期已经做过一次；这里是给「路由单例被重建 / 子进程首次装配」
     兜底，`ensure_drivers_registered()` 本身幂等。
+
+    之后再让声明了动态模型清单的驱动重建一次：模型 schema 里可能含
+    运行时配置（如队列开关），import 时这些配置还没加载。
     """
     ensure_drivers_registered()
+    refresh_dynamic_models()
+
+
+def refresh_dynamic_models() -> None:
+    """让声明了 `refresh_models()` 的驱动按当前配置重建模型并刷新路由。
+
+    驱动自己声明「我的模型 schema 依赖运行时配置」，装配层只负责遍历，
+    不认识任何具体供应商。
+    """
+    router = get_model_router()
+    for name, item in (_state or {}).items():
+        provider = item.provider
+        refresh = getattr(provider, "refresh_models", None)
+        if provider is None or refresh is None:
+            continue
+        try:
+            specs = refresh()
+            if specs:
+                router.replace_specs(provider.name, specs)
+        except Exception as exc:  # noqa: BLE001 - 刷新失败不拖垮启动/保存
+            logger.warning("模型 schema 刷新失败 provider=%s: %s", name, exc)

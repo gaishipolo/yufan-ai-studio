@@ -35,6 +35,22 @@ async def test_migrates_by_relative_key_and_skips_incoming(tmp_path: Path) -> No
     assert not (target_root / "incoming").exists()
 
 
+async def test_part_residue_is_not_uploaded(tmp_path: Path) -> None:
+    """崩溃残留的 `.part` 不是对象：上传它等于把半截文件搬进桶。
+
+    本地存储的原子写会先写 `<名字>.<uuid>.part` 再 replace；进程崩在中间，
+    那个文件就留在盘上。迁移器把它当普通文件搬进桶 → 之后每次读都是坏字节。
+    """
+    source = _source(tmp_path)
+    (source / "images" / "b.mp4.9f8c7d6e.part").write_bytes(b"half-written")
+    target_root = tmp_path / "dst"
+
+    report = await migrate_local_objects(LocalStorage(root=str(target_root)), source)
+
+    assert report.copied == 2, "`.part` 残留不该被算成对象"
+    assert not list(target_root.rglob("*.part"))
+
+
 async def test_dry_run_writes_nothing(tmp_path: Path) -> None:
     source = _source(tmp_path)
     target_root = tmp_path / "dst"

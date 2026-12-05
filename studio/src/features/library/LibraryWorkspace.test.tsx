@@ -5,9 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetOut } from '@/shared/api/schema';
 import { LibraryWorkspace } from './LibraryWorkspace';
 
-const { listMock, bulkMock, toastMock, createDownloadMock, detailMock } = vi.hoisted(() => ({
+const { listMock, bulkMock, deleteMock, toastMock, createDownloadMock, detailMock } = vi.hoisted(() => ({
   listMock: vi.fn(),
   bulkMock: vi.fn(),
+  deleteMock: vi.fn(),
   toastMock: vi.fn(),
   createDownloadMock: vi.fn(),
   detailMock: vi.fn(),
@@ -26,7 +27,10 @@ vi.mock('@/entities/library/api/library.queries', () => ({
   useCreateDownload: () => ({ mutate: createDownloadMock, isPending: false }),
   useCreateTag: () => ({ mutateAsync: vi.fn() }),
   useDeleteAsset: () => ({
-    mutate: (_vars: unknown, options?: {onSuccess?: () => void}) => options?.onSuccess?.(),
+    mutate: (vars: unknown, options?: {onSuccess?: () => void}) => {
+      deleteMock(vars);
+      options?.onSuccess?.();
+    },
     isPending: false,
   }),
   useDraftDecision: () => ({ mutate: vi.fn(), isPending: false }),
@@ -97,6 +101,7 @@ function renderWorkspace() {
 beforeEach(() => {
   listMock.mockReset();
   bulkMock.mockReset();
+  deleteMock.mockReset();
   toastMock.mockReset();
   createDownloadMock.mockReset();
   detailMock.mockReset();
@@ -125,7 +130,7 @@ describe('LibraryWorkspace · 批量删除要确认', () => {
       {
         ids: ['a1'],
         action: 'delete',
-        payload: { reason: '' },
+        payload: { reason: '', revokeShared: false },
         /* 批量写必须带版本：后端据此做乐观锁，缺了就 400
            （REVIEW_2026-11-23 重要#5 / 一般#6） */
         expectedVersions: { a1: 5 },
@@ -134,18 +139,51 @@ describe('LibraryWorkspace · 批量删除要确认', () => {
     );
   });
 
-  it('共享出去的素材不能直接批量删：后端必然拒，界面先说清楚', async () => {
+  it('共享素材单条删除：确认提示会取消共享，确认后带 revokeShared', async () => {
     const user = userEvent.setup();
-    listMock.mockReturnValue(listOf([{ ...ASSET, visibility: 'group' }]));
+    listMock.mockReturnValue(
+      listOf([{ ...ASSET, visibility: 'group', stateVersion: 2 }]),
+    );
+    renderWorkspace();
+
+    await user.click(
+      screen.getByRole('button', { name: '取消共享并移入回收站' }),
+    );
+    expect(screen.getByText(/已共享给小组/)).toBeInTheDocument();
+    expect(screen.getByText(/成员将立即失去访问/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '取消共享并删除' }));
+
+    expect(deleteMock).toHaveBeenCalledWith({
+      id: 'a1',
+      reason: '',
+      revokeShared: true,
+    });
+  });
+
+  it('共享素材批量删除：提示会先取消共享，确认后带 revokeShared', async () => {
+    const user = userEvent.setup();
+    listMock.mockReturnValue(
+      listOf([{ ...ASSET, visibility: 'group', stateVersion: 6 }]),
+    );
     renderWorkspace();
 
     await user.click(screen.getByRole('button', { name: '全选本页' }));
     await user.click(screen.getAllByRole('button', { name: '移入回收站' }).at(-1)!);
 
     expect(bulkMock).not.toHaveBeenCalled();
-    expect(toastMock).toHaveBeenCalledWith(
-      '选中的素材共享给小组或团队，不能直接移入回收站',
-      'error',
+    expect(screen.getByText(/已共享，会先取消共享再移入回收站/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '批量移入回收站' }));
+
+    expect(bulkMock).toHaveBeenCalledWith(
+      {
+        ids: ['a1'],
+        action: 'delete',
+        payload: { reason: '', revokeShared: true },
+        expectedVersions: { a1: 6 },
+      },
+      expect.anything(),
     );
   });
 });

@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Protocol, runtime_checkable
 
-from core.ports.host import Port
+from core.ports.host import Port, call_sources
 
 
 @runtime_checkable
@@ -43,15 +43,22 @@ def has_template_usage() -> bool:
 
 
 async def template_usage_counts(template_keys: Sequence[str]) -> dict[str, int]:
-    """合并所有来源的计数；没有注册来源时返回空字典。"""
+    """合并所有来源的计数；没有注册来源时返回空字典。
+
+    **一个来源失败不影响其余来源**（`call_sources`）：视频那一路挂了，生图
+    那一路的次数照样合并，模板卡片不会整页报错。失败留在日志里。
+    """
     wanted = tuple(
         dict.fromkeys(key.strip() for key in template_keys if key and key.strip())
     )
     if not wanted:
         return {}
+    ok, _failures = await call_sources(
+        sorted(_providers.items().items()),
+        lambda provider: provider.template_counts(wanted),
+    )
     totals: dict[str, int] = {}
-    for _key, provider in sorted(_providers.items().items()):
-        counts = await provider.template_counts(wanted)
+    for _key, counts in ok:
         for template_key, count in counts.items():
             if template_key:
                 totals[template_key] = totals.get(template_key, 0) + int(count)

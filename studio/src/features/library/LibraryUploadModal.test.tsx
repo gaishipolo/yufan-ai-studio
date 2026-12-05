@@ -101,6 +101,35 @@ describe('LibraryUploadModal · 类型判定按后端扩展名白名单', () => 
 });
 
 describe('LibraryUploadModal · 打标签失败不是上传失败', () => {
+  it('打过标签后共享使用最新 stateVersion，不用上传时的旧版本', async () => {
+    const user = userEvent.setup();
+    uploadMock.mockResolvedValue({ id: 'a1', stateVersion: 3 });
+    // 打标签会推进资产版本：共享再带 3 就会被后端 409
+    patchMock.mockResolvedValue({ id: 'a1', stateVersion: 4 });
+    shareMock.mockResolvedValue({ status: 'approved' });
+    render(
+      <LibraryUploadModal
+        open
+        tags={TAGS}
+        canShare
+        canShareDirect
+        onClose={vi.fn()}
+      />,
+    );
+
+    pick(file('产品图.png', 'image/png'));
+    await user.click(screen.getByRole('button', { name: '上传标签' }));
+    await user.click(screen.getByRole('checkbox', { name: '产品' }));
+    await user.click(screen.getByRole('radio', { name: '团队（全员可见）' }));
+    await user.click(screen.getByRole('button', { name: '开始上传' }));
+
+    await waitFor(() => expect(shareMock).toHaveBeenCalledTimes(1));
+    expect(shareMock.mock.calls[0][0]).toMatchObject({
+      assetId: 'a1',
+      expectedVersion: 4,
+    });
+  });
+
   it('文件已入库、只是标签没打上时，不报「没上传成功」', async () => {
     const user = userEvent.setup();
     patchMock.mockRejectedValue(new Error('标签已被删除'));

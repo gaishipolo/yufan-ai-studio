@@ -3,7 +3,10 @@ import { Play } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime, formatDuration } from '@/shared/lib/format';
 import { Chip } from '@/shared/ui';
+import { useSessionStore } from '@/shared/access/session';
 import { TASK_STATUS_LABEL, type VideoTask } from '../model/types';
+import { costLabel, costTitle } from '../model/cost';
+import { ownerLabel } from '../model/owner';
 import { TaskCardShell } from './TaskCardShell';
 
 export interface TaskCardProps {
@@ -31,6 +34,7 @@ const STATUS_STYLE: Record<VideoTask['status'], string> = {
   running: 'bg-scrim/[0.62]',
   failed: 'bg-brand/[0.92]',
   completed: 'bg-scrim/[0.62]',
+  cancelled: 'bg-scrim/[0.62]',
 };
 
 export const TaskCard = memo(function TaskCard({
@@ -41,6 +45,9 @@ export const TaskCard = memo(function TaskCard({
   queueHint,
   liveProgress,
 }: TaskCardProps) {
+  // 自己的任务不标归属：任务中心里大多数卡片都是自己的，重复名字只是噪声
+  const currentUserId = useSessionStore(state => state.subject.id);
+  const owner = ownerLabel(task.authorId, task.authorName, currentUserId);
   const inFlight = task.status === 'running' || task.status === 'queued';
   const erase = task.subtitleErase ?? null;
   const eraseRunning = erase?.status === 'queued' || erase?.status === 'running';
@@ -55,6 +62,7 @@ export const TaskCard = memo(function TaskCard({
       selected={selected}
       onToggleSelect={() => onToggleSelect(task.id)}
       onOpen={() => onOpen(task.id)}
+      ownerName={owner}
       overlay={
         <>
           <span
@@ -70,14 +78,14 @@ export const TaskCard = memo(function TaskCard({
             {TASK_STATUS_LABEL[task.status]}
           </span>
 
-          {task.status !== 'failed' && (
+          {task.status !== 'failed' && task.status !== 'cancelled' && (
             <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-xs border border-white/20 bg-scrim/50 px-1.5 py-px text-micro text-white opacity-0 backdrop-blur-[6px] transition-opacity group-hover:opacity-100 focus-within:opacity-100">
               <Play size={9} className="fill-current" />
               预览
             </span>
           )}
 
-          {!inFlight && task.status !== 'failed' && (
+          {!inFlight && task.status !== 'failed' && task.status !== 'cancelled' && (
             /* 画幅与时长合并成一个角标：它们都是"这条片子是什么规格"，
                分成两个 pill 会把封面右下角塞满。失败的任务没有片子，不摆这张标签。 */
             <span className="absolute bottom-2 right-2 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro tabular-nums text-white">
@@ -134,6 +142,15 @@ export const TaskCard = memo(function TaskCard({
           去字幕失败：{erase.errorMessage || '请打开详情重试'}
         </p>
       ) : null}
+      {/* 花费行在**每种状态**下都占住这 16px：预估与未知也会出现，没数字时留空，
+          卡片高度才不会随结算状态跳一下（CODE_STYLE 3.10 布局稳定）。金额是数据，
+          用等宽字与右侧时间戳同一列对齐。 */}
+      <p
+        className="mt-1 min-h-4 truncate font-mono text-micro tabular-nums text-ink-mute"
+        title={costTitle(task.cost)}
+      >
+        {costLabel(task.cost)}
+      </p>
     </TaskCardShell>
   );
 });

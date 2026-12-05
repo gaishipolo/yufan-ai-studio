@@ -18,6 +18,7 @@ from core.context import CurrentUser
 from infra import get_model_router
 from infra.ai.router import ModelRouter
 from modules.task.permissions import (
+    PERM_CANCEL,
     PERM_CREATE,
     PERM_DELETE,
     PERM_READ,
@@ -52,3 +53,4 @@ TaskReadDep = Annotated[CurrentUser, Depends(require(PERM_READ))]
 TaskCreateDep = Annotated[CurrentUser, Depends(require(PERM_CREATE))]
 TaskUpdateDep = Annotated[CurrentUser, Depends(require(PERM_UPDATE))]
 TaskDeleteDep = Annotated[CurrentUser, Depends(require(PERM_DELETE))]
+TaskCancelDep = Annotated[CurrentUser, Depends(require(PERM_CANCEL))]

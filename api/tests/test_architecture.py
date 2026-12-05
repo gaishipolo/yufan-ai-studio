@@ -30,15 +30,76 @@ API_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = API_ROOT / "scripts"
 
 
-def _imported_modules(path: Path) -> set[str]:
+def _package_of(path: Path) -> tuple[str, ...]:
+    """这个文件所属的包（相对 `src` 的目录部分）。
+
+    不在 `src` 下时（合成文件）退回父目录名 —— 守卫只扫 `src` 里的真实文件，
+    这条兜底只服务测试。
+    """
+    try:
+        return path.relative_to(SRC).parts[:-1]
+    except ValueError:
+        return (path.parent.name,)
+
+
+def _dynamic_imports(node: ast.Call) -> set[str]:
+    """`importlib.import_module("...")` 这类**字符串**导入。
+
+    AST 里它根本不是 import 节点 —— 只扫 import 语句的话，
+    `importlib.import_module("modules.x")` 会从网眼里溜过去。
+    """
+    func = node.func
+    if isinstance(func, ast.Attribute):
+        if func.attr != "import_module" or not isinstance(func.value, ast.Name):
+            return set()
+        if func.value.id != "importlib":
+            return set()
+    elif isinstance(func, ast.Name):
+        if func.id != "import_module":
+            return set()
+    else:
+        return set()
+    return {
+        arg.value
+        for arg in node.args
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+    }
+
+
+def _imported_modules(path: Path, *, module_level_only: bool = False) -> set[str]:
+    """这个文件导入的**模块名**（一律解析成绝对形式）。
+
+    三种写法都要看：
+
+    - `import x.y` / `from x.y import z`（绝对）；
+    - `from . import z` / `from ..x import z`（相对）—— 解析成绝对形式，
+      否则 `from ...modules.x import y` 这种跨层反向依赖会从扫描里溜过去；
+    - `importlib.import_module("modules.x")`（字符串）—— 见 `_dynamic_imports`。
+    """
     tree = ast.parse(path.read_text(encoding="utf-8"))
+    package = _package_of(path)
     found: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            found.add(node.module)
+    # `module_level_only`：只看**模块顶层**的导入。函数体里的延迟导入是仓库明确
+    # 允许的逃生舱（避免 import 期成环），判据针对的是「import 这一句就会把
+    # 上层拉进来」。
+    nodes = tree.body if module_level_only else ast.walk(tree)
+    for node in nodes:
+        if isinstance(node, ast.ImportFrom):
+            if node.level:
+                # 相对 import：`level=1` 是当前包，`level=2` 是父包……
+                base = package[: max(0, len(package) - (node.level - 1))]
+                if node.module:
+                    found.add(".".join([*base, node.module]))
+                else:
+                    # `from . import x` → x 是当前包下的子模块
+                    found.update(".".join([*base, alias.name]) for alias in node.names)
+            elif node.module:
+                found.add(node.module)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 found.add(alias.name)
+        elif isinstance(node, ast.Call):
+            found.update(_dynamic_imports(node))
     return found
 
 
@@ -62,6 +123,35 @@ def test_lower_layers_do_not_import_modules(layer: str) -> None:
 
 
 API_DIR = SRC / "api"
+
+
+def test_core_and_db_do_not_import_infra_at_module_level() -> None:
+    """core / db 不得在**模块级** import infra（反向依赖）。
+
+    core 是最底层（见 `docs/CODE_STYLE.md` §1.1 的分层）：它一旦在模块级
+    import infra，import 期就会把平台实现拉进来 —— 方向倒置，而且只要 infra
+    引入 core 就成环。
+
+    **函数体里的延迟导入不算**：那是仓库明确允许的逃生舱（`core/ratelimit.py`
+    的缓存计数器就是），用来在运行期拿实现，避免 import 期成环。判据针对的是
+    模块级的那一句。
+
+    这条守卫以前不存在：`core/coordination.py` 与 `core/legacy_json.py` 两处
+    模块级 import `infra.archive` 就这么躺在那儿，没人拦。
+    """
+    offenders: list[str] = []
+    for layer in ("core", "db"):
+        for path in _python_files(SRC / layer):
+            for imported in _imported_modules(path, module_level_only=True):
+                if imported == "infra" or imported.startswith("infra."):
+                    offenders.append(f"{path.relative_to(SRC)} -> {imported}")
+
+    assert not offenders, (
+        "core / db 反向依赖 infra（模块级）：\n"
+        + "\n".join(offenders)
+        + "\n正确做法：core 只声明窄协议，实现由 infra 注入"
+        "（见 core/coordination.py::bind_leader_lease_store）。"
+    )
 
 
 def test_api_layer_does_not_import_business_modules() -> None:
@@ -95,16 +185,51 @@ def test_api_layer_does_not_import_business_modules() -> None:
 
 # 顶层脚本（CLI / 种子）允许直接 import 的业务模块。
 #
-# **现在是空的**：`ModuleSpec.cli` 与 `ModuleSpec.seed` 落地之后，`cli.py` 与
-# `seed.py` 都不再认识任何业务模块——建号、清审计、归档迁移搬进了
-# `modules/identity/cli.py` 与 `modules/asset/cli.py`，演示数据搬进了各自的
-# `modules/*/seed.py`。
+# `ModuleSpec.cli` 与 `ModuleSpec.seed` 落地之后，`cli.py` 与 `seed.py` 都不再
+# 认识任何业务模块——建号、清审计、归档迁移搬进了 `modules/identity/cli.py` 与
+# `modules/asset/cli.py`，演示数据搬进了各自的 `modules/*/seed.py`。
 #
-# 空字典不是「这条守卫没用了」，恰恰相反：它现在是零容忍。谁哪天为了让新功能
-# 跑起来在顶层脚本里写一句 `from modules.xxx import ...`，CI 立刻红。
-# 真有必要加，就带着**退出条件**一起加进来（那是临时豁免，不是永久许可）。
-KNOWN_SCRIPT_MODULE_IMPORTS: dict[str, frozenset[str]] = {}
+# 所以这张表默认是**零容忍**：谁为了让新功能跑起来在顶层脚本里写一句
+# `from modules.xxx import ...`，CI 立刻红。真有必要加，就带着**退出条件**
+# 一起加进来（那是临时豁免，不是永久许可）。
+KNOWN_SCRIPT_MODULE_IMPORTS: dict[str, frozenset[str]] = {
+    # 导入命令的范围是「运维页能改哪些键」（`model_driver.runtime_config.FIELDS`）
+    # 加 LLM 写入侧同一套校验（`llm_config.store`）。这两处都不该下移到 infra：
+    # 公共层不认识供应商，复制一份清单就等于把「唯一来源」拆成两份。
+    # 退出条件：发布窗口结束、`.env` 里已迁移的键清理完成后，连同
+    # `src/runtime_config_cli.py` 与 `app config import-env` 一起删除。
+    # 2026-12-05 复核（批次 10）：**退出条件尚未满足** —— 发布窗口未结束、
+    # `.env` 里已迁移的键仍在 → 本批只更新这条备注，豁免本身不动。
+    "runtime_config_cli.py": frozenset(
+        {"modules.llm_config.store", "modules.model_driver.runtime_config"}
+    ),
+}
 
+
+
+def test_import_scanner_sees_relative_and_string_imports(tmp_path: Path) -> None:
+    """扫描器要看得见**相对 import**与**字符串 import**。
+
+    只看绝对 import 时，`from ...modules.x import y` 与
+    `importlib.import_module("modules.x")` 都从网眼里溜过去 —— 而这两种
+    正是绕过「底层不许反向依赖业务模块」最容易想到的写法。
+
+    守卫本身现在**零违规**（这是补网，不是补红线）→ 没有真实违规可抓时，
+    只能用合成文件证明「网眼补上了」。
+    """
+    source = tmp_path / "core" / "sneaky.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "from ...modules.image.models import ImageJob\n"
+        "import importlib\n"
+        "importlib.import_module('modules.task.models')\n",
+        encoding="utf-8",
+    )
+
+    found = _imported_modules(source)
+
+    assert "modules.image.models" in found, "相对 import 没被解析成绝对模块名"
+    assert "modules.task.models" in found, "字符串 import 没被扫到"
 
 
 def test_repo_scripts_are_importable() -> None:
@@ -707,6 +832,32 @@ def test_every_pipeline_kind_declares_a_recovery_slot() -> None:
                 f"模块 {spec.name} 依赖框架恢复 kind={kind}，但流水线没有 "
                 "list_unfinished(session, limit)"
             )
+
+
+def test_every_kind_with_recovery_has_a_periodic_reconcile() -> None:
+    """声明了 `recovery_kinds` 的模块必须有对应的**周期巡检**。
+
+    「有恢复能力」不等于「会恢复」：启动恢复只在**进程启动**时跑一次，
+    用户不会为了一个卡住的任务去重启服务。task 与 image 各有 reconcile，
+    model_driver 曾经没有 —— poll 链一断，记录就永久停在 running，
+    前端一直转圈，而没有任何东西会再推进它。
+
+    命名规则：周期任务名 = `<ModuleSpec.name>.reconcile`
+    （task.reconcile / image.reconcile / model_driver.reconcile）。
+    """
+    from core.scheduler import periodic_jobs
+
+    specs = discover_modules()  # 先发现：周期任务在模块 import 期注册
+    registered = {job.name for job in periodic_jobs()}
+    missing = [
+        f"{spec.name}（期望周期任务 {spec.name}.reconcile）"
+        for spec in specs
+        if spec.recovery_kinds and f"{spec.name}.reconcile" not in registered
+    ]
+    assert not missing, (
+        "这些 kind 声明了 recovery_kinds 却没有周期巡检，"
+        f"链路一断就会永久卡住：{missing}"
+    )
 
 
 def test_every_kind_has_a_user_retry_exit() -> None:

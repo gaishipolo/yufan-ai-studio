@@ -13,6 +13,7 @@ import time
 import pytest
 
 from core.scheduler import (
+    COOLDOWN_MARGIN_SEC,
     PeriodicJob,
     Scheduler,
     handler_timeout,
@@ -205,6 +206,53 @@ async def test_a_hung_handler_is_cancelled_instead_of_freezing_every_job() -> No
     assert ran == ["ok"]
 
 
+async def test_lease_acquisition_has_a_timeout(monkeypatch) -> None:
+    """抢租约必须有上限：存储卡死时不能把整个调度器按住。
+
+    `acquire` 是同步阻塞调用，包在 `to_thread` 里。挂死的 SMB 挂载、卡住的 S3
+    会让那个线程永远不回来 —— 没有上限时 `run_once` 被整体按住，**所有**周期
+    任务（含 outbox 投递与巡检）一起停摆，日志里只有一条在等。
+
+    超时按「没抢到」处理（这一轮不跑）：失败方向安全，下一轮再试。
+    """
+    import core.scheduler as scheduler_mod
+
+    # `raising=False`：没有这个常量的旧实现也要能跑到**行为断言**，
+    # 否则红绿验证退化成一个 `AttributeError` —— 那只能证明常量存在，
+    # 证明不了「超时真的生效」。
+    monkeypatch.setattr(scheduler_mod, "ACQUIRE_TIMEOUT_SEC", 0.1, raising=False)
+    ran: list[str] = []
+
+    class _HungLease:
+        """抢租约永远不回来（模拟挂死的存储）。"""
+
+        name = "hung"
+
+        def acquire(self, lease: str, *, ttl: float = 60.0) -> bool:
+            time.sleep(5)
+            return True
+
+        def release(self, lease: str) -> None:
+            return None
+
+    async def handler() -> None:
+        ran.append("ran")
+
+    scheduler = Scheduler(
+        [PeriodicJob("image.gc", 60, handler, immediate=True, leader_only=True)],
+        elector=_HungLease(),  # type: ignore[arg-type]
+    )
+    scheduler.start(now=0.0)
+
+    started = time.perf_counter()
+    executed = await scheduler.run_once(0.0)
+    elapsed = time.perf_counter() - started
+
+    assert elapsed < 3.0, f"抢租约没有上限：run_once 被按住 {elapsed:.1f} 秒"
+    assert executed == []
+    assert ran == [], "没抢到租约却执行了不可逆任务"
+
+
 async def test_leader_only_lease_call_does_not_block_the_event_loop() -> None:
     """抢租约是同步阻塞调用（文件锁 / S3 条件写），不能按在事件循环上。
 
@@ -290,3 +338,115 @@ def test_lease_ttl_must_outlive_the_execution_budget() -> None:
     explicit = PeriodicJob("image.reconcile", 3600.0, handler, timeout=120.0)
     assert handler_timeout(explicit) == 120.0
     assert lease_ttl(explicit) > 120.0
+
+
+class _RecordingLease:
+    """记录抢/放的次数：用来断言「超时那轮不释放租约」。"""
+
+    name = "recording"
+
+    def __init__(self) -> None:
+        self.acquired = 0
+        self.released = 0
+
+    def acquire(self, name: str, *, ttl: float = 60.0) -> bool:
+        self.acquired += 1
+        return True
+
+    def release(self, name: str) -> None:
+        self.released += 1
+
+
+async def test_timed_out_leader_only_job_keeps_its_lease() -> None:
+    """超时的那一轮**不释放租约**。
+
+    `wait_for` 只取消协程：卡在 `to_thread` 里的阻塞活（`shutil.rmtree`、
+    sqlite 的 backup API……）还在跑。立刻把租约交出去 = 邀请别的实例同时做同一件
+    不可逆的事 —— `lease_ttl` 留的那段余量就是为这个场景准备的，之前它
+    在超时路径上从未被用上。
+    """
+
+    async def hang() -> None:
+        await asyncio.sleep(3600)
+
+    elector = _RecordingLease()
+    scheduler = Scheduler(
+        [
+            PeriodicJob(
+                "asset.gc", 60.0, hang, immediate=True, leader_only=True, timeout=0.05
+            )
+        ],
+        elector=elector,  # type: ignore[arg-type]
+    )
+    scheduler.start(now=0.0)
+
+    executed = await asyncio.wait_for(scheduler.run_once(0.0), timeout=5)
+
+    assert executed == [], "超时不算执行成功"
+    assert elector.acquired == 1
+    assert elector.released == 0, (
+        "超时后把租约释放了：别的实例会同时接管这件不可逆的事"
+    )
+
+
+async def test_timed_out_leader_only_job_is_not_started_again_before_the_lease_expires() -> None:
+    """同一实例也不能在冷却期内再起一次不可逆任务。
+
+    租约没过期时 `acquire` 对「自己是持有者」是放行的（续租语义）——所以光靠
+    保留租约挡不住**本实例**再跑一次。冷却期补上这一段：宁可晚点做，也不要
+    把同一件不可逆的事做两遍。
+    """
+    calls: list[int] = []
+
+    async def hang() -> None:
+        calls.append(1)
+        await asyncio.sleep(3600)
+
+    scheduler = Scheduler(
+        [
+            PeriodicJob(
+                "asset.gc", 60.0, hang, immediate=True, leader_only=True, timeout=0.05
+            )
+        ],
+        elector=_RecordingLease(),  # type: ignore[arg-type]
+    )
+    scheduler.start(now=0.0)
+
+    await asyncio.wait_for(scheduler.run_once(0.0), timeout=5)
+    # 下一轮已经到期（every=60），但租约还没过期（TTL = 120 秒）→ 必须跳过
+    await asyncio.wait_for(scheduler.run_once(60.0), timeout=5)
+
+    assert calls == [1], "同一个不可逆任务被起了第二次"
+
+
+async def test_the_cooldown_outlives_the_lease() -> None:
+    """冷却期必须**长于**租约。
+
+    租约的到期时刻是**抢到租约之后**才起算的，冷却期却从「这一轮开始」算 ——
+    两者差着抢租约本身的耗时。冷却期若短于租约，就有一小段窗口里本实例拿到
+    「自己的租约」又跑一次，而那个取消不掉的线程可能还在跑。
+    """
+    calls: list[int] = []
+
+    async def hang() -> None:
+        calls.append(1)
+        await asyncio.sleep(3600)
+
+    job = PeriodicJob(
+        "asset.gc", 60.0, hang, immediate=True, leader_only=True, timeout=0.05
+    )
+    scheduler = Scheduler([job], elector=_RecordingLease())  # type: ignore[arg-type]
+    scheduler.start(now=0.0)
+
+    ttl = lease_ttl(job)
+    await asyncio.wait_for(scheduler.run_once(0.0), timeout=5)
+    # 租约到期与冷却期结束之间那一段：必须仍在冷却期内（否则本实例会拿到
+    # 「自己的租约」又跑一次，而那个取消不掉的线程可能还在跑）
+    await asyncio.wait_for(scheduler.run_once(ttl + 10), timeout=5)
+    assert calls == [1], "冷却期短于租约：有一小段窗口会再跑一次"
+
+    # 冷却期结束之后才允许再跑
+    await asyncio.wait_for(
+        scheduler.run_once(ttl + COOLDOWN_MARGIN_SEC + 60), timeout=5
+    )
+    assert calls == [1, 1], "冷却期结束后仍然没再跑"

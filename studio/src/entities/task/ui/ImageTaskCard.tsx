@@ -4,6 +4,10 @@ import type { ImageFeedItem } from '@/shared/api/schema';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime } from '@/shared/lib/format';
 import { Chip } from '@/shared/ui';
+import { useSessionStore } from '@/shared/access/session';
+import { costLabel, costTitle } from '../model/cost';
+import type { TaskCost } from '../model/types';
+import { ownerLabel } from '../model/owner';
 import { TaskCardShell } from './TaskCardShell';
 
 export interface ImageTaskCardProps {
@@ -11,6 +15,11 @@ export interface ImageTaskCardProps {
   selected: boolean;
   onToggleSelect: (id: string) => void;
   onOpen: (id: string) => void;
+  /**
+   * 花费挂在 feed 条目上，不在 `ImageFeedItem` 里：生图记录本身不知道钱怎么算的，
+   * 计费端口是按 source 分开查的（后端 `feed_service` 也是这么组装的）。
+   */
+  cost?: TaskCost;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -34,7 +43,10 @@ export const ImageTaskCard = memo(function ImageTaskCard({
   selected,
   onToggleSelect,
   onOpen,
+  cost,
 }: ImageTaskCardProps) {
+  const currentUserId = useSessionStore(state => state.subject.id);
+  const owner = ownerLabel(item.ownerId, item.ownerName, currentUserId);
   const inFlight = item.status === 'queued' || item.status === 'running';
   const cover = item.coverUrl || item.outputUrl || '';
 
@@ -47,6 +59,7 @@ export const ImageTaskCard = memo(function ImageTaskCard({
       selected={selected}
       onToggleSelect={() => onToggleSelect(item.id)}
       onOpen={() => onOpen(item.id)}
+      ownerName={owner}
       overlay={
         <>
           <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-pill bg-scrim/50 px-1.5 py-px text-micro text-white backdrop-blur-[6px]">
@@ -100,6 +113,13 @@ export const ImageTaskCard = memo(function ImageTaskCard({
           </span>
         </div>
       )}
+      {/* 与视频卡同一条花费行：每种状态都占住 16px，没数字时留空 */}
+      <p
+        className="mt-1 min-h-4 truncate font-mono text-micro tabular-nums text-ink-mute"
+        title={costTitle(cost)}
+      >
+        {costLabel(cost)}
+      </p>
     </TaskCardShell>
   );
 });

@@ -158,6 +158,28 @@ def reset_http_client() -> None:
     _HTTP = None
 
 
+def _numeric_host(host: str) -> ipaddress.IPv4Address | None:
+    """数字形式的主机：`2130706433` 是 127.0.0.1，`0x7f000001` 同理。
+
+    `ipaddress.ip_address()` 只认点分十进制，于是这种写法被当成**域名**放过 ——
+    而浏览器与 curl 都会把它解析成回环地址。这不是「奇怪的输入」，是教科书级的
+    SSRF 绕过写法。
+    """
+    text = host.strip("[]").lower()
+    try:
+        if text.startswith("0x"):
+            value = int(text, 16)
+        elif text.isdigit():
+            value = int(text, 10)
+        else:
+            return None
+    except ValueError:
+        return None
+    if value > 0xFFFFFFFF:
+        return None
+    return ipaddress.IPv4Address(value)
+
+
 def validate_public_url(url: str, *, allowed_hosts: frozenset[str] = frozenset()) -> None:
     """下载前校验 URL，不合法抛 `ValueError`。
 
@@ -180,10 +202,11 @@ def validate_public_url(url: str, *, allowed_hosts: frozenset[str] = frozenset()
             raise ValueError(f"host 不在白名单里：{host}")
         return
 
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address | None
     try:
         addr = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
-        addr = None
+        addr = _numeric_host(host)
     if addr is not None and (
         addr.is_private or addr.is_loopback or addr.is_link_local or not addr.is_global
     ):
@@ -209,20 +232,31 @@ async def fetch_bytes(
         raise ValueError("max_bytes 必须为正数")
 
     last_error: str = ""
-    for attempt in range(retries + 1):
-        try:
-            return await _fetch_once(url, max_bytes=max_bytes, timeout=timeout, guard=guard)
-        except _Retryable as exc:
-            last_error = str(exc)
-            if attempt >= retries:
-                break
-            wait = _backoff_delay(attempt, server_hint=exc.retry_after)
-            if wait > MAX_RETRY_WAIT_SEC:
-                # 服务端要求等太久：不占着 worker 槽位干等，把决定权交回上层
-                raise HttpError(
-                    f"下载失败（服务端要求 {wait:.0f} 秒后重试）：{last_error}"
-                ) from exc
-            await asyncio.sleep(wait)
+    budget = get_http_settings().total_timeout_sec
+    last_error = ""
+    try:
+        # **总预算套在重试循环外面**：早先每次尝试各套一次预算（docstring 却写
+        # 「外层套总预算」）→ 调用方 retries=2 时最坏 3×预算 + 退避，一个 worker
+        # 槽位被占十几分钟。预算是「整件事最多花多久」，重试要从里面扣。
+        async with asyncio.timeout(budget):
+            for attempt in range(retries + 1):
+                try:
+                    return await _fetch_once(
+                        url, max_bytes=max_bytes, timeout=timeout, guard=guard
+                    )
+                except _Retryable as exc:
+                    last_error = str(exc)
+                    if attempt >= retries:
+                        break
+                    wait = _backoff_delay(attempt, server_hint=exc.retry_after)
+                    if wait > MAX_RETRY_WAIT_SEC:
+                        # 服务端要求等太久：不占着 worker 槽位干等，把决定权交回上层
+                        raise HttpError(
+                            f"下载失败（服务端要求 {wait:.0f} 秒后重试）：{last_error}"
+                        ) from exc
+                    await asyncio.sleep(wait)
+    except TimeoutError as exc:
+        raise HttpError(f"下载失败（超过总预算 {budget:.0f} 秒）：{last_error or exc}") from exc
     raise HttpError(f"下载失败（已重试 {retries} 次）：{last_error}")
 
 
@@ -293,17 +327,13 @@ async def _fetch_once(
     timeout: float | None,  # noqa: ASYNC109 —— 同一预算透传给 httpx
     guard: Callable[[str], None],
 ) -> Fetched:
-    """一次下载尝试。外层套**总预算**，内层是逐跳下载。"""
-    budget = get_http_settings().total_timeout_sec
-    try:
-        async with asyncio.timeout(budget):
-            return await _download_bytes(
-                url, max_bytes=max_bytes, timeout=timeout, guard=guard
-            )
-    except TimeoutError as exc:
-        # `asyncio.timeout` 抛的是内置 TimeoutError，与 httpx 的读超时不同类，
-        # 所以这里不会吞掉内层已经转成 `_Retryable` 的那次超时。
-        raise _Retryable(f"下载超过总预算（{budget:.0f} 秒）") from exc
+    """一次下载尝试。
+
+    **不再自己套总预算**：总预算由调用方（`fetch_bytes` / `fetch_to_file`）
+    套在**整条重试链**外面 —— 早先这里每次尝试各套一次，`retries=2` 时最坏
+    3×预算 + 退避，一个 worker 槽位被占十几分钟。
+    """
+    return await _download_bytes(url, max_bytes=max_bytes, timeout=timeout, guard=guard)
 
 
 async def _download_bytes(
@@ -385,23 +415,31 @@ async def fetch_to_file(
     if max_bytes <= 0:
         raise ValueError("max_bytes 必须为正数")
 
+    budget = get_http_settings().total_timeout_sec
     last_error = ""
-    for attempt in range(retries + 1):
-        try:
-            return await _fetch_once_to_file(
-                url, target, max_bytes=max_bytes, timeout=timeout, guard=guard
-            )
-        except _Retryable as exc:
-            last_error = str(exc)
-            if attempt >= retries:
-                break
-            wait = _backoff_delay(attempt, server_hint=exc.retry_after)
-            if wait > MAX_RETRY_WAIT_SEC:
-                # 服务端要求等太久：不占着 worker 槽位干等，把决定权交回上层
-                raise HttpError(
-                    f"下载失败（服务端要求 {wait:.0f} 秒后重试）：{last_error}"
-                ) from exc
-            await asyncio.sleep(wait)
+    try:
+        # **总预算套在重试循环外面**（同 `fetch_bytes`）：预算是「整件事最多花
+        # 多久」，重试要从里面扣 —— 早先每次尝试各套一次，retries=2 时最坏
+        # 3×预算 + 退避，一个 worker 槽位被占十几分钟。
+        async with asyncio.timeout(budget):
+            for attempt in range(retries + 1):
+                try:
+                    return await _fetch_once_to_file(
+                        url, target, max_bytes=max_bytes, timeout=timeout, guard=guard
+                    )
+                except _Retryable as exc:
+                    last_error = str(exc)
+                    if attempt >= retries:
+                        break
+                    wait = _backoff_delay(attempt, server_hint=exc.retry_after)
+                    if wait > MAX_RETRY_WAIT_SEC:
+                        # 服务端要求等太久：不占着 worker 槽位干等，把决定权交回上层
+                        raise HttpError(
+                            f"下载失败（服务端要求 {wait:.0f} 秒后重试）：{last_error}"
+                        ) from exc
+                    await asyncio.sleep(wait)
+    except TimeoutError as exc:
+        raise HttpError(f"下载失败（超过总预算 {budget:.0f} 秒）：{last_error or exc}") from exc
     raise HttpError(f"下载失败（已重试 {retries} 次）：{last_error}")
 
 
@@ -413,15 +451,14 @@ async def _fetch_once_to_file(
     timeout: float | None,  # noqa: ASYNC109 —— 同一预算透传给 httpx
     guard: Callable[[str], None],
 ) -> FetchedFile:
-    """一次落盘下载尝试。外层套**总预算**，内层是逐跳下载。"""
-    budget = get_http_settings().total_timeout_sec
-    try:
-        async with asyncio.timeout(budget):
-            return await _download_to_file(
-                url, target, max_bytes=max_bytes, timeout=timeout, guard=guard
-            )
-    except TimeoutError as exc:
-        raise _Retryable(f"下载超过总预算（{budget:.0f} 秒）") from exc
+    """一次落盘下载尝试。
+
+    **不再自己套总预算**：总预算由 `fetch_to_file` 套在整条重试链外面
+    （理由同 `_fetch_once`）。
+    """
+    return await _download_to_file(
+        url, target, max_bytes=max_bytes, timeout=timeout, guard=guard
+    )
 
 
 async def _download_to_file(

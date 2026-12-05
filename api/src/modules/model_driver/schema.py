@@ -36,8 +36,11 @@ class ConfigItemOut(CamelModel):
     fingerprint: str = ""
     # 密钥的脱敏展示（前 4 + *** + 后 4），认「是哪把 key」用；明文永不回显
     masked: str = ""
-    # environment = 由进程环境变量注入，改文件不生效 → 页面只读
-    source: str = "default"
+    #: environment = 进程环境变量（页面只读）；database = 配置库；default = 默认值
+    source: str = Field(
+        default="default",
+        description="environment = 进程环境变量；database = 配置库；default = 默认值",
+    )
     editable: bool = True
     hint: str = ""
     required: bool = False

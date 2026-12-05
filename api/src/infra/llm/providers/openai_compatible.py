@@ -26,7 +26,9 @@ from infra.llm.providers.source import (
     parse_model_chain,
     parse_model_entries,
     provider_config,
+    provider_settings,
 )
+from infra.runtime_settings.resolve import get_resolver
 
 
 class LLMSettings(DriverSettings):
@@ -97,9 +99,14 @@ class ProviderRuntime:
 
 
 def load_provider(name: str) -> ProviderRuntime:
-    """读某个供应商的配置；缺网关等配置错误一律是 4xx。"""
+    """读某个供应商的配置；缺网关等配置错误一律是 4xx。
+
+    配置来自运行时快照（数据库，env 优先），不再读 `.env`：页面写进数据库的
+    值必须在这里立刻可见，否则就是又一次「页面能读、运行时读空」。
+    """
+    values = get_resolver().values()
     try:
-        config: ProviderConfig = provider_config(name)
+        config: ProviderConfig = provider_config(name, values)
     except ValueError as exc:
         raise BadRequest(f"LLM 供应商配置有误：{exc}") from exc
     if not config.base_url.strip():
@@ -112,12 +119,7 @@ def load_provider(name: str) -> ProviderRuntime:
         raise BadRequest(
             f"LLM 供应商 {config.name} 的模型映射（{config.models_env}）有误：{exc}"
         ) from exc
-    settings = LLMSettings(
-        base_url=config.base_url,
-        api_key=config.api_key,
-        timeout_sec=config.timeout_sec,
-        models=config.models,
-    )
+    settings = provider_settings(name, values)
     try:
         table: dict[str, str] = {}
         for model_id, upstream in entries:

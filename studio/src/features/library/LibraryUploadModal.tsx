@@ -177,9 +177,12 @@ export function LibraryUploadModal({
          把它并进上传的 try 里，一旦 PATCH 失败就会被整条报成「上传失败」，
          用户重传 → 库里多一条重复素材，而标签其实一个也没打上。 */
       let tagError = '';
+      // 打标签会推进资产版本：共享必须带**最新**版本，否则乐观锁会 409。
+      let shareVersion = assetStateVersion;
       if (tagIds.length) {
         try {
-          await patch.mutateAsync({ id: assetId, body: { tagIds } });
+          const tagged = await patch.mutateAsync({ id: assetId, body: { tagIds } });
+          shareVersion = tagged.stateVersion ?? shareVersion;
         } catch (error) {
           tagFailed += 1;
           tagError = error instanceof Error ? error.message : '未知原因';
@@ -196,8 +199,8 @@ export function LibraryUploadModal({
             action: 'share',
             target: shareDestination.target,
             groupId: shareDestination.groupId,
-            ...(assetStateVersion !== undefined
-              ? {expectedVersion: assetStateVersion}
+            ...(shareVersion !== undefined
+              ? {expectedVersion: shareVersion}
               : {}),
           });
           if (result.status === 'approved') sharedNow += 1;

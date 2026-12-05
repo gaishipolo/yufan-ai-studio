@@ -7,13 +7,62 @@ MP4 视频」；抛别的类型就落进兜底分支变成 500「服务器内部
 
 from __future__ import annotations
 
+import io
 import subprocess
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from core.exceptions import BadRequest
 from infra import media_probe
+
+
+def _broken_png(path: Path) -> Path:
+    """CRC 损坏的 PNG：Pillow 的 PNG 插件抛 `SyntaxError`，不是 OSError。"""
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(buffer, format="PNG")
+    data = bytearray(buffer.getvalue())
+    idat = data.find(b"IDAT")
+    assert idat > 0
+    length = int.from_bytes(data[idat - 4 : idat], "big")
+    crc_at = idat + 4 + length
+    data[crc_at : crc_at + 4] = b"\x00\x00\x00\x00"
+    path.write_bytes(bytes(data))
+    return path
+
+
+def test_broken_png_is_a_bad_request_not_a_500(tmp_path: Path) -> None:
+    with pytest.raises(BadRequest, match="图片无法解析"):
+        media_probe.inspect(_broken_png(tmp_path / "broken.png"), ".png")
+
+
+def test_image_size_reports_pillow_syntax_error_as_bad_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`image_size` 也必须把 Pillow 的 SyntaxError 归成 400。"""
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise SyntaxError("broken PNG file")
+
+    monkeypatch.setattr(media_probe.Image, "open", boom)
+    with pytest.raises(BadRequest, match="无法解析"):
+        media_probe.image_size(b"not-an-image")
+
+
+def test_previews_treat_pillow_syntax_error_as_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """派生封面/大图遇到 Pillow 的 SyntaxError 时返回 False，不把 500 抛给上层。"""
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise SyntaxError("broken PNG file")
+
+    monkeypatch.setattr(media_probe.Image, "open", boom)
+    source = tmp_path / "broken.png"
+
+    assert media_probe.create_preview(source, tmp_path / "cover.jpg", "image") is False
+    assert media_probe.create_large_preview(source, tmp_path / "large.jpg") is False
 
 
 def _fake_mp4(path: Path) -> Path:
@@ -55,6 +104,74 @@ def test_unparsable_container_is_a_bad_request(
 
     with pytest.raises(BadRequest, match="无法解析"):
         media_probe.inspect(_fake_mp4(tmp_path / "bad.mp4"), ".mp4")
+
+
+# ffmpeg 7.1 对真实 mp4 的输出（实测：仓库自带的二进制跑出来的原文）。
+# 关键形态：ffmpeg 自己的字段行**行首恰好两个空格**，文件里的元数据是四空格，
+# 多行元数据值的续行带「                    : 」前缀 —— 三者不会互相误认。
+_FFMPEG_OUTPUT = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'clip.mp4':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2mp41
+    encoder         : Lavf61.7.100
+    comment         : Duration: 00:01:40.00
+  Duration: 00:00:02.00, start: 0.000000, bitrate: 161 kb/s
+  Stream #0:0[0x1](und): Video: mpeg4 (Simple Profile), yuv420p, 320x240 [SAR 1:1 DAR 4:3], 157 kb/
+s, 10 fps, 10 tbr, 10240 tbn (default)
+      Metadata:
+        handler_name    : VideoHandler
+        vendor_id       : [0][0][0][0]
+        encoder         : Lavc61.19.100 mpeg4
+"""
+
+
+def test_forged_metadata_cannot_fake_the_duration_or_the_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """元数据里伪造的 Duration / Video 行不能被当成容器信息。
+
+    上传的文件可以带任意元数据，ffmpeg 会把它们打印出来。早先的实现对整段
+    stderr 做正则、取**首个**匹配 → 拿到的就是伪造值：100 秒的成片被当成
+    5 秒，1–15 秒门禁直接被绕过。
+    """
+
+    class Result:
+        returncode = 1
+        stderr = _FFMPEG_OUTPUT
+
+    monkeypatch.setattr(media_probe.subprocess, "run", lambda *a, **k: Result())
+
+    info = media_probe.inspect(_fake_mp4(tmp_path / "clip.mp4"), ".mp4")
+
+    assert info["duration"] == 2, info
+    assert (info["width"], info["height"]) == (320, 240), info
+
+
+def test_forged_metadata_cannot_make_a_non_audio_file_pass_as_audio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """伪造的 Audio 行也不能让一个没有音频流的文件通过音频校验。
+
+    四处判定（时长、MP4 有效性、音频有效性、分辨率）必须走同一个过滤 ——
+    只改时长那一处，另外三处还在被伪造翻转。
+    """
+    forged = _FFMPEG_OUTPUT.replace(
+        "    comment         : Duration: 00:01:40.00",
+        "    comment         : Audio: aac (LC), 44100 Hz, stereo, fltp, 128 kb/s",
+    )
+
+    class Result:
+        returncode = 1
+        stderr = forged
+
+    monkeypatch.setattr(media_probe.subprocess, "run", lambda *a, **k: Result())
+
+    source = tmp_path / "clip.mp3"
+    source.write_bytes(b"\x00" * 64)
+
+    with pytest.raises(BadRequest, match="音频文件"):
+        media_probe.inspect(source, ".mp3")
 
 
 # --------------------------------------------------------------------------- 封面生成

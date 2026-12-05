@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.events import DomainEvent, get_event_bus
 from core.logging import get_logger
 from core.ports.submission_ledger import lookup_recovery_external_id
+from db.clock import read_now
 from db.outbox import dispatch_pending
 from db.outbox import record as record_event
 from db.session import get_session_factory
@@ -130,12 +131,16 @@ def submit_budget_sec(kind: str, model: str) -> float:
     return (max(budgets) if budgets else _DEFAULT_SUBMIT_SEC) + _SUBMIT_MARGIN_SEC
 
 
-def _submit_window_open(record: GenerationRecord) -> bool:
+def _submit_window_open(record: GenerationRecord, now: datetime) -> bool:
     """提交还在飞：记录年龄未超过驱动提交预算。
 
     恢复器/巡检只按 `updated_at` 判断「很久没写入」，但一次 libtv 提交
     自带 1650 秒预算，900 秒的巡检会把它当成死记录判掉。判死之后上游仍会
     返回结果，用户重试就是第二笔提交。
+
+    `now` 取**数据库时钟**（见 `db/clock.py`）：起点是某一台机器写的，
+    用另一台机器的本机时钟去比，偏差会随时长累积 —— 提交窗口内的记录会被
+    提前判死，正是这里要防的后果。
     """
     started = record.timeout_started_at or record.created_at
     if started is None:
@@ -143,7 +148,7 @@ def _submit_window_open(record: GenerationRecord) -> bool:
     if started.tzinfo is None:
         started = started.replace(tzinfo=UTC)
     deadline = started + timedelta(seconds=submit_budget_sec(record.kind, record.model))
-    return datetime.now(UTC) < deadline
+    return now < deadline
 
 
 @runtime_checkable
@@ -328,6 +333,9 @@ async def recover_kind(
                 session, limit, stale_after_sec=stale_after_sec
             )
         )
+        # 「现在」取数据库时钟，一批只读一次：提交窗口的起点是别的机器写的，
+        # 用本机时钟去比会随时长累积偏差，把还在窗口内的记录判死。
+        now = await read_now(session)
 
     counts = {
         "resubmit": 0,
@@ -373,7 +381,7 @@ async def recover_kind(
                         counts["sync_orphan"] += 1
                         failed_events += 1
             elif record.submit_unknown:
-                if _submit_window_open(record):
+                if _submit_window_open(record, now):
                     logger.info(
                         "提交结果未知但仍在驱动提交预算内，跳过判死 kind=%s id=%s",
                         kind,

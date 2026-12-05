@@ -41,6 +41,29 @@ SUBMIT = (
 )
 
 
+def test_free_queue_flag_rebuilds_billing_schema(client: TestClient, api: str) -> None:
+    """免费队列开关必须能重建模型目录，而不是只在 import 时算一次。"""
+    import modules.model_driver.drivers.libtv as libtv
+    from modules.model_driver.registry import refresh_dynamic_models
+
+    original = libtv.free_queue_enabled
+    try:
+        libtv.free_queue_enabled = lambda: True
+        refresh_dynamic_models()
+        items = client.get(f"{api}/models", params={"capability": "video"}).json()["data"]["items"]
+        target = next(item for item in items if item["id"] == "libtv-seedance-2.5")
+        assert target["paramSchema"]["billingMode"]["options"] == ["free", "credits"]
+
+        libtv.free_queue_enabled = lambda: False
+        refresh_dynamic_models()
+        items = client.get(f"{api}/models", params={"capability": "video"}).json()["data"]["items"]
+        target = next(item for item in items if item["id"] == "libtv-seedance-2.5")
+        assert target["paramSchema"]["billingMode"]["options"] == ["credits"]
+    finally:
+        libtv.free_queue_enabled = original
+        refresh_dynamic_models()
+
+
 def test_catalog_exposes_all_four_libtv_models_with_480p_default_for_seedance(
     client: TestClient, api: str
 ) -> None:

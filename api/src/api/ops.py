@@ -41,7 +41,12 @@ def _authorized(request: Request) -> bool:
     header = request.headers.get("authorization", "")
     if not header.lower().startswith("bearer "):
         return False
-    return secrets.compare_digest(header[7:].strip(), expected)
+    # 两侧都编成字节再比：`secrets.compare_digest` 对非 ASCII 的 str 会抛
+    # `TypeError`（不是返回 False），于是一个乱码的 Authorization 头会把
+    # 未认证端点变成 500 + 一条 error 级 traceback。方向是失败关闭，不该是 500。
+    return secrets.compare_digest(
+        header[7:].strip().encode("utf-8"), expected.encode("utf-8")
+    )
 
 
 def build_ops_router() -> APIRouter:

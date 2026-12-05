@@ -43,6 +43,12 @@ def driver_config(prefix: str) -> SettingsConfigDict:
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # 字段名也当构造参数认。声明了 `validation_alias` 的字段（`LibTvSettings.node`
+        # 的 `NODE_BINARY` / `LIBTV_NODE`）默认**只认别名**，按字段名传进来的值会被
+        # `extra="ignore"` 静默丢掉 —— 运行时配置按字段名把数据库覆盖值交给构造函数，
+        # 少了这一项，库里配的别名键永远进不了实例（看起来配了，跑的还是默认值）。
+        # 只影响构造参数：环境变量仍然只按别名 / `前缀_字段名` 匹配（不受影响）。
+        validate_by_name=True,
     )
 
 
@@ -59,6 +65,8 @@ class DriverSettings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # 与 `driver_config()` 一致：字段名可当构造参数，别名字段也能被覆盖
+        validate_by_name=True,
     )
 
     # 这个配置贡献哪些能力的「单次提交耗时预算」（能力名用 Capability 的 value）。
@@ -147,7 +155,15 @@ def registered_submit_budgets(capability: str) -> list[float]:
     for cls in registered_driver_settings():
         if capability not in cls.submit_budget_for:
             continue
-        value = getattr(cls(), "timeout_sec", None)
+        # **判据是生效值**（env > DB > 默认），不是 `cls()` 一份环境变量配置：
+        # 配置已经搬进数据库，发布收尾会清掉 `.env` 里那些键；只按 env/.env 判，
+        # 清理之后「库里配好了」的超时值会被读成默认值 → 巡检阈值偏小 →
+        # 在途提交被当成死记录判掉（钱照花、任务判死）。
+        # 与 `ensure_prod_driver_settings` 同一份实现（口径见 `env_settings.py`）。
+        from infra.env_settings import driver_overrides
+
+        instance = cls(**driver_overrides(cls))  # type: ignore[arg-type]
+        value = getattr(instance, "timeout_sec", None)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise RuntimeError(
                 f"{cls.__name__} 声明了 {capability} 的提交预算，"
@@ -220,15 +236,30 @@ def ensure_prod_driver_settings(app_env: str) -> None:
     `record()` 与成图下载校验都按设计「失败时静默退回」，所以没配上白名单
     这件事在 dev/test 里是无害的；生产里它等于把 SSRF 防线交给黑名单兜底，
     而且日志里一句错都没有。必须在启动期炸掉。
+
+    **判据是生效值（env > DB > 默认），不是 `cls()` 一份环境变量配置**：
+    配置已经搬进数据库，发布收尾会清掉 `.env` 里那些键。只按 env/.env 判，
+    清理之后每个「库里配好了」的必填项都会被判成缺失，生产直接起不来。
+
+    所以两点前提：
+
+    1. 实例用 `driver_overrides()` 构造 —— 与供应商 getter、doctor 指纹同一份实现；
+    2. **必须在 resolver 加载快照之后**调用（`app.py` 的 lifespan 已把
+       `resolver.refresh(force=True)` 排在它前面）。快照为空时这里看到的是
+       「什么都没配」，守卫会误报。
     """
     if app_env != "prod":
         return
+    from infra.env_settings import driver_overrides
+
     _ensure_active_drivers_imported()
     missing: list[str] = []
     for cls in registered_driver_settings():
         if not _driver_is_active(cls):
             continue
-        instance = cls()
+        # `cls(**字段值)`：mypy 会把 `**dict[str, str]` 展开成 BaseSettings 的构造
+        # 参数逐个比对，这里传的其实是「字段名 → 值」，按声明类型构造实例是对的。
+        instance = cls(**driver_overrides(cls))  # type: ignore[arg-type]
         for field in cls.prod_required_fields:
             value = getattr(instance, field, None)
             if value is None or not str(value).strip():

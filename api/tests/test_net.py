@@ -92,3 +92,40 @@ def test_malformed_trusted_proxies_fails_fast() -> None:
     """写错一个网段就启动失败，而不是静默退回「不信任」（那种错上线后查不出来）。"""
     with pytest.raises(ValueError, match="TRUSTED_PROXIES"):
         Settings(trusted_proxies="not-an-ip")
+
+
+def test_ipv4_mapped_ipv6_peer_is_treated_as_ipv4(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """dual-stack 监听（`--host ::`）下对端就是 `::ffff:127.0.0.1`。
+
+    IPv4 网段与 IPv6 地址比较**直接返回 False（不抛错）** → 可信代理认不出来
+    → 完全不读 XFF → 限流全站共用一个桶、审计来源 IP 全是代理。
+    """
+    monkeypatch.setattr(settings, "trusted_proxies", "127.0.0.1")
+    assert (
+        net.client_ip(_request("::ffff:127.0.0.1", "198.51.100.7")) == "198.51.100.7"
+    )
+
+
+def test_ipv4_mapped_ipv6_peer_matches_an_ipv4_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """同一件事的另一种写法：网段写 `10.0.0.0/8`，对端是 `::ffff:10.0.0.5`。"""
+    monkeypatch.setattr(settings, "trusted_proxies", "10.0.0.0/8")
+    assert (
+        net.client_ip(_request("::ffff:10.0.0.5", "198.51.100.7")) == "198.51.100.7"
+    )
+
+
+def test_client_ip_is_normalized_not_only_the_trust_decision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """归一不只用于「判可信」，**限流键本身也要归一**。
+
+    不归一的话，同一台机器用 `203.0.113.9` 与 `::ffff:203.0.113.9` 两种形态
+    连进来就是两个桶 —— 等于白送一份额度，而且没有任何异常信号。
+    """
+    monkeypatch.setattr(settings, "trusted_proxies", "")
+    assert net.client_ip(_request("::ffff:203.0.113.9")) == "203.0.113.9"
+    assert net.client_ip(_request("203.0.113.9")) == "203.0.113.9"

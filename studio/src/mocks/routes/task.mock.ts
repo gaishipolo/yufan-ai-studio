@@ -1,6 +1,6 @@
 import type { AspectRatio, TaskStatus, VideoTask } from '@/entities/task/model/types';
 import type { TaskFeedItem } from '@/entities/task/model/feed.types';
-import { db, type MockImageJob } from '../db';
+import { db, MOCK_ME_ID, type MockImageJob } from '../db';
 import { HttpError, type MockContext, type MockRoute } from '../kernel';
 
 /* ---------------- 任务 ---------------- */
@@ -43,6 +43,7 @@ function listTasks(ctx: MockContext, maxPageSize = 100) {
     running: list.filter((t) => t.status === 'running').length,
     completed: list.filter((t) => t.status === 'completed').length,
     failed: list.filter((t) => t.status === 'failed').length,
+    cancelled: list.filter((t) => t.status === 'cancelled').length,
   };
 
   if (status !== 'all') {
@@ -86,6 +87,7 @@ export const routes: MockRoute[] = [
       db.tick();
       const source = String(ctx.params.source ?? 'all');
       const status = String(ctx.params.status ?? 'all');
+      const scope = String(ctx.params.scope ?? 'mine');
       const keyword = String(ctx.params.keyword ?? '').trim().toLowerCase();
       const sort = String(ctx.params.sort ?? 'createdAt_desc');
       const onlyAuthorized = String(ctx.params.onlyAuthorized) === 'true';
@@ -98,6 +100,8 @@ export const routes: MockRoute[] = [
       }));
 
       const imageItems: TaskFeedItem[] = source === 'video' ? [] : db.imageJobs
+        // 与真实来源同口径：scope=mine 只回本人，否则「我的任务」里会混进别人的生图
+        .filter(job => scope !== 'mine' || job.ownerId === MOCK_ME_ID)
         .filter(job => !keyword || [job.name, job.prompt, job.model, job.id].some(value => String(value ?? '').toLowerCase().includes(keyword)))
         .filter(job => !onlyAuthorized || Boolean(job.outputUrl))
         .map((job) => {
@@ -109,6 +113,7 @@ export const routes: MockRoute[] = [
             sourceName: '', outputUrl: job.outputUrl, errorMessage: job.errorMessage, detailUrl,
             image: {
               id: job.id, title: job.name, status: job.status, group,
+              ownerId: job.ownerId, ownerName: job.ownerName,
               createdAt: job.createdAt, progress: job.progress, model: job.model,
               modelId: job.modelId, size: job.size, count: job.count, prompt: job.prompt,
               coverUrl: job.coverUrl, outputUrl: job.outputUrl,
@@ -124,6 +129,7 @@ export const routes: MockRoute[] = [
         completed: all.filter(item => item.group === 'completed').length,
         failed: all.filter(item => item.group === 'failed').length,
         attention: all.filter(item => item.group === 'attention').length,
+        cancelled: all.filter(item => item.group === 'cancelled').length,
       };
       const filtered = all.filter(item => status === 'all' || item.group === status || (status === 'queued' && item.status === 'queued'));
       const compare: Record<string, (a: TaskFeedItem, b: TaskFeedItem) => number> = {
@@ -179,6 +185,23 @@ export const routes: MockRoute[] = [
       return task;
     },
     status: 201,
+  },
+  {
+    method: 'POST',
+    pattern: /^\/tasks\/([\w-]+)\/cancel$/,
+    handler: (ctx) => {
+      const id = ctx.path.split('/')[2];
+      const task = db.tasks.find((t) => t.id === id);
+      if (!task) throw new HttpError(404, '任务不存在');
+      if (task.status === 'completed' || task.status === 'failed') {
+        throw new HttpError(409, '任务已结束，不能取消');
+      }
+      task.status = 'cancelled';
+      task.progress = 0;
+      task.canCancel = false;
+      task.updatedAt = new Date().toISOString();
+      return task;
+    },
   },
   {
     method: 'POST',

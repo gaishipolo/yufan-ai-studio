@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from core.ports.billing import ModelEstimateScope
 from core.schema import CamelModel, UtcDateTime
 from core.template_spec import (
     EXECUTION_PROMPT_LIMIT,
@@ -280,6 +281,8 @@ class TemplateSpecOut(CamelModel):
     name: str
     description: str
     owner_id: str
+    #: 封装人显示名（按组织目录实时解析；查不到时为空串）。
+    owner_name: str = Field(default="", description="封装人显示名")
     status: Literal["draft", "published", "disabled"]
     revision: int
     fingerprint: str
@@ -423,6 +426,57 @@ class SpecLimitsOut(CamelModel):
     prompt_execution_limit: int = EXECUTION_PROMPT_LIMIT
     #: 图片能力模板的发布上限（比视频低）；前端按模板模型能力选这一项显示。
     image_prompt_execution_limit: int = prompt_limit_for_capability("image")
+
+
+class TemplateModelEstimateOut(CamelModel):
+    """多模型模板里单个模型的预估（不回退到别的模型）。"""
+
+    model: str = Field(description="模型 id")
+    amount_fen: int | None = Field(
+        default=None, description="该模型的预估净额（整数分）；null = 样本不足"
+    )
+    samples: int = Field(default=0, description="该模型参与均值的成功任务数")
+    scope: ModelEstimateScope = Field(
+        default="insufficient",
+        description="模型口径：model 当前版本 / model_key 同模型跨版本 / insufficient 样本不足",
+    )
+    converted_share: float = Field(default=0.0, description="该模型样本里积分折算的占比")
+
+
+class TemplateCostModelsOut(CamelModel):
+    """多模型模板的各模型预估（前端据此算区间）。"""
+
+    models: list[TemplateModelEstimateOut] = Field(
+        default_factory=list, description="按请求的模型顺序返回；样本不足的项 amountFen 为 null"
+    )
+    window_days: int = Field(default=30, description="均值窗口（天）")
+
+
+class TemplateCostEstimateOut(CamelModel):
+    """模板预估花费：近 30 天成功任务的结算净额均值。
+
+    `scope` 说的是这个均值**按什么口径**算的：`model` 是当前模型 + 当前版本；
+    `model_key` 是当前模型样本不足后回退到「同模型所有版本」；`version` 是
+    当前版本、跨模型；`key` 是跨模型跨版本（整个模板）；`insufficient` 是样本
+    不够（`amountFen` 为 null，前端显示「样本不足」）。`amountFen` 是整数分，
+    null 不是 0。
+    """
+
+    amount_fen: int | None = Field(
+        default=None, description="预估净额（整数分）；null = 样本不足，不是 0"
+    )
+    samples: int = Field(default=0, description="参与均值的成功任务数")
+    scope: Literal["model", "model_key", "version", "key", "insufficient"] = Field(
+        default="insufficient",
+        description=(
+            "口径：model 当前模型+当前版本 / model_key 当前模型跨版本 / "
+            "version 当前版本跨模型 / key 整个模板 / insufficient 样本不足"
+        ),
+    )
+    converted_share: float = Field(
+        default=0.0, description="样本里由积分按比例折算的占比，0-1（换算过就有误差）"
+    )
+    window_days: int = Field(default=30, description="均值窗口（天）")
 
 
 # ---- 模板独立标签词表（2026-11-27）----

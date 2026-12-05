@@ -97,6 +97,64 @@ def _table_names(db_file: Path) -> list[str]:
 # --------------------------------------------------------------------------- #
 # 判据本身
 # --------------------------------------------------------------------------- #
+async def test_apply_schema_bootstrap_runs_the_migration_when_the_version_lags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """版本落后 → **跑迁移**，不是 create_all。
+
+    这是三条路径（启动期 / `app init-db` / `app seed`）共用的那一份判据。
+    """
+    from db import migrations as migrations_mod
+
+    upgraded: list[str] = []
+
+    def fake_upgrade() -> None:
+        # `upgrade_to_head` 是**同步**函数（调用方丢进线程池）
+        upgraded.append("head")
+
+    async def fake_plan(engine: object, *, heads: object = None) -> object:
+        return migrations_mod.SchemaBootstrap(
+            migrations_mod.SchemaAction.UPGRADE,
+            "测试：版本落后",
+            current="old",
+            head="head",
+        )
+
+    monkeypatch.setattr(migrations_mod, "upgrade_to_head", fake_upgrade)
+    monkeypatch.setattr(migrations_mod, "plan_schema_bootstrap", fake_plan)
+
+    plan = await migrations_mod.apply_schema_bootstrap()
+
+    assert upgraded == ["head"], "版本落后时没有跑迁移"
+    assert plan.action == migrations_mod.SchemaAction.UPGRADE
+
+
+async def test_seed_goes_through_the_shared_schema_judgement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`app seed` 与启动期用**同一套**建表判据。
+
+    旧实现里 `seed()` 直接 `init_db()`：库归 Alembic 管且版本落后时，它
+    什么都不做 → 演示数据被写进**旧 schema**（缺列 → 报错，或写出一批字段
+    对不上的行）。启动期那条路径是「跑迁移」的。
+
+    这里用一颗信号弹把 seed 拦在建表之后：**不写任何演示数据**（免得污染
+    共享的测试库），只钉住「它确实走了共享判据」。
+    """
+    import seed as seed_mod
+
+    class _Reached(Exception):
+        pass
+
+    async def boom(*, allow_migration_failure: bool = False) -> object:
+        raise _Reached
+
+    monkeypatch.setattr(seed_mod, "apply_schema_bootstrap", boom)
+
+    with pytest.raises(_Reached):
+        await seed_mod.seed(reset=False)
+
+
 def test_plan_says_create_all_for_a_fresh_database(sqlite_db: Path) -> None:
     """从没被迁移管过的库 → 按 ORM 建表。"""
     from db.migrations import SchemaAction, plan_schema_bootstrap

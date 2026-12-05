@@ -3741,6 +3741,18 @@
             "description": "组长的窄口：本人所有、仅共享给本组时，一步撤销共享并删除"
           },
           {
+            "name": "revokeShared",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "所有者的合并动作：删除已共享给团队/小组的资产时，自动写一条已通过的自审撤销单并移入回收站；理由可省略",
+              "default": false,
+              "title": "Revokeshared"
+            },
+            "description": "所有者的合并动作：删除已共享给团队/小组的资产时，自动写一条已通过的自审撤销单并移入回收站；理由可省略"
+          },
+          {
             "name": "reason",
             "in": "query",
             "required": false,
@@ -5620,7 +5632,7 @@
         "tags": [
           "LLM 配置"
         ],
-        "summary": "重命名供应商（同步迁移 env 键、模型前缀、降级链）",
+        "summary": "重命名供应商（同步迁移键、模型前缀、降级链）",
         "operationId": "rename_provider_endpoint_api_v1_llm_config_providers__name__rename_post",
         "security": [
           {
@@ -6152,7 +6164,7 @@
           "模型驱动"
         ],
         "summary": "运行时配置清单（密钥脱敏）",
-        "description": "列出运维页可编辑的配置项。\n\n密钥字段的 `value` 恒为空，只有 `configured` 与 8 位指纹；\n`source=environment` 的项由进程环境变量注入，改文件不生效，页面只读。",
+        "description": "列出运维页可编辑的配置项。\n\n密钥字段的 `value` 恒为空，只有 `configured` 与 8 位指纹；\n`source=environment` 的项由进程环境变量注入，改库不生效，页面只读。\n\n先拉一次 revision：别的副本刚保存的改动要在这里可见。从未加载成功过\n（库不可用 / 缺主密钥）直接 503 —— 返回一份空快照会让所有密钥看起来\n「没配」，症状要到第一个任务才出现。",
         "operationId": "get_runtime_config_api_v1_model_driver_config_get",
         "responses": {
           "200": {
@@ -6177,7 +6189,7 @@
           "模型驱动"
         ],
         "summary": "修改运行时配置，下一次请求即生效",
-        "description": "写回服务实际读取的 `.env`，并清掉配置缓存使其立即生效。\n\n`values` 里只提交要改的键；密钥空串表示「不改」（要清空请走改文件）。\n只接受声明清单里的键，白名单值做 host 校验，避免把 `.env` 写成 SSRF 后门。",
+        "description": "把改动写进 `runtime_settings`，保存的这个副本立刻生效。\n\n`values` 里只提交要改的键；密钥空串表示「不改」，可选非密钥空串表示\n「删除该行、回落默认值」。只接受声明清单里的键，白名单值做 host 校验，\n避免把出网白名单写成 SSRF 后门。",
         "operationId": "put_runtime_config_api_v1_model_driver_config_put",
         "requestBody": {
           "content": {
@@ -6505,7 +6517,8 @@
                 "running",
                 "completed",
                 "failed",
-                "attention"
+                "attention",
+                "cancelled"
               ],
               "type": "string",
               "default": "all",
@@ -7026,6 +7039,55 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_TaskRetryOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}/cancel": {
+      "post": {
+        "tags": [
+          "任务"
+        ],
+        "summary": "取消生成任务",
+        "operationId": "cancel_task_api_v1_tasks__task_id__cancel_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "任务 ID",
+              "title": "Task Id"
+            },
+            "description": "任务 ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core__response__ApiResponse_TaskOut___2"
                 }
               }
             }
@@ -7992,6 +8054,180 @@
         ]
       }
     },
+    "/api/v1/template-specs/{key}/estimated-cost/models": {
+      "get": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "多模型模板的各模型预估（不回退到别的模型）",
+        "description": "多模型模板的右侧栏区间：**每个模型各算一份**，前端取最小/最大。\n\n与单模型预估的区别：这里不做跨模型回退。一个模型样本不足时，它的\n`amountFen` 就是 null，由前端说明「覆盖了几个模型」，而不是拿别的模型\n的价格冒充它。端口未接 / 读失败同样返回空列表，不挡住模板库。",
+        "operationId": "get_estimated_cost_models_api_v1_template_specs__key__estimated_cost_models_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "模板版本；不传 = 按整个模板",
+              "title": "Version"
+            },
+            "description": "模板版本；不传 = 按整个模板"
+          },
+          {
+            "name": "models",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "逗号分隔的模型 id；前端按模板 allowedModels 传",
+              "title": "Models"
+            },
+            "description": "逗号分隔的模型 id；前端按模板 allowedModels 传"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TemplateCostModelsOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/template-specs/{key}/estimated-cost": {
+      "get": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "模板预估花费（近 30 天成功任务均值）",
+        "description": "模板库右侧栏的「大概要花多少」。\n\n**不校验 key 是否存在**：这是纯聚合值，一个从没被结算过的模板（或 key\n拼错）得到的都是「样本不足」，404 只会让前端多写一段无用的分支。\n端口未接上 / 读失败同样给空预估 —— 花费是次要信息，不能挡住选模板。\n\n声明在 `GET /{key}` 之前：虽然两段路径不会被单段的 `/{key}` 吃掉，但\n`key` 下的只读子资源都排在同一处（与 `/published`、`/trash`、`/limits`\n一个规矩），从上往下读路由表时不用逐个确认哪条会先命中。",
+        "operationId": "get_estimated_cost_api_v1_template_specs__key__estimated_cost_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "模板版本；不传 = 按整个模板",
+              "title": "Version"
+            },
+            "description": "模板版本；不传 = 按整个模板"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "模型 id；不传 = 该模板全部模型",
+              "title": "Model"
+            },
+            "description": "模型 id；不传 = 该模板全部模型"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TemplateCostEstimateOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/template-specs/{key}": {
       "get": {
         "tags": [
@@ -8851,6 +9087,104 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_UsageOverviewOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/usage/cost": {
+      "get": {
+        "tags": [
+          "用量看板"
+        ],
+        "summary": "用量花费（趋势 / 用户 / 模板）",
+        "operationId": "usage_cost_api_v1_usage_cost_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "区间起点（含，YYYY-MM-DD）。默认：结束日往前推 30 天",
+              "title": "Start"
+            },
+            "description": "区间起点（含，YYYY-MM-DD）。默认：结束日往前推 30 天"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "区间终点（含，YYYY-MM-DD）。默认：今天",
+              "title": "End"
+            },
+            "description": "区间终点（含，YYYY-MM-DD）。默认：今天"
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UsageGranularity",
+              "description": "时间桶粒度：day / week",
+              "default": "day"
+            },
+            "description": "时间桶粒度：day / week"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UsageScope",
+              "description": "数据范围：mine（自己）/ all（全部成员，需要 usage:read:all）",
+              "default": "mine"
+            },
+            "description": "数据范围：mine（自己）/ all（全部成员，需要 usage:read:all）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UsageCostOut_"
                 }
               }
             }
@@ -10626,6 +10960,60 @@
         "type": "object",
         "title": "ApiResponse[TemplateCaseOut]"
       },
+      "ApiResponse_TemplateCostEstimateOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TemplateCostEstimateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TemplateCostEstimateOut]"
+      },
+      "ApiResponse_TemplateCostModelsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TemplateCostModelsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TemplateCostModelsOut]"
+      },
       "ApiResponse_TemplateSpecListOut_": {
         "properties": {
           "code": {
@@ -10760,6 +11148,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TokenOut]"
+      },
+      "ApiResponse_UsageCostOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageCostOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[UsageCostOut]"
       },
       "ApiResponse_UsageOverviewOut_": {
         "properties": {
@@ -11480,6 +11895,7 @@
           "source": {
             "type": "string",
             "title": "Source",
+            "description": "environment = 进程环境变量；database = 配置库；default = 默认值",
             "default": "default"
           },
           "editable": {
@@ -13115,6 +13531,17 @@
             "title": "Title",
             "description": "展示标题（记录名）"
           },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "description": "归属用户 ID"
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "description": "归属用户显示名（按组织目录解析；查不到时为空串）",
+            "default": ""
+          },
           "status": {
             "type": "string",
             "title": "Status",
@@ -13128,7 +13555,8 @@
               "running",
               "completed",
               "failed",
-              "attention"
+              "attention",
+              "cancelled"
             ],
             "title": "Group",
             "description": "统一筛选分组"
@@ -13256,6 +13684,7 @@
         "required": [
           "id",
           "title",
+          "ownerId",
           "status",
           "group",
           "createdAt"
@@ -14927,7 +15356,8 @@
           "source": {
             "type": "string",
             "title": "Source",
-            "default": "none"
+            "description": "environment = 进程环境变量；database = 配置库；default = 默认值",
+            "default": "default"
           },
           "configError": {
             "type": "string",
@@ -17955,6 +18385,78 @@
         "title": "TagOut",
         "description": "词表里的一条模板标签（平铺，两级：`parentId` 空 = 一级维度）。"
       },
+      "TaskCostOut": {
+        "properties": {
+          "amountFen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amountfen",
+            "description": "净花费（整数分）；null = 未知，不是 0"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "settled",
+              "estimate",
+              "unknown",
+              "free"
+            ],
+            "title": "State",
+            "description": "settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列（未花钱）",
+            "default": "unknown"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "money",
+                  "credits"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind",
+            "description": "计费单位：money 现金 / credits 积分；未知为 null"
+          },
+          "converted": {
+            "type": "boolean",
+            "title": "Converted",
+            "description": "金额是否由积分按比例换算得出（换算过就有误差）",
+            "default": false
+          },
+          "refundedFen": {
+            "type": "integer",
+            "title": "Refundedfen",
+            "description": "已退回的积分/金额（整数分），无退款为 0",
+            "default": 0
+          },
+          "occurredAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurredat",
+            "description": "花费发生的时刻（UTC）；未知为 null"
+          }
+        },
+        "type": "object",
+        "title": "TaskCostOut",
+        "description": "一次生成的花费。\n\n`amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。\n供应商明确上报 0 元时照抄 `settled + 0`，前端显示 `¥0.00`；无论免费供应商\n还是付费供应商，0 元都只有这一种展示，不改写成 `free`。`free` 只留给\n「免费队列且没有净额（无记录或金额为空）」：免费队列真留下 0 或正数净额时\n同样照抄端口（0 元 / 异常扣费都要看得见）。付费队列扣过又全额退回时净额为 0，\n但 `refundedFen` 保留退款记录，也不显示成免费。"
+      },
       "TaskFeedItem": {
         "properties": {
           "key": {
@@ -17994,7 +18496,8 @@
               "running",
               "completed",
               "failed",
-              "attention"
+              "attention",
+              "cancelled"
             ],
             "title": "Group",
             "description": "统一筛选分组；running 包含排队"
@@ -18052,6 +18555,10 @@
             ],
             "title": "Detailurl",
             "description": "来源页面的深链接"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/TaskCostOut",
+            "description": "这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。供应商上报 0 元是 settled + ¥0.00；`free` 只表示免费队列"
           },
           "video": {
             "anyOf": [
@@ -18164,6 +18671,12 @@
             "type": "integer",
             "title": "Attention",
             "description": "等待核对、免费额度、登录或人工处理",
+            "default": 0
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled",
+            "description": "已取消",
             "default": 0
           }
         },
@@ -18284,6 +18797,12 @@
             "title": "Failed",
             "description": "失败",
             "default": 0
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled",
+            "description": "已取消",
+            "default": 0
           }
         },
         "type": "object",
@@ -18296,7 +18815,8 @@
           "queued",
           "running",
           "completed",
-          "failed"
+          "failed",
+          "cancelled"
         ],
         "title": "TaskStatus"
       },
@@ -18307,7 +18827,8 @@
           "queued",
           "running",
           "completed",
-          "failed"
+          "failed",
+          "cancelled"
         ],
         "title": "TaskStatusFilter",
         "description": "列表筛选值：`all` 与具体状态并列，避免路由层出现联合类型。"
@@ -18580,6 +19101,127 @@
         "title": "TemplateCaseUpdateIn",
         "description": "编辑案例。只改案例自己的字段，不碰模板。"
       },
+      "TemplateCostEstimateOut": {
+        "properties": {
+          "amountFen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amountfen",
+            "description": "预估净额（整数分）；null = 样本不足，不是 0"
+          },
+          "samples": {
+            "type": "integer",
+            "title": "Samples",
+            "description": "参与均值的成功任务数",
+            "default": 0
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "model",
+              "model_key",
+              "version",
+              "key",
+              "insufficient"
+            ],
+            "title": "Scope",
+            "description": "口径：model 当前模型+当前版本 / model_key 当前模型跨版本 / version 当前版本跨模型 / key 整个模板 / insufficient 样本不足",
+            "default": "insufficient"
+          },
+          "convertedShare": {
+            "type": "number",
+            "title": "Convertedshare",
+            "description": "样本里由积分按比例折算的占比，0-1（换算过就有误差）",
+            "default": 0.0
+          },
+          "windowDays": {
+            "type": "integer",
+            "title": "Windowdays",
+            "description": "均值窗口（天）",
+            "default": 30
+          }
+        },
+        "type": "object",
+        "title": "TemplateCostEstimateOut",
+        "description": "模板预估花费：近 30 天成功任务的结算净额均值。\n\n`scope` 说的是这个均值**按什么口径**算的：`model` 是当前模型 + 当前版本；\n`model_key` 是当前模型样本不足后回退到「同模型所有版本」；`version` 是\n当前版本、跨模型；`key` 是跨模型跨版本（整个模板）；`insufficient` 是样本\n不够（`amountFen` 为 null，前端显示「样本不足」）。`amountFen` 是整数分，\nnull 不是 0。"
+      },
+      "TemplateCostModelsOut": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateModelEstimateOut"
+            },
+            "type": "array",
+            "title": "Models",
+            "description": "按请求的模型顺序返回；样本不足的项 amountFen 为 null"
+          },
+          "windowDays": {
+            "type": "integer",
+            "title": "Windowdays",
+            "description": "均值窗口（天）",
+            "default": 30
+          }
+        },
+        "type": "object",
+        "title": "TemplateCostModelsOut",
+        "description": "多模型模板的各模型预估（前端据此算区间）。"
+      },
+      "TemplateModelEstimateOut": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "模型 id"
+          },
+          "amountFen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amountfen",
+            "description": "该模型的预估净额（整数分）；null = 样本不足"
+          },
+          "samples": {
+            "type": "integer",
+            "title": "Samples",
+            "description": "该模型参与均值的成功任务数",
+            "default": 0
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "model",
+              "model_key",
+              "insufficient"
+            ],
+            "title": "Scope",
+            "description": "模型口径：model 当前版本 / model_key 同模型跨版本 / insufficient 样本不足",
+            "default": "insufficient"
+          },
+          "convertedShare": {
+            "type": "number",
+            "title": "Convertedshare",
+            "description": "该模型样本里积分折算的占比",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "title": "TemplateModelEstimateOut",
+        "description": "多模型模板里单个模型的预估（不回退到别的模型）。"
+      },
       "TemplateSpecIn": {
         "properties": {
           "key": {
@@ -18728,6 +19370,12 @@
           "ownerId": {
             "type": "string",
             "title": "Ownerid"
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "description": "封装人显示名",
+            "default": ""
           },
           "status": {
             "type": "string",
@@ -19217,6 +19865,236 @@
         "title": "UsageBreakdownItemOut",
         "description": "构成表的一行。"
       },
+      "UsageCostGroupOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "维度内的稳定键：用户 ID / 模板 key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "展示名"
+          },
+          "amountFen": {
+            "type": "integer",
+            "title": "Amountfen",
+            "description": "净花费（整数分）"
+          },
+          "actualFen": {
+            "type": "integer",
+            "title": "Actualfen",
+            "description": "实付金额（整数分）"
+          },
+          "convertedFen": {
+            "type": "integer",
+            "title": "Convertedfen",
+            "description": "折算金额（整数分）"
+          },
+          "tasks": {
+            "type": "integer",
+            "title": "Tasks",
+            "description": "这一组里的任务数"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "amountFen",
+          "actualFen",
+          "convertedFen",
+          "tasks"
+        ],
+        "title": "UsageCostGroupOut",
+        "description": "花费分解的一行（按用户 / 按模板）。"
+      },
+      "UsageCostItemOut": {
+        "properties": {
+          "amountFen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amountfen",
+            "description": "净花费（整数分）；null = 未知，不是 0"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "settled",
+              "estimate",
+              "unknown",
+              "free"
+            ],
+            "title": "State",
+            "description": "settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列",
+            "default": "unknown"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "money",
+                  "credits"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind",
+            "description": "计费单位：money 现金 / credits 积分；未知为 null"
+          },
+          "converted": {
+            "type": "boolean",
+            "title": "Converted",
+            "description": "金额是否由积分按比例换算得出（换算过就有误差）",
+            "default": false
+          },
+          "refundedFen": {
+            "type": "integer",
+            "title": "Refundedfen",
+            "description": "已退回的积分/金额（整数分），无退款为 0",
+            "default": 0
+          },
+          "occurredAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurredat",
+            "description": "花费发生的时刻（UTC）；未知为 null"
+          }
+        },
+        "type": "object",
+        "title": "UsageCostItemOut",
+        "description": "一条记录的花费。\n\n形状与任务中心的 `TaskCostOut` 一致（模块之间不互相 import，所以在这里\n定义同形状的一份）。看板明细不做「免费队列」覆盖：生图作业没有\n`billing_mode`，免费与否只有任务侧知道，明细照抄端口的状态。"
+      },
+      "UsageCostOut": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/UsageCostSummaryOut",
+            "description": "区间汇总"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/UsageCostTrendPointOut"
+            },
+            "type": "array",
+            "title": "Trend",
+            "description": "时间趋势（区间内补零）"
+          },
+          "byUser": {
+            "items": {
+              "$ref": "#/components/schemas/UsageCostGroupOut"
+            },
+            "type": "array",
+            "title": "Byuser",
+            "description": "按使用人分解；没有 `usage:read:all` 时只有本人"
+          },
+          "byTemplate": {
+            "items": {
+              "$ref": "#/components/schemas/UsageCostGroupOut"
+            },
+            "type": "array",
+            "title": "Bytemplate",
+            "description": "按模板分解；直接生成的任务归到「未使用模板」"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "trend",
+          "byUser",
+          "byTemplate"
+        ],
+        "title": "UsageCostOut",
+        "description": "用量花费：汇总 + 趋势 + 按人 + 按模板（一次请求拿齐）。"
+      },
+      "UsageCostSummaryOut": {
+        "properties": {
+          "totalFen": {
+            "type": "integer",
+            "title": "Totalfen",
+            "description": "净花费合计（整数分）"
+          },
+          "actualFen": {
+            "type": "integer",
+            "title": "Actualfen",
+            "description": "其中实付（非折算）的金额（整数分）"
+          },
+          "convertedFen": {
+            "type": "integer",
+            "title": "Convertedfen",
+            "description": "其中由积分按比例折算的金额（整数分）"
+          },
+          "coveredTasks": {
+            "type": "integer",
+            "title": "Coveredtasks",
+            "description": "金额已知的任务数"
+          },
+          "uncoveredTasks": {
+            "type": "integer",
+            "title": "Uncoveredtasks",
+            "description": "只有预估 / 金额未知的任务数"
+          }
+        },
+        "type": "object",
+        "required": [
+          "totalFen",
+          "actualFen",
+          "convertedFen",
+          "coveredTasks",
+          "uncoveredTasks"
+        ],
+        "title": "UsageCostSummaryOut",
+        "description": "区间花费汇总。\n\n`coveredTasks` / `uncoveredTasks` 的口径见读模型：有净额事件且金额已知的\n任务算「覆盖」，只有预估 / 金额未知算「未覆盖」，一条事件都没有的任务\n两个数都不计（前端显示「—」）。所以两数之和可能小于区间任务数。"
+      },
+      "UsageCostTrendPointOut": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "title": "Bucket",
+            "description": "时间桶键：day=YYYY-MM-DD，week=该周周一"
+          },
+          "amountFen": {
+            "type": "integer",
+            "title": "Amountfen",
+            "description": "净花费（整数分）"
+          },
+          "actualFen": {
+            "type": "integer",
+            "title": "Actualfen",
+            "description": "实付金额（整数分）"
+          },
+          "convertedFen": {
+            "type": "integer",
+            "title": "Convertedfen",
+            "description": "折算金额（整数分）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "amountFen",
+          "actualFen",
+          "convertedFen"
+        ],
+        "title": "UsageCostTrendPointOut",
+        "description": "花费趋势上的一个点（区间内没花钱的那天也会补一个 0）。"
+      },
       "UsageDimension": {
         "type": "string",
         "enum": [
@@ -19350,6 +20228,34 @@
             "type": "string",
             "title": "Detailurl",
             "description": "详情页深链接"
+          },
+          "templateKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Templatekey",
+            "description": "模板 key（提交时快照）；直接生成时为 null"
+          },
+          "templateName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Templatename",
+            "description": "模板名（提交时快照）；直接生成时为 null"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/UsageCostItemOut",
+            "description": "这一条的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示"
           }
         },
         "type": "object",
@@ -19365,7 +20271,10 @@
           "createdAt",
           "ownerId",
           "ownerName",
-          "detailUrl"
+          "detailUrl",
+          "templateKey",
+          "templateName",
+          "cost"
         ],
         "title": "UsageRecordOut",
         "description": "一条用量明细。"
@@ -19415,6 +20324,18 @@
             "type": "integer",
             "title": "Durationsec",
             "description": "已产出视频总时长（秒）"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "该来源取数失败时的原因；正常时为 null"
           }
         },
         "type": "object",
@@ -20415,7 +21336,7 @@
           },
           "status": {
             "$ref": "#/components/schemas/TaskStatus",
-            "description": "状态：queued 排队 / running 生成中 / completed 完成 / failed 失败"
+            "description": "状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 / cancelled 已取消"
           },
           "model": {
             "type": "string",
@@ -20515,6 +21436,12 @@
             "description": "当前账号是否已收藏",
             "default": false
           },
+          "canCancel": {
+            "type": "boolean",
+            "title": "Cancancel",
+            "description": "任务当前是否可取消（不含权限判断）：未提交的排队任务可直接取消；已提交的只有供应商仍在排队且驱动声明支持取消时才为 true",
+            "default": false
+          },
           "downloadable": {
             "type": "boolean",
             "title": "Downloadable",
@@ -20580,6 +21507,10 @@
             ],
             "title": "Externalid",
             "description": "上游任务标识，形如 `<归档工作区>:<上游 task_id>`。**给排队查询用**：LibTV 的队列位次只能按上游 task_id 查，前端拿它拆出 task_id 去`POST /model-driver/libtv/progress`，不必由后端再存一份排队快照"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/TaskCostOut",
+            "description": "本次生成的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示"
           }
         },
         "type": "object",

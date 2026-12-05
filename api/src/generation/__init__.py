@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from generation.events import (
     ALL_GENERATION_EVENTS,
+    EVT_GENERATION_CANCELLED,
     EVT_GENERATION_FAILED,
     EVT_GENERATION_PROGRESS,
     EVT_GENERATION_SUBMITTED,
@@ -33,6 +34,7 @@ from generation.pipeline import (
 )
 from generation.runner import JOB_POLL, JOB_SUBMIT, GenerationRunner, get_runner
 from generation.spec import (
+    STATUS_CANCELLED,
     STATUS_FAILED,
     STATUS_QUEUED,
     STATUS_RUNNING,
@@ -44,12 +46,14 @@ from generation.store import GenerationStore
 
 __all__ = [
     "ALL_GENERATION_EVENTS",
+    "EVT_GENERATION_CANCELLED",
     "EVT_GENERATION_FAILED",
     "EVT_GENERATION_PROGRESS",
     "EVT_GENERATION_SUBMITTED",
     "EVT_GENERATION_SUCCEEDED",
     "JOB_POLL",
     "JOB_SUBMIT",
+    "STATUS_CANCELLED",
     "STATUS_FAILED",
     "STATUS_QUEUED",
     "STATUS_RUNNING",

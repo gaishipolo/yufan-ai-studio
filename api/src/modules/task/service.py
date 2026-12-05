@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +25,7 @@ from core.exceptions import (
     Conflict,
     Forbidden,
     InvalidState,
+    NotImplementedFeature,
     RateLimited,
     UpstreamError,
 )
@@ -31,13 +33,17 @@ from core.idempotency import fingerprint_matches, request_fingerprint
 from core.library_refs import resolve_reference_images
 from core.library_text import dumps_text_refs, freeze_text_refs
 from core.logging import get_logger
+from core.ports.billing import TaskCost, billing
 from core.ports.library_lookup import LibraryAssetKind
 from core.ports.submission_ledger import abandon_submission
 from core.ports.template_catalog import get_template_catalog, has_template_catalog
 from core.reference_limits import check_side_lengths
 from core.response import PageParams
+from db.clock import read_now
+from db.guarded_update import update_with_predicate
 from generation.runner import get_runner
 from infra.ai.base import (
+    CancelCapable,
     Capability,
     ModelReferenceLimitsCapable,
     ModelSpec,
@@ -47,7 +53,7 @@ from infra.ai.base import (
 from infra.ai.router import ModelRouter
 from infra.artifacts import artifact_urls
 from infra.queue.base import JobQueue
-from modules.task.enums import AspectRatio, TaskScope, TaskStatus
+from modules.task.enums import STATUS_LABEL, AspectRatio, TaskScope, TaskStatus
 from modules.task.models import (
     TaskAssetReference,
     TaskFavorite,
@@ -64,11 +70,16 @@ from modules.task.params import (
     resolve_model,
     resolve_style_preset,
 )
-from modules.task.permissions import PERM_READ_ALL, PERM_RETRY_ANY
+from modules.task.permissions import (
+    PERM_CANCEL_ANY,
+    PERM_READ_ALL,
+    PERM_RETRY_ANY,
+)
 from modules.task.pipeline import KIND_VIDEO
 from modules.task.repository import TaskRepository
 from modules.task.schema import (
     CreateTaskIn,
+    TaskCostOut,
     TaskListOut,
     TaskListQuery,
     TaskOut,
@@ -78,6 +89,62 @@ from modules.task.schema import (
 )
 
 logger = get_logger(__name__)
+
+
+def cost_out(cost: TaskCost | None, *, billing_mode: str | None = None) -> TaskCostOut:
+    """端口结果 → 出参。
+
+    状态优先级（前一条压过后面所有）：
+
+    1. `billingMode == "free"` 且**没有净额**（端口没这条记录，或记录里金额为空）
+       → `free`。免费队列没花钱，但供应商不上报时端口给不出金额；这是
+       「免费队列 + 无金额」的唯一豁免。金额明确为 0 的记录不算（见下条）。
+    2. 其余情况照抄端口的状态与金额，**不**把 None 说成 `settled`——未知就是
+       未知，前端据此显示「暂无花费」而不是「0」。供应商明确上报 0 元时照抄
+       `settled + 0`，前端显示 `¥0.00`；**不**改写成 `free`：免费供应商与付费
+       供应商上报 0 是同一个金额事实，不应出现两种文案。免费队列若真留下
+       0 或正数净额，同样照抄端口（0 元 / 异常扣费都要看得见）。
+
+    所以免费队列若真留下正数净额（`amount_fen` > 0），出参是端口的 `settled`
+    + 真实金额：那是异常扣费，必须让它露出来，不能被 `free` 盖掉——`free`
+    的含义就是「没花钱」，两者同时成立是自相矛盾。
+    """
+    free = billing_mode == "free" and (cost is None or cost.amount_fen is None)
+    if cost is None:
+        return TaskCostOut(state="free" if free else "unknown")
+    return TaskCostOut(
+        amount_fen=cost.amount_fen,
+        state="free" if free else cost.state,
+        kind=cost.kind,
+        converted=cost.converted,
+        refunded_fen=cost.refunded_fen,
+        occurred_at=cost.occurred_at,
+    )
+
+
+async def load_costs(*, source: str, task_ids: Sequence[str]) -> dict[str, TaskCost]:
+    """一次批量读花费。端口没接上、或读失败时返回空表：调用方按「没有计费数据」处理。
+
+    计费是**次要数据源**：事件表缺列 / 迁移没跑 / 数据库抖动都不该让任务中心
+    （详情、列表、任务中心 feed）整页 500。读不出来就是「不知道花了多少」，
+    前端显示「暂无花费」，等下一次请求再试。
+
+    `asyncio.CancelledError` 继承自 `BaseException`，下面的 `except Exception`
+    捕不到它，取消语义不受影响。
+    """
+    port = billing()
+    if port is None or not task_ids:
+        return {}
+    try:
+        return await port.task_costs(source=source, task_ids=task_ids)
+    except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让任务中心跟着挂
+        logger.warning(
+            "读取任务花费失败，按未知处理 source=%s count=%d",
+            source,
+            len(task_ids),
+            exc_info=True,
+        )
+        return {}
 
 #: 去字幕模型的 id（驱动里同名常量；这里只用它写库与解析规格）
 DESUBTITLE_MODEL_ID = "libtv-subtitle-eraser"
@@ -760,7 +827,10 @@ class TaskService:
         # 这一轮从现在起算：`GenerationRecord.timeout_started_at` 取的就是它，
         # 不清的话重试「刚因超时失败」的任务会带着上一次的创建时间进轮询，
         # 第一跳就被判超时，形成「重试 → 立刻超时」的死循环。
-        task.started_at = datetime.now(tz=UTC)
+        #
+        # 取**数据库时钟**：本轮起点与超时判定必须同源，否则多实例的时钟偏差
+        # 会随时长累积（见 `db/clock.py`）。
+        task.started_at = await read_now(self.session)
         task.updated_at = datetime.now(tz=UTC)
 
         # 业务表清了号还不够：百炼的台账键就是任务 id，上一轮的 submitted 行
@@ -792,6 +862,163 @@ class TaskService:
         )
         await self._dispatch(task)
         return task
+
+    async def cancel_task(self, task_id: str, actor: CurrentUser) -> VideoTask:
+        """取消一条视频任务。
+
+        两层语义：
+        - 未提交供应商：一条条件 UPDATE 就够。runner 的 `mark_submitting` 谓词是
+          「状态不在终态」，写入成功后提交会自然被拦住；
+        - 已提交供应商：先调驱动 `cancel()`，**只有供应商确认成功**才落本地取消。
+          结果未知时保持 running，等轮询看到上游 CANCELED 再收口。
+        """
+        task = await self.repo.get_or_404(task_id, "任务不存在")
+        if task.author_id != actor.id and not actor.has(PERM_CANCEL_ANY):
+            raise Forbidden("无权取消他人的生成任务")
+
+        if task.status == TaskStatus.CANCELLED.value:
+            return task
+        if task.status not in (TaskStatus.QUEUED.value, TaskStatus.RUNNING.value):
+            label = STATUS_LABEL[TaskStatus(task.status)]
+            raise Conflict(f"任务已结束（{label}），不能取消")
+        if not task.external_id and task.submit_attempts > 0:
+            raise Conflict(
+                "任务正在提交中（已发出请求、尚未拿到供应商任务号），"
+                "此刻取消可能造成供应商侧继续计费却无法停止；请稍后重试"
+            )
+
+        if task.external_id:
+            model = task.model_id or task.model
+            if not self._provider_supports_cancel(model):
+                raise NotImplementedFeature(
+                    "该供应商不支持自动取消上游任务，请到供应商控制台核对"
+                )
+            provider = self.router.provider_for(model)
+            try:
+                await provider.cancel(task.external_id)
+            except NotImplementedFeature:
+                await self._audit_cancel(actor, task, outcome="unsupported")
+                raise
+            except Conflict as exc:
+                await self._audit_cancel(
+                    actor, task, outcome="rejected", error=str(exc)
+                )
+                fresh = await self._reload_task(task_id)
+                if fresh.status == TaskStatus.CANCELLED.value:
+                    return fresh
+                raise
+            except BadRequest as exc:
+                await self._audit_cancel(
+                    actor, task, outcome="rejected", error=str(exc)
+                )
+                raise
+            except (UpstreamError, httpx.HTTPError, TimeoutError, OSError) as exc:
+                # 只有**传输层**失败才是「结果未知」：请求可能已经到了上游，
+                # 也可能没到，本地只能保持 running 等下一跳轮询收口。
+                await self._audit_cancel(
+                    actor, task, outcome="unknown", error=str(exc)
+                )
+                raise UpstreamError(
+                    f"供应商取消结果未知：{exc}，请稍后重试"
+                ) from exc
+            except Exception as exc:  # noqa: BLE001 - 编程错误必须暴露，不能伪装成上游问题
+                # NameError / TypeError / AttributeError 之类是**我们的代码坏了**，
+                # 不是「供应商没说清」。以前这里兜底成 502「结果未知」，用户被引导去
+                # 查上游，真正的原因（驱动里用了没导入的名字）却只留在 detail 里
+                # —— 2026-12-05 就这么把一次 NameError 报成了供应商问题。
+                logger.exception(
+                    "取消任务时驱动抛了非上游异常 task=%s provider=%s", task.id, model
+                )
+                await self._audit_cancel(
+                    actor, task, outcome="bug", error=repr(exc)
+                )
+                raise
+
+            if not await self._mark_cancelled(task_id, external_id=task.external_id):
+                fresh = await self._reload_task(task_id)
+                await self._audit_cancel(
+                    actor, fresh, outcome="provider_confirmed_local_missed"
+                )
+                return fresh
+            await self.session.commit()
+            await self._audit_cancel(actor, task, outcome="provider")
+            return await self._reload_task(task_id)
+
+        if not await self._mark_cancelled(task_id, external_id=None):
+            fresh = await self._reload_task(task_id)
+            if fresh.status == TaskStatus.CANCELLED.value:
+                return fresh
+            if not fresh.external_id and fresh.submit_attempts > 0:
+                raise Conflict(
+                    "任务正在提交中（已发出请求、尚未拿到供应商任务号），请稍后重试"
+                )
+            raise Conflict("任务状态已变化，请刷新后重试")
+        await self.session.commit()
+        await self._audit_cancel(actor, task, outcome="local")
+        return await self._reload_task(task_id)
+
+    def _provider_supports_cancel(self, model: str) -> bool:
+        try:
+            provider = self.router.provider_for(model)
+        except Exception:  # noqa: BLE001 - 模型下线/路由异常按不支持处理
+            return False
+        return isinstance(provider, CancelCapable) and bool(provider.supports_cancel)
+
+    async def _mark_cancelled(
+        self, task_id: str, *, external_id: str | None
+    ) -> bool:
+        """条件置取消。`external_id` 为空时同时要求「还没提交、没有提交意图」。"""
+        conditions: list[Any] = [
+            VideoTask.status.in_(
+                (TaskStatus.QUEUED.value, TaskStatus.RUNNING.value)
+            )
+        ]
+        if external_id is None:
+            conditions.extend(
+                [
+                    VideoTask.external_id.is_(None),
+                    VideoTask.submit_attempts == 0,
+                ]
+            )
+        else:
+            conditions.append(VideoTask.external_id == external_id)
+        return await update_with_predicate(
+            self.session,
+            VideoTask,
+            task_id,
+            {
+                "status": TaskStatus.CANCELLED.value,
+                "error_message": None,
+                "finished_at": datetime.now(tz=UTC),
+            },
+            *conditions,
+        )
+
+    async def _reload_task(self, task_id: str) -> VideoTask:
+        await self.session.rollback()
+        return await self.repo.get_or_404(task_id, "任务不存在")
+
+    async def _audit_cancel(
+        self,
+        actor: CurrentUser,
+        task: VideoTask,
+        *,
+        outcome: str,
+        error: str = "",
+    ) -> None:
+        await audit(
+            "task.cancel",
+            actor_id=actor.id,
+            target_type="video_task",
+            target_id=task.id,
+            detail={
+                "outcome": outcome,
+                "status": task.status,
+                "externalId": task.external_id or "",
+                "submitAttempts": task.submit_attempts,
+                **({"error": error[:200]} if error else {}),
+            },
+        )
 
     async def toggle_favorite(self, task_id: str, actor: CurrentUser) -> VideoTask:
         """收藏切换，**按账号**存。
@@ -957,6 +1184,13 @@ class TaskService:
         return len(owned), skipped
 
     # ------------------------------------------------------------------ 内部
+    def _can_cancel(self, task: VideoTask) -> bool:
+        if task.status == TaskStatus.QUEUED.value:
+            return task.submit_attempts == 0 and not task.external_id
+        if task.status == TaskStatus.RUNNING.value and task.external_id:
+            return self._provider_supports_cancel(task.model_id or task.model)
+        return False
+
     def to_out(self, task: VideoTask, *, favorited: bool = False) -> TaskOut:
         """ORM → 出参，并补齐 `modelId`。
 
@@ -970,6 +1204,7 @@ class TaskService:
         """
         out = TaskOut.model_validate(task)
         out.favorited = favorited
+        out.can_cancel = self._can_cancel(task)
         if not out.model_id:
             spec = self.router.spec_for(task.model)
             out.model_id = spec.id if spec else None
@@ -986,6 +1221,9 @@ class TaskService:
         favorited = bool(await self.repo.favorite_task_ids(actor.id, [task.id]))
         out = self.to_out(task, favorited=favorited)
         out.subtitle_erase = await self._subtitle_variant(task)
+        out.cost = await self._cost_out(
+            source="video", task_id=task.id, billing_mode=task.billing_mode
+        )
         if out.cover_url:
             try:
                 out.cover_url = (await artifact_urls([out.cover_url]))[0] or out.cover_url
@@ -996,6 +1234,13 @@ class TaskService:
     async def _subtitle_variant(self, task: VideoTask) -> TaskVariantOut | None:
         """这条任务的去字幕版（没有就 None），成片地址现签。"""
         return (await self.subtitle_variants([task.id])).get(task.id)
+
+    async def _cost_out(
+        self, *, source: str, task_id: str, billing_mode: str | None
+    ) -> TaskCostOut:
+        """单条花费。批量场景用 `load_costs` + `cost_out`，不要逐条走这里。"""
+        costs = await load_costs(source=source, task_ids=[task_id])
+        return cost_out(costs.get(task_id), billing_mode=billing_mode)
 
     async def subtitle_variants(self, task_ids: Sequence[str]) -> dict[str, TaskVariantOut]:
         """列表与详情共用一次批量查询、一次地址转换，避免逐卡查派生任务。"""
@@ -1034,6 +1279,10 @@ class TaskService:
         variants = await self.subtitle_variants([task.id for task in tasks])
         for out in outs:
             out.subtitle_erase = variants.get(out.id)
+        # 一页一次批量取花费：逐条查就是 24 次端口往返。
+        costs = await load_costs(source="video", task_ids=[task.id for task in tasks])
+        for out, task in zip(outs, tasks, strict=True):
+            out.cost = cost_out(costs.get(task.id), billing_mode=task.billing_mode)
         keys = [out.cover_url for out in outs]
         if not any(keys):
             return outs

@@ -1,8 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GUEST_SUBJECT, type Subject } from '@/shared/access/types';
+import { useSessionStore } from '@/shared/access/session';
 import { TaskCard } from './TaskCard';
-import type { VideoTask } from '../model/types';
+import type { TaskCost, VideoTask } from '../model/types';
+
+afterEach(() => useSessionStore.setState({ subject: GUEST_SUBJECT }));
 
 const task: VideoTask = {
   id: 'T20261105001',
@@ -88,6 +92,26 @@ describe('TaskCard', () => {
   });
 });
 
+describe('TaskCard · 归属人', () => {
+  const asUser = (id: string): Subject => ({ id, name: id, roles: [], permissions: [] });
+
+  it('他人的任务在标题下方显示归属人', () => {
+    useSessionStore.setState({ subject: asUser('u_002') });
+
+    setup();
+
+    expect(screen.getByText('归属 老大')).toBeInTheDocument();
+  });
+
+  it('自己的任务不重复显示归属人', () => {
+    useSessionStore.setState({ subject: asUser('u_001') });
+
+    setup();
+
+    expect(screen.queryByText(/^归属 /)).not.toBeInTheDocument();
+  });
+});
+
 describe('TaskCard · 上游排队', () => {
   it('排队时在进度条下面多一行说明', () => {
     // 「48% 卡了半小时」和「排队第 3 位」看起来一模一样，差别只有这一行
@@ -101,6 +125,82 @@ describe('TaskCard · 上游排队', () => {
 
     expect(screen.queryByText(/积分队列/)).not.toBeInTheDocument();
     expect(screen.getByText('48%')).toBeInTheDocument();
+  });
+});
+
+describe('TaskCard · 花费', () => {
+  const cost = (overrides: Partial<TaskCost> = {}): TaskCost => ({
+    amountFen: 1234,
+    state: 'settled',
+    kind: 'money',
+    converted: false,
+    refundedFen: 0,
+    occurredAt: '2026-11-05T03:33:00Z',
+    ...overrides,
+  });
+
+  /** 花费行的职责是「占住这一行」：空文案时高度也得在。 */
+  const costLine = (container: HTMLElement) => container.querySelector('p.min-h-4');
+
+  it('已结算显示实付金额', () => {
+    setup({ cost: cost() });
+
+    expect(screen.getByText('实付 ¥12.34')).toBeInTheDocument();
+  });
+
+  it('积分折算的金额标成「折算」', () => {
+    setup({ cost: cost({ converted: true }) });
+
+    expect(screen.getByText('折算 ¥12.34')).toBeInTheDocument();
+  });
+
+  it('免费队列只说免费，即使金额为 0 也不摆金额', () => {
+    setup({ cost: cost({ state: 'free', amountFen: 0, kind: null }) });
+
+    expect(screen.getByText('免费')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
+
+  it('免费队列即使全额退款，卡片和 title 也一个金额都不摆', () => {
+    // 免费队列被扣过又全额退回：净额 0 → free，但 refundedFen > 0。
+    // 「免费不摆金额」是对这张卡的整体约束，退款额也不能从 title 漏出来。
+    const { container } = setup({
+      cost: cost({ state: 'free', amountFen: 0, kind: null, refundedFen: 1234 }),
+    });
+
+    const line = costLine(container);
+    expect(line?.textContent).toBe('免费');
+    expect(line?.getAttribute('title') ?? '').not.toContain('¥');
+    expect(line?.getAttribute('title') ?? '').not.toContain('已退款');
+  });
+
+  it('未知显示占位符，不写成 ¥0.00', () => {
+    setup({ cost: cost({ state: 'unknown', amountFen: null, kind: null }) });
+
+    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
+
+  it('预估只在详情里说，卡片留空但仍占位', () => {
+    const { container } = setup({ cost: cost({ state: 'estimate' }) });
+
+    const line = costLine(container);
+    expect(line).not.toBeNull();
+    expect(line?.textContent).toBe('');
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
+
+  it('没有花费数据时也占住一行，不抖动布局', () => {
+    const { container } = setup();
+
+    expect(costLine(container)).not.toBeNull();
+  });
+
+  it('有退款时把退款额放进 title，不额外占一行字', () => {
+    setup({ cost: cost({ amountFen: 2000, refundedFen: 500 }) });
+
+    expect(screen.getByText('实付 ¥20.00')).toHaveAttribute('title', '已退款 ¥5.00');
+    expect(screen.queryByText(/已退款/)).not.toBeInTheDocument();
   });
 });
 

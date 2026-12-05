@@ -70,6 +70,7 @@ from dataclasses import dataclass
 from api.authn import has_principal_resolver
 from core.audit import has_audit_sink
 from core.ports.accounts import has_account_status_checker
+from core.ports.billing import has_billing
 from core.ports.export_sources import export_sources
 from core.ports.generation_feed import has_generation_feed
 from core.ports.library_ingest import has_library_ingest
@@ -245,6 +246,15 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         when_unregistered="返回中性值（空看板 + `sources` 为空）：不报错、也不假装"
         "「用量为零」—— 看板会在页面上如实说明「暂无数据来源」",
         is_registered=has_usage_metrics,
+    ),
+    PortSpec(
+        name="billing",
+        module="core.ports.billing",
+        protocol="Billing",
+        implementer="infra.billing.BillingService（框架层唯一实现，模块只经端口读写）",
+        when_unregistered="读接口返回中性值（空字典 / 空聚合）、写接口空操作："
+        "任务中心与看板显示「暂无花费数据」，不报错",
+        is_registered=has_billing,
     ),
     PortSpec(
         name="template-usage",

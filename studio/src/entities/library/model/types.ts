@@ -220,11 +220,13 @@ export function displayName(name: string): string {
 /**
  * 删除按钮该给什么。
  *
- * 前端只负责「少看到不该点的」，真正的判定在后端（§3.4）：这里给出的
- * `revoke` 也只是「去提交撤销申请」，不是「删掉」。管理员多出来的 `force`
- * 仍需填理由，且后端会补一张自审撤销单。
+ * 前端只负责「少看到不该点的」，真正的判定在后端（§3.4）：
+ * - `trash`：个人资产，直接回收站；
+ * - `revoke-trash`：自己的共享资产，二次确认后自动撤销共享再回收站；
+ * - `revoke`：只用于共享入口的「取消共享」（不删除）；
+ * - `force`：管理员删别人的，需填理由。
  */
-export type DeleteOffer = 'trash' | 'revoke' | 'force' | 'none';
+export type DeleteOffer = 'trash' | 'revoke' | 'revoke-trash' | 'force' | 'none';
 
 /** 资产库页面共享的「当前用户」形状。 */
 export interface LibraryViewer {
@@ -259,7 +261,7 @@ export function deleteOffer(
 ): DeleteOffer {
   if (asset.state !== 'active') return 'none';
   if (asset.ownerId === viewer.id) {
-    return asset.visibility === 'personal' ? 'trash' : 'revoke';
+    return asset.visibility === 'personal' ? 'trash' : 'revoke-trash';
   }
   return viewer.canDeleteAny ? 'force' : 'none';
 }

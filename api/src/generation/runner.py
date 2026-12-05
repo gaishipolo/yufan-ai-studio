@@ -25,7 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,11 +36,15 @@ from core.exceptions import AppError, RateLimited
 from core.logging import get_logger
 from core.metrics import METRICS
 from core.ports.accounts import account_is_active
+from core.ports.billing import BillingSample, billing
+from core.ports.host import PortUnavailable
 from core.ports.library_ingest import get_library_ingest, has_library_ingest
 from core.ports.library_lookup import get_library_lookup, has_library_lookup
+from db.clock import read_now
 from db.outbox import record as record_event
 from db.session import get_session_factory
 from generation.events import (
+    EVT_GENERATION_CANCELLED,
     EVT_GENERATION_FAILED,
     EVT_GENERATION_FINALIZE,
     EVT_GENERATION_PROGRESS,
@@ -60,13 +64,15 @@ from generation.pipeline import (
     strict_model,
 )
 from generation.spec import GenerationRecord
-from generation.store import GenerationStore
+from generation.store import CancelSettleable, GenerationStore
 from infra import get_model_router
 from infra.ai.base import (
     GenerationProgress,
     GenerationState,
     ModelProvider,
+    PollCapable,
     PollPacing,
+    SettledBillingCapable,
     SubmitBudget,
 )
 from infra.ai.router import ModelUnavailable
@@ -79,11 +85,36 @@ logger = get_logger(__name__)
 #: 已提示过「记录缺时间字段」的 id；上限防长期进程内存膨胀。
 _BUDGET_MISSING_WARNED: set[str] = set()
 
+#: 已提示过「字段超长被截断」的 (列名, 任务号)；上限同上。
+#:
+#: 轮询每一跳都会重新落一次事件，一个**永久**超长的标签否则会每跳每字段吼一次：
+#: 日志量按任务量放大，真正的新问题反而被埋掉。所以按 (字段, 任务) 去重 ——
+#: 不按字段全局去重，是为了换一条记录时仍能留下可寻的线索。
+_CLIP_WARNED: set[tuple[str, str]] = set()
+
 JOB_SUBMIT = "generation.submit"
 JOB_POLL = "generation.poll"
 
 _MAX_ERROR_LEN = 500
 _MAX_BACKOFF_SEC = 30.0
+#: 计费事件表快照列的宽度（`db.billing_events.GenerationChargeEvent`）。
+#:
+#: 业务表的同名列并不比这里宽：`template_key` 两张业务表都是 80，而事件表只有 64。
+#: 原样透传时，一个 65 字符的 key 会让 PostgreSQL 把**整条事件**拒收 —— 而调用方
+#: 只会看到「计费写入失败」一行日志，那笔已经发生的花费就这么静默消失了。
+#: 所以落事件前按事件列宽截断（模板快照只用于看板归组，截断不改变归属判断）。
+_EVENT_TEMPLATE_KEY_MAX = 64
+_EVENT_TEMPLATE_VERSION_MAX = 32
+_EVENT_TEMPLATE_NAME_MAX = 200
+#: 事件表里另外三个「取自记录/驱动、长度不受我们控制」的列，同样会撑破列宽。
+#:
+#: `billing_mode` 来自前端参数、`model` 来自模型目录、`provider` 来自驱动名：
+#: 任何一个超长，PostgreSQL 都会把**整条事件**拒收 —— 症状只是「计费写入失败」
+#: 一行日志，那笔花费静默消失。所以落事件前统一按列宽截断并留警告；
+#: `task_id` / `owner_id` 不在其中（身份字段被裁会压键，超长必须报错）。
+_EVENT_MODEL_MAX = 64
+_EVENT_PROVIDER_MAX = 32
+_EVENT_BILLING_MODE_MAX = 16
 # 免费队列排队动辄十几分钟，排队期间放宽轮询间隔（不浪费上游配额与本地线程），
 # 且不消耗 `generation_max_polls` 次数（仍受 3 小时墙钟硬上限兜底）。
 _QUEUED_POLL_INTERVAL_SEC = 15.0
@@ -136,6 +167,14 @@ class OutputNotPersisted(RuntimeError):
     """
 
 
+class SubmitRightHeld(RuntimeError):
+    """提交权被别人持有：这一轮**不提交**，退避后重试。
+
+    单独一个异常类型：它必须能被日志与用例分辨出来 —— 「别人正在提交」与
+    「提交准备失败」的处理完全相反（前者不判失败、只退避重试，后者把记录判死）。
+    """
+
+
 def _is_public_url(url: str) -> bool:
     """地址是不是「长期可访问」的公网直链。
 
@@ -165,6 +204,39 @@ def _throttle_delays() -> tuple[float, ...]:
         if value > 0:
             delays.append(value)
     return tuple(delays)
+
+
+def _clip_snapshot(
+    value: str | None, limit: int, column: str, *, kind: str, task_id: str
+) -> str | None:
+    """把「可截断的列」裁到计费事件表的列宽，超长时留一条警告。
+
+    适用于模板快照与 `model` / `provider` / `billing_mode` 这类展示、归组用的
+    标签：截断只会让看板少识别一个变体，不落事件则会让一笔已发生的花费消失。
+
+    **不要**拿它处理 `task_id` / `owner_id` / `external_ref`：身份字段被裁会把
+    两条不同的事件压成一个键，那种超长必须报错（见 `infra.billing.store` 的
+    `_guard_*`）。
+
+    警告按 (列名, 任务号) 只留一条（见 `_CLIP_WARNED`）：截断本身每次都做，
+    只是不再每跳重复同一句话。
+    """
+    if value is None or len(value) <= limit:
+        return value
+    key = (column, task_id)
+    if key not in _CLIP_WARNED:
+        if len(_CLIP_WARNED) > 512:
+            _CLIP_WARNED.clear()
+        _CLIP_WARNED.add(key)
+        logger.warning(
+            "计费事件字段超长，按列宽截断 column=%s limit=%d len=%d kind=%s id=%s",
+            column,
+            limit,
+            len(value),
+            kind,
+            task_id,
+        )
+    return value[:limit]
 
 
 # 「这次提交有没有可能已被上游受理」由 `infra/delivery.py` **统一**判定。
@@ -211,8 +283,19 @@ class GenerationRunner:
         框架按 120 秒取消 handler，任务重投时 `submit_attempts=1` 且没有
         external_id，于是被判「提交结果未知」——钱可能花了、图丢了、还不许重试。
         预算解析失败一律回退默认值：算不出来也必须能提交。
+
+        **同步形态（`supports_poll=False`）必须把落盘预算也算进来**：同步供应商在
+        `submit` 里就等到了结果，落盘发生在**同一个 submit job 内**（见
+        `handle_submit` 的 `_settle`）。轮询侧早就把落盘放在查询预算之外
+        （`_poll_job_timeout` = 查询 + 落盘 + 余量）——提交侧漏了这一项，
+        落盘就会被 job 的硬超时腰斩：重投 → 走轮询 → 同步驱动判死 →
+        已付费的产物丢失，而失败文案还引导用户重试（= 第二笔账单）。
+
+        **形态认不出来时按同步算**：预算是上限，多给只会让「卡住的提交」
+        晚一点被杀掉，不会让正常提交变慢。
         """
         declared: object = None
+        sync_shape = True
         try:
             async with get_session_factory()() as session:
                 record = await get_pipeline(kind).store(session).load(record_id)
@@ -223,11 +306,28 @@ class GenerationRunner:
                     if isinstance(provider, SubmitBudget)
                     else None
                 )
+                # 形态判定按**协议**走（与 `generation/recovery.py`、
+                # `modules/task/pipeline.py` 同一形状）：没实现 `PollCapable` 的
+                # 供应商一律按**同步**算 —— 提交预算里必须带上落盘的那一段
+                # （兜底路径也不能少，见本函数的注释）。
+                #
+                # 早先写的是 `not provider.supports_poll`：属性没声明时抛
+                # AttributeError → 被上面的 except 吃掉 → 整笔预算退回默认值
+                # （落盘那段就没了），而 mypy 也因此报「没有这个属性」。
+                sync_shape = not (
+                    isinstance(provider, PollCapable) and provider.supports_poll
+                )
         except Exception:  # noqa: BLE001 - 预算算不出来不该阻止提交
             logger.warning("提交超时预算解析失败，按默认值 kind=%s id=%s", kind, record_id)
         if not isinstance(declared, (int, float)) or isinstance(declared, bool) or declared <= 0:
-            return self._DEFAULT_SUBMIT_TIMEOUT_SEC
-        return float(declared) + self._SUBMIT_TIMEOUT_MARGIN_SEC
+            base = self._DEFAULT_SUBMIT_TIMEOUT_SEC
+        else:
+            base = float(declared)
+        budget = base + self._SUBMIT_TIMEOUT_MARGIN_SEC
+        if sync_shape:
+            # 同步形态的落盘就在这个 job 里，得给它留出预算
+            budget += float(settings.generation_persist_timeout_sec)
+        return budget
 
     async def resume(self, kind: str, record_id: str, *, delay: float = 0) -> None:
         """进程重启后恢复：只续轮询，**绝不重新提交**。
@@ -305,13 +405,33 @@ class GenerationRunner:
                 # 「记录提交意图」不是「调用供应商」：它出错说明代码有问题
                 # （典型是脚手架里的占位实现），此时请求根本没发出去。
                 # 必须在 try 之外拦下来：落进下面的分支会被误判成「可能已计费」（R4-03）
+                slot_taken = False
                 try:
                     if not await store.mark_submitting(record_id):
-                        # 排队期间已被取消（或记录被删）：不能再向供应商提交，
-                        # 否则用户已经看到「已取消」，账单却照样产生
-                        logger.info("记录已终态，放弃提交 kind=%s id=%s", kind, record_id)
-                        return
-                    await session.commit()
+                        # 抢不到提交权：**三种情况必须分开**。合成一种就会把
+                        # 「别人正在提交」当成「记录已终态」而放弃本轮，
+                        # 或者把「别人已经提交成功」当成失败。
+                        fresh = await store.load(record_id)
+                        if fresh is None or fresh.terminal:
+                            # 排队期间已被取消（或记录被删）：不能再向供应商提交，
+                            # 否则用户已经看到「已取消」，账单却照样产生
+                            logger.info("记录已终态，放弃提交 kind=%s id=%s", kind, record_id)
+                            return
+                        if fresh.submitted:
+                            # 别人已经提交成功：赢家会排轮询，这里绝不重复提交
+                            logger.info(
+                                "记录已由他人提交，放弃本次提交 kind=%s id=%s",
+                                kind,
+                                record_id,
+                            )
+                            return
+                        # 未终态、未提交：别人正持有提交权 → 退避重试（不判失败）
+                        logger.info(
+                            "提交权已被他人占用，退避重试 kind=%s id=%s", kind, record_id
+                        )
+                        slot_taken = True
+                    else:
+                        await session.commit()
                 except Exception as exc:  # noqa: BLE001
                     logger.exception(
                         "提交准备失败（未调用供应商）kind=%s id=%s", kind, record_id
@@ -325,6 +445,19 @@ class GenerationRunner:
                         message=f"提交准备失败：{exc}"[:_MAX_ERROR_LEN],
                     )
                     return
+
+                if slot_taken:
+                    # 别人持有提交权 → 抛出去让 worker 退避重试。
+                    # **不能在上面的 try 里 raise**：那会被 except 捕到并判成
+                    # 「提交准备失败」而把任务判死 —— 那正是要避免的结果。
+                    #
+                    # 也不能用裸 `raise`：这里已经在 except 块之外，没有「当前异常」
+                    # 可重抛，裸 raise 会变成 `RuntimeError: No active exception to
+                    # reraise` —— 行为凑巧对（worker 会重试），日志里却是一句
+                    # 天书。所以抛一个有意义的异常类型。
+                    raise SubmitRightHeld(
+                        "提交权已被他人占用，本轮不提交，退避后重试"
+                    )
 
                 # 「解析供应商 + 构造请求」都发生在请求发出**之前**，出错是我们
                 # 自己的 bug（模型配置写错、记录缺字段）。放进下面的 try 会被
@@ -478,6 +611,17 @@ class GenerationRunner:
                     sync_result = None
                     resolved_id = delivered
 
+                # 同步供应商在 submit 里就给了终态快照：它带的消耗样本属于
+                # 「这次响应」，此刻就落事件，不要等终态收尾（那条路径可能提前返回）。
+                if sync_result is not None:
+                    await self._record_billing(
+                        kind=kind,
+                        record=record,
+                        provider_name=getattr(provider, "name", ""),
+                        sample=sync_result.billing,
+                        task_state=sync_result.state.value,
+                    )
+
                 if not await store.mark_submitted(record_id, resolved_id):
                     # 提交期间被取消：供应商那边**可能已经受理**（钱照花），而记录
                     # 已是终态，既不能继续轮询写回结果，也不会被启动恢复捞到。
@@ -499,6 +643,11 @@ class GenerationRunner:
                     with contextlib.suppress(Exception):
                         await provider.cancel(resolved_id)
                     return
+                # `mark_submitted` 只发一条 UPDATE，**不会**把新任务号回写进刚读出来的
+                # 这份记录（`generation/store.py` 的接口约定就是如此）。不在这里补一句，
+                # 下面同一分支上的同步终态补拉与 `_settle(external_id=...)` 拿到的都是
+                # `None` —— 补拉就会带着空 `external_ref` 去问上游，等于没问。
+                record.external_id = resolved_id
                 await session.commit()
                 await self._emit(
                     EVT_GENERATION_SUBMITTED,
@@ -511,6 +660,18 @@ class GenerationRunner:
 
                 if sync_result is not None and sync_result.state.terminal:
                     # 已经出结果，再排一次轮询只是白跑一跳
+                    #
+                    # 同步供应商同样享有「终态补拉一次」：它在 submit 里就拿到了终态，
+                    # 之后一次轮询都不会走 —— 漏掉这里，声明了 `SettledBillingCapable`
+                    # 的同步驱动永远拿不到真实结算值（只有预估）。放在 `_settle` 之前：
+                    # 落库之后这条记录就冻结了，补拉再失败也只留日志，不影响判定。
+                    # 「至多一次」的边界见 `_settle_billing`（重放只会重复问上游）。
+                    await self._settle_billing(
+                        kind=kind,
+                        record=record,
+                        provider=provider,
+                        task_state=sync_result.state.value,
+                    )
                     await self._settle(
                         store=store,
                         session=session,
@@ -519,7 +680,12 @@ class GenerationRunner:
                         owner_id=record.owner_id,
                         model=record.model,
                         result=sync_result,
-                        external_id=record.external_id,
+                        # 用**刚拿到的**任务号，不是提交前读到的快照：
+                        # record 是进 submit 之前加载的，那时的 external_id 还是空的
+                        # —— 落盘失败时 OutputNotPersisted 的文案里就会说
+                        # 「（未取得任务号）」，而真实任务号已经入库了。
+                        # 这个异常的设计目的正是让用户凭任务号去核对。
+                        external_id=resolved_id,
                     )
                     return
 
@@ -532,7 +698,15 @@ class GenerationRunner:
                 "首跳节奏解析失败，按默认节奏 kind=%s id=%s", kind, record_id
             )
             interval = self._pacing(pipeline, None)
-        await self._schedule_poll(kind, record_id, polls=0, delay=interval)
+        await self._schedule_poll(
+            kind,
+            record_id,
+            polls=0,
+            delay=interval,
+            # 用记录上的任务号（它刚被写成 resolved_id）：不依赖局部分支里的
+            # 临时变量在某条路径上是否已经绑定。
+            external_id=record.external_id,
+        )
 
     # ------------------------------------------------------------------ 轮询
     async def handle_poll(self, job: Job) -> None:
@@ -546,6 +720,9 @@ class GenerationRunner:
         # 业务链路声明。用于两处「供应商解析不了也必须有值」的地方 —— 次数上限
         # 的折算与退避底（模型下线、路由异常时都要继续往下走）。
         base_interval = self._pacing(pipeline, None)
+        # 记录可能因为「读库就抛异常」而根本没被赋值：下一跳要用它的任务号，
+        # 所以先给个空值（下面读到了会被覆盖）。
+        record: GenerationRecord | None = None
 
         try:
             # 这一跳的预算只覆盖「问一次供应商」。
@@ -580,26 +757,64 @@ class GenerationRunner:
                         )
                         return
                     if not record.external_id:
-                        # 状态被重置过（如手动重试），重新走提交
+                        # 记录没有任务号：**不在这儿发起提交**。
+                        #
+                        # 旧实现在这里 dispatch，理由是「状态被重置过（如手动重试）
+                        # 就重新走提交」。但手动重试自己会排一条提交作业，而
+                        # **用户点重试后旧的轮询作业还留在队列里**——旧作业醒来时
+                        # 记录可能恰好没有 external_id（新提交还没完成），于是它
+                        # 再发一次提交 = 第二笔账单。
+                        #
+                        # 现在只记日志返回：提交归提交作业，这里再排一次就是双提交。
                         logger.info(
-                            "轮询改走提交：记录没有 external_id kind=%s id=%s polls=%d",
+                            "轮询跳过：记录没有 external_id（提交由提交作业负责）"
+                            " kind=%s id=%s polls=%d",
                             kind,
                             record_id,
                             polls,
                         )
-                        await self.dispatch(kind, record_id)
+                        return
+                    stale_external = str(job.payload.get("external_id") or "")
+                    if stale_external and stale_external != record.external_id:
+                        # 这一跳属于**旧轮次**（用户点过重试，任务号已经换了）。
+                        #
+                        # 旧轮次的轮询次数不能算进新轮次：新一轮的 poll 在入队时
+                        # 撞上了同幂等键的在途行，载荷被丢弃（队列不覆盖在途行的
+                        # 载荷 —— 那是对带租约行的丢失更新）。所以这里补排一条
+                        # polls=0 的新轮询：它走「续接」机制写进父行的 next_job，
+                        # 由 ack 原地转成 pending，不新建行也不占幂等键。
+                        logger.info(
+                            "轮询属于旧轮次，改排新一轮 kind=%s id=%s polls=%d old=%s new=%s",
+                            kind,
+                            record_id,
+                            polls,
+                            stale_external,
+                            record.external_id,
+                        )
+                        await self._schedule_poll(
+                            kind,
+                            record_id,
+                            polls=0,
+                            delay=base_interval,
+                            external_id=record.external_id,
+                        )
                         return
 
-                    if self._timed_out(record):
+                    # 「现在」一律取**数据库时钟**：判定必须与本轮起点同源，
+                    # 否则两台机器的时钟偏差会随时长累积，把在飞的已付费任务
+                    # 提前判死（见 `db/clock.py`）。一次轮询跳只读一次。
+                    now = await read_now(session)
+
+                    if self._timed_out(record, now):
                         # 墙钟预算优先于轮询次数：max_polls 是「本次进程内」的计数，
                         # 重启会归零（见 resume 的注释），反复重启时它永远到不了上限
-                        message = self._timeout_message(record, polls, reason="墙钟")
+                        message = self._timeout_message(record, polls, reason="墙钟", now=now)
                         logger.warning(
                             "墙钟超时 kind=%s id=%s polls=%d elapsed=%.0fs budget=%ds progress=%d",
                             kind,
                             record_id,
                             polls,
-                            self._elapsed_seconds(record),
+                            self._elapsed_seconds(record, now),
                             settings.generation_timeout_sec,
                             record.progress,
                         )
@@ -630,7 +845,7 @@ class GenerationRunner:
                         # 事件里的 error 与落库文案必须一致：接上通知渠道后，
                         # 用户收到的说法不能和任务详情页不一样（R4-10）
                         message = self._timeout_message(
-                            record, polls, reason="轮询次数", limit=max_polls
+                            record, polls, reason="轮询次数", limit=max_polls, now=now
                         )
                         logger.warning(
                             "轮询次数用尽 kind=%s id=%s polls=%d max=%d elapsed=%.0fs progress=%d",
@@ -638,7 +853,7 @@ class GenerationRunner:
                             record_id,
                             polls,
                             max_polls,
-                            self._elapsed_seconds(record),
+                            self._elapsed_seconds(record, now),
                             record.progress,
                         )
                         if await self._settle_failed(
@@ -679,7 +894,12 @@ class GenerationRunner:
                                 polls,
                                 exc,
                             )
-                            next_delay = self._backoff(polls, base=base_interval)
+                            # **必须在这里收手**：解析供应商失败时 `provider` 根本没绑定，
+                            # 往下走就是 NameError → 被下面那个 `except Exception`
+                            # 当成「轮询失败（稍后重试）」吞掉：日志里只剩一句误导性的
+                            # 重试提示，真因（模型已下线）被埋掉，任务还在队列里反复空转。
+                            # 声明「保留等人工核对」的流水线，正是不该再自动轮询。
+                            return
                         else:
                             message = str(exc)[:_MAX_ERROR_LEN]
                             logger.warning(
@@ -746,6 +966,16 @@ class GenerationRunner:
                         )
                         next_delay = self._backoff(polls, base=interval)
                     else:
+                        # 每一次响应都可能带消耗样本（积分 / 金额）。先落事件再判状态：
+                        # 样本属于「这次响应」这个时间点，`task_state` 也用它报的状态，
+                        # 而不是下面落库后才变成的业务状态。
+                        await self._record_billing(
+                            kind=kind,
+                            record=record,
+                            provider_name=getattr(provider, "name", ""),
+                            sample=result.billing,
+                            task_state=result.state.value,
+                        )
                         state = result.state
                         # 诊断：这一跳拿到的状态是排下一跳还是写终态，全靠它分辨。
                         logger.debug(
@@ -759,6 +989,15 @@ class GenerationRunner:
                         )
 
                         if state == GenerationState.SUCCEEDED:
+                            # 终态补拉一次真实结算值（驱动支持的话）：预估与实扣
+                            # 常常不等，差额由 store 按同键异值合成修正事件。
+                            # 「至多一次」的边界见 `_settle_billing`（重放只会重复问上游）。
+                            await self._settle_billing(
+                                kind=kind,
+                                record=record,
+                                provider=provider,
+                                task_state=state.value,
+                            )
                             # 落盘（可能几百 MB）**不能**在轮询预算里跑。
                             # 预算（`job.timeout_sec * 0.8` = 48 秒）是给「问一次
                             # 供应商」留的：一套 300MB 的成片下载塞进去就把它耗光，
@@ -774,17 +1013,41 @@ class GenerationRunner:
                             ):
                                 next_delay = self._backoff(polls, base=interval)
                             else:
+                                # 失败也是终态：驱动支持的话补拉一次结算值。
+                                # 放在落终态**之前**调 —— 落库之后这条记录就
+                                # 冻结了，补拉再失败也只留日志，不影响判定。
+                                # 「至多一次」的边界见 `_settle_billing`。
+                                await self._settle_billing(
+                                    kind=kind,
+                                    record=record,
+                                    provider=provider,
+                                    task_state=state.value,
+                                )
                                 if not await self._settle_failed(
                                     store=store,
                                     session=session,
                                     kind=kind,
                                     record_id=record_id,
                                     owner_id=record.owner_id,
-                                    message=(result.error or "生成失败")[:_MAX_ERROR_LEN],
+                                    message=self._failure_message(record, result),
                                 ):
                                     return
                                 await session.commit()
                                 return
+                        elif state == GenerationState.CANCELLED:
+                            # 取消不是「成功/失败」的结算点：不补拉结算，避免把
+                            # 上游还没结算的取消误记成一笔账。
+                            if not await self._settle_cancelled(
+                                store=store,
+                                session=session,
+                                kind=kind,
+                                record_id=record_id,
+                                owner_id=record.owner_id,
+                                message=(result.error or "上游已取消该任务")[:_MAX_ERROR_LEN],
+                            ):
+                                return
+                            await session.commit()
+                            return
                         else:
                             # 「排队」不等于「在生成」：免费队列按名额串行、限流队列按上游
                             # 节拍，把这段等待算进墙钟就等于「排得越久越容易被判超时」
@@ -912,7 +1175,13 @@ class GenerationRunner:
                 next_delay,
                 queued_wait,
             )
-            await self._schedule_poll(kind, record_id, polls=next_polls, delay=next_delay)
+            await self._schedule_poll(
+                kind,
+                record_id,
+                polls=next_polls,
+                delay=next_delay,
+                external_id=record.external_id if record is not None else None,
+            )
 
     # ------------------------------------------------------------------ 内部
     async def _persist(
@@ -1038,7 +1307,10 @@ class GenerationRunner:
                 "资产库入库端口未注册，生成结果不落草稿箱 kind=%s id=%s", kind, record_id
             )
             if raise_on_error:
-                raise RuntimeError("资产库入库端口未注册，等待可用后重试")
+                # 用**专用异常**：outbox 据此判断「这是暂时失败，挂起等库上线」，
+                # 而不是「重试几次后转 failed 留档」——后者会让生成成功的任务
+                # 在草稿箱里永远缺一条，而这条链路的承诺恰恰是「等库上线后补齐」。
+                raise PortUnavailable("资产库入库端口未注册，等待可用后重试")
             return
         try:
             record = await pipeline.store(session).load(record_id)
@@ -1167,6 +1439,27 @@ class GenerationRunner:
         SETTLED.inc(kind=kind, outcome="succeeded")
         return True
 
+    @staticmethod
+    def _failure_message(record: GenerationRecord, result: GenerationProgress) -> str:
+        """失败文案：同步形态不能引导「重新提交」。
+
+        同步供应商的 `poll()` 只会说「不支持轮询；请重新提交」——而那条记录
+        **可能已经付费完成**，照着做就是第二笔账单。这里换成「结果未知，
+        请到供应商后台核对」。
+
+        `submit_mode` 是提交时落库的形态快照（"sync" / "async"）；
+        迁移前的老记录是 None，那时保持原文案（认不出来就不改）。
+        """
+        message = (result.error or "生成失败")[:_MAX_ERROR_LEN]
+        if record.submit_mode == "sync" and (
+            "请重新提交" in message or "不支持轮询" in message
+        ):
+            return (
+                "同步供应商的结果未能确认（可能已付费完成）："
+                "请到供应商后台核对，不要直接重新提交（会产生第二笔账单）"
+            )[:_MAX_ERROR_LEN]
+        return message
+
     async def _settle_failed(
         self,
         *,
@@ -1190,6 +1483,48 @@ class GenerationRunner:
             error=message,
         )
         SETTLED.inc(kind=kind, outcome="failed")
+        return True
+
+    async def _settle_cancelled(
+        self,
+        *,
+        store: GenerationStore,
+        session: AsyncSession,
+        kind: str,
+        record_id: str,
+        owner_id: str,
+        message: str,
+    ) -> bool:
+        """取消终态与事件同事务。
+
+        存储没有实现可选协议时按失败收尾：宁可让用户看到「生成失败」，
+        也不要把一条其实没有取消能力的记录标成 cancelled。
+        """
+        if not isinstance(store, CancelSettleable):
+            logger.warning(
+                "存储不支持取消终态，按失败收尾 kind=%s id=%s", kind, record_id
+            )
+            return await self._settle_failed(
+                store=store,
+                session=session,
+                kind=kind,
+                record_id=record_id,
+                owner_id=owner_id,
+                message=message,
+            )
+        settler = cast(CancelSettleable, store)
+        if not await settler.mark_cancelled(record_id, message):
+            logger.info("记录已终态，跳过取消收尾 kind=%s id=%s", kind, record_id)
+            return False
+        await record_event(
+            session,
+            EVT_GENERATION_CANCELLED,
+            kind=kind,
+            record_id=record_id,
+            owner_id=owner_id,
+            error=message,
+        )
+        SETTLED.inc(kind=kind, outcome="cancelled")
         return True
 
     async def finalize(self, kind: str, record_id: str) -> None:
@@ -1218,6 +1553,126 @@ class GenerationRunner:
         if cover and result.output_url and stored and cover == result.output_url:
             return stored
         return cover
+
+    # ------------------------------------------------------------------ 计费
+    async def _record_billing(
+        self,
+        *,
+        kind: str,
+        record: GenerationRecord,
+        provider_name: str,
+        sample: BillingSample | None,
+        task_state: str | None,
+    ) -> None:
+        """把驱动解析到的消耗落成一条事件。没接计费端口 / 没有样本就直接返回。
+
+        计费是**旁路**：端口未注册、写库失败都只留日志，绝不能改变任务结局
+        ——「图已经出了、事后再报失败」比账单少一条糟得多。
+
+        `task_state` 必须是**样本发生那一刻**的供应商状态，不是落库后的业务状态：
+        模板预估只认 `succeeded`，整条链路写成 `running` 会让模板均价永远「样本不足」。
+        金额只透传，这里不做任何算术（净额由 `infra.billing` 在读时聚合）。
+        """
+        port = billing()
+        if port is None or sample is None:
+            return
+        params = record.params or {}
+        template_key = _clip_snapshot(
+            record.template_key,
+            _EVENT_TEMPLATE_KEY_MAX,
+            "template_key",
+            kind=kind,
+            task_id=record.id,
+        )
+        template_version = _clip_snapshot(
+            record.template_version,
+            _EVENT_TEMPLATE_VERSION_MAX,
+            "template_version",
+            kind=kind,
+            task_id=record.id,
+        )
+        template_name = _clip_snapshot(
+            record.template_name,
+            _EVENT_TEMPLATE_NAME_MAX,
+            "template_name",
+            kind=kind,
+            task_id=record.id,
+        )
+        # 这三列同样来自记录/驱动，长度不受我们控制（`billingMode` 直接来自请求体）。
+        # 原样透传时一个超长标签会让 PG 拒收整条事件 —— 见 `_EVENT_MODEL_MAX`。
+        model = _clip_snapshot(
+            record.model or None, _EVENT_MODEL_MAX, "model", kind=kind, task_id=record.id
+        )
+        provider_label = _clip_snapshot(
+            provider_name or None,
+            _EVENT_PROVIDER_MAX,
+            "provider",
+            kind=kind,
+            task_id=record.id,
+        )
+        billing_mode = _clip_snapshot(
+            str(params.get("billingMode") or "") or None,
+            _EVENT_BILLING_MODE_MAX,
+            "billing_mode",
+            kind=kind,
+            task_id=record.id,
+        )
+        try:
+            await port.record_sample(
+                source=kind if kind in ("video", "image") else "driver",
+                task_id=record.id,
+                owner_id=record.owner_id,
+                provider=provider_label or "",
+                model=model,
+                template_key=template_key,
+                template_version=template_version,
+                template_name=template_name,
+                billing_mode=billing_mode,
+                task_state=task_state,
+                sample=sample,
+            )
+        except Exception:  # noqa: BLE001 - 计费失败绝不能影响任务状态
+            logger.warning("计费事件写入失败 kind=%s id=%s", kind, record.id, exc_info=True)
+
+    async def _settle_billing(
+        self,
+        *,
+        kind: str,
+        record: GenerationRecord,
+        provider: Any,
+        task_state: str | None,
+    ) -> None:
+        """终态补拉一次真实结算值（驱动没实现这个能力就跳过）。
+
+        **「至多一次」是按「观察到的终态跃迁」算，不是按任务**：进程若在终态落库
+        之前崩过，下一跳会再观察到同一个终态、再调一次驱动。那是**重复问一次上游**，
+        不是重复扣费 —— 事件存储按幂等键合成（同值忽略、异值追加修正），账本仍然对。
+
+        这里不对账、不重试，补拉失败只留日志。补拉拿到的样本走与轮询完全相同的
+        落库路径，幂等键的重放保护由 store 负责。
+
+        没有计费端口时连上游都不问：样本拿回来也没人收，白花一次调用配额 ——
+        与 `_record_billing` 的「静默跳过」同一条规则。
+        """
+        if billing() is None:
+            return
+        if not isinstance(provider, SettledBillingCapable):
+            return
+        external_ref = record.external_id or ""
+        try:
+            sample = await provider.fetch_settled_billing(
+                task_id=record.id, external_ref=external_ref
+            )
+        except Exception:  # noqa: BLE001 - 终态已定，补齐账单不该反噬任务
+            logger.warning("结算补拉失败 kind=%s id=%s", kind, record.id, exc_info=True)
+            return
+        await self._record_billing(
+            kind=kind,
+            record=record,
+            provider_name=getattr(provider, "name", ""),
+            sample=sample,
+            task_state=task_state,
+        )
 
     async def _settle(
         self,
@@ -1297,6 +1752,20 @@ class GenerationRunner:
             await session.commit()
             return
 
+        if result.state == GenerationState.CANCELLED:
+            message = (result.error or "上游已取消该任务")[:_MAX_ERROR_LEN]
+            if not await self._settle_cancelled(
+                store=store,
+                session=session,
+                kind=kind,
+                record_id=record_id,
+                owner_id=owner_id,
+                message=message,
+            ):
+                return
+            await session.commit()
+            return
+
         message = (result.error or "生成失败")[:_MAX_ERROR_LEN]
         if not await self._settle_failed(
             store=store,
@@ -1310,17 +1779,22 @@ class GenerationRunner:
         await session.commit()
 
     @staticmethod
-    def _elapsed_seconds(record: GenerationRecord) -> float:
-        """本轮已耗时（墙钟）。未指定起点的业务沿用创建时间。"""
+    def _elapsed_seconds(record: GenerationRecord, now: datetime) -> float:
+        """本轮已耗时（墙钟）。未指定起点的业务沿用创建时间。
+
+        `now` 由调用方从**数据库时钟**取（`db/clock.py`）——判定必须与本轮起点
+        同源：起点是某一台机器写的，若判定用的是另一台机器的本机时钟，两者
+        的偏差会随时长累积，在飞的已付费任务会被提前判死。
+        """
         started = record.timeout_started_at or record.created_at
         if started is None:
             return 0.0
         if started.tzinfo is None:  # sqlite 读回来是 naive，按 UTC 解释
             started = started.replace(tzinfo=UTC)
-        return (datetime.now(tz=UTC) - started).total_seconds()
+        return (now - started).total_seconds()
 
     @classmethod
-    def _timed_out(cls, record: GenerationRecord) -> bool:
+    def _timed_out(cls, record: GenerationRecord, now: datetime) -> bool:
         """按本轮执行起点判定墙钟超时；未指定起点的业务沿用创建时间。
 
         `generation_timeout_sec` 之前没有任何代码读取：真实预算等于
@@ -1340,7 +1814,7 @@ class GenerationRunner:
                     record.id,
                 )
             return False
-        return cls._elapsed_seconds(record) > settings.generation_timeout_sec
+        return cls._elapsed_seconds(record, now) > settings.generation_timeout_sec
 
     @classmethod
     def _timeout_message(
@@ -1349,6 +1823,7 @@ class GenerationRunner:
         polls: int,
         *,
         reason: str,
+        now: datetime,
         limit: int | None = None,
     ) -> str:
         """超时文案必须带判据。
@@ -1365,7 +1840,7 @@ class GenerationRunner:
         counted = f"{polls}/{limit} 次" if limit is not None else f"{polls} 次"
         return (
             f"生成超时，请重试（{reason}判据；已轮询 {counted}、"
-            f"耗时 {cls._elapsed_seconds(record) / 60:.0f} 分钟、"
+            f"耗时 {cls._elapsed_seconds(record, now) / 60:.0f} 分钟、"
             f"最后进度 {record.progress}%）"
         )[:_MAX_ERROR_LEN]
 
@@ -1383,10 +1858,33 @@ class GenerationRunner:
             + _POLL_FINISH_MARGIN_SEC
         )
 
-    async def _schedule_poll(self, kind: str, record_id: str, *, polls: int, delay: float) -> None:
+    async def _schedule_poll(
+        self,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int,
+        delay: float,
+        external_id: str | None = None,
+    ) -> None:
+        """排一条轮询作业。
+
+        **载荷里带上这一轮的任务号**（`external_id`）：用户点重试后任务号会换，
+        而队列的幂等键只认 `poll:<kind>:<record_id>` —— 新一轮的 poll 在旧一轮
+        还在队列里时会撞上同键，载荷被丢弃（队列不覆盖在途行的载荷，那是对
+        带租约行的丢失更新）。带上任务号，执行时就能认出「这一跳属于旧轮次」，
+        并补排一条新一轮的（走「续接」机制写进父行，ack 时原地转 pending）。
+        """
+        if external_id is None:
+            external_id = await self._external_id_of(kind, record_id)
         job = Job(
             name=JOB_POLL,
-            payload={"kind": kind, "record_id": record_id, "polls": polls},
+            payload={
+                "kind": kind,
+                "record_id": record_id,
+                "polls": polls,
+                "external_id": external_id or "",
+            },
             # 幂等：同一记录在队列中最多一个待执行的轮询
             idempotency_key=f"poll:{kind}:{record_id}",
             max_attempts=1,
@@ -1403,6 +1901,18 @@ class GenerationRunner:
             except Exception:  # noqa: BLE001
                 logger.exception("轮询入队再次失败，标记任务失败 kind=%s id=%s", kind, record_id)
                 await self._fail_orphan(kind, record_id, "轮询调度失败，请重试")
+
+    async def _external_id_of(self, kind: str, record_id: str) -> str:
+        """读一次记录的任务号（只用于补齐 poll 载荷；读不到就留空）。
+
+        轮询热路径不查库：调用方拿得到记录时直接把 `external_id` 传进来。
+        """
+        try:
+            async with get_session_factory()() as session:
+                record = await get_pipeline(kind).store(session).load(record_id)
+        except Exception:  # noqa: BLE001 - 读不到就让载荷留空，不该挡住排队列
+            return ""
+        return (record.external_id or "") if record is not None else ""
 
     async def _fail_orphan(self, kind: str, record_id: str, message: str) -> None:
         """链路已断时的兜底：无供应商任务号的才判失败；已受理的留给巡检续接。"""

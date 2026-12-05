@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import email.utils
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -174,6 +175,94 @@ def test_too_many_redirects_fails(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_zero_max_bytes_is_rejected() -> None:
     with pytest.raises(ValueError, match="max_bytes"):
         asyncio.run(fetch_bytes("https://cdn.example.com/a.png", max_bytes=0))
+
+
+# --------------------------------------------------------------------------- #
+# 成片下载链的白名单（去字幕成片那条）：地址由上游回传
+# --------------------------------------------------------------------------- #
+def test_numeric_host_is_not_treated_as_a_domain() -> None:
+    """数字形式的主机不能被当成域名放过。
+
+    `2130706433` 就是 127.0.0.1，`0x7f000001` 同理 —— 浏览器与 curl 都会
+    把它解析成回环地址，而 `ipaddress.ip_address()` 只认点分十进制，于是这种
+    写法被当成「域名」直接放行。教科书级的 SSRF 绕过写法。
+    """
+    with pytest.raises(ValueError, match="非公网"):
+        validate_public_url("http://2130706433/x")
+    with pytest.raises(ValueError, match="非公网"):
+        validate_public_url("http://0x7f000001/x")
+
+
+def test_output_download_only_takes_hosts_from_the_allowlist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """成片下载走白名单：没配的域名一律拒。
+
+    这条链下载的是**上游回传的临时 CDN 地址**，worker 从本机去取，响应字节
+    随后存进自己的存储再签给用户 —— 挡不住就等于把内网响应发给了用户。
+    """
+    from modules.task import pipeline as task_pipeline
+
+    monkeypatch.setattr(
+        task_pipeline,
+        "get_task_asset_settings",
+        lambda: task_pipeline.TaskAssetSettings(allowed_hosts="cdn.example.com"),
+    )
+
+    with pytest.raises(ValueError, match="白名单"):
+        task_pipeline._guard_output_url("http://evil.example.com/a.mp4")
+    # 白名单里的域名放行
+    task_pipeline._guard_output_url("http://cdn.example.com/a.mp4")
+
+
+def test_prod_requires_the_task_output_allowlist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """生产必须显式配 `TASK_ASSET_ALLOWED_HOSTS`，不许靠黑名单兜底。
+
+    与成图落盘（`IMAGE_ASSET_ALLOWED_HOSTS`）、入库下载（`LIBRARY_INGEST_ALLOWED_HOSTS`）
+    同一条口径。
+    """
+    from infra import driver_config as dc
+    from modules.task.pipeline import TaskAssetSettings
+
+    assert TaskAssetSettings.prod_required_fields == ("allowed_hosts",)
+    monkeypatch.delenv("TASK_ASSET_ALLOWED_HOSTS", raising=False)
+
+    with pytest.raises(RuntimeError, match="TaskAssetSettings"):
+        dc.ensure_prod_driver_settings("prod")
+
+
+def test_retry_budget_is_shared_across_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """总预算由**整条重试链**共享，不是每次尝试各给一份。
+
+    早先每次尝试各套一次 `asyncio.timeout(300)`（docstring 却写「外层套总预算」）
+    → `retries=2` 时最坏 3×300 + 退避，一个 worker 槽位被占十几分钟。
+    """
+    attempts = 0
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        await asyncio.sleep(0.2)  # 每次尝试都慢
+        return httpx.Response(500, content=b"boom")
+
+    _install(monkeypatch, handler)
+    monkeypatch.setattr(
+        http_module,
+        "get_http_settings",
+        lambda: http_module.HttpSettings(total_timeout_sec=0.3),
+    )
+
+    started = time.monotonic()
+    with pytest.raises(HttpError, match="总预算"):
+        asyncio.run(fetch_bytes("http://example.com/x", max_bytes=10**6, retries=2))
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 1.0, f"重试把总预算放大了：{elapsed:.1f} 秒（预算 0.3 秒）"
+    assert attempts >= 1
 
 
 # --------------------------------------------------------------------------- #

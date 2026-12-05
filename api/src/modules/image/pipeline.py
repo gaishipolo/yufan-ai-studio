@@ -27,7 +27,8 @@ from core.naming import generated_file_name
 from core.ports.library_ingest import IngestRequest
 from core.ports.library_lookup import LibraryAssetKind
 from core.ports.org_directory import user_names
-from db.guarded_update import update_unless_terminal
+from db.clock import now_expr
+from db.guarded_update import update_unless_terminal, update_with_predicate
 from generation.pipeline import register_pipeline
 from generation.spec import (
     STATUS_FAILED,
@@ -110,8 +111,8 @@ class ImageAssetSettings(DriverSettings):
     timeout_sec: float = 60.0
 
 
-# 与入库白名单、供应商配置共用同一套 mtime 指纹缓存：三处口径一致，
-# 运维页改一次 .env 就全链路生效，不存在「这里改了那里没改」。
+# 与入库白名单、供应商配置共用同一套 revision 缓存：三处口径一致，
+# 经配置接口改一次就全链路生效，不存在「这里改了那里没改」。
 get_image_asset_settings = vendor_settings(ImageAssetSettings, env_prefix="IMAGE_ASSET")
 
 
@@ -151,6 +152,13 @@ class ImageJobStore:
             cover_url=job.cover_url or None,
             error=job.error_message,
             created_at=job.created_at,
+            # 模板快照原样带出：计费事件按 `(key, version)` 归并，缺了只能算「无模板」。
+            # 版本列是整数，计费契约里版本一律是字符串，在这里统一转换一次。
+            template_key=job.template_key,
+            template_version=(
+                None if job.template_version is None else str(job.template_version)
+            ),
+            template_name=job.template_name,
             # 与 task 同口径：本轮起点由 `started_at` 决定，不由创建时间决定
             timeout_started_at=job.started_at,
             submit_attempts=job.submit_attempts,
@@ -192,16 +200,21 @@ class ImageJobStore:
 
         同时记下 `started_at`：巡检按「什么时候开始提交」判陈旧，
         才不会把排队很久、其实刚开始干活的任务当成孤儿（见 maintenance）。
+
+        **CAS：`submit_attempts` 必须是 0 才写**。租约过期后两个 worker 会同时
+        接手同一行；没有这个谓词，两边都能抢到提交权 → 各调一次
+        `provider.submit()` → 双计费。
         """
-        return await update_unless_terminal(
+        return await update_with_predicate(
             self.session,
             ImageJob,
             record_id,
-            _TERMINAL,
             {
                 "submit_attempts": ImageJob.submit_attempts + 1,
                 "started_at": datetime.now(tz=UTC),
             },
+            ImageJob.status.not_in(tuple(_TERMINAL)),
+            ImageJob.submit_attempts == 0,
         )
 
     async def clear_submit_attempt(self, record_id: str) -> bool:
@@ -244,7 +257,8 @@ class ImageJobStore:
             {
                 "external_id": external_id,
                 "status": STATUS_RUNNING,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写（见 `db/clock.py`）。
+                "started_at": now_expr(),
                 "progress": case(
                     (ImageJob.progress < 1, 1),
                     else_=ImageJob.progress,
@@ -279,7 +293,8 @@ class ImageJobStore:
             {
                 "external_id": external_id,
                 "status": STATUS_RUNNING,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写（见 `db/clock.py`）。
+                "started_at": now_expr(),
                 "progress": case(
                     (ImageJob.progress < 1, 1),
                     else_=ImageJob.progress,
@@ -318,7 +333,7 @@ class ImageJobStore:
             ImageJob,
             record_id,
             _TERMINAL,
-            {"started_at": datetime.now(tz=UTC)},
+            {"started_at": now_expr()},
         )
 
     async def mark_succeeded(

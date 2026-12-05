@@ -67,6 +67,35 @@ def test_list_keys_filters_and_sorts(archive_root: Path) -> None:
     assert storage.list_keys("catalog/never") == []
 
 
+def test_list_keys_hides_atomic_write_residue(archive_root: Path) -> None:
+    """原子写的临时文件不是归档对象，枚举时不该出现。
+
+    三条路径都会留 `<名字>.<32 位 hex>.tmp`：`local.py` 的 `create` / `copy`
+    与 `base.py` 的 `write_json`（它自己的 finally 注释就写着「重试最终失败时
+    临时文件会留在 records/ 里，被后续目录枚举当成正式产物扫到」）。
+
+    `migrate-archive`（`cli.py`）**不带 suffix** 枚举，会把它当对象搬进目标桶 ——
+    目标里从此躺着一份半截内容，每次读都是坏字节。
+
+    只按 `.<32hex>.tmp` 精确匹配，不按 `.tmp` 后缀一刀切：用户真名叫 `xxx.tmp`
+    的归档对象是合法的，不该被误伤。
+    """
+    storage = get_archive_storage()
+    storage.write("catalog/pack.json", {"id": "pack"})
+    # 崩溃残留：与 create / copy / write_json 同一个形状
+    (archive_root / "catalog" / "pack.json.0123456789abcdef0123456789abcdef.tmp").write_bytes(
+        b'{"half": '
+    )
+    # 用户文件恰好叫 .tmp：不在过滤范围内，照常列出
+    (archive_root / "catalog" / "notes.tmp").write_bytes(b"user file")
+
+    keys = storage.list_keys("catalog")
+
+    assert "catalog/pack.json" in keys
+    assert "catalog/notes.tmp" in keys, "后缀一刀切误伤了用户真名带 .tmp 的文件"
+    assert all("0123456789abcdef" not in key for key in keys), keys
+
+
 def test_list_keys_is_recursive(archive_root: Path) -> None:
     storage = get_archive_storage()
     storage.write("catalog/pack_versions/x/1.json", {"version": 1})

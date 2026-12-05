@@ -26,11 +26,15 @@ import time
 from pathlib import Path
 
 from core.logging import get_logger
+from core.ports.billing import Billing, BillingSample, PendingSettlement, SettledCandidate, billing
 from core.scheduler import periodic
+from generation.recovery import max_submit_budget_sec, recover_kind
+from infra.ai import get_model_router
+from infra.ai.base import MutableBillingDeclared, SettledBillingCapable
 from infra.archive.base import lock_file_is_held
 from infra.archive.runs import existing_runs, runs_root
 from modules.model_driver.libtv.state import RUN_LOCK
-from modules.model_driver.models import TERMINAL_STATUSES
+from modules.model_driver.models import KIND_MODEL_DRIVER, TERMINAL_STATUSES
 
 logger = get_logger(__name__)
 
@@ -52,6 +56,17 @@ GC_EVERY_SEC = 6 * 3600
 #:
 #: 间隔取 5 分钟：新增驱动文件通常伴随一次部署，不需要秒级。
 REFRESH_EVERY_SEC = 300
+
+#: 花费对账周期（秒）。30 分钟一轮：供应商账单定稿以小时计，更密没有收益，
+#: 只会把「还没定稿」的重复请求打上去。
+RECONCILE_EVERY_SEC = 1800.0
+
+#: 对账窗口（小时）。**同时是重试上限**：超过这个窗口的候选不会被查询，
+#: 于是「超过 24 小时不再重试」由窗口本身保证，不需要额外的重试计数。
+RECONCILE_LOOKBACK_HOURS = 24
+
+#: 对账候选：还没结算的（补拉）与已结算待复查的（驱动账务可变）字段完全一样。
+ReconcileCandidate = PendingSettlement | SettledCandidate
 
 
 def workspace_is_locked(folder: Path) -> bool:
@@ -80,6 +95,76 @@ def workspace_is_locked(folder: Path) -> bool:
     return any(
         lock_file_is_held(lock) for lock in (runs_root() / ".locks").glob("*.lock")
     )
+
+
+# --------------------------------------------------------------------------- #
+# 未完成任务的周期巡检
+# --------------------------------------------------------------------------- #
+#
+# 为什么必须有它：启动恢复（generation.recovery）只在**进程启动**时跑一次。
+# 用户不会为了一个卡住的任务去重启服务，而这条链路很长（上传 → 提交 → 轮询 →
+# 结算），任何一环的 job 进死信，记录就停在 running：前端一直转圈，
+# 而**没有任何东西会再推进它**。task 与 image 各有 reconcile，这里曾经没有。
+#
+# 巡检只处理「很久没有写入」的记录（判据由 recover_kind 传给 list_unfinished），
+# 正在正常推进的任务不会被重新排队。
+
+#: 巡检间隔（秒）。5 分钟：这条链路的单跳比视频更长，扫得太勤没有收益。
+RECONCILE_EVERY_SEC = 300.0
+
+#: 单轮捞多少条。给上限是为了不让一轮把所有残留都排进队列。
+RECONCILE_BATCH = 50
+
+#: 巡检阈值的下限（秒）。真正的阈值还要按驱动提交预算往上抬（见 _stale_after_sec）。
+#: **必须是 int**：阈值本身是整秒（`max(下限, 驱动预算)` 的结果要能直接当
+#: 计数与返回值用；写成 900.0 会让 `max()` 推断成 float，mypy 随即在
+#: `_warned_floor` 与返回值两处报「float 给 int」。
+_MIN_STALE_AFTER_SEC = 900
+
+#: 上一次「阈值按驱动预算抬高」告警的生效值：同一进程内同一数值只吼一次。
+_warned_floor: int | None = None
+
+
+def _stale_after_sec() -> int:
+    """巡检阈值不得低于已注册驱动的最长提交预算。
+
+    libtv 的提交窗口可达 1650 秒：一条正在上传 / 提交的任务会被巡检判死，
+    上游随后返回结果，用户重试就是第二笔账单。宁可多等一会儿。
+    """
+    required = max_submit_budget_sec(KIND_MODEL_DRIVER)
+    minimum = max(_MIN_STALE_AFTER_SEC, int(required or 0))
+    if minimum > _MIN_STALE_AFTER_SEC:
+        global _warned_floor
+        if _warned_floor != minimum:
+            logger.warning(
+                "model_driver 巡检阈值按驱动提交预算抬到 %d 秒（下限 %d 秒）",
+                minimum,
+                _MIN_STALE_AFTER_SEC,
+            )
+            _warned_floor = minimum
+    return minimum
+
+
+@periodic("model_driver.reconcile", every=RECONCILE_EVERY_SEC, immediate=False)
+async def reconcile_stale_driver_jobs() -> None:
+    """把长时间没有推进的驱动任务接回轮询 / 重新入队。
+
+    `recover_kind` 对已有 `external_id` 的记录只 `resume()`（续轮询），
+    绝不 `dispatch()`（重新提交）—— 后者就是第二笔账单。
+    """
+    try:
+        counts = await recover_kind(
+            KIND_MODEL_DRIVER,
+            stale_after_sec=_stale_after_sec(),
+            limit=RECONCILE_BATCH,
+        )
+    except Exception:  # noqa: BLE001 - 单轮失败不该让调度器记一次「handler 崩了」
+        logger.exception("驱动任务巡检失败（下一轮继续）")
+        return
+
+    count = sum(counts.values())
+    if count:
+        logger.info("巡检接回 %d 个未完成的驱动任务：%s", count, counts)
 
 
 @periodic("model_driver.workspace.gc", every=GC_EVERY_SEC, immediate=False, leader_only=True)
@@ -193,3 +278,127 @@ async def refresh_drivers_periodically() -> None:
         logger.info("周期刷新已热接上新增驱动 %s", list(result.added))
     for problem in result.errors:
         logger.error("周期刷新模型驱动发现问题 %s", problem)
+
+
+# --------------------------------------------------------------------------- #
+# 花费对账
+#
+# 计费事件只追加，驱动在终端报出的消耗可能**晚于**终态、甚至被供应商事后修正
+# （LibTV 的积分就是这种）。两个来源都是「已经发生、但我们还没记下」的钱，
+# 对账补的是账务事实，不改写历史事件 —— 差额由 store 从「同键异值」合成
+# correction，这里只负责再取一次结算值并落成一条 settled。
+#
+# 刻意不写 `task_state`：对账不重新判断任务成没成功，把 `"succeeded"` 填进去
+# 等于凭空造一个「成功样本」进模板预估（模板预估只统计成功任务），
+# 那会让一次失败任务的花费污染下一次报价。
+# --------------------------------------------------------------------------- #
+
+
+def provider_for_model(model: str | None) -> object | None:
+    """按事件里的模型解析驱动；解析不出来就放弃这一条（不猜供应商）。
+
+    `allow_fallback=False` 是硬要求：兜底只在「只有一个供应商」时生效，那是给
+    本地 echo 联调用的。落过库的记录一旦模型下线或改名，兜底会把对账打到
+    **另一家**供应商的接口上，拿回一份与本任务无关的账单。
+    """
+    if not model:
+        return None
+    try:
+        return get_model_router().provider_for(model, allow_fallback=False)
+    except Exception:  # noqa: BLE001 - 解析不了就是这一条不查，不是整轮失败
+        return None
+
+
+def provider_for_model_by_name(name: str) -> object | None:
+    """按驱动名取一个实例（判断 `billing_mutable` 用）。
+
+    路由只有「模型 → 供应商」这一个方向，没有反查。该供应商名下任何一个模型
+    都能解析回同一个实例，所以取第一个就够；一个模型都没登记的供应商自然
+    不会成为复查候选。
+    """
+    router = get_model_router()
+    for model in router.models():
+        if model.provider == name:
+            try:
+                return router.provider_for(model.id, allow_fallback=False)
+            except Exception:  # noqa: BLE001
+                return None
+    return None
+
+
+def mutable_provider_names() -> tuple[str, ...]:
+    """声明账务会被事后修正的驱动名（`SettledBillingCapable` 只说明能拉，不说明会变）。"""
+    return tuple(
+        name
+        for name in get_model_router().provider_names()
+        if isinstance(provider := provider_for_model_by_name(name), MutableBillingDeclared)
+        and provider.billing_mutable
+    )
+
+
+async def _record_reconciled(
+    port: Billing, item: ReconcileCandidate, sample: BillingSample
+) -> None:
+    """把对账取回的结算值补成一条事件（`task_state=None`，见本节开头）。"""
+    await port.record_sample(
+        source=item.source,
+        task_id=item.task_id,
+        owner_id=item.owner_id,
+        provider=item.provider,
+        model=item.model,
+        template_key=item.template_key,
+        template_version=item.template_version,
+        template_name=item.template_name,
+        billing_mode=item.billing_mode,
+        task_state=None,
+        sample=sample,
+    )
+
+
+async def run_billing_reconcile() -> None:
+    """把「有预估没结算」补齐，并复查账务可变的驱动。"""
+    port = billing()
+    if port is None:
+        return
+
+    candidates: list[ReconcileCandidate] = list(
+        await port.pending_settlements(lookback_hours=RECONCILE_LOOKBACK_HOURS)
+    )
+    mutable = mutable_provider_names()
+    if mutable:
+        candidates.extend(
+            await port.recent_settled(
+                providers=mutable, lookback_hours=RECONCILE_LOOKBACK_HOURS
+            )
+        )
+
+    for item in candidates:
+        provider = provider_for_model(item.model)
+        if not isinstance(provider, SettledBillingCapable):
+            # 驱动不支持「终态后再取一次」：没有可以补的值，跳过（不猜）
+            continue
+        try:
+            sample = await provider.fetch_settled_billing(
+                task_id=item.task_id, external_ref=item.external_ref or ""
+            )
+        except Exception:  # noqa: BLE001 - 一个驱动炸掉不能拖垮整轮对账
+            logger.warning("对账拉取失败 task=%s", item.task_id, exc_info=True)
+            continue
+        if sample is None:
+            # 供应商还没定稿：下一轮窗口内再看，超过窗口自然不再重试
+            continue
+        try:
+            await _record_reconciled(port, item, sample)
+        except Exception:  # noqa: BLE001 - 一条写失败不能拖垮整轮对账
+            logger.warning("对账写入失败 task=%s", item.task_id, exc_info=True)
+
+
+@periodic(
+    "model_driver.billing.reconcile",
+    every=RECONCILE_EVERY_SEC,
+    immediate=False,
+    # 多实例同时补拉会重复打供应商；抢到一台就够。
+    leader_only=True,
+)
+async def billing_reconcile() -> None:
+    await run_billing_reconcile()

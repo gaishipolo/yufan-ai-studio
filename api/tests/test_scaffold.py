@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import ast
+from typing import Any
 
 import pytest
 
@@ -322,3 +323,151 @@ def test_generation_import_is_sorted_before_the_router_import() -> None:
     pipeline_at = source.index("import pipeline")
     router_at = source.index("from modules.music.router import router")
     assert pipeline_at < router_at
+
+
+# --------------------------------------------------------------------------- #
+# 装配期能过：页面声明与权限绑定必须成对
+# --------------------------------------------------------------------------- #
+def _module_spec_from_render(plan: ModulePlan) -> Any:
+    """把生成的 `__init__.py` 真跑起来（router 用桩），拿到真的 ModuleSpec。
+
+    只编译不 import 测不出「装配期才炸」这类问题 —— 脚手架的默认产物就是
+    这么坏的：语法完全正确，炸在 `PageCatalog.bind`。
+    """
+    import sys
+    import types
+
+    from fastapi import APIRouter
+
+    source = render(plan)["__init__.py"]
+    package = types.ModuleType(f"modules.{plan.name}")
+    router_module = types.ModuleType(f"modules.{plan.name}.router")
+    router_module.router = APIRouter()
+    sys.modules[f"modules.{plan.name}"] = package
+    sys.modules[f"modules.{plan.name}.router"] = router_module
+    try:
+        namespace: dict[str, Any] = {}
+        exec(compile(source, "<generated>", "exec"), namespace)
+        return namespace["module"]
+    finally:
+        sys.modules.pop(f"modules.{plan.name}", None)
+        sys.modules.pop(f"modules.{plan.name}.router", None)
+
+
+def test_generated_module_passes_the_page_catalog_binding() -> None:
+    """生成物必须能过装配期那道闸：`PageCatalog.bind` 认页面码。
+
+    真实故障：模板给 update / delete 写了 `pages=("page:music",)`，
+    而对应的 `PageSpec` 是注释掉的 —— 装配期 `bind` 抛 RegistryError，
+    整个后端起不来，而脚手架当时报的是「生成成功」。
+    """
+    from core.pages import PageCatalog
+
+    spec = _module_spec_from_render(_plan(with_generation=False))
+    catalog = PageCatalog()
+    catalog.declare(*spec.pages)
+    catalog.bind(spec.permissions)  # 抛 RegistryError = 生成物不合格
+    assert catalog.gated(), "生成的模块的权限码应该被自己声明的页面管着"
+
+
+def test_every_generated_permission_is_bound_to_the_generated_page() -> None:
+    """每个权限码都要被页面覆盖 —— 否则落地就撞权限覆盖守卫。
+
+    `tests/test_permission_coverage.py` 的红线：有判定点的权限码，
+    要么被某页声明、要么列入后台能力豁免表。脚手架生成的码都带判定点，
+    所以生成物必须自带页面。
+    """
+    spec = _module_spec_from_render(_plan(with_generation=False))
+    page_codes = {page.code for page in spec.pages}
+    assert page_codes, "生成物没有声明页面"
+    for permission in spec.permissions:
+        assert permission.pages, f"权限码 {permission.code} 没绑定任何页面"
+        assert set(permission.pages) <= page_codes, (
+            f"权限码 {permission.code} 绑到了不存在的页面：{permission.pages}"
+        )
+
+
+@pytest.mark.parametrize("label", ['AI "配音"', "反斜杠\\", "换行\n标签"])
+def test_dangerous_label_is_rejected(label: str) -> None:
+    """引号 / 反斜杠 / 控制字符会让生成的 7 个文件语法全废。
+
+    失败还发生得很晚：文件已经落盘（目录也建好了），模块发现时才抛 RuntimeError，
+    新人看到的是「模块加载失败」，要自己回溯到「哦是我 label 里有个引号」。
+    """
+    from scaffold import ScaffoldError, validate
+
+    with pytest.raises(ScaffoldError):
+        validate(ModulePlan(name="music", label=label, perm="music", slot=4))
+
+
+def test_dangerous_label_creates_no_files(tmp_path) -> None:
+    """校验失败时一个文件都不该落盘（目录也不该建）。"""
+    from scaffold import ScaffoldError, create_module
+
+    (tmp_path / "src" / "modules").mkdir(parents=True)
+    with pytest.raises(ScaffoldError):
+        create_module(
+            ModulePlan(name="music", label='AI "配音"', perm="music", slot=4), tmp_path
+        )
+    assert not (tmp_path / "src" / "modules" / "music").exists()
+
+
+def test_colliding_page_code_is_rejected(tmp_path) -> None:
+    """生成的页面码不能和既有页面撞 —— 撞了整个后端起不来。
+
+    `--perm` 与模块名是独立的：`--perm library` 就能撞上 page:library。
+    脚手架当时报「生成成功」，炸在装配期 `PageCatalog.declare`（RegistryError），
+    而那时的报错说的是「页面权限码冲突」，没人会想到是自己刚跑的那条命令。
+    """
+    from scaffold import ScaffoldError, create_module
+
+    modules = tmp_path / "src" / "modules"
+    (modules / "library").mkdir(parents=True)
+    (modules / "library" / "__init__.py").write_text(
+        'pages=(PageSpec(code="page:library", name="资产库", route="/library"),),\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ScaffoldError, match="page:library"):
+        create_module(
+            ModulePlan(name="music", label="音乐", perm="library", slot=4), tmp_path
+        )
+    assert not (modules / "music").exists()
+
+
+def test_colliding_page_route_is_rejected(tmp_path) -> None:
+    """路由撞了也要拦：页面码不同、路由相同同样是「页面路由重复」。"""
+    from scaffold import ScaffoldError, create_module
+
+    modules = tmp_path / "src" / "modules"
+    (modules / "other").mkdir(parents=True)
+    (modules / "other" / "__init__.py").write_text(
+        'PageSpec(code="page:other", name="别的页", route="/music")\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ScaffoldError, match="/music"):
+        create_module(
+            ModulePlan(name="music", label="音乐", perm="music", slot=4), tmp_path
+        )
+    assert not (modules / "music").exists()
+
+
+def test_declared_pages_sees_pages_written_with_a_constant() -> None:
+    """用常量写的页面码也必须被看见。
+
+    `modules/usage` 写的是 `PageSpec(code=PAGE, ...)`，而 `PAGE` 来自
+    `modules.usage.permissions` —— AST 只认字面量，扫不出来。
+    漏掉它的后果很具体：`--perm usage` 能绕过碰撞预检，生成一个与
+    `page:usage` 抢 /usage 路由的页面，装配期整个后端起不来。
+    """
+    from pathlib import Path
+
+    from api.discovery import discover_modules
+    from scaffold import _declared_pages
+
+    discover_modules()  # 让 page_catalog 装上真实页面
+    pages = _declared_pages(Path(__file__).resolve().parents[1])
+
+    assert "page:usage" in pages, "常量写的页面码没被扫到（AST 只认字面量）"
+    assert pages["page:usage"] == "/usage"

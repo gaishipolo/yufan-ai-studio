@@ -94,7 +94,9 @@ def test_list_shape_and_stats(client: TestClient, api: str) -> None:
     assert data["pageSize"] == 5
     assert isinstance(data["items"], list)
     stats = data["stats"]
-    assert stats["all"] == sum(stats[k] for k in ("queued", "running", "completed", "failed"))
+    assert stats["all"] == sum(
+        stats[k] for k in ("queued", "running", "completed", "failed", "cancelled")
+    )
     assert {"id", "status", "model", "durationSec", "aspectRatio", "createdAt"} <= set(
         data["items"][0]
     )
@@ -616,7 +618,11 @@ def test_retry_restarts_the_wall_clock_budget(client: TestClient, api: str) -> N
         async with factory() as session:
             record = await VideoTaskStore(session).load(task_id)
         assert record is not None
-        return task_id, GenerationRunner._timed_out(record), record.timeout_started_at
+        return (
+            task_id,
+            GenerationRunner._timed_out(record, datetime.now(tz=UTC)),
+            record.timeout_started_at,
+        )
 
     _, timed_out, started_at = asyncio.run(scenario())
 
@@ -684,6 +690,7 @@ def test_retry_with_supplier_task_id_requires_confirmation(client: TestClient, a
     上一次的任务号都查不到（审计里有、但记录上已经没了）。
     """
     import asyncio
+    from datetime import timedelta
 
     from db.session import get_session_factory
     from modules.task.models import VideoTask
@@ -737,9 +744,11 @@ def test_retry_with_supplier_task_id_requires_confirmation(client: TestClient, a
     moved = asyncio.run(after_confirm())
     assert moved.previous_external_id == "echo-video-keepme-1700000000"
     assert "echo-video-keepme-1700000000" in (moved.external_id_history or "")
-    # 新一轮从现在起算，否则重试一条刚超时的任务会立刻再超时
+    # 新一轮从现在起算，否则重试一条刚超时的任务会立刻再超时。
+    # 起点由**数据库时钟**写（sqlite 只到秒），建单时刻是应用时钟写的（微秒），
+    # 所以同一秒内起点可能比建单时刻早不到 1 秒 —— 判据给 1 秒容差。
     assert moved.started_at is not None
-    assert moved.started_at >= moved.created_at
+    assert moved.started_at >= moved.created_at - timedelta(seconds=1)
 
 
 # --------------------------------------------------------------------------- #
@@ -1364,15 +1373,27 @@ def test_provider_resolution_failure_with_references_fails_closed(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """拿不到供应商声明时不能跳过参考素材校验：宁可 502，也不放行到上游。"""
-    from infra import get_model_router
+    from infra.ai.router import ModelRouter
 
     asset = upload_image(client, api, {}, name="ref.png", color="gold")
-    router = get_model_router()
 
-    def explode(model: str, *, allow_fallback: bool = True) -> None:
+    calls: list[tuple[object, object]] = []
+
+    def explode(self: object, model: str, *, allow_fallback: bool = True) -> None:
+        # **必须带 `self`**：打在类上的替身，经实例访问时会被绑定
+        #（`router.provider_for(model)` 实际传的是 `explode(router, model, …)`）。
+        # 少写一个 `self` 会抛 arity 不匹配的 `TypeError`，而服务层 `except Exception`
+        # 够宽 → 用例仍绿，但它验证的已经不是「供应商解析失败」这件事。
+        calls.append((self, model))
         raise RuntimeError("assembly half-initialized")
 
-    monkeypatch.setattr(router, "provider_for", explode)
+    # 打在**类**上，不是 `get_model_router()` 那个共享实例上。
+    #
+    # `monkeypatch` 还原实例属性时是把**旧值写回实例**（`setattr`），而 `provider_for`
+    # 原本在类上 —— 于是还原之后实例 `__dict__` 里多出一条同名属性，**盖住**后面
+    # 用例打在类上的桩：那些用例的桩静默失效，走真实 provider → 501。
+    # 症状是「单跑绿、整文件跑红」，而失败信息指向完全无关的用例。
+    monkeypatch.setattr(ModelRouter, "provider_for", explode)
     resp = client.post(
         f"{api}/tasks",
         json={
@@ -1383,6 +1404,11 @@ def test_provider_resolution_failure_with_references_fails_closed(
     )
     assert resp.status_code == 502, resp.text
     assert "无法校验参考素材" in resp.json()["message"]
+    # 桩**确实被调到了**、且参数绑对了：只看 502 分不清「解析失败」与
+    # 「替身签名写错（arity 的 TypeError）」—— 服务层的 `except Exception`
+    # 两者都接，用例会因错误的原因变绿。
+    assert calls, "替身没被调用：桩没生效或签名绑错了"
+    assert isinstance(calls[0][1], str), f"第一个位置参数不是 model：{calls[0]!r}"
 
 
 def test_blank_prompt_is_rejected_and_blank_title_falls_back(
@@ -1532,3 +1558,432 @@ def test_concurrent_in_flight_bypass_is_rejected_after_commit(
                 await session.commit()
 
         asyncio.run(cleanup())
+
+
+def _create_for(
+    client: TestClient, api: str, headers: dict[str, str], **overrides: object
+) -> dict:
+    payload = {
+        "prompt": "取消测试",
+        "model": "Seedance 2.5",
+        "durationSec": 5,
+        "aspectRatio": "9:16",
+    } | overrides
+    resp = client.post(f"{api}/tasks", headers=headers, json=payload)
+    assert resp.status_code == 201, resp.text
+    return resp.json()["data"]
+
+
+def _set_task_fields(task_id: str, **values: object) -> None:
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            task = await session.get(VideoTask, task_id)
+            assert task is not None
+            for key, value in values.items():
+                setattr(task, key, value)
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _task_row(task_id: str) -> dict:
+    from db.session import get_session_factory
+    from modules.task.models import VideoTask
+
+    async def run() -> dict:
+        async with get_session_factory()() as session:
+            task = await session.get(VideoTask, task_id)
+            assert task is not None
+            return {
+                "status": task.status,
+                "external_id": task.external_id,
+                "submit_attempts": task.submit_attempts,
+                "finished_at": task.finished_at,
+                "error_message": task.error_message,
+            }
+
+    return asyncio.run(run())
+
+
+def test_cancel_queued_task_is_idempotent_and_audited(client: TestClient, api: str) -> None:
+    import json
+
+    from sqlalchemy import select
+
+    from db.audit import AuditEvent
+    from db.session import get_session_factory
+
+    owner = _bearer(
+        client,
+        "cancel-owner",
+        "取消排队",
+        ["task:read", "task:create", "task:update", "task:delete", "task:cancel"],
+    )
+    task = _create_for(client, api, owner)
+    # 测试库可能被后台 worker 推进过：把「还没开始提交」的现场固定下来。
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=0
+    )
+
+    first = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["status"] == "cancelled"
+    assert first.json()["data"]["canCancel"] is False
+
+    second = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert second.status_code == 200, second.text
+    assert second.json()["data"]["status"] == "cancelled"
+
+    row = _task_row(task["id"])
+    assert row["status"] == "cancelled"
+    assert row["finished_at"] is not None
+    assert row["error_message"] is None
+
+    async def audit_detail() -> dict:
+        async with get_session_factory()() as session:
+            event = await session.scalar(
+                select(AuditEvent).where(
+                    AuditEvent.action == "task.cancel",
+                    AuditEvent.target_id == task["id"],
+                )
+            )
+            assert event is not None
+            return json.loads(event.detail)
+
+    detail = asyncio.run(audit_detail())
+    assert detail["outcome"] == "local"
+
+
+def test_cancel_during_submit_is_rejected(client: TestClient, api: str) -> None:
+    owner = _bearer(
+        client, "cancel-submitting", "提交中取消", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=1
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 409, resp.text
+    assert "提交中" in resp.json()["message"]
+    assert _task_row(task["id"])["status"] == "queued"
+
+
+def test_cancel_finished_task_is_rejected(client: TestClient, api: str) -> None:
+    owner = _bearer(
+        client, "cancel-finished", "结束任务取消", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(task["id"], status="completed")
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 409, resp.text
+    assert "已结束" in resp.json()["message"]
+    assert _task_row(task["id"])["status"] == "completed"
+
+
+def test_cancel_other_users_task_requires_cancel_any(
+    client: TestClient, api: str
+) -> None:
+    owner = _bearer(
+        client, "cancel-owner-2", "被取消者", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=0
+    )
+
+    peer = _bearer(
+        client, "cancel-peer", "只能取消自己", ["task:read", "task:cancel"]
+    )
+    denied = client.post(f"{api}/tasks/{task['id']}/cancel", headers=peer)
+    assert denied.status_code == 403, denied.text
+
+    operator = _bearer(
+        client, "cancel-op", "客服取消", ["task:read", "task:cancel", "task:cancel:any"]
+    )
+    allowed = client.post(f"{api}/tasks/{task['id']}/cancel", headers=operator)
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["data"]["status"] == "cancelled"
+
+
+def test_cancel_running_task_calls_provider_and_marks_cancelled(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-provider", "供应商取消", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-1", submit_attempts=0
+    )
+
+    calls: list[str] = []
+
+    class _Provider:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            calls.append(external_id)
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 200, resp.text
+    assert calls == ["run-1:task-1"]
+    assert _task_row(task["id"])["status"] == "cancelled"
+
+
+def test_cancel_provider_rejection_keeps_running(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from core.exceptions import Conflict
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-reject", "供应商拒绝", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-2", submit_attempts=0
+    )
+
+    class _Provider:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            raise Conflict("上游已开始生成，无法取消")
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 409, resp.text
+    assert "无法取消" in resp.json()["message"]
+    assert _task_row(task["id"])["status"] == "running"
+
+
+def test_cancel_unsupported_provider_keeps_running(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-unsupported", "不支持取消", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-3", submit_attempts=0
+    )
+
+    class _Provider:
+        pass
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 501, resp.text
+    assert _task_row(task["id"])["status"] == "running"
+
+
+def test_can_cancel_projection_follows_state_and_provider(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-projection", "可见性", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=0
+    )
+
+    detail = client.get(f"{api}/tasks/{task['id']}", headers=owner).json()["data"]
+    assert detail["canCancel"] is True, "未提交的排队任务可以直接取消"
+
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-4", submit_attempts=0
+    )
+
+    class _Supported:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            return None
+
+    class _Unsupported:
+        pass
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Supported(),
+    )
+    detail = client.get(f"{api}/tasks/{task['id']}", headers=owner).json()["data"]
+    assert detail["canCancel"] is True
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Unsupported(),
+    )
+    detail = client.get(f"{api}/tasks/{task['id']}", headers=owner).json()["data"]
+    assert detail["canCancel"] is False
+
+
+def test_cancelled_queued_task_is_not_submitted(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """取消后 worker 再取到提交作业也不能调供应商。"""
+    from generation.runner import JOB_SUBMIT, GenerationRunner
+    from infra.ai.router import ModelRouter
+    from infra.queue.base import Job
+    from infra.queue.memory import MemoryJobQueue
+
+    owner = _bearer(
+        client, "cancel-no-submit", "取消不提交", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="queued", external_id=None, submit_attempts=0
+    )
+
+    submitted: list[str] = []
+
+    class _Provider:
+        supports_cancel = False
+
+        async def submit(self, request: object) -> str:
+            submitted.append("called")
+            return "should-not-happen"
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    cancelled = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert cancelled.status_code == 200, cancelled.text
+
+    async def run() -> None:
+        await GenerationRunner(MemoryJobQueue()).handle_submit(
+            Job(
+                name=JOB_SUBMIT,
+                payload={"kind": "video", "record_id": task["id"]},
+                max_attempts=1,
+            )
+        )
+
+    asyncio.run(run())
+    assert submitted == []
+    assert _task_row(task["id"])["status"] == "cancelled"
+
+
+def test_cancel_upstream_failure_is_reported_as_unknown_and_keeps_running(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """传输层失败 = 结果未知：502，任务保持 running，等轮询收口。"""
+    from core.exceptions import UpstreamError
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-unknown", "取消结果未知", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-5", submit_attempts=0
+    )
+
+    class _Provider:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            raise UpstreamError("网关超时")
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    assert resp.status_code == 502, resp.text
+    assert "结果未知" in resp.json()["message"]
+    assert _task_row(task["id"])["status"] == "running"
+
+
+def test_cancel_driver_programming_error_surfaces_instead_of_unknown(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    """驱动里的编程错误不能被包装成「供应商结果未知」。
+
+    2026-12-05 真实事故：百炼 `cancel()` 引用了没导入的名字，兜底的
+    `except Exception` 把它改写成 502「供应商取消结果未知」，用户被引导去查
+    上游，真实原因（我们自己的代码坏了）只留在审计 detail 里。
+    编程错误必须冒出来变成 500 并进日志。
+    """
+    from infra.ai.router import ModelRouter
+
+    owner = _bearer(
+        client, "cancel-bug", "取消编程错误", ["task:read", "task:create", "task:cancel"]
+    )
+    task = _create_for(client, api, owner)
+    _set_task_fields(
+        task["id"], status="running", external_id="run-1:task-6", submit_attempts=0
+    )
+
+    class _Provider:
+        supports_cancel = True
+
+        async def cancel(self, external_id: str) -> None:
+            raise NameError("name 'NotImplementedFeature' is not defined")
+
+    monkeypatch.setattr(
+        ModelRouter,
+        "provider_for",
+        lambda self, model, *, allow_fallback=True: _Provider(),
+    )
+
+    # 编程错误要**响亮地失败**：500 + 标准封套 + 错误日志里带原始 traceback。
+    #
+    # 这里不再断言「异常从 TestClient 原样抛出」：`UnhandledErrorMiddleware`
+    # （批次 8 / P2-17）**有意**把未捕获异常收敛成 500 响应，好让跨域头与
+    # `X-Request-Id` 一起带上 —— 直接抛出去时前端既读不到封套、也没有 request id
+    # 可对账。用例要钉的是「别被包装成 502 供应商结果未知」，这条与中间件不冲突。
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+
+    assert resp.status_code == 500, resp.text
+    body = resp.json()
+    assert body["code"] == 50000
+    assert "结果未知" not in body["message"], "编程错误被包装成了供应商问题"
+    # 原始异常必须进日志（用户看不到 traceback，运维必须看得到）。
+    captured = [
+        record
+        for record in caplog.records
+        if record.exc_info and "未捕获异常" in record.message
+    ]
+    assert captured, "编程错误的 traceback 没进日志"
+    assert any(
+        record.exc_info is not None and record.exc_info[0].__name__ == "NameError"
+        for record in captured
+    ), "日志里的异常不是原始的那个"
+
+    assert _task_row(task["id"])["status"] == "running", "仍是未知结果，不能擅自落终态"

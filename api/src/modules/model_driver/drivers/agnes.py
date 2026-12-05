@@ -54,6 +54,7 @@ worker 槽位十几秒——厂商 API 就是请求里等结果，不是框架�
 from __future__ import annotations
 
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Any, ClassVar
 
 import httpx
@@ -66,6 +67,7 @@ from core.exceptions import (
     UpstreamError,
 )
 from core.logging import get_logger
+from core.ports.billing import BillingSample
 from core.prompt_refs import translate_or_original, translate_prompt
 from infra.ai.base import (
     Capability,
@@ -173,8 +175,10 @@ class AgnesSettings(DriverSettings):
     timeout_sec: float = 180.0
 
 
-# 配置热生效（D3）：mtime 指纹缓存 —— 改 `.env` 下次请求即生效，
-# 且不再每次 submit 都整读一遍 `.env`（原实现每次新建实例）。
+# 配置热生效（D3）：缓存键是「运行时配置 revision + 环境变量快照」——经配置
+# 写入接口改的值下一次请求即生效，容器注入的环境变量变了同样立刻重建，也不再每次
+# submit 都整读一遍 `.env`。**手改 `.env` 不再热生效**：没有写入端推进 revision，
+# 快照不会变，要重启（或经配置接口写一次落库）。
 get_agnes_settings = vendor_settings(AgnesSettings, env_prefix="AGNES")
 
 
@@ -300,12 +304,22 @@ class AgnesDriver:
             len(references),
             body.get("task_id") or "-",
         )
+        external_id = str(body.get("task_id") or request.request_id or "agnes")
         return GenerationProgress(
-            external_id=str(body.get("task_id") or request.request_id or "agnes"),
+            external_id=external_id,
             state=GenerationState.SUCCEEDED,
             progress=100,
             output_url=image_url,
             cover_url=image_url,
+            # 供应商零收费就**明确结算 0**，任务中心显示「¥0.00」而不是
+            # 「未知」：零结算与缺数据是两件事。
+            billing=BillingSample(
+                kind="money",
+                value=Decimal(0),
+                unit="cny_yuan",
+                stage="settled",
+                external_ref=external_id,
+            ),
         )
 
     async def poll(self, external_id: str, *, model: str = "") -> GenerationProgress:
