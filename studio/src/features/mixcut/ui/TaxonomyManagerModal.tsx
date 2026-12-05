@@ -132,9 +132,11 @@ function TaxonomySection<
         /* 失败原因已经由顶部 Notice 说过一遍：这里留空，不再补一句「还没有…」。 */
         null
       ) : items.length === 0 && emptyText ? (
-        <p className="text-meta text-ink-mute">{emptyText}</p>
+        <p className="flex min-h-[88px] items-center justify-center text-meta text-ink-mute">
+          {emptyText}
+        </p>
       ) : (
-        <ul className="flex flex-col divide-y divide-line">
+        <ul className="flex min-h-[88px] flex-col divide-y divide-line">
           {items.map((item) => {
             const selected = selectedId === item.id;
             const metaText =

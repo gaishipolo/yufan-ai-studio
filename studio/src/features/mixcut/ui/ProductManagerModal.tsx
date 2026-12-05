@@ -126,11 +126,13 @@ export function ProductManagerModal({
         )}
 
         {products.length === 0 && !loading && !error && (
-          <p className="py-6 text-center text-xs text-ink-mute">还没有产品</p>
+          <p className="flex min-h-[88px] items-center justify-center text-center text-xs text-ink-mute">
+            还没有产品
+          </p>
         )}
 
         {products.length > 0 && (
-          <ul className="flex flex-col divide-y divide-line">
+          <ul className="flex min-h-[88px] flex-col divide-y divide-line">
             {sortedProducts.map((product) => (
               <li key={product.id} className="flex flex-wrap items-center gap-2 py-1.5">
                 {editing?.id === product.id ? (

@@ -126,6 +126,23 @@ describe('目录管理 · 读取中与读取失败', () => {
     expect(screen.queryByText('这个产品还没有目录')).not.toBeInTheDocument();
   });
 
+  it('骨架、空态与单行列表保持同一最小高度', () => {
+    const view = render(
+      <FolderManagerModal open productId="prod_1" folders={[]} loading onClose={vi.fn()} />,
+    );
+    expect(screen.getByLabelText('正在读取目录')).toHaveClass('min-h-[88px]');
+
+    view.rerender(
+      <FolderManagerModal open productId="prod_1" folders={[]} onClose={vi.fn()} />,
+    );
+    expect(screen.getByText('这个产品还没有目录')).toHaveClass('min-h-[88px]');
+
+    view.rerender(
+      <FolderManagerModal open productId="prod_1" folders={FOLDERS} onClose={vi.fn()} />,
+    );
+    expect(screen.getByRole('list')).toHaveClass('min-h-[88px]');
+  });
+
   it('读取失败时只显示接口错误，不说「这个产品还没有目录」', () => {
     render(
       <FolderManagerModal

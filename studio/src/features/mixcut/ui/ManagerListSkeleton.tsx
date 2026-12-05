@@ -9,7 +9,7 @@ import { Skeleton } from '@/shared/ui';
  */
 export function ManagerListSkeleton({ label }: { label: string }) {
   return (
-    <div aria-busy aria-label={label} className="flex flex-col gap-2 py-1.5">
+    <div aria-busy aria-label={label} className="flex min-h-[88px] flex-col gap-2 py-1.5">
       {[0, 1, 2].map((row) => (
         <Skeleton key={row} className="h-5 rounded" />
       ))}

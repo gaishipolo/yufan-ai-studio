@@ -120,11 +120,13 @@ export function FolderManagerModal({
         )}
 
         {rows.length === 0 && !loading && !error && (
-          <p className="py-6 text-center text-xs text-ink-mute">这个产品还没有目录</p>
+          <p className="flex min-h-[88px] items-center justify-center text-center text-xs text-ink-mute">
+            这个产品还没有目录
+          </p>
         )}
 
         {rows.length > 0 && (
-          <ul className="flex flex-col divide-y divide-line">
+          <ul className="flex min-h-[88px] flex-col divide-y divide-line">
             {rows.map(({ folder, depth }) => (
               <li key={folder.id}>
                 <FolderRow

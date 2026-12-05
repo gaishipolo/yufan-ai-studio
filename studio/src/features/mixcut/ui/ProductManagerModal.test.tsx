@@ -62,6 +62,19 @@ describe('产品管理 · 读取中与读取失败', () => {
     expect(screen.queryByText('还没有产品')).not.toBeInTheDocument();
   });
 
+  it('骨架、空态与单行列表保持同一最小高度，弹窗不因数据到达收高', () => {
+    const view = render(<ProductManagerModal open products={[]} loading onClose={vi.fn()} />);
+    expect(screen.getByLabelText('正在读取产品')).toHaveClass('min-h-[88px]');
+
+    view.rerender(<ProductManagerModal open products={[]} onClose={vi.fn()} />);
+    expect(screen.getByText('还没有产品')).toHaveClass('min-h-[88px]');
+
+    view.rerender(
+      <ProductManagerModal open products={PRODUCTS.slice(0, 1)} onClose={vi.fn()} />,
+    );
+    expect(screen.getByRole('list')).toHaveClass('min-h-[88px]');
+  });
+
   it('读取失败时只显示接口错误，不说「还没有产品」', () => {
     render(
       <ProductManagerModal
