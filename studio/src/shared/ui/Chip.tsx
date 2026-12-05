@@ -4,7 +4,8 @@ import { cn } from '@/shared/lib/cn';
 export type ChipTone = 'default' | 'primary' | 'brand' | 'ok' | 'warn' | 'danger';
 
 /* 只用 token：原来这里写死了 10 个十六进制值，换主题时只有它不跟着变。
-   `brand`（青）= **在飞**：只有真的在生成 / 在跑的东西才用它。 */
+   `brand`（朱红）= **需要留意**：正在跑、排队、失败、报错的事才用它 ——
+   它是全站唯一的彩色，颜色一出现就是信息本身。 */
 const TONES: Record<ChipTone, string> = {
   default: 'bg-panel-soft text-ink-soft border-line-soft',
   primary: 'bg-primary-soft text-primary-deep border-primary-line',
