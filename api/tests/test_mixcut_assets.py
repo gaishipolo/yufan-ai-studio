@@ -5,8 +5,15 @@
 
 from __future__ import annotations
 
+import asyncio
+from typing import Any, cast
+
+import pytest
 from fastapi.testclient import TestClient
 from library_support import admin_headers, upload_image
+
+from modules.mixcut.errors import MixcutFolderMoveInvalid
+from modules.mixcut.service import MixcutAssetService
 
 API = "/api/v1"
 
@@ -2270,3 +2277,38 @@ def test_mixcut_copy_and_move_require_manage_permissions(client: TestClient) -> 
         ).status_code
         == 404
     )
+
+# --------------------------------------------------------------------------- #
+# 目录祖先链（移动/复制共用的上溯 helper）
+# --------------------------------------------------------------------------- #
+class _ParentChainSession:
+    """按调用顺序吐出父级：helper 级用例不往库里写任何脏数据。"""
+
+    def __init__(self, parents: list[str | None]) -> None:
+        self.parents = list(parents)
+        self.reads = 0
+
+    async def scalar(self, _statement: Any) -> str | None:
+        self.reads += 1
+        return self.parents.pop(0)
+
+
+def _ancestor_chain(parents: list[str | None], folder_id: str) -> list[str]:
+    session = _ParentChainSession(parents)
+    service = MixcutAssetService(cast(Any, session))
+    chain = asyncio.run(service._folder_ancestors(folder_id))
+    # 只读到链尾就停：每次上溯一级一次查询，没有多余的读取。
+    assert session.reads == len(chain)
+    return chain
+
+
+def test_folder_ancestor_chain_lists_self_then_parents() -> None:
+    """链首是自身、根目录的 `""` 不进链：调用方靠「自身在链里」判目标是否子树。"""
+    assert _ancestor_chain(["b", ""], "a") == ["a", "b"]
+
+
+def test_folder_ancestor_chain_rejects_an_already_cyclic_parent_link() -> None:
+    """库里父子关系已经成环（脏数据）：422 收口，不能把请求挂在死循环上。"""
+    with pytest.raises(MixcutFolderMoveInvalid) as caught:
+        _ancestor_chain(["b", "a"], "a")
+    assert "成环" in caught.value.details["reason"]

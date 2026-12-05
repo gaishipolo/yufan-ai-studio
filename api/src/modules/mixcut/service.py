@@ -706,13 +706,8 @@ class MixcutAssetService:
         if parent_id and parent_id not in depths:
             raise MixcutFolderNotFound()
         # 目标父目录在 source 的子树里 → 复制会造出一个套住自己的目录树。
-        cursor: str | None = parent_id
-        while cursor:
-            if cursor == source.id:
-                raise MixcutFolderMoveInvalid(details={"reason": "不能复制到自己的子目录"})
-            cursor = await self.session.scalar(
-                select(MixcutFolder.parent_id).where(MixcutFolder.id == cursor)
-            )
+        if source.id in await self._folder_ancestors(parent_id):
+            raise MixcutFolderMoveInvalid(details={"reason": "不能复制到自己的子目录"})
         new_depth = (depths[parent_id] + 1) if parent_id else 1
         height = await self._folder_subtree_height(source.product_id, source.id)
         limit = get_scope_limits().folder_max_depth
@@ -1608,13 +1603,8 @@ class MixcutAssetService:
         if parent_id and parent_id not in depths:
             raise MixcutFolderNotFound()
         # 目标父目录在 row 的子树里 → 会成环。
-        cursor: str | None = parent_id
-        while cursor:
-            if cursor == row.id:
-                raise MixcutFolderMoveInvalid(details={"reason": "不能移动到自己的子目录"})
-            cursor = await self.session.scalar(
-                select(MixcutFolder.parent_id).where(MixcutFolder.id == cursor)
-            )
+        if row.id in await self._folder_ancestors(parent_id):
+            raise MixcutFolderMoveInvalid(details={"reason": "不能移动到自己的子目录"})
         new_depth = (depths[parent_id] + 1) if parent_id else 1
         height = await self._folder_subtree_height(row.product_id, row.id)
         limit = get_scope_limits().folder_max_depth
@@ -1689,6 +1679,29 @@ class MixcutAssetService:
             stmt = stmt.where(MixcutFolder.id != exclude_id)
         if await self.session.scalar(stmt):
             raise MixcutNameExists(details={"name": name, "parentId": parent_id})
+
+    async def _folder_ancestors(self, folder_id: str) -> list[str]:
+        """从 `folder_id` 自身开始往上取父级链；根目录的 `""` 不进链。
+
+        移动与复制都要回答同一个问题：目标父级是不是自己的子树？两处共用这条链
+        （`row.id in chain`）。`visited` 不是可有可无的防御：库里的父子关系成环
+        时，上溯永远走不到根，请求会挂在这里直到超时——成环按无效移动收口。
+        """
+        chain: list[str] = []
+        seen: set[str] = set()
+        cursor: str | None = folder_id
+        while cursor:
+            if cursor in seen:
+                raise MixcutFolderMoveInvalid(
+                    details={"reason": "目录父子关系成环，不能移动或复制"}
+                )
+            seen.add(cursor)
+            chain.append(cursor)
+            parent = await self.session.scalar(
+                select(MixcutFolder.parent_id).where(MixcutFolder.id == cursor)
+            )
+            cursor = str(parent) if parent else ""
+        return chain
 
     async def _folder_depths(self, product_id: str) -> dict[str, int]:
         """产品下每个文件夹的绝对深度（根目录 = 1）。
