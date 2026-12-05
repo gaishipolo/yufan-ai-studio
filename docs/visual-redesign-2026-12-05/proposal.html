@@ -370,6 +370,7 @@ ul.pts b{color:var(--ink)}
     <div style="flex:1;min-width:280px">
       <div class="shot"><img src="current/templates-library-mobile.png" alt="模板库移动端现状截图" onerror="this.parentNode.classList.add('missing')"></div>
       <div class="cap"><b>现状（实测）</b><span>390px 下三行碎控件 + 一块占满宽度的灰盒空态。</span></div>
+  <div class="callout"><b>实施时改了两处（2026-12-06）</b>：<b>移动端保持单列</b>，不改成两列纸片墙 —— 真实模板卡比这张稿子重（名称、标签、封装人、使用次数、模型版本），两列要么挤成一团，要么得收起信息，与 §06「不改信息架构」冲突；<b>空态不摆虚线框</b>，沿用 <code>CaseCover</code> 里已有的那条决定（虚线那圈比图还显眼，还会被读成「加载失败」），改成把占位本身调轻 + 封面比例收到 4:3。筛选收进的是<strong>共享 Modal</strong>（焦点陷阱、Esc 关闭、关闭后归还焦点都已验过），没另造底部抽屉。</div>
       <ul class="pts">
         <li><b>筛选下沉：</b>三行平铺改成一行「筛选 2」按钮 + 底部抽屉；未选条件数直接写在按钮上，读者不用展开就知道筛过。</li>
         <li><b>作品墙：</b>单列大卡改两列纸片墙（封面 3:4），标题两行截断，规格走等宽行——和桌面端的卡片语言一致，只换密度。</li>
@@ -463,7 +464,7 @@ ul.pts b{color:var(--ink)}
       <tr><td>栏目线双线化</td><td class="n">shared/ui/PageHeader.tsx</td><td>页头墨线改为「2px + 1px」双线。全站页头共用，影响面最大的一条，先单独提交、单独跑视觉比对。</td></tr>
       <tr><td>卡片状态语言</td><td class="n">entities/task/ui/ImageTaskCard.tsx、entities/task/ui/TaskCard.tsx、pages/task-center/TaskCenterPage.tsx</td><td>任务中心的两类卡在 <code>entities/task/ui/</code>（图像任务卡与非图像任务卡），栅格在 <code>TaskCenterPage.tsx:457</code>（auto-fill / 148px→196px）。改角标与进度带要同时覆盖两个卡组件；<code>LibraryCard.tsx</code> 是资产库的卡，本轮不动它（它刚修过 a11y 的 <code>label-content-name-mismatch</code>）。</td></tr>
       <tr><td>趋势图重做</td><td class="n">entities/usage/ui/TrendChart.tsx</td><td>加刻度/网格/基线，固定高度。已有「跳过空桶」的修复（C6）不能回退，空桶要画基线短杠而不是留空。</td></tr>
-      <tr><td>移动端模板库</td><td class="n">pages/templates/LibraryPage.tsx、features/library/LibraryTagBar.tsx</td><td>筛选收抽屉 + 两列墙 + 新空态。<code>LibraryTagBar.test.tsx</code> 需同步；抽屉状态要有键盘可达与焦点回收。</td></tr>
+      <tr><td>移动端模板库</td><td class="n">features/template-library/SpecLibrary.tsx、entities/library/ui/CaseCover.tsx</td><td>窄屏筛选收进弹层 + 封面比例 4:5→4:3 + 「暂无案例」占位调轻。<strong>实施时改了三处</strong>（2026-12-06 记录）：① 筛选在模板库用的是 <code>features/template-specs/SpecTagBar.tsx</code>，<code>features/library/LibraryTagBar.tsx</code> 是资产库的（没动它）；② 移动端<strong>保持单列</strong>不改成两列纸片墙 —— 真实模板卡信息更多（名称/标签/封装人/使用次数/模型版本），两列要么挤成一团、要么得收起信息；③ 空态<strong>不摆虚线框</strong>，沿用 <code>CaseCover</code> 里「虚线比图还显眼、会被读成加载失败」的既有决定，只把占位调轻。详见 <code>docs/UX_REVIEW_2026-12-05.md</code> §11.3。</td></tr>
       <tr><td>视觉基线刷新</td><td class="n">studio/design.qa.auth.yaml、docs/design-qa-baseline.json</td><td>改完必须逐屏人眼看 diff 再刷基线，不能直接覆盖——否则门禁会把回归一起盖掉。</td></tr>
     </tbody>
   </table>
