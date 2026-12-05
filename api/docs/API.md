@@ -308,6 +308,7 @@ Authorization: Bearer <accessToken>
 | `42295` | 422 | mixcut | `MixcutTagCategoryMismatch` | 标签不属于所选类别，请重新选择 |
 | `42296` | 422 | mixcut | `MixcutClassifyTaskInvalid` | 选中的素材不能这样发起分类，请按提示调整选择后重试 |
 | `42297` | 422 | mixcut | `MixcutClassifyTaskState` | 分类任务当前状态不允许这个操作，请刷新后重试 |
+| `42298` | 422 | mixcut | `MixcutCategoryRequired` | 请选择素材类别 |
 | `42900` | 429 | 框架 | `RateLimited` | 请求过于频繁，请稍后再试 |
 | `50100` | 501 | 框架 | `NotImplementedFeature` | 该功能尚未实现 |
 | `50200` | 502 | 框架 | `UpstreamError` | 上游服务异常 |
