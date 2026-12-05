@@ -39,6 +39,15 @@ export function FolderManagerModal({
 
   const fail = (error: unknown) => toast(folderErrorMessage(error));
 
+  /**
+   * 排序输入走本地草稿、失焦/回车才提交。
+   * 逐键 PATCH 会把「1 → 12」这类中间值也写成请求，既刷屏又让列表按中间值重排。
+   */
+  const commitSort = (folder: MixcutFolderOut, next: number) => {
+    if (next === (folder.sortOrder ?? 0)) return;
+    mutations.update.mutate({ id: folder.id, body: { sortOrder: next } }, { onError: fail });
+  };
+
   const parentOptions = [
     { value: '', label: '产品根目录' },
     ...rows.map(({ folder, depth }) => ({
@@ -150,16 +159,27 @@ export function FolderManagerModal({
                         <TextInput
                           type="number"
                           aria-label={`${folder.name} 排序`}
-                          value={folder.sortOrder ?? 0}
-                          onChange={(event) =>
-                            mutations.update.mutate(
-                              {
-                                id: folder.id,
-                                body: { sortOrder: Number(event.target.value) || 0 },
-                              },
-                              { onError: fail },
-                            )
-                          }
+                          defaultValue={folder.sortOrder ?? 0}
+                          onBlur={(event) => {
+                            const raw = event.currentTarget.value.trim();
+                            const next = Number(raw);
+                            if (raw === '' || !Number.isFinite(next)) {
+                              /* 清空等于取消：空值不能静默当成 0 写进去，恢复当前值。 */
+                              event.currentTarget.value = String(folder.sortOrder ?? 0);
+                              return;
+                            }
+                            commitSort(folder, next);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              event.currentTarget.blur();
+                            } else if (event.key === 'Escape') {
+                              /* 取消本次草稿：恢复原值再失焦，失焦比较相等就不会提交。 */
+                              event.currentTarget.value = String(folder.sortOrder ?? 0);
+                              event.currentTarget.blur();
+                            }
+                          }}
                           className="h-7 w-14 px-1 text-center text-meta"
                         />
                         <Button
