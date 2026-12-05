@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 169 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 171 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 82 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 85 条。
 
@@ -108,8 +108,10 @@
 | GET | `/api/v1/template-specs/{}/estimated-cost` |
 | GET | `/api/v1/template-specs/{}/estimated-cost/models` |
 | POST | `/api/v1/template-specs/{}/publish` |
+| POST | `/api/v1/template-specs/{}/publish-test` |
 | POST | `/api/v1/template-specs/{}/restore` |
 | PATCH | `/api/v1/template-specs/{}/tags` |
+| POST | `/api/v1/template-specs/{}/withdraw` |
 | POST | `/api/v1/template-specs/debug/rewrite` |
 | PUT | `/api/v1/template-specs/debug/settings` |
 | GET | `/api/v1/template-specs/debug/templates` |
@@ -123,4 +125,4 @@
 | GET | `/api/v1/template-specs/trash` |
 | POST | `/api/v1/template-specs/validate` |
 
-（未命中 84 条；已命中 85 条不在本表重复列出。）
+（未命中 86 条；已命中 85 条不在本表重复列出。）
