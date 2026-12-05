@@ -1,8 +1,6 @@
 import { Link } from 'react-router-dom';
-import { Bell, CircleHelp } from 'lucide-react';
-import { toast } from '@/shared/lib/toast';
 import { Slot } from '@/shared/registry/Slot';
-import { BrandMark, IconButton } from '@/shared/ui';
+import { BrandMark } from '@/shared/ui';
 import { APP_BRAND, APP_BRAND_EN, APP_NAME, APP_VERSION, HOME_PATH } from '@/shared/config/app';
 import { UserMenu } from '@/widgets/user-menu/UserMenu';
 
@@ -27,10 +25,10 @@ export function TopBar() {
         </Link>
 
         <div className="flex shrink-0 items-center gap-2">
-          {/* 顶栏动作插槽：搜索、全局新建、通知中心等由模块注入 */}
+          {/* 顶栏动作插槽：搜索、全局新建、通知中心等由模块注入。
+              这里只留插槽，不挂占位按钮 —— 点了只弹「建设中」的图标，
+              比没有更让人以为功能坏了；真有动作时由模块往插槽里注入。 */}
           <Slot name="topbar.actions" />
-          <IconButton icon={<Bell size={16} />} label="消息" onClick={() => toast('暂无新消息')} />
-          <IconButton icon={<CircleHelp size={16} />} label="帮助" onClick={() => toast('文档中心建设中')} />
           <UserMenu />
         </div>
       </div>
