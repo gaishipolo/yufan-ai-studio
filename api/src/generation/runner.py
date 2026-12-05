@@ -37,8 +37,8 @@ from core.logging import get_logger
 from core.metrics import METRICS
 from core.ports.accounts import account_is_active
 from core.ports.billing import BillingSample, billing
-from core.ports.library_ingest import get_library_ingest, has_library_ingest
 from core.ports.host import PortUnavailable
+from core.ports.library_ingest import get_library_ingest, has_library_ingest
 from core.ports.library_lookup import get_library_lookup, has_library_lookup
 from db.outbox import record as record_event
 from db.session import get_session_factory
@@ -68,6 +68,7 @@ from infra.ai.base import (
     GenerationProgress,
     GenerationState,
     ModelProvider,
+    PollCapable,
     PollPacing,
     SettledBillingCapable,
     SubmitBudget,
@@ -161,6 +162,14 @@ class OutputNotPersisted(RuntimeError):
 
     单独一个异常类型：它必须能把「判失败」和「这一跳偶发失败、下跳重试」区分开。
     前者是终态（用户要凭任务号去核对），后者只是慢一拍。
+    """
+
+
+class SubmitRightHeld(RuntimeError):
+    """提交权被别人持有：这一轮**不提交**，退避后重试。
+
+    单独一个异常类型：它必须能被日志与用例分辨出来 —— 「别人正在提交」与
+    「提交准备失败」的处理完全相反（前者不判失败、只退避重试，后者把记录判死）。
     """
 
 
@@ -295,7 +304,17 @@ class GenerationRunner:
                     if isinstance(provider, SubmitBudget)
                     else None
                 )
-                sync_shape = not provider.supports_poll
+                # 形态判定按**协议**走（与 `generation/recovery.py`、
+                # `modules/task/pipeline.py` 同一形状）：没实现 `PollCapable` 的
+                # 供应商一律按**同步**算 —— 提交预算里必须带上落盘的那一段
+                # （兜底路径也不能少，见本函数的注释）。
+                #
+                # 早先写的是 `not provider.supports_poll`：属性没声明时抛
+                # AttributeError → 被上面的 except 吃掉 → 整笔预算退回默认值
+                # （落盘那段就没了），而 mypy 也因此报「没有这个属性」。
+                sync_shape = not (
+                    isinstance(provider, PollCapable) and provider.supports_poll
+                )
         except Exception:  # noqa: BLE001 - 预算算不出来不该阻止提交
             logger.warning("提交超时预算解析失败，按默认值 kind=%s id=%s", kind, record_id)
         if not isinstance(declared, (int, float)) or isinstance(declared, bool) or declared <= 0:
@@ -429,7 +448,14 @@ class GenerationRunner:
                     # 别人持有提交权 → 抛出去让 worker 退避重试。
                     # **不能在上面的 try 里 raise**：那会被 except 捕到并判成
                     # 「提交准备失败」而把任务判死 —— 那正是要避免的结果。
-                    raise
+                    #
+                    # 也不能用裸 `raise`：这里已经在 except 块之外，没有「当前异常」
+                    # 可重抛，裸 raise 会变成 `RuntimeError: No active exception to
+                    # reraise` —— 行为凑巧对（worker 会重试），日志里却是一句
+                    # 天书。所以抛一个有意义的异常类型。
+                    raise SubmitRightHeld(
+                        "提交权已被他人占用，本轮不提交，退避后重试"
+                    )
 
                 # 「解析供应商 + 构造请求」都发生在请求发出**之前**，出错是我们
                 # 自己的 bug（模型配置写错、记录缺字段）。放进下面的 try 会被

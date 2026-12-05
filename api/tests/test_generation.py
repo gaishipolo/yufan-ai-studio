@@ -15,7 +15,13 @@ from core.exceptions import BadRequest, Forbidden, UpstreamError
 from core.registry import NamedRegistry, RegistryError
 from generation.events import EVT_GENERATION_FINALIZE, EVT_GENERATION_SUCCEEDED
 from generation.pipeline import pipelines, register_pipeline
-from generation.runner import JOB_POLL, JOB_SUBMIT, GenerationRunner, OutputNotPersisted
+from generation.runner import (
+    JOB_POLL,
+    JOB_SUBMIT,
+    GenerationRunner,
+    OutputNotPersisted,
+    SubmitRightHeld,
+)
 from infra.ai.base import Capability, GenerationProgress, GenerationState
 from infra.queue.base import Job
 from infra.queue.memory import MemoryJobQueue
@@ -1050,6 +1056,64 @@ def test_submit_budget_follows_driver_declaration(
     assert budget >= 180.0, "驱动声明 180 秒，框架不能 150 秒就取消"
 
 
+def test_submit_budget_treats_an_undeclared_provider_as_sync(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """供应商没声明 `supports_poll` → 按**同步**算：预算里必须带上落盘那一段。
+
+    早先写的是 `not provider.supports_poll`：属性没声明时抛 AttributeError →
+    被上面的 except 吃掉 → 记一条「提交超时预算解析失败」的 warning（其实没失败，
+    只是这个供应商没声明那个属性），mypy 也因此报「没有这个属性」。
+    协议判定（`isinstance(provider, PollCapable)`）是本仓统一的形状。
+    """
+    from core.config import settings
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            return GenerationRecord(
+                id=record_id,
+                kind="test-budget-undeclared",
+                model="undeclared",
+                prompt="p",
+                status="queued",
+                owner_id="u_001",
+            )
+
+    class _Provider:
+        # 没声明 supports_poll → 不是 PollCapable → 按同步形态算
+        submit_timeout_sec = 180.0
+
+    class _Pipeline:
+        kind = "test-budget-undeclared"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:  # pragma: no cover
+            return None
+
+    class _Router:
+        def provider_for(self, model: str, *, allow_fallback: bool = True) -> _Provider:
+            return _Provider()
+
+    register_pipeline(_Pipeline)
+    monkeypatch.setattr("generation.runner.get_model_router", _Router)
+    budget = asyncio.run(
+        GenerationRunner(MemoryJobQueue())._submit_budget(
+            "test-budget-undeclared", "r1"
+        )
+    )
+
+    assert budget >= 180.0 + float(settings.generation_persist_timeout_sec), (
+        "没声明形态的供应商按同步算：预算必须容得下落盘"
+    )
+    assert "解析失败" not in caplog.text, (
+        "供应商只是没声明形态，不该记一条「预算解析失败」"
+    )
+
+
 def test_submit_budget_falls_back_when_driver_silent() -> None:
     """驱动没声明预算时回退框架默认值，且不能因为解析失败而拒绝提交。
 
@@ -1183,7 +1247,7 @@ def test_submit_slot_taken_backs_off_instead_of_failing() -> None:
             raise AssertionError("抢不到提交权就不该构造请求")
 
     register_pipeline(_Pipeline)
-    with pytest.raises(Exception):
+    with pytest.raises(SubmitRightHeld) as excinfo:
         asyncio.run(
             GenerationRunner(MemoryJobQueue()).handle_submit(
                 Job(
@@ -1192,6 +1256,11 @@ def test_submit_slot_taken_backs_off_instead_of_failing() -> None:
                 )
             )
         )
+
+    # 异常要能读懂：早先这里是裸 raise（except 块之外），抛出来的是
+    # "No active exception to reraise" —— 行为凑巧对（worker 会重试），
+    # 日志里却是一句天书。
+    assert "提交权" in str(excinfo.value)
 
     assert not failed, f"抢不到提交权不该判失败，却写了：{failed.get('error')}"
 
