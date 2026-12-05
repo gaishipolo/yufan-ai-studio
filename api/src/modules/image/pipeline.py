@@ -27,7 +27,7 @@ from core.naming import generated_file_name
 from core.ports.library_ingest import IngestRequest
 from core.ports.library_lookup import LibraryAssetKind
 from core.ports.org_directory import user_names
-from db.guarded_update import update_with_predicate, update_unless_terminal
+from db.guarded_update import update_unless_terminal, update_with_predicate
 from generation.pipeline import register_pipeline
 from generation.spec import (
     STATUS_FAILED,

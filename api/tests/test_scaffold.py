@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import ast
+from typing import Any
 
 import pytest
 
@@ -335,7 +336,6 @@ def _module_spec_from_render(plan: ModulePlan) -> Any:
     """
     import sys
     import types
-    from typing import Any
 
     from fastapi import APIRouter
 

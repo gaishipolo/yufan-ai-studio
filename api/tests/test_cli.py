@@ -179,7 +179,6 @@ def test_colliding_command_name_fails_loudly(monkeypatch: object) -> None:
 
 def test_main_exits_non_zero_on_command_name_collision(monkeypatch: object) -> None:
     """撞名时 CLI 要以非零退出码结束（能被 CI 看见），而不是打印一行然后当成功。"""
-    import pytest
 
     import cli as cli_mod
 

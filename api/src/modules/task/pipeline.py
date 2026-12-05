@@ -22,7 +22,7 @@ from core.logging import get_logger
 from core.naming import generated_file_name
 from core.ports.library_ingest import IngestRequest
 from core.ports.library_lookup import LibraryAssetKind, LibraryAssetRef, get_library_lookup
-from db.guarded_update import update_with_predicate, update_unless_terminal
+from db.guarded_update import update_unless_terminal, update_with_predicate
 from db.session import get_session_factory
 from generation.pipeline import register_pipeline
 from generation.spec import GenerationRecord

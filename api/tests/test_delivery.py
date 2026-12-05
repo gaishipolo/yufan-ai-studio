@@ -36,7 +36,10 @@ def _declared_status_maps() -> list[tuple[int, str]]:
             for keyword in node.keywords:
                 if keyword.arg != "status_map" or not isinstance(keyword.value, ast.Dict):
                     continue
-                for key, value in zip(keyword.value.keys, keyword.value.values):
+                # 同一个 dict 的 keys 与 values，长度必然相等 → strict=True 是安全的
+                for key, value in zip(
+                    keyword.value.keys, keyword.value.values, strict=True
+                ):
                     if (
                         isinstance(key, ast.Constant)
                         and isinstance(key.value, int)

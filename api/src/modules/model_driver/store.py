@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db.guarded_update import update_with_predicate, update_unless_terminal
+from db.guarded_update import update_unless_terminal, update_with_predicate
 from generation.spec import (
     STATUS_FAILED,
     STATUS_QUEUED,

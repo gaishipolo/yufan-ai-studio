@@ -313,7 +313,7 @@ class ${Name}Store:
         # worker 会同时接手同一行，没有这个谓词两边都能抢到提交权 →
         # 各调一次 submit() → 双计费。用 `db.guarded_update.update_with_predicate`
         # 把 `submit_attempts == 0` 放进同一条 SQL，不要读-改-写。
-        raise NotImplementedFeature("TODO: submit_attempts += 1（且只在 submit_attempts == 0 时写）")
+        raise NotImplementedFeature("TODO: 用 CAS 抢占提交权（submit_attempts == 0）")
 
     async def clear_submit_attempt(self, record_id: str) -> bool:
         # 拿到了明确异常，说明本次提交没成功，清掉意图以便安全重试
