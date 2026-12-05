@@ -152,7 +152,7 @@ def credit_account_urls() -> tuple[str, ...]:
     恒为 False，混进来会让选号永远落到兜底分支。
     """
     settings = get_libtv_settings()
-    raw = str(getattr(settings, "credits_browser_urls", "") or "")
+    raw = str(settings.credits_browser_urls or "")
     raw = raw.replace(";", ",").replace("\n", ",")
     urls = [_normalize_url(item) for item in raw.split(",") if item.strip()]
     if urls:
