@@ -474,4 +474,19 @@ describe('剪辑素材库 · 新布局', () => {
 
     expect(toastMock).toHaveBeenCalledWith('素材已失效');
   });
+
+  it('选中的素材卡有可见 ring，Esc 可取消选择', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+
+    const article = screen.getByRole('button', { name: '打开 前段素材.png' }).closest('article');
+    expect(article).not.toBeNull();
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 前段素材.png' }));
+    expect(article).toHaveClass('ring-2');
+    expect(screen.getByText(/已选 1 条/)).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(/已选 1 条/)).not.toBeInTheDocument();
+  });
 });

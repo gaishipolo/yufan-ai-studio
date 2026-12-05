@@ -907,6 +907,11 @@ export default function MixcutAssetsPage() {
     }
     // 弹窗打开时键盘归弹窗（Modal 自己处理 Escape/Tab）
     if (document.querySelector('[role="dialog"]')) return;
+    // Esc 退出批量选择：勾选后想撤掉选择，不用再去栏里找「取消选择」。
+    if (event.key === 'Escape' && selected.size > 0) {
+      resetSelection();
+      return;
+    }
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (mod && key === 'c') {
@@ -1020,6 +1025,8 @@ export default function MixcutAssetsPage() {
         : '未归属产品';
     const isPlaying =
       playingId === asset.id && asset.kind === 'video' && asset.valid;
+    // 选中态要整张卡看得出来：只靠左上角的小复选框，扫一眼分不清选了哪几张。
+    const isSelected = selected.has(asset.id);
     return (
       <article
         key={asset.id}
@@ -1033,7 +1040,9 @@ export default function MixcutAssetsPage() {
         onContextMenu={(event) => {
           if (canManage) openAssetMenu(event, asset);
         }}
-        className="relative flex aspect-[9/16] flex-col overflow-hidden rounded-panel border border-line bg-panel hover:border-ink-soft focus-within:ring-2 focus-within:ring-primary/70"
+        className={`relative flex aspect-[9/16] flex-col overflow-hidden rounded-panel border bg-panel hover:border-ink-soft focus-within:ring-2 focus-within:ring-primary/70 ${
+          isSelected ? 'border-primary ring-2 ring-primary/60' : 'border-line'
+        }`}
       >
         <div className="relative min-h-0 flex-1">
           {isPlaying ? (
