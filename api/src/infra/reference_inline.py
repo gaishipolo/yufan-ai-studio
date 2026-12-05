@@ -171,9 +171,17 @@ async def prepare_inline_payloads(
         blobs[key] = data
 
         if len(usable) == 1:
-            # 只声明了 Base64 → 没有别的档可回退，选路是多余的
-            plans[key] = ChannelPlan(
-                kind=kind, channel=MediaChannel.BASE64, preferred=MediaChannel.BASE64
+            # 只声明了 Base64 → 没有别的档可回退。但「装不下」仍要按同一口径拒：
+            # 早先这里直接构造 ChannelPlan，绕过了大小上限 → 13MB 的素材被内联成
+            # ~17MB 的 data URI，而同样输入走多通道路径会明确 400「超出所有可用
+            # 通道的上限」。走 plan_channel：它内部调 choose_channel，装不下就抛
+            # 同一句 400。
+            plans[key] = plan_channel(
+                kind=kind,
+                accepted={kind: usable},
+                preferred=preferred,
+                size_bytes=len(data),
+                base64_max_bytes=base64_max_bytes,
             )
             continue
         plans[key] = plan_channel(

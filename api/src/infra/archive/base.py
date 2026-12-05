@@ -10,6 +10,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import re
 import sys
 import time
 import uuid
@@ -158,6 +159,19 @@ class ArchiveStorage(Protocol):
     def list_keys(self, prefix: str, *, suffix: str = "") -> list[str]:
         """枚举前缀下的 key（递归），按字典序返回。
 
+        **会产生临时对象的实现方必须过滤掉它们**（见 `is_temporary_key`）：
+        本地驱动的原子写会留下 `<名字>.<32 位 hex>.tmp`（`create` / `copy` /
+        `write_json` 三条路径），进程崩在 rename 之前它就留在盘上 ——
+        `migrate-archive` 那样**不带 suffix** 的调用会把它当归档对象搬走，
+        搬到目标桶里就是一份半截内容，之后每次读都是坏字节。
+
+        写成条件式而不是「一律必须」：S3 驱动的**每一条**写路径都直接写最终 key ——
+        `write` / `create` 走 `put_object`，`copy` 走 `upload_file`，
+        `link` 的归档分支**委托给 `copy`**（工作区分支是本地 `os.link`，不进桶）。
+        桶里因此不存在这种残留；它的 `.tmp` 只出现在本地缓存与本机工作区，
+        `finally` 里删掉、也不进桶（`materialize` 那个临时名用的是 `.part`，
+        同样落在缓存目录）。硬要求每个实现都过滤，会留一条永远没人满足的约束。
+
         **枚举必须走这里，不要在 `root()` 上 `glob`。** 后者把「有本地根目录」
         又塞回协议里：远端驱动直接抛错，封装列表与任务发现整块不可用（T17）。
         本地驱动用目录遍历，对象存储用 `ListObjectsV2`，返回的都是存储无关 key，
@@ -205,6 +219,17 @@ class ArchiveStorage(Protocol):
         ...
 
     def remove(self, location: Location) -> None: ...
+
+
+#: 原子写的临时文件：`<名字>.<32 位 hex>.tmp`（见 `local.py` 的 create / copy）。
+#: 精确匹配 UUID 形状而不是 `.tmp` 后缀：后缀一刀切会误伤**用户真名**叫
+#: `xxx.tmp` 的归档对象，而那种名字在这里是合法的。
+_TEMP_SUFFIX_RE = re.compile(r"\.[0-9a-f]{32}\.tmp$")
+
+
+def is_temporary_key(key: str) -> bool:
+    """这个 key 是不是原子写留下的临时文件（不是真正的归档对象）。"""
+    return bool(_TEMP_SUFFIX_RE.search(key))
 
 
 def within(base: Path, relative: str) -> Path:

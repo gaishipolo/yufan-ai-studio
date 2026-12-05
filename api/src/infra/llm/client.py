@@ -43,7 +43,13 @@ from infra.llm.providers.openai_compatible import (
     load_provider,
     resolve_model,
 )
-from infra.llm.providers.source import provider_of
+from infra.llm.providers.source import (
+    MODEL_CHAIN_KEY,
+    effective,
+    parse_model_chain,
+    provider_of,
+)
+from infra.runtime_settings.resolve import get_resolver
 
 logger = get_logger(__name__)
 
@@ -351,7 +357,16 @@ class OpenAICompatibleClient:
             }
             if timeout_sec is not None:
                 post_kwargs["timeout"] = timeout_sec
-            response = await client.post(self._url(), **post_kwargs)
+            async with client.stream("POST", self._url(), **post_kwargs) as raw:
+                content = await _read_capped(raw, MAX_RESPONSE_BYTES, what="LLM 响应")
+            # 用已读出来的字节重建一个 response：错误分类那几个 helper
+            # （extract_detail / extract_code）要的是 response.text 与 response.json()。
+            response = httpx.Response(
+                raw.status_code,
+                headers=raw.headers,
+                content=content,
+                request=raw.request,
+            )
             if response.status_code >= 400:
                 # 上游错误正文可能回显 key；先脱敏再构造异常，args/message 都不带明文。
                 detail = self._redact(extract_detail(response))
@@ -375,6 +390,43 @@ class OpenAICompatibleClient:
                 raise BadRequest("LLM 上游返回的 JSON 结构不对")
             parsed = self._parse_response(body)
             return replace(parsed, platform_model=request.model)
+
+
+#: LLM 响应体的上限（字节）。非流式路径的正文会整份进内存 ——
+#: 网关回一个超大 200 正文时，进程直接被吃满，而 timeout 只限时间不限字节。
+#: 取 8MB：随机改写的响应是 KB 级、模型列表是 MB 级，8MB 宽松到不会挡正常请求。
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+
+class ResponseTooLarge(UpstreamError):
+    """上游响应体超过上限。
+
+    **请求已经送达**（上游回了东西，只是太大）—— 可能已经计费。所以它**不许**被
+    降级链当成「这家不行，换下一家」：再打一次就是第二笔账单。
+    """
+
+
+async def _read_capped(response: httpx.Response, limit: int, *, what: str) -> bytes:
+    """读响应体，超过上限就中止（不是把整份吃进内存）。
+
+    两道闸：先看 `Content-Length`（超了直接拒，不下载），再按字节累计
+    （防 chunked / 没有 Content-Length 的响应）。
+    """
+    declared = response.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise ResponseTooLarge(
+            f"{what}正文过大（{int(declared)} 字节 > 上限 {limit} 字节），已中止读取"
+        )
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in response.aiter_bytes():
+        total += len(chunk)
+        if total > limit:
+            raise ResponseTooLarge(
+                f"{what}正文过大（超过上限 {limit} 字节），已中止读取"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _int_or_zero(value: object) -> int:
@@ -406,8 +458,15 @@ async def fetch_upstream_models(
         async with httpx.AsyncClient(
             timeout=timeout_sec, trust_env=False, transport=transport
         ) as client:
-            response = await client.get(
-                url, headers={"Authorization": f"Bearer {api_key}"}
+            async with client.stream(
+                "GET", url, headers={"Authorization": f"Bearer {api_key}"}
+            ) as raw:
+                content = await _read_capped(raw, MAX_RESPONSE_BYTES, what="模型列表响应")
+            response = httpx.Response(
+                raw.status_code,
+                headers=raw.headers,
+                content=content,
+                request=raw.request,
             )
     except httpx.HTTPError as exc:
         raise UpstreamError(f"拉取模型列表失败：{exc}") from exc
@@ -440,6 +499,9 @@ def _should_fallback(exc: BaseException) -> bool:
     不降级：通用 400/422（参数/请求错，换模型只会得到同样的错）、408 与读写
     超时（请求已发出，上游**可能已受理并计费**，再打一次是重复计费）。
     """
+    if isinstance(exc, ResponseTooLarge):
+        # 请求已送达、可能已计费：再打一次就是第二笔账单，不许降级。
+        return False
     if getattr(exc, "provider_scoped", False):
         return True
     if isinstance(exc, (Unauthorized, Forbidden, RateLimited)):
@@ -530,8 +592,12 @@ async def complete(
             raise UpstreamError("LLM 调用超过总预算：未发出请求")
         return await _complete_one(request, request.model, timeout_sec=attempt_timeout)
 
+    # 链与配置页同源：都读 resolver 的运行时快照（env > 数据库 > 默认）。
+    # 以前读 `get_llm_settings().model_chain_ids()`，那是 pydantic 的 `.env`
+    # 字段——页面写进库的链要等重启、且两处解析迟早漂移。
     try:
-        chain = get_llm_settings().model_chain_ids()
+        raw, _ = effective(MODEL_CHAIN_KEY, get_resolver().values())
+        chain = parse_model_chain(raw)
     except ValueError as exc:
         raise BadRequest(f"LLM 模型优先链配置有误：{exc}") from exc
     if not chain:

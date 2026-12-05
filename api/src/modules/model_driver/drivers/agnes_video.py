@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -73,6 +74,7 @@ from core.exceptions import (
     UpstreamError,
 )
 from core.logging import get_logger
+from core.ports.billing import BillingSample
 from core.prompt_refs import translate_or_original, translate_prompt_with
 from core.reference_limits import check_side_lengths
 from infra.ai.base import (
@@ -212,8 +214,10 @@ class AgnesVideoSettings(DriverSettings):
     timeout_sec: float = 30.0
 
 
-# 配置热生效（D3）：mtime 指纹缓存 —— 改 `.env` 下次请求即生效，
-# 且不再每次 submit 都整读一遍 `.env`（原实现每次新建实例）。
+# 配置热生效（D3）：缓存键是「运行时配置 revision + 环境变量快照」——经配置
+# 写入接口改的值下一次请求即生效，容器注入的环境变量变了同样立刻重建，也不再每次
+# submit 都整读一遍 `.env`。**手改 `.env` 不再热生效**：没有写入端推进 revision，
+# 快照不会变，要重启（或经配置接口写一次落库）。
 get_agnes_video_settings = vendor_settings(AgnesVideoSettings, env_prefix="AGNES")
 
 
@@ -295,8 +299,14 @@ class AgnesVideoDriver:
         settings: AgnesVideoSettings | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self.settings = settings or get_agnes_video_settings()
+        # 显式传入的 settings 只给测试用；生产路径每次读 getter，见下面的 property。
+        self._settings = settings
         self.transport = transport
+
+    @property
+    def settings(self) -> AgnesVideoSettings:
+        """每次取最新配置，不在实例上缓存（驱动先于运行时配置加载被实例化）。"""
+        return self._settings or get_agnes_video_settings()
 
     # ------------------------------------------------------------------ 提交
     async def submit(self, request: GenerationRequest) -> str:
@@ -416,6 +426,14 @@ class AgnesVideoDriver:
             error=_task_error(body) or "Agnes 视频生成失败（上游未给出原因）",
             missing_output_error="Agnes 任务已完成但没有返回视频地址，请到控制台核对",
             unknown_state=GenerationState.RUNNING,
+            # 零收费也明确结算 0：缺数据与「确实没花钱」是两件事。
+            billing=BillingSample(
+                kind="money",
+                value=Decimal(0),
+                unit="cny_yuan",
+                stage="settled",
+                external_ref=task_id,
+            ),
         )
 
     async def cancel(self, external_id: str) -> None:

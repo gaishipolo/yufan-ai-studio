@@ -173,6 +173,38 @@ def test_固定文本内联后超长_发布拒绝() -> None:
     assert publish.blockers[0].code == "not_executable"
 
 
+def test_固定文案正文带占位符_发布拒绝() -> None:
+    """固定文案的正文里带 `{{…}}` → 发布必须拒。
+
+    固定文案在发布时被抄进提示词，正文里的 `{{slot:hero}}` 会被当成真引用：
+    指向的槽位可能压根不存在 → 模板「能发布、谁都编译不了」——发布闸放行并冻结
+    快照，之后每次编译都抛「引用了不存在的槽位」，而提示词里从来没有那个字样。
+    """
+    payload = _payload(
+        prompt="开头 {{slot:txt}}",
+        slots=[
+            {
+                "key": "txt",
+                "type": "text",
+                "binding": "fixed",
+                "refMode": "attachment",
+                "assetId": "text-1",
+                "position": 0,
+                "label": "固定文案",
+            }
+        ],
+    )
+    spec_gate.get_library_lookup = lambda: FakeLookup(  # type: ignore[assignment]
+        texts={"text-1": _text_ref("text-1", "正文里带 {{slot:hero}} 字样")}
+    )
+
+    publish = asyncio.run(review_publish(None, ACTOR, payload))
+
+    assert not publish.ok, "正文带占位符的固定文案被发布了"
+    assert publish.blockers[0].code == "fixed_text_placeholder"
+    assert "占位符" in publish.blockers[0].message
+
+
 def test_发布要求固定素材全员可读_草稿只要求作者可读() -> None:
     payload = _payload(
         prompt="主图 {{slot:hero}}",

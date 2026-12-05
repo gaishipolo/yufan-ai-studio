@@ -18,7 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from core.exceptions import BadRequest, Conflict, UpstreamError
-from infra.archive.base import Location, checksum, read_json, within, write_json
+from infra.archive.base import Location, checksum, is_temporary_key, read_json, within, write_json
 from infra.driver_config import DriverSettings, driver_config
 
 
@@ -101,8 +101,9 @@ class LocalArchiveStorage:
           而 `create()` 之后永远返回 `False`（文件已存在），这个版号/租约成了
           只能人工删文件才能解开的黑洞。
 
-        不支持硬链接的文件系统（部分 SMB 挂载）退回 `open("xb")`：那时只能保住
-        独占，保住内容完整要靠临时文件本身（崩溃时留下的是 `.tmp`，不是正名）。
+        不支持硬链接的文件系统（部分 SMB 挂载）退回 `O_EXCL` 占位 + 原子发布
+        （见 `_create_exclusive`）：那时只能保住独占，内容完整靠「发布是原子的」
+        ——读者要么看到**空文件**，要么看到完整内容，不会看到半截 JSON。
         """
         path = self._path(location)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,7 +116,7 @@ class LocalArchiveStorage:
             except FileExistsError:
                 return False
             except OSError:
-                return self._create_exclusive(path, payload)
+                return self._create_exclusive(path, temporary)
         finally:
             # 清理临时文件失败不能反过来让「已经创建成功」变成一次异常：
             # 调用方会以为没抢到版号，接着算下一个号——于是同一个号被发两次。
@@ -125,12 +126,31 @@ class LocalArchiveStorage:
         return True
 
     @staticmethod
-    def _create_exclusive(path: Path, payload: bytes) -> bool:
-        """硬链接不可用时的兜底：`O_EXCL` 独占，内容完整性退化为尽力而为。"""
+    def _create_exclusive(path: Path, temporary: Path) -> bool:
+        """硬链接不可用时的兜底：`O_EXCL` 独占 + 原子发布内容。
+
+        独占靠 `O_EXCL`（内核保证只有一个赢家）；内容完整靠 `os.replace`
+        （rename 是原子的：读者要么看到**空文件**，要么看到完整内容，不会看到
+        半截 JSON —— 半截 JSON 落在正名上，读侧只能把它当成「读不动」）。
+
+        为什么不用 `os.replace` 直接发布（那会覆盖别人的文件）：两个实例都
+        以为抢到了 → 两个 leader 同时跑不可逆的删除，比一份坏文件糟得多。
+        独占必须先占住名字。
+
+        代价：占位与发布之间有一个极短的窗口，读者会看到**空文件**。读侧必须
+        能自愈（见 `core/coordination.py` 的「读不动 → 当过期租约接管」）。
+        """
         try:
-            with path.open("xb") as stream:
-                stream.write(payload)
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
+            return False
+        os.close(fd)
+        try:
+            os.replace(temporary, path)
+        except OSError:
+            # 发布失败：把占位删掉，别留一个永远读不动的空文件
+            with suppress(OSError):
+                path.unlink(missing_ok=True)
             return False
         return True
 
@@ -145,7 +165,15 @@ class LocalArchiveStorage:
             return []
         root = self.root()
         keys = [p.relative_to(root).as_posix() for p in base.rglob("*") if p.is_file()]
-        return sorted(key for key in keys if key.endswith(suffix))
+        # 过滤原子写留下的 `<名字>.<32hex>.tmp`：进程崩在 rename 之前它就留在盘上。
+        # `create` / `copy` 的注释里说「留一个 .tmp 是无害的」—— 那是对**写入**而言；
+        # 对**枚举**不是：`migrate-archive` 不带 suffix 枚举，会把它当对象搬进目标桶，
+        # 之后每次读都是半截内容（`is_temporary_key` 的说明里记着这条）。
+        return sorted(
+            key
+            for key in keys
+            if key.endswith(suffix) and not is_temporary_key(key)
+        )
 
     def copy(self, source: Path, destination: Location, digest: str | None = None) -> str:
         expected = digest or checksum(source)
@@ -156,10 +184,16 @@ class LocalArchiveStorage:
                 raise Conflict("已有归档文件与本次输入不一致，禁止覆盖")
             return expected
         temporary = target.with_name(target.name + "." + uuid.uuid4().hex + ".tmp")
-        shutil.copyfile(source, temporary)
-        if checksum(temporary) != expected:
-            raise UpstreamError("归档复制校验失败，请检查共享盘连接")
-        temporary.replace(target)
+        try:
+            shutil.copyfile(source, temporary)
+            if checksum(temporary) != expected:
+                raise UpstreamError("归档复制校验失败，请检查共享盘连接")
+            temporary.replace(target)
+        finally:
+            # 失败也要清：临时文件可达 300MB，留在共享盘上只涨不降，
+            # 而且 `list_keys` 会把它当正经文件枚举进去。
+            with suppress(OSError):
+                temporary.unlink(missing_ok=True)
         return expected
 
     def link(self, source: Path, destination: Location, digest: str | None = None) -> str:

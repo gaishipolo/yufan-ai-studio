@@ -63,6 +63,7 @@ from core import trace
 from core.config import settings
 from core.events import get_event_bus
 from core.logging import get_logger
+from core.ports.host import PortUnavailable
 from core.scheduler import periodic
 from db.base import Base, UUIDMixin, utcnow
 from db.session import get_session_factory
@@ -134,6 +135,8 @@ class OutboxReport:
     delivered: int = 0
     failed: int = 0
     remaining: int = 0
+    #: **暂时失败被挂起**的条数（依赖的注入口还没接上）：不算失败、不涨 attempts
+    parked: int = 0
 
     @property
     def healthy(self) -> bool:
@@ -141,7 +144,8 @@ class OutboxReport:
 
     def summary(self) -> str:
         return (
-            f"投递 {self.delivered} 条、失败 {self.failed} 条、仍待投递 {self.remaining} 条"
+            f"投递 {self.delivered} 条、失败 {self.failed} 条、"
+            f"挂起 {self.parked} 条、仍待投递 {self.remaining} 条"
         )
 
 
@@ -237,7 +241,8 @@ async def dispatch_pending(
         return OutboxReport(remaining=total)
 
     delivered_ids: list[str] = []
-    failed: list[tuple[str, str]] = []
+    failed = 0
+    parked = 0
     for event_id, name, payload, trace_id in rows:
         # 投递发生在周期任务里：恢复写入时的 trace，订阅方的日志才能接回原始请求
         previous = trace.adopt(trace_id or "")
@@ -248,33 +253,107 @@ async def dispatch_pending(
             # 其它（本来已经成功的）订阅者——至少一次语义本来就这么要求。
             await bus.publish_strict(name, **_decode(payload))
         except Exception as exc:  # noqa: BLE001 - 单条坏事件不能中断整批
-            failed.append((event_id, f"{type(exc).__name__}: {exc}"[:500]))
+            if _is_port_unavailable(exc):
+                # **暂时失败**（依赖的注入口还没接上）：挂起，不涨 attempts。
+                # 涨 attempts 就会在几次重试后转 `failed` 留档 —— 那样「等库上线后补齐」
+                # 这条承诺就落空了（生成成功，但草稿箱永远缺一条）。
+                await _park(
+                    event_id,
+                    f"{type(exc).__name__}: {exc}"[:500],
+                    session_factory=factory,
+                )
+                parked += 1
+                continue
+            # 逐条记失败：整批结束才记的话，批次中途被取消会把这批失败全丢
+            # → attempts 不涨 → 同一条坏事件无限重投。
+            await _defer(
+                event_id,
+                f"{type(exc).__name__}: {exc}"[:500],
+                session_factory=factory,
+            )
+            failed += 1
         else:
+            # **逐条落 delivered**：整批结束才写的话，批次中途被取消
+            # （调度器有 handler 超时）会把这批进度全丢 → 同一批从头再来
+            # → outbox 只涨不消、下游收尾永不执行。
+            await _mark_delivered(event_id, session_factory=factory)
             delivered_ids.append(event_id)
         finally:
             trace.release(previous)
 
-    # 成功的一批合并成一条 UPDATE；失败的逐条记原因与退避
-    async with factory() as session:
-        if delivered_ids:
-            await session.execute(
-                update(OutboxEvent)
-                .where(OutboxEvent.id.in_(delivered_ids))
-                # 关掉 ORM 的内存求值：sqlite 读回来是 naive datetime，
-                # Python 侧拿它和 aware 的 utcnow 比较会直接 TypeError
-                .execution_options(synchronize_session=False)
-                .values(status=OUTBOX_DELIVERED, delivered_at=utcnow(), updated_at=utcnow())
-            )
-        await session.commit()
-
-    for event_id, error in failed:
-        await _defer(event_id, error, session_factory=factory)
-
     return OutboxReport(
         delivered=len(delivered_ids),
-        failed=len(failed),
+        failed=failed,
         remaining=max(0, total - len(delivered_ids)),
+        parked=parked,
     )
+
+
+#: 挂起一条「暂时失败」事件后，多久再试。挂起不涨 attempts，所以这个值
+#: 只是「多久再看一眼」，不是重试上限。
+_PARK_DELAY_SEC = 300.0
+
+
+def _is_port_unavailable(exc: BaseException) -> bool:
+    """这条失败是不是「依赖的注入口还没接上」。
+
+    `publish_strict` 把订阅者的异常包成 `EventDeliveryError`（原始异常在
+    `failures` 里），所以要往里看一层 —— 直接 `except PortUnavailable`
+    捕不到。
+    """
+    failures = getattr(exc, "failures", None)
+    if failures:
+        return any(isinstance(inner, PortUnavailable) for _label, inner in failures)
+    return isinstance(exc, PortUnavailable)
+
+
+async def _mark_delivered(
+    event_id: str,
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """标记一条已投递。
+
+    **逐条提交**：整批结束才写的话，批次中途被取消（调度器有 handler 超时）
+    会把这批进度全丢 → 同一批从头再来 → outbox 只涨不消、下游收尾永不执行。
+    """
+    async with session_factory() as session:
+        await session.execute(
+            update(OutboxEvent)
+            .where(OutboxEvent.id == event_id)
+            # 关掉 ORM 的内存求值：sqlite 读回来是 naive datetime，
+            # Python 侧拿它和 aware 的 utcnow 比较会直接 TypeError
+            .execution_options(synchronize_session=False)
+            .values(status=OUTBOX_DELIVERED, delivered_at=utcnow(), updated_at=utcnow())
+        )
+        await session.commit()
+
+
+async def _park(
+    event_id: str,
+    error: str,
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+    delay_sec: float = _PARK_DELAY_SEC,
+) -> None:
+    """挂起一条**暂时失败**的事件：状态仍是 pending，attempts 不涨。
+
+    依赖的注入口还没接上（资产库没上线）时，重试几次后转 `failed` 留档，
+    草稿箱就永久缺条目了 —— 而这条链路的承诺恰恰是「等库上线后补齐」。
+    """
+    async with session_factory() as session:
+        await session.execute(
+            update(OutboxEvent)
+            .where(OutboxEvent.id == event_id)
+            .execution_options(synchronize_session=False)
+            .values(
+                last_error=error,
+                available_at=utcnow() + timedelta(seconds=delay_sec),
+                updated_at=utcnow(),
+            )
+        )
+        await session.commit()
+    logger.warning("outbox 事件挂起（等依赖就绪）id=%s err=%s", event_id, error)
 
 
 async def _defer(
@@ -283,14 +362,27 @@ async def _defer(
     *,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """记一次失败并推后重试；到顶转 failed 留档。"""
+    """记一次失败并推后重试；到顶转 failed 留档。
+
+    **attempts 必须原子自增**：这个投递器是**故意**不用 `leader_only` 的
+    （多实例各跑一份，只造成重复投递，不引入「租约持有者挂了 → 没人投递」，
+    见 `dispatch_loop` 的注释），所以两个副本完全可能同时给同一条事件记失败。
+    读-改-写会让两边都读到 `attempts=0`、各写 1 → 丢更新 →
+    重试上限（`OUTBOX_MAX_ATTEMPTS`）实际要 5N 轮才到，退避也永远停在第一档。
+    """
     async with session_factory() as session:
-        row = await session.get(OutboxEvent, event_id)
-        if row is None:
+        # 自增交给数据库，用 RETURNING 拿回新值（退避要按新值算）
+        result = await session.execute(
+            update(OutboxEvent)
+            .where(OutboxEvent.id == event_id)
+            .values(attempts=OutboxEvent.attempts + 1)
+            .returning(OutboxEvent.attempts)
+            .execution_options(synchronize_session=False)
+        )
+        attempts = result.scalar_one_or_none()
+        if attempts is None:
             return
-        attempts = row.attempts + 1
         values: dict[str, Any] = {
-            "attempts": attempts,
             "last_error": error,
             "updated_at": utcnow(),
         }
@@ -313,10 +405,17 @@ async def _defer(
 # --------------------------------------------------------------------------- #
 # 周期投递
 # --------------------------------------------------------------------------- #
+#: 投递器一次跑完的硬上限。默认的 handler 超时是 `max(60, every*2)`，
+#: 对 `every=5` 就是 60 秒 —— 一批 100 条里只要有几条慢（finalize 要下载产物），
+#: 整批就被腰斩。逐条落库后进度不再丢，但这一轮仍然白跑。
+_OUTBOX_DISPATCH_TIMEOUT_SEC = 600.0
+
+
 @periodic(
     "core.outbox",
     every=max(1.0, settings.outbox_dispatch_interval_sec),
     immediate=False,
+    timeout=_OUTBOX_DISPATCH_TIMEOUT_SEC,
 )
 async def dispatch_loop() -> None:
     """框架自带的周期任务：名字用 `core.` 前缀，表示不归属任何业务模块。

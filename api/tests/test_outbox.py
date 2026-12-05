@@ -84,7 +84,9 @@ def test_committed_event_survives_crash_before_publish() -> None:
         assert asyncio.run(dispatch_pending()).delivered == 0
         assert len(seen) == 1
     finally:
-        bus.clear()
+        # 只摘自己那一个：`clear()` 会连 import 期注册的生产订阅者一起清掉，
+        # 后续用例（`test_generation_ingest`）随即静默失效。
+        bus.remove("demo.crash", handler)
 
 
 def test_failed_subscriber_backs_off_instead_of_hot_looping() -> None:
@@ -124,7 +126,7 @@ def test_failed_subscriber_backs_off_instead_of_hot_looping() -> None:
         assert row.available_at.replace(tzinfo=UTC) > utcnow()
         assert asyncio.run(dispatch_pending()).delivered == 0
     finally:
-        bus.clear()
+        bus.remove("demo.broken", boom)
 
 
 def test_one_broken_subscriber_does_not_block_the_others() -> None:
@@ -155,7 +157,8 @@ def test_one_broken_subscriber_does_not_block_the_others() -> None:
         assert report.failed == 1
         assert asyncio.run(_rows())[0].status == OUTBOX_PENDING
     finally:
-        bus.clear()
+        bus.remove("demo.mixed", ok)
+        bus.remove("demo.mixed", boom)
 
 
 def test_exhausted_event_is_marked_failed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -181,7 +184,7 @@ def test_exhausted_event_is_marked_failed(monkeypatch: pytest.MonkeyPatch) -> No
         assert row.status == OUTBOX_FAILED
         assert row.attempts == 1
     finally:
-        bus.clear()
+        bus.remove("demo.giveup", boom)
 
 
 def test_prune_removes_only_old_finished_events() -> None:
@@ -230,6 +233,114 @@ def test_dispatch_jobs_are_registered() -> None:
 
     names = {job.name for job in periodic_jobs()}
     assert {"core.outbox", "core.outbox.prune"} <= names
+
+
+def test_delivered_progress_survives_a_cancelled_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """批次中途被取消时，**已经投递成功的那几条不能丢**。
+
+    整批结束才写 delivered 的形状下，取消会让这批进度全丢 → 同一批从头再来
+    → outbox 只涨不消、下游收尾永不执行。调度器的 handler 超时就是这种取消。
+    """
+    # 关掉 app 的周期投递器：它与本用例赛跑（每 5 秒扫一次 pending），
+    # 会在断言之前把事件投掉，测试就成了「看谁先跑」。
+    monkeypatch.setattr(settings, "outbox_enabled", False)
+    asyncio.run(_reset())
+    bus = get_event_bus()
+
+    async def quick(event: DomainEvent) -> None:
+        return None
+
+    async def slow(event: DomainEvent) -> None:
+        await asyncio.sleep(30)
+
+    bus.add("demo.batch.first", quick)
+    bus.add("demo.batch.second", slow)
+    try:
+
+        async def commit_events() -> None:
+            async with get_session_factory()() as session:
+                await record(session, "demo.batch.first", n=1)
+                await record(session, "demo.batch.second", n=2)
+                await session.commit()
+
+        asyncio.run(commit_events())
+
+        async def scenario() -> None:
+            task = asyncio.create_task(dispatch_pending())
+            await asyncio.sleep(0.3)  # 让第一条先投完、第二条卡住
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        asyncio.run(scenario())
+
+        rows = {row.name: row for row in asyncio.run(_rows())}
+        assert rows["demo.batch.first"].status == OUTBOX_DELIVERED, (
+            "已投递的那条被整批回滚了 → 它会被无限重投"
+        )
+        assert rows["demo.batch.second"].status == OUTBOX_PENDING
+    finally:
+        bus.remove("demo.batch.first", quick)
+        bus.remove("demo.batch.second", slow)
+
+
+def test_attempts_are_incremented_by_the_database() -> None:
+    """attempts 必须由数据库自增，不能读-改-写。
+
+    投递器是**故意**不用 `leader_only` 的（多实例各跑一份，只造成重复投递），
+    所以两个副本完全可能同时给同一条事件记失败。读-改-写会让两边都读到
+    `attempts=0`、各写 1 → 丢更新 → 重试上限实际要 5N 轮才到，
+    退避也永远停在第一档。
+
+    这里用**源码形状**守住：自增必须写在同一条 UPDATE 里。
+    """
+    import inspect
+
+    from db import outbox as outbox_mod
+
+    source = inspect.getsource(outbox_mod._defer)
+    assert "OutboxEvent.attempts + 1" in source, "attempts 不是原子自增"
+    assert "session.get(OutboxEvent" not in source, "attempts 走了读-改-写"
+
+
+def test_temporarily_unavailable_port_parks_the_event_instead_of_failing_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """依赖的注入口还没接上 → **挂起**：不涨 attempts、不转 failed。
+
+    涨 attempts 就会在几次重试后转 `failed` 留档 —— 那样「等库上线后补齐」
+    这条承诺就落空了（生成成功，但草稿箱永远缺一条）。
+    """
+    from core.ports.host import PortUnavailable
+
+    # 同上：周期投递器会在断言前把挂起的事件投掉
+    monkeypatch.setattr(settings, "outbox_enabled", False)
+    asyncio.run(_reset())
+    bus = get_event_bus()
+
+    async def no_port(event: DomainEvent) -> None:
+        raise PortUnavailable("资产库入库端口未注册，等待可用后重试")
+
+    bus.add("demo.parked", no_port)
+    try:
+
+        async def commit_event() -> None:
+            async with get_session_factory()() as session:
+                await record(session, "demo.parked")
+                await session.commit()
+
+        asyncio.run(commit_event())
+        report = asyncio.run(dispatch_pending())
+
+        row = asyncio.run(_rows())[0]
+        assert row.status == OUTBOX_PENDING, "暂时失败不该转终态"
+        assert row.attempts == 0, "挂起不该涨 attempts（否则几次就转 failed 留档）"
+        assert report.parked == 1
+        assert report.failed == 0
+    finally:
+        bus.remove("demo.parked", no_port)
 
 
 def test_dispatch_loop_respects_switch(monkeypatch: pytest.MonkeyPatch) -> None:

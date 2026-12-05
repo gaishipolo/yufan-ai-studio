@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -39,6 +40,7 @@ import httpx
 
 from core.exceptions import BadRequest, NotImplementedFeature, UpstreamError
 from core.logging import get_logger
+from core.ports.billing import BillingSample
 from core.prompt_refs import translate_or_original, translate_prompt
 from infra.ai.base import (
     Capability,
@@ -109,7 +111,8 @@ class GrsaiSettings(DriverSettings):
     timeout_sec: float = 30.0
 
 
-# 配置热生效（D3）：mtime 指纹缓存替代原 lru_cache，改 .env 下次请求即生效。
+# 配置热生效（D3）：缓存键是「运行时配置 revision + 环境变量快照」，经配置写入
+# 接口改的值下次请求即生效（手改 `.env` 要重启或经配置接口落库）。
 # getter 名字与签名不变，测试里的 monkeypatch 与调用点都无需改。
 get_grsai_settings = vendor_settings(GrsaiSettings, env_prefix="GRSAI")
 
@@ -460,10 +463,23 @@ class GrsaiImageDriver:
     # 分别说清走哪条通道。
     accepted_media_formats = {"image": frozenset({MediaChannel.BASE64})}
     reference_limits = {"image": ReferenceLimit(max_count=_MAX_IMAGE_REFERENCES)}
+    # 上游按积分计费：运维页需要为这个驱动配「1 积分 = 多少元」。
+    billing_credits = True
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self.settings = get_grsai_settings()
         self.transport = transport
+
+    @property
+    def settings(self) -> GrsaiSettings:
+        """每次取最新配置，不在实例上缓存。
+
+        驱动由注册表在**运行时配置加载之前**实例化；把 settings 存进 `__init__`
+        等于把那一刻的空快照永久钉在实例上 —— 之后运维页保存的密钥、网关地址
+        都不会生效，且刷新驱动也不会替换已加载的实例（症状：页面显示已配置，
+        提交却报「未配置 GRSAI_API_KEY」）。getter 自带 revision 缓存，这里按需
+        读取即可。
+        """
+        return get_grsai_settings()
 
     # ------------------------------------------------------------------ 提交
     async def submit(self, request: GenerationRequest) -> Any:
@@ -537,6 +553,7 @@ class GrsaiImageDriver:
                     output_url=url,
                     # 成图本身就是封面（与既有生图驱动一致）。
                     cover_url=url,
+                    billing=grsai_credit_sample(body, external_ref=task_id),
                 )
         return task_id
 
@@ -584,6 +601,8 @@ class GrsaiImageDriver:
             unknown_state=GenerationState.FAILED,
             unknown_error=f"Grsai 返回了无法识别的任务状态（{status or '空'}）",
             failed_progress=100,
+            # 只有成功分支会挂上（见 `progress_from_status`）。
+            billing=grsai_credit_sample(body, external_ref=task_id),
         )
 
     # ------------------------------------------------------------------ 取消
@@ -676,6 +695,36 @@ def _image_payload(
     if output_format:
         payload["outputFormat"] = output_format
     return payload
+
+
+def grsai_credit_sample(
+    body: Mapping[str, Any], *, external_ref: str
+) -> BillingSample | None:
+    """从成功响应里取 `usage.credits`，组装成一条**已结算**的积分样本。
+
+    上游的积分口径只有一个键（`usage.credits`），生图与视频共用。缺字段、
+    非数字、负数一律返回 `None`（未知），不猜 0：把「没解析到」记成 0 等于
+    凭空把一笔花费抹掉，且没有任何报错。
+    """
+    usage = body.get("usage")
+    if not isinstance(usage, Mapping):
+        return None
+    raw = usage.get("credits")
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        value = Decimal(str(raw))
+    except (InvalidOperation, ValueError):
+        return None
+    if not value.is_finite() or value < 0:
+        return None
+    return BillingSample(
+        kind="credits",
+        value=value,
+        unit="credit",
+        stage="settled",
+        external_ref=external_ref or None,
+    )
 
 
 def grsai_first_url(body: Mapping[str, Any]) -> str:

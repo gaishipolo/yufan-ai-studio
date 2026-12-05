@@ -52,6 +52,7 @@ from modules.model_driver.drivers.grsai import (
     RESULT_PATH,
     GrsaiSettings,
     get_grsai_settings,
+    grsai_credit_sample,
     grsai_first_url,
     grsai_headers,
     grsai_http_error,
@@ -174,10 +175,16 @@ class GrsaiVideoDriver:
             max_count=_MAX_AUDIO_REFERENCES, max_seconds=_MAX_AUDIO_SECONDS
         ),
     }
+    # 上游按积分计费：运维页需要为这个驱动配「1 积分 = 多少元」。
+    billing_credits = True
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self.settings: GrsaiSettings = get_grsai_settings()
         self.transport = transport
+
+    @property
+    def settings(self) -> GrsaiSettings:
+        """每次取最新配置；理由见 `grsai.GrsaiImageDriver.settings`。"""
+        return get_grsai_settings()
 
     # ------------------------------------------------------------------ 提交
     async def submit(self, request: GenerationRequest) -> Any:
@@ -246,6 +253,7 @@ class GrsaiVideoDriver:
                     state=GenerationState.SUCCEEDED,
                     progress=100,
                     output_url=url,
+                    billing=grsai_credit_sample(body, external_ref=task_id),
                 )
         return task_id
 
@@ -291,6 +299,8 @@ class GrsaiVideoDriver:
             unknown_state=GenerationState.FAILED,
             unknown_error=f"Grsai 返回了无法识别的任务状态（{status or '空'}）",
             failed_progress=100,
+            # 只有成功分支会挂上（见 `progress_from_status`）。
+            billing=grsai_credit_sample(body, external_ref=task_id),
         )
 
     # ------------------------------------------------------------------ 取消

@@ -74,7 +74,13 @@ export default function TaskCenterPage() {
 
   /* ---------- 筛选条件全部由 URL 承载：可分享 / 可回退 / 刷新不丢 ---------- */
   const statusParam = searchParams.get('status') ?? 'all';
-  const status = (['all', 'queued', 'running', 'completed', 'failed', 'attention'].includes(statusParam) ? statusParam : 'all') as StatusFilter;
+  const status = (
+    ['all', 'queued', 'running', 'completed', 'failed', 'attention', 'cancelled'].includes(
+      statusParam,
+    )
+      ? statusParam
+      : 'all'
+  ) as StatusFilter;
   const sourceParam = searchParams.get('source') ?? 'all';
   const source = (['all', 'video', 'image'].includes(sourceParam) ? sourceParam : 'all') as TaskFeedSource;
   const keyword = searchParams.get('keyword') ?? '';
@@ -307,6 +313,7 @@ export default function TaskCenterPage() {
     { value: 'running', label: '进行中', count: stats?.running },
     { value: 'completed', label: '已完成', count: stats?.completed },
     { value: 'failed', label: '失败', count: stats?.failed },
+    { value: 'cancelled', label: '已取消', count: stats?.cancelled },
     { value: 'attention', label: '待处理', count: stats?.attention },
   ];
 
@@ -422,6 +429,7 @@ export default function TaskCenterPage() {
                   <ImageTaskCard
                     key={item.key}
                     item={item.image}
+                    cost={item.cost}
                     selected={selected.has(item.id)}
                     onToggleSelect={toggleSelect}
                     onOpen={openPreview}

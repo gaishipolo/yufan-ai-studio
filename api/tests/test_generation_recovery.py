@@ -396,6 +396,40 @@ async def test_submit_unknown_past_driver_budget_is_failed(
     assert (await _status(rid))[0] == STATUS_FAILED
 
 
+async def test_submit_window_follows_the_database_clock(
+    created_ids: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """提交窗口的「现在」取数据库时钟：把时钟拨回起点之前，窗口仍开着。
+
+    提交窗口的起点是**别的机器**写的（那一台负责提交）。若判定用本机时钟，
+    两台机器的时钟偏差会随时长累积 —— 窗口内的记录会被提前判死，而上游可能
+    已经受理并计费，用户重试就是第二笔账单。
+    """
+    _router(monkeypatch, supports_poll=True)
+    monkeypatch.setattr(
+        "generation.recovery.submit_budget_sec",
+        lambda kind, model: 600.0,
+    )
+    rid = await _insert(
+        submit_attempts=1,
+        started_at=datetime.now(tz=UTC) - timedelta(seconds=601),
+    )
+    created_ids.append(rid)
+
+    # 数据库时钟被拨回 10 分钟前：「已过去 601 秒」其实是「才过去 1 秒」
+    shifted = datetime.now(tz=UTC) - timedelta(seconds=600)
+
+    async def fake_read_now(session: object) -> datetime:
+        return shifted
+
+    monkeypatch.setattr("generation.recovery.read_now", fake_read_now)
+
+    counts = await recover_kind("image", runner=_Runner())  # type: ignore[arg-type]
+
+    assert counts["needs_review"] == 0
+    assert (await _status(rid))[0] != STATUS_FAILED
+
+
 def test_video_reconcile_threshold_covers_submit_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

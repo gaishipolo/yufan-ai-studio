@@ -89,6 +89,24 @@ def route_template(scope: Mapping[str, Any]) -> str:
     path = getattr(route, "path", None)
     actual = scope.get("path")
     if not isinstance(path, str) or not path:
+        # 没有路由对象：命中了**静态挂载**（Starlette 不给 Mount 设
+        # `scope["route"]`），或者压根没匹配上（404）。
+        # 两者用 `root_path` 分开：挂载命中时它是挂载点前缀（"/assets"），
+        # 404 时是空串。要求 `path` 确实以它开头 —— 标签是路径的前缀，
+        # 不能是一句与真实路径无关的话（服务器自己的 root_path 也走这里）。
+        #
+        # 为什么不按真实路径记：`/assets/index-<内容hash>.js` 这种文件名每次
+        # build 都变 —— 每个文件名一条时间序列（再乘状态码），旧序列永不消失，
+        # 指标序列额度会被静态资源吃光。用挂载点前缀则全部静态资源共用一条 ✓。
+        mount = scope.get("root_path")
+        actual_path = scope.get("path")
+        if (
+            isinstance(mount, str)
+            and mount
+            and isinstance(actual_path, str)
+            and actual_path.startswith(mount)
+        ):
+            return mount
         return "unmatched"
     if not isinstance(actual, str) or not actual:
         return path

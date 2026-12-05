@@ -7,7 +7,7 @@ import type {TagOut, TemplateSpecOut} from '@/shared/api/schema';
 import {SpecLibrary} from './SpecLibrary';
 import {confirmStillValid} from './submitGuard';
 
-const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, tagState} = vi.hoisted(() => ({
+const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, tagState, estimateState, rangeState} = vi.hoisted(() => ({
   compileMock: vi.fn(),
   createTaskMock: vi.fn(),
   generateImageMock: vi.fn(),
@@ -23,6 +23,16 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
   /* 筛选条选中后传给 usePublishedSpecs 的 tagIds —— 守卫「真的发后端筛了」。 */
   publishedTagCalls: [] as string[][],
   tagState: {current: [] as TagOut[]},
+  /* 右栏预估：钩子返回什么、被哪一组 (key, version, model) 调用过。 */
+  estimateState: {
+    current: {isPending: false, error: null as unknown, data: undefined as unknown},
+    calls: [] as [string | null, number | null, string | null][],
+  },
+  /* 多模型区间：同上，另记 (key, version, models) 三元组。 */
+  rangeState: {
+    current: {isPending: false, error: null as unknown, data: undefined as unknown},
+    calls: [] as [string | null, number | null, string[]][],
+  },
 }));
 
 vi.mock('@/entities/template-spec/api/spec.queries', () => ({
@@ -47,6 +57,14 @@ vi.mock('@/entities/template-spec/api/spec.queries', () => ({
   },
   useTemplateTags: () => ({data: tagState.current, isPending: false}),
   useSpecCompile: () => ({mutateAsync: compileMock, isPending: false}),
+  useSpecEstimatedCost: (key: string | null, version: number | null, model: string | null) => {
+    estimateState.calls.push([key, version, model]);
+    return estimateState.current;
+  },
+  useSpecEstimatedCostModels: (key: string | null, version: number | null, models: string[]) => {
+    rangeState.calls.push([key, version, models]);
+    return rangeState.current;
+  },
 }));
 
 vi.mock('@/entities/task/api/task.queries', () => ({
@@ -110,6 +128,7 @@ const SPEC: TemplateSpecOut = {
   name: '商品替换',
   description: '',
   ownerId: 'u1',
+  ownerName: '老大',
   status: 'published',
   revision: 1,
   fingerprint: 'fp',
@@ -171,6 +190,14 @@ const LIBTV = {
   },
 };
 
+const SECOND_VIDEO = {
+  ...LIBTV,
+  id: 'grsai_video-wan-3.0',
+  label: 'Grsai · Wan 3.0',
+  provider: 'grsai_video',
+  isDefault: false,
+};
+
 /** 模板独立的两级标签词表（与素材库词表无关）。 */
 const TEMPLATE_TAGS: TagOut[] = [
   {id: 'tt-product', name: '产品', depth: 1, specCount: 2},
@@ -198,6 +225,14 @@ beforeEach(() => {
   tagState.current = TEMPLATE_TAGS;
   publishedState.emptyWhenFiltered = false;
   publishedTagCalls.length = 0;
+  estimateState.calls.length = 0;
+  estimateState.current = {
+    isPending: false,
+    error: null,
+    data: {amountFen: 1234, samples: 3, scope: 'model', convertedShare: 0, windowDays: 30},
+  };
+  rangeState.calls.length = 0;
+  rangeState.current = {isPending: false, error: null, data: undefined};
   modelsMock.mockImplementation((capability: string) =>
     capability === 'video' ? [LIBTV] : [],
   );
@@ -231,6 +266,13 @@ async function fillRequiredSlot(user: ReturnType<typeof userEvent.setup>) {
   const item = await screen.findByTitle('商品图.png');
   await user.click(item);
 }
+
+describe('模板库：卡片信息', () => {
+  it('模板卡显示封装人', async () => {
+    renderLibrary();
+    expect((await screen.findAllByText(/封装人 · 老大/)).length).toBeGreaterThan(0);
+  });
+});
 
 describe('模板库：生成前的二次确认', () => {
   it('点「生成视频」先弹确认框，此时还没提交任何东西', async () => {
@@ -866,5 +908,189 @@ describe('模板库：模型目录未就绪', () => {
     expect(button).toBeDisabled();
     expect(createTaskMock).not.toHaveBeenCalled();
     expect(generateImageMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('模板库：右栏预估花费', () => {
+  it('按选中的模板与版本取近 30 天预估', async () => {
+    renderLibrary();
+
+    expect(await screen.findByText('近 30 天预估 ¥12.34（3 次成功任务）')).toBeInTheDocument();
+    /* 预估是「这个模板这一版这一模型」的：换任何一项都要重新问。 */
+    expect(estimateState.calls.at(-1)).toEqual([
+      'product-replace',
+      3,
+      'libtv-wan3-replacement',
+    ]);
+  });
+
+  it('样本不足时说明暂无预估，不编造金额', async () => {
+    estimateState.current = {
+      isPending: false,
+      error: null,
+      data: {amountFen: null, samples: 0, scope: 'insufficient', convertedShare: 0, windowDays: 30},
+    };
+    renderLibrary();
+
+    expect(await screen.findByText('近 30 天样本不足，暂无预估')).toBeInTheDocument();
+    expect(screen.queryByText(/近 30 天预估/)).toBeNull();
+  });
+
+  it('回退到整个模板 / 含折算时把口径写在括号里', async () => {
+    estimateState.current = {
+      isPending: false,
+      error: null,
+      data: {amountFen: 1234, samples: 5, scope: 'key', convertedShare: 0.4, windowDays: 30},
+    };
+    renderLibrary();
+
+    expect(
+      await screen.findByText('近 30 天预估 ¥12.34（5 次成功任务，跨模型、跨版本，含折算）'),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['model_key', '近 30 天预估 ¥12.34（5 次成功任务，跨版本）'],
+    ['version', '近 30 天预估 ¥12.34（5 次成功任务，跨模型）'],
+    ['model', '近 30 天预估 ¥12.34（5 次成功任务）'],
+  ] as const)('scope=%s 时写明离当前选择有多远', async (scope, text) => {
+    estimateState.current = {
+      isPending: false,
+      error: null,
+      data: {amountFen: 1234, samples: 5, scope, convertedShare: 0, windowDays: 30},
+    };
+    renderLibrary();
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('多模型模板展示各模型区间，不随当前选中模型变', async () => {
+    specState.current = {
+      ...SPEC,
+      latest: {
+        ...SPEC.latest,
+        allowedModels: [LIBTV.id, SECOND_VIDEO.id],
+      },
+    };
+    modelsMock.mockImplementation((capability: string) =>
+      capability === 'video' ? [LIBTV, SECOND_VIDEO] : [],
+    );
+    rangeState.current = {
+      isPending: false,
+      error: null,
+      data: {
+        models: [
+          {
+            model: LIBTV.id,
+            amountFen: 1234,
+            samples: 3,
+            scope: 'model',
+            convertedShare: 0,
+          },
+          {
+            model: SECOND_VIDEO.id,
+            amountFen: 2000,
+            samples: 4,
+            scope: 'model_key',
+            convertedShare: 0.5,
+          },
+        ],
+        windowDays: 30,
+      },
+    };
+    renderLibrary();
+
+    expect(
+      await screen.findByText(
+        '近 30 天预估 ¥12.34–¥20.00（2 个模型，7 次成功任务，含跨版本，含折算）',
+      ),
+    ).toBeInTheDocument();
+    expect(rangeState.calls.at(-1)).toEqual([
+      'product-replace',
+      3,
+      [LIBTV.id, SECOND_VIDEO.id],
+    ]);
+  });
+
+  it('多模型里部分模型样本不足时写明覆盖范围', async () => {
+    specState.current = {
+      ...SPEC,
+      latest: {
+        ...SPEC.latest,
+        allowedModels: [LIBTV.id, SECOND_VIDEO.id],
+      },
+    };
+    modelsMock.mockImplementation((capability: string) =>
+      capability === 'video' ? [LIBTV, SECOND_VIDEO] : [],
+    );
+    rangeState.current = {
+      isPending: false,
+      error: null,
+      data: {
+        models: [
+          {model: LIBTV.id, amountFen: 1234, samples: 3, scope: 'model', convertedShare: 0},
+          {
+            model: SECOND_VIDEO.id,
+            amountFen: null,
+            samples: 1,
+            scope: 'insufficient',
+            convertedShare: 0,
+          },
+        ],
+        windowDays: 30,
+      },
+    };
+    renderLibrary();
+
+    expect(
+      await screen.findByText('近 30 天预估 ¥12.34（覆盖 1/2 个模型，3 次成功任务）'),
+    ).toBeInTheDocument();
+  });
+
+  it('多模型全部样本不足时同样只说不编', async () => {
+    specState.current = {
+      ...SPEC,
+      latest: {
+        ...SPEC.latest,
+        allowedModels: [LIBTV.id, SECOND_VIDEO.id],
+      },
+    };
+    modelsMock.mockImplementation((capability: string) =>
+      capability === 'video' ? [LIBTV, SECOND_VIDEO] : [],
+    );
+    rangeState.current = {
+      isPending: false,
+      error: null,
+      data: {
+        models: [
+          {model: LIBTV.id, amountFen: null, samples: 0, scope: 'insufficient', convertedShare: 0},
+          {
+            model: SECOND_VIDEO.id,
+            amountFen: null,
+            samples: 0,
+            scope: 'insufficient',
+            convertedShare: 0,
+          },
+        ],
+        windowDays: 30,
+      },
+    };
+    renderLibrary();
+
+    expect(await screen.findByText('近 30 天样本不足，暂无预估')).toBeInTheDocument();
+  });
+
+  it('接口不可用（mock / 端口未接）时按样本不足处理', async () => {
+    estimateState.current = {isPending: false, error: new Error('端口未接'), data: undefined};
+    renderLibrary();
+
+    expect(await screen.findByText('近 30 天样本不足，暂无预估')).toBeInTheDocument();
+  });
+
+  it('还在算的时候先占住一行，不让右栏跳', async () => {
+    estimateState.current = {isPending: true, error: null, data: undefined};
+    renderLibrary();
+
+    expect(await screen.findByText('预估花费计算中…')).toBeInTheDocument();
   });
 });

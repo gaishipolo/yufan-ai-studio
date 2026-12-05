@@ -170,6 +170,26 @@ class EventBus:
     async def _invoke(handler: Handler, event: DomainEvent) -> None:
         await handler(event)
 
+    def remove(self, name: str, handler: Handler) -> bool:
+        """摘掉一个订阅；返回是否真的摘到了。
+
+        给「**临时**订阅」用：用例自己加的探针订阅必须在结束时只摘自己那一个。
+        以前用例只能 `clear()` 整条总线 —— 那会把 import 期注册的生产订阅者
+        （如 `generation.finalize` 的入库钩子）一起清掉，后续用例静默失效，
+        而症状是「单跑绿、按某个顺序跑红」这种最难查的形态。
+        """
+        subs = self._subs.get(name)
+        if not subs:
+            return False
+        kept = [sub for sub in subs if sub.handler is not handler]
+        if len(kept) == len(subs):
+            return False
+        if kept:
+            self._subs[name] = kept
+        else:
+            del self._subs[name]
+        return True
+
     # ------------------------------------------------------------------ 视图
     def subscribers(self, name: str) -> int:
         return len(self._subs.get(name, [])) + len(self._subs.get(WILDCARD, []))

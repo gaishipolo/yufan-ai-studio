@@ -42,6 +42,7 @@ from typing import Protocol, runtime_checkable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import Unavailable
+from core.ports.host import Port
 
 __all__ = [
     "LibraryReferenceChecker",
@@ -95,8 +96,9 @@ class _Entry:
     checker: LibraryReferenceChecker
 
 
-# name -> 实际接上的实现
-_sources: dict[str, _Entry] = {}
+#: name -> 实际接上的实现。**走 `Port`**：重名注册直接炸，不静默覆盖 ——
+#: 覆盖掉的那一方就等于「没问过」，而「查不到就算没人用」在这里等于永久丢数据。
+_sources: Port[_Entry] = Port("library-references", multi=True)
 # name -> 声明它的模块（代表「必须接上」的集合）
 _expected: dict[str, str] = {}
 
@@ -118,7 +120,12 @@ def register_library_references(
     `declare_expected_library_reference_sources()` 单独对账，静态完备性由 AST 守卫保证。
     """
     key = name or f"_anonymous_{id(port):x}"
-    _sources[key] = _Entry(module=module or "_runtime", checker=port)
+    # 同名重复注册 → `Port` 直接抛 `RegistryError`（不许静默覆盖）
+    _sources.provide(
+        _Entry(module=module or "_runtime", checker=port),
+        key=key,
+        owner="core.ports.library_references",
+    )
     _declare(key, module or "_runtime")
     return port
 
@@ -134,8 +141,17 @@ def bind_library_reference_sources(
     for source in sources:
         if not source.name:
             raise ValueError(f"模块 {module} 声明了没有 name 的引用来源")
-        _sources[source.name] = _Entry(module=module, checker=source.checker)
+        # 先声明再登记：两个模块抢同一个名字要在**登记之前**就被拦住，
+        # 否则后者会把前者顶掉（顶掉 = 少问一方 = 永久丢数据）。
         _declare(source.name, module)
+        # 同一个模块重复绑定是**正常**的（模块被重复 import、发现缓存清空后重扫、
+        # 测试重新装配）→ 允许替换；两个模块抢同一个名字由上面那行挡住。
+        _sources.provide(
+            _Entry(module=module, checker=source.checker),
+            key=source.name,
+            owner=module,
+            replace=True,
+        )
 
 
 def declare_expected_library_reference_sources(specs: Sequence[object]) -> None:
@@ -168,7 +184,7 @@ def library_reference_gaps() -> list[str]:
     return [
         f"来源 {name}（应由 {module} 提供）未注册"
         for name, module in sorted(_expected.items())
-        if name not in _sources
+        if _sources.get(name) is None
     ]
 
 
@@ -183,7 +199,7 @@ def library_references_ready() -> bool:
 
 def has_library_references() -> bool:
     """是否有来源接上；**不代表完备**，删除判定请用 `library_reference_gaps()`。"""
-    return bool(_sources)
+    return _sources.has()
 
 
 def library_reference_count() -> int:
@@ -193,7 +209,7 @@ def library_reference_count() -> int:
 
 def reset_library_references() -> None:
     """仅测试用：清空全部来源与声明。"""
-    _sources.clear()
+    _sources.reset()
     _expected.clear()
 
 
@@ -214,7 +230,7 @@ async def ask_library_references(
     merged: dict[str, list[str]] = {}
     # 串行而非 gather：checker 用的是调用方的 session，同一个 AsyncSession
     # 不能并发 execute（见模块 docstring 的「为什么不并发聚合」）。
-    for entry in list(_sources.values()):
+    for entry in list(_sources.items().values()):
         result = await entry.checker.references(session, asset_ids)
         for asset_id, descriptions in result.items():
             bucket = merged.setdefault(asset_id, [])

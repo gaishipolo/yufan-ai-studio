@@ -66,7 +66,7 @@ const provider = {
   apiKeyMasked: 'sk-c***x5ky',
   apiKeyFingerprint: '7f826811',
   models: [{ id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash' }],
-  source: 'env_file',
+  source: 'database',
 };
 
 describe('LLM 配置页', () => {
@@ -111,6 +111,8 @@ describe('LLM 配置页', () => {
     expect(await screen.findByText('minimax')).toBeInTheDocument();
     expect(screen.getByText('sk-c***x5ky')).toBeInTheDocument();
     expect(screen.getByText('minimax/flash')).toBeInTheDocument();
+    // 来源取自 `source: database`：页面不该再说「配置文件」
+    expect(screen.getByText('数据库')).toBeInTheDocument();
   });
 
   it('展示默认模型与降级顺序并保存', async () => {

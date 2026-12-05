@@ -24,8 +24,10 @@ from core.ports.host import Port
 from core.schema import CamelModel, UtcDateTime
 
 #: 与任务中心的状态页签同一套取值。`queued` 是筛选条件（不是分组），
-#: 记录本身的 `group` 只会落在 running / completed / failed / attention。
-FeedGroup = Literal["all", "queued", "running", "completed", "failed", "attention"]
+#: 记录本身的 `group` 只会落在 running / completed / failed / attention / cancelled。
+FeedGroup = Literal[
+    "all", "queued", "running", "completed", "failed", "attention", "cancelled"
+]
 
 
 class GenerationFeedQuery(CamelModel):
@@ -52,6 +54,10 @@ class ImageFeedItem(CamelModel):
 
     id: str = Field(description="生图记录 ID")
     title: str = Field(description="展示标题（记录名）")
+    owner_id: str = Field(description="归属用户 ID")
+    owner_name: str = Field(
+        default="", description="归属用户显示名（按组织目录解析；查不到时为空串）"
+    )
     status: str = Field(description="原始状态：queued / running / succeeded / failed")
     group: FeedGroup = Field(description="统一筛选分组")
     created_at: UtcDateTime = Field(description="创建时间（UTC）")
@@ -90,6 +96,7 @@ class GenerationFeedStats(CamelModel):
     completed: int = Field(default=0, description="已完成且有成图")
     failed: int = Field(default=0, description="失败")
     attention: int = Field(default=0, description="已完成但没有成图，或状态未知")
+    cancelled: int = Field(default=0, description="已取消（当前只有视频任务会产生）")
 
 
 class GenerationFeedPage(CamelModel):

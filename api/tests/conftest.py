@@ -57,6 +57,7 @@ os.environ.update(
 )
 
 import pytest  # noqa: E402
+from billing_support import restore_billing_port  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import create_app  # noqa: E402
@@ -123,6 +124,25 @@ def _assembled_ports() -> None:
             bind_library_reference_sources(spec.name, spec.library_reference_sources)
     if _PERIODIC_SNAPSHOT:
         restore_periodic_jobs(_PERIODIC_SNAPSHOT)
+
+
+@pytest.fixture(autouse=True)
+def _restore_billing_port() -> Iterator[None]:
+    """每个用例**正文之后**把计费端口复位成真实实现。
+
+    为什么必须在正文之后：`tests/test_billing_port.py` 的正文里就要 `reset_billing()`
+    验「未注册时读接口返回中性值」，夹具提前注册会把它测没——那是那个用例真正要测的东西。
+
+    为什么必须复位：实现是 **import 期注册**的（`infra/billing/__init__.py`），而
+    `reset_billing()` 之后模块已在 `sys.modules` 里、不会重跑，于是整场会话余下的
+    `billing()` 都是 `None`。后续用例（T6/T7）直接调它时拿到不报错的中性值，
+    断言读起来像「功能没接上」。复位助手与回归用例在 `tests/billing_support.py`。
+
+    开销：端口里有实现时只是一次字典判空（`has_billing()`），从不构造实现——
+    不碰计费的用例因此没有可见副作用。
+    """
+    yield
+    restore_billing_port()
 
 
 @pytest.fixture

@@ -21,6 +21,7 @@ from core.ports.generation_feed import (
     GenerationFeedStats,
     ImageFeedItem,
 )
+from core.ports.org_directory import user_names
 from db.session import get_session_factory
 from generation.spec import (
     STATUS_FAILED,
@@ -74,6 +75,9 @@ def _status_condition(status: str) -> Any:
         return literal(status) == _GROUP
     if status == "queued":
         return ImageJob.status == STATUS_QUEUED
+    if status == "cancelled":
+        # 生图没有取消状态：返回一个恒假条件，避免取消页签退化成「显示全部生图」。
+        return ImageJob.status == "cancelled"
     return None
 
 
@@ -117,10 +121,14 @@ async def read_generation_feed(query: GenerationFeedQuery) -> GenerationFeedPage
         urls = await artifact_urls(
             [value for job in jobs for value in (job.cover_url, job.output_url)]
         )
+        # 归属人只在出参里给，表里只有 owner_id。整页一次解析，别逐条查。
+        names = await user_names(session, [job.owner_id for job in jobs])
         items = [
             ImageFeedItem(
                 id=job.id,
                 title=job.name,
+                owner_id=job.owner_id,
+                owner_name=names.get(job.owner_id, ""),
                 status=job.status,
                 group=_group_of(job),
                 created_at=job.created_at,

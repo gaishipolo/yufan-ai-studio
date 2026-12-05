@@ -10,7 +10,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from functools import lru_cache
+from typing import Any
 
 from core.config import settings
 from infra.archive.base import ArchiveStorage, checksum, lease, read_json, within, write_json
@@ -31,6 +33,41 @@ from infra.loader import load_driver
 @lru_cache
 def get_archive_storage() -> ArchiveStorage:
     return load_driver("archive", settings.archive_driver)
+
+
+class _ArchiveLeaseStore:
+    """把归档存储适配成 core 认的窄协议（选主租约用）。
+
+    core 不能反向 import infra → 协议在 core，实现在这里，由 infra 注入
+    （见 `bind_core_lease_store`）。
+    """
+
+    def exists(self, location: Any) -> bool:
+        return get_archive_storage().exists(location)
+
+    def read(self, location: Any) -> Any:
+        return get_archive_storage().read(location)
+
+    def create(self, location: Any, value: Any) -> bool:
+        return get_archive_storage().create(location, value)
+
+    def remove(self, location: Any) -> None:
+        get_archive_storage().remove(location)
+
+    def modified_at(self, location: Any) -> datetime | None:
+        return get_archive_storage().modified_at(location)
+
+
+def bind_core_lease_store() -> None:
+    """把归档存储接到 core 的选主租约端口上。
+
+    **由装配层显式调用**（`api/app.py` 的 `create_app()`），不在 import 期自动
+    接线：import 期接线会与 `core` 形成环（core → infra → core）—— 而 core 侧
+    一旦有模块级 import infra，这条环就成立（守卫见 `tests/test_architecture.py`）。
+    """
+    from core.coordination import bind_leader_lease_store
+
+    bind_leader_lease_store(_ArchiveLeaseStore())
 
 
 def reset_archive_storage() -> None:

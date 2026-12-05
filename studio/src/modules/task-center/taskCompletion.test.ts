@@ -64,6 +64,14 @@ describe('completedSince', () => {
 
     expect(done.map((item) => item.key)).toEqual(['video:a', 'image:b']);
   });
+
+  it('取消不是「生成完成」提醒', () => {
+    const previous = toSnapshotMap([{ key: 'video:1', group: 'running', title: '一条任务' }]);
+    const done = completedSince(previous, [
+      { key: 'video:1', group: 'cancelled', title: '一条任务' },
+    ]);
+    expect(done).toEqual([]);
+  });
 });
 
 describe('completionMessage', () => {

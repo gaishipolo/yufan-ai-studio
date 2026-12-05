@@ -167,6 +167,12 @@ async def test_success_maps_url_and_task_id(captured: dict[str, Any]) -> None:
     assert progress.external_id == "task_ABC123", "任务号要落库，用于账单对账"
     assert progress.output_url and progress.output_url.endswith("output.png")
     assert progress.cover_url == progress.output_url
+    # Agnes 免费：明确落一条 0 元结算，任务中心才会显示「免费」而不是「未知」。
+    billing = progress.billing
+    assert billing is not None
+    assert (billing.kind, billing.unit, billing.stage) == ("money", "cny_yuan", "settled")
+    assert billing.value == 0
+    assert billing.external_ref == "task_ABC123"
     assert captured["url"] == "https://agnes.example/v1/images/generations"
     assert captured["authorization"] == "Bearer sk-test-key"
 

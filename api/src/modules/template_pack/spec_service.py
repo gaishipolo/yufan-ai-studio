@@ -30,6 +30,7 @@ from core.exceptions import BadRequest, Conflict, NotFound, StateChanged
 from core.param_schema import resolve_params
 from core.ports.library_lookup import get_library_lookup
 from core.ports.model_generation import get_model_generation
+from core.ports.org_directory import user_names
 from core.ports.template_usage import template_usage_counts
 from core.template_spec import (
     CompiledRequest,
@@ -229,7 +230,10 @@ async def _spec_out_of(
 ) -> TemplateSpecOut:
     latest = await _latest(session, head)
     slots = await _slots(session, latest.id) if latest is not None else []
-    return _spec_out(head, latest, slots, include_draft=include_draft)
+    out = _spec_out(head, latest, slots, include_draft=include_draft)
+    names = await user_names(session, [head.owner_id])
+    out.owner_name = names.get(head.owner_id, "")
+    return out
 
 
 async def _spec_outs_of(
@@ -242,40 +246,43 @@ async def _spec_outs_of(
     `(spec_id, version) IN (...)` 这种方言敏感的行值比较。
     """
     wanted = [head for head in heads if head.current_version > 0]
+    out: list[TemplateSpecOut] = []
     if not wanted:
-        return [_spec_out(head, None, [], include_draft=include_draft) for head in heads]
-
-    latest_by_spec: dict[str, TemplateSpecVersion] = {}
-    version_rows = await session.scalars(
-        select(TemplateSpecVersion).where(
-            TemplateSpecVersion.spec_id.in_([head.id for head in wanted])
-        )
-    )
-    current = {head.id: head.current_version for head in wanted}
-    for version in version_rows:
-        if version.version == current.get(version.spec_id):
-            latest_by_spec[version.spec_id] = version
-
-    slots_by_version: dict[str, list[TemplateSpecSlot]] = {}
-    version_ids = [row.id for row in latest_by_spec.values()]
-    if version_ids:
-        slot_rows = await session.scalars(
-            select(TemplateSpecSlot)
-            .where(TemplateSpecSlot.version_id.in_(version_ids))
-            .order_by(
-                TemplateSpecSlot.version_id,
-                TemplateSpecSlot.position,
-                TemplateSpecSlot.slot_key,
+        out = [_spec_out(head, None, [], include_draft=include_draft) for head in heads]
+    else:
+        latest_by_spec: dict[str, TemplateSpecVersion] = {}
+        version_rows = await session.scalars(
+            select(TemplateSpecVersion).where(
+                TemplateSpecVersion.spec_id.in_([head.id for head in wanted])
             )
         )
-        for slot in slot_rows:
-            slots_by_version.setdefault(slot.version_id, []).append(slot)
+        current = {head.id: head.current_version for head in wanted}
+        for version in version_rows:
+            if version.version == current.get(version.spec_id):
+                latest_by_spec[version.spec_id] = version
 
-    out: list[TemplateSpecOut] = []
-    for head in heads:
-        latest = latest_by_spec.get(head.id)
-        slots = slots_by_version.get(latest.id, []) if latest is not None else []
-        out.append(_spec_out(head, latest, slots, include_draft=include_draft))
+        slots_by_version: dict[str, list[TemplateSpecSlot]] = {}
+        version_ids = [row.id for row in latest_by_spec.values()]
+        if version_ids:
+            slot_rows = await session.scalars(
+                select(TemplateSpecSlot)
+                .where(TemplateSpecSlot.version_id.in_(version_ids))
+                .order_by(
+                    TemplateSpecSlot.version_id,
+                    TemplateSpecSlot.position,
+                    TemplateSpecSlot.slot_key,
+                )
+            )
+            for slot in slot_rows:
+                slots_by_version.setdefault(slot.version_id, []).append(slot)
+
+        for head in heads:
+            latest = latest_by_spec.get(head.id)
+            slots = slots_by_version.get(latest.id, []) if latest is not None else []
+            out.append(_spec_out(head, latest, slots, include_draft=include_draft))
+    names = await user_names(session, [head.owner_id for head in heads])
+    for item in out:
+        item.owner_name = names.get(item.owner_id, "")
     return out
 
 
@@ -560,7 +567,7 @@ async def set_tags(
     口径）。孤立一级（没有下级的维度）仍可打 —— 删维度后提升上来的取值也
     是这个形状，拦掉会让正在用的词一夜之间选不了。
     """
-    from modules.template_pack.tags import all_tags, children_of
+    from modules.template_pack.tags import all_tags, children_of, write_spec_tag_ids
 
     head = await _find(session, key)
     if head is None:
@@ -580,8 +587,15 @@ async def set_tags(
     if invalid:
         names = "、".join(by_id[item].name for item in invalid[:5])
         raise BadRequest(f"这些是分组维度，不能打在模板上：{names}")
-    head.tag_ids = wanted
+    # 分类写入统一走 `write_spec_tag_ids`：只改 tag_ids，不推进 `updated_at`
+    # （列表按 `updated_at desc` 排，推进它会让卡片跳到第一格、把滚到底部的人
+    # 带回顶部）。影响 0 行说明这行在读与写之间被删了，按并发冲突处理。
+    if await write_spec_tag_ids(session, head.id, wanted) == 0:
+        raise Conflict("模板状态已被改变，请刷新后重试")
     await session.commit()
+    # Core UPDATE 不刷新 identity map，而 session 是 `expire_on_commit=False`；
+    # 不 refresh 的话返回体会带着旧的 tag_ids。
+    await session.refresh(head)
     return await _spec_out_of(session, head)
 
 

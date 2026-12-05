@@ -21,6 +21,8 @@ export interface TaskCardShellProps {
   onOpen: () => void;
   /** 压在封面上的角标们；位置与层级由调用方决定。 */
   overlay?: ReactNode;
+  /** 归属人：只在他人任务上传入，自己的任务不重复显示。 */
+  ownerName?: string | null;
   /** 标题区下方的内容（进度、模型、时间…）。 */
   children: ReactNode;
 }
@@ -34,6 +36,7 @@ export function TaskCardShell({
   onToggleSelect,
   onOpen,
   overlay,
+  ownerName,
   children,
 }: TaskCardShellProps) {
   return (
@@ -92,6 +95,9 @@ export function TaskCardShell({
 
       <div className="relative px-3 pb-3 pt-2.5">
         <p className="line-clamp-2 min-h-10 break-all text-body leading-snug text-ink">{title}</p>
+        {ownerName ? (
+          <p className="mt-1 truncate text-meta text-ink-mute">归属 {ownerName}</p>
+        ) : null}
         {children}
       </div>
     </article>

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import os
 from pathlib import Path
 
@@ -23,7 +24,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from tests_template_helpers import login, upload
 
-from core.exceptions import BadRequest, NotFound
+from core.exceptions import BadRequest, NotFound, UpstreamError
 from infra import get_storage
 from infra.archive import BlobStore, blob_key, is_blob_key, preview_key
 from infra.archive.local import LocalArchiveStorage, get_archive_settings
@@ -130,5 +131,50 @@ def test_link_refuses_conflicting_content(archive_root: Path) -> None:
 
     with pytest.raises(Exception, match="禁止覆盖"):
         storage.link(source, "runs/a/inputs/copy.bin", "0" * 64)
+
+
+def test_copy_cleans_up_the_temporary_file_when_verification_fails(
+    archive_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """复制中途失败不能把临时文件留在共享盘上。
+
+    临时文件可达 300MB：留在盘上只涨不降，而且 `list_keys` 会把它当正经文件
+    枚举进去 —— 共享盘最后被这些「没人认领的碎片」吃满。
+    """
+    storage = LocalArchiveStorage()
+    source = archive_root / "sample.bin"
+    source.write_bytes(b"payload-under-test")
+    monkeypatch.setattr("infra.archive.local.checksum", lambda path: "wrong-checksum")
+
+    with pytest.raises(UpstreamError):
+        storage.copy(source, "runs/a/inputs/copy.bin", "expected-checksum")
+
+    assert list(archive_root.rglob("*.tmp")) == [], "临时文件没清掉"
+
+
+def test_create_publishes_complete_content_without_hardlink(
+    archive_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """不支持硬链接的文件系统（部分 SMB 挂载）：内容必须是**完整**落地的。
+
+    早先的兜底是 `open("xb")` + 往正名里直接写：进程在写与 close 之间崩掉，
+    正名上就留下一份半截 JSON —— 租约读到半截 JSON 就永久拿不到了
+    （`create` 永远 False，接管路径也进不去）。
+
+    兜底改成「`O_EXCL` 占位 + `os.replace` 原子发布」：读者要么看到空文件，
+    要么看到完整内容，不会看到半截。
+    """
+
+    def no_link(*args: object, **kwargs: object) -> None:
+        raise OSError("硬链接不可用")
+
+    monkeypatch.setattr("infra.archive.local.os.link", no_link)
+    storage = LocalArchiveStorage()
+
+    assert storage.create("system/leases/x.json", {"holder": "a"}) is True
+
+    written = archive_root / "system/leases/x.json"
+    assert json.loads(written.read_text(encoding="utf-8")) == {"holder": "a"}
+    assert list(archive_root.rglob("*.tmp")) == [], "临时文件没清掉"
 
 

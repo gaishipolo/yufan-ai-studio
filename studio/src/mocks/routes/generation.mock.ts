@@ -1,5 +1,5 @@
 import type { AspectRatio } from '@/entities/task/model/types';
-import { db, type MockImageJob } from '../db';
+import { db, MOCK_ME_ID, MOCK_ME_NAME, type MockImageJob } from '../db';
 import { HttpError, type MockRoute } from '../kernel';
 
 /* ---------------- 生成（同步返回任务 / 生图记录） ---------------- */
@@ -43,6 +43,8 @@ export const routes: MockRoute[] = [
         outputUrl: null,
         errorMessage: null,
         createdAt: new Date().toISOString(),
+        ownerId: MOCK_ME_ID,
+        ownerName: MOCK_ME_NAME,
       };
       db.imageJobs.unshift(job);
       return job;

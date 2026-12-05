@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import tempfile
 from collections.abc import Mapping
+from decimal import Decimal
 from pathlib import Path
 
 from core.exceptions import (
@@ -25,6 +26,7 @@ from core.exceptions import (
     UpstreamError,
 )
 from core.logging import get_logger
+from core.ports.billing import BillingSample
 from infra import get_queue, get_storage
 from infra.ai.base import (
     Capability,
@@ -180,39 +182,49 @@ def _param_schema(profile: LibTVModelProfile) -> dict[str, object]:
     }
 
 
-MODELS: tuple[ModelSpec, ...] = (
-    *(
+def build_models() -> tuple[ModelSpec, ...]:
+    """按**当前**运行时配置构建模型定义。
+
+    不能只在 import 时算一次：`free_queue_enabled` 来自运行时配置库，
+    import 发生在 resolver 加载之前，会把开关当成默认的关闭状态；启动后
+    由 `refresh_models()` 再重建一次，运维页改开关时也调用它。
+    """
+    return (
+        *(
+            ModelSpec(
+                id=profile.id,
+                label=profile.label,
+                provider="libtv",
+                capability=Capability.VIDEO,
+                description=profile.description,
+                param_schema=_param_schema(profile),
+                max_references=profile.max_references,
+                # LibTV 的混合输入通道吃图片、视频与音频：图片是身份 / 商品 / 场景，
+                # 视频是原片或动作参考，音频是音轨 / 口型。三类共用同一条 `mixedList`。
+                reference_kinds=("image", "video", "audio"),
+                # 替换链的模型：有原片 + 素材包的档案工作区，能按模板做替换。
+                replacement=True,
+                aliases=profile.aliases,
+            )
+            for profile in LIBTV_PROFILES
+        ),
         ModelSpec(
-            id=profile.id,
-            label=profile.label,
+            id=DESUBTITLE_MODEL,
+            label="LibTV · 智能去字幕",
             provider="libtv",
             capability=Capability.VIDEO,
-            description=profile.description,
-            param_schema=_param_schema(profile),
-            max_references=profile.max_references,
-            # LibTV 的混合输入通道吃图片、视频与音频：图片是身份 / 商品 / 场景，
-            # 视频是原片或动作参考，音频是音轨 / 口型。三类共用同一条 `mixedList`。
-            reference_kinds=("image", "video", "audio"),
-            # 替换链的模型：有原片 + 素材包的档案工作区，能按模板做替换。
-            replacement=True,
-            aliases=profile.aliases,
-        )
-        for profile in LIBTV_PROFILES
-    ),
-    ModelSpec(
-        id=DESUBTITLE_MODEL,
-        label="LibTV · 智能去字幕",
-        provider="libtv",
-        capability=Capability.VIDEO,
-        description="AI 一键去除视频里的字幕（仅中英文），输入是另一条任务的成片",
-        # 不给用户任何参数：源视频、宽高、时长都由父任务决定。
-        # 暴露出来只会让人以为可以随便传一个 URL 进来。
-        param_schema={},
-        # 不进货架：它只能由「任务卡 → 智能去字幕」调用（源视频必须是某条任务的成片），
-        # 出现在创建页下拉里必然缺参。
-        internal=True,
-    ),
-)
+            description="AI 一键去除视频里的字幕（仅中英文），输入是另一条任务的成片",
+            # 不给用户任何参数：源视频、宽高、时长都由父任务决定。
+            # 暴露出来只会让人以为可以随便传一个 URL 进来。
+            param_schema={},
+            # 不进货架：它只能由「任务卡 → 智能去字幕」调用（源视频必须是某条任务的成片），
+            # 出现在创建页下拉里必然缺参。
+            internal=True,
+        ),
+    )
+
+
+MODELS: tuple[ModelSpec, ...] = build_models()
 
 
 def _request_ready(path: Path) -> bool:
@@ -315,6 +327,10 @@ class LibTVProvider:
     # 1500s + 100s；框架会再加 30s 余量。写小了会在上传素材时被队列硬超时
     # 取消，而那时「提交意图」已经落库 → 被判成「可能已计费」。
     submit_timeout_sec = 1650.0
+    # 上游积分会在提交后继续修正（进度里的 power 与消费明细可能不同），对账要复查。
+    billing_mutable = True
+    # 上游按积分计费：运维页需要为这个驱动配「1 积分 = 多少元」。
+    billing_credits = True
 
     # 素材通道：**工作区**（落盘到归档工作区，由本地执行器读文件）。
     #
@@ -589,6 +605,30 @@ class LibTVProvider:
             else GenerationState.RUNNING
         )
         live_reason = getattr(live, "failed_reason", "") if live is not None else ""
+        # 上游 `progress.power` 在排队/生成阶段恒为 0，结算后才回填（见 `bridge.mjs`
+        # 的同一段注释），所以这里只报**结算**积分：拿到的一律是已扣的钱。
+        #
+        # 轻量查询没跑（档案本身就是终态）时退回桥接层落盘的 `credits` —— 那来自提交
+        # 回执的 `data.power`，同样是真实扣费。`0` 表示免费队列 / 尚未结算，不落样本：
+        # 造一条 0 或「预估」的样本会让账本凭空多出一笔。
+        credits = getattr(live, "power", None) or meta.credits
+        # 只在**终态**挂样本。running 阶段落 settled 会让账本把 `task_state` 冻在
+        # running；任务成功时同值样本被幂等键去重，模板预估永远看不到
+        # 「成功结算」那一行 —— 表现为任务中心有花费、模板预估一直样本不足
+        # （2026-12-05 生产实测 19 条）。
+        billing = (
+            BillingSample(
+                kind="credits",
+                value=Decimal(str(credits)),
+                unit="credit",
+                stage="settled",
+                # `external_ref` 是**上游**任务号（消费明细按 `originalBizNo` 对账），
+                # 不是框架侧的 `run_id:task_id`。
+                external_ref=task_id,
+            )
+            if credits and status != GenerationState.RUNNING
+            else None
+        )
         return GenerationProgress(
             external_id=external_id,
             state=status,
@@ -600,10 +640,53 @@ class LibTVProvider:
             if status == GenerationState.SUCCEEDED
             else None,
             error=_failed_message(meta, live_reason) if status == GenerationState.FAILED else None,
+            billing=billing,
         )
+
+    async def fetch_settled_billing(
+        self, *, task_id: str, external_ref: str
+    ) -> BillingSample | None:
+        """以消费明细为准补拉结算积分（`originalBizNo` 就是上游 task_id）。
+
+        消费流水只在成片结算后入账，所以在途任务查不到 —— 查不到就回 `None`，
+        交给账本「结算值未知」，不要拿进度里的值顶替（那正是要对齐的差额）。
+
+        翻页有上限：账单可能几十页，而结算值总会落在最近的几笔里；翻不到就
+        当作查不到，下一轮对账还有机会。不设上限的话，一个查不到的任务会为
+        每一跳轮询把整份账单翻一遍。
+        """
+        if not external_ref:
+            return None
+        # `external_ref` 有两种形状：`submit()` 返回的 `run_id:task_id`（runner 落的
+        # `record.external_id` 就是它）与裸上游任务号。消费明细按 `originalBizNo`
+        # 记账，那是**裸**上游号，所以比较前先剥掉框架侧前缀 —— 不剥就永远不命中。
+        # `rpartition` 在没有冒号时 tail 就是整串，裸号原样使用。
+        # 返回值也用剥好的号：`BillingSample.external_ref` 是供应商的原始任务引用，
+        # 与 `poll()` 落的样本同键，store 才能把「同键异值」合成修正。
+        ref = external_ref.rpartition(":")[2] or external_ref
+        for page in range(1, 6):
+            result = await libtv_account.consumption(page=page, page_size=20)
+            for item in result.items:
+                if item.task_id == ref:
+                    return BillingSample(
+                        kind="credits",
+                        value=Decimal(item.amount),
+                        unit="credit",
+                        stage="settled",
+                        external_ref=ref,
+                    )
+            if page * 20 >= result.total:
+                break
+        return None
 
     async def cancel(self, external_id: str) -> None:
         raise NotImplementedFeature("当前适配器不自动取消上游任务，请到 LibTV 核对")
+
+    # 免费队列开关会改变 billingMode 选项：声明动态刷新钩子，由装配层在
+    # 启动与配置保存后调用，避免 import 时配置尚未加载。
+    def refresh_models(self) -> tuple[ModelSpec, ...]:
+        self.models = build_models()
+        return self.models
 
 
 Driver = LibTVProvider

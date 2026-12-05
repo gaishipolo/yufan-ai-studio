@@ -24,6 +24,7 @@ from api.deps import PageDep, rate_limit
 from core.config import settings
 from core.response import ApiResponse
 from modules.task.dependencies import (
+    TaskCancelDep,
     TaskCreateDep,
     TaskDeleteDep,
     TaskReadDep,
@@ -160,6 +161,17 @@ async def retry_task(
     """
     task = await service.retry_task(task_id, actor, confirm_charged=confirm_charged)
     return ApiResponse.ok(service.to_retry_out(task), message="已重新排队")
+
+
+@router.post("/{task_id}/cancel", summary="取消生成任务")
+async def cancel_task(
+    service: TaskServiceDep,
+    actor: TaskCancelDep,
+    task_id: TaskId,
+    _: None = Depends(rate_limit("task.cancel", limit=settings.rate_limit_default_per_min)),
+) -> ApiResponse[TaskOut]:
+    task = await service.cancel_task(task_id, actor)
+    return ApiResponse.ok(await service.present(task, actor), message="任务已取消")
 
 
 @router.post("/{task_id}/desubtitle", summary="给成片派生去字幕版")

@@ -142,6 +142,12 @@ def register_scope(scope: str) -> None:
     _declared_scopes.add(scope)
 
 
+#: 全局限流的 scope（`api/middleware.py::GlobalRateLimitMiddleware`）。
+#: 它不是路由声明的，扫路由拿不到 —— 显式登记，否则
+#: `RATE_LIMIT_OVERRIDES={"global": 10}` 会被对账判成「代码里不存在的 scope」。
+register_scope("global")
+
+
 def declared_scopes() -> frozenset[str]:
     return frozenset(_declared_scopes)
 

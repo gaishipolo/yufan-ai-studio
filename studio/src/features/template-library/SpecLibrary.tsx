@@ -21,9 +21,17 @@ import { useCreateTask } from '@/entities/task/api/task.queries';
 import {
   usePublishedSpecs,
   useSpecCompile,
+  useSpecEstimatedCost,
+  useSpecEstimatedCostModels,
   useTemplateTags,
 } from '@/entities/template-spec/api/spec.queries';
-import type { SpecCompileOut, SpecSlotOut, TemplateSpecOut } from '@/shared/api/schema';
+import type {
+  SpecCompileOut,
+  SpecSlotOut,
+  TemplateCostEstimateOut,
+  TemplateCostModelsOut,
+  TemplateSpecOut,
+} from '@/shared/api/schema';
 import { AssetPicker, type PickedAsset } from '@/features/template-specs/AssetPicker';
 import { ApiError, errorHttpStatus } from '@/shared/api/types';
 import { confirmStillValid } from './submitGuard';
@@ -41,6 +49,7 @@ import {
   Skeleton,
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
+import { formatCny } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useStickyFitHeight } from '@/shared/hooks/useStickyFitHeight';
@@ -179,6 +188,12 @@ function TemplateCard({
           </div>
         )}
         <span
+          className="truncate text-micro text-ink-mute"
+          title={`封装人：${item.ownerName || item.ownerId}`}
+        >
+          封装人 · {item.ownerName || item.ownerId}
+        </span>
+        <span
           className="text-micro text-ink"
           title="从模板库提交的生成尝试，含失败与进行中"
         >
@@ -206,6 +221,71 @@ function TemplateCard({
       </div>
     </button>
   );
+}
+
+/**
+ * 右栏那一行预估：`近 30 天预估 ¥12.34（3 次成功任务，跨模型、跨版本，含折算）`。
+ *
+ * 口径必须写进括号里，读者才知道这个数离「当前选择」有多远：
+ *   - model      当前模型 + 当前版本，不需要额外说明；
+ *   - model_key  当前模型样本不够，放宽到同模型所有版本 → 跨版本；
+ *   - version    当前版本样本不够，放宽到该版本所有模型 → 跨模型；
+ *   - key        连版本一起放宽 → 跨模型、跨版本（没指定模型时只有跨版本）。
+ * 折算过的金额是积分按比例换算的，带着误差。没有样本、端口没接（mock 环境）
+ * 都是同一句话 —— 不编造金额，也不摆 ¥0。
+ */
+function estimatedCostText(
+  estimate: TemplateCostEstimateOut | undefined,
+  modelRequested: boolean,
+): string {
+  if (!estimate || estimate.scope === 'insufficient' || estimate.amountFen == null) {
+    return '近 30 天样本不足，暂无预估';
+  }
+  const scopeText =
+    estimate.scope === 'key'
+      ? modelRequested
+        ? '跨模型、跨版本'
+        : '跨版本'
+      : estimate.scope === 'version' && modelRequested
+        ? '跨模型'
+        : estimate.scope === 'model_key'
+          ? '跨版本'
+          : '';
+  const extras = [scopeText, (estimate.convertedShare ?? 0) > 0 ? '含折算' : ''].filter(Boolean);
+  return `近 30 天预估 ${formatCny(estimate.amountFen)}（${estimate.samples ?? 0} 次成功任务${
+    extras.length > 0 ? `，${extras.join('，')}` : ''
+  }）`;
+}
+
+/**
+ * 多模型模板的右栏文案：`近 30 天预估 ¥12.34–¥20.00（2 个模型，7 次成功任务，含跨版本）`。
+ *
+ * 每个模型各算一份（后端不做跨模型回退），这里只取覆盖到样本的模型求最小/最大。
+ * 有模型样本不足时写「覆盖 N/M 个模型」，不把缺样本的模型算进区间，也不拿
+ * 别的模型的价格冒充它。
+ */
+function estimatedCostRangeText(
+  data: TemplateCostModelsOut | undefined,
+  totalModels: number,
+): string {
+  const covered = (data?.models ?? []).filter(item => item.amountFen != null);
+  if (covered.length === 0) return '近 30 天样本不足，暂无预估';
+  const amounts = covered.map(item => item.amountFen as number);
+  const min = Math.min(...amounts);
+  const max = Math.max(...amounts);
+  const amountText = min === max ? formatCny(min) : `${formatCny(min)}–${formatCny(max)}`;
+  const samples = covered.reduce((sum, item) => sum + (item.samples ?? 0), 0);
+  const coverage =
+    covered.length === totalModels
+      ? `${totalModels} 个模型`
+      : `覆盖 ${covered.length}/${totalModels} 个模型`;
+  const extras = [
+    covered.some(item => item.scope === 'model_key') ? '含跨版本' : '',
+    covered.some(item => (item.convertedShare ?? 0) > 0) ? '含折算' : '',
+  ].filter(Boolean);
+  return `近 30 天预估 ${amountText}（${coverage}，${samples} 次成功任务${
+    extras.length > 0 ? `，${extras.join('，')}` : ''
+  }）`;
 }
 
 /** 右栏分区：标题一行 + 内容；分区之间用细线，不再套一层边框盒。 */
@@ -405,6 +485,27 @@ export function SpecLibrary() {
   );
   const modelId = choice.id;
   const model = choice.model;
+  /* 单模型：按「模板 + 版本 + 当前模型」算一个数；多模型：一次拿各模型预估，
+     由前端展示区间。两个 hook 都无条件调用，靠 enabled 决定谁真正发请求。
+     预估是右栏辅助信息，失败也只降级成一句话，不影响填表。 */
+  const multiModel = allowedModels.length > 1;
+  const estimateQuery = useSpecEstimatedCost(
+    focused,
+    version?.version ?? null,
+    modelId || null,
+    !multiModel,
+  );
+  const modelsEstimateQuery = useSpecEstimatedCostModels(
+    focused,
+    version?.version ?? null,
+    allowedModels,
+  );
+  const estimateText = multiModel
+    ? estimatedCostRangeText(modelsEstimateQuery.data, allowedModels.length)
+    : estimatedCostText(estimateQuery.data, Boolean(modelId));
+  const estimatePending = multiModel
+    ? modelsEstimateQuery.isPending
+    : estimateQuery.isPending;
   /* 目录里查不到 = 模型目录未就绪或模板引用了已下线的模型。此时按 kind
      默认成视频会把 image 模型发给 /tasks；宁可禁用生成并说清原因。 */
   const modelMissing = !model;
@@ -844,6 +945,19 @@ export function SpecLibrary() {
                 </div>
               </div>
             </header>
+
+            {/* 预估花费贴在头下面、滚动区外面：它是「选这个模板大概要花多少」，
+                属于挑模板的一部分，不能随素材区滚走。高度写死（31px = 15 行高 +
+                8×2 内边距）：加载中换成「计算中…」时右栏不会跳；长了就截断，
+                完整口径放在 title 里。 */}
+            {focused ? (
+              <p
+                className="h-[31px] shrink-0 truncate border-b border-line-soft px-4 py-2 text-micro text-ink-mute"
+                title={estimatePending ? undefined : estimateText}
+              >
+                {estimatePending ? '预估花费计算中…' : estimateText}
+              </p>
+            ) : null}
 
             {/* 滚动条用细的（`scroll-thin`，见 index.css）：这栏只有 400px 宽，
                 8px 的全局滚动条会把槽位块挤窄。"stable" 让有没有滚动条两种情况等宽，

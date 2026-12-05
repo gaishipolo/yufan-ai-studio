@@ -69,7 +69,13 @@ def _scan(root: Path) -> list[Path]:
     return [
         path
         for path in sorted(root.rglob("*"))
-        if path.is_file() and path.relative_to(root).parts[0] not in _SKIP_DIRS
+        if path.is_file()
+        and path.relative_to(root).parts[0] not in _SKIP_DIRS
+        # 本地存储的原子写会留 `<名字>.<uuid>.part`（见 `infra/storage/local.py`）：
+        # 进程崩在 replace 之前它就留在盘上。它**不是对象** —— 上传它等于把
+        # 半截文件搬进桶，之后每次读都会拿到坏字节。
+        # 只过滤 `.part`：这一层不产生 `.tmp`，按后缀一刀切会误伤用户的真文件。
+        and not path.name.endswith(".part")
     ]
 
 

@@ -689,15 +689,19 @@ export const routes: MockRoute[] = [
       if (row.state !== 'active') throw new HttpError(409, '该资产不在库中');
       if (row.visibility !== 'personal') {
         if (row.ownerId !== ME) throw new HttpError(409, '团队库资产不能直接删除，请先撤销团队共享');
-        const canRevoke = String(ctx.params.revokeOwnGroupShare ?? 'false') === 'true';
-        if (!canRevoke) {
+        const revokeShared = String(ctx.params.revokeShared ?? 'false') === 'true';
+        const revokeOwnGroup = String(ctx.params.revokeOwnGroupShare ?? 'false') === 'true';
+        if (!revokeShared && !revokeOwnGroup) {
           throw new HttpError(409, '该资产仍处于共享状态，请先撤销共享后再删除', {
             canRevokeAndDelete:
               (row.groupIds ?? []).length === 1 &&
               !!GROUPS.find((group) => group.id === row.groupIds?.[0])?.isLeader,
           });
         }
-        if (!String(ctx.params.reason ?? '').trim()) throw new HttpError(400, '撤销共享必须填写理由');
+        // 组长的窄口仍要求理由；所有者「删除时撤销共享」可省略
+        if (revokeOwnGroup && !revokeShared && !String(ctx.params.reason ?? '').trim()) {
+          throw new HttpError(400, '撤销共享必须填写理由');
+        }
         row.groupIds = [];
         row.groups = [];
         row.visibility = 'personal';

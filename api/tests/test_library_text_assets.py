@@ -64,6 +64,30 @@ def _upload(
 # --------------------------------------------------------------------------- 站内新建 / 版本
 
 
+def test_正文总量按字节算_中文不会被放宽三倍() -> None:
+    """文案总量闸门按**字节**算。
+
+    按字符数算的话，中文 UTF-8 三字节一字 → 256K 字符 ≈ 768KB，闸门实际放宽
+    约 3 倍，而报错里的「KB」与真实字节对不上。常量名与注释说的都是字节，
+    所以这是实现错了，不是口径要改。
+    """
+    from core.exceptions import BadRequest
+    from core.library_text import MAX_TEXT_REF_BYTES, validate_text_refs
+
+    # 刚好到上限的中文：按字节算才到顶（按字符数算早就过了）
+    at_limit = "中" * (MAX_TEXT_REF_BYTES // 3)
+    validate_text_refs("提示词", [{"content": at_limit}])
+
+    over = "中" * (MAX_TEXT_REF_BYTES // 3 + 1)
+    with pytest.raises(BadRequest) as excinfo:
+        validate_text_refs("提示词", [{"content": over}])
+
+    real_kb = len(over.encode("utf-8")) // 1024
+    assert str(real_kb) in str(excinfo.value), (
+        f"报错里的 KB 数与真实字节对不上：{excinfo.value}"
+    )
+
+
 def test_create_edit_conflict_versions_and_restore(client: TestClient, api: str) -> None:
     headers = _headers(client)
     created = _create(client, headers, "第一版正文\n第二行")

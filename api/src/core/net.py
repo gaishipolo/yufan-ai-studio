@@ -60,11 +60,37 @@ def trusted_networks() -> _Networks:
 
 
 def _as_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    """解析成地址对象；不是合法 IP 就返回 None（IPv6 带方括号也认）。"""
+    """解析成地址对象；不是合法 IP 就返回 None（IPv6 带方括号也认）。
+
+    **IPv4-mapped IPv6（`::ffff:127.0.0.1`）归一成 IPv4**：dual-stack 监听
+    （`--host ::`）下对端就是这个形态，而 `IPv4Network.__contains__(IPv6Address)`
+    直接返回 False（**不抛错**）→ 可信代理认不出来 → 完全不读 XFF →
+    限流全站共用一个桶、审计来源 IP 全是代理。归一之后
+    `TRUSTED_PROXIES=127.0.0.1` 两种写法等价。
+
+    `ipaddress.IPv6Address.ipv4_mapped` 是 3.13 才有的属性，而 `pyproject` 写的是
+    `>=3.11`，所以这里按字节前缀自己判。
+    """
     try:
-        return ipaddress.ip_address(host.strip().strip("[]"))
+        addr = ipaddress.ip_address(host.strip().strip("[]"))
     except ValueError:
         return None
+    if isinstance(addr, ipaddress.IPv6Address):
+        packed = addr.packed
+        if packed[:12] == b"\x00" * 10 + b"\xff\xff":
+            return ipaddress.IPv4Address(packed[12:])
+    return addr
+
+
+def _normalized_host(host: str) -> str:
+    """把 host 归一成可比对的形态（IPv4-mapped IPv6 → IPv4）。
+
+    归一不只用在「判可信」上，**限流键也必须是归一后的**：同一台机器用
+    `203.0.113.9` 与 `::ffff:203.0.113.9` 两种形态连进来，不归一就是两个桶，
+    等于白送一份额度。审计里记的来源 IP 也用归一后的形态。
+    """
+    addr = _as_ip(host)
+    return str(addr) if addr is not None else host
 
 
 def _is_trusted(host: str, nets: _Networks) -> bool:
@@ -83,7 +109,7 @@ def client_ip(request: Request) -> str:
     nets = trusted_networks()
     if not peer or not nets or not _is_trusted(peer, nets):
         # 直连对端不可信（或没配代理）：头里的值一个字都不信
-        return peer
+        return _normalized_host(peer)
 
     forwarded = request.headers.get("x-forwarded-for", "")
     if not forwarded:
@@ -96,9 +122,9 @@ def client_ip(request: Request) -> str:
             continue
         # 取到不可信但格式非法的段：说明链被污染，退回直连对端，
         # 不让一个非法字符串成为限流键（那等于每请求换一个键）
-        return hop if _as_ip(hop) is not None else peer
+        return _normalized_host(hop) if _as_ip(hop) is not None else _normalized_host(peer)
     # 整条链都是可信代理：说明客户端本身在内网，最左一段就是它
-    return hops[0] if hops else peer
+    return _normalized_host(hops[0]) if hops else _normalized_host(peer)
 
 
 __all__ = ["client_ip", "trusted_networks"]

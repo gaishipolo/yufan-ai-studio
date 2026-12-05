@@ -271,12 +271,24 @@ export default function StudioPage() {
                   <span className="shrink-0 font-mono text-micro tabular-nums text-ink-mute">
                     {task.aspectRatio}
                   </span>
-                  <Chip tone={task.status === 'completed' ? 'ok' : task.status === 'failed' ? 'danger' : 'brand'}>
+                  <Chip
+                    tone={
+                      task.status === 'completed'
+                        ? 'ok'
+                        : task.status === 'failed'
+                          ? 'danger'
+                          : task.status === 'cancelled'
+                            ? 'default'
+                            : 'brand'
+                    }
+                  >
                     {task.status === 'completed'
                       ? '已完成'
                       : task.status === 'failed'
                         ? '失败'
-                        : `生成中 · ${shownProgress}%`}
+                        : task.status === 'cancelled'
+                          ? '已取消'
+                          : `生成中 · ${shownProgress}%`}
                   </Chip>
                 </button>
               );

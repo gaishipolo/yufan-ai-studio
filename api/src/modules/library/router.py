@@ -536,6 +536,16 @@ async def delete_asset(
             description="组长的窄口：本人所有、仅共享给本组时，一步撤销共享并删除",
         ),
     ] = False,
+    revoke_shared: Annotated[
+        bool,
+        Query(
+            alias="revokeShared",
+            description=(
+                "所有者的合并动作：删除已共享给团队/小组的资产时，自动写一条"
+                "已通过的自审撤销单并移入回收站；理由可省略"
+            ),
+        ),
+    ] = False,
     reason: str = Query(default="", max_length=200),
 ) -> ApiResponse[None]:
     """删除矩阵见设计 §3.4。
@@ -548,6 +558,7 @@ async def delete_asset(
         asset_id,
         actor,
         revoke_own_group_share=revoke_own_group_share,
+        revoke_shared=revoke_shared,
         reason=reason,
     )
     return ApiResponse.ok(None)
