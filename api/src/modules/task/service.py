@@ -39,6 +39,7 @@ from core.ports.submission_ledger import abandon_submission
 from core.ports.template_catalog import get_template_catalog, has_template_catalog
 from core.reference_limits import check_side_lengths
 from core.response import PageParams
+from db.clock import read_now
 from db.guarded_update import update_with_predicate
 from generation.runner import get_runner
 from infra.ai.base import (
@@ -826,7 +827,10 @@ class TaskService:
         # 这一轮从现在起算：`GenerationRecord.timeout_started_at` 取的就是它，
         # 不清的话重试「刚因超时失败」的任务会带着上一次的创建时间进轮询，
         # 第一跳就被判超时，形成「重试 → 立刻超时」的死循环。
-        task.started_at = datetime.now(tz=UTC)
+        #
+        # 取**数据库时钟**：本轮起点与超时判定必须同源，否则多实例的时钟偏差
+        # 会随时长累积（见 `db/clock.py`）。
+        task.started_at = await read_now(self.session)
         task.updated_at = datetime.now(tz=UTC)
 
         # 业务表清了号还不够：百炼的台账键就是任务 id，上一轮的 submitted 行

@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from db.clock import now_expr
 from db.guarded_update import update_unless_terminal, update_with_predicate
 from generation.spec import (
     STATUS_FAILED,
@@ -95,7 +96,9 @@ class DriverJobStore:
             record_id,
             {
                 "submit_attempts": DriverJob.submit_attempts + 1,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写：起点与超时判定必须同源，否则多实例
+                # 的时钟偏差会随时长累积（见 `db/clock.py`）。
+                "started_at": now_expr(),
             },
             DriverJob.status.not_in(tuple(TERMINAL_STATUSES)),
             DriverJob.submit_attempts == 0,
@@ -122,7 +125,8 @@ class DriverJobStore:
             {
                 "external_id": external_id,
                 "status": STATUS_RUNNING,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写（见 `db/clock.py`）。
+                "started_at": now_expr(),
                 "progress": case(
                     (DriverJob.progress < 1, 1),
                     else_=DriverJob.progress,
@@ -169,7 +173,7 @@ class DriverJobStore:
             DriverJob,
             record_id,
             TERMINAL_STATUSES,
-            {"started_at": datetime.now(tz=UTC)},
+            {"started_at": now_expr()},
         )
 
     async def list_claimed_external_ids(self) -> set[str]:

@@ -636,13 +636,18 @@ def test_timeout_message_carries_the_effective_limit() -> None:
         progress=42,
         created_at=datetime.now(tz=UTC) - timedelta(seconds=300),
     )
-    message = GenerationRunner._timeout_message(record, 180, reason="轮询次数", limit=180)
+    now = datetime.now(tz=UTC)
+    message = GenerationRunner._timeout_message(
+        record, 180, reason="轮询次数", limit=180, now=now
+    )
     assert "180/180" in message
     assert "轮询次数" in message
     assert "42%" in message
     assert "5 分钟" in message
     # 不给上限时（墙钟判据）保持旧文案形状
-    assert "已轮询 12 次" in GenerationRunner._timeout_message(record, 12, reason="墙钟")
+    assert "已轮询 12 次" in GenerationRunner._timeout_message(
+        record, 12, reason="墙钟", now=now
+    )
 
 
 def test_submit_prepare_failure_is_not_blamed_on_billing(
@@ -2181,6 +2186,8 @@ def test_sync_settle_fails_when_required_persist_fails(
 
 def test_missing_time_fields_log_once_and_rely_on_poll_cap(caplog) -> None:
     """store 忘映射时间字段时预算失效，但必须留下可查的 warning。"""
+    from datetime import UTC, datetime
+
     from generation.runner import GenerationRunner
     from generation.spec import GenerationRecord
 
@@ -2193,7 +2200,8 @@ def test_missing_time_fields_log_once_and_rely_on_poll_cap(caplog) -> None:
         owner_id="u",
     )
     caplog.set_level("WARNING", logger="generation.runner")
-    assert GenerationRunner._timed_out(record) is False
-    assert GenerationRunner._timed_out(record) is False
+    now = datetime.now(tz=UTC)
+    assert GenerationRunner._timed_out(record, now) is False
+    assert GenerationRunner._timed_out(record, now) is False
     hits = [item for item in caplog.records if "缺少时间字段" in item.message]
     assert len(hits) == 1

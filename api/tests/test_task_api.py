@@ -618,7 +618,11 @@ def test_retry_restarts_the_wall_clock_budget(client: TestClient, api: str) -> N
         async with factory() as session:
             record = await VideoTaskStore(session).load(task_id)
         assert record is not None
-        return task_id, GenerationRunner._timed_out(record), record.timeout_started_at
+        return (
+            task_id,
+            GenerationRunner._timed_out(record, datetime.now(tz=UTC)),
+            record.timeout_started_at,
+        )
 
     _, timed_out, started_at = asyncio.run(scenario())
 
@@ -686,6 +690,7 @@ def test_retry_with_supplier_task_id_requires_confirmation(client: TestClient, a
     上一次的任务号都查不到（审计里有、但记录上已经没了）。
     """
     import asyncio
+    from datetime import timedelta
 
     from db.session import get_session_factory
     from modules.task.models import VideoTask
@@ -739,9 +744,11 @@ def test_retry_with_supplier_task_id_requires_confirmation(client: TestClient, a
     moved = asyncio.run(after_confirm())
     assert moved.previous_external_id == "echo-video-keepme-1700000000"
     assert "echo-video-keepme-1700000000" in (moved.external_id_history or "")
-    # 新一轮从现在起算，否则重试一条刚超时的任务会立刻再超时
+    # 新一轮从现在起算，否则重试一条刚超时的任务会立刻再超时。
+    # 起点由**数据库时钟**写（sqlite 只到秒），建单时刻是应用时钟写的（微秒），
+    # 所以同一秒内起点可能比建单时刻早不到 1 秒 —— 判据给 1 秒容差。
     assert moved.started_at is not None
-    assert moved.started_at >= moved.created_at
+    assert moved.started_at >= moved.created_at - timedelta(seconds=1)
 
 
 # --------------------------------------------------------------------------- #

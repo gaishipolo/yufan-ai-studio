@@ -40,6 +40,7 @@ from core.ports.billing import BillingSample, billing
 from core.ports.host import PortUnavailable
 from core.ports.library_ingest import get_library_ingest, has_library_ingest
 from core.ports.library_lookup import get_library_lookup, has_library_lookup
+from db.clock import read_now
 from db.outbox import record as record_event
 from db.session import get_session_factory
 from generation.events import (
@@ -799,16 +800,21 @@ class GenerationRunner:
                         )
                         return
 
-                    if self._timed_out(record):
+                    # 「现在」一律取**数据库时钟**：判定必须与本轮起点同源，
+                    # 否则两台机器的时钟偏差会随时长累积，把在飞的已付费任务
+                    # 提前判死（见 `db/clock.py`）。一次轮询跳只读一次。
+                    now = await read_now(session)
+
+                    if self._timed_out(record, now):
                         # 墙钟预算优先于轮询次数：max_polls 是「本次进程内」的计数，
                         # 重启会归零（见 resume 的注释），反复重启时它永远到不了上限
-                        message = self._timeout_message(record, polls, reason="墙钟")
+                        message = self._timeout_message(record, polls, reason="墙钟", now=now)
                         logger.warning(
                             "墙钟超时 kind=%s id=%s polls=%d elapsed=%.0fs budget=%ds progress=%d",
                             kind,
                             record_id,
                             polls,
-                            self._elapsed_seconds(record),
+                            self._elapsed_seconds(record, now),
                             settings.generation_timeout_sec,
                             record.progress,
                         )
@@ -839,7 +845,7 @@ class GenerationRunner:
                         # 事件里的 error 与落库文案必须一致：接上通知渠道后，
                         # 用户收到的说法不能和任务详情页不一样（R4-10）
                         message = self._timeout_message(
-                            record, polls, reason="轮询次数", limit=max_polls
+                            record, polls, reason="轮询次数", limit=max_polls, now=now
                         )
                         logger.warning(
                             "轮询次数用尽 kind=%s id=%s polls=%d max=%d elapsed=%.0fs progress=%d",
@@ -847,7 +853,7 @@ class GenerationRunner:
                             record_id,
                             polls,
                             max_polls,
-                            self._elapsed_seconds(record),
+                            self._elapsed_seconds(record, now),
                             record.progress,
                         )
                         if await self._settle_failed(
@@ -1773,17 +1779,22 @@ class GenerationRunner:
         await session.commit()
 
     @staticmethod
-    def _elapsed_seconds(record: GenerationRecord) -> float:
-        """本轮已耗时（墙钟）。未指定起点的业务沿用创建时间。"""
+    def _elapsed_seconds(record: GenerationRecord, now: datetime) -> float:
+        """本轮已耗时（墙钟）。未指定起点的业务沿用创建时间。
+
+        `now` 由调用方从**数据库时钟**取（`db/clock.py`）——判定必须与本轮起点
+        同源：起点是某一台机器写的，若判定用的是另一台机器的本机时钟，两者
+        的偏差会随时长累积，在飞的已付费任务会被提前判死。
+        """
         started = record.timeout_started_at or record.created_at
         if started is None:
             return 0.0
         if started.tzinfo is None:  # sqlite 读回来是 naive，按 UTC 解释
             started = started.replace(tzinfo=UTC)
-        return (datetime.now(tz=UTC) - started).total_seconds()
+        return (now - started).total_seconds()
 
     @classmethod
-    def _timed_out(cls, record: GenerationRecord) -> bool:
+    def _timed_out(cls, record: GenerationRecord, now: datetime) -> bool:
         """按本轮执行起点判定墙钟超时；未指定起点的业务沿用创建时间。
 
         `generation_timeout_sec` 之前没有任何代码读取：真实预算等于
@@ -1803,7 +1814,7 @@ class GenerationRunner:
                     record.id,
                 )
             return False
-        return cls._elapsed_seconds(record) > settings.generation_timeout_sec
+        return cls._elapsed_seconds(record, now) > settings.generation_timeout_sec
 
     @classmethod
     def _timeout_message(
@@ -1812,6 +1823,7 @@ class GenerationRunner:
         polls: int,
         *,
         reason: str,
+        now: datetime,
         limit: int | None = None,
     ) -> str:
         """超时文案必须带判据。
@@ -1828,7 +1840,7 @@ class GenerationRunner:
         counted = f"{polls}/{limit} 次" if limit is not None else f"{polls} 次"
         return (
             f"生成超时，请重试（{reason}判据；已轮询 {counted}、"
-            f"耗时 {cls._elapsed_seconds(record) / 60:.0f} 分钟、"
+            f"耗时 {cls._elapsed_seconds(record, now) / 60:.0f} 分钟、"
             f"最后进度 {record.progress}%）"
         )[:_MAX_ERROR_LEN]
 

@@ -27,6 +27,7 @@ from core.naming import generated_file_name
 from core.ports.library_ingest import IngestRequest
 from core.ports.library_lookup import LibraryAssetKind
 from core.ports.org_directory import user_names
+from db.clock import now_expr
 from db.guarded_update import update_unless_terminal, update_with_predicate
 from generation.pipeline import register_pipeline
 from generation.spec import (
@@ -256,7 +257,8 @@ class ImageJobStore:
             {
                 "external_id": external_id,
                 "status": STATUS_RUNNING,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写（见 `db/clock.py`）。
+                "started_at": now_expr(),
                 "progress": case(
                     (ImageJob.progress < 1, 1),
                     else_=ImageJob.progress,
@@ -291,7 +293,8 @@ class ImageJobStore:
             {
                 "external_id": external_id,
                 "status": STATUS_RUNNING,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写（见 `db/clock.py`）。
+                "started_at": now_expr(),
                 "progress": case(
                     (ImageJob.progress < 1, 1),
                     else_=ImageJob.progress,
@@ -330,7 +333,7 @@ class ImageJobStore:
             ImageJob,
             record_id,
             _TERMINAL,
-            {"started_at": datetime.now(tz=UTC)},
+            {"started_at": now_expr()},
         )
 
     async def mark_succeeded(

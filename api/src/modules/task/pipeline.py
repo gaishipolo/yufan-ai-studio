@@ -23,6 +23,7 @@ from core.logging import get_logger
 from core.naming import generated_file_name
 from core.ports.library_ingest import IngestRequest
 from core.ports.library_lookup import LibraryAssetKind, LibraryAssetRef, get_library_lookup
+from db.clock import now_expr
 from db.guarded_update import update_unless_terminal, update_with_predicate
 from db.session import get_session_factory
 from generation.pipeline import register_pipeline
@@ -293,7 +294,9 @@ class VideoTaskStore:
             record_id,
             {
                 "submit_attempts": VideoTask.submit_attempts + 1,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写：起点与超时判定必须同源，否则多实例
+                # 的时钟偏差会随时长累积（见 `db/clock.py`）。
+                "started_at": now_expr(),
             },
             VideoTask.status.not_in(tuple(_TERMINAL)),
             VideoTask.submit_attempts == 0,
@@ -344,7 +347,8 @@ class VideoTaskStore:
             {
                 "external_id": external_id,
                 "status": TaskStatus.RUNNING.value,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写（见 `db/clock.py`）。
+                "started_at": now_expr(),
                 "progress": progress,
                 # 提交意图已完成使命：不复位的话，「attempts>0」会一直残留，
                 # 此后任何一次失败后的重试都会被误判为「提交结果未知」（R3-01）
@@ -414,7 +418,7 @@ class VideoTaskStore:
             VideoTask,
             record_id,
             _TERMINAL,
-            {"started_at": datetime.now(tz=UTC)},
+            {"started_at": now_expr()},
         )
 
     async def list_claimed_external_ids(self) -> set[str]:
