@@ -103,6 +103,12 @@ def test_prod_requires_asset_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
         dc.ensure_prod_driver_settings("prod")
 
     monkeypatch.setenv("LIBRARY_INGEST_ALLOWED_HOSTS", "cdn.example.com")
+    # 成片下载（去字幕成片那条链）同样要求白名单：2026-12-05 补的，三个都得配
+    monkeypatch.delenv("TASK_ASSET_ALLOWED_HOSTS", raising=False)
+    with pytest.raises(RuntimeError, match="TASK_ASSET_ALLOWED_HOSTS|TaskAssetSettings"):
+        dc.ensure_prod_driver_settings("prod")
+
+    monkeypatch.setenv("TASK_ASSET_ALLOWED_HOSTS", "cdn.example.com")
     assert dc.ensure_prod_driver_settings("prod") is None
 
 
