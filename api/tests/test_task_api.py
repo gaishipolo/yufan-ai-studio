@@ -1373,15 +1373,27 @@ def test_provider_resolution_failure_with_references_fails_closed(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """拿不到供应商声明时不能跳过参考素材校验：宁可 502，也不放行到上游。"""
-    from infra import get_model_router
+    from infra.ai.router import ModelRouter
 
     asset = upload_image(client, api, {}, name="ref.png", color="gold")
-    router = get_model_router()
 
-    def explode(model: str, *, allow_fallback: bool = True) -> None:
+    calls: list[tuple[object, object]] = []
+
+    def explode(self: object, model: str, *, allow_fallback: bool = True) -> None:
+        # **必须带 `self`**：打在类上的替身，经实例访问时会被绑定
+        #（`router.provider_for(model)` 实际传的是 `explode(router, model, …)`）。
+        # 少写一个 `self` 会抛 arity 不匹配的 `TypeError`，而服务层 `except Exception`
+        # 够宽 → 用例仍绿，但它验证的已经不是「供应商解析失败」这件事。
+        calls.append((self, model))
         raise RuntimeError("assembly half-initialized")
 
-    monkeypatch.setattr(router, "provider_for", explode)
+    # 打在**类**上，不是 `get_model_router()` 那个共享实例上。
+    #
+    # `monkeypatch` 还原实例属性时是把**旧值写回实例**（`setattr`），而 `provider_for`
+    # 原本在类上 —— 于是还原之后实例 `__dict__` 里多出一条同名属性，**盖住**后面
+    # 用例打在类上的桩：那些用例的桩静默失效，走真实 provider → 501。
+    # 症状是「单跑绿、整文件跑红」，而失败信息指向完全无关的用例。
+    monkeypatch.setattr(ModelRouter, "provider_for", explode)
     resp = client.post(
         f"{api}/tasks",
         json={
@@ -1392,6 +1404,11 @@ def test_provider_resolution_failure_with_references_fails_closed(
     )
     assert resp.status_code == 502, resp.text
     assert "无法校验参考素材" in resp.json()["message"]
+    # 桩**确实被调到了**、且参数绑对了：只看 502 分不清「解析失败」与
+    # 「替身签名写错（arity 的 TypeError）」—— 服务层的 `except Exception`
+    # 两者都接，用例会因错误的原因变绿。
+    assert calls, "替身没被调用：桩没生效或签名绑错了"
+    assert isinstance(calls[0][1], str), f"第一个位置参数不是 model：{calls[0]!r}"
 
 
 def test_blank_prompt_is_rejected_and_blank_title_falls_back(
