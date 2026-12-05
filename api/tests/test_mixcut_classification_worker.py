@@ -1397,6 +1397,29 @@ def test_a_fresh_running_item_from_another_executor_is_left_alone(
     assert len(model.calls) == 1
 
 
+def test_running_item_from_another_executor_keeps_task_running(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """另一个执行者还在跑一条时，本执行者跑完 pending 也不能把任务收口。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    first = _video_reference(client, headers, owner_id)
+    second = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [first, second])["id"]
+    _set_task_status(task_id, "running")
+    _set_suggestion(task_id, 0, "running")
+    model = _install_model(monkeypatch, FakeModel([_answer("", [])]))
+
+    _run_task(task_id)
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "running"
+    assert task["suggestions"][0]["status"] == "running"
+    assert task["suggestions"][1]["status"] == "succeeded"
+    assert len(model.calls) == 1
+
+
 def test_a_stale_running_item_is_failed_before_continuing(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

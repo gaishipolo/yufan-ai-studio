@@ -322,6 +322,11 @@ async def _run_task(session: AsyncSession, task_id: str) -> None:
         )
         return
 
+    if await _has_active_suggestion(session, task_id):
+        # 另一个执行者还在跑：计数照刷，但终态留给最后一个收尾的人。
+        await refresh_task_counts(session, task_id)
+        await session.commit()
+        return
     await _finalize(session, task_id, desired_status=str(ClassifyTaskStatus.COMPLETED))
 
 
