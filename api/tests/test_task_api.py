@@ -1931,7 +1931,7 @@ def test_cancel_upstream_failure_is_reported_as_unknown_and_keeps_running(
 
 
 def test_cancel_driver_programming_error_surfaces_instead_of_unknown(
-    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch, caplog
 ) -> None:
     """驱动里的编程错误不能被包装成「供应商结果未知」。
 
@@ -1962,8 +1962,28 @@ def test_cancel_driver_programming_error_surfaces_instead_of_unknown(
         lambda self, model, *, allow_fallback=True: _Provider(),
     )
 
-    # 默认 raise_server_exceptions=True：未被吞掉的异常会直接抛回来
-    with pytest.raises(NameError):
-        client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+    # 编程错误要**响亮地失败**：500 + 标准封套 + 错误日志里带原始 traceback。
+    #
+    # 这里不再断言「异常从 TestClient 原样抛出」：`UnhandledErrorMiddleware`
+    # （批次 8 / P2-17）**有意**把未捕获异常收敛成 500 响应，好让跨域头与
+    # `X-Request-Id` 一起带上 —— 直接抛出去时前端既读不到封套、也没有 request id
+    # 可对账。用例要钉的是「别被包装成 502 供应商结果未知」，这条与中间件不冲突。
+    resp = client.post(f"{api}/tasks/{task['id']}/cancel", headers=owner)
+
+    assert resp.status_code == 500, resp.text
+    body = resp.json()
+    assert body["code"] == 50000
+    assert "结果未知" not in body["message"], "编程错误被包装成了供应商问题"
+    # 原始异常必须进日志（用户看不到 traceback，运维必须看得到）。
+    captured = [
+        record
+        for record in caplog.records
+        if record.exc_info and "未捕获异常" in record.message
+    ]
+    assert captured, "编程错误的 traceback 没进日志"
+    assert any(
+        record.exc_info is not None and record.exc_info[0].__name__ == "NameError"
+        for record in captured
+    ), "日志里的异常不是原始的那个"
 
     assert _task_row(task["id"])["status"] == "running", "仍是未知结果，不能擅自落终态"
