@@ -58,7 +58,12 @@ function artifactName(item: TaskFeedItem, me: string): string {
 
 export default function TaskCenterPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  /* 已选中的条目记 **id → 来源**（video / image），不只是 id。
+     来源必须跟着选择一起记下来：删除与收藏要按来源分流到 `/tasks` 与 `/images`
+     （两套表），而来源原本是回**当前页**查的 —— 搜索把条目挤出当前页后，
+     那些已选项就查不到来源，于是被静默丢掉：删除一个请求都不发，
+     收藏则被当成「生图记录不支持收藏」。 */
+  const [selected, setSelected] = useState<Map<string, TaskFeedSource>>(new Map());
   /* 批量删除是**硬删**（后端 `session.delete`），没有回收站可退。确认框不是
      客套：这一排按钮挨着「全选 / 收藏」，误点的成本是不可恢复的。 */
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -119,7 +124,7 @@ export default function TaskCenterPage() {
       patch: Record<string, string | undefined>,
       options?: { keepSelection?: boolean },
     ) => {
-      if (!options?.keepSelection) setSelected(new Set());
+      if (!options?.keepSelection) setSelected(new Map());
       patchParams({ ...patch, page: undefined });
     },
     [patchParams],
@@ -136,7 +141,7 @@ export default function TaskCenterPage() {
   /** 一键清空筛选：搜索框是本地 state，要一起清。 */
   const resetFilter = useCallback(() => {
     setKeywordInput('');
-    setSelected(new Set());
+    setSelected(new Map());
     patchParams({
       keyword: undefined,
       source: undefined,
@@ -172,11 +177,9 @@ export default function TaskCenterPage() {
   // 用 useMemo 稳住引用：`openPreview` 依赖 items，裸的 `?? []` 每次渲染都会换数组
   const items = useMemo(() => data?.items ?? [], [data?.items]);
   // 批量操作按来源分流：视频走 DELETE /tasks，生图走 DELETE /images。后端是两套表，
-  // 一个端点认不了两种 id（生图 id 传进 /tasks 只会被 skipped）
-  const sourceOf = useMemo(
-    () => new Map(items.map(item => [item.id, item.source])),
-    [items],
-  );
+  // 一个端点认不了两种 id（生图 id 传进 /tasks 只会被 skipped）：
+  // 来源跟着选择一起记在 `selected` 里，不回当前页查 ——
+  // 搜索把条目挤出当前页后，off-page 的已选项照样分得清流。
   const deletableItems = useMemo(
     () => items.flatMap(item => (item.video || item.image ? [item] : [])),
     [items],
@@ -186,7 +189,7 @@ export default function TaskCenterPage() {
   const offPageCount = useMemo(() => {
     if (!selected.size) return 0;
     const visible = new Set(items.map(item => item.id));
-    return [...selected].filter(id => !visible.has(id)).length;
+    return [...selected.keys()].filter(id => !visible.has(id)).length;
   }, [selected, items]);
   const stats = data?.stats;
   const canReadAll = data?.canReadAll ?? false;
@@ -234,21 +237,36 @@ export default function TaskCenterPage() {
   }, [data, canReadAll, scope, patchFilter]);
 
   /* ---------- 选择：只有通用视频任务支持批量删除/收藏 ---------- */
-  const toggleSelect = useCallback((id: string) => {
+  const toggleSelect = useCallback((id: string, source: TaskFeedSource) => {
     setSelected((prev) => {
-      const next = new Set(prev);
+      const next = new Map(prev);
       if (next.has(id)) next.delete(id);
-      else next.add(id);
+      else next.set(id, source);
       return next;
     });
   }, []);
+  /* 卡片按类型分派：视频卡走 video、生图卡走 image。
+     引用保持稳定 —— 卡片是 memo 的，内联箭头会让整页卡片跟着重渲染。 */
+  const toggleSelectVideo = useCallback(
+    (id: string) => toggleSelect(id, 'video'),
+    [toggleSelect],
+  );
+  const toggleSelectImage = useCallback(
+    (id: string) => toggleSelect(id, 'image'),
+    [toggleSelect],
+  );
 
+  /* 「全选」只动当前页：搜索后已选的 off-page 条目不该被顺手清掉。 */
   const toggleSelectAll = () => {
     setSelected((prev) => {
       const allSelected =
         deletableItems.length > 0 && deletableItems.every((item) => prev.has(item.id));
-      if (allSelected) return new Set();
-      return new Set(deletableItems.map((item) => item.id));
+      const next = new Map(prev);
+      for (const item of deletableItems) {
+        if (allSelected) next.delete(item.id);
+        else next.set(item.id, item.source);
+      }
+      return next;
     });
   };
 
@@ -259,6 +277,8 @@ export default function TaskCenterPage() {
 
   const handleDownload = () => {
     if (!selected.size) return toast('请先勾选需要下载的任务', 'error');
+    /* 只下当前页看得见的那几条：off-page 条目的成片地址不在手上，
+       下面 toast 会把它们单独说清楚，不假装下过。 */
     const ready = items.filter(item => selected.has(item.id) && item.outputUrl);
     const withoutOutput = selected.size - ready.length - offPageCount;
     if (!ready.length) return toast('勾选的任务还没有成片', 'error');
@@ -283,7 +303,8 @@ export default function TaskCenterPage() {
     if (!selected.size) return toast('请先勾选需要收藏的任务', 'error');
     // 收藏只存在于视频任务（`PATCH /tasks/{id}`）；生图记录没有这个字段，
     // 混选时跳过它们并把话说清楚，而不是整批失败
-    const videoIds = [...selected].filter(id => sourceOf.get(id) === 'video');
+    /* 来源跟着选择一起记着：off-page 的已选项也分得清是不是视频 */
+    const videoIds = [...selected.keys()].filter(id => selected.get(id) === 'video');
     if (!videoIds.length) return toast('生图记录暂不支持收藏', 'error');
     try {
       await Promise.all(videoIds.map(id => updateTask.mutateAsync({ id, favorited: true })));
@@ -292,7 +313,7 @@ export default function TaskCenterPage() {
         `已收藏 ${videoIds.length} 个任务${skipped > 0 ? `；${skipped} 条生图记录不支持收藏` : ''}`,
         'success',
       );
-      setSelected(new Set());
+      setSelected(new Map());
     } catch (e) {
       toast(e instanceof Error ? e.message : '收藏失败', 'error');
     }
@@ -305,9 +326,9 @@ export default function TaskCenterPage() {
 
   const handleDelete = async () => {
     if (!selected.size) return toast('请先勾选要删除的任务', 'error');
-    const ids = [...selected];
-    const videoIds = ids.filter(id => sourceOf.get(id) === 'video');
-    const imageIds = ids.filter(id => sourceOf.get(id) === 'image');
+    const ids = [...selected.keys()];
+    const videoIds = ids.filter(id => selected.get(id) === 'video');
+    const imageIds = ids.filter(id => selected.get(id) === 'image');
     try {
       let deleted = 0;
       const skipped: string[] = [];
@@ -325,7 +346,7 @@ export default function TaskCenterPage() {
         `已删除 ${deleted} 个任务${skipped.length ? `，${skipped.length} 个未删除` : ''}`,
         skipped.length ? 'error' : 'success',
       );
-      setSelected(new Set());
+      setSelected(new Map());
     } catch (e) {
       toast(e instanceof Error ? e.message : '删除失败', 'error');
     }
@@ -401,7 +422,7 @@ export default function TaskCenterPage() {
             note={offPageCount > 0 ? `其中 ${offPageCount} 项不在当前页` : undefined}
             busy={deleteTasks.isPending || deleteImages.isPending || updateTask.isPending}
             onSelectAll={toggleSelectAll}
-            onClear={() => setSelected(new Set())}
+            onClear={() => setSelected(new Map())}
             onDownload={handleDownload}
             onCollect={handleCollect}
             onDelete={requestDelete}
@@ -442,7 +463,7 @@ export default function TaskCenterPage() {
                     key={item.key}
                     task={item.video}
                     selected={selected.has(item.id)}
-                    onToggleSelect={toggleSelect}
+                    onToggleSelect={toggleSelectVideo}
                     onOpen={openPreview}
                     queueHint={queueLabel(queueItem)}
                     liveProgress={liveTaskProgress(item.video.progress, queueItem)}
@@ -456,7 +477,7 @@ export default function TaskCenterPage() {
                     item={item.image}
                     cost={item.cost}
                     selected={selected.has(item.id)}
-                    onToggleSelect={toggleSelect}
+                    onToggleSelect={toggleSelectImage}
                     onOpen={openPreview}
                   />
                 );
@@ -472,7 +493,7 @@ export default function TaskCenterPage() {
         page={page}
         totalPages={totalPages}
         busy={isFetching}
-        onChange={(next) => {setSelected(new Set()); patchParams({ page: next === 1 ? undefined : String(next) });}}
+        onChange={(next) => {setSelected(new Map()); patchParams({ page: next === 1 ? undefined : String(next) });}}
         className="mt-3 rounded-card border border-line-soft bg-panel"
       />
 
@@ -484,11 +505,11 @@ export default function TaskCenterPage() {
           {label: '总计', value: `${selected.size} 个`},
           {
             label: '视频',
-            value: `${[...selected].filter(id => sourceOf.get(id) === 'video').length} 个`,
+            value: `${[...selected.keys()].filter(id => selected.get(id) === 'video').length} 个`,
           },
           {
             label: '生图',
-            value: `${[...selected].filter(id => sourceOf.get(id) === 'image').length} 个`,
+            value: `${[...selected.keys()].filter(id => selected.get(id) === 'image').length} 个`,
           },
         ]}
         notice="已归档的成片字节不会被回收。"

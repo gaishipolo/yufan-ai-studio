@@ -224,6 +224,38 @@ describe('任务中心 · 搜索与已选', () => {
     expect(screen.getByText('其中 1 项不在当前页')).toBeInTheDocument();
   });
 
+  /* 搜索把已选项挤出当前页后，来源也得解析得出来 —— 否则删除一个请求都不发，
+     收藏被当成「生图记录不支持收藏」。这两条钉住「来源跟着选择一起记」。 */
+  it('已选项不在当前页时，删除照样把它发出去', async () => {
+    render(<App permissions={['task:read', 'task:delete']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+
+    // 搜索把这条挤出结果集，它仍在批量范围内
+    mock.list = { ...mock.list, data: listResult({ items: [], total: 0 }) };
+    fireEvent.change(screen.getByLabelText('搜索任务'), { target: { value: '别的' } });
+    await waitFor(() => expect(mock.params.keyword).toBe('别的'));
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    const dialog = await screen.findByRole('dialog');
+    // 确认框也要说得出它是视频（明细按来源分流）
+    expect(dialog).toHaveTextContent('视频');
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
+
+    await waitFor(() => expect(mock.deleteCalls).toEqual([['task1']]));
+  });
+
+  it('已选项不在当前页时，收藏照样按视频走', async () => {
+    render(<App permissions={['task:read', 'task:update']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+
+    mock.list = { ...mock.list, data: listResult({ items: [], total: 0 }) };
+    fireEvent.change(screen.getByLabelText('搜索任务'), { target: { value: '别的' } });
+    await waitFor(() => expect(mock.params.keyword).toBe('别的'));
+
+    fireEvent.click(screen.getByRole('button', { name: '收藏' }));
+    await waitFor(() => expect(mock.updateCalls).toEqual([{ id: 'task1', favorited: true }]));
+  });
+
   it('换来源仍然清空已选（那是换一批，不是找一批）', async () => {
     render(<App permissions={['task:read', 'image:read']} />);
     fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
