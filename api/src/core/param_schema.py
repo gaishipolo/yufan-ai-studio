@@ -205,7 +205,10 @@ def reject_unknown_params(
     `resolve_params` 内部的检查永远命中不了（values 的键必然都在收窄的 schema
     里），必须由调用方拿**完整 schema** 单独调这一句。
     """
-    unknown = [key for key in values if key not in schema]
+    # `sorted`：错误里的列表要稳定 —— 同一份「打错了哪些键」不该因为用户在
+    # 请求里换了书写顺序就换个次序。`availableParams` 仍是**声明顺序**（那是
+    # 模型自己排的，有语义）。
+    unknown = sorted(key for key in values if key not in schema)
     if unknown:
         raise BadRequest(
             f"模型 {model_id!r} 不接受参数 {unknown}，可用参数: {list(schema) or '无'}",
