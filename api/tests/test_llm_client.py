@@ -160,10 +160,14 @@ async def test_超大响应体被中止而不是吃进内存(
         return httpx.Response(200, content=b"x" * 4096)
 
     client, _ = client_recording(handler)
-    with pytest.raises(UpstreamError, match="正文过大"):
+    with pytest.raises(UpstreamError, match="正文过大") as excinfo:
         await client.complete(
             LlmRequest(model=PRIMARY_MODEL, messages=(LlmMessage("user", "hi"),))
         )
+
+    # 请求已经送达（上游回了东西，只是太大）→ 可能已计费：
+    # **不许**被降级链当成「这家不行，换下一家」——再打一次就是第二笔账单。
+    assert not client_module._should_fallback(excinfo.value)
 
 
 @pytest.mark.asyncio

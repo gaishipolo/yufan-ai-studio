@@ -398,6 +398,14 @@ class OpenAICompatibleClient:
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
+class ResponseTooLarge(UpstreamError):
+    """上游响应体超过上限。
+
+    **请求已经送达**（上游回了东西，只是太大）—— 可能已经计费。所以它**不许**被
+    降级链当成「这家不行，换下一家」：再打一次就是第二笔账单。
+    """
+
+
 async def _read_capped(response: httpx.Response, limit: int, *, what: str) -> bytes:
     """读响应体，超过上限就中止（不是把整份吃进内存）。
 
@@ -406,7 +414,7 @@ async def _read_capped(response: httpx.Response, limit: int, *, what: str) -> by
     """
     declared = response.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > limit:
-        raise UpstreamError(
+        raise ResponseTooLarge(
             f"{what}正文过大（{int(declared)} 字节 > 上限 {limit} 字节），已中止读取"
         )
     chunks: list[bytes] = []
@@ -414,7 +422,7 @@ async def _read_capped(response: httpx.Response, limit: int, *, what: str) -> by
     async for chunk in response.aiter_bytes():
         total += len(chunk)
         if total > limit:
-            raise UpstreamError(
+            raise ResponseTooLarge(
                 f"{what}正文过大（超过上限 {limit} 字节），已中止读取"
             )
         chunks.append(chunk)
@@ -491,6 +499,9 @@ def _should_fallback(exc: BaseException) -> bool:
     不降级：通用 400/422（参数/请求错，换模型只会得到同样的错）、408 与读写
     超时（请求已发出，上游**可能已受理并计费**，再打一次是重复计费）。
     """
+    if isinstance(exc, ResponseTooLarge):
+        # 请求已送达、可能已计费：再打一次就是第二笔账单，不许降级。
+        return False
     if getattr(exc, "provider_scoped", False):
         return True
     if isinstance(exc, (Unauthorized, Forbidden, RateLimited)):
