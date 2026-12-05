@@ -36,7 +36,7 @@ from core.logging import get_logger, setup_logging
 from core.permissions import catalog
 from core.scheduler import Scheduler, periodic_jobs
 from core.security import shutdown_hash_pool
-from db.session import dispose_engine, init_db
+from db.session import dispose_engine
 from infra import get_queue
 from workers import Worker, handler_names
 
@@ -119,30 +119,10 @@ async def _bootstrap_dev_schema() -> None:
     **迁移失败不阻断启动**：开发环境里迁移写错了还要改代码继续调，
     起不来的话连改都改不了。失败会记 error 日志，`app doctor` 也会报出来。
     """
-    from db.migrations import SchemaAction, plan_schema_bootstrap, upgrade_to_head
-    from db.session import get_engine
+    from db.migrations import apply_schema_bootstrap
 
-    engine = get_engine()
-    plan = await plan_schema_bootstrap(engine)
-    if plan.action == SchemaAction.CREATE_ALL:
-        logger.info("按 ORM 元数据建表：%s", plan.reason)
-        await init_db()
-        return
-    if plan.action == SchemaAction.NONE:
-        logger.info("schema 维持现状：%s", plan.reason)
-        return
-
-    logger.info("升级数据库：%s", plan.reason)
-    try:
-        await asyncio.to_thread(upgrade_to_head)
-    except Exception as exc:  # noqa: BLE001 - 迁移失败不该让开发环境起不来
-        logger.error(
-            "自动迁移失败：%s: %s。请手工执行 `alembic upgrade head` 看清原因。",
-            type(exc).__name__,
-            exc,
-        )
-        return
-    logger.info("数据库已升到 head（%s）", plan.head)
+    # 判据与实现在 `db/migrations.py`：`app init-db` 与 `app seed` 走同一份。
+    await apply_schema_bootstrap(allow_migration_failure=True)
 
 
 async def _load_runtime_config(resolver: RuntimeSettingsResolver) -> None:

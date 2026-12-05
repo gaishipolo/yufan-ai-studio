@@ -61,22 +61,18 @@ def _cmd_init_db(args: argparse.Namespace) -> None:
     这是防止「表存在但版本号落后」的偏差再次发生的唯一办法。
     `--force` 才无条件建表，用它的人要自己负责后续 `alembic upgrade` 的冲突。
     """
-    from db.migrations import SchemaAction, plan_schema_bootstrap
-    from db.session import get_engine, init_db
-
     async def run() -> str:
-        engine = get_engine()
-        plan = await plan_schema_bootstrap(engine)
+        from db.migrations import SchemaAction, apply_schema_bootstrap
+        from db.session import init_db
+
         if args.force:
             await init_db(force=True)
             return "数据表已按 ORM 元数据创建（--force：未按判据检查）"
+        # 判据与实现在 db/migrations.py：启动期与 app seed 走同一份。
+        plan = await apply_schema_bootstrap()
         if plan.action == SchemaAction.CREATE_ALL:
-            await init_db()
             return "数据表已按 ORM 元数据创建"
         if plan.action == SchemaAction.UPGRADE:
-            from db.migrations import upgrade_to_head
-
-            await asyncio.to_thread(upgrade_to_head)
             return f"数据库已从 {plan.current} 升到 head（{plan.head}）"
         return f"未改动 schema：{plan.reason}"
 
