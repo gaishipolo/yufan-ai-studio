@@ -17,6 +17,7 @@ const {
   removeMock,
   folderMutations,
   toastMock,
+  detailPropsMock,
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   productsMock: vi.fn(),
@@ -32,6 +33,7 @@ const {
     remove: { mutate: vi.fn(), isPending: false },
   },
   toastMock: vi.fn(),
+  detailPropsMock: vi.fn(),
 }));
 
 vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
@@ -80,7 +82,13 @@ vi.mock('@/shared/lib/toast', () => ({ toast: toastMock }));
 
 vi.mock('@/entities/library/ui/LibraryPicker', () => ({ LibraryPicker: () => null }));
 vi.mock('@/features/mixcut/ui/AddToMixcutModal', () => ({ AddToMixcutModal: () => null }));
-vi.mock('@/features/mixcut/ui/AssetDetailModal', () => ({ AssetDetailModal: () => null }));
+/* 详情弹窗自己的查询与视觉另有测试：这里只记录页面传进去的 props。 */
+vi.mock('@/features/mixcut/ui/AssetDetailModal', () => ({
+  AssetDetailModal: (props: Record<string, unknown>) => {
+    detailPropsMock(props);
+    return null;
+  },
+}));
 vi.mock('@/features/mixcut/ui/ProductManagerModal', () => ({ ProductManagerModal: () => null }));
 vi.mock('@/features/mixcut/ui/FolderManagerModal', () => ({ FolderManagerModal: () => null }));
 vi.mock('@/features/mixcut/ui/TaxonomyManagerModal', () => ({ TaxonomyManagerModal: () => null }));
@@ -152,6 +160,7 @@ function setup() {
   removeMock.mockReset();
   folderMutations.update.mutate.mockReset();
   toastMock.mockReset();
+  detailPropsMock.mockReset();
 }
 
 function renderPage(entry = '/mixcut/assets') {
@@ -530,5 +539,43 @@ describe('剪辑素材库 · 新布局', () => {
     expect(grid).toHaveClass('xl:grid-cols-[200px_minmax(0,1fr)]');
     // 网格里只有「目录列 + 内容列」两个子项：多包一层会变成三列
     expect(grid.children).toHaveLength(2);
+  });
+
+  it('详情弹窗拿到「产品 / 目录」位置，并为它补拉全量目录', async () => {
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑 前段素材.png' }));
+
+    await waitFor(() =>
+      expect(detailPropsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ referenceId: 'ref_1', location: '春装 / 根目录' }),
+      ),
+    );
+    // 全量目录按需打开：位置名不依赖当前产品的目录树有没有加载过
+    expect(foldersMock.mock.calls.at(-1)).toEqual([undefined, { enabled: true }]);
+  });
+
+  it('未归档与未归属素材的详情位置分别写明', async () => {
+    listMock.mockReturnValue(
+      queryOf([
+        { ...REFERENCE, id: 'ref_unfiled', name: '未归档素材.png', folderId: '' },
+        { ...REFERENCE, id: 'ref_free', name: '散料.png', productId: '' },
+      ]),
+    );
+    renderPage('/mixcut/assets?view=all');
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑 未归档素材.png' }));
+    await waitFor(() =>
+      expect(detailPropsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ location: '春装 / 未归档' }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑 散料.png' }));
+    await waitFor(() =>
+      expect(detailPropsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ location: '未归属产品' }),
+      ),
+    );
   });
 });

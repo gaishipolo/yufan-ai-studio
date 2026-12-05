@@ -302,8 +302,8 @@ export default function MixcutAssetsPage() {
   const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null);
   const [confirmFolderDelete, setConfirmFolderDelete] = useState<MixcutFolderOut | null>(null);
   const [movingFolder, setMovingFolder] = useState<MixcutFolderOut | null>(null);
-  // 入库弹窗要按产品过滤目录：只在弹窗打开时拉一次全量，产品墙不为此多打接口。
-  const allFolders = useMixcutFolders(undefined, { enabled: addOpen });
+  // 入库弹窗与素材详情都要按 id 认目录：只在需要时拉一次全量，产品墙不为此多打接口。
+  const allFolders = useMixcutFolders(undefined, { enabled: addOpen || !!detailId });
 
   const categories = useMemo(() => taxonomy.data?.categories ?? [], [taxonomy.data?.categories]);
   const tags = useMemo(() => taxonomy.data?.tags ?? [], [taxonomy.data?.tags]);
@@ -436,6 +436,24 @@ export default function MixcutAssetsPage() {
     : folderParam === UNFILED
       ? '未归档'
       : (currentFolder?.name ?? activeProduct?.name ?? '目录');
+  const productNameById = useMemo(
+    () => new Map(productRows.map((product) => [product.id, product.name])),
+    [productRows],
+  );
+  const allFolderRows = useMemo(
+    () => flattenFolders(allFolders.data ?? []),
+    [allFolders.data],
+  );
+  /** 详情里的当前位置：产品 / 目录，未归档与未归属单独说清。 */
+  const detailLocation = useMemo(() => {
+    const asset = detailId ? items.find((item) => item.id === detailId) : null;
+    if (!asset) return '';
+    if (!asset.productId) return '未归属产品';
+    const product = productNameById.get(asset.productId) ?? '产品';
+    if (!asset.folderId) return `${product} / 未归档`;
+    const folder = allFolderRows.find((row) => row.folder.id === asset.folderId)?.folder;
+    return `${product} / ${folder?.name ?? '目录'}`;
+  }, [allFolderRows, detailId, items, productNameById]);
 
   const resetSelection = useCallback(() => setSelected(new Set()), []);
 
@@ -1886,6 +1904,7 @@ export default function MixcutAssetsPage() {
         categories={categories}
         tags={tags}
         canManage={canManage}
+        location={detailLocation}
         onClose={() => setDetailId(null)}
       />
 
