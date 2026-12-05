@@ -108,10 +108,18 @@ export default function TaskCenterPage() {
   const [keywordInput, setKeywordInput] = useState(keyword);
   const debouncedKeyword = useDebouncedValue(keywordInput, 300);
 
-  /** 改筛选条件就回到第 1 页：否则会出现「第 3 页但没有结果」 */
+  /** 改筛选条件就回到第 1 页：否则会出现「第 3 页但没有结果」。
+   *
+   * `keepSelection` 只给「在同一批结果里找」的场景用（输关键词）：
+   * 换视图（状态页签、来源、范围、排序）清空选择是对的；
+   * 输关键词清空是**静默**把用户勾好的一批任务扔了 —— 批量条整条消失，
+   * 看起来像页面出错，而不是像「换一个筛选条件」。 */
   const patchFilter = useCallback(
-    (patch: Record<string, string | undefined>) => {
-      setSelected(new Set());
+    (
+      patch: Record<string, string | undefined>,
+      options?: { keepSelection?: boolean },
+    ) => {
+      if (!options?.keepSelection) setSelected(new Set());
       patchParams({ ...patch, page: undefined });
     },
     [patchParams],
@@ -140,7 +148,10 @@ export default function TaskCenterPage() {
   }, [patchParams]);
 
   useEffect(() => {
-    if (debouncedKeyword !== keyword) patchFilter({ keyword: debouncedKeyword });
+    // 输关键词保留已选：搜索是在同一批结果里找，不是换一批
+    if (debouncedKeyword !== keyword) {
+      patchFilter({ keyword: debouncedKeyword }, { keepSelection: true });
+    }
   }, [debouncedKeyword, keyword, patchFilter]);
 
   /* 反向同步（URL → 输入框）：浏览器回退 / 点「清空筛选」时 URL 变了，
@@ -170,6 +181,13 @@ export default function TaskCenterPage() {
     () => items.flatMap(item => (item.video || item.image ? [item] : [])),
     [items],
   );
+  /** 已勾选、但不在当前页的条数：搜索之后结果集变了，这些项还在批量范围内，
+      界面上却看不见 —— 说一句，别让批量条看着像只管眼前这些。 */
+  const offPageCount = useMemo(() => {
+    if (!selected.size) return 0;
+    const visible = new Set(items.map(item => item.id));
+    return [...selected].filter(id => !visible.has(id)).length;
+  }, [selected, items]);
   const stats = data?.stats;
   const canReadAll = data?.canReadAll ?? false;
 
@@ -242,6 +260,7 @@ export default function TaskCenterPage() {
   const handleDownload = () => {
     if (!selected.size) return toast('请先勾选需要下载的任务', 'error');
     const ready = items.filter(item => selected.has(item.id) && item.outputUrl);
+    const withoutOutput = selected.size - ready.length - offPageCount;
     if (!ready.length) return toast('勾选的任务还没有成片', 'error');
     /* 每个都独立发起：`downloadUrl` 会先把字节取下来再存盘（跨源直链
        直接 `<a download>` 会被浏览器忽略、变成打开新标签）。
@@ -249,8 +268,13 @@ export default function TaskCenterPage() {
     for (const item of ready) {
       if (item.outputUrl) void downloadUrl(item.outputUrl, artifactName(item, me));
     }
+    /* 「没下到」有两种，得分开说：搜索后勾选的任务可能已经不在当前页，
+       笼统说成「暂无产物」会让人以为成片没了。 */
+    const notes: string[] = [];
+    if (withoutOutput > 0) notes.push(`${withoutOutput} 个暂无产物`);
+    if (offPageCount > 0) notes.push(`${offPageCount} 个不在当前页`);
     toast(
-      `开始下载 ${ready.length} 个产物${ready.length < selected.size ? `，${selected.size - ready.length} 个暂无产物` : ''}`,
+      `开始下载 ${ready.length} 个产物${notes.length ? `，${notes.join('，')}` : ''}`,
       'success',
     );
   };
@@ -374,6 +398,7 @@ export default function TaskCenterPage() {
         {selected.size > 0 ? (
           <TaskBulkBar
             count={selected.size}
+            note={offPageCount > 0 ? `其中 ${offPageCount} 项不在当前页` : undefined}
             busy={deleteTasks.isPending || deleteImages.isPending || updateTask.isPending}
             onSelectAll={toggleSelectAll}
             onClear={() => setSelected(new Set())}

@@ -196,3 +196,41 @@ describe('写操作按权限渲染', () => {
     expect(screen.getByRole('button', { name: /已取消/ })).toBeInTheDocument();
   });
 });
+
+describe('任务中心 · 搜索与已选', () => {
+  /* 搜索是在同一批结果里找，不是换一批：勾选不该被静默清掉。
+     以前批量条整条消失，用户会以为页面出错。 */
+  it('输关键词保留已勾选，批量条不消失', async () => {
+    render(<App permissions={['task:read', 'task:delete']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('搜索任务'), { target: { value: '测试' } });
+    await waitFor(() => expect(mock.params.keyword).toBe('测试'));
+
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '删除' })).toBeInTheDocument();
+  });
+
+  it('已选项不在当前页时，批量条说清楚有几项看不见', async () => {
+    render(<App permissions={['task:read']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+
+    // 搜索把这条挤出结果集，但它仍在批量范围内：说清楚，别让人以为只对眼前这些生效
+    mock.list = { ...mock.list, data: listResult({ items: [], total: 0 }) };
+    fireEvent.change(screen.getByLabelText('搜索任务'), { target: { value: '别的' } });
+
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+    expect(screen.getByText('其中 1 项不在当前页')).toBeInTheDocument();
+  });
+
+  it('换来源仍然清空已选（那是换一批，不是找一批）', async () => {
+    render(<App permissions={['task:read', 'image:read']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: '任务来源' }), { target: { value: 'image' } });
+
+    expect(screen.queryByText('已选 1 项')).not.toBeInTheDocument();
+  });
+});

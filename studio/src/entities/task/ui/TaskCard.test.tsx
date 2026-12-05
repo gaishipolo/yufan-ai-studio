@@ -204,6 +204,27 @@ describe('TaskCard · 花费', () => {
   });
 });
 
+describe('TaskCard · 勾选框', () => {
+  /* 勾选框原来未选中是 `opacity-0 group-hover:opacity-100`：触屏没有 hover，
+     这个按钮永远不出现 —— 「批量选择」这条能力等于没有。 */
+  it('未选中时也看得见，不靠 hover 现身', () => {
+    const { container } = setup();
+    const box = container.querySelector('button[aria-pressed="false"]') as HTMLElement;
+
+    expect(box).not.toBeNull();
+    expect(box.className).not.toContain('opacity-0');
+    expect(box.className).not.toContain('group-hover:opacity-100');
+  });
+
+  it('命中区不小于 24×24（DESIGN.md 的触控目标下限）', () => {
+    const { container } = setup();
+    const box = container.querySelector('button[aria-pressed="false"]') as HTMLElement;
+
+    expect(box.className).toContain('h-6');
+    expect(box.className).toContain('w-6');
+  });
+});
+
 it('已完成父卡仍显示去字幕进度和失败原因', () => {
   const task = {
     id: 'parent', title: '成片', status: 'completed', model: '测试',
