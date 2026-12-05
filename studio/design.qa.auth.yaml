@@ -69,3 +69,20 @@ screens:
       viewport: { width: 1440, height: 900 }
       waitForSelector: '#main'
       fullPage: true
+  # 资产库进扫描屏（评审 §6 第三条）：C1 的对比度盲区就在这一页，
+  # 不扫它就永远看不到它的问题。
+  - name: library-desktop
+    expected:
+      type: image
+      path: .design-qa/expected/library-desktop.png
+    app:
+      url: /library
+      viewport: { width: 1440, height: 900 }
+      waitForSelector: '#main'
+      fullPage: true
+
+a11y:
+  disabledRules: []
+  includeSelectors: []
+  excludeSelectors:
+    - '[data-a11y-ignore]'

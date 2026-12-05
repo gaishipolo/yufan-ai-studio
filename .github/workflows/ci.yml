@@ -197,8 +197,9 @@ jobs:
         run: npm ci
 
       - name: 质量门禁
+        # 含设计 QA 门禁（npm run qa:gate）：它读入库的扫描摘要
+        # docs/design-qa-baseline.json，有阻断级无障碍违规或失败步骤就红。
         run: npm run verify
-
       - name: 产物不含演示口令
         # mock 适配器是**动态 import**（`shared/api/http.ts` 特意为此优化），
         # 但那是设计意图，不是门禁：一旦有人改成静态 import，演示口令就进了
