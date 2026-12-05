@@ -192,6 +192,25 @@ def test_overview_aggregates_video_and_image(client: TestClient, api: str) -> No
     assert set(data["sources"]) == {"video", "image"}
 
 
+def test_direct_template_label_is_declared_by_the_source() -> None:
+    """「没带模板」的展示名由**来源方**声明，端口不写死 video/image 那张表。
+
+    写死的后果：接第三种生成能力时，模板维度里会出现「未使用模板」—— 端口
+    不认识这个来源，而看板又不会报错，看起来只是名字没翻译。
+    """
+    from core.ports.usage_metrics import UsageRow, aggregate_rows
+
+    row = UsageRow(created_at=datetime.now(tz=UTC), status="completed")
+    aggregate = aggregate_rows("audio", [row], "day", direct_template_label="音频")
+
+    template_rows = {
+        item.key: item.label
+        for item in aggregate.breakdown
+        if item.dimension == "template"
+    }
+    assert template_rows == {"untemplated:audio": "音频"}
+
+
 def test_one_broken_source_does_not_break_the_board(client: TestClient, api: str) -> None:
     """一个来源挂掉不该让整个看板 500：另一路的数字照样返回，坏的那路如实标注。
 

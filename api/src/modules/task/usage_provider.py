@@ -32,6 +32,10 @@ from modules.task.models import VideoTask
 #: 来源标识，会出现在看板的 `sources` 里。
 SOURCE = "video"
 
+#: 「没带模板」的记录在模板维度里的展示名 —— **由来源方自己声明**，
+#: 端口不写死（写死就得每接一种生成能力都改 core 一次，而那份清单迟早对不上）。
+DIRECT_TEMPLATE_LABEL = "生成工作台"
+
 #: 生成方式（`kind` 维度）的取值。
 #:
 #: 由「有没有参考图」推导：视频任务没有单独的生成方式列，但参考图是图生视频
@@ -168,7 +172,9 @@ async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
             duration,
         ) in rows
     ]
-    return aggregate_rows(SOURCE, normalized, query.granularity)
+    return aggregate_rows(
+        SOURCE, normalized, query.granularity, direct_template_label=DIRECT_TEMPLATE_LABEL
+    )
 
 
 async def read_usage_records(query: UsageQuery) -> UsageRecordPage:

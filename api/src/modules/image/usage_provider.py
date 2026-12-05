@@ -32,6 +32,9 @@ from modules.image.models import ImageJob, parse_references_json
 #: 来源标识，会出现在看板的 `sources` 里。
 SOURCE = "image"
 
+#: 「没带模板」的记录在模板维度里的展示名 —— **由来源方自己声明**（口径同视频侧）。
+DIRECT_TEMPLATE_LABEL = "生图"
+
 #: 生成方式（`kind` 维度）的取值。
 #:
 #: 由「有没有参考图」推导：生图作业没有单独的生成方式列，但参考图是图生图
@@ -157,7 +160,9 @@ async def aggregate_usage(query: UsageQuery) -> UsageAggregate:
             quantity,
         ) in rows
     ]
-    return aggregate_rows(SOURCE, normalized, query.granularity)
+    return aggregate_rows(
+        SOURCE, normalized, query.granularity, direct_template_label=DIRECT_TEMPLATE_LABEL
+    )
 
 
 async def read_usage_records(query: UsageQuery) -> UsageRecordPage:
