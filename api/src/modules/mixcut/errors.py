@@ -19,6 +19,14 @@ class MixcutCategoryNotFound(AppError):
     http_status = 404
 
 
+class MixcutCategoryRequired(AppError):
+    """批量设置类别却没给类别：请求内容不合法（422），不是「类别不存在」（404）。"""
+
+    code = errors.code(422, 8)
+    message = "请选择素材类别"
+    http_status = 422
+
+
 class MixcutTagNotFound(AppError):
     code = errors.code(404, 8)
     message = "素材标签不存在，请刷新后重试"

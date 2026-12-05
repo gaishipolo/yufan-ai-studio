@@ -25,6 +25,7 @@ from modules.mixcut.errors import (
     MixcutAssetNotFound,
     MixcutAssetUnreadable,
     MixcutCategoryNotFound,
+    MixcutCategoryRequired,
     MixcutFolderDepthExceeded,
     MixcutFolderMoveInvalid,
     MixcutFolderNotFound,
@@ -702,6 +703,14 @@ class MixcutAssetService:
         depths = await self._folder_depths(target_product_id)
         if parent_id and parent_id not in depths:
             raise MixcutFolderNotFound()
+        # 目标父目录在 source 的子树里 → 复制会造出一个套住自己的目录树。
+        cursor: str | None = parent_id
+        while cursor:
+            if cursor == source.id:
+                raise MixcutFolderMoveInvalid(details={"reason": "不能复制到自己的子目录"})
+            cursor = await self.session.scalar(
+                select(MixcutFolder.parent_id).where(MixcutFolder.id == cursor)
+            )
         new_depth = (depths[parent_id] + 1) if parent_id else 1
         height = await self._folder_subtree_height(source.product_id, source.id)
         limit = get_scope_limits().folder_max_depth
@@ -942,15 +951,8 @@ class MixcutAssetService:
         folder_id: str | None = None,
     ) -> MixcutBulkOut:
         ids = list(dict.fromkeys(item for item in reference_ids if item))
-        rows = (
-            await self.session.execute(
-                select(
-                    MixcutAsset.id,
-                    MixcutAsset.library_asset_id,
-                    MixcutAsset.category_id,
-                ).where(MixcutAsset.id.in_(ids))
-            )
-        ).all()
+        # 有任何一个 id 不存在就整批 404：静默 200 会让前端以为那几条也处理了。
+        rows = await self._require_references(ids)
         targets = [str(row.id) for row in rows]
         library_ids = list(dict.fromkeys(str(row.library_asset_id) for row in rows))
         # None = 未分类；保留 None 供批量校验区分「没有类别」与某个具体类别。
@@ -962,7 +964,7 @@ class MixcutAssetService:
 
         if action == "setCategory":
             if not category_id:
-                raise MixcutCategoryNotFound()
+                raise MixcutCategoryRequired()
             await self._require_category(category_id)
             if targets:
                 changed = [target for target in targets if category_of[target] != category_id]

@@ -394,6 +394,41 @@ def test_mixcut_bulk_remove_cleans_orphan_projection(client: TestClient) -> None
     assert projection_count() == 0, "最后一条引用被批量删除后，投影要清理"
 
 
+def test_mixcut_bulk_rejects_missing_reference(client: TestClient) -> None:
+    """批量里出现不存在的引用 id：整批 404，并把缺失 id 带回来。"""
+    headers = admin_headers(client)
+    response = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": ["missing-ref"], "action": "remove"},
+        headers=headers,
+    )
+    assert response.status_code == 404, response.text
+    assert "missing-ref" in response.text
+
+
+def test_mixcut_bulk_set_category_without_category_is_422(client: TestClient) -> None:
+    """setCategory 没给类别是「请求不合法」，不是「类别不存在」的 404。"""
+    import uuid
+
+    headers = admin_headers(client)
+    original = upload_image(
+        client,
+        API,
+        headers,
+        name=f"bulk-empty-{uuid.uuid4().hex[:8]}.png",
+        # 颜色也要唯一：素材库按内容去重，同色会复用别人的原片，污染它的引用列表。
+        color=f"#{uuid.uuid4().hex[:6]}",
+    )
+    _add_reference(client, headers, original["id"], category_id="cat_front")
+    reference_id = _references(client, headers, libraryAssetId=original["id"])[0]["id"]
+    response = client.post(
+        f"{API}/mixcut/assets/bulk",
+        json={"assetIds": [reference_id], "action": "setCategory", "categoryId": ""},
+        headers=headers,
+    )
+    assert response.status_code == 422, response.text
+
+
 def test_mixcut_assets_require_category_and_known_location(client: TestClient) -> None:
     headers = admin_headers(client)
     asset = upload_image(client, API, headers, name="mixcut-location.png", color="orange")
@@ -2162,6 +2197,30 @@ def test_mixcut_folder_copy_copies_structure_and_references(client: TestClient) 
     too_deep = copy_folder(root, product_b, chain_parent)
     assert too_deep.status_code == 422, too_deep.text
     assert too_deep.json()["details"]["maxDepth"] == 8
+
+
+def test_copy_folder_into_own_subtree_is_rejected(client: TestClient) -> None:
+    """复制到自己的子目录会造出一个无限递归的目录树：直接 422。"""
+    import uuid
+
+    headers = admin_headers(client)
+    product_id = _create_product(client, headers, f"复制成环-{uuid.uuid4().hex[:8]}")
+    root = _create_folder(client, headers, product_id, "根")
+    child_response = client.post(
+        f"{API}/mixcut/folders",
+        json={"productId": product_id, "parentId": root, "name": "子"},
+        headers=headers,
+    )
+    assert child_response.status_code == 201, child_response.text
+    child = child_response.json()["data"]["id"]
+
+    response = client.post(
+        f"{API}/mixcut/folders/{root}/copy",
+        json={"productId": product_id, "parentId": child},
+        headers=headers,
+    )
+    assert response.status_code == 422, response.text
+    assert "自己的子目录" in response.json()["details"]["reason"]
 
 
 def test_mixcut_copy_and_move_require_manage_permissions(client: TestClient) -> None:
