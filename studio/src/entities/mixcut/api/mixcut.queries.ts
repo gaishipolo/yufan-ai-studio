@@ -149,7 +149,8 @@ export function useAddMixcutAssets() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: MixcutAssetsIn) => mixcutApi.add(body),
-    onSuccess: () => invalidateAssetViews(client),
+    // 入库可能带产品，产品卡引用数要一起刷新。
+    onSuccess: () => invalidateAssetViews(client, { products: true }),
   });
 }
 
@@ -166,7 +167,8 @@ export function useRemoveMixcutAsset() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => mixcutApi.remove(id),
-    onSuccess: () => invalidateAssetViews(client),
+    // 移出会改所属产品的引用数。
+    onSuccess: () => invalidateAssetViews(client, { products: true }),
   });
 }
 
@@ -174,7 +176,8 @@ export function useBulkMixcutAssets() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: MixcutBulkIn) => mixcutApi.bulk(body),
-    onSuccess: () => invalidateAssetViews(client),
+    // 批量设为产品/移出都会改产品卡计数，动作在入参里，无法只按类型决定。
+    onSuccess: () => invalidateAssetViews(client, { products: true }),
   });
 }
 

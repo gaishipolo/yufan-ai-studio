@@ -199,7 +199,7 @@ describe('素材写操作的查询失效范围', () => {
     expect(keys).not.toContainEqual(mixcutKeys.classifyTask('task_1'));
   });
 
-  it('入库/删除/批量不整体失效，也不碰分类任务与订单', async () => {
+  it('入库/删除/批量不整体失效，刷新产品计数且不碰分类任务与订单', async () => {
     vi.spyOn(mixcutApi, 'add').mockResolvedValue({} as never);
     vi.spyOn(mixcutApi, 'remove').mockResolvedValue({} as never);
     vi.spyOn(mixcutApi, 'bulk').mockResolvedValue({} as never);
@@ -218,6 +218,7 @@ describe('素材写操作的查询失效范围', () => {
       expect(keys).not.toContainEqual(mixcutKeys.classifyTask('task_1'));
       expect(keys).not.toContainEqual([...mixcutKeys.all, 'orders']);
       expect(keys).toContainEqual([...mixcutKeys.all, 'assets']);
+      expect(keys).toContainEqual([...mixcutKeys.all, 'products']);
     }
   });
 
