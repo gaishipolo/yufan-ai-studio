@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from core.exceptions import AppError, ErrorCode
 from core.logging import get_logger
@@ -34,6 +35,54 @@ def _format_validation_errors(exc: RequestValidationError) -> list[dict[str, str
         loc = [str(part) for part in err.get("loc", []) if part not in ("body", "query", "path")]
         fields.append({"field": ".".join(loc) or "-", "message": err.get("msg", "参数不合法")})
     return fields
+
+
+class UnhandledErrorMiddleware:
+    """把未捕获异常收敛成统一信封，**并在 CORS 内侧生成 500 响应**。
+
+    Starlette 把 `Exception` 处理器交给**最外层**的 `ServerErrorMiddleware` →
+    那个 500 响应绕过了 CORS 与 RequestContext：跨源部署下前端拿不到
+    `{code,message,data}` 信封（浏览器按 CORS 失败处理），也没有 request id
+    可对账；异常还会被 `logger.exception` 与 uvicorn 各打一遍。
+
+    这一层放在中间件栈的**最内层**（注册时**最先**加）：它接住的异常不再往外传，
+    而它生成的响应会向外流经 RequestContext（补上 `X-Request-Id`）与 CORS
+    （补上跨域头）。
+
+    `register_exception_handlers` 里那条 `Exception` 处理器**仍然保留**：
+    它是「没有这一层中间件」的 app（例如单测里最小化的 FastAPI）的兜底；
+    真 app 里异常先被这里接住，那条处理器轮不到。
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = False
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except Exception as exc:  # noqa: BLE001 - 这一层就是兜底
+            if started:
+                # 响应已经开始，不能再发第二个（ASGI 协议不允许）。
+                # 让它继续往上抛：uvicorn 会把这个请求记成「中途断开」。
+                raise
+            logger.exception("未捕获异常: %s", exc)
+            response = JSONResponse(
+                status_code=500,
+                content=_payload(ErrorCode.INTERNAL_ERROR, "服务器内部错误"),
+            )
+            await response(scope, receive, send)
 
 
 def register_exception_handlers(app: FastAPI) -> None:

@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from api.discovery import active_modules
-from api.errors import register_exception_handlers
+from api.errors import UnhandledErrorMiddleware, register_exception_handlers
 from api.middleware import (
     DEFAULT_RATE_LIMIT_EXCLUDE,
     GlobalRateLimitMiddleware,
@@ -485,6 +485,11 @@ def create_app() -> FastAPI:
     # 否则「谁被限了」只能靠猜。默认关闭（额度 0 时整层透传，零开销）。
     # `/assets` 是前端打包出来的静态文件，一个人打开一个页面就是十几个请求：
     # 把它们算进按 IP 的限流桶，等于「页面越复杂越容易 429」，所以一并排除。
+    # **兜底 500 必须落在最内层**：它接住的异常不再往外传，而它生成的 500 响应
+    # 会向外流经 RequestContext（补 X-Request-Id）与 CORS（补跨域头）。
+    # Starlette 的 add_middleware 把新项插到列表最前（= 最外层），所以**最先
+    # 加的反而最内层** —— 这里必须放在其它中间件之前。
+    app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(
         GlobalRateLimitMiddleware,
         limit_per_min=settings.rate_limit_global_per_min,
