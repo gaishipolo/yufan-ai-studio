@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -305,6 +306,8 @@ export default function MixcutAssetsPage() {
   const items = useMemo(() => list.data?.items ?? [], [list.data?.items]);
   const total = list.data?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
+  // 翻页时 keepPreviousData 会先给出上一页的占位数据：这段窗口里的勾选/批量都算错页。
+  const listPlaceholder = list.isPlaceholderData === true;
   const productRows = products.data ?? [];
   const folderRows = useMemo(() => flattenFolders(folders.data ?? []), [folders.data]);
   const activeProduct = productRows.find((product) => product.id === productId);
@@ -407,7 +410,19 @@ export default function MixcutAssetsPage() {
     [folderParam, folderRows],
   );
 
-  const resetSelection = () => setSelected(new Set());
+  const resetSelection = useCallback(() => setSelected(new Set()), []);
+
+  /**
+   * 分页越界回收：删素材/换筛选后总页数变小，当前页可能已不存在。
+   * 不把 URL 拉回最后一页，Pager 会因只剩 1 页而卸载，页面成死路。
+   */
+  useEffect(() => {
+    if (!showsGrid || total <= 0 || page <= totalPages) return;
+    const next = new URLSearchParams(params);
+    next.set('page', String(totalPages));
+    resetSelection();
+    setParams(next, { replace: true });
+  }, [page, totalPages, total, showsGrid, params, setParams, resetSelection]);
 
   /** 发起 AI 分类：先把当前选择快照进弹窗，确认后才真正建任务。 */
   const openClassify = () => {
@@ -1082,6 +1097,7 @@ export default function MixcutAssetsPage() {
               type="checkbox"
               aria-label={`选择 ${asset.name}`}
               checked={selected.has(asset.id)}
+              disabled={listPlaceholder}
               onChange={() => toggleSelected(asset.id)}
               className="h-4 w-4 accent-primary"
             />
@@ -1456,6 +1472,7 @@ export default function MixcutAssetsPage() {
                     size="sm"
                     variant="ghost"
                     className="ml-auto"
+                    disabled={listPlaceholder}
                     onClick={toggleAllPage}
                   >
                     {allPageSelected ? '取消全选本页' : '全选本页'}
@@ -1514,7 +1531,7 @@ export default function MixcutAssetsPage() {
                 </>
               ) : null}
 
-              {canSelect && selected.size > 0 && (
+              {canSelect && selected.size > 0 && !listPlaceholder && (
                 <div
                   role="region"
                   aria-label="批量操作"

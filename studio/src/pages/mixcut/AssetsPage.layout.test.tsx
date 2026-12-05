@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -383,6 +383,32 @@ describe('剪辑素材库 · 新布局', () => {
       { id: 'f_root', body: { parentId: 'f_other' } },
       expect.any(Object),
     );
+  });
+
+  it('页码超过总页数时自动回到最后一页，不留空列表', async () => {
+    listMock.mockReturnValue({
+      data: { items: [], total: 24, page: 2, pageSize: 24 },
+      isLoading: false,
+      isFetching: false,
+      error: null,
+    });
+    renderPage('/mixcut/assets?view=all&page=2');
+
+    await waitFor(() => expect(lastListParams()).toMatchObject({ page: 1 }));
+  });
+
+  it('翻页占位数据期间不能全选或勾选旧页素材', () => {
+    listMock.mockReturnValue({
+      data: { items: [REFERENCE], total: 30, page: 1, pageSize: 24 },
+      isLoading: false,
+      isFetching: true,
+      isPlaceholderData: true,
+      error: null,
+    });
+    renderPage('/mixcut/assets?view=all&page=2');
+
+    expect(screen.getByRole('button', { name: '全选本页' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: '选择 前段素材.png' })).toBeDisabled();
   });
 
   it('批量栏禁用原因浮在栏上方，0px 高度抖动', async () => {
