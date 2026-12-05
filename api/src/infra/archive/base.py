@@ -159,10 +159,16 @@ class ArchiveStorage(Protocol):
     def list_keys(self, prefix: str, *, suffix: str = "") -> list[str]:
         """枚举前缀下的 key（递归），按字典序返回。
 
-        **实现方必须过滤自己的内部临时文件**（见 `is_temporary_key`）：
-        原子写会留下 `<名字>.<32 位 hex>.tmp`，进程崩在 rename 之前它就留在盘上。
-        `migrate-archive` 那样**不带 suffix** 的调用会把它当归档对象搬走 ——
+        **会产生临时对象的实现方必须过滤掉它们**（见 `is_temporary_key`）：
+        本地驱动的原子写会留下 `<名字>.<32 位 hex>.tmp`（`create` / `copy` /
+        `write_json` 三条路径），进程崩在 rename 之前它就留在盘上 ——
+        `migrate-archive` 那样**不带 suffix** 的调用会把它当归档对象搬走，
         搬到目标桶里就是一份半截内容，之后每次读都是坏字节。
+
+        写成条件式而不是「一律必须」：S3 驱动的三条写路径（`write` / `create`
+        的 `put_object`、`copy` 的 `upload_file`）**都直接写最终 key**，桶里
+        不存在这种残留（它的 `.tmp` 只出现在本地缓存与本机工作区，`finally`
+        里删掉、也不进桶）。硬要求每个实现都过滤，会留一条永远没人满足的约束。
 
         **枚举必须走这里，不要在 `root()` 上 `glob`。** 后者把「有本地根目录」
         又塞回协议里：远端驱动直接抛错，封装列表与任务发现整块不可用（T17）。
