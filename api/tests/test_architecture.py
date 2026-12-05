@@ -108,6 +108,8 @@ KNOWN_SCRIPT_MODULE_IMPORTS: dict[str, frozenset[str]] = {
     # 公共层不认识供应商，复制一份清单就等于把「唯一来源」拆成两份。
     # 退出条件：发布窗口结束、`.env` 里已迁移的键清理完成后，连同
     # `src/runtime_config_cli.py` 与 `app config import-env` 一起删除。
+    # 2026-12-05 复核（批次 10）：**退出条件尚未满足** —— 发布窗口未结束、
+    # `.env` 里已迁移的键仍在 → 本批只更新这条备注，豁免本身不动。
     "runtime_config_cli.py": frozenset(
         {"modules.llm_config.store", "modules.model_driver.runtime_config"}
     ),
