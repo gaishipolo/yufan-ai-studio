@@ -18,6 +18,8 @@ interface AssetDetailModalProps {
   categories: MixcutCategoryOut[];
   tags: MixcutTagOut[];
   canManage: boolean;
+  /** 素材在目录树里的位置（如「春装 / F2」）；空串或缺省时不显示这一行 */
+  location?: string;
   onClose: () => void;
 }
 
@@ -27,6 +29,7 @@ export function AssetDetailModal({
   categories,
   tags,
   canManage,
+  location,
   onClose,
 }: AssetDetailModalProps) {
   const detail = useMixcutAssetDetail(open ? referenceId : null);
@@ -95,6 +98,12 @@ export function AssetDetailModal({
                 {asset.valid ? '' : ' · 已失效'}
               </span>
             </div>
+
+            {location ? (
+              <p className="-mt-1 truncate text-xs text-ink-soft" title={location}>
+                位置：{location}
+              </p>
+            ) : null}
 
             {canManage ? (
               <>
