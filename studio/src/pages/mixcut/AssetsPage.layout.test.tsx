@@ -14,6 +14,7 @@ const {
   summaryMock,
   moveMutate,
   patchMutate,
+  removeMock,
   folderMutations,
   toastMock,
 } = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const {
   summaryMock: vi.fn(),
   moveMutate: vi.fn(),
   patchMutate: vi.fn(),
+  removeMock: vi.fn(),
   folderMutations: {
     create: { mutate: vi.fn(), isPending: false },
     update: { mutate: vi.fn(), isPending: false },
@@ -39,7 +41,7 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useMixcutFolders: foldersMock,
   useMixcutAssets: listMock,
   useAddMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
-  useRemoveMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
+  useRemoveMixcutAsset: () => ({ mutate: removeMock, isPending: false }),
   useBulkMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
   useCopyMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
   useMoveMixcutAssets: () => ({ mutate: moveMutate, isPending: false }),
@@ -147,6 +149,7 @@ function setup() {
   });
   moveMutate.mockReset();
   patchMutate.mockReset();
+  removeMock.mockReset();
   folderMutations.update.mutate.mockReset();
   toastMock.mockReset();
 }
@@ -424,5 +427,34 @@ describe('剪辑素材库 · 新布局', () => {
     expect(reason).toHaveClass('truncate');
     expect(reason.parentElement).toBe(bar);
     expect(reason).toHaveAttribute('title', '只能对全部未分类的素材发起 AI 分类');
+  });
+
+  it('单条移出成功后从选择集移除，避免已选条数虚高', async () => {
+    const user = userEvent.setup();
+    removeMock.mockImplementation(
+      (_id: string, options: { onSuccess: () => void }) => options.onSuccess(),
+    );
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+
+    await user.click(screen.getByRole('checkbox', { name: '选择 前段素材.png' }));
+    expect(screen.getByText(/已选 1 条/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '移出 前段素材.png' }));
+    fireEvent.click(screen.getByRole('button', { name: '移出' }));
+
+    expect(screen.queryByText(/已选 1 条/)).not.toBeInTheDocument();
+  });
+
+  it('单条移出失败时给出接口错误，不静默关弹窗', async () => {
+    removeMock.mockImplementation(
+      (_id: string, options: { onError: (error: Error) => void }) =>
+        options.onError(new Error('素材已失效')),
+    );
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+
+    fireEvent.click(screen.getByRole('button', { name: '移出 前段素材.png' }));
+    fireEvent.click(screen.getByRole('button', { name: '移出' }));
+
+    expect(toastMock).toHaveBeenCalledWith('素材已失效');
   });
 });

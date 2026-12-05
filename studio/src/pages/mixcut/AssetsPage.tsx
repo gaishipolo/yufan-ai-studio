@@ -1830,7 +1830,16 @@ export default function MixcutAssetsPage() {
             return;
           }
           remove.mutate(confirmRemove, {
-            onSuccess: () => toast('已移出剪辑素材库'),
+            onSuccess: () => {
+              // 这条已经不在库里了：留着勾选会让「已选 N 条」比实际可见的多。
+              setSelected((current) => {
+                const next = new Set(current);
+                next.delete(confirmRemove);
+                return next;
+              });
+              toast('已移出剪辑素材库');
+            },
+            onError: (error) => toast(error instanceof Error ? error.message : '移出失败'),
             onSettled: () => setConfirmRemove(null),
           });
         }}
