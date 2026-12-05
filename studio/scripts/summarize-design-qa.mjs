@@ -15,6 +15,7 @@
 import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * design.qa.yaml 里 screens 段的屏名。
@@ -38,7 +39,11 @@ function pipelineScreenNames(yamlText) {
   return names;
 }
 
-const studioRoot = path.resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+/* studio 根目录：**必须**用 fileURLToPath —— new URL(...).pathname 是百分号编码的，
+   检出路径里只要有空格或非 ASCII 字符（Windows 上很常见），根路径就错，
+   读不到基线摘要，门禁会报「没有基线摘要」并退出 1 —— 别人的 npm run verify 平白变红。
+   仓库的 D3 已经踩过同一类坑（check-visual-tokens.mjs）。 */
+const studioRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const reportsDir = path.join(studioRoot, process.env.QA_DESIGN_QA_DIR || '.design-qa', 'reports');
 const outPath = path.join(studioRoot, '..', 'docs', 'design-qa-baseline.json');
 
