@@ -210,3 +210,40 @@ async def test_poll_billing_is_none_without_any_settled_credits(
     progress = await Driver().poll(EXTERNAL_ID)
     assert progress.state == GenerationState.SUCCEEDED
     assert progress.billing is None
+
+
+async def test_poll_does_not_emit_billing_while_running(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """running 阶段不能落 settled 样本。
+
+    否则账本的第一条事件会把 `task_state` 冻在 `running`；成功时同值样本被幂等
+    去重，模板预估永远看不到「成功结算」那一行 —— 任务中心有花费、模板预估
+    却一直说样本不足（2026-12-05 生产实测 19 条）。
+    """
+    from core.exceptions import UpstreamError
+    from modules.model_driver.drivers.libtv import Driver
+
+    monkeypatch.setattr(libtv_executor, "run_path", lambda _: tmp_path)
+    monkeypatch.setattr(libtv_executor, "browser_for", lambda _: "http://127.0.0.1:9411")
+    # 轻量进度查询失败 → 走 Node 兜底；档案仍是在途，但提交回执里已有积分。
+    states = iter(
+        [
+            LibTVState(id=RUN_ID, task_id=UPSTREAM_TASK_ID, status="queued", credits=11.0),
+            LibTVState(id=RUN_ID, task_id=UPSTREAM_TASK_ID, status="queued", credits=11.0),
+        ]
+    )
+    monkeypatch.setattr(libtv_executor, "state", lambda _: next(states))
+
+    async def live_fail(task_ids: list[str], account: str) -> list[QueueItem]:
+        raise UpstreamError("progress unavailable")
+
+    async def polled(*args: object) -> ExecutorResult:
+        return ExecutorResult(code="OK", stage="poll")
+
+    monkeypatch.setattr(libtv_account, "progress", live_fail)
+    monkeypatch.setattr(libtv_executor, "execute_stage", polled)
+
+    progress = await Driver().poll(EXTERNAL_ID)
+    assert progress.state == GenerationState.RUNNING
+    assert progress.billing is None

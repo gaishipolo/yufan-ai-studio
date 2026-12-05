@@ -612,6 +612,10 @@ class LibTVProvider:
         # 回执的 `data.power`，同样是真实扣费。`0` 表示免费队列 / 尚未结算，不落样本：
         # 造一条 0 或「预估」的样本会让账本凭空多出一笔。
         credits = getattr(live, "power", None) or meta.credits
+        # 只在**终态**挂样本。running 阶段落 settled 会让账本把 `task_state` 冻在
+        # running；任务成功时同值样本被幂等键去重，模板预估永远看不到
+        # 「成功结算」那一行 —— 表现为任务中心有花费、模板预估一直样本不足
+        # （2026-12-05 生产实测 19 条）。
         billing = (
             BillingSample(
                 kind="credits",
@@ -622,7 +626,7 @@ class LibTVProvider:
                 # 不是框架侧的 `run_id:task_id`。
                 external_ref=task_id,
             )
-            if credits
+            if credits and status != GenerationState.RUNNING
             else None
         )
         return GenerationProgress(
