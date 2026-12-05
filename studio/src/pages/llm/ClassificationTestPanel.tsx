@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Play, RotateCcw, Save } from 'lucide-react';
+import { Play, Save } from 'lucide-react';
 import {
   llmConfigApi,
   type MixcutClassificationSettingsOut,
@@ -13,11 +13,15 @@ import {
 } from '@/entities/llm/api/llm-config.queries';
 import { useMixcutAssets } from '@/entities/mixcut/api/mixcut.queries';
 import type { MixcutAssetOut } from '@/shared/api/schema';
-import { ApiError } from '@/shared/api/types';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { cn } from '@/shared/lib/cn';
 import { formatDuration } from '@/shared/lib/format';
 import { Button, Chip, FormField, Notice, SearchInput, Select, TextInput } from '@/shared/ui';
+import {
+  DEBUG_CODE_BOX as CODE_BOX,
+  debugErrorText as errorText,
+} from './debugPanelShared';
+import { DebugPanelShell } from './DebugPanelShell';
 
 /**
  * 素材分类测试：选一条**现有**剪辑素材，用视频模型跑一次真实分类。
@@ -29,9 +33,6 @@ import { Button, Chip, FormField, Notice, SearchInput, Select, TextInput } from 
  * 解析失败（HTTP 200 + `ok=false`）是**测试结果**而不是传输错误：调用本身已计费，
  * 所以原始响应和解析原因必须同时显示，否则用户分不清是模型问题还是解析问题。
  */
-
-const CODE_BOX =
-  'scroll-thin max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line-soft bg-panel-soft p-3 font-mono text-micro leading-relaxed text-ink';
 
 /**
  * 与后端 `classification_config.MAX_SYSTEM_PROMPT` 一致；改一处要一起改。
@@ -56,11 +57,6 @@ interface FormState {
   timeoutSec: string;
   budgetSec: string;
   extraParams: string;
-}
-
-function errorText(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  return error instanceof Error ? error.message : String(error);
 }
 
 function formOf(settings: MixcutClassificationSettingsOut): Partial<FormState> {
@@ -154,7 +150,13 @@ function ClassifyResult({ result }: { result: MixcutClassifyTestOut }) {
   );
 }
 
-export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOption[] }) {
+export function ClassificationTestPanel({
+  videoModels,
+  allModelIds,
+}: {
+  videoModels: ModelOption[];
+  allModelIds: string[];
+}) {
   const settings = useClassificationSettings();
 
   const [form, setForm] = useState<FormState>({
@@ -202,8 +204,10 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
 
   const options: ModelOption[] = [{ id: '', label: videoModels.length ? '请选择视频模型' : '没有视频模型可测' }];
   for (const model of videoModels) options.push(model);
-  // 生产配置里的模型现在没标视频能力：照样列出来，让用户看得见而不是被静默清空。
-  if (form.model && !videoModels.some((model) => model.id === form.model)) {
+  const storedModelMissing = !!form.model && !allModelIds.includes(form.model);
+  // 模型还在、只是没标视频：照样列出来，让用户看得见而不是被静默清空。
+  // 模型已经被删掉时不再把它塞回下拉，否则会诱导用户继续选一个不存在的模型。
+  if (form.model && !storedModelMissing && !videoModels.some((model) => model.id === form.model)) {
     options.push({ id: form.model, label: `${form.model}（未标记「视频」能力）` });
   }
 
@@ -373,30 +377,33 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
   const results = (assets.data?.items ?? []).filter((item) => item.kind === 'video');
 
   return (
-    <section
-      className="rounded-card border border-line-soft bg-panel p-4"
-      aria-label="素材分类测试"
+    <DebugPanelShell
+      ariaLabel="素材分类测试"
+      title="素材分类测试"
+      status={
+        settings.data ? (
+          <>
+            {settings.data.customized ? '已自定义' : '默认'} ·{' '}
+            {settings.data.model || '未选模型'} · temperature{' '}
+            {settings.data.temperature} · max tokens {settings.data.maxTokens} ·
+            超时 {settings.data.timeoutSec}s / 预算 {settings.data.budgetSec}s
+          </>
+        ) : undefined
+      }
+      onRestore={restoreSaved}
+      restoreDisabled={!settings.data}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-body font-medium text-ink">素材分类测试</h2>
-          {settings.data && (
-            <p className="mt-1 font-mono text-micro text-ink-mute">
-              {settings.data.customized ? '已自定义' : '默认'} ·{' '}
-              {settings.data.model || '未选模型'} · temperature{' '}
-              {settings.data.temperature} · max tokens {settings.data.maxTokens} ·
-              超时 {settings.data.timeoutSec}s / 预算 {settings.data.budgetSec}s
-            </p>
-          )}
-        </div>
-        <Button size="sm" variant="ghost" onClick={restoreSaved} disabled={!settings.data}>
-          <RotateCcw size={13} /> 恢复已保存
-        </Button>
-      </div>
 
       {settings.isError && (
         <Notice tone="error" title="生产配置读取失败">
           {errorText(settings.error)}
+        </Notice>
+      )}
+
+      {storedModelMissing && (
+        <Notice tone="warning" title="生产配置里的模型已不存在">
+          生产分类配置仍指向 <span className="font-mono">{form.model}</span>，但供应商里已经没有这个模型。
+          请重新选择一个视频模型并点「覆盖生产配置」；在此之前运行或保存都会被拒绝。
         </Notice>
       )}
 
@@ -592,6 +599,6 @@ export function ClassificationTestPanel({ videoModels }: { videoModels: ModelOpt
       )}
 
       {run.data && <ClassifyResult result={run.data} />}
-    </section>
+    </DebugPanelShell>
   );
 }

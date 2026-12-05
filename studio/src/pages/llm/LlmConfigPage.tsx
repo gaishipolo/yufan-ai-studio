@@ -591,6 +591,9 @@ export default function LlmConfigPage() {
       .filter((model) => capabilitiesOf(model).includes('video'))
       .map((model) => ({ id: model.id, label: `${model.id} · ${model.upstream}` })),
   );
+  const allModelIds = providers.flatMap((provider) =>
+    (provider.models ?? []).map((model) => model.id),
+  );
 
   useEffect(() => {
     setChainDraft(data?.modelChain ?? []);
@@ -819,7 +822,7 @@ export default function LlmConfigPage() {
           />
         )}
         {tab === 'classify' && canWrite && (
-          <ClassificationTestPanel videoModels={videoModels} />
+          <ClassificationTestPanel videoModels={videoModels} allModelIds={allModelIds} />
         )}
       </div>
 

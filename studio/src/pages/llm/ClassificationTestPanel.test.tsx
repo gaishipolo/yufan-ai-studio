@@ -101,13 +101,18 @@ const PARSE_FAIL = {
   error: '模型回复里没有 JSON 对象；请检查提示词或换一个模型',
 };
 
-function renderPanel(videoModels: { id: string; label: string }[] = VIDEO_MODELS) {
+function renderPanel(
+  videoModels: { id: string; label: string }[] = VIDEO_MODELS,
+  allModelIds: string[] = Array.from(
+    new Set([SETTINGS.model, ...videoModels.map((model) => model.id)]),
+  ),
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <ClassificationTestPanel videoModels={videoModels} />
+      <ClassificationTestPanel videoModels={videoModels} allModelIds={allModelIds} />
     </QueryClientProvider>,
   );
 }
@@ -145,6 +150,18 @@ describe('素材分类测试面板', () => {
       .getAllByRole('option')
       .map((option) => option.getAttribute('value'));
     expect(values).toEqual(['', 'primary/qwen-vl']);
+  });
+
+  it('生产配置的模型已被删除时不再塞回下拉，并提示重选', async () => {
+    settingsMock.mockResolvedValue({ ...SETTINGS, model: 'stub/deleted' });
+    renderPanel(VIDEO_MODELS, ['primary/qwen-vl']);
+
+    expect(await screen.findByText('生产配置里的模型已不存在')).toBeInTheDocument();
+    const values = within(screen.getByLabelText('模型'))
+      .getAllByRole('option')
+      .map((option) => option.getAttribute('value'));
+    expect(values).toEqual(['', 'primary/qwen-vl']);
+    expect(values).not.toContain('stub/deleted');
   });
 
   it('没有视频模型时禁用运行并说明原因', async () => {

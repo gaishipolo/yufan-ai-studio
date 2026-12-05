@@ -54,6 +54,7 @@ from infra.llm import (
     LlmVideoPart,
 )
 from infra.llm import complete as llm_complete
+from infra.llm.json_fence import strip_json_fence
 from modules.mixcut.classification_config import (
     DEFAULT_SYSTEM_PROMPT,
     check_extra_params,
@@ -289,15 +290,9 @@ def build_classification_messages(
 
 
 def _loads_json_object(text: str) -> dict[str, Any]:
-    candidate = (text or "").strip()
+    candidate = strip_json_fence(text)
     if not candidate:
         raise ClassificationParseError("模型回复为空，没有可解析的 JSON")
-    if candidate.startswith("```"):
-        lines = candidate.splitlines()
-        lines = lines[1:]
-        if lines and lines[-1].strip() == "```":
-            lines = lines[:-1]
-        candidate = "\n".join(lines).strip()
     try:
         parsed = json.loads(candidate)
     except ValueError:
