@@ -71,6 +71,27 @@ def _fills(**slots: tuple[FilledAsset, ...]) -> dict[str, FilledSlot]:
     return {key: FilledSlot(slot_key=key, assets=assets) for key, assets in slots.items()}
 
 
+def test_同一素材不能进两个槽位() -> None:
+    """同一张素材进两个 mixed 槽位 → 编译期就拒，并说清是哪两个槽位。
+
+    否则受理时去重成一条，提示词里的第二个编号指向不存在的素材，报错是
+    「提示词引用了不存在的 Mixed 素材」——而提示词里从来没有 Mixed 字样，
+    使用者只知道自己填了两张图。
+    """
+    spec = _spec(
+        _user("hero", 0),
+        _user("detail", 1),
+        editable="主图 {{slot:hero}} 细节 {{slot:detail}}",
+    )
+    fills = _fills(
+        hero=(HERO,),
+        detail=(HERO,),
+    )
+
+    with pytest.raises(BadRequest, match="同一个素材不能进两个槽位"):
+        compile_spec(spec, fills)
+
+
 def test_numbers_follow_slot_order_and_skip_attachments() -> None:
     """编号只由 position + 实际填充量决定；音频不占号。"""
     spec = _spec(
