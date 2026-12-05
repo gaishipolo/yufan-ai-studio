@@ -106,7 +106,13 @@ async def _bump_revision(session: AsyncSession, actor: str) -> bool:
     )
 
 
-def _upsert(values: Mapping[str, str], secret_keys: set[str], actor: str):
+def _upsert(
+    values: Mapping[str, str],
+    secret_keys: set[str],
+    actor: str,
+    *,
+    overwrite: bool = True,
+):
     insert = sqlite_insert if get_settings().is_sqlite else pg_insert
     now = utcnow()
     for key, value in values.items():
@@ -117,16 +123,26 @@ def _upsert(values: Mapping[str, str], secret_keys: set[str], actor: str):
             updated_by=actor,
             updated_at=now,
         )
-        statement = statement.on_conflict_do_update(
-            index_elements=[RuntimeSetting.key],
-            set_={
-                "value": value,
-                "is_secret": key in secret_keys,
-                "updated_by": actor,
-                "updated_at": now,
-            },
-        )
-        yield statement
+        if overwrite:
+            statement = statement.on_conflict_do_update(
+                index_elements=[RuntimeSetting.key],
+                set_={
+                    "value": value,
+                    "is_secret": key in secret_keys,
+                    "updated_by": actor,
+                    "updated_at": now,
+                },
+            )
+        else:
+            # **「已存在则跳过」要下推到 SQL 才谈得上原子**。
+            # 「先读库里有没有这个键 → 再决定写不写」中间有窗口：窗口里页面
+            # 改了同一个键，`.env` 的值就会把它盖回去 —— 用户刚在页面上改的
+            # 配置被一次发布悄悄改回去。
+            statement = statement.on_conflict_do_nothing(
+                index_elements=[RuntimeSetting.key]
+            )
+        # RETURNING 告诉我们**真的写进去**了哪些键（`DO NOTHING` 命中时没有返回）。
+        yield key, statement.returning(RuntimeSetting.key)
 
 
 async def _reject_secret_downgrade(
@@ -160,8 +176,9 @@ async def write(
     secret_keys: set[str],
     actor: str,
     removals: Iterable[str] = (),
+    overwrite_existing: bool = True,
 ) -> tuple[str, ...]:
-    """写入 / 删除若干键并推进 revision，返回「写了的键 + 删了的键」。
+    """写入 / 删除若干键并推进 revision，返回「真的写了的键 + 删了的键」。
 
     三条不变量：
 
@@ -171,6 +188,10 @@ async def write(
       否则 `ValueError` 且什么都不写（见 `_reject_secret_downgrade`）；
     - **全成或全不写**：upsert / 删除 / revision 在同一事务，重试用尽时先回滚
       再抛 `RuntimeConflict`。
+
+    `overwrite_existing=False` 时**已存在的键不覆盖**（`ON CONFLICT DO NOTHING`）：
+    判定在 SQL 里，不在「先读后写」里 —— 后者有窗口，窗口里页面改过的值会被
+    这次写入盖回去。返回值只含**真的写进去**的键。
     """
     removed = tuple(dict.fromkeys(removals))
     written = {key: value for key, value in values.items() if key not in removed}
@@ -180,13 +201,21 @@ async def write(
         for key, value in written.items()
     }
     for _ in range(WRITE_RETRIES):
-        for statement in _upsert(stored, secret_keys, actor):
-            await session.execute(statement)
+        written_keys: list[str] = []
+        for _key, statement in _upsert(
+            stored, secret_keys, actor, overwrite=overwrite_existing
+        ):
+            result = await session.execute(statement)
+            written_keys.extend(str(row) for row in result.scalars().all())
         if removed:
             await session.execute(delete(RuntimeSetting).where(RuntimeSetting.key.in_(removed)))
+        if not written_keys and not removed:
+            # 一个键都没写进去：没有变化就不推进 revision —— 别让各副本白轮询一轮。
+            await session.commit()
+            return ()
         if await _bump_revision(session, actor):
             await session.commit()
-            return tuple(dict.fromkeys([*stored, *removed]))
+            return tuple(dict.fromkeys([*written_keys, *removed]))
         # 本轮没 bump 成功：revision 的 CAS 命中 0 行（别人抢先改了）。会话仍然脏，
         # 上一轮的 upsert / delete 还挂在事务里 —— 直接进入下一轮（下一轮会重新
         # 执行这些 upsert / delete，都是幂等的），失败到底由下面的 rollback 兜底。

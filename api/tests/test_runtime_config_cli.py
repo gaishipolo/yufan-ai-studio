@@ -281,6 +281,47 @@ async def test_existing_keys_need_overwrite(
     assert (await _rows())["IMAGE_ASSET_ALLOWED_HOSTS"].value == "new.example.com"
 
 
+async def test_import_does_not_overwrite_a_concurrent_page_write(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """导入期间页面改了同一个键 → 页面值不被 `.env` 静默覆盖。
+
+    旧实现是「先读库里已有的键 → 剔掉 → 再写」：读与写之间的窗口里，页面
+    把那个键改了，`.env` 的值就会把它盖回去 —— 用户刚在页面上改好的配置被
+    一次发布悄悄改回去，而且没有任何报错。
+
+    「不覆盖」的判定必须下推到 SQL（`ON CONFLICT DO NOTHING`），这条用例
+    正是把那个窗口**确定性地**造出来：读完之后、写之前，页面改了同一个键。
+    """
+    import runtime_config_cli
+
+    _env_file(monkeypatch, tmp_path, "IMAGE_ASSET_ALLOWED_HOSTS=cdn.example.com\n")
+    original = runtime_config_cli._stored_keys
+
+    async def stored_keys_then_page_write() -> set[str]:
+        # 先读（此刻库里还没有这个键）
+        keys = await original()
+        # 再写：模拟「读完之后、写入之前」页面上改了同一个键
+        async with get_session_factory()() as session:
+            await store.write(
+                session,
+                {"IMAGE_ASSET_ALLOWED_HOSTS": "page.example.com"},
+                secret_keys=set(),
+                actor="page",
+            )
+        return keys
+
+    monkeypatch.setattr(runtime_config_cli, "_stored_keys", stored_keys_then_page_write)
+
+    report = await import_env(dry_run=False, overwrite=False)
+
+    rows = await _rows()
+    assert (
+        rows["IMAGE_ASSET_ALLOWED_HOSTS"].value == "page.example.com"
+    ), "页面上刚改的值被 .env 覆盖了"
+    assert report.to_write == (), "没写进去的键不该报成写成功了"
+
+
 async def test_bad_values_are_rejected_before_writing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
