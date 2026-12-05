@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **198** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **202** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -94,6 +94,8 @@ Authorization: Bearer <accessToken>
 | `model_driver:retry:any` | 重试他人生成任务 | 会消耗额度：重试他人任务前额外校验此权限 |
 | `shot:read` | 查看镜头库 |  |
 | `storyboard:read` | 查看分镜模板 |  |
+| `task:cancel` | 取消自己的生成任务 | 只能取消未开始的排队任务；已提交供应商的仅在上游仍排队时可取消 |
+| `task:cancel:any` | 取消他人的生成任务 | 影响别人正在或即将执行的生成；不认 task:read:all |
 | `task:create` | 创建生成任务 |  |
 | `task:delete` | 删除任务 |  |
 | `task:read` | 查看任务 |  |
@@ -164,6 +166,8 @@ Authorization: Bearer <accessToken>
 | `library:delete:any` | 删除 / 恢复任何人的资产 |  |
 | `library:draft:review` | 审核他人草稿 |  |
 | `library:generation:ingest` | 生成结果入库（草稿箱） |  |
+| `library:pack:member:any` | 往可见封装加入任意可读素材 | 允许把自己可读、但不归自己所有的素材加入封装；封装须对本人可见，移出他人成员需 library:pack:member:remove:any |
+| `library:pack:member:remove:any` | 从可见封装移出他人素材 | 允许把别人加入封装的素材移出；封装须对本人可见，不改变谁能编辑包，也不因此获得删除素材的能力 |
 | `library:pack:update:any` | 修改任何人的封装（名字 / 成员） |  |
 | `library:read` | 查看资产库 |  |
 | `library:share` | 发起共享与撤销共享申请 |  |
@@ -189,7 +193,7 @@ Authorization: Bearer <accessToken>
 | 权限码 | 名称 | 说明 |
 |---|---|---|
 | `page:image` | 生图 | 关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any |
-| `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
+| `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:member:remove:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
 | `page:llm` | LLM 配置 | 关联接口：llm_config:read, llm_config:write |
 | `page:mixcut-assets` | 剪辑素材库 | 剪辑专用素材的分类、标签与引用 |
 | `page:mixcut-create` | 创建工单 | 用框架或自定义配置创建混剪工单 |
@@ -199,7 +203,7 @@ Authorization: Bearer <accessToken>
 | `page:shots` | 镜头库 | 关联接口：shot:read |
 | `page:storyboards` | 分镜模板库 | 关联接口：storyboard:read |
 | `page:studio` | 生成工作台 | 关联接口：catalog:read, image:create, task:create |
-| `page:task-center` | 任务中心 | 关联接口：image:read, model_driver:read, task:create, task:delete, task:read, task:read:all, task:retry:any, task:update |
+| `page:task-center` | 任务中心 | 关联接口：image:read, model_driver:read, task:cancel, task:cancel:any, task:create, task:delete, task:read, task:read:all, task:retry:any, task:update |
 | `page:template-specs` | 模板封装 | 关联接口：library:case:read, library:case:write, library:read, template_pack:case:read, template_pack:case:write, template_pack:create, template_pack:publish, template_pack:read |
 | `page:templates` | 模板库 | 关联接口：template_pack:read |
 | `page:usage` | 用量看板 | 按区间查看生成次数、已产出时长 / 张数、趋势与构成 |
@@ -304,7 +308,7 @@ Authorization: Bearer <accessToken>
 | 模块 | 接口数 | 说明 |
 |---|---|---|
 | 身份 | 42 | 见下方 `4.1` |
-| 任务 | 10 | 见下方 `4.2` |
+| 任务 | 11 | 见下方 `4.2` |
 | 模型 | 1 | 见下方 `4.3` |
 | 生图 | 4 | 见下方 `4.4` |
 | 分镜模板 | 1 | 见下方 `4.5` |
@@ -315,8 +319,8 @@ Authorization: Bearer <accessToken>
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
 | 模型驱动 | 12 | 见下方 `4.12` |
-| 模板封装 | 29 | 见下方 `4.13` |
-| 用量看板 | 2 | 见下方 `4.14` |
+| 模板封装 | 31 | 见下方 `4.13` |
+| 用量看板 | 3 | 见下方 `4.14` |
 
 ### 4.1 身份（42 个）
 
@@ -1184,7 +1188,7 @@ Authorization: Bearer <accessToken>
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 
-### 4.2 任务（10 个）
+### 4.2 任务（11 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1195,6 +1199,7 @@ Authorization: Bearer <accessToken>
 | `GET` | `/api/v1/tasks/stats` | 任务统计（侧边栏角标） | 🔒 |
 | `GET` | `/api/v1/tasks/{task_id}` | 任务详情 | 🔒 |
 | `PATCH` | `/api/v1/tasks/{task_id}` | 更新任务（标题 / 收藏） | 🔒 |
+| `POST` | `/api/v1/tasks/{task_id}/cancel` | 取消生成任务 | 🔒 |
 | `POST` | `/api/v1/tasks/{task_id}/desubtitle` | 给成片派生去字幕版 | 🔒 |
 | `POST` | `/api/v1/tasks/{task_id}/favorite` | 收藏 / 取消收藏 | 🔒 |
 | `POST` | `/api/v1/tasks/{task_id}/retry` | 重试任务 | 🔒 |
@@ -1279,7 +1284,7 @@ Authorization: Bearer <accessToken>
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `source` | query | `"all" | "video" | "image"` | 否 |  |
-| `status` | query | `"all" | "queued" | "running" | "completed" | "failed" | "attention"` | 否 |  |
+| `status` | query | `"all" | "queued" | "running" | "completed" | "failed" | "attention" | "cancelled"` | 否 |  |
 | `keyword` | query | `string` | 否 |  |
 | `sort` | query | `TaskSort` | 否 |  |
 | `scope` | query | `TaskScope` | 否 |  |
@@ -1317,6 +1322,7 @@ Authorization: Bearer <accessToken>
 | `running` | `number` | 否 | 生成中 |
 | `completed` | `number` | 否 | 已完成 |
 | `failed` | `number` | 否 | 失败 |
+| `cancelled` | `number` | 否 | 已取消 |
 
 #### `GET /api/v1/tasks/{task_id}`
 
@@ -1348,6 +1354,22 @@ Authorization: Bearer <accessToken>
 |---|---|---|---|
 | `title` | `string \| null` | 否 | 新标题 |
 | `favorited` | `boolean \| null` | 否 | 收藏状态 |
+
+**响应** `ApiResponse<core__response__ApiResponse_TaskOut___2>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `code` | `number` | 否 | 0 表示成功，其余为业务错误码 |
+| `message` | `string` | 否 |  |
+| `data` | `modules__task__schema__TaskOut \| null` | 否 |  |
+
+#### `POST /api/v1/tasks/{task_id}/cancel`
+
+**取消生成任务**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `task_id` | path | `string` | 是 | 任务 ID |
 
 **响应** `ApiResponse<core__response__ApiResponse_TaskOut___2>`（前端取 `res.data`）
 
@@ -2432,7 +2454,23 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `dataSource` | `ExportSource` | 是 | 数据源，见 enums.ExportSource |
 | `params` | `ExportParams` | 否 | 筛选条件；不填表示该源的全量 |
 
-**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+**响应** `ApiResponse<ExportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `dataSource` | `string` | 是 |  |
+| `params` | `Record<string, unknown>` | 否 |  |
+| `status` | `string` | 是 |  |
+| `rowCount` | `number` | 否 |  |
+| `byteSize` | `number` | 否 |  |
+| `error` | `string \| null` | 否 |  |
+| `attempts` | `number` | 否 |  |
+| `requestedBy` | `string` | 是 |  |
+| `createdAt` | `string \| null` | 否 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
 
 #### `GET /api/v1/exports/sources`
 
@@ -2770,6 +2808,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|---|
 | `asset_id` | path | `string` | 是 |  |
 | `revokeOwnGroupShare` | query | `boolean` | 否 | 组长的窄口：本人所有、仅共享给本组时，一步撤销共享并删除 |
+| `revokeShared` | query | `boolean` | 否 | 所有者的合并动作：删除已共享给团队/小组的资产时，自动写一条已通过的自审撤销单并移入回收站；理由可省略 |
 | `reason` | query | `string` | 否 |  |
 
 **响应** `ApiResponse<null>`（前端取 `res.data`）
@@ -3117,7 +3156,20 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 |---|---|---|---|
 | `ids` | `string[]` | 是 |  |
 
-**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+**响应** `ApiResponse<DownloadJobOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `assetCount` | `number` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `downloadUrl` | `string \| null` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `skipped` | `DownloadSkip[]` | 否 |  |
 
 #### `GET /api/v1/library/downloads/{job_id}`
 
@@ -3972,7 +4024,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `PUT` | `/api/v1/llm-config/providers` | 新增或更新 LLM 供应商，下一次请求即生效 | 🔒 |
 | `DELETE` | `/api/v1/llm-config/providers/{name}` | 删除 LLM 供应商配置 | 🔒 |
 | `POST` | `/api/v1/llm-config/providers/{name}/models:fetch` | 从供应商网关拉取真实模型 id | 🔒 |
-| `POST` | `/api/v1/llm-config/providers/{name}/rename` | 重命名供应商（同步迁移 env 键、模型前缀、降级链） | 🔒 |
+| `POST` | `/api/v1/llm-config/providers/{name}/rename` | 重命名供应商（同步迁移键、模型前缀、降级链） | 🔒 |
 | `POST` | `/api/v1/llm-config/providers/{name}/test` | 对供应商发一次真实最小请求 | 🔒 |
 
 #### `PUT /api/v1/llm-config/model-chain`
@@ -4033,7 +4085,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `apiKeyMasked` | `string` | 否 |  |
 | `apiKeyFingerprint` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `configError` | `string` | 否 |  |
 
 #### `DELETE /api/v1/llm-config/providers/{name}`
@@ -4075,7 +4127,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 #### `POST /api/v1/llm-config/providers/{name}/rename`
 
-**重命名供应商（同步迁移 env 键、模型前缀、降级链）**
+**重命名供应商（同步迁移键、模型前缀、降级链）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -4097,7 +4149,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `apiKeyMasked` | `string` | 否 |  |
 | `apiKeyFingerprint` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `configError` | `string` | 否 |  |
 
 #### `POST /api/v1/llm-config/providers/{name}/test`
@@ -4145,7 +4197,11 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 列出运维页可编辑的配置项。
 
 密钥字段的 `value` 恒为空，只有 `configured` 与 8 位指纹；
-`source=environment` 的项由进程环境变量注入，改文件不生效，页面只读。
+`source=environment` 的项由进程环境变量注入，改库不生效，页面只读。
+
+先拉一次 revision：别的副本刚保存的改动要在这里可见。从未加载成功过
+（库不可用 / 缺主密钥）直接 503 —— 返回一份空快照会让所有密钥看起来
+「没配」，症状要到第一个任务才出现。
 
 **响应** `ApiResponse<ConfigListOut>`（前端取 `res.data`）
 
@@ -4159,10 +4215,11 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 **修改运行时配置，下一次请求即生效**
 
-写回服务实际读取的 `.env`，并清掉配置缓存使其立即生效。
+把改动写进 `runtime_settings`，保存的这个副本立刻生效。
 
-`values` 里只提交要改的键；密钥空串表示「不改」（要清空请走改文件）。
-只接受声明清单里的键，白名单值做 host 校验，避免把 `.env` 写成 SSRF 后门。
+`values` 里只提交要改的键；密钥空串表示「不改」，可选非密钥空串表示
+「删除该行、回落默认值」。只接受声明清单里的键，白名单值做 host 校验，
+避免把出网白名单写成 SSRF 后门。
 
 **请求体** `ConfigUpdateIn`
 
@@ -4358,7 +4415,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.13 模板封装（29 个）
+### 4.13 模板封装（31 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -4388,6 +4445,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `DELETE` | `/api/v1/template-specs/{key}` | 移进回收站（软删，可恢复） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/compile` | 填表结果 → 执行请求体（纯映射，不落库） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/disable` | 下架（历史版本保留） | 🔒 |
+| `GET` | `/api/v1/template-specs/{key}/estimated-cost` | 模板预估花费（近 30 天成功任务均值） | 🔒 |
+| `GET` | `/api/v1/template-specs/{key}/estimated-cost/models` | 多模型模板的各模型预估（不回退到别的模型） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/publish` | 发布：把当前草稿冻结成新版本 | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/restore` | 从回收站恢复 | 🔒 |
 | `PATCH` | `/api/v1/template-specs/{key}/tags` | 给模板打标签（完整替换，不改草稿/不发版） | 🔒 |
@@ -4667,6 +4726,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -4996,6 +5056,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -5028,6 +5089,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -5096,6 +5158,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -5110,6 +5173,59 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
+
+#### `GET /api/v1/template-specs/{key}/estimated-cost`
+
+**模板预估花费（近 30 天成功任务均值）**
+
+模板库右侧栏的「大概要花多少」。
+
+**不校验 key 是否存在**：这是纯聚合值，一个从没被结算过的模板（或 key
+拼错）得到的都是「样本不足」，404 只会让前端多写一段无用的分支。
+端口未接上 / 读失败同样给空预估 —— 花费是次要信息，不能挡住选模板。
+
+声明在 `GET /{key}` 之前：虽然两段路径不会被单段的 `/{key}` 吃掉，但
+`key` 下的只读子资源都排在同一处（与 `/published`、`/trash`、`/limits`
+一个规矩），从上往下读路由表时不用逐个确认哪条会先命中。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `version` | query | `number | null` | 否 | 模板版本；不传 = 按整个模板 |
+| `model` | query | `string | null` | 否 | 模型 id；不传 = 该模板全部模型 |
+
+**响应** `ApiResponse<TemplateCostEstimateOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `amountFen` | `number \| null` | 否 | 预估净额（整数分）；null = 样本不足，不是 0 |
+| `samples` | `number` | 否 | 参与均值的成功任务数 |
+| `scope` | `"model" \| "model_key" \| "version" \| "key" \| "insufficient"` | 否 | 口径：model 当前模型+当前版本 / model_key 当前模型跨版本 / version 当前版本跨模型 / key 整个模板 / insufficient 样本不足 |
+| `convertedShare` | `number` | 否 | 样本里由积分按比例折算的占比，0-1（换算过就有误差） |
+| `windowDays` | `number` | 否 | 均值窗口（天） |
+
+#### `GET /api/v1/template-specs/{key}/estimated-cost/models`
+
+**多模型模板的各模型预估（不回退到别的模型）**
+
+多模型模板的右侧栏区间：**每个模型各算一份**，前端取最小/最大。
+
+与单模型预估的区别：这里不做跨模型回退。一个模型样本不足时，它的
+`amountFen` 就是 null，由前端说明「覆盖了几个模型」，而不是拿别的模型
+的价格冒充它。端口未接 / 读失败同样返回空列表，不挡住模板库。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `version` | query | `number | null` | 否 | 模板版本；不传 = 按整个模板 |
+| `models` | query | `string | null` | 否 | 逗号分隔的模型 id；前端按模板 allowedModels 传 |
+
+**响应** `ApiResponse<TemplateCostModelsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `models` | `TemplateModelEstimateOut[]` | 否 | 按请求的模型顺序返回；样本不足的项 amountFen 为 null |
+| `windowDays` | `number` | 否 | 均值窗口（天） |
 
 #### `POST /api/v1/template-specs/{key}/publish`
 
@@ -5155,6 +5271,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -5193,6 +5310,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -5208,12 +5326,33 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.14 用量看板（2 个）
+### 4.14 用量看板（3 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
+| `GET` | `/api/v1/usage/cost` | 用量花费（趋势 / 用户 / 模板） | 🔒 |
 | `GET` | `/api/v1/usage/overview` | 用量总览（汇总 / 趋势 / 构成） | 🔒 |
 | `GET` | `/api/v1/usage/records` | 用量明细 | 🔒 |
+
+#### `GET /api/v1/usage/cost`
+
+**用量花费（趋势 / 用户 / 模板）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `start` | query | `string | null` | 否 | 区间起点（含，YYYY-MM-DD）。默认：结束日往前推 30 天 |
+| `end` | query | `string | null` | 否 | 区间终点（含，YYYY-MM-DD）。默认：今天 |
+| `granularity` | query | `UsageGranularity` | 否 | 时间桶粒度：day / week |
+| `scope` | query | `UsageScope` | 否 | 数据范围：mine（自己）/ all（全部成员，需要 usage:read:all） |
+
+**响应** `ApiResponse<UsageCostOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `summary` | `UsageCostSummaryOut` | 是 | 区间汇总 |
+| `trend` | `UsageCostTrendPointOut[]` | 是 | 时间趋势（区间内补零） |
+| `byUser` | `UsageCostGroupOut[]` | 是 | 按使用人分解；没有 `usage:read:all` 时只有本人 |
+| `byTemplate` | `UsageCostGroupOut[]` | 是 | 按模板分解；直接生成的任务归到「未使用模板」 |
 
 #### `GET /api/v1/usage/overview`
 
@@ -5340,7 +5479,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `configured` | `boolean` | 否 |  |
 | `fingerprint` | `string` | 否 |  |
 | `masked` | `string` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `editable` | `boolean` | 否 |  |
 | `hint` | `string` | 否 |  |
 | `required` | `boolean` | 否 |  |
@@ -5765,8 +5904,10 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 |---|---|---|---|
 | `id` | `string` | 是 | 生图记录 ID |
 | `title` | `string` | 是 | 展示标题（记录名） |
+| `ownerId` | `string` | 是 | 归属用户 ID |
+| `ownerName` | `string` | 否 | 归属用户显示名（按组织目录解析；查不到时为空串） |
 | `status` | `string` | 是 | 原始状态：queued / running / succeeded / failed |
-| `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention"` | 是 | 统一筛选分组 |
+| `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention" \| "cancelled"` | 是 | 统一筛选分组 |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `progress` | `number` | 否 | 生成进度 0-100 |
 | `model` | `string` | 否 | 模型可读名 |
@@ -6202,7 +6343,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `apiKeyMasked` | `string` | 否 |  |
 | `apiKeyFingerprint` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
-| `source` | `string` | 否 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
 | `configError` | `string` | 否 |  |
 
 ### `LlmProvidersOut`
@@ -7348,6 +7489,26 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `depth` | `number` | 否 |  |
 | `specCount` | `number` | 否 |  |
 
+### `TaskCostOut`
+
+一次生成的花费。
+
+`amountFen` 是**整数分**，为空表示「不知道花了多少」——不是 0。
+供应商明确上报 0 元时照抄 `settled + 0`，前端显示 `¥0.00`；无论免费供应商
+还是付费供应商，0 元都只有这一种展示，不改写成 `free`。`free` 只留给
+「免费队列且没有净额（无记录或金额为空）」：免费队列真留下 0 或正数净额时
+同样照抄端口（0 元 / 异常扣费都要看得见）。付费队列扣过又全额退回时净额为 0，
+但 `refundedFen` 保留退款记录，也不显示成免费。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `amountFen` | `number \| null` | 否 | 净花费（整数分）；null = 未知，不是 0 |
+| `state` | `"settled" \| "estimate" \| "unknown" \| "free"` | 否 | settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列（未花钱） |
+| `kind` | `"money" \| "credits" \| null` | 否 | 计费单位：money 现金 / credits 积分；未知为 null |
+| `converted` | `boolean` | 否 | 金额是否由积分按比例换算得出（换算过就有误差） |
+| `refundedFen` | `number` | 否 | 已退回的积分/金额（整数分），无退款为 0 |
+| `occurredAt` | `string \| null` | 否 | 花费发生的时刻（UTC）；未知为 null |
+
 ### `TaskFeedItem`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -7357,13 +7518,14 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `source` | `"video" \| "image"` | 是 | 任务来源 |
 | `title` | `string` | 是 | 展示标题 |
 | `status` | `string` | 是 | 原始状态，保留各链路的精确状态 |
-| `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention"` | 是 | 统一筛选分组；running 包含排队 |
+| `group` | `"all" \| "queued" \| "running" \| "completed" \| "failed" \| "attention" \| "cancelled"` | 是 | 统一筛选分组；running 包含排队 |
 | `createdAt` | `string` | 是 | 创建时间 |
 | `progress` | `number` | 否 | 生成进度 |
 | `sourceName` | `string` | 否 | 来源名称（当前两路都留空） |
 | `outputUrl` | `string \| null` | 否 | 成片 / 成图地址，两路都已按当前存储驱动现签；没有产物时为 null |
 | `errorMessage` | `string \| null` | 否 | 失败或需处理原因 |
 | `detailUrl` | `string \| null` | 否 | 来源页面的深链接 |
+| `cost` | `TaskCostOut` | 否 | 这条任务的花费（视频与生图都有）；没有计费数据时 `state` 为 unknown。供应商上报 0 元是 settled + ¥0.00；`free` 只表示免费队列 |
 | `video` | `modules__task__schema__TaskOut \| null` | 否 | 通用视频任务数据；其他来源为 null |
 | `image` | `ImageFeedItem \| null` | 否 | 生图任务数据；其他来源为 null |
 
@@ -7388,6 +7550,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `completed` | `number` | 否 | 生成完成，不代表人工验收通过 |
 | `failed` | `number` | 否 | 执行失败 |
 | `attention` | `number` | 否 | 等待核对、免费额度、登录或人工处理 |
+| `cancelled` | `number` | 否 | 已取消 |
 
 ### `TaskListOut`
 
@@ -7434,14 +7597,15 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `running` | `number` | 否 | 生成中 |
 | `completed` | `number` | 否 | 已完成 |
 | `failed` | `number` | 否 | 失败 |
+| `cancelled` | `number` | 否 | 已取消 |
 
 ### `TaskStatus`（枚举）
 
-取值：`queued`、`running`、`completed`、`failed`
+取值：`queued`、`running`、`completed`、`failed`、`cancelled`
 
 ### `TaskStatusFilter`（枚举）
 
-取值：`all`、`queued`、`running`、`completed`、`failed`
+取值：`all`、`queued`、`running`、`completed`、`failed`、`cancelled`
 
 ### `TaskVariantOut`
 
@@ -7504,6 +7668,45 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `description` | `string \| null` | 否 |  |
 | `category` | `string \| null` | 否 |  |
 
+### `TemplateCostEstimateOut`
+
+模板预估花费：近 30 天成功任务的结算净额均值。
+
+`scope` 说的是这个均值**按什么口径**算的：`model` 是当前模型 + 当前版本；
+`model_key` 是当前模型样本不足后回退到「同模型所有版本」；`version` 是
+当前版本、跨模型；`key` 是跨模型跨版本（整个模板）；`insufficient` 是样本
+不够（`amountFen` 为 null，前端显示「样本不足」）。`amountFen` 是整数分，
+null 不是 0。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `amountFen` | `number \| null` | 否 | 预估净额（整数分）；null = 样本不足，不是 0 |
+| `samples` | `number` | 否 | 参与均值的成功任务数 |
+| `scope` | `"model" \| "model_key" \| "version" \| "key" \| "insufficient"` | 否 | 口径：model 当前模型+当前版本 / model_key 当前模型跨版本 / version 当前版本跨模型 / key 整个模板 / insufficient 样本不足 |
+| `convertedShare` | `number` | 否 | 样本里由积分按比例折算的占比，0-1（换算过就有误差） |
+| `windowDays` | `number` | 否 | 均值窗口（天） |
+
+### `TemplateCostModelsOut`
+
+多模型模板的各模型预估（前端据此算区间）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `models` | `TemplateModelEstimateOut[]` | 否 | 按请求的模型顺序返回；样本不足的项 amountFen 为 null |
+| `windowDays` | `number` | 否 | 均值窗口（天） |
+
+### `TemplateModelEstimateOut`
+
+多模型模板里单个模型的预估（不回退到别的模型）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 是 | 模型 id |
+| `amountFen` | `number \| null` | 否 | 该模型的预估净额（整数分）；null = 样本不足 |
+| `samples` | `number` | 否 | 该模型参与均值的成功任务数 |
+| `scope` | `"model" \| "model_key" \| "insufficient"` | 否 | 模型口径：model 当前版本 / model_key 同模型跨版本 / insufficient 样本不足 |
+| `convertedShare` | `number` | 否 | 该模型样本里积分折算的占比 |
+
 ### `TemplateSpecIn`
 
 一份规格（草稿的整份内容）。`key` 是幂等边界，发布后不可改名。
@@ -7540,6 +7743,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string` | 是 |  |
 | `description` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string` | 否 | 封装人显示名 |
 | `status` | `"draft" \| "published" \| "disabled"` | 是 |  |
 | `revision` | `number` | 是 |  |
 | `fingerprint` | `string` | 是 |  |
@@ -7663,6 +7867,74 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `durationSec` | `number` | 是 | 已产出视频总时长（秒） |
 | `share` | `number` | 是 | 占全部尝试次数的比例，0-1 |
 
+### `UsageCostGroupOut`
+
+花费分解的一行（按用户 / 按模板）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 | 维度内的稳定键：用户 ID / 模板 key |
+| `label` | `string` | 是 | 展示名 |
+| `amountFen` | `number` | 是 | 净花费（整数分） |
+| `actualFen` | `number` | 是 | 实付金额（整数分） |
+| `convertedFen` | `number` | 是 | 折算金额（整数分） |
+| `tasks` | `number` | 是 | 这一组里的任务数 |
+
+### `UsageCostItemOut`
+
+一条记录的花费。
+
+形状与任务中心的 `TaskCostOut` 一致（模块之间不互相 import，所以在这里
+定义同形状的一份）。看板明细不做「免费队列」覆盖：生图作业没有
+`billing_mode`，免费与否只有任务侧知道，明细照抄端口的状态。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `amountFen` | `number \| null` | 否 | 净花费（整数分）；null = 未知，不是 0 |
+| `state` | `"settled" \| "estimate" \| "unknown" \| "free"` | 否 | settled 已结算 / estimate 仅预估 / unknown 无数据 / free 免费队列 |
+| `kind` | `"money" \| "credits" \| null` | 否 | 计费单位：money 现金 / credits 积分；未知为 null |
+| `converted` | `boolean` | 否 | 金额是否由积分按比例换算得出（换算过就有误差） |
+| `refundedFen` | `number` | 否 | 已退回的积分/金额（整数分），无退款为 0 |
+| `occurredAt` | `string \| null` | 否 | 花费发生的时刻（UTC）；未知为 null |
+
+### `UsageCostOut`
+
+用量花费：汇总 + 趋势 + 按人 + 按模板（一次请求拿齐）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `summary` | `UsageCostSummaryOut` | 是 | 区间汇总 |
+| `trend` | `UsageCostTrendPointOut[]` | 是 | 时间趋势（区间内补零） |
+| `byUser` | `UsageCostGroupOut[]` | 是 | 按使用人分解；没有 `usage:read:all` 时只有本人 |
+| `byTemplate` | `UsageCostGroupOut[]` | 是 | 按模板分解；直接生成的任务归到「未使用模板」 |
+
+### `UsageCostSummaryOut`
+
+区间花费汇总。
+
+`coveredTasks` / `uncoveredTasks` 的口径见读模型：有净额事件且金额已知的
+任务算「覆盖」，只有预估 / 金额未知算「未覆盖」，一条事件都没有的任务
+两个数都不计（前端显示「—」）。所以两数之和可能小于区间任务数。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `totalFen` | `number` | 是 | 净花费合计（整数分） |
+| `actualFen` | `number` | 是 | 其中实付（非折算）的金额（整数分） |
+| `convertedFen` | `number` | 是 | 其中由积分按比例折算的金额（整数分） |
+| `coveredTasks` | `number` | 是 | 金额已知的任务数 |
+| `uncoveredTasks` | `number` | 是 | 只有预估 / 金额未知的任务数 |
+
+### `UsageCostTrendPointOut`
+
+花费趋势上的一个点（区间内没花钱的那天也会补一个 0）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `bucket` | `string` | 是 | 时间桶键：day=YYYY-MM-DD，week=该周周一 |
+| `amountFen` | `number` | 是 | 净花费（整数分） |
+| `actualFen` | `number` | 是 | 实付金额（整数分） |
+| `convertedFen` | `number` | 是 | 折算金额（整数分） |
+
 ### `UsageDimension`（枚举）
 
 取值：`model`、`kind`、`owner`、`status`、`template`
@@ -7701,6 +7973,9 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `ownerId` | `string` | 是 | 使用人 ID |
 | `ownerName` | `string` | 是 | 使用人可读名 |
 | `detailUrl` | `string` | 是 | 详情页深链接 |
+| `templateKey` | `string \| null` | 是 | 模板 key（提交时快照）；直接生成时为 null |
+| `templateName` | `string \| null` | 是 | 模板名（提交时快照）；直接生成时为 null |
+| `cost` | `UsageCostItemOut` | 是 | 这一条的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示 |
 
 ### `UsageScope`（枚举）
 
@@ -7719,6 +7994,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `pending` | `number` | 是 | 排队 / 进行中 |
 | `quantity` | `number` | 是 | 已产出数量 |
 | `durationSec` | `number` | 是 | 已产出视频总时长（秒） |
+| `error` | `string \| null` | 否 | 该来源取数失败时的原因；正常时为 null |
 
 ### `UsageSummaryOut`
 
@@ -7950,7 +8226,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 |---|---|---|---|
 | `id` | `string` | 是 | 任务 ID |
 | `title` | `string` | 是 | 标题 |
-| `status` | `TaskStatus` | 是 | 状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 |
+| `status` | `TaskStatus` | 是 | 状态：queued 排队 / running 生成中 / completed 完成 / failed 失败 / cancelled 已取消 |
 | `model` | `string` | 是 | 模型展示名，如 `Seedance 2.5` |
 | `modelId` | `string \| null` | 否 | 模型目录 id，与 `GET /api/v1/models` 的 `id` 对齐 |
 | `durationSec` | `number` | 是 | 视频时长（秒） |
@@ -7965,6 +8241,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `authorId` | `string` | 是 | 作者用户 ID |
 | `authorName` | `string` | 否 | 作者昵称快照（改名不回填历史） |
 | `favorited` | `boolean` | 否 | 当前账号是否已收藏 |
+| `canCancel` | `boolean` | 否 | 任务当前是否可取消（不含权限判断）：未提交的排队任务可直接取消；已提交的只有供应商仍在排队且驱动声明支持取消时才为 true |
 | `downloadable` | `boolean` | 否 | 是否允许下载：已成功且有产物 |
 | `errorMessage` | `string \| null` | 否 | 失败原因，成功时为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -7972,6 +8249,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `startedAt` | `string \| null` | 否 | 开始生成时间，未开始为 null |
 | `subtitleErase` | `TaskVariantOut \| null` | 否 | 去字幕版；没有派生过时为 null。前端据此显示进度与「原片/去字幕」切换 |
 | `externalId` | `string \| null` | 否 | 上游任务标识，形如 `<归档工作区>:<上游 task_id>`。**给排队查询用**：LibTV 的队列位次只能按上游 task_id 查，前端拿它拆出 task_id 去`POST /model-driver/libtv/progress`，不必由后端再存一份排队快照 |
+| `cost` | `TaskCostOut` | 否 | 本次生成的花费；没有计费数据时 `state` 为 unknown，不要当 0 显示 |
 
 ### `modules__template_pack__spec_schema__TagIn`
 
