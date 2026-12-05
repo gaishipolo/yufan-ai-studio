@@ -169,9 +169,9 @@ def _vendor_transport() -> Path:
 
 def _known_accounts() -> frozenset[str]:
     urls = set(executor.account_urls())
-    credit = executor.credit_account_url()
-    if credit:
-        urls.add(credit)
+    # 积分账号池里的每一个都算「已登记」：多账号部署下客户端会用 9412 这类
+    # 非默认地址来查额度/进度，只登记池子第一个会把它们全判成未登记。
+    urls.update(executor.credit_account_urls())
     return frozenset(urls)
 
 
@@ -421,8 +421,8 @@ async def progress(task_ids: list[str], account: str = "") -> list[QueueItem]:
         )
         return _parse_progress(payload)
 
-    credit = executor.credit_account_url()
-    accounts = list(dict.fromkeys([*executor.account_urls(), *([credit] if credit else [])]))
+    credit = executor.credit_account_urls()
+    accounts = list(dict.fromkeys([*executor.account_urls(), *credit]))
     if len(accounts) <= 1:
         target = accounts[0] if accounts else _default_account("free")
         payload = await _request(
