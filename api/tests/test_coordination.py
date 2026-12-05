@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
+import os
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -300,6 +302,32 @@ def test_a_corrupted_takeover_ticket_does_not_lock_the_task_forever() -> None:
     second = BackendLeaderElector(storage=storage, instance_id="b")  # type: ignore[arg-type]
     assert second.acquire("asset.gc") is True
     assert storage.data[LEASE_KEY]["holder"] == "b"
+
+
+def test_a_corrupted_lease_self_heals_on_the_real_file_driver(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同样的自愈要在**真的本地驱动**上成立。
+
+    内存假驱动验的是逻辑；这条验的是「真有一个半截 JSON 躺在租约文件里」时，
+    另一个实例能不能把它接管过去 —— 落盘、`os.replace` 发布、`O_EXCL` 独占
+    这些只有真驱动才走得到。
+    """
+    from infra.archive.local import LocalArchiveStorage, get_archive_settings
+
+    monkeypatch.setattr(get_archive_settings(), "root", str(tmp_path))
+    storage = LocalArchiveStorage()
+
+    lease = tmp_path / "system/leases/asset.gc.json"
+    lease.parent.mkdir(parents=True, exist_ok=True)
+    lease.write_text('{"holder": "a", "expiresAt"', encoding="utf-8")  # 半截 JSON
+    # 看起来「不是刚改过」：宽限期只放过最近 30 秒内的文件
+    old = time.time() - 120
+    os.utime(lease, (old, old))
+
+    elector = BackendLeaderElector(storage=storage, instance_id="b")
+    assert elector.acquire("asset.gc") is True
+    assert json.loads(lease.read_text(encoding="utf-8"))["holder"] == "b"
 
 
 def test_release_does_not_delete_a_lease_it_cannot_read() -> None:
