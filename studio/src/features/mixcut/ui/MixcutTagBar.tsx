@@ -51,6 +51,7 @@ export function MixcutTagBar({
 }: MixcutTagBarProps) {
   const [categoryQuery, setCategoryQuery] = useState('');
   const [tagQuery, setTagQuery] = useState('');
+  const [showZeroTags, setShowZeroTags] = useState(false);
   const categoryTags = useMemo(() => {
     if (categoryId === 'all') return tags;
     if (categoryId === unclassifiedId) return [];
@@ -81,6 +82,21 @@ export function MixcutTagBar({
     category.name.includes(categoryQuery.trim()),
   );
   const visibleTags = categoryTags.filter((tag) => tag.name.includes(tagQuery.trim()));
+  const zeroCountTags = visibleTags.filter(
+    (tag) => (tag.assetCount ?? 0) === 0 && tag.id !== selectedTagId,
+  );
+  /* 当前范围一个非空标签都没有时，折叠只会让标签行变空、更难找：
+     这种情况全部显示，只在「有东西可筛」时才默认收起 0 条标签。 */
+  const canCollapseZeroTags =
+    zeroCountTags.length > 0 && visibleTags.some((tag) => (tag.assetCount ?? 0) > 0);
+  const hiddenZeroTagCount = canCollapseZeroTags && !showZeroTags ? zeroCountTags.length : 0;
+  const shownTags =
+    hiddenZeroTagCount > 0
+      ? visibleTags.filter((tag) => (tag.assetCount ?? 0) > 0 || tag.id === selectedTagId)
+      : visibleTags;
+  const hasFilter = categoryId !== 'all' || selectedTagId !== null;
+  /* 未分类视图的标签行整行是说明文字，页面工具条已有清除入口，这里不再重复一个同名控件。 */
+  const showClear = hasFilter && categoryId !== unclassifiedId;
 
   return (
     <div className="space-y-1.5" role="group" aria-label="类别与标签筛选">
@@ -111,6 +127,7 @@ export function MixcutTagBar({
         </button>
         {visibleCategories.map((category) => {
           const active = categoryId === category.id;
+          const weak = (category.assetCount ?? 0) === 0 && !active;
           return (
             <button
               key={category.id}
@@ -118,7 +135,7 @@ export function MixcutTagBar({
               aria-pressed={active}
               onClick={() => onCategoryChange(active ? '' : category.id)}
               title={`筛选「${category.name}」`}
-              className={cn(TAG_PILL, active ? TAG_ACTIVE : TAG_IDLE)}
+              className={cn(TAG_PILL, active ? TAG_ACTIVE : TAG_IDLE, weak && 'opacity-60')}
             >
               <span className="max-w-[150px] truncate">{category.name}</span>
               <CountBadge count={category.assetCount ?? 0} active={active} />
@@ -135,11 +152,24 @@ export function MixcutTagBar({
           className={cn(
             TAG_PILL,
             categoryId === unclassifiedId ? TAG_ACTIVE : TAG_IDLE,
+            unclassifiedCount === 0 && categoryId !== unclassifiedId && 'opacity-60',
           )}
         >
           未分类
           <CountBadge count={unclassifiedCount} active={categoryId === unclassifiedId} />
         </button>
+        {showClear && (
+          <button
+            type="button"
+            onClick={() => {
+              onTagChange(null);
+              onCategoryChange('');
+            }}
+            className="shrink-0 text-body text-ink-mute underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+          >
+            清除筛选
+          </button>
+        )}
       </div>
 
       <div
@@ -170,8 +200,9 @@ export function MixcutTagBar({
             >
               全部
             </button>
-            {visibleTags.map((tag) => {
+            {shownTags.map((tag) => {
               const active = selectedTagId === tag.id;
+              const weak = (tag.assetCount ?? 0) === 0 && !active;
               return (
                 <button
                   key={tag.id}
@@ -183,13 +214,31 @@ export function MixcutTagBar({
                       ? `${categoryName.get(tag.categoryId) ?? '未分类'} / ${tag.name}`
                       : tag.name
                   }」`}
-                  className={cn(TAG_PILL, active ? TAG_ACTIVE : TAG_IDLE)}
+                  className={cn(TAG_PILL, active ? TAG_ACTIVE : TAG_IDLE, weak && 'opacity-60')}
                 >
                   <span className="max-w-[150px] truncate">{tag.name}</span>
                   <CountBadge count={tag.assetCount ?? 0} active={active} />
                 </button>
               );
             })}
+            {hiddenZeroTagCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowZeroTags(true)}
+                className="shrink-0 text-body text-ink-mute transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+              >
+                显示 {hiddenZeroTagCount} 个 0 条标签
+              </button>
+            )}
+            {canCollapseZeroTags && showZeroTags && (
+              <button
+                type="button"
+                onClick={() => setShowZeroTags(false)}
+                className="shrink-0 text-body text-ink-mute transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+              >
+                收起 0 条标签
+              </button>
+            )}
             {visibleTags.length === 0 && (
               <span className="text-xs text-ink-mute">
                 {categoryTags.length === 0 ? '还没有标签' : '没有匹配的标签'}
