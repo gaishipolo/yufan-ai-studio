@@ -100,6 +100,13 @@ def load_extension_points() -> None:
     # 计费端口实现：import 即注册（未注册时各读接口返回中性值）。
     from infra import billing as _billing  # noqa: F401
 
+    # 选主租约存储：core 只声明窄协议（不反向 import infra），实现在这里接线。
+    # `LEADER_ELECTOR=backend` 时 core 直接用这份实现；没接线就响亮失败，
+    # 绝不静默退回 local 选主（多实例各跑一份不可逆删除）。
+    from infra.archive import bind_core_lease_store
+
+    bind_core_lease_store()
+
 
 async def _bootstrap_dev_schema() -> None:
     """开发/测试环境的建表：按判据分流，只有一条建表路径。

@@ -66,7 +66,7 @@ def _dynamic_imports(node: ast.Call) -> set[str]:
     }
 
 
-def _imported_modules(path: Path) -> set[str]:
+def _imported_modules(path: Path, *, module_level_only: bool = False) -> set[str]:
     """这个文件导入的**模块名**（一律解析成绝对形式）。
 
     三种写法都要看：
@@ -79,7 +79,11 @@ def _imported_modules(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     package = _package_of(path)
     found: set[str] = set()
-    for node in ast.walk(tree):
+    # `module_level_only`：只看**模块顶层**的导入。函数体里的延迟导入是仓库明确
+    # 允许的逃生舱（避免 import 期成环），判据针对的是「import 这一句就会把
+    # 上层拉进来」。
+    nodes = tree.body if module_level_only else ast.walk(tree)
+    for node in nodes:
         if isinstance(node, ast.ImportFrom):
             if node.level:
                 # 相对 import：`level=1` 是当前包，`level=2` 是父包……
@@ -119,6 +123,35 @@ def test_lower_layers_do_not_import_modules(layer: str) -> None:
 
 
 API_DIR = SRC / "api"
+
+
+def test_core_and_db_do_not_import_infra_at_module_level() -> None:
+    """core / db 不得在**模块级** import infra（反向依赖）。
+
+    core 是最底层（见 `docs/CODE_STYLE.md` §1.1 的分层）：它一旦在模块级
+    import infra，import 期就会把平台实现拉进来 —— 方向倒置，而且只要 infra
+    引入 core 就成环。
+
+    **函数体里的延迟导入不算**：那是仓库明确允许的逃生舱（`core/ratelimit.py`
+    的缓存计数器就是），用来在运行期拿实现，避免 import 期成环。判据针对的是
+    模块级的那一句。
+
+    这条守卫以前不存在：`core/coordination.py` 与 `core/legacy_json.py` 两处
+    模块级 import `infra.archive` 就这么躺在那儿，没人拦。
+    """
+    offenders: list[str] = []
+    for layer in ("core", "db"):
+        for path in _python_files(SRC / layer):
+            for imported in _imported_modules(path, module_level_only=True):
+                if imported == "infra" or imported.startswith("infra."):
+                    offenders.append(f"{path.relative_to(SRC)} -> {imported}")
+
+    assert not offenders, (
+        "core / db 反向依赖 infra（模块级）：\n"
+        + "\n".join(offenders)
+        + "\n正确做法：core 只声明窄协议，实现由 infra 注入"
+        "（见 core/coordination.py::bind_leader_lease_store）。"
+    )
 
 
 def test_api_layer_does_not_import_business_modules() -> None:

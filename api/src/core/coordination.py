@@ -25,21 +25,72 @@ from __future__ import annotations
 import time
 import uuid
 from contextlib import suppress
+from datetime import datetime
 from functools import lru_cache
 from typing import Any, Protocol, runtime_checkable
 
 from core.config import settings
-from infra.archive import ArchiveStorage, get_archive_storage
+from core.exceptions import Unavailable
 
 __all__ = [
     "BackendLeaderElector",
     "LeaderElector",
+    "LeaderLeaseStore",
     "LocalLeaderElector",
+    "bind_leader_lease_store",
     "get_leader_elector",
+    "get_leader_lease_store",
     "reset_leader_elector",
 ]
 
 LEASE_PREFIX = "system/leases"
+
+
+@runtime_checkable
+class LeaderLeaseStore(Protocol):
+    """选主租约需要的能力（**窄协议**）。
+
+    core 是最底层，不能反向 import `infra` —— 以前这里直接 import 了
+    `infra.archive.ArchiveStorage` 与 `get_archive_storage()`：import 期就把
+    平台实现拉进来，方向倒置、且一旦 infra 引入 core 就成环。
+
+    现在 core 只声明「要用哪几个方法」，实现由 infra 层注入
+    （见 `bind_leader_lease_store`）。
+    """
+
+    def exists(self, location: Any) -> bool: ...
+
+    def read(self, location: Any) -> Any: ...
+
+    def create(self, location: Any, value: Any) -> bool: ...
+
+    def remove(self, location: Any) -> None: ...
+
+    def modified_at(self, location: Any) -> datetime | None: ...
+
+
+#: 已注入的租约存储实现（由 infra 层在装配期 bind 进来）。
+_lease_store: LeaderLeaseStore | None = None
+
+
+def bind_leader_lease_store(store: LeaderLeaseStore) -> None:
+    """注入「租约存储」的实现（由 infra 层调用）。
+
+    没有默认值是有意的：`LEADER_ELECTOR=backend` 时如果没人接线，
+    **响亮失败**（见 `get_leader_lease_store`）—— 静默退回 local 选主 =
+    多实例各跑一份不可逆的删除，那正是这个机制要防的事故。
+    """
+    global _lease_store
+    _lease_store = store
+
+
+def get_leader_lease_store() -> LeaderLeaseStore:
+    """取租约存储；没装配就**响亮失败**，不静默退回。"""
+    if _lease_store is None:
+        raise Unavailable(
+            "选主租约存储未装配：core 不认识归档驱动，实现要由 infra 层 bind 进来"
+        )
+    return _lease_store
 
 # 接管标记的有效期。接管本身是毫秒级动作，这个值只决定「接管者崩在中间之后，
 # 别人要等多久才能接手」。不要调小到分钟以下：集群里各实例的墙钟可能差几秒，
@@ -130,11 +181,11 @@ class BackendLeaderElector:
 
     def __init__(
         self,
-        storage: ArchiveStorage | None = None,
+        storage: LeaderLeaseStore | None = None,
         *,
         instance_id: str = "",
     ) -> None:
-        self.storage = storage if storage is not None else get_archive_storage()
+        self.storage = storage if storage is not None else get_leader_lease_store()
         self.instance_id = instance_id or uuid.uuid4().hex
 
     @staticmethod
