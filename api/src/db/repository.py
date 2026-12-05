@@ -90,10 +90,3 @@ class BaseRepository(Generic[ModelT]):
     async def delete(self, obj: ModelT) -> None:
         await self.session.delete(obj)
         await self.session.flush()
-
-    async def delete_by_ids(self, ids: Sequence[str]) -> int:
-        objs = [obj for _id in ids if (obj := await self.get(_id)) is not None]
-        for obj in objs:
-            await self.session.delete(obj)
-        await self.session.flush()
-        return len(objs)
