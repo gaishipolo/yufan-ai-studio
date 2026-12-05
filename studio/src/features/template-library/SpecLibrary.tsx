@@ -45,6 +45,7 @@ import {
   BottomActionBar,
   EmptyState,
   ErrorState,
+  Modal,
   SearchInput,
   Segmented,
   Select,
@@ -168,7 +169,10 @@ function TemplateCard({
         <CaseCover
           assetId={item.latest?.demoAssetId ?? item.demoAssetId}
           seed={item.key}
-          className={cn('aspect-[4/5] w-full shrink-0', disabled && 'opacity-60')}
+          /* 窄屏单列时封面比例收到 4:3：4:5 在 390px 下是 447px 高的一块占位，
+             把首屏整块让给了封面，模板名与规格要滚半屏才看得到。
+             宽屏是两列三列，封面窄一些，比例维持 4:5。 */
+          className={cn('aspect-[4/3] w-full shrink-0 sm:aspect-[4/5]', disabled && 'opacity-60')}
           hoverPlay
           active={hovering && !disabled}
         />
@@ -368,6 +372,10 @@ export function SpecLibrary() {
   const imageModels = useModels('image');
 
   const [keyword, setKeyword] = useState('');
+  /* 窄屏：标签筛选收进弹层（见下面那个 Modal）。测试环境没有 matchMedia，
+     这里传 fallback=false —— 按桌面布局算，用例里的标签行才还在 DOM 里。 */
+  const isNarrow = useMediaQuery('(max-width: 639px)', false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   /* 使用者手动挑的素材。值的 `undefined` = 「没动过这个槽位」；
      `[]` = 明确挑空。两种状态不能混（清空操作要能盖掉旧值）。 */
@@ -430,6 +438,16 @@ export function SpecLibrary() {
     [tags],
   );
   const hasActiveFilter = keyword.trim().length > 0 || selectedTagIds.length > 0;
+  /* 已选标签的全路径名：窄屏筛选收进弹层后，按钮上得写清楚筛了什么 ——
+     收起也要看得见自己筛了什么（与资产库 C4 同一口径）。 */
+  const selectedTagSummary = useMemo(
+    () =>
+      selectedTagIds
+        .map(id => tagLabelById.get(id))
+        .filter((label): label is string => !!label)
+        .join(' / '),
+    [selectedTagIds, tagLabelById],
+  );
 
   /* 选中的模板被筛选隐藏时**保留右栏**：回退到 `items[0]` 会把正在填的表
      换成另一个模板（effect 依赖 focused），用户只是搜了一下就丢了填写。
@@ -902,6 +920,24 @@ export function SpecLibrary() {
           <span className="rounded-xs bg-panel-soft px-2 py-[2px] text-micro text-ink-soft ring-1 ring-inset ring-line-soft">
             {items.length} 个模板
           </span>
+          {isNarrow && (
+            /* 窄屏：筛选收进弹层。390px 里平铺两行标签筛选会把作品区整个挤出屏幕，
+               而这页的主角是模板卡，不是筛选器。 */
+            <button
+              type="button"
+              onClick={() => setFilterOpen(true)}
+              className="inline-flex h-[30px] items-center gap-1.5 rounded-xs border border-line-strong bg-panel px-2.5 text-body text-ink transition-colors hover:border-primary-line"
+            >
+              筛选
+              {selectedTagIds.length > 0 ? (
+                <span className="max-w-[9rem] truncate font-mono text-micro text-ink-soft">
+                  {selectedTagSummary}
+                </span>
+              ) : (
+                <span className="text-micro text-ink-mute">未选</span>
+              )}
+            </button>
+          )}
           {specHiddenByFilter && spec && (
             <span className="text-micro text-warn-deep">
               当前模板被筛选隐藏（右栏保留，清空筛选可见）
@@ -914,7 +950,7 @@ export function SpecLibrary() {
           <p role="alert" className="text-meta text-danger">
             模板标签加载失败：模板列表仍可用，请稍后刷新页面重试
           </p>
-        ) : (
+        ) : isNarrow ? null : (
           <SpecTagBar
             tags={tags}
             selected={selectedTagIds}
@@ -1409,6 +1445,24 @@ export function SpecLibrary() {
           </div>
         </BottomActionBar>
       )}
+
+      {/* 窄屏的标签筛选弹层：用共享 Modal —— 焦点陷阱、Esc 关闭、关闭后归还焦点
+          都在那个组件里验过，不另造一个底部抽屉（另造就要再验一遍键盘路径）。 */}
+      <Modal
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        title="标签筛选"
+        width={520}
+      >
+        <div className="p-4">
+          <SpecTagBar
+            tags={tags}
+            selected={selectedTagIds}
+            busy={tagsQuery.isPending || tagsQuery.isFetching}
+            onChange={setSelectedTagIds}
+          />
+        </div>
+      </Modal>
 
       <AssetPicker
         open={picker !== null}
