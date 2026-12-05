@@ -92,6 +92,19 @@ def handler_timeout(job: PeriodicJob) -> float:
 # 正是这块要防的「同一件不可逆的事做两遍」。
 COOLDOWN_MARGIN_SEC = 60.0
 
+#: 抢租约本身的超时（秒）。
+#:
+#: `acquire` 是几次存储往返（`head` / `put`，接管路径更多），正常是几百毫秒。
+#: 但没有上限时，挂死的 SMB 挂载或卡住的 S3 会让 `to_thread` 永远不回来 ——
+#: `run_once` 被整体按住，**所有**周期任务（含 outbox 投递、巡检）一起停摆，
+#: 而日志里只有一条「抢租约」在等。这个值与 `handler_timeout` 的 60 秒起步
+#: 分开给：抢租约不该占掉 handler 的预算，也不该跟着 `every` 变。
+#:
+#: 超时按「没抢到」处理（这一轮不跑）—— 失败方向安全。被丢下的那个线程可能
+#: 最终抢到了租约，但协作层本身是原子的（`_claim_ticket` 只有一个赢家），
+#: 下一轮 `acquire` 会看到「holder 是本实例」而直接返回 True。
+ACQUIRE_TIMEOUT_SEC = 30.0
+
 
 def lease_ttl(job: PeriodicJob) -> float:
     """租约 TTL：**必须比执行上限长**，长出的部分是「取消生效」的余量。
@@ -233,7 +246,19 @@ class Scheduler:
         吞掉各自的异常，这里再包一层是为了挡住自定义实现漏吞的情况。
         """
         try:
-            return await asyncio.to_thread(self._elector.acquire, name, ttl=ttl)
+            # 必须有上限：存储卡死时 `to_thread` 不会自己回来，`run_once` 会被
+            # 整体按住（见 `ACQUIRE_TIMEOUT_SEC` 的说明）。
+            return await asyncio.wait_for(
+                asyncio.to_thread(self._elector.acquire, name, ttl=ttl),
+                timeout=ACQUIRE_TIMEOUT_SEC,
+            )
+        except TimeoutError:
+            logger.warning(
+                "抢集群租约超时（>%.0f 秒），跳过本轮：%s —— 存储可能已卡死",
+                ACQUIRE_TIMEOUT_SEC,
+                name,
+            )
+            return False
         except Exception:  # noqa: BLE001 - 抢不到就是这一轮不跑，失败方向是安全
             logger.warning("抢集群租约失败，跳过本轮：%s", name)
             return False
