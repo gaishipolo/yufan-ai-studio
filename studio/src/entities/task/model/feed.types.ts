@@ -2,7 +2,14 @@ import type { ImageFeedItem } from '@/shared/api/schema';
 import type { Paginated } from '@/shared/api/types';
 import type { TaskCost, TaskListParams, VideoTask } from './types';
 
-export type TaskFeedStatus = 'all' | 'queued' | 'running' | 'completed' | 'failed' | 'attention';
+export type TaskFeedStatus =
+  | 'all'
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'attention'
+  | 'cancelled';
 export type TaskFeedSource = 'all' | 'video' | 'image';
 export interface TaskFeedParams extends Omit<TaskListParams, 'status'> {
   source?: TaskFeedSource;
@@ -33,7 +40,14 @@ export interface TaskFeedItem {
   cost?: TaskCost;
 }
 export interface TaskFeedResult extends Paginated<TaskFeedItem> {
-  stats: { all: number; running: number; completed: number; failed: number; attention: number };
+  stats: {
+    all: number;
+    running: number;
+    completed: number;
+    failed: number;
+    attention: number;
+    cancelled: number;
+  };
   canReadAll: boolean;
   warnings: string[];
 }

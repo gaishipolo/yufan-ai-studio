@@ -8,13 +8,14 @@ import { TaskPreviewModal } from './TaskPreviewModal';
 import type { VideoTask } from '@/entities/task/model/types';
 
 const mocks = vi.hoisted(() => ({
-  task: {} as VideoTask, retry: vi.fn(), create: vi.fn(), download: vi.fn(),
+  task: {} as VideoTask, retry: vi.fn(), create: vi.fn(), download: vi.fn(), cancel: vi.fn(),
 }));
 vi.mock('@/entities/task/api/task.queries', () => ({
   useTaskDetail: () => ({ data: mocks.task, isLoading: false }),
   useRetryTask: () => ({ mutate: mocks.retry, isPending: false }),
   useDesubtitle: () => ({ mutate: mocks.create, isPending: false }),
   useToggleFavorite: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelTask: () => ({ mutate: mocks.cancel, isPending: false }),
 }));
 vi.mock('@/shared/access/use-access', () => ({ useCan: () => true }));
 vi.mock('@/entities/libtv/api/libtv.queries', () => ({ useLibtvQueue: () => ({}) }));
@@ -177,5 +178,31 @@ describe('去字幕播放器', () => {
       { id: 'parent-a', confirmCharged: true },
       expect.any(Object),
     );
+  });
+});
+
+describe('取消任务', () => {
+  it('可取消时二次点击才提交，成功后由 mutation 负责刷新', () => {
+    mocks.task = {
+      ...mocks.task,
+      status: 'queued',
+      progress: 0,
+      downloadable: false,
+      subtitleErase: null,
+      canCancel: true,
+    };
+    render(<TaskPreviewModal taskId="parent-a" outputUrl={null} onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '取消任务' }));
+    expect(mocks.cancel).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认取消任务' }));
+    expect(mocks.cancel).toHaveBeenCalledWith('parent-a', expect.any(Object));
+  });
+
+  it('canCancel 为 false 时不显示取消入口', () => {
+    mocks.task = { ...mocks.task, canCancel: false };
+    render(<TaskPreviewModal taskId="parent-a" outputUrl={null} onClose={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /取消任务/ })).not.toBeInTheDocument();
   });
 });

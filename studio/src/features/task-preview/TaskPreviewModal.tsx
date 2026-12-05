@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bookmark, Download, RotateCcw, Wand2 } from 'lucide-react';
+import { Bookmark, Download, RotateCcw, Wand2, XCircle } from 'lucide-react';
 import { isConfirmChargedRequired } from '@/shared/api/types';
 import { Button, Chip, CoverImage, Modal, Notice, Skeleton } from '@/shared/ui';
 import { toast } from '@/shared/lib/toast';
@@ -15,6 +15,7 @@ import {
   upstreamTaskId,
 } from '@/entities/libtv/model/types';
 import {
+  useCancelTask,
   useDesubtitle,
   useRetryTask,
   useTaskDetail,
@@ -37,6 +38,7 @@ const STATUS_TONE = {
   running: 'primary',
   completed: 'ok',
   failed: 'danger',
+  cancelled: 'default',
 } as const;
 
 type PlaybackVersion = 'original' | 'erased';
@@ -55,6 +57,10 @@ export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModa
   const eraseRetry = useRetryTask();
   const favorite = useToggleFavorite();
   const desubtitle = useDesubtitle();
+  const cancel = useCancelTask();
+  const canCancelOwn = useCan('task:cancel');
+  const canCancelAny = useCan('task:cancel:any');
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   // 默认看去字幕版：这条链路存在的理由就是那版；原片留一个按钮随时能切回去。
   const [selection, setSelection] = useState<{ id: string; version: PlaybackVersion } | null>(null);
   const [confirmRetryId, setConfirmRetryId] = useState<string | null>(null);
@@ -62,6 +68,9 @@ export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModa
   const version = selection?.id === taskId ? selection.version : savedVersion(taskId);
   const currentUserId = useSessionStore(state => state.subject.id);
   const owner = ownerLabel(task?.authorId, task?.authorName, currentUserId);
+  const canCancel =
+    Boolean(task?.canCancel) &&
+    (task?.authorId === currentUserId ? canCancelOwn : canCancelAny);
   const erase = task?.subtitleErase ?? null;
   const erasedReady = erase?.status === 'completed' && Boolean(erase.outputUrl);
   const playingUrl = version === 'erased' && erasedReady ? erase?.outputUrl : outputUrl;
@@ -226,6 +235,34 @@ export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModa
               >
                 下载成片
               </Button>
+
+              {canCancel ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<XCircle size={13} />}
+                  loading={cancel.isPending}
+                  title="只有尚未开始生成的任务才能取消；已开始生成会被供应商拒绝"
+                  onClick={() => {
+                    if (confirmCancelId !== task.id) {
+                      setConfirmCancelId(task.id);
+                      return;
+                    }
+                    cancel.mutate(task.id, {
+                      onSuccess: () => {
+                        setConfirmCancelId(null);
+                        toast('任务已取消', 'success');
+                      },
+                      onError: (e) => {
+                        setConfirmCancelId(null);
+                        toast(e.message, 'error');
+                      },
+                    });
+                  }}
+                >
+                  {confirmCancelId === task.id ? '确认取消任务' : '取消任务'}
+                </Button>
+              ) : null}
 
               <Button
                 size="sm"

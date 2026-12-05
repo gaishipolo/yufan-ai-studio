@@ -607,8 +607,26 @@ describe('StudioPage · 表单由模型声明驱动', () => {
             createdAt: '2026-11-18T03:30:00Z',
             updatedAt: '2026-11-18T03:44:00Z',
           },
+          {
+            id: 't-cancelled',
+            title: '已取消的任务',
+            model: 'Seedance 2.5',
+            modelId: 'seedance-2.5',
+            aspectRatio: '9:16',
+            durationSec: 10,
+            status: 'cancelled',
+            progress: 0,
+            coverUrl: '',
+            prompt: 'p',
+            authorId: 'u_001',
+            authorName: 'test',
+            favorited: false,
+            downloadable: false,
+            createdAt: '2026-11-18T03:30:00Z',
+            updatedAt: '2026-11-18T03:31:00Z',
+          },
         ],
-        total: 2,
+        total: 3,
       },
     });
     libtvQueueMock.mockReturnValue({
@@ -635,6 +653,7 @@ describe('StudioPage · 表单由模型声明驱动', () => {
 
     expect(screen.getByText('生成中 · 42%')).toBeInTheDocument();
     expect(screen.getByText('0 积分队列 3/10')).toBeInTheDocument();
+    expect(screen.getByText('已取消')).toBeInTheDocument();
     expect(
       screen.getByText('LibTV 生成失败：视频生成失败，积分将会在2小时内返还，请稍后重试'),
     ).toBeInTheDocument();

@@ -34,6 +34,7 @@ const STATUS_STYLE: Record<VideoTask['status'], string> = {
   running: 'bg-scrim/[0.62]',
   failed: 'bg-brand/[0.92]',
   completed: 'bg-scrim/[0.62]',
+  cancelled: 'bg-scrim/[0.62]',
 };
 
 export const TaskCard = memo(function TaskCard({
@@ -77,14 +78,14 @@ export const TaskCard = memo(function TaskCard({
             {TASK_STATUS_LABEL[task.status]}
           </span>
 
-          {task.status !== 'failed' && (
+          {task.status !== 'failed' && task.status !== 'cancelled' && (
             <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-xs border border-white/20 bg-scrim/50 px-1.5 py-px text-micro text-white opacity-0 backdrop-blur-[6px] transition-opacity group-hover:opacity-100 focus-within:opacity-100">
               <Play size={9} className="fill-current" />
               预览
             </span>
           )}
 
-          {!inFlight && task.status !== 'failed' && (
+          {!inFlight && task.status !== 'failed' && task.status !== 'cancelled' && (
             /* 画幅与时长合并成一个角标：它们都是"这条片子是什么规格"，
                分成两个 pill 会把封面右下角塞满。失败的任务没有片子，不摆这张标签。 */
             <span className="absolute bottom-2 right-2 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro tabular-nums text-white">

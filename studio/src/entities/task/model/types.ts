@@ -1,8 +1,8 @@
-/** 任务状态机：queued → running → completed | failed */
+/** 任务状态机：queued → running → completed | failed | cancelled */
 import type { Paginated } from '@/shared/api/types';
 import type { TaskCostOut } from '@/shared/api/schema';
 
-export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 /**
  * 单次生成的花费投影。
@@ -52,6 +52,8 @@ export interface VideoTask {
   authorName: string;
   favorited: boolean;
   downloadable: boolean;
+  /** 当前状态是否允许取消（不含权限判断；权限由页面另行判断） */
+  canCancel?: boolean;
   errorMessage?: string;
   createdAt: string;
   updatedAt: string;
@@ -145,6 +147,7 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   running: '生成中',
   completed: '已完成',
   failed: '生成失败',
+  cancelled: '已取消',
 };
 
 /** 状态为「未结束」→ 列表需要继续轮询 */
@@ -158,6 +161,7 @@ export interface TaskStats {
   running: number;
   completed: number;
   failed: number;
+  cancelled: number;
 }
 
 export interface TaskListResult extends Paginated<VideoTask> {
