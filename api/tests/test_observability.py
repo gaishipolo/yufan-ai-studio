@@ -58,6 +58,15 @@ def test_static_mount_requests_share_one_label() -> None:
         == "unmatched"
     )
 
+    # root_path 不是路径的前缀时（服务器自己的 root_path 之类）→ 不能拿它当标签：
+    # 标签必须是真实路径的前缀，不能是一句与真实路径无关的话。
+    assert (
+        route_template(
+            {"path": "/no-such-page", "root_path": "/prefix", "path_params": {}}
+        )
+        == "unmatched"
+    )
+
 
 def test_route_template_replaces_only_the_parameter_segment() -> None:
     """标签里的参数位必须整段替换，不能做子串替换。
