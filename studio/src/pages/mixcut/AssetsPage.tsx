@@ -1779,6 +1779,14 @@ export default function MixcutAssetsPage() {
       <ProductManagerModal
         open={productsOpen}
         products={productRows}
+        loading={products.isLoading}
+        error={
+          products.error
+            ? products.error instanceof Error
+              ? products.error.message
+              : '产品读取失败'
+            : null
+        }
         onClose={() => setProductsOpen(false)}
       />
 
@@ -1786,6 +1794,14 @@ export default function MixcutAssetsPage() {
         open={foldersOpen}
         productId={productId}
         folders={folders.data ?? []}
+        loading={folders.isLoading}
+        error={
+          folders.error
+            ? folders.error instanceof Error
+              ? folders.error.message
+              : '目录读取失败'
+            : null
+        }
         onClose={() => setFoldersOpen(false)}
       />
 
@@ -1793,6 +1809,14 @@ export default function MixcutAssetsPage() {
         open={taxonomyOpen}
         categories={categories}
         tags={tags}
+        loading={taxonomy.isLoading}
+        error={
+          taxonomy.error
+            ? taxonomy.error instanceof Error
+              ? taxonomy.error.message
+              : '类别读取失败'
+            : null
+        }
         onClose={() => setTaxonomyOpen(false)}
       />
 
