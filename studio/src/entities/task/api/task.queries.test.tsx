@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider, type QueryObserverOptions } from '@ta
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { taskApi } from './task.api';
-import { useTaskDetail, useTaskFeed, useTaskList } from './task.queries';
+import { useTaskDetail, useTaskFeed, useTaskList, useTaskOutputUrl } from './task.queries';
 import type { VideoTask } from '../model/types';
 import type { TaskFeedResult } from '../model/feed.types';
 
@@ -16,6 +16,35 @@ const parent = {
   id: 'parent', status: 'completed',
   subtitleErase: { id: 'child', status: 'running', progress: 42 },
 } as VideoTask;
+
+describe('成片地址查询', () => {
+  /* client 只建一次：wrapper 每次渲染都新建 client 的话，
+     react-query 会当成换了实例，一直重查。 */
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+
+  it('按 id 精确取 feed 里那条的成片地址', async () => {
+    vi.mocked(taskApi.feed).mockResolvedValue({
+      items: [
+        { id: 'parent-x', outputUrl: '/other.mp4' },
+        { id: 'parent', outputUrl: '/parent.mp4' },
+      ],
+    } as never);
+    const { result } = renderHook(() => useTaskOutputUrl('parent'), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toBe('/parent.mp4'));
+    expect(vi.mocked(taskApi.feed).mock.calls[0][0]).toMatchObject({ keyword: 'parent' });
+  });
+
+  it('没有 id 时不发请求', () => {
+    const { result } = renderHook(() => useTaskOutputUrl(null), { wrapper });
+
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(taskApi.feed).not.toHaveBeenCalled();
+  });
+});
 
 describe('去字幕进度轮询', () => {
   it.each(['detail', 'list', 'feed'] as const)('%s 在父任务完成后继续跟踪派生任务', async (kind) => {

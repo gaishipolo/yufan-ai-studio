@@ -17,6 +17,7 @@ const {
   navigateMock,
   recentTasksMock,
   libtvQueueMock,
+  outputUrlMock,
 } = vi.hoisted(() => ({
   modelsMock: vi.fn(),
   mutateMock: vi.fn(),
@@ -26,6 +27,7 @@ const {
   navigateMock: vi.fn(),
   recentTasksMock: vi.fn(),
   libtvQueueMock: vi.fn(),
+  outputUrlMock: vi.fn(),
 }));
 
 /* Link 也要 mock：页头右侧「全部 →」是站内跳转，
@@ -42,6 +44,13 @@ vi.mock('react-router-dom', () => ({
 vi.mock('@/entities/task/api/task.queries', () => ({
   useCreateTask: () => ({ mutate: mutateMock, isPending: false }),
   useTaskList: recentTasksMock,
+  useTaskOutputUrl: outputUrlMock,
+  // 预览弹窗自己取详情、发几个写操作：给同形状的空实现，别让整页崩
+  useTaskDetail: () => ({ data: undefined, isLoading: false }),
+  useRetryTask: () => ({ mutate: vi.fn(), isPending: false }),
+  useToggleFavorite: () => ({ mutate: vi.fn(), isPending: false }),
+  useDesubtitle: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelTask: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 vi.mock('@/entities/libtv/api/libtv.queries', () => ({
@@ -225,6 +234,8 @@ beforeEach(() => {
   navigateMock.mockReset();
   recentTasksMock.mockReset();
   libtvQueueMock.mockReset();
+  outputUrlMock.mockReset();
+  outputUrlMock.mockReturnValue({ data: null });
   modelsMock.mockReturnValue([videoModel()]);
   recentTasksMock.mockReturnValue({ data: { items: [], total: 0 } });
   libtvQueueMock.mockReturnValue({ data: { items: [] } });
@@ -688,5 +699,49 @@ describe('StudioPage · 视频参数也按模型 schema 走（2026-11-26）', ()
     // 顶层那两个仍然各归各位（接口形状，不是「参数」）
     expect(payload.durationSec).toBe(5);
     expect(payload.aspectRatio).toBe('16:9');
+  });
+});
+
+describe('StudioPage · 最近生成点开就是那条片子（2026-12-05 UX 评审 A3）', () => {
+  const recent = {
+    id: 't-done',
+    title: '超市抢购场景 补拍',
+    model: 'Seedance 2.5',
+    modelId: 'seedance-2.5',
+    aspectRatio: '9:16',
+    durationSec: 5,
+    status: 'completed',
+    progress: 100,
+    coverUrl: '/cover/t-done.png',
+    prompt: 'p',
+    authorId: 'u-001',
+    authorName: 'test',
+    favorited: false,
+    downloadable: true,
+    createdAt: '2026-11-18T03:30:00Z',
+    updatedAt: '2026-11-18T03:31:00Z',
+  };
+
+  it('点某条直接打开它的预览，而不是只把人撵到任务中心', async () => {
+    recentTasksMock.mockReturnValue({ data: { items: [recent], total: 1 } });
+    render(<StudioPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /超市抢购场景 补拍/ }));
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(navigateMock).not.toHaveBeenCalledWith('/tasks');
+  });
+
+  it('成片地址按这条任务去取，关闭后不再查', async () => {
+    recentTasksMock.mockReturnValue({ data: { items: [recent], total: 1 } });
+    render(<StudioPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /超市抢购场景 补拍/ }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(outputUrlMock).toHaveBeenCalledWith('t-done');
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(outputUrlMock).toHaveBeenLastCalledWith(null);
   });
 });

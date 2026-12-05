@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Wand2 } from 'lucide-react';
 import {
@@ -13,7 +13,7 @@ import {
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
-import { useCreateTask, useTaskList } from '@/entities/task/api/task.queries';
+import { useCreateTask, useTaskList, useTaskOutputUrl } from '@/entities/task/api/task.queries';
 import { useModels } from '@/entities/model/api/model.queries';
 import { useShots } from '@/entities/shot/api/shot.api';
 import { LibraryFlyout } from '@/entities/library/ui/LibraryFlyout';
@@ -22,6 +22,7 @@ import type { LibraryAssetKind } from '@/shared/api/schema';
 import { useCan } from '@/shared/access/use-access';
 import { ParamFields } from '@/entities/model/ui/ParamFields';
 import { GenerationModelSwitchDialog } from '@/features/generation-form/GenerationModelSwitchDialog';
+import { TaskPreviewModal } from '@/features/task-preview/TaskPreviewModal';
 import { useGenerationForm } from '@/features/generation-form/useGenerationForm';
 import { useLibtvQueue } from '@/entities/libtv/api/libtv.queries';
 import {
@@ -44,6 +45,11 @@ export default function StudioPage() {
   const models = useModels('video');
   const canReadLibrary = useCan('library:read');
   const canReadQueue = useCan('task:read');
+  /* 「最近生成」点一条就该看到那一条：以前一律跳任务中心列表，
+     用户想看的那条片子并没有被打开（2026-12-05 UX 评审 A3）。
+     成片地址只在 feed 里现签，弹窗自己取详情，这里把地址喂给它。 */
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const { data: previewOutputUrl } = useTaskOutputUrl(previewId);
 
   const {
     prompt,
@@ -247,7 +253,7 @@ export default function StudioPage() {
                 <button
                   key={task.id}
                   type="button"
-                  onClick={() => navigate('/tasks')}
+                  onClick={() => setPreviewId(task.id)}
                   className="flex items-center gap-2.5 rounded-lg border border-line-soft bg-panel p-[7px] text-left transition-colors hover:border-line-strong"
                 >
                   <CoverImage src={task.coverUrl} seed={task.id} className="h-[34px] w-11 shrink-0 rounded-md" />
@@ -317,6 +323,13 @@ export default function StudioPage() {
         nextModelLabel={pendingModel?.label}
         onCancel={cancelModelChange}
         onConfirm={confirmModelChange}
+      />
+
+      {/* 「最近生成」点开的那条片子：就地看，不把人撵到任务中心再自己找一遍 */}
+      <TaskPreviewModal
+        taskId={previewId}
+        outputUrl={previewOutputUrl}
+        onClose={() => setPreviewId(null)}
       />
     </>
   );
