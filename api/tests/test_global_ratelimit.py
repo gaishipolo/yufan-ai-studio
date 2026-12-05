@@ -87,7 +87,17 @@ async def test_disabled_forwards_every_request(limiter: RateLimiter) -> None:
     assert app.calls == 5
 
 
-async def test_over_limit_returns_429_with_retry_after(limiter: RateLimiter) -> None:
+async def test_over_limit_returns_429_with_the_route_level_shape(
+    limiter: RateLimiter,
+) -> None:
+    """全局 429 与路由级 429 必须是**同一个形状**。
+
+    早先全局那条发 `Retry-After` 头、封套里没有 `details`；路由级那条反过来
+    （封套里有 `details.retryAfter`、明确不设头）。调用方读哪边取决于撞上哪条
+    限流 —— 前端的倒计时读的是封套里的 `details.retryAfter`。
+
+    现在统一：**封套是契约，头不留**。
+    """
     app = _StubApp()
     mw = GlobalRateLimitMiddleware(app, limit_per_min=2, exclude=())
 
@@ -96,8 +106,13 @@ async def test_over_limit_returns_429_with_retry_after(limiter: RateLimiter) -> 
     sent = await _call(mw)
 
     assert _status(sent) == 429
-    assert int(_headers(sent)[b"retry-after"]) >= 1
-    assert _body(sent)["code"] == 42900
+    body = _body(sent)
+    assert body["code"] == 42900
+    assert body["details"]["retryAfter"] >= 1, "倒计时要从封套里读"
+    assert body["details"]["scope"] == "global"
+    assert b"retry-after" not in _headers(sent), (
+        "两处对「头算不算契约」的判断相反：路由级明确不设头，这里也不能设"
+    )
     assert app.calls == 2, "被拦的请求不该打到下游"
 
 
