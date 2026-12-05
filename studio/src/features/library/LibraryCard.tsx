@@ -196,7 +196,7 @@ export function LibraryCard({
             语义也对：空心 = 未选中，不再是「一块深灰方块」（那看起来像已勾）。 */}
         <label
           className={cn(
-            'absolute left-1.5 top-1.5 grid size-[20px] cursor-pointer place-items-center rounded-md border transition',
+            'absolute left-1.5 top-1.5 grid size-[24px] cursor-pointer place-items-center rounded-md border transition',
             'focus-within:ring-2 focus-within:ring-primary/70',
             selected
               ? 'border-2 border-primary bg-primary text-white shadow-pick-on'
@@ -210,7 +210,7 @@ export function LibraryCard({
             checked={selected}
             onChange={() => onToggle(asset.id)}
           />
-          <Check size={13} strokeWidth={3} />
+          <Check size={14} strokeWidth={3} />
         </label>
 
         {asset.visibility !== 'personal' && view !== 'trash' && (
@@ -233,7 +233,7 @@ export function LibraryCard({
           {title}
         </button>
         <p className="truncate text-body leading-4 text-ink-mute">{context.join(' · ')}</p>
-        <p className="min-h-4 truncate text-xs leading-4 text-ink-mute/85">
+        <p className="min-h-4 truncate text-xs leading-4 text-ink-mute">
           {facts.join(' · ')}
         </p>
 
