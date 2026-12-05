@@ -30,11 +30,13 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /* 角标底色与视频卡同一套语言：在飞 = 深色遮罩 + 朱红点，失败 = 实朱红。 */
+/* 状态语言（提案 §1.4）：与视频卡同一套 ——
+   排队＝虚线空心框，生成中＝朱红实心，已完成＝墨块，失败＝深朱红。 */
 const STATUS_STYLE: Record<string, string> = {
-  queued: 'bg-scrim/[0.62]',
-  running: 'bg-scrim/[0.62]',
-  succeeded: 'bg-scrim/[0.62]',
-  failed: 'bg-brand/[0.92]',
+  queued: 'border border-dashed border-white/70 bg-scrim/40',
+  running: 'bg-brand',
+  succeeded: 'bg-primary',
+  failed: 'bg-brand-deep',
 };
 
 /** 任务中心里的生图卡片：与视频卡同栅格、同样可勾选（批量删除 / 下载都支持）。 */
@@ -60,27 +62,35 @@ export const ImageTaskCard = memo(function ImageTaskCard({
       onToggleSelect={() => onToggleSelect(item.id)}
       onOpen={() => onOpen(item.id)}
       ownerName={owner}
+      /* 进度带压在封面下缘：朱红喊话，斜纹表态。 */
+      coverFooter={
+        inFlight ? (
+          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-line-soft">
+            <i
+              className="block h-full bg-brand tex-stripe-brand transition-[width] duration-500"
+              style={{ width: `${item.progress ?? 0}%` }}
+            />
+          </div>
+        ) : null
+      }
+      alert={item.status === 'failed'}
       overlay={
         <>
           <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-pill bg-scrim/50 px-1.5 py-px text-micro text-white backdrop-blur-[6px]">
             <Images size={9} aria-hidden />
             生图
           </span>
-          {(item.status !== 'succeeded' || item.group === 'attention') && (
-            <span
-              className={cn(
-                'absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-xs px-1.5 py-px font-mono text-micro font-semibold tracking-[.06em] text-white backdrop-blur-[6px]',
-                STATUS_STYLE[item.status] ?? 'bg-scrim/[0.58]',
-              )}
-            >
-              {inFlight && (
-                <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand motion-reduce:animate-none" aria-hidden />
-              )}
-              {item.group === 'attention'
-                ? '成图待恢复'
-                : (STATUS_LABEL[item.status] ?? item.status)}
-            </span>
-          )}
+          {/* 状态角标常显：完成是墨块、生成中是朱红、排队是虚线框。 */}
+          <span
+            className={cn(
+              'absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-xs px-1.5 py-px font-mono text-micro font-semibold tracking-[.06em] text-white backdrop-blur-[6px]',
+              item.group === 'attention' ? 'bg-brand' : (STATUS_STYLE[item.status] ?? 'bg-scrim/[0.58]'),
+            )}
+          >
+            {item.group === 'attention'
+              ? '成图待恢复'
+              : (STATUS_LABEL[item.status] ?? item.status)}
+          </span>
           <span className="absolute bottom-2 right-2 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro tabular-nums text-white">
             {/* 后端 size 是 `1024x1024`：x 换成乘号，和模板库参数区同一写法 */}
             {(item.size ?? '').replace('x', '×')} · ×{item.count ?? 1}
@@ -90,17 +100,11 @@ export const ImageTaskCard = memo(function ImageTaskCard({
     >
       {inFlight ? (
         <>
-          <div className="mt-2 h-[3px] overflow-hidden rounded-xs bg-line-soft">
-            <i
-              /* 进度条是「在飞」—— 全站唯一的彩色，朱红。 */
-              className="block h-full rounded-xs bg-gradient-to-r from-brand to-brand-deep transition-[width] duration-500"
-              style={{ width: `${item.progress ?? 0}%` }}
-            />
-          </div>
+          {/* 进度带已经挪到封面下缘；这里只剩数据行。 */}
           <div className="mt-2 flex items-center justify-between gap-2 text-meta text-ink-mute">
             {/* 模型名是内容不是状态：中性 chip，把颜色让给状态 */}
             <Chip className="max-w-[70%] truncate">{item.model}</Chip>
-            <span className="shrink-0 font-mono tabular-nums">{item.progress ?? 0}%</span>
+            <span className="shrink-0 font-mono tabular-nums text-brand">{item.progress ?? 0}%</span>
           </div>
         </>
       ) : (

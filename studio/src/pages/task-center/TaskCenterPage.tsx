@@ -415,7 +415,8 @@ export default function TaskCenterPage() {
         {/* 页签与批量条同一行：没勾选时右边是"从模板生成"的入口，勾选后就地换成批量操作，
           不再让四个不可用按钮常驻页头 */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs items={statusTabs} value={status} onChange={v => patchFilter({ status: v })} />
+        {/* 状态页签用「墨块反白」：它筛的是「现在在看哪一类」，与左栏当前项同一套规则。 */}
+        <Tabs variant="block" items={statusTabs} value={status} onChange={v => patchFilter({ status: v })} />
         {selected.size > 0 ? (
           <TaskBulkBar
             count={selected.size}

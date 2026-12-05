@@ -36,3 +36,25 @@ describe('Tabs', () => {
     expect(count.className).not.toContain('text-white');
   });
 });
+
+describe('Tabs · 墨块反白变体', () => {
+  function BlockHarness() {
+    const [value, setValue] = useState<'providers' | 'chain'>('providers');
+    return <Tabs variant="block" items={[...ITEMS]} value={value} onChange={setValue} />;
+  }
+
+  it('选中项是墨块（bg-primary），未选中项没有底色', () => {
+    const { container } = render(<BlockHarness />);
+    const [providers, chain] = Array.from(container.querySelectorAll('button'));
+
+    expect(providers.className).toContain('bg-primary');
+    expect(chain.className).not.toContain('bg-primary');
+  });
+
+  it('墨块里的计数是浅色，压在墨底上要读得出来', () => {
+    const { container } = render(<BlockHarness />);
+    const count = container.querySelector('span.text-meta');
+
+    expect(count?.className).toContain('text-white');
+  });
+});

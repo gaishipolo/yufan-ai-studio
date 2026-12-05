@@ -23,6 +23,10 @@ export interface TaskCardShellProps {
   overlay?: ReactNode;
   /** 归属人：只在他人任务上传入，自己的任务不重复显示。 */
   ownerName?: string | null;
+  /** 压在封面下缘的内容（进行中的进度带）。 */
+  coverFooter?: ReactNode;
+  /** 失败态：纸卡描边转朱红 —— 失败是唯一需要「整张卡」一起喊的情况。 */
+  alert?: boolean;
   /** 标题区下方的内容（进度、模型、时间…）。 */
   children: ReactNode;
 }
@@ -37,6 +41,8 @@ export function TaskCardShell({
   onOpen,
   overlay,
   ownerName,
+  coverFooter,
+  alert,
   children,
 }: TaskCardShellProps) {
   return (
@@ -45,7 +51,9 @@ export function TaskCardShell({
         'group relative cursor-pointer overflow-hidden rounded-card border bg-panel transition-colors duration-200',
         selected
           ? 'border-primary shadow-selected'
-          : 'border-line-soft hover:border-line-strong',
+          : alert
+            ? 'border-brand'
+            : 'border-line-soft hover:border-line-strong',
       )}
     >
       {/* 整卡可点击区：用真实 button 铺满，键盘与读屏都能到（CODE_STYLE 3.7） */}
@@ -71,6 +79,10 @@ export function TaskCardShell({
         {/* 上下渐隐遮罩，保证角标可读；比上一版轻一档，浅色封面不再发灰 */}
         <div className="pointer-events-none absolute inset-0 bg-cover-shade" />
         {overlay}
+
+        {/* 封面下缘：进行中的斜纹进度带。它是「在飞」的第一眼信号 ——
+            颜色喊话（朱红），纹理表态（斜纹 = 还在动）。 */}
+        {coverFooter}
 
         {/* 勾选是独立动作：浮在整卡按钮之上，阻止冒泡开卡 */}
         {/* 勾选框**常显**：原来未选中是 `opacity-0 group-hover:opacity-100`，
@@ -99,7 +111,8 @@ export function TaskCardShell({
       </div>
 
       <div className="relative px-3 pb-3 pt-2.5">
-        <p className="line-clamp-2 min-h-10 break-all text-body leading-snug text-ink">{title}</p>
+        {/* 标题升到衬线 16px：与 13px 正文差一档，标题和说明才分得开。 */}
+        <p className="line-clamp-2 min-h-10 break-all font-serif text-num leading-[1.25] text-ink">{title}</p>
         {ownerName ? (
           <p className="mt-1 truncate text-meta text-ink-mute">归属 {ownerName}</p>
         ) : null}
