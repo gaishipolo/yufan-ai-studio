@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -380,5 +380,26 @@ describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
       { id: 'f_child', body: { parentId: 'f_other' } },
       expect.anything(),
     );
+  });
+
+  it('卡片里按 Shift+F10 或 ContextMenu 键打开同一套右键菜单', async () => {
+    const user = userEvent.setup();
+    renderExplorer();
+
+    // 键盘用户不用摸鼠标：焦点在卡片的编辑按钮上，Shift+F10 就是右键
+    screen.getByRole('button', { name: '编辑 素材一' }).focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: /复制/ })).toBeInTheDocument();
+
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+
+    // ContextMenu 键是右键的另一个键盘等价物（菜单关掉后焦点回到卡片里的按钮）
+    const edit = screen.getByRole('button', { name: '编辑 素材一' });
+    edit.focus();
+    fireEvent.keyDown(edit, { key: 'ContextMenu' });
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
   });
 });

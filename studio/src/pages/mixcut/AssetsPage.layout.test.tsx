@@ -489,4 +489,46 @@ describe('剪辑素材库 · 新布局', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByText(/已选 1 条/)).not.toBeInTheDocument();
   });
+
+  it('窄屏目录树默认收起：点「目录 · 当前层」才展开，桌面断点始终可见', async () => {
+    const user = userEvent.setup();
+    renderPage('/mixcut/assets?view=product&product=prod_1');
+
+    const toggle = screen.getByRole('button', { name: '目录 · 春装' });
+    const pane = screen.getByTestId('folder-tree-pane');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(pane).toHaveClass('hidden');
+    // 桌面断点不受折叠影响：收起只对窄屏生效
+    expect(pane).toHaveClass('xl:block');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(pane).not.toHaveClass('hidden');
+  });
+
+  it('目录切换按钮按当前层命名：目录名 / 未归档 / 产品根目录', () => {
+    const inFolder = renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+    expect(screen.getByRole('button', { name: '目录 · 根目录' })).toBeInTheDocument();
+    inFolder.unmount();
+
+    const unfiled = renderPage('/mixcut/assets?view=product&product=prod_1&folder=unfiled');
+    expect(screen.getByRole('button', { name: '目录 · 未归档' })).toBeInTheDocument();
+    unfiled.unmount();
+
+    renderPage('/mixcut/assets?view=product&product=prod_1');
+    expect(screen.getByRole('button', { name: '目录 · 春装' })).toBeInTheDocument();
+  });
+
+  it('切换按钮与目录树同处一个 grid 子容器，桌面布局仍是两列', () => {
+    renderPage('/mixcut/assets?view=product&product=prod_1');
+
+    const pane = screen.getByTestId('folder-tree-pane');
+    const container = pane.parentElement as HTMLElement;
+    expect(screen.getByRole('button', { name: '目录 · 春装' }).parentElement).toBe(container);
+
+    const grid = container.parentElement as HTMLElement;
+    expect(grid).toHaveClass('xl:grid-cols-[200px_minmax(0,1fr)]');
+    // 网格里只有「目录列 + 内容列」两个子项：多包一层会变成三列
+    expect(grid.children).toHaveLength(2);
+  });
 });

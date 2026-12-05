@@ -10,6 +10,7 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import {
   Archive,
+  ChevronRight,
   Folder,
   FolderOpen,
   History,
@@ -288,6 +289,8 @@ export default function MixcutAssetsPage() {
   const [bulkTagMode, setBulkTagMode] = useState<'addTags' | 'removeTags' | null>(null);
   const [bulkTagIds, setBulkTagIds] = useState<string[]>([]);
   const [bulkProduct, setBulkProduct] = useState('');
+  // 窄屏目录树默认收起：<xl 用切换按钮按需展开，xl 起常显（由 xl:block 兜底）。
+  const [treeOpen, setTreeOpen] = useState(false);
   // 资源管理器状态：剪贴板、右键菜单、行内改名、拖拽中的目录、目录删除确认。
   const [clipboard, setClipboard] = useState<ExplorerClipboard | null>(null);
   const [menu, setMenu] = useState<{
@@ -309,7 +312,7 @@ export default function MixcutAssetsPage() {
   const totalPages = Math.ceil(total / PAGE_SIZE);
   // 翻页时 keepPreviousData 会先给出上一页的占位数据：这段窗口里的勾选/批量都算错页。
   const listPlaceholder = list.isPlaceholderData === true;
-  const productRows = products.data ?? [];
+  const productRows = useMemo(() => products.data ?? [], [products.data]);
   const folderRows = useMemo(() => flattenFolders(folders.data ?? []), [folders.data]);
   const activeProduct = productRows.find((product) => product.id === productId);
   /**
@@ -427,6 +430,12 @@ export default function MixcutAssetsPage() {
       ),
     [folderParam, folderRows],
   );
+  /** 窄屏切换按钮上的层名：目录名 / 未归档 / 产品根目录（产品名）。 */
+  const treeLayerName = !inProduct
+    ? '产品'
+    : folderParam === UNFILED
+      ? '未归档'
+      : (currentFolder?.name ?? activeProduct?.name ?? '目录');
 
   const resetSelection = useCallback(() => setSelected(new Set()), []);
 
@@ -789,13 +798,13 @@ export default function MixcutAssetsPage() {
     });
   };
 
-  const openAssetMenu = (event: ReactMouseEvent, asset: MixcutAssetOut) => {
-    event.preventDefault();
+  /** 在指定视口坐标打开素材菜单：鼠标右键与键盘（Shift+F10 / ContextMenu）共用。 */
+  const openAssetMenuAt = (asset: MixcutAssetOut, x: number, y: number) => {
     const ids = selected.has(asset.id) ? [...selected] : [asset.id];
     if (!selected.has(asset.id)) setSelected(new Set([asset.id]));
     setMenu({
-      x: event.clientX,
-      y: event.clientY,
+      x,
+      y,
       items: [
         {
           key: 'copy',
@@ -825,6 +834,11 @@ export default function MixcutAssetsPage() {
         },
       ],
     });
+  };
+
+  const openAssetMenu = (event: ReactMouseEvent, asset: MixcutAssetOut) => {
+    event.preventDefault();
+    openAssetMenuAt(asset, event.clientX, event.clientY);
   };
 
   const openFolderMenu = (event: ReactMouseEvent, target: FolderMenuTarget) => {
@@ -891,7 +905,7 @@ export default function MixcutAssetsPage() {
     });
   };
 
-  /* 键盘：Ctrl+C/X/V、F2、Delete。用 ref 拿最新闭包，避免每帧重挂监听。 */
+  /* 键盘：Shift+F10 / ContextMenu、Ctrl+C/X/V、F2、Delete。用 ref 拿最新闭包，避免每帧重挂监听。 */
   const keyHandler = useRef<(event: KeyboardEvent) => void>(() => {});
   keyHandler.current = (event) => {
     if (!showsGrid) return;
@@ -913,6 +927,20 @@ export default function MixcutAssetsPage() {
     }
     // 其余快捷键都是整理动作；只有 classify 权限的人用不上，别发出注定 403 的请求。
     if (!canManage) return;
+    // 右键的键盘等价物：焦点在哪张卡里，就在那张卡左上角附近开同一套菜单。
+    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+      const card = (document.activeElement as HTMLElement | null)?.closest(
+        '[data-asset-card]',
+      ) as HTMLElement | null;
+      const asset = card
+        ? (items.find((item) => item.id === card.dataset.assetCard) ?? null)
+        : null;
+      if (!card || !asset) return;
+      event.preventDefault();
+      const rect = card.getBoundingClientRect();
+      openAssetMenuAt(asset, rect.left + 8, rect.top + 8);
+      return;
+    }
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (mod && key === 'c') {
@@ -1031,6 +1059,7 @@ export default function MixcutAssetsPage() {
     return (
       <article
         key={asset.id}
+        data-asset-card={asset.id}
         draggable={canManage}
         onDragStart={(event) => {
           if (!canManage) return;
@@ -1228,35 +1257,63 @@ export default function MixcutAssetsPage() {
       />
 
       <div className={inProduct ? ASSET_PANE_GRID : 'flex flex-col gap-4'}>
-        {inProduct && (folders.isLoading ? (
-          <aside
-            aria-busy
-            className="flex flex-col gap-2 rounded-panel border border-line bg-panel p-2"
-          >
-            <Skeleton className="mx-2 mt-1 h-3 w-10 rounded" />
-            {Array.from({ length: 5 }, (_, index) => (
-              <Skeleton key={index} className="h-7 rounded-md" />
-            ))}
-          </aside>
-        ) : (
-          <FolderTreePanel
-            folders={folders.data ?? []}
-            rootLabel={activeProduct?.name ?? (products.isLoading ? '读取中…' : '产品')}
-            value={folderParam}
-            onChange={(value) => updateParam('folder', value)}
-            canManage={canManageTaxonomy}
-            onManage={() => setFoldersOpen(true)}
-            onDropAssets={moveAssetsTo}
-            onDropFolder={moveFolderTo}
-            onFolderDragStart={setDraggingFolderId}
-            onFolderDragEnd={() => setDraggingFolderId(null)}
-            draggingFolderId={draggingFolderId}
-            onContextMenu={openFolderMenu}
-            renamingId={renamingFolderId}
-            onRename={renameFolder}
-            onRenameCancel={() => setRenamingFolderId(null)}
-          />
-        ))}
+        {inProduct && (
+          /* 切换按钮和树放在同一个网格子项里：桌面网格仍是「目录列 + 内容列」两列。 */
+          <div className="flex min-w-0 flex-col gap-2">
+            <button
+              type="button"
+              aria-expanded={treeOpen}
+              aria-controls="folder-tree-pane"
+              onClick={() => setTreeOpen((open) => !open)}
+              className="flex items-center justify-between gap-2 rounded-panel border border-line bg-panel px-3 py-2 text-left text-xs font-semibold text-ink transition-colors hover:border-ink-soft focus-ring xl:hidden"
+            >
+              <span className="min-w-0 truncate">目录 · {treeLayerName}</span>
+              <ChevronRight
+                size={14}
+                aria-hidden
+                className={cn(
+                  'shrink-0 text-ink-mute transition-transform',
+                  treeOpen && 'rotate-90',
+                )}
+              />
+            </button>
+            <div
+              id="folder-tree-pane"
+              data-testid="folder-tree-pane"
+              className={cn('min-w-0', treeOpen ? 'block' : 'hidden xl:block')}
+            >
+              {folders.isLoading ? (
+                <aside
+                  aria-busy
+                  className="flex flex-col gap-2 rounded-panel border border-line bg-panel p-2"
+                >
+                  <Skeleton className="mx-2 mt-1 h-3 w-10 rounded" />
+                  {Array.from({ length: 5 }, (_, index) => (
+                    <Skeleton key={index} className="h-7 rounded-md" />
+                  ))}
+                </aside>
+              ) : (
+                <FolderTreePanel
+                  folders={folders.data ?? []}
+                  rootLabel={activeProduct?.name ?? (products.isLoading ? '读取中…' : '产品')}
+                  value={folderParam}
+                  onChange={(value) => updateParam('folder', value)}
+                  canManage={canManageTaxonomy}
+                  onManage={() => setFoldersOpen(true)}
+                  onDropAssets={moveAssetsTo}
+                  onDropFolder={moveFolderTo}
+                  onFolderDragStart={setDraggingFolderId}
+                  onFolderDragEnd={() => setDraggingFolderId(null)}
+                  draggingFolderId={draggingFolderId}
+                  onContextMenu={openFolderMenu}
+                  renamingId={renamingFolderId}
+                  onRename={renameFolder}
+                  onRenameCancel={() => setRenamingFolderId(null)}
+                />
+              )}
+            </div>
+          </div>
+        )}
 
         <div className={`flex min-w-0 flex-col gap-3 ${view === 'products' ? '' : 'pb-24 max-xl:pb-40'}`}>
           {view === 'products' ? (
