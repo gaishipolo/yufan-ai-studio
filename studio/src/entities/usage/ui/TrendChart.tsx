@@ -29,7 +29,14 @@ export interface TrendChartProps {
  *   而且和图例挤在一起。这里自己画一个，位置贴着柱顶。
  */
 export function TrendChart({ points, granularity, className }: TrendChartProps) {
-  const max = points.reduce((acc, point) => Math.max(acc, point.total), 0);
+  /* 数据稀疏时不要留一整片空白纸面：横轴固定 30 天、只有最后两天有数据时，
+     前面 28 格空白读起来像「渲染坏了」。改成只画有产出的那一段，
+     并在图例旁写明前面空了多少 —— 少画的是真的没有，不是漏了。 */
+  const firstActive = points.findIndex((point) => point.total > 0);
+  const skipped = firstActive > 0 ? firstActive : 0;
+  const visible = skipped > 0 ? points.slice(skipped) : points;
+
+  const max = visible.reduce((acc, point) => Math.max(acc, point.total), 0);
   const scale = (value: number) => (max > 0 ? (value / max) * 100 : 0);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -39,17 +46,17 @@ export function TrendChart({ points, granularity, className }: TrendChartProps) 
   useEffect(() => {
     const el = scrollerRef.current;
     if (el && el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
-  }, [points]);
+  }, [visible]);
 
   // 峰值桶：第一个达到最大值的桶。值相同就标第一个，避免一排重复的数字。
-  const peakIndex = points.findIndex((point) => point.total === max);
+  const peakIndex = visible.findIndex((point) => point.total === max);
 
   // X 轴标签太多会挤成一团：均匀取 5 个（首尾一定保留）
-  const labelStep = Math.max(1, Math.ceil(points.length / 5));
-  const shownLabels = points
+  const labelStep = Math.max(1, Math.ceil(visible.length / 5));
+  const shownLabels = visible
     .map((point, index) => ({ point, index }))
-    .filter(({ index }) => index % labelStep === 0 || index === points.length - 1)
-    .map(({ point, index }) => ({ point, isLast: index === points.length - 1 }));
+    .filter(({ index }) => index % labelStep === 0 || index === visible.length - 1)
+    .map(({ point, index }) => ({ point, isLast: index === visible.length - 1 }));
 
   return (
     <div className={cn('w-full', className)}>
@@ -65,13 +72,13 @@ export function TrendChart({ points, granularity, className }: TrendChartProps) 
             role="group"
             aria-label={`生成量趋势图（按${granularity === 'week' ? '周' : '日'}）`}
           >
-            {points.map((point, index) => {
+            {visible.map((point, index) => {
               const total = point.total;
               const share = (value: number) => (total > 0 ? (value / total) * 100 : 0);
               const tooltipAlign =
                 index === 0
                   ? 'left-0 translate-x-0'
-                  : index === points.length - 1
+                  : index === visible.length - 1
                     ? 'right-0 left-auto translate-x-0'
                     : 'left-1/2 -translate-x-1/2';
               return (
@@ -144,6 +151,11 @@ export function TrendChart({ points, granularity, className }: TrendChartProps) 
         <span className="inline-flex items-center gap-1.5">
           <i className="inline-block h-2 w-2 rounded-xs bg-line-strong" />进行中
         </span>
+        {skipped > 0 && (
+          /* 少画的那一段是真的没有产出 —— 说清楚，别让人以为漏了 */
+          <span>前 {skipped} 个{granularity === 'week' ? '周' : '天'}没有产出，未画</span>
+        )}
+        {max === 0 && <span>这段时间没有产出记录</span>}
       </div>
     </div>
   );
