@@ -83,6 +83,16 @@ def handler_timeout(job: PeriodicJob) -> float:
     return max(60.0, job.every * 2)
 
 
+# 冷却期要比租约再多留这一段。
+#
+# 租约的到期时刻是**抢到租约之后**才起算的，而冷却期从「这一轮开始」算 ——
+# 两者差着「抢租约本身的耗时」（backend 选主器下是几次存储往返）。集群各实例的
+# 墙钟也可能差几秒（接管因此可能早几秒发生）。冷却期若短于租约，就有一小段
+# 窗口：本实例拿到「自己的租约」又跑一次，而那个取消不掉的线程可能还在跑 ——
+# 正是这块要防的「同一件不可逆的事做两遍」。
+COOLDOWN_MARGIN_SEC = 60.0
+
+
 def lease_ttl(job: PeriodicJob) -> float:
     """租约 TTL：**必须比执行上限长**，长出的部分是「取消生效」的余量。
 
@@ -283,7 +293,9 @@ class Scheduler:
                         # 立刻释放等于邀请别的实例同时做同一件事（`lease_ttl` 的
                         # 余量就是为这个场景留的）。租约自然过期之前，本实例也
                         # 不再起这个任务。
-                        self._cooldown[job.name] = now + lease_ttl(job)
+                        self._cooldown[job.name] = (
+                            now + lease_ttl(job) + COOLDOWN_MARGIN_SEC
+                        )
                     else:
                         await self._release(job.name)
             executed.append(job.name)

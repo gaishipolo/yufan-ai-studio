@@ -13,6 +13,7 @@ import time
 import pytest
 
 from core.scheduler import (
+    COOLDOWN_MARGIN_SEC,
     PeriodicJob,
     Scheduler,
     handler_timeout,
@@ -369,3 +370,36 @@ async def test_timed_out_leader_only_job_is_not_started_again_before_the_lease_e
     await asyncio.wait_for(scheduler.run_once(60.0), timeout=5)
 
     assert calls == [1], "同一个不可逆任务被起了第二次"
+
+
+async def test_the_cooldown_outlives_the_lease() -> None:
+    """冷却期必须**长于**租约。
+
+    租约的到期时刻是**抢到租约之后**才起算的，冷却期却从「这一轮开始」算 ——
+    两者差着抢租约本身的耗时。冷却期若短于租约，就有一小段窗口里本实例拿到
+    「自己的租约」又跑一次，而那个取消不掉的线程可能还在跑。
+    """
+    calls: list[int] = []
+
+    async def hang() -> None:
+        calls.append(1)
+        await asyncio.sleep(3600)
+
+    job = PeriodicJob(
+        "asset.gc", 60.0, hang, immediate=True, leader_only=True, timeout=0.05
+    )
+    scheduler = Scheduler([job], elector=_RecordingLease())  # type: ignore[arg-type]
+    scheduler.start(now=0.0)
+
+    ttl = lease_ttl(job)
+    await asyncio.wait_for(scheduler.run_once(0.0), timeout=5)
+    # 租约到期与冷却期结束之间那一段：必须仍在冷却期内（否则本实例会拿到
+    # 「自己的租约」又跑一次，而那个取消不掉的线程可能还在跑）
+    await asyncio.wait_for(scheduler.run_once(ttl + 10), timeout=5)
+    assert calls == [1], "冷却期短于租约：有一小段窗口会再跑一次"
+
+    # 冷却期结束之后才允许再跑
+    await asyncio.wait_for(
+        scheduler.run_once(ttl + COOLDOWN_MARGIN_SEC + 60), timeout=5
+    )
+    assert calls == [1, 1], "冷却期结束后仍然没再跑"
