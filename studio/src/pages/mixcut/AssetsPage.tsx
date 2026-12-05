@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type DragEvent as ReactDragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -317,6 +318,10 @@ export default function MixcutAssetsPage() {
   const [bulkProduct, setBulkProduct] = useState('');
   // 窄屏目录树默认收起：<xl 用切换按钮按需展开，xl 起常显（由 xl:block 兜底）。
   const [treeOpen, setTreeOpen] = useState(false);
+  // roving tabindex：整墙只留一张卡在 Tab 序列里，默认第一张，用户聚焦过哪张就记哪张。
+  const [rovingId, setRovingId] = useState<string | null>(null);
+  // 方向键移动焦点要拿真实 DOM 节点：卡片是 map 渲染的，用容器查比存一堆 ref 省事。
+  const gridRef = useRef<HTMLDivElement | null>(null);
   // 资源管理器状态：剪贴板、右键菜单、行内改名、拖拽中的目录、目录删除确认。
   const [clipboard, setClipboard] = useState<ExplorerClipboard | null>(null);
   const [menu, setMenu] = useState<{
@@ -334,6 +339,15 @@ export default function MixcutAssetsPage() {
   const categories = useMemo(() => taxonomy.data?.categories ?? [], [taxonomy.data?.categories]);
   const tags = useMemo(() => taxonomy.data?.tags ?? [], [taxonomy.data?.tags]);
   const items = useMemo(() => list.data?.items ?? [], [list.data?.items]);
+  /**
+   * 哪张卡留在 Tab 序列里：记住的那张还在当前 `items` 里就用它，否则回落到第一张。
+   * 翻页/换筛选后旧 id 不在列表里，不能留一个永远拿不到焦点的 0。
+   */
+  const rovingCardId = useMemo(
+    () =>
+      rovingId && items.some((item) => item.id === rovingId) ? rovingId : (items[0]?.id ?? null),
+    [items, rovingId],
+  );
   const total = list.data?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
   // 翻页时 keepPreviousData 会先给出上一页的占位数据：这段窗口里的勾选/批量都算错页。
@@ -1105,6 +1119,81 @@ export default function MixcutAssetsPage() {
     };
   };
 
+  /**
+   * 卡片主操作：视频卡在卡片内播放，其余打开只读预览。
+   * 覆盖全图的按钮与卡片本身的 Enter 共用，避免两套行为走偏。
+   */
+  const runCardPrimary = (asset: MixcutAssetOut) => {
+    if (asset.kind === 'video' && asset.valid) {
+      setPlayingId(asset.id);
+      return;
+    }
+    setPlayingId(null);
+    setPreviewId(asset.id);
+  };
+
+  /** 把焦点挪到指定卡片：焦点走真实 DOM，不靠状态驱动重渲染。 */
+  const focusCardById = (id: string) => {
+    const cards = gridRef.current?.querySelectorAll<HTMLElement>('[data-asset-card]');
+    for (const card of Array.from(cards ?? [])) {
+      if (card.dataset.assetCard === id) {
+        card.focus();
+        return;
+      }
+    }
+  };
+
+  /**
+   * 卡片自身的键盘：左右按当前列表顺序移动、Home/End 到首尾、Enter 主操作、Space 选择。
+   *
+   * 只在事件目标就是卡片时才接管——卡内按钮的 Enter/Space 要留给按钮自己；
+   * 带修饰键的组合（Ctrl+C/X/V、Shift+F10 等）一律放过，交给全局快捷键。
+   */
+  const handleCardKeyDown = (
+    event: ReactKeyboardEvent<HTMLElement>,
+    asset: MixcutAssetOut,
+  ) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const index = items.findIndex((item) => item.id === asset.id);
+    if (index < 0) return;
+
+    const moveTo = (nextIndex: number) => {
+      const next = items[nextIndex];
+      if (!next || next.id === asset.id) return;
+      event.preventDefault();
+      focusCardById(next.id);
+    };
+
+    switch (event.key) {
+      case 'ArrowRight':
+        moveTo(index + 1);
+        return;
+      case 'ArrowLeft':
+        moveTo(index - 1);
+        return;
+      case 'Home':
+        moveTo(0);
+        return;
+      case 'End':
+        moveTo(items.length - 1);
+        return;
+      case 'Enter':
+        event.preventDefault();
+        runCardPrimary(asset);
+        return;
+      case ' ':
+      case 'Spacebar':
+        // 和复选框同一口径：没有选择权限、或正停在上一页的占位数据上都不动。
+        if (!canSelect || listPlaceholder) return;
+        event.preventDefault();
+        toggleSelected(asset.id);
+        return;
+      default:
+        return;
+    }
+  };
+
   const renderCard = (asset: MixcutAssetOut) => {
     const where = asset.folderId
       ? (folderName.get(asset.folderId) ?? '目录')
@@ -1116,9 +1205,16 @@ export default function MixcutAssetsPage() {
     // 选中态要整张卡看得出来：只靠左上角的小复选框，扫一眼分不清选了哪几张。
     const isSelected = selected.has(asset.id);
     return (
+      /* 卡片是「复合控件容器」：焦点在卡片本身时方向键/Enter/Space 由它接管，
+         卡内按钮仍各自可聚焦。jsx-a11y 只认交互角色，这里的交互由 roving tabindex 承担。 */
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
       <article
         key={asset.id}
         data-asset-card={asset.id}
+        // roving tabindex：整墙只有一个 Tab 停靠点，卡与卡之间用方向键扫。
+        tabIndex={rovingCardId === asset.id ? 0 : -1}
+        onFocus={() => setRovingId(asset.id)}
+        onKeyDown={(event) => handleCardKeyDown(event, asset)}
         draggable={canManage}
         onDragStart={(event) => {
           if (!canManage) return;
@@ -1131,6 +1227,8 @@ export default function MixcutAssetsPage() {
         }}
         className={cn(
           'relative flex aspect-[9/16] flex-col overflow-hidden rounded-panel border bg-panel hover:border-ink-soft focus-within:ring-2 focus-within:ring-primary/70',
+          // 卡片自己拿到焦点（roving）时也要看得见：卡内按钮的 ring 只在按钮上。
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-offset-panel focus-visible:ring-primary/70',
           isSelected ? 'border-primary shadow-selected' : 'border-line',
         )}
       >
@@ -1173,7 +1271,7 @@ export default function MixcutAssetsPage() {
                 <button
                   type="button"
                   aria-label={`播放 ${asset.name}`}
-                  onClick={() => setPlayingId(asset.id)}
+                  onClick={() => runCardPrimary(asset)}
                   className="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors hover:bg-black/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                 >
                   <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-ink shadow">
@@ -1184,10 +1282,7 @@ export default function MixcutAssetsPage() {
                 <button
                   type="button"
                   aria-label={`打开 ${asset.name}`}
-                  onClick={() => {
-                    setPlayingId(null);
-                    setPreviewId(asset.id);
-                  }}
+                  onClick={() => runCardPrimary(asset)}
                   className="absolute inset-0 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                 />
               )}
@@ -1821,7 +1916,7 @@ export default function MixcutAssetsPage() {
                   }
                 />
               ) : (
-                <div className={ASSET_CARD_GRID}>
+                <div className={ASSET_CARD_GRID} ref={gridRef}>
                   {items.map(renderCard)}
                 </div>
               )}

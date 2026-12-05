@@ -584,6 +584,97 @@ describe('剪辑素材库 · 新布局', () => {
   });
 });
 
+describe('剪辑素材库 · 卡片 roving tabindex', () => {
+  beforeEach(setup);
+
+  const SECOND: MixcutAssetOut = {
+    ...REFERENCE,
+    id: 'ref_2',
+    libraryAssetId: 'lib_2',
+    name: '中段素材.png',
+  };
+
+  /** 两张素材的列表：整墙只留一个 Tab 停靠点，其余靠方向键扫。 */
+  function twoCards() {
+    listMock.mockReturnValue(queryOf([REFERENCE, SECOND]));
+    renderPage('/mixcut/assets?view=product&product=prod_1&folder=f_root');
+    const [first, second] = screen.getAllByRole('article');
+    return { first, second };
+  }
+
+  it('整个列表只有第一张卡在 Tab 序列里，其余为 -1', () => {
+    const { first, second } = twoCards();
+
+    expect(first).toHaveAttribute('tabindex', '0');
+    expect(second).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('卡片聚焦后左右键按列表顺序移动焦点，Home/End 到首尾', () => {
+    const { first, second } = twoCards();
+
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(second).toHaveFocus();
+    expect(second).toHaveAttribute('tabindex', '0');
+    expect(first).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.keyDown(second, { key: 'ArrowLeft' });
+    expect(first).toHaveFocus();
+
+    fireEvent.keyDown(first, { key: 'End' });
+    expect(second).toHaveFocus();
+
+    fireEvent.keyDown(second, { key: 'Home' });
+    expect(first).toHaveFocus();
+  });
+
+  it('Space 在有选择权限时勾选当前卡，再按一次取消', () => {
+    const { first } = twoCards();
+    const checkbox = screen.getByRole('checkbox', { name: '选择 前段素材.png' });
+
+    first.focus();
+    fireEvent.keyDown(first, { key: ' ' });
+    expect(checkbox).toBeChecked();
+
+    fireEvent.keyDown(first, { key: ' ' });
+    expect(checkbox).not.toBeChecked();
+  });
+
+  it('Enter 触发主操作，不顺手打开编辑/批量弹窗', () => {
+    const { first } = twoCards();
+
+    first.focus();
+    expect(() => fireEvent.keyDown(first, { key: 'Enter' })).not.toThrow();
+    expect(screen.getByRole('button', { name: '打开 前段素材.png' })).toBeInTheDocument();
+    expect(screen.queryByText('设置标签')).not.toBeInTheDocument();
+    expect(screen.queryByText('把这条素材移出剪辑库？')).not.toBeInTheDocument();
+  });
+
+  it('卡片内部按钮的方向键不被卡片抢走', () => {
+    const { second } = twoCards();
+    const open = screen.getByRole('button', { name: '打开 前段素材.png' });
+
+    open.focus();
+    fireEvent.keyDown(open, { key: 'ArrowRight' });
+    expect(open).toHaveFocus();
+    expect(second).not.toHaveFocus();
+  });
+
+  it('卡片上的 Shift+F10 / Ctrl+C 仍走全局快捷键，不被卡片的键盘逻辑拦下', async () => {
+    const { first, second } = twoCards();
+    first.focus();
+
+    fireEvent.keyDown(first, { key: 'F10', shiftKey: true });
+    const menu = await screen.findByRole('menu');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+
+    fireEvent.keyDown(first, { key: 'c', ctrlKey: true });
+    expect(toastMock).toHaveBeenCalled();
+    expect(second).not.toHaveFocus();
+  });
+});
+
 describe('剪辑素材库 · URL 参数归一', () => {
   beforeEach(setup);
 
