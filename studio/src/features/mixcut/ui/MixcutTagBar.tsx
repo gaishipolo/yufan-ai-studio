@@ -82,16 +82,18 @@ export function MixcutTagBar({
     category.name.includes(categoryQuery.trim()),
   );
   const visibleTags = categoryTags.filter((tag) => tag.name.includes(tagQuery.trim()));
+  const hasNonZeroTags = visibleTags.some((tag) => (tag.assetCount ?? 0) > 0);
   const zeroCountTags = visibleTags.filter(
     (tag) => (tag.assetCount ?? 0) === 0 && tag.id !== selectedTagId,
   );
-  /* 当前范围一个非空标签都没有时，折叠只会让标签行变空、更难找：
-     这种情况全部显示，只在「有东西可筛」时才默认收起 0 条标签。 */
-  const canCollapseZeroTags =
-    zeroCountTags.length > 0 && visibleTags.some((tag) => (tag.assetCount ?? 0) > 0);
+  /* 全 0 时铺一墙空标签既占地方又全是死路：只留一句说明。
+     有非空标签时才折叠 0 条标签，让筛选区先露出能筛的东西。 */
+  const allTagsZero = visibleTags.length > 0 && !hasNonZeroTags && !selectedTagId;
+  const canCollapseZeroTags = zeroCountTags.length > 0 && hasNonZeroTags;
   const hiddenZeroTagCount = canCollapseZeroTags && !showZeroTags ? zeroCountTags.length : 0;
-  const shownTags =
-    hiddenZeroTagCount > 0
+  const shownTags = allTagsZero
+    ? []
+    : hiddenZeroTagCount > 0
       ? visibleTags.filter((tag) => (tag.assetCount ?? 0) > 0 || tag.id === selectedTagId)
       : visibleTags;
   const hasFilter = categoryId !== 'all' || selectedTagId !== null;
@@ -221,6 +223,9 @@ export function MixcutTagBar({
                 </button>
               );
             })}
+            {allTagsZero && (
+              <span className="text-xs text-ink-mute">当前范围还没有打过标签的素材</span>
+            )}
             {hiddenZeroTagCount > 0 && (
               <button
                 type="button"

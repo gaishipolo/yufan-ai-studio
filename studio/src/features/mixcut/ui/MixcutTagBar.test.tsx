@@ -54,15 +54,16 @@ describe('标签筛选 · 零计数折叠与弱化', () => {
     expect(within(tagGroup()).queryByRole('button', { name: /^空标签/ })).not.toBeInTheDocument();
   });
 
-  it('当前范围全是 0 条标签时不折叠，全部显示', () => {
+  it('当前范围全是 0 条标签时只给说明，不铺一墙空标签', () => {
     renderBar({
       tags: TAGS.map((tag) => ({ ...tag, assetCount: 0 })),
       categories: CATEGORIES.map((category) => ({ ...category, assetCount: 0 })),
       scopeCategoryTotal: 0,
     });
 
-    expect(within(tagGroup()).getByRole('button', { name: /^有素材/ })).toBeInTheDocument();
-    expect(within(tagGroup()).getByRole('button', { name: /^空标签/ })).toBeInTheDocument();
+    expect(within(tagGroup()).getByText('当前范围还没有打过标签的素材')).toBeInTheDocument();
+    expect(within(tagGroup()).queryByRole('button', { name: /^有素材/ })).not.toBeInTheDocument();
+    expect(within(tagGroup()).queryByRole('button', { name: /^空标签/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /显示 .* 0 条标签/ })).not.toBeInTheDocument();
   });
 
