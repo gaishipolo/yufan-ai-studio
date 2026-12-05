@@ -1386,7 +1386,7 @@ export default function MixcutAssetsPage() {
                   <p className="mt-1 text-meta text-ink-mute">跨产品查看与异常清理。</p>
                 </div>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                 {SPECIAL_VIEWS.map((item) => {
                   const Icon = item.icon;
                   return (
@@ -1771,6 +1771,9 @@ export default function MixcutAssetsPage() {
                 setAddOpen(false);
                 setPending([]);
               },
+              // 失败要停在这步的提示里：弹窗还开着，用户能改完再试。
+              onError: (error) =>
+                toast(error instanceof Error ? error.message : '入组失败'),
             },
           );
         }}
