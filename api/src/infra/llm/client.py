@@ -357,7 +357,16 @@ class OpenAICompatibleClient:
             }
             if timeout_sec is not None:
                 post_kwargs["timeout"] = timeout_sec
-            response = await client.post(self._url(), **post_kwargs)
+            async with client.stream("POST", self._url(), **post_kwargs) as raw:
+                content = await _read_capped(raw, MAX_RESPONSE_BYTES, what="LLM 响应")
+            # 用已读出来的字节重建一个 response：错误分类那几个 helper
+            # （extract_detail / extract_code）要的是 response.text 与 response.json()。
+            response = httpx.Response(
+                raw.status_code,
+                headers=raw.headers,
+                content=content,
+                request=raw.request,
+            )
             if response.status_code >= 400:
                 # 上游错误正文可能回显 key；先脱敏再构造异常，args/message 都不带明文。
                 detail = self._redact(extract_detail(response))
@@ -381,6 +390,35 @@ class OpenAICompatibleClient:
                 raise BadRequest("LLM 上游返回的 JSON 结构不对")
             parsed = self._parse_response(body)
             return replace(parsed, platform_model=request.model)
+
+
+#: LLM 响应体的上限（字节）。非流式路径的正文会整份进内存 ——
+#: 网关回一个超大 200 正文时，进程直接被吃满，而 timeout 只限时间不限字节。
+#: 取 8MB：随机改写的响应是 KB 级、模型列表是 MB 级，8MB 宽松到不会挡正常请求。
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+
+async def _read_capped(response: httpx.Response, limit: int, *, what: str) -> bytes:
+    """读响应体，超过上限就中止（不是把整份吃进内存）。
+
+    两道闸：先看 `Content-Length`（超了直接拒，不下载），再按字节累计
+    （防 chunked / 没有 Content-Length 的响应）。
+    """
+    declared = response.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise UpstreamError(
+            f"{what}正文过大（{int(declared)} 字节 > 上限 {limit} 字节），已中止读取"
+        )
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in response.aiter_bytes():
+        total += len(chunk)
+        if total > limit:
+            raise UpstreamError(
+                f"{what}正文过大（超过上限 {limit} 字节），已中止读取"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _int_or_zero(value: object) -> int:
@@ -412,8 +450,15 @@ async def fetch_upstream_models(
         async with httpx.AsyncClient(
             timeout=timeout_sec, trust_env=False, transport=transport
         ) as client:
-            response = await client.get(
-                url, headers={"Authorization": f"Bearer {api_key}"}
+            async with client.stream(
+                "GET", url, headers={"Authorization": f"Bearer {api_key}"}
+            ) as raw:
+                content = await _read_capped(raw, MAX_RESPONSE_BYTES, what="模型列表响应")
+            response = httpx.Response(
+                raw.status_code,
+                headers=raw.headers,
+                content=content,
+                request=raw.request,
             )
     except httpx.HTTPError as exc:
         raise UpstreamError(f"拉取模型列表失败：{exc}") from exc

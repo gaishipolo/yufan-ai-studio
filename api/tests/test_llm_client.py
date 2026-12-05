@@ -144,6 +144,29 @@ async def test_llm_default_只能走完整入口的模型链() -> None:
 
 
 @pytest.mark.asyncio
+async def test_超大响应体被中止而不是吃进内存(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """上游回一个超大正文 → 明确报错，不是把整份读进内存。
+
+    timeout 只限时间不限字节：网关回一个超大 200 正文时，进程直接被吃满，
+    而日志里一句错都没有（与 `infra/http.py` 下载链的「大小上限」纪律不一致）。
+    """
+    from infra.llm import client as llm_client
+
+    monkeypatch.setattr(llm_client, "MAX_RESPONSE_BYTES", 1024)
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * 4096)
+
+    client, _ = client_recording(handler)
+    with pytest.raises(UpstreamError, match="正文过大"):
+        await client.complete(
+            LlmRequest(model=PRIMARY_MODEL, messages=(LlmMessage("user", "hi"),))
+        )
+
+
+@pytest.mark.asyncio
 async def test_g3_五xx不自动重试() -> None:
     calls = 0
 
