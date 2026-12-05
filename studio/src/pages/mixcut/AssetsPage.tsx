@@ -1204,15 +1204,20 @@ export default function MixcutAssetsPage() {
       playingId === asset.id && asset.kind === 'video' && asset.valid;
     // 选中态要整张卡看得出来：只靠左上角的小复选框，扫一眼分不清选了哪几张。
     const isSelected = selected.has(asset.id);
+    // 非当前卡的内部控件也移出 Tab 序列：否则卡片 roving 了，按钮仍会逐个占停靠点。
+    const isRoving = rovingCardId === asset.id;
+    const innerTabIndex = isRoving ? 0 : -1;
     return (
-      /* 卡片是「复合控件容器」：焦点在卡片本身时方向键/Enter/Space 由它接管，
-         卡内按钮仍各自可聚焦。jsx-a11y 只认交互角色，这里的交互由 roving tabindex 承担。 */
+      /* 卡片是「复合控件容器」：焦点在卡片本身时方向键/Enter/Space 由它接管；
+         只有当前卡（roving）的内部控件留在 Tab 序列里。jsx-a11y 只认交互角色，
+         这里的交互由 roving tabindex 承担。 */
       // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
       <article
         key={asset.id}
         data-asset-card={asset.id}
         // roving tabindex：整墙只有一个 Tab 停靠点，卡与卡之间用方向键扫。
-        tabIndex={rovingCardId === asset.id ? 0 : -1}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 卡片自己承担网格键盘导航
+        tabIndex={isRoving ? 0 : -1}
         onFocus={() => setRovingId(asset.id)}
         onKeyDown={(event) => handleCardKeyDown(event, asset)}
         draggable={canManage}
@@ -1271,6 +1276,7 @@ export default function MixcutAssetsPage() {
                 <button
                   type="button"
                   aria-label={`播放 ${asset.name}`}
+                  tabIndex={innerTabIndex}
                   onClick={() => runCardPrimary(asset)}
                   className="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors hover:bg-black/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                 >
@@ -1282,6 +1288,7 @@ export default function MixcutAssetsPage() {
                 <button
                   type="button"
                   aria-label={`打开 ${asset.name}`}
+                  tabIndex={innerTabIndex}
                   onClick={() => runCardPrimary(asset)}
                   className="absolute inset-0 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                 />
@@ -1297,6 +1304,7 @@ export default function MixcutAssetsPage() {
             <IconButton
               icon={<X size={13} />}
               label={`收起 ${asset.name}`}
+              tabIndex={innerTabIndex}
               className="absolute right-1.5 top-1.5 z-10 bg-panel/90"
               onClick={() => setPlayingId(null)}
             />
@@ -1320,6 +1328,7 @@ export default function MixcutAssetsPage() {
             <input
               type="checkbox"
               aria-label={`选择 ${asset.name}`}
+              tabIndex={innerTabIndex}
               checked={selected.has(asset.id)}
               disabled={listPlaceholder}
               onChange={() => toggleSelected(asset.id)}
@@ -1337,6 +1346,7 @@ export default function MixcutAssetsPage() {
             <IconButton
               icon={<Pencil size={13} />}
               label={`编辑 ${asset.name}`}
+              tabIndex={innerTabIndex}
               className="h-7 min-w-0 flex-1 rounded-none"
               onClick={() => {
                 setPlayingId(null);
@@ -1346,18 +1356,21 @@ export default function MixcutAssetsPage() {
             <IconButton
               icon={<Tags size={13} />}
               label={`设置 ${asset.name} 的标签`}
+              tabIndex={innerTabIndex}
               className="h-7 min-w-0 flex-1 rounded-none border-l border-line"
               onClick={() => setQuickEdit({ asset, mode: 'tags' })}
             />
             <IconButton
               icon={<Layers size={13} />}
               label={`设置 ${asset.name} 的类别`}
+              tabIndex={innerTabIndex}
               className="h-7 min-w-0 flex-1 rounded-none border-l border-line"
               onClick={() => setQuickEdit({ asset, mode: 'category' })}
             />
             <IconButton
               icon={<Trash2 size={13} />}
               label={`移出 ${asset.name}`}
+              tabIndex={innerTabIndex}
               className="h-7 min-w-0 flex-1 rounded-none border-l border-line"
               onClick={() => setConfirmRemove(asset.id)}
             />

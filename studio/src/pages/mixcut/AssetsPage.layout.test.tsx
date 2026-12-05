@@ -607,6 +607,15 @@ describe('剪辑素材库 · 卡片 roving tabindex', () => {
 
     expect(first).toHaveAttribute('tabindex', '0');
     expect(second).toHaveAttribute('tabindex', '-1');
+    // 非当前卡的内部按钮也不占 Tab 停靠点，否则整墙仍是几十个停靠点。
+    expect(screen.getByRole('button', { name: '打开 前段素材.png' })).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
+    expect(screen.getByRole('button', { name: '打开 中段素材.png' })).toHaveAttribute(
+      'tabindex',
+      '-1',
+    );
   });
 
   it('卡片聚焦后左右键按列表顺序移动焦点，Home/End 到首尾', () => {
@@ -617,6 +626,14 @@ describe('剪辑素材库 · 卡片 roving tabindex', () => {
     expect(second).toHaveFocus();
     expect(second).toHaveAttribute('tabindex', '0');
     expect(first).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: '打开 中段素材.png' })).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
+    expect(screen.getByRole('button', { name: '打开 前段素材.png' })).toHaveAttribute(
+      'tabindex',
+      '-1',
+    );
 
     fireEvent.keyDown(second, { key: 'ArrowLeft' });
     expect(first).toHaveFocus();
