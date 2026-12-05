@@ -1,6 +1,6 @@
 import { useMixcutAssetDetail, useMixcutAssetVideo } from '@/entities/mixcut/api/mixcut.queries';
 import { formatDuration } from '@/shared/lib/format';
-import { CoverImage, Modal } from '@/shared/ui';
+import { CoverImage, Modal, Notice } from '@/shared/ui';
 
 interface AssetPreviewModalProps {
   open: boolean;
@@ -24,7 +24,12 @@ export function AssetPreviewModal({ open, referenceId, onClose }: AssetPreviewMo
       width={960}
     >
       <div className="flex flex-col gap-3 p-4.5">
-        {!asset ? (
+        {/* 失败态必须盖住「加载中」：请求已经结束，再转圈就是骗人 */}
+        {detail.isError ? (
+          <Notice tone="error" title="素材读取失败">
+            {detail.error instanceof Error ? detail.error.message : '读取失败'}
+          </Notice>
+        ) : !asset ? (
           <p className="py-16 text-center text-xs text-ink-mute">加载中…</p>
         ) : (
           <>

@@ -84,3 +84,24 @@ describe('素材详情 · 位置展示', () => {
     expect(screen.queryByText(/位置：/)).toBeNull();
   });
 });
+
+describe('素材详情 · 读取失败', () => {
+  beforeEach(() => {
+    navigateMock.mockReset();
+    patchMock.mockReset();
+  });
+
+  it('请求失败时给出失败原因，不再显示加载中', () => {
+    detailMock.mockReset().mockReturnValue({
+      data: undefined,
+      isError: true,
+      error: new Error('原片已删除'),
+    });
+
+    renderModal();
+
+    expect(screen.getByText('素材读取失败')).toBeInTheDocument();
+    expect(screen.getByText('原片已删除')).toBeInTheDocument();
+    expect(screen.queryByText('加载中…')).toBeNull();
+  });
+});

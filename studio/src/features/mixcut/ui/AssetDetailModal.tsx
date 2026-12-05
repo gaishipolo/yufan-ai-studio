@@ -8,7 +8,7 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { formatDuration } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
-import { Button, Chip, CoverImage, Modal, Select } from '@/shared/ui';
+import { Button, Chip, CoverImage, Modal, Notice, Select } from '@/shared/ui';
 import { TagChipPicker } from './TagChipPicker';
 
 interface AssetDetailModalProps {
@@ -68,7 +68,12 @@ export function AssetDetailModal({
   return (
     <Modal open={open} onClose={onClose} title="素材详情" width={620}>
       <div className="flex flex-col gap-3 p-4.5">
-        {!asset ? (
+        {/* 失败态必须盖住「加载中」：请求已经结束，再转圈就是骗人 */}
+        {detail.isError ? (
+          <Notice tone="error" title="素材读取失败">
+            {detail.error instanceof Error ? detail.error.message : '读取失败'}
+          </Notice>
+        ) : !asset ? (
           <p className="py-10 text-center text-xs text-ink-mute">加载中…</p>
         ) : (
           <>

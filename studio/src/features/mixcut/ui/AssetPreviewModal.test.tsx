@@ -68,4 +68,19 @@ describe('素材预览弹窗', () => {
     );
     expect(document.querySelector('video')).toBeNull();
   });
+
+  it('请求失败时给出失败原因，不再显示加载中', () => {
+    detailMock.mockReturnValue({
+      data: undefined,
+      isError: true,
+      error: new Error('原片已删除'),
+    });
+    videoMock.mockReturnValue({ url: null, isLoading: false });
+
+    render(<AssetPreviewModal open referenceId="ref_1" onClose={vi.fn()} />);
+
+    expect(screen.getByText('素材读取失败')).toBeInTheDocument();
+    expect(screen.getByText('原片已删除')).toBeInTheDocument();
+    expect(screen.queryByText('加载中…')).toBeNull();
+  });
 });
