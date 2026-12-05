@@ -258,28 +258,31 @@ export function UsersSection() {
                         <div className="flex min-w-0 items-center gap-2.5">
                           <UserAvatar user={user} size={28} tone={user.isActive ? 'soft' : 'muted'} />
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate text-xs font-medium text-ink">
-                                {displayNameOf(user)}
+                            {/* 姓名独占一行：「我」「超管」这类身份标记挪到状态行。
+                                它们原来跟名字挤在同一行，姓名列又最窄 ——
+                                两枚 chip 一起占位，名字只剩一个字（实测「老大」被截成「老」）。 */}
+                            <div className="truncate text-xs font-medium text-ink">
+                              {displayNameOf(user)}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'inline-flex items-center gap-1 text-meta',
+                                  user.isActive ? 'text-ok' : 'text-ink-mute',
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    'h-1.5 w-1.5 rounded-full',
+                                    user.isActive ? 'bg-ok' : 'bg-line-strong',
+                                  )}
+                                  aria-hidden
+                                />
+                                {user.isActive ? '已启用' : '已停用'}
                               </span>
                               {user.id === subject.id && <Chip tone="primary">我</Chip>}
                               {user.roles.some((role) => role.isSuperuser) && <Chip tone="warn">超管</Chip>}
                             </div>
-                            <span
-                              className={cn(
-                                'inline-flex items-center gap-1 text-meta',
-                                user.isActive ? 'text-ok' : 'text-ink-mute',
-                              )}
-                            >
-                              <span
-                                className={cn(
-                                  'h-1.5 w-1.5 rounded-full',
-                                  user.isActive ? 'bg-ok' : 'bg-line-strong',
-                                )}
-                                aria-hidden
-                              />
-                              {user.isActive ? '已启用' : '已停用'}
-                            </span>
                           </div>
                         </div>
 
