@@ -210,6 +210,8 @@ def _driver_settings() -> tuple[type[BaseSettings], ...]:
             # 入库下载的白名单（`LIBRARY_INGEST_*`）：与成图落盘同一个模式，
             # 也是业务模块自带的驱动配置，不在 infra/ 扫描范围。
             "modules.library.ingest",
+            # 成片下载的白名单（`TASK_ASSET_*`）：同上。
+            "modules.task.pipeline",
             *_driver_modules(),
         )
     )

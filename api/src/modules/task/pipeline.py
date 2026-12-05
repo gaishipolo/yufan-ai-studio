@@ -11,6 +11,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import ClassVar
 
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +31,8 @@ from infra import get_model_router, get_storage
 from infra.ai.base import Capability, GenerationRequest, PollCapable
 from infra.archive import get_archive_storage
 from infra.archive.runs import run_dir
+from infra.driver_config import DriverSettings, driver_config
+from infra.env_settings import vendor_settings
 from infra.executor_output import EXECUTOR_OUTPUT_RELATIVE, RUN_OUTPUT_URL
 from infra.http import fetch_to_file, validate_public_url
 from infra.media_channel import (
@@ -47,6 +50,44 @@ from modules.task.models import VideoTask, parse_params_json
 KIND_VIDEO = "video"
 
 logger = get_logger(__name__)
+
+
+class TaskAssetSettings(DriverSettings):
+    """成片下载链的部署参数（前缀 `TASK_ASSET_`）。
+
+    与 `IMAGE_ASSET_*`（成图落盘）、`LIBRARY_INGEST_*`（入库下载）同形：
+    **白名单是运维可配的域名**，生产环境必须显式给出 —— 靠黑名单兜底的出站
+    请求挡不住「域名解析到内网」，而这条链的响应字节会被存下来再签给用户。
+
+    按约定放在驱动自己的文件里（手册 §3），不写进 `core/config.py`。
+    """
+
+    model_config = driver_config("TASK_ASSET")
+
+    # 生产环境必须显式给出上游 CDN 域名，不许依赖黑名单兜底
+    prod_required_fields: ClassVar[tuple[str, ...]] = ("allowed_hosts",)
+
+    # 逗号分隔的域名白名单；留空时只拒绝非公网 IP 字面量与明显的内网域名
+    allowed_hosts: str = ""
+
+
+# 与入库白名单、成图落盘共用同一套 revision 缓存：改一次全链路生效。
+get_task_asset_settings = vendor_settings(TaskAssetSettings, env_prefix="TASK_ASSET")
+
+
+def _allowed_hosts(raw: str) -> frozenset[str]:
+    return frozenset(item.strip().lower() for item in raw.split(",") if item.strip())
+
+
+def _guard_output_url(url: str) -> None:
+    """出站校验：配了白名单就只认白名单，没配走黑名单兜底。
+
+    这条链下载的是**上游回传的临时 CDN 地址**（去字幕成片），地址完全由
+    第三方决定；worker 从本机去取，响应字节随后存进自己的存储再签给用户 ——
+    挡不住就等于把内网响应也发给了用户。
+    """
+    allowed = _allowed_hosts(get_task_asset_settings().allowed_hosts)
+    validate_public_url(url, allowed_hosts=allowed)
 
 # 执行器把成片下载到运行工作区的这个相对路径下（`runtime/vendor/.../canvas-run.mjs`
 # 的 `downloadResult` 写死的名字）。驱动拿不到公网地址，只能回一个指向工作区的
@@ -540,7 +581,7 @@ class VideoGenerationPipeline:
                     max_bytes=MAX_BYTES,
                     retries=2,
                     timeout=settings.generation_persist_timeout_sec,
-                    guard=validate_public_url,
+                    guard=_guard_output_url,
                 )
                 await get_storage().put_file(key, target, content_type)
             return key
