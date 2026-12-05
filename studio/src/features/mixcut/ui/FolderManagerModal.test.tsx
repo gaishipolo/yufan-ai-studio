@@ -113,3 +113,46 @@ describe('目录管理 · 排序提交时机', () => {
     expect(input).toHaveValue(1);
   });
 });
+
+describe('目录管理 · 读取中与读取失败', () => {
+  it('读取中且列表为空时铺三行骨架，不说「这个产品还没有目录」', () => {
+    render(
+      <FolderManagerModal open productId="prod_1" folders={[]} loading onClose={vi.fn()} />,
+    );
+
+    const placeholder = screen.getByLabelText('正在读取目录');
+    expect(placeholder).toHaveAttribute('aria-busy', 'true');
+    expect(placeholder.children).toHaveLength(3);
+    expect(screen.queryByText('这个产品还没有目录')).not.toBeInTheDocument();
+  });
+
+  it('读取失败时只显示接口错误，不说「这个产品还没有目录」', () => {
+    render(
+      <FolderManagerModal
+        open
+        productId="prod_1"
+        folders={[]}
+        error="读取目录失败：网关超时"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('读取目录失败：网关超时');
+    expect(screen.queryByText('这个产品还没有目录')).not.toBeInTheDocument();
+  });
+
+  it('刷新中保留已有目录，不清空也不铺骨架', () => {
+    render(
+      <FolderManagerModal
+        open
+        productId="prod_1"
+        folders={FOLDERS}
+        loading
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('spinbutton', { name: '外套 排序' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('正在读取目录')).not.toBeInTheDocument();
+  });
+});

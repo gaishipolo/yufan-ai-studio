@@ -5,14 +5,19 @@ import { useFolderMutations } from '@/entities/mixcut/api/mixcut.queries';
 import { folderErrorMessage } from '@/features/mixcut/model/folderMessages';
 import { flattenFolders } from '@/features/mixcut/model/folderTree';
 import { toast } from '@/shared/lib/toast';
-import { Button, ConfirmDialog, Modal, Select, TextInput } from '@/shared/ui';
+import { Button, ConfirmDialog, Modal, Notice, Select, TextInput } from '@/shared/ui';
 import { FolderRow } from './FolderRow';
 import { InlineNameInput } from './InlineNameInput';
+import { ManagerListSkeleton } from './ManagerListSkeleton';
 
 interface FolderManagerModalProps {
   open: boolean;
   productId: string;
   folders: MixcutFolderOut[];
+  /** 调用方正在读取目录。列表为空时只铺骨架，不说「还没有目录」。 */
+  loading?: boolean;
+  /** 读取目录的失败原因（接口原文）。有它就只说失败，不说没有内容。 */
+  error?: string | null;
   onClose: () => void;
 }
 
@@ -21,11 +26,16 @@ interface FolderManagerModalProps {
  *
  * 「移动目录」不强制走这个弹窗：拖拽与剪贴板（ticket 03）复用同一个
  * `PATCH /folders` 的 parent 更新，后端带循环、深度与「同父级唯一（含产品根目录）」守卫。
+ *
+ * 读取中 / 读取失败 / 确实为空是三种状态，不能都收敛成「这个产品还没有目录」：
+ * 目录读失败时说「没有目录」，用户会以为被删了，还可能顺手重建一遍。
  */
 export function FolderManagerModal({
   open,
   productId,
   folders,
+  loading = false,
+  error = null,
   onClose,
 }: FolderManagerModalProps) {
   const mutations = useFolderMutations();
@@ -99,9 +109,21 @@ export function FolderManagerModal({
           </Button>
         </div>
 
-        {rows.length === 0 ? (
+        {error && (
+          <Notice tone="error" title="目录读取失败">
+            {error}
+          </Notice>
+        )}
+
+        {rows.length === 0 && loading && !error && (
+          <ManagerListSkeleton label="正在读取目录" />
+        )}
+
+        {rows.length === 0 && !loading && !error && (
           <p className="py-6 text-center text-xs text-ink-mute">这个产品还没有目录</p>
-        ) : (
+        )}
+
+        {rows.length > 0 && (
           <ul className="flex flex-col divide-y divide-line">
             {rows.map(({ folder, depth }) => (
               <li key={folder.id}>

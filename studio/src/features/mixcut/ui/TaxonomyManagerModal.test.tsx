@@ -155,3 +155,45 @@ describe('类别与标签管理', () => {
     );
   });
 });
+
+describe('类别与标签管理 · 读取中与读取失败', () => {
+  it('读取中且没有类别时铺骨架，不说「还没有类别」也不催着先建类别', () => {
+    render(
+      <TaxonomyManagerModal open categories={[]} tags={[]} loading onClose={vi.fn()} />,
+    );
+
+    expect(screen.getAllByLabelText('正在读取类别').length).toBeGreaterThan(0);
+    expect(screen.queryByText('还没有类别')).not.toBeInTheDocument();
+    expect(screen.queryByText('先创建类别，再给类别添加标签。')).not.toBeInTheDocument();
+  });
+
+  it('读取失败时只显示接口错误，不说「还没有类别」', () => {
+    render(
+      <TaxonomyManagerModal
+        open
+        categories={[]}
+        tags={[]}
+        error="读取类别失败：网关超时"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('读取类别失败：网关超时');
+    expect(screen.queryByText('还没有类别')).not.toBeInTheDocument();
+  });
+
+  it('刷新中保留已有类别与标签，不清空', () => {
+    render(
+      <TaxonomyManagerModal
+        open
+        categories={CATEGORIES}
+        tags={TAGS}
+        loading
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('活动')).toBeInTheDocument();
+    expect(screen.queryByLabelText('正在读取类别')).not.toBeInTheDocument();
+  });
+});

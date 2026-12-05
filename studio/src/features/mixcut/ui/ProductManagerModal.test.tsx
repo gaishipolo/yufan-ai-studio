@@ -51,3 +51,42 @@ describe('产品管理排序', () => {
     expect(rowNames()).toEqual(['A产品', 'B产品']);
   });
 });
+
+describe('产品管理 · 读取中与读取失败', () => {
+  it('读取中且列表为空时铺三行骨架，不说「还没有产品」', () => {
+    render(<ProductManagerModal open products={[]} loading onClose={vi.fn()} />);
+
+    const placeholder = screen.getByLabelText('正在读取产品');
+    expect(placeholder).toHaveAttribute('aria-busy', 'true');
+    expect(placeholder.children).toHaveLength(3);
+    expect(screen.queryByText('还没有产品')).not.toBeInTheDocument();
+  });
+
+  it('读取失败时只显示接口错误，不说「还没有产品」', () => {
+    render(
+      <ProductManagerModal
+        open
+        products={[]}
+        error="读取产品失败：网关超时"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('读取产品失败：网关超时');
+    expect(screen.queryByText('还没有产品')).not.toBeInTheDocument();
+  });
+
+  it('刷新中保留已有列表，不清空也不铺骨架', () => {
+    render(<ProductManagerModal open products={PRODUCTS} loading onClose={vi.fn()} />);
+
+    expect(rowNames()).toEqual(['B产品', 'A产品']);
+    expect(screen.queryByLabelText('正在读取产品')).not.toBeInTheDocument();
+  });
+
+  it('既不读取中也不失败、确实为空时才说「还没有产品」', () => {
+    render(<ProductManagerModal open products={[]} onClose={vi.fn()} />);
+
+    expect(screen.getByText('还没有产品')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});

@@ -2,12 +2,17 @@ import { useMemo, useState } from 'react';
 import type { MixcutProductOut } from '@/shared/api/schema';
 import { useProductMutations } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, Chip, ConfirmDialog, Modal, Select, TextInput } from '@/shared/ui';
+import { Button, Chip, ConfirmDialog, Modal, Notice, Select, TextInput } from '@/shared/ui';
 import { InlineNameInput } from './InlineNameInput';
+import { ManagerListSkeleton } from './ManagerListSkeleton';
 
 interface ProductManagerModalProps {
   open: boolean;
   products: MixcutProductOut[];
+  /** 调用方正在读取产品列表。列表为空时只铺骨架，不说「还没有产品」。 */
+  loading?: boolean;
+  /** 读取产品列表的失败原因（接口原文）。有它就只说失败，不说没有内容。 */
+  error?: string | null;
   onClose: () => void;
 }
 
@@ -20,8 +25,18 @@ function toMessage(error: unknown): string {
  *
  * 删除守卫在后端：有目录或素材引用时返回 409，前端只把原因原样提示，
  * 不在这里复制一份「能不能删」的判断（否则两个写点迟早不一致）。
+ *
+ * 「没有行可显示」有四种原因，必须分开说：读取中、读取失败、确实为空、
+ * 以及已有数据（刷新中也要留着旧列表）。前三种混成一个空态，就是让慢请求
+ * 或报错替数据撒谎——用户会以为产品被清空了。
  */
-export function ProductManagerModal({ open, products, onClose }: ProductManagerModalProps) {
+export function ProductManagerModal({
+  open,
+  products,
+  loading = false,
+  error = null,
+  onClose,
+}: ProductManagerModalProps) {
   const mutations = useProductMutations();
   const [draft, setDraft] = useState('');
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
@@ -100,9 +115,21 @@ export function ProductManagerModal({ open, products, onClose }: ProductManagerM
           </Button>
         </div>
 
-        {products.length === 0 ? (
+        {error && (
+          <Notice tone="error" title="产品列表读取失败">
+            {error}
+          </Notice>
+        )}
+
+        {products.length === 0 && loading && !error && (
+          <ManagerListSkeleton label="正在读取产品" />
+        )}
+
+        {products.length === 0 && !loading && !error && (
           <p className="py-6 text-center text-xs text-ink-mute">还没有产品</p>
-        ) : (
+        )}
+
+        {products.length > 0 && (
           <ul className="flex flex-col divide-y divide-line">
             {sortedProducts.map((product) => (
               <li key={product.id} className="flex flex-wrap items-center gap-2 py-1.5">

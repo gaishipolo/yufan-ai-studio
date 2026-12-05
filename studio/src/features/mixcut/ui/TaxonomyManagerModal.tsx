@@ -8,13 +8,18 @@ import {
 import { ApiError } from '@/shared/api/types';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
-import { Button, ConfirmDialog, Modal, TextInput } from '@/shared/ui';
+import { Button, ConfirmDialog, Modal, Notice, TextInput } from '@/shared/ui';
 import { InlineNameInput } from './InlineNameInput';
+import { ManagerListSkeleton } from './ManagerListSkeleton';
 
 interface TaxonomyManagerModalProps {
   open: boolean;
   categories: MixcutCategoryOut[];
   tags: MixcutTagOut[];
+  /** 调用方正在读取类别与标签。列表为空时只铺骨架，不催着「先创建类别」。 */
+  loading?: boolean;
+  /** 读取类别与标签的失败原因（接口原文）。有它就只说失败，不说没有内容。 */
+  error?: string | null;
   onClose: () => void;
 }
 
@@ -54,6 +59,9 @@ function TaxonomySection<
   createAriaLabel,
   placeholder,
   emptyText,
+  loadingLabel,
+  loading = false,
+  error = null,
   items,
   meta,
   showSort = true,
@@ -70,6 +78,11 @@ function TaxonomySection<
   createAriaLabel: string;
   placeholder: string;
   emptyText?: string;
+  /** 读取占位的无障碍标签（如「正在读取类别」）。 */
+  loadingLabel: string;
+  loading?: boolean;
+  /** 失败原因只在弹窗顶部提示一次；这里据此压掉空态文案。 */
+  error?: string | null;
   items: T[];
   meta?: (item: T) => string;
   showSort?: boolean;
@@ -113,7 +126,12 @@ function TaxonomySection<
           添加
         </Button>
       </div>
-      {items.length === 0 && emptyText ? (
+      {items.length === 0 && loading && !error ? (
+        <ManagerListSkeleton label={loadingLabel} />
+      ) : items.length === 0 && error ? (
+        /* 失败原因已经由顶部 Notice 说过一遍：这里留空，不再补一句「还没有…」。 */
+        null
+      ) : items.length === 0 && emptyText ? (
         <p className="text-meta text-ink-mute">{emptyText}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-line">
@@ -248,6 +266,8 @@ export function TaxonomyManagerModal({
   open,
   categories,
   tags,
+  loading = false,
+  error = null,
   onClose,
 }: TaxonomyManagerModalProps) {
   const categoryMutations = useCategoryMutations();
@@ -366,11 +386,20 @@ export function TaxonomyManagerModal({
   return (
     <Modal open={open} onClose={onClose} title="管理类别与标签" width={760}>
       <div className="grid grid-cols-[minmax(0,320px)_minmax(0,1fr)] gap-4 p-4.5">
+        {error && (
+          <Notice tone="error" title="类别与标签读取失败" className="col-span-2">
+            {error}
+          </Notice>
+        )}
+
         <TaxonomySection
           title="类别"
           createAriaLabel="新增类别名称"
           placeholder="新增类别"
           emptyText="还没有类别"
+          loadingLabel="正在读取类别"
+          loading={loading}
+          error={error}
           items={orderedCategories}
           showSort={false}
           selectedId={selectedCategoryId}
@@ -412,7 +441,12 @@ export function TaxonomyManagerModal({
           <h3 className="text-xs font-semibold text-ink">标签</h3>
           <p className="text-meta text-ink-mute">每个类别有自己的标签；同名标签可以出现在不同类别下。</p>
           {orderedCategories.length === 0 ? (
-            <p className="text-meta text-ink-mute">先创建类别，再给类别添加标签。</p>
+            loading && !error ? (
+              /* 右侧在类别未到之前也铺骨架：那时说「先创建类别」是替数据做决定。 */
+              <ManagerListSkeleton label="正在读取类别" />
+            ) : error ? null : (
+              <p className="text-meta text-ink-mute">先创建类别，再给类别添加标签。</p>
+            )
           ) : !selectedCategory ? (
             <div className="flex h-96 items-center justify-center rounded-panel border border-dashed border-line-soft bg-panel-soft/40 px-4 text-center text-meta text-ink-mute">
               点击左侧类别，查看和配置该类别的标签
@@ -425,6 +459,9 @@ export function TaxonomyManagerModal({
                   createAriaLabel={`在 ${selectedCategory.name} 下新增标签`}
                   placeholder="新增标签"
                   emptyText="这个类别还没有标签"
+                  loadingLabel={`正在读取 ${selectedCategory.name} 的标签`}
+                  loading={loading}
+                  error={error}
                   items={orderedTags}
                   showSort={false}
                   reorder={{
