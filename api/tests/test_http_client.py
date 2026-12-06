@@ -193,6 +193,39 @@ def test_numeric_host_is_not_treated_as_a_domain() -> None:
         validate_public_url("http://0x7f000001/x")
 
 
+def test_legacy_dotted_forms_are_not_treated_as_domains() -> None:
+    """点分的遗留写法同样是数值主机，不能当域名放过。
+
+    `0177.0.0.1`（前导 0 是八进制）、`127.1`（少写的段补 0）、`127.000.000.001`
+    在 inet_aton 语义下都是 127.0.0.1 —— 也就是 glibc 解析数值主机时用的那套规则。
+    校验若只认严格点分十进制，这三个会被当成域名放行，
+    而底层连接会连到回环地址：同一个攻击面，堵一半等于没堵。
+
+    **为什么以 inet_aton 为准**：真正建立连接时用的就是平台解析器，
+    判据与现实必须是同一套，否则改一边就等于没改。
+    """
+    for url in (
+        "http://0177.0.0.1/x",
+        "http://127.1/x",
+        "http://127.000.000.001/x",
+    ):
+        with pytest.raises(ValueError, match="非公网"):
+            validate_public_url(url)
+
+
+def test_ipv6_loopback_is_rejected() -> None:
+    """IPv6 回环同样要拒 —— 这条以前有实现、没有用例钉住。"""
+    with pytest.raises(ValueError, match="非公网"):
+        validate_public_url("http://[::1]/x")
+    with pytest.raises(ValueError, match="非公网"):
+        validate_public_url("http://[::ffff:127.0.0.1]/x")
+
+
+def test_public_ip_literal_is_still_allowed() -> None:
+    """别把公网 IP 误伤：这条是上面两条的对照。"""
+    validate_public_url("http://8.8.8.8/x")
+
+
 def test_output_download_only_takes_hosts_from_the_allowlist(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
