@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AssetHoverPreview } from './AssetHoverPreview';
+import { AssetHoverPreview, HOVER_PREVIEW_DELAY_MS } from './AssetHoverPreview';
 
 /**
  * 悬浮大图的三条硬约束：
@@ -67,7 +67,7 @@ describe('AssetHoverPreview · 悬浮大图', () => {
     vi.useFakeTimers();
     try {
       renderPreview();
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       expect(screen.getByAltText('T35黑色三视图')).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -78,7 +78,7 @@ describe('AssetHoverPreview · 悬浮大图', () => {
     vi.useFakeTimers();
     try {
       renderPreview();
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       const el = layer();
       expect(el).not.toBeNull();
       /* 这一条是「点一下仍然是选择」的技术保证：浮层全程 pointer-events-none，
@@ -93,7 +93,7 @@ describe('AssetHoverPreview · 悬浮大图', () => {
     vi.useFakeTimers();
     try {
       const { rerender } = renderPreview();
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       expect(screen.getByAltText('T35黑色三视图')).toBeInTheDocument();
       /* 移开 = assetId 变 null */
       rerender(
@@ -114,7 +114,7 @@ describe('AssetHoverPreview · 悬浮大图', () => {
     vi.useFakeTimers();
     try {
       renderPreview({ assetId: 'a7' });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       expect(largeCalls).toContain('a7');
     } finally {
       vi.useRealTimers();
@@ -134,7 +134,7 @@ describe('AssetHoverPreview · 悬浮大图', () => {
         />,
       );
       /* 计时器只认 assetId：这时图就该出来了 */
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       expect(screen.getByAltText('T35黑色三视图')).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -175,7 +175,7 @@ describe('AssetHoverPreview · 竖图不被裁', () => {
     vi.useFakeTimers();
     try {
       renderPreview({ width: 720, height: 1280 });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       const img = document.querySelector('img[alt="T35黑色三视图"]') as HTMLImageElement;
       expect(img).not.toBeNull();
       /* 320 宽 × (1280/720) = 569px 高 */
@@ -190,7 +190,7 @@ describe('AssetHoverPreview · 竖图不被裁', () => {
     try {
       /* 320 × (4000/500) = 2560px，远超上限 */
       renderPreview({ width: 500, height: 4000 });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       const img = document.querySelector('img[alt="T35黑色三视图"]') as HTMLImageElement;
       expect(img.style.height).toBe('600px');
       /* contain = 完整显示（两侧留白）；cover 会把上下裁掉 */
@@ -204,7 +204,7 @@ describe('AssetHoverPreview · 竖图不被裁', () => {
     vi.useFakeTimers();
     try {
       renderPreview({ width: 2752, height: 1536 });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       const img = document.querySelector('img[alt="T35黑色三视图"]') as HTMLImageElement;
       /* 320 × (1536/2752) = 178.6 → 取整 179px */
       expect(img.style.height).toBe('179px');
@@ -220,7 +220,7 @@ describe('AssetHoverPreview · 贴边翻转', () => {
     vi.useFakeTimers();
     try {
       renderPreview({ pointer: { x: window.innerWidth - 10, y: 100 } });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       const left = Number.parseFloat(layer()?.style.left ?? '');
       /* 往左放 = 左边缘在鼠标左边，而不是右边出屏 */
       expect(left).toBeLessThan(window.innerWidth - 10);
@@ -233,7 +233,7 @@ describe('AssetHoverPreview · 贴边翻转', () => {
     vi.useFakeTimers();
     try {
       renderPreview({ pointer: { x: 100, y: window.innerHeight - 10 } });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       const top = Number.parseFloat(layer()?.style.top ?? '');
       expect(top).toBeLessThan(window.innerHeight - 10);
     } finally {
@@ -252,7 +252,7 @@ describe('AssetHoverPreview · 贴边翻转', () => {
         height: 1280,
         pointer: { x: 100, y: 300 },
       });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       const top = Number.parseFloat(layer()?.style.top ?? '');
       expect(top).toBeGreaterThanOrEqual(0);
       expect(top).toBeLessThanOrEqual(8);
@@ -265,7 +265,7 @@ describe('AssetHoverPreview · 贴边翻转', () => {
     vi.useFakeTimers();
     try {
       renderPreview({ pointer: { x: 5, y: 100 } });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       const left = Number.parseFloat(layer()?.style.left ?? '');
       expect(left).toBeGreaterThanOrEqual(0);
     } finally {
@@ -290,7 +290,7 @@ describe('AssetHoverPreview · 与选择行为共存', () => {
           />
         </button>,
       );
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       expect(screen.getByAltText('T35黑色三视图')).toBeInTheDocument();
       /* 用 fireEvent 而不是 userEvent：后者在 fake timers 下要靠真实时钟推进，
          会和手动推进的计时器打架（挂住直到超时）。 */

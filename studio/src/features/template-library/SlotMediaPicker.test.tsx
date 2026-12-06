@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryTagStatOut, SpecSlotOut } from '@/shared/api/schema';
 import { SlotMediaPicker } from './SlotMediaPicker';
+import { HOVER_PREVIEW_DELAY_MS } from '@/entities/library/ui/AssetHoverPreview';
 
 /**
  * 模板库填表页的槽位选择器：
@@ -287,7 +288,7 @@ describe('SlotMediaPicker · 悬浮大图', () => {
       );
       const thumb = screen.getByTitle('T35黑色三视图');
       fireEvent.mouseEnter(thumb, { clientX: 200, clientY: 200 });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       expect(screen.getByAltText('T35黑色三视图')).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -303,7 +304,7 @@ describe('SlotMediaPicker · 悬浮大图', () => {
       );
       const thumb = screen.getByTitle('T35黑色三视图');
       fireEvent.mouseEnter(thumb, { clientX: 200, clientY: 200 });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       /* 浮层确实出现了 —— 下面这一步才是「点了还能选中」的对照 */
       expect(screen.getByAltText('T35黑色三视图')).toBeInTheDocument();
       fireEvent.click(thumb);
@@ -321,7 +322,7 @@ describe('SlotMediaPicker · 悬浮大图', () => {
       );
       const thumb = screen.getByTitle('T35黑色三视图');
       fireEvent.mouseEnter(thumb, { clientX: 200, clientY: 200 });
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
       expect(screen.getByAltText('T35黑色三视图')).toBeInTheDocument();
       fireEvent.mouseLeave(thumb);
       expect(screen.queryByAltText('T35黑色三视图')).not.toBeInTheDocument();
