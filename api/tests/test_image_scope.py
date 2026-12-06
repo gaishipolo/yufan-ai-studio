@@ -7,20 +7,15 @@
 
 from __future__ import annotations
 
+from auth_support import login
 from fastapi.testclient import TestClient
 
 API = "/api/v1"
 
 
-def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    resp = client.post(f"{API}/identity/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
-
-
 def test_list_only_shows_own_history_without_read_all(client: TestClient) -> None:
     """种子里的生图记录都归 `u_001`：没有 `image:read:all` 的账号看不到它们。"""
-    viewer = _login(client, "viewer", "viewer@12345")  # 只有 image:read
+    viewer = login(client, "viewer", "viewer@12345")  # 只有 image:read
     data = client.get(f"{API}/images", headers=viewer).json()["data"]
 
     assert data["items"] == []
@@ -29,7 +24,7 @@ def test_list_only_shows_own_history_without_read_all(client: TestClient) -> Non
 
 def test_list_shows_all_history_with_read_all(client: TestClient) -> None:
     """超管是 `*`，自然覆盖 `image:read:all`：能看到别人产出的历史。"""
-    admin = _login(client, "admin", "admin@12345")
+    admin = login(client, "admin", "admin@12345")
     data = client.get(f"{API}/images", headers=admin).json()["data"]
 
     assert data["total"] >= 1
@@ -68,7 +63,7 @@ def test_history_is_paginated_and_total_is_a_real_count(client: TestClient) -> N
             await session.commit()
 
     asyncio.run(_seed_many())
-    admin = _login(client, "admin", "admin@12345")
+    admin = login(client, "admin", "admin@12345")
 
     first = client.get(f"{API}/images?page=1&pageSize=10", headers=admin).json()["data"]
     assert len(first["items"]) == 10
@@ -87,7 +82,7 @@ def test_list_can_pin_a_single_job_for_deep_links(
     client: TestClient,
 ) -> None:
     """`?job=` 只返回那一条：深链不必知道它在第几页。"""
-    headers = _login(client, "admin", "admin@12345")
+    headers = login(client, "admin", "admin@12345")
     first = client.post(f"{API}/generations/image", json={"prompt": "深链一"}).json()["data"]["id"]
     client.post(f"{API}/generations/image", json={"prompt": "深链二"})
 

@@ -7,8 +7,9 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, make_user
+from library_support import make_user
 from test_template_spec_api import API, _draft, _headers, _media, _save
 
 from core.exceptions import BadRequest

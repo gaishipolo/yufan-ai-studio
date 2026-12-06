@@ -17,18 +17,13 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from auth_support import login
 from fastapi.testclient import TestClient
 
 from db.session import get_session_factory
 from modules.image.models import ImageJob
 
 API = "/api/v1"
-
-
-def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    resp = client.post(f"{API}/identity/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
 
 
 def _insert(**overrides: Any) -> str:
@@ -81,7 +76,7 @@ def _cleanup_after() -> Iterator[list[str]]:
 
 
 def test_admin_deletes_own_record(client: TestClient, _cleanup_after: list[str]) -> None:
-    admin = _login(client, "admin", "admin@12345")
+    admin = login(client, "admin", "admin@12345")
     job_id = _insert(owner_id="u_001")
     _cleanup_after.append(job_id)
 
@@ -99,7 +94,7 @@ def test_viewer_without_delete_permission_is_forbidden(
     client: TestClient, _cleanup_after: list[str]
 ) -> None:
     """viewer 只有 `image:read`：连自己的记录也不能删，权限码就是这层意思。"""
-    viewer = _login(client, "viewer", "viewer@12345")
+    viewer = login(client, "viewer", "viewer@12345")
     job_id = _insert(owner_id="u_003")
     _cleanup_after.append(job_id)
 
@@ -119,7 +114,7 @@ def test_editor_can_delete_others_because_of_resource_wildcard(
     这不是这个用例要证明的新行为，而是既有口径（「内容编辑 = 内容生产全量 + 查看他人」），
     写下来是为了防止有人把 `image:*` 改成逐码枚举时无感知地收窄了 editor 的能力。
     """
-    editor = _login(client, "editor", "editor@12345")
+    editor = login(client, "editor", "editor@12345")
     others = _insert(owner_id="u_001")
     _cleanup_after.append(others)
 
@@ -164,7 +159,7 @@ def test_skips_others_without_read_all(_cleanup_after: list[str]) -> None:
 
 def test_unknown_id_lands_in_skipped(client: TestClient) -> None:
     """不存在的 id 不 500：批量场景里「这条没删成」由调用方自己展示。"""
-    admin = _login(client, "admin", "admin@12345")
+    admin = login(client, "admin", "admin@12345")
 
     resp = client.request(
         "DELETE", f"{API}/images", headers=admin, json={"ids": ["not-a-real-id"]}

@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from identity_support import with_pages
-from library_support import LIB_RW, admin_headers, make_user, upload_image
+from library_support import LIB_RW, make_user, upload_image
 
 TEST_PASSWORD = "test-pass-123"
 

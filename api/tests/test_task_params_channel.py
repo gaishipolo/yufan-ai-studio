@@ -276,7 +276,7 @@ def _create_spec(client: TestClient, api: str, body: dict[str, Any]) -> dict[str
     保存草稿返回 **200**（不是 201）：这是「同内容幂等」的保存接口，
     重复保存不新建版本。
     """
-    from library_support import admin_headers
+    from auth_support import admin_headers
 
     headers = admin_headers(client)
     response = client.post(f"{api}/template-specs", headers=headers, json=body)
@@ -286,7 +286,7 @@ def _create_spec(client: TestClient, api: str, body: dict[str, Any]) -> dict[str
 
 def test_author_may_not_freeze_a_user_selectable_param(client: TestClient, api: str) -> None:
     """作者在封装页写死计费模式 → 报错，并说清该由谁来选。"""
-    from library_support import admin_headers
+    from auth_support import admin_headers
 
     headers = admin_headers(client)
     response = client.post(

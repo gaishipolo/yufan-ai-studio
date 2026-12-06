@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import uuid
 
+from auth_support import admin_headers, login, suffix
 from fastapi.testclient import TestClient
 
 from core.pages import page_catalog
@@ -22,25 +23,11 @@ API = "/api/v1"
 IDENTITY = f"{API}/identity"
 
 
-def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    resp = client.post(f"{IDENTITY}/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
-
-
-def _admin(client: TestClient) -> dict[str, str]:
-    return _login(client, "admin", "admin@12345")
-
-
-def _suffix() -> str:
-    return uuid.uuid4().hex[:6]
-
-
 def _provision(
     client: TestClient, admin: dict[str, str], perms: list[str]
 ) -> tuple[dict, dict[str, str], dict]:
     """建「专属角色 + 账号」并登录，返回 (用户, 请求头, 角色)。"""
-    code = f"page_{_suffix()}"
+    code = f"page_{suffix()}"
     role = client.post(
         f"{IDENTITY}/roles",
         json={"code": code, "name": code, "permissions": perms},
@@ -59,7 +46,7 @@ def _provision(
         headers=admin,
     )
     assert created.status_code == 201, created.text
-    return created.json()["data"], _login(client, code, "pass-12345"), role_data
+    return created.json()["data"], login(client, code, "pass-12345"), role_data
 
 
 def _set_role_perms(
@@ -77,7 +64,7 @@ def _set_role_perms(
 # 1. 关掉页面 ⇒ 它的接口自动失效
 # --------------------------------------------------------------------------- #
 def test_disabling_a_page_disables_its_apis(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, role = _provision(client, admin, ["task:read", "page:task-center"])
 
     allowed = client.get(f"{API}/tasks", headers=headers)
@@ -97,7 +84,7 @@ def test_shared_api_survives_while_any_page_is_granted(client: TestClient) -> No
     关掉其中一页不该把另一页打残 —— 否则错误会出现在一个看起来无关的接口上
     （「我明明开了生图，为什么生成工作台 403」）。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, role = _provision(
         client, admin, ["catalog:read", "page:studio"]
     )
@@ -119,7 +106,7 @@ def test_api_without_any_page_declaration_is_not_gated(client: TestClient) -> No
     `export:read` 目前没有任何前端页面，若它也被门控，就等于「必须先开一页
     不相干的页面才能用导出」——那是把门控当成了全站开关。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _provision(client, admin, ["export:read"])
 
     assert page_catalog.pages_for("export:read") == ()
@@ -128,14 +115,14 @@ def test_api_without_any_page_declaration_is_not_gated(client: TestClient) -> No
 
 def test_superuser_bypasses_the_page_gate(client: TestClient) -> None:
     """超管不看页面：新页面还没配给任何角色时，他必须进得去把它配好。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     assert client.get(f"{API}/tasks", headers=admin).status_code == 200
     assert client.get(f"{API}/models", headers=admin).status_code == 200
 
 
 def test_page_wildcard_opens_every_page(client: TestClient) -> None:
     """`page:*` 等价于所有页面都开了；通配判定必须与鉴权主路径同源。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _provision(client, admin, ["task:read", "page:*"])
 
     assert client.get(f"{API}/tasks", headers=headers).status_code == 200
@@ -152,7 +139,7 @@ def test_page_wildcard_opens_every_page(client: TestClient) -> None:
 def test_effective_permissions_reports_pages_and_gated_off(
     client: TestClient,
 ) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _, _ = _provision(client, admin, ["task:read", "catalog:read"])
 
     payload = client.get(
@@ -222,7 +209,7 @@ def test_one_time_migration_gives_old_roles_their_pages(client: TestClient) -> N
     """
     import asyncio
 
-    admin = _admin(client)
+    admin = admin_headers(client)
     code = f"legacy_{uuid.uuid4().hex[:6]}"
     created = client.post(
         f"{IDENTITY}/roles",
@@ -264,7 +251,7 @@ def test_one_time_migration_gives_old_roles_their_pages(client: TestClient) -> N
         headers=admin,
     )
     assert user.status_code == 201, user.text
-    headers = _login(
+    headers = login(
         client, user.json()["data"]["username"], "pass-12345"
     )
     assert client.get(f"{API}/tasks", headers=headers).status_code == 200
@@ -284,7 +271,7 @@ def test_new_page_declaration_backfills_existing_roles(client: TestClient) -> No
     """
     import asyncio
 
-    admin = _admin(client)
+    admin = admin_headers(client)
     code = f"legacy2_{uuid.uuid4().hex[:6]}"
     created = client.post(
         f"{IDENTITY}/roles",
@@ -327,7 +314,7 @@ def test_new_page_declaration_backfills_existing_roles(client: TestClient) -> No
         headers=admin,
     )
     assert user.status_code == 201, user.text
-    headers = _login(client, user.json()["data"]["username"], "pass-12345")
+    headers = login(client, user.json()["data"]["username"], "pass-12345")
     assert client.get(f"{API}/tasks", headers=headers).status_code == 200
 
 
@@ -339,7 +326,7 @@ def test_migration_does_not_reopen_pages_admin_closed(client: TestClient) -> Non
     """
     import asyncio
 
-    admin = _admin(client)
+    admin = admin_headers(client)
 
     async def run() -> dict[str, list[str]]:
         from db.session import get_session_factory
@@ -385,7 +372,7 @@ def test_migration_does_not_reopen_pages_admin_closed(client: TestClient) -> Non
 # 内置角色 `editor` 就写着 `task:*` / `image:*`，所以这不是理论问题。
 # --------------------------------------------------------------------------- #
 def test_resource_wildcard_cannot_escape_the_page_gate(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, role = _provision(client, admin, ["task:*"])
 
     denied = client.get(f"{API}/tasks", headers=headers)
@@ -404,7 +391,7 @@ def test_resource_wildcard_cannot_escape_the_page_gate(client: TestClient) -> No
 def test_wildcard_is_expanded_before_reporting_effective_permissions(
     client: TestClient,
 ) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, headers, role = _provision(client, admin, ["task:*"])
     _set_role_perms(client, admin, role["id"], ["task:*", "page:task-center"])
 

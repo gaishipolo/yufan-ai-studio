@@ -14,10 +14,10 @@
 
 from __future__ import annotations
 
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
-    admin_headers,
     fetch_asset,
     insert_asset,
     make_user,

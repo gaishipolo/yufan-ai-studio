@@ -20,8 +20,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, png_bytes
+from library_support import png_bytes
 
 API = "/api/v1"
 AGNES_VIDEO = "agnes-video-2.5-flash"

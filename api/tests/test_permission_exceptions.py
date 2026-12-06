@@ -15,14 +15,15 @@
 
 from __future__ import annotations
 
+from auth_support import admin_headers, login, suffix
 from fastapi.testclient import TestClient
-from test_pages import API, IDENTITY, _admin, _login, _suffix
+from test_pages import API, IDENTITY
 
 DELETE_TASKS = f"{API}/tasks"
 
 
 def _role(client: TestClient, admin: dict[str, str], perms: list[str]) -> dict:
-    code = f"exc_{_suffix()}"
+    code = f"exc_{suffix()}"
     resp = client.post(
         f"{IDENTITY}/roles",
         json={"code": code, "name": code, "permissions": perms},
@@ -35,7 +36,7 @@ def _role(client: TestClient, admin: dict[str, str], perms: list[str]) -> dict:
 def _user(
     client: TestClient, admin: dict[str, str], role_id: str
 ) -> tuple[dict, dict[str, str]]:
-    name = f"exc_{_suffix()}"
+    name = f"exc_{suffix()}"
     resp = client.post(
         f"{IDENTITY}/users",
         json={
@@ -47,7 +48,7 @@ def _user(
         headers=admin,
     )
     assert resp.status_code == 201, resp.text
-    return resp.json()["data"], _login(client, name, "pass-12345")
+    return resp.json()["data"], login(client, name, "pass-12345")
 
 
 def _put_exceptions(
@@ -79,7 +80,7 @@ def _delete_tasks(client: TestClient, headers: dict[str, str]) -> int:
 def test_exception_revokes_one_person_and_leaves_the_role_alone(
     client: TestClient,
 ) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     role = _role(client, admin, ["task:*", "page:task-center"])
     victim, victim_headers = _user(client, admin, role["id"])
     peer, peer_headers = _user(client, admin, role["id"])
@@ -110,7 +111,7 @@ def test_exception_revokes_one_person_and_leaves_the_role_alone(
 
 
 def test_clearing_the_exception_restores_access(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     role = _role(client, admin, ["task:*", "page:task-center"])
     victim, headers = _user(client, admin, role["id"])
 
@@ -128,7 +129,7 @@ def test_clearing_the_exception_restores_access(client: TestClient) -> None:
 # 2. 例外可以作用在页面上：那一页的接口一并失效
 # --------------------------------------------------------------------------- #
 def test_exception_on_a_page_gates_its_interfaces(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     role = _role(
         client, admin, ["task:*", "library:read", "page:task-center", "page:library"]
     )
@@ -155,7 +156,7 @@ def test_editing_personal_permissions_keeps_the_exception(client: TestClient) ->
 
     这个 bug 在界面上只表现为「权限多了一项」，没人会怀疑是保存动作弄丢的。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     role = _role(client, admin, ["task:*", "page:task-center"])
     victim, _ = _user(client, admin, role["id"])
 
@@ -182,7 +183,7 @@ def test_editing_personal_permissions_keeps_the_exception(client: TestClient) ->
 # 4. 例外只接受「具体的、可管理的」码
 # --------------------------------------------------------------------------- #
 def test_exception_rejects_wildcards_identity_and_unknown(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     role = _role(client, admin, ["task:*", "page:task-center"])
     victim, _ = _user(client, admin, role["id"])
 
@@ -204,7 +205,7 @@ def test_exception_rejects_wildcards_identity_and_unknown(client: TestClient) ->
 
 def test_exception_refused_for_a_full_privilege_account(client: TestClient) -> None:
     """持有 `*` 的账号：求值在 `*` 处短路，例外不会生效，所以不许写。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     role = _role(client, admin, ["*"])
     target, _ = _user(client, admin, role["id"])
 
@@ -223,7 +224,7 @@ def test_exception_refused_for_a_full_privilege_account(client: TestClient) -> N
 # 5. 被否决的码不能授给别人（否则例外就是提权绕过）
 # --------------------------------------------------------------------------- #
 def test_denied_code_cannot_be_granted_away(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     delegator_role = _role(
         client,
         admin,

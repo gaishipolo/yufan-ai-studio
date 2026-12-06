@@ -16,9 +16,10 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
-from test_identity_api import _admin, _make_user
+from test_identity_api import _make_user
 
 from db.session import get_session_factory
 from modules.identity.errors import GroupNotFound, PermissionEscalation
@@ -52,10 +53,6 @@ def _restore_layers() -> Iterator[None]:
     asyncio.run(restore())
 
 
-def _suffix() -> str:
-    return uuid.uuid4().hex[:6]
-
-
 def _create_group(client: TestClient, admin: dict[str, str], name: str) -> dict:
     resp = client.post(f"{API}/groups", json={"name": name}, headers=admin)
     assert resp.status_code == 201, resp.text
@@ -63,7 +60,7 @@ def _create_group(client: TestClient, admin: dict[str, str], name: str) -> dict:
 
 
 def test_team_permissions_roundtrip_and_forbidden_codes(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     base = client.get(f"{API}/team/permissions", headers=admin).json()["data"]
     assert set(base) == set(TEAM_BASE_PERMISSIONS)
 
@@ -91,8 +88,8 @@ def test_team_permissions_roundtrip_and_forbidden_codes(client: TestClient) -> N
 
 
 def test_group_crud_members_and_permissions(client: TestClient) -> None:
-    admin = _admin(client)
-    name = "接口测试组-" + _suffix()
+    admin = admin_headers(client)
+    name = "接口测试组-" + suffix()
     group = _create_group(client, admin, name)
     gid = group["id"]
 
@@ -143,8 +140,8 @@ def test_group_crud_members_and_permissions(client: TestClient) -> None:
 
 
 def test_group_name_must_be_unique_and_members_must_exist(client: TestClient) -> None:
-    admin = _admin(client)
-    name = "重名测试组-" + _suffix()
+    admin = admin_headers(client)
+    name = "重名测试组-" + suffix()
     group = _create_group(client, admin, name)
 
     again = client.post(f"{API}/groups", json={"name": name}, headers=admin)
@@ -162,13 +159,13 @@ def test_group_name_must_be_unique_and_members_must_exist(client: TestClient) ->
 
 
 def test_personal_permissions_and_effective_sources(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     viewer = client.get(f"{API}/users", params={"username": "viewer"}, headers=admin).json()[
         "data"
     ]["items"][0]
     uid = viewer["id"]
 
-    group = _create_group(client, admin, "来源组-" + _suffix())
+    group = _create_group(client, admin, "来源组-" + suffix())
     client.put(
         f"{API}/groups/{group['id']}/members", json={"userIds": [uid]}, headers=admin
     )
@@ -214,8 +211,8 @@ def test_personal_permissions_and_effective_sources(client: TestClient) -> None:
 
 
 def test_cannot_grant_a_permission_you_do_not_have(client: TestClient) -> None:
-    admin = _admin(client)
-    tag = _suffix()
+    admin = admin_headers(client)
+    tag = suffix()
     target, _, _ = _make_user(client, admin, f"layer_target_{tag}", [])
     _, ops, _ = _make_user(
         client,
@@ -234,8 +231,8 @@ def test_cannot_grant_a_permission_you_do_not_have(client: TestClient) -> None:
 
 
 def test_new_endpoints_are_not_covered_by_identity_read(client: TestClient) -> None:
-    admin = _admin(client)
-    tag = _suffix()
+    admin = admin_headers(client)
+    tag = suffix()
     _, reader, _ = _make_user(client, admin, f"layer_reader_{tag}", ["identity:read"])
 
     assert client.get(f"{API}/groups", headers=reader).status_code == 403
@@ -252,8 +249,8 @@ def test_new_endpoints_are_not_covered_by_identity_read(client: TestClient) -> N
 
 
 def test_user_list_filters_and_contact_fields(client: TestClient) -> None:
-    admin = _admin(client)
-    tag = _suffix()
+    admin = admin_headers(client)
+    tag = suffix()
     phone = "138" + uuid.uuid4().hex[:8]
     created = client.post(
         f"{API}/users",
@@ -270,7 +267,7 @@ def test_user_list_filters_and_contact_fields(client: TestClient) -> None:
     user = created.json()["data"]
     assert user["phone"] == phone and user["position"] == "拍剪"
 
-    group = _create_group(client, admin, "筛选组-" + _suffix())
+    group = _create_group(client, admin, "筛选组-" + suffix())
     client.put(
         f"{API}/groups/{group['id']}/members", json={"userIds": [user["id"]]}, headers=admin
     )
@@ -295,8 +292,8 @@ def test_user_list_filters_and_contact_fields(client: TestClient) -> None:
 def test_create_user_can_join_groups_and_inherits_group_permissions(
     client: TestClient,
 ) -> None:
-    admin = _admin(client)
-    group = _create_group(client, admin, "建号入组-" + _suffix())
+    admin = admin_headers(client)
+    group = _create_group(client, admin, "建号入组-" + suffix())
     granted = client.put(
         f"{API}/groups/{group['id']}/permissions",
         json={"permissions": ["template_pack:create", "page:template-specs"]},
@@ -307,7 +304,7 @@ def test_create_user_can_join_groups_and_inherits_group_permissions(
     created = client.post(
         f"{API}/users",
         json={
-            "username": f"joiner_{_suffix()}",
+            "username": f"joiner_{suffix()}",
             "password": "pass-12345",
             # 前端下拉去重后不会传重复 id，但后端也不能因此插入两条成员
             "groupIds": [group["id"], group["id"]],
@@ -331,7 +328,7 @@ def test_create_user_can_join_groups_and_inherits_group_permissions(
     # 不传 groupIds 的老调用仍是「不进任何组」
     plain = client.post(
         f"{API}/users",
-        json={"username": f"plain_{_suffix()}", "password": "pass-12345"},
+        json={"username": f"plain_{suffix()}", "password": "pass-12345"},
         headers=admin,
     )
     assert plain.status_code == 201, plain.text
@@ -346,11 +343,11 @@ def test_create_user_can_join_groups_and_inherits_group_permissions(
 
 
 def test_create_user_rejects_unknown_group(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     created = client.post(
         f"{API}/users",
         json={
-            "username": f"unknown_group_{_suffix()}",
+            "username": f"unknown_group_{suffix()}",
             "password": "pass-12345",
             "groupIds": ["g_does_not_exist"],
         },
@@ -363,8 +360,8 @@ def test_create_user_rejects_unknown_group(client: TestClient) -> None:
 
 def test_create_user_cannot_join_a_group_above_the_actor(client: TestClient) -> None:
     """建号入组和建号挂角色是同一条提权红线：不能把新人塞进比自己强的组。"""
-    admin = _admin(client)
-    group = _create_group(client, admin, "高权限组-" + _suffix())
+    admin = admin_headers(client)
+    group = _create_group(client, admin, "高权限组-" + suffix())
     granted = client.put(
         f"{API}/groups/{group['id']}/permissions",
         json={"permissions": ["template_pack:create"]},
@@ -373,12 +370,12 @@ def test_create_user_cannot_join_a_group_above_the_actor(client: TestClient) -> 
     assert granted.status_code == 200, granted.text
 
     _, limited, _ = _make_user(
-        client, admin, f"creator_{_suffix()}", ["identity:create"]
+        client, admin, f"creator_{suffix()}", ["identity:create"]
     )
     created = client.post(
         f"{API}/users",
         json={
-            "username": f"limited_joiner_{_suffix()}",
+            "username": f"limited_joiner_{suffix()}",
             "password": "pass-12345",
             "groupIds": [group["id"]],
         },
@@ -398,8 +395,8 @@ def test_group_member_manager_cannot_add_itself_to_a_stronger_group(
     持 `identity:group:member:manage` 的人可以把自己加进高权组、把同伙拉进去、
     或把别人踢出去（撤权），完全绕过 `identity:group:permission:manage`。
     """
-    admin = _admin(client)
-    group = _create_group(client, admin, "运维组-" + _suffix())
+    admin = admin_headers(client)
+    group = _create_group(client, admin, "运维组-" + suffix())
     granted = client.put(
         f"{API}/groups/{group['id']}/permissions",
         json={"permissions": ["template_pack:create"]},
@@ -408,7 +405,7 @@ def test_group_member_manager_cannot_add_itself_to_a_stronger_group(
     assert granted.status_code == 200, granted.text
 
     member, limited, _ = _make_user(
-        client, admin, f"roster_{_suffix()}", ["identity:group:member:manage"]
+        client, admin, f"roster_{suffix()}", ["identity:group:member:manage"]
     )
     updated = client.put(
         f"{API}/groups/{group['id']}/members",

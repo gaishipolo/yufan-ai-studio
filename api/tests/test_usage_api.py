@@ -18,8 +18,9 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, make_user
+from library_support import make_user
 
 TODAY = datetime.now(UTC).date()
 

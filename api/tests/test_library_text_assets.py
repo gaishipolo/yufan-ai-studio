@@ -14,14 +14,11 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
-from library_support import admin_headers, png_bytes, suffix
+from library_support import png_bytes
 
 API = "/api/v1"
-
-
-def _headers(client: TestClient) -> dict[str, str]:
-    return admin_headers(client)
 
 
 def _create(
@@ -89,7 +86,7 @@ def test_正文总量按字节算_中文不会被放宽三倍() -> None:
 
 
 def test_create_edit_conflict_versions_and_restore(client: TestClient, api: str) -> None:
-    headers = _headers(client)
+    headers = admin_headers(client)
     created = _create(client, headers, "第一版正文\n第二行")
     asset_id = created["id"]
 
@@ -159,7 +156,7 @@ def test_create_edit_conflict_versions_and_restore(client: TestClient, api: str)
 
 
 def test_list_item_exposes_text_fields_but_no_cover(client: TestClient, api: str) -> None:
-    headers = _headers(client)
+    headers = admin_headers(client)
     created = _create(client, headers, f"摘要内容{suffix()}")
 
     page = client.get(
@@ -189,7 +186,7 @@ def test_list_item_exposes_text_fields_but_no_cover(client: TestClient, api: str
 
 
 def test_upload_normalizes_bom_and_serves_as_plain_text(client: TestClient, api: str) -> None:
-    headers = _headers(client)
+    headers = admin_headers(client)
     body = f"# 标题{suffix()}\n正文".encode()
     response = _upload(client, headers, b"\xef\xbb\xbf" + body, filename="script.md")
     assert response.status_code == 201, response.text
@@ -221,7 +218,7 @@ def test_upload_normalizes_bom_and_serves_as_plain_text(client: TestClient, api:
 
 
 def test_txt_upload_is_accepted(client: TestClient, api: str) -> None:
-    headers = _headers(client)
+    headers = admin_headers(client)
     response = _upload(
         client, headers, f"纯文本{suffix()}".encode(), filename="notes.txt"
     )
@@ -230,7 +227,7 @@ def test_txt_upload_is_accepted(client: TestClient, api: str) -> None:
 
 
 def test_upload_rejects_wrong_extension_encoding_size_and_kind(client: TestClient) -> None:
-    headers = _headers(client)
+    headers = admin_headers(client)
     marker = suffix()
 
     assert _upload(client, headers, b"<b>x</b>", filename="page.html").status_code == 400
@@ -248,7 +245,7 @@ def test_upload_rejects_wrong_extension_encoding_size_and_kind(client: TestClien
 
 
 def test_text_endpoints_reject_non_text_assets(client: TestClient, api: str) -> None:
-    headers = _headers(client)
+    headers = admin_headers(client)
     response = _upload(client, headers, png_bytes(), filename="cover.png", kind="image")
     assert response.status_code == 201, response.text
     asset_id = response.json()["data"]["id"]
@@ -280,7 +277,7 @@ def test_create_same_content_twice_returns_existing_instead_of_conflict(
     同类型」。站内新建当时没先查重，于是撞索引只抛通用 409
     「请检查唯一性或关联引用」——用户没做错任何事，只是把同一段文字又存了一遍。
     """
-    headers = _headers(client)
+    headers = admin_headers(client)
     content = f"重复正文{suffix()}"
     first = _create(client, headers, content)
     second = _create(client, headers, content)
@@ -305,7 +302,7 @@ def test_update_to_another_asset_content_reports_duplicate_instead_of_409(
     client: TestClient,
 ) -> None:
     """编辑成「自己名下另一条一模一样的正文」要指名道姓，不能只丢一个 409。"""
-    headers = _headers(client)
+    headers = admin_headers(client)
     marker = suffix()
     first = _create(client, headers, f"甲{marker}")
     second = _create(client, headers, f"乙{marker}")
@@ -340,7 +337,7 @@ def test_concurrent_text_save_returns_a_conflict_with_the_current_version(
     from modules.library.models import LibraryAsset
     from modules.library.text_assets import TextAssetService
 
-    headers = _headers(client)
+    headers = admin_headers(client)
     created = _create(client, headers, "并发前的正文")
     asset_id = created["id"]
 
@@ -379,7 +376,7 @@ def test_text_containing_nul_is_rejected_without_leaving_orphan_bytes(
     上传链是「先 put blob、再落库」，不在落盘前拦就会留下**没人引用的字节**，
     而库里那条记录根本没建成，用户只看到一个 500。
     """
-    headers = _headers(client)
+    headers = admin_headers(client)
     marker = suffix()
 
     created = client.post(
@@ -399,7 +396,7 @@ def test_text_containing_nul_is_rejected_without_leaving_orphan_bytes(
 
 def test_text_dedup_merges_requested_tags(client: TestClient) -> None:
     """秒传返回旧文本时，本次请求的标签要并进去，而不是静默丢掉。"""
-    headers = _headers(client)
+    headers = admin_headers(client)
     first_tag = client.post(
         f"{API}/library/tags", json={"name": f"文案A{suffix()}"}, headers=headers
     ).json()["data"]["id"]

@@ -14,10 +14,10 @@ import asyncio
 from collections.abc import Iterator
 
 import pytest
+from auth_support import admin_headers, login
 from fastapi.testclient import TestClient
 
 API = "/api/v1/identity"
-ADMIN = ("admin", "admin@12345")
 
 
 @pytest.fixture(autouse=True)
@@ -28,16 +28,6 @@ def _reset_login_throttle() -> Iterator[None]:
     throttle.clear()
     yield
     throttle.clear()
-
-
-def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    resp = client.post(f"{API}/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
-
-
-def _admin(client: TestClient) -> dict[str, str]:
-    return _login(client, *ADMIN)
 
 
 def _make_role(client: TestClient, admin: dict[str, str], code: str, perms: list[str]) -> dict:
@@ -74,7 +64,7 @@ def _make_user(
     )
     assert resp.status_code == 201, resp.text
     user = resp.json()["data"]
-    return user, _login(client, code, "pass-12345"), role
+    return user, login(client, code, "pass-12345"), role
 
 
 # --------------------------------------------------------------------------- #
@@ -112,7 +102,7 @@ def test_login_username_is_case_insensitive(client: TestClient) -> None:
 
 
 def test_disabled_account_cannot_login(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _, _ = _make_user(client, admin, "idle_user", ["task:read"])
 
     client.delete(f"{API}/users/{user['id']}", headers=admin)
@@ -124,7 +114,7 @@ def test_disabled_account_cannot_login(client: TestClient) -> None:
 
 
 def test_short_password_rejected_at_creation(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     resp = client.post(
         f"{API}/users",
         json={"username": "short_pwd", "password": "1234567"},
@@ -139,7 +129,7 @@ def test_deactivated_user_can_be_reactivated(client: TestClient) -> None:
     R10-02 的原文：停用只写 `is_active`、不吊销会话，于是重新启用后同一张 access
     与 refresh 原地复活（连口令都不需要）。停用是切断，不是暂停。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, headers, _ = _make_user(client, admin, "comeback", ["task:read"])
 
     client.delete(f"{API}/users/{user['id']}", headers=admin)
@@ -155,7 +145,7 @@ def test_deactivated_user_can_be_reactivated(client: TestClient) -> None:
     assert client.get(f"{API}/me", headers=headers).status_code == 401
 
     # 能做的只有「重新登录」——这条路径走的是新的会话、新的票
-    fresh = _login(client, "comeback", "pass-12345")
+    fresh = login(client, "comeback", "pass-12345")
     assert client.get(f"{API}/me", headers=fresh).status_code == 200
 
 
@@ -168,7 +158,7 @@ def test_deactivation_takes_effect_on_existing_token(client: TestClient, api: st
     改造前权限来自令牌快照，被停用的人还能用满 TTL 继续调接口、继续产生费用。
     这条用例就是 `api/authn.py` 的存在理由。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, headers, _ = _make_user(
         client, admin, "victim", ["task:read", "page:task-center"]
     )
@@ -183,7 +173,7 @@ def test_deactivation_takes_effect_on_existing_token(client: TestClient, api: st
 
 def test_role_change_applies_without_relogin(client: TestClient) -> None:
     """改角色权限后，同一个令牌的下一个请求就要用新权限。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, role = _make_user(
         client, admin, "promo", ["task:read", "page:task-center"]
     )
@@ -235,7 +225,7 @@ def test_anonymous_identity_follows_demo_user_setting(
 # 权限边界
 # --------------------------------------------------------------------------- #
 def test_user_management_denied_without_permission(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _make_user(client, admin, "no_identity", ["task:read"])
 
     resp = client.get(f"{API}/users", headers=headers)
@@ -245,7 +235,7 @@ def test_user_management_denied_without_permission(client: TestClient) -> None:
 
 def test_role_management_needs_its_own_permission(client: TestClient) -> None:
     """能改用户资料 ≠ 能改角色：`identity:update` 不能创建角色。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _make_user(
         client, admin, "user_editor", ["identity:read", "identity:update"]
     )
@@ -258,7 +248,7 @@ def test_role_management_needs_its_own_permission(client: TestClient) -> None:
 
 def test_only_superuser_can_grant_superuser(client: TestClient) -> None:
     """有 `identity:role:manage` 但不是超管的人，不能给自己发超管。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, role = _make_user(client, admin, "role_admin", ["identity:role:manage"])
 
     resp = client.patch(
@@ -272,7 +262,7 @@ def test_only_superuser_can_grant_superuser(client: TestClient) -> None:
 # 锁死红线
 # --------------------------------------------------------------------------- #
 def test_cannot_deactivate_self(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     me = client.get(f"{API}/me", headers=admin).json()["data"]
 
     resp = client.delete(f"{API}/users/{me['id']}", headers=admin)
@@ -282,7 +272,7 @@ def test_cannot_deactivate_self(client: TestClient) -> None:
 
 def test_cannot_remove_the_last_superuser(client: TestClient) -> None:
     """把 admin 角色的超管标记清掉 = 全系统没有超管，必须拒绝。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     roles = client.get(f"{API}/roles", headers=admin).json()["data"]
     admin_role = next(role for role in roles if role["code"] == "admin")
 
@@ -296,7 +286,7 @@ def test_cannot_remove_the_last_superuser(client: TestClient) -> None:
 
 
 def test_builtin_role_cannot_be_deleted(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     roles = client.get(f"{API}/roles", headers=admin).json()["data"]
     builtin = next(role for role in roles if role["code"] == "editor")
 
@@ -306,7 +296,7 @@ def test_builtin_role_cannot_be_deleted(client: TestClient) -> None:
 
 
 def test_role_in_use_cannot_be_deleted(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, _, role = _make_user(client, admin, "occupied_role", ["task:read"])
 
     resp = client.delete(f"{API}/roles/{role['id']}", headers=admin)
@@ -316,7 +306,7 @@ def test_role_in_use_cannot_be_deleted(client: TestClient) -> None:
 
 def test_cannot_demote_the_only_superuser_user(client: TestClient) -> None:
     """绕过角色、直接改人：把唯一超管换成普通角色也不行。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     me = client.get(f"{API}/me", headers=admin).json()["data"]
     roles = client.get(f"{API}/roles", headers=admin).json()["data"]
     viewer = next(role for role in roles if role["code"] == "viewer")
@@ -334,7 +324,7 @@ def test_cannot_demote_the_only_superuser_user(client: TestClient) -> None:
 # 权限点校验
 # --------------------------------------------------------------------------- #
 def test_unknown_permission_is_rejected(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     resp = client.post(
         f"{API}/roles",
         json={"code": "typo_role", "name": "typo", "permissions": ["task:nope"]},
@@ -347,7 +337,7 @@ def test_unknown_permission_is_rejected(client: TestClient) -> None:
 
 def test_wildcard_permission_is_accepted_and_not_orphaned(client: TestClient) -> None:
     """`task:*` 是「该资源未来新增的动作也授予」的合法意图，不能当成拼错的垃圾。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     role = _make_role(client, admin, "wildcard_role", ["task:*"])
 
     assert role["permissions"] == ["task:*"]
@@ -359,7 +349,7 @@ def test_orphaned_permission_is_reported(client: TestClient) -> None:
     from db.session import get_session_factory
     from modules.identity.models import RolePermission
 
-    admin = _admin(client)
+    admin = admin_headers(client)
     role = _make_role(client, admin, "stale_role", ["task:read"])
 
     async def inject() -> None:
@@ -376,7 +366,7 @@ def test_orphaned_permission_is_reported(client: TestClient) -> None:
 
 
 def test_permission_catalog_is_grouped(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     data = client.get(f"{API}/permissions", headers=admin).json()["data"]
 
     groups = {group["group"] for group in data["groups"]}
@@ -392,7 +382,7 @@ def test_permission_catalog_is_grouped(client: TestClient) -> None:
 # 账号自助
 # --------------------------------------------------------------------------- #
 def test_change_own_password(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _make_user(client, admin, "pwd_user", ["task:read"])
 
     bad = client.post(
@@ -416,11 +406,11 @@ def test_change_own_password(client: TestClient) -> None:
         ).status_code
         == 401
     )
-    _login(client, "pwd_user", "brand-new-1")
+    login(client, "pwd_user", "brand-new-1")
 
 
 def test_admin_resets_password(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _, _ = _make_user(client, admin, "reset_me", ["task:read"])
 
     resp = client.post(
@@ -429,11 +419,11 @@ def test_admin_resets_password(client: TestClient) -> None:
         headers=admin,
     )
     assert resp.status_code == 200
-    _login(client, "reset_me", "reset-by-admin")
+    login(client, "reset_me", "reset-by-admin")
 
 
 def test_update_own_profile(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _make_user(client, admin, "profile_user", ["task:read"])
 
     patched = client.patch(
@@ -446,7 +436,7 @@ def test_update_own_profile(client: TestClient) -> None:
 
 def test_changing_email_requires_the_current_password(client: TestClient) -> None:
     """邮箱是找回入口：只凭登录态不能改绑。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _make_user(client, admin, "email_user", ["task:read"])
 
     missing = client.patch(
@@ -483,7 +473,7 @@ def test_changing_email_requires_the_current_password(client: TestClient) -> Non
 # 列表与筛选
 # --------------------------------------------------------------------------- #
 def test_user_list_shape_and_filters(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     data = client.get(f"{API}/users", params={"pageSize": 5}, headers=admin).json()["data"]
     assert data["pageSize"] == 5
     assert data["total"] >= 3  # 三个种子账号
@@ -504,7 +494,7 @@ def test_user_list_shape_and_filters(client: TestClient) -> None:
 
 
 def test_duplicate_username_rejected(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     resp = client.post(
         f"{API}/users",
         json={"username": "editor", "password": "pass-12345"},
@@ -515,7 +505,7 @@ def test_duplicate_username_rejected(client: TestClient) -> None:
 
 
 def test_missing_user_returns_404(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     resp = client.get(f"{API}/users/does-not-exist", headers=admin)
     assert resp.status_code == 404
     assert resp.json()["code"] == 40421
@@ -546,7 +536,7 @@ def test_create_admin_bootstrap_is_idempotent(client: TestClient) -> None:
     assert created is True
     assert again is False
     # 第二次跑把密码改成了新值，说明它复用了同一个账号
-    _login(client, "ops", "ops-pass-456")
+    login(client, "ops", "ops-pass-456")
 
 
 def test_without_resolver_permissions_come_from_token() -> None:
@@ -580,7 +570,7 @@ def _ids(client: TestClient, headers: dict[str, str]) -> tuple[str, dict[str, st
 
 def test_role_manage_cannot_write_wildcard(client: TestClient) -> None:
     """`identity:role:manage` 写 `*` 等于一次调用把自己变成超管（R4-11 路径 A）。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, own_role = _make_user(
         client, admin, "ops_mgr", ["identity:read", "identity:role:manage", "task:read"]
     )
@@ -614,7 +604,7 @@ def test_role_manage_cannot_write_wildcard(client: TestClient) -> None:
 
 def test_update_permission_cannot_reset_superuser_password(client: TestClient) -> None:
     """重置超管口令 = 直接接管超管身份，`identity:update` 不该够用（R4-11 路径 B）。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     admin_id, _ = _ids(client, admin)
     _, headers, _ = _make_user(
         client, admin, "ops_update", ["identity:read", "identity:update", "task:read"]
@@ -628,14 +618,14 @@ def test_update_permission_cannot_reset_superuser_password(client: TestClient) -
     assert resp.status_code == 403
     assert resp.json()["code"] == 40322
     # 原口令仍然有效，说明密码没被改掉
-    _login(client, "admin", "admin@12345")
+    login(client, "admin", "admin@12345")
 
 
 def test_create_user_cannot_attach_superuser_or_stronger_role(
     client: TestClient,
 ) -> None:
     """建号时直接挂超管 / 挂一个自己都没有的角色（R4-11 路径 C）。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, roles = _ids(client, admin)
     _, headers, _ = _make_user(
         client, admin, "ops_create", ["identity:read", "identity:create"]
@@ -666,7 +656,7 @@ def test_create_user_cannot_attach_superuser_or_stronger_role(
 
 def test_delete_permission_cannot_disable_superuser(client: TestClient) -> None:
     """停用超管和重置口令同级：先把人踢出去，再慢慢接管（R4-11 同类路径）。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     admin_id, _ = _ids(client, admin)
     _, headers, _ = _make_user(
         client, admin, "ops_delete", ["identity:read", "identity:delete"]
@@ -682,7 +672,7 @@ def test_delete_permission_cannot_disable_superuser(client: TestClient) -> None:
 # --------------------------------------------------------------------------- #
 def test_self_service_cannot_disable_account(client: TestClient) -> None:
     """`PATCH /me` 只接受展示字段：`isActive` 被忽略而不是把自己锁死（R4-12）。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _make_user(client, admin, "self_off", ["task:read"])
 
     resp = client.patch(f"{API}/me", json={"isActive": False}, headers=headers)
@@ -698,7 +688,7 @@ def test_password_change_invalidates_old_tokens(client: TestClient) -> None:
     令牌 `iat` 只有秒级精度，同一秒内签发的令牌与改密时间相等；
     这个 1 秒的窗口是有意保留的（否则改密当秒连新登录都会立刻失效）。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _make_user(client, admin, "rotate_pwd", ["task:read"])
 
     old = headers
@@ -716,13 +706,13 @@ def test_password_change_invalidates_old_tokens(client: TestClient) -> None:
     )
 
     assert client.get(f"{API}/me", headers=old).status_code == 401
-    fresh = _login(client, "rotate_pwd", "rotated-pass-1")
+    fresh = login(client, "rotate_pwd", "rotated-pass-1")
     assert client.get(f"{API}/me", headers=fresh).status_code == 200
 
 
 def test_weak_password_is_rejected(client: TestClient) -> None:
     """口令策略三条：不得与旧密码相同、不得纯数字、不得重复字符（R4-14）。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     _, headers, _ = _make_user(client, admin, "weak_pwd", ["task:read"])
 
     for weak in ("pass-12345", "1234567890", "aaaaaaaaaa"):
@@ -834,14 +824,14 @@ def test_cli_password_rotation_invalidates_tokens(client: TestClient) -> None:
             await IdentityService(session).ensure_superuser("ops_rotate", password)
 
     asyncio.run(rotate("ops-rotate-1"))
-    old = _login(client, "ops_rotate", "ops-rotate-1")
+    old = login(client, "ops_rotate", "ops-rotate-1")
     assert client.get(f"{API}/me", headers=old).status_code == 200
 
     time.sleep(1.1)  # iat 是秒级：让写入时间严格晚于令牌签发时间
     asyncio.run(rotate("ops-rotate-2"))
 
     assert client.get(f"{API}/me", headers=old).status_code == 401
-    fresh = _login(client, "ops_rotate", "ops-rotate-2")
+    fresh = login(client, "ops_rotate", "ops-rotate-2")
     assert client.get(f"{API}/me", headers=fresh).status_code == 200
 
 
@@ -865,7 +855,7 @@ def test_role_manager_cannot_strip_stronger_account(client: TestClient) -> None:
 
     修复前同一对（操作者, 目标）：给角色 403、清角色 200。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     editor, _, _ = _make_user(client, admin, "strong_editor", ["task:*"])
     _, headers, _ = _make_user(
         client, admin, "ops_strip", ["identity:read", "identity:role:manage"]
@@ -883,7 +873,7 @@ def test_role_manager_cannot_strip_stronger_account(client: TestClient) -> None:
 
 def test_role_manager_cannot_delete_or_gut_stronger_role(client: TestClient) -> None:
     """比自己强的角色既不能删，也不能"顺手改成只读"（R5-06 / R5-03 同族）。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     strong = _make_role(client, admin, "strong_role", ["task:*"])
     _, headers, _ = _make_user(
         client, admin, "ops_del", ["identity:read", "identity:role:manage"]
@@ -911,7 +901,7 @@ def test_is_active_null_is_rejected_instead_of_disabling(client: TestClient) -> 
     `exclude_unset` 只挡「没传」；表单里「这个开关没填」发 null 很常见，
     而后果是把一个正常账号关掉，还带着「最后一个超管」的连带判定。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _, _ = _make_user(client, admin, "null_active", ["task:read"])
 
     resp = client.patch(
@@ -930,7 +920,7 @@ def test_restoring_a_superuser_requires_a_superuser(client: TestClient) -> None:
     安全事件后的流程通常是「先停用、排查、再启用」，而启用这一步恰好不需要超管——
     被停用的正是内鬼账号时，一个中级管理员就能把它放回来。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     target, _, _ = _make_user(client, admin, "su_target", ["*"])
     _, weak, _ = _make_user(
         client, admin, "ops_weak", ["identity:read", "identity:update"]
@@ -985,7 +975,7 @@ def test_changing_another_users_email_requires_not_below_target(client: TestClie
     改昵称不是提权，所以资料字段一直不需要守卫；邮箱不一样——它是「账号找回」
     最可能接上的入口。等接上「邮箱找回密码」再补守卫，等于让这条路径先跑半年。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     target, _, _ = _make_user(client, admin, "mail_target", ["*"])
     _, ops, _ = _make_user(
         client, admin, "mail_ops", ["identity:read", "identity:update"]
@@ -1016,7 +1006,7 @@ def test_changing_own_email_via_user_endpoint_requires_the_me_path(
     client: TestClient,
 ) -> None:
     """管理入口没有 currentPassword；改自己的邮箱必须走 /me 的再认证。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     ops, ops_headers, _ = _make_user(
         client, admin, "mail_self", ["identity:read", "identity:update"]
     )
@@ -1038,7 +1028,7 @@ def test_writing_a_field_back_to_its_current_value_still_needs_the_guard(
     就成了一次廉价的 id 探测；而 `avatarUrl` 传原值同样会走一遍 `<img src>` 的渲染路径。
     守卫应当按「要写什么」触发，不按「值变没变」触发。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     target, _, _ = _make_user(client, admin, "probe_target", ["*"])
     _, ops, _ = _make_user(
         client, admin, "probe_ops", ["identity:read", "identity:update"]
@@ -1065,7 +1055,7 @@ def test_delegated_role_can_rename_a_normal_user_but_not_touch_email(
     上一轮的用例用的是挂着 `*` 的目标（`["*"]` 是最省事的「比我高」），
     于是只走了「目标是超管」这一支，把另一支的回归整个绕开了（R9-03）。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     # 目标带 `template_pack:create`：操作者没有这个权限码，严格判定会拒；轻判定才会放行。
     # 用 `template_pack:create` 而不是 `task:read`，是因为三层权限上线后 `task:read`
     # 属于团队基础权限、人人都有，拿它构造「目标比我高」已经不成立了。

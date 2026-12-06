@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import asyncio
 
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
-    admin_headers,
     blob_exists,
     fetch_asset,
     fetch_group_rows,
