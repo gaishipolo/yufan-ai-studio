@@ -33,9 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import email.utils
-import ipaddress
 import random
-import socket
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -45,6 +43,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
+from core.net import host_ip_literal
 from infra.driver_config import DriverSettings, driver_config
 
 # 这些状态码重试有意义：限流、网关抖动、上游重启。
@@ -159,41 +158,6 @@ def reset_http_client() -> None:
     _HTTP = None
 
 
-def _numeric_host(host: str) -> ipaddress.IPv4Address | None:
-    """数字形式的主机：`2130706433` 是 127.0.0.1，`0x7f000001` 同理。
-
-    `ipaddress.ip_address()` 只认点分十进制，于是这种写法被当成**域名**放过 ——
-    而浏览器与 curl 都会把它解析成回环地址。这不是「奇怪的输入」，是教科书级的
-    SSRF 绕过写法。
-
-    **点分的遗留写法同样要拦**：`0177.0.0.1`（前导 0 是八进制）、`127.1`（少写的段补 0）、
-    `127.000.000.001` 在 inet_aton 语义下也都是 127.0.0.1 —— 校验把它们当域名放行，
-    底层连接却连到回环地址。同一个攻击面，只堵一半等于没堵。
-
-    这里**用平台的 `socket.inet_aton`** 判定，而不是自己重写一遍点分语义：
-    平台解析器与真正建立连接时用的是同一套规则，判据才不会与现实脱节
-    （自己写的那版很容易在「几段、补 0 在前还是在后」这种细节上写错）。
-    """
-    text = host.strip("[]").lower()
-    value: int | None = None
-    try:
-        if text.startswith("0x"):
-            value = int(text, 16)
-        elif text.isdigit():
-            value = int(text, 10)
-    except ValueError:
-        value = None
-    if value is not None:
-        if value > 0xFFFFFFFF:
-            return None
-        return ipaddress.IPv4Address(value)
-    # 点分遗留写法：交给平台解析器判定它到底是几进制的几段
-    try:
-        packed = socket.inet_aton(text)
-    except OSError:
-        return None
-    return ipaddress.IPv4Address(packed)
-
 
 def validate_public_url(
     url: str,
@@ -208,7 +172,8 @@ def validate_public_url(
 
     配了 `allowed_hosts` 就只认白名单（生产必须配）；没配时退回黑名单兜底，
     只拒绝非公网 IP 字面量与明显的内网域名。**IP 字面量**按 inet_aton 语义判定，
-    `0177.0.0.1`、`127.1` 这类遗留写法与 `2130706433` 一样算。
+    `0177.0.0.1`、`127.1` 这类遗留写法与 `2130706433` 一样算 —— 判定在
+    `core.net.host_ip_literal`，与限流键共用同一份。
     **兜底不解析 DNS**，域名解析到内网时拦不住，所以它只能防「手滑」，防不了「被攻击」。
 
     `label` 只是报错前缀，让调用方看得出是哪条链拦的；判定规则不因它而变。
@@ -225,11 +190,10 @@ def validate_public_url(
             raise ValueError(f"{label} host 不在白名单里：{host}")
         return
 
-    addr: ipaddress.IPv4Address | ipaddress.IPv6Address | None
-    try:
-        addr = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        addr = _numeric_host(host)
+    # 字面量判定只有一份（`core.net.host_ip_literal`）：限流键与出网校验共用，
+    # 否则同一个地址在两处是两套口径 —— 换一种写法就换一个限流桶，或者被当成
+    # 域名放行。
+    addr = host_ip_literal(host)
     if addr is not None and (
         addr.is_private or addr.is_loopback or addr.is_link_local or not addr.is_global
     ):
