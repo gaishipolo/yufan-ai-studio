@@ -13,7 +13,7 @@
 | `/library` | library | shell | `page:library` | 资产与数据 / 资产库 |
 | `/llm` | llm | shell | `page:llm` | 运维 / LLM 配置 |
 | `/login` | auth | bare | — | — |
-| `/ops` | ops | shell | `page:ops` | 运维 / 运维 |
+| `/ops` | ops | shell | `page:ops` | 运维 / 运维面板 |
 | `/shots` | shots | shell | `page:shots` | 模板与镜头 / 镜头库 |
 | `/storyboards` | storyboards | shell | `page:storyboards` | 模板与镜头 / 分镜模板库 |
 | `/studio` | studio | shell | `page:studio` | 创作 / 生成工作台 |
@@ -40,7 +40,7 @@
 - **系统管理**（order 9）
   - 用户与权限 → `/system/user-access`
 - **运维**（order 10）
-  - 运维 → `/ops`
+  - 运维面板 → `/ops`
   - LLM 配置 → `/llm`
 
 ## 模块清单

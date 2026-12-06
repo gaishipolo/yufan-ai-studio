@@ -15,16 +15,15 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Iterator
 
 import pytest
+from auth_support import ADMIN, admin_headers, login, suffix
 from fastapi.testclient import TestClient
 
 from core import audit
 
 API = "/api/v1/identity"
-ADMIN = ("admin", "admin@12345")
 
 
 @pytest.fixture(autouse=True)
@@ -47,20 +46,6 @@ def captured() -> Iterator[list[audit.AuditEntry]]:
     yield entries
 
 
-def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    resp = client.post(f"{API}/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
-
-
-def _admin(client: TestClient) -> dict[str, str]:
-    return _login(client, *ADMIN)
-
-
-def _suffix() -> str:
-    return uuid.uuid4().hex[:6]
-
-
 def _make_role(client: TestClient, admin: dict[str, str], perms: list[str]) -> dict:
     # 页面门控（core.pages）：identity 的接口只有在「用户与权限」这一页被授予时
     # 才有效。测试里造的是「只授接口、不授页面」的账号，直接加权限会被门控关掉，
@@ -69,7 +54,7 @@ def _make_role(client: TestClient, admin: dict[str, str], perms: list[str]) -> d
     perms = list(perms)
     if "*" not in perms and any(code.startswith("identity:") for code in perms):
         perms.append("page:user-access")
-    code = f"audit_role_{_suffix()}"
+    code = f"audit_role_{suffix()}"
     resp = client.post(
         f"{API}/roles", json={"code": code, "name": code, "permissions": perms}, headers=admin
     )
@@ -81,7 +66,7 @@ def _make_user(
     client: TestClient, admin: dict[str, str], perms: list[str]
 ) -> tuple[dict, dict[str, str]]:
     role = _make_role(client, admin, perms)
-    username = f"audit_{_suffix()}"
+    username = f"audit_{suffix()}"
     resp = client.post(
         f"{API}/users",
         json={
@@ -93,7 +78,7 @@ def _make_user(
         headers=admin,
     )
     assert resp.status_code == 201, resp.text
-    return resp.json()["data"], _login(client, username, "pass-12345")
+    return resp.json()["data"], login(client, username, "pass-12345")
 
 
 def _only(entries: list[audit.AuditEntry], action: str) -> audit.AuditEntry:
@@ -110,7 +95,7 @@ def test_granting_permissions_leaves_a_diff(
     注意「个人授权」与「角色权限」是两层：这里先落一层个人授权，
     再改它，`detail` 才是真正的前后差集（空 → 三条不是差集，是初始化）。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _ = _make_user(client, admin, [])
     first = client.put(
         f"{API}/users/{user['id']}/permissions",
@@ -141,7 +126,7 @@ def test_role_permission_change_records_removal_too(
     client: TestClient, captured: list[audit.AuditEntry]
 ) -> None:
     """撤权方向也要留痕：只说「更新成功」等于什么都没说。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     role = _make_role(client, admin, ["task:read", "library:read"])
 
     resp = client.put(
@@ -160,7 +145,7 @@ def test_role_permission_change_records_removal_too(
 def test_role_assignment_records_from_and_to(
     client: TestClient, captured: list[audit.AuditEntry]
 ) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _ = _make_user(client, admin, ["task:read"])
     other = _make_role(client, admin, ["library:read"])
 
@@ -181,7 +166,7 @@ def test_password_reset_is_audited_without_the_password(
     client: TestClient, captured: list[audit.AuditEntry]
 ) -> None:
     """重置口令是最强提权面：必须留痕，但**绝不能**把口令写进审计表。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _ = _make_user(client, admin, ["task:read"])
 
     resp = client.post(
@@ -201,7 +186,7 @@ def test_deactivate_via_patch_is_audited(
     client: TestClient, captured: list[audit.AuditEntry]
 ) -> None:
     """PATCH 的 `isActive: false` 与 DELETE 是同一条能力，留痕也要同口径。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _ = _make_user(client, admin, ["task:read"])
 
     resp = client.patch(
@@ -243,13 +228,13 @@ def test_self_email_change_is_audited(
     client: TestClient, captured: list[audit.AuditEntry]
 ) -> None:
     """自助改邮箱是接管账号的第一步，必须能查到「谁什么时候改的」。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, headers = _make_user(client, admin, [])
     captured.clear()
 
     resp = client.patch(
         f"{API}/me",
-        json={"email": f"audit_{_suffix()}@example.test", "currentPassword": "pass-12345"},
+        json={"email": f"audit_{suffix()}@example.test", "currentPassword": "pass-12345"},
         headers=headers,
     )
     assert resp.status_code == 200, resp.text
@@ -265,13 +250,13 @@ def test_admin_email_change_is_audited(
     client: TestClient, captured: list[audit.AuditEntry]
 ) -> None:
     """管理员改他人找回入口：原先只有启停留痕，改邮箱反而没有。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _ = _make_user(client, admin, [])
     captured.clear()
 
     resp = client.patch(
         f"{API}/users/{user['id']}",
-        json={"email": f"audit_{_suffix()}@example.test"},
+        json={"email": f"audit_{suffix()}@example.test"},
         headers=admin,
     )
     assert resp.status_code == 200, resp.text
@@ -286,7 +271,7 @@ def test_admin_revoke_sessions_is_audited(
     client: TestClient, captured: list[audit.AuditEntry]
 ) -> None:
     """踢下线等于拿走访问权：谁踢的、踢掉几条，都要能查。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _ = _make_user(client, admin, [])
     captured.clear()
 
@@ -302,15 +287,15 @@ def test_group_rename_is_audited(
     client: TestClient, captured: list[audit.AuditEntry]
 ) -> None:
     """小组改名会改变成员在界面上的可见分组，改名动作也要留痕。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     group = client.post(
-        f"{API}/groups", json={"name": f"audit_g_{_suffix()}"}, headers=admin
+        f"{API}/groups", json={"name": f"audit_g_{suffix()}"}, headers=admin
     ).json()["data"]
     captured.clear()
 
     resp = client.patch(
         f"{API}/groups/{group['id']}",
-        json={"name": f"audit_g2_{_suffix()}"},
+        json={"name": f"audit_g2_{suffix()}"},
         headers=admin,
     )
     assert resp.status_code == 200, resp.text
@@ -324,7 +309,7 @@ def test_role_manager_cannot_rename_a_role_above_them_or_a_builtin(
     client: TestClient,
 ) -> None:
     """`identity:role:manage` 不等于能改强于自己的角色名或内置角色名。"""
-    admin = _admin(client)
+    admin = admin_headers(client)
     roles = client.get(f"{API}/roles", headers=admin).json()["data"]
     editor = next(row for row in roles if row["code"] == "editor")
     super_role = next(row for row in roles if row.get("isSuperuser"))

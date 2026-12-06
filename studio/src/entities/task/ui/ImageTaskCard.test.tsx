@@ -76,3 +76,27 @@ describe('ImageTaskCard · 花费', () => {
     expect(container.querySelector('p.min-h-4')).not.toBeNull();
   });
 });
+
+describe('ImageTaskCard · 状态语言', () => {
+  it('已完成的生图摆墨块角标', () => {
+    render(<ImageTaskCard item={item} {...props} />);
+
+    expect(screen.getByText('已完成').className).toContain('bg-primary');
+  });
+
+  it('生成中的生图在封面下缘压斜纹进度带', () => {
+    const { container } = render(
+      <ImageTaskCard item={{ ...item, status: 'running', group: 'running', progress: 40 }} {...props} />,
+    );
+
+    expect(container.querySelector('.tex-stripe-brand')).not.toBeNull();
+  });
+
+  it('失败的生图：纸卡描边转朱红', () => {
+    const { container } = render(
+      <ImageTaskCard item={{ ...item, status: 'failed', group: 'failed' }} {...props} />,
+    );
+
+    expect((container.querySelector('article') as HTMLElement).className).toContain('border-brand');
+  });
+});

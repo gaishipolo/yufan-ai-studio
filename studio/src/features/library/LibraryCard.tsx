@@ -133,22 +133,17 @@ export function LibraryCard({
         <button
           type="button"
           onClick={() => onAction('open', asset)}
-          className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-          aria-label={`查看 ${title}`}
+          className={cn(
+            'block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+            /* 文本资产的预览与徽标都挪到了按钮外面，按钮自身没有内容 ——
+               用比例撑住这块高度，位置与原来一致。 */
+            asset.kind === 'text' && 'aspect-[4/3]',
+          )}
+          /* 无障碍名带上类型：按钮旁边的类型名是可见文本，
+             axe's label-content-name-mismatch 要求它出现在无障碍名里。 */
+          aria-label={`查看 ${title}（${KIND_LABEL[asset.kind] ?? ''}）`}
         >
-          {asset.kind === 'text' ? (
-            /* 文本资产没有缩略图：不去请求 /thumbnail，直接用摘要画一张文字卡。
-               `pt-7` 让开左上角 20px 的勾选框、`right-1.5 top-1.5` 的类型徽标，
-               否则首行开头会被勾选框压掉、行尾会被徽标吃掉（真机截图踩过）。 */
-            <div className="relative flex aspect-[4/3] flex-col overflow-hidden bg-panel-soft px-2.5 pb-2.5 pt-7">
-              <pre className="line-clamp-5 whitespace-pre-wrap break-words font-sans text-xs text-ink-soft">
-                {asset.textExcerpt?.trim() || '（空文本）'}
-              </pre>
-              <span className="absolute right-1.5 top-1.5 rounded-pill border border-line-soft bg-panel px-1.5 py-px text-micro text-ink-mute">
-                文本
-              </span>
-            </div>
-          ) : (
+          {asset.kind === 'text' ? null : (
             <>
               <CoverImage
                 src={asset.coverUrl ?? undefined}
@@ -165,29 +160,54 @@ export function LibraryCard({
               )}
             </>
           )}
-          {asset.kind === 'text' ? (
-            /* 文字卡是白底，那层深色渐变压上去只剩一条黑带、还会盖住摘要末行；
-               右上角已经有「文本」徽标，其余信息不再重复。只有回收站的天数要留。 */
-            view === 'trash' && days != null ? (
-              <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-scrim/[0.62] px-1 text-xs text-white/90">
-                {expired ? '已过期' : `剩余 ${days} 天`}
-              </span>
-            ) : null
-          ) : (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 bg-gradient-to-t from-scrim/[0.62] via-scrim/[0.28] to-transparent px-2 pb-1.5 pt-7">
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-white/95">
-                <Icon size={11} />
-                {KIND_LABEL[asset.kind]}
-              </span>
-              {view === 'trash' && days != null && (
-                <span className="rounded bg-black/40 px-1 text-xs text-white/90">
-                  {expired ? '已过期' : `剩余 ${days} 天`}
-                </span>
-              )}
-            </div>
-          )}
         </button>
 
+        {/* 预览、类型名、回收站天数都放在按钮**外面**。
+
+            原因不是好看，是无障碍：按钮里的**可见文本**必须出现在它的无障碍名里
+            （axe 的 label-content-name-mismatch，serious）。原来按钮里压着「图片」
+            这类类型名，无障碍名却只有「查看 X」—— 扫描直接报违规。文本资产更极端：
+            按钮里压着整段摘要，无障碍名不可能装下。
+
+            挪出来之后：内容仍是卡片的内容（读屏读到的是摘要），
+            按钮的无障碍名仍是「查看 X（文本）」，而按钮里没有可见文本可对。 */}
+        {asset.kind === 'text' ? (
+          <>
+            {/* 文本资产没有缩略图：不去请求 /thumbnail，直接用摘要画一张文字卡。
+                `pt-7` 让开左上角 20px 的勾选框、`right-1.5 top-1.5` 的类型徽标，
+                否则首行开头会被勾选框压掉、行尾会被徽标吃掉（真机截图踩过）。 */}
+            <div className="pointer-events-none absolute inset-0 flex flex-col overflow-hidden bg-panel-soft px-2.5 pb-2.5 pt-7">
+              <pre className="line-clamp-5 whitespace-pre-wrap break-words font-sans text-xs text-ink-soft">
+                {asset.textExcerpt?.trim() || '（空文本）'}
+              </pre>
+            </div>
+            <span className="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-xs border border-line-soft bg-panel px-1.5 py-px font-mono text-micro text-ink-mute">
+              文本
+            </span>
+          </>
+        ) : (
+          <>
+            {/* 类型角标：与任务卡、镜头库的角标同一套语言（等宽 + 半透明底）。
+                原来靠一条渐变条把类型名压在图的下沿，一屏几十张卡就是几十条渐变 ——
+                纸面被压脏了，类型名反而看不清。 */}
+            <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro text-white backdrop-blur-[6px]">
+              <Icon size={10} />
+              {KIND_LABEL[asset.kind]}
+            </span>
+            {view === 'trash' && days != null && (
+              <span className="pointer-events-none absolute bottom-2 right-2 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro tabular-nums text-white">
+                {expired ? '已过期' : `剩余 ${days} 天`}
+              </span>
+            )}
+          </>
+        )}
+        {/* 文字卡是白底，那层深色渐变压上去只剩一条黑带、还会盖住摘要末行；
+            右上角已经有「文本」徽标，其余信息不再重复。只有回收站的天数要留。 */}
+        {asset.kind === 'text' && view === 'trash' && days != null ? (
+          <span className="pointer-events-none absolute bottom-2 right-2 z-10 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro tabular-nums text-white">
+            {expired ? '已过期' : `剩余 ${days} 天`}
+          </span>
+        ) : null}
         {/* 勾选框要在**任意**底图上都看得见。原来未选中是「白底 + 白边 + 只在
             hover 出现」，压在白色素材上整块消失，触屏也没有 hover 可等。
             现在用「白底 + 深描边 + 白色外晕 + 投影」：
@@ -196,7 +216,7 @@ export function LibraryCard({
             语义也对：空心 = 未选中，不再是「一块深灰方块」（那看起来像已勾）。 */}
         <label
           className={cn(
-            'absolute left-1.5 top-1.5 grid size-[20px] cursor-pointer place-items-center rounded-md border transition',
+            'absolute left-1.5 top-1.5 grid size-[24px] cursor-pointer place-items-center rounded-md border transition',
             'focus-within:ring-2 focus-within:ring-primary/70',
             selected
               ? 'border-2 border-primary bg-primary text-white shadow-pick-on'
@@ -210,7 +230,7 @@ export function LibraryCard({
             checked={selected}
             onChange={() => onToggle(asset.id)}
           />
-          <Check size={13} strokeWidth={3} />
+          <Check size={14} strokeWidth={3} />
         </label>
 
         {asset.visibility !== 'personal' && view !== 'trash' && (
@@ -227,13 +247,14 @@ export function LibraryCard({
         <button
           type="button"
           onClick={() => onAction('open', asset)}
-          className="truncate text-left text-body font-medium leading-5 text-ink hover:text-primary-deep"
+          className="line-clamp-2 text-left font-serif text-num leading-[1.25] text-ink hover:text-primary-deep"
           title={asset.name}
         >
           {title}
         </button>
         <p className="truncate text-body leading-4 text-ink-mute">{context.join(' · ')}</p>
-        <p className="min-h-4 truncate text-xs leading-4 text-ink-mute/85">
+        {/* 体积与时长是数据：等宽 + tabular，一列数字能竖着扫。 */}
+        <p className="min-h-4 truncate font-mono text-xs tabular-nums text-ink-mute">
           {facts.join(' · ')}
         </p>
 

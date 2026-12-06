@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from test_task_api import _bearer
+from identity_support import bearer as _bearer
 from tests_template_helpers import ADMIN, API
 
 from core.ports.billing import TaskCost

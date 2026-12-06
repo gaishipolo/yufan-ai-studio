@@ -11,8 +11,9 @@
 
 from __future__ import annotations
 
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
-from library_support import LIB_RW, admin_headers, make_user, suffix, upload_image
+from library_support import LIB_RW, make_user, upload_image
 
 PERMS = [*LIB_RW, "library:tag:manage"]
 

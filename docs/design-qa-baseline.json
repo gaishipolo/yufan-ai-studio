@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-12-06T06:37:02.821Z",
+  "sources": {
+    "loginScan": true,
+    "authScan": true,
+    "pipeline": true,
+    "visualComparison": true,
+    "visualComparisonAuth": true
+  },
+  "screens": {
+    "login": 2,
+    "auth": 14
+  },
+  "violations": [],
+  "blockingViolations": 0,
+  "failedSteps": [],
+  "unstableComparisons": []
+}

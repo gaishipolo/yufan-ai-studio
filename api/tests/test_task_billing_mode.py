@@ -246,7 +246,7 @@ def test_reference_video_duration_is_rejected_at_intake(
     client: TestClient, api: str, duration: float, message: str
 ) -> None:
     """受理期就拒：用户不用等生成跑完才发现素材不对。"""
-    from library_support import admin_headers
+    from auth_support import admin_headers
 
     headers = admin_headers(client)
     me = client.get(f"{api}/identity/me", headers=headers).json()["data"]
@@ -267,7 +267,7 @@ def test_reference_video_duration_is_rejected_at_intake(
 
 def test_reference_video_total_duration_is_rejected(client: TestClient, api: str) -> None:
     """两段各 9 秒的单看都合法，凑起来 18 秒就超了 —— 逐段检查查不出来。"""
-    from library_support import admin_headers
+    from auth_support import admin_headers
 
     headers = admin_headers(client)
     me = client.get(f"{api}/identity/me", headers=headers).json()["data"]
@@ -289,7 +289,7 @@ def test_reference_video_total_duration_is_rejected(client: TestClient, api: str
 
 def test_reference_video_within_limits_is_accepted(client: TestClient, api: str) -> None:
     """合法时长不该被误伤。"""
-    from library_support import admin_headers
+    from auth_support import admin_headers
 
     headers = admin_headers(client)
     me = client.get(f"{api}/identity/me", headers=headers).json()["data"]

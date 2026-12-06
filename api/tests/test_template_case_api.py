@@ -14,8 +14,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
-from library_support import LIB_RW, admin_headers, make_user, set_visibility, suffix
+from library_support import LIB_RW, make_user, set_visibility
 from tests_template_helpers import png_bytes, upload_shared, video_bytes
 
 API = "/api/v1/template-cases"

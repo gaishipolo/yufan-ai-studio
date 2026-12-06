@@ -11,7 +11,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
-from test_template_spec_api import API, _draft, _headers, _media, _save
+from test_template_spec_api import API
+from tests_template_helpers import spec_draft as _draft
+from tests_template_helpers import spec_headers as _headers
+from tests_template_helpers import spec_media as _media
+from tests_template_helpers import spec_save as _save
 
 from core.exceptions import Unauthorized
 from modules.template_pack import spec_service

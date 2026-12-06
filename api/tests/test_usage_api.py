@@ -18,108 +18,19 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, make_user
-
-TODAY = datetime.now(UTC).date()
-
-
-def _insert_video(
-    *,
-    author_id: str,
-    author_name: str,
-    status: str,
-    created_at: datetime,
-    duration_sec: int = 12,
-    title: str = "用量测试视频",
-    template_key: str = "",
-    template_name: str = "",
-    template_version: int | None = None,
-    derived_from_task_id: str | None = None,
-) -> str:
-    """插一行视频任务。绕开接口是因为接口造不出 `completed` / `failed` 的行。"""
-    from db.session import get_session_factory
-    from modules.task.models import VideoTask
-
-    async def run() -> str:
-        async with get_session_factory()() as session:
-            row = VideoTask(
-                title=title,
-                prompt="用量测试",
-                status=status,
-                model="Seedance 2.5",
-                model_id="seedance-2.5",
-                duration_sec=duration_sec,
-                aspect_ratio="9:16",
-                author_id=author_id,
-                author_name=author_name,
-                reference_library_ids=[],
-                template_key=template_key or None,
-                template_name=template_name or None,
-                template_version=template_version,
-                derived_from_task_id=derived_from_task_id,
-            )
-            row.created_at = created_at
-            row.updated_at = created_at
-            session.add(row)
-            await session.commit()
-            return row.id
-
-    return asyncio.run(run())
-
-
-def _insert_image(
-    *,
-    owner_id: str,
-    status: str,
-    created_at: datetime,
-    count: int = 1,
-    name: str = "用量测试生图",
-    template_key: str = "",
-    template_name: str = "",
-    template_version: int | None = None,
-) -> str:
-    from db.session import get_session_factory
-    from modules.image.models import ImageJob
-
-    async def run() -> str:
-        async with get_session_factory()() as session:
-            row = ImageJob(
-                name=name,
-                prompt="用量测试",
-                status=status,
-                model="Agnes Image 2.5 Flash",
-                model_id="agnes-image-2.5-flash",
-                count=count,
-                size="1024x1024",
-                params_json="",
-                reference_json="",
-                text_json="",
-                progress=100 if status == "succeeded" else 0,
-                cover_url="",
-                owner_id=owner_id,
-                template_key=template_key or None,
-                template_name=template_name or None,
-                template_version=template_version,
-            )
-            row.created_at = created_at
-            row.updated_at = created_at
-            session.add(row)
-            await session.commit()
-            return row.id
-
-    return asyncio.run(run())
+from library_support import make_user
+from usage_support import TODAY
+from usage_support import insert_image as _insert_image
+from usage_support import insert_video as _insert_video
+from usage_support import range_days as _range
 
 
 def _make_user(client: TestClient, permissions: list[str]) -> tuple[dict, dict[str, str]]:
     """造一个只有指定权限的账号，返回 (用户, 请求头)。"""
     admin = admin_headers(client)
     return make_user(client, admin, permissions)
-
-
-def _range(days: int = 30) -> dict[str, str]:
-    start = TODAY - timedelta(days=days - 1)
-    return {"start": start.isoformat(), "end": TODAY.isoformat()}
 
 
 @pytest.fixture

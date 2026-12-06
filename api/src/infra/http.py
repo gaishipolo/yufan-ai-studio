@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import asyncio
 import email.utils
-import ipaddress
 import random
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -44,6 +43,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
+from core.net import host_ip_literal
 from infra.driver_config import DriverSettings, driver_config
 
 # 这些状态码重试有意义：限流、网关抖动、上游重启。
@@ -158,61 +158,48 @@ def reset_http_client() -> None:
     _HTTP = None
 
 
-def _numeric_host(host: str) -> ipaddress.IPv4Address | None:
-    """数字形式的主机：`2130706433` 是 127.0.0.1，`0x7f000001` 同理。
 
-    `ipaddress.ip_address()` 只认点分十进制，于是这种写法被当成**域名**放过 ——
-    而浏览器与 curl 都会把它解析成回环地址。这不是「奇怪的输入」，是教科书级的
-    SSRF 绕过写法。
-    """
-    text = host.strip("[]").lower()
-    try:
-        if text.startswith("0x"):
-            value = int(text, 16)
-        elif text.isdigit():
-            value = int(text, 10)
-        else:
-            return None
-    except ValueError:
-        return None
-    if value > 0xFFFFFFFF:
-        return None
-    return ipaddress.IPv4Address(value)
-
-
-def validate_public_url(url: str, *, allowed_hosts: frozenset[str] = frozenset()) -> None:
+def validate_public_url(
+    url: str,
+    *,
+    allowed_hosts: frozenset[str] = frozenset(),
+    label: str = "地址",
+) -> None:
     """下载前校验 URL，不合法抛 `ValueError`。
 
     URL 常常来自第三方响应体，而供应商地址本身是运维可配的环境变量——
     配置指错、上游被劫持、响应被篡改都能把它变成 SSRF 入口。
 
     配了 `allowed_hosts` 就只认白名单（生产必须配）；没配时退回黑名单兜底，
-    只拒绝非公网 IP 字面量与明显的内网域名。**兜底不解析 DNS**，
-    域名解析到内网时拦不住，所以它只能防「手滑」，防不了「被攻击」。
+    只拒绝非公网 IP 字面量与明显的内网域名。**IP 字面量**按 inet_aton 语义判定，
+    `0177.0.0.1`、`127.1` 这类遗留写法与 `2130706433` 一样算 —— 判定在
+    `core.net.host_ip_literal`，与限流键共用同一份。
+    **兜底不解析 DNS**，域名解析到内网时拦不住，所以它只能防「手滑」，防不了「被攻击」。
+
+    `label` 只是报错前缀，让调用方看得出是哪条链拦的；判定规则不因它而变。
     """
     parts = urlparse(url)
     if parts.scheme not in ("https", "http"):
-        raise ValueError(f"地址协议不可用：{parts.scheme!r}")
+        raise ValueError(f"{label}协议不可用：{parts.scheme!r}")
     host = (parts.hostname or "").lower()
     if not host:
-        raise ValueError("地址缺少 host")
+        raise ValueError(f"{label}缺少 host")
 
     if allowed_hosts:
         if host not in allowed_hosts:
-            raise ValueError(f"host 不在白名单里：{host}")
+            raise ValueError(f"{label} host 不在白名单里：{host}")
         return
 
-    addr: ipaddress.IPv4Address | ipaddress.IPv6Address | None
-    try:
-        addr = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        addr = _numeric_host(host)
+    # 字面量判定只有一份（`core.net.host_ip_literal`）：限流键与出网校验共用，
+    # 否则同一个地址在两处是两套口径 —— 换一种写法就换一个限流桶，或者被当成
+    # 域名放行。
+    addr = host_ip_literal(host)
     if addr is not None and (
         addr.is_private or addr.is_loopback or addr.is_link_local or not addr.is_global
     ):
-        raise ValueError(f"地址指向非公网 IP：{host}")
+        raise ValueError(f"{label}指向非公网 IP：{host}")
     if host in _BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_SUFFIXES):
-        raise ValueError(f"地址指向内网域名：{host}")
+        raise ValueError(f"{label}指向内网域名：{host}")
 
 
 async def fetch_bytes(

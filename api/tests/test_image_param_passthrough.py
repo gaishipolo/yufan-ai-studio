@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
 
 from modules.image.models import ImageJob, dumps_params, parse_params_json
@@ -17,14 +18,6 @@ from modules.image.pipeline import ImageJobStore
 from modules.image.schema import ImageJobOut
 
 API = "/api/v1"
-
-
-def _login(
-    client: TestClient, username: str = "admin", password: str = "admin@12345"
-) -> dict[str, str]:
-    resp = client.post(f"{API}/identity/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
 
 
 def _job(**overrides: object) -> ImageJob:
@@ -80,7 +73,7 @@ def test_blank_or_broken_json_is_treated_as_no_params() -> None:
 
 def test_unknown_param_is_rejected_at_submit(client: TestClient) -> None:
     """打错字的键要当场 400：被静默忽略的话，用户以为改的值生效了。"""
-    headers = _login(client)
+    headers = admin_headers(client)
     resp = client.post(
         f"{API}/generations/image",
         headers=headers,
@@ -95,7 +88,7 @@ def test_unknown_param_is_rejected_at_submit(client: TestClient) -> None:
 
 def test_declared_param_round_trips_through_the_api(client: TestClient) -> None:
     """模型没声明额外字段时 `params` 也能安全传空对象，接口不被卡住。"""
-    headers = _login(client)
+    headers = admin_headers(client)
     created = client.post(
         f"{API}/generations/image",
         headers=headers,
@@ -111,7 +104,7 @@ def test_declared_param_round_trips_through_the_api(client: TestClient) -> None:
 
 def test_count_above_one_is_rejected_before_submit(client: TestClient) -> None:
     """产物链路只保存一张：多张要在受理期拒绝，不能收了钱只落一张。"""
-    headers = _login(client)
+    headers = admin_headers(client)
 
     top_level = client.post(
         f"{API}/generations/image",

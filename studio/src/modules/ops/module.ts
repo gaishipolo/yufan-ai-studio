@@ -19,7 +19,7 @@ export default defineModule({
       load: () => import('@/pages/ops/OpsPage'),
       permissions: ['page:ops'],
       nav: {
-        label: '运维',
+        label: '运维面板',
         icon: Wrench,
         group: '运维',
         groupOrder: 10,

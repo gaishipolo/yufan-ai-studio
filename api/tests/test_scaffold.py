@@ -171,7 +171,10 @@ def test_generated_module_registers_its_pipeline() -> None:
 
 @pytest.mark.parametrize("with_generation", [False, True])
 def test_every_rendered_file_compiles(with_generation: bool) -> None:
-    for filename, source in render(_plan(with_generation=with_generation)).items():
+    files = render(_plan(with_generation=with_generation))
+    # 渲染不出来时下面的循环一次都不跑，用例会「全绿」——先钉住非空
+    assert files, "渲染结果为空，这条用例会 vacuous 通过"
+    for filename, source in files.items():
         compile(source, filename, "exec")
 
 

@@ -5,76 +5,15 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from identity_support import with_pages
-from library_support import LIB_RW, admin_headers, make_user, upload_image
-
-TEST_PASSWORD = "test-pass-123"
+from identity_support import bearer as _bearer
+from library_support import LIB_RW, make_user, upload_image
 
 # 参考素材用例必须用「声明了能收参考素材」的模型：纯文生视频模型
 # `maxReferences=0`，受理期就会把带素材的请求挡掉，测不到后面的
 # 落库 / 不存在 / 越权判据。
 _REF_MODEL = "libtv-wan3-replacement"
-
-
-def _provision(sub: str, name: str, permissions: tuple[str, ...]) -> None:
-    """给测试主体造一个真实的「用户 + 专属角色 + 权限」组合。
-
-    接入主体解析器之后，权限以数据库为准，自签令牌只会拿到 401，
-    所以这里必须走真实数据；顺带让这些用例真的覆盖「角色 → 权限」展开。
-    固定 id（`u_002` 之类）是为了让 `authorId` 断言有意义。
-    """
-    from core.security import hash_password
-    from db.session import get_session_factory
-    from modules.identity.models import Role, User
-    from modules.identity.service import IdentityService
-
-    async def run() -> None:
-        async with get_session_factory()() as session:
-            service = IdentityService(session)
-            code = f"test-{sub}"
-            role = await service.roles.get_by_code(code)
-            if role is None:
-                role = Role(code=code, name=code, is_builtin=False, sort_order=999)
-                session.add(role)
-                await session.flush()
-            await service.roles.set_permissions(role.id, with_pages(permissions))
-
-            user = await service.users.get(sub)
-            if user is None:
-                user = User(
-                    id=sub,
-                    username=sub,
-                    password_hash=hash_password(TEST_PASSWORD),
-                    display_name=name or sub,
-                    is_active=True,
-                )
-                session.add(user)
-                await session.flush()
-            else:  # 同名主体被多个用例复用时复位状态
-                user.display_name = name or sub
-                user.is_active = True
-                user.password_hash = hash_password(TEST_PASSWORD)
-            await service.users.set_roles(user.id, [role.id])
-            await session.commit()
-
-    asyncio.run(run())
-
-
-def _bearer(
-    client: TestClient,
-    sub: str,
-    name: str = "",
-    permissions: tuple[str, ...] | list[str] = ("*",),
-) -> dict[str, str]:
-    """造账号并登录，返回 Authorization 头。"""
-    _provision(sub, name, tuple(permissions))
-    resp = client.post(
-        "/api/v1/identity/login",
-        json={"username": sub, "password": TEST_PASSWORD},
-    )
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
 
 
 def _create(client: TestClient, api: str, **overrides) -> dict:

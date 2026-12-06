@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import uuid
 
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
-from test_pages import IDENTITY, _admin, _suffix
+from test_pages import IDENTITY
 
 
 def _group(client: TestClient, admin: dict[str, str]) -> dict:
-    name = f"树_{_suffix()}"
+    name = f"树_{suffix()}"
     resp = client.post(f"{IDENTITY}/groups", json={"name": name}, headers=admin)
     assert resp.status_code == 201, resp.text
     return resp.json()["data"]
@@ -42,7 +43,7 @@ def _tree(client: TestClient, headers: dict[str, str]) -> dict:
 
 
 def test_tree_lists_group_members_and_ungrouped(client: TestClient) -> None:
-    admin = _admin(client)
+    admin = admin_headers(client)
     group = _group(client, admin)
     member = _user(client, admin)
     loner = _user(client, admin)
@@ -69,7 +70,7 @@ def test_tree_is_complete_not_paged(client: TestClient) -> None:
 
     这里用「全部启用账号都出现在树里」来钉 —— 组内 + 未分组 == 所有账号。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     # 用户列表最多 100 一页（`MAX_PAGE_SIZE`），所以要翻完才能拿到全集 ——
     # 这正好说明「用列表拼树」在人多时必然少人
     everyone: list[str] = []
@@ -95,7 +96,7 @@ def test_tree_shows_inactive_accounts(client: TestClient) -> None:
 
     「已经不是员工、权限还在」正是需要被看见的情况；隐藏掉等于让它消失。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     gone = _user(client, admin)
     client.delete(f"{IDENTITY}/users/{gone['id']}", headers=admin)
 

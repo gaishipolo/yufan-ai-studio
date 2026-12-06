@@ -718,6 +718,9 @@ export function LibraryWorkspace() {
           <LibraryTagBar
             tags={tags.data ?? []}
             selected={tagIds}
+            /* 没筛选时收起，把首屏让给卡片；有筛选时展开，
+               别让用户看不见自己筛了什么。 */
+            defaultOpen={tagIds.length > 0}
             busy={tags.isPending}
             onChange={changeTags}
             onClear={() => update({ tags: null, page: null })}

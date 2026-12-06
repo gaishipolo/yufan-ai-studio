@@ -24,6 +24,7 @@ from core.ports.billing import (
     BillingSample,
     PendingSettlement,
     SettledCandidate,
+    billing,
     register_billing,
     reset_billing,
 )
@@ -318,6 +319,8 @@ def test_reconcile_is_noop_without_billing_port() -> None:
     from modules.model_driver import maintenance
 
     reset_billing()
+    # 「静默跳过」要有依据：端口确实没接上，才轮不到它
+    assert billing() is None
     asyncio.run(maintenance.run_billing_reconcile())
 
 

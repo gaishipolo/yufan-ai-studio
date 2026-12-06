@@ -1,8 +1,9 @@
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {QueryClientProvider} from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import {render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {MemoryRouter} from 'react-router-dom';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {TagOut, TemplateSpecOut} from '@/shared/api/schema';
 import {useSessionStore} from '@/shared/access/session';
 import {SpecLibrary} from './SpecLibrary';
@@ -287,10 +288,7 @@ beforeEach(() => {
 });
 
 function renderLibrary() {
-  const client = new QueryClient({
-    defaultOptions: {queries: {retry: false}, mutations: {retry: false}},
-  });
-  return render(
+  const client = createTestQueryClient();  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/templates/library']}>
         <SpecLibrary />
@@ -470,9 +468,7 @@ describe('模板库：可选槽位不填也能生成', () => {
 
   function renderOptionalLibrary(spec: TemplateSpecOut = OPTIONAL_SPEC) {
     specState.current = spec;
-    const client = new QueryClient({
-      defaultOptions: {queries: {retry: false}, mutations: {retry: false}},
-    });
+    const client = createTestQueryClient();
     return render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/templates/library']}>
@@ -581,9 +577,7 @@ describe('模板库：可选槽位改成提示词', () => {
 
   function renderSpec(spec: TemplateSpecOut = EDITABLE_SPEC) {
     specState.current = spec;
-    const client = new QueryClient({
-      defaultOptions: {queries: {retry: false}, mutations: {retry: false}},
-    });
+    const client = createTestQueryClient();
     return render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/templates/library']}>
@@ -1213,5 +1207,73 @@ describe('模板库：右栏预估花费', () => {
     renderLibrary();
 
     expect(await screen.findByText('预估花费计算中…')).toBeInTheDocument();
+  });
+});
+
+describe('模板库：窄屏筛选收进弹层（2026-12-05 视觉重做）', () => {
+  const originalMatchMedia = window.matchMedia;
+
+  /* jsdom 里没有 matchMedia，useMediaQuery 会走 fallback。窄屏行为得显式装一个
+     视口才验得到 —— 只让「窄屏」那条查询为真，桌面那条仍为假，页面按手机布局渲染。 */
+  function stubNarrow() {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches: query.includes('max-width: 639px'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    });
+  }
+
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: originalMatchMedia,
+    });
+  });
+
+  beforeEach(() => {
+    specState.current = {...SPEC, tagIds: ['tt-6036']};
+  });
+
+  it('窄屏不再平铺两行标签筛选，改由「筛选」按钮打开弹层', async () => {
+    const user = userEvent.setup();
+    stubNarrow();
+    renderLibrary();
+
+    /* 平铺的那两行不在页面里了 —— 390px 里它们会把作品区挤出屏幕。 */
+    expect(screen.queryByRole('group', {name: '模板维度标签'})).toBeNull();
+
+    await user.click(screen.getByRole('button', {name: /^筛选/}));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('group', {name: '模板维度标签'})).toBeInTheDocument();
+  });
+
+  it('选了标签后，筛选按钮上写得出筛了什么', async () => {
+    const user = userEvent.setup();
+    stubNarrow();
+    renderLibrary();
+
+    await user.click(screen.getByRole('button', {name: /^筛选/}));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', {name: /产品/}));
+
+    /* 弹层开着时背景被 Modal 标了 inert（读屏与 getByRole 都进不去），
+       所以先 Esc 关掉弹层 —— 顺带把关闭路径也验了 —— 再回头看触发按钮。 */
+    await user.keyboard('{Escape}');
+
+    /* 收起也要看得见自己筛了什么（与资产库 C4 同一口径）。 */
+    await waitFor(() => {
+      expect(screen.getByRole('button', {name: /^筛选/}).textContent).toContain('产品');
+    });
   });
 });

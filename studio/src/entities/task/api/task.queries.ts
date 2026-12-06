@@ -47,6 +47,14 @@ export function useTaskFeed(params: TaskFeedParams) {
   return useQuery({
     queryKey: taskKeys.feed(owner, params),
     queryFn: () => taskApi.feed(params),
+    /* 切筛选条件时**沿用上一次的 data**，别让整页塌成骨架再撑回来：
+       1. 页签上的计数（全部 / 进行中 / 已完成…）来自 stats。stats 是全量统计、
+          不随筛选变，但 queryKey 变了就会重新拉取 —— 拉取期间 data 是 undefined，
+          计数数字整个消失，页签宽度塌下去、整行横着挪一遍，再弹回来。
+          这就是「切页签时页面抖一下」的真凶。
+       2. 列表本身也会闪：骨架屏 → 内容，高度变了，滚动位置跟着被钳一次。
+       keepPreviousData 两个一起解决（同文件的 useTaskList 也是这么做的）。 */
+    placeholderData: keepPreviousData,
     refetchInterval: query => {
       if (pageHidden()) return false;
       const data = query.state.data as TaskFeedResult | undefined;

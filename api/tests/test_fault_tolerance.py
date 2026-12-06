@@ -224,8 +224,20 @@ async def test_backup_failure_does_not_raise(
 
     monkeypatch.setattr(backup, "create_backup", _boom)
 
+    cleaned: list[tuple[str, int]] = []
+
+    def _prune(out_dir: Any, *, retention_days: int) -> int:
+        cleaned.append((str(out_dir), retention_days))
+        return 0
+
+    monkeypatch.setattr(backup, "prune_backups", _prune)
+
     # 不抛就是通过：调度器靠这个保证「一个任务炸掉不拖垮整轮」
     await backup.backup_loop()
+
+    # 但「不抛」只覆盖了名字承诺的一半。docstring 说「清理过期备份照跑」，
+    # 这一半原来没有任何检查点：把 prune_backups 那行删掉，用例照样绿。
+    assert cleaned == [(str(tmp_path / "backups"), 7)], "备份失败不能把清理拖掉"
 
 
 # --------------------------------------------------------------------------- #

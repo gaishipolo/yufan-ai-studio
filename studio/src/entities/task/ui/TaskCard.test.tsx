@@ -239,3 +239,26 @@ it('已完成父卡仍显示去字幕进度和失败原因', () => {
   } }} {...props} />);
   expect(screen.getByText(/去字幕失败/)).toHaveAttribute('title', '审核失败');
 });
+
+describe('TaskCard · 状态语言', () => {
+  it('生成中的卡在封面下缘压一道朱红斜纹进度带', () => {
+    const { container } = setup({ status: 'running', progress: 42 });
+
+    const band = container.querySelector('.tex-stripe-brand');
+    expect(band).not.toBeNull();
+    expect((band as HTMLElement).getAttribute('style')).toContain('42%');
+  });
+
+  it('失败的卡：纸卡描边转朱红', () => {
+    const { container } = setup({ status: 'failed' });
+
+    expect((container.querySelector('article') as HTMLElement).className).toContain('border-brand');
+  });
+
+  it('已完成的卡摆墨块角标，不再藏起来', () => {
+    setup();
+
+    const badge = screen.getByText('已完成');
+    expect(badge.className).toContain('bg-primary');
+  });
+});

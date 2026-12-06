@@ -140,6 +140,9 @@ def test_port_failure_never_raises(recorder: _Recorder, monkeypatch: pytest.Monk
         )
     )
 
+    # 端口写失败不能反噬任务，也不能留下一条半截的记录
+    assert recorder.calls == [], "写失败时不能有半条记录落库"
+
 
 # --------------------------------------------------------------------------- #
 # 控制器裁定：端口未注册、来源口径、快照截断、终态补拉的门槛

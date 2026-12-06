@@ -30,7 +30,9 @@ if (!username || !password) {
 
 const configPath = path.resolve(process.cwd(), process.argv[2] || 'design.qa.auth.yaml');
 const config = YAML.parse(await fs.readFile(configPath, 'utf8'));
-const baseUrl = (config.project?.baseUrl || 'http://127.0.0.1:5173').replace(/\/$/, '');
+/* QA_BASE_URL 可覆盖端口：默认的 5173 被别的 dev server 占着时，
+   扫描要指向另起的那台（VITE_USE_MOCK=true 的那台）。 */
+const baseUrl = (process.env.QA_BASE_URL || config.project?.baseUrl || 'http://127.0.0.1:5173').replace(/\/$/, '');
 const outputDir = path.resolve(path.dirname(configPath), config.project?.outputDir || '.design-qa');
 const actualDir = path.join(outputDir, 'actual');
 await fs.mkdir(actualDir, { recursive: true });

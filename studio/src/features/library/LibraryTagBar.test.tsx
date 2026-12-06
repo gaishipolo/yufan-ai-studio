@@ -155,3 +155,33 @@ it('直接点取值也会自动选中它的父维度', async () => {
     expect(screen.getByText(/还没有标签/)).toBeInTheDocument();
   });
 });
+
+describe('LibraryTagBar · 收起态（2026-12-05 UX 评审 C4）', () => {
+  it('收起时两行都不画，但已选标签的摘要要留着', async () => {
+    const user = userEvent.setup();
+    render(
+      <LibraryTagBar
+        tags={TAGS}
+        selected={['t1', 't11']}
+        onChange={vi.fn()}
+        onClear={vi.fn()}
+        defaultOpen={false}
+      />,
+    );
+
+    // 收起时维度/取值两行都不占版面
+    expect(screen.queryByRole('group', { name: '维度标签' })).toBeNull();
+    expect(screen.queryByRole('group', { name: '取值标签' })).toBeNull();
+
+    // 收起也要看得见筛了什么，否则用户以为筛选没生效
+    expect(screen.getByText('产品 · 产品 / 3030')).toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: '标签筛选' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('group', { name: '维度标签' })).toBeInTheDocument();
+  });
+});

@@ -7,7 +7,7 @@ import { extendTailwindMerge } from 'tailwind-merge';
  * ## 为什么必须先教 tailwind-merge 认得本项目的字号
  *
  * tailwind-merge 只认识 Tailwind **默认**的字号名（xs/sm/base/lg…）。
- * 本项目的字阶是自定义的（micro/meta/body/lead/title/display/h1/stat），
+ * 本项目的字阶是自定义的（micro/meta/body/lead/title/section/display/h1/num/stat），
  * tailwind-merge 认不出来，就会把 `text-body` 当成**颜色类** ——
  * 于是 `cn('text-body text-ink')` 被判定为两个颜色冲突，
  * 后面的颜色吃掉前面的字号（反过来也一样）。
@@ -30,7 +30,9 @@ const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
       'font-size': [
-        { text: ['micro', 'meta', 'body', 'lead', 'title', 'display', 'h1', 'stat', 'hero'] },
+        /* 新增两级（2026-12-05 视觉重做）：`section` 是区块标题，`num` 是卡片标题。
+           漏登记的后果就是下面那段注释说的：字号被颜色吃掉，且编译期不报错。 */
+        { text: ['micro', 'meta', 'body', 'lead', 'title', 'section', 'display', 'h1', 'num', 'stat', 'hero'] },
       ],
     },
   },

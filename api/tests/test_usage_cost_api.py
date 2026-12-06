@@ -21,9 +21,12 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, make_user
-from test_usage_api import _insert_image, _insert_video, _range
+from library_support import make_user
+from usage_support import insert_image as _insert_image
+from usage_support import insert_video as _insert_video
+from usage_support import range_days as _range
 
 from core.ports.billing import (
     BillingSample,

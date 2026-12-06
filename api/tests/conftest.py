@@ -77,6 +77,35 @@ def _seeded(client: TestClient) -> None:
     _PERIODIC_SNAPSHOT = periodic_jobs()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _isolated_database() -> Iterator[None]:
+    """每个测试文件开始前，把库复位回「刚 seed 完」的状态。
+
+    **为什么必须**：client 与 seed 都是 session 级，整场跑共用同一个 sqlite 文件库。
+    前一个文件造的数据（角色、账号、导出记录、任务……）会被后一个文件看见，
+    于是「唯一超管」「共 N 条」这类断言会**因文件顺序而翻红**。
+
+    实测过（2026-12-06）：`tests/test_export.py` 单跑 35 绿；
+    放在 `tests/test_task_api.py` 之后跑，同一批里 export 的 30 条红；
+    两个文件换个顺序又全绿。污染源是 test_task_api 的默认权限 `("*",)` ——
+    它在共享库里造出了第二个超管，「不能撤掉最后一个超管」那条断言于是从 409 变成 200。
+    守卫本身是对的，是用例之间共享了库。
+
+    仓库自己也记着同一类事故：`tests/test_permission_exceptions.py` 的注释写着
+    「持有 `*` 的**启用**账号会被算作超管等价……留着它会让后面『不能撤掉最后一个超管』
+    那类用例数出 2 个人 —— 实测过一次」。
+
+    **代价**：每个文件多一次清表 + 重新 seed。`seed(reset=True)` 按 `Base.metadata`
+    反序清表（不手写清单），并保留 app_meta 那两张框架记账表 —— 权限目录快照
+    不重灌，启动期的「同步新权限点」不会被这层复位反复触发。
+    实测整场用时增量见 docs/UX_REVIEW_2026-12-05.md §14。
+    """
+    import asyncio
+
+    asyncio.run(seed(reset=True))
+    yield
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _dispose_engine_at_exit() -> Iterator[None]:
     """整场跑完后关掉引擎，别把 sqlite 连接留给 GC。
@@ -173,12 +202,43 @@ def _clean_rate_limit_counters() -> None:
 
     代价是「跨用例累积额度」这类问题测不出来；那种行为由 `test_ratelimit.py`
     （直接构造 `RateLimiter`）和 `test_global_ratelimit.py`（单独起实例）覆盖。
+
+    **这里清的是 `infra` 缓存那一套限流**，不是登录限流（见下一个夹具）。
     """
     import asyncio
 
     from infra import get_cache
 
     asyncio.run(get_cache().clear())
+
+
+@pytest.fixture(autouse=True)
+def _clean_login_throttle() -> Iterator[None]:
+    """每个用例前后清空**登录限流**计数器。
+
+    登录限流的状态住在 `modules.identity.throttle` 的模块级字典里
+    （`_failures` / `_audit_at`），跟上面那个 `infra` 缓存**不是同一个存储**
+    —— 所以全局夹具替不了它，只能各自清。
+
+    为什么收进全局：限流是**进程级**状态，而 `client` 是 session 级、
+    演示账号是共享的。原先只有 `test_identity_api.py` 与 `test_sessions.py`
+    各写一份模块级夹具，等于「只有这两个文件知道自己要清」—— 以后新增一个
+    触发登录的用例文件，作者得记得再抄一份；抄漏了就是跨文件污染。
+
+    **这一条目前是防御性的，不是修 bug**：实测（去掉清零后串行全量与并行全量
+    都是 3003 passed / 14 skipped）证明现有用例之间**没有**发生污染 ——
+    登录成功会自己 `throttle.reset(user_key)` 清掉用户名桶（service.py），
+    而 IP 桶的阈值 50 远高于现有用例的失败次数。把它提到全局是让「谁来清」
+    由框架回答，而不是每个文件各答一遍。
+
+    代价是「跨用例累积额度」这类行为测不出来；限流本身的语义由
+    `test_identity_api.py` 里那几条用例单独覆盖。
+    """
+    from modules.identity import throttle
+
+    throttle.clear()
+    yield
+    throttle.clear()
 
 
 @pytest.fixture

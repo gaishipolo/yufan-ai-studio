@@ -9,107 +9,25 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
-from library_support import LIB_RW, admin_headers, make_user, set_visibility, suffix
-from tests_template_helpers import png_bytes, upload, upload_shared, video_bytes
+from library_support import make_user, set_visibility
+from tests_template_helpers import PERMS, png_bytes, upload, upload_shared, video_bytes
+from tests_template_helpers import spec_draft as _draft
+from tests_template_helpers import spec_headers as _headers
+from tests_template_helpers import spec_media as _media
+from tests_template_helpers import spec_save as _save
 
 from core.template_spec import EXECUTION_PROMPT_LIMIT, MAX_PROMPT
 
 API = "/api/v1/template-specs"
-PERMS = [
-    "template_pack:read",
-    "template_pack:create",
-    "template_pack:publish",
-    "catalog:read",
-    *LIB_RW,
-]
 #: 真实驱动目录里的模型（`_check_model` 会查目录，不能用假 id）。
 MODEL = "libtv-wan3-replacement"
-
-
-def _headers(client: TestClient) -> dict[str, str]:
-    admin = admin_headers(client)
-    _, headers = make_user(client, admin, PERMS)
-    return headers
-
-
-def _media(client: TestClient, headers: dict[str, str]) -> tuple[str, str, str]:
-    # 团队可见：模板发布时固定槽位的素材必须所有复用者都读得到（发布闸）。
-    # 给私有素材的话，用例红在「发布被拒」上，测不到本来要测的那件事。
-    video = upload_shared(
-        client, f"clip-{suffix()}.mp4", "source", video_bytes(2, audio=True), headers=headers
-    )
-    first = upload_shared(client, f"a-{suffix()}.png", "image", png_bytes(), headers=headers)
-    second = upload_shared(client, f"b-{suffix()}.png", "image", png_bytes(), headers=headers)
-    return str(video["id"]), str(first["id"]), str(second["id"])
-
 
 #: 用户填的图片槽位必须圈标签（发布前校验），这些用例不关心标签本身，
 #: 用同一个占位 id —— 发布只检查"有没有给"，不检查"标签还在不在"（那个失败
 #: 在填表页表现为"这个标签下没有素材"，不拦发布）。
 _TAG = "tag-spec-tests"
-
-
-def _draft(
-    video: str,
-    first: str,
-    second: str,
-    *,
-    key: str | None = None,
-    editable: str | None = None,
-    **over: Any,
-) -> dict[str, Any]:
-    draft: dict[str, Any] = {
-        "key": key or f"spec-{suffix()}",
-        "name": "演示规格",
-        "model": MODEL,
-        "params": {},
-        "prompt": "8 秒 · 9:16 竖屏\n\n"
-        + (editable or "{{slot:hero}} 与 {{slot:note}}；原片 {{slot:source}}"),
-        "slots": [
-            {
-                "key": "source",
-                "type": "video",
-                "binding": "fixed",
-                "assetId": video,
-                "position": 0,
-                "label": "原片",
-            },
-            {
-                "key": "hero",
-                "type": "image",
-                "binding": "user",
-                "tagIds": [_TAG],
-                "minCount": 1,
-                "maxCount": 1,
-                "position": 1,
-                "label": "主图",
-            },
-            {
-                "key": "note",
-                "type": "image",
-                "binding": "user",
-                "tagIds": [_TAG],
-                "minCount": 0,
-                "maxCount": 1,
-                "position": 2,
-                "label": "细节",
-                # 可选槽位被**单张引用**时必须写「未选时文案」（发布闸）。
-                # 以前这里用的是整组引用（不需要兜底），那种写法已经不存在了。
-                "emptyText": "细节图",
-                # 这句兜底文案来自正文里的框选段（2026-11-27 起的新规则）。
-                "emptyTextFromAnchor": True,
-            },
-        ],
-    }
-    draft.update(over)
-    return draft
-
-
-def _save(client: TestClient, headers: dict[str, str], draft: dict[str, Any]) -> dict[str, Any]:
-    response = client.post(API, json=draft, headers=headers)
-    assert response.status_code == 200, response.text
-    return response.json()["data"]
 
 
 def test_limits_are_served_from_the_backend(client: TestClient) -> None:

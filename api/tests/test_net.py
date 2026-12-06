@@ -10,11 +10,14 @@
 
 from __future__ import annotations
 
+import ipaddress
+
 import pytest
 from starlette.requests import Request
 
 from core import net
 from core.config import Settings, settings
+from infra.http import validate_public_url
 
 
 def _request(peer: str, forwarded: str | None = None) -> Request:
@@ -129,3 +132,56 @@ def test_client_ip_is_normalized_not_only_the_trust_decision(
     monkeypatch.setattr(settings, "trusted_proxies", "")
     assert net.client_ip(_request("::ffff:203.0.113.9")) == "203.0.113.9"
     assert net.client_ip(_request("203.0.113.9")) == "203.0.113.9"
+
+def test_numeric_host_forms_normalize_to_one_rate_limit_key() -> None:
+    """同一台机器的几种写法必须是**同一个限流键**。
+
+    `ipaddress.ip_address()` 只认严格点分十进制，于是 `0177.0.0.1`、`127.1`、
+    `127.000.000.001`、`2130706433`、`0x7f000001` 在平台解析器眼里全是 127.0.0.1，
+    却会落进五个不同的桶 —— 换一种写法就换一份额度，锁等于不存在。
+    """
+    for spelling in (
+        "0177.0.0.1",
+        "127.1",
+        "127.000.000.001",
+        "2130706433",
+        "0x7f000001",
+    ):
+        assert net._normalized_host(spelling) == "127.0.0.1"
+
+
+def test_numeric_peer_is_recognized_as_a_trusted_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """数值写法的对端就是回环：可信代理名单必须认得出来。
+
+    认不出来 → 完全不读 XFF → 限流全站共用一个桶、审计来源 IP 全是代理。
+    """
+    monkeypatch.setattr(settings, "trusted_proxies", "127.0.0.1")
+    assert net.client_ip(_request("0177.0.0.1", "198.51.100.7")) == "198.51.100.7"
+
+
+def test_forwarded_numeric_form_lands_in_the_same_bucket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """XFF 段写成数值形式时，限流键必须与写成 `127.0.0.1` 是同一个。
+
+    这一条是限流键绕过的那一格：写法不同 ≠ 桶不同。
+    """
+    monkeypatch.setattr(settings, "trusted_proxies", "10.0.0.0/8")
+    assert net.client_ip(_request("10.0.0.1", "0177.0.0.1")) == "127.0.0.1"
+    assert net.client_ip(_request("10.0.0.1", "127.0.0.1")) == "127.0.0.1"
+
+
+def test_outbound_guard_and_rate_limit_share_one_host_parser() -> None:
+    """出网校验与限流键必须是同一份「主机 → IP」判定。
+
+    两边各写一套的后果是**两套口径**：换一种写法就可能换一个限流桶（绕过），
+    或者被当成域名放行（SSRF）。判定只放在 `core.net.host_ip_literal` 一处，
+    这条用例就是防止它再分叉。
+    """
+    assert net.host_ip_literal("0177.0.0.1") == ipaddress.IPv4Address("127.0.0.1")
+    assert net.host_ip_literal("cdn.example.com") is None
+    assert net.host_ip_literal("") is None
+    with pytest.raises(ValueError, match="非公网 IP"):
+        validate_public_url("http://0177.0.0.1/x")

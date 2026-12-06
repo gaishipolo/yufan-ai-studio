@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Wand2 } from 'lucide-react';
 import {
+  BottomActionBar,
   Button,
+  CardBadge,
   CardSkeletonGrid,
-  Chip,
-  CoverImage,
+  CardSpec,
+  ContentCard,
   ErrorState,
   PageHeader,
   Pager,
@@ -20,6 +22,7 @@ import { toast } from '@/shared/lib/toast';
 import { formatDateTime } from '@/shared/lib/format';
 import { useImageModels } from '@/entities/model/api/model.queries';
 import { useCan } from '@/shared/access/use-access';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { ParamFields } from '@/entities/model/ui/ParamFields';
 import { LibraryFlyout } from '@/entities/library/ui/LibraryFlyout';
 import { TextRefPicker } from '@/features/library/TextRefPicker';
@@ -102,12 +105,37 @@ export default function ImagePage() {
   // 否则一次网络抖动就会把用户从第 3 页踢回第 1 页。越界回收统一在 Pager 里做。
   const totalPages = data ? Math.max(1, Math.ceil(total / pageSize)) : 0;
 
+  /* 窄屏（单列）时提交按钮要滚完整页才够得着 —— 把它钉在屏幕底部。
+     宽屏仍留在左侧面板里，不同时出现两个同名按钮。 */
+  const isWide = useMediaQuery('(min-width: 1024px)');
+  /* 素材库悬浮栏是 fixed 面板，底部固定条会压住它 —— 悬浮栏开着时先收底栏 */
+  const flyoutOpen = libraryOpen && maxReferences > 0;
+  const generateButton = (
+    <Button
+      variant="primary"
+      size="lg"
+      block
+      className={cn(isWide && 'mt-3')}
+      icon={<Wand2 size={15} />}
+      loading={pending}
+      disabled={!canSubmit}
+      title={canGenerate ? undefined : '当前账号没有生图权限（image:create）'}
+      onClick={() => void submit()}
+    >
+      开始生成
+    </Button>
+  );
+
 
   return (
     <>
       <PageHeader title="生图" />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.6fr)] 2xl:grid-cols-[minmax(0,0.7fr)_minmax(0,1.9fr)]">
+      <div className={cn(
+        'mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.6fr)] 2xl:grid-cols-[minmax(0,0.7fr)_minmax(0,1.9fr)]',
+        /* 底部操作条是 fixed，会盖住页面最后一块内容 —— 窄屏留出等高的下边距 */
+        !isWide && 'pb-24',
+      )}>
         <Panel className="self-start">
           <PanelHeader title="图片生成" />
 
@@ -181,19 +209,7 @@ export default function ImagePage() {
             onChange={setParam}
           />
 
-          <Button
-            variant="primary"
-            size="lg"
-            block
-            className="mt-3"
-            icon={<Wand2 size={15} />}
-            loading={pending}
-            disabled={!canSubmit}
-            title={canGenerate ? undefined : '当前账号没有生图权限（image:create）'}
-            onClick={() => void submit()}
-          >
-            开始生成
-          </Button>
+          {isWide && generateButton}
         </Panel>
 
         <Panel>
@@ -224,59 +240,72 @@ export default function ImagePage() {
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4">
               {(data?.items ?? []).map((job) => {
                 const chip = imageStatusChipOf(job);
+                const progress = chip?.progress ?? null;
+                /* 状态角标按全站同一套语气：墨块 = 已落定、朱红 = 正在跑、
+                   深朱红 = 坏了、描边空心 = 还在等。 */
+                const badge = chip
+                  ? {
+                      tone:
+                        chip.tone === 'danger'
+                          ? ('danger' as const)
+                          : chip.tone === 'primary'
+                            ? ('brand' as const)
+                            : ('quiet' as const),
+                      /* 角标只放状态词：百分比另起一行朱红等宽 ——
+                         同一个数字在一张卡上出现两次，读的人会愣一下。 */
+                      text: chip.tone === 'primary' ? '生成中' : chip.text,
+                    }
+                  : null;
                 return (
-                  <article
+                  <ContentCard
                     key={job.id}
-                    title={job.errorMessage ?? undefined}
-                    className={cn(
-                      'overflow-hidden rounded-card border border-line-soft bg-panel transition-all',
-                      'hover:border-line-strong',
-                    )}
-                  >
-                    <div className="relative">
-                      <CoverImage
-                        src={imageSrcOf(job)}
-                        seed={job.id}
-                        className="aspect-[4/5] w-full"
-                      />
-                      {chip && (
-                        <div className="absolute left-1.5 top-1.5 z-10">
-                          <Chip tone={chip.tone}>{chip.text}</Chip>
+                    title={job.name}
+                    coverUrl={imageSrcOf(job)}
+                    seed={job.id}
+                    coverClassName="aspect-[4/5] w-full"
+                    badge={badge ? <CardBadge tone={badge.tone}>{badge.text}</CardBadge> : null}
+                    /* 尺寸是规格：与任务卡、镜头库同位置（封面右下角） */
+                    spec={<CardSpec>{job.size}</CardSpec>}
+                    alert={Boolean(job.errorMessage)}
+                    /* 进度带压在封面下缘：与任务卡同一位置，朱红斜纹 = 还在动 */
+                    coverFooter={
+                      progress != null ? (
+                        <div className="absolute inset-x-0 bottom-0 h-[3px] bg-line-soft">
+                          <i
+                            className="block h-full bg-brand tex-stripe-brand transition-[width] duration-500"
+                            style={{ width: `${progress}%` }}
+                          />
                         </div>
-                      )}
+                      ) : null
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-2 text-micro text-ink-mute">
                       {/* 用了参考图要说出来：否则用户对比两张图发现「不像」，也看不出
                           差别在哪——参考图只在提交时存在，成图里是看不出来的 */}
                       {job.referenceLibraryIds?.length ? (
-                        <div className="absolute right-1.5 top-1.5 z-10">
-                          <Chip>参考 {job.referenceLibraryIds.length}</Chip>
-                        </div>
-                      ) : null}
-                      {chip?.progress != null && (
-                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/10">
-                          <div
-                            className="h-full bg-primary transition-all"
-                            style={{ width: `${chip.progress}%` }}
-                          />
-                        </div>
+                        <span className="truncate font-mono tabular-nums">
+                          参考 {job.referenceLibraryIds.length}
+                        </span>
+                      ) : (
+                        <span />
                       )}
+                      {/* 时间是数据：等宽 + tabular，跟尺寸那一列对得上 */}
+                      <span className="ml-auto shrink-0 font-mono tabular-nums">
+                        {formatDateTime(job.createdAt)}
+                      </span>
                     </div>
-                    <div className="px-2 pb-2 pt-1.5">
-                      <p className="truncate text-meta text-ink">{job.name}</p>
-                      <div className="mt-0.5 flex items-center justify-between text-micro text-ink-mute">
-                        {/* 尺寸是规格：等宽排，一列竖着扫就对得上 */}
-                        <span className="font-mono tabular-nums">{job.size}</span>
-                        <span>{formatDateTime(job.createdAt)}</span>
-                      </div>
-                      {job.errorMessage && (
-                        <p
-                          className="mt-1 truncate text-micro text-danger-deep"
-                          title={job.errorMessage}
-                        >
-                          {job.errorMessage}
-                        </p>
-                      )}
-                    </div>
-                  </article>
+                    {progress != null ? (
+                      <p className="font-mono tabular-nums text-brand">{progress}%</p>
+                    ) : null}
+                    {job.errorMessage ? (
+                      <p
+                        className="truncate text-micro text-danger-deep"
+                        title={job.errorMessage}
+                      >
+                        {job.errorMessage}
+                      </p>
+                    ) : null}
+                  </ContentCard>
                 );
               })}
             </div>
@@ -294,13 +323,20 @@ export default function ImagePage() {
       </div>
 
       {/* 悬浮在页面之上、不加遮罩：遮罩会挡住左侧参考图区，拖拽就落不下去了 */}
-      {libraryOpen && maxReferences > 0 && (
+      {flyoutOpen && (
         <LibraryFlyout
           onClose={() => setLibraryOpen(false)}
           max={maxReferences}
           pickedIds={references.map((item) => item.id)}
           onPick={addLibraryAsset}
         />
+      )}
+
+      {/* 窄屏把主按钮钉在底部：单列布局里它离提交点太远 */}
+      {!isWide && !flyoutOpen && (
+        <BottomActionBar>
+          {generateButton}
+        </BottomActionBar>
       )}
 
       <GenerationModelSwitchDialog

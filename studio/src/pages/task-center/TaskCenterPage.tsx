@@ -192,7 +192,13 @@ export default function TaskCenterPage() {
     return [...selected.keys()].filter(id => !visible.has(id)).length;
   }, [selected, items]);
   const stats = data?.stats;
-  const canReadAll = data?.canReadAll ?? false;
+  /* 「任务范围」下拉该不该渲染，看**客户端权限**（首屏就有答案），
+     而不是等接口里的 canReadAll —— 接口回来才渲染，这一行会被整体推走 96px：
+     排序下拉和「只看有成片」跟着平移。用量看板的范围下拉是同一口径
+     （useCan('usage:read:all')）。 */
+  const canReadAll = useCan('task:read:all');
+  /* 后端的说法仍是最终口径：没有跨用户权限时，URL 里残留的 scope=all 要回落。 */
+  const serverCanReadAll = data?.canReadAll ?? false;
 
   /* ---------- LibTV 队列：把「卡在 48%」和「排队第 3 位」分开 ----------
      只有跑着的视频任务才需要问上游；一条批量请求问完这一页，别让 48 张卡各发一次。
@@ -231,10 +237,10 @@ export default function TaskCenterPage() {
   /* ---------- 无跨用户权限时，URL 里残留的 scope=all/team 要回落到 mine，
      否则后端静默降级、下拉里又没有对应选项，筛选状态会悬空 ---------- */
   useEffect(() => {
-    if (data && !canReadAll && scope !== 'mine') {
+    if (data && !serverCanReadAll && scope !== 'mine') {
       patchFilter({ scope: 'mine' });
     }
-  }, [data, canReadAll, scope, patchFilter]);
+  }, [data, serverCanReadAll, scope, patchFilter]);
 
   /* ---------- 选择：只有通用视频任务支持批量删除/收藏 ---------- */
   const toggleSelect = useCallback((id: string, source: TaskFeedSource) => {
@@ -412,31 +418,18 @@ export default function TaskCenterPage() {
           />
         </div>
 
-        {/* 页签与批量条同一行：没勾选时右边是"从模板生成"的入口，勾选后就地换成批量操作，
-          不再让四个不可用按钮常驻页头 */}
+        {/* 页签行右侧常驻「从模板生成」入口。
+          批量条原来也在这行里（勾选后就地替换这个链接），勾一下它就插进文档流，
+          把下面整排卡片顶下去 —— 现在批量条浮在页面底部，这一行不再随勾选状态变化。 */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs items={statusTabs} value={status} onChange={v => patchFilter({ status: v })} />
-        {selected.size > 0 ? (
-          <TaskBulkBar
-            count={selected.size}
-            note={offPageCount > 0 ? `其中 ${offPageCount} 项不在当前页` : undefined}
-            busy={deleteTasks.isPending || deleteImages.isPending || updateTask.isPending}
-            onSelectAll={toggleSelectAll}
-            onClear={() => setSelected(new Map())}
-            onDownload={handleDownload}
-            onCollect={handleCollect}
-            onDelete={requestDelete}
-            canCollect={canCollect}
-            canDelete={canDelete}
-          />
-        ) : (
-          <Link
-            to="/templates/library"
-            className="text-meta font-medium text-ink-mute transition-colors hover:text-primary"
-          >
-            从模板生成 →
-          </Link>
-        )}
+        {/* 状态页签用「墨块反白」：它筛的是「现在在看哪一类」，与左栏当前项同一套规则。 */}
+        <Tabs variant="block" items={statusTabs} value={status} onChange={v => patchFilter({ status: v })} />
+        <Link
+          to="/templates/library"
+          className="text-meta font-medium text-ink-mute transition-colors hover:text-primary"
+        >
+          从模板生成 →
+        </Link>
         </div>
       </div>
 
@@ -495,6 +488,21 @@ export default function TaskCenterPage() {
         busy={isFetching}
         onChange={(next) => {setSelected(new Map()); patchParams({ page: next === 1 ? undefined : String(next) });}}
         className="mt-3 rounded-card border border-line-soft bg-panel"
+      />
+
+      {/* 批量条：勾选后才出现，浮在页面底部（不占文档流 ——
+          勾选与取消勾选时，下面的卡片一像素都不动）。 */}
+      <TaskBulkBar
+        count={selected.size}
+        note={offPageCount > 0 ? `其中 ${offPageCount} 项不在当前页` : undefined}
+        busy={deleteTasks.isPending || deleteImages.isPending || updateTask.isPending}
+        onSelectAll={toggleSelectAll}
+        onClear={() => setSelected(new Map())}
+        onDownload={handleDownload}
+        onCollect={handleCollect}
+        onDelete={requestDelete}
+        canCollect={canCollect}
+        canDelete={canDelete}
       />
 
       <ConfirmDialog

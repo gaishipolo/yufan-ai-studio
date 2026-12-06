@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from auth_support import login
 from fastapi.testclient import TestClient
 
 from db.session import get_session_factory
@@ -29,14 +30,6 @@ API = "/api/v1"
 
 
 # --------------------------------------------------------------- 直连数据库的小工具
-
-
-def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    resp = client.post(
-        f"{API}/identity/login", json={"username": username, "password": password}
-    )
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
 
 
 def _owner_id(client: TestClient, headers: dict[str, str]) -> str:
@@ -121,7 +114,7 @@ def test_达到上限后多出来的一条被拒(
     消息里必须带这两个数：只说「已达上限」，用户不知道自己差几条、
     也不知道是哪个上限，只能反复试。
     """
-    headers = _login(client, "admin", "admin@12345")
+    headers = login(client, "admin", "admin@12345")
     owner = _owner_id(client, headers)
 
     _cap(monkeypatch, 0)  # 先不限：探出这个账号已经积了多少条
@@ -146,7 +139,7 @@ def test_上限为0表示不限(client: TestClient, monkeypatch: Any) -> None:
     部署方有时就是要放开（比如内网自助研究），得有个明确的「关掉」开关，
     而不是靠把上限调成一个很大的数。
     """
-    headers = _login(client, "admin", "admin@12345")
+    headers = login(client, "admin", "admin@12345")
     owner = _owner_id(client, headers)
 
     for _ in range(3):
@@ -163,7 +156,7 @@ def test_一条跑完就能再提交(client: TestClient, monkeypatch: Any) -> No
     这是这道闸门最容易出的错：判据里如果把 completed 也算进去，
     用户一天就只能生 N 张图，而界面上的提示是「在途上限」。
     """
-    headers = _login(client, "admin", "admin@12345")
+    headers = login(client, "admin", "admin@12345")
     owner = _owner_id(client, headers)
 
     _cap(monkeypatch, 0)
@@ -183,7 +176,7 @@ def test_一条跑完就能再提交(client: TestClient, monkeypatch: Any) -> No
 
 def test_别人的在途不影响我(client: TestClient, monkeypatch: Any) -> None:
     """别人的在途不算我的——上限是**每账号**的，不是全局的。"""
-    headers = _login(client, "admin", "admin@12345")
+    headers = login(client, "admin", "admin@12345")
     owner = _owner_id(client, headers)
 
     # 另一个账号的在途
@@ -219,7 +212,7 @@ def test_重试也受在途上限约束(client: TestClient, monkeypatch: Any) ->
     以前只有 `generate()` 检查，失败记录点重试会直接复位成 queued —— 用户
     攒了 N 条在途，再反复把失败的那几条点成 queued，照样挤满共享上游队列。
     """
-    headers = _login(client, "admin", "admin@12345")
+    headers = login(client, "admin", "admin@12345")
     owner = _owner_id(client, headers)
 
     _cap(monkeypatch, 0)

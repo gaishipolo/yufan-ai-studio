@@ -10,8 +10,9 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, make_user
+from library_support import make_user
 
 from core.ports.billing import (
     ModelTemplateEstimate,

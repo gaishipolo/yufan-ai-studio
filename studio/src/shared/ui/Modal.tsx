@@ -177,9 +177,9 @@ export function Modal({
         tabIndex={-1}
         style={{ width }}
         className={cn(
-          /* 弹窗是「压在台面上的东西」：半径给到 16（面板级），
-             配 shadow-pop。它跟白卡的 12 拉开一档，
-             用户不用看描边就知道这层浮在别的东西上面。 */
+          /* 弹窗是「压在台面上的东西」：它靠 shadow-pop 与遮罩浮在别的东西上面，
+             半径不参与这件事 —— 圆角刻度里弹窗与白卡同为 4px（rounded-2xl）。
+             浮不浮起来看投影，不看圆角。 */
           'max-h-[88vh] max-w-[94vw] overflow-auto rounded-2xl bg-panel shadow-pop animate-popIn',
           'outline-none',
           className,

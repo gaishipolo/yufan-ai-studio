@@ -15,6 +15,9 @@ export { SearchInput } from './SearchInput';
 export { FormField, TextInput } from './FormField';
 export type { FormFieldProps } from './FormField';
 
+export { BottomActionBar } from './BottomActionBar';
+export type { BottomActionBarProps } from './BottomActionBar';
+
 export { Switch } from './Switch';
 export type { SwitchProps } from './Switch';
 
@@ -35,6 +38,9 @@ export type { ChipTone } from './Chip';
 
 export { CoverImage } from './CoverImage';
 export type { CoverImageProps } from './CoverImage';
+
+export { ContentCard, CardBadge, CardSpec } from './ContentCard';
+export type { ContentCardProps, CardBadgeTone } from './ContentCard';
 
 /* 参考图控件是业务控件但页面无关：生图（图生图/多图合成）与视频工作台都用它，
    放 entities/image 下会让视频页跨实体引用一份图片实体的 UI。 */

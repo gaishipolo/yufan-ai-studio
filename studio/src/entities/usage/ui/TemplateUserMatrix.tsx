@@ -103,7 +103,7 @@ export function TemplateUserMatrix({ items }: { items: UsageTemplateUserOut[] })
                       className={cn(
                         'rounded-md px-2 py-1.5 text-center font-mono tabular-nums',
                         tone,
-                        value ? 'text-ink' : 'text-ink-mute/50',
+                        value ? 'text-ink' : 'text-ink-mute',
                       )}
                       title={
                         cell
