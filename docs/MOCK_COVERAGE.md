@@ -3,8 +3,8 @@
 # Mock 覆盖率（只记录，不作门禁）
 
 后端端点 171 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 117 条（来自 `mockRouteTable()`），
-按「同方法 + 正则能匹配」判定疑似覆盖 120 条。
+已注册 mock 路由 130 条（来自 `mockRouteTable()`），
+按「同方法 + 正则能匹配」判定疑似覆盖 133 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
 > 一条 handler 可以覆盖多个端点（例如 `/tasks/([\w-]+)` 同时命中详情与删除），
@@ -14,15 +14,15 @@
 
 ## 模块级覆盖率
 
-**4 / 12** 个模块带 `mock.ts`。
+**6 / 12** 个模块带 `mock.ts`。
 
 | 模块 | mock.ts |
 | --- | --- |
 | `auth` | ✓ |
 | `image` | — |
 | `library` | ✓ |
-| `llm` | — |
-| `ops` | — |
+| `llm` | ✓ |
+| `ops` | ✓ |
 | `shots` | — |
 | `storyboards` | — |
 | `studio` | — |
@@ -66,28 +66,15 @@
 | GET | `/api/v1/library/assets/{}/text/versions/{}` |
 | PATCH | `/api/v1/library/tags/{}/parent` |
 | POST | `/api/v1/library/text-assets` |
-| PUT | `/api/v1/llm-config/model-chain` |
-| GET | `/api/v1/llm-config/providers` |
-| PUT | `/api/v1/llm-config/providers` |
-| DELETE | `/api/v1/llm-config/providers/{}` |
-| POST | `/api/v1/llm-config/providers/{}/models:fetch` |
-| POST | `/api/v1/llm-config/providers/{}/rename` |
-| POST | `/api/v1/llm-config/providers/{}/test` |
-| GET | `/api/v1/model-driver/config` |
-| PUT | `/api/v1/model-driver/config` |
 | GET | `/api/v1/model-driver/drivers` |
 | GET | `/api/v1/model-driver/libtv/account` |
 | GET | `/api/v1/model-driver/libtv/consumption` |
 | POST | `/api/v1/model-driver/libtv/progress` |
 | GET | `/api/v1/model-driver/models` |
-| POST | `/api/v1/model-driver/refresh` |
 | POST | `/api/v1/model-driver/tasks` |
 | GET | `/api/v1/model-driver/tasks/{}` |
 | POST | `/api/v1/model-driver/tasks/{}/cancel` |
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
-| POST | `/api/v1/template-specs/debug/rewrite` |
-| PUT | `/api/v1/template-specs/debug/settings` |
-| GET | `/api/v1/template-specs/debug/templates` |
 
-（未命中 51 条；已命中 120 条不在本表重复列出。）
+（未命中 38 条；已命中 133 条不在本表重复列出。）
