@@ -90,7 +90,9 @@ describe('随机改写调试面板', () => {
 
     expect(await screen.findByText('演示模板（demo · v3）')).toBeInTheDocument();
     const system = screen.getByRole('textbox', {name: 'System prompt'});
-    expect(system).toHaveValue('你是提示词改写器。');
+    // 同一处竞态（见下面「已保存配置的回填与恢复」）：模板 option 先渲染，useEffect
+    // 的回填要等下一次 commit 才落到输入框上 —— 只等模板出现就断言，会偶发读到空值。
+    await waitFor(() => expect(system).toHaveValue('你是提示词改写器。'));
 
     await user.selectOptions(screen.getByLabelText('模型'), 'primary/qwen-plus');
     await user.clear(screen.getByLabelText('temperature'));
