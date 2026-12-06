@@ -1,8 +1,8 @@
 import { memo } from 'react';
 import { Play } from 'lucide-react';
-import { cn } from '@/shared/lib/cn';
 import { formatDateTime, formatDuration } from '@/shared/lib/format';
-import { Chip } from '@/shared/ui';
+import { CardBadge, Chip } from '@/shared/ui';
+import type { CardBadgeTone } from '@/shared/ui';
 import { useSessionStore } from '@/shared/access/session';
 import { TASK_STATUS_LABEL, type VideoTask } from '../model/types';
 import { costLabel, costTitle } from '../model/cost';
@@ -25,21 +25,19 @@ export interface TaskCardProps {
   liveProgress?: number;
 }
 
-/* 封面角标的底色：
-   - 在飞（排队中 / 生成中）= 深色遮罩 + 一颗朱红点（全站唯一彩色 = 需要你注意）。
-   - 失败 = 实朱红（失败必须一眼看到）。
-   - 完成 = 不摆角标（画面上没东西可失败，就别占位置）。 */
 /* 状态语言（提案 §1.4）：颜色喊话，纹理表态。
    - 排队中：虚线空心框 —— 在等，还没开始；
    - 生成中：朱红实心 —— 需要你注意；
    - 已完成：墨块 —— 已落定，安静待着；
-   - 失败：深朱红 —— 配合纸卡描边转朱红，整张卡都在喊。 */
-const STATUS_STYLE: Record<VideoTask['status'], string> = {
-  queued: 'border border-dashed border-white/70 bg-scrim/40',
-  running: 'bg-brand',
-  failed: 'bg-brand-deep',
-  completed: 'bg-primary',
-  cancelled: 'border border-dashed border-white/70 bg-scrim/40',
+   - 失败：深朱红 —— 配合纸卡描边转朱红，整张卡都在喊。
+   角标的**实现**与全站共用 `CardBadge`：同一份代码，别再各写一套样式 ——
+   两处各写一次，改一次颜色就要在两个文件里找。 */
+const STATUS_TONE: Record<VideoTask['status'], CardBadgeTone> = {
+  queued: 'quiet',
+  running: 'brand',
+  failed: 'danger',
+  completed: 'ink',
+  cancelled: 'quiet',
 };
 
 export const TaskCard = memo(function TaskCard({
@@ -84,14 +82,11 @@ export const TaskCard = memo(function TaskCard({
       overlay={
         <>
           {/* 状态角标常显：完成是墨块、生成中是朱红、排队是虚线框 ——
-              扫一屏就能分出「哪条还在跑」。 */}
-          <span
-            className={cn(
-              'absolute left-2 top-2 inline-flex items-center gap-1 rounded-xs px-1.5 py-px font-mono text-micro font-semibold tracking-[.06em] text-white backdrop-blur-[6px]',
-              STATUS_STYLE[task.status],
-            )}
-          >
-            {TASK_STATUS_LABEL[task.status]}
+              扫一屏就能分出「哪条还在跑」。位置与规格角标分居封面的左上与右下。 */}
+          <span className="absolute left-2 top-2">
+            <CardBadge tone={STATUS_TONE[task.status]}>
+              {TASK_STATUS_LABEL[task.status]}
+            </CardBadge>
           </span>
 
           {task.status !== 'failed' && task.status !== 'cancelled' && (

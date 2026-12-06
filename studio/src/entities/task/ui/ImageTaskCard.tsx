@@ -1,9 +1,9 @@
 import { memo } from 'react';
 import { Images } from 'lucide-react';
 import type { ImageFeedItem } from '@/shared/api/schema';
-import { cn } from '@/shared/lib/cn';
 import { formatDateTime } from '@/shared/lib/format';
-import { Chip } from '@/shared/ui';
+import { CardBadge, Chip } from '@/shared/ui';
+import type { CardBadgeTone } from '@/shared/ui';
 import { useSessionStore } from '@/shared/access/session';
 import { costLabel, costTitle } from '../model/cost';
 import type { TaskCost } from '../model/types';
@@ -29,14 +29,14 @@ const STATUS_LABEL: Record<string, string> = {
   failed: '生成失败',
 };
 
-/* 角标底色与视频卡同一套语言：在飞 = 深色遮罩 + 朱红点，失败 = 实朱红。 */
 /* 状态语言（提案 §1.4）：与视频卡同一套 ——
-   排队＝虚线空心框，生成中＝朱红实心，已完成＝墨块，失败＝深朱红。 */
-const STATUS_STYLE: Record<string, string> = {
-  queued: 'border border-dashed border-white/70 bg-scrim/40',
-  running: 'bg-brand',
-  succeeded: 'bg-primary',
-  failed: 'bg-brand-deep',
+   排队＝虚线空心框，生成中＝朱红实心，已完成＝墨块，失败＝深朱红。
+   角标的实现共用 `CardBadge`，与视频卡、资产库、生图页是同一份代码。 */
+const STATUS_TONE: Record<string, CardBadgeTone> = {
+  queued: 'quiet',
+  running: 'brand',
+  succeeded: 'ink',
+  failed: 'danger',
 };
 
 /** 任务中心里的生图卡片：与视频卡同栅格、同样可勾选（批量删除 / 下载都支持）。 */
@@ -76,20 +76,25 @@ export const ImageTaskCard = memo(function ImageTaskCard({
       alert={item.status === 'failed'}
       overlay={
         <>
-          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-pill bg-scrim/50 px-1.5 py-px text-micro text-white backdrop-blur-[6px]">
-            <Images size={9} aria-hidden />
+          {/* 类型标记（这是生图不是视频）挪到左下 —— 与资产库的类型角标同位置，
+              状态角标让出左上给状态语言：全站卡片一律「左上状态 · 左下类型 · 右下规格」。 */}
+          <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro text-white backdrop-blur-[6px]">
+            <Images size={10} aria-hidden />
             生图
           </span>
           {/* 状态角标常显：完成是墨块、生成中是朱红、排队是虚线框。 */}
-          <span
-            className={cn(
-              'absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-xs px-1.5 py-px font-mono text-micro font-semibold tracking-[.06em] text-white backdrop-blur-[6px]',
-              item.group === 'attention' ? 'bg-brand' : (STATUS_STYLE[item.status] ?? 'bg-scrim/[0.58]'),
-            )}
-          >
-            {item.group === 'attention'
-              ? '成图待恢复'
-              : (STATUS_LABEL[item.status] ?? item.status)}
+          <span className="absolute left-2 top-2">
+            <CardBadge
+              tone={
+                item.group === 'attention'
+                  ? 'brand'
+                  : (STATUS_TONE[item.status] ?? 'muted')
+              }
+            >
+              {item.group === 'attention'
+                ? '成图待恢复'
+                : (STATUS_LABEL[item.status] ?? item.status)}
+            </CardBadge>
           </span>
           <span className="absolute bottom-2 right-2 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro tabular-nums text-white">
             {/* 后端 size 是 `1024x1024`：x 换成乘号，和模板库参数区同一写法 */}
