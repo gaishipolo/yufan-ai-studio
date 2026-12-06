@@ -308,20 +308,40 @@ export default function RuntimeConfigSection() {
                 );
               }
 
-              if (groupItems.every((item) => item.inputType === 'boolean')) {
+              /* 组里混着开关与数字项时**逐项**渲染。
+                 原来要求整组都是 boolean 才给开关，否则一个开关会退化成一个
+                 要手输 true/false 的文本框 —— 用户根本看不出它是开关。
+                 而本组件的约定一直是「开关是即时动作：切换就保存，不参与
+                 「保存配置」这一批」，逐项渲染才是与这个约定一致的做法。 */
+              if (groupItems.some((item) => item.inputType === 'boolean')) {
                 return (
                   <section key={group} aria-labelledby={titleId}>
                     <SectionHeading id={titleId} title={group} />
                     <div className="mt-3 flex flex-col gap-2">
-                      {groupItems.map((item) => (
-                        <SwitchRow
-                          key={item.key}
-                          item={item}
-                          checked={(drafts[item.key] ?? '') === 'true'}
-                          disabled={!item.editable || mutation.isPending}
-                          onToggle={toggle}
-                        />
-                      ))}
+                      {groupItems.map((item) =>
+                        item.inputType === 'boolean' ? (
+                          <SwitchRow
+                            key={item.key}
+                            item={item}
+                            checked={(drafts[item.key] ?? '') === 'true'}
+                            disabled={!item.editable || mutation.isPending}
+                            onToggle={toggle}
+                          />
+                        ) : (
+                          /* 同一组里，开关有底座、数字项没有，视觉就参差了。
+                             组里混着两类时，非开关项也套上同一个底座。 */
+                          <div
+                            key={item.key}
+                            className="rounded-card border border-line-soft bg-panel-soft/60 px-3.5 py-3"
+                          >
+                            <ConfigRow
+                              item={item}
+                              value={drafts[item.key] ?? ''}
+                              onChange={change}
+                            />
+                          </div>
+                        ),
+                      )}
                     </div>
                   </section>
                 );
