@@ -35,6 +35,15 @@ export default defineConfig({
         'src/main.tsx',
         'src/vite-env.d.ts',
       ],
+      // 覆盖率闸门：只卡 statements 与 branches。functions 只有 66.52% ——
+      // 大量组件只被断言「渲染出了某个元素」，交互分支根本没跑，卡它等于
+      // 逼着写「调用一次就算覆盖」的假用例。
+      // 阈值是实测值（statements 82.13% / branches 81.31%）留缓冲后的水位：
+      // 贴基线会让门禁变成随机事件。
+      thresholds: {
+        statements: 78,
+        branches: 76,
+      },
     },
   },
 });

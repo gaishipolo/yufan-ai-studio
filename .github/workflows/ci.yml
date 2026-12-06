@@ -82,7 +82,15 @@ jobs:
           S3_LIVE_ENDPOINT: http://127.0.0.1:19000
           S3_LIVE_ACCESS_KEY: minioadmin
           S3_LIVE_SECRET_KEY: minioadmin123
-        run: pytest -q
+        # -n auto：worker 数由 xdist 运行时算 —— 有 psutil 时按物理核数，没有则
+        # 按 os.sched_getaffinity 看到的 CPU 数；也可以用环境变量
+        # PYTEST_XDIST_AUTO_NUM_WORKERS 直接指定。具体几个 worker 以 CI 日志为准，
+        # 这里不写死。
+        # 本地实测（api/.venv，pytest 9.2.0，同一套依赖）：串行 453.36s → -n 4 134.90s，
+        # 两边都是 2999 passed / 14 skipped，条数完全一致。
+        # --cov-fail-under=80：实测 83%（29448 条语句 / 未覆盖 5046），留 3 点缓冲
+        # —— CI 机器与本地的覆盖率不一定相同，硬卡 83% 会让门禁变成随机事件。
+        run: pytest -q -n auto --cov=src --cov-report=term:skip-covered --cov-fail-under=80
 
       - name: ruff
         # scripts/ 只在部分开发分支存在，不存在时跳过，避免 main 上误报。
@@ -200,6 +208,12 @@ jobs:
         # 含设计 QA 门禁（npm run qa:gate）：它读入库的扫描摘要
         # docs/design-qa-baseline.json，有阻断级无障碍违规或失败步骤就红。
         run: npm run verify
+
+      - name: 覆盖率闸门
+        # 阈值写在 vitest.config.ts 里（statements 78 / branches 76）。
+        # verify 里已经跑过一遍 test，这里再跑一次带覆盖率的：覆盖率要收集
+        # 全量执行数据，跑子集没有意义。
+        run: npm run test:coverage
       - name: 产物不含演示口令
         # mock 适配器是**动态 import**（`shared/api/http.ts` 特意为此优化），
         # 但那是设计意图，不是门禁：一旦有人改成静态 import，演示口令就进了
