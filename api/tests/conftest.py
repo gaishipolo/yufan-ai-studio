@@ -77,6 +77,35 @@ def _seeded(client: TestClient) -> None:
     _PERIODIC_SNAPSHOT = periodic_jobs()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _isolated_database() -> Iterator[None]:
+    """每个测试文件开始前，把库复位回「刚 seed 完」的状态。
+
+    **为什么必须**：client 与 seed 都是 session 级，整场跑共用同一个 sqlite 文件库。
+    前一个文件造的数据（角色、账号、导出记录、任务……）会被后一个文件看见，
+    于是「唯一超管」「共 N 条」这类断言会**因文件顺序而翻红**。
+
+    实测过（2026-12-06）：`tests/test_export.py` 单跑 35 绿；
+    放在 `tests/test_task_api.py` 之后跑，同一批里 export 的 30 条红；
+    两个文件换个顺序又全绿。污染源是 test_task_api 的默认权限 `("*",)` ——
+    它在共享库里造出了第二个超管，「不能撤掉最后一个超管」那条断言于是从 409 变成 200。
+    守卫本身是对的，是用例之间共享了库。
+
+    仓库自己也记着同一类事故：`tests/test_permission_exceptions.py` 的注释写着
+    「持有 `*` 的**启用**账号会被算作超管等价……留着它会让后面『不能撤掉最后一个超管』
+    那类用例数出 2 个人 —— 实测过一次」。
+
+    **代价**：每个文件多一次清表 + 重新 seed。`seed(reset=True)` 按 `Base.metadata`
+    反序清表（不手写清单），并保留 app_meta 那两张框架记账表 —— 权限目录快照
+    不重灌，启动期的「同步新权限点」不会被这层复位反复触发。
+    实测整场用时增量见 docs/UX_REVIEW_2026-12-05.md §14。
+    """
+    import asyncio
+
+    asyncio.run(seed(reset=True))
+    yield
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _dispose_engine_at_exit() -> Iterator[None]:
     """整场跑完后关掉引擎，别把 sqlite 连接留给 GC。
