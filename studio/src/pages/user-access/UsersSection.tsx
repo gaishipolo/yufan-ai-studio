@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertCircle, Plus, RefreshCw, ShieldCheck, UserRound } from 'lucide-react';
-import { Button, Chip, EmptyState, SearchInput, Select, Skeleton } from '@/shared/ui';
+import { Button, CardBadge, Chip, EmptyState, SearchInput, Select, Skeleton } from '@/shared/ui';
 import { Can } from '@/shared/access/Can';
 import { useSubject } from '@/shared/access/use-access';
 import { cn } from '@/shared/lib/cn';
@@ -261,25 +261,17 @@ export function UsersSection() {
                             {/* 姓名独占一行：「我」「超管」这类身份标记挪到状态行。
                                 它们原来跟名字挤在同一行，姓名列又最窄 ——
                                 两枚 chip 一起占位，名字只剩一个字（实测「老大」被截成「老」）。 */}
-                            <div className="truncate text-xs font-medium text-ink">
+                            <div className="truncate text-body font-medium text-ink">
                               {displayNameOf(user)}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={cn(
-                                  'inline-flex items-center gap-1 text-meta',
-                                  user.isActive ? 'text-ok' : 'text-ink-mute',
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    'h-1.5 w-1.5 rounded-full',
-                                    user.isActive ? 'bg-ok' : 'bg-line-strong',
-                                  )}
-                                  aria-hidden
-                                />
+                              {/* 启用状态：以前是一颗绿点加绿字。纸面上只有墨与朱红
+                                  两种颜色，绿色既不是「墨」也不是「喊话」，多出来
+                                  只会把注意力从真出问题的行上带走。改用全站同一套
+                                  角标：启用 = 墨色描边，停用 = 淡描边。 */}
+                              <CardBadge tone={user.isActive ? 'outline' : 'faint'}>
                                 {user.isActive ? '已启用' : '已停用'}
-                              </span>
+                              </CardBadge>
                               {user.id === subject.id && <Chip tone="primary">我</Chip>}
                               {user.roles.some((role) => role.isSuperuser) && <Chip tone="warn">超管</Chip>}
                             </div>
@@ -290,7 +282,7 @@ export function UsersSection() {
                           @{user.username}
                         </div>
 
-                        <div className="truncate text-meta text-ink-soft" title={user.phone ?? undefined}>
+                        <div className="truncate font-mono text-meta tabular-nums text-ink-soft" title={user.phone ?? undefined}>
                           {user.phone || '—'}
                         </div>
 
@@ -306,10 +298,13 @@ export function UsersSection() {
                           {user.position || '—'}
                         </div>
 
-                        <div className="text-meta text-ink-mute">{formatDateTime(user.createdAt)}</div>
+                        {/* 时间是数据：等宽 + tabular，与手机号那一列对得上 */}
+                        <div className="font-mono text-meta tabular-nums text-ink-mute">
+                          {formatDateTime(user.createdAt)}
+                        </div>
 
                         <div
-                          className="text-meta text-ink-mute"
+                          className="font-mono text-meta tabular-nums text-ink-mute"
                           title={user.lastLoginAt ? `最后登录 ${formatDateTime(user.lastLoginAt)}` : '从未登录'}
                         >
                           {user.lastLoginAt ? formatRelative(user.lastLoginAt) : '从未登录'}
