@@ -82,3 +82,35 @@ describe('去字幕进度轮询', () => {
     client.clear();
   });
 });
+
+describe('切筛选条件时数据不塌陷', () => {
+  /* 「切页签时页面抖一下」的回归守卫（2026-12-05 实测修复）。
+     页签上的计数来自 stats；queryKey 一变就重新拉取，拉取期间 data 是 undefined，
+     计数数字整个消失 → 页签宽度塌下去 → 整行横着挪一遍，再弹回来。
+     keepPreviousData 让新一批数据到达前仍沿用上一批，计数不消失。 */
+  it('换筛选条件后仍沿用上一批 stats，页签计数不消失', async () => {
+    let resolveSecond: ((value: TaskFeedResult) => void) | undefined;
+    vi.mocked(taskApi.feed)
+      .mockResolvedValueOnce({ items: [], total: 12, stats: { all: 12, running: 2 } } as never)
+      .mockImplementationOnce(() => new Promise<TaskFeedResult>(resolve => { resolveSecond = resolve; }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result, rerender } = renderHook(
+      ({ status }: { status: string }) => useTaskFeed({ status } as never),
+      { wrapper, initialProps: { status: 'all' } },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    rerender({ status: 'running' });
+    /* 新一批还在飞：data 不能是 undefined，否则页签计数会塌 */
+    expect(result.current.isFetching).toBe(true);
+    expect(result.current.data?.stats?.all).toBe(12);
+    expect(result.current.isPlaceholderData).toBe(true);
+
+    resolveSecond?.({ items: [], total: 2, stats: { all: 2, running: 2 } } as never);
+    await waitFor(() => expect(result.current.data?.stats?.all).toBe(2));
+    client.clear();
+  });
+});
