@@ -58,7 +58,11 @@ def test_rejects_size_outside_declared_options(size: str) -> None:
 
 def test_accepts_declared_sizes() -> None:
     for size in ("1024x1024", "1024x1536", "1536x1024"):
-        _validate_params(_spec(), _Payload(size=size))  # type: ignore[arg-type]
+        resolved = _validate_params(_spec(), _Payload(size=size))  # type: ignore[arg-type]
+        # 不抛只是半条：收下来的尺寸必须就是声明里的那个值。
+        # 否则用户选了 1024x1536，供应商收到的却是默认的 1024x1024。
+        assert resolved["size"] == size
+        assert resolved["count"] == 1
 
 
 @pytest.mark.parametrize("count", [2, 4])
@@ -89,7 +93,10 @@ def test_missing_schema_does_not_block() -> None:
         provider="echo",
         param_schema={},
     )
-    _validate_params(spec, _Payload(size="任意", count=9))  # type: ignore[arg-type]
+    resolved = _validate_params(spec, _Payload(size="任意", count=9))  # type: ignore[arg-type]
+    # 没声明的参数不进供应商请求：顶层 size / count 也不例外。
+    # （这条把「没写就不校验」的实际口径钉住：不是原样透传，是丢掉。）
+    assert resolved == {}
 
 
 # ---------------- 通用参数：规则只来自 param_schema ----------------

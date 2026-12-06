@@ -68,7 +68,7 @@ def test_same_priority_still_runs_concurrently() -> None:
     第一个会一直等下去，`wait_for` 超时即失败——比断言耗时的浮点比较可靠。
     """
 
-    async def scenario() -> None:
+    async def scenario() -> int:
         bus = EventBus()
         barrier = asyncio.Barrier(2)
 
@@ -80,9 +80,10 @@ def test_same_priority_still_runs_concurrently() -> None:
 
         bus.add("demo.happened", a)
         bus.add("demo.happened", b)
-        await asyncio.wait_for(bus.publish("demo.happened"), timeout=3)
+        return await asyncio.wait_for(bus.publish("demo.happened"), timeout=3)
 
-    asyncio.run(scenario())
+    # 并发是靠 barrier 判的；再钉一条「两个订阅者都真的被调到了」
+    assert asyncio.run(scenario()) == 2, "两个订阅者都要真的被调到"
 
 
 def test_failure_stays_isolated_and_does_not_block_later_levels() -> None:

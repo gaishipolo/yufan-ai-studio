@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
@@ -51,19 +52,29 @@ def test_record_hands_entry_to_sink() -> None:
     assert entry.detail == {"model": "m", "count": 2}
 
 
-def test_sink_failure_never_breaks_business() -> None:
+def test_sink_failure_never_breaks_business(caplog: pytest.LogCaptureFixture) -> None:
     """留痕写失败不能把用户的重试按钮变成 500 —— 这是这个扩展点的底线。"""
 
     async def broken(entry: audit.AuditEntry) -> None:
         raise RuntimeError("审计库挂了")
 
     audit.set_audit_sink(broken)
-    asyncio.run(audit.record("image.generate", actor_id="u_001"))  # 不抛
+    with caplog.at_level(logging.ERROR, logger="core.audit"):
+        asyncio.run(audit.record("image.generate", actor_id="u_001"))  # 不抛
+
+    # 「不抛」只是半条：还得留下痕迹。静默吞掉的话，
+    # 事后连「留痕写过没有」都查不到，只能靠翻代码才知道。
+    assert any(
+        "审计写入失败" in record.getMessage() for record in caplog.records
+    ), caplog.text
 
 
 def test_without_sink_record_is_a_noop() -> None:
     audit.reset_audit_sink()
-    asyncio.run(audit.record("image.generate", actor_id="u_001"))
+    # 没注册写入端时「什么都不做」——但「什么都没做」也得钉住：
+    # 只靠「不抛」的话，把 record() 整个删掉这条用例照样绿。
+    assert audit.has_audit_sink() is False
+    assert asyncio.run(audit.record("image.generate", actor_id="u_001")) is None
 
 
 def test_generating_an_image_leaves_an_audit_row(client: TestClient) -> None:
