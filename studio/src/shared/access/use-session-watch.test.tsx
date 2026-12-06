@@ -33,6 +33,10 @@ describe('useSessionExpiryWatch', () => {
     localStorage.clear();
   });
 
+  /* 复位要连刷新令牌一起清：`signOut` 之外的路径（续期成功）会把 refreshToken
+     写回 store，afterEach 漏清的话，下一个用例就带着上一条用例的刷新令牌开跑。
+     「有刷新令牌时到点续期」那条用例之后，store 里会残留一张 'rt-renewed'，
+     后面任何「没有刷新令牌」的前提都会被它悄悄破坏。 */
   afterEach(() => {
     vi.useRealTimers();
     useSessionStore.setState({
@@ -40,6 +44,8 @@ describe('useSessionExpiryWatch', () => {
       subject: GUEST_SUBJECT,
       token: null,
       expiresAt: null,
+      refreshToken: null,
+      refreshExpiresAt: null,
       signOutReason: null,
     });
   });
@@ -151,6 +157,22 @@ describe('useSessionExpiryWatch', () => {
 describe('useSessionCrossTabSync', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  /* 本组原本没有复位：store 里的令牌、身份会从上一组漏过来。
+     这组用例的前提是「已登录且持有刷新令牌」，所以复位必须把
+     refreshToken 一并清掉 —— 否则「没有刷新令牌的旧会话」那条用例
+     可能带着别人的刷新令牌开跑，测的就不是它想测的那条路径了。 */
+  afterEach(() => {
+    useSessionStore.setState({
+      status: 'anonymous',
+      subject: GUEST_SUBJECT,
+      token: null,
+      expiresAt: null,
+      refreshToken: null,
+      refreshExpiresAt: null,
+      signOutReason: null,
+    });
   });
 
   it('别的标签页销毁刷新令牌（真登出）→ 本页跟着登出，原因是 external', () => {

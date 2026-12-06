@@ -8,8 +8,15 @@ import type { VideoTask } from '../model/types';
 import type { TaskFeedResult } from '../model/feed.types';
 
 vi.mock('./task.api', () => ({ taskApi: { detail: vi.fn(), feed: vi.fn(), list: vi.fn() } }));
+/* 生产代码是 `useSessionStore(state => state.subject.id)` —— 带选择器的 zustand 钩子。
+   原来的 mock 是 `useSessionStore: () => 'owner'`：忽略选择器、直接返回字符串。
+   用例照样绿（调用方只把结果当 queryKey 的一部分），但它与生产签名不同形，
+   哪天生产改成 `useSessionStore(state => state.subject.permissions)`，
+   这个 mock 不会跟着响——它返回的还是那个字符串。
+   改成「真的按选择器取」，形状就与生产一致了。 */
 vi.mock('@/shared/access/session', () => ({
-  useSessionStore: () => 'owner',
+  useSessionStore: (selector: (state: { subject: { id: string } }) => unknown) =>
+    selector({ subject: { id: 'owner' } }),
 }));
 
 const parent = {
