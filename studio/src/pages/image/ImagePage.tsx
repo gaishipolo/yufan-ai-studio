@@ -4,9 +4,10 @@ import { Wand2 } from 'lucide-react';
 import {
   BottomActionBar,
   Button,
+  CardBadge,
   CardSkeletonGrid,
-  Chip,
-  CoverImage,
+  CardSpec,
+  ContentCard,
   ErrorState,
   PageHeader,
   Pager,
@@ -239,59 +240,72 @@ export default function ImagePage() {
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4">
               {(data?.items ?? []).map((job) => {
                 const chip = imageStatusChipOf(job);
+                const progress = chip?.progress ?? null;
+                /* 状态角标按全站同一套语气：墨块 = 已落定、朱红 = 正在跑、
+                   深朱红 = 坏了、描边空心 = 还在等。 */
+                const badge = chip
+                  ? {
+                      tone:
+                        chip.tone === 'danger'
+                          ? ('danger' as const)
+                          : chip.tone === 'primary'
+                            ? ('brand' as const)
+                            : ('quiet' as const),
+                      /* 角标只放状态词：百分比另起一行朱红等宽 ——
+                         同一个数字在一张卡上出现两次，读的人会愣一下。 */
+                      text: chip.tone === 'primary' ? '生成中' : chip.text,
+                    }
+                  : null;
                 return (
-                  <article
+                  <ContentCard
                     key={job.id}
-                    title={job.errorMessage ?? undefined}
-                    className={cn(
-                      'overflow-hidden rounded-card border border-line-soft bg-panel transition-all',
-                      'hover:border-line-strong',
-                    )}
-                  >
-                    <div className="relative">
-                      <CoverImage
-                        src={imageSrcOf(job)}
-                        seed={job.id}
-                        className="aspect-[4/5] w-full"
-                      />
-                      {chip && (
-                        <div className="absolute left-1.5 top-1.5 z-10">
-                          <Chip tone={chip.tone}>{chip.text}</Chip>
+                    title={job.name}
+                    coverUrl={imageSrcOf(job)}
+                    seed={job.id}
+                    coverClassName="aspect-[4/5] w-full"
+                    badge={badge ? <CardBadge tone={badge.tone}>{badge.text}</CardBadge> : null}
+                    /* 尺寸是规格：与任务卡、镜头库同位置（封面右下角） */
+                    spec={<CardSpec>{job.size}</CardSpec>}
+                    alert={Boolean(job.errorMessage)}
+                    /* 进度带压在封面下缘：与任务卡同一位置，朱红斜纹 = 还在动 */
+                    coverFooter={
+                      progress != null ? (
+                        <div className="absolute inset-x-0 bottom-0 h-[3px] bg-line-soft">
+                          <i
+                            className="block h-full bg-brand tex-stripe-brand transition-[width] duration-500"
+                            style={{ width: `${progress}%` }}
+                          />
                         </div>
-                      )}
+                      ) : null
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-2 text-micro text-ink-mute">
                       {/* 用了参考图要说出来：否则用户对比两张图发现「不像」，也看不出
                           差别在哪——参考图只在提交时存在，成图里是看不出来的 */}
                       {job.referenceLibraryIds?.length ? (
-                        <div className="absolute right-1.5 top-1.5 z-10">
-                          <Chip>参考 {job.referenceLibraryIds.length}</Chip>
-                        </div>
-                      ) : null}
-                      {chip?.progress != null && (
-                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/10">
-                          <div
-                            className="h-full bg-primary transition-all"
-                            style={{ width: `${chip.progress}%` }}
-                          />
-                        </div>
+                        <span className="truncate font-mono tabular-nums">
+                          参考 {job.referenceLibraryIds.length}
+                        </span>
+                      ) : (
+                        <span />
                       )}
+                      {/* 时间是数据：等宽 + tabular，跟尺寸那一列对得上 */}
+                      <span className="ml-auto shrink-0 font-mono tabular-nums">
+                        {formatDateTime(job.createdAt)}
+                      </span>
                     </div>
-                    <div className="px-2 pb-2 pt-1.5">
-                      <p className="truncate text-meta text-ink">{job.name}</p>
-                      <div className="mt-0.5 flex items-center justify-between text-micro text-ink-mute">
-                        {/* 尺寸是规格：等宽排，一列竖着扫就对得上 */}
-                        <span className="font-mono tabular-nums">{job.size}</span>
-                        <span>{formatDateTime(job.createdAt)}</span>
-                      </div>
-                      {job.errorMessage && (
-                        <p
-                          className="mt-1 truncate text-micro text-danger-deep"
-                          title={job.errorMessage}
-                        >
-                          {job.errorMessage}
-                        </p>
-                      )}
-                    </div>
-                  </article>
+                    {progress != null ? (
+                      <p className="font-mono tabular-nums text-brand">{progress}%</p>
+                    ) : null}
+                    {job.errorMessage ? (
+                      <p
+                        className="truncate text-micro text-danger-deep"
+                        title={job.errorMessage}
+                      >
+                        {job.errorMessage}
+                      </p>
+                    ) : null}
+                  </ContentCard>
                 );
               })}
             </div>

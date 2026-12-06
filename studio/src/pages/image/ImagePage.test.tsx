@@ -585,7 +585,10 @@ describe('ImagePage · 异步状态在页面上看得见', () => {
     const { container } = renderPage();
 
     expect(screen.getByText('排队中')).toBeInTheDocument();
-    expect(screen.getByText('生成中 42%')).toBeInTheDocument();
+    /* 角标只放状态词，百分比另起一行朱红等宽 —— 同一个数字在一张卡上出现两次，
+       读的人会愣一下（与任务卡同一口径）。 */
+    expect(screen.getByText('生成中')).toBeInTheDocument();
+    expect(screen.getByText('42%')).toBeInTheDocument();
     expect(screen.getByText('生成失败')).toBeInTheDocument();
     expect(screen.getByText('供应商超时')).toBeInTheDocument();
     // outputUrl 优先于会过期的供应商 coverUrl
