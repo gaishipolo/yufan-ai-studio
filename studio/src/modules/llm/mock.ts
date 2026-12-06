@@ -222,6 +222,16 @@ export const routes: MockRoute[] = [
         referenceLibraryIds: ['lib_001', 'lib_004'],
         textLibraryIds: ['txt_002'],
         compiledParams: { duration: 5, ratio: '9:16' },
+        /* 面板底部那一行读的字段：平台模型 / 上游模型 / finish / 耗时 / tokens。
+           少了它们，页面上一排就是「—」，看不出这次改写到底走了哪条链路。 */
+        llmPlatformModel: 'openai/gpt-4o',
+        llmModel: 'gpt-4o',
+        finishReason: 'stop',
+        latencyMs: 842,
+        usage: { promptTokens: 216, completionTokens: 94, totalTokens: 310 },
+        promptLength: 96,
+        promptLimit: 4000,
+        capability: 'text',
       };
     },
   },
