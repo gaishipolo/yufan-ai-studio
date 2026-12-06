@@ -181,27 +181,30 @@ export function LibraryCard({
                 {asset.textExcerpt?.trim() || '（空文本）'}
               </pre>
             </div>
-            <span className="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-pill border border-line-soft bg-panel px-1.5 py-px text-micro text-ink-mute">
+            <span className="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-xs border border-line-soft bg-panel px-1.5 py-px font-mono text-micro text-ink-mute">
               文本
             </span>
           </>
         ) : (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-1 bg-gradient-to-t from-scrim/[0.62] via-scrim/[0.28] to-transparent px-2 pb-1.5 pt-7">
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-white/95">
-              <Icon size={11} />
+          <>
+            {/* 类型角标：与任务卡、镜头库的角标同一套语言（等宽 + 半透明底）。
+                原来靠一条渐变条把类型名压在图的下沿，一屏几十张卡就是几十条渐变 ——
+                纸面被压脏了，类型名反而看不清。 */}
+            <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro text-white backdrop-blur-[6px]">
+              <Icon size={10} />
               {KIND_LABEL[asset.kind]}
             </span>
             {view === 'trash' && days != null && (
-              <span className="rounded bg-black/40 px-1 text-xs text-white/90">
+              <span className="pointer-events-none absolute bottom-2 right-2 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro tabular-nums text-white">
                 {expired ? '已过期' : `剩余 ${days} 天`}
               </span>
             )}
-          </div>
+          </>
         )}
         {/* 文字卡是白底，那层深色渐变压上去只剩一条黑带、还会盖住摘要末行；
             右上角已经有「文本」徽标，其余信息不再重复。只有回收站的天数要留。 */}
         {asset.kind === 'text' && view === 'trash' && days != null ? (
-          <span className="pointer-events-none absolute bottom-1.5 right-1.5 z-10 rounded bg-scrim/[0.62] px-1 text-xs text-white/90">
+          <span className="pointer-events-none absolute bottom-2 right-2 z-10 rounded-xs bg-scrim/50 px-1.5 py-px font-mono text-micro tabular-nums text-white">
             {expired ? '已过期' : `剩余 ${days} 天`}
           </span>
         ) : null}
@@ -244,13 +247,14 @@ export function LibraryCard({
         <button
           type="button"
           onClick={() => onAction('open', asset)}
-          className="truncate text-left text-body font-medium leading-5 text-ink hover:text-primary-deep"
+          className="line-clamp-2 text-left font-serif text-num leading-[1.25] text-ink hover:text-primary-deep"
           title={asset.name}
         >
           {title}
         </button>
         <p className="truncate text-body leading-4 text-ink-mute">{context.join(' · ')}</p>
-        <p className="min-h-4 truncate text-xs leading-4 text-ink-mute">
+        {/* 体积与时长是数据：等宽 + tabular，一列数字能竖着扫。 */}
+        <p className="min-h-4 truncate font-mono text-xs tabular-nums text-ink-mute">
           {facts.join(' · ')}
         </p>
 
