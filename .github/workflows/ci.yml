@@ -21,7 +21,8 @@ jobs:
     # 全量 pytest 在 CI 上实测约 4 分钟（2026-12-06，PR #30：3017 passed / 0 skipped / 242s）。
     # 没有上限时，一个卡住的用例会占满 6 小时默认值 —— 而它只是「慢」，
     # 不是「还在跑」，早失败早重跑更有用。
-    timeout-minutes: 45
+    # 实测 4m51s（2026-12-06，PR #30），留约 3 倍余量。
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: api
