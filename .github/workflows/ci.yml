@@ -18,7 +18,7 @@ jobs:
   backend:
     name: 后端 · pytest / ruff / mypy
     runs-on: ubuntu-latest
-    # 全量 pytest 实测约 30 分钟（见 docs/REVIEW_2026-11-17.md §7）。
+    # 全量 pytest 在 CI 上实测约 4 分钟（2026-12-06，PR #30：3017 passed / 0 skipped / 242s）。
     # 没有上限时，一个卡住的用例会占满 6 小时默认值 —— 而它只是「慢」，
     # 不是「还在跑」，早失败早重跑更有用。
     timeout-minutes: 45
