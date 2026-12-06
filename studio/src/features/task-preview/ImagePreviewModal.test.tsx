@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { GUEST_SUBJECT, type Subject } from '@/shared/access/types';
@@ -45,7 +46,7 @@ const item: TaskFeedItem = {
 const asUser = (id: string): Subject => ({ id, name: id, roles: [], permissions: [] });
 
 function renderModal(overrides: Partial<TaskFeedItem> = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <ImagePreviewModal item={{ ...item, ...overrides }} onClose={vi.fn()} />

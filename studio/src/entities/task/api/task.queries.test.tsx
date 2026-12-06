@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider, type QueryObserverOptions } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryObserverOptions } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { taskApi } from './task.api';
@@ -27,7 +28,7 @@ const parent = {
 describe('成片地址查询', () => {
   /* client 只建一次：wrapper 每次渲染都新建 client 的话，
      react-query 会当成换了实例，一直重查。 */
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const client = createTestQueryClient({ queries: { gcTime: 0 } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
@@ -65,7 +66,7 @@ describe('去字幕进度轮询', () => {
     vi.mocked(taskApi.feed).mockImplementation(async () => ({
       items: [{ video: current() }], stats: { running: 0 },
     }) as TaskFeedResult);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const client = createTestQueryClient({ queries: { gcTime: 0 } });
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
@@ -100,7 +101,7 @@ describe('切筛选条件时数据不塌陷', () => {
     vi.mocked(taskApi.feed)
       .mockResolvedValueOnce({ items: [], total: 12, stats: { all: 12, running: 2 } } as never)
       .mockImplementationOnce(() => new Promise<TaskFeedResult>(resolve => { resolveSecond = resolve; }));
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const client = createTestQueryClient({ queries: { gcTime: 0 } });
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );

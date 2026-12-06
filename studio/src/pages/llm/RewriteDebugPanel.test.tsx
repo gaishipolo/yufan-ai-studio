@@ -1,4 +1,5 @@
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import {render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
@@ -19,10 +20,7 @@ vi.mock('@/entities/llm/api/llm-config.api', () => ({
 }));
 
 function renderPanel() {
-  const client = new QueryClient({
-    defaultOptions: {queries: {retry: false}, mutations: {retry: false}},
-  });
-  return render(
+  const client = createTestQueryClient();  return render(
     <QueryClientProvider client={client}>
       <RewriteDebugPanel models={[{id: 'primary/qwen-plus', label: 'primary/qwen-plus · qwen'}]} />
     </QueryClientProvider>,

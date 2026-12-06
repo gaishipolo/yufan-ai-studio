@@ -9,7 +9,8 @@
  * 让页面用真的查询钩子发真的请求，一路走到 mock 路由再回到页面。
  * 页面上冒出 ErrorState（连接不上服务 / 这个接口还没有实现）就是失败。
  */
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import {render, screen} from '@testing-library/react';
 import {createMemoryRouter, MemoryRouter, RouterProvider} from 'react-router-dom';
 import {afterEach, beforeAll, beforeEach, describe, expect, it} from 'vitest';
@@ -29,9 +30,7 @@ const ERROR_TITLES = [
 ];
 
 function makeClient() {
-  return new QueryClient({
-    defaultOptions: {queries: {retry: false}, mutations: {retry: false}},
-  });
+  return createTestQueryClient();
 }
 
 function expectNoErrorState() {

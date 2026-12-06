@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetOut, TagOut, TemplateSpecIn, TemplateSpecOut } from '@/shared/api/schema';
@@ -170,7 +171,7 @@ beforeEach(() => {
 function renderWorkspace(rows: TemplateSpecOut[]) {
   specs.current = rows;
   /* 页面里有一个裸 `useMutation`（把素材移进案例池），它要 QueryClient。 */
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createTestQueryClient();
   /* 「离开前问一声」用的是 `useBlocker`，它要求 **data router** 上下文
      （项目里是 `createBrowserRouter`）。`MemoryRouter` 不行，必须是
      `createMemoryRouter` + `RouterProvider`。 */

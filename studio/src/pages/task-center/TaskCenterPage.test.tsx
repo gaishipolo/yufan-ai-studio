@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessProvider } from '@/shared/access/AccessProvider';
@@ -60,7 +61,7 @@ function listResult(overrides: Partial<TaskFeedResult> = {}): TaskFeedResult {
 function App({permissions = ['task:read']}: {permissions?: string[]}) {
   /* 任务中心不再挂 CreateTaskModal（任务只能从生成工作台 / 模板库发起），
      但页面仍要读任务列表，留着 QueryClient 以防后续接入查询 */
-  const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
+  const client = createTestQueryClient();
   return <QueryClientProvider client={client}>
     <MemoryRouter initialEntries={['/tasks']}>
       <AccessProvider subject={{id: 'u_test', name: '测试', roles: [], permissions}}>
