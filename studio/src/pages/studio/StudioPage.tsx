@@ -4,7 +4,7 @@ import { Wand2 } from 'lucide-react';
 import {
   BottomActionBar,
   Button,
-  Chip,
+  CardBadge,
   CoverImage,
   FormField,
   PageHeader,
@@ -256,7 +256,7 @@ export default function StudioPage() {
                 </span>
                 <CoverImage src={shot.coverUrl} seed={shot.id} className="h-[34px] w-11 shrink-0 rounded-md" />
                 <div className="min-w-0 flex-1">
-                  <b className="block truncate text-xs font-semibold text-ink">{shot.name}</b>
+                  <b className="block truncate text-body font-medium text-ink">{shot.name}</b>
                   {/* 运镜词条本身才是有用的内容 —— 以前这里写「运镜已编排」，
                       说了等于没说，用户看不到能插进提示词的那句话。 */}
                   <span className="block truncate text-micro text-ink-mute">{shot.promptFragment}</span>
@@ -286,7 +286,7 @@ export default function StudioPage() {
                 >
                   <CoverImage src={task.coverUrl} seed={task.id} className="h-[34px] w-11 shrink-0 rounded-md" />
                   <div className="min-w-0 flex-1">
-                    <b className="block truncate text-xs font-semibold text-ink">{task.title}</b>
+                    <b className="block truncate text-body font-medium text-ink">{task.title}</b>
                     <span className="block truncate text-micro text-ink-mute">{task.model}</span>
                     {inFlight && hint ? (
                       <span className="block truncate text-micro text-warn-deep" title={hint}>
@@ -305,14 +305,17 @@ export default function StudioPage() {
                   <span className="shrink-0 font-mono text-micro tabular-nums text-ink-mute">
                     {task.aspectRatio}
                   </span>
-                  <Chip
+                  {/* 状态标签用全站同一套角标语言（墨块 / 朱红 / 深朱红 / 描边空心）。
+                      原来这里是一枚彩色 Chip：完成是绿色「已完成」—— 纸面上多出
+                      第二种颜色，绿色的意思也不明确（是「已完成」还是「可用」？）。 */}
+                  <CardBadge
                     tone={
                       task.status === 'completed'
-                        ? 'ok'
+                        ? 'ink'
                         : task.status === 'failed'
                           ? 'danger'
                           : task.status === 'cancelled'
-                            ? 'default'
+                            ? 'quiet'
                             : 'brand'
                     }
                   >
@@ -323,7 +326,7 @@ export default function StudioPage() {
                         : task.status === 'cancelled'
                           ? '已取消'
                           : `生成中 · ${shownProgress}%`}
-                  </Chip>
+                  </CardBadge>
                 </button>
               );
             })}
