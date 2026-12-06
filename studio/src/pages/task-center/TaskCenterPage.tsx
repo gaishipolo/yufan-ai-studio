@@ -192,7 +192,13 @@ export default function TaskCenterPage() {
     return [...selected.keys()].filter(id => !visible.has(id)).length;
   }, [selected, items]);
   const stats = data?.stats;
-  const canReadAll = data?.canReadAll ?? false;
+  /* 「任务范围」下拉该不该渲染，看**客户端权限**（首屏就有答案），
+     而不是等接口里的 canReadAll —— 接口回来才渲染，这一行会被整体推走 96px：
+     排序下拉和「只看有成片」跟着平移。用量看板的范围下拉是同一口径
+     （useCan('usage:read:all')）。 */
+  const canReadAll = useCan('task:read:all');
+  /* 后端的说法仍是最终口径：没有跨用户权限时，URL 里残留的 scope=all 要回落。 */
+  const serverCanReadAll = data?.canReadAll ?? false;
 
   /* ---------- LibTV 队列：把「卡在 48%」和「排队第 3 位」分开 ----------
      只有跑着的视频任务才需要问上游；一条批量请求问完这一页，别让 48 张卡各发一次。
@@ -231,10 +237,10 @@ export default function TaskCenterPage() {
   /* ---------- 无跨用户权限时，URL 里残留的 scope=all/team 要回落到 mine，
      否则后端静默降级、下拉里又没有对应选项，筛选状态会悬空 ---------- */
   useEffect(() => {
-    if (data && !canReadAll && scope !== 'mine') {
+    if (data && !serverCanReadAll && scope !== 'mine') {
       patchFilter({ scope: 'mine' });
     }
-  }, [data, canReadAll, scope, patchFilter]);
+  }, [data, serverCanReadAll, scope, patchFilter]);
 
   /* ---------- 选择：只有通用视频任务支持批量删除/收藏 ---------- */
   const toggleSelect = useCallback((id: string, source: TaskFeedSource) => {
