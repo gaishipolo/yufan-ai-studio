@@ -18,8 +18,8 @@ from collections.abc import Iterator
 import pytest
 from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
+from identity_support import make_user as _make_user
 from sqlalchemy import delete
-from test_identity_api import _make_user
 
 from db.session import get_session_factory
 from modules.identity.errors import GroupNotFound, PermissionEscalation

@@ -15,45 +15,10 @@ import asyncio
 import pytest
 from auth_support import admin_headers, login
 from fastapi.testclient import TestClient
+from identity_support import make_role as _make_role
+from identity_support import make_user as _make_user
 
 API = "/api/v1/identity"
-
-
-def _make_role(client: TestClient, admin: dict[str, str], code: str, perms: list[str]) -> dict:
-    # 页面门控（core.pages）：identity 的接口只有在「用户与权限」这一页被授予时
-    # 才有效。测试里造的是「只授接口、不授页面」的账号，直接加权限会被门控关掉，
-    # 于是所有断言都会变成「一上来就 403」——那不是这些用例要测的东西。
-    # 门控本身由 tests/test_pages.py 专门测。
-    perms = list(perms)
-    if "*" not in perms and any(code.startswith("identity:") for code in perms):
-        perms.append("page:user-access")
-    resp = client.post(
-        f"{API}/roles",
-        json={"code": code, "name": code, "permissions": perms},
-        headers=admin,
-    )
-    assert resp.status_code == 201, resp.text
-    return resp.json()["data"]
-
-
-def _make_user(
-    client: TestClient, admin: dict[str, str], code: str, perms: list[str]
-) -> tuple[dict, dict[str, str], dict]:
-    """建「专属角色 + 用户」并登录，返回 (用户, 请求头, 角色)。"""
-    role = _make_role(client, admin, code, perms)
-    resp = client.post(
-        f"{API}/users",
-        json={
-            "username": code,
-            "password": "pass-12345",
-            "displayName": code,
-            "roleIds": [role["id"]],
-        },
-        headers=admin,
-    )
-    assert resp.status_code == 201, resp.text
-    user = resp.json()["data"]
-    return user, login(client, code, "pass-12345"), role
 
 
 # --------------------------------------------------------------------------- #

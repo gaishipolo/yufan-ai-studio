@@ -10,7 +10,11 @@ import pytest
 from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from library_support import make_user
-from test_template_spec_api import API, _draft, _headers, _media, _save
+from test_template_spec_api import API
+from tests_template_helpers import spec_draft as _draft
+from tests_template_helpers import spec_headers as _headers
+from tests_template_helpers import spec_media as _media
+from tests_template_helpers import spec_save as _save
 
 from core.exceptions import BadRequest
 from core.template_spec import normalize_refs
