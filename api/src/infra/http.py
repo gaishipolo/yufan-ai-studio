@@ -35,6 +35,7 @@ import asyncio
 import email.utils
 import ipaddress
 import random
+import socket
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -164,42 +165,64 @@ def _numeric_host(host: str) -> ipaddress.IPv4Address | None:
     `ipaddress.ip_address()` 只认点分十进制，于是这种写法被当成**域名**放过 ——
     而浏览器与 curl 都会把它解析成回环地址。这不是「奇怪的输入」，是教科书级的
     SSRF 绕过写法。
+
+    **点分的遗留写法同样要拦**：`0177.0.0.1`（前导 0 是八进制）、`127.1`（少写的段补 0）、
+    `127.000.000.001` 在 inet_aton 语义下也都是 127.0.0.1 —— 校验把它们当域名放行，
+    底层连接却连到回环地址。同一个攻击面，只堵一半等于没堵。
+
+    这里**用平台的 `socket.inet_aton`** 判定，而不是自己重写一遍点分语义：
+    平台解析器与真正建立连接时用的是同一套规则，判据才不会与现实脱节
+    （自己写的那版很容易在「几段、补 0 在前还是在后」这种细节上写错）。
     """
     text = host.strip("[]").lower()
+    value: int | None = None
     try:
         if text.startswith("0x"):
             value = int(text, 16)
         elif text.isdigit():
             value = int(text, 10)
-        else:
-            return None
     except ValueError:
+        value = None
+    if value is not None:
+        if value > 0xFFFFFFFF:
+            return None
+        return ipaddress.IPv4Address(value)
+    # 点分遗留写法：交给平台解析器判定它到底是几进制的几段
+    try:
+        packed = socket.inet_aton(text)
+    except OSError:
         return None
-    if value > 0xFFFFFFFF:
-        return None
-    return ipaddress.IPv4Address(value)
+    return ipaddress.IPv4Address(packed)
 
 
-def validate_public_url(url: str, *, allowed_hosts: frozenset[str] = frozenset()) -> None:
+def validate_public_url(
+    url: str,
+    *,
+    allowed_hosts: frozenset[str] = frozenset(),
+    label: str = "地址",
+) -> None:
     """下载前校验 URL，不合法抛 `ValueError`。
 
     URL 常常来自第三方响应体，而供应商地址本身是运维可配的环境变量——
     配置指错、上游被劫持、响应被篡改都能把它变成 SSRF 入口。
 
     配了 `allowed_hosts` 就只认白名单（生产必须配）；没配时退回黑名单兜底，
-    只拒绝非公网 IP 字面量与明显的内网域名。**兜底不解析 DNS**，
-    域名解析到内网时拦不住，所以它只能防「手滑」，防不了「被攻击」。
+    只拒绝非公网 IP 字面量与明显的内网域名。**IP 字面量**按 inet_aton 语义判定，
+    `0177.0.0.1`、`127.1` 这类遗留写法与 `2130706433` 一样算。
+    **兜底不解析 DNS**，域名解析到内网时拦不住，所以它只能防「手滑」，防不了「被攻击」。
+
+    `label` 只是报错前缀，让调用方看得出是哪条链拦的；判定规则不因它而变。
     """
     parts = urlparse(url)
     if parts.scheme not in ("https", "http"):
-        raise ValueError(f"地址协议不可用：{parts.scheme!r}")
+        raise ValueError(f"{label}协议不可用：{parts.scheme!r}")
     host = (parts.hostname or "").lower()
     if not host:
-        raise ValueError("地址缺少 host")
+        raise ValueError(f"{label}缺少 host")
 
     if allowed_hosts:
         if host not in allowed_hosts:
-            raise ValueError(f"host 不在白名单里：{host}")
+            raise ValueError(f"{label} host 不在白名单里：{host}")
         return
 
     addr: ipaddress.IPv4Address | ipaddress.IPv6Address | None
@@ -210,9 +233,9 @@ def validate_public_url(url: str, *, allowed_hosts: frozenset[str] = frozenset()
     if addr is not None and (
         addr.is_private or addr.is_loopback or addr.is_link_local or not addr.is_global
     ):
-        raise ValueError(f"地址指向非公网 IP：{host}")
+        raise ValueError(f"{label}指向非公网 IP：{host}")
     if host in _BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_SUFFIXES):
-        raise ValueError(f"地址指向内网域名：{host}")
+        raise ValueError(f"{label}指向内网域名：{host}")
 
 
 async def fetch_bytes(

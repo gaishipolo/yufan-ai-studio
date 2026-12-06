@@ -10,12 +10,11 @@
 
 from __future__ import annotations
 
-import ipaddress
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
 
 import httpx
 from sqlalchemy import case, select
@@ -41,6 +40,7 @@ from infra import get_storage
 from infra.ai.base import Capability, GenerationRequest, PollCapable
 from infra.driver_config import DriverSettings, driver_config
 from infra.env_settings import vendor_settings
+from infra.http import validate_public_url
 from infra.media_channel import (
     MediaChannel,
     declared_channels,
@@ -86,12 +86,6 @@ REFERENCE_MIME_BY_SUFFIX = IMAGE_MIME_BY_SUFFIX
 # 供应商声明了别的通道也没用 —— 没有实现就不能兑现，只能报错，不能静默丢素材。
 # （视频链多两条：OSS 与工作区都是「不内联、素材留给物化器」那条路。）
 _SUPPORTED_CHANNELS = frozenset({MediaChannel.BASE64})
-_BLOCKED_HOSTNAMES = frozenset(
-    {"localhost", "metadata", "metadata.google.internal", "instance-data"}
-)
-_BLOCKED_SUFFIXES = (".localhost", ".internal", ".local", ".localdomain")
-
-
 class ImageAssetSettings(DriverSettings):
     """成图落盘的部署参数（前缀 `IMAGE_ASSET_`）。
 
@@ -381,32 +375,12 @@ def _validate_asset_url(url: str, allowed: frozenset[str]) -> None:
 
     URL 完全来自供应商响应体，而 `AGNES_BASE_URL` 本身是运维可配的环境变量——
     配置指错、上游被劫持、响应被篡改都能把它变成 SSRF 入口（手册 §5.6③）。
+
+    **判定只有一份**，在 `infra.http.validate_public_url`。这里自己抄一遍必然漂移：
+    抄的那份一旦漏掉数值主机（`0177.0.0.1`、`2130706433` 这类按 inet_aton 语义
+    就是回环的写法），洞只会更大，而且两份不一致时没人看得出来。
     """
-    parts = urlparse(url)
-    if parts.scheme not in ("https", "http"):
-        raise ValueError(f"成图地址协议不可用：{parts.scheme!r}")
-    host = (parts.hostname or "").lower()
-    if not host:
-        raise ValueError("成图地址缺少 host")
-
-    if allowed:
-        if host not in allowed:
-            raise ValueError(f"成图地址 host 不在白名单 IMAGE_ASSET_ALLOWED_HOSTS 里：{host}")
-        return
-
-    # 没配白名单时的兜底：只拒绝**非公网** IP 字面量（环回 / 内网 /
-    # 链路本地 / 元数据地址）；公网 IP 字面量与任意公网域名仍会放行，
-    # 且这里不解析 DNS，域名解析到内网时拦不住。生产必须配白名单。
-    try:
-        addr = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        addr = None
-    if addr is not None and (
-        addr.is_private or addr.is_loopback or addr.is_link_local or not addr.is_global
-    ):
-        raise ValueError(f"成图地址指向非公网 IP：{host}")
-    if host in _BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_SUFFIXES):
-        raise ValueError(f"成图地址指向内网域名：{host}")
+    validate_public_url(url, allowed_hosts=allowed, label="成图地址")
 
 
 def _has_magic(data: bytes, suffix: str) -> bool:
