@@ -263,11 +263,15 @@ describe('已保存配置的回填与恢复', () => {
 
     await screen.findByText('演示模板（demo · v3）');
     const system = screen.getByRole('textbox', {name: 'System prompt'});
-    expect(system).toHaveValue('生产保存 system');
-    expect(screen.getByLabelText('temperature')).toHaveValue(0.6);
-    expect(screen.getByLabelText('max tokens')).toHaveValue(999);
-    expect(screen.getByLabelText('单次超时（秒）')).toHaveValue(70);
-    expect(screen.getByLabelText('总预算（秒）')).toHaveValue(100);
+    // 模板下拉和表单回填是两条异步路径：option 先出现在 DOM 里，useEffect 的回填
+    // 要等下一次 commit 才落到输入框上 —— 只等模板出现就断言，会偶发读到空值。
+    await waitFor(() => {
+      expect(system).toHaveValue('生产保存 system');
+      expect(screen.getByLabelText('temperature')).toHaveValue(0.6);
+      expect(screen.getByLabelText('max tokens')).toHaveValue(999);
+      expect(screen.getByLabelText('单次超时（秒）')).toHaveValue(70);
+      expect(screen.getByLabelText('总预算（秒）')).toHaveValue(100);
+    });
 
     await user.clear(system);
     await user.type(system, '临时改乱的内容');
