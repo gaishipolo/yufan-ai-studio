@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T16:50:08.036Z",
+  "generatedAt": "2026-12-06T05:36:05.407Z",
   "sources": {
     "loginScan": true,
     "authScan": true,
@@ -9,7 +9,7 @@
   },
   "screens": {
     "login": 2,
-    "auth": 8
+    "auth": 14
   },
   "violations": [],
   "blockingViolations": 0,
