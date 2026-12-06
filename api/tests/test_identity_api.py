@@ -11,23 +11,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
 
 import pytest
 from auth_support import admin_headers, login
 from fastapi.testclient import TestClient
 
 API = "/api/v1/identity"
-
-
-@pytest.fixture(autouse=True)
-def _reset_login_throttle() -> Iterator[None]:
-    """限流计数器是进程级状态：不清零会让用例之间互相影响（顺序一变就红）。"""
-    from modules.identity import throttle
-
-    throttle.clear()
-    yield
-    throttle.clear()
 
 
 def _make_role(client: TestClient, admin: dict[str, str], code: str, perms: list[str]) -> dict:

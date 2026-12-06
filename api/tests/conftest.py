@@ -202,12 +202,43 @@ def _clean_rate_limit_counters() -> None:
 
     代价是「跨用例累积额度」这类问题测不出来；那种行为由 `test_ratelimit.py`
     （直接构造 `RateLimiter`）和 `test_global_ratelimit.py`（单独起实例）覆盖。
+
+    **这里清的是 `infra` 缓存那一套限流**，不是登录限流（见下一个夹具）。
     """
     import asyncio
 
     from infra import get_cache
 
     asyncio.run(get_cache().clear())
+
+
+@pytest.fixture(autouse=True)
+def _clean_login_throttle() -> Iterator[None]:
+    """每个用例前后清空**登录限流**计数器。
+
+    登录限流的状态住在 `modules.identity.throttle` 的模块级字典里
+    （`_failures` / `_audit_at`），跟上面那个 `infra` 缓存**不是同一个存储**
+    —— 所以全局夹具替不了它，只能各自清。
+
+    为什么收进全局：限流是**进程级**状态，而 `client` 是 session 级、
+    演示账号是共享的。原先只有 `test_identity_api.py` 与 `test_sessions.py`
+    各写一份模块级夹具，等于「只有这两个文件知道自己要清」—— 以后新增一个
+    触发登录的用例文件，作者得记得再抄一份；抄漏了就是跨文件污染。
+
+    **这一条目前是防御性的，不是修 bug**：实测（去掉清零后串行全量与并行全量
+    都是 3003 passed / 14 skipped）证明现有用例之间**没有**发生污染 ——
+    登录成功会自己 `throttle.reset(user_key)` 清掉用户名桶（service.py），
+    而 IP 桶的阈值 50 远高于现有用例的失败次数。把它提到全局是让「谁来清」
+    由框架回答，而不是每个文件各答一遍。
+
+    代价是「跨用例累积额度」这类行为测不出来；限流本身的语义由
+    `test_identity_api.py` 里那几条用例单独覆盖。
+    """
+    from modules.identity import throttle
+
+    throttle.clear()
+    yield
+    throttle.clear()
 
 
 @pytest.fixture

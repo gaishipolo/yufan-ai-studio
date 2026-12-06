@@ -21,16 +21,6 @@ API = "/api/v1/identity"
 ADMIN = ("admin", "admin@12345")
 
 
-@pytest.fixture(autouse=True)
-def _reset_login_throttle() -> None:
-    """限流计数器是进程级状态，用例之间必须清零（同 `test_identity_api.py`）。"""
-    from modules.identity import throttle
-
-    throttle.clear()
-    yield
-    throttle.clear()
-
-
 # --------------------------------------------------------------------------- #
 # 夹具
 # --------------------------------------------------------------------------- #
