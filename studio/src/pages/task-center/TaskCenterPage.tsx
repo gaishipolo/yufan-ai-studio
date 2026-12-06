@@ -418,32 +418,18 @@ export default function TaskCenterPage() {
           />
         </div>
 
-        {/* 页签与批量条同一行：没勾选时右边是"从模板生成"的入口，勾选后就地换成批量操作，
-          不再让四个不可用按钮常驻页头 */}
+        {/* 页签行右侧常驻「从模板生成」入口。
+          批量条原来也在这行里（勾选后就地替换这个链接），勾一下它就插进文档流，
+          把下面整排卡片顶下去 —— 现在批量条浮在页面底部，这一行不再随勾选状态变化。 */}
         <div className="flex flex-wrap items-center justify-between gap-2">
         {/* 状态页签用「墨块反白」：它筛的是「现在在看哪一类」，与左栏当前项同一套规则。 */}
         <Tabs variant="block" items={statusTabs} value={status} onChange={v => patchFilter({ status: v })} />
-        {selected.size > 0 ? (
-          <TaskBulkBar
-            count={selected.size}
-            note={offPageCount > 0 ? `其中 ${offPageCount} 项不在当前页` : undefined}
-            busy={deleteTasks.isPending || deleteImages.isPending || updateTask.isPending}
-            onSelectAll={toggleSelectAll}
-            onClear={() => setSelected(new Map())}
-            onDownload={handleDownload}
-            onCollect={handleCollect}
-            onDelete={requestDelete}
-            canCollect={canCollect}
-            canDelete={canDelete}
-          />
-        ) : (
-          <Link
-            to="/templates/library"
-            className="text-meta font-medium text-ink-mute transition-colors hover:text-primary"
-          >
-            从模板生成 →
-          </Link>
-        )}
+        <Link
+          to="/templates/library"
+          className="text-meta font-medium text-ink-mute transition-colors hover:text-primary"
+        >
+          从模板生成 →
+        </Link>
         </div>
       </div>
 
@@ -502,6 +488,21 @@ export default function TaskCenterPage() {
         busy={isFetching}
         onChange={(next) => {setSelected(new Map()); patchParams({ page: next === 1 ? undefined : String(next) });}}
         className="mt-3 rounded-card border border-line-soft bg-panel"
+      />
+
+      {/* 批量条：勾选后才出现，浮在页面底部（不占文档流 ——
+          勾选与取消勾选时，下面的卡片一像素都不动）。 */}
+      <TaskBulkBar
+        count={selected.size}
+        note={offPageCount > 0 ? `其中 ${offPageCount} 项不在当前页` : undefined}
+        busy={deleteTasks.isPending || deleteImages.isPending || updateTask.isPending}
+        onSelectAll={toggleSelectAll}
+        onClear={() => setSelected(new Map())}
+        onDownload={handleDownload}
+        onCollect={handleCollect}
+        onDelete={requestDelete}
+        canCollect={canCollect}
+        canDelete={canDelete}
       />
 
       <ConfirmDialog
