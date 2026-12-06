@@ -38,11 +38,16 @@ export function Tabs<T extends string = string>({ items, value, onChange, classN
             className={cn(
               'inline-flex h-[27px] items-center gap-1.5 px-3 text-xs transition-colors duration-150',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
+              /* 选中态**不加粗**。字重一变，中文的宽度就变了：
+                 「进行中」三个字半粗比常规宽约 12px，选中那个页签一变宽，
+                 后面所有页签就横着挪一排 —— 切页签时整行都在动。
+                 选中靠**颜色与底**表达：墨块反白 / 墨线墨字。
+                 （这也是「报纸栏目式」的本意：栏目条靠线与墨色区分，不靠字重。） */
               block
                 ? cn(
                     'rounded-xs',
                     active
-                      ? 'bg-primary font-semibold text-white'
+                      ? 'bg-primary text-white'
                       : 'text-ink-mute hover:bg-line-soft hover:text-ink-soft',
                   )
                 : cn(
@@ -51,20 +56,24 @@ export function Tabs<T extends string = string>({ items, value, onChange, classN
                        页签是「目录里的条目」，不是按钮。 */
                     'border-b-2',
                     active
-                      ? 'border-primary font-semibold text-ink'
+                      ? 'border-primary text-ink'
                       : 'border-transparent text-ink-mute hover:text-ink-soft',
                   ),
             )}
           >
             {item.label}
-            {typeof item.count === 'number' && (
+            {/* 计数槽位**永远占位**（哪怕这一帧还没有数字）。
+                数字出现、消失、或从 9 变成 10，宽度一变，
+                后面所有页签就横着挪一排 —— 整条页签都在动。
+                槽位定宽两位数，数字没到也留着空位。 */}
+            {'count' in item && (
               <span
                 className={cn(
-                  'text-meta tabular-nums',
+                  'inline-block min-w-[2ch] text-meta tabular-nums',
                   active ? (block ? 'text-white/80' : 'text-ink-soft') : 'text-ink-mute',
                 )}
               >
-                {item.count}
+                {item.count ?? ''}
               </span>
             )}
           </button>
