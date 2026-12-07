@@ -286,6 +286,7 @@ def test_completed_video_lands_in_draft_box(tmp_path: Path) -> None:
             )
             first = await get_library_ingest().ingest_generated(session, request)
             second = await get_library_ingest().ingest_generated(session, request)
+            await session.commit()
             return first, second
 
     first, second = asyncio.run(ingest_twice())

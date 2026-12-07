@@ -193,3 +193,35 @@ def test_config_assertions_run_before_any_side_effect(
 
     assert called == [], "配置校验之前就跑了模块 startup：副作用已经发生且无法回滚"
     assert not hasattr(app.state, "worker"), "启动失败时 worker 被创建了但不会被 stop"
+
+
+def test_mixcut_startup_wires_both_render_and_classification_recovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """装配守卫：删掉 `_recover_interrupted` 里的任一条恢复链，这条就会红。
+
+    两条恢复链都是「进程断在付费请求中途」时的唯一兜底：只测各自函数而不测
+    `ModuleSpec.startup` 的接线，漏掉一行 import/await 时全部用例仍然是绿的。
+    """
+    from api.discovery import discover_modules
+    from modules.mixcut import classification_worker
+    from modules.mixcut import worker as mixcut_worker
+
+    calls: list[str] = []
+
+    async def renders() -> None:
+        calls.append("renders")
+
+    async def classifications() -> None:
+        calls.append("classifications")
+
+    monkeypatch.setattr(mixcut_worker, "recover_interrupted_renders", renders)
+    monkeypatch.setattr(
+        classification_worker, "recover_interrupted_classifications", classifications
+    )
+
+    spec = next(spec for spec in discover_modules() if spec.name == "mixcut")
+    assert spec.startup is not None, "mixcut 的 ModuleSpec 漏了 startup：两条恢复链都不会跑"
+    asyncio.run(spec.startup())
+
+    assert calls == ["renders", "classifications"]

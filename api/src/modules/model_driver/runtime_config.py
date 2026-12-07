@@ -14,11 +14,21 @@
 ## 清单从哪来
 
 - 白名单两项固定声明（安全防线，归 image / library，文案必须精确）；
+- 混剪范围限制四项固定声明（键名与默认值在同一份声明里，见下）；
 - 供应商接入项**从已登记的 `DriverSettings` 自动发现** —— 新增供应商只要按约定
   声明 `api_key` / `base_url`，运维页就自动出现，不需要记得来改这里。
 - 积分换算比例项（`计费`）**按声明按积分计费的驱动名派生**：
   键名规则与 `infra.billing.rates` 读的一致，公共代码里不出现任何供应商名。
   按金额计费或免费的驱动不生成这一项 —— 它们永远不读比例，摆出来只会误导。
+
+## 混剪范围限制为什么在这里声明
+
+范围限制的**读取入口**是 `modules.mixcut.scope_config`（候选池解析、文件夹深度
+校验、筛选器默认值都从那里拿）。但「哪些键能改、标签、校验」必须写在 OPS 页
+所属模块里 —— 业务模块之间不许互相 import，而本清单是 import 期常量，也不能等
+别的模块启动后再 bind。所以键名与默认值在两处各有一份，由
+`tests/test_mixcut_scope_config.py` 的守卫钉死（键名 / 默认值 / 上下限不一致就红）。
+新增范围键要同时改两处，仍然是一次发版动作。
 
 「哪些配置能在页面上改」只有这一处来源：前端展示、写入键校验、脱敏规则都读它。
 少一处就会漂移 —— 要么页面摆了改不动的控件，要么接口收了不该收的键。
@@ -71,6 +81,8 @@ _MAX_VALUE_LEN = 2048
 #: 域名白名单单项：只认 host[:port]，不认带协议/路径的 URL（那是 SSRF 入口）。
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$")
 _URL_RE = re.compile(r"^https?://[^\s]+$", re.IGNORECASE)
+#: 整数配置只认十进制正整数；`-1` / `+1` / `1_000` / `8.5` 一律拒绝。
+_INTEGER_RE = re.compile(r"[0-9]+")
 #: 积分换算比例的上界 / 下界 / 归一化后的字符上限（下界见 `_validate_rate`）。
 _MAX_RATE = Decimal("1000")
 _MIN_RATE = Decimal("1e-9")
@@ -126,6 +138,30 @@ def _validate_any(value: str) -> str:
     return value.strip()
 
 
+def _int_bounds(lo: int, hi: int) -> Callable[[str], str]:
+    """整数配置的校验器：区间由闭包给定，报错必须说明「合法范围是什么」。
+
+    页面上的数字输入框不挡人：负数、零、`8.5`、`1e3` 都能敲进去。这里统一口径：
+    只认十进制正整数（不认符号、小数、千分位），超出区间当场拒绝并说原因 ——
+    静默夹到边界会让运维以为改成功了。
+    """
+
+    def validate(value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError(f"必须是 {lo}–{hi} 之间的整数，不能写成空值")
+        if not _INTEGER_RE.fullmatch(text):
+            raise ValueError(
+                f"只能是 {lo}–{hi} 之间的整数（不能带负号、小数点或单位）：{text}"
+            )
+        number = int(text)
+        if not lo <= number <= hi:
+            raise ValueError(f"必须在 {lo}–{hi} 之间（当前 {number}）")
+        return str(number)
+
+    return validate
+
+
 @dataclass(frozen=True, slots=True)
 class ConfigField:
     """一个可在运维页编辑的配置项。"""
@@ -137,8 +173,14 @@ class ConfigField:
     validate: Callable[[str], str] = _validate_any
     hint: str = ""
     required: bool = False
-    #: 前端控件类型：文本输入 / 布尔开关。布尔项的值统一存 `true`/`false`。
+    #: 前端控件类型：文本输入 / 布尔开关 / 整数输入。布尔项的值统一存 `true`/`false`。
     input_type: str = "text"
+    #: 没有数据库行、也没有环境变量时生效的值。页面要能展示「默认值是多少」，
+    #: 否则用户取消改动后看不出会回到哪。空串 = 这一项没有默认值。
+    default: str = ""
+    #: 整数项的合法区间；前端据此在提交前拦住非法值，后端用同一对边界校验。
+    minimum: int | None = None
+    maximum: int | None = None
 
 
 # 白名单是安全防线，不是某个供应商的接入参数：文案固定、必填、host 校验。
@@ -205,6 +247,62 @@ _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
         validate=_validate_hosts,
         required=True,
         hint="从外部链接入库时允许下载的域名（逗号分隔）；缺域名会让成片进不了草稿箱",
+    ),
+)
+
+# 混剪范围限制：键名 / 默认值 / 区间必须与 `modules.mixcut.scope_config` 一致
+# （守卫在 `tests/test_mixcut_scope_config.py`）。这里是**唯一**的校验口径：
+# 访问器只做容错回读，不做第二套规则。
+_MIXCUT_GROUP = "混剪"
+_INT_SLOT = _int_bounds(1, 1_000_000)
+_DEPTH_SLOT = _int_bounds(1, 32)
+
+_MIXCUT_FIELDS: tuple[ConfigField, ...] = (
+    ConfigField(
+        "MIXCUT_SCOPE_MAX_POOL",
+        "单段候选池上限",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_INT_SLOT,
+        hint="一段候选池去重后最多多少条素材；超出时下单会被拒绝并提示收窄范围",
+        input_type="integer",
+        default="5000",
+        minimum=1,
+        maximum=1_000_000,
+    ),
+    ConfigField(
+        "MIXCUT_SCOPE_MAX_MANUAL",
+        "手动补充 / 取消上限",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_INT_SLOT,
+        hint="每段手动补充与手动取消各自最多多少条原片",
+        input_type="integer",
+        default="500",
+        minimum=1,
+        maximum=1_000_000,
+    ),
+    ConfigField(
+        "MIXCUT_FOLDER_MAX_DEPTH",
+        "文件夹最大深度",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_DEPTH_SLOT,
+        hint="产品下文件夹允许嵌套的层数；建目录或移动时超过会被拒绝",
+        input_type="integer",
+        default="8",
+        minimum=1,
+        maximum=32,
+    ),
+    ConfigField(
+        "MIXCUT_FOLDER_INCLUDE_DESCENDANTS",
+        "文件夹筛选默认含子树",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_validate_bool,
+        hint="段范围选择器里勾选文件夹时默认是否连带子孙目录",
+        input_type="boolean",
+        default="true",
     ),
 )
 
@@ -355,7 +453,7 @@ def _discover_billing_fields() -> tuple[ConfigField, ...]:
     return tuple(sorted(fields, key=lambda field: field.key))
 
 
-#: 整份可编辑清单：白名单 + 供应商接入项 + 按驱动派生的积分换算比例。
+#: 整份可编辑清单：白名单 + 混剪范围 + 供应商接入项 + 按驱动派生的积分换算比例。
 #:
 #: **首次访问时才构建**（见 `_build_fields`），运行期由模块级 `__getattr__`
 #: 提供 —— `from ...runtime_config import FIELDS` 与 `runtime_config.FIELDS`
@@ -373,7 +471,12 @@ def _build_fields() -> tuple[ConfigField, ...]:
     回头 import 它 —— 循环导入。清单改为首次使用时构建（进程内只构建一次），
     那时 `router` 早已加载完毕。
     """
-    fields = _ALLOWLIST_FIELDS + _discover_vendor_fields() + _discover_billing_fields()
+    fields = (
+        _ALLOWLIST_FIELDS
+        + _MIXCUT_FIELDS
+        + _discover_vendor_fields()
+        + _discover_billing_fields()
+    )
     by_key = {field.key: field for field in fields}
     if len(by_key) != len(fields):  # pragma: no cover - 声明写错时必须早炸
         raise RuntimeError("runtime_config.FIELDS 有重复 key")
@@ -422,6 +525,13 @@ class ConfigItem:
     hint: str
     required: bool
     input_type: str
+    #: 没有数据库行、也没有环境变量时生效的值（空串 = 无默认值）
+    default: str = ""
+    #: 整数项的合法区间，页面据此在提交前拦住非法值
+    minimum: int | None = None
+    maximum: int | None = None
+    #: 当前值不可用时的解释（空串 = 无需说明）。见 `_display_value`。
+    warning: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,6 +560,40 @@ def _mask(value: str) -> str:
     return f"{value[:_MASK_EDGE]}***{value[-_MASK_EDGE:]}"
 
 
+def _display_value(field: ConfigField, value: str, source: str) -> tuple[str, str]:
+    """页面要展示的值 + 「当前值不可用」时的解释。
+
+    `value` 必须是**运行时真的会用**的那个值：消费方（`modules.mixcut.
+    scope_config`）对环境变量和手改的库值都先按同一套规则归一，非法时回落默认值。
+    直接把原文透传会让页面说反话 —— `MIXCUT_FOLDER_INCLUDE_DESCENDANTS=yes`
+    是校验器明确接受并归一成 `true` 的写法，页面却只认字面量 `true`，开关显示
+    「关闭」而运行时是 true；`abc` 则连一句解释都没有（2026-12-04 评审 I1）。
+
+    归一用字段自己的 `validate`，不引入第二套规则。失败时 `value` 回落默认值，
+    原因原样带出（它已经写清了合法范围），页面照此显示。
+
+    空值要分两种：`source == "default"` 是「没配」（布尔开关显示关闭、整数空白），
+    而环境变量或库里**写成空串**是「配错了」—— 访问器对空串同样回落默认值，
+    所以这里必须走一遍校验并给出说明，否则开关显示「关闭」、运行时却是开启
+    （2026-12-04 复评 F1）。
+    """
+    if field.secret or field.input_type not in {"integer", "boolean"}:
+        return value, ""
+    if not value and source == "default":
+        # 没配的开关按「关闭」展示（沿用既有行为）；整数项没有值就无可归一。
+        return ("false" if field.input_type == "boolean" else ""), ""
+    try:
+        return field.validate(value), ""
+    except ValueError as exc:
+        where = "环境变量值" if source == "environment" else "数据库中的值"
+        fallback = (
+            f"按默认值 {field.default} 生效"
+            if field.default
+            else "这一项没有默认值，运行时取不到合法值"
+        )
+        return field.default, f"{where}非法（{exc}），运行时{fallback}"
+
+
 def list_items() -> tuple[ConfigItem, ...]:
     """当前生效的配置清单（密钥只有掩码与指纹，没有完整明文）。
 
@@ -459,9 +603,8 @@ def list_items() -> tuple[ConfigItem, ...]:
     resolver = get_resolver()
     items: list[ConfigItem] = []
     for field in _fields():
-        value, source = resolver.effective(field.key)
-        if field.input_type == "boolean" and not value:
-            value = "false"
+        value, source = resolver.effective(field.key, field.default)
+        value, warning = _display_value(field, value, source)
         items.append(
             ConfigItem(
                 key=field.key,
@@ -477,6 +620,10 @@ def list_items() -> tuple[ConfigItem, ...]:
                 hint=field.hint,
                 required=field.required,
                 input_type=field.input_type,
+                default=field.default,
+                minimum=field.minimum,
+                maximum=field.maximum,
+                warning=warning,
             )
         )
     return tuple(items)
@@ -546,9 +693,17 @@ async def apply_updates(
             secret_keys.add(key)
         changes[key] = value
 
-    current = {field.key: get_resolver().effective(field.key)[0] for field in _fields()}
+# 比较基准是**生效值**（数据库 > 默认值），不是「库里有没有这一行」：
+    # 把默认值原样填回来不算改动，revision 不该涨。
+    current = {
+        field.key: get_resolver().effective(field.key, field.default)[0]
+        for field in _fields()
+    }
     real = {key: value for key, value in changes.items() if current.get(key, "") != value}
-    real_removals = {key for key in removals if current.get(key, "")}
+    # 置空 = 删除覆盖行。只有库里真有这一行时才需要写：否则删一个不存在的键
+    # 也会推高 revision，所有副本白重读一遍整表。
+    stored_keys = set(get_resolver().values())
+    real_removals = {key for key in removals if key in stored_keys}
     unchanged = tuple(
         key for key in changes if key not in real and key not in real_removals
     )

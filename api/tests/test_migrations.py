@@ -313,6 +313,200 @@ def test_call_chain_upgrade_preserves_queued_jobs(tmp_path, monkeypatch) -> None
         db_session.reset_state_for_tests()
 
 
+def test_mixcut_classification_upgrade_keeps_assets_and_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """分类迁移在**有数据的库**上：素材与标签一行不少，新版本列默认 0。
+
+    这条守的是 `mixcut_assets` 加 `classification_version` 的那一步：sqlite 用
+    batch 模式重建表，`INSERT ... SELECT` 只带原有列，新列必须靠自己的
+    `server_default` 落值。空库跑一百遍也发现不了「有数据时炸」——本仓已经踩过。
+
+    做法：升到分类迁移之前那一版（`a7c3e9f12b84`，已允许未分类）→ 手工塞一条
+    未分类素材 + 一条标签 → 升到 head → 行、标签都在，`classification_version=0`。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-classified.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "a7c3e9f12b84")
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute(
+                "INSERT INTO mixcut_tags (id, category_id, name, sort_order,"
+                " created_at, updated_at)"
+                " VALUES ('tag_up', 'cat_front', '升级标签', 1, '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_up', 'lib_up', '', '', NULL, 'u1', '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, mixcut_asset_id, tag_id)"
+                " VALUES ('mtag_up', 'ref_up', 'tag_up')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+
+        conn = sqlite3.connect(db_file)
+        try:
+            assets = conn.execute(
+                "SELECT id, category_id, classification_version FROM mixcut_assets"
+            ).fetchall()
+            tags = conn.execute(
+                "SELECT mixcut_asset_id, tag_id FROM mixcut_asset_tags"
+            ).fetchall()
+            columns = [
+                row[1] for row in conn.execute("PRAGMA table_info(mixcut_assets)")
+            ]
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert assets == [("ref_up", None, 0)], assets
+    assert tags == [("ref_up", "tag_up")], tags
+    assert "classification_version" in columns, columns
+    assert "state_version" not in columns, columns
+
+
+def test_mixcut_unclassified_downgrade_backfills_the_first_category(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """把 `category_id` 收回 NOT NULL 前，未分类行必须先回填到「排序最靠前」的类别。
+
+    `a7c3e9f12b84` 的 `downgrade()` 是唯一会**写业务数据**的迁移路径（升级不写）。
+    没有用例钉住它，回退时就只能靠读代码猜：未分类行会被设成哪个类别、已有类别
+    的行会不会被一起改掉。这里用真实 sqlite 文件跑 `downgrade`，断言三件事：
+    未分类行回填到排第一的类别、已分类行原样保留、列重新变回 NOT NULL。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-unclassified-backfill.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "a7c3e9f12b84")
+        conn = sqlite3.connect(db_file)
+        try:
+            # 迁移链会在早期版本塞默认类别：先清空，回填结果只由本用例的行决定。
+            conn.execute("DELETE FROM mixcut_categories")
+            # 排序与插入顺序相反：回填必须按 sort_order，不是按插入顺序。
+            conn.execute(
+                "INSERT INTO mixcut_categories (id, name, sort_order,"
+                " created_at, updated_at) VALUES ('cat_late', '后段', 9,"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_categories (id, name, sort_order,"
+                " created_at, updated_at) VALUES ('cat_front', '前段', 1,"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_unclassified', 'lib_u', '', '', NULL, 'u1',"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_late', 'lib_l', '', '', 'cat_late', 'u1',"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.downgrade(config, "f6a1c8d2e940")  # a7c3 的父版本
+
+        conn = sqlite3.connect(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT id, category_id FROM mixcut_assets ORDER BY id"
+            ).fetchall()
+            columns = {
+                row[1]: row for row in conn.execute("PRAGMA table_info(mixcut_assets)")
+            }
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert rows == [("ref_late", "cat_late"), ("ref_unclassified", "cat_front")], rows
+    assert columns["category_id"][3] == 1, "回退后 category_id 必须重新是 NOT NULL"
+
+
+def test_mixcut_unclassified_downgrade_creates_the_front_category(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """一条类别都没有时，回退要兜底建 `cat_front`（与 `f6a1c8d2e940` 同一取舍）。
+
+    否则 NOT NULL 收紧会失败，整个回退卡在半路——库停在「可空」状态而没人知道。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-unclassified-default.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "a7c3e9f12b84")
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute("DELETE FROM mixcut_categories")
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_unclassified', 'lib_u', '', '', NULL, 'u1',"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.downgrade(config, "f6a1c8d2e940")
+
+        conn = sqlite3.connect(db_file)
+        try:
+            categories = conn.execute(
+                "SELECT id, name FROM mixcut_categories ORDER BY id"
+            ).fetchall()
+            rows = conn.execute(
+                "SELECT id, category_id FROM mixcut_assets"
+            ).fetchall()
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert categories == [("cat_front", "前段")], categories
+    assert rows == [("ref_unclassified", "cat_front")], rows
+
+
 def _render_diff(diff: list) -> str:
     lines = ["模型与迁移不一致（生产会用迁移建表，缺的列/表只会在生产炸）："]
     for item in diff:
@@ -514,3 +708,207 @@ def test_download_job_manifest_moves_to_the_link_table(
     assert counts == [("job-1", 3)], counts
     # 旧 JSON 列真的没了
     assert "asset_ids" not in columns, columns
+
+
+def test_mixcut_reference_rows_upgrade_keeps_assets_and_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """剪辑素材改成「引用一行」时，**带数据的库**不能丢素材也不能丢标签。
+
+    老库里 `library_asset_id` 就是主键，一条素材一条标签行。升级后：
+
+    - 每条老素材要拿到一条新的引用 id（且稳定、非空、互不相同）；
+    - 原片 id 降级成普通列，产品/文件夹落到空串哨兵（未归属 / 未归档）；
+    - 标签改挂引用 id，标签数一条不少。
+
+    迁移写错的表现不是报错，而是「标签静默消失」或「素材打不开」——
+    两种都要等到上线后才发现，所以这里连标签行数一起钉。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-refs.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "c3d4e5f6a7b8")  # 引用行之前那一版
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute(
+                "INSERT INTO mixcut_tags (id, name, sort_order, created_at, updated_at)"
+                " VALUES ('tag_up', '升级标签', 1, '2026-01-01', '2026-01-01')"
+            )
+            for asset_id, category in (
+                ("lib-asset-a", "cat_front"),
+                ("lib-asset-b", "cat_back"),
+            ):
+                conn.execute(
+                    "INSERT INTO mixcut_assets"
+                    " (library_asset_id, category_id, created_by, created_at, updated_at)"
+                    " VALUES (?, ?, 'u1', '2026-01-01', '2026-01-01')",
+                    (asset_id, category),
+                )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, library_asset_id, tag_id)"
+                " VALUES ('mtag-1', 'lib-asset-a', 'tag_up')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+
+        conn = sqlite3.connect(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT id, library_asset_id, product_id, folder_id, category_id"
+                " FROM mixcut_assets ORDER BY library_asset_id"
+            ).fetchall()
+            tags = conn.execute(
+                "SELECT mat.id, ma.library_asset_id, mat.tag_id"
+                " FROM mixcut_asset_tags AS mat"
+                " JOIN mixcut_assets AS ma ON ma.id = mat.mixcut_asset_id"
+            ).fetchall()
+            tables = {
+                row[0]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert [(row[1], row[2], row[3], row[4]) for row in rows] == [
+        ("lib-asset-a", "", "", "cat_front"),
+        ("lib-asset-b", "", "", "cat_back"),
+    ], rows
+    reference_ids = [row[0] for row in rows]
+    assert all(reference_ids), "每条老素材都要补上引用 id"
+    assert len(set(reference_ids)) == len(reference_ids), "引用 id 不能重复"
+    assert tags == [("mtag-1", "lib-asset-a", "tag_up")], "标签要跟着引用搬过去"
+    assert {"mixcut_products", "mixcut_folders"} <= tables
+
+
+def test_mixcut_asset_location_unique_merge_keeps_earliest_and_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """加「同产品+同文件夹+同原片」唯一约束前，先把重复引用合并掉。
+
+    策略（与 ticket 03 约定一致）：保留最早一条（`created_at`，再按 `id`），
+    类别取最早那条，标签取并集；被删掉的重复引用不能再在列表里出现。
+    合并完再加唯一约束——有旧重复数据的库也要能一次升级成功。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "mixcut-location-unique.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "a7c9e1b3d5f2")  # 唯一约束之前那一版
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute(
+                "INSERT INTO mixcut_products (id, name, sort_order, archived, created_by,"
+                " created_at, updated_at) VALUES ('prod_1', '产品一', 1, 0, 'u1',"
+                " '2026-01-01', '2026-01-01')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_folders (id, product_id, parent_id, name, sort_order,"
+                " created_at, updated_at) VALUES ('fold_1', 'prod_1', '', '目录', 1,"
+                " '2026-01-01', '2026-01-01')"
+            )
+            for tag_id in ("tag_a", "tag_b"):
+                conn.execute(
+                    "INSERT INTO mixcut_tags (id, name, sort_order, created_at, updated_at)"
+                    f" VALUES ('{tag_id}', '{tag_id}', 1, '2026-01-01', '2026-01-01')"
+                )
+            rows = (
+                ("ref_old", "cat_front", "2026-01-01"),
+                ("ref_new", "cat_back", "2026-02-01"),
+            )
+            for reference_id, category, created in rows:
+                conn.execute(
+                    "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                    " category_id, created_by, created_at, updated_at)"
+                    " VALUES (?, 'lib_1', 'prod_1', 'fold_1', ?, 'u1', ?, ?)",
+                    (reference_id, category, created, created),
+                )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, mixcut_asset_id, tag_id)"
+                " VALUES ('t1', 'ref_old', 'tag_a')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, mixcut_asset_id, tag_id)"
+                " VALUES ('t2', 'ref_new', 'tag_b')"
+            )
+            conn.execute(
+                "INSERT INTO mixcut_asset_tags (id, mixcut_asset_id, tag_id)"
+                " VALUES ('t3', 'ref_new', 'tag_a')"
+            )
+            # 另一个位置上的同一原片：不同文件夹，不算重复
+            conn.execute(
+                "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                " category_id, created_by, created_at, updated_at)"
+                " VALUES ('ref_other', 'lib_1', 'prod_1', '', 'cat_front', 'u1',"
+                " '2026-03-01', '2026-03-01')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+        command.downgrade(config, "a7c9e1b3d5f2")
+        command.upgrade(config, "head")
+
+        conn = sqlite3.connect(db_file)
+        try:
+            kept = conn.execute(
+                "SELECT id, category_id FROM mixcut_assets WHERE folder_id = 'fold_1'"
+            ).fetchall()
+            tags = conn.execute(
+                "SELECT mixcut_asset_id, tag_id FROM mixcut_asset_tags"
+                " WHERE mixcut_asset_id = 'ref_old' ORDER BY tag_id"
+            ).fetchall()
+            indexes = conn.execute("PRAGMA index_list('mixcut_assets')").fetchall()
+            unique_columns = []
+            for index_row in indexes:
+                if not index_row[2]:
+                    continue
+                unique_columns.append(
+                    tuple(
+                        info[2]
+                        for info in conn.execute(
+                            f"PRAGMA index_info('{index_row[1]}')"
+                        ).fetchall()
+                    )
+                )
+            duplicate_error = None
+            try:
+                conn.execute(
+                    "INSERT INTO mixcut_assets (id, library_asset_id, product_id, folder_id,"
+                    " category_id, created_by, created_at, updated_at)"
+                    " VALUES ('ref_dup', 'lib_1', 'prod_1', 'fold_1', 'cat_front', 'u1',"
+                    " '2026-04-01', '2026-04-01')"
+                )
+            except sqlite3.IntegrityError as error:  # pragma: no cover - 断言用
+                duplicate_error = str(error)
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert kept == [("ref_old", "cat_front")], "保留最早一条，类别取最早那条"
+    assert tags == [("ref_old", "tag_a"), ("ref_old", "tag_b")], "标签取并集"
+    assert duplicate_error is not None, "唯一约束要真的落到库上"
+    assert ("product_id", "folder_id", "library_asset_id") in unique_columns, unique_columns

@@ -49,6 +49,7 @@ from core.template_spec import (
 )
 from infra.llm import LlmMessage, LlmRequest, LlmResponse
 from infra.llm import complete as llm_complete
+from infra.llm.json_fence import strip_json_fence
 from modules.template_pack.random_config import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_SYSTEM_PROMPT,
@@ -71,7 +72,6 @@ MIN_REWRITE_TOKENS = 800
 MAX_REWRITE_TOKENS = DEFAULT_MAX_TOKENS
 
 _TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens"})
-_FENCED_JSON = re.compile(r"\A\s*```(?:json)?\s*(.*?)\s*```\s*\Z", re.S | re.I)
 #: 模型稿不许出现的写法：作者写法、文本编号、带修饰符的引用、编辑器锚点。
 _FORBIDDEN_PLACEHOLDER = re.compile(
     r"\{\{\s*(?:Mixed|Text)\b"
@@ -248,11 +248,6 @@ def _build_request(
     )
 
 
-def _strip_fence(text: str) -> str:
-    match = _FENCED_JSON.match(text.strip())
-    return match.group(1).strip() if match else text.strip()
-
-
 def _parse_response(
     response: LlmResponse,
     targets: tuple[RewriteTarget, ...],
@@ -265,7 +260,7 @@ def _parse_response(
         raise BadRequest(f"模型未正常完成（finish_reason={response.finish_reason}），请重试")
 
     try:
-        data = json.loads(_strip_fence(response.text))
+        data = json.loads(strip_json_fence(response.text))
     except ValueError as exc:
         raise BadRequest("模型改写出来的结果格式不对：不是 JSON") from exc
     if not isinstance(data, dict):

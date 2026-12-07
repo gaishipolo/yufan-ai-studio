@@ -484,3 +484,191 @@ app meta permissions.catalog    # 这个键的值 + 最近 20 次写入轨迹
 8. **租约用应用进程自己的时钟判定**（`utcnow()`），不是数据库时间。多实例部署必须
    跑 NTP：某台机器快 5 分钟，就会把别人正在跑的任务判成「过期」并接手。
    这也是 `QUEUE_LEASE_SEC` 不建议调到分钟以下的另一个理由（抖动同样会误判）。
+
+## 10. 混剪上线
+
+### 10.1 迁移与备份
+
+混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`；AI 分类上线后 head 为 `e4b1c9a72d38`（详见 §10.8）：
+
+```text
+h3f6d4a35c97
+├── i6c9d8e52f13  运行时配置 KV 表（主线）
+└── b7c1d2e3f406  剪辑素材库
+    c8d2e3f4a517  框架
+    d9e3f4a5b628  工单
+    e1f4a5b6c739  渲染记录
+    f2a6b7c8d901  审核历史与工单生命周期字段
+    a3b8c9d0e012  素材元数据投影
+    b4c9d0e1f123  渲染临时大小
+i6c9 + b4c9 -> c3d4e5f6a7b8  合并点
+c3d4e5f6a7b8 -> f3a1b2c4d506  素材改为引用行 + 产品/文件夹
+f3a1b2c4d506 -> a7c9e1b3d5f2  产品/文件夹名唯一
+a7c9e1b3d5f2 -> c4e6f8a2b3d4  段级候选池 + 工单产品 + 快照
+a7c9e1b3d5f2 -> b9d5e7f1a2c3  素材位置唯一
+c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
+后接：d1e2f3a4b5c6 -> f6a1c8d2e940  素材标签改为类别下的二级词表
+      f6a1c8d2e940 -> a7c3e9f12b84  素材允许「未分类」（类别可空）
+      a7c3e9f12b84 -> e4b1c9a72d38  AI 分类任务与建议表（当前 head）
+```
+
+上线前：
+
+```bash
+app backup --out /backup/yufan --note "混剪上线前"
+alembic current          # 生产当前应为 i6c9d8e52f13 / c3d4e5f6a7b8 / d1e2f3a4b5c6
+alembic upgrade head     # 收敛到 e4b1c9a72d38（含 AI 分类表）
+alembic check
+app doctor --strict
+```
+
+**版本分叉检查（必做）**：部署前先对目标库执行 `alembic current`。如果版本号不在本次构建的 `migrations/versions/` 里，停止升级，先确认是否还有其他分支的迁移没有合并进发布版本。
+
+本次分叉已在 2026-12-03 收口并完成最终 head 演练：
+
+- 生产同构副本 `i6c9`（21 条运行时配置、97 条素材）→ `d1e2...`：配置保留，混剪表创建，`alembic check` 无漂移，doctor 0 失败（2 条环境告警）；
+- 开发同构副本 `b4c9`（12 条素材、6 张旧工单）→ `d1e2...`：旧数据可升级，`alembic check` 无漂移；
+- 开发库已清空旧框架/工单/成片/渲染/审片，保留 12 条素材与类别/标签并升到 `d1e2...`；doctor 的混剪四项全过；
+- 空库 CI 锚点往返仍通过；真实数据仍不要跑降级锚点（原因见 §10.6）。
+
+注意：真实数据不要执行 CI 的降级锚点往返。本次在有数据的库上演练时，降级会在主分支旧迁移 `submission_receipts.run_id` 回缩列类型处因现有值超长而失败；这是“只回应用、不降级生产库”的又一理由，见 §10.6。
+
+`doctor` 里的混剪条目：
+
+| 检查 | 含义 |
+|---|---|
+| `mixcut.ffmpeg` | worker 找不到 ffmpeg → 所有渲染都会失败 |
+| `mixcut.projection` | 剪辑库有素材缺投影，列表/搜索会暂时看不到；等周期刷新或手动补 |
+| `mixcut.renders` | 超过 15 分钟仍在 rendering；先看 worker，再看启动恢复 |
+| `mixcut.temp` | 临时成片条数与占用；INFO，不阻塞上线 |
+
+### 10.2 配置
+
+| 变量 | 建议初始值 | 作用 |
+|---|---|---|
+| `MIXCUT_MAX_RENDERING_ORDERS_PER_USER` | `2` | 单账号同时渲染工单数，`0` 不限 |
+| `MIXCUT_TEMP_STORAGE_LIMIT_MB` | `2048` | 单账号临时成片总大小，`0` 不限 |
+| `MIXCUT_RENDER_TIMEOUT_SEC` | `900` | 单条 ffmpeg 超时；队列租约自动多 60 秒 |
+| `MIXCUT_FFMPEG_THREADS` | `2` | 限制单条渲染吃满 CPU；`0` 交给 ffmpeg |
+
+混剪范围限制不在 `.env`，而在 OPS「运行时配置 → 混剪」分组：单段候选池上限 5000、手动补充/取消各 500、文件夹深度 8、默认含子树 true；保存后热生效，超限返回 413 与 `count/maxPool/hardCount`。
+
+存储/归档必须指向生产 MinIO/S3；`/static` 只在本地驱动存在。
+
+### 10.3 灰度验收
+
+1. 建两个产品、产品内目录，把素材归档到产品/目录；确认产品墙和目录树计数正确。
+2. 建一个产品无关框架，选产品建单，每段选类别、目录（可选）和标签；确认候选数。
+3. 段内手动补充/取消：补充可越过目录/标签但不能越过产品/类别；取消优先；冲突/超限有明确提示。
+4. 提交 1 条成片并等待渲染；审片通过，确认成片入库、临时视频被清理。
+5. 同款再下单：默认沿用原产品，改成另一个产品后确认目录/补充/取消被清空，类别/标签保留；能再次出片。
+6. 素材库验证拖拽、`Ctrl+C/X/V`、同目录重复粘贴跳过、跨产品粘贴、删除引用不影响原片/历史工单。
+7. OPS 把单段池上限调低，确认 estimate 返回 413 和收窄计数；恢复默认后 estimate 正常。
+8. 检查 `/metrics` 中 `jobs_processed_total{name="mixcut.render",outcome="ok"}` 增长。
+
+### 10.4 监控
+
+```promql
+# 渲染失败/超时速率
+sum(rate(jobs_processed_total{name="mixcut.render",outcome=~"error|timeout"}[5m]))
+# 渲染 P95 耗时
+histogram_quantile(0.95, sum by (le)
+  (rate(job_duration_seconds_bucket{name="mixcut.render"}[5m])))
+# worker 是否整体卡住（长期等于并发数）
+max(worker_jobs_in_flight)
+```
+
+数据库侧可用：
+
+```sql
+-- 超过 15 分钟仍在渲染
+select count(*) from mixcut_renders
+where status = 'rendering' and updated_at < now() - interval '15 minutes';
+
+-- 临时成片占用
+select count(*), coalesce(sum(temp_size_bytes), 0)
+from mixcut_renders where temp_key <> '';
+
+-- 投影缺口
+select count(*) from mixcut_assets ma
+left join mixcut_asset_projections p on p.library_asset_id = ma.library_asset_id
+where p.library_asset_id is null;
+```
+
+### 10.5 故障处理
+
+- **渲染卡住**：worker 重启会走启动恢复，把 `rendering` 置为失败；反复出现先查 worker 进程与队列积压。
+- **临时存储超限**：让用户先审片/取消；`mixcut.tmp.gc` 每小时清 24 小时以上的残留。
+- **投影缺失**：等 `mixcut.projection.refresh`，或重启带 worker 的实例触发 `immediate` 刷新。
+- **失败原因**：看 `mixcut_renders.error_code / error`；`RENDER_TEMP_QUOTA` 是配额，`RENDER_FAILED` 是 ffmpeg/素材。
+
+### 10.6 回滚
+
+优先**只回滚应用版本，不降级数据库**：合并后的库对旧应用只多出混剪表/列，旧版本不读写它们，直接切回旧版本最安全。
+不要在存有真实数据的库上执行 CI 的降级锚点：主线更早的迁移会回缩列类型，现有数据可能直接让 `ALTER TABLE` 失败。本次演练就在 `submission_receipts.run_id` 上复现了 `value too long for varchar(32)`。
+只有确认要删除混剪数据时才执行 `alembic downgrade`；这会删表，先备份并停 worker。合并图有两个父节点，**不要试图用一条 `downgrade i6c9` 同时收干净**；没有明确删数据需求时，保留新库、只回应用。
+
+### 10.7 已知边界
+
+- 暂未引入 Windows Job Object / cgroup 级内存与进程数硬限制；当前依靠 `MIXCUT_FFMPEG_THREADS`、渲染总超时、worker 并发、单账号工单与临时存储配额。出现单条异常媒体把 worker 内存/CPU 拖垮时，再补 OS 级隔离。
+- 审片人目录仍按「用户 × 有效权限」遍历；用户规模上千或下拉明显变慢时再做权限投影/缓存。
+- v1 旧框架/工单：开发库已在 07 清场；生产本无混剪数据。旧行在列表/详情会回退为空段配置，编辑/重做会以「配置版本过旧」失败，升级后不应保留旧数据。
+- 归档产品：新建工单拒绝归档产品；同款复用通过 `reuseOrderId` 允许归档。产品硬删守卫包含素材、目录和工单引用，被引用时只能归档。
+- 02 的产品/文件夹 6 个写端点仍无 mock 路由；mock/design QA 模式下这些写操作会失败，真实后端验收不受影响。
+- 03/04/05 的少量反馈精度问题（413 收窄信息在部分页面未展示、归档产品草稿显示“未选择”、目录下拉在窄屏可能被裁切、部分测试断言偏弱）已知，不阻塞上线，随后续批次清理。
+- 浏览器验收覆盖桌面 1600 宽：建产品/目录/归档、拖拽/剪贴板/同目录去重/跨产品粘贴、建单→渲染→审片→复用、OPS 限流；移动端和键盘焦点未做穷举。
+
+### 10.8 AI 分类上线与回退
+
+**新 head**：`e4b1c9a72d38`（分类任务与逐条建议两张表）。它下面一级 `a7c3e9f12b84`
+只把素材类别放宽为可空（「未分类」），**升级路径不写任何业务数据**。部署前
+`alembic current` 应停在 `d1e2f3a4b5c6` / `f6a1c8d2e940` / `a7c3e9f12b84` 之一，
+`alembic upgrade head` 后为 `e4b1c9a72d38`；随后 `alembic check`、`app doctor --strict`。
+
+**权限**：分类是逐条付费调用，权限与「管理剪辑素材」分开。发起 / 取消 / 重试 /
+应用建议需要 `mixcut:asset:classify`；读取任务历史与建议需要 `mixcut:asset:read`
+**或** `mixcut:asset:classify` 任一。没有分类权限时批量入口仍然可见但禁用并写明
+所需权限；两种读权限都没有时「分类任务历史」入口不渲染。LLM 配置页的「素材分类
+测试」页签受既有 LLM 配置管理权限控制，测试不写素材库。
+
+**模型与配置**：生产分类只接受在 LLM 配置页标记了「视频」能力的模型；任务发起时
+冻结模型、提示词版本与参数快照，之后改配置只影响新任务。生产配置（模型、
+system prompt、温度、max tokens、单次超时、总预算、额外参数）在 LLM 配置页显式
+保存后热生效，保存时会再校验一次「视频能力」。
+
+**输入限制（全局，首版不按模型覆盖）**：
+
+- 只处理**视频**素材；原片 ≤ **50MB**、时长 ≤ **30 秒**，超限在发出请求前拒绝；
+- 整段视频以 **base64 data URL 内联**发送（不抽帧、不压缩、不用 File ID）；
+- 供应商适配层当前只实现 `video/mp4`，`.mov` / `.webm` / `.mkv` 会被明确拒绝，
+  不会静默转码；
+- 网关对请求体或视频 token 的上限更小时，按供应商错误原样展示并计入该条失败。
+
+**失败与超时**：连接没建立（请求未发出、不计费）自动重试一次；其余失败（读超时、
+5xx、429、解析失败）**不自动重试**，由用户显式重试单条。worker 重启会做一次启动
+恢复；此外每分钟一轮的周期巡检会把「超过 job 超时仍在 running」的任务与建议判为
+失败，未开始的建议一并失败，**绝不自动重发**（那次请求可能已经计费）。巡检只按
+「job 超时阈值 + 最后更新时间」判死，正常在途的那一条不会被误伤。
+
+```sql
+-- 巡检每分钟收口一次：这里的计数长期 > 0 说明 worker 整体卡住或队列没在消费
+select count(*) from mixcut_classification_tasks
+where status in ('queued', 'running') and updated_at < now() - interval '5 minutes';
+
+-- 建议层面的同一件事：running 会占住素材，让这条素材无法重新分类
+select count(*) from mixcut_classification_suggestions
+where status = 'running' and updated_at < now() - interval '5 minutes';
+```
+
+**回退是两段有损操作**：
+
+- `a7c3e9f12b84` 的 downgrade 要把类别收回 NOT NULL，会把**未分类素材回填**到
+  排序最靠前的类别（一个类别都没有时兜底建「前段」）——「未分类」这一状态在旧
+  结构里不存在；
+- `e4b1c9a72d38` 的 downgrade 直接**删除**分类任务/建议表，并去掉素材上的分类
+  版本列——待审核的建议、token 用量与应用轨迹都会丢。
+
+所以要降级，先停 worker，导出 `mixcut_classification_tasks` /
+`mixcut_classification_suggestions` 以及素材当前的类别与分类版本，再整库备份，
+最后才 `alembic downgrade`。没有明确删数据需求时，只回应用版本（旧版本不读这些
+表/列）。

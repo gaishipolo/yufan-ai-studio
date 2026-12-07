@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import BadRequest, Conflict
-from core.random_rewrite import RANDOM_REWRITE_META_KEY
+from core.model_references import RANDOM_REWRITE_META_KEY
 from db.app_meta import get_json, read_entry, set_json
 from modules.template_pack.random_config import (
     DEFAULT_LLM_MODEL,

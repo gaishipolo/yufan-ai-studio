@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { Button, PageHeader, Pager } from '@/shared/ui';
@@ -169,6 +169,8 @@ export function LibraryWorkspace() {
      所以和「新建」共用一个实例：同一张表单，两套入口。 */
   const [editingPack, setEditingPack] = useState<EditingPack | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const deepLinkAsset = params.get('asset');
+  const deepLinkRef = useRef<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [textModalOpen, setTextModalOpen] = useState(false);
   const [share, setShare] = useState<{ asset: LibraryAssetOut; mode: 'share' | 'revoke' } | null>(
@@ -193,6 +195,24 @@ export function LibraryWorkspace() {
     () => items.filter((item) => selected.has(item.id)),
     [items, selected],
   );
+
+  useEffect(() => {
+    if (deepLinkAsset) {
+      deepLinkRef.current = deepLinkAsset;
+      setDetailId(deepLinkAsset);
+    } else if (deepLinkRef.current) {
+      deepLinkRef.current = null;
+      setDetailId(null);
+    }
+  }, [deepLinkAsset]);
+
+  function closeDetail() {
+    setDetailId(null);
+    if (deepLinkRef.current) {
+      deepLinkRef.current = null;
+      update({ asset: null });
+    }
+  }
 
   /* 列表数据一变（换类型/关键词/标签、翻页、删掉一条）就把选中项裁到当前结果里。
      批量条只写「已选 N 项」，不列是哪几条——留着看不见的 id，用户点批量删除时
@@ -782,7 +802,10 @@ export function LibraryWorkspace() {
         tags={tags.data ?? []}
         viewer={viewer}
         canUpdate={canUpdate}
-        onClose={() => setDetailId(null)}
+        errorTitle={
+          deepLinkAsset ? '该成片已不可用或无权查看' : undefined
+        }
+        onClose={closeDetail}
         onAction={(action, asset) => {
           if (action === 'open') setDetailId(asset.id);
           else onAction(action, asset);

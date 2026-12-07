@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import Field
 
 from core.schema import CamelModel
+from infra.llm.providers.source import CAPABILITY_TEXT
 
 __all__ = [
     "FetchModelsOut",
@@ -19,8 +20,19 @@ __all__ = [
 
 
 class LlmModelOut(CamelModel):
+    """一个模型：平台 id、上游名、能力标记。
+
+    能力默认 `text`：网关 `/models` 不带能力字段，只能人工标注；旧页面不带
+    这个字段提交/读取时，行为与以前一致（纯文本模型）。
+    """
+
     id: str
     upstream: str
+    #: text / image / video 的组合；不传按 `["text"]`。
+    capabilities: list[str] = Field(
+        default_factory=lambda: [CAPABILITY_TEXT],
+        description="模型能力：text / image / video；省略为 text",
+    )
 
 
 class LlmProviderOut(CamelModel):

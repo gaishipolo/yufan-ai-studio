@@ -3,8 +3,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Plus, Trash2, Zap, ChevronUp, ChevronDown, Star } from 'lucide-react';
 import { llmConfigApi, type LlmModelOut, type LlmProviderOut } from '@/entities/llm/api/llm-config.api';
 import {
+  CAPABILITY_OPTIONS,
+  capabilitiesOf,
+  capabilityLabel,
+  isCapabilityLocked,
+  isKnownCapability,
+  normalizeCapabilities,
+  toggleCapability,
+} from '@/entities/llm/model/capabilities';
+import {
   Button,
   CardBadge,
+  Chip,
   ConfirmDialog,
   FormField,
   IconButton,
@@ -14,17 +24,24 @@ import {
   Tabs,
   TextInput,
 } from '@/shared/ui';
+import { cn } from '@/shared/lib/cn';
 import { ApiError } from '@/shared/api/types';
 import { useCan } from '@/shared/access/use-access';
 import { RewriteDebugPanel } from './RewriteDebugPanel';
+import { ClassificationTestPanel } from './ClassificationTestPanel';
 
 /**
  * LLM 供应商配置：增删供应商、维护「平台 id → 上游模型名」映射、
- * 从网关拉真实模型 id、发一条最小请求验文本往返。
+ * 逐个模型标记文本 / 图片 / 视频能力、从网关拉真实模型 id、
+ * 发一条最小请求验文本往返。
+ *
+ * 末两个页签是调试台：「随机改写调试」试提示词，「素材分类测试」用一条**现有**
+ * 剪辑素材试视频分类 —— 测试只调用模型，只有显式「覆盖生产配置」才写生产配置。
  *
  * 密钥输入框永远空着，掩码在 placeholder —— 看得到是哪把 key，
  * 输入新值才覆盖，留空表示不改（与运维页配置同一口径）。
  */
+
 interface Draft {
   name: string;
   baseUrl: string;
@@ -168,6 +185,66 @@ function ModelChainPanel({
   );
 }
 
+/**
+ * 一个模型的能力勾选：文本 / 图片 / 视频可以任意组合。
+ *
+ * 仅剩的**已知**能力不能取消（检查框直接置灰）：服务端明确拒绝空能力，与其让用户
+ * 取消完再吃一个 400，不如当场挡住并说明原因。页面不认识的能力（如 `audio`）永远
+ * 不锁 —— 它提交就会被服务端拒，用户唯一的出路就是取消它。
+ */
+function CapabilityPicker({
+  modelIndex,
+  value,
+  onChange,
+}: {
+  modelIndex: number;
+  value: string[];
+  onChange: (capabilities: string[]) => void;
+}) {
+  const caps = normalizeCapabilities(value);
+  const options = [
+    ...CAPABILITY_OPTIONS.map((option) => ({ value: option.value as string, label: option.label })),
+    // 页面不认识的能力也列出来：否则它们既看不见、也取消不掉。
+    ...caps
+      .filter((cap) => !isKnownCapability(cap))
+      .map((cap) => ({ value: cap, label: cap })),
+  ];
+
+  return (
+    <div
+      role="group"
+      aria-label={`模型 ${modelIndex + 1} 的能力`}
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-1"
+    >
+      <span className="text-micro text-ink-mute">能力</span>
+      {options.map((option) => {
+        const checked = caps.includes(option.value);
+        const locked = checked && isCapabilityLocked(caps, option.value);
+        return (
+          <label
+            key={option.value}
+            title={locked ? '至少保留一种能力：取消全部会被服务端拒绝' : undefined}
+            className={cn(
+              'flex items-center gap-1 text-micro',
+              locked ? 'text-ink-mute' : 'cursor-pointer text-ink-soft',
+            )}
+          >
+            <input
+              type="checkbox"
+              className="h-3 w-3 accent-primary"
+              checked={checked}
+              disabled={locked}
+              aria-label={`模型 ${modelIndex + 1} ${option.label}能力`}
+              onChange={() => onChange(toggleCapability(caps, option.value))}
+            />
+            {option.label}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 function ProviderEditor({
   open,
   initial,
@@ -268,6 +345,9 @@ function ProviderEditor({
 
         <fieldset className="flex flex-col gap-2">
           <legend className="text-meta text-ink-soft">模型映射</legend>
+          <p className="-mt-1 text-micro text-ink-mute">
+            能力默认「文本」；只有勾了「视频」的模型能用于素材分类，至少保留一种能力。
+          </p>
           <div className="flex flex-col gap-1.5 rounded-md border border-line-soft bg-panel-soft p-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-meta text-ink-soft">网关上的模型</span>
@@ -306,35 +386,42 @@ function ProviderEditor({
             ) : null}
           </div>
           {draft.models.map((model, index) => (
-            <div key={index} className="flex items-center gap-2">
-              <TextInput
-                value={model.id}
-                onChange={(e) => setModel(index, { id: e.target.value })}
-                placeholder={
-                  draft.name.trim()
-                    ? `${draft.name.trim().toLowerCase()}/flash`
-                    : 'minimax/flash'
-                }
-                aria-label={`平台模型 id ${index + 1}`}
-                className="flex-1"
-              />
-              <span className="text-ink-mute">→</span>
-              <TextInput
-                value={model.upstream}
-                onChange={(e) => setModel(index, { upstream: e.target.value })}
-                placeholder="MiniMax-M3.1-Flash"
-                aria-label={`上游模型名 ${index + 1}`}
-                className="flex-1"
-              />
-              <IconButton
-                icon={<Trash2 size={14} />}
-                label={`删除模型映射 ${index + 1}`}
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    models: prev.models.filter((_, i) => i !== index),
-                  }))
-                }
+            <div key={index} className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <TextInput
+                  value={model.id}
+                  onChange={(e) => setModel(index, { id: e.target.value })}
+                  placeholder={
+                    draft.name.trim()
+                      ? `${draft.name.trim().toLowerCase()}/flash`
+                      : 'minimax/flash'
+                  }
+                  aria-label={`平台模型 id ${index + 1}`}
+                  className="flex-1"
+                />
+                <span className="text-ink-mute">→</span>
+                <TextInput
+                  value={model.upstream}
+                  onChange={(e) => setModel(index, { upstream: e.target.value })}
+                  placeholder="MiniMax-M3.1-Flash"
+                  aria-label={`上游模型名 ${index + 1}`}
+                  className="flex-1"
+                />
+                <IconButton
+                  icon={<Trash2 size={14} />}
+                  label={`删除模型映射 ${index + 1}`}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      models: prev.models.filter((_, i) => i !== index),
+                    }))
+                  }
+                />
+              </div>
+              <CapabilityPicker
+                modelIndex={index}
+                value={capabilitiesOf(model)}
+                onChange={(capabilities) => setModel(index, { capabilities })}
               />
             </div>
           ))}
@@ -443,51 +530,57 @@ function ProviderCard({
         </p>
       ) : provider.models?.length ? (
         <ul className="mt-3 flex flex-col gap-1.5">
-          {provider.models.map((model) => (
-            <li key={model.id} className="flex items-center gap-2 text-meta">
-              <code className="font-mono text-ink">{model.id}</code>
-              <span className="text-ink-mute">→</span>
-              <code className="font-mono text-ink-soft">{model.upstream}</code>
-              {model.id === defaultModelId ? (
-                /* 「默认」是当前所在：用墨块反白，与页面级页签同一套语言 */
-                <CardBadge tone="ink">默认</CardBadge>
-              ) : (
-                editable && (
+          {provider.models.map((model) => {
+            const capabilities = capabilitiesOf(model);
+            return (
+              <li key={model.id} className="flex items-center gap-2 text-meta">
+                <code className="font-mono text-ink">{model.id}</code>
+                <span className="text-ink-mute">→</span>
+                <code className="font-mono text-ink-soft">{model.upstream}</code>
+                <Chip className="shrink-0">{capabilities.map(capabilityLabel).join(' · ')}</Chip>
+                {model.id === defaultModelId ? (
+                  /* 「默认」是当前所在：用墨块反白，与页面级页签同一套语言 */
+                  <CardBadge tone="ink">默认</CardBadge>
+                ) : (
+                  editable && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onSetDefault(model.id)}
+                      disabled={settingDefault}
+                      aria-label={`将 ${model.id} 设为默认`}
+                    >
+                      <Star size={12} /> 设为默认
+                    </Button>
+                  )
+                )}
+                {editable && (
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => onSetDefault(model.id)}
-                    disabled={settingDefault}
-                    aria-label={`将 ${model.id} 设为默认`}
+                    onClick={() => onTest(model.id)}
+                    disabled={busy}
+                    title="发一条最小请求验证文本往返"
                   >
-                    <Star size={12} /> 设为默认
+                    <Zap size={12} /> 测试
                   </Button>
-                )
-              )}
-              {editable && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onTest(model.id)}
-                  disabled={busy}
-                  title="发一条最小请求验证文本往返"
-                >
-                  <Zap size={12} /> 测试
-                </Button>
-              )}
-            </li>
-          ))}
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </section>
   );
 }
 
-type LlmTab = 'chain' | 'providers' | 'debug';
+type LlmTab = 'chain' | 'providers' | 'debug' | 'classify';
 
 export default function LlmConfigPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<LlmTab>('providers');
+  /** 只有这两个页签吃页头的通用提示；调试页各自显示自己的结果。 */
+  const isConfigTab = tab === 'chain' || tab === 'providers';
   const canWrite = useCan('llm_config:write');
   const [editor, setEditor] = useState<{ initial: Draft; name: string } | null>(null);
   const [deleting, setDeleting] = useState<LlmProviderOut | null>(null);
@@ -508,6 +601,16 @@ export default function LlmConfigPage() {
       upstream: model.upstream,
     })),
   );
+  /* 分类测试页只列「视频」模型：能力是人工标的，选错模型不能靠上游报错兜底。
+     页面在别处也用它判断「有没有视频模型」，所以只算这一份。 */
+  const videoModels = providers.flatMap((provider) =>
+    (provider.models ?? [])
+      .filter((model) => capabilitiesOf(model).includes('video'))
+      .map((model) => ({ id: model.id, label: `${model.id} · ${model.upstream}` })),
+  );
+  const allModelIds = providers.flatMap((provider) =>
+    (provider.models ?? []).map((model) => model.id),
+  );
 
   useEffect(() => {
     setChainDraft(data?.modelChain ?? []);
@@ -521,7 +624,13 @@ export default function LlmConfigPage() {
     mutationFn: async (draft: Draft) => {
       const oldName = editor?.initial.name ?? '';
       const newName = draft.name.trim().toLowerCase();
-      let models = draft.models;
+      /* 能力按规范顺序收敛、空能力回落 text 后再提交：服务端拒绝空数组，
+         422/400 在弹窗里只会显示一句笼统的错误，不如在提交前就定好形状。
+         其余字段（id/upstream 及将来新增的模型字段）原样带过去，不在这里重建对象。 */
+      let models = draft.models.map(model => ({
+        ...model,
+        capabilities: normalizeCapabilities(capabilitiesOf(model)),
+      }));
       if (oldName && newName !== oldName) {
         await llmConfigApi.rename(oldName, newName);
         const prefix = `${oldName}/`;
@@ -662,14 +771,21 @@ export default function LlmConfigPage() {
         items={[
           {value: 'chain', label: '默认模型与降级顺序'},
           {value: 'providers', label: '供应商配置'},
-          ...(canWrite ? [{value: 'debug' as const, label: '随机改写调试'}] : []),
+          ...(canWrite
+            ? [
+                {value: 'debug' as const, label: '随机改写调试'},
+                {value: 'classify' as const, label: '素材分类测试'},
+              ]
+            : []),
         ]}
         value={tab}
         onChange={setTab}
         className="mt-3 border-b border-line-soft"
       />
 
-      {tab !== 'debug' && notice && (
+      {/* 调试页与分类测试页各自管操作提示：页头的通用提示不该盖住它们的结果。
+          但「供应商配置加载失败」对分类测试同样成立（模型列表就没出来），要留着。 */}
+      {isConfigTab && notice && (
         <Notice tone="info" title="操作结果" onClose={() => setNotice(null)}>
           {notice}
         </Notice>
@@ -677,7 +793,7 @@ export default function LlmConfigPage() {
       {tab !== 'debug' && error instanceof Error && (
         <Notice tone="error" title="加载失败">{error.message}</Notice>
       )}
-      {tab !== 'debug' && isLoading && <p className="text-meta text-ink-mute">加载中…</p>}
+      {isConfigTab && isLoading && <p className="text-meta text-ink-mute">加载中…</p>}
 
       <div className="flex flex-col gap-3.5">
         {tab === 'chain' && (
@@ -721,6 +837,9 @@ export default function LlmConfigPage() {
               label: `${model.id} · ${model.upstream}`,
             }))}
           />
+        )}
+        {tab === 'classify' && canWrite && (
+          <ClassificationTestPanel videoModels={videoModels} allModelIds={allModelIds} />
         )}
       </div>
 

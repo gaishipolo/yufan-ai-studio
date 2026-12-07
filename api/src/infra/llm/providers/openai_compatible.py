@@ -12,20 +12,26 @@ V1 只做这一家；将来真要并存第二家，另建一个 `providers/<name
 
 from __future__ import annotations
 
+import base64
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from core.exceptions import BadRequest
 from infra.driver_config import DriverSettings, driver_config
 from infra.env_settings import vendor_settings
+from infra.llm.base import (
+    LlmContentPart,
+    LlmMessage,
+    LlmTextPart,
+    LlmVideoPart,
+)
 from infra.llm.providers.source import (
     MAX_CHAIN,
-    ProviderConfig,
+    load_provider_profile,
     normalize_model_chain,
-    normalize_model_id,
     parse_model_chain,
     parse_model_entries,
-    provider_config,
     provider_settings,
 )
 from infra.runtime_settings.resolve import get_resolver
@@ -87,6 +93,10 @@ get_llm_settings = vendor_settings(LLMSettings, env_prefix="LLM")
 #: 平台 id → 上游 model 名。保留给将来的代码内映射；页面配置优先。
 MODELS: dict[str, str] = {}
 
+#: 本适配层认的视频格式。只认一种：`video_url` + base64 data URL。
+#: 其它格式（webm / mov / 网关私有字段）一律明确报错，不静默抽帧或转码降级。
+SUPPORTED_VIDEO_MEDIA_TYPES = frozenset({"video/mp4"})
+
 @dataclass(frozen=True, slots=True)
 class ProviderRuntime:
     """一次调用需要的供应商运行时配置。"""
@@ -103,38 +113,20 @@ def load_provider(name: str) -> ProviderRuntime:
 
     配置来自运行时快照（数据库，env 优先），不再读 `.env`：页面写进数据库的
     值必须在这里立刻可见，否则就是又一次「页面能读、运行时读空」。
+
+    模型表解析（id 规范化 + 查重）在 `source.load_provider_profile` 里：业务
+    预检（如素材分类测试）调的是同一处，不能各写一套口径。
     """
     values = get_resolver().values()
     try:
-        config: ProviderConfig = provider_config(name, values)
+        profile = load_provider_profile(name, values)
     except ValueError as exc:
-        raise BadRequest(f"LLM 供应商配置有误：{exc}") from exc
-    if not config.base_url.strip():
-        raise BadRequest(
-            f"LLM 供应商 {config.name} 未配置：请设置 {config.base_url_env}（OpenAI 兼容端点）"
-        )
-    try:
-        entries = parse_model_entries(config.models)
-    except ValueError as exc:
-        raise BadRequest(
-            f"LLM 供应商 {config.name} 的模型映射（{config.models_env}）有误：{exc}"
-        ) from exc
-    settings = provider_settings(name, values)
-    try:
-        table: dict[str, str] = {}
-        for model_id, upstream in entries:
-            normalized = normalize_model_id(config.name, model_id)
-            if normalized in table:
-                raise ValueError(f"模型 id 重复：{normalized}")
-            table[normalized] = upstream
-    except ValueError as exc:
-        raise BadRequest(
-            f"LLM 供应商 {config.name} 的模型映射（{config.models_env}）有误：{exc}"
-        ) from exc
+        raise BadRequest(str(exc)) from exc
+    config = profile.config
     return ProviderRuntime(
         name=config.name,
-        settings=settings,
-        model_map=table,
+        settings=provider_settings(name, values),
+        model_map={spec.id: spec.upstream for spec in profile.specs},
         api_key_env=config.api_key_env,
         label=f"LLM {config.name}",
     )
@@ -162,14 +154,93 @@ def resolve_model(
     raise ValueError(f"未知的 LLM 模型 id：{platform_id}（未在供应商模型映射里登记）")
 
 
+def wire_message(message: LlmMessage) -> dict[str, Any]:
+    """LlmMessage → OpenAI message。有值才发，不塞空串给上游。"""
+    wire: dict[str, Any] = {"role": message.role, "content": wire_content(message.content)}
+    if message.name:
+        wire["name"] = message.name
+    if message.tool_call_id:
+        wire["tool_call_id"] = message.tool_call_id
+    return wire
+
+
+def wire_content(content: str | Sequence[LlmContentPart]) -> Any:
+    """统一内容段 → 本供应商的 wire 形状。
+
+    - 纯文本原样发字符串（现有调用方的请求体一个字节都不变）；
+    - 内容段数组翻译成 OpenAI 多模态片段数组：文本段 → `{"type": "text"}`，
+      视频段 → `{"type": "video_url", "video_url": {"url": "data:video/mp4;base64,..."}}`；
+    - 不认识的段类型 / 不支持的视频格式：`BadRequest`，不猜方言、不静默降级。
+    """
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, (tuple, list)) or not content:
+        raise BadRequest(
+            "LLM 消息内容必须是文本，或至少一段的文本/视频内容段数组"
+        )
+    parts: list[dict[str, Any]] = []
+    for part in content:
+        if isinstance(part, LlmTextPart):
+            parts.append({"type": "text", "text": part.text})
+        elif isinstance(part, LlmVideoPart):
+            parts.append({"type": "video_url", "video_url": {"url": video_data_url(part)}})
+        else:
+            raise BadRequest(
+                f"不支持的 LLM 内容段类型：{type(part).__name__}"
+                "（当前只支持文本段与视频段）"
+            )
+    return parts
+
+
+def video_data_url(part: LlmVideoPart) -> str:
+    """视频段 → `data:<media-type>;base64,<payload>`。
+
+    格式不在白名单里就明确拒绝：网关认不认是它的事，我们自己不能装作能发。
+
+    类型守卫与格式白名单同等重要：dataclass 不做运行期校验，`str`（已 base64 的串）
+    或 `media_type=None` 一旦漏进来，`b64encode` / `.strip()` 会抛 TypeError /
+    AttributeError，出站变 500 —— 那是把「调用方传错形状」伪装成服务端故障，
+    还让降级链白白重打一次。所以在**发请求之前**统一 400，文案说清正确形状。
+    """
+    if not isinstance(part.media_type, str):
+        raise BadRequest(
+            "视频媒体类型必须是字符串："
+            + f"收到 {type(part.media_type).__name__}（形如 video/mp4）"
+        )
+    media_type = part.media_type.strip().lower()
+    if media_type not in SUPPORTED_VIDEO_MEDIA_TYPES:
+        raise BadRequest(
+            f"不支持的视频格式：{part.media_type or '（空）'}；当前适配层只支持 "
+            + "、".join(sorted(SUPPORTED_VIDEO_MEDIA_TYPES))
+            + "（以 base64 data URL 内联，不做转码/抽帧）"
+        )
+    if isinstance(part.data, str):
+        raise BadRequest(
+            "视频内容必须是原始字节，不能是已 base64 的字符串"
+            "（编码由适配层统一做，传原始字节即可）"
+        )
+    if not isinstance(part.data, (bytes, bytearray, memoryview)):
+        raise BadRequest(
+            "视频内容必须是 bytes/bytearray/memoryview："
+            + f"收到 {type(part.data).__name__}"
+        )
+    if not part.data:
+        raise BadRequest("视频内容为空：请检查选取的素材文件")
+    return f"data:{media_type};base64," + base64.b64encode(part.data).decode("ascii")
+
+
 __all__ = [
     "LLMSettings",
     "MAX_CHAIN",
-    "normalize_model_chain",
     "MODELS",
     "ProviderRuntime",
+    "SUPPORTED_VIDEO_MEDIA_TYPES",
     "get_llm_settings",
     "load_provider",
+    "normalize_model_chain",
     "parse_model_chain",
     "resolve_model",
+    "video_data_url",
+    "wire_content",
+    "wire_message",
 ]

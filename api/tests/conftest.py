@@ -14,6 +14,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 _TMP_DB = Path(tempfile.mkdtemp(prefix="app-test-")) / "test.db"
+# 默认 SQLite；CI/本地需要验证 PG 方言时传 TEST_DATABASE_URL。
+_DATABASE_URL = os.getenv("TEST_DATABASE_URL") or f"sqlite+aiosqlite:///{_TMP_DB.as_posix()}"
 
 os.environ.update(
     {
@@ -24,7 +26,9 @@ os.environ.update(
         # STORAGE_DRIVER 切成 s3、或者填了 S3_*，`test_config_guard` 与素材接口
         # 用例就会翻脸。指向一个不存在的文件，等价于「测试只认下面这些显式值」。
         "SETTINGS_ENV_FILE": str(_TMP_DB.parent / "no-such.env"),
-        "DB_URL": f"sqlite+aiosqlite:///{_TMP_DB.as_posix()}",
+        "DB_URL": _DATABASE_URL,
+        # 跨事件循环跑 PG 测试时必须每次新建连接；普通 PG 配置仍保留连接池参数。
+        "DB_NULL_POOL": "true" if os.getenv("TEST_DATABASE_URL") else "false",
         "WORKER_ENABLED": "false",
         # 「单人最多几条在途」默认关掉：这套用例里有大量"连造十几条任务"的场景
         # （列表分页、馈送、批量删除），限着会让它们莫名其妙拿 429。
@@ -33,6 +37,9 @@ os.environ.update(
         # 生图的同一道闸门（T37），理由同上：既有生图用例会连着造好几条记录，
         # 限着会让它们莫名其妙拿 429。由 `test_image_in_flight_cap.py` 自己测。
         "IMAGE_MAX_IN_FLIGHT_PER_USER": "0",
+        # 混剪的渲染并发/临时存储配额同理：默认关掉，由各自用例调小后测。
+        "MIXCUT_MAX_RENDERING_ORDERS_PER_USER": "0",
+        "MIXCUT_TEMP_STORAGE_LIMIT_MB": "0",
         # 周期任务会在后台每 N 秒跑一次，测试里关掉，避免「断言时刚好被巡检动过」
         "SCHEDULER_ENABLED": "false",
         "QUEUE_DRIVER": "memory",

@@ -111,4 +111,11 @@ describe('前端接口路径契约', () => {
       .map(([path, files]) => `${path}  <- ${files.join(', ')}`);
     expect(missing, `以下路径在生成物里不存在，检查拼写或让后端重新导出：\n${missing.join('\n')}`).toEqual([]);
   });
+
+  it('分类任务历史的列表路径在两侧都存在（不是只靠详情兜住）', () => {
+    const path = normalize('/mixcut/classification/tasks');
+    expect(backendPaths().has(`${path}`)).toBe(true);
+    const files = scanFrontendPaths().used.get(path) ?? [];
+    expect(files.join(', ')).toContain('mixcut.api.ts');
+  });
 });

@@ -2,9 +2,9 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 171 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 130 条（来自 `mockRouteTable()`），
-按「同方法 + 正则能匹配」判定疑似覆盖 133 条。
+后端端点 228 条（来自 `schema.ts` 的 `EndpointData`），
+已注册 mock 路由 137 条（来自 `mockRouteTable()`），
+按「同方法 + 正则能匹配」判定疑似覆盖 140 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
 > 一条 handler 可以覆盖多个端点（例如 `/tasks/([\w-]+)` 同时命中详情与删除），
@@ -14,7 +14,7 @@
 
 ## 模块级覆盖率
 
-**6 / 12** 个模块带 `mock.ts`。
+**7 / 13** 个模块带 `mock.ts`。
 
 | 模块 | mock.ts |
 | --- | --- |
@@ -22,6 +22,7 @@
 | `image` | — |
 | `library` | ✓ |
 | `llm` | ✓ |
+| `mixcut` | ✓ |
 | `ops` | ✓ |
 | `shots` | — |
 | `storyboards` | — |
@@ -66,6 +67,56 @@
 | GET | `/api/v1/library/assets/{}/text/versions/{}` |
 | PATCH | `/api/v1/library/tags/{}/parent` |
 | POST | `/api/v1/library/text-assets` |
+| GET | `/api/v1/mixcut/assets` |
+| POST | `/api/v1/mixcut/assets` |
+| DELETE | `/api/v1/mixcut/assets/{}` |
+| PATCH | `/api/v1/mixcut/assets/{}` |
+| POST | `/api/v1/mixcut/assets/bulk` |
+| POST | `/api/v1/mixcut/assets/copy` |
+| POST | `/api/v1/mixcut/assets/move` |
+| GET | `/api/v1/mixcut/assets/summary` |
+| POST | `/api/v1/mixcut/categories` |
+| DELETE | `/api/v1/mixcut/categories/{}` |
+| PATCH | `/api/v1/mixcut/categories/{}` |
+| GET | `/api/v1/mixcut/classification/model` |
+| GET | `/api/v1/mixcut/classification/settings` |
+| PUT | `/api/v1/mixcut/classification/settings` |
+| POST | `/api/v1/mixcut/classification/tasks` |
+| POST | `/api/v1/mixcut/classification/test` |
+| POST | `/api/v1/mixcut/cuts/{}/retry` |
+| POST | `/api/v1/mixcut/cuts/{}/review` |
+| GET | `/api/v1/mixcut/cuts/{}/video` |
+| GET | `/api/v1/mixcut/folders` |
+| POST | `/api/v1/mixcut/folders` |
+| DELETE | `/api/v1/mixcut/folders/{}` |
+| PATCH | `/api/v1/mixcut/folders/{}` |
+| POST | `/api/v1/mixcut/folders/{}/copy` |
+| GET | `/api/v1/mixcut/frameworks` |
+| POST | `/api/v1/mixcut/frameworks` |
+| DELETE | `/api/v1/mixcut/frameworks/{}` |
+| GET | `/api/v1/mixcut/frameworks/{}` |
+| PATCH | `/api/v1/mixcut/frameworks/{}` |
+| GET | `/api/v1/mixcut/orders` |
+| POST | `/api/v1/mixcut/orders` |
+| GET | `/api/v1/mixcut/orders/{}` |
+| PATCH | `/api/v1/mixcut/orders/{}` |
+| POST | `/api/v1/mixcut/orders/{}/cancel` |
+| GET | `/api/v1/mixcut/orders/{}/reuse` |
+| GET | `/api/v1/mixcut/orders/{}/review` |
+| POST | `/api/v1/mixcut/orders/{}/review/approve-all` |
+| POST | `/api/v1/mixcut/orders/{}/submit` |
+| POST | `/api/v1/mixcut/orders/estimate` |
+| POST | `/api/v1/mixcut/orders/pool-preview` |
+| GET | `/api/v1/mixcut/products` |
+| POST | `/api/v1/mixcut/products` |
+| DELETE | `/api/v1/mixcut/products/{}` |
+| PATCH | `/api/v1/mixcut/products/{}` |
+| GET | `/api/v1/mixcut/renders/{}/video` |
+| GET | `/api/v1/mixcut/review/orders` |
+| GET | `/api/v1/mixcut/reviewers` |
+| POST | `/api/v1/mixcut/tags` |
+| DELETE | `/api/v1/mixcut/tags/{}` |
+| PATCH | `/api/v1/mixcut/tags/{}` |
 | GET | `/api/v1/model-driver/drivers` |
 | GET | `/api/v1/model-driver/libtv/account` |
 | GET | `/api/v1/model-driver/libtv/consumption` |
@@ -77,4 +128,4 @@
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
 
-（未命中 38 条；已命中 133 条不在本表重复列出。）
+（未命中 88 条；已命中 140 条不在本表重复列出。）

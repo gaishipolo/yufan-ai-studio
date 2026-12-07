@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useMutation, useQuery} from '@tanstack/react-query';
-import {Play, RotateCcw, Save} from 'lucide-react';
+import {Play, Save} from 'lucide-react';
 import {
   llmConfigApi,
   type RandomRewriteSettingsIn,
@@ -8,17 +8,13 @@ import {
   type RewriteDebugIn,
   type RewriteDebugOut,
 } from '@/entities/llm/api/llm-config.api';
-import {ApiError} from '@/shared/api/types';
 import {Button, FormField, Notice, Select, TextInput} from '@/shared/ui';
 import {cn} from '@/shared/lib/cn';
-
-const CODE_BOX =
-  'scroll-thin max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line-soft bg-panel-soft p-3 font-mono text-micro leading-relaxed text-ink';
-
-function errorText(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  return error instanceof Error ? error.message : String(error);
-}
+import {
+  DEBUG_CODE_BOX as CODE_BOX,
+  debugErrorText as errorText,
+} from './debugPanelShared';
+import { DebugPanelShell } from './DebugPanelShell';
 
 interface ModelOption {
   id: string;
@@ -212,28 +208,23 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
   const shownError = localError || requestError || saveError;
 
   return (
-    <section
-      className="rounded-card border border-line-soft bg-panel p-4"
-      aria-label="随机改写调试"
+    <DebugPanelShell
+      ariaLabel="随机改写调试"
+      title="随机改写调试"
+      status={
+        options.data ? (
+          <>
+            {options.data.customized ? '已自定义' : '默认'} ·{' '}
+            {options.data.currentSettings.model} · temperature{' '}
+            {options.data.currentSettings.temperature} · max tokens{' '}
+            {options.data.currentSettings.maxTokens ?? 8000} · 超时{' '}
+            {options.data.currentSettings.callTimeoutSec ?? 120}s / 预算{' '}
+            {options.data.currentSettings.totalBudgetSec ?? 180}s
+          </>
+        ) : undefined
+      }
+      onRestore={applySaved}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-body font-medium text-ink">随机改写调试</h2>
-          {options.data && (
-            <p className="mt-1 font-mono text-micro text-ink-mute">
-              {options.data.customized ? '已自定义' : '默认'} ·{' '}
-              {options.data.currentSettings.model} · temperature{' '}
-              {options.data.currentSettings.temperature} · max tokens{' '}
-              {options.data.currentSettings.maxTokens ?? 8000} · 超时{' '}
-              {options.data.currentSettings.callTimeoutSec ?? 120}s / 预算{' '}
-              {options.data.currentSettings.totalBudgetSec ?? 180}s
-            </p>
-          )}
-        </div>
-        <Button size="sm" variant="ghost" onClick={applySaved}>
-          <RotateCcw size={13} /> 恢复已保存
-        </Button>
-      </div>
 
       {options.isError && (
         <Notice tone="error" title="模板列表加载失败">
@@ -356,7 +347,7 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
         </Notice>
       )}
       {result && <DebugResult result={result} />}
-    </section>
+    </DebugPanelShell>
   );
 }
 

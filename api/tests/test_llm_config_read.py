@@ -5,8 +5,10 @@ from __future__ import annotations
 import pytest
 
 from infra.llm.providers.source import (
+    DEFAULT_CAPABILITIES,
     discover_provider_names,
     effective,
+    parse_model_specs,
     provider_config,
 )
 from modules.llm_config.store import list_providers, read_model_chain
@@ -73,3 +75,53 @@ def test_模型链也从快照读且环境变量优先(monkeypatch: pytest.Monke
     assert read_model_chain(snapshot) == ("primary/a",)
     monkeypatch.setenv("LLM_MODEL_CHAIN", '["primary/b"]')
     assert read_model_chain(snapshot) == ("primary/b",)
+
+
+# --------------------------------------------------------------------------- #
+# 模型能力：默认文本；历史配置（没有 capabilities 字段）不被拒绝
+# --------------------------------------------------------------------------- #
+def test_历史模型配置没有能力字段时按文本读() -> None:
+    (spec,) = parse_model_specs('[{"id":"primary/a","upstream":"a"}]')
+    assert spec.capabilities == DEFAULT_CAPABILITIES == ("text",)
+
+
+def test_模型能力小写去重并按规范顺序输出() -> None:
+    (spec,) = parse_model_specs(
+        '[{"id":"primary/v","upstream":"v",'
+        '"capabilities":["Video","TEXT","video","Image"]}]'
+    )
+    assert spec.capabilities == ("text", "image", "video")
+
+
+@pytest.mark.parametrize(
+    ("raw", "match"),
+    [
+        ('[{"id":"p/a","upstream":"a","capabilities":["audio"]}]', "可选"),
+        ('[{"id":"p/a","upstream":"a","capabilities":[]}]', "不能为空"),
+        ('[{"id":"p/a","upstream":"a","capabilities":"text"}]', "必须是数组"),
+    ],
+    ids=["unknown", "empty", "not-array"],
+)
+def test_非法模型能力明确报错(raw: str, match: str) -> None:
+    """写错能力不能静默当成文本：读配置时就报错，页面按 configError 展示。"""
+    with pytest.raises(ValueError, match=match):
+        parse_model_specs(raw)
+
+
+def test_页面读取带出每个模型的能力(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_PRIMARY_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_PRIMARY_MODELS", raising=False)
+    result = list_providers(
+        {
+            "LLM_PRIMARY_BASE_URL": "https://db/v1",
+            "LLM_PRIMARY_MODELS": (
+                '[{"id":"primary/a","upstream":"a"},'
+                '{"id":"primary/v","upstream":"v","capabilities":["text","video"]}]'
+            ),
+        }
+    )
+    (provider,) = result.providers
+    assert {model.id: model.capabilities for model in provider.models} == {
+        "primary/a": ("text",),
+        "primary/v": ("text", "video"),
+    }

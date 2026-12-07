@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/test/query-client';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LlmConfigPage from './LlmConfigPage';
@@ -18,6 +18,10 @@ const {
   chainMock,
   debugTemplatesMock,
   debugRewriteMock,
+  classifySettingsMock,
+  classifyTestMock,
+  saveClassifySettingsMock,
+  assetListMock,
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   saveMock: vi.fn(),
@@ -28,6 +32,10 @@ const {
   chainMock: vi.fn(),
   debugTemplatesMock: vi.fn(),
   debugRewriteMock: vi.fn(),
+  classifySettingsMock: vi.fn(),
+  classifyTestMock: vi.fn(),
+  saveClassifySettingsMock: vi.fn(),
+  assetListMock: vi.fn(),
 }));
 vi.mock('@/entities/llm/api/llm-config.api', () => ({
   llmConfigApi: {
@@ -41,7 +49,14 @@ vi.mock('@/entities/llm/api/llm-config.api', () => ({
     debugTemplates: debugTemplatesMock,
     debugRewrite: debugRewriteMock,
     saveRandomSettings: vi.fn().mockResolvedValue({}),
+    classificationSettings: classifySettingsMock,
+    classificationTest: classifyTestMock,
+    saveClassificationSettings: saveClassifySettingsMock,
   },
+}));
+// 分类测试页读素材列表挑样本；写素材的接口故意不 mock，误写会直接炸出来。
+vi.mock('@/entities/mixcut/api/mixcut.api', () => ({
+  mixcutApi: { list: assetListMock },
 }));
 vi.mock('@/shared/access/use-access', () => ({ useCan: () => true }));
 
@@ -96,6 +111,28 @@ describe('LLM 配置页', () => {
       systemPrompt: '',
       userPayload: '',
     });
+    classifySettingsMock.mockResolvedValue({
+      model: '',
+      systemPrompt: '你是混剪素材分类助手。',
+      temperature: 0.2,
+      maxTokens: 1024,
+      timeoutSec: 120,
+      budgetSec: 180,
+      extraParams: {},
+      customized: false,
+    });
+    classifyTestMock.mockResolvedValue({ ok: true, rawResponse: '', elapsedMs: 1 });
+    saveClassifySettingsMock.mockResolvedValue({
+      model: 'primary/qwen-vl',
+      systemPrompt: '你是混剪素材分类助手。',
+      temperature: 0.2,
+      maxTokens: 1024,
+      timeoutSec: 120,
+      budgetSec: 180,
+      extraParams: {},
+      customized: true,
+    });
+    assetListMock.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
   });
 
   it('空态显示还没有供应商', async () => {
@@ -187,7 +224,14 @@ describe('LLM 配置页', () => {
         name: 'minimax2',
         baseUrl: provider.baseUrl,
         apiKey: '',
-        models: [{ id: 'minimax2/flash', upstream: 'MiniMax-M3.1-Flash' }],
+        models: [
+          {
+            id: 'minimax2/flash',
+            upstream: 'MiniMax-M3.1-Flash',
+            // 旧配置没有 capabilities：按文本读，保存时明确提交
+            capabilities: ['text'],
+          },
+        ],
       }),
     );
   });
@@ -209,8 +253,265 @@ describe('LLM 配置页', () => {
       name: 'minimax',
       baseUrl: 'https://api.minimaxi.com/v1',
       apiKey: 'sk-secret',
-      models: [{ id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash' }],
+      models: [
+        {
+          id: 'minimax/flash',
+          upstream: 'MiniMax-M3.1-Flash',
+          capabilities: ['text'],
+        },
+      ],
     });
+  });
+
+  it('每个模型行都有文本/图片/视频能力勾选，新模型默认只有文本', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /新增供应商/ }));
+    await user.click(screen.getByRole('button', { name: /加一个模型映射/ }));
+
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeChecked();
+    expect(screen.getByLabelText('模型 1 图片能力')).not.toBeChecked();
+    expect(screen.getByLabelText('模型 1 视频能力')).not.toBeChecked();
+  });
+
+  it('能力可以多选组合，保存时按 text/image/video 顺序提交', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({ providers: [provider] });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    await user.click(screen.getByLabelText('模型 1 视频能力'));
+    await user.click(screen.getByLabelText('模型 1 图片能力'));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['text', 'image', 'video'],
+            },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('取消文本后保留其它能力，不会提交空能力', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({ providers: [provider] });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    await user.click(screen.getByLabelText('模型 1 视频能力'));
+    // 已有视频垫底，文本可以取消
+    await user.click(screen.getByLabelText('模型 1 文本能力'));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash', capabilities: ['video'] },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('最后一种能力不能取消：检查框置灰，避免提交空能力被服务端拒绝', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({ providers: [provider] });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    // 只有文本时它是最后一种能力
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeDisabled();
+    expect(screen.getByLabelText('模型 1 视频能力')).toBeEnabled();
+
+    await user.click(screen.getByLabelText('模型 1 视频能力'));
+    // 有了视频，文本可以取消
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeEnabled();
+    await user.click(screen.getByLabelText('模型 1 文本能力'));
+    // 现在视频是最后一种能力，锁住
+    expect(screen.getByLabelText('模型 1 视频能力')).toBeDisabled();
+    expect(screen.getByLabelText('模型 1 视频能力')).toBeChecked();
+  });
+
+  it('供应商卡片按模型展示能力，旧数据没有能力字段时显示文本', async () => {
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash' },
+            {
+              id: 'minimax/vl',
+              upstream: 'MiniMax-VL',
+              capabilities: ['text', 'image', 'video'],
+            },
+          ],
+        },
+      ],
+      modelChain: [],
+    });
+    renderPage();
+    expect(await screen.findByText('文本')).toBeInTheDocument();
+    expect(screen.getByText('文本 · 图片 · 视频')).toBeInTheDocument();
+  });
+
+  it('页面不认识的能力标记原样保留，并给出可取消的勾选框', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['text', 'audio'],
+            },
+          ],
+        },
+      ],
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    const audio = screen.getByLabelText('模型 1 audio能力');
+    expect(audio).toBeChecked();
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash', capabilities: ['text', 'audio'] },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('只剩一种页面不认识的能力时也能取消，不会被锁死', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['audio'],
+            },
+          ],
+        },
+      ],
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    const audio = screen.getByLabelText('模型 1 audio能力');
+    // 未知能力提交就会被服务端拒，唯一出路是取消它 → 不能锁
+    expect(audio).toBeChecked();
+    expect(audio).toBeEnabled();
+    await user.click(audio);
+    // 取消后这枚未知能力的勾选框随之消失（它只在已勾选时列出来）
+    expect(screen.queryByLabelText('模型 1 audio能力')).toBeNull();
+    // 取消唯一能力后回落到文本
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash', capabilities: ['text'] },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('取消 text 后只剩未知能力音频，音频仍可取消', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['text', 'audio'],
+            },
+          ],
+        },
+      ],
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    await user.click(screen.getByLabelText('模型 1 文本能力'));
+    const audio = screen.getByLabelText('模型 1 audio能力');
+    expect(audio).toBeChecked();
+    expect(audio).toBeEnabled();
+    await user.click(audio);
+    // 取消全部能力后回落到文本，不会提交空能力
+    expect(screen.getByLabelText('模型 1 文本能力')).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash', capabilities: ['text'] },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('保存时展开保留模型上的未知字段，只收敛能力', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['video', 'text'],
+              // 前端不认识的模型字段（未来版本新增或手改配置）：不该被抹掉
+              contextWindow: 200_000,
+            },
+          ],
+        },
+      ],
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['text', 'video'],
+              contextWindow: 200_000,
+            },
+          ],
+        }),
+      ),
+    );
   });
 
   it('拉取的模型列在编辑弹窗里，点一下加进映射，已加的置灰', async () => {
@@ -272,7 +573,7 @@ describe('LLM 配置页', () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 
-  it('顶部三个子页面可切换，调试页按权限出现', async () => {
+  it('顶部子页面可切换，调试与分类测试页按权限出现', async () => {
     const user = userEvent.setup();
     renderPage();
     expect(
@@ -280,6 +581,7 @@ describe('LLM 配置页', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '供应商配置'})).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '随机改写调试'})).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: '素材分类测试'})).toBeInTheDocument();
 
     await switchTab(user, '默认模型与降级顺序');
     expect(
@@ -288,6 +590,37 @@ describe('LLM 配置页', () => {
 
     await switchTab(user, '随机改写调试');
     expect(await screen.findByRole('heading', {name: '随机改写调试'})).toBeInTheDocument();
+  });
+
+  it('素材分类测试页签只列带视频能力的模型', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [
+            { id: 'minimax/flash', upstream: 'MiniMax-M3.1-Flash' },
+            {
+              id: 'primary/qwen-vl',
+              upstream: 'qwen-vl',
+              capabilities: ['text', 'video'],
+            },
+          ],
+        },
+      ],
+      modelChain: [],
+    });
+    renderPage();
+    await switchTab(user, '素材分类测试');
+    expect(
+      await screen.findByRole('heading', {name: '素材分类测试'}),
+    ).toBeInTheDocument();
+
+    const values = within(screen.getByLabelText('模型'))
+      .getAllByRole('option')
+      .map((option) => option.getAttribute('value'));
+    expect(values).toContain('primary/qwen-vl');
+    expect(values).not.toContain('minimax/flash');
   });
 
   it('模型可设为默认，并在当前默认模型上显示徽标', async () => {
@@ -322,7 +655,8 @@ describe('LLM 配置页', () => {
     const user = userEvent.setup();
     listMock.mockResolvedValue({ providers: [provider] });
     renderPage();
-    await user.click(await screen.findByRole('button', { name: /测试/ }));
+    // 精确匹配「测试」：页签里有「素材分类测试」，用 /测试/ 会点错按钮。
+    await user.click(await screen.findByRole('button', { name: '测试' }));
     expect(await screen.findByText(/连通正常/)).toBeInTheDocument();
     expect(screen.getByText(/回复「OK」/)).toBeInTheDocument();
   });

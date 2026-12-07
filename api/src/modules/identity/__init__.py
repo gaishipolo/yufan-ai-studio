@@ -14,6 +14,7 @@ from core.pages import PageSpec
 from core.ports.accounts import register_account_status_checker
 from core.ports.org_directory import register_org_directory
 from core.ports.permission_directory import register_permission_directory
+from core.ports.reviewer_directory import register_reviewer_directory
 from modules.identity.account_status import IdentityAccountStatus
 from modules.identity.cli import register as register_cli
 from modules.identity.health import check as health_check
@@ -21,6 +22,7 @@ from modules.identity.org_directory import IdentityOrgDirectory
 from modules.identity.permission_directory import IdentityPermissionDirectory
 from modules.identity.permissions import SPECS
 from modules.identity.principal import IdentityPrincipalResolver
+from modules.identity.reviewer_directory import SqlReviewerDirectory
 from modules.identity.router import router
 from modules.identity.seed import seed as seed_demo
 
@@ -32,6 +34,8 @@ register_account_status_checker(IdentityAccountStatus())
 register_org_directory(IdentityOrgDirectory())
 # 后台任务（导出 worker）在构建前复核权限：撤销授权后不再产出文件
 register_permission_directory(IdentityPermissionDirectory())
+# 跨模块按权限列用户（混剪下单选审片人），核心不认识本模块
+register_reviewer_directory(SqlReviewerDirectory())
 
 
 async def _bootstrap() -> None:

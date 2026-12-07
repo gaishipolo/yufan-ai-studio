@@ -1,0 +1,213 @@
+import { useState } from 'react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type {
+  MixcutCategoryOut,
+  MixcutFolderOut,
+  MixcutTagOut,
+} from '@/shared/api/schema';
+import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
+
+const CATEGORIES: MixcutCategoryOut[] = [
+  { id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 5, frameworkCount: 0 },
+  { id: 'cat_back', name: '后段', sortOrder: 2, assetCount: 2, frameworkCount: 0 },
+];
+
+const TAGS: MixcutTagOut[] = [
+  { id: 'tag_a', categoryId: 'cat_front', name: '口播', sortOrder: 1, assetCount: 0, frameworkCount: 0 },
+  { id: 'tag_b', categoryId: 'cat_front', name: '夜景', sortOrder: 2, assetCount: 0, frameworkCount: 0 },
+  { id: 'tag_back', categoryId: 'cat_back', name: '后段专属', sortOrder: 3, assetCount: 0, frameworkCount: 0 },
+];
+
+const FOLDERS: MixcutFolderOut[] = [
+  { id: 'f_root', productId: 'prod_1', parentId: '', name: '根', sortOrder: 1, assetCount: 2 },
+  {
+    id: 'f_child',
+    productId: 'prod_1',
+    parentId: 'f_root',
+    name: '子',
+    sortOrder: 1,
+    assetCount: 1,
+  },
+];
+
+function row(overrides: Partial<SegmentRangeRow> = {}): SegmentRangeRow {
+  return { key: 's1', categoryId: 'cat_front', tagIds: [], folderIds: [], ...overrides };
+}
+
+/**
+ * 受控复现：编辑结果写回 state 再回灌给编辑器（与真实调用方的用法一致），
+ * 同时把当前行序列化出来，断言「写回了什么」而不是依赖样式。
+ */
+function Harness({
+  initial,
+  folders,
+  poolCounts,
+  productId,
+}: {
+  initial: SegmentRangeRow[];
+  folders?: MixcutFolderOut[];
+  poolCounts?: Record<string, number>;
+  productId?: string;
+}) {
+  const [rows, setRows] = useState(initial);
+  return (
+    <div>
+      <output data-testid="rows">{JSON.stringify(rows)}</output>
+      <SegmentEditor
+        segments={rows}
+        categories={CATEGORIES}
+        tags={TAGS}
+        folders={folders}
+        productId={productId}
+        poolCounts={poolCounts}
+        onChange={setRows}
+      />
+    </div>
+  );
+}
+
+function writtenRows(): SegmentRangeRow[] {
+  return JSON.parse(screen.getByTestId('rows').textContent ?? '[]') as SegmentRangeRow[];
+}
+
+describe('段范围编辑 · 候选数', () => {
+  it('有估算结果时显示「N 条可选」，没有再退回类别规模', () => {
+    const { rerender } = render(<Harness initial={[row()]} poolCounts={{ s1: 3 }} />);
+    expect(screen.getByText('3 条可选')).toBeInTheDocument();
+
+    rerender(<Harness initial={[row()]} />);
+    expect(screen.getByText('5 条类别')).toBeInTheDocument();
+  });
+
+  it('候选数按段 key 取值：两段各显示自己的数量', () => {
+    render(
+      <Harness
+        initial={[row(), row({ key: 's2', categoryId: 'cat_back' })]}
+        poolCounts={{ s1: 3, s2: 1 }}
+      />,
+    );
+    expect(screen.getByText('3 条可选')).toBeInTheDocument();
+    expect(screen.getByText('1 条可选')).toBeInTheDocument();
+  });
+
+  it('0 条也如实显示，不因为缺口藏起来', () => {
+    render(<Harness initial={[row()]} poolCounts={{ s1: 0 }} />);
+    expect(screen.getByText('0 条可选')).toBeInTheDocument();
+  });
+});
+
+describe('段范围编辑 · 目录与标签', () => {
+  it('框架模式（不传 folders）没有目录列，避免把目录写进配方', () => {
+    render(<Harness initial={[row()]} />);
+    expect(screen.queryByLabelText('第 1 段目录')).not.toBeInTheDocument();
+  });
+
+  it('目录可多选；选「全部目录」清空', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[row()]} folders={FOLDERS} />);
+
+    expect(screen.getByLabelText('第 1 段全部目录')).toBeChecked();
+
+    await user.click(screen.getByLabelText('第 1 段目录 子'));
+    expect(writtenRows()[0].folderIds).toEqual(['f_child']);
+    expect(screen.getByText('已选 1 个目录')).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('第 1 段目录 根'));
+    expect(writtenRows()[0].folderIds).toEqual(['f_child', 'f_root']);
+    expect(screen.getByText('已选 2 个目录')).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('第 1 段全部目录'));
+    expect(writtenRows()[0].folderIds).toEqual([]);
+  });
+
+  it('标签组内多选：点一个加进去，再点取消', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[row()]} />);
+
+    await user.click(screen.getByRole('button', { name: '口播' }));
+    await user.click(screen.getByRole('button', { name: '夜景' }));
+    expect(writtenRows()[0].tagIds).toEqual(['tag_a', 'tag_b']);
+
+    await user.click(screen.getByRole('button', { name: '口播' }));
+    expect(writtenRows()[0].tagIds).toEqual(['tag_b']);
+  });
+
+  it('改类别写回 categoryId', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[row()]} poolCounts={{ s1: 3 }} />);
+
+    await user.selectOptions(screen.getByLabelText('第 1 段类别'), 'cat_back');
+    expect(writtenRows()[0].categoryId).toBe('cat_back');
+    expect(screen.getByText('3 条可选')).toBeInTheDocument();
+  });
+});
+
+describe('段范围编辑 · 手选例外', () => {
+  it('工单模式显示每段的补充数与取消数，并提供入口', () => {
+    render(
+      <Harness
+        initial={[row({ includeAssetIds: ['lib_a', 'lib_b'], excludeAssetIds: ['lib_c'] })]}
+        folders={FOLDERS}
+        productId="prod_1"
+        poolCounts={{ s1: 2 }}
+      />,
+    );
+
+    expect(screen.getByText('补充 / 取消')).toBeInTheDocument();
+    const entry = screen.getByRole('button', { name: '第 1 段补充或取消素材' });
+    expect(entry).toHaveTextContent('补 2 · 取 1');
+    // 候选数与手选数分列显示，别把「补了几条」当成「能出几条」
+    expect(screen.getByText('2 条可选')).toBeInTheDocument();
+  });
+
+  it('框架模式不出现手选例外列（框架不存工单级例外）', () => {
+    render(
+      <Harness
+        initial={[row({ includeAssetIds: ['lib_a'], excludeAssetIds: [] })]}
+        folders={FOLDERS}
+      />,
+    );
+
+    expect(screen.queryByText('补充 / 取消')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '第 1 段补充或取消素材' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('改类别清空旧类别的手选与标签（类别是硬边界）', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        initial={[
+          row({
+            includeAssetIds: ['lib_out'],
+            excludeAssetIds: ['lib_in'],
+            tagIds: ['tag_a'],
+          }),
+        ]}
+        folders={FOLDERS}
+        productId="prod_1"
+      />,
+    );
+
+    await user.selectOptions(screen.getByLabelText('第 1 段类别'), 'cat_back');
+    expect(writtenRows()[0].categoryId).toBe('cat_back');
+    expect(writtenRows()[0].includeAssetIds).toEqual([]);
+    expect(writtenRows()[0].excludeAssetIds).toEqual([]);
+    expect(writtenRows()[0].tagIds).toEqual([]);
+  });
+
+  it('标签只显示当前类别的词表', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[row()]} />);
+
+    expect(screen.getByText('口播')).toBeInTheDocument();
+    expect(screen.queryByText('后段专属')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('第 1 段类别'), 'cat_back');
+    expect(screen.queryByText('口播')).not.toBeInTheDocument();
+    expect(screen.getByText('后段专属')).toBeInTheDocument();
+  });
+});

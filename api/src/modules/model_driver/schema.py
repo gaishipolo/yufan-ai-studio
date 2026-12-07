@@ -48,8 +48,23 @@ class ConfigItemOut(CamelModel):
     editable: bool = True
     hint: str = ""
     required: bool = False
-    #: text = 文本框；boolean = 开关（值 `true`/`false`）
+    #: text = 文本框；boolean = 开关（值 `true`/`false`）；integer = 整数输入
     input_type: str = "text"
+    #: 没有数据库行、也没有环境变量时生效的值（空串 = 无默认值）。
+    #: 页面要能说清「取消改动后会回到哪」，所以默认值与当前值一起出参。
+    default: str = ""
+    #: 整数项的合法区间；页面据此在提交前拦住负数、零与超范围的值
+    minimum: int | None = None
+    maximum: int | None = None
+    #: `value` 不可用时的解释：环境变量或库里写了非法值，运行时按默认值生效。
+    #: 空串 = 无需说明；页面把它当提示显示，不让人对「当前值」产生误解
+    warning: str = Field(
+        default="",
+        description=(
+            "value 不可用时的解释（如环境变量值非法，运行时按默认值生效）；"
+            "空串表示无需说明"
+        ),
+    )
 
 
 class ConfigListOut(CamelModel):

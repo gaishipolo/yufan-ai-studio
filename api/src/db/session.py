@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from core.config import get_settings
 from core.logging import get_logger
@@ -45,14 +46,21 @@ def _engine_kwargs() -> dict[str, Any]:
     settings = get_settings()
     kwargs: dict[str, Any] = {"echo": settings.db_echo, "future": True}
     if settings.is_sqlite:
-        kwargs["connect_args"] = {"check_same_thread": False}
+        kwargs["connect_args"] = {
+            "check_same_thread": False,
+            "timeout": settings.db_sqlite_busy_timeout_sec,
+        }
         if not _is_memory_sqlite(settings.db_url) and ":///" in settings.db_url:
             rel = settings.db_url.split("///", 1)[1]
             db_path = Path(rel)
             if not db_path.is_absolute():
                 db_path = Path.cwd() / db_path
             db_path.parent.mkdir(parents=True, exist_ok=True)
-    if not (settings.is_sqlite and _is_memory_sqlite(settings.db_url)):
+    if settings.db_null_pool:
+        # 测试会在 TestClient 与多个 asyncio.run 之间来回切事件循环；
+        # asyncpg 连接不能跨循环复用，用 NullPool 让每次取连接都新建。
+        kwargs["poolclass"] = NullPool
+    elif not (settings.is_sqlite and _is_memory_sqlite(settings.db_url)):
         # 池参数对所有 QueuePool 都成立，不分方言：sqlite 文件库同样会因为
         # 「一个慢请求占着连接」把后续请求一起拖住。
         kwargs["pool_size"] = settings.db_pool_size

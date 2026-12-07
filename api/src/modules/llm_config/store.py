@@ -44,9 +44,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from infra.llm.providers import source as provider_source
 from infra.llm.providers.openai_compatible import get_llm_settings
 from infra.llm.providers.source import (
+    DEFAULT_CAPABILITIES,
     MAX_CHAIN,
     MAX_MODELS,
     MODEL_CHAIN_KEY,
+    ModelSpec,
     all_keys_of,
     discover_provider_names,
     effective,
@@ -56,7 +58,7 @@ from infra.llm.providers.source import (
     normalize_model_id,
     normalize_provider_name,
     parse_model_chain,
-    parse_model_entries,
+    parse_model_specs,
     provider_of,
 )
 from infra.runtime_settings import store as runtime_store
@@ -102,12 +104,10 @@ def mask_secret(value: str) -> str:
     return f"{value[:_MASK_EDGE]}***{value[-_MASK_EDGE:]}"
 
 
-@dataclass(frozen=True, slots=True)
-class ModelMapping:
-    """平台 id → 上游 model 名。"""
-
-    id: str
-    upstream: str
+#: 平台 id → 上游 model 名 + 能力标记。形状只有一份（`ModelSpec`）：能力的
+#: 校验与收敛在构造时做一次，页面读写、落盘与运行时加载不会各解释一套。
+#: 页面侧沿用历史名字 `ModelMapping`，既有调用点不必跟着改。
+ModelMapping = ModelSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,15 +134,15 @@ def parse_models(raw: str, provider_name: str) -> tuple[ModelMapping, ...]:
         return ()
     if not raw.lstrip().startswith("["):
         raise ValueError(f"供应商 {provider_name} 的模型列表必须是 JSON 数组")
-    entries = parse_model_entries(raw)
+    specs = parse_model_specs(raw)
     result: list[ModelMapping] = []
     seen: set[str] = set()
-    for raw_id, upstream in entries:
-        model_id = normalize_model_id(provider_name, raw_id)
+    for spec in specs:
+        model_id = normalize_model_id(provider_name, spec.id)
         if model_id in seen:
             raise ValueError(f"模型 id 重复：{model_id}")
         seen.add(model_id)
-        result.append(ModelMapping(model_id, upstream))
+        result.append(ModelMapping(model_id, spec.upstream, spec.capabilities))
     return tuple(result)
 
 
@@ -159,7 +159,8 @@ def _normalize_models(
         if model_id in seen:
             raise ValueError(f"模型 id 重复：{model_id}")
         seen.add(model_id)
-        result.append(ModelMapping(model_id, upstream))
+        # 能力已在 `ModelSpec` 构造时校验过；这里只保留它，别在保存路径丢掉。
+        result.append(ModelMapping(model_id, upstream, model.capabilities))
     return tuple(result)
 
 
@@ -215,11 +216,18 @@ def read_model_chain(values: Mapping[str, str]) -> tuple[str, ...]:
 
 
 def encode_models(models: Sequence[ModelMapping]) -> str:
-    return json.dumps(
-        [{"id": model.id, "upstream": model.upstream} for model in models],
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+    """模型表落盘形状：``[{id, upstream, capabilities?}]``。
+
+    能力就是默认的「文本」时不写这个字段：历史配置与默认配置落盘后字节不变，
+    页面保存一次也不会因为补了个默认值而产生无意义的 diff。
+    """
+    items: list[dict[str, object]] = []
+    for model in models:
+        item: dict[str, object] = {"id": model.id, "upstream": model.upstream}
+        if model.capabilities != DEFAULT_CAPABILITIES:
+            item["capabilities"] = list(model.capabilities)
+        items.append(item)
+    return json.dumps(items, ensure_ascii=False, separators=(",", ":"))
 
 
 def validate_env_value(label: str, value: str, *, max_len: int = _MAX_VALUE_LEN) -> str:

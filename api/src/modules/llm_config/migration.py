@@ -3,9 +3,14 @@
 两种动作共用一套约束：
 
 - 读旧键（快照；迁移命令额外允许读 `.env` 文件里的历史键）；
-- 写新键 + 删除旧键 + 改模型 id 前缀 + 同步 `LLM_MODEL_CHAIN`，同一笔
-  `runtime_settings.store.write`（upsert / 删除 / revision 同事务）；
-- 返回 `model_ids` 映射，供调用方同步运行期引用（`app_meta.llm.random_rewrite`）。
+- 写新键 + 删除旧键 + 改模型 id 前缀 + 同步 `LLM_MODEL_CHAIN` + 改运行期模型引用
+  （`app_meta` 里随机改写 / 素材分类生产配置的模型 id），同一笔
+  `runtime_settings.store.write`（upsert / 删除 / revision / app_meta 同事务）；
+- 返回 `model_ids` 映射与 `model_references`（键 → 新模型 id），供调用方展示。
+
+运行期引用（`core.model_references`）必须在 `runtime_store.write` **之前**写好：
+`write` 内部 commit，会把这批未提交的 `app_meta` 改动一并提交；它失败回滚时这批
+改动也跟着消失，不会留下「键改名了、引用还是旧 id」的半迁移。
 
 旧 `llm/*` 模型 id 只允许在「default → 具名供应商」迁移里出现，迁移后立即失效。
 
@@ -18,14 +23,14 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.exceptions import Conflict
-from core.random_rewrite import RANDOM_REWRITE_META_KEY, renamed_model_reference
-from db.app_meta import get_json, set_json
+from core.model_references import MODEL_REFERENCE_FIELDS, renamed_model_reference
+from db.app_meta import read_entry, set_json
 from infra.llm.providers.source import (
     MODEL_CHAIN_KEY,
     all_keys_of,
@@ -37,6 +42,7 @@ from infra.llm.providers.source import (
 )
 from infra.runtime_settings import store as runtime_store
 from infra.runtime_settings.resolve import get_resolver
+from infra.runtime_settings.store import RuntimeConflict
 from modules.llm_config.store import (
     ModelMapping,
     ProviderOut,
@@ -55,11 +61,13 @@ _CLI_ACTOR = "cli:llm-migrate-default"
 
 @dataclass(frozen=True, slots=True)
 class RenameResult:
-    """改名/迁移后的结果。`model_ids` 用于同步运行期引用。"""
+    """改名/迁移后的结果。`model_ids` 与 `model_references` 用于核对运行期引用。"""
 
     provider: ProviderOut
     model_ids: dict[str, str]
     chain: tuple[str, ...]
+    #: `app_meta` 键 → 迁移后的模型 id（本次真的改了的那些）。
+    model_references: dict[str, str]
 
 
 def _renamed_models(
@@ -74,7 +82,9 @@ def _renamed_models(
             raise ValueError(f"模型 id 不属于供应商 {old_name}：{model.id}")
         new_id = new_prefix + model.id[len(old_prefix) :]
         mapping[model.id] = new_id
-        renamed.append(ModelMapping(new_id, model.upstream))
+        # 能力标记跟着模型走；改名顺手把「视频/图片」抹成默认文本，
+        # 会让分类任务在改名后突然找不到视频模型。
+        renamed.append(ModelMapping(new_id, model.upstream, model.capabilities))
     return tuple(renamed), mapping
 
 
@@ -147,10 +157,54 @@ async def _fresh_values() -> Mapping[str, str]:
     return resolver.values()
 
 
+async def rewrite_model_references(
+    session: AsyncSession,
+    rewrite: Callable[[str], str | None],
+    *,
+    actor: str,
+    detail: str,
+) -> dict[str, str]:
+    """把 `app_meta` 里的模型引用改到新 id（**不 commit**：与调用方同一笔提交）。
+
+    「一并迁移」的判据在这里：先按读到的版本把所有引用算出来，再逐个 CAS 写入；
+    任何一个键被并发改过就整批 `rollback` 并抛 `RuntimeConflict` —— 不能出现
+    「随机改写跟着改了、分类配置还是旧 id」这种一半的迁移（用户没有报错可看，
+    只会在下一次分类时才发现模型不存在）。
+
+    `rewrite` 返回 `None` 表示这个 id 与本次改名无关（别的供应商 / `llm/default`）。
+    键不存在或没有 `model` 字段就什么都不写：没自定义过的配置不能因为一次改名
+    凭空多出一个键。
+    """
+    planned: list[tuple[str, int, dict[str, Any], str]] = []
+    for key, field in MODEL_REFERENCE_FIELDS:
+        entry = await read_entry(session, key)
+        if entry is None or not isinstance(entry.value, dict):
+            continue
+        model = entry.value.get(field)
+        if not isinstance(model, str):
+            continue
+        renamed = rewrite(model)
+        if renamed is None or renamed == model:
+            continue
+        planned.append((key, entry.version, {**entry.value, field: renamed}, renamed))
+
+    applied: dict[str, str] = {}
+    for key, version, value, renamed in planned:
+        written = await set_json(
+            session, key, value, expected_version=version, actor=actor, detail=detail
+        )
+        if not written:
+            # 本次已经写进去的键一起撤掉：半迁移比不迁移更难被发现。
+            await session.rollback()
+            raise RuntimeConflict("模型引用配置正在被其它会话保存，改名未生效，请重试")
+        applied[key] = renamed
+    return applied
+
+
 async def rename_provider(
     session: AsyncSession, old_name: str, new_name: str, actor: str
 ) -> RenameResult:
-    """给具名供应商改名，并迁移键、模型前缀和降级链（单事务）。"""
+    """给具名供应商改名，并迁移键、模型前缀、降级链与运行期模型引用（单事务）。"""
     old_name = normalize_provider_name(old_name)
     new_name = normalize_provider_name(new_name)
     if old_name == new_name:
@@ -202,6 +256,16 @@ async def rename_provider(
     renamed_chain = _renamed_chain(old_name, new_name, chain, mapping)
     changes[MODEL_CHAIN_KEY] = encode_model_chain(renamed_chain)
 
+    # 随机改写 / 素材分类的生产配置里也存着 `old_name/*` 的模型 id：改名不改引用，
+    # 页面看起来一切正常，下一次调用才会撞上「模型不存在」。先写好（不提交），
+    # 由下面的 `write` 在提交运行期键时一并提交。
+    references = await rewrite_model_references(
+        session,
+        lambda model: renamed_model_reference(model, old_name, new_name),
+        actor=actor,
+        detail=f"供应商 {old_name} 改名为 {new_name}",
+    )
+
     await runtime_store.write(
         session, changes, secret_keys=secret_keys, actor=actor, removals=old_keys
     )
@@ -210,43 +274,9 @@ async def rename_provider(
         provider=_provider_out(new_name, get_resolver().values()),
         model_ids=mapping,
         chain=renamed_chain,
+        model_references=references,
     )
 
-
-async def sync_random_settings_after_rename(
-    session: AsyncSession,
-    old_name: str,
-    result: RenameResult,
-    *,
-    actor: str,
-) -> str:
-    """把 `app_meta.llm.random_rewrite.model` 里的旧前缀改到新供应商。"""
-    entry = await get_json(session, RANDOM_REWRITE_META_KEY)
-    if not isinstance(entry, dict):
-        return ""
-    model = entry.get("model")
-    if not isinstance(model, str):
-        return ""
-    renamed = renamed_model_reference(model, old_name, result.provider.name)
-    if renamed is None:
-        return ""
-    written = await set_json(
-        session,
-        RANDOM_REWRITE_META_KEY,
-        {**entry, "model": renamed},
-        actor=actor,
-        detail=f"供应商 {old_name} 改名为 {result.provider.name}",
-    )
-    if not written:
-        # 改名已经落库（`rename_provider` 自己提交过），这里的模型引用没同步上
-        # → 随机改写会拿着一个已经不存在的模型 id 去调用。不能悄悄放过：
-        # 抛出去，让调用方知道这次改名只做了一半。
-        raise Conflict(
-            "供应商改名已生效，但运行期随机改写配置的模型引用没能同步（写入冲突）；"
-            "请手工核对 app_meta.llm.random_rewrite"
-        )
-    await session.commit()
-    return renamed
 
 
 async def migrate_legacy_default(
@@ -342,6 +372,14 @@ async def migrate_legacy_default(
 
     # 库里若残留旧 default 键（曾导入过），一并清掉；`.env` 文件不动。
     removals = {key for key in (*legacy_keys, "LLM_MODEL") if key in values}
+    # 运行期引用（随机改写 / 素材分类）里存的是旧 `llm/*` id：只改本次真的搬过去的
+    # 那些（`llm/default` 是「走整条链」的别名，不在 `mapping` 里，保持原样）。
+    references = await rewrite_model_references(
+        session,
+        mapping.get,
+        actor=actor,
+        detail=f"default 供应商迁移到 {target}",
+    )
     await runtime_store.write(
         session, changes, secret_keys=secret_keys, actor=actor, removals=removals
     )
@@ -350,6 +388,7 @@ async def migrate_legacy_default(
         provider=_provider_out(target, get_resolver().values()),
         model_ids=mapping,
         chain=chain,
+        model_references=references,
     )
 
 
@@ -357,5 +396,5 @@ __all__ = [
     "RenameResult",
     "migrate_legacy_default",
     "rename_provider",
-    "sync_random_settings_after_rename",
+    "rewrite_model_references",
 ]

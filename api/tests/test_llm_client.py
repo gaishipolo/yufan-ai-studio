@@ -8,10 +8,13 @@
   将来有人「顺手加个重试」，这里会变红。
 - G2 钉死平台 id → 上游 model 名的翻译，未知 id 一律 400，不静默回落。
 - G1 钉死 messages 原样按序发出——agent 将来靠完整历史推进会话。
+- 多模态段钉死「文本仍是字符串、视频走 video_url data URL、不支持就报错」，
+  免得哪天有人加个「顺手 base64 一下 / 顺手抽帧降级」。
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 
@@ -19,7 +22,14 @@ import httpx
 import pytest
 
 from core.exceptions import BadRequest, Forbidden, RateLimited, Unauthorized, UpstreamError
-from infra.llm import LlmMessage, LlmRequest, LlmResponse, LlmUsage
+from infra.llm import (
+    LlmMessage,
+    LlmRequest,
+    LlmResponse,
+    LlmTextPart,
+    LlmUsage,
+    LlmVideoPart,
+)
 from infra.llm import client as client_module
 from infra.llm.client import OpenAICompatibleClient
 from infra.llm.client import complete as complete_via_chain
@@ -27,6 +37,9 @@ from infra.llm.providers.openai_compatible import LLMSettings
 
 PRIMARY_MODEL = "primary/qwen-plus"
 PRIMARY_MODELS = '[{"id":"primary/qwen-plus","upstream":"qwen-plus"}]'
+
+#: 一段假的视频字节：只验证「原样编码进 data URL 并能解回来」，不要求真解码。
+VIDEO_BYTES = b"\x00\x00\x00\x18ftypmp42fake-video-payload"
 
 
 def settings(*, base_url: str = "https://llm.example.com/compatible-mode/v1") -> LLMSettings:
@@ -480,6 +493,164 @@ async def test_通用400参数错不标记为可降级() -> None:
     assert getattr(exc.value, "provider_scoped", False) is False
 
 
+@pytest.mark.asyncio
+async def test_文本消息的content仍然是字符串_纯文本调用不回归() -> None:
+    """template_pack 之类的纯文本调用方照旧：请求体里 content 就是一个字符串。"""
+    client, seen = client_recording(lambda _: ok_response())
+    await client.complete(
+        LlmRequest(model=PRIMARY_MODEL, messages=(LlmMessage("user", "第一轮"),))
+    )
+    body = json.loads(seen[0].content)
+    assert body["messages"] == [{"role": "user", "content": "第一轮"}]
+
+
+@pytest.mark.asyncio
+async def test_视频段按video_url加base64_data_url发出() -> None:
+    """视频段的 wire 形状只有一种：`video_url` + `data:video/mp4;base64,...`。"""
+    client, seen = client_recording(lambda _: ok_response())
+    await client.complete(
+        LlmRequest(
+            model=PRIMARY_MODEL,
+            messages=(
+                LlmMessage("system", "你是分类器"),
+                LlmMessage(
+                    "user",
+                    (LlmTextPart("只从给定类别里选"), LlmVideoPart(VIDEO_BYTES)),
+                ),
+            ),
+        )
+    )
+
+    body = json.loads(seen[0].content)
+    assert body["messages"][0] == {"role": "system", "content": "你是分类器"}
+    content = body["messages"][1]["content"]
+    assert content == [
+        {"type": "text", "text": "只从给定类别里选"},
+        {
+            "type": "video_url",
+            "video_url": {
+                "url": "data:video/mp4;base64,"
+                + base64.b64encode(VIDEO_BYTES).decode("ascii")
+            },
+        },
+    ]
+    # 发出去的 base64 解回来必须还是原字节：不能悄悄换内容或截断
+    sent = content[1]["video_url"]["url"].removeprefix("data:video/mp4;base64,")
+    assert base64.b64decode(sent) == VIDEO_BYTES
+
+
+@pytest.mark.asyncio
+async def test_视频格式不在白名单时明确报错且不发请求() -> None:
+    """不支持的格式不静默降级（不抽帧、不转码、不改字段），直接 400。"""
+    client, seen = client_recording(lambda _: ok_response())
+    with pytest.raises(BadRequest, match="不支持的视频格式"):
+        await client.complete(
+            LlmRequest(
+                model=PRIMARY_MODEL,
+                messages=(LlmMessage("user", (LlmVideoPart(b"x", "video/webm"),)),),
+            )
+        )
+    assert seen == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("part", "match"),
+    [
+        # 最常见的误用：调用方自己先 base64 了，b64encode 会直接 TypeError
+        (LlmVideoPart("QUJD", "video/mp4"), "不能是已 base64 的字符串"),
+        # 页面/JSON 透传回来的是 null 或 bytes：`.strip()` 会 AttributeError
+        (LlmVideoPart(VIDEO_BYTES, None), "视频媒体类型必须是字符串"),
+        (LlmVideoPart(VIDEO_BYTES, b"video/mp4"), "视频媒体类型必须是字符串"),
+        # 数字/路径之类：b64encode 同样 TypeError
+        (LlmVideoPart(1234, "video/mp4"), "必须是 bytes/bytearray/memoryview"),
+    ],
+    ids=["str-data", "none-media-type", "bytes-media-type", "int-data"],
+)
+async def test_视频段类型不对时400且不发请求(part: LlmVideoPart, match: str) -> None:
+    """形状错是调用方的错：必须 400 说明原因，不能穿成 500。"""
+    client, seen = client_recording(lambda _: ok_response())
+    with pytest.raises(BadRequest, match=match):
+        await client.complete(
+            LlmRequest(model=PRIMARY_MODEL, messages=(LlmMessage("user", (part,)),))
+        )
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_视频段bytearray与memoryview可按原字节编码() -> None:
+    """守卫只挡「形状不对」，合法的字节视图仍然能发（bytearray/memoryview 免拷贝）。"""
+    client, seen = client_recording(lambda _: ok_response())
+    await client.complete(
+        LlmRequest(
+            model=PRIMARY_MODEL,
+            messages=(
+                LlmMessage(
+                    "user", (LlmVideoPart(bytearray(VIDEO_BYTES), "video/mp4"),)
+                ),
+                LlmMessage("user", (LlmVideoPart(memoryview(VIDEO_BYTES)),)),
+            ),
+        )
+    )
+    content = json.loads(seen[0].content)["messages"]
+    for message in content:
+        url = message["content"][0]["video_url"]["url"]
+        assert base64.b64decode(url.removeprefix("data:video/mp4;base64,")) == VIDEO_BYTES
+
+
+@pytest.mark.asyncio
+async def test_不认识的内容段类型明确报错且不发请求() -> None:
+    client, seen = client_recording(lambda _: ok_response())
+    with pytest.raises(BadRequest, match="不支持的 LLM 内容段类型"):
+        await client.complete(
+            LlmRequest(
+                model=PRIMARY_MODEL,
+                # 裸字符串段是最容易误用的形状：它不会被当成文本段
+                messages=(LlmMessage("user", ("裸字符串段",)),),
+            )
+        )
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_空内容段与空视频都明确报错() -> None:
+    client, seen = client_recording(lambda _: ok_response())
+    with pytest.raises(BadRequest, match="至少一段"):
+        await client.complete(
+            LlmRequest(model=PRIMARY_MODEL, messages=(LlmMessage("user", ()),))
+        )
+    with pytest.raises(BadRequest, match="视频内容为空"):
+        await client.complete(
+            LlmRequest(
+                model=PRIMARY_MODEL,
+                messages=(LlmMessage("user", (LlmVideoPart(b""),)),),
+            )
+        )
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_多模态请求同样不自动重试() -> None:
+    """带视频的请求更不能重试：一次 50MB 的重复提交等于重复计费。"""
+    calls = 0
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(503, json={"error": "down"})
+
+    client, seen = client_recording(handler)
+    with pytest.raises(UpstreamError):
+        await client.complete(
+            LlmRequest(
+                model=PRIMARY_MODEL,
+                messages=(LlmMessage("user", (LlmVideoPart(VIDEO_BYTES),)),),
+            )
+        )
+    assert calls == 1
+    assert len(seen) == 1
+
+
 # --------------------------------------------------------------------------- #
 # 默认模型/降级链：只对 llm/default 生效，且只对「明确失败」降级。
 # --------------------------------------------------------------------------- #
@@ -770,6 +941,47 @@ async def test_默认模型_400不降级(
     _FakeClient.behavior = {"https://minimax.example/v1": BadRequest("bad params")}
 
     with pytest.raises(BadRequest):
+        await _ask_default()
+    assert _FakeClient.calls == ["minimax/flash"]
+
+
+@pytest.mark.asyncio
+async def test_视频段类型错误在默认链上不换供应商(
+    monkeypatch: pytest.MonkeyPatch, llm_runtime: None
+) -> None:
+    """视频段形状错是请求本身的错：换一家只会得到同样的 400，不能重打一遍。
+
+    错误对象取自真实适配层（不走测试手捏），保证「不降级」的结论来自生产路径。
+    """
+    real, seen = client_recording(
+        lambda _: ok_response(), base_url="https://minimax.example/v1"
+    )
+    with pytest.raises(BadRequest, match="不能是已 base64 的字符串") as bad:
+        await real.complete(
+            LlmRequest(
+                model=PRIMARY_MODEL,
+                messages=(LlmMessage("user", (LlmVideoPart("QUJD"),)),),
+            )
+        )
+    assert seen == []  # 适配层拦在发请求之前
+    assert getattr(bad.value, "provider_scoped", False) is False
+
+    _set_provider(
+        monkeypatch,
+        "minimax",
+        "https://minimax.example/v1",
+        '[{"id":"minimax/flash","upstream":"MiniMax"}]',
+    )
+    _set_provider(
+        monkeypatch,
+        "primary",
+        "https://primary.example/v1",
+        '[{"id":"primary/qwen","upstream":"qwen"}]',
+    )
+    monkeypatch.setenv("LLM_MODEL_CHAIN", '["minimax/flash","primary/qwen"]')
+    _FakeClient.behavior = {"https://minimax.example/v1": bad.value}
+
+    with pytest.raises(BadRequest, match="不能是已 base64 的字符串"):
         await _ask_default()
     assert _FakeClient.calls == ["minimax/flash"]
 

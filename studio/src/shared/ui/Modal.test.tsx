@@ -67,6 +67,18 @@ describe('Modal', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('instant 跳过入场动画，替换弹窗时遮罩不会重新淡入', () => {
+    render(
+      <Modal open onClose={vi.fn()} title="任务详情" instant>
+        <p>弹窗内容</p>
+      </Modal>,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: '任务详情' });
+    expect(dialog).not.toHaveClass('animate-popIn');
+    expect(dialog.parentElement).not.toHaveClass('animate-fadeIn');
+  });
+
   it('未打开时不渲染任何内容', () => {
     render(
       <Modal open={false} onClose={vi.fn()} title="任务详情">

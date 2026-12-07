@@ -19,13 +19,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import get_settings
-from core.exceptions import Conflict
-from core.random_rewrite import RANDOM_REWRITE_META_KEY
-from db import app_meta
-from db.app_meta import AppMeta, AppMetaHistory, set_json
 from db.runtime_settings import RuntimeSetting
 from db.session import get_session_factory
 from infra.llm.providers import source as provider_source
@@ -33,16 +28,13 @@ from infra.runtime_settings.resolve import get_resolver, reset_resolver
 from modules.llm_config import cli as llm_cli
 from modules.llm_config import migration as llm_migration
 from modules.llm_config.migration import (
-    RenameResult,
     _rewrite_chain_for_migration,
     migrate_legacy_default,
     rename_provider,
-    sync_random_settings_after_rename,
 )
 from modules.llm_config.store import (
     ModelMapping,
     ProviderListOut,
-    ProviderOut,
     credentials_of,
     delete_provider,
     keys_of,
@@ -354,6 +346,56 @@ async def test_一百个模型可保存且不被长度卡住() -> None:
 
     with pytest.raises(ValueError, match="最多"):
         await save("x", models=models + (ModelMapping("x/extra", "u"),))
+
+
+# --------------------------------------------------------------------------- #
+# 模型能力：默认文本；标了的要落盘并在读写两侧原样保留
+# --------------------------------------------------------------------------- #
+async def test_模型能力落库并原样读回() -> None:
+    await save(
+        "primary",
+        api_key="k",
+        models=(
+            ModelMapping("primary/text", "t"),
+            ModelMapping("primary/video", "v", ("text", "video")),
+        ),
+    )
+    raw = await _raw_row("LLM_PRIMARY_MODELS")
+    assert raw is not None
+    assert json.loads(raw.value) == [
+        {"id": "primary/text", "upstream": "t"},
+        {"id": "primary/video", "upstream": "v", "capabilities": ["text", "video"]},
+    ]
+    by_id = {model.id: model for model in listed().providers[0].models}
+    assert by_id["primary/text"].capabilities == ("text",)
+    assert by_id["primary/video"].capabilities == ("text", "video")
+
+
+async def test_默认文本能力落盘保持历史形状() -> None:
+    """没标能力就写历史形状：保存一次不会因为补了默认值产生无意义 diff。"""
+    await save("primary", api_key="k", models=(ModelMapping("primary/a", "a"),))
+    raw = await _raw_row("LLM_PRIMARY_MODELS")
+    assert raw is not None
+    assert raw.value == '[{"id":"primary/a","upstream":"a"}]'
+
+
+async def test_改名会保留模型能力() -> None:
+    """改名顺手把视频能力抹成文本，分类任务会在改名后突然找不到视频模型。"""
+    await save(
+        "minimax",
+        api_key="k",
+        models=(ModelMapping("minimax/video", "v", ("text", "video")),),
+    )
+
+    async with get_session_factory()() as session:
+        result = await rename_provider(session, "minimax", "minimax2", actor=ACTOR)
+
+    assert result.provider.models[0].capabilities == ("text", "video")
+    (provider,) = listed().providers
+    assert (provider.models[0].id, provider.models[0].capabilities) == (
+        "minimax2/video",
+        ("text", "video"),
+    )
 
 
 async def test_私网网关需要LLM_ALLOWED_HOSTS(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -784,102 +826,19 @@ async def test_迁移没有旧配置时报错() -> None:
     with pytest.raises(ValueError, match="没有可迁移"):
         await _migrate("primary")
 
+
 # --------------------------------------------------------------------------- #
-# 改名 / 迁移之后：运行期随机改写配置的模型引用必须同步上
+# 迁移命令：运行期模型引用没同步上时必须非零退出
 # --------------------------------------------------------------------------- #
-async def _put_random_settings(model: str) -> None:
-    """写一份随机改写配置（测试用）。
-
-    `llm.random_rewrite` 是**共享键**：模板改写调试页那条用例断言「配置没被
-    改过」（`customized is False`），这里残留一行会让它莫名失败。所以写完
-    必须清掉 —— 用例之间共用一个库文件，靠的是各自收尾。
-    """
-    async with get_session_factory()() as session:
-        await _wipe_random_settings(session)
-        await set_json(
-            session, RANDOM_REWRITE_META_KEY, {"model": model}, actor=ACTOR
-        )
-        await session.commit()
-
-
-async def _wipe_random_settings(session: AsyncSession) -> None:
-    await session.execute(
-        sa_delete(AppMetaHistory).where(AppMetaHistory.key == RANDOM_REWRITE_META_KEY)
-    )
-    await session.execute(
-        sa_delete(AppMeta).where(AppMeta.key == RANDOM_REWRITE_META_KEY)
-    )
-
-
-async def _clear_random_settings() -> None:
-    async with get_session_factory()() as session:
-        await _wipe_random_settings(session)
-        await session.commit()
-
-
-def _rename_result() -> RenameResult:
-    return RenameResult(
-        provider=ProviderOut(
-            name="new",
-            base_url="https://new.example/v1",
-            api_key_configured=True,
-            api_key_masked="****",
-            api_key_fingerprint="fp",
-            models=(),
-            source="database",
-        ),
-        model_ids={"old/flash": "new/flash"},
-        chain=(),
-    )
-
-
-async def _failing_set_json(*args: object, **kwargs: object) -> bool:
-    return False
-
-
-async def test_改名后同步随机改写配置失败时报冲突(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """改名已经落库，模型引用没同步上 → 报冲突，不能悄悄放过。
-
-    供应商改名走 HTTP 接口（`modules/llm_config/router.py`），这里抛的
-    `Conflict` 由全局异常处理兜成 409：改名已经生效，但运行期随机改写配置还
-    指着旧供应商的模型 id —— 随机改写会拿着一个不存在的模型去调用。
-    """
-    await _put_random_settings("old/flash")
-    monkeypatch.setattr(llm_migration, "set_json", _failing_set_json)
-    try:
-        async with get_session_factory()() as session:
-            with pytest.raises(Conflict) as excinfo:
-                await sync_random_settings_after_rename(
-                    session, "old", _rename_result(), actor=ACTOR
-                )
-    finally:
-        await _clear_random_settings()
-
-    assert "没能同步" in str(excinfo.value)
-
-
-def test_迁移命令同步失败时非零退出(monkeypatch: pytest.MonkeyPatch) -> None:
-    """迁移只做了一半（改名落库、随机改写配置没同步上）→ 退出码必须让人看见。
-
-    不能打印一句「已迁移」就收工：随机改写配置还指着旧供应商的模型 id，
-    运维以为迁移干净了，下一次随机改写才炸。
-    """
-    import asyncio
-
-    asyncio.run(_put_random_settings("old/flash"))
+def test_迁移遇到引用写入冲突时非零退出(monkeypatch: pytest.MonkeyPatch) -> None:
+    """引用迁移与运行期键同一笔提交；冲突时整笔回滚，命令不能装作成功。"""
+    from infra.runtime_settings.store import RuntimeConflict
 
     async def fake_migrate(session, target_name: str = "primary", *, actor: str = ""):
-        return _rename_result()
+        raise RuntimeConflict("模型引用配置正在被其它会话保存，迁移未生效，请重试")
 
     monkeypatch.setattr(llm_migration, "migrate_legacy_default", fake_migrate)
-    monkeypatch.setattr(app_meta, "set_json", _failing_set_json)
+    with pytest.raises(SystemExit) as excinfo:
+        llm_cli.cmd_migrate_default(argparse.Namespace(name="primary"))
 
-    try:
-        with pytest.raises(SystemExit) as excinfo:
-            llm_cli.cmd_migrate_default(argparse.Namespace(name="primary"))
-    finally:
-        asyncio.run(_clear_random_settings())
-
-    assert "没能同步" in str(excinfo.value)
+    assert "迁移失败" in str(excinfo.value)

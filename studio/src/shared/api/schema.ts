@@ -169,6 +169,11 @@ export interface ConfigItemOut {
   hint?: string;
   required?: boolean;
   inputType?: string;
+  default?: string;
+  minimum?: number | null;
+  maximum?: number | null;
+  /** value 不可用时的解释（如环境变量值非法，运行时按默认值生效）；空串表示无需说明 */
+  warning?: string;
 }
 
 /** ConfigListOut */
@@ -1005,10 +1010,15 @@ export interface LibraryTagStatOut {
   createdAt: string;
 }
 
-/** LlmModelOut */
+/** 一个模型：平台 id、上游名、能力标记。
+
+能力默认 `text`：网关 `/models` 不带能力字段，只能人工标注；旧页面不带
+这个字段提交/读取时，行为与以前一致（纯文本模型）。 */
 export interface LlmModelOut {
   id: string;
   upstream: string;
+  /** 模型能力：text / image / video；省略为 text */
+  capabilities?: string[];
 }
 
 /** LlmProviderOut */
@@ -1088,6 +1098,772 @@ export interface MeOut {
   roles?: RoleBriefOut[];
   /** 展开后的权限码；含 `*` 表示超级管理员 */
   permissions?: string[];
+}
+
+/** 把选中的引用复制到目标位置：类别与标签从源引用克隆，不复制字节。 */
+export interface MixcutAssetCopyIn {
+  assetIds: string[];
+  productId?: string;
+  folderId?: string;
+}
+
+/** 把选中的引用移动到目标位置（剪贴板的剪切/粘贴；跨产品也允许）。 */
+export interface MixcutAssetMoveIn {
+  assetIds: string[];
+  productId?: string;
+  folderId?: string;
+}
+
+/** MixcutAssetOut */
+export interface MixcutAssetOut {
+  id: string;
+  libraryAssetId: string;
+  productId?: string;
+  folderId?: string;
+  name: string;
+  kind: string;
+  durationSec?: number | null;
+  width?: number | null;
+  height?: number | null;
+  hasAudio?: boolean;
+  coverUrl?: string | null;
+  streamUrl?: string | null;
+  categoryId: string | null;
+  tagIds?: string[];
+  valid: boolean;
+  createdAt: string;
+}
+
+/** MixcutAssetPatchIn */
+export interface MixcutAssetPatchIn {
+  categoryId?: string | null;
+  tagIds?: string[] | null;
+}
+
+/** MixcutAssetRemovedOut */
+export interface MixcutAssetRemovedOut {
+  removed: boolean;
+}
+
+/** 产品墙特殊卡的全站计数。 */
+export interface MixcutAssetSummaryOut {
+  allReferences?: number;
+  unassigned?: number;
+  unfiled?: number;
+  unclassified?: number;
+  invalid?: number;
+}
+
+/** MixcutAssetsAddedOut */
+export interface MixcutAssetsAddedOut {
+  added: number;
+  skipped: number;
+}
+
+/** MixcutAssetsCopiedOut */
+export interface MixcutAssetsCopiedOut {
+  copied: number;
+  skipped: number;
+}
+
+/** MixcutAssetsIn */
+export interface MixcutAssetsIn {
+  libraryAssetIds: string[];
+  categoryId?: string | null;
+  tagIds?: string[];
+  productId?: string;
+  folderId?: string;
+}
+
+/** MixcutAssetsMovedOut */
+export interface MixcutAssetsMovedOut {
+  moved: number;
+  skipped: number;
+}
+
+/** MixcutBulkIn */
+export interface MixcutBulkIn {
+  assetIds: string[];
+  action: "setCategory" | "addTags" | "removeTags" | "remove" | "setProduct" | "moveFolder";
+  categoryId?: string | null;
+  tagIds?: string[];
+  productId?: string | null;
+  folderId?: string | null;
+}
+
+/** MixcutBulkOut */
+export interface MixcutBulkOut {
+  affected: number;
+  skipped: number;
+}
+
+/** MixcutCategoryOut */
+export interface MixcutCategoryOut {
+  id: string;
+  name: string;
+  sortOrder: number;
+  assetCount: number;
+  frameworkCount?: number;
+}
+
+/** 保存素材分类生产配置；测试页只有显式保存才提交这一份。 */
+export interface MixcutClassificationSettingsIn {
+  /** 平台模型 id；必须已在 LLM 配置里标记 video 能力 */
+  model: string;
+  /** 生产分类的 system prompt；不能为空或只有空白 */
+  systemPrompt: string;
+  /** 采样温度 0–2 */
+  temperature?: number;
+  /** 最大输出 token */
+  maxTokens?: number;
+  /** 单次请求超时（秒） */
+  timeoutSec?: number;
+  /** 整次任务总预算（秒），不能小于单次超时 */
+  budgetSec?: number;
+  /** 额外供应商参数（必须是 JSON 对象）；不能包含 model/messages/stream/temperature/max_tokens */
+  extraParams?: Record<string, unknown>;
+}
+
+/** 素材分类的生产配置：模型、提示词、参数与预算。
+
+`customized=false` 表示库里没有保存过，返回的是代码默认值；`model` 为空串
+说明还没有选择视频模型，生产任务发起前必须显式保存。 */
+export interface MixcutClassificationSettingsOut {
+  /** 平台模型 id；空串表示还没保存 */
+  model?: string;
+  /** 生产分类的 system prompt */
+  systemPrompt: string;
+  /** 采样温度 0–2 */
+  temperature: number;
+  /** 最大输出 token */
+  maxTokens: number;
+  /** 单次请求超时（秒） */
+  timeoutSec: number;
+  /** 单条调用的总预算（秒）；保证不小于单次超时 */
+  budgetSec: number;
+  /** 额外供应商参数（必须是 JSON 对象） */
+  extraParams?: Record<string, unknown>;
+  /** 是否保存过覆盖配置；false 表示代码默认值 */
+  customized?: boolean;
+}
+
+/** 应用一批（部分或全部）已完成的建议。
+
+一次请求只处理这个任务里被勾选的条目；未出现的建议保持原状。批内某条冲突
+（素材已被人工分类、版本已变、标签非法等）不会让整批失败，结果里逐条给出原因。 */
+export interface MixcutClassifyApplyIn {
+  /** 要应用的建议及人工编辑后的类别/标签；1–10 条 */
+  items?: MixcutClassifyApplyItemIn[];
+}
+
+/** 应用一条建议时**人工编辑后**的类别与标签。
+
+`category_id` 为空 = 操作人明确不采纳这条建议：服务端把建议置为「已跳过」，
+素材保持未分类，不写任何标签（未分类素材不能带标签）。`tag_ids` 可以留空，
+表示只写类别；换类别时标签必须一起换成新类别词表里的项，否则整条跳过。 */
+export interface MixcutClassifyApplyItemIn {
+  /** 分类建议 id */
+  suggestionId: string;
+  /** 人工确认后的类别 id；null 表示跳过这条建议、素材保持未分类 */
+  categoryId?: string | null;
+  /** 人工勾选后的标签 id；必须属于所选类别，空数组表示只写类别 */
+  tagIds?: string[];
+}
+
+/** 一次应用的结果汇总 + 刷新后的任务（建议状态与任务计数一致）。
+
+`skipped` 是**这次请求**没写成的条数（含「类别写错、改对重试」这类校验失败），
+与 `task.skippedCount`（建议真正定案为已跳过的条数）不是同一口径。 */
+export interface MixcutClassifyApplyOut {
+  applied?: number;
+  skipped?: number;
+  results?: MixcutClassifyApplyResultOut[];
+  task: MixcutClassifyTaskOut;
+}
+
+/** 单条建议的应用结果：`applied` 才真正写入素材。 */
+export interface MixcutClassifyApplyResultOut {
+  suggestionId: string;
+  assetId: string;
+  status: "applied" | "skipped";
+  categoryId?: string | null;
+  tagIds?: string[];
+  reason?: string;
+}
+
+/** 当前生产分类模型 id（轻量只读）。
+
+素材库发起确认只需要摊开「会调用哪个付费模型」；提示词、采样参数和预算
+仍留在 ``GET /mixcut/classification/settings``（``llm_config:read``），
+不因为发起确认的 ``mixcut:asset:classify`` 权限一起下发。
+
+``model`` 为空串表示还没保存过视频模型，此时后端拒绝发起任务。 */
+export interface MixcutClassifyModelOut {
+  /** 当前生产分类模型 id；空串表示还没保存 */
+  model?: string;
+}
+
+/** 模型输出里解析出来的建议（测试不落库）。 */
+export interface MixcutClassifyParsedOut {
+  /** 建议类别 id；空串表示判断不出 */
+  categoryId: string;
+  /** 建议类别名 */
+  categoryName?: string;
+  /** 建议标签 id 列表 */
+  tagIds?: string[];
+  /** 建议标签名列表 */
+  tagNames?: string[];
+  /** 置信度 0–1 */
+  confidence: number;
+  /** 模型给出的简短理由 */
+  reason: string;
+}
+
+/** 一条素材的建议与它的执行结果。
+
+`raw_response` 默认不返回（可能几 KB，一屏 10 条纯浪费带宽）：
+需要定位「模型问题还是解析问题」时带 `includeRaw=true` 再读。 */
+export interface MixcutClassifySuggestionOut {
+  id: string;
+  assetId: string;
+  libraryAssetId?: string;
+  position?: number;
+  status: string;
+  categoryId?: string | null;
+  tagIds?: string[];
+  confidence?: number | null;
+  reason?: string;
+  error?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  elapsedMs?: number;
+  assetVersion?: number;
+  appliedBy?: string;
+  appliedByName?: string;
+  appliedAt?: string | null;
+  appliedCategoryId?: string | null;
+  appliedTagIds?: string[];
+  rawResponse?: string;
+}
+
+/** 从未分类素材发起一次分类任务。
+
+只传素材：模型、提示词与参数来自 LLM 配置页保存的生产配置，并在发起时冻结
+成任务快照——否则「确认弹窗里的模型」和「真正发出去的模型」可能不是同一个。 */
+export interface MixcutClassifyTaskIn {
+  /** 剪辑素材引用 id 列表；10 条以内、重复直接拒绝（不去重）、且必须都是未分类视频 */
+  assetIds?: string[];
+}
+
+/** 任务状态、汇总与逐条建议。
+
+汇总计数由执行方维护（总数在建任务时确定；跳过条数按建议现算）；逐条状态才是
+界面上的进度来源——`succeeded + failed + skipped` 与任务总数不一定相等（还在
+排队/运行的条目既不算成功也不算跳过）。 */
+export interface MixcutClassifyTaskOut {
+  id: string;
+  status: string;
+  createdBy: string;
+  createdByName?: string;
+  model: string;
+  promptVersion: string;
+  settings: MixcutClassifyTaskSettingsOut;
+  totalCount?: number;
+  succeededCount?: number;
+  failedCount?: number;
+  skippedCount?: number;
+  error?: string;
+  createdAt: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  suggestions?: MixcutClassifySuggestionOut[];
+}
+
+/** 发起时冻结的分类设置快照（不含 system prompt：提示词在 LLM 配置页管）。 */
+export interface MixcutClassifyTaskSettingsOut {
+  /** 发起时使用的平台模型 id */
+  model: string;
+  /** 采样温度 0–2 */
+  temperature: number;
+  /** 最大输出 token */
+  maxTokens: number;
+  /** 单条请求超时（秒） */
+  timeoutSec: number;
+  /** 单条素材调用的总预算（秒）；整批串行按条累计 */
+  budgetSec: number;
+  /** 发起时使用的额外供应商参数 */
+  extraParams?: Record<string, unknown>;
+}
+
+/** 任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。
+
+刻意不带逐条建议：分页默认一页 24 条（素材库历史弹窗显式要 10 条）、每条最多
+10 条建议，全带上就是一页 240 行的读取，而这个页面只用来挑一条任务重新打开。
+要看建议就点进去读详情。 */
+export interface MixcutClassifyTaskSummaryOut {
+  id: string;
+  status: string;
+  createdBy: string;
+  createdByName?: string;
+  model: string;
+  promptVersion: string;
+  totalCount?: number;
+  succeededCount?: number;
+  failedCount?: number;
+  skippedCount?: number;
+  error?: string;
+  createdAt: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+}
+
+/** LLM 配置页「素材分类测试」的一次运行参数。
+
+测试只读：不写素材、不写建议、不改生产配置。`asset_id` 是剪辑素材**引用**
+id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File ID。 */
+export interface MixcutClassifyTestIn {
+  /** 剪辑素材引用 id（不是素材库原片 id） */
+  assetId: string;
+  /** 平台模型 id；必须已在 LLM 配置里标记 video 能力 */
+  modelId: string;
+  /** 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） */
+  systemPrompt?: string;
+  /** 采样温度 0–2 */
+  temperature?: number;
+  /** 最大输出 token */
+  maxTokens?: number;
+  /** 单次请求超时（秒），上限 600 */
+  timeoutSec?: number;
+  /** 整次测试总预算（秒），上限 600 */
+  budgetSec?: number;
+  /** 额外供应商参数（如 top_p）；不能包含 model/messages/stream/temperature/max_tokens */
+  extraParams?: Record<string, unknown>;
+}
+
+/** 分类测试结果：解析结果、原始响应、用量与耗时。
+
+`ok=false` 表示**模型回复解析失败**（HTTP 仍是 200，因为调用本身成功且已计费）；
+这时 `raw_response` 与 `error` 一定同时返回，页面必须把两者都显示出来。 */
+export interface MixcutClassifyTestOut {
+  /** 模型回复是否解析成功；false 时看 error 与 rawResponse */
+  ok: boolean;
+  /** 实际使用的平台模型 id */
+  model?: string;
+  /** 解析后的建议；ok=false 时为 null */
+  result?: MixcutClassifyParsedOut | null;
+  /** 模型原始回复 */
+  rawResponse?: string;
+  /** 上游 finish_reason */
+  finishReason?: string;
+  /** token 用量 */
+  usage?: MixcutClassifyUsageOut;
+  /** 模型调用耗时（毫秒） */
+  elapsedMs?: number;
+  /** 解析失败原因；ok=true 时为空 */
+  error?: string;
+}
+
+/** MixcutClassifyUsageOut */
+export interface MixcutClassifyUsageOut {
+  /** 输入 token */
+  promptTokens?: number;
+  /** 输出 token */
+  completionTokens?: number;
+  /** 合计 token */
+  totalTokens?: number;
+}
+
+/** MixcutCutOut */
+export interface MixcutCutOut {
+  id: string;
+  index: number;
+  status: string;
+  picks?: MixcutPickOut[];
+  render?: MixcutRenderOut | null;
+  reviewDecision?: string;
+  reviewReason?: string;
+  reviewedAt?: string | null;
+}
+
+/** MixcutEstimateIn */
+export interface MixcutEstimateIn {
+  productId: string;
+  frameworkId?: string | null;
+  config?: MixcutOrderConfig | null;
+  cutCount?: number;
+  previewSeed?: string | null;
+}
+
+/** MixcutEstimateOut */
+export interface MixcutEstimateOut {
+  maxCuts: number;
+  previewSeed: string;
+  segments?: MixcutSegmentEstimateOut[];
+  shortages?: MixcutShortageOut[];
+}
+
+/** 复制文件夹：新目录 + 目录结构 + 其中引用的新引用。 */
+export interface MixcutFolderCopyIn {
+  productId?: string;
+  parentId?: string;
+  name?: string | null;
+}
+
+/** MixcutFolderCopyOut */
+export interface MixcutFolderCopyOut {
+  folder: MixcutFolderOut;
+  copiedFolders: number;
+  copiedAssets: number;
+  skipped: number;
+}
+
+/** MixcutFolderIn */
+export interface MixcutFolderIn {
+  productId: string;
+  parentId?: string;
+  name: string;
+  sortOrder?: number;
+}
+
+/** MixcutFolderOut */
+export interface MixcutFolderOut {
+  id: string;
+  productId: string;
+  parentId?: string;
+  name: string;
+  sortOrder: number;
+  assetCount?: number;
+}
+
+/** MixcutFolderPatchIn */
+export interface MixcutFolderPatchIn {
+  name?: string | null;
+  parentId?: string | null;
+  sortOrder?: number | null;
+}
+
+/** MixcutFrameworkConfig */
+export interface MixcutFrameworkConfig {
+  schemaVersion?: 2;
+  segments: MixcutSegment[];
+  limits?: MixcutFrameworkLimits;
+  settings?: Record<string, unknown>;
+}
+
+/** MixcutFrameworkIn */
+export interface MixcutFrameworkIn {
+  name: string;
+  config: MixcutFrameworkConfig;
+}
+
+/** MixcutFrameworkLimits */
+export interface MixcutFrameworkLimits {
+  assetMaxUsesPerOrder?: number;
+}
+
+/** MixcutFrameworkOut */
+export interface MixcutFrameworkOut {
+  id: string;
+  name: string;
+  ownerId: string;
+  config: MixcutFrameworkConfig;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt?: string | null;
+}
+
+/** MixcutFrameworkPatchIn */
+export interface MixcutFrameworkPatchIn {
+  name?: string | null;
+  config?: MixcutFrameworkConfig | null;
+}
+
+/** MixcutOrderConfig */
+export interface MixcutOrderConfig {
+  schemaVersion?: 2;
+  segments: MixcutOrderSegment[];
+  limits?: MixcutFrameworkLimits;
+  settings?: Record<string, unknown>;
+}
+
+/** MixcutOrderIn */
+export interface MixcutOrderIn {
+  title?: string | null;
+  productId: string;
+  frameworkId?: string | null;
+  config?: MixcutOrderConfig | null;
+  cutCount?: number;
+  previewSeed?: string | null;
+  reviewerId?: string | null;
+  submit?: boolean;
+  reuseOrderId?: string | null;
+}
+
+/** MixcutOrderOut */
+export interface MixcutOrderOut {
+  id: string;
+  title: string;
+  ownerId: string;
+  reviewerId: string;
+  frameworkId: string;
+  productId: string;
+  status: string;
+  cutCount: number;
+  stateVersion?: number;
+  error?: string;
+  config: MixcutOrderConfig;
+  segmentCounts?: MixcutSegmentCountOut[];
+  cuts?: MixcutCutOut[];
+  createdAt: string;
+  submittedAt?: string | null;
+  finishedAt?: string | null;
+}
+
+/** MixcutOrderPatchIn */
+export interface MixcutOrderPatchIn {
+  title?: string | null;
+  config?: MixcutOrderConfig | null;
+  cutCount?: number | null;
+  reviewerId?: string | null;
+}
+
+/** MixcutOrderReuseOut */
+export interface MixcutOrderReuseOut {
+  title: string;
+  reviewerId: string;
+  productId: string;
+  config: MixcutOrderConfig;
+  cutCount: number;
+}
+
+/** MixcutOrderReviewOut */
+export interface MixcutOrderReviewOut {
+  order: MixcutOrderOut;
+  reviews?: MixcutReviewOut[];
+  approvedCount?: number;
+  rejectedCount?: number;
+  pendingCount?: number;
+}
+
+/** 工单里的段：在配方上叠加本单的文件夹范围与手选例外。
+
+例外按**素材库原片 id** 记，不按引用 id：同一原片可能有多条引用（不同目录），
+用户想取消的是「这条素材」，而不是某一条组织关系。 */
+export interface MixcutOrderSegment {
+  key: string;
+  categoryId: string;
+  tagIds?: string[];
+  folderIds?: string[];
+  includeAssetIds?: string[];
+  excludeAssetIds?: string[];
+}
+
+/** MixcutPickOut */
+export interface MixcutPickOut {
+  segmentKey: string;
+  categoryId: string;
+  assetId: string;
+  name: string;
+  durationSec?: number | null;
+  width?: number | null;
+  height?: number | null;
+  hasAudio?: boolean;
+}
+
+/** 池子里的一个原片（按原片去重，带代表引用所在目录与标签）。 */
+export interface MixcutPoolAssetOut {
+  libraryAssetId: string;
+  referenceId: string;
+  name: string;
+  durationSec?: number | null;
+  folderId?: string;
+  folderName?: string;
+  tagIds?: string[];
+  inScope?: boolean;
+  inPool?: boolean;
+}
+
+/** 补充/取消选择器的数据源：一次只解析一段。 */
+export interface MixcutPoolPreviewIn {
+  productId: string;
+  segment: MixcutOrderSegment;
+  limit?: number;
+}
+
+/** 两组成员分开返回：范围内（取消侧）与范围外（补充侧）各自截断、各自计数。
+
+分开是为了让「范围内」的素材不被范围外的素材挤出前 N 条：大产品 + 小范围时，
+取消侧仍能拿到要取消的那几条，补充侧收窄目录/标签也确实会换一批条目。 */
+export interface MixcutPoolPreviewOut {
+  segmentKey: string;
+  categoryId: string;
+  candidateCount: number;
+  eligibleCount: number;
+  scopeCount?: number;
+  scopeTruncated?: boolean;
+  scopeAssets?: MixcutPoolAssetOut[];
+  outsideCount?: number;
+  outsideTruncated?: boolean;
+  outsideAssets?: MixcutPoolAssetOut[];
+}
+
+/** MixcutProductIn */
+export interface MixcutProductIn {
+  name: string;
+  sortOrder?: number;
+}
+
+/** MixcutProductOut */
+export interface MixcutProductOut {
+  id: string;
+  name: string;
+  sortOrder: number;
+  archived?: boolean;
+  assetCount?: number;
+  folderCount?: number;
+  videoCount?: number;
+  imageCount?: number;
+  totalDurationSec?: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  previewAssets?: MixcutProductPreviewOut[];
+}
+
+/** MixcutProductPatchIn */
+export interface MixcutProductPatchIn {
+  name?: string | null;
+  sortOrder?: number | null;
+  archived?: boolean | null;
+}
+
+/** 产品卡上的视频缩略图（取最近加入、可用且有封面的视频）。 */
+export interface MixcutProductPreviewOut {
+  referenceId: string;
+  name: string;
+  durationSec?: number | null;
+  coverUrl?: string | null;
+}
+
+/** MixcutRemovedOut */
+export interface MixcutRemovedOut {
+  removed: boolean;
+}
+
+/** MixcutRenderOut */
+export interface MixcutRenderOut {
+  id: string;
+  attempt: number;
+  status: string;
+  progress: number;
+  videoUrl?: string | null;
+  libraryAssetId?: string;
+  durationSec?: number | null;
+  error?: string;
+}
+
+/** MixcutReviewBatchOut */
+export interface MixcutReviewBatchOut {
+  results?: MixcutReviewResultOut[];
+}
+
+/** MixcutReviewIn */
+export interface MixcutReviewIn {
+  decision: "approve" | "reject";
+  reason?: string;
+  onReject?: "remake" | "discard" | null;
+}
+
+/** MixcutReviewOut */
+export interface MixcutReviewOut {
+  id: string;
+  orderId: string;
+  cutId: string;
+  renderId: string;
+  reviewerId: string;
+  decision: string;
+  reason: string;
+  createdAt: string;
+}
+
+/** MixcutReviewResultOut */
+export interface MixcutReviewResultOut {
+  cutId: string;
+  ok: boolean;
+  message?: string;
+}
+
+/** MixcutReviewerOut */
+export interface MixcutReviewerOut {
+  id: string;
+  name: string;
+}
+
+/** 框架里的段：类别是硬边界，标签是软边界（空 = 不按标签过滤，多选 = 组内 OR）。 */
+export interface MixcutSegment {
+  key: string;
+  categoryId: string;
+  tagIds?: string[];
+}
+
+/** 工单详情里的段池规模：只给数量，不回传大池。 */
+export interface MixcutSegmentCountOut {
+  segmentKey: string;
+  libraryAssetCount: number;
+}
+
+/** 单段估算：候选数、补充/取消数、按本段单独能出几条、缺口。 */
+export interface MixcutSegmentEstimateOut {
+  segmentKey: string;
+  categoryId: string;
+  candidateCount: number;
+  includeCount?: number;
+  excludeCount?: number;
+  maxCuts: number;
+  shortage?: number;
+}
+
+/** 某一段不够用：`available` 是去重后可用的原片数，缺口 = 条数 - 可出条数。 */
+export interface MixcutShortageOut {
+  segmentKey: string;
+  available: number;
+  missing?: number;
+}
+
+/** MixcutTagCreateIn */
+export interface MixcutTagCreateIn {
+  name: string;
+  sortOrder?: number;
+  categoryId: string;
+}
+
+/** MixcutTagOut */
+export interface MixcutTagOut {
+  id: string;
+  categoryId: string;
+  name: string;
+  sortOrder: number;
+  assetCount: number;
+  frameworkCount?: number;
+}
+
+/** MixcutTaxonomyNameIn */
+export interface MixcutTaxonomyNameIn {
+  name: string;
+  sortOrder?: number;
+}
+
+/** MixcutTaxonomyOut */
+export interface MixcutTaxonomyOut {
+  categories?: MixcutCategoryOut[];
+  tags?: MixcutTagOut[];
+  unclassified?: number;
+}
+
+/** MixcutTaxonomyPatchIn */
+export interface MixcutTaxonomyPatchIn {
+  name?: string | null;
+  sortOrder?: number | null;
 }
 
 /** ModelChainIn */
@@ -2903,6 +3679,120 @@ export interface EndpointData {
   "POST /api/v1/llm-config/providers/{name}/rename": LlmProviderOut;
   /** 对供应商发一次真实最小请求 */
   "POST /api/v1/llm-config/providers/{name}/test": ProviderTestOut;
+  /** 剪辑素材列表 */
+  "GET /api/v1/mixcut/assets": Page<MixcutAssetOut>;
+  /** 从素材库加入剪辑库 */
+  "POST /api/v1/mixcut/assets": MixcutAssetsAddedOut;
+  /** 批量整理素材 */
+  "POST /api/v1/mixcut/assets/bulk": MixcutBulkOut;
+  /** 复制素材为新的引用（按引用 id） */
+  "POST /api/v1/mixcut/assets/copy": MixcutAssetsCopiedOut;
+  /** 移动素材到产品/文件夹（按引用 id） */
+  "POST /api/v1/mixcut/assets/move": MixcutAssetsMovedOut;
+  /** 素材特殊范围计数 */
+  "GET /api/v1/mixcut/assets/summary": MixcutAssetSummaryOut;
+  /** 移出剪辑库（按引用 id） */
+  "DELETE /api/v1/mixcut/assets/{reference_id}": MixcutAssetRemovedOut;
+  /** 剪辑素材详情（按引用 id） */
+  "GET /api/v1/mixcut/assets/{reference_id}": MixcutAssetOut;
+  /** 改类别或标签（按引用 id） */
+  "PATCH /api/v1/mixcut/assets/{reference_id}": MixcutAssetOut;
+  /** 新增类别 */
+  "POST /api/v1/mixcut/categories": MixcutCategoryOut;
+  /** 删除类别 */
+  "DELETE /api/v1/mixcut/categories/{category_id}": MixcutRemovedOut;
+  /** 改类别 */
+  "PATCH /api/v1/mixcut/categories/{category_id}": MixcutCategoryOut;
+  /** 读取当前生产分类模型 id（轻量只读，不含提示词/参数） */
+  "GET /api/v1/mixcut/classification/model": MixcutClassifyModelOut;
+  /** 读取素材分类生产配置（未保存过返回代码默认值） */
+  "GET /api/v1/mixcut/classification/settings": MixcutClassificationSettingsOut;
+  /** 保存素材分类生产配置（只有显式保存才写） */
+  "PUT /api/v1/mixcut/classification/settings": MixcutClassificationSettingsOut;
+  /** 分类任务历史（按发起时间倒序分页，只回汇总） */
+  "GET /api/v1/mixcut/classification/tasks": Page<MixcutClassifyTaskSummaryOut>;
+  /** 从未分类素材发起 AI 分类任务（排队，逐条产出建议） */
+  "POST /api/v1/mixcut/classification/tasks": MixcutClassifyTaskOut;
+  /** 分类任务状态、汇总与逐条建议 */
+  "GET /api/v1/mixcut/classification/tasks/{task_id}": MixcutClassifyTaskOut;
+  /** 应用人工编辑后的分类建议（冲突条目跳过，不覆盖人工结果） */
+  "POST /api/v1/mixcut/classification/tasks/{task_id}/apply": MixcutClassifyApplyOut;
+  /** 取消分类任务（未开始的素材不再发送） */
+  "POST /api/v1/mixcut/classification/tasks/{task_id}/cancel": MixcutClassifyTaskOut;
+  /** 手动重试一条失败的分类建议（只重发这一条） */
+  "POST /api/v1/mixcut/classification/tasks/{task_id}/suggestions/{suggestion_id}/retry": MixcutClassifyTaskOut;
+  /** 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） */
+  "POST /api/v1/mixcut/classification/test": MixcutClassifyTestOut;
+  /** 重试失败的片子 */
+  "POST /api/v1/mixcut/cuts/{cut_id}/retry": MixcutOrderOut;
+  /** 审核一条成片 */
+  "POST /api/v1/mixcut/cuts/{cut_id}/review": MixcutOrderOut;
+  /** 播放一条成片 */
+  "GET /api/v1/mixcut/cuts/{cut_id}/video": unknown;
+  /** 文件夹列表（只读，前端自己拼树） */
+  "GET /api/v1/mixcut/folders": MixcutFolderOut[];
+  /** 新建文件夹（受深度上限约束） */
+  "POST /api/v1/mixcut/folders": MixcutFolderOut;
+  /** 删除空文件夹 */
+  "DELETE /api/v1/mixcut/folders/{folder_id}": MixcutRemovedOut;
+  /** 改名 / 排序 / 移动文件夹 */
+  "PATCH /api/v1/mixcut/folders/{folder_id}": MixcutFolderOut;
+  /** 复制文件夹（目录结构 + 其中的引用） */
+  "POST /api/v1/mixcut/folders/{folder_id}/copy": MixcutFolderCopyOut;
+  /** 我的框架 */
+  "GET /api/v1/mixcut/frameworks": MixcutFrameworkOut[];
+  /** 新建框架 */
+  "POST /api/v1/mixcut/frameworks": MixcutFrameworkOut;
+  /** 删除框架 */
+  "DELETE /api/v1/mixcut/frameworks/{framework_id}": MixcutRemovedOut;
+  /** 框架详情 */
+  "GET /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
+  /** 编辑框架 */
+  "PATCH /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
+  /** 我的混剪工单 */
+  "GET /api/v1/mixcut/orders": Page<MixcutOrderOut>;
+  /** 创建混剪工单 */
+  "POST /api/v1/mixcut/orders": MixcutOrderOut;
+  /** 预估能出几条 */
+  "POST /api/v1/mixcut/orders/estimate": MixcutEstimateOut;
+  /** 某段的候选池明细（补充/取消用） */
+  "POST /api/v1/mixcut/orders/pool-preview": MixcutPoolPreviewOut;
+  /** 混剪工单详情 */
+  "GET /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
+  /** 编辑草稿 */
+  "PATCH /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
+  /** 取消工单 */
+  "POST /api/v1/mixcut/orders/{order_id}/cancel": MixcutOrderOut;
+  /** 同款再下单预填 */
+  "GET /api/v1/mixcut/orders/{order_id}/reuse": MixcutOrderReuseOut;
+  /** 审片数据 */
+  "GET /api/v1/mixcut/orders/{order_id}/review": MixcutOrderReviewOut;
+  /** 批量通过 */
+  "POST /api/v1/mixcut/orders/{order_id}/review/approve-all": MixcutReviewBatchOut;
+  /** 提交工单开始渲染 */
+  "POST /api/v1/mixcut/orders/{order_id}/submit": MixcutOrderOut;
+  /** 产品列表（只读，可选是否包含归档） */
+  "GET /api/v1/mixcut/products": MixcutProductOut[];
+  /** 新建产品（需 taxonomy 管理权限） */
+  "POST /api/v1/mixcut/products": MixcutProductOut;
+  /** 删除未使用的产品 */
+  "DELETE /api/v1/mixcut/products/{product_id}": MixcutRemovedOut;
+  /** 改名 / 排序 / 归档产品 */
+  "PATCH /api/v1/mixcut/products/{product_id}": MixcutProductOut;
+  /** 播放临时成片 */
+  "GET /api/v1/mixcut/renders/{render_id}/video": unknown;
+  /** 待审工单 */
+  "GET /api/v1/mixcut/review/orders": MixcutOrderOut[];
+  /** 可选审片人 */
+  "GET /api/v1/mixcut/reviewers": MixcutReviewerOut[];
+  /** 新增标签 */
+  "POST /api/v1/mixcut/tags": MixcutTagOut;
+  /** 删除标签 */
+  "DELETE /api/v1/mixcut/tags/{tag_id}": MixcutRemovedOut;
+  /** 改标签 */
+  "PATCH /api/v1/mixcut/tags/{tag_id}": MixcutTagOut;
+  /** 类别与标签（计数跟随当前范围） */
+  "GET /api/v1/mixcut/taxonomy": MixcutTaxonomyOut;
   /** 运行时配置清单（密钥脱敏） */
   "GET /api/v1/model-driver/config": ConfigListOut;
   /** 修改运行时配置，下一次请求即生效 */

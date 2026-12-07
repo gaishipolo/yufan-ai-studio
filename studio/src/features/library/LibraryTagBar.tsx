@@ -4,6 +4,13 @@ import { cn } from '@/shared/lib/cn';
 import type { LibraryTagStatOut } from '@/shared/api/schema';
 import { sortByCreated, tagLabel } from '@/entities/library/model/tagTree';
 import { tagSelection, toggleTagSelection } from '@/shared/lib/tagSelection';
+import {
+  TAG_ACTIVE as ACTIVE,
+  TAG_IDLE as IDLE,
+  TAG_PILL as PILL,
+  TAG_ROW_LABEL as ROW_LABEL,
+  TAG_SEARCH_INPUT,
+} from '@/shared/ui/tagPill';
 
 export interface LibraryTagBarProps {
   /** 后端已按添加时间排好序；这里再排一次只是防 mock / 旧缓存混进乱序数据 */
@@ -27,17 +34,7 @@ export interface LibraryTagBarProps {
   defaultOpen?: boolean;
 }
 
-const PILL =
-  'inline-flex shrink-0 items-center gap-1 rounded-xs border px-2.5 py-[3px] text-body leading-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70';
-const IDLE =
-  'border-line-soft bg-panel-soft text-ink-soft hover:border-primary-line hover:bg-primary-soft/60 hover:text-primary-deep';
-const ACTIVE = 'border-primary bg-primary text-white shadow-sm';
-/* 行标题固定 48px + 截断：两个行标题都是「一级 / 二级」，宽一点会让
-   第二行的 pills 挤到换行。 */
-const ROW_LABEL = 'w-12 shrink-0 truncate text-body font-medium text-ink-mute';
-
-/**
- * 标签筛选条：**两行**，第一行是**维度**（产品 / 画面类型 / 角色），
+/** 标签筛选条：**两行**，第一行是**维度**（产品 / 画面类型 / 角色），
  * 第二行是**取值**（6036 / 正面图 / 菜菜）。每行的排布都是
  * 「行标题 → 搜索框 → 全部 → 标签胶囊」。
  *
@@ -232,7 +229,7 @@ function TagRow({
         onChange={(event) => onQuery(event.target.value)}
         aria-label={searchLabel}
         placeholder="搜索…"
-        className="h-[26px] w-[112px] shrink-0 rounded-md border border-line-soft bg-panel-soft px-2 text-body text-ink placeholder:text-ink-mute focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/70"
+        className={TAG_SEARCH_INPUT}
       />
       <button
         type="button"

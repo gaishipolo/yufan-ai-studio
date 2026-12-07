@@ -106,6 +106,7 @@ def _ingest_via_port(
     async def run() -> dict[str, Any]:
         async with get_session_factory()() as session:
             result = await SqlLibraryIngest().ingest_generated(session, request)
+            await session.commit()
             return {"assetId": result.asset_id, "created": result.created}
 
     return asyncio.run(run())
@@ -191,7 +192,7 @@ def test_port_ingest_accepts_archive_key_without_http(client: TestClient) -> Non
 
     async def run():
         async with get_session_factory()() as session:
-            return await SqlLibraryIngest().ingest_generated(
+            result = await SqlLibraryIngest().ingest_generated(
                 session,
                 IngestRequest(
                     source_module="template",
@@ -203,6 +204,8 @@ def test_port_ingest_accepts_archive_key_without_http(client: TestClient) -> Non
                     archive_key=key,
                 ),
             )
+            await session.commit()
+            return result
 
     result = asyncio.run(run())
     assert result.created is True

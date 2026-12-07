@@ -61,6 +61,14 @@
 }
 
 @layer utilities {
+  /* 交互控件统一的可见焦点环；不要在页面里重复拼一长串 ring class。 */
+  .focus-ring {
+    @apply outline-none;
+  }
+  .focus-ring:focus-visible {
+    @apply ring-2 ring-primary/70;
+  }
+
   .scrollbar-none {
     scrollbar-width: none;
   }
