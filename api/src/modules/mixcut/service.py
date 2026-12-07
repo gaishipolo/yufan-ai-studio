@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import and_, case, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -426,6 +427,9 @@ class MixcutAssetService:
         total = int(
             await self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         )
+        # 四个分支的排序项数量与类型都不同（有的带 case、有的带 func.lower），
+        # 不显式标注的话 mypy 会按第一个分支推断成二元组，后面两个分支直接报错。
+        ordering: tuple[Any, ...]
         if sort == "createdAt":
             ordering = (MixcutAsset.created_at.asc(), MixcutAsset.id)
         elif sort == "name":
@@ -1394,27 +1398,29 @@ class MixcutAssetService:
             )
         ).all()
         result: list[MixcutProductOut] = []
-        for row in rows:
-            stat = stats.get(row.id)
-            updated = [row.updated_at]
+        # 循环变量叫 product 而不是 row：上面 preview_rows 那轮把 row 定成了 Row，
+        # 这里 rows 里的元素是 MixcutProduct，同名变量 mypy 会判成类型冲突。
+        for product in rows:
+            stat = stats.get(product.id)
+            updated = [product.updated_at]
             if stat is not None and stat.updated_at is not None:
                 updated.append(stat.updated_at)
             result.append(
                 MixcutProductOut(
-                    id=row.id,
-                    name=row.name,
-                    sort_order=row.sort_order,
-                    archived=row.archived,
+                    id=product.id,
+                    name=product.name,
+                    sort_order=product.sort_order,
+                    archived=product.archived,
                     asset_count=int(stat.asset_count) if stat is not None else 0,
-                    folder_count=folder_counts.get(row.id, 0),
+                    folder_count=folder_counts.get(product.id, 0),
                     video_count=int(stat.video_count or 0) if stat is not None else 0,
                     image_count=int(stat.image_count or 0) if stat is not None else 0,
                     total_duration_sec=(
                         float(stat.duration or 0) if stat is not None else 0.0
                     ),
-                    created_at=row.created_at,
+                    created_at=product.created_at,
                     updated_at=max(updated),
-                    preview_assets=previews.get(row.id, []),
+                    preview_assets=previews.get(product.id, []),
                 )
             )
         return result
