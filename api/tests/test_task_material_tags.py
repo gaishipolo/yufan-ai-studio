@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import AsyncIterator
 
@@ -20,6 +21,8 @@ from fastapi.testclient import TestClient
 from tests_template_helpers import ADMIN, API
 
 from db.session import get_session_factory
+from generation.spec import STATUS_SUCCEEDED
+from modules.image.models import ImageJob
 from modules.library.models import LibraryAsset, LibraryAssetTag, LibraryTag
 from modules.task.enums import TaskStatus
 from modules.task.models import VideoTask
@@ -46,6 +49,7 @@ async def tagged_tasks() -> AsyncIterator[dict[str, str]]:
     tag_foreign = uuid.uuid4().hex
     tag_trash = uuid.uuid4().hex
     task_ids = [uuid.uuid4().hex for _ in range(3)]
+    image_id = uuid.uuid4().hex
 
     async with get_session_factory()() as session:
         session.add_all(
@@ -114,12 +118,27 @@ async def tagged_tasks() -> AsyncIterator[dict[str, str]]:
                     reference_library_ids=[mine, foreign, trashed],
                 )
             )
+        # 生图那一路也引用同一张素材：标签回填是两路共用的。
+        session.add(
+            ImageJob(
+                id=image_id,
+                name="素材标签测试生图",
+                prompt="素材标签测试",
+                status=STATUS_SUCCEEDED,
+                output_url="images/tagged.png",
+                owner_id=ADMIN,
+                reference_json=json.dumps(
+                    [{"assetId": mine, "storageKey": "media/mine.png", "mimeType": "image/png"}]
+                ),
+            )
+        )
         await session.commit()
 
-    yield {"first": task_ids[0]}
+    yield {"first": task_ids[0], "image": image_id}
 
     async with get_session_factory()() as session:
         await session.execute(delete(VideoTask).where(VideoTask.id.in_(task_ids)))
+        await session.execute(delete(ImageJob).where(ImageJob.id == image_id))
         await session.execute(
             delete(LibraryAssetTag).where(
                 LibraryAssetTag.asset_id.in_([mine, foreign, trashed])
@@ -164,6 +183,17 @@ async def test_task_detail_carries_material_tags(
     detail = client.get(f"{API}/tasks/{tagged_tasks['first']}").json()["data"]
 
     assert detail["materialTags"] == [TAG_MINE]
+
+
+async def test_feed_image_source_carries_material_tags(
+    client: TestClient, tagged_tasks: dict[str, str]
+) -> None:
+    """生图卡也要有素材标签：视频与生图是同一批标签查询出来的。"""
+    items = _feed_items(client)
+    image_items = [item["image"] for item in items if item.get("image")]
+
+    assert [item["id"] for item in image_items] == [tagged_tasks["image"]]
+    assert image_items[0]["materialTags"] == [TAG_MINE]
 
 
 async def test_material_tags_are_fetched_once_per_page(
