@@ -140,18 +140,31 @@ describe('TaskCard · 花费', () => {
   });
 
   /** 花费行的职责是「占住这一行」：空文案时高度也得在。 */
-  const costLine = (container: HTMLElement) => container.querySelector('p.min-h-4');
+  const costLine = (container: HTMLElement) => container.querySelector('p.min-h-5');
 
-  it('已结算显示实付金额', () => {
+  it('已结算显示花费金额', () => {
     setup({ cost: cost() });
 
-    expect(screen.getByText('实付 ¥12.34')).toBeInTheDocument();
+    expect(screen.getByText('花费')).toBeInTheDocument();
+    expect(screen.getByText('¥12.34')).toBeInTheDocument();
   });
 
-  it('积分折算的金额标成「折算」', () => {
-    setup({ cost: cost({ converted: true }) });
+  it('花费行提亮加大：整行 13px 正文墨色，金额用等宽体', () => {
+    const { container } = setup({ cost: cost() });
 
-    expect(screen.getByText('折算 ¥12.34')).toBeInTheDocument();
+    const line = costLine(container);
+    expect(line?.className).toContain('text-body');
+    expect(line?.className).toContain('text-ink');
+    /* 口径词是字，比正文暗一档；金额是数据，用等宽体 */
+    expect(screen.getByText('花费').className).toContain('text-ink-soft');
+    expect(screen.getByText('¥12.34').className).toContain('font-mono');
+  });
+
+  it('积分折算：折算这件事摆在卡面上，不藏在悬停说明里', () => {
+    const { container } = setup({ cost: cost({ converted: true }) });
+
+    const line = costLine(container);
+    expect(line?.textContent).toBe('花费 ¥12.34（积分折算）');
   });
 
   it('免费队列只说免费，即使金额为 0 也不摆金额', () => {
@@ -197,10 +210,11 @@ describe('TaskCard · 花费', () => {
   });
 
   it('有退款时把退款额放进 title，不额外占一行字', () => {
-    setup({ cost: cost({ amountFen: 2000, refundedFen: 500 }) });
+    const { container } = setup({ cost: cost({ amountFen: 2000, refundedFen: 500 }) });
 
-    expect(screen.getByText('实付 ¥20.00')).toHaveAttribute('title', '已退款 ¥5.00');
-    expect(screen.queryByText(/已退款/)).not.toBeInTheDocument();
+    const line = costLine(container);
+    expect(line?.textContent).toBe('花费 ¥20.00');
+    expect(line?.getAttribute('title')).toBe('已退款 ¥5.00');
   });
 });
 

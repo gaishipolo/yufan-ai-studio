@@ -5,7 +5,7 @@ import { formatDateTime } from '@/shared/lib/format';
 import { CardBadge, Chip } from '@/shared/ui';
 import type { CardBadgeTone } from '@/shared/ui';
 import { useSessionStore } from '@/shared/access/session';
-import { costLabel, costTitle } from '../model/cost';
+import { costHeadline, costTitle } from '../model/cost';
 import type { TaskCost } from '../model/types';
 import { ownerLabel } from '../model/owner';
 import { MaterialTags } from './MaterialTags';
@@ -52,6 +52,8 @@ export const ImageTaskCard = memo(function ImageTaskCard({
   const owner = ownerLabel(item.ownerId, item.ownerName, currentUserId);
   const inFlight = item.status === 'queued' || item.status === 'running';
   const cover = item.coverUrl || item.outputUrl || '';
+  /* 与视频卡同一份判定：口径词与金额分开拿。 */
+  const costLine = costHeadline(cost);
 
   return (
     <TaskCardShell
@@ -125,12 +127,18 @@ export const ImageTaskCard = memo(function ImageTaskCard({
           </span>
         </div>
       )}
-      {/* 与视频卡同一条花费行：每种状态都占住 16px，没数字时留空 */}
-      <p
-        className="mt-1 min-h-4 truncate font-mono text-micro tabular-nums text-ink-mute"
-        title={costTitle(cost)}
-      >
-        {costLabel(cost)}
+      {/* 与视频卡同一条花费行：每种状态都占住这一行，没数字时留空 */}
+      <p className="mt-1 min-h-5 truncate text-body text-ink" title={costTitle(cost)}>
+        {costLine.label ? <span className="text-ink-soft">{costLine.label}</span> : null}
+        {costLine.label && costLine.amount ? ' ' : null}
+        {costLine.amount ? (
+          <span
+            className={costLine.isValue ? 'font-mono tabular-nums' : 'font-mono text-ink-mute'}
+          >
+            {costLine.amount}
+          </span>
+        ) : null}
+        {costLine.note ? <span className="text-ink-soft">（{costLine.note}）</span> : null}
       </p>
     </TaskCardShell>
   );

@@ -57,10 +57,11 @@ describe('ImageTaskCard · 花费', () => {
     ...overrides,
   });
 
-  it('已结算显示实付金额', () => {
+  it('已结算显示花费金额', () => {
     render(<ImageTaskCard item={item} cost={cost()} {...props} />);
 
-    expect(screen.getByText('实付 ¥3.00')).toBeInTheDocument();
+    expect(screen.getByText('花费')).toBeInTheDocument();
+    expect(screen.getByText('¥3.00')).toBeInTheDocument();
   });
 
   it('免费队列只说免费，不摆金额', () => {
@@ -73,7 +74,7 @@ describe('ImageTaskCard · 花费', () => {
   it('没有花费数据时也占住一行', () => {
     const { container } = render(<ImageTaskCard item={item} {...props} />);
 
-    expect(container.querySelector('p.min-h-4')).not.toBeNull();
+    expect(container.querySelector('p.min-h-5')).not.toBeNull();
   });
 });
 

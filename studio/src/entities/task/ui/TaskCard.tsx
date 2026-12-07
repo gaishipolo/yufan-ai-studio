@@ -5,7 +5,7 @@ import { CardBadge, Chip } from '@/shared/ui';
 import type { CardBadgeTone } from '@/shared/ui';
 import { useSessionStore } from '@/shared/access/session';
 import { TASK_STATUS_LABEL, type VideoTask } from '../model/types';
-import { costLabel, costTitle } from '../model/cost';
+import { costHeadline, costTitle } from '../model/cost';
 import { ownerLabel } from '../model/owner';
 import { MaterialTags } from './MaterialTags';
 import { TaskCardShell } from './TaskCardShell';
@@ -56,6 +56,8 @@ export const TaskCard = memo(function TaskCard({
   const erase = task.subtitleErase ?? null;
   const eraseRunning = erase?.status === 'queued' || erase?.status === 'running';
   const shownProgress = liveProgress ?? task.progress;
+  /* 花费行：口径词与金额分开拿 —— 金额是数据（等宽体），口径词是字（正文体）。 */
+  const costLine = costHeadline(task.cost);
 
   return (
     <TaskCardShell
@@ -151,14 +153,21 @@ export const TaskCard = memo(function TaskCard({
           去字幕失败：{erase.errorMessage || '请打开详情重试'}
         </p>
       ) : null}
-      {/* 花费行在**每种状态**下都占住这 16px：预估与未知也会出现，没数字时留空，
-          卡片高度才不会随结算状态跳一下（CODE_STYLE 3.10 布局稳定）。金额是数据，
-          用等宽字与右侧时间戳同一列对齐。 */}
-      <p
-        className="mt-1 min-h-4 truncate font-mono text-micro tabular-nums text-ink-mute"
-        title={costTitle(task.cost)}
-      >
-        {costLabel(task.cost)}
+      {/* 花费行在**每种状态**下都占住这一行：预估与未知也会出现，没数字时留空，
+          卡片高度才不会随结算状态跳一下（CODE_STYLE 3.10 布局稳定）。
+          钱是这行的主角：口径词用正文体、比正文暗一档，金额用等宽体 +
+          正文墨色，整行 13px —— 比原来那行 10px 灰字显眼得多。 */}
+      <p className="mt-1 min-h-5 truncate text-body text-ink" title={costTitle(task.cost)}>
+        {costLine.label ? <span className="text-ink-soft">{costLine.label}</span> : null}
+        {costLine.label && costLine.amount ? ' ' : null}
+        {costLine.amount ? (
+          <span
+            className={costLine.isValue ? 'font-mono tabular-nums' : 'font-mono text-ink-mute'}
+          >
+            {costLine.amount}
+          </span>
+        ) : null}
+        {costLine.note ? <span className="text-ink-soft">（{costLine.note}）</span> : null}
       </p>
     </TaskCardShell>
   );
