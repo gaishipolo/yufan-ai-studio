@@ -5179,6 +5179,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `prompt` | `string` | 否 | 画面描述 |
 | `referenceLibraryIds` | `string[]` | 否 | 参考图资产 id，顺序即 `{{Mixed N}}` |
 | `textLibraryIds` | `string[]` | 否 | 文本资产 id，顺序即 `{{Text N}}` |
+| `materialTags` | `string[]` | 否 | 所用素材（参考图）上的标签名（短名）；由任务中心回填，没有时为空数组 |
 | `coverUrl` | `string` | 否 | 封面图地址（已按当前存储驱动现签，可直接用于 <img>） |
 | `outputUrl` | `string \| null` | 否 | 成图地址（成功后才有），同样已现签 |
 | `errorMessage` | `string \| null` | 否 | 失败原因 |
@@ -7186,6 +7187,7 @@ null 不是 0。
 | `referenceLibraryIds` | `string[]` | 否 | 参考图资产 id（资产库 v2），**按顺序生效**；图生视频用。只接受 `image` 类型、当前账号可读、未在回收站或草稿里的资产 |
 | `textLibraryIds` | `string[]` | 否 | 绑定的文本资产 id（顺序即 `{{Text N}}` 编号） |
 | `textBindings` | `Record<string, unknown>[]` | 否 | 绑定的文案与版本快照（不含正文） |
+| `materialTags` | `string[]` | 否 | 本次生成所用素材（参考图 / 原片）上的标签名（短名），去重后按出现顺序。只包含**当前账号还能读到、且素材仍在库里（active）**的那些素材上的标签；没有标签时为空数组 |
 | `authorId` | `string` | 是 | 作者用户 ID |
 | `authorName` | `string` | 否 | 作者昵称快照（改名不回填历史） |
 | `favorited` | `boolean` | 否 | 当前账号是否已收藏 |

@@ -7,6 +7,7 @@ import { useSessionStore } from '@/shared/access/session';
 import { TASK_STATUS_LABEL, type VideoTask } from '../model/types';
 import { costLabel, costTitle } from '../model/cost';
 import { ownerLabel } from '../model/owner';
+import { MaterialTags } from './MaterialTags';
 import { TaskCardShell } from './TaskCardShell';
 
 export interface TaskCardProps {
@@ -106,6 +107,9 @@ export const TaskCard = memo(function TaskCard({
         </>
       }
     >
+      {/* 标题下方先说「用了什么素材」：分类是扫一眼就能用的信息，
+          排在模型与时间之前。 */}
+      <MaterialTags tags={task.materialTags} />
       {inFlight ? (
         <>
           {/* 进度带已经挪到封面下缘；这里只剩数据行 —— 模型是内容，百分比是「在飞」。 */}

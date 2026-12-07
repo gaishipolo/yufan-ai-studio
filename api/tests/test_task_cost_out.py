@@ -174,6 +174,9 @@ def test_present_many_reads_costs_in_one_batch(port: Any) -> None:
     async def _variants(ids: Any) -> dict[str, Any]:
         return {}
 
+    async def _material_tags(actor: Any, tasks: Any) -> dict[str, list[str]]:
+        return {}
+
     tasks = [
         SimpleNamespace(id="t1", billing_mode="credits"),
         SimpleNamespace(id="t2", billing_mode="free"),
@@ -182,6 +185,8 @@ def test_present_many_reads_costs_in_one_batch(port: Any) -> None:
     service.repo = SimpleNamespace(favorite_task_ids=_favorites)
     service.to_out = _out
     service.subtitle_variants = _variants
+    # 素材标签是另一条批量通道（走资产库端口），这里与本用例无关，替掉它。
+    service.material_tags_many = _material_tags
 
     outs = asyncio.run(service.present_many(tasks, SimpleNamespace(id="u1")))
 

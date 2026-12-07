@@ -77,6 +77,21 @@ describe('ImageTaskCard · 花费', () => {
   });
 });
 
+describe('ImageTaskCard · 素材标签', () => {
+  it('标题下方摆出所用素材的标签', () => {
+    render(<ImageTaskCard item={{ ...item, materialTags: ['产品', '白底'] }} {...props} />);
+
+    expect(screen.getByText('产品')).toBeInTheDocument();
+    expect(screen.getByText('白底')).toBeInTheDocument();
+  });
+
+  it('没有标签时不占位', () => {
+    render(<ImageTaskCard item={item} {...props} />);
+
+    expect(screen.queryByText('产品')).not.toBeInTheDocument();
+  });
+});
+
 describe('ImageTaskCard · 状态语言', () => {
   it('已完成的生图摆墨块角标', () => {
     render(<ImageTaskCard item={item} {...props} />);

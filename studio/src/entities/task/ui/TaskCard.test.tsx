@@ -204,6 +204,29 @@ describe('TaskCard · 花费', () => {
   });
 });
 
+describe('TaskCard · 素材标签', () => {
+  it('标题下方摆出所用素材的标签', () => {
+    setup({ materialTags: ['产品', '白底'] });
+
+    expect(screen.getByText('产品')).toBeInTheDocument();
+    expect(screen.getByText('白底')).toBeInTheDocument();
+  });
+
+  it('没有标签时不占位', () => {
+    setup({});
+
+    expect(screen.queryByText('产品')).not.toBeInTheDocument();
+  });
+
+  it('标签全部摊开、允许换行，不藏成「+N」', () => {
+    setup({ materialTags: ['产品', '白底', '木纹', '侧面', '细节'] });
+
+    expect(screen.getByText('产品')).toBeInTheDocument();
+    expect(screen.getByText('细节')).toBeInTheDocument();
+    expect(screen.queryByText(/^\+/)).not.toBeInTheDocument();
+  });
+});
+
 describe('TaskCard · 勾选框', () => {
   /* 勾选框原来未选中是 `opacity-0 group-hover:opacity-100`：触屏没有 hover，
      这个按钮永远不出现 —— 「批量选择」这条能力等于没有。 */

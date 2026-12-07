@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -34,7 +34,12 @@ from core.library_refs import resolve_reference_images
 from core.library_text import dumps_text_refs, freeze_text_refs
 from core.logging import get_logger
 from core.ports.billing import TaskCost, billing
-from core.ports.library_lookup import LibraryAssetKind
+from core.ports.library_lookup import (
+    LibraryAssetKind,
+    LibraryAssetState,
+    get_library_lookup,
+    has_library_lookup,
+)
 from core.ports.submission_ledger import abandon_submission
 from core.ports.template_catalog import get_template_catalog, has_template_catalog
 from core.reference_limits import check_side_lengths
@@ -328,6 +333,22 @@ def _check_reference_durations(
                 f"{_kind_label(kind)}参考素材总时长不能超过 {cap:g} 秒"
                 f"（本次合计 {totals[kind]:g} 秒），请减少素材数量"
             )
+
+
+def merge_tags(
+    asset_tags: Mapping[str, list[str]], asset_ids: Sequence[str] | None
+) -> list[str]:
+    """几张素材的标签并成一份（去重、保序）。
+
+    保的是「素材的顺序 → 标签的顺序」：同一张卡上标签的次序跟着素材走，
+    刷新一次位置不变。
+    """
+    picked: list[str] = []
+    for asset_id in asset_ids or []:
+        for name in asset_tags.get(str(asset_id), []):
+            if name not in picked:
+                picked.append(name)
+    return picked
 
 
 def _reference_kinds(spec: ModelSpec) -> tuple[LibraryAssetKind, ...]:
@@ -1210,6 +1231,68 @@ class TaskService:
             out.model_id = spec.id if spec else None
         return out
 
+    async def asset_tags(
+        self, actor: CurrentUser, asset_ids: Sequence[str]
+    ) -> dict[str, list[str]]:
+        """一批素材 id → 它们身上的标签名（短名）。
+
+        两条过滤，都是「不该显示的就不显示」：
+          - **当前账号还能读**：素材被撤销共享、被移出小组后，它的分类不该
+            继续出现在别人的任务卡上；
+          - **素材还在库里（active）**：进了回收站的素材已经被用户「删掉」，
+            再在卡上声明它的分类等于告诉人它还在。
+
+        **一次批量**：把这一页所有素材 id 摊平去重，一次问「哪些还能读」
+        「这些素材还在不在」「它们挂了哪些标签」。放进 `to_out` / `present`
+        的循环里就是 48 张卡 48 次数据库往返。
+        """
+        if not has_library_lookup():
+            # 没装配资产库模块时不能让整个列表 503：标签只是展示用的上下文，
+            # 缺了只是这一行空着。
+            logger.warning("资产库查询未注册，任务卡不显示素材标签")
+            return {}
+        unique = [str(item) for item in dict.fromkeys(asset_ids) if str(item)]
+        if not unique:
+            return {}
+        lookup = get_library_lookup()
+        readable = await lookup.readable_ids(self.session, actor, unique)
+        refs = await lookup.get_many(self.session, unique)
+        usable = [
+            asset_id
+            for asset_id in unique
+            if asset_id in readable
+            and asset_id in refs
+            and refs[asset_id].state == LibraryAssetState.ACTIVE
+        ]
+        if not usable:
+            return {}
+        return dict(await lookup.tag_names(self.session, usable))
+
+    async def material_tags_many(
+        self, actor: CurrentUser, tasks: Sequence[VideoTask]
+    ) -> dict[str, list[str]]:
+        """任务 → 所用素材的标签名（短名）。
+
+        素材范围 = `reference_library_ids`（参考图 / 原片）。一条任务用了几张
+        素材就把这几张的标签并起来（去重、保序）。
+        """
+        wanted = [
+            str(asset_id)
+            for task in tasks
+            for asset_id in (task.reference_library_ids or [])
+            if str(asset_id)
+        ]
+        if not wanted:
+            # 这一页没有任何参考素材：不查库（省掉三次往返），也不碰 session。
+            return {}
+        tags = await self.asset_tags(actor, wanted)
+        result: dict[str, list[str]] = {}
+        for task in tasks:
+            picked = merge_tags(tags, task.reference_library_ids)
+            if picked:
+                result[task.id] = picked
+        return result
+
     async def present(self, task: VideoTask, actor: CurrentUser) -> TaskOut:
         """出参：`to_out` + 当前账号的收藏状态 + 封面 key 现签成地址。
 
@@ -1224,6 +1307,7 @@ class TaskService:
         out.cost = await self._cost_out(
             source="video", task_id=task.id, billing_mode=task.billing_mode
         )
+        out.material_tags = (await self.material_tags_many(actor, [task])).get(task.id, [])
         if out.cover_url:
             try:
                 out.cover_url = (await artifact_urls([out.cover_url]))[0] or out.cover_url
@@ -1283,6 +1367,10 @@ class TaskService:
         costs = await load_costs(source="video", task_ids=[task.id for task in tasks])
         for out, task in zip(outs, tasks, strict=True):
             out.cost = cost_out(costs.get(task.id), billing_mode=task.billing_mode)
+        # 同理：素材标签也是一页一次，不逐条查。
+        tags = await self.material_tags_many(actor, tasks)
+        for out in outs:
+            out.material_tags = tags.get(out.id, [])
         keys = [out.cover_url for out in outs]
         if not any(keys):
             return outs

@@ -30,7 +30,7 @@ from modules.library.models import (
     LibraryAsset,
     LibraryTextVersion,
 )
-from modules.library.tags import all_tags, tag_filter_clause
+from modules.library.tags import all_tags, tag_filter_clause, tag_ids_by_asset
 
 __all__ = ["SqlLibraryLookup", "lookup", "install"]
 
@@ -128,6 +128,25 @@ class SqlLibraryLookup(LibraryLookup):
             )
             for asset_id, version in latest.items()
         }
+
+    async def tag_names(
+        self, session: AsyncSession, asset_ids: Sequence[str]
+    ) -> Mapping[str, list[str]]:
+        """素材身上的标签名（短名）。
+
+        判据与 get_many 同源：只认库里真实挂着的（library_asset_tags 关联表），
+        标签已被删掉的出现。顺序跟随素材上的挂载顺序。
+        """
+        by_asset = await tag_ids_by_asset(session, asset_ids)
+        if not by_asset:
+            return {}
+        names = {tag.id: tag.name for tag in await all_tags(session)}
+        result: dict[str, list[str]] = {}
+        for asset_id, tag_ids in by_asset.items():
+            picked = [names[tag_id] for tag_id in tag_ids if tag_id in names]
+            if picked:
+                result[asset_id] = picked
+        return result
 
     async def find_ids(
         self,

@@ -13772,6 +13772,14 @@
             "title": "Textlibraryids",
             "description": "文本资产 id，顺序即 `{{Text N}}`"
           },
+          "materialTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Materialtags",
+            "description": "所用素材（参考图）上的标签名（短名）；由任务中心回填，没有时为空数组"
+          },
           "coverUrl": {
             "type": "string",
             "title": "Coverurl",
@@ -21566,6 +21574,14 @@
             "type": "array",
             "title": "Textbindings",
             "description": "绑定的文案与版本快照（不含正文）"
+          },
+          "materialTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Materialtags",
+            "description": "本次生成所用素材（参考图 / 原片）上的标签名（短名），去重后按出现顺序。只包含**当前账号还能读到、且素材仍在库里（active）**的那些素材上的标签；没有标签时为空数组"
           },
           "authorId": {
             "type": "string",

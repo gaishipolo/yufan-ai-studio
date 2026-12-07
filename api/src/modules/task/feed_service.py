@@ -35,8 +35,9 @@ from modules.task.feed_schema import (
     TaskFeedOut,
     TaskFeedStats,
 )
+from modules.task.models import VideoTask
 from modules.task.schema import TaskListQuery
-from modules.task.service import TaskService, cost_out, load_costs
+from modules.task.service import TaskService, cost_out, load_costs, merge_tags
 
 logger = get_logger(__name__)
 
@@ -130,6 +131,22 @@ async def list_feed(
             can_read_all=actor.has("task:read:all"),
             warnings=warnings,
         )
+    video_total = 0
+    rows: list[VideoTask] = []
+    if base is not None:
+        rows, video_total = await service.repo.feed_candidates(
+            base, status, query.sort, page.offset + page.limit
+        )
+    # 两路的素材标签并成**同一批**查：两条路共用同一个账号的可见性判据，
+    # 分开查就是两倍往返（每批 3 条 SQL）。
+    asset_ids: list[str] = []
+    for item in image_page.items:
+        asset_ids.extend(str(x) for x in (item.reference_library_ids or []) if str(x))
+    for row in rows:
+        asset_ids.extend(str(x) for x in (row.reference_library_ids or []) if str(x))
+    asset_tags = await service.asset_tags(actor, asset_ids)
+    for item in image_page.items:
+        item.material_tags = merge_tags(asset_tags, item.reference_library_ids)
     candidates.extend(image_item(item) for item in image_page.items)
     # 两路各自一次批量取花费（视频/生图是两套上游记录，端口按 source 分开查）。
     # 生图没有 `billingMode`，不会覆盖成 `free`。
@@ -138,11 +155,7 @@ async def list_feed(
     )
     for entry in candidates:
         entry.cost = cost_out(image_costs.get(entry.id))
-    video_total = 0
     if base is not None:
-        rows, video_total = await service.repo.feed_candidates(
-            base, status, query.sort, page.offset + page.limit
-        )
         # 成片 / 封面在库里可能是对象 key：出参统一按当前驱动现签，别把 key
         # 当 URL 发给前端（换存储驱动后整屏裂图，且没有任何报错）。
         signed = await artifact_urls(
@@ -161,6 +174,7 @@ async def list_feed(
             video.subtitle_erase = variants.get(row.id)
             # 免费队列按任务落库的 `billingMode` 覆盖状态，其余照抄端口。
             video.cost = cost_out(video_costs.get(row.id), billing_mode=row.billing_mode)
+            video.material_tags = merge_tags(asset_tags, row.reference_library_ids)
             # 封面是 `TaskOut` 的字段，需要现签；成片地址**不在** `TaskOut` 里
             # （详情接口刻意不返回它，成片只走外层 `TaskFeedItem.outputUrl`），
             # 所以这里不要去设 `video.output_url` —— 那是个不存在的字段，

@@ -213,6 +213,20 @@ class LibraryLookup(Protocol):
         ...
 
 
+    async def tag_names(
+        self, session: AsyncSession, asset_ids: Sequence[str]
+    ) -> Mapping[str, list[str]]:
+        """这批素材身上挂的**标签名**（短名，按素材上的顺序）。
+
+        为什么单独一个方法而不塞进 get_many()：元数据答的是「这条素材是什么」，
+        标签答的是「它属于哪几类」——任务卡只想看标签时不必拉整套元数据；
+        而一页任务要显示几十条的标签，**按资产 id 批量问一次**比逐条问几十次便宜得多。
+
+        返回的是**短名**（「3030」而不是「产品 / 3030」）：完整路径由调用方自己拼
+        （词表在那儿），这里给的是「这条素材被标成了什么」。没有标签的素材不出现。
+        """
+        ...
+
 _lookup: Port[LibraryLookup] = Port("library-lookup", multi=False)
 
 

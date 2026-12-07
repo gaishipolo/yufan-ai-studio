@@ -75,6 +75,13 @@ class ImageFeedItem(CamelModel):
     text_library_ids: list[str] = Field(
         default_factory=list, description="文本资产 id，顺序即 `{{Text N}}`"
     )
+    #: 所用素材上的标签名（短名）。**由任务中心回填**：标签要按**当前账号**
+    #: 的可读范围筛（素材撤销共享后就不该再显示它的分类），而来源方
+    #: （生图模块）手里只有一个账号 id，没有权限上下文。
+    material_tags: list[str] = Field(
+        default_factory=list,
+        description="所用素材（参考图）上的标签名（短名）；由任务中心回填，没有时为空数组",
+    )
     cover_url: str = Field(
         default="", description="封面图地址（已按当前存储驱动现签，可直接用于 <img>）"
     )

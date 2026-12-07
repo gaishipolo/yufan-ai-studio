@@ -8,6 +8,7 @@ import { useSessionStore } from '@/shared/access/session';
 import { costLabel, costTitle } from '../model/cost';
 import type { TaskCost } from '../model/types';
 import { ownerLabel } from '../model/owner';
+import { MaterialTags } from './MaterialTags';
 import { TaskCardShell } from './TaskCardShell';
 
 export interface ImageTaskCardProps {
@@ -103,6 +104,8 @@ export const ImageTaskCard = memo(function ImageTaskCard({
         </>
       }
     >
+      {/* 与视频卡一样：标题下方先摆所用素材的标签。 */}
+      <MaterialTags tags={item.materialTags} />
       {inFlight ? (
         <>
           {/* 进度带已经挪到封面下缘；这里只剩数据行。 */}

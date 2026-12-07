@@ -70,6 +70,13 @@ export interface VideoTask {
   subtitleErase?: SubtitleErase | null;
   /** 本次生成的花费；没有计费数据时 `state` 为 unknown —— 别当 0 显示 */
   cost?: TaskCost;
+  /**
+   * 本次生成所用素材（参考图 / 原片）上的标签名（短名）。
+   *
+   * 后端在出参里补好（`TaskOut.materialTags`）：素材若当前账号读不到、
+   * 或已进回收站，后端就不给它的标签 —— 前端不必再判一遍。
+   */
+  materialTags?: string[];
 }
 
 export type TaskSort = 'createdAt_desc' | 'createdAt_asc' | 'title_asc';

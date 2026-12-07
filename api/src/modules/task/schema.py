@@ -102,6 +102,14 @@ class TaskOut(CamelModel):
     text_bindings: list[dict[str, Any]] = Field(
         default_factory=list, description="绑定的文案与版本快照（不含正文）"
     )
+    material_tags: list[str] = Field(
+        default_factory=list,
+        description=(
+            "本次生成所用素材（参考图 / 原片）上的标签名（短名），去重后按出现顺序。"
+            "只包含**当前账号还能读到、且素材仍在库里（active）**的那些素材上的标签；"
+            "没有标签时为空数组"
+        ),
+    )
     author_id: str = Field(description="作者用户 ID")
     author_name: str = Field(default="", description="作者昵称快照（改名不回填历史）")
     favorited: bool = Field(default=False, description="当前账号是否已收藏")
