@@ -21,6 +21,8 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
     error: null as unknown,
     refetch: vi.fn(),
     emptyWhenFiltered: false,
+    /* 「已发布」集合一张都没有 —— 空态里的那个出口就在这个状态下验。 */
+    empty: false,
     /* 模拟切档时的加载：工具栏与状态筛选必须留着，只有网格换骨架。 */
     loading: false,
   },
@@ -52,7 +54,9 @@ vi.mock('@/entities/template-spec/api/spec.queries', () => ({
         ? testingState.current
           ? [testingState.current]
           : []
-        : [specState.current];
+        : publishedState.empty
+          ? []
+          : [specState.current];
     const items =
       publishedState.emptyWhenFiltered && tagIds.length ? [] : baseItems;
     return {
@@ -259,6 +263,7 @@ beforeEach(() => {
   testingState.current = null;
   tagState.current = TEMPLATE_TAGS;
   publishedState.emptyWhenFiltered = false;
+  publishedState.empty = false;
   publishedState.loading = false;
   publishedTagCalls.length = 0;
   publishedStatusCalls.length = 0;
@@ -907,6 +912,25 @@ describe('模板库：标签筛选与卡片标签', () => {
 
 
 describe('模板库：已发布 / 测试中', () => {
+  it('已发布一张都没有时，空态也给出「看测试中的模板」这个出口', async () => {
+    /* 状态切换器（已发布 / 测试中）长在工具栏上，而工具栏在整页空态里
+       不渲染 —— 作者刚「测试发布」完回到模板库，只剩一句空态，
+       他那份测试中的模板就没人找得到。 */
+    publishedState.empty = true;
+    testingState.current = OTHER_TESTING;
+    const user = userEvent.setup();
+    renderLibrary();
+
+    expect(screen.getByText('还没有已发布的模板')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', {name: '看测试中的模板'}));
+
+    expect(publishedStatusCalls.at(-1)).toBe('testing');
+    expect(
+      await screen.findByRole('button', {name: /测试中的商品替换/}),
+    ).toBeInTheDocument();
+  });
+
   it('默认请求已发布，切到测试中后请求 testing', async () => {
     const user = userEvent.setup();
     renderLibrary();

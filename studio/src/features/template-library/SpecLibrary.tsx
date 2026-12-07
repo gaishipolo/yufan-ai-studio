@@ -879,13 +879,24 @@ export function SpecLibrary() {
     }
     return (
       /* 空状态是一次邀请，不是段说明：按钮里直接写「去哪儿做」，
-         就不用在下面再补一句「先在模板封装里定一张表并发布」。 */
+         就不用在下面再补一句「先在模板封装里定一张表并发布」。
+
+         两个出口：去新建（主要的），以及**去看自己正在测试的模板**。
+         后一个不是可有可无 —— 状态切换器（已发布 / 测试中）长在工具栏上，
+         而工具栏在整页空态里不渲染（见下面工具栏那段），于是作者刚
+         「测试发布」完回到模板库，只剩这一句空态，他那份测试中的模板
+         就此没有任何入口能看到。 */
       <EmptyState
         title="还没有已发布的模板"
         action={
-          <Button size="sm" variant="primary" onClick={() => navigate('/templates/specs')}>
-            去模板封装新建
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button size="sm" variant="primary" onClick={() => navigate('/templates/specs')}>
+              去模板封装新建
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setLibraryStatus('testing')}>
+              看测试中的模板
+            </Button>
+          </div>
         }
       />
     );
