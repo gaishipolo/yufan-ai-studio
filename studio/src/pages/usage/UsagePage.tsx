@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useCan } from '@/shared/access/use-access';
-import { ErrorState, Notice, PageHeader, Segmented, Tabs, type TabItem } from '@/shared/ui';
+import {
+  ErrorState,
+  Notice,
+  PageHeader,
+  Segmented,
+  Tabs,
+  TextInput,
+  type TabItem,
+} from '@/shared/ui';
 import { useUsageCost, useUsageOverview, useUsageRecords } from '@/entities/usage/api/usage.queries';
 import type { UsageGranularity, UsageScope } from '@/entities/usage/model/types';
 import { OverviewSection } from './OverviewSection';
@@ -9,10 +17,16 @@ import CostSection from './CostSection';
 import { RecordsSection } from './RecordsSection';
 import {
   GRANULARITY_OPTIONS,
+  MAX_RANGE_DAYS,
   RANGE_OPTIONS,
   SCOPE_OPTIONS,
+  parseIsoDate,
   rangeBounds,
+  rangeDays,
+  resolveCustomBounds,
   shanghaiRangeBounds,
+  shanghaiToday,
+  utcToday,
   type RangeKey,
 } from './range';
 
@@ -47,6 +61,11 @@ export default function UsagePage() {
   const range: RangeKey = RANGE_OPTIONS.some((option) => option.value === rangeParam)
     ? (rangeParam as RangeKey)
     : '30d';
+  /* 自定义区间的起止（可只填一端，另一端走默认）。
+     「是不是自定义」由 range=custom 决定，不看有没有日期：用户只填了起始日
+     也是自定义的一端，缺的那端按后端同一套默认补齐。 */
+  const customStart = parseIsoDate(searchParams.get('start'));
+  const customEnd = parseIsoDate(searchParams.get('end'));
   const granularityParam = searchParams.get('granularity');
   const granularity: UsageGranularity = granularityParam === 'week' ? 'week' : 'day';
   const scopeParam = searchParams.get('scope');
@@ -86,12 +105,34 @@ export default function UsagePage() {
     [patchParams],
   );
 
-  /* 区间按 UTC 算，和后端计数图表的桶边界一致（图里的今天 = 列表里的今天）。 */
-  const bounds = useMemo(() => rangeBounds(range), [range]);
+  /* 区间按 UTC 算，和后端计数图表的桶边界一致（图里的今天 = 列表里的今天）。
+     自定义区间的两端都由用户指定：缺的那端按**后端同一套默认**补齐
+     （今天 / 今天往前 30 天），页头显示的才是真正取的那一段。 */
+  const bounds = useMemo(
+    () =>
+      range === 'custom'
+        ? resolveCustomBounds(customStart, customEnd, utcToday())
+        : rangeBounds(range),
+    [range, customStart, customEnd],
+  );
+
+  /* 用户填的原值跨度（不截断、不交换）：判断「是不是超了上限」要用它 ——
+     bounds 已经被截过，拿它比永远 <= 上限；写反时取绝对值。 */
+  const customSpan = useMemo(() => {
+    if (range !== 'custom' || !customStart || !customEnd) return 0;
+    return Math.abs(rangeDays({ start: customStart, end: customEnd }));
+  }, [range, customStart, customEnd]);
 
   /* 花费的归日是上海日历（后端 `shanghai_today`），取数区间也得用同一张日历：
-     UTC 0–8 点之间「今天」会差一天，当天花费整段掉出「近 7 天」。 */
-  const costBounds = useMemo(() => shanghaiRangeBounds(range), [range]);
+     UTC 0–8 点之间「今天」会差一天，当天花费整段掉出「近 7 天」。
+     自定义区间两端已指定，只有「缺的那端=今天」才要跟着换日历。 */
+  const costBounds = useMemo(
+    () =>
+      range === 'custom'
+        ? resolveCustomBounds(customStart, customEnd, shanghaiToday())
+        : shanghaiRangeBounds(range),
+    [range, customStart, customEnd],
+  );
 
   const overviewParams = useMemo(
     () => ({ start: bounds.start, end: bounds.end, granularity, scope }),
@@ -158,9 +199,71 @@ export default function UsagePage() {
           className="max-sm:w-full"
           options={RANGE_OPTIONS}
           value={range}
-          onChange={(value) => patchFilter({ range: value === '30d' ? undefined : value })}
+          onChange={(value) => {
+            if (value === 'custom') {
+              /* 选中「自定义」：把当前区间的实际起止填进去，
+                 两个日期框不会是空的（空框得用户自己猜该填哪天）。 */
+              patchFilter({ range: 'custom', start: bounds.start, end: bounds.end });
+              return;
+            }
+            /* 换回预设：自定义的起止一并清掉 —— URL 里留着旧日期
+               会盖住预设区间，页头显示的那段与实际取的那段就对不上了。 */
+            patchFilter({
+              range: value === '30d' ? undefined : value,
+              start: undefined,
+              end: undefined,
+            });
+          }}
           aria-label="时间区间"
         />
+        {range === 'custom' && (
+          /* 起始与结束两个日期框：靠顺序和中间的「→」说明谁在前，
+             不再摆一行「起始日期 / 结束日期」的标签 —— 那是把框里已有的
+             日期又说一遍。 */
+          <div className="flex items-center gap-1.5">
+            <TextInput
+              type="date"
+              aria-label="起始日期"
+              value={customStart ?? ''}
+              onChange={(event) =>
+                patchFilter({
+                  range: 'custom',
+                  start: event.target.value || undefined,
+                  end: customEnd ?? undefined,
+                })
+              }
+              className="w-[136px]"
+            />
+            <span className="text-meta text-ink-mute" aria-hidden>
+              →
+            </span>
+            <TextInput
+              type="date"
+              aria-label="结束日期"
+              value={customEnd ?? ''}
+              onChange={(event) =>
+                patchFilter({
+                  range: 'custom',
+                  start: customStart ?? undefined,
+                  end: event.target.value || undefined,
+                })
+              }
+              className="w-[136px]"
+            />
+          </div>
+        )}
+        {range === 'custom' && (!customStart || !customEnd) && (
+          <span className="text-micro text-ink-mute">
+            未填的一端按默认取（今天 / 今天往前 30 天）
+          </span>
+        )}
+        {range === 'custom' && customSpan > MAX_RANGE_DAYS && (
+          /* 已经在前端截过了（页头显示的就是截完的那段），所以这里说的是
+             「已经这么算了」，不是「将会被截」。 */
+          <span className="text-micro text-danger">
+            区间超过 {MAX_RANGE_DAYS} 天，已按最近 {MAX_RANGE_DAYS} 天统计
+          </span>
+        )}
         {tab !== 'records' && (
           <Segmented
             className="max-sm:w-full"
@@ -213,6 +316,13 @@ export default function UsagePage() {
               {overview.data.sources.length === 0 && (
                 <Notice tone="warning" className="mb-3">
                   暂无可用的数据来源，看板显示为中性值。请确认用量来源是否已注册。
+                </Notice>
+              )}
+              {/* 后端把超长的区间截了：说清楚，否则图上那段空白
+                  会被读成「那段时间真的一单都没有」。 */}
+              {overview.data.summary.clamped && (
+                <Notice tone="warning" className="mb-3">
+                  区间超过 {MAX_RANGE_DAYS} 天，已按最近 {MAX_RANGE_DAYS} 天统计。
                 </Notice>
               )}
               <OverviewSection data={overview.data} granularity={granularity} />
