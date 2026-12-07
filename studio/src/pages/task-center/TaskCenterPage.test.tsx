@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessProvider } from '@/shared/access/AccessProvider';
@@ -24,6 +25,7 @@ vi.mock('@/entities/task/api/task.queries', () => ({
   useToggleFavorite: () => ({mutateAsync: vi.fn(), isPending: false}),
   // 任务卡与弹窗都会用到；返回同形状的空 mutation，避免「mock 缺导出」整页崩
   useDesubtitle: () => ({mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false}),
+  useCancelTask: () => ({mutate: vi.fn(), isPending: false}),
   useDeleteTasks: () => ({
     mutateAsync: vi.fn(async (ids: string[]) => { mock.deleteCalls.push(ids); return mock.deleted; }),
     isPending: false,
@@ -38,6 +40,19 @@ vi.mock('@/entities/task/api/task.queries', () => ({
   }),
   taskKeys: { all: ['tasks'], feeds: () => ['tasks', 'feed'] },
 }));
+/* 账号额度、上游排队位次、模型目录这三处也没 mock：不拦的话 jsdom 里会真发
+   请求（默认地址 http://localhost:3000，连不上就抛 AggregateError）。
+   这三项对本页要验的行为都不参与，给空值即可。 */
+vi.mock('@/entities/libtv/api/libtv.queries', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  useLibtvAccount: () => ({ data: undefined, error: null, isPending: false, isError: false }),
+  useLibtvQueue: () => ({ data: undefined, isPending: false, isError: false }),
+}));
+vi.mock('@/entities/model/api/model.queries', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  useModels: () => [],
+}));
+
 vi.mock('@/shared/lib/toast', () => ({toast: vi.fn()}));
 
 const task: VideoTask = {
@@ -50,7 +65,7 @@ const task: VideoTask = {
 function listResult(overrides: Partial<TaskFeedResult> = {}): TaskFeedResult {
   return {
     items: [{key: 'video:task1', id: task.id, title: task.title, status: task.status, group: 'completed', source: 'video', createdAt: task.createdAt, progress: 100, sourceName: '', video: task}], total: 1, page: 1, pageSize: 48,
-    stats: {all: 1, running: 0, completed: 1, failed: 0, attention: 0},
+    stats: {all: 1, running: 0, completed: 1, failed: 0, attention: 0, cancelled: 0},
     canReadAll: false, warnings: [],
     ...overrides,
   };
@@ -59,7 +74,7 @@ function listResult(overrides: Partial<TaskFeedResult> = {}): TaskFeedResult {
 function App({permissions = ['task:read']}: {permissions?: string[]}) {
   /* 任务中心不再挂 CreateTaskModal（任务只能从生成工作台 / 模板库发起），
      但页面仍要读任务列表，留着 QueryClient 以防后续接入查询 */
-  const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
+  const client = createTestQueryClient();
   return <QueryClientProvider client={client}>
     <MemoryRouter initialEntries={['/tasks']}>
       <AccessProvider subject={{id: 'u_test', name: '测试', roles: [], permissions}}>
@@ -188,5 +203,80 @@ describe('写操作按权限渲染', () => {
 
     expect(screen.queryByRole('button', {name: '创建任务'})).not.toBeInTheDocument();
     expect(screen.queryByText('创建视频任务')).not.toBeInTheDocument();
+  });
+
+  it('已取消页签在筛选条里可见', () => {
+    render(<App />);
+    expect(screen.getByRole('button', { name: /已取消/ })).toBeInTheDocument();
+  });
+});
+
+describe('任务中心 · 搜索与已选', () => {
+  /* 搜索是在同一批结果里找，不是换一批：勾选不该被静默清掉。
+     以前批量条整条消失，用户会以为页面出错。 */
+  it('输关键词保留已勾选，批量条不消失', async () => {
+    render(<App permissions={['task:read', 'task:delete']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('搜索任务'), { target: { value: '测试' } });
+    await waitFor(() => expect(mock.params.keyword).toBe('测试'));
+
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '删除' })).toBeInTheDocument();
+  });
+
+  it('已选项不在当前页时，批量条说清楚有几项看不见', async () => {
+    render(<App permissions={['task:read']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+
+    // 搜索把这条挤出结果集，但它仍在批量范围内：说清楚，别让人以为只对眼前这些生效
+    mock.list = { ...mock.list, data: listResult({ items: [], total: 0 }) };
+    fireEvent.change(screen.getByLabelText('搜索任务'), { target: { value: '别的' } });
+
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+    expect(screen.getByText('其中 1 项不在当前页')).toBeInTheDocument();
+  });
+
+  /* 搜索把已选项挤出当前页后，来源也得解析得出来 —— 否则删除一个请求都不发，
+     收藏被当成「生图记录不支持收藏」。这两条钉住「来源跟着选择一起记」。 */
+  it('已选项不在当前页时，删除照样把它发出去', async () => {
+    render(<App permissions={['task:read', 'task:delete']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+
+    // 搜索把这条挤出结果集，它仍在批量范围内
+    mock.list = { ...mock.list, data: listResult({ items: [], total: 0 }) };
+    fireEvent.change(screen.getByLabelText('搜索任务'), { target: { value: '别的' } });
+    await waitFor(() => expect(mock.params.keyword).toBe('别的'));
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    const dialog = await screen.findByRole('dialog');
+    // 确认框也要说得出它是视频（明细按来源分流）
+    expect(dialog).toHaveTextContent('视频');
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
+
+    await waitFor(() => expect(mock.deleteCalls).toEqual([['task1']]));
+  });
+
+  it('已选项不在当前页时，收藏照样按视频走', async () => {
+    render(<App permissions={['task:read', 'task:update']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+
+    mock.list = { ...mock.list, data: listResult({ items: [], total: 0 }) };
+    fireEvent.change(screen.getByLabelText('搜索任务'), { target: { value: '别的' } });
+    await waitFor(() => expect(mock.params.keyword).toBe('别的'));
+
+    fireEvent.click(screen.getByRole('button', { name: '收藏' }));
+    await waitFor(() => expect(mock.updateCalls).toEqual([{ id: 'task1', favorited: true }]));
+  });
+
+  it('换来源仍然清空已选（那是换一批，不是找一批）', async () => {
+    render(<App permissions={['task:read', 'image:read']} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: '任务来源' }), { target: { value: 'image' } });
+
+    expect(screen.queryByText('已选 1 项')).not.toBeInTheDocument();
   });
 });

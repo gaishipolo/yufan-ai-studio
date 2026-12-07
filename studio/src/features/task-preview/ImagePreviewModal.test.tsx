@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { GUEST_SUBJECT, type Subject } from '@/shared/access/types';
@@ -44,11 +45,11 @@ const item: TaskFeedItem = {
 
 const asUser = (id: string): Subject => ({ id, name: id, roles: [], permissions: [] });
 
-function renderModal() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderModal(overrides: Partial<TaskFeedItem> = {}) {
+  const client = createTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <ImagePreviewModal item={item} onClose={vi.fn()} />
+      <ImagePreviewModal item={{ ...item, ...overrides }} onClose={vi.fn()} />
     </QueryClientProvider>,
   );
 }
@@ -71,5 +72,23 @@ describe('ImagePreviewModal · 归属人', () => {
     renderModal();
 
     expect(screen.queryByText('归属用户')).not.toBeInTheDocument();
+  });
+});
+
+describe('ImagePreviewModal · 花费', () => {
+  it('生图的花费来自 feed 条目，折算过的标成「折算」', () => {
+    renderModal({
+      cost: { amountFen: 300, state: 'settled', kind: 'money', converted: true, refundedFen: 0, occurredAt: null },
+    });
+
+    expect(screen.getByText('花费')).toBeInTheDocument();
+    expect(screen.getByText('折算 ¥3.00')).toBeInTheDocument();
+  });
+
+  it('免费队列不摆金额', () => {
+    renderModal({ cost: { amountFen: 0, state: 'free', kind: null } });
+
+    expect(screen.getByText('免费')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
   });
 });

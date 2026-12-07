@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LibraryDetail } from './LibraryDetail';
@@ -182,10 +182,13 @@ describe('LibraryDetail · 打标失败要拉回服务端真值', () => {
 
     expect(refetch).toHaveBeenCalled();
     /* 本地还留着服务端的那个标签：没有数据就别动界面 */
-    expect(screen.getByRole('button', { name: '编辑标签' })).toHaveAttribute(
-      'title',
-      '产品',
-    );
+    /* 回滚发生在 `refetchAsset().then(...)` 里 —— 那是**唯一**能把 tagIds 拉回
+       ['t1'] 的路径。不等它就断言，等于赌「refetch 一定在断言之前结算」：
+       结算之前 title 还是「产品、坏标签」。这里显式等回滚落地，并顺带断住
+       真正想验的行为 —— 坏标签的勾选要退回去。 */
+    const editTags = screen.getByRole('button', { name: '编辑标签' });
+    await waitFor(() => expect(editTags).toHaveAttribute('title', '产品'));
+    expect(screen.getByRole('checkbox', { name: '坏标签' })).not.toBeChecked();
   });
 });
 

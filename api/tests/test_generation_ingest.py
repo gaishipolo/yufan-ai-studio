@@ -20,7 +20,8 @@ import asyncio
 import re
 
 import pytest
-from library_support import png_bytes, put_blob, suffix
+from auth_support import suffix
+from library_support import png_bytes, put_blob
 from sqlalchemy import delete, select
 
 from db.session import get_session_factory

@@ -167,3 +167,25 @@
     scroll-behavior: auto !important;
   }
 }
+
+
+/* ===== 状态纹理（提案 §1.1） =====
+   纸面只有一种彩（朱红）。状态不再靠新颜色区分，靠质感：
+   网点＝墨点铺开的进行中，斜纹＝正在动的进度带。 */
+@layer utilities {
+  /* 墨网点：图表里的「进行中」段、占位稿。 */
+  .tex-dots {
+    background-image: radial-gradient(rgba(23, 21, 15, .38) 1px, transparent 1.2px);
+    background-size: 5px 5px;
+  }
+
+  /* 朱红斜纹：压在朱红进度条上的浅斜纹，表示「还在动」。 */
+  .tex-stripe-brand {
+    background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, .45) 0 3px, transparent 3px 6px);
+  }
+
+  /* 墨斜纹：图例里区分「进行中」与「已产出」的第二种墨。 */
+  .tex-stripe-ink {
+    background-image: repeating-linear-gradient(45deg, rgba(23, 21, 15, .42) 0 2px, transparent 2px 4px);
+  }
+}

@@ -416,7 +416,8 @@ def test_http_rejects_out_of_range_with_reason(client: TestClient, api: str) -> 
 def test_http_requires_the_ops_config_permission(
     client: TestClient, api: str
 ) -> None:
-    from library_support import admin_headers, make_user
+    from auth_support import admin_headers
+    from library_support import make_user
 
     admin = admin_headers(client)
     # 只有混剪素材权限：页面能看素材库，但改不了运维配置

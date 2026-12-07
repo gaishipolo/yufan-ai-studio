@@ -2,6 +2,8 @@
  *
  *   node scripts/check-visual-tokens.mjs
  *
+ * 从哪个目录跑都一样：扫描根按脚本自身位置解析，不看 cwd。
+ *
  * ## 为什么要有这条守卫
  *
  * 圆角写死成 `rounded-[9px]` 的时候，没人知道那个 9 是「比控件大一点、
@@ -29,9 +31,16 @@
  * 所以这里对**整个文件**跑正则，再按匹配位置换算行号。
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join, relative, resolve } from 'node:path';
 
-const root = resolve(process.cwd(), 'src');
+/* 路径按脚本自身位置解析，不看当前工作目录 ——
+   在仓库根跑 `node studio/scripts/check-visual-tokens.mjs` 与在 studio/ 下跑
+   是同一件事。以前这里取 process.cwd()，换个目录就 ENOENT 崩掉，
+   看起来像「守卫没跑」；另一套 design-qa 插件更糟：换个目录会扫到 0 个文件
+   然后报绿。 */
+const studioRoot = fileURLToPath(new URL('..', import.meta.url));
+const root = resolve(studioRoot, 'src');
 const SCAN_EXT = new Set(['.ts', '.tsx', '.css']);
 const SKIP_DIR = new Set(['node_modules', 'dist', 'coverage']);
 /* 测试文件不定义产品 UI：它们可能故意写出旧类名做断言。 */
@@ -129,7 +138,7 @@ const files = [];
 const offenders = [];
 for (const file of files) {
   const source = readFileSync(file, 'utf8');
-  const relPath = relative(process.cwd(), file).replace(/\\/g, '/');
+  const relPath = relative(studioRoot, file).replace(/\\/g, '/');
   for (const rule of RULES) {
     if (rule.allowlist?.includes(relPath)) continue;
     rule.pattern.lastIndex = 0;

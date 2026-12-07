@@ -328,16 +328,26 @@ async def import_env(*, dry_run: bool, overwrite: bool) -> ImportReport:
         skipped_existing = tuple(sorted(set(to_write) & existing))
         to_write = {key: value for key, value in to_write.items() if key not in existing}
 
+    written: tuple[str, ...] = ()
     if not dry_run and to_write:
         async with get_session_factory()() as session:
-            await store.write(session, to_write, secret_keys=secret_keys, actor=_ACTOR)
+            # 「不覆盖」由 SQL 判定（`ON CONFLICT DO NOTHING`），不靠上面那次读：
+            # 读与写之间的窗口里，页面改了同一个键的话，`.env` 的值会把它盖回去。
+            written = await store.write(
+                session,
+                to_write,
+                secret_keys=secret_keys,
+                actor=_ACTOR,
+                overwrite_existing=overwrite,
+            )
         # 本进程立刻读到新值；其它副本靠 revision 轮询收敛（约 1~2 秒）。
         await get_resolver().refresh(force=True)
 
     return ImportReport(
         keys=tuple(sorted(wanted)),
-        to_write=tuple(sorted(to_write)),
-        secret=tuple(sorted(secret_keys & set(to_write))),
+        # 实跑时报**真的写进去**的键：并发窗口里被跳过的键不算写成功了。
+        to_write=tuple(sorted(to_write)) if dry_run else tuple(sorted(written)),
+        secret=tuple(sorted(secret_keys & (set(written) if written else set(to_write)))),
         skipped_env=skipped_env,
         skipped_existing=skipped_existing,
     )

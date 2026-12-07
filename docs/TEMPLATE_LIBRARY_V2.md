@@ -43,7 +43,7 @@
 | 方向 | 内容 |
 |---|---|
 | **① 封装模块 ← 作者 A** | 名称/说明/封面；参考视频（资产库 v2 原片 id，`POST /library/source-videos`）；提示词原文；槽位表（每个 `{{Mixed N}}` 声明 `fixed` 钉死 assetId，或 `filtered` 声明 kind+标签+required+label）；生成参数（待定是否纳入）；动作：存草稿 → 发布（发布时校验原片仍在、槽位非空） |
-| **② 封装模块 → 模板库** | **只出已发布的只读 Template 快照**：id / templateKey / name / description / coverUrl / prompt / promptSha256 / 原片 id 与时长 / 画幅 / slots[] / publishedAt / ownerId。草稿与停用不外露；只有 `disable` 没有 `delete`。附带 `candidates(packId, token)` 与 `verify_picks(packId, picks)` —— **这是模板的业务约束，提交前必须服务端复核**，不是 UI 便利 |
+| **② 封装模块 → 模板库** | **只出已发布的只读 Template 快照**：id / templateKey / name / description / coverUrl / prompt / promptSha256 / 原片 id 与时长 / 画幅 / slots[] / publishedAt / ownerId。草稿与停用不外露；只有 `disable` 没有 `delete`。附带 `candidates(packId, token)` 与 `verify_picks(packId, picks)` —— **这是模板的业务约束，提交前必须服务端复核**，不是 UI 便利。（2026-12-05 补：另有 `testing` 卡片，对所有登录用户可见「测试中」，但只有作者能填表/编译/生成 —— 见 §9。本节其余描述的仍是发布快照口径。） |
 | **③ 模板库 ← 调用者 B** | `templateId`；`picks = {token: assetId}`（只填 `filtered` 槽位，`fixed` 不可改）；可选生成参数覆盖；配置可命名保存。保存时**冻结模板快照**（promptSha256 + 槽位定义 + 素材 id/名称/storage_key），模板改版不影响已存配置 |
 | **④ 模板库 → 用户** | 模板卡片列表 / 详情（含每个槽位的候选池：assetId、name、kind、coverUrl、尺寸）；把 picks 注入后的**最终提示词预览**；「我的替换配置」列表与回读；提交后的 taskId 与状态 |
 | **⑤ 模板库 → 其他模块** | **唯一显式接口给任务中心**：`templateId + configId/picks → taskId`，feed 里带模板来源。当前 `CreateTaskIn` 缺 `templateId` 与 `picks`，要补。另向资产库**声明删除保护**（不是接口）：钉死的素材被彻底删除前要拦。export / image / shot 一律不接 |
@@ -87,3 +87,8 @@ media_order、referenceBindings / fixedReferences）、`modules/template/pack_*`
   `schema.ts` / `permissions.ts`，四份一起提交，只重新生成不手工解冲突。
 - **删除保护**：任何写入资产库 id 的新表都要登记 `library_reference_sources`（AST 守卫会扫）。
 - 测试范围按 `scripts/select_tests.py --print` 定级，不因为「改动大」就默认跑全量。
+
+## 9. 模板状态筛选与可见性（2026-12-05）
+
+模板库状态筛选只有「已发布 / 测试中」，默认已发布。测试中卡片对所有登录用户可见，
+但只有作者能填表、编译、生成；其他用户点选时只看到“仅作者可测试”。

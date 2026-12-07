@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import asyncio
 
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
-    admin_headers,
     blob_exists,
     fetch_asset,
     fetch_group_rows,
@@ -323,6 +323,80 @@ def test_leader_narrow_gate_deletes_in_one_step_with_an_audit_record(
     assert combined[0]["status"] == "approved"
     assert combined[0]["reviewer_id"] == owner["id"]
     assert combined[0]["action"] == "revoke"
+
+
+def test_owner_deletes_team_shared_asset_in_one_step_without_reason(
+    client: TestClient, api: str
+) -> None:
+    """所有者可直接删除团队共享素材：确认后自动写自审撤销单，不强制理由。"""
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, SHARE_PERMISSIONS + ["library:share:direct"])
+    asset = upload_image(client, api, owner_h, color="salmon")
+    shared = client.post(
+        f"{api}/library/share-requests",
+        json={"assetId": asset["id"], "target": "team"},
+        headers=owner_h,
+    ).json()["data"]
+    assert shared["status"] == "approved"
+
+    blocked = client.delete(f"{api}/library/assets/{asset['id']}", headers=owner_h)
+    assert blocked.status_code == 409
+
+    done = client.delete(
+        f"{api}/library/assets/{asset['id']}",
+        params={"revokeShared": "true"},
+        headers=owner_h,
+    )
+    assert done.status_code == 200, done.text
+
+    row = fetch_asset(asset["id"])
+    assert row is not None
+    assert row["state"] == "trash"
+    assert row["visibility"] == "personal"
+
+    combined = [
+        item for item in fetch_share_requests(asset["id"])
+        if item["note"] == "owner_delete_combined"
+    ]
+    assert len(combined) == 1
+    assert combined[0]["status"] == "approved"
+    assert combined[0]["reviewer_id"] == owner["id"]
+    assert combined[0]["action"] == "revoke"
+    assert combined[0]["target"] == "team"
+
+
+def test_owner_deletes_multi_group_shared_asset_in_one_step(
+    client: TestClient, api: str
+) -> None:
+    """共享给多个组也允许所有者一步删除；每个组各留一条自审撤销单。"""
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, SHARE_PERMISSIONS + ["library:share:direct"])
+    group_a = make_group(client, admin, [owner["id"]])
+    group_b = make_group(client, admin, [owner["id"]])
+    asset = upload_image(client, api, owner_h, color="peru")
+    for group in (group_a, group_b):
+        response = client.post(
+            f"{api}/library/share-requests",
+            json={"assetId": asset["id"], "target": "group", "groupId": group["id"]},
+            headers=owner_h,
+        )
+        assert response.status_code == 201, response.text
+
+    done = client.delete(
+        f"{api}/library/assets/{asset['id']}",
+        params={"revokeShared": "true"},
+        headers=owner_h,
+    )
+    assert done.status_code == 200, done.text
+    row = fetch_asset(asset["id"])
+    assert row is not None and row["state"] == "trash"
+    assert fetch_group_rows(asset["id"]) == []
+    combined = [
+        item for item in fetch_share_requests(asset["id"])
+        if item["note"] == "owner_delete_combined"
+    ]
+    assert len(combined) == 2
+    assert {item["group_id"] for item in combined} == {group_a["id"], group_b["id"]}
 
 
 def test_narrow_gate_does_not_apply_when_shared_to_two_groups(

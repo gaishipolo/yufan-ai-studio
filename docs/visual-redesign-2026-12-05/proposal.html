@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>雨范工作台 · 视觉重做方案（2026-12-05）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --canvas:#e7e2d5; --surface:#f2eee4; --panel:#fbf9f4; --panel-soft:#f7f4ec;
+  --ink:#17150f; --ink-soft:#4a443a; --ink-mute:#6b6355;
+  --line:#ded7c6; --line-soft:#eae4d6; --line-strong:#c0b6a0;
+  --brand:#b0391c; --brand-soft:#f8eae5; --brand-line:#e3bfb1;
+  --ok:#3f6b4f; --warn:#8a6a2f;
+  --serif:'Noto Serif SC','Songti SC','SimSun',serif;
+  --sans:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;
+  --mono:'JetBrains Mono','Consolas','Courier New',monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--surface);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.62;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{font-family:var(--serif);font-weight:700;letter-spacing:-.01em;margin:0}
+p{margin:0}
+a{color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:64px 28px 120px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-mute)}
+h1{font-size:38px;line-height:1.18;margin:10px 0 0}
+.lede{font-size:16px;color:var(--ink-soft);max-width:74ch;margin-top:14px}
+.meta-row{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:22px;font-size:12px;color:var(--ink-mute);font-family:var(--mono)}
+.rule-heavy{height:2px;background:var(--ink);margin:0}
+.rule-hair{height:1px;background:var(--line);margin-top:3px}
+section{margin-top:64px}
+.sec-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.sec-head h2{font-size:24px}
+.sec-num{font-family:var(--mono);font-size:12px;color:var(--brand);border:1px solid var(--brand-line);background:var(--brand-soft);padding:2px 8px;border-radius:2px}
+.sub{color:var(--ink-soft);max-width:78ch;margin-top:10px}
+.tag{display:inline-block;white-space:nowrap;font-family:var(--mono);font-size:10px;letter-spacing:.06em;padding:1px 6px;border-radius:2px;border:1px solid var(--line-strong);color:var(--ink-mute);background:var(--panel)}
+.tag.measured{color:var(--ok);border-color:#c8d6c9;background:#eef1ea}
+.tag.code{color:var(--ink-soft)}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:18px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-mute);border-bottom:1px solid var(--line-strong)}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sw{display:inline-block;width:16px;height:16px;border-radius:2px;border:1px solid rgba(23,21,15,.25);vertical-align:-3px;margin-right:8px}
+.callout{border-left:2px solid var(--brand);background:var(--panel);padding:14px 18px;margin-top:18px;font-size:13.5px;color:var(--ink-soft)}
+.callout b{color:var(--ink)}
+ul.pts{margin:14px 0 0;padding-left:18px;color:var(--ink-soft);font-size:13.5px}
+ul.pts li{margin:5px 0}
+ul.pts b{color:var(--ink)}
+.shot{position:relative;border:1px solid var(--line);border-radius:3px;overflow:hidden;background:var(--canvas)}
+.shot img{display:block;width:100%}
+.shot.missing::after{content:"现状截图（本地 .design-qa/current/，未入库）";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ink-mute);font-size:12px;background:var(--panel-soft)}
+.scale{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:3px;background:var(--canvas)}
+.scale > *{transform-origin:top left}
+.cap{font-size:12px;color:var(--ink-mute);margin-top:8px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.cap b{color:var(--ink);font-family:var(--mono);font-size:11px;font-weight:400;letter-spacing:.06em}
+
+/* ===== 屏内 mock ===== */
+.scr{font-family:var(--sans);font-size:13px;line-height:1.5;background:var(--canvas);color:var(--ink);width:1440px;height:900px;display:flex;flex-direction:column}
+.scr.app{display:flex;flex-direction:row}
+.scr .nav{width:236px;flex:none;background:var(--surface);border-right:1px solid var(--line);padding:16px 0 20px}
+.scr .brand{display:flex;align-items:center;gap:8px;padding:0 18px 14px;border-bottom:1px solid var(--line-soft)}
+.scr .brand .mark{font-family:var(--serif);font-size:19px;font-weight:700}
+.scr .brand .sub{font-family:var(--mono);font-size:9px;letter-spacing:.22em;color:var(--ink-mute);margin-top:2px}
+.scr .navgroup{margin-top:16px}
+.scr .navgroup h6{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--ink-mute);font-weight:400;margin:0 0 6px;padding:0 18px}
+.scr .navitem{display:flex;align-items:center;gap:9px;padding:7px 18px;font-size:12.5px;color:var(--ink-soft);border-left:2px solid transparent}
+.scr .navitem.on{background:var(--panel);color:var(--ink);border-left-color:var(--ink);font-weight:500}
+.scr .navitem .cnt{margin-left:auto;font-family:var(--mono);font-size:10.5px;background:var(--ink);color:var(--surface);border-radius:2px;padding:0 5px}
+.scr .col{flex:1;min-width:0;display:flex;flex-direction:column}
+.scr .top{height:50px;flex:none;display:flex;align-items:center;gap:12px;padding:0 22px;border-bottom:1px solid var(--line);background:var(--surface)}
+.scr .top .t1{font-family:var(--serif);font-size:14px;font-weight:700}
+.scr .top .t2{font-size:12px;color:var(--ink-mute);border-left:1px solid var(--line-strong);padding-left:12px}
+.scr .top .ver{font-family:var(--mono);font-size:9.5px;color:var(--ink-mute);border:1px solid var(--line-strong);border-radius:2px;padding:1px 5px}
+.scr .top .who{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px}
+.scr .avatar{width:26px;height:26px;border-radius:999px;background:var(--ink);color:var(--surface);display:flex;align-items:center;justify-content:center;font-family:var(--serif);font-size:12px}
+.scr .canvas{flex:1;min-width:0;padding:22px 26px 0;display:flex;flex-direction:column;background-image:linear-gradient(rgba(23,21,15,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(23,21,15,.022) 1px,transparent 1px);background-size:28px 28px}
+.scr .pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px}
+.scr .pagehead h2{font-size:29px;line-height:1.2}
+.scr .pagehead .facts{font-family:var(--mono);font-size:11.5px;color:var(--ink-mute);display:flex;gap:16px;padding-bottom:4px}
+.scr .pagehead .facts b{color:var(--ink);font-weight:500}
+.scr .headrule{height:2px;background:var(--ink);margin-top:12px}
+.scr .headrule i{display:block;height:1px;background:var(--line-strong);margin-top:3px}
+.scr .toolbar{display:flex;align-items:center;gap:9px;margin-top:14px}
+.scr .field{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;background:var(--panel);border:1px solid var(--line-strong);border-radius:3px;font-size:12px;color:var(--ink-mute);min-width:0}
+.scr .field.search{width:250px}
+.scr .field.grow{flex:1}
+.scr .pill{display:flex;align-items:center;gap:6px;height:30px;padding:0 11px;border:1px solid var(--line-strong);background:var(--panel);border-radius:3px;font-size:12px;color:var(--ink-soft)}
+.scr .pill.dark{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.scr .tabs{display:flex;align-items:center;gap:3px;margin-top:14px;border-bottom:1px solid var(--line)}
+.scr .tab{position:relative;padding:7px 12px 9px;font-size:12.5px;color:var(--ink-mute)}
+.scr .tab .c{font-family:var(--mono);font-size:10.5px;opacity:.75}
+.scr .tab.on{color:var(--surface);background:var(--ink);border-radius:2px 2px 0 0}
+.scr .tab .rest{margin-left:auto;font-size:11.5px;color:var(--ink-mute);padding:7px 0 9px}
+.scr .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:16px}
+.scr .card{background:var(--panel);border:1px solid var(--line);border-radius:3px;overflow:hidden;margin:0;display:flex;flex-direction:column;min-width:0}
+.scr .card.sel{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.scr .thumb{position:relative;aspect-ratio:4/5;background-size:cover;background-position:center}
+.scr .thumb .grain{position:absolute;inset:0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.12'/%3E%3C/svg%3E")}
+.scr .taglive{position:absolute;top:8px;left:8px;font-family:var(--mono);font-size:10px;color:#fff;background:var(--brand);padding:2px 6px;border-radius:2px;letter-spacing:.04em}
+.scr .tagdone{position:absolute;top:8px;left:8px;font-family:var(--mono);font-size:10px;color:var(--surface);background:var(--ink);padding:2px 6px;border-radius:2px}
+.scr .pick{position:absolute;top:8px;right:8px;width:24px;height:24px;border:1.5px solid rgba(251,249,244,.9);background:rgba(23,21,15,.18);border-radius:3px}
+.scr .spec{position:absolute;right:6px;bottom:6px;font-family:var(--mono);font-size:10px;color:#f3efe4;background:rgba(10,22,28,.62);padding:2px 6px;border-radius:2px}
+.scr .prog{height:3px;background:var(--line-soft);position:relative}
+.scr .prog i{display:block;height:100%;background:var(--brand)}
+.scr .prog.stripe i{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.5) 0 3px,transparent 3px 6px)}
+.scr .cardbody{padding:9px 11px 11px}
+.scr .cardbody h4{font-family:var(--serif);font-size:13px;line-height:1.42;font-weight:500;height:37px;overflow:hidden}
+.scr .cardbody .row{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;margin-top:7px;font-family:var(--mono);font-size:10.5px;color:var(--ink-mute)}
+.scr .cardbody .row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scr .cardbody .row .chip{border:1px solid var(--line-strong);border-radius:2px;padding:0 5px;color:var(--ink-soft)}
+.scr .cardbody .row .pct{color:var(--brand)}
+/* 移动屏 */
+.scr.mob{width:390px;height:844px}
+.scr .mhead{display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
+.scr .mhead .mark{font-family:var(--serif);font-size:17px;font-weight:700}
+.scr .mhead .sp{margin-left:auto;display:flex;align-items:center;gap:8px}
+.scr .mbody{flex:1;min-width:0;padding:0 16px 84px;overflow:hidden}
+.scr .mtitle{display:flex;align-items:baseline;justify-content:space-between}
+.scr .mtitle h2{font-size:25px}
+.scr .mtitle .c{font-family:var(--mono);font-size:11px;color:var(--ink-mute)}
+.scr .mrow{display:flex;gap:8px;margin-top:12px}
+.scr .mrow .field{flex:1;height:32px}
+.scr .mrow .pill{height:32px}
+.scr .mwall{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.scr .mcard{background:var(--panel);border:1px solid var(--line);border-radius:3px;overflow:hidden;margin:0}
+.scr .mcard .cover{aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;border-bottom:1px dashed var(--line-strong);background:
+  repeating-linear-gradient(45deg,rgba(192,182,160,.16) 0 6px,transparent 6px 12px),var(--panel-soft);color:var(--ink-mute);font-family:var(--mono);font-size:10px;letter-spacing:.08em}
+.scr .mcard .body{padding:8px 9px 10px}
+.scr .mcard h4{font-family:var(--serif);font-size:12.5px;font-weight:500;line-height:1.4;height:35px;overflow:hidden}
+.scr .mcard .row{display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-family:var(--mono);font-size:10px;color:var(--ink-mute)}
+.scr .mfoot{position:absolute;left:0;right:0;bottom:0;padding:10px 16px 14px;background:linear-gradient(180deg,rgba(242,238,228,0),var(--surface) 34%)}
+.scr .mfoot .bar{display:flex;align-items:center;gap:10px;background:var(--ink);color:var(--surface);border-radius:3px;padding:9px 13px;font-size:12.5px}
+.scr .mfoot .bar .n{margin-left:auto;font-family:var(--mono);font-size:11px;opacity:.8}
+/* 看板 */
+.scr .kpis{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:12px;margin-top:16px}
+.scr .kpi{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:12px 14px}
+.scr .kpi .lab{font-size:11.5px;color:var(--ink-mute)}
+.scr .kpi .big{font-family:var(--mono);font-size:32px;font-weight:500;line-height:1.06;margin-top:4px}
+.scr .kpi .big small{font-family:var(--sans);font-size:12px;color:var(--ink-mute);margin-left:6px}
+.scr .kpi .foot{display:flex;align-items:center;justify-content:space-between;margin-top:9px;font-family:var(--mono);font-size:10.5px;color:var(--ink-mute)}
+.scr .kpi .bar{height:6px;background:var(--line-soft);border-radius:2px;overflow:hidden;margin-top:9px;display:flex}
+.scr .kpi .bar i{display:block;height:100%}
+.scr .chartcard{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:12px 14px 10px;margin-top:12px}
+.scr .chartcard .head{display:flex;align-items:baseline;justify-content:space-between}
+.scr #trend{width:100%;display:block}
+.scr #trend svg{display:block;width:100%;height:240px}
+.scr .chartcard .head h3{font-size:15px}
+.scr .chartcard .head .lg{display:flex;gap:14px;font-family:var(--mono);font-size:10.5px;color:var(--ink-mute);align-items:center}
+.scr .chartcard .lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.scr .tabrow{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:12px 14px;margin-top:12px}
+.scr .bench{display:grid;grid-template-columns:132px minmax(0,1fr) 74px;gap:12px;align-items:center;padding:5px 0}
+.scr .bench .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scr .bench .t{font-size:12px}
+.scr .bench .track{height:9px;background:var(--line-soft);border-radius:2px;overflow:hidden}
+.scr .bench .track i{display:block;height:100%;background:var(--ink)}
+.scr .bench .v{font-family:var(--mono);font-size:11px;color:var(--ink-soft);text-align:right}
+.diffs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:14px}
+.diffs div{border-top:1px solid var(--ink);padding-top:8px;font-size:12.5px;color:var(--ink-soft)}
+.diffs b{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--ink);margin-bottom:4px}
+@media (max-width:820px){
+  .wrap{padding:40px 18px 80px}
+  h1{font-size:29px}
+  .diffs{grid-template-columns:1fr}
+  section{margin-top:44px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">yufan-ai-studio · 视觉重做提案 v1</div>
+  <h1>把「纸面编辑部」从标题落到数据密集区</h1>
+  <p class="lede">现在的界面有一副好骨架：暖纸三层、墨色主按钮、朱红单彩、等宽数据。但这套语言只活在页头标题、胶片齿孔和纸纹上——任务中心是一堵同质的卡片墙，模板库是一堆碎控件加一块巨大的灰盒，用量看板的趋势图是没有刻度的黑块。数据密集区仍然是通用后台的做法。<strong>这份提案的立场：视觉重做不是换配色，是让排版规则接管数据区。</strong></p>
+  <div class="meta-row">
+    <span>日期 2026-12-05</span>
+    <span>分支 feat/visual-redesign（自 8db08469 切出）</span>
+    <span>依据 mock 演示账号实测截图 ×4</span>
+    <span>状态 待确认</span>
+  </div>
+</header>
+<div style="margin-top:34px"><div class="rule-heavy"></div><div class="rule-hair"></div></div>
+
+<section id="s0">
+  <div class="sec-head"><span class="sec-num">00</span><h2>一页结论</h2></div>
+  <p class="sub">三处最扎眼的问题，都是实测截图里能直接指认的，不是审美偏好之争。</p>
+  <table>
+    <thead><tr><th style="width:22%">位置</th><th style="width:40%">现状（实测）</th><th style="width:38%">提案要改成的</th><th style="width:12%">依据</th></tr></thead>
+    <tbody>
+      <tr><td class="n">用量看板 · 趋势图</td><td>30 个日桶没有 y 轴刻度、没有网格线、柱宽吞掉整幅画布，最后一天是一个占满半屏的黑块，前 28 天全空。读者拿不到任何比例感。</td><td>固定画布高 240、左侧三级刻度、零产出日也画一条基线短杠；墨实＝已产出、朱红＝失败、墨网点＝进行中。</td><td><span class="tag measured">实测</span></td></tr>
+      <tr><td class="n">任务中心 · 卡片墙</td><td>每张卡结构完全相同：封面 + 白底信息区 + 一枚状态徽章 + 一根进度条。「正在跑」和「已完成」在视觉上只差一个小圆点和一条线，扫一屏找不到正在生成的那条。</td><td>状态进到画面里：进行中在封面下缘压一道朱红斜纹带、百分比走等宽数字、完成卡收成安静的白纸；进度与耗时进等宽数据行。</td><td><span class="tag measured">实测</span></td></tr>
+      <tr><td class="n">模板库 · 移动端</td><td>390px 宽里平铺三行标签筛选控件，作品区是一块占满宽度的灰色占位盒（暂无案例），空态本身比内容还重。</td><td>筛选收进底部抽屉（带未选条件计数），作品区改两列纸片墙；空态改成「版面占位稿」——虚线框 + 一句说明 + 一个填充按钮。</td><td><span class="tag measured">实测</span></td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><b>这次不动的东西：</b>配色三阶与朱红单彩、字阶、a11y 已达成的部分、全部业务流程与接口。提案只加「排版规则」和「状态语言」，不改信息架构——所以落地风险集中在渲染层，可分屏灰度。</div>
+</section>
+
+<section id="s1">
+  <div class="sec-head"><span class="sec-num">01</span><h2>视觉规范</h2></div>
+  <p class="sub">沿用仓库既有的「纸面编辑部」地基（<code>tailwind.config.js</code> 已定义），下面是补齐与加强的部分。</p>
+
+  <h3 style="font-size:17px;margin-top:28px">1.1 配色：纸三层 + 墨阶 + 朱红单彩（新增 2 个图表专色）</h3>
+  <table>
+    <thead><tr><th style="width:26%">角色</th><th style="width:16%">值</th><th style="width:30%">用在</th><th style="width:28%">说明</th></tr></thead>
+    <tbody>
+      <tr><td><span class="sw" style="background:#e7e2d5"></span>canvas 垫板</td><td class="n">#e7e2d5</td><td>页面之外那圈纸</td><td>已有。保留方格纹。</td></tr>
+      <tr><td><span class="sw" style="background:#f2eee4"></span>surface 台面</td><td class="n">#f2eee4</td><td>工作台底</td><td>已有。</td></tr>
+      <tr><td><span class="sw" style="background:#fbf9f4"></span>panel 纸卡</td><td class="n">#fbf9f4</td><td>卡片、面板、弹窗</td><td>已有。</td></tr>
+      <tr><td><span class="sw" style="background:#17150f"></span>ink 墨</td><td class="n">#17150f</td><td>正文、主按钮、当前项</td><td>已有。反白＝所在。</td></tr>
+      <tr><td><span class="sw" style="background:#6b6355"></span>ink-mute</td><td class="n">#6b6355</td><td>辅助文字</td><td>已有，5.6:1 过 AA。</td></tr>
+      <tr><td><span class="sw" style="background:#b0391c"></span>brand 朱红</td><td class="n">#b0391c</td><td>进行中 / 失败 / 需注意</td><td>已有。全站唯一彩色，不扩张语义。</td></tr>
+      <tr><td><span class="sw" style="background:repeating-linear-gradient(45deg,#17150f 0 2px,transparent 2px 4px);border-color:#17150f"></span>墨网点（新增）</td><td class="n">ink 25% 网点</td><td>图表「进行中」段、占位稿</td><td>用纹理而非新色：纸面只有一种彩，状态靠质感区分。</td></tr>
+      <tr><td><span class="sw" style="background:repeating-linear-gradient(45deg,#b0391c 0 2px,transparent 2px 4px);border-color:#b0391c"></span>朱红斜纹（新增）</td><td class="n">brand 斜纹</td><td>进行中进度带</td><td>同一条逻辑：颜色喊话，纹理表态。</td></tr>
+    </tbody>
+  </table>
+  <p class="sub" style="margin-top:12px"><b>明确不做：</b>不引入蓝、绿、紫等新彩色做分类，不做暗色主题。图表如果需要区分多序列，靠<b>明度 + 纹理 + 位置</b>三件事，不靠色相。</p>
+
+  <h3 style="font-size:17px;margin-top:28px">1.2 字阶：在现有 10 级上补 2 级</h3>
+  <p class="sub">现有 <code>fontSize</code>（micro 10 / meta 11 / xs 12 / body 13 / lead 15 / title 19 / display 26 / h1 30 / stat 34 / hero 38）已够用，缺的是两个「编辑部」级的中间层：</p>
+  <table>
+    <thead><tr><th style="width:22%">新增</th><th style="width:14%">值</th><th style="width:30%">用在</th><th style="width:34%">为什么</th></tr></thead>
+    <tbody>
+      <tr><td class="n">section 24 / 1.35</td><td class="n">24px</td><td>区块标题（面板内的二级标题）</td><td>现在 19(title) 与 26(display) 之间跨度过大，区块标题只能硬挤。</td></tr>
+      <tr><td class="n">num 16 / 1.2</td><td class="n">16px</td><td>卡片标题、抽屉标题</td><td>衬线 13px 在 13px 正文旁边站不住，标题和说明肉眼分不出。</td></tr>
+    </tbody>
+  </table>
+  <p class="sub" style="margin-top:12px">标题一律 <code>font-serif</code>（Noto Serif SC），正文 <code>font-sans</code>，所有<b>数字</b>（时长、画幅、计数、百分比、时间码、模型代号）一律 <code>font-mono</code> + <code>tabular-nums</code>。这条已经是仓库的既有规矩，提案只是把它执行到卡片信息行和图表轴上。</p>
+
+  <h3 style="font-size:17px;margin-top:28px">1.3 间距与层级</h3>
+  <table>
+    <thead><tr><th style="width:24%">层</th><th style="width:30%">规则</th><th style="width:46%">落点</th></tr></thead>
+    <tbody>
+      <tr><td>页面骨架</td><td class="n">外层 14 / 22 / 28<br>面板内 12 / 20 / 24</td><td>按 <code>AppShell.tsx</code> 实测：外层网格 <code>px-3.5 md:px-[22px] 2xl:px-7</code>，纸面板内部 <code>px-3 md:px-5 2xl:px-6</code>。提案沿用这套刻度，不改，只在移动端把面板内边距收到 12。</td></tr>
+      <tr><td>区块</td><td class="n">24 / 32 / 48</td><td>工具条→标签栏 14；标签栏→内容 16；区块之间 32~48。</td></tr>
+      <tr><td>纸面三级</td><td class="n">垫板 → 台面 → 纸卡</td><td>靠色阶 + 1px 发丝线分层，不靠投影（现有 <code>boxShadow</code> 已经这么规定）。</td></tr>
+      <tr><td>栏目线</td><td class="n">2px 墨线 + 3px 后接 1px 淡线</td><td>页头现在是单根粗黑线；改成「墨线 + 细线」双线，是印刷栏目线的做法。</td></tr>
+      <tr><td>选中态</td><td class="n">墨色 1px 外框</td><td>不再靠投影或底色变化，保持纸面平整。</td></tr>
+    </tbody>
+  </table>
+
+  <h3 style="font-size:17px;margin-top:28px">1.4 状态语言（新增，全站统一）</h3>
+  <table>
+    <thead><tr><th style="width:18%">状态</th><th style="width:34%">图形</th><th style="width:26%">颜色</th><th style="width:22%">出现位置</th></tr></thead>
+    <tbody>
+      <tr><td>排队中</td><td>空心方框 + 虚线边</td><td>ink-mute</td><td>卡片角标</td></tr>
+      <tr><td>进行中</td><td>斜纹进度带（45°，朱红）</td><td>brand</td><td>封面下缘 3px</td></tr>
+      <tr><td>已完成</td><td>实心墨块角标（短）</td><td>ink</td><td>封面左上</td></tr>
+      <tr><td>失败</td><td>实心朱红角标 + 纸卡描边转朱红</td><td>brand</td><td>角标 + 卡片边</td></tr>
+      <tr><td>已选中</td><td>墨色外框 + 角标「已选」</td><td>ink</td><td>卡片</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s2">
+  <div class="sec-head"><span class="sec-num">02</span><h2>三屏效果</h2></div>
+  <p class="sub">以下三屏是按上面规范重画的高保真静态稿（封面用抽象色块代替真实图，数据沿用 mock 口径，仅用于讨论版式与视觉语言）。</p>
+
+  <h3 style="font-size:17px;margin-top:26px">2.1 任务中心（桌面 1440）</h3>
+  <p class="sub" style="margin-bottom:12px">现状是 18 张同款卡片排成五列；提案把「状态」和「数据」从卡片里提出来：状态进画面（斜纹带／角标），数据进等宽行，卡片本身退回安静的纸。</p>
+  <div class="scale" id="mock-tasks"><div class="scr app">
+    <aside class="nav">
+      <div class="brand"><span class="mark">雨范</span><span class="sub">AI STUDIO</span></div>
+      <div class="navgroup"><h6>创作</h6><div class="navitem">生成工作台</div><div class="navitem">生图</div></div>
+      <div class="navgroup"><h6>模板与镜头</h6><div class="navitem">模板库</div><div class="navitem">模板封装</div><div class="navitem">分镜模板库</div><div class="navitem">镜头库</div></div>
+      <div class="navgroup"><h6>资产与数据</h6><div class="navitem">资产库</div><div class="navitem on">任务中心<span class="cnt">2</span></div><div class="navitem">用量看板</div></div>
+      <div class="navgroup"><h6>系统管理</h6><div class="navitem">用户与权限</div></div>
+      <div class="navgroup"><h6>运维</h6><div class="navitem">运维面板</div><div class="navitem">LLM 配置</div></div>
+    </aside>
+    <div class="col">
+      <div class="top"><span class="t1">雨范</span><span class="t2">AI 短视频工作台</span><span class="ver">v3.0</span><span class="who">老 <span class="avatar">老</span></span></div>
+      <div class="canvas">
+        <div class="pagehead">
+          <h2>任务中心</h2>
+          <div class="facts"><span>共 <b>18</b> 条</span><span>进行中 <b>2</b></span><span>失败 <b>1</b></span><span>本周新增 <b>6</b></span></div>
+        </div>
+        <div class="headrule"><i></i></div>
+        <div class="toolbar">
+          <div class="field search">⌕ 搜索名称 / 模型 / 任务 ID</div>
+          <div class="pill">全部来源⌄</div>
+          <div class="pill">我的任务⌄</div>
+          <div class="pill">最新优先⌄</div>
+          <div class="pill">◐ 只看有成片</div>
+          <div class="pill" style="margin-left:auto">↻ 刷新</div>
+        </div>
+        <div class="tabs">
+          <span class="tab on">全部 <span class="c">18</span></span>
+          <span class="tab">进行中 <span class="c">2</span></span>
+          <span class="tab">已完成 <span class="c">15</span></span>
+          <span class="tab">失败 <span class="c">1</span></span>
+          <span class="tab">待处理 <span class="c">0</span></span>
+          <span class="rest">从模板生成 →</span>
+        </div>
+        <div class="grid">
+          <figure class="card">
+            <div class="thumb" style="background:linear-gradient(160deg,#dfeaf0,#93a9b6)"><span class="grain"></span><span class="taglive">生成中</span><span class="pick"></span><span class="spec">1024×1536 · ×1</span></div>
+            <div class="prog stripe"><i style="width:55%"></i></div>
+            <figcaption class="cardbody"><h4>健身房力量训练 分镜 3/5</h4><div class="row"><span class="chip">Seedance 2.5</span><span class="pct">55%</span></div></figcaption>
+          </figure>
+          <figure class="card">
+            <div class="thumb" style="background:linear-gradient(150deg,#2c3a44,#6d7c88)"><span class="grain"></span><span class="taglive">生成中</span><span class="pick"></span><span class="spec">16:9 · 7s</span></div>
+            <div class="prog stripe"><i style="width:40%"></i></div>
+            <figcaption class="cardbody"><h4>主角推门进入卖场 特写镜头</h4><div class="row"><span class="chip">Vidu Q1</span><span class="pct">40%</span></div></figcaption>
+          </figure>
+          <figure class="card">
+            <div class="thumb" style="background:linear-gradient(160deg,#8fa38f,#d8dfd4)"><span class="grain"></span><span class="tagdone">已完成</span><span class="pick"></span><span class="spec">1024×1536 · ×1</span></div>
+            <div class="cardbody"><h4>赛博朋克街景 霓虹人像</h4><div class="row"><span class="chip">Agnès Image 2.5</span><span>12-05 23:14</span></div></figcaption>
+          </figure>
+          <figure class="card">
+            <div class="thumb" style="background:linear-gradient(160deg,#3a3a44,#b9a58f)"><span class="grain"></span><span class="tagdone">已完成</span><span class="pick"></span><span class="spec">16:9 · 7s</span></div>
+            <div class="cardbody"><h4>美国超市抢购裂变2·胡佛</h4><div class="row"><span class="chip">Seedance 2.0</span><span>12-05 22:57</span></div></figcaption>
+          </figure>
+          <figure class="card sel">
+            <div class="thumb" style="background:linear-gradient(160deg,#c9d6d8,#8fa6ab)"><span class="grain"></span><span class="tagdone">已完成</span><span class="pick" style="background:var(--ink);border-color:var(--ink)"></span><span class="spec">1:1 · 9s</span></div>
+            <div class="cardbody"><h4>20261017期 超市抢购·分镜1</h4><div class="row"><span class="chip">可灵 2.1</span><span>12-05 22:08</span></div></figcaption>
+          </figure>
+          <figure class="card">
+            <div class="thumb" style="background:linear-gradient(160deg,#e0d7c6,#a8907a)"><span class="grain"></span><span class="tagdone">已完成</span><span class="pick"></span><span class="spec">16:9 · 7s</span></div>
+            <div class="cardbody"><h4>山脉与公路 旅行空镜</h4><div class="row"><span class="chip">Seedance 2.5</span><span>12-05 21:40</span></div></figcaption>
+          </figure>
+          <figure class="card">
+            <div class="thumb" style="background:linear-gradient(160deg,#b9c4cc,#6f8090)"><span class="grain"></span><span class="taglive">排队中</span><span class="pick"></span><span class="spec">9:16 · 15s</span></div>
+            <div class="prog"><i style="width:12%;background:var(--line-strong)"></i></div>
+            <figcaption class="cardbody"><h4>分镜模板 03 城市空镜</h4><div class="row"><span class="chip">Seedance 2.5</span><span>队列第 2 位</span></div></figcaption>
+          </figure>
+          <figure class="card" style="border-color:var(--brand)">
+            <div class="thumb" style="background:linear-gradient(160deg,#d8cfc4,#9b8b78)"><span class="grain"></span><span class="taglive">失败</span><span class="pick"></span><span class="spec">16:9 · 7s</span></div>
+            <div class="cardbody"><h4>暴雨中的汽车特写</h4><div class="row"><span class="chip" style="color:var(--brand);border-color:var(--brand-line)">Seedance 2.0</span><span style="color:var(--brand)">内容审核未过</span></div></figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="cap"><b>任务中心 · 提案</b><span>状态角标用实心墨/朱红块，进度走斜纹带，数据行统一等宽；标签栏当前项改为墨块反白。</span></div>
+  <div class="shot" style="margin-top:14px"><img src="current/tasks-desktop.png" alt="任务中心桌面现状截图" onerror="this.parentNode.classList.add('missing')"></div>
+  <div class="cap"><b>现状（实测）</b><span>18 张同款卡片排成五列；状态只靠一个小圆点和一根进度条区分。</span></div>
+  <div class="diffs">
+    <div><b>改动 1</b>进行中的卡在封面下缘压一道 3px 朱红斜纹带，百分比用等宽朱红数字——不用滚动也能看见「谁在跑」。</div>
+    <div><b>改动 2</b>模型、比例、时间统一进底部等宽数据行；标题升到衬线 16px，正文 13px 的层级差第一次成立。</div>
+    <div><b>改动 3</b>标签栏当前项从下划线改成墨块反白，和左栏当前项是同一套「所在=墨块」规则。</div>
+  </div>
+</section>
+
+<section id="s3">
+  <div class="sec-head"><span class="sec-num">03</span><h2>模板库（移动 390）</h2></div>
+  <p class="sub" style="margin-bottom:12px">现状：筛选控件平铺三行、作品区一块占满宽度的灰盒空态。提案：筛选收进底部抽屉，作品区两列纸片墙，空态改成版面占位稿。</p>
+  <div style="display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap">
+    <div class="scale" id="mock-lib-mob" style="width:390px"><div class="scr mob">
+      <div class="mhead"><span class="mark">雨范</span><span class="sp"><span class="avatar">老</span></span></div>
+      <div class="mbody">
+        <div class="mtitle"><h2>模板库</h2><span class="c">1 个模板</span></div>
+        <div class="mrow"><div class="field">⌕ 按名称筛选</div><div class="pill">筛选 2</div></div>
+        <div class="mrow" style="margin-top:8px"><div class="pill" style="flex:1;justify-content:space-between">已发布<span class="c" style="font-family:var(--mono);font-size:10px">测试中 0</span></div><div class="pill" style="flex:1;justify-content:space-between">最近更新⌄</div></div>
+        <div class="mwall">
+          <figure class="mcard">
+            <div class="cover">版面占位稿</div>
+            <div class="body"><h4>超市抢购</h4><div class="row"><span>v2</span><span>Seedance 2.5</span></div></div>
+          </figure>
+          <figure class="mcard">
+            <div class="cover">版面占位稿</div>
+            <div class="body"><h4>雨夜便利店</h4><div class="row"><span>v1</span><span>Veo 3</span></div></div>
+          </figure>
+        </div>
+      </div>
+      <div class="mfoot"><div class="bar">筛选条件<span class="n">维度 · 取值</span></div></div>
+    </div></div>
+    <div style="flex:1;min-width:280px">
+      <div class="shot"><img src="current/templates-library-mobile.png" alt="模板库移动端现状截图" onerror="this.parentNode.classList.add('missing')"></div>
+      <div class="cap"><b>现状（实测）</b><span>390px 下三行碎控件 + 一块占满宽度的灰盒空态。</span></div>
+  <div class="callout"><b>实施时改了两处（2026-12-06）</b>：<b>移动端保持单列</b>，不改成两列纸片墙 —— 真实模板卡比这张稿子重（名称、标签、封装人、使用次数、模型版本），两列要么挤成一团，要么得收起信息，与 §06「不改信息架构」冲突；<b>空态不摆虚线框</b>，沿用 <code>CaseCover</code> 里已有的那条决定（虚线那圈比图还显眼，还会被读成「加载失败」），改成把占位本身调轻 + 封面比例收到 4:3。筛选收进的是<strong>共享 Modal</strong>（焦点陷阱、Esc 关闭、关闭后归还焦点都已验过），没另造底部抽屉。</div>
+      <ul class="pts">
+        <li><b>筛选下沉：</b>三行平铺改成一行「筛选 2」按钮 + 底部抽屉；未选条件数直接写在按钮上，读者不用展开就知道筛过。</li>
+        <li><b>作品墙：</b>单列大卡改两列纸片墙（封面 3:4），标题两行截断，规格走等宽行——和桌面端的卡片语言一致，只换密度。</li>
+        <li><b>空态改版：</b>灰盒 → 虚线「版面占位稿」，保留纸面语言；空态不再比内容更重。</li>
+        <li><b>底部操作条沿用</b>已落地的 <code>BottomActionBar</code>，不新造组件。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="s4">
+  <div class="sec-head"><span class="sec-num">04</span><h2>用量看板（桌面 1440）</h2></div>
+  <p class="sub" style="margin-bottom:12px">现状的趋势图是本次最该重做的一处：没有刻度、没有网格、柱宽吞满画布，最后一天是一个占半屏的黑块。提案给它补上刻度、基线、纹理与固定画布高。</p>
+  <div class="shot"><img src="current/usage-desktop.png" alt="用量看板现状截图" onerror="this.parentNode.classList.add('missing')"></div>
+  <div class="cap"><b>现状（实测）</b><span>趋势图没有刻度与网格，柱宽吞满画布，最后一天是一块占半屏的黑块。</span></div>
+  <div class="scale" id="mock-usage"><div class="scr app">
+    <aside class="nav">
+      <div class="brand"><span class="mark">雨范</span><span class="sub">AI STUDIO</span></div>
+      <div class="navgroup"><h6>创作</h6><div class="navitem">生成工作台</div><div class="navitem">生图</div></div>
+      <div class="navgroup"><h6>模板与镜头</h6><div class="navitem">模板库</div><div class="navitem">模板封装</div><div class="navitem">分镜模板库</div><div class="navitem">镜头库</div></div>
+      <div class="navgroup"><h6>资产与数据</h6><div class="navitem">资产库</div><div class="navitem">任务中心<span class="cnt">2</span></div><div class="navitem on">用量看板</div></div>
+      <div class="navgroup"><h6>系统管理</h6><div class="navitem">用户与权限</div></div>
+      <div class="navgroup"><h6>运维</h6><div class="navitem">运维面板</div><div class="navitem">LLM 配置</div></div>
+    </aside>
+    <div class="col">
+      <div class="top"><span class="t1">雨范</span><span class="t2">AI 短视频工作台</span><span class="ver">v3.0</span><span class="who">老 <span class="avatar">老</span></span></div>
+      <div class="canvas">
+        <div class="pagehead">
+          <h2>用量看板</h2>
+          <div class="facts"><span>近 <b>30</b> 天</span><span>2026-11-06 → 2026-12-05</span></div>
+        </div>
+        <div class="headrule"><i></i></div>
+        <div class="toolbar">
+          <div class="pill">近 7 天</div><div class="pill dark">近 30 天</div><div class="pill">近 90 天</div>
+          <div class="pill">按日</div><div class="pill">按周</div>
+          <div class="pill" style="margin-left:auto">我的 / 全部成员</div>
+        </div>
+        <div class="kpis">
+          <div class="kpi">
+            <div class="lab">已产出</div>
+            <div class="big">17<small>件</small></div>
+            <div class="bar"><i style="width:85%;background:var(--ink)"></i><i style="width:5%;background:var(--brand)"></i><i style="width:10%;background:var(--line-strong)"></i></div>
+            <div class="foot"><span>发起 20 次</span><span>平均 7 秒 / 条</span></div>
+          </div>
+          <div class="kpi">
+            <div class="lab">成功率</div>
+            <div class="big">85.0<small>%</small></div>
+            <div class="bar"><i style="width:85%;background:var(--ink)"></i></div>
+            <div class="foot"><span>成功 17</span><span>失败 1</span></div>
+          </div>
+        </div>
+        <div class="chartcard">
+          <div class="head">
+            <h3>生成趋势 <span class="c" style="font-family:var(--mono);font-size:10.5px;color:var(--ink-mute)">30 个日桶</span></h3>
+            <div class="lg"><span><i style="background:var(--ink)"></i>已产出</span><span><i style="background:repeating-linear-gradient(45deg,var(--brand) 0 2px,transparent 2px 4px)"></i>失败</span><span><i style="background:repeating-linear-gradient(45deg,var(--ink) 0 2px,transparent 2px 4px)"></i>进行中</span></div>
+          </div>
+          <div id="trend"></div>
+        </div>
+        <div class="tabrow">
+          <div>
+            <h3 style="font-size:14px">用量构成</h3>
+            <p style="font-size:11.5px;color:var(--ink-mute);margin-top:4px">按模型 · 6 项</p>
+          </div>
+          <div>
+            <div class="bench"><span class="t">Agnès Image 2.5 Flash</span><div class="track"><i style="width:100%"></i></div><span class="v">6 次 30%</span></div>
+            <div class="bench"><span class="t">Seedance 2.0</span><div class="track"><i style="width:67%"></i></div><span class="v">4 次 20%</span></div>
+            <div class="bench"><span class="t">可灵 2.1</span><div class="track"><i style="width:50%"></i></div><span class="v">3 次 15%</span></div>
+            <div class="bench"><span class="t">Seedance 2.5</span><div class="track"><i style="width:50%"></i></div><span class="v">3 次 15%</span></div>
+            <div class="bench"><span class="t">Vidu Q1</span><div class="track"><i style="width:33%"></i></div><span class="v">2 次 10%</span></div>
+            <div class="bench"><span class="t">Veo 3</span><div class="track"><i style="width:33%"></i></div><span class="v">2 次 10%</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="cap"><b>用量看板 · 提案</b><span>趋势图补刻度、基线与纹理；KPI 与构成表用等宽数字对齐；控件全部收进一行。</span></div>
+  <div class="diffs">
+    <div><b>改动 1</b>趋势图左侧三级刻度（0/8/16）+ 横向发丝网格；零产出日画一条基线短杠，读者能看出「不是没数据，是那天真的没有」。</div>
+    <div><b>改动 2</b>画布高度固定 240，柱宽 14，不再由最大值撑满；已产出=墨实、失败=朱红实、进行中=墨网点。</div>
+    <div><b>改动 3</b>KPI 与构成表的数字全部等宽右对齐，扫一列即可比较；「我的 / 全部成员」并到工具条右端。</div>
+  </div>
+</section>
+
+<section id="s5">
+  <div class="sec-head"><span class="sec-num">05</span><h2>落地清单</h2></div>
+  <p class="sub">按「一次提交一件事」的粒度拆；每条都能单独回滚。</p>
+  <table>
+    <thead><tr><th style="width:26%">改动</th><th style="width:30%">文件</th><th style="width:44%">说明与风险</th></tr></thead>
+    <tbody>
+      <tr><td>token 增补</td><td class="n">studio/tailwind.config.js</td><td>新增 fontSize.section 24 / num 16；新增两个纹理工具类（网点、朱红斜纹）。不改动已有色值，视觉回归风险低。</td></tr>
+      <tr><td>栏目线双线化</td><td class="n">shared/ui/PageHeader.tsx</td><td>页头墨线改为「2px + 1px」双线。全站页头共用，影响面最大的一条，先单独提交、单独跑视觉比对。</td></tr>
+      <tr><td>卡片状态语言</td><td class="n">entities/task/ui/ImageTaskCard.tsx、entities/task/ui/TaskCard.tsx、pages/task-center/TaskCenterPage.tsx</td><td>任务中心的两类卡在 <code>entities/task/ui/</code>（图像任务卡与非图像任务卡），栅格在 <code>TaskCenterPage.tsx:457</code>（auto-fill / 148px→196px）。改角标与进度带要同时覆盖两个卡组件；<code>LibraryCard.tsx</code> 是资产库的卡，本轮不动它（它刚修过 a11y 的 <code>label-content-name-mismatch</code>）。</td></tr>
+      <tr><td>趋势图重做</td><td class="n">entities/usage/ui/TrendChart.tsx</td><td>加刻度/网格/基线，固定高度。已有「跳过空桶」的修复（C6）不能回退，空桶要画基线短杠而不是留空。</td></tr>
+      <tr><td>移动端模板库</td><td class="n">features/template-library/SpecLibrary.tsx、entities/library/ui/CaseCover.tsx</td><td>窄屏筛选收进弹层 + 封面比例 4:5→4:3 + 「暂无案例」占位调轻。<strong>实施时改了三处</strong>（2026-12-06 记录）：① 筛选在模板库用的是 <code>features/template-specs/SpecTagBar.tsx</code>，<code>features/library/LibraryTagBar.tsx</code> 是资产库的（没动它）；② 移动端<strong>保持单列</strong>不改成两列纸片墙 —— 真实模板卡信息更多（名称/标签/封装人/使用次数/模型版本），两列要么挤成一团、要么得收起信息；③ 空态<strong>不摆虚线框</strong>，沿用 <code>CaseCover</code> 里「虚线比图还显眼、会被读成加载失败」的既有决定，只把占位调轻。详见 <code>docs/UX_REVIEW_2026-12-05.md</code> §11.3。</td></tr>
+      <tr><td>视觉基线刷新</td><td class="n">studio/design.qa.auth.yaml、docs/design-qa-baseline.json</td><td>改完必须逐屏人眼看 diff 再刷基线，不能直接覆盖——否则门禁会把回归一起盖掉。</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><b>测试范围：</b>用 <code>api/scripts/select_tests.py</code> 判级——动 <code>tailwind.config.js</code> 与 <code>PageHeader</code> 属 framework 级，动 <code>TrendChart</code>/<code>LibraryCard</code> 属 targeted+framework，刷新基线不涉及用例。判级结果会随每条提交给出，不默认跑全量。</div>
+</section>
+
+<section id="s6">
+  <div class="sec-head"><span class="sec-num">06</span><h2>不做的事</h2></div>
+  <ul class="pts">
+    <li><b>不改配色三阶与朱红单彩。</b>地基是好的，问题是没被贯彻，不是选错了。</li>
+    <li><b>不引入新彩色做图表分类。</b>多序列靠明度 + 纹理 + 位置。</li>
+    <li><b>不做暗色主题。</b>纸面编辑部的整套语言依赖「暖纸」，暗色版等于另做一套。</li>
+    <li><b>不改信息架构与业务流程。</b>这一轮只动渲染层。</li>
+    <li><b>不碰已通过的 a11y 与门禁判据。</b>门禁策略（登录页视觉红、登录后屏只记录）保持不变，除非另行确认。</li>
+  </ul>
+  <div style="margin-top:34px"><div class="rule-heavy"></div><div class="rule-hair"></div></div>
+  <p class="sub" style="margin-top:14px">本提案的现状描述均来自 2026-12-05 mock 演示账号（<code>admin</code>）的实测截图；「效果」为静态稿，未在真实浏览器里实现与测量。视觉基线尚未刷新，登录后 7 屏的旧 expected 仍停在 11-29。</p>
+</section>
+
+</div>
+
+<script>
+/* 缩放：三块屏 mock 按比例缩到容器宽度 */
+(function(){
+  var items = [
+    {id:'mock-tasks', w:1440, h:900},
+    {id:'mock-lib-mob', w:390, h:844},
+    {id:'mock-usage', w:1440, h:900}
+  ];
+  items.forEach(function(it){
+    var host = document.getElementById(it.id);
+    if(!host) return;
+    var inner = host.firstElementChild;
+    var scale = Math.min(1, (host.clientWidth - 2) / it.w);
+    inner.style.transform = 'scale(' + scale + ')';
+    host.style.height = Math.round(it.h * scale) + 'px';
+  });
+})();
+
+/* 趋势图：30 个日桶 */
+(function(){
+  var host = document.getElementById('trend');
+  if(!host) return;
+  var produced = [0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,15];
+  var failed   = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0];
+  var running  = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1];
+  var W=880, H=240, padL=38, padR=22, padT=10, padB=26, max=16;
+  var innerW = W-padL-padR, innerH = H-padT-padB;
+  var bw = Math.max(6, innerW/30*0.62), gap = innerW/30;
+  var svg = ['<svg viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'" role="img" aria-label="生成趋势：30 个日桶">'];
+  [0,8,16].forEach(function(v){
+    var y = padT + innerH - (v/max)*innerH;
+    svg.push('<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="#ded7c6" stroke-width="1"/>');
+    svg.push('<text x="'+(padL-8)+'" y="'+(y+4)+'" text-anchor="end" font-family="JetBrains Mono,monospace" font-size="10" fill="#6b6355">'+v+'</text>');
+  });
+  for(var i=0;i<30;i++){
+    var x = padL + i*gap + (gap-bw)/2;
+    svg.push('<rect x="'+x+'" y="'+(padT+innerH-1)+'" width="'+bw+'" height="1" fill="#eae4d6"/>');
+    var base = padT+innerH;
+    var p = produced[i], f = failed[i], r = running[i];
+    if(p>0){ var h=(p/max)*innerH; base-=h; svg.push('<rect x="'+x+'" y="'+base+'" width="'+bw+'" height="'+h+'" fill="#17150f"/>'); }
+    if(r>0){ var h2=(r/max)*innerH; base-=h2; svg.push('<rect x="'+x+'" y="'+base+'" width="'+bw+'" height="'+h2+'" fill="url(#dots)"/>'); }
+    if(f>0){ var h3=(f/max)*innerH; base-=h3; svg.push('<rect x="'+x+'" y="'+base+'" width="'+bw+'" height="'+h3+'" fill="#b0391c"/>'); }
+  }
+  svg.push('<defs><pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#ded7c6"/><circle cx="1" cy="1" r="1" fill="#17150f"/></pattern></defs>');
+  svg.push('<line x1="'+padL+'" y1="'+(padT+innerH)+'" x2="'+(W-padR)+'" y2="'+(padT+innerH)+'" stroke="#c0b6a0" stroke-width="1"/>');
+  svg.push('<text x="'+padL+'" y="'+(H-8)+'" font-family="JetBrains Mono,monospace" font-size="10" fill="#6b6355">11-06</text>');
+  svg.push('<text x="'+(padL+innerW)+'" y="'+(H-8)+'" text-anchor="end" font-family="JetBrains Mono,monospace" font-size="10" fill="#6b6355">12-05</text>');
+  svg.push('</svg>');
+  host.innerHTML = svg.join('');
+})();
+</script>
+</body>
+</html>

@@ -7,8 +7,14 @@
    它保证复制出的是一致快照。
 2. **备份没有清单就没有意义**：恢复的人需要知道「这份备份是哪个版本的模式、
    有多少行、什么时候、什么环境」。没有 `manifest.json`，你只能靠目录名猜。
-3. **恢复是破坏性操作**：必须先留一份现场（`.pre-restore-*`），否则「恢复了
-   一个更旧的库」这件事本身无法回退。
+3. **恢复是破坏性操作**：必须先留一份现场，否则「恢复了一个更旧的库」这件事
+   本身无法回退。sqlite 留成 `<库文件>.pre-restore-*`；postgres 没有「库文件」可存，
+   落到 `BACKUP_DIR` 下的 `backup-pre-restore-*`（它本身就是一份可恢复的备份，
+   `app restore --from` 能直接用它回退）。
+
+   postgres 的恢复还必须是**单事务**：`pg_restore --clean` 逐条 DROP 且各自提交，
+   中途失败会停在「删了一半、建了一半」且不可回滚 —— `--single-transaction` 让它
+   整体成功或整体回滚。
 
 ## 边界（写出来免得被当成万能工具）
 
@@ -18,6 +24,9 @@
 - **postgres 依赖 `pg_dump` / `pg_restore`**：默认从进程 PATH 找，也可用
   `BACKUP_PG_BIN_DIR` 显式指定客户端目录（Docker 化部署常用）。没找到就明确报错，
   不做「退化成 SQL 文本导出」这种半成品——那种备份在恢复时才发现不完整。
+  **客户端版本不能高于服务端**：`pg_restore --single-transaction` 会下发
+  `SET transaction_timeout`（PG 17 才有的参数），拿 PG 17 的客户端去恢复 PG 16 的库
+  会直接失败（`unrecognized configuration parameter`）。
 - **不自动重启服务**。恢复完请重启（连接池里还有指向旧文件的句柄）。
 """
 
@@ -102,22 +111,37 @@ def _dump_sqlite(target: Path) -> None:
     # 计数归零才由 `__del__` 关闭，其间文件句柄一直开着——Windows 上这会挡住
     # 「恢复时替换数据库文件」，也会让每次备份漏一个 fd。CPython 的 `__del__`
     # 还会打一条 `ResourceWarning: unclosed database`，在 CI 日志里被标成 failure。
-    with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(target)) as dst:
-        src.backup(dst)
+    try:
+        with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(target)) as dst:
+            src.backup(dst)
+    except sqlite3.Error as exc:
+        # sqlite 的原生异常（源库被写锁占用、文件不是合法库…）在这里包成
+        # `BackupError`：CLI 只捕 `BackupError`，不包就是一条裸 traceback，
+        # 使用者看到的是「Traceback…」而不是「备份失败：源库被锁」。
+        raise BackupError(f"备份失败（{source}）：{exc}") from exc
+    except OSError as exc:
+        # 磁盘满、目标目录不可写…… 同上：不是 traceback，是一句能读的话。
+        raise BackupError(f"备份失败（写入 {target}）：{exc}") from exc
 
 
 def _restore_sqlite(source: Path) -> None:
     target = _sqlite_path()
-    if target.exists():
-        stamp = datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
-        safety = target.with_name(f"{target.name}.pre-restore-{stamp}")
-        shutil.copy2(target, safety)
-        logger.info("恢复前现场已保留：%s", safety)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    # 同上：`with sqlite3.connect(...)` 不关闭连接。恢复完必须立刻放开目标文件，
-    # 否则「恢复成功」之后紧接着的任何 rename / 二次备份都可能撞上占用。
-    with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(target)) as dst:
-        src.backup(dst)
+    try:
+        if target.exists():
+            stamp = datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
+            safety = target.with_name(f"{target.name}.pre-restore-{stamp}")
+            shutil.copy2(target, safety)
+            logger.info("恢复前现场已保留：%s", safety)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # 同上：`with sqlite3.connect(...)` 不关闭连接。恢复完必须立刻放开目标文件，
+        # 否则「恢复成功」之后紧接着的任何 rename / 二次备份都可能撞上占用。
+        with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(target)) as dst:
+            src.backup(dst)
+    except sqlite3.Error as exc:
+        raise BackupError(f"恢复失败（{source} → {target}）：{exc}") from exc
+    except OSError as exc:
+        # 留现场那一步就失败（磁盘满、目录不可写）同样要包：CLI 只捕 BackupError。
+        raise BackupError(f"恢复失败（写入 {target}）：{exc}") from exc
 
 
 def _run(command: list[str], *, what: str) -> None:
@@ -183,6 +207,45 @@ async def _collect_metadata() -> tuple[str, dict[str, int]]:
                 continue
             counts[table.name] = int(count or 0)
     return head, counts
+
+
+def _pre_restore_dump_pg() -> Path:
+    """恢复前先 dump 一份现场（postgres），返回现场目录。
+
+    sqlite 分支把现场存成 `<库文件>.pre-restore-<时间戳>`；postgres 没有「库文件」
+    可存，落到 `BACKUP_DIR` 下 —— 目录名沿用 `backup-` 前缀，于是：
+
+    - `app restore --from <这个目录>` 能直接把它恢复回去；
+    - 保留期清理（`prune_backups`）照样按同一套规则管它，不会无限堆积。
+
+    **代价要说清**：现场默认 7 天后会被保留期清理删掉（`BACKUP_RETENTION_DAYS`）——
+    想回退就得趁早。这是有意的：一份没人认领的「恢复前现场」和一份没人认领的
+    备份，在磁盘上的代价是一样的。
+
+    清单里的表行数留空：这份现场是**恢复过程中**取的，恢复动作本身就在改库，
+    此刻再统计行数既不准确也要额外一次全表扫描。
+    """
+    settings = get_settings()
+    stamp = datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
+    target_dir = Path(settings.backup_dir) / f"backup-pre-restore-{stamp}"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    dump = target_dir / DB_FILE_NAME
+    _run(
+        ["pg_dump", "--format=custom", "--no-owner", "--file", str(dump), _pg_url()],
+        what="pg_dump（恢复前现场）",
+    )
+    manifest = BackupManifest(
+        created_at=datetime.now(tz=UTC).isoformat(timespec="seconds"),
+        app_env=settings.app_env,
+        dialect="postgresql",
+        file=DB_FILE_NAME,
+        note="恢复前现场（restore 之前的库状态）",
+    )
+    (target_dir / MANIFEST_NAME).write_text(
+        json.dumps(asdict(manifest), ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    logger.info("恢复前现场已保留：%s", target_dir)
+    return target_dir
 
 
 async def create_backup(out_dir: Path, *, note: str = "") -> tuple[Path, BackupManifest]:
@@ -266,12 +329,22 @@ def restore_backup(backup_dir: Path, *, force: bool = False) -> BackupManifest:
         _restore_sqlite(dump)
     else:
         if not force:
-            raise BackupError("postgres 恢复会清空现有对象，确认后加 --force")
+            raise BackupError(
+                "postgres 恢复会清空现有对象，确认后加 --force"
+                "（会先把现场另存为一份备份到 BACKUP_DIR）"
+            )
+        # **现场先落地**：dump 失败 → 恢复中止，库原样不动。
+        # 顺序不能反：先动库再想留现场，就没有现场可留了。
+        _pre_restore_dump_pg()
         _run(
             [
                 "pg_restore",
                 "--clean",
                 "--if-exists",
+                # 单事务：--clean 逐条 DROP 且各自提交，中途失败会停在
+                # 「删了一半、建了一半」且不可回滚；--single-transaction 让它
+                # 整体成功或整体回滚（PG 16 上实测过，见 §16）。
+                "--single-transaction",
                 "--no-owner",
                 "--dbname",
                 _pg_url(),

@@ -27,10 +27,14 @@
 
 所以现在有三样东西：
 
-1. `version`：每次写入 +1，并且是 ORM 的 `version_id_col`——任何 `UPDATE` 都自带
-   `WHERE version = <读到的值>`，被别人抢先改过就抛 `StaleDataError`，而不是盖掉。
+1. `version`：每次写入 +1。它是 CAS 的凭据：写的时候把「我据以决策的那个版本」
+   放进同一条 SQL 的 `WHERE` 里，由数据库判定命中与否——被别人抢先改过就命中 0 行，
+   而不是盖掉。（这个列同时也是 ORM 的 `version_id_col`，直接改 ORM 对象再 flush 的
+   路径自带版本谓词；`set_json` 不走那条路，理由与代价见它的 docstring。）
 2. `set_json(..., expected_version=...)`：把「我据以决策的那个版本」显式提出来。
    CAS 失败返回 `False`，调用方重读再算一次——**决策要跟着数据一起重来**。
+   `expected_version=None` 是覆盖写（最后写入者胜），只给「谁写都一样」的键用；
+   自动路径（每次启动都跑的引导）一律显式传版本号。
 3. `merge_json(...)`：读-改-写的封装，`updater` 在冲突后会拿到新值重算。
 
 ### 「只增不减」是自动路径的默认
@@ -60,13 +64,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import DateTime, Integer, String, Text, delete, select
+from sqlalchemy import DateTime, Integer, String, Text, delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy.orm.exc import StaleDataError
 
 from core.config import get_settings
 from db.base import Base, TimestampMixin, utcnow
@@ -181,40 +184,96 @@ async def set_json(
 
     返回布尔值而不是抛异常：CAS 失败是**预期内**的并发结果，不是错误，
     调用方要重读数据重新决策，而不是让整个启动流程失败。
+
+    ## 为什么不走 ORM 的乐观锁
+
+    `AppMeta.version` 同时是 ORM 的 `version_id_col`：改 ORM 对象的字段再 flush，
+    SQLAlchemy 会自动带上 `WHERE version = <读到的值>`，被别人抢先改过就抛
+    `StaleDataError`。早先的实现靠捕获它来发现冲突，代价是**必须回滚整个会话**
+    才能让会话继续用 —— 于是调用方在同一会话里已经 flush 的写入被一并作废：
+    写一次 `app_meta` 顺手毁掉调用方的业务写入。
+
+    而且「覆盖写」在乐观锁下根本表达不出来：没有版本谓词就没有「谁写都一样」
+    这回事，`expected_version=None` 的实际语义与 docstring 是反的。
+
+    现在两条路径都落成**一条带谓词的 UPDATE**，由数据库判定成败：
+
+    - CAS（`expected_version=n`）：`WHERE key = ? AND version = ?`，命中 0 行即冲突；
+    - 覆盖写（`expected_version=None`）：先读版本，再按那个版本写（命中即新版本 =
+      旧版本 + 1），被别人抢先改过就重读再写 —— 这就是「最后写入者胜」。
+
+    冲突只是一个 `False`：不抛异常、不回滚会话，调用方同会话里的其它写入不受影响。
+    版本号是**算出来的**（谓词命中就等于 `旧版本 + 1`），不必写完再读一次 ——
+    所以不存在「写成功了却读不回版本号」这种半截状态：
+    **返回 `False` 时这一行一定没被改过**。
     """
     actor = actor or current_actor()
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True)
 
-    row = await session.get(AppMeta, key, populate_existing=True)
-    if row is None:
-        if expected_version not in (None, 0):
+    if expected_version == 0:
+        # 只许新建：已经存在就什么都不做
+        if not await _insert(session, key, payload, actor):
             return False
-        ok = await _insert(session, key, payload, actor)
-        if ok:
-            await _record(session, key, 1, actor, detail)
-        return ok
+        await _record(session, key, 1, actor, detail)
+        return True
 
-    if expected_version == 0 or (
-        expected_version is not None and row.version != expected_version
-    ):
+    if expected_version is None:
+        # 覆盖写：谁最后写谁赢。先读版本再按那个版本写，命中即新版本 = 旧版本 + 1。
+        for _ in range(WRITE_RETRIES):
+            version = await _read_version(session, key)
+            if version is None:
+                # 这一行还不存在 → 新建；被别人抢先插入就再来一轮
+                if await _insert(session, key, payload, actor):
+                    await _record(session, key, 1, actor, detail)
+                    return True
+                continue
+            new_version = await _cas_update(session, key, payload, actor, version)
+            if new_version is not None:
+                await _record(session, key, new_version, actor, detail)
+                return True
         return False
 
-    row.value = payload
-    row.updated_by = actor
-    try:
-        await session.flush()
-    except StaleDataError:
-        # `version_id_col` 在 flush 时补上了 `WHERE version = <读到的值>`：
-        # 读到之后被别人改过，这里就不会命中任何行。
-        #
-        # **必须回滚**：抛 StaleDataError 之后会话进入「需要回滚」状态，
-        # 不回滚的话调用方下一句读就是 `PendingRollbackError`（表现为 500），
-        # 而 CAS 失败本是预期内的并发结果 —— `merge_json` 的重试循环正是
-        # 「失败 → 重读 → 重算」，没有这句它连重读都做不到。
-        await session.rollback()
+    # CAS：只有当前版本仍是 expected_version 才写
+    version = await _cas_update(session, key, payload, actor, expected_version)
+    if version is None:
         return False
-    await _record(session, key, row.version, actor, detail)
+    await _record(session, key, version, actor, detail)
     return True
+
+
+async def _cas_update(
+    session: AsyncSession, key: str, payload: str, actor: str, expected_version: int
+) -> int | None:
+    """带版本谓词的 UPDATE：命中返回新版本号，被别人抢先改过返回 `None`。
+
+    `synchronize_session="fetch"` 而不是默认的 `evaluate`：`evaluate` 只在 Python
+    里比对会话里的旧对象，**不知道这一行在库里有没有真的被写到** —— 冲突时它
+    照样会把新值灌进会话里的对象，于是调用方随后 flush 时会拿着一个「其实没写
+    进去」的版本号去 UPDATE，把别人的写入盖掉。`fetch` 改成写完之后按库里的真实
+    状态刷新会话对象。
+    """
+    result = await session.execute(
+        update(AppMeta)
+        .where(AppMeta.key == key, AppMeta.version == expected_version)
+        .values(
+            value=payload,
+            version=expected_version + 1,
+            updated_by=actor,
+            updated_at=utcnow(),
+        )
+        .execution_options(synchronize_session="fetch")
+    )
+    if (cast(CursorResult[Any], result).rowcount or 0) == 0:
+        return None
+    return expected_version + 1
+
+
+async def _read_version(session: AsyncSession, key: str) -> int | None:
+    """读某一行的当前版本号；行不存在返回 `None`。绕开 ORM 身份映射。"""
+    row = (
+        await session.execute(select(AppMeta.version).where(AppMeta.key == key))
+    ).first()
+    return None if row is None else int(row[0])
 
 
 async def _insert(session: AsyncSession, key: str, payload: str, actor: str) -> bool:
@@ -298,7 +357,8 @@ async def merge_json(
             session, key, new, expected_version=expected, actor=actor, detail=detail
         ):
             return new, True
-        # 丢掉会话里的旧对象，否则下一轮读到的还是同一个旧版本
+        # 丢掉会话里的旧对象，否则下一轮读到的还是同一个旧版本。
+        # `set_json` 不再回滚会话（冲突只是「命中 0 行」），重读要靠这一句。
         session.expire_all()
     entry = await read_entry(session, key)
     return (None if entry is None else entry.value), False

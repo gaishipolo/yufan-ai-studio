@@ -23,8 +23,9 @@ STATUS_QUEUED = "queued"
 STATUS_RUNNING = "running"
 STATUS_SUCCEEDED = "succeeded"
 STATUS_FAILED = "failed"
+STATUS_CANCELLED = "cancelled"
 
-TERMINAL_STATUSES = frozenset({STATUS_SUCCEEDED, STATUS_FAILED})
+TERMINAL_STATUSES = frozenset({STATUS_SUCCEEDED, STATUS_FAILED, STATUS_CANCELLED})
 
 # 与供应商状态的一一映射（业务表不直接暴露供应商词汇）
 STATE_TO_STATUS: Mapping[GenerationState, str] = {
@@ -32,6 +33,7 @@ STATE_TO_STATUS: Mapping[GenerationState, str] = {
     GenerationState.RUNNING: STATUS_RUNNING,
     GenerationState.SUCCEEDED: STATUS_SUCCEEDED,
     GenerationState.FAILED: STATUS_FAILED,
+    GenerationState.CANCELLED: STATUS_CANCELLED,
 }
 
 
@@ -65,6 +67,10 @@ class GenerationRecord:
     submit_mode: str | None = None
     # 业务表的「终态」取值可能不同（如任务表用 completed），由 store 在映射时指定
     terminal_statuses: tuple[str, ...] = (STATUS_SUCCEEDED, STATUS_FAILED)
+    #: 任务行上的模板快照（`driver_jobs` 没有模板，恒为 None）。
+    template_key: str | None = None
+    template_version: str | None = None
+    template_name: str | None = None
     # 业务可指定本轮执行/人工恢复起点；未提供时仍按创建时间计算预算。
     timeout_started_at: datetime | None = None
 

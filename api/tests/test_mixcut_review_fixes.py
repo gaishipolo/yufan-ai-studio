@@ -6,8 +6,9 @@ import asyncio
 import uuid
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, make_user, upload_image
+from library_support import make_user, upload_image
 from sqlalchemy import select
 
 API = "/api/v1"

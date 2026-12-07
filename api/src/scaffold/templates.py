@@ -16,6 +16,7 @@ INIT_TMPL = Template(
 """
 
 from api.module import ModuleSpec
+from core.pages import PageSpec
 from core.permissions import PermissionSpec
 ${generation_import}from modules.${name}.router import router
 
@@ -25,21 +26,26 @@ module = ModuleSpec(
     tags=["${label}"],
     description="${label}",
     permissions=(
-        PermissionSpec("${perm}:read", "查看${label}", group="${group}"),
-        PermissionSpec("${perm}:create", "创建${label}", group="${group}"),
-        # `pages=` 是「这个接口归哪一页管」；没有前端页面的模块不写（不受门控）。
+        PermissionSpec("${perm}:read", "查看${label}", group="${group}",
+                       pages=("page:${perm}",)),
+        PermissionSpec("${perm}:create", "创建${label}", group="${group}",
+                       pages=("page:${perm}",)),
         PermissionSpec("${perm}:update", "编辑${label}", group="${group}",
                        pages=("page:${perm}",)),
         PermissionSpec("${perm}:delete", "删除${label}", group="${group}",
                        pages=("page:${perm}",)),
     ),
-    # 前端页面：有页面时把下面这段填上，并把 `studio/src/modules/<id>/module.ts`
-    # 的 `permissions` 改成这个页面码（见 docs/PERMISSION_PAGES.md）。
-    # 不填 = 这个模块的接口不受页面门控约束（适合纯后台能力）。
+    # 这个模块的前端页面。
     #
-    # pages=(
-    #     PageSpec(code="page:${perm}", name="${label}", route="/${perm}"),
-    # ),
+    # **`pages=` 与这里的 `PageSpec` 必须成对出现**：权限点声明了页面、
+    # 页面却不存在 → 装配期 `PageCatalog.bind` 抛 RegistryError，
+    # 整个后端起不来，而脚手架当时报的是「生成成功」。
+    #
+    # 前端侧还要补一个模块（`npm run gen:module`），并把它的 `permissions`
+    # 指向这个页面码（见 docs/PERMISSION_PAGES.md）。
+    pages=(
+        PageSpec(code="page:${perm}", name="${label}", route="/${perm}"),
+    ),
 )
 '''
 )
@@ -302,7 +308,12 @@ class ${Name}Store:
     async def mark_submitting(self, record_id: str) -> bool:
         # 调供应商**之前**落一次「提交意图」：进程崩在「已受理 → 写库」之间时，
         # 这是唯一能说明「可能已计费」的痕迹，没有它重启会重复提交
-        raise NotImplementedFeature("TODO: submit_attempts += 1")
+        #
+        # **必须带 CAS**：只有 `submit_attempts == 0` 时才写。租约过期后两个
+        # worker 会同时接手同一行，没有这个谓词两边都能抢到提交权 →
+        # 各调一次 submit() → 双计费。用 `db.guarded_update.update_with_predicate`
+        # 把 `submit_attempts == 0` 放进同一条 SQL，不要读-改-写。
+        raise NotImplementedFeature("TODO: 用 CAS 抢占提交权（submit_attempts == 0）")
 
     async def clear_submit_attempt(self, record_id: str) -> bool:
         # 拿到了明确异常，说明本次提交没成功，清掉意图以便安全重试

@@ -114,20 +114,25 @@ export function TaskFilterBar({
         只看有成片
       </Switch>
 
+      {/* 「重置筛选」只在**有筛选生效时**出现。
+          之前空态写着「换个筛选条件或清空搜索关键字再试试」，
+          但这一行有 5 个控件、**没有一键清空**的入口 ——
+          说明文字在承诺一个不存在的功能。给一个真的按钮，比改文案准。
+
+          它摆在右对齐组**外面**：组是右对齐的，组里多出一个按钮，
+          右边的「共 N 条」就会被推着往左挪一下。放到组外，
+          它紧挨着它要清的那几个筛选控件，组里的东西一个都不动。 */}
+      {filtered && (
+        <button
+          type="button"
+          onClick={onReset}
+          className="rounded-pill px-2 py-1 text-xs text-ink-mute transition-colors hover:bg-panel-soft hover:text-ink"
+        >
+          重置筛选
+        </button>
+      )}
+
       <div className="ml-auto flex items-center gap-1.5">
-        {/* 「重置筛选」只在**有筛选生效时**出现。
-            之前空态写着「换个筛选条件或清空搜索关键字再试试」，
-            但这一行有 5 个控件、**没有一键清空**的入口 ——
-            说明文字在承诺一个不存在的功能。给一个真的按钮，比改文案准。 */}
-        {filtered && (
-          <button
-            type="button"
-            onClick={onReset}
-            className="rounded-pill px-2 py-1 text-xs text-ink-mute transition-colors hover:bg-panel-soft hover:text-ink"
-          >
-            重置筛选
-          </button>
-        )}
         {/* 图标按钮而不是「刷新」两个字：这一行有 5 个控件，多两个字的宽度就被挤到下一行 */}
         <IconButton
           tone="soft"
@@ -135,8 +140,15 @@ export function TaskFilterBar({
           onClick={onRefresh}
           icon={<RefreshCw size={13} className={cn(isFetching && 'animate-spin')} />}
         />
-        <span className="tabular-nums text-meta text-ink-mute">
-          {total === undefined ? '共 — 条' : `共 ${total} 条`}
+        {/* 总数的**位数**定宽：9 变 10、99 变 100，宽度一变，
+            左边的刷新图标就被推着挪一下。数字右对齐在槽里，
+            变的是数字自己，旁边的字一个都不动。 */}
+        <span className="text-meta text-ink-mute">
+          共{' '}
+          <span className="inline-block min-w-[2ch] text-right tabular-nums">
+            {total === undefined ? '—' : total}
+          </span>{' '}
+          条
         </span>
       </div>
     </div>

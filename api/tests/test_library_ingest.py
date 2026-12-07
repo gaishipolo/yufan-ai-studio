@@ -15,14 +15,13 @@
 from __future__ import annotations
 
 import pytest
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
-    admin_headers,
     make_user,
     png_bytes,
     put_blob,
-    suffix,
     upload_image,
 )
 

@@ -143,6 +143,18 @@ describe('http 拦截器 · 401 的两级处理', () => {
     expect(requestRefresh).not.toHaveBeenCalled();
     expect(useSessionStore.getState().status).toBe('authenticated');
   });
+
+  /* 这条原来写在 describe 之外（文件末尾），**不继承**上面那个 beforeEach：
+     局部存储、session 状态、mock 的调用计数全是上一个用例留下来的。
+     断言还能过，但那是运气——它测的是「上一个用例留下的状态恰好没影响这条」。
+     归位进本组之后，它才真正在自己的前置条件下跑。 */
+  it('只是后缀相同的路径不算登录入口，仍走续期', async () => {
+    serve([401]);
+    requestRefresh.mockResolvedValue(TOKENS);
+
+    await expect(api.get('/x/identity/login')).resolves.toEqual({ ok: true });
+    expect(requestRefresh).toHaveBeenCalledTimes(1);
+  });
 });
 
 /* 后端进程被回收时，dev 代理会回一个没有 {code,message} 封套的裸 500。
@@ -182,12 +194,3 @@ describe('http 拦截器 · 服务不可用时的可读提示', () => {
     await expect(api.get('/tasks')).rejects.toThrow(/无法连接后端服务/);
   });
 });
-
-
-  it('只是后缀相同的路径不算登录入口，仍走续期', async () => {
-    serve([401]);
-    requestRefresh.mockResolvedValue(TOKENS);
-
-    await expect(api.get('/x/identity/login')).resolves.toEqual({ ok: true });
-    expect(requestRefresh).toHaveBeenCalledTimes(1);
-  });

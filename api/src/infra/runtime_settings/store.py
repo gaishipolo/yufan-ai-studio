@@ -1,15 +1,16 @@
 """runtime_settings 的持久化：加密、单事务写入、revision CAS。
 
-写入与 revision 在**同一个事务**。`app_meta.set_json` 的冲突有两条路径，
-它们的收尾方式不同：
+写入与 revision 在**同一个事务**。`app_meta.set_json` 的冲突只有一条路径：
+版本号对不上（`expected_version` 不符）时**不抛异常**，直接返回 `False`，
+会话仍然脏，本轮 upsert 还挂在事务里。
 
-- `StaleDataError`（读完之后被别人改过，flush 落空）：`set_json` **自己**
-  `rollback()` 整个会话，本次 upsert 也一并作废；
-- 版本号对不上（`expected_version` 不符）：**不抛异常**，直接返回 `False`，
-  会话仍然脏，本轮 upsert 还挂在事务里。
+（早先的 `set_json` 靠捕获 ORM 乐观锁的 `StaleDataError` 发现冲突，代价是要把
+整个会话回滚掉；它现在改成一条带谓词的 UPDATE，冲突只是「命中 0 行」。）
 
-所以 `write` 的重试单位是「整笔写入」而不是「只重试 revision」；重试用尽时
-先 `rollback()` 再抛 `RuntimeConflict`，绝不把半截写入留给调用方 commit。
+所以 `write` 的重试单位是「整笔写入」而不是「只重试 revision」：冲突时上一轮的
+upsert / delete 还挂在事务里，下一轮会重做一遍（幂等：同样的值 upsert、同样的键
+delete）；重试用尽时先 `rollback()` 再抛 `RuntimeConflict`，绝不把半截写入留给
+调用方 commit。
 """
 
 from __future__ import annotations
@@ -105,7 +106,13 @@ async def _bump_revision(session: AsyncSession, actor: str) -> bool:
     )
 
 
-def _upsert(values: Mapping[str, str], secret_keys: set[str], actor: str):
+def _upsert(
+    values: Mapping[str, str],
+    secret_keys: set[str],
+    actor: str,
+    *,
+    overwrite: bool = True,
+):
     insert = sqlite_insert if get_settings().is_sqlite else pg_insert
     now = utcnow()
     for key, value in values.items():
@@ -116,16 +123,26 @@ def _upsert(values: Mapping[str, str], secret_keys: set[str], actor: str):
             updated_by=actor,
             updated_at=now,
         )
-        statement = statement.on_conflict_do_update(
-            index_elements=[RuntimeSetting.key],
-            set_={
-                "value": value,
-                "is_secret": key in secret_keys,
-                "updated_by": actor,
-                "updated_at": now,
-            },
-        )
-        yield statement
+        if overwrite:
+            statement = statement.on_conflict_do_update(
+                index_elements=[RuntimeSetting.key],
+                set_={
+                    "value": value,
+                    "is_secret": key in secret_keys,
+                    "updated_by": actor,
+                    "updated_at": now,
+                },
+            )
+        else:
+            # **「已存在则跳过」要下推到 SQL 才谈得上原子**。
+            # 「先读库里有没有这个键 → 再决定写不写」中间有窗口：窗口里页面
+            # 改了同一个键，`.env` 的值就会把它盖回去 —— 用户刚在页面上改的
+            # 配置被一次发布悄悄改回去。
+            statement = statement.on_conflict_do_nothing(
+                index_elements=[RuntimeSetting.key]
+            )
+        # RETURNING 告诉我们**真的写进去**了哪些键（`DO NOTHING` 命中时没有返回）。
+        yield key, statement.returning(RuntimeSetting.key)
 
 
 async def _reject_secret_downgrade(
@@ -159,8 +176,9 @@ async def write(
     secret_keys: set[str],
     actor: str,
     removals: Iterable[str] = (),
+    overwrite_existing: bool = True,
 ) -> tuple[str, ...]:
-    """写入 / 删除若干键并推进 revision，返回「写了的键 + 删了的键」。
+    """写入 / 删除若干键并推进 revision，返回「真的写了的键 + 删了的键」。
 
     三条不变量：
 
@@ -170,6 +188,10 @@ async def write(
       否则 `ValueError` 且什么都不写（见 `_reject_secret_downgrade`）；
     - **全成或全不写**：upsert / 删除 / revision 在同一事务，重试用尽时先回滚
       再抛 `RuntimeConflict`。
+
+    `overwrite_existing=False` 时**已存在的键不覆盖**（`ON CONFLICT DO NOTHING`）：
+    判定在 SQL 里，不在「先读后写」里 —— 后者有窗口，窗口里页面改过的值会被
+    这次写入盖回去。返回值只含**真的写进去**的键。
     """
     removed = tuple(dict.fromkeys(removals))
     written = {key: value for key, value in values.items() if key not in removed}
@@ -179,16 +201,24 @@ async def write(
         for key, value in written.items()
     }
     for _ in range(WRITE_RETRIES):
-        for statement in _upsert(stored, secret_keys, actor):
-            await session.execute(statement)
+        written_keys: list[str] = []
+        for _key, statement in _upsert(
+            stored, secret_keys, actor, overwrite=overwrite_existing
+        ):
+            result = await session.execute(statement)
+            written_keys.extend(str(row) for row in result.scalars().all())
         if removed:
             await session.execute(delete(RuntimeSetting).where(RuntimeSetting.key.in_(removed)))
+        if not written_keys and not removed:
+            # 一个键都没写进去：没有变化就不推进 revision —— 别让各副本白轮询一轮。
+            await session.commit()
+            return ()
         if await _bump_revision(session, actor):
             await session.commit()
-            return tuple(dict.fromkeys([*stored, *removed]))
-        # 本轮没 bump 成功：StaleDataError 分支 set_json 已回滚整个会话，版本不符
-        # 分支则返回 False 且会话仍脏。两种情况下都直接进入下一轮（下一轮会重新
-        # 执行这些 upsert），失败到底由下面的 rollback 兜底。
+            return tuple(dict.fromkeys([*written_keys, *removed]))
+        # 本轮没 bump 成功：revision 的 CAS 命中 0 行（别人抢先改了）。会话仍然脏，
+        # 上一轮的 upsert / delete 还挂在事务里 —— 直接进入下一轮（下一轮会重新
+        # 执行这些 upsert / delete，都是幂等的），失败到底由下面的 rollback 兜底。
     await session.rollback()
     raise RuntimeConflict("配置写入冲突，请稍后重试")
 

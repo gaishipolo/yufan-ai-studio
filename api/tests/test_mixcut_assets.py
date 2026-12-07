@@ -9,8 +9,9 @@ import asyncio
 from typing import Any, cast
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, upload_image
+from library_support import upload_image
 
 from modules.mixcut.errors import MixcutFolderMoveInvalid
 from modules.mixcut.service import MixcutAssetService

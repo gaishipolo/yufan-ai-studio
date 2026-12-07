@@ -11,32 +11,16 @@ from __future__ import annotations
 
 import asyncio
 import io
-import uuid
 from typing import Any
 
+# 登录 / 请求头 / 后缀的**唯一实现**在 `auth_support`（与 identity、image 的
+# 用例共用一份）。这里只取本模块自己用得到的三个：通用的那两个（`login` 与
+# `suffix`）用例方直接从 `auth_support` 取 —— 中间再转一层，只会让「这份实现在
+# 哪里」多一个答案。
+from auth_support import IDENTITY, login, suffix
 from fastapi.testclient import TestClient
 from identity_support import with_pages
 from PIL import Image
-
-IDENTITY = "/api/v1/identity"
-ADMIN = ("admin", "admin@12345")
-
-
-def suffix() -> str:
-    """给角色 / 用户名 / 组名加一段唯一后缀：测试库是 session 级共享的。"""
-    return uuid.uuid4().hex[:8]
-
-
-def login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    response = client.post(
-        f"{IDENTITY}/login", json={"username": username, "password": password}
-    )
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['data']['accessToken']}"}
-
-
-def admin_headers(client: TestClient) -> dict[str, str]:
-    return login(client, *ADMIN)
 
 
 def make_role(

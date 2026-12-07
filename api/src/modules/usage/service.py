@@ -10,15 +10,24 @@
 2. **趋势补零**。来源方只报「有数据的桶」，空的那天由这里补一个 0 ——
    否则折线会跳过没做生成的那天，看起来像「那天没生成过」而不是「那天是 0」。
 3. **越权降级而不是 403**。详见 `_resolve_scope` 的注释。
+
+## 花费是次要数据源
+
+花费来自 `core.ports.billing`，未接上或读失败时一律按**未知**处理（`amountFen`
+为 null、状态 `unknown`），看板本身照常出数 —— 计费表缺失 / 迁移没跑 /
+数据库抖动都不该让统计页 500。
 """
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
 from core.context import CurrentUser
 from core.exceptions import BadRequest
+from core.logging import get_logger
+from core.ports.billing import CostBucket, CostGroup, CostQuery, TaskCost, billing
+from core.ports.host import SourceFailure, call_sources
 from core.ports.usage_metrics import (
     UsageBreakdownItem,
     UsageQuery,
@@ -27,9 +36,15 @@ from core.ports.usage_metrics import (
     usage_metrics_providers,
 )
 from core.response import Page, PageParams
+from infra.billing.read import bucket_keys, shanghai_day_window, shanghai_today
 from modules.usage.permissions import READ_ALL
 from modules.usage.schema import (
     UsageBreakdownItemOut,
+    UsageCostGroupOut,
+    UsageCostItemOut,
+    UsageCostOut,
+    UsageCostSummaryOut,
+    UsageCostTrendPointOut,
     UsageGranularity,
     UsageOverviewOut,
     UsageRecordOut,
@@ -39,6 +54,8 @@ from modules.usage.schema import (
     UsageTemplateUserOut,
     UsageTrendPointOut,
 )
+
+logger = get_logger(__name__)
 
 #: 默认区间（天）。看板默认看最近一个月 —— 再短看不出趋势，再长没人等。
 DEFAULT_RANGE_DAYS = 30
@@ -50,6 +67,31 @@ MAX_RECORD_OFFSET = 10_000
 #: 单次查询允许的最大区间（天）。看板是给人看的统计，不是数据仓库；
 #: 一年以上的区间几乎没人看，却会把整张表扫一遍。
 MAX_RANGE_DAYS = 366
+
+
+def _utc_today() -> date:
+    """UTC 日历的「今天」：用量来源按 `created_at`（UTC）归日，默认区间跟它走。"""
+    return datetime.now(UTC).date()
+
+
+def _clamp_days(
+    start: date | None, end: date | None, *, default_end: date
+) -> tuple[date, date, bool]:
+    """把一对「日期」收敛成有序、未超长的区间（`end` 含）。
+
+    默认右端由调用方给：计数侧是 UTC 的今天，花费侧是上海的今天 —— 两边各自
+    与自己归日用的那张日历对齐，其余的收敛规则（写反互换、超长截断）只有一份。
+    """
+    resolved_end = end or default_end
+    resolved_start = start or (resolved_end - timedelta(days=DEFAULT_RANGE_DAYS - 1))
+    if resolved_start > resolved_end:
+        # 区间写反了：当作反过来读，比报错更省事（两个日期都是用户自己填的）
+        resolved_start, resolved_end = resolved_end, resolved_start
+    earliest = resolved_end - timedelta(days=MAX_RANGE_DAYS - 1)
+    clamped = resolved_start < earliest
+    if clamped:
+        resolved_start = earliest
+    return resolved_start, resolved_end, clamped
 
 
 class UsageService:
@@ -73,28 +115,56 @@ class UsageService:
             return UsageScope.MINE
         return scope
 
+    def _resolve_days(
+        self, start: date | None, end: date | None
+    ) -> tuple[date, date, bool]:
+        """把「日期」口径的入参收敛成一对有序、未超长的日期（`end` 含）。
+
+        默认右端是 **UTC** 的今天：用量来源按 `created_at`（UTC）归日。
+        """
+        return _clamp_days(start, end, default_end=_utc_today())
+
+    def _resolve_cost_days(
+        self, start: date | None, end: date | None
+    ) -> tuple[date, date, bool]:
+        """花费的日期区间：同一套收敛规则，但默认右端是 **上海日历** 的今天。
+
+        计数侧（`_resolve_days`）不动：用量按 UTC 归日，改它的默认值会让总览的
+        区间跟着变。花费按上海归日，所以「今天」也只能是上海今天，否则 UTC
+        16:00–24:00（上海次日 00:00–08:00）这段的扣费整段落在默认区间外。
+        """
+        return _clamp_days(start, end, default_end=shanghai_today())
+
     def _resolve_range(
         self, start: date | None, end: date | None
     ) -> tuple[datetime, datetime, bool]:
         """把「日期」口径的区间收敛成 UTC 的闭区间。
 
-        `end` 是**含**的：传 `2026-11-22` 表示含 11-22 当天。
+        `end` 是**含**的：传 `2026-11-22` 表示含 11-22 当天。用量来源按 UTC 归日
+        （`created_at` 本身就是 UTC），所以这里保持 UTC 日边界。
         """
-        today = datetime.now(UTC).date()
-        resolved_end = end or today
-        resolved_start = start or (resolved_end - timedelta(days=DEFAULT_RANGE_DAYS - 1))
-        if resolved_start > resolved_end:
-            # 区间写反了：当作反过来读，比报错更省事（两个日期都是用户自己填的）
-            resolved_start, resolved_end = resolved_end, resolved_start
-        earliest = resolved_end - timedelta(days=MAX_RANGE_DAYS - 1)
-        clamped = resolved_start < earliest
-        if clamped:
-            resolved_start = earliest
+        resolved_start, resolved_end, clamped = self._resolve_days(start, end)
         return (
             datetime.combine(resolved_start, time.min, tzinfo=UTC),
             datetime.combine(resolved_end, time.max, tzinfo=UTC),
             clamped,
         )
+
+    def _resolve_cost_range(
+        self, start: date | None, end: date | None
+    ) -> tuple[datetime, datetime]:
+        """花费的取数窗口：同一套日期口径，整段按 **上海日历日** 切（半开区间）。
+
+        花费按实际扣费时间的上海日归日（`infra.billing.read._bucket`），取数窗口
+        必须用同一张日历，**「今天」也不例外**。沿用 UTC 日边界会让两端各偏 8 小时
+        —— 首日上海 00:00–08:00 的扣费读不到（UTC 还是前一天），而末日之后上海
+        那半天（UTC 还是末日）却被算成末日；不传 `end` 时同理：UTC 16:00–24:00
+        （上海次日 00:00–08:00）按 UTC 的今天收口，上海「今天」整段不在区间里。
+        日期本身（写反、超长）的收敛规则与用量侧共用 `_clamp_days`，只有默认
+        右端的「今天」各按各的日历（`_resolve_cost_days` / `_resolve_days`）。
+        """
+        resolved_start, resolved_end, _clamped = self._resolve_cost_days(start, end)
+        return shanghai_day_window(resolved_start, resolved_end)
 
     def _query(
         self,
@@ -140,17 +210,22 @@ class UsageService:
 
         # 各来源并发取数：串行会把首屏延迟相加；每个 provider 自己开 session，
         # 结果仍各自是同一时刻的快照（跨来源不保证同一快照，见 L7）。
-        aggregates = list(
-            await asyncio.gather(
-                *(
-                    provider.aggregate(query)
-                    for _key, provider in usage_metrics_providers()
-                )
-            )
+        # **一个来源失败不影响其余来源**（`call_sources`）—— 否则视频那一路
+        # 挂了就整个看板 500，而生图那一路的数据是好的。
+        ok, failures = await call_sources(
+            usage_metrics_providers(),
+            lambda provider: provider.aggregate(query),
         )
+        aggregates = [aggregate for _key, aggregate in ok]
 
         summary = self._merge_summary(
-            aggregates, start_at, end_at, granularity, effective_scope, clamped=clamped
+            aggregates,
+            start_at,
+            end_at,
+            granularity,
+            effective_scope,
+            clamped=clamped,
+            failures=failures,
         )
         trend = self._merge_trend(aggregates, start_at, end_at, granularity)
         breakdown = self._merge_breakdown(aggregates, summary.total)
@@ -159,7 +234,11 @@ class UsageService:
             trend=trend,
             breakdown=breakdown,
             template_users=self._merge_template_users(aggregates),
-            sources=[agg.source for agg in aggregates],
+            # 取数失败的来源也要列出来：少了它，用户看到的是「这一路本来就是 0」
+            # —— 把故障伪装成没有数据，比报错更难查。
+            sources=sorted(
+                [agg.source for agg in aggregates] + [item.source for item in failures]
+            ),
         )
 
     def _merge_summary(
@@ -170,6 +249,7 @@ class UsageService:
         granularity: UsageGranularity,
         scope: UsageScope,
         clamped: bool = False,
+        failures: Sequence[SourceFailure] = (),
     ) -> UsageSummaryOut:
         total = succeeded = failed = pending = quantity = duration_sec = 0
         sources: list[UsageSourceOut] = []
@@ -190,6 +270,21 @@ class UsageService:
                     pending=item.pending,
                     quantity=item.quantity,
                     duration_sec=item.duration_sec,
+                )
+            )
+        # 取数失败的来源也进分项：数字全 0，但带 error —— 前端据此显示
+        # 「这一路没取到」，而不是让用户以为这段时间真的没有用量。
+        for item in failures:
+            sources.append(
+                UsageSourceOut(
+                    source=item.source,
+                    total=0,
+                    succeeded=0,
+                    failed=0,
+                    pending=0,
+                    quantity=0,
+                    duration_sec=0,
+                    error=item.error,
                 )
             )
         video_succeeded = next(
@@ -319,6 +414,56 @@ class UsageService:
         )
 
     # ------------------------------------------------------------------ #
+    # 花费
+    # ------------------------------------------------------------------ #
+    async def cost(
+        self,
+        *,
+        start: date | None = None,
+        end: date | None = None,
+        granularity: UsageGranularity = UsageGranularity.DAY,
+        scope: UsageScope = UsageScope.MINE,
+    ) -> UsageCostOut:
+        """区间花费：汇总 + 趋势 + 按人 + 按模板。
+
+        与 `overview` 的入参口径相同（含越权降级），但窗口按**上海日历日**切
+        （`_resolve_cost_range`）：计费事件按实际扣费时间的上海日归日，不传
+        `end` 时「今天」也是上海日历的今天。数据来自计费端口而不是业务表；
+        端口未接上或读失败时返回中性值：看板照常能看用量，只是花费那一块
+        显示「暂无数据」。趋势**始终**按区间补零 —— 空数组会让折线没有轴，
+        前端只能退化成「这个区间不存在」。
+        """
+        start_at, end_at = self._resolve_cost_range(start, end)
+        effective_scope = self._resolve_scope(scope)
+        port = billing()
+        if port is None:
+            return _neutral_cost(start_at, end_at, granularity)
+        try:
+            aggregate = await port.usage_cost(
+                CostQuery(
+                    start_at=start_at,
+                    end_at=end_at,
+                    granularity="week" if granularity == UsageGranularity.WEEK else "day",
+                    owner_id=self._actor.id if effective_scope == UsageScope.MINE else None,
+                )
+            )
+        except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让看板跟着挂
+            logger.warning("读取用量花费失败，按未知处理", exc_info=True)
+            return _neutral_cost(start_at, end_at, granularity)
+        return UsageCostOut(
+            summary=UsageCostSummaryOut(
+                total_fen=aggregate.total_fen,
+                actual_fen=aggregate.actual_fen,
+                converted_fen=aggregate.converted_fen,
+                covered_tasks=aggregate.covered_tasks,
+                uncovered_tasks=aggregate.uncovered_tasks,
+            ),
+            trend=_merge_cost_trend(aggregate.trend, start_at, end_at, granularity),
+            by_user=[_cost_group(item) for item in aggregate.by_user],
+            by_template=[_cost_group(item) for item in aggregate.by_template],
+        )
+
+    # ------------------------------------------------------------------ #
     # 明细
     # ------------------------------------------------------------------ #
     async def records(
@@ -347,10 +492,14 @@ class UsageService:
             offset=page_params.offset,
         )
 
+        # 同样逐来源隔离：一路取数失败不该让整个明细接口 500。
+        ok, _failures = await call_sources(
+            usage_metrics_providers(),
+            lambda provider: provider.records(query),
+        )
         collected: list[UsageRecord] = []
         total = 0
-        for _key, provider in usage_metrics_providers():
-            page = await provider.records(query)
+        for _key, page in ok:
             total += page.total
             collected.extend(page.items)
 
@@ -358,6 +507,7 @@ class UsageService:
         # （视频按时间排完，生图排在后面 —— 但全局顺序应该是按时间的）。
         collected.sort(key=lambda record: (as_utc(record.created_at), record.id), reverse=True)
         window = collected[page_params.offset : page_params.offset + page_params.limit]
+        costs = await _load_costs(window)
         items = [
             UsageRecordOut(
                 id=record.id,
@@ -372,6 +522,9 @@ class UsageService:
                 owner_id=record.owner_id,
                 owner_name=record.owner_name,
                 detail_url=record.detail_url,
+                template_key=record.template_key,
+                template_name=record.template_name,
+                cost=_cost_item(costs.get(record.source, {}).get(record.id)),
             )
             for record in window
         ]
@@ -395,12 +548,154 @@ def _zero_point(bucket: str) -> UsageTrendPointOut:
     )
 
 
+def _zero_cost_point(bucket: str) -> UsageCostTrendPointOut:
+    """一个没花钱的桶（口径同 `_zero_point`：显式给全 0）。"""
+    return UsageCostTrendPointOut(
+        bucket=bucket,
+        amount_fen=0,
+        actual_fen=0,
+        converted_fen=0,
+    )
+
+
+def _merge_cost_trend(
+    trend: tuple[CostBucket, ...],
+    start_at: datetime,
+    end_at: datetime,
+    granularity: UsageGranularity,
+) -> list[UsageCostTrendPointOut]:
+    """花费趋势补零。
+
+    计费读模型只报「有事件的桶」；空的那天由这里补 0 —— 与用量趋势同一个
+    理由：折线跳过一天会被读成「那天没花钱」，而不是「那天花了 0」。
+
+    轴的唯一来源是 `infra.billing.read.bucket_keys`（`Asia/Shanghai`，周取
+    周一）：它与读模型给事件归日用的是同一套规则，与取数窗口也是同一张日历，
+    所以轴上恰好是请求的那几天（含两端），不多一列也不少一列。
+    """
+    axis = bucket_keys(
+        start_at,
+        end_at,
+        "week" if granularity == UsageGranularity.WEEK else "day",
+    )
+    merged = {bucket: _zero_cost_point(bucket) for bucket in axis}
+    for item in trend:
+        point = merged.get(item.bucket)
+        if point is None:
+            # 同一口径下不会发生：轴覆盖了区间里事件可能落到的每一个桶。
+            # 真出现说明端口与轴不是一套日历，多画一列会把区间外的钱算进来。
+            logger.warning("用量花费的桶不在请求区间内，已忽略 bucket=%s", item.bucket)
+            continue
+        point.amount_fen = item.amount_fen
+        point.actual_fen = item.actual_fen
+        point.converted_fen = item.converted_fen
+    return [merged[bucket] for bucket in axis]
+
+
+def _cost_group(item: CostGroup) -> UsageCostGroupOut:
+    """端口的一组（按人 / 按模板）→ 出参。两处共用一份映射，口径不会漂。"""
+    return UsageCostGroupOut(
+        key=item.key,
+        label=item.label,
+        amount_fen=item.amount_fen,
+        actual_fen=item.actual_fen,
+        converted_fen=item.converted_fen,
+        tasks=item.tasks,
+    )
+
+
+def _neutral_cost(
+    start_at: datetime,
+    end_at: datetime,
+    granularity: UsageGranularity,
+) -> UsageCostOut:
+    """没有计费数据时的中性值：全零汇总、补零趋势与空分解。
+
+    `amount_fen` 为 null 说的是「不知道这一条花了多少」；这里已经是聚合，
+    没有可 null 的单条金额 —— 全 0 表示「读不出任何花费」，前端据空列表
+    显示「暂无数据」。中性的是**数字**，不是趋势的形状：轴照样按区间补齐，
+    否则折线没有可画的东西。
+    """
+    return UsageCostOut(
+        summary=UsageCostSummaryOut(
+            total_fen=0,
+            actual_fen=0,
+            converted_fen=0,
+            covered_tasks=0,
+            uncovered_tasks=0,
+        ),
+        trend=_merge_cost_trend((), start_at, end_at, granularity),
+        by_user=[],
+        by_template=[],
+    )
+
+
+def _cost_item(cost: TaskCost | None) -> UsageCostItemOut:
+    """端口结果 → 明细里的花费。没有记录就是 `unknown`，不是 0。
+
+    明细不按 `billing_mode` 做「免费队列」覆盖：生图作业没有这个字段。供应商
+    明确上报 0 元时照抄 `settled + 0`（前端显示 ¥0.00），不改成 `free`。
+    """
+    if cost is None:
+        return UsageCostItemOut()
+    return UsageCostItemOut(
+        amount_fen=cost.amount_fen,
+        state=cost.state,
+        kind=cost.kind,
+        converted=cost.converted,
+        refunded_fen=cost.refunded_fen,
+        occurred_at=cost.occurred_at,
+    )
+
+
+async def _load_costs(records: list[UsageRecord]) -> dict[str, dict[str, TaskCost]]:
+    """按来源批量取一页记录的花费：`{source: {task_id: cost}}`。
+
+    计费是**次要数据源**：端口没接上、或读失败时返回空表，调用方按「没有计费
+    数据」处理 —— 事件表缺列 / 迁移没跑 / 数据库抖动都不该让明细页 500。
+
+    一次来源一次查询（不是逐条）：一页最多几十条，逐条查会把延迟按条数相加。
+    `asyncio.CancelledError` 继承自 `BaseException`，下面的 `except Exception`
+    捕不到它，取消语义不受影响。
+    """
+    port = billing()
+    if port is None or not records:
+        return {}
+    by_source: dict[str, list[str]] = {}
+    for record in records:
+        by_source.setdefault(record.source, []).append(record.id)
+    costs: dict[str, dict[str, TaskCost]] = {}
+    for source in sorted(by_source):
+        try:
+            costs[source] = await port.task_costs(
+                source=source, task_ids=by_source[source]
+            )
+        except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让明细页跟着挂
+            logger.warning(
+                "读取用量明细花费失败，按未知处理 source=%s count=%d",
+                source,
+                len(by_source[source]),
+                exc_info=True,
+            )
+            costs[source] = {}
+    return costs
+
+
 def _bucket_keys(
     start_at: datetime,
     end_at: datetime,
     granularity: UsageGranularity,
 ) -> list[str]:
-    """区间内应有的全部时间桶（用来补零）。"""
+    """区间内应有的全部时间桶（**用量**趋势补零用）。
+
+    口径必须跟来源的桶一致：`core.ports.usage_metrics.bucket_key` 把
+    `created_at`（UTC）按 **UTC 日历**归日，所以补零轴也按 UTC 走。换成上海
+    日历会让「来源给的桶」和「补零的轴」各用一套日历 —— 那是这次花费侧修掉
+    的同一个毛病，不能搬到用量上。
+
+    花费趋势的轴在 `infra.billing.read.bucket_keys`（`Asia/Shanghai`），因为
+    计费事件本来就按上海归日。两边各自与自己的事件口径对齐。
+    """
     keys: list[str] = []
     cursor = start_at
     step = timedelta(days=7 if granularity == UsageGranularity.WEEK else 1)

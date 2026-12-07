@@ -13,6 +13,7 @@ import { Button } from '@/shared/ui';
  */
 export function TaskBulkBar({
   count,
+  note,
   busy,
   onSelectAll,
   onClear,
@@ -23,6 +24,8 @@ export function TaskBulkBar({
   canDelete = true,
 }: {
   count: number;
+  /** 批量条上的一句补充（例如「其中 2 项不在当前页」）。 */
+  note?: string;
   busy?: boolean;
   onSelectAll: () => void;
   onClear: () => void;
@@ -35,9 +38,14 @@ export function TaskBulkBar({
 }) {
   if (count <= 0) return null;
   return (
-    <div className="flex items-center gap-1.5 rounded-lg border border-primary-line bg-primary-soft/60 py-1 pl-2.5 pr-1">
-      <span className="text-meta font-medium tabular-nums text-primary-deep">已选 {count} 项</span>
-      <span className="mx-0.5 h-3.5 w-px bg-primary-line" aria-hidden />
+    /* 批量条是**浮在底部**的，不占文档流。
+       它原来摆在页签那一行：勾选一下它就插进文档流，把下面整排卡片顶下去 11px
+       （实测 layout-shift 0.00425，页签行自己都被带着往下挪）。
+       资产库的批量条本来就是这个做法（sticky bottom-3），这里跟它一致。 */
+    <div className="sticky bottom-3 z-20 mt-3 flex flex-wrap items-center gap-1.5 rounded-card border border-primary-line bg-panel px-2.5 py-2 shadow-float">
+      <span className="text-body font-semibold tabular-nums text-ink">已选 {count} 项</span>
+      {note ? <span className="text-micro text-ink-mute">{note}</span> : null}
+      <span className="mx-0.5 h-3.5 w-px bg-line-soft" aria-hidden />
       <Button size="sm" variant="ghost" icon={<Download size={12} />} onClick={onDownload}>
         下载
       </Button>
@@ -65,7 +73,7 @@ export function TaskBulkBar({
           删除
         </Button>
       )}
-      <span className="mx-0.5 h-3.5 w-px bg-primary-line" aria-hidden />
+      <span className="mx-0.5 h-3.5 w-px bg-line-soft" aria-hidden />
       <Button size="sm" variant="ghost" onClick={onSelectAll}>
         全选
       </Button>

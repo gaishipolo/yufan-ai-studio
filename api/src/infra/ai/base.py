@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
+from core.ports.billing import BillingSample
+
 
 class Capability(StrEnum):
     """生成能力。新增能力（如 3D、配音）只需在此加一项。"""
@@ -28,10 +30,15 @@ class GenerationState(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
     @property
     def terminal(self) -> bool:
-        return self in (GenerationState.SUCCEEDED, GenerationState.FAILED)
+        return self in (
+            GenerationState.SUCCEEDED,
+            GenerationState.FAILED,
+            GenerationState.CANCELLED,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +78,8 @@ class GenerationProgress:
     # 虽然也是 https://，但**不能**当成可长期访问的直链兜底：必须搬进平台对象存储，
     # 搬迁失败应重试并在耗尽后判失败，而不是把临时地址写进库。
     persist_required: bool = False
+    # 驱动解析到的消耗（积分或金额）。框架据此落计费事件；不带 = 该驱动不支持计费。
+    billing: BillingSample | None = None
 
     def __post_init__(self) -> None:
         """在 provider 边界把状态归一成枚举。
@@ -197,6 +206,17 @@ class PollPacing(Protocol):
 
 
 @runtime_checkable
+class CancelCapable(Protocol):
+    """供应商是否支持「取消上游任务」的显式声明。
+
+    不声明 = 不支持。与 `supports_poll` 同一条约定：缺省按能力缺失处理，
+    不要拿 `cancel()` 的空实现当作「已取消」。
+    """
+
+    supports_cancel: bool
+
+
+@runtime_checkable
 class SubmitBudget(Protocol):
     """提交这一步的预算（秒）。没声明按框架默认值。"""
 
@@ -242,6 +262,41 @@ class InlineReferencesCapable(Protocol):
     """
 
     inline_references: bool
+
+
+# --------------------------------------------------------------------------- #
+# 可选计费能力：同样是协议 + isinstance
+#
+# 与上面同一套理由：用 `getattr(provider, "fetch_settled_billing", None)` 探测，
+# 方法名写错只会安静地退化成「这个供应商不结算」，账单差额永远查不出来。
+# --------------------------------------------------------------------------- #
+
+
+@runtime_checkable
+class SettledBillingCapable(Protocol):
+    """能在任务终态后再拉一次真实结算值（例：供应商的消费明细接口）。"""
+
+    async def fetch_settled_billing(
+        self, *, task_id: str, external_ref: str
+    ) -> BillingSample | None: ...
+
+
+@runtime_checkable
+class MutableBillingDeclared(Protocol):
+    """声明账务会被供应商事后修正，对账时需要复查已结算值。"""
+
+    billing_mutable: bool
+
+
+@runtime_checkable
+class CreditBillingDeclared(Protocol):
+    """声明账务以积分为单位：运维页据此生成该驱动的「积分 → 人民币」换算项。
+
+    按金额计费的驱动（含免费）不声明：给它们摆一个换算比例，运维会以为
+    填了就能让账单出现数字，而实际读的永远是供应商直接给的金额。
+    """
+
+    billing_credits: bool
 
 
 @dataclass(frozen=True, slots=True)

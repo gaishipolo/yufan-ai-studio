@@ -4,6 +4,7 @@ import { driverApi } from '@/entities/model/api/driver.api';
 import { modelKeys } from '@/entities/model/api/model.queries';
 import { Button, FormField, Notice, Panel, Switch, TextInput } from '@/shared/ui';
 import type { ConfigItemOut } from '@/shared/api/schema';
+import { changedFields } from './draft';
 import { ApiError } from '@/shared/api/types';
 
 /**
@@ -257,7 +258,9 @@ export default function RuntimeConfigSection() {
       }
       return fresh;
     });
-    setSaved(null);
+    // 这里**不**清 saved：保存成功会 invalidate 配置查询，refetch 回来的新
+    // data 正是这次保存的结果。在这里清掉会让「已生效」一闪而过。
+    // 用户下一次编辑（change / toggle）时才清。
   }, [data]);
 
   const mutation = useMutation({
@@ -277,11 +280,9 @@ export default function RuntimeConfigSection() {
   const editableItems = items.filter((item) => item.editable !== false);
   // 开关是即时动作：切换就保存，不参与「保存配置」这一批
   const batchItems = editableItems.filter((item) => item.inputType !== 'boolean');
-  // 密钥的「原值」视为空：掩码在 placeholder 里，不是输入框的值，输入才算改
-  const baseline = (item: ConfigItemOut) => (item.secret ? '' : (item.value ?? ''));
-  const hasDraft = batchItems.some(
-    (item) => (drafts[item.key] ?? '') !== baseline(item),
-  );
+// 「有改动」的判定在 draft.ts：只有回填过的字段才算改动。
+  const changed = changedFields(drafts, batchItems);
+  const hasDraft = changed.length > 0;
   // 前端先挡一道非法值（零、负数、超范围）：后端同样会拒，但没必要先让人等一次往返。
   const hasInvalid = batchItems.some(
     (item) => integerError(item, drafts[item.key] ?? '') !== undefined,
@@ -308,9 +309,8 @@ export default function RuntimeConfigSection() {
   function save() {
     setSaved(null);
     const values: Record<string, string> = {};
-    for (const item of batchItems) {
-      const draft = drafts[item.key] ?? '';
-      if (draft !== baseline(item)) values[item.key] = draft;
+    for (const item of changed) {
+      values[item.key] = drafts[item.key];
     }
     mutation.mutate({ values });
   }
@@ -407,20 +407,40 @@ export default function RuntimeConfigSection() {
                 );
               }
 
-              if (groupItems.every((item) => item.inputType === 'boolean')) {
+              /* 组里混着开关与数字项时**逐项**渲染。
+                 原来要求整组都是 boolean 才给开关，否则一个开关会退化成一个
+                 要手输 true/false 的文本框 —— 用户根本看不出它是开关。
+                 而本组件的约定一直是「开关是即时动作：切换就保存，不参与
+                 「保存配置」这一批」，逐项渲染才是与这个约定一致的做法。 */
+              if (groupItems.some((item) => item.inputType === 'boolean')) {
                 return (
                   <section key={group} aria-labelledby={titleId}>
                     <SectionHeading id={titleId} title={group} />
                     <div className="mt-3 flex flex-col gap-2">
-                      {groupItems.map((item) => (
-                        <SwitchRow
-                          key={item.key}
-                          item={item}
-                          checked={(drafts[item.key] ?? '') === 'true'}
-                          disabled={mutation.isPending}
-                          onToggle={toggle}
-                        />
-                      ))}
+{groupItems.map((item) =>
+                        item.inputType === 'boolean' ? (
+                          <SwitchRow
+                            key={item.key}
+                            item={item}
+                            checked={(drafts[item.key] ?? '') === 'true'}
+                            disabled={mutation.isPending}
+                            onToggle={toggle}
+                          />
+                        ) : (
+                          /* 同一组里，开关有底座、数字项没有，视觉就参差了。
+                             组里混着两类时，非开关项也套上同一个底座。 */
+                          <div
+                            key={item.key}
+                            className="rounded-card border border-line-soft bg-panel-soft/60 px-3.5 py-3"
+                          >
+                            <ConfigRow
+                              item={item}
+                              value={drafts[item.key] ?? ''}
+                              onChange={change}
+                            />
+                          </div>
+                        ),
+                      )}
                     </div>
                   </section>
                 );
@@ -434,27 +454,14 @@ export default function RuntimeConfigSection() {
                     hint={group === '白名单' ? '必填；留空会让落盘与外部入库静默降级' : undefined}
                   />
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {groupItems.map((item) =>
-                      // 同一组里可能既有数字输入又有开关（如「混剪」）：按项渲染，
-                      // 不再用「整组都是开关」去决定布局。
-                      item.inputType === 'boolean' ? (
-                        <div key={item.key} className="md:col-span-2">
-                          <SwitchRow
-                            item={item}
-                            checked={(drafts[item.key] ?? '') === 'true'}
-                            disabled={mutation.isPending}
-                            onToggle={toggle}
-                          />
-                        </div>
-                      ) : (
-                        <ConfigRow
-                          key={item.key}
-                          item={item}
-                          value={drafts[item.key] ?? ''}
-                          onChange={change}
-                        />
-                      ),
-                    )}
+                    {groupItems.map((item) => (
+                      <ConfigRow
+                        key={item.key}
+                        item={item}
+                        value={drafts[item.key] ?? ''}
+                        onChange={change}
+                      />
+                    ))}
                   </div>
                 </section>
               );

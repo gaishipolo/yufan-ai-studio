@@ -97,6 +97,11 @@ def test_delete_is_idempotent_even_if_the_file_vanishes_midway(
     asyncio.run(storage.delete("assets/gone.bin"))  # 不该抛
     asyncio.run(storage.delete("assets/gone.bin"))  # 真的不存在也不该抛
 
+    # 幂等之外还要钉住「文件确实没了」：只断言不抛的话，
+    # 「什么都没删」也是绿的。
+    # 用 is_file 而不是 exists：上面把 Path.exists 换成了恒真。
+    assert not target.is_file()
+
 
 def test_put_file_keeps_bytes_when_source_is_the_target(
     storage: LocalStorage, tmp_path: Path

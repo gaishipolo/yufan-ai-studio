@@ -36,7 +36,7 @@ from modules.task.feed_schema import (
     TaskFeedStats,
 )
 from modules.task.schema import TaskListQuery
-from modules.task.service import TaskService
+from modules.task.service import TaskService, cost_out, load_costs
 
 logger = get_logger(__name__)
 
@@ -101,7 +101,7 @@ async def list_feed(
             warnings.append("生图任务暂时无法读取，请稍后刷新；当前统计不含生图任务。")
 
     stats = TaskFeedStats()
-    for name in ("all", "running", "completed", "failed", "attention"):
+    for name in ("all", "running", "completed", "failed", "attention", "cancelled"):
         setattr(stats, name, getattr(stats, name) + getattr(image_page.stats, name))
     base = service.repo.base_query(query, actor) if want_video else None
     if base is not None:
@@ -110,6 +110,7 @@ async def list_feed(
         stats.running += video_stats.running + video_stats.queued
         stats.completed += video_stats.completed
         stats.failed += video_stats.failed
+        stats.cancelled += video_stats.cancelled
 
     image_total = image_page.total
 
@@ -130,6 +131,13 @@ async def list_feed(
             warnings=warnings,
         )
     candidates.extend(image_item(item) for item in image_page.items)
+    # 两路各自一次批量取花费（视频/生图是两套上游记录，端口按 source 分开查）。
+    # 生图没有 `billingMode`，不会覆盖成 `free`。
+    image_costs = await load_costs(
+        source="image", task_ids=[item.id for item in image_page.items]
+    )
+    for entry in candidates:
+        entry.cost = cost_out(image_costs.get(entry.id))
     video_total = 0
     if base is not None:
         rows, video_total = await service.repo.feed_candidates(
@@ -147,9 +155,12 @@ async def list_feed(
         # 一页一次把派生任务查出来（去字幕版的进度要显示在卡片上），
         # 别在卡片里逐个请求：48 张卡就是 48 次数据库往返。
         variants = await service.subtitle_variants([row.id for row in rows])
+        video_costs = await load_costs(source="video", task_ids=[row.id for row in rows])
         for index, row in enumerate(rows):
             video = service.to_out(row, favorited=row.id in favorites)
             video.subtitle_erase = variants.get(row.id)
+            # 免费队列按任务落库的 `billingMode` 覆盖状态，其余照抄端口。
+            video.cost = cost_out(video_costs.get(row.id), billing_mode=row.billing_mode)
             # 封面是 `TaskOut` 的字段，需要现签；成片地址**不在** `TaskOut` 里
             # （详情接口刻意不返回它，成片只走外层 `TaskFeedItem.outputUrl`），
             # 所以这里不要去设 `video.output_url` —— 那是个不存在的字段，
@@ -168,6 +179,7 @@ async def list_feed(
                     output_url=signed[index * 2] or None,
                     error_message=video.error_message,
                     video=video,
+                    cost=video.cost,
                 )
             )
     total = video_total + image_total

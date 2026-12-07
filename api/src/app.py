@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from api.discovery import active_modules
-from api.errors import register_exception_handlers
+from api.errors import UnhandledErrorMiddleware, register_exception_handlers
 from api.middleware import (
     DEFAULT_RATE_LIMIT_EXCLUDE,
     GlobalRateLimitMiddleware,
@@ -36,7 +36,7 @@ from core.logging import get_logger, setup_logging
 from core.permissions import catalog
 from core.scheduler import Scheduler, periodic_jobs
 from core.security import shutdown_hash_pool
-from db.session import dispose_engine, init_db
+from db.session import dispose_engine
 from infra import get_queue
 from workers import Worker, handler_names
 
@@ -97,6 +97,16 @@ def load_extension_points() -> None:
     from db import outbox as _outbox  # noqa: F401
     from generation import worker as _generation_worker  # noqa: F401
 
+    # 计费端口实现：import 即注册（未注册时各读接口返回中性值）。
+    from infra import billing as _billing  # noqa: F401
+
+    # 选主租约存储：core 只声明窄协议（不反向 import infra），实现在这里接线。
+    # `LEADER_ELECTOR=backend` 时 core 直接用这份实现；没接线就响亮失败，
+    # 绝不静默退回 local 选主（多实例各跑一份不可逆删除）。
+    from infra.archive import bind_core_lease_store
+
+    bind_core_lease_store()
+
 
 async def _bootstrap_dev_schema() -> None:
     """开发/测试环境的建表：按判据分流，只有一条建表路径。
@@ -116,30 +126,10 @@ async def _bootstrap_dev_schema() -> None:
     **迁移失败不阻断启动**：开发环境里迁移写错了还要改代码继续调，
     起不来的话连改都改不了。失败会记 error 日志，`app doctor` 也会报出来。
     """
-    from db.migrations import SchemaAction, plan_schema_bootstrap, upgrade_to_head
-    from db.session import get_engine
+    from db.migrations import apply_schema_bootstrap
 
-    engine = get_engine()
-    plan = await plan_schema_bootstrap(engine)
-    if plan.action == SchemaAction.CREATE_ALL:
-        logger.info("按 ORM 元数据建表：%s", plan.reason)
-        await init_db()
-        return
-    if plan.action == SchemaAction.NONE:
-        logger.info("schema 维持现状：%s", plan.reason)
-        return
-
-    logger.info("升级数据库：%s", plan.reason)
-    try:
-        await asyncio.to_thread(upgrade_to_head)
-    except Exception as exc:  # noqa: BLE001 - 迁移失败不该让开发环境起不来
-        logger.error(
-            "自动迁移失败：%s: %s。请手工执行 `alembic upgrade head` 看清原因。",
-            type(exc).__name__,
-            exc,
-        )
-        return
-    logger.info("数据库已升到 head（%s）", plan.head)
+    # 判据与实现在 `db/migrations.py`：`app init-db` 与 `app seed` 走同一份。
+    await apply_schema_bootstrap(allow_migration_failure=True)
 
 
 async def _load_runtime_config(resolver: RuntimeSettingsResolver) -> None:
@@ -482,6 +472,11 @@ def create_app() -> FastAPI:
     # 否则「谁被限了」只能靠猜。默认关闭（额度 0 时整层透传，零开销）。
     # `/assets` 是前端打包出来的静态文件，一个人打开一个页面就是十几个请求：
     # 把它们算进按 IP 的限流桶，等于「页面越复杂越容易 429」，所以一并排除。
+    # **兜底 500 必须落在最内层**：它接住的异常不再往外传，而它生成的 500 响应
+    # 会向外流经 RequestContext（补 X-Request-Id）与 CORS（补跨域头）。
+    # Starlette 的 add_middleware 把新项插到列表最前（= 最外层），所以**最先
+    # 加的反而最内层** —— 这里必须放在其它中间件之前。
+    app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(
         GlobalRateLimitMiddleware,
         limit_per_min=settings.rate_limit_global_per_min,

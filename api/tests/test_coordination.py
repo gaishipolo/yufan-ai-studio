@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
+import os
+import time
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -225,3 +229,133 @@ def test_a_live_takeover_ticket_blocks_a_second_winner() -> None:
 
     assert BackendLeaderElector(storage=storage, instance_id="b").acquire("asset.gc") is False
     assert storage.data[LEASE_KEY]["expiresAt"] == 0  # 旧租约没被动过
+
+
+class _TimedStorage(_MemoryLeaseStorage):
+    """能报修改时间的假驱动（用来模拟「这份文件刚被改过」）。"""
+
+    def __init__(self, modified_at: float | None = None) -> None:
+        super().__init__()
+        self.modified = modified_at
+
+    def modified_at(self, key: str) -> Any:
+        if self.modified is None:
+            return None
+        return datetime.fromtimestamp(self.modified, UTC)
+
+
+def test_a_corrupted_lease_can_be_taken_over() -> None:
+    """租约文件读不动（写者崩在写文件中途）→ 必须能接管，不能永远 False。
+
+    早先的实现把「读不动」与「不存在」都当成「不存在」→ `create` 因文件已
+    存在永远返回 False → 接管路径进不去 → 回收站 GC、工作区 GC、导出回收、
+    自动备份全部永久停摆，只有一条 debug 日志。
+    """
+    storage = _MemoryLeaseStorage()
+    storage.data[LEASE_KEY] = '{"holder": "a", "expiresAt"'  # 半截 JSON
+    elector = BackendLeaderElector(storage=storage, instance_id="b")  # type: ignore[arg-type]
+
+    assert elector.acquire("asset.gc") is True
+    assert storage.data[LEASE_KEY]["holder"] == "b"
+
+
+def test_a_freshly_modified_corrupted_lease_is_left_alone() -> None:
+    """刚被改过的损坏租约先不接管：它可能正有人在发布内容。
+
+    独占创建与内容发布之间有一个极短的窗口，读者会看到**空文件**。抢走一个
+    正在发布的租约 = 两个实例同时当 leader，一起跑不可逆的删除。
+    """
+    storage = _TimedStorage(modified_at=time.time())
+    storage.data[LEASE_KEY] = "{"
+    elector = BackendLeaderElector(storage=storage, instance_id="b")  # type: ignore[arg-type]
+
+    assert elector.acquire("asset.gc") is False
+    assert storage.data[LEASE_KEY] == "{", "一个可能正在发布的租约被抢走了"
+
+
+def test_the_grace_period_boundary_is_where_it_says() -> None:
+    """宽限期的边界要钉住：刚改过的放过，老的接管。
+
+    宽限期拿「**写者**的文件系统时钟」比「**读者**的墙钟」——写者时钟慢几秒
+    是常见情况（集群里各实例的墙钟本来就可能差几秒），所以边界附近的行为
+    必须明确：差几秒 → 放过；超过宽限期 → 接管。
+    """
+    fresh = _TimedStorage(modified_at=time.time() - 5)
+    fresh.data[LEASE_KEY] = "{"
+    assert BackendLeaderElector(storage=fresh, instance_id="b").acquire("asset.gc") is False
+    assert fresh.data[LEASE_KEY] == "{", "刚改过的损坏租约被抢走了"
+
+    old = _TimedStorage(modified_at=time.time() - 31)
+    old.data[LEASE_KEY] = "{"
+    assert BackendLeaderElector(storage=old, instance_id="b").acquire("asset.gc") is True
+    assert old.data[LEASE_KEY]["holder"] == "b"
+
+
+def test_a_corrupted_takeover_ticket_does_not_lock_the_task_forever() -> None:
+    """接管标记读不动（上一位接管者崩在写标记的路上）→ 不能永久挡住接管。"""
+    storage = _MemoryLeaseStorage()
+    first = BackendLeaderElector(storage=storage, instance_id="a")  # type: ignore[arg-type]
+    assert first.acquire("asset.gc", ttl=0.001) is True
+    storage.data[LEASE_KEY]["expiresAt"] = 0
+    storage.data[BackendLeaderElector._ticket_key("asset.gc", 0.0)] = "{半截"
+
+    second = BackendLeaderElector(storage=storage, instance_id="b")  # type: ignore[arg-type]
+    assert second.acquire("asset.gc") is True
+    assert storage.data[LEASE_KEY]["holder"] == "b"
+
+
+def test_a_corrupted_lease_self_heals_on_the_real_file_driver(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同样的自愈要在**真的本地驱动**上成立。
+
+    内存假驱动验的是逻辑；这条验的是「真有一个半截 JSON 躺在租约文件里」时，
+    另一个实例能不能把它接管过去 —— 落盘、`os.replace` 发布、`O_EXCL` 独占
+    这些只有真驱动才走得到。
+    """
+    from infra.archive.local import LocalArchiveStorage, get_archive_settings
+
+    monkeypatch.setattr(get_archive_settings(), "root", str(tmp_path))
+    storage = LocalArchiveStorage()
+
+    lease = tmp_path / "system/leases/asset.gc.json"
+    lease.parent.mkdir(parents=True, exist_ok=True)
+    lease.write_text('{"holder": "a", "expiresAt"', encoding="utf-8")  # 半截 JSON
+    # 看起来「不是刚改过」：宽限期只放过最近 30 秒内的文件
+    old = time.time() - 120
+    os.utime(lease, (old, old))
+
+    elector = BackendLeaderElector(storage=storage, instance_id="b")
+    assert elector.acquire("asset.gc") is True
+    assert json.loads(lease.read_text(encoding="utf-8"))["holder"] == "b"
+
+
+def test_release_does_not_delete_a_lease_it_cannot_read() -> None:
+    """租约读不动时不能删：不知道是不是自己的，删了可能把别人的租约拆掉。"""
+    storage = _MemoryLeaseStorage()
+    storage.data[LEASE_KEY] = "{半截"
+    BackendLeaderElector(storage=storage, instance_id="b").release("asset.gc")
+    assert storage.data[LEASE_KEY] == "{半截"
+
+
+def test_a_stale_corrupt_read_cannot_delete_a_healthy_lease() -> None:
+    """拿着旧的「损坏租约」读结果，不能删掉后来人写好的正常租约。
+
+    删了它，它的持有者还以为自己是 leader，我们又建一份 —— 两个 leader 同时跑
+    不可逆的删除。接管前必须重新确认这一行还是「读不动」。
+    """
+    storage = _RacyStorage()
+    storage.data[LEASE_KEY] = "{半截"
+    # B 先接管：租约变回健康的
+    assert BackendLeaderElector(storage=storage, instance_id="b").acquire("asset.gc") is True
+    assert storage.data[LEASE_KEY]["holder"] == "b"
+    # B 的接管票据已经过期（模拟很久之后又有实例撞上损坏读结果）
+    storage.data[BackendLeaderElector._broken_ticket_key("asset.gc")] = {
+        "holder": "b",
+        "takenAt": 0.0,
+    }
+    # A 握着一份旧的「损坏」读结果（prime 复制的是**当时**的数据，所以直接压入）
+    storage.stale.append("{半截")
+
+    assert BackendLeaderElector(storage=storage, instance_id="a").acquire("asset.gc") is False
+    assert storage.data[LEASE_KEY]["holder"] == "b", "A 把 B 的正常租约删了"

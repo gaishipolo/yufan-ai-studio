@@ -25,7 +25,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any, cast
+
 import sqlalchemy as sa
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -35,6 +39,29 @@ from modules.template_pack.spec_schema import TagIn, TagOut, TagParentIn
 
 #: 与素材库一致：最多两级（维度 / 取值）。
 MAX_TAG_DEPTH = 2
+
+
+async def write_spec_tag_ids(
+    session: AsyncSession, spec_id: str, tag_ids: Sequence[str]
+) -> int:
+    """改一条模板的 `tag_ids`，**不推进 `updated_at`**。返回受影响行数。
+
+    打标签、删词表都是**分类**动作，不是编辑。列表按 `updated_at desc` 排，
+    推进它会让刚改过标签的卡片跳到第一格，浏览器滚动锚点跟着被移动的节点走，
+    把滚到列表底部的人带回顶部。分类写入只有这一处，两个入口共用。
+
+    `updated_at = updated_at` 必须显式写进 SET 才能压住 `TimestampMixin` 的
+    onupdate；`synchronize_session=False` 避免 ORM 对表达式求值失败后退化成
+    fetch。代价是 identity map 里的行不会自动更新——调用方要展示数据时自己
+    `refresh`（session 是 `expire_on_commit=False`，commit 不会代劳）。
+    """
+    result = await session.execute(
+        sa.update(TemplateSpec)
+        .where(TemplateSpec.id == spec_id)
+        .values(tag_ids=list(tag_ids), updated_at=TemplateSpec.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    return int(cast(CursorResult[Any], result).rowcount or 0)
 
 
 async def all_tags(session: AsyncSession) -> list[TemplateTag]:
@@ -128,7 +155,11 @@ class TagService:
         self.session = session
 
     async def list_tags(
-        self, actor: CurrentUser, *, scope: str = "all"
+        self,
+        actor: CurrentUser,
+        *,
+        scope: str = "all",
+        status: str = "published",
     ) -> list[TagOut]:
         """词表 + 每个标签的模板数。
 
@@ -137,6 +168,9 @@ class TagService:
         - `mine`（模板封装）：本人、未删除的全部状态；
         - `published`（模板库）：所有已发布、未删除；
         - `all`：全部未删除。
+
+        `scope=published` 时必须同时给 `status`：模板库默认只看已发布，
+        切到测试中时计数也必须只算测试中，否则会出现“标签写 3、点进去 0 条”。
         """
         rows = await all_tags(self.session)
         _parent, depth, path = tree_index(rows)
@@ -144,7 +178,7 @@ class TagService:
         if scope == "mine":
             spec_stmt = spec_stmt.where(TemplateSpec.owner_id == actor.id)
         elif scope == "published":
-            spec_stmt = spec_stmt.where(TemplateSpec.status == "published")
+            spec_stmt = spec_stmt.where(TemplateSpec.status == status)
         specs = (await self.session.scalars(spec_stmt)).all()
         counts: dict[str, int] = {row.id: 0 for row in rows}
         children = children_of(rows)
@@ -294,10 +328,11 @@ class TagService:
             )
         # 只清被删行自己的 id。它的下级会提升一级但 id 不变、仍可打标，
         # 模板身上挂的那些下级标签要留着（与 library 的 delete 同口径）。
+        # 走 `write_spec_tag_ids`：删词表同样是分类动作，不改 `updated_at`。
         specs = (await self.session.scalars(sa.select(TemplateSpec))).all()
         for spec in specs:
             kept = [item for item in (spec.tag_ids or ()) if item != tag_id]
             if len(kept) != len(spec.tag_ids or ()):
-                spec.tag_ids = kept
+                await write_spec_tag_ids(self.session, spec.id, kept)
         await self.session.delete(row)
         await self.session.commit()

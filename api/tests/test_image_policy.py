@@ -14,6 +14,7 @@ import pytest
 
 import infra.driver_config as dc
 import modules.image.maintenance as maintenance
+from infra.http import validate_public_url
 from modules.image.maintenance import _stale_after_sec
 from modules.image.pipeline import ImageAssetSettings, _validate_asset_url
 
@@ -79,6 +80,31 @@ def test_declared_budget_without_timeout_is_loud(
         dc.registered_submit_budgets("image")
 
 
+def test_submit_budget_uses_the_effective_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """提交预算按**生效值**算（env > DB > 默认），不是 `cls()` 一份环境变量配置。
+
+    配置已经搬进数据库，发布收尾会清掉 `.env` 里那些键：只按 env/.env 判，
+    清理之后「库里配好了」的超时值会被读成默认值 → 巡检阈值偏小 → 在途提交
+    被当成死记录判掉（钱照花、任务判死）。
+    """
+    from infra import env_settings
+
+    class FakeSettings:
+        submit_budget_for = frozenset({"image"})
+
+        def __init__(self, **overrides: str) -> None:
+            self.timeout_sec = float(overrides.get("timeout_sec", "90"))
+
+    monkeypatch.setattr(
+        env_settings, "driver_overrides", lambda cls: {"timeout_sec": "1650"}
+    )
+    monkeypatch.setattr(dc, "registered_driver_settings", lambda: (FakeSettings,))  # type: ignore[arg-type]
+
+    assert dc.registered_submit_budgets("image") == [1650.0]
+
+
 def test_no_budget_returns_none_instead_of_guessing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -103,6 +129,12 @@ def test_prod_requires_asset_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
         dc.ensure_prod_driver_settings("prod")
 
     monkeypatch.setenv("LIBRARY_INGEST_ALLOWED_HOSTS", "cdn.example.com")
+    # 成片下载（去字幕成片那条链）同样要求白名单：2026-12-05 补的，三个都得配
+    monkeypatch.delenv("TASK_ASSET_ALLOWED_HOSTS", raising=False)
+    with pytest.raises(RuntimeError, match="TASK_ASSET_ALLOWED_HOSTS|TaskAssetSettings"):
+        dc.ensure_prod_driver_settings("prod")
+
+    monkeypatch.setenv("TASK_ASSET_ALLOWED_HOSTS", "cdn.example.com")
     assert dc.ensure_prod_driver_settings("prod") is None
 
 
@@ -116,6 +148,41 @@ def test_default_fallback_boundary_is_explicit() -> None:
         _validate_asset_url(f"http://{host}/x.png", frozenset())  # 放行
     with pytest.raises(ValueError, match="非公网 IP"):
         _validate_asset_url("http://169.254.169.254/latest/", frozenset())
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://2130706433/x.png",
+        "http://0x7f000001/x.png",
+        "http://0177.0.0.1/x.png",
+        "http://127.1/x.png",
+        "http://127.000.000.001/x.png",
+        "http://[::1]/x.png",
+    ],
+)
+def test_outbound_guard_policy_is_shared_by_the_image_chain(url: str) -> None:
+    """成图链与通用出网校验必须是同一口径：同一个 URL，两边要么都拒要么都放行。
+
+    这条链的校验曾经是 `infra.http.validate_public_url` 的一份抄写，而那份抄写
+    **完全没有数值主机处理** —— `2130706433`、`0177.0.0.1` 这类按 inet_aton 语义
+    就是回环的写法在这条链上全部放行，洞比被修的那处更大。收敛成一份实现后，
+    用例把两边的口径钉在一起：以后谁再改，也得两边一起改。
+    """
+    with pytest.raises(ValueError, match="非公网 IP"):
+        _validate_asset_url(url, frozenset())
+    with pytest.raises(ValueError, match="非公网 IP"):
+        validate_public_url(url)
+
+
+def test_public_host_and_whitelist_still_pass_after_sharing_the_guard() -> None:
+    """共用实现不能变成「一律拒」：公网 IP 字面量与白名单内的域名仍要放行。
+
+    白名单命中与否是另一套判定（只认域名），收敛时不能顺手改掉。
+    """
+    _validate_asset_url("http://8.8.8.8/x.png", frozenset())
+    _validate_asset_url("http://cdn.example.com/x.png", frozenset({"cdn.example.com"}))
+    with pytest.raises(ValueError, match="白名单"):
+        _validate_asset_url("http://evil.example.net/x.png", frozenset({"cdn.example.com"}))
 
 
 def test_discovery_makes_startup_checks_see_every_driver() -> None:

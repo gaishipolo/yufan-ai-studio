@@ -4,6 +4,7 @@ import type { ImageFeedItem } from '@/shared/api/schema';
 import { GUEST_SUBJECT, type Subject } from '@/shared/access/types';
 import { useSessionStore } from '@/shared/access/session';
 import { ImageTaskCard } from './ImageTaskCard';
+import type { TaskCost } from '../model/types';
 
 const item: ImageFeedItem = {
   id: 'IMG1',
@@ -42,5 +43,60 @@ describe('ImageTaskCard · 归属人', () => {
     render(<ImageTaskCard item={item} {...props} />);
 
     expect(screen.queryByText(/^归属 /)).not.toBeInTheDocument();
+  });
+});
+
+describe('ImageTaskCard · 花费', () => {
+  const cost = (overrides: Partial<TaskCost> = {}): TaskCost => ({
+    amountFen: 300,
+    state: 'settled',
+    kind: 'money',
+    converted: false,
+    refundedFen: 0,
+    occurredAt: null,
+    ...overrides,
+  });
+
+  it('已结算显示实付金额', () => {
+    render(<ImageTaskCard item={item} cost={cost()} {...props} />);
+
+    expect(screen.getByText('实付 ¥3.00')).toBeInTheDocument();
+  });
+
+  it('免费队列只说免费，不摆金额', () => {
+    render(<ImageTaskCard item={item} cost={cost({ state: 'free', amountFen: 0, kind: null })} {...props} />);
+
+    expect(screen.getByText('免费')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
+
+  it('没有花费数据时也占住一行', () => {
+    const { container } = render(<ImageTaskCard item={item} {...props} />);
+
+    expect(container.querySelector('p.min-h-4')).not.toBeNull();
+  });
+});
+
+describe('ImageTaskCard · 状态语言', () => {
+  it('已完成的生图摆墨块角标', () => {
+    render(<ImageTaskCard item={item} {...props} />);
+
+    expect(screen.getByText('已完成').className).toContain('bg-primary');
+  });
+
+  it('生成中的生图在封面下缘压斜纹进度带', () => {
+    const { container } = render(
+      <ImageTaskCard item={{ ...item, status: 'running', group: 'running', progress: 40 }} {...props} />,
+    );
+
+    expect(container.querySelector('.tex-stripe-brand')).not.toBeNull();
+  });
+
+  it('失败的生图：纸卡描边转朱红', () => {
+    const { container } = render(
+      <ImageTaskCard item={{ ...item, status: 'failed', group: 'failed' }} {...props} />,
+    );
+
+    expect((container.querySelector('article') as HTMLElement).className).toContain('border-brand');
   });
 });

@@ -929,11 +929,13 @@ class LibraryService:
         # 别人的包一律 404：既不说「存在但没权限」，也不泄露别人的库结构。
         if row is None or row.state != "active":
             raise NotFound("封装不存在")
+        pack_visible = row.owner_id == actor.id
         if row.owner_id != actor.id and not actor.has(access.PERM_DELETE_ANY):
             if not actor.has(access.PERM_PACK_UPDATE_ANY):
                 raise NotFound("封装不存在")
             # 协作编辑也要求「这个包共享到了我」：有权限不等于能改看不见的包。
             await access.load_visible(self.session, pack_id, actor)
+            pack_visible = True
         self._check_version(row, expected_version)
 
         member_rows: dict[str, LibraryAsset] = {}
@@ -946,7 +948,13 @@ class LibraryService:
                 for member in (await self._pack_members([row.id])).get(row.id, [])
             }
             # 协作者不能把别人原有的成员移出去：允许加自己的素材，不允许替 A 做减法。
-            if row.owner_id != actor.id and not actor.has(access.PERM_DELETE_ANY):
+            # `member:remove:any` 是显式可分配的能力：拿到它的人可以做减法，
+            # 但它不给跨人删除素材的能力——素材本身还在原主人库里。
+            if (
+                row.owner_id != actor.id
+                and not actor.has(access.PERM_DELETE_ANY)
+                and not actor.has(access.PERM_PACK_MEMBER_REMOVE_ANY)
+            ):
                 foreign_removed = [
                     item
                     for item, member in existing_members.items()
@@ -958,7 +966,12 @@ class LibraryService:
                         f"{'、'.join(foreign_removed[:5])}"
                     )
             member_rows = await self._validate_pack_members(
-                ids, actor, exclude_pack_id=row.id, existing_rows=existing_members
+                ids,
+                actor,
+                exclude_pack_id=row.id,
+                existing_rows=existing_members,
+                pack=row,
+                pack_visible=pack_visible,
             )
             common = await self._common_tags(ids)
 
@@ -1015,6 +1028,8 @@ class LibraryService:
         *,
         exclude_pack_id: str | None = None,
         existing_rows: Mapping[str, LibraryAsset] | None = None,
+        pack: LibraryAsset | None = None,
+        pack_visible: bool = False,
     ) -> dict[str, LibraryAsset]:
         """建包 / 改成员共用的一份校验。返回**本次成员**的行（不一定都可读）。
 
@@ -1023,7 +1038,12 @@ class LibraryService:
 
         `existing_rows` 是改成员时包里原有的人：协作者改别人的包会带着原成员
         一起提交，那些人本来就不归协作者；保留它们不要求协作者能单独读到，
-        只要包本身对他可见即可。只有**新加进来**的素材必须归操作者本人。
+        只要包本身对他可见即可。
+
+        新加入、但不归操作者的素材默认拒绝；持有 `member:any` 时放宽为「可读即可」。
+        放行之后，目标包还必须对本人可见——`pack` / `pack_visible` 就是为此传入的：
+        归属判断（`not_owned`）与可见性判断共用同一份集合，调用方不再自己推导
+        一遍外来成员。建包时两者都不传（新包归操作者，无需可见性检查）。
         """
         if not ids:
             raise BadRequest("封装至少要含一张素材")
@@ -1048,10 +1068,18 @@ class LibraryService:
             for item, row in member_rows.items()
             if item not in existing and row.owner_id != actor.id
         ]
+        # `member:any` 是显式可分配的能力：拿到它的人可以把自己**可读**的素材
+        # 装进封装，不再要求素材归自己。写路径的其他闸（包可见、一张素材一个包、
+        # 共同标签）不变。
         if not_owned:
-            raise Forbidden(
-                f"只能把自己拥有的素材装进封装：{'、'.join(not_owned[:5])}"
-            )
+            if not actor.has(access.PERM_PACK_MEMBER_ANY):
+                raise Forbidden(
+                    f"只能把自己拥有的素材装进封装：{'、'.join(not_owned[:5])}"
+                )
+            # 权限只对「自己看得见的包」生效。调用方已确认可见（所有者 /
+            # 协作编辑）就不重复查；`delete:any` 的改包分支不查可见性，在这里补。
+            if pack is not None and pack.owner_id != actor.id and not pack_visible:
+                await access.load_visible(self.session, pack.id, actor)
 
         # 一张图只能属于一个包。不拦的话，「6036 黑」和「6 月新品」都含同一张
         # 正面图，改一个包的成员会连带影响另一个包的取图 —— 而使用者以为

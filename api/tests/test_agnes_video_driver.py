@@ -204,6 +204,28 @@ async def test_poll_queries_agnesapi_with_model_name() -> None:
     assert progress.state is GenerationState.SUCCEEDED
     assert progress.progress == 100
     assert progress.output_url == "https://cdn.example/v.mp4"
+    billing = progress.billing
+    assert billing is not None
+    assert (billing.kind, billing.unit, billing.stage) == ("money", "cny_yuan", "settled")
+    assert billing.value == 0
+    assert billing.external_ref == "vid_1"
+
+
+def test_driver_reads_settings_per_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """与 GRSAI 同一条纪律：驱动实例不能缓存启动时的配置快照。"""
+    from modules.model_driver.drivers import agnes_video as module
+
+    first = AgnesVideoSettings(api_key="", base_url=_BASE)
+    second = AgnesVideoSettings(api_key="sk-new", base_url=_BASE)
+    current = {"settings": first}
+    monkeypatch.setattr(module, "get_agnes_video_settings", lambda: current["settings"])
+
+    instance = AgnesVideoDriver(transport=httpx.MockTransport(lambda _: httpx.Response(500)))
+    assert instance.settings is first
+    current["settings"] = second
+    assert instance.settings is second
+    # 显式传入的 settings 仍然优先（测试替身路径）。
+    assert AgnesVideoDriver(settings=first).settings is first
 
 
 async def test_poll_accepts_label_as_model() -> None:

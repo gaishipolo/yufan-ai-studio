@@ -12,6 +12,8 @@ import type {
   TemplateSpecIn,
   TemplateSpecListOut,
   TemplateSpecOut,
+  TemplateCostEstimateOut,
+  TemplateCostModelsOut,
 } from '@/shared/api/schema';
 
 /**
@@ -35,9 +37,37 @@ export const COMPILE_TIMEOUT_MS = 210_000;
 export const specApi = {
   list: (params: {status?: string; keyword?: string; tagIds?: string[]; page?: number; pageSize?: number}) =>
     api.get<TemplateSpecListOut>('/template-specs', params, { paramsSerializer: REPEATED_ARRAY }),
-  published: (params: {keyword?: string; tagIds?: string[]; page?: number; pageSize?: number}) =>
-    api.get<TemplateSpecListOut>('/template-specs/published', params, { paramsSerializer: REPEATED_ARRAY }),
+  published: (params: {
+    status?: 'published' | 'testing';
+    keyword?: string;
+    tagIds?: string[];
+    page?: number;
+    pageSize?: number;
+  }) =>
+    api.get<TemplateSpecListOut>('/template-specs/published', params, {
+      paramsSerializer: REPEATED_ARRAY,
+    }),
   detail: (key: string) => api.get<TemplateSpecOut>(`/template-specs/${key}`),
+  /** 近 30 天成功任务的结算净额均值。口径（模型/版本/回退/样本不足）由后端给。 */
+  estimatedCost: (key: string, version?: number, model?: string) => {
+    const params: {version?: number; model?: string} = {};
+    if (version !== undefined) params.version = version;
+    if (model) params.model = model;
+    return api.get<TemplateCostEstimateOut>(
+      `/template-specs/${encodeURIComponent(key)}/estimated-cost`,
+      Object.keys(params).length > 0 ? params : undefined,
+    );
+  },
+  /** 多模型模板：各模型各一份预估，前端据此算区间；不做跨模型回退。 */
+  estimatedCostModels: (key: string, version: number | undefined, models: string[]) => {
+    const params: {version?: number; models?: string} = {};
+    if (version !== undefined) params.version = version;
+    if (models.length > 0) params.models = models.join(',');
+    return api.get<TemplateCostModelsOut>(
+      `/template-specs/${encodeURIComponent(key)}/estimated-cost/models`,
+      Object.keys(params).length > 0 ? params : undefined,
+    );
+  },
   /** 编辑页要显示的上限（存草稿 / 可发布）。真值在后端常量，前端不抄数字。 */
   limits: () => api.get<SpecLimitsOut>('/template-specs/limits'),
   validate: (payload: TemplateSpecIn) =>
@@ -49,7 +79,15 @@ export const specApi = {
       undefined,
       expectedRevision ? {params: {expectedRevision}} : undefined,
     ),
+  publishTest: (key: string, expectedRevision?: number) =>
+    api.post<SpecPublishOut>(
+      `/template-specs/${key}/publish-test`,
+      undefined,
+      expectedRevision ? {params: {expectedRevision}} : undefined,
+    ),
   disable: (key: string) => api.post<TemplateSpecOut>(`/template-specs/${key}/disable`),
+  /** 已发布 → 测试中：立即取消其他人的使用资格（只留作者可见可用）。 */
+  withdraw: (key: string) => api.post<TemplateSpecOut>(`/template-specs/${key}/withdraw`),
   /** 回收站。删除是软删（`deletedAt`），可恢复。 */
   trash: (params: {keyword?: string; page?: number; pageSize?: number} = {}) =>
     api.get<TemplateSpecListOut>('/template-specs/trash', params),
@@ -61,8 +99,12 @@ export const specApi = {
     }),
 
   /** 模板独立标签词表（与素材库词表互不影响）；计数口径随入口收窄。 */
-  tags: (scope: 'all' | 'mine' | 'published' = 'all') =>
-    api.get<TagOut[]>('/template-specs/tags', { scope }),
+  tags: (
+    scope: 'all' | 'mine' | 'published' = 'all',
+    status: 'published' | 'testing' = 'published',
+  ) =>
+    api.get<TagOut[]>('/template-specs/tags',
+      scope === 'published' ? {scope, status} : {scope}),
   createTag: (payload: modules__template_pack__spec_schema__TagIn) => api.post<TagOut>('/template-specs/tags', payload),
   renameTag: (id: string, payload: modules__template_pack__spec_schema__TagIn) =>
     api.patch<TagOut>(`/template-specs/tags/${id}`, payload),

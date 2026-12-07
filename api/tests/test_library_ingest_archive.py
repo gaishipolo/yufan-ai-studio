@@ -25,8 +25,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import LIB_RW, admin_headers, make_user, png_bytes
+from library_support import LIB_RW, make_user, png_bytes
 
 from core.exceptions import AppError
 from core.ports.library_ingest import IngestRequest

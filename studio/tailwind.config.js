@@ -97,6 +97,11 @@ export default {
         body: ['13px', { lineHeight: '1.55' }],
         lead: ['15px', { lineHeight: '1.45' }],
         title: ['19px', { lineHeight: '1.35' }],
+        /* 新增两级（提案 §1.2）：区块标题与卡片标题。
+           19 与 26 之间跨度过大，区块标题只能硬挤；卡片标题 13px 与正文同号，
+           标题和说明肉眼分不出 —— 层级建立不起来。 */
+        section: ['24px', { lineHeight: '1.35' }],
+        num: ['16px', { lineHeight: '1.2' }],
         display: ['26px', { lineHeight: '1.3' }],
         /* 页头标题：26px。
            19px 的标题在 13px 正文旁边只大 1.5 倍，一屏扫过去分不出

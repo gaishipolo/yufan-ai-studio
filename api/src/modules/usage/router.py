@@ -1,14 +1,18 @@
 """用量看板路由。
 
-只有两个接口：
+三个接口：
 
 - `GET /usage/overview` —— 汇总 + 趋势 + 构成（一次请求拿齐）
+- `GET /usage/cost` —— 花费：汇总 + 趋势 + 按人 + 按模板
 - `GET /usage/records` —— 用量明细（分页）
 
 为什么不是原来占位页上写的三个（`/usage/summary`、`/usage/trend`、`/usage/breakdown`）：
 这三个问题问的是**同一个区间、同一个范围**，拆成三个接口就要跑三遍聚合，
 还可能出现「三份数据来自三个不同时刻」的自相矛盾（顶部总数和下面的趋势对不上）。
 合成一个之后，看板首屏只发一次请求。
+
+花费单独一个接口而不是塞进 `overview`：数据源不同（计费事件表 vs 业务表），
+且花费只在「看板 · 花费」页签里需要 —— 塞进总览会让只看用量的人白等一次计费聚合。
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from api.deps import rate_limit, require
 from core.context import CurrentUser
 from core.response import ApiResponse, Page, PageParams
 from modules.usage.schema import (
+    UsageCostOut,
     UsageGranularity,
     UsageOverviewOut,
     UsageRecordOut,
@@ -80,6 +85,23 @@ async def usage_overview(
 ) -> ApiResponse[UsageOverviewOut]:
     return ApiResponse.ok(
         await service.overview(start=start, end=end, granularity=granularity, scope=scope)
+    )
+
+
+@router.get(
+    "/cost",
+    summary="用量花费（趋势 / 用户 / 模板）",
+    dependencies=[Depends(rate_limit("usage.cost", limit=30))],
+)
+async def usage_cost(
+    service: UsageServiceDep,
+    start: StartQuery = None,
+    end: EndQuery = None,
+    granularity: GranularityQuery = UsageGranularity.DAY,
+    scope: ScopeQuery = UsageScope.MINE,
+) -> ApiResponse[UsageCostOut]:
+    return ApiResponse.ok(
+        await service.cost(start=start, end=end, granularity=granularity, scope=scope)
     )
 
 

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetOut } from '@/shared/api/schema';
 import { LIBRARY_ASSET_DRAG_TYPE, type LibraryAssetDrag } from '@/shared/lib/libraryDrag';
 import type { ModelSpec } from '@/entities/model/model/types';
@@ -17,6 +17,7 @@ const {
   navigateMock,
   recentTasksMock,
   libtvQueueMock,
+  outputUrlMock,
 } = vi.hoisted(() => ({
   modelsMock: vi.fn(),
   mutateMock: vi.fn(),
@@ -26,6 +27,7 @@ const {
   navigateMock: vi.fn(),
   recentTasksMock: vi.fn(),
   libtvQueueMock: vi.fn(),
+  outputUrlMock: vi.fn(),
 }));
 
 /* Link 也要 mock：页头右侧「全部 →」是站内跳转，
@@ -42,6 +44,13 @@ vi.mock('react-router-dom', () => ({
 vi.mock('@/entities/task/api/task.queries', () => ({
   useCreateTask: () => ({ mutate: mutateMock, isPending: false }),
   useTaskList: recentTasksMock,
+  useTaskOutputUrl: outputUrlMock,
+  // 预览弹窗自己取详情、发几个写操作：给同形状的空实现，别让整页崩
+  useTaskDetail: () => ({ data: undefined, isLoading: false }),
+  useRetryTask: () => ({ mutate: vi.fn(), isPending: false }),
+  useToggleFavorite: () => ({ mutate: vi.fn(), isPending: false }),
+  useDesubtitle: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelTask: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 vi.mock('@/entities/libtv/api/libtv.queries', () => ({
@@ -225,6 +234,8 @@ beforeEach(() => {
   navigateMock.mockReset();
   recentTasksMock.mockReset();
   libtvQueueMock.mockReset();
+  outputUrlMock.mockReset();
+  outputUrlMock.mockReturnValue({ data: null });
   modelsMock.mockReturnValue([videoModel()]);
   recentTasksMock.mockReturnValue({ data: { items: [], total: 0 } });
   libtvQueueMock.mockReturnValue({ data: { items: [] } });
@@ -607,8 +618,26 @@ describe('StudioPage · 表单由模型声明驱动', () => {
             createdAt: '2026-11-18T03:30:00Z',
             updatedAt: '2026-11-18T03:44:00Z',
           },
+          {
+            id: 't-cancelled',
+            title: '已取消的任务',
+            model: 'Seedance 2.5',
+            modelId: 'seedance-2.5',
+            aspectRatio: '9:16',
+            durationSec: 10,
+            status: 'cancelled',
+            progress: 0,
+            coverUrl: '',
+            prompt: 'p',
+            authorId: 'u_001',
+            authorName: 'test',
+            favorited: false,
+            downloadable: false,
+            createdAt: '2026-11-18T03:30:00Z',
+            updatedAt: '2026-11-18T03:31:00Z',
+          },
         ],
-        total: 2,
+        total: 3,
       },
     });
     libtvQueueMock.mockReturnValue({
@@ -635,6 +664,7 @@ describe('StudioPage · 表单由模型声明驱动', () => {
 
     expect(screen.getByText('生成中 · 42%')).toBeInTheDocument();
     expect(screen.getByText('0 积分队列 3/10')).toBeInTheDocument();
+    expect(screen.getByText('已取消')).toBeInTheDocument();
     expect(
       screen.getByText('LibTV 生成失败：视频生成失败，积分将会在2小时内返还，请稍后重试'),
     ).toBeInTheDocument();
@@ -669,5 +699,100 @@ describe('StudioPage · 视频参数也按模型 schema 走（2026-11-26）', ()
     // 顶层那两个仍然各归各位（接口形状，不是「参数」）
     expect(payload.durationSec).toBe(5);
     expect(payload.aspectRatio).toBe('16:9');
+  });
+});
+
+describe('StudioPage · 窄屏底部操作条（2026-12-05 UX 评审 B3）', () => {
+  /* jsdom 里没有 matchMedia，useMediaQuery 会走 fallback（宽屏）。
+     这里显式装一个：窄屏行为不能只靠「宽屏时看不见」来证明。 */
+  const originalMatchMedia = window.matchMedia;
+
+  function stubViewport(matches: boolean) {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+  }
+
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: originalMatchMedia,
+    });
+  });
+
+  it('窄屏：主按钮钉在屏幕底部，页面上只出现一次', () => {
+    stubViewport(false);
+    render(<StudioPage />);
+
+    const buttons = screen.getAllByRole('button', { name: '生成视频任务' });
+    // 两个同名按钮会让人不知道该点哪个，也会让读屏读到两遍
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest('.fixed.inset-x-0')).not.toBeNull();
+  });
+
+  it('宽屏：底部不出操作条，按钮仍留在创作输入面板里', () => {
+    stubViewport(true);
+    render(<StudioPage />);
+
+    expect(document.querySelector('.fixed.inset-x-0.bottom-0')).toBeNull();
+    const buttons = screen.getAllByRole('button', { name: '生成视频任务' });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest('.fixed')).toBeNull();
+  });
+});
+
+describe('StudioPage · 最近生成点开就是那条片子（2026-12-05 UX 评审 A3）', () => {
+  const recent = {
+    id: 't-done',
+    title: '超市抢购场景 补拍',
+    model: 'Seedance 2.5',
+    modelId: 'seedance-2.5',
+    aspectRatio: '9:16',
+    durationSec: 5,
+    status: 'completed',
+    progress: 100,
+    coverUrl: '/cover/t-done.png',
+    prompt: 'p',
+    authorId: 'u-001',
+    authorName: 'test',
+    favorited: false,
+    downloadable: true,
+    createdAt: '2026-11-18T03:30:00Z',
+    updatedAt: '2026-11-18T03:31:00Z',
+  };
+
+  it('点某条直接打开它的预览，而不是只把人撵到任务中心', async () => {
+    recentTasksMock.mockReturnValue({ data: { items: [recent], total: 1 } });
+    render(<StudioPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /超市抢购场景 补拍/ }));
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(navigateMock).not.toHaveBeenCalledWith('/tasks');
+  });
+
+  it('成片地址按这条任务去取，关闭后不再查', async () => {
+    recentTasksMock.mockReturnValue({ data: { items: [recent], total: 1 } });
+    render(<StudioPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /超市抢购场景 补拍/ }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(outputUrlMock).toHaveBeenCalledWith('t-done');
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(outputUrlMock).toHaveBeenLastCalledWith(null);
   });
 });

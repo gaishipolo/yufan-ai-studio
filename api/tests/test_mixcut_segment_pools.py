@@ -16,8 +16,9 @@ import asyncio
 import uuid
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, upload_image
+from library_support import upload_image
 from sqlalchemy.exc import IntegrityError
 
 from modules.mixcut import scope_config as sc

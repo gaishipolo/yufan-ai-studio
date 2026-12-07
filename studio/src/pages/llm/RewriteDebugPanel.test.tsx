@@ -1,4 +1,5 @@
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import {render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
@@ -19,10 +20,7 @@ vi.mock('@/entities/llm/api/llm-config.api', () => ({
 }));
 
 function renderPanel() {
-  const client = new QueryClient({
-    defaultOptions: {queries: {retry: false}, mutations: {retry: false}},
-  });
-  return render(
+  const client = createTestQueryClient();  return render(
     <QueryClientProvider client={client}>
       <RewriteDebugPanel models={[{id: 'primary/qwen-plus', label: 'primary/qwen-plus · qwen'}]} />
     </QueryClientProvider>,
@@ -92,7 +90,9 @@ describe('随机改写调试面板', () => {
 
     expect(await screen.findByText('演示模板（demo · v3）')).toBeInTheDocument();
     const system = screen.getByRole('textbox', {name: 'System prompt'});
-    expect(system).toHaveValue('你是提示词改写器。');
+    // 同一处竞态（见下面「已保存配置的回填与恢复」）：模板 option 先渲染，useEffect
+    // 的回填要等下一次 commit 才落到输入框上 —— 只等模板出现就断言，会偶发读到空值。
+    await waitFor(() => expect(system).toHaveValue('你是提示词改写器。'));
 
     await user.selectOptions(screen.getByLabelText('模型'), 'primary/qwen-plus');
     await user.clear(screen.getByLabelText('temperature'));
@@ -265,11 +265,15 @@ describe('已保存配置的回填与恢复', () => {
 
     await screen.findByText('演示模板（demo · v3）');
     const system = screen.getByRole('textbox', {name: 'System prompt'});
-    expect(system).toHaveValue('生产保存 system');
-    expect(screen.getByLabelText('temperature')).toHaveValue(0.6);
-    expect(screen.getByLabelText('max tokens')).toHaveValue(999);
-    expect(screen.getByLabelText('单次超时（秒）')).toHaveValue(70);
-    expect(screen.getByLabelText('总预算（秒）')).toHaveValue(100);
+    // 模板下拉和表单回填是两条异步路径：option 先出现在 DOM 里，useEffect 的回填
+    // 要等下一次 commit 才落到输入框上 —— 只等模板出现就断言，会偶发读到空值。
+    await waitFor(() => {
+      expect(system).toHaveValue('生产保存 system');
+      expect(screen.getByLabelText('temperature')).toHaveValue(0.6);
+      expect(screen.getByLabelText('max tokens')).toHaveValue(999);
+      expect(screen.getByLabelText('单次超时（秒）')).toHaveValue(70);
+      expect(screen.getByLabelText('总预算（秒）')).toHaveValue(100);
+    });
 
     await user.clear(system);
     await user.type(system, '临时改乱的内容');

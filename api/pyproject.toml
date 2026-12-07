@@ -29,10 +29,17 @@ postgres = ["asyncpg>=0.30"]
 dev = [
   "pytest>=8.3",
   "pytest-asyncio>=0.24",
+  # 并行：CI 后端 job 串行全量约 30 分钟，而 timeout 只给了 45 分钟 —— 用例还在
+  # 逐批增加，撞线只是时间问题。xdist 的 worker 是独立进程，各自持有自己的临时
+  # sqlite（conftest 在模块导入期建），库不共享；实测条数与串行完全一致。
+  "pytest-xdist==3.8.0",
+  # 覆盖率闸门：以前 pytest-cov 只装在本地 venv 里，CI 从来没有过覆盖率数字。
+  # 版本锁死的理由同 ruff —— 本地与 CI 同一版本，「本地 83%」这句话才有意义。
+  "pytest-cov==7.1.0",
   # 锁 patch 版本：0.17.3 与 0.17.4 对「import 了不存在的模块」的 I001 判定不同，
   # 曾出现本地全绿、CI 红（scripts/ 里两个旧脚本引用了已删除的 infra.storage.archive）。
   # 本地与 CI 用同一版本，自检结论才有意义；升级时故意改这一行并重跑全量。
-  "ruff==0.17.5",
+  "ruff==0.17.6",
   "mypy>=1.13",
   "alembic>=1.14",
 ]

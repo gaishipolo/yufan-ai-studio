@@ -13,6 +13,7 @@ import {
 } from '@/entities/llm/model/capabilities';
 import {
   Button,
+  CardBadge,
   Chip,
   ConfirmDialog,
   FormField,
@@ -472,8 +473,10 @@ function ProviderCard({
     <section className="rounded-card border border-line-soft bg-panel p-4" aria-label={`供应商 ${provider.name}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-body font-medium text-ink">{provider.name}</h2>
-          <p className="mt-0.5 truncate text-meta text-ink-soft" title={provider.baseUrl}>
+          {/* 供应商名是这张卡的标题：升到衬线 16px，与全站卡片同一档。 */}
+          <h2 className="font-serif text-num leading-[1.25] text-ink">{provider.name}</h2>
+          {/* 网关地址是数据：等宽字，一列地址能竖着扫。 */}
+          <p className="mt-0.5 truncate font-mono text-meta text-ink-mute" title={provider.baseUrl}>
             {provider.baseUrl}
           </p>
         </div>
@@ -489,25 +492,40 @@ function ProviderCard({
         )}
       </div>
 
-      <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-meta">
-        <div className="flex gap-1.5">
+      <dl className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-meta">
+        <div className="flex items-center gap-1.5">
           <dt className="text-ink-mute">密钥</dt>
-          <dd className="text-ink">
+          {/* 掩码是数据：等宽字，跟下面那列模型 id 同一字体 */}
+          <dd className="font-mono text-ink">
             {provider.apiKeyConfigured ? provider.apiKeyMasked : '未配置'}
           </dd>
         </div>
-        <div className="flex gap-1.5">
+        <div className="flex items-center gap-1.5">
           <dt className="text-ink-mute">来源</dt>
-          <dd className="text-ink">{provider.source === 'environment'
-              ? '环境变量'
-              : provider.source === 'database'
-                ? '数据库'
-                : '未配置'}</dd>
+          {/* 「来源」是状态，不是内容：纸面上用描边角标说；
+              没配来源要用朱红描边喊一句，不能和「数据库」长得一样。 */}
+          <dd>
+            <CardBadge
+              tone={
+                provider.source === 'environment'
+                  ? 'outline'
+                  : provider.source === 'database'
+                    ? 'outline'
+                    : 'brandOutline'
+              }
+            >
+              {provider.source === 'environment'
+                ? '环境变量'
+                : provider.source === 'database'
+                  ? '数据库'
+                  : '未配置'}
+            </CardBadge>
+          </dd>
         </div>
       </dl>
 
       {provider.configError ? (
-        <p className="mt-3 rounded-md border border-line-soft bg-panel-soft px-2 py-1 text-meta text-danger-deep">
+        <p className="mt-3 rounded-card border border-brand-line bg-brand-soft px-2.5 py-1.5 text-meta text-brand-deep">
           模型映射配置有误：{provider.configError}。点「编辑」重新填写即可覆盖这份无效配置。
         </p>
       ) : provider.models?.length ? (
@@ -516,14 +534,13 @@ function ProviderCard({
             const capabilities = capabilitiesOf(model);
             return (
               <li key={model.id} className="flex items-center gap-2 text-meta">
-                <code className="text-ink">{model.id}</code>
+                <code className="font-mono text-ink">{model.id}</code>
                 <span className="text-ink-mute">→</span>
-                <code className="text-ink-soft">{model.upstream}</code>
+                <code className="font-mono text-ink-soft">{model.upstream}</code>
                 <Chip className="shrink-0">{capabilities.map(capabilityLabel).join(' · ')}</Chip>
                 {model.id === defaultModelId ? (
-                  <span className="rounded-xs bg-primary-soft px-1.5 py-[1px] text-micro font-medium text-primary ring-1 ring-inset ring-primary-line">
-                    默认
-                  </span>
+                  /* 「默认」是当前所在：用墨块反白，与页面级页签同一套语言 */
+                  <CardBadge tone="ink">默认</CardBadge>
                 ) : (
                   editable && (
                     <Button

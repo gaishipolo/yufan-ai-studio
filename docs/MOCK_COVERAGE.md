@@ -2,9 +2,9 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 222 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 87 条（来自 `mockRouteTable()`），
-按「同方法 + 正则能匹配」判定疑似覆盖 90 条。
+后端端点 228 条（来自 `schema.ts` 的 `EndpointData`），
+已注册 mock 路由 137 条（来自 `mockRouteTable()`），
+按「同方法 + 正则能匹配」判定疑似覆盖 140 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
 > 一条 handler 可以覆盖多个端点（例如 `/tasks/([\w-]+)` 同时命中详情与删除），
@@ -14,16 +14,16 @@
 
 ## 模块级覆盖率
 
-**5 / 13** 个模块带 `mock.ts`。
+**7 / 13** 个模块带 `mock.ts`。
 
 | 模块 | mock.ts |
 | --- | --- |
 | `auth` | ✓ |
 | `image` | — |
 | `library` | ✓ |
-| `llm` | — |
+| `llm` | ✓ |
 | `mixcut` | ✓ |
-| `ops` | — |
+| `ops` | ✓ |
 | `shots` | — |
 | `storyboards` | — |
 | `studio` | — |
@@ -65,20 +65,8 @@
 | POST | `/api/v1/library/assets/{}/text/restore` |
 | GET | `/api/v1/library/assets/{}/text/versions` |
 | GET | `/api/v1/library/assets/{}/text/versions/{}` |
-| GET | `/api/v1/library/packs` |
-| POST | `/api/v1/library/packs` |
-| GET | `/api/v1/library/packs/{}` |
-| PATCH | `/api/v1/library/packs/{}` |
-| GET | `/api/v1/library/packs/page` |
 | PATCH | `/api/v1/library/tags/{}/parent` |
 | POST | `/api/v1/library/text-assets` |
-| PUT | `/api/v1/llm-config/model-chain` |
-| GET | `/api/v1/llm-config/providers` |
-| PUT | `/api/v1/llm-config/providers` |
-| DELETE | `/api/v1/llm-config/providers/{}` |
-| POST | `/api/v1/llm-config/providers/{}/models:fetch` |
-| POST | `/api/v1/llm-config/providers/{}/rename` |
-| POST | `/api/v1/llm-config/providers/{}/test` |
 | GET | `/api/v1/mixcut/assets` |
 | POST | `/api/v1/mixcut/assets` |
 | DELETE | `/api/v1/mixcut/assets/{}` |
@@ -129,47 +117,15 @@
 | POST | `/api/v1/mixcut/tags` |
 | DELETE | `/api/v1/mixcut/tags/{}` |
 | PATCH | `/api/v1/mixcut/tags/{}` |
-| GET | `/api/v1/model-driver/config` |
-| PUT | `/api/v1/model-driver/config` |
 | GET | `/api/v1/model-driver/drivers` |
 | GET | `/api/v1/model-driver/libtv/account` |
 | GET | `/api/v1/model-driver/libtv/consumption` |
 | POST | `/api/v1/model-driver/libtv/progress` |
 | GET | `/api/v1/model-driver/models` |
-| POST | `/api/v1/model-driver/refresh` |
 | POST | `/api/v1/model-driver/tasks` |
 | GET | `/api/v1/model-driver/tasks/{}` |
 | POST | `/api/v1/model-driver/tasks/{}/cancel` |
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
-| GET | `/api/v1/template-cases` |
-| POST | `/api/v1/template-cases` |
-| DELETE | `/api/v1/template-cases/{}` |
-| GET | `/api/v1/template-cases/{}` |
-| PATCH | `/api/v1/template-cases/{}` |
-| POST | `/api/v1/template-cases/{}/offline` |
-| POST | `/api/v1/template-cases/{}/online` |
-| POST | `/api/v1/template-cases/{}/restore` |
-| GET | `/api/v1/template-specs` |
-| POST | `/api/v1/template-specs` |
-| DELETE | `/api/v1/template-specs/{}` |
-| GET | `/api/v1/template-specs/{}` |
-| POST | `/api/v1/template-specs/{}/compile` |
-| POST | `/api/v1/template-specs/{}/disable` |
-| POST | `/api/v1/template-specs/{}/publish` |
-| POST | `/api/v1/template-specs/{}/restore` |
-| PATCH | `/api/v1/template-specs/{}/tags` |
-| POST | `/api/v1/template-specs/debug/rewrite` |
-| PUT | `/api/v1/template-specs/debug/settings` |
-| GET | `/api/v1/template-specs/debug/templates` |
-| GET | `/api/v1/template-specs/limits` |
-| GET | `/api/v1/template-specs/published` |
-| GET | `/api/v1/template-specs/tags` |
-| POST | `/api/v1/template-specs/tags` |
-| DELETE | `/api/v1/template-specs/tags/{}` |
-| PATCH | `/api/v1/template-specs/tags/{}` |
-| PATCH | `/api/v1/template-specs/tags/{}/parent` |
-| GET | `/api/v1/template-specs/trash` |
-| POST | `/api/v1/template-specs/validate` |
 
-（未命中 132 条；已命中 90 条不在本表重复列出。）
+（未命中 88 条；已命中 140 条不在本表重复列出。）

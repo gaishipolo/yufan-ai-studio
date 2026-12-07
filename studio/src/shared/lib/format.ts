@@ -58,6 +58,23 @@ export function formatNumber(n: number): string {
 }
 
 /**
+ * 整数「分」→ 人民币文案：`1234` → `¥12.34`。
+ *
+ * 未知（null / undefined）显示「—」，**绝不显示 ¥0** —— 后端把「没有计费数据」
+ * 和「真的花了 0 元」分成 `unknown` / `free` 两个状态，前端不能在这里糊成一样。
+ * 负数把钱符号放在外面（`-¥12.34`），`¥-12.34` 是账单软件里才见得到的写法。
+ */
+export function formatCny(fen: number | null | undefined): string {
+  if (fen === null || fen === undefined) return '—';
+  const yuan = fen / 100;
+  const digits = Math.abs(yuan).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${yuan < 0 ? '-' : ''}¥${digits}`;
+}
+
+/**
  * 文件名里的时间戳：`2026-11-14-09-27-19`（**UTC**）。
  *
  * 与后端 `core/naming.py` 同一个基准：同一个任务在入库（服务端）与下载（浏览器）

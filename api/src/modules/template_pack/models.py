@@ -54,7 +54,8 @@ __all__ = [
 ]
 
 #: 规格生命周期。`disabled` 是"下架"，不是删除：历史版本与已生成任务照旧可查。
-SPEC_STATUSES = ("draft", "published", "disabled")
+#: `testing` = 有冻结版本、作者可测试，但不对其他用户开放“使用”。
+SPEC_STATUSES = ("draft", "published", "testing", "disabled")
 
 #: 案例生命周期。`offline` 是"下架"，不是删除：下架后案例不出现在复用选择器里，
 #: 但管理界面仍然看得到、也能重新上架。

@@ -15,7 +15,13 @@ from core.exceptions import BadRequest, Forbidden, UpstreamError
 from core.registry import NamedRegistry, RegistryError
 from generation.events import EVT_GENERATION_FINALIZE, EVT_GENERATION_SUCCEEDED
 from generation.pipeline import pipelines, register_pipeline
-from generation.runner import JOB_POLL, JOB_SUBMIT, GenerationRunner, OutputNotPersisted
+from generation.runner import (
+    JOB_POLL,
+    JOB_SUBMIT,
+    GenerationRunner,
+    OutputNotPersisted,
+    SubmitRightHeld,
+)
 from infra.ai.base import Capability, GenerationProgress, GenerationState
 from infra.queue.base import Job
 from infra.queue.memory import MemoryJobQueue
@@ -630,13 +636,18 @@ def test_timeout_message_carries_the_effective_limit() -> None:
         progress=42,
         created_at=datetime.now(tz=UTC) - timedelta(seconds=300),
     )
-    message = GenerationRunner._timeout_message(record, 180, reason="轮询次数", limit=180)
+    now = datetime.now(tz=UTC)
+    message = GenerationRunner._timeout_message(
+        record, 180, reason="轮询次数", limit=180, now=now
+    )
     assert "180/180" in message
     assert "轮询次数" in message
     assert "42%" in message
     assert "5 分钟" in message
     # 不给上限时（墙钟判据）保持旧文案形状
-    assert "已轮询 12 次" in GenerationRunner._timeout_message(record, 12, reason="墙钟")
+    assert "已轮询 12 次" in GenerationRunner._timeout_message(
+        record, 12, reason="墙钟", now=now
+    )
 
 
 def test_submit_prepare_failure_is_not_blamed_on_billing(
@@ -1050,8 +1061,72 @@ def test_submit_budget_follows_driver_declaration(
     assert budget >= 180.0, "驱动声明 180 秒，框架不能 150 秒就取消"
 
 
+def test_submit_budget_treats_an_undeclared_provider_as_sync(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """供应商没声明 `supports_poll` → 按**同步**算：预算里必须带上落盘那一段。
+
+    早先写的是 `not provider.supports_poll`：属性没声明时抛 AttributeError →
+    被上面的 except 吃掉 → 记一条「提交超时预算解析失败」的 warning（其实没失败，
+    只是这个供应商没声明那个属性），mypy 也因此报「没有这个属性」。
+    协议判定（`isinstance(provider, PollCapable)`）是本仓统一的形状。
+    """
+    from core.config import settings
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            return GenerationRecord(
+                id=record_id,
+                kind="test-budget-undeclared",
+                model="undeclared",
+                prompt="p",
+                status="queued",
+                owner_id="u_001",
+            )
+
+    class _Provider:
+        # 没声明 supports_poll → 不是 PollCapable → 按同步形态算
+        submit_timeout_sec = 180.0
+
+    class _Pipeline:
+        kind = "test-budget-undeclared"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:  # pragma: no cover
+            return None
+
+    class _Router:
+        def provider_for(self, model: str, *, allow_fallback: bool = True) -> _Provider:
+            return _Provider()
+
+    register_pipeline(_Pipeline)
+    monkeypatch.setattr("generation.runner.get_model_router", _Router)
+    budget = asyncio.run(
+        GenerationRunner(MemoryJobQueue())._submit_budget(
+            "test-budget-undeclared", "r1"
+        )
+    )
+
+    assert budget >= 180.0 + float(settings.generation_persist_timeout_sec), (
+        "没声明形态的供应商按同步算：预算必须容得下落盘"
+    )
+    assert "解析失败" not in caplog.text, (
+        "供应商只是没声明形态，不该记一条「预算解析失败」"
+    )
+
+
 def test_submit_budget_falls_back_when_driver_silent() -> None:
-    """驱动没声明预算时回退框架默认值，且不能因为解析失败而拒绝提交。"""
+    """驱动没声明预算时回退框架默认值，且不能因为解析失败而拒绝提交。
+
+    **认不出形态时按同步算**（兜底也带上落盘预算）：预算是上限，多给只会让
+    「卡住的提交」晚一点被杀掉；少给则会让同步供应商的落盘被 job 硬超时腰斩
+    → 重投 → 走轮询 → 同步驱动判死 → 已付费的结果丢失。
+    """
+    from core.config import settings
 
     class _Store:
         async def load(self, record_id: str) -> GenerationRecord:
@@ -1071,7 +1146,10 @@ def test_submit_budget_falls_back_when_driver_silent() -> None:
     budget = asyncio.run(
         GenerationRunner(MemoryJobQueue())._submit_budget("test-budget-missing", "r1")
     )
-    assert budget == GenerationRunner._DEFAULT_SUBMIT_TIMEOUT_SEC
+    assert budget >= GenerationRunner._DEFAULT_SUBMIT_TIMEOUT_SEC
+    assert budget >= float(settings.generation_persist_timeout_sec), (
+        "兜底预算必须容得下落盘：形态认不出来时按同步算"
+    )
 
 
 def test_build_request_failure_is_not_treated_as_delivered() -> None:
@@ -1129,6 +1207,221 @@ def test_build_request_failure_is_not_treated_as_delivered() -> None:
 
     assert "无法构造" in failed["error"]
     assert "可能已计费" not in failed["error"], "请求没发出去，别把锅推给上游"
+
+
+def test_submit_slot_taken_backs_off_instead_of_failing() -> None:
+    """提交权被别人抢走 → 退避重试，**不能判失败**。
+
+    CAS 生效后，两个 worker 可能同时接手同一行：一个抢到提交权，另一个
+    `mark_submitting` 返回 False。后者的正确处置是「让位、稍后再来」——
+    判成失败会让用户以为这次生成没发生，而赢家那边其实已经在提交了。
+    """
+    failed: dict[str, str] = {}
+    reads: list[int] = []
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            # 第一次读：还没被别人抢（submit_attempts=0）→ 走过「提交结果未知」
+            # 那个早退分支；第二次读（CAS 失败后重读）：别人已经抢走了。
+            reads.append(1)
+            return GenerationRecord(
+                id=record_id,
+                kind="test-slot-taken",
+                model="seedance-2.5",
+                prompt="p",
+                status="queued",
+                owner_id="u_001",
+                submit_attempts=0 if len(reads) == 1 else 1,
+            )
+
+        async def mark_submitting(self, record_id: str) -> bool:
+            return False  # CAS 失败：提交权已被别人占用
+
+        async def mark_failed(self, record_id: str, error: str) -> bool:
+            failed["error"] = error
+            return True
+
+    class _Pipeline:
+        kind = "test-slot-taken"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:
+            raise AssertionError("抢不到提交权就不该构造请求")
+
+    register_pipeline(_Pipeline)
+    with pytest.raises(SubmitRightHeld) as excinfo:
+        asyncio.run(
+            GenerationRunner(MemoryJobQueue()).handle_submit(
+                Job(
+                    name=JOB_SUBMIT,
+                    payload={"kind": "test-slot-taken", "record_id": "r1"},
+                )
+            )
+        )
+
+    # 异常要能读懂：早先这里是裸 raise（except 块之外），抛出来的是
+    # "No active exception to reraise" —— 行为凑巧对（worker 会重试），
+    # 日志里却是一句天书。
+    assert "提交权" in str(excinfo.value)
+
+    assert not failed, f"抢不到提交权不该判失败，却写了：{failed.get('error')}"
+
+
+def test_submit_slot_taken_by_a_finished_submission_does_not_resubmit() -> None:
+    """别人已经提交成功 → 放弃本次提交，**绝不重复提交**。
+
+    记录上已经有 external_id 时，赢家会排轮询；这里再提交一次就是第二笔账单。
+    """
+    failed: dict[str, str] = {}
+    reads: list[int] = []
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            # 第一次读：还没拿到任务号；第二次读（CAS 失败后重读）：赢家已经提交成功
+            reads.append(1)
+            return GenerationRecord(
+                id=record_id,
+                kind="test-slot-done",
+                model="seedance-2.5",
+                prompt="p",
+                status="queued" if len(reads) == 1 else "running",
+                owner_id="u_001",
+                external_id=None if len(reads) == 1 else "ext-1",
+            )
+
+        async def mark_submitting(self, record_id: str) -> bool:
+            return False
+
+        async def mark_failed(self, record_id: str, error: str) -> bool:
+            failed["error"] = error
+            return True
+
+    class _Pipeline:
+        kind = "test-slot-done"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:
+            raise AssertionError("记录已由他人提交，不该再构造请求")
+
+    register_pipeline(_Pipeline)
+    asyncio.run(
+        GenerationRunner(MemoryJobQueue()).handle_submit(
+            Job(name=JOB_SUBMIT, payload={"kind": "test-slot-done", "record_id": "r1"})
+        )
+    )
+
+    assert not failed, f"记录已由他人提交，不该判失败：{failed.get('error')}"
+
+
+def test_every_store_implementation_guards_the_submit_slot_with_a_cas() -> None:
+    """**每个** `mark_submitting` 实现都必须带 `submit_attempts == 0` 谓词。
+
+    终态谓词不够：租约过期后两个 worker 会同时接手同一行，两边都「不是终态」
+    → 都抢到提交权 → 各调一次 `provider.submit()` → 双计费。
+    这里是静态守卫：新增模块的 store 忘了 CAS，CI 直接红。
+    """
+    import ast
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "src"
+    targets = [
+        src / "modules" / "task" / "pipeline.py",
+        src / "modules" / "image" / "pipeline.py",
+        src / "modules" / "model_driver" / "store.py",
+    ]
+    missing: list[str] = []
+    for path in targets:
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        found = False
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.AsyncFunctionDef) or node.name != "mark_submitting":
+                continue
+            for sub in ast.walk(node):
+                if (
+                    isinstance(sub, ast.Compare)
+                    and isinstance(sub.left, ast.Attribute)
+                    and sub.left.attr == "submit_attempts"
+                ):
+                    found = True
+        if not found:
+            missing.append(str(path.relative_to(src)))
+    assert not missing, f"这些 mark_submitting 没有 submit_attempts 的 CAS 谓词：{missing}"
+
+
+def test_a_poll_from_an_older_round_is_not_counted_into_the_new_one() -> None:
+    """旧轮次的 poll 不得把轮数带进新一轮。
+
+    用户点重试后任务号会换，而队列的幂等键只认 `poll:<kind>:<record_id>` ——
+    新一轮的 poll 在旧一轮还在队列里时会撞上同键，载荷被丢弃（队列不覆盖
+    在途行的载荷：那是对带租约行的丢失更新）。
+
+    于是旧轮次那一跳醒来时，载荷里的 external_id 与记录当前的任务号对不上：
+    这一跳属于旧轮次，不能计入新一轮的轮数，要改排一条 polls=0 的。
+    """
+    from generation import runner as runner_module
+
+    scheduled: list[tuple[int, str]] = []
+
+    class _Store:
+        async def load(self, record_id: str) -> GenerationRecord:
+            return GenerationRecord(
+                id=record_id,
+                kind="test-stale-round",
+                model="seedance-2.5",
+                prompt="p",
+                status="running",
+                owner_id="u_001",
+                external_id="ext-new",  # 新一轮的任务号
+            )
+
+    class _Pipeline:
+        kind = "test-stale-round"
+        capability = Capability.IMAGE
+
+        def store(self, session: object) -> _Store:
+            return _Store()
+
+        async def build_request(self, record: object) -> None:  # pragma: no cover
+            return None
+
+    async def fake_schedule(
+        self: GenerationRunner,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int = 0,
+        delay: float = 0,
+        external_id: str | None = None,
+    ) -> None:
+        scheduled.append((polls, external_id or ""))
+
+    register_pipeline(_Pipeline)
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(runner_module.GenerationRunner, "_schedule_poll", fake_schedule)
+    try:
+        job = Job(
+            name=JOB_POLL,
+            payload={
+                "kind": "test-stale-round",
+                "record_id": "r1",
+                "polls": 7,
+                "external_id": "ext-old",  # 旧轮次的任务号
+            },
+        )
+        asyncio.run(GenerationRunner(MemoryJobQueue()).handle_poll(job))
+    finally:
+        monkey.undo()
+
+    assert scheduled == [(0, "ext-new")], (
+        f"旧轮次的 poll 必须改排一条 polls=0 的新一轮，实际排了：{scheduled}"
+    )
 
 
 def test_strict_pipeline_wins_through_the_router_not_a_backdoor(
@@ -1261,7 +1554,13 @@ def test_poll_fails_immediately_when_model_is_gone(
         return None
 
     async def fake_schedule(
-        self: GenerationRunner, kind: str, record_id: str, *, polls: int = 0, delay: float = 0
+        self: GenerationRunner,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int = 0,
+        delay: float = 0,
+        external_id: str | None = None,
     ) -> None:
         scheduled.append(polls)
 
@@ -1557,7 +1856,13 @@ def test_next_poll_follows_the_chain_pacing(monkeypatch: pytest.MonkeyPatch) -> 
     scheduled: list[float] = []
 
     async def fake_schedule(
-        self: GenerationRunner, kind: str, record_id: str, *, polls: int = 0, delay: float = 0
+        self: GenerationRunner,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int = 0,
+        delay: float = 0,
+        external_id: str | None = None,
     ) -> None:
         scheduled.append(delay)
 
@@ -1593,7 +1898,13 @@ def test_first_poll_follows_the_chain_pacing(monkeypatch: pytest.MonkeyPatch) ->
     scheduled: list[float] = []
 
     async def fake_schedule(
-        self: GenerationRunner, kind: str, record_id: str, *, polls: int = 0, delay: float = 0
+        self: GenerationRunner,
+        kind: str,
+        record_id: str,
+        *,
+        polls: int = 0,
+        delay: float = 0,
+        external_id: str | None = None,
     ) -> None:
         scheduled.append(delay)
 
@@ -1875,6 +2186,8 @@ def test_sync_settle_fails_when_required_persist_fails(
 
 def test_missing_time_fields_log_once_and_rely_on_poll_cap(caplog) -> None:
     """store 忘映射时间字段时预算失效，但必须留下可查的 warning。"""
+    from datetime import UTC, datetime
+
     from generation.runner import GenerationRunner
     from generation.spec import GenerationRecord
 
@@ -1887,7 +2200,8 @@ def test_missing_time_fields_log_once_and_rely_on_poll_cap(caplog) -> None:
         owner_id="u",
     )
     caplog.set_level("WARNING", logger="generation.runner")
-    assert GenerationRunner._timed_out(record) is False
-    assert GenerationRunner._timed_out(record) is False
+    now = datetime.now(tz=UTC)
+    assert GenerationRunner._timed_out(record, now) is False
+    assert GenerationRunner._timed_out(record, now) is False
     hits = [item for item in caplog.records if "缺少时间字段" in item.message]
     assert len(hits) == 1

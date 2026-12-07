@@ -14,6 +14,7 @@ def cmd_migrate_default(args: argparse.Namespace) -> None:
     """
     from db.session import get_session_factory
     from infra.runtime_settings.resolve import ConfigUnavailable
+    from infra.runtime_settings.store import RuntimeConflict
     from modules.llm_config.migration import RenameResult, migrate_legacy_default
 
     async def run() -> RenameResult:
@@ -27,6 +28,9 @@ def cmd_migrate_default(args: argparse.Namespace) -> None:
                 raise SystemExit(
                     f"迁移失败：运行时配置不可用（{exc}），请检查数据库与 CONFIG_SECRET_KEY"
                 ) from exc
+            except RuntimeConflict as exc:
+                # 运行期模型引用没同步上（写入冲突）：迁移已整笔回滚，必须让人看见。
+                raise SystemExit(f"迁移失败：{exc}") from exc
 
     result = asyncio.run(run())
     print(f"已迁移 default → {result.provider.name}")

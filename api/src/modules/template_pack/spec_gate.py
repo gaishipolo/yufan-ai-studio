@@ -235,14 +235,24 @@ async def review_draft(
 
 
 async def review_publish(
-    session: AsyncSession, actor: CurrentUser, payload: TemplateSpecIn
+    session: AsyncSession,
+    actor: CurrentUser,
+    payload: TemplateSpecIn,
+    *,
+    require_public: bool = True,
 ) -> GateReport:
-    """发布预演：全员可读、内联、内联后上限都查；通过时才产出冻结快照。"""
+    """发布预演。`require_public=False` 只用于测试发布：
+    固定素材/展示案例按作者可读判定；正式发布仍要求全员可读。"""
     fingerprint = fingerprint_of(payload)
     spec = to_core(payload)
     checks = (
         *_base_checks(spec),
-        *_asset_checks(session, actor, spec, require_public=True),
+        *_asset_checks(session, actor, spec, require_public=require_public),
+        (
+            "fixed_text_placeholder",
+            "slots",
+            lambda: _check_fixed_text_has_no_placeholder(session, actor, spec),
+        ),
     )
     for code, field, check in checks:
         blocker = await _first_blocker(code, field, check)
@@ -297,12 +307,19 @@ def _spec_prompt_limit(spec: TemplateSpec) -> tuple[int, str]:
 
 
 def _check_executable(spec: TemplateSpec) -> None:
-    """发布前判「这份模板跑得起来吗」：提示词长度 + 候选集够不够明确。
+    """发布前判「这份模板跑得起来吗」：结构 + 提示词长度 + 候选集够不够明确。
 
     提示词长度只是**早提醒**：槽位文案展开后可能比原文更长，真正的判据在
     `compile_for()` 里按展开后的成品长度算。
+
+    **这里收的是内联之后的规格**：固定文案的正文被抄进提示词后，它带的
+    `{{…}}` 会被当成真引用 —— 指向的槽位可能压根不存在。于是模板「能发布、
+    谁都编译不了」：发布闸放行并冻结快照，之后每次编译都抛「引用了不存在的
+    槽位」，而提示词里从来没有那个槽位的字样。发布时就跑一遍与编译同一个
+    `validate_spec`，坏模板发不出去 ✓。
     """
     spec = normalize_refs(spec)
+    validate_spec(spec)
     total = len(spec.prompt)
     limit, capability = _spec_prompt_limit(spec)
     if total > limit:
@@ -520,6 +537,42 @@ async def _check_fixed_text_readable(
     if missing:
         names = "、".join(slot.label.strip() or slot.key for slot in missing)
         raise BadRequest(f"固定文案「{names}」读不到正文或已被删除")
+
+
+async def _check_fixed_text_has_no_placeholder(
+    session: AsyncSession, actor: CurrentUser, spec: TemplateSpec
+) -> None:
+    """固定文案的正文里不许出现 `{{…}}`。
+
+    固定文案在发布时被**抄进提示词**（`inline_slot_ref`）。正文里带的
+    `{{slot:x}}` 会被当成真引用（指向的槽位可能不存在 → 模板谁都编译不了）；
+    `{{Text 1}}` 则取决于使用者绑了几份文案 → 同一份模板编译出两种提示词。
+
+    仓库里对「使用者改写的文案」已经是这条口径（见
+    `modules/template_pack/slot_text_overrides.py`：正文里出现认不出来的
+    花括号一律拒）。这里对**固定文案**用同一条 ✓ —— 没有另造一套豁免规则。
+    """
+    fixed = [
+        slot
+        for slot in spec.slots
+        if slot.type == "text" and slot.binding == "fixed" and slot.asset_id
+    ]
+    if not fixed:
+        return
+    lookup = get_library_lookup()
+    texts = await lookup.read_text_many(
+        session, actor, [slot.asset_id or "" for slot in fixed]
+    )
+    for slot in fixed:
+        ref = texts.get(slot.asset_id or "")
+        if ref is None:
+            # 读不到正文由另一条检查报（读不到或已被删除）
+            continue
+        if "{{" in ref.content:
+            raise BadRequest(
+                f"固定文案「{slot.label or slot.key}」的正文里不能出现占位符"
+                f"（{{{{…}}}}）：它会被当成槽位引用，发布出去就是一份谁都编译不了的模板"
+            )
 
 
 async def _inline_fixed_text(

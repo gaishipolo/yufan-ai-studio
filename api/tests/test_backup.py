@@ -172,6 +172,135 @@ def _fake_backup(out_dir: Path, name: str, created_at: str) -> Path:
     return target
 
 
+def test_sqlite_errors_are_wrapped_as_backup_errors(
+    temp_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """sqlite 的原生异常要包成 `BackupError`。
+
+    CLI 只捕 `BackupError`（`cli.py` 的 `_cmd_backup` / `_cmd_restore`）：
+    不包就是一条裸 traceback，使用者看到的是「Traceback (most recent call last)」
+    而不是「备份失败：database is locked」。
+    """
+    import sqlite3
+
+    from db import backup
+    from db import session as db_session
+
+    asyncio.run(db_session.init_db())  # 源库得先存在，否则走的是「文件不存在」那条
+
+    def locked(*args: object, **kwargs: object) -> object:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(backup.sqlite3, "connect", locked)
+    with pytest.raises(backup.BackupError) as excinfo:
+        backup._dump_sqlite(tmp_path / "out.dump")
+
+    assert "database is locked" in str(excinfo.value)
+    assert isinstance(excinfo.value.__cause__, sqlite3.OperationalError)
+
+
+def test_restore_disk_errors_are_wrapped_as_backup_errors(
+    temp_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """磁盘满、目录不可写这类 `OSError` 也要包成 `BackupError`（同上）。"""
+    from db import backup
+    from db import session as db_session
+
+    asyncio.run(db_session.init_db())  # 目标库得先存在，才会走「留现场」那条
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(backup.shutil, "copy2", boom)
+    with pytest.raises(backup.BackupError) as excinfo:
+        backup._restore_sqlite(tmp_path / "source.dump")
+
+    assert "no space left" in str(excinfo.value)
+
+
+def test_pg_restore_keeps_a_pre_restore_dump_and_one_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PG 恢复必须先留现场、且整笔恢复在一个事务里。
+
+    两条都是「不可逆操作」的底线：
+
+    - **现场**：恢复的是一份更旧的库，出问题时要能退回去；
+    - **单事务**：`pg_restore --clean` 逐条 DROP 且各自提交，中途失败会停在
+      「删了一半、建了一半」且不可回滚。
+    """
+    import json
+
+    from db import backup
+
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str], *, what: str) -> None:
+        calls.append(list(command))
+
+    class _Settings:
+        is_sqlite = False
+        app_env = "test"
+        backup_dir = str(tmp_path / "backups")
+        db_url = "postgresql+asyncpg://u:p@127.0.0.1:5432/yufan"
+
+    monkeypatch.setattr(backup, "_run", fake_run)
+    monkeypatch.setattr(backup, "get_settings", lambda: _Settings())
+
+    source = tmp_path / "backup-20260101-000000"
+    source.mkdir()
+    (source / "database.dump").write_bytes(b"fake dump")
+    (source / "manifest.json").write_text(
+        json.dumps(
+            {
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "app_env": "test",
+                "dialect": "postgresql",
+                "file": "database.dump",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    backup.restore_backup(source, force=True)
+
+    assert [call[0] for call in calls] == ["pg_dump", "pg_restore"], calls
+    assert "--single-transaction" in calls[1], (
+        "恢复必须在一个事务里：中途失败不能停在「删了一半、建了一半」"
+    )
+    # 现场要真的留下来，而且得是**可恢复的备份**（带清单）
+    kept = list((tmp_path / "backups").glob("backup-pre-restore-*"))
+    assert len(kept) == 1, kept
+    assert (kept[0] / "manifest.json").is_file()
+
+
+def test_pg_restore_refuses_without_force(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """PG 恢复必须显式 `--force`，且提示要说清「会先留现场」。"""
+    import json
+
+    from db import backup
+
+    class _Settings:
+        is_sqlite = False
+        app_env = "test"
+        backup_dir = str(tmp_path / "backups")
+        db_url = "postgresql+asyncpg://u:p@127.0.0.1:5432/yufan"
+
+    monkeypatch.setattr(backup, "get_settings", lambda: _Settings())
+    source = tmp_path / "backup-20260101-000000"
+    source.mkdir()
+    (source / "database.dump").write_bytes(b"fake dump")
+    (source / "manifest.json").write_text(
+        json.dumps({"dialect": "postgresql", "file": "database.dump"}), encoding="utf-8"
+    )
+
+    with pytest.raises(backup.BackupError) as excinfo:
+        backup.restore_backup(source)
+
+    assert "--force" in str(excinfo.value)
+    assert "现场" in str(excinfo.value), "提示要说清会先留现场"
+
+
 def test_prune_uses_manifest_time_not_mtime(tmp_path: Path) -> None:
     """按清单时间判断，不按目录 mtime。
 

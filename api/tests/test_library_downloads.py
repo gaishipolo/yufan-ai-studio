@@ -16,10 +16,10 @@ import io
 import zipfile
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
-    admin_headers,
     backdate_download,
     build_download_job,
     fetch_download_job,

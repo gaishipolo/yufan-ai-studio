@@ -43,6 +43,7 @@ function listTasks(ctx: MockContext, maxPageSize = 100) {
     running: list.filter((t) => t.status === 'running').length,
     completed: list.filter((t) => t.status === 'completed').length,
     failed: list.filter((t) => t.status === 'failed').length,
+    cancelled: list.filter((t) => t.status === 'cancelled').length,
   };
 
   if (status !== 'all') {
@@ -128,6 +129,7 @@ export const routes: MockRoute[] = [
         completed: all.filter(item => item.group === 'completed').length,
         failed: all.filter(item => item.group === 'failed').length,
         attention: all.filter(item => item.group === 'attention').length,
+        cancelled: all.filter(item => item.group === 'cancelled').length,
       };
       const filtered = all.filter(item => status === 'all' || item.group === status || (status === 'queued' && item.status === 'queued'));
       const compare: Record<string, (a: TaskFeedItem, b: TaskFeedItem) => number> = {
@@ -183,6 +185,23 @@ export const routes: MockRoute[] = [
       return task;
     },
     status: 201,
+  },
+  {
+    method: 'POST',
+    pattern: /^\/tasks\/([\w-]+)\/cancel$/,
+    handler: (ctx) => {
+      const id = ctx.path.split('/')[2];
+      const task = db.tasks.find((t) => t.id === id);
+      if (!task) throw new HttpError(404, '任务不存在');
+      if (task.status === 'completed' || task.status === 'failed') {
+        throw new HttpError(409, '任务已结束，不能取消');
+      }
+      task.status = 'cancelled';
+      task.progress = 0;
+      task.canCancel = false;
+      task.updatedAt = new Date().toISOString();
+      return task;
+    },
   },
   {
     method: 'POST',

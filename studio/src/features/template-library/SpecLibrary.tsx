@@ -21,9 +21,18 @@ import { useCreateTask } from '@/entities/task/api/task.queries';
 import {
   usePublishedSpecs,
   useSpecCompile,
+  useSpecEstimatedCost,
+  useSpecEstimatedCostModels,
   useTemplateTags,
 } from '@/entities/template-spec/api/spec.queries';
-import type { SpecCompileOut, SpecSlotOut, TemplateSpecOut } from '@/shared/api/schema';
+import type { LibraryStatus } from '@/entities/template-spec/api/spec.queries';
+import type {
+  SpecCompileOut,
+  SpecSlotOut,
+  TemplateCostEstimateOut,
+  TemplateCostModelsOut,
+  TemplateSpecOut,
+} from '@/shared/api/schema';
 import { AssetPicker, type PickedAsset } from '@/features/template-specs/AssetPicker';
 import { ApiError, errorHttpStatus } from '@/shared/api/types';
 import { confirmStillValid } from './submitGuard';
@@ -33,14 +42,17 @@ import {
   Button,
   Chip,
   ConfirmDialog,
+  BottomActionBar,
   EmptyState,
   ErrorState,
+  Modal,
   SearchInput,
   Segmented,
   Select,
   Skeleton,
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
+import { formatCny } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useStickyFitHeight } from '@/shared/hooks/useStickyFitHeight';
@@ -67,6 +79,7 @@ import {
 import { SpecTagBar } from '@/features/template-specs/SpecTagBar';
 import { templateTagLabel } from '@/features/template-specs/specTagUtils';
 import { tagRequestIds } from '@/shared/lib/tagSelection';
+import { useSessionStore } from '@/shared/access/session';
 
 /** `POST /generations/image` 的结果有 `name`，`POST /tasks` 的结果有 `title`。 */
 function isImageJob(result: VideoTask | ImageJob): result is ImageJob {
@@ -110,6 +123,7 @@ function TemplateCard({
   onSelect,
   modelLabel,
   tagLabels,
+  disabled = false,
 }: {
   item: TemplateSpecOut;
   selected: boolean;
@@ -118,6 +132,8 @@ function TemplateCard({
   modelLabel?: string;
   /** 由 `item.tagIds` 经词表映射出的**全路径**标签（父 / 名）。 */
   tagLabels: string[];
+  /** 看得见但选不了（别人的测试中模板）。卡片仍然渲染：让人知道自己有这一张。 */
+  disabled?: boolean;
 }) {
   /* 悬停态挂在**整张卡**上：封面只占卡片上半截，鼠标落在名称/标签那一带时
      视频区收不到 mouseenter，看起来就是「这张卡不会动」。 */
@@ -126,6 +142,9 @@ function TemplateCard({
     <button
       type="button"
       onClick={onSelect}
+      /* 用 `aria-disabled` 而不是 `disabled`：原生禁用会把卡片变成不可聚焦、
+         也不能点 —— 那样单击连「为什么点不进去」都说不出来。 */
+      aria-disabled={disabled}
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
       className={cn(
@@ -136,6 +155,7 @@ function TemplateCard({
         selected
           ? 'border-primary bg-primary-soft/20 shadow-pop ring-2 ring-primary/45'
           : 'border-line-soft hover:border-line-strong',
+        disabled && 'cursor-not-allowed hover:border-line-soft',
       )}
     >
       {/* 显式 w-full + shrink-0：这层是卡片里第一个 flex item，某些 Edge 内核
@@ -143,13 +163,25 @@ function TemplateCard({
           于是它宽度算成 0，下面 absolute 的封面跟着全塌（图片其实早已解码成功）。
           钉死宽度并禁止压缩，任何内核都按卡片内容宽度渲染。 */}
       <div className="relative w-full shrink-0 overflow-hidden rounded-xl">
+        {/* 禁用态只把**封面**调暗，不整卡 opacity：整卡半透明会把名称、封装人、
+            「仅作者可测试」和「测试中」徽标一起压到读不清 —— 而这几处正是解释
+            「为什么点不进去」的地方。 */}
         <CaseCover
           assetId={item.latest?.demoAssetId ?? item.demoAssetId}
           seed={item.key}
-          className="aspect-[4/5] w-full shrink-0"
+          /* 窄屏单列时封面比例收到 4:3：4:5 在 390px 下是 447px 高的一块占位，
+             把首屏整块让给了封面，模板名与规格要滚半屏才看得到。
+             宽屏是两列三列，封面窄一些，比例维持 4:5。 */
+          className={cn('aspect-[4/3] w-full shrink-0 sm:aspect-[4/5]', disabled && 'opacity-60')}
           hoverPlay
-          active={hovering}
+          active={hovering && !disabled}
         />
+        {/* 状态徽标压在封面左上角：这一张能不能用，比它长什么样更要紧。 */}
+        {item.status === 'testing' && (
+          <span className="absolute left-2 top-2 rounded-pill bg-warn-soft px-1.5 py-0.5 text-micro font-medium text-warn-deep ring-1 ring-inset ring-warn-line">
+            测试中
+          </span>
+        )}
       </div>
 
       <div className="flex flex-col gap-1.5 px-1.5 pb-1.5 pt-2.5">
@@ -179,6 +211,16 @@ function TemplateCard({
           </div>
         )}
         <span
+          className="truncate text-micro text-ink-mute"
+          title={`封装人：${item.ownerName || item.ownerId}`}
+        >
+          封装人 · {item.ownerName || item.ownerId}
+        </span>
+        {/* 禁用态必须说出来**为什么**：只把卡片调暗，用户会以为它在加载。 */}
+        {disabled && (
+          <span className="text-micro text-ink-mute">仅作者可测试</span>
+        )}
+        <span
           className="text-micro text-ink"
           title="从模板库提交的生成尝试，含失败与进行中"
         >
@@ -206,6 +248,71 @@ function TemplateCard({
       </div>
     </button>
   );
+}
+
+/**
+ * 右栏那一行预估：`近 30 天预估 ¥12.34（3 次成功任务，跨模型、跨版本，含折算）`。
+ *
+ * 口径必须写进括号里，读者才知道这个数离「当前选择」有多远：
+ *   - model      当前模型 + 当前版本，不需要额外说明；
+ *   - model_key  当前模型样本不够，放宽到同模型所有版本 → 跨版本；
+ *   - version    当前版本样本不够，放宽到该版本所有模型 → 跨模型；
+ *   - key        连版本一起放宽 → 跨模型、跨版本（没指定模型时只有跨版本）。
+ * 折算过的金额是积分按比例换算的，带着误差。没有样本、端口没接（mock 环境）
+ * 都是同一句话 —— 不编造金额，也不摆 ¥0。
+ */
+function estimatedCostText(
+  estimate: TemplateCostEstimateOut | undefined,
+  modelRequested: boolean,
+): string {
+  if (!estimate || estimate.scope === 'insufficient' || estimate.amountFen == null) {
+    return '近 30 天样本不足，暂无预估';
+  }
+  const scopeText =
+    estimate.scope === 'key'
+      ? modelRequested
+        ? '跨模型、跨版本'
+        : '跨版本'
+      : estimate.scope === 'version' && modelRequested
+        ? '跨模型'
+        : estimate.scope === 'model_key'
+          ? '跨版本'
+          : '';
+  const extras = [scopeText, (estimate.convertedShare ?? 0) > 0 ? '含折算' : ''].filter(Boolean);
+  return `近 30 天预估 ${formatCny(estimate.amountFen)}（${estimate.samples ?? 0} 次成功任务${
+    extras.length > 0 ? `，${extras.join('，')}` : ''
+  }）`;
+}
+
+/**
+ * 多模型模板的右栏文案：`近 30 天预估 ¥12.34–¥20.00（2 个模型，7 次成功任务，含跨版本）`。
+ *
+ * 每个模型各算一份（后端不做跨模型回退），这里只取覆盖到样本的模型求最小/最大。
+ * 有模型样本不足时写「覆盖 N/M 个模型」，不把缺样本的模型算进区间，也不拿
+ * 别的模型的价格冒充它。
+ */
+function estimatedCostRangeText(
+  data: TemplateCostModelsOut | undefined,
+  totalModels: number,
+): string {
+  const covered = (data?.models ?? []).filter(item => item.amountFen != null);
+  if (covered.length === 0) return '近 30 天样本不足，暂无预估';
+  const amounts = covered.map(item => item.amountFen as number);
+  const min = Math.min(...amounts);
+  const max = Math.max(...amounts);
+  const amountText = min === max ? formatCny(min) : `${formatCny(min)}–${formatCny(max)}`;
+  const samples = covered.reduce((sum, item) => sum + (item.samples ?? 0), 0);
+  const coverage =
+    covered.length === totalModels
+      ? `${totalModels} 个模型`
+      : `覆盖 ${covered.length}/${totalModels} 个模型`;
+  const extras = [
+    covered.some(item => item.scope === 'model_key') ? '含跨版本' : '',
+    covered.some(item => (item.convertedShare ?? 0) > 0) ? '含折算' : '',
+  ].filter(Boolean);
+  return `近 30 天预估 ${amountText}（${coverage}，${samples} 次成功任务${
+    extras.length > 0 ? `，${extras.join('，')}` : ''
+  }）`;
 }
 
 /** 右栏分区：标题一行 + 内容；分区之间用细线，不再套一层边框盒。 */
@@ -238,14 +345,25 @@ export function SpecLibrary() {
   /* 标签筛选留在组件 state（不进 URL）：模板库是填表入口，筛选只是这次浏览的
      视角，不该变成可以分享/回退的页面状态。 */
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
-  const tagsQuery = useTemplateTags('published');
+  /* 已发布 / 测试中：两个**集合**，不是同一次查询的过滤条件。默认已发布 ——
+     使用者真正能用的只有这一档；测试中是作者自己试用的入口。 */
+  const [libraryStatus, setLibraryStatus] = useState<LibraryStatus>('published');
+  const currentUserId = useSessionStore(s => s.subject.id);
+  const tagsQuery = useTemplateTags('published', libraryStatus);
   const tags = useMemo(() => tagsQuery.data ?? [], [tagsQuery.data]);
   /* 界面上可以「维度 + 取值」同时高亮，但请求只发二级取值。 */
   const effectiveTagIds = useMemo(
     () => tagRequestIds(tags, selectedTagIds),
     [tags, selectedTagIds],
   );
-  const published = usePublishedSpecs(effectiveTagIds);
+  const published = usePublishedSpecs(effectiveTagIds, libraryStatus);
+  /* 测试中的模板只有作者能填：别人的卡片看得见（知道自己有模板在测试），
+     但选中它毫无意义 —— 后端对非所有者也不给详情，填表填不出东西。 */
+  const canUse = useCallback(
+    (item: TemplateSpecOut) =>
+      item.status !== 'testing' || item.ownerId === currentUserId,
+    [currentUserId],
+  );
   const compile = useSpecCompile();
   const createTask = useCreateTask();
   const navigate = useNavigate();
@@ -254,6 +372,10 @@ export function SpecLibrary() {
   const imageModels = useModels('image');
 
   const [keyword, setKeyword] = useState('');
+  /* 窄屏：标签筛选收进弹层（见下面那个 Modal）。测试环境没有 matchMedia，
+     这里传 fallback=false —— 按桌面布局算，用例里的标签行才还在 DOM 里。 */
+  const isNarrow = useMediaQuery('(max-width: 639px)', false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   /* 使用者手动挑的素材。值的 `undefined` = 「没动过这个槽位」；
      `[]` = 明确挑空。两种状态不能混（清空操作要能盖掉旧值）。 */
@@ -316,16 +438,29 @@ export function SpecLibrary() {
     [tags],
   );
   const hasActiveFilter = keyword.trim().length > 0 || selectedTagIds.length > 0;
+  /* 已选标签的全路径名：窄屏筛选收进弹层后，按钮上得写清楚筛了什么 ——
+     收起也要看得见自己筛了什么（与资产库 C4 同一口径）。 */
+  const selectedTagSummary = useMemo(
+    () =>
+      selectedTagIds
+        .map(id => tagLabelById.get(id))
+        .filter((label): label is string => !!label)
+        .join(' / '),
+    [selectedTagIds, tagLabelById],
+  );
 
   /* 选中的模板被筛选隐藏时**保留右栏**：回退到 `items[0]` 会把正在填的表
      换成另一个模板（effect 依赖 focused），用户只是搜了一下就丢了填写。
-     记住最后一次展示的 key，筛选暂时隐身时仍用它。 */
+     记住最后一次展示的 key，筛选暂时隐身时仍用它。
+     自动选中只挑**能用**的：测试中且不是自己的卡片挑进去也填不了。 */
   const allItems = published.data?.items ?? [];
   const lastShownKey = useRef<string | null>(null);
   const spec =
-    allItems.find(item => item.key === selectedKey) ??
-    items[0] ??
-    allItems.find(item => item.key === lastShownKey.current);
+    allItems.find(item => item.key === selectedKey && canUse(item)) ??
+    items.find(canUse) ??
+    allItems.find(
+      item => item.key === lastShownKey.current && canUse(item),
+    );
   const specHiddenByFilter =
     spec !== undefined && !items.some(item => item.key === spec.key);
   useEffect(() => {
@@ -405,6 +540,27 @@ export function SpecLibrary() {
   );
   const modelId = choice.id;
   const model = choice.model;
+  /* 单模型：按「模板 + 版本 + 当前模型」算一个数；多模型：一次拿各模型预估，
+     由前端展示区间。两个 hook 都无条件调用，靠 enabled 决定谁真正发请求。
+     预估是右栏辅助信息，失败也只降级成一句话，不影响填表。 */
+  const multiModel = allowedModels.length > 1;
+  const estimateQuery = useSpecEstimatedCost(
+    focused,
+    version?.version ?? null,
+    modelId || null,
+    !multiModel,
+  );
+  const modelsEstimateQuery = useSpecEstimatedCostModels(
+    focused,
+    version?.version ?? null,
+    allowedModels,
+  );
+  const estimateText = multiModel
+    ? estimatedCostRangeText(modelsEstimateQuery.data, allowedModels.length)
+    : estimatedCostText(estimateQuery.data, Boolean(modelId));
+  const estimatePending = multiModel
+    ? modelsEstimateQuery.isPending
+    : estimateQuery.isPending;
   /* 目录里查不到 = 模型目录未就绪或模板引用了已下线的模型。此时按 kind
      默认成视频会把 image 模型发给 /tasks；宁可禁用生成并说清原因。 */
   const modelMissing = !model;
@@ -694,16 +850,6 @@ export function SpecLibrary() {
     }
   };
 
-  if (published.isLoading) {
-    return (
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {Array.from({length: 6}).map((_, index) => (
-          <Skeleton key={index} className="h-[360px] rounded-2xl" />
-        ))}
-      </div>
-    );
-  }
-
   if (published.isError) {
     return (
       <ErrorState
@@ -715,16 +861,42 @@ export function SpecLibrary() {
     );
   }
 
-  if (items.length === 0 && !hasActiveFilter) {
+  /* 整页空状态只在「这个状态下一张都没有」时出现：加载中不摆（切档那一刻
+     还没回来，说「还没有」是假话），有筛选时也不摆（那是筛选的问题，
+     网格里给「没有符合筛选条件的模板」）。 */
+  if (items.length === 0 && !hasActiveFilter && !published.isLoading) {
+    if (libraryStatus === 'testing') {
+      return (
+        <EmptyState
+          title="还没有测试中的模板"
+          action={
+            <Button size="sm" variant="secondary" onClick={() => setLibraryStatus('published')}>
+              看已发布模板
+            </Button>
+          }
+        />
+      );
+    }
     return (
       /* 空状态是一次邀请，不是段说明：按钮里直接写「去哪儿做」，
-         就不用在下面再补一句「先在模板封装里定一张表并发布」。 */
+         就不用在下面再补一句「先在模板封装里定一张表并发布」。
+
+         两个出口：去新建（主要的），以及**去看自己正在测试的模板**。
+         后一个不是可有可无 —— 状态切换器（已发布 / 测试中）长在工具栏上，
+         而工具栏在整页空态里不渲染（见下面工具栏那段），于是作者刚
+         「测试发布」完回到模板库，只剩这一句空态，他那份测试中的模板
+         就此没有任何入口能看到。 */
       <EmptyState
         title="还没有已发布的模板"
         action={
-          <Button size="sm" variant="primary" onClick={() => navigate('/templates/specs')}>
-            去模板封装新建
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button size="sm" variant="primary" onClick={() => navigate('/templates/specs')}>
+              去模板封装新建
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setLibraryStatus('testing')}>
+              看测试中的模板
+            </Button>
+          </div>
         }
       />
     );
@@ -737,7 +909,7 @@ export function SpecLibrary() {
             偏移 54px 是顶栏高度（那条 `sticky top-0` 的 header 在最上层，不躲开会被盖住）；
             底部用渐变淡出而不是一条硬线 —— 内容从工具栏底下"化"进去，
             看起来是浮在上层，而不是被一刀切开。 */}
-        <div className="sticky top-[59px] z-10 -mx-1 flex items-center gap-2.5 bg-gradient-to-b from-panel from-0% via-panel via-[72%] to-panel/0 px-1 pb-3 pt-2">
+        <div className="sticky top-[59px] z-10 -mx-1 flex flex-wrap items-center gap-2.5 bg-gradient-to-b from-panel from-0% via-panel via-[72%] to-panel/0 px-1 pb-3 pt-2">
           <SearchInput
             value={keyword}
             onChange={event => setKeyword(event.target.value)}
@@ -745,9 +917,38 @@ export function SpecLibrary() {
             placeholder="按名称筛选"
             wrapperClassName="w-56"
           />
+          {/* 状态是**换集合**，不是再加一个筛选条件：所以它比标签更高一层，
+              就摆在搜索框旁边。窄屏靠工具栏的 flex-wrap 换行，不把数量挤出去。 */}
+          <Segmented
+            options={[
+              {value: 'published', label: '已发布'},
+              {value: 'testing', label: '测试中'},
+            ]}
+            value={libraryStatus}
+            onChange={setLibraryStatus}
+            aria-label="模板状态"
+          />
           <span className="rounded-xs bg-panel-soft px-2 py-[2px] text-micro text-ink-soft ring-1 ring-inset ring-line-soft">
             {items.length} 个模板
           </span>
+          {isNarrow && (
+            /* 窄屏：筛选收进弹层。390px 里平铺两行标签筛选会把作品区整个挤出屏幕，
+               而这页的主角是模板卡，不是筛选器。 */
+            <button
+              type="button"
+              onClick={() => setFilterOpen(true)}
+              className="inline-flex h-[30px] items-center gap-1.5 rounded-xs border border-line-strong bg-panel px-2.5 text-body text-ink transition-colors hover:border-primary-line"
+            >
+              筛选
+              {selectedTagIds.length > 0 ? (
+                <span className="max-w-[9rem] truncate font-mono text-micro text-ink-soft">
+                  {selectedTagSummary}
+                </span>
+              ) : (
+                <span className="text-micro text-ink-mute">未选</span>
+              )}
+            </button>
+          )}
           {specHiddenByFilter && spec && (
             <span className="text-micro text-warn-deep">
               当前模板被筛选隐藏（右栏保留，清空筛选可见）
@@ -760,11 +961,11 @@ export function SpecLibrary() {
           <p role="alert" className="text-meta text-danger">
             模板标签加载失败：模板列表仍可用，请稍后刷新页面重试
           </p>
-        ) : (
+        ) : isNarrow ? null : (
           <SpecTagBar
             tags={tags}
             selected={selectedTagIds}
-            busy={tagsQuery.isPending}
+            busy={tagsQuery.isPending || tagsQuery.isFetching}
             onChange={setSelectedTagIds}
           />
         )}
@@ -772,7 +973,15 @@ export function SpecLibrary() {
             就只能靠 1px 描边区分，看一眼全是线。给托盘一点底色，卡片立刻浮起来
             —— 比给每张卡加更重的阴影更省、也更不会脏。 */}
         <div className="rounded-2xl bg-canvas/40 p-2.5 shadow-well ring-1 ring-inset ring-line">
-          {items.length === 0 ? (
+          {published.isLoading ? (
+            /* 骨架只在**网格里**：切「已发布 / 测试中」时工具栏、筛选和标签栏
+               留在原地，变的只有右边这一块 —— 整页闪骨架会让人以为跳了页。 */
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {Array.from({length: 6}).map((_, index) => (
+                <Skeleton key={index} className="h-[360px] rounded-2xl" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
             <EmptyState
               title="没有符合筛选条件的模板"
               action={
@@ -790,18 +999,30 @@ export function SpecLibrary() {
             />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {items.map(item => (
-                <TemplateCard
-                  key={item.key}
-                  item={item}
-                  selected={item.key === spec?.key}
-                  onSelect={() => setSelectedKey(item.key)}
-                  modelLabel={modelLabelOf(item.latest?.model ?? '')}
-                  tagLabels={(item.tagIds ?? [])
-                    .map(id => tagLabelById.get(id))
-                    .filter((label): label is string => !!label)}
-                />
-              ))}
+              {items.map(item => {
+                const disabled = !canUse(item);
+                return (
+                  <TemplateCard
+                    key={item.key}
+                    item={item}
+                    disabled={disabled}
+                    selected={item.key === spec?.key}
+                    onSelect={() => {
+                      /* 别人的测试中模板：卡片在、但点不进去 —— 说一句原因，
+                         比点了没反应好。 */
+                      if (disabled) {
+                        toast('测试中模板仅作者可测试', 'info');
+                        return;
+                      }
+                      setSelectedKey(item.key);
+                    }}
+                    modelLabel={modelLabelOf(item.latest?.model ?? '')}
+                    tagLabels={(item.tagIds ?? [])
+                      .map(id => tagLabelById.get(id))
+                      .filter((label): label is string => !!label)}
+                  />
+                );
+              })}
             </div>
           )}
         </div>
@@ -844,6 +1065,19 @@ export function SpecLibrary() {
                 </div>
               </div>
             </header>
+
+            {/* 预估花费贴在头下面、滚动区外面：它是「选这个模板大概要花多少」，
+                属于挑模板的一部分，不能随素材区滚走。高度写死（31px = 15 行高 +
+                8×2 内边距）：加载中换成「计算中…」时右栏不会跳；长了就截断，
+                完整口径放在 title 里。 */}
+            {focused ? (
+              <p
+                className="h-[31px] shrink-0 truncate border-b border-line-soft px-4 py-2 text-micro text-ink-mute"
+                title={estimatePending ? undefined : estimateText}
+              >
+                {estimatePending ? '预估花费计算中…' : estimateText}
+              </p>
+            ) : null}
 
             {/* 滚动条用细的（`scroll-thin`，见 index.css）：这栏只有 400px 宽，
                 8px 的全局滚动条会把槽位块挤窄。"stable" 让有没有滚动条两种情况等宽，
@@ -1153,15 +1387,37 @@ export function SpecLibrary() {
             </div>
             )}
           </>
+        ) : published.isLoading ? (
+          /* 切档时右栏先占住位置：不留空白，也不把上一档的表单留在那里 ——
+             那样看起来能填，其实填的是另一批模板。 */
+          <div className="p-6">
+            <Skeleton className="h-[420px] rounded-2xl" />
+          </div>
+        ) : libraryStatus === 'testing' && !hasActiveFilter ? (
+          /* 测试中档、一张能用的都没有（列表里的都是别人的测试中模板）：
+             不再渲染空表单，也就没有一批选不了的控件排在 Tab 顺序里。 */
+          <div className="p-6">
+            <EmptyState
+              title="这些模板正在测试中"
+              description="只有作者可以填表和生成。"
+            />
+          </div>
         ) : (
-          <p className="px-4 py-8 text-center text-xs text-ink-mute">左侧选一个模板。</p>
+          /* 已发布档，或搜索/标签把列表筛空了：兜底文案不能再说「正在测试中」，
+             否则用户会以为整批模板都在测试，而不是自己筛得太窄。 */
+          <div className="p-6">
+            <EmptyState
+              title="左侧选一个模板"
+              description="用搜索和标签缩小范围，或切换状态。"
+            />
+          </div>
         )}
       </aside>
 
       {/* 移动端操作条：右栏在窄屏会落到卡片流底部，挑完模板要滚完整页才能生成。
           这里只留「当前模板 + 下一步」：缺素材就带去填写，齐全就直接确认。 */}
       {!isDesktop && spec && version && (
-        <div className="fixed inset-x-0 bottom-0 z-drawer border-t border-line bg-panel/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-pop backdrop-blur">
+        <BottomActionBar>
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="truncate text-body font-medium text-ink">{spec.name}</div>
@@ -1198,8 +1454,26 @@ export function SpecLibrary() {
               </Button>
             )}
           </div>
-        </div>
+        </BottomActionBar>
       )}
+
+      {/* 窄屏的标签筛选弹层：用共享 Modal —— 焦点陷阱、Esc 关闭、关闭后归还焦点
+          都在那个组件里验过，不另造一个底部抽屉（另造就要再验一遍键盘路径）。 */}
+      <Modal
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        title="标签筛选"
+        width={520}
+      >
+        <div className="p-4">
+          <SpecTagBar
+            tags={tags}
+            selected={selectedTagIds}
+            busy={tagsQuery.isPending || tagsQuery.isFetching}
+            onChange={setSelectedTagIds}
+          />
+        </div>
+      </Modal>
 
       <AssetPicker
         open={picker !== null}

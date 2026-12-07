@@ -35,4 +35,48 @@ describe('Tabs', () => {
     expect(count.className).toContain('text-ink-soft');
     expect(count.className).not.toContain('text-white');
   });
+
+  /* 计数槽位永远占位（2026-12-05 抖动修复）：数字出现、消失、或从 9 变成 10，
+     宽度一变，后面所有页签就横着挪一排 —— 整条页签都在动。 */
+  it('计数没到也留着定宽槽位，没有计数的页签不占位', () => {
+    const { container } = render(
+      <Tabs
+        items={[
+          { value: 'all', label: '全部', count: undefined },
+          { value: 'running', label: '进行中' },
+        ]}
+        value="all"
+        onChange={() => {}}
+      />,
+    );
+    const [all, running] = Array.from(container.querySelectorAll('button'));
+
+    const slot = all.querySelector('span');
+    expect(slot).toBeTruthy();
+    expect(slot?.className).toContain('min-w-[2ch]');
+    expect(slot?.textContent).toBe('');
+    expect(running.querySelector('span')).toBeNull();
+  });
+});
+
+describe('Tabs · 墨块反白变体', () => {
+  function BlockHarness() {
+    const [value, setValue] = useState<'providers' | 'chain'>('providers');
+    return <Tabs variant="block" items={[...ITEMS]} value={value} onChange={setValue} />;
+  }
+
+  it('选中项是墨块（bg-primary），未选中项没有底色', () => {
+    const { container } = render(<BlockHarness />);
+    const [providers, chain] = Array.from(container.querySelectorAll('button'));
+
+    expect(providers.className).toContain('bg-primary');
+    expect(chain.className).not.toContain('bg-primary');
+  });
+
+  it('墨块里的计数是浅色，压在墨底上要读得出来', () => {
+    const { container } = render(<BlockHarness />);
+    const count = container.querySelector('span.text-meta');
+
+    expect(count?.className).toContain('text-white');
+  });
 });

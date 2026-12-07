@@ -30,7 +30,8 @@ function RoleCard({ role, onOpen }: { role: Role; onOpen: (dialog: Dialog, role:
   return (
     <section className="flex h-full flex-col rounded-card border border-line-soft bg-panel p-3.5">
       <header className="flex flex-wrap items-center gap-1.5">
-        <h3 className="text-lead font-semibold text-ink">{role.name}</h3>
+        {/* 同 GroupPanel：页头是 h1，这里跳到 h3 会触发 heading-order。 */}
+        <h2 className="text-lead font-semibold text-ink">{role.name}</h2>
         <Chip>{role.code}</Chip>
         {role.isSuperuser && <Chip tone="warn">超管</Chip>}
         {role.isBuiltin && !role.isSuperuser && <Chip>内置</Chip>}

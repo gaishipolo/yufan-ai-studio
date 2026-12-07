@@ -1164,14 +1164,14 @@ def test_enqueue_failure_leaves_no_queued_task_blocking_the_assets(
             raise RuntimeError("队列不可用")
 
     monkeypatch.setattr(classification_tasks, "get_queue", lambda: _BrokenQueue())
-    # TestClient 默认把服务端异常原样抛出来（线上是 500），这里断言的是「抛出之后
-    # 库里必须已经收尾」。
-    with pytest.raises(RuntimeError):
-        client.post(
-            f"{API}/mixcut/classification/tasks",
-            json={"assetIds": [reference_id]},
-            headers=headers,
-        )
+    # 未处理异常由全局中间件兜成 500（不再向 TestClient 原样抛出），这里断言的
+    # 是「返回 500 的同时，库里必须已经收尾」。
+    response = client.post(
+        f"{API}/mixcut/classification/tasks",
+        json={"assetIds": [reference_id]},
+        headers=headers,
+    )
+    assert response.status_code == 500, response.text
 
     async def latest() -> dict[str, Any]:
         async with get_session_factory()() as session:

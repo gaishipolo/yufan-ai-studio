@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -73,6 +74,7 @@ from core.exceptions import (
     UpstreamError,
 )
 from core.logging import get_logger
+from core.ports.billing import BillingSample
 from core.prompt_refs import translate_or_original, translate_prompt_with
 from core.reference_limits import check_side_lengths
 from infra.ai.base import (
@@ -297,8 +299,14 @@ class AgnesVideoDriver:
         settings: AgnesVideoSettings | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self.settings = settings or get_agnes_video_settings()
+        # 显式传入的 settings 只给测试用；生产路径每次读 getter，见下面的 property。
+        self._settings = settings
         self.transport = transport
+
+    @property
+    def settings(self) -> AgnesVideoSettings:
+        """每次取最新配置，不在实例上缓存（驱动先于运行时配置加载被实例化）。"""
+        return self._settings or get_agnes_video_settings()
 
     # ------------------------------------------------------------------ 提交
     async def submit(self, request: GenerationRequest) -> str:
@@ -418,6 +426,14 @@ class AgnesVideoDriver:
             error=_task_error(body) or "Agnes 视频生成失败（上游未给出原因）",
             missing_output_error="Agnes 任务已完成但没有返回视频地址，请到控制台核对",
             unknown_state=GenerationState.RUNNING,
+            # 零收费也明确结算 0：缺数据与「确实没花钱」是两件事。
+            billing=BillingSample(
+                kind="money",
+                value=Decimal(0),
+                unit="cny_yuan",
+                stage="settled",
+                external_ref=task_id,
+            ),
         )
 
     async def cancel(self, external_id: str) -> None:

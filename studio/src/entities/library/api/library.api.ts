@@ -168,7 +168,10 @@ export const libraryApi = {
   patch: (id: string, body: AssetPatchIn) =>
     api.patch<LibraryAssetDetailOut>(`/library/assets/${id}`, body),
 
-  remove: (id: string, options?: { revokeOwnGroupShare?: boolean; reason?: string }) =>
+  remove: (
+    id: string,
+    options?: { revokeOwnGroupShare?: boolean; revokeShared?: boolean; reason?: string },
+  ) =>
     api.delete<null>(`/library/assets/${id}`, undefined, {
       params: options,
     }),

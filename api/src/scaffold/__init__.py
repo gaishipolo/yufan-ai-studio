@@ -15,10 +15,12 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.pages import page_catalog
 from scaffold.templates import (
     DEPENDENCIES_TMPL,
     ERRORS_TMPL,
@@ -31,6 +33,10 @@ from scaffold.templates import (
 )
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+#: 会写进 Python 源码的字符串里、因此必须挡住的字符：引号（会截断字面量）、
+#: 反斜杠（会转义掉后面的引号）、控制字符（会破坏缩进与 lint）。
+#: 报错要早、要清楚 —— 否则失败点在「模块发现」而不是「你 --label 里有个引号」。
+_UNSAFE_TEXT_RE = re.compile(r'["\\\x00-\x1f]')
 # 从现有模块的 errors.py 里读出号段，用来把下标还原成完整码值
 _SLOT_RE = re.compile(r"""ModuleErrors\(\s*["'][\w]+["']\s*,\s*slot\s*=\s*(\d)""")
 # 只认 `code = errors.code(409, 1)` 这种**定义行**。docstring 里常写
@@ -42,6 +48,15 @@ _CODE_DEF_RE = re.compile(
 
 class ScaffoldError(RuntimeError):
     pass
+
+
+def _escape_literal(value: str) -> str:
+    """把值转义成可以放进 Python 双引号字面量的样子。
+
+    兜底用：`validate` 已经挡住引号与反斜杠，这里再转一次是给
+    「以后新增模板落点」用的 —— 漏一处转义，生成的就是一份编译不过的源码。
+    """
+    return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,10 +87,12 @@ class ModulePlan:
         return {
             "name": self.name,
             "Name": self.pascal,
-            "label": self.label,
+            # 兜底转义：`validate` 已经挡住引号与反斜杠，这里再转一次是给
+            # 「以后新增模板落点」用的 —— 漏一处转义，生成的就是一份编译不过的源码。
+            "label": _escape_literal(self.label),
             "perm": self.perm,
             "slot": self.slot,
-            "group": self.group,
+            "group": _escape_literal(self.group),
             "table": self.table,
             # 流水线骨架里的能力枚举名（大写成员名），如 CAPABILITY -> IMAGE
             "capability": self.capability.upper(),
@@ -97,6 +114,12 @@ def validate(plan: ModulePlan) -> None:
         raise ScaffoldError(f"模块名必须是 snake_case：{plan.name!r}")
     if not plan.label.strip():
         raise ScaffoldError("必须提供模块中文名（--label）")
+    for field, value in (("--label", plan.label), ("--group", plan.group)):
+        if _UNSAFE_TEXT_RE.search(value):
+            raise ScaffoldError(
+                f"{field} 里不能有引号、反斜杠或控制字符（当前 {value!r}）："
+                "它们会被写进 Python 源码的字面量，生成的文件无法导入"
+            )
     if not _NAME_RE.match(plan.perm):
         raise ScaffoldError(f"权限前缀必须是 snake_case：{plan.perm!r}")
     if not 1 <= plan.slot <= 9:
@@ -156,6 +179,47 @@ def _used_codes(root: Path) -> dict[int, str]:
     return used
 
 
+def _declared_pages(root: Path) -> dict[str, str]:
+    """既有模块声明的页面：页面码 → 路由。
+
+    **两个来源合并，缺一不可**：
+
+    - **运行时的 `page_catalog`**（权威）：模块发现时已经声明过页面，
+      而且只有它认得出**用常量写的页面码** —— `modules/usage` 的
+      `PageSpec(code=PAGE, ...)` 里 `PAGE` 来自另一个模块，AST 扫不出来；
+    - **文件系统的 AST 扫描**：还没被发现的模块也要算进来
+      （新建模块落在别的根时的测试、或先建目录再启动的场景）。
+
+    读 AST 而不是正则：`PageSpec(` 后面换不换行都算数，而多行写法在真实
+    模块里很常见（`usage` / `catalog` / `image` 都是）。
+    """
+    pages: dict[str, str] = {page.code: page.route for page in page_catalog.all()}
+    modules_dir = root / "src" / "modules"
+    if not modules_dir.is_dir():
+        return pages
+    for init_file in modules_dir.glob("*/__init__.py"):
+        try:
+            tree = ast.parse(init_file.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+            if name != "PageSpec":
+                continue
+            code = route = ""
+            for keyword in node.keywords:
+                if keyword.arg == "code" and isinstance(keyword.value, ast.Constant):
+                    code = str(keyword.value.value)
+                elif keyword.arg == "route" and isinstance(keyword.value, ast.Constant):
+                    route = str(keyword.value.value)
+            if code:
+                pages[code] = route
+    return pages
+
+
 def create_module(plan: ModulePlan, root: Path) -> list[Path]:
     """在 `<root>/src/modules/<name>/` 下生成文件。
 
@@ -174,6 +238,26 @@ def create_module(plan: ModulePlan, root: Path) -> list[Path]:
     target = modules_dir / plan.name
     if target.exists():
         raise ScaffoldError(f"目录已存在，拒绝覆盖: {target}")
+
+    # 生成的模块会声明一个页面（`page:<perm>` / `/<perm>`），
+    # 所以页面码与路由都不能和既有页面撞：撞了的话装配期 `PageCatalog.declare`
+    # 抛 RegistryError —— **整个后端起不来**，而脚手架当时报的是「生成成功」。
+    #
+    # `--perm` 与模块名是独立的，所以 `--perm library` 就能撞上 page:library
+    # 的 /library 路由；这一条必须在生成前拦住。
+    declared = _declared_pages(root)
+    page_code = f"page:{plan.perm}"
+    page_route = f"/{plan.perm}"
+    if page_code in declared:
+        raise ScaffoldError(
+            f"页面码 {page_code} 已被既有模块占用（路由 {declared[page_code]}）："
+            "请换一个 --perm"
+        )
+    for code, route in declared.items():
+        if route == page_route:
+            raise ScaffoldError(
+                f"路由 {page_route} 已被页面 {code} 占用：请换一个 --perm"
+            )
 
     files = render(plan)
 

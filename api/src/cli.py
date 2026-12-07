@@ -61,22 +61,18 @@ def _cmd_init_db(args: argparse.Namespace) -> None:
     这是防止「表存在但版本号落后」的偏差再次发生的唯一办法。
     `--force` 才无条件建表，用它的人要自己负责后续 `alembic upgrade` 的冲突。
     """
-    from db.migrations import SchemaAction, plan_schema_bootstrap
-    from db.session import get_engine, init_db
-
     async def run() -> str:
-        engine = get_engine()
-        plan = await plan_schema_bootstrap(engine)
+        from db.migrations import SchemaAction, apply_schema_bootstrap
+        from db.session import init_db
+
         if args.force:
             await init_db(force=True)
             return "数据表已按 ORM 元数据创建（--force：未按判据检查）"
+        # 判据与实现在 db/migrations.py：启动期与 app seed 走同一份。
+        plan = await apply_schema_bootstrap()
         if plan.action == SchemaAction.CREATE_ALL:
-            await init_db()
             return "数据表已按 ORM 元数据创建"
         if plan.action == SchemaAction.UPGRADE:
-            from db.migrations import upgrade_to_head
-
-            await asyncio.to_thread(upgrade_to_head)
             return f"数据库已从 {plan.current} 升到 head（{plan.head}）"
         return f"未改动 schema：{plan.reason}"
 
@@ -449,14 +445,18 @@ def _cmd_migrate_storage(args: argparse.Namespace) -> None:
 
     if not args.dry_run and not args.skip_urls:
         rewritten, scanned = asyncio.run(_strip_legacy_urls(storage))
-        print(f"  已把 {rewritten} 处落库地址剥成对象 key（扫描 {scanned} 行）")
+        print(f"  已把 {rewritten} 处落库地址剥成对象 key（候选 {scanned} 行）")
 
     if report.failed:
         raise SystemExit(1)
 
 
-async def _strip_legacy_urls(storage: ObjectStorage) -> tuple[int, int]:
-    """把落库的旧绝对地址剥成对象 key；返回（改写数，扫描行数）。
+async def _strip_legacy_urls(
+    storage: ObjectStorage,
+    *,
+    batch_size: int = 1000,
+) -> tuple[int, int]:
+    """把落库的旧绝对地址剥成对象 key；返回（改写数，**候选行数**）。
 
     以前各模块把 `url_for()` 的产物（`/static/images/xxx.png`）直接落库，现在只存
     key、地址在出参时按当前驱动现签。老值留着就等于把「生成那一刻的驱动」固化进
@@ -470,8 +470,27 @@ async def _strip_legacy_urls(storage: ObjectStorage) -> tuple[int, int]:
 
     只剥「本服务拼得出来的」前缀（当前驱动的 `url_for("")` 与静态前缀），
     供应商直链、`data:`、协议相对地址原样保留 —— 那些本来就不是我们的对象。
+
+    ## 为什么分批
+
+    早先的写法是「整表 `select(table)` 读进内存 → 逐行 `update`」：大库上内存
+    随行数线性涨、每行一次往返；中途被打断就停在「对象搬完了、地址还没剥」的
+    状态 —— 正是「切驱动后历史 `/static` 地址失联」。
+
+    现在三件事一起改：
+
+    - **只取主键与 `*_url` 列**（不再整行读）；
+    - **用 `LIKE '前缀%'` 粗筛候选行**（锚定在开头，与 `_strip_prefix` 的判定
+      口径一致）：大部分行的 url 列是空的，没必要把它们读进内存；
+    - **按主键分批**（默认 1000 行一批），每批一次事务：往返次数与**候选行数**
+      成正比（不是与表行数成正比），中断时最多丢掉最后一批。
+
+    分页用**主键游标**（`WHERE pk > 上一批的最后一个 pk`）而不是 LIMIT/OFFSET：
+    改写过的行不再命中 LIKE 过滤条件，用 OFFSET 会随行集变化而漏行。
+
+    中断后重跑是安全的：已剥掉的地址不再匹配前缀 → 不会被二次处理。
     """
-    from sqlalchemy import select, update
+    from sqlalchemy import or_, select
 
     from core.config import settings
     from db.base import Base
@@ -491,24 +510,121 @@ async def _strip_legacy_urls(storage: ObjectStorage) -> tuple[int, int]:
             columns = [c for c in table.columns if c.name.endswith("_url")]
             if not columns:
                 continue
-            rows = (await session.execute(select(table))).mappings().all()
-            scanned += len(rows)
-            for row in rows:
-                changes = {}
-                for column in columns:
-                    key = _strip_prefix(row[column.name], prefixes)
-                    if key is not None:
-                        changes[column.name] = key
-                if not changes:
-                    continue
-                await session.execute(
-                    update(table).where(table.c.id == row["id"]).values(**changes)
-                )
-                rewritten += len(changes)
-        if rewritten:
-            await session.commit()
+            pk_columns = list(table.primary_key.columns)
+            if not pk_columns:
+                # 不再假设「每张表都有 id 列」：没有主键就没法定位行，
+                # 静默跳过并提示（早先会在这里抛 AttributeError，整条命令崩掉）。
+                print(f"  跳过没有主键的表：{table.name}")
+                continue
+            where = or_(
+                *[
+                    column.like(_like_prefix(prefix), escape="\\")
+                    for column in columns
+                    for prefix in prefixes
+                ]
+            )
+            last_key: tuple[object, ...] | None = None
+            table_rows = 0
+            table_rewritten = 0
+            while True:
+                stmt = select(*pk_columns, *columns).where(where)
+                if last_key is not None:
+                    stmt = stmt.where(_pk_after(pk_columns, last_key))
+                rows = (
+                    await session.execute(
+                        stmt.order_by(*pk_columns).limit(batch_size)
+                    )
+                ).mappings().all()
+                if not rows:
+                    break
+                last_key = tuple(rows[-1][column.name] for column in pk_columns)
+                table_rows += len(rows)
+                scanned += len(rows)
+                payload: list[dict[str, object]] = []
+                for row in rows:
+                    changes = {
+                        column.name: key
+                        for column in columns
+                        if (key := _strip_prefix(row[column.name], prefixes)) is not None
+                    }
+                    if not changes:
+                        continue
+                    payload.append(
+                        {
+                            **{column.name: row[column.name] for column in pk_columns},
+                            **changes,
+                        }
+                    )
+                if payload:
+                    await _bulk_update_by_pk(session, table, pk_columns, payload)
+                    batch_rewritten = sum(len(item) - len(pk_columns) for item in payload)
+                    table_rewritten += batch_rewritten
+                    rewritten += batch_rewritten
+                # 每批一次事务：中断时已完成的几批是完整的，不会停在半截状态
+                await session.commit()
+                if len(rows) >= batch_size:
+                    print(
+                        f"  {table.name}：已扫 {table_rows} 行，改写 {table_rewritten} 处",
+                        flush=True,
+                    )
+            if table_rows:
+                print(f"  {table.name}：候选 {table_rows} 行，改写 {table_rewritten} 处")
 
     return rewritten, scanned
+
+
+def _like_prefix(prefix: str) -> str:
+    """把前缀变成 LIKE 的模式（锚定在开头）。
+
+    `%` 与 `_` 在 LIKE 里是通配符：域名里出现下划线（`my_cdn.example.com`）
+    会让粗筛匹配得更宽 —— 那只是多读几行，不会漏行；但 `%` 会让整表都进候选集，
+    所以转义掉。
+    """
+    escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"{escaped}%"
+
+
+def _pk_after(pk_columns: list[Any], last_key: tuple[object, ...]) -> Any:
+    """「主键比上一批的最后一个更大」的谓词（字典序）。"""
+    from sqlalchemy import and_, or_
+
+    if len(pk_columns) == 1:
+        return pk_columns[0] > last_key[0]
+    branches = []
+    for index, column in enumerate(pk_columns):
+        equals = [pk_columns[i] == last_key[i] for i in range(index)]
+        branches.append(and_(*equals, column > last_key[index]))
+    return or_(*branches)
+
+
+async def _bulk_update_by_pk(
+    session: Any,
+    table: Any,
+    pk_columns: list[Any],
+    payload: list[dict[str, object]],
+) -> None:
+    """按主键批量改写：一批一次往返。
+
+    映射过的表走 ORM 的「按主键批量更新」（一条 executemany）；没映射的表
+    （关联表之类）退回逐行 UPDATE —— 那种表通常没有 `*_url` 列，走不到这里。
+    """
+    from sqlalchemy import and_, update
+    from sqlalchemy.orm import class_mapper
+
+    try:
+        entity = class_mapper(table).class_
+    except Exception:  # noqa: BLE001 - 没映射的表退回逐行
+        entity = None
+    if entity is not None:
+        await session.execute(
+            update(entity).execution_options(synchronize_session=False), payload
+        )
+        return
+    pk_names = {column.name for column in pk_columns}
+    for item in payload:
+        where = and_(*[column == item[column.name] for column in pk_columns])
+        values = {key: value for key, value in item.items() if key not in pk_names}
+        await session.execute(update(table).where(where).values(**values))
 
 
 def _strip_prefix(value: str | None, prefixes: tuple[str, ...]) -> str | None:
@@ -910,23 +1026,29 @@ def _register_module_commands(sub: argparse._SubParsersAction[argparse.ArgumentP
         snapshot = dict(sub.choices)
         try:
             spec.cli(sub)
-            for name, parser_obj in snapshot.items():
-                if sub.choices.get(name) is not parser_obj:
-                    # **把被顶掉的命令还回去再报错**：只检查不修复的话，框架命令
-                    # （`backup` / `restore` 这类救命命令）在那之后就已经是坏的，
-                    # 而报错只是打印一行——用户手里的 CLI 已经不能用了。
-                    sub.choices[name] = parser_obj
-                    raise RegistryError(
-                        f"模块 {spec.name} 用命令名 {name!r} 覆盖了已有的命令"
-                    )
         except Exception as exc:  # noqa: BLE001 - 见函数说明第 1 条
             print(
                 f"模块 {spec.name} 的命令行注册失败（{exc}），它的运维命令将不可用",
                 file=sys.stderr,
             )
+            continue
+        # 撞名检查**放在 try 之外**：它是配置错误，不是「某个模块加载失败」，
+        # 吞掉它等于让模块的命令静默消失、退出码还是 0 —— CI 不会红，
+        # 而框架命令（`backup` / `restore`）曾经被顶掉过。
+        for name, parser_obj in snapshot.items():
+            if sub.choices.get(name) is not parser_obj:
+                # **把被顶掉的命令还回去再报错**：只检查不修复的话，框架命令
+                # （`backup` / `restore` 这类救命命令）在那之后就已经是坏的，
+                # 而报错只是打印一行——用户手里的 CLI 已经不能用了。
+                sub.choices[name] = parser_obj
+                raise RegistryError(
+                    f"模块 {spec.name} 用命令名 {name!r} 覆盖了已有的命令"
+                )
 
 
 def main(argv: list[str] | None = None) -> int:
+    from core.exceptions import RegistryError
+
     parser = argparse.ArgumentParser(prog="app", description="雨范 AI 短视频工作台后端")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1128,7 +1250,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_new.set_defaults(func=_cmd_new_module)
 
-    _register_module_commands(sub)
+    try:
+        _register_module_commands(sub)
+    except RegistryError as exc:
+        # 撞名是配置错误，必须硬失败（退出码非 0），不能降级成一行警告
+        print(f"命令行注册冲突：{exc}", file=sys.stderr)
+        return 2
 
     args = parser.parse_args(argv)
     args.func(args)

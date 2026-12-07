@@ -226,6 +226,17 @@ def test_module_spec_change_triggers_full() -> None:
     assert "test_permission_coverage.py" in selected
 
 
+def test_missing_test_file_is_filtered_out_of_the_command() -> None:
+    """磁盘上不存在的测试文件不能进命令。
+
+    清理类改动会删测试文件（连同它测的东西一起删）。命令里留着它，
+    pytest 会因为「文件不存在」直接报错 —— 整条门禁命令都跑不起来。
+    """
+    kept = select_tests._existing_tests({"test_ports.py", "test_never_existed.py"})  # type: ignore[attr-defined]
+    assert "test_ports.py" in kept
+    assert "test_never_existed.py" not in kept
+
+
 def test_deleted_file_is_treated_as_semantic_change(monkeypatch: pytest.MonkeyPatch) -> None:
     """删文件是最强的语义变更 → 必须算「改了语义」，并带上上游依赖者。
 

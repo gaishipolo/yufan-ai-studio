@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from auth_support import suffix
 from fastapi.testclient import TestClient
-from library_support import suffix
 
 from core.context import CurrentUser
 from core.exceptions import BadRequest

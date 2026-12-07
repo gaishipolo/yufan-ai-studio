@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessProvider } from '@/shared/access/AccessProvider';
@@ -83,10 +84,7 @@ const USER: User = {
 
 /** 这些弹窗都要 QueryClient（mutations）与 AccessProvider（当前登录者） */
 function wrap(node: ReactNode) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  return render(
+  const client = createTestQueryClient();  return render(
     <QueryClientProvider client={client}>
       <AccessProvider subject={SUBJECT}>{node}</AccessProvider>
     </QueryClientProvider>,

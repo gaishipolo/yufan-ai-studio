@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pytest
@@ -229,6 +230,7 @@ def test_prod_refuses_to_start_with_invalid_channel_declaration(
 
 def test_dev_env_only_warns_about_invalid_channel_declaration(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """开发环境：只记警告，不让整个服务起不来（第三方驱动可能还没写完）。"""
     from types import SimpleNamespace
@@ -240,4 +242,12 @@ def test_dev_env_only_warns_about_invalid_channel_declaration(
         registry, "_channel_errors", ["p.py: 声明了 OSS 但没有上传凭据端点"]
     )
 
-    registry._check_channel_declarations_or_fail()
+    with caplog.at_level(logging.WARNING, logger="modules.model_driver.registry"):
+        registry._check_channel_declarations_or_fail()
+
+    # 名字里的 "warns" 必须真的验到：只断言「没抛」的话，
+    # 把那句 warning 删掉（或者改成 debug）这条用例照样绿，
+    # 开发机上就再也看不到「你的通道声明不合法」了。
+    assert any(
+        "素材通道声明不合法" in record.getMessage() for record in caplog.records
+    ), caplog.text

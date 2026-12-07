@@ -23,6 +23,7 @@ export const taskKeys = {
   lists: () => [...taskKeys.all, 'list'] as const,
   list: (params: TaskListParams) => [...taskKeys.lists(), params] as const,
   detail: (id: string) => [...taskKeys.all, 'detail', id] as const,
+  outputUrl: (id: string) => [...taskKeys.all, 'output-url', id] as const,
 };
 
 const POLL_INTERVAL = 2_500;
@@ -46,6 +47,14 @@ export function useTaskFeed(params: TaskFeedParams) {
   return useQuery({
     queryKey: taskKeys.feed(owner, params),
     queryFn: () => taskApi.feed(params),
+    /* 切筛选条件时**沿用上一次的 data**，别让整页塌成骨架再撑回来：
+       1. 页签上的计数（全部 / 进行中 / 已完成…）来自 stats。stats 是全量统计、
+          不随筛选变，但 queryKey 变了就会重新拉取 —— 拉取期间 data 是 undefined，
+          计数数字整个消失，页签宽度塌下去、整行横着挪一遍，再弹回来。
+          这就是「切页签时页面抖一下」的真凶。
+       2. 列表本身也会闪：骨架屏 → 内容，高度变了，滚动位置跟着被钳一次。
+       keepPreviousData 两个一起解决（同文件的 useTaskList 也是这么做的）。 */
+    placeholderData: keepPreviousData,
     refetchInterval: query => {
       if (pageHidden()) return false;
       const data = query.state.data as TaskFeedResult | undefined;
@@ -67,6 +76,35 @@ export function useTaskList(params: TaskListParams) {
       const data = query.state.data as { items: VideoTask[] } | undefined;
       return data?.items.some(needsPolling) ? POLL_INTERVAL : false;
     },
+  });
+}
+
+/**
+ * 单条任务的成片地址。
+ *
+ * 详情接口**刻意不返回**它（成片只走 feed 的 `TaskFeedItem.outputUrl`），
+ * 所以预览想播片就得从 feed 拿一次。这里按 id 定位：feed 的 keyword 是
+ * 模糊匹配（标题 / 模型 / id 都参与），取几条再在客户端按 id 对上，
+ * 免得匹配到同名的别条任务。
+ *
+ * 只在预览打开时查（`enabled`），平时不多打一次接口；
+ * 地址是现签的，短时间不必反复要。
+ */
+export function useTaskOutputUrl(id: string | null) {
+  return useQuery({
+    queryKey: taskKeys.outputUrl(id ?? ''),
+    queryFn: async () => {
+      const result = await taskApi.feed({
+        keyword: id ?? '',
+        scope: 'mine',
+        source: 'video',
+        page: 1,
+        pageSize: 5,
+      });
+      return result.items.find(item => item.id === id)?.outputUrl ?? null;
+    },
+    enabled: Boolean(id),
+    staleTime: 30_000,
   });
 }
 
@@ -125,6 +163,16 @@ export function useToggleFavorite() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => taskApi.toggleFavorite(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: taskKeys.all });
+    },
+  });
+}
+
+export function useCancelTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => taskApi.cancel(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: taskKeys.all });
     },

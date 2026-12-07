@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GUEST_SUBJECT, type Subject } from '@/shared/access/types';
 import { useSessionStore } from '@/shared/access/session';
 import { TaskCard } from './TaskCard';
-import type { VideoTask } from '../model/types';
+import type { TaskCost, VideoTask } from '../model/types';
 
 afterEach(() => useSessionStore.setState({ subject: GUEST_SUBJECT }));
 
@@ -128,6 +128,103 @@ describe('TaskCard · 上游排队', () => {
   });
 });
 
+describe('TaskCard · 花费', () => {
+  const cost = (overrides: Partial<TaskCost> = {}): TaskCost => ({
+    amountFen: 1234,
+    state: 'settled',
+    kind: 'money',
+    converted: false,
+    refundedFen: 0,
+    occurredAt: '2026-11-05T03:33:00Z',
+    ...overrides,
+  });
+
+  /** 花费行的职责是「占住这一行」：空文案时高度也得在。 */
+  const costLine = (container: HTMLElement) => container.querySelector('p.min-h-4');
+
+  it('已结算显示实付金额', () => {
+    setup({ cost: cost() });
+
+    expect(screen.getByText('实付 ¥12.34')).toBeInTheDocument();
+  });
+
+  it('积分折算的金额标成「折算」', () => {
+    setup({ cost: cost({ converted: true }) });
+
+    expect(screen.getByText('折算 ¥12.34')).toBeInTheDocument();
+  });
+
+  it('免费队列只说免费，即使金额为 0 也不摆金额', () => {
+    setup({ cost: cost({ state: 'free', amountFen: 0, kind: null }) });
+
+    expect(screen.getByText('免费')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
+
+  it('免费队列即使全额退款，卡片和 title 也一个金额都不摆', () => {
+    // 免费队列被扣过又全额退回：净额 0 → free，但 refundedFen > 0。
+    // 「免费不摆金额」是对这张卡的整体约束，退款额也不能从 title 漏出来。
+    const { container } = setup({
+      cost: cost({ state: 'free', amountFen: 0, kind: null, refundedFen: 1234 }),
+    });
+
+    const line = costLine(container);
+    expect(line?.textContent).toBe('免费');
+    expect(line?.getAttribute('title') ?? '').not.toContain('¥');
+    expect(line?.getAttribute('title') ?? '').not.toContain('已退款');
+  });
+
+  it('未知显示占位符，不写成 ¥0.00', () => {
+    setup({ cost: cost({ state: 'unknown', amountFen: null, kind: null }) });
+
+    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
+
+  it('预估只在详情里说，卡片留空但仍占位', () => {
+    const { container } = setup({ cost: cost({ state: 'estimate' }) });
+
+    const line = costLine(container);
+    expect(line).not.toBeNull();
+    expect(line?.textContent).toBe('');
+    expect(screen.queryByText(/¥/)).not.toBeInTheDocument();
+  });
+
+  it('没有花费数据时也占住一行，不抖动布局', () => {
+    const { container } = setup();
+
+    expect(costLine(container)).not.toBeNull();
+  });
+
+  it('有退款时把退款额放进 title，不额外占一行字', () => {
+    setup({ cost: cost({ amountFen: 2000, refundedFen: 500 }) });
+
+    expect(screen.getByText('实付 ¥20.00')).toHaveAttribute('title', '已退款 ¥5.00');
+    expect(screen.queryByText(/已退款/)).not.toBeInTheDocument();
+  });
+});
+
+describe('TaskCard · 勾选框', () => {
+  /* 勾选框原来未选中是 `opacity-0 group-hover:opacity-100`：触屏没有 hover，
+     这个按钮永远不出现 —— 「批量选择」这条能力等于没有。 */
+  it('未选中时也看得见，不靠 hover 现身', () => {
+    const { container } = setup();
+    const box = container.querySelector('button[aria-pressed="false"]') as HTMLElement;
+
+    expect(box).not.toBeNull();
+    expect(box.className).not.toContain('opacity-0');
+    expect(box.className).not.toContain('group-hover:opacity-100');
+  });
+
+  it('命中区不小于 24×24（DESIGN.md 的触控目标下限）', () => {
+    const { container } = setup();
+    const box = container.querySelector('button[aria-pressed="false"]') as HTMLElement;
+
+    expect(box.className).toContain('h-6');
+    expect(box.className).toContain('w-6');
+  });
+});
+
 it('已完成父卡仍显示去字幕进度和失败原因', () => {
   const task = {
     id: 'parent', title: '成片', status: 'completed', model: '测试',
@@ -141,4 +238,27 @@ it('已完成父卡仍显示去字幕进度和失败原因', () => {
     id: 'child', status: 'failed', progress: 42, errorMessage: '审核失败',
   } }} {...props} />);
   expect(screen.getByText(/去字幕失败/)).toHaveAttribute('title', '审核失败');
+});
+
+describe('TaskCard · 状态语言', () => {
+  it('生成中的卡在封面下缘压一道朱红斜纹进度带', () => {
+    const { container } = setup({ status: 'running', progress: 42 });
+
+    const band = container.querySelector('.tex-stripe-brand');
+    expect(band).not.toBeNull();
+    expect((band as HTMLElement).getAttribute('style')).toContain('42%');
+  });
+
+  it('失败的卡：纸卡描边转朱红', () => {
+    const { container } = setup({ status: 'failed' });
+
+    expect((container.querySelector('article') as HTMLElement).className).toContain('border-brand');
+  });
+
+  it('已完成的卡摆墨块角标，不再藏起来', () => {
+    setup();
+
+    const badge = screen.getByText('已完成');
+    expect(badge.className).toContain('bg-primary');
+  });
 });

@@ -17,7 +17,7 @@
 | `/mixcut/create` | mixcut | shell | `page:mixcut-create` | 混剪 / 创建工单 |
 | `/mixcut/review` | mixcut | shell | `page:mixcut-review` | 混剪 / 审片 |
 | `/mixcut/tasks` | mixcut | shell | `page:mixcut-tasks` | 混剪 / 任务中心 |
-| `/ops` | ops | shell | `page:ops` | 运维 / 运维 |
+| `/ops` | ops | shell | `page:ops` | 运维 / 运维面板 |
 | `/shots` | shots | shell | `page:shots` | 模板与镜头 / 镜头库 |
 | `/storyboards` | storyboards | shell | `page:storyboards` | 模板与镜头 / 分镜模板库 |
 | `/studio` | studio | shell | `page:studio` | 创作 / 生成工作台 |
@@ -44,7 +44,7 @@
 - **系统管理**（order 9）
   - 用户与权限 → `/system/user-access`
 - **运维**（order 10）
-  - 运维 → `/ops`
+  - 运维面板 → `/ops`
   - LLM 配置 → `/llm`
 - **混剪**（order 10）
   - 剪辑素材库 → `/mixcut/assets`

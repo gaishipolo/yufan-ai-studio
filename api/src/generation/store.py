@@ -68,6 +68,20 @@ class GenerationStore(Protocol):
 
 
 @runtime_checkable
+class CancelSettleable(Protocol):
+    """可选能力：把一条记录收口为「已取消」。
+
+    与 `ResettableForResubmit` 同一思路 —— 不塞进 `GenerationStore` 主协议，
+    避免脚手架模板和所有历史实现被迫补方法。runner 用 `isinstance` 探测；
+    不支持的存储按失败收尾并留日志。
+    """
+
+    async def mark_cancelled(self, record_id: str, reason: str = "") -> bool:
+        """True = 写进去了；False = 记录不存在或已终态。"""
+        ...
+
+
+@runtime_checkable
 class ResettableForResubmit(Protocol):
     """重新派发前能把展示现场复位（**可选**）。
 

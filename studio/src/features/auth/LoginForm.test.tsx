@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/test/query-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionApi } from '@/entities/session/api/session.api';
 import { GUEST_SUBJECT } from '@/shared/access/types';
@@ -32,10 +33,7 @@ const ME: Me = {
 };
 
 function renderForm(onSuccess?: () => void) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-
+  const queryClient = createTestQueryClient();
   return render(
     <QueryClientProvider client={queryClient}>
       <LoginForm onSuccess={onSuccess} />
@@ -136,7 +134,12 @@ describe('LoginForm', () => {
 
     // 文案是「最多再等」：后端滑动窗口的真实解锁比这个倒计时更早，
     // 写成「请 X 后再试」是把上限当成承诺
-    const locked = screen.getByRole('button', { name: /最多再等 15 分/ });
+    /* 定位只能认稳定前缀：按钮文案随倒计时逐秒变
+       （`formatCooldown(900)`→「15 分」，`formatCooldown(899)`→「14 分 59 秒」），
+       而 `now` 每 500ms 推进一次 —— 「15 分」只在首秒成立。赌这一秒的窗口
+       在并行跑时会偶发失败（getByRole 直接抛「找不到元素」，不是断言失败）。
+       要断言的「15 分钟」在上面的 alert 文案里已经断过了。 */
+    const locked = screen.getByRole('button', { name: /最多再等/ });
     expect(locked).toBeDisabled();
 
     await user.click(locked);

@@ -301,22 +301,26 @@ export function LibraryWorkspace() {
   }
 
   function askDelete(asset: LibraryAssetOut) {
-    const force = deleteOffer(asset, viewer) === 'force';
+    const offer = deleteOffer(asset, viewer);
+    const force = offer === 'force';
+    const shared = offer === 'revoke-trash';
     setConfirm({
-      title: force ? '强制移入回收站' : '移入回收站',
+      title: shared ? '取消共享并移入回收站' : force ? '强制移入回收站' : '移入回收站',
       description: force
         ? `「${displayName(asset.name)}」属于 ${asset.ownerName || asset.ownerId}。强制删除会同时补一张自审的撤销共享单，理由会进审计。`
-        : asset.kind === 'pack'
-          ? `「${displayName(asset.name)}」会进入回收站，30 天内可以恢复。${packMemberNote([asset])}`
-          : `「${displayName(asset.name)}」会进入回收站，30 天内可以恢复；被任务引用时不能彻底删除。`,
-      confirmLabel: '移入回收站',
+        : shared
+          ? `「${displayName(asset.name)}」已共享给${asset.visibility === 'team' ? '团队' : '小组'}。删除会先取消共享，成员将立即失去访问，然后移入回收站（30 天内可恢复）。`
+          : asset.kind === 'pack'
+            ? `「${displayName(asset.name)}」会进入回收站，30 天内可以恢复。${packMemberNote([asset])}`
+            : `「${displayName(asset.name)}」会进入回收站，30 天内可以恢复；被任务引用时不能彻底删除。`,
+      confirmLabel: shared ? '取消共享并删除' : '移入回收站',
       danger: true,
       requireReason: force,
       reasonLabel: '强制删除理由',
       reasonPlaceholder: '例：上传错误版本，已与作者确认',
       onConfirm: (reason) => {
         del.mutate(
-          { id: asset.id, reason },
+          { id: asset.id, reason, revokeShared: shared },
           {
             onSuccess: () => {
               setConfirm(null);
@@ -324,9 +328,11 @@ export function LibraryWorkspace() {
                  弹窗停在那显示「资产不存在」—— 看起来像删除失败了。 */
               setDetailId(null);
               toast(
-                asset.kind === 'pack'
-                  ? `已把「${displayName(asset.name)}」移入回收站，${asset.memberCount ?? 0} 张素材已回到资产库`
-                  : '已移入回收站',
+                shared
+                  ? '已取消共享并移入回收站'
+                  : asset.kind === 'pack'
+                    ? `已把「${displayName(asset.name)}」移入回收站，${asset.memberCount ?? 0} 张素材已回到资产库`
+                    : '已移入回收站',
               );
             },
             onError: (error) => {
@@ -607,9 +613,12 @@ export function LibraryWorkspace() {
       const picked = items.filter((asset) => selected.has(asset.id));
       const deletable = picked.filter((asset) => {
         const offer = deleteOffer(asset, viewer);
-        return offer === 'trash' || offer === 'force';
+        return offer === 'trash' || offer === 'force' || offer === 'revoke-trash';
       });
       const skipped = picked.length - deletable.length;
+      const sharedCount = deletable.filter(
+        (asset) => deleteOffer(asset, viewer) === 'revoke-trash',
+      ).length;
       /* 选中项与当前列表对不上（列表正在刷新）：什么都不做，等列表回来再说 */
       if (!picked.length) return;
       if (!deletable.length) {
@@ -620,7 +629,9 @@ export function LibraryWorkspace() {
       setConfirm({
         title: '批量移入回收站',
         description: `选中的 ${deletable.length} 条素材会进入回收站，30 天内可以恢复。${
-          skipped ? `另外 ${skipped} 条共享给小组或团队，不能直接删除，已跳过。` : ''
+          sharedCount ? `其中 ${sharedCount} 条已共享，会先取消共享再移入回收站。` : ''
+        }${
+          skipped ? `另外 ${skipped} 条没有删除权限，已跳过。` : ''
         }${packMemberNote(deletable)}`,
         confirmLabel: '批量移入回收站',
         danger: true,
@@ -632,7 +643,7 @@ export function LibraryWorkspace() {
           applyBulk(
             deletable.map((asset) => asset.id),
             'delete',
-            { reason },
+            { reason, revokeShared: sharedCount > 0 },
             versionsOf(deletable.map((asset) => asset.id)),
           );
         },
@@ -727,6 +738,9 @@ export function LibraryWorkspace() {
           <LibraryTagBar
             tags={tags.data ?? []}
             selected={tagIds}
+            /* 没筛选时收起，把首屏让给卡片；有筛选时展开，
+               别让用户看不见自己筛了什么。 */
+            defaultOpen={tagIds.length > 0}
             busy={tags.isPending}
             onChange={changeTags}
             onClear={() => update({ tags: null, page: null })}

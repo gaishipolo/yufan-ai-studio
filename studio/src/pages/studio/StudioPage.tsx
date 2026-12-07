@@ -1,10 +1,12 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Wand2 } from 'lucide-react';
 import {
+  BottomActionBar,
   Button,
-  Chip,
+  CardBadge,
   CoverImage,
+  FormField,
   PageHeader,
   Panel,
   PanelHeader,
@@ -13,15 +15,17 @@ import {
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
-import { useCreateTask, useTaskList } from '@/entities/task/api/task.queries';
+import { useCreateTask, useTaskList, useTaskOutputUrl } from '@/entities/task/api/task.queries';
 import { useModels } from '@/entities/model/api/model.queries';
 import { useShots } from '@/entities/shot/api/shot.api';
 import { LibraryFlyout } from '@/entities/library/ui/LibraryFlyout';
 import { TextRefPicker } from '@/features/library/TextRefPicker';
 import type { LibraryAssetKind } from '@/shared/api/schema';
 import { useCan } from '@/shared/access/use-access';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { ParamFields } from '@/entities/model/ui/ParamFields';
 import { GenerationModelSwitchDialog } from '@/features/generation-form/GenerationModelSwitchDialog';
+import { TaskPreviewModal } from '@/features/task-preview/TaskPreviewModal';
 import { useGenerationForm } from '@/features/generation-form/useGenerationForm';
 import { useLibtvQueue } from '@/entities/libtv/api/libtv.queries';
 import {
@@ -44,6 +48,11 @@ export default function StudioPage() {
   const models = useModels('video');
   const canReadLibrary = useCan('library:read');
   const canReadQueue = useCan('task:read');
+  /* 「最近生成」点一条就该看到那一条：以前一律跳任务中心列表，
+     用户想看的那条片子并没有被打开（2026-12-05 UX 评审 A3）。
+     成片地址只在 feed 里现签，弹窗自己取详情，这里把地址喂给它。 */
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const { data: previewOutputUrl } = useTaskOutputUrl(previewId);
 
   const {
     prompt,
@@ -104,6 +113,25 @@ export default function StudioPage() {
 
   const storyboard = useMemo(() => (shots?.items ?? []).slice(0, 4), [shots]);
 
+  /* 窄屏（单列）时操作栏落到内容下方，提交按钮要滚完整页才够得着 ——
+     把它钉在屏幕底部。宽屏仍留在面板里，不同时出现两个同名按钮。 */
+  const isWide = useMediaQuery('(min-width: 1024px)');
+  /* 素材库悬浮栏是 fixed 面板，底部固定条会压住它 —— 悬浮栏开着时先收底栏 */
+  const flyoutOpen = libraryOpen && canReadLibrary && maxReferences > 0;
+  const submitButton = (
+    <Button
+      variant="primary"
+      size="lg"
+      block
+      className={cn(isWide && 'mt-1')}
+      icon={<Wand2 size={15} />}
+      loading={pending}
+      onClick={() => void submit()}
+    >
+      生成视频任务
+    </Button>
+  );
+
   return (
     <>
       {/* 标题只说事：这一页叫什么。做什么、怎么用，页面里已经摆着输入框、
@@ -112,9 +140,13 @@ export default function StudioPage() {
           不用在这儿再抄一遍。 */}
       <PageHeader title="生成工作台" />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      <div className={cn(
+        'mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]',
+        /* 底部操作条是 fixed，会盖住页面最后一块内容 —— 窄屏留出等高的下边距 */
+        !isWide && 'pb-24',
+      )}>
         {/* 左：创作输入 */}
-        <Panel className="self-start lg:row-span-2 2xl:row-span-1">
+        <Panel className="self-start lg:row-span-2 xl:row-span-1">
           <PanelHeader title="创作输入" />
 
           {maxReferences > 0 && (
@@ -133,8 +165,15 @@ export default function StudioPage() {
             />
           )}
 
-          <Field label="画面描述" required>
+          <FormField
+            label="画面描述"
+            htmlFor="studio-prompt"
+            required
+            error={error}
+            className="mb-2.5"
+          >
             <textarea
+              id="studio-prompt"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               rows={3}
@@ -144,8 +183,7 @@ export default function StudioPage() {
                 error ? 'border-danger' : 'border-line',
               )}
             />
-            {error && <p className="mt-1 text-meta text-danger">{error}</p>}
-          </Field>
+          </FormField>
 
           <div className="mb-2.5">
             <TextRefPicker
@@ -159,14 +197,20 @@ export default function StudioPage() {
           <div className="grid grid-cols-2 gap-2.5">
             {/* 模型是什么，写在它自己标签旁边：这一行只交代身份，
                 至于它支持哪些时长画幅，下面那些控件自己会说。 */}
-            <Field label="生成模型" hint={currentModel?.description}>
+            <FormField
+              label="生成模型"
+              htmlFor="studio-model"
+              hint={currentModel?.description}
+              className="mb-2.5"
+            >
               <Select
+                id="studio-model"
                 block
                 options={modelOptions}
                 value={currentModel?.id ?? ''}
                 onChange={(e) => changeModel(e.target.value)}
               />
-            </Field>
+            </FormField>
           </div>
 
           {/* 参数区完全由模型声明驱动：时长、画幅、计费模式……后端声明什么就渲染什么，
@@ -181,17 +225,7 @@ export default function StudioPage() {
             />
           )}
 
-          <Button
-            variant="primary"
-            size="lg"
-            block
-            className="mt-1"
-            icon={<Wand2 size={15} />}
-            loading={pending}
-            onClick={() => void submit()}
-          >
-            生成视频任务
-          </Button>
+          {isWide && submitButton}
         </Panel>
 
         {/* 右：常用镜头 + 最近生成（窄屏叠成一列，2xl 起并排铺满） */}
@@ -222,7 +256,7 @@ export default function StudioPage() {
                 </span>
                 <CoverImage src={shot.coverUrl} seed={shot.id} className="h-[34px] w-11 shrink-0 rounded-md" />
                 <div className="min-w-0 flex-1">
-                  <b className="block truncate text-xs font-semibold text-ink">{shot.name}</b>
+                  <b className="block truncate text-body font-medium text-ink">{shot.name}</b>
                   {/* 运镜词条本身才是有用的内容 —— 以前这里写「运镜已编排」，
                       说了等于没说，用户看不到能插进提示词的那句话。 */}
                   <span className="block truncate text-micro text-ink-mute">{shot.promptFragment}</span>
@@ -247,12 +281,12 @@ export default function StudioPage() {
                 <button
                   key={task.id}
                   type="button"
-                  onClick={() => navigate('/tasks')}
+                  onClick={() => setPreviewId(task.id)}
                   className="flex items-center gap-2.5 rounded-lg border border-line-soft bg-panel p-[7px] text-left transition-colors hover:border-line-strong"
                 >
                   <CoverImage src={task.coverUrl} seed={task.id} className="h-[34px] w-11 shrink-0 rounded-md" />
                   <div className="min-w-0 flex-1">
-                    <b className="block truncate text-xs font-semibold text-ink">{task.title}</b>
+                    <b className="block truncate text-body font-medium text-ink">{task.title}</b>
                     <span className="block truncate text-micro text-ink-mute">{task.model}</span>
                     {inFlight && hint ? (
                       <span className="block truncate text-micro text-warn-deep" title={hint}>
@@ -271,13 +305,28 @@ export default function StudioPage() {
                   <span className="shrink-0 font-mono text-micro tabular-nums text-ink-mute">
                     {task.aspectRatio}
                   </span>
-                  <Chip tone={task.status === 'completed' ? 'ok' : task.status === 'failed' ? 'danger' : 'brand'}>
+                  {/* 状态标签用全站同一套角标语言（墨块 / 朱红 / 深朱红 / 描边空心）。
+                      原来这里是一枚彩色 Chip：完成是绿色「已完成」—— 纸面上多出
+                      第二种颜色，绿色的意思也不明确（是「已完成」还是「可用」？）。 */}
+                  <CardBadge
+                    tone={
+                      task.status === 'completed'
+                        ? 'ink'
+                        : task.status === 'failed'
+                          ? 'danger'
+                          : task.status === 'cancelled'
+                            ? 'quiet'
+                            : 'brand'
+                    }
+                  >
                     {task.status === 'completed'
                       ? '已完成'
                       : task.status === 'failed'
                         ? '失败'
-                        : `生成中 · ${shownProgress}%`}
-                  </Chip>
+                        : task.status === 'cancelled'
+                          ? '已取消'
+                          : `生成中 · ${shownProgress}%`}
+                  </CardBadge>
                 </button>
               );
             })}
@@ -286,7 +335,7 @@ export default function StudioPage() {
       </div>
 
       {/* 悬浮在页面之上、不加遮罩：遮罩会挡住左侧参考图区，拖拽就落不下去了 */}
-      {libraryOpen && canReadLibrary && maxReferences > 0 && (
+      {flyoutOpen && (
         <LibraryFlyout
           onClose={() => setLibraryOpen(false)}
           max={maxReferences}
@@ -306,35 +355,20 @@ export default function StudioPage() {
         onCancel={cancelModelChange}
         onConfirm={confirmModelChange}
       />
-    </>
-  );
-}
 
-function Field({
-  label,
-  hint,
-  required,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  required?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="mb-2.5">
-      {/* 标签在左，注解推到右端 —— 一眼看得出哪段字是字段名、哪段是补充说明。
-          挤在标签后面会被读成同一个词组（"生成模型 通用短视频生成…"）。 */}
-      <div className="mb-1.5 flex items-baseline gap-x-2 text-meta text-ink-soft">
-        <span className="shrink-0 font-medium">
-          {label}
-          {required && <span className="ml-0.5 text-danger">*</span>}
-        </span>
-        {hint && (
-          <span className="ml-auto min-w-0 max-w-[72%] text-right text-micro text-ink-mute">{hint}</span>
-        )}
-      </div>
-      {children}
-    </div>
+      {/* 窄屏把主按钮钉在底部：单列布局里它离提交点太远 */}
+      {!isWide && !flyoutOpen && (
+        <BottomActionBar>
+          {submitButton}
+        </BottomActionBar>
+      )}
+
+      {/* 「最近生成」点开的那条片子：就地看，不把人撵到任务中心再自己找一遍 */}
+      <TaskPreviewModal
+        taskId={previewId}
+        outputUrl={previewOutputUrl}
+        onClose={() => setPreviewId(null)}
+      />
+    </>
   );
 }

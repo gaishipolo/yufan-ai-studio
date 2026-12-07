@@ -42,8 +42,11 @@ describe('mock 模式 · 登录 / 续期 / 登出', () => {
       '/identity/login',
       CREDENTIALS,
     );
-    expect(login.accessToken).toBeTruthy();
-    expect(login.refreshToken).toBeTruthy();
+    /* 断言具体形状而不是「非空」：mock 的令牌格式是 `mock-token:<user>:<ts>:<jti>` /
+       `mock-refresh:<user>:<jti>`。写成 toBeTruthy() 的话，
+       「拿到的是别的东西」也照样绿 —— 那种失败正是这条用例要拦的。 */
+    expect(login.accessToken).toMatch(/^mock-token:admin:/);
+    expect(login.refreshToken).toMatch(/^mock-refresh:admin:/);
     // 与后端同口径：2 小时 access + 7 天 refresh
     expect(login.expiresIn).toBe(7_200);
 
@@ -51,8 +54,11 @@ describe('mock 模式 · 登录 / 续期 / 登出', () => {
     expect(renewed.accessToken).not.toBe(login.accessToken);
     expect(renewed.refreshToken).not.toBe(login.refreshToken);
 
-    // 轮换后旧刷新令牌不能再换东西
-    await expect(requestRefresh(login.refreshToken)).rejects.toBeTruthy();
+    // 轮换后旧刷新令牌不能再换东西（mock 与后端同口径：401「登录状态已失效」）
+    await expect(requestRefresh(login.refreshToken)).rejects.toMatchObject({
+      code: 401,
+      message: '登录状态已失效，请重新登录',
+    });
 
     await expect(requestLogout(renewed.accessToken as string)).resolves.toBeUndefined();
 
@@ -61,6 +67,6 @@ describe('mock 模式 · 登录 / 续期 / 登出', () => {
       api.get('/identity/me', undefined, {
         headers: { Authorization: `Bearer ${renewed.accessToken}` },
       }),
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({ code: 401, message: '登录状态已失效，请重新登录' });
   }, 15_000);
 });

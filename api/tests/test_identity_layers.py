@@ -17,6 +17,7 @@ import asyncio
 from collections.abc import Iterator
 
 import pytest
+from auth_support import login
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
@@ -74,14 +75,6 @@ def _restore_layers() -> Iterator[None]:
     asyncio.run(restore())
 
 
-def _login(client: TestClient) -> dict[str, str]:
-    resp = client.post(
-        f"{API}/login", json={"username": VIEWER[0], "password": VIEWER[1]}
-    )
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
-
-
 def test_team_base_permissions_are_seeded_once() -> None:
     async def check(service: IdentityService) -> None:
         codes = await service.layers.grants(SCOPE_TEAM, TEAM_SCOPE_ID)
@@ -117,7 +110,7 @@ def test_effective_permissions_are_the_union_of_all_four_layers() -> None:
 
 
 def test_personal_grant_takes_effect_without_relogin(client: TestClient) -> None:
-    headers = _login(client)
+    headers = login(client, *VIEWER)
     denied = client.get(f"{API}/permissions", headers=headers)
     assert denied.status_code == 403
 

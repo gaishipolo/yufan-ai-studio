@@ -18,6 +18,7 @@ from typing import Any
 
 import imageio_ffmpeg
 from fastapi.testclient import TestClient
+from library_support import LIB_RW
 from PIL import Image
 
 API = "/api/v1"
@@ -161,3 +162,139 @@ def actor_id(client: TestClient, headers: dict[str, str] | None = None) -> str:
     response = client.get(f"{API}/identity/me", headers=headers or {})
     assert response.status_code == 200, response.text
     return str(response.json()["data"]["id"])
+
+
+# --------------------------------------------------------------------------- #
+# 模板规格的夹具：请求头 / 素材 / 草稿 / 保存
+# --------------------------------------------------------------------------- #
+# 这四个原先住在 test_template_spec_api.py 里，被 test_template_random_compile.py
+# 与 test_template_rewrite_debug.py 跨文件 import 私有符号。搬到共享层是因为它们
+# 讲的是「怎么造一份能发布模板的现场」—— 是模板域的动作，不是某一个用例文件的。
+
+SPEC_API = "/api/v1/template-specs"
+
+PERMS = [
+    "template_pack:read",
+    "template_pack:create",
+    "template_pack:publish",
+    "catalog:read",
+    *LIB_RW,
+]
+
+MODEL = "libtv-wan3-replacement"
+
+
+def spec_headers(client: TestClient) -> dict[str, str]:
+    """造一个「能读 / 建 / 发布模板」的账号，返回它的请求头。"""
+    from auth_support import admin_headers
+    from library_support import make_user
+
+    admin = admin_headers(client)
+    _, headers = make_user(client, admin, PERMS)
+    return headers
+
+
+def spec_media(client: TestClient, headers: dict[str, str]) -> tuple[str, str, str]:
+    """造「原片 + 两张图」三件素材，团队可见。
+
+    团队可见：模板发布时固定槽位的素材必须所有复用者都读得到（发布闸）。
+    给私有素材的话，用例红在「发布被拒」上，测不到本来要测的那件事。
+    """
+    from auth_support import suffix
+
+    video = upload_shared(
+        client, f"clip-{suffix()}.mp4", "source", video_bytes(2, audio=True), headers=headers
+    )
+    first = upload_shared(client, f"a-{suffix()}.png", "image", png_bytes(), headers=headers)
+    second = upload_shared(client, f"b-{suffix()}.png", "image", png_bytes(), headers=headers)
+    return str(video["id"]), str(first["id"]), str(second["id"])
+
+
+#: 用户填的图片槽位必须圈标签（发布前校验），这些用例不关心标签本身，
+#: 用同一个占位 id —— 发布只检查"有没有给"，不检查"标签还在不在"（那个失败
+#: 在填表页表现为"这个标签下没有素材"，不拦发布）。
+SPEC_TAG = "tag-spec-tests"
+
+
+def spec_draft(
+    video: str,
+    first: str,
+    second: str,
+    *,
+    key: str | None = None,
+    editable: str | None = None,
+    **over: Any,
+) -> dict[str, Any]:
+    """一份「原片固定 + 两张图待填」的草稿。"""
+    from auth_support import suffix
+
+    draft: dict[str, Any] = {
+        "key": key or f"spec-{suffix()}",
+        "name": "演示规格",
+        "model": MODEL,
+        "params": {},
+        "prompt": "8 秒 · 9:16 竖屏\n\n"
+        + (editable or "{{slot:hero}} 与 {{slot:note}}；原片 {{slot:source}}"),
+        "slots": [
+            {
+                "key": "source",
+                "type": "video",
+                "binding": "fixed",
+                "assetId": video,
+                "position": 0,
+                "label": "原片",
+            },
+            {
+                "key": "hero",
+                "type": "image",
+                "binding": "user",
+                "tagIds": [SPEC_TAG],
+                "minCount": 1,
+                "maxCount": 1,
+                "position": 1,
+                "label": "主图",
+            },
+            {
+                "key": "note",
+                "type": "image",
+                "binding": "user",
+                "tagIds": [SPEC_TAG],
+                "minCount": 0,
+                "maxCount": 1,
+                "position": 2,
+                "label": "细节",
+                # 可选槽位被**单张引用**时必须写「未选时文案」（发布闸）。
+                # 以前这里用的是整组引用（不需要兜底），那种写法已经不存在了。
+                "emptyText": "细节图",
+                # 这句兜底文案来自正文里的框选段（2026-11-27 起的新规则）。
+                "emptyTextFromAnchor": True,
+            },
+        ],
+    }
+    draft.update(over)
+    return draft
+
+
+def spec_save(client: TestClient, headers: dict[str, str], draft: dict[str, Any]) -> dict[str, Any]:
+    """保存草稿，返回存下来的那一行。"""
+    response = client.post(SPEC_API, json=draft, headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+__all__ = [
+    "PERMS",
+    "SPEC_API",
+    "SPEC_TAG",
+    "actor_id",
+    "login",
+    "png_bytes",
+    "spec_draft",
+    "spec_headers",
+    "spec_media",
+    "spec_save",
+    "upload",
+    "upload_ids",
+    "upload_shared",
+    "video_bytes",
+]

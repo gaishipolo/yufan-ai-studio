@@ -19,6 +19,9 @@
 from __future__ import annotations
 
 import json
+import os
+import uuid
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -281,7 +284,14 @@ def _inline_data_type(name: str, spec: Spec) -> str:
 def _response_data_type(operation: Schema, spec: Spec) -> str:
     responses = operation.get("responses") or {}
     schemas: dict[str, Schema] = spec.get("components", {}).get("schemas", {})
-    for status in ("200", "201", 200, 201):
+    # 取**第一个 2xx 且带 json content** 的状态码。写死 200/201 会让异步接口
+    # （202）的 data 类型退化成 `unknown` —— 结构在 openapi.json 里明明有，
+    # 前端却拿不到类型。
+    for status in sorted(responses, key=str):
+        # 只看 2xx：4xx/5xx 那一栏是**错误响应**（422 的校验错误结构），
+        # 它不是这个接口成功时返回的 data —— 拿它当 data 类型是误导。
+        if not str(status).startswith("2"):
+            continue
         resp = responses.get(status) or responses.get(str(status))
         if not resp:
             continue
@@ -750,6 +760,7 @@ def export(
 
     status: dict[str, str] = {}
     stale: list[str] = []
+    staged: list[tuple[Path, str]] = []
     for path, content in payloads.items():
         exists = path.exists()
         same = exists and path.read_text(encoding="utf-8") == content
@@ -762,15 +773,60 @@ def export(
             stale.append(key)
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        status[key] = "written"
+        staged.append((path, content))
 
     if check and stale:
         raise SystemExit(
             "接口契约文件与代码不一致（请运行 `app export-openapi` 重新生成）：\n  "
             + "\n  ".join(stale)
         )
+
+    # 两阶段写盘：先把四份内容都写进临时文件，**全部写成功**后才逐个原子替换。
+    #
+    # 逐个 `write_text` 的风险是「第 3 份写失败」（磁盘满、只读属性、路径被占用）：
+    # 前两份已经新、后两份仍旧，仓库停在混合状态 —— 前端照旧类型写，
+    # CI 报的是「与代码不一致」，但看不出是哪一次写到一半断的。
+    #
+    # `check=True` 走不到这里：那条路径只比对、不写盘。
+    if staged:
+        _write_all(staged)
+        # 状态在**真的写完之后**才置「written」：写盘失败时抛异常，
+        # 调用方拿不到这个字典 —— 但也不该有「报成功、其实没写」的时刻。
+        for path, _content in staged:
+            status[str(path)] = "written"
     return status
+
+
+def _write_all(staged: list[tuple[Path, str]]) -> None:
+    """把几份内容写成临时文件，再逐个原子替换。
+
+    写阶段失败 → 一份都没替换，原文件原样保留（而不是「前两份已新」）。
+    替换阶段用 `os.replace`：同卷内是原子的，不会出现「目标文件写了一半」。
+
+    两处**没有**做到的，别当成有：
+    - 替换阶段中途失败 → 前几份已替换、后面没替换，仍是混合状态（跨文件的
+      「全有或全无」需要事务或目录级切换，这里不做）；
+    - 临时文件落在**目标目录**（同卷才能原子替换），所以 `studio/` 下的
+      dev server 可能在毫秒级看到 `*.tmp` 文件。文件名带 `.tmp` 后缀、
+      生命周期只有一次写盘，正常不会被当作产物。
+    """
+    temporaries: list[tuple[Path, Path]] = []
+    try:
+        for path, content in staged:
+            temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+            try:
+                temporary.write_text(content, encoding="utf-8")
+            except OSError as exc:
+                raise OSError(
+                    f"写契约文件失败：{path}（{exc}）—— 本轮没有改动任何一份生成物"
+                ) from exc
+            temporaries.append((path, temporary))
+        for path, temporary in temporaries:
+            os.replace(temporary, path)
+    finally:
+        for _path, temporary in temporaries:
+            with suppress(OSError):
+                temporary.unlink(missing_ok=True)
 
 
 __all__ = [

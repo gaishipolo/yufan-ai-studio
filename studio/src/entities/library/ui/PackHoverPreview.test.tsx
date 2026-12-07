@@ -1,6 +1,7 @@
 import {act, render, screen} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {PackHoverPreview} from './PackHoverPreview';
+import {HOVER_PREVIEW_DELAY_MS} from './AssetHoverPreview';
 
 /**
  * 包预览浮层：素材的悬停是「放大这一张」，包的是「摊开里面有哪些」。
@@ -56,7 +57,7 @@ describe('PackHoverPreview', () => {
   it('停住之后摊开成员，而不是只放大封面', () => {
     render(<PackHoverPreview packId="p1" pointer={POINTER} />);
     act(() => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(HOVER_PREVIEW_DELAY_MS);
     });
 
     expect(screen.getByText('6036 黑')).toBeInTheDocument();
@@ -79,7 +80,7 @@ describe('PackHoverPreview', () => {
   it('没有悬停任何包时不渲染', () => {
     render(<PackHoverPreview packId={null} pointer={POINTER} />);
     act(() => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(HOVER_PREVIEW_DELAY_MS);
     });
     expect(packMock).toHaveBeenCalledWith(null);
   });
@@ -90,7 +91,7 @@ describe('PackHoverPreview', () => {
     );
     render(<PackHoverPreview packId="p1" pointer={POINTER} />);
     act(() => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(HOVER_PREVIEW_DELAY_MS);
     });
 
     expect(screen.getByText('9 张')).toBeInTheDocument();
@@ -106,7 +107,7 @@ describe('PackHoverPreview', () => {
     ]);
     render(<PackHoverPreview packId="p1" pointer={POINTER} />);
     act(() => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(HOVER_PREVIEW_DELAY_MS);
     });
 
     expect(screen.getByTitle('6036-黑-三视图.png')).toBeInTheDocument();

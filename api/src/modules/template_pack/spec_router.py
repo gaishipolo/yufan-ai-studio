@@ -20,7 +20,11 @@ from fastapi import APIRouter, Depends, Query, status
 from api.deps import SessionDep, rate_limit, require
 from core.config import settings
 from core.context import CurrentUser
+from core.exceptions import BadRequest
+from core.logging import get_logger
+from core.ports.billing import billing
 from core.response import ApiResponse
+from core.template_spec import MAX_ALLOWED_MODELS
 from modules.template_pack.dependencies import (
     TemplatePackCreateDep,
     TemplatePackPublishDep,
@@ -48,6 +52,9 @@ from modules.template_pack.spec_schema import (
     TagIn,
     TagOut,
     TagParentIn,
+    TemplateCostEstimateOut,
+    TemplateCostModelsOut,
+    TemplateModelEstimateOut,
     TemplateSpecIn,
     TemplateSpecListOut,
     TemplateSpecOut,
@@ -59,14 +66,18 @@ from modules.template_pack.spec_service import (
     get_out,
     list_out,
     publish,
+    publish_test,
     restore,
     save,
     set_tags,
     validate,
+    withdraw,
 )
 from modules.template_pack.tags import TagService
 
 router = APIRouter(prefix="/template-specs", tags=["模板规格"])
+
+logger = get_logger(__name__)
 
 _WRITE_LIMIT = Depends(
     rate_limit("template_pack.create", limit=settings.rate_limit_default_per_min)
@@ -133,10 +144,19 @@ async def list_tags(
     session: SessionDep,
     actor: TemplatePackReadDep,
     scope: Literal["all", "mine", "published"] = Query(
-        default="all", description="计数口径：all / 我的全部状态 / 已发布"
+        default="all", description="计数口径：all / 我的全部状态 / 模板库"
+    ),
+    status_filter: Literal["published", "testing"] = Query(
+        default="published",
+        alias="status",
+        description="scope=published 时的计数状态",
     ),
 ) -> ApiResponse[list[TagOut]]:
-    return ApiResponse.ok(await TagService(session).list_tags(actor, scope=scope))
+    return ApiResponse.ok(
+        await TagService(session).list_tags(
+            actor, scope=scope, status=status_filter
+        )
+    )
 
 
 @router.post(
@@ -220,10 +240,14 @@ async def list_specs(
     )
 
 
-@router.get("/published", summary="模板库：已发布的规格卡片")
+@router.get("/published", summary="模板库：已发布 / 测试中卡片")
 async def list_published_specs(
     session: SessionDep,
     actor: TemplatePackReadDep,
+    status_filter: Annotated[
+        Literal["published", "testing"],
+        Query(alias="status", description="已发布 / 测试中"),
+    ] = "published",
     keyword: str = Query(default="", max_length=80),
     tag_ids: Annotated[list[str] | None, Query(alias="tagIds")] = None,
     target: Annotated[
@@ -238,6 +262,7 @@ async def list_published_specs(
             session,
             actor,
             published_only=True,
+            library_status=status_filter,
             keyword=keyword,
             tag_ids=tuple(tag_ids or ()),
             target=target,
@@ -277,6 +302,107 @@ async def get_spec_limits(actor: TemplatePackReadDep) -> ApiResponse[SpecLimitsO
     return ApiResponse.ok(SpecLimitsOut())
 
 
+@router.get(
+    "/{key}/estimated-cost/models",
+    summary="多模型模板的各模型预估（不回退到别的模型）",
+)
+async def get_estimated_cost_models(
+    key: str,
+    actor: TemplatePackReadDep,
+    version: Annotated[int | None, Query(ge=1, description="模板版本；不传 = 按整个模板")] = None,
+    models: Annotated[
+        str | None,
+        Query(max_length=1000, description="逗号分隔的模型 id；前端按模板 allowedModels 传"),
+    ] = None,
+) -> ApiResponse[TemplateCostModelsOut]:
+    """多模型模板的右侧栏区间：**每个模型各算一份**，前端取最小/最大。
+
+    与单模型预估的区别：这里不做跨模型回退。一个模型样本不足时，它的
+    `amountFen` 就是 null，由前端说明「覆盖了几个模型」，而不是拿别的模型
+    的价格冒充它。端口未接 / 读失败同样返回空列表，不挡住模板库。
+    """
+    names: list[str] = []
+    seen: set[str] = set()
+    for raw in (models or "").split(","):
+        name = raw.strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+    if len(names) > MAX_ALLOWED_MODELS:
+        raise BadRequest(f"一次最多查询 {MAX_ALLOWED_MODELS} 个模型的预估")
+
+    port = billing()
+    if port is None or not names:
+        return ApiResponse.ok(TemplateCostModelsOut())
+    try:
+        estimates = await port.template_model_estimates(
+            key=key,
+            version=str(version) if version is not None else None,
+            models=names,
+        )
+    except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让模板库跟着挂
+        logger.warning("读取多模型预估失败，按样本不足处理 key=%s", key, exc_info=True)
+        return ApiResponse.ok(TemplateCostModelsOut())
+    return ApiResponse.ok(
+        TemplateCostModelsOut(
+            models=[
+                TemplateModelEstimateOut(
+                    model=item.model,
+                    amount_fen=item.amount_fen,
+                    samples=item.samples,
+                    scope=item.scope,
+                    converted_share=item.converted_share,
+                )
+                for item in estimates
+            ]
+        )
+    )
+
+
+@router.get("/{key}/estimated-cost", summary="模板预估花费（近 30 天成功任务均值）")
+async def get_estimated_cost(
+    key: str,
+    actor: TemplatePackReadDep,
+    version: Annotated[int | None, Query(ge=1, description="模板版本；不传 = 按整个模板")] = None,
+    model: Annotated[
+        str | None,
+        Query(max_length=80, description="模型 id；不传 = 该模板全部模型"),
+    ] = None,
+) -> ApiResponse[TemplateCostEstimateOut]:
+    """模板库右侧栏的「大概要花多少」。
+
+    **不校验 key 是否存在**：这是纯聚合值，一个从没被结算过的模板（或 key
+    拼错）得到的都是「样本不足」，404 只会让前端多写一段无用的分支。
+    端口未接上 / 读失败同样给空预估 —— 花费是次要信息，不能挡住选模板。
+
+    声明在 `GET /{key}` 之前：虽然两段路径不会被单段的 `/{key}` 吃掉，但
+    `key` 下的只读子资源都排在同一处（与 `/published`、`/trash`、`/limits`
+    一个规矩），从上往下读路由表时不用逐个确认哪条会先命中。
+    """
+    empty = TemplateCostEstimateOut()
+    port = billing()
+    if port is None:
+        return ApiResponse.ok(empty)
+    try:
+        estimate = await port.template_estimate(
+            key=key,
+            version=str(version) if version is not None else None,
+            model=(model or "").strip() or None,
+        )
+    except Exception:  # noqa: BLE001 - 次要数据源不可用只能降级，不能让模板库跟着挂
+        logger.warning("读取模板预估失败，按样本不足处理 key=%s", key, exc_info=True)
+        return ApiResponse.ok(empty)
+    return ApiResponse.ok(
+        TemplateCostEstimateOut(
+            amount_fen=estimate.amount_fen,
+            samples=estimate.samples,
+            scope=estimate.scope,
+            converted_share=estimate.converted_share,
+        )
+    )
+
+
 @router.get("/{key}", summary="规格详情（含草稿与最近发布）")
 async def get_spec(
     key: str, session: SessionDep, actor: TemplatePackReadDep
@@ -311,6 +437,38 @@ async def publish_spec(
     return ApiResponse.ok(
         await publish(session, actor, key, expected_revision=expected_revision)
     )
+
+
+@router.post(
+    "/{key}/publish-test",
+    summary="发布测试版（仅作者可测试）",
+    dependencies=[_WRITE_LIMIT],
+)
+async def publish_test_spec(
+    key: str,
+    session: SessionDep,
+    actor: TemplatePackPublishDep,
+    expected_revision: Annotated[
+        int | None,
+        Query(alias="expectedRevision", ge=1, description="预检/保存时看到的修订号"),
+    ] = None,
+) -> ApiResponse[SpecPublishOut]:
+    return ApiResponse.ok(
+        await publish_test(
+            session, actor, key, expected_revision=expected_revision
+        )
+    )
+
+
+@router.post(
+    "/{key}/withdraw",
+    summary="已发布 → 测试中（立即取消其他人的使用资格）",
+    dependencies=[_WRITE_LIMIT],
+)
+async def withdraw_spec(
+    key: str, session: SessionDep, actor: TemplatePackPublishDep
+) -> ApiResponse[TemplateSpecOut]:
+    return ApiResponse.ok(await withdraw(session, actor, key))
 
 
 @router.post("/{key}/disable", summary="下架（历史版本保留）", dependencies=[_WRITE_LIMIT])

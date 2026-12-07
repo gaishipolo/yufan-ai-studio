@@ -99,6 +99,7 @@ class TaskRepository(BaseRepository[VideoTask]):
             running=counts.get(TaskStatus.RUNNING.value, 0),
             completed=counts.get(TaskStatus.COMPLETED.value, 0),
             failed=counts.get(TaskStatus.FAILED.value, 0),
+            cancelled=counts.get(TaskStatus.CANCELLED.value, 0),
         )
 
     async def count_in_flight(self, author_id: str) -> int:

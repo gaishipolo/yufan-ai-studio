@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Settings2, X } from 'lucide-react';
+import { ChevronDown, Settings2, X } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import type { LibraryTagStatOut } from '@/shared/api/schema';
 import { sortByCreated, tagLabel } from '@/entities/library/model/tagTree';
@@ -24,6 +24,14 @@ export interface LibraryTagBarProps {
   /** 有 `library:tag:manage` 时才给管理入口 */
   onManage?: () => void;
   canManage?: boolean;
+  /**
+   * 展开还是收起（默认展开）。
+   *
+   * 维度/取值两行不短：它们占掉资产库首屏大半，卡片只剩一行露头。
+   * 容器按「有没有已选标签」决定初始状态 —— 有筛选时不该把它藏起来，
+   * 没筛选时收起，把版面让给卡片。
+   */
+  defaultOpen?: boolean;
 }
 
 /** 标签筛选条：**两行**，第一行是**维度**（产品 / 画面类型 / 角色），
@@ -48,9 +56,11 @@ export function LibraryTagBar({
   onClear,
   onManage,
   canManage,
+  defaultOpen = true,
 }: LibraryTagBarProps) {
   const [topQuery, setTopQuery] = useState('');
   const [secondQuery, setSecondQuery] = useState('');
+  const [open, setOpen] = useState(defaultOpen);
 
   const ordered = useMemo(() => sortByCreated(tags), [tags]);
   const selection = useMemo(() => tagSelection(ordered, selected), [ordered, selected]);
@@ -67,10 +77,34 @@ export function LibraryTagBar({
     tagLabel(tag).includes(secondQuery.trim()),
   );
 
+  /* 收起时也要看得见「现在筛了什么」：只留一个标题的话，
+     用户会以为筛选没生效。 */
+  const selectedLabels = selected
+    .map((id) => ordered.find((tag) => tag.id === id))
+    .filter((tag): tag is LibraryTagStatOut => Boolean(tag))
+    .map(tagLabel);
+
   return (
     <div className="space-y-1.5" role="group" aria-label="标签筛选">
       <div className="flex items-center gap-1.5">
-        <span className="text-body font-semibold text-ink">标签筛选</span>
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          className="inline-flex shrink-0 items-center gap-1 text-body font-semibold text-ink"
+        >
+          <ChevronDown
+            size={12}
+            aria-hidden
+            className={cn('transition-transform', !open && '-rotate-90')}
+          />
+          标签筛选
+        </button>
+        {!open && selectedLabels.length > 0 && (
+          <span className="min-w-0 truncate text-body text-ink-mute">
+            {selectedLabels.join(' · ')}
+          </span>
+        )}
         {canManage && onManage && (
           <button
             type="button"
@@ -91,51 +125,57 @@ export function LibraryTagBar({
         )}
       </div>
 
-      {/* 行标题用**用户视角的概念**（「维度」/「取值」），不用「一级」「二级」——
-          「一级」「二级」是存储结构的说法：看标签词（「产品」「6036」「正面图」）
-          的人分不出哪行是分类、哪行是内容。
+      {/* 收起时这两行与空态文案都不画：它们占掉资产库首屏大半，
+          卡片只剩一行露头。收起态只留标题、已选摘要与管理/清除入口。 */}
+      {open && (
+        <>
+          {/* 行标题用**用户视角的概念**（「维度」/「取值」），不用「一级」「二级」——
+              「一级」「二级」是存储结构的说法：看标签词（「产品」「6036」「正面图」）
+              的人分不出哪行是分类、哪行是内容。
 
-          单选规则（点别的替换当前、再点取消）并进行标题的 `title`：
-          悬浮才看，常驻版面干净。 */}
-      <TagRow
-        label="维度"
-        labelHint="单选：点别的维度会替换并清掉已选取值"
-        ariaLabel="维度标签"
-        allLabel="全部标签"
-        query={topQuery}
-        onQuery={setTopQuery}
-        searchLabel="搜索维度标签"
-        allActive={selected.length === 0}
-        onAll={onClear}
-        items={visibleTop}
-        active={active}
-        onToggle={toggle}
-        showParentName={false}
-      />
+              单选规则（点别的替换当前、再点取消）并进行标题的 `title`：
+              悬浮才看，常驻版面干净。 */}
+          <TagRow
+            label="维度"
+            labelHint="单选：点别的维度会替换并清掉已选取值"
+            ariaLabel="维度标签"
+            allLabel="全部标签"
+            query={topQuery}
+            onQuery={setTopQuery}
+            searchLabel="搜索维度标签"
+            allActive={selected.length === 0}
+            onAll={onClear}
+            items={visibleTop}
+            active={active}
+            onToggle={toggle}
+            showParentName={false}
+          />
 
-      <TagRow
-        label="取值"
-        labelHint="单选：点二级会自动选中父维度；再点取消取值"
-        ariaLabel="取值标签"
-        allLabel="全部标签（取值行）"
-        query={secondQuery}
-        onQuery={setSecondQuery}
-        searchLabel="搜索取值标签"
-        allActive={selected.length === 0}
-        onAll={onClear}
-        items={visibleSecond}
-        active={active}
-        onToggle={toggle}
-        showParentName
-      />
+          <TagRow
+            label="取值"
+            labelHint="单选：点二级会自动选中父维度；再点取消取值"
+            ariaLabel="取值标签"
+            allLabel="全部标签（取值行）"
+            query={secondQuery}
+            onQuery={setSecondQuery}
+            searchLabel="搜索取值标签"
+            allActive={selected.length === 0}
+            onAll={onClear}
+            items={visibleSecond}
+            active={active}
+            onToggle={toggle}
+            showParentName
+          />
 
-      {!tags.length && (
-        <p className="text-body text-ink-mute">
-          {busy ? '标签加载中…' : '还没有标签，给素材打标后会出现在这里'}
-        </p>
-      )}
-      {!!tags.length && !second.length && (
-        <p className="text-xs text-ink-mute">还没有取值标签</p>
+          {!tags.length && (
+            <p className="text-body text-ink-mute">
+              {busy ? '标签加载中…' : '还没有标签，给素材打标后会出现在这里'}
+            </p>
+          )}
+          {!!tags.length && !second.length && (
+            <p className="text-xs text-ink-mute">还没有取值标签</p>
+          )}
+        </>
       )}
     </div>
   );

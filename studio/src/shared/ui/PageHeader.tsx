@@ -31,7 +31,7 @@ export function PageHeader({ title, meta, actions, className }: PageHeaderProps)
     <div className={cn('flex flex-col gap-3', className)}>
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0">
-          {/* 宋体大标题：全站唯一的衬线字面，其余一律无衬线。 */}
+          {/* 宋体大标题：标题一律衬线（页头与卡片标题），正文用无衬线，数字用等宽。 */}
           <h1 className="font-serif text-h1 font-semibold leading-[1.15] tracking-[-.01em] text-ink">
             {title}
           </h1>
@@ -45,10 +45,13 @@ export function PageHeader({ title, meta, actions, className }: PageHeaderProps)
         {actions && <div className="flex flex-wrap items-center gap-1.5 md:justify-end">{actions}</div>}
       </div>
 
-      {/* 报纸栏目线：2px 墨线，把「标题区」和「内容区」切开。
+      {/* 报纸栏目线：2px 墨线 + 1px 淡线，把「标题区」和「内容区」切开。
           界线是印上去的，不是描出来的 —— 这是纸感的签名动作；
-          它从左往右「落笔」画出来，一次 320ms，不喧宾夺主。 */}
+          墨线从左往右「落笔」画出来，一次 320ms，不喧宾夺主。
+          底下 3px 处再压一道 1px 淡线，是印刷上「双线分栏」的做法：
+          一根太单薄，两根才像版面上真的分了栏。 */}
       <div className="ink-rule h-[2px] w-full bg-primary" />
+      <div className="mt-[3px] h-px w-full bg-line-strong" />
     </div>
   );
 }

@@ -10,32 +10,17 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 
 import pytest
+from auth_support import admin_headers, login, suffix
 from fastapi.testclient import TestClient
 
 API = "/api/v1/identity"
-ADMIN = ("admin", "admin@12345")
 
 #: `errors.code(403, 4)`。与 `PermissionEscalation`(40323) / `SuperuserRequired`(40322)
 #: 分开：前两者是「授出了自己没有的东西」，这个只是「少了 identity:delete」。
 CODE_ACCESS_SWITCH_FORBIDDEN = 40324
 CODE_SUPERUSER_REQUIRED = 40322
-
-
-def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
-    resp = client.post(f"{API}/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
-
-
-def _admin(client: TestClient) -> dict[str, str]:
-    return _login(client, *ADMIN)
-
-
-def _suffix() -> str:
-    return uuid.uuid4().hex[:6]
 
 
 def _make_role(client: TestClient, admin: dict[str, str], perms: list[str]) -> dict:
@@ -46,7 +31,7 @@ def _make_role(client: TestClient, admin: dict[str, str], perms: list[str]) -> d
     perms = list(perms)
     if "*" not in perms and any(code.startswith("identity:") for code in perms):
         perms.append("page:user-access")
-    code = f"guard_role_{_suffix()}"
+    code = f"guard_role_{suffix()}"
     resp = client.post(
         f"{API}/roles", json={"code": code, "name": code, "permissions": perms}, headers=admin
     )
@@ -58,7 +43,7 @@ def _make_user(
     client: TestClient, admin: dict[str, str], perms: list[str]
 ) -> tuple[dict, dict[str, str]]:
     role = _make_role(client, admin, perms)
-    username = f"guard_{_suffix()}"
+    username = f"guard_{suffix()}"
     resp = client.post(
         f"{API}/users",
         json={
@@ -70,7 +55,7 @@ def _make_user(
         headers=admin,
     )
     assert resp.status_code == 201, resp.text
-    return resp.json()["data"], _login(client, username, "pass-12345")
+    return resp.json()["data"], login(client, username, "pass-12345")
 
 
 # --------------------------------------------------------------------------- #
@@ -83,7 +68,7 @@ def test_patch_is_active_requires_the_delete_permission(client: TestClient) -> N
     否则管理员在界面上勾了 `identity:update` 却没勾 `identity:delete` 时，
     他以为设的是「只能改资料」，实际拿到的是「可以关掉任何人」。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     target, _ = _make_user(client, admin, [])  # 权限集为空：先过「不高于自己」那道闸
     _, updater = _make_user(client, admin, ["identity:read", "identity:update"])
 
@@ -125,7 +110,7 @@ def test_team_floor_cannot_be_removed_by_a_delegate(client: TestClient) -> None:
     并进去了），所以它拦不住「整组清空」。真发生时的后果不是某个人 403，
     而是**全站非超管**一起 403，且（在补审计之前）查不出是谁干的。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     base = client.get(f"{API}/team/permissions", headers=admin).json()["data"]
     assert {"catalog:read", "task:read", "library:read"} <= set(base)
 
@@ -173,13 +158,13 @@ def test_avatar_url_rejects_non_http_schemes(client: TestClient, bad: str) -> No
     今天渲染走 `<img src>`，`javascript:` 不会执行；但导出、审批、邮件模板
     任何一处把它当链接用，就是一个存储型 XSS。写入口堵掉最便宜。
     """
-    headers = _admin(client)
+    headers = admin_headers(client)
     resp = client.patch(f"{API}/me", json={"avatarUrl": bad}, headers=headers)
     assert resp.status_code == 422, f"{bad} 不该被接受"
 
 
 def test_avatar_url_accepts_http_and_site_relative(client: TestClient) -> None:
-    headers = _admin(client)
+    headers = admin_headers(client)
     for good in ("https://example.com/a.png", "/static/avatars/a.png"):
         resp = client.patch(f"{API}/me", json={"avatarUrl": good}, headers=headers)
         assert resp.status_code == 200, resp.text
@@ -198,7 +183,7 @@ def test_superuser_count_covers_star_grants(client: TestClient) -> None:
     只数 `is_superuser` 角色的话，「给某人单独授 `*`」这条合法操作会让计数漏人：
     少算时「最后一个超管」判定会误判成 0，把一个正常的改角色请求拒成 `LastSuperuser`。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     user, _ = _make_user(client, admin, [])
     granted = client.put(
         f"{API}/users/{user['id']}/permissions", json={"permissions": ["*"]}, headers=admin
@@ -247,7 +232,7 @@ def test_stale_permission_codes_block_saving_until_pruned(client: TestClient) ->
         async with get_session_factory()() as session:
             return await IdentityService(session).prune_stale_permissions()
 
-    admin = _admin(client)
+    admin = admin_headers(client)
     base = client.get(f"{API}/team/permissions", headers=admin).json()["data"]
     asyncio.run(setup())
     try:
@@ -281,7 +266,7 @@ def test_superuser_grants_are_rejected_on_both_ends(client: TestClient) -> None:
     改 —— 而 `resolve_identity` 见到 `*` 就短路，写进去不会生效，界面却显示一份
     看起来已经配好的权限。无效的写不该被接受，也不该只在某一侧拦。
     """
-    admin = _admin(client)
+    admin = admin_headers(client)
     me = client.get(f"{API}/me", headers=admin).json()["data"]
     roles = client.get(f"{API}/roles", headers=admin).json()["data"]
     items = roles["items"] if isinstance(roles, dict) else roles
@@ -327,7 +312,7 @@ def test_prune_permissions_skips_when_catalog_is_empty(
     from modules.identity.permissions import SCOPE_TEAM, TEAM_SCOPE_ID
     from modules.identity.service import IdentityService
 
-    code = f"legacy:{_suffix()}"
+    code = f"legacy:{suffix()}"
 
     async def setup() -> None:
         async with get_session_factory()() as session:
@@ -353,7 +338,7 @@ def test_prune_permissions_skips_when_catalog_is_empty(
         def codes(self) -> list[str]:
             return []
 
-    admin = _admin(client)
+    admin = admin_headers(client)
     asyncio.run(setup())
     try:
         monkeypatch.setattr(service_module, "catalog", _EmptyCatalog())

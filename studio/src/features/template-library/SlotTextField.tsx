@@ -12,7 +12,11 @@ import { tokenPattern } from '@/shared/lib/promptTokens';
  * 超了后端会 400，所以这里先挡住 —— 让人写到第 2001 个字才被拒，
  * 那 2000 个字还得自己再删一遍。
  */
-export const MAX_SLOT_TEXT = FORM_LIMITS.slotText;
+/* 模块内常量，不导出：这个文件只导出组件 —— `react-refresh/only-export-components`
+   允许「字面量常量」导出，但这个值是 `FORM_LIMITS.slotText`（表达式），
+   插件 0.5.x 起不再按常量放过，lint 会报「文件同时导出组件与其它东西」。
+   仓库里没人 import 它（只有本文件第 89 行在用），不导出即可。 */
+const MAX_SLOT_TEXT = FORM_LIMITS.slotText;
 
 function tokensOf(text: string): string[] {
   return [...text.matchAll(tokenPattern())].map(match => match[0].replace(/\s+/g, ''));

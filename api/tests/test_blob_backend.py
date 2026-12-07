@@ -195,6 +195,11 @@ def test_cache_eviction_tolerates_files_that_cannot_be_removed(
     monkeypatch.setattr(Path, "unlink", refuse)
     storage._evict()  # 不该抛
 
+    # 「删不掉就跳过」是淘汰的语义：文件还在，而不是被硬删。
+    # 只断言「不抛」的话，把淘汰整个改成空实现这条用例照样绿。
+    assert (tmp_path / "busy.jpg").exists()
+    assert (tmp_path / "idle.jpg").exists()
+
 
 class _RecordingClient:
     """只记 key 的假客户端：head 一律 404，upload 只记账。"""

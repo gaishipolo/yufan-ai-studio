@@ -18,108 +18,19 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import admin_headers, make_user
-
-TODAY = datetime.now(UTC).date()
-
-
-def _insert_video(
-    *,
-    author_id: str,
-    author_name: str,
-    status: str,
-    created_at: datetime,
-    duration_sec: int = 12,
-    title: str = "用量测试视频",
-    template_key: str = "",
-    template_name: str = "",
-    template_version: int | None = None,
-    derived_from_task_id: str | None = None,
-) -> str:
-    """插一行视频任务。绕开接口是因为接口造不出 `completed` / `failed` 的行。"""
-    from db.session import get_session_factory
-    from modules.task.models import VideoTask
-
-    async def run() -> str:
-        async with get_session_factory()() as session:
-            row = VideoTask(
-                title=title,
-                prompt="用量测试",
-                status=status,
-                model="Seedance 2.5",
-                model_id="seedance-2.5",
-                duration_sec=duration_sec,
-                aspect_ratio="9:16",
-                author_id=author_id,
-                author_name=author_name,
-                reference_library_ids=[],
-                template_key=template_key or None,
-                template_name=template_name or None,
-                template_version=template_version,
-                derived_from_task_id=derived_from_task_id,
-            )
-            row.created_at = created_at
-            row.updated_at = created_at
-            session.add(row)
-            await session.commit()
-            return row.id
-
-    return asyncio.run(run())
-
-
-def _insert_image(
-    *,
-    owner_id: str,
-    status: str,
-    created_at: datetime,
-    count: int = 1,
-    name: str = "用量测试生图",
-    template_key: str = "",
-    template_name: str = "",
-    template_version: int | None = None,
-) -> str:
-    from db.session import get_session_factory
-    from modules.image.models import ImageJob
-
-    async def run() -> str:
-        async with get_session_factory()() as session:
-            row = ImageJob(
-                name=name,
-                prompt="用量测试",
-                status=status,
-                model="Agnes Image 2.5 Flash",
-                model_id="agnes-image-2.5-flash",
-                count=count,
-                size="1024x1024",
-                params_json="",
-                reference_json="",
-                text_json="",
-                progress=100 if status == "succeeded" else 0,
-                cover_url="",
-                owner_id=owner_id,
-                template_key=template_key or None,
-                template_name=template_name or None,
-                template_version=template_version,
-            )
-            row.created_at = created_at
-            row.updated_at = created_at
-            session.add(row)
-            await session.commit()
-            return row.id
-
-    return asyncio.run(run())
+from library_support import make_user
+from usage_support import TODAY
+from usage_support import insert_image as _insert_image
+from usage_support import insert_video as _insert_video
+from usage_support import range_days as _range
 
 
 def _make_user(client: TestClient, permissions: list[str]) -> tuple[dict, dict[str, str]]:
     """造一个只有指定权限的账号，返回 (用户, 请求头)。"""
     admin = admin_headers(client)
     return make_user(client, admin, permissions)
-
-
-def _range(days: int = 30) -> dict[str, str]:
-    start = TODAY - timedelta(days=days - 1)
-    return {"start": start.isoformat(), "end": TODAY.isoformat()}
 
 
 @pytest.fixture
@@ -190,6 +101,79 @@ def test_overview_aggregates_video_and_image(client: TestClient, api: str) -> No
     # 两路来源都在
     assert {item["source"] for item in summary["sources"]} == {"video", "image"}
     assert set(data["sources"]) == {"video", "image"}
+
+
+def test_direct_template_label_is_declared_by_the_source() -> None:
+    """「没带模板」的展示名由**来源方**声明，端口不写死 video/image 那张表。
+
+    写死的后果：接第三种生成能力时，模板维度里会出现「未使用模板」—— 端口
+    不认识这个来源，而看板又不会报错，看起来只是名字没翻译。
+    """
+    from core.ports.usage_metrics import UsageRow, aggregate_rows
+
+    row = UsageRow(created_at=datetime.now(tz=UTC), status="completed")
+    aggregate = aggregate_rows("audio", [row], "day", direct_template_label="音频")
+
+    template_rows = {
+        item.key: item.label
+        for item in aggregate.breakdown
+        if item.dimension == "template"
+    }
+    assert template_rows == {"untemplated:audio": "音频"}
+
+
+def test_one_broken_source_does_not_break_the_board(client: TestClient, api: str) -> None:
+    """一个来源挂掉不该让整个看板 500：另一路的数字照样返回，坏的那路如实标注。
+
+    「用量看板」回答的是「我生成了多少」。视频那一路临时故障时，生图那一路
+    的数字仍然是好的 —— 让整个接口 500 等于「一个来源的故障 = 全站用量看不到」。
+
+    坏的那路**必须出现在 sources 里并带错误说明**：把它悄悄��掉，用户看到的是
+    「这一路本来就是 0」，把故障伪装成没有数据比报错更难查。
+    """
+    from core.ports.usage_metrics import register_usage_metrics, reset_usage_metrics
+    from modules.image.usage_provider import ImageUsageProvider
+    from modules.task.usage_provider import VideoUsageProvider
+
+    class _BrokenProvider:
+        async def aggregate(self, query: object) -> object:
+            raise RuntimeError("模拟来源故障")
+
+        async def records(self, query: object) -> object:
+            raise RuntimeError("模拟来源故障")
+
+    user, headers = _make_user(client, ["usage:read"])
+    moment = datetime.now(tz=UTC) - timedelta(days=1)
+    _insert_video(
+        author_id=user["id"],
+        author_name="我",
+        status="completed",
+        created_at=moment,
+        duration_sec=12,
+    )
+
+    reset_usage_metrics()
+    try:
+        register_usage_metrics("video", VideoUsageProvider())
+        register_usage_metrics("broken", _BrokenProvider())
+        overview = client.get(f"{api}/usage/overview", headers=headers, params=_range())
+        records = client.get(f"{api}/usage/records", headers=headers, params=_range())
+    finally:
+        reset_usage_metrics()
+        register_usage_metrics("video", VideoUsageProvider())
+        register_usage_metrics("image", ImageUsageProvider())
+
+    assert overview.status_code == 200, overview.text
+    assert records.status_code == 200, records.text
+    data = overview.json()["data"]
+    sources = {item["source"]: item for item in data["summary"]["sources"]}
+    # 好的一路照常返回
+    assert sources["video"]["total"] == 1
+    # 坏的一路也在，且带错误说明
+    assert "broken" in sources
+    assert sources["broken"]["error"]
+    assert sources["broken"]["total"] == 0
+    assert "broken" in data["sources"]
 
 
 def test_template_dimension_and_user_matrix(client: TestClient, api: str) -> None:
@@ -613,3 +597,77 @@ def test_read_all_implies_access_to_the_dashboard(client: TestClient, api: str) 
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["data"]["summary"]["scope"] == "all"
+
+
+def test_video_usage_shows_the_current_nickname_not_the_task_snapshot(
+    client: TestClient, api: str
+) -> None:
+    """视频来源按 author_id 实时取名，旧任务不再把账号名带到看板上。
+
+    现场反馈：账号建号时昵称默认等于用户名，后来改成了中文名；但任务表里的
+    `author_name` 是建任务时的快照（改名不回填），视频来源直接用它，于是
+    「按使用人」「模板 × 使用人」「明细」里同一个人一半账号名一半昵称。
+    """
+    user, headers = _make_user(client, ["usage:read", "usage:read:all"])
+    moment = datetime.now(UTC) - timedelta(days=1)
+
+    video_id = _insert_video(
+        author_id=user["id"],
+        author_name=user["username"],  # 建任务时的旧名字
+        status="completed",
+        created_at=moment,
+        template_key="tpl-rename",
+        template_name="改名模板",
+        template_version=1,
+    )
+
+    async def rename() -> None:
+        from db.session import get_session_factory
+        from modules.identity.models import User
+
+        async with get_session_factory()() as session:
+            row = await session.get(User, user["id"])
+            assert row is not None
+            row.display_name = "崔晓丹"
+            await session.commit()
+
+    asyncio.run(rename())
+
+    try:
+        data = client.get(
+            f"{api}/usage/overview", headers=headers, params=_range()
+        ).json()["data"]
+        owner_rows = [
+            item for item in data["breakdown"] if item["dimension"] == "owner"
+        ]
+        labels = {
+            item["label"]
+            for item in data["breakdown"]
+            if item["dimension"] == "owner" and item["key"] == user["id"]
+        }
+        assert labels == {"崔晓丹"}, owner_rows
+        cells = [item for item in data["templateUsers"] if item["ownerId"] == user["id"]]
+        assert cells and all(item["ownerName"] == "崔晓丹" for item in cells)
+
+        records = client.get(
+            f"{api}/usage/records", headers=headers, params=_range()
+        ).json()["data"]["items"]
+        video_rows = [
+            row
+            for row in records
+            if row["source"] == "video" and row["id"] == video_id
+        ]
+        assert video_rows and video_rows[0]["ownerName"] == "崔晓丹"
+    finally:
+
+        async def cleanup() -> None:
+            from sqlalchemy import delete
+
+            from db.session import get_session_factory
+            from modules.task.models import VideoTask
+
+            async with get_session_factory()() as session:
+                await session.execute(delete(VideoTask).where(VideoTask.id == video_id))
+                await session.commit()
+
+        asyncio.run(cleanup())

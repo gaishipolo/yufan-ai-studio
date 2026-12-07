@@ -33,13 +33,27 @@ export const mockAdapter: AxiosAdapter = async (config) => {
     const registered = mockRouteTable()
       .map((item) => `${item.method} ${item.pattern}`)
       .join(' | ');
+    /* 未实现的接口给一个**能识别**的状态（501），而不是没有 response 的裸错误：
+       没有 response 时前端会把它归一成 status < 0，ErrorState 于是说
+       「连接不上服务 / 请确认后端已启动」—— 真实原因只是 mock 少了一条路由，
+       那句文案把排查方向指向了后端进程。 */
+    console.warn(
+      `[mock] 未实现的接口：${method} ${path}。已注册：${registered || '无'}`,
+    );
+    const message = `[mock] 未实现的接口：${method} ${path}`;
     return Promise.reject(
       new AxiosError(
-        `[mock] 未实现的接口：${method} ${path}。已注册：${registered || '无'}`,
-        'ERR_BAD_REQUEST',
+        message,
+        'ERR_NOT_IMPLEMENTED',
         config,
         null,
-        undefined,
+        {
+          data: { code: 501, message, data: null },
+          status: 501,
+          statusText: 'NOT IMPLEMENTED',
+          headers: jsonHeaders(),
+          config,
+        },
       ),
     );
   }

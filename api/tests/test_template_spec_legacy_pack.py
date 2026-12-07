@@ -12,13 +12,12 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
-    admin_headers,
     make_user,
     set_visibility,
-    suffix,
     upload_image,
 )
 

@@ -278,6 +278,7 @@ async def rename_provider(
     )
 
 
+
 async def migrate_legacy_default(
     session: AsyncSession, target_name: str = "primary", *, actor: str = _CLI_ACTOR
 ) -> RenameResult:

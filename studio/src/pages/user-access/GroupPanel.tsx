@@ -50,7 +50,9 @@ export function GroupPanel({
   return (
     <aside className="w-full shrink-0 rounded-card border border-line-soft bg-panel md:w-[212px]">
       <header className="flex items-center gap-1.5 border-b border-line-soft px-3 py-2.5">
-        <h3 className="text-lead font-semibold text-ink">分组</h3>
+        {/* h2 不是 h3：页面顶上是 h1（页头），这里直接跳到 h3 会被读屏
+          判成「标题层级跳跃」（axe heading-order，moderate）。 */}
+      <h2 className="text-lead font-semibold text-ink">分组</h2>
         <Can permission="identity:group:create">
           <button
             type="button"

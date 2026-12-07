@@ -8,6 +8,11 @@
 export type {
   Page,
   UsageBreakdownItemOut,
+  UsageCostGroupOut,
+  UsageCostItemOut,
+  UsageCostOut,
+  UsageCostSummaryOut,
+  UsageCostTrendPointOut,
   UsageDimension,
   UsageGranularity,
   UsageOverviewOut,

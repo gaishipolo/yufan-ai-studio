@@ -31,6 +31,7 @@ class TaskStatus(StrEnum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class TaskStatusFilter(StrEnum):
@@ -41,6 +42,7 @@ class TaskStatusFilter(StrEnum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class TaskSort(StrEnum):
@@ -65,4 +67,5 @@ STATUS_LABEL: dict[TaskStatus, str] = {
     TaskStatus.RUNNING: "生成中",
     TaskStatus.COMPLETED: "已完成",
     TaskStatus.FAILED: "生成失败",
+    TaskStatus.CANCELLED: "已取消",
 }

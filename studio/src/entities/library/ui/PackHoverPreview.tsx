@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Layers } from 'lucide-react';
 import { useLibraryPack } from '../api/library.queries';
+import { HOVER_PREVIEW_DELAY_MS } from './AssetHoverPreview';
 import { CoverImage } from '@/shared/ui';
 import { displayName } from '../model/types';
 
@@ -25,8 +26,10 @@ import { displayName } from '../model/types';
 
 /** 浮层宽度：够摆 3 列缩略图，又不至于盖住半个屏幕 */
 const BOX_WIDTH = 300;
-/** 鼠标停住多久才出浮层（与素材预览一致） */
-const DELAY_MS = 220;
+/** 鼠标停住多久才出浮层 —— 直接用素材预览的那个常量，不另抄一份。
+ * 抄一份的后果是两边各改各的：素材预览改成 400ms，包这边还停在 220ms，
+ * 「两个浮层的口径一致」这条约定就悄悄破了，而且没有任何用例会红。 */
+const DELAY_MS = HOVER_PREVIEW_DELAY_MS;
 const OFFSET = 16;
 /** 最多显示几张成员：多了就换行堆高，浮层会盖满屏幕 */
 const MAX_MEMBERS = 6;

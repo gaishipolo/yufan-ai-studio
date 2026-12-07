@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CardSkeletonGrid, CoverImage, ErrorState, PageHeader, SearchInput } from '@/shared/ui';
+import { CardSkeletonGrid, CardSpec, ContentCard, ErrorState, PageHeader, SearchInput } from '@/shared/ui';
 import { toast } from '@/shared/lib/toast';
 import { formatDuration } from '@/shared/lib/format';
 import { useShots } from '@/entities/shot/api/shot.api';
@@ -41,35 +41,26 @@ export default function ShotsPage() {
         ) : (
           <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5 md:grid-cols-[repeat(auto-fit,minmax(200px,1fr))] md:gap-3.5">
             {items.map((shot) => (
-              <button
+              <ContentCard
                 key={shot.id}
-                type="button"
-                onClick={() => {
+                title={shot.name}
+                coverUrl={shot.coverUrl}
+                seed={shot.id}
+                coverClassName="aspect-video w-full"
+                /* 时长是规格：放右下角，和任务卡的规格角标一个位置。 */
+                spec={<CardSpec>{formatDuration(shot.durationSec)}</CardSpec>}
+                onOpen={() => {
                   void navigator.clipboard?.writeText(shot.promptFragment).catch(() => undefined);
                   toast(`已复制运镜指令：${shot.promptFragment.slice(0, 24)}…`, 'success');
                 }}
-                aria-label={`复制运镜指令：${shot.name}`}
-                className="group w-full cursor-pointer overflow-hidden rounded-card border border-line-soft bg-panel text-left transition-all hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                openLabel={`复制运镜指令：${shot.name}`}
               >
-                <div className="relative">
-                  <CoverImage
-                    src={shot.coverUrl}
-                    seed={shot.id}
-                    className="aspect-video w-full"
-                    imgClassName="transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                  <span className="absolute right-[7px] top-[7px] rounded-pill bg-scrim/[0.55] px-1.5 py-px text-micro text-white backdrop-blur-[4px]">
-                    {formatDuration(shot.durationSec)}
-                  </span>
+                {/* 英文指令与热度都是数据：等宽 + tabular，两列数字能竖着扫。 */}
+                <div className="flex items-center justify-between gap-2 text-micro text-ink-mute">
+                  <span className="truncate font-mono">{shot.promptFragment}</span>
+                  <span className="shrink-0 font-mono tabular-nums">热度 {shot.popularity}</span>
                 </div>
-                <div className="px-2.5 pb-2.5 pt-2">
-                  <p className="truncate text-meta text-ink">{shot.name}</p>
-                  <div className="mt-1 flex items-center justify-between gap-2 text-micro text-ink-mute">
-                    <span className="truncate font-mono">{shot.promptFragment}</span>
-                    <span className="shrink-0 font-mono tabular-nums">热度 {shot.popularity}</span>
-                  </div>
-                </div>
-              </button>
+              </ContentCard>
             ))}
           </div>
         )}

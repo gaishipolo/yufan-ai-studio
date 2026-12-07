@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from collections.abc import Iterator, Mapping
@@ -24,6 +25,8 @@ from db.runtime_settings import RuntimeSetting
 from db.session import get_session_factory
 from infra.llm.providers import source as provider_source
 from infra.runtime_settings.resolve import get_resolver, reset_resolver
+from modules.llm_config import cli as llm_cli
+from modules.llm_config import migration as llm_migration
 from modules.llm_config.migration import (
     _rewrite_chain_for_migration,
     migrate_legacy_default,
@@ -822,3 +825,20 @@ async def test_迁移拒绝环境变量提供的旧键(monkeypatch: pytest.Monke
 async def test_迁移没有旧配置时报错() -> None:
     with pytest.raises(ValueError, match="没有可迁移"):
         await _migrate("primary")
+
+
+# --------------------------------------------------------------------------- #
+# 迁移命令：运行期模型引用没同步上时必须非零退出
+# --------------------------------------------------------------------------- #
+def test_迁移遇到引用写入冲突时非零退出(monkeypatch: pytest.MonkeyPatch) -> None:
+    """引用迁移与运行期键同一笔提交；冲突时整笔回滚，命令不能装作成功。"""
+    from infra.runtime_settings.store import RuntimeConflict
+
+    async def fake_migrate(session, target_name: str = "primary", *, actor: str = ""):
+        raise RuntimeConflict("模型引用配置正在被其它会话保存，迁移未生效，请重试")
+
+    monkeypatch.setattr(llm_migration, "migrate_legacy_default", fake_migrate)
+    with pytest.raises(SystemExit) as excinfo:
+        llm_cli.cmd_migrate_default(argparse.Namespace(name="primary"))
+
+    assert "迁移失败" in str(excinfo.value)

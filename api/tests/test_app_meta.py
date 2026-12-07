@@ -6,13 +6,15 @@
 同时启动，旧实例最后写，快照退回 29；下一次启动把少掉的 2 个当成「新增」补进
 内置角色，管理员手工摘掉的权限被悄悄加回来。全程没有任何报错。
 
-下面几条用例钉住修法：版本号（CAS 凭据）、`StaleDataError`（并发写不覆盖）、
-审计轨迹（谁在第几版改的）。
+下面几条用例钉住修法：版本号（CAS 凭据）、覆盖写与 CAS 的分工（谁写都一样时
+后写者胜；按版本决策时不覆盖）、冲突不牵连调用方自己的写入、审计轨迹（谁在
+第几版改的）。
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 
 import pytest
@@ -236,42 +238,119 @@ def test_app_meta_row_exposes_version_column() -> None:
     assert AppMeta.__table__.columns["version"].nullable is False
 
 
-def test_flush_conflict_rolls_back_so_the_session_stays_usable() -> None:
-    """被 `version_id_col` 拦下的写入必须回滚，否则会话立刻不能再用。
+def test_overwrite_write_lets_the_later_writer_win() -> None:
+    """`expected_version=None` = 覆盖写（最后写入者胜），实现必须与 docstring 一致。
 
-    前面那条 `test_write_against_stale_version_is_refused` 走的是「读到的版本号
-    过期」这条早退路径（flush 根本没执行）。真正麻烦的是另一条：读之后、flush
-    之前被别人改掉 —— `StaleDataError` 在 flush 时才抛出来，会话进入「需要回滚」
-    状态，不回滚的话下一句 `read_entry` 直接 `PendingRollbackError`（500），
-    而 `merge_json` 的重试循环恰好要在失败之后重读。
+    早先的实现把「覆盖写」只写在 docstring 上，实际却因为 ORM 乐观锁退化成
+    CAS：并发写时 flush 落空 → 抛 `StaleDataError` → 整个会话被回滚 → 返回
+    `False`。两个调用方（供应商改名同步、CLI 迁移）都不看返回值，直接报成功。
     """
     key = _key()
 
-    async def scenario() -> tuple[bool, list[str]]:
+    async def scenario() -> tuple[bool, object]:
         factory = get_session_factory()
         async with factory() as session:
             assert await set_json(session, key, ["v1"], expected_version=0)
             await session.commit()
-
         async with factory() as stale, factory() as other:
+            # 会话里缓存着 v1 那一行（早先的实现会拿它去 flush，于是落空）
             row = await stale.get(AppMeta, key)
             assert row is not None
-
             # 另一个实例把它改成 v2
             assert await set_json(other, key, ["v1", "v2"], expected_version=None)
             await other.commit()
 
-            # 让 set_json 拿到缓存的 v1 那一行（真实场景是同一个会话早先读过）
             async def cached_get(*args: object, **kwargs: object) -> object:
                 return row
 
             stale.get = cached_get  # type: ignore[method-assign]
 
+            # 覆盖写：后写者生效，不该因为「会话里缓存着旧行」被拒
             accepted = await set_json(stale, key, ["mine"], expected_version=None)
-            # 冲突之后会话必须还能读 —— 这就是修法要保证的那条性质
-            entry = await read_entry(stale, key)
-            return accepted, list(entry.value) if entry else []
+            await stale.commit()
+        async with factory() as session:
+            return accepted, await get_json(session, key)
 
     accepted, value = asyncio.run(scenario())
+    assert accepted is True, "覆盖写被当成了 CAS 拒绝"
+    assert value == ["mine"], "后写者没有生效：覆盖写与 docstring 不一致"
+
+
+def test_cas_conflict_keeps_the_callers_pending_writes() -> None:
+    """CAS 冲突只回一个 `False`：调用方同会话里已写的其它东西不许被顺手作废。
+
+    早先的实现靠捕获 ORM 乐观锁的 `StaleDataError` 发现冲突，代价是必须
+    `session.rollback()` 整个会话 —— 调用方在同一会话里已经 flush 的写入
+    （以及还没 flush 的脏对象）会被一并作废：写一次 `app_meta` 顺手毁掉
+    调用方的业务写入。冲突本来就是预期内的并发结果，不该以「作废别人写的」
+    来收场。
+    """
+    key = _key()
+    other = _key()
+
+    async def scenario() -> tuple[bool, object, object]:
+        factory = get_session_factory()
+        async with factory() as session:
+            assert await set_json(session, other, ["v1"], expected_version=0)
+            await session.commit()
+        async with factory() as session:
+            assert await set_json(session, key, ["v1"], expected_version=0)
+            await session.commit()
+        async with factory() as stale:
+            entry = await read_entry(stale, key)
+            # 调用方自己的脏对象：改了还没 flush。
+            # （sqlite 的写事务不能并发，所以这里只能测「还没 flush」的那一类；
+            # 已 flush 的那一类由「冲突后会话仍可写可提交」兜住。）
+            row = await stale.get(AppMeta, other)
+            assert row is not None
+            row.value = json.dumps(["mine", "dirty"])
+
+            # 会话里缓存着 key 的旧行：早先的实现会拿它去 flush（带版本谓词），
+            # 于是落空 → 抛 StaleDataError → 把整个会话回滚掉，调用方自己的
+            # 写入被一并作废。现在的实现不读 ORM 缓存，这一行只是提醒：
+            # 冲突的判定必须由数据库做，不能由会话里的旧对象做。
+            cached = await stale.get(AppMeta, key)
+            assert cached is not None
+
+            async def cached_get(*args: object, **kwargs: object) -> object:
+                return cached
+
+            stale.get = cached_get  # type: ignore[method-assign]
+
+            async with factory() as other_session:  # 另一个实例抢先改了 key
+                assert await set_json(
+                    other_session, key, ["v1", "v2"], expected_version=entry.version
+                )
+                await other_session.commit()
+
+            accepted = await set_json(stale, key, ["mine"], expected_version=entry.version)
+            # 冲突之后：会话还能用，调用方自己的写入都还在
+            await stale.flush()
+            await stale.commit()
+        async with factory() as session:
+            return accepted, await get_json(session, other), await get_json(session, key)
+
+    accepted, mine, theirs = asyncio.run(scenario())
     assert accepted is False
-    assert value == ["v1", "v2"], "别人的写入被盖掉了"
+    assert mine == ["mine", "dirty"], "调用方同会话的写入被冲突顺手作废了"
+    assert theirs == ["v1", "v2"], "别人的写入被盖掉了"
+
+
+def test_overwrite_write_records_the_real_version_in_history() -> None:
+    """审计行记的版本号必须是写完之后的真实版本，不能是读到的旧版本。"""
+    key = _key()
+
+    async def scenario() -> tuple[int, list[int]]:
+        factory = get_session_factory()
+        async with factory() as session:
+            assert await set_json(session, key, ["v1"], expected_version=0)
+            assert await set_json(session, key, ["v2"], expected_version=None)
+            await session.commit()
+        async with factory() as session:
+            entry = await read_entry(session, key)
+            rows = list(await history(session, key))
+            return entry.version, [row.version for row in rows]
+
+    version, versions = asyncio.run(scenario())
+    assert version == 2
+    assert versions == [2, 1], f"审计行的版本号与主表对不上：{versions}"

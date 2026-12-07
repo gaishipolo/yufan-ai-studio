@@ -9,107 +9,25 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
-from library_support import LIB_RW, admin_headers, make_user, set_visibility, suffix
-from tests_template_helpers import png_bytes, upload, upload_shared, video_bytes
+from library_support import make_user, set_visibility
+from tests_template_helpers import PERMS, png_bytes, upload, upload_shared, video_bytes
+from tests_template_helpers import spec_draft as _draft
+from tests_template_helpers import spec_headers as _headers
+from tests_template_helpers import spec_media as _media
+from tests_template_helpers import spec_save as _save
 
 from core.template_spec import EXECUTION_PROMPT_LIMIT, MAX_PROMPT
 
 API = "/api/v1/template-specs"
-PERMS = [
-    "template_pack:read",
-    "template_pack:create",
-    "template_pack:publish",
-    "catalog:read",
-    *LIB_RW,
-]
 #: 真实驱动目录里的模型（`_check_model` 会查目录，不能用假 id）。
 MODEL = "libtv-wan3-replacement"
-
-
-def _headers(client: TestClient) -> dict[str, str]:
-    admin = admin_headers(client)
-    _, headers = make_user(client, admin, PERMS)
-    return headers
-
-
-def _media(client: TestClient, headers: dict[str, str]) -> tuple[str, str, str]:
-    # 团队可见：模板发布时固定槽位的素材必须所有复用者都读得到（发布闸）。
-    # 给私有素材的话，用例红在「发布被拒」上，测不到本来要测的那件事。
-    video = upload_shared(
-        client, f"clip-{suffix()}.mp4", "source", video_bytes(2, audio=True), headers=headers
-    )
-    first = upload_shared(client, f"a-{suffix()}.png", "image", png_bytes(), headers=headers)
-    second = upload_shared(client, f"b-{suffix()}.png", "image", png_bytes(), headers=headers)
-    return str(video["id"]), str(first["id"]), str(second["id"])
-
 
 #: 用户填的图片槽位必须圈标签（发布前校验），这些用例不关心标签本身，
 #: 用同一个占位 id —— 发布只检查"有没有给"，不检查"标签还在不在"（那个失败
 #: 在填表页表现为"这个标签下没有素材"，不拦发布）。
 _TAG = "tag-spec-tests"
-
-
-def _draft(
-    video: str,
-    first: str,
-    second: str,
-    *,
-    key: str | None = None,
-    editable: str | None = None,
-    **over: Any,
-) -> dict[str, Any]:
-    draft: dict[str, Any] = {
-        "key": key or f"spec-{suffix()}",
-        "name": "演示规格",
-        "model": MODEL,
-        "params": {},
-        "prompt": "8 秒 · 9:16 竖屏\n\n"
-        + (editable or "{{slot:hero}} 与 {{slot:note}}；原片 {{slot:source}}"),
-        "slots": [
-            {
-                "key": "source",
-                "type": "video",
-                "binding": "fixed",
-                "assetId": video,
-                "position": 0,
-                "label": "原片",
-            },
-            {
-                "key": "hero",
-                "type": "image",
-                "binding": "user",
-                "tagIds": [_TAG],
-                "minCount": 1,
-                "maxCount": 1,
-                "position": 1,
-                "label": "主图",
-            },
-            {
-                "key": "note",
-                "type": "image",
-                "binding": "user",
-                "tagIds": [_TAG],
-                "minCount": 0,
-                "maxCount": 1,
-                "position": 2,
-                "label": "细节",
-                # 可选槽位被**单张引用**时必须写「未选时文案」（发布闸）。
-                # 以前这里用的是整组引用（不需要兜底），那种写法已经不存在了。
-                "emptyText": "细节图",
-                # 这句兜底文案来自正文里的框选段（2026-11-27 起的新规则）。
-                "emptyTextFromAnchor": True,
-            },
-        ],
-    }
-    draft.update(over)
-    return draft
-
-
-def _save(client: TestClient, headers: dict[str, str], draft: dict[str, Any]) -> dict[str, Any]:
-    response = client.post(API, json=draft, headers=headers)
-    assert response.status_code == 200, response.text
-    return response.json()["data"]
 
 
 def test_limits_are_served_from_the_backend(client: TestClient) -> None:
@@ -376,7 +294,26 @@ def test_published_list_only_shows_published(client: TestClient) -> None:
 
     client.post(f"{API}/{draft['key']}/publish", headers=headers)
     after = client.get(f"{API}/published", headers=headers).json()["data"]
-    assert draft["key"] in {item["key"] for item in after["items"]}
+    item = next(item for item in after["items"] if item["key"] == draft["key"])
+    assert item["ownerName"], "模板库要能显示封装人"
+    assert item["ownerName"] != item["ownerId"]
+
+
+def test_author_list_resolves_owner_name_for_unpublished_specs(
+    client: TestClient,
+) -> None:
+    """草稿页没有任何发布版本时，列表也不能退化成裸 ownerId。"""
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+
+    listing = client.get(
+        f"{API}", params={"keyword": draft["key"]}, headers=headers
+    ).json()["data"]
+    item = next(item for item in listing["items"] if item["key"] == draft["key"])
+    assert item["ownerName"]
+    assert item["ownerName"] != item["ownerId"]
 
 
 def test_delete_moves_spec_to_trash_and_restore_brings_it_back(
@@ -1992,3 +1929,305 @@ def test_legacy_draft_with_retired_random_prompt_is_still_readable(
         assert any(item["key"] == key for item in listed.json()["data"]["items"])
     finally:
         asyncio.run(drop())
+
+
+def test_publish_test_creates_testing_version_without_public_time(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+
+    response = client.post(f"{API}/{draft['key']}/publish-test", headers=headers)
+    assert response.status_code == 200, response.text
+    payload = response.json()["data"]
+    assert payload["version"] == 1
+    assert payload["spec"]["status"] == "testing"
+    assert payload["spec"]["currentVersion"] == 1
+    assert payload["spec"]["publishedAt"] is None
+
+    own = client.get(f"{API}/{draft['key']}", headers=headers)
+    assert own.status_code == 200, own.text
+    assert own.json()["data"]["status"] == "testing"
+
+
+def test_publish_test_allows_private_fixed_asset_but_public_publish_rejects(
+    client: TestClient,
+) -> None:
+    headers = _headers(client)
+    _, first, second = _media(client, headers)
+    private_video = upload(
+        client,
+        f"private-{suffix()}.mp4",
+        "source",
+        video_bytes(2, audio=True),
+        headers=headers,
+    )
+    draft = _draft(str(private_video["id"]), first, second)
+    _save(client, headers, draft)
+
+    tested = client.post(f"{API}/{draft['key']}/publish-test", headers=headers)
+    assert tested.status_code == 200, tested.text
+
+    public = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert public.status_code == 400, public.text
+
+
+def test_public_publish_from_testing_reuses_version_when_draft_unchanged(
+    client: TestClient,
+) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+
+    test_receipt = client.post(f"{API}/{draft['key']}/publish-test", headers=headers)
+    assert test_receipt.status_code == 200, test_receipt.text
+    version = test_receipt.json()["data"]["version"]
+
+    public = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert public.status_code == 200, public.text
+    payload = public.json()["data"]
+    assert payload["version"] == version
+    assert payload["spec"]["status"] == "published"
+    assert payload["spec"]["publishedAt"] is not None
+
+
+def test_withdraw_published_template_keeps_version_and_status(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+    published = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    version = published.json()["data"]["version"]
+
+    withdrawn = client.post(f"{API}/{draft['key']}/withdraw", headers=headers)
+    assert withdrawn.status_code == 200, withdrawn.text
+    payload = withdrawn.json()["data"]
+    assert payload["status"] == "testing"
+    assert payload["currentVersion"] == version
+
+
+def test_default_library_filter_excludes_testing(
+    client: TestClient,
+) -> None:
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, PERMS)
+    _, reader = make_user(client, admin, PERMS)
+    video, first, second = _media(client, owner)
+    draft = _draft(video, first, second)
+    _save(client, owner, draft)
+    tested = client.post(f"{API}/{draft['key']}/publish-test", headers=owner)
+    assert tested.status_code == 200, tested.text
+
+    default = client.get(
+        f"{API}/published", headers=reader, params={"pageSize": 100}
+    )
+    assert default.status_code == 200, default.text
+    assert draft["key"] not in {item["key"] for item in default.json()["data"]["items"]}
+
+    testing = client.get(
+        f"{API}/published",
+        headers=reader,
+        params={"status": "testing", "pageSize": 100},
+    )
+    assert testing.status_code == 200, testing.text
+    assert draft["key"] in {item["key"] for item in testing.json()["data"]["items"]}
+
+
+def test_testing_card_is_summary_only_for_non_owner(
+    client: TestClient,
+) -> None:
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, PERMS)
+    _, reader = make_user(client, admin, PERMS)
+    video, first, second = _media(client, owner)
+    private_cover = upload(
+        client,
+        f"cover-{suffix()}.png",
+        "image",
+        png_bytes(),
+        headers=owner,
+    )
+    draft = _draft(
+        video,
+        first,
+        second,
+        demoAssetId=str(private_cover["id"]),
+    )
+    _save(client, owner, draft)
+    tested = client.post(f"{API}/{draft['key']}/publish-test", headers=owner)
+    assert tested.status_code == 200, tested.text
+
+    listing = client.get(
+        f"{API}/published",
+        headers=reader,
+        params={"status": "testing", "pageSize": 100},
+    )
+    item = next(
+        row for row in listing.json()["data"]["items"] if row["key"] == draft["key"]
+    )
+    assert item["status"] == "testing"
+    assert item["name"] == draft["name"]
+    assert item["demoAssetId"] is None
+    assert item["latest"]["prompt"] == ""
+    assert item["latest"]["slots"] == []
+    assert item["latest"]["params"] == {}
+    assert item["latest"]["demoAssetId"] is None
+
+    own = client.get(
+        f"{API}/published",
+        headers=owner,
+        params={"status": "testing", "pageSize": 100},
+    )
+    own_item = next(
+        row for row in own.json()["data"]["items"] if row["key"] == draft["key"]
+    )
+    assert "8 秒" in own_item["latest"]["prompt"]
+    assert len(own_item["latest"]["slots"]) == 3
+    assert own_item["latest"]["demoAssetId"] == str(private_cover["id"])
+
+
+def test_testing_compile_and_detail_are_owner_only(
+    client: TestClient,
+) -> None:
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, PERMS)
+    _, reader = make_user(client, admin, PERMS)
+    video, first, second = _media(client, owner)
+    draft = _draft(video, first, second)
+    _save(client, owner, draft)
+    tested = client.post(f"{API}/{draft['key']}/publish-test", headers=owner)
+    assert tested.status_code == 200, tested.text
+
+    compile_payload = {"slotValues": {"hero": [first], "note": [second]}}
+    owner_compile = client.post(
+        f"{API}/{draft['key']}/compile",
+        json=compile_payload,
+        headers=owner,
+    )
+    assert owner_compile.status_code == 200, owner_compile.text
+
+    reader_compile = client.post(
+        f"{API}/{draft['key']}/compile",
+        json=compile_payload,
+        headers=reader,
+    )
+    assert reader_compile.status_code == 404, reader_compile.text
+
+    reader_detail = client.get(f"{API}/{draft['key']}", headers=reader)
+    assert reader_detail.status_code == 404, reader_detail.text
+
+
+def test_withdraw_hides_from_default_library_and_keeps_owner_testing(
+    client: TestClient,
+) -> None:
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, PERMS)
+    _, reader = make_user(client, admin, PERMS)
+    video, first, second = _media(client, owner)
+    draft = _draft(video, first, second)
+    _save(client, owner, draft)
+    published = client.post(f"{API}/{draft['key']}/publish", headers=owner)
+    assert published.status_code == 200, published.text
+    version = published.json()["data"]["version"]
+
+    withdrawn = client.post(f"{API}/{draft['key']}/withdraw", headers=owner)
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["data"]["currentVersion"] == version
+
+    default = client.get(
+        f"{API}/published", headers=reader, params={"pageSize": 100}
+    )
+    assert draft["key"] not in {item["key"] for item in default.json()["data"]["items"]}
+
+    testing = client.get(
+        f"{API}/published",
+        headers=reader,
+        params={"status": "testing", "pageSize": 100},
+    )
+    assert draft["key"] in {item["key"] for item in testing.json()["data"]["items"]}
+
+    compile_payload = {"slotValues": {"hero": [first], "note": [second]}}
+    assert client.post(
+        f"{API}/{draft['key']}/compile",
+        json=compile_payload,
+        headers=owner,
+    ).status_code == 200
+    assert client.post(
+        f"{API}/{draft['key']}/compile",
+        json=compile_payload,
+        headers=reader,
+    ).status_code == 404
+
+
+def test_publish_test_and_withdraw_are_owner_only(client: TestClient) -> None:
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, PERMS)
+    _, stranger = make_user(client, admin, PERMS)
+    video, first, second = _media(client, owner)
+    draft = _draft(video, first, second)
+    _save(client, owner, draft)
+
+    denied_test = client.post(f"{API}/{draft['key']}/publish-test", headers=stranger)
+    assert denied_test.status_code == 409, denied_test.text
+
+    published = client.post(f"{API}/{draft['key']}/publish", headers=owner)
+    assert published.status_code == 200, published.text
+
+    denied_withdraw = client.post(f"{API}/{draft['key']}/withdraw", headers=stranger)
+    assert denied_withdraw.status_code == 409, denied_withdraw.text
+
+
+def test_withdraw_requires_published_status(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+
+    draft_withdraw = client.post(f"{API}/{draft['key']}/withdraw", headers=headers)
+    assert draft_withdraw.status_code == 409, draft_withdraw.text
+
+    tested = client.post(f"{API}/{draft['key']}/publish-test", headers=headers)
+    assert tested.status_code == 200, tested.text
+    disabled = client.post(f"{API}/{draft['key']}/disable", headers=headers)
+    assert disabled.status_code == 200, disabled.text
+    disabled_withdraw = client.post(f"{API}/{draft['key']}/withdraw", headers=headers)
+    assert disabled_withdraw.status_code == 409, disabled_withdraw.text
+
+
+def test_testing_card_keeps_readable_cover_for_non_owner(
+    client: TestClient,
+) -> None:
+    admin = admin_headers(client)
+    _, owner = make_user(client, admin, PERMS)
+    _, reader = make_user(client, admin, PERMS)
+    video, first, second = _media(client, owner)
+    public_cover = upload_shared(
+        client,
+        f"public-cover-{suffix()}.png",
+        "image",
+        png_bytes(),
+        headers=owner,
+    )
+    draft = _draft(
+        video,
+        first,
+        second,
+        demoAssetId=str(public_cover["id"]),
+    )
+    _save(client, owner, draft)
+    tested = client.post(f"{API}/{draft['key']}/publish-test", headers=owner)
+    assert tested.status_code == 200, tested.text
+
+    listing = client.get(
+        f"{API}/published",
+        headers=reader,
+        params={"status": "testing", "pageSize": 100},
+    )
+    item = next(
+        row for row in listing.json()["data"]["items"] if row["key"] == draft["key"]
+    )
+    assert item["latest"]["demoAssetId"] == str(public_cover["id"])
+    assert item["latest"]["prompt"] == ""
+    assert item["latest"]["slots"] == []

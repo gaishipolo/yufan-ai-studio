@@ -14,10 +14,10 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
-    admin_headers,
     expire_trash,
     fetch_asset,
     insert_asset,
@@ -63,6 +63,37 @@ def test_bulk_delete_reports_partial_failure(client: TestClient, api: str) -> No
     # 逐条判定：成功的那条真的进回收站了，不能因为同批有失败就整体回滚
     assert fetch_asset(plain["id"])["state"] == "trash"  # type: ignore[index]
     assert fetch_asset(shared["id"])["state"] == "active"  # type: ignore[index]
+
+
+def test_bulk_delete_with_revoke_shared_deletes_shared_asset(
+    client: TestClient, api: str
+) -> None:
+    """批量删除透传 revokeShared：所有者可一次撤销共享并回收站。"""
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW + ["library:share:direct"])
+    asset = upload_image(client, api, owner_h, color="lightpink")
+    shared = client.post(
+        f"{api}/library/share-requests",
+        json={"assetId": asset["id"], "target": "team"},
+        headers=owner_h,
+    )
+    assert shared.status_code == 201, shared.text
+
+    result = _bulk(
+        client,
+        api,
+        owner_h,
+        {
+            "ids": [asset["id"]],
+            "action": "delete",
+            "payload": {"revokeShared": True},
+        },
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["data"]["succeeded"] == 1
+    row = fetch_asset(asset["id"])
+    assert row is not None and row["state"] == "trash"
+    assert row["visibility"] == "personal"
 
 
 def test_bulk_rename_requires_a_version(client: TestClient, api: str) -> None:

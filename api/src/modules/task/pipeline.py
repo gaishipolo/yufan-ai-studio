@@ -11,6 +11,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import ClassVar
 
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +23,8 @@ from core.logging import get_logger
 from core.naming import generated_file_name
 from core.ports.library_ingest import IngestRequest
 from core.ports.library_lookup import LibraryAssetKind, LibraryAssetRef, get_library_lookup
-from db.guarded_update import update_unless_terminal
+from db.clock import now_expr
+from db.guarded_update import update_unless_terminal, update_with_predicate
 from db.session import get_session_factory
 from generation.pipeline import register_pipeline
 from generation.spec import GenerationRecord
@@ -30,6 +32,8 @@ from infra import get_model_router, get_storage
 from infra.ai.base import Capability, GenerationRequest, PollCapable
 from infra.archive import get_archive_storage
 from infra.archive.runs import run_dir
+from infra.driver_config import DriverSettings, driver_config
+from infra.env_settings import vendor_settings
 from infra.executor_output import EXECUTOR_OUTPUT_RELATIVE, RUN_OUTPUT_URL
 from infra.http import fetch_to_file, validate_public_url
 from infra.media_channel import (
@@ -47,6 +51,44 @@ from modules.task.models import VideoTask, parse_params_json
 KIND_VIDEO = "video"
 
 logger = get_logger(__name__)
+
+
+class TaskAssetSettings(DriverSettings):
+    """成片下载链的部署参数（前缀 `TASK_ASSET_`）。
+
+    与 `IMAGE_ASSET_*`（成图落盘）、`LIBRARY_INGEST_*`（入库下载）同形：
+    **白名单是运维可配的域名**，生产环境必须显式给出 —— 靠黑名单兜底的出站
+    请求挡不住「域名解析到内网」，而这条链的响应字节会被存下来再签给用户。
+
+    按约定放在驱动自己的文件里（手册 §3），不写进 `core/config.py`。
+    """
+
+    model_config = driver_config("TASK_ASSET")
+
+    # 生产环境必须显式给出上游 CDN 域名，不许依赖黑名单兜底
+    prod_required_fields: ClassVar[tuple[str, ...]] = ("allowed_hosts",)
+
+    # 逗号分隔的域名白名单；留空时只拒绝非公网 IP 字面量与明显的内网域名
+    allowed_hosts: str = ""
+
+
+# 与入库白名单、成图落盘共用同一套 revision 缓存：改一次全链路生效。
+get_task_asset_settings = vendor_settings(TaskAssetSettings, env_prefix="TASK_ASSET")
+
+
+def _allowed_hosts(raw: str) -> frozenset[str]:
+    return frozenset(item.strip().lower() for item in raw.split(",") if item.strip())
+
+
+def _guard_output_url(url: str) -> None:
+    """出站校验：配了白名单就只认白名单，没配走黑名单兜底。
+
+    这条链下载的是**上游回传的临时 CDN 地址**（去字幕成片），地址完全由
+    第三方决定；worker 从本机去取，响应字节随后存进自己的存储再签给用户 ——
+    挡不住就等于把内网响应也发给了用户。
+    """
+    allowed = _allowed_hosts(get_task_asset_settings().allowed_hosts)
+    validate_public_url(url, allowed_hosts=allowed)
 
 # 执行器把成片下载到运行工作区的这个相对路径下（`runtime/vendor/.../canvas-run.mjs`
 # 的 `downloadResult` 写死的名字）。驱动拿不到公网地址，只能回一个指向工作区的
@@ -81,7 +123,11 @@ _SUPPORTED_CHANNELS = frozenset(
 
 # 任务表的终态用 completed/failed（前端契约），与框架默认的 succeeded 不同，
 # 因此显式声明终态集合。
-_TERMINAL = (TaskStatus.COMPLETED.value, TaskStatus.FAILED.value)
+_TERMINAL = (
+    TaskStatus.COMPLETED.value,
+    TaskStatus.FAILED.value,
+    TaskStatus.CANCELLED.value,
+)
 
 
 class VideoTaskStore:
@@ -179,6 +225,13 @@ class VideoTaskStore:
             # 用户看到的就是「点重试，瞬间还是同一句生成超时」。
             # 与 `model_driver/store.py` 同口径（那边传的是 `job.started_at`）。
             timeout_started_at=task.started_at,
+            # 模板快照原样带出：计费事件按 `(key, version)` 归并，缺了只能算「无模板」。
+            # 版本列是整数，计费契约里版本一律是字符串，在这里统一转换一次。
+            template_key=task.template_key,
+            template_version=(
+                None if task.template_version is None else str(task.template_version)
+            ),
+            template_name=task.template_name,
             submit_attempts=task.submit_attempts,
             submit_mode=task.submit_mode,
             terminal_statuses=_TERMINAL,
@@ -198,6 +251,11 @@ class VideoTaskStore:
             progress=task.progress,
             error=task.error_message,
             created_at=task.created_at,
+            template_key=task.template_key,
+            template_version=(
+                None if task.template_version is None else str(task.template_version)
+            ),
+            template_name=task.template_name,
             timeout_started_at=task.started_at,
             submit_attempts=task.submit_attempts,
             submit_mode=task.submit_mode,
@@ -224,16 +282,24 @@ class VideoTaskStore:
         return [self._to_recovery_record(row) for row in rows]
 
     async def mark_submitting(self, record_id: str) -> bool:
-        """调用供应商前先落一次「提交意图」，崩在中途时重启能识别出来。"""
-        return await update_unless_terminal(
+        """调用供应商前先落一次「提交意图」，崩在中途时重启能识别出来。
+
+        **CAS：`submit_attempts` 必须是 0 才写**。租约过期后两个 worker 会同时
+        接手同一行；没有这个谓词，两边都能抢到提交权 → 各调一次
+        `provider.submit()` → 双计费。
+        """
+        return await update_with_predicate(
             self.session,
             VideoTask,
             record_id,
-            _TERMINAL,
             {
                 "submit_attempts": VideoTask.submit_attempts + 1,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写：起点与超时判定必须同源，否则多实例
+                # 的时钟偏差会随时长累积（见 `db/clock.py`）。
+                "started_at": now_expr(),
             },
+            VideoTask.status.not_in(tuple(_TERMINAL)),
+            VideoTask.submit_attempts == 0,
         )
 
     async def clear_submit_attempt(self, record_id: str) -> bool:
@@ -281,7 +347,8 @@ class VideoTaskStore:
             {
                 "external_id": external_id,
                 "status": TaskStatus.RUNNING.value,
-                "started_at": datetime.now(tz=UTC),
+                # 本轮起点由**数据库时钟**写（见 `db/clock.py`）。
+                "started_at": now_expr(),
                 "progress": progress,
                 # 提交意图已完成使命：不复位的话，「attempts>0」会一直残留，
                 # 此后任何一次失败后的重试都会被误判为「提交结果未知」（R3-01）
@@ -351,7 +418,7 @@ class VideoTaskStore:
             VideoTask,
             record_id,
             _TERMINAL,
-            {"started_at": datetime.now(tz=UTC)},
+            {"started_at": now_expr()},
         )
 
     async def list_claimed_external_ids(self) -> set[str]:
@@ -395,6 +462,26 @@ class VideoTaskStore:
                 "error_message": error,
                 "finished_at": datetime.now(tz=UTC),
             },
+        )
+
+    async def mark_cancelled(self, record_id: str, reason: str = "") -> bool:
+        """只允许从 queued/running 进入 cancelled。
+
+        不能用 `update_unless_terminal`：cancelled 本身就是终态，用它等于永远写不进去。
+        """
+        values: dict[str, object] = {
+            "status": TaskStatus.CANCELLED.value,
+            "error_message": None,
+            "finished_at": datetime.now(tz=UTC),
+        }
+        return await update_with_predicate(
+            self.session,
+            VideoTask,
+            record_id,
+            values,
+            VideoTask.status.in_(
+                (TaskStatus.QUEUED.value, TaskStatus.RUNNING.value)
+            ),
         )
 
 
@@ -498,7 +585,7 @@ class VideoGenerationPipeline:
                     max_bytes=MAX_BYTES,
                     retries=2,
                     timeout=settings.generation_persist_timeout_sec,
-                    guard=validate_public_url,
+                    guard=_guard_output_url,
                 )
                 await get_storage().put_file(key, target, content_type)
             return key

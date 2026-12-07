@@ -13,20 +13,13 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from auth_support import admin_headers
 from fastapi.testclient import TestClient
 
 from db.session import get_session_factory
 from modules.image.models import ImageJob
 
 API = "/api/v1"
-
-
-def _login(client: TestClient) -> dict[str, str]:
-    resp = client.post(
-        f"{API}/identity/login", json={"username": "admin", "password": "admin@12345"}
-    )
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['data']['accessToken']}"}
 
 
 def _stored_name(job_id: str) -> str:
@@ -66,7 +59,7 @@ def test_same_idempotency_key_replays_the_same_image_job(
     """双击/超时重试只创建一条生图；同键换参数必须 409。"""
     from uuid import uuid4
 
-    headers = _login(client)
+    headers = admin_headers(client)
     key = f"image-{uuid4().hex}"
     body = {"prompt": "幂等测试：一只白猫", "idempotencyKey": key}
     first = _submit(client, headers, body)
@@ -90,7 +83,7 @@ def _submit(client: TestClient, headers: dict[str, str], body: dict[str, Any]) -
 
 def test_传了name就用它当任务名(client: TestClient) -> None:
     """模板库那条路：传模板名，卡片上显示的应该是模板名而不是整段提示词。"""
-    headers = _login(client)
+    headers = admin_headers(client)
     job_id = _submit(
         client,
         headers,
@@ -104,7 +97,7 @@ def test_传了name就用它当任务名(client: TestClient) -> None:
 
 def test_模板身份随生图记录落库(client: TestClient) -> None:
     """从模板库提交时冻结 key/version/name；直接生图三列都为空。"""
-    headers = _login(client)
+    headers = admin_headers(client)
     job_id = _submit(
         client,
         headers,
@@ -123,7 +116,7 @@ def test_模板身份随生图记录落库(client: TestClient) -> None:
 
 def test_不传name仍从提示词派生(client: TestClient) -> None:
     """直接生图（不经过模板库）没有模板名，保持老行为，别把任务名弄成空。"""
-    headers = _login(client)
+    headers = admin_headers(client)
     job_id = _submit(client, headers, {"prompt": "赛博朋克少女半身像"})
     try:
         assert _stored_name(job_id) == "赛博朋克少女半身像"
@@ -133,7 +126,7 @@ def test_不传name仍从提示词派生(client: TestClient) -> None:
 
 def test_name超长被拒(client: TestClient) -> None:
     """和库列 200 字对齐：超长在入参就拦，别等写库被截。"""
-    headers = _login(client)
+    headers = admin_headers(client)
     resp = client.post(
         f"{API}/generations/image",
         json={"prompt": "正常提示词", "name": "长" * 201},
@@ -144,7 +137,7 @@ def test_name超长被拒(client: TestClient) -> None:
 
 def test_模板名的长度能原样存下(client: TestClient) -> None:
     """模板名允许 160 字，模板库把它原样当任务名传 —— 卡片上要看到完整的名字。"""
-    headers = _login(client)
+    headers = admin_headers(client)
     title = "长模板名" * 40  # 160 字，正好是模板名的上限
     job_id = _submit(client, headers, {"prompt": "正常提示词", "name": title})
     try:
@@ -181,7 +174,7 @@ def test_任务名上限与模板名和视频标题对齐() -> None:
 
 def test_占位模型不能从通用生图入口提交(client: TestClient) -> None:
     """echo 的模型只供离线联调：猜中 id 也不能在通用入口产出 example.com 假图。"""
-    headers = _login(client)
+    headers = admin_headers(client)
     resp = client.post(
         f"{API}/generations/image",
         headers=headers,
@@ -203,7 +196,7 @@ def test_failed_job_replay_needs_a_new_idempotency_key(client: TestClient) -> No
             row.error_message = "上游失败"
             await session.commit()
 
-    headers = _login(client)
+    headers = admin_headers(client)
     key = f"image-{uuid4().hex}"
     body = {"prompt": "幂等失败重放", "idempotencyKey": key}
     job_id = _submit(client, headers, body)

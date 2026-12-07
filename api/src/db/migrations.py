@@ -260,6 +260,49 @@ async def plan_schema_bootstrap(
     )
 
 
+async def apply_schema_bootstrap(*, allow_migration_failure: bool = False) -> SchemaBootstrap:
+    """按判据把 schema 推到该有的样子 —— **唯一**的建表决策点。
+
+    以前三条路径各判各的：
+
+    - 启动期（app.py）走三分支：建表 / 跑迁移 / 不动；
+    - `app init-db`（cli.py）抄了同一套；
+    - `app seed`（seed.py）直接 `init_db()` → **版本落后时它什么都不做**，
+      演示数据被写进**旧 schema**（缺列 → 报错，或写出一批字段对不上的行）。
+
+    现在三条路径都走这里。返回值是判定结果，调用方自己决定怎么汇报。
+
+    `allow_migration_failure=True` 给启动期用：开发环境里迁移写错了还要改代码
+    继续调，起不来的话连改都改不了（失败会记 error 日志，`app doctor` 也报）。
+    """
+    from db.session import get_engine, init_db
+
+    engine = get_engine()
+    plan = await plan_schema_bootstrap(engine)
+    if plan.action == SchemaAction.CREATE_ALL:
+        logger.info("按 ORM 元数据建表：%s", plan.reason)
+        await init_db()
+        return plan
+    if plan.action == SchemaAction.NONE:
+        logger.info("schema 维持现状：%s", plan.reason)
+        return plan
+
+    logger.info("升级数据库：%s", plan.reason)
+    try:
+        await asyncio.to_thread(upgrade_to_head)
+    except Exception as exc:  # noqa: BLE001 - 见 allow_migration_failure 的说明
+        if not allow_migration_failure:
+            raise
+        logger.error(
+            "自动迁移失败：%s: %s。请手工执行 `alembic upgrade head` 看清原因。",
+            type(exc).__name__,
+            exc,
+        )
+        return plan
+    logger.info("数据库已升到 head（%s）", plan.head)
+    return plan
+
+
 def upgrade_to_head() -> None:
     """把当前配置的库升到 head。**同步阻塞**，调用方负责丢进线程池。
 
