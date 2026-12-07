@@ -18,6 +18,17 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    /* 单条用例的上限。默认 5s 对这个套件太紧：实测（2026-12-07）同一份代码
+       有一轮**整体**偏慢 —— 整轮 wall 92.38s、transform 累加 97.31s、
+       tests 累加 401.76s；快的一轮分别是 26.67s / 10.85s / 169.79s。
+       同一条 `SpecWorkspace.test.tsx` 的用例随之从 1269ms 变成 5443ms（4.3 倍），
+       正好越过 5s —— **慢**被误判成**红**。
+
+       「整轮为什么慢」**原因未查清**：删掉 vite 的依赖预打包缓存没复现；
+       CI 上从未出现过 `Test timed out`（历史上 4 次 CI 失败都不是超时）。
+       15s 是给这个已实测的放大留余量（5443ms 的 2.8 倍），与成因无关；
+       真挂死的用例仍然会被抓到 —— CI 的 job 上限另有 20 分钟。 */
+    testTimeout: 15_000,
     // jsdom 测试没有原生模块依赖，用线程池比 fork 子进程更快，
     // 也避开子进程写临时缓存时的权限问题（曾导致测试文件被静默跳过）
     pool: 'threads',
