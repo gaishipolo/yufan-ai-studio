@@ -8,7 +8,7 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { formatDuration } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
-import { Button, Chip, CoverImage, Modal, Notice, Select } from '@/shared/ui';
+import { Button, Chip, Modal, Notice, ProtectedCoverImage, Select } from '@/shared/ui';
 import { TagChipPicker } from './TagChipPicker';
 
 interface AssetDetailModalProps {
@@ -87,7 +87,7 @@ export function AssetDetailModal({
                 <track kind="captions" />
               </video>
             ) : (
-              <CoverImage
+              <ProtectedCoverImage
                 src={asset.coverUrl ?? undefined}
                 seed={asset.libraryAssetId}
                 alt={asset.name}

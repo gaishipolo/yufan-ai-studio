@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useClassificationModel } from '@/entities/llm/api/llm-config.queries';
 import {
   useApplyMixcutClassifyTask,
@@ -23,9 +24,9 @@ import {
   Button,
   Chip,
   ConfirmDialog,
-  CoverImage,
   Modal,
   Notice,
+  ProtectedCoverImage,
   Segmented,
   Select,
 } from '@/shared/ui';
@@ -180,9 +181,17 @@ function ClassifyConfirm({
         ) : (
           <>
             每条素材都会调用一次付费视频模型。
-            {blocked
-              ? 'LLM 配置页还没保存视频模型，现在发起会被拒绝。'
-              : '结果只生成建议，需要人工审核后才会写入素材。'}
+            {blocked ? (
+              <>
+                LLM 配置页还没保存视频模型。先去{' '}
+                <Link className="underline" to="/llm?tab=classify">
+                  LLM 配置 → 素材分类测试
+                </Link>{' '}
+                选择视频模型并点「覆盖生产配置」。
+              </>
+            ) : (
+              '结果只生成建议，需要人工审核后才会写入素材。'
+            )}
           </>
         )
       }
@@ -690,7 +699,7 @@ function ReviewRow({
           onChange={onToggle}
           className="h-4 w-4 accent-primary"
         />
-        <CoverImage
+        <ProtectedCoverImage
           src={asset?.coverUrl ?? undefined}
           seed={suggestion.libraryAssetId || suggestion.assetId}
           className="h-16 w-9 shrink-0 rounded-md"

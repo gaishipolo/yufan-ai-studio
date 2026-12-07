@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   usageApi,
   type UsageCostParams,
@@ -28,6 +28,10 @@ export function useUsageOverview(params: UsageOverviewParams, enabled = true) {
     queryFn: () => usageApi.overview(params),
     staleTime: 60_000,
     enabled,
+    /* 换区间时沿用上一次的 data：区间一变 queryKey 就变，新 query 没有缓存，
+       isLoading 会变 true —— 整页塌成骨架再撑回来，就是「改一下日期抖一下」。
+       任务中心用的是同一套做法（`task.queries.ts` 的 keepPreviousData）。 */
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -38,6 +42,8 @@ export function useUsageRecords(params: UsageRecordsParams, enabled = true) {
     queryFn: () => usageApi.records(params),
     staleTime: 60_000,
     enabled,
+    /* 同 overview：换区间时旧表格留在屏上，别塌成骨架。 */
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -52,5 +58,7 @@ export function useUsageCost(params: UsageCostParams, enabled = true) {
     queryFn: () => usageApi.cost(params),
     staleTime: 60_000,
     enabled,
+    /* 同 overview：换区间时旧花费留在屏上。 */
+    placeholderData: keepPreviousData,
   });
 }

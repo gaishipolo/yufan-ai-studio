@@ -95,16 +95,17 @@ import {
   Button,
   Chip,
   ConfirmDialog,
-  CoverImage,
   EmptyState,
   IconButton,
   Modal,
   PageHeader,
   Pager,
+  ProtectedCoverImage,
   SearchInput,
   Select,
   Skeleton,
 } from '@/shared/ui';
+import { useProtectedCoverUrl } from '@/shared/lib/useProtectedCoverUrl';
 
 const PAGE_SIZE = 24;
 const ASSET_SORT_OPTIONS: ReadonlyArray<{ value: MixcutAssetSort; label: string }> = [
@@ -193,6 +194,23 @@ function normalizePage(raw: string | null): number {
   const value = Number(raw ?? 1);
   if (!Number.isFinite(value)) return 1;
   return Math.max(1, Math.floor(value));
+}
+
+function InlineAssetVideo({ asset, src }: { asset: MixcutAssetOut; src: string }) {
+  const poster = useProtectedCoverUrl(asset.coverUrl);
+  return (
+    <video
+      src={src}
+      poster={poster}
+      controls
+      autoPlay
+      playsInline
+      aria-label={`播放 ${asset.name}`}
+      className="h-full w-full bg-black object-contain"
+    >
+      <track kind="captions" />
+    </video>
+  );
 }
 
 export default function MixcutAssetsPage() {
@@ -1240,20 +1258,10 @@ export default function MixcutAssetsPage() {
         <div className="relative min-h-0 flex-1">
           {isPlaying ? (
             inlineVideo.url ? (
-              <video
-                src={inlineVideo.url}
-                poster={asset.coverUrl ?? undefined}
-                controls
-                autoPlay
-                playsInline
-                aria-label={`播放 ${asset.name}`}
-                className="h-full w-full bg-black object-contain"
-              >
-                <track kind="captions" />
-              </video>
+              <InlineAssetVideo asset={asset} src={inlineVideo.url} />
             ) : (
               <>
-                <CoverImage
+                <ProtectedCoverImage
                   src={asset.coverUrl ?? undefined}
                   seed={asset.libraryAssetId}
                   alt={asset.name}
@@ -1266,7 +1274,7 @@ export default function MixcutAssetsPage() {
             )
           ) : (
             <>
-              <CoverImage
+              <ProtectedCoverImage
                 src={asset.coverUrl ?? undefined}
                 seed={asset.libraryAssetId}
                 alt={asset.name}
@@ -1547,7 +1555,7 @@ export default function MixcutAssetsPage() {
                               key={preview.referenceId}
                               className="relative aspect-[9/16] overflow-hidden rounded-md bg-line-soft"
                             >
-                              <CoverImage
+                              <ProtectedCoverImage
                                 src={preview.coverUrl ?? undefined}
                                 seed={preview.referenceId}
                                 className="h-full w-full"

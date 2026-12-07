@@ -17,8 +17,8 @@ import { HOVER_PREVIEW_DELAY_MS } from '@/entities/library/ui/AssetHoverPreview'
  */
 
 const { selectionCalls, infiniteCalls, tagsData, itemsData, infiniteState } = vi.hoisted(() => ({
-  selectionCalls: [] as { kind?: string; tagIds?: string[]; pageSize?: number }[],
-  infiniteCalls: [] as { pageSize?: number; enabled?: boolean }[],
+  selectionCalls: [] as { kind?: string; tagIds?: string[]; pageSize?: number; keyword?: string }[],
+  infiniteCalls: [] as { pageSize?: number; enabled?: boolean; keyword?: string }[],
   tagsData: { current: [] as LibraryTagStatOut[] },
   itemsData: { current: [] as { id: string; name: string; kind: string; coverUrl?: string }[] },
   infiniteState: {
@@ -33,7 +33,12 @@ const { selectionCalls, infiniteCalls, tagsData, itemsData, infiniteState } = vi
 
 vi.mock('@/entities/library/api/library.queries', () => ({
   useLibraryTags: () => ({ data: tagsData.current, isPending: false }),
-  useLibrarySelection: (params: { kind?: string; tagIds?: string[]; pageSize?: number }) => {
+  useLibrarySelection: (params: {
+    kind?: string;
+    tagIds?: string[];
+    pageSize?: number;
+    keyword?: string;
+  }) => {
     selectionCalls.push(params);
     /* 按 `pageSize` **真的截断**：不截断的话「还有 N 张」那条永远不出现，
        守卫会变成一句空话。`total` 是这一档标签下的总数。 */
@@ -51,6 +56,7 @@ vi.mock('@/entities/library/api/library.queries', () => ({
     tagIds?: string[];
     pageSize?: number;
     enabled?: boolean;
+    keyword?: string;
   }) => {
     infiniteCalls.push(params);
     const size = params.pageSize ?? 100;
@@ -112,6 +118,16 @@ beforeEach(() => {
   infiniteState.current = null;
 });
 
+/**
+ * 展开标签区。
+ *
+ * 标签区**默认收起**（一格能列几十个取值，常驻着把素材网格顶到屏幕外），
+ * 所以要看胶囊的用例都得先点开折叠头。
+ */
+async function expandTags(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', {name: '展开标签筛选'}));
+}
+
 describe('SlotMediaPicker · 候选集里再筛', () => {
   it('没挑标签时按槽位的候选集筛', () => {
     render(
@@ -127,21 +143,24 @@ describe('SlotMediaPicker · 候选集里再筛', () => {
     expect(screen.queryByRole('group', {name: '维度标签'})).not.toBeInTheDocument();
   });
 
-  it('只列这批素材身上实际有的取值（计数为 0 的不出现）', () => {
+  it('只列这批素材身上实际有的取值（计数为 0 的不出现）', async () => {
+    const user = userEvent.setup();
     tagsData.current = TAGS.map((tag) =>
       tag.id === 't21' ? { ...tag, assetCount: 0 } : tag,
     );
     render(
       <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
     );
+    await expandTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
     expect(second.queryByRole('button', {name: '菜菜'})).not.toBeInTheDocument();
     expect(second.getByRole('button', {name: '3030'})).toBeInTheDocument();
   });
 
-  it('候选集里的标签不列出来（它就是范围，点了等于没筛）', () => {
+  it('候选集里的标签不列出来（它就是范围，点了等于没筛）', async () => {
     /* 候选集圈了「产品 / 3030」→ 素材已经是 3030；
        「3030」不该再是一个可点项，但同维度的兄弟值还得能挑。 */
+    const user = userEvent.setup();
     tagsData.current = [
       ...TAGS,
       { id: 't12', name: 'T40', parentId: 't1', parentName: '产品', depth: 2, assetCount: 2, childCount: 0, createdAt: '2026-11-09T10:05:00Z' },
@@ -149,6 +168,7 @@ describe('SlotMediaPicker · 候选集里再筛', () => {
     render(
       <SlotMediaPicker slot={slotOf({tagIds: ['t11']})} selected={[]} onChange={vi.fn()} />,
     );
+    await expandTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
     expect(second.queryByRole('button', {name: '3030'})).not.toBeInTheDocument();
     expect(second.getByRole('button', {name: 'T40'})).toBeInTheDocument();
@@ -159,6 +179,7 @@ describe('SlotMediaPicker · 候选集里再筛', () => {
     render(
       <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
     );
+    await expandTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
     await user.click(second.getByRole('button', {name: '3030'}));
     expect(selectionCalls.at(-1)?.tagIds).toEqual(['t11']);
@@ -169,6 +190,7 @@ describe('SlotMediaPicker · 候选集里再筛', () => {
     render(
       <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
     );
+    await expandTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
     await user.click(second.getByRole('button', {name: '菜菜'}));
     expect(selectionCalls.at(-1)?.tagIds).toEqual(['t1', 't21']);
@@ -185,21 +207,150 @@ describe('SlotMediaPicker · 候选集里再筛', () => {
     render(
       <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
     );
+    await expandTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
     await user.click(second.getByRole('button', {name: '3030'}));
     await user.click(second.getByRole('button', {name: 'T40'}));
     expect(selectionCalls.at(-1)?.tagIds).toEqual(['t12']);
   });
 
-  it('老模板（没圈标签）照样能挑，只是不能按标签收窄', () => {
+  it('老模板（没圈标签）照样能挑，只是不能按标签收窄', async () => {
+    const user = userEvent.setup();
     render(
       <SlotMediaPicker slot={slotOf({tagIds: []})} selected={[]} onChange={vi.fn()} />,
     );
     expect(screen.getByText(/还没圈候选标签/)).toBeInTheDocument();
     expect(selectionCalls.at(-1)?.tagIds).toBeUndefined();
     // 没有范围时所有取值都能挑
+    await expandTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
     expect(second.getByRole('button', {name: '菜菜'})).toBeInTheDocument();
+  });
+});
+
+/**
+ * 标签区**默认收起**（2026-12-07 生产反馈：一格能列几十个取值，
+ * 常驻着把素材网格整个顶到屏幕外，而这页的主角是素材本身）。
+ */
+describe('SlotMediaPicker · 标签区收起', () => {
+  it('默认收起：胶囊不出现，但留一行可点的折叠头', () => {
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
+    );
+    /* 胶囊不该在 DOM 里 —— 这是「收起」的字面意思 */
+    expect(screen.queryByRole('group', {name: '取值标签'})).not.toBeInTheDocument();
+    /* 折叠头在：用户得知道还有标签筛选可用 */
+    expect(screen.getByRole('button', {name: '展开标签筛选'})).toBeInTheDocument();
+    expect(screen.getByText('标签筛选')).toBeInTheDocument();
+  });
+
+  it('点一下展开，再点一下收起', async () => {
+    const user = userEvent.setup();
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
+    );
+
+    await expandTags(user);
+    expect(screen.getByRole('group', {name: '取值标签'})).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', {name: '收起标签筛选'}));
+    expect(screen.queryByRole('group', {name: '取值标签'})).not.toBeInTheDocument();
+  });
+
+  it('收起时也说得清现在筛在什么上（摘要带完整路径）', async () => {
+    const user = userEvent.setup();
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
+    );
+    await expandTags(user);
+    await user.click(screen.getByRole('button', {name: '3030'}));
+    await user.click(screen.getByRole('button', {name: '收起标签筛选'}));
+
+    /* 摘要写「产品 / 3030」而不是光「3030」：截图里「正面图」「6036」
+       并排，只写短名分不清是哪个维度的取值。 */
+    expect(screen.getByText(/产品 \/ 3030/)).toBeInTheDocument();
+  });
+
+  it('这批素材身上一个标签都没有时，连折叠头都不画', () => {
+    /* 画一个「标签筛选 ▸」点开是空的，用户只会以为这一格漏了功能。 */
+    tagsData.current = TAGS.map((tag) => ({...tag, assetCount: 0}));
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
+    );
+    expect(screen.queryByRole('button', {name: '展开标签筛选'})).not.toBeInTheDocument();
+    expect(screen.queryByText('标签筛选')).not.toBeInTheDocument();
+  });
+
+  it('有素材的标签全是候选集本身时，也不画折叠头', () => {
+    /* 候选集圈的就是范围：这些标签再列出来点了等于没筛。
+       折叠头若在，展开会是一行空白 —— 口径必须跟着 TagFilter 走。 */
+    tagsData.current = [
+      { id: 't1', name: '产品', assetCount: 7, childCount: 0, createdAt: '2026-11-09T10:01:00Z' },
+    ];
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
+    );
+    expect(screen.queryByRole('button', {name: '展开标签筛选'})).not.toBeInTheDocument();
+  });
+
+  it('有素材的标签全是分组维度（不是叶子）时，也不画折叠头', () => {
+    /* 一级维度只做分组，不能打在素材上 —— 列出来点不动。 */
+    tagsData.current = [
+      { id: 't1', name: '产品', assetCount: 7, childCount: 2, createdAt: '2026-11-09T10:01:00Z' },
+    ];
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: []})} selected={[]} onChange={vi.fn()} />,
+    );
+    expect(screen.queryByRole('button', {name: '展开标签筛选'})).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * 搜索：槽位名旁边一枚图标，点开才有输入框。
+ *
+ * 搜的是**当前可选的那批**（候选集之内），不是全库 —— 全库搜出来的图
+ * 这一格根本不能选。
+ */
+describe('SlotMediaPicker · 搜索素材', () => {
+  it('默认只有一枚图标，点开才出输入框', async () => {
+    const user = userEvent.setup();
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
+    );
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', {name: '搜索素材'}));
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
+  });
+
+  it('搜索词进请求，但不越出这一格的可选范围', async () => {
+    const user = userEvent.setup();
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
+    );
+    await user.click(screen.getByRole('button', {name: '搜索素材'}));
+    await user.type(screen.getByRole('searchbox'), 'T35');
+
+    /* 防抖 300ms：等它过去再看 */
+    await new Promise(resolve => setTimeout(resolve, 400));
+
+    const last = selectionCalls.at(-1);
+    expect(last?.keyword).toBe('T35');
+    /* 候选集仍然生效：搜索是在这一格里找，不是全库找 */
+    expect(last?.tagIds).toEqual(['t1']);
+  });
+
+  it('搜索没命中时说的是「没匹配上」，不是「这批素材没有」', async () => {
+    const user = userEvent.setup();
+    itemsData.current = [];
+    render(
+      <SlotMediaPicker slot={slotOf({tagIds: ['t1']})} selected={[]} onChange={vi.fn()} />,
+    );
+    await user.click(screen.getByRole('button', {name: '搜索素材'}));
+    await user.type(screen.getByRole('searchbox'), 'zzz');
+    await new Promise(resolve => setTimeout(resolve, 400));
+
+    expect(screen.getByText(/没有匹配「zzz」/)).toBeInTheDocument();
   });
 });
 

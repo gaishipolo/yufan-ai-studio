@@ -339,6 +339,80 @@ describe('用量看板 · 花费页签', () => {
   });
 });
 
+describe('用量看板 · 自定义日期区间', () => {
+  it('区间里多一个「自定义」，选中后出现起止两个日期框', () => {
+    render(<App />);
+    expect(screen.getByRole('radio', { name: '自定义' })).toBeInTheDocument();
+    /* 没选自定义时不该摆两个空框占地方 */
+    expect(screen.queryByLabelText('起始日期')).toBeNull();
+
+    fireEvent.click(screen.getByRole('radio', { name: '自定义' }));
+    expect(screen.getByLabelText('起始日期')).toBeInTheDocument();
+    expect(screen.getByLabelText('结束日期')).toBeInTheDocument();
+  });
+
+  it('URL 里带起止日期时按自定义取数', () => {
+    render(<App entry="/usage?range=custom&start=2026-11-10&end=2026-11-20" />);
+    expect(mock.overviewParams).toMatchObject({ start: '2026-11-10', end: '2026-11-20' });
+    expect(mock.recordsParams).toMatchObject({ start: '2026-11-10', end: '2026-11-20' });
+  });
+
+  it('改日期框后取数区间跟着变', () => {
+    render(<App entry="/usage?range=custom&start=2026-11-10&end=2026-11-20" />);
+
+    fireEvent.change(screen.getByLabelText('起始日期'), { target: { value: '2026-11-05' } });
+    expect(mock.overviewParams.start).toBe('2026-11-05');
+    expect(mock.overviewParams.end).toBe('2026-11-20');
+  });
+
+  it('换回预设时把自定义的起止清掉', () => {
+    render(<App entry="/usage?range=custom&start=2026-11-10&end=2026-11-20" />);
+
+    fireEvent.click(screen.getByRole('radio', { name: '近 7 天' }));
+    /* URL 里留着旧日期会盖住预设区间：页头显示的那段与实际取的那段就对不上。 */
+    expect(mock.overviewParams.start).not.toBe('2026-11-10');
+    expect(mock.overviewParams.end).not.toBe('2026-11-20');
+  });
+
+  it('只填一端时，另一端按默认补齐（今天）', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-04T17:00:00Z'));
+    try {
+      render(<App entry="/usage?range=custom&start=2026-11-10" />);
+      /* 缺结束日 → 按 UTC 的今天（12-04）收口，与后端默认同一口径 */
+      expect(mock.overviewParams).toMatchObject({ start: '2026-11-10', end: '2026-12-04' });
+      expect(screen.getByText(/未填的一端按默认取/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('起止写反了按反过来读（与后端同一口径）', () => {
+    render(<App entry="/usage?range=custom&start=2026-11-20&end=2026-11-10" />);
+    expect(mock.overviewParams).toMatchObject({ start: '2026-11-10', end: '2026-11-20' });
+  });
+
+  it('区间超过上限时按后端同一口径截断：页头显示的与取数一致', () => {
+    render(<App entry="/usage?range=custom&start=2024-01-01&end=2026-12-01" />);
+    /* 后端 `_clamp_days` 把起点收到 end 往前 365 天。前端不跟着截的话，
+       页头显示两年、数据只有最近 366 天 —— 用户照页头核对会核对错，
+       而花费那一屏连后端的 clamped 信号都没有（它的汇总出参没这个字段）。 */
+    expect(mock.overviewParams.end).toBe('2026-12-01');
+    expect(mock.overviewParams.start).toBe('2025-12-01');
+    expect(screen.getByText(/已按最近 366 天统计/)).toBeInTheDocument();
+    expect(screen.getByText(/2025-12-01 → 2026-12-01 UTC/).textContent).toBe(
+      '2025-12-01 → 2026-12-01 UTC',
+    );
+  });
+
+  it('表头显示自定义区间的实际起止', () => {
+    render(<App entry="/usage?range=custom&start=2026-11-10&end=2026-11-20" />);
+    expect(screen.getByText(/2026-11-10 → 2026-11-20 UTC/).textContent).toBe(
+      '2026-11-10 → 2026-11-20 UTC',
+    );
+  });
+});
+
 describe('用量看板 · 明细的金额与模板', () => {
   it('金额与模板两列：免费不摆金额，未知不冒充 0，预估标明未结算', () => {
     const paid = recordWith({
@@ -464,5 +538,67 @@ describe('用量看板 · 明细的金额与模板', () => {
     const freeRow = screen.getByText('免费退款视频').closest('tr') as HTMLElement;
     expect(within(freeRow).getByText('免费')).toBeInTheDocument();
     expect(within(freeRow).queryByText(/¥/)).toBeNull();
+  });
+});
+
+describe('用量看板 · 换区间时页面不抖', () => {
+  /* 「改一下日期抖一下」的页面层守卫（2026-12-07 实测修复）。
+     抖动的两半：
+       1. 数据半 —— queryKey 一变，新 query 没有缓存，整页塌成骨架再撑回来。
+          治在 `usage.queries.ts` 的 `keepPreviousData`（用例在那边）。
+       2. 布局半 —— 提示句原先混在筛选条那一行里。那一行是可换行的 flex，
+          一句提示出现/消失都可能让整行换行，下面整片内容跟着上下挪一下。
+          治法是把提示挪进一条**高度固定**的状态行（`usage-filter-status`），
+          提示变不变都不影响它占的位置。
+
+     这里守第 2 半：提示必须落在状态行里，不能回到控件行；
+     状态行没有提示时也要在（占住位置），这样提示出现时不会把内容顶下去。 */
+  it('区间提示落在固定高度的状态行里，不在可换行的控件行里', () => {
+    render(<App entry="/usage?range=custom&start=2026-11-10" />);
+
+    const status = screen.getByTestId('usage-filter-status');
+    expect(status).toBeInTheDocument();
+    /* 缺结束日 → 提示在状态行里 */
+    expect(within(status).getByText(/未填的一端按默认取/)).toBeInTheDocument();
+    /* 状态行本身固定高度：提示出现/消失不影响它占的位置 */
+    expect(status).toHaveClass('h-4');
+  });
+
+  it('没有提示时状态行也在（占住位置）', () => {
+    render(<App />);
+    const status = screen.getByTestId('usage-filter-status');
+    expect(status).toBeInTheDocument();
+    expect(status).toHaveClass('h-4');
+    expect(within(status).queryByText(/未填的一端按默认取/)).toBeNull();
+  });
+
+  it('数据还在刷新时给一句「更新中…」，也放在状态行里', () => {
+    /* 换区间后旧数据留在屏上（keepPreviousData），数字暂时没变是正常的 ——
+       得有一句说明数据正在刷新，否则用户以为筛选没生效。 */
+    mock.overview = {
+      data: overviewResult(),
+      isLoading: false,
+      isFetching: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App />);
+    const status = screen.getByTestId('usage-filter-status');
+    expect(within(status).getByText('更新中…')).toBeInTheDocument();
+  });
+
+  it('首次加载不算「更新中」：那时本来就是骨架屏', () => {
+    mock.overview = {
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App />);
+    const status = screen.getByTestId('usage-filter-status');
+    expect(within(status).queryByText('更新中…')).toBeNull();
   });
 });

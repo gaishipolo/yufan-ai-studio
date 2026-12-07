@@ -578,7 +578,11 @@ type LlmTab = 'chain' | 'providers' | 'debug' | 'classify';
 
 export default function LlmConfigPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<LlmTab>('providers');
+  const [tab, setTab] = useState<LlmTab>(() =>
+    new URLSearchParams(window.location.search).get('tab') === 'classify'
+      ? 'classify'
+      : 'providers',
+  );
   /** 只有这两个页签吃页头的通用提示；调试页各自显示自己的结果。 */
   const isConfigTab = tab === 'chain' || tab === 'providers';
   const canWrite = useCan('llm_config:write');

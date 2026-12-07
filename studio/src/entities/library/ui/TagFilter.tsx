@@ -56,6 +56,13 @@ export interface TagFilterProps {
   onChange: (ids: string[]) => void;
   /** 行标题 */
   title?: string;
+  /**
+   * 不画标题行（连同标题行里的「清除」按钮一起）。
+   *
+   * 模板库那一格把标签区收起了：标题与「清除」由外面的折叠头承担，
+   * 这里只出取值胶囊。留着标题行会出现两个「按标签筛选」。
+   */
+  hideTitle?: boolean;
 }
 
 /**
@@ -77,6 +84,7 @@ export function TagFilter({
   value,
   onChange,
   title = '按标签筛选',
+  hideTitle = false,
 }: TagFilterProps) {
   /* 只留有素材的标签：词表是全的，而这批素材只挂了其中几个。 */
   const allowed = useMemo(
@@ -149,7 +157,7 @@ export function TagFilter({
 
   return (
     <div className="space-y-1" role="group" aria-label={title}>
-      <div className="flex items-center gap-1.5">
+      <div className={cn('flex items-center gap-1.5', hideTitle && 'hidden')}>
         <span className="text-meta text-ink-mute">{title}</span>
         {value.length > 0 && (
           <button
