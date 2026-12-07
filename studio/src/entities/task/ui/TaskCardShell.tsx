@@ -48,7 +48,7 @@ export function TaskCardShell({
   return (
     <article
       className={cn(
-        'group relative cursor-pointer overflow-hidden rounded-card border bg-panel transition-colors duration-200',
+        'group relative flex cursor-pointer flex-col overflow-hidden rounded-card border bg-panel transition-colors duration-200',
         selected
           ? 'border-primary shadow-selected'
           : alert
@@ -110,7 +110,10 @@ export function TaskCardShell({
         </button>
       </div>
 
-      <div className="relative px-3 pb-3 pt-2.5">
+      {/* 卡片下半张是**弹性列**：标题在上，底部信息组用 `mt-auto` 顶到底。
+          各卡的内容高度不一样（有没有素材标签、有没有排队提示），不钉住底部
+          的话，同一行里「模型 / 时间 / 花费」这几行的基线会错开。 */}
+      <div className="relative flex flex-1 flex-col px-3 pb-3 pt-2.5">
         {/* 标题升到衬线 16px：与 13px 正文差一档，标题和说明才分得开。 */}
         <p className="line-clamp-2 min-h-10 break-all font-serif text-num leading-[1.25] text-ink">{title}</p>
         {ownerName ? (

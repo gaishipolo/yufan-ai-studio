@@ -13,7 +13,7 @@ export function MaterialTags({ tags }: { tags?: string[] }) {
   const names = tags ?? [];
   if (names.length === 0) return null;
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-1">
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-1.5">
       {names.map((name) => (
         <Chip key={name}>{name}</Chip>
       ))}

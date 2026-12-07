@@ -112,63 +112,71 @@ export const TaskCard = memo(function TaskCard({
       {/* 标题下方先说「用了什么素材」：分类是扫一眼就能用的信息，
           排在模型与时间之前。 */}
       <MaterialTags tags={task.materialTags} />
-      {inFlight ? (
-        <>
-          {/* 进度带已经挪到封面下缘；这里只剩数据行 —— 模型是内容，百分比是「在飞」。 */}
-          <div className="mt-2 flex items-center justify-between gap-2 text-meta text-ink-mute">
-            {/* 模型名是**内容**，不是状态：中性 chip。 */}
-            <Chip className="max-w-[70%] truncate">{task.model}</Chip>
-            <span className="shrink-0 font-mono tabular-nums text-brand">{shownProgress}%</span>
+      {/* 底部信息组（模型 / 时间 / 花费）整组钉在卡片底部：各卡的内容高度
+          不一样（有没有素材标签、有没有排队提示），不钉住的话同一行里
+          这几行的基线会错开，一眼看过去不成一条线。 */}
+      <div className="mt-auto pt-2">
+        {inFlight ? (
+          <>
+            {/* 进度带已经挪到封面下缘；这里只剩数据行 —— 模型是内容，百分比是「在飞」。 */}
+            <div className="flex items-center justify-between gap-2 text-meta text-ink-mute">
+              {/* 模型名是**内容**，不是状态：中性 chip。 */}
+              <Chip className="max-w-[70%] truncate">{task.model}</Chip>
+              <span className="shrink-0 font-mono tabular-nums text-brand">{shownProgress}%</span>
+            </div>
+            {/* 「48% 卡了半小时」和「排第 3 位」看起来完全一样，差别只有上游知道。
+                有排队信息时就补一行，没有就不占位。 */}
+            {queueHint ? (
+              <p className="mt-1 truncate text-micro text-warn-deep" title={queueHint}>
+                {queueHint}
+              </p>
+            ) : null}
+          </>
+        ) : (
+          /* 规格已经搬到封面角标上，这一行只留「哪个模型」和「什么时候」 */
+          <div className="flex items-center justify-between gap-2 text-meta text-ink-mute">
+            <Chip className="max-w-[52%] truncate">{task.model}</Chip>
+            {erase?.status === 'completed' ? (
+              <Chip tone="brand" className="shrink-0">
+                去字幕
+              </Chip>
+            ) : null}
+            {/* 时间是数据：等宽 + tabular，跟下面那列的数字对得上 */}
+            <span className="ml-auto shrink-0 truncate font-mono tabular-nums">
+              {formatDateTime(task.createdAt)}
+            </span>
           </div>
-          {/* 「48% 卡了半小时」和「排第 3 位」看起来完全一样，差别只有上游知道。
-              有排队信息时就补一行，没有就不占位。 */}
-          {queueHint ? (
-            <p className="mt-1 truncate text-micro text-warn-deep" title={queueHint}>
-              {queueHint}
-            </p>
-          ) : null}
-        </>
-      ) : (
-        /* 规格已经搬到封面角标上，这一行只留「哪个模型」和「什么时候」 */
-        <div className="mt-2 flex items-center justify-between gap-2 text-meta text-ink-mute">
-          <Chip className="max-w-[52%] truncate">{task.model}</Chip>
-          {erase?.status === 'completed' ? (
-            <Chip tone="brand" className="shrink-0">
-              去字幕
-            </Chip>
-          ) : null}
-          {/* 时间是数据：等宽 + tabular，跟下面那列的数字对得上 */}
-          <span className="ml-auto shrink-0 truncate font-mono tabular-nums">
-            {formatDateTime(task.createdAt)}
-          </span>
-        </div>
-      )}
-      {eraseRunning ? (
-        <p className="mt-1 truncate text-micro text-brand-deep">
-          去字幕 {erase?.progress ?? 0}%
-        </p>
-      ) : null}
-      {erase?.status === 'failed' ? (
-        <p className="mt-1 truncate text-micro text-danger" title={erase.errorMessage ?? undefined}>
-          去字幕失败：{erase.errorMessage || '请打开详情重试'}
-        </p>
-      ) : null}
-      {/* 花费行在**每种状态**下都占住这一行：预估与未知也会出现，没数字时留空，
-          卡片高度才不会随结算状态跳一下（CODE_STYLE 3.10 布局稳定）。
-          钱是这行的主角：口径词用正文体、比正文暗一档，金额用等宽体 +
-          正文墨色，整行 13px —— 比原来那行 10px 灰字显眼得多。 */}
-      <p className="mt-1 min-h-5 truncate text-body text-ink" title={costTitle(task.cost)}>
-        {costLine.label ? <span className="text-ink-soft">{costLine.label}</span> : null}
-        {costLine.label && costLine.amount ? ' ' : null}
-        {costLine.amount ? (
-          <span
-            className={costLine.isValue ? 'font-mono tabular-nums' : 'font-mono text-ink-mute'}
-          >
-            {costLine.amount}
-          </span>
+        )}
+        {eraseRunning ? (
+          <p className="mt-1 truncate text-micro text-brand-deep">
+            去字幕 {erase?.progress ?? 0}%
+          </p>
         ) : null}
-        {costLine.note ? <span className="text-ink-soft">（{costLine.note}）</span> : null}
-      </p>
+        {erase?.status === 'failed' ? (
+          <p
+            className="mt-1 truncate text-micro text-danger"
+            title={erase.errorMessage ?? undefined}
+          >
+            去字幕失败：{erase.errorMessage || '请打开详情重试'}
+          </p>
+        ) : null}
+        {/* 花费行在**每种状态**下都占住这一行：预估与未知也会出现，没数字时留空，
+            卡片高度才不会随结算状态跳一下（CODE_STYLE 3.10 布局稳定）。
+            钱是这行的主角：口径词用正文体、比正文暗一档，金额用等宽体 +
+            正文墨色，整行 13px —— 比原来那行 10px 灰字显眼得多。 */}
+        <p className="mt-1 min-h-5 truncate text-body text-ink" title={costTitle(task.cost)}>
+          {costLine.label ? <span className="text-ink-soft">{costLine.label}</span> : null}
+          {costLine.label && costLine.amount ? ' ' : null}
+          {costLine.amount ? (
+            <span
+              className={costLine.isValue ? 'font-mono tabular-nums' : 'font-mono text-ink-mute'}
+            >
+              {costLine.amount}
+            </span>
+          ) : null}
+          {costLine.note ? <span className="text-ink-soft">（{costLine.note}）</span> : null}
+        </p>
+      </div>
     </TaskCardShell>
   );
 });

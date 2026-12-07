@@ -108,38 +108,41 @@ export const ImageTaskCard = memo(function ImageTaskCard({
     >
       {/* 与视频卡一样：标题下方先摆所用素材的标签。 */}
       <MaterialTags tags={item.materialTags} />
-      {inFlight ? (
-        <>
-          {/* 进度带已经挪到封面下缘；这里只剩数据行。 */}
-          <div className="mt-2 flex items-center justify-between gap-2 text-meta text-ink-mute">
-            {/* 模型名是内容不是状态：中性 chip，把颜色让给状态 */}
-            <Chip className="max-w-[70%] truncate">{item.model}</Chip>
-            <span className="shrink-0 font-mono tabular-nums text-brand">{item.progress ?? 0}%</span>
+      {/* 与视频卡同一套节奏：底部信息组整组钉在卡片底部，各卡的基线才对得齐 */}
+      <div className="mt-auto pt-2">
+        {inFlight ? (
+          <>
+            {/* 进度带已经挪到封面下缘；这里只剩数据行。 */}
+            <div className="flex items-center justify-between gap-2 text-meta text-ink-mute">
+              {/* 模型名是内容不是状态：中性 chip，把颜色让给状态 */}
+              <Chip className="max-w-[70%] truncate">{item.model}</Chip>
+              <span className="shrink-0 font-mono tabular-nums text-brand">{item.progress ?? 0}%</span>
+            </div>
+          </>
+        ) : (
+          /* 与视频卡同一套节奏：模型在左、时间在右，规格已经在封面角标上 */
+          <div className="flex items-center justify-between gap-2 text-meta text-ink-mute">
+            <Chip className="max-w-[62%] truncate">{item.model}</Chip>
+            {/* 时间是数据：等宽 + tabular */}
+            <span className="shrink-0 truncate font-mono tabular-nums">
+              {formatDateTime(item.createdAt)}
+            </span>
           </div>
-        </>
-      ) : (
-        /* 与视频卡同一套节奏：模型在左、时间在右，规格已经在封面角标上 */
-        <div className="mt-2 flex items-center justify-between gap-2 text-meta text-ink-mute">
-          <Chip className="max-w-[62%] truncate">{item.model}</Chip>
-          {/* 时间是数据：等宽 + tabular */}
-          <span className="shrink-0 truncate font-mono tabular-nums">
-            {formatDateTime(item.createdAt)}
-          </span>
-        </div>
-      )}
-      {/* 与视频卡同一条花费行：每种状态都占住这一行，没数字时留空 */}
-      <p className="mt-1 min-h-5 truncate text-body text-ink" title={costTitle(cost)}>
-        {costLine.label ? <span className="text-ink-soft">{costLine.label}</span> : null}
-        {costLine.label && costLine.amount ? ' ' : null}
-        {costLine.amount ? (
-          <span
-            className={costLine.isValue ? 'font-mono tabular-nums' : 'font-mono text-ink-mute'}
-          >
-            {costLine.amount}
-          </span>
-        ) : null}
-        {costLine.note ? <span className="text-ink-soft">（{costLine.note}）</span> : null}
-      </p>
+        )}
+        {/* 与视频卡同一条花费行：每种状态都占住这一行，没数字时留空 */}
+        <p className="mt-1 min-h-5 truncate text-body text-ink" title={costTitle(cost)}>
+          {costLine.label ? <span className="text-ink-soft">{costLine.label}</span> : null}
+          {costLine.label && costLine.amount ? ' ' : null}
+          {costLine.amount ? (
+            <span
+              className={costLine.isValue ? 'font-mono tabular-nums' : 'font-mono text-ink-mute'}
+            >
+              {costLine.amount}
+            </span>
+          ) : null}
+          {costLine.note ? <span className="text-ink-soft">（{costLine.note}）</span> : null}
+        </p>
+      </div>
     </TaskCardShell>
   );
 });
