@@ -1793,6 +1793,30 @@ export interface SubmitIn {
   source?: string;
 }
 
+/** 一个一级维度及其下的二级取值。 */
+export interface TagDimensionOut {
+  id: string;
+  name: string;
+  values?: TagValueOut[];
+}
+
+/** 要启用的一级标签 id。空列表 = 不过滤（卡片显示素材上的全部标签）。 */
+export interface TagDimensionsIn {
+  dimensionIds?: string[];
+}
+
+/** 任务中心卡片显示哪些标签（按一级维度配置）。 */
+export interface TagDimensionsOut {
+  /** 已启用的一级标签 id */
+  configured?: string[];
+  /** 词表里的一级标签（可选清单） */
+  dimensions?: TagDimensionOut[];
+  /** 配置来源 */
+  source?: string;
+  /** 是否可以在页面上改 */
+  editable?: boolean;
+}
+
 /** 词表里的一条模板标签（平铺，两级：`parentId` 空 = 一级维度）。 */
 export interface TagOut {
   id: string;
@@ -1801,6 +1825,12 @@ export interface TagOut {
   parentName?: string | null;
   depth?: number;
   specCount?: number;
+}
+
+/** 一个二级取值（「产品 / 3030」里的「3030」）。 */
+export interface TagValueOut {
+  id: string;
+  name: string;
 }
 
 /** 一次生成的花费。
@@ -2889,6 +2919,10 @@ export interface EndpointData {
   "GET /api/v1/model-driver/models": core__response__ApiResponse_ModelListOut___2;
   /** 刷新驱动目录，热接上新增的驱动文件 */
   "POST /api/v1/model-driver/refresh": RefreshOut;
+  /** 任务中心卡片显示哪些标签（按一级维度配置） */
+  "GET /api/v1/model-driver/tag-dimensions": TagDimensionsOut;
+  /** 设置任务中心卡片显示哪些标签 */
+  "PUT /api/v1/model-driver/tag-dimensions": TagDimensionsOut;
   /** 提交一次统一生成任务 */
   "POST /api/v1/model-driver/tasks": core__response__ApiResponse_TaskOut___1;
   /** 查询统一生成任务 */

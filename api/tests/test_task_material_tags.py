@@ -207,9 +207,9 @@ async def test_material_tags_are_fetched_once_per_page(
     calls: list[int] = []
     original = lookup_module.lookup.tag_names
 
-    async def counting(session, asset_ids):
+    async def counting(session, asset_ids, **kwargs):
         calls.append(len(asset_ids))
-        return await original(session, asset_ids)
+        return await original(session, asset_ids, **kwargs)
 
     monkeypatch.setattr(lookup_module.lookup, "tag_names", counting)
     _feed_items(client)

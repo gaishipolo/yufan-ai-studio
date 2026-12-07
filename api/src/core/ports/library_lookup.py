@@ -34,6 +34,8 @@ __all__ = [
     "LibraryAssetRef",
     "LibraryAssetState",
     "LibraryAssetKind",
+    "LibraryTagDimension",
+    "LibraryTagValue",
     "LibraryTextRef",
     "LibraryVisibility",
     "LibraryLookup",
@@ -140,6 +142,32 @@ class LibraryTextRef:
     size_bytes: int
 
 
+@dataclass(frozen=True, slots=True)
+class LibraryTagValue:
+    """一个二级取值（「产品 / 3030」里的「3030」）。
+
+    二级是**真正能打在素材上**的词；一级是维度（产品 / 角色 / 画面类型），
+    只做分组、不可打标。
+    """
+
+    id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryTagDimension:
+    """一个一级维度及其下的二级取值。
+
+    `values` 可能为空：删掉维度时它下面的取值会被提升为一级，于是词表里
+    出现「没有下级的一级」——那不是维度，是个能直接打的词（见
+    `modules/library/tags.py` 里「不可打标 = 有子级的一级」那条规则）。
+    """
+
+    id: str
+    name: str
+    values: tuple[LibraryTagValue, ...]
+
+
 @runtime_checkable
 class LibraryLookup(Protocol):
     """按 id 批量取 v2 资产元数据，并回答「这批 id 里哪些我能读」。"""
@@ -213,8 +241,23 @@ class LibraryLookup(Protocol):
         ...
 
 
+    async def tag_dimensions(
+        self, session: AsyncSession
+    ) -> Sequence[LibraryTagDimension]:
+        """词表里的**一级标签**及其二级取值。
+
+        给「任务中心只显示哪些标签」这类配置用：调用方选的是一级维度，
+        显示的是它下面的二级取值。词表归素材库管，「有哪些维度可选」这个
+        答案也归它 —— 别处不该自己拼一份标签树。
+        """
+        ...
+
     async def tag_names(
-        self, session: AsyncSession, asset_ids: Sequence[str]
+        self,
+        session: AsyncSession,
+        asset_ids: Sequence[str],
+        *,
+        dimension_ids: Sequence[str] = (),
     ) -> Mapping[str, list[str]]:
         """这批素材身上挂的**标签名**（短名，按素材上的顺序）。
 
@@ -224,6 +267,11 @@ class LibraryLookup(Protocol):
 
         返回的是**短名**（「3030」而不是「产品 / 3030」）：完整路径由调用方自己拼
         （词表在那儿），这里给的是「这条素材被标成了什么」。没有标签的素材不出现。
+
+        `dimension_ids` 给了就只返回这些**一级维度**下面的标签：二级取值的
+        父命中即给；命中的一级若没有下级（孤立的一级，它本身就是能打标的词），
+        给的就是它自己。空 = 不过滤，全给 —— 维度配置是**收窄**工具，
+        没配就该保持原样，而不是让卡片一个标签都不显示。
         """
         ...
 

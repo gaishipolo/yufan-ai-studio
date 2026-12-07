@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **171** 个接口 / **13** 个模块
+> 版本 `0.2.0`｜共 **173** 个接口 / **13** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -277,7 +277,7 @@ Authorization: Bearer <accessToken>
 | 导出 | 6 | 见下方 `4.8` |
 | 资产库 | 48 | 见下方 `4.9` |
 | LLM 配置 | 7 | 见下方 `4.10` |
-| 模型驱动 | 12 | 见下方 `4.11` |
+| 模型驱动 | 14 | 见下方 `4.11` |
 | 模板封装 | 33 | 见下方 `4.12` |
 | 用量看板 | 3 | 见下方 `4.13` |
 
@@ -3382,7 +3382,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `promptTokens` | `number` | 否 |  |
 | `completionTokens` | `number` | 否 |  |
 
-### 4.11 模型驱动（12 个）
+### 4.11 模型驱动（14 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3394,6 +3394,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `POST` | `/api/v1/model-driver/libtv/progress` | 批量查上游进度与排队位次（只读，不触发下载） | 🔒 |
 | `GET` | `/api/v1/model-driver/models` | 统一生成接口可用的模型目录 | 🔒 |
 | `POST` | `/api/v1/model-driver/refresh` | 刷新驱动目录，热接上新增的驱动文件 | 🔒 |
+| `GET` | `/api/v1/model-driver/tag-dimensions` | 任务中心卡片显示哪些标签（按一级维度配置） | 🔒 |
+| `PUT` | `/api/v1/model-driver/tag-dimensions` | 设置任务中心卡片显示哪些标签 | 🔒 |
 | `POST` | `/api/v1/model-driver/tasks` | 提交一次统一生成任务 | 🔒 |
 | `GET` | `/api/v1/model-driver/tasks/{task_id}` | 查询统一生成任务 | 🔒 |
 | `POST` | `/api/v1/model-driver/tasks/{task_id}/cancel` | 取消生成任务 | 🔒 |
@@ -3551,6 +3553,48 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `errors` | `string[]` | 否 |  |
 | `operator` | `string` | 否 |  |
 | `refreshedAt` | `string` | 否 |  |
+
+#### `GET /api/v1/model-driver/tag-dimensions`
+
+**任务中心卡片显示哪些标签（按一级维度配置）**
+
+当前配置 + 词表里可选的一级维度。
+
+先拉一次 revision：别的副本刚保存的改动要在这里可见（与 `/config` 同一口径）。
+词表只有素材库知道，所以经注入口问它 —— 运维模块不 import 素材库模块。
+
+**响应** `ApiResponse<TagDimensionsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `configured` | `string[]` | 否 | 已启用的一级标签 id |
+| `dimensions` | `TagDimensionOut[]` | 否 | 词表里的一级标签（可选清单） |
+| `source` | `string` | 否 | 配置来源 |
+| `editable` | `boolean` | 否 | 是否可以在页面上改 |
+
+#### `PUT /api/v1/model-driver/tag-dimensions`
+
+**设置任务中心卡片显示哪些标签**
+
+勾选一级维度，下一次请求即生效。
+
+空列表 = 不过滤：卡片显示素材上的全部标签（与配置之前一致）。
+勾了「产品」就只显示产品这个维度下面的二级取值。
+
+**请求体** `TagDimensionsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimensionIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<TagDimensionsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `configured` | `string[]` | 否 | 已启用的一级标签 id |
+| `dimensions` | `TagDimensionOut[]` | 否 | 词表里的一级标签（可选清单） |
+| `source` | `string` | 否 | 配置来源 |
+| `editable` | `boolean` | 否 | 是否可以在页面上改 |
 
 #### `POST /api/v1/model-driver/tasks`
 
@@ -6425,6 +6469,35 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `referenceUrls` | `string[]` | 否 |  |
 | `source` | `string` | 否 |  |
 
+### `TagDimensionOut`
+
+一个一级维度及其下的二级取值。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `values` | `TagValueOut[]` | 否 |  |
+
+### `TagDimensionsIn`
+
+要启用的一级标签 id。空列表 = 不过滤（卡片显示素材上的全部标签）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimensionIds` | `string[]` | 否 |  |
+
+### `TagDimensionsOut`
+
+任务中心卡片显示哪些标签（按一级维度配置）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `configured` | `string[]` | 否 | 已启用的一级标签 id |
+| `dimensions` | `TagDimensionOut[]` | 否 | 词表里的一级标签（可选清单） |
+| `source` | `string` | 否 | 配置来源 |
+| `editable` | `boolean` | 否 | 是否可以在页面上改 |
+
 ### `TagOut`
 
 词表里的一条模板标签（平铺，两级：`parentId` 空 = 一级维度）。
@@ -6437,6 +6510,15 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `parentName` | `string \| null` | 否 |  |
 | `depth` | `number` | 否 |  |
 | `specCount` | `number` | 否 |  |
+
+### `TagValueOut`
+
+一个二级取值（「产品 / 3030」里的「3030」）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
 
 ### `TaskCostOut`
 

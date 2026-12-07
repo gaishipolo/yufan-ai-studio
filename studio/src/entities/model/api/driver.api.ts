@@ -4,6 +4,7 @@ import type {
   ConfigUpdateIn,
   ConfigUpdateOut,
   RefreshOut,
+  TagDimensionsOut,
 } from '@/shared/api/schema';
 
 /**
@@ -21,4 +22,13 @@ export const driverApi = {
   config: () => api.get<ConfigListOut>('/model-driver/config'),
   updateConfig: (payload: ConfigUpdateIn) =>
     api.put<ConfigUpdateOut>('/model-driver/config', payload),
+  /**
+   * 任务中心卡片显示哪些标签：当前配置 + 词表里可选的一级维度。
+   *
+   * 这一项**只管显示** —— 勾了「产品」，卡片上就只摆产品这个维度下面的
+   * 二级取值；不勾任何，卡片照旧显示素材上的全部标签。
+   */
+  tagDimensions: () => api.get<TagDimensionsOut>('/model-driver/tag-dimensions'),
+  updateTagDimensions: (dimensionIds: string[]) =>
+    api.put<TagDimensionsOut>('/model-driver/tag-dimensions', { dimensionIds }),
 };

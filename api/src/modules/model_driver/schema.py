@@ -20,6 +20,10 @@ __all__ = [
     "ModelOut",
     "RefreshOut",
     "SubmitIn",
+    "TagDimensionOut",
+    "TagDimensionsIn",
+    "TagDimensionsOut",
+    "TagValueOut",
     "TaskOut",
 ]
 
@@ -63,6 +67,42 @@ class ConfigUpdateOut(CamelModel):
     updated: list[str] = Field(default_factory=list)
     unchanged: list[str] = Field(default_factory=list)
     skipped: list[str] = Field(default_factory=list)
+
+
+class TagValueOut(CamelModel):
+    """一个二级取值（「产品 / 3030」里的「3030」）。"""
+
+    id: str
+    name: str
+
+
+class TagDimensionOut(CamelModel):
+    """一个一级维度及其下的二级取值。"""
+
+    id: str
+    name: str
+    values: list[TagValueOut] = Field(default_factory=list)
+
+
+class TagDimensionsOut(CamelModel):
+    """任务中心卡片显示哪些标签（按一级维度配置）。"""
+
+    configured: list[str] = Field(
+        default_factory=list, description="已启用的一级标签 id"
+    )
+    dimensions: list[TagDimensionOut] = Field(
+        default_factory=list, description="词表里的一级标签（可选清单）"
+    )
+    #: environment = 进程环境变量提供（页面改动不生效，页面只读）；
+    #: database = 配置库；default = 没配过
+    source: str = Field(default="default", description="配置来源")
+    editable: bool = Field(default=True, description="是否可以在页面上改")
+
+
+class TagDimensionsIn(CamelModel):
+    """要启用的一级标签 id。空列表 = 不过滤（卡片显示素材上的全部标签）。"""
+
+    dimension_ids: list[str] = Field(default_factory=list)
 
 
 class DriverOut(CamelModel):

@@ -21,6 +21,8 @@ from core.ports.library_lookup import (
     LibraryAssetRef,
     LibraryAssetState,
     LibraryLookup,
+    LibraryTagDimension,
+    LibraryTagValue,
     LibraryTextRef,
     LibraryVisibility,
     register_library_lookup,
@@ -28,6 +30,7 @@ from core.ports.library_lookup import (
 from modules.library.access import readable_rows
 from modules.library.models import (
     LibraryAsset,
+    LibraryTag,
     LibraryTextVersion,
 )
 from modules.library.tags import all_tags, tag_filter_clause, tag_ids_by_asset
@@ -41,6 +44,34 @@ _CANDIDATE_FACTOR = 5
 _MIN_PAGE = 50
 #: 翻页上限。再大就退化成「把整张表拉进内存」，而调用方要的只是几十个 id。
 _MAX_CANDIDATES = 500
+
+
+def _allowed_tag_ids(
+    rows: Sequence[LibraryTag], dimension_ids: Sequence[str]
+) -> set[str]:
+    """按一级维度算出「能显示」的标签 id 集合。
+
+    规则只有一条：**一条标签归哪个维度，看它的父**。二级取值的父是维度；
+    孤立的一级（没有下级）没有父，就归它自己 —— 它本身是个能打标的词。
+
+    没有配置维度 = 不过滤（全给）：配置是收窄工具，没配就保持原样，
+    而不是让卡片一个标签都不显示。
+    """
+    wanted = {item for item in dimension_ids if item}
+    if not wanted:
+        return {row.id for row in rows}
+    parents = {row.parent_id for row in rows if row.parent_id}
+    allowed: set[str] = set()
+    for row in rows:
+        if row.parent_id:
+            if row.parent_id in wanted:
+                allowed.add(row.id)
+            continue
+        # 一级：有下级的是维度本身（显示的是它下面的取值，不是它）；
+        # 没有下级的那一种才是能直接打的词。
+        if row.id in wanted and row.id not in parents:
+            allowed.add(row.id)
+    return allowed
 
 
 class SqlLibraryLookup(LibraryLookup):
@@ -129,21 +160,63 @@ class SqlLibraryLookup(LibraryLookup):
             for asset_id, version in latest.items()
         }
 
+    async def tag_dimensions(
+        self, session: AsyncSession
+    ) -> Sequence[LibraryTagDimension]:
+        """一级标签及其二级取值。
+
+        一级 = `parent_id` 为空；二级 = `parent_id` 指向它。一级没有下级时
+        （删掉维度后它的取值被提升上来）照样列出来 —— 那不是维度，是个能
+        直接打在素材上的词，配置页要能选到它。
+        """
+        rows = await all_tags(session)
+        children: dict[str, list[LibraryTag]] = {}
+        for row in rows:
+            if row.parent_id:
+                children.setdefault(row.parent_id, []).append(row)
+        dimensions: list[LibraryTagDimension] = []
+        for row in rows:
+            if row.parent_id:
+                continue
+            dimensions.append(
+                LibraryTagDimension(
+                    id=row.id,
+                    name=row.name,
+                    values=tuple(
+                        LibraryTagValue(id=child.id, name=child.name)
+                        for child in children.get(row.id, ())
+                    ),
+                )
+            )
+        return dimensions
+
     async def tag_names(
-        self, session: AsyncSession, asset_ids: Sequence[str]
+        self,
+        session: AsyncSession,
+        asset_ids: Sequence[str],
+        *,
+        dimension_ids: Sequence[str] = (),
     ) -> Mapping[str, list[str]]:
         """素材身上的标签名（短名）。
 
         判据与 get_many 同源：只认库里真实挂着的（library_asset_tags 关联表），
         标签已被删掉的出现。顺序跟随素材上的挂载顺序。
+
+        `dimension_ids` 给了就只给这些一级维度下的标签（规则见端口说明）。
         """
         by_asset = await tag_ids_by_asset(session, asset_ids)
         if not by_asset:
             return {}
-        names = {tag.id: tag.name for tag in await all_tags(session)}
+        rows = await all_tags(session)
+        names = {tag.id: tag.name for tag in rows}
+        allowed = _allowed_tag_ids(rows, dimension_ids)
         result: dict[str, list[str]] = {}
         for asset_id, tag_ids in by_asset.items():
-            picked = [names[tag_id] for tag_id in tag_ids if tag_id in names]
+            picked = [
+                names[tag_id]
+                for tag_id in tag_ids
+                if tag_id in names and tag_id in allowed
+            ]
             if picked:
                 result[asset_id] = picked
         return result

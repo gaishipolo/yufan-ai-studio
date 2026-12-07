@@ -18,6 +18,7 @@ from core.config import ENV_FILE, settings
 from core.context import CurrentUser
 from core.exceptions import BadRequest, InvalidState, NotFound, Unavailable
 from core.logging import get_logger
+from core.ports.library_lookup import get_library_lookup, has_library_lookup
 from core.ports.model_generation import GenerationTicket, SubmitSpec
 from core.response import ApiResponse
 from infra.runtime_settings.crypto import SecretKeyMissing
@@ -43,9 +44,18 @@ from modules.model_driver.schema import (
     ModelOut,
     RefreshOut,
     SubmitIn,
+    TagDimensionOut,
+    TagDimensionsIn,
+    TagDimensionsOut,
+    TagValueOut,
     TaskOut,
 )
 from modules.model_driver.service import ModelGenerationFacade
+from modules.model_driver.tag_dimensions import (
+    configured_source,
+    read_configured,
+    write_configured,
+)
 
 router = APIRouter(prefix="/model-driver", tags=["模型驱动"])
 logger = get_logger(__name__)
@@ -320,3 +330,78 @@ async def put_runtime_config(
             skipped=list(result.skipped),
         )
     )
+
+@router.get("/tag-dimensions", summary="任务中心卡片显示哪些标签（按一级维度配置）")
+async def get_tag_dimensions(
+    actor: ConfigReadDep, session: SessionDep
+) -> ApiResponse[TagDimensionsOut]:
+    """当前配置 + 词表里可选的一级维度。
+
+    先拉一次 revision：别的副本刚保存的改动要在这里可见（与 `/config` 同一口径）。
+    词表只有素材库知道，所以经注入口问它 —— 运维模块不 import 素材库模块。
+    """
+    try:
+        await get_resolver().refresh()
+    except ConfigUnavailable as exc:
+        raise Unavailable(str(exc)) from exc
+    except (SecretKeyMissing, InvalidTag) as exc:
+        raise Unavailable("运行时配置无法解密，请检查 CONFIG_SECRET_KEY") from exc
+
+    dimensions: list[TagDimensionOut] = []
+    if has_library_lookup():
+        lookup = get_library_lookup()
+        dimensions = [
+            TagDimensionOut(
+                id=dimension.id,
+                name=dimension.name,
+                values=[
+                    TagValueOut(id=value.id, name=value.name)
+                    for value in dimension.values
+                ],
+            )
+            for dimension in await lookup.tag_dimensions(session)
+        ]
+    source = configured_source()
+    return ApiResponse.ok(
+        TagDimensionsOut(
+            configured=list(read_configured()),
+            dimensions=dimensions,
+            source=source,
+            editable=source != "environment",
+        )
+    )
+
+
+@router.put("/tag-dimensions", summary="设置任务中心卡片显示哪些标签")
+async def put_tag_dimensions(
+    payload: TagDimensionsIn,
+    session: SessionDep,
+    actor: ConfigWriteDep,
+    _: None = Depends(
+        rate_limit("model_driver.config.write", limit=settings.rate_limit_default_per_min)
+    ),
+) -> ApiResponse[TagDimensionsOut]:
+    """勾选一级维度，下一次请求即生效。
+
+    空列表 = 不过滤：卡片显示素材上的全部标签（与配置之前一致）。
+    勾了「产品」就只显示产品这个维度下面的二级取值。
+    """
+    try:
+        configured = await write_configured(session, actor.id, payload.dimension_ids)
+    except SecretKeyMissing as exc:
+        # 缺主密钥是「这次保存配不上」，不是服务端坏了：400 + 指名要配什么
+        raise BadRequest(str(exc)) from exc
+    except InvalidTag as exc:
+        raise BadRequest("密钥解密失败：CONFIG_SECRET_KEY 可能已变更") from exc
+    except RuntimeConflict as exc:
+        # CAS 连续冲突：库里的版本一直在动，让用户稍后重试而不是覆盖别人的写入
+        raise InvalidState(str(exc)) from exc
+    await audit(
+        "model_driver.tag_dimensions.update",
+        actor_id=actor.id,
+        target_type="runtime_config",
+        target_id="database",
+        detail={"dimensionIds": list(configured)},
+    )
+    return ApiResponse.ok(TagDimensionsOut(configured=list(configured)))
+

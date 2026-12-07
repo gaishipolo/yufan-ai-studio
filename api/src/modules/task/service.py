@@ -92,6 +92,7 @@ from modules.task.schema import (
     TaskStats,
     TaskVariantOut,
 )
+from modules.task.tag_scope import configured_dimension_ids
 
 logger = get_logger(__name__)
 
@@ -1266,7 +1267,15 @@ class TaskService:
         ]
         if not usable:
             return {}
-        return dict(await lookup.tag_names(self.session, usable))
+        # 只显示**运维配了的一级维度**下面那些标签；没配就全给（配置是
+        # 收窄工具，不是开关）。读的是进程内快照，不为每次列表打库。
+        return dict(
+            await lookup.tag_names(
+                self.session,
+                usable,
+                dimension_ids=configured_dimension_ids(),
+            )
+        )
 
     async def material_tags_many(
         self, actor: CurrentUser, tasks: Sequence[VideoTask]
