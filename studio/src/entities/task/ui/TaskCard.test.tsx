@@ -219,11 +219,16 @@ describe('TaskCard · 花费', () => {
 });
 
 describe('TaskCard · 素材标签', () => {
-  it('标题下方摆出所用素材的标签', () => {
+  it('素材标签压在封面上，正文区只留标题与数据行', () => {
     setup({ materialTags: ['产品', '白底'] });
 
-    expect(screen.getByText('产品')).toBeInTheDocument();
+    const tag = screen.getByText('产品');
     expect(screen.getByText('白底')).toBeInTheDocument();
+    /* 标签挪到封面是有理由的：正文区一旦被标签撑高，同排里「没有标签」的
+       那些卡就会在标题与数据行之间留出一大片空洞。 */
+    expect(tag.closest('.pointer-events-none')).not.toBeNull();
+    const body = document.querySelector('.flex-1.flex-col');
+    expect(body?.contains(tag)).toBe(false);
   });
 
   it('没有标签时不占位', () => {

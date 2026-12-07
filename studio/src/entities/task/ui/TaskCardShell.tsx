@@ -25,6 +25,8 @@ export interface TaskCardShellProps {
   ownerName?: string | null;
   /** 压在封面下缘的内容（进行中的进度带）。 */
   coverFooter?: ReactNode;
+  /** 压在封面上的素材标签（分类提示）。位置由骨架统一，两张卡摆一样的位置。 */
+  coverTags?: ReactNode;
   /** 失败态：纸卡描边转朱红 —— 失败是唯一需要「整张卡」一起喊的情况。 */
   alert?: boolean;
   /** 标题区下方的内容（进度、模型、时间…）。 */
@@ -42,6 +44,7 @@ export function TaskCardShell({
   overlay,
   ownerName,
   coverFooter,
+  coverTags,
   alert,
   children,
 }: TaskCardShellProps) {
@@ -79,6 +82,10 @@ export function TaskCardShell({
         {/* 上下渐隐遮罩，保证角标可读；比上一版轻一档，浅色封面不再发灰 */}
         <div className="pointer-events-none absolute inset-0 bg-cover-shade" />
         {overlay}
+
+        {/* 素材标签：压在封面下缘、角标那一行之上。标签只在图上占地方，
+            正文区的结构就固定了 —— 同排卡片的基线才对得齐。 */}
+        {coverTags}
 
         {/* 封面下缘：进行中的斜纹进度带。它是「在飞」的第一眼信号 ——
             颜色喊话（朱红），纹理表态（斜纹 = 还在动）。 */}

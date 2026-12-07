@@ -79,11 +79,16 @@ describe('ImageTaskCard · 花费', () => {
 });
 
 describe('ImageTaskCard · 素材标签', () => {
-  it('标题下方摆出所用素材的标签', () => {
+  it('素材标签压在封面上，正文区只留标题与数据行', () => {
     render(<ImageTaskCard item={{ ...item, materialTags: ['产品', '白底'] }} {...props} />);
 
-    expect(screen.getByText('产品')).toBeInTheDocument();
+    const tag = screen.getByText('产品');
     expect(screen.getByText('白底')).toBeInTheDocument();
+    /* 与视频卡同一处：标签在正文区会把卡片下半张撑高，
+       同排里没有标签的那些卡就留出空洞。 */
+    expect(tag.closest('.pointer-events-none')).not.toBeNull();
+    const body = document.querySelector('.flex-1.flex-col');
+    expect(body?.contains(tag)).toBe(false);
   });
 
   it('没有标签时不占位', () => {

@@ -82,6 +82,8 @@ export const TaskCard = memo(function TaskCard({
         ) : null
       }
       alert={task.status === 'failed'}
+      /* 素材标签压在封面上：正文区只留标题与数据行，卡片结构才固定。 */
+      coverTags={<MaterialTags tags={task.materialTags} />}
       overlay={
         <>
           {/* 状态角标常显：完成是墨块、生成中是朱红、排队是虚线框 ——
@@ -109,9 +111,6 @@ export const TaskCard = memo(function TaskCard({
         </>
       }
     >
-      {/* 标题下方先说「用了什么素材」：分类是扫一眼就能用的信息，
-          排在模型与时间之前。 */}
-      <MaterialTags tags={task.materialTags} />
       {/* 底部信息组（模型 / 时间 / 花费）整组钉在卡片底部：各卡的内容高度
           不一样（有没有素材标签、有没有排队提示），不钉住的话同一行里
           这几行的基线会错开，一眼看过去不成一条线。 */}

@@ -77,6 +77,8 @@ export const ImageTaskCard = memo(function ImageTaskCard({
         ) : null
       }
       alert={item.status === 'failed'}
+      /* 与视频卡同一处：素材标签压在封面上，正文区结构固定。 */
+      coverTags={<MaterialTags tags={item.materialTags} />}
       overlay={
         <>
           {/* 类型标记（这是生图不是视频）挪到左下 —— 与资产库的类型角标同位置，
@@ -106,8 +108,6 @@ export const ImageTaskCard = memo(function ImageTaskCard({
         </>
       }
     >
-      {/* 与视频卡一样：标题下方先摆所用素材的标签。 */}
-      <MaterialTags tags={item.materialTags} />
       {/* 与视频卡同一套节奏：底部信息组整组钉在卡片底部，各卡的基线才对得齐 */}
       <div className="mt-auto pt-2">
         {inFlight ? (
