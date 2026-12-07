@@ -9,6 +9,7 @@ import { Button, Chip, Select } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { flattenFolders } from '../model/folderTree';
 import { ManualExceptionPicker } from './ManualExceptionPicker';
+import { SegmentPoolPreview } from './SegmentPoolPreview';
 
 /** 一段的可编辑范围：框架只有类别/标签，工单多出文件夹与手选例外。 */
 export interface SegmentRangeRow {
@@ -59,6 +60,7 @@ export function SegmentEditor({
   onChange,
 }: SegmentEditorProps) {
   const [pickerIndex, setPickerIndex] = useState<number | null>(null);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const categoryAssetCount = useMemo(
     () => new Map(categories.map((category) => [category.id, category.assetCount])),
     [categories],
@@ -66,6 +68,7 @@ export function SegmentEditor({
   const folderRows = useMemo(() => (folders ? flattenFolders(folders) : []), [folders]);
   const manual = !!productId;
   const pickerSegment = pickerIndex === null ? null : segments[pickerIndex];
+  const previewSegment = previewIndex === null ? null : segments[previewIndex];
 
   const update = (index: number, patch: Partial<SegmentRangeRow>) => {
     onChange(
@@ -283,14 +286,28 @@ export function SegmentEditor({
                   </Button>
                 )}
 
-                <span
-                  className="pt-1 text-meta text-ink-mute"
-                  title="当前产品、类别、目录与标签组合下，去重后可用的素材数"
-                >
-                  {count === undefined
-                    ? `${categoryAssetCount.get(segment.categoryId) ?? 0} 条类别`
-                    : `${count} 条可选`}
-                </span>
+                {manual ? (
+                  <button
+                    type="button"
+                    aria-label={`第 ${index + 1} 段候选素材`}
+                    title="查看这一段会用到的素材"
+                    onClick={() => setPreviewIndex(index)}
+                    className="pt-1 text-left text-meta text-ink-mute hover:text-ink"
+                  >
+                    {count === undefined
+                      ? `${categoryAssetCount.get(segment.categoryId) ?? 0} 条类别`
+                      : `${count} 条可选`}
+                  </button>
+                ) : (
+                  <span
+                    className="pt-1 text-meta text-ink-mute"
+                    title="当前产品、类别、目录与标签组合下，去重后可用的素材数"
+                  >
+                    {count === undefined
+                      ? `${categoryAssetCount.get(segment.categoryId) ?? 0} 条类别`
+                      : `${count} 条可选`}
+                  </span>
+                )}
 
                 <div className="flex justify-end gap-1">
                   <Button
@@ -355,6 +372,24 @@ export function SegmentEditor({
             update(pickerIndex, patch);
           }}
           onClose={() => setPickerIndex(null)}
+        />
+      )}
+
+      {manual && previewSegment && (
+        <SegmentPoolPreview
+          open={previewIndex !== null}
+          index={(previewIndex ?? 0) + 1}
+          productId={productId ?? ''}
+          segment={{
+            key: previewSegment.key,
+            categoryId: previewSegment.categoryId,
+            tagIds: previewSegment.tagIds ?? [],
+            folderIds: previewSegment.folderIds ?? [],
+            includeAssetIds: previewSegment.includeAssetIds ?? [],
+            excludeAssetIds: previewSegment.excludeAssetIds ?? [],
+          }}
+          tags={tags}
+          onClose={() => setPreviewIndex(null)}
         />
       )}
     </div>

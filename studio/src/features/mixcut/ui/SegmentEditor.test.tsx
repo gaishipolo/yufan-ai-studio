@@ -1,13 +1,49 @@
 import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   MixcutCategoryOut,
   MixcutFolderOut,
   MixcutTagOut,
 } from '@/shared/api/schema';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
+
+/**
+ * 候选池明细由后端解析：编辑器与「补充/取消」选择器、只读预览同源，
+ * 这里喂一份固定结果，避免用例去猜后端口径。
+ */
+const { previewMock, PREVIEW } = vi.hoisted(() => ({
+  previewMock: vi.fn(),
+  PREVIEW: {
+    segmentKey: 's1',
+    categoryId: 'cat_front',
+    candidateCount: 1,
+    eligibleCount: 1,
+    scopeCount: 1,
+    scopeTruncated: false,
+    scopeAssets: [
+      {
+        libraryAssetId: 'lib_in',
+        referenceId: 'ref_in',
+        name: '范围内.mp4',
+        durationSec: 12,
+        folderId: 'f_root',
+        folderName: '根目录',
+        tagIds: ['tag_a'],
+        inScope: true,
+        inPool: true,
+      },
+    ],
+    outsideCount: 0,
+    outsideTruncated: false,
+    outsideAssets: [],
+  },
+}));
+
+vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
+  useMixcutPoolPreview: previewMock,
+}));
 
 const CATEGORIES: MixcutCategoryOut[] = [
   { id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 5, frameworkCount: 0 },
@@ -73,6 +109,15 @@ function writtenRows(): SegmentRangeRow[] {
 }
 
 describe('段范围编辑 · 候选数', () => {
+  beforeEach(() => {
+    previewMock.mockReset().mockReturnValue({
+      data: PREVIEW,
+      isLoading: false,
+      isPending: false,
+      isError: false,
+    });
+  });
+
   it('有估算结果时显示「N 条可选」，没有再退回类别规模', () => {
     const { rerender } = render(<Harness initial={[row()]} poolCounts={{ s1: 3 }} />);
     expect(screen.getByText('3 条可选')).toBeInTheDocument();
@@ -95,6 +140,40 @@ describe('段范围编辑 · 候选数', () => {
   it('0 条也如实显示，不因为缺口藏起来', () => {
     render(<Harness initial={[row()]} poolCounts={{ s1: 0 }} />);
     expect(screen.getByText('0 条可选')).toBeInTheDocument();
+  });
+});
+
+describe('段范围编辑 · 素材预览', () => {
+  beforeEach(() => {
+    previewMock.mockReset().mockReturnValue({
+      data: PREVIEW,
+      isLoading: false,
+      isPending: false,
+      isError: false,
+    });
+  });
+
+  it('工单模式下点候选素材能看到这一段会用到的素材', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        initial={[row()]}
+        folders={FOLDERS}
+        productId="prod_1"
+        poolCounts={{ s1: 1 }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '第 1 段候选素材' }));
+    expect(screen.getByText('范围内.mp4')).toBeInTheDocument();
+    expect(screen.getByText(/这一段会进池 1 条/)).toBeInTheDocument();
+  });
+
+  it('框架模式没有预览入口：框架不绑产品，查不了这一段的候选池', () => {
+    render(<Harness initial={[row()]} poolCounts={{ s1: 1 }} />);
+    expect(
+      screen.queryByRole('button', { name: '第 1 段候选素材' }),
+    ).not.toBeInTheDocument();
   });
 });
 
