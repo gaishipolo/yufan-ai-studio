@@ -44,7 +44,13 @@ from modules.mixcut.errors import (
     MixcutTagCategoryMismatch,
 )
 from modules.mixcut.frameworks import MixcutOrderSegment
-from modules.mixcut.models import MixcutAsset, MixcutAssetTag, MixcutFolder, MixcutTag
+from modules.mixcut.models import (
+    MixcutAsset,
+    MixcutAssetProjection,
+    MixcutAssetTag,
+    MixcutFolder,
+    MixcutTag,
+)
 from modules.mixcut.scope_config import ScopeLimits, get_scope_limits
 
 __all__ = [
@@ -627,6 +633,14 @@ def _reference_where(
     where: list[ColumnElement[bool]] = [
         MixcutAsset.product_id == product_id,
         MixcutAsset.category_id == segment.category_id,
+        # 剪辑素材库只收视频：类型过滤放在 SQL 侧，计数、窗口名额与最终池子口径一致。
+        # 只在组装时过滤的话，选择器里的总数会虚高，`limit` 窗口还会被非视频占位。
+        # 投影表是本模块自己的类型快照，每条引用都有一行（回填迁移 + 写入路径 + observer）。
+        MixcutAsset.library_asset_id.in_(
+            select(MixcutAssetProjection.library_asset_id).where(
+                MixcutAssetProjection.kind == LibraryAssetKind.VIDEO.value
+            )
+        ),
     ]
     if library_asset_ids is not None:
         where.append(MixcutAsset.library_asset_id.in_(list(library_asset_ids)))

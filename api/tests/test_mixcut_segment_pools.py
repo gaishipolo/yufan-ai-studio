@@ -18,6 +18,7 @@ import uuid
 import pytest
 from auth_support import admin_headers
 from fastapi.testclient import TestClient
+from library_support import upload_image as upload_library_image
 from library_support import upload_mixcut_video as upload_image
 from sqlalchemy.exc import IntegrityError
 
@@ -322,6 +323,92 @@ def test_unclassified_assets_stay_out_of_segment_pools(client: TestClient) -> No
         headers=headers,
     )
     assert manual.status_code == 400, "未分类素材不能手动补充进段范围"
+
+
+def _insert_reference(
+    product_id: str, category_id: str, library_asset_id: str, owner_id: str
+) -> str:
+    """直接落一条剪辑库引用：加入接口现在只收视频，图片引用只能这样造。"""
+    from core.ports.library_lookup import get_library_lookup
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutAsset
+    from modules.mixcut.service import refresh_asset_projections
+
+    async def run() -> str:
+        async with get_session_factory()() as session:
+            row = MixcutAsset(
+                library_asset_id=library_asset_id,
+                product_id=product_id,
+                folder_id="",
+                category_id=category_id,
+                created_by=owner_id,
+            )
+            session.add(row)
+            await session.flush()
+            await refresh_asset_projections(
+                session, get_library_lookup(), [library_asset_id]
+            )
+            await session.commit()
+            return row.id
+
+    return asyncio.run(run())
+
+
+def test_non_video_references_stay_out_of_segment_pools(client: TestClient) -> None:
+    """剪辑素材库只收视频：历史遗留的图片引用不进候选池，计数也要对得上。
+
+    加入接口现在直接拒非视频，但规则之前入库的图片引用还在库里。候选池不能收
+    它们 —— 估算说有几条候选，真建单时就得能挑出几条；计数与明细不能各说各话。
+    """
+    headers = admin_headers(client)
+    owner_id = _admin_id(client, headers)
+    product = _product(client, headers, "只收视频")
+
+    video_id = _upload(client, headers, 1, "video")[0]
+    _add(client, headers, [video_id], product_id=product, category_id="cat_front")
+    image = upload_library_image(
+        client,
+        API,
+        headers,
+        name=f"legacy-image-{_suffix()}.png",
+        color=f"#{uuid.uuid4().hex[:6]}",
+    )
+    _insert_reference(product, "cat_front", image["id"], owner_id)
+
+    estimate = _estimate(client, headers, product, [_segment()])
+    assert estimate["segments"][0]["candidateCount"] == 1, "图片引用不算候选"
+
+    preview = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={"productId": product, "segment": _segment()},
+        headers=headers,
+    )
+    assert preview.status_code == 200, preview.text
+    data = preview.json()["data"]
+    assert data["scopeCount"] == 1, "范围内总数不能把图片算进去"
+    assert data["eligibleCount"] == 1, "可补充范围的总大小同样只算视频"
+    assert {item["libraryAssetId"] for item in data["scopeAssets"]} == {video_id}
+
+    limited = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={"productId": product, "segment": _segment(), "limit": 1},
+        headers=headers,
+    )
+    assert limited.status_code == 200, limited.text
+    limited_data = limited.json()["data"]
+    assert [item["libraryAssetId"] for item in limited_data["scopeAssets"]] == [video_id], (
+        "图片不能占掉窗口名额：limit=1 时也要拿到那条视频"
+    )
+
+    manual = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json=_order_body(product, [_segment(include=[image["id"]])]),
+        headers=headers,
+    )
+    assert manual.status_code == 400, manual.text
+    assert manual.json()["details"]["assetIds"] == [image["id"]], (
+        "手动补充一条图片要被点名拒绝，不能悄悄把它算进范围"
+    )
 
 
 def test_order_requires_a_product(client: TestClient) -> None:
