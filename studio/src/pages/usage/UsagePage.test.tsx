@@ -540,3 +540,65 @@ describe('用量看板 · 明细的金额与模板', () => {
     expect(within(freeRow).queryByText(/¥/)).toBeNull();
   });
 });
+
+describe('用量看板 · 换区间时页面不抖', () => {
+  /* 「改一下日期抖一下」的页面层守卫（2026-12-07 实测修复）。
+     抖动的两半：
+       1. 数据半 —— queryKey 一变，新 query 没有缓存，整页塌成骨架再撑回来。
+          治在 `usage.queries.ts` 的 `keepPreviousData`（用例在那边）。
+       2. 布局半 —— 提示句原先混在筛选条那一行里。那一行是可换行的 flex，
+          一句提示出现/消失都可能让整行换行，下面整片内容跟着上下挪一下。
+          治法是把提示挪进一条**高度固定**的状态行（`usage-filter-status`），
+          提示变不变都不影响它占的位置。
+
+     这里守第 2 半：提示必须落在状态行里，不能回到控件行；
+     状态行没有提示时也要在（占住位置），这样提示出现时不会把内容顶下去。 */
+  it('区间提示落在固定高度的状态行里，不在可换行的控件行里', () => {
+    render(<App entry="/usage?range=custom&start=2026-11-10" />);
+
+    const status = screen.getByTestId('usage-filter-status');
+    expect(status).toBeInTheDocument();
+    /* 缺结束日 → 提示在状态行里 */
+    expect(within(status).getByText(/未填的一端按默认取/)).toBeInTheDocument();
+    /* 状态行本身固定高度：提示出现/消失不影响它占的位置 */
+    expect(status).toHaveClass('h-4');
+  });
+
+  it('没有提示时状态行也在（占住位置）', () => {
+    render(<App />);
+    const status = screen.getByTestId('usage-filter-status');
+    expect(status).toBeInTheDocument();
+    expect(status).toHaveClass('h-4');
+    expect(within(status).queryByText(/未填的一端按默认取/)).toBeNull();
+  });
+
+  it('数据还在刷新时给一句「更新中…」，也放在状态行里', () => {
+    /* 换区间后旧数据留在屏上（keepPreviousData），数字暂时没变是正常的 ——
+       得有一句说明数据正在刷新，否则用户以为筛选没生效。 */
+    mock.overview = {
+      data: overviewResult(),
+      isLoading: false,
+      isFetching: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App />);
+    const status = screen.getByTestId('usage-filter-status');
+    expect(within(status).getByText('更新中…')).toBeInTheDocument();
+  });
+
+  it('首次加载不算「更新中」：那时本来就是骨架屏', () => {
+    mock.overview = {
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App />);
+    const status = screen.getByTestId('usage-filter-status');
+    expect(within(status).queryByText('更新中…')).toBeNull();
+  });
+});

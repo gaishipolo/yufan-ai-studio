@@ -153,6 +153,14 @@ export default function UsagePage() {
   const cost = useUsageCost(costParams, tab === 'cost');
   const records = useUsageRecords(recordsParams, tab === 'records');
 
+  /* 换区间时旧数据留在屏上（`keepPreviousData`），页面不再塌成骨架 ——
+     但也正因如此，要有一句「在更新」：否则用户盯着没变的数字，
+     会以为日期筛选没生效。首次加载不算，那次本来就是骨架屏。 */
+  const refreshing =
+    (tab === 'overview' && overview.isFetching && !overview.isLoading) ||
+    (tab === 'cost' && cost.isFetching && !cost.isLoading) ||
+    (tab === 'records' && records.isFetching && !records.isLoading);
+
   const tabItems: TabItem<TabKey>[] = [
     { value: 'overview', label: '概览' },
     { value: 'cost', label: '花费' },
@@ -232,7 +240,10 @@ export default function UsagePage() {
                   end: customEnd ?? undefined,
                 })
               }
-              className="w-[136px]"
+              /* h-[30px]：与 Segmented 的轨道同高（Segmented 是 py-1 + text-xs = 30）。
+                 日期框默认 h-8 = 32，多出的 2px 会把筛选条撑高 2px ——
+                 选中「自定义」时下面整片内容跟着挪一下。 */
+              className="h-[30px] w-[136px]"
             />
             <span className="text-meta text-ink-mute" aria-hidden>
               →
@@ -248,21 +259,9 @@ export default function UsagePage() {
                   end: event.target.value || undefined,
                 })
               }
-              className="w-[136px]"
+              className="h-[30px] w-[136px]"
             />
           </div>
-        )}
-        {range === 'custom' && (!customStart || !customEnd) && (
-          <span className="text-micro text-ink-mute">
-            未填的一端按默认取（今天 / 今天往前 30 天）
-          </span>
-        )}
-        {range === 'custom' && customSpan > MAX_RANGE_DAYS && (
-          /* 已经在前端截过了（页头显示的就是截完的那段），所以这里说的是
-             「已经这么算了」，不是「将会被截」。 */
-          <span className="text-micro text-danger">
-            区间超过 {MAX_RANGE_DAYS} 天，已按最近 {MAX_RANGE_DAYS} 天统计
-          </span>
         )}
         {tab !== 'records' && (
           <Segmented
@@ -288,6 +287,40 @@ export default function UsagePage() {
           }}
           aria-label="数据范围"
         />
+      </div>
+
+      {/* 状态行：**高度固定**，提示内容变不变都不影响它占的位置。
+          提示原先混在上面的控件行里 —— 控件行是可换行的 flex，一句提示出现或
+          消失都可能让整行换行，筛选条一换行，下面整片内容跟着上下挪一下。
+          改一次日期就抖一次的另一半真凶就在这里。
+          「更新中…」也放这儿：旧数据留在屏上（`keepPreviousData`）时，
+          数字没变是正常的，得有一句说明数据正在刷新。 */}
+      <div
+        data-testid="usage-filter-status"
+        className="mt-1.5 flex h-4 items-center gap-3 overflow-hidden text-micro"
+      >
+        {refreshing && <span className="shrink-0 text-ink-mute">更新中…</span>}
+        {range === 'custom' && (!customStart || !customEnd) && (
+          /* 窄屏放不下整句就截断，但完整文案留在 title 里 —— 截掉一半的提示
+             等于没提示（「未填的一端按默认取」被截成「未填的一端按默…」）。
+             两条区间提示互斥：缺一端时 customSpan 是 0，说不了超长。 */
+          <span
+            className="min-w-0 truncate text-ink-mute"
+            title="未填的一端按默认取（今天 / 今天往前 30 天）"
+          >
+            未填的一端按默认取（今天 / 今天往前 30 天）
+          </span>
+        )}
+        {range === 'custom' && customSpan > MAX_RANGE_DAYS && (
+          /* 已经在前端截过了（页头显示的就是截完的那段），所以这里说的是
+             「已经这么算了」，不是「将会被截」。 */
+          <span
+            className="min-w-0 truncate text-danger"
+            title={`区间超过 ${MAX_RANGE_DAYS} 天，已按最近 ${MAX_RANGE_DAYS} 天统计`}
+          >
+            区间超过 {MAX_RANGE_DAYS} 天，已按最近 {MAX_RANGE_DAYS} 天统计
+          </span>
+        )}
       </div>
 
       {tab === 'overview' ? (
