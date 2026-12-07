@@ -121,6 +121,25 @@ vi.mock('@/entities/library/api/library.queries', async (importOriginal) => {
   };
 });
 
+vi.mock('@/entities/template-case/api/case.queries', () => ({
+  /* 案例列表与写操作：页面每次渲染都会拉一次案例库（useTemplateCases），
+     不 mock 就会在 jsdom 里真发请求 —— jsdom 的默认地址是
+     http://localhost:3000，axios 的 baseURL 又是相对路径 /api/v1，
+     连不上就抛 AggregateError（本机实测 85 次、CI 失败日志里 102 次）。
+     单元测试不该打真实网络，这里补上 mock。 */
+  useTemplateCases: () => ({
+    data: { items: [], total: 0, page: 1, pageSize: 100, categories: [] },
+  }),
+  useCaseMutations: () => ({
+    create: { mutateAsync: vi.fn(), isPending: false },
+    update: { mutateAsync: vi.fn(), isPending: false },
+    offline: { mutateAsync: vi.fn(), isPending: false },
+    online: { mutateAsync: vi.fn(), isPending: false },
+    remove: { mutateAsync: vi.fn(), isPending: false },
+    restore: { mutateAsync: vi.fn(), isPending: false },
+  }),
+}));
+
 vi.mock('@/entities/library/api/library.api', () => ({
   libraryApi: { setPurpose: vi.fn(), selection: vi.fn() },
 }));
