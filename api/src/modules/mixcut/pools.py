@@ -29,7 +29,12 @@ from sqlalchemy import ColumnElement, Select, and_, distinct, false, func, not_,
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.logging import get_logger
-from core.ports.library_lookup import LibraryAssetRef, LibraryAssetState, LibraryLookup
+from core.ports.library_lookup import (
+    LibraryAssetKind,
+    LibraryAssetRef,
+    LibraryAssetState,
+    LibraryLookup,
+)
 from modules.mixcut.errors import (
     MixcutFolderNotFound,
     MixcutManualConflict,
@@ -732,6 +737,9 @@ async def _assets_from_rows(
     for library_asset_id, reference_id in representative.items():
         ref = refs.get(library_asset_id)
         if ref is None or ref.state != LibraryAssetState.ACTIVE:
+            continue
+        # 剪辑素材库只接受视频；历史图片/音频/文本引用即使还在库里，也不能进候选池。
+        if ref.kind != LibraryAssetKind.VIDEO:
             continue
         assets.append(
             PoolAsset(

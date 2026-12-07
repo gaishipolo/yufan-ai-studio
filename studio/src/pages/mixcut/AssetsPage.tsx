@@ -1962,9 +1962,9 @@ export default function MixcutAssetsPage() {
 
       <LibraryPicker
         open={pickerOpen}
-        title="从素材库加入剪辑库"
+        title="从素材库加入剪辑库（仅视频）"
         multiple
-        kinds={['video', 'image']}
+        kinds={['video']}
         onClose={() => setPickerOpen(false)}
         onConfirm={(assets) => {
           setPickerOpen(false);

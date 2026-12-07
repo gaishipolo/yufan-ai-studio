@@ -14,6 +14,7 @@ from core.config import get_settings
 from core.context import CurrentUser
 from core.logging import get_logger
 from core.ports.library_lookup import (
+    LibraryAssetKind,
     LibraryAssetRef,
     LibraryAssetState,
     LibraryLookup,
@@ -24,6 +25,7 @@ from db.base import utcnow
 from db.session import get_session_factory
 from modules.mixcut.errors import (
     MixcutAssetNotFound,
+    MixcutAssetNotVideo,
     MixcutAssetUnreadable,
     MixcutCategoryNotFound,
     MixcutCategoryRequired,
@@ -525,6 +527,16 @@ class MixcutAssetService:
         missing = [asset_id for asset_id in wanted if asset_id not in readable]
         if missing:
             raise MixcutAssetUnreadable(details={"assetIds": missing[:20]})
+
+        refs = await self.lookup.get_many(self.session, wanted)
+        not_video = [
+            asset_id
+            for asset_id in wanted
+            if (ref := refs.get(asset_id)) is not None
+            and ref.kind != LibraryAssetKind.VIDEO
+        ]
+        if not_video:
+            raise MixcutAssetNotVideo(details={"assetIds": not_video[:20]})
 
         # 同一产品+同一文件夹内同一原片唯一：请求内重复、以及目标位置已存在的都算跳过。
         existing = await self._library_ids_at(product_id, folder_id, wanted)

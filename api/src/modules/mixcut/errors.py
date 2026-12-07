@@ -39,6 +39,14 @@ class MixcutAssetUnreadable(AppError):
     http_status = 400
 
 
+class MixcutAssetNotVideo(AppError):
+    """剪辑素材库只接受视频：图片/音频/文本没有可剪辑的时间线。"""
+
+    code = errors.code(422, 9)
+    message = "只能加入视频素材，请从素材库选择视频"
+    http_status = 422
+
+
 class MixcutLocationInvalid(AppError):
     #: 400/1-9 已被本模块占满，位置不合法用 422 段（语义就是「参数不可处理」）。
     code = errors.code(422, 1)

@@ -120,6 +120,85 @@ def upload_image(
     return response.json()["data"]
 
 
+_MIXCUT_VIDEO: tuple[str, int] | None = None
+
+
+def _mixcut_test_video() -> tuple[str, int]:
+    """一份共享的极小 mp4：只给真正走渲染的混剪用例当输入，生成一次。"""
+    global _MIXCUT_VIDEO
+    if _MIXCUT_VIDEO is not None:
+        return _MIXCUT_VIDEO
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    import imageio_ffmpeg
+
+    with tempfile.TemporaryDirectory(prefix="mixcut-fixture-") as folder:
+        path = Path(folder) / "clip.mp4"
+        subprocess.run(
+            [
+                imageio_ffmpeg.get_ffmpeg_exe(),
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=64x64:rate=10:duration=1",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                str(path),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        data = path.read_bytes()
+    key = put_blob("mixcut-tests/sample.mp4", data, "video/mp4")
+    _MIXCUT_VIDEO = (key, len(data))
+    return _MIXCUT_VIDEO
+
+
+def upload_mixcut_video(
+    client: TestClient,
+    api: str,
+    headers: dict[str, str],
+    *,
+    name: str = "clip.mp4",
+    color: str = "purple",
+    fmt: str = "PNG",
+) -> dict[str, Any]:
+    """剪辑库用例专用的视频资产：真实落一份小 mp4，元数据走库。
+
+    混剪只接受视频；这些用例原来用 `upload_image` 图省事，会让「只收视频」的
+    校验失去测试意义。`client/api/headers/color/fmt` 保留是为了调用点不必改形参。
+    """
+    key, size = _mixcut_test_video()
+    asset_id = insert_asset(
+        name=name,
+        kind="video",
+        mime_type="video/mp4",
+        owner_id="u_001",
+        state="active",
+        storage_key=key,
+        size_bytes=size,
+        duration=1.0,
+        width=64,
+        height=64,
+        has_audio=False,
+    )
+    return {
+        "id": asset_id,
+        "name": name,
+        "kind": "video",
+        "mimeType": "video/mp4",
+        "sizeBytes": size,
+        "duration": 1.0,
+    }
+
+
 def insert_asset(**fields: Any) -> str:
     """直接插一行资产（造草稿用）。
 

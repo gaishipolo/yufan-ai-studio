@@ -11,6 +11,7 @@ HTTP 外部行为 + 真正发给 LLM 的请求形状（原始字节、提示词�
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -129,6 +130,34 @@ def _create_tag(client: TestClient, headers: dict[str, str]) -> str:
     return str(response.json()["data"]["id"])
 
 
+def _insert_non_video_reference(owner_id: str, library_asset_id: str) -> str:
+    """非视频引用不能再走加入接口（那里现在直接 422）；直接落一行引用，
+    保留「分类入口自己也要拒绝非视频」的防线测试。"""
+    from core.ports.library_lookup import get_library_lookup
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutAsset
+    from modules.mixcut.service import refresh_asset_projections
+
+    async def run() -> str:
+        async with get_session_factory()() as session:
+            row = MixcutAsset(
+                library_asset_id=library_asset_id,
+                product_id="",
+                folder_id="",
+                category_id=None,
+                created_by=owner_id,
+            )
+            session.add(row)
+            await session.flush()
+            await refresh_asset_projections(
+                session, get_library_lookup(), [library_asset_id]
+            )
+            await session.commit()
+            return row.id
+
+    return asyncio.run(run())
+
+
 def _video_reference(
     client: TestClient,
     headers: dict[str, str],
@@ -156,6 +185,8 @@ def _video_reference(
         visibility=visibility,
         name=f"分类素材-{uuid.uuid4().hex[:6]}.mp4",
     )
+    if kind != "video":
+        return _insert_non_video_reference(owner_id, library_asset_id), library_asset_id
     added = client.post(
         f"{API}/mixcut/assets",
         json={"libraryAssetIds": [library_asset_id]},

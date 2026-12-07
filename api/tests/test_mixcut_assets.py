@@ -11,7 +11,8 @@ from typing import Any, cast
 import pytest
 from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import upload_image
+from library_support import upload_image as upload_library_image
+from library_support import upload_mixcut_video as upload_image
 
 from modules.mixcut.errors import MixcutFolderMoveInvalid
 from modules.mixcut.service import MixcutAssetService
@@ -129,6 +130,23 @@ def test_mixcut_assets_lifecycle(client: TestClient) -> None:
 
     original = client.get(f"{API}/library/assets/{first['id']}", headers=headers)
     assert original.status_code == 200, "移出剪辑库不能删除素材库原片"
+
+
+def test_mixcut_rejects_non_video_assets(client: TestClient) -> None:
+    """剪辑素材库只收视频：图片/音频/文本在加入接口就被拒，不等到渲染才失败。"""
+    headers = admin_headers(client)
+    image = upload_library_image(
+        client, API, headers, name="mixcut-not-video.png", color="red"
+    )
+
+    response = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": [image["id"]], "categoryId": "cat_front"},
+        headers=headers,
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["details"]["assetIds"] == [image["id"]]
 
 
 def test_mixcut_reference_detail_and_duplicates(client: TestClient) -> None:

@@ -18,7 +18,7 @@ import uuid
 import pytest
 from auth_support import admin_headers
 from fastapi.testclient import TestClient
-from library_support import upload_image
+from library_support import upload_mixcut_video as upload_image
 from sqlalchemy.exc import IntegrityError
 
 from modules.mixcut import scope_config as sc
@@ -43,12 +43,14 @@ def _seed_library_assets(count: int, *, owner_id: str, label: str) -> list[str]:
         async with get_session_factory()() as session:
             rows = [
                 LibraryAsset(
-                    name=f"seed-{label}-{index:03d}.png",
-                    kind="image",
-                    mime_type="image/png",
+                    name=f"seed-{label}-{index:03d}.mp4",
+                    kind="video",
+                    mime_type="video/mp4",
                     size_bytes=1024,
-                    width=4,
-                    height=4,
+                    duration=1.0,
+                    width=64,
+                    height=64,
+                    has_audio=False,
                     owner_id=owner_id,
                     visibility="personal",
                     state="active",
