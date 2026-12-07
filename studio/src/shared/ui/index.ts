@@ -38,6 +38,7 @@ export type { ChipTone } from './Chip';
 
 export { CoverImage } from './CoverImage';
 export type { CoverImageProps } from './CoverImage';
+export { ProtectedCoverImage } from './ProtectedCoverImage';
 
 export { ContentCard, CardBadge, CardSpec } from './ContentCard';
 export type { ContentCardProps, CardBadgeTone } from './ContentCard';

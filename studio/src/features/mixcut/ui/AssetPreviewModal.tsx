@@ -1,6 +1,6 @@
 import { useMixcutAssetDetail, useMixcutAssetVideo } from '@/entities/mixcut/api/mixcut.queries';
 import { formatDuration } from '@/shared/lib/format';
-import { CoverImage, Modal, Notice } from '@/shared/ui';
+import { Modal, Notice, ProtectedCoverImage } from '@/shared/ui';
 
 interface AssetPreviewModalProps {
   open: boolean;
@@ -45,7 +45,7 @@ export function AssetPreviewModal({ open, referenceId, onClose }: AssetPreviewMo
                 <track kind="captions" />
               </video>
             ) : (
-              <CoverImage
+              <ProtectedCoverImage
                 src={asset.coverUrl ?? undefined}
                 seed={asset.libraryAssetId}
                 alt={asset.name}
