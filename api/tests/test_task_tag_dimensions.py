@@ -208,9 +208,8 @@ async def test_ops_endpoint_lists_dimensions_and_saves_choice(
     # 顺序不作断言：取值按 (created_at, id) 排，而同一批创建的标签 created_at
     # 相同 → 退化成按随机 id 排。顺序不是这个端点的契约，写死顺序就是写了个
     # 靠运气过的用例（换一批 uuid 就会红）。
-    assert sorted(value["name"] for value in dimensions[tagged_task["dimProduct"]]["values"]) == sorted(
-        [TAG_3030, TAG_T35]
-    )
+    values = dimensions[tagged_task["dimProduct"]]["values"]
+    assert sorted(value["name"] for value in values) == sorted([TAG_3030, TAG_T35])
     assert body["configured"] == []
 
     response = client.put(
