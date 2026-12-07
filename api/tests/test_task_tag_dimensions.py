@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import os
 import uuid
 from collections.abc import AsyncIterator
 
@@ -206,10 +205,12 @@ async def test_ops_endpoint_lists_dimensions_and_saves_choice(
     dimensions = {item["id"]: item for item in body["dimensions"]}
     assert tagged_task["dimProduct"] in dimensions
     assert dimensions[tagged_task["dimProduct"]]["name"] == DIM_PRODUCT
-    assert [value["name"] for value in dimensions[tagged_task["dimProduct"]]["values"]] == [
-        TAG_3030,
-        TAG_T35,
-    ]
+    # 顺序不作断言：取值按 (created_at, id) 排，而同一批创建的标签 created_at
+    # 相同 → 退化成按随机 id 排。顺序不是这个端点的契约，写死顺序就是写了个
+    # 靠运气过的用例（换一批 uuid 就会红）。
+    assert sorted(value["name"] for value in dimensions[tagged_task["dimProduct"]]["values"]) == sorted(
+        [TAG_3030, TAG_T35]
+    )
     assert body["configured"] == []
 
     response = client.put(
