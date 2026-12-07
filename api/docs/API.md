@@ -7824,6 +7824,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `key` | `string` | 是 |  |
 | `categoryId` | `string` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
+| `clipDurationSec` | `number \| null` | 否 |  |
 | `folderIds` | `string[]` | 否 |  |
 | `includeAssetIds` | `string[]` | 否 |  |
 | `excludeAssetIds` | `string[]` | 否 |  |
@@ -7840,6 +7841,8 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `width` | `number \| null` | 否 |  |
 | `height` | `number \| null` | 否 |  |
 | `hasAudio` | `boolean` | 否 |  |
+| `startSec` | `number \| null` | 否 |  |
+| `clipDurationSec` | `number \| null` | 否 |  |
 
 ### `MixcutPoolAssetOut`
 
@@ -8000,6 +8003,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `key` | `string` | 是 |  |
 | `categoryId` | `string` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
+| `clipDurationSec` | `number \| null` | 否 |  |
 
 ### `MixcutSegmentCountOut`
 

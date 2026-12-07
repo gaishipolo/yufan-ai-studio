@@ -1654,6 +1654,7 @@ export interface MixcutOrderSegment {
   key: string;
   categoryId: string;
   tagIds?: string[];
+  clipDurationSec?: number | null;
   folderIds?: string[];
   includeAssetIds?: string[];
   excludeAssetIds?: string[];
@@ -1669,6 +1670,8 @@ export interface MixcutPickOut {
   width?: number | null;
   height?: number | null;
   hasAudio?: boolean;
+  startSec?: number | null;
+  clipDurationSec?: number | null;
 }
 
 /** 池子里的一个原片（按原片去重，带代表引用所在目录与标签）。 */
@@ -1804,6 +1807,7 @@ export interface MixcutSegment {
   key: string;
   categoryId: string;
   tagIds?: string[];
+  clipDurationSec?: number | null;
 }
 
 /** 工单详情里的段池规模：只给数量，不回传大池。 */

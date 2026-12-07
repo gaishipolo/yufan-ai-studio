@@ -21975,6 +21975,18 @@
             "type": "array",
             "title": "Tagids"
           },
+          "clipDurationSec": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipdurationsec"
+          },
           "folderIds": {
             "items": {
               "type": "string"
@@ -22060,6 +22072,28 @@
             "type": "boolean",
             "title": "Hasaudio",
             "default": false
+          },
+          "startSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startsec"
+          },
+          "clipDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipdurationsec"
           }
         },
         "type": "object",
@@ -22641,6 +22675,18 @@
             },
             "type": "array",
             "title": "Tagids"
+          },
+          "clipDurationSec": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipdurationsec"
           }
         },
         "type": "object",

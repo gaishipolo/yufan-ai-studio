@@ -156,13 +156,23 @@ async def _render(
                     async for chunk in storage.iter_chunks(ref.storage_key):
                         await asyncio.to_thread(handle.write, chunk)
             is_image = ref.kind == LibraryAssetKind.IMAGE
+            clip = pick.get("clipDurationSec")
+            start = float(pick.get("startSec") or 0.0)
             duration = float(pick.get("durationSec") or (3.0 if is_image else 1.0))
+            total_sec = ref.duration_ms / 1000 if ref.duration_ms else None
+            if total_sec is not None:
+                # 片段不能越过原片尾部，否则会截出比设定更短的一段
+                duration = max(0.1, min(duration, max(0.1, total_sec - start)))
             segments.append(
                 RenderSegment(
                     path=path,
                     duration=duration,
                     has_audio=bool(ref.has_audio) and not is_image,
                     is_image=is_image,
+                    start=start,
+                    # 只有「片段时长」这条路才需要真的裁剪：整段原片时命令与
+                    # 一期逐字相同（不裁剪），有片段时长时视频链要加 trim。
+                    trim=clip is not None and not is_image,
                 )
             )
 

@@ -44,10 +44,14 @@ def _pool(key: str, *durations: float | None) -> SegmentPool:
     )
 
 
-def _config(count: int = 3) -> MixcutOrderConfig:
+def _config(count: int = 3, clip: float | None = None) -> MixcutOrderConfig:
     return MixcutOrderConfig(
         segments=[
-            MixcutOrderSegment(key=f"s{index}", category_id=f"cat_s{index}")
+            MixcutOrderSegment(
+                key=f"s{index}",
+                category_id=f"cat_s{index}",
+                clip_duration_sec=clip,
+            )
             for index in range(count)
         ],
         limits=MixcutFrameworkLimits(asset_max_uses_per_order=1),
@@ -72,10 +76,11 @@ def _generate(
     limits: ScopeLimits,
     cut_count: int = 1,
     seed: str = "seed",
+    clip: float | None = None,
 ):
     monkeypatch.setattr(orders_module, "get_scope_limits", lambda: limits)
     service = MixcutOrderService.__new__(MixcutOrderService)
-    return service._generate(_config(len(pools)), pools, cut_count, seed)
+    return service._generate(_config(len(pools), clip=clip), pools, cut_count, seed)
 
 
 def test_long_asset_is_not_selected(
@@ -138,6 +143,86 @@ def test_unknown_duration_keeps_old_behavior(
 
     assert shortage is None
     assert generated[0][0]["assetId"] == "s0-0"
+
+
+def test_segment_clip_duration_reaches_the_picks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pools = {"s0": _pool("s0", 30.0)}
+
+    generated, shortage = _generate(
+        monkeypatch, pools, limits=_limits(asset=100, cut=100), clip=2.0
+    )
+
+    assert shortage is None
+    pick = generated[0][0]
+    assert pick["clipDurationSec"] == 2.0
+    assert pick["startSec"] == 0.0, "入点本批恒为 0：随机入点属于选材策略"
+    assert pick["durationSec"] == 2.0, "片段时长就是这一段在成片里占的长度"
+
+
+def test_picks_have_no_clip_fields_without_the_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pools = {"s0": _pool("s0", 30.0)}
+
+    generated, shortage = _generate(
+        monkeypatch, pools, limits=_limits(asset=100, cut=100)
+    )
+
+    assert shortage is None
+    pick = generated[0][0]
+    assert "clipDurationSec" not in pick, "没设片段时长时不写这两个键"
+    assert "startSec" not in pick
+    assert pick["durationSec"] == 30.0, "默认仍是整段原片"
+
+
+def test_clip_duration_is_what_the_limits_measure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """40 秒原片只取 2 秒：单段上限 20 秒也该选它。
+
+    上限量的是**用进成片的长度**，不是原片有多长 —— 否则设了片段时长后
+    长素材反而选不上。
+    """
+    pools = {"s0": _pool("s0", 40.0, 10.0)}
+
+    generated, shortage = _generate(
+        monkeypatch, pools, limits=_limits(asset=20, cut=100), clip=2.0
+    )
+
+    assert shortage is None
+    assert generated[0][0]["assetId"] == "s0-0"
+
+
+def test_clip_duration_counts_toward_the_cut_total(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pools = {
+        "s0": _pool("s0", 40.0),
+        "s1": _pool("s1", 40.0),
+        "s2": _pool("s2", 40.0),
+    }
+
+    generated, shortage = _generate(
+        monkeypatch, pools, limits=_limits(asset=100, cut=10), clip=2.0
+    )
+
+    assert shortage is None, "每段 2 秒，三段共 6 秒，在 10 秒上限内"
+    assert sum(pick["durationSec"] for pick in generated[0]) == 6.0
+
+
+def test_clip_duration_is_capped_by_the_source_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pools = {"s0": _pool("s0", 1.5)}
+
+    generated, shortage = _generate(
+        monkeypatch, pools, limits=_limits(asset=100, cut=100), clip=5.0
+    )
+
+    assert shortage is None
+    assert generated[0][0]["durationSec"] == 1.5, "片段不能比原片还长"
 
 
 def test_same_seed_is_reproducible_under_limits(

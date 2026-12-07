@@ -24,6 +24,14 @@ class MixcutSegment(CamelModel):
     key: str = Field(min_length=1, max_length=40)
     category_id: str
     tag_ids: list[str] = Field(default_factory=list)
+    #: 这一段每条成片从选中的原片里取多长（秒）。
+    #:
+    #: 不填 = 取整段原片（一期行为，成片与渲染命令都不变）。填了则从原片
+    #: **开头**取这一段；随机/自动入点属于选材策略，留给后续批次。
+    #:
+    #: 字段挂在框架段上而不是工单段：「每段多长」是配方的一部分（规则 = 选哪些
+    #: 素材、每段多长、什么顺序），框架复用时自然带着它，工单段继承同一个字段。
+    clip_duration_sec: float | None = Field(default=None, gt=0)
 
 
 class MixcutOrderSegment(MixcutSegment):
@@ -121,6 +129,7 @@ def as_order_config(config: MixcutFrameworkConfig) -> MixcutOrderConfig:
                 key=segment.key,
                 category_id=segment.category_id,
                 tag_ids=list(segment.tag_ids),
+                clip_duration_sec=segment.clip_duration_sec,
             )
             for segment in config.segments
         ],
@@ -137,6 +146,7 @@ def as_framework_config(config: MixcutOrderConfig) -> MixcutFrameworkConfig:
                 key=segment.key,
                 category_id=segment.category_id,
                 tag_ids=list(segment.tag_ids),
+                clip_duration_sec=segment.clip_duration_sec,
             )
             for segment in config.segments
         ],

@@ -1348,7 +1348,7 @@ class MixcutOrderService:
                     continue
                 if usage.get(asset.library_asset_id, 0) >= cap:
                     continue
-                duration = self._asset_duration_sec(asset)
+                duration = self._segment_duration_sec(segment, asset)
                 if duration is not None and duration > max_asset_duration_sec:
                     continue
                 pairs.append((asset, duration))
@@ -1411,17 +1411,48 @@ class MixcutOrderService:
         duration_ms = asset.ref.duration_ms
         return None if duration_ms is None else duration_ms / 1000.0
 
+    @staticmethod
+    def _segment_duration_sec(
+        segment: MixcutOrderSegment, asset: PoolAsset
+    ) -> float | None:
+        """这一段用这条原片时的实际片段时长。
+
+        段里设了片段时长就取它（不超过原片总长），没设就是整段原片。
+
+        时长上限按**片段时长**算：设了片段时长后，原片再长也不该被单段上限
+        拒掉 —— 实际只用其中几秒。一条成片的总时长上限同理。
+        """
+        total = MixcutOrderService._asset_duration_sec(asset)
+        clip = segment.clip_duration_sec
+        if clip is None:
+            return total
+        if total is None:
+            return clip
+        return min(clip, total)
+
     def _pick(self, segment: MixcutOrderSegment, asset: PoolAsset) -> dict[str, object]:
         ref = asset.ref
-        return {
+        clip = segment.clip_duration_sec
+        if clip is None:
+            duration: float | None = ref.duration_ms / 1000 if ref.duration_ms else None
+        else:
+            total = self._asset_duration_sec(asset)
+            duration = clip if total is None else min(clip, total)
+        pick: dict[str, object] = {
             "segmentKey": segment.key,
             "categoryId": segment.category_id,
             "assetId": asset.library_asset_id,
             "name": ref.name,
-            "durationSec": (
-                ref.duration_ms / 1000 if ref.duration_ms else None
-            ),
+            # 片段时长：默认整段原片（一期行为），设了片段时长就是那一段。
+            # 消费方（审片页显示、worker 渲染）都按这一个口径读。
+            "durationSec": duration,
             "width": ref.width or None,
             "height": ref.height or None,
             "hasAudio": ref.has_audio,
         }
+        if clip is not None:
+            # 片段入出点：入点本批恒为 0 —— 随机/自动入点属于**选材策略**，
+            # 那一批再定；这一批先把「片段有入出点」这件事落到数据上。
+            pick["startSec"] = 0.0
+            pick["clipDurationSec"] = clip
+        return pick

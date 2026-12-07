@@ -750,10 +750,19 @@ class MixcutPickOut(CamelModel):
     category_id: str
     asset_id: str
     name: str
+    #: 这一段在成片里占多长（秒）。默认是**整段原片**的时长；段里设了片段
+    #: 时长后，这里是那一段的长度（不会超过原片总长）。
+    #:
+    #: 为什么不是「原片总长」：审片页与任务卡片都用它显示「这段有多长」，
+    #: 报原片总长会让人以为成片里塞了整条素材。
     duration_sec: float | None = None
     width: int | None = None
     height: int | None = None
     has_audio: bool = False
+    #: 片段入点（秒）：从原片哪里开始取。None = 从头开始。
+    start_sec: float | None = None
+    #: 用户为这一段设的片段时长（秒）；None = 没设，取整段原片。
+    clip_duration_sec: float | None = None
 
 
 class MixcutRenderOut(CamelModel):
