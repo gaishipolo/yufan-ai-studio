@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import {
   useLibrarySelection,
   useLibrarySelectionInfinite,
   useLibraryTags,
 } from '@/entities/library/api/library.queries';
-import { scopeFilterIds } from '@/entities/library/model/tagTree';
+import { scopeFilterIds, selectableTags, tagLabel } from '@/entities/library/model/tagTree';
 import { KIND_LABEL, viewQuery } from '@/entities/library/model/types';
-import type { SpecSlotOut } from '@/shared/api/schema';
-import { CoverImage, Segmented } from '@/shared/ui';
+import type { LibraryTagStatOut, SpecSlotOut } from '@/shared/api/schema';
+import { CoverImage, SearchInput, Segmented } from '@/shared/ui';
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { cn } from '@/shared/lib/cn';
 import { AssetChip } from '@/entities/library/ui/AssetChip';
 import { AssetHoverPreview } from '@/entities/library/ui/AssetHoverPreview';
@@ -84,13 +85,32 @@ export function SlotMediaPicker({
   });
   /* 用户在这个槽位里又挑的标签（可空）：同维度是或、跨维度是且。 */
   const [picked, setPicked] = useState<string[]>([]);
+  /* 标签区默认收起。
+     一格能列几十个取值（生产上「产品1」下面那片），常驻着把素材网格整个
+     顶到屏幕外 —— 而多数时候根本用不着筛。收起时留一行摘要。 */
+  const [tagsOpen, setTagsOpen] = useState(false);
+  /* 搜索默认收起：图标一枚，点开才有输入框。 */
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [keyword, setKeyword] = useState('');
+  /* 每敲一个字就发一次请求没有意义：防抖后再进 queryKey。 */
+  const debouncedKeyword = useDebouncedValue(keyword, 300);
+  /* 展开后把光标放进搜索框：点开搜索却不聚焦，用户还得再点一次输入框。
+     不用 `autoFocus`（a11y 规则不让：抢焦点对键盘用户是干扰），
+     改成展开的那一刻由脚本聚焦。 */
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus();
+  }, [searchOpen]);
   /* 是否翻完全部。换槽位 / 换候选集时回到首屏 —— 上一格点过「显示全部」，
      不该让下一格一上来就发一串翻页请求。 */
   const [showAll, setShowAll] = useState(false);
-  /* 换槽位 = 换候选集，之前挑的标签可能已经在范围外：清掉重来。 */
+  /* 换槽位 = 换候选集，之前挑的标签可能已经在范围外：清掉重来。
+     搜索词同理 —— 上一个槽位的关键词在这一格多半搜不到东西，
+     留着会让用户以为这一格没有素材。 */
   useEffect(() => {
     setPicked([]);
     setShowAll(false);
+    setKeyword('');
   }, [scopeKey, slot.key]);
 
   /*
@@ -108,6 +128,9 @@ export function SlotMediaPicker({
   const selectionParams = {
     kind,
     tagIds: filterIds.length ? filterIds : undefined,
+    /* 搜索只在**当前可选的范围**里找：候选集 + 已挑的标签已经收窄过，
+       再叠加关键词才是「在这一格里搜」。 */
+    ...(debouncedKeyword.trim() ? { keyword: debouncedKeyword.trim() } : {}),
   };
   const list = useLibrarySelection({ ...selectionParams, pageSize: PAGE_SIZE });
   /* 「显示全部」走翻页：每页最多 100，和后端 PageDep 的 le 一致。
@@ -155,6 +178,31 @@ export function SlotMediaPicker({
      状态不该让一个没有插入点的槽位画出一个打了字也不生效的输入框。 */
   const editingText = canEditText && mode === 'text';
 
+  /* 收起时那一行要说出「现在筛在什么上」：只写「标签筛选」的话，
+     用户看着缩略图不知道这批是筛过的。取**完整路径**（父 / 名）——
+     同名的取值在不同维度下不是一回事（截图里「6036」与「T35」并排）。 */
+  const pickedLabels = useMemo(() => {
+    const byId = new Map((tags.data ?? []).map(tag => [tag.id, tag]));
+    return picked
+      .map(id => byId.get(id))
+      .filter((tag): tag is LibraryTagStatOut => !!tag)
+      .map(tag => tagLabel(tag));
+  }, [picked, tags.data]);
+
+  /* 这一格**实际能列出来的**标签数。
+
+     口径必须与 `TagFilter` 画出来的那一行完全一致，否则会出现
+     「折叠头在、点开是空的」：`TagFilter` 要过三关 ——
+     ① 有素材（`onlyWithAssets`）、② 不是候选集本身（`excludeIds`）、
+     ③ 是叶子（`single` 下只列能打在素材上的词）。
+     只数第一关的话，全是候选集标签或全是分组维度时会数出个数，
+     展开却一行胶囊都没有。 */
+  const selectableTagCount = useMemo(() => {
+    const withAssets = (tags.data ?? []).filter(tag => (tag.assetCount ?? 0) > 0);
+    const scopeSet = new Set(scope);
+    return selectableTags(withAssets).filter(tag => !scopeSet.has(tag.id)).length;
+  }, [tags.data, scope]);
+
   return (
     // 槽位是「卡片里的凹槽」：比面板暗一档、带内描边，里面的缩略图才有地方可放。
     <div className="rounded-xl border border-line bg-canvas/45 p-2.5 shadow-well">
@@ -173,6 +221,29 @@ export function SlotMediaPicker({
             *
           </span>
         )}
+        {/* 搜索：点一下才出输入框。收成一枚图标贴在槽位名旁边 ——
+            它筛的就是这一格，摆在名字边上才知道搜的是哪一格；
+            而多数时候根本不用搜，位置也让给网格。 */}
+        {!editingText && (
+          <button
+            type="button"
+            onClick={() => setSearchOpen(open => !open)}
+            aria-expanded={searchOpen}
+            aria-label={searchOpen ? '收起搜索' : '搜索素材'}
+            title={searchOpen ? '收起搜索' : '搜索素材'}
+            className={cn(
+              /* self-center：这一行是 items-baseline（文字按基线对齐），
+                 按钮按基线排会往下沉。 */
+              'grid size-5 shrink-0 place-items-center self-center rounded transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+              searchOpen
+                ? 'bg-panel-soft text-ink'
+                : 'text-ink-mute hover:bg-panel-soft hover:text-ink',
+            )}
+          >
+            <Search size={12} />
+          </button>
+        )}
         {/* 改成提示词时不再数素材：这一刻没有「已选几张」这回事，
             数字回读交给输入框下面那行。 */}
         {!editingText && (
@@ -189,6 +260,19 @@ export function SlotMediaPicker({
           </span>
         )}
       </div>
+
+      {/* 搜索框：搜的是**当前可选的那批**（候选集 + 已挑标签之内），
+          不是全库 —— 全库搜出来的图这一格根本不能选。 */}
+      {searchOpen && !editingText && (
+        <SearchInput
+          ref={searchRef}
+          value={keyword}
+          onChange={event => setKeyword(event.target.value)}
+          aria-label={`搜索${slot.label || slot.key}的${label}`}
+          placeholder={`按名称搜索这批${label}`}
+          wrapperClassName="mt-1.5"
+        />
+      )}
 
       {/* 填法：挑素材 / 直接写提示词里这一格。只在**这一格真有插入点**时出现
           （`hasFallbackSlotRef`）—— 没有插入点时敲的字不会进提示词。 */}
@@ -259,16 +343,64 @@ export function SlotMediaPicker({
 
           一级维度行不显示（那只是分组头，范围已经由候选集定死）；
           候选集里的标签本身也不列 —— 它就是范围，列出来点了等于没筛。 */}
+      {/* 标签筛选：**默认收起**。
+          一格的候选集可能挂着几十个取值（生产上「产品1」下面那片就是），
+          常驻着把素材网格整个顶到屏幕外，而这页的主角是素材本身。
+          收起时留一行摘要（当前筛在什么上），点开才展开胶囊。
+
+          摘要取**完整路径**（父 / 名）：截图里「正面图」「6036」并排，
+          只写短名会分不清是哪个维度的取值。 */}
       <div className="mt-2">
-        <TagFilter
-          tags={tags.data ?? []}
-          onlyWithAssets
-          hideTopLevel
-          excludeIds={scope}
-          single
-          value={picked}
-          onChange={setPicked}
-        />
+        {/* 这批素材身上一个标签都没有时**整块都不画**（折叠头也不画）：
+            画一个「标签筛选 ▸」点开是空的，用户只会以为这一格漏了功能。 */}
+        {selectableTagCount > 0 && (
+          <>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTagsOpen(open => !open)}
+                aria-expanded={tagsOpen}
+                aria-label={tagsOpen ? '收起标签筛选' : '展开标签筛选'}
+                className="flex min-w-0 items-center gap-1 text-micro text-ink-mute transition-colors hover:text-primary-deep"
+              >
+                <ChevronDown
+                  size={11}
+                  className={cn('shrink-0 transition-transform', !tagsOpen && '-rotate-90')}
+                />
+                <span>标签筛选</span>
+                {pickedLabels.length > 0 && (
+                  <span className="truncate text-ink-soft">· {pickedLabels.join(' / ')}</span>
+                )}
+              </button>
+              {picked.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPicked([])}
+                  aria-label="清除标签筛选"
+                  className="inline-flex shrink-0 items-center gap-0.5 text-micro text-ink-mute hover:text-primary-deep"
+                >
+                  <X size={10} /> 清除
+                </button>
+              )}
+            </div>
+            {tagsOpen && (
+              <div className="mt-1.5">
+                {/* 标题与「清除」由上面的折叠头承担，这里只出胶囊 ——
+                    否则一行里会出现两个「标签筛选」。 */}
+                <TagFilter
+                  tags={tags.data ?? []}
+                  onlyWithAssets
+                  hideTopLevel
+                  excludeIds={scope}
+                  single
+                  value={picked}
+                  onChange={setPicked}
+                  hideTitle
+                />
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       {showAll && isError && (
@@ -294,7 +426,13 @@ export function SlotMediaPicker({
       ) : items.length === 0 ? (
         showAll && isError ? null : (
         <p className="py-4 text-center text-meta text-ink-mute">
-          {scope.length ? '这个标签下还没有素材，去资产库给它打上标签。' : `还没有${label}。`}
+          {/* 搜索没命中与「这批素材本来就没有」是两回事：
+              说成后者，用户会跑去资产库上传素材。 */}
+          {debouncedKeyword.trim()
+            ? `没有匹配「${debouncedKeyword.trim()}」的${label}。`
+            : scope.length
+              ? '这个标签下还没有素材，去资产库给它打上标签。'
+              : `还没有${label}。`}
         </p>
         )
       ) : (
