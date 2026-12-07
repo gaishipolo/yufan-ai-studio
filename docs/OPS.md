@@ -551,7 +551,7 @@ app doctor --strict
 | `MIXCUT_RENDER_TIMEOUT_SEC` | `900` | 单条 ffmpeg 超时；队列租约自动多 60 秒 |
 | `MIXCUT_FFMPEG_THREADS` | `2` | 限制单条渲染吃满 CPU；`0` 交给 ffmpeg |
 
-混剪范围限制不在 `.env`，而在 OPS「运行时配置 → 混剪」分组：单段候选池上限 5000、手动补充/取消各 500、文件夹深度 8、默认含子树 true；保存后热生效，超限返回 413 与 `count/maxPool/hardCount`。
+混剪范围限制不在 `.env`，而在 OPS「运行时配置 → 混剪」分组：单段候选池上限 5000、手动补充/取消各 500、单段素材最长 30 秒、单条成片最长 45 秒、文件夹深度 8、默认含子树 true；保存后热生效。候选池超限返回 413 与 `count/maxPool/hardCount`；时长上限在选材生成时生效，超出时预估可出条数减少。
 
 存储/归档必须指向生产 MinIO/S3；`/static` 只在本地驱动存在。
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import random
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -1281,7 +1281,8 @@ class MixcutOrderService:
         *,
         usage: dict[str, int] | None = None,
     ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
-        """按段池随机凑整单：一条成片里同一原片只出现一次，全单遵守使用上限。"""
+        """按段池随机凑整单：一条成片里同一原片只出现一次，全单遵守使用上限；
+        单段素材与单条成片的时长上限从 OPS 运行时配置读取。"""
         # 段为空只可能来自 v1 旧工单的兜底配置（07 清场前）：宁可报「素材不够」，
         # 也不能悄悄建出没有 pick 的空成片。details 里要写明原因——空的 segmentKey
         # 只会让用户以为是目录/标签配错，其实是配置版本过旧。
@@ -1295,34 +1296,120 @@ class MixcutOrderService:
         cap = max(1, config.limits.asset_max_uses_per_order)
         usage = dict(usage or {})
         generated: list[list[dict[str, object]]] = []
+        limits = get_scope_limits()
 
         for index in range(cut_count):
             rng = random.Random(f"{seed}:{index}")
-            used: set[str] = set()
-            picks: list[dict[str, object]] = []
-            for segment in config.segments:
-                pool = pools.get(segment.key)
-                assets = pool.assets if pool is not None else ()
-                available = [
-                    asset
-                    for asset in assets
-                    if asset.library_asset_id not in used
-                    and usage.get(asset.library_asset_id, 0) < cap
-                ]
-                if not available:
-                    return generated, Shortage(
-                        segment_key=segment.key,
-                        available=len(assets),
-                        missing=cut_count - index,
-                    )
-                asset = rng.choice(available)
-                used.add(asset.library_asset_id)
-                usage[asset.library_asset_id] = (
-                    usage.get(asset.library_asset_id, 0) + 1
+            picks, failed_segment, available = self._pick_cut(
+                rng,
+                config.segments,
+                pools,
+                usage,
+                cap,
+                limits.asset_max_duration_sec,
+                limits.cut_max_duration_sec,
+            )
+            if picks is None:
+                return generated, Shortage(
+                    segment_key=failed_segment,
+                    available=available,
+                    missing=cut_count - index,
+                    reason="在单段或单条时长上限内凑不出可用组合",
                 )
-                picks.append(self._pick(segment, asset))
+            for pick in picks:
+                asset_id = str(pick["assetId"])
+                usage[asset_id] = usage.get(asset_id, 0) + 1
             generated.append(picks)
         return generated, None
+
+    def _pick_cut(
+        self,
+        rng: random.Random,
+        segments: Sequence[MixcutOrderSegment],
+        pools: dict[str, SegmentPool],
+        usage: dict[str, int],
+        cap: int,
+        max_asset_duration_sec: int,
+        max_cut_duration_sec: int,
+    ) -> tuple[list[dict[str, object]] | None, str, int]:
+        """给一条成片选材：不重复使用、遵守全单上限，并落在两个时长上限内。
+
+        先随机试几次；都凑不出时用「各段取最短可用素材」兜底。兜底不是另一套规则，
+        只是把随机顺序换成最短优先 —— 时长上限下最短组合本来就最容易成立。
+        未知时长的素材不参与时长限制（图片等没有时长），与旧行为一致。
+        """
+        def pairs_for(
+            segment: MixcutOrderSegment, used: set[str]
+        ) -> list[tuple[PoolAsset, float | None]]:
+            pool = pools.get(segment.key)
+            pairs: list[tuple[PoolAsset, float | None]] = []
+            for asset in pool.assets if pool is not None else ():
+                if asset.library_asset_id in used:
+                    continue
+                if usage.get(asset.library_asset_id, 0) >= cap:
+                    continue
+                duration = self._asset_duration_sec(asset)
+                if duration is not None and duration > max_asset_duration_sec:
+                    continue
+                pairs.append((asset, duration))
+            return pairs
+
+        def build(
+            choose: Callable[
+                [list[tuple[PoolAsset, float | None]]],
+                tuple[PoolAsset, float | None],
+            ],
+        ) -> tuple[list[dict[str, object]] | None, str, int]:
+            used: set[str] = set()
+            picks: list[dict[str, object]] = []
+            total = 0.0
+            for index, segment in enumerate(segments):
+                pairs = pairs_for(segment, used)
+                if not pairs:
+                    pool = pools.get(segment.key)
+                    return None, segment.key, len(pool.assets) if pool is not None else 0
+                reserve = 0.0
+                for later in segments[index + 1 :]:
+                    later_pairs = pairs_for(later, used)
+                    if not later_pairs:
+                        pool = pools.get(later.key)
+                        return (
+                            None,
+                            later.key,
+                            len(pool.assets) if pool is not None else 0,
+                        )
+                    known = [duration for _, duration in later_pairs if duration is not None]
+                    if known:
+                        reserve += min(known)
+                fitting = [
+                    item
+                    for item in pairs
+                    if item[1] is None or total + item[1] + reserve <= max_cut_duration_sec
+                ]
+                if not fitting:
+                    pool = pools.get(segment.key)
+                    return None, segment.key, len(pool.assets) if pool is not None else 0
+                asset, duration = choose(fitting)
+                used.add(asset.library_asset_id)
+                picks.append(self._pick(segment, asset))
+                total += duration or 0.0
+            return picks, "", 0
+
+        for _ in range(8):
+            picks, failed_segment, available = build(rng.choice)
+            if picks is not None:
+                return picks, "", 0
+        return build(
+            lambda fitting: min(
+                fitting,
+                key=lambda item: (item[1] is None, item[1] or 0.0),
+            )
+        )
+
+    @staticmethod
+    def _asset_duration_sec(asset: PoolAsset) -> float | None:
+        duration_ms = asset.ref.duration_ms
+        return None if duration_ms is None else duration_ms / 1000.0
 
     def _pick(self, segment: MixcutOrderSegment, asset: PoolAsset) -> dict[str, object]:
         ref = asset.ref

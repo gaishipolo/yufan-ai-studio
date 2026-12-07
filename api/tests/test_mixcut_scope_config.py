@@ -27,7 +27,14 @@ from modules.mixcut import scope_config as sc
 from modules.model_driver import runtime_config as rc
 
 GROUP = "混剪"
-SCOPE_KEYS = (sc.POOL_KEY, sc.MANUAL_KEY, sc.DEPTH_KEY, sc.DESCENDANTS_KEY)
+SCOPE_KEYS = (
+    sc.POOL_KEY,
+    sc.MANUAL_KEY,
+    sc.ASSET_DURATION_KEY,
+    sc.CUT_DURATION_KEY,
+    sc.DEPTH_KEY,
+    sc.DESCENDANTS_KEY,
+)
 
 
 async def _wipe() -> None:
@@ -75,6 +82,8 @@ async def test_defaults_match_the_design() -> None:
 
     assert limits.max_pool == 5000
     assert limits.max_manual == 500
+    assert limits.asset_max_duration_sec == 30
+    assert limits.cut_max_duration_sec == 45
     assert limits.folder_max_depth == 8
     assert limits.folder_include_descendants is True
 
@@ -93,12 +102,18 @@ async def test_page_shows_value_default_and_source() -> None:
 
     assert items[sc.POOL_KEY].value == "5000"
     assert items[sc.MANUAL_KEY].value == "500"
+    assert items[sc.ASSET_DURATION_KEY].value == "30"
+    assert items[sc.CUT_DURATION_KEY].value == "45"
     assert items[sc.DEPTH_KEY].value == "8"
     # 布尔项出参统一 true / false，页面开关直接比较这个字符串
     assert items[sc.DESCENDANTS_KEY].value == "true"
 
     pool = items[sc.POOL_KEY]
     assert (pool.input_type, pool.minimum, pool.maximum) == ("integer", 1, 1_000_000)
+    asset_duration = items[sc.ASSET_DURATION_KEY]
+    assert (asset_duration.minimum, asset_duration.maximum) == (1, 3600)
+    cut_duration = items[sc.CUT_DURATION_KEY]
+    assert (cut_duration.minimum, cut_duration.maximum) == (1, 3600)
     assert (items[sc.DEPTH_KEY].minimum, items[sc.DEPTH_KEY].maximum) == (1, 32)
     assert items[sc.DESCENDANTS_KEY].input_type == "boolean"
 
@@ -125,6 +140,10 @@ async def test_page_default_survives_a_database_override() -> None:
         (sc.POOL_KEY, "many", "整数"),
         (sc.MANUAL_KEY, "0", "1–1000000"),
         (sc.MANUAL_KEY, "1000001", "1–1000000"),
+        (sc.ASSET_DURATION_KEY, "0", "1–3600"),
+        (sc.ASSET_DURATION_KEY, "3601", "1–3600"),
+        (sc.CUT_DURATION_KEY, "0", "1–3600"),
+        (sc.CUT_DURATION_KEY, "3601", "1–3600"),
         (sc.DEPTH_KEY, "0", "1–32"),
         (sc.DEPTH_KEY, "33", "1–32"),
         (sc.DESCENDANTS_KEY, "maybe", "true / false"),
@@ -155,6 +174,10 @@ async def test_valid_values_are_normalized() -> None:
         (sc.POOL_KEY, "1000000"),
         (sc.MANUAL_KEY, "1"),
         (sc.MANUAL_KEY, "1000000"),
+        (sc.ASSET_DURATION_KEY, "1"),
+        (sc.ASSET_DURATION_KEY, "3600"),
+        (sc.CUT_DURATION_KEY, "1"),
+        (sc.CUT_DURATION_KEY, "3600"),
         (sc.DEPTH_KEY, "1"),
         (sc.DEPTH_KEY, "32"),
     ],
@@ -175,6 +198,8 @@ async def test_interval_boundaries_are_usable(key: str, value: str) -> None:
     actual = {
         sc.POOL_KEY: limits.max_pool,
         sc.MANUAL_KEY: limits.max_manual,
+        sc.ASSET_DURATION_KEY: limits.asset_max_duration_sec,
+        sc.CUT_DURATION_KEY: limits.cut_max_duration_sec,
         sc.DEPTH_KEY: limits.folder_max_depth,
     }[key]
     assert actual == int(value)

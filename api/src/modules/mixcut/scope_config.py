@@ -1,8 +1,8 @@
-"""混剪范围限制的唯一读取入口：候选池上限、手选上限、文件夹深度、默认含子树。
+"""混剪范围限制的唯一读取入口：候选池上限、手选上限、单段/单条时长、文件夹深度、默认含子树。
 
 ## 为什么要有这个访问器
 
-这四个值放在 OPS 运行时配置页（`runtime_settings`），改值热生效。消费方至少有三
+这些值放在 OPS 运行时配置页（`runtime_settings`），改值热生效。消费方至少有三
 处：段候选池解析（ticket 04）、文件夹深度校验、范围选择器「默认含子树」。任何一
 处直接写死数字，运维页就成了装饰 —— 改了页面、行为不变，而且没人会去搜第二遍。
 
@@ -48,6 +48,8 @@ logger = get_logger(__name__)
 
 POOL_KEY = "MIXCUT_SCOPE_MAX_POOL"
 MANUAL_KEY = "MIXCUT_SCOPE_MAX_MANUAL"
+ASSET_DURATION_KEY = "MIXCUT_ASSET_MAX_DURATION_SEC"
+CUT_DURATION_KEY = "MIXCUT_CUT_MAX_DURATION_SEC"
 DEPTH_KEY = "MIXCUT_FOLDER_MAX_DEPTH"
 DESCENDANTS_KEY = "MIXCUT_FOLDER_INCLUDE_DESCENDANTS"
 
@@ -73,6 +75,8 @@ class ScopeField:
 SCOPE_FIELDS: tuple[ScopeField, ...] = (
     ScopeField(POOL_KEY, INTEGER, "5000", minimum=1, maximum=1_000_000),
     ScopeField(MANUAL_KEY, INTEGER, "500", minimum=1, maximum=1_000_000),
+    ScopeField(ASSET_DURATION_KEY, INTEGER, "30", minimum=1, maximum=3600),
+    ScopeField(CUT_DURATION_KEY, INTEGER, "45", minimum=1, maximum=3600),
     ScopeField(DEPTH_KEY, INTEGER, "8", minimum=1, maximum=32),
     ScopeField(DESCENDANTS_KEY, BOOLEAN, "true"),
 )
@@ -94,6 +98,10 @@ class ScopeLimits:
     max_pool: int
     #: 每段手动补充 / 手动取消各自的原片上限
     max_manual: int
+    #: 单个素材参与自动选材的最长时长（秒）；未知时长不参与限制
+    asset_max_duration_sec: int
+    #: 一条成片的总时长上限（秒）；按选中素材的已知时长求和
+    cut_max_duration_sec: int
     #: 产品下文件夹允许嵌套的最大层数
     folder_max_depth: int
     #: 勾选文件夹时是否默认连带子孙目录
@@ -149,11 +157,15 @@ def get_scope_limits() -> ScopeLimits:
     """
     pool = _FIELDS_BY_KEY[POOL_KEY]
     manual = _FIELDS_BY_KEY[MANUAL_KEY]
+    asset_duration = _FIELDS_BY_KEY[ASSET_DURATION_KEY]
+    cut_duration = _FIELDS_BY_KEY[CUT_DURATION_KEY]
     depth = _FIELDS_BY_KEY[DEPTH_KEY]
     descendants = _FIELDS_BY_KEY[DESCENDANTS_KEY]
     return ScopeLimits(
         max_pool=int(_read(pool)),
         max_manual=int(_read(manual)),
+        asset_max_duration_sec=int(_read(asset_duration)),
+        cut_max_duration_sec=int(_read(cut_duration)),
         folder_max_depth=int(_read(depth)),
         folder_include_descendants=_read(descendants) == "true",
     )

@@ -14,7 +14,7 @@
 ## 清单从哪来
 
 - 白名单两项固定声明（安全防线，归 image / library，文案必须精确）；
-- 混剪范围限制四项固定声明（键名与默认值在同一份声明里，见下）；
+- 混剪范围限制六项固定声明（键名与默认值在同一份声明里，见下）；
 - 供应商接入项**从已登记的 `DriverSettings` 自动发现** —— 新增供应商只要按约定
   声明 `api_key` / `base_url`，运维页就自动出现，不需要记得来改这里。
 - 积分换算比例项（`计费`）**按声明按积分计费的驱动名派生**：
@@ -255,6 +255,7 @@ _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
 # 访问器只做容错回读，不做第二套规则。
 _MIXCUT_GROUP = "混剪"
 _INT_SLOT = _int_bounds(1, 1_000_000)
+_DURATION_SLOT = _int_bounds(1, 3600)
 _DEPTH_SLOT = _int_bounds(1, 32)
 
 _MIXCUT_FIELDS: tuple[ConfigField, ...] = (
@@ -281,6 +282,30 @@ _MIXCUT_FIELDS: tuple[ConfigField, ...] = (
         default="500",
         minimum=1,
         maximum=1_000_000,
+    ),
+    ConfigField(
+        "MIXCUT_ASSET_MAX_DURATION_SEC",
+        "单段素材最长时长（秒）",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_DURATION_SLOT,
+        hint="超过这个时长的素材不参与自动选材；按素材库已知时长判断，未知时长不拦截",
+        input_type="integer",
+        default="30",
+        minimum=1,
+        maximum=3600,
+    ),
+    ConfigField(
+        "MIXCUT_CUT_MAX_DURATION_SEC",
+        "单条成片最长时长（秒）",
+        _MIXCUT_GROUP,
+        secret=False,
+        validate=_DURATION_SLOT,
+        hint="一条成片选中素材的时长之和上限；凑不出时预估可出条数会减少",
+        input_type="integer",
+        default="45",
+        minimum=1,
+        maximum=3600,
     ),
     ConfigField(
         "MIXCUT_FOLDER_MAX_DEPTH",
