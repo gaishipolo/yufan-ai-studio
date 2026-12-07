@@ -40,6 +40,19 @@ vi.mock('@/entities/task/api/task.queries', () => ({
   }),
   taskKeys: { all: ['tasks'], feeds: () => ['tasks', 'feed'] },
 }));
+/* 账号额度、上游排队位次、模型目录这三处也没 mock：不拦的话 jsdom 里会真发
+   请求（默认地址 http://localhost:3000，连不上就抛 AggregateError）。
+   这三项对本页要验的行为都不参与，给空值即可。 */
+vi.mock('@/entities/libtv/api/libtv.queries', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  useLibtvAccount: () => ({ data: undefined, error: null, isPending: false, isError: false }),
+  useLibtvQueue: () => ({ data: undefined, isPending: false, isError: false }),
+}));
+vi.mock('@/entities/model/api/model.queries', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  useModels: () => [],
+}));
+
 vi.mock('@/shared/lib/toast', () => ({toast: vi.fn()}));
 
 const task: VideoTask = {
