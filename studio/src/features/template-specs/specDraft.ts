@@ -256,14 +256,21 @@ export function nextGroupLabel(
 
 /** 已保存/已发布的规格 → 可编辑草稿。优先用草稿（可能比发布版更新）。 */
 export function fromSpecOut(out: TemplateSpecOut): TemplateSpecIn {
+  /* 名字兜底成空串：拿到的规格里**没有名字**时，编辑页那行 `{draft.name.length}`
+     会直接抛，整页被 ErrorBoundary 接管 —— 页面白掉、交互全断，错误还被吞掉，
+     现场只剩一堆「reading 'length'」的堆栈。降级成「没名字」，比整页崩掉好。
+
+     用 `??` 不用 `||`：空串是**作者故意清空**的名字（新建空模板就是 `''`），
+     那是正常值，不能被顶回列表里的旧名字。 */
+  const name = out.name ?? '';
   /* 打开就统一成作者写法（`{{Mixed N}}`）：老草稿里存的是 `{{slot:image_1}}`，
      那是内部 key。在这里换一次，作者不会看到两套写法 —— 而且换完才记基线，
      所以「打开就被判成有改动」不会发生。 */
-  if (out.draft) return toAuthoredForm({...out.draft, revision: out.revision});
+  if (out.draft) return toAuthoredForm({...out.draft, name: out.draft.name ?? name, revision: out.revision});
   if (out.latest) {
     return toAuthoredForm({
       key: out.key,
-      name: out.name,
+      name,
       description: out.description,
       model: out.latest.model,
       allowedModels: out.latest.allowedModels ?? [],
@@ -274,7 +281,7 @@ export function fromSpecOut(out: TemplateSpecOut): TemplateSpecIn {
       revision: out.revision,
     });
   }
-  return {...blankSpec(), key: out.key, name: out.name, revision: out.revision};
+  return {...blankSpec(), key: out.key, name, revision: out.revision};
 }
 
 /**
