@@ -4,6 +4,7 @@ import { driverApi } from '@/entities/model/api/driver.api';
 import { modelKeys } from '@/entities/model/api/model.queries';
 import { Button, FormField, Notice, Panel, Switch, TextInput } from '@/shared/ui';
 import type { ConfigItemOut } from '@/shared/api/schema';
+import { changedFields } from './draft';
 import { ApiError } from '@/shared/api/types';
 
 /**
@@ -184,11 +185,9 @@ export default function RuntimeConfigSection() {
   const editableItems = items.filter((item) => item.editable !== false);
   // 开关是即时动作：切换就保存，不参与「保存配置」这一批
   const batchItems = editableItems.filter((item) => item.inputType !== 'boolean');
-  // 密钥的「原值」视为空：掩码在 placeholder 里，不是输入框的值，输入才算改
-  const baseline = (item: ConfigItemOut) => (item.secret ? '' : (item.value ?? ''));
-  const hasDraft = batchItems.some(
-    (item) => (drafts[item.key] ?? '') !== baseline(item),
-  );
+  // 「有改动」的判定在 draft.ts：只有回填过的字段才算改动。
+  const changed = changedFields(drafts, batchItems);
+  const hasDraft = changed.length > 0;
 
   function change(key: string, value: string) {
     setDrafts((prev) => ({ ...prev, [key]: value }));
@@ -211,9 +210,8 @@ export default function RuntimeConfigSection() {
   function save() {
     setSaved(null);
     const values: Record<string, string> = {};
-    for (const item of batchItems) {
-      const draft = drafts[item.key] ?? '';
-      if (draft !== baseline(item)) values[item.key] = draft;
+    for (const item of changed) {
+      values[item.key] = drafts[item.key];
     }
     mutation.mutate({ values });
   }
