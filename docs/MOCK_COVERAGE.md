@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 228 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 230 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 137 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 140 条。
 
@@ -122,10 +122,12 @@
 | GET | `/api/v1/model-driver/libtv/consumption` |
 | POST | `/api/v1/model-driver/libtv/progress` |
 | GET | `/api/v1/model-driver/models` |
+| GET | `/api/v1/model-driver/tag-dimensions` |
+| PUT | `/api/v1/model-driver/tag-dimensions` |
 | POST | `/api/v1/model-driver/tasks` |
 | GET | `/api/v1/model-driver/tasks/{}` |
 | POST | `/api/v1/model-driver/tasks/{}/cancel` |
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
 
-（未命中 88 条；已命中 140 条不在本表重复列出。）
+（未命中 90 条；已命中 140 条不在本表重复列出。）
