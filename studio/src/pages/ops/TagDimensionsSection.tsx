@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Notice, Panel } from '@/shared/ui';
 import { driverApi } from '@/entities/model/api/driver.api';
+import { CACHE_PREFIX } from '@/shared/api/query-keys';
 import { ApiError } from '@/shared/api/types';
 
 /**
@@ -56,6 +57,16 @@ export default function TagDimensionsSection() {
       /* 让下一次拉取带回服务器上的真值：只有回读到同一批 id，
          这一笔才算真的存住了。 */
       void queryClient.invalidateQueries({ queryKey: ['ops', 'tag-dimensions'] });
+      /* 卡片上的标签是**后端随任务一起返回**的：配置一改，任务中心那一屏
+         的缓存就是旧的。而 feed 只在「有任务正在跑」时才轮询，没有任务在跑
+         时它永远不会自己更新；全局 staleTime 30 秒也救不了 —— 切回页面时
+         缓存还没过期，压根不会重新拉。不主动失效的话，用户得整页刷新才看到
+         新配置。
+         两个前缀都失效：tasks 是任务中心，images 是生图工作台那一屏。
+         不用 refetchType: 'all'：那会把历史筛选组合的缓存条目挨个重拉一遍
+         （每个组合一次请求）。默认的 'active' 只标脏，下次进页面照常拉。 */
+      void queryClient.invalidateQueries({ queryKey: CACHE_PREFIX.tasks });
+      void queryClient.invalidateQueries({ queryKey: CACHE_PREFIX.images });
     },
   });
 
@@ -102,7 +113,7 @@ export default function TagDimensionsSection() {
         )}
         {saved && (
           <Notice tone="success" title="已生效" className="mt-3">
-            任务中心下一次拉取即按新配置显示
+            切到任务中心即按新配置显示
           </Notice>
         )}
         {!editable && (
