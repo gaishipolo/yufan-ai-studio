@@ -1,0 +1,367 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MixcutCategoryOut, MixcutOrderOut } from '@/shared/api/schema';
+import { ApiError } from '@/shared/api/types';
+import { EditDraftModal } from './EditDraftModal';
+
+/**
+ * 草稿编辑：产品/目录查询状态、保存前的预估门禁、条数夹紧。
+ * 段编辑器替换为空组件，只保留需要验证的输入与按钮。
+ */
+const h = vi.hoisted(() => ({
+  products: { current: {} as Record<string, unknown> },
+  folders: { current: {} as Record<string, unknown> },
+  reviewers: { current: {} as Record<string, unknown> },
+  estimate: { current: {} as Record<string, unknown> },
+  estimateMutate: vi.fn(),
+  updateMutate: vi.fn(),
+  productsRefetch: vi.fn(),
+  foldersRefetch: vi.fn(),
+  toastMock: vi.fn(),
+  segmentProps: { current: null as Record<string, unknown> | null },
+}));
+
+vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
+  useUpdateMixcutDraft: () => ({ mutate: h.updateMutate, isPending: false }),
+  useEstimateMixcutOrder: () => ({ ...h.estimate.current, mutate: h.estimateMutate }),
+  useMixcutProducts: () => h.products.current,
+  useMixcutFolders: () => h.folders.current,
+  useMixcutReviewers: () => h.reviewers.current,
+}));
+vi.mock('@/shared/lib/toast', () => ({ toast: h.toastMock }));
+vi.mock('./SegmentEditor', () => ({
+  SegmentEditor: (props: Record<string, unknown>) => {
+    h.segmentProps.current = props;
+    return null;
+  },
+}));
+
+const CATEGORIES: MixcutCategoryOut[] = [
+  { id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 2, frameworkCount: 0 },
+];
+
+const ORDER: MixcutOrderOut = {
+  id: 'o1',
+  title: '旧工单',
+  ownerId: 'u1',
+  reviewerId: '',
+  frameworkId: '',
+  productId: 'prod_1',
+  status: 'draft',
+  cutCount: 1,
+  config: {
+    schemaVersion: 2,
+    segments: [{ key: 's1', categoryId: 'cat_front', tagIds: [] }],
+  },
+  createdAt: '2026-12-01T00:00:00Z',
+};
+
+function estimateOf(overrides: Record<string, unknown> = {}) {
+  return {
+    isPending: false,
+    isError: false,
+    error: null,
+    data: { maxCuts: 1, previewSeed: 'seed-1', segments: [] },
+    ...overrides,
+  };
+}
+
+function renderModal(order: MixcutOrderOut | null = ORDER) {
+  return render(
+    <EditDraftModal
+      open
+      order={order}
+      categories={CATEGORIES}
+      tags={[]}
+      onClose={vi.fn()}
+    />,
+  );
+}
+
+beforeEach(() => {
+  h.estimateMutate.mockReset();
+  h.updateMutate.mockReset();
+  h.productsRefetch.mockReset();
+  h.foldersRefetch.mockReset();
+  h.toastMock.mockReset();
+  h.segmentProps.current = null;
+  h.products.current = {
+    data: [{ id: 'prod_1', name: '春装', sortOrder: 1, assetCount: 1 }],
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: h.productsRefetch,
+  };
+  h.folders.current = {
+    data: [],
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: h.foldersRefetch,
+  };
+  h.reviewers.current = { data: [], isLoading: false, isError: false, error: null };
+  h.estimate.current = estimateOf();
+});
+
+describe('草稿编辑 · 产品与目录查询状态', () => {
+  it('产品加载中显示提示，不把失败/加载伪装成「未选择」', () => {
+    h.products.current = {
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      error: null,
+      refetch: h.productsRefetch,
+    };
+    renderModal();
+
+    expect(screen.getByText(/产品加载中/)).toBeInTheDocument();
+    expect(screen.queryByText(/产品：未选择/)).not.toBeInTheDocument();
+  });
+
+  it('产品加载失败显示错误与重试，不显示「未选择」', async () => {
+    const user = userEvent.setup();
+    h.products.current = {
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error('产品 503'),
+      refetch: h.productsRefetch,
+    };
+    renderModal();
+
+    expect(screen.getByText('产品加载失败')).toBeInTheDocument();
+    expect(screen.queryByText(/产品：未选择/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(h.productsRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('产品有缓存 + 失败：显示缓存名称，错误条仍在', async () => {
+    const user = userEvent.setup();
+    h.products.current = {
+      data: [{ id: 'prod_1', name: '春装', sortOrder: 1, assetCount: 1 }],
+      isLoading: false,
+      isError: true,
+      error: new Error('产品 503'),
+      refetch: h.productsRefetch,
+    };
+    renderModal();
+
+    expect(screen.getByText(/产品：春装/)).toBeInTheDocument();
+    expect(screen.queryByText(/产品：读取失败/)).not.toBeInTheDocument();
+    expect(screen.getByText('产品加载失败')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(h.productsRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('产品成功为空时仍是「未选择」（真空与失败分开）', () => {
+    h.products.current = {
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: h.productsRefetch,
+    };
+    renderModal();
+
+    expect(screen.getByText(/产品：未选择/)).toBeInTheDocument();
+  });
+
+  it('目录加载失败：错误可重试，且传给段编辑器的是 undefined', async () => {
+    const user = userEvent.setup();
+    h.folders.current = {
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error('目录 503'),
+      refetch: h.foldersRefetch,
+    };
+    renderModal();
+
+    expect(screen.getByText('目录加载失败')).toBeInTheDocument();
+    expect(h.segmentProps.current?.folders).toBeUndefined();
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(h.foldersRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('目录有缓存 + 失败：传给段编辑器的仍是缓存目录，错误条仍在', async () => {
+    const user = userEvent.setup();
+    const cached = [
+      {
+        id: 'f_root',
+        productId: 'prod_1',
+        parentId: '',
+        name: '缓存目录',
+        sortOrder: 1,
+        assetCount: 2,
+      },
+    ];
+    h.folders.current = {
+      data: cached,
+      isLoading: false,
+      isError: true,
+      error: new Error('目录 503'),
+      refetch: h.foldersRefetch,
+    };
+    renderModal();
+
+    expect(screen.getByText('目录加载失败')).toBeInTheDocument();
+    expect(h.segmentProps.current?.folders).toEqual(cached);
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(h.foldersRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('目录加载中传 undefined；成功为空传空数组', () => {
+    h.folders.current = {
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      error: null,
+      refetch: h.foldersRefetch,
+    };
+    const view = renderModal();
+    expect(screen.getByText(/目录加载中/)).toBeInTheDocument();
+    expect(h.segmentProps.current?.folders).toBeUndefined();
+
+    h.folders.current = {
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: h.foldersRefetch,
+    };
+    view.rerender(
+      <EditDraftModal open order={ORDER} categories={CATEGORIES} tags={[]} onClose={vi.fn()} />,
+    );
+    expect(h.segmentProps.current?.folders).toEqual([]);
+  });
+});
+
+describe('草稿编辑 · 保存前的预估门禁', () => {
+  it('预估中不可保存，点击不发更新请求', async () => {
+    const user = userEvent.setup();
+    h.estimate.current = estimateOf({ isPending: true, data: undefined });
+    renderModal();
+
+    const save = screen.getByRole('button', { name: '保存草稿' });
+    expect(save).toBeDisabled();
+    expect(screen.getByText('正在预估…')).toBeInTheDocument();
+
+    await user.click(save);
+    expect(h.updateMutate).not.toHaveBeenCalled();
+  });
+
+  it('预估失败不可保存，显示原因与「重试预估」', async () => {
+    const user = userEvent.setup();
+    h.estimate.current = estimateOf({
+      isError: true,
+      error: new ApiError('预估 503', 50300),
+      data: undefined,
+    });
+    renderModal();
+
+    const save = screen.getByRole('button', { name: '保存草稿' });
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/预估失败/)).toBeInTheDocument();
+
+    const beforeRetry = h.estimateMutate.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: '重试预估' }));
+    expect(h.estimateMutate.mock.calls.length).toBe(beforeRetry + 1);
+
+    await user.click(save);
+    expect(h.updateMutate).not.toHaveBeenCalled();
+  });
+
+  it('没有预估结果时不可保存', async () => {
+    const user = userEvent.setup();
+    h.estimate.current = estimateOf({ data: undefined });
+    renderModal();
+
+    expect(screen.getByText('还没有预估结果')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate).not.toHaveBeenCalled();
+  });
+
+  it('maxCuts 缺失时不按 0 处理，也不显示「最多可出 0 条」', () => {
+    h.estimate.current = estimateOf({
+      data: { maxCuts: null, previewSeed: 'seed-1', segments: [] },
+    });
+    renderModal();
+
+    expect(screen.getByText('还没有可用条数')).toBeInTheDocument();
+    expect(screen.queryByText(/最多可出 0 条/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled();
+  });
+
+  it('可用条数不足时不可保存，原因带两个数字', async () => {
+    const user = userEvent.setup();
+    h.estimate.current = estimateOf({
+      data: { maxCuts: 2, previewSeed: 'seed-1', segments: [] },
+    });
+    renderModal({ ...ORDER, cutCount: 3 });
+
+    expect(screen.getByText(/最多可出 2 条/)).toBeInTheDocument();
+    expect(screen.getByText(/3 条/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate).not.toHaveBeenCalled();
+  });
+
+  it('预估足够时正常保存', async () => {
+    const user = userEvent.setup();
+    h.estimate.current = estimateOf({
+      data: { maxCuts: 3, previewSeed: 'seed-1', segments: [] },
+    });
+    renderModal({ ...ORDER, cutCount: 3 });
+
+    const save = screen.getByRole('button', { name: '保存草稿' });
+    expect(save).toBeEnabled();
+    await user.click(save);
+
+    expect(h.updateMutate).toHaveBeenCalledTimes(1);
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      id: 'o1',
+      body: { cutCount: 3 },
+    });
+  });
+
+  it('order 为空时不可保存（既有行为）', () => {
+    renderModal(null);
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled();
+  });
+});
+
+describe('草稿编辑 · 条数夹紧', () => {
+  it('51/1.9/0/空/7.9 → 50/1/1/1/7，保存 body 与输入一致', async () => {
+    const user = userEvent.setup();
+    h.estimate.current = estimateOf({
+      data: { maxCuts: 50, previewSeed: 'seed-1', segments: [] },
+    });
+    renderModal();
+
+    const input = screen.getByRole('spinbutton');
+    fireEvent.change(input, { target: { value: '51' } });
+    expect(input).toHaveValue(50);
+
+    fireEvent.change(input, { target: { value: '1.9' } });
+    expect(input).toHaveValue(1);
+
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(input).toHaveValue(1);
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue(1);
+
+    fireEvent.change(input, { target: { value: '7.9' } });
+    expect(input).toHaveValue(7);
+
+    fireEvent.change(input, { target: { value: '51' } });
+    expect(input).toHaveValue(50);
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({ body: { cutCount: 50 } });
+  });
+});

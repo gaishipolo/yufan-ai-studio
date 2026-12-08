@@ -1504,6 +1504,7 @@ export interface MixcutEstimateOut {
   minDurationSec?: number | null;
   maxDurationSec?: number | null;
   cutMaxDurationSec?: number | null;
+  globalCutMaxDurationSec?: number | null;
 }
 
 /** 复制文件夹：新目录 + 目录结构 + 其中引用的新引用。 */

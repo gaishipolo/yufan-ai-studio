@@ -10,6 +10,7 @@ import {
   useCreateMixcutOrder,
   useEstimateMixcutOrder,
   useMixcutFolders,
+  useMixcutFrameworks,
   useMixcutProducts,
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
@@ -24,6 +25,7 @@ import {
 } from '../model/defaults';
 import { formatDurationRange } from '../model/duration';
 import { describeMixcutError } from '../model/errors';
+import { clampWholeNumber } from '../model/number';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 
@@ -68,6 +70,9 @@ export function CustomOrderPanel({
   // 带上归档产品只为「同款再下单」：归档产品新建会被后端拒绝，但复用要先显示它
   const products = useMixcutProducts({ includeArchived: true });
   const folders = useMixcutFolders(productId, { enabled: !!productId });
+  // 与页面同一个 query key：React Query 去重，不会多打一次网络；这里拿状态做
+  // 加载/失败/真空三态，页面不必为框架列表的失败态额外传 props。
+  const frameworkQuery = useMixcutFrameworks();
   const estimate = useEstimateMixcutOrder();
   const { mutate: estimateOrder } = estimate;
   const create = useCreateMixcutOrder();
@@ -83,6 +88,7 @@ export function CustomOrderPanel({
       ),
     [products.data, preset?.productId],
   );
+  const frameworkItems = frameworkQuery.data ?? frameworks;
 
   // 先选产品再谈范围：**只有一个**产品时直接选中，省一次点击；多产品时首屏
   // 保持「请选择产品」——产品是段池硬边界，替用户默认绑一个会悄悄换掉候选池。
@@ -129,11 +135,16 @@ export function CustomOrderPanel({
   const shortSegments = (estimate.isError ? [] : (estimate.data?.segments ?? [])).filter(
     (segment) => (segment.shortage ?? 0) > 0,
   );
-  // 生效的成片时长上限：估算接口回传 —— 工单里写了就用工单的，否则是运维全局。
-  // 「继承全局」也得让用户看得见，否则改没改都看不出来。
-  const cutMaxDurationSec = estimateFailed
+  // 输入上界只能用**运维全局**上限（`globalCutMaxDurationSec`）。估算同时回传
+  // 生效值 `cutMaxDurationSec = min(本单 override, 全局)`，但拿它当上界会形成
+  // 单向棘轮——先填 60 后上界变 60，再也填不到 80。
+  const globalCutMaxDurationSec = estimateFailed
     ? null
-    : (estimate.data?.cutMaxDurationSec ?? null);
+    : (estimate.data?.globalCutMaxDurationSec ?? null);
+  const cutMaxInputMax =
+    globalCutMaxDurationSec === null
+      ? null
+      : Math.max(1, Math.floor(globalCutMaxDurationSec));
   const orderCutMaxDurationSec = config.limits?.cutMaxDurationSec ?? null;
   // 时长说不准就不加这半句 —— 留一个悬空的「；成片」比不写更糟
   const range = estimate.data
@@ -154,11 +165,11 @@ export function CustomOrderPanel({
             .join(' → ')} 拼，每段挑一块；预计最多可出 ${maxCuts} 条${totalDuration}。`;
 
   const selectedFramework =
-    frameworks.find((framework) => framework.id === templateId) ?? null;
+    frameworkItems.find((framework) => framework.id === templateId) ?? null;
 
   const applyFramework = (id: string) => {
     setTemplateId(id);
-    const framework = frameworks.find((item) => item.id === id);
+    const framework = frameworkItems.find((item) => item.id === id);
     if (framework) setConfig(asOrderConfig(framework.config));
   };
 
@@ -223,7 +234,17 @@ export function CustomOrderPanel({
 
   return (
     <div className="flex flex-col gap-4">
-      {!products.isLoading && productOptions.length === 0 && (
+      {products.isError && (
+        <Notice tone="error" title="产品加载失败">
+          {products.error instanceof Error ? products.error.message : '请稍后重试。'}
+          <div className="mt-2">
+            <Button size="sm" onClick={() => void products.refetch()}>
+              重试
+            </Button>
+          </div>
+        </Notice>
+      )}
+      {!products.isLoading && !products.isError && productOptions.length === 0 && (
         <Notice tone="warning" title="还没有产品">
           去素材库建一个产品，把素材归档进去，再回来选它下单。产品是工单的硬边界。
         </Notice>
@@ -304,12 +325,25 @@ export function CustomOrderPanel({
       </section>
 
       <section className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-4">
+        {productId && folders.isError && (
+          <Notice tone="error" title="目录加载失败">
+            {folders.error instanceof Error ? folders.error.message : '请稍后重试。'}
+            <div className="mt-2">
+              <Button size="sm" onClick={() => void folders.refetch()}>
+                重试
+              </Button>
+            </div>
+          </Notice>
+        )}
+        {productId && folders.isLoading && (
+          <p className="text-meta text-ink-mute">目录加载中…</p>
+        )}
         <SegmentEditor
           segments={config.segments}
           categories={categories}
           tags={tags}
-          // 没选产品就没有「本产品的目录」：不传（undefined）比传空数组好，
-          // 否则段编辑器会渲染一个永远空的目录列和「这个产品还没有目录」的假空态。
+          // 没选产品就没有「本产品的目录」；有缓存就继续传（refetch 失败不清空），
+          // 只有真的没有数据时才传 undefined —— 传 [] 会渲染成「还没有目录」的假空态。
           folders={productId ? folders.data : undefined}
           productId={productId || undefined}
           poolCounts={poolCounts}
@@ -397,8 +431,11 @@ export function CustomOrderPanel({
               type="number"
               min={1}
               max={50}
+              aria-label="出几条成片"
               value={cutCount}
-              onChange={(event) => setCutCount(Math.max(1, Number(event.target.value) || 1))}
+              onChange={(event) =>
+                setCutCount(clampWholeNumber(event.target.value, 1, 50))
+              }
               className="h-8 w-20 rounded-md border border-line bg-panel px-2 text-xs outline-none"
             />
             <span className="text-ink-mute">条</span>
@@ -408,8 +445,8 @@ export function CustomOrderPanel({
             <input
               type="number"
               min={1}
-              max={3600}
-              placeholder={cutMaxDurationSec ? String(Math.round(cutMaxDurationSec)) : ''}
+              max={cutMaxInputMax ?? undefined}
+              placeholder={cutMaxInputMax ? String(cutMaxInputMax) : ''}
               aria-label="单条成片时长上限（秒）"
               value={orderCutMaxDurationSec ?? ''}
               onChange={(event) => {
@@ -418,9 +455,11 @@ export function CustomOrderPanel({
                   ...current,
                   limits: {
                     ...current.limits,
-                    // 留空 = 继承运维全局；填了就是这一单的上限
+                    // 留空 = 继承运维全局；填了就是这一单的上限（不超过生效的全局上限）
                     cutMaxDurationSec:
-                      raw === '' ? undefined : Math.max(1, Number(raw) || 1),
+                      raw === ''
+                        ? undefined
+                        : clampWholeNumber(raw, 1, cutMaxInputMax),
                   },
                 }));
               }}
@@ -428,10 +467,12 @@ export function CustomOrderPanel({
             />
             <span className="text-ink-mute">
               {orderCutMaxDurationSec === null
-                ? cutMaxDurationSec
-                  ? `秒（留空继承全局 ${Math.round(cutMaxDurationSec)} 秒）`
-                  : '秒（留空继承全局）'
-                : '秒（这一单的上限）'}
+                ? cutMaxInputMax
+                  ? `秒（留空继承全局 ${cutMaxInputMax} 秒；本次不超过该值）`
+                  : '秒（暂时拿不到全局上限；留空继承，预估成功后再核对）'
+                : cutMaxInputMax
+                  ? `秒（这一单的上限；当前全局上限 ${cutMaxInputMax} 秒）`
+                  : '秒（这一单的上限；暂时拿不到全局上限）'}
             </span>
           </label>
         </div>
@@ -449,7 +490,7 @@ export function CustomOrderPanel({
                 ...current,
                 limits: {
                   ...current.limits,
-                  assetMaxUsesPerOrder: Math.max(1, Number(event.target.value) || 1),
+                  assetMaxUsesPerOrder: clampWholeNumber(event.target.value, 1, 50),
                 },
               }))
             }
@@ -513,12 +554,29 @@ export function CustomOrderPanel({
         width={720}
       >
         <div className="flex max-h-[62vh] flex-col gap-2 overflow-auto p-4.5">
-          {frameworks.length === 0 ? (
-            <p className="py-10 text-center text-xs text-ink-mute">
-              还没有框架。先在「管理框架」里建一个，再回来套用。
-            </p>
-          ) : (
-            frameworks.map((framework) => {
+          {frameworkQuery.isError && (
+            <Notice tone="error" title="框架加载失败">
+              {frameworkQuery.error instanceof Error
+                ? frameworkQuery.error.message
+                : '请稍后重试。'}
+              <div className="mt-2">
+                <Button size="sm" onClick={() => void frameworkQuery.refetch()}>
+                  重试
+                </Button>
+              </div>
+            </Notice>
+          )}
+          {frameworkQuery.isLoading && frameworkItems.length === 0 && (
+            <p className="py-10 text-center text-xs text-ink-mute">框架加载中…</p>
+          )}
+          {!frameworkQuery.isLoading &&
+            !frameworkQuery.isError &&
+            frameworkItems.length === 0 && (
+              <p className="py-10 text-center text-xs text-ink-mute">
+                还没有框架。先在「管理框架」里建一个，再回来套用。
+              </p>
+            )}
+          {frameworkItems.map((framework) => {
               const active = framework.id === templateId;
               return (
                 <button
@@ -559,8 +617,7 @@ export function CustomOrderPanel({
                   </p>
                 </button>
               );
-            })
-          )}
+            })}
           <div className="flex items-center justify-between gap-2 pt-1">
             {onManageFrameworks ? (
               <Button
@@ -607,8 +664,7 @@ export function CustomOrderPanel({
                       setSaveOpen(false);
                       setFrameworkName('');
                     },
-                    onError: (error) =>
-                      toast(error instanceof Error ? error.message : '保存失败'),
+                    onError: (error) => toast(describeMixcutError(error)),
                   },
                 )
               }

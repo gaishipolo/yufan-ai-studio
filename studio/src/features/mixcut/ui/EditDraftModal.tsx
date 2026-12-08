@@ -13,7 +13,8 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
 import { describeMixcutError } from '../model/errors';
-import { Button, Modal } from '@/shared/ui';
+import { clampWholeNumber } from '../model/number';
+import { Button, Modal, Notice } from '@/shared/ui';
 import { defaultOrderConfig } from '../model/defaults';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
@@ -58,10 +59,33 @@ export function EditDraftModal({
     estimateOrder({ productId, config, cutCount });
   }, [open, productId, config, cutCount, estimateOrder]);
 
-  const productName = useMemo(
-    () => products.data?.find((product) => product.id === productId)?.name ?? '未选择',
-    [products.data, productId],
-  );
+  const productName = useMemo(() => {
+    // 有缓存就先显示名字：refetch 失败不该把已知的产品名也抹掉。
+    const cached = products.data?.find((product) => product.id === productId)?.name;
+    if (cached) return cached;
+    if (products.isLoading) return '产品加载中…';
+    if (products.isError) return '读取失败';
+    return '未选择';
+  }, [products.data, products.isError, products.isLoading, productId]);
+  const maxCuts = estimate.data?.maxCuts ?? null;
+  // 保存门禁：预估中 / 预估失败 / 没有结果 / 可用条数不足都不可保存。
+  // `maxCuts` 只在非 null 时参与比较，缺失不能被当成 0。
+  const estimateBlockedReason = estimate.isPending
+    ? '正在预估…'
+    : estimate.isError
+      ? `预估失败：${estimate.error instanceof Error ? estimate.error.message : '请稍后重试'}`
+      : !estimate.data
+        ? '还没有预估结果'
+        : maxCuts === null
+          ? '还没有可用条数'
+          : maxCuts < cutCount
+            ? `当前范围最多可出 ${maxCuts} 条，少于要出的 ${cutCount} 条`
+            : '';
+  const canSave = !!order && !estimateBlockedReason;
+  const retryEstimate = () => {
+    if (!productId) return;
+    estimateOrder({ productId, config, cutCount });
+  };
   const poolCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const segment of estimate.data?.segments ?? []) {
@@ -90,6 +114,16 @@ export function EditDraftModal({
         <p className="text-meta text-ink-mute">
           产品：{productName}（草稿不能换产品；要换产品用「同款再下单」）
         </p>
+        {products.isError && (
+          <Notice tone="error" title="产品加载失败">
+            {products.error instanceof Error ? products.error.message : '请稍后重试。'}
+            <div className="mt-2">
+              <Button size="sm" onClick={() => void products.refetch()}>
+                重试
+              </Button>
+            </div>
+          </Notice>
+        )}
         <label className="flex flex-col gap-1 text-xs text-ink-soft">
           工单名
           <input
@@ -99,11 +133,24 @@ export function EditDraftModal({
             className="h-8 rounded-md border border-line bg-panel px-2 text-xs outline-none"
           />
         </label>
+        {folders.isError && (
+          <Notice tone="error" title="目录加载失败">
+            {folders.error instanceof Error ? folders.error.message : '请稍后重试。'}
+            <div className="mt-2">
+              <Button size="sm" onClick={() => void folders.refetch()}>
+                重试
+              </Button>
+            </div>
+          </Notice>
+        )}
+        {folders.isLoading && <p className="text-meta text-ink-mute">目录加载中…</p>}
         <SegmentEditor
           segments={config.segments}
           categories={categories}
           tags={tags}
-          folders={folders.data ?? []}
+          // 有缓存就继续传（refetch 失败不清空已有目录）；只有没有数据时才传 undefined，
+          // 不能传 [] —— 那会显示成「没有目录」。
+          folders={productId ? folders.data : undefined}
           productId={productId || undefined}
           poolCounts={poolCounts}
           onChange={updateSegments}
@@ -116,25 +163,32 @@ export function EditDraftModal({
               min={1}
               max={50}
               value={cutCount}
-              onChange={(event) => setCutCount(Math.max(1, Number(event.target.value) || 1))}
+              onChange={(event) =>
+                setCutCount(clampWholeNumber(event.target.value, 1, 50))
+              }
               className="h-8 w-20 rounded-md border border-line bg-panel px-2 text-xs"
             />
           </label>
           <ReviewerSelect value={reviewerId} onChange={setReviewerId} />
           <span className="text-meta text-ink-mute">
-            {estimate.data
-              ? `按当前范围最多可出 ${estimate.data.maxCuts} 条`
-              : '正在预估…'}
+            {estimateBlockedReason ||
+              (maxCuts !== null ? `按当前范围最多可出 ${maxCuts} 条` : '')}
           </span>
+          {estimate.isError && (
+            <Button size="sm" onClick={retryEstimate}>
+              重试预估
+            </Button>
+          )}
         </div>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
           <Button
             variant="primary"
             loading={update.isPending}
-            disabled={!order}
+            disabled={!canSave}
+            title={estimateBlockedReason || undefined}
             onClick={() => {
-              if (!order) return;
+              if (!canSave || !order) return;
               update.mutate(
                 {
                   id: order.id,

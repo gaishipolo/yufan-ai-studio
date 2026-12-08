@@ -28,6 +28,25 @@ export default function MixcutCreateOrderPage() {
     setDrawerOpen(true);
   };
 
+  /* 类别是建单的前提：加载中 / 加载失败 / 确实没有，三种状态必须分开说。
+     失败时给出重试入口，不能永远停在「类别加载中…」。 */
+  const taxonomyError = (
+    <Notice tone="error" title="类别加载失败">
+      无法读取类别与标签，建单需要它们。
+      {taxonomy.error instanceof Error ? `（${taxonomy.error.message}）` : ''}
+      <div className="mt-2">
+        <Button size="sm" onClick={() => void taxonomy.refetch()}>
+          重试
+        </Button>
+      </div>
+    </Notice>
+  );
+  const noCategories = (
+    <Notice tone="warning" title="还没有类别">
+      先去「剪辑素材库」建一个类别（前段/中段/后段），再回来创建工单。
+    </Notice>
+  );
+
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
@@ -43,7 +62,9 @@ export default function MixcutCreateOrderPage() {
       />
 
       {reuseId ? (
-        reuse.isLoading || categories.length === 0 ? (
+        taxonomy.isError ? (
+          taxonomyError
+        ) : reuse.isLoading || taxonomy.isPending ? (
           <p className="py-16 text-center text-xs text-ink-mute">正在读取原工单…</p>
         ) : reuse.isError || !reuse.data ? (
           <Notice tone="error" title="无法复用这张工单">
@@ -51,6 +72,8 @@ export default function MixcutCreateOrderPage() {
               ? reuse.error.message
               : '原工单已不可复用，请返回任务中心重新选择。'}
           </Notice>
+        ) : categories.length === 0 ? (
+          noCategories
         ) : (
           <CustomOrderPanel
             key={reuseId}
@@ -69,6 +92,10 @@ export default function MixcutCreateOrderPage() {
             }}
           />
         )
+      ) : taxonomy.isError ? (
+        taxonomyError
+      ) : taxonomy.isPending ? (
+        <p className="py-16 text-center text-xs text-ink-mute">类别加载中…</p>
       ) : categories.length > 0 ? (
         <CustomOrderPanel
           categories={categories}
@@ -77,7 +104,7 @@ export default function MixcutCreateOrderPage() {
           onManageFrameworks={() => openFrameworkDrawer()}
         />
       ) : (
-        <p className="py-16 text-center text-xs text-ink-mute">类别加载中…</p>
+        noCategories
       )}
 
       <FrameworkDrawer

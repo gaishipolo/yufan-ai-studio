@@ -6,10 +6,12 @@ import type {
   MixcutCategoryOut,
   MixcutEstimateIn,
   MixcutEstimateOut,
+  MixcutFrameworkOut,
   MixcutOrderIn,
   MixcutProductOut,
   MixcutTagOut,
 } from '@/shared/api/schema';
+import { ApiError } from '@/shared/api/types';
 import { CustomOrderPanel } from './CustomOrderPanel';
 
 /**
@@ -19,8 +21,14 @@ import { CustomOrderPanel } from './CustomOrderPanel';
 const {
   productsMock,
   foldersMock,
+  frameworksState,
+  frameworksRefetch,
+  productsRefetch,
+  foldersRefetch,
   estimateMutate,
   createMutate,
+  saveFrameworkCreate,
+  toastMock,
   estimateRef,
   estimateErrorRef,
   ESTIMATE,
@@ -28,8 +36,22 @@ const {
   () => ({
     productsMock: vi.fn(),
     foldersMock: vi.fn(),
+    frameworksState: {
+      current: {
+        data: [] as unknown[],
+        isLoading: false,
+        isError: false,
+        error: null as unknown,
+        refetch: vi.fn(),
+      },
+    },
+    frameworksRefetch: vi.fn(),
+    productsRefetch: vi.fn(),
+    foldersRefetch: vi.fn(),
     estimateMutate: vi.fn(),
     createMutate: vi.fn(),
+    saveFrameworkCreate: vi.fn(),
+    toastMock: vi.fn(),
     // 估算结果可临时替换：有的用例要「有时长」的结果，有的要「说不准」的结果
     estimateRef: { current: null as MixcutEstimateOut | null },
     // 预估失败时用来验「不显示上一次的数字」
@@ -45,6 +67,8 @@ const {
       shortages: [{ segmentKey: 's_2', available: 1, missing: 1 }],
       // 生效的成片时长上限（工单没填就继承运维全局 90 秒）
       cutMaxDurationSec: 90,
+      // 运维全局值：不随这一单的 override 变，输入框上界只认它
+      globalCutMaxDurationSec: 90,
     },
   }),
 );
@@ -52,6 +76,7 @@ const {
 vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useMixcutProducts: productsMock,
   useMixcutFolders: foldersMock,
+  useMixcutFrameworks: () => frameworksState.current,
   useEstimateMixcutOrder: () => ({
     mutate: estimateMutate,
     isPending: false,
@@ -60,14 +85,14 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   }),
   useCreateMixcutOrder: () => ({ mutate: createMutate, isPending: false }),
   useSaveMixcutFramework: () => ({
-    create: { mutate: vi.fn(), isPending: false },
+    create: { mutate: saveFrameworkCreate, isPending: false },
     update: { mutate: vi.fn(), isPending: false },
     remove: { mutate: vi.fn(), isPending: false },
   }),
   useMixcutReviewers: () => ({ data: [] }),
 }));
 
-vi.mock('@/shared/lib/toast', () => ({ toast: vi.fn() }));
+vi.mock('@/shared/lib/toast', () => ({ toast: toastMock }));
 
 const CATEGORIES: MixcutCategoryOut[] = [
   { id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 3, frameworkCount: 0 },
@@ -81,7 +106,13 @@ const PRODUCTS: MixcutProductOut[] = [
 ];
 
 function productsOf(items: MixcutProductOut[]) {
-  return { data: items, isLoading: false, error: null };
+  return {
+    data: items,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: productsRefetch,
+  };
 }
 
 function lastEstimateBody(): MixcutEstimateIn {
@@ -345,5 +376,461 @@ describe('创建工单 · 选产品与段候选数', () => {
     const labels = screen.getAllByRole('option').map((option) => option.textContent);
     expect(labels).toContain('旧春装（已归档）');
     expect(labels).not.toContain('已废弃（已归档）');
+  });
+});
+
+describe('创建工单 · 数值输入夹紧', () => {
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    saveFrameworkCreate.mockReset();
+    toastMock.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  it('条数夹到 [1,50] 并取整；空/非法回到 1', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const input = screen.getByLabelText('出几条成片');
+    fireEvent.change(input, { target: { value: '51' } });
+    expect(input).toHaveValue(50);
+
+    fireEvent.change(input, { target: { value: '1.5' } });
+    expect(input).toHaveValue(1);
+
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(input).toHaveValue(1);
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue(1);
+
+    fireEvent.change(input, { target: { value: '7.9' } });
+    expect(input).toHaveValue(7);
+    await waitFor(() => expect(lastEstimateBody().cutCount).toBe(7));
+  });
+
+  it('同一素材最多用夹到 [1,50] 并取整', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const input = screen.getByLabelText('同一素材全单最多使用次数');
+    fireEvent.change(input, { target: { value: '51' } });
+    expect(input).toHaveValue(50);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.limits?.assetMaxUsesPerOrder).toBe(50),
+    );
+
+    fireEvent.change(input, { target: { value: '1.9' } });
+    expect(input).toHaveValue(1);
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue(1);
+  });
+
+  it('成片上限跟随预估返回的全局值：120 夹到 90，小数取整，并显示中性上限说明', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '120' } });
+    expect(input).toHaveValue(90);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.limits?.cutMaxDurationSec).toBe(90),
+    );
+
+    fireEvent.change(input, { target: { value: '30.9' } });
+    expect(input).toHaveValue(30);
+
+    expect(screen.getByText(/当前全局上限 90 秒/)).toBeInTheDocument();
+  });
+
+  it('拿不到全局上限时不夹成 3600、不抛错，并给出中性提示', async () => {
+    estimateRef.current = {
+      ...ESTIMATE,
+      cutMaxDurationSec: null,
+      globalCutMaxDurationSec: null,
+    };
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(input).toHaveValue(500);
+    expect(screen.getByText(/暂时拿不到全局上限/)).toBeInTheDocument();
+  });
+
+  it('保存为框架失败时用统一错误翻译，带上具体秒数', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    await user.click(screen.getByRole('button', { name: '保存为框架' }));
+    await user.type(screen.getByPlaceholderText('框架名称'), '上限配方');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(saveFrameworkCreate).toHaveBeenCalledTimes(1);
+    const options = saveFrameworkCreate.mock.calls[0][1] as {
+      onError: (error: unknown) => void;
+    };
+    options.onError(
+      new ApiError('成片时长上限不能超过运维全局上限', 40006, {
+        reason: '这一单要 120 秒，运维全局上限是 90 秒',
+        cutMaxDurationSec: 120,
+        globalCutMaxDurationSec: 90,
+      }),
+    );
+
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.stringContaining('这一单要 120 秒，运维全局上限是 90 秒'),
+    );
+  });
+});
+
+describe('创建工单 · 全局上限反馈回路', () => {
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    saveFrameworkCreate.mockReset();
+    toastMock.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  function rerenderPanel(view: ReturnType<typeof renderPanel>) {
+    view.rerender(
+      <MemoryRouter>
+        <CustomOrderPanel categories={CATEGORIES} tags={TAGS} />
+      </MemoryRouter>,
+    );
+  }
+
+  it('全局 120：先填 60、响应生效值 60，再填 80 不会被夹成 60', async () => {
+    estimateRef.current = {
+      ...ESTIMATE,
+      cutMaxDurationSec: 120,
+      globalCutMaxDurationSec: 120,
+    };
+    const view = renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '60' } });
+    expect(input).toHaveValue(60);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.limits?.cutMaxDurationSec).toBe(60),
+    );
+
+    // 后端回包：这一单生效 60，运维全局仍是 120
+    estimateRef.current = {
+      ...ESTIMATE,
+      cutMaxDurationSec: 60,
+      globalCutMaxDurationSec: 120,
+    };
+    rerenderPanel(view);
+
+    fireEvent.change(input, { target: { value: '80' } });
+    expect(input).toHaveValue(80);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.limits?.cutMaxDurationSec).toBe(80),
+    );
+  });
+
+  it('全局值变化（120→90→60）不自动改写已填的 80，也不产生额外预估', async () => {
+    estimateRef.current = {
+      ...ESTIMATE,
+      cutMaxDurationSec: 120,
+      globalCutMaxDurationSec: 120,
+    };
+    const view = renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '80' } });
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.limits?.cutMaxDurationSec).toBe(80),
+    );
+    const calls = estimateMutate.mock.calls.length;
+
+    estimateRef.current = {
+      ...ESTIMATE,
+      cutMaxDurationSec: 80,
+      globalCutMaxDurationSec: 90,
+    };
+    rerenderPanel(view);
+    expect(input).toHaveValue(80);
+    expect(estimateMutate.mock.calls.length).toBe(calls);
+    expect(screen.getByText(/当前全局上限 90 秒/)).toBeInTheDocument();
+
+    estimateRef.current = {
+      ...ESTIMATE,
+      cutMaxDurationSec: 60,
+      globalCutMaxDurationSec: 60,
+    };
+    rerenderPanel(view);
+    expect(input).toHaveValue(80);
+    expect(estimateMutate.mock.calls.length).toBe(calls);
+  });
+
+  it('全局字段缺失时不回退到生效值：只夹下界', async () => {
+    // 旧后端/滚动部署：只有生效值 60，没有全局字段
+    estimateRef.current = {
+      ...ESTIMATE,
+      cutMaxDurationSec: 60,
+      globalCutMaxDurationSec: null,
+    };
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(input).toHaveValue(500);
+    expect(screen.getByText(/暂时拿不到全局上限/)).toBeInTheDocument();
+  });
+});
+
+describe('创建工单 · 查询失败与被当成空数据区分', () => {
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: foldersRefetch,
+    });
+    frameworksState.current = {
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: frameworksRefetch,
+    };
+    productsRefetch.mockReset();
+    foldersRefetch.mockReset();
+    frameworksRefetch.mockReset();
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    saveFrameworkCreate.mockReset();
+    toastMock.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  it('产品加载失败：显示错误与重试，不出现「还没有产品」', async () => {
+    const user = userEvent.setup();
+    productsMock.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error('产品 503'),
+      refetch: productsRefetch,
+    });
+    renderPanel();
+
+    expect(screen.getByText('产品加载失败')).toBeInTheDocument();
+    expect(screen.getByText(/产品 503/)).toBeInTheDocument();
+    expect(screen.queryByText('还没有产品')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(productsRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('产品加载中不显示「还没有产品」的空态', () => {
+    productsMock.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      error: null,
+      refetch: productsRefetch,
+    });
+    renderPanel();
+
+    expect(screen.queryByText('还没有产品')).not.toBeInTheDocument();
+    expect(screen.getByText('正在读取产品…')).toBeInTheDocument();
+  });
+
+  it('产品失败但有缓存时只加错误条，不清空已有选项', () => {
+    productsMock.mockReturnValue({
+      data: [PRODUCTS[0]],
+      isLoading: false,
+      isError: true,
+      error: new Error('产品 503'),
+      refetch: productsRefetch,
+    });
+    renderPanel();
+
+    expect(screen.getByText('产品加载失败')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '春装' })).toBeInTheDocument();
+  });
+
+  it('目录有缓存 + 失败：错误条在、缓存目录仍在、重试可用', async () => {
+    const user = userEvent.setup();
+    foldersMock.mockReturnValue({
+      data: [
+        {
+          id: 'f_root',
+          productId: 'prod_1',
+          parentId: '',
+          name: '缓存目录',
+          sortOrder: 1,
+          assetCount: 2,
+        },
+      ],
+      isLoading: false,
+      isError: true,
+      error: new Error('目录 503'),
+      refetch: foldersRefetch,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(foldersMock).toHaveBeenCalledWith('prod_1', { enabled: true }),
+    );
+    expect(screen.getByText('目录加载失败')).toBeInTheDocument();
+    expect(screen.getAllByText('缓存目录').length).toBeGreaterThan(0);
+    expect(screen.queryByText('这个产品还没有目录')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(foldersRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('目录加载中显示提示，不出现空目录文案', async () => {
+    foldersMock.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      error: null,
+      refetch: foldersRefetch,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(foldersMock).toHaveBeenCalledWith('prod_1', { enabled: true }),
+    );
+    expect(screen.getByText('目录加载中…')).toBeInTheDocument();
+    expect(screen.queryByText('这个产品还没有目录')).not.toBeInTheDocument();
+  });
+
+  it('产品成功且为空时仍显示「还没有产品」', () => {
+    productsMock.mockReturnValue(productsOf([]));
+    renderPanel();
+
+    expect(screen.getByText('还没有产品')).toBeInTheDocument();
+    expect(screen.queryByText('产品加载失败')).not.toBeInTheDocument();
+  });
+
+  it('目录加载失败：显示错误与重试，不把失败伪造成空目录', async () => {
+    const user = userEvent.setup();
+    foldersMock.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error('目录 503'),
+      refetch: foldersRefetch,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(foldersMock).toHaveBeenCalledWith('prod_1', { enabled: true }),
+    );
+    expect(screen.getByText('目录加载失败')).toBeInTheDocument();
+    expect(screen.getByText(/目录 503/)).toBeInTheDocument();
+    expect(screen.queryByText('这个产品还没有目录')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(foldersRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('目录成功且为空时仍显示原有的空目录提示', async () => {
+    renderPanel();
+    await waitFor(() =>
+      expect(foldersMock).toHaveBeenCalledWith('prod_1', { enabled: true }),
+    );
+    // 每段目录下拉各有一份空提示（默认两段）
+    expect(screen.getAllByText('这个产品还没有目录').length).toBeGreaterThan(0);
+  });
+
+  it('框架加载失败：弹窗显示错误与重试，不出现「还没有框架」', async () => {
+    const user = userEvent.setup();
+    frameworksState.current = {
+      data: [],
+      isLoading: false,
+      isError: true,
+      error: new Error('框架 503'),
+      refetch: frameworksRefetch,
+    };
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: '选择框架' }));
+    expect(screen.getByText('框架加载失败')).toBeInTheDocument();
+    expect(screen.getByText(/框架 503/)).toBeInTheDocument();
+    expect(screen.queryByText(/还没有框架/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(frameworksRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('框架有缓存 + 失败：错误条在、缓存框架仍在、重试可用', async () => {
+    const user = userEvent.setup();
+    const cached: MixcutFrameworkOut = {
+      id: 'fw_cached',
+      name: '缓存框架',
+      ownerId: 'u1',
+      config: {
+        schemaVersion: 2,
+        segments: [{ key: 's1', categoryId: 'cat_front', tagIds: [] }],
+        limits: { assetMaxUsesPerOrder: 1 },
+      },
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+      lastUsedAt: null,
+    };
+    frameworksState.current = {
+      data: [cached],
+      isLoading: false,
+      isError: true,
+      error: new Error('框架 503'),
+      refetch: frameworksRefetch,
+    };
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: '选择框架' }));
+    expect(screen.getByText('框架加载失败')).toBeInTheDocument();
+    expect(screen.getByText('缓存框架')).toBeInTheDocument();
+    expect(screen.queryByText(/还没有框架/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(frameworksRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('框架加载中不显示空态', async () => {
+    const user = userEvent.setup();
+    frameworksState.current = {
+      data: [],
+      isLoading: true,
+      isError: false,
+      error: null,
+      refetch: frameworksRefetch,
+    };
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: '选择框架' }));
+    expect(screen.getByText('框架加载中…')).toBeInTheDocument();
+    expect(screen.queryByText(/还没有框架/)).not.toBeInTheDocument();
+  });
+
+  it('框架成功且为空时仍显示「还没有框架」', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: '选择框架' }));
+    expect(screen.getByText(/还没有框架/)).toBeInTheDocument();
+    expect(screen.queryByText('框架加载失败')).not.toBeInTheDocument();
   });
 });

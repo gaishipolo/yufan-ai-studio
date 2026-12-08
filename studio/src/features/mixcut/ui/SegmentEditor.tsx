@@ -95,6 +95,8 @@ export function SegmentEditor({
   };
 
   const remove = (index: number) => {
+    // 后端 `segments` 是 min_length=1：删到 0 段只会在预估/建单时才报错。
+    if (segments.length <= 1) return;
     onChange(segments.filter((_, at) => at !== index));
   };
 
@@ -353,7 +355,8 @@ export function SegmentEditor({
                     size="sm"
                     variant="ghost"
                     aria-label={`删除第 ${index + 1} 段`}
-                    disabled={disabled}
+                    title={segments.length <= 1 ? '至少保留一段' : undefined}
+                    disabled={disabled || segments.length <= 1}
                     onClick={() => remove(index)}
                   >
                     <Trash2 size={13} />

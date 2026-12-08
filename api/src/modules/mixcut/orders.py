@@ -183,6 +183,9 @@ class MixcutOrderService:
             # 生效的成片时长上限：界面要显示「当前上限多少秒」，
             # 也让「继承全局」这件事对用户可见
             cut_max_duration_sec=cut_max_duration_sec,
+            # 运维全局值：不随这一单的 override 变。前端用它当输入框上界，
+            # 复用上面同一个 `limits`，不重新读配置。
+            global_cut_max_duration_sec=float(limits.cut_max_duration_sec),
             shortages=(
                 [
                     MixcutShortageOut(

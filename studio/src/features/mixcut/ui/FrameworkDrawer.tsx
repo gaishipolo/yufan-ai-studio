@@ -12,8 +12,10 @@ import {
 import { useCan } from '@/shared/access/use-access';
 import { formatDateTime } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
-import { Button, ConfirmDialog, Modal } from '@/shared/ui';
+import { Button, ConfirmDialog, Modal, Notice } from '@/shared/ui';
 import { defaultFrameworkConfig } from '../model/defaults';
+import { describeMixcutError } from '../model/errors';
+import { clampWholeNumber } from '../model/number';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 
 interface FrameworkDrawerProps {
@@ -81,7 +83,7 @@ export function FrameworkDrawer({
             toast('框架已保存');
             load(framework);
           },
-          onError: (error) => toast(error instanceof Error ? error.message : '保存失败'),
+          onError: (error) => toast(describeMixcutError(error)),
         },
       );
       return;
@@ -93,7 +95,7 @@ export function FrameworkDrawer({
           toast('框架已创建');
           load(framework);
         },
-        onError: (error) => toast(error instanceof Error ? error.message : '创建失败'),
+        onError: (error) => toast(describeMixcutError(error)),
       },
     );
   };
@@ -129,6 +131,22 @@ export function FrameworkDrawer({
           <Button size="sm" variant="primary" onClick={() => load(null)}>
             新建框架
           </Button>
+          {list.isError && (
+            <Notice tone="error" title="框架加载失败">
+              {list.error instanceof Error ? list.error.message : '请稍后重试。'}
+              <div className="mt-2">
+                <Button size="sm" onClick={() => void list.refetch()}>
+                  重试
+                </Button>
+              </div>
+            </Notice>
+          )}
+          {list.isLoading && frameworks.length === 0 && (
+            <p className="px-2.5 py-2 text-meta text-ink-mute">正在读取框架…</p>
+          )}
+          {!list.isLoading && !list.isError && frameworks.length === 0 && (
+            <p className="px-2.5 py-2 text-meta text-ink-mute">还没有框架</p>
+          )}
           {frameworks.map((framework) => (
             <button
               key={framework.id}
@@ -187,7 +205,7 @@ export function FrameworkDrawer({
                   ...config,
                   limits: {
                     ...config.limits,
-                    assetMaxUsesPerOrder: Math.max(1, Number(event.target.value) || 1),
+                    assetMaxUsesPerOrder: clampWholeNumber(event.target.value, 1, 50),
                   },
                 })
               }
@@ -238,7 +256,7 @@ export function FrameworkDrawer({
               load(null);
             },
             onError: (error) => {
-              toast(error instanceof Error ? error.message : '删除失败');
+              toast(describeMixcutError(error));
               setConfirmDelete(false);
             },
           });

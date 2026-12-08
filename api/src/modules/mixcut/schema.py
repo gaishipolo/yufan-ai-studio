@@ -689,9 +689,14 @@ class MixcutEstimateOut(CamelModel):
     #: 整条成片的时长上界（秒）：各段都抽到最长的那条时有多长，
     #: 并压到单条成片的时长上限 —— 凑不出的组合不会真的渲出来。
     max_duration_sec: float | None = None
-    #: 这一单生效的成片时长上限（秒）：工单里写了就用工单的，
-    #: 没写就继承运维全局。界面要显示它 —— 「继承全局」也得让用户看得见。
+    #: 这一单生效的成片时长上限（秒）= min(工单 override, 运维全局)。
+    #: 工单里写了就用工单的，没写就继承运维全局。界面要显示它 ——
+    #: 「继承全局」也得让用户看得见。
     cut_max_duration_sec: float | None = None
+    #: 运维全局的成片时长上限（秒），**不随这一单的 override 变化**。
+    #: 与上面的生效值分开：前端只有拿这个值才能当输入框上界，否则会形成
+    #: 「先填 60 → 上界变 60 → 再也填不到 80」的单向棘轮。
+    global_cut_max_duration_sec: float | None = None
 
 
 class MixcutPoolPreviewIn(CamelModel):

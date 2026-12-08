@@ -411,3 +411,38 @@ def test_every_pick_falls_inside_the_estimated_range(client: TestClient) -> None
             f"成片 {total} 秒，区间是 {estimate['minDurationSec']}–"
             f"{estimate['maxDurationSec']}"
         )
+
+
+def test_estimate_reports_the_ops_global_limit_separately_from_the_override(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """预估要同时给「这一单的生效上限」与「运维全局上限」。
+
+    全局 120、这一单填 60：生效值是 60，但输入框的上界必须是 120——把生效值
+    当全局上界会让用户先填 60 之后再也填不到 80（单向棘轮）。
+    """
+    monkeypatch.setenv(sc.CUT_DURATION_KEY, "120")
+    headers = admin_headers(client)
+    product = _product(client, headers, "全局与生效分开")
+    _add(client, headers, _videos([10.0, 25.0]), product_id=product)
+
+    first = _estimate(
+        client,
+        headers,
+        product,
+        [_segment()],
+        limits={"assetMaxUsesPerOrder": 1, "cutMaxDurationSec": 60},
+    )
+    assert first["cutMaxDurationSec"] == 60.0, "生效值 = min(这一单, 全局)"
+    assert first["globalCutMaxDurationSec"] == 120.0, "全局值不随这一单变"
+
+    second = _estimate(
+        client,
+        headers,
+        product,
+        [_segment()],
+        limits={"assetMaxUsesPerOrder": 1, "cutMaxDurationSec": 80},
+    )
+    assert second["cutMaxDurationSec"] == 80.0
+    assert second["globalCutMaxDurationSec"] == 120.0

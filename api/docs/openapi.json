@@ -21319,6 +21319,17 @@
               }
             ],
             "title": "Cutmaxdurationsec"
+          },
+          "globalCutMaxDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Globalcutmaxdurationsec"
           }
         },
         "type": "object",

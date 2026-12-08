@@ -322,3 +322,26 @@ describe('段范围编辑 · 手选例外', () => {
     expect(screen.getByText('后段专属')).toBeInTheDocument();
   });
 });
+
+describe('段范围编辑 · 至少保留一段', () => {
+  it('只剩一段时删除按钮禁用，点击也不会写出 0 段', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[row()]} />);
+
+    const remove = screen.getByRole('button', { name: '删除第 1 段' });
+    expect(remove).toBeDisabled();
+    expect(remove).toHaveAttribute('title', '至少保留一段');
+    await user.click(remove);
+    expect(writtenRows()).toHaveLength(1);
+  });
+
+  it('两段时可以删到一段；删到只剩一段后按钮随即禁用', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[row(), row({ key: 's2' })]} />);
+
+    await user.click(screen.getByRole('button', { name: '删除第 2 段' }));
+    expect(writtenRows()).toHaveLength(1);
+
+    expect(screen.getByRole('button', { name: '删除第 1 段' })).toBeDisabled();
+  });
+});
