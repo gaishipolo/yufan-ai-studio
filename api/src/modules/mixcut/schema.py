@@ -750,6 +750,9 @@ class MixcutPoolPreviewOut(CamelModel):
     outside_truncated: bool = False
     #: 范围外原片的明细（补充侧的数据源）
     outside_assets: list[MixcutPoolAssetOut] = Field(default_factory=list)
+    #: 每侧（include / exclude 各自）手动补充/取消的原片上限，来自 OPS 运行时配置。
+    #: 两边分别比较，不是合计；前端据此封顶，缺失时不封顶。
+    max_manual: int | None = None
 
 
 class MixcutOrderIn(CamelModel):

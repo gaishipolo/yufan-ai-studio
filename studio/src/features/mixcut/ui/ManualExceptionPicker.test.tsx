@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MixcutOrderSegment, MixcutTagOut } from '@/shared/api/schema';
@@ -42,6 +42,7 @@ const { previewMock, PREVIEW } = vi.hoisted(() => ({
     ],
     outsideCount: 1,
     outsideTruncated: false,
+    maxManual: 500,
     outsideAssets: [
       {
         libraryAssetId: 'lib_out',
@@ -270,5 +271,104 @@ describe('段手选例外 · 补充与取消', () => {
     await user.click(screen.getByRole('button', { name: '清空补充/取消' }));
     expect(written().includeAssetIds).toEqual([]);
     expect(written().excludeAssetIds).toEqual([]);
+  });
+});
+describe('段手选例外 · 每侧上限', () => {
+  const OUT_2 = {
+    libraryAssetId: 'lib_out_2',
+    referenceId: 'ref_out_2',
+    name: '范围外二.mp4',
+    folderId: '',
+    folderName: '',
+    tagIds: [],
+    inScope: false,
+    inPool: false,
+  };
+
+  function previewWith(data: Record<string, unknown>) {
+    previewMock.mockReset().mockReturnValue({
+      data,
+      isLoading: false,
+      isPending: false,
+      isError: false,
+    });
+  }
+
+  beforeEach(() => {
+    previewWith({
+      ...PREVIEW,
+      maxManual: 1,
+      outsideCount: 2,
+      outsideAssets: [...PREVIEW.outsideAssets, OUT_2],
+    });
+  });
+
+  it('补充达到上限后新增被禁用，点击不生效；反选后名额释放', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={segment()} />);
+
+    await user.click(screen.getByLabelText('补充 范围外.mp4'));
+    expect(written().includeAssetIds).toEqual(['lib_out']);
+
+    const second = screen.getByLabelText('补充 范围外二.mp4');
+    expect(second).toBeDisabled();
+    fireEvent.click(second);
+    expect(written().includeAssetIds).toEqual(['lib_out']);
+
+    expect(screen.getByText(/补充 1\/1/)).toBeInTheDocument();
+    expect(screen.getByText(/补充最多 1 条/)).toBeInTheDocument();
+
+    // 已选条目仍可反选，反选后另一条恢复可选
+    await user.click(screen.getByLabelText('补充 范围外.mp4'));
+    expect(written().includeAssetIds).toEqual([]);
+    expect(screen.getByLabelText('补充 范围外二.mp4')).not.toBeDisabled();
+
+    await user.click(screen.getByLabelText('补充 范围外二.mp4'));
+    expect(written().includeAssetIds).toEqual(['lib_out_2']);
+  });
+
+  it('补充达上限不影响取消侧新增（两侧独立计数）', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={segment()} />);
+
+    await user.click(screen.getByLabelText('补充 范围外.mp4'));
+    expect(written().includeAssetIds).toEqual(['lib_out']);
+
+    await user.click(screen.getByRole('radio', { name: '取消 0' }));
+    await user.click(screen.getByLabelText('取消 范围内.mp4'));
+    expect(written().excludeAssetIds).toEqual(['lib_in']);
+    expect(screen.getByText(/取消 1\/1/)).toBeInTheDocument();
+  });
+
+  it('取消达上限不影响补充侧新增', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={segment({ excludeAssetIds: ['lib_in'] })} />);
+
+    await user.click(screen.getByRole('radio', { name: '取消 1' }));
+    expect(screen.getByLabelText('取消 已取消.mp4')).toBeDisabled();
+
+    await user.click(screen.getByRole('radio', { name: '补充 0' }));
+    const outside = screen.getByLabelText('补充 范围外.mp4');
+    expect(outside).not.toBeDisabled();
+    await user.click(outside);
+    expect(written().includeAssetIds).toEqual(['lib_out']);
+  });
+
+  it('maxManual 缺失时不封顶，并提示上限未知', async () => {
+    const user = userEvent.setup();
+    previewWith({
+      ...PREVIEW,
+      maxManual: null,
+      outsideCount: 2,
+      outsideAssets: [...PREVIEW.outsideAssets, OUT_2],
+    });
+    render(<Harness initial={segment()} />);
+
+    expect(screen.getByText(/上限未知/)).toBeInTheDocument();
+    await user.click(screen.getByLabelText('补充 范围外.mp4'));
+    const second = screen.getByLabelText('补充 范围外二.mp4');
+    expect(second).not.toBeDisabled();
+    await user.click(second);
+    expect(written().includeAssetIds).toEqual(['lib_out', 'lib_out_2']);
   });
 });

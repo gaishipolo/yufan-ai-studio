@@ -22303,6 +22303,17 @@
             },
             "type": "array",
             "title": "Outsideassets"
+          },
+          "maxManual": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxmanual"
           }
         },
         "type": "object",

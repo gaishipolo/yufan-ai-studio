@@ -2734,6 +2734,7 @@ LLM 配置页的「素材分类测试」。
 | `outsideCount` | `number` | 否 |  |
 | `outsideTruncated` | `boolean` | 否 |  |
 | `outsideAssets` | `MixcutPoolAssetOut[]` | 否 |  |
+| `maxManual` | `number \| null` | 否 |  |
 
 #### `GET /api/v1/mixcut/orders/{order_id}`
 
@@ -7898,6 +7899,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `outsideCount` | `number` | 否 |  |
 | `outsideTruncated` | `boolean` | 否 |  |
 | `outsideAssets` | `MixcutPoolAssetOut[]` | 否 |  |
+| `maxManual` | `number \| null` | 否 |  |
 
 ### `MixcutProductIn`
 

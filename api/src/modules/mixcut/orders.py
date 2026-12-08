@@ -214,13 +214,15 @@ class MixcutOrderService:
         """
         if await self.session.get(MixcutProduct, product_id) is None:
             raise MixcutProductNotFound(details={"productId": product_id})
+        # 同一份 limits 既用于解析，也回传给选择器做前端封顶；不第二次读配置。
+        limits = get_scope_limits()
         preview = await resolve_pool_preview(
             self.session,
             product_id=product_id,
             segment=segment,
             lookup=self.lookup,
             limit=limit,
-            limits=get_scope_limits(),
+            limits=limits,
         )
         folder_names = await self._folder_names(
             {asset.folder_id for asset in (*preview.scope_assets, *preview.outside_assets)}
@@ -254,6 +256,8 @@ class MixcutOrderService:
                 )
                 for asset in preview.outside_assets
             ],
+            # 每侧各自的上限：选择器按它封顶，超出后不再新增。
+            max_manual=limits.max_manual,
         )
 
     @staticmethod

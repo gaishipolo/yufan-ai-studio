@@ -94,7 +94,15 @@ export function ManualExceptionPicker({
     );
   }, [assets, keyword]);
 
+  // 每侧上限来自后端预览响应（OPS 可调）；缺失时不封顶，不回退到写死的数字。
+  const maxManual = preview.data?.maxManual ?? null;
+  const includeAtCap = maxManual !== null && included.length >= maxManual;
+  const excludeAtCap = maxManual !== null && excluded.length >= maxManual;
+  const atCap = mode === 'include' ? includeAtCap : excludeAtCap;
+
   const setInclude = (assetId: string, next: boolean) => {
+    // 达到上限只阻止新增；已选项的反选（next=false）永远放行。
+    if (next && includeAtCap) return;
     onChange({
       includeAssetIds: next
         ? [...included.filter((id) => id !== assetId), assetId]
@@ -105,6 +113,7 @@ export function ManualExceptionPicker({
   };
 
   const setExclude = (assetId: string, next: boolean) => {
+    if (next && excludeAtCap) return;
     onChange({
       includeAssetIds: next ? included.filter((id) => id !== assetId) : included,
       excludeAssetIds: next
@@ -156,6 +165,13 @@ export function ManualExceptionPicker({
         />
 
         {errorText && <Notice tone="error" title="读取候选池失败">{errorText}</Notice>}
+        {atCap && (
+          <Notice tone="warning">
+            {mode === 'include'
+              ? `补充最多 ${maxManual} 条，先取消一条再加。`
+              : `取消最多 ${maxManual} 条，先反选一条再加。`}
+          </Notice>
+        )}
         {truncated && (
           <Notice tone="warning">
             {mode === 'include'
@@ -191,7 +207,9 @@ export function ManualExceptionPicker({
                       ? included.includes(asset.libraryAssetId)
                       : excluded.includes(asset.libraryAssetId)
                   }
-                  disabled={preview.isPending}
+                  disabled={preview.isPending || (atCap && !(mode === 'include'
+                    ? included.includes(asset.libraryAssetId)
+                    : excluded.includes(asset.libraryAssetId)))}
                   tagName={tagName}
                   onToggle={(next) =>
                     mode === 'include'
@@ -206,7 +224,9 @@ export function ManualExceptionPicker({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-meta text-ink-mute">
-            已补充 {included.length} 条 · 已取消 {excluded.length} 条
+            {maxManual !== null
+              ? `补充 ${included.length}/${maxManual} · 取消 ${excluded.length}/${maxManual}`
+              : `补充 ${included.length} 条 · 取消 ${excluded.length} 条（上限未知，后端仍会校验）`}
           </span>
           <span className="flex items-center gap-2">
             {/* 兜底出口：补充的原片后来失去引用/换类别时池子解析会失败，
@@ -255,6 +275,7 @@ function AssetRow({
           type="checkbox"
           aria-label={`${mode === 'include' ? '补充' : '取消'} ${asset.name}`}
           checked={checked}
+          disabled={disabled}
           onChange={(event) => onToggle(event.target.checked)}
         />
         <span className="min-w-0 flex-1">

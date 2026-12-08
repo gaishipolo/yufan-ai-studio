@@ -1714,6 +1714,7 @@ export interface MixcutPoolPreviewOut {
   outsideCount?: number;
   outsideTruncated?: boolean;
   outsideAssets?: MixcutPoolAssetOut[];
+  maxManual?: number | null;
 }
 
 /** MixcutProductIn */

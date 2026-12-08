@@ -1491,3 +1491,39 @@ def test_legacy_v1_framework_is_skipped_in_list(client: TestClient) -> None:
         assert ids["framework"] not in listed_ids, "v1 框架点不开，跳过而不是整页 400"
     finally:
         _delete_legacy_rows(ids, order=False, cut=False, framework=True)
+
+
+def test_pool_preview_reports_the_manual_limit(client: TestClient) -> None:
+    """选择器要按「每侧上限」封顶：默认来自 OPS，不能写死在页面。"""
+    headers = admin_headers(client)
+    product = _product(client, headers, "手选上限")
+    ids = _upload(client, headers, 1, "manual")
+    _add(client, headers, ids, product_id=product)
+
+    response = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={"productId": product, "segment": _segment()},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["maxManual"] == 500
+
+
+def test_pool_preview_manual_limit_follows_the_ops_config(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """运维把上限改成 1 时，预览必须立刻回传 1（不是写死的 500）。"""
+    monkeypatch.setenv(sc.MANUAL_KEY, "1")
+    headers = admin_headers(client)
+    product = _product(client, headers, "手选上限配置")
+    ids = _upload(client, headers, 2, "manual-config")
+    _add(client, headers, ids, product_id=product)
+
+    response = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={"productId": product, "segment": _segment()},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["maxManual"] == 1
