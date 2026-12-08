@@ -4,6 +4,7 @@ import {
   TEXT_MAX_BYTES,
   UPLOAD_ACCEPT,
   textByteLength,
+  uploadAcceptFor,
   uploadKindOf,
 } from './uploadLimits';
 
@@ -42,5 +43,23 @@ describe('uploadLimits · 后端白名单同源', () => {
   it('文本字节数按 UTF-8 算，中文一个字 3 字节', () => {
     expect(textByteLength('abc')).toBe(3);
     expect(textByteLength('中')).toBe(3);
+  });
+});
+
+/**
+ * 有的入口只收一部分类型（混剪素材只认同视频），文件选择器也要跟着收窄：
+ * 浏览器里还能选图片，就意味着「选完必定失败」——把范围在 accept 上先说清。
+ */
+describe('uploadLimits · 按类型收窄 accept', () => {
+  it('只要视频时 accept 只有 .mp4', () => {
+    expect(uploadAcceptFor(['video'])).toBe('.mp4');
+  });
+
+  it('全类型入参的结果与 UPLOAD_ACCEPT 完全一致（含顺序）', () => {
+    expect(uploadAcceptFor(['image', 'audio', 'video', 'text'])).toBe(UPLOAD_ACCEPT);
+  });
+
+  it('多类型只拼接这些类型的扩展名，顺序沿用白名单', () => {
+    expect(uploadAcceptFor(['video', 'audio'])).toBe('.mp4,.mp3,.wav');
   });
 });

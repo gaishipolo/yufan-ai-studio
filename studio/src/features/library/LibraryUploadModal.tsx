@@ -4,7 +4,7 @@ import { Button, Chip, Modal, MultiSelect } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { formatBytes } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
-import type { LibraryGroupOut, LibraryTagStatOut } from '@/shared/api/schema';
+import type { LibraryAssetOut, LibraryGroupOut, LibraryTagStatOut } from '@/shared/api/schema';
 import {
   useCreateShareRequest,
   usePatchAsset,
@@ -14,8 +14,9 @@ import { tagOptions } from '@/entities/library/model/tagTree';
 import {
   MAX_BYTES,
   TEXT_MAX_BYTES,
-  UPLOAD_ACCEPT,
+  uploadAcceptFor,
   uploadKindOf,
+  type UploadKind,
 } from '@/entities/library/model/uploadLimits';
 
 interface UploadItem {
@@ -38,7 +39,71 @@ export interface LibraryUploadModalProps {
   canShare?: boolean;
   /** 有 direct 时共享立即生效，否则生成申请单。 */
   canShareDirect?: boolean;
+  /**
+   * 允许上传的类型；不传 = 原有四类全收。
+   *
+   * 只收部分类型的入口（混剪素材只认同视频）既收窄 `accept`，也在 `pick()` 里
+   * 就地拒掉范围外的文件 —— 不靠浏览器遵守 `accept`，因为它只是个筛选建议。
+   */
+  allowedKinds?: ReadonlyArray<UploadKind>;
+  /** 文件类型不在 `allowedKinds` 里时的就地错误文案 */
+  unsupportedMessage?: string;
+  /**
+   * 是否提供「给这批文件统一打标签」。默认开。
+   *
+   * 关掉时既不渲染标签区，也不发 PATCH：上传入口的调用方可能没有 `library:update`，
+   * 也可能根本没有资产库标签上下文（例如混剪入口传的是自己的二级标签，不能混用）。
+   */
+  enableTags?: boolean;
+  /**
+   * 每个文件**上传成功后立即**回调（早于打标签 / 共享 / 自动关闭）。
+   *
+   * 后面两步失败也改变不了「文件已经在库里」：调用方拿它注入已选、刷新本地状态，
+   * 不该等整个批处理结束。
+   */
+  onUploaded?: (asset: LibraryAssetOut) => void;
   onClose: () => void;
+}
+
+/** 不传 `allowedKinds` 时的默认：原有四类全收（用常量避免每次渲染新建数组） */
+const ALL_UPLOAD_KINDS: ReadonlyArray<UploadKind> = ['image', 'audio', 'video', 'text'];
+
+/** 后端白名单之外的类型提示；`unsupportedMessage` 未传时的兜底 */
+const UNSUPPORTED_FILE_MESSAGE =
+  '只支持 .png/.jpg/.jpeg/.webp 图片、.mp4 视频、.mp3/.wav 音频与 .txt/.md 文本';
+
+/** 文案里的类型顺序：沿用旧提示「图片、视频、音频或文本」，默认场景逐字不变 */
+const KIND_COPY_ORDER: ReadonlyArray<UploadKind> = ['image', 'video', 'audio', 'text'];
+const KIND_COPY: Record<UploadKind, string> = {
+  image: '图片',
+  video: '视频',
+  audio: '音频',
+  text: '文本',
+};
+
+/** 「拖到这里，或选择…」：只说入口真的收的类型，写宽了就是选完必失败 */
+function uploadChoiceHint(kinds: ReadonlyArray<UploadKind>): string {
+  const labels = KIND_COPY_ORDER.filter((kind) => kinds.includes(kind)).map(
+    (kind) => KIND_COPY[kind],
+  );
+  if (!labels.length) return '拖到这里选择文件';
+  const text =
+    labels.length === 1
+      ? labels[0]
+      : `${labels.slice(0, -1).join('、')}或${labels[labels.length - 1]}`;
+  return `拖到这里，或选择${text}`;
+}
+
+/** 体积/格式提示：同样按可上传类型拼，不列出入口收不了的类型 */
+function uploadSizeHint(kinds: ReadonlyArray<UploadKind>): string {
+  const sized = KIND_COPY_ORDER.filter((kind) => kind !== 'text' && kinds.includes(kind));
+  const parts: string[] = [];
+  const only = sized[0];
+  if (sized.length === 1 && only) parts.push(`单个${KIND_COPY[only]} ≤ 300 MB`);
+  else if (sized.length > 1)
+    parts.push(`${sized.map((kind) => KIND_COPY[kind]).join('/')}单个 ≤ 300 MB`);
+  if (kinds.includes('text')) parts.push('.txt/.md 为 UTF-8 纯文本、≤ 1 MB');
+  return parts.join('，');
 }
 
 /** 只接从桌面拖来的文件。素材库内部拖拽用的是自定义 MIME，`Files` 不沾边。 */
@@ -58,6 +123,10 @@ export function LibraryUploadModal({
   groups = [],
   canShare = false,
   canShareDirect = false,
+  allowedKinds = ALL_UPLOAD_KINDS,
+  unsupportedMessage = UNSUPPORTED_FILE_MESSAGE,
+  enableTags = true,
+  onUploaded,
   onClose,
 }: LibraryUploadModalProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -109,7 +178,12 @@ export function LibraryUploadModal({
          必然拒的。 */
       const kind = uploadKindOf(file.name);
       if (!kind) {
-        return { file, kind, status: 'failed', ratio: 0, error: '只支持 .png/.jpg/.jpeg/.webp 图片、.mp4 视频、.mp3/.wav 音频与 .txt/.md 文本' };
+        return { file, kind, status: 'failed', ratio: 0, error: UNSUPPORTED_FILE_MESSAGE };
+      }
+      /* 入口收窄了类型：**不发请求**就地失败。让后端先收下一条，调用方再发现
+         它用不了，只会留下一条永远进不了目标库的素材。 */
+      if (!allowedKinds.includes(kind)) {
+        return { file, kind, status: 'failed', ratio: 0, error: unsupportedMessage };
       }
       if (kind === 'text' && file.size > TEXT_MAX_BYTES) {
         return { file, kind, status: 'failed', ratio: 0, error: '文本文件不能超过 1 MB（UTF-8 纯文本）' };
@@ -151,17 +225,14 @@ export function LibraryUploadModal({
         previous.map((item, i) => (i === index ? { ...item, status: 'uploading', ratio: 0 } : item)),
       );
 
-      let assetId: string;
-      let assetStateVersion: number | undefined;
+      let asset: LibraryAssetOut;
       try {
-        const asset = await upload.mutateAsync({
+        asset = await upload.mutateAsync({
           file: target.file,
           kind: target.kind as 'image' | 'audio' | 'video' | 'text',
           onProgress: (ratio) =>
             setItems((previous) => previous.map((item, i) => (i === index ? { ...item, ratio } : item))),
         });
-        assetId = asset.id;
-        assetStateVersion = asset.stateVersion;
       } catch (error) {
         failed += 1;
         const message = error instanceof Error ? error.message : '上传失败';
@@ -173,13 +244,19 @@ export function LibraryUploadModal({
         continue;
       }
 
+      /* 文件此刻已经在库里：先交给调用方（注入已选 / 刷新状态），
+         再做打标签、共享 —— 那两步失败也不改变这一条事实。 */
+      onUploaded?.(asset);
+      const assetId = asset.id;
+      const assetStateVersion = asset.stateVersion;
+
       /* 打标签是**第二段**：文件此时已经在库里了。
          把它并进上传的 try 里，一旦 PATCH 失败就会被整条报成「上传失败」，
          用户重传 → 库里多一条重复素材，而标签其实一个也没打上。 */
       let tagError = '';
       // 打标签会推进资产版本：共享必须带**最新**版本，否则乐观锁会 409。
       let shareVersion = assetStateVersion;
-      if (tagIds.length) {
+      if (enableTags && tagIds.length) {
         try {
           const tagged = await patch.mutateAsync({ id: assetId, body: { tagIds } });
           shareVersion = tagged.stateVersion ?? shareVersion;
@@ -246,7 +323,7 @@ export function LibraryUploadModal({
           ref={input}
           type="file"
           multiple
-          accept={UPLOAD_ACCEPT}
+          accept={uploadAcceptFor(allowedKinds)}
           className="sr-only"
           aria-label="选择上传文件"
           onChange={(event) => {
@@ -292,32 +369,32 @@ export function LibraryUploadModal({
           )}
         >
           <FileUp size={22} className="text-ink-mute" />
-          <span className="text-body font-medium">拖到这里，或选择图片、视频、音频或文本</span>
+          <span className="text-body font-medium">{uploadChoiceHint(allowedKinds)}</span>
           {/* 「可多选」删掉 —— `input multiple` 说的是同一件事，
               而**大小与格式上限**是猜不到的约束，要留。 */}
-          <span className="text-body text-ink-mute">
-            图片/视频/音频单个 ≤ 300 MB，.txt/.md 为 UTF-8 纯文本、≤ 1 MB
-          </span>
+          <span className="text-body text-ink-mute">{uploadSizeHint(allowedKinds)}</span>
         </button>
 
-        <div>
-          {/* 「给这批文件统一打标签」= 这批文件**共用**这组标签。
-              「统一」两个字是这里唯一的语义 —— 单条打标在卡片上的 ＋ 里，
-              两个入口长得一样，得靠这几个字区分开。 */}
-          <div className="mb-1 text-body text-ink-soft">给这批文件统一打标签（可选）</div>
-          <MultiSelect
-            options={tagOptions(tags)}
-            value={tagIds}
-            onChange={setTagIds}
-            placeholder="未选择标签"
-            emptyText="还没有可用标签"
-            disabled={busy}
-            ariaLabel="上传标签"
-            /* 标签词表几十条，翻列表找一条很慢；搜索框放在下拉列表上方。 */
-            searchable
-            searchPlaceholder="搜索标签，如 6036 / 正面图"
-          />
-        </div>
+        {enableTags && (
+          <div>
+            {/* 「给这批文件统一打标签」= 这批文件**共用**这组标签。
+                「统一」两个字是这里唯一的语义 —— 单条打标在卡片上的 ＋ 里，
+                两个入口长得一样，得靠这几个字区分开。 */}
+            <div className="mb-1 text-body text-ink-soft">给这批文件统一打标签（可选）</div>
+            <MultiSelect
+              options={tagOptions(tags)}
+              value={tagIds}
+              onChange={setTagIds}
+              placeholder="未选择标签"
+              emptyText="还没有可用标签"
+              disabled={busy}
+              ariaLabel="上传标签"
+              /* 标签词表几十条，翻列表找一条很慢；搜索框放在下拉列表上方。 */
+              searchable
+              searchPlaceholder="搜索标签，如 6036 / 正面图"
+            />
+          </div>
+        )}
 
         {canShare && (
           <fieldset className="space-y-1.5" disabled={busy}>

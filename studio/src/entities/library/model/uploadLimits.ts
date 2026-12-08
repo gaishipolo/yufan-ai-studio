@@ -39,6 +39,21 @@ export const UPLOAD_KIND_BY_EXTENSION: Readonly<Record<string, UploadKind>> = {
 /** 上传文件选择器的 accept：与上面的白名单同源 */
 export const UPLOAD_ACCEPT = Object.keys(UPLOAD_KIND_BY_EXTENSION).join(',');
 
+/**
+ * 只收部分类型时的 accept。
+ *
+ * 有的入口只认某一类（混剪素材只收视频）：浏览器里还能选图片，就意味着
+ * 「选完必定失败」。这里沿用同一份白名单与**同样的顺序**，所以传全类型时
+ * 结果和 `UPLOAD_ACCEPT` 逐字节相同，默认行为不因它改变。
+ */
+export function uploadAcceptFor(kinds: ReadonlyArray<UploadKind>): string {
+  const allowed = new Set(kinds);
+  return Object.entries(UPLOAD_KIND_BY_EXTENSION)
+    .filter(([, kind]) => allowed.has(kind))
+    .map(([extension]) => extension)
+    .join(',');
+}
+
 /** 文本上限：后端 `MAX_TEXT_BYTES`（提示词素材会被整份读进内存，单独一档） */
 export const TEXT_MAX_BYTES = 1024 * 1024;
 

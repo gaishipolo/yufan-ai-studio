@@ -53,6 +53,7 @@ import {
   useRemoveMixcutAsset,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { AddToMixcutModal } from '@/features/mixcut/ui/AddToMixcutModal';
+import { LibraryUploadModal } from '@/features/library/LibraryUploadModal';
 import { AssetDetailModal } from '@/features/mixcut/ui/AssetDetailModal';
 import { AssetPreviewModal } from '@/features/mixcut/ui/AssetPreviewModal';
 import { ClassifyHistoryDialog } from '@/features/mixcut/ui/ClassifyHistoryDialog';
@@ -237,6 +238,9 @@ export default function MixcutAssetsPage() {
 
   const canManage = useCan('mixcut:asset:manage');
   const canManageTaxonomy = useCan('mixcut:taxonomy:manage');
+  /* 本地上传走资产库既有上传接口，权限跟资产库同一个码：只给混剪权限的账号
+     能看到入口但会被 403，所以这里单独判、缺权限时按钮给出原因。 */
+  const canUploadLibrary = useCan('library:create');
   // AI 分类会花钱，权限独立于「管理素材」；没有它入口仍然可见但禁用。
   const canClassify = useCan('mixcut:asset:classify');
   // 回看任务历史是审计需求：素材读权限或分类权限任一即可（与后端同一口径）。
@@ -320,6 +324,12 @@ export default function MixcutAssetsPage() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pending, setPending] = useState<LibraryAssetOut[]>([]);
   const [addOpen, setAddOpen] = useState(false);
+  /* 素材库选择器里的本地上传：上传成功的资产先堆在这里，由 `selectionAdditions`
+     注入选择器已选，再走现有的入库确认。`uploadRevision` 只在有新资产时递增，
+     选择器按它触发注入；关闭/确认时一起清零（选择器同时关闭才会重置去重水位）。 */
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadedForPicker, setUploadedForPicker] = useState<LibraryAssetOut[]>([]);
+  const [uploadRevision, setUploadRevision] = useState(0);
   const [taxonomyOpen, setTaxonomyOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
@@ -1965,13 +1975,51 @@ export default function MixcutAssetsPage() {
         title="从素材库加入剪辑库（仅视频）"
         multiple
         kinds={['video']}
-        onClose={() => setPickerOpen(false)}
+        onUpload={() => setUploadOpen(true)}
+        uploadDisabledReason={canUploadLibrary ? undefined : '需要资产库上传权限'}
+        selectionAdditions={
+          uploadedForPicker.length
+            ? { assets: uploadedForPicker, revision: uploadRevision }
+            : undefined
+        }
+        onClose={() => {
+          setPickerOpen(false);
+          setUploadOpen(false);
+          setUploadedForPicker([]);
+          setUploadRevision(0);
+        }}
         onConfirm={(assets) => {
           setPickerOpen(false);
+          setUploadOpen(false);
           setPending(assets);
+          setUploadedForPicker([]);
+          setUploadRevision(0);
           setAddOpen(assets.length > 0);
         }}
       />
+
+      {/* 混剪入口只收 mp4：类型范围、提示文案都跟上传弹窗一起收窄；
+          资产库标签与共享在这里没有上下文（混剪标签是另一套），整体关掉。
+          条件挂载：没打开就不挂，避免页面一进来就跑上传/标签相关的 hook。 */}
+      {uploadOpen && (
+        <LibraryUploadModal
+          open
+          tags={[]}
+          groups={[]}
+          canShare={false}
+          canShareDirect={false}
+          allowedKinds={['video']}
+          unsupportedMessage="此入口只支持 .mp4 视频"
+          enableTags={false}
+          onUploaded={(asset) => {
+            setUploadedForPicker((previous) =>
+              previous.some((item) => item.id === asset.id) ? previous : [...previous, asset],
+            );
+            setUploadRevision((value) => value + 1);
+          }}
+          onClose={() => setUploadOpen(false)}
+        />
+      )}
 
       <AddToMixcutModal
         open={addOpen}

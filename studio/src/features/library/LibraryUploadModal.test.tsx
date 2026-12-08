@@ -357,3 +357,210 @@ describe('LibraryUploadModal · 上传后共享', () => {
     expect(toastMock).toHaveBeenCalledWith('已共享 1 个文件', 'success');
   });
 });
+
+/* 混剪入口只收视频：同一接口、同一上限，只是把类型范围收窄。
+   不收的类型必须**不发请求**就地失败，否则资产库会先收下一条混剪永远用不了的素材。 */
+describe('LibraryUploadModal · 收窄可上传类型（可选）', () => {
+  it('allowedKinds=[video] 时 accept 只剩 .mp4', () => {
+    render(
+      <LibraryUploadModal
+        open
+        tags={[]}
+        allowedKinds={['video']}
+        unsupportedMessage="此入口只支持 .mp4 视频"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText('选择上传文件')).toHaveAttribute('accept', '.mp4');
+  });
+
+  it('allowedKinds=[video] 时图片就地失败、不发上传请求', () => {
+    render(
+      <LibraryUploadModal
+        open
+        tags={[]}
+        allowedKinds={['video']}
+        unsupportedMessage="此入口只支持 .mp4 视频"
+        onClose={vi.fn()}
+      />,
+    );
+
+    pick(file('产品图.png', 'image/png'));
+
+    expect(screen.getByText('此入口只支持 .mp4 视频')).toBeInTheDocument();
+    expect(screen.getByText('0 个待上传')).toBeInTheDocument();
+    expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it('allowedKinds=[video] 时 .mp4 仍按 video 上传', async () => {
+    const user = userEvent.setup();
+    render(
+      <LibraryUploadModal open tags={[]} allowedKinds={['video']} onClose={vi.fn()} />,
+    );
+
+    pick(file('片段.mp4', 'video/mp4'));
+    expect(screen.getByText('1 个待上传')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '开始上传' }));
+
+    await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(1));
+    expect(uploadMock.mock.calls[0][0]).toMatchObject({ kind: 'video' });
+  });
+
+  it('不传 allowedKinds 时保持原有 9 种扩展名', () => {
+    render(<LibraryUploadModal open tags={[]} onClose={vi.fn()} />);
+
+    expect(screen.getByLabelText('选择上传文件')).toHaveAttribute(
+      'accept',
+      '.png,.jpg,.jpeg,.webp,.mp4,.mp3,.wav,.txt,.md',
+    );
+  });
+});
+
+describe('LibraryUploadModal · 上传成功回调（可选）', () => {
+  /* 调用方要靠这个回调把新资产注入已选。它必须在上传成功后**立刻**触发：
+     后面的打标签 / 共享失败都改变不了「文件已经在库里」这个事实。 */
+  it('上传成功后立即回调 onUploaded，不等标签这一步完成', async () => {
+    const user = userEvent.setup();
+    const onUploaded = vi.fn();
+    let finishPatch!: (value: { id: string }) => void;
+    patchMock.mockReturnValue(
+      new Promise((resolve) => {
+        finishPatch = resolve;
+      }),
+    );
+    render(
+      <LibraryUploadModal open tags={TAGS} onClose={vi.fn()} onUploaded={onUploaded} />,
+    );
+
+    pick(file('产品图.png', 'image/png'));
+    await user.click(screen.getByRole('button', { name: '上传标签' }));
+    await user.click(screen.getByRole('checkbox', { name: '产品' }));
+    await user.click(screen.getByRole('button', { name: '开始上传' }));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+    // 标签请求还挂着，回调已经拿到资产：注入不依赖打标签结果
+    expect(onUploaded).toHaveBeenCalledTimes(1);
+    expect(onUploaded).toHaveBeenCalledWith({ id: 'a1', stateVersion: 3 });
+
+    await act(async () => {
+      finishPatch({ id: 'a1' });
+    });
+    expect(onUploaded).toHaveBeenCalledTimes(1);
+  });
+
+  it('不传 onUploaded 时默认路径不受影响', async () => {
+    const user = userEvent.setup();
+    render(<LibraryUploadModal open tags={[]} onClose={vi.fn()} />);
+
+    pick(file('产品图.png', 'image/png'));
+    await user.click(screen.getByRole('button', { name: '开始上传' }));
+
+    await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(1));
+    expect(toastMock).toHaveBeenCalledWith('已上传 1 个文件', 'success');
+  });
+
+  it('每个成功的文件各回调一次（按上传顺序）', async () => {
+    const user = userEvent.setup();
+    const onUploaded = vi.fn();
+    uploadMock
+      .mockResolvedValueOnce({ id: 'a1', stateVersion: 1 })
+      .mockResolvedValueOnce({ id: 'a2', stateVersion: 1 });
+    render(
+      <LibraryUploadModal open tags={[]} onClose={vi.fn()} onUploaded={onUploaded} />,
+    );
+
+    pick(file('第一段.mp4', 'video/mp4'));
+    pick(file('第二段.mp4', 'video/mp4'));
+    await user.click(screen.getByRole('button', { name: '开始上传' }));
+
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledTimes(2));
+    expect(onUploaded.mock.calls.map((call) => call[0].id)).toEqual(['a1', 'a2']);
+  });
+});
+
+describe('LibraryUploadModal · 关闭资产库标签（可选）', () => {
+  it('enableTags=false 时没有标签区，上传后也不 PATCH 标签', async () => {
+    const user = userEvent.setup();
+    render(
+      <LibraryUploadModal open tags={TAGS} enableTags={false} onClose={vi.fn()} />,
+    );
+
+    expect(screen.queryByText('给这批文件统一打标签（可选）')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '上传标签' })).not.toBeInTheDocument();
+
+    pick(file('产品图.png', 'image/png'));
+    await user.click(screen.getByRole('button', { name: '开始上传' }));
+
+    await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(1));
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('LibraryUploadModal · 自动关闭与上传回调的顺序', () => {
+  it('上传成功先回调 onUploaded；600ms 后只触发上传弹窗自己的 onClose', async () => {
+    vi.useFakeTimers();
+    const onClose = vi.fn();
+    const onUploaded = vi.fn();
+    render(
+      <LibraryUploadModal open tags={[]} onClose={onClose} onUploaded={onUploaded} />,
+    );
+
+    pick(file('片段.mp4', 'video/mp4'));
+    fireEvent.click(screen.getByRole('button', { name: '开始上传' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(onUploaded).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* 收窄类型后，提示文案必须跟着收窄：写着「可以选图片」但选完就失败，是用户可见的错误。 */
+describe('LibraryUploadModal · 提示文案跟随可上传类型', () => {
+  it('默认四类时文案与改动前逐字一致', () => {
+    render(<LibraryUploadModal open tags={[]} onClose={vi.fn()} />);
+
+    expect(
+      screen.getByText('拖到这里，或选择图片、视频、音频或文本'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('图片/视频/音频单个 ≤ 300 MB，.txt/.md 为 UTF-8 纯文本、≤ 1 MB'),
+    ).toBeInTheDocument();
+  });
+
+  it('只收视频时不再提图片/音频/文本', () => {
+    render(
+      <LibraryUploadModal open tags={[]} allowedKinds={['video']} onClose={vi.fn()} />,
+    );
+
+    expect(screen.getByText('拖到这里，或选择视频')).toBeInTheDocument();
+    expect(screen.getByText('单个视频 ≤ 300 MB')).toBeInTheDocument();
+    expect(screen.queryByText(/图片/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/音频/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/文本/)).not.toBeInTheDocument();
+  });
+
+  it('只收图片和文本时只列这两类', () => {
+    render(
+      <LibraryUploadModal
+        open
+        tags={[]}
+        allowedKinds={['image', 'text']}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('拖到这里，或选择图片或文本')).toBeInTheDocument();
+    expect(
+      screen.getByText('单个图片 ≤ 300 MB，.txt/.md 为 UTF-8 纯文本、≤ 1 MB'),
+    ).toBeInTheDocument();
+  });
+});

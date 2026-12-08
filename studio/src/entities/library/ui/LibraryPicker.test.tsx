@@ -6,7 +6,7 @@
  * - 顺序就是提交顺序（文本引用里直接等于 `{{Text N}}` 的编号）；
  * - 翻页 / 搜索之后看不到的已选项，不能被当成「用户解绑了」。
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetOut } from '@/shared/api/schema';
@@ -163,5 +163,150 @@ describe('LibraryPicker · 不可选的项', () => {
     await user.click(screen.getByRole('button', { name: /普通图/ }));
     await user.click(screen.getByRole('button', { name: /确认/ }));
     expect((onConfirm.mock.calls[0]?.[0] as LibraryAssetOut[]).map((i) => i.id)).toEqual(['taken']);
+  });
+});
+
+/* 上传入口是**可选能力**：只有传了 onUpload 的调用方（混剪）才看到它。
+   其它 4 个调用点（封装、文本引用、生图、工作台）不传，界面必须和以前一模一样。 */
+describe('LibraryPicker · 可选的本地上传入口', () => {
+  it('不传 onUpload 时没有上传按钮', () => {
+    render(<LibraryPicker open kinds={['video']} onClose={vi.fn()} onConfirm={vi.fn()} />);
+
+    expect(screen.queryByRole('button', { name: /本地上传/ })).not.toBeInTheDocument();
+  });
+
+  it('传 onUpload 后出现按钮并触发回调', async () => {
+    const onUpload = vi.fn();
+    render(
+      <LibraryPicker
+        open
+        kinds={['video']}
+        onUpload={onUpload}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+
+    await userEvent.setup().click(screen.getByRole('button', { name: '本地上传' }));
+
+    expect(onUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it('给 uploadDisabledReason 时按钮禁用、title 是原因，点击不触发', () => {
+    const onUpload = vi.fn();
+    render(
+      <LibraryPicker
+        open
+        kinds={['video']}
+        onUpload={onUpload}
+        uploadDisabledReason="需要资产库上传权限"
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: /本地上传/ });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', '需要资产库上传权限');
+
+    fireEvent.click(button);
+    expect(onUpload).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 上传弹窗关掉后选择器还开着，`valueItems` 的播种只认 `open` —— 所以「上传成功
+ * 自动进入已选」只能靠这个受控注入：按 revision 触发，按 id 合并，只增不减。
+ */
+describe('LibraryPicker · 受控已选注入（selectionAdditions）', () => {
+  const V1: LibraryAssetOut = { ...A, id: 'v1', name: '新传视频.mp4', kind: 'video' };
+  const V2: LibraryAssetOut = { ...A, id: 'v2', name: '再传视频.mp4', kind: 'video' };
+
+  it('注入的资产出现在已选里，确认时随结果返回', async () => {
+    const onConfirm = vi.fn();
+    render(
+      <LibraryPicker
+        open
+        multiple
+        kinds={['video']}
+        selectionAdditions={{ assets: [V1], revision: 1 }}
+        onClose={vi.fn()}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.getByText('已选 1')).toBeInTheDocument();
+    // footer 列出已选名称：不依赖列表里能不能看到这一条
+    expect(screen.getByText('新传视频.mp4')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: '确认选择' }));
+
+    expect(onConfirm).toHaveBeenCalledWith([V1]);
+  });
+
+  it('revision 增加时把新资产合并进已选，不覆盖已有项', () => {
+    selection.items = [V1, V2];
+    selection.total = 2;
+    const onClose = vi.fn();
+    const onConfirm = vi.fn();
+    const view = render(
+      <LibraryPicker
+        open
+        multiple
+        kinds={['video']}
+        selectionAdditions={{ assets: [V1], revision: 1 }}
+        onClose={onClose}
+        onConfirm={onConfirm}
+      />,
+    );
+    expect(screen.getByText('已选 1')).toBeInTheDocument();
+
+    view.rerender(
+      <LibraryPicker
+        open
+        multiple
+        kinds={['video']}
+        selectionAdditions={{ assets: [V1, V2], revision: 2 }}
+        onClose={onClose}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.getByText('已选 2')).toBeInTheDocument();
+  });
+
+  it('同一 revision 重渲染不会把用户刚取消的已选再注入回来', async () => {
+    selection.items = [V1];
+    selection.total = 1;
+    const onClose = vi.fn();
+    const onConfirm = vi.fn();
+    const view = render(
+      <LibraryPicker
+        open
+        multiple
+        kinds={['video']}
+        selectionAdditions={{ assets: [V1], revision: 1 }}
+        onClose={onClose}
+        onConfirm={onConfirm}
+      />,
+    );
+    expect(screen.getByText('已选 1')).toBeInTheDocument();
+
+    // 用户在看得到的列表里取消勾选
+    await userEvent.setup().click(screen.getByRole('button', { name: /新传视频/ }));
+    expect(screen.getByText('已选 0')).toBeInTheDocument();
+
+    view.rerender(
+      <LibraryPicker
+        open
+        multiple
+        kinds={['video']}
+        selectionAdditions={{ assets: [V1], revision: 1 }}
+        onClose={onClose}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.getByText('已选 0')).toBeInTheDocument();
   });
 });

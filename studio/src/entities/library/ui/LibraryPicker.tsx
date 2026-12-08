@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Library } from 'lucide-react';
+import { Check, Library, Upload } from 'lucide-react';
 import { Button, Chip, CoverImage, Modal, SearchInput, Select, Skeleton } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
@@ -33,6 +33,29 @@ export interface LibraryPickerProps {
    * 下一步（「已在封装「6036 黑」里」）。
    */
   unavailableReason?: (asset: LibraryAssetOut) => string | null;
+  /**
+   * 打开本地上传的动作；**不传就完全不渲染这个入口**。
+   *
+   * 上传属于调用方的业务（从哪来到哪去、收哪些类型），通用选择器只负责
+   * 把「用户点了上传」这件事交回去 —— 不把混剪/封装的判断写进来。
+   */
+  onUpload?: () => void;
+  /** 有值时上传按钮禁用，字符串就是原因（title + 无障碍说明） */
+  uploadDisabledReason?: string;
+  /**
+   * 受控的「追加到已选」。`open` 只在打开时用 `valueItems` 播种一次，
+   * 上传弹窗关掉后选择器还开着 —— 新素材要进已选只能走这条受控通道：
+   * 用 `revision` 触发（不用数组引用，否则每次渲染都可能重新注入），
+   * 按 id 合并、只增不减。
+   *
+   * **仅用于多选（`multiple`）**：单选是「换一个」，一次注入多个没有意义，
+   * 组件在单选下会直接忽略它。
+   */
+  selectionAdditions?: {
+    assets: LibraryAssetOut[];
+    /** 每次有新资产要注入时递增 */
+    revision: number;
+  };
   onClose: () => void;
   onConfirm: (assets: LibraryAssetOut[]) => void;
 }
@@ -61,6 +84,9 @@ export function LibraryPicker({
   value,
   valueItems,
   unavailableReason,
+  onUpload,
+  uploadDisabledReason,
+  selectionAdditions,
   onClose,
   onConfirm,
 }: LibraryPickerProps) {
@@ -98,6 +124,38 @@ export function LibraryPicker({
     // 还会因此把后面的 {{Text N}} 整体前移。
     setPicked(Object.fromEntries((seed.current ?? []).map((item) => [item.id, item])));
   }, [open]);
+
+  /* 受控追加（见 `selectionAdditions`）：只能在 `revision` 变化时合并一次。
+     effect 不依赖 `assets` 数组本身——调用方每次渲染都会新建它，放进来会把
+     用户刚取消的勾选重新注入回去。读 ref 里的最新一份即可。 */
+  const additions = useRef(selectionAdditions);
+  useEffect(() => {
+    additions.current = selectionAdditions;
+  }, [selectionAdditions]);
+  const appliedRevision = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!open) {
+      // 关掉即忘：页面会清掉上一轮的注入，重新打开再按新的 revision 算
+      appliedRevision.current = undefined;
+      return;
+    }
+    // 单选是「换一个」：批量注入没有语义，直接忽略（见 `selectionAdditions`）
+    if (!multiple) return;
+    const revision = selectionAdditions?.revision;
+    if (revision === undefined || revision === appliedRevision.current) return;
+    appliedRevision.current = revision;
+    const injected = additions.current?.assets ?? [];
+    setPicked((previous) => {
+      const next: Record<string, LibraryAssetOut> = { ...previous };
+      for (const item of injected) next[item.id] = item;
+      return next;
+    });
+    /* 刚上传的素材要能在当前列表里被看见：清掉类型筛选与搜索、回到第 1 页。
+       只在这里做——用户自己的筛选习惯不由这个 effect 改。 */
+    setPage(1);
+    setKeyword('');
+    setKind('');
+  }, [open, selectionAdditions?.revision, multiple]);
 
   const items = useMemo(() => {
     const list = query.data?.items ?? [];
@@ -260,6 +318,20 @@ export function LibraryPicker({
         )}
 
         <div className="flex items-center gap-1.5 border-t border-line-soft pt-3">
+          {onUpload && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Upload size={13} />}
+              disabled={!!uploadDisabledReason}
+              /* 禁用时仍要有解释：只把按钮灰掉，用户不知道缺哪一步 */
+              title={uploadDisabledReason}
+              aria-label={uploadDisabledReason ? `本地上传（${uploadDisabledReason}）` : undefined}
+              onClick={onUpload}
+            >
+              本地上传
+            </Button>
+          )}
           <span className="min-w-0 flex-1 truncate text-meta text-ink-mute">
             {chosen.length ? chosen.map((item) => item.name).join('、') : '还没有选择'}
           </span>
