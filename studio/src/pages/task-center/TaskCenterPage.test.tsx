@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/test/query-client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessProvider } from '@/shared/access/AccessProvider';
 import type { VideoTask } from '@/entities/task/model/types';
@@ -10,6 +11,8 @@ import TaskCenterPage from './TaskCenterPage';
 
 const mock = vi.hoisted(() => ({
   list: {} as Record<string, unknown>,
+  tag: {} as Record<string, unknown>,
+  tagScopes: [] as string[],
   params: {} as TaskFeedParams,
   deleteCalls: [] as string[][],
   deleteImageCalls: [] as string[][],
@@ -19,6 +22,7 @@ const mock = vi.hoisted(() => ({
 
 vi.mock('@/entities/task/api/task.queries', () => ({
   useTaskFeed: (params: TaskFeedParams) => {mock.params = params; return mock.list;},
+  useTaskTagOptions: (scope: string) => {mock.tagScopes.push(scope); return mock.tag;},
   useTaskDetail: () => ({data: undefined}),
   useCreateTask: () => ({mutateAsync: vi.fn(), isPending: false}),
   useRetryTask: () => ({mutateAsync: vi.fn(), isPending: false}),
@@ -71,13 +75,25 @@ function listResult(overrides: Partial<TaskFeedResult> = {}): TaskFeedResult {
   };
 }
 
-function App({permissions = ['task:read']}: {permissions?: string[]}) {
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.search}</output>;
+}
+
+function App({
+  permissions = ['task:read'],
+  initialEntries = ['/tasks'],
+}: {
+  permissions?: string[];
+  initialEntries?: string[];
+}) {
   /* 任务中心不再挂 CreateTaskModal（任务只能从生成工作台 / 模板库发起），
      但页面仍要读任务列表，留着 QueryClient 以防后续接入查询 */
   const client = createTestQueryClient();
   return <QueryClientProvider client={client}>
-    <MemoryRouter initialEntries={['/tasks']}>
+    <MemoryRouter initialEntries={initialEntries}>
       <AccessProvider subject={{id: 'u_test', name: '测试', roles: [], permissions}}>
+        <LocationProbe />
         <TaskCenterPage />
       </AccessProvider>
     </MemoryRouter>
@@ -90,6 +106,23 @@ beforeEach(() => {
   mock.deleteImageCalls = [];
   mock.updateCalls = [];
   mock.deleted = { deleted: 1, skipped: [] };
+  mock.tagScopes = [];
+  mock.tag = {
+    data: {
+      dimensions: [
+        {
+          id: 'dim_product',
+          name: '产品',
+          values: [{ id: 'v6030', name: '6030' }],
+        },
+      ],
+    },
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  };
 });
 
 describe('任务中心页面', () => {
@@ -278,5 +311,105 @@ describe('任务中心 · 搜索与已选', () => {
     fireEvent.change(screen.getByRole('combobox', { name: '任务来源' }), { target: { value: 'image' } });
 
     expect(screen.queryByText('已选 1 项')).not.toBeInTheDocument();
+  });
+});
+
+describe('任务中心 · 标签筛选', () => {
+  it('URL 里的 tag 只有选项加载成功后才发给后端，选中值回显', async () => {
+    render(<App initialEntries={['/tasks?tag=v6030']} />);
+
+    await waitFor(() => expect(mock.params.tagId).toBe('v6030'));
+    expect(mock.tagScopes).toContain('mine');
+    expect(screen.getByRole('button', { name: '按标签筛选' })).toHaveTextContent('6030');
+  });
+
+  it('选项接口没成功时不发送 tagId，也不假装已筛', async () => {
+    mock.tag = {
+      data: undefined,
+      isSuccess: false,
+      isPending: false,
+      isError: true,
+      error: new Error('404'),
+      refetch: vi.fn(),
+    };
+    render(<App initialEntries={['/tasks?tag=v6030']} />);
+
+    await waitFor(() => expect(screen.getByText('标签选项加载失败')).toBeInTheDocument());
+    expect('tagId' in mock.params).toBe(false);
+    expect(screen.queryByText(/生图已暂时隐藏/)).not.toBeInTheDocument();
+  });
+
+  it('选项成功但 URL 里的 tag 已不在配置里：清一次 URL，不发请求', async () => {
+    mock.tag = {
+      data: { dimensions: [{ id: 'dim_scene', name: '场景', values: [{ id: 'v_night', name: '夜景' }] }] },
+      isSuccess: true,
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App initialEntries={['/tasks?tag=gone']} />);
+
+    await waitFor(() => expect(screen.getByTestId('location').textContent).not.toContain('tag='));
+    expect('tagId' in mock.params).toBe(false);
+    expect(screen.getByRole('button', { name: '按标签筛选' })).toHaveTextContent('按标签筛选');
+  });
+
+  it('选标签写进 URL、回到第 1 页并清空已选；重置筛选清掉 tag', async () => {
+    const user = userEvent.setup();
+    render(
+      <App permissions={['task:read', 'task:delete']} initialEntries={['/tasks?page=3']} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '选择任务：测试任务' }));
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '按标签筛选' }));
+    await user.click(screen.getByRole('button', { name: /产品/ }));
+    await user.click(screen.getByRole('button', { name: '6030' }));
+
+    await waitFor(() => expect(mock.params.tagId).toBe('v6030'));
+    expect(screen.getByTestId('location').textContent).toContain('tag=v6030');
+    expect(mock.params.page).toBe(1);
+    expect(screen.getByTestId('location').textContent).not.toContain('page=');
+    expect(screen.queryByText('已选 1 项')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '重置筛选' }));
+    await waitFor(() => expect(mock.params.tagId).toBeUndefined());
+    expect(screen.getByTestId('location').textContent).not.toContain('tag=');
+  });
+
+  it('标签 + 生图来源：说清为什么没有结果，不改来源也不报错', async () => {
+    render(
+      <App
+        permissions={['task:read', 'image:read']}
+        initialEntries={['/tasks?tag=v6030&source=image']}
+      />,
+    );
+
+    expect(
+      await screen.findByText('标签筛选只适用于视频；当前来源为生图，因此没有结果。切到「视频」或清除标签可查看生图。'),
+    ).toBeInTheDocument();
+    // 来源不被改写，tag 也照常发给后端（过滤在后端完成）
+    expect(mock.params.source).toBe('image');
+    expect(mock.params.tagId).toBe('v6030');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('标签 + 全部来源：说明生图被暂时隐藏', async () => {
+    render(<App permissions={['task:read', 'image:read']} initialEntries={['/tasks?tag=v6030']} />);
+
+    expect(
+      await screen.findByText('标签筛选只作用于视频，生图已暂时隐藏；清除标签可恢复。'),
+    ).toBeInTheDocument();
+    expect(mock.params.source).toBe('all');
+  });
+
+  it('标签生效时，空结果说「当前筛选条件下」，不是「还没有任务」', async () => {
+    mock.list.data = listResult({ items: [], total: 0 });
+    render(<App initialEntries={['/tasks?tag=v6030']} />);
+
+    expect(await screen.findByText('当前筛选条件下没有任务')).toBeInTheDocument();
+    expect(screen.queryByText('还没有任务')).not.toBeInTheDocument();
   });
 });

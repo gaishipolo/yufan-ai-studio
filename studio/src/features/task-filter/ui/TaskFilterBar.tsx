@@ -3,6 +3,8 @@ import { IconButton, SearchInput, Select, Switch } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import type { TaskScope, TaskSort } from '@/entities/task/model/types';
 import type { TaskFeedSource } from '@/entities/task/model/feed.types';
+import type { TaskTagDimensionOut } from '@/shared/api/schema';
+import { TaskTagFilter } from './TaskTagFilter';
 
 /**
  * 任务中心的筛选条：来源 / 范围 / 排序 / 仅可下载 / 搜索 / 刷新，一行排完。
@@ -30,6 +32,12 @@ export interface TaskFilterBarProps {
   source: TaskFeedSource;
   onSourceChange: (value: TaskFeedSource) => void;
   canReadImages: boolean;
+  tagId: string | null;
+  tagDimensions: TaskTagDimensionOut[];
+  tagLoading?: boolean;
+  tagError?: unknown;
+  onTagChange: (tagId: string | null) => void;
+  onTagRetry?: () => void;
   scope: TaskScope;
   onScopeChange: (value: TaskScope) => void;
   /** 无 `task:read:all` 时后端会静默降级为「只看自己」，
@@ -55,6 +63,12 @@ export function TaskFilterBar({
   source,
   onSourceChange,
   canReadImages,
+  tagId,
+  tagDimensions,
+  tagLoading = false,
+  tagError,
+  onTagChange,
+  onTagRetry,
   scope,
   onScopeChange,
   canReadAll,
@@ -90,6 +104,14 @@ export function TaskFilterBar({
           {value: 'video', label: '视频'},
           ...(canReadImages ? [{value: 'image', label: '生图'}] : []),
         ]}
+      />
+      <TaskTagFilter
+        value={tagId}
+        dimensions={tagDimensions}
+        loading={tagLoading}
+        error={tagError}
+        onRetry={onTagRetry}
+        onChange={onTagChange}
       />
       {canReadAll && (
         <Select

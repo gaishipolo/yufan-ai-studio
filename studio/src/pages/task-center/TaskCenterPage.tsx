@@ -6,6 +6,7 @@ import {
   ConfirmDialog,
   EmptyState,
   ErrorState,
+  Notice,
   PageHeader,
   Pager,
   Tabs,
@@ -27,7 +28,13 @@ import {
   queueLabel,
   upstreamTaskId,
 } from '@/entities/libtv/model/types';
-import { useDeleteImages, useDeleteTasks, useTaskFeed, useUpdateTask } from '@/entities/task/api/task.queries';
+import {
+  useDeleteImages,
+  useDeleteTasks,
+  useTaskFeed,
+  useTaskTagOptions,
+  useUpdateTask,
+} from '@/entities/task/api/task.queries';
 import type { TaskScope, TaskSort } from '@/entities/task/model/types';
 import type { TaskFeedItem, TaskFeedParams, TaskFeedSource, TaskFeedStatus } from '@/entities/task/model/feed.types';
 import { TaskFilterBar } from '@/features/task-filter/ui/TaskFilterBar';
@@ -93,6 +100,8 @@ export default function TaskCenterPage() {
   const sort = (['createdAt_desc', 'createdAt_asc', 'title_asc'].includes(sortParam) ? sortParam : 'createdAt_desc') as TaskSort;
   const scope = (searchParams.get('scope') === 'all' ? 'all' : 'mine') as TaskScope;
   const onlyAuthorized = searchParams.get('auth') === '1';
+  /* 标签筛选：URL 名用 `tag`，API 参数名用 `tagId`。 */
+  const tagId = searchParams.get('tag') ?? '';
   /* 页码也放 URL：刷新/回退/分享要停在同一条记录上，和筛选条件同理 */
   const page = Math.max(1, Math.floor(Number(searchParams.get('page') ?? '1') || 1));
   const pageSize = 48;
@@ -136,7 +145,8 @@ export default function TaskCenterPage() {
     source !== 'all' ||
     scope !== 'mine' ||
     sort !== 'createdAt_desc' ||
-    onlyAuthorized;
+    onlyAuthorized ||
+    tagId !== '';
 
   /** 一键清空筛选：搜索框是本地 state，要一起清。 */
   const resetFilter = useCallback(() => {
@@ -148,6 +158,7 @@ export default function TaskCenterPage() {
       scope: undefined,
       sort: undefined,
       auth: undefined,
+      tag: undefined,
       page: undefined,
     });
   }, [patchParams]);
@@ -165,12 +176,45 @@ export default function TaskCenterPage() {
     setKeywordInput(current => (current === keyword ? current : keyword));
   }, [keyword]);
 
+  const tagOptions = useTaskTagOptions(scope);
+  const tagDimensions = useMemo(
+    () => tagOptions.data?.dimensions ?? [],
+    [tagOptions.data],
+  );
+  /* 兼容旧后端/mock 缺路由：选项没成功加载前**不发送 tagId**，
+     否则界面显示已筛、后端其实没筛。选项到了但当前 id 不在其中（运维改了
+     配置）同样不发，交给下面的 effect 把 URL 里那条清掉。 */
+  const tagKnown =
+    tagId !== '' &&
+    tagDimensions.some(
+      (dimension) =>
+        (!dimension.values?.length && dimension.id === tagId) ||
+        dimension.values?.some((value) => value.id === tagId),
+    );
+  const tagApplied = tagOptions.isSuccess && tagKnown;
   const params = useMemo<TaskFeedParams>(
-    () => ({ source, status, keyword, sort, scope, onlyAuthorized, page, pageSize }),
-    [source, status, keyword, sort, scope, onlyAuthorized, page],
+    () => ({
+      source,
+      status,
+      keyword,
+      sort,
+      scope,
+      onlyAuthorized,
+      ...(tagApplied ? { tagId } : {}),
+      page,
+      pageSize,
+    }),
+    [source, status, keyword, sort, scope, onlyAuthorized, tagApplied, tagId, page],
   );
 
   const { data, isLoading, isFetching, isError, error, refetch } = useTaskFeed(params);
+
+  /* 运维改了维度配置 → 当前 tag 不在选项里：清一次，避免选中一个界面上不存在的标签。
+     选项失败时不清（无法区分「配置变了」与「只是没读到」）。 */
+  useEffect(() => {
+    if (!tagOptions.isSuccess || !tagId || tagKnown) return;
+    patchFilter({ tag: undefined });
+  }, [tagOptions.isSuccess, tagId, tagKnown, patchFilter]);
   const deleteTasks = useDeleteTasks();
   const deleteImages = useDeleteImages();
   const updateTask = useUpdateTask();
@@ -403,6 +447,12 @@ export default function TaskCenterPage() {
             source={source}
             onSourceChange={v => patchFilter({ source: v === 'all' ? undefined : v })}
             canReadImages={canReadImages}
+            tagId={tagApplied ? tagId : null}
+            tagDimensions={tagDimensions}
+            tagLoading={tagOptions.isPending}
+            tagError={tagOptions.isError ? (tagOptions.error ?? true) : undefined}
+            onTagChange={v => patchFilter({ tag: v ?? undefined })}
+            onTagRetry={() => void tagOptions.refetch()}
             scope={scope}
             onScopeChange={v => patchFilter({ scope: v === 'mine' ? undefined : v })}
             canReadAll={canReadAll}
@@ -432,6 +482,17 @@ export default function TaskCenterPage() {
         </Link>
         </div>
       </div>
+
+      {tagApplied && source === 'image' && (
+        <Notice tone="info" className="mt-3">
+          标签筛选只适用于视频；当前来源为生图，因此没有结果。切到「视频」或清除标签可查看生图。
+        </Notice>
+      )}
+      {tagApplied && source === 'all' && (
+        <Notice tone="info" className="mt-3">
+          标签筛选只作用于视频，生图已暂时隐藏；清除标签可恢复。
+        </Notice>
+      )}
 
       <div className="mt-3.5">
         {isLoading ? (

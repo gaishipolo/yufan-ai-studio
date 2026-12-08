@@ -2684,7 +2684,7 @@ export interface TaskFeedOut {
   total?: number;
   page?: number;
   pageSize?: number;
-  /** 筛选前分组统计 */
+  /** 状态页签统计；传 tagId 时只统计匹配标签的视频任务 */
   stats?: TaskFeedStats;
   /** 可否查看他人的通用任务 */
   canReadAll?: boolean;
@@ -2692,7 +2692,7 @@ export interface TaskFeedOut {
   warnings?: string[];
 }
 
-/** TaskFeedStats */
+/** 状态页签统计；传 tagId 时只统计匹配的视频任务（生图不参与）。 */
 export interface TaskFeedStats {
   /** 总数 */
   all?: number;
@@ -2735,7 +2735,7 @@ export interface TaskRetryOut {
   updatedAt: string;
 }
 
-/** 各状态任务数：不受状态筛选影响，但受搜索/范围影响。 */
+/** 各状态任务数：不受状态筛选影响，但受搜索/范围影响；传标签时只统计匹配任务。 */
 export interface TaskStats {
   /** 总数 */
   all?: number;
@@ -2749,6 +2749,27 @@ export interface TaskStats {
   failed?: number;
   /** 已取消 */
   cancelled?: number;
+}
+
+/** 一个一级维度及其下**实际被用到**的取值。
+
+`values` 为空表示孤立的一级：没有下级、本身就能直接当筛选值。
+有下级的维度只作分组，自身不是可选值。 */
+export interface TaskTagDimensionOut {
+  id: string;
+  name: string;
+  values?: TaskTagValueOut[];
+}
+
+/** 任务中心标签筛选的选项；只覆盖视频任务实际用到的标签。 */
+export interface TaskTagOptionsOut {
+  dimensions?: TaskTagDimensionOut[];
+}
+
+/** 标签筛选的一个可取值（二级取值，或孤立的一级叶子）。 */
+export interface TaskTagValueOut {
+  id: string;
+  name: string;
 }
 
 /** 一条派生任务（目前只有「去字幕版」）。 */
@@ -3847,6 +3868,8 @@ export interface EndpointData {
   "POST /api/v1/tasks": core__response__ApiResponse_TaskOut___2;
   /** 统一任务中心：视频生成、生图与本人可见的替换档案 */
   "GET /api/v1/tasks/feed": TaskFeedOut;
+  /** 任务中心标签筛选选项（只覆盖视频任务实际用到的标签） */
+  "GET /api/v1/tasks/feed/tag-options": TaskTagOptionsOut;
   /** 任务统计（侧边栏角标） */
   "GET /api/v1/tasks/stats": TaskStats;
   /** 任务详情 */

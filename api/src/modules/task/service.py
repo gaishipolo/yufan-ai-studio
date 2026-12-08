@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,6 +59,11 @@ from infra.ai.router import ModelRouter
 from infra.artifacts import artifact_urls
 from infra.queue.base import JobQueue
 from modules.task.enums import STATUS_LABEL, AspectRatio, TaskScope, TaskStatus
+from modules.task.feed_schema import (
+    TaskTagDimensionOut,
+    TaskTagOptionsOut,
+    TaskTagValueOut,
+)
 from modules.task.models import (
     TaskAssetReference,
     TaskFavorite,
@@ -391,10 +396,23 @@ class TaskService:
         self.router = router
 
     # ------------------------------------------------------------------ 查询
+    async def tag_asset_ids(self, actor: CurrentUser, tag_id: str) -> set[str]:
+        """该标签下、actor 现在可读且在库的素材 id（任务侧只用 id 集合衔接）。"""
+        return await get_library_lookup().tagged_asset_ids(self.session, actor, tag_id)
+
+    async def visible_query(
+        self, actor: CurrentUser, query: TaskListQuery
+    ) -> Select[Any]:
+        """可见性入口：标签条件经 `LibraryLookup` 换算成素材 id，再进 base_query。"""
+        tag_asset_ids = (
+            await self.tag_asset_ids(actor, query.tag_id) if query.tag_id else None
+        )
+        return self.repo.base_query(query, actor, tag_asset_ids=tag_asset_ids)
+
     async def list_tasks(
         self, actor: CurrentUser, query: TaskListQuery, page: PageParams
     ) -> TaskListOut:
-        base = self.repo.base_query(query, actor)
+        base = await self.visible_query(actor, query)
         stats = await self.repo.count_by_status(base)
 
         stmt = self.repo.apply_sort(self.repo.apply_status(base, query.status), query.sort)
@@ -408,6 +426,45 @@ class TaskService:
             page_size=page.page_size,
             stats=stats,
             can_read_all=actor.has(PERM_READ_ALL),
+        )
+
+    async def tag_options(
+        self, actor: CurrentUser, scope: TaskScope
+    ) -> TaskTagOptionsOut:
+        """当前可见视频任务实际用到的标签维度与取值。
+
+        只按 scope 收窄（复用 `base_query` 的降级规则），不受状态/来源/关键词影响；
+        只查引用索引，不碰生图表。整条链路两次批量查询，不按任务 N+1。
+        """
+        base = self.repo.base_query(TaskListQuery(scope=scope), actor)
+        task_ids = base.with_only_columns(VideoTask.id)
+        asset_ids = list(
+            (
+                await self.session.scalars(
+                    select(TaskAssetReference.asset_id)
+                    .where(TaskAssetReference.task_id.in_(task_ids))
+                    .distinct()
+                )
+            ).all()
+        )
+        dimensions = await get_library_lookup().used_tag_dimensions(
+            self.session,
+            actor,
+            asset_ids,
+            dimension_ids=configured_dimension_ids(),
+        )
+        return TaskTagOptionsOut(
+            dimensions=[
+                TaskTagDimensionOut(
+                    id=dimension.id,
+                    name=dimension.name,
+                    values=[
+                        TaskTagValueOut(id=value.id, name=value.name)
+                        for value in dimension.values
+                    ],
+                )
+                for dimension in dimensions
+            ]
         )
 
     async def stats(self, actor: CurrentUser, scope: TaskScope = TaskScope.MINE) -> TaskStats:

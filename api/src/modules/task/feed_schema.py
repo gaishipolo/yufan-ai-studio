@@ -46,6 +46,8 @@ class TaskFeedItem(CamelModel):
 
 
 class TaskFeedStats(CamelModel):
+    """状态页签统计；传 tagId 时只统计匹配的视频任务（生图不参与）。"""
+
     all: int = Field(default=0, description="总数")
     running: int = Field(default=0, description="正在执行，包含排队")
     completed: int = Field(default=0, description="生成完成，不代表人工验收通过")
@@ -55,6 +57,34 @@ class TaskFeedStats(CamelModel):
 
 
 class TaskFeedOut(Page[TaskFeedItem]):
-    stats: TaskFeedStats = Field(default_factory=TaskFeedStats, description="筛选前分组统计")
+    stats: TaskFeedStats = Field(
+        default_factory=TaskFeedStats,
+        description="状态页签统计；传 tagId 时只统计匹配标签的视频任务",
+    )
     can_read_all: bool = Field(default=False, description="可否查看他人的通用任务")
     warnings: list[str] = Field(default_factory=list, description="部分来源不可用时的提示")
+
+
+class TaskTagValueOut(CamelModel):
+    """标签筛选的一个可取值（二级取值，或孤立的一级叶子）。"""
+
+    id: str
+    name: str
+
+
+class TaskTagDimensionOut(CamelModel):
+    """一个一级维度及其下**实际被用到**的取值。
+
+    `values` 为空表示孤立的一级：没有下级、本身就能直接当筛选值。
+    有下级的维度只作分组，自身不是可选值。
+    """
+
+    id: str
+    name: str
+    values: list[TaskTagValueOut] = Field(default_factory=list)
+
+
+class TaskTagOptionsOut(CamelModel):
+    """任务中心标签筛选的选项；只覆盖视频任务实际用到的标签。"""
+
+    dimensions: list[TaskTagDimensionOut] = Field(default_factory=list)

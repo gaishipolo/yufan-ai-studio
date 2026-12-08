@@ -88,6 +88,8 @@ export interface TaskListParams {
   sort?: TaskSort;
   scope?: TaskScope;
   onlyAuthorized?: boolean;
+  /** 只筛引用素材带该标签的视频任务（生图不参与） */
+  tagId?: string;
   page?: number;
   pageSize?: number;
 }

@@ -144,7 +144,7 @@ class TaskOut(CamelModel):
 
 
 class TaskStats(CamelModel):
-    """各状态任务数：不受状态筛选影响，但受搜索/范围影响。"""
+    """各状态任务数：不受状态筛选影响，但受搜索/范围影响；传标签时只统计匹配任务。"""
 
     all: int = Field(default=0, description="总数")
     queued: int = Field(default=0, description="排队中")
@@ -174,6 +174,14 @@ class TaskListQuery(CamelModel):
         default=TaskScope.MINE, description="数据范围：mine 我 / team 团队 / all 全站"
     )
     only_authorized: bool = Field(default=False, description="仅显示可下载（已成功）的任务")
+    tag_id: str | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "只筛引用素材带该标签的视频任务；生图不参与，source=image 时返回空。"
+            "不传 = 不过滤"
+        ),
+    )
 
 
 class CreateTaskIn(CamelModel):

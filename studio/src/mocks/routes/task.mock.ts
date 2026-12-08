@@ -1,6 +1,6 @@
 import type { AspectRatio, TaskStatus, VideoTask } from '@/entities/task/model/types';
 import type { TaskFeedItem } from '@/entities/task/model/feed.types';
-import { db, MOCK_ME_ID, type MockImageJob } from '../db';
+import { db, MOCK_ME_ID, MOCK_TAG_DIMENSIONS, mockTagName, type MockImageJob } from '../db';
 import { HttpError, type MockContext, type MockRoute } from '../kernel';
 
 /* ---------------- 任务 ---------------- */
@@ -12,6 +12,7 @@ function listTasks(ctx: MockContext, maxPageSize = 100) {
     sort = 'createdAt_desc',
     scope = 'mine',
     onlyAuthorized = 'false',
+    tagId = '',
     page = 1,
     pageSize = 24,
   } = ctx.params;
@@ -26,6 +27,11 @@ function listTasks(ctx: MockContext, maxPageSize = 100) {
   }
   if (String(onlyAuthorized) === 'true') {
     list = list.filter((t) => t.downloadable);
+  }
+  const tagName = tagId ? mockTagName(String(tagId)) : undefined;
+  if (tagId) {
+    // 标签只关联视频任务；未知/已删标签没有匹配项，与后端同口径
+    list = tagName ? list.filter((t) => t.materialTags?.includes(tagName)) : [];
   }
   const kw = String(keyword).trim().toLowerCase();
   if (kw) {
@@ -81,6 +87,25 @@ function imageGroup(job: MockImageJob): TaskFeedItem['group'] {
 
 export const routes: MockRoute[] = [
   {
+    // 必须排在详情路由之前（以及 feed 之前，顺序与后端路由一致）
+    method: 'GET',
+    pattern: /^\/tasks\/feed\/tag-options$/,
+    handler: (ctx) => {
+      const scope = String(ctx.params.scope ?? 'mine');
+      const visible = scope === 'mine' ? db.tasks.filter((t) => t.authorId === MOCK_ME_ID) : db.tasks;
+      const used = new Set(visible.flatMap((t) => t.materialTags ?? []));
+      return {
+        dimensions: MOCK_TAG_DIMENSIONS.flatMap((dimension) => {
+          const values = (dimension.values ?? []).filter((value) => used.has(value.name));
+          if (values.length) return [{ ...dimension, values }];
+          // 孤立一级：没有下级，本身就是筛选值
+          if (!dimension.values?.length && used.has(dimension.name)) return [dimension];
+          return [];
+        }),
+      };
+    },
+  },
+  {
     method: 'GET',
     pattern: /^\/tasks\/feed$/,
     handler: (ctx) => {
@@ -91,15 +116,20 @@ export const routes: MockRoute[] = [
       const keyword = String(ctx.params.keyword ?? '').trim().toLowerCase();
       const sort = String(ctx.params.sort ?? 'createdAt_desc');
       const onlyAuthorized = String(ctx.params.onlyAuthorized) === 'true';
+      const tagId = String(ctx.params.tagId ?? '');
+      const tagName = tagId ? mockTagName(tagId) : undefined;
 
       const data = listTasks({...ctx, params: {...ctx.params, status: 'all', page: 1, pageSize: Number.MAX_SAFE_INTEGER}}, Number.MAX_SAFE_INTEGER);
-      const videoItems: TaskFeedItem[] = source === 'image' ? [] : data.items.map(video => ({
+      const videoItems: TaskFeedItem[] = source === 'image' ? [] : data.items
+        .filter(video => !tagId || (tagName ? video.materialTags?.includes(tagName) : false))
+        .map(video => ({
         key: `video:${video.id}`, id: video.id, source: 'video', title: video.title,
         status: video.status, group: video.status === 'queued' ? 'running' : video.status,
         createdAt: video.createdAt, progress: video.progress, sourceName: '', video,
       }));
 
-      const imageItems: TaskFeedItem[] = source === 'video' ? [] : db.imageJobs
+      // 标签只作用在视频上：带标签筛选时生图整组不参与（与后端一致）
+      const imageItems: TaskFeedItem[] = source === 'video' || tagId ? [] : db.imageJobs
         // 与真实来源同口径：scope=mine 只回本人，否则「我的任务」里会混进别人的生图
         .filter(job => scope !== 'mine' || job.ownerId === MOCK_ME_ID)
         .filter(job => !keyword || [job.name, job.prompt, job.model, job.id].some(value => String(value ?? '').toLowerCase().includes(keyword)))

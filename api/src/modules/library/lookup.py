@@ -30,6 +30,7 @@ from core.ports.library_lookup import (
 from modules.library.access import readable_rows
 from modules.library.models import (
     LibraryAsset,
+    LibraryAssetTag,
     LibraryTag,
     LibraryTextVersion,
 )
@@ -219,6 +220,97 @@ class SqlLibraryLookup(LibraryLookup):
             ]
             if picked:
                 result[asset_id] = picked
+        return result
+
+    async def tagged_asset_ids(
+        self, session: AsyncSession, actor: CurrentUser, tag_id: str
+    ) -> set[str]:
+        """该标签下、actor 可读且在库的资产 id。
+
+        可见性**完全复用** `readable_rows(via_pack=True)`（与任务卡 `materialTags`
+        同源，含「通过对当前账号可见的封装才能读」的成员）；不另写一套 SQL 条件，
+        否则封装成员这一支迟早漂成「卡片看得到标签、筛选筛不出」。
+        """
+        if not tag_id:
+            return set()
+        # 可见性含「通过对当前账号可见的封装才能读」的成员，只能逐行判
+        # （`readable_rows(via_pack=True)`），所以候选 id 会先取回 Python。
+        # 单标签素材量接近 sqlite 32766 / PG 65535 个绑定参数时，任务侧的
+        # `IN (...)` 会触碰方言上限；彻底改法是在 `access.py` 抽一条
+        # pack-aware 的可见性 SQL，再由任务侧用子查询衔接（见本轮报告 R2）。
+        candidate_ids = list(
+            (
+                await session.scalars(
+                    select(LibraryAssetTag.asset_id)
+                    .where(LibraryAssetTag.tag_id == tag_id)
+                    .distinct()
+                )
+            ).all()
+        )
+        readable = await readable_rows(
+            session, candidate_ids, actor, via_pack=True
+        )
+        return {
+            asset_id
+            for asset_id, row in readable.items()
+            if row.state == "active" and row.deleted_at is None
+        }
+
+    async def used_tag_dimensions(
+        self,
+        session: AsyncSession,
+        actor: CurrentUser,
+        asset_ids: Sequence[str],
+        *,
+        dimension_ids: Sequence[str] = (),
+    ) -> Sequence[LibraryTagDimension]:
+        """资产实际用到的维度/取值；空 values 表示孤立一级叶子。"""
+        wanted = [asset_id for asset_id in dict.fromkeys(asset_ids) if asset_id]
+        if not wanted:
+            return ()
+        readable = await readable_rows(session, wanted, actor, via_pack=True)
+        visible_ids = [
+            asset_id
+            for asset_id, row in readable.items()
+            if row.state == "active" and row.deleted_at is None
+        ]
+        if not visible_ids:
+            return ()
+        rows = await session.scalars(
+            select(LibraryAssetTag.tag_id)
+            .where(LibraryAssetTag.asset_id.in_(visible_ids))
+            .distinct()
+        )
+        used = set(rows.all())
+        if not used:
+            return ()
+        vocab = await all_tags(session)
+        children: dict[str, list[LibraryTag]] = {}
+        for row in vocab:
+            if row.parent_id:
+                children.setdefault(row.parent_id, []).append(row)
+        configured = {item for item in dimension_ids if item}
+        result: list[LibraryTagDimension] = []
+        for row in vocab:
+            if row.parent_id:
+                continue
+            if configured and row.id not in configured:
+                continue
+            child_rows = children.get(row.id)
+            if child_rows:
+                values = tuple(
+                    LibraryTagValue(id=child.id, name=child.name)
+                    for child in child_rows
+                    if child.id in used
+                )
+                if values:
+                    result.append(
+                        LibraryTagDimension(id=row.id, name=row.name, values=values)
+                    )
+                continue
+            # 孤立一级：没有下级，它本身就是能直接筛选的叶子。
+            if row.id in used:
+                result.append(LibraryTagDimension(id=row.id, name=row.name, values=()))
         return result
 
     async def find_ids(

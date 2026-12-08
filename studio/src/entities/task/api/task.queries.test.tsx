@@ -4,11 +4,19 @@ import { createTestQueryClient } from '@/test/query-client';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { taskApi } from './task.api';
-import { useTaskDetail, useTaskFeed, useTaskList, useTaskOutputUrl } from './task.queries';
+import {
+  useTaskDetail,
+  useTaskFeed,
+  useTaskList,
+  useTaskOutputUrl,
+  useTaskTagOptions,
+} from './task.queries';
 import type { VideoTask } from '../model/types';
 import type { TaskFeedResult } from '../model/feed.types';
 
-vi.mock('./task.api', () => ({ taskApi: { detail: vi.fn(), feed: vi.fn(), list: vi.fn() } }));
+vi.mock('./task.api', () => ({
+  taskApi: { detail: vi.fn(), feed: vi.fn(), list: vi.fn(), tagOptions: vi.fn() },
+}));
 /* 生产代码是 `useSessionStore(state => state.subject.id)` —— 带选择器的 zustand 钩子。
    原来的 mock 是 `useSessionStore: () => 'owner'`：忽略选择器、直接返回字符串。
    用例照样绿（调用方只把结果当 queryKey 的一部分），但它与生产签名不同形，
@@ -120,5 +128,26 @@ describe('切筛选条件时数据不塌陷', () => {
     resolveSecond?.({ items: [], total: 2, stats: { all: 2, running: 2 } } as never);
     await waitFor(() => expect(result.current.data?.stats?.all).toBe(2));
     client.clear();
+  });
+});
+
+describe('标签筛选选项查询', () => {
+  it('只按 scope 请求；缓存键带账号与范围，切回同一组合不重拉', async () => {
+    vi.mocked(taskApi.tagOptions).mockResolvedValue({
+      dimensions: [{ id: 'dim_product', name: '产品', values: [{ id: 'v6030', name: '6030' }] }],
+    });
+    const client = createTestQueryClient({ queries: { gcTime: 0 } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useTaskTagOptions('all'), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(taskApi.tagOptions).toHaveBeenCalledWith({ scope: 'all' });
+    const key = client.getQueryCache().getAll().map(query => query.queryKey)[0];
+    expect(key).toEqual(['tasks', 'tag-options', 'owner', 'all']);
+    // 标签选项不受关键词/状态/来源影响：参数里只有 scope
+    expect(Object.keys(vi.mocked(taskApi.tagOptions).mock.calls[0][0])).toEqual(['scope']);
   });
 });

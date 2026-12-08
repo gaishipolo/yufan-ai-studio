@@ -24,6 +24,8 @@ export const taskKeys = {
   list: (params: TaskListParams) => [...taskKeys.lists(), params] as const,
   detail: (id: string) => [...taskKeys.all, 'detail', id] as const,
   outputUrl: (id: string) => [...taskKeys.all, 'output-url', id] as const,
+  tagOptions: (owner: string, scope: string) =>
+    [...taskKeys.all, 'tag-options', owner, scope] as const,
 };
 
 const POLL_INTERVAL = 2_500;
@@ -62,6 +64,16 @@ export function useTaskFeed(params: TaskFeedParams) {
         item.video && needsPolling(item.video),
       ) ? FEED_POLL_INTERVAL : false;
     },
+  });
+}
+
+/** 标签筛选选项：只依赖 scope，不受状态/来源/关键词影响。 */
+export function useTaskTagOptions(scope: string) {
+  const owner = useSessionStore(state => state.subject.id);
+  return useQuery({
+    queryKey: taskKeys.tagOptions(owner, scope),
+    queryFn: () => taskApi.tagOptions({ scope }),
+    staleTime: 30_000,
   });
 }
 

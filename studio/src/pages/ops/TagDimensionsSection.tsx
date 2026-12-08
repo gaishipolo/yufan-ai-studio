@@ -6,10 +6,11 @@ import { CACHE_PREFIX } from '@/shared/api/query-keys';
 import { ApiError } from '@/shared/api/types';
 
 /**
- * 任务中心卡片显示哪些标签：按**一级标签**配置。
+ * 任务中心卡片显示哪些标签、能按哪些标签筛选：按**一级标签**配置。
  *
- * 勾了「产品」，任务卡上就只摆产品这个维度下面的二级取值（6030、T35…）；
- * 没勾的维度下那些标签不显示。一个都不勾 = 显示素材上的全部标签 ——
+ * 勾了「产品」，任务卡上就只摆产品这个维度下面的二级取值（6030、T35…），
+ * 任务中心的标签筛选也只列这些取值；没勾的维度下那些标签既不显示也不能筛。
+ * 一个都不勾 = 卡片显示素材上的全部标签，筛选也可选全部 ——
  * 这一项是**收窄**工具，不是开关。
  *
  * 为什么不用运行时配置那一栏的文本框：那里填的是字符串，写错了不报错、
@@ -88,7 +89,7 @@ export default function TagDimensionsSection() {
               任务中心标签维度
             </h2>
             <p className="mt-0.5 text-micro text-ink-mute">
-              勾选一级标签，任务卡上就只显示它下面的二级标签
+              勾选一级标签，任务卡只显示它下面的二级标签，任务中心也按这些标签筛选
             </p>
           </div>
           <Button
@@ -113,7 +114,7 @@ export default function TagDimensionsSection() {
         )}
         {saved && (
           <Notice tone="success" title="已生效" className="mt-3">
-            切到任务中心即按新配置显示
+            任务中心下次打开即按新配置显示与筛选
           </Notice>
         )}
         {!editable && (
@@ -156,7 +157,7 @@ export default function TagDimensionsSection() {
               })
             )}
             <p className="text-micro text-ink-mute">
-              一个都不勾 = 任务卡显示素材上的全部标签（与配置之前一致）。
+              一个都不勾 = 任务卡显示素材上的全部标签，标签筛选也可选全部（与配置之前一致）。
             </p>
           </div>
         )}

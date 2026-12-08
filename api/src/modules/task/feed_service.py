@@ -70,8 +70,11 @@ async def list_feed(
     stats_only: bool = False,
 ) -> TaskFeedOut:
     """`stats_only` 只算统计、不组装条目：侧栏角标每页都挂，不能拉全量列表。"""
+    # 标签筛选只覆盖视频：生图没有标签能力，混进来会出现与标签无关的结果，
+    # 统计也会和列表口径不一致（视频收窄、生图仍全量）。
     want_image = (
-        source in ("all", "image")
+        not query.tag_id
+        and source in ("all", "image")
         and actor.has("image:read")
         and has_generation_feed()
     )
@@ -104,7 +107,7 @@ async def list_feed(
     stats = TaskFeedStats()
     for name in ("all", "running", "completed", "failed", "attention", "cancelled"):
         setattr(stats, name, getattr(stats, name) + getattr(image_page.stats, name))
-    base = service.repo.base_query(query, actor) if want_video else None
+    base = await service.visible_query(actor, query) if want_video else None
     if base is not None:
         video_stats = await service.repo.count_by_status(base)
         stats.all += video_stats.all

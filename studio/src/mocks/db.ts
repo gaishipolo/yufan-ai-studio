@@ -2,6 +2,7 @@ import type { ShotPreset } from '@/entities/shot/model/types';
 import type { Storyboard } from '@/entities/storyboard/model/types';
 import type { AspectRatio, TaskStatus, VideoTask } from '@/entities/task/model/types';
 import type { ImageJob } from '@/entities/image/model/types';
+import type { TaskTagDimensionOut } from '@/shared/api/schema';
 
 /* ------------------------------------------------------------------
  * 内存数据库：模拟后端持久层
@@ -48,9 +49,46 @@ const TASK_SEEDS: Array<{ title: string; status: TaskStatus; minutes: number }> 
   { title: '车载第一视角 夜路雨景', status: 'completed', minutes: 1100 },
 ];
 
+/** 任务中心标签筛选的演示词表：id 模拟后端标签 id，name 与素材标签同名。 */
+export const MOCK_TAG_DIMENSIONS: TaskTagDimensionOut[] = [
+  {
+    id: 'dim_product',
+    name: '产品',
+    values: [
+      { id: 'tag_6030', name: '6030' },
+      { id: 'tag_t35', name: 'T35' },
+    ],
+  },
+  {
+    id: 'dim_scene',
+    name: '场景',
+    values: [
+      { id: 'tag_supermarket', name: '超市' },
+      { id: 'tag_night', name: '夜景' },
+    ],
+  },
+  { id: 'tag_urgent', name: '紧急' },
+];
+
+/** mock 的筛选是「标签 id → 素材标签名」，与后端按 id 关联同口径。 */
+export function mockTagName(tagId: string): string | undefined {
+  for (const dimension of MOCK_TAG_DIMENSIONS) {
+    if (dimension.id === tagId && !dimension.values?.length) return dimension.name;
+    const hit = dimension.values?.find((value) => value.id === tagId);
+    if (hit) return hit.name;
+  }
+  return undefined;
+}
+
 function buildTasks(): VideoTask[] {
   return TASK_SEEDS.map((seed, i) => {
     const id = `T20261105${1000 + i}`;
+    const materialTags = [
+      ...(i % 3 === 0 ? ['6030'] : i % 3 === 1 ? ['T35'] : []),
+      ...(seed.title.includes('超市') || seed.title.includes('卖场') ? ['超市'] : []),
+      ...(seed.title.includes('夜') ? ['夜景'] : []),
+      ...(i % 7 === 0 ? ['紧急'] : []),
+    ];
     return {
       id,
       title: seed.title,
@@ -66,6 +104,7 @@ function buildTasks(): VideoTask[] {
       favorited: i % 5 === 0,
       downloadable: seed.status === 'completed',
       errorMessage: seed.status === 'failed' ? '参考图分辨率过低（640×360），请上传 1080P 以上素材' : undefined,
+      materialTags,
       createdAt: minutesAgo(seed.minutes),
       updatedAt: minutesAgo(Math.max(seed.minutes - 1, 0)),
       startedAt:

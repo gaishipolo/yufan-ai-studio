@@ -32,7 +32,12 @@ from modules.task.dependencies import (
     TaskUpdateDep,
 )
 from modules.task.enums import TaskScope, TaskSort, TaskStatusFilter
-from modules.task.feed_schema import FeedSource, FeedStatus, TaskFeedOut
+from modules.task.feed_schema import (
+    FeedSource,
+    FeedStatus,
+    TaskFeedOut,
+    TaskTagOptionsOut,
+)
 from modules.task.feed_service import list_feed
 from modules.task.schema import (
     CreateTaskIn,
@@ -66,9 +71,15 @@ async def task_feed(
         bool,
         Query(alias="statsOnly", description="只返回统计，不组装条目；角标等轮询场景用"),
     ] = False,
+    tag_id: Annotated[str | None, Query(alias="tagId", max_length=32)] = None,
 ) -> ApiResponse[TaskFeedOut]:
-    query = TaskListQuery(keyword=keyword, sort=sort, scope=scope,
-                          only_authorized=only_authorized)
+    query = TaskListQuery(
+        keyword=keyword,
+        sort=sort,
+        scope=scope,
+        only_authorized=only_authorized,
+        tag_id=tag_id,
+    )
     return ApiResponse.ok(
         await list_feed(service, actor, query, page, source, status, stats_only)
     )
@@ -88,6 +99,9 @@ async def list_tasks(
     only_authorized: Annotated[
         bool, Query(alias="onlyAuthorized", description="仅显示可下载任务")
     ] = False,
+    tag_id: Annotated[
+        str | None, Query(alias="tagId", max_length=32, description="按引用素材标签筛选视频任务")
+    ] = None,
 ) -> ApiResponse[TaskListOut]:
     query = TaskListQuery(
         status=task_status,
@@ -95,8 +109,21 @@ async def list_tasks(
         sort=sort,
         scope=scope,
         only_authorized=only_authorized,
+        tag_id=tag_id,
     )
     return ApiResponse.ok(await service.list_tasks(actor, query, page))
+
+
+@router.get(
+    "/feed/tag-options",
+    summary="任务中心标签筛选选项（只覆盖视频任务实际用到的标签）",
+)
+async def task_tag_options(
+    service: TaskServiceDep,
+    actor: TaskReadDep,
+    scope: Annotated[TaskScope, Query(description="数据范围，与列表 scope 一致")] = TaskScope.MINE,
+) -> ApiResponse[TaskTagOptionsOut]:
+    return ApiResponse.ok(await service.tag_options(actor, scope))
 
 
 @router.get("/stats", summary="任务统计（侧边栏角标）")

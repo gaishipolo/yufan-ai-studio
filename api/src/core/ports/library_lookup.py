@@ -275,6 +275,41 @@ class LibraryLookup(Protocol):
         """
         ...
 
+    async def tagged_asset_ids(
+        self, session: AsyncSession, actor: CurrentUser, tag_id: str
+    ) -> set[str]:
+        """该标签下、`actor` 现在可读且仍在库（`state=active`）的资产 id。
+
+        可见性口径必须与 `tag_names` / `readable_ids` **完全同源**（含
+        「通过对当前账号可见的封装才能读」的私有成员）：任务卡 `materialTags`
+        能显示的标签，筛选就必须能命中；否则会出现「卡片有标签、筛不出任务」。
+        只认 `state=active` 且未删除的素材。空 `tag_id` 返回空集合。
+        """
+        ...
+
+    async def used_tag_dimensions(
+        self,
+        session: AsyncSession,
+        actor: CurrentUser,
+        asset_ids: Sequence[str],
+        *,
+        dimension_ids: Sequence[str] = (),
+    ) -> Sequence[LibraryTagDimension]:
+        """给定资产 id，返回它们**实际用到**的标签维度与取值。
+
+        只返回用到的：选项接口不能把词表里所有标签都摆出来，否则用户会选到一个
+        当前任务里根本不存在的标签，得到必然为空的列表。
+
+        可见性同样与 `materialTags` 同源（`readable_rows(via_pack=True)` +
+        `state=active`）：封装的可见成员也要计入。
+
+        组装规则与 `tag_dimensions` 相同：二级归到父级维度下；有下级的一级只作分组；
+        没有下级的一级（孤立叶子）`values` 为空，它本身就能当作筛选值。
+        `dimension_ids` 非空时只保留这些一级维度（孤立一级按自身 id 判断）；
+        空 = 全部已用维度。
+        """
+        ...
+
 _lookup: Port[LibraryLookup] = Port("library-lookup", multi=False)
 
 

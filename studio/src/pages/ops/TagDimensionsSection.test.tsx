@@ -110,6 +110,11 @@ describe('运维页 · 任务中心标签维度', () => {
     renderSection();
 
     expect(await screen.findByText(/一个都不勾/)).toBeInTheDocument();
+    // 这一项同时收窄「卡片显示」与「标签筛选」，不能只说一半
+    expect(screen.getByText(/标签筛选也可选全部/)).toBeInTheDocument();
+    expect(
+      screen.getByText('勾选一级标签，任务卡只显示它下面的二级标签，任务中心也按这些标签筛选'),
+    ).toBeInTheDocument();
   });
 
   it('由环境变量提供时只读，并说清原因', async () => {

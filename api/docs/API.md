@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **230** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **231** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -327,7 +327,7 @@ Authorization: Bearer <accessToken>
 | 模块 | 接口数 | 说明 |
 |---|---|---|
 | 身份 | 42 | 见下方 `4.1` |
-| 任务 | 11 | 见下方 `4.2` |
+| 任务 | 12 | 见下方 `4.2` |
 | 模型 | 1 | 见下方 `4.3` |
 | 生图 | 4 | 见下方 `4.4` |
 | 分镜模板 | 1 | 见下方 `4.5` |
@@ -1207,7 +1207,7 @@ Authorization: Bearer <accessToken>
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 
-### 4.2 任务（11 个）
+### 4.2 任务（12 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1215,6 +1215,7 @@ Authorization: Bearer <accessToken>
 | `POST` | `/api/v1/tasks` | 创建任务 | 🔒 |
 | `DELETE` | `/api/v1/tasks` | 批量删除任务 | 🔒 |
 | `GET` | `/api/v1/tasks/feed` | 统一任务中心：视频生成、生图与本人可见的替换档案 | 🔒 |
+| `GET` | `/api/v1/tasks/feed/tag-options` | 任务中心标签筛选选项（只覆盖视频任务实际用到的标签） | 🔒 |
 | `GET` | `/api/v1/tasks/stats` | 任务统计（侧边栏角标） | 🔒 |
 | `GET` | `/api/v1/tasks/{task_id}` | 任务详情 | 🔒 |
 | `PATCH` | `/api/v1/tasks/{task_id}` | 更新任务（标题 / 收藏） | 🔒 |
@@ -1234,6 +1235,7 @@ Authorization: Bearer <accessToken>
 | `sort` | query | `TaskSort` | 否 | 排序 |
 | `scope` | query | `TaskScope` | 否 | 数据范围 |
 | `onlyAuthorized` | query | `boolean` | 否 | 仅显示可下载任务 |
+| `tagId` | query | `string | null` | 否 | 按引用素材标签筛选视频任务 |
 | `page` | query | `number` | 否 | 页码，从 1 开始 |
 | `pageSize` | query | `number` | 否 | 每页条数 |
 
@@ -1309,6 +1311,7 @@ Authorization: Bearer <accessToken>
 | `scope` | query | `TaskScope` | 否 |  |
 | `onlyAuthorized` | query | `boolean` | 否 |  |
 | `statsOnly` | query | `boolean` | 否 | 只返回统计，不组装条目；角标等轮询场景用 |
+| `tagId` | query | `string | null` | 否 |  |
 | `page` | query | `number` | 否 | 页码，从 1 开始 |
 | `pageSize` | query | `number` | 否 | 每页条数 |
 
@@ -1320,9 +1323,23 @@ Authorization: Bearer <accessToken>
 | `total` | `number` | 否 |  |
 | `page` | `number` | 否 |  |
 | `pageSize` | `number` | 否 |  |
-| `stats` | `TaskFeedStats` | 否 | 筛选前分组统计 |
+| `stats` | `TaskFeedStats` | 否 | 状态页签统计；传 tagId 时只统计匹配标签的视频任务 |
 | `canReadAll` | `boolean` | 否 | 可否查看他人的通用任务 |
 | `warnings` | `string[]` | 否 | 部分来源不可用时的提示 |
+
+#### `GET /api/v1/tasks/feed/tag-options`
+
+**任务中心标签筛选选项（只覆盖视频任务实际用到的标签）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `scope` | query | `TaskScope` | 否 | 数据范围，与列表 scope 一致 |
+
+**响应** `ApiResponse<TaskTagOptionsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimensions` | `TaskTagDimensionOut[]` | 否 |  |
 
 #### `GET /api/v1/tasks/stats`
 
@@ -8952,11 +8969,13 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `total` | `number` | 否 |  |
 | `page` | `number` | 否 |  |
 | `pageSize` | `number` | 否 |  |
-| `stats` | `TaskFeedStats` | 否 | 筛选前分组统计 |
+| `stats` | `TaskFeedStats` | 否 | 状态页签统计；传 tagId 时只统计匹配标签的视频任务 |
 | `canReadAll` | `boolean` | 否 | 可否查看他人的通用任务 |
 | `warnings` | `string[]` | 否 | 部分来源不可用时的提示 |
 
 ### `TaskFeedStats`
+
+状态页签统计；传 tagId 时只统计匹配的视频任务（生图不参与）。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -9003,7 +9022,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 
 ### `TaskStats`
 
-各状态任务数：不受状态筛选影响，但受搜索/范围影响。
+各状态任务数：不受状态筛选影响，但受搜索/范围影响；传标签时只统计匹配任务。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -9021,6 +9040,36 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 ### `TaskStatusFilter`（枚举）
 
 取值：`all`、`queued`、`running`、`completed`、`failed`、`cancelled`
+
+### `TaskTagDimensionOut`
+
+一个一级维度及其下**实际被用到**的取值。
+
+`values` 为空表示孤立的一级：没有下级、本身就能直接当筛选值。
+有下级的维度只作分组，自身不是可选值。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `values` | `TaskTagValueOut[]` | 否 |  |
+
+### `TaskTagOptionsOut`
+
+任务中心标签筛选的选项；只覆盖视频任务实际用到的标签。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimensions` | `TaskTagDimensionOut[]` | 否 |  |
+
+### `TaskTagValueOut`
+
+标签筛选的一个可取值（二级取值，或孤立的一级叶子）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
 
 ### `TaskVariantOut`
 

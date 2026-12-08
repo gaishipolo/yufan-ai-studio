@@ -1,5 +1,6 @@
 import { api } from '@/shared/api/http';
 import type { TaskFeedParams, TaskFeedResult } from '../model/feed.types';
+import type { TaskTagOptionsOut } from '@/shared/api/schema';
 import type {
   CreateTaskPayload,
   TaskListParams,
@@ -11,6 +12,9 @@ import type {
 /** 任务领域 API —— 后端契约的唯一入口 */
 export const taskApi = {
   feed: (params: TaskFeedParams) => api.get<TaskFeedResult>('/tasks/feed', { ...params }),
+  /** 标签筛选选项：只覆盖当前可见视频任务实际用到的标签 */
+  tagOptions: (params: { scope: string }) =>
+    api.get<TaskTagOptionsOut>('/tasks/feed/tag-options', { ...params }),
   list: (params: TaskListParams) => api.get<TaskListResult>('/tasks', { ...params }),
 
   detail: (id: string) => api.get<VideoTask>(`/tasks/${id}`),

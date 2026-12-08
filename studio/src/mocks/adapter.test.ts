@@ -1,7 +1,7 @@
 import { AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
 import { describe, expect, it } from 'vitest';
 import { mockAdapter } from './adapter';
-import { db } from './db';
+import { db, MOCK_TAG_DIMENSIONS } from './db';
 import type {
   PackOut,
   PackSummaryOut,
@@ -439,5 +439,41 @@ describe('mock adapter · 素材封装包', () => {
     await expect(
       call('patch', `/library/packs/${id}`, {data: {name: 'x', expectedVersion: 1}}),
     ).rejects.toThrow('已被别人改过');
+  });
+});
+describe('mock adapter · 任务标签筛选', () => {
+  it('tag-options 只列被任务实际用到的取值，并保留孤立一级', async () => {
+    const { body } = await call<{ dimensions: Array<{ id: string; name: string; values?: Array<{ id: string; name: string }> }> }>(
+      'get',
+      '/tasks/feed/tag-options',
+      { params: { scope: 'all' } },
+    );
+    const dimensions = body.data?.dimensions ?? [];
+    expect(dimensions.length).toBeGreaterThan(0);
+
+    const used = new Set(db.tasks.flatMap((task) => task.materialTags ?? []));
+    for (const dimension of dimensions) {
+      if (dimension.values?.length) continue;
+      // 孤立一级没有下级，本身就是筛选值
+      expect(used.has(dimension.name)).toBe(true);
+    }
+    const values = dimensions.flatMap((dimension) => dimension.values ?? []);
+    expect(values.length).toBeGreaterThan(0);
+    expect(values.every((value) => used.has(value.name))).toBe(true);
+  });
+
+  it('feed 传 tagId 时只回带该标签的视频，生图整组不参与', async () => {
+    const tagId = MOCK_TAG_DIMENSIONS[0].values?.[0].id as string;
+    const tagName = MOCK_TAG_DIMENSIONS[0].values?.[0].name as string;
+    const { body } = await call<TaskFeedResult>('get', '/tasks/feed', {
+      params: { tagId, scope: 'all', source: 'all', page: 1, pageSize: 100 },
+    });
+    const items = body.data?.items ?? [];
+
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((item) => item.source === 'video')).toBe(true);
+    expect(items.every((item) => item.video?.materialTags?.includes(tagName))).toBe(true);
+    // stats 也只统计匹配到的视频
+    expect(body.data?.stats.all).toBe(items.length);
   });
 });

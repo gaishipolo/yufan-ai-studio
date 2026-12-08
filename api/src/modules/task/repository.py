@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy import Select, delete, false, func, or_, select
 
 from core.context import CurrentUser
 from db.repository import BaseRepository
 from modules.task.enums import TaskScope, TaskSort, TaskStatus, TaskStatusFilter
-from modules.task.models import TaskFavorite, VideoTask
+from modules.task.models import TaskAssetReference, TaskFavorite, VideoTask
 from modules.task.permissions import PERM_READ_ALL
 from modules.task.schema import TaskListQuery, TaskStats
 
@@ -18,8 +18,19 @@ from modules.task.schema import TaskListQuery, TaskStats
 class TaskRepository(BaseRepository[VideoTask]):
     model = VideoTask
 
-    def base_query(self, query: TaskListQuery, actor: CurrentUser) -> Select[Any]:
-        """按范围 / 授权 / 关键词过滤，返回未加状态与排序的语句。
+    def base_query(
+        self,
+        query: TaskListQuery,
+        actor: CurrentUser,
+        *,
+        tag_asset_ids: set[str] | None = None,
+    ) -> Select[Any]:
+        """按范围 / 授权 / 关键词 / 标签过滤，返回未加状态与排序的语句。
+
+        `tag_asset_ids` 是任务模块从 `LibraryLookup.tagged_asset_ids()` 拿到的
+        「该标签下可读且在库」的素材 id 集合；这里只按引用索引收窄，不重做
+        可见性判定（否则两处口径迟早漂）。空集合 = 该标签没有任何可用素材，
+        直接返回空列表（`false()`），不能退化成「不过滤」。
 
         这里先归一成枚举再做身份比较（`TaskScope(query.scope)`），不要直接依赖
         Pydantic 字段的对象身份：曾经 `CamelModel` 开了 `use_enum_values=True`，
@@ -60,6 +71,18 @@ class TaskRepository(BaseRepository[VideoTask]):
                     VideoTask.id.ilike(pattern),
                 )
             )
+
+        if tag_asset_ids is not None:
+            if not tag_asset_ids:
+                stmt = stmt.where(false())
+            else:
+                stmt = stmt.where(
+                    VideoTask.id.in_(
+                        select(TaskAssetReference.task_id).where(
+                            TaskAssetReference.asset_id.in_(tag_asset_ids)
+                        )
+                    )
+                )
 
         return stmt
 
