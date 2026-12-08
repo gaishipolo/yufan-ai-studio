@@ -80,11 +80,13 @@ function Harness({
   initial,
   folders,
   poolCounts,
+  poolDurations,
   productId,
 }: {
   initial: SegmentRangeRow[];
   folders?: MixcutFolderOut[];
   poolCounts?: Record<string, number>;
+  poolDurations?: Record<string, { min: number | null; max: number | null }>;
   productId?: string;
 }) {
   const [rows, setRows] = useState(initial);
@@ -98,6 +100,7 @@ function Harness({
         folders={folders}
         productId={productId}
         poolCounts={poolCounts}
+        poolDurations={poolDurations}
         onChange={setRows}
       />
     </div>
@@ -140,6 +143,35 @@ describe('段范围编辑 · 候选数', () => {
   it('0 条也如实显示，不因为缺口藏起来', () => {
     render(<Harness initial={[row()]} poolCounts={{ s1: 0 }} />);
     expect(screen.getByText('0 条可选')).toBeInTheDocument();
+  });
+});
+
+describe('段范围编辑 · 时长区间', () => {
+  it('候选素材下面显示这一段的时长区间', () => {
+    render(
+      <Harness
+        initial={[row()]}
+        poolCounts={{ s1: 3 }}
+        poolDurations={{ s1: { min: 4, max: 6 } }}
+      />,
+    );
+    expect(screen.getByText(/^约 4s/)).toBeInTheDocument();
+  });
+
+  it('时长说不准时不显示，也不留空壳', () => {
+    render(
+      <Harness
+        initial={[row()]}
+        poolCounts={{ s1: 3 }}
+        poolDurations={{ s1: { min: null, max: null } }}
+      />,
+    );
+    expect(screen.queryByText(/^约/)).not.toBeInTheDocument();
+  });
+
+  it('没有估算结果时不显示时长区间', () => {
+    render(<Harness initial={[row()]} poolCounts={{ s1: 3 }} />);
+    expect(screen.queryByText(/^约/)).not.toBeInTheDocument();
   });
 });
 

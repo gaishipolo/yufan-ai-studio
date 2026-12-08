@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   MixcutCategoryOut,
   MixcutEstimateIn,
+  MixcutEstimateOut,
   MixcutOrderIn,
   MixcutProductOut,
   MixcutTagOut,
@@ -15,12 +16,21 @@ import { CustomOrderPanel } from './CustomOrderPanel';
  * 两段估算：s1 够用、s2 差一条 —— 用来同时验候选数与缺口。
  * `vi.hoisted` 里建好，因为 mock 工厂在模块求值前就会被调用。
  */
-const { productsMock, foldersMock, estimateMutate, createMutate, ESTIMATE } = vi.hoisted(
+const {
+  productsMock,
+  foldersMock,
+  estimateMutate,
+  createMutate,
+  estimateRef,
+  ESTIMATE,
+} = vi.hoisted(
   () => ({
     productsMock: vi.fn(),
     foldersMock: vi.fn(),
     estimateMutate: vi.fn(),
     createMutate: vi.fn(),
+    // 估算结果可临时替换：有的用例要「有时长」的结果，有的要「说不准」的结果
+    estimateRef: { current: null as MixcutEstimateOut | null },
     ESTIMATE: {
       maxCuts: 1,
       previewSeed: 'seed-1',
@@ -41,7 +51,7 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
     mutate: estimateMutate,
     isPending: false,
     isError: false,
-    data: ESTIMATE,
+    data: estimateRef.current ?? ESTIMATE,
   }),
   useCreateMixcutOrder: () => ({ mutate: createMutate, isPending: false }),
   useSaveMixcutFramework: () => ({
@@ -93,6 +103,7 @@ describe('创建工单 · 选产品与段候选数', () => {
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
     createMutate.mockReset();
+    estimateRef.current = null;
   });
 
   it('只有一个产品时自动选中，并按产品请求估算', async () => {
@@ -227,6 +238,45 @@ describe('创建工单 · 选产品与段候选数', () => {
     await user.click(screen.getByRole('button', { name: '开始生成' }));
     expect(lastCreateBody().productId).toBe('prod_1');
     expect(lastCreateBody().reuseOrderId).toBe('order_1');
+  });
+
+  it('成片时长区间跟在预估后面；每段也各自显示自己的区间', async () => {
+    // 只有一个产品才会自动选中并发起估算
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    estimateRef.current = {
+      ...ESTIMATE,
+      minDurationSec: 8,
+      maxDurationSec: 20,
+      // 两段给不同的区间，顺便验「每段显示自己的那份」
+      segments: ESTIMATE.segments.map((segment, index) => ({
+        ...segment,
+        minDurationSec: index === 0 ? 4 : 2,
+        maxDurationSec: index === 0 ? 10 : 6,
+      })),
+    };
+    renderPanel();
+
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    const summary = screen.getByText(/预计最多可出 1 条/);
+    expect(summary.textContent).toContain('成片约 8s');
+    expect(summary.textContent).toContain('20s');
+    expect(screen.getByText(/^约 4s/)).toBeInTheDocument();
+    expect(screen.getByText(/^约 2s/)).toBeInTheDocument();
+  });
+
+  it('时长说不准时不显示成片时长，也不留悬空的半句', async () => {
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    estimateRef.current = {
+      ...ESTIMATE,
+      minDurationSec: null,
+      maxDurationSec: null,
+    };
+    renderPanel();
+
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    const summary = screen.getByText(/预计最多可出 1 条/);
+    expect(summary.textContent).toContain('预计最多可出 1 条。');
+    expect(summary.textContent).not.toContain('成片');
   });
 
   it('归档产品只在复用预填里出现，新建下拉不列其他归档产品', () => {

@@ -21285,6 +21285,28 @@
             },
             "type": "array",
             "title": "Shortages"
+          },
+          "minDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mindurationsec"
+          },
+          "maxDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxdurationsec"
           }
         },
         "type": "object",
@@ -22748,6 +22770,28 @@
             "type": "integer",
             "title": "Shortage",
             "default": 0
+          },
+          "minDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mindurationsec"
+          },
+          "maxDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxdurationsec"
           }
         },
         "type": "object",

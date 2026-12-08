@@ -2703,6 +2703,8 @@ LLM 配置页的「素材分类测试」。
 | `previewSeed` | `string` | 是 |  |
 | `segments` | `MixcutSegmentEstimateOut[]` | 否 |  |
 | `shortages` | `MixcutShortageOut[]` | 否 |  |
+| `minDurationSec` | `number \| null` | 否 |  |
+| `maxDurationSec` | `number \| null` | 否 |  |
 
 #### `POST /api/v1/mixcut/orders/pool-preview`
 
@@ -7650,6 +7652,8 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `previewSeed` | `string` | 是 |  |
 | `segments` | `MixcutSegmentEstimateOut[]` | 否 |  |
 | `shortages` | `MixcutShortageOut[]` | 否 |  |
+| `minDurationSec` | `number \| null` | 否 |  |
+| `maxDurationSec` | `number \| null` | 否 |  |
 
 ### `MixcutFolderCopyIn`
 
@@ -8027,6 +8031,8 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `excludeCount` | `number` | 否 |  |
 | `maxCuts` | `number` | 是 |  |
 | `shortage` | `number` | 否 |  |
+| `minDurationSec` | `number \| null` | 否 |  |
+| `maxDurationSec` | `number \| null` | 否 |  |
 
 ### `MixcutShortageOut`
 

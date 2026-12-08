@@ -7,6 +7,7 @@ import type {
 } from '@/shared/api/schema';
 import { Button, Chip, Select } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
+import { formatDurationRange } from '../model/duration';
 import { flattenFolders } from '../model/folderTree';
 import { ManualExceptionPicker } from './ManualExceptionPicker';
 import { SegmentPoolPreview } from './SegmentPoolPreview';
@@ -39,6 +40,13 @@ interface SegmentEditorProps {
   productId?: string;
   /** 每段候选数（来自估算接口，去重后的原片数）；不传则显示类别规模 */
   poolCounts?: Record<string, number>;
+  /**
+   * 每段候选素材的时长区间（秒，来自估算接口）。
+   *
+   * 片段是**完整原片**（ADR-0001），时长不由用户定 —— 抽到哪条就多长，
+   * 所以这里只能给上下界。没有它，用户只看得到「几条可选」，不知道成片会有多长。
+   */
+  poolDurations?: Record<string, { min: number | null; max: number | null }>;
   disabled?: boolean;
   onChange: (segments: SegmentRangeRow[]) => void;
 }
@@ -56,6 +64,7 @@ export function SegmentEditor({
   folders,
   productId,
   poolCounts,
+  poolDurations,
   disabled = false,
   onChange,
 }: SegmentEditorProps) {
@@ -150,6 +159,8 @@ export function SegmentEditor({
             const includeCount = (segment.includeAssetIds ?? []).length;
             const excludeCount = (segment.excludeAssetIds ?? []).length;
             const count = poolCounts?.[segment.key];
+            const bounds = poolDurations?.[segment.key];
+            const durationText = formatDurationRange(bounds?.min, bounds?.max);
             return (
               <div
                 key={segment.key}
@@ -294,18 +305,28 @@ export function SegmentEditor({
                     onClick={() => setPreviewIndex(index)}
                     className="pt-1 text-left text-meta text-ink-mute hover:text-ink"
                   >
-                    {count === undefined
-                      ? `${categoryAssetCount.get(segment.categoryId) ?? 0} 条类别`
-                      : `${count} 条可选`}
+                    <span className="block">
+                      {count === undefined
+                        ? `${categoryAssetCount.get(segment.categoryId) ?? 0} 条类别`
+                        : `${count} 条可选`}
+                    </span>
+                    {durationText ? (
+                      <span className="block">{durationText}</span>
+                    ) : null}
                   </button>
                 ) : (
                   <span
                     className="pt-1 text-meta text-ink-mute"
                     title="当前产品、类别、目录与标签组合下，去重后可用的素材数"
                   >
-                    {count === undefined
-                      ? `${categoryAssetCount.get(segment.categoryId) ?? 0} 条类别`
-                      : `${count} 条可选`}
+                    <span className="block">
+                      {count === undefined
+                        ? `${categoryAssetCount.get(segment.categoryId) ?? 0} 条类别`
+                        : `${count} 条可选`}
+                    </span>
+                    {durationText ? (
+                      <span className="block">{durationText}</span>
+                    ) : null}
                   </span>
                 )}
 

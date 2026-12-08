@@ -22,6 +22,7 @@ import {
   asOrderConfig,
   defaultOrderConfig,
 } from '../model/defaults';
+import { formatDurationRange } from '../model/duration';
 import { describeMixcutError } from '../model/errors';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
@@ -108,9 +109,28 @@ export function CustomOrderPanel({
     }
     return estimate.data ? counts : undefined;
   }, [estimate.data]);
+  // 片段是完整原片（ADR-0001）：每段抽到哪条就多长，只能给时长区间
+  const poolDurations = useMemo(() => {
+    const durations: Record<string, { min: number | null; max: number | null }> = {};
+    for (const segment of estimate.data?.segments ?? []) {
+      durations[segment.segmentKey] = {
+        min: segment.minDurationSec ?? null,
+        max: segment.maxDurationSec ?? null,
+      };
+    }
+    return estimate.data ? durations : undefined;
+  }, [estimate.data]);
   const shortSegments = (estimate.data?.segments ?? []).filter(
     (segment) => (segment.shortage ?? 0) > 0,
   );
+  // 时长说不准就不加这半句 —— 留一个悬空的「；成片」比不写更糟
+  const range = estimate.data
+    ? formatDurationRange(
+        estimate.data.minDurationSec,
+        estimate.data.maxDurationSec,
+      )
+    : '';
+  const totalDuration = range ? `；成片${range}` : '';
   const summary = !productId
     ? '先选一个产品，再为每段圈范围。'
     : estimate.isPending
@@ -119,7 +139,7 @@ export function CustomOrderPanel({
         ? '预估失败，请调整范围'
         : `按 ${config.segments
             .map((segment) => categoryName.get(segment.categoryId) ?? '未分类')
-            .join(' → ')} 拼，每段挑一块；预计最多可出 ${maxCuts} 条。`;
+            .join(' → ')} 拼，每段挑一块；预计最多可出 ${maxCuts} 条${totalDuration}。`;
 
   const selectedFramework =
     frameworks.find((framework) => framework.id === templateId) ?? null;
@@ -281,6 +301,7 @@ export function CustomOrderPanel({
           folders={productId ? folders.data : undefined}
           productId={productId || undefined}
           poolCounts={poolCounts}
+          poolDurations={poolDurations}
           onChange={updateSegments}
         />
       </section>

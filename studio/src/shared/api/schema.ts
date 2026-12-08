@@ -1501,6 +1501,8 @@ export interface MixcutEstimateOut {
   previewSeed: string;
   segments?: MixcutSegmentEstimateOut[];
   shortages?: MixcutShortageOut[];
+  minDurationSec?: number | null;
+  maxDurationSec?: number | null;
 }
 
 /** 复制文件夹：新目录 + 目录结构 + 其中引用的新引用。 */
@@ -1825,6 +1827,8 @@ export interface MixcutSegmentEstimateOut {
   excludeCount?: number;
   maxCuts: number;
   shortage?: number;
+  minDurationSec?: number | null;
+  maxDurationSec?: number | null;
 }
 
 /** 某一段不够用：`available` 是去重后可用的原片数，缺口 = 条数 - 可出条数。 */

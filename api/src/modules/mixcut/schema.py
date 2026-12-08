@@ -660,6 +660,13 @@ class MixcutSegmentEstimateOut(CamelModel):
     max_cuts: int
     #: = max(0, 条数 - 可出条数)
     shortage: int = 0
+    #: 这一段的时长下界（秒）：抽到候选里最短的那条时，这段有多长。
+    #: 默认片段是完整原片（ADR-0001），时长不由用户定，只能给出上下界；
+    #: 段里设了片段时长（clipDurationSec）时按它夹住；
+    #: 超过单段时长上限（运维配置）的素材选不上，不参与区间。
+    min_duration_sec: float | None = None
+    #: 这一段的时长上界（秒）：抽到候选里最长的那条时，这段有多长
+    max_duration_sec: float | None = None
 
 
 class MixcutEstimateIn(CamelModel):
@@ -676,6 +683,12 @@ class MixcutEstimateOut(CamelModel):
     preview_seed: str
     segments: list[MixcutSegmentEstimateOut] = Field(default_factory=list)
     shortages: list[MixcutShortageOut] = Field(default_factory=list)
+    #: 整条成片的时长下界（秒）：各段都抽到最短的那条时有多长。
+    #: 同一原片不能在一单里用两次，所以实际最短可能比这个数大。
+    min_duration_sec: float | None = None
+    #: 整条成片的时长上界（秒）：各段都抽到最长的那条时有多长，
+    #: 并压到单条成片的时长上限（运维配置）—— 凑不出的组合不会真的渲出来。
+    max_duration_sec: float | None = None
 
 
 class MixcutPoolPreviewIn(CamelModel):

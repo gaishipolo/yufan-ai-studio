@@ -94,7 +94,7 @@ from modules.mixcut.schema import (
     MixcutSegmentEstimateOut,
     MixcutShortageOut,
 )
-from modules.mixcut.scope_config import get_scope_limits
+from modules.mixcut.scope_config import ScopeLimits, get_scope_limits
 from modules.mixcut.service import validate_framework_config
 from modules.mixcut.status import (
     ACTIVE_CUT_STATUSES,
@@ -135,6 +135,13 @@ class MixcutOrderService:
         seed = preview_seed or uuid.uuid4().hex[:12]
         generated, shortage = self._generate(resolved, pools, cut_count, seed)
         cap = max(1, resolved.limits.asset_max_uses_per_order)
+        limits = get_scope_limits()
+        durations = {
+            segment.key: self._duration_bounds(
+                segment, pools[segment.key].assets, limits
+            )
+            for segment in resolved.segments
+        }
         segments = [
             MixcutSegmentEstimateOut(
                 segment_key=segment.key,
@@ -144,13 +151,34 @@ class MixcutOrderService:
                 exclude_count=len(segment.exclude_asset_ids),
                 max_cuts=pools[segment.key].count * cap,
                 shortage=max(0, cut_count - pools[segment.key].count * cap),
+                min_duration_sec=durations[segment.key][0],
+                max_duration_sec=durations[segment.key][1],
             )
             for segment in resolved.segments
         ]
+        # 成片时长区间 = 各段区间之和；有一段时长未知，整条就说不准。
+        # 上界还要压到单条成片的时长上限 —— 选材时凑不出的组合不会真的渲出来。
+        bounds = list(durations.values())
+        min_total: float | None = None
+        max_total: float | None = None
+        if bounds and all(
+            low is not None and high is not None for low, high in bounds
+        ):
+            low_total = sum(low for low, _ in bounds if low is not None)
+            high_total = min(
+                sum(high for _, high in bounds if high is not None),
+                float(limits.cut_max_duration_sec),
+            )
+            if low_total <= high_total:
+                min_total, max_total = low_total, high_total
+            # 各段最短的都超上限 → 这条成片根本凑不出来（估算已报缺口），
+            # 时长区间无从说起，不给一个自相矛盾的数字。
         return MixcutEstimateOut(
             max_cuts=len(generated),
             preview_seed=seed,
             segments=segments,
+            min_duration_sec=min_total,
+            max_duration_sec=max_total,
             shortages=(
                 [
                     MixcutShortageOut(
@@ -1405,6 +1433,39 @@ class MixcutOrderService:
                 key=lambda item: (item[1] is None, item[1] or 0.0),
             )
         )
+
+    @staticmethod
+    def _duration_bounds(
+        segment: MixcutOrderSegment,
+        assets: Sequence[PoolAsset],
+        limits: ScopeLimits,
+    ) -> tuple[float | None, float | None]:
+        """候选素材能进成片的时长下界/上界（秒）。
+
+        片段是**完整原片**（ADR-0001），时长不由用户定，所以只能给区间：
+        抽到最短的那条有多短、抽到最长的那条有多长。
+
+        口径必须与选材（`_pick_cut`）完全一致，否则会出现「估出来 40 秒、
+        渲出来 2 秒」这种对不上的账：
+
+        - 量的是**用进成片的长度**（`_segment_duration_sec`：片段时长与原片
+          长度取小），不是原片长度 —— 设了片段时长后，40 秒的原片只取 2 秒，
+          它仍然过得了单段上限；
+        - 超过单段上限的素材选材时会被跳过，不参与区间；
+        - 时长未知的素材不参与区间。
+        """
+        values = [
+            effective
+            for asset in assets
+            if (
+                effective := MixcutOrderService._segment_duration_sec(segment, asset)
+            )
+            is not None
+            and effective <= limits.asset_max_duration_sec
+        ]
+        if not values:
+            return None, None
+        return min(values), max(values)
 
     @staticmethod
     def _asset_duration_sec(asset: PoolAsset) -> float | None:
