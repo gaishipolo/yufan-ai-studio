@@ -27,7 +27,7 @@ const {compileMock, specState, packsState, packState, tagsState, packCalls} = vi
   packsState: {current: [] as {id: string; name: string; memberCount?: number}[]},
   packState: {current: null as unknown},
   tagsState: {current: [] as unknown[]},
-  packCalls: [] as {tagIds?: string[]; mode?: string}[],
+  packCalls: [] as {tagIds?: string[]; keyword?: string; mode?: string; enabled?: boolean}[],
 }));
 
 vi.mock('@/entities/template-spec/api/spec.queries', () => ({
@@ -65,8 +65,11 @@ vi.mock('@/entities/library/api/library.queries', () => ({
   useLibraryDetail: (id: string) => ({data: {name: `素材-${id}.png`}}),
   useLibraryTags: () => ({data: tagsState.current, isPending: false}),
   /* 包列表：后端会按槽位候选标签过滤，这里直接给「这个模板能用的那个包」 */
-  useLibraryPacks: (params: {tagIds?: string[]; mode?: string}, enabled = true) => {
-    packCalls.push(params);
+  useLibraryPacks: (
+    params: {tagIds?: string[]; keyword?: string; mode?: string},
+    enabled = true,
+  ) => {
+    packCalls.push({...params, enabled});
     return {
       data: enabled
         ? {items: packsState.current, total: packsState.current.length}
@@ -466,5 +469,52 @@ describe('模板库 · 容器的名字', () => {
     renderLibrary();
 
     expect(await screen.findByText('封装槽位1')).toBeInTheDocument();
+  });
+});
+
+
+describe('模板库 · 封装容器搜索与标签折叠', () => {
+  it('搜索关键词进包列表，点包仍然按原逻辑分发', async () => {
+    const user = userEvent.setup();
+    renderLibrary();
+    await screen.findAllByTitle('6036 黑（封装 · 2 张）');
+
+    await user.type(screen.getByRole('searchbox', {name: /搜索.*封装包/}), '6036');
+    await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
+
+    await pickPack(user);
+    expect(await screen.findByText(/素材-m-front/)).toBeInTheDocument();
+    expect(await screen.findByText(/素材-m-views/)).toBeInTheDocument();
+  });
+
+  it('标签折叠只改显示，不改变发给后端的 tagIds/mode', async () => {
+    const user = userEvent.setup();
+    /* 容器候选集之外再给一个可筛标签：否则折叠头按设计不出现。 */
+    tagsState.current = [
+      ...tagsState.current,
+      {
+        id: 'tag-6036',
+        name: '6036',
+        parentId: 'tag-product',
+        parentName: '产品',
+        assetCount: 5,
+        childCount: 0,
+        createdAt: '2026-11-09T10:01:00Z',
+      },
+    ];
+    renderLibrary();
+    await screen.findAllByTitle('6036 黑（封装 · 2 张）');
+
+    const collapsed = packCalls.at(-1)!;
+    expect(collapsed.tagIds).toEqual(expect.arrayContaining(['tag-front', 'tag-views']));
+    await user.click(screen.getByRole('button', {name: '展开标签筛选'}));
+    const expanded = packCalls.at(-1)!;
+    expect(expanded.tagIds).toEqual(collapsed.tagIds);
+    expect(expanded.mode).toBe(collapsed.mode);
+
+    await user.click(screen.getByRole('button', {name: '收起标签筛选'}));
+    const collapsedAgain = packCalls.at(-1)!;
+    expect(collapsedAgain.tagIds).toEqual(collapsed.tagIds);
+    expect(collapsedAgain.mode).toBe('all');
   });
 });

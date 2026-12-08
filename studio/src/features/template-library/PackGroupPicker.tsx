@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Layers } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Layers, RefreshCw, X } from 'lucide-react';
 import {
   useLibraryPacks,
   useLibraryTags,
 } from '@/entities/library/api/library.queries';
-import { scopeFilterIds } from '@/entities/library/model/tagTree';
+import { scopeFilterIds, selectableTags, tagLabel } from '@/entities/library/model/tagTree';
 import { viewQuery } from '@/entities/library/model/types';
 import { TagFilter } from '@/entities/library/ui/TagFilter';
-import type { SpecSlotOut } from '@/shared/api/schema';
-import { CoverImage, Segmented } from '@/shared/ui';
+import type { LibraryTagStatOut, PackSummaryOut, SpecSlotOut } from '@/shared/api/schema';
+import { CoverImage, SearchInput, Segmented } from '@/shared/ui';
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { cn } from '@/shared/lib/cn';
 import { AssetChip } from '@/entities/library/ui/AssetChip';
 import { PackHoverPreview } from '@/entities/library/ui/PackHoverPreview';
@@ -38,7 +39,9 @@ export function PackGroupPicker({
   onPickPack,
   onClear,
   chips,
-  authorTexts,}: {
+  authorTexts,
+  resetKey,
+}: {
   /** 容器名（作者起的 / 没起名时按段序的默认名）。 */
   label: string;
   /** 容器里的槽位（顺序即编号顺序）。 */
@@ -61,9 +64,18 @@ export function PackGroupPicker({
   authorTexts?: Record<string, string>;
   /** 清掉某一格（chip 上的 ×）。 */
   onClear: (slotKey: string) => void;
+  /** 模板身份（通常是 spec.key）：换模板时清空搜索词，哪怕容器结构恰好相同。 */
+  resetKey?: string;
 }) {
   const [hoveredPackId, setHoveredPackId] = useState<string | null>(null);
   const [pointer, setPointer] = useState<{x: number; y: number} | null>(null);
+  /* 标签区默认收起：容器里能列的取值可能有几十个，常驻会把包网格顶出右栏。
+     收起时仍保留一行摘要，告诉用户当前筛在什么上。 */
+  const [tagsOpen, setTagsOpen] = useState(false);
+  /* 按封装包名称搜索。常驻一行，不做「点图标才出现」——
+     输入框出现/消失会让右栏高度跳一下。 */
+  const [keyword, setKeyword] = useState('');
+  const debouncedKeyword = useDebouncedValue(keyword, 300);
 
   /* 容器的候选标签 = 子槽位候选标签的并集（自动继承）。
      例如「左图=产品+正面图，右图=产品+三视图」→ 产品 + 正面图 + 三视图。 */
@@ -72,6 +84,12 @@ export function PackGroupPicker({
     [members],
   );
   const scopeKey = scope.join(',');
+  /* 容器成员本身也是身份的一部分：两个容器即使候选标签并集相同，
+     换过去也该把上一个容器的搜索词清掉。 */
+  const containerKey = members.map(member => member.key).join(',');
+  /* 容器身份：不含搜索词。同容器内换关键词要保留旧网格；
+     换模板/换容器/换候选范围则不保留（不能显示上一个容器的包）。 */
+  const containerIdentity = `${resetKey ?? ''}|${containerKey}|${scopeKey}`;
   /* 跟槽位选择器同一套：列的是**这批候选范围里实际有值**的标签，
      用户点一个就在范围里再筛（同维度替换）。一级维度本身不出现在行里。 */
   const tags = useLibraryTags({
@@ -85,6 +103,11 @@ export function PackGroupPicker({
   useEffect(() => {
     setPicked([]);
   }, [scopeKey]);
+  /* 换模板 / 换容器 = 换一批包：上一个容器的搜索词在这一批多半搜不到，
+     留着会让用户以为当前容器没有包。标签的选中不受搜索影响。 */
+  useEffect(() => {
+    setKeyword('');
+  }, [scopeKey, containerKey, resetKey]);
 
   const filterIds = useMemo(
     () => scopeFilterIds(tags.data ?? [], scope, picked),
@@ -99,14 +122,58 @@ export function PackGroupPicker({
      「产品」这个一级标签 —— 一个包都匹配不上。 */
   const required = filterIds.filter(id => childCountOf(id) === 0);
 
+  /* 标签折叠摘要取**完整路径**，与单元素材槽位同一口径：
+     同名取值在不同维度下不是一回事。 */
+  const pickedLabels = useMemo(() => {
+    const byId = new Map((tags.data ?? []).map(tag => [tag.id, tag]));
+    return picked
+      .map(id => byId.get(id))
+      .filter((tag): tag is LibraryTagStatOut => !!tag)
+      .map(tag => tagLabel(tag));
+  }, [picked, tags.data]);
+
+  /* 折叠头只在**真能筛**的时候出现：与 TagFilter 的三道关一致
+     （有素材 / 不是候选集本身 / 是叶子）。否则会出现「折叠头在、点开是空的」。 */
+  const selectableTagCount = useMemo(() => {
+    const withAssets = (tags.data ?? []).filter(tag => (tag.assetCount ?? 0) > 0);
+    const scopeSet = new Set(scope);
+    return selectableTags(withAssets).filter(tag => !scopeSet.has(tag.id)).length;
+  }, [tags.data, scope]);
+
   /* `mode=all`：容器里有几格，包就得几张对得上 —— 只对得上一张的包不列，
-     否则点下去只填一半，而界面上没有地方解释为什么少一格。 */
+     否则点下去只填一半，而界面上没有地方解释为什么少一格。
+     keyword 只搜**包名**（后端既有口径），不参与标签词表查询。 */
+  const searchTerm = debouncedKeyword.trim();
   const packs = useLibraryPacks(
-    {tagIds: required.length ? required : undefined, mode: 'all'},
+    {
+      tagIds: required.length ? required : undefined,
+      ...(searchTerm ? {keyword: searchTerm} : {}),
+      mode: 'all',
+    },
     scope.length > 0,
   );
-  const rows = packs.data?.items ?? [];
-  const truncated = (packs.data?.total ?? 0) > rows.length;
+  /* 上一批**非空**结果，只记在当前容器名下。
+     搜索/清空关键词会让 query 进入 pending、`packs.data` 变 undefined；
+     这时继续用这一批渲染，网格不会先塌成一行字再长回来。
+     换容器时 identity 不同，不取旧结果（宁可在新容器显示读取态）。 */
+  const lastRowsRef = useRef<{identity: string; rows: PackSummaryOut[]; total: number} | null>(null);
+  useEffect(() => {
+    const items = packs.data?.items;
+    if (!packs.isPending && items && items.length > 0) {
+      lastRowsRef.current = {
+        identity: containerIdentity,
+        rows: items,
+        total: packs.data?.total ?? items.length,
+      };
+    }
+  }, [packs.data, packs.isPending, containerIdentity]);
+  const previous =
+    lastRowsRef.current?.identity === containerIdentity ? lastRowsRef.current : null;
+  const rows = packs.data?.items ?? previous?.rows ?? [];
+  const total = packs.data?.total ?? previous?.total ?? 0;
+  const updating = packs.isPending && rows.length > 0;
+  const firstLoading = packs.isPending && rows.length === 0;
+  const truncated = total > rows.length;
   /* 文案格也算「填了」：容器那行 `x/y` 说的是「还差几格」，
      差的是「没有任何说法」的格子，不是「没有素材」的格子。 */
   const isTextMode = (key: string) =>
@@ -134,28 +201,85 @@ export function PackGroupPicker({
         >
           {filled}/{members.length}
         </span>
-        <span className="ml-auto shrink-0 text-micro text-ink-mute">
+        <span className="ml-auto flex shrink-0 items-center gap-1 text-micro text-ink-mute">
+          {updating && (
+            <RefreshCw
+              size={10}
+              aria-label="正在更新封装包列表"
+              className="animate-spin text-ink-mute"
+            />
+          )}
           {scope.length
             ? truncated
-              ? `共 ${packs.data?.total ?? 0} 个包，先显示前 ${rows.length} 个：用标签收窄`
+              ? searchTerm
+                ? `共 ${total} 个包，已显示前 ${rows.length} 个匹配结果`
+                : `共 ${total} 个包，先显示前 ${rows.length} 个：用标签或搜索收窄`
               : '选一个包，这几格一起填好'
             : '这些槽位还没圈候选标签'}
         </span>
       </div>
 
-      {/* 容器的筛选行 = 子槽位候选标签的并集，作用与普通槽位那一行相同：
-          自动圈定范围、手动再收窄。二级标签（6036 / 正面图 / 三视图）都在这里选。 */}
+      {/* 搜索常驻一行：筛的是**封装包名称**，不是包内成员素材名。 */}
       {scope.length > 0 && (
+        <SearchInput
+          value={keyword}
+          onChange={event => setKeyword(event.target.value)}
+          aria-label={`搜索${label}的封装包`}
+          placeholder="按封装包名称搜索"
+          wrapperClassName="mt-1.5"
+        />
+      )}
+
+      {/* 容器的筛选行 = 子槽位候选标签的并集，作用与普通槽位那一行相同：
+          自动圈定范围、手动再收窄。二级标签（6036 / 正面图 / 三视图）都在这里选。
+
+          默认收起；没有可筛标签时连折叠头也不画。收起只是显示变化，
+          `picked` 仍然照常进入 `filterIds` / `required`。 */}
+      {scope.length > 0 && selectableTagCount > 0 && (
         <div className="mt-1.5">
-          <TagFilter
-            tags={tags.data ?? []}
-            onlyWithAssets
-            hideTopLevel
-            excludeIds={scope}
-            single
-            value={picked}
-            onChange={setPicked}
-          />
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTagsOpen(open => !open)}
+              aria-expanded={tagsOpen}
+              aria-label={tagsOpen ? '收起标签筛选' : '展开标签筛选'}
+              className="flex min-w-0 items-center gap-1 text-micro text-ink-mute transition-colors hover:text-primary-deep"
+            >
+              <ChevronDown
+                size={11}
+                className={cn('shrink-0 transition-transform', !tagsOpen && '-rotate-90')}
+              />
+              <span>标签筛选</span>
+              {pickedLabels.length > 0 && ' '}
+              {pickedLabels.length > 0 && (
+                <span className="truncate text-ink-soft">· {pickedLabels.join(' / ')}</span>
+              )}
+            </button>
+            {picked.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPicked([])}
+                aria-label="清除标签筛选"
+                className="inline-flex shrink-0 items-center gap-0.5 text-micro text-ink-mute hover:text-primary-deep"
+              >
+                <X size={10} /> 清除
+              </button>
+            )}
+          </div>
+          {tagsOpen && (
+            <div className="mt-1.5">
+              <TagFilter
+                tags={tags.data ?? []}
+                onlyWithAssets
+                hideTopLevel
+                excludeIds={scope}
+                single
+                value={picked}
+                onChange={setPicked}
+                hideTitle
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -163,11 +287,16 @@ export function PackGroupPicker({
         <p role="alert" className="py-3 text-center text-meta text-amber-900">
           封装包读取失败，请检查网络后重试。
         </p>
+      ) : firstLoading && scope.length > 0 ? (
+        // 只有「这个容器从未有过结果」才用整行读取态；有旧网格时继续渲染旧网格。
+        <p className="py-3 text-center text-meta text-ink-mute">正在读取封装包…</p>
       ) : scope.length > 0 && rows.length === 0 ? (
         <p className="py-3 text-center text-meta text-ink-mute">
-          {picked.length
-            ? '没有同时含这几张的封装包。换个产品再试，或去资产库把这个产品的那几张打成一个包。'
-            : '这批标签下还没有封装包。去资产库把要一起用的几张打成一个封装。'}
+          {searchTerm
+            ? `没有符合搜索「${searchTerm}」的封装包。`
+            : picked.length
+              ? '没有同时含这几张的封装包。换个产品再试，或去资产库把这个产品的那几张打成一个包。'
+              : '这批标签下还没有封装包。去资产库把要一起用的几张打成一个封装。'}
         </p>
       ) : (
         <div className="mt-2 grid grid-cols-4 gap-1.5">

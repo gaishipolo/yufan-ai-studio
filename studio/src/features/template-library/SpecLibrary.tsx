@@ -1192,6 +1192,7 @@ export function SpecLibrary() {
                           <PackGroupPicker
                             key={group}
                             label={groupNames.get(group) ?? ''}
+                            resetKey={`${spec?.key}:${spec?.currentVersion}`}
                             members={members}
                             values={values}
                             requiredCounts={requiredCounts}
