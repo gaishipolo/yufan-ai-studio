@@ -6,7 +6,6 @@ import {
   ConfirmDialog,
   EmptyState,
   ErrorState,
-  Notice,
   PageHeader,
   Pager,
   Tabs,
@@ -191,7 +190,10 @@ export default function TaskCenterPage() {
         (!dimension.values?.length && dimension.id === tagId) ||
         dimension.values?.some((value) => value.id === tagId),
     );
-  const tagApplied = tagOptions.isSuccess && tagKnown;
+  /* 兼容性门禁：选项**报错**（含旧后端 404）时绝不发送 tagId，也不假装已筛。
+     首次加载/切换 scope 不再先丢掉标签：pending 期间继续应用 URL 里的 tag，
+     触发器用细 spinner 标示刷新；真实选项到达后若 tag 不存在再由 effect 清 URL。 */
+  const tagApplied = tagId !== '' && !tagOptions.isError && (!tagOptions.isSuccess || tagKnown);
   const params = useMemo<TaskFeedParams>(
     () => ({
       source,
@@ -449,7 +451,8 @@ export default function TaskCenterPage() {
             canReadImages={canReadImages}
             tagId={tagApplied ? tagId : null}
             tagDimensions={tagDimensions}
-            tagLoading={tagOptions.isPending}
+            tagLoading={tagOptions.isPending && !tagId}
+            tagRefreshing={tagOptions.isFetching || tagOptions.isPlaceholderData}
             tagError={tagOptions.isError ? (tagOptions.error ?? true) : undefined}
             onTagChange={v => patchFilter({ tag: v ?? undefined })}
             onTagRetry={() => void tagOptions.refetch()}
@@ -483,17 +486,6 @@ export default function TaskCenterPage() {
         </div>
       </div>
 
-      {tagApplied && source === 'image' && (
-        <Notice tone="info" className="mt-3">
-          标签筛选只适用于视频；当前来源为生图，因此没有结果。切到「视频」或清除标签可查看生图。
-        </Notice>
-      )}
-      {tagApplied && source === 'all' && (
-        <Notice tone="info" className="mt-3">
-          标签筛选只作用于视频，生图已暂时隐藏；清除标签可恢复。
-        </Notice>
-      )}
-
       <div className="mt-3.5">
         {isLoading ? (
           <CardSkeletonGrid count={8} />
@@ -505,7 +497,13 @@ export default function TaskCenterPage() {
             title="没有匹配的任务"
             /* 空态不承诺不存在的能力：这里**有**「重置筛选」按钮了
                （有筛选生效时才出现），所以指引就是那个按钮本身。 */
-            description={hasFilter ? '当前筛选条件下没有任务' : '还没有任务'}
+            description={
+              hasFilter
+                ? tagApplied && source === 'image'
+                  ? '标签筛选只适用于视频；当前来源为生图，因此没有结果。切到「视频」或清除标签可查看生图。'
+                  : '当前筛选条件下没有任务'
+                : '还没有任务'
+            }
           />
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-2.5 md:grid-cols-[repeat(auto-fill,minmax(196px,1fr))] md:gap-3.5">

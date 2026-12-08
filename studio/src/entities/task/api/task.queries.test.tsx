@@ -13,6 +13,7 @@ import {
 } from './task.queries';
 import type { VideoTask } from '../model/types';
 import type { TaskFeedResult } from '../model/feed.types';
+import type { TaskTagOptionsOut } from '@/shared/api/schema';
 
 vi.mock('./task.api', () => ({
   taskApi: { detail: vi.fn(), feed: vi.fn(), list: vi.fn(), tagOptions: vi.fn() },
@@ -149,5 +150,36 @@ describe('标签筛选选项查询', () => {
     expect(key).toEqual(['tasks', 'tag-options', 'owner', 'all']);
     // 标签选项不受关键词/状态/来源影响：参数里只有 scope
     expect(Object.keys(vi.mocked(taskApi.tagOptions).mock.calls[0][0])).toEqual(['scope']);
+  });
+});
+
+describe('标签筛选选项 · 切换范围', () => {
+  it('切 scope 时沿用上一批选项，标签选中态不掉', async () => {
+    let resolveSecond: ((value: TaskTagOptionsOut) => void) | undefined;
+    vi.mocked(taskApi.tagOptions)
+      .mockResolvedValueOnce({
+        dimensions: [{ id: 'dim_product', name: '产品', values: [{ id: 'v6030', name: '6030' }] }],
+      })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => { resolveSecond = resolve; }),
+      );
+    const client = createTestQueryClient({ queries: { gcTime: 0 } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result, rerender } = renderHook(
+      ({ scope }: { scope: string }) => useTaskTagOptions(scope),
+      { wrapper, initialProps: { scope: 'mine' } },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    rerender({ scope: 'all' });
+    // 新 scope 的选项还在飞：旧选项继续可用，不能先清空（否则触发器宽度/选中态抖两段）
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.isFetching).toBe(true);
+    expect(result.current.data?.dimensions?.[0]?.values?.[0]?.name).toBe('6030');
+
+    resolveSecond?.({ dimensions: [] });
+    await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
   });
 });

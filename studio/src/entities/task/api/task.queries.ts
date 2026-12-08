@@ -73,6 +73,10 @@ export function useTaskTagOptions(scope: string) {
   return useQuery({
     queryKey: taskKeys.tagOptions(owner, scope),
     queryFn: () => taskApi.tagOptions({ scope }),
+    /* 切换 scope 时沿用上一批选项：否则标签选中态会「先掉再回来」，
+       筛选条宽度跟着抖两段。旧 scope 的选项只是过渡，真实数据到达后
+       由任务中心把已失效的 tag 从 URL 清掉。 */
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 }

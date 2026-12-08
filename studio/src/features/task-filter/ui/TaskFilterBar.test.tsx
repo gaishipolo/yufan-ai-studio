@@ -75,11 +75,23 @@ describe('任务筛选条 · 标签入口', () => {
     expect(onTagRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('有筛选才出现「重置筛选」', () => {
+  it('有筛选才出现「重置筛选」，但槽位常驻不改变行宽', () => {
     const { rerender } = render(<TaskFilterBar {...props()} />);
+    const slot = screen.getByTestId('reset-slot');
+    expect(slot).toHaveClass('w-16');
     expect(screen.queryByRole('button', { name: '重置筛选' })).not.toBeInTheDocument();
 
     rerender(<TaskFilterBar {...props({ filtered: true, tagId: 'v6030' })} />);
+    expect(screen.getByTestId('reset-slot')).toHaveClass('w-16');
     expect(screen.getByRole('button', { name: '重置筛选' })).toBeInTheDocument();
+  });
+
+  it('总数数字槽固定 4ch，三位/四位数不撑宽右对齐组', () => {
+    const { rerender } = render(<TaskFilterBar {...props({ total: 9 })} />);
+    const slot = screen.getByText('9', { selector: 'span' });
+    expect(slot).toHaveClass('w-[4ch]');
+
+    rerender(<TaskFilterBar {...props({ total: 1234 })} />);
+    expect(screen.getByText('1234', { selector: 'span' })).toHaveClass('w-[4ch]');
   });
 });

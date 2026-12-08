@@ -35,6 +35,7 @@ export interface TaskFilterBarProps {
   tagId: string | null;
   tagDimensions: TaskTagDimensionOut[];
   tagLoading?: boolean;
+  tagRefreshing?: boolean;
   tagError?: unknown;
   onTagChange: (tagId: string | null) => void;
   onTagRetry?: () => void;
@@ -66,6 +67,7 @@ export function TaskFilterBar({
   tagId,
   tagDimensions,
   tagLoading = false,
+  tagRefreshing = false,
   tagError,
   onTagChange,
   onTagRetry,
@@ -109,6 +111,7 @@ export function TaskFilterBar({
         value={tagId}
         dimensions={tagDimensions}
         loading={tagLoading}
+        refreshing={tagRefreshing}
         error={tagError}
         onRetry={onTagRetry}
         onChange={onTagChange}
@@ -144,15 +147,19 @@ export function TaskFilterBar({
           它摆在右对齐组**外面**：组是右对齐的，组里多出一个按钮，
           右边的「共 N 条」就会被推着往左挪一下。放到组外，
           它紧挨着它要清的那几个筛选控件，组里的东西一个都不动。 */}
-      {filtered && (
-        <button
-          type="button"
-          onClick={onReset}
-          className="rounded-pill px-2 py-1 text-xs text-ink-mute transition-colors hover:bg-panel-soft hover:text-ink"
-        >
-          重置筛选
-        </button>
-      )}
+      {/* 槽位常驻：按钮只在有筛选时出现，但外框宽度不跟着变 ——
+          否则「重置筛选」一出现就会把整行推到换行临界点。 */}
+      <span data-testid="reset-slot" className="inline-flex h-7 w-16 shrink-0 items-center justify-end">
+        {filtered && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="rounded-pill px-2 py-1 text-xs text-ink-mute transition-colors hover:bg-panel-soft hover:text-ink"
+          >
+            重置筛选
+          </button>
+        )}
+      </span>
 
       <div className="ml-auto flex items-center gap-1.5">
         {/* 图标按钮而不是「刷新」两个字：这一行有 5 个控件，多两个字的宽度就被挤到下一行 */}
@@ -167,7 +174,8 @@ export function TaskFilterBar({
             变的是数字自己，旁边的字一个都不动。 */}
         <span className="text-meta text-ink-mute">
           共{' '}
-          <span className="inline-block min-w-[2ch] text-right tabular-nums">
+          {/* 固定 4ch：99→100→1000 时右对齐组不跟着变宽。 */}
+          <span className="inline-block w-[4ch] text-right tabular-nums">
             {total === undefined ? '—' : total}
           </span>{' '}
           条

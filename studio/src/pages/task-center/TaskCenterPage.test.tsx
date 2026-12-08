@@ -119,6 +119,8 @@ beforeEach(() => {
     },
     isSuccess: true,
     isPending: false,
+    isFetching: false,
+    isPlaceholderData: false,
     isError: false,
     error: null,
     refetch: vi.fn(),
@@ -315,12 +317,54 @@ describe('任务中心 · 搜索与已选', () => {
 });
 
 describe('任务中心 · 标签筛选', () => {
-  it('URL 里的 tag 只有选项加载成功后才发给后端，选中值回显', async () => {
+  it('URL 里的 tag 在选项就绪后发给后端，选中值回显', async () => {
     render(<App initialEntries={['/tasks?tag=v6030']} />);
 
     await waitFor(() => expect(mock.params.tagId).toBe('v6030'));
     expect(mock.tagScopes).toContain('mine');
     expect(screen.getByRole('button', { name: '按标签筛选' })).toHaveTextContent('6030');
+  });
+
+  it('首屏带 tag 且选项还在加载：不先丢掉标签，也不把原始 id 当标签名', () => {
+    mock.tag = {
+      data: undefined,
+      isSuccess: false,
+      isPending: true,
+      isFetching: true,
+      isPlaceholderData: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App initialEntries={['/tasks?tag=v6030']} />);
+
+    // pending 不是 error：兼容性门禁只挡报错，不能为了等选项把已选标签丢掉
+    expect(mock.params.tagId).toBe('v6030');
+    expect(screen.getByRole('button', { name: '按标签筛选' })).toHaveTextContent('标签筛选中…');
+    expect(screen.getByRole('button', { name: '按标签筛选' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('button', { name: '标签筛选加载中…' })).not.toBeInTheDocument();
+  });
+
+  it('切 scope 时沿用上一批选项：标签选中态不出现「先掉再回来」', () => {
+    mock.tag = {
+      data: {
+        dimensions: [
+          { id: 'dim_product', name: '产品', values: [{ id: 'v6030', name: '6030' }] },
+        ],
+      },
+      isSuccess: true,
+      isPending: false,
+      isFetching: true,
+      isPlaceholderData: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App initialEntries={['/tasks?tag=v6030&scope=all']} />);
+
+    expect(mock.params.tagId).toBe('v6030');
+    expect(screen.getByRole('button', { name: '按标签筛选' })).toHaveTextContent('6030');
+    expect(screen.getByRole('button', { name: '按标签筛选' })).toHaveAttribute('aria-busy', 'true');
   });
 
   it('选项接口没成功时不发送 tagId，也不假装已筛', async () => {
@@ -379,7 +423,17 @@ describe('任务中心 · 标签筛选', () => {
     expect(screen.getByTestId('location').textContent).not.toContain('tag=');
   });
 
-  it('标签 + 生图来源：说清为什么没有结果，不改来源也不报错', async () => {
+  it('页面级不再出现两条生图说明条', () => {
+    render(<App permissions={['task:read', 'image:read']} initialEntries={['/tasks?tag=v6030']} />);
+
+    expect(screen.queryByText('标签筛选只作用于视频，生图已暂时隐藏；清除标签可恢复。')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('标签筛选只适用于视频；当前来源为生图，因此没有结果。切到「视频」或清除标签可查看生图。'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('标签 + 生图来源且无结果：空态说明原因，不改来源也不报错', async () => {
+    mock.list.data = listResult({ items: [], total: 0 });
     render(
       <App
         permissions={['task:read', 'image:read']}
@@ -396,12 +450,14 @@ describe('任务中心 · 标签筛选', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('标签 + 全部来源：说明生图被暂时隐藏', async () => {
+  it('标签 + 全部来源：不再额外解释，空态只是普通筛选空态', async () => {
+    mock.list.data = listResult({ items: [], total: 0 });
     render(<App permissions={['task:read', 'image:read']} initialEntries={['/tasks?tag=v6030']} />);
 
+    expect(await screen.findByText('当前筛选条件下没有任务')).toBeInTheDocument();
     expect(
-      await screen.findByText('标签筛选只作用于视频，生图已暂时隐藏；清除标签可恢复。'),
-    ).toBeInTheDocument();
+      screen.queryByText('标签筛选只作用于视频，生图已暂时隐藏；清除标签可恢复。'),
+    ).not.toBeInTheDocument();
     expect(mock.params.source).toBe('all');
   });
 
