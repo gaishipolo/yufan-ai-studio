@@ -1,7 +1,8 @@
 # 混剪第一阶段方案 · 按页面与接口拆
 
-> 状态：**待评审**。只覆盖第一阶段，不实现后续功能。
+> 状态：**已实现并合入 main**（一期合并提交 `89e88e19`，2026-12-07；2026-12-08 增补本地上传 `fad6e04e`）。
 > 决策来源：2026-11-30 的设计访谈（顶栏切换 / 剪辑素材库 / 规则/框架 / 随机与重做 / 审片 / 任务中心）。
+> 2026-12-02 数据模型与范围口径升级为 v2：产品/文件夹/段级范围、引用行、段池 5000/手动各 500（`docs/superpowers/specs/2026-12-02-mixcut-asset-scope-design.md`）。本文中标注「v2 取代」的段落是 v1 历史口径，以范围 spec 与代码为准。
 > 2026-12-08 增补：剪辑素材库内支持从本地上传 `.mp4`（§2.2、§2.4、§11.2），复用素材库上传接口，后端无改动。
 > 本文按“页面 → 接口 → 数据 → 状态 → 权限”组织，方便逐页评审和拆工单。
 
@@ -139,26 +140,26 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 
 **用框架（快速三步）：**
 
-1. 选框架卡片（名称 / 段数 / 上限 / 最近使用）。
-2. 选素材范围（可选“只在这些素材里挑”）+ 出几条。
+1. 选产品（一单只混一个产品）。
+2. 选框架卡片（名称 / 段数 / 上限 / 最近使用）+ 出几条。
 3. 看“预计可出 N 条”与缺口，提交。
 
 **自定义（单页）：**
 
 ```
 左：片段顺序
-  [1] 前段 · 标签[钩子] · (自动/手动)      ↑ ↓ 删除
+  [1] 前段 · 标签[钩子] · 文件夹/手选例外      ↑ ↓ 删除
   [2] 中段 · 标签[产品介绍][卖点演示] ...
   [+ 加一段]
-中：素材范围（全库 / 勾选 N 条）+ 出几条
+中：每段范围（类别 / 文件夹 / 标签 + 手动补充/取消）+ 出几条
 右：预计可出 N 条 / 每段可用数
     [输出设置（后续，占位）]
     [保存为框架]  [提交工单]
 ```
 
 - 段卡片是同一个组件，框架编辑也复用它（避免两套 UI）。
-- 每段可选 `自动`（按类别 + 允许标签挑）或 `手动`（指定若干条素材）。
-- 手动段：多选素材，出多条时在这几条里随机；手动素材必须属于该段类别。
+- v2 取代：不再有 `自动/手动` 开关。每段用「类别（硬边界）+ 文件夹（可选）+ 标签（可选）」圈候选池，再叠加手动补充/取消（详见 2026-12-02 范围 spec）。
+- 手动补充/取消按素材库原片 id 记录：补充必须落在当前产品 + 段类别内，取消优先于补充；同一原片同时出现在两边报冲突。
 - 段顺序用上移/下移按钮，不做拖拽。
 - 输出设置区只放占位开关（如“烧录字幕”灰掉），本期不实现。
 - 审片人下拉默认创建者；候选 = 有审片权限的用户。
@@ -168,7 +169,7 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 - 输入变化后调用预估接口；显示“可出 N 条”和每段“可用 X 条”。
 - 提交时如果 N < 请求条数，直接 409，返回 `maxCuts` 和缺口，不创建工单。
 - 预估和提交使用同一个种子，保证“看到几条就能出几条”。
-- 范围留空 = 整个剪辑素材库；勾选范围最多 500 条。
+- 范围由工单产品 + 每段「类别 / 文件夹 / 标签」决定；单段候选池上限 5000 条、手动补充/取消各 500 条（运维可调）。v2 取代：v1 的「范围留空 = 整个剪辑素材库、勾选最多 500 条」已删除。
 
 ### 3.3 接口
 
@@ -180,14 +181,14 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 | PATCH | `/mixcut/frameworks/{id}` | `mixcut:framework:write` / `:manage:any` | 编辑 |
 | DELETE | `/mixcut/frameworks/{id}` | `mixcut:framework:write` / `:manage:any` | 删除；已下工单靠快照不受影响 |
 | GET | `/mixcut/reviewers` | `mixcut:order:create` | 审片人候选（有审片权限的用户） |
-| POST | `/mixcut/orders/estimate` | `mixcut:order:create` | 预估：`{config?, frameworkId?, scopeAssetIds?, cutCount}` → `{maxCuts, previewSeed, shortages}` |
-| POST | `/mixcut/orders` | `mixcut:order:create` | 创建草稿或直接提交：`{title, reviewerId?, frameworkId?/config?, scopeAssetIds?, cutCount, previewSeed?, submit}` |
+| POST | `/mixcut/orders/estimate` | `mixcut:order:create` | 预估：`{productId, frameworkId?/config?, cutCount}` → `{maxCuts, previewSeed, segments, shortages, minDurationSec?, maxDurationSec?, cutMaxDurationSec?}` |
+| POST | `/mixcut/orders` | `mixcut:order:create` | 创建草稿或直接提交：`{title, productId, reviewerId?, frameworkId?/config?, cutCount, previewSeed?, submit}` |
 | PATCH | `/mixcut/orders/{id}` | `mixcut:order:update` | 只改草稿 |
 | POST | `/mixcut/orders/{id}/submit` | `mixcut:order:update` | 草稿 → 排队生成 |
 
 - 框架下单时服务端读取框架配置并**复制**进工单；之后改框架不影响这张工单。
 - “保存为框架”= 把当前自定义配置提交到 `POST /frameworks`，名称必填。
-- 框架校验：段非空、类别存在、标签存在、手动段至少一条有效素材、上限 ≥1。
+- 框架校验：段非空、类别存在、标签存在、上限 ≥1；v2 起框架不存文件夹与手选例外，产品在工单上选择。
 
 ---
 
@@ -280,10 +281,10 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 - 编辑器复用“自定义工单”的段编辑组件。
 - 删除框架不影响已创建工单（工单是快照）。
 
-### 6.3 手动选素材
+### 6.3 手动补充/取消
 
-- 段切到“手动”后打开：只列该类别下、有效的剪辑素材；支持搜索/标签筛选；多选。
-- 选中的素材出多条时随机取；不足时报“该段最多几条”。
+- 段编辑器的「手动补充/取消」打开：只列当前产品 + 该段类别下、有效的剪辑素材；支持搜索/标签筛选；多选。
+- 补充/取消按素材库原片 id 记录，各最多 500 条（运维可调）；同一原片同时出现在两边报冲突；候选不足时报“该段最多几条”。
 
 ---
 
@@ -293,34 +294,48 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 |---|---|---|
 | `mixcut_categories` | id, name, sort_order, created_at | 类别，默认三条；全局 |
 | `mixcut_tags` | id, category_id, name, sort_order, created_at | 二级标签：挂在类别下；`(category_id, name)` 唯一，同名可跨类别 |
-| `mixcut_assets` | **library_asset_id (PK)**, category_id, created_by, created_at | 只存引用 + 混剪自己的分类 |
+| `mixcut_assets` | **id (PK)**, library_asset_id, product_id, folder_id, category_id?, created_by, created_at | v2 取代：一条**引用行**；`(product_id, folder_id, library_asset_id)` 唯一；`category_id` 可空 = 未分类；v1 的「library_asset_id 作主键」已删除 |
 | `mixcut_asset_projections` | **library_asset_id (PK)**, name, kind, duration_sec, width, height, has_audio, has_cover, valid, library_state, synced_at | 素材元数据本地投影；列表/搜索/有效性判断只查它 |
-| `mixcut_asset_tags` | library_asset_id, tag_id | 多对多；唯一键 |
+| `mixcut_asset_tags` | mixcut_asset_id, tag_id | 标签挂在**引用**上；`(mixcut_asset_id, tag_id)` 唯一 |
 | `mixcut_frameworks` | id, name, owner_id, config(JSON), created_at, updated_at | 框架；个人，管理员可管全部 |
-| `mixcut_orders` | id, title, owner_id, reviewer_id, framework_id?, config(JSON), scope(JSON), cut_count, seed, status, error, state_version, submitted_at, finished_at | 下单时复制框架配置 |
+| `mixcut_orders` | id, title, owner_id, reviewer_id, framework_id?, **product_id**, config(JSON), cut_count, seed, status, error, state_version, submitted_at, finished_at | 产品必填；下单时复制框架配置并叠加本单段范围；v2 取代：v1 的 `scope(JSON)` 已删除 |
 | `mixcut_cuts` | id, order_id, index, status, seed, picks(JSON), created_at | 一条片；`picks` 含每段最终素材与事实 |
 | `mixcut_renders` | id, cut_id, attempt, status, progress, temp_key, duration, error_code, error, library_asset_id, started_at, finished_at | 每次渲染尝试 |
 | `mixcut_reviews` | id, cut_id, render_id, reviewer_id, decision, reason, created_at | 审核历史 |
 | `mixcut_cut_assets` | cut_id, segment_key, asset_id | 供引用检查、批次用量统计 |
 
-**配置文档（框架/工单共用）：**
+v2 另新增 `mixcut_products` / `mixcut_folders` / `mixcut_segment_pools`（段候选池快照），字段见 2026-12-02 范围 spec §数据模型（`docs/superpowers/specs/2026-12-02-mixcut-asset-scope-design.md:92-181`）。
+
+**配置文档（v2；框架 / 工单共用同一版本号）：**
+
+框架配置（产品无关，不存文件夹与手选例外）：
 
 ```jsonc
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "segments": [
-    { "key": "s1", "categoryId": "cat_front", "mode": "auto",
-      "tagIds": ["tag_hook"], "assetIds": [] },
-    { "key": "s2", "categoryId": "cat_mid", "mode": "manual",
-      "tagIds": [], "assetIds": ["lib_a", "lib_b"] }
+    { "key": "s1", "categoryId": "cat_front", "tagIds": ["tag_hook"] }
   ],
   "limits": { "assetMaxUsesPerOrder": 2 },
   "settings": { "burnSubtitles": false }
 }
 ```
 
-- `mode=auto`：候选 = 范围内该类别、带任一允许标签的素材；`tagIds` 为空表示该类别全部。
-- `mode=manual`：候选 = `assetIds`，必须都属于该类别且有效。
+工单配置（框架配方快照 + 本单每段范围）：
+
+```jsonc
+{
+  "schemaVersion": 2,
+  "segments": [
+    { "key": "s1", "categoryId": "cat_front", "tagIds": ["tag_hook"],
+      "folderIds": [], "includeAssetIds": [], "excludeAssetIds": [] }
+  ],
+  "limits": { "assetMaxUsesPerOrder": 2 },
+  "settings": { "burnSubtitles": false }
+}
+```
+
+- v2 取代：`schemaVersion: 1`、`mode`、`assetIds`、`scopeAssetIds`、旧 `scope` 语义均已删除；段范围由 `categoryId`（硬边界）+ `folderIds` / `tagIds`（软边界）+ `includeAssetIds` / `excludeAssetIds` 表达。
 - `settings` 本期只占位，不参与渲染。
 - 投影表是派生数据：加入剪辑库时写入；素材删除/恢复时由素材库观察者同步；`mixcut.projection.refresh` 周期巡检补齐缺失与过期行。渲染前仍以素材库实时查询为准。
 - 一个素材一条成片最多一次是代码不变量，不是配置项。
@@ -380,8 +395,12 @@ queued ─▶ rendering ─▶ pending_review ─▶ approved
 - 定时清理超过 24 小时的临时文件（periodic job）。
 - 入库：
   - `sourceKey = mixcut:<orderId>:<cutId>:<attempt>`，每次尝试唯一；
-  - `origin=mixcut`（字符串列，无需迁移）；
-  - 通过审片后置为**个人库可用**状态（需要给入库口加一个仅受信任模块可用的“确认/激活”参数；默认仍是草稿）；
+  - `origin=mixcut`：**代码已实现并通过独立验收；截至 2026-12-08 尚未提交/部署，生产存量回填迁移尚未执行**。
+    - 枚举新增 `mixcut`；内部入库端口 `IngestRequest.origin` 可选、默认 `generated`，未知值在写入前被拒；HTTP `POST /assets/from-generation` 不暴露 origin（`api/src/modules/library/schema.py:117`、`api/src/core/ports/library_ingest.py:102`、`api/src/modules/library/ingest.py:270-276`）。
+    - 混剪审片通过入库显式传 `origin="mixcut"`，`sourceKey` 前缀为 `mixcut:`（`api/src/modules/mixcut/orders.py:948`）。
+    - 同内容秒传命中既有资产时保留原 origin，不改写；前端只把 `mixcut` 显示为「混剪成片」，不加来源筛选；四份契约已由 `export-openapi` 重新生成并通过 `--check`。
+    - 存量回填由 Alembic 数据迁移 `c4f8a1d29b60_backfill_mixcut_origin.py` 完成：只回填 `origin='generated'` 且 `library_asset_generation.source_module='mixcut'` 的资产；不使用 `mixcut_renders.library_asset_id`，`source_key` 前缀只作核对；`downgrade()` 不做无条件反向改回，回滚靠备份。**该迁移尚未在生产执行**，执行前需部署代码、备份、预览数量并取得批准。
+  - 通过审片后由 `confirm_generated` 置为**个人库可用（active）**状态（`api/src/modules/library/ingest.py:607-618`）；默认入库仍是草稿；
   - 名称 = 工单名 + “-第 N 条”；不带标签，用户可自行整理。
 - 引用检查：工单处于 `draft / rendering / failed / pending_review` 时，`mixcut_cut_assets` 阻止原片彻底删除；工单完成/废弃后释放。剪辑素材库的引用**不阻止**删除，失效条目按 §2.2 处理。
 
@@ -450,8 +469,8 @@ queued ─▶ rendering ─▶ pending_review ─▶ approved
 - 被素材或框架使用的类别/标签不能删。
 
 **创建工单**
-- 框架三步：选框架 → 填 3 条 → 预估 3 条 → 提交成功。
-- 自定义：每段可切自动/手动；手动选 2 条、出 3 条时在这 2 条里随机。
+- 框架三步：选产品 → 选框架 → 填 3 条 → 预估 3 条 → 提交成功。
+- 自定义：每段按类别/文件夹/标签圈范围，可手动补充/取消；范围不足时提示最多几条。
 - 素材不足：提示最多 2 条，不创建工单。
 - 保存为框架后，下次可直接选用。
 

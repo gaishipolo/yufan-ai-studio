@@ -943,6 +943,9 @@ class MixcutOrderService:
                     name=f"{order.title}-第{cut.index + 1}条",
                     storage_key=render.temp_key,
                     mime_type="video/mp4",
+                    # 内部端口值，必须与 `LibraryAssetOrigin.MIXCUT` 一致：
+                    # 混剪是本地拼接，不是模型生成，来源要和 generated 分开。
+                    origin="mixcut",
                 ),
             )
         except Exception as exc:  # noqa: BLE001 - 入库失败必须回 502 且保持待审

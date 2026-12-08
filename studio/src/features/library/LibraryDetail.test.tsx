@@ -360,3 +360,20 @@ describe('LibraryDetail · 封装', () => {
     expect(screen.getByText('这个封装里已经没有素材了')).toBeInTheDocument();
   });
 });
+
+describe('LibraryDetail · 来源文案', () => {
+  it('origin=mixcut 显示「混剪成片」，不露出原始字符串', () => {
+    renderDetail({ ...IMAGE, origin: 'mixcut' });
+
+    expect(screen.getByText('混剪成片')).toBeInTheDocument();
+    expect(screen.queryByText('mixcut')).not.toBeInTheDocument();
+  });
+
+  it('其它来源文案不变；未知来源仍原样兜底、不崩', () => {
+    renderDetail({ ...IMAGE, origin: 'upload' });
+    expect(screen.getByText('上传')).toBeInTheDocument();
+
+    renderDetail({ ...IMAGE, origin: 'brand_new' });
+    expect(screen.getByText('brand_new')).toBeInTheDocument();
+  });
+});

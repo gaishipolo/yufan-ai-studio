@@ -220,3 +220,21 @@ describe('LibraryCard · 编辑封装', () => {
     expect(screen.queryByRole('button', { name: '编辑封装' })).not.toBeInTheDocument();
   });
 });
+
+describe('LibraryCard · 来源文案', () => {
+  it('origin=mixcut 显示「混剪成片」，不露出原始字符串', () => {
+    renderCard({ asset: { ...ASSET, origin: 'mixcut' } });
+
+    // 卡片的来源与作者同一行，形如「混剪成片 · 老大」
+    expect(screen.getByText(/混剪成片/)).toBeInTheDocument();
+    expect(screen.queryByText(/mixcut/)).not.toBeInTheDocument();
+  });
+
+  it('其它来源文案不变；未知来源仍原样兜底、不崩', () => {
+    renderCard({ asset: { ...ASSET, origin: 'upload' } });
+    expect(screen.getByText(/^上传 · /)).toBeInTheDocument();
+
+    renderCard({ asset: { ...ASSET, origin: 'brand_new' } });
+    expect(screen.getByText(/brand_new/)).toBeInTheDocument();
+  });
+});

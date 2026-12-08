@@ -105,12 +105,16 @@ class LibraryAssetOrigin(StrEnum):
     模板库切换时靠它只取「原片视频」：`template_source` 是切换后新上传的，
     `imported` 是并存期从旧库导入的存量原片（7 条）。只认前者会把存量全漏掉，
     所以列表与选择器都支持**传多个值**。
+
+    `mixcut` 是混剪成片（审片通过后入库）：混剪是本地拼接、不是模型生成，
+    与 `generated` 分开统计与展示；存量没有这个值。
     """
 
     UPLOAD = "upload"
     GENERATED = "generated"
     TEMPLATE_SOURCE = "template_source"
     IMPORTED = "imported"
+    MIXCUT = "mixcut"
 
 
 
@@ -223,7 +227,9 @@ class LibraryAssetOut(CamelModel):
     #: 用途：空串 = 普通素材，`case` = 模板库的展示案例。
     #: 与 `kind`（媒体类型）正交 —— 案例仍然要按 image/video 渲染封面与播放。
     purpose: str = ""
-    origin: str = Field(description="upload / generated / template_source / imported")
+    origin: str = Field(
+        description="upload / generated / template_source / imported / mixcut"
+    )
     mime_type: str | None = None
     size_bytes: int = 0
     duration_sec: float | None = None

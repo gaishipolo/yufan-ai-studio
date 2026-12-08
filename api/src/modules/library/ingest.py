@@ -11,6 +11,8 @@
     state=draft, visibility=personal, origin=generated
 
 协议不给调用方传 `state` / `visibility`——想直接入库的是用户操作，不是这里。
+**来源是个例外**：`origin` 由内部端口显式传（混剪成片传 `mixcut`），默认
+`generated`；HTTP 端点不暴露它，避免任意调用方伪造来源。
 
 ## 幂等与「内容相同」
 
@@ -90,6 +92,7 @@ from modules.library.errors import (
     LibraryFileTooLarge,
 )
 from modules.library.models import LibraryAsset, LibraryAssetGeneration
+from modules.library.schema import LibraryAssetOrigin
 from modules.library.service import blob_key, preview_key
 from modules.library.tags import (
     assignable_tag_ids,
@@ -264,6 +267,13 @@ class GenerationIngest:
         """
         if request.kind not in _ALLOWED_KINDS:
             raise GenerationSourceInvalid("生成入库只支持图片与视频")
+        # 来源是筛选与展示的依据：只接受枚举里的值，不接受任意字符串。
+        # 空串按默认 generated，保持其它生成链路「不传即不变」。
+        origin = (request.origin or "").strip().lower() or LibraryAssetOrigin.GENERATED.value
+        try:
+            LibraryAssetOrigin(origin)
+        except ValueError as exc:
+            raise GenerationSourceInvalid(f"未知的资产来源：{request.origin}") from exc
         owner_id = request.owner_id or _context_owner()
         if not owner_id:
             raise GenerationSourceInvalid("无法确定归属人：请显式传 ownerId")
@@ -339,7 +349,7 @@ class GenerationIngest:
             row = LibraryAsset(
                 name=_asset_name(request),
                 kind=request.kind.value,
-                origin="generated",
+                origin=origin,
                 mime_type=mime,
                 size_bytes=size,
                 sha256=digest,

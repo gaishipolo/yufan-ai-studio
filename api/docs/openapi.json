@@ -18468,7 +18468,7 @@
           "origin": {
             "type": "string",
             "title": "Origin",
-            "description": "upload / generated / template_source / imported"
+            "description": "upload / generated / template_source / imported / mixcut"
           },
           "mimeType": {
             "anyOf": [
@@ -18829,10 +18829,11 @@
           "upload",
           "generated",
           "template_source",
-          "imported"
+          "imported",
+          "mixcut"
         ],
         "title": "LibraryAssetOrigin",
-        "description": "资产来源，取值必须和 `library_assets.origin` 的落库值一致。\n\n模板库切换时靠它只取「原片视频」：`template_source` 是切换后新上传的，\n`imported` 是并存期从旧库导入的存量原片（7 条）。只认前者会把存量全漏掉，\n所以列表与选择器都支持**传多个值**。"
+        "description": "资产来源，取值必须和 `library_assets.origin` 的落库值一致。\n\n模板库切换时靠它只取「原片视频」：`template_source` 是切换后新上传的，\n`imported` 是并存期从旧库导入的存量原片（7 条）。只认前者会把存量全漏掉，\n所以列表与选择器都支持**传多个值**。\n\n`mixcut` 是混剪成片（审片通过后入库）：混剪是本地拼接、不是模型生成，\n与 `generated` 分开统计与展示；存量没有这个值。"
       },
       "LibraryAssetOut": {
         "properties": {
@@ -18855,7 +18856,7 @@
           "origin": {
             "type": "string",
             "title": "Origin",
-            "description": "upload / generated / template_source / imported"
+            "description": "upload / generated / template_source / imported / mixcut"
           },
           "mimeType": {
             "anyOf": [

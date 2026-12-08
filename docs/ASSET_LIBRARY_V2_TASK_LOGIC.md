@@ -25,7 +25,7 @@
 | `state` | `draft` / `active` / `trash` | 草稿箱 / 在库 / 回收站，生命周期轴 |
 | `visibility` | `personal` / `group` / `team` | 三个可见范围；小组的具体归属在 `library_asset_groups` |
 | `kind` | `video` / `audio` / `image` / `pack` | 成片 / 音频 / 图片 / 封装；封装是一行无字节资产 |
-| `origin` | `upload` / `generated` / `template_source` / `imported` / `pack` | 来源，决定详情页是否显示生成参数 |
+| `origin` | `upload` / `generated` / `template_source` / `imported` / `mixcut` | 来源，决定详情页是否显示生成参数；`mixcut` = 混剪成片（本地拼接，不是模型生成） |
 | `trash_reason` | `deleted` / `rejected` / `forced` / `expired` | 进回收站的原因，决定文案与恢复去向 |
 
 两条硬不变式（由 `lifecycle._to_trash()` 强制，不靠调用方记得）：
@@ -108,7 +108,7 @@ share:approve / tag:manage / generation:ingest`。
   或后端模块经 `library-ingest` 注入口调用 `ingest_generated()`。
 - 入参：`sourceModule(image|template|task)` + `sourceTaskId` + `sourceKey` + `kind(image|video)` +
   字节三选一（`storageKey` / `sourceUrl` / 由注入口直接给）+ `generation` 参数快照。
-- 强制：`state=draft`、`visibility=personal`、`origin=generated`；调用方给不了 state 与 visibility。
+- 强制：`state=draft`、`visibility=personal`；调用方给不了 state 与 visibility。`origin` 默认 `generated`，内部 `library-ingest` 端口可显式传 `mixcut`（混剪成片）；HTTP `POST /assets/from-generation` 不暴露 origin 入参。
 - 步骤：
   1. 校验 kind 只能是图片 / 视频；`ownerId` 取入参，缺省取当前请求主体，都没有 → 400；
   2. `sourceKey` 必填，先查幂等（生成侧轮询会重复回调）；
@@ -120,7 +120,8 @@ share:approve / tag:manage / generation:ingest`。
      不联表、不补算）；
   7. 可选 `tagIds`。
 - 返回值：新建 201 / `created=true`；命中幂等 200 / `created=false`。
-  第二种命中（同字节已存在）**不覆盖参数快照**，避免「这张图是谁生成的」由最后一次回调决定。
+  第二种命中（同字节已存在）**不覆盖参数快照**，也不改既有行的 `origin`（同内容秒传保留原来源），
+  避免「这张图是谁生成的」由最后一次回调决定。
 - 代码：`ingest.GenerationIngest.run`，`ingest._SNAPSHOT_FIELDS`。
 
 ### T4 草稿审核：采纳 / 驳回
@@ -141,7 +142,7 @@ share:approve / tag:manage / generation:ingest`。
 ### T5 封装（pack）
 
 - 触发：`POST /library/packs`（`library:create`），或批量写 `action=pack`。
-- 语义：一行 `kind=pack`、`origin=pack`、无自己的字节的资产 + `library_pack_items` 有序成员；
+- 语义：一行 `kind=pack`、`origin=upload`、无自己的字节的资产 + `library_pack_items` 有序成员；
   成员行仍归各自 owner，封装只是引用，解散不影响成员。
 - 前置：
   - 至少一个成员，否则 400 `PACK_EMPTY`；
@@ -330,7 +331,7 @@ GET /downloads/{id}/file     → 本地 FileResponse / 远端 307
 ## 5. 生命周期状态机（全图）
 
 ```
-            生成结果入库(origin=generated)
+            生成结果入库(origin=generated / mixcut)
                       │
                       ▼
               ┌──────────────┐   采纳：本人 / draft:review      ┌──────────────┐
@@ -397,8 +398,9 @@ GET /downloads/{id}/file     → 本地 FileResponse / 远端 307
 1. **通用上传接口接受视频，且前端已放开**（2026-11-19 定案）：`UploadKind` 含 `VIDEO`，
    原先设计与接口注释都说「只收图片与音频」，前端也刻意不给入口，导致「实现能收、
    文档说不能收」两边分裂。**选择承认这条路径**而不是收紧白名单：上传弹窗现在收 `.mp4`，
-   落库 `origin=upload`，与「成片」（`origin=generated`）、「模板原片」
-   （`origin=template_source`，仍只走 `/source-videos`）三者在来源上可区分。
+   落库 `origin=upload`，与「普通生成」（`origin=generated`）、「混剪成片」
+   （`origin=mixcut`，混剪审片通过后由内部端口写入）、「模板原片」
+   （`origin=template_source`，仍只走 `/source-videos`）在来源上可区分。
    格式只 `.mp4`、上限沿用 `MAX_BYTES`（300 MB），与模板库原片同一口径。
    注意：视频与图片走同一条 `_ingest`，首帧封面不依赖来源，上传的视频有封面。
 2. **列表隐藏封装成员，但详情仍可直接访问**：`can_read` 不看 `hidden_by_pack_clause`，

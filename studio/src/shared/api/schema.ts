@@ -57,9 +57,9 @@ export const GenerationKind_VALUES = ["video", "image"] as const;
 export type LibraryAssetKind = "video" | "audio" | "image" | "text" | "pack";
 export const LibraryAssetKind_VALUES = ["video", "audio", "image", "text", "pack"] as const;
 
-/** 取值：upload, generated, template_source, imported */
-export type LibraryAssetOrigin = "upload" | "generated" | "template_source" | "imported";
-export const LibraryAssetOrigin_VALUES = ["upload", "generated", "template_source", "imported"] as const;
+/** 取值：upload, generated, template_source, imported, mixcut */
+export type LibraryAssetOrigin = "upload" | "generated" | "template_source" | "imported" | "mixcut";
+export const LibraryAssetOrigin_VALUES = ["upload", "generated", "template_source", "imported", "mixcut"] as const;
 
 /** 取值：draft, active, trash */
 export type LibraryAssetState = "draft" | "active" | "trash";
@@ -820,7 +820,7 @@ export interface LibraryAssetDetailOut {
   name: string;
   kind: LibraryAssetKind;
   purpose?: string;
-  /** upload / generated / template_source / imported */
+  /** upload / generated / template_source / imported / mixcut */
   origin: string;
   mimeType?: string | null;
   sizeBytes?: number;
@@ -871,7 +871,7 @@ export interface LibraryAssetOut {
   name: string;
   kind: LibraryAssetKind;
   purpose?: string;
-  /** upload / generated / template_source / imported */
+  /** upload / generated / template_source / imported / mixcut */
   origin: string;
   mimeType?: string | null;
   sizeBytes?: number;

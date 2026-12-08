@@ -160,6 +160,8 @@ export const ORIGIN_LABEL: Record<string, string> = {
   generated: 'AI 生成',
   template_source: '模板原片',
   imported: '导入',
+  // 混剪是本地拼接，不是模型生成：与「AI 生成」分开显示。
+  mixcut: '混剪成片',
 };
 
 export const STATE_LABEL: Record<LibraryAssetState, string> = {

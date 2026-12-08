@@ -99,6 +99,15 @@ class IngestRequest:
     #: （从上面这份冻结快照读参考素材 id），所以产物最终标签可能多于这里。
     tag_ids: Sequence[str] = field(default_factory=tuple)
 
+    origin: str = "generated"
+    """资产来源。**只由服务端内部调用方**（`library-ingest` 端口）填写。
+
+    HTTP `POST /assets/from-generation` 不暴露这个入参，只能写 `generated`。
+    取值见资产库的 `LibraryAssetOrigin`；实现方对未知值必须拒绝——来源是
+    列表筛选与卡片展示的依据，静默落一个拼错的值比报错更难查。
+    空串按 `generated` 处理，其它生成链路不传时行为不变。
+    """
+
 
 @dataclass(frozen=True, slots=True)
 class IngestResult:

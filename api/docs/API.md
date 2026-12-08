@@ -3428,7 +3428,7 @@ LLM 配置页的「素材分类测试」。
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
@@ -3481,7 +3481,7 @@ LLM 配置页的「素材分类测试」。
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
@@ -3555,7 +3555,7 @@ LLM 配置页的「素材分类测试」。
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
@@ -3663,7 +3663,7 @@ LLM 配置页的「素材分类测试」。
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
@@ -3953,7 +3953,7 @@ LLM 配置页的「素材分类测试」。
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
@@ -4015,7 +4015,7 @@ LLM 配置页的「素材分类测试」。
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
@@ -4488,7 +4488,7 @@ LLM 配置页的「素材分类测试」。
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
@@ -4702,7 +4702,7 @@ LLM 配置页的「素材分类测试」。
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
@@ -6920,7 +6920,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
@@ -6965,7 +6965,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 
 ### `LibraryAssetOrigin`（枚举）
 
-取值：`upload`、`generated`、`template_source`、`imported`
+取值：`upload`、`generated`、`template_source`、`imported`、`mixcut`
 
 ### `LibraryAssetOut`
 
@@ -6981,7 +6981,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `name` | `string` | 是 |  |
 | `kind` | `LibraryAssetKind` | 是 |  |
 | `purpose` | `string` | 否 |  |
-| `origin` | `string` | 是 | upload / generated / template_source / imported |
+| `origin` | `string` | 是 | upload / generated / template_source / imported / mixcut |
 | `mimeType` | `string \| null` | 否 |  |
 | `sizeBytes` | `number` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |

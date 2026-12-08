@@ -1,7 +1,7 @@
 # 混剪素材库：AI 分类与打标签
 
 - 日期：2026-12-04
-- 状态：设计已确认，待实现
+- 状态：**已实现**（后端 `api/src/modules/mixcut/classification*.py`、`models.py` 的未分类/任务/建议表与 `mixcut:asset:classify`；前端 `studio/src/pages/llm/ClassificationTestPanel.tsx`；关键提交 `2b499ef5`、`11b72970`、`c897e5f2`）
 - 范围：未分类素材、整段视频多模态分类、建议审核与应用、模型能力配置、LLM 配置页测试、权限与审计
 
 ## 问题陈述

@@ -58,6 +58,7 @@ def _ingest_via_port(
     task_id: str = "",
     generation: dict | None = None,
     tag_ids: list[str] | None = None,
+    origin: str = "generated",
 ) -> dict:
     """走 `library-ingest` 端口（受信任的服务端调用方那条路径）。
 
@@ -83,6 +84,7 @@ def _ingest_via_port(
         source_url=source_url,
         generation=generation or {},
         tag_ids=tag_ids or [],
+        origin=origin,
     )
 
     async def run():
@@ -335,6 +337,103 @@ def test_port_ingest_accepts_a_fresh_storage_key(client: TestClient) -> None:
         name="端口入库.png",
     )
     assert created["created"] is True
+
+
+# --------------------------------------------------------------------------- #
+# 资产来源：默认 generated，只有内部调用方可以指定（混剪成片用 mixcut）
+# --------------------------------------------------------------------------- #
+
+
+def test_port_ingest_writes_the_requested_origin(client: TestClient, api: str) -> None:
+    """混剪审批走端口时显式传 `mixcut`，落库与 `?origin=mixcut` 过滤都要成立。"""
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW + ["library:generation:ingest"])
+    mark = suffix()
+    uploaded = upload_image(client, api, owner_h, name=f"普通上传-{mark}.png", color="salmon")
+
+    created = _ingest_via_port(
+        owner_id=owner["id"],
+        source_key=f"mixcut:origin-{mark}",
+        storage_key=_fresh_blob(f"origin-{mark}.png", "slateblue", (44, 44)),
+        name=f"混剪成片-{mark}.png",
+        origin="mixcut",
+    )
+    assert created["created"] is True
+
+    detail = client.get(
+        f"{api}/library/assets/{created['assetId']}", headers=owner_h
+    ).json()["data"]
+    assert detail["origin"] == "mixcut"
+
+    listed = client.get(
+        f"{api}/library/assets",
+        params={"state": "draft", "origin": "mixcut"},
+        headers=owner_h,
+    )
+    assert listed.status_code == 200, listed.text
+    ids = [item["id"] for item in listed.json()["data"]["items"]]
+    assert created["assetId"] in ids
+
+    # 排除断言（验收 P3）：origin=upload 的资产不能在 mixcut 结果里。
+    # 上传资产是 active，用默认 state 查询才能让它进入候选集，这条断言才有意义。
+    active_mixcut = client.get(
+        f"{api}/library/assets", params={"origin": "mixcut"}, headers=owner_h
+    )
+    assert active_mixcut.status_code == 200, active_mixcut.text
+    assert uploaded["id"] not in [
+        item["id"] for item in active_mixcut.json()["data"]["items"]
+    ]
+
+
+def test_port_ingest_rejects_an_unknown_origin(client: TestClient) -> None:
+    """未知来源直接拒绝，且不能在库里留下半条记录。"""
+    from modules.library.errors import GenerationSourceInvalid
+
+    admin = admin_headers(client)
+    owner, _ = make_user(client, admin, LIB_RW + ["library:generation:ingest"])
+    mark = suffix()
+    key = _fresh_blob(f"bogus-{mark}.png", "deepskyblue", (45, 45))
+
+    with pytest.raises(GenerationSourceInvalid):
+        _ingest_via_port(
+            owner_id=owner["id"],
+            source_key=f"image:bogus-{mark}",
+            storage_key=key,
+            origin="bogus",
+        )
+
+    # 同一个 sourceKey / 同一份字节再用合法来源入库，必须是「新建」：
+    # 说明前一次没有落库，也没有把幂等键占住。
+    created = _ingest_via_port(
+        owner_id=owner["id"],
+        source_key=f"image:bogus-{mark}",
+        storage_key=key,
+        origin="generated",
+    )
+    assert created["created"] is True
+
+
+def test_port_ingest_dedupe_keeps_the_existing_origin(client: TestClient, api: str) -> None:
+    """同内容秒传是「复用已有字节」，不能把用户原有素材的来源改成 mixcut。"""
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW + ["library:generation:ingest"])
+    mark = suffix()
+    uploaded = upload_image(client, api, owner_h, name=f"原上传-{mark}.png", color="goldenrod")
+    key = _storage_key(client, api, owner_h, uploaded["id"])
+
+    created = _ingest_via_port(
+        owner_id=owner["id"],
+        source_key=f"mixcut:dedupe-{mark}",
+        storage_key=key,
+        origin="mixcut",
+    )
+    assert created["created"] is False
+    assert created["assetId"] == uploaded["id"]
+
+    detail = client.get(
+        f"{api}/library/assets/{uploaded['id']}", headers=owner_h
+    ).json()["data"]
+    assert detail["origin"] == "upload", "秒传只复用字节与描述，不改既有来源"
 
 
 # --------------------------------------------------------------------------- #

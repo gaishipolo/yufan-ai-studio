@@ -1383,7 +1383,11 @@ def test_mixcut_render_review_approve_lands_in_library(client: TestClient) -> No
     assert library_id
     library = client.get(f"{API}/library/assets/{library_id}", headers=headers)
     assert library.status_code == 200, library.text
-    assert library.json()["data"]["state"] == "active"
+    asset = library.json()["data"]
+    assert asset["state"] == "active"
+    # 混剪成片是独立来源：不是 AI 生成（generated），也不是用户上传。
+    assert asset["origin"] == "mixcut"
+    assert asset["archive"]["sourceKey"].startswith("mixcut:")
 
 
 def test_mixcut_reviewers_only_include_review_permission(client: TestClient) -> None:
