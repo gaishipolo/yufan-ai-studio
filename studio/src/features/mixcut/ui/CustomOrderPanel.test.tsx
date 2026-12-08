@@ -43,8 +43,8 @@ const {
         { segmentKey: 's_2', categoryId: 'cat_back', candidateCount: 1, maxCuts: 1, shortage: 1 },
       ],
       shortages: [{ segmentKey: 's_2', available: 1, missing: 1 }],
-      // 生效的成片时长上限（工单没填就继承运维全局 45 秒）
-      cutMaxDurationSec: 45,
+      // 生效的成片时长上限（工单没填就继承运维全局 90 秒）
+      cutMaxDurationSec: 90,
     },
   }),
 );
@@ -304,7 +304,7 @@ describe('创建工单 · 选产品与段候选数', () => {
 
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
     expect(lastEstimateBody().config?.limits?.cutMaxDurationSec).toBeUndefined();
-    expect(screen.getByText(/留空继承全局 45 秒/)).toBeInTheDocument();
+    expect(screen.getByText(/留空继承全局 90 秒/)).toBeInTheDocument();
   });
 
   it('预估失败时不显示上一次的候选数与时长', async () => {

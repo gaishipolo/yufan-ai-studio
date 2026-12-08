@@ -76,7 +76,7 @@ SCOPE_FIELDS: tuple[ScopeField, ...] = (
     ScopeField(POOL_KEY, INTEGER, "5000", minimum=1, maximum=1_000_000),
     ScopeField(MANUAL_KEY, INTEGER, "500", minimum=1, maximum=1_000_000),
     ScopeField(ASSET_DURATION_KEY, INTEGER, "30", minimum=1, maximum=3600),
-    ScopeField(CUT_DURATION_KEY, INTEGER, "45", minimum=1, maximum=3600),
+    ScopeField(CUT_DURATION_KEY, INTEGER, "90", minimum=1, maximum=3600),
     ScopeField(DEPTH_KEY, INTEGER, "8", minimum=1, maximum=32),
     ScopeField(DESCENDANTS_KEY, BOOLEAN, "true"),
 )

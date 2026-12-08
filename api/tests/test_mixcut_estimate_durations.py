@@ -310,7 +310,7 @@ def test_order_level_limit_cannot_exceed_the_ops_limit(
 ) -> None:
     """运维那个键是护栏，不是默认值：工单级上限只能收紧，不能放宽。
 
-    越界要报错，别静默收紧 —— 静默收紧会让人以为自己设的 90 秒生效了。
+    越界要报错，别静默收紧 —— 静默收紧会让人以为自己设的更长时间生效了。
     """
     headers = admin_headers(client)
     product = _product(client, headers, "越界上限")
@@ -321,15 +321,15 @@ def test_order_level_limit_cannot_exceed_the_ops_limit(
         json=_order_body(
             product,
             [_segment()],
-            limits={"assetMaxUsesPerOrder": 1, "cutMaxDurationSec": 90},
+            limits={"assetMaxUsesPerOrder": 1, "cutMaxDurationSec": 120},
         ),
         headers=headers,
     )
 
     assert response.status_code == 400, response.text
     details = response.json()["details"]
-    assert details["globalCutMaxDurationSec"] == 45.0, "运维全局上限 45 秒"
-    assert "45" in details["reason"]
+    assert details["globalCutMaxDurationSec"] == 90.0, "运维全局上限 90 秒"
+    assert "90" in details["reason"]
 
 
 def test_framework_cannot_save_a_limit_over_the_global_one(
@@ -352,7 +352,7 @@ def test_framework_cannot_save_a_limit_over_the_global_one(
                 ],
                 "limits": {
                     "assetMaxUsesPerOrder": 1,
-                    "cutMaxDurationSec": 90,
+                    "cutMaxDurationSec": 120,
                 },
             },
         },
@@ -360,7 +360,7 @@ def test_framework_cannot_save_a_limit_over_the_global_one(
     )
 
     assert response.status_code == 400, response.text
-    assert response.json()["details"]["globalCutMaxDurationSec"] == 45.0
+    assert response.json()["details"]["globalCutMaxDurationSec"] == 90.0
 
 
 def test_without_the_order_level_limit_it_inherits_the_ops_limit(

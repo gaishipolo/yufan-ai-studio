@@ -303,7 +303,7 @@ _MIXCUT_FIELDS: tuple[ConfigField, ...] = (
         validate=_DURATION_SLOT,
         hint="一条成片选中素材的时长之和上限；凑不出时预估可出条数会减少",
         input_type="integer",
-        default="45",
+        default="90",
         minimum=1,
         maximum=3600,
     ),

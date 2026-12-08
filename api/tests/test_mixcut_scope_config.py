@@ -83,7 +83,7 @@ async def test_defaults_match_the_design() -> None:
     assert limits.max_pool == 5000
     assert limits.max_manual == 500
     assert limits.asset_max_duration_sec == 30
-    assert limits.cut_max_duration_sec == 45
+    assert limits.cut_max_duration_sec == 90
     assert limits.folder_max_depth == 8
     assert limits.folder_include_descendants is True
 
@@ -103,7 +103,7 @@ async def test_page_shows_value_default_and_source() -> None:
     assert items[sc.POOL_KEY].value == "5000"
     assert items[sc.MANUAL_KEY].value == "500"
     assert items[sc.ASSET_DURATION_KEY].value == "30"
-    assert items[sc.CUT_DURATION_KEY].value == "45"
+    assert items[sc.CUT_DURATION_KEY].value == "90"
     assert items[sc.DEPTH_KEY].value == "8"
     # 布尔项出参统一 true / false，页面开关直接比较这个字符串
     assert items[sc.DESCENDANTS_KEY].value == "true"
