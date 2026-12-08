@@ -2705,6 +2705,7 @@ LLM 配置页的「素材分类测试」。
 | `shortages` | `MixcutShortageOut[]` | 否 |  |
 | `minDurationSec` | `number \| null` | 否 |  |
 | `maxDurationSec` | `number \| null` | 否 |  |
+| `cutMaxDurationSec` | `number \| null` | 否 |  |
 
 #### `POST /api/v1/mixcut/orders/pool-preview`
 
@@ -7654,6 +7655,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `shortages` | `MixcutShortageOut[]` | 否 |  |
 | `minDurationSec` | `number \| null` | 否 |  |
 | `maxDurationSec` | `number \| null` | 否 |  |
+| `cutMaxDurationSec` | `number \| null` | 否 |  |
 
 ### `MixcutFolderCopyIn`
 
@@ -7723,6 +7725,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `assetMaxUsesPerOrder` | `number` | 否 |  |
+| `cutMaxDurationSec` | `number \| null` | 否 |  |
 
 ### `MixcutFrameworkOut`
 

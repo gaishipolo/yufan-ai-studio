@@ -12,6 +12,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from core.config import get_settings
 from core.context import CurrentUser
+from core.exceptions import BadRequest
 from core.logging import get_logger
 from core.ports.library_lookup import (
     LibraryAssetKind,
@@ -195,14 +196,44 @@ async def refresh_asset_projections(
     return len(wanted)
 
 
+def _check_cut_max_duration(
+    config: MixcutFrameworkConfig | MixcutOrderConfig,
+) -> None:
+    """配方/工单里的成片时长上限不能超过运维全局上限。
+
+    运维那个键（`MIXCUT_CUT_MAX_DURATION_SEC`）是**护栏**，不是默认值：
+    工单级参数的作用是让这一单更短（贴合平台要求），不是绕过护栏。
+    要更长得由运维在 OPS 调全局。
+
+    越界就报错，别静默收紧 —— 静默收紧会让人以为自己设的 90 秒生效了。
+    """
+    override = config.limits.cut_max_duration_sec
+    if override is None:
+        return
+    global_limit = float(get_scope_limits().cut_max_duration_sec)
+    if override > global_limit:
+        raise BadRequest(
+            "成片时长上限不能超过运维全局上限",
+            details={
+                "reason": (
+                    f"这一单要 {override:g} 秒，运维全局上限是 {global_limit:g} 秒"
+                ),
+                "cutMaxDurationSec": override,
+                "globalCutMaxDurationSec": global_limit,
+            },
+        )
+
+
 async def validate_framework_config(
     session: AsyncSession,
     config: MixcutFrameworkConfig | MixcutOrderConfig,
 ) -> None:
-    """v2 配方校验：段 key 唯一、类别存在、标签存在。
+    """v2 配方校验：段 key 唯一、类别存在、标签存在、成片时长上限不越界。
 
     产品/文件夹/手动素材都不在框架里 —— 它们在工单上（产品必选、文件夹属于本单
     产品、补充/取消按原片落在硬边界内），所以这里只认类别与标签这两张全站词表。
+
+    时长上限也在这里校验：框架保存与下单走的是同一个入口，闸只有一道。
     """
     try:
         validate_segment_keys(config.segments)
@@ -234,6 +265,8 @@ async def validate_framework_config(
                     "tagIds": wrong_tags,
                 }
             )
+
+    _check_cut_max_duration(config)
 
 
 class MixcutAssetService:

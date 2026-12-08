@@ -687,8 +687,11 @@ class MixcutEstimateOut(CamelModel):
     #: 同一原片不能在一单里用两次，所以实际最短可能比这个数大。
     min_duration_sec: float | None = None
     #: 整条成片的时长上界（秒）：各段都抽到最长的那条时有多长，
-    #: 并压到单条成片的时长上限（运维配置）—— 凑不出的组合不会真的渲出来。
+    #: 并压到单条成片的时长上限 —— 凑不出的组合不会真的渲出来。
     max_duration_sec: float | None = None
+    #: 这一单生效的成片时长上限（秒）：工单里写了就用工单的，
+    #: 没写就继承运维全局。界面要显示它 —— 「继承全局」也得让用户看得见。
+    cut_max_duration_sec: float | None = None
 
 
 class MixcutPoolPreviewIn(CamelModel):

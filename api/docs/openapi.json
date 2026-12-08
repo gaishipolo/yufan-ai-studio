@@ -21307,6 +21307,17 @@
               }
             ],
             "title": "Maxdurationsec"
+          },
+          "cutMaxDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutmaxdurationsec"
           }
         },
         "type": "object",
@@ -21543,6 +21554,19 @@
             "minimum": 1.0,
             "title": "Assetmaxusesperorder",
             "default": 1
+          },
+          "cutMaxDurationSec": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 3600.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutmaxdurationsec"
           }
         },
         "type": "object",

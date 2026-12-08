@@ -136,9 +136,10 @@ class MixcutOrderService:
         generated, shortage = self._generate(resolved, pools, cut_count, seed)
         cap = max(1, resolved.limits.asset_max_uses_per_order)
         limits = get_scope_limits()
+        cut_max_duration_sec = self._effective_cut_max_duration_sec(resolved, limits)
         durations = {
             segment.key: self._duration_bounds(
-                segment, pools[segment.key].assets, limits
+                segment, pools[segment.key].assets, limits, cut_max_duration_sec
             )
             for segment in resolved.segments
         }
@@ -167,7 +168,7 @@ class MixcutOrderService:
             low_total = sum(low for low, _ in bounds if low is not None)
             high_total = min(
                 sum(high for _, high in bounds if high is not None),
-                float(limits.cut_max_duration_sec),
+                cut_max_duration_sec,
             )
             if low_total <= high_total:
                 min_total, max_total = low_total, high_total
@@ -179,6 +180,9 @@ class MixcutOrderService:
             segments=segments,
             min_duration_sec=min_total,
             max_duration_sec=max_total,
+            # 生效的成片时长上限：界面要显示「当前上限多少秒」，
+            # 也让「继承全局」这件事对用户可见
+            cut_max_duration_sec=cut_max_duration_sec,
             shortages=(
                 [
                     MixcutShortageOut(
@@ -1325,6 +1329,7 @@ class MixcutOrderService:
         usage = dict(usage or {})
         generated: list[list[dict[str, object]]] = []
         limits = get_scope_limits()
+        cut_max_duration_sec = self._effective_cut_max_duration_sec(config, limits)
 
         for index in range(cut_count):
             rng = random.Random(f"{seed}:{index}")
@@ -1335,7 +1340,7 @@ class MixcutOrderService:
                 usage,
                 cap,
                 limits.asset_max_duration_sec,
-                limits.cut_max_duration_sec,
+                cut_max_duration_sec,
             )
             if picks is None:
                 return generated, Shortage(
@@ -1358,7 +1363,7 @@ class MixcutOrderService:
         usage: dict[str, int],
         cap: int,
         max_asset_duration_sec: int,
-        max_cut_duration_sec: int,
+        max_cut_duration_sec: float,
     ) -> tuple[list[dict[str, object]] | None, str, int]:
         """给一条成片选材：不重复使用、遵守全单上限，并落在两个时长上限内。
 
@@ -1435,10 +1440,31 @@ class MixcutOrderService:
         )
 
     @staticmethod
+    def _effective_cut_max_duration_sec(
+        config: MixcutOrderConfig, limits: ScopeLimits
+    ) -> float:
+        """这一单生效的成片时长上限（秒）。
+
+        工单/配方里写了就以它为准，但**只能收紧**：运维那个键（
+        `MIXCUT_CUT_MAX_DURATION_SEC`）是护栏 —— 运行时配置页写的是「单条成片
+        最长时长」，不是默认值。所以取两者的较小值：用户能让这一单更短，
+        要更长得由运维在 OPS 调全局。
+
+        片段是完整原片（ADR-0001）时，成片长度由素材决定 —— 这一条是用户
+        唯一能自己拧的旋钮（让这一单更短，贴合平台要求）。
+        """
+        override = config.limits.cut_max_duration_sec
+        global_limit = float(limits.cut_max_duration_sec)
+        if override is None:
+            return global_limit
+        return min(float(override), global_limit)
+
+    @staticmethod
     def _duration_bounds(
         segment: MixcutOrderSegment,
         assets: Sequence[PoolAsset],
         limits: ScopeLimits,
+        cut_max_duration_sec: float,
     ) -> tuple[float | None, float | None]:
         """候选素材能进成片的时长下界/上界（秒）。
 
@@ -1452,7 +1478,8 @@ class MixcutOrderService:
           长度取小），不是原片长度 —— 设了片段时长后，40 秒的原片只取 2 秒，
           它仍然过得了单段上限；
         - 超过单段上限的素材选材时会被跳过，不参与区间；
-        - 时长未知的素材不参与区间。
+        - 时长未知的素材不参与区间；
+        - 上界还要压到这一单的成片时长上限 —— 一段不可能比整条成片还长。
         """
         values = [
             effective
@@ -1465,7 +1492,13 @@ class MixcutOrderService:
         ]
         if not values:
             return None, None
-        return min(values), max(values)
+        low = min(values)
+        high = min(max(values), cut_max_duration_sec)
+        if low > high:
+            # 这一段连最短的那条都超过这一单的成片上限 —— 这一段根本放不进去，
+            # 别给出「20s–15s」这种倒挂的区间。
+            return None, None
+        return low, high
 
     @staticmethod
     def _asset_duration_sec(asset: PoolAsset) -> float | None:

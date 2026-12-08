@@ -51,6 +51,16 @@ class MixcutOrderSegment(MixcutSegment):
 
 class MixcutFrameworkLimits(CamelModel):
     asset_max_uses_per_order: int = Field(default=1, ge=1, le=50)
+    #:
+    #: 这一单/这份配方的成片时长上限（秒）；不填 = 继承运维全局
+    #: （`MIXCUT_CUT_MAX_DURATION_SEC`）。
+    #:
+    #: **只能收紧，不能放宽**：运维那个键是护栏（运行时配置页写的是「单条成片
+    #: 最长时长」），不是默认值。要更长得由运维在 OPS 调全局。
+    #:
+    #: 片段是完整原片（ADR-0001）时，成片长度由素材决定，用户唯一能自己拧的
+    #: 就是这一条 —— 让这一单更短，贴合平台要求。
+    cut_max_duration_sec: float | None = Field(default=None, gt=0, le=3600)
 
 
 class MixcutFrameworkConfig(CamelModel):

@@ -101,14 +101,19 @@ export function CustomOrderPanel({
     [categories],
   );
   const maxCuts = estimate.data?.maxCuts ?? 0;
-  const canSubmit = !!productId && !!estimate.data && maxCuts >= cutCount;
+  // 预估失败时 estimate.data 还是上一次成功的结果 —— 不能拿它放行提交
+  const canSubmit =
+    !!productId && !!estimate.data && !estimate.isError && maxCuts >= cutCount;
+  // 预估失败时 estimate.data 可能还是上一次成功的结果 —— 拿旧数字继续显示，
+  // 用户会以为这些数字是这次的。失败就让它们消失。
+  const estimateFailed = estimate.isError;
   const poolCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const segment of estimate.data?.segments ?? []) {
       counts[segment.segmentKey] = segment.candidateCount;
     }
-    return estimate.data ? counts : undefined;
-  }, [estimate.data]);
+    return estimate.data && !estimateFailed ? counts : undefined;
+  }, [estimate.data, estimateFailed]);
   // 片段是完整原片（ADR-0001）：每段抽到哪条就多长，只能给时长区间
   const poolDurations = useMemo(() => {
     const durations: Record<string, { min: number | null; max: number | null }> = {};
@@ -118,11 +123,18 @@ export function CustomOrderPanel({
         max: segment.maxDurationSec ?? null,
       };
     }
-    return estimate.data ? durations : undefined;
-  }, [estimate.data]);
-  const shortSegments = (estimate.data?.segments ?? []).filter(
+    return estimate.data && !estimateFailed ? durations : undefined;
+  }, [estimate.data, estimateFailed]);
+  // 失败时的缺口行也是上一次的结果 —— 失败就别显示它
+  const shortSegments = (estimate.isError ? [] : (estimate.data?.segments ?? [])).filter(
     (segment) => (segment.shortage ?? 0) > 0,
   );
+  // 生效的成片时长上限：估算接口回传 —— 工单里写了就用工单的，否则是运维全局。
+  // 「继承全局」也得让用户看得见，否则改没改都看不出来。
+  const cutMaxDurationSec = estimateFailed
+    ? null
+    : (estimate.data?.cutMaxDurationSec ?? null);
+  const orderCutMaxDurationSec = config.limits?.cutMaxDurationSec ?? null;
   // 时长说不准就不加这半句 —— 留一个悬空的「；成片」比不写更糟
   const range = estimate.data
     ? formatDurationRange(
@@ -391,23 +403,37 @@ export function CustomOrderPanel({
             />
             <span className="text-ink-mute">条</span>
           </label>
-          <div className="flex flex-wrap items-center gap-2 text-ink-mute">
-            <span className="w-16 shrink-0 text-ink-soft">时长</span>
+          <label className="flex items-center gap-2 text-ink-soft">
+            <span className="w-16 shrink-0">成片上限</span>
             <input
-              disabled
-              value="35"
-              aria-label="最短时长（后续支持）"
-              className="h-8 w-16 rounded-md border border-line bg-panel px-2 text-xs outline-none disabled:opacity-60"
+              type="number"
+              min={1}
+              max={3600}
+              placeholder={cutMaxDurationSec ? String(Math.round(cutMaxDurationSec)) : ''}
+              aria-label="单条成片时长上限（秒）"
+              value={orderCutMaxDurationSec ?? ''}
+              onChange={(event) => {
+                const raw = event.target.value;
+                setConfig((current) => ({
+                  ...current,
+                  limits: {
+                    ...current.limits,
+                    // 留空 = 继承运维全局；填了就是这一单的上限
+                    cutMaxDurationSec:
+                      raw === '' ? undefined : Math.max(1, Number(raw) || 1),
+                  },
+                }));
+              }}
+              className="h-8 w-20 rounded-md border border-line bg-panel px-2 text-xs outline-none"
             />
-            <span>秒到</span>
-            <input
-              disabled
-              value="45"
-              aria-label="最长时长（后续支持）"
-              className="h-8 w-16 rounded-md border border-line bg-panel px-2 text-xs outline-none disabled:opacity-60"
-            />
-            <span>秒（后续支持）</span>
-          </div>
+            <span className="text-ink-mute">
+              {orderCutMaxDurationSec === null
+                ? cutMaxDurationSec
+                  ? `秒（留空继承全局 ${Math.round(cutMaxDurationSec)} 秒）`
+                  : '秒（留空继承全局）'
+                : '秒（这一单的上限）'}
+            </span>
+          </label>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">

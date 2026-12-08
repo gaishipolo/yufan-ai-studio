@@ -100,12 +100,13 @@ def _order_body(
     segments: list[dict],
     *,
     cut_count: int = 1,
+    limits: dict | None = None,
 ) -> dict:
     return {
         "productId": product_id,
         "config": {
             "segments": segments,
-            "limits": {"assetMaxUsesPerOrder": 1},
+            "limits": limits or {"assetMaxUsesPerOrder": 1},
         },
         "cutCount": cut_count,
     }
@@ -118,10 +119,11 @@ def _estimate(
     segments: list[dict],
     *,
     cut_count: int = 1,
+    limits: dict | None = None,
 ) -> dict:
     response = client.post(
         f"{API}/mixcut/orders/estimate",
-        json=_order_body(product_id, segments, cut_count=cut_count),
+        json=_order_body(product_id, segments, cut_count=cut_count, limits=limits),
         headers=headers,
     )
     assert response.status_code == 200, response.text
@@ -135,10 +137,11 @@ def _create(
     segments: list[dict],
     *,
     cut_count: int = 1,
+    limits: dict | None = None,
 ) -> dict:
     response = client.post(
         f"{API}/mixcut/orders",
-        json=_order_body(product_id, segments, cut_count=cut_count),
+        json=_order_body(product_id, segments, cut_count=cut_count, limits=limits),
         headers=headers,
     )
     assert response.status_code == 201, response.text
@@ -250,6 +253,130 @@ def test_unknown_duration_asset_is_left_out_of_the_range(
     assert estimate["segments"][0]["minDurationSec"] == 5.0
     assert estimate["segments"][0]["maxDurationSec"] == 5.0
     assert estimate["minDurationSec"] == 5.0
+
+
+def test_order_level_limit_tightens_this_order(client: TestClient) -> None:
+    """工单级上限能收紧这一单：15 秒的上限把 25 秒那条候选压下去。
+
+    片段是完整原片（ADR-0001）时，成片长度由素材决定；用户能自己拧的旋钮
+    就是「这一单更短」（贴合平台要求）。
+    """
+    headers = admin_headers(client)
+    product = _product(client, headers, "工单级上限")
+    _add(client, headers, _videos([10.0, 25.0]), product_id=product)
+    limits = {"assetMaxUsesPerOrder": 1, "cutMaxDurationSec": 15}
+
+    estimate = _estimate(client, headers, product, [_segment()], limits=limits)
+
+    assert estimate["cutMaxDurationSec"] == 15.0, "生效的上限就是这一单设的"
+    assert estimate["maxDurationSec"] == 15.0, "上界按这一单的上限压"
+    assert estimate["minDurationSec"] == 10.0
+    assert (
+        estimate["segments"][0]["maxDurationSec"] == 15.0
+    ), "一段不可能比整条成片还长"
+
+    order = _create(client, headers, product, [_segment()], limits=limits)
+    picks = _picks(client, headers, order["id"])
+    assert picks[0]["durationSec"] == 10.0, "25 秒那条超上限，选不上"
+
+
+def test_a_segment_longer_than_the_order_limit_has_no_range(
+    client: TestClient,
+) -> None:
+    """这一段放不进去时，区间要空着，不能是倒挂的「20s–15s」。
+
+    两条候选都比这一单的上限长 —— 这一段根本进不了成片，时长区间无从说起。
+    """
+    headers = admin_headers(client)
+    product = _product(client, headers, "整段超限")
+    _add(client, headers, _videos([20.0, 25.0]), product_id=product)
+
+    estimate = _estimate(
+        client,
+        headers,
+        product,
+        [_segment()],
+        limits={"assetMaxUsesPerOrder": 1, "cutMaxDurationSec": 15},
+    )
+
+    assert estimate["segments"][0]["minDurationSec"] is None
+    assert estimate["segments"][0]["maxDurationSec"] is None
+    assert estimate["minDurationSec"] is None
+    assert estimate["maxDurationSec"] is None
+
+
+def test_order_level_limit_cannot_exceed_the_ops_limit(
+    client: TestClient,
+) -> None:
+    """运维那个键是护栏，不是默认值：工单级上限只能收紧，不能放宽。
+
+    越界要报错，别静默收紧 —— 静默收紧会让人以为自己设的 90 秒生效了。
+    """
+    headers = admin_headers(client)
+    product = _product(client, headers, "越界上限")
+    _add(client, headers, _videos([10.0]), product_id=product)
+
+    response = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json=_order_body(
+            product,
+            [_segment()],
+            limits={"assetMaxUsesPerOrder": 1, "cutMaxDurationSec": 90},
+        ),
+        headers=headers,
+    )
+
+    assert response.status_code == 400, response.text
+    details = response.json()["details"]
+    assert details["globalCutMaxDurationSec"] == 45.0, "运维全局上限 45 秒"
+    assert "45" in details["reason"]
+
+
+def test_framework_cannot_save_a_limit_over_the_global_one(
+    client: TestClient,
+) -> None:
+    """闸只有一道：框架保存与下单共用同一个校验。
+
+    只在下单时才报错的话，用户会存下一个根本用不了的配方。
+    """
+    headers = admin_headers(client)
+
+    response = client.post(
+        f"{API}/mixcut/frameworks",
+        json={
+            "name": "越界配方",
+            "config": {
+                "schemaVersion": 2,
+                "segments": [
+                    {"key": "s1", "categoryId": "cat_front", "tagIds": []}
+                ],
+                "limits": {
+                    "assetMaxUsesPerOrder": 1,
+                    "cutMaxDurationSec": 90,
+                },
+            },
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["details"]["globalCutMaxDurationSec"] == 45.0
+
+
+def test_without_the_order_level_limit_it_inherits_the_ops_limit(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """不填就继承运维全局，而且改运维配置即时生效。"""
+    monkeypatch.setenv(sc.CUT_DURATION_KEY, "60")
+    headers = admin_headers(client)
+    product = _product(client, headers, "继承全局")
+    _add(client, headers, _videos([10.0, 25.0]), product_id=product)
+
+    estimate = _estimate(client, headers, product, [_segment()])
+
+    assert estimate["cutMaxDurationSec"] == 60.0
+    assert estimate["maxDurationSec"] == 25.0, "候选最长 25 秒，没到上限"
 
 
 def test_every_pick_falls_inside_the_estimated_range(client: TestClient) -> None:

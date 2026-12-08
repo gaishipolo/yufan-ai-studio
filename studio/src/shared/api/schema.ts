@@ -1503,6 +1503,7 @@ export interface MixcutEstimateOut {
   shortages?: MixcutShortageOut[];
   minDurationSec?: number | null;
   maxDurationSec?: number | null;
+  cutMaxDurationSec?: number | null;
 }
 
 /** 复制文件夹：新目录 + 目录结构 + 其中引用的新引用。 */
@@ -1562,6 +1563,7 @@ export interface MixcutFrameworkIn {
 /** MixcutFrameworkLimits */
 export interface MixcutFrameworkLimits {
   assetMaxUsesPerOrder?: number;
+  cutMaxDurationSec?: number | null;
 }
 
 /** MixcutFrameworkOut */

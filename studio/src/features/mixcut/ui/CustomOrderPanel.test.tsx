@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +22,7 @@ const {
   estimateMutate,
   createMutate,
   estimateRef,
+  estimateErrorRef,
   ESTIMATE,
 } = vi.hoisted(
   () => ({
@@ -31,6 +32,8 @@ const {
     createMutate: vi.fn(),
     // 估算结果可临时替换：有的用例要「有时长」的结果，有的要「说不准」的结果
     estimateRef: { current: null as MixcutEstimateOut | null },
+    // 预估失败时用来验「不显示上一次的数字」
+    estimateErrorRef: { current: false },
     ESTIMATE: {
       maxCuts: 1,
       previewSeed: 'seed-1',
@@ -40,6 +43,8 @@ const {
         { segmentKey: 's_2', categoryId: 'cat_back', candidateCount: 1, maxCuts: 1, shortage: 1 },
       ],
       shortages: [{ segmentKey: 's_2', available: 1, missing: 1 }],
+      // 生效的成片时长上限（工单没填就继承运维全局 45 秒）
+      cutMaxDurationSec: 45,
     },
   }),
 );
@@ -50,7 +55,7 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useEstimateMixcutOrder: () => ({
     mutate: estimateMutate,
     isPending: false,
-    isError: false,
+    isError: estimateErrorRef.current,
     data: estimateRef.current ?? ESTIMATE,
   }),
   useCreateMixcutOrder: () => ({ mutate: createMutate, isPending: false }),
@@ -104,6 +109,7 @@ describe('创建工单 · 选产品与段候选数', () => {
     estimateMutate.mockReset();
     createMutate.mockReset();
     estimateRef.current = null;
+    estimateErrorRef.current = false;
   });
 
   it('只有一个产品时自动选中，并按产品请求估算', async () => {
@@ -277,6 +283,42 @@ describe('创建工单 · 选产品与段候选数', () => {
     const summary = screen.getByText(/预计最多可出 1 条/);
     expect(summary.textContent).toContain('预计最多可出 1 条。');
     expect(summary.textContent).not.toContain('成片');
+  });
+
+  it('成片时长上限写进工单配置，并跟着发给后端', async () => {
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    renderPanel();
+
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('单条成片时长上限（秒）'), {
+      target: { value: '30' },
+    });
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.limits?.cutMaxDurationSec).toBe(30),
+    );
+  });
+
+  it('不填就继承运维全局：配置里不带这个字段，界面说明当前全局上限', async () => {
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    renderPanel();
+
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(lastEstimateBody().config?.limits?.cutMaxDurationSec).toBeUndefined();
+    expect(screen.getByText(/留空继承全局 45 秒/)).toBeInTheDocument();
+  });
+
+  it('预估失败时不显示上一次的候选数与时长', async () => {
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    estimateErrorRef.current = true;
+    renderPanel();
+
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(screen.getByText('预估失败，请调整范围')).toBeInTheDocument();
+    expect(screen.queryByText('3 条可选')).not.toBeInTheDocument();
+    // 上一次的缺口行也不能留着 —— 那是上一次的结果
+    expect(screen.queryByText('s_2 段差 1 条（候选 1）')).not.toBeInTheDocument();
+    // 预估没过就不能提交：拿上一次的 maxCuts 放行是错的
+    expect(screen.getByRole('button', { name: '开始生成' })).toBeDisabled();
   });
 
   it('归档产品只在复用预填里出现，新建下拉不列其他归档产品', () => {
