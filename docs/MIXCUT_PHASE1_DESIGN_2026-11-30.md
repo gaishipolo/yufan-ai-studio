@@ -395,7 +395,7 @@ queued ─▶ rendering ─▶ pending_review ─▶ approved
 - 定时清理超过 24 小时的临时文件（periodic job）。
 - 入库：
   - `sourceKey = mixcut:<orderId>:<cutId>:<attempt>`，每次尝试唯一；
-  - `origin=mixcut`：**代码已实现并通过独立验收；截至 2026-12-08 尚未提交/部署，生产存量回填迁移尚未执行**。
+  - `origin=mixcut`：**代码已实现并通过独立验收；已提交（`dd73cb71`）、尚未部署，生产存量回填迁移尚未执行**。
     - 枚举新增 `mixcut`；内部入库端口 `IngestRequest.origin` 可选、默认 `generated`，未知值在写入前被拒；HTTP `POST /assets/from-generation` 不暴露 origin（`api/src/modules/library/schema.py:117`、`api/src/core/ports/library_ingest.py:102`、`api/src/modules/library/ingest.py:270-276`）。
     - 混剪审片通过入库显式传 `origin="mixcut"`，`sourceKey` 前缀为 `mixcut:`（`api/src/modules/mixcut/orders.py:948`）。
     - 同内容秒传命中既有资产时保留原 origin，不改写；前端只把 `mixcut` 显示为「混剪成片」，不加来源筛选；四份契约已由 `export-openapi` 重新生成并通过 `--check`。
