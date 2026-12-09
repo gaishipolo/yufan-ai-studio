@@ -844,3 +844,51 @@ describe('创建工单 · 查询失败与被当成空数据区分', () => {
     expect(screen.queryByText('框架加载失败')).not.toBeInTheDocument();
   });
 });
+
+describe('创建工单 · 窄屏结构与预估区顺序', () => {
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  function isAfter(node: HTMLElement, anchor: HTMLElement) {
+    return Boolean(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  it('窄屏预留提示高度、同一素材标签不换行', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const hint = screen.getByText(/留空继承全局 90 秒/);
+    expect(hint.className).toContain('min-h-14');
+    expect(hint.className).toContain('sm:min-h-0');
+
+    const label = screen.getByText('同一素材最多用');
+    expect(label.className).toContain('whitespace-nowrap');
+    expect(label.className).toContain('w-20');
+  });
+
+  it('缺口行在按钮行之后', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const generate = screen.getByRole('button', { name: '开始生成' });
+    const shortage = screen.getByText('s_2 段差 1 条（候选 1）');
+    expect(isAfter(shortage, generate)).toBe(true);
+  });
+
+  it('预估失败行在按钮行之后且仍可见', async () => {
+    estimateErrorRef.current = true;
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const generate = screen.getByRole('button', { name: '开始生成' });
+    const errorLine = screen.getByText('操作失败，请稍后重试');
+    expect(errorLine).toBeVisible();
+    expect(isAfter(errorLine, generate)).toBe(true);
+  });
+});

@@ -453,19 +453,6 @@ export function CustomOrderPanel({
       <div className="flex flex-col gap-2 rounded-panel border border-line bg-panel-soft px-4 py-3">
         <p className="text-xs text-ink-soft">{summary}</p>
         <p className="text-meta text-ink-mute">预估仅供参考，以提交时素材为准</p>
-        {estimate.isError && (
-          <p className="text-meta text-danger">{describeMixcutError(estimate.error)}</p>
-        )}
-        {shortSegments.length > 0 && (
-          <p className="text-meta text-warn-deep">
-            {shortSegments
-              .map(
-                (segment) =>
-                  `${segment.segmentKey} 段差 ${segment.shortage} 条（候选 ${segment.candidateCount}）`,
-              )
-              .join('；')}
-          </p>
-        )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button
             size="sm"
@@ -491,6 +478,20 @@ export function CustomOrderPanel({
             开始生成
           </Button>
         </div>
+        {/* 条件反馈放在按钮之后：按钮的位置只由 summary/提示决定，预估三态切换不推动按钮行。 */}
+        {estimate.isError && (
+          <p className="text-meta text-danger">{describeMixcutError(estimate.error)}</p>
+        )}
+        {shortSegments.length > 0 && (
+          <p className="text-meta text-warn-deep">
+            {shortSegments
+              .map(
+                (segment) =>
+                  `${segment.segmentKey} 段差 ${segment.shortage} 条（候选 ${segment.candidateCount}）`,
+              )
+              .join('；')}
+          </p>
+        )}
       </div>
 
       <Modal

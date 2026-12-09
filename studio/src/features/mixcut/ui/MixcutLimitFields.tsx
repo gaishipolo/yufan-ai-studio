@@ -48,7 +48,8 @@ export function MixcutLimitFields({
             }}
             className="h-8 w-20 rounded-md border border-line bg-panel px-2 text-xs outline-none"
           />
-          <span className="text-ink-mute">
+          {/* 窄屏预留最高一档提示高度（3 行），避免预估状态切换时换行数变化推动下方内容 */}
+          <span className="flex min-h-14 items-center text-ink-mute sm:min-h-0">
             {orderCutMaxDurationSec === null
               ? cutMaxInputMax
                 ? `秒（留空继承全局 ${cutMaxInputMax} 秒；本次不超过该值）`
@@ -61,7 +62,7 @@ export function MixcutLimitFields({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="w-16 shrink-0 text-ink-soft">同一素材最多用</span>
+        <span className="w-20 shrink-0 whitespace-nowrap text-ink-soft">同一素材最多用</span>
         <input
           type="number"
           min={1}

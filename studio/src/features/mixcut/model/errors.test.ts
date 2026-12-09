@@ -45,4 +45,26 @@ describe('混剪接口错误的人话', () => {
     expect(describeMixcutError(new ApiError('产品已归档', 40093))).toBe('产品已归档');
     expect(describeMixcutError(new Error('网络异常'))).toBe('网络异常');
   });
+
+  it('409 可出条数不足：把「最多可出」与每段缺口翻成人话', () => {
+    const error = new ApiError('可用素材不够，请减少条数或补充素材', 40901, {
+      maxCuts: 2,
+      shortages: [{ segmentKey: 's_2', available: 1, missing: 1 }],
+    });
+
+    const text = describeMixcutError(error);
+    expect(text).toContain('最多可出 2 条');
+    expect(text).toContain('段 s_2 差 1 条');
+    expect(text).toContain('候选 1');
+  });
+
+  it('409 缺 details 片段时仍保留后端消息与 reason 原样', () => {
+    const error = new ApiError('可用素材不够，请减少条数或补充素材', 40901, {
+      reason: '这一单要 3 条，可出的只有 2 条',
+    });
+
+    expect(describeMixcutError(error)).toBe(
+      '可用素材不够，请减少条数或补充素材（这一单要 3 条，可出的只有 2 条）',
+    );
+  });
 });

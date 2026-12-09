@@ -23,6 +23,10 @@ export interface MixcutErrorDetails {
   /** 单段候选池上限，以及「去掉目录/标签后还剩多少」 */
   maxPool?: number;
   hardCount?: number;
+  /** 409 可出条数不足：这一单最多能出几条 */
+  maxCuts?: number;
+  /** 409 可出条数不足：每段差多少条（available = 去重后可用原片数） */
+  shortages?: Array<{ segmentKey?: string; available?: number; missing?: number }>;
   productId?: string;
   reuseOrderId?: string;
 }
@@ -59,6 +63,16 @@ export function describeMixcutError(error: unknown): string {
     parts.push(`${count} 条素材`);
   }
   if (details.maxManual !== undefined) parts.push(`上限 ${details.maxManual} 条`);
+  // 409 可出条数不足：只做展示，不按这些数字决定任何分支。
+  if (details.maxCuts !== undefined) parts.push(`最多可出 ${details.maxCuts} 条`);
+  if (Array.isArray(details.shortages)) {
+    for (const shortage of details.shortages) {
+      const label = shortage.segmentKey ? `段 ${shortage.segmentKey}` : '某一段';
+      parts.push(
+        `${label} 差 ${shortage.missing ?? '?'} 条（候选 ${shortage.available ?? '?'}）`,
+      );
+    }
+  }
   if (details.reason) parts.push(details.reason);
 
   return parts.length === 0 ? message : `${message}（${parts.join('；')}）`;
