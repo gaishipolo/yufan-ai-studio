@@ -36,7 +36,7 @@ export function Tabs<T extends string = string>({ items, value, onChange, classN
             aria-pressed={active}
             onClick={() => onChange(item.value)}
             className={cn(
-              'inline-flex h-[27px] items-center gap-1.5 px-3 text-xs transition-colors duration-150',
+              'inline-flex h-8 items-center gap-1.5 px-3.5 text-xs transition-all duration-200 ease-smooth',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
               /* 选中态**不加粗**。字重一变，中文的宽度就变了：
                  「进行中」三个字半粗比常规宽约 12px，选中那个页签一变宽，
@@ -45,18 +45,15 @@ export function Tabs<T extends string = string>({ items, value, onChange, classN
                  （这也是「报纸栏目式」的本意：栏目条靠线与墨色区分，不靠字重。） */
               block
                 ? cn(
-                    'rounded-xs',
+                    'rounded-md',
                     active
-                      ? 'bg-primary text-white'
-                      : 'text-ink-mute hover:bg-line-soft hover:text-ink-soft',
+                      ? 'bg-primary text-white shadow-switch'
+                      : 'text-ink-mute hover:bg-panel/80 hover:text-ink',
                   )
                 : cn(
-                    /* 报纸栏目式页签：没有药丸、没有底色块，
-                       只有一条下划线 —— 选中是墨线墨字，未选中是浅字。
-                       页签是「目录里的条目」，不是按钮。 */
                     'border-b-2',
                     active
-                      ? 'border-primary text-ink'
+                      ? 'border-gold text-ink'
                       : 'border-transparent text-ink-mute hover:text-ink-soft',
                   ),
             )}

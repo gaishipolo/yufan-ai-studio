@@ -7,21 +7,15 @@ export interface BottomActionBarProps {
 }
 
 /**
- * 窄屏底部的固定操作条。
- *
- * 窄屏下操作栏会落到内容下方，用户要滚完整页才够得着主按钮 ——
- * 模板库先用了这条（见 SpecLibrary），工作台与生图页后来也接上，
- * 三处共用这一份外观，不再各抄一遍类名。
- *
- * 固定定位会盖住页面底部：用它的页面要自己留出等高的下边距
- * （模板库是根容器上的 `pb-24 xl:pb-0`）。
+ * 窄屏底部的固定光学玻璃操作条。
+ * md+ 视口下左边缘避让侧栏，不再横穿左侧导航。
  */
 export function BottomActionBar({ children, className }: BottomActionBarProps) {
   return (
     <div
       className={cn(
-        'fixed inset-x-0 bottom-0 z-drawer border-t border-line bg-panel/95 px-4 py-3',
-        'pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-pop backdrop-blur',
+        'fixed inset-x-0 bottom-0 z-drawer border-t border-line bg-panel/85 px-4 py-3 md:left-[256px] xl:left-[276px]',
+        'pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-pop backdrop-blur-2xl',
         className,
       )}
     >

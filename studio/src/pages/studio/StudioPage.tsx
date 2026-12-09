@@ -141,8 +141,10 @@ export default function StudioPage() {
       <PageHeader title="生成工作台" />
 
       <div className={cn(
-        'mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]',
-        /* 底部操作条是 fixed，会盖住页面最后一块内容 —— 窄屏留出等高的下边距 */
+        'mt-5 grid gap-4.5',
+        storyboard.length > 0
+          ? 'lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)]'
+          : 'lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]',
         !isWide && 'pb-24',
       )}>
         {/* 左：创作输入 */}
@@ -194,24 +196,20 @@ export default function StudioPage() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            {/* 模型是什么，写在它自己标签旁边：这一行只交代身份，
-                至于它支持哪些时长画幅，下面那些控件自己会说。 */}
-            <FormField
-              label="生成模型"
-              htmlFor="studio-model"
-              hint={currentModel?.description}
-              className="mb-2.5"
-            >
-              <Select
-                id="studio-model"
-                block
-                options={modelOptions}
-                value={currentModel?.id ?? ''}
-                onChange={(e) => changeModel(e.target.value)}
-              />
-            </FormField>
-          </div>
+          <FormField
+            label="生成模型"
+            htmlFor="studio-model"
+            hint={currentModel?.description}
+            className="mb-3"
+          >
+            <Select
+              id="studio-model"
+              block
+              options={modelOptions}
+              value={currentModel?.id ?? ''}
+              onChange={(e) => changeModel(e.target.value)}
+            />
+          </FormField>
 
           {/* 参数区完全由模型声明驱动：时长、画幅、计费模式……后端声明什么就渲染什么，
               没声明的不出现（省得提交时被 400）。 */}
@@ -228,46 +226,62 @@ export default function StudioPage() {
           {isWide && submitButton}
         </Panel>
 
-        {/* 右：常用镜头 + 最近生成（窄屏叠成一列，2xl 起并排铺满） */}
-        <Panel className="self-start">
-          {/* 这里列的是镜头库里的运镜词条，不是「系统把你这段话拆成了 4 个镜头」——
-              以前标题写着「自动拆解」，是在替一个并不存在的机制吹牛。
-              标题改成它真正是的东西，右边给一条去镜头库的路。 */}
-          <PanelHeader
-            title="常用镜头"
-            meta={storyboard.length || undefined}
-            actions={
-              <Link
-                to="/shots"
-                className="text-meta text-ink-mute transition-colors hover:text-primary"
-              >
-                全部 →
-              </Link>
-            }
-          />
-          <div className="flex flex-col gap-2">
-            {storyboard.map((shot, i) => (
-              <div
-                key={shot.id}
-                className="flex items-center gap-2.5 rounded-lg border border-line-soft bg-panel p-[7px]"
-              >
-                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-primary-soft font-mono text-micro font-bold tabular-nums text-primary-deep">
-                  {i + 1}
-                </span>
-                <CoverImage src={shot.coverUrl} seed={shot.id} className="h-[34px] w-11 shrink-0 rounded-md" />
-                <div className="min-w-0 flex-1">
-                  <b className="block truncate text-body font-medium text-ink">{shot.name}</b>
-                  {/* 运镜词条本身才是有用的内容 —— 以前这里写「运镜已编排」，
-                      说了等于没说，用户看不到能插进提示词的那句话。 */}
-                  <span className="block truncate text-micro text-ink-mute">{shot.promptFragment}</span>
-                </div>
-                <span className="shrink-0 font-mono text-micro tabular-nums text-ink-mute">
-                  {shot.durationSec}s
-                </span>
-              </div>
-            ))}
-          </div>
-        </Panel>
+        {storyboard.length > 0 && (
+          <Panel className="self-start">
+            <PanelHeader
+              title="常用镜头"
+              meta={storyboard.length}
+              actions={
+                <Link
+                  to="/shots"
+                  className="text-meta text-gold-deep transition-colors hover:text-ink"
+                >
+                  全部 →
+                </Link>
+              }
+            />
+            <div className="flex flex-col gap-2.5">
+              {storyboard.map((shot, i) => (
+                <button
+                  key={shot.id}
+                  type="button"
+                  onClick={() => {
+                    const frag = shot.promptFragment?.trim();
+                    if (!frag) return;
+                    setPrompt(
+                      prompt.includes(frag)
+                        ? prompt
+                        : prompt.trim()
+                          ? `${prompt.trim()}，${frag}`
+                          : frag,
+                    );
+                    toast(`已插入镜头词条：${shot.name}`, 'info');
+                  }}
+                  className="group flex w-full items-center gap-2.5 rounded-lg border border-line-soft bg-panel/75 p-2 text-left transition-all duration-200 ease-smooth hover:-translate-y-px hover:border-gold-line hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                >
+                  <div className="relative h-10 w-12 shrink-0 overflow-hidden rounded-sm">
+                    <CoverImage src={shot.coverUrl} seed={shot.id} className="h-full w-full" />
+                    <span className="absolute left-1 top-1 grid h-4 w-4 place-items-center rounded-xs bg-stage/75 font-mono text-micro font-semibold tabular-nums text-white backdrop-blur-sm">
+                      {i + 1}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <b className="block truncate text-xs font-medium text-ink">{shot.name}</b>
+                    <span className="block truncate text-meta text-ink-mute">{shot.promptFragment}</span>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <span className="font-mono text-micro tabular-nums text-ink-mute">
+                      {shot.durationSec}s
+                    </span>
+                    <span className="rounded-pill border border-gold-line bg-gold-soft px-2 py-px text-micro font-medium text-gold-deep opacity-80 transition-opacity group-hover:opacity-100">
+                      + 插入
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </Panel>
+        )}
 
         <Panel className="self-start">
           <PanelHeader title="最近生成" />
@@ -282,51 +296,59 @@ export default function StudioPage() {
                   key={task.id}
                   type="button"
                   onClick={() => setPreviewId(task.id)}
-                  className="flex items-center gap-2.5 rounded-lg border border-line-soft bg-panel p-[7px] text-left transition-colors hover:border-line-strong"
+                  className="group flex flex-col gap-2 rounded-lg border border-line-soft bg-panel/75 p-2.5 text-left transition-all duration-200 ease-smooth hover:-translate-y-px hover:border-gold-line hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                 >
-                  <CoverImage src={task.coverUrl} seed={task.id} className="h-[34px] w-11 shrink-0 rounded-md" />
-                  <div className="min-w-0 flex-1">
-                    <b className="block truncate text-body font-medium text-ink">{task.title}</b>
-                    <span className="block truncate text-micro text-ink-mute">{task.model}</span>
-                    {inFlight && hint ? (
-                      <span className="block truncate text-micro text-warn-deep" title={hint}>
-                        {hint}
-                      </span>
-                    ) : task.status === 'failed' && task.errorMessage ? (
-                      <span
-                        className="block truncate text-micro text-danger"
-                        title={task.errorMessage}
-                      >
-                        {task.errorMessage}
-                      </span>
-                    ) : null}
-                  </div>
-                  {/* 画幅是规格不是文字：等宽排，一列竖着扫就对得上 */}
-                  <span className="shrink-0 font-mono text-micro tabular-nums text-ink-mute">
-                    {task.aspectRatio}
-                  </span>
-                  {/* 状态标签用全站同一套角标语言（墨块 / 朱红 / 深朱红 / 描边空心）。
-                      原来这里是一枚彩色 Chip：完成是绿色「已完成」—— 纸面上多出
-                      第二种颜色，绿色的意思也不明确（是「已完成」还是「可用」？）。 */}
-                  <CardBadge
-                    tone={
-                      task.status === 'completed'
-                        ? 'ink'
+                  <div className="flex items-center gap-2.5">
+                    <CoverImage src={task.coverUrl} seed={task.id} className="h-10 w-12 shrink-0 rounded-sm" />
+                    <div className="min-w-0 flex-1">
+                      <b className="block truncate text-xs font-medium text-ink">{task.title}</b>
+                      <span className="block truncate text-meta text-ink-mute">{task.model}</span>
+                      {inFlight && hint ? (
+                        <span className="block truncate text-micro text-warn-deep" title={hint}>
+                          {hint}
+                        </span>
+                      ) : task.status === 'failed' && task.errorMessage ? (
+                        <span
+                          className="block truncate text-micro text-danger"
+                          title={task.errorMessage}
+                        >
+                          {task.errorMessage}
+                        </span>
+                      ) : null}
+                    </div>
+                    <span className="shrink-0 font-mono text-micro tabular-nums text-ink-mute">
+                      {task.aspectRatio}
+                    </span>
+                    <CardBadge
+                      tone={
+                        task.status === 'completed'
+                          ? 'ink'
+                          : task.status === 'failed'
+                            ? 'danger'
+                            : task.status === 'cancelled'
+                              ? 'quiet'
+                              : 'brand'
+                      }
+                    >
+                      {task.status === 'completed'
+                        ? '已完成'
                         : task.status === 'failed'
-                          ? 'danger'
+                          ? '失败'
                           : task.status === 'cancelled'
-                            ? 'quiet'
-                            : 'brand'
-                    }
-                  >
-                    {task.status === 'completed'
-                      ? '已完成'
-                      : task.status === 'failed'
-                        ? '失败'
-                        : task.status === 'cancelled'
-                          ? '已取消'
-                          : `生成中 · ${shownProgress}%`}
-                  </CardBadge>
+                            ? '已取消'
+                            : `生成中 · ${shownProgress}%`}
+                    </CardBadge>
+                  </div>
+                  {inFlight && (
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-gold-soft">
+                      <div
+                        className="relative h-full overflow-hidden rounded-full bg-gold transition-all duration-300"
+                        style={{ width: `${Math.max(8, Math.min(100, shownProgress))}%` }}
+                      >
+                        <span className="absolute inset-0 animate-shimmer bg-white/35" />
+                      </div>
+                    </div>
+                  )}
                 </button>
               );
             })}

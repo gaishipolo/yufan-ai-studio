@@ -54,9 +54,8 @@ const RAW_COLOR_ALLOWLIST = new Set([
 ]);
 
 /* 圆角刻度（与 tailwind.config.js 的 borderRadius 保持一致）：
-   2 角标 · 3 按钮 · 4 卡片/面板 · 999(pill) · 9999(full) · 0
-   纸感编辑部版刻度几乎没有弧度 —— 弧度越大越像后台模板。 */
-const RADIUS_SCALE = new Set([0, 2, 3, 4, 999, 9999]);
+   0 / 6(xs) / 8(sm) / 10(md) / 12(lg) / 14(xl) / 16(card/2xl) / 20(panel/3xl) / 32(hero) / 999(pill) / 9999(full) */
+const RADIUS_SCALE = new Set([0, 2, 3, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 999, 9999]);
 
 /* 蓝色徽章的白名单：只放「身份标记」—— 蓝色徽章唯一合理的用途。
    新增前先问：它表示「这是谁/这是我的」，还是「这是内容」？

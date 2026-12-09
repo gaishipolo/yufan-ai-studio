@@ -4,40 +4,225 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ===== OPPO Sans（官方 WOFF2，免费商用；离线时平滑回退到本地自托管字体栈） ===== */
+@font-face {
+  font-family: 'OPPO Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('https://code.oppo.com/content/dam/oppo/common/fonts/font2/new-font/OPPOSansOS2-5000-Regular.woff2')
+    format('woff2');
+}
+
+@font-face {
+  font-family: 'OPPO Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('https://code.oppo.com/content/dam/oppo/common/fonts/font2/new-font/OPPOSansOS2-5000-Medium.woff2')
+    format('woff2');
+}
+
+@font-face {
+  font-family: 'OPPO Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('https://code.oppo.com/content/dam/oppo/common/fonts/font2/new-font/OPPOSansOS2-5000-Medium.woff2')
+    format('woff2');
+}
+
+@font-face {
+  font-family: 'OPPO Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('https://code.oppo.com/content/dam/oppo/common/fonts/font2/new-font/OPPOSansOS2-5000-Medium.woff2')
+    format('woff2');
+}
+
+/* ===== 昼夜双主题光学玻璃设计令牌（白天：建筑暖白水晶玻璃 · 黑夜：黑曜石香槟金光学玻璃） ===== */
+:root {
+  --c-canvas: 239 236 230;
+  --c-canvas-deep: 228 222 212;
+  --c-surface: 245 242 236;
+  --c-panel: 255 254 251;
+  --c-panel-soft: 244 240 233;
+
+  --c-ink: 26 23 20;
+  --c-ink-soft: 84 74 65;
+  --c-ink-mute: 118 107 96;
+
+  --c-line: 223 215 202;
+  --c-line-soft: 234 227 215;
+  --c-line-strong: 196 182 162;
+
+  --c-primary: 34 25 18;
+  --c-primary-deep: 18 13 9;
+  --c-primary-soft: 239 232 220;
+  --c-primary-line: 194 172 142;
+
+  --c-cta: 34 25 18;
+  --c-cta-deep: 18 13 9;
+  --c-cta-ink: 250 246 240;
+
+  --c-gold: 163 123 67;
+  --c-gold-deep: 126 91 42;
+  --c-gold-soft: 244 236 223;
+  --c-gold-line: 215 190 148;
+
+  --c-brand: 178 66 36;
+  --c-brand-deep: 142 46 22;
+  --c-brand-soft: 249 235 230;
+  --c-brand-line: 229 191 177;
+
+  --c-ok: 56 104 74;
+  --c-ok-deep: 41 80 56;
+  --c-ok-soft: 235 243 237;
+  --c-ok-line: 201 221 207;
+
+  --c-warn: 146 106 42;
+  --c-warn-deep: 114 81 29;
+  --c-warn-soft: 248 241 226;
+  --c-warn-line: 228 210 174;
+
+  --c-danger: 178 66 36;
+  --c-danger-deep: 142 46 22;
+  --c-danger-soft: 249 235 230;
+  --c-danger-line: 229 191 177;
+
+  --c-quote: 132 96 54;
+  --c-stage: 15 14 13;
+  --c-scrim: 12 10 8;
+
+  /* 光学玻璃材质层变量（白天：纯净白晶磨砂） */
+  --glass-bar-bg: rgba(255, 253, 249, 0.64);
+  --glass-stage-bg: rgba(255, 253, 250, 0.54);
+  --glass-panel-bg: rgba(255, 254, 251, 0.72);
+  --glass-rail-bg: rgba(255, 253, 249, 0.52);
+  --glass-specular: rgba(255, 255, 255, 0.90);
+  --glass-rim: rgba(163, 123, 67, 0.16);
+  --glass-rim-hover: rgba(163, 123, 67, 0.36);
+
+  --ambient-bg:
+    radial-gradient(58% 52% at 78% 10%, rgba(214, 186, 142, 0.30) 0%, transparent 72%),
+    radial-gradient(52% 48% at 14% 86%, rgba(255, 255, 255, 0.88) 0%, transparent 72%),
+    radial-gradient(44% 44% at 48% 42%, rgba(186, 156, 118, 0.14) 0%, transparent 75%);
+
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 8px 26px rgba(34, 26, 18, 0.05), 0 1px 3px rgba(34, 26, 18, 0.03);
+  --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 14px 36px rgba(34, 26, 18, 0.08);
+  --shadow-pop: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 22px 54px rgba(28, 20, 12, 0.14);
+
+  --scroll-thumb: rgba(138, 120, 98, 0.36);
+  --scroll-thumb-hover: rgba(138, 120, 98, 0.56);
+}
+
+/* ===== 黑夜主题：阳极氧化黑曜石 × 烟熏光学玻璃 × 哑光香槟金 ===== */
+html[data-theme='dark'] {
+  --c-canvas: 11 10 9;
+  --c-canvas-deep: 7 6 6;
+  --c-surface: 20 17 15;
+  --c-panel: 27 23 20;
+  --c-panel-soft: 36 31 27;
+
+  --c-ink: 245 239 230;
+  --c-ink-soft: 206 194 178;
+  --c-ink-mute: 155 142 126;
+
+  --c-line: 54 46 39;
+  --c-line-soft: 42 36 30;
+  --c-line-strong: 82 70 58;
+
+  --c-primary: 143 106 52;
+  --c-primary-deep: 168 125 62;
+  --c-primary-soft: 42 33 24;
+  --c-primary-line: 110 82 43;
+
+  --c-cta: 243 236 225;
+  --c-cta-deep: 255 251 245;
+  --c-cta-ink: 20 16 12;
+
+  --c-gold: 207 175 123;
+  --c-gold-deep: 232 204 153;
+  --c-gold-soft: 40 33 23;
+  --c-gold-line: 98 78 48;
+
+  --c-brand: 201 83 54;
+  --c-brand-deep: 232 114 84;
+  --c-brand-soft: 45 25 20;
+  --c-brand-line: 96 48 36;
+
+  --c-ok: 77 135 99;
+  --c-ok-deep: 124 196 150;
+  --c-ok-soft: 22 36 28;
+  --c-ok-line: 44 74 56;
+
+  --c-warn: 184 139 66;
+  --c-warn-deep: 223 180 106;
+  --c-warn-soft: 39 31 20;
+  --c-warn-line: 82 64 38;
+
+  --c-danger: 201 83 54;
+  --c-danger-deep: 232 114 84;
+  --c-danger-soft: 45 25 20;
+  --c-danger-line: 96 48 36;
+
+  --c-quote: 208 169 112;
+  --c-stage: 8 7 6;
+  --c-scrim: 6 5 4;
+
+  /* 光学玻璃材质层变量（黑夜：烟熏蓝宝石晶面 + 白色微光边） */
+  --glass-bar-bg: rgba(20, 17, 15, 0.68);
+  --glass-stage-bg: rgba(24, 20, 17, 0.56);
+  --glass-panel-bg: rgba(32, 27, 23, 0.62);
+  --glass-rail-bg: rgba(24, 20, 17, 0.50);
+  --glass-specular: rgba(255, 246, 232, 0.14);
+  --glass-rim: rgba(255, 246, 232, 0.08);
+  --glass-rim-hover: rgba(207, 175, 123, 0.34);
+
+  --ambient-bg:
+    radial-gradient(58% 50% at 76% 12%, rgba(203, 168, 114, 0.15) 0%, transparent 70%),
+    radial-gradient(52% 48% at 14% 86%, rgba(112, 82, 50, 0.14) 0%, transparent 72%),
+    radial-gradient(40% 40% at 50% 48%, rgba(255, 255, 255, 0.025) 0%, transparent 75%);
+
+  --shadow-card: inset 0 1px 0 rgba(255, 246, 232, 0.12), 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-float: inset 0 1px 0 rgba(255, 246, 232, 0.16), 0 20px 50px rgba(0, 0, 0, 0.52);
+  --shadow-pop: inset 0 1px 0 rgba(255, 246, 232, 0.18), 0 28px 68px rgba(0, 0, 0, 0.65);
+
+  --scroll-thumb: rgba(207, 175, 123, 0.24);
+  --scroll-thumb-hover: rgba(207, 175, 123, 0.44);
+}
+
 @layer base {
   html,
   body,
   #root {
-    height: 100%;
+    min-height: 100%;
   }
 
   body {
-    /* 底色是「剪辑台上的垫板」，不是落地页。
-       以前那层径向白雾是通用 SaaS 的味道（每张后台都长这样），
-       换成一张极淡的方格：像工作台垫板，也像分镜表的格线 —— 
-       内容区是白的，格子只在四周的缝里露出来，暗示「这里是操作台」。 */
-    background-color: #e7e2d5;
-    background-image:
-      linear-gradient(rgba(23, 21, 15, .022) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(23, 21, 15, .022) 1px, transparent 1px);
-    background-size: 28px 28px;
-    color: #17150f;
-    /* 字体栈只在 tailwind.config.js 的 `fontFamily.sans` 里维护一份，
-       这里直接取用 —— 两处各写一遍，改主题时必有一处漏掉。 */
+    background-color: rgb(var(--c-canvas));
+    background-image: var(--ambient-bg);
+    background-attachment: fixed;
+    color: rgb(var(--c-ink));
     @apply font-sans;
-    font-size: 13px;
-    line-height: 1.55;
+    font-size: 15px;
+    line-height: 1.58;
+    font-feature-settings: 'tnum' 1;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition: background-color 280ms cubic-bezier(.22, 1, .36, 1), color 220ms ease;
   }
 
-  /* 键盘焦点兜底：组件各自画了 focus ring 的不受影响
-     （工具层的 `focus-visible:outline-none` 优先级更高），
-     这里只捞那些「完全没管焦点」的原生元素。 */
+  /* 彻底隐藏 Chromium 新版原生 select 下拉指示符，杜绝双箭头（▼ ⌄） */
+  select.appearance-none::picker-icon {
+    display: none;
+  }
+
   :focus-visible {
-    outline: 2px solid rgba(23, 21, 15, .55);
-    outline-offset: 1px;
+    outline: 2px solid rgb(var(--c-gold) / 0.8);
+    outline-offset: 2px;
   }
 
   ::-webkit-scrollbar {
@@ -45,23 +230,22 @@
     height: 8px;
   }
   ::-webkit-scrollbar-thumb {
-    background: #cdc4b0;
-    border-radius: 3px;
+    background: var(--scroll-thumb);
+    border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #b6ab94;
+    background: var(--scroll-thumb-hover);
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
 
   ::selection {
-    background: rgba(176, 57, 28, 0.16);
+    background: rgb(var(--c-gold) / 0.24);
   }
 }
 
 @layer utilities {
-  /* 交互控件统一的可见焦点环；不要在页面里重复拼一长串 ring class。 */
   .focus-ring {
     @apply outline-none;
   }
@@ -76,12 +260,9 @@
     display: none;
   }
 
-  /* 面板内部的滚动条：右栏只有 400px 宽，全局那根 8px 会把内容挤窄。
-     滑块要给明确底色 —— 只写宽度不写 thumb 时 Chrome 画出来是透明的，
-     看起来像"没有滚动条"。 */
   .scroll-thin {
     scrollbar-width: thin;
-    scrollbar-color: #c9bfa9 transparent;
+    scrollbar-color: var(--scroll-thumb) transparent;
   }
   .scroll-thin::-webkit-scrollbar {
     width: 6px;
@@ -92,71 +273,152 @@
   }
   .scroll-thin::-webkit-scrollbar-thumb {
     border-radius: 999px;
-    background-color: #c9bfa9;
+    background-color: var(--scroll-thumb);
   }
   .scroll-thin::-webkit-scrollbar-thumb:hover {
-    background-color: #b0a58d;
+    background-color: var(--scroll-thumb-hover);
   }
 
-  /* 纸面：台面的底色 + 一层极淡的纸纹。
-     纸感不是「换个米色」就完了 —— 平的米色仍然像后台，
-     得有一层看得见但说不出在哪的颗粒，才像纸。 */
-  .paper-surface {
-    background-color: #f2eee4;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.045'/%3E%3C/svg%3E");
-    background-size: 180px 180px;
+  /* ===== 光学磨砂玻璃层（只用于 L1 结构壳层，L2 表单内部控件保持高对比清晰底） ===== */
+  .glass-bar {
+    background-color: var(--glass-bar-bg);
+    backdrop-filter: blur(32px) saturate(165%);
+    -webkit-backdrop-filter: blur(32px) saturate(165%);
+    border-bottom: 1px solid var(--glass-rim);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.04);
   }
 
-  /* 落笔：页头那道栏目线从左往右画出来。
-     纸面编辑部的动作感是「落笔」，不是「弹入」——
-     320ms 的一次横向生长，刚好够眼睛跟上，又不至于变成动画秀。
-     「减弱动效」开启时，全局的 animation-duration 兜底会让它直接出现。 */
+  .glass-rail {
+    background-color: var(--glass-rail-bg);
+    backdrop-filter: blur(30px) saturate(155%);
+    -webkit-backdrop-filter: blur(30px) saturate(155%);
+    border: 1px solid var(--glass-rim);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* 保留 `.paper-surface` 类名兼容旧引用，升级为通透光学玻璃台面 */
+  .paper-surface,
+  .glass-stage {
+    background-color: var(--glass-stage-bg);
+    backdrop-filter: blur(34px) saturate(160%);
+    -webkit-backdrop-filter: blur(34px) saturate(160%);
+    border: 1px solid var(--glass-rim);
+    box-shadow: var(--shadow-card);
+  }
+
+  .glass-panel {
+    background-color: var(--glass-panel-bg);
+    backdrop-filter: blur(26px) saturate(155%);
+    -webkit-backdrop-filter: blur(26px) saturate(155%);
+    border: 1px solid var(--glass-rim);
+    box-shadow: var(--shadow-card);
+    transition: border-color 220ms cubic-bezier(.22, 1, .36, 1),
+      box-shadow 220ms cubic-bezier(.22, 1, .36, 1),
+      transform 220ms cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .glass-card-interactive:hover {
+    border-color: var(--glass-rim-hover);
+    box-shadow: var(--shadow-float);
+    transform: translateY(-2px);
+  }
+
+  /* 主按钮高奢流光扫过微动效 */
+  .cta-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+  .cta-sheen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      110deg,
+      transparent 22%,
+      rgba(246, 224, 178, 0.28) 48%,
+      transparent 74%
+    );
+    transform: translateX(-115%);
+    transition: transform 620ms cubic-bezier(.22, 1, .36, 1);
+  }
+  .cta-sheen:hover::after {
+    transform: translateX(115%);
+  }
+
+  /* 登录页左侧文字护航暗角：确保 3D 丝绸亮脊飘过时文字仍保持 AA 级高对比 */
+  .login-hero-scrim {
+    background: radial-gradient(
+      62% 72% at 24% 52%,
+      rgb(var(--c-canvas) / 0.72) 0%,
+      rgb(var(--c-canvas) / 0.28) 54%,
+      transparent 82%
+    );
+  }
+
+  /* 落笔动效：页头香槟金发丝双栏线 */
   .ink-rule {
     transform-origin: left center;
-    animation: inkRule .32s cubic-bezier(.22, .61, .36, 1) both;
+    animation: inkRule .38s cubic-bezier(.22, 1, .36, 1) both;
   }
 
   @keyframes inkRule {
-    from { transform: scaleX(0); }
-    to { transform: scaleX(1); }
+    from {
+      transform: scaleX(0);
+      opacity: 0.4;
+    }
+    to {
+      transform: scaleX(1);
+      opacity: 1;
+    }
   }
 
-  /* 胶片齿孔边：顶栏下沿那一道。
-     整站只在这一处用 —— 它是「这是一个剪片的地方」的落款，
-     不是装饰纹样，别处不要再铺。
-
-     以前它是 5px 高的浅色虚线，缩在截图里几乎看不见 —— 一条
-     只有「知道它存在」的人才认得出的装饰，等于没有。现在做成
-     真齿孔：7px 高的带子里，3px 的方孔一格一格排开，下沿再压
-     一根发丝线。片头那道标记，本来就该是认得出来的。 */
+  /* 极细金属胶片齿孔签章 */
   .film-edge {
-    height: 5px;
-    background-color: rgba(251, 249, 244, .82);
+    height: 4px;
+    background-color: transparent;
     background-image: repeating-linear-gradient(
       90deg,
-      rgba(23, 21, 15, .13) 0 6px,
-      transparent 6px 15px
+      rgb(var(--c-gold) / 0.24) 0 6px,
+      transparent 6px 16px
     );
-    background-size: 100% 2px;
+    background-size: 100% 1.5px;
     background-repeat: repeat-x;
     background-position: 0 center;
-    border-bottom: 1px solid rgba(23, 21, 15, .10);
   }
 
-  /* 深色底上的胶片齿孔边：登录页的品牌面板用它。
-     和顶栏那道是同一个签名，只是反色 —— 深底上齿孔要亮，浅底上要暗。 */
   .film-edge-dark {
     background-color: transparent;
     background-image: repeating-linear-gradient(
       90deg,
-      rgba(255, 255, 255, .22) 0 6px,
-      transparent 6px 15px
+      rgba(232, 204, 153, 0.28) 0 6px,
+      transparent 6px 16px
     );
-    border-bottom: none;
+  }
+
+  /* 状态纹理 */
+  .tex-dots {
+    background-image: radial-gradient(rgb(var(--c-ink) / 0.34) 1px, transparent 1.2px);
+    background-size: 5px 5px;
+  }
+
+  .tex-stripe-brand {
+    background-image: repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.42) 0 3px,
+      transparent 3px 6px
+    );
+  }
+
+  .tex-stripe-ink {
+    background-image: repeating-linear-gradient(
+      45deg,
+      rgb(var(--c-ink) / 0.38) 0 2px,
+      transparent 2px 4px
+    );
   }
 }
 
-/* 动效是调味，不是主菜。系统里说了「减弱动效」就别自作主张。 */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -165,27 +427,5 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-}
-
-
-/* ===== 状态纹理（提案 §1.1） =====
-   纸面只有一种彩（朱红）。状态不再靠新颜色区分，靠质感：
-   网点＝墨点铺开的进行中，斜纹＝正在动的进度带。 */
-@layer utilities {
-  /* 墨网点：图表里的「进行中」段、占位稿。 */
-  .tex-dots {
-    background-image: radial-gradient(rgba(23, 21, 15, .38) 1px, transparent 1.2px);
-    background-size: 5px 5px;
-  }
-
-  /* 朱红斜纹：压在朱红进度条上的浅斜纹，表示「还在动」。 */
-  .tex-stripe-brand {
-    background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, .45) 0 3px, transparent 3px 6px);
-  }
-
-  /* 墨斜纹：图例里区分「进行中」与「已产出」的第二种墨。 */
-  .tex-stripe-ink {
-    background-image: repeating-linear-gradient(45deg, rgba(23, 21, 15, .42) 0 2px, transparent 2px 4px);
   }
 }

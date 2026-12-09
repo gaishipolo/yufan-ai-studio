@@ -14,37 +14,31 @@ import {
   APP_VERSION,
   LOGIN_PATH,
 } from '@/shared/config/app';
+import { useThemeStore } from '@/shared/theme/theme';
 import { FullPageLoader } from '@/shared/ui/FullPageLoader';
 import { BrandMark, Notice, Toaster } from '@/shared/ui';
+import { ThemeSwitch } from '@/widgets/top-bar/ThemeSwitch';
+import { SilkClothCanvas } from './SilkClothCanvas';
 
-/**
- * 会话结束的说明文案。
- * 「主动退出」不在此列——用户自己点的按钮，不需要再解释；
- * 其余都是被迫的，得让用户知道不是自己操作错了。
- */
 const SESSION_ENDED_NOTICE: Partial<Record<SignOutReason, string>> = {
   expired: '登录状态已过期，请重新登录后继续。',
   unauthorized: '登录状态已失效（可能已在别处被重置），请重新登录。',
   external: '此账号已在其他标签页退出登录。',
-  // 不是故障：后端改密会吊销全部会话（安全属性），所以要说清"这是刚才那个操作的结果"
   password: '密码已修改，所有设备已退出登录，请用新密码重新登录。',
 };
 
 /**
- * 登录页（`layout: 'bare'`，不套外壳）。
+ * 奢品 3D 流金丝绸登录页（`layout: 'bare'`）。
  *
- * 三种进入方式都要正确处理：
- * 1. 未登录直接打开 → 显示表单，登录后进「该用户能打开的第一个页面」；
- * 2. 被守卫从深链接拦过来 → 登录后回到原地址（`location.state.from`）；
- * 3. 已登录又访问 /login → 直接放行，不要出现「已登录还能看见登录页」。
- *
- * 另外 `location.state.reason` 会带来「会话为什么结束」，用于顶部提示。
+ * 全屏 Three.js 实时飘动香槟金真丝画布 + 悬浮光学磨砂玻璃登录舱；
+ * 完整保留会话恢复、权限落地页与深链接回跳逻辑。
  */
 export default function LoginPage() {
   const status = useSessionStatus();
   const subject = useSubject();
   const registry = useRegistry();
   const location = useLocation();
+  const theme = useThemeStore((state) => state.theme);
   const state = location.state as LoginRedirectState | null;
   const from = state?.from;
   const notice = state?.reason ? SESSION_ENDED_NOTICE[state.reason] : undefined;
@@ -52,109 +46,109 @@ export default function LoginPage() {
   if (status === 'loading') return <FullPageLoader label="正在恢复登录状态…" />;
 
   if (status === 'authenticated') {
-    // 深链接被守卫拦过来时原路返回；否则落到该用户能打开的第一个页面。
-    // 判据与侧栏同源（firstAccessiblePath 走 navGroups + can），
-    // 不会把只有「生图」权限的人丢进无权访问的任务中心。
     const target = from && from !== LOGIN_PATH ? from : firstAccessiblePath(subject, registry);
     return <Navigate to={target} replace />;
   }
 
   return (
-    <div className="grid min-h-screen md:grid-cols-[1.05fr_minmax(0,1fr)]">
-      {/* 品牌区：移动端隐藏，避免把小屏的登录表单挤出首屏 */}
-      {/* 品牌区：墨底纸字。深青渐变是上一代的配色，
-          跟整套纸墨语言打架 —— 换成一块墨，像报纸的封面版。 */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-ink p-10 text-surface md:flex">
-        {/* 胶片齿孔边：和顶栏那道是同一个签名，只是反色。
-            登录页是这套视觉语言的第一次亮相 —— 签名要在这里也出现，
-            否则品牌面板和内页像两个产品。 */}
-        <div className="film-edge film-edge-dark absolute inset-x-0 top-0" aria-hidden />
+    <div className="relative min-h-screen overflow-hidden bg-canvas text-ink">
+      {/* Three.js 实时 3D 飘动香槟金真丝画布 */}
+      <SilkClothCanvas theme={theme} />
 
-        <div
-          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-login-glow"
-          aria-hidden
-        />
+      {/* 极克制的左侧文字护航遮罩，让大面积实拍真丝完整透出 */}
+      <div
+        aria-hidden="true"
+        className="login-hero-scrim pointer-events-none fixed inset-0 z-0 opacity-85"
+      />
 
-        <div className="relative flex items-center gap-2.5">
-          <BrandMark size={32} />
+      {/* 顶栏浮层：纯代码高精 YF Logo + 昼夜主题切换 */}
+      <header className="relative z-10 mx-auto flex max-w-[1440px] items-center justify-between px-6 pt-6 md:px-12 md:pt-8">
+        <div className="flex items-center gap-3.5 rounded-pill border border-line/60 bg-panel/55 px-4 py-2 shadow-float backdrop-blur-2xl">
+          <BrandMark size={36} />
           <div className="flex flex-col leading-none">
-            <b className="font-serif text-lead font-bold tracking-[3px] text-surface">{APP_BRAND}</b>
-            <span className="mt-1 font-mono text-micro tracking-[1.8px] text-surface/55">{APP_BRAND_EN}</span>
+            <b className="text-lead font-semibold tracking-[.22em] text-ink">{APP_BRAND}</b>
+            <span className="mt-1 font-mono text-micro font-medium tracking-[.22em] text-gold-deep">
+              {APP_BRAND_EN}
+            </span>
           </div>
-          <div className="h-4 w-px bg-surface/25" />
-          <span className="text-sm font-semibold tracking-[.3px] text-surface/85">{APP_NAME}</span>
+          <div className="hidden h-5 w-px bg-line-strong sm:block" />
+          <span className="hidden text-body font-medium tracking-[.04em] text-ink-soft sm:inline">
+            {APP_NAME}
+          </span>
         </div>
 
-        <div className="relative max-w-[420px]">
-          {/* 大字报式标题：38px、紧字距。中文标题在这么大的字号下
-              不适合加粗，600 足够压住画面，又留得住笔画。 */}
-          <p className="font-serif text-hero font-semibold tracking-[-.6px]">
+        <ThemeSwitch />
+      </header>
+
+      {/* 主体：左宏大品牌叙事 + 右悬浮液态光学玻璃登录舱 */}
+      <div className="relative z-10 mx-auto grid min-h-[calc(100vh-96px)] max-w-[1440px] items-center gap-10 px-6 py-10 md:grid-cols-[1.15fr_minmax(0,440px)] md:px-12 lg:gap-16">
+        <aside className="hidden flex-col justify-center animate-fadeIn md:flex">
+          <div className="inline-flex w-fit items-center gap-2 rounded-pill border border-gold-line bg-panel/65 px-3.5 py-1.5 font-mono text-micro font-medium tracking-[.16em] text-gold-deep shadow-card backdrop-blur-xl">
+            <span className="h-1.5 w-1.5 rounded-full bg-gold" aria-hidden />
+            AI CINEMA STUDIO · {APP_VERSION}
+          </div>
+
+          <p className="mt-6 text-hero font-semibold leading-[1.16] tracking-[-.02em] text-ink">
             从一句创意
             <br />
             到可直接投放的短视频
           </p>
-          <p className="mt-4 text-body leading-[1.75] text-surface/70">
+
+          <p className="mt-5 max-w-[460px] text-lead leading-[1.7] text-ink">
             分镜、生成、素材与审核在同一条流水线上完成，
             团队按角色分工，权限精确到按钮。
           </p>
 
-          {/* 卖点之间用发丝线分开，不靠间距堆 —— 深色底上的一条线
-              比一层淡背景更安静，也更像编辑部排版而不是 PPT。 */}
-          <ul className="mt-7 border-t border-surface/15">
-            {['全链路任务追踪，失败自动重试', '模型与时长按项目统一配置', '账号、角色、权限点三件套'].map(
-              (item) => (
+          <div className="mt-8 max-w-[440px] rounded-panel border border-gold-line/60 bg-panel/65 p-5 shadow-float backdrop-blur-2xl">
+            <ul className="divide-y divide-line/70">
+              {[
+                '全链路任务追踪，失败自动重试',
+                '多模型与时长按项目统一编排',
+                '账号、角色、权限点三层精细管控',
+              ].map((item) => (
                 <li
                   key={item}
-                  className="flex items-center gap-2 border-b border-surface/15 py-2.5 text-body text-surface/85"
+                  className="flex items-center gap-2.5 py-2.5 text-body text-ink first:pt-0 last:pb-0"
                 >
-                  {/* 朱红圆点：编辑部的红笔标记 —— 只在「要读的那几行」上出现 */}
-                  <Sparkles size={12} className="shrink-0 text-brand" aria-hidden />
-                  {item}
+                  <Sparkles size={14} className="shrink-0 text-gold" aria-hidden />
+                  <span>{item}</span>
                 </li>
-              ),
-            )}
-          </ul>
-        </div>
-
-        <p className="relative font-mono text-meta tracking-[.08em] text-surface/55">
-          © 2026 {APP_BRAND} {APP_BRAND_EN} · {APP_VERSION}
-        </p>
-      </aside>
-
-      <main className="flex flex-col items-center justify-center px-6 py-12">
-        <div className="w-full max-w-[336px]">
-          <div className="mb-6 flex items-center gap-2 md:hidden">
-            <BrandMark size={26} />
-            <b className="shrink-0 whitespace-nowrap font-serif text-lead font-bold tracking-[3px] text-ink">
-              {APP_BRAND}
-            </b>
-            <span className="whitespace-nowrap text-body font-semibold text-ink">{APP_NAME}</span>
+              ))}
+            </ul>
           </div>
 
-          <h1 className="text-title font-bold tracking-[.3px] text-ink">登录</h1>
-          {/* 「使用工作台账号登录」是废话（这里只有一种登录方式）；
-              「登录即表示同意内部使用规范」全站找不到那个规范页面 ——
-              指着一个不存在的地方不算解释。真正有用的只有「忘记密码找谁」。 */}
-          <p className="mt-1.5 text-meta leading-[1.6] text-ink-mute">
-            忘记密码请联系管理员重置。
+          <p className="mt-8 font-mono text-meta tracking-[.1em] text-ink-soft">
+            © 2026 {APP_BRAND} {APP_BRAND_EN} · INTERNAL STUDIO EDITION
           </p>
+        </aside>
 
-          {notice && (
-            <Notice tone="warning" className="mt-3">
-              <span className="flex items-start gap-1.5">
-                <Info size={12} className="mt-[2px] shrink-0" aria-hidden />
-                {notice}
-              </span>
-            </Notice>
-          )}
+        <main className="mx-auto w-full max-w-[420px] animate-popIn">
+          <div className="glass-panel rounded-panel border border-gold-line/70 p-7 shadow-pop sm:p-8">
+            <div className="mb-6">
+              <div className="font-mono text-micro font-medium tracking-[.2em] text-gold-deep">
+                STUDIO ACCESS
+              </div>
+              <h1 className="mt-1.5 text-display font-semibold tracking-[-.01em] text-ink">
+                登录
+              </h1>
+              <p className="mt-1.5 text-xs leading-[1.6] text-ink-mute">
+                忘记密码请联系管理员重置。
+              </p>
+            </div>
 
-          <div className="mt-4 rounded-panel border border-line-soft bg-panel p-4">
-            {/* 跳转由上面的 authenticated 分支完成：会话一变就重定向，
-                在表单里再 navigate 一次只会多一条历史记录 */}
+            {notice && (
+              <Notice tone="warning" className="mb-4">
+                <span className="flex items-start gap-1.5">
+                  <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+                  {notice}
+                </span>
+              </Notice>
+            )}
+
             <LoginForm />
           </div>
-        </div>
-      </main>
+        </main>
+      </div>
 
       <Toaster />
     </div>

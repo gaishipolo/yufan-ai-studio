@@ -40,6 +40,7 @@ export default defineConfig(({ mode }) => {
           manualChunks: {
             react: ['react', 'react-dom', 'react-router-dom'],
             query: ['@tanstack/react-query', 'axios'],
+            three: ['three'],
           },
         },
       },

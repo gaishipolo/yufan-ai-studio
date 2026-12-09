@@ -5,27 +5,19 @@ import { cn } from '@/shared/lib/cn';
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
-/* 按钮是 3px 直角（rounded-md）—— 不是风格偏好，是**形状语言**：
-   药丸和直角放在同一屏里，用户要重新读一遍「这个能不能点」；
-   全站统一成直角（DESIGN.md：动作按钮不做成药丸），
-   「能点的」和「只是内容的」在形状上就分开了。
-   主按钮是**实心 + 无投影**：浮起来的墨底会跟焦点环打架，
-   也让一屏里几个主按钮互相抢眼；实心色块本身已经足够「按我」。 */
 const VARIANTS: Record<ButtonVariant, string> = {
-  /* 墨块，不是蓝块。纸感编辑部里没有「蓝色按钮」这种东西 ——
-     主动作就是一块墨，按下去是更深的墨。 */
   primary:
-    'bg-cta text-white border border-cta hover:bg-cta-deep active:bg-cta-deep',
+    'cta-sheen bg-cta text-cta-ink border border-cta shadow-card hover:bg-cta-deep hover:-translate-y-px active:translate-y-0',
   secondary:
-    'bg-panel text-ink-soft border border-line-strong hover:border-ink hover:text-ink hover:bg-panel-soft',
-  ghost: 'bg-transparent text-ink-soft border border-transparent hover:bg-panel-soft hover:text-ink',
+    'bg-panel/85 text-ink-soft border border-line-strong hover:border-gold-line hover:text-ink hover:bg-panel',
+  ghost: 'bg-transparent text-ink-soft border border-transparent hover:bg-panel/70 hover:text-ink',
   danger: 'bg-danger text-white border border-danger hover:brightness-95',
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: 'h-7 px-2.5 text-xs gap-1.5',
-  md: 'h-8 px-3 text-xs gap-1.5',
-  lg: 'h-9 px-3.5 text-body gap-2',
+  sm: 'h-8 px-3 text-xs gap-1.5',
+  md: 'h-9 px-3.5 text-xs gap-1.5',
+  lg: 'h-11 px-4.5 text-body gap-2',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -46,8 +38,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={rest.type ?? 'button'}
       disabled={disabled || loading}
       className={cn(
-        /* 直角、微字距、只换颜色不换形状 —— 纸上的按钮不该有药丸。 */
-        'inline-flex items-center justify-center whitespace-nowrap rounded-md font-semibold tracking-[.02em] transition-colors duration-150',
+        'inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium tracking-[.02em] transition-all duration-200 ease-smooth',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
         'focus-visible:ring-offset-1 focus-visible:ring-offset-panel',
         'disabled:cursor-not-allowed disabled:opacity-50',
@@ -58,7 +49,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       )}
       {...rest}
     >
-      {loading ? <Loader2 size={13} className="animate-spin" /> : icon}
+      {loading ? <Loader2 size={14} className="animate-spin" /> : icon}
       {children}
     </button>
   );
