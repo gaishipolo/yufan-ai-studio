@@ -1308,3 +1308,114 @@ def test_fetch_upstream_models_shares_error_classification() -> None:
         asyncio.run(
             fetch_upstream_models("https://x.example/v1", "sk", transport=transport(500, {"x": 1}))
         )
+
+
+# --------------------------------------------------------------------------- #
+# 压缩响应：httpx 已在 aiter_bytes() 解压，重建 response 不能保留传输头
+# （否则 .json() 二次解压 → zlib -3）
+# --------------------------------------------------------------------------- #
+
+
+def _compressed_json(payload: object, encoding: str) -> bytes:
+    import gzip
+    import json
+    import zlib
+
+    raw = json.dumps(payload).encode("utf-8")
+    if encoding == "gzip":
+        return gzip.compress(raw)
+    return zlib.compress(raw)
+
+
+def _compressed_response(status: int, payload: object, encoding: str) -> httpx.Response:
+    return httpx.Response(
+        status,
+        content=_compressed_json(payload, encoding),
+        headers={"content-encoding": encoding, "content-type": "application/json"},
+    )
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
+def test_fetch_upstream_models_handles_compressed_json(encoding: str) -> None:
+    import asyncio
+
+    from infra.llm.client import fetch_upstream_models
+
+    transport = httpx.MockTransport(
+        lambda _request: _compressed_response(
+            200, {"data": [{"id": "qwen-max"}, {"id": "qwen-plus"}]}, encoding
+        )
+    )
+
+    ids = asyncio.run(
+        fetch_upstream_models("https://x.example/v1", "sk", transport=transport)
+    )
+
+    assert ids == ["qwen-max", "qwen-plus"]
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
+def test_chat_completion_handles_compressed_json(encoding: str) -> None:
+    import asyncio
+
+    payload = {
+        "id": "chatcmpl-gzip",
+        "model": "qwen-plus",
+        "choices": [
+            {"message": {"role": "assistant", "content": "压缩回复"}, "finish_reason": "stop"}
+        ],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
+    }
+    client, _ = client_recording(
+        lambda _request: _compressed_response(200, payload, encoding)
+    )
+
+    response = asyncio.run(client.complete(request_with_history()))
+
+    assert response.text == "压缩回复"
+
+
+def test_compressed_error_body_keeps_upstream_detail() -> None:
+    """错误响应也走重建：gzip 的 429 正文仍要能读出上游 message。"""
+    import asyncio
+
+    client, _ = client_recording(
+        lambda _request: _compressed_response(
+            429, {"error": {"message": "quota gzip exceeded"}}, "gzip"
+        )
+    )
+
+    with pytest.raises(RateLimited) as exc_info:
+        asyncio.run(client.complete(request_with_history()))
+
+    assert "quota gzip exceeded" in str(exc_info.value)
+
+
+def test_decoded_response_drops_transport_headers() -> None:
+    import gzip
+
+    from infra.llm.client import _decoded_response
+
+    raw = httpx.Response(
+        200,
+        headers={
+            "content-encoding": "gzip",
+            "content-length": "999",
+            "transfer-encoding": "chunked",
+            "content-type": "application/json; charset=utf-8",
+        },
+        content=gzip.compress(b'{"ok": true}'),
+        request=httpx.Request("GET", "https://x.example/v1/models"),
+    )
+
+    rebuilt = _decoded_response(raw, b'{"ok": true}')
+
+    assert rebuilt.headers.get("content-encoding") is None
+    # 原值 999 不能保留（过滤掉；httpx 视实现可能补一个正确值）
+    assert rebuilt.headers.get("content-length") in {
+        None,
+        str(len(b'{"ok": true}')),
+    }
+    assert rebuilt.headers.get("transfer-encoding") is None
+    assert rebuilt.headers.get("content-type", "").startswith("application/json")
+    assert rebuilt.json() == {"ok": True}

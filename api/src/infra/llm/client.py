@@ -361,12 +361,7 @@ class OpenAICompatibleClient:
                 content = await _read_capped(raw, MAX_RESPONSE_BYTES, what="LLM 响应")
             # 用已读出来的字节重建一个 response：错误分类那几个 helper
             # （extract_detail / extract_code）要的是 response.text 与 response.json()。
-            response = httpx.Response(
-                raw.status_code,
-                headers=raw.headers,
-                content=content,
-                request=raw.request,
-            )
+            response = _decoded_response(raw, content)
             if response.status_code >= 400:
                 # 上游错误正文可能回显 key；先脱敏再构造异常，args/message 都不带明文。
                 detail = self._redact(extract_detail(response))
@@ -429,6 +424,30 @@ async def _read_capped(response: httpx.Response, limit: int, *, what: str) -> by
     return b"".join(chunks)
 
 
+_TRANSPORT_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
+
+
+def _decoded_response(raw: httpx.Response, content: bytes) -> httpx.Response:
+    """用已解压的字节重建响应：丢掉传输层头，避免 `.json()` 二次解压。
+
+    `aiter_bytes()` 返回的是 httpx **已按 content-encoding 解码**的字节；
+    原 headers 仍带 `content-encoding: gzip`，重建后 `.json()` 会再解一次
+    （zlib -3 / httpx.DecodingError）。content-length / transfer-encoding
+    对已读出的字节同样失真，一起去掉；content-type 等保留。
+    """
+    headers = [
+        (key, value)
+        for key, value in raw.headers.multi_items()
+        if key.lower() not in _TRANSPORT_HEADERS
+    ]
+    return httpx.Response(
+        raw.status_code,
+        headers=headers,
+        content=content,
+        request=raw.request,
+    )
+
+
 def _int_or_zero(value: object) -> int:
     """usage 字段畸形时按 0 处理：请求已经送达并可能计费，不能因此 500。
 
@@ -462,12 +481,7 @@ async def fetch_upstream_models(
                 "GET", url, headers={"Authorization": f"Bearer {api_key}"}
             ) as raw:
                 content = await _read_capped(raw, MAX_RESPONSE_BYTES, what="模型列表响应")
-            response = httpx.Response(
-                raw.status_code,
-                headers=raw.headers,
-                content=content,
-                request=raw.request,
-            )
+            response = _decoded_response(raw, content)
     except httpx.HTTPError as exc:
         raise UpstreamError(f"拉取模型列表失败：{exc}") from exc
     if response.status_code >= 400:
