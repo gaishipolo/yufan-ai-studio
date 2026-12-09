@@ -31,6 +31,7 @@ from modules.mixcut.dependencies import (
     MixcutFrameworkReadDep,
     MixcutFrameworkWriteAnyDep,
     MixcutFrameworkWriteDep,
+    MixcutLimitsReadDep,
     MixcutOrderCreateDep,
     MixcutOrderReadDep,
     MixcutOrderServiceDep,
@@ -74,6 +75,7 @@ from modules.mixcut.schema import (
     MixcutFolderIn,
     MixcutFolderOut,
     MixcutFolderPatchIn,
+    MixcutLimitsOut,
     MixcutOrderIn,
     MixcutOrderOut,
     MixcutOrderPatchIn,
@@ -94,12 +96,22 @@ from modules.mixcut.schema import (
     MixcutTaxonomyOut,
     MixcutTaxonomyPatchIn,
 )
+from modules.mixcut.scope_config import get_scope_limits
 
 router = APIRouter(
     prefix="/mixcut",
     tags=["混剪"],
     dependencies=[Depends(rate_limit("mixcut.api", limit=120))],
 )
+
+
+@router.get("/limits", summary="混剪范围限制（只读）")
+async def get_mixcut_limits(actor: MixcutLimitsReadDep) -> ApiResponse[MixcutLimitsOut]:
+    # 每次请求现读访问器：运维改值后下一次调用即生效，不做进程内缓存。
+    limits = get_scope_limits()
+    return ApiResponse.ok(
+        MixcutLimitsOut(cut_max_duration_sec=float(limits.cut_max_duration_sec))
+    )
 
 
 @router.post("/orders/estimate", summary="预估能出几条")

@@ -699,6 +699,18 @@ class MixcutEstimateOut(CamelModel):
     global_cut_max_duration_sec: float | None = None
 
 
+class MixcutLimitsOut(CamelModel):
+    """只读的运维范围限制：配方编辑器拿它当输入上界。
+
+    只回传一个值：成片时长上限。前端按整数取整后当 `max` 用；缺失/旧后端
+    404 时按「暂时拿不到全局上限」处理。
+    """
+
+    #: 运维全局的成片时长上限（秒）；float 对齐
+    #: `MixcutEstimateOut.global_cut_max_duration_sec`
+    cut_max_duration_sec: float
+
+
 class MixcutPoolPreviewIn(CamelModel):
     """补充/取消选择器的数据源：一次只解析一段。"""
 

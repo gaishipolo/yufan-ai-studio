@@ -12,6 +12,10 @@ import { FrameworkDrawer } from './FrameworkDrawer';
 const h = vi.hoisted(() => ({
   list: { current: {} as Record<string, unknown> },
   listRefetch: vi.fn(),
+  limits: { current: {} as Record<string, unknown> },
+  // 模拟「关闭→打开」只发一次请求：React Query 在 enabled=true 时才取数
+  limitsEnabled: { current: false },
+  limitsRequestCount: { current: 0 },
   createMutate: vi.fn(),
   updateMutate: vi.fn(),
   removeMutate: vi.fn(),
@@ -19,6 +23,12 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
+  useMixcutLimits: (options: { enabled?: boolean } = {}) => {
+    const enabled = options.enabled ?? true;
+    if (enabled && !h.limitsEnabled.current) h.limitsRequestCount.current += 1;
+    h.limitsEnabled.current = enabled;
+    return h.limits.current;
+  },
   useMixcutFrameworks: () => h.list.current,
   useSaveMixcutFramework: () => ({
     create: { mutate: h.createMutate, isPending: false },
@@ -55,10 +65,10 @@ const LIMIT_ERROR = new ApiError('成片时长上限不能超过运维全局上�
   globalCutMaxDurationSec: 90,
 });
 
-function renderDrawer() {
+function renderDrawer(open = true) {
   return render(
     <FrameworkDrawer
-      open
+      open={open}
       categories={CATEGORIES}
       tags={[]}
       onClose={vi.fn()}
@@ -72,6 +82,14 @@ beforeEach(() => {
   h.removeMutate.mockReset();
   h.toastMock.mockReset();
   h.list.current = { data: [], isLoading: false, isError: false, error: null };
+  h.limits.current = {
+    data: { cutMaxDurationSec: 90 },
+    isLoading: false,
+    isError: false,
+    error: null,
+  };
+  h.limitsEnabled.current = false;
+  h.limitsRequestCount.current = 0;
 });
 
 describe('框架管理 · 错误翻译', () => {
@@ -143,7 +161,7 @@ describe('框架管理 · 数值输入夹紧', () => {
     const user = userEvent.setup();
     renderDrawer();
 
-    const input = screen.getByLabelText('框架同一素材全单最多使用次数');
+    const input = screen.getByLabelText('同一素材全单最多使用次数');
     fireEvent.change(input, { target: { value: '51' } });
     expect(input).toHaveValue(50);
 
@@ -240,5 +258,151 @@ describe('框架管理 · 列表加载状态', () => {
   it('成功且为空时显示「还没有框架」', () => {
     renderDrawer();
     expect(screen.getByText('还没有框架')).toBeInTheDocument();
+  });
+});
+
+describe('框架管理 · 成片时长上限（取自 /mixcut/limits）', () => {
+  const FRAMEWORK_CUT60: MixcutFrameworkOut = {
+    ...FRAMEWORK,
+    config: {
+      ...FRAMEWORK.config,
+      limits: { assetMaxUsesPerOrder: 1, cutMaxDurationSec: 60 },
+    },
+  };
+
+  it('全局 90：输入 120 夹到 90，并写进保存 body', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '120' } });
+    expect(input).toHaveValue(90);
+
+    await user.type(screen.getByPlaceholderText('例如：头灯号-日常迭代'), '上限配方');
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+
+    expect(h.createMutate.mock.calls[0][0]).toMatchObject({
+      config: { limits: { cutMaxDurationSec: 90 } },
+    });
+  });
+
+  it('全局 120、已存 60：再输 80 保持 80（防棘轮），提示用「这份配方」', async () => {
+    const user = userEvent.setup();
+    h.list.current = {
+      data: [FRAMEWORK_CUT60],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    h.limits.current = {
+      data: { cutMaxDurationSec: 120 },
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    renderDrawer();
+
+    await user.click(screen.getByRole('button', { name: /日常配方/ }));
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    expect(input).toHaveValue(60);
+
+    fireEvent.change(input, { target: { value: '80' } });
+    expect(input).toHaveValue(80);
+    expect(
+      screen.getByText(/这份配方的上限；当前全局上限 120 秒/),
+    ).toBeInTheDocument();
+  });
+
+  it('全局值缺失或接口失败：不夹上界、给中性提示、不抛错', () => {
+    h.limits.current = {
+      data: { cutMaxDurationSec: null },
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    const view = renderDrawer();
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(input).toHaveValue(500);
+    expect(screen.getByText(/暂时拿不到全局上限/)).toBeInTheDocument();
+
+    // 接口失败时也不能拿旧数字当上界
+    h.limits.current = {
+      data: { cutMaxDurationSec: 90 },
+      isLoading: false,
+      isError: true,
+      error: new Error('limits 503'),
+    };
+    view.rerender(
+      <FrameworkDrawer open categories={CATEGORIES} tags={[]} onClose={vi.fn()} />,
+    );
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(input).toHaveValue(500);
+    expect(screen.getByText(/暂时拿不到全局上限/)).toBeInTheDocument();
+  });
+
+  it('留空写 undefined（继承运维全局）', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '30' } });
+    expect(input).toHaveValue(30);
+    fireEvent.change(input, { target: { value: '' } });
+
+    await user.type(screen.getByPlaceholderText('例如：头灯号-日常迭代'), '继承全局');
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+
+    const body = h.createMutate.mock.calls[0][0] as {
+      config: { limits?: { cutMaxDurationSec?: number } };
+    };
+    expect(body.config.limits?.cutMaxDurationSec).toBeUndefined();
+  });
+
+  it('保存返回超全局上限时，toast 含具体秒数（沿用统一翻译）', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+
+    await user.type(screen.getByPlaceholderText('例如：头灯号-日常迭代'), '超限配方');
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+    const options = h.createMutate.mock.calls[0][1] as {
+      onError: (error: unknown) => void;
+    };
+    options.onError(LIMIT_ERROR);
+
+    expect(h.toastMock).toHaveBeenCalledWith(
+      expect.stringContaining('这一单要 120 秒，运维全局上限是 90 秒'),
+    );
+  });
+
+  it('抽屉只有一个「同一素材最多用」输入（共享组件替换旧实现）', () => {
+    renderDrawer();
+
+    expect(screen.getAllByLabelText('同一素材全单最多使用次数')).toHaveLength(1);
+    expect(
+      screen.queryByLabelText('框架同一素材全单最多使用次数'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('enabled：抽屉关闭不请求，打开时请求一次', () => {
+    const view = renderDrawer(false);
+    expect(h.limitsRequestCount.current).toBe(0);
+
+    view.rerender(
+      <FrameworkDrawer open categories={CATEGORIES} tags={[]} onClose={vi.fn()} />,
+    );
+    expect(h.limitsRequestCount.current).toBe(1);
+  });
+
+  it('两个上限输入带可见键盘焦点指示（focus-ring 工具类）', () => {
+    renderDrawer();
+
+    expect(
+      screen.getByLabelText('单条成片时长上限（秒）').className,
+    ).toContain('focus-ring');
+    expect(
+      screen.getByLabelText('同一素材全单最多使用次数').className,
+    ).toContain('focus-ring');
   });
 });

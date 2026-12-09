@@ -7,6 +7,7 @@ import type {
   MixcutClassifyTaskOut,
   MixcutClassifyTaskSummaryOut,
   MixcutEstimateOut,
+  MixcutLimitsOut,
   MixcutOrderConfig,
   MixcutOrderOut,
   MixcutTagOut,
@@ -19,10 +20,11 @@ import { HttpError, type MockContext, type MockRoute } from '@/mocks/kernel';
  * 分类审核覆盖「任务历史 → 审核建议 → 应用」这一条演示链路：一条已完成的演示
  * 任务、演示素材与类别/标签词表。
  *
- * 建单/预估只补两条路由（POST /mixcut/orders、POST /mixcut/orders/estimate），
- * 让创建工单页在纯 mock 下能拿到结构与契约一致的响应；产品、目录、草稿保存、
- * 任务中心列表等其他接口仍未 mock（仍走真实后端，缺路由时 adapter 返回 501）。
- * 因此本 mock 不构成「选产品 → 建单 → 任务中心」的端到端链路。
+ * 建单/预估/范围限制补了三条路由（POST /mixcut/orders、POST /mixcut/orders/estimate、
+ * GET /mixcut/limits），让创建工单页与框架编辑器在纯 mock 下能拿到结构与契约一致
+ * 的响应；产品、目录、框架列表、草稿保存、任务中心列表等其他接口仍未 mock（仍走
+ * 真实后端，缺路由时 adapter 返回 501）。因此本 mock 不构成「选产品 → 建单 →
+ * 任务中心」的端到端链路。
  *
  * 演示任务 id 固定为 `demo`：刷新素材库后点页头「分类任务历史」，列表里点演示
  * 任务即可进入审核视图（列表与详情读的是同一份可变状态）。
@@ -250,6 +252,14 @@ export const routes: MockRoute[] = [
         createdAt: '2026-12-09T00:00:00Z',
       };
     },
+  },
+  {
+    method: 'GET',
+    // 精确结尾：只匹配范围限制本身，不吞掉其它 /mixcut/* 路径。
+    pattern: /^\/mixcut\/limits$/,
+    handler: (): MixcutLimitsOut => ({
+      cutMaxDurationSec: DEMO_GLOBAL_CUT_MAX_DURATION_SEC,
+    }),
   },
   {
     method: 'GET',

@@ -7,6 +7,7 @@ import type {
   MixcutClassifyTaskOut,
   MixcutClassifyTaskSummaryOut,
   MixcutEstimateOut,
+  MixcutLimitsOut,
   MixcutOrderConfig,
   MixcutOrderOut,
   Page,
@@ -217,5 +218,14 @@ describe('混剪建单/预估 mock · 建单', () => {
     await expect(
       call<MixcutOrderOut>('POST', '/mixcut/orders', { data: { cutCount: 1 } }),
     ).rejects.toMatchObject({ response: { status: 422 } });
+  });
+});
+
+describe('混剪范围限制 mock · 只读', () => {
+  it('返回当前运维全局成片上限，只含这一个字段', async () => {
+    const response = await call<MixcutLimitsOut>('GET', '/mixcut/limits');
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({ cutMaxDurationSec: 90 });
   });
 });

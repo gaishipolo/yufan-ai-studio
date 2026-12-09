@@ -6,6 +6,32 @@
     "version": "0.2.0"
   },
   "paths": {
+    "/api/v1/mixcut/limits": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "混剪范围限制（只读）",
+        "operationId": "get_mixcut_limits_api_v1_mixcut_limits_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutLimitsOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/mixcut/orders/estimate": {
       "post": {
         "tags": [
@@ -13828,6 +13854,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutFrameworkOut]"
       },
+      "ApiResponse_MixcutLimitsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutLimitsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutLimitsOut]"
+      },
       "ApiResponse_MixcutOrderOut_": {
         "properties": {
           "code": {
@@ -21775,6 +21828,20 @@
         },
         "type": "object",
         "title": "MixcutFrameworkPatchIn"
+      },
+      "MixcutLimitsOut": {
+        "properties": {
+          "cutMaxDurationSec": {
+            "type": "number",
+            "title": "Cutmaxdurationsec"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cutMaxDurationSec"
+        ],
+        "title": "MixcutLimitsOut",
+        "description": "只读的运维范围限制：配方编辑器拿它当输入上界。\n\n只回传一个值：成片时长上限。前端按整数取整后当 `max` 用；缺失/旧后端\n404 时按「暂时拿不到全局上限」处理。"
       },
       "MixcutOrderConfig": {
         "properties": {

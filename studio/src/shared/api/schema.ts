@@ -1584,6 +1584,14 @@ export interface MixcutFrameworkPatchIn {
   config?: MixcutFrameworkConfig | null;
 }
 
+/** 只读的运维范围限制：配方编辑器拿它当输入上界。
+
+只回传一个值：成片时长上限。前端按整数取整后当 `max` 用；缺失/旧后端
+404 时按「暂时拿不到全局上限」处理。 */
+export interface MixcutLimitsOut {
+  cutMaxDurationSec: number;
+}
+
 /** MixcutOrderConfig */
 export interface MixcutOrderConfig {
   schemaVersion?: 2;
@@ -3782,6 +3790,8 @@ export interface EndpointData {
   "GET /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
   /** 编辑框架 */
   "PATCH /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
+  /** 混剪范围限制（只读） */
+  "GET /api/v1/mixcut/limits": MixcutLimitsOut;
   /** 我的混剪工单 */
   "GET /api/v1/mixcut/orders": Page<MixcutOrderOut>;
   /** 创建混剪工单 */

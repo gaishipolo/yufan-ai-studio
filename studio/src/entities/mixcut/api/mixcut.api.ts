@@ -28,6 +28,7 @@ import type {
   MixcutFrameworkIn,
   MixcutFrameworkOut,
   MixcutFrameworkPatchIn,
+  MixcutLimitsOut,
   MixcutOrderIn,
   MixcutOrderOut,
   MixcutOrderPatchIn,
@@ -180,6 +181,8 @@ export const mixcutApi = {
     api.patch<MixcutFrameworkOut>(`/mixcut/frameworks/${id}`, body),
   deleteFramework: (id: string) =>
     api.delete<MixcutRemovedOut>(`/mixcut/frameworks/${id}`),
+  // 只读的运维范围限制：框架编辑器拿它当「成片上限」输入的唯一上界
+  getLimits: () => api.get<MixcutLimitsOut>('/mixcut/limits'),
   estimateOrder: (body: MixcutEstimateIn) =>
     api.post<MixcutEstimateOut>('/mixcut/orders/estimate', body),
   // 补充/取消选择器：一次解析一段，返回硬边界内的原片与范围/池子标记

@@ -12,11 +12,14 @@ import { clampWholeNumber } from '../model/number';
 export function MixcutLimitFields({
   limits,
   globalCutMaxDurationSec,
+  context = 'order',
   onChange,
 }: {
   limits?: MixcutFrameworkLimits;
   /** 只接受预估响应的运维全局值；预估失败/缺失时传 null */
   globalCutMaxDurationSec: number | null;
+  /** 只切换提示名词：工单「这一单」/ 框架配方「这份配方」；数值与夹紧不变 */
+  context?: 'order' | 'framework';
   onChange: (next: MixcutFrameworkLimits) => void;
 }) {
   const cutMaxInputMax =
@@ -24,6 +27,7 @@ export function MixcutLimitFields({
       ? null
       : Math.max(1, Math.floor(globalCutMaxDurationSec));
   const orderCutMaxDurationSec = limits?.cutMaxDurationSec ?? null;
+  const owner = context === 'framework' ? '这份配方' : '这一单';
 
   return (
     <>
@@ -46,7 +50,7 @@ export function MixcutLimitFields({
                   raw === '' ? undefined : clampWholeNumber(raw, 1, cutMaxInputMax),
               });
             }}
-            className="h-8 w-20 rounded-md border border-line bg-panel px-2 text-xs outline-none"
+            className="focus-ring h-8 w-20 rounded-md border border-line bg-panel px-2 text-xs"
           />
           {/* 窄屏预留最高一档提示高度（3 行），避免预估状态切换时换行数变化推动下方内容 */}
           <span className="flex min-h-14 items-center text-ink-mute sm:min-h-0">
@@ -55,8 +59,8 @@ export function MixcutLimitFields({
                 ? `秒（留空继承全局 ${cutMaxInputMax} 秒；本次不超过该值）`
                 : '秒（暂时拿不到全局上限；留空继承，预估成功后再核对）'
               : cutMaxInputMax
-                ? `秒（这一单的上限；当前全局上限 ${cutMaxInputMax} 秒）`
-                : '秒（这一单的上限；暂时拿不到全局上限）'}
+                ? `秒（${owner}的上限；当前全局上限 ${cutMaxInputMax} 秒）`
+                : `秒（${owner}的上限；暂时拿不到全局上限）`}
           </span>
         </label>
       </div>
@@ -75,7 +79,7 @@ export function MixcutLimitFields({
               assetMaxUsesPerOrder: clampWholeNumber(event.target.value, 1, 50),
             })
           }
-          className="h-8 w-16 rounded-md border border-line bg-panel px-2 text-xs outline-none"
+          className="focus-ring h-8 w-16 rounded-md border border-line bg-panel px-2 text-xs"
         />
         <span className="text-ink-mute">次（整张工单）</span>
       </div>

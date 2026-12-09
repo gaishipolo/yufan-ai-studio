@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **231** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **232** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -333,7 +333,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 57 | 见下方 `4.8` |
+| 混剪 | 58 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1698,7 +1698,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（57 个）
+### 4.8 混剪（58 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1737,6 +1737,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `GET` | `/api/v1/mixcut/frameworks/{framework_id}` | 框架详情 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/frameworks/{framework_id}` | 编辑框架 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/frameworks/{framework_id}` | 删除框架 | 🔒 |
+| `GET` | `/api/v1/mixcut/limits` | 混剪范围限制（只读） | 🔒 |
 | `POST` | `/api/v1/mixcut/orders` | 创建混剪工单 | 🔒 |
 | `GET` | `/api/v1/mixcut/orders` | 我的混剪工单 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/estimate` | 预估能出几条 | 🔒 |
@@ -2638,6 +2639,16 @@ LLM 配置页的「素材分类测试」。
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
+
+#### `GET /api/v1/mixcut/limits`
+
+**混剪范围限制（只读）**
+
+**响应** `ApiResponse<MixcutLimitsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `cutMaxDurationSec` | `number` | 是 |  |
 
 #### `POST /api/v1/mixcut/orders`
 
@@ -7765,6 +7776,17 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 |---|---|---|---|
 | `name` | `string \| null` | 否 |  |
 | `config` | `MixcutFrameworkConfig \| null` | 否 |  |
+
+### `MixcutLimitsOut`
+
+只读的运维范围限制：配方编辑器拿它当输入上界。
+
+只回传一个值：成片时长上限。前端按整数取整后当 `max` 用；缺失/旧后端
+404 时按「暂时拿不到全局上限」处理。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `cutMaxDurationSec` | `number` | 是 |  |
 
 ### `MixcutOrderConfig`
 

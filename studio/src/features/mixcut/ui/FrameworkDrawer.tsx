@@ -7,6 +7,7 @@ import type {
 } from '@/shared/api/schema';
 import {
   useMixcutFrameworks,
+  useMixcutLimits,
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { useCan } from '@/shared/access/use-access';
@@ -15,8 +16,8 @@ import { toast } from '@/shared/lib/toast';
 import { Button, ConfirmDialog, Modal, Notice } from '@/shared/ui';
 import { defaultFrameworkConfig } from '../model/defaults';
 import { describeMixcutError } from '../model/errors';
-import { clampWholeNumber } from '../model/number';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
+import { MixcutLimitFields } from './MixcutLimitFields';
 
 interface FrameworkDrawerProps {
   open: boolean;
@@ -38,6 +39,11 @@ export function FrameworkDrawer({
   const [scope, setScope] = useState<'all' | 'mine'>('all');
   const list = useMixcutFrameworks(scope === 'mine');
   const save = useSaveMixcutFramework();
+  // 只在抽屉打开时取：运维改值要尽快可见（hook 里 staleTime 0），加载中/失败按 null 处理
+  const limits = useMixcutLimits({ enabled: open });
+  const globalCutMaxDurationSec = limits.isError
+    ? null
+    : (limits.data?.cutMaxDurationSec ?? null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [config, setConfig] = useState<MixcutFrameworkConfig>(() => defaultFrameworkConfig(categories));
@@ -192,27 +198,12 @@ export function FrameworkDrawer({
             }
           />
           {/* 上限是配方的一部分（段/类别/标签/上限）；工单页在运行参数里也能改。 */}
-          <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-            <span className="shrink-0">同一素材最多用</span>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              aria-label="框架同一素材全单最多使用次数"
-              value={config.limits?.assetMaxUsesPerOrder ?? 1}
-              onChange={(event) =>
-                setConfig({
-                  ...config,
-                  limits: {
-                    ...config.limits,
-                    assetMaxUsesPerOrder: clampWholeNumber(event.target.value, 1, 50),
-                  },
-                })
-              }
-              className="h-8 w-16 rounded-md border border-line bg-panel px-2 text-xs text-ink outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70"
-            />
-            <span className="text-ink-mute">次（整张工单）</span>
-          </label>
+          <MixcutLimitFields
+            context="framework"
+            limits={config.limits}
+            globalCutMaxDurationSec={globalCutMaxDurationSec}
+            onChange={(next) => setConfig({ ...config, limits: next })}
+          />
           <div className="mt-auto flex items-center justify-between pt-3">
             <div>
               {selectedId && (

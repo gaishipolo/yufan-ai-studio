@@ -52,6 +52,7 @@ export const mixcutKeys = {
   assets: (params: MixcutAssetListParams) => [...mixcutKeys.all, 'assets', params] as const,
   asset: (id: string) => [...mixcutKeys.all, 'asset', id] as const,
   frameworks: (mine = false) => [...mixcutKeys.all, 'frameworks', mine] as const,
+  limits: () => [...mixcutKeys.all, 'limits'] as const,
   orders: (params: MixcutOrderListParams) => [...mixcutKeys.all, 'orders', params] as const,
   order: (id: string) => [...mixcutKeys.all, 'order', id] as const,
   reviewDetail: (id: string) => [...mixcutKeys.all, 'review-detail', id] as const,
@@ -297,6 +298,19 @@ export function useMixcutFrameworks(mine = false) {
     queryKey: mixcutKeys.frameworks(mine),
     queryFn: () => mixcutApi.listFrameworks(mine),
     staleTime: 15_000,
+  });
+}
+
+/**
+ * 当前运维全局成片上限。配方编辑器用它做输入上界：
+ * 运维改值要尽快可见（staleTime 0），且只在需要时取（如抽屉打开）。
+ */
+export function useMixcutLimits(options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: mixcutKeys.limits(),
+    queryFn: mixcutApi.getLimits,
+    staleTime: 0,
+    enabled: options.enabled ?? true,
   });
 }
 

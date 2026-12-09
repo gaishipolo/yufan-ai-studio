@@ -63,6 +63,13 @@ MixcutFrameworkWriteAnyDep = Annotated[
         )
     ),
 ]
+#: 运维范围限制（当前只有成片时长上限）：**读框架或建单任一**即可。
+#: 两类使用者本来就能通过不同路径看到同一个值（前者编辑配方、后者 estimate），
+#: 所以复用既有权限码，不新增权限点。
+MixcutLimitsReadDep = Annotated[
+    CurrentUser,
+    Depends(require("mixcut:framework:read", "mixcut:order:create", mode="any")),
+]
 
 
 def get_mixcut_order_service(session: SessionDep) -> MixcutOrderService:
