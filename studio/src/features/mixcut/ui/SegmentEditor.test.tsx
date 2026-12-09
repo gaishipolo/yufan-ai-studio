@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -343,5 +343,73 @@ describe('段范围编辑 · 至少保留一段', () => {
     expect(writtenRows()).toHaveLength(1);
 
     expect(screen.getByRole('button', { name: '删除第 1 段' })).toBeDisabled();
+  });
+});
+
+describe('段范围编辑 · 片段时长', () => {
+  it('填 3.5 写回 clipDurationSec；清空后字段消失', () => {
+    render(<Harness initial={[row()]} />);
+    const input = screen.getByLabelText('第 1 段片段时长（秒）');
+
+    fireEvent.change(input, { target: { value: '3.5' } });
+    expect(writtenRows()[0].clipDurationSec).toBe(3.5);
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(writtenRows()[0].clipDurationSec).toBeUndefined();
+  });
+
+  it('夹到 0.1–600 并保留一位小数', () => {
+    render(<Harness initial={[row()]} />);
+    const input = screen.getByLabelText('第 1 段片段时长（秒）');
+
+    fireEvent.change(input, { target: { value: '3.46' } });
+    expect(writtenRows()[0].clipDurationSec).toBe(3.5);
+
+    fireEvent.change(input, { target: { value: '0.01' } });
+    expect(writtenRows()[0].clipDurationSec).toBe(0.1);
+
+    fireEvent.change(input, { target: { value: '999' } });
+    expect(writtenRows()[0].clipDurationSec).toBe(600);
+  });
+
+  it('提示文案说明留空/镜头边界/短素材', () => {
+    render(<Harness initial={[row()]} />);
+
+    expect(screen.getByTitle(/留空=整条原片/)).toBeInTheDocument();
+    expect(screen.getByTitle(/镜头边界/)).toBeInTheDocument();
+    expect(screen.getByTitle(/按实际长度/)).toBeInTheDocument();
+  });
+});
+
+describe('段范围编辑 · 倍速/音量/转场', () => {
+  it('2x / 50% / 叠化写回；默认值回到 undefined；首段转场禁用', () => {
+    render(
+      <Harness
+        initial={[
+          row(),
+          row({ key: 's2', categoryId: 'cat_back' }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByLabelText('第 1 段转场')).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('第 2 段倍速'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('第 2 段音量（%）'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('第 2 段转场'), { target: { value: 'dissolve' } });
+
+    const rows = writtenRows();
+    expect(rows[1].speed).toBe(2);
+    expect(rows[1].volume).toBe(0.5);
+    expect(rows[1].transition).toBe('dissolve');
+
+    fireEvent.change(screen.getByLabelText('第 2 段倍速'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('第 2 段音量（%）'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('第 2 段转场'), { target: { value: 'none' } });
+
+    const reset = writtenRows();
+    expect(reset[1].speed).toBeUndefined();
+    expect(reset[1].volume).toBeUndefined();
+    expect(reset[1].transition).toBeUndefined();
   });
 });

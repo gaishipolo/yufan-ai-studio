@@ -28,6 +28,7 @@ import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
 import { FrameworkPicker } from './FrameworkPicker';
+import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
 
 export interface CustomOrderPreset {
   title: string;
@@ -116,6 +117,12 @@ export function CustomOrderPanel({
   // 预估失败时 estimate.data 还是上一次成功的结果 —— 不能拿它放行提交
   const canSubmit =
     !!productId && !!estimate.data && !estimate.isError && maxCuts >= cutCount;
+  // 与 EditDraftModal 同一口径：预估条数不足以覆盖「要出的条数」时，
+  // 禁用的按钮必须说明原因，而不是只把两个数字散落在摘要里。
+  const estimateBlockedReason =
+    productId && estimate.data && !estimate.isError && maxCuts < cutCount
+      ? `当前范围最多可出 ${maxCuts} 条，少于要出的 ${cutCount} 条`
+      : '';
   // 预估失败时 estimate.data 可能还是上一次成功的结果 —— 拿旧数字继续显示，
   // 用户会以为这些数字是这次的。失败就让它们消失。
   const estimateFailed = estimate.isError;
@@ -171,7 +178,14 @@ export function CustomOrderPanel({
   const applyFramework = (id: string) => {
     setTemplateId(id);
     const framework = frameworkItems.find((item) => item.id === id);
-    if (framework) setConfig(asOrderConfig(framework.config));
+    if (framework) {
+      // 字幕/配乐是工单资源，不在框架配方里；套框架必须保留已选媒体。
+      setConfig((current) => ({
+        ...asOrderConfig(framework.config),
+        subtitle: current.subtitle,
+        music: current.music,
+      }));
+    }
   };
 
   const changeProduct = (nextId: string) => {
@@ -196,6 +210,14 @@ export function CustomOrderPanel({
         key: row.key,
         categoryId: row.categoryId,
         tagIds: row.tagIds,
+        ...(row.clipDurationSec == null
+          ? {}
+          : { clipDurationSec: row.clipDurationSec }),
+        ...(row.speed == null || row.speed === 1 ? {} : { speed: row.speed }),
+        ...(row.volume == null || row.volume === 1 ? {} : { volume: row.volume }),
+        ...(row.transition && row.transition !== 'none'
+          ? { transition: row.transition }
+          : {}),
         folderIds: row.folderIds ?? [],
         includeAssetIds: row.includeAssetIds ?? [],
         excludeAssetIds: row.excludeAssetIds ?? [],
@@ -317,17 +339,6 @@ export function CustomOrderPanel({
           <span className="text-meta text-ink-mute">不填按日期命名</span>
         </label>
 
-        <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-          <span className="w-16 shrink-0">成片命名</span>
-          <input
-            disabled
-            aria-label="成片命名（后续支持）"
-            placeholder="如：你真帅（后续支持）"
-            className="h-8 min-w-48 flex-1 rounded-md border border-line bg-panel px-2 text-xs outline-none disabled:opacity-60"
-          />
-          <span className="text-meta text-ink-mute">后续支持按「名称+序号」命名</span>
-        </label>
-
         <FutureRow label="拼法" hint="整条拼接后续支持">
           <Segmented
             aria-label="拼法"
@@ -402,45 +413,10 @@ export function CustomOrderPanel({
           />
         </FutureRow>
 
-        <FutureRow label="字幕" hint="烧录字幕后续支持">
-          <Segmented
-            aria-label="字幕"
-            options={[
-              { value: 'none', label: '不烧字幕' },
-              { value: 'burn', label: '烧录字幕' },
-            ]}
-            value="none"
-            disabledValues={['none', 'burn']}
-            onChange={() => {}}
-          />
-        </FutureRow>
-
-        <FutureRow label="配乐" hint="自动配乐后续支持">
-          <Segmented
-            aria-label="配乐"
-            options={[
-              { value: 'auto', label: '自动配乐' },
-              { value: 'none', label: '不配乐' },
-            ]}
-            value="none"
-            disabledValues={['auto', 'none']}
-            onChange={() => {}}
-          />
-        </FutureRow>
-
-        <FutureRow label="配乐音量" hint="配乐音量后续支持">
-          <Segmented
-            aria-label="配乐音量"
-            options={[
-              { value: 'small', label: '小' },
-              { value: 'mid', label: '适中' },
-              { value: 'large', label: '大' },
-            ]}
-            value="mid"
-            disabledValues={['small', 'mid', 'large']}
-            onChange={() => {}}
-          />
-        </FutureRow>
+        <OrderMediaFields
+          config={config}
+          onChange={(patch) => setConfig((current) => ({ ...current, ...patch }))}
+        />
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
           <label className="flex items-center gap-2 text-ink-soft">
@@ -473,9 +449,12 @@ export function CustomOrderPanel({
       </section>
 
       <div className="flex flex-col gap-2 rounded-panel border border-line bg-panel-soft px-4 py-3">
-        <p className="text-xs text-ink-soft">{summary}</p>
+        <p className="min-h-9 text-xs text-ink-soft sm:min-h-0">{summary}</p>
         <p className="text-meta text-ink-mute">预估仅供参考，以提交时素材为准</p>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {estimateBlockedReason && (
+            <span className="mr-auto text-meta text-danger">{estimateBlockedReason}</span>
+          )}
           <Button
             size="sm"
             loading={estimate.isPending}
@@ -487,6 +466,7 @@ export function CustomOrderPanel({
           <Button
             size="sm"
             disabled={!canSubmit || create.isPending}
+            title={estimateBlockedReason || undefined}
             onClick={() => runCreate(false)}
           >
             存草稿
@@ -495,6 +475,7 @@ export function CustomOrderPanel({
             variant="primary"
             loading={create.isPending}
             disabled={!canSubmit}
+            title={estimateBlockedReason || undefined}
             onClick={() => runCreate(true)}
           >
             开始生成
@@ -609,6 +590,140 @@ function FutureRow({
       <span className="w-16 shrink-0 text-ink-soft">{label}</span>
       {children}
       <span className="text-meta text-ink-mute">{hint}</span>
+    </div>
+  );
+}
+/**
+ * 工单媒体（字幕 / 配乐 / 配乐音量，ADR-0006）。
+ *
+ * 字幕文本随 config 保存；纯文本在渲染时按成片总时长均分（保存时不固化时间轴）。
+ * 配乐引用素材库音频，循环裁剪后与原声混音。框架配方不携带这两项。
+ */
+export function OrderMediaFields({
+  config,
+  onChange,
+}: {
+  config: MixcutOrderConfig;
+  onChange: (patch: Partial<MixcutOrderConfig>) => void;
+}) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const subtitle = config.subtitle ?? null;
+  const music = config.music ?? null;
+
+  const readSubtitle = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 200_000) {
+      setMediaError(`字幕文件过大（${file.size} 字节，最多 200KB）`);
+      return;
+    }
+    setMediaError(null);
+    const content = await file.text();
+    const format: 'srt' | 'text' = file.name.toLowerCase().endsWith('.txt')
+      ? 'text'
+      : 'srt';
+    onChange({ subtitle: { format, content, name: file.name } });
+  };
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-panel-soft px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-16 shrink-0 text-ink-soft">字幕</span>
+        <input
+          type="file"
+          accept=".srt,.txt"
+          aria-label="上传字幕文件"
+          onChange={(event) => {
+            void readSubtitle(event.target.files?.[0]);
+            event.target.value = '';
+          }}
+          className="max-w-56 text-meta text-ink-soft file:mr-2 file:rounded-md file:border file:border-line file:bg-panel file:px-2 file:py-1 file:text-meta"
+        />
+        {subtitle ? (
+          <span className="flex items-center gap-1.5 text-meta text-ink-mute">
+            <span className="max-w-40 truncate" title={subtitle.name}>
+              {subtitle.name || '字幕文件'}（{(subtitle.format ?? 'srt').toUpperCase()}，
+              {(subtitle.content ?? '').length} 字符）
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => onChange({ subtitle: null })}>
+              移除字幕
+            </Button>
+          </span>
+        ) : (
+          <span className="text-meta text-ink-mute">未上传</span>
+        )}
+      </div>
+      <p className="text-meta text-ink-mute">
+        支持 SRT 或纯文本；纯文本一行一条，渲染时按成片时长均分。SRT 时间轴固定，不随倍速缩放。
+      </p>
+      {mediaError && (
+        <p role="alert" className="text-meta text-danger">
+          {mediaError}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-16 shrink-0 text-ink-soft">配乐</span>
+        <Button size="sm" onClick={() => setPickerOpen(true)}>
+          选择配乐
+        </Button>
+        {music ? (
+          <span className="flex items-center gap-1.5 text-meta text-ink-mute">
+            <span className="max-w-40 truncate" title={music.name}>
+              {music.name || music.assetId}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => onChange({ music: null })}>
+              移除配乐
+            </Button>
+          </span>
+        ) : (
+          <span className="text-meta text-ink-mute">未选择（只支持音频素材）</span>
+        )}
+        <label className="flex items-center gap-1.5 text-meta text-ink-mute">
+          <span>配乐音量</span>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={1}
+            aria-label="配乐音量（%）"
+            disabled={!music}
+            value={Math.round((music?.volume ?? 0.3) * 100)}
+            onChange={(event) => {
+              if (!music) return;
+              const percent = Number(event.target.value);
+              const volume = Number.isFinite(percent)
+                ? Math.min(100, Math.max(0, Math.round(percent))) / 100
+                : 0.3;
+              onChange({ music: { ...music, volume } });
+            }}
+            className="h-7 w-14 rounded-md border border-line bg-panel px-1.5 text-xs outline-none focus-ring disabled:opacity-60"
+          />
+          <span>%</span>
+        </label>
+      </div>
+
+      <LibraryPicker
+        open={pickerOpen}
+        title="选择配乐"
+        multiple={false}
+        kinds={['audio']}
+        value={music ? [music.assetId] : []}
+        onClose={() => setPickerOpen(false)}
+        onConfirm={(assets) => {
+          const picked = assets[0];
+          if (picked) {
+            onChange({
+              music: {
+                assetId: picked.id,
+                name: picked.name,
+                volume: music?.volume ?? 0.3,
+              },
+            });
+          }
+          setPickerOpen(false);
+        }}
+      />
     </div>
   );
 }

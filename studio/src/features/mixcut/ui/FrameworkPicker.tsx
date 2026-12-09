@@ -44,8 +44,8 @@ export function FrameworkPicker({
       className={cn(
         'flex flex-col gap-2 overflow-auto',
         inline
-          ? // 加载/空态/列表都先占住这个高度：入口区不因数据到达而推动下方内容
-            'min-h-56 max-h-72 rounded-panel border border-line bg-panel-soft p-3'
+          ? // 固定高度：加载/空态/多卡都不改变入口区高度，超长内部滚动
+            'h-64 sm:h-72 rounded-panel border border-line bg-panel-soft p-3'
           : 'max-h-[62vh] p-4.5',
       )}
     >
@@ -69,7 +69,7 @@ export function FrameworkPicker({
           </p>
           {onManage && (
             <Button size="sm" onClick={onManage}>
-              管理框架
+              打开框架管理
             </Button>
           )}
         </div>

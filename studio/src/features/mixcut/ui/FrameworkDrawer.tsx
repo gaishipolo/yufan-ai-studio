@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   MixcutCategoryOut,
   MixcutFrameworkConfig,
@@ -62,9 +62,19 @@ export function FrameworkDrawer({
     }
   };
 
+  // 每次「打开」只播种一次（按 initialId 区分）；列表在后保存后重取时不能把
+  // 用户刚保存/正在编辑的表单重置回空。带 initialId 但列表尚未到达时先等数据。
+  const seededRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      seededRef.current = null;
+      return;
+    }
     const initial = initialId ? frameworks.find((item) => item.id === initialId) : null;
+    if (initialId && !initial) return;
+    const seedKey = initialId ?? '__blank__';
+    if (seededRef.current === seedKey) return;
+    seededRef.current = seedKey;
     setSelectedId(initial?.id ?? null);
     setName(initial?.name ?? '');
     setConfig(initial?.config ?? defaultFrameworkConfig(categories));
@@ -194,7 +204,18 @@ export function FrameworkDrawer({
             categories={categories}
             tags={tags}
             onChange={(rows: SegmentRangeRow[]) =>
-              setConfig({ ...config, segments: rows.map(({ key, categoryId, tagIds }) => ({ key, categoryId, tagIds })) })
+              setConfig({
+                ...config,
+                segments: rows.map(({ key, categoryId, tagIds, clipDurationSec, speed, volume, transition }) => ({
+                  key,
+                  categoryId,
+                  tagIds,
+                  ...(clipDurationSec == null ? {} : { clipDurationSec }),
+                  ...(speed == null || speed === 1 ? {} : { speed }),
+                  ...(volume == null || volume === 1 ? {} : { volume }),
+                  ...(transition && transition !== 'none' ? { transition } : {}),
+                })),
+              })
             }
           />
           {/* 上限是配方的一部分（段/类别/标签/上限）；工单页在运行参数里也能改。 */}

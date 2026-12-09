@@ -19,6 +19,7 @@ import { defaultOrderConfig } from '../model/defaults';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
+import { OrderMediaFields } from './CustomOrderPanel';
 
 export function EditDraftModal({
   open,
@@ -106,6 +107,14 @@ export function EditDraftModal({
         key: row.key,
         categoryId: row.categoryId,
         tagIds: row.tagIds,
+        ...(row.clipDurationSec == null
+          ? {}
+          : { clipDurationSec: row.clipDurationSec }),
+        ...(row.speed == null || row.speed === 1 ? {} : { speed: row.speed }),
+        ...(row.volume == null || row.volume === 1 ? {} : { volume: row.volume }),
+        ...(row.transition && row.transition !== 'none'
+          ? { transition: row.transition }
+          : {}),
         folderIds: row.folderIds ?? [],
         includeAssetIds: row.includeAssetIds ?? [],
         excludeAssetIds: row.excludeAssetIds ?? [],
@@ -190,6 +199,10 @@ export function EditDraftModal({
           limits={config.limits}
           globalCutMaxDurationSec={globalCutMaxDurationSec}
           onChange={(limits) => setConfig((current) => ({ ...current, limits }))}
+        />
+        <OrderMediaFields
+          config={config}
+          onChange={(patch) => setConfig((current) => ({ ...current, ...patch }))}
         />
         <p className="text-meta text-ink-mute">预估仅供参考，以提交时素材为准</p>
         <div className="flex justify-end gap-2">

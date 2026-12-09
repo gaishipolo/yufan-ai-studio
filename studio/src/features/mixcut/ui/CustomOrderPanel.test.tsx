@@ -877,11 +877,11 @@ describe('创建工单 · 窄屏结构与预估区顺序', () => {
 
     const hint = screen.getByText(/留空继承全局 90 秒/);
     expect(hint.className).toContain('min-h-14');
-    expect(hint.className).toContain('sm:min-h-0');
+    expect(hint.className).toContain('min-[800px]:min-h-0');
 
     const label = screen.getByText('同一素材最多用');
     expect(label.className).toContain('whitespace-nowrap');
-    expect(label.className).toContain('w-20');
+    expect(label.className).toContain('w-[5.5rem]');
   });
 
   it('缺口行在按钮行之后', async () => {
@@ -953,8 +953,8 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
     renderPanel(undefined, 'framework');
 
     const picker = screen.getByRole('group', { name: '框架卡片' });
-    expect(picker.className).toContain('min-h-56');
-    expect(picker.className).toContain('max-h-72');
+    expect(picker.className).toContain('h-64');
+    expect(picker.className).toContain('sm:h-72');
     expect(screen.queryByRole('button', { name: '选择框架' })).not.toBeInTheDocument();
 
     const card = screen.getByRole('button', { name: /两段配方/ });
@@ -1031,7 +1031,7 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
     expect(screen.getByText(/还没有框架/)).toBeVisible();
     expect(screen.queryByRole('button', { name: '选择框架' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '管理框架' }));
+    await user.click(screen.getByRole('button', { name: '打开框架管理' }));
     expect(manageFrameworks).toHaveBeenCalledTimes(1);
   });
 
@@ -1065,5 +1065,369 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
 
     await user.click(screen.getByRole('button', { name: '重试' }));
     expect(frameworksRefetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('创建工单 · 预估条数不足的原因', () => {
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  it('出几条 > maxCuts：按钮禁用时显示带两个数字的原因并给 title', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText('出几条成片'), { target: { value: '2' } });
+    await waitFor(() => expect(lastEstimateBody().cutCount).toBe(2));
+
+    const reason = '当前范围最多可出 1 条，少于要出的 2 条';
+    expect(screen.getByText(reason)).toBeVisible();
+
+    const draft = screen.getByRole('button', { name: '存草稿' });
+    const submit = screen.getByRole('button', { name: '开始生成' });
+    expect(draft).toBeDisabled();
+    expect(submit).toBeDisabled();
+    expect(draft).toHaveAttribute('title', reason);
+    expect(submit).toHaveAttribute('title', reason);
+  });
+
+  it('条数在可出范围内时不显示原因', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    expect(screen.queryByText(/少于要出的/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '开始生成' })).not.toHaveAttribute('title');
+  });
+
+  it('死占位已移除：成片命名输入与「后续支持」提示不再渲染', () => {
+    renderPanel();
+
+    expect(screen.queryByLabelText('成片命名（后续支持）')).not.toBeInTheDocument();
+    expect(screen.queryByText(/后续支持按「名称\+序号」命名/)).not.toBeInTheDocument();
+  });
+});
+
+describe('创建工单 · 片段时长映射', () => {
+  const FW_CLIP: MixcutFrameworkOut = {
+    id: 'fw_clip',
+    name: '带片段配方',
+    ownerId: 'u1',
+    config: {
+      schemaVersion: 2,
+      segments: [
+        { key: 's_1', categoryId: 'cat_front', tagIds: [], clipDurationSec: 3.5 },
+      ],
+      limits: { assetMaxUsesPerOrder: 1 },
+    },
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+    lastUsedAt: null,
+  };
+
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    frameworksState.current = {
+      data: [FW_CLIP],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: frameworksRefetch,
+    };
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  it('套用框架保留 clipDurationSec，并随预估发出', async () => {
+    const user = userEvent.setup();
+    renderPanel(undefined, 'framework');
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    await user.click(screen.getByRole('button', { name: /带片段配方/ }));
+
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.segments[0].clipDurationSec).toBe(3.5),
+    );
+  });
+
+  it('段行填片段时长后写回 config；未填时 body 没有该键', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(lastEstimateBody().config?.segments[0]).not.toHaveProperty(
+      'clipDurationSec',
+    );
+
+    fireEvent.change(screen.getByLabelText('第 1 段片段时长（秒）'), {
+      target: { value: '2.5' },
+    });
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.segments[0].clipDurationSec).toBe(2.5),
+    );
+  });
+});
+
+describe('创建工单 · 倍速/音量/转场映射', () => {
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  it('段行设置后随预估发出；默认不写键', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    const first = lastEstimateBody().config?.segments[0];
+    expect(first).not.toHaveProperty('speed');
+    expect(first).not.toHaveProperty('volume');
+    expect(first).not.toHaveProperty('transition');
+
+    fireEvent.change(screen.getByLabelText('第 1 段倍速'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('第 1 段音量（%）'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('第 2 段转场'), { target: { value: 'dissolve' } });
+
+    await waitFor(() => {
+      const segments = lastEstimateBody().config?.segments ?? [];
+      expect(segments[0].speed).toBe(2);
+      expect(segments[0].volume).toBe(0.5);
+      expect(segments[1].transition).toBe('dissolve');
+    });
+  });
+});
+
+vi.mock('@/entities/library/ui/LibraryPicker', () => ({
+  LibraryPicker: ({
+    open,
+    onConfirm,
+  }: {
+    open: boolean;
+    onConfirm: (assets: Array<{ id: string; name: string }>) => void;
+  }) =>
+    open ? (
+      <button type="button" onClick={() => onConfirm([{ id: 'audio_1', name: 'BGM.mp3' }])}>
+        挑选音频
+      </button>
+    ) : null,
+}));
+
+class FakeFile extends File {
+  private readonly body: string;
+  constructor(parts: string[], name: string) {
+    super(parts, name);
+    this.body = parts.join('');
+  }
+  override text(): Promise<string> {
+    return Promise.resolve(this.body);
+  }
+}
+
+describe('创建工单 · 字幕与配乐', () => {
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    frameworksState.current = {
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: frameworksRefetch,
+    };
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  it('上传 SRT、选择配乐、调音量后随预估发出；移除后为 null', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const file = new FakeFile(
+      ['1\n00:00:00,000 --> 00:00:01,000\nhello'],
+      '字幕.srt',
+    );
+    fireEvent.change(screen.getByLabelText('上传字幕文件'), {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.subtitle).toMatchObject({
+        format: 'srt',
+        name: '字幕.srt',
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: '选择配乐' }));
+    await user.click(screen.getByRole('button', { name: '挑选音频' }));
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.music).toMatchObject({
+        assetId: 'audio_1',
+        name: 'BGM.mp3',
+        volume: 0.3,
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText('配乐音量（%）'), {
+      target: { value: '50' },
+    });
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.music?.volume).toBe(0.5),
+    );
+
+    await user.click(screen.getByRole('button', { name: '移除字幕' }));
+    await user.click(screen.getByRole('button', { name: '移除配乐' }));
+    await waitFor(() => {
+      expect(lastEstimateBody().config?.subtitle ?? null).toBeNull();
+      expect(lastEstimateBody().config?.music ?? null).toBeNull();
+    });
+  });
+
+  it('套用框架保留已选字幕与配乐', async () => {
+    const user = userEvent.setup();
+    frameworksState.current = {
+      data: [
+        {
+          id: 'fw_1',
+          name: '两段配方',
+          ownerId: 'u1',
+          config: {
+            schemaVersion: 2,
+            segments: [{ key: 's_1', categoryId: 'cat_front', tagIds: [] }],
+            limits: { assetMaxUsesPerOrder: 1 },
+          },
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+          lastUsedAt: null,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: frameworksRefetch,
+    };
+    renderPanel(undefined, 'framework');
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText('上传字幕文件'), {
+      target: {
+        files: [new FakeFile(['1\n00:00:00,000 --> 00:00:01,000\nhi'], 'a.srt')],
+      },
+    });
+    await user.click(screen.getByRole('button', { name: '选择配乐' }));
+    await user.click(screen.getByRole('button', { name: '挑选音频' }));
+    await waitFor(() => expect(lastEstimateBody().config?.music).toBeTruthy());
+
+    await user.click(screen.getByRole('button', { name: /两段配方/ }));
+
+    await waitFor(() => {
+      expect(lastEstimateBody().config?.subtitle?.name).toBe('a.srt');
+      expect(lastEstimateBody().config?.music?.assetId).toBe('audio_1');
+    });
+  });
+});
+
+describe('创建工单 · 打磨批（窄屏/按钮/入口高度）', () => {
+  const FW: MixcutFrameworkOut = {
+    id: 'fw_polish',
+    name: '打磨配方',
+    ownerId: 'u1',
+    config: {
+      schemaVersion: 2,
+      segments: [{ key: 's_1', categoryId: 'cat_front', tagIds: [] }],
+      limits: { assetMaxUsesPerOrder: 1 },
+    },
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+    lastUsedAt: null,
+  };
+
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    frameworksState.current = {
+      data: [FW],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: frameworksRefetch,
+    };
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  it('窄屏预留：提示断点 800、summary 两行、标签 5.5rem', () => {
+    renderPanel();
+
+    expect(screen.getByText(/留空继承全局 90 秒/).className).toContain(
+      'min-[800px]:min-h-0',
+    );
+    expect(screen.getByText(/预计最多可出 1 条/).className).toContain('min-h-9');
+    expect(screen.getByText('同一素材最多用').className).toContain('w-[5.5rem]');
+  });
+
+  it('入口区固定高度；空态按钮改名且「管理框架」唯一', async () => {
+    const user = userEvent.setup();
+    const view = renderPanel(undefined, 'framework');
+    const picker = screen.getByRole('group', { name: '框架卡片' });
+    expect(picker.className).toContain('h-64');
+    expect(picker.className).toContain('sm:h-72');
+    expect(picker.className).not.toContain('min-h-56');
+
+    frameworksState.current = {
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: frameworksRefetch,
+    };
+    view.rerender(
+      <MemoryRouter>
+        <CustomOrderPanel
+          categories={CATEGORIES}
+          tags={TAGS}
+          entryMode="framework"
+          onManageFrameworks={manageFrameworks}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryAllByRole('button', { name: '管理框架' })).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: '打开框架管理' }));
+    expect(manageFrameworks).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('创建工单 · 字幕字节上限', () => {
+  beforeEach(() => {
+    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
+    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    estimateMutate.mockReset();
+    createMutate.mockReset();
+    estimateRef.current = null;
+    estimateErrorRef.current = false;
+  });
+
+  it('超过 200KB 的字幕文件被拒绝并提示，未写入 config', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    const tooBig = new FakeFile(['x'.repeat(200_001)], 'big.srt');
+    fireEvent.change(screen.getByLabelText('上传字幕文件'), {
+      target: { files: [tooBig] },
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/200KB/);
+    expect(lastEstimateBody().config?.subtitle ?? null).toBeNull();
   });
 });

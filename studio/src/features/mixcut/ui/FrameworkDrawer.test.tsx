@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MixcutCategoryOut, MixcutFrameworkOut } from '@/shared/api/schema';
@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   updateMutate: vi.fn(),
   removeMutate: vi.fn(),
   toastMock: vi.fn(),
+  segmentProps: { current: null as Record<string, unknown> | null },
 }));
 
 vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
@@ -39,7 +40,12 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
 vi.mock('@/shared/access/use-access', () => ({ useCan: () => true }));
 vi.mock('@/shared/lib/toast', () => ({ toast: h.toastMock }));
 // 框架弹窗本任务只验错误翻译：段编辑器另有测试，替换掉省掉一层查询
-vi.mock('./SegmentEditor', () => ({ SegmentEditor: () => null }));
+vi.mock('./SegmentEditor', () => ({
+  SegmentEditor: (props: Record<string, unknown>) => {
+    h.segmentProps.current = props;
+    return null;
+  },
+}));
 
 const CATEGORIES: MixcutCategoryOut[] = [
   { id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 2, frameworkCount: 0 },
@@ -404,5 +410,106 @@ describe('框架管理 · 成片时长上限（取自 /mixcut/limits）', () => 
     expect(
       screen.getByLabelText('同一素材全单最多使用次数').className,
     ).toContain('focus-ring');
+  });
+});
+
+describe('框架管理 · 保存后保持表单', () => {
+  it('保存成功且列表重取后，仍回填刚保存的框架名称与上限', async () => {
+    const user = userEvent.setup();
+    h.list.current = {
+      data: [FRAMEWORK],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    const view = renderDrawer();
+
+    await user.click(screen.getByRole('button', { name: /日常配方/ }));
+    fireEvent.change(screen.getByDisplayValue('日常配方'), {
+      target: { value: '改名配方' },
+    });
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+
+    const options = h.updateMutate.mock.calls[0][1] as {
+      onSuccess: (framework: MixcutFrameworkOut) => void;
+    };
+    const saved: MixcutFrameworkOut = { ...FRAMEWORK, name: '改名配方' };
+    act(() => options.onSuccess(saved));
+
+    // 保存后 React Query 会重取列表；这个 refetch 不能把已保存的表单清空
+    h.list.current = {
+      data: [saved],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    view.rerender(
+      <FrameworkDrawer open categories={CATEGORIES} tags={[]} onClose={vi.fn()} />,
+    );
+
+    expect(screen.getByDisplayValue('改名配方')).toBeInTheDocument();
+  });
+});
+
+describe('框架管理 · 片段时长映射', () => {
+  it('段编辑器改过之后保存，clipDurationSec 不丢', async () => {
+    const user = userEvent.setup();
+    h.list.current = {
+      data: [FRAMEWORK],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    renderDrawer();
+
+    await user.click(screen.getByRole('button', { name: /日常配方/ }));
+    const onChange = h.segmentProps.current?.onChange as (
+      rows: Array<Record<string, unknown>>,
+    ) => void;
+    onChange([
+      { key: 's1', categoryId: 'cat_front', tagIds: [], clipDurationSec: 5 },
+    ]);
+
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { segments: [{ clipDurationSec: 5 }] } },
+    });
+  });
+});
+
+describe('框架管理 · 倍速/音量/转场映射', () => {
+  it('段编辑器改过之后保存，三个字段不丢', async () => {
+    const user = userEvent.setup();
+    h.list.current = {
+      data: [FRAMEWORK],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    renderDrawer();
+
+    await user.click(screen.getByRole('button', { name: /日常配方/ }));
+    const onChange = h.segmentProps.current?.onChange as (
+      rows: Array<Record<string, unknown>>,
+    ) => void;
+    onChange([
+      {
+        key: 's1',
+        categoryId: 'cat_front',
+        tagIds: [],
+        speed: 2,
+        volume: 0.5,
+        transition: 'dissolve',
+      },
+    ]);
+
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: {
+        config: {
+          segments: [{ speed: 2, volume: 0.5, transition: 'dissolve' }],
+        },
+      },
+    });
   });
 });

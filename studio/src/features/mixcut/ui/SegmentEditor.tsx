@@ -22,6 +22,16 @@ export interface SegmentRangeRow {
   includeAssetIds?: string[];
   /** 手动取消的素材库原片 id（取消优先于补充） */
   excludeAssetIds?: string[];
+  /**
+   * 片段时长（秒）：为空 = 整条原片；填了则从镜头边界随机取入点。
+   * 原片更短时按实际长度截短（ADR-0004）。
+   */
+  clipDurationSec?: number | null;
+  /** 整段倍速（0.5–2，默认 1）与音量（0–2，默认 1=原声） */
+  speed?: number;
+  volume?: number;
+  /** 进入本段的转场：none/dissolve/flash（默认 none；首段忽略） */
+  transition?: 'none' | 'dissolve' | 'flash';
 }
 
 interface SegmentEditorProps {
@@ -118,11 +128,23 @@ export function SegmentEditor({
   // 「已选产品但目录还在加载」时 manual 有、folders 无，列数必须跟着实际渲染的格子走。
   const gridClass = manual
     ? folders
-      ? 'grid-cols-[28px_minmax(0,140px)_minmax(0,150px)_minmax(0,1fr)_minmax(0,112px)_92px_96px]'
-      : 'grid-cols-[28px_minmax(0,150px)_minmax(0,1fr)_minmax(0,112px)_92px_96px]'
+      ? 'grid-cols-[28px_minmax(0,140px)_minmax(0,150px)_minmax(0,1fr)_minmax(0,112px)_minmax(0,104px)_minmax(0,150px)_92px_96px]'
+      : 'grid-cols-[28px_minmax(0,150px)_minmax(0,1fr)_minmax(0,112px)_minmax(0,104px)_minmax(0,150px)_92px_96px]'
     : folders
-      ? 'grid-cols-[28px_minmax(0,140px)_minmax(0,150px)_minmax(0,1fr)_92px_96px]'
-      : 'grid-cols-[28px_minmax(0,150px)_minmax(0,1fr)_92px_96px]';
+      ? 'grid-cols-[28px_minmax(0,140px)_minmax(0,150px)_minmax(0,1fr)_minmax(0,104px)_minmax(0,150px)_92px_96px]'
+      : 'grid-cols-[28px_minmax(0,150px)_minmax(0,1fr)_minmax(0,104px)_minmax(0,150px)_92px_96px]';
+
+  /** 片段时长：留空=整条；填值夹在 0.1–600 秒并保留 1 位小数。 */
+  const clampClipSeconds = (raw: string): number => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return 0.1;
+    return Math.min(600, Math.max(0.1, Math.round(parsed * 10) / 10));
+  };
+  const clampSpeed = (raw: string): number => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return 1;
+    return Math.min(2, Math.max(0.5, Math.round(parsed * 10) / 10));
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -148,6 +170,8 @@ export function SegmentEditor({
             {folders && <span>目录（可多选）</span>}
             <span>标签（组内任一）</span>
             {manual && <span>补充 / 取消</span>}
+            <span>片段时长</span>
+            <span>倍速 / 音量 / 转场</span>
             <span>候选素材</span>
             <span />
           </div>
@@ -299,6 +323,101 @@ export function SegmentEditor({
                   </Button>
                 )}
 
+                <label
+                  className="flex items-center gap-1 pt-0.5 text-meta text-ink-soft"
+                  title="留空=整条原片；填了则从镜头边界随机取入点；素材更短时按实际长度"
+                >
+                  <input
+                    type="number"
+                    min={0.1}
+                    max={600}
+                    step={0.1}
+                    aria-label={`第 ${index + 1} 段片段时长（秒）`}
+                    value={segment.clipDurationSec ?? ''}
+                    placeholder="整条"
+                    disabled={disabled}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      update(index, {
+                        clipDurationSec:
+                          raw === '' ? undefined : clampClipSeconds(raw),
+                      });
+                    }}
+                    className="h-8 w-20 rounded-md border border-line bg-panel px-2 text-xs outline-none focus-ring"
+                  />
+                  <span className="text-ink-mute">秒</span>
+                </label>
+
+                <div className="flex flex-col gap-1 pt-0.5 text-meta text-ink-soft">
+                  <label className="flex items-center gap-1">
+                    <span className="w-8 shrink-0 text-ink-mute">倍速</span>
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={2}
+                      step={0.1}
+                      aria-label={`第 ${index + 1} 段倍速`}
+                      value={segment.speed ?? 1}
+                      disabled={disabled}
+                      onChange={(event) => {
+                        const speed = clampSpeed(event.target.value);
+                        update(index, { speed: speed === 1 ? undefined : speed });
+                      }}
+                      className="h-7 w-14 rounded-md border border-line bg-panel px-1.5 text-xs outline-none focus-ring"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1">
+                    <span className="w-8 shrink-0 text-ink-mute">音量</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={200}
+                      step={1}
+                      aria-label={`第 ${index + 1} 段音量（%）`}
+                      value={Math.round((segment.volume ?? 1) * 100)}
+                      disabled={disabled}
+                      onChange={(event) => {
+                        const percent = Number(event.target.value);
+                        const volume = Number.isFinite(percent)
+                          ? Math.min(200, Math.max(0, Math.round(percent))) / 100
+                          : 1;
+                        update(index, { volume: volume === 1 ? undefined : volume });
+                      }}
+                      className="h-7 w-14 rounded-md border border-line bg-panel px-1.5 text-xs outline-none focus-ring"
+                    />
+                    <span className="text-ink-mute">%</span>
+                  </label>
+                  <label
+                    className="flex items-center gap-1"
+                    title={
+                      index === 0
+                        ? '首段没有上一段，转场会被忽略'
+                        : '进入本段的转场：段内 fade，不改变总时长'
+                    }
+                  >
+                    <span className="w-8 shrink-0 text-ink-mute">转场</span>
+                    <select
+                      aria-label={`第 ${index + 1} 段转场`}
+                      value={segment.transition ?? 'none'}
+                      disabled={disabled || index === 0}
+                      onChange={(event) => {
+                        const value = event.target.value as
+                          | 'none'
+                          | 'dissolve'
+                          | 'flash';
+                        update(index, {
+                          transition: value === 'none' ? undefined : value,
+                        });
+                      }}
+                      className="h-7 w-20 rounded-md border border-line bg-panel px-1 text-xs outline-none focus-ring disabled:opacity-60"
+                    >
+                      <option value="none">无</option>
+                      <option value="dissolve">叠化</option>
+                      <option value="flash">闪白</option>
+                    </select>
+                  </label>
+                </div>
+
                 {manual ? (
                   <button
                     type="button"
@@ -376,6 +495,10 @@ export function SegmentEditor({
           目录与标签只收窄范围；手动补充可以越过目录/标签，但不会越过产品与类别。
         </p>
       </div>
+
+      <p className="text-meta text-ink-mute">
+        片段时长：留空=整条原片；填了则从镜头边界随机取入点；素材更短时按实际长度。
+      </p>
 
       {manual && pickerSegment && (
         <ManualExceptionPicker

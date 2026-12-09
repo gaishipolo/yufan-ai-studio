@@ -521,3 +521,132 @@ describe('草稿编辑 · 预估提示', () => {
     expect(screen.getAllByText('预估仅供参考，以提交时素材为准')).toHaveLength(1);
   });
 });
+describe('草稿编辑 · 片段时长映射', () => {
+  it('已有片段时长原样回传；段编辑保留该字段', async () => {
+    const user = userEvent.setup();
+    renderModal({
+      ...ORDER,
+      config: {
+        ...ORDER.config,
+        segments: [
+          { key: 's1', categoryId: 'cat_front', tagIds: [], clipDurationSec: 4.5 },
+        ],
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { segments: [{ clipDurationSec: 4.5 }] } },
+    });
+  });
+
+  it('段编辑器写回的片段时长进入保存 body', async () => {
+    const user = userEvent.setup();
+    renderModal();
+
+    const onChange = h.segmentProps.current?.onChange as (
+      rows: Array<Record<string, unknown>>,
+    ) => void;
+    onChange([
+      {
+        key: 's1',
+        categoryId: 'cat_front',
+        tagIds: [],
+        clipDurationSec: 6,
+      },
+    ]);
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { segments: [{ clipDurationSec: 6 }] } },
+    });
+  });
+
+  it('没有片段时长时保存 body 不含该键', async () => {
+    const user = userEvent.setup();
+    renderModal();
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    const body = h.updateMutate.mock.calls[0][0] as {
+      body: { config: { segments: Array<Record<string, unknown>> } };
+    };
+    expect(body.body.config.segments[0]).not.toHaveProperty('clipDurationSec');
+  });
+});
+
+describe('草稿编辑 · 倍速/音量/转场映射', () => {
+  it('段编辑器写回的三个字段进入保存 body；默认不写', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    const onChange = h.segmentProps.current?.onChange as (
+      rows: Array<Record<string, unknown>>,
+    ) => void;
+    onChange([
+      {
+        key: 's1',
+        categoryId: 'cat_front',
+        tagIds: [],
+        speed: 2,
+        volume: 0.5,
+        transition: 'flash',
+      },
+    ]);
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: {
+        config: {
+          segments: [{ speed: 2, volume: 0.5, transition: 'flash' }],
+        },
+      },
+    });
+  });
+});
+
+vi.mock('@/entities/library/ui/LibraryPicker', () => ({
+  LibraryPicker: ({
+    open,
+    onConfirm,
+  }: {
+    open: boolean;
+    onConfirm: (assets: Array<{ id: string; name: string }>) => void;
+  }) =>
+    open ? (
+      <button type="button" onClick={() => onConfirm([{ id: 'audio_1', name: 'BGM.mp3' }])}>
+        挑选音频
+      </button>
+    ) : null,
+}));
+
+describe('草稿编辑 · 字幕与配乐', () => {
+  it('已有字幕/配乐原样回传；音量修改写进 PATCH body', async () => {
+    const user = userEvent.setup();
+    const subtitle = {
+      format: 'srt' as const,
+      content: '1\n00:00:00,000 --> 00:00:01,000\nhi',
+      name: 'a.srt',
+    };
+    renderModal({
+      ...ORDER,
+      config: {
+        ...ORDER.config,
+        subtitle,
+        music: { assetId: 'audio_1', name: 'BGM', volume: 0.3 },
+      },
+    });
+
+    fireEvent.change(screen.getByLabelText('配乐音量（%）'), {
+      target: { value: '60' },
+    });
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: {
+        config: {
+          subtitle: { name: 'a.srt', content: subtitle.content },
+          music: { assetId: 'audio_1', volume: 0.6 },
+        },
+      },
+    });
+  });
+});
