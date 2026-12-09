@@ -20,6 +20,7 @@ import {
   Panel,
 } from '@/shared/ui';
 import { EditDraftModal } from './EditDraftModal';
+import { CombinationOverview } from './CombinationOverview';
 import { RenderVideo } from './RenderVideo';
 import { cutStatusLabel, orderStatusLabel } from '../model/status';
 
@@ -127,9 +128,11 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
         }
       />
 
+      <CombinationOverview cuts={cuts} categoryName={categoryName} />
+
       <div className="grid gap-3 xl:grid-cols-2">
         {cuts.map((cut) => (
-          <Panel key={cut.id} className="flex flex-col gap-2">
+          <Panel key={cut.id} className="flex min-w-0 flex-col gap-2">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-ink">第 {cut.index + 1} 条</span>
               <div className="flex items-center gap-1.5">
@@ -141,7 +144,7 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
                 </Chip>
               </div>
             </div>
-            <p className="truncate text-meta text-ink-mute">
+            <p className="min-w-0 truncate text-meta text-ink-mute">
               {(cut.picks ?? [])
                 .map(
                   (pick) =>
