@@ -57,12 +57,20 @@ const ORDER: MixcutOrderOut = {
   createdAt: '2026-12-01T00:00:00Z',
 };
 
+const ORDER_WITH_LIMITS: MixcutOrderOut = {
+  ...ORDER,
+  config: {
+    ...ORDER.config,
+    limits: { assetMaxUsesPerOrder: 3, cutMaxDurationSec: 45 },
+  },
+};
+
 function estimateOf(overrides: Record<string, unknown> = {}) {
   return {
     isPending: false,
     isError: false,
     error: null,
-    data: { maxCuts: 1, previewSeed: 'seed-1', segments: [] },
+    data: { maxCuts: 1, previewSeed: 'seed-1', segments: [], globalCutMaxDurationSec: 90 },
     ...overrides,
   };
 }
@@ -342,7 +350,7 @@ describe('草稿编辑 · 条数夹紧', () => {
     });
     renderModal();
 
-    const input = screen.getByRole('spinbutton');
+    const input = screen.getByRole('spinbutton', { name: '出几条成片' });
     fireEvent.change(input, { target: { value: '51' } });
     expect(input).toHaveValue(50);
 
@@ -363,5 +371,153 @@ describe('草稿编辑 · 条数夹紧', () => {
 
     await user.click(screen.getByRole('button', { name: '保存草稿' }));
     expect(h.updateMutate.mock.calls[0][0]).toMatchObject({ body: { cutCount: 50 } });
+  });
+});
+
+describe('草稿编辑 · 两个上限输入', () => {
+  it('成片上限的上界只取预估响应的全局值：全局 90，输入 120 夹到 90 并写进保存 body', async () => {
+    const user = userEvent.setup();
+    renderModal();
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '120' } });
+    expect(input).toHaveValue(90);
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { limits: { cutMaxDurationSec: 90 } } },
+    });
+  });
+
+  it('防棘轮：全局 120，先填 60、响应生效值 60，再填 80 不被夹成 60', () => {
+    h.estimate.current = estimateOf({
+      data: {
+        maxCuts: 1,
+        previewSeed: 'seed-1',
+        segments: [],
+        cutMaxDurationSec: 120,
+        globalCutMaxDurationSec: 120,
+      },
+    });
+    const view = renderModal();
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '60' } });
+    expect(input).toHaveValue(60);
+
+    // 后端回包：这一单生效 60，运维全局仍是 120
+    h.estimate.current = estimateOf({
+      data: {
+        maxCuts: 1,
+        previewSeed: 'seed-1',
+        segments: [],
+        cutMaxDurationSec: 60,
+        globalCutMaxDurationSec: 120,
+      },
+    });
+    view.rerender(
+      <EditDraftModal open order={ORDER} categories={CATEGORIES} tags={[]} onClose={vi.fn()} />,
+    );
+
+    fireEvent.change(input, { target: { value: '80' } });
+    // 把生效值 60 当上界就会在这里变回 60（棘轮）
+    expect(input).toHaveValue(80);
+  });
+
+  it('全局值缺失：不夹上界、不抛错，显示中性提示', () => {
+    h.estimate.current = estimateOf({
+      data: { maxCuts: 1, previewSeed: 'seed-1', segments: [], globalCutMaxDurationSec: null },
+    });
+    renderModal();
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(input).toHaveValue(500);
+    expect(screen.getByText(/暂时拿不到全局上限/)).toBeInTheDocument();
+  });
+
+  it('预估失败时不拿上一次回包的全局值当上界', () => {
+    h.estimate.current = estimateOf({
+      isError: true,
+      error: new Error('预估 503'),
+      data: {
+        maxCuts: 1,
+        previewSeed: 'seed-1',
+        segments: [],
+        globalCutMaxDurationSec: 90,
+      },
+    });
+    renderModal();
+
+    const input = screen.getByLabelText('单条成片时长上限（秒）');
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(input).toHaveValue(500);
+    expect(screen.getByText(/暂时拿不到全局上限/)).toBeInTheDocument();
+  });
+
+  it('同一素材最多用夹到 [1,50] 并取整，保存 body 与显示一致', async () => {
+    const user = userEvent.setup();
+    renderModal();
+
+    const input = screen.getByLabelText('同一素材全单最多使用次数');
+    fireEvent.change(input, { target: { value: '51' } });
+    expect(input).toHaveValue(50);
+
+    fireEvent.change(input, { target: { value: '1.9' } });
+    expect(input).toHaveValue(1);
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue(1);
+
+    fireEvent.change(input, { target: { value: '7.9' } });
+    expect(input).toHaveValue(7);
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { limits: { assetMaxUsesPerOrder: 7 } } },
+    });
+  });
+
+  it('历史草稿没有 limits：不动输入直接保存，不悄悄补写 limits 键', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER);
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { schemaVersion: 2 } },
+    });
+    expect(
+      (h.updateMutate.mock.calls[0][0] as { body: { config: { limits?: unknown } } }).body
+        .config.limits,
+    ).toBeUndefined();
+  });
+
+  it('已有 limits：不动输入直接保存，原值逐字回传', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER_WITH_LIMITS);
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { limits: { assetMaxUsesPerOrder: 3, cutMaxDurationSec: 45 } } },
+    });
+  });
+});
+
+describe('草稿编辑 · 预估提示', () => {
+  it('「预估仅供参考」无条件常驻：预估中与预估失败时都恰好一条', () => {
+    h.estimate.current = estimateOf({ isPending: true, data: undefined });
+    const view = renderModal();
+
+    expect(screen.getAllByText('预估仅供参考，以提交时素材为准')).toHaveLength(1);
+
+    h.estimate.current = estimateOf({
+      isError: true,
+      error: new Error('预估 503'),
+      data: undefined,
+    });
+    view.rerender(
+      <EditDraftModal open order={ORDER} categories={CATEGORIES} tags={[]} onClose={vi.fn()} />,
+    );
+    expect(screen.getAllByText('预估仅供参考，以提交时素材为准')).toHaveLength(1);
   });
 });

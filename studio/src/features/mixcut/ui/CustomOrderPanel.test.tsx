@@ -592,6 +592,16 @@ describe('创建工单 · 全局上限反馈回路', () => {
     expect(input).toHaveValue(500);
     expect(screen.getByText(/暂时拿不到全局上限/)).toBeInTheDocument();
   });
+
+  it('「预估仅供参考」无条件常驻：预估失败重渲染后仍在且只有一条', async () => {
+    const view = renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(screen.getAllByText('预估仅供参考，以提交时素材为准')).toHaveLength(1);
+
+    estimateErrorRef.current = true;
+    rerenderPanel(view);
+    expect(screen.getAllByText('预估仅供参考，以提交时素材为准')).toHaveLength(1);
+  });
 });
 
 describe('创建工单 · 查询失败与被当成空数据区分', () => {

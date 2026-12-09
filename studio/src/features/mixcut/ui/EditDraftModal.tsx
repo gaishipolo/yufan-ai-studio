@@ -18,6 +18,7 @@ import { Button, Modal, Notice } from '@/shared/ui';
 import { defaultOrderConfig } from '../model/defaults';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
+import { MixcutLimitFields } from './MixcutLimitFields';
 
 export function EditDraftModal({
   open,
@@ -68,6 +69,10 @@ export function EditDraftModal({
     return '未选择';
   }, [products.data, products.isError, products.isLoading, productId]);
   const maxCuts = estimate.data?.maxCuts ?? null;
+  // 成片上限输入的唯一上界是预估响应的运维全局值；预估失败时不拿上一次回包的数字。
+  const globalCutMaxDurationSec = estimate.isError
+    ? null
+    : (estimate.data?.globalCutMaxDurationSec ?? null);
   // 保存门禁：预估中 / 预估失败 / 没有结果 / 可用条数不足都不可保存。
   // `maxCuts` 只在非 null 时参与比较，缺失不能被当成 0。
   const estimateBlockedReason = estimate.isPending
@@ -162,6 +167,7 @@ export function EditDraftModal({
               type="number"
               min={1}
               max={50}
+              aria-label="出几条成片"
               value={cutCount}
               onChange={(event) =>
                 setCutCount(clampWholeNumber(event.target.value, 1, 50))
@@ -180,6 +186,12 @@ export function EditDraftModal({
             </Button>
           )}
         </div>
+        <MixcutLimitFields
+          limits={config.limits}
+          globalCutMaxDurationSec={globalCutMaxDurationSec}
+          onChange={(limits) => setConfig((current) => ({ ...current, limits }))}
+        />
+        <p className="text-meta text-ink-mute">预估仅供参考，以提交时素材为准</p>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
           <Button

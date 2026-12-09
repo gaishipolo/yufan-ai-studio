@@ -6,14 +6,18 @@ import type {
   MixcutClassifyApplyOut,
   MixcutClassifyTaskOut,
   MixcutClassifyTaskSummaryOut,
+  MixcutEstimateOut,
+  MixcutOrderConfig,
+  MixcutOrderOut,
   Page,
 } from '@/shared/api/schema';
 
 /**
- * 混剪 AI 分类审核的 mock 契约。
+ * 混剪 mock 契约：AI 分类审核 + 建单/预估。
  *
  * 演示任务 id 固定为 `demo`：断言的是「改对类别/标签后能应用、非法标签只报原因
  * 不定案、明确不采纳才跳过」这几条语义，不绑具体种子文案。
+ * 建单/预估 mock 只求字段结构与真实契约一致，不追求端到端可跑。
  */
 
 async function call<T>(
@@ -127,5 +131,91 @@ describe('混剪分类任务历史 mock · 列表', () => {
     );
     // 列表与详情读同一份可变状态：取消后无需刷新页面就能看到新状态。
     expect(after.body.data.items[0].status).toBe('cancelled');
+  });
+});
+
+const DEMO_CONFIG: MixcutOrderConfig = {
+  schemaVersion: 2,
+  segments: [
+    { key: 'demo_s_1', categoryId: 'demo_cat_front', tagIds: [] },
+    { key: 'demo_s_2', categoryId: 'demo_cat_back', tagIds: [] },
+  ],
+  limits: { assetMaxUsesPerOrder: 1 },
+};
+
+describe('混剪建单/预估 mock · 预估', () => {
+  it('返回与契约一致的预估字段，生效上限只收紧到运维全局 90 秒', async () => {
+    const response = await call<MixcutEstimateOut>('POST', '/mixcut/orders/estimate', {
+      data: {
+        productId: 'demo_prod',
+        cutCount: 2,
+        previewSeed: 'seed-x',
+        config: { ...DEMO_CONFIG, limits: { assetMaxUsesPerOrder: 1, cutMaxDurationSec: 120 } },
+      },
+    });
+
+    expect(response.status).toBe(200);
+    const data = response.body.data;
+    expect(data.maxCuts).toBe(2);
+    expect(data.previewSeed).toBe('seed-x');
+    expect(data.globalCutMaxDurationSec).toBe(90);
+    // override 120 不能超过运维全局 90
+    expect(data.cutMaxDurationSec).toBe(90);
+    expect(data.segments?.map((segment) => segment.segmentKey)).toEqual([
+      'demo_s_1',
+      'demo_s_2',
+    ]);
+    expect(data.segments?.[0]).toMatchObject({
+      candidateCount: 4,
+      maxCuts: 8,
+      shortage: 0,
+      minDurationSec: 8,
+      maxDurationSec: 15,
+    });
+    expect(data.shortages).toEqual([]);
+    expect(data.minDurationSec).toBe(16);
+    expect(data.maxDurationSec).toBe(30);
+  });
+
+  it('缺少 productId 时返回 422，不伪造结果', async () => {
+    await expect(
+      call<MixcutEstimateOut>('POST', '/mixcut/orders/estimate', { data: {} }),
+    ).rejects.toMatchObject({ response: { status: 422 } });
+  });
+});
+
+describe('混剪建单/预估 mock · 建单', () => {
+  it('草稿与提交两种状态，回显产品/条数/配置', async () => {
+    const draft = await call<MixcutOrderOut>('POST', '/mixcut/orders', {
+      data: {
+        productId: 'demo_prod',
+        title: '演示标题',
+        cutCount: 2,
+        config: DEMO_CONFIG,
+      },
+    });
+    expect(draft.status).toBe(200);
+    expect(draft.body.data).toMatchObject({
+      id: 'demo_order',
+      title: '演示标题',
+      productId: 'demo_prod',
+      status: 'draft',
+      cutCount: 2,
+      config: DEMO_CONFIG,
+      reviewerId: '',
+    });
+    expect(draft.body.data.createdAt).toBe('2026-12-09T00:00:00Z');
+
+    const submitted = await call<MixcutOrderOut>('POST', '/mixcut/orders', {
+      data: { productId: 'demo_prod', cutCount: 1, submit: true },
+    });
+    expect(submitted.body.data.status).toBe('submitted');
+    expect(submitted.body.data.title).toBe('演示工单');
+  });
+
+  it('缺少 productId 时返回 422', async () => {
+    await expect(
+      call<MixcutOrderOut>('POST', '/mixcut/orders', { data: { cutCount: 1 } }),
+    ).rejects.toMatchObject({ response: { status: 422 } });
   });
 });

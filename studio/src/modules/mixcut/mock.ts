@@ -6,16 +6,23 @@ import type {
   MixcutClassifySuggestionOut,
   MixcutClassifyTaskOut,
   MixcutClassifyTaskSummaryOut,
+  MixcutEstimateOut,
+  MixcutOrderConfig,
+  MixcutOrderOut,
   MixcutTagOut,
   Page,
 } from '@/shared/api/schema';
 import { HttpError, type MockContext, type MockRoute } from '@/mocks/kernel';
 
-/* ---------------- 混剪 · AI 分类审核 ----------------
+/* ---------------- 混剪 · AI 分类审核 + 建单/预估 ----------------
  *
- * 只覆盖「任务历史 → 审核建议 → 应用」这一条演示链路：一条已完成的演示任务、
- * 演示素材与类别/标签词表。素材列表/产品墙不在本 mock 的范围内（混剪其余接口
- * 仍走真实后端）。
+ * 分类审核覆盖「任务历史 → 审核建议 → 应用」这一条演示链路：一条已完成的演示
+ * 任务、演示素材与类别/标签词表。
+ *
+ * 建单/预估只补两条路由（POST /mixcut/orders、POST /mixcut/orders/estimate），
+ * 让创建工单页在纯 mock 下能拿到结构与契约一致的响应；产品、目录、草稿保存、
+ * 任务中心列表等其他接口仍未 mock（仍走真实后端，缺路由时 adapter 返回 501）。
+ * 因此本 mock 不构成「选产品 → 建单 → 任务中心」的端到端链路。
  *
  * 演示任务 id 固定为 `demo`：刷新素材库后点页头「分类任务历史」，列表里点演示
  * 任务即可进入审核视图（列表与详情读的是同一份可变状态）。
@@ -146,7 +153,104 @@ function tagBelongsTo(tagId: string, categoryId: string): boolean {
   return TAGS.some((tag) => tag.id === tagId && tag.categoryId === categoryId);
 }
 
+/* ---------------- 建单/预估演示常量 ---------------- */
+
+/** 与当前运维全局一致；纯演示常量，不读取真实配置。 */
+const DEMO_GLOBAL_CUT_MAX_DURATION_SEC = 90;
+
+const DEMO_ORDER_CONFIG: MixcutOrderConfig = {
+  schemaVersion: 2,
+  segments: [{ key: 'demo_s_1', categoryId: 'demo_cat_front', tagIds: [] }],
+  limits: { assetMaxUsesPerOrder: 1 },
+};
+
+function requireProductId(body: Record<string, unknown>): string {
+  const productId = body.productId;
+  if (typeof productId !== 'string' || !productId.trim()) {
+    throw new HttpError(422, '请先选择产品');
+  }
+  return productId;
+}
+
+function readCutCount(body: Record<string, unknown>): number {
+  const raw = body.cutCount;
+  return typeof raw === 'number' && Number.isFinite(raw)
+    ? Math.max(1, Math.floor(raw))
+    : 1;
+}
+
 export const routes: MockRoute[] = [
+  {
+    method: 'POST',
+    // 精确结尾：不能吞掉 /mixcut/orders/{id} 等其它订单路径。
+    pattern: /^\/mixcut\/orders\/estimate$/,
+    handler: (ctx): MixcutEstimateOut => {
+      requireProductId(ctx.body);
+      const config = (ctx.body.config ?? null) as MixcutOrderConfig | null;
+      const segments = config?.segments ?? [];
+      const cutCount = readCutCount(ctx.body);
+      // 复刻「只能收紧」：本单 override 与运维全局取小。
+      const rawOverride = config?.limits?.cutMaxDurationSec;
+      const override =
+        typeof rawOverride === 'number' && Number.isFinite(rawOverride)
+          ? rawOverride
+          : null;
+      const cutMaxDurationSec = Math.min(
+        override ?? DEMO_GLOBAL_CUT_MAX_DURATION_SEC,
+        DEMO_GLOBAL_CUT_MAX_DURATION_SEC,
+      );
+      const segmentCount = Math.max(1, segments.length);
+      const previewSeed =
+        typeof ctx.body.previewSeed === 'string' && ctx.body.previewSeed
+          ? ctx.body.previewSeed
+          : 'demo-seed';
+      return {
+        maxCuts: cutCount,
+        previewSeed,
+        segments: segments.map((segment) => ({
+          segmentKey: segment.key,
+          categoryId: segment.categoryId,
+          candidateCount: 4,
+          maxCuts: 4 * cutCount,
+          shortage: 0,
+          minDurationSec: 8,
+          maxDurationSec: 15,
+        })),
+        shortages: [],
+        minDurationSec: 8 * segmentCount,
+        maxDurationSec: Math.min(15 * segmentCount, cutMaxDurationSec),
+        cutMaxDurationSec,
+        globalCutMaxDurationSec: DEMO_GLOBAL_CUT_MAX_DURATION_SEC,
+      };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/mixcut\/orders$/,
+    handler: (ctx): MixcutOrderOut => {
+      const productId = requireProductId(ctx.body);
+      const config = (ctx.body.config ?? null) as MixcutOrderConfig | null;
+      const title =
+        typeof ctx.body.title === 'string' && ctx.body.title.trim()
+          ? ctx.body.title.trim()
+          : '演示工单';
+      return {
+        id: 'demo_order',
+        title,
+        ownerId: 'demo',
+        reviewerId:
+          typeof ctx.body.reviewerId === 'string' ? ctx.body.reviewerId : '',
+        frameworkId: '',
+        productId,
+        status: ctx.body.submit === true ? 'submitted' : 'draft',
+        cutCount: readCutCount(ctx.body),
+        stateVersion: 1,
+        config: config ?? DEMO_ORDER_CONFIG,
+        // 固定时间：避免每次调用产生不同快照。
+        createdAt: '2026-12-09T00:00:00Z',
+      };
+    },
+  },
   {
     method: 'GET',
     pattern: /^\/mixcut\/taxonomy$/,

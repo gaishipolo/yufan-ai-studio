@@ -28,6 +28,7 @@ import { describeMixcutError } from '../model/errors';
 import { clampWholeNumber } from '../model/number';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
+import { MixcutLimitFields } from './MixcutLimitFields';
 
 export interface CustomOrderPreset {
   title: string;
@@ -141,11 +142,6 @@ export function CustomOrderPanel({
   const globalCutMaxDurationSec = estimateFailed
     ? null
     : (estimate.data?.globalCutMaxDurationSec ?? null);
-  const cutMaxInputMax =
-    globalCutMaxDurationSec === null
-      ? null
-      : Math.max(1, Math.floor(globalCutMaxDurationSec));
-  const orderCutMaxDurationSec = config.limits?.cutMaxDurationSec ?? null;
   // 时长说不准就不加这半句 —— 留一个悬空的「；成片」比不写更糟
   const range = estimate.data
     ? formatDurationRange(
@@ -440,64 +436,13 @@ export function CustomOrderPanel({
             />
             <span className="text-ink-mute">条</span>
           </label>
-          <label className="flex items-center gap-2 text-ink-soft">
-            <span className="w-16 shrink-0">成片上限</span>
-            <input
-              type="number"
-              min={1}
-              max={cutMaxInputMax ?? undefined}
-              placeholder={cutMaxInputMax ? String(cutMaxInputMax) : ''}
-              aria-label="单条成片时长上限（秒）"
-              value={orderCutMaxDurationSec ?? ''}
-              onChange={(event) => {
-                const raw = event.target.value;
-                setConfig((current) => ({
-                  ...current,
-                  limits: {
-                    ...current.limits,
-                    // 留空 = 继承运维全局；填了就是这一单的上限（不超过生效的全局上限）
-                    cutMaxDurationSec:
-                      raw === ''
-                        ? undefined
-                        : clampWholeNumber(raw, 1, cutMaxInputMax),
-                  },
-                }));
-              }}
-              className="h-8 w-20 rounded-md border border-line bg-panel px-2 text-xs outline-none"
-            />
-            <span className="text-ink-mute">
-              {orderCutMaxDurationSec === null
-                ? cutMaxInputMax
-                  ? `秒（留空继承全局 ${cutMaxInputMax} 秒；本次不超过该值）`
-                  : '秒（暂时拿不到全局上限；留空继承，预估成功后再核对）'
-                : cutMaxInputMax
-                  ? `秒（这一单的上限；当前全局上限 ${cutMaxInputMax} 秒）`
-                  : '秒（这一单的上限；暂时拿不到全局上限）'}
-            </span>
-          </label>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="w-16 shrink-0 text-ink-soft">同一素材最多用</span>
-          <input
-            type="number"
-            min={1}
-            max={50}
-            aria-label="同一素材全单最多使用次数"
-            value={config.limits?.assetMaxUsesPerOrder ?? 1}
-            onChange={(event) =>
-              setConfig((current) => ({
-                ...current,
-                limits: {
-                  ...current.limits,
-                  assetMaxUsesPerOrder: clampWholeNumber(event.target.value, 1, 50),
-                },
-              }))
-            }
-            className="h-8 w-16 rounded-md border border-line bg-panel px-2 text-xs outline-none"
-          />
-          <span className="text-ink-mute">次（整张工单）</span>
-        </div>
+        <MixcutLimitFields
+          limits={config.limits}
+          globalCutMaxDurationSec={globalCutMaxDurationSec}
+          onChange={(limits) => setConfig((current) => ({ ...current, limits }))}
+        />
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="w-16 shrink-0 text-ink-soft">审片人</span>
@@ -507,6 +452,7 @@ export function CustomOrderPanel({
 
       <div className="flex flex-col gap-2 rounded-panel border border-line bg-panel-soft px-4 py-3">
         <p className="text-xs text-ink-soft">{summary}</p>
+        <p className="text-meta text-ink-mute">预估仅供参考，以提交时素材为准</p>
         {estimate.isError && (
           <p className="text-meta text-danger">{describeMixcutError(estimate.error)}</p>
         )}

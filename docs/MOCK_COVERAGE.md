@@ -3,8 +3,8 @@
 # Mock 覆盖率（只记录，不作门禁）
 
 后端端点 231 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 138 条（来自 `mockRouteTable()`），
-按「同方法 + 正则能匹配」判定疑似覆盖 141 条。
+已注册 mock 路由 140 条（来自 `mockRouteTable()`），
+按「同方法 + 正则能匹配」判定疑似覆盖 143 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
 > 一条 handler 可以覆盖多个端点（例如 `/tasks/([\w-]+)` 同时命中详情与删除），
@@ -97,7 +97,6 @@
 | GET | `/api/v1/mixcut/frameworks/{}` |
 | PATCH | `/api/v1/mixcut/frameworks/{}` |
 | GET | `/api/v1/mixcut/orders` |
-| POST | `/api/v1/mixcut/orders` |
 | GET | `/api/v1/mixcut/orders/{}` |
 | PATCH | `/api/v1/mixcut/orders/{}` |
 | POST | `/api/v1/mixcut/orders/{}/cancel` |
@@ -105,7 +104,6 @@
 | GET | `/api/v1/mixcut/orders/{}/review` |
 | POST | `/api/v1/mixcut/orders/{}/review/approve-all` |
 | POST | `/api/v1/mixcut/orders/{}/submit` |
-| POST | `/api/v1/mixcut/orders/estimate` |
 | POST | `/api/v1/mixcut/orders/pool-preview` |
 | GET | `/api/v1/mixcut/products` |
 | POST | `/api/v1/mixcut/products` |
@@ -130,4 +128,4 @@
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
 
-（未命中 90 条；已命中 141 条不在本表重复列出。）
+（未命中 88 条；已命中 143 条不在本表重复列出。）
