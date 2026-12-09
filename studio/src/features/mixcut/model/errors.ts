@@ -26,7 +26,13 @@ export interface MixcutErrorDetails {
   /** 409 可出条数不足：这一单最多能出几条 */
   maxCuts?: number;
   /** 409 可出条数不足：每段差多少条（available = 去重后可用原片数） */
-  shortages?: Array<{ segmentKey?: string; available?: number; missing?: number }>;
+  shortages?: Array<{
+    segmentKey?: string;
+    available?: number;
+    missing?: number;
+    /** 段级缺口之外的可读原因（如被素材重合率挡住） */
+    reason?: string;
+  }>;
   productId?: string;
   reuseOrderId?: string;
 }

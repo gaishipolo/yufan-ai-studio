@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/shared/api/types';
-import { describeMixcutError } from './errors';
+import { describeMixcutError, type MixcutErrorDetails } from './errors';
 
 describe('混剪接口错误的人话', () => {
   it('单段池超限：带上现在的数量、上限和「收窄软边界有没有用」', () => {
@@ -65,6 +65,23 @@ describe('混剪接口错误的人话', () => {
 
     expect(describeMixcutError(error)).toBe(
       '可用素材不够，请减少条数或补充素材（这一单要 3 条，可出的只有 2 条）',
+    );
+  });
+
+  it('shortages 支持 reason 字段（重合率限制的缺口原因）', () => {
+    const details: MixcutErrorDetails = {
+      shortages: [
+        {
+          segmentKey: '',
+          available: 0,
+          missing: 1,
+          reason: '被重合率限制，凑不出满足阈值的组合',
+        },
+      ],
+    };
+
+    expect(details.shortages?.[0].reason).toBe(
+      '被重合率限制，凑不出满足阈值的组合',
     );
   });
 });

@@ -32,6 +32,7 @@ export function defaultOrderConfig(categories: MixcutCategoryOut[]): MixcutOrder
     schemaVersion: 2,
     segments: defaultSegments(categories),
     limits: { assetMaxUsesPerOrder: 1 },
+    dedupe: { overlap: 'none', visual: false },
   };
 }
 
@@ -47,6 +48,7 @@ export function defaultFrameworkConfig(
       tagIds,
     })),
     limits: { assetMaxUsesPerOrder: 1 },
+    dedupe: { overlap: 'none', visual: false },
   };
 }
 
@@ -72,6 +74,7 @@ export function asOrderConfig(config: MixcutFrameworkConfig): MixcutOrderConfig 
     })),
     limits: config.limits,
     settings: config.settings,
+    ...(config.dedupe ? { dedupe: config.dedupe } : {}),
   };
 }
 
@@ -92,5 +95,6 @@ export function asFrameworkConfig(config: MixcutOrderConfig): MixcutFrameworkCon
     ),
     limits: config.limits,
     settings: config.settings,
+    ...(config.dedupe ? { dedupe: config.dedupe } : {}),
   };
 }

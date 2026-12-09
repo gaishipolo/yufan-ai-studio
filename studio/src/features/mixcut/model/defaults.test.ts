@@ -43,15 +43,38 @@ describe('defaultOrderConfig', () => {
     expect(config.segments).toHaveLength(1);
     expect(config.segments[0].categoryId).toBe('first');
   });
+
+  it('默认素材去重为 none、画面扰动关闭', () => {
+    expect(defaultOrderConfig(categories).dedupe).toEqual({
+      overlap: 'none',
+      visual: false,
+    });
+    expect(defaultFrameworkConfig(categories).dedupe).toEqual({
+      overlap: 'none',
+      visual: false,
+    });
+  });
 });
 
 describe('框架与工单配置互转', () => {
-  it('框架配置只有段、类别、标签与上限（产品无关）', () => {
+  it('框架配置只有段、类别、标签、上限与去重（产品无关）', () => {
     const config = defaultFrameworkConfig(categories);
     expect(config.schemaVersion).toBe(2);
     expect(config.segments[0]).not.toHaveProperty('folderIds');
     expect(config.segments[0]).not.toHaveProperty('mode');
     expect(config.segments[0]).not.toHaveProperty('assetIds');
+  });
+
+  it('dedupe 随框架/工单互转，不被剥掉', () => {
+    const framework = defaultFrameworkConfig(categories);
+    framework.dedupe = { overlap: 'strong', visual: true };
+
+    const order = asOrderConfig(framework);
+    expect(order.dedupe).toEqual({ overlap: 'strong', visual: true });
+    expect(asFrameworkConfig(order).dedupe).toEqual({
+      overlap: 'strong',
+      visual: true,
+    });
   });
 
   it('套用框架到工单补齐空文件夹，保存回框架丢掉文件夹', () => {

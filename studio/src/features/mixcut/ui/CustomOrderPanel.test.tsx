@@ -201,6 +201,101 @@ describe('创建工单 · 选产品与段候选数', () => {
     expect(screen.getByText('s_2 段差 1 条（候选 1）')).toBeInTheDocument();
   });
 
+  it('默认请求体带 dedupe.none；选档位后 estimate/create 都带上', async () => {
+    const user = userEvent.setup();
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    renderPanel();
+
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(lastEstimateBody().config?.dedupe?.overlap).toBe('none');
+
+    await user.click(screen.getByRole('radio', { name: '强 20%' }));
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe?.overlap).toBe('strong'),
+    );
+
+    await user.click(screen.getByRole('radio', { name: '最强 10%' }));
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe?.overlap).toBe('strongest'),
+    );
+
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(createMutate).toHaveBeenCalledTimes(1);
+    expect(lastCreateBody().config?.dedupe?.overlap).toBe('strongest');
+  });
+
+  it('旧工单配置没有 dedupe：显示不去重，保存请求照常发出', async () => {
+    const user = userEvent.setup();
+    renderPanel({
+      title: '旧工单',
+      productId: 'prod_1',
+      config: {
+        schemaVersion: 2,
+        segments: [{ key: 's1', categoryId: 'cat_front', tagIds: [] }],
+      },
+      cutCount: 1,
+      reviewerId: '',
+    });
+
+    expect(screen.getByRole('radio', { name: '不去重' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(
+      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
+    ).not.toBeChecked();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(createMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('画面扰动默认关；打开/关闭后 estimate 与 create 都同步', async () => {
+    const user = userEvent.setup();
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(lastEstimateBody().config?.dedupe?.visual).toBe(false);
+
+    const toggle = screen.getByRole('checkbox', { name: '画面扰动（每条随机）' });
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe?.visual).toBe(true),
+    );
+    expect(screen.getByText(/放大 7–10%/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(lastCreateBody().config?.dedupe?.visual).toBe(true);
+
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe?.visual).toBe(false),
+    );
+    expect(screen.queryByText(/重试不换参数/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(lastCreateBody().config?.dedupe?.visual).toBe(false);
+  });
+
+  it('重合率非 none 且 cap=1 时提示；cap 改 2 后消失，提示区高度不变', async () => {
+    const user = userEvent.setup();
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    expect(screen.queryByText(/重合率限制不会生效/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: '强 20%' }));
+    expect(
+      screen.getByText(/同一素材全单最多用 1 次，重合率限制不会生效/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status').className).toContain('min-h-10');
+
+    fireEvent.change(screen.getByLabelText('同一素材全单最多使用次数'), {
+      target: { value: '2' },
+    });
+    await waitFor(() =>
+      expect(screen.queryByText(/重合率限制不会生效/)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('status').className).toContain('min-h-10');
+  });
+
   it('没有产品时不估算，提交按钮不可用', () => {
     productsMock.mockReturnValue(productsOf([]));
     renderPanel();
@@ -917,6 +1012,7 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
         { key: 's_2', categoryId: 'cat_back', tagIds: [] },
       ],
       limits: { assetMaxUsesPerOrder: 2 },
+      dedupe: { overlap: 'strong' },
     },
     createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-01T00:00:00Z',
@@ -975,6 +1071,10 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
     expect(card).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() =>
       expect(lastEstimateBody().config).toEqual(asOrderConfig(FRAMEWORK.config)),
+    );
+    expect(screen.getByRole('radio', { name: '强 20%' })).toHaveAttribute(
+      'aria-checked',
+      'true',
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -1102,6 +1202,54 @@ describe('创建工单 · 预估条数不足的原因', () => {
 
     expect(screen.queryByText(/少于要出的/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '开始生成' })).not.toHaveAttribute('title');
+  });
+
+  it('shortage.reason 存在时展示具体原因，不只说最多可出几条', async () => {
+    estimateRef.current = {
+      ...ESTIMATE,
+      maxCuts: 1,
+      shortages: [
+        {
+          segmentKey: '',
+          available: 0,
+          missing: 1,
+          reason: '被重合率限制，凑不出满足阈值的组合',
+        },
+      ],
+    };
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText('出几条成片'), { target: { value: '2' } });
+    await waitFor(() =>
+      expect(screen.getByText(/被重合率限制，凑不出满足阈值的组合/)).toBeVisible(),
+    );
+    const reason = screen.getByText(/被重合率限制，凑不出满足阈值的组合/);
+    expect(reason.textContent).toContain('当前范围最多可出 1 条');
+    expect(reason.textContent).toContain('少于要出的 2 条');
+    expect(screen.getByRole('button', { name: '开始生成' })).toHaveAttribute(
+      'title',
+      expect.stringContaining('被重合率限制'),
+    );
+  });
+
+  it('死占位已移除：成片命名输入与「后续支持」提示不再渲染', () => {
+    renderPanel();
+
+    expect(screen.queryByLabelText('成片命名（后续支持）')).not.toBeInTheDocument();
+    expect(screen.queryByText(/后续支持按「名称\+序号」命名/)).not.toBeInTheDocument();
+  });
+
+  it('素材去重占位已换成真实档位；口播去重占位保留', () => {
+    renderPanel();
+
+    expect(
+      screen.queryByText('限制与已出片段的重复率（后续支持）'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('radiogroup', { name: '素材重合率档位' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('同一句台词只说一次（后续支持）')).toBeInTheDocument();
   });
 
   it('死占位已移除：成片命名输入与「后续支持」提示不再渲染', () => {

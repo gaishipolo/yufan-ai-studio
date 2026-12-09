@@ -27,6 +27,7 @@ import { clampWholeNumber } from '../model/number';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
+import { MixcutDedupeFields } from './MixcutDedupeFields';
 import { FrameworkPicker } from './FrameworkPicker';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
 
@@ -119,10 +120,22 @@ export function CustomOrderPanel({
     !!productId && !!estimate.data && !estimate.isError && maxCuts >= cutCount;
   // 与 EditDraftModal 同一口径：预估条数不足以覆盖「要出的条数」时，
   // 禁用的按钮必须说明原因，而不是只把两个数字散落在摘要里。
-  const estimateBlockedReason =
+  // 后端若因重合率限制回传了 shortage.reason，要把它带出来 —— 只说
+  // 「最多可出 N 条」会让用户以为是素材不够。
+  const shortageReason = estimate.isError
+    ? ''
+    : (estimate.data?.shortages
+        ?.map((shortage) => shortage.reason?.trim())
+        .find(Boolean) ?? '');
+  const blockedBase =
     productId && estimate.data && !estimate.isError && maxCuts < cutCount
       ? `当前范围最多可出 ${maxCuts} 条，少于要出的 ${cutCount} 条`
       : '';
+  const estimateBlockedReason = blockedBase
+    ? shortageReason
+      ? `${shortageReason}（${blockedBase}）`
+      : blockedBase
+    : '';
   // 预估失败时 estimate.data 可能还是上一次成功的结果 —— 拿旧数字继续显示，
   // 用户会以为这些数字是这次的。失败就让它们消失。
   const estimateFailed = estimate.isError;
@@ -383,22 +396,12 @@ export function CustomOrderPanel({
           />
         </FutureRow>
 
-        <FutureRow label="素材去重" hint="限制与已出片段的重复率（后续支持）">
-          <Segmented
-            aria-label="素材去重"
-            options={[
-              { value: 'max', label: '最强' },
-              { value: 'strong', label: '强' },
-              { value: 'mid', label: '中' },
-              { value: 'soft', label: '弱' },
-              { value: 'min', label: '最弱' },
-              { value: 'none', label: '不去重' },
-            ]}
-            value="strong"
-            disabledValues={['max', 'strong', 'mid', 'soft', 'min', 'none']}
-            onChange={() => {}}
-          />
-        </FutureRow>
+        <MixcutDedupeFields
+          dedupe={config.dedupe}
+          assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 1}
+          context="order"
+          onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
+        />
 
         <OrderMediaFields
           config={config}
@@ -525,7 +528,7 @@ export function CustomOrderPanel({
       <Modal open={saveOpen} onClose={() => setSaveOpen(false)} title="保存为框架" width={420}>
         <div className="flex flex-col gap-3 p-4.5">
           <p className="text-meta text-ink-mute">
-            框架只保存段、类别、标签与上限；产品、目录和手选例外属于这张工单，不会存进框架。
+            框架只保存段、类别、标签、上限、去重档位与画面扰动；产品、目录和手选例外属于这张工单，不会存进框架。
           </p>
           <input
             value={frameworkName}

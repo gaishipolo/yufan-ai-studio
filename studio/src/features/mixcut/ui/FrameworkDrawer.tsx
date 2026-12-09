@@ -18,6 +18,7 @@ import { defaultFrameworkConfig } from '../model/defaults';
 import { describeMixcutError } from '../model/errors';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
+import { MixcutDedupeFields } from './MixcutDedupeFields';
 
 interface FrameworkDrawerProps {
   open: boolean;
@@ -224,6 +225,12 @@ export function FrameworkDrawer({
             limits={config.limits}
             globalCutMaxDurationSec={globalCutMaxDurationSec}
             onChange={(next) => setConfig({ ...config, limits: next })}
+          />
+          <MixcutDedupeFields
+            dedupe={config.dedupe}
+            assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 1}
+            context="framework"
+            onChange={(dedupe) => setConfig({ ...config, dedupe })}
           />
           <div className="mt-auto flex items-center justify-between pt-3">
             <div>

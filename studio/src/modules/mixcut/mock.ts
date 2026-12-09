@@ -164,6 +164,7 @@ const DEMO_ORDER_CONFIG: MixcutOrderConfig = {
   schemaVersion: 2,
   segments: [{ key: 'demo_s_1', categoryId: 'demo_cat_front', tagIds: [] }],
   limits: { assetMaxUsesPerOrder: 1 },
+  dedupe: { overlap: 'none', visual: false },
 };
 
 function requireProductId(body: Record<string, unknown>): string {

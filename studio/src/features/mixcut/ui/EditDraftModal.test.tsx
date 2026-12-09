@@ -503,6 +503,58 @@ describe('草稿编辑 · 两个上限输入', () => {
   });
 });
 
+describe('草稿编辑 · 素材重合率档位', () => {
+  it('旧草稿没有 dedupe：显示不去重，直接保存不报错、不悄悄补写', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER);
+
+    expect(screen.getByRole('radio', { name: '不去重' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(
+      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
+    ).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+
+    expect(h.updateMutate).toHaveBeenCalledTimes(1);
+    const body = h.updateMutate.mock.calls[0][0] as {
+      body: { config: { dedupe?: unknown } };
+    };
+    expect(body.body.config.dedupe).toBeUndefined();
+  });
+
+  it('选择档位后保存 body 带 dedupe，并显示工单口径的 cap=1 提示', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER);
+
+    await user.click(screen.getByRole('radio', { name: '强 20%' }));
+    expect(
+      screen.getByText(/同一素材全单最多用 1 次，重合率限制不会生效/),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { dedupe: { overlap: 'strong' } } },
+    });
+  });
+
+  it('打开画面扰动后保存 body 带 visual:true', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER);
+
+    await user.click(
+      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
+    );
+    expect(screen.getByText(/重试不换参数/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { dedupe: { visual: true } } },
+    });
+  });
+});
+
 describe('草稿编辑 · 预估提示', () => {
   it('「预估仅供参考」无条件常驻：预估中与预估失败时都恰好一条', () => {
     h.estimate.current = estimateOf({ isPending: true, data: undefined });

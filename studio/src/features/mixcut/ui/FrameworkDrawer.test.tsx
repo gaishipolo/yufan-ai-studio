@@ -193,6 +193,90 @@ describe('框架管理 · 数值输入夹紧', () => {
   });
 });
 
+describe('框架管理 · 素材重合率档位', () => {
+  it('新建框架默认带 dedupe.none', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+
+    await user.type(screen.getByPlaceholderText('例如：头灯号-日常迭代'), '去重配方');
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+
+    expect(h.createMutate.mock.calls[0][0]).toMatchObject({
+      config: { dedupe: { overlap: 'none', visual: false } },
+    });
+  });
+
+  it('旧框架无 dedupe 显示不去重；选强后保存/回读都保留，提示用「这份配方」', async () => {
+    const user = userEvent.setup();
+    h.list.current = {
+      data: [FRAMEWORK],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    renderDrawer();
+
+    await user.click(screen.getByRole('button', { name: /日常配方/ }));
+    expect(screen.getByRole('radio', { name: '不去重' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    const visual = screen.getByRole('checkbox', {
+      name: '画面扰动（每条随机）',
+    });
+    expect(visual).not.toBeChecked();
+
+    await user.click(screen.getByRole('radio', { name: '强 20%' }));
+    await user.click(visual);
+    expect(
+      screen.getByText(/这份配方里同一素材最多用 1 次，重合率限制不会生效/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/这份配方：/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { dedupe: { overlap: 'strong', visual: true } } },
+    });
+
+    const options = h.updateMutate.mock.calls[0][1] as {
+      onSuccess: (framework: MixcutFrameworkOut) => void;
+    };
+    const saved: MixcutFrameworkOut = {
+      ...FRAMEWORK,
+      config: {
+        ...FRAMEWORK.config,
+        dedupe: { overlap: 'strong', visual: true },
+      },
+    };
+    act(() => options.onSuccess(saved));
+
+    expect(screen.getByRole('radio', { name: '强 20%' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(
+      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
+    ).toBeChecked();
+  });
+
+  it('旧框架无 dedupe 直接保存也不报错', async () => {
+    const user = userEvent.setup();
+    h.list.current = {
+      data: [FRAMEWORK],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    renderDrawer();
+
+    await user.click(screen.getByRole('button', { name: /日常配方/ }));
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+
+    expect(h.updateMutate).toHaveBeenCalledTimes(1);
+    expect(h.toastMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('框架管理 · 列表加载状态', () => {
   beforeEach(() => {
     h.createMutate.mockReset();

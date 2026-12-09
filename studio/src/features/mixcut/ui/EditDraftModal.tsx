@@ -19,6 +19,7 @@ import { defaultOrderConfig } from '../model/defaults';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
+import { MixcutDedupeFields } from './MixcutDedupeFields';
 import { OrderMediaFields } from './CustomOrderPanel';
 
 export function EditDraftModal({
@@ -76,6 +77,16 @@ export function EditDraftModal({
     : (estimate.data?.globalCutMaxDurationSec ?? null);
   // 保存门禁：预估中 / 预估失败 / 没有结果 / 可用条数不足都不可保存。
   // `maxCuts` 只在非 null 时参与比较，缺失不能被当成 0。
+  const shortageReason = estimate.isError
+    ? ''
+    : (estimate.data?.shortages
+        ?.map((shortage) => shortage.reason?.trim())
+        .find(Boolean) ?? '');
+  const maxCutsBlocked =
+    estimate.data !== undefined &&
+    maxCuts !== null &&
+    maxCuts < cutCount;
+  const maxCutsReason = `当前范围最多可出 ${maxCuts} 条，少于要出的 ${cutCount} 条`;
   const estimateBlockedReason = estimate.isPending
     ? '正在预估…'
     : estimate.isError
@@ -84,8 +95,10 @@ export function EditDraftModal({
         ? '还没有预估结果'
         : maxCuts === null
           ? '还没有可用条数'
-          : maxCuts < cutCount
-            ? `当前范围最多可出 ${maxCuts} 条，少于要出的 ${cutCount} 条`
+          : maxCutsBlocked
+            ? shortageReason
+              ? `${shortageReason}（${maxCutsReason}）`
+              : maxCutsReason
             : '';
   const canSave = !!order && !estimateBlockedReason;
   const retryEstimate = () => {
@@ -199,6 +212,12 @@ export function EditDraftModal({
           limits={config.limits}
           globalCutMaxDurationSec={globalCutMaxDurationSec}
           onChange={(limits) => setConfig((current) => ({ ...current, limits }))}
+        />
+        <MixcutDedupeFields
+          dedupe={config.dedupe}
+          assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 1}
+          context="order"
+          onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
         />
         <OrderMediaFields
           config={config}
