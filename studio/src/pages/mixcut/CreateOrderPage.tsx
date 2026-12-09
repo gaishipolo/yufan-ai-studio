@@ -8,7 +8,12 @@ import {
 } from '@/entities/mixcut/api/mixcut.queries';
 import { CustomOrderPanel } from '@/features/mixcut/ui/CustomOrderPanel';
 import { FrameworkDrawer } from '@/features/mixcut/ui/FrameworkDrawer';
-import { Button, Notice, PageHeader } from '@/shared/ui';
+import { Button, Notice, PageHeader, Tabs, type TabItem } from '@/shared/ui';
+
+const ENTRY_TABS: TabItem<'framework' | 'custom'>[] = [
+  { value: 'framework', label: '用框架' },
+  { value: 'custom', label: '自定义' },
+];
 
 export default function MixcutCreateOrderPage() {
   const [params] = useSearchParams();
@@ -18,6 +23,8 @@ export default function MixcutCreateOrderPage() {
   const reuse = useMixcutOrderReuse(reuseId);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [initialId, setInitialId] = useState<string | null>(null);
+  // 入口形态只影响面板顶部的入口区；普通新建默认「用框架」，即使列表为空也停留。
+  const [entryMode, setEntryMode] = useState<'framework' | 'custom'>('framework');
 
   const categories = taxonomy.data?.categories ?? [];
   const tags = taxonomy.data?.tags ?? [];
@@ -97,12 +104,19 @@ export default function MixcutCreateOrderPage() {
       ) : taxonomy.isPending ? (
         <p className="py-16 text-center text-xs text-ink-mute">类别加载中…</p>
       ) : categories.length > 0 ? (
-        <CustomOrderPanel
-          categories={categories}
-          tags={tags}
-          frameworks={items}
-          onManageFrameworks={() => openFrameworkDrawer()}
-        />
+        <div className="flex flex-col gap-4">
+          {/* Tab 只切入口区；面板始终是同一个实例，切 Tab 不重挂载、不清空输入 */}
+          <div role="group" aria-label="建单方式">
+            <Tabs items={ENTRY_TABS} value={entryMode} onChange={setEntryMode} />
+          </div>
+          <CustomOrderPanel
+            categories={categories}
+            tags={tags}
+            frameworks={items}
+            entryMode={entryMode}
+            onManageFrameworks={() => openFrameworkDrawer()}
+          />
+        </div>
       ) : (
         noCategories
       )}

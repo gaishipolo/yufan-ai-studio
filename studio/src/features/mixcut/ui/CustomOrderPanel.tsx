@@ -15,9 +15,7 @@ import {
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { cn } from '@/shared/lib/cn';
-import { formatDateTime } from '@/shared/lib/format';
-import { Button, Chip, Modal, Notice, Segmented, Select } from '@/shared/ui';
+import { Button, Modal, Notice, Segmented, Select } from '@/shared/ui';
 import {
   asFrameworkConfig,
   asOrderConfig,
@@ -29,6 +27,7 @@ import { clampWholeNumber } from '../model/number';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
+import { FrameworkPicker } from './FrameworkPicker';
 
 export interface CustomOrderPreset {
   title: string;
@@ -49,12 +48,18 @@ export function CustomOrderPanel({
   tags,
   frameworks = [],
   preset,
+  entryMode = 'custom',
   onManageFrameworks,
 }: {
   categories: MixcutCategoryOut[];
   tags: MixcutTagOut[];
   frameworks?: MixcutFrameworkOut[];
   preset?: CustomOrderPreset;
+  /**
+   * 入口形态：`framework` 在面板顶部直接铺框架卡片；`custom` 用现有「选择框架」弹窗。
+   * 默认 `custom` 保持既有用法不变；Tab 只切入口区，组件始终是同一个实例。
+   */
+  entryMode?: 'framework' | 'custom';
   onManageFrameworks?: () => void;
 }) {
   const [title, setTitle] = useState(preset?.title ?? '');
@@ -272,16 +277,33 @@ export function CustomOrderPanel({
 
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
           <span className="w-16 shrink-0 font-semibold text-ink">框架模板</span>
-          <Button size="sm" className="max-w-56" onClick={() => setFrameworkOpen(true)}>
-            <span className="truncate">
-              {selectedFramework ? selectedFramework.name : '选择框架'}
-            </span>
-          </Button>
+          {entryMode === 'custom' && (
+            <Button size="sm" className="max-w-56" onClick={() => setFrameworkOpen(true)}>
+              <span className="truncate">
+                {selectedFramework ? selectedFramework.name : '选择框架'}
+              </span>
+            </Button>
+          )}
           <Button size="sm" onClick={() => setSaveOpen(true)}>
             保存为框架
           </Button>
           <span className="text-meta text-ink-mute">套用后仍可逐段修改</span>
         </div>
+
+        {entryMode === 'framework' && (
+          <FrameworkPicker
+            frameworks={frameworkItems}
+            categoryName={categoryName}
+            activeId={templateId}
+            variant="inline"
+            isLoading={frameworkQuery.isLoading}
+            isError={frameworkQuery.isError}
+            error={frameworkQuery.error}
+            onApply={applyFramework}
+            onRetry={() => void frameworkQuery.refetch()}
+            onManage={onManageFrameworks}
+          />
+        )}
 
         <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
           <span className="w-16 shrink-0">工单名</span>
@@ -500,87 +522,35 @@ export function CustomOrderPanel({
         title="选择框架"
         width={720}
       >
-        <div className="flex max-h-[62vh] flex-col gap-2 overflow-auto p-4.5">
-          {frameworkQuery.isError && (
-            <Notice tone="error" title="框架加载失败">
-              {frameworkQuery.error instanceof Error
-                ? frameworkQuery.error.message
-                : '请稍后重试。'}
-              <div className="mt-2">
-                <Button size="sm" onClick={() => void frameworkQuery.refetch()}>
-                  重试
-                </Button>
-              </div>
-            </Notice>
+        <FrameworkPicker
+          frameworks={frameworkItems}
+          categoryName={categoryName}
+          activeId={templateId}
+          variant="modal"
+          isLoading={frameworkQuery.isLoading}
+          isError={frameworkQuery.isError}
+          error={frameworkQuery.error}
+          onApply={(id) => {
+            applyFramework(id);
+            setFrameworkOpen(false);
+          }}
+          onRetry={() => void frameworkQuery.refetch()}
+        />
+        <div className="flex items-center justify-between gap-2 px-4.5 pb-4">
+          {onManageFrameworks ? (
+            <Button
+              size="sm"
+              onClick={() => {
+                setFrameworkOpen(false);
+                onManageFrameworks();
+              }}
+            >
+              新建 / 管理框架
+            </Button>
+          ) : (
+            <span />
           )}
-          {frameworkQuery.isLoading && frameworkItems.length === 0 && (
-            <p className="py-10 text-center text-xs text-ink-mute">框架加载中…</p>
-          )}
-          {!frameworkQuery.isLoading &&
-            !frameworkQuery.isError &&
-            frameworkItems.length === 0 && (
-              <p className="py-10 text-center text-xs text-ink-mute">
-                还没有框架。先在「管理框架」里建一个，再回来套用。
-              </p>
-            )}
-          {frameworkItems.map((framework) => {
-              const active = framework.id === templateId;
-              return (
-                <button
-                  key={framework.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    applyFramework(framework.id);
-                    setFrameworkOpen(false);
-                  }}
-                  className={cn(
-                    'flex flex-col gap-1 rounded-panel border p-3 text-left transition-colors',
-                    active
-                      ? 'border-primary bg-panel-soft'
-                      : 'border-line bg-panel hover:border-ink-soft',
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="min-w-0 truncate text-sm font-semibold text-ink">
-                      {framework.name}
-                    </span>
-                    <span className="flex gap-1">
-                      <Chip>{framework.config.segments.length} 段</Chip>
-                    </span>
-                  </div>
-                  <p className="text-meta text-ink-mute">
-                    段落：
-                    {framework.config.segments
-                      .map((segment) => categoryName.get(segment.categoryId) ?? '未分类')
-                      .join(' → ')}
-                  </p>
-                  <p className="text-meta text-ink-mute">
-                    同一素材一批最多用{' '}
-                    {framework.config.limits?.assetMaxUsesPerOrder ?? 1} 次
-                    {framework.lastUsedAt
-                      ? ` · 最近使用 ${formatDateTime(framework.lastUsedAt)}`
-                      : ' · 尚未使用'}
-                  </p>
-                </button>
-              );
-            })}
-          <div className="flex items-center justify-between gap-2 pt-1">
-            {onManageFrameworks ? (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setFrameworkOpen(false);
-                  onManageFrameworks();
-                }}
-              >
-                新建 / 管理框架
-              </Button>
-            ) : (
-              <span />
-            )}
-            <Button onClick={() => setFrameworkOpen(false)}>取消</Button>
-          </div>
+          <Button onClick={() => setFrameworkOpen(false)}>取消</Button>
         </div>
       </Modal>
 
