@@ -489,7 +489,7 @@ app meta permissions.catalog    # 这个键的值 + 最近 20 次写入轨迹
 
 ### 10.1 迁移与备份
 
-混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`；AI 分类上线后 head 为 `e4b1c9a72d38`（详见 §10.8）：
+混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`。此后 `e4b1c9a72d38`（AI 分类）、`c4f8a1d29b60`（混剪来源回填）与 `d5a9b3c7e104`（镜头边界缓存）依次叠加；**当前 head 是 `d5a9b3c7e104`**（前两者只是历史节点，详见 §10.8）：
 
 ```text
 h3f6d4a35c97
@@ -509,18 +509,48 @@ a7c9e1b3d5f2 -> b9d5e7f1a2c3  素材位置唯一
 c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
 后接：d1e2f3a4b5c6 -> f6a1c8d2e940  素材标签改为类别下的二级词表
       f6a1c8d2e940 -> a7c3e9f12b84  素材允许「未分类」（类别可空）
-      a7c3e9f12b84 -> e4b1c9a72d38  AI 分类任务与建议表（当前 head）
+      a7c3e9f12b84 -> e4b1c9a72d38  AI 分类任务与建议表（历史节点）
+      e4b1c9a72d38 + c7b4e2f10a63 -> 89b21d4ac5ee  生成计费与混剪的合并点
+      89b21d4ac5ee -> c4f8a1d29b60  混剪来源回填（历史节点）
+      c4f8a1d29b60 -> d5a9b3c7e104  镜头边界缓存表（当前 head，ADR-0004）
 ```
 
 上线前：
 
 ```bash
 app backup --out /backup/yufan --note "混剪上线前"
-alembic current          # 生产当前应为 i6c9d8e52f13 / c3d4e5f6a7b8 / d1e2f3a4b5c6
-alembic upgrade head     # 收敛到 e4b1c9a72d38（含 AI 分类表）
+alembic current          # 以实际输出为准；必须在本次构建的迁移链上（见下方版本分叉检查）
+alembic upgrade head     # 收敛到 d5a9b3c7e104（含 AI 分类表、来源回填与镜头边界缓存）
 alembic check
 app doctor --strict
 ```
+
+**混剪来源回填（`c4f8a1d29b60`，数据迁移）**：只把「由混剪创建」的存量素材的
+`origin` 从 `generated` 回填为 `mixcut`（判定条件 `library_asset_generation.source_module='mixcut'`）。
+`downgrade()` 是空实现，**不可逆，回滚靠执行前的备份**。执行顺序：
+
+1. 部署本批代码（后端与前端同批）；
+2. 备份：`app backup --out <目录> --note "混剪来源回填前"`；
+3. 只读预览：统计 `origin='generated'` 且 `source_module='mixcut'` 的资产数量与样本，确认后再取得批准；
+4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `d5a9b3c7e104`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
+
+不要用 `UPDATE ... SET origin='generated' WHERE origin='mixcut'` 做回滚：回填之后新建的混剪资产也会被改错来源；需要回滚时用第 2 步的备份。
+
+**镜头边界缓存（`d5a9b3c7e104`，ADR-0004）**：迁移只建表
+`mixcut_scene_boundaries`（`library_asset_id` 主键、时长、检测器版本、边界 JSON、
+状态、错误、计算时间），不写业务数据；`downgrade` 删表（缓存可重算）。
+
+- 检测在 worker 的 `mixcut.scene` job 里执行（单条 subprocess 超时 10 秒）；
+  加入剪辑库与素材时长变化会自动入队。
+- 历史素材回填先 dry-run 再执行，**只入队、不直接跑 ffmpeg**：
+
+  ```bash
+  python -m cli mixcut-scene-backfill            # 输出待回填数量（dry-run）
+  python -m cli mixcut-scene-backfill --execute  # 仅入队，由 worker 检测并缓存
+  ```
+
+- 无缓存/检测失败/静帧无边界时，建单回退 `start=0`（整条原片或从 0 取的片段），
+  不阻塞建单；片段时长与入点只影响成片内容，不影响预估条数/时长区间。
 
 **版本分叉检查（必做）**：部署前先对目标库执行 `alembic current`。如果版本号不在本次构建的 `migrations/versions/` 里，停止升级，先确认是否还有其他分支的迁移没有合并进发布版本。
 
@@ -564,6 +594,8 @@ app doctor --strict
 3. 段内手动补充/取消：补充可越过目录/标签但不能越过产品/类别；取消优先；冲突/超限有明确提示。
 4. 提交 1 条成片并等待渲染；审片通过，确认成片入库、临时视频被清理。
 5. 同款再下单：默认沿用原产品，改成另一个产品后确认目录/补充/取消被清空，类别/标签保留；能再次出片。
+
+**取消语义（ADR-0007）**：取消与在飞渲染用 order 行锁串行。取消先到 → 后台渲染完成后丢弃结果并立即删除本次临时文件，订单保持已废弃；渲染先完成 → 取消返回 409，不改状态、不删成片。取消后不会再有新的待审/失败终态。
 6. 素材库验证拖拽、`Ctrl+C/X/V`、同目录重复粘贴跳过、跨产品粘贴、删除引用不影响原片/历史工单。
 7. OPS 把单段池上限调低，确认 estimate 返回 413 和收窄计数；恢复默认后 estimate 正常。
 8. 检查 `/metrics` 中 `jobs_processed_total{name="mixcut.render",outcome="ok"}` 增长。
@@ -622,10 +654,11 @@ where p.library_asset_id is null;
 
 ### 10.8 AI 分类上线与回退
 
-**新 head**：`e4b1c9a72d38`（分类任务与逐条建议两张表）。它下面一级 `a7c3e9f12b84`
-只把素材类别放宽为可空（「未分类」），**升级路径不写任何业务数据**。部署前
-`alembic current` 应停在 `d1e2f3a4b5c6` / `f6a1c8d2e940` / `a7c3e9f12b84` 之一，
-`alembic upgrade head` 后为 `e4b1c9a72d38`；随后 `alembic check`、`app doctor --strict`。
+**本节发布时的 head**：`e4b1c9a72d38`（分类任务与逐条建议两张表，现为历史节点）。它下面一级 `a7c3e9f12b84`
+只把素材类别放宽为可空（「未分类」），**升级路径不写任何业务数据**。
+当前单 head 已前进到 `d5a9b3c7e104`（来源回填 + 镜头边界缓存，见 §10.1）；部署前的
+`alembic current` 应按 §10.1 的版本分叉检查执行，`alembic upgrade head` 后为
+`d5a9b3c7e104`；随后 `alembic check`、`app doctor --strict`。
 
 **权限**：分类是逐条付费调用，权限与「管理剪辑素材」分开。发起 / 取消 / 重试 /
 应用建议需要 `mixcut:asset:classify`；读取任务历史与建议需要 `mixcut:asset:read`

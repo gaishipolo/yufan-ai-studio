@@ -4,6 +4,7 @@
 > 决策来源：2026-11-30 的设计访谈（顶栏切换 / 剪辑素材库 / 规则/框架 / 随机与重做 / 审片 / 任务中心）。
 > 2026-12-02 数据模型与范围口径升级为 v2：产品/文件夹/段级范围、引用行、段池 5000/手动各 500（`docs/superpowers/specs/2026-12-02-mixcut-asset-scope-design.md`）。本文中标注「v2 取代」的段落是 v1 历史口径，以范围 spec 与代码为准。
 > 2026-12-08 增补：剪辑素材库内支持从本地上传 `.mp4`（§2.2、§2.4、§11.2），复用素材库上传接口，后端无改动。
+> 2026-12-09 增补：创建工单页落地「用框架 / 自定义」双入口、两个上限输入、409 缺口可读与「预估仅供参考」提示；框架配方纳入成片时长上限，并新增只读 `GET /mixcut/limits`（ADR-0003）。本地提交 `990a5e7f`、`22bc5ee1`、`9065131f`、`0195159b`，**本地已提交、未推送**。
 > 本文按“页面 → 接口 → 数据 → 状态 → 权限”组织，方便逐页评审和拆工单。
 
 ---
@@ -164,6 +165,17 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 - 输出设置区只放占位开关（如“烧录字幕”灰掉），本期不实现。
 - 审片人下拉默认创建者；候选 = 有审片权限的用户。
 
+**2026-12-09 增补：当前实现口径**（不改上文的设计意图，只记录已验收的落地行为）
+
+- 入口为「用框架 / 自定义」双 Tab，默认「用框架」；`?reuse=` 复用路径**不显示 Tab**，直接按来源工单预填。切换 Tab 不清空输入、不重挂载面板，已选框架信息保留（自定义模式的「选择框架」按钮显示已选名称）。
+- 用框架模式在面板顶部内联框架卡片；自定义模式保留「选择框架」弹窗。两处共用同一个框架卡片实现（`FrameworkPicker`），应用框架只有一个入口（`applyFramework`）。
+- 预估结果旁常驻提示「预估仅供参考，以提交时素材为准」（不随预估状态条件渲染）。
+- 提交被拒（素材不足 409）时，错误提示会展开「最多可出 N 条」与每段「段 X 差 Y 条（候选 Z）」。
+- 两个上限输入的夹紧口径：成片时长上限的上界**只取运维全局值**（建单页与草稿弹窗用预估响应的 `globalCutMaxDurationSec`，框架编辑器用只读 `GET /mixcut/limits`）；全局值加载中/缺失/失败时不夹上界，并显示「暂时拿不到全局上限」的中性提示；留空表示继承全局。同一素材上限夹到 1–50 并取整。
+- 布局口径：页头与 Tab 条不随入口切换位移；框架入口区为固定高度（窄屏 256px / 桌面 288px），列表超长时内部滚动。
+- 草稿编辑弹窗同样可编辑这两个上限（成片上限上界仍只取预估响应的运维全局值）。
+- 段级「片段时长（秒）」已按 ADR-0004 暴露：留空=整条原片；填了则从镜头边界随机取入点（无缓存/失败回退 `start=0`，素材更短时按实际长度）。框架配方与草稿同样保留该字段。
+
 ### 3.2 预计可出几条
 
 - 输入变化后调用预估接口；显示“可出 N 条”和每段“可用 X 条”。
@@ -180,6 +192,7 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 | GET | `/mixcut/frameworks/{id}` | `mixcut:framework:read` | 框架详情 |
 | PATCH | `/mixcut/frameworks/{id}` | `mixcut:framework:write` / `:manage:any` | 编辑 |
 | DELETE | `/mixcut/frameworks/{id}` | `mixcut:framework:write` / `:manage:any` | 删除；已下工单靠快照不受影响 |
+| GET | `/mixcut/limits` | `mixcut:framework:read` 或 `mixcut:order:create`（任一） | 只读的运维范围限制：`{cutMaxDurationSec}`；框架编辑器用它做成片上限的输入上界（ADR-0003） |
 | GET | `/mixcut/reviewers` | `mixcut:order:create` | 审片人候选（有审片权限的用户） |
 | POST | `/mixcut/orders/estimate` | `mixcut:order:create` | 预估：`{productId, frameworkId?/config?, cutCount}` → `{maxCuts, previewSeed, segments, shortages, minDurationSec?, maxDurationSec?, cutMaxDurationSec?}` |
 | POST | `/mixcut/orders` | `mixcut:order:create` | 创建草稿或直接提交：`{title, productId, reviewerId?, frameworkId?/config?, cutCount, previewSeed?, submit}` |
@@ -279,6 +292,7 @@ PageHeader  剪辑素材库  ·  共 N 条        [从素材库添加] [管理�
 - 入口：创建工单页“管理框架”。
 - 列表（我的；管理员可切全部）、新建、编辑、删除。
 - 编辑器复用“自定义工单”的段编辑组件。
+- 2026-12-09 增补：框架配方现包含**成片时长上限**（`limits.cutMaxDurationSec`），与「同一素材最多用」并列可编辑；输入上界来自只读 `GET /mixcut/limits`（加载/失败/缺失时不夹上界），随配方保存。决策、备选与回滚见 `docs/adr/0003-framework-recipe-includes-cut-max-limit.md`；服务端 `validate_framework_config` 仍是最后闸门。
 - 删除框架不影响已创建工单（工单是快照）。
 
 ### 6.3 手动补充/取消
@@ -386,6 +400,8 @@ queued ─▶ rendering ─▶ pending_review ─▶ approved
 
 **预估**：同一套算法用 `previewSeed` 干跑，返回 `maxCuts`；提交带同一个 `previewSeed`，保证预估与实际一致。范围为空 = 当前全部有效剪辑素材。
 
+**成片时长上限**（ADR-0002 / ADR-0003）：工单与框架配方都可设 `limits.cutMaxDurationSec`，生效值 = min(本单/配方, 运维全局)，只能收紧；输入界面的上界只取运维全局值（建单/草稿来自预估响应，框架编辑器来自只读 `GET /mixcut/limits`），缺失/失败时不夹上界（见 §3.1 增补）。
+
 ---
 
 ## 10. 渲染、临时文件与入库
@@ -435,6 +451,7 @@ queued ─▶ rendering ─▶ pending_review ─▶ approved
 | `mixcut:review` | 审片（通过/驳回/批量） | review |
 
 - 审片人候选 = 持 `mixcut:review` 的用户；需要一个“按权限列用户”的小能力（现有权限目录只支持按用户查权限）。
+- `GET /mixcut/limits` **不新增权限码**：复用 `mixcut:framework:read` 或 `mixcut:order:create`（any-of）。该全局值本已通过预估响应暴露给建单者；决策见 ADR-0003。
 - 页面权限决定顶栏切换是否出现：任一 `page:mixcut-*` 可见即出现。
 
 ---
@@ -452,7 +469,7 @@ queued ─▶ rendering ─▶ pending_review ─▶ approved
 
 ## 13. 本期不做
 
-- 看板；字幕烧录；BGM；转场；变速；入点/出点。
+- 看板；字幕烧录；BGM；转场；变速；手动入点/出点（镜头边界随机入点 + 片段时长见 ADR-0004）。
 - 成片在线编辑（只留按钮位置）。
 - 框架/素材的团队共享与协作。
 - 移动端专门适配（沿用桌面壳）。
