@@ -70,11 +70,26 @@ class MixcutFrameworkLimits(CamelModel):
     cut_max_duration_sec: float | None = Field(default=None, gt=0, le=3600)
 
 
+class MixcutDedupe(CamelModel):
+    """素材去重：A 维度 = 成片之间的源区间重合率上限；B 维度 = 画面扰动开关。
+
+    A 的档位是「允许的最大重合比例」：weakest=50% … strongest=10%，none=不检查。
+    B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者默认都不改变旧行为。
+    """
+
+    overlap: Literal[
+        "none", "weakest", "weak", "mid", "strong", "strongest"
+    ] = "none"
+    #: 画面扰动（B）：每条 cut 随机放大/旋转/调色/提速；默认关闭。
+    visual: bool = False
+
+
 class MixcutFrameworkConfig(CamelModel):
     schema_version: Literal[2] = SCHEMA_VERSION
     segments: list[MixcutSegment] = Field(min_length=1, max_length=20)
     limits: MixcutFrameworkLimits = Field(default_factory=MixcutFrameworkLimits)
     settings: dict[str, object] = Field(default_factory=dict)
+    dedupe: MixcutDedupe = Field(default_factory=MixcutDedupe)
 
 
 class MixcutSubtitle(CamelModel):
@@ -117,6 +132,8 @@ class MixcutOrderConfig(CamelModel):
     segments: list[MixcutOrderSegment] = Field(min_length=1, max_length=20)
     limits: MixcutFrameworkLimits = Field(default_factory=MixcutFrameworkLimits)
     settings: dict[str, object] = Field(default_factory=dict)
+    #: 素材去重是配方规则：套框架时随配方一起带过来。
+    dedupe: MixcutDedupe = Field(default_factory=MixcutDedupe)
     #: 字幕/配乐是**工单资源**，不进框架配方（套框架时不携带）。
     subtitle: MixcutSubtitle | None = None
     music: MixcutMusic | None = None
@@ -190,6 +207,7 @@ def as_order_config(config: MixcutFrameworkConfig) -> MixcutOrderConfig:
         ],
         limits=config.limits,
         settings=dict(config.settings),
+        dedupe=config.dedupe,
     )
 
 
@@ -207,4 +225,5 @@ def as_framework_config(config: MixcutOrderConfig) -> MixcutFrameworkConfig:
         ],
         limits=config.limits,
         settings=dict(config.settings),
+        dedupe=config.dedupe,
     )

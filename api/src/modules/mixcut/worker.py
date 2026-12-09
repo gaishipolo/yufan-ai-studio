@@ -325,6 +325,7 @@ async def _render(
                     # 只有「片段时长」这条路才需要真的裁剪：整段原片时命令与
                     # 一期逐字相同（不裁剪），有片段时长时视频链要加 trim。
                     trim=clip is not None and not is_image,
+                    effects=cut.effects,
                 )
             )
 

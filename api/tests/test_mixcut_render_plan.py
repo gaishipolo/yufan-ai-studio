@@ -112,6 +112,26 @@ def test_default_segment_command_is_unchanged(tmp_path: Path) -> None:
     )
 
 
+def test_effects_none_adds_no_filter(tmp_path: Path) -> None:
+    """旧 cut（effects=NULL）不得因为 B 新增任何滤镜/标签。"""
+    command = build_command(
+        [
+            RenderSegment(
+                path=tmp_path / "input.mp4",
+                duration=2.0,
+                has_audio=True,
+                effects=None,
+            )
+        ],
+        tmp_path / "out.mp4",
+    )
+    graph = command[command.index("-filter_complex") + 1]
+
+    assert "[veff]" not in graph
+    assert "rotate=" not in graph
+    assert "eq=" not in graph
+
+
 def test_clip_duration_trims_video_and_audio(tmp_path: Path) -> None:
     command = build_command(
         [

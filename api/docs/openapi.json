@@ -21374,6 +21374,31 @@
         ],
         "title": "MixcutCutOut"
       },
+      "MixcutDedupe": {
+        "properties": {
+          "overlap": {
+            "type": "string",
+            "enum": [
+              "none",
+              "weakest",
+              "weak",
+              "mid",
+              "strong",
+              "strongest"
+            ],
+            "title": "Overlap",
+            "default": "none"
+          },
+          "visual": {
+            "type": "boolean",
+            "title": "Visual",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "MixcutDedupe",
+        "description": "素材去重：A 维度 = 成片之间的源区间重合率上限；B 维度 = 画面扰动开关。\n\nA 的档位是「允许的最大重合比例」：weakest=50% … strongest=10%，none=不检查。\nB 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者默认都不改变旧行为。"
+      },
       "MixcutEstimateIn": {
         "properties": {
           "productId": {
@@ -21696,6 +21721,9 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Settings"
+          },
+          "dedupe": {
+            "$ref": "#/components/schemas/MixcutDedupe"
           }
         },
         "type": "object",
@@ -21896,6 +21924,9 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Settings"
+          },
+          "dedupe": {
+            "$ref": "#/components/schemas/MixcutDedupe"
           },
           "subtitle": {
             "anyOf": [
@@ -23183,6 +23214,11 @@
             "type": "integer",
             "title": "Missing",
             "default": 0
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
           }
         },
         "type": "object",

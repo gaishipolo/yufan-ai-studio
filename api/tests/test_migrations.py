@@ -919,7 +919,6 @@ def test_scene_boundaries_table_upgrades_and_downgrades(migrated: Path) -> None:
     import sqlite3
 
     config = _config()
-    scene_rev = "d5a9b3c7e104"
     parent_rev = "c4f8a1d29b60"
 
     def table_exists() -> bool:
@@ -941,4 +940,52 @@ def test_scene_boundaries_table_upgrades_and_downgrades(migrated: Path) -> None:
     command.upgrade(config, "head")
     assert table_exists()
     heads = ScriptDirectory.from_config(config).get_heads()
-    assert heads == [scene_rev], heads
+    assert heads == ["b7d2e4f19a63"], heads
+
+
+def test_cut_effects_column_is_nullable_and_old_rows_stay_null(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B 的 effects 列：升级后旧行必须是 NULL（= 不扰动），且列可空。"""
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "effects.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "d5a9b3c7e104")
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute(
+                "INSERT INTO mixcut_cuts"
+                ' (id, order_id, "index", status, seed, picks, created_at, updated_at)'
+                " VALUES ('cut_legacy', 'order_legacy', 0, 'queued', 'seed', '[]',"
+                " '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+        conn = sqlite3.connect(db_file)
+        try:
+            effects = conn.execute(
+                "SELECT effects FROM mixcut_cuts WHERE id = 'cut_legacy'"
+            ).fetchone()
+            columns = {
+                row[1]: row[3]
+                for row in conn.execute("PRAGMA table_info('mixcut_cuts')").fetchall()
+            }
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert effects == (None,), "旧数据升级后 effects 必须是 NULL"
+    assert columns["effects"] == 0, "effects 必须允许 NULL"

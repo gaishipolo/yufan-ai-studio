@@ -108,6 +108,16 @@ from modules.mixcut.subtitle import is_valid_srt
 
 logger = get_logger(__name__)
 
+#: 素材去重 A 的档位 → 允许的最大源区间重合比例（None = 不检查）。
+_OVERLAP_LIMIT: dict[str, float | None] = {
+    "none": None,
+    "weakest": 0.50,
+    "weak": 0.40,
+    "mid": 0.30,
+    "strong": 0.20,
+    "strongest": 0.10,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class Shortage:
@@ -137,13 +147,40 @@ class MixcutOrderService:
         resolved = await self._resolve_config(actor, product_id, framework_id, config)
         pools = await self._pools(product_id, resolved)
         seed = preview_seed or uuid.uuid4().hex[:12]
-        generated, shortage = self._generate(resolved, pools, cut_count, seed)
+        overlap_limit = _OVERLAP_LIMIT[resolved.dedupe.overlap]
+        visual = resolved.dedupe.visual
+        cut_effects = self._cut_effects_for(resolved, seed, cut_count)
+        # 开了重合检查才读镜头边界：预估要和建单用同一批入点，否则设了片段
+        # 时长的配置会因为「预估全从 0 开始、建单从边界开始」算出不同重合率。
+        # 画面扰动也读：B 开时预估和建单必须用同一批 picks 才能对得上时长。
+        # 两者都关时不读，保持旧预估行为与查询次数不变。
+        boundaries = (
+            await self._scene_boundaries(pools)
+            if overlap_limit is not None or visual
+            else None
+        )
+        generated, shortage = self._generate(
+            resolved,
+            pools,
+            cut_count,
+            seed,
+            boundaries=boundaries,
+            overlap_limit=overlap_limit,
+            cut_effects=cut_effects,
+        )
         cap = max(1, resolved.limits.asset_max_uses_per_order)
         limits = get_scope_limits()
         cut_max_duration_sec = self._effective_cut_max_duration_sec(resolved, limits)
+        # B 的倍率在 [1.02, 1.03] 内随机：最小时长用 1.03，最大时长用 1.02，
+        # 两端的区间取并集，保证罩住实际抽到的任何倍率。
+        speed_multipliers = (1.03, 1.02) if visual else (1.0,)
         durations = {
-            segment.key: self._duration_bounds(
-                segment, pools[segment.key].assets, limits, cut_max_duration_sec
+            segment.key: self._combined_duration_bounds(
+                segment,
+                pools[segment.key].assets,
+                limits,
+                cut_max_duration_sec,
+                speed_multipliers,
             )
             for segment in resolved.segments
         }
@@ -196,6 +233,7 @@ class MixcutOrderService:
                         segment_key=shortage.segment_key,
                         available=shortage.available,
                         missing=shortage.missing,
+                        reason=shortage.reason,
                     )
                 ]
                 if shortage
@@ -323,8 +361,15 @@ class MixcutOrderService:
         pools = await self._pools(product_id, resolved)
         seed = preview_seed or uuid.uuid4().hex[:12]
         boundaries = await self._scene_boundaries(pools)
+        cut_effects = self._cut_effects_for(resolved, seed, cut_count)
         generated, shortage = self._generate(
-            resolved, pools, cut_count, seed, boundaries=boundaries
+            resolved,
+            pools,
+            cut_count,
+            seed,
+            boundaries=boundaries,
+            overlap_limit=_OVERLAP_LIMIT[resolved.dedupe.overlap],
+            cut_effects=cut_effects,
         )
         if len(generated) < cut_count:
             raise MixcutInsufficientAssets(
@@ -359,6 +404,7 @@ class MixcutOrderService:
                 status=MixcutStatus.QUEUED,
                 seed=f"{seed}:{index}",
                 picks=picks,
+                effects=cut_effects[index] if cut_effects else None,
             )
             self.session.add(cut)
             await self.session.flush()
@@ -448,8 +494,15 @@ class MixcutOrderService:
         pools = await self._pools(order.product_id, resolved)
         seed = uuid.uuid4().hex[:12]
         boundaries = await self._scene_boundaries(pools)
+        cut_effects = self._cut_effects_for(resolved, seed, next_count)
         generated, shortage = self._generate(
-            resolved, pools, next_count, seed, boundaries=boundaries
+            resolved,
+            pools,
+            next_count,
+            seed,
+            boundaries=boundaries,
+            overlap_limit=_OVERLAP_LIMIT[resolved.dedupe.overlap],
+            cut_effects=cut_effects,
         )
         if len(generated) < next_count:
             raise MixcutInsufficientAssets(
@@ -483,6 +536,7 @@ class MixcutOrderService:
                 status=MixcutStatus.QUEUED,
                 seed=f"{seed}:{index}",
                 picks=picks,
+                effects=cut_effects[index] if cut_effects else None,
             )
             self.session.add(cut)
             await self.session.flush()
@@ -1034,6 +1088,7 @@ class MixcutOrderService:
         pools = await self._snapshot_pools(order.id, config)
         seed = uuid.uuid4().hex[:12]
         boundaries = await self._scene_boundaries(pools)
+        cut_effects = self._cut_effects_for(config, seed, 1)
         generated, shortage = self._generate(
             config,
             pools,
@@ -1041,6 +1096,9 @@ class MixcutOrderService:
             seed,
             usage=await self._usage_excluding(cut),
             boundaries=boundaries,
+            prior_picks=await self._prior_picks_excluding(cut),
+            overlap_limit=_OVERLAP_LIMIT[config.dedupe.overlap],
+            cut_effects=cut_effects,
         )
         if not generated:
             raise MixcutInsufficientAssets(details=self._shortage_details(0, shortage))
@@ -1062,6 +1120,7 @@ class MixcutOrderService:
         await self.session.flush()
         cut.picks = generated[0]
         cut.seed = seed
+        cut.effects = cut_effects[0] if cut_effects else None
         cut.status = MixcutStatus.QUEUED
         order.status = MixcutStatus.RENDERING
         order.state_version += 1
@@ -1183,7 +1242,21 @@ class MixcutOrderService:
 
     async def _usage_excluding(self, cut: MixcutCut) -> dict[str, int]:
         usage: dict[str, int] = {}
-        rows = (
+        for row in await self._other_live_cuts(cut):
+            for pick in row.picks or []:
+                asset_id = str(pick.get("assetId") or "")
+                if asset_id:
+                    usage[asset_id] = usage.get(asset_id, 0) + 1
+        return usage
+
+    async def _prior_picks_excluding(
+        self, cut: MixcutCut
+    ) -> list[list[dict[str, object]]]:
+        """重做时的重合基准：同一工单里其它**未废弃** cuts 的 picks。"""
+        return [list(row.picks or []) for row in await self._other_live_cuts(cut)]
+
+    async def _other_live_cuts(self, cut: MixcutCut) -> Sequence[MixcutCut]:
+        return (
             await self.session.scalars(
                 select(MixcutCut).where(
                     MixcutCut.order_id == cut.order_id,
@@ -1192,12 +1265,6 @@ class MixcutOrderService:
                 )
             )
         ).all()
-        for row in rows:
-            for pick in row.picks or []:
-                asset_id = str(pick.get("assetId") or "")
-                if asset_id:
-                    usage[asset_id] = usage.get(asset_id, 0) + 1
-        return usage
 
     async def _require_reviewer(self, reviewer_id: str) -> None:
         directory = get_reviewer_directory()
@@ -1449,6 +1516,32 @@ class MixcutOrderService:
         }
         return await read_boundaries(self.session, sorted(asset_ids))
 
+    @staticmethod
+    def _make_cut_effects(seed: str, index: int) -> dict[str, float | int]:
+        """一条 cut 的 B 扰动参数；独立 RNG，不消耗选材随机序列。
+
+        抽取顺序固定，保证同 seed 同 index 可复现；`speed` 是**整体倍率**，
+        只用于把每段 speed 乘大，渲染层不会再次应用。
+        """
+        rng = random.Random(f"{seed}:{index}:effect")
+        return {
+            "version": 1,
+            "zoom": rng.uniform(1.07, 1.10),
+            "rotation_deg": rng.uniform(0.3, 0.6),
+            "brightness": rng.uniform(-0.03, 0.03),
+            "contrast": rng.uniform(-0.03, 0.03),
+            "saturation": rng.uniform(-0.05, 0.05),
+            "speed": rng.uniform(1.02, 1.03),
+        }
+
+    @classmethod
+    def _cut_effects_for(
+        cls, config: MixcutOrderConfig, seed: str, cut_count: int
+    ) -> list[dict[str, float | int]] | None:
+        if not config.dedupe.visual:
+            return None
+        return [cls._make_cut_effects(seed, index) for index in range(cut_count)]
+
     def _generate(
         self,
         config: MixcutOrderConfig,
@@ -1458,9 +1551,17 @@ class MixcutOrderService:
         *,
         usage: dict[str, int] | None = None,
         boundaries: dict[str, list[float]] | None = None,
+        prior_picks: Sequence[Sequence[dict[str, object]]] = (),
+        overlap_limit: float | None = None,
+        cut_effects: Sequence[dict[str, float | int]] | None = None,
     ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
         """按段池随机凑整单：一条成片里同一原片只出现一次，全单遵守使用上限；
-        单段素材与单条成片的时长上限从 OPS 运行时配置读取。"""
+        单段素材与单条成片的时长上限从 OPS 运行时配置读取。
+
+        素材去重 A：`overlap_limit` 非空时，新成片与「prior + 本次已生成」的
+        源区间重合率必须不超过阈值；超了就用同一 rng 重选，最多 20 次。
+        只有被接受的组合才累加 usage，被拒的尝试不占 batch 使用次数。
+        """
         # 段为空只可能来自 v1 旧工单的兜底配置（07 清场前）：宁可报「素材不够」，
         # 也不能悄悄建出没有 pick 的空成片。details 里要写明原因——空的 segmentKey
         # 只会让用户以为是目录/标签配错，其实是配置版本过旧。
@@ -1479,33 +1580,133 @@ class MixcutOrderService:
 
         for index in range(cut_count):
             rng = random.Random(f"{seed}:{index}")
+            effect = (
+                cut_effects[index]
+                if cut_effects is not None and index < len(cut_effects)
+                else None
+            )
+            raw_multiplier = effect.get("speed") if effect else None
+            speed_multiplier = (
+                float(raw_multiplier)
+                if isinstance(raw_multiplier, (int, float))
+                else 1.0
+            )
             # 入点用独立 rng：不能消耗选材 rng，否则「预估看到的组合 ≠ 建单组合」。
             start_rng = lambda key, index=index: random.Random(  # noqa: E731
                 f"{seed}:{index}:{key}:start"
             )
-            picks, failed_segment, available = self._pick_cut(
-                rng,
-                config.segments,
-                pools,
-                usage,
-                cap,
-                limits.asset_max_duration_sec,
-                cut_max_duration_sec,
-                boundaries=boundaries,
-                start_rng_factory=start_rng,
-            )
-            if picks is None:
+            picks: list[dict[str, object]] | None = None
+            # 没有重合限制时只选一次：保持旧行为与旧 rng 消耗。
+            attempts = 20 if overlap_limit is not None else 1
+            for _ in range(attempts):
+                picks, failed_segment, available = self._pick_cut(
+                    rng,
+                    config.segments,
+                    pools,
+                    usage,
+                    cap,
+                    limits.asset_max_duration_sec,
+                    cut_max_duration_sec,
+                    boundaries=boundaries,
+                    start_rng_factory=start_rng,
+                    speed_multiplier=speed_multiplier,
+                )
+                if picks is None:
+                    return generated, Shortage(
+                        segment_key=failed_segment,
+                        available=available,
+                        missing=cut_count - index,
+                        reason="在单段或单条时长上限内凑不出可用组合",
+                    )
+                if overlap_limit is None or (
+                    self._overlap_ratio(
+                        picks, [*prior_picks, *generated]
+                    )
+                    <= overlap_limit
+                ):
+                    break
+            else:
                 return generated, Shortage(
-                    segment_key=failed_segment,
-                    available=available,
+                    segment_key="",
+                    available=0,
                     missing=cut_count - index,
-                    reason="在单段或单条时长上限内凑不出可用组合",
+                    reason="被重合率限制，凑不出满足阈值的组合",
                 )
             for pick in picks:
                 asset_id = str(pick["assetId"])
                 usage[asset_id] = usage.get(asset_id, 0) + 1
             generated.append(picks)
         return generated, None
+
+    @staticmethod
+    def _source_span(pick: dict[str, object]) -> tuple[float, float] | None:
+        """一条 pick 用掉的**源片时间区间**（秒）；时长未知返回 None。
+
+        有片段时长：`[startSec, startSec + clipDurationSec]` —— 倍速只改变输出
+        时长，不改变用了原片多长。没有片段时长：整条原片 `[0, durationSec *
+        speed]`（durationSec 是输出时长）。
+        """
+        clip = pick.get("clipDurationSec")
+        speed = float(pick.get("speed") or 1.0)  # type: ignore[arg-type]
+        start = float(pick.get("startSec") or 0.0)  # type: ignore[arg-type]
+        if clip is not None:
+            return (start, start + float(clip))  # type: ignore[arg-type]
+        duration = pick.get("durationSec")
+        if duration is None:
+            return None
+        return (0.0, float(duration) * speed)  # type: ignore[arg-type]
+
+    @classmethod
+    def _overlap_ratio(
+        cls,
+        picks: Sequence[dict[str, object]],
+        prior_picks: Sequence[Sequence[dict[str, object]]],
+    ) -> float:
+        """新成片与任意一条 prior 成片的最大源区间重合比例。
+
+        分母 = 新成片**已知**源长度之和；逐个 prior 计算后取最大值。时长未知
+        的素材按保守口径处理：只要同素材也出现在 prior 里，就按完全重合
+        （1.0）；所以分母为 0 且有共同素材时比例同样是 1.0，不会静默放行。
+        """
+        new_spans: dict[str, list[tuple[float, float] | None]] = {}
+        known_total = 0.0
+        for pick in picks:
+            asset_id = str(pick.get("assetId") or "")
+            if not asset_id:
+                continue
+            span = cls._source_span(pick)
+            new_spans.setdefault(asset_id, []).append(span)
+            if span is not None:
+                known_total += span[1] - span[0]
+        if not new_spans:
+            return 0.0
+
+        max_ratio = 0.0
+        for prior in prior_picks:
+            overlap = 0.0
+            unknown_shared = False
+            for pick in prior:
+                asset_id = str(pick.get("assetId") or "")
+                spans = new_spans.get(asset_id)
+                if not spans:
+                    continue
+                prior_span = cls._source_span(pick)
+                for span in spans:
+                    if span is None or prior_span is None:
+                        unknown_shared = True
+                        continue
+                    low = max(span[0], prior_span[0])
+                    high = min(span[1], prior_span[1])
+                    if high > low:
+                        overlap += high - low
+            if unknown_shared:
+                ratio = 1.0
+            elif known_total > 0:
+                ratio = min(overlap / known_total, 1.0)
+            else:
+                ratio = 0.0
+            max_ratio = max(max_ratio, ratio)
+        return max_ratio
 
     def _pick_cut(
         self,
@@ -1519,6 +1720,7 @@ class MixcutOrderService:
         *,
         boundaries: dict[str, list[float]] | None = None,
         start_rng_factory: Callable[[str], random.Random] | None = None,
+        speed_multiplier: float = 1.0,
     ) -> tuple[list[dict[str, object]] | None, str, int]:
         """给一条成片选材：不重复使用、遵守全单上限，并落在两个时长上限内。
 
@@ -1536,7 +1738,9 @@ class MixcutOrderService:
                     continue
                 if usage.get(asset.library_asset_id, 0) >= cap:
                     continue
-                duration = self._segment_duration_sec(segment, asset)
+                duration = self._segment_duration_sec(
+                    segment, asset, speed_multiplier
+                )
                 if duration is not None and duration > max_asset_duration_sec:
                     continue
                 pairs.append((asset, duration))
@@ -1582,7 +1786,14 @@ class MixcutOrderService:
                 start = self._start_sec(
                     segment, asset, boundaries, start_rng_factory
                 )
-                picks.append(self._pick(segment, asset, start=start))
+                picks.append(
+                    self._pick(
+                        segment,
+                        asset,
+                        start=start,
+                        speed_multiplier=speed_multiplier,
+                    )
+                )
                 total += duration or 0.0
             return picks, "", 0
 
@@ -1623,6 +1834,8 @@ class MixcutOrderService:
         assets: Sequence[PoolAsset],
         limits: ScopeLimits,
         cut_max_duration_sec: float,
+        *,
+        speed_multiplier: float = 1.0,
     ) -> tuple[float | None, float | None]:
         """候选素材能进成片的时长下界/上界（秒）。
 
@@ -1643,7 +1856,9 @@ class MixcutOrderService:
             effective
             for asset in assets
             if (
-                effective := MixcutOrderService._segment_duration_sec(segment, asset)
+                effective := MixcutOrderService._segment_duration_sec(
+                    segment, asset, speed_multiplier
+                )
             )
             is not None
             and effective <= limits.asset_max_duration_sec
@@ -1665,7 +1880,9 @@ class MixcutOrderService:
 
     @staticmethod
     def _segment_duration_sec(
-        segment: MixcutOrderSegment, asset: PoolAsset
+        segment: MixcutOrderSegment,
+        asset: PoolAsset,
+        speed_multiplier: float = 1.0,
     ) -> float | None:
         """这一段用这条原片时的实际片段时长。
 
@@ -1673,16 +1890,46 @@ class MixcutOrderService:
 
         时长上限按**片段时长**算：设了片段时长后，原片再长也不该被单段上限
         拒掉 —— 实际只用其中几秒。一条成片的总时长上限同理。
+
+        B 的画面扰动把整条 cut 的统一倍率乘到段倍速上；这里必须用**有效
+        倍速**算输出时长，否则预估/时长上限会和真实成片对不上。
         """
         total = MixcutOrderService._asset_duration_sec(asset)
         clip = segment.clip_duration_sec
-        speed = segment.speed or 1.0
+        speed = (segment.speed or 1.0) * speed_multiplier
         if clip is None:
             return None if total is None else total / speed
         if total is None:
             return clip / speed
         # M1 的片段时长是**源长度**；倍速后成片里占的长度按输出算（ADR-0005）。
         return min(clip, total) / speed
+
+    @classmethod
+    def _combined_duration_bounds(
+        cls,
+        segment: MixcutOrderSegment,
+        assets: Sequence[PoolAsset],
+        limits: ScopeLimits,
+        cut_max_duration_sec: float,
+        speed_multipliers: Sequence[float],
+    ) -> tuple[float | None, float | None]:
+        """多档倍率下的区间并集：最低取最小、最高取最大，罩住实际倍率。"""
+        pairs = [
+            cls._duration_bounds(
+                segment,
+                assets,
+                limits,
+                cut_max_duration_sec,
+                speed_multiplier=multiplier,
+            )
+            for multiplier in speed_multipliers
+        ]
+        lows = [low for low, _ in pairs if low is not None]
+        highs = [high for _, high in pairs if high is not None]
+        return (
+            min(lows) if lows else None,
+            max(highs) if highs else None,
+        )
 
     @classmethod
     def _start_sec(
@@ -1723,10 +1970,11 @@ class MixcutOrderService:
         asset: PoolAsset,
         *,
         start: float = 0.0,
+        speed_multiplier: float = 1.0,
     ) -> dict[str, object]:
         ref = asset.ref
         clip = segment.clip_duration_sec
-        speed = segment.speed or 1.0
+        speed = (segment.speed or 1.0) * speed_multiplier
         total = self._asset_duration_sec(asset)
         if clip is None:
             source: float | None = ref.duration_ms / 1000 if ref.duration_ms else None

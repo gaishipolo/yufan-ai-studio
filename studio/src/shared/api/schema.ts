@@ -1486,6 +1486,15 @@ export interface MixcutCutOut {
   reviewedAt?: string | null;
 }
 
+/** 素材去重：A 维度 = 成片之间的源区间重合率上限；B 维度 = 画面扰动开关。
+
+A 的档位是「允许的最大重合比例」：weakest=50% … strongest=10%，none=不检查。
+B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者默认都不改变旧行为。 */
+export interface MixcutDedupe {
+  overlap?: "none" | "weakest" | "weak" | "mid" | "strong" | "strongest";
+  visual?: boolean;
+}
+
 /** MixcutEstimateIn */
 export interface MixcutEstimateIn {
   productId: string;
@@ -1553,6 +1562,7 @@ export interface MixcutFrameworkConfig {
   segments: MixcutSegment[];
   limits?: MixcutFrameworkLimits;
   settings?: Record<string, unknown>;
+  dedupe?: MixcutDedupe;
 }
 
 /** MixcutFrameworkIn */
@@ -1605,6 +1615,7 @@ export interface MixcutOrderConfig {
   segments: MixcutOrderSegment[];
   limits?: MixcutFrameworkLimits;
   settings?: Record<string, unknown>;
+  dedupe?: MixcutDedupe;
   subtitle?: MixcutSubtitle | null;
   music?: MixcutMusic | null;
 }
@@ -1868,6 +1879,7 @@ export interface MixcutShortageOut {
   segmentKey: string;
   available: number;
   missing?: number;
+  reason?: string;
 }
 
 /** 工单字幕（ADR-0006）：文本随 config 存，渲染时烧录。

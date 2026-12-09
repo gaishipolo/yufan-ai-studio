@@ -194,6 +194,8 @@ class MixcutCut(Base, UUIDMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
     seed: Mapped[str] = mapped_column(String(40), nullable=False)
     picks: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    #: B 画面扰动参数（版本 + zoom/rotation/调色/speed）；NULL = 旧数据不扰动。
+    effects: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class MixcutCutAsset(Base, UUIDMixin):

@@ -644,6 +644,8 @@ class MixcutShortageOut(CamelModel):
     segment_key: str
     available: int
     missing: int = 0
+    #: 可读原因（如被素材重合率挡住）；空串 = 只有段级缺口。
+    reason: str = ""
 
 
 class MixcutSegmentEstimateOut(CamelModel):

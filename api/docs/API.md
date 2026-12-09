@@ -7673,6 +7673,18 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `reviewReason` | `string` | 否 |  |
 | `reviewedAt` | `string \| null` | 否 |  |
 
+### `MixcutDedupe`
+
+素材去重：A 维度 = 成片之间的源区间重合率上限；B 维度 = 画面扰动开关。
+
+A 的档位是「允许的最大重合比例」：weakest=50% … strongest=10%，none=不检查。
+B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者默认都不改变旧行为。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `overlap` | `"none" \| "weakest" \| "weak" \| "mid" \| "strong" \| "strongest"` | 否 |  |
+| `visual` | `boolean` | 否 |  |
+
 ### `MixcutEstimateIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -7751,6 +7763,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `segments` | `MixcutSegment[]` | 是 |  |
 | `limits` | `MixcutFrameworkLimits` | 否 |  |
 | `settings` | `Record<string, unknown>` | 否 |  |
+| `dedupe` | `MixcutDedupe` | 否 |  |
 
 ### `MixcutFrameworkIn`
 
@@ -7814,6 +7827,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `segments` | `MixcutOrderSegment[]` | 是 |  |
 | `limits` | `MixcutFrameworkLimits` | 否 |  |
 | `settings` | `Record<string, unknown>` | 否 |  |
+| `dedupe` | `MixcutDedupe` | 否 |  |
 | `subtitle` | `MixcutSubtitle \| null` | 否 |  |
 | `music` | `MixcutMusic \| null` | 否 |  |
 
@@ -8120,6 +8134,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `segmentKey` | `string` | 是 |  |
 | `available` | `number` | 是 |  |
 | `missing` | `number` | 否 |  |
+| `reason` | `string` | 否 |  |
 
 ### `MixcutSubtitle`
 

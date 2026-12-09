@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +37,8 @@ class RenderSegment:
     #: 源片段长度（秒）：倍速时视频 trim / 音频 atrim 按源长度裁，再变速。
     #: None 时等于 duration（旧行为）。
     source_duration: float | None = None
+    #: B 画面扰动参数（zoom/rotation_deg/调色）；None = 不追加任何滤镜。
+    effects: dict[str, float] | None = None
 
 
 SUBTITLE_STYLE = (
@@ -56,6 +59,67 @@ def _escape_filter_path(path: Path) -> str:
 def _transition_color(transition: str) -> str:
     """fade 的底色：dissolve=黑场、flash=白场（都不与下一段重叠）。"""
     return "white" if transition == "flash" else "black"
+
+
+def _effect_number(effects: dict[str, float], key: str, default: float) -> float:
+    value = effects.get(key)
+    if isinstance(value, (int, float)) and math.isfinite(float(value)):
+        return float(value)
+    return default
+
+
+def _effects_chain(effects: dict[str, float]) -> str | None:
+    """B 的画面扰动链：overscan/旋转/裁剪 → 调色 → setsar/format。
+
+    放大和旋转都会露出画外，所以先放大再旋转、最后裁回 1080×1920；即使只
+    旋转不放大，也用 1.03 overscan 防黑角。没有有效参数时返回 None，调用方
+    不追加任何滤镜（旧 cut 的 commands 逐字不变）。
+    """
+    zoom = _effect_number(effects, "zoom", 1.0)
+    rotation = _effect_number(
+        effects,
+        "rotation_deg",
+        _effect_number(effects, "rotationDeg", 0.0),
+    )
+    brightness = _effect_number(effects, "brightness", 0.0)
+    contrast = _effect_number(effects, "contrast", 0.0)
+    saturation = _effect_number(effects, "saturation", 0.0)
+
+    parts: list[str] = []
+    if zoom > 1.0 or rotation != 0.0:
+        # 只旋转时补一个最小 overscan；有 zoom 时 zoom 本身已经足够覆盖旋转。
+        overscan = max(zoom, 1.03) if zoom > 1.0 else 1.03
+        scaled_width = math.ceil(OUTPUT_WIDTH * overscan / 2) * 2
+        scaled_height = math.ceil(OUTPUT_HEIGHT * overscan / 2) * 2
+        parts.append(f"scale={scaled_width}:{scaled_height}")
+        if rotation != 0.0:
+            parts.append(f"rotate={rotation:g}*PI/180:ow=iw:oh=ih")
+        parts.append(f"crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}")
+    if brightness != 0.0 or contrast != 0.0 or saturation != 0.0:
+        parts.append(
+            f"eq=brightness={brightness:g}:contrast={contrast:g}:"
+            f"saturation={saturation:g}"
+        )
+    if not parts:
+        return None
+    parts.extend(["setsar=1", "format=yuv420p"])
+    return ",".join(parts)
+
+
+def _atempo_suffix(speed: float) -> str:
+    """把任意速度拆成多级 atempo（每级不超过 2.0），避免 2.06 被截断。"""
+    if speed == 1:
+        return ""
+    parts: list[str] = []
+    remaining = speed
+    while remaining > 2.0:
+        parts.append("atempo=2")
+        remaining /= 2.0
+    while remaining < 0.5:
+        parts.append("atempo=0.5")
+        remaining /= 0.5
+    parts.append(f"atempo={remaining:g}")
+    return "".join(f",{part}" for part in parts)
 
 
 def build_command(
@@ -148,7 +212,7 @@ def build_command(
         # 变速前按**源长度**裁（speed=1 时就是输出时长，字符串与旧行为一致）。
         trim_duration = segment.duration if speed == 1 else source_duration
         duration = f"{max(0.1, trim_duration):.3f}"
-        audio_speed = "" if speed == 1 else f",atempo={speed:g}"
+        audio_speed = _atempo_suffix(speed)
         audio_volume = "" if volume == 1 else f",volume={volume:g}"
         audio_fades = ""
         if segment.has_audio and incoming_transition != "none":
@@ -179,11 +243,21 @@ def build_command(
 
     video_map = "[vout]"
     audio_map = "[aout]"
+    effects = next(
+        (segment.effects for segment in segments if segment.effects),
+        None,
+    )
+    if effects is not None:
+        chain = _effects_chain(effects)
+        if chain:
+            # concat 之后、字幕之前：字幕不被放大/旋转/裁切。
+            filters.append(f"[vout]{chain}[veff]")
+            video_map = "[veff]"
     if subtitle_path is not None:
         # 字幕烧在最终拼接后：时间轴就是成片时间轴（倍速/转场已生效）。
         escaped = _escape_filter_path(subtitle_path)
         filters.append(
-            f"[vout]subtitles=filename='{escaped}':force_style='{subtitle_style}'[vsub]"
+            f"{video_map}subtitles=filename='{escaped}':force_style='{subtitle_style}'[vsub]"
         )
         video_map = "[vsub]"
     if music_path is not None:
