@@ -26,9 +26,12 @@ export function MixcutOrderCard({
   const cuts = order.cuts ?? [];
   const approved = cuts.filter((cut) => cut.status === 'approved').length;
   const pending = cuts.filter((cut) => cut.status === 'pending_review').length;
-  const rendering = cuts.filter(
-    (cut) => cut.status === 'rendering' || cut.status === 'queued',
-  ).length;
+  // 草稿里的 cut 可能已是 queued（详情显示「排队中」），但工单还没提交：
+  // 「生成中」统计只在工单确实处于 rendering 时展示，与状态徽标及筛选口径一致。
+  const rendering =
+    order.status === 'rendering'
+      ? cuts.filter((cut) => cut.status === 'rendering' || cut.status === 'queued').length
+      : 0;
   const discarded = cuts.filter((cut) => cut.status === 'discarded').length;
   const seeds = cuts.length
     ? cuts.slice(0, 3).map((cut) => cut.id)

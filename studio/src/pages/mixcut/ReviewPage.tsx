@@ -8,7 +8,7 @@ import {
   useMixcutTaxonomy,
   useReviewMixcutCut,
 } from '@/entities/mixcut/api/mixcut.queries';
-import { useSubject } from '@/shared/access/use-access';
+import { useCan, useSubject } from '@/shared/access/use-access';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime, formatDuration } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
@@ -21,7 +21,6 @@ import {
   Modal,
   PageHeader,
   Panel,
-  Segmented,
   Tabs,
 } from '@/shared/ui';
 import { MixcutOrderCard } from '@/features/mixcut/ui/MixcutOrderCard';
@@ -45,7 +44,10 @@ export default function MixcutReviewPage() {
   const navigate = useNavigate();
   const orders = useMixcutReviewOrders();
   const detail = useMixcutReviewDetail(selectedId);
-  const taxonomy = useMixcutTaxonomy();
+  // 审片人可能没有素材库页面权限：没有 asset:read 时不请求词表（否则 403）。
+  // 类别名由审片详情接口随 pick 返回（pick.categoryName）。
+  const canReadTaxonomy = useCan('mixcut:asset:read');
+  const taxonomy = useMixcutTaxonomy({}, { enabled: canReadTaxonomy });
   const subject = useSubject();
   const review = useReviewMixcutCut();
   const approveAll = useApproveAllMixcutCuts();
@@ -77,6 +79,11 @@ export default function MixcutReviewPage() {
   const approvedCount = cuts.filter((cut) => cut.status === 'approved').length;
   const pendingCount = cuts.filter((cut) => cut.status === 'pending_review').length;
   const discardedCount = cuts.filter((cut) => cut.status === 'discarded').length;
+  // 重做/重试后 cut 进入 queued/rendering（失败则 failed）：既不是待审也不是已通过，
+  // 单独计数，避免「待审 0」看起来像什么都没发生。
+  const remakingCount = cuts.filter((cut) =>
+    ['queued', 'rendering', 'failed'].includes(cut.status),
+  ).length;
   const activeFilter: CutFilter =
     cutFilter ?? (pendingCount > 0 ? 'pending' : 'all');
   const visibleCuts = cuts.filter((cut) => {
@@ -101,7 +108,9 @@ export default function MixcutReviewPage() {
         title="审片"
         meta={
           order
-            ? `已通过 ${approvedCount} · 已驳回 ${discardedCount} · 待审 ${pendingCount}`
+            ? `已通过 ${approvedCount} · 已驳回 ${discardedCount} · 待审 ${pendingCount}${
+                remakingCount > 0 ? ` · 重做中 ${remakingCount}` : ''
+              } · 生成人 ${order.ownerName || '其他用户'}`
             : `${items.length} 张待审工单`
         }
         actions={
@@ -133,7 +142,7 @@ export default function MixcutReviewPage() {
               <MixcutOrderCard
                 key={item.id}
                 order={item}
-                ownerLabel={item.ownerId === subject?.id ? '我' : '—'}
+                ownerLabel={item.ownerId === subject?.id ? '我' : item.ownerName || '其他用户'}
                 reviewerLabel={item.reviewerId === subject?.id ? '我' : '—'}
                 onOpen={() => select(item.id)}
               />
@@ -357,7 +366,7 @@ export default function MixcutReviewPage() {
                                 {pick.name}
                               </p>
                               <p className="text-meta text-ink-mute">
-                                {categoryName.get(pick.categoryId) ?? '未分类'}
+                                {pick.categoryName ?? categoryName.get(pick.categoryId) ?? '未分类'}
                                 {pick.durationSec
                                   ? ` · ${formatDuration(pick.durationSec)}`
                                   : ''}
@@ -370,29 +379,22 @@ export default function MixcutReviewPage() {
                   </div>
 
                   <div className="border-t border-line-soft pt-2.5">
-                    <p className="text-xs font-semibold text-ink">配乐（后续支持）</p>
-                    <p className="text-meta text-ink-mute">
-                      自动配乐与音量暂未接入。
-                    </p>
-                    <Segmented
-                      aria-label="配乐音量（后续支持）"
-                      className="mt-1.5"
-                      options={[
-                        { value: 'small', label: '小' },
-                        { value: 'mid', label: '适中' },
-                        { value: 'large', label: '大' },
-                      ]}
-                      value="mid"
-                      disabledValues={['small', 'mid', 'large']}
-                      onChange={() => {}}
-                    />
-                  </div>
-
-                  <div className="border-t border-line-soft pt-2.5">
-                    <p className="text-xs font-semibold text-ink">字幕（后续支持）</p>
-                    <p className="text-meta text-ink-mute">
-                      识别后在这里逐行校对。
-                    </p>
+                    <p className="text-xs font-semibold text-ink">媒体</p>
+                    {order?.config.subtitle ? (
+                      <p className="mt-1 text-meta text-ink-mute">
+                        字幕：{order.config.subtitle.name || '未命名字幕'}（
+                        {(order.config.subtitle.format ?? 'srt').toUpperCase()}）
+                      </p>
+                    ) : null}
+                    {order?.config.music ? (
+                      <p className="mt-1 text-meta text-ink-mute">
+                        配乐：{order.config.music.name || order.config.music.assetId} · 音量{' '}
+                        {Math.round((order.config.music.volume ?? 0.3) * 100)}%
+                      </p>
+                    ) : null}
+                    {!order?.config.subtitle && !order?.config.music ? (
+                      <p className="mt-1 text-meta text-ink-mute">没有字幕或配乐</p>
+                    ) : null}
                   </div>
                 </>
               ) : (

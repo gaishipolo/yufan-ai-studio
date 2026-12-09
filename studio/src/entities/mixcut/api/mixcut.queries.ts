@@ -23,7 +23,9 @@ import type {
   MixcutFrameworkPatchIn,
   MixcutEstimateIn,
   MixcutOrderIn,
+  MixcutOrderOut,
   MixcutOrderPatchIn,
+  MixcutOrderReviewOut,
   MixcutOrderSegment,
   MixcutProductIn,
   MixcutProductPatchIn,
@@ -91,11 +93,15 @@ function invalidateAssetViews(
   }
 }
 
-export function useMixcutTaxonomy(params: MixcutTaxonomyParams = {}) {
+export function useMixcutTaxonomy(
+  params: MixcutTaxonomyParams = {},
+  options: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: mixcutKeys.taxonomy(params),
     queryFn: () => mixcutApi.taxonomy(params),
     staleTime: 30_000,
+    enabled: options.enabled ?? true,
   });
 }
 
@@ -414,8 +420,10 @@ export function useSubmitMixcutOrder() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => mixcutApi.submitOrder(id),
-    onSuccess: () => {
+    onSuccess: (order: MixcutOrderOut) => {
       void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+      // 详情页有自己的单数键：只失效列表时，详情会一直停在旧状态。
+      void client.invalidateQueries({ queryKey: mixcutKeys.order(order.id) });
     },
   });
 }
@@ -424,8 +432,9 @@ export function useRetryMixcutCut() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => mixcutApi.retryCut(id),
-    onSuccess: () => {
+    onSuccess: (order: MixcutOrderOut) => {
       void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+      void client.invalidateQueries({ queryKey: mixcutKeys.order(order.id) });
     },
   });
 }
@@ -488,7 +497,24 @@ export function useReviewMixcutCut() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: MixcutReviewIn }) =>
       mixcutApi.reviewCut(id, body),
-    onSuccess: () => invalidateReviewData(client),
+    onSuccess: (order: MixcutOrderOut) => {
+      // 乐观写回审片详情：重做后 cut 进入 queued，列表/统计要立刻反映，
+      // 不能等 refetch。reviews 保留旧值（本次审核记录由服务端随后对账）。
+      client.setQueryData<MixcutOrderReviewOut>(
+        mixcutKeys.reviewDetail(order.id),
+        (current) => {
+          const cuts = order.cuts ?? [];
+          return {
+            order,
+            reviews: current?.reviews ?? [],
+            approvedCount: cuts.filter((cut) => cut.status === 'approved').length,
+            rejectedCount: cuts.filter((cut) => cut.status === 'discarded').length,
+            pendingCount: cuts.filter((cut) => cut.status === 'pending_review').length,
+          };
+        },
+      );
+      invalidateReviewData(client);
+    },
   });
 }
 
@@ -505,8 +531,9 @@ export function useCancelMixcutOrder() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => mixcutApi.cancelOrder(id),
-    onSuccess: () => {
+    onSuccess: (order: MixcutOrderOut) => {
       void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+      void client.invalidateQueries({ queryKey: mixcutKeys.order(order.id) });
     },
   });
 }
@@ -527,8 +554,9 @@ export function useUpdateMixcutDraft() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: MixcutOrderPatchIn }) =>
       mixcutApi.updateOrder(id, body),
-    onSuccess: () => {
+    onSuccess: (order: MixcutOrderOut) => {
       void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+      void client.invalidateQueries({ queryKey: mixcutKeys.order(order.id) });
     },
   });
 }

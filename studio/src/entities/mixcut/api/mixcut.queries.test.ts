@@ -6,6 +6,7 @@ import type {
   MixcutClassifyApplyOut,
   MixcutClassifyTaskOut,
   MixcutClassifyTaskSummaryOut,
+  MixcutOrderOut,
   Page,
 } from '@/shared/api/schema';
 import { mixcutApi } from './mixcut.api';
@@ -16,12 +17,17 @@ import {
   useAddMixcutAssets,
   useApplyMixcutClassifyTask,
   useBulkMixcutAssets,
+  useCancelMixcutOrder,
   useCopyMixcutAssets,
   useCopyMixcutFolder,
   useMixcutClassifyHistory,
   useMoveMixcutAssets,
   usePatchMixcutAsset,
   useRemoveMixcutAsset,
+  useRetryMixcutCut,
+  useReviewMixcutCut,
+  useSubmitMixcutOrder,
+  useUpdateMixcutDraft,
 } from './mixcut.queries';
 
 function task(patch: Partial<MixcutClassifyTaskOut> = {}): MixcutClassifyTaskOut {
@@ -316,5 +322,116 @@ describe('分类任务历史分页', () => {
     });
     await waitFor(() => expect(result.current.data?.items[0]?.id).toBe('task_2'));
     expect(spy).toHaveBeenLastCalledWith({ page: 2, pageSize: 10 });
+  });
+});
+
+describe('订单写操作：单条详情及时刷新', () => {
+  function orderWith(status: string, cutStatus: string): MixcutOrderOut {
+    return {
+      id: 'o1',
+      title: '工单',
+      ownerId: 'u1',
+      reviewerId: 'u1',
+      frameworkId: '',
+      productId: 'p1',
+      status,
+      cutCount: 1,
+      config: { schemaVersion: 2, segments: [] },
+      cuts: [{ id: 'cut1', index: 0, status: cutStatus, picks: [], render: null }],
+      createdAt: '2026-12-09T00:00:00Z',
+    };
+  }
+
+  it('取消/提交/重试/编辑草稿后，单条详情键被失效（列表仍失效）', async () => {
+    const cases: Array<{
+      name: string;
+      useHook: () => { mutateAsync: (variables: never) => Promise<unknown> };
+      api: string;
+      variables: unknown;
+    }> = [
+      { name: '取消', useHook: () => useCancelMixcutOrder(), api: 'cancelOrder', variables: 'o1' },
+      { name: '提交', useHook: () => useSubmitMixcutOrder(), api: 'submitOrder', variables: 'o1' },
+      { name: '重试', useHook: () => useRetryMixcutCut(), api: 'retryCut', variables: 'cut1' },
+      {
+        name: '编辑草稿',
+        useHook: () => useUpdateMixcutDraft(),
+        api: 'updateOrder',
+        variables: { id: 'o1', body: { title: '改名' } },
+      },
+    ];
+
+    for (const item of cases) {
+      vi.spyOn(mixcutApi, item.api as never).mockResolvedValue(
+        orderWith('draft', 'queued') as never,
+      );
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      client.setQueryData(mixcutKeys.order('o1'), orderWith('draft', 'queued'));
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children);
+      const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+      const { result } = renderHook(item.useHook, { wrapper });
+
+      await act(async () => {
+        await result.current.mutateAsync(item.variables as never);
+      });
+
+      expect(
+        client.getQueryState(mixcutKeys.order('o1'))?.isInvalidated,
+        `${item.name}后详情键应失效`,
+      ).toBe(true);
+      expect(
+        invalidateSpy.mock.calls.map(([filters]) => filters?.queryKey),
+        `${item.name}后列表仍失效`,
+      ).toContainEqual([...mixcutKeys.all, 'orders']);
+    }
+  });
+
+  it('审片 mutation 用返回的 order 乐观更新审片详情（保留审核记录）', async () => {
+    const pending = orderWith('pending_review', 'pending_review');
+    const remade = orderWith('rendering', 'queued');
+    const review = {
+      id: 'rev1',
+      orderId: 'o1',
+      cutId: 'cut1',
+      renderId: 'r1',
+      reviewerId: 'u1',
+      decision: 'reject',
+      reason: '重做',
+      createdAt: '2026-12-09T00:00:00Z',
+    };
+    vi.spyOn(mixcutApi, 'reviewCut').mockResolvedValue(remade);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const key = mixcutKeys.reviewDetail('o1');
+    client.setQueryData(key, {
+      order: pending,
+      reviews: [review],
+      approvedCount: 0,
+      rejectedCount: 0,
+      pendingCount: 1,
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => useReviewMixcutCut(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        id: 'cut1',
+        body: { decision: 'reject', reason: '重做', onReject: 'remake' },
+      });
+    });
+
+    const snapshot = client.getQueryData<{
+      order: { cuts: Array<{ status: string }> };
+      reviews: unknown[];
+      pendingCount: number;
+    }>(key);
+    expect(snapshot?.order.cuts[0].status).toBe('queued');
+    expect(snapshot?.pendingCount).toBe(0);
+    expect(snapshot?.reviews).toHaveLength(1);
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   });
 });

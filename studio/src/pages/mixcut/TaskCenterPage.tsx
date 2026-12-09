@@ -94,14 +94,6 @@ export default function MixcutTaskCenterPage() {
 
         <div className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-meta text-ink-mute">
-              <input type="checkbox" disabled />
-              自动补齐（后续）
-            </label>
-            <label className="flex items-center gap-1.5 text-meta text-ink-mute">
-              <input type="checkbox" disabled />
-              显示内部测试（后续）
-            </label>
             <div className="ml-auto flex gap-1.5">
               <Button
                 size="sm"
@@ -152,12 +144,6 @@ export default function MixcutTaskCenterPage() {
                     onOpen={() => update('order', order.id)}
                     actions={
                       <>
-                        <Button size="sm" variant="ghost" disabled title="后续支持">
-                          改名
-                        </Button>
-                        <Button size="sm" variant="ghost" disabled title="后续支持">
-                          日志
-                        </Button>
                         {pending > 0 && canReview && (
                           <Button
                             size="sm"
