@@ -120,12 +120,39 @@ beforeEach(() => {
   packCalls.length = 0;
 });
 
+async function openSearch(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: '搜索封装包' }));
+  return screen.getByRole('searchbox', { name: '搜索套图的封装包' });
+}
+
 describe('封装容器 · 按包名搜索', () => {
-  it('搜索框常驻；防抖后把 keyword 传给包列表，清空后恢复', async () => {
+  it('默认收起；图标展开后自动聚焦，收起再展开 keyword 保留', async () => {
     const user = userEvent.setup();
     render(<PackGroupPicker {...props()} />);
 
+    expect(screen.queryByRole('searchbox', { name: '搜索套图的封装包' })).not.toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: '搜索封装包' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(toggle);
     const search = screen.getByRole('searchbox', { name: '搜索套图的封装包' });
+    expect(document.activeElement).toBe(search);
+    expect(screen.getByRole('button', { name: '收起搜索' })).toHaveAttribute('aria-expanded', 'true');
+    await user.type(search, '6036');
+    await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
+
+    await user.click(screen.getByRole('button', { name: '收起搜索' }));
+    expect(screen.queryByRole('searchbox', { name: '搜索套图的封装包' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '搜索封装包' }));
+    expect(screen.getByRole('searchbox', { name: '搜索套图的封装包' })).toHaveValue('6036');
+  });
+
+  it('点击图标展开后输入 keyword，防抖传给包列表，清空恢复', async () => {
+    const user = userEvent.setup();
+    render(<PackGroupPicker {...props()} />);
+
+    const search = await openSearch(user);
     await user.type(search, '6036');
     await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
 
@@ -138,7 +165,7 @@ describe('封装容器 · 按包名搜索', () => {
     packsState.current = [];
     render(<PackGroupPicker {...props()} />);
 
-    await user.type(screen.getByRole('searchbox', { name: '搜索套图的封装包' }), '不存在');
+    await user.type(await openSearch(user), '不存在');
     expect(await screen.findByText('没有符合搜索「不存在」的封装包。')).toBeInTheDocument();
     expect(screen.queryByText(/这批标签下还没有封装包/)).not.toBeInTheDocument();
   });
@@ -148,7 +175,7 @@ describe('封装容器 · 按包名搜索', () => {
     packsPending.current = true;
     render(<PackGroupPicker {...props()} />);
 
-    await user.type(screen.getByRole('searchbox', { name: '搜索套图的封装包' }), '6036');
+    await user.type(await openSearch(user), '6036');
     await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
     expect(screen.getByText('正在读取封装包…')).toBeInTheDocument();
     expect(screen.queryByText(/没有符合搜索/)).not.toBeInTheDocument();
@@ -160,7 +187,7 @@ describe('封装容器 · 按包名搜索', () => {
     expect(screen.getByTitle('6036 黑（封装 · 2 张）')).toBeInTheDocument();
 
     packsPending.current = true;
-    await user.type(screen.getByRole('searchbox', { name: '搜索套图的封装包' }), '6036');
+    await user.type(await openSearch(user), '6036');
     await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
 
     // 结果没回来：旧网格还在，不是一行「正在读取」
@@ -180,7 +207,7 @@ describe('封装容器 · 按包名搜索', () => {
   it('清空关键词 pending 时也保留旧网格', async () => {
     const user = userEvent.setup();
     render(<PackGroupPicker {...props()} />);
-    const search = screen.getByRole('searchbox', { name: '搜索套图的封装包' });
+    const search = await openSearch(user);
 
     packsPending.current = true;
     await user.type(search, '6036');
@@ -226,13 +253,19 @@ describe('封装容器 · 按包名搜索', () => {
     expect(screen.queryByTitle('6036 黑（封装 · 2 张）')).not.toBeInTheDocument();
   });
 
+  it('包网格有与普通槽位一致的高度上限和内部滚动', () => {
+    render(<PackGroupPicker {...props()} />);
+    const grid = screen.getByTestId('pack-grid');
+    expect(grid).toHaveClass('max-h-[188px]', 'overflow-y-auto');
+  });
+
   it('搜索生效时截断提示不再建议「用搜索收窄」', async () => {
     const user = userEvent.setup();
     packsTotal.current = 150;
     render(<PackGroupPicker {...props()} />);
     expect(screen.getByText(/用标签或搜索收窄/)).toBeInTheDocument();
 
-    await user.type(screen.getByRole('searchbox', { name: '搜索套图的封装包' }), '6036');
+    await user.type(await openSearch(user), '6036');
     await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
     expect(screen.getByText('共 150 个包，已显示前 1 个匹配结果')).toBeInTheDocument();
     expect(screen.queryByText(/用标签或搜索收窄/)).not.toBeInTheDocument();
@@ -248,6 +281,7 @@ describe('封装容器 · 按包名搜索', () => {
     );
 
     expect(screen.queryByRole('searchbox', { name: '搜索套图的封装包' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '搜索封装包' })).not.toBeInTheDocument();
     expect(screen.getByText('这些槽位还没圈候选标签')).toBeInTheDocument();
     expect(packCalls.at(-1)?.enabled).toBe(false);
   });
@@ -255,7 +289,7 @@ describe('封装容器 · 按包名搜索', () => {
   it('换模板（结构相同的另一个容器）也清空搜索词', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<PackGroupPicker {...props({ resetKey: 's1' })} />);
-    await user.type(screen.getByRole('searchbox', { name: '搜索套图的封装包' }), '6036');
+    await user.type(await openSearch(user), '6036');
     await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
 
     rerender(<PackGroupPicker {...props({ resetKey: 's2' })} />);
@@ -266,7 +300,7 @@ describe('封装容器 · 按包名搜索', () => {
   it('同一模板重新发布（resetKey 版本变化）也清空搜索词', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<PackGroupPicker {...props({ resetKey: 's1:1' })} />);
-    await user.type(screen.getByRole('searchbox', { name: '搜索套图的封装包' }), '6036');
+    await user.type(await openSearch(user), '6036');
     await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
 
     rerender(<PackGroupPicker {...props({ resetKey: 's1:2' })} />);
@@ -276,7 +310,7 @@ describe('封装容器 · 按包名搜索', () => {
   it('换容器成员后清空搜索词', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<PackGroupPicker {...props()} />);
-    const search = screen.getByRole('searchbox', { name: '搜索套图的封装包' });
+    const search = await openSearch(user);
     await user.type(search, '6036');
     await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
 
@@ -341,6 +375,7 @@ describe('封装容器 · 标签筛选折叠', () => {
     render(<PackGroupPicker {...props()} />);
 
     expect(screen.queryByRole('button', { name: '展开标签筛选' })).not.toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: '搜索套图的封装包' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '搜索封装包' })).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: '搜索套图的封装包' })).not.toBeInTheDocument();
   });
 });

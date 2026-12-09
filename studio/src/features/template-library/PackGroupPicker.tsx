@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Layers, RefreshCw, X } from 'lucide-react';
+import { ChevronDown, Layers, RefreshCw, Search, X } from 'lucide-react';
 import {
   useLibraryPacks,
   useLibraryTags,
@@ -72,10 +72,15 @@ export function PackGroupPicker({
   /* 标签区默认收起：容器里能列的取值可能有几十个，常驻会把包网格顶出右栏。
      收起时仍保留一行摘要，告诉用户当前筛在什么上。 */
   const [tagsOpen, setTagsOpen] = useState(false);
-  /* 按封装包名称搜索。常驻一行，不做「点图标才出现」——
-     输入框出现/消失会让右栏高度跳一下。 */
+  /* 搜索与普通槽位同一形态：默认收起，点标题行图标才出现输入框。
+     收起不清空 keyword —— 与 `SlotMediaPicker` 一致。 */
+  const [searchOpen, setSearchOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
   const debouncedKeyword = useDebouncedValue(keyword, 300);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus();
+  }, [searchOpen]);
 
   /* 容器的候选标签 = 子槽位候选标签的并集（自动继承）。
      例如「左图=产品+正面图，右图=产品+三视图」→ 产品 + 正面图 + 三视图。 */
@@ -201,6 +206,25 @@ export function PackGroupPicker({
         >
           {filled}/{members.length}
         </span>
+        {scope.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setSearchOpen(open => !open)}
+            aria-expanded={searchOpen}
+            aria-label={searchOpen ? '收起搜索' : '搜索封装包'}
+            title={searchOpen ? '收起搜索' : '搜索封装包'}
+            className={cn(
+              /* self-center：标题行按基线对齐，按钮按基线排会往下沉。 */
+              'grid size-5 shrink-0 place-items-center self-center rounded transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+              searchOpen
+                ? 'bg-panel-soft text-ink'
+                : 'text-ink-mute hover:bg-panel-soft hover:text-ink',
+            )}
+          >
+            <Search size={12} />
+          </button>
+        )}
         <span className="ml-auto flex shrink-0 items-center gap-1 text-micro text-ink-mute">
           {updating && (
             <RefreshCw
@@ -219,9 +243,11 @@ export function PackGroupPicker({
         </span>
       </div>
 
-      {/* 搜索常驻一行：筛的是**封装包名称**，不是包内成员素材名。 */}
-      {scope.length > 0 && (
+      {/* 搜索：筛的是**封装包名称**，不是包内成员素材名。默认收起，
+          点标题行图标才出现输入框；收起不清 keyword。 */}
+      {scope.length > 0 && searchOpen && (
         <SearchInput
+          ref={searchRef}
           value={keyword}
           onChange={event => setKeyword(event.target.value)}
           aria-label={`搜索${label}的封装包`}
@@ -299,7 +325,10 @@ export function PackGroupPicker({
               : '这批标签下还没有封装包。去资产库把要一起用的几张打成一个封装。'}
         </p>
       ) : (
-        <div className="mt-2 grid grid-cols-4 gap-1.5">
+        <div
+          data-testid="pack-grid"
+          className="mt-2 grid max-h-[188px] grid-cols-4 gap-1.5 overflow-y-auto pr-0.5"
+        >
           {rows.map(pack => (
             <button
               key={pack.id}

@@ -479,6 +479,7 @@ describe('模板库 · 封装容器搜索与标签折叠', () => {
     renderLibrary();
     await screen.findAllByTitle('6036 黑（封装 · 2 张）');
 
+    await user.click(screen.getByRole('button', {name: '搜索封装包'}));
     await user.type(screen.getByRole('searchbox', {name: /搜索.*封装包/}), '6036');
     await waitFor(() => expect(packCalls.at(-1)?.keyword).toBe('6036'));
 
