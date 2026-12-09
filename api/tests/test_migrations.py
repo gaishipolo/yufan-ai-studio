@@ -912,3 +912,33 @@ def test_mixcut_asset_location_unique_merge_keeps_earliest_and_tags(
     assert tags == [("ref_old", "tag_a"), ("ref_old", "tag_b")], "标签取并集"
     assert duplicate_error is not None, "唯一约束要真的落到库上"
     assert ("product_id", "folder_id", "library_asset_id") in unique_columns, unique_columns
+
+
+def test_scene_boundaries_table_upgrades_and_downgrades(migrated: Path) -> None:
+    """镜头边界缓存表：upgrade 建表、downgrade 回退到上一版时删表（空表可逆）。"""
+    import sqlite3
+
+    config = _config()
+    scene_rev = "d5a9b3c7e104"
+    parent_rev = "c4f8a1d29b60"
+
+    def table_exists() -> bool:
+        conn = sqlite3.connect(migrated)
+        try:
+            row = conn.execute(
+                "SELECT name FROM sqlite_master"
+                " WHERE type='table' AND name='mixcut_scene_boundaries'"
+            ).fetchone()
+        finally:
+            conn.close()
+        return row is not None
+
+    assert table_exists(), "升到 head 后应有镜头边界缓存表"
+
+    command.downgrade(config, parent_rev)
+    assert not table_exists(), "回退到上一版应删掉新表"
+
+    command.upgrade(config, "head")
+    assert table_exists()
+    heads = ScriptDirectory.from_config(config).get_heads()
+    assert heads == [scene_rev], heads

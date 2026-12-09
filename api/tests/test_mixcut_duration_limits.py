@@ -241,3 +241,170 @@ def test_same_seed_is_reproducible_under_limits(
     assert [
         [pick["assetId"] for pick in cut] for cut in first
     ] == [[pick["assetId"] for pick in cut] for cut in second]
+
+# --------------------------------------------------------------------------- #
+# 镜头边界入点（ADR-0004）：只在设了片段时长时生效，且不消耗选材 rng
+# --------------------------------------------------------------------------- #
+
+
+def _generate_with_starts(
+    monkeypatch: pytest.MonkeyPatch,
+    pools: dict[str, SegmentPool],
+    *,
+    boundaries: dict[str, list[float]] | None,
+    clip: float = 2.0,
+    seed: str = "seed",
+):
+    monkeypatch.setattr(orders_module, "get_scope_limits", lambda: _limits(asset=100, cut=1000))
+    service = MixcutOrderService.__new__(MixcutOrderService)
+    return service._generate(
+        _config(len(pools), clip=clip), pools, 1, seed, boundaries=boundaries
+    )
+
+
+def test_start_comes_from_cached_boundaries(monkeypatch: pytest.MonkeyPatch) -> None:
+    pools = {"s0": _pool("s0", 20.0)}
+    boundaries = {"s0-0": [2.0, 5.0, 9.0]}
+
+    generated, shortage = _generate_with_starts(
+        monkeypatch, pools, boundaries=boundaries
+    )
+
+    assert shortage is None
+    pick = generated[0][0]
+    assert pick["startSec"] in {2.0, 5.0, 9.0}
+    assert pick["durationSec"] == 2.0
+
+
+def test_start_is_reproducible_and_seed_sensitive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pools = {"s0": _pool("s0", 20.0)}
+    boundaries = {"s0-0": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]}
+
+    first, _ = _generate_with_starts(
+        monkeypatch, pools, boundaries=boundaries, seed="same"
+    )
+    second, _ = _generate_with_starts(
+        monkeypatch, pools, boundaries=boundaries, seed="same"
+    )
+    assert first[0][0]["startSec"] == second[0][0]["startSec"]
+
+    starts = {
+        _generate_with_starts(
+            monkeypatch, pools, boundaries=boundaries, seed=f"seed-{index}"
+        )[0][0][0]["startSec"]
+        for index in range(12)
+    }
+    assert len(starts) > 1, "不同 seed 应该能选到不同的镜头边界"
+
+
+def test_without_boundaries_starts_at_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    pools = {"s0": _pool("s0", 20.0)}
+
+    generated, shortage = _generate_with_starts(
+        monkeypatch, pools, boundaries={}
+    )
+
+    assert shortage is None
+    assert generated[0][0]["startSec"] == 0.0
+
+
+def test_short_asset_is_truncated_to_its_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pools = {"s0": _pool("s0", 1.5)}
+
+    generated, shortage = _generate_with_starts(
+        monkeypatch, pools, boundaries={"s0-0": [0.5]}, clip=2.0
+    )
+
+    assert shortage is None
+    pick = generated[0][0]
+    assert pick["startSec"] == 0.0, "没有合法边界时回退 0"
+    assert pick["durationSec"] == 1.5, "短素材按实际长度截短"
+
+
+def test_boundaries_do_not_change_asset_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """入点用独立 rng：加不加边界，同 seed 的资产选择序列必须一致。"""
+    pools = {
+        "s0": _pool("s0", 10.0, 11.0, 12.0),
+        "s1": _pool("s1", 10.0, 11.0, 12.0),
+        "s2": _pool("s2", 10.0, 11.0, 12.0),
+    }
+    selected_boundaries = {
+        f"{key}-{index}": [1.0, 3.0, 5.0]
+        for key in pools
+        for index in range(3)
+    }
+
+    plain, _ = _generate_with_starts(monkeypatch, pools, boundaries=None)
+    with_start, _ = _generate_with_starts(
+        monkeypatch, pools, boundaries=selected_boundaries
+    )
+
+    assert [pick["assetId"] for pick in plain[0]] == [
+        pick["assetId"] for pick in with_start[0]
+    ]
+    assert all(pick["startSec"] > 0 for pick in with_start[0])
+
+
+# --------------------------------------------------------------------------- #
+# 整段倍速（ADR-0005）：时长与上限都按**输出**时长算
+# --------------------------------------------------------------------------- #
+
+
+def _generate_speed(
+    monkeypatch: pytest.MonkeyPatch,
+    pools: dict[str, SegmentPool],
+    *,
+    speed: float,
+    limits: ScopeLimits | None = None,
+):
+    monkeypatch.setattr(
+        orders_module, "get_scope_limits", lambda: limits or _limits(asset=1000, cut=10000)
+    )
+    config = MixcutOrderConfig(
+        segments=[
+            MixcutOrderSegment(
+                key=key.split("-")[0] if "-" in key else key,
+                category_id=f"cat_{key.split('-')[0]}",
+                speed=speed,
+            )
+            for key in pools
+        ],
+        limits=MixcutFrameworkLimits(asset_max_uses_per_order=1),
+    )
+    service = MixcutOrderService.__new__(MixcutOrderService)
+    return service._generate(config, pools, 1, "speed-seed")
+
+
+def test_speed_changes_output_duration(monkeypatch: pytest.MonkeyPatch) -> None:
+    pools = {"s0": _pool("s0", 30.0)}
+
+    fast, _ = _generate_speed(monkeypatch, pools, speed=2.0)
+    normal, _ = _generate_speed(monkeypatch, pools, speed=1.0)
+    slow, _ = _generate_speed(monkeypatch, pools, speed=0.5)
+
+    assert fast[0][0]["durationSec"] == 15.0
+    assert fast[0][0]["speed"] == 2.0
+    assert normal[0][0]["durationSec"] == 30.0
+    assert "speed" not in normal[0][0], "默认 1x 不写键，保持旧 picks 形状"
+    assert slow[0][0]["durationSec"] == 60.0
+
+
+def test_single_asset_limit_measures_output_duration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """40 秒源、单段上限 20 秒：2x 后输出 20 秒，应该可选。"""
+    pools = {"s0": _pool("s0", 40.0)}
+
+    generated, shortage = _generate_speed(
+        monkeypatch, pools, speed=2.0, limits=_limits(asset=20, cut=1000)
+    )
+
+    assert shortage is None
+    assert generated[0][0]["assetId"] == "s0-0"
+    assert generated[0][0]["durationSec"] == 20.0

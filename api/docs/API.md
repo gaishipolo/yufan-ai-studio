@@ -2366,6 +2366,7 @@ LLM 配置页的「素材分类测试」。
 | `id` | `string` | 是 |  |
 | `title` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string \| null` | 否 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
 | `productId` | `string` | 是 |  |
@@ -2403,6 +2404,7 @@ LLM 配置页的「素材分类测试」。
 | `id` | `string` | 是 |  |
 | `title` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string \| null` | 否 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
 | `productId` | `string` | 是 |  |
@@ -2675,6 +2677,7 @@ LLM 配置页的「素材分类测试」。
 | `id` | `string` | 是 |  |
 | `title` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string \| null` | 否 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
 | `productId` | `string` | 是 |  |
@@ -2779,6 +2782,7 @@ LLM 配置页的「素材分类测试」。
 | `id` | `string` | 是 |  |
 | `title` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string \| null` | 否 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
 | `productId` | `string` | 是 |  |
@@ -2817,6 +2821,7 @@ LLM 配置页的「素材分类测试」。
 | `id` | `string` | 是 |  |
 | `title` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string \| null` | 否 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
 | `productId` | `string` | 是 |  |
@@ -2846,6 +2851,7 @@ LLM 配置页的「素材分类测试」。
 | `id` | `string` | 是 |  |
 | `title` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string \| null` | 否 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
 | `productId` | `string` | 是 |  |
@@ -2925,6 +2931,7 @@ LLM 配置页的「素材分类测试」。
 | `id` | `string` | 是 |  |
 | `title` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string \| null` | 否 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
 | `productId` | `string` | 是 |  |
@@ -3060,6 +3067,7 @@ LLM 配置页的「素材分类测试」。
 | `[].id` | `string` | 是 |  |
 | `[].title` | `string` | 是 |  |
 | `[].ownerId` | `string` | 是 |  |
+| `[].ownerName` | `string \| null` | 否 |  |
 | `[].reviewerId` | `string` | 是 |  |
 | `[].frameworkId` | `string` | 是 |  |
 | `[].productId` | `string` | 是 |  |
@@ -7788,6 +7796,16 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 |---|---|---|---|
 | `cutMaxDurationSec` | `number` | 是 |  |
 
+### `MixcutMusic`
+
+工单配乐：引用素材库音频，渲染时循环裁剪后与原声混音。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetId` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `volume` | `number` | 否 |  |
+
 ### `MixcutOrderConfig`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -7796,6 +7814,8 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `segments` | `MixcutOrderSegment[]` | 是 |  |
 | `limits` | `MixcutFrameworkLimits` | 否 |  |
 | `settings` | `Record<string, unknown>` | 否 |  |
+| `subtitle` | `MixcutSubtitle \| null` | 否 |  |
+| `music` | `MixcutMusic \| null` | 否 |  |
 
 ### `MixcutOrderIn`
 
@@ -7818,6 +7838,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `id` | `string` | 是 |  |
 | `title` | `string` | 是 |  |
 | `ownerId` | `string` | 是 |  |
+| `ownerName` | `string \| null` | 否 |  |
 | `reviewerId` | `string` | 是 |  |
 | `frameworkId` | `string` | 是 |  |
 | `productId` | `string` | 是 |  |
@@ -7874,6 +7895,9 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `categoryId` | `string` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `clipDurationSec` | `number \| null` | 否 |  |
+| `speed` | `number` | 否 |  |
+| `volume` | `number` | 否 |  |
+| `transition` | `"none" \| "dissolve" \| "flash"` | 否 |  |
 | `folderIds` | `string[]` | 否 |  |
 | `includeAssetIds` | `string[]` | 否 |  |
 | `excludeAssetIds` | `string[]` | 否 |  |
@@ -7892,6 +7916,10 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `hasAudio` | `boolean` | 否 |  |
 | `startSec` | `number \| null` | 否 |  |
 | `clipDurationSec` | `number \| null` | 否 |  |
+| `categoryName` | `string \| null` | 否 |  |
+| `speed` | `number` | 否 |  |
+| `volume` | `number` | 否 |  |
+| `transition` | `"none" \| "dissolve" \| "flash"` | 否 |  |
 
 ### `MixcutPoolAssetOut`
 
@@ -8054,6 +8082,9 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `categoryId` | `string` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `clipDurationSec` | `number \| null` | 否 |  |
+| `speed` | `number` | 否 |  |
+| `volume` | `number` | 否 |  |
+| `transition` | `"none" \| "dissolve" \| "flash"` | 否 |  |
 
 ### `MixcutSegmentCountOut`
 
@@ -8089,6 +8120,19 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `segmentKey` | `string` | 是 |  |
 | `available` | `number` | 是 |  |
 | `missing` | `number` | 否 |  |
+
+### `MixcutSubtitle`
+
+工单字幕（ADR-0006）：文本随 config 存，渲染时烧录。
+
+`content` 在**列表响应**里会被剥离为 None（保留 format/name），避免每页
+12 条 × 200KB 的体积；详情/审片仍返回完整文本。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `format` | `"srt" \| "text"` | 否 |  |
+| `content` | `string \| null` | 否 |  |
+| `name` | `string` | 否 |  |
 
 ### `MixcutTagCreateIn`
 

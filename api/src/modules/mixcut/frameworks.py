@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from core.schema import CamelModel, UtcDateTime
 
@@ -32,6 +32,13 @@ class MixcutSegment(CamelModel):
     #: 字段挂在框架段上而不是工单段：「每段多长」是配方的一部分（规则 = 选哪些
     #: 素材、每段多长、什么顺序），框架复用时自然带着它，工单段继承同一个字段。
     clip_duration_sec: float | None = Field(default=None, gt=0)
+    #: 整段倍速（0.5–2，默认 1）。输出时长 = 源片段时长 / speed（ADR-0005）。
+    speed: float = Field(default=1, ge=0.5, le=2)
+    #: 整段音量（0–2，默认 1=原声；0=静音）。只影响渲染音频链。
+    volume: float = Field(default=1, ge=0, le=2)
+    #: 进入本段的转场：none / dissolve（黑场）/ flash（白场）；首段忽略。
+    #: 用段内 fade 实现，不重叠、总时长不变。
+    transition: Literal["none", "dissolve", "flash"] = "none"
 
 
 class MixcutOrderSegment(MixcutSegment):
@@ -70,11 +77,49 @@ class MixcutFrameworkConfig(CamelModel):
     settings: dict[str, object] = Field(default_factory=dict)
 
 
+class MixcutSubtitle(CamelModel):
+    """工单字幕（ADR-0006）：文本随 config 存，渲染时烧录。
+
+    `content` 在**列表响应**里会被剥离为 None（保留 format/name），避免每页
+    12 条 × 200KB 的体积；详情/审片仍返回完整文本。
+    """
+
+    format: Literal["srt", "text"] = "srt"
+    content: str | None = Field(default=None, max_length=200_000)
+    name: str = Field(default="", max_length=200)
+
+    @field_validator("content")
+    @classmethod
+    def _limit_utf8_bytes(cls, value: str | None) -> str | None:
+        """按 **UTF-8 字节** 限制 200KB：中文每字 3 字节，字符 max_length 不够。
+
+        结构校验走 Pydantic（自动 422），create 与 update_draft 都会经过这里。
+        """
+        if value is None:
+            return value
+        size = len(value.encode("utf-8"))
+        if size > 200_000:
+            raise ValueError(f"字幕内容最多 200KB（当前 {size} 字节）")
+        return value
+
+
+class MixcutMusic(CamelModel):
+    """工单配乐：引用素材库音频，渲染时循环裁剪后与原声混音。"""
+
+    asset_id: str = Field(min_length=1, max_length=32)
+    name: str = Field(default="", max_length=200)
+    #: 配乐相对原声的音量（0–1）；默认 0.3。
+    volume: float = Field(default=0.3, ge=0, le=1)
+
+
 class MixcutOrderConfig(CamelModel):
     schema_version: Literal[2] = SCHEMA_VERSION
     segments: list[MixcutOrderSegment] = Field(min_length=1, max_length=20)
     limits: MixcutFrameworkLimits = Field(default_factory=MixcutFrameworkLimits)
     settings: dict[str, object] = Field(default_factory=dict)
+    #: 字幕/配乐是**工单资源**，不进框架配方（套框架时不携带）。
+    subtitle: MixcutSubtitle | None = None
+    music: MixcutMusic | None = None
 
 
 class MixcutFrameworkIn(CamelModel):

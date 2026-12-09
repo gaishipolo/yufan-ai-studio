@@ -799,6 +799,13 @@ class MixcutPickOut(CamelModel):
     start_sec: float | None = None
     #: 用户为这一段设的片段时长（秒）；None = 没设，取整段原片。
     clip_duration_sec: float | None = None
+    #: 类别显示名（审片接口填充：审片人可能没有素材库页面权限，前端拿不到词表）
+    category_name: str | None = None
+    #: 整段倍速 / 音量 / 进入本段的转场（ADR-0005）。缺省值即一期行为：
+    #: 1x、原声、无转场。pick 固化它们，重渲不受后来改配置影响。
+    speed: float = 1.0
+    volume: float = 1.0
+    transition: Literal["none", "dissolve", "flash"] = "none"
 
 
 class MixcutRenderOut(CamelModel):
@@ -834,6 +841,8 @@ class MixcutOrderOut(CamelModel):
     id: str
     title: str
     owner_id: str
+    #: 生成人显示名（审片接口填充；其它入口默认 None，前端兜底「其他用户」）
+    owner_name: str | None = None
     reviewer_id: str
     framework_id: str
     product_id: str

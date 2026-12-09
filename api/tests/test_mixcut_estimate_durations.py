@@ -446,3 +446,24 @@ def test_estimate_reports_the_ops_global_limit_separately_from_the_override(
     )
     assert second["cutMaxDurationSec"] == 80.0
     assert second["globalCutMaxDurationSec"] == 120.0
+
+
+def test_speed_halves_the_estimate_range_and_picks(client: TestClient) -> None:
+    """2x：估算区间与 picks 时长都按输出算（ADR-0005）。"""
+    headers = admin_headers(client)
+    product = _product(client, headers, "倍速区间")
+    _add(client, headers, _videos([4.0, 10.0]), product_id=product)
+    segment = _segment()
+    segment["speed"] = 2
+
+    estimate = _estimate(client, headers, product, [segment])
+
+    assert estimate["segments"][0]["minDurationSec"] == 2.0
+    assert estimate["segments"][0]["maxDurationSec"] == 5.0
+    assert estimate["minDurationSec"] == 2.0
+    assert estimate["maxDurationSec"] == 5.0
+
+    order = _create(client, headers, product, [segment])
+    pick = _picks(client, headers, order["id"])[0]
+    assert pick["durationSec"] in {2.0, 5.0}
+    assert pick["speed"] == 2.0

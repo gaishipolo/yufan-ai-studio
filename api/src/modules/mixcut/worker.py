@@ -19,9 +19,12 @@ from core.ports.library_lookup import LibraryAssetKind, LibraryAssetState, get_l
 from db.session import get_session_factory
 from infra import get_storage
 from infra.queue.base import Job
-from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender
+from modules.mixcut import scene
+from modules.mixcut.frameworks import load_order_config
+from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender, MixcutSceneBoundary
 from modules.mixcut.render_plan import RenderSegment, build_command
 from modules.mixcut.status import AWAITING_REVIEW_STATUSES, MixcutStatus
+from modules.mixcut.subtitle import text_to_srt, write_srt
 from workers import register_handler
 
 logger = get_logger(__name__)
@@ -31,6 +34,55 @@ _TMP_PREFIX = "mixcut/tmp"
 
 class _TempQuotaExceeded(RuntimeError):
     pass
+
+
+@register_handler("mixcut.scene")
+async def compute_scene_boundaries(job: Job) -> None:
+    """镜头边界检测 job：结果落缓存；失败只写 failed，绝不抛给调用方。
+
+    幂等：同素材同时长同检测器版本已经算过（含 failed）就直接返回，
+    重复投递不会重复解码。
+    """
+    asset_id = str(job.payload.get("assetId") or "")
+    duration_sec = float(job.payload.get("durationSec") or 0)
+    if not asset_id or duration_sec <= 0:
+        return
+    async with get_session_factory()() as session:
+        existing = await session.get(MixcutSceneBoundary, asset_id)
+        if scene.is_cache_fresh(existing, duration_sec):
+            return
+        refs = await get_library_lookup().get_many(session, [asset_id])
+        ref = refs.get(asset_id)
+        if (
+            ref is None
+            or ref.kind != LibraryAssetKind.VIDEO
+            or not ref.storage_key
+        ):
+            await scene.write_boundaries(
+                session, asset_id, duration_sec, [], status="failed", error="素材不可用"
+            )
+            await session.commit()
+            return
+        try:
+            async with scene.materialize(get_storage(), ref.storage_key) as path:
+                await scene.compute_boundaries(session, asset_id, duration_sec, path)
+            await session.commit()
+        except Exception:  # noqa: BLE001 - 检测失败不能影响队列/请求
+            logger.exception("镜头边界 job 失败 asset=%s", asset_id)
+            await session.rollback()
+            try:
+                await scene.write_boundaries(
+                    session,
+                    asset_id,
+                    duration_sec,
+                    [],
+                    status="failed",
+                    error="镜头边界检测失败",
+                )
+                await session.commit()
+            except Exception:  # noqa: BLE001 - 写失败也不抛
+                logger.exception("镜头边界失败状态落库失败 asset=%s", asset_id)
+                await session.rollback()
 
 
 @register_handler("mixcut.render")
@@ -57,29 +109,93 @@ async def render_cut(job: Job) -> None:
         order = await session.get(MixcutOrder, render.order_id) if render else None
         if render is None or cut is None or order is None:
             return
+        if (
+            order.status == MixcutStatus.DISCARDED
+            or render.status != MixcutStatus.RENDERING
+        ):
+            # 抢到 job 后已被取消/状态已变：不跑 ffmpeg。
+            return
+        order_id = order.id
+        cut_id = cut.id
 
         try:
             temp_key, duration, size_bytes = await _render(session, render, cut, order)
         except Exception as exc:  # noqa: BLE001 - 失败原因必须落库，不能只进日志
             logger.exception("混剪渲染失败 render=%s", render_id)
-            render.status = MixcutStatus.FAILED
-            render.progress = 0
-            render.error = _user_error(exc)
-            render.error_code = (
-                "RENDER_TEMP_QUOTA"
-                if isinstance(exc, _TempQuotaExceeded)
-                else "RENDER_FAILED"
+            await _finalize_render(
+                session,
+                render_id=render_id,
+                order_id=order_id,
+                cut_id=cut_id,
+                success=False,
+                error=_user_error(exc),
+                error_code=(
+                    "RENDER_TEMP_QUOTA"
+                    if isinstance(exc, _TempQuotaExceeded)
+                    else "RENDER_FAILED"
+                ),
             )
-            cut.status = MixcutStatus.FAILED
-            order.status = MixcutStatus.FAILED
-            order.error = render.error
-            order.state_version += 1
-            await session.commit()
             return
 
+        await _finalize_render(
+            session,
+            render_id=render_id,
+            order_id=order_id,
+            cut_id=cut_id,
+            success=True,
+            temp_key=temp_key,
+            duration=duration,
+            size_bytes=size_bytes,
+        )
+
+
+async def _finalize_render(
+    session: AsyncSession,
+    *,
+    render_id: str,
+    order_id: str,
+    cut_id: str,
+    success: bool,
+    temp_key: str | None = None,
+    duration: float = 0.0,
+    size_bytes: int = 0,
+    error: str = "",
+    error_code: str = "",
+) -> bool:
+    """终态栅栏：先锁 order/render 再确认状态，取消先到则丢弃结果。
+
+    与 cancel 的 `FOR UPDATE` 串行：cancel 先提交 → 这里看到 discarded/非 rendering，
+    回滚并删除本次已上传的 temp；worker 先提交 → cancel 看到 pending_review 返回 409。
+    """
+    await session.rollback()
+    order = await session.scalar(
+        select(MixcutOrder).where(MixcutOrder.id == order_id).with_for_update()
+    )
+    render = await session.scalar(
+        select(MixcutRender).where(MixcutRender.id == render_id).with_for_update()
+    )
+    cut = await session.get(MixcutCut, cut_id)
+    discarded = (
+        order is None
+        or render is None
+        or cut is None
+        or order.status == MixcutStatus.DISCARDED
+        or render.status != MixcutStatus.RENDERING
+    )
+    if discarded:
+        await session.rollback()
+        if temp_key:
+            try:
+                await get_storage().delete(temp_key)
+            except Exception:  # noqa: BLE001 - 删除失败由 24h GC 兜底
+                logger.warning("取消后删除临时代失败 render=%s", render_id, exc_info=True)
+        return False
+
+    assert order is not None and render is not None and cut is not None
+    if success:
         render.status = MixcutStatus.SUCCEEDED
         render.progress = 100
-        render.temp_key = temp_key
+        render.temp_key = temp_key or ""
         render.temp_size_bytes = size_bytes
         render.duration = duration
         render.error = ""
@@ -87,7 +203,9 @@ async def render_cut(job: Job) -> None:
         cut.status = MixcutStatus.PENDING_REVIEW
         await session.flush()
         awaiting = (
-            await session.scalars(select(MixcutCut.status).where(MixcutCut.order_id == order.id))
+            await session.scalars(
+                select(MixcutCut.status).where(MixcutCut.order_id == order.id)
+            )
         ).all()
         if any(status == MixcutStatus.FAILED for status in awaiting):
             order.status = MixcutStatus.FAILED
@@ -96,7 +214,17 @@ async def render_cut(job: Job) -> None:
             order.status = MixcutStatus.PENDING_REVIEW
             order.error = ""
             order.state_version += 1
-        await session.commit()
+    else:
+        render.status = MixcutStatus.FAILED
+        render.progress = 0
+        render.error = error
+        render.error_code = error_code
+        cut.status = MixcutStatus.FAILED
+        order.status = MixcutStatus.FAILED
+        order.error = error
+        order.state_version += 1
+    await session.commit()
+    return True
 
 
 async def recover_interrupted_renders() -> None:
@@ -158,18 +286,42 @@ async def _render(
             is_image = ref.kind == LibraryAssetKind.IMAGE
             clip = pick.get("clipDurationSec")
             start = float(pick.get("startSec") or 0.0)
-            duration = float(pick.get("durationSec") or (3.0 if is_image else 1.0))
+            speed = float(pick.get("speed") or 1.0)
+            if is_image:
+                # 图片没有“源/输出时长”概念：忽略倍速（与 render_plan 一致）。
+                speed = 1.0
+            raw_volume = pick.get("volume")
+            volume = float(raw_volume) if isinstance(raw_volume, (int, float)) else 1.0
+            transition = str(pick.get("transition") or "none")
+            next_pick = picks[index + 1] if index + 1 < len(picks) else None
+            next_transition = str((next_pick or {}).get("transition") or "none")
+            duration_out = float(pick.get("durationSec") or (3.0 if is_image else 1.0))
             total_sec = ref.duration_ms / 1000 if ref.duration_ms else None
-            if total_sec is not None:
-                # 片段不能越过原片尾部，否则会截出比设定更短的一段
-                duration = max(0.1, min(duration, max(0.1, total_sec - start)))
+            if is_image:
+                # 图片没有“源时长/倍速”语义：输出时长按 pick，加速只对视频。
+                source_duration = duration_out
+            else:
+                source_duration = (
+                    float(clip) if clip is not None else duration_out * speed
+                )
+                if total_sec is not None:
+                    # 片段不能越过原片尾部；变速前按源长度夹。
+                    source_duration = max(
+                        0.1, min(source_duration, max(0.1, total_sec - start))
+                    )
+                duration_out = max(0.1, source_duration / speed)
             segments.append(
                 RenderSegment(
                     path=path,
-                    duration=duration,
+                    duration=duration_out,
                     has_audio=bool(ref.has_audio) and not is_image,
                     is_image=is_image,
                     start=start,
+                    source_duration=source_duration,
+                    speed=speed,
+                    volume=volume,
+                    transition=transition,
+                    next_transition=next_transition,
                     # 只有「片段时长」这条路才需要真的裁剪：整段原片时命令与
                     # 一期逐字相同（不裁剪），有片段时长时视频链要加 trim。
                     trim=clip is not None and not is_image,
@@ -177,6 +329,47 @@ async def _render(
             )
 
         output = root / "output.mp4"
+        config = load_order_config(order.config)
+        total_duration = sum(segment.duration for segment in segments)
+
+        subtitle_path: Path | None = None
+        if config.subtitle is not None and config.subtitle.content:
+            content = config.subtitle.content
+            if config.subtitle.format == "text":
+                try:
+                    content = text_to_srt(content, total_duration)
+                except ValueError as exc:
+                    raise RuntimeError("字幕内容无法生成字幕文件") from exc
+            subtitle_path = root / "subtitle.srt"
+            try:
+                write_srt(subtitle_path, content)
+            except OSError as exc:
+                raise RuntimeError("字幕文件写入失败") from exc
+
+        music_path: Path | None = None
+        music_volume = 0.3
+        if config.music is not None:
+            music = config.music
+            music_volume = music.volume
+            music_refs = await lookup.get_many(session, [music.asset_id])
+            music_ref = music_refs.get(music.asset_id)
+            if (
+                music_ref is None
+                or music_ref.kind != LibraryAssetKind.AUDIO
+                or music_ref.state != LibraryAssetState.ACTIVE
+                or not music_ref.storage_key
+            ):
+                raise RuntimeError("配乐素材不可用")
+            suffix = Path(music_ref.storage_key).suffix or ".mp3"
+            local_music = storage.local_path(music_ref.storage_key)
+            if local_music is not None and local_music.is_file():
+                music_path = local_music
+            else:
+                music_path = root / f"music{suffix}"
+                with music_path.open("wb") as handle:
+                    async for chunk in storage.iter_chunks(music_ref.storage_key):
+                        await asyncio.to_thread(handle.write, chunk)
+
         settings = get_settings()
         command = [
             imageio_ffmpeg.get_ffmpeg_exe(),
@@ -184,6 +377,10 @@ async def _render(
                 segments,
                 output,
                 threads=settings.mixcut_ffmpeg_threads,
+                subtitle_path=subtitle_path,
+                music_path=music_path,
+                music_volume=music_volume,
+                total_duration=total_duration,
             ),
         ]
         result = await asyncio.to_thread(
@@ -225,6 +422,12 @@ async def _render(
 def _user_error(exc: Exception) -> str:
     if str(exc) == "素材不可用":
         return "素材已失效，请重做这条或补充素材"
+    if str(exc) == "配乐素材不可用":
+        return "配乐素材已失效，请更换或移除配乐后重试"
+    if str(exc) == "字幕内容无法生成字幕文件":
+        return "字幕内容无法生成字幕文件，请检查文本或改用 SRT"
+    if str(exc) == "字幕文件写入失败":
+        return "字幕文件写入失败，请重试"
     if isinstance(exc, subprocess.TimeoutExpired):
         return "渲染超时，请重试"
     if isinstance(exc, _TempQuotaExceeded):

@@ -1592,12 +1592,21 @@ export interface MixcutLimitsOut {
   cutMaxDurationSec: number;
 }
 
+/** 工单配乐：引用素材库音频，渲染时循环裁剪后与原声混音。 */
+export interface MixcutMusic {
+  assetId: string;
+  name?: string;
+  volume?: number;
+}
+
 /** MixcutOrderConfig */
 export interface MixcutOrderConfig {
   schemaVersion?: 2;
   segments: MixcutOrderSegment[];
   limits?: MixcutFrameworkLimits;
   settings?: Record<string, unknown>;
+  subtitle?: MixcutSubtitle | null;
+  music?: MixcutMusic | null;
 }
 
 /** MixcutOrderIn */
@@ -1618,6 +1627,7 @@ export interface MixcutOrderOut {
   id: string;
   title: string;
   ownerId: string;
+  ownerName?: string | null;
   reviewerId: string;
   frameworkId: string;
   productId: string;
@@ -1668,6 +1678,9 @@ export interface MixcutOrderSegment {
   categoryId: string;
   tagIds?: string[];
   clipDurationSec?: number | null;
+  speed?: number;
+  volume?: number;
+  transition?: "none" | "dissolve" | "flash";
   folderIds?: string[];
   includeAssetIds?: string[];
   excludeAssetIds?: string[];
@@ -1685,6 +1698,10 @@ export interface MixcutPickOut {
   hasAudio?: boolean;
   startSec?: number | null;
   clipDurationSec?: number | null;
+  categoryName?: string | null;
+  speed?: number;
+  volume?: number;
+  transition?: "none" | "dissolve" | "flash";
 }
 
 /** 池子里的一个原片（按原片去重，带代表引用所在目录与标签）。 */
@@ -1822,6 +1839,9 @@ export interface MixcutSegment {
   categoryId: string;
   tagIds?: string[];
   clipDurationSec?: number | null;
+  speed?: number;
+  volume?: number;
+  transition?: "none" | "dissolve" | "flash";
 }
 
 /** 工单详情里的段池规模：只给数量，不回传大池。 */
@@ -1848,6 +1868,16 @@ export interface MixcutShortageOut {
   segmentKey: string;
   available: number;
   missing?: number;
+}
+
+/** 工单字幕（ADR-0006）：文本随 config 存，渲染时烧录。
+
+`content` 在**列表响应**里会被剥离为 None（保留 format/name），避免每页
+12 条 × 200KB 的体积；详情/审片仍返回完整文本。 */
+export interface MixcutSubtitle {
+  format?: "srt" | "text";
+  content?: string | null;
+  name?: string;
 }
 
 /** MixcutTagCreateIn */

@@ -21843,6 +21843,35 @@
         "title": "MixcutLimitsOut",
         "description": "只读的运维范围限制：配方编辑器拿它当输入上界。\n\n只回传一个值：成片时长上限。前端按整数取整后当 `max` 用；缺失/旧后端\n404 时按「暂时拿不到全局上限」处理。"
       },
+      "MixcutMusic": {
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Assetid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name",
+            "default": ""
+          },
+          "volume": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Volume",
+            "default": 0.3
+          }
+        },
+        "type": "object",
+        "required": [
+          "assetId"
+        ],
+        "title": "MixcutMusic",
+        "description": "工单配乐：引用素材库音频，渲染时循环裁剪后与原声混音。"
+      },
       "MixcutOrderConfig": {
         "properties": {
           "schemaVersion": {
@@ -21867,6 +21896,26 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Settings"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutSubtitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutMusic"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -21982,6 +22031,17 @@
           "ownerId": {
             "type": "string",
             "title": "Ownerid"
+          },
+          "ownerName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ownername"
           },
           "reviewerId": {
             "type": "string",
@@ -22224,6 +22284,30 @@
             ],
             "title": "Clipdurationsec"
           },
+          "speed": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.5,
+            "title": "Speed",
+            "default": 1
+          },
+          "volume": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Volume",
+            "default": 1
+          },
+          "transition": {
+            "type": "string",
+            "enum": [
+              "none",
+              "dissolve",
+              "flash"
+            ],
+            "title": "Transition",
+            "default": "none"
+          },
           "folderIds": {
             "items": {
               "type": "string"
@@ -22331,6 +22415,37 @@
               }
             ],
             "title": "Clipdurationsec"
+          },
+          "categoryName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categoryname"
+          },
+          "speed": {
+            "type": "number",
+            "title": "Speed",
+            "default": 1.0
+          },
+          "volume": {
+            "type": "number",
+            "title": "Volume",
+            "default": 1.0
+          },
+          "transition": {
+            "type": "string",
+            "enum": [
+              "none",
+              "dissolve",
+              "flash"
+            ],
+            "title": "Transition",
+            "default": "none"
           }
         },
         "type": "object",
@@ -22935,6 +23050,30 @@
               }
             ],
             "title": "Clipdurationsec"
+          },
+          "speed": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.5,
+            "title": "Speed",
+            "default": 1
+          },
+          "volume": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Volume",
+            "default": 1
+          },
+          "transition": {
+            "type": "string",
+            "enum": [
+              "none",
+              "dissolve",
+              "flash"
+            ],
+            "title": "Transition",
+            "default": "none"
           }
         },
         "type": "object",
@@ -23053,6 +23192,40 @@
         ],
         "title": "MixcutShortageOut",
         "description": "某一段不够用：`available` 是去重后可用的原片数，缺口 = 条数 - 可出条数。"
+      },
+      "MixcutSubtitle": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "srt",
+              "text"
+            ],
+            "title": "Format",
+            "default": "srt"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "MixcutSubtitle",
+        "description": "工单字幕（ADR-0006）：文本随 config 存，渲染时烧录。\n\n`content` 在**列表响应**里会被剥离为 None（保留 format/name），避免每页\n12 条 × 200KB 的体积；详情/审片仍返回完整文本。"
       },
       "MixcutTagCreateIn": {
         "properties": {

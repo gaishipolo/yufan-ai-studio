@@ -62,6 +62,7 @@ from modules.mixcut.models import (
     MixcutProduct,
     MixcutTag,
 )
+from modules.mixcut.scene import enqueue_scene_job
 from modules.mixcut.schema import (
     MixcutAssetOut,
     MixcutAssetsAddedOut,
@@ -574,6 +575,7 @@ class MixcutAssetService:
         # 同一产品+同一文件夹内同一原片唯一：请求内重复、以及目标位置已存在的都算跳过。
         existing = await self._library_ids_at(product_id, folder_id, wanted)
         added = 0
+        added_ids: list[str] = []
         for asset_id in wanted:
             if asset_id in existing:
                 continue
@@ -589,10 +591,24 @@ class MixcutAssetService:
             for tag_id in dict.fromkeys(tag_ids):
                 self.session.add(MixcutAssetTag(mixcut_asset_id=row.id, tag_id=tag_id))
             existing.add(asset_id)
+            added_ids.append(asset_id)
             added += 1
         await self.session.flush()
         await refresh_asset_projections(self.session, self.lookup, wanted)
         await self.session.commit()
+        # 入队失败不影响「已加入剪辑库」：检测只是入点优化的前置，缺了回退 start=0。
+        for asset_id in added_ids:
+            ref = refs.get(asset_id)
+            if (
+                ref is None
+                or ref.kind != LibraryAssetKind.VIDEO
+                or not ref.duration_ms
+            ):
+                continue
+            try:
+                await enqueue_scene_job(asset_id, ref.duration_ms / 1000)
+            except Exception:  # noqa: BLE001 - 队列故障不该回滚已完成的加入
+                logger.warning("镜头边界 job 入队失败 asset=%s", asset_id, exc_info=True)
         return MixcutAssetsAddedOut(added=added, skipped=len(requested) - added)
 
     async def patch_asset(

@@ -11,6 +11,7 @@ from core.ports.library_references import (
     LibraryReferenceSource,
     bind_library_reference_sources,
 )
+from modules.mixcut.cli import register as register_cli
 from modules.mixcut.health import check as health_check
 from modules.mixcut.observer import MixcutAssetObserver
 from modules.mixcut.references import CutAssetReferences
@@ -131,7 +132,10 @@ module = ModuleSpec(
     doctor=health_check,
     seed=seed_defaults,
     startup=_recover_interrupted,
-    jobs=("mixcut.render", "mixcut.classify"),
+    # 运维命令（mixcut-scene-backfill）由模块自己挂到 `app` 上：
+    # 写在 src/cli.py 里等于框架反向 import 业务模块（见 identity/library 的先例）。
+    cli=register_cli,
+    jobs=("mixcut.render", "mixcut.classify", "mixcut.scene"),
     periodic=(
         "mixcut.tmp.gc",
         "mixcut.projection.refresh",

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core import audit
 from core.config import get_settings
 from core.context import CurrentUser
-from core.exceptions import AppError
+from core.exceptions import AppError, BadRequest
 from core.logging import get_logger
 from core.ports.library_ingest import IngestRequest, get_library_ingest
 from core.ports.library_lookup import (
@@ -27,6 +27,7 @@ from core.ports.library_lookup import (
     LibraryAssetState,
     get_library_lookup,
 )
+from core.ports.org_directory import user_names
 from core.ports.reviewer_directory import get_reviewer_directory
 from core.response import Page, PageParams
 from db.base import utcnow
@@ -59,6 +60,7 @@ from modules.mixcut.frameworks import (
     load_order_config,
 )
 from modules.mixcut.models import (
+    MixcutCategory,
     MixcutCut,
     MixcutCutAsset,
     MixcutFolder,
@@ -76,6 +78,7 @@ from modules.mixcut.pools import (
     resolve_pools,
     validate_segment_ranges,
 )
+from modules.mixcut.scene import read_boundaries
 from modules.mixcut.schema import (
     MixcutCutOut,
     MixcutEstimateOut,
@@ -101,6 +104,7 @@ from modules.mixcut.status import (
     TERMINAL_CUT_STATUSES,
     MixcutStatus,
 )
+from modules.mixcut.subtitle import is_valid_srt
 
 logger = get_logger(__name__)
 
@@ -311,13 +315,17 @@ class MixcutOrderService:
     ) -> MixcutOrderOut:
         await self._require_creatable_product(actor, product_id, reuse_order_id)
         resolved = await self._resolve_config(actor, product_id, framework_id, config)
+        await self._validate_order_media(actor, resolved)
         if reviewer_id:
             await self._require_reviewer(reviewer_id)
         if submit_now:
             await self._assert_render_capacity(actor.id)
         pools = await self._pools(product_id, resolved)
         seed = preview_seed or uuid.uuid4().hex[:12]
-        generated, shortage = self._generate(resolved, pools, cut_count, seed)
+        boundaries = await self._scene_boundaries(pools)
+        generated, shortage = self._generate(
+            resolved, pools, cut_count, seed, boundaries=boundaries
+        )
         if len(generated) < cut_count:
             raise MixcutInsufficientAssets(
                 details=self._shortage_details(len(generated), shortage)
@@ -403,7 +411,9 @@ class MixcutOrderService:
                 .limit(params.limit)
             )
         ).all()
-        return Page.create(await self._to_outs(orders), total, params)
+        return Page.create(
+            await self._to_outs(orders, strip_subtitle_content=True), total, params
+        )
 
     async def get(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:
         order = await self.session.get(MixcutOrder, order_id)
@@ -433,10 +443,14 @@ class MixcutOrderService:
 
         resolved = config if config is not None else self._stored_config(order)
         await validate_framework_config(self.session, resolved)
+        await self._validate_order_media(actor, resolved)
         next_count = cut_count or order.cut_count
         pools = await self._pools(order.product_id, resolved)
         seed = uuid.uuid4().hex[:12]
-        generated, shortage = self._generate(resolved, pools, next_count, seed)
+        boundaries = await self._scene_boundaries(pools)
+        generated, shortage = self._generate(
+            resolved, pools, next_count, seed, boundaries=boundaries
+        )
         if len(generated) < next_count:
             raise MixcutInsufficientAssets(
                 details=self._shortage_details(len(generated), shortage)
@@ -550,7 +564,10 @@ class MixcutOrderService:
         return await self.get(actor, order.id)
 
     async def cancel(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:
-        order = await self.session.get(MixcutOrder, order_id)
+        # 先锁 order：与 worker 的终态栅栏串行，避免「取消后又被写回」/反向覆盖。
+        order = await self.session.scalar(
+            select(MixcutOrder).where(MixcutOrder.id == order_id).with_for_update()
+        )
         if order is None:
             raise MixcutOrderNotFound()
         self._require_owner(order, actor)
@@ -627,7 +644,12 @@ class MixcutOrderService:
             )
         )
 
-    async def _to_outs(self, orders: Sequence[MixcutOrder]) -> list[MixcutOrderOut]:
+    async def _to_outs(
+        self,
+        orders: Sequence[MixcutOrder],
+        *,
+        strip_subtitle_content: bool = False,
+    ) -> list[MixcutOrderOut]:
         if not orders:
             return []
         order_ids = [order.id for order in orders]
@@ -698,7 +720,7 @@ class MixcutOrderService:
                 cut_count=order.cut_count,
                 state_version=order.state_version,
                 error=order.error,
-                config=self._stored_config(order),
+                config=self._out_config(order, strip_subtitle_content),
                 segment_counts=by_order_counts.get(order.id, []),
                 cuts=[
                     MixcutCutOut(
@@ -768,6 +790,37 @@ class MixcutOrderService:
             cut_count=order.cut_count,
         )
 
+    async def _enrich_review_names(
+        self, out: MixcutOrderOut, order: MixcutOrder
+    ) -> None:
+        """审片上下文：类别名 + 生成人显示名（审片人没有素材库页面权限）。
+
+        不依赖调用者的 `mixcut:asset:read`：类别名直接查本模块词表，生成人走
+        org-directory 注入口；取不到就留 None，由前端兜底「其他用户/未分类」。
+        """
+        names = await user_names(self.session, [order.owner_id])
+        out.owner_name = names.get(order.owner_id)
+        category_ids = {
+            pick.category_id
+            for cut in out.cuts
+            for pick in (cut.picks or [])
+            if pick.category_id
+        }
+        if not category_ids:
+            return
+        rows = (
+            await self.session.execute(
+                select(MixcutCategory.id, MixcutCategory.name).where(
+                    MixcutCategory.id.in_(sorted(category_ids))
+                )
+            )
+        ).all()
+        mapping = {str(category_id): str(name) for category_id, name in rows}
+        for cut in out.cuts:
+            for pick in cut.picks or []:
+                if pick.category_id in mapping:
+                    pick.category_name = mapping[pick.category_id]
+
     async def review_detail(self, actor: CurrentUser, order_id: str) -> MixcutOrderReviewOut:
         order = await self.session.get(MixcutOrder, order_id)
         if order is None:
@@ -786,8 +839,10 @@ class MixcutOrderService:
                 .order_by(MixcutReview.created_at, MixcutReview.id)
             )
         ).all()
+        order_out = (await self._to_outs([order]))[0]
+        await self._enrich_review_names(order_out, order)
         return MixcutOrderReviewOut(
-            order=(await self._to_outs([order]))[0],
+            order=order_out,
             reviews=[
                 MixcutReviewOut(
                     id=row.id,
@@ -815,7 +870,13 @@ class MixcutOrderService:
         if not actor.has("mixcut:order:read:any"):
             stmt = stmt.where(MixcutOrder.reviewer_id == actor.id)
         orders = (await self.session.scalars(stmt)).all()
-        return await self._to_outs(orders)
+        outs = await self._to_outs(orders, strip_subtitle_content=True)
+        names = await user_names(
+            self.session, [order.owner_id for order in orders]
+        )
+        for out in outs:
+            out.owner_name = names.get(out.owner_id)
+        return outs
 
     async def review_cut(
         self,
@@ -972,12 +1033,14 @@ class MixcutOrderService:
         # 重做读**快照**而不是重新解析：目录移动、引用删除都不该改变重做结果。
         pools = await self._snapshot_pools(order.id, config)
         seed = uuid.uuid4().hex[:12]
+        boundaries = await self._scene_boundaries(pools)
         generated, shortage = self._generate(
             config,
             pools,
             1,
             seed,
             usage=await self._usage_excluding(cut),
+            boundaries=boundaries,
         )
         if not generated:
             raise MixcutInsufficientAssets(details=self._shortage_details(0, shortage))
@@ -1206,6 +1269,15 @@ class MixcutOrderService:
                 segments=[], limits=MixcutFrameworkLimits(), settings={}
             )
 
+    def _out_config(self, order: MixcutOrder, strip_subtitle_content: bool) -> MixcutOrderConfig:
+        """列表响应剥离字幕正文（保留 format/name），避免每页体积膨胀。"""
+        config = self._stored_config(order)
+        subtitle = getattr(config, "subtitle", None)
+        if strip_subtitle_content and subtitle is not None:
+            config = config.model_copy(deep=True)
+            config.subtitle = subtitle.model_copy(update={"content": None})
+        return config
+
     async def _pools(
         self, product_id: str, config: MixcutOrderConfig
     ) -> dict[str, SegmentPool]:
@@ -1314,6 +1386,69 @@ class MixcutOrderService:
         ):
             raise MixcutOrderForbidden()
 
+    async def _validate_order_media(
+        self, actor: CurrentUser, config: MixcutOrderConfig
+    ) -> None:
+        """字幕/配乐的语义校验（结构由 Pydantic 负责，ADR-0006）。
+
+        字幕：SRT 至少一条时间轴，纯文本不能为空白。
+        配乐：素材存在、是音频、ACTIVE、且当前用户可读。
+        失败用既有 400（BadRequest），details 带 reason / assetId。
+        """
+        subtitle = config.subtitle
+        if subtitle is not None:
+            content = (subtitle.content or "").strip()
+            if not content:
+                raise BadRequest(
+                    "字幕内容不能为空",
+                    details={"reason": "请上传有内容的字幕文件"},
+                )
+            if subtitle.format == "srt" and not is_valid_srt(content):
+                raise BadRequest(
+                    "SRT 字幕格式不正确",
+                    details={"reason": "SRT 至少需要一条时间轴（HH:MM:SS,mmm --> ...）"},
+                )
+
+        music = config.music
+        if music is None:
+            return
+        refs = await self.lookup.get_many(self.session, [music.asset_id])
+        ref = refs.get(music.asset_id)
+        if (
+            ref is None
+            or ref.kind != LibraryAssetKind.AUDIO
+            or ref.state != LibraryAssetState.ACTIVE
+        ):
+            raise BadRequest(
+                "配乐素材不可用",
+                details={
+                    "reason": "配乐必须是仍然可用的音频素材",
+                    "assetId": music.asset_id,
+                },
+            )
+        readable = await self.lookup.readable_ids(
+            self.session, actor, [music.asset_id]
+        )
+        if music.asset_id not in readable:
+            raise BadRequest(
+                "配乐素材不可用",
+                details={
+                    "reason": "没有该音频素材的读取权限",
+                    "assetId": music.asset_id,
+                },
+            )
+
+    async def _scene_boundaries(
+        self, pools: dict[str, SegmentPool]
+    ) -> dict[str, list[float]]:
+        """读本单候选素材的镜头边界缓存（只读，不触发检测）。"""
+        asset_ids = {
+            asset.library_asset_id
+            for pool in pools.values()
+            for asset in pool.assets
+        }
+        return await read_boundaries(self.session, sorted(asset_ids))
+
     def _generate(
         self,
         config: MixcutOrderConfig,
@@ -1322,6 +1457,7 @@ class MixcutOrderService:
         seed: str,
         *,
         usage: dict[str, int] | None = None,
+        boundaries: dict[str, list[float]] | None = None,
     ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
         """按段池随机凑整单：一条成片里同一原片只出现一次，全单遵守使用上限；
         单段素材与单条成片的时长上限从 OPS 运行时配置读取。"""
@@ -1343,6 +1479,10 @@ class MixcutOrderService:
 
         for index in range(cut_count):
             rng = random.Random(f"{seed}:{index}")
+            # 入点用独立 rng：不能消耗选材 rng，否则「预估看到的组合 ≠ 建单组合」。
+            start_rng = lambda key, index=index: random.Random(  # noqa: E731
+                f"{seed}:{index}:{key}:start"
+            )
             picks, failed_segment, available = self._pick_cut(
                 rng,
                 config.segments,
@@ -1351,6 +1491,8 @@ class MixcutOrderService:
                 cap,
                 limits.asset_max_duration_sec,
                 cut_max_duration_sec,
+                boundaries=boundaries,
+                start_rng_factory=start_rng,
             )
             if picks is None:
                 return generated, Shortage(
@@ -1374,6 +1516,9 @@ class MixcutOrderService:
         cap: int,
         max_asset_duration_sec: int,
         max_cut_duration_sec: float,
+        *,
+        boundaries: dict[str, list[float]] | None = None,
+        start_rng_factory: Callable[[str], random.Random] | None = None,
     ) -> tuple[list[dict[str, object]] | None, str, int]:
         """给一条成片选材：不重复使用、遵守全单上限，并落在两个时长上限内。
 
@@ -1434,7 +1579,10 @@ class MixcutOrderService:
                     return None, segment.key, len(pool.assets) if pool is not None else 0
                 asset, duration = choose(fitting)
                 used.add(asset.library_asset_id)
-                picks.append(self._pick(segment, asset))
+                start = self._start_sec(
+                    segment, asset, boundaries, start_rng_factory
+                )
+                picks.append(self._pick(segment, asset, start=start))
                 total += duration or 0.0
             return picks, "", 0
 
@@ -1528,20 +1676,66 @@ class MixcutOrderService:
         """
         total = MixcutOrderService._asset_duration_sec(asset)
         clip = segment.clip_duration_sec
+        speed = segment.speed or 1.0
         if clip is None:
-            return total
+            return None if total is None else total / speed
         if total is None:
-            return clip
-        return min(clip, total)
+            return clip / speed
+        # M1 的片段时长是**源长度**；倍速后成片里占的长度按输出算（ADR-0005）。
+        return min(clip, total) / speed
 
-    def _pick(self, segment: MixcutOrderSegment, asset: PoolAsset) -> dict[str, object]:
+    @classmethod
+    def _start_sec(
+        cls,
+        segment: MixcutOrderSegment,
+        asset: PoolAsset,
+        boundaries: dict[str, list[float]] | None,
+        start_rng_factory: Callable[[str], random.Random] | None,
+    ) -> float:
+        """这一段用这条原片时的入点（秒）。
+
+        只有设了片段时长才选入点；合法边界 = `0 < b <= 原片时长 - 片段时长`。
+        没有缓存/没有合法边界/时长未知 → 回退 0（不阻塞建单）。
+        使用独立 rng（`seed:index:segmentKey:start`），不消耗选材 rng。
+        """
+        clip = segment.clip_duration_sec
+        if clip is None or not boundaries:
+            return 0.0
+        total = cls._asset_duration_sec(asset)
+        if total is None:
+            return 0.0
+        latest = total - clip
+        if latest <= 0:
+            return 0.0
+        candidates = sorted(
+            float(value)
+            for value in boundaries.get(asset.library_asset_id, ())
+            if 0 < float(value) <= latest
+        )
+        if not candidates:
+            return 0.0
+        rng = start_rng_factory(segment.key) if start_rng_factory else None
+        return float(rng.choice(candidates)) if rng else float(candidates[0])
+
+    def _pick(
+        self,
+        segment: MixcutOrderSegment,
+        asset: PoolAsset,
+        *,
+        start: float = 0.0,
+    ) -> dict[str, object]:
         ref = asset.ref
         clip = segment.clip_duration_sec
+        speed = segment.speed or 1.0
+        total = self._asset_duration_sec(asset)
         if clip is None:
-            duration: float | None = ref.duration_ms / 1000 if ref.duration_ms else None
+            source: float | None = ref.duration_ms / 1000 if ref.duration_ms else None
+        elif total is None:
+            # D1-A：原片比片段短时按实际长度截短（min），不缩小候选池。
+            source = clip
         else:
-            total = self._asset_duration_sec(asset)
-            duration = clip if total is None else min(clip, total)
+            source = min(clip, max(0.0, total - start))
+        duration = None if source is None else source / speed
         pick: dict[str, object] = {
             "segmentKey": segment.key,
             "categoryId": segment.category_id,
@@ -1555,8 +1749,15 @@ class MixcutOrderService:
             "hasAudio": ref.has_audio,
         }
         if clip is not None:
-            # 片段入出点：入点本批恒为 0 —— 随机/自动入点属于**选材策略**，
-            # 那一批再定；这一批先把「片段有入出点」这件事落到数据上。
-            pick["startSec"] = 0.0
+            # 入点来自镜头边界缓存（ADR-0004）；无缓存/无合法边界时是 0。
+            pick["startSec"] = float(start)
             pick["clipDurationSec"] = clip
+        # 只在非默认值时固化，保持旧 picks 形状不变（worker 缺省按 1/1/none）。
+        if speed != 1:
+            pick["speed"] = speed
+        volume = segment.volume
+        if volume != 1:
+            pick["volume"] = volume
+        if segment.transition != "none":
+            pick["transition"] = segment.transition
         return pick

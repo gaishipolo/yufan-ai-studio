@@ -783,3 +783,166 @@ def test_mixcut_asset_detail_endpoint(client: TestClient) -> None:
     assert detail.json()["data"]["libraryAssetId"] == ids[0]
     assert detail.json()["data"]["id"] == reference_id
     assert client.get(f"{API}/mixcut/assets/missing", headers=admin).status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# 失败重试端点：所有者 200、无 update 权限 403、非所有者 403、非 failed 409
+# --------------------------------------------------------------------------- #
+
+
+def _failed_order(client: TestClient, headers: dict[str, str], *, fail: bool = True):
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender
+
+    product, _ = _add_images(client, headers, 1)
+    order = client.post(
+        f"{API}/mixcut/orders",
+        json={"config": _auto_config(), "cutCount": 1, "productId": product, "submit": True},
+        headers=headers,
+    ).json()["data"]
+    cut = order["cuts"][0]
+    if fail:
+
+        async def mark_failed() -> None:
+            async with get_session_factory()() as session:
+                render = await session.get(MixcutRender, cut["render"]["id"])
+                assert render is not None
+                render.status = "failed"
+                render.error = "模拟失败"
+                current_cut = await session.get(MixcutCut, cut["id"])
+                assert current_cut is not None
+                current_cut.status = "failed"
+                current_order = await session.get(MixcutOrder, order["id"])
+                assert current_order is not None
+                current_order.status = "failed"
+                await session.commit()
+
+        asyncio.run(mark_failed())
+    return order["id"], cut["id"]
+
+
+def test_mixcut_retry_cut_requeues_for_owner(client: TestClient) -> None:
+    admin = admin_headers(client)
+    order_id, cut_id = _failed_order(client, admin)
+
+    retried = client.post(f"{API}/mixcut/cuts/{cut_id}/retry", headers=admin)
+
+    assert retried.status_code == 200, retried.text
+    data = retried.json()["data"]
+    assert data["id"] == order_id
+    assert data["status"] == "rendering"
+    assert data["cuts"][0]["status"] == "queued"
+    assert data["cuts"][0]["render"]["attempt"] == 2, "重试应产生新的 attempt"
+
+
+def test_mixcut_retry_cut_requires_update_permission(client: TestClient) -> None:
+    admin = admin_headers(client)
+    _, cut_id = _failed_order(client, admin)
+    _owner, limited = make_user(
+        client,
+        admin,
+        ["mixcut:asset:read", "mixcut:order:create", "mixcut:order:read"],
+    )
+
+    denied = client.post(f"{API}/mixcut/cuts/{cut_id}/retry", headers=limited)
+
+    assert denied.status_code == 403, denied.text
+    assert "mixcut:order:update" in denied.text
+
+
+def test_mixcut_retry_cut_rejects_non_owner(client: TestClient) -> None:
+    admin = admin_headers(client)
+    _, cut_id = _failed_order(client, admin)
+    _other, headers = make_user(
+        client,
+        admin,
+        [
+            "mixcut:asset:read",
+            "mixcut:order:create",
+            "mixcut:order:read",
+            "mixcut:order:update",
+        ],
+    )
+
+    denied = client.post(f"{API}/mixcut/cuts/{cut_id}/retry", headers=headers)
+
+    assert denied.status_code == 403, denied.text
+    assert "没有权限操作这张工单" in denied.text
+
+
+def test_mixcut_retry_cut_rejects_non_failed(client: TestClient) -> None:
+    admin = admin_headers(client)
+    _, cut_id = _failed_order(client, admin, fail=False)
+
+    rejected = client.post(f"{API}/mixcut/cuts/{cut_id}/retry", headers=admin)
+
+    assert rejected.status_code == 409, rejected.text
+    assert "只有渲染失败的片子可以重试" in rejected.text
+
+
+# --------------------------------------------------------------------------- #
+# 审片人上下文：只有审片权限也能拿到类别名与生成人显示名（不依赖 asset:read）
+# --------------------------------------------------------------------------- #
+
+
+def _reviewer_with_only_review(client: TestClient, admin: dict[str, str]):
+    _user, headers = make_user(
+        client, admin, ["mixcut:review", "mixcut:order:read"]
+    )
+    return _user, headers
+
+
+def test_review_detail_provides_category_and_owner_names_without_asset_read(
+    client: TestClient,
+) -> None:
+    import asyncio
+
+    from db.session import get_session_factory
+    from modules.identity.models import User
+    from modules.mixcut.models import MixcutCategory
+
+    admin = admin_headers(client)
+    reviewer, reviewer_headers = _reviewer_with_only_review(client, admin)
+    product, _ = _add_images(client, admin, 1)
+    order = client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "config": _auto_config(),
+            "cutCount": 1,
+            "productId": product,
+            "reviewerId": reviewer["id"],
+        },
+        headers=admin,
+    ).json()["data"]
+
+    detail = client.get(f"{API}/mixcut/orders/{order['id']}/review", headers=reviewer_headers)
+    assert detail.status_code == 200, detail.text
+    data = detail.json()["data"]
+
+    async def expected_names() -> tuple[str, str]:
+        async with get_session_factory()() as session:
+            owner = await session.get(User, "u_001")
+            category = await session.get(MixcutCategory, "cat_front")
+            assert owner is not None and category is not None
+            return str(owner.display_name or owner.username), str(category.name)
+
+    owner_name, category_name = asyncio.run(expected_names())
+    assert data["order"]["ownerName"] == owner_name
+    assert data["order"]["cuts"][0]["picks"][0]["categoryName"] == category_name
+
+
+def test_review_detail_still_forbidden_without_review_permission(
+    client: TestClient,
+) -> None:
+    admin = admin_headers(client)
+    product, _ = _add_images(client, admin, 1)
+    order = client.post(
+        f"{API}/mixcut/orders",
+        json={"config": _auto_config(), "cutCount": 1, "productId": product},
+        headers=admin,
+    ).json()["data"]
+    _stranger, headers = make_user(client, admin, ["mixcut:asset:read"])
+
+    denied = client.get(f"{API}/mixcut/orders/{order['id']}/review", headers=headers)
+
+    assert denied.status_code == 403, denied.text

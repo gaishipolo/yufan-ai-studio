@@ -385,3 +385,31 @@ class MixcutClassificationSuggestion(Base, UUIDMixin, TimestampMixin):
     )
     applied_category_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     applied_tag_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+
+
+class MixcutSceneBoundary(Base, TimestampMixin):
+    """素材库原片的镜头边界缓存（ADR-0004）。
+
+    一条原片一行，按 `library_asset_id` 直接做主键：检测是**全片解码**量级，
+    缓存只服务「片段时长 + 随机入点」这一个读者。`detector_version` 与
+    `duration_sec` 一起构成幂等键——检测算法升级或素材时长变化都应重算，
+    旧缓存不能被当成新素材的结果。
+    """
+
+    __tablename__ = "mixcut_scene_boundaries"
+
+    library_asset_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    #: 检测时的原片时长（秒）：时长变化说明素材被替换，缓存要重算。
+    duration_sec: Mapped[float] = mapped_column(Float, nullable=False)
+    #: 检测器版本（`scene.DETECTOR_VERSION`）；升级后旧缓存自然失效。
+    detector_version: Mapped[str] = mapped_column(
+        String(32), default="", nullable=False
+    )
+    #: 镜头边界时间点（秒），升序；不含 0 与结尾。
+    boundaries: Mapped[list[float]] = mapped_column(JSON, default=list, nullable=False)
+    #: ok（有边界）/ empty（静帧无边界）/ failed（检测失败，避免每次重试）
+    status: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    computed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
