@@ -338,19 +338,6 @@ export function CustomOrderPanel({
           />
           <span className="text-meta text-ink-mute">不填按日期命名</span>
         </label>
-
-        <FutureRow label="拼法" hint="整条拼接后续支持">
-          <Segmented
-            aria-label="拼法"
-            options={[
-              { value: 'framework', label: '按框架拼' },
-              { value: 'whole', label: '整条拼接' },
-            ]}
-            value="framework"
-            disabledValues={['whole']}
-            onChange={() => {}}
-          />
-        </FutureRow>
       </section>
 
       <section className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-4">
