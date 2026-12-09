@@ -4,7 +4,7 @@
 > 所有命令都在目标环境执行；清单中的默认值是代码声明值，生产实际值需执行时记录，未验证的数字不要预填。
 
 - 适用版本：混剪 Phase1 已验收范围（含建单双入口、框架配方成片上限、`GET /mixcut/limits`、409 缺口提示）
-- 排除范围：字幕/BGM/转场/变速/在线编辑/看板/移动端专门适配/团队共享/导出（Phase1 §13）；手动入点/出点不做（镜头边界随机入点 + 片段时长见 ADR-0004）；去重消重（benchmark 明确不做）
+- 排除范围：字幕/BGM/转场/变速/在线编辑/看板/移动端专门适配/团队共享/导出（Phase1 §13）；手动入点/出点不做（镜头边界随机入点 + 片段时长见 ADR-0004）；**不做**抽帧/镜像/画中画/MD5 等规避平台检测的对抗性手段；素材去重 A/B 与口播去重 C 的口径见 ADR-0008/0009（C 待定）
 
 ## 1. 发布前代码核对
 
@@ -30,11 +30,11 @@
 
 ## 2. 数据库迁移（含混剪来源回填）
 
-当前代码的单 head 是 `d5a9b3c7e104`（`api/migrations/versions/d5a9b3c7e104_mixcut_scene_boundaries.py`）；`c4f8a1d29b60`（来源回填）与 `e4b1c9a72d38`（AI 分类表）是历史节点。
+当前代码的单 head 是 `b7d2e4f19a63`（`api/migrations/versions/b7d2e4f19a63_mixcut_cut_effects.py`，新增 `mixcut_cuts.effects`；父节点 `d5a9b3c7e104`）；`c4f8a1d29b60`（来源回填）与 `e4b1c9a72d38`（AI 分类表）是历史节点。
 
 ```bash
 cd api
-.venv/Scripts/python.exe -m alembic heads     # 应为 d5a9b3c7e104 (head)
+.venv/Scripts/python.exe -m alembic heads     # 应为 b7d2e4f19a63 (head)
 .venv/Scripts/python.exe -m alembic current   # 记录升级前的实际版本；不在本版本迁移链则停下核查
 .venv/Scripts/python.exe -m alembic upgrade head
 .venv/Scripts/python.exe -m alembic check
@@ -45,7 +45,7 @@ cd api
 1. 部署本批代码（后端与前端同批）；
 2. 备份：`app backup --out <目录> --note "混剪来源回填前"`；
 3. 只读预览：统计 `origin='generated'` 且 `library_asset_generation.source_module='mixcut'` 的资产数量与样本，确认后再取得批准；
-4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `d5a9b3c7e104`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
+4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `b7d2e4f19a63`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
 
 `downgrade()` 为空实现，**回滚靠执行前的备份**；不要用 `UPDATE ... SET origin='generated' WHERE origin='mixcut'` 反推（会把回填后新建的混剪资产也改错来源）。详见 `docs/OPS.md` §10.1。
 

@@ -489,7 +489,7 @@ app meta permissions.catalog    # 这个键的值 + 最近 20 次写入轨迹
 
 ### 10.1 迁移与备份
 
-混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`。此后 `e4b1c9a72d38`（AI 分类）、`c4f8a1d29b60`（混剪来源回填）与 `d5a9b3c7e104`（镜头边界缓存）依次叠加；**当前 head 是 `d5a9b3c7e104`**（前两者只是历史节点，详见 §10.8）：
+混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`。此后 `e4b1c9a72d38`（AI 分类）、`c4f8a1d29b60`（混剪来源回填）、`d5a9b3c7e104`（镜头边界缓存）与 `b7d2e4f19a63`（画面扰动 `mixcut_cuts.effects`）依次叠加；**当前 head 是 `b7d2e4f19a63`**（前几者只是历史节点，详见 §10.8）：
 
 ```text
 h3f6d4a35c97
@@ -512,7 +512,8 @@ c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
       a7c3e9f12b84 -> e4b1c9a72d38  AI 分类任务与建议表（历史节点）
       e4b1c9a72d38 + c7b4e2f10a63 -> 89b21d4ac5ee  生成计费与混剪的合并点
       89b21d4ac5ee -> c4f8a1d29b60  混剪来源回填（历史节点）
-      c4f8a1d29b60 -> d5a9b3c7e104  镜头边界缓存表（当前 head，ADR-0004）
+      c4f8a1d29b60 -> d5a9b3c7e104  镜头边界缓存表（ADR-0004）
+      d5a9b3c7e104 -> b7d2e4f19a63  混剪 cut 画面扰动参数（当前 head，ADR-0008）
 ```
 
 上线前：
@@ -520,7 +521,7 @@ c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
 ```bash
 app backup --out /backup/yufan --note "混剪上线前"
 alembic current          # 以实际输出为准；必须在本次构建的迁移链上（见下方版本分叉检查）
-alembic upgrade head     # 收敛到 d5a9b3c7e104（含 AI 分类表、来源回填与镜头边界缓存）
+alembic upgrade head     # 收敛到 b7d2e4f19a63（含 AI 分类表、来源回填、镜头边界缓存与 effects 列）
 alembic check
 app doctor --strict
 ```
@@ -532,7 +533,7 @@ app doctor --strict
 1. 部署本批代码（后端与前端同批）；
 2. 备份：`app backup --out <目录> --note "混剪来源回填前"`；
 3. 只读预览：统计 `origin='generated'` 且 `source_module='mixcut'` 的资产数量与样本，确认后再取得批准；
-4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `d5a9b3c7e104`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
+4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `b7d2e4f19a63`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
 
 不要用 `UPDATE ... SET origin='generated' WHERE origin='mixcut'` 做回滚：回填之后新建的混剪资产也会被改错来源；需要回滚时用第 2 步的备份。
 
@@ -656,9 +657,9 @@ where p.library_asset_id is null;
 
 **本节发布时的 head**：`e4b1c9a72d38`（分类任务与逐条建议两张表，现为历史节点）。它下面一级 `a7c3e9f12b84`
 只把素材类别放宽为可空（「未分类」），**升级路径不写任何业务数据**。
-当前单 head 已前进到 `d5a9b3c7e104`（来源回填 + 镜头边界缓存，见 §10.1）；部署前的
+当前单 head 已前进到 `b7d2e4f19a63`（来源回填 + 镜头边界缓存 + 画面扰动 `mixcut_cuts.effects`，见 §10.1）；部署前的
 `alembic current` 应按 §10.1 的版本分叉检查执行，`alembic upgrade head` 后为
-`d5a9b3c7e104`；随后 `alembic check`、`app doctor --strict`。
+`b7d2e4f19a63`；随后 `alembic check`、`app doctor --strict`。
 
 **权限**：分类是逐条付费调用，权限与「管理剪辑素材」分开。发起 / 取消 / 重试 /
 应用建议需要 `mixcut:asset:classify`；读取任务历史与建议需要 `mixcut:asset:read`
