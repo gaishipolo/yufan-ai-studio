@@ -30,6 +30,8 @@ api/src/var/*
 .env.lock
 # 切换驱动前的手工备份（`cp .env .env.bak-...`），含明文密钥
 .env.bak*
+# 手工维护的明文 env（例如 studio/.env.manual），不提交
+.env.manual
 
 # ===== 日志 =====
 # 只忽略根目录的本地草稿目录。和下面的 /workbench/ 同理：
