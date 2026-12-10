@@ -38,6 +38,7 @@ from modules.mixcut.dependencies import (
     MixcutOrderUpdateDep,
     MixcutReviewDep,
     MixcutTaxonomyManageDep,
+    MixcutVoiceoverTermsReadDep,
 )
 from modules.mixcut.frameworks import (
     MixcutFrameworkIn,
@@ -97,8 +98,10 @@ from modules.mixcut.schema import (
     MixcutTaxonomyPatchIn,
     MixcutVoiceoverPrepareIn,
     MixcutVoiceoverStatusOut,
+    MixcutVoiceoverTermOut,
 )
 from modules.mixcut.scope_config import get_scope_limits
+from modules.mixcut.voiceover_terms import VOICEOVER_TERMS
 
 router = APIRouter(
     prefix="/mixcut",
@@ -114,6 +117,21 @@ async def get_mixcut_limits(actor: MixcutLimitsReadDep) -> ApiResponse[MixcutLim
     return ApiResponse.ok(
         MixcutLimitsOut(cut_max_duration_sec=float(limits.cut_max_duration_sec))
     )
+
+
+@router.get("/voiceover-terms", summary="口播词表（只读，展示用）")
+async def list_voiceover_terms(
+    actor: MixcutVoiceoverTermsReadDep,
+) -> ApiResponse[list[MixcutVoiceoverTermOut]]:
+    """ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）。
+
+    - 只读、静态：无 DB、无编辑/CRUD/版本化，重复调用返回同一份内容；
+    - 权限：`mixcut:framework:read` / `mixcut:order:create` /
+      `model_driver:config:read` **任一**；不新增权限点，`page:ops` 不作接口码；
+    - 歧义项备注「待确认」，不写成已定论；该表不参与判重，也不写入 ASR prompt；
+    - 沿用模块 `mixcut.api` 限流（120/min）。
+    """
+    return ApiResponse.ok(list(VOICEOVER_TERMS))
 
 
 @router.post("/orders/estimate", summary="预估能出几条")

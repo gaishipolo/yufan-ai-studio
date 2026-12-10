@@ -23,16 +23,20 @@ from db.base import utcnow
 from infra import get_queue
 from infra.asr import ASR_MODEL_NAME, AsrUnavailable, Transcript, TranscriptSegment
 from infra.queue.base import Job
+from modules.mixcut.frameworks import VoiceoverMode
 from modules.mixcut.models import MixcutAssetTranscript
 from modules.mixcut.pools import PoolAsset, SegmentPool
 
 __all__ = [
     "SentenceUnit",
     "VoiceoverIndex",
+    "VoiceoverPolicy",
     "VoiceoverPoolFilter",
     "VOICEOVER_MAX_ATTEMPTS",
     "VOICEOVER_MIN_NORMALIZED_CHARS",
     "VOICEOVER_SIMILARITY_THRESHOLD",
+    "VOICEOVER_STANDARD_POLICY",
+    "VOICEOVER_STRICT_POLICY",
     "VOICEOVER_WINDOW_SENTENCES",
     "build_voiceover_index",
     "enqueue_transcript",
@@ -43,18 +47,45 @@ __all__ = [
     "read_transcripts",
     "split_sentences",
     "voiceover_conflict",
+    "voiceover_policy",
     "voiceover_similarity",
     "write_transcript",
 ]
 
 _TERMINAL_STATUSES = {"succeeded", "failed"}
 
-#: C0e 首版冻结阈值（0.85 / 2 句 / 6 字）；单句或相邻 2 句窗口任一命中即冲突。
+#: C0e 首版冻结阈值（0.85 / 2 句 / 6 字），也是 standard 档的默认值。
+#: strict 档改用请求内 policy（0.80 / 5 字），不改这里的全局常量。
 VOICEOVER_SIMILARITY_THRESHOLD = 0.85
 VOICEOVER_WINDOW_SENTENCES = 2
 VOICEOVER_MIN_NORMALIZED_CHARS = 6
 VOICEOVER_MAX_ATTEMPTS = 20
 VOICEOVER_MAX_SENTENCE_CHARS = 30
+
+
+@dataclass(frozen=True, slots=True)
+class VoiceoverPolicy:
+    """一次请求内的判重口径；随请求传递，避免并发请求串档。"""
+
+    threshold: float
+    min_chars: int
+
+
+VOICEOVER_STANDARD_POLICY = VoiceoverPolicy(
+    threshold=VOICEOVER_SIMILARITY_THRESHOLD,
+    min_chars=VOICEOVER_MIN_NORMALIZED_CHARS,
+)
+VOICEOVER_STRICT_POLICY = VoiceoverPolicy(threshold=0.80, min_chars=5)
+
+
+def voiceover_policy(mode: VoiceoverMode) -> VoiceoverPolicy:
+    """standard=0.85/6 字、strict=0.80/5 字；off 不应构建策略。"""
+    if mode == "standard":
+        return VOICEOVER_STANDARD_POLICY
+    if mode == "strict":
+        return VOICEOVER_STRICT_POLICY
+    raise ValueError("voiceover=off 不应构建判重策略")
+
 
 _OPENCC: Any = None
 _SENTENCE_SPLIT = re.compile(r"[。！？!?；;，,]+")
@@ -93,6 +124,8 @@ class SentenceUnit:
 class VoiceoverIndex:
     units: tuple[SentenceUnit, ...] = ()
     windows: tuple[SentenceUnit, ...] = ()
+    #: 构建该索引的请求内阈值；`voiceover_conflict` 用 candidate 的阈值比较。
+    threshold: float = VOICEOVER_SIMILARITY_THRESHOLD
 
     def subset(self, asset_ids: set[str]) -> VoiceoverIndex:
         return VoiceoverIndex(
@@ -100,17 +133,25 @@ class VoiceoverIndex:
             windows=tuple(
                 window for window in self.windows if window.asset_id in asset_ids
             ),
+            threshold=self.threshold,
         )
 
     def merge(self, other: VoiceoverIndex) -> VoiceoverIndex:
         return VoiceoverIndex(
             units=self.units + other.units,
             windows=self.windows + other.windows,
+            threshold=self.threshold,
         )
 
 
 def _sub_units(
-    asset_id: str, start: float, end: float, text: str, norm: str
+    asset_id: str,
+    start: float,
+    end: float,
+    text: str,
+    norm: str,
+    *,
+    min_chars: int,
 ) -> list[SentenceUnit]:
     if len(norm) <= VOICEOVER_MAX_SENTENCE_CHARS:
         return [SentenceUnit(asset_id, start, end, text, norm)]
@@ -118,7 +159,7 @@ def _sub_units(
     total = len(norm)
     for offset in range(0, total, VOICEOVER_MAX_SENTENCE_CHARS):
         chunk = norm[offset : offset + VOICEOVER_MAX_SENTENCE_CHARS]
-        if len(chunk) < VOICEOVER_MIN_NORMALIZED_CHARS:
+        if len(chunk) < min_chars:
             continue
         chunk_start = start + (end - start) * offset / max(1, total)
         chunk_end = start + (end - start) * min(
@@ -128,8 +169,13 @@ def _sub_units(
     return units
 
 
-def split_sentences(transcript: Transcript, asset_id: str) -> list[SentenceUnit]:
-    """按标点切句，归一化后 30 字硬切，<6 字丢弃；时间按长度分摊。"""
+def split_sentences(
+    transcript: Transcript,
+    asset_id: str,
+    *,
+    min_chars: int = VOICEOVER_MIN_NORMALIZED_CHARS,
+) -> list[SentenceUnit]:
+    """按标点切句，归一化后 30 字硬切，`<min_chars` 字丢弃；时间按长度分摊。"""
     units: list[SentenceUnit] = []
     for segment in transcript.segments:
         pieces = [piece.strip() for piece in _SENTENCE_SPLIT.split(segment.text)]
@@ -151,23 +197,31 @@ def split_sentences(transcript: Transcript, asset_id: str) -> list[SentenceUnit]
             piece_end = segment.start + (
                 segment.end - segment.start
             ) * consumed / total_norm
-            if len(norm) < VOICEOVER_MIN_NORMALIZED_CHARS:
+            if len(norm) < min_chars:
                 continue
-            units.extend(_sub_units(asset_id, piece_start, piece_end, piece, norm))
+            units.extend(
+                _sub_units(
+                    asset_id, piece_start, piece_end, piece, norm, min_chars=min_chars
+                )
+            )
     return units
 
 
 def build_voiceover_index(
     transcripts: Mapping[str, Transcript],
+    *,
+    policy: VoiceoverPolicy = VOICEOVER_STANDARD_POLICY,
 ) -> VoiceoverIndex:
     units: list[SentenceUnit] = []
     windows: list[SentenceUnit] = []
     for asset_id, transcript in transcripts.items():
-        asset_units = split_sentences(transcript, asset_id=asset_id)
+        asset_units = split_sentences(
+            transcript, asset_id=asset_id, min_chars=policy.min_chars
+        )
         units.extend(asset_units)
         for left, right in zip(asset_units, asset_units[1:], strict=False):
             norm = left.norm + right.norm
-            if len(norm) < VOICEOVER_MIN_NORMALIZED_CHARS:
+            if len(norm) < policy.min_chars:
                 continue
             windows.append(
                 SentenceUnit(
@@ -178,28 +232,25 @@ def build_voiceover_index(
                     norm=norm,
                 )
             )
-    return VoiceoverIndex(tuple(units), tuple(windows))
+    return VoiceoverIndex(tuple(units), tuple(windows), policy.threshold)
 
 
 def voiceover_similarity(left: str, right: str) -> float:
     return SequenceMatcher(None, left, right).ratio()
 
 
-def _similar(left: SentenceUnit, right: SentenceUnit) -> bool:
+def _similar(left: SentenceUnit, right: SentenceUnit, threshold: float) -> bool:
     if not left.norm or not right.norm:
         return False
-    return (
-        voiceover_similarity(left.norm, right.norm)
-        >= VOICEOVER_SIMILARITY_THRESHOLD
-    )
+    return voiceover_similarity(left.norm, right.norm) >= threshold
 
 
-def _conflict_within(units: Sequence[SentenceUnit]) -> bool:
+def _conflict_within(units: Sequence[SentenceUnit], threshold: float) -> bool:
     for index, left in enumerate(units):
         for right in units[index + 1 :]:
             if left.asset_id == right.asset_id:
                 continue
-            if _similar(left, right):
+            if _similar(left, right, threshold):
                 return True
     return False
 
@@ -207,18 +258,23 @@ def _conflict_within(units: Sequence[SentenceUnit]) -> bool:
 def voiceover_conflict(
     candidate: VoiceoverIndex, prior: VoiceoverIndex
 ) -> bool:
-    """同一 cut 跨素材 + 跨 cut prior 判重；同 asset 自比跳过。"""
-    if _conflict_within(candidate.units):
+    """同一 cut 跨素材 + 跨 cut prior 判重；同 asset 自比跳过。
+
+    阈值取 candidate 的：candidate 由请求内的 policy 构建；prior 可能是空索引
+    （默认阈值），不能用它决定本请求的档位。
+    """
+    threshold = candidate.threshold
+    if _conflict_within(candidate.units, threshold):
         return True
-    if _conflict_within(candidate.windows):
+    if _conflict_within(candidate.windows, threshold):
         return True
     for new in candidate.units:
         for old in prior.units:
-            if _similar(new, old):
+            if _similar(new, old, threshold):
                 return True
     for new in candidate.windows:
         for old in prior.windows:
-            if _similar(new, old):
+            if _similar(new, old, threshold):
                 return True
     return False
 

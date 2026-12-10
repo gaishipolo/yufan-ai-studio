@@ -1,5 +1,6 @@
 import type { MixcutDedupe } from '@/shared/api/schema';
 import { Segmented, Switch, type SegmentedOption } from '@/shared/ui';
+import { type VoiceoverMode } from '../model/voiceover';
 
 type Overlap = NonNullable<MixcutDedupe['overlap']>;
 
@@ -12,11 +13,18 @@ const OPTIONS: SegmentedOption<Overlap>[] = [
   { value: 'strongest', label: '最强 10%' },
 ];
 
+const VOICEOVER_OPTIONS: SegmentedOption<VoiceoverMode>[] = [
+  { value: 'off', label: '关闭' },
+  { value: 'standard', label: '标准' },
+  { value: 'strict', label: '严格' },
+];
+
 /**
- * 素材重合率（A）：同一工单里新成片与已生成成片的源区间重合上限。
+ * 素材去重（A/B/C）：重合率档位、画面扰动开关与口播去重三档。
  *
- * 这是**策略**输入，不是数值上限，所以不塞进 `MixcutLimitFields`。档位文案
+ * A 是**策略**输入，不是数值上限，所以不塞进 `MixcutLimitFields`。档位文案
  * 直接写出允许的百分比；`none` 时后端不检查，旧配置缺字段也按 `none` 渲染。
+ * 口播去重三档（ADR-0010）默认 `off`；工单/草稿/框架三个入口共用本组件。
  */
 export function MixcutDedupeFields({
   dedupe,
@@ -31,7 +39,7 @@ export function MixcutDedupeFields({
 }) {
   const overlap = dedupe?.overlap ?? 'none';
   const visual = dedupe?.visual ?? false;
-  const voiceover = dedupe?.voiceover ?? false;
+  const voiceover = dedupe?.voiceover ?? 'off';
   const showCapHint = overlap !== 'none' && assetMaxUsesPerOrder <= 1;
   const capHint =
     context === 'framework'
@@ -41,10 +49,13 @@ export function MixcutDedupeFields({
     context === 'framework'
       ? '这份配方：放大 7–10%、旋转 0.3–0.6°、调色、提速 2–3%；重试不换参数。'
       : '放大 7–10%、旋转 0.3–0.6°、调色、提速 2–3%；重试不换参数。';
+  const voiceoverPrefix = context === 'framework' ? '这份配方：' : '';
   const voiceoverHint =
-    context === 'framework'
-      ? '这份配方：提交只使用已转写素材；首次使用需先准备口播转写。'
-      : '提交只使用已转写素材；首次使用需先准备口播转写。';
+    voiceover === 'standard'
+      ? `${voiceoverPrefix}标准：单句或相邻 2 句相似度 ≥0.85、至少 6 字；提交只使用已转写素材，首次使用需先准备口播转写。`
+      : voiceover === 'strict'
+        ? `${voiceoverPrefix}严格：相似度 ≥0.80、至少 5 字；更容易判重，短句误报可能增加；提交只使用已转写素材。`
+        : '';
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -76,15 +87,17 @@ export function MixcutDedupeFields({
       </p>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Switch
-          checked={voiceover}
-          onChange={(checked) => onChange({ ...dedupe, voiceover: checked })}
-        >
-          口播去重（同一句只说一次）
-        </Switch>
+        <span className="w-16 shrink-0 text-ink-soft">口播去重</span>
+        <Segmented<VoiceoverMode>
+          aria-label="口播去重档位"
+          options={VOICEOVER_OPTIONS}
+          value={voiceover}
+          onChange={(next) => onChange({ ...dedupe, voiceover: next })}
+        />
       </div>
+      {/* 提示区同样常驻高度：切换档位不推动下方表单。 */}
       <p className="min-h-10 text-meta leading-5 text-ink-mute">
-        {voiceover ? voiceoverHint : ''}
+        {voiceoverHint}
       </p>
     </div>
   );

@@ -4,6 +4,7 @@ import { cn } from '@/shared/lib/cn';
 import type { LibraryTagStatOut } from '@/shared/api/schema';
 import { sortByCreated, tagLabel } from '@/entities/library/model/tagTree';
 import { tagSelection, toggleTagSelection } from '@/shared/lib/tagSelection';
+import { Button, Notice } from '@/shared/ui';
 import {
   TAG_ACTIVE as ACTIVE,
   TAG_IDLE as IDLE,
@@ -18,6 +19,9 @@ export interface LibraryTagBarProps {
   /** URL 里选中的 tag id：最多一个维度 + 一个取值（取值默认带着父维度） */
   selected: string[];
   busy?: boolean;
+  /** 标签查询失败时显式提示 + 重试，不能伪装成空词表 */
+  error?: Error | null;
+  onRetry?: () => void;
   /** 交回**完整**的选中数组：容器只负责写 URL，取舍在组件里算 */
   onChange: (next: string[]) => void;
   onClear: () => void;
@@ -47,11 +51,17 @@ export interface LibraryTagBarProps {
  *
  * 计数来自 `GET /library/tags`，后端给的是「自身 + 全部下级」去重后的合计，
  * 与点进去看到的条数一致。
+ *
+ * **0 条标签彻底隐藏**（2026-12-10 用户拍板）：具体类别与「全部」都只展示
+ * 当前 scope 下 `assetCount > 0` 的维度/取值；不提供「N 个 0 条」折叠入口。
+ * 标签管理弹窗仍拿完整词表（由容器另行传入）。
  */
 export function LibraryTagBar({
   tags,
   selected,
   busy,
+  error,
+  onRetry,
   onChange,
   onClear,
   onManage,
@@ -63,18 +73,24 @@ export function LibraryTagBar({
   const [open, setOpen] = useState(defaultOpen);
 
   const ordered = useMemo(() => sortByCreated(tags), [tags]);
+  /* 选中态与请求仍按**完整词表**解析：0 条行只是不展示，已选标签的父链
+     在「已选摘要」里还能读出来（容器会在数据回来后清掉 0 条的已选）。 */
   const selection = useMemo(() => tagSelection(ordered, selected), [ordered, selected]);
   const top = selection.dimensions;
   const second = selection.values;
   const active = selection.activeIds;
+  const hasFilterable = ordered.some((tag) => (tag.assetCount ?? 0) > 0);
 
   function toggle(tag: LibraryTagStatOut) {
     onChange(toggleTagSelection(ordered, selected, tag));
   }
 
-  const visibleTop = top.filter((tag) => tag.name.includes(topQuery.trim()));
-  const visibleSecond = second.filter((tag) =>
-    tagLabel(tag).includes(secondQuery.trim()),
+  const visibleTop = top.filter(
+    (tag) => (tag.assetCount ?? 0) > 0 && tag.name.includes(topQuery.trim()),
+  );
+  const visibleSecond = second.filter(
+    (tag) =>
+      (tag.assetCount ?? 0) > 0 && tagLabel(tag).includes(secondQuery.trim()),
   );
 
   /* 收起时也要看得见「现在筛了什么」：只留一个标题的话，
@@ -128,55 +144,106 @@ export function LibraryTagBar({
       {/* 收起时这两行与空态文案都不画：它们占掉资产库首屏大半，
           卡片只剩一行露头。收起态只留标题、已选摘要与管理/清除入口。 */}
       {open && (
-        <>
-          {/* 行标题用**用户视角的概念**（「维度」/「取值」），不用「一级」「二级」——
-              「一级」「二级」是存储结构的说法：看标签词（「产品」「6036」「正面图」）
-              的人分不出哪行是分类、哪行是内容。
+        /* 展开态固定高度 + 内部纵向滚动：标签换行、加载骨架、错误与空态
+           都在同一高度的盒子里，切类别时首行卡片不会被上下拖动。
+           收起态不渲染这个盒子，保持原高度。 */
+        <div
+          data-testid="tag-bar-scroll"
+          className="h-60 overflow-y-auto overscroll-contain pr-1 sm:h-32"
+        >
+          <div className="space-y-1.5">
+            {error && (
+              <Notice tone="error" title="标签加载失败">
+                {error.message || '请稍后重试'}
+                {onRetry && (
+                  <div className="mt-2">
+                    <Button size="sm" onClick={onRetry}>
+                      重试
+                    </Button>
+                  </div>
+                )}
+              </Notice>
+            )}
+            {busy ? (
+              /* 切类别换查询键时 data 会短暂为空：用两行骨架占位，
+                 外层固定高度保证不塌陷。 */
+              <>
+                <SkeletonRow ariaLabel="维度标签" />
+                <SkeletonRow ariaLabel="取值标签" />
+              </>
+            ) : (
+              <>
+                {/* 行标题用**用户视角的概念**（「维度」/「取值」），不用「一级」「二级」——
+                    「一级」「二级」是存储结构的说法：看标签词（「产品」「6036」「正面图」）
+                    的人分不出哪行是分类、哪行是内容。
 
-              单选规则（点别的替换当前、再点取消）并进行标题的 `title`：
-              悬浮才看，常驻版面干净。 */}
-          <TagRow
-            label="维度"
-            labelHint="单选：点别的维度会替换并清掉已选取值"
-            ariaLabel="维度标签"
-            allLabel="全部标签"
-            query={topQuery}
-            onQuery={setTopQuery}
-            searchLabel="搜索维度标签"
-            allActive={selected.length === 0}
-            onAll={onClear}
-            items={visibleTop}
-            active={active}
-            onToggle={toggle}
-            showParentName={false}
-          />
+                    单选规则（点别的替换当前、再点取消）并进行标题的 `title`：
+                    悬浮才看，常驻版面干净。 */}
+                <TagRow
+                  label="维度"
+                  labelHint="单选：点别的维度会替换并清掉已选取值"
+                  ariaLabel="维度标签"
+                  allLabel="全部标签"
+                  query={topQuery}
+                  onQuery={setTopQuery}
+                  searchLabel="搜索维度标签"
+                  allActive={selected.length === 0}
+                  onAll={onClear}
+                  items={visibleTop}
+                  active={active}
+                  onToggle={toggle}
+                  showParentName={false}
+                />
 
-          <TagRow
-            label="取值"
-            labelHint="单选：点二级会自动选中父维度；再点取消取值"
-            ariaLabel="取值标签"
-            allLabel="全部标签（取值行）"
-            query={secondQuery}
-            onQuery={setSecondQuery}
-            searchLabel="搜索取值标签"
-            allActive={selected.length === 0}
-            onAll={onClear}
-            items={visibleSecond}
-            active={active}
-            onToggle={toggle}
-            showParentName
-          />
+                <TagRow
+                  label="取值"
+                  labelHint="单选：点二级会自动选中父维度；再点取消取值"
+                  ariaLabel="取值标签"
+                  allLabel="全部标签（取值行）"
+                  query={secondQuery}
+                  onQuery={setSecondQuery}
+                  searchLabel="搜索取值标签"
+                  allActive={selected.length === 0}
+                  onAll={onClear}
+                  items={visibleSecond}
+                  active={active}
+                  onToggle={toggle}
+                  showParentName
+                />
 
-          {!tags.length && (
-            <p className="text-body text-ink-mute">
-              {busy ? '标签加载中…' : '还没有标签，给素材打标后会出现在这里'}
-            </p>
-          )}
-          {!!tags.length && !second.length && (
-            <p className="text-xs text-ink-mute">还没有取值标签</p>
-          )}
-        </>
+                {!error && !hasFilterable && (
+                  <p className="text-body text-ink-mute">
+                    {tags.length === 0
+                      ? '还没有标签，给素材打标后会出现在这里'
+                      : '暂无可筛选标签'}
+                  </p>
+                )}
+                {!error && hasFilterable && !second.length && (
+                  <p className="text-xs text-ink-mute">还没有取值标签</p>
+                )}
+              </>
+            )}
+          </div>
+        </div>
       )}
+    </div>
+  );
+}
+
+/** 标签加载骨架：两行的行高与真实行一致（min-h-[30px]），切换类别不塌陷。 */
+function SkeletonRow({ ariaLabel }: { ariaLabel: string }) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      aria-busy="true"
+      data-testid="tag-skeleton-row"
+      className="flex min-h-[30px] flex-wrap items-center gap-1.5"
+    >
+      <span className={ROW_LABEL} />
+      <span className="h-[26px] w-20 animate-pulse rounded-pill bg-panel-soft" />
+      <span className="h-[26px] w-14 animate-pulse rounded-pill bg-panel-soft" />
+      <span className="h-[26px] w-24 animate-pulse rounded-pill bg-panel-soft" />
     </div>
   );
 }
@@ -255,8 +322,8 @@ function TagRow({
             type="button"
             onClick={() => onToggle(tag)}
             aria-pressed={isActive}
-            title={`筛选「${full}」· 当前入口 ${count} 条`}
-            className={cn(PILL, isActive ? ACTIVE : IDLE, count === 0 && !isActive && 'opacity-60')}
+            title={`筛选「${full}」· 当前范围 ${count} 条`}
+            className={cn(PILL, isActive ? ACTIVE : IDLE)}
           >
             <span className="max-w-[150px] truncate">{text}</span>
             <span

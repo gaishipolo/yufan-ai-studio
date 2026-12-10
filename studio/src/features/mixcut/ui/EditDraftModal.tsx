@@ -16,12 +16,14 @@ import { describeMixcutError } from '../model/errors';
 import { clampWholeNumber } from '../model/number';
 import { Button, Modal, Notice } from '@/shared/ui';
 import { defaultOrderConfig } from '../model/defaults';
+import { voiceoverModeOf } from '../model/voiceover';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
 import { MixcutDedupeFields } from './MixcutDedupeFields';
 import { MixcutVoiceoverPanel } from './MixcutVoiceoverPanel';
 import { OrderMediaFields } from './CustomOrderPanel';
+import { useVoiceoverPreparation } from './useVoiceoverPreparation';
 
 export function EditDraftModal({
   open,
@@ -106,6 +108,16 @@ export function EditDraftModal({
     if (!productId) return;
     estimateOrder({ productId, config, cutCount });
   };
+  const voiceoverMode = voiceoverModeOf(config);
+  const preparation = useVoiceoverPreparation({
+    productId: productId || undefined,
+    config,
+    onReady: retryEstimate,
+  });
+  const { cancel: cancelPreparation } = preparation;
+  useEffect(() => {
+    if (voiceoverMode === 'off') cancelPreparation();
+  }, [voiceoverMode, cancelPreparation]);
   const poolCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const segment of estimate.data?.segments ?? []) {
@@ -220,13 +232,11 @@ export function EditDraftModal({
           context="order"
           onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
         />
-        {config.dedupe?.voiceover === true && (
-          <MixcutVoiceoverPanel
-            productId={productId || undefined}
-            config={config}
-            onPrepared={retryEstimate}
-          />
-        )}
+        <MixcutVoiceoverPanel
+          productId={productId || undefined}
+          voiceover={voiceoverMode}
+          preparation={preparation}
+        />
         <OrderMediaFields
           config={config}
           onChange={(patch) => setConfig((current) => ({ ...current, ...patch }))}

@@ -708,6 +708,17 @@ class MixcutVoiceoverStatusOut(CamelModel):
     failed_truncated: bool = False
 
 
+class MixcutVoiceoverTermOut(CamelModel):
+    """口播词表一行：错误形式 → 正确形式；歧义项备注「待确认」。
+
+    只读展示用，不参与判重、不写入 ASR prompt（ADR-0010 决策 5）。
+    """
+
+    wrong: str
+    correct: str
+    note: str = ""
+
+
 class MixcutEstimateOut(CamelModel):
     max_cuts: int
     preview_seed: str
@@ -723,7 +734,7 @@ class MixcutEstimateOut(CamelModel):
     #: 工单里写了就用工单的，没写就继承运维全局。界面要显示它 ——
     #: 「继承全局」也得让用户看得见。
     cut_max_duration_sec: float | None = None
-    #: 口播去重状态（C1b）：voiceover=false 时为 None。
+    #: 口播去重状态（C1b）：voiceover=off 时为 None。
     voiceover: MixcutVoiceoverStatusOut | None = None
     #: 运维全局的成片时长上限（秒），**不随这一单的 override 变化**。
     #: 与上面的生效值分开：前端只有拿这个值才能当输入框上界，否则会形成

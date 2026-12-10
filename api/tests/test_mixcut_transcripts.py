@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 
+import pytest
 from sqlalchemy import delete, func, select
 
 from db.session import get_session_factory
@@ -169,25 +170,72 @@ def test_upsert_is_idempotent_and_composite_key_is_distinct() -> None:
     finally:
         asyncio.run(_wipe([asset_id]))
 
-def test_voiceover_defaults_false_and_travels_with_dedupe() -> None:
+def test_voiceover_defaults_to_off_and_normalizes_legacy_values() -> None:
+    from pydantic import ValidationError
+
+    from modules.mixcut.frameworks import MixcutDedupe
+
+    assert MixcutDedupe().voiceover == "off"
+    assert MixcutDedupe(voiceover=True).voiceover == "standard"
+    assert MixcutDedupe(voiceover=False).voiceover == "off"
+    assert MixcutDedupe(voiceover=None).voiceover == "off"
+    assert MixcutDedupe(voiceover="standard").voiceover == "standard"
+    assert MixcutDedupe(voiceover="strict").voiceover == "strict"
+    with pytest.raises(ValidationError):
+        MixcutDedupe(voiceover="loose")
+    with pytest.raises(ValidationError):
+        MixcutDedupe(voiceover=1)
+
+
+def test_legacy_json_normalizes_through_order_and_framework_configs() -> None:
+    from modules.mixcut.frameworks import (
+        MixcutOrderConfig,
+        load_framework_config,
+        load_order_config,
+    )
+
+    base = {
+        "schemaVersion": 2,
+        "segments": [{"key": "s1", "categoryId": "cat_front"}],
+    }
+    missing = MixcutOrderConfig.model_validate(base)
+    assert missing.dedupe.voiceover == "off"
+
+    legacy_true = MixcutOrderConfig.model_validate(
+        {**base, "dedupe": {"voiceover": True}}
+    )
+    assert legacy_true.dedupe.voiceover == "standard"
+
+    legacy_false = MixcutOrderConfig.model_validate(
+        {**base, "dedupe": {"voiceover": False}}
+    )
+    assert legacy_false.dedupe.voiceover == "off"
+
+    assert load_framework_config(
+        {**base, "dedupe": {"voiceover": True}}
+    ).dedupe.voiceover == "standard"
+    assert load_order_config(base).dedupe.voiceover == "off"
+
+
+def test_voiceover_enum_travels_through_as_order_and_as_framework_config() -> None:
     from modules.mixcut.frameworks import (
         MixcutDedupe,
         MixcutFrameworkConfig,
-        MixcutOrderConfig,
         MixcutOrderSegment,
+        as_framework_config,
         as_order_config,
     )
 
-    old = MixcutOrderConfig.model_validate(
-        {
-            "schemaVersion": 2,
-            "segments": [{"key": "s1", "categoryId": "cat_front"}],
-        }
-    )
-    assert old.dedupe.voiceover is False
-
     framework = MixcutFrameworkConfig(
+        segments=[MixcutOrderSegment(key="s1", category_id="cat_front")],
+        dedupe=MixcutDedupe(voiceover="strict"),
+    )
+    order = as_order_config(framework)
+    assert order.dedupe.voiceover == "strict"
+    assert as_framework_config(order).dedupe.voiceover == "strict"
+
+    legacy = MixcutFrameworkConfig(
         segments=[MixcutOrderSegment(key="s1", category_id="cat_front")],
         dedupe=MixcutDedupe(voiceover=True),
     )
-    assert as_order_config(framework).dedupe.voiceover is True
+    assert as_order_config(legacy).dedupe.voiceover == "standard"

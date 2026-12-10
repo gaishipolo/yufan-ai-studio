@@ -2,9 +2,9 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 233 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 142 条（来自 `mockRouteTable()`），
-按「同方法 + 正则能匹配」判定疑似覆盖 145 条。
+后端端点 234 条（来自 `schema.ts` 的 `EndpointData`），
+已注册 mock 路由 143 条（来自 `mockRouteTable()`），
+按「同方法 + 正则能匹配」判定疑似覆盖 146 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
 > 一条 handler 可以覆盖多个端点（例如 `/tasks/([\w-]+)` 同时命中详情与删除），
@@ -128,4 +128,4 @@
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
 
-（未命中 88 条；已命中 145 条不在本表重复列出。）
+（未命中 88 条；已命中 146 条不在本表重复列出。）

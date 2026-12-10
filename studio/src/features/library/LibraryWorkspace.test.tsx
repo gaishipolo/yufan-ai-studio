@@ -1,17 +1,18 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetOut } from '@/shared/api/schema';
 import { LibraryWorkspace } from './LibraryWorkspace';
 
-const { listMock, bulkMock, deleteMock, toastMock, createDownloadMock, detailMock } = vi.hoisted(() => ({
+const { listMock, bulkMock, deleteMock, toastMock, createDownloadMock, detailMock, tagsMock } = vi.hoisted(() => ({
   listMock: vi.fn(),
   bulkMock: vi.fn(),
   deleteMock: vi.fn(),
   toastMock: vi.fn(),
   createDownloadMock: vi.fn(),
   detailMock: vi.fn(),
+  tagsMock: vi.fn(),
 }));
 
 /* 「编辑封装」要先拉一次详情（卡片上只有 memberCount，编辑器要成员行）。 */
@@ -22,7 +23,7 @@ vi.mock('@/entities/library/api/library.api', () => ({
 vi.mock('@/entities/library/api/library.queries', () => ({
   useLibraryList: listMock,
   useLibraryFacets: () => ({ data: undefined, isPending: false }),
-  useLibraryTags: () => ({ data: [], isPending: false }),
+  useLibraryTags: (scope: { kind?: string }) => tagsMock(scope),
   useBulkAction: () => ({ mutate: bulkMock, isPending: false }),
   useCreateDownload: () => ({ mutate: createDownloadMock, isPending: false }),
   useCreateTag: () => ({ mutateAsync: vi.fn() }),
@@ -62,7 +63,13 @@ vi.mock('./LibraryDownloadsModal', () => ({ LibraryDownloadsModal: () => null })
 vi.mock('./ShareRequestsModal', () => ({ ShareRequestsModal: () => null }));
 vi.mock('./LibraryTagManager', () => ({ LibraryTagManager: () => null }));
 vi.mock('./LibraryTagPicker', () => ({ LibraryTagPicker: () => null }));
-vi.mock('./LibraryToolbar', () => ({ LibraryToolbar: () => null }));
+vi.mock('./LibraryToolbar', () => ({
+  LibraryToolbar: ({ onKind }: { onKind: (next: string) => void }) => (
+    <button type="button" onClick={() => onKind('image')}>
+      切到图片
+    </button>
+  ),
+}));
 vi.mock('./LibraryTagBar', () => ({ LibraryTagBar: () => null }));
 
 const ASSET: LibraryAssetOut = {
@@ -105,6 +112,13 @@ beforeEach(() => {
   toastMock.mockReset();
   createDownloadMock.mockReset();
   detailMock.mockReset();
+  tagsMock.mockReset().mockReturnValue({
+    data: [],
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  });
   listMock.mockReturnValue(listOf([ASSET]));
 });
 
@@ -261,6 +275,91 @@ describe('LibraryWorkspace · URL 里的类型筛选', () => {
       </MemoryRouter>,
     );
     expect(listMock).toHaveBeenCalledWith(expect.objectContaining({ kind: undefined }));
+  });
+});
+
+describe('LibraryWorkspace · 类别与标签栏口径', () => {
+  const TAG_T1 = {
+    id: 't1',
+    name: '产品',
+    parentId: null,
+    parentName: null,
+    depth: 1,
+    assetCount: 5,
+    childCount: 0,
+    createdAt: '2026-11-10T00:00:00Z',
+  };
+
+  it('标签栏按当前类别查询；管理/选择器用的全量 scope 不带 kind', () => {
+    render(
+      <MemoryRouter initialEntries={['/library?view=all&kind=image']}>
+        <LibraryWorkspace />
+      </MemoryRouter>,
+    );
+
+    const scopes = tagsMock.mock.calls.map((call) => call[0]);
+    expect(scopes.some((scope) => scope.kind === 'image')).toBe(true);
+    expect(scopes.some((scope) => scope.kind === undefined)).toBe(true);
+    for (const scope of scopes) {
+      expect(scope.includePackMembers).toBe(false);
+    }
+  });
+
+  it('切换类别清空已选标签，列表不再带旧 tagIds', async () => {
+    const user = userEvent.setup();
+    tagsMock.mockReturnValue({
+      data: [TAG_T1],
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    render(
+      <MemoryRouter initialEntries={['/library?view=all&kind=pack&tags=t1']}>
+        <LibraryWorkspace />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(listMock).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'pack', tagIds: ['t1'] }),
+      ),
+    );
+
+    await user.click(screen.getByRole('button', { name: '切到图片' }));
+
+    await waitFor(() => {
+      const last = listMock.mock.calls.at(-1)?.[0] as {
+        kind?: string;
+        tagIds?: string[];
+      };
+      expect(last.kind).toBe('image');
+      expect(last.tagIds).toBeUndefined();
+    });
+  });
+
+  it('当前类别下已选标签变成 0 条时自动清除（避免空列表 + 隐藏筛选）', async () => {
+    tagsMock.mockImplementation((scope: { kind?: string }) => ({
+      data: [scope.kind ? { ...TAG_T1, assetCount: 0 } : TAG_T1],
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    }));
+    render(
+      <MemoryRouter initialEntries={['/library?view=all&kind=image&tags=t1']}>
+        <LibraryWorkspace />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      const last = listMock.mock.calls.at(-1)?.[0] as {
+        kind?: string;
+        tagIds?: string[];
+      };
+      expect(last.kind).toBe('image');
+      expect(last.tagIds).toBeUndefined();
+    });
   });
 });
 

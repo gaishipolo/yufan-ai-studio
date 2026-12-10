@@ -12,6 +12,7 @@ import type {
   MixcutOrderOut,
   MixcutTagOut,
   MixcutVoiceoverStatusOut,
+  MixcutVoiceoverTermOut,
   Page,
 } from '@/shared/api/schema';
 import { HttpError, type MockContext, type MockRoute } from '@/mocks/kernel';
@@ -183,8 +184,23 @@ const DEMO_ORDER_CONFIG: MixcutOrderConfig = {
   schemaVersion: 2,
   segments: [{ key: 'demo_s_1', categoryId: 'demo_cat_front', tagIds: [] }],
   limits: { assetMaxUsesPerOrder: 1 },
-  dedupe: { overlap: 'none', visual: false, voiceover: false },
+  dedupe: { overlap: 'none', visual: false, voiceover: 'off' },
 };
+
+/** 口播词表只读演示：与后端同形状，含一条「待确认」。 */
+const DEMO_VOICEOVER_TERMS: MixcutVoiceoverTermOut[] = [
+  {
+    wrong: '羽饭 / 羽泛 / 羽范',
+    correct: '雨范',
+    note: '品牌词；仅展示，不参与判重。',
+  },
+  { wrong: '双截大醋', correct: '双节大促', note: '促销词。' },
+  {
+    wrong: '重粉',
+    correct: '宠粉（待确认）',
+    note: '不要自动替换；待确认。',
+  },
+];
 
 function requireProductId(body: Record<string, unknown>): string {
   const productId = body.productId;
@@ -202,6 +218,12 @@ function readCutCount(body: Record<string, unknown>): number {
 }
 
 export const routes: MockRoute[] = [
+  {
+    method: 'GET',
+    // 口播词表：静态只读展示，不参与判重。
+    pattern: /^\/mixcut\/voiceover-terms$/,
+    handler: (): MixcutVoiceoverTermOut[] => DEMO_VOICEOVER_TERMS,
+  },
   {
     method: 'POST',
     // 精确结尾：不能吞掉 /mixcut/orders/{id} 等其它订单路径。
@@ -243,7 +265,7 @@ export const routes: MockRoute[] = [
         maxDurationSec: Math.min(15 * segmentCount, cutMaxDurationSec),
         cutMaxDurationSec,
         globalCutMaxDurationSec: DEMO_GLOBAL_CUT_MAX_DURATION_SEC,
-        voiceover: config?.dedupe?.voiceover
+        voiceover: (config?.dedupe?.voiceover ?? 'off') !== 'off'
           ? { ...DEMO_VOICEOVER_STATUS, enabled: true }
           : null,
       };
@@ -258,7 +280,7 @@ export const routes: MockRoute[] = [
       const config = (ctx.body.config ?? null) as MixcutOrderConfig | null;
       return {
         ...DEMO_VOICEOVER_STATUS,
-        enabled: config?.dedupe?.voiceover === true,
+        enabled: (config?.dedupe?.voiceover ?? 'off') !== 'off',
       };
     },
   },

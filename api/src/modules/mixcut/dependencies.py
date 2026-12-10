@@ -81,3 +81,16 @@ MixcutOrderCreateDep = Annotated[CurrentUser, Depends(require("mixcut:order:crea
 MixcutOrderReadDep = Annotated[CurrentUser, Depends(require("mixcut:order:read"))]
 MixcutOrderUpdateDep = Annotated[CurrentUser, Depends(require("mixcut:order:update"))]
 MixcutReviewDep = Annotated[CurrentUser, Depends(require("mixcut:review"))]
+#: 口播词表只读展示：没有通用 `ops:read`，复用 Ops 页与混剪的既有权限码（任一）。
+#: `page:ops` 是页面码不是接口码；这样 Ops 用户与混剪用户都能看，且不新增权限点。
+MixcutVoiceoverTermsReadDep = Annotated[
+    CurrentUser,
+    Depends(
+        require(
+            "mixcut:framework:read",
+            "mixcut:order:create",
+            "model_driver:config:read",
+            mode="any",
+        )
+    ),
+]

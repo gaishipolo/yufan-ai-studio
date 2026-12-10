@@ -469,7 +469,7 @@ describe('口播准备 mutation', () => {
       config: {
         schemaVersion: 2 as const,
         segments: [{ key: 's1', categoryId: 'cat_front', tagIds: [] }],
-        dedupe: { voiceover: true },
+        dedupe: { voiceover: 'standard' as const },
       },
       retryFailed: true,
     };

@@ -652,18 +652,61 @@ class TagService:
         `include_pack_members=True` 时不折叠：模板库挑素材看到的是**成员**
         （选择器不藏成员），那条路要按成员算。
 
+        折叠必须与列表的三个口径一致（20261210 修复）：
+
+        - **只在 `state=active` 折叠**：草稿箱/回收站列表不藏成员（`service.py`
+          只对 active 排除封装成员），这两个入口计数也按成员算。
+        - **只折进同 owner 的活跃包**：列表的 `packed_member_clause` 要求
+          `pack.owner_id == asset.owner_id`；跨所有者的包不隐藏成员，计数
+          也不能把它折进别人的包。
+        - **`kind` 作用在折叠后的目标上**：成员折进包之后它是 `pack`，不属于
+          image/video/audio/text；先按成员 kind 过滤、再折叠，会出现「图片类别
+          下标签写 N、点进去 0」的错位。
+
         可见条件与 `LibraryService.list_assets` 一字不差；比旧的 `group by count`
         多取一列 asset_id，是为了给一级标签做「自身 ∪ 子级」的资产级去重。
 
-        `kind` 是类别筛选（image / video / audio / text），与列表的类别口径
-        一致；留空表示不按类别收窄。`purpose` 是用途，口径同理。
+        `kind` 是类别筛选（image / video / audio / text / pack），与列表的
+        类别口径一致；留空表示不按类别收窄。`purpose` 是用途，口径同理。
 
         `tag_ids` 是候选范围：只统计符合这组标签的素材（口径与列表的
         `tag_filter_clause` 一致 —— 组内 OR、组间 AND）。留空 = 不按标签收窄。
         """
         pack = aliased(LibraryAsset)
-        if include_pack_members:
-            # 成员自己算一条（模板库口径：选择器里看到的是成员）。
+        fold_members = not include_pack_members and state == "active"
+        if fold_members:
+            # 折叠：成员换成**还在库里、且与成员同 owner 的**封装。包在回收站
+            # 时成员回到个人库（它自己单列）；跨 owner 的包也不隐藏成员。
+            query = (
+                select(
+                    LibraryAssetTag.tag_id,
+                    func.coalesce(pack.id, LibraryAssetTag.asset_id).label(
+                        "target_id"
+                    ),
+                )
+                .join(LibraryAsset, LibraryAsset.id == LibraryAssetTag.asset_id)
+                .outerjoin(
+                    LibraryPackItem,
+                    LibraryPackItem.asset_id == LibraryAssetTag.asset_id,
+                )
+                .outerjoin(
+                    pack,
+                    and_(
+                        pack.id == LibraryPackItem.pack_id,
+                        pack.state == "active",
+                        pack.owner_id == LibraryAsset.owner_id,
+                    ),
+                )
+                .where(LibraryAsset.state == state)
+            )
+            if kind:
+                # 类别看的是折叠后的目标：成员进包后是 pack，不再算 image 等。
+                query = query.where(
+                    func.coalesce(pack.kind, LibraryAsset.kind) == kind
+                )
+        else:
+            # 成员不折叠：draft/trash 列表不藏成员；模板库（include_pack_members）
+            # 本来就看成员。
             query = (
                 select(
                     LibraryAssetTag.tag_id,
@@ -672,26 +715,8 @@ class TagService:
                 .join(LibraryAsset, LibraryAsset.id == LibraryAssetTag.asset_id)
                 .where(LibraryAsset.state == state)
             )
-        else:
-            # 折叠：成员换成**还在库里**的封装。包在回收站时成员回到个人库
-            # （它自己单列），所以那时不折叠。
-            query = (
-                select(
-                    LibraryAssetTag.tag_id,
-                    func.coalesce(pack.id, LibraryAssetTag.asset_id).label("target_id"),
-                )
-                .join(LibraryAsset, LibraryAsset.id == LibraryAssetTag.asset_id)
-                .outerjoin(
-                    LibraryPackItem,
-                    LibraryPackItem.asset_id == LibraryAssetTag.asset_id,
-                )
-                .outerjoin(
-                    pack, and_(pack.id == LibraryPackItem.pack_id, pack.state == "active")
-                )
-                .where(LibraryAsset.state == state)
-            )
-        if kind:
-            query = query.where(LibraryAsset.kind == kind)
+            if kind:
+                query = query.where(LibraryAsset.kind == kind)
         # 用途与列表同口径：普通入口排除案例，案例池只算案例。
         # 不对齐就会出现「标签旁写 8，点进去只有 3 条」——
         # 案例素材在列表里看不见，却把胶囊的数字撑大了。

@@ -80,9 +80,11 @@ _Avoid_：查重率、平台重复率
 _Avoid_：消重、防查重
 
 **口播去重（Voiceover Dedupe）**：
-按转写文本的句子相似度判断两条成片是否说了同一句；同一句在单内只出现一次。由 `dedupe.voiceover` 控制，默认关闭；无音轨素材允许参与、不参与判重，有音轨但缺可用转写时 fail-closed。
-实现状态：**已实现**（C1a 缓存/本地 ASR/worker、C1b 选材判重/estimate/create、C2 前端开关与准备面板）；缓存表为 `mixcut_asset_transcripts`，prepare 端点为 `POST /mixcut/orders/voiceover-prepare`。
-阈值（单句/相邻 2 句 ≥0.85、<6 字不单独判重）已由 C0e 复验并冻结为首版默认；归一化保留 OpenCC t2s + NFKC。验证基于单品类 20 条样本（内衣广告），跨题材待扩样；0.80 误报增多、0.90 漏检；通用 CTA 误报属产品口径，首版不做白名单。类别/标签词表只用于展示，不参与判重。
+按转写文本的句子相似度判断两条成片是否说了同一句；同一句在单内只出现一次。由 `dedupe.voiceover` 控制三档（ADR-0010）：关闭 `off`（默认）、标准 `standard`（0.85、2 句窗口、6 字）、严格 `strict`（0.80、2 句窗口、5 字）；旧 bool `true` 映射 `standard`、`false`/缺省映射 `off`，出参始终为三档字符串。无音轨素材允许参与、不参与判重，有音轨但缺可用转写时 fail-closed。
+实现状态：C1a 缓存/本地 ASR/worker、C1b 选材判重/estimate/create、C2 前端开关与准备面板、C3 三档 enum 与请求内 policy、C4 三档控件与「开始生成」自动准备、C5 Ops 只读词表 **已实现**（2026-12-10）。缓存表为 `mixcut_asset_transcripts`，prepare 端点为 `POST /mixcut/orders/voiceover-prepare`；词表端点为 `GET /mixcut/voiceover-terms`（只读、静态，权限 any-of `mixcut:framework:read` / `mixcut:order:create` / `model_driver:config:read`，不新增权限点）。
+阈值：standard 沿用 C0e 复验冻结的 0.85/2 句/6 字；strict 的 0.80/5 字只用现有样本验证跑通、未扩样（用户接受误报风险），不构成跨题材承诺。归一化保留 OpenCC t2s + NFKC。验证基于单品类 20 条样本（内衣广告）；通用 CTA 误报属产品口径，首版不做白名单。
+自动准备（C4）：仅覆盖「开始生成」——未就绪时自动 prepare 并提示「正在准备中，请稍候」，ready 后重新 estimate、满足条件才自动提交；存草稿不自动准备、保存条件不变；准备中改类别/标签需重新准备，不自动换配置。
+类别/标签词表只用于展示，不参与判重；Ops 只读口播词表（C5）仅展示「错误形式 → 正确形式 → 备注」，静态、不参与判重，歧义项标注「待确认」。
 _Avoid_：文案查重
 
 **审片（Review）**：

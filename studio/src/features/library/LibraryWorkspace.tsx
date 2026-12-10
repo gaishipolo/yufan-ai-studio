@@ -129,17 +129,55 @@ export function LibraryWorkspace() {
 
   // 资产库页面是**列表口径**：封装成员不单列，所以标签计数把它们折叠进那个
   // 封装 —— 「标签栏写 N、点进去 N 条」。模板库那几处传 true（挑的是成员）。
-  const tagScope = useMemo(
+  //
+  // 标签栏与管理/选择器拆成两份 scope：
+  // - 标签栏按当前类别（kind）计数，0 条标签在展示层隐藏；
+  // - 标签管理/打标选择器/上传/批量/详情仍要**完整词表**与当前入口的全量计数，
+  //   所以不带 kind（否则管理弹窗的数字会跟着类别变、未使用词会消失）。
+  // kind=all 时两份 scope 相同，React Query 自然共用同一条缓存。
+  const fullTagScope = useMemo(
     () => ({ ...viewQuery(view), includePackMembers: false }),
     [view],
   );
-  const tags = useLibraryTags(tagScope);
+  const barTagScope = useMemo(
+    () => ({
+      ...viewQuery(view),
+      includePackMembers: false,
+      ...(kind === 'all' ? {} : { kind }),
+    }),
+    [view, kind],
+  );
+  const fullTags = useLibraryTags(fullTagScope);
+  const tags = useLibraryTags(barTagScope);
   /* 界面上可以同时高亮「维度 + 取值」，但请求只带取值 —— 父的范围包含子，
      两个一起发会等于整个维度。*/
   const effectiveTagIds = useMemo(
-    () => tagRequestIds(tags.data ?? [], tagIds),
-    [tags.data, tagIds],
+    () => tagRequestIds(fullTags.data ?? [], tagIds),
+    [fullTags.data, tagIds],
   );
+  /* 当前类别数据回来后，已选标签若变成 0 条就从 URL 清掉：
+     否则会出现「列表为空、界面上却看不到筛选条件」。
+     只在数据到位时做；加载期间保持 URL，不拿旧类别的数字误删。 */
+  useEffect(() => {
+    if (!tags.data || tagIds.length === 0) return;
+    const positive = new Set(
+      tags.data
+        .filter((tag) => (tag.assetCount ?? 0) > 0)
+        .map((tag) => tag.id),
+    );
+    const remaining = tagIds.filter((id) => positive.has(id));
+    if (remaining.length === tagIds.length) return;
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (remaining.length) next.set('tags', remaining.join(','));
+        else next.delete('tags');
+        next.delete('page');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [tags.data, tagIds, setParams]);
   const list = useLibraryList({
     view,
     kind: kind === 'all' ? undefined : kind,
@@ -723,7 +761,16 @@ export function LibraryWorkspace() {
           pendingCount={pending.data?.length ?? 0}
           busy={list.isPending}
           onView={changeView}
-          onKind={(next) => update({ kind: next === 'all' ? null : next, page: null })}
+          onKind={(next) => {
+            /* 标签是类别下的二级词表：换类别后旧标签筛选不再有意义，留着会
+               出现「空列表 + 界面上看不到筛选条件」。清空 tags（URL 同步），
+               与混剪素材库同一先例。批量勾选仍由下面的列表裁剪 effect 处理。 */
+            update({
+              kind: next === 'all' ? null : next,
+              tags: null,
+              page: null,
+            });
+          }}
           onKeyword={(value) => update({ q: value || null, page: null })}
           onSort={(next) => update({ sort: next, page: null })}
           onUpload={() => setUploadOpen(true)}
@@ -742,6 +789,8 @@ export function LibraryWorkspace() {
                别让用户看不见自己筛了什么。 */
             defaultOpen={tagIds.length > 0}
             busy={tags.isPending}
+            error={tags.isError ? (tags.error as Error | null) : null}
+            onRetry={() => void tags.refetch()}
             onChange={changeTags}
             onClear={() => update({ tags: null, page: null })}
             onManage={() => setTagManagerOpen(true)}
@@ -788,7 +837,7 @@ export function LibraryWorkspace() {
         <LibraryBulkBar
           view={view}
           count={selected.size}
-          tags={tags.data ?? []}
+          tags={fullTags.data ?? []}
           canShare={canShare}
           canUpdate={canUpdate}
           busy={bulk.isPending || createDownload.isPending}
@@ -799,7 +848,7 @@ export function LibraryWorkspace() {
 
       <LibraryDetail
         assetId={detailId}
-        tags={tags.data ?? []}
+        tags={fullTags.data ?? []}
         viewer={viewer}
         canUpdate={canUpdate}
         errorTitle={
@@ -831,7 +880,7 @@ export function LibraryWorkspace() {
 
       <LibraryUploadModal
         open={uploadOpen}
-        tags={tags.data ?? []}
+        tags={fullTags.data ?? []}
         groups={groups.data ?? []}
         canShare={canShare}
         canShareDirect={canShareDirect}
@@ -846,7 +895,7 @@ export function LibraryWorkspace() {
         <LibraryTagPicker
           key={tagPicker.id}
           asset={tagPicker}
-          tags={tags.data ?? []}
+          tags={fullTags.data ?? []}
           busy={patch.isPending}
           onSubmit={addTags}
           onClose={() => setTagPicker(null)}
@@ -855,7 +904,7 @@ export function LibraryWorkspace() {
 
       {tagManagerOpen && canManageTags && (
         <LibraryTagManager
-          tags={tags.data ?? []}
+          tags={fullTags.data ?? []}
           onClose={() => setTagManagerOpen(false)}
         />
       )}

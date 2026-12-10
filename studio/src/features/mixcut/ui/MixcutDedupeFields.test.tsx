@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { MixcutDedupe } from '@/shared/api/schema';
@@ -30,7 +30,9 @@ describe('素材重合率档位', () => {
     renderFields();
 
     expect(
-      screen.getAllByRole('radio').map((radio) => radio.textContent),
+      within(screen.getByRole('radiogroup', { name: '素材重合率档位' }))
+        .getAllByRole('radio')
+        .map((radio) => radio.textContent),
     ).toEqual(['不去重', '最弱 50%', '弱 40%', '中 30%', '强 20%', '最强 10%']);
     expect(screen.getByRole('radio', { name: '不去重' })).toHaveAttribute(
       'aria-checked',
@@ -155,8 +157,25 @@ describe('画面扰动开关', () => {
     expect(screen.getByText(/重试不换参数/)).toBeInTheDocument();
   });
 });
-describe('口播去重开关', () => {
-  it('旧配置缺 voiceover 时默认关闭，打开/关闭回传并保留 A/B 设置', async () => {
+describe('口播去重档位', () => {
+  function voiceoverGroup() {
+    return screen.getByRole('radiogroup', { name: '口播去重档位' });
+  }
+
+  it('旧配置缺 voiceover 时默认关闭，三个档位顺序固定', () => {
+    renderFields();
+
+    expect(
+      within(voiceoverGroup())
+        .getAllByRole('radio')
+        .map((radio) => radio.textContent),
+    ).toEqual(['关闭', '标准', '严格']);
+    expect(
+      within(voiceoverGroup()).getByRole('radio', { name: '关闭' }),
+    ).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('切换标准/严格/关闭都回传 enum，并保留 A/B 设置', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const view = renderFields({
@@ -164,21 +183,18 @@ describe('口播去重开关', () => {
       onChange,
     });
 
-    const toggle = screen.getByRole('checkbox', {
-      name: '口播去重（同一句只说一次）',
-    });
-    expect(toggle).not.toBeChecked();
-
-    await user.click(toggle);
+    await user.click(
+      within(voiceoverGroup()).getByRole('radio', { name: '标准' }),
+    );
     expect(onChange).toHaveBeenLastCalledWith({
       overlap: 'strong',
       visual: true,
-      voiceover: true,
+      voiceover: 'standard',
     });
 
     view.rerender(
       <MixcutDedupeFields
-        dedupe={{ overlap: 'strong', visual: true, voiceover: true }}
+        dedupe={{ overlap: 'strong', visual: true, voiceover: 'standard' }}
         assetMaxUsesPerOrder={1}
         context="order"
         onChange={onChange}
@@ -186,34 +202,62 @@ describe('口播去重开关', () => {
     );
     onChange.mockClear();
     await user.click(
-      screen.getByRole('checkbox', { name: '口播去重（同一句只说一次）' }),
+      within(voiceoverGroup()).getByRole('radio', { name: '严格' }),
     );
     expect(onChange).toHaveBeenLastCalledWith({
       overlap: 'strong',
       visual: true,
-      voiceover: false,
+      voiceover: 'strict',
+    });
+
+    view.rerender(
+      <MixcutDedupeFields
+        dedupe={{ overlap: 'strong', visual: true, voiceover: 'strict' }}
+        assetMaxUsesPerOrder={1}
+        context="order"
+        onChange={onChange}
+      />,
+    );
+    onChange.mockClear();
+    await user.click(
+      within(voiceoverGroup()).getByRole('radio', { name: '关闭' }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith({
+      overlap: 'strong',
+      visual: true,
+      voiceover: 'off',
     });
   });
 
-  it('提示固定高度说明只用已转写素材', () => {
-    renderFields({ dedupe: { overlap: 'none', visual: false, voiceover: true } });
+  it('标准档提示 0.85/6 字，提示区固定高度', () => {
+    renderFields({ dedupe: { overlap: 'none', voiceover: 'standard' } });
 
-    const hint = screen.getByText(/提交只使用已转写素材/);
-    expect(hint.textContent).toContain('首次使用需先准备口播转写');
+    const hint = screen.getByText(/标准：.*0\.85/);
+    expect(hint.textContent).toContain('至少 6 字');
+    expect(hint.textContent).toContain('提交只使用已转写素材');
     expect(hint.className).toContain('min-h-10');
   });
 
-  it('关闭时不显示口播说明，但提示区仍预留高度', () => {
-    renderFields({ dedupe: { overlap: 'none', visual: false, voiceover: false } });
+  it('严格档提示 0.80/5 字与短句误报说明', () => {
+    renderFields({ dedupe: { overlap: 'none', voiceover: 'strict' } });
+
+    const hint = screen.getByText(/严格：.*0\.80/);
+    expect(hint.textContent).toContain('至少 5 字');
+    expect(hint.textContent).toContain('短句误报可能增加');
+    expect(hint.className).toContain('min-h-10');
+  });
+
+  it('关闭时不显示口播说明', () => {
+    renderFields({ dedupe: { overlap: 'none', voiceover: 'off' } });
 
     expect(screen.queryByText(/提交只使用已转写素材/)).not.toBeInTheDocument();
   });
 
   it('框架上下文提示带「这份配方」', () => {
     renderFields({
-      dedupe: { overlap: 'none', visual: false, voiceover: true },
+      dedupe: { overlap: 'none', voiceover: 'strict' },
       context: 'framework',
     });
-    expect(screen.getByText(/这份配方：.*提交只使用已转写素材/)).toBeInTheDocument();
+    expect(screen.getByText(/这份配方：.*0\.80/)).toBeInTheDocument();
   });
 });

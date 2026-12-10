@@ -84,7 +84,9 @@ def _add(
     assert response.status_code == 201, response.text
 
 
-def _config(*, voiceover: bool = True, segments: list[dict] | None = None) -> dict:
+def _config(
+    *, voiceover: str | bool = "standard", segments: list[dict] | None = None
+) -> dict:
     return {
         "segments": segments
         or [
@@ -107,7 +109,7 @@ def _prepare(
     headers: dict[str, str],
     product: str,
     *,
-    voiceover: bool = True,
+    voiceover: str | bool = "standard",
     retry_failed: bool = False,
     segments: list[dict] | None = None,
 ):
@@ -148,23 +150,45 @@ async def _row_count(asset_ids: list[str]) -> int:
         )
 
 
-def test_voiceover_false_returns_disabled_without_parsing_pools(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("voiceover", ["off", False])
+def test_voiceover_off_returns_disabled_without_parsing_pools(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, voiceover: str | bool
 ) -> None:
     headers = admin_headers(client)
     product = _product(client, headers)
 
     async def boom(*_: object, **__: object) -> None:
-        raise AssertionError("voiceover=false 不应解析池")
+        raise AssertionError("voiceover=off 不应解析池")
 
     monkeypatch.setattr(MixcutOrderService, "_pools", boom)
-    response = _prepare(client, headers, product, voiceover=False)
+    response = _prepare(client, headers, product, voiceover=voiceover)
 
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["enabled"] is False
     assert data["enqueued"] == 0
     assert data["total"] == 0
+
+
+@pytest.mark.parametrize("voiceover", ["standard", "strict", True])
+def test_prepare_enabled_for_every_active_mode(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, voiceover: str | bool
+) -> None:
+    """standard/strict 与旧 bool true 都按同一条 prepare 路径入队。"""
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    asset_id = _asset()
+    _add(client, headers, product, [asset_id])
+    monkeypatch.setattr(orders_module, "get_asr_status", _available)
+
+    response = _prepare(client, headers, product, voiceover=voiceover)
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["enabled"] is True
+    assert data["total"] == 1
+    assert data["pending"] == 1
+    assert data["enqueued"] == 1
 
 
 def test_prepare_counts_and_is_idempotent(
@@ -379,7 +403,7 @@ def test_estimate_reads_voiceover_cache_without_enqueue(client: TestClient) -> N
         f"{API}/mixcut/orders/estimate",
         json={
             "productId": product,
-            "config": _config(voiceover=True),
+            "config": _config(voiceover="strict"),
             "cutCount": 1,
             "previewSeed": "estimate-seed",
         },

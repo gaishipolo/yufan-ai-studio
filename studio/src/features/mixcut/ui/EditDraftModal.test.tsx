@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -598,31 +598,35 @@ describe('草稿编辑 · 口播准备面板', () => {
     expect(body.config.dedupe).toBeUndefined();
   });
 
-  it('旧草稿 voiceover 默认关且不渲染面板；打开后保存 body=true', async () => {
+  it('旧草稿 voiceover 默认关且不渲染面板；选标准后保存 body=standard', async () => {
     const user = userEvent.setup();
     renderModal(ORDER);
 
-    const toggle = screen.getByRole('checkbox', {
-      name: '口播去重（同一句只说一次）',
-    });
-    expect(toggle).not.toBeChecked();
+    const group = screen.getByRole('radiogroup', { name: '口播去重档位' });
+    expect(
+      within(group).getByRole('radio', { name: '关闭' }),
+    ).toHaveAttribute('aria-checked', 'true');
     expect(
       screen.queryByRole('button', { name: '准备口播转写' }),
     ).not.toBeInTheDocument();
 
-    await user.click(toggle);
+    await user.click(within(group).getByRole('radio', { name: '标准' }));
     expect(screen.getByRole('button', { name: '准备口播转写' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: '保存草稿' }));
     expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
-      body: { config: { dedupe: { voiceover: true } } },
+      body: { config: { dedupe: { voiceover: 'standard' } } },
     });
+    expect(h.prepareMutate).not.toHaveBeenCalled();
   });
 
   it('准备完成后重新触发 estimate', async () => {
     const user = userEvent.setup();
     renderModal(ORDER);
     await user.click(
-      screen.getByRole('checkbox', { name: '口播去重（同一句只说一次）' }),
+      within(screen.getByRole('radiogroup', { name: '口播去重档位' })).getByRole(
+        'radio',
+        { name: '标准' },
+      ),
     );
     h.prepareMutate.mockImplementation((_: unknown, options: PrepareOptions) => {
       options.onSuccess(VOICEOVER_READY);

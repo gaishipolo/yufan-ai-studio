@@ -13,6 +13,14 @@ const TAGS: LibraryTagStatOut[] = [
   { id: 't1', name: '产品', assetCount: 7, childCount: 2, createdAt: '2026-11-09T10:01:00Z' },
   { id: 't3', name: '音乐', assetCount: 2, childCount: 0, createdAt: '2026-11-09T10:03:00Z' },
   { id: 't11', name: '3030', parentId: 't1', parentName: '产品', depth: 2, assetCount: 5, childCount: 0, createdAt: '2026-11-09T10:04:00Z' },
+  /* 0 条的维度与取值：展示层必须彻底隐藏（不折叠、不弱化）。 */
+  { id: 't4', name: '场景', assetCount: 0, childCount: 1, createdAt: '2026-11-09T10:07:00Z' },
+  { id: 't41', name: '机场', parentId: 't4', parentName: '场景', depth: 2, assetCount: 0, childCount: 0, createdAt: '2026-11-09T10:08:00Z' },
+];
+
+const ZERO_TAGS: LibraryTagStatOut[] = [
+  { id: 'z1', name: '空维度', assetCount: 0, childCount: 1, createdAt: '2026-11-09T10:01:00Z' },
+  { id: 'z11', name: '空取值', parentId: 'z1', parentName: '空维度', depth: 2, assetCount: 0, childCount: 0, createdAt: '2026-11-09T10:02:00Z' },
 ];
 
 const rows = () => ({
@@ -183,5 +191,107 @@ describe('LibraryTagBar · 收起态（2026-12-05 UX 评审 C4）', () => {
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('group', { name: '维度标签' })).toBeInTheDocument();
+  });
+});
+
+describe('LibraryTagBar · 0 条标签彻底隐藏', () => {
+  it('0 条维度与取值都不渲染（「全部」类别同样），也没有「N 个 0 条」入口', () => {
+    renderBar([]);
+    const { top, second } = rows();
+
+    expect(top.queryByRole('button', { name: /^场景/ })).not.toBeInTheDocument();
+    expect(second.queryByRole('button', { name: /机场/ })).not.toBeInTheDocument();
+    // 有素材的照常显示
+    expect(top.getByRole('button', { name: /^产品/ })).toBeInTheDocument();
+    expect(screen.queryByText(/0 条/)).not.toBeInTheDocument();
+  });
+
+  it('全部为 0 时显示「暂无可筛选标签」中性空态', () => {
+    render(
+      <LibraryTagBar tags={ZERO_TAGS} selected={[]} onChange={vi.fn()} onClear={vi.fn()} />,
+    );
+
+    expect(screen.getByText('暂无可筛选标签')).toBeInTheDocument();
+    expect(
+      rows().top.queryByRole('button', { name: /空维度/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      rows().second.queryByRole('button', { name: /空取值/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('加载时两行固定高度骨架，且外层是固定高度内部滚动容器', () => {
+    render(
+      <LibraryTagBar tags={[]} selected={[]} busy onChange={vi.fn()} onClear={vi.fn()} />,
+    );
+
+    const box = screen.getByTestId('tag-bar-scroll');
+    expect(box.className).toContain('h-60');
+    expect(box.className).toContain('sm:h-32');
+    expect(box.className).toContain('overflow-y-auto');
+
+    const skeleton = within(box).getAllByTestId('tag-skeleton-row');
+    expect(skeleton).toHaveLength(2);
+    for (const row of skeleton) {
+      expect(row.className).toContain('min-h-[30px]');
+    }
+    expect(screen.queryByText('标签加载中…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/还没有标签/)).not.toBeInTheDocument();
+  });
+
+  it('错误态与空态也画在同一个固定高度容器里（高度不随状态变）', () => {
+    const view = render(
+      <LibraryTagBar
+        tags={[]}
+        selected={[]}
+        onChange={vi.fn()}
+        onClear={vi.fn()}
+        error={new Error('标签 503')}
+      />,
+    );
+    const errorBox = screen.getByTestId('tag-bar-scroll');
+    expect(within(errorBox).getByText('标签加载失败')).toBeInTheDocument();
+    view.unmount();
+
+    render(
+      <LibraryTagBar tags={ZERO_TAGS} selected={[]} onChange={vi.fn()} onClear={vi.fn()} />,
+    );
+    const emptyBox = screen.getByTestId('tag-bar-scroll');
+    expect(within(emptyBox).getByText('暂无可筛选标签')).toBeInTheDocument();
+  });
+
+  it('收起态不渲染固定高度容器（保持收起后的原高度）', () => {
+    render(
+      <LibraryTagBar
+        tags={TAGS}
+        selected={[]}
+        onChange={vi.fn()}
+        onClear={vi.fn()}
+        defaultOpen={false}
+      />,
+    );
+
+    expect(screen.queryByTestId('tag-bar-scroll')).not.toBeInTheDocument();
+  });
+
+  it('错误态显示原因与重试，不伪装成空词表', async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    render(
+      <LibraryTagBar
+        tags={[]}
+        selected={[]}
+        onChange={vi.fn()}
+        onClear={vi.fn()}
+        error={new Error('标签 503')}
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(screen.getByText('标签加载失败')).toBeInTheDocument();
+    expect(screen.getByText('标签 503')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/还没有标签/)).not.toBeInTheDocument();
   });
 });

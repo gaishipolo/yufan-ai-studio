@@ -70,6 +70,10 @@ class MixcutFrameworkLimits(CamelModel):
     cut_max_duration_sec: float | None = Field(default=None, gt=0, le=3600)
 
 
+#: 口播去重档位（ADR-0010）：off 关闭；standard 0.85/6 字；strict 0.80/5 字。
+VoiceoverMode = Literal["off", "standard", "strict"]
+
+
 class MixcutDedupe(CamelModel):
     """素材去重：A 维度 = 成片之间的源区间重合率上限；B 维度 = 画面扰动开关。
 
@@ -82,8 +86,21 @@ class MixcutDedupe(CamelModel):
     ] = "none"
     #: 画面扰动（B）：每条 cut 随机放大/旋转/调色/提速；默认关闭。
     visual: bool = False
-    #: 口播去重（C）：预转写候选池后按句子判重；默认关闭，方案见 ADR-0009。
-    voiceover: bool = False
+    #: 口播去重（C）：三档 off/standard/strict，默认关闭，方案见 ADR-0009/0010。
+    voiceover: VoiceoverMode = "off"
+
+    @field_validator("voiceover", mode="before")
+    @classmethod
+    def _normalize_legacy_voiceover(cls, value: object) -> object:
+        """兼容旧配置的 bool：true = 旧标准档（0.85/6 字），false/None = 关闭。
+
+        只做入参兼容；出参始终是三档字符串（公开字段不声明 bool 联合类型）。
+        """
+        if value is True:
+            return "standard"
+        if value is False or value is None:
+            return "off"
+        return value
 
 
 class MixcutFrameworkConfig(CamelModel):

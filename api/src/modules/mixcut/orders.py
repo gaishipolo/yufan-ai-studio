@@ -274,11 +274,11 @@ class MixcutOrderService:
     ]:
         """过滤缓存不可用的候选，并建好本次/prior 的句级索引。
 
-        voiceover=false 直接返回原池，不查表、不做任何归一化。noAudio 保留；
+        voiceover=off 直接返回原池，不查表、不做任何归一化。noAudio 保留；
         有音轨但缺转写/失败/未完成才排除。prior 中若有音频素材缺可用转写，
-        fail-closed（不静默跳过）。
+        fail-closed（不静默跳过）。standard/strict 的阈值由请求内 policy 决定。
         """
-        if not config.dedupe.voiceover:
+        if config.dedupe.voiceover == "off":
             return pools, None, None, None, ""
 
         asr = get_asr_status()
@@ -321,7 +321,10 @@ class MixcutOrderService:
             if asset_id in audio_ids
         }
         try:
-            index = transcript_cache.build_voiceover_index(audio_transcripts)
+            policy = transcript_cache.voiceover_policy(config.dedupe.voiceover)
+            index = transcript_cache.build_voiceover_index(
+                audio_transcripts, policy=policy
+            )
         except AsrUnavailable as exc:
             raise Unavailable(details={"reason": str(exc)}) from exc
 
@@ -408,7 +411,7 @@ class MixcutOrderService:
     ) -> MixcutVoiceoverStatusOut:
         """准备候选池的口播转写；只入队、不等待。
 
-        `voiceover=false` 不解析池、不入队，直接返回 enabled=false（200）。
+        `voiceover=off` 不解析池、不入队，直接返回 enabled=false（200）。
         provider/依赖/模型不可用返回 503；候选池超过 cap 返回 400，均不入队。
         """
         resolved = await self._resolve_config(
@@ -420,7 +423,7 @@ class MixcutOrderService:
             "model_version": asr.model_version,
             "language": asr.language,
         }
-        if not resolved.dedupe.voiceover:
+        if resolved.dedupe.voiceover == "off":
             return MixcutVoiceoverStatusOut(enabled=False, **base)
         if not asr.available:
             raise Unavailable(details={"reason": asr.reason})

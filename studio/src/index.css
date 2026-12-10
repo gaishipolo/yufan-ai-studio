@@ -282,6 +282,38 @@ html[data-theme='dark'] {
     background-color: var(--scroll-thumb-hover);
   }
 
+  /* 侧栏等：thumb 默认透明，鼠标悬停整个区域或键盘 focus-within 时才显示。
+     使用方仍保留 scrollbar-gutter: stable，显示/隐藏不改变内容宽度。
+     标准属性（Chrome/Firefox）与 WebKit 伪元素两套都写；display:block
+     覆盖 .scrollbar-none 在 Safari 下的 display:none。 */
+  .scroll-thin-hover {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .scroll-thin-hover::-webkit-scrollbar {
+    display: block;
+    width: 6px;
+    height: 6px;
+  }
+  .scroll-thin-hover::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scroll-thin-hover::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background-color: transparent;
+  }
+  .scroll-thin-hover:hover,
+  .scroll-thin-hover:focus-within {
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+  .scroll-thin-hover:hover::-webkit-scrollbar-thumb,
+  .scroll-thin-hover:focus-within::-webkit-scrollbar-thumb {
+    background-color: var(--scroll-thumb);
+  }
+  .scroll-thin-hover:hover::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scroll-thumb-hover);
+  }
+
   /* ===== 平面纸面层（Oura：平面填充 + 发丝线，不用毛玻璃） ===== */
   .glass-bar {
     background-color: var(--glass-bar-bg);

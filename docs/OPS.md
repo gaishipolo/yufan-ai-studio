@@ -718,11 +718,25 @@ where status = 'running' and updated_at < now() - interval '5 minutes';
 
 ### 10.9 口播转写（ASR）
 
-口播去重（C，ADR-0009）默认关闭；开启后由 prepare 异步转写并缓存，create 只使用
-已转写素材，estimate 只读缓存并提示。prepare 端点为
+口播去重（C，ADR-0009/0010）默认关闭；`dedupe.voiceover` 三档：`off` 关闭、
+`standard`（0.85、2 句窗口、6 字）、`strict`（0.80、2 句窗口、5 字）。旧配置的
+bool `true` 自动按 `standard`、`false`/缺省按 `off` 读取（入参兼容旧 bool，出参
+始终是三档字符串）；阈值随请求传递，不改全局配置。strict 只用现有样本验证跑通、
+未扩样，不构成跨题材承诺。开启后由 prepare 异步转写并缓存，create 只使用
+已转写素材，estimate 只读缓存并提示；`voiceover=off` 时 prepare 返回
+`enabled=false`，不解析池、不入队。prepare 端点为
 `POST /mixcut/orders/voiceover-prepare`，权限复用 `mixcut:order:create`，不新增
 权限点。候选池默认最多 200 条唯一原片（`MIXCUT_VOICEOVER_MAX_ASSETS`），超限
 返回 400；依赖/模型不可用时开启口播的 prepare 返回 503（fail-closed）。
+
+**口播词表（只读）**：`GET /api/v1/mixcut/voiceover-terms` 返回「错误形式 →
+正确形式 → 备注」的静态列表（`api/src/modules/mixcut/voiceover_terms.py` 的
+不可变 tuple），无 DB、无编辑/CRUD/版本化、无副作用。权限复用 any-of
+`mixcut:framework:read` / `mixcut:order:create` / `model_driver:config:read`
+（`page:ops` 是页面码，不作接口码），不新增权限点。词表**只展示**：不参与判重、
+不写入 ASR prompt；歧义项备注「待确认」，不要据此做全局自动替换。Ops 页在
+「任务中心标签维度」之后以只读三列表格展示（加载/错误/空态，无编辑入口）；
+停用/回滚 C5 只需移除该区块，后端只读端点可保留。
 
 **模型分发与离线**：
 
@@ -765,10 +779,11 @@ RTF/耗时，再决定是否提高并发。
   language)` 隔离；模型/精度/beam/vad/包版本变化会产生新键。
 - **C1 不自动清理**：成功、失败与旧版本行都保留，便于审计和复现。需要回收时先
   备份，再按版本/时间人工清理；不要在有转写 job 或 worker 运行时直接删表/删行。
-- 回滚只需 `dedupe.voiceover=false` 并隐藏前端入口；停止 prepare/enqueue 即停止
-  新增 ASR 成本，缓存表可保留，不需要降级迁移。
+- 回滚只需 `dedupe.voiceover="off"`（旧 bool `false` 仍兼容）并隐藏前端入口；停止
+  prepare/enqueue 即停止新增 ASR 成本，缓存表可保留，不需要降级迁移。
 
 发布前置的安装、离线模型、配置与小样本冒烟见
-`docs/MIXCUT_RELEASE_CHECKLIST_2026-12-09.md` §6.2；阈值已由 C0e 复验并冻结为
-首版默认（0.85/2 句/6 字）。验证仅覆盖单品类 20 条样本（内衣广告），跨题材待
-扩样；0.80 误报增多、0.90 漏检；通用 CTA 误报已知，首版不做白名单。
+`docs/MIXCUT_RELEASE_CHECKLIST_2026-12-09.md` §6.2；standard 档阈值已由 C0e 复验并
+冻结为首版默认（0.85/2 句/6 字），strict 档（0.80/5 字）只用现有样本验证跑通、
+未扩样。验证仅覆盖单品类 20 条样本（内衣广告）；通用 CTA 误报已知，首版不做
+白名单。

@@ -7,6 +7,7 @@ import type { RefreshOut } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
 import RuntimeConfigSection from './RuntimeConfigSection';
 import TagDimensionsSection from './TagDimensionsSection';
+import VoiceoverTermsSection from './VoiceoverTermsSection';
 
 /**
  * 运维页（P4）：目前只承载「刷新驱动目录」。
@@ -47,6 +48,10 @@ export default function OpsPage() {
 
       <div className="mt-4">
         <TagDimensionsSection />
+      </div>
+
+      <div className="mt-4">
+        <VoiceoverTermsSection />
       </div>
 
       <div className="mt-4 flex flex-col gap-3.5">

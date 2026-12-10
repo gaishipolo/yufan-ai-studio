@@ -5,6 +5,7 @@ import { can } from '@/shared/access/evaluate';
 import { useSubject } from '@/shared/access/use-access';
 import { cn } from '@/shared/lib/cn';
 import { isPathActive } from '@/shared/lib/path';
+import { useStickyFitHeight } from '@/shared/hooks/useStickyFitHeight';
 import { Slot } from '@/shared/registry/Slot';
 import { useRegistry } from '@/shared/registry/use-registry';
 import { navGroupsForProduct, productForPath } from '@/shared/registry/products';
@@ -106,6 +107,10 @@ export function Sidebar() {
   const subject = useSubject();
   const { isCollapsed, toggle, expand } = useCollapsedGroups();
   const groupIdPrefix = useId();
+  /* 侧栏与主内容同处 document 滚动：菜单超出视口时，用 hook 按**自然位置**
+     算出高度上限 + 内部纵向滚动，底部分组不必滚整页才能点到。
+     移动端侧栏是 static，hook 返回 undefined，行为不变。 */
+  const { ref: navRef, maxHeight } = useStickyFitHeight();
 
   const product = productForPath(routes, pathname);
   const scopedNavGroups = navGroupsForProduct(navGroups, product);
@@ -130,11 +135,17 @@ export function Sidebar() {
 
   return (
     <nav
+      ref={navRef}
+      style={{ maxHeight }}
       aria-label="主导航"
       className={cn(
         /* Oura 的 app-shell 行：当前激活项是一张纸白卡 + 石材指示条，不投影 */
         'flex gap-1.5 overflow-x-auto pb-2 pt-1 scrollbar-none',
-        'md:sticky md:top-[82px] md:flex-col md:gap-0 md:overflow-visible md:px-1 md:pb-5 md:pt-1',
+        'md:sticky md:top-[82px] md:flex-col md:gap-0 md:px-1 md:pb-5 md:pt-1',
+        /* 桌面：高度上限来自 hook；内部纵向滚动，横向裁掉 hover 位移/焦点环溢出。
+           滚动条默认隐藏，悬停侧栏或键盘聚焦时显示；gutter 稳定避免宽度跳动。 */
+        'md:overflow-y-auto md:overflow-x-clip md:overscroll-contain',
+        'md:scroll-thin-hover md:[scrollbar-gutter:stable]',
       )}
     >
       {groups.map((entry, index) => (

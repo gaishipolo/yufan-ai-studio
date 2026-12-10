@@ -600,10 +600,14 @@ function tagStatOf(tag: LibraryTagStatOut): LibraryTagStatOut {
 function tagStats(ctx: MockContext): LibraryTagStatOut[] {
   const state = String(ctx.params.state ?? 'active');
   const library = ctx.params.library ? String(ctx.params.library) : undefined;
+  const kind = ctx.params.kind ? String(ctx.params.kind) : undefined;
   let rows = ASSETS.filter((row) => row.state === state);
   if (state === 'active') {
     rows = rows.filter((row) => visible(row, library));
   }
+  /* 类别收窄与列表同口径：悬浮栏/标签栏按「图片 / 成片 / 音频 / 文本」看库时，
+     胶囊上的数字必须也是这一类里的条数。 */
+  if (kind) rows = rows.filter((row) => row.kind === kind);
   const purpose = ctx.params.purpose ? String(ctx.params.purpose) : '';
   rows = purpose
     ? rows.filter((row) => row.purpose === purpose)

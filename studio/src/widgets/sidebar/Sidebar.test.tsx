@@ -17,6 +17,18 @@ vi.mock('@/entities/task/api/task.queries', () => ({
   useTaskFeed: () => ({ data: { stats: { running: 3 } } }),
 }));
 
+/** 布局 hook 在 jsdom 里量不出 sticky（不加载 Tailwind）；这里只验证接线。 */
+const stickyFit = vi.hoisted(() => ({
+  maxHeight: { current: 600 as number | undefined },
+  ref: vi.fn(),
+}));
+vi.mock('@/shared/hooks/useStickyFitHeight', () => ({
+  useStickyFitHeight: () => ({
+    ref: stickyFit.ref,
+    maxHeight: stickyFit.maxHeight.current,
+  }),
+}));
+
 const load = () => Promise.resolve({ default: () => null });
 
 const registry = createRegistry([
@@ -92,9 +104,39 @@ function renderSidebar(permissions: string[], initialPath = '/public') {
 
 beforeEach(() => {
   window.localStorage.clear();
+  stickyFit.maxHeight.current = 600;
+  stickyFit.ref.mockReset();
 });
 
 describe('Sidebar', () => {
+  it('桌面侧栏接上吸顶自适应高度，并在内部纵向滚动', () => {
+    renderSidebar(['user:manage']);
+
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    expect(stickyFit.ref).toHaveBeenCalled();
+    expect(nav.style.maxHeight).toBe('600px');
+
+    const className = nav.className;
+    expect(className).toContain('md:sticky');
+    expect(className).toContain('md:overflow-y-auto');
+    expect(className).toContain('md:overflow-x-clip');
+    expect(className).toContain('md:overscroll-contain');
+    expect(className).toContain('md:scroll-thin-hover');
+    expect(className.split(/\s+/)).not.toContain('md:scroll-thin');
+    expect(className).toContain('md:[scrollbar-gutter:stable]');
+    expect(className).not.toContain('md:overflow-visible');
+    // 移动端横向滚动行保持原样
+    expect(className).toContain('overflow-x-auto');
+    expect(className).toContain('scrollbar-none');
+  });
+
+  it('普通流（移动端）不设 maxHeight', () => {
+    stickyFit.maxHeight.current = undefined;
+    renderSidebar(['user:manage']);
+
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    expect(nav.style.maxHeight).toBe('');
+  });
   it('从注册表渲染分组与导航，无权限项自动隐藏', () => {
     renderSidebar([]);
 

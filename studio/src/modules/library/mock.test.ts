@@ -223,6 +223,38 @@ describe('资产库 mock · 标签栏计数', () => {
     expect(scoped.find((tag) => tag.id === 't3')?.assetCount).toBe(0);
   });
 
+  it('kind 只统计该类别：音频/图片各自计数，并与列表同口径', async () => {
+    const audio = (
+      await call<LibraryTagStatOut[]>('GET', '/library/tags', {
+        params: { state: 'active', library: 'all', kind: 'audio' },
+      })
+    ).body.data;
+    const image = (
+      await call<LibraryTagStatOut[]>('GET', '/library/tags', {
+        params: { state: 'active', library: 'all', kind: 'image' },
+      })
+    ).body.data;
+
+    /* 「菜菜」只挂在音频素材上；「3030」挂在图片与视频上。 */
+    expect(audio.find((tag) => tag.id === 't7')?.assetCount).toBe(1);
+    expect(image.find((tag) => tag.id === 't7')?.assetCount).toBe(0);
+    expect(image.find((tag) => tag.id === 't4')?.assetCount).toBe(1);
+    expect(audio.find((tag) => tag.id === 't4')?.assetCount).toBe(0);
+
+    const listed = (
+      await call<LibraryAssetPage>('GET', '/library/assets', {
+        params: {
+          state: 'active',
+          library: 'all',
+          kind: 'audio',
+          tagIds: ['t7'],
+          pageSize: 100,
+        },
+      })
+    ).body.data;
+    expect(audio.find((tag) => tag.id === 't7')?.assetCount).toBe(listed.total);
+  });
+
   it('用 PATCH 去掉一个标签后，计数同步减少', async () => {
     const scope = { state: 'active', library: 'personal' };
     const before = (await call<LibraryTagStatOut[]>('GET', '/library/tags', { params: scope })).body.data;

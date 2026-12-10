@@ -32,6 +32,33 @@
         ]
       }
     },
+    "/api/v1/mixcut/voiceover-terms": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "口播词表（只读，展示用）",
+        "description": "ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）。\n\n- 只读、静态：无 DB、无编辑/CRUD/版本化，重复调用返回同一份内容；\n- 权限：`mixcut:framework:read` / `mixcut:order:create` /\n  `model_driver:config:read` **任一**；不新增权限点，`page:ops` 不作接口码；\n- 歧义项备注「待确认」，不写成已定论；该表不参与判重，也不写入 ASR prompt；\n- 沿用模块 `mixcut.api` 限流（120/min）。",
+        "operationId": "list_voiceover_terms_api_v1_mixcut_voiceover_terms_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_MixcutVoiceoverTermOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/mixcut/orders/estimate": {
       "post": {
         "tags": [
@@ -15770,6 +15797,37 @@
         "type": "object",
         "title": "ApiResponse[list[MixcutReviewerOut]]"
       },
+      "ApiResponse_list_MixcutVoiceoverTermOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MixcutVoiceoverTermOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[MixcutVoiceoverTermOut]]"
+      },
       "ApiResponse_list_PackSummaryOut__": {
         "properties": {
           "code": {
@@ -21468,9 +21526,14 @@
             "default": false
           },
           "voiceover": {
-            "type": "boolean",
+            "type": "string",
+            "enum": [
+              "off",
+              "standard",
+              "strict"
+            ],
             "title": "Voiceover",
-            "default": false
+            "default": "off"
           }
         },
         "type": "object",
@@ -23613,6 +23676,30 @@
         ],
         "title": "MixcutVoiceoverStatusOut",
         "description": "prepare 的计数与状态；重复 POST 同一请求即可轮询。"
+      },
+      "MixcutVoiceoverTermOut": {
+        "properties": {
+          "wrong": {
+            "type": "string",
+            "title": "Wrong"
+          },
+          "correct": {
+            "type": "string",
+            "title": "Correct"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "wrong",
+          "correct"
+        ],
+        "title": "MixcutVoiceoverTermOut",
+        "description": "口播词表一行：错误形式 → 正确形式；歧义项备注「待确认」。\n\n只读展示用，不参与判重、不写入 ASR prompt（ADR-0010 决策 5）。"
       },
       "ModelChainIn": {
         "properties": {

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type {
   MixcutCategoryOut,
+  MixcutEstimateOut,
   MixcutFrameworkOut,
   MixcutOrderConfig,
   MixcutTagOut,
+  MixcutVoiceoverStatusOut,
 } from '@/shared/api/schema';
 import {
   useCreateMixcutOrder,
@@ -15,7 +17,7 @@ import {
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, Modal, Notice, Segmented, Select } from '@/shared/ui';
+import { Button, Modal, Notice, Select } from '@/shared/ui';
 import {
   asFrameworkConfig,
   asOrderConfig,
@@ -24,11 +26,13 @@ import {
 import { formatDurationRange } from '../model/duration';
 import { describeMixcutError } from '../model/errors';
 import { clampWholeNumber } from '../model/number';
+import { voiceoverModeOf } from '../model/voiceover';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
 import { MixcutDedupeFields } from './MixcutDedupeFields';
 import { MixcutVoiceoverPanel } from './MixcutVoiceoverPanel';
+import { useVoiceoverPreparation } from './useVoiceoverPreparation';
 import { FrameworkPicker } from './FrameworkPicker';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
 
@@ -76,6 +80,18 @@ export function CustomOrderPanel({
   const [frameworkOpen, setFrameworkOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [frameworkName, setFrameworkName] = useState('');
+  // 「开始生成」自动准备的状态机：preparing → estimating → submitting → idle。
+  const [autoPhase, setAutoPhase] = useState<
+    'idle' | 'preparing' | 'estimating' | 'submitting'
+  >('idle');
+  const autoPhaseRef = useRef(autoPhase);
+  const autoRunIdRef = useRef(0);
+  const autoSnapshotRef = useRef<{
+    runId: number;
+    productId: string;
+    config: MixcutOrderConfig;
+    cutCount: number;
+  } | null>(null);
   // 带上归档产品只为「同款再下单」：归档产品新建会被后端拒绝，但复用要先显示它
   const products = useMixcutProducts({ includeArchived: true });
   const folders = useMixcutFolders(productId, { enabled: !!productId });
@@ -119,6 +135,22 @@ export function CustomOrderPanel({
   // 预估失败时 estimate.data 还是上一次成功的结果 —— 不能拿它放行提交
   const canSubmit =
     !!productId && !!estimate.data && !estimate.isError && maxCuts >= cutCount;
+  const voiceoverMode = voiceoverModeOf(config);
+  // 刚切到标准/严格、estimate 还没回来时 voiceover 为 null，同样按「未就绪」处理。
+  const voiceoverNeedsPrepare =
+    voiceoverMode !== 'off' &&
+    !!estimate.data &&
+    !estimate.isError &&
+    estimate.data.voiceover?.ready !== true;
+  // 「开始生成」比「存草稿」多放行一种情况：口播未就绪但可自动准备。
+  const canStartGeneration =
+    !!productId &&
+    !!estimate.data &&
+    !estimate.isError &&
+    (maxCuts >= cutCount || voiceoverNeedsPrepare);
+  // 自动流程在回调里要判断「配置是否还是点击时那份」；对象引用比深比较更严格。
+  const latestRef = useRef({ productId, config, cutCount });
+  latestRef.current = { productId, config, cutCount };
   // 与 EditDraftModal 同一口径：预估条数不足以覆盖「要出的条数」时，
   // 禁用的按钮必须说明原因，而不是只把两个数字散落在摘要里。
   // 后端若因重合率限制回传了 shortage.reason，要把它带出来 —— 只说
@@ -246,28 +278,160 @@ export function CustomOrderPanel({
       ? preset.reuseOrderId
       : undefined;
 
-  const runCreate = (submit: boolean) => {
-    if (!estimate.data || !productId) return;
+  const updateAutoPhase = useCallback(
+    (phase: 'idle' | 'preparing' | 'estimating' | 'submitting') => {
+      autoPhaseRef.current = phase;
+      setAutoPhase(phase);
+    },
+    [],
+  );
+
+  const cancelAutoRun = useCallback(() => {
+    autoRunIdRef.current += 1;
+    autoSnapshotRef.current = null;
+    updateAutoPhase('idle');
+  }, [updateAutoPhase]);
+
+  const runCreate = (
+    submit: boolean,
+    data: MixcutEstimateOut | null | undefined = estimate.data,
+  ) => {
+    if (!data || !productId || create.isPending) return;
     create.mutate(
       {
         title: title.trim() || undefined,
         productId,
         config,
         cutCount,
-        previewSeed: estimate.data.previewSeed,
+        previewSeed: data.previewSeed,
         reviewerId: reviewerId || undefined,
         submit,
         reuseOrderId,
       },
       {
         onSuccess: (order) => {
+          updateAutoPhase('idle');
           toast(submit ? '工单已提交生成' : '草稿已保存');
           navigate(submit ? `/mixcut/tasks?order=${order.id}` : '/mixcut/tasks');
         },
-        onError: (error) => toast(describeMixcutError(error)),
+        onError: (error) => {
+          updateAutoPhase('idle');
+          toast(describeMixcutError(error));
+        },
       },
     );
   };
+
+  const retryEstimate = () => {
+    if (!productId) return;
+    estimateOrder({ productId, config, cutCount });
+  };
+
+  const handleVoiceoverReady = () => {
+    if (autoPhaseRef.current !== 'preparing') {
+      retryEstimate();
+      return;
+    }
+    const snapshot = autoSnapshotRef.current;
+    const current = latestRef.current;
+    if (
+      !snapshot ||
+      snapshot.productId !== current.productId ||
+      snapshot.config !== current.config ||
+      snapshot.cutCount !== current.cutCount
+    ) {
+      cancelAutoRun();
+      return;
+    }
+    updateAutoPhase('estimating');
+    estimateOrder(
+      {
+        productId: snapshot.productId,
+        config: snapshot.config,
+        cutCount: snapshot.cutCount,
+      },
+      {
+        onSuccess: (fresh) => {
+          if (
+            autoRunIdRef.current !== snapshot.runId ||
+            autoPhaseRef.current !== 'estimating'
+          ) {
+            return;
+          }
+          const latest = latestRef.current;
+          if (
+            latest.productId !== snapshot.productId ||
+            latest.config !== snapshot.config ||
+            latest.cutCount !== snapshot.cutCount
+          ) {
+            cancelAutoRun();
+            return;
+          }
+          if (fresh.maxCuts >= snapshot.cutCount && fresh.voiceover?.ready !== false) {
+            updateAutoPhase('submitting');
+            runCreate(true, fresh);
+          } else {
+            updateAutoPhase('idle');
+          }
+        },
+        onError: () => {
+          if (autoRunIdRef.current !== snapshot.runId) return;
+          cancelAutoRun();
+        },
+      },
+    );
+  };
+
+  const handleVoiceoverStatus = (data: MixcutVoiceoverStatusOut) => {
+    if (autoPhaseRef.current !== 'preparing') return;
+    const active = (data.pending ?? 0) + (data.running ?? 0) > 0;
+    if (active || data.ready === true) return;
+    // 没有在途任务又不 ready：失败/空池。停止自动流程，重试由用户显式点「重试失败」。
+    cancelAutoRun();
+  };
+
+  const preparation = useVoiceoverPreparation({
+    productId: productId || undefined,
+    frameworkId: templateId || undefined,
+    config,
+    onReady: handleVoiceoverReady,
+    onStatus: handleVoiceoverStatus,
+    onError: () => {
+      if (autoPhaseRef.current === 'preparing') cancelAutoRun();
+    },
+  });
+  const { cancel: cancelPreparation } = preparation;
+
+  // 任何产品/框架/配置/条数变化都让点击时的快照失效；段池变化由 hook 自己重置。
+  useEffect(() => {
+    cancelAutoRun();
+  }, [productId, templateId, config, cutCount, cancelAutoRun]);
+
+  useEffect(() => {
+    if (voiceoverMode === 'off') cancelPreparation();
+  }, [voiceoverMode, cancelPreparation]);
+
+  const startGeneration = () => {
+    if (!canStartGeneration || create.isPending || autoPhaseRef.current !== 'idle') {
+      return;
+    }
+    if (!voiceoverNeedsPrepare) {
+      runCreate(true);
+      return;
+    }
+    const runId = autoRunIdRef.current + 1;
+    autoRunIdRef.current = runId;
+    autoSnapshotRef.current = { runId, productId, config, cutCount };
+    updateAutoPhase('preparing');
+    preparation.run(false);
+  };
+
+  const autoStatusText =
+    autoPhase === 'preparing' || autoPhase === 'estimating'
+      ? '正在准备中，请稍候…'
+      : autoPhase === 'submitting'
+        ? '正在提交…'
+        : '';
 
   return (
     <div className="flex flex-col gap-4">
@@ -383,20 +547,6 @@ export function CustomOrderPanel({
       </section>
 
       <section className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-4">
-        <FutureRow label="口播去重" hint="同一句台词只说一次（后续支持）">
-          <Segmented
-            aria-label="口播去重"
-            options={[
-              { value: 'strict', label: '严格' },
-              { value: 'standard', label: '标准' },
-              { value: 'none', label: '不限' },
-            ]}
-            value="standard"
-            disabledValues={['strict', 'standard', 'none']}
-            onChange={() => {}}
-          />
-        </FutureRow>
-
         <MixcutDedupeFields
           dedupe={config.dedupe}
           assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 1}
@@ -404,16 +554,11 @@ export function CustomOrderPanel({
           onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
         />
 
-        {config.dedupe?.voiceover === true && (
-          <MixcutVoiceoverPanel
-            productId={productId || undefined}
-            config={config}
-            frameworkId={templateId || undefined}
-            onPrepared={() => {
-              if (productId) estimateOrder({ productId, config, cutCount });
-            }}
-          />
-        )}
+        <MixcutVoiceoverPanel
+          productId={productId || undefined}
+          voiceover={voiceoverMode}
+          preparation={preparation}
+        />
 
         <OrderMediaFields
           config={config}
@@ -469,19 +614,28 @@ export function CustomOrderPanel({
             size="sm"
             disabled={!canSubmit || create.isPending}
             title={estimateBlockedReason || undefined}
-            onClick={() => runCreate(false)}
+            onClick={() => {
+              // 准备中保存草稿：先取消自动流程，避免 ready 后自动提交劫持。
+              cancelAutoRun();
+              preparation.cancel();
+              runCreate(false);
+            }}
           >
             存草稿
           </Button>
           <Button
             variant="primary"
-            loading={create.isPending}
-            disabled={!canSubmit}
+            loading={create.isPending || autoPhase === 'submitting'}
+            disabled={!canStartGeneration || create.isPending || autoPhase !== 'idle'}
             title={estimateBlockedReason || undefined}
-            onClick={() => runCreate(true)}
+            onClick={startGeneration}
           >
             开始生成
           </Button>
+        </div>
+        {/* 固定高度状态行：自动准备/提交的提示出现或消失都不推动按钮行。 */}
+        <div className="min-h-5 text-meta text-ink-mute">
+          <p role="status">{autoStatusText}</p>
         </div>
         {/* 条件反馈放在按钮之后：按钮的位置只由 summary/提示决定，预估三态切换不推动按钮行。 */}
         {estimate.isError && (
@@ -579,23 +733,6 @@ export function CustomOrderPanel({
   );
 }
 
-function FutureRow({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className="w-16 shrink-0 text-ink-soft">{label}</span>
-      {children}
-      <span className="text-meta text-ink-mute">{hint}</span>
-    </div>
-  );
-}
 /**
  * 工单媒体（字幕 / 配乐 / 配乐音量，ADR-0006）。
  *

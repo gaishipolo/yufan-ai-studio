@@ -50,6 +50,7 @@ import type {
   MixcutTaxonomyPatchIn,
   MixcutVoiceoverPrepareIn,
   MixcutVoiceoverStatusOut,
+  MixcutVoiceoverTermOut,
   Page,
 } from '@/shared/api/schema';
 
@@ -190,6 +191,9 @@ export const mixcutApi = {
   // 口播预转写：只入队、不等待；重复调用同一 body 就是轮询（幂等）。
   prepareVoiceover: (body: MixcutVoiceoverPrepareIn) =>
     api.post<MixcutVoiceoverStatusOut>('/mixcut/orders/voiceover-prepare', body),
+  // 口播词表：只读展示（错误形式→正确形式→备注），不参与判重。
+  voiceoverTerms: () =>
+    api.get<MixcutVoiceoverTermOut[]>('/mixcut/voiceover-terms'),
   // 补充/取消选择器：一次解析一段，返回硬边界内的原片与范围/池子标记
   previewPool: (body: MixcutPoolPreviewIn) =>
     api.post<MixcutPoolPreviewOut>('/mixcut/orders/pool-preview', body),

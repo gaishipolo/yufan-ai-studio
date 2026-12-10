@@ -56,6 +56,7 @@ export const mixcutKeys = {
   asset: (id: string) => [...mixcutKeys.all, 'asset', id] as const,
   frameworks: (mine = false) => [...mixcutKeys.all, 'frameworks', mine] as const,
   limits: () => [...mixcutKeys.all, 'limits'] as const,
+  voiceoverTerms: () => [...mixcutKeys.all, 'voiceover-terms'] as const,
   orders: (params: MixcutOrderListParams) => [...mixcutKeys.all, 'orders', params] as const,
   order: (id: string) => [...mixcutKeys.all, 'order', id] as const,
   reviewDetail: (id: string) => [...mixcutKeys.all, 'review-detail', id] as const,
@@ -391,6 +392,15 @@ export function usePrepareMixcutVoiceover() {
   return useMutation({
     mutationFn: (body: MixcutVoiceoverPrepareIn) =>
       mixcutApi.prepareVoiceover(body),
+  });
+}
+
+/** 口播词表：只读静态内容，不参与判重。 */
+export function useMixcutVoiceoverTerms() {
+  return useQuery({
+    queryKey: mixcutKeys.voiceoverTerms(),
+    queryFn: mixcutApi.voiceoverTerms,
+    staleTime: Infinity,
   });
 }
 

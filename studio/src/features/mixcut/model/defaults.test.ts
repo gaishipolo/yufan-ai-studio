@@ -44,16 +44,16 @@ describe('defaultOrderConfig', () => {
     expect(config.segments[0].categoryId).toBe('first');
   });
 
-  it('默认素材去重为 none、画面扰动关闭', () => {
+  it('默认素材去重为 none、画面扰动关闭、口播关闭', () => {
     expect(defaultOrderConfig(categories).dedupe).toEqual({
       overlap: 'none',
       visual: false,
-      voiceover: false,
+      voiceover: 'off',
     });
     expect(defaultFrameworkConfig(categories).dedupe).toEqual({
       overlap: 'none',
       visual: false,
-      voiceover: false,
+      voiceover: 'off',
     });
   });
 });
@@ -69,18 +69,18 @@ describe('框架与工单配置互转', () => {
 
   it('dedupe 随框架/工单互转，不被剥掉', () => {
     const framework = defaultFrameworkConfig(categories);
-    framework.dedupe = { overlap: 'strong', visual: true, voiceover: true };
+    framework.dedupe = { overlap: 'strong', visual: true, voiceover: 'strict' };
 
     const order = asOrderConfig(framework);
     expect(order.dedupe).toEqual({
       overlap: 'strong',
       visual: true,
-      voiceover: true,
+      voiceover: 'strict',
     });
     expect(asFrameworkConfig(order).dedupe).toEqual({
       overlap: 'strong',
       visual: true,
-      voiceover: true,
+      voiceover: 'strict',
     });
   });
 

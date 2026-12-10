@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **233** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **234** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -333,7 +333,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 59 | 见下方 `4.8` |
+| 混剪 | 60 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1698,7 +1698,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（59 个）
+### 4.8 混剪（60 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1761,6 +1761,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `PATCH` | `/api/v1/mixcut/tags/{tag_id}` | 改标签 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/tags/{tag_id}` | 删除标签 | 🔒 |
 | `GET` | `/api/v1/mixcut/taxonomy` | 类别与标签（计数跟随当前范围） | 🔒 |
+| `GET` | `/api/v1/mixcut/voiceover-terms` | 口播词表（只读，展示用） | 🔒 |
 
 #### `GET /api/v1/mixcut/assets`
 
@@ -3209,6 +3210,26 @@ LLM 配置页的「素材分类测试」。
 | `categories` | `MixcutCategoryOut[]` | 否 |  |
 | `tags` | `MixcutTagOut[]` | 否 |  |
 | `unclassified` | `number` | 否 |  |
+
+#### `GET /api/v1/mixcut/voiceover-terms`
+
+**口播词表（只读，展示用）**
+
+ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）。
+
+- 只读、静态：无 DB、无编辑/CRUD/版本化，重复调用返回同一份内容；
+- 权限：`mixcut:framework:read` / `mixcut:order:create` /
+  `model_driver:config:read` **任一**；不新增权限点，`page:ops` 不作接口码；
+- 歧义项备注「待确认」，不写成已定论；该表不参与判重，也不写入 ASR prompt；
+- 沿用模块 `mixcut.api` 限流（120/min）。
+
+**响应** `ApiResponse<MixcutVoiceoverTermOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].wrong` | `string` | 是 |  |
+| `[].correct` | `string` | 是 |  |
+| `[].note` | `string` | 否 |  |
 
 ### 4.9 导出（6 个）
 
@@ -7718,7 +7739,7 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 |---|---|---|---|
 | `overlap` | `"none" \| "weakest" \| "weak" \| "mid" \| "strong" \| "strongest"` | 否 |  |
 | `visual` | `boolean` | 否 |  |
-| `voiceover` | `boolean` | 否 |  |
+| `voiceover` | `"off" \| "standard" \| "strict"` | 否 |  |
 
 ### `MixcutEstimateIn`
 
@@ -8257,6 +8278,18 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `enqueued` | `number` | 否 |  |
 | `failedAssetIds` | `string[]` | 否 |  |
 | `failedTruncated` | `boolean` | 否 |  |
+
+### `MixcutVoiceoverTermOut`
+
+口播词表一行：错误形式 → 正确形式；歧义项备注「待确认」。
+
+只读展示用，不参与判重、不写入 ASR prompt（ADR-0010 决策 5）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `wrong` | `string` | 是 |  |
+| `correct` | `string` | 是 |  |
+| `note` | `string` | 否 |  |
 
 ### `ModelChainIn`
 

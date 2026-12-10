@@ -28,7 +28,7 @@ export function AppShell() {
       </a>
       <div id="app-content">
         <TopBar />
-        <div className="grid grid-cols-1 items-start gap-5 px-4 pb-6 pt-4 md:grid-cols-[224px_minmax(0,1fr)] md:px-6 md:pb-7 xl:grid-cols-[240px_minmax(0,1fr)] 2xl:px-7">
+        <div className="grid grid-cols-1 items-start gap-5 px-4 pb-6 pt-4 md:grid-cols-[224px_minmax(0,1fr)] md:px-6 md:pb-7 2xl:px-7">
           <Sidebar />
           <main
             id="main"

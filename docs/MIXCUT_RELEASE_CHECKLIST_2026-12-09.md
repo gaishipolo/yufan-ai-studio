@@ -5,7 +5,7 @@
 
 - 适用版本：混剪 Phase1 已验收范围（含建单双入口、框架配方成片上限、`GET /mixcut/limits`、409 缺口提示；字幕/BGM 见 ADR-0006，段间转场/整段倍速/整段音量见 ADR-0005）
 - 排除范围：在线编辑/看板/移动端专门适配/团队共享/导出（Phase1 §13）；手动入点/出点不做（镜头边界随机入点 + 片段时长见 ADR-0004）；**不做**抽帧/镜像/画中画/MD5 等规避平台检测的对抗性手段；素材去重 A/B 已实现（ADR-0008）
-- 已实现补充：口播去重 C 已实现（ADR-0009，上线前置见 §6.2）
+- 已实现补充：口播去重 C 已实现（ADR-0009，上线前置见 §6.2）；三档/自动准备/只读词表见 ADR-0010（C3 三档 enum 与请求内 policy、C4 前端自动准备、C5 Ops 只读词表均已实现）
 
 ## 1. 发布前代码核对
 
@@ -86,6 +86,7 @@ cd api
 说明：
 
 - `GET /mixcut/limits` **不新增权限码**，用 `mixcut:framework:read` 或 `mixcut:order:create` 任一（ADR-0003）；
+- `GET /mixcut/voiceover-terms`（只读词表）**不新增权限码**，用 `mixcut:framework:read` / `mixcut:order:create` / `model_driver:config:read` 任一；`page:ops` 是页面码，不作接口码（ADR-0010 决策 5）；
 - 剪辑素材库内上传 `.mp4` 复用素材库的 `library:create`，不是混剪新权限；
 - `mixcut:asset:classify` 是**逐条付费调用视频模型**的权限，与 `mixcut:asset:manage` 分开；角色建议见 `docs/MIXCUT_PHASE1_ROLES.md`。
 
@@ -201,6 +202,26 @@ cd api
    相邻 2 句窗口 0.85、6 字下限（20/20 校对稿；ASR-to-ASR 6/6 已知样本对；
    0.80 误报增多、0.90 漏检）。验证仅覆盖单品类 20 条样本（内衣广告），跨题材
    待扩样；通用 CTA 误报已知，首版不做白名单。
+
+7. **三档与旧配置兼容冒烟**（ADR-0010；C3 后端上线后先用 API/旧前端验证，
+   C4 前端上线后再走界面）：旧 `voiceover=true` 配置读回为 `standard`
+   （行为同 0.85/2/6），`false`/缺省读回为 `off`；estimate/create/prepare 的
+   出参始终为 `off|standard|strict`；`voiceover=off` 的 prepare 返回
+   `enabled=false` 且不入队；strict（0.80/5 字）只用现有样本验证跑通，不扩样。
+
+8. **自动准备冒烟**（C4 上线后执行）：未准备时点「开始生成」→ 提示「正在准备
+   中，请稍候」→ ready 后自动重新 estimate 并在条数足够时提交；fresh 估算不足/
+   prepare 失败/配置变化不自动提交；存草稿不自动准备、保存条件不变；准备中改
+   类别/标签需重新准备。
+
+9. **部署顺序与回滚**：C3 后端先发 → 用旧前端回归验证 bool 入参仍可用 →
+   C4 前端；C5 后端 → C5 前端。回滚反序（前端先回、后端后回）；行为回滚把
+   `dedupe.voiceover` 改为 `"off"`（旧 bool `false` 仍兼容）。
+10. **Ops 只读词表冒烟（C5）**：`GET /api/v1/mixcut/voiceover-terms` 用
+    `model_driver:config:read`（或 `mixcut:framework:read` / `mixcut:order:create`）
+    任一权限账号返回 200，无权限账号 403；返回「错误形式 → 正确形式 → 备注」，
+    歧义项备注含「待确认」；Ops 页在「任务中心标签维度」后只读展示、无编辑入口；
+    词表不参与判重（不改判重结果/ASR prompt）。
 
 ## 7. 发布后冒烟（Phase1 §14 最小用例）
 

@@ -11,6 +11,7 @@ import type {
   MixcutOrderConfig,
   MixcutOrderOut,
   MixcutVoiceoverStatusOut,
+  MixcutVoiceoverTermOut,
   Page,
 } from '@/shared/api/schema';
 
@@ -216,7 +217,7 @@ describe('混剪建单/预估 mock · 建单', () => {
     expect(submitted.body.data.config?.dedupe).toEqual({
       overlap: 'none',
       visual: false,
-      voiceover: false,
+      voiceover: 'off',
     });
   });
 
@@ -228,7 +229,7 @@ describe('混剪建单/预估 mock · 建单', () => {
 });
 
 describe('混剪建单/预估 mock · 口播状态', () => {
-  it('voiceover 开启时 estimate 返回全 0 演示状态，不伪造转写', async () => {
+  it('voiceover 非 off 时 estimate 返回全 0 演示状态，不伪造转写', async () => {
     const response = await call<MixcutEstimateOut>('POST', '/mixcut/orders/estimate', {
       data: {
         productId: 'demo_prod',
@@ -236,7 +237,7 @@ describe('混剪建单/预估 mock · 口播状态', () => {
         previewSeed: 'voice-seed',
         config: {
           ...DEMO_CONFIG,
-          dedupe: { overlap: 'none', visual: false, voiceover: true },
+          dedupe: { overlap: 'none', visual: false, voiceover: 'strict' },
         },
       },
     });
@@ -261,15 +262,38 @@ describe('混剪范围限制 mock · 只读', () => {
 });
 
 
+describe('混剪口播词表 mock · 只读', () => {
+  it('返回错误形式→正确形式→备注，含「待确认」，重复调用一致', async () => {
+    const first = await call<MixcutVoiceoverTermOut[]>(
+      'GET',
+      '/mixcut/voiceover-terms',
+    );
+    expect(first.status).toBe(200);
+    expect(first.body.data.length).toBeGreaterThan(0);
+    expect(
+      first.body.data.every((item) => item.wrong && item.correct),
+    ).toBe(true);
+    expect(
+      first.body.data.some((item) => (item.note ?? '').includes('待确认')),
+    ).toBe(true);
+
+    const again = await call<MixcutVoiceoverTermOut[]>(
+      'GET',
+      '/mixcut/voiceover-terms',
+    );
+    expect(again.body.data).toEqual(first.body.data);
+  });
+});
+
 describe('混剪口播准备 mock · 结构与开关', () => {
-  it('voiceover=false 返回 enabled=false，所有计数为 0；打开后 enabled=true 但仍不伪造转写', async () => {
+  it('voiceover=off 返回 enabled=false，所有计数为 0；非 off 时 enabled=true 但仍不伪造转写', async () => {
     const off = await call<MixcutVoiceoverStatusOut>(
       'POST',
       '/mixcut/orders/voiceover-prepare',
       {
         data: {
           productId: 'demo_prod',
-          config: { ...DEMO_CONFIG, dedupe: { overlap: 'none', voiceover: false } },
+          config: { ...DEMO_CONFIG, dedupe: { overlap: 'none', voiceover: 'off' } },
         },
       },
     );
@@ -284,7 +308,7 @@ describe('混剪口播准备 mock · 结构与开关', () => {
       {
         data: {
           productId: 'demo_prod',
-          config: { ...DEMO_CONFIG, dedupe: { overlap: 'none', voiceover: true } },
+          config: { ...DEMO_CONFIG, dedupe: { overlap: 'none', voiceover: 'strict' } },
         },
       },
     );

@@ -230,7 +230,7 @@ def _segment(key: str, category: str = "cat_front") -> dict[str, Any]:
 
 def _config(
     *,
-    voiceover: bool = True,
+    voiceover: str | bool = "standard",
     overlap: str = "none",
     segments: list[dict[str, Any]] | None = None,
     cap: int = 1,
@@ -245,7 +245,7 @@ def _config(
 def _body(
     product: str,
     *,
-    voiceover: bool = True,
+    voiceover: str | bool = "standard",
     overlap: str = "none",
     segments: list[dict[str, Any]] | None = None,
     cap: int = 1,
@@ -327,6 +327,56 @@ def test_same_cut_cross_asset_voiceover_conflict(client: TestClient) -> None:
     assert "口播去重" in response.json()["details"]["reason"]
 
 
+def test_strict_mode_blocks_pair_that_standard_allows(client: TestClient) -> None:
+    """相似度正好 0.80：standard 放行，strict 判冲突。"""
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    a, b = _asset(), _asset()
+    _add(client, headers, product, [a, b])
+    asyncio.run(_write_success(a, "abcdefghijklmnopqrst"))
+    asyncio.run(_write_success(b, "abcdefghijklmnopwxyz"))
+    segments = [_segment("s1"), _segment("s2")]
+
+    standard = _create(
+        client, headers, _body(product, voiceover="standard", segments=segments)
+    )
+    assert standard.status_code == 201, standard.text
+
+    strict = _create(
+        client, headers, _body(product, voiceover="strict", segments=segments)
+    )
+    assert strict.status_code == 409, strict.text
+    assert "口播去重" in strict.json()["details"]["reason"]
+
+
+def test_legacy_bool_voiceover_input_maps_to_standard(client: TestClient) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    asset_id = _asset()
+    _add(client, headers, product, [asset_id])
+    asyncio.run(_write_success(asset_id, "今天天气很好我们一起去公园散步吧"))
+
+    legacy_true = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json=_body(product, voiceover=True),
+        headers=headers,
+    )
+    assert legacy_true.status_code == 200, legacy_true.text
+    assert legacy_true.json()["data"]["voiceover"]["enabled"] is True
+
+    created = _create(client, headers, _body(product, voiceover=True))
+    assert created.status_code == 201, created.text
+    assert len(created.json()["data"]["cuts"]) == 1
+
+    legacy_false = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json=_body(product, voiceover=False),
+        headers=headers,
+    )
+    assert legacy_false.status_code == 200, legacy_false.text
+    assert legacy_false.json()["data"]["voiceover"] is None
+
+
 def test_no_audio_is_allowed_and_not_judged(client: TestClient) -> None:
     headers = admin_headers(client)
     product = _product(client, headers)
@@ -351,8 +401,9 @@ def test_missing_transcript_fails_closed_with_reason(client: TestClient) -> None
     assert "待转写" in response.json()["details"]["reason"]
 
 
-def test_voiceover_false_does_not_query_transcripts(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("voiceover", ["off", False])
+def test_voiceover_off_does_not_query_transcripts(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, voiceover: str | bool
 ) -> None:
     headers = admin_headers(client)
     product = _product(client, headers)
@@ -360,15 +411,15 @@ def test_voiceover_false_does_not_query_transcripts(
     _add(client, headers, product, [asset_id])
 
     def boom(*_: object, **__: object) -> None:
-        raise AssertionError("voiceover=false 不应查转写")
+        raise AssertionError("voiceover=off 不应查转写")
 
     monkeypatch.setattr(transcripts, "read_transcript_status", boom)
     monkeypatch.setattr(transcripts, "read_transcripts", boom)
 
-    response = _create(client, headers, _body(product, voiceover=False))
+    response = _create(client, headers, _body(product, voiceover=voiceover))
     estimate = client.post(
         f"{API}/mixcut/orders/estimate",
-        json=_body(product, voiceover=False),
+        json=_body(product, voiceover=voiceover),
         headers=headers,
     )
 
@@ -599,6 +650,96 @@ def test_two_sentence_window_can_rescue_below_threshold_units() -> None:
         transcripts.VoiceoverIndex((unit_new,), (window_new,)),
         transcripts.VoiceoverIndex((unit_prior,), (window_prior,)),
     )
+
+
+# --------------------------------------------------------------------------- #
+# 三档 policy（standard 0.85/6 字，strict 0.80/5 字）
+# --------------------------------------------------------------------------- #
+
+
+def test_voiceover_policy_values_and_off_has_no_policy() -> None:
+    standard = transcripts.voiceover_policy("standard")
+    strict = transcripts.voiceover_policy("strict")
+    assert (standard.threshold, standard.min_chars) == (0.85, 6)
+    assert (strict.threshold, strict.min_chars) == (0.80, 5)
+    with pytest.raises(ValueError):
+        transcripts.voiceover_policy("off")
+
+
+def test_policies_are_request_scoped_and_do_not_mutate_defaults() -> None:
+    # 连续取两个档位不串档，模块全局常量保持 standard 默认值
+    assert transcripts.voiceover_policy("standard").threshold == 0.85
+    assert transcripts.voiceover_policy("strict").threshold == 0.80
+    assert transcripts.voiceover_policy("standard") == (
+        transcripts.VOICEOVER_STANDARD_POLICY
+    )
+    assert transcripts.voiceover_policy("strict") == (
+        transcripts.VOICEOVER_STRICT_POLICY
+    )
+    assert transcripts.VOICEOVER_SIMILARITY_THRESHOLD == 0.85
+    assert transcripts.VOICEOVER_MIN_NORMALIZED_CHARS == 6
+
+
+def test_split_sentences_min_chars_defaults_to_six_and_strict_keeps_five() -> None:
+    transcript = _transcript("五个字的句。", "六个字的句子。")
+    default_units = transcripts.split_sentences(transcript, asset_id="a")
+    assert [unit.text for unit in default_units] == ["六个字的句子"]
+
+    strict_units = transcripts.split_sentences(transcript, asset_id="a", min_chars=5)
+    assert [unit.text for unit in strict_units] == ["五个字的句", "六个字的句子"]
+
+
+def test_build_voiceover_index_applies_policy_to_units_windows_and_threshold() -> None:
+    # 两句都是 5 字：standard 丢弃，strict 保留并组成一个 2 句窗口
+    transcript = _transcript("五个字的句。", "另一五个字。")
+    standard = transcripts.build_voiceover_index({"a": transcript})
+    strict = transcripts.build_voiceover_index(
+        {"a": transcript}, policy=transcripts.VOICEOVER_STRICT_POLICY
+    )
+
+    assert standard.units == ()
+    assert standard.windows == ()
+    assert standard.threshold == 0.85
+    assert [unit.norm for unit in strict.units] == ["五个字的句", "另一五个字"]
+    assert len(strict.windows) == 1
+    assert strict.threshold == 0.80
+
+
+def test_strict_conflicts_at_080_where_standard_does_not() -> None:
+    left = transcripts.SentenceUnit("a", 0, 1, "", "abcdefghijklmnopqrst")
+    right = transcripts.SentenceUnit("b", 0, 1, "", "abcdefghijklmnopwxyz")
+    assert transcripts.voiceover_similarity(left.norm, right.norm) == pytest.approx(0.80)
+
+    strict = transcripts.VoiceoverIndex((left,), (), threshold=0.80)
+    # prior 用默认阈值（0.85）构建：比较应取 candidate 的 0.80，而不是 prior 的 0.85
+    assert transcripts.voiceover_conflict(
+        strict, transcripts.VoiceoverIndex((right,), ())
+    )
+    assert not transcripts.voiceover_conflict(
+        transcripts.VoiceoverIndex((left,), ()),
+        transcripts.VoiceoverIndex((right,), ()),
+    )
+
+
+def test_strict_window_conflicts_at_080_where_standard_does_not() -> None:
+    left = transcripts.SentenceUnit("a", 0, 2, "", "abcdefghijklmnopqrst")
+    right = transcripts.SentenceUnit("b", 0, 2, "", "abcdefghijklmnopwxyz")
+
+    strict = transcripts.VoiceoverIndex((), (left,), threshold=0.80)
+    assert transcripts.voiceover_conflict(
+        strict, transcripts.VoiceoverIndex((), (right,))
+    )
+    assert not transcripts.voiceover_conflict(
+        transcripts.VoiceoverIndex((), (left,)),
+        transcripts.VoiceoverIndex((), (right,)),
+    )
+
+
+def test_voiceover_index_subset_and_merge_keep_the_policy_threshold() -> None:
+    unit = transcripts.SentenceUnit("a", 0, 1, "", "abcdefghijklmnopqrst")
+    strict = transcripts.VoiceoverIndex((unit,), (), threshold=0.80)
+    assert strict.subset({"a"}).threshold == 0.80
+    assert strict.merge(transcripts.VoiceoverIndex()).threshold == 0.80
 
 
 def test_opencc_missing_fails_closed_on_create(

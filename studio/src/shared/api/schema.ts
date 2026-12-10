@@ -1493,7 +1493,7 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 export interface MixcutDedupe {
   overlap?: "none" | "weakest" | "weak" | "mid" | "strong" | "strongest";
   visual?: boolean;
-  voiceover?: boolean;
+  voiceover?: "off" | "standard" | "strict";
 }
 
 /** MixcutEstimateIn */
@@ -1954,6 +1954,15 @@ export interface MixcutVoiceoverStatusOut {
   enqueued?: number;
   failedAssetIds?: string[];
   failedTruncated?: boolean;
+}
+
+/** 口播词表一行：错误形式 → 正确形式；歧义项备注「待确认」。
+
+只读展示用，不参与判重、不写入 ASR prompt（ADR-0010 决策 5）。 */
+export interface MixcutVoiceoverTermOut {
+  wrong: string;
+  correct: string;
+  note?: string;
 }
 
 /** ModelChainIn */
@@ -3908,6 +3917,8 @@ export interface EndpointData {
   "PATCH /api/v1/mixcut/tags/{tag_id}": MixcutTagOut;
   /** 类别与标签（计数跟随当前范围） */
   "GET /api/v1/mixcut/taxonomy": MixcutTaxonomyOut;
+  /** 口播词表（只读，展示用） */
+  "GET /api/v1/mixcut/voiceover-terms": MixcutVoiceoverTermOut[];
   /** 运行时配置清单（密钥脱敏） */
   "GET /api/v1/model-driver/config": ConfigListOut;
   /** 修改运行时配置，下一次请求即生效 */
