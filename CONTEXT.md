@@ -80,8 +80,9 @@ _Avoid_：查重率、平台重复率
 _Avoid_：消重、防查重
 
 **口播去重（Voiceover Dedupe）**：
-按转写文本的句子相似度判断两条成片是否说了同一句；同一句在单内只出现一次。计划由 `dedupe.voiceover` 控制，方案与默认值见 ADR-0009（待定）。
-实现状态：**已决策方向、方案待定**（ADR-0009 待写）；当前代码尚无 `dedupe.voiceover` 字段。
+按转写文本的句子相似度判断两条成片是否说了同一句；同一句在单内只出现一次。由 `dedupe.voiceover` 控制，默认关闭；无音轨素材允许参与、不参与判重，有音轨但缺可用转写时 fail-closed。
+实现状态：**已实现**（C1a 缓存/本地 ASR/worker、C1b 选材判重/estimate/create、C2 前端开关与准备面板）；缓存表为 `mixcut_asset_transcripts`，prepare 端点为 `POST /mixcut/orders/voiceover-prepare`。
+阈值（单句/相邻 2 句 ≥0.85、<6 字不单独判重）为**临时常量**，待 C0e 复验后冻结，当前不是已验证最终值；类别/标签词表只用于展示，不参与判重。
 _Avoid_：文案查重
 
 **审片（Review）**：

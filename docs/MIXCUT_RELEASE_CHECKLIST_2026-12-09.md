@@ -4,7 +4,8 @@
 > 所有命令都在目标环境执行；清单中的默认值是代码声明值，生产实际值需执行时记录，未验证的数字不要预填。
 
 - 适用版本：混剪 Phase1 已验收范围（含建单双入口、框架配方成片上限、`GET /mixcut/limits`、409 缺口提示；字幕/BGM 见 ADR-0006，段间转场/整段倍速/整段音量见 ADR-0005）
-- 排除范围：在线编辑/看板/移动端专门适配/团队共享/导出（Phase1 §13）；手动入点/出点不做（镜头边界随机入点 + 片段时长见 ADR-0004）；**不做**抽帧/镜像/画中画/MD5 等规避平台检测的对抗性手段；素材去重 A/B 已实现（ADR-0008），口播去重 C 待定（ADR-0009）
+- 排除范围：在线编辑/看板/移动端专门适配/团队共享/导出（Phase1 §13）；手动入点/出点不做（镜头边界随机入点 + 片段时长见 ADR-0004）；**不做**抽帧/镜像/画中画/MD5 等规避平台检测的对抗性手段；素材去重 A/B 已实现（ADR-0008）
+- 已实现补充：口播去重 C 已实现（ADR-0009，上线前置见 §6.2）
 
 ## 1. 发布前代码核对
 
@@ -30,11 +31,11 @@
 
 ## 2. 数据库迁移（含混剪来源回填）
 
-当前代码的单 head 是 `b7d2e4f19a63`（`api/migrations/versions/b7d2e4f19a63_mixcut_cut_effects.py`，新增 `mixcut_cuts.effects`；父节点 `d5a9b3c7e104`）；`c4f8a1d29b60`（来源回填）与 `e4b1c9a72d38`（AI 分类表）是历史节点。
+当前代码的单 head 是 `c1a7d4e92b60`（`api/migrations/versions/c1a7d4e92b60_mixcut_asset_transcripts.py`，新增口播转写缓存表；父节点 `b7d2e4f19a63`）。此前 `b7d2e4f19a63`（画面扰动 `mixcut_cuts.effects`）、`d5a9b3c7e104`（镜头边界缓存）、`c4f8a1d29b60`（来源回填）与 `e4b1c9a72d38`（AI 分类表）是历史节点。
 
 ```bash
 cd api
-.venv/Scripts/python.exe -m alembic heads     # 应为 b7d2e4f19a63 (head)
+.venv/Scripts/python.exe -m alembic heads     # 应为 c1a7d4e92b60 (head)
 .venv/Scripts/python.exe -m alembic current   # 记录升级前的实际版本；不在本版本迁移链则停下核查
 .venv/Scripts/python.exe -m alembic upgrade head
 .venv/Scripts/python.exe -m alembic check
@@ -45,7 +46,7 @@ cd api
 1. 部署本批代码（后端与前端同批）；
 2. 备份：`app backup --out <目录> --note "混剪来源回填前"`；
 3. 只读预览：统计 `origin='generated'` 且 `library_asset_generation.source_module='mixcut'` 的资产数量与样本，确认后再取得批准；
-4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `b7d2e4f19a63`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
+4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `c1a7d4e92b60`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
 
 `downgrade()` 为空实现，**回滚靠执行前的备份**；不要用 `UPDATE ... SET origin='generated' WHERE origin='mixcut'` 反推（会把回填后新建的混剪资产也改错来源）。详见 `docs/OPS.md` §10.1。
 
@@ -61,6 +62,12 @@ cd api
   ```
 
 - 无缓存/检测失败/静帧无边界时，建单回退 `start=0`，不阻塞建单；片段时长与入点不影响预估条数/时长区间。
+
+**口播转写缓存（`c1a7d4e92b60`，ADR-0009）**：
+
+- 迁移只建表 `mixcut_asset_transcripts`（复合主键 `library_asset_id + model + model_version + language`，另有状态、文本、句段 JSON、错误与计算时间），不写业务数据；`downgrade` 删表。
+- 不做历史回填：开启口播后由 prepare 按候选池逐条建 pending 并入队转写；成功结果由 `succeeded` 行读取，失败/进行中不参与选材。
+- 模型或依赖缺失时，开启口播后的 prepare 返回 503；`MIXCUT_VOICEOVER_MAX_ASSETS` 默认 200，超限返回 400。详见 §6.2。
 
 ## 3. 权限与角色
 
@@ -156,6 +163,42 @@ cd api
 | 10 | doctor | `python -m cli doctor --strict` | 0 失败；`mixcut.ffmpeg` PASS（它不验滤镜/字体，1–5 仍需手工） |
 
 > 字幕/配乐（ADR-0006）另需：用一张含中文字幕的工单实跑一次烧录并抽帧确认无方框；用「2 段视频 + 1 段音频」实跑一次 `amix`，确认输出时长 = 视频总长、无音轨不炸；确认 `-stream_loop` 可用（probe 已实测，发布环境复测）。
+
+### 6.2 口播去重（C）上线前置
+
+> 以下为执行清单，本次文档任务**未执行**任何安装或生产操作。
+
+1. **安装依赖**（在目标 venv，版本由 `api/pyproject.toml` 的 `asr` extra 锁定）：
+
+   ```bash
+   cd api
+   .venv/Scripts/python.exe -m pip install -e ".[asr]"
+   ```
+
+   包含 `faster-whisper==1.2.1`、`av==15.1.0`、`opencc-python-reimplemented==0.1.7`。
+   未安装时 voiceover 不可用，开启后 prepare 明确 503，不静默降级。
+
+2. **离线分发模型**：模型不随仓库分发。默认 `small` 约 **464MB**；把模型放到目标机
+   可读目录，配置 `ASR_MODEL_ROOT`，并设置 `HF_HUB_OFFLINE=1` 禁止联网拉取。
+   `ASR_MODEL` 可写模型名或本地模型目录；`medium` 可选但更大、更慢，不是默认值。
+
+3. **配置 ASR 键**：至少核对 `ASR_PROVIDER=local`、`ASR_MODEL=small`、
+   `ASR_MODEL_ROOT=<模型目录>`、`ASR_DEVICE=cpu`、`ASR_COMPUTE_TYPE=int8`、
+   `ASR_LANGUAGE=zh`、`ASR_BEAM_SIZE=5`、`ASR_CPU_THREADS=8`、
+   `ASR_TIMEOUT_SEC=300`、`ASR_MAX_CONCURRENCY=1`、`ASR_VAD_FILTER=false`。
+   生产模板 `api/.env.production.example` 只给空键，执行时填写并记录。
+
+4. **候选池上限**：`MIXCUT_VOICEOVER_MAX_ASSETS` 默认 **200**；超过上限 prepare
+   返回 **400** 且不入队。收窄段范围/类别/标签后再试。
+
+5. **失败模式核对**：缺少 `api[asr]`、模型路径不存在或 `ASR_PROVIDER=off` 时，
+   开启口播后 prepare 返回 **503**（fail-closed）；estimate 不转写，只读缓存并显示待转写/
+   失败提示；create 只使用已转写素材，缺转会少条并给缺口原因。
+
+6. **小样本冒烟**：用 1–3 条有音轨素材执行 prepare，确认 pending→running→
+   succeeded、缓存表写入、ready 后可建单；再关闭 voiceover 确认 prepare 返回
+   `enabled=false` 且不再入队。模型/阈值效果需按 C0e 复验，本文不把临时阈值当作
+   已验证最终值。
 
 ## 7. 发布后冒烟（Phase1 §14 最小用例）
 

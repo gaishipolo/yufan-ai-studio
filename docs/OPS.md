@@ -489,7 +489,7 @@ app meta permissions.catalog    # 这个键的值 + 最近 20 次写入轨迹
 
 ### 10.1 迁移与备份
 
-混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`。此后 `e4b1c9a72d38`（AI 分类）、`c4f8a1d29b60`（混剪来源回填）、`d5a9b3c7e104`（镜头边界缓存）与 `b7d2e4f19a63`（画面扰动 `mixcut_cuts.effects`）依次叠加；**当前 head 是 `b7d2e4f19a63`**（前几者只是历史节点，详见 §10.8）：
+混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`。此后 `e4b1c9a72d38`（AI 分类）、`c4f8a1d29b60`（混剪来源回填）、`d5a9b3c7e104`（镜头边界缓存）、`b7d2e4f19a63`（画面扰动 `mixcut_cuts.effects`）与 `c1a7d4e92b60`（口播转写缓存，ADR-0009）依次叠加；**当前 head 是 `c1a7d4e92b60`**（前几者只是历史节点，详见 §10.8 与 §10.9）：
 
 ```text
 h3f6d4a35c97
@@ -513,7 +513,8 @@ c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
       e4b1c9a72d38 + c7b4e2f10a63 -> 89b21d4ac5ee  生成计费与混剪的合并点
       89b21d4ac5ee -> c4f8a1d29b60  混剪来源回填（历史节点）
       c4f8a1d29b60 -> d5a9b3c7e104  镜头边界缓存表（ADR-0004）
-      d5a9b3c7e104 -> b7d2e4f19a63  混剪 cut 画面扰动参数（当前 head，ADR-0008）
+      d5a9b3c7e104 -> b7d2e4f19a63  混剪 cut 画面扰动参数（ADR-0008，历史节点）
+      b7d2e4f19a63 -> c1a7d4e92b60  口播转写缓存表（当前 head，ADR-0009）
 ```
 
 上线前：
@@ -521,7 +522,7 @@ c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
 ```bash
 app backup --out /backup/yufan --note "混剪上线前"
 alembic current          # 以实际输出为准；必须在本次构建的迁移链上（见下方版本分叉检查）
-alembic upgrade head     # 收敛到 b7d2e4f19a63（含 AI 分类表、来源回填、镜头边界缓存与 effects 列）
+alembic upgrade head     # 收敛到 c1a7d4e92b60（含口播转写缓存表；b7 及更早为历史节点）
 alembic check
 app doctor --strict
 ```
@@ -533,7 +534,7 @@ app doctor --strict
 1. 部署本批代码（后端与前端同批）；
 2. 备份：`app backup --out <目录> --note "混剪来源回填前"`；
 3. 只读预览：统计 `origin='generated'` 且 `source_module='mixcut'` 的资产数量与样本，确认后再取得批准；
-4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `b7d2e4f19a63`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
+4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `c1a7d4e92b60`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
 
 不要用 `UPDATE ... SET origin='generated' WHERE origin='mixcut'` 做回滚：回填之后新建的混剪资产也会被改错来源；需要回滚时用第 2 步的备份。
 
@@ -552,6 +553,12 @@ app doctor --strict
 
 - 无缓存/检测失败/静帧无边界时，建单回退 `start=0`（整条原片或从 0 取的片段），
   不阻塞建单；片段时长与入点只影响成片内容，不影响预估条数/时长区间。
+
+**口播转写缓存（`c1a7d4e92b60`，ADR-0009）**：迁移只建表
+`mixcut_asset_transcripts`（复合主键 `library_asset_id + model + model_version +
+language`，含状态、文本、句段 JSON、错误与计算时间），不写业务数据；`downgrade`
+删表。不做历史回填：开启口播后由 prepare 按候选池逐条建 pending 并入队。缓存行
+按模型版本隔离；C1 不自动清理（详见 §10.9）。
 
 **版本分叉检查（必做）**：部署前先对目标库执行 `alembic current`。如果版本号不在本次构建的 `migrations/versions/` 里，停止升级，先确认是否还有其他分支的迁移没有合并进发布版本。
 
@@ -657,9 +664,9 @@ where p.library_asset_id is null;
 
 **本节发布时的 head**：`e4b1c9a72d38`（分类任务与逐条建议两张表，现为历史节点）。它下面一级 `a7c3e9f12b84`
 只把素材类别放宽为可空（「未分类」），**升级路径不写任何业务数据**。
-当前单 head 已前进到 `b7d2e4f19a63`（来源回填 + 镜头边界缓存 + 画面扰动 `mixcut_cuts.effects`，见 §10.1）；部署前的
+当前单 head 已前进到 `c1a7d4e92b60`（口播转写缓存表；此前为来源回填、镜头边界缓存与画面扰动 `mixcut_cuts.effects`，见 §10.1）；部署前的
 `alembic current` 应按 §10.1 的版本分叉检查执行，`alembic upgrade head` 后为
-`b7d2e4f19a63`；随后 `alembic check`、`app doctor --strict`。
+`c1a7d4e92b60`；随后 `alembic check`、`app doctor --strict`。
 
 **权限**：分类是逐条付费调用，权限与「管理剪辑素材」分开。发起 / 取消 / 重试 /
 应用建议需要 `mixcut:asset:classify`；读取任务历史与建议需要 `mixcut:asset:read`
@@ -708,3 +715,59 @@ where status = 'running' and updated_at < now() - interval '5 minutes';
 `mixcut_classification_suggestions` 以及素材当前的类别与分类版本，再整库备份，
 最后才 `alembic downgrade`。没有明确删数据需求时，只回应用版本（旧版本不读这些
 表/列）。
+
+### 10.9 口播转写（ASR）
+
+口播去重（C，ADR-0009）默认关闭；开启后由 prepare 异步转写并缓存，create 只使用
+已转写素材，estimate 只读缓存并提示。prepare 端点为
+`POST /mixcut/orders/voiceover-prepare`，权限复用 `mixcut:order:create`，不新增
+权限点。候选池默认最多 200 条唯一原片（`MIXCUT_VOICEOVER_MAX_ASSETS`），超限
+返回 400；依赖/模型不可用时开启口播的 prepare 返回 503（fail-closed）。
+
+**模型分发与离线**：
+
+- 安装可选依赖（版本由 `api/pyproject.toml` 的 `asr` extra 锁定）：
+  `.venv/Scripts/python.exe -m pip install -e ".[asr]"`，即
+  `faster-whisper==1.2.1`、`av==15.1.0`、`opencc-python-reimplemented==0.1.7`。
+- 模型不随仓库分发。默认 `ASR_MODEL=small`（约 464MB）；`medium` 可选但更大、
+  更慢。生产把模型放到本机可读目录，设置 `ASR_MODEL_ROOT` 与
+  `HF_HUB_OFFLINE=1`，避免运行时联网拉取。
+- `ASR_PROVIDER=local`（默认）；`ASR_PROVIDER=off` 或模型路径不存在时，开启口播
+  的 prepare 明确 503，不静默产出空文本。
+
+**CPU 与并发**：
+
+- 默认 `ASR_CPU_THREADS=8`、`ASR_MAX_CONCURRENCY=1`、`ASR_DEVICE=cpu`、
+  `ASR_COMPUTE_TYPE=int8`；模型在进程内懒加载并复用。
+- ASR 与渲染共用 worker 进程；同一进程内 ASR 并发受 `ASR_MAX_CONCURRENCY`
+  限制。机器同时跑 ffmpeg 时按 CPU 余量下调 `ASR_CPU_THREADS`，不要盲目提高
+  并发，否则会拖慢渲染。
+
+**成本粗估**：prepare 只入队，接口本身快速返回；转写按候选池逐条串行执行。
+200 条 × 15 秒音频按 RTF 0.2–0.7 粗估约 **15–35 分钟**（模型加载、音频长度、
+并发与机器性能另计）。这是量级估算，不是实测承诺；首次上线按小样本记录实际
+RTF/耗时，再决定是否提高并发。
+
+**失败、重试与 stale running**：
+
+- `mixcut.transcribe` job 的 `max_attempts=1`，失败落 `failed`，不向队列重抛；
+  用户在准备面板点「重试失败」时带 `retryFailed=true`，服务端把 failed 行重置
+  pending 并重新入队，成功/进行中的行不变。
+- `running` 超过 `ASR_TIMEOUT_SEC + 120` 视为陈旧：worker 领取同幂等键时可以把
+  陈旧 running 重置后重新抢占；进程启动恢复
+  （`recover_interrupted_transcripts`）会把陈旧的 running 判为 `failed`，错误为
+  「worker 中断，请重试」，**不自动重发**。
+- prepare 对 pending/running 行会用同幂等键补投；重复 POST 不会重复转写。
+
+**缓存清理**：
+
+- `mixcut_asset_transcripts` 按 `(library_asset_id, model, model_version,
+  language)` 隔离；模型/精度/beam/vad/包版本变化会产生新键。
+- **C1 不自动清理**：成功、失败与旧版本行都保留，便于审计和复现。需要回收时先
+  备份，再按版本/时间人工清理；不要在有转写 job 或 worker 运行时直接删表/删行。
+- 回滚只需 `dedupe.voiceover=false` 并隐藏前端入口；停止 prepare/enqueue 即停止
+  新增 ASR 成本，缓存表可保留，不需要降级迁移。
+
+发布前置的安装、离线模型、配置与小样本冒烟见
+`docs/MIXCUT_RELEASE_CHECKLIST_2026-12-09.md` §6.2；阈值仍为临时常量，C0e
+复验前不要把它当作已验证最终值。
