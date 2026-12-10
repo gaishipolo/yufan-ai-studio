@@ -51,12 +51,12 @@ export function TaskCardShell({
   return (
     <article
       className={cn(
-        'group relative flex cursor-pointer flex-col overflow-hidden rounded-card border bg-panel transition-colors duration-200',
+        'glass-panel glass-card-interactive group relative flex cursor-pointer flex-col overflow-hidden rounded-card',
         selected
-          ? 'border-primary shadow-selected'
+          ? 'border-gold shadow-selected'
           : alert
             ? 'border-brand'
-            : 'border-line-soft hover:border-line-strong',
+            : '',
       )}
     >
       {/* 整卡可点击区：用真实 button 铺满，键盘与读屏都能到（CODE_STYLE 3.7） */}

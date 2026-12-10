@@ -11,9 +11,9 @@ export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLIn
       <input
         ref={ref}
         className={cn(
-          'h-8 w-full min-w-0 rounded-lg border border-line bg-panel px-2.5 text-body text-ink',
-          'outline-none transition-colors placeholder:text-ink-mute',
-          'hover:border-line-strong focus:border-primary-line focus:ring-2 focus:ring-primary/70',
+          'h-9 w-full min-w-0 rounded-lg border border-line bg-panel px-3 text-body text-ink',
+          'outline-none transition-colors duration-150 placeholder:text-ink-mute',
+          'hover:border-gold-line focus:border-gold focus:ring-2 focus:ring-primary/70',
           'disabled:cursor-not-allowed disabled:bg-panel-soft disabled:text-ink-mute',
           'aria-[invalid=true]:border-danger',
           className,

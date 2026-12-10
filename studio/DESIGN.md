@@ -1,121 +1,41 @@
 ---
-version: alpha
-name: yufan-studio-paper-editorial
-description: 纸感编辑部视觉契约：暖纸三层、墨黑行动、朱红提示、宋体标题与等宽数据。实现以 tailwind.config.js 为唯一 token 来源，本文件只做语义索引与使用规则。
+version: 2.0
+name: yufan-studio-optical-gold-glass
+description: 昼夜双主题光学玻璃视觉契约：白天暖石灰岩水晶磨砂，黑夜阳极氧化黑曜石烟熏玻璃；OPPO Sans 放大字阶，哑光香槟金克制点睛，微动效尊重 prefers-reduced-motion。实现以 tailwind.config.js 与 src/index.css 双主题变量为唯一 token 来源。
 colors:
-  canvas: "#e7e2d5"
-  canvas-deep: "#ddd7c7"
-  surface: "#f2eee4"
-  panel: "#fbf9f4"
-  panel-soft: "#f7f4ec"
-  ink: "#17150f"
-  ink-soft: "#4a443a"
-  ink-mute: "#6b6355"
-  line: "#ded7c6"
-  line-soft: "#eae4d6"
-  line-strong: "#c0b6a0"
-  primary: "#17150f"
-  primary-deep: "#000000"
-  primary-soft: "#e9e4d7"
-  brand: "#b0391c"
-  brand-deep: "#8f2c14"
-  brand-soft: "#f8eae5"
-  ok: "#3f6b4f"
-  ok-deep: "#2f5239"
-  warn: "#8a6a2f"
-  warn-deep: "#6b5122"
-  danger: "#b0391c"
-  quote: "#7a5c3a"
-  stage: "#0f1a1e"
-  scrim: "#0a161c"
+  canvas: "light #efece6 / dark #0b0a09"
+  surface: "light #f5f2ec / dark #14110f (glass-stage)"
+  panel: "light #fffefb / dark #1b1714 (glass-panel)"
+  ink: "light #1a1714 / dark #f5efe6"
+  ink-soft: "light #544a41 / dark #cec2b2"
+  ink-mute: "light #766b60 / dark #9b8e7e"
+  gold: "light #a37b43 / dark #cfaf7b"
+  cta: "light #221912 / dark #f3ece1"
+  brand: "light #b24224 / dark #c95336"
+  ok: "light #38684a / dark #4d8763"
+  warn: "light #926a2a / dark #b88b42"
 
 typography:
-  micro:
-    fontSize: 10px
-    lineHeight: 1.5
-  meta:
-    fontSize: 11px
-    lineHeight: 1.5
-  xs:
-    fontSize: 12px
-    lineHeight: 1.5
-  body:
-    fontSize: 13px
-    lineHeight: 1.55
-  lead:
-    fontSize: 15px
-    lineHeight: 1.45
-  title:
-    fontSize: 19px
-    lineHeight: 1.35
-  display:
-    fontSize: 26px
-    lineHeight: 1.3
-  h1:
-    fontSize: 30px
-    lineHeight: 1.2
-  stat:
-    fontSize: 34px
-    lineHeight: 1.05
-  hero:
-    fontSize: 38px
-    lineHeight: 1.16
+  fontFamily: "OPPO Sans (primary) + JetBrains Mono (tabular data)"
+  micro: "11px / 1.45"
+  meta: "12.5px / 1.5"
+  xs: "13.5px / 1.5"
+  body: "15px / 1.58"
+  lead: "17px / 1.45"
+  title: "21px / 1.35"
+  h1: "32px / 1.2"
+  stat: "36px / 1.08"
+  hero: "42px / 1.15"
 
 rounded:
-  xs: 2px
-  sm: 3px
-  md: 3px
-  lg: 4px
-  xl: 4px
-  "2xl": 4px
+  xs: 6px
+  sm: 8px
+  md: 10px
+  lg: 12px
+  xl: 14px
+  card: 16px
+  panel: 20px
   pill: 999px
-  full: 9999px
-
-spacing:
-  4.5: 18px
-  3: 12px
-
-components:
-  Button:
-    backgroundColor: "primary for actions; panel + line for secondary"
-    textColor: "white on primary, ink-soft on secondary"
-    typography: "xs semibold (sm/md), body (lg)"
-    rounded: "3px"
-    height: "28px / 32px / 36px"
-  IconButton:
-    backgroundColor: "panel-soft or transparent"
-    textColor: "ink-soft"
-    rounded: "3px"
-    size: "30x30px"
-  Tabs:
-    textColor: "ink when active, ink-mute when idle"
-    rounded: "0 (underline only)"
-    height: "27px"
-  Segmented:
-    backgroundColor: "panel-soft track, panel thumb"
-    textColor: "ink when active, ink-mute when idle"
-    rounded: "3px"
-    height: "auto"
-  Modal:
-    backgroundColor: "panel"
-    textColor: "ink"
-    rounded: "4px"
-    width: "440 / 640 / 780px by content"
-  Toaster:
-    backgroundColor: "ink / ok-deep / warn-deep / danger by tone"
-    textColor: "white"
-    rounded: "4px"
-    width: "min(92vw, 560px)"
-  FormField:
-    textColor: "ink-soft label, danger error"
-    typography: "meta label, body control"
-    height: "32px control"
-
-accessibility:
-  textContrast: "normal text >= 4.5:1; large text >= 3:1"
-  focusRing: "ring-primary/70 or stronger; min 3:1 against adjacent colors"
-  touchTarget: ">= 24x24px"
-  motion: "respect prefers-reduced-motion"
 ---
 
 # 纸感编辑部 · 设计契约

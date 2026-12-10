@@ -155,8 +155,8 @@ export function ContentCard({
   return (
     <article
       className={cn(
-        'group relative flex flex-col overflow-hidden rounded-card border bg-panel transition-colors',
-        alert ? 'border-brand' : 'border-line-soft hover:border-line-strong',
+        'glass-panel glass-card-interactive group relative flex flex-col overflow-hidden rounded-card',
+        alert ? 'border-brand' : '',
         className,
       )}
     >
@@ -176,7 +176,7 @@ export function ContentCard({
       </div>
       <div className={cn('flex min-w-0 flex-col gap-1 p-3', onOpen ? 'pointer-events-none' : '')}>
         {/* 标题升到衬线 16px：与 13px 正文差一档，标题和说明才分得开。 */}
-        <p className="line-clamp-2 break-words font-serif text-num leading-[1.25] text-ink">
+        <p className="line-clamp-2 break-words text-num font-medium leading-[1.3] text-ink">
           {title}
         </p>
         {children}

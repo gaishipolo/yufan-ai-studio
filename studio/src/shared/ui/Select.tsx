@@ -21,22 +21,23 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
       <select
         ref={ref}
         className={cn(
-          'h-7 w-full cursor-pointer appearance-none rounded-lg border border-line bg-panel pl-2.5 pr-7 text-xs text-ink-soft',
-          'transition-colors hover:border-line-strong focus:border-primary-line focus:outline-none focus:ring-2 focus:ring-primary/70',
-          block && 'h-8',
+          'h-8 w-full cursor-pointer appearance-none rounded-lg border border-line bg-panel pl-3 pr-8 text-xs text-ink-soft',
+          '[&::picker-icon]:hidden',
+          'transition-colors duration-150 hover:border-gold-line hover:text-ink focus:border-gold focus:outline-none focus:ring-2 focus:ring-primary/70',
+          block && 'h-9',
           className,
         )}
         {...rest}
       >
         {options.map((o) => (
-          <option key={o.value} value={o.value}>
+          <option key={o.value} value={o.value} className="bg-panel text-ink">
             {o.label}
           </option>
         ))}
       </select>
       <ChevronDown
-        size={12}
-        className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-ink-mute"
+        size={13}
+        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-gold"
       />
     </div>
   );
