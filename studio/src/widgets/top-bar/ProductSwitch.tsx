@@ -24,7 +24,7 @@ export function ProductSwitch() {
   return (
     <nav
       aria-label="切换产品"
-      className="flex items-center gap-0.5 rounded-pill border border-line bg-panel/75 p-0.5 shadow-well backdrop-blur-md"
+      className="flex items-center gap-0.5 rounded-pill border border-line bg-panel p-0.5 shadow-well"
     >
       {visible.map((product) => {
         const active = product.id === current;
@@ -38,7 +38,7 @@ export function ProductSwitch() {
               'whitespace-nowrap rounded-pill px-3 py-1 text-meta font-medium transition-all duration-200 ease-smooth',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
               active
-                ? 'bg-panel text-ink shadow-switch ring-1 ring-inset ring-gold-line'
+                ? 'bg-canvas text-ink ring-1 ring-inset ring-line-strong'
                 : 'text-ink-mute hover:text-ink',
             )}
           >

@@ -31,7 +31,7 @@ export function TopBar() {
           <BrandMark size={36} className="group-hover:scale-[1.04]" />
           <div className="flex shrink-0 flex-col leading-none whitespace-nowrap">
             <b className="text-lead font-semibold tracking-[.18em] text-ink">{APP_BRAND}</b>
-            <span className="mt-1 font-mono text-micro font-medium tracking-[.18em] text-gold">
+            <span className="mt-1 font-mono text-micro font-medium tracking-[.18em] text-gold-deep">
               {APP_BRAND_EN}
             </span>
           </div>

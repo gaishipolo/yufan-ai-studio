@@ -13,7 +13,7 @@ export function PageHeader({ title, meta, actions, className }: PageHeaderProps)
     <div className={cn('flex flex-col gap-3', className)}>
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0">
-          <h1 className="text-h1 font-semibold leading-[1.18] tracking-[-.02em] text-ink">
+          <h1 className="font-serif text-h1 font-light leading-[1.12] tracking-[-.01em] text-ink">
             {title}
           </h1>
           {meta && (
@@ -25,9 +25,9 @@ export function PageHeader({ title, meta, actions, className }: PageHeaderProps)
         {actions && <div className="flex flex-wrap items-center gap-2 md:justify-end">{actions}</div>}
       </div>
 
-      {/* 精确 3px 香槟金双发丝分栏线（修复旧版被外层 gap-3 撑开到 15px 的间距问题） */}
+      {/* 发丝双线分栏：石材实线 + 暖灰纸线 */}
       <div className="flex flex-col gap-[3px]">
-        <div className="ink-rule h-[2px] w-full rounded-full bg-gold-rule" />
+        <div className="ink-rule h-px w-full bg-gold-rule" />
         <div className="h-px w-full bg-line" />
       </div>
     </div>

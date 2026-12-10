@@ -45,15 +45,15 @@ export function Tabs<T extends string = string>({ items, value, onChange, classN
                  （这也是「报纸栏目式」的本意：栏目条靠线与墨色区分，不靠字重。） */
               block
                 ? cn(
-                    'rounded-md',
+                    'rounded-pill',
                     active
-                      ? 'bg-primary text-white shadow-switch'
-                      : 'text-ink-mute hover:bg-panel/80 hover:text-ink',
+                      ? 'bg-primary text-white'
+                      : 'text-ink-mute hover:bg-panel-soft hover:text-ink',
                   )
                 : cn(
                     'border-b-2',
                     active
-                      ? 'border-gold text-ink'
+                      ? 'border-primary text-ink'
                       : 'border-transparent text-ink-mute hover:text-ink-soft',
                   ),
             )}

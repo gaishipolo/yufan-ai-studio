@@ -54,8 +54,8 @@ const RAW_COLOR_ALLOWLIST = new Set([
 ]);
 
 /* 圆角刻度（与 tailwind.config.js 的 borderRadius 保持一致）：
-   0 / 6(xs) / 8(sm) / 10(md) / 12(lg) / 14(xl) / 16(card/2xl) / 20(panel/3xl) / 32(hero) / 999(pill) / 9999(full) */
-const RADIUS_SCALE = new Set([0, 2, 3, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 999, 9999]);
+   0 / 4(xs) / 8(sm) / 12(md/lg) / 16(2xl) / 20(3xl) / 24(xl/card/panel) / 40(hero) / 999(pill) / 9999(full) */
+const RADIUS_SCALE = new Set([0, 2, 3, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 40, 999, 9999]);
 
 /* 蓝色徽章的白名单：只放「身份标记」—— 蓝色徽章唯一合理的用途。
    新增前先问：它表示「这是谁/这是我的」，还是「这是内容」？
@@ -79,7 +79,7 @@ const RULES = [
   {
     label: 'CSS 里的裸圆角',
     pattern: /border-radius:\s*(\d+(?:\.\d+)?)px/g,
-    hint: 'CSS 里的 border-radius 也要落在刻度上（4/6/8/12/16/20/24/32/999）',
+    hint: 'CSS 里的 border-radius 也要落在刻度上（4/8/12/16/20/24/40/999）',
     /* 值在刻度上就放过 —— 8px 是 rounded-lg、999px 是 pill，都合法 */
     validate: (match) => !RADIUS_SCALE.has(Number(match[1])),
   },

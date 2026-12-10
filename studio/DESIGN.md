@@ -1,26 +1,31 @@
 ---
-version: 2.0
-name: yufan-studio-optical-gold-glass
-description: 昼夜双主题光学玻璃视觉契约：白天暖石灰岩水晶磨砂，黑夜阳极氧化黑曜石烟熏玻璃；OPPO Sans 放大字阶，哑光香槟金克制点睛，微动效尊重 prefers-reduced-motion。实现以 tailwind.config.js 与 src/index.css 双主题变量为唯一 token 来源。
+version: 3.0
+name: oura-warm-paper
+description: Oura 暖纸设计系统在本仓库的落地契约：奶油纸底、白卡、暖石灰、唯一行动蓝；衬线细标题 + 无衬线正文；平面填充 + 发丝线，不用玻璃拟态；昼夜双主题。实现以 tailwind.config.js 与 src/index.css 双主题变量为唯一 token 来源；上游设计来源见仓库根 DESIGN.md。
 colors:
-  canvas: "light #efece6 / dark #0b0a09"
-  surface: "light #f5f2ec / dark #14110f (glass-stage)"
-  panel: "light #fffefb / dark #1b1714 (glass-panel)"
-  ink: "light #1a1714 / dark #f5efe6"
-  ink-soft: "light #544a41 / dark #cec2b2"
-  ink-mute: "light #766b60 / dark #9b8e7e"
-  gold: "light #a37b43 / dark #cfaf7b"
-  cta: "light #221912 / dark #f3ece1"
-  brand: "light #b24224 / dark #c95336"
-  ok: "light #38684a / dark #4d8763"
-  warn: "light #926a2a / dark #b88b42"
+  canvas: "light #f7f1e8 / dark #121110"
+  surface: "light #ffffff / dark #191918"
+  panel: "light #ffffff / dark #201f1d"
+  panel-soft: "light #f3ece0 / dark #272521"
+  ink: "light #1c1b1a / dark #f7f1e8"
+  ink-soft: "light #4a4741 / dark #d6ccbd"
+  ink-mute: "light #6f6b64 / dark #a8a5a0"
+  line: "light #e1dcd3 / dark #3a3731"
+  primary: "light #4a4741 stone / dark #d8cfc0"
+  cta: "light #2a72de action blue / dark #2a72de"
+  gold: "light #af751b / dark #ddaa61"
+  brand: "light #c93a24 / dark #c94a34"
+  ok: "light #3f6a48 / dark #8fae8a"
+  warn: "light #a2761f / dark #d8ab5e"
 
 typography:
-  fontFamily: "OPPO Sans (primary) + JetBrains Mono (tabular data)"
+  display: "Noto Serif SC (substitute for Editorial New), weight 300"
+  body: "OPPO Sans (grotesque substitute for AkkuratLL)"
+  mono: "JetBrains Mono"
   micro: "11px / 1.45"
   meta: "12.5px / 1.5"
   xs: "13.5px / 1.5"
-  body: "15px / 1.58"
+  body-size: "15px / 1.58"
   lead: "17px / 1.45"
   title: "21px / 1.35"
   h1: "32px / 1.2"
@@ -28,69 +33,80 @@ typography:
   hero: "42px / 1.15"
 
 rounded:
-  xs: 6px
+  xs: 4px
   sm: 8px
-  md: 10px
+  md: 12px
   lg: 12px
-  xl: 14px
-  card: 16px
-  panel: 20px
+  xl: 24px
+  card: 24px
+  panel: 24px
+  hero: 40px
   pill: 999px
 ---
 
-# 纸感编辑部 · 设计契约
+# 暖纸 · 设计契约（Oura）
 
 ## Overview
 
-这是一张**纸**，不是蓝白后台。暖纸做底、墨黑做字与实心块、朱红是唯一彩色；
-标题用宋体，数据用等宽，界线用发丝线。界面服务于视频工作流：浏览素材、填模板、
-盯任务、看用量，信息密度高但层级必须一眼可扫。
+这是一张**奶油纸**：默认表面是 `canvas`（#f7f1e8），白卡浮在纸上，
+暖石灰做字与描边，全站唯一**行动蓝**只给主按钮。
+标题用衬线（Noto Serif SC，细字重 300）建立大型层级，正文与控件用无衬线（OPPO Sans）。
+平面填充 + 1px 发丝线；不用毛玻璃、不在页底叠渐变；阴影只给浮层与弹窗。
 
-不要引入蓝紫渐变、玻璃拟态、满屏药丸；不要用颜色替代文字状态。
+不要用玻璃拟态、蓝紫渐变、满屏药丸；不要把金色放到按钮上。
 
 ## Colors
 
 | 角色 | token | 只表示 |
 |---|---|---|
-| 墨黑 | `primary` / `cta` | 行动、选中、登录 |
-| 朱红 | `brand` / `danger` | 正在跑、失败、排队、报错 |
-| 暖褐 | `quote` | 引用高亮（`{{slot}}`、@提及） |
-| 土黄 / 墨绿 | `warn` / `ok` | 需留意 / 成功 |
-| 中性 | `ink-soft` / `ink-mute` / `line` | 一切内容与分隔 |
+| 行动蓝 | `cta` | 主转化按钮（一屏最多一次） |
+| 暖石灰 | `primary` | 字标、次级按钮、描边、链接、选中与焦点 |
+| 墨黑 | `ink` / `ink-soft` / `ink-mute` | 一切文字与分隔的层级 |
+| 芥末金 | `gold` | 点缀、数据、插画与页头细线；不上按钮 |
+| 赤陶红 | `brand` / `danger` | 正在跑、失败、排队、报错 |
+| 橄榄 | `ok` | 成功与完成 |
+| 赭土 | `warn` | 需留意 |
+| 黏土棕 | `quote` | 引用高亮（`{{slot}}`、@提及） |
+| 奶油纸 | `canvas` / `canvas-deep` | 页面底色，不铺白 |
 
-朱红是全站唯一彩色；颜色本身不承载语义，状态必须同时有文字或图标。
+蓝色只属于主 CTA；颜色本身不承载语义，状态必须同时有文字或图标。
 
 ## Typography
 
-- 标题：`font-serif`（Noto Serif SC）；页头 `text-h1`，登录大字报 `text-hero`。
-- 正文：`font-sans`（Noto Sans SC），`text-body` 13px。
+- 标题：`font-serif`（Noto Serif SC）+ `font-light`；页头 `text-h1`，登录大字报 `text-hero`。
+- 正文：`font-sans`（OPPO Sans），`text-body`。
 - 数据：`font-mono` + `tabular-nums`（时长、尺寸、计数、时间码）。
 - 字号只取上表档位；`text-[Npx]` 不允许。
-- 字重不超过 600；`font-bold` 只给字标与行内强调。
+- 标题细（300–400），控件与强调不超过 600；`font-bold` 只给字标。
 
 ## Layout
 
 - 间距取 Tailwind 刻度；18px 用 `4.5`（`p-4.5`），不写 `p-[18px]`。
-- 卡片内边距 12px 左右；同一屏内不要在直角与药丸之间反复切换形状语言。
+- 卡片内边距 12–24px；让空奶油充当结构，不要用更多色块填满。
 - 桌面工作台两栏：主内容 + 400px 操作栏；窄屏操作栏落到内容下方，并提供底部固定操作条。
 
 ## Elevation & Depth
 
-- 阴影只给浮层、弹窗、悬浮预览；面板与卡片用发丝线 + 纸色差，不投影。
+- 平面：卡片与面板用白底 + 1px 发丝线，不投影；页面靠色面与世界切换分层。
+- 阴影只给浮层、弹窗、悬浮预览，且保持柔和低透明度。
 - 层级 token：`z-media(1) / z-overlay(2) / z-drawer(60) / z-popover(150) / z-toast(200)`。
-- 封面暗角用 `bg-cover-shade`；启动底色用 `bg-page-wash`。
+- 封面暗角用 `bg-cover-shade`。
 
 ## Shapes
 
-- 圆角：角标/徽章 2px，按钮/输入 3px，卡片/面板 4px，圆物用 `rounded-full`。
-- **chip 例外**：筛选/标签类 chip 可用 `rounded-pill`；动作按钮、页签、状态角标仍用直角。
+- 动作按钮 = 药丸（`rounded-pill`）；图标按钮 = 圆形。
+- 卡片 / 面板 = 24px（`rounded-card` / `rounded-panel`）；输入 = 12px（`rounded-lg`）。
+- 徽章 / chip = 4px 小标签（`rounded-xs`）；大媒体可用 40px（`rounded-hero`）。
 - 封面兜底使用暖纸渐变；高饱和色块只出现在真实素材里。
 
 ## Components
 
+- 主按钮：唯一行动蓝药丸（`bg-cta`）；次级按钮：石灰描边药丸；危险：赤陶红药丸。
+- 页签：`block` 变体为石灰实心药丸；`underline` 变体为石灰下划线。
+- 表单聚焦：石灰描边 + `ring-primary/70`；错误态用 `danger` 并带文字。
 - 页面必须有唯一 `h1`（PageHeader 或登录页表单标题）；层级不跳级。
 - 空态、错误、加载、禁用、选中都必须有文字或形状提示，不只靠颜色。
-- 所有交互控件必须有可见焦点环（`ring-primary/70`）与可访问名称。
+- 所有交互控件必须有可见焦点环与可访问名称。
 - 弹窗打开时背景 inert；关闭后焦点归还触发元素；Esc 只关闭最上层。
 - Toast 警告/错误停留更久，悬停或键盘聚焦时暂停消失。
 - 组件实现位置：`shared/ui/Button`、`IconButton`、`Tabs`、`Segmented`、`Modal`、`Toaster`、`FormField`。
@@ -107,11 +123,13 @@ rounded:
 ## Do's and Don'ts
 
 **Do**
+- 默认奶油纸底；白色只给卡片、输入与浮层。
 - 用 token 表达颜色、字号、圆角、阴影、层级。
-- 用布局和字号差建立层级，而不是加更多颜色。
-- 浮层出现时锁背景，关闭后把焦点还给触发元素。
+- 蓝色只给主 CTA；其余动作一律石灰描边药丸。
+- 用衬线细标题与字号差建立层级，而不是更多颜色。
 
 **Don't**
+- 不把行动蓝用于链接、图标或装饰；不把金色放到按钮上。
 - 不新增裸十六进制色、任意字号/阴影/层级/渐变。
-- 不用 CSS 阴影伪造卡片层级；不把动作按钮做成药丸。
-- 不用弹窗做页面跳转；不隐藏必要的焦点状态。
+- 不用毛玻璃、页底渐变或重阴影伪造层级。
+- 不用 CSS 阴影伪造卡片层级；不隐藏必要的焦点状态。

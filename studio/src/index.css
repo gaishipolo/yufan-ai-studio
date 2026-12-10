@@ -41,156 +41,159 @@
     format('woff2');
 }
 
-/* ===== 昼夜双主题光学玻璃设计令牌（白天：建筑暖白水晶玻璃 · 黑夜：黑曜石香槟金光学玻璃） ===== */
+/* ===== 昼夜双主题纸感令牌（白天：Oura 暖纸奶油 × 暖石灰 × 行动蓝；黑夜：墨带墨水世界） ===== */
 :root {
-  --c-canvas: 239 236 230;
-  --c-canvas-deep: 228 222 212;
-  --c-surface: 245 242 236;
-  --c-panel: 255 254 251;
-  --c-panel-soft: 244 240 233;
+  /* 暖纸奶油画布：默认底色是 #f7f1e8，不是白 */
+  --c-canvas: 247 241 232;
+  --c-canvas-deep: 239 230 215;
+  --c-surface: 255 255 255;
+  --c-panel: 255 255 255;
+  --c-panel-soft: 243 236 224;
 
-  --c-ink: 26 23 20;
-  --c-ink-soft: 84 74 65;
-  --c-ink-mute: 118 107 96;
+  --c-ink: 28 27 26;
+  --c-ink-soft: 74 71 65;
+  /* 比 Oura ash(#838280) 略深，保证 13px 小字在奶油纸上 ≥ 4.5:1 */
+  --c-ink-mute: 111 107 100;
 
-  --c-line: 223 215 202;
-  --c-line-soft: 234 227 215;
-  --c-line-strong: 196 182 162;
+  /* 发丝线：暖灰纸线 */
+  --c-line: 225 220 211;
+  --c-line-soft: 236 231 222;
+  --c-line-strong: 204 202 199;
 
-  --c-primary: 34 25 18;
-  --c-primary-deep: 18 13 9;
-  --c-primary-soft: 239 232 220;
-  --c-primary-line: 194 172 142;
+  /* 石材中性色：字标、次级药丸、描边、表单与链接的主力色 */
+  --c-primary: 74 71 65;
+  --c-primary-deep: 57 34 30;
+  --c-primary-soft: 239 232 221;
+  --c-primary-line: 211 204 192;
 
-  --c-cta: 34 25 18;
-  --c-cta-deep: 18 13 9;
-  --c-cta-ink: 250 246 240;
+  /* 唯一行动蓝：只给主转化按钮，一屏最多一次 */
+  --c-cta: 42 114 222;
+  --c-cta-deep: 31 92 187;
+  --c-cta-ink: 255 255 255;
 
-  --c-gold: 163 123 67;
-  --c-gold-deep: 126 91 42;
-  --c-gold-soft: 244 236 223;
-  --c-gold-line: 215 190 148;
+  /* 芥末金/赭土：点缀、数据与插画，不上按钮 */
+  --c-gold: 175 117 27;
+  --c-gold-deep: 104 77 7;
+  --c-gold-soft: 246 234 210;
+  --c-gold-line: 221 190 120;
 
-  --c-brand: 178 66 36;
-  --c-brand-deep: 142 46 22;
-  --c-brand-soft: 249 235 230;
-  --c-brand-line: 229 191 177;
+  /* 黏土棕/错误赤陶：警示与进行中（比 Oura error 略深，白字/小字均过 AA） */
+  --c-brand: 201 58 36;
+  --c-brand-deep: 163 43 22;
+  --c-brand-soft: 251 233 228;
+  --c-brand-line: 240 195 184;
 
-  --c-ok: 56 104 74;
-  --c-ok-deep: 41 80 56;
-  --c-ok-soft: 235 243 237;
-  --c-ok-line: 201 221 207;
+  /* 橄榄/鼠尾草：平静的成功与辅助数据 */
+  --c-ok: 63 106 72;
+  --c-ok-deep: 34 66 40;
+  --c-ok-soft: 237 240 227;
+  --c-ok-line: 206 212 184;
 
-  --c-warn: 146 106 42;
-  --c-warn-deep: 114 81 29;
-  --c-warn-soft: 248 241 226;
-  --c-warn-line: 228 210 174;
+  --c-warn: 162 118 31;
+  --c-warn-deep: 104 77 7;
+  --c-warn-soft: 247 239 219;
+  --c-warn-line: 230 211 168;
 
-  --c-danger: 178 66 36;
-  --c-danger-deep: 142 46 22;
-  --c-danger-soft: 249 235 230;
-  --c-danger-line: 229 191 177;
+  --c-danger: 201 58 36;
+  --c-danger-deep: 163 43 22;
+  --c-danger-soft: 251 233 228;
+  --c-danger-line: 240 195 184;
 
-  --c-quote: 132 96 54;
-  --c-stage: 15 14 13;
-  --c-scrim: 12 10 8;
+  --c-quote: 107 68 61;
+  --c-stage: 11 11 10;
+  --c-scrim: 10 9 8;
 
-  /* 光学玻璃材质层变量（白天：纯净白晶磨砂） */
-  --glass-bar-bg: rgba(255, 253, 249, 0.64);
-  --glass-stage-bg: rgba(255, 253, 250, 0.54);
-  --glass-panel-bg: rgba(255, 254, 251, 0.72);
-  --glass-rail-bg: rgba(255, 253, 249, 0.52);
-  --glass-specular: rgba(255, 255, 255, 0.90);
-  --glass-rim: rgba(163, 123, 67, 0.16);
-  --glass-rim-hover: rgba(163, 123, 67, 0.36);
+  /* 平面纸面材质（平面填充 + 发丝线；去掉玻璃拟态与高光） */
+  --glass-bar-bg: rgb(247 241 232);
+  --glass-stage-bg: rgb(255 255 255);
+  --glass-panel-bg: rgb(255 255 255);
+  --glass-rail-bg: rgb(247 241 232);
+  --glass-specular: rgba(255, 255, 255, 0.72);
+  --glass-rim: rgb(225 220 211);
+  --glass-rim-hover: rgb(204 202 199);
 
-  --ambient-bg:
-    radial-gradient(58% 52% at 78% 10%, rgba(214, 186, 142, 0.30) 0%, transparent 72%),
-    radial-gradient(52% 48% at 14% 86%, rgba(255, 255, 255, 0.88) 0%, transparent 72%),
-    radial-gradient(44% 44% at 48% 42%, rgba(186, 156, 118, 0.14) 0%, transparent 75%);
+  /* 奶油纸面不叠氛围渐变：空纸本身就是结构 */
+  --ambient-bg: none;
 
-  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 8px 26px rgba(34, 26, 18, 0.05), 0 1px 3px rgba(34, 26, 18, 0.03);
-  --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 14px 36px rgba(34, 26, 18, 0.08);
-  --shadow-pop: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 22px 54px rgba(28, 20, 12, 0.14);
+  --shadow-card: 0 1px 2px rgba(28, 27, 26, 0.04);
+  --shadow-float: 0 12px 32px rgba(28, 27, 26, 0.08), 0 1px 2px rgba(28, 27, 26, 0.04);
+  --shadow-pop: 0 24px 64px rgba(28, 27, 26, 0.16), 0 2px 6px rgba(28, 27, 26, 0.05);
 
-  --scroll-thumb: rgba(138, 120, 98, 0.36);
-  --scroll-thumb-hover: rgba(138, 120, 98, 0.56);
+  --scroll-thumb: rgba(74, 71, 65, 0.24);
+  --scroll-thumb-hover: rgba(74, 71, 65, 0.42);
 }
 
-/* ===== 黑夜主题：阳极氧化黑曜石 × 烟熏光学玻璃 × 哑光香槟金 ===== */
+/* ===== 黑夜主题：墨带世界（近黑纸面 × 奶油字 × 金/橄榄点缀） ===== */
 html[data-theme='dark'] {
-  --c-canvas: 11 10 9;
-  --c-canvas-deep: 7 6 6;
-  --c-surface: 20 17 15;
-  --c-panel: 27 23 20;
-  --c-panel-soft: 36 31 27;
+  --c-canvas: 18 17 16;
+  --c-canvas-deep: 12 11 10;
+  --c-surface: 25 25 24;
+  --c-panel: 32 31 29;
+  --c-panel-soft: 39 37 33;
 
-  --c-ink: 245 239 230;
-  --c-ink-soft: 206 194 178;
-  --c-ink-mute: 155 142 126;
+  --c-ink: 247 241 232;
+  --c-ink-soft: 214 204 189;
+  --c-ink-mute: 168 165 160;
 
-  --c-line: 54 46 39;
-  --c-line-soft: 42 36 30;
-  --c-line-strong: 82 70 58;
+  --c-line: 58 55 49;
+  --c-line-soft: 44 42 38;
+  --c-line-strong: 79 74 66;
 
-  --c-primary: 143 106 52;
-  --c-primary-deep: 168 125 62;
-  --c-primary-soft: 42 33 24;
-  --c-primary-line: 110 82 43;
+  --c-primary: 216 207 192;
+  --c-primary-deep: 239 230 214;
+  --c-primary-soft: 43 40 34;
+  --c-primary-line: 94 86 74;
 
-  --c-cta: 243 236 225;
-  --c-cta-deep: 255 251 245;
-  --c-cta-ink: 20 16 12;
+  --c-cta: 42 114 222;
+  --c-cta-deep: 75 134 234;
+  --c-cta-ink: 255 255 255;
 
-  --c-gold: 207 175 123;
-  --c-gold-deep: 232 204 153;
-  --c-gold-soft: 40 33 23;
-  --c-gold-line: 98 78 48;
+  --c-gold: 221 170 97;
+  --c-gold-deep: 236 201 138;
+  --c-gold-soft: 46 39 24;
+  --c-gold-line: 107 90 61;
 
-  --c-brand: 201 83 54;
-  --c-brand-deep: 232 114 84;
-  --c-brand-soft: 45 25 20;
-  --c-brand-line: 96 48 36;
+  --c-brand: 201 74 52;
+  --c-brand-deep: 245 138 112;
+  --c-brand-soft: 58 33 27;
+  --c-brand-line: 122 58 44;
 
-  --c-ok: 77 135 99;
-  --c-ok-deep: 124 196 150;
-  --c-ok-soft: 22 36 28;
-  --c-ok-line: 44 74 56;
+  --c-ok: 143 174 138;
+  --c-ok-deep: 195 214 184;
+  --c-ok-soft: 35 42 32;
+  --c-ok-line: 63 74 55;
 
-  --c-warn: 184 139 66;
-  --c-warn-deep: 223 180 106;
-  --c-warn-soft: 39 31 20;
-  --c-warn-line: 82 64 38;
+  --c-warn: 216 171 94;
+  --c-warn-deep: 236 201 138;
+  --c-warn-soft: 46 39 24;
+  --c-warn-line: 92 75 43;
 
-  --c-danger: 201 83 54;
-  --c-danger-deep: 232 114 84;
-  --c-danger-soft: 45 25 20;
-  --c-danger-line: 96 48 36;
+  --c-danger: 201 74 52;
+  --c-danger-deep: 245 138 112;
+  --c-danger-soft: 58 33 27;
+  --c-danger-line: 122 58 44;
 
-  --c-quote: 208 169 112;
-  --c-stage: 8 7 6;
-  --c-scrim: 6 5 4;
+  --c-quote: 217 168 154;
+  --c-stage: 6 6 5;
+  --c-scrim: 5 5 4;
 
-  /* 光学玻璃材质层变量（黑夜：烟熏蓝宝石晶面 + 白色微光边） */
-  --glass-bar-bg: rgba(20, 17, 15, 0.68);
-  --glass-stage-bg: rgba(24, 20, 17, 0.56);
-  --glass-panel-bg: rgba(32, 27, 23, 0.62);
-  --glass-rail-bg: rgba(24, 20, 17, 0.50);
-  --glass-specular: rgba(255, 246, 232, 0.14);
-  --glass-rim: rgba(255, 246, 232, 0.08);
-  --glass-rim-hover: rgba(207, 175, 123, 0.34);
+  /* 墨色舞台上的平面填充 */
+  --glass-bar-bg: rgb(18 17 16);
+  --glass-stage-bg: rgb(25 25 24);
+  --glass-panel-bg: rgb(32 31 29);
+  --glass-rail-bg: rgb(18 17 16);
+  --glass-specular: rgba(247, 241, 232, 0.06);
+  --glass-rim: rgb(58 55 49);
+  --glass-rim-hover: rgb(94 86 74);
 
-  --ambient-bg:
-    radial-gradient(58% 50% at 76% 12%, rgba(203, 168, 114, 0.15) 0%, transparent 70%),
-    radial-gradient(52% 48% at 14% 86%, rgba(112, 82, 50, 0.14) 0%, transparent 72%),
-    radial-gradient(40% 40% at 50% 48%, rgba(255, 255, 255, 0.025) 0%, transparent 75%);
+  --ambient-bg: none;
 
-  --shadow-card: inset 0 1px 0 rgba(255, 246, 232, 0.12), 0 14px 36px rgba(0, 0, 0, 0.42);
-  --shadow-float: inset 0 1px 0 rgba(255, 246, 232, 0.16), 0 20px 50px rgba(0, 0, 0, 0.52);
-  --shadow-pop: inset 0 1px 0 rgba(255, 246, 232, 0.18), 0 28px 68px rgba(0, 0, 0, 0.65);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.30);
+  --shadow-pop: 0 28px 70px rgba(0, 0, 0, 0.60), 0 2px 6px rgba(0, 0, 0, 0.40);
 
-  --scroll-thumb: rgba(207, 175, 123, 0.24);
-  --scroll-thumb-hover: rgba(207, 175, 123, 0.44);
+  --scroll-thumb: rgba(216, 207, 192, 0.24);
+  --scroll-thumb-hover: rgba(216, 207, 192, 0.44);
 }
 
 @layer base {
@@ -221,7 +224,7 @@ html[data-theme='dark'] {
   }
 
   :focus-visible {
-    outline: 2px solid rgb(var(--c-gold) / 0.8);
+    outline: 2px solid rgb(var(--c-primary) / 0.8);
     outline-offset: 2px;
   }
 
@@ -279,39 +282,27 @@ html[data-theme='dark'] {
     background-color: var(--scroll-thumb-hover);
   }
 
-  /* ===== 光学磨砂玻璃层（只用于 L1 结构壳层，L2 表单内部控件保持高对比清晰底） ===== */
+  /* ===== 平面纸面层（Oura：平面填充 + 发丝线，不用毛玻璃） ===== */
   .glass-bar {
     background-color: var(--glass-bar-bg);
-    backdrop-filter: blur(32px) saturate(165%);
-    -webkit-backdrop-filter: blur(32px) saturate(165%);
     border-bottom: 1px solid var(--glass-rim);
-    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.04);
   }
 
   .glass-rail {
     background-color: var(--glass-rail-bg);
-    backdrop-filter: blur(30px) saturate(155%);
-    -webkit-backdrop-filter: blur(30px) saturate(155%);
     border: 1px solid var(--glass-rim);
-    box-shadow: var(--shadow-card);
   }
 
-  /* 保留 `.paper-surface` 类名兼容旧引用，升级为通透光学玻璃台面 */
+  /* 保留 `.paper-surface` 类名兼容旧引用，语义是纸张台面（含 `.glass-stage` 旧名） */
   .paper-surface,
   .glass-stage {
     background-color: var(--glass-stage-bg);
-    backdrop-filter: blur(34px) saturate(160%);
-    -webkit-backdrop-filter: blur(34px) saturate(160%);
     border: 1px solid var(--glass-rim);
-    box-shadow: var(--shadow-card);
   }
 
   .glass-panel {
     background-color: var(--glass-panel-bg);
-    backdrop-filter: blur(26px) saturate(155%);
-    -webkit-backdrop-filter: blur(26px) saturate(155%);
     border: 1px solid var(--glass-rim);
-    box-shadow: var(--shadow-card);
     transition: border-color 220ms cubic-bezier(.22, 1, .36, 1),
       box-shadow 220ms cubic-bezier(.22, 1, .36, 1),
       transform 220ms cubic-bezier(.22, 1, .36, 1);
@@ -320,30 +311,7 @@ html[data-theme='dark'] {
   .glass-card-interactive:hover {
     border-color: var(--glass-rim-hover);
     box-shadow: var(--shadow-float);
-    transform: translateY(-2px);
-  }
-
-  /* 主按钮高奢流光扫过微动效 */
-  .cta-sheen {
-    position: relative;
-    overflow: hidden;
-  }
-  .cta-sheen::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: linear-gradient(
-      110deg,
-      transparent 22%,
-      rgba(246, 224, 178, 0.28) 48%,
-      transparent 74%
-    );
-    transform: translateX(-115%);
-    transition: transform 620ms cubic-bezier(.22, 1, .36, 1);
-  }
-  .cta-sheen:hover::after {
-    transform: translateX(115%);
+    transform: translateY(-1px);
   }
 
   /* 登录页左侧文字护航暗角：确保 3D 丝绸亮脊飘过时文字仍保持 AA 级高对比 */

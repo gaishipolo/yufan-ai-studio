@@ -6,9 +6,9 @@ export default {
   theme: {
     extend: {
       colors: {
-        /* ── 昼夜双主题光学玻璃色盘（值由 src/index.css :root / [data-theme="dark"] 驱动） ──
-           白天：暖石灰岩画布 + 纯净水晶磨砂玻璃 + 深浓缩棕墨 + 哑光香槟金点睛
-           黑夜：阳极氧化黑曜石 + 烟熏光学玻璃 + 暖象牙白字 + 古铜香槟金点睛 */
+        /* ── 昼夜双主题纸感色盘（值由 src/index.css :root / [data-theme="dark"] 驱动） ──
+           白天：Oura 暖纸奶油 + 白卡 + 暖石灰字 + 行动蓝主按钮 + 芥末金点缀
+           黑夜：墨带世界的近黑纸面 + 奶油字 + 金/橄榄点缀，蓝色仍是唯一 CTA */
         canvas: rgb('canvas'),
         'canvas-deep': rgb('canvas-deep'),
         surface: rgb('surface'),
@@ -24,27 +24,27 @@ export default {
           soft: rgb('line-soft'),
           strong: rgb('line-strong'),
         },
-        /* 行动与选中：白天为深浓缩棕（白字 16:1），黑夜为哑光古铜金（白字 ≥ 4.7:1） */
+        /* 行动与选中：暖石灰（Oura stone）承担字标、次级药丸、描边与焦点 */
         primary: {
           DEFAULT: rgb('primary'),
           deep: rgb('primary-deep'),
           soft: rgb('primary-soft'),
           line: rgb('primary-line'),
         },
-        /* 主按钮雕塑色：白天深浓缩棕配象牙字，黑夜温润象牙白配黑曜石字 */
+        /* 主按钮 = 唯一行动蓝（Oura action blue）：一屏最多一次 */
         cta: {
           DEFAULT: rgb('cta'),
           deep: rgb('cta-deep'),
           ink: rgb('cta-ink'),
         },
-        /* 哑光香槟金点缀色：克制点睛（激活微光、进度条、聚焦、Logo 质感） */
+        /* 芥末金/赭土点缀：数据、插画与克制点睛（不上按钮） */
         gold: {
           DEFAULT: rgb('gold'),
           deep: rgb('gold-deep'),
           soft: rgb('gold-soft'),
           line: rgb('gold-line'),
         },
-        /* 警示与进行中：暖赤陶红（与金棕同源暖调，不破坏整体克制感） */
+        /* 黏土/错误赤陶：警示与进行中（与金棕同源暖调） */
         brand: {
           DEFAULT: rgb('brand'),
           deep: rgb('brand-deep'),
@@ -82,8 +82,9 @@ export default {
         stat: ['36px', { lineHeight: '1.08' }],
         hero: ['42px', { lineHeight: '1.15' }],
       },
-      /* 全站主字体切换为 OPPO Sans（免费商用，Text/Display 光学调校 + 等宽数字），
-         保留 Noto Sans SC / 系统字体作为离线兜底，等宽数据仍走 JetBrains Mono。 */
+      /* 正文仍用 OPPO Sans（中性无衬线，承担「事实」）；
+         标题改用 Noto Serif SC（自托管，含拉丁子集）——
+         Oura 的 Editorial New 专有，按设计说明用高对比衬线替代。 */
       fontFamily: {
         sans: [
           '"OPPO Sans"',
@@ -97,12 +98,11 @@ export default {
           'sans-serif',
         ],
         serif: [
-          '"OPPO Sans"',
-          '"OPPO Sans 4.0"',
           '"Noto Serif SC"',
-          '"PingFang SC"',
-          '"Microsoft YaHei"',
-          'sans-serif',
+          '"Source Han Serif SC"',
+          '"Songti SC"',
+          '"STSong"',
+          'serif',
         ],
         mono: [
           '"JetBrains Mono"',
@@ -114,26 +114,27 @@ export default {
           'monospace',
         ],
       },
-      /* 光学玻璃圆角刻度：从硬直角升级为温润建筑圆角（与 check-visual-tokens.mjs 同步） */
+      /* Oura 圆角刻度（与 check-visual-tokens.mjs 同步）：
+         小徽章 4 / 小件 8 / 表单 12 / 卡片与面板 24 / 大幅媒体 40 / 药丸 999 */
       borderRadius: {
-        xs: '6px',
+        xs: '4px',
         sm: '8px',
-        md: '10px',
+        md: '12px',
         lg: '12px',
-        xl: '14px',
+        xl: '24px',
         '2xl': '16px',
         '3xl': '20px',
-        hero: '32px',
-        card: '16px',
-        panel: '20px',
+        hero: '40px',
+        card: '24px',
+        panel: '24px',
         pill: '999px',
       },
       boxShadow: {
         card: 'var(--shadow-card)',
         float: 'var(--shadow-float)',
         pop: 'var(--shadow-pop)',
-        ring: '0 0 0 3px rgb(var(--c-gold) / 0.24)',
-        selected: '0 0 0 2px rgb(var(--c-gold) / 0.55)',
+        ring: '0 0 0 3px rgb(var(--c-primary) / 0.24)',
+        selected: '0 0 0 2px rgb(var(--c-primary) / 0.55)',
         well: 'inset 0 1px 0 var(--glass-specular)',
         thumb: '0 2px 6px rgba(20, 14, 8, 0.14)',
         'inset-soft': 'inset 0 1px 2px rgba(20, 14, 8, 0.08)',
@@ -153,10 +154,11 @@ export default {
           'linear-gradient(180deg, rgba(10,8,6,.22) 0%, rgba(10,8,6,0) 32%, rgba(10,8,6,.56) 100%)',
         'login-glow':
           'radial-gradient(circle, rgba(203,176,130,.26), transparent 66%)',
-        'page-wash':
-          'linear-gradient(180deg, rgb(var(--c-surface)) 0%, rgb(var(--c-canvas)) 100%)',
+        /* 奶油纸面是平面：页底不再叠渐变 */
+        'page-wash': 'none',
+        /* 页头分栏线：石材发丝线，不再是香槟金渐变 */
         'gold-rule':
-          'linear-gradient(90deg, rgb(var(--c-gold)) 0%, rgb(var(--c-ink) / 0.55) 55%, transparent 100%)',
+          'linear-gradient(90deg, rgb(var(--c-primary)) 0%, rgb(var(--c-line-strong)) 60%, transparent 100%)',
       },
       zIndex: {
         media: '1',

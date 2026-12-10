@@ -14,8 +14,8 @@ code:
     - src/mocks/**
 
 design:
-  # 本仓库没有 app 自己的 DESIGN.md（docs/DESIGN.md 是 MiniMax 分析资料，
-  # 契约以 tailwind.config.js + docs/CODE_STYLE.md §3.5.1 为准）。
+  # 应用设计以上游仓库根 DESIGN.md（Oura）为准，Studio 落地契约见 studio/DESIGN.md；
+  # token 的唯一来源是 tailwind.config.js + src/index.css。
   designMd: DESIGN.md
 
 # 未登录可直达的页面。登录后的页面需要会话，当前脚本没有登录步骤支持，

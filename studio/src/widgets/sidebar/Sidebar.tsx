@@ -23,17 +23,17 @@ function SidebarItem({ item }: { item: ResolvedNavItem }) {
           'relative flex h-11 shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3.5 text-body transition-all duration-200 ease-smooth',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
           isActive
-            ? 'bg-panel font-semibold text-ink shadow-float ring-1 ring-inset ring-gold-line/80'
-            : 'font-medium text-ink-soft hover:bg-panel/55 hover:text-ink md:hover:translate-x-0.5',
+            ? 'bg-panel font-semibold text-ink ring-1 ring-inset ring-line'
+            : 'font-medium text-ink-soft hover:bg-panel/70 hover:text-ink md:hover:translate-x-0.5',
         )
       }
     >
       {({ isActive }) => (
         <>
           {isActive && (
-            <span className="absolute left-0 bottom-2.5 top-2.5 w-[3px] rounded-full bg-gold max-md:hidden" />
+            <span className="absolute left-0 bottom-2.5 top-2.5 w-[3px] rounded-full bg-primary max-md:hidden" />
           )}
-          <Icon size={18} className={isActive ? 'text-gold' : 'text-ink-mute'} />
+          <Icon size={18} className={isActive ? 'text-primary' : 'text-ink-mute'} />
           <span>{item.label}</span>
           {Badge && <Badge />}
         </>
@@ -79,7 +79,7 @@ function SidebarGroup({
         />
         <span className="truncate">{group.title}</span>
         {collapsed && hasActive && (
-          <span className="ml-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-gold" aria-hidden />
+          <span className="ml-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
         )}
       </button>
 
@@ -132,7 +132,7 @@ export function Sidebar() {
     <nav
       aria-label="主导航"
       className={cn(
-        /* 按方向 A 极净光学玻璃风：去掉厚重整栏外框，仅当前激活项浮起水晶玻璃胶囊 */
+        /* Oura 的 app-shell 行：当前激活项是一张纸白卡 + 石材指示条，不投影 */
         'flex gap-1.5 overflow-x-auto pb-2 pt-1 scrollbar-none',
         'md:sticky md:top-[82px] md:flex-col md:gap-0 md:overflow-visible md:px-1 md:pb-5 md:pt-1',
       )}

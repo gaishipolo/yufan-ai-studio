@@ -14,13 +14,13 @@ export function IconButton({ icon, label, tone = 'default', className, ...rest }
       aria-label={label}
       title={label}
       className={cn(
-        /* 方形微圆：纸感里的工具按钮是「一枚铅字块」，
-           不是药丸也不是圆点。 */
-        'grid h-[30px] w-[30px] place-items-center rounded-md transition-colors',
+        /* 圆形图标控件：Oura 的 button-icon-circular —— 白底面 + 发丝边（soft），
+           或安静的透明圆钮（default）。 */
+        'grid h-[30px] w-[30px] place-items-center rounded-full transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
         tone === 'default'
           ? 'text-ink-soft hover:bg-panel-soft hover:text-ink'
-          : 'bg-panel-soft text-ink-soft hover:bg-line-soft',
+          : 'border border-line bg-panel text-ink-soft hover:border-line-strong hover:text-ink',
         className,
       )}
       {...rest}

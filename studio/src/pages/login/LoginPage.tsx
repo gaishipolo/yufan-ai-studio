@@ -63,7 +63,7 @@ export default function LoginPage() {
 
       {/* 顶栏浮层：纯代码高精 YF Logo + 昼夜主题切换 */}
       <header className="relative z-10 mx-auto flex max-w-[1440px] items-center justify-between px-6 pt-6 md:px-12 md:pt-8">
-        <div className="flex items-center gap-3.5 rounded-pill border border-line/60 bg-panel/55 px-4 py-2 shadow-float backdrop-blur-2xl">
+        <div className="flex items-center gap-3.5 rounded-pill border border-line bg-panel px-4 py-2 shadow-card">
           <BrandMark size={36} />
           <div className="flex flex-col leading-none">
             <b className="text-lead font-semibold tracking-[.22em] text-ink">{APP_BRAND}</b>
@@ -83,23 +83,23 @@ export default function LoginPage() {
       {/* 主体：左宏大品牌叙事 + 右悬浮液态光学玻璃登录舱 */}
       <div className="relative z-10 mx-auto grid min-h-[calc(100vh-96px)] max-w-[1440px] items-center gap-10 px-6 py-10 md:grid-cols-[1.15fr_minmax(0,440px)] md:px-12 lg:gap-16">
         <aside className="hidden flex-col justify-center animate-fadeIn md:flex">
-          <div className="inline-flex w-fit items-center gap-2 rounded-pill border border-gold-line bg-panel/65 px-3.5 py-1.5 font-mono text-micro font-medium tracking-[.16em] text-gold-deep shadow-card backdrop-blur-xl">
+          <div className="inline-flex w-fit items-center gap-2 rounded-pill border border-line bg-panel px-3.5 py-1.5 font-mono text-micro font-medium tracking-[.16em] text-ink-mute shadow-card">
             <span className="h-1.5 w-1.5 rounded-full bg-gold" aria-hidden />
             AI CINEMA STUDIO · {APP_VERSION}
           </div>
 
-          <p className="mt-6 text-hero font-semibold leading-[1.16] tracking-[-.02em] text-ink">
+          <p className="mt-6 font-serif text-hero font-light leading-[1.1] tracking-[-.01em] text-ink">
             从一句创意
             <br />
             到可直接投放的短视频
           </p>
 
-          <p className="mt-5 max-w-[460px] text-lead leading-[1.7] text-ink">
+          <p className="mt-5 max-w-[460px] text-lead leading-[1.7] text-ink-soft">
             分镜、生成、素材与审核在同一条流水线上完成，
             团队按角色分工，权限精确到按钮。
           </p>
 
-          <div className="mt-8 max-w-[440px] rounded-panel border border-gold-line/60 bg-panel/65 p-5 shadow-float backdrop-blur-2xl">
+          <div className="mt-8 max-w-[440px] rounded-panel border border-line bg-panel p-5 shadow-card">
             <ul className="divide-y divide-line/70">
               {[
                 '全链路任务追踪，失败自动重试',
@@ -123,12 +123,12 @@ export default function LoginPage() {
         </aside>
 
         <main className="mx-auto w-full max-w-[420px] animate-popIn">
-          <div className="glass-panel rounded-panel border border-gold-line/70 p-7 shadow-pop sm:p-8">
+          <div className="rounded-panel border border-line bg-panel p-7 shadow-pop sm:p-8">
             <div className="mb-6">
-              <div className="font-mono text-micro font-medium tracking-[.2em] text-gold-deep">
+              <div className="font-mono text-micro font-medium tracking-[.2em] text-ink-mute">
                 STUDIO ACCESS
               </div>
-              <h1 className="mt-1.5 text-display font-semibold tracking-[-.01em] text-ink">
+              <h1 className="mt-1.5 font-serif text-display font-light tracking-[-.01em] text-ink">
                 登录
               </h1>
               <p className="mt-1.5 text-xs leading-[1.6] text-ink-mute">

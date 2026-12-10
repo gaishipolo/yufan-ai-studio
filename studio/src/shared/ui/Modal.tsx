@@ -196,7 +196,7 @@ export function Modal({
         )}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line-soft bg-panel px-4.5 py-[15px]">
-          <div id={titleId} className="font-serif text-lead font-semibold text-ink">
+          <div id={titleId} className="font-serif text-title font-light text-ink">
             {title}
           </div>
           <button

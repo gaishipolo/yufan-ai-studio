@@ -122,7 +122,7 @@ export function Segmented<T extends string = string>({
            形状统一成药丸，这一屏里就不会同时出现方槽和药丸两种语汇。
            它仍是滑块（不是实心蓝页签）—— 实心蓝在这个语言里
            表示「这里有个主按钮」，分段控件不该冒充主按钮。 */
-        'rounded-md bg-panel-soft p-0.5 ring-1 ring-inset ring-line',
+        'rounded-pill bg-panel-soft p-0.5 ring-1 ring-inset ring-line',
         className,
       )}
     >
@@ -132,7 +132,7 @@ export function Segmented<T extends string = string>({
         {thumb ? (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 bottom-0 left-0 rounded-sm bg-panel shadow-switch ring-1 ring-inset ring-line-strong transition-transform duration-200 ease-smooth motion-reduce:transition-none"
+            className="pointer-events-none absolute top-0 bottom-0 left-0 rounded-pill bg-panel shadow-switch ring-1 ring-inset ring-line-strong transition-transform duration-200 ease-smooth motion-reduce:transition-none"
             style={{transform: `translateX(${thumb.left}px)`, width: thumb.width}}
           />
         ) : null}
@@ -162,7 +162,7 @@ export function Segmented<T extends string = string>({
                 // `whitespace-nowrap` 不是装饰：按钮是 `flex-1`（basis 0），容器
                 // 按内容宽度收缩时，文字一旦能换行，min-content 就塌成一个字宽 ——
                 // 结果是「近 30 天」被拆成两行，滑块的实测位置也跟着错位。
-                'relative flex-1 whitespace-nowrap rounded-sm px-3 py-1 text-xs transition-colors duration-150',
+                'relative flex-1 whitespace-nowrap rounded-pill px-3 py-1 text-xs transition-colors duration-150',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
                 active ? 'font-semibold text-ink' : 'text-ink-mute hover:text-ink-soft',
                 disabled && 'cursor-not-allowed opacity-45 hover:text-ink-mute',

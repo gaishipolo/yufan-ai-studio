@@ -6,12 +6,13 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary:
-    'cta-sheen bg-cta text-cta-ink border border-cta shadow-card hover:bg-cta-deep hover:-translate-y-px active:translate-y-0',
+  /* 行动蓝只出现在这里：全站唯一的主转化药丸 */
+  primary: 'bg-cta text-cta-ink border border-cta hover:bg-cta-deep',
+  /* 其余动作一律暖石灰描边药丸，安静、不抢主按钮 */
   secondary:
-    'bg-panel/85 text-ink-soft border border-line-strong hover:border-gold-line hover:text-ink hover:bg-panel',
-  ghost: 'bg-transparent text-ink-soft border border-transparent hover:bg-panel/70 hover:text-ink',
-  danger: 'bg-danger text-white border border-danger hover:brightness-95',
+    'bg-transparent text-primary border border-primary/40 hover:border-primary hover:bg-primary-soft hover:text-ink',
+  ghost: 'bg-transparent text-ink-soft border border-transparent hover:bg-panel-soft hover:text-ink',
+  danger: 'bg-danger text-white border border-danger hover:bg-danger-deep',
 };
 
 const SIZES: Record<ButtonSize, string> = {
@@ -38,7 +39,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={rest.type ?? 'button'}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium tracking-[.02em] transition-all duration-200 ease-smooth',
+        'inline-flex items-center justify-center whitespace-nowrap rounded-pill font-semibold transition-colors duration-200 ease-smooth',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
         'focus-visible:ring-offset-1 focus-visible:ring-offset-panel',
         'disabled:cursor-not-allowed disabled:opacity-50',

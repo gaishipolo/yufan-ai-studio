@@ -36,7 +36,7 @@ export function PanelHeader({
   const heading = (
     <>
       <h2 className="text-lead font-semibold tracking-[-.01em] text-ink">{title}</h2>
-      {meta && <span className="font-mono text-meta font-medium tabular-nums text-gold">{meta}</span>}
+      {meta && <span className="font-mono text-meta font-medium tabular-nums text-gold-deep">{meta}</span>}
     </>
   );
 

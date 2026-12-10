@@ -1,3 +1,9 @@
+## Design system
+
+- Follow `DESIGN.md` at the repository root for all UI work: layout, color, type, spacing and components. The Studio implementation contract is `studio/DESIGN.md`.
+- Use its tokens through the exported theme (Tailwind classes or CSS variables). Never hard-code hex, px or font values.
+- Before finishing UI work, check the result against `DESIGN.md`.
+
 ## 代理技能
 
 ### 问题跟踪器
