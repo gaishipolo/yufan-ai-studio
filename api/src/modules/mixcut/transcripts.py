@@ -49,7 +49,7 @@ __all__ = [
 
 _TERMINAL_STATUSES = {"succeeded", "failed"}
 
-#: C0e 前临时阈值；单句或相邻 2 句窗口任一命中即冲突。
+#: C0e 首版冻结阈值（0.85 / 2 句 / 6 字）；单句或相邻 2 句窗口任一命中即冲突。
 VOICEOVER_SIMILARITY_THRESHOLD = 0.85
 VOICEOVER_WINDOW_SENTENCES = 2
 VOICEOVER_MIN_NORMALIZED_CHARS = 6
