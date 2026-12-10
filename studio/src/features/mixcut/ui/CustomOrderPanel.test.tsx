@@ -10,6 +10,7 @@ import type {
   MixcutOrderIn,
   MixcutProductOut,
   MixcutTagOut,
+  MixcutVoiceoverStatusOut,
 } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
 import { asOrderConfig } from '../model/defaults';
@@ -28,6 +29,7 @@ const {
   foldersRefetch,
   estimateMutate,
   createMutate,
+  prepareMutate,
   saveFrameworkCreate,
   manageFrameworks,
   toastMock,
@@ -52,6 +54,7 @@ const {
     foldersRefetch: vi.fn(),
     estimateMutate: vi.fn(),
     createMutate: vi.fn(),
+    prepareMutate: vi.fn(),
     saveFrameworkCreate: vi.fn(),
     manageFrameworks: vi.fn(),
     toastMock: vi.fn(),
@@ -87,6 +90,7 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
     data: estimateRef.current ?? ESTIMATE,
   }),
   useCreateMixcutOrder: () => ({ mutate: createMutate, isPending: false }),
+  usePrepareMixcutVoiceover: () => ({ mutate: prepareMutate, isPending: false }),
   useSaveMixcutFramework: () => ({
     create: { mutate: saveFrameworkCreate, isPending: false },
     update: { mutate: vi.fn(), isPending: false },
@@ -102,6 +106,28 @@ const CATEGORIES: MixcutCategoryOut[] = [
   { id: 'cat_back', name: '后段', sortOrder: 2, assetCount: 1, frameworkCount: 0 },
 ];
 const TAGS: MixcutTagOut[] = [];
+
+type PrepareOptions = {
+  onSuccess: (data: MixcutVoiceoverStatusOut) => void;
+  onError: (error: unknown) => void;
+};
+
+const VOICEOVER_READY: MixcutVoiceoverStatusOut = {
+  enabled: true,
+  model: 'demo-asr',
+  modelVersion: 'demo-v1',
+  language: 'zh',
+  total: 1,
+  succeeded: 1,
+  pending: 0,
+  running: 0,
+  failed: 0,
+  noAudio: 0,
+  ready: true,
+  enqueued: 0,
+  failedAssetIds: [],
+  failedTruncated: false,
+};
 
 const PRODUCTS: MixcutProductOut[] = [
   { id: 'prod_1', name: '春装', sortOrder: 1, assetCount: 4 },
@@ -151,6 +177,7 @@ describe('创建工单 · 选产品与段候选数', () => {
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     estimateRef.current = null;
     estimateErrorRef.current = false;
   });
@@ -199,6 +226,71 @@ describe('创建工单 · 选产品与段候选数', () => {
     await waitFor(() => expect(screen.getByText('3 条可选')).toBeInTheDocument());
     expect(screen.getByText('1 条可选')).toBeInTheDocument();
     expect(screen.getByText('s_2 段差 1 条（候选 1）')).toBeInTheDocument();
+  });
+
+  it('口播开关默认关；打开后 body=true、面板出现，关闭后 body=false 且面板消失', async () => {
+    const user = userEvent.setup();
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(lastEstimateBody().config?.dedupe?.voiceover).toBe(false);
+
+    const toggle = screen.getByRole('checkbox', {
+      name: '口播去重（同一句只说一次）',
+    });
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe?.voiceover).toBe(true),
+    );
+    expect(screen.getByRole('button', { name: '准备口播转写' })).toBeVisible();
+
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe?.voiceover).toBe(false),
+    );
+    expect(
+      screen.queryByRole('button', { name: '准备口播转写' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('无产品时准备按钮禁用', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(
+      screen.getByRole('checkbox', { name: '口播去重（同一句只说一次）' }),
+    );
+    expect(screen.getByRole('button', { name: '准备口播转写' })).toBeDisabled();
+  });
+
+  it('准备完成后重新触发 estimate，参数是当前 config/cutCount', async () => {
+    const user = userEvent.setup();
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    await user.click(
+      screen.getByRole('checkbox', { name: '口播去重（同一句只说一次）' }),
+    );
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe?.voiceover).toBe(true),
+    );
+    prepareMutate.mockImplementation((_: unknown, options: PrepareOptions) => {
+      options.onSuccess(VOICEOVER_READY);
+    });
+    const before = estimateMutate.mock.calls.length;
+
+    await user.click(screen.getByRole('button', { name: '准备口播转写' }));
+
+    expect(prepareMutate).toHaveBeenCalledTimes(1);
+    expect(prepareMutate.mock.calls[0][0]).toMatchObject({
+      productId: 'prod_1',
+      retryFailed: false,
+    });
+    await waitFor(() =>
+      expect(estimateMutate.mock.calls.length).toBeGreaterThan(before),
+    );
+    expect(lastEstimateBody().config?.dedupe?.voiceover).toBe(true);
+    expect(lastEstimateBody().cutCount).toBe(1);
+    expect(screen.getByText('已就绪，可以提交')).toBeInTheDocument();
   });
 
   it('默认请求体带 dedupe.none；选档位后 estimate/create 都带上', async () => {
@@ -492,6 +584,7 @@ describe('创建工单 · 数值输入夹紧', () => {
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     saveFrameworkCreate.mockReset();
     toastMock.mockReset();
     estimateRef.current = null;
@@ -603,6 +696,7 @@ describe('创建工单 · 全局上限反馈回路', () => {
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     saveFrameworkCreate.mockReset();
     toastMock.mockReset();
     estimateRef.current = null;
@@ -733,6 +827,7 @@ describe('创建工单 · 查询失败与被当成空数据区分', () => {
     frameworksRefetch.mockReset();
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     saveFrameworkCreate.mockReset();
     toastMock.mockReset();
     estimateRef.current = null;
@@ -958,6 +1053,7 @@ describe('创建工单 · 窄屏结构与预估区顺序', () => {
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     estimateRef.current = null;
     estimateErrorRef.current = false;
   });
@@ -1038,6 +1134,7 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     manageFrameworks.mockReset();
     frameworksRefetch.mockReset();
     frameworksState.current = frameworksOf([FRAMEWORK]);
@@ -1174,6 +1271,7 @@ describe('创建工单 · 预估条数不足的原因', () => {
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     estimateRef.current = null;
     estimateErrorRef.current = false;
   });
@@ -1289,6 +1387,7 @@ describe('创建工单 · 片段时长映射', () => {
     };
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     estimateRef.current = null;
     estimateErrorRef.current = false;
   });
@@ -1327,6 +1426,7 @@ describe('创建工单 · 倍速/音量/转场映射', () => {
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     estimateRef.current = null;
     estimateErrorRef.current = false;
   });
@@ -1391,6 +1491,7 @@ describe('创建工单 · 字幕与配乐', () => {
     };
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     estimateRef.current = null;
     estimateErrorRef.current = false;
   });
@@ -1510,6 +1611,7 @@ describe('创建工单 · 打磨批（窄屏/按钮/入口高度）', () => {
     };
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     estimateRef.current = null;
     estimateErrorRef.current = false;
   });
@@ -1562,6 +1664,7 @@ describe('创建工单 · 字幕字节上限', () => {
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
     estimateMutate.mockReset();
     createMutate.mockReset();
+    prepareMutate.mockReset();
     estimateRef.current = null;
     estimateErrorRef.current = false;
   });

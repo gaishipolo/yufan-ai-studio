@@ -28,6 +28,7 @@ import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
 import { MixcutDedupeFields } from './MixcutDedupeFields';
+import { MixcutVoiceoverPanel } from './MixcutVoiceoverPanel';
 import { FrameworkPicker } from './FrameworkPicker';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
 
@@ -403,6 +404,17 @@ export function CustomOrderPanel({
           onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
         />
 
+        {config.dedupe?.voiceover === true && (
+          <MixcutVoiceoverPanel
+            productId={productId || undefined}
+            config={config}
+            frameworkId={templateId || undefined}
+            onPrepared={() => {
+              if (productId) estimateOrder({ productId, config, cutCount });
+            }}
+          />
+        )}
+
         <OrderMediaFields
           config={config}
           onChange={(patch) => setConfig((current) => ({ ...current, ...patch }))}
@@ -498,6 +510,7 @@ export function CustomOrderPanel({
           categoryName={categoryName}
           activeId={templateId}
           variant="modal"
+          className="p-4.5"
           isLoading={frameworkQuery.isLoading}
           isError={frameworkQuery.isError}
           error={frameworkQuery.error}

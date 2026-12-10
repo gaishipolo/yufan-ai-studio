@@ -155,3 +155,65 @@ describe('画面扰动开关', () => {
     expect(screen.getByText(/重试不换参数/)).toBeInTheDocument();
   });
 });
+describe('口播去重开关', () => {
+  it('旧配置缺 voiceover 时默认关闭，打开/关闭回传并保留 A/B 设置', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const view = renderFields({
+      dedupe: { overlap: 'strong', visual: true },
+      onChange,
+    });
+
+    const toggle = screen.getByRole('checkbox', {
+      name: '口播去重（同一句只说一次）',
+    });
+    expect(toggle).not.toBeChecked();
+
+    await user.click(toggle);
+    expect(onChange).toHaveBeenLastCalledWith({
+      overlap: 'strong',
+      visual: true,
+      voiceover: true,
+    });
+
+    view.rerender(
+      <MixcutDedupeFields
+        dedupe={{ overlap: 'strong', visual: true, voiceover: true }}
+        assetMaxUsesPerOrder={1}
+        context="order"
+        onChange={onChange}
+      />,
+    );
+    onChange.mockClear();
+    await user.click(
+      screen.getByRole('checkbox', { name: '口播去重（同一句只说一次）' }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith({
+      overlap: 'strong',
+      visual: true,
+      voiceover: false,
+    });
+  });
+
+  it('提示固定高度说明只用已转写素材', () => {
+    renderFields({ dedupe: { overlap: 'none', visual: false, voiceover: true } });
+
+    const hint = screen.getByText(/提交只使用已转写素材/);
+    expect(hint.textContent).toContain('首次使用需先准备口播转写');
+    expect(hint.className).toContain('min-h-10');
+  });
+
+  it('关闭时不显示口播说明，但提示区仍预留高度', () => {
+    renderFields({ dedupe: { overlap: 'none', visual: false, voiceover: false } });
+
+    expect(screen.queryByText(/提交只使用已转写素材/)).not.toBeInTheDocument();
+  });
+
+  it('框架上下文提示带「这份配方」', () => {
+    renderFields({
+      dedupe: { overlap: 'none', visual: false, voiceover: true },
+      context: 'framework',
+    });
+    expect(screen.getByText(/这份配方：.*提交只使用已转写素材/)).toBeInTheDocument();
+  });
+});

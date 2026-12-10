@@ -202,7 +202,7 @@ describe('框架管理 · 素材重合率档位', () => {
     await user.click(screen.getByRole('button', { name: '保存框架' }));
 
     expect(h.createMutate.mock.calls[0][0]).toMatchObject({
-      config: { dedupe: { overlap: 'none', visual: false } },
+      config: { dedupe: { overlap: 'none', visual: false, voiceover: false } },
     });
   });
 
@@ -256,6 +256,44 @@ describe('框架管理 · 素材重合率档位', () => {
     );
     expect(
       screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
+    ).toBeChecked();
+  });
+
+  it('口播开关默认关；保存/回读保留，且框架抽屉没有准备面板', async () => {
+    const user = userEvent.setup();
+    h.list.current = {
+      data: [FRAMEWORK],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    renderDrawer();
+
+    await user.click(screen.getByRole('button', { name: /日常配方/ }));
+    const toggle = screen.getByRole('checkbox', {
+      name: '口播去重（同一句只说一次）',
+    });
+    expect(toggle).not.toBeChecked();
+    expect(
+      screen.queryByRole('button', { name: '准备口播转写' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { dedupe: { voiceover: true } } },
+    });
+
+    const options = h.updateMutate.mock.calls[0][1] as {
+      onSuccess: (framework: MixcutFrameworkOut) => void;
+    };
+    const saved: MixcutFrameworkOut = {
+      ...FRAMEWORK,
+      config: { ...FRAMEWORK.config, dedupe: { overlap: 'none', voiceover: true } },
+    };
+    act(() => options.onSuccess(saved));
+    expect(
+      screen.getByRole('checkbox', { name: '口播去重（同一句只说一次）' }),
     ).toBeChecked();
   });
 

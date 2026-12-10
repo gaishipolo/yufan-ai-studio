@@ -20,6 +20,7 @@ import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
 import { MixcutDedupeFields } from './MixcutDedupeFields';
+import { MixcutVoiceoverPanel } from './MixcutVoiceoverPanel';
 import { OrderMediaFields } from './CustomOrderPanel';
 
 export function EditDraftModal({
@@ -219,6 +220,13 @@ export function EditDraftModal({
           context="order"
           onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
         />
+        {config.dedupe?.voiceover === true && (
+          <MixcutVoiceoverPanel
+            productId={productId || undefined}
+            config={config}
+            onPrepared={retryEstimate}
+          />
+        )}
         <OrderMediaFields
           config={config}
           onChange={(patch) => setConfig((current) => ({ ...current, ...patch }))}

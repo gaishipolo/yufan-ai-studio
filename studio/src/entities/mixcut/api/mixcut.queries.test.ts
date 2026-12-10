@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   MixcutClassifyApplyOut,
+  MixcutVoiceoverStatusOut,
   MixcutClassifyTaskOut,
   MixcutClassifyTaskSummaryOut,
   MixcutOrderOut,
@@ -23,6 +24,7 @@ import {
   useMixcutClassifyHistory,
   useMoveMixcutAssets,
   usePatchMixcutAsset,
+  usePrepareMixcutVoiceover,
   useRemoveMixcutAsset,
   useRetryMixcutCut,
   useReviewMixcutCut,
@@ -433,5 +435,49 @@ describe('订单写操作：单条详情及时刷新', () => {
     expect(snapshot?.pendingCount).toBe(0);
     expect(snapshot?.reviews).toHaveLength(1);
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+});
+
+
+describe('口播准备 mutation', () => {
+  it('调用同一 prepare 端点，body 原样透传', async () => {
+    const response: MixcutVoiceoverStatusOut = {
+      enabled: true,
+      model: 'demo-asr',
+      modelVersion: 'demo-v1',
+      language: 'zh',
+      total: 0,
+      succeeded: 0,
+      pending: 0,
+      running: 0,
+      failed: 0,
+      noAudio: 0,
+      ready: false,
+      enqueued: 0,
+      failedAssetIds: [],
+      failedTruncated: false,
+    };
+    const spy = vi.spyOn(mixcutApi, 'prepareVoiceover').mockResolvedValue(response);
+    const client = new QueryClient({
+      defaultOptions: { mutations: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => usePrepareMixcutVoiceover(), { wrapper });
+    const body = {
+      productId: 'prod_1',
+      config: {
+        schemaVersion: 2 as const,
+        segments: [{ key: 's1', categoryId: 'cat_front', tagIds: [] }],
+        dedupe: { voiceover: true },
+      },
+      retryFailed: true,
+    };
+
+    await act(async () => {
+      await result.current.mutateAsync(body);
+    });
+
+    expect(spy).toHaveBeenCalledWith(body);
   });
 });

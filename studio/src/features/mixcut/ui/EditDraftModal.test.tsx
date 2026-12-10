@@ -1,7 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MixcutCategoryOut, MixcutOrderOut } from '@/shared/api/schema';
+import type {
+  MixcutCategoryOut,
+  MixcutOrderOut,
+  MixcutVoiceoverStatusOut,
+} from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
 import { EditDraftModal } from './EditDraftModal';
 
@@ -15,6 +19,7 @@ const h = vi.hoisted(() => ({
   reviewers: { current: {} as Record<string, unknown> },
   estimate: { current: {} as Record<string, unknown> },
   estimateMutate: vi.fn(),
+  prepareMutate: vi.fn(),
   updateMutate: vi.fn(),
   productsRefetch: vi.fn(),
   foldersRefetch: vi.fn(),
@@ -25,6 +30,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useUpdateMixcutDraft: () => ({ mutate: h.updateMutate, isPending: false }),
   useEstimateMixcutOrder: () => ({ ...h.estimate.current, mutate: h.estimateMutate }),
+  usePrepareMixcutVoiceover: () => ({ mutate: h.prepareMutate, isPending: false }),
   useMixcutProducts: () => h.products.current,
   useMixcutFolders: () => h.folders.current,
   useMixcutReviewers: () => h.reviewers.current,
@@ -55,6 +61,28 @@ const ORDER: MixcutOrderOut = {
     segments: [{ key: 's1', categoryId: 'cat_front', tagIds: [] }],
   },
   createdAt: '2026-12-01T00:00:00Z',
+};
+
+type PrepareOptions = {
+  onSuccess: (data: MixcutVoiceoverStatusOut) => void;
+  onError: (error: unknown) => void;
+};
+
+const VOICEOVER_READY: MixcutVoiceoverStatusOut = {
+  enabled: true,
+  model: 'demo-asr',
+  modelVersion: 'demo-v1',
+  language: 'zh',
+  total: 1,
+  succeeded: 1,
+  pending: 0,
+  running: 0,
+  failed: 0,
+  noAudio: 0,
+  ready: true,
+  enqueued: 0,
+  failedAssetIds: [],
+  failedTruncated: false,
 };
 
 const ORDER_WITH_LIMITS: MixcutOrderOut = {
@@ -89,6 +117,7 @@ function renderModal(order: MixcutOrderOut | null = ORDER) {
 
 beforeEach(() => {
   h.estimateMutate.mockReset();
+  h.prepareMutate.mockReset();
   h.updateMutate.mockReset();
   h.productsRefetch.mockReset();
   h.foldersRefetch.mockReset();
@@ -552,6 +581,60 @@ describe('草稿编辑 · 素材重合率档位', () => {
     expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
       body: { config: { dedupe: { visual: true } } },
     });
+  });
+});
+
+describe('草稿编辑 · 口播准备面板', () => {
+  it('旧草稿未动口播时保存不补写 voiceover', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER);
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+
+    expect(h.updateMutate).toHaveBeenCalledTimes(1);
+    const body = h.updateMutate.mock.calls[0][0].body as {
+      config: { dedupe?: unknown };
+    };
+    expect(body.config.dedupe).toBeUndefined();
+  });
+
+  it('旧草稿 voiceover 默认关且不渲染面板；打开后保存 body=true', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER);
+
+    const toggle = screen.getByRole('checkbox', {
+      name: '口播去重（同一句只说一次）',
+    });
+    expect(toggle).not.toBeChecked();
+    expect(
+      screen.queryByRole('button', { name: '准备口播转写' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: '准备口播转写' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { dedupe: { voiceover: true } } },
+    });
+  });
+
+  it('准备完成后重新触发 estimate', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER);
+    await user.click(
+      screen.getByRole('checkbox', { name: '口播去重（同一句只说一次）' }),
+    );
+    h.prepareMutate.mockImplementation((_: unknown, options: PrepareOptions) => {
+      options.onSuccess(VOICEOVER_READY);
+    });
+    const before = h.estimateMutate.mock.calls.length;
+
+    await user.click(screen.getByRole('button', { name: '准备口播转写' }));
+
+    expect(h.prepareMutate).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(h.estimateMutate.mock.calls.length).toBeGreaterThan(before),
+    );
   });
 });
 

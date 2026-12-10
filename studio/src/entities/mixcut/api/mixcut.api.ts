@@ -48,6 +48,8 @@ import type {
   MixcutTaxonomyNameIn,
   MixcutTaxonomyOut,
   MixcutTaxonomyPatchIn,
+  MixcutVoiceoverPrepareIn,
+  MixcutVoiceoverStatusOut,
   Page,
 } from '@/shared/api/schema';
 
@@ -185,6 +187,9 @@ export const mixcutApi = {
   getLimits: () => api.get<MixcutLimitsOut>('/mixcut/limits'),
   estimateOrder: (body: MixcutEstimateIn) =>
     api.post<MixcutEstimateOut>('/mixcut/orders/estimate', body),
+  // 口播预转写：只入队、不等待；重复调用同一 body 就是轮询（幂等）。
+  prepareVoiceover: (body: MixcutVoiceoverPrepareIn) =>
+    api.post<MixcutVoiceoverStatusOut>('/mixcut/orders/voiceover-prepare', body),
   // 补充/取消选择器：一次解析一段，返回硬边界内的原片与范围/池子标记
   previewPool: (body: MixcutPoolPreviewIn) =>
     api.post<MixcutPoolPreviewOut>('/mixcut/orders/pool-preview', body),

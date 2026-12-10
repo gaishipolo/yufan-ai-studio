@@ -32,7 +32,7 @@ export function defaultOrderConfig(categories: MixcutCategoryOut[]): MixcutOrder
     schemaVersion: 2,
     segments: defaultSegments(categories),
     limits: { assetMaxUsesPerOrder: 1 },
-    dedupe: { overlap: 'none', visual: false },
+    dedupe: { overlap: 'none', visual: false, voiceover: false },
   };
 }
 
@@ -48,7 +48,7 @@ export function defaultFrameworkConfig(
       tagIds,
     })),
     limits: { assetMaxUsesPerOrder: 1 },
-    dedupe: { overlap: 'none', visual: false },
+    dedupe: { overlap: 'none', visual: false, voiceover: false },
   };
 }
 

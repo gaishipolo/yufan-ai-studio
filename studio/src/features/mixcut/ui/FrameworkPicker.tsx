@@ -22,6 +22,7 @@ export function FrameworkPicker({
   onApply,
   onRetry,
   onManage,
+  className,
 }: {
   frameworks: MixcutFrameworkOut[];
   categoryName: Map<string, string>;
@@ -33,6 +34,7 @@ export function FrameworkPicker({
   onApply: (id: string) => void;
   onRetry: () => void;
   onManage?: () => void;
+  className?: string;
 }) {
   const inline = variant === 'inline';
   const empty = !isLoading && !isError && frameworks.length === 0;
@@ -46,7 +48,8 @@ export function FrameworkPicker({
         inline
           ? // 固定高度：加载/空态/多卡都不改变入口区高度，超长内部滚动
             'h-64 sm:h-72 rounded-panel border border-line bg-panel-soft p-3'
-          : 'max-h-[62vh] p-4.5',
+          : 'max-h-[62vh]',
+        className,
       )}
     >
       {isError && (

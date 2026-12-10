@@ -11,6 +11,7 @@ import type {
   MixcutOrderConfig,
   MixcutOrderOut,
   MixcutTagOut,
+  MixcutVoiceoverStatusOut,
   Page,
 } from '@/shared/api/schema';
 import { HttpError, type MockContext, type MockRoute } from '@/mocks/kernel';
@@ -20,8 +21,9 @@ import { HttpError, type MockContext, type MockRoute } from '@/mocks/kernel';
  * 分类审核覆盖「任务历史 → 审核建议 → 应用」这一条演示链路：一条已完成的演示
  * 任务、演示素材与类别/标签词表。
  *
- * 建单/预估/范围限制补了三条路由（POST /mixcut/orders、POST /mixcut/orders/estimate、
- * GET /mixcut/limits），让创建工单页与框架编辑器在纯 mock 下能拿到结构与契约一致
+ * 建单/预估/范围限制/口播准备补了四条路由（POST /mixcut/orders、POST /mixcut/orders/estimate、
+ * POST /mixcut/orders/voiceover-prepare、GET /mixcut/limits），让创建工单页与框架编辑器
+ * 在纯 mock 下能拿到结构与契约一致
  * 的响应；产品、目录、框架列表、草稿保存、任务中心列表等其他接口仍未 mock（仍走
  * 真实后端，缺路由时 adapter 返回 501）。因此本 mock 不构成「选产品 → 建单 →
  * 任务中心」的端到端链路。
@@ -160,11 +162,28 @@ function tagBelongsTo(tagId: string, categoryId: string): boolean {
 /** 与当前运维全局一致；纯演示常量，不读取真实配置。 */
 const DEMO_GLOBAL_CUT_MAX_DURATION_SEC = 90;
 
+const DEMO_VOICEOVER_STATUS: MixcutVoiceoverStatusOut = {
+  enabled: false,
+  model: 'demo-asr',
+  modelVersion: 'demo-asr-v1',
+  language: 'zh',
+  total: 0,
+  succeeded: 0,
+  pending: 0,
+  running: 0,
+  failed: 0,
+  noAudio: 0,
+  ready: false,
+  enqueued: 0,
+  failedAssetIds: [],
+  failedTruncated: false,
+};
+
 const DEMO_ORDER_CONFIG: MixcutOrderConfig = {
   schemaVersion: 2,
   segments: [{ key: 'demo_s_1', categoryId: 'demo_cat_front', tagIds: [] }],
   limits: { assetMaxUsesPerOrder: 1 },
-  dedupe: { overlap: 'none', visual: false },
+  dedupe: { overlap: 'none', visual: false, voiceover: false },
 };
 
 function requireProductId(body: Record<string, unknown>): string {
@@ -224,6 +243,22 @@ export const routes: MockRoute[] = [
         maxDurationSec: Math.min(15 * segmentCount, cutMaxDurationSec),
         cutMaxDurationSec,
         globalCutMaxDurationSec: DEMO_GLOBAL_CUT_MAX_DURATION_SEC,
+        voiceover: config?.dedupe?.voiceover
+          ? { ...DEMO_VOICEOVER_STATUS, enabled: true }
+          : null,
+      };
+    },
+  },
+  {
+    method: 'POST',
+    // 只回结构与开关状态；不伪造转写成功/失败，也不触发 ASR。
+    pattern: /^\/mixcut\/orders\/voiceover-prepare$/,
+    handler: (ctx): MixcutVoiceoverStatusOut => {
+      requireProductId(ctx.body);
+      const config = (ctx.body.config ?? null) as MixcutOrderConfig | null;
+      return {
+        ...DEMO_VOICEOVER_STATUS,
+        enabled: config?.dedupe?.voiceover === true,
       };
     },
   },

@@ -31,6 +31,7 @@ export function MixcutDedupeFields({
 }) {
   const overlap = dedupe?.overlap ?? 'none';
   const visual = dedupe?.visual ?? false;
+  const voiceover = dedupe?.voiceover ?? false;
   const showCapHint = overlap !== 'none' && assetMaxUsesPerOrder <= 1;
   const capHint =
     context === 'framework'
@@ -40,6 +41,10 @@ export function MixcutDedupeFields({
     context === 'framework'
       ? '这份配方：放大 7–10%、旋转 0.3–0.6°、调色、提速 2–3%；重试不换参数。'
       : '放大 7–10%、旋转 0.3–0.6°、调色、提速 2–3%；重试不换参数。';
+  const voiceoverHint =
+    context === 'framework'
+      ? '这份配方：提交只使用已转写素材；首次使用需先准备口播转写。'
+      : '提交只使用已转写素材；首次使用需先准备口播转写。';
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -68,6 +73,18 @@ export function MixcutDedupeFields({
       {/* 关闭时同样预留高度：开关切换不推动下方表单。 */}
       <p className="min-h-10 text-meta leading-5 text-ink-mute">
         {visual ? visualHint : ''}
+      </p>
+
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Switch
+          checked={voiceover}
+          onChange={(checked) => onChange({ ...dedupe, voiceover: checked })}
+        >
+          口播去重（同一句只说一次）
+        </Switch>
+      </div>
+      <p className="min-h-10 text-meta leading-5 text-ink-mute">
+        {voiceover ? voiceoverHint : ''}
       </p>
     </div>
   );

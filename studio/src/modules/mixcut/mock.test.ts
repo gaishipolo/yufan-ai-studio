@@ -10,6 +10,7 @@ import type {
   MixcutLimitsOut,
   MixcutOrderConfig,
   MixcutOrderOut,
+  MixcutVoiceoverStatusOut,
   Page,
 } from '@/shared/api/schema';
 
@@ -215,6 +216,7 @@ describe('混剪建单/预估 mock · 建单', () => {
     expect(submitted.body.data.config?.dedupe).toEqual({
       overlap: 'none',
       visual: false,
+      voiceover: false,
     });
   });
 
@@ -225,11 +227,71 @@ describe('混剪建单/预估 mock · 建单', () => {
   });
 });
 
+describe('混剪建单/预估 mock · 口播状态', () => {
+  it('voiceover 开启时 estimate 返回全 0 演示状态，不伪造转写', async () => {
+    const response = await call<MixcutEstimateOut>('POST', '/mixcut/orders/estimate', {
+      data: {
+        productId: 'demo_prod',
+        cutCount: 1,
+        previewSeed: 'voice-seed',
+        config: {
+          ...DEMO_CONFIG,
+          dedupe: { overlap: 'none', visual: false, voiceover: true },
+        },
+      },
+    });
+
+    expect(response.body.data.voiceover).toMatchObject({
+      enabled: true,
+      total: 0,
+      succeeded: 0,
+      pending: 0,
+      ready: false,
+    });
+  });
+});
+
 describe('混剪范围限制 mock · 只读', () => {
   it('返回当前运维全局成片上限，只含这一个字段', async () => {
     const response = await call<MixcutLimitsOut>('GET', '/mixcut/limits');
 
     expect(response.status).toBe(200);
     expect(response.body.data).toEqual({ cutMaxDurationSec: 90 });
+  });
+});
+
+
+describe('混剪口播准备 mock · 结构与开关', () => {
+  it('voiceover=false 返回 enabled=false，所有计数为 0；打开后 enabled=true 但仍不伪造转写', async () => {
+    const off = await call<MixcutVoiceoverStatusOut>(
+      'POST',
+      '/mixcut/orders/voiceover-prepare',
+      {
+        data: {
+          productId: 'demo_prod',
+          config: { ...DEMO_CONFIG, dedupe: { overlap: 'none', voiceover: false } },
+        },
+      },
+    );
+    expect(off.status).toBe(200);
+    expect(off.body.data.enabled).toBe(false);
+    expect(off.body.data.succeeded).toBe(0);
+    expect(off.body.data.pending).toBe(0);
+
+    const on = await call<MixcutVoiceoverStatusOut>(
+      'POST',
+      '/mixcut/orders/voiceover-prepare',
+      {
+        data: {
+          productId: 'demo_prod',
+          config: { ...DEMO_CONFIG, dedupe: { overlap: 'none', voiceover: true } },
+        },
+      },
+    );
+    expect(on.body.data.enabled).toBe(true);
+    expect(on.body.data.succeeded).toBe(0);
+    expect(on.body.data.pending).toBe(0);
+    expect(on.body.data.enqueued).toBe(0);
+    expect(on.body.data.failedAssetIds).toEqual([]);
   });
 });

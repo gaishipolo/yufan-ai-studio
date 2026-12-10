@@ -33,6 +33,7 @@ import type {
   MixcutTagCreateIn,
   MixcutTaxonomyNameIn,
   MixcutTaxonomyPatchIn,
+  MixcutVoiceoverPrepareIn,
 } from '@/shared/api/schema';
 import {
   mixcutApi,
@@ -382,6 +383,14 @@ export function useMixcutReviewDetail(orderId: string | null) {
 export function useEstimateMixcutOrder() {
   return useMutation({
     mutationFn: (body: MixcutEstimateIn) => mixcutApi.estimateOrder(body),
+  });
+}
+
+/** 口播预转写：同 body 重复调用即幂等轮询；不额外做缓存/失效。 */
+export function usePrepareMixcutVoiceover() {
+  return useMutation({
+    mutationFn: (body: MixcutVoiceoverPrepareIn) =>
+      mixcutApi.prepareVoiceover(body),
   });
 }
 
