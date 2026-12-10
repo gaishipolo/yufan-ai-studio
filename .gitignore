@@ -74,3 +74,7 @@ Thumbs.db
 .mavis/
 # .scratch/：本地 issue tracker 与临时草稿（工单、实验记录），不进仓库
 /.scratch/
+# 本地用户手册与文档截图，不入库
+docs/USER_MANUAL.md
+docs/USER_MANUAL.docx
+docs/assets/
