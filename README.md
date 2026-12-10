@@ -96,6 +96,20 @@ BACKUP_AUTO_ENABLED=true
 IMAGE_ASSET_ALLOWED_HOSTS=<成片 CDN 域名>   # 两项不填，prod 启动即断言失败
 LIBRARY_INGEST_ALLOWED_HOSTS=<素材来源域名>
 METRICS_TOKEN=<openssl rand -hex 32 生成>   # 留空则 /metrics 返回 403
+
+# 口播去重（C，可选）：启用前填齐；空键模板见 api/.env.production.example
+ASR_PROVIDER=local
+ASR_MODEL=small
+ASR_MODEL_ROOT=<本机 faster-whisper small 模型目录>
+ASR_DEVICE=cpu
+ASR_COMPUTE_TYPE=int8
+ASR_LANGUAGE=zh
+ASR_BEAM_SIZE=5
+ASR_CPU_THREADS=8
+ASR_TIMEOUT_SEC=300
+ASR_MAX_CONCURRENCY=1
+ASR_VAD_FILTER=false
+MIXCUT_VOICEOVER_MAX_ASSETS=200
 ```
 
 `STORAGE_DRIVER=s3` 而缺 `S3_ENDPOINT / BUCKET / ACCESS_KEY / SECRET_KEY` 会在启动时直接失败，
@@ -118,6 +132,8 @@ git pull
 
 cd api
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
+# 启用口播去重（C）时再装可选依赖：
+.venv\Scripts\python.exe -m pip install -e ".[asr]"
 ```
 
 #### 2.2 迁库、建超管、自检
@@ -134,6 +150,8 @@ cd api
 ```
 
 `doctor --strict` 红了就别急着起服务——它拦的都是「起来了也用不了」的问题。
+
+当前混剪迁移链的相关节点：`c4f8a1d29b60`（存量来源回填，仍待执行）→ `d5a9b3c7e104` → `b7d2e4f19a63` → `c1a7d4e92b60`（当前单 head）。`c4f8a1d29b60` 的存量 origin 回填未执行，不能算作本次上线已完成；需要时先备份并取得批准，按 `docs/OPS.md` §10.1 与发布清单执行。
 
 #### 2.3 构建前端
 
@@ -216,6 +234,34 @@ powershell -ExecutionPolicy Bypass -File .\start-services.ps1 -BrowsersOnly
   **「用户登录时」**——Chrome 需要交互式桌面会话，别用「不管用户是否登录都运行」。
 - 验证：`curl http://127.0.0.1:9411/json/version` 返回 JSON 就说明 CDP 活着；
   账号本身的状态用 `app libtv-account --account http://127.0.0.1:9412`。
+
+#### 2.7 口播去重（ASR，可选）
+
+口播去重默认关闭；启用后提交只使用已转写素材。以下步骤是上线清单，未执行前不要把它们当成已完成。
+
+1. **依赖**：按 §2.1 追加安装 `.[asr]`（`faster-whisper==1.2.1`、
+   `av==15.1.0`、`opencc-python-reimplemented==0.1.7`）。不装时口播去重不可用，
+   开启后 prepare 返回 503，不静默降级。
+2. **模型**：离线分发 faster-whisper `small`（约 **464MB**；`medium` 约 1.5GB 可选，
+   但更慢、更占 CPU）。把模型放到本机可读目录并配置 `ASR_MODEL_ROOT`；生产设置
+   `HF_HUB_OFFLINE=1`，禁止运行时下载。模型不随仓库分发。
+3. **环境变量**：参考 `api/.env.production.example` 的 ASR 空键，至少核对
+   `ASR_PROVIDER`、`ASR_MODEL`、`ASR_MODEL_ROOT`、`ASR_DEVICE`、`ASR_COMPUTE_TYPE`、
+   `ASR_LANGUAGE`、`ASR_BEAM_SIZE`、`ASR_CPU_THREADS`、`ASR_TIMEOUT_SEC`、
+   `ASR_MAX_CONCURRENCY`、`ASR_VAD_FILTER` 和 `MIXCUT_VOICEOVER_MAX_ASSETS`。
+   后者默认 200，超过上限 prepare 返回 400；示例值见 §1。
+4. **迁移**：`alembic upgrade head` 要覆盖当前 head `c1a7d4e92b60`（见 §2.2）；
+   `c4f8a1d29b60` 的存量 origin 回填仍未执行，需要时先备份并取得批准。
+5. **重启**：改完 env 后重启 API 进程；worker 随进程启动时一并重启，独立 worker 也
+   要重启，确保新配置被读取。
+6. **冒烟**：
+   - voiceover 关闭时，建单/预估行为与旧版本一致；
+   - 开启后执行 `POST /api/v1/mixcut/orders/voiceover-prepare`，依赖与模型可用时返回
+     200；未安装依赖/模型时返回 **503**（fail-closed），不是空文本；
+   - 转写 ready 后建单只使用已转写素材；未准备会少条并显示缺口原因。
+7. **回滚**：把 `dedupe.voiceover` 置为 `false` 并隐藏前端入口；缓存表
+   `mixcut_asset_transcripts` 保留，不需要降级 `c1a7d4e92b60`。停止调用 prepare/
+   enqueue 即停止新增 ASR 成本。
 
 ### 3. 前端产物由谁发
 
@@ -309,6 +355,8 @@ cd ..\api
 - 接口有改动时还要 `app export-openapi`（四份一起提交）。
 - **改域名白名单 / 供应商密钥不用重启**：进「运维」页的「运行时配置」区块改，写回服务实际读取的 `.env`，下一次请求即生效。新增供应商只要按约定声明 `api_key` / `base_url`，接入项会自动出现在这一页；白名单两项固定展示（缺域名会让任务成功但进不了草稿箱）。由进程环境变量注入的项在页面上只读——那种改文件不会生效。
 - 发版后照 §2.5 走一遍验收，至少第 1、2、5 条。
+- 启用口播去重（C）的机器：依赖安装要追加 §2.1 的 `.[asr]`；ASR env/模型见 §2.7，
+  改配置后重启 API/worker。
 
 ### 6. 回滚
 
@@ -326,6 +374,9 @@ cd ..\api
 - 备份默认每 24 小时一次、保留 7 天（`BACKUP_AUTO_ENABLED` / `BACKUP_RETENTION_DAYS`）。
 - **标了不可逆的迁移别指望 `alembic downgrade`**：`downgrade()` 会直接抛错，只有备份能回。
   先看 `api/migrations/versions/` 里 `irreversible = True` 的那几个。
+- **口播去重回滚**：`dedupe.voiceover=false` + 前端隐藏入口；缓存表
+  `mixcut_asset_transcripts` 保留，不需要降级 `c1a7d4e92b60`；停止 prepare/enqueue
+  即停止新增 ASR 成本（详见 §2.7）。
 
 ### 7. 常见故障对照
 
