@@ -48,6 +48,8 @@ dev = [
   "ruff==0.17.6",
   "mypy>=1.13",
   "alembic>=1.14",
+  # 口播判重的归一化测试需要 OpenCC；只装轻量实现，不拉 faster-whisper/av。
+  "opencc-python-reimplemented==0.1.7",
 ]
 
 [project.scripts]

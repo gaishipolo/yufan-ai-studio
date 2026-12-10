@@ -720,7 +720,12 @@ def test_estimate_reports_counts_max_cuts_and_shortage(client: TestClient) -> No
         for item in estimate["segments"]
     ] == [("s1", 3, 3, 0), ("s2", 3, 3, 0)]
     assert estimate["shortages"] == [
-        {"segmentKey": "s2", "available": 3, "missing": 1}
+        {
+            "segmentKey": "s2",
+            "available": 3,
+            "missing": 1,
+            "reason": "在单段或单条时长上限内凑不出可用组合",
+        }
     ], "整单做 2 条时，第二段先不够用"
 
 

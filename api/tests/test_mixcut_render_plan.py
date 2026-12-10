@@ -365,7 +365,8 @@ def _srt(path: Path) -> Path:
 
 
 def test_subtitle_burns_after_concat_with_escaped_path(tmp_path: Path) -> None:
-    srt = _srt(tmp_path / "sub.srt")
+    # 用合成的 Windows 盘符路径验证转义；tmp_path 在 Linux CI 上没有冒号。
+    srt = Path("C:/sub.srt")
     command = build_command(
         [RenderSegment(path=tmp_path / "in.mp4", duration=1.0, has_audio=True)],
         tmp_path / "out.mp4",
