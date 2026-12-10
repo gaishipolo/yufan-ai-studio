@@ -95,6 +95,8 @@ from modules.mixcut.schema import (
     MixcutTaxonomyNameIn,
     MixcutTaxonomyOut,
     MixcutTaxonomyPatchIn,
+    MixcutVoiceoverPrepareIn,
+    MixcutVoiceoverStatusOut,
 )
 from modules.mixcut.scope_config import get_scope_limits
 
@@ -128,6 +130,26 @@ async def estimate_order(
             config=payload.config,
             cut_count=payload.cut_count,
             preview_seed=payload.preview_seed,
+        )
+    )
+
+
+@router.post(
+    "/orders/voiceover-prepare",
+    summary="准备口播候选池的转写（只入队，不等待）",
+)
+async def prepare_voiceover(
+    payload: MixcutVoiceoverPrepareIn,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderCreateDep,
+) -> ApiResponse[MixcutVoiceoverStatusOut]:
+    return ApiResponse.ok(
+        await service.prepare_voiceover(
+            actor,
+            product_id=payload.product_id,
+            framework_id=payload.framework_id,
+            config=payload.config,
+            retry_failed=payload.retry_failed,
         )
     )
 

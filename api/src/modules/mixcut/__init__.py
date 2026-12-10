@@ -19,7 +19,12 @@ from modules.mixcut.router import router
 from modules.mixcut.service import bootstrap, seed_defaults
 
 # 副作用导入：注册 mixcut.render / mixcut.classify handler；漏了会启动期核对失败。
-from modules.mixcut import classification_worker, maintenance, worker  # noqa: E402,F401  isort: skip
+from modules.mixcut import (  # noqa: E402,F401  isort: skip
+    classification_worker,
+    maintenance,
+    transcription_worker,
+    worker,
+)
 
 
 async def _recover_interrupted() -> None:
@@ -30,6 +35,7 @@ async def _recover_interrupted() -> None:
     """
     await worker.recover_interrupted_renders()
     await classification_worker.recover_interrupted_classifications()
+    await transcription_worker.recover_interrupted_transcripts()
 
 
 LIBRARY_REFERENCE_SOURCES = (
@@ -135,7 +141,7 @@ module = ModuleSpec(
     # 运维命令（mixcut-scene-backfill）由模块自己挂到 `app` 上：
     # 写在 src/cli.py 里等于框架反向 import 业务模块（见 identity/library 的先例）。
     cli=register_cli,
-    jobs=("mixcut.render", "mixcut.classify", "mixcut.scene"),
+    jobs=("mixcut.render", "mixcut.classify", "mixcut.scene", "mixcut.transcribe"),
     periodic=(
         "mixcut.tmp.gc",
         "mixcut.projection.refresh",

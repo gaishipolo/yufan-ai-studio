@@ -1493,6 +1493,7 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 export interface MixcutDedupe {
   overlap?: "none" | "weakest" | "weak" | "mid" | "strong" | "strongest";
   visual?: boolean;
+  voiceover?: boolean;
 }
 
 /** MixcutEstimateIn */
@@ -1513,6 +1514,7 @@ export interface MixcutEstimateOut {
   minDurationSec?: number | null;
   maxDurationSec?: number | null;
   cutMaxDurationSec?: number | null;
+  voiceover?: MixcutVoiceoverStatusOut | null;
   globalCutMaxDurationSec?: number | null;
 }
 
@@ -1926,6 +1928,32 @@ export interface MixcutTaxonomyOut {
 export interface MixcutTaxonomyPatchIn {
   name?: string | null;
   sortOrder?: number | null;
+}
+
+/** 口播预转写：与 estimate/create 同一产品/框架/config 解析路径。 */
+export interface MixcutVoiceoverPrepareIn {
+  productId: string;
+  frameworkId?: string | null;
+  config?: MixcutOrderConfig | null;
+  retryFailed?: boolean;
+}
+
+/** prepare 的计数与状态；重复 POST 同一请求即可轮询。 */
+export interface MixcutVoiceoverStatusOut {
+  enabled: boolean;
+  model: string;
+  modelVersion: string;
+  language: string;
+  total?: number;
+  succeeded?: number;
+  pending?: number;
+  running?: number;
+  failed?: number;
+  noAudio?: number;
+  ready?: boolean;
+  enqueued?: number;
+  failedAssetIds?: string[];
+  failedTruncated?: boolean;
 }
 
 /** ModelChainIn */
@@ -3842,6 +3870,8 @@ export interface EndpointData {
   "POST /api/v1/mixcut/orders/estimate": MixcutEstimateOut;
   /** 某段的候选池明细（补充/取消用） */
   "POST /api/v1/mixcut/orders/pool-preview": MixcutPoolPreviewOut;
+  /** 准备口播候选池的转写（只入队，不等待） */
+  "POST /api/v1/mixcut/orders/voiceover-prepare": MixcutVoiceoverStatusOut;
   /** 混剪工单详情 */
   "GET /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;
   /** 编辑草稿 */

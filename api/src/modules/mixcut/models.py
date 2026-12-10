@@ -21,6 +21,7 @@ from sqlalchemy import (
     Float,
     Index,
     Integer,
+    PrimaryKeyConstraint,
     String,
     Text,
     UniqueConstraint,
@@ -196,6 +197,41 @@ class MixcutCut(Base, UUIDMixin, TimestampMixin):
     picks: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
     #: B 画面扰动参数（版本 + zoom/rotation/调色/speed）；NULL = 旧数据不扰动。
     effects: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class MixcutAssetTranscript(Base, TimestampMixin):
+    """口播转写缓存：复合键 = 原片 + 模型 + 模型版本 + 语言。
+
+    只读 `succeeded`；pending/running/failed 都不可用于选材。缓存键包含模型版本，
+    换模型/精度/beam/vad/包版本后旧文本不会被误当新结果。空文本 + succeeded
+    表示「无台词」，仍算转写成功。
+    """
+
+    __tablename__ = "mixcut_asset_transcripts"
+    __table_args__ = (
+        PrimaryKeyConstraint(
+            "library_asset_id",
+            "model",
+            "model_version",
+            "language",
+            name="pk_mixcut_asset_transcripts",
+        ),
+        Index("ix_mixcut_asset_transcripts_status", "status"),
+    )
+
+    library_asset_id: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(32))
+    model_version: Mapped[str] = mapped_column(String(80))
+    language: Mapped[str] = mapped_column(String(16), default="zh")
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    segments: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    computed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class MixcutCutAsset(Base, UUIDMixin):

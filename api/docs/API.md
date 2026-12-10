@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **232** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **233** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -333,7 +333,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 58 | 见下方 `4.8` |
+| 混剪 | 59 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1698,7 +1698,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（58 个）
+### 4.8 混剪（59 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1742,6 +1742,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `GET` | `/api/v1/mixcut/orders` | 我的混剪工单 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/estimate` | 预估能出几条 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/pool-preview` | 某段的候选池明细（补充/取消用） | 🔒 |
+| `POST` | `/api/v1/mixcut/orders/voiceover-prepare` | 准备口播候选池的转写（只入队，不等待） | 🔒 |
 | `GET` | `/api/v1/mixcut/orders/{order_id}` | 混剪工单详情 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/orders/{order_id}` | 编辑草稿 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/cancel` | 取消工单 | 🔒 |
@@ -2737,6 +2738,7 @@ LLM 配置页的「素材分类测试」。
 | `minDurationSec` | `number \| null` | 否 |  |
 | `maxDurationSec` | `number \| null` | 否 |  |
 | `cutMaxDurationSec` | `number \| null` | 否 |  |
+| `voiceover` | `MixcutVoiceoverStatusOut \| null` | 否 |  |
 | `globalCutMaxDurationSec` | `number \| null` | 否 |  |
 
 #### `POST /api/v1/mixcut/orders/pool-preview`
@@ -2766,6 +2768,38 @@ LLM 配置页的「素材分类测试」。
 | `outsideTruncated` | `boolean` | 否 |  |
 | `outsideAssets` | `MixcutPoolAssetOut[]` | 否 |  |
 | `maxManual` | `number \| null` | 否 |  |
+
+#### `POST /api/v1/mixcut/orders/voiceover-prepare`
+
+**准备口播候选池的转写（只入队，不等待）**
+
+**请求体** `MixcutVoiceoverPrepareIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 是 |  |
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutOrderConfig \| null` | 否 |  |
+| `retryFailed` | `boolean` | 否 |  |
+
+**响应** `ApiResponse<MixcutVoiceoverStatusOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `enabled` | `boolean` | 是 |  |
+| `model` | `string` | 是 |  |
+| `modelVersion` | `string` | 是 |  |
+| `language` | `string` | 是 |  |
+| `total` | `number` | 否 |  |
+| `succeeded` | `number` | 否 |  |
+| `pending` | `number` | 否 |  |
+| `running` | `number` | 否 |  |
+| `failed` | `number` | 否 |  |
+| `noAudio` | `number` | 否 |  |
+| `ready` | `boolean` | 否 |  |
+| `enqueued` | `number` | 否 |  |
+| `failedAssetIds` | `string[]` | 否 |  |
+| `failedTruncated` | `boolean` | 否 |  |
 
 #### `GET /api/v1/mixcut/orders/{order_id}`
 
@@ -7684,6 +7718,7 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 |---|---|---|---|
 | `overlap` | `"none" \| "weakest" \| "weak" \| "mid" \| "strong" \| "strongest"` | 否 |  |
 | `visual` | `boolean` | 否 |  |
+| `voiceover` | `boolean` | 否 |  |
 
 ### `MixcutEstimateIn`
 
@@ -7706,6 +7741,7 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 | `minDurationSec` | `number \| null` | 否 |  |
 | `maxDurationSec` | `number \| null` | 否 |  |
 | `cutMaxDurationSec` | `number \| null` | 否 |  |
+| `voiceover` | `MixcutVoiceoverStatusOut \| null` | 否 |  |
 | `globalCutMaxDurationSec` | `number \| null` | 否 |  |
 
 ### `MixcutFolderCopyIn`
@@ -8189,6 +8225,38 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 |---|---|---|---|
 | `name` | `string \| null` | 否 |  |
 | `sortOrder` | `number \| null` | 否 |  |
+
+### `MixcutVoiceoverPrepareIn`
+
+口播预转写：与 estimate/create 同一产品/框架/config 解析路径。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 是 |  |
+| `frameworkId` | `string \| null` | 否 |  |
+| `config` | `MixcutOrderConfig \| null` | 否 |  |
+| `retryFailed` | `boolean` | 否 |  |
+
+### `MixcutVoiceoverStatusOut`
+
+prepare 的计数与状态；重复 POST 同一请求即可轮询。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `enabled` | `boolean` | 是 |  |
+| `model` | `string` | 是 |  |
+| `modelVersion` | `string` | 是 |  |
+| `language` | `string` | 是 |  |
+| `total` | `number` | 否 |  |
+| `succeeded` | `number` | 否 |  |
+| `pending` | `number` | 否 |  |
+| `running` | `number` | 否 |  |
+| `failed` | `number` | 否 |  |
+| `noAudio` | `number` | 否 |  |
+| `ready` | `boolean` | 否 |  |
+| `enqueued` | `number` | 否 |  |
+| `failedAssetIds` | `string[]` | 否 |  |
+| `failedTruncated` | `boolean` | 否 |  |
 
 ### `ModelChainIn`
 

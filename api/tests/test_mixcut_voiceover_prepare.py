@@ -1,0 +1,394 @@
+"""口播预转写 prepare：开关、并集、cap、provider、幂等与重试。"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+
+import pytest
+from auth_support import admin_headers
+from fastapi.testclient import TestClient
+from library_support import insert_asset, make_user
+from sqlalchemy import func, select
+
+from core.config import settings
+from db.session import get_session_factory
+from infra import get_queue
+from infra.asr import ASR_MODEL_NAME, AsrStatus
+from modules.mixcut import orders as orders_module
+from modules.mixcut import transcripts
+from modules.mixcut.models import MixcutAssetTranscript
+from modules.mixcut.orders import MixcutOrderService
+
+API = "/api/v1"
+VERSION = "fw-prepare-test-v1"
+LANG = "zh"
+
+
+def _available() -> AsrStatus:
+    return AsrStatus(
+        provider="local",
+        available=True,
+        reason="",
+        model=ASR_MODEL_NAME,
+        model_version=VERSION,
+        language=LANG,
+    )
+
+
+def _suffix() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+def _product(client: TestClient, headers: dict[str, str]) -> str:
+    response = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"口播产品-{_suffix()}", "sortOrder": 0},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return str(response.json()["data"]["id"])
+
+
+def _asset(*, has_audio: bool = True) -> str:
+    return insert_asset(
+        name=f"asr-{_suffix()}.mp4",
+        kind="video",
+        mime_type="video/mp4",
+        owner_id="u_001",
+        state="active",
+        visibility="personal",
+        size_bytes=1024,
+        duration=2.0,
+        width=64,
+        height=64,
+        has_audio=has_audio,
+    )
+
+
+def _add(
+    client: TestClient,
+    headers: dict[str, str],
+    product: str,
+    asset_ids: list[str],
+) -> None:
+    response = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": asset_ids,
+            "categoryId": "cat_front",
+            "productId": product,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+
+
+def _config(*, voiceover: bool = True, segments: list[dict] | None = None) -> dict:
+    return {
+        "segments": segments
+        or [
+            {
+                "key": "s1",
+                "categoryId": "cat_front",
+                "tagIds": [],
+                "folderIds": [],
+                "includeAssetIds": [],
+                "excludeAssetIds": [],
+            }
+        ],
+        "limits": {"assetMaxUsesPerOrder": 1},
+        "dedupe": {"overlap": "none", "visual": False, "voiceover": voiceover},
+    }
+
+
+def _prepare(
+    client: TestClient,
+    headers: dict[str, str],
+    product: str,
+    *,
+    voiceover: bool = True,
+    retry_failed: bool = False,
+    segments: list[dict] | None = None,
+):
+    return client.post(
+        f"{API}/mixcut/orders/voiceover-prepare",
+        json={
+            "productId": product,
+            "config": _config(voiceover=voiceover, segments=segments),
+            "retryFailed": retry_failed,
+        },
+        headers=headers,
+    )
+
+
+async def _set_status(asset_id: str, status: str) -> None:
+    async with get_session_factory()() as session:
+        await transcripts.write_transcript(
+            session,
+            asset_id=asset_id,
+            model=ASR_MODEL_NAME,
+            model_version=VERSION,
+            language=LANG,
+            status=status,
+            text="已转写" if status == "succeeded" else "",
+        )
+        await session.commit()
+
+
+async def _row_count(asset_ids: list[str]) -> int:
+    async with get_session_factory()() as session:
+        return int(
+            await session.scalar(
+                select(func.count())
+                .select_from(MixcutAssetTranscript)
+                .where(MixcutAssetTranscript.library_asset_id.in_(asset_ids))
+            )
+            or 0
+        )
+
+
+def test_voiceover_false_returns_disabled_without_parsing_pools(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers)
+
+    async def boom(*_: object, **__: object) -> None:
+        raise AssertionError("voiceover=false 不应解析池")
+
+    monkeypatch.setattr(MixcutOrderService, "_pools", boom)
+    response = _prepare(client, headers, product, voiceover=False)
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["enabled"] is False
+    assert data["enqueued"] == 0
+    assert data["total"] == 0
+
+
+def test_prepare_counts_and_is_idempotent(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    audio_ok = _asset()
+    audio_missing = _asset()
+    silent = _asset(has_audio=False)
+    _add(client, headers, product, [audio_ok, audio_missing, silent])
+    asyncio.run(_set_status(audio_ok, "succeeded"))
+    monkeypatch.setattr(orders_module, "get_asr_status", _available)
+
+    first = _prepare(client, headers, product)
+    assert first.status_code == 200, first.text
+    data = first.json()["data"]
+    assert data["enabled"] is True
+    assert data["total"] == 3
+    assert data["succeeded"] == 1
+    assert data["pending"] == 1
+    assert data["noAudio"] == 1
+    assert data["failed"] == 0
+    assert data["ready"] is False
+    assert data["enqueued"] == 1
+    assert data["model"] == ASR_MODEL_NAME
+    assert data["modelVersion"] == VERSION
+    assert data["language"] == LANG
+    assert asyncio.run(_row_count([audio_ok, audio_missing, silent])) == 2, (
+        "无音轨不应插转写行"
+    )
+
+    second = _prepare(client, headers, product)
+    assert second.status_code == 200, second.text
+    assert second.json()["data"]["enqueued"] == 0, "重复调用不应重复入队"
+    assert asyncio.run(_row_count([audio_ok, audio_missing, silent])) == 2
+
+
+def test_duplicate_asset_across_segments_is_counted_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    asset_id = _asset()
+    _add(client, headers, product, [asset_id])
+    monkeypatch.setattr(orders_module, "get_asr_status", _available)
+    segments = [
+        {
+            "key": "s1",
+            "categoryId": "cat_front",
+            "tagIds": [],
+            "folderIds": [],
+            "includeAssetIds": [],
+            "excludeAssetIds": [],
+        },
+        {
+            "key": "s2",
+            "categoryId": "cat_front",
+            "tagIds": [],
+            "folderIds": [],
+            "includeAssetIds": [],
+            "excludeAssetIds": [],
+        },
+    ]
+
+    response = _prepare(client, headers, product, segments=segments)
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["total"] == 1
+    assert data["pending"] == 1
+    assert data["enqueued"] == 1
+
+
+def test_cap_exceeded_returns_400_without_rows_or_jobs(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    asset_ids = [_asset(), _asset()]
+    _add(client, headers, product, asset_ids)
+    monkeypatch.setattr(settings, "mixcut_voiceover_max_assets", 1)
+    monkeypatch.setattr(orders_module, "get_asr_status", _available)
+
+    response = _prepare(client, headers, product)
+
+    assert response.status_code == 400, response.text
+    details = response.json()["details"]
+    assert details["count"] == 2
+    assert details["max"] == 1
+    assert "上限" in details["reason"]
+    assert asyncio.run(_row_count(asset_ids)) == 0
+
+
+def test_provider_off_returns_503_without_rows(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    asset_ids = [_asset()]
+    _add(client, headers, product, asset_ids)
+    monkeypatch.setattr(settings, "asr_provider", "off")
+
+    response = _prepare(client, headers, product)
+
+    assert response.status_code == 503, response.text
+    assert "off" in response.json()["details"]["reason"]
+    assert asyncio.run(_row_count(asset_ids)) == 0
+
+
+def test_provider_unavailable_returns_503_without_rows(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    asset_ids = [_asset()]
+    _add(client, headers, product, asset_ids)
+    monkeypatch.setattr(
+        orders_module,
+        "get_asr_status",
+        lambda: AsrStatus(
+            provider="local",
+            available=False,
+            reason="未安装 faster-whisper/av",
+            model=ASR_MODEL_NAME,
+            model_version=VERSION,
+            language=LANG,
+        ),
+    )
+
+    response = _prepare(client, headers, product)
+
+    assert response.status_code == 503, response.text
+    assert "faster-whisper" in response.json()["details"]["reason"]
+    assert asyncio.run(_row_count(asset_ids)) == 0
+
+
+def test_failed_retry_and_truncated_failed_ids(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    asset_ids = [_asset() for _ in range(3)]
+    _add(client, headers, product, asset_ids)
+    monkeypatch.setattr(orders_module, "get_asr_status", _available)
+    monkeypatch.setattr(orders_module, "VOICEOVER_FAILED_IDS_LIMIT", 2)
+
+    first = _prepare(client, headers, product)
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["enqueued"] == 3
+    for asset_id in asset_ids:
+        asyncio.run(_set_status(asset_id, "failed"))
+    # 真实链路里 job 失败后幂等键会释放；这里直接把测试队列里的在途键清掉，
+    # 模拟「failed 行 + 已结束的 job」。
+    queue = orders_module.get_queue()
+    for asset_id in asset_ids:
+        queue._by_key.pop(  # type: ignore[attr-defined]
+            f"mixcut.transcribe:{asset_id}:{VERSION}:{LANG}", None
+        )
+
+    failed = _prepare(client, headers, product)
+    assert failed.status_code == 200, failed.text
+    data = failed.json()["data"]
+    assert data["failed"] == 3
+    assert data["pending"] == 0
+    assert len(data["failedAssetIds"]) == 2
+    assert data["failedTruncated"] is True
+
+    retried = _prepare(client, headers, product, retry_failed=True)
+    assert retried.status_code == 200, retried.text
+    data = retried.json()["data"]
+    assert data["failed"] == 0
+    assert data["pending"] == 3
+    assert data["enqueued"] == 3
+
+    async def statuses() -> dict[str, str]:
+        async with get_session_factory()() as session:
+            rows = (
+                await session.execute(
+                    select(
+                        MixcutAssetTranscript.library_asset_id,
+                        MixcutAssetTranscript.status,
+                    ).where(MixcutAssetTranscript.library_asset_id.in_(asset_ids))
+                )
+            ).all()
+            return {str(asset_id): str(status) for asset_id, status in rows}
+
+    assert set(asyncio.run(statuses()).values()) == {"pending"}
+
+
+def test_prepare_requires_order_create_permission(client: TestClient) -> None:
+    admin = admin_headers(client)
+    product = _product(client, admin)
+    _, headers = make_user(client, admin, ["mixcut:asset:read"])
+
+    response = _prepare(client, headers, product)
+
+    assert response.status_code == 403, response.text
+    assert "mixcut:order:create" in response.text
+
+def test_estimate_reads_voiceover_cache_without_enqueue(client: TestClient) -> None:
+    headers = admin_headers(client)
+    product = _product(client, headers)
+    asset_id = _asset()
+    _add(client, headers, product, [asset_id])
+
+    async def queue_size() -> int:
+        return await get_queue().size()
+
+    before = asyncio.run(queue_size())
+    response = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={
+            "productId": product,
+            "config": _config(voiceover=True),
+            "cutCount": 1,
+            "previewSeed": "estimate-seed",
+        },
+        headers=headers,
+    )
+    after = asyncio.run(queue_size())
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["maxCuts"] == 0
+    assert data["voiceover"]["pending"] == 1
+    assert after == before, "estimate 不得入队"

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core import audit
 from core.config import get_settings
 from core.context import CurrentUser
-from core.exceptions import AppError, BadRequest
+from core.exceptions import AppError, BadRequest, Unavailable
 from core.logging import get_logger
 from core.ports.library_ingest import IngestRequest, get_library_ingest
 from core.ports.library_lookup import (
@@ -32,7 +32,10 @@ from core.ports.reviewer_directory import get_reviewer_directory
 from core.response import Page, PageParams
 from db.base import utcnow
 from infra import get_queue, get_storage
+from infra.asr import ASR_MODEL_NAME, AsrUnavailable
+from infra.asr import get_status as get_asr_status
 from infra.queue.base import Job
+from modules.mixcut import transcripts as transcript_cache
 from modules.mixcut.errors import (
     MixcutFrameworkForbidden,
     MixcutFrameworkNotFound,
@@ -96,6 +99,7 @@ from modules.mixcut.schema import (
     MixcutSegmentCountOut,
     MixcutSegmentEstimateOut,
     MixcutShortageOut,
+    MixcutVoiceoverStatusOut,
 )
 from modules.mixcut.scope_config import ScopeLimits, get_scope_limits
 from modules.mixcut.service import validate_framework_config
@@ -105,8 +109,12 @@ from modules.mixcut.status import (
     MixcutStatus,
 )
 from modules.mixcut.subtitle import is_valid_srt
+from modules.mixcut.transcripts import VoiceoverIndex
 
 logger = get_logger(__name__)
+
+#: prepare 返回失败素材 id 的上限（前端展示/重试用，不是业务上限）。
+VOICEOVER_FAILED_IDS_LIMIT = 50
 
 #: 素材去重 A 的档位 → 允许的最大源区间重合比例（None = 不检查）。
 _OVERLAP_LIMIT: dict[str, float | None] = {
@@ -146,6 +154,13 @@ class MixcutOrderService:
     ) -> MixcutEstimateOut:
         resolved = await self._resolve_config(actor, product_id, framework_id, config)
         pools = await self._pools(product_id, resolved)
+        (
+            pools,
+            voiceover_status,
+            voiceover_index,
+            _prior_index,
+            voiceover_reason,
+        ) = await self._voiceover_selection(resolved, pools)
         seed = preview_seed or uuid.uuid4().hex[:12]
         overlap_limit = _OVERLAP_LIMIT[resolved.dedupe.overlap]
         visual = resolved.dedupe.visual
@@ -167,7 +182,9 @@ class MixcutOrderService:
             boundaries=boundaries,
             overlap_limit=overlap_limit,
             cut_effects=cut_effects,
+            voiceover_index=voiceover_index,
         )
+        shortage = self._merge_shortage(shortage, voiceover_reason)
         cap = max(1, resolved.limits.asset_max_uses_per_order)
         limits = get_scope_limits()
         cut_max_duration_sec = self._effective_cut_max_duration_sec(resolved, limits)
@@ -227,6 +244,7 @@ class MixcutOrderService:
             # 运维全局值：不随这一单的 override 变。前端用它当输入框上界，
             # 复用上面同一个 `limits`，不重新读配置。
             global_cut_max_duration_sec=float(limits.cut_max_duration_sec),
+            voiceover=voiceover_status,
             shortages=(
                 [
                     MixcutShortageOut(
@@ -239,6 +257,271 @@ class MixcutOrderService:
                 if shortage
                 else []
             ),
+        )
+
+    async def _voiceover_selection(
+        self,
+        config: MixcutOrderConfig,
+        pools: dict[str, SegmentPool],
+        *,
+        prior_picks: Sequence[Sequence[dict[str, object]]] = (),
+    ) -> tuple[
+        dict[str, SegmentPool],
+        MixcutVoiceoverStatusOut | None,
+        VoiceoverIndex | None,
+        VoiceoverIndex | None,
+        str,
+    ]:
+        """过滤缓存不可用的候选，并建好本次/prior 的句级索引。
+
+        voiceover=false 直接返回原池，不查表、不做任何归一化。noAudio 保留；
+        有音轨但缺转写/失败/未完成才排除。prior 中若有音频素材缺可用转写，
+        fail-closed（不静默跳过）。
+        """
+        if not config.dedupe.voiceover:
+            return pools, None, None, None, ""
+
+        asr = get_asr_status()
+        version, language = asr.model_version, asr.language
+        asset_ids = sorted(
+            {
+                asset.library_asset_id
+                for pool in pools.values()
+                for asset in pool.assets
+            }
+        )
+        statuses = await transcript_cache.read_transcript_status(
+            self.session,
+            asset_ids,
+            version,
+            language,
+            model=ASR_MODEL_NAME,
+        )
+        transcripts = await transcript_cache.read_transcripts(
+            self.session,
+            asset_ids,
+            version,
+            language,
+            model=ASR_MODEL_NAME,
+        )
+        filtered = transcript_cache.filter_voiceover_pools(
+            pools, transcripts=transcripts, statuses=statuses
+        )
+        no_audio_ids = {
+            asset.library_asset_id
+            for pool in pools.values()
+            for asset in pool.assets
+            if not asset.ref.has_audio
+        }
+        audio_ids = set(asset_ids) - no_audio_ids
+        # noAudio 是「无台词」，即使历史缓存里意外有文本也不参与判重。
+        audio_transcripts = {
+            asset_id: transcript
+            for asset_id, transcript in transcripts.items()
+            if asset_id in audio_ids
+        }
+        try:
+            index = transcript_cache.build_voiceover_index(audio_transcripts)
+        except AsrUnavailable as exc:
+            raise Unavailable(details={"reason": str(exc)}) from exc
+
+        prior_ids = sorted(
+            {
+                str(pick.get("assetId") or "")
+                for cut in prior_picks
+                for pick in cut
+                if pick.get("assetId") and pick.get("hasAudio") is not False
+            }
+        )
+        missing_prior = [asset_id for asset_id in prior_ids if asset_id not in transcripts]
+        if missing_prior:
+            raise MixcutInsufficientAssets(
+                details={
+                    "maxCuts": 0,
+                    "shortages": [],
+                    "reason": (
+                        f"口播去重：prior 素材缺少可用转写（{len(missing_prior)} 条）；"
+                        "请先准备口播转写"
+                    ),
+                }
+            )
+        prior_index = index.subset(set(prior_ids))
+
+        waiting = filtered.pending + filtered.missing
+        failed_ids = sorted(
+            asset_id
+            for asset_id in audio_ids
+            if statuses.get(asset_id) == "failed"
+        )
+        status = MixcutVoiceoverStatusOut(
+            enabled=True,
+            model=asr.model,
+            model_version=version,
+            language=language,
+            total=len(asset_ids),
+            succeeded=(
+                len(asset_ids)
+                - len(no_audio_ids)
+                - waiting
+                - filtered.running
+                - filtered.failed
+            ),
+            pending=waiting,
+            running=filtered.running,
+            failed=filtered.failed,
+            no_audio=len(no_audio_ids),
+            ready=(
+                waiting == 0
+                and filtered.running == 0
+                and filtered.failed == 0
+            ),
+            enqueued=0,
+            failed_asset_ids=failed_ids[:VOICEOVER_FAILED_IDS_LIMIT],
+            failed_truncated=len(failed_ids) > VOICEOVER_FAILED_IDS_LIMIT,
+        )
+        return filtered.pools, status, index, prior_index, filtered.reason
+
+    @staticmethod
+    def _merge_shortage(
+        shortage: Shortage | None, reason: str
+    ) -> Shortage | None:
+        if shortage is None or not reason:
+            return shortage
+        combined = (
+            f"{shortage.reason}；{reason}" if shortage.reason else reason
+        )
+        return Shortage(
+            segment_key=shortage.segment_key,
+            available=shortage.available,
+            missing=shortage.missing,
+            reason=combined,
+        )
+
+    async def prepare_voiceover(
+        self,
+        actor: CurrentUser,
+        *,
+        product_id: str,
+        framework_id: str | None,
+        config: MixcutOrderConfig | None,
+        retry_failed: bool = False,
+    ) -> MixcutVoiceoverStatusOut:
+        """准备候选池的口播转写；只入队、不等待。
+
+        `voiceover=false` 不解析池、不入队，直接返回 enabled=false（200）。
+        provider/依赖/模型不可用返回 503；候选池超过 cap 返回 400，均不入队。
+        """
+        resolved = await self._resolve_config(
+            actor, product_id, framework_id, config
+        )
+        asr = get_asr_status()
+        base = {
+            "model": asr.model,
+            "model_version": asr.model_version,
+            "language": asr.language,
+        }
+        if not resolved.dedupe.voiceover:
+            return MixcutVoiceoverStatusOut(enabled=False, **base)
+        if not asr.available:
+            raise Unavailable(details={"reason": asr.reason})
+
+        pools = await self._pools(product_id, resolved)
+        assets: dict[str, PoolAsset] = {}
+        for pool in pools.values():
+            for asset in pool.assets:
+                assets.setdefault(asset.library_asset_id, asset)
+        asset_ids = sorted(assets)
+        max_assets = self.settings.mixcut_voiceover_max_assets
+        if len(asset_ids) > max_assets:
+            raise BadRequest(
+                "口播候选池超过上限",
+                details={
+                    "reason": "口播候选池超过上限，请收窄段范围后再试",
+                    "count": len(asset_ids),
+                    "max": max_assets,
+                },
+            )
+
+        no_audio = {
+            asset_id
+            for asset_id, asset in assets.items()
+            if not asset.ref.has_audio
+        }
+        rows = await transcript_cache.read_transcript_rows(
+            self.session,
+            asset_ids,
+            asr.model_version,
+            asr.language,
+            model=ASR_MODEL_NAME,
+        )
+        enqueue_assets: list[str] = []
+        for asset_id in asset_ids:
+            if asset_id in no_audio:
+                continue
+            row = rows.get(asset_id)
+            if row is None:
+                await transcript_cache.write_transcript(
+                    self.session,
+                    asset_id=asset_id,
+                    model=ASR_MODEL_NAME,
+                    model_version=asr.model_version,
+                    language=asr.language,
+                    status="pending",
+                )
+                enqueue_assets.append(asset_id)
+            elif row.status == "failed":
+                if retry_failed:
+                    row.status = "pending"
+                    row.text = ""
+                    row.segments = []
+                    row.error = ""
+                    row.computed_at = None
+                    enqueue_assets.append(asset_id)
+            elif row.status in {"pending", "running"}:
+                # 行还在但队列可能因重启丢了：同幂等键再入队是安全的补投。
+                enqueue_assets.append(asset_id)
+        await self.session.commit()
+
+        enqueued = 0
+        for asset_id in enqueue_assets:
+            if await transcript_cache.enqueue_transcript(
+                asset_id, asr.model_version, asr.language
+            ):
+                enqueued += 1
+
+        rows = await transcript_cache.read_transcript_rows(
+            self.session,
+            asset_ids,
+            asr.model_version,
+            asr.language,
+            model=ASR_MODEL_NAME,
+        )
+        counts = {"succeeded": 0, "pending": 0, "running": 0, "failed": 0}
+        failed_ids: list[str] = []
+        for asset_id in asset_ids:
+            if asset_id in no_audio:
+                continue
+            row = rows.get(asset_id)
+            status = row.status if row is not None else "pending"
+            if status in counts:
+                counts[status] += 1
+            if status == "failed":
+                failed_ids.append(asset_id)
+        failed_ids.sort()
+        return MixcutVoiceoverStatusOut(
+            enabled=True,
+            total=len(asset_ids),
+            no_audio=len(no_audio),
+            ready=(
+                counts["pending"] == 0
+                and counts["running"] == 0
+                and counts["failed"] == 0
+            ),
+            enqueued=enqueued,
+            failed_asset_ids=failed_ids[:VOICEOVER_FAILED_IDS_LIMIT],
+            failed_truncated=len(failed_ids) > VOICEOVER_FAILED_IDS_LIMIT,
+            **base,
+            **counts,
         )
 
     async def pool_preview(
@@ -359,6 +642,13 @@ class MixcutOrderService:
         if submit_now:
             await self._assert_render_capacity(actor.id)
         pools = await self._pools(product_id, resolved)
+        (
+            pools,
+            _voiceover_status,
+            voiceover_index,
+            _prior_index,
+            voiceover_reason,
+        ) = await self._voiceover_selection(resolved, pools)
         seed = preview_seed or uuid.uuid4().hex[:12]
         boundaries = await self._scene_boundaries(pools)
         cut_effects = self._cut_effects_for(resolved, seed, cut_count)
@@ -370,7 +660,9 @@ class MixcutOrderService:
             boundaries=boundaries,
             overlap_limit=_OVERLAP_LIMIT[resolved.dedupe.overlap],
             cut_effects=cut_effects,
+            voiceover_index=voiceover_index,
         )
+        shortage = self._merge_shortage(shortage, voiceover_reason)
         if len(generated) < cut_count:
             raise MixcutInsufficientAssets(
                 details=self._shortage_details(len(generated), shortage)
@@ -492,6 +784,13 @@ class MixcutOrderService:
         await self._validate_order_media(actor, resolved)
         next_count = cut_count or order.cut_count
         pools = await self._pools(order.product_id, resolved)
+        (
+            pools,
+            _voiceover_status,
+            voiceover_index,
+            _prior_index,
+            voiceover_reason,
+        ) = await self._voiceover_selection(resolved, pools)
         seed = uuid.uuid4().hex[:12]
         boundaries = await self._scene_boundaries(pools)
         cut_effects = self._cut_effects_for(resolved, seed, next_count)
@@ -503,7 +802,9 @@ class MixcutOrderService:
             boundaries=boundaries,
             overlap_limit=_OVERLAP_LIMIT[resolved.dedupe.overlap],
             cut_effects=cut_effects,
+            voiceover_index=voiceover_index,
         )
+        shortage = self._merge_shortage(shortage, voiceover_reason)
         if len(generated) < next_count:
             raise MixcutInsufficientAssets(
                 details=self._shortage_details(len(generated), shortage)
@@ -1086,6 +1387,16 @@ class MixcutOrderService:
         config = self._stored_config(order)
         # 重做读**快照**而不是重新解析：目录移动、引用删除都不该改变重做结果。
         pools = await self._snapshot_pools(order.id, config)
+        prior_picks = await self._prior_picks_excluding(cut)
+        (
+            pools,
+            _voiceover_status,
+            voiceover_index,
+            prior_voiceover,
+            voiceover_reason,
+        ) = await self._voiceover_selection(
+            config, pools, prior_picks=prior_picks
+        )
         seed = uuid.uuid4().hex[:12]
         boundaries = await self._scene_boundaries(pools)
         cut_effects = self._cut_effects_for(config, seed, 1)
@@ -1096,10 +1407,13 @@ class MixcutOrderService:
             seed,
             usage=await self._usage_excluding(cut),
             boundaries=boundaries,
-            prior_picks=await self._prior_picks_excluding(cut),
+            prior_picks=prior_picks,
             overlap_limit=_OVERLAP_LIMIT[config.dedupe.overlap],
             cut_effects=cut_effects,
+            voiceover_index=voiceover_index,
+            prior_units=prior_voiceover,
         )
+        shortage = self._merge_shortage(shortage, voiceover_reason)
         if not generated:
             raise MixcutInsufficientAssets(details=self._shortage_details(0, shortage))
         for render in (
@@ -1554,6 +1868,8 @@ class MixcutOrderService:
         prior_picks: Sequence[Sequence[dict[str, object]]] = (),
         overlap_limit: float | None = None,
         cut_effects: Sequence[dict[str, float | int]] | None = None,
+        voiceover_index: VoiceoverIndex | None = None,
+        prior_units: VoiceoverIndex | None = None,
     ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
         """按段池随机凑整单：一条成片里同一原片只出现一次，全单遵守使用上限；
         单段素材与单条成片的时长上限从 OPS 运行时配置读取。
@@ -1578,6 +1894,7 @@ class MixcutOrderService:
         limits = get_scope_limits()
         cut_max_duration_sec = self._effective_cut_max_duration_sec(config, limits)
 
+        active_prior = prior_units or VoiceoverIndex()
         for index in range(cut_count):
             rng = random.Random(f"{seed}:{index}")
             effect = (
@@ -1596,8 +1913,14 @@ class MixcutOrderService:
                 f"{seed}:{index}:{key}:start"
             )
             picks: list[dict[str, object]] | None = None
-            # 没有重合限制时只选一次：保持旧行为与旧 rng 消耗。
-            attempts = 20 if overlap_limit is not None else 1
+            # A 与 C 共用 20 次尝试；都没有限制时只选一次（旧行为与 rng 消耗不变）。
+            attempts = (
+                transcript_cache.VOICEOVER_MAX_ATTEMPTS
+                if overlap_limit is not None or voiceover_index is not None
+                else 1
+            )
+            overlap_blocked = False
+            voiceover_blocked = False
             for _ in range(attempts):
                 picks, failed_segment, available = self._pick_cut(
                     rng,
@@ -1618,23 +1941,49 @@ class MixcutOrderService:
                         missing=cut_count - index,
                         reason="在单段或单条时长上限内凑不出可用组合",
                     )
-                if overlap_limit is None or (
+                current_voiceover = None
+                if voiceover_index is not None:
+                    asset_ids = {
+                        str(pick["assetId"]) for pick in picks
+                    }
+                    current_voiceover = voiceover_index.subset(asset_ids)
+                overlap_ok = overlap_limit is None or (
                     self._overlap_ratio(
                         picks, [*prior_picks, *generated]
                     )
                     <= overlap_limit
-                ):
+                )
+                voiceover_ok = current_voiceover is None or not (
+                    transcript_cache.voiceover_conflict(
+                        current_voiceover, active_prior
+                    )
+                )
+                if not overlap_ok:
+                    overlap_blocked = True
+                if not voiceover_ok:
+                    voiceover_blocked = True
+                if overlap_ok and voiceover_ok:
                     break
             else:
+                if overlap_blocked and voiceover_blocked:
+                    reason = "被重合率与口播去重限制，凑不出满足阈值的组合"
+                elif overlap_blocked:
+                    reason = "被重合率限制，凑不出满足阈值的组合"
+                elif voiceover_blocked:
+                    reason = "口播去重：凑不出不重复台词的组合"
+                else:
+                    reason = "被去重限制，凑不出满足阈值的组合"
                 return generated, Shortage(
                     segment_key="",
                     available=0,
                     missing=cut_count - index,
-                    reason="被重合率限制，凑不出满足阈值的组合",
+                    reason=reason,
                 )
             for pick in picks:
                 asset_id = str(pick["assetId"])
                 usage[asset_id] = usage.get(asset_id, 0) + 1
+            if current_voiceover is not None:
+                active_prior = active_prior.merge(current_voiceover)
             generated.append(picks)
         return generated, None
 

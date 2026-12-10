@@ -82,6 +82,8 @@ class MixcutDedupe(CamelModel):
     ] = "none"
     #: 画面扰动（B）：每条 cut 随机放大/旋转/调色/提速；默认关闭。
     visual: bool = False
+    #: 口播去重（C）：预转写候选池后按句子判重；默认关闭，方案见 ADR-0009。
+    voiceover: bool = False
 
 
 class MixcutFrameworkConfig(CamelModel):

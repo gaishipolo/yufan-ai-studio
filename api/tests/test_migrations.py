@@ -940,7 +940,7 @@ def test_scene_boundaries_table_upgrades_and_downgrades(migrated: Path) -> None:
     command.upgrade(config, "head")
     assert table_exists()
     heads = ScriptDirectory.from_config(config).get_heads()
-    assert heads == ["b7d2e4f19a63"], heads
+    assert heads == ["c1a7d4e92b60"], heads
 
 
 def test_cut_effects_column_is_nullable_and_old_rows_stay_null(
@@ -989,3 +989,47 @@ def test_cut_effects_column_is_nullable_and_old_rows_stay_null(
 
     assert effects == (None,), "旧数据升级后 effects 必须是 NULL"
     assert columns["effects"] == 0, "effects 必须允许 NULL"
+
+
+def test_asset_transcripts_table_has_composite_key_and_status_index(
+    migrated: Path,
+) -> None:
+    """口播转写缓存：四列复合主键 + status 索引，升级后可直接查。"""
+    import sqlite3
+
+    conn = sqlite3.connect(migrated)
+    try:
+        columns = conn.execute("PRAGMA table_info('mixcut_asset_transcripts')").fetchall()
+        indexes = conn.execute(
+            "PRAGMA index_list('mixcut_asset_transcripts')"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    assert [row[1] for row in columns] == [
+        "library_asset_id",
+        "model",
+        "model_version",
+        "language",
+        "status",
+        "text",
+        "segments",
+        "error",
+        "computed_at",
+        "created_at",
+        "updated_at",
+    ]
+    primary_key = [
+        row[1]
+        for row in sorted(columns, key=lambda item: item[5])
+        if row[5]
+    ]
+    assert primary_key == [
+        "library_asset_id",
+        "model",
+        "model_version",
+        "language",
+    ]
+    assert any(
+        row[1] == "ix_mixcut_asset_transcripts_status" for row in indexes
+    )

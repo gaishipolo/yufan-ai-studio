@@ -301,6 +301,44 @@ class Settings(BaseSettings):
     # ffmpeg 编码与滤镜线程数；0 = 交给 ffmpeg 自动决定。
     mixcut_ffmpeg_threads: int = 2
 
+    # ---------- 口播转写（ASR）----------
+    # 默认 local：模型/依赖不装时 prepare 明确 503，不静默降级；off = 明确关闭。
+    # 生产离线部署应把 ASR_MODEL 指到本地模型目录，并设置 ASR_MODEL_ROOT。
+    asr_provider: str = "local"
+    asr_model: str = "small"
+    asr_device: str = "cpu"
+    asr_compute_type: str = "int8"
+    asr_language: str = "zh"
+    asr_beam_size: int = Field(default=5, ge=1)
+    asr_cpu_threads: int = Field(default=8, ge=0)
+    # 单条素材转写超时（秒）；队列 timeout 额外留 60 秒。
+    asr_timeout_sec: int = Field(default=300, ge=1)
+    # 同一进程内同时跑几条 ASR；默认 1，避免和渲染抢 CPU。
+    asr_max_concurrency: int = Field(default=1, ge=1)
+    asr_vad_filter: bool = False
+    asr_model_root: str = ""
+    # prepare 一次最多准备多少条唯一原片；超过直接 400，不入队。
+    mixcut_voiceover_max_assets: int = Field(default=200, ge=1, le=5000)
+
+    @property
+    def asr_model_version(self) -> str:
+        """缓存键里的模型版本：模型/精度/beam/vad/包版本任一变化都应换键。"""
+        from importlib.metadata import PackageNotFoundError, version
+
+        def package_version(name: str) -> str:
+            try:
+                return version(name)
+            except PackageNotFoundError:
+                return "0"
+
+        model = Path(self.asr_model).name or self.asr_model or "unknown"
+        raw = (
+            f"fw-{package_version('faster-whisper')}-{model}-"
+            f"{self.asr_compute_type}-beam{self.asr_beam_size}-"
+            f"vad{int(self.asr_vad_filter)}-av{package_version('av')}-v1"
+        )
+        return raw[:80]
+
     # ---------- 视频任务巡检 ----------
     # video 的链路比生图长（上传 → 提交 → 轮询 → 下载 → 落盘 → 入库），
     # 任何一环的 job 进死信都会让记录停在 running；而 `image` 有

@@ -680,6 +680,34 @@ class MixcutEstimateIn(CamelModel):
     preview_seed: str | None = None
 
 
+class MixcutVoiceoverPrepareIn(CamelModel):
+    """口播预转写：与 estimate/create 同一产品/框架/config 解析路径。"""
+
+    product_id: str = Field(min_length=1, max_length=32)
+    framework_id: str | None = None
+    config: MixcutOrderConfig | None = None
+    retry_failed: bool = False
+
+
+class MixcutVoiceoverStatusOut(CamelModel):
+    """prepare 的计数与状态；重复 POST 同一请求即可轮询。"""
+
+    enabled: bool
+    model: str
+    model_version: str
+    language: str
+    total: int = 0
+    succeeded: int = 0
+    pending: int = 0
+    running: int = 0
+    failed: int = 0
+    no_audio: int = 0
+    ready: bool = False
+    enqueued: int = 0
+    failed_asset_ids: list[str] = Field(default_factory=list)
+    failed_truncated: bool = False
+
+
 class MixcutEstimateOut(CamelModel):
     max_cuts: int
     preview_seed: str
@@ -695,6 +723,8 @@ class MixcutEstimateOut(CamelModel):
     #: 工单里写了就用工单的，没写就继承运维全局。界面要显示它 ——
     #: 「继承全局」也得让用户看得见。
     cut_max_duration_sec: float | None = None
+    #: 口播去重状态（C1b）：voiceover=false 时为 None。
+    voiceover: MixcutVoiceoverStatusOut | None = None
     #: 运维全局的成片时长上限（秒），**不随这一单的 override 变化**。
     #: 与上面的生效值分开：前端只有拿这个值才能当输入框上界，否则会形成
     #: 「先填 60 → 上界变 60 → 再也填不到 80」的单向棘轮。

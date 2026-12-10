@@ -1,0 +1,104 @@
+"""faster-whisper 本地实现：懒 import、进程内模型单例、线程安全。"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Any
+
+from infra.asr.base import Transcript, TranscriptSegment
+
+_model_lock = threading.Lock()
+_model: Any = None
+_model_key: tuple[str, str, str, str, int] | None = None
+
+
+def reset_model_cache() -> None:
+    """测试/配置切换用：清掉进程内模型引用。"""
+    global _model, _model_key
+    with _model_lock:
+        _model = None
+        _model_key = None
+
+
+def _load_model(
+    *,
+    model: str,
+    device: str,
+    compute_type: str,
+    model_root: str,
+    cpu_threads: int,
+) -> Any:
+    global _model, _model_key
+    key = (model, device, compute_type, model_root, cpu_threads)
+    with _model_lock:
+        if _model is not None and _model_key == key:
+            return _model
+        from faster_whisper import WhisperModel  # 懒 import：未安装时模块仍可导入
+
+        _model = WhisperModel(
+            model,
+            device=device,
+            compute_type=compute_type,
+            download_root=model_root or None,
+            cpu_threads=cpu_threads,
+        )
+        _model_key = key
+        return _model
+
+
+class FasterWhisperTranscriber:
+    def __init__(
+        self,
+        *,
+        model: str,
+        device: str,
+        compute_type: str,
+        model_root: str,
+        cpu_threads: int,
+        beam_size: int,
+        vad_filter: bool,
+        model_version: str,
+    ) -> None:
+        self.model = model
+        self.device = device
+        self.compute_type = compute_type
+        self.model_root = model_root
+        self.cpu_threads = cpu_threads
+        self.beam_size = beam_size
+        self.vad_filter = vad_filter
+        self.model_version = model_version
+
+    def transcribe(self, path: Path, language: str) -> Transcript:
+        model = _load_model(
+            model=self.model,
+            device=self.device,
+            compute_type=self.compute_type,
+            model_root=self.model_root,
+            cpu_threads=self.cpu_threads,
+        )
+        segments_iter, info = model.transcribe(
+            str(path),
+            language=language,
+            beam_size=self.beam_size,
+            vad_filter=self.vad_filter,
+            condition_on_previous_text=False,
+            word_timestamps=False,
+        )
+        segments = tuple(
+            TranscriptSegment(
+                start=float(segment.start),
+                end=float(segment.end),
+                text=str(segment.text).strip(),
+            )
+            for segment in segments_iter
+            if str(segment.text).strip()
+        )
+        text = "".join(segment.text for segment in segments).strip()
+        return Transcript(
+            text=text,
+            segments=segments,
+            language=str(getattr(info, "language", "") or language),
+            model="faster-whisper",
+            model_version=self.model_version,
+        )

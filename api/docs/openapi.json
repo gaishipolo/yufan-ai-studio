@@ -78,6 +78,52 @@
         ]
       }
     },
+    "/api/v1/mixcut/orders/voiceover-prepare": {
+      "post": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "准备口播候选池的转写（只入队，不等待）",
+        "operationId": "prepare_voiceover_api_v1_mixcut_orders_voiceover_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutVoiceoverPrepareIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutVoiceoverStatusOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/mixcut/orders/pool-preview": {
       "post": {
         "tags": [
@@ -14124,6 +14170,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutTaxonomyOut]"
       },
+      "ApiResponse_MixcutVoiceoverStatusOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutVoiceoverStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutVoiceoverStatusOut]"
+      },
       "ApiResponse_NoneType_": {
         "properties": {
           "code": {
@@ -21393,6 +21466,11 @@
             "type": "boolean",
             "title": "Visual",
             "default": false
+          },
+          "voiceover": {
+            "type": "boolean",
+            "title": "Voiceover",
+            "default": false
           }
         },
         "type": "object",
@@ -21509,6 +21587,16 @@
               }
             ],
             "title": "Cutmaxdurationsec"
+          },
+          "voiceover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutVoiceoverStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "globalCutMaxDurationSec": {
             "anyOf": [
@@ -23402,6 +23490,129 @@
         },
         "type": "object",
         "title": "MixcutTaxonomyPatchIn"
+      },
+      "MixcutVoiceoverPrepareIn": {
+        "properties": {
+          "productId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Productid"
+          },
+          "frameworkId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frameworkid"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutOrderConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryFailed": {
+            "type": "boolean",
+            "title": "Retryfailed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "productId"
+        ],
+        "title": "MixcutVoiceoverPrepareIn",
+        "description": "口播预转写：与 estimate/create 同一产品/框架/config 解析路径。"
+      },
+      "MixcutVoiceoverStatusOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "modelVersion": {
+            "type": "string",
+            "title": "Modelversion"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "succeeded": {
+            "type": "integer",
+            "title": "Succeeded",
+            "default": 0
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "default": 0
+          },
+          "running": {
+            "type": "integer",
+            "title": "Running",
+            "default": 0
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "default": 0
+          },
+          "noAudio": {
+            "type": "integer",
+            "title": "Noaudio",
+            "default": 0
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready",
+            "default": false
+          },
+          "enqueued": {
+            "type": "integer",
+            "title": "Enqueued",
+            "default": 0
+          },
+          "failedAssetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Failedassetids"
+          },
+          "failedTruncated": {
+            "type": "boolean",
+            "title": "Failedtruncated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "model",
+          "modelVersion",
+          "language"
+        ],
+        "title": "MixcutVoiceoverStatusOut",
+        "description": "prepare 的计数与状态；重复 POST 同一请求即可轮询。"
       },
       "ModelChainIn": {
         "properties": {

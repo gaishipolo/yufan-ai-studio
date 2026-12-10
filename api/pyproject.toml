@@ -26,6 +26,12 @@ dependencies = [
 
 [project.optional-dependencies]
 postgres = ["asyncpg>=0.30"]
+# 口播转写（C）：不装时 voiceover 不可用并 fail-closed；模型不随仓库分发。
+asr = [
+  "faster-whisper==1.2.1",
+  "av==15.1.0",
+  "opencc-python-reimplemented==0.1.7",
+]
 dev = [
   "pytest>=8.3",
   "pytest-asyncio>=0.24",
