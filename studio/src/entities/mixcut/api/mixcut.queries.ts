@@ -49,6 +49,9 @@ export const mixcutKeys = {
   taxonomy: (params: MixcutTaxonomyParams = {}) =>
     [...mixcutKeys.all, 'taxonomy', params] as const,
   assetSummary: () => [...mixcutKeys.all, 'asset-summary'] as const,
+  /** 某位置的已引用原片 id：入库/删除/搬移后必须重算，选择器的排除集合依赖它 */
+  referencedIds: (productId: string, folderId: string) =>
+    [...mixcutKeys.all, 'referenced-ids', productId, folderId] as const,
   products: (includeArchived?: boolean) =>
     [...mixcutKeys.all, 'products', includeArchived ?? 'default'] as const,
   folders: (productId?: string) => [...mixcutKeys.all, 'folders', productId ?? ''] as const,
@@ -87,6 +90,9 @@ function invalidateAssetViews(
   void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'taxonomy'] });
   // 片段候选池按产品/目录/标签取素材：素材或分类一变，预览不能再挂旧候选。
   void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'pool-preview'] });
+  /* 「该位置已添加」的排除集合：入库/删除/搬移都会改它。不失效的话，
+     下次打开选择器会拿旧集合，把已经加进去的原片再列一遍。 */
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'referenced-ids'] });
   if (options.folders ?? true) {
     void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'folders'] });
   }
@@ -145,6 +151,26 @@ export function useMixcutAssets(
     // 翻页时保留上一页避免闪空；切换产品/视图/筛选时不要拿旧范围的数据顶替。
     placeholderData: options.keepPreviousData === false ? undefined : (previous) => previous,
     enabled: options.enabled ?? true,
+  });
+}
+
+/**
+ * 某个目标位置已经引用的原片 id。
+ *
+ * `destination` 为 null（还没选落点 / 弹窗已关）时不发请求。返回集合用于
+ * 选择器按位置排除已添加项；不按创建人过滤 —— 混剪素材库本身是共享空间。
+ */
+export function useMixcutReferencedLibraryIds(
+  destination: { productId: string; folderId: string } | null,
+) {
+  return useQuery({
+    queryKey: mixcutKeys.referencedIds(
+      destination?.productId ?? '',
+      destination?.folderId ?? '',
+    ),
+    queryFn: () => mixcutApi.referencedLibraryIds(destination!),
+    enabled: destination !== null,
+    staleTime: 15_000,
   });
 }
 

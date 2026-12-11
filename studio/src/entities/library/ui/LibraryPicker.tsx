@@ -4,8 +4,9 @@ import { Button, Chip, CoverImage, Modal, SearchInput, Select, Skeleton } from '
 import { cn } from '@/shared/lib/cn';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import type { LibraryAssetKind, LibraryAssetOut } from '@/shared/api/schema';
-import { useLibrarySelection } from '../api/library.queries';
-import { KIND_LABEL, displayName } from '../model/types';
+import { useLibrarySelection, useLibraryTags } from '../api/library.queries';
+import { selectableTags, tagLabel } from '../model/tagTree';
+import { KIND_LABEL, displayName, viewQuery } from '../model/types';
 
 export interface LibraryPickerProps {
   open: boolean;
@@ -56,6 +57,52 @@ export interface LibraryPickerProps {
     /** 每次有新资产要注入时递增 */
     revision: number;
   };
+  /**
+   * 在筛选行增加「资产库标签」单选下拉（**可选能力**，默认关闭）。
+   *
+   * 只在需要按标签挑素材的调用方（混剪素材库）打开；其它选择器不渲染，
+   * 也不请求标签词表 —— 它们没有「按资产库标签收窄候选」的业务语义。
+   * 单一标签、不展示计数：计数会与调用方自己的候选口径打架。
+   */
+  enableTagFilter?: boolean;
+  /**
+   * 在筛选行增加「全选本页 / 取消全选本页」（**可选能力**，默认关闭）。
+   *
+   * 只作用于**当前页的可选卡片**：翻页后按钮按新页重算，已选靠 `picked`
+   * 累计；不可选（`unavailableReason`）的卡片不参与。
+   */
+  enableSelectAll?: boolean;
+  /**
+   * 一次最多能确认多少条。超出时整次操作不生效（不会先加一半），
+   * 并在底部给出 `role="alert"` 提示；确认按钮同时禁用。
+   *
+   * 由调用方传入：选择器不知道下游接口的上限（混剪入库是 200 条）。
+   */
+  maxSelection?: number;
+  /**
+   * 这些原片 id 不出现在候选里（调用方按「目标位置已添加」下推的排除集合）。
+   *
+   * 服务端排除而不是前端过滤当前页：否则 `total` 与分页仍按未排除的算，
+   * 会出现数字虚高、最后一页空掉。空数组 = 不排除。
+   */
+  excludeLibraryAssetIds?: string[];
+  /**
+   * 排除集合还在读取时置 true：此时**不发**候选请求（显示骨架），
+   * 避免先闪出一屏马上要消失的重复项。默认 false，行为与以前一致。
+   */
+  excludeLoading?: boolean;
+  /**
+   * 列表上方的一行说明（已隐藏 N 条 / 超过预过滤上限的降级说明 / 读取失败）。
+   *
+   * 只要调用方**传了字符串**（哪怕是空串）就保留这一行的位置：
+   * 异步结果到达时不会把下面的网格整体下推。不传 = 不渲染，其它调用点不受影响。
+   */
+  filterNote?: string;
+  /**
+   * 自定义「没有候选」的空态文案（调用方知道为什么空：例如目标位置已全部加入）。
+   * 关键词 / 标签筛选的空态优先于它 —— 那两种情况用户还能改筛选条件。
+   */
+  emptyDescription?: string;
   onClose: () => void;
   onConfirm: (assets: LibraryAssetOut[]) => void;
 }
@@ -87,13 +134,23 @@ export function LibraryPicker({
   onUpload,
   uploadDisabledReason,
   selectionAdditions,
+  enableTagFilter = false,
+  enableSelectAll = false,
+  maxSelection,
+  excludeLibraryAssetIds,
+  excludeLoading = false,
+  filterNote,
+  emptyDescription,
   onClose,
   onConfirm,
 }: LibraryPickerProps) {
   const [keyword, setKeyword] = useState('');
   const [kind, setKind] = useState('');
+  const [tagId, setTagId] = useState('');
   const [page, setPage] = useState(1);
   const [picked, setPicked] = useState<Record<string, LibraryAssetOut>>({});
+  /* 超上限的提示：操作被整次拦下时才有值；成功的勾选/取消会清掉它 */
+  const [limitMessage, setLimitMessage] = useState('');
   const debounced = useDebouncedValue(keyword, 250);
 
   /* 打开那一刻要把 `valueItems` 铺进 picked，而这个 useEffect 只认 `open`：
@@ -107,18 +164,45 @@ export function LibraryPicker({
   /* kinds 只有一个时把类型下发给服务端：前端过滤会让 total 与分页对不上，
      文本资产排在图片后面时可能翻好几页都看不到。 */
   const singleKind = kinds?.length === 1 ? kinds[0] : undefined;
+  /* 标签词表与候选列表同一口径（全部可见集 + 单类型 + 封装成员）：词表里出现
+     的标签必须真能筛出东西。只有调用方开启了标签筛选、且选择器打开时才请求。 */
+  const tagScope = useMemo(
+    () => ({
+      ...viewQuery('all'),
+      ...(singleKind ? { kind: singleKind } : {}),
+      includePackMembers: true,
+    }),
+    [singleKind],
+  );
+  const {
+    data: tagRows,
+    isPending: tagsPending,
+    isError: tagsError,
+  } = useLibraryTags(tagScope, { enabled: open && enableTagFilter });
+
   const query = useLibrarySelection({
     keyword: debounced || undefined,
     kind: kind || singleKind || undefined,
+    /* 单选标签：选择器内的口径比资产库页简单一级 —— 这里是「收窄候选」，
+       不是按维度组合筛选，至多一个 id。 */
+    ...(tagId ? { tagIds: [tagId] } : {}),
+    /* 服务端排除「已在该位置」：total 与分页跟着变，不能前端滤当前页。 */
+    ...(excludeLibraryAssetIds?.length
+      ? { excludeLibraryAssetIds }
+      : {}),
     page,
     pageSize: 24,
+    /* 排除集合还没回来时先别查候选：否则会闪出一屏马上要消失的重复项。 */
+    enabled: !excludeLoading,
   });
 
   useEffect(() => {
     if (!open) return;
     setKeyword('');
     setKind('');
+    setTagId('');
     setPage(1);
+    setLimitMessage('');
     // 已选项的完整对象先铺进去：翻页 / 搜索之后看不到的项也必须留在结果里，
     // 否则确认时它凭空消失，调用方只能当成「用户解绑了」——文本引用那条链
     // 还会因此把后面的 {{Text N}} 整体前移。
@@ -150,11 +234,12 @@ export function LibraryPicker({
       for (const item of injected) next[item.id] = item;
       return next;
     });
-    /* 刚上传的素材要能在当前列表里被看见：清掉类型筛选与搜索、回到第 1 页。
+    /* 刚上传的素材要能在当前列表里被看见：清掉类型/标签筛选与搜索、回到第 1 页。
        只在这里做——用户自己的筛选习惯不由这个 effect 改。 */
     setPage(1);
     setKeyword('');
     setKind('');
+    setTagId('');
   }, [open, selectionAdditions?.revision, multiple]);
 
   const items = useMemo(() => {
@@ -189,7 +274,27 @@ export function LibraryPicker({
     return [...preserved, ...loaded.filter((item) => !known.has(item.id))];
   }, [picked, value, multiple]);
 
+  /* 全选只覆盖「当前页能选的」：不可选（已在该位置等）的不参与。
+     跨页累计由 `picked` 承担，这里不缓存别的页的结果。 */
+  const selectableItems = useMemo(
+    () => items.filter((item) => !(unavailableReason?.(item) ?? null)),
+    [items, unavailableReason],
+  );
+  const allPageSelected =
+    multiple && selectableItems.length > 0 && selectableItems.every((item) => !!picked[item.id]);
+  /* 翻页/换筛选时 hook 会先给上一页的占位数据：这段窗口里「全选本页」选中的
+     是屏幕上的旧页，不是请求中的新页。宁可禁用，也不把选择记到错页上。 */
+  const pageStale = query.isPlaceholderData === true;
+  const limitText =
+    maxSelection != null ? `最多一次加入 ${maxSelection} 条，请先取消部分已选` : '';
+
   const toggle = (asset: LibraryAssetOut) => {
+    if (!picked[asset.id] && maxSelection != null && Object.keys(picked).length >= maxSelection) {
+      /* 超出上限整次不生效：不先加一半，也不把已选的挤出去 */
+      setLimitMessage(limitText);
+      return;
+    }
+    setLimitMessage('');
     setPicked((previous) => {
       if (previous[asset.id]) {
         const next = { ...previous };
@@ -200,7 +305,49 @@ export function LibraryPicker({
     });
   };
 
+  const toggleAllPage = () => {
+    // 按钮此时是禁用的；留一道防线防止「加载中」或「旧页」被整页选中
+    if (excludeLoading || pageStale) return;
+    if (allPageSelected) {
+      /* 取消只移除当前页：别的页勾过的不能被顺手清掉 */
+      setPicked((previous) => {
+        const next = { ...previous };
+        for (const item of selectableItems) delete next[item.id];
+        return next;
+      });
+      setLimitMessage('');
+      return;
+    }
+    const additions = selectableItems.filter((item) => !picked[item.id]);
+    if (maxSelection != null && Object.keys(picked).length + additions.length > maxSelection) {
+      setLimitMessage(limitText);
+      return;
+    }
+    setLimitMessage('');
+    setPicked((previous) => {
+      const next = { ...previous };
+      for (const item of additions) next[item.id] = item;
+      return next;
+    });
+  };
+
   const totalPages = Math.max(1, Math.ceil((query.data?.total ?? 0) / 24));
+
+  /* 只列能打标的叶子标签；不带任何计数（计数口径属于调用方，选择器不背书）。 */
+  const tagOptions = tagsPending
+    ? [{ value: '', label: '正在读取标签…' }]
+    : tagsError
+      ? [{ value: '', label: '标签词表加载失败' }]
+      : [
+          { value: '', label: '全部标签' },
+          ...selectableTags(tagRows ?? []).map((tag) => ({
+            value: tag.id,
+            label: tagLabel(tag),
+          })),
+        ];
+  /* 超上限可能来自回显（valueItems 已经多于上限），不只是这一次点击 */
+  const overLimit = maxSelection != null && chosen.length > maxSelection;
+  const alertText = overLimit ? limitText : limitMessage;
 
   return (
     <Modal open={open} onClose={onClose} title={title} width={760}>
@@ -234,15 +381,72 @@ export function LibraryPicker({
               aria-label="类型筛选"
             />
           </div>
+          {/* 词表为空就不摆一个只有「全部标签」的空控件；加载中/失败时保留，
+              用一个禁用的下拉把原因说出来，且不阻塞下面的素材选择。 */}
+          {enableTagFilter && (tagsPending || tagsError || (tagRows?.length ?? 0) > 0) && (
+            <div className="w-[160px]">
+              <Select
+                options={tagOptions}
+                value={tagId}
+                onChange={(event) => {
+                  setTagId(event.target.value);
+                  setPage(1);
+                }}
+                disabled={tagsPending || tagsError}
+                title={tagsError ? '标签词表加载失败，可继续按名称或类型筛选' : undefined}
+                aria-label="资产库标签"
+              />
+            </div>
+          )}
           <Chip tone={chosen.length ? 'primary' : 'default'}>已选 {chosen.length}</Chip>
+          {/* 始终占位：骨架期就渲染（无可选卡片 / 翻页占位时禁用），
+              数据到达时不会因为按钮突然出现而把筛选行撑高一行。 */}
+          {enableSelectAll && multiple && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={excludeLoading || pageStale || selectableItems.length === 0}
+              onClick={toggleAllPage}
+            >
+              {allPageSelected ? '取消全选本页' : '全选本页'}
+            </Button>
+          )}
           <span className="ml-auto text-meta text-ink-mute">只显示在库素材</span>
         </div>
 
-        {query.isPending ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
+        {/* 传了字符串就占住这一行（空串也占）：异步提示到达时不把网格下推。
+            不传则该行不存在，其它调用点的布局与以前完全一致。 */}
+        {filterNote !== undefined && (
+          <p className="min-h-[16px] text-micro text-ink-mute">{filterNote}</p>
+        )}
+
+        {/* 加载态优先于缓存与错误：`excludeLoading` 期间查询是禁用的，
+            但 React Query 会保留上一屏 data（isPending=false）。只按 isPending
+            分支会把「无 exclude」的缓存卡片当成可选项渲染出来 —— 用户能在
+            「正在读取该位置」的窗口里选中已添加项。加载中一律只出骨架。 */}
+        {excludeLoading || query.isPending ? (
+          <div
+            role="status"
+            aria-label="正在加载候选素材"
+            aria-busy="true"
+            className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2"
+          >
             {Array.from({ length: 8 }).map((_, index) => (
               <Skeleton key={index} className="h-[112px]" />
             ))}
+          </div>
+        ) : query.isError ? (
+          /* 失败不能伪装成「库里没有」：403（缺 library:read）与网络错误都要说清并给重试 */
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-2 rounded-lg bg-panel-soft px-3 py-10 text-ink-mute"
+          >
+            <span className="text-center text-meta">
+              {query.error instanceof Error ? query.error.message : '素材加载失败，请稍后重试'}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => void query.refetch()}>
+              重试
+            </Button>
           </div>
         ) : items.length ? (
           <div className="grid max-h-[340px] grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2 overflow-auto pr-1">
@@ -294,7 +498,13 @@ export function LibraryPicker({
         ) : (
           <div className="flex flex-col items-center gap-1.5 rounded-lg bg-panel-soft px-3 py-10 text-ink-mute">
             <Library size={22} />
-            <span className="text-meta">{debounced ? '没有匹配的素材' : '资产库里还没有可用素材'}</span>
+            <span className="text-meta">
+              {debounced
+                ? '没有匹配的素材'
+                : tagId
+                  ? '该标签下没有可加入的素材'
+                  : (emptyDescription ?? '资产库里还没有可用素材')}
+            </span>
           </div>
         )}
 
@@ -335,13 +545,19 @@ export function LibraryPicker({
           <span className="min-w-0 flex-1 truncate text-meta text-ink-mute">
             {chosen.length ? chosen.map((item) => item.name).join('、') : '还没有选择'}
           </span>
+          {/* 超限提示贴在确认按钮旁：用户刚刚的勾选/全选没有生效，原因与下一步都在这里 */}
+          {alertText && (
+            <span role="alert" className="shrink-0 text-micro text-warn-deep">
+              {alertText}
+            </span>
+          )}
           <Button size="sm" variant="ghost" onClick={onClose}>
             取消
           </Button>
           <Button
             size="sm"
             variant="primary"
-            disabled={!chosen.length}
+            disabled={!chosen.length || overLimit}
             onClick={() => {
               onConfirm(chosen);
               onClose();

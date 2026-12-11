@@ -63,6 +63,12 @@ export type LibrarySelectionParams = {
    * 服务端也要 `library:case:read` —— 案例是全员可见的内容。
    */
   purpose?: string;
+  /**
+   * 排除这些资产 id（混剪选择器按「目标位置已添加」下推）。
+   *
+   * 服务端在 count 之前过滤，`total` 是排除后的条数；前端不要拿当前页自行过滤。
+   */
+  excludeLibraryAssetIds?: string[];
 };
 
 /** 视图在 API 层就翻译成 `state` / `library`，不让调用方各拼一遍 */

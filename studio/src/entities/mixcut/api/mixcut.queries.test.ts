@@ -22,6 +22,7 @@ import {
   useCopyMixcutAssets,
   useCopyMixcutFolder,
   useMixcutClassifyHistory,
+  useMixcutReferencedLibraryIds,
   useMoveMixcutAssets,
   usePatchMixcutAsset,
   usePrepareMixcutVoiceover,
@@ -158,6 +159,7 @@ describe('应用分类建议后的刷新链路', () => {
       [...mixcutKeys.all, 'asset-summary'],
       [...mixcutKeys.all, 'taxonomy'],
       [...mixcutKeys.all, 'pool-preview'],
+      [...mixcutKeys.all, 'referenced-ids'],
     ]);
     // 写回的是响应里的任务，不是本地推断的
     expect(client.getQueryData(mixcutKeys.classifyTask('task_1'))).toEqual(appliedTask);
@@ -202,6 +204,7 @@ describe('素材写操作的查询失效范围', () => {
       [...mixcutKeys.all, 'asset-summary'],
       [...mixcutKeys.all, 'taxonomy'],
       [...mixcutKeys.all, 'pool-preview'],
+      [...mixcutKeys.all, 'referenced-ids'],
       [...mixcutKeys.all, 'folders'],
     ]);
     // 整体失效会把分类任务/建议一起打回重拉，打断分类轮询。
@@ -258,6 +261,37 @@ describe('素材写操作的查询失效范围', () => {
       expect(keys).not.toContainEqual([...mixcutKeys.all]);
       expect(keys).not.toContainEqual(mixcutKeys.classifyTask('task_1'));
     }
+  });
+});
+
+describe('某位置已引用的原片 id', () => {
+  it('destination 为 null 不请求；有目标时按位置请求并返回集合', async () => {
+    const spy = vi.spyOn(mixcutApi, 'referencedLibraryIds').mockResolvedValue({
+      libraryAssetIds: ['lib_1'],
+      total: 1,
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    const { result, rerender } = renderHook(
+      ({ destination }: { destination: { productId: string; folderId: string } | null }) =>
+        useMixcutReferencedLibraryIds(destination),
+      {
+        wrapper,
+        initialProps: {
+          destination: null as { productId: string; folderId: string } | null,
+        },
+      },
+    );
+
+    expect(spy).not.toHaveBeenCalled();
+
+    rerender({ destination: { productId: 'prod_1', folderId: '' } });
+
+    await waitFor(() => expect(result.current.data?.libraryAssetIds).toEqual(['lib_1']));
+    expect(spy).toHaveBeenCalledWith({ productId: 'prod_1', folderId: '' });
   });
 });
 

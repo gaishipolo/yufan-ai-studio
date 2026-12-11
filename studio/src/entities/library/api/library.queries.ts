@@ -82,11 +82,14 @@ export function useLibraryDetail(id: string | null) {
  * 模板库用它显示「这批素材身上实际有的二级标签」——
  * 按全库算会列出一堆这批素材一个都没挂的标签，用户点了只得到空列表。
  */
-export function useLibraryTags(scope: LibraryTagScope) {
+export function useLibraryTags(scope: LibraryTagScope, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: libraryKeys.tagList(scope),
     queryFn: () => libraryApi.tags(scope),
     staleTime: 30_000,
+    /* 默认沿用原行为（挂载即请求）；只有「按需出现」的调用方（选择器的标签筛选）
+       才用 enabled=false 避免打开页就多打一次词表。 */
+    enabled: options?.enabled ?? true,
   });
 }
 
@@ -95,6 +98,8 @@ export function useLibrarySelection(params: {
   keyword?: string;
   kind?: string;
   tagIds?: string[];
+  /** 服务端排除的资产 id（「已在该位置」）；不存在时不传这个键 */
+  excludeLibraryAssetIds?: string[];
   page?: number;
   pageSize?: number;
   /** 一级入口：模板工作台用 `personal` / `team` 表达「我的 / 公共」 */

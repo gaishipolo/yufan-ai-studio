@@ -279,3 +279,33 @@ describe('资产库 mock · 标签栏计数', () => {
     expect(after.find((item) => item.id === tag.id)?.assetCount).toBe((tag.assetCount ?? 0) - 1);
   });
 });
+
+describe('资产库 mock · 选择器排除已添加', () => {
+  it('excludeLibraryAssetIds 在分页前过滤，支持数组/逗号串，空列表 no-op', async () => {
+    const all = await call<LibraryAssetPage>('GET', '/library/selection', {
+      params: { pageSize: 100 },
+    });
+    const ids = (all.body.data.items ?? []).map((item) => item.id);
+    const baseline = all.body.data.total ?? 0;
+    expect(ids.length).toBeGreaterThanOrEqual(2);
+    const excludedIds = ids.slice(0, 2);
+
+    const arrayForm = await call<LibraryAssetPage>('GET', '/library/selection', {
+      params: { pageSize: 100, excludeLibraryAssetIds: excludedIds },
+    });
+    expect(arrayForm.body.data.total).toBe(baseline - excludedIds.length);
+    expect(
+      (arrayForm.body.data.items ?? []).some((item) => excludedIds.includes(item.id)),
+    ).toBe(false);
+
+    const commaForm = await call<LibraryAssetPage>('GET', '/library/selection', {
+      params: { pageSize: 100, excludeLibraryAssetIds: excludedIds.join(',') },
+    });
+    expect(commaForm.body.data.total).toBe(baseline - excludedIds.length);
+
+    const empty = await call<LibraryAssetPage>('GET', '/library/selection', {
+      params: { pageSize: 100, excludeLibraryAssetIds: [] },
+    });
+    expect(empty.body.data.total).toBe(baseline);
+  });
+});

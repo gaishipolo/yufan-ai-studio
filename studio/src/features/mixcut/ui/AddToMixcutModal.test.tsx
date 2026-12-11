@@ -155,3 +155,115 @@ describe('加入剪辑素材库 · 暂不分类', () => {
     expect(onConfirm).toHaveBeenCalledWith('cat_mid', [], '', '');
   });
 });
+
+/* 落点前置：第一步只选位置，第二步才是素材选择器，第三步回到这里锁位置确认分类。 */
+describe('加入剪辑素材库 · 位置步骤与锁定', () => {
+  it('location 模式只渲染产品/目录，确认交出位置、不带类别/标签', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(
+      <AddToMixcutModal
+        open
+        mode="location"
+        assets={[]}
+        categories={[{ id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 0 }]}
+        tags={TAGS}
+        products={PRODUCTS}
+        folders={FOLDERS}
+        initialProductId="prod_1"
+        initialFolderId="f_a"
+        onClose={vi.fn()}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.queryByLabelText('类别')).not.toBeInTheDocument();
+    expect(screen.queryByText(/已选 \d+ 条素材/)).not.toBeInTheDocument();
+    expect(screen.queryByText('开场')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('产品')).toHaveValue('prod_1');
+    expect(screen.getByLabelText('目录')).toHaveValue('f_a');
+
+    await user.click(screen.getByRole('button', { name: '下一步：选择素材' }));
+
+    expect(onConfirm).toHaveBeenCalledWith('', [], 'prod_1', 'f_a');
+  });
+
+  it('location 模式允许「未归属产品 + 未归档」的组合', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(
+      <AddToMixcutModal
+        open
+        mode="location"
+        assets={[]}
+        categories={[]}
+        tags={[]}
+        products={PRODUCTS}
+        folders={FOLDERS}
+        onClose={vi.fn()}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.getByLabelText('目录')).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '下一步：选择素材' }));
+
+    expect(onConfirm).toHaveBeenCalledWith('', [], '', '');
+  });
+
+  it('full + lockLocation：位置只读、类别/标签仍可改，确认仍带锁定位置', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(
+      <AddToMixcutModal
+        open
+        mode="full"
+        lockLocation
+        assets={[ASSET]}
+        categories={[
+          { id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 0 },
+          { id: 'cat_mid', name: '中段', sortOrder: 2, assetCount: 0 },
+        ]}
+        tags={TAGS}
+        products={PRODUCTS}
+        folders={FOLDERS}
+        initialProductId="prod_1"
+        initialFolderId="f_a"
+        onClose={vi.fn()}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.queryByLabelText('产品')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('目录')).not.toBeInTheDocument();
+    expect(screen.getByText('春装 / 外套')).toBeInTheDocument();
+    expect(screen.getByLabelText('类别')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('类别'), 'cat_mid');
+    await user.click(screen.getByRole('button', { name: '转场' }));
+    await user.click(screen.getByRole('button', { name: '加入' }));
+
+    expect(onConfirm).toHaveBeenCalledWith('cat_mid', ['tag_mid'], 'prod_1', 'f_a');
+  });
+
+  it('full + lockLocation：未归属产品/未归档也说清楚', () => {
+    render(
+      <AddToMixcutModal
+        open
+        mode="full"
+        lockLocation
+        assets={[ASSET]}
+        categories={[{ id: 'cat_front', name: '前段', sortOrder: 1, assetCount: 0 }]}
+        tags={[]}
+        products={PRODUCTS}
+        folders={FOLDERS}
+        initialProductId=""
+        initialFolderId=""
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('未归属产品 / 未归档（产品根目录）')).toBeInTheDocument();
+  });
+});

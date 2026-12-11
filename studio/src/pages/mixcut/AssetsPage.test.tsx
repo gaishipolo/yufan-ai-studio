@@ -37,6 +37,11 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useMixcutProducts: productsMock,
   useMixcutFolders: foldersMock,
   useMixcutAssets: listMock,
+  useMixcutReferencedLibraryIds: () => ({
+    data: { libraryAssetIds: [], total: 0 },
+    isPending: false,
+    isError: false,
+  }),
   useAddMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
   useRemoveMixcutAsset: () => ({ mutate: removeMock, isPending: false }),
   useBulkMixcutAssets: () => ({ mutate: bulkMock, isPending: false }),

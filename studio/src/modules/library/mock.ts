@@ -490,6 +490,13 @@ function listOf(ctx: MockContext, withFacets: boolean) {
   const tagIds = String(params.tagIds ?? '')
     .split(',')
     .filter(Boolean);
+  /* 排除集合：axios 传进来是数组，手写链接可能是逗号串 —— 先 String 再拆，
+     两种都吃；与服务端一致，在**分页之前**过滤。 */
+  const excludedIds = new Set(
+    String(params.excludeLibraryAssetIds ?? '')
+      .split(',')
+      .filter(Boolean),
+  );
 
   let rows = ASSETS.filter((row) => row.state === state);
   if (state === 'active') {
@@ -522,6 +529,7 @@ function listOf(ctx: MockContext, withFacets: boolean) {
       });
     });
   }
+  if (excludedIds.size) rows = rows.filter((row) => !excludedIds.has(row.id));
   if (params.sort === 'name') rows = rows.sort((a, b) => a.name.localeCompare(b.name));
   else if (params.sort === '-sizeBytes') rows = rows.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0));
   else if (params.sort === 'createdAt') rows = rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));

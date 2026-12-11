@@ -39,6 +39,7 @@ import type {
   MixcutProductIn,
   MixcutProductOut,
   MixcutProductPatchIn,
+  MixcutReferencedIdsOut,
   MixcutRemovedOut,
   MixcutReviewBatchOut,
   MixcutReviewerOut,
@@ -108,6 +109,10 @@ export const mixcutApi = {
   taxonomy: (params: MixcutTaxonomyParams = {}) =>
     api.get<MixcutTaxonomyOut>('/mixcut/taxonomy', { ...params }),
   assetSummary: () => api.get<MixcutAssetSummaryOut>('/mixcut/assets/summary'),
+  /* 某目标位置（精确产品+目录）已引用的原片 id：选择器据此排除「已添加」。
+     空串分别是「未归属产品 / 未归档」，所以两个参数总是下发、不省略。 */
+  referencedLibraryIds: (params: { productId: string; folderId: string }) =>
+    api.get<MixcutReferencedIdsOut>('/mixcut/referenced-library-ids', params),
   products: (params: MixcutProductListParams = {}) =>
     api.get<MixcutProductOut[]>('/mixcut/products', {
       includeArchived: params.includeArchived,

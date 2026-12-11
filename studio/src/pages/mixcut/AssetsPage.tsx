@@ -48,6 +48,7 @@ import {
   useMixcutAssetVideo,
   useMixcutFolders,
   useMixcutProducts,
+  useMixcutReferencedLibraryIds,
   useMixcutTaxonomy,
   useMoveMixcutAssets,
   useRemoveMixcutAsset,
@@ -321,6 +322,13 @@ export default function MixcutAssetsPage() {
   // 从任务详情退回历史时跳过入场动画，避免遮罩淡入让页面明暗闪一下。
   const [classifyHistoryInstant, setClassifyHistoryInstant] = useState(false);
   const [bulkCategory, setBulkCategory] = useState('');
+  /* 入库三步：位置（locationOpen）→ 素材（pickerOpen）→ 确认分类（addOpen）。
+     `destination` 是前两步之间传递的锁定落点；任何一步取消都要清掉它。 */
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [destination, setDestination] = useState<{
+    productId: string;
+    folderId: string;
+  } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pending, setPending] = useState<LibraryAssetOut[]>([]);
   const [addOpen, setAddOpen] = useState(false);
@@ -328,8 +336,65 @@ export default function MixcutAssetsPage() {
      注入选择器已选，再走现有的入库确认。`uploadRevision` 只在有新资产时递增，
      选择器按它触发注入；关闭/确认时一起清零（选择器同时关闭才会重置去重水位）。 */
   const [uploadOpen, setUploadOpen] = useState(false);
+  /* 选择器「确认」后组件自己会再调一次 onClose（关闭弹窗）。那次不是取消，
+     不能把刚落定的 destination 清掉；用 ref 区分「确认关闭」与「取消关闭」。 */
+  const pickerConfirmed = useRef(false);
   const [uploadedForPicker, setUploadedForPicker] = useState<LibraryAssetOut[]>([]);
   const [uploadRevision, setUploadRevision] = useState(0);
+
+  /* 目标位置一旦确定就去读「该位置已添加的原片」：选择器据此排除/禁用候选。
+     目标为空（还没选 / 已取消）时不发请求。 */
+  const referenced = useMixcutReferencedLibraryIds(destination);
+  const referencedLoading = destination !== null && referenced.isPending;
+  const referencedError = referenced.isError;
+  const referencedTotal = referenced.data?.total ?? 0;
+  const referencedIds = useMemo(
+    () => referenced.data?.libraryAssetIds ?? [],
+    [referenced.data?.libraryAssetIds],
+  );
+  /* >200 时改走「显示但禁用」的降级：不把两百多个 id 塞进 GET 查询串。 */
+  const degradedIds = useMemo(
+    () =>
+      !referencedError && referencedTotal > 200
+        ? new Set(referencedIds)
+        : null,
+    [referencedError, referencedIds, referencedTotal],
+  );
+  const excludeLibraryAssetIds =
+    !referencedError && !referencedLoading && referencedTotal > 0 && referencedTotal <= 200
+      ? referencedIds
+      : undefined;
+  const pickerUnavailableReason = useMemo(
+    () =>
+      degradedIds
+        ? (asset: LibraryAssetOut) =>
+            degradedIds.has(asset.id) ? '已在该位置' : null
+        : undefined,
+    [degradedIds],
+  );
+  /* 顶部提示：始终传串（空串也占位），异步结果到达时不把网格下推。 */
+  const pickerFilterNote: string | undefined =
+    destination === null
+      ? undefined
+      : referencedLoading
+        ? '正在读取该位置已有素材…'
+        : referencedError
+          ? '无法读取已添加素材；重复将在加入时跳过'
+          : degradedIds
+            ? `该位置已有 ${referencedTotal} 条素材，已标记为不可选（超过 200 条预过滤上限）`
+            : referencedTotal > 0
+              ? `已隐藏 ${referencedTotal} 条已在该位置的素材`
+              : '';
+  /* 全部被服务端排除时用专用空态；读失败或降级时不冒充「已全部加入」。 */
+  const pickerEmptyDescription =
+    !referencedError && !referencedLoading && referencedTotal > 0 && referencedTotal <= 200
+      ? '该位置可用的视频都已加入剪辑库；换个位置或到剪辑素材库查看'
+      : undefined;
+  /* 落点前置的默认值：产品内取当前产品/目录；产品根与未归档都落到产品 + 空目录；
+     非产品视图与产品墙默认「未归属产品 + 未归档」。 */
+  const addDefaultProductId = inProduct ? productId : '';
+  const addDefaultFolderId =
+    inProduct && folderParam && folderParam !== UNFILED ? folderParam : '';
   const [taxonomyOpen, setTaxonomyOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
@@ -362,7 +427,10 @@ export default function MixcutAssetsPage() {
   const [confirmFolderDelete, setConfirmFolderDelete] = useState<MixcutFolderOut | null>(null);
   const [movingFolder, setMovingFolder] = useState<MixcutFolderOut | null>(null);
   // 入库弹窗与素材详情都要按 id 认目录：只在需要时拉一次全量，产品墙不为此多打接口。
-  const allFolders = useMixcutFolders(undefined, { enabled: addOpen || !!detailId });
+  // 位置步骤也要目录树：落点前置后，目录在选择器打开之前就要能选。
+  const allFolders = useMixcutFolders(undefined, {
+    enabled: locationOpen || addOpen || !!detailId,
+  });
 
   const categories = useMemo(() => taxonomy.data?.categories ?? [], [taxonomy.data?.categories]);
   const tags = useMemo(() => taxonomy.data?.tags ?? [], [taxonomy.data?.tags]);
@@ -1432,7 +1500,7 @@ export default function MixcutAssetsPage() {
               <Button
                 variant="primary"
                 icon={<Plus size={14} />}
-                onClick={() => setPickerOpen(true)}
+                onClick={() => setLocationOpen(true)}
               >
                 从素材库添加
               </Button>
@@ -1940,7 +2008,7 @@ export default function MixcutAssetsPage() {
                   description={emptyText().description}
                   action={
                     canManage && view === 'all' && !q && !tagIds.length && categoryId === 'all' ? (
-                      <Button variant="primary" onClick={() => setPickerOpen(true)}>
+                      <Button variant="primary" onClick={() => setLocationOpen(true)}>
                         从素材库添加
                       </Button>
                     ) : null
@@ -1970,11 +2038,40 @@ export default function MixcutAssetsPage() {
         </div>
       </div>
 
+      {/* 步骤 1：先确定落点（产品 + 目录），之后的选择器才知道该排除哪里的已添加项。 */}
+      <AddToMixcutModal
+        open={locationOpen}
+        mode="location"
+        assets={[]}
+        categories={categories}
+        tags={tags}
+        products={productRows}
+        folders={allFolders.data ?? []}
+        initialProductId={addDefaultProductId}
+        initialFolderId={addDefaultFolderId}
+        onClose={() => setLocationOpen(false)}
+        onConfirm={(_categoryId, _tagIds, nextProductId, nextFolderId) => {
+          setLocationOpen(false);
+          setDestination({ productId: nextProductId, folderId: nextFolderId });
+          setPickerOpen(true);
+        }}
+      />
+
       <LibraryPicker
         open={pickerOpen}
         title="从素材库加入剪辑库（仅视频）"
         multiple
         kinds={['video']}
+        /* 混剪入库才需要的候选收窄与排除：标签筛选、全选当前页、按目标位置
+           排除已添加项。上限与后端 `MixcutAssetsIn.library_asset_ids` 对齐。 */
+        enableTagFilter
+        enableSelectAll
+        maxSelection={200}
+        excludeLibraryAssetIds={excludeLibraryAssetIds}
+        excludeLoading={referencedLoading}
+        filterNote={pickerFilterNote}
+        emptyDescription={pickerEmptyDescription}
+        unavailableReason={pickerUnavailableReason}
         onUpload={() => setUploadOpen(true)}
         uploadDisabledReason={canUploadLibrary ? undefined : '需要资产库上传权限'}
         selectionAdditions={
@@ -1984,11 +2081,16 @@ export default function MixcutAssetsPage() {
         }
         onClose={() => {
           setPickerOpen(false);
+          /* 确认后组件会紧跟着调 onClose；只有真正的取消才放弃落点，
+             否则步骤 3 拿不到 destination，加入请求会丢位置。 */
+          if (!pickerConfirmed.current) setDestination(null);
+          pickerConfirmed.current = false;
           setUploadOpen(false);
           setUploadedForPicker([]);
           setUploadRevision(0);
         }}
         onConfirm={(assets) => {
+          pickerConfirmed.current = true;
           setPickerOpen(false);
           setUploadOpen(false);
           setPending(assets);
@@ -2021,26 +2123,36 @@ export default function MixcutAssetsPage() {
         />
       )}
 
+      {/* 步骤 3：位置只读（锁定步骤 1 的落点），只确认类别/标签。 */}
       <AddToMixcutModal
         open={addOpen}
+        mode="full"
+        lockLocation
         assets={pending}
         categories={categories}
         tags={tags}
         products={productRows}
         folders={allFolders.data ?? []}
-        initialProductId={inProduct ? productId : ''}
-        initialFolderId={folderParam && folderParam !== UNFILED ? folderParam : ''}
+        initialProductId={destination?.productId ?? ''}
+        initialFolderId={destination?.folderId ?? ''}
         busy={add.isPending}
-        onClose={() => setAddOpen(false)}
-        onConfirm={(nextCategoryId, nextTagIds, nextProductId, nextFolderId) => {
+        onClose={() => {
+          setAddOpen(false);
+          setPending([]);
+          // 取消确认分类也要清掉落点：重开回到步骤 1。
+          setDestination(null);
+        }}
+        onConfirm={(nextCategoryId, nextTagIds) => {
+          if (!destination) return;
           add.mutate(
             {
               libraryAssetIds: pending.map((asset) => asset.id),
               // 空串 = 暂不分类：请求里干脆不带 categoryId。
               categoryId: nextCategoryId || undefined,
               tagIds: nextTagIds,
-              productId: nextProductId,
-              folderId: nextFolderId,
+              // 落点用步骤 1 锁定的目标：筛选与最终加入必须是同一个位置。
+              productId: destination.productId,
+              folderId: destination.folderId,
             },
             {
               onSuccess: (result) => {
@@ -2051,6 +2163,7 @@ export default function MixcutAssetsPage() {
                 );
                 setAddOpen(false);
                 setPending([]);
+                setDestination(null);
               },
               // 失败要停在这步的提示里：弹窗还开着，用户能改完再试。
               onError: (error) =>

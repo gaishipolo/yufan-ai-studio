@@ -20,6 +20,16 @@ interface AddToMixcutModalProps {
   initialProductId?: string;
   initialFolderId?: string;
   busy?: boolean;
+  /**
+   * `location` = 落点前置的第一步：只选产品 + 目录（类别/标签/已选数量都不显示），
+   * 确认后由调用方打开素材选择器。默认 `full`，现有调用语义不变。
+   */
+  mode?: 'location' | 'full';
+  /**
+   * full 模式下把位置显示为只读：落点在选素材前已确定，确认分类时不能偷换，
+   * 否则「按 A 位置筛掉的已添加项」会被加到 B 位置。
+   */
+  lockLocation?: boolean;
   onClose: () => void;
   /** `categoryId` 为空串 = 暂不分类（不传类别、也不传标签）。 */
   onConfirm: (
@@ -47,9 +57,12 @@ export function AddToMixcutModal({
   initialProductId = '',
   initialFolderId = '',
   busy,
+  mode = 'full',
+  lockLocation = false,
   onClose,
   onConfirm,
 }: AddToMixcutModalProps) {
+  const pickingLocation = mode === 'location';
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? '');
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [productId, setProductId] = useState(initialProductId);
@@ -84,110 +97,155 @@ export function AddToMixcutModal({
     [folderRows, productId],
   );
 
+  /* 只读位置：产品/目录的名字在这里说清，空串分别是「未归属产品 / 未归档」。 */
+  const locationText = `${
+    productId
+      ? (products.find((product) => product.id === productId)?.name ?? '未知产品')
+      : '未归属产品'
+  } / ${
+    folderId
+      ? (folderRows.find(({ folder }) => folder.id === folderId)?.folder.name ?? '未知目录')
+      : '未归档（产品根目录）'
+  }`;
+
+  const locationFields = (
+    <div className="grid grid-cols-2 gap-2">
+      <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
+        <span>产品</span>
+        <Select
+          block
+          aria-label="产品"
+          value={productId}
+          options={[
+            { value: '', label: '未归属产品' },
+            ...products.map((product) => ({
+              value: product.id,
+              label: product.archived ? `${product.name}（已归档）` : product.name,
+            })),
+          ]}
+          onChange={(event) => {
+            setProductId(event.target.value);
+            // 换产品后旧目录必然不属于新产品，直接清空，别让用户以为还选着。
+            setFolderId('');
+          }}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
+        <span>目录</span>
+        <Select
+          block
+          aria-label="目录"
+          value={folderId}
+          disabled={!productId}
+          options={folderOptions}
+          onChange={(event) => setFolderId(event.target.value)}
+        />
+      </div>
+    </div>
+  );
+
   return (
-    <Modal open={open} onClose={onClose} title="加入剪辑素材库" width={520}>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={pickingLocation ? '选择加入位置' : '加入剪辑素材库'}
+      width={520}
+    >
       <div className="flex flex-col gap-4 p-4.5">
         <p className="text-meta text-ink-mute">
-          已选 {assets.length} 条素材。可以选一个类别全部按这个类别加入，也可以暂不分类；产品、目录和标签可选。
+          {pickingLocation
+            ? '先确定产品与目录。下一步再挑素材，已经在该位置的素材不会再出现。'
+            : `已选 ${assets.length} 条素材。可以选一个类别全部按这个类别加入，也可以暂不分类；产品、目录和标签可选。`}
         </p>
-        <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
-          <span>类别</span>
-          <Select
-            block
-            aria-label="类别"
-            value={categoryId}
-            options={[
-              ...categories.map((category) => ({
-                value: category.id,
-                label: category.name,
-              })),
-              { value: '', label: '暂不分类' },
-            ]}
-            onChange={(event) => {
-              setCategoryId(event.target.value);
-              // 标签属于旧类别：换类别（或转未分类）后原选择不再成立。
-              setTagIds([]);
-            }}
-          />
-          {unclassified && (
-            <span className="text-meta text-ink-mute">
-              暂不分类的素材没有标签，之后可以在剪辑素材库里手动补类别，或用 AI 分类。
-            </span>
-          )}
-        </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        {lockLocation && !pickingLocation ? (
           <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
-            <span>产品</span>
-            <Select
-              block
-              aria-label="产品"
-              value={productId}
-              options={[
-                { value: '', label: '未归属产品' },
-                ...products.map((product) => ({
-                  value: product.id,
-                  label: product.archived ? `${product.name}（已归档）` : product.name,
-                })),
-              ]}
-              onChange={(event) => {
-                setProductId(event.target.value);
-                // 换产品后旧目录必然不属于新产品，直接清空，别让用户以为还选着。
-                setFolderId('');
-              }}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
-            <span>目录</span>
-            <Select
-              block
-              aria-label="目录"
-              value={folderId}
-              disabled={!productId}
-              options={folderOptions}
-              onChange={(event) => setFolderId(event.target.value)}
-            />
-          </div>
-        </div>
-
-        {unclassified ? null : categoryTags.length > 0 ? (
-          <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
-            标签
-            <div className="flex flex-wrap gap-1.5">
-              {categoryTags.map((tag) => {
-                const checked = tagIds.includes(tag.id);
-                return (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    aria-pressed={checked}
-                    onClick={() =>
-                      setTagIds((current) =>
-                        checked ? current.filter((id) => id !== tag.id) : [...current, tag.id],
-                      )
-                    }
-                  >
-                    <Chip tone={checked ? 'primary' : 'default'}>{tag.name}</Chip>
-                  </button>
-                );
-              })}
-            </div>
+            <span>位置</span>
+            <span className="text-meta text-ink">{locationText}</span>
           </div>
         ) : (
-          <p className="text-meta text-ink-mute">这个类别还没有标签，直接加入即可。</p>
+          locationFields
+        )}
+
+        {!pickingLocation && (
+          <>
+            <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
+              <span>类别</span>
+              <Select
+                block
+                aria-label="类别"
+                value={categoryId}
+                options={[
+                  ...categories.map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                  })),
+                  { value: '', label: '暂不分类' },
+                ]}
+                onChange={(event) => {
+                  setCategoryId(event.target.value);
+                  // 标签属于旧类别：换类别（或转未分类）后原选择不再成立。
+                  setTagIds([]);
+                }}
+              />
+              {unclassified && (
+                <span className="text-meta text-ink-mute">
+                  暂不分类的素材没有标签，之后可以在剪辑素材库里手动补类别，或用 AI 分类。
+                </span>
+              )}
+            </div>
+
+            {unclassified ? null : categoryTags.length > 0 ? (
+              <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
+                标签
+                <div className="flex flex-wrap gap-1.5">
+                  {categoryTags.map((tag) => {
+                    const checked = tagIds.includes(tag.id);
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        aria-pressed={checked}
+                        onClick={() =>
+                          setTagIds((current) =>
+                            checked
+                              ? current.filter((id) => id !== tag.id)
+                              : [...current, tag.id],
+                          )
+                        }
+                      >
+                        <Chip tone={checked ? 'primary' : 'default'}>{tag.name}</Chip>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <p className="text-meta text-ink-mute">这个类别还没有标签，直接加入即可。</p>
+            )}
+          </>
         )}
 
         <div className="flex justify-end gap-2">
           <Button onClick={onClose} disabled={busy}>
             取消
           </Button>
-          <Button
-            variant="primary"
-            loading={busy}
-            onClick={() => onConfirm(categoryId, tagIds, productId, folderId)}
-          >
-            加入
-          </Button>
+          {pickingLocation ? (
+            <Button
+              variant="primary"
+              onClick={() => onConfirm('', [], productId, folderId)}
+            >
+              下一步：选择素材
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              loading={busy}
+              onClick={() => onConfirm(categoryId, tagIds, productId, folderId)}
+            >
+              加入
+            </Button>
+          )}
         </div>
       </div>
     </Modal>

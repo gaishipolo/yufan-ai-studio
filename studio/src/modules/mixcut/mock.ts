@@ -326,6 +326,28 @@ export const routes: MockRoute[] = [
   },
   {
     method: 'GET',
+    // 某位置已引用的原片 id：选择器按目标位置排除「已添加」。
+    // 演示素材都落在「未归属产品 + 未归档」（productId/folderId 默认空串）。
+    pattern: /^\/mixcut\/referenced-library-ids$/,
+    handler: (ctx) => {
+      const productId = String(ctx.params.productId ?? '');
+      const folderId = String(ctx.params.folderId ?? '');
+      const ids = [
+        ...new Set(
+          Object.values(ASSETS)
+            .filter(
+              (asset) =>
+                (asset.productId ?? '') === productId &&
+                (asset.folderId ?? '') === folderId,
+            )
+            .map((asset) => asset.libraryAssetId),
+        ),
+      ].sort();
+      return { libraryAssetIds: ids, total: ids.length };
+    },
+  },
+  {
+    method: 'GET',
     // 只给审核视图按引用 id 取名称/缩略图；不要把 summary/bulk 这类固定段吞掉。
     pattern: /^\/mixcut\/assets\/(?!summary$|bulk$|copy$|move$)([^/]+)$/,
     handler: (ctx) => {

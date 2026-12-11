@@ -10,6 +10,7 @@ import type {
   MixcutLimitsOut,
   MixcutOrderConfig,
   MixcutOrderOut,
+  MixcutReferencedIdsOut,
   MixcutVoiceoverStatusOut,
   MixcutVoiceoverTermOut,
   Page,
@@ -26,11 +27,12 @@ import type {
 async function call<T>(
   method: string,
   url: string,
-  options: { data?: unknown } = {},
+  options: { params?: Record<string, unknown>; data?: unknown } = {},
 ): Promise<{ status: number; body: ApiResponse<T> & { data: T } }> {
   const config = {
     url,
     method,
+    params: options.params,
     data: options.data === undefined ? undefined : JSON.stringify(options.data),
     headers: new AxiosHeaders(),
   } as unknown as InternalAxiosRequestConfig;
@@ -317,5 +319,29 @@ describe('混剪口播准备 mock · 结构与开关', () => {
     expect(on.body.data.pending).toBe(0);
     expect(on.body.data.enqueued).toBe(0);
     expect(on.body.data.failedAssetIds).toEqual([]);
+  });
+});
+
+describe('混剪 mock · 已引用原片 id', () => {
+  it('按精确产品+目录返回去重集合；不存在的位置返回 []/0', async () => {
+    // 演示素材都在「未归属产品 + 未归档」，空串组合就是它们的位置
+    const at = await call<MixcutReferencedIdsOut>(
+      'GET',
+      '/mixcut/referenced-library-ids',
+      { params: { productId: '', folderId: '' } },
+    );
+    expect(at.status).toBe(200);
+    expect(at.body.data.total).toBe(at.body.data.libraryAssetIds.length);
+    expect(at.body.data.libraryAssetIds).toContain('demo_lib_1');
+    expect(new Set(at.body.data.libraryAssetIds).size).toBe(
+      at.body.data.libraryAssetIds.length,
+    );
+
+    const nowhere = await call<MixcutReferencedIdsOut>(
+      'GET',
+      '/mixcut/referenced-library-ids',
+      { params: { productId: 'missing', folderId: 'missing' } },
+    );
+    expect(nowhere.body.data).toEqual({ libraryAssetIds: [], total: 0 });
   });
 });

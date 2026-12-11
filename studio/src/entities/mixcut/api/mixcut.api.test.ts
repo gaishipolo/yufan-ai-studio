@@ -8,6 +8,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('mixcut 已引用原片 id', () => {
+  it('referencedLibraryIds 带 productId/folderId（空串也是合法目标，要下发）', async () => {
+    const get = vi.spyOn(http, 'get').mockResolvedValue({ data: {} } as never);
+
+    await mixcutApi.referencedLibraryIds({ productId: 'prod_1', folderId: '' });
+
+    expect(get).toHaveBeenCalledWith('/mixcut/referenced-library-ids', {
+      params: { productId: 'prod_1', folderId: '' },
+    });
+  });
+});
+
 describe('mixcut 列表查询参数', () => {
   it('tagIds 序列化成重复 key，不用 tagIds[]', async () => {
     const get = vi

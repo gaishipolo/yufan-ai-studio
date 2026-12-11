@@ -59,6 +59,11 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
   useMixcutProducts: h.productsMock,
   useMixcutFolders: h.foldersMock,
   useMixcutAssets: h.listMock,
+  useMixcutReferencedLibraryIds: () => ({
+    data: { libraryAssetIds: [], total: 0 },
+    isPending: false,
+    isError: false,
+  }),
   useAddMixcutAssets: () => ({ mutate: h.addMutate, isPending: false }),
   useRemoveMixcutAsset: () => ({ mutate: vi.fn(), isPending: false }),
   useBulkMixcutAssets: () => ({ mutate: vi.fn(), isPending: false }),
@@ -103,6 +108,9 @@ vi.mock('@/entities/library/api/library.queries', () => ({
     data: { items: h.selection.items, total: h.selection.total },
     isPending: false,
   }),
+  /* 真实 LibraryPicker 会按 enableTagFilter 读标签词表；本文件只验上传链路，
+     词表给空即可（不会渲染标签下拉）。 */
+  useLibraryTags: () => ({ data: [], isPending: false, isError: false }),
   useUploadAsset: () => ({ mutateAsync: h.uploadMock, isPending: false }),
   usePatchAsset: () => ({ mutateAsync: h.patchMock, isPending: false }),
   useCreateShareRequest: () => ({ mutateAsync: h.shareMock, isPending: false }),
@@ -134,25 +142,48 @@ vi.mock('@/features/library/LibraryUploadModal', async (importOriginal) => {
   };
 });
 
-/* 入库表单本身有独立测试；这里只保留「确认 → 调用 add」这一步。 */
+/* 入库表单本身有独立测试；这里只保留「位置 → 确认 → 调用 add」这几步。
+   落点前置后第一屏是 location 模式，必须先点「下一步」才会出现选择器。 */
 vi.mock('@/features/mixcut/ui/AddToMixcutModal', () => ({
-  AddToMixcutModal: ({
-    open,
-    onConfirm,
-  }: {
+  AddToMixcutModal: (props: {
     open: boolean;
+    mode?: 'location' | 'full';
+    initialProductId?: string;
+    initialFolderId?: string;
+    onClose: () => void;
     onConfirm: (
       categoryId: string,
       tagIds: string[],
       productId: string,
       folderId: string,
     ) => void;
-  }) =>
-    open ? (
-      <button type="button" onClick={() => onConfirm('', [], '', '')}>
+  }) => {
+    if (!props.open) return null;
+    return props.mode === 'location' ? (
+      <button
+        type="button"
+        onClick={() =>
+          props.onConfirm('', [], props.initialProductId ?? '', props.initialFolderId ?? '')
+        }
+      >
+        下一步：选择素材
+      </button>
+    ) : (
+      <button
+        type="button"
+        onClick={() =>
+          props.onConfirm(
+            '',
+            [],
+            props.initialProductId ?? '',
+            props.initialFolderId ?? '',
+          )
+        }
+      >
         确认入库
       </button>
-    ) : null,
+    );
+  },
 }));
 
 vi.mock('@/features/mixcut/ui/AssetDetailModal', () => ({ AssetDetailModal: () => null }));
@@ -244,6 +275,8 @@ const lastUploadProps = () =>
 
 function openPicker() {
   fireEvent.click(screen.getByRole('button', { name: '从素材库添加' }));
+  // 落点前置：第一屏是位置步骤，选完（默认值）才打开素材选择器。
+  fireEvent.click(screen.getByRole('button', { name: '下一步：选择素材' }));
 }
 
 function openUpload() {
