@@ -88,6 +88,7 @@ from modules.mixcut.schema import (
     MixcutProductIn,
     MixcutProductOut,
     MixcutProductPatchIn,
+    MixcutReferencedIdsOut,
     MixcutRemovedOut,
     MixcutReviewBatchOut,
     MixcutReviewerOut,
@@ -1021,6 +1022,28 @@ async def move_assets(
             product_id=payload.product_id,
             folder_id=payload.folder_id,
         )
+    )
+
+
+@router.get(
+    "/referenced-library-ids",
+    summary="某目标位置已引用的素材库原片 id（选择器排除已添加项）",
+)
+async def referenced_library_ids(
+    service: MixcutAssetServiceDep,
+    actor: MixcutAssetManageDep,
+    product_id: Annotated[str, Query(alias="productId", max_length=32)] = "",
+    folder_id: Annotated[str, Query(alias="folderId", max_length=32)] = "",
+) -> ApiResponse[MixcutReferencedIdsOut]:
+    """按**精确** product+folder 返回该位置已经引用过的原片 id。
+
+    - 权限与 `POST /mixcut/assets` 相同：能加入的人才需要知道「哪些已经在里面」；
+    - 空串分别表示「未归属产品 / 未归档」，与引用的存法一致；
+    - 去重、按 id 升序、不分页：调用方只需要一个可比较的集合；
+    - 只读，不校验位置是否存在（不存在的目录就是空集）。
+    """
+    return ApiResponse.ok(
+        await service.referenced_library_ids(product_id=product_id, folder_id=folder_id)
     )
 
 

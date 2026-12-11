@@ -9,12 +9,14 @@
 | `purge_keeps_blob_shared_with_other_trash_rows` | 「还有谁引用字节」不带 `deleted_at` |
 | `facets_match_group_list` | 角标 = 点进去的条数（同一个入口口径） |
 | `selection_total_respects_kind_filter` | 筛选条件必须在 SQL 里，否则 total 虚高 |
+| `selection_excludes_ids_before_counting` | 排除也在 SQL 里、在 count 之前（total 同口径） |
+| `selection_exclude_limit_is_422` | 排除列表上限 200，超限明确报错而不是静默截断 |
 | `upload_source_key_is_owner_scoped` | 客户端给的幂等键没有跨用户语义 |
 """
 
 from __future__ import annotations
 
-from auth_support import admin_headers
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
@@ -158,6 +160,118 @@ def test_selection_total_respects_kind_filter(
         f"total={page['total']} 但只返回 {len(page['items'])} 条"
     )
     assert page["total"] < every["total"]
+
+
+def test_selection_excludes_ids_before_counting(client: TestClient, api: str) -> None:
+    """`excludeLibraryAssetIds` 必须落在 SQL 里、位于 count 之前。
+
+    前端拿排除后的 `total` 分页；在 Python 里滤掉 items 再返回会让 total
+    虚高，最后一页点进去是空的（与 `exclude_kinds` 同一条不变式）。
+    """
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW)
+    mark = suffix()
+
+    first = upload_image(client, api, owner_h, name=f"excl-{mark}-a.png", color="tomato")
+    second = upload_image(client, api, owner_h, name=f"excl-{mark}-b.png", color="navy")
+    third = upload_image(client, api, owner_h, name=f"excl-{mark}-c.png", color="olive")
+
+    # 关键词 + 类型 + 入口：与排除组合时都必须仍生效
+    params = {
+        "keyword": f"excl-{mark}",
+        "kind": "image",
+        "library": "personal",
+        "pageSize": 100,
+    }
+    every = client.get(f"{api}/library/selection", params=params, headers=owner_h).json()["data"]
+    assert every["total"] == 3, every
+
+    narrowed = client.get(
+        f"{api}/library/selection",
+        params={**params, "excludeLibraryAssetIds": [first["id"], second["id"]]},
+        headers=owner_h,
+    ).json()["data"]
+    assert narrowed["total"] == 1, f"排除应在 count 之前生效：{narrowed}"
+    assert [item["id"] for item in narrowed["items"]] == [third["id"]]
+    assert narrowed["total"] == len(narrowed["items"])
+
+    # 空列表是 no-op；重复 id 与空串只算一条，不静默吞掉有效排除
+    noop = client.get(
+        f"{api}/library/selection",
+        params={**params, "excludeLibraryAssetIds": []},
+        headers=owner_h,
+    ).json()["data"]
+    assert noop["total"] == 3
+    deduped = client.get(
+        f"{api}/library/selection",
+        params={
+            **params,
+            "excludeLibraryAssetIds": [first["id"], first["id"], ""],
+        },
+        headers=owner_h,
+    ).json()["data"]
+    assert deduped["total"] == 2
+
+    # 与 tagIds 组合：标签命中 third，排除 first/second 后仍只剩它
+    tag = client.post(
+        f"{api}/library/tags", json={"name": f"excl-tag-{mark}"}, headers=owner_h
+    )
+    assert tag.status_code == 201, tag.text
+    tag_id = tag.json()["data"]["id"]
+    tagged = client.post(
+        f"{api}/library/assets/bulk",
+        json={"ids": [third["id"]], "action": "addTag", "payload": {"tagIds": [tag_id]}},
+        headers=owner_h,
+    )
+    assert tagged.status_code == 200, tagged.text
+    assert tagged.json()["data"]["succeeded"] == 1
+
+    by_tag = client.get(
+        f"{api}/library/selection",
+        params={
+            **params,
+            "tagIds": [tag_id],
+            "excludeLibraryAssetIds": [first["id"], second["id"]],
+        },
+        headers=owner_h,
+    ).json()["data"]
+    assert by_tag["total"] == 1
+    assert [item["id"] for item in by_tag["items"]] == [third["id"]]
+
+    # 排除全部命中项后是空集（total=0，不出现负页/空页）
+    emptied = client.get(
+        f"{api}/library/selection",
+        params={
+            **params,
+            "tagIds": [tag_id],
+            "excludeLibraryAssetIds": [third["id"]],
+        },
+        headers=owner_h,
+    ).json()["data"]
+    assert emptied["total"] == 0
+    assert emptied["items"] == []
+
+
+def test_selection_exclude_limit_is_422(client: TestClient, api: str) -> None:
+    """200 条以内正常；超过 200 直接 422，明确提示上限，不静默截断。"""
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW)
+
+    at_limit = [f"missing-{index}" for index in range(200)]
+    accepted = client.get(
+        f"{api}/library/selection",
+        params={"excludeLibraryAssetIds": at_limit},
+        headers=owner_h,
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    over = client.get(
+        f"{api}/library/selection",
+        params={"excludeLibraryAssetIds": [*at_limit, "missing-200"]},
+        headers=owner_h,
+    )
+    assert over.status_code == 422, over.text
+    assert "200" in over.text, f"错误信息要说清上限：{over.text}"
 
 
 def test_owner_keeps_seeing_a_shared_asset_after_leaving_the_group(

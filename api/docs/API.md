@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **234** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **235** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -333,7 +333,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 60 | 见下方 `4.8` |
+| 混剪 | 61 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1698,7 +1698,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（60 个）
+### 4.8 混剪（61 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1754,6 +1754,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/products` | 新建产品（需 taxonomy 管理权限） | 🔒 |
 | `PATCH` | `/api/v1/mixcut/products/{product_id}` | 改名 / 排序 / 归档产品 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/products/{product_id}` | 删除未使用的产品 | 🔒 |
+| `GET` | `/api/v1/mixcut/referenced-library-ids` | 某目标位置已引用的素材库原片 id（选择器排除已添加项） | 🔒 |
 | `GET` | `/api/v1/mixcut/renders/{render_id}/video` | 播放临时成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/review/orders` | 待审工单 | 🔒 |
 | `GET` | `/api/v1/mixcut/reviewers` | 可选审片人 | 🔒 |
@@ -3081,6 +3082,29 @@ LLM 配置页的「素材分类测试」。
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
 
+#### `GET /api/v1/mixcut/referenced-library-ids`
+
+**某目标位置已引用的素材库原片 id（选择器排除已添加项）**
+
+按**精确** product+folder 返回该位置已经引用过的原片 id。
+
+- 权限与 `POST /mixcut/assets` 相同：能加入的人才需要知道「哪些已经在里面」；
+- 空串分别表示「未归属产品 / 未归档」，与引用的存法一致；
+- 去重、按 id 升序、不分页：调用方只需要一个可比较的集合；
+- 只读，不校验位置是否存在（不存在的目录就是空集）。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `productId` | query | `string` | 否 |  |
+| `folderId` | query | `string` | 否 |  |
+
+**响应** `ApiResponse<MixcutReferencedIdsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `total` | `number` | 是 |  |
+
 #### `GET /api/v1/mixcut/renders/{render_id}/video`
 
 **播放临时成片**
@@ -4354,10 +4378,15 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 一律排除案例。少了这一档，作者上传过的案例在第二次使用时根本挑不到 ——
 案例不进普通列表，选择器又把它排掉，等于只能用一次。
 
+`excludeLibraryAssetIds` 是「已在该位置」的排除集合（混剪选择器按目标
+产品+目录排除已添加项）：与其它筛选条件同一套可见口径，排除在 SQL 里、
+在 count 之前生效，因此 `total` 是排除后的条数；一次最多 200 条。
+
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `kind` | query | `LibraryAssetKind | null` | 否 |  |
 | `tagIds` | query | `string[] | null` | 否 |  |
+| `excludeLibraryAssetIds` | query | `string[] | null` | 否 |  |
 | `keyword` | query | `string` | 否 |  |
 | `origin` | query | `LibraryAssetOrigin[] | null` | 否 |  |
 | `library` | query | `LibraryTab` | 否 |  |
@@ -8081,6 +8110,18 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 | `name` | `string` | 是 |  |
 | `durationSec` | `number \| null` | 否 |  |
 | `coverUrl` | `string \| null` | 否 |  |
+
+### `MixcutReferencedIdsOut`
+
+某个目标位置已经引用过的素材库原片 id（去重、按 id 升序、不分页）。
+
+只给 id、不给元数据：调用方（素材选择器）只拿它做「已在该位置」的
+排除/禁用判断，返回整行会把几千条引用的响应白白放大一个数量级。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `libraryAssetIds` | `string[]` | 是 |  |
+| `total` | `number` | 是 |  |
 
 ### `MixcutRemovedOut`
 

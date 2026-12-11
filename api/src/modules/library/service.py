@@ -254,6 +254,12 @@ class LibraryService:
         kind: str | None = None,
         tag_ids: list[str] | None = None,
         keyword: str = "",
+        #: 选择器专用：这些资产 id 不出现在候选里（「已在该位置」的排除）。
+        #:
+        #: 必须落在 SQL、且在 `count` 之前——前端拿 `total` 分页，在 Python 里
+        #: 滤掉 items 会让 total 虚高、最后一页点进去是空的（与 `exclude_kinds`
+        #: 同一条不变式）。空串/重复 id 在这里收敛掉，不额外增加谓语。
+        exclude_library_asset_ids: Sequence[str] = (),
         sort: AssetSort = AssetSort.CREATED_DESC,
         origins: Sequence[str] = (),
         exclude_kinds: Sequence[str] = (),
@@ -345,6 +351,14 @@ class LibraryService:
                     if member_clause is not None
                     else clause
                 )
+
+        # 排除项在 count 之前进 SQL：`total` 与 `items` 必须同口径，
+        # 否则前端按 total 算出来的页数比实际多，最后一页是空的。
+        excluded_ids = [
+            item for item in dict.fromkeys(exclude_library_asset_ids) if item
+        ]
+        if excluded_ids:
+            query = query.where(LibraryAsset.id.not_in(excluded_ids))
 
         total = await self.session.scalar(select(func.count()).select_from(query.subquery()))
         order = self._order(sort)

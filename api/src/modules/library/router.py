@@ -169,6 +169,11 @@ async def facets(actor: LibraryReadDep, service: LibraryServiceDep) -> ApiRespon
     return ApiResponse.ok(await service.facets(actor))
 
 
+#: 选择器一次最多排除多少条。超出由 Query 校验直接 422（`VALIDATION_FAILED`），
+#: **不静默截断**：截断会让调用方以为「全排掉了」，候选里却混着已添加项。
+MAX_SELECTION_EXCLUDES = 200
+
+
 @router.get("/selection", summary="选择器：只返回库内资产")
 async def selection(
     actor: LibraryReadDep,
@@ -176,6 +181,12 @@ async def selection(
     service: LibraryServiceDep,
     kind: LibraryAssetKind | None = None,
     tag_ids: Annotated[list[str] | None, Query(alias="tagIds")] = None,
+    #: 这些资产不出现在候选里（混剪选择器按目标位置排除「已添加」）。
+    #: 重复参数编码，与 tagIds 同一套序列化；空列表 = 不排除。
+    exclude_library_asset_ids: Annotated[
+        list[str] | None,
+        Query(alias="excludeLibraryAssetIds", max_length=MAX_SELECTION_EXCLUDES),
+    ] = None,
     keyword: str = Query(default="", max_length=100),
     origin: Annotated[list[LibraryAssetOrigin] | None, Query()] = None,
     library: LibraryTab = LibraryTab.ALL,
@@ -195,6 +206,10 @@ async def selection(
     与列表那边**同一条规则** —— 要 `library:case:read`，这时只看案例；不传则
     一律排除案例。少了这一档，作者上传过的案例在第二次使用时根本挑不到 ——
     案例不进普通列表，选择器又把它排掉，等于只能用一次。
+
+    `excludeLibraryAssetIds` 是「已在该位置」的排除集合（混剪选择器按目标
+    产品+目录排除已添加项）：与其它筛选条件同一套可见口径，排除在 SQL 里、
+    在 count 之前生效，因此 `total` 是排除后的条数；一次最多 200 条。
     """
     # 写错的用途一律报错：静默忽略的词让人以为自己在挑案例，实际看的是个人库。
     target = (purpose or "").strip().lower()
@@ -211,6 +226,7 @@ async def selection(
         kind=kind.value if kind else None,
         tag_ids=tag_ids,
         keyword=keyword,
+        exclude_library_asset_ids=exclude_library_asset_ids or (),
         # 模板库切换后靠 `origin` 只挑原片视频；与列表用同一组枚举值，
         # 免得两处各写一份字符串字面量、改一处漏一处。
         origins=[item.value for item in origin] if origin else [],

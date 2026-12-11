@@ -75,6 +75,7 @@ from modules.mixcut.schema import (
     MixcutFolderOut,
     MixcutProductOut,
     MixcutProductPreviewOut,
+    MixcutReferencedIdsOut,
     MixcutTagOut,
     MixcutTaxonomyOut,
 )
@@ -532,6 +533,27 @@ class MixcutAssetService:
             )
             return self._to_out_live(row, ref=ref, tag_ids=tag_ids)
         return self._to_out(row, projection, tag_ids=tag_ids)
+
+    async def referenced_library_ids(
+        self, product_id: str = "", folder_id: str = ""
+    ) -> MixcutReferencedIdsOut:
+        """某个目标位置已经引用过的原片 id（去重、按 id 升序；不分页）。
+
+        位置按**精确** product+folder 匹配：空串分别是「未归属产品 / 未归档」
+        的哨兵，与 `MixcutAsset` 的存法一致。不同位置可以各自引用同一原片，
+        所以这里不能跨位置合并，也不做「全库唯一」的推断。
+        """
+        rows = await self.session.scalars(
+            select(MixcutAsset.library_asset_id)
+            .where(
+                MixcutAsset.product_id == product_id,
+                MixcutAsset.folder_id == folder_id,
+            )
+            .distinct()
+            .order_by(MixcutAsset.library_asset_id)
+        )
+        ids = list(rows)
+        return MixcutReferencedIdsOut(library_asset_ids=ids, total=len(ids))
 
     async def add_assets(
         self,

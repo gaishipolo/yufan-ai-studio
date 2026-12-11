@@ -1792,6 +1792,15 @@ export interface MixcutProductPreviewOut {
   coverUrl?: string | null;
 }
 
+/** 某个目标位置已经引用过的素材库原片 id（去重、按 id 升序、不分页）。
+
+只给 id、不给元数据：调用方（素材选择器）只拿它做「已在该位置」的
+排除/禁用判断，返回整行会把几千条引用的响应白白放大一个数量级。 */
+export interface MixcutReferencedIdsOut {
+  libraryAssetIds: string[];
+  total: number;
+}
+
 /** MixcutRemovedOut */
 export interface MixcutRemovedOut {
   removed: boolean;
@@ -3903,6 +3912,8 @@ export interface EndpointData {
   "DELETE /api/v1/mixcut/products/{product_id}": MixcutRemovedOut;
   /** 改名 / 排序 / 归档产品 */
   "PATCH /api/v1/mixcut/products/{product_id}": MixcutProductOut;
+  /** 某目标位置已引用的素材库原片 id（选择器排除已添加项） */
+  "GET /api/v1/mixcut/referenced-library-ids": MixcutReferencedIdsOut;
   /** 播放临时成片 */
   "GET /api/v1/mixcut/renders/{render_id}/video": unknown;
   /** 待审工单 */

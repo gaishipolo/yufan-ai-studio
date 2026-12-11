@@ -9,7 +9,7 @@ import asyncio
 from typing import Any, cast
 
 import pytest
-from auth_support import admin_headers
+from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
 from library_support import upload_image as upload_library_image
 from library_support import upload_mixcut_video as upload_image
@@ -2335,3 +2335,125 @@ def test_folder_ancestor_chain_rejects_an_already_cyclic_parent_link() -> None:
     with pytest.raises(MixcutFolderMoveInvalid) as caught:
         _ancestor_chain(["b", "a"], "a")
     assert "成环" in caught.value.details["reason"]
+
+
+# --------------------------------------------------------------------------- #
+# 某位置已引用的原片 id（选择器按目标位置排除已添加项）
+# --------------------------------------------------------------------------- #
+
+
+def _referenced_ids(
+    client: TestClient,
+    headers: dict[str, str],
+    product_id: str = "",
+    folder_id: str = "",
+) -> dict:
+    response = client.get(
+        f"{API}/mixcut/referenced-library-ids",
+        params={"productId": product_id, "folderId": folder_id},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+def test_mixcut_referenced_library_ids_match_exact_location(
+    client: TestClient,
+) -> None:
+    """按**精确** product+folder 返回已引用原片：不同目录/产品互不串味。
+
+    空串分别是「未归属产品 / 未归档」的哨兵，与 `MixcutAsset` 的存法一致；
+    这两个组合本身也是合法目标。
+    """
+    headers = admin_headers(client)
+    mark = suffix()
+    product = _create_product(client, headers, f"引用位置-{mark}")
+    other_product = _create_product(client, headers, f"引用位置-另一个-{mark}")
+    folder = _create_folder(client, headers, product, "已归档")
+    other_folder = _create_folder(client, headers, product, "另一个目录")
+    elsewhere = _create_folder(client, headers, other_product, "别的产品")
+
+    first = upload_image(client, API, headers, name="loc-a.mp4", color="red")
+    second = upload_image(client, API, headers, name="loc-b.mp4", color="blue")
+    third = upload_image(client, API, headers, name="loc-c.mp4", color="green")
+    fourth = upload_image(client, API, headers, name="loc-d.mp4", color="black")
+    fifth = upload_image(client, API, headers, name="loc-e.mp4", color="white")
+
+    _add_reference(client, headers, first["id"], product_id=product, folder_id=folder)
+    _add_reference(client, headers, second["id"], product_id=product, folder_id=other_folder)
+    _add_reference(client, headers, third["id"], product_id=product, folder_id="")
+    _add_reference(client, headers, fifth["id"], product_id=other_product, folder_id=elsewhere)
+    _add_reference(client, headers, fourth["id"], product_id="", folder_id="")
+
+    at_folder = _referenced_ids(client, headers, product, folder)
+    assert at_folder["libraryAssetIds"] == [first["id"]]
+    assert at_folder["total"] == len(at_folder["libraryAssetIds"]) == 1
+
+    # 同一产品的另一个目录、产品根目录、别的产品都是不同位置
+    assert _referenced_ids(client, headers, product, other_folder)["libraryAssetIds"] == [
+        second["id"]
+    ]
+    assert _referenced_ids(client, headers, product, "")["libraryAssetIds"] == [
+        third["id"]
+    ]
+    assert _referenced_ids(
+        client, headers, other_product, elsewhere
+    )["libraryAssetIds"] == [fifth["id"]]
+
+    # 未归属产品 + 未归档：空串组合合法；不能混进产品根目录那条
+    unassigned = _referenced_ids(client, headers, "", "")
+    assert fourth["id"] in unassigned["libraryAssetIds"]
+    assert third["id"] not in unassigned["libraryAssetIds"]
+    assert unassigned["total"] == len(unassigned["libraryAssetIds"])
+
+    # 同一位置重复加入会被跳过，结果仍然只有一条（去重）
+    skipped = _add_reference(
+        client, headers, first["id"], product_id=product, folder_id=folder
+    )
+    assert skipped == {"added": 0, "skipped": 1}
+    assert _referenced_ids(client, headers, product, folder)["libraryAssetIds"] == [
+        first["id"]
+    ]
+
+
+def test_mixcut_referenced_library_ids_empty_and_sorted(client: TestClient) -> None:
+    """无引用返回 []/0；多条引用按 id 稳定排序（前端逐页对照不会抖）。"""
+    headers = admin_headers(client)
+    mark = suffix()
+    product = _create_product(client, headers, f"引用排序-{mark}")
+    folder = _create_folder(client, headers, product, "素材")
+
+    assert _referenced_ids(client, headers, product, folder) == {
+        "libraryAssetIds": [],
+        "total": 0,
+    }
+    # 不存在的位置（含不存在的目录 id）也不报错：只读查询，空集即可
+    assert _referenced_ids(client, headers, product, "no-such-folder") == {
+        "libraryAssetIds": [],
+        "total": 0,
+    }
+
+    uploaded = [
+        upload_image(client, API, headers, name=f"sort-{index}.mp4", color=color)["id"]
+        for index, color in enumerate(("red", "blue", "green"))
+    ]
+    for asset_id in uploaded:
+        _add_reference(client, headers, asset_id, product_id=product, folder_id=folder)
+
+    result = _referenced_ids(client, headers, product, folder)
+    assert result["libraryAssetIds"] == sorted(uploaded)
+    assert result["total"] == 3
+
+
+def test_mixcut_referenced_library_ids_needs_manage_permission(
+    client: TestClient,
+) -> None:
+    """与 `POST /mixcut/assets` 同权限：只有读权限的账号拿不到已添加集合。"""
+    from library_support import make_user
+
+    admin = admin_headers(client)
+    _, read_headers = make_user(client, admin, ["mixcut:asset:read"])
+
+    forbidden = client.get(f"{API}/mixcut/referenced-library-ids", headers=read_headers)
+    assert forbidden.status_code == 403, forbidden.text
+    assert client.get(f"{API}/mixcut/referenced-library-ids", headers=admin).status_code == 200

@@ -2921,6 +2921,67 @@
         ]
       }
     },
+    "/api/v1/mixcut/referenced-library-ids": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "某目标位置已引用的素材库原片 id（选择器排除已添加项）",
+        "description": "按**精确** product+folder 返回该位置已经引用过的原片 id。\n\n- 权限与 `POST /mixcut/assets` 相同：能加入的人才需要知道「哪些已经在里面」；\n- 空串分别表示「未归属产品 / 未归档」，与引用的存法一致；\n- 去重、按 id 升序、不分页：调用方只需要一个可比较的集合；\n- 只读，不校验位置是否存在（不存在的目录就是空集）。",
+        "operationId": "referenced_library_ids_api_v1_mixcut_referenced_library_ids_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "folderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Folderid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutReferencedIdsOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/assets/{reference_id}": {
       "get": {
         "tags": [
@@ -5950,7 +6011,7 @@
           "资产库"
         ],
         "summary": "选择器：只返回库内资产",
-        "description": "生成页 / 工作台挑素材用。\n\n**硬过滤 `state=active`**：草稿与回收站永远不出现在选择器里。这不是一个\n可选的筛选参数——调用方忘了传就会把用户删掉的东西塞进生成任务。\n\n`library` 与列表同一个枚举、同一份判定（`access.tab_clause`）：模板工作台\n的「我的原片 / 公共原片」就是 `personal` / `team`。**不新造一个\n`scope=mine|public` 参数**——那等于给可见性写第二套定义，两套一漂移就是\n「列表里没有、选择器里有」。默认 `all` 与切换前的行为完全一致。\n\n`purpose=case` 是**展示案例**入口（模板封装页的「从资产库选图片/视频」）：\n与列表那边**同一条规则** —— 要 `library:case:read`，这时只看案例；不传则\n一律排除案例。少了这一档，作者上传过的案例在第二次使用时根本挑不到 ——\n案例不进普通列表，选择器又把它排掉，等于只能用一次。",
+        "description": "生成页 / 工作台挑素材用。\n\n**硬过滤 `state=active`**：草稿与回收站永远不出现在选择器里。这不是一个\n可选的筛选参数——调用方忘了传就会把用户删掉的东西塞进生成任务。\n\n`library` 与列表同一个枚举、同一份判定（`access.tab_clause`）：模板工作台\n的「我的原片 / 公共原片」就是 `personal` / `team`。**不新造一个\n`scope=mine|public` 参数**——那等于给可见性写第二套定义，两套一漂移就是\n「列表里没有、选择器里有」。默认 `all` 与切换前的行为完全一致。\n\n`purpose=case` 是**展示案例**入口（模板封装页的「从资产库选图片/视频」）：\n与列表那边**同一条规则** —— 要 `library:case:read`，这时只看案例；不传则\n一律排除案例。少了这一档，作者上传过的案例在第二次使用时根本挑不到 ——\n案例不进普通列表，选择器又把它排掉，等于只能用一次。\n\n`excludeLibraryAssetIds` 是「已在该位置」的排除集合（混剪选择器按目标\n产品+目录排除已添加项）：与其它筛选条件同一套可见口径，排除在 SQL 里、\n在 count 之前生效，因此 `total` 是排除后的条数；一次最多 200 条。",
         "operationId": "selection_api_v1_library_selection_get",
         "security": [
           {
@@ -5991,6 +6052,26 @@
                 }
               ],
               "title": "Tagids"
+            }
+          },
+          {
+            "name": "excludeLibraryAssetIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Excludelibraryassetids"
             }
           },
           {
@@ -14088,6 +14169,33 @@
         },
         "type": "object",
         "title": "ApiResponse[MixcutProductOut]"
+      },
+      "ApiResponse_MixcutReferencedIdsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutReferencedIdsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutReferencedIdsOut]"
       },
       "ApiResponse_MixcutRemovedOut_": {
         "properties": {
@@ -22987,6 +23095,28 @@
         ],
         "title": "MixcutProductPreviewOut",
         "description": "产品卡上的视频缩略图（取最近加入、可用且有封面的视频）。"
+      },
+      "MixcutReferencedIdsOut": {
+        "properties": {
+          "libraryAssetIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Libraryassetids"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "libraryAssetIds",
+          "total"
+        ],
+        "title": "MixcutReferencedIdsOut",
+        "description": "某个目标位置已经引用过的素材库原片 id（去重、按 id 升序、不分页）。\n\n只给 id、不给元数据：调用方（素材选择器）只拿它做「已在该位置」的\n排除/禁用判断，返回整行会把几千条引用的响应白白放大一个数量级。"
       },
       "MixcutRemovedOut": {
         "properties": {

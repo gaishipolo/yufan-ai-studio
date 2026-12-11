@@ -152,6 +152,18 @@ class MixcutAssetsAddedOut(CamelModel):
     skipped: int
 
 
+class MixcutReferencedIdsOut(CamelModel):
+    """某个目标位置已经引用过的素材库原片 id（去重、按 id 升序、不分页）。
+
+    只给 id、不给元数据：调用方（素材选择器）只拿它做「已在该位置」的
+    排除/禁用判断，返回整行会把几千条引用的响应白白放大一个数量级。
+    """
+
+    #: 始终返回（无引用时是空数组），因此不设默认值 —— 让契约里也保持必需。
+    library_asset_ids: list[str]
+    total: int
+
+
 class MixcutClassifyTestIn(CamelModel):
     """LLM 配置页「素材分类测试」的一次运行参数。
 
