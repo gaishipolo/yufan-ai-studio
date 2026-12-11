@@ -13,7 +13,7 @@ import type {
   MixcutVoiceoverStatusOut,
 } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
-import { asOrderConfig } from '../model/defaults';
+import { asFrameworkConfig, asOrderConfig } from '../model/defaults';
 import { CustomOrderPanel } from './CustomOrderPanel';
 
 /**
@@ -154,17 +154,13 @@ function lastCreateBody(): MixcutOrderIn {
   return call?.[0] as MixcutOrderIn;
 }
 
-function renderPanel(
-  preset?: Parameters<typeof CustomOrderPanel>[0]['preset'],
-  entryMode?: 'framework' | 'custom',
-) {
+function renderPanel(preset?: Parameters<typeof CustomOrderPanel>[0]['preset']) {
   return render(
     <MemoryRouter>
       <CustomOrderPanel
         categories={CATEGORIES}
         tags={TAGS}
         preset={preset}
-        entryMode={entryMode}
         onManageFrameworks={manageFrameworks}
       />
     </MemoryRouter>,
@@ -977,7 +973,6 @@ describe('创建工单 · 查询失败与被当成空数据区分', () => {
     };
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: '选择框架' }));
     expect(screen.getByText('框架加载失败')).toBeInTheDocument();
     expect(screen.getByText(/框架 503/)).toBeInTheDocument();
     expect(screen.queryByText(/还没有框架/)).not.toBeInTheDocument();
@@ -1010,7 +1005,6 @@ describe('创建工单 · 查询失败与被当成空数据区分', () => {
     };
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: '选择框架' }));
     expect(screen.getByText('框架加载失败')).toBeInTheDocument();
     expect(screen.getByText('缓存框架')).toBeInTheDocument();
     expect(screen.queryByText(/还没有框架/)).not.toBeInTheDocument();
@@ -1020,7 +1014,6 @@ describe('创建工单 · 查询失败与被当成空数据区分', () => {
   });
 
   it('框架加载中不显示空态', async () => {
-    const user = userEvent.setup();
     frameworksState.current = {
       data: [],
       isLoading: true,
@@ -1030,16 +1023,13 @@ describe('创建工单 · 查询失败与被当成空数据区分', () => {
     };
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: '选择框架' }));
     expect(screen.getByText('框架加载中…')).toBeInTheDocument();
     expect(screen.queryByText(/还没有框架/)).not.toBeInTheDocument();
   });
 
   it('框架成功且为空时仍显示「还没有框架」', async () => {
-    const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: '选择框架' }));
     expect(screen.getByText(/还没有框架/)).toBeInTheDocument();
     expect(screen.queryByText('框架加载失败')).not.toBeInTheDocument();
   });
@@ -1094,7 +1084,7 @@ describe('创建工单 · 窄屏结构与预估区顺序', () => {
   });
 });
 
-describe('创建工单 · 用框架入口（内联卡片）', () => {
+describe('创建工单 · 单页框架预设', () => {
   const FRAMEWORK: MixcutFrameworkOut = {
     id: 'fw_1',
     name: '两段配方',
@@ -1111,6 +1101,17 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
     createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-01T00:00:00Z',
     lastUsedAt: null,
+  };
+  const FRAMEWORK_ALT: MixcutFrameworkOut = {
+    ...FRAMEWORK,
+    id: 'fw_2',
+    name: '单段配方',
+    config: {
+      schemaVersion: 2,
+      segments: [{ key: 's_1', categoryId: 'cat_front', tagIds: [] }],
+      limits: { assetMaxUsesPerOrder: 1 },
+      dedupe: { overlap: 'none' },
+    },
   };
 
   function frameworksOf(
@@ -1135,49 +1136,30 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
     prepareMutate.mockReset();
     manageFrameworks.mockReset();
     frameworksRefetch.mockReset();
-    frameworksState.current = frameworksOf([FRAMEWORK]);
+    saveFrameworkCreate.mockReset();
+    frameworksState.current = frameworksOf([FRAMEWORK, FRAMEWORK_ALT]);
     estimateRef.current = null;
     estimateErrorRef.current = false;
   });
 
-  it('内联卡片可见、显示名称/段数/上限，且没有「选择框架」按钮', () => {
-    renderPanel(undefined, 'framework');
+  it('框架卡片始终可见，没有旧「选择框架」按钮/入口模式 Tab', () => {
+    renderPanel();
 
-    const picker = screen.getByRole('group', { name: '框架卡片' });
-    expect(picker.className).toContain('h-64');
-    expect(picker.className).toContain('sm:h-72');
+    const slot = screen.getByTestId('framework-entry-slot');
+    expect(slot.className).toContain('h-64');
+    expect(slot.className).toContain('sm:h-72');
+    expect(within(slot).getByRole('group', { name: '框架卡片' })).toBeVisible();
+    expect(screen.getByTestId('framework-current')).toHaveTextContent('当前框架：自定义配置');
     expect(screen.queryByRole('button', { name: '选择框架' })).not.toBeInTheDocument();
-
-    const card = screen.getByRole('button', { name: /两段配方/ });
-    expect(card).toBeVisible();
+    expect(screen.queryByRole('radio', { name: '用框架' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: '自定义' })).not.toBeInTheDocument();
     expect(screen.getByText('2 段')).toBeVisible();
     expect(screen.getByText(/同一素材一批最多用 2 次/)).toBeVisible();
-    expect(screen.getByText(/尚未使用/)).toBeVisible();
   });
 
-  it('framework/custom 入口共用固定高度槽，custom 有当前框架与选择按钮', () => {
-    const custom = renderPanel(undefined, 'custom');
-    const customSlot = screen.getByTestId('framework-entry-slot');
-    expect(customSlot.className).toContain('h-64');
-    expect(customSlot.className).toContain('sm:h-72');
-    expect(within(customSlot).getByText('未选择框架')).toBeVisible();
-    expect(
-      within(customSlot).getByRole('button', { name: '选择框架' }),
-    ).toBeVisible();
-    custom.unmount();
-
-    renderPanel(undefined, 'framework');
-    const frameworkSlot = screen.getByTestId('framework-entry-slot');
-    expect(frameworkSlot.className).toContain('h-64');
-    expect(frameworkSlot.className).toContain('sm:h-72');
-    expect(
-      within(frameworkSlot).getByRole('group', { name: '框架卡片' }),
-    ).toBeVisible();
-  });
-
-  it('点卡片应用框架：config 与 asOrderConfig 一致、选中态、不打开弹窗', async () => {
+  it('点卡片应用框架：config 与 asOrderConfig 一致、选中态、无确认', async () => {
     const user = userEvent.setup();
-    renderPanel(undefined, 'framework');
+    renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
 
     const card = screen.getByRole('button', { name: /两段配方/ });
@@ -1187,65 +1169,100 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
     await waitFor(() =>
       expect(lastEstimateBody().config).toEqual(asOrderConfig(FRAMEWORK.config)),
     );
+    expect(screen.getByTestId('framework-current')).toHaveTextContent('当前框架：两段配方');
+    expect(screen.queryByText('已修改')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: '强 20%' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
+  });
+
+  it('编辑段显示已修改；清除框架保留当前 config 并转回自定义', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    await user.click(screen.getByRole('button', { name: /两段配方/ }));
+    fireEvent.change(screen.getByLabelText('第 1 段片段时长（秒）'), {
+      target: { value: '2' },
+    });
+    await waitFor(() => expect(screen.getByText('已修改')).toBeVisible());
+    const edited = lastEstimateBody().config;
+    expect(edited?.segments[0].clipDurationSec).toBe(2);
+
+    await user.click(screen.getByRole('button', { name: '清除框架' }));
+    expect(screen.getByTestId('framework-current')).toHaveTextContent('当前框架：自定义配置');
+    expect(screen.queryByText('已修改')).not.toBeInTheDocument();
+    expect(lastEstimateBody().config?.segments[0].clipDurationSec).toBe(2);
+  });
+
+  it('已修改时应用不同框架弹确认；取消不变，确认覆盖', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    await user.click(screen.getByRole('button', { name: /两段配方/ }));
+    fireEvent.change(screen.getByLabelText('第 1 段片段时长（秒）'), {
+      target: { value: '2' },
+    });
+    await waitFor(() => expect(screen.getByText('已修改')).toBeVisible());
+
+    await user.click(screen.getByRole('button', { name: /单段配方/ }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('应用框架会覆盖当前配置？')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: '取消' }));
+    expect(screen.getByTestId('framework-current')).toHaveTextContent('当前框架：两段配方');
+    expect(screen.getByLabelText('第 1 段片段时长（秒）')).toHaveValue(2);
+
+    await user.click(screen.getByRole('button', { name: /单段配方/ }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: '应用' }),
+    );
+    expect(screen.getByTestId('framework-current')).toHaveTextContent('当前框架：单段配方');
+    await waitFor(() =>
+      expect(lastEstimateBody().config).toEqual(asOrderConfig(FRAMEWORK_ALT.config)),
+    );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('自定义模式：内联卡片不可见，弹窗行为不变', async () => {
+  it('换产品不清当前框架，仍显示已修改', async () => {
     const user = userEvent.setup();
-    renderPanel(undefined, 'custom');
-
-    expect(screen.queryByRole('group', { name: '框架卡片' })).not.toBeInTheDocument();
-    const open = screen.getByRole('button', { name: '选择框架' });
-    await user.click(open);
-
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /两段配方/ })).toBeVisible();
-  });
-
-  it('切换入口形态不重置输入，也不重复发起预估；已选框架仍在', async () => {
-    const user = userEvent.setup();
-    const view = renderPanel(undefined, 'framework');
+    productsMock.mockReturnValue(productsOf(PRODUCTS));
+    renderPanel();
+    await user.selectOptions(screen.getByLabelText('工单产品'), 'prod_1');
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByLabelText('出几条成片'), { target: { value: '2' } });
     await user.click(screen.getByRole('button', { name: /两段配方/ }));
-    await waitFor(() =>
-      expect(lastEstimateBody().config).toEqual(asOrderConfig(FRAMEWORK.config)),
-    );
-    const bodyBefore = lastEstimateBody();
-    const callsBefore = estimateMutate.mock.calls.length;
-
-    view.rerender(
-      <MemoryRouter>
-        <CustomOrderPanel
-          categories={CATEGORIES}
-          tags={TAGS}
-          entryMode="custom"
-          onManageFrameworks={manageFrameworks}
-        />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByLabelText('工单产品')).toHaveValue('prod_1');
-    expect(screen.getByLabelText('出几条成片')).toHaveValue(2);
-    expect(estimateMutate.mock.calls.length).toBe(callsBefore);
-    expect(lastEstimateBody()).toEqual(bodyBefore);
-    // 自定义模式的入口按钮以已选框架命名：切 Tab 不清掉选择
-    expect(screen.getByRole('button', { name: '两段配方' })).toBeInTheDocument();
+    expect(screen.getByTestId('framework-current')).toHaveTextContent('当前框架：两段配方');
+    await user.selectOptions(screen.getByLabelText('工单产品'), 'prod_2');
+    expect(screen.getByTestId('framework-current')).toHaveTextContent('当前框架：两段配方');
   });
 
-  it('空列表：显示空态与「管理框架」入口，不出现「选择框架」按钮', async () => {
+  it('保存为框架仍新建，不自动切换当前来源', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    await user.click(screen.getByRole('button', { name: /两段配方/ }));
+
+    await user.click(screen.getByRole('button', { name: '保存为框架' }));
+    await user.type(screen.getByPlaceholderText('框架名称'), '另存配方');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(saveFrameworkCreate).toHaveBeenCalledTimes(1);
+    expect(saveFrameworkCreate.mock.calls[0][0]).toEqual({
+      name: '另存配方',
+      config: asFrameworkConfig(asOrderConfig(FRAMEWORK.config)),
+    });
+    expect(screen.getByTestId('framework-current')).toHaveTextContent('当前框架：两段配方');
+  });
+
+  it('空列表：显示空态与「打开框架管理」，没有选择框架按钮', async () => {
     const user = userEvent.setup();
     frameworksState.current = frameworksOf([]);
-    renderPanel(undefined, 'framework');
+    renderPanel();
 
     expect(screen.getByText(/还没有框架/)).toBeVisible();
     expect(screen.queryByRole('button', { name: '选择框架' })).not.toBeInTheDocument();
-
     await user.click(screen.getByRole('button', { name: '打开框架管理' }));
     expect(manageFrameworks).toHaveBeenCalledTimes(1);
   });
@@ -1253,7 +1270,7 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
   it('加载/失败三态：内联区文案与重试正确，不出现空态误导', async () => {
     const user = userEvent.setup();
     frameworksState.current = frameworksOf([], { isLoading: true, data: undefined });
-    const view = renderPanel(undefined, 'framework');
+    const view = renderPanel();
 
     expect(screen.getByText('框架加载中…')).toBeVisible();
     expect(screen.queryByText(/还没有框架/)).not.toBeInTheDocument();
@@ -1268,7 +1285,6 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
         <CustomOrderPanel
           categories={CATEGORIES}
           tags={TAGS}
-          entryMode="framework"
           onManageFrameworks={manageFrameworks}
         />
       </MemoryRouter>,
@@ -1277,7 +1293,6 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
     expect(screen.getByText('框架加载失败')).toBeVisible();
     expect(screen.getByText(/框架 503/)).toBeVisible();
     expect(screen.queryByText(/还没有框架/)).not.toBeInTheDocument();
-
     await user.click(screen.getByRole('button', { name: '重试' }));
     expect(frameworksRefetch).toHaveBeenCalledTimes(1);
   });
@@ -1753,7 +1768,7 @@ describe('创建工单 · 片段时长映射', () => {
 
   it('套用框架保留 clipDurationSec，并随预估发出', async () => {
     const user = userEvent.setup();
-    renderPanel(undefined, 'framework');
+    renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
 
     await user.click(screen.getByRole('button', { name: /带片段配方/ }));
@@ -1922,7 +1937,7 @@ describe('创建工单 · 字幕与配乐', () => {
       error: null,
       refetch: frameworksRefetch,
     };
-    renderPanel(undefined, 'framework');
+    renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
 
     fireEvent.change(screen.getByLabelText('上传字幕文件'), {
@@ -1987,7 +2002,7 @@ describe('创建工单 · 打磨批（窄屏/按钮/入口高度）', () => {
 
   it('入口区固定高度；空态按钮改名且「管理框架」唯一', async () => {
     const user = userEvent.setup();
-    const view = renderPanel(undefined, 'framework');
+    const view = renderPanel();
     const picker = screen.getByRole('group', { name: '框架卡片' });
     expect(picker.className).toContain('h-64');
     expect(picker.className).toContain('sm:h-72');
@@ -2005,7 +2020,6 @@ describe('创建工单 · 打磨批（窄屏/按钮/入口高度）', () => {
         <CustomOrderPanel
           categories={CATEGORIES}
           tags={TAGS}
-          entryMode="framework"
           onManageFrameworks={manageFrameworks}
         />
       </MemoryRouter>,

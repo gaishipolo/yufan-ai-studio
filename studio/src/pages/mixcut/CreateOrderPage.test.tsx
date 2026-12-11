@@ -1,5 +1,4 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MixcutCreateOrderPage from './CreateOrderPage';
@@ -22,11 +21,10 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
 }));
 
 vi.mock('@/features/mixcut/ui/CustomOrderPanel', () => ({
-  // 保留「建单面板」这个独立文本节点：既有用例按精确文本断言，不随入口形态变化。
-  CustomOrderPanel: (props: { entryMode?: string }) => (
+  CustomOrderPanel: (props: { preset?: { title?: string } }) => (
     <div>
       <span>建单面板</span>
-      <span>入口:{props.entryMode ?? 'default'}</span>
+      {props.preset?.title ? <span>复用标题:{props.preset.title}</span> : null}
     </div>
   ),
 }));
@@ -175,47 +173,17 @@ describe('创建工单页 · 复用预填状态', () => {
   });
 });
 
-describe('创建工单页 · 用框架 / 自定义入口', () => {
-  it('新单默认用框架：Tab 选中且面板收到 framework', () => {
+describe('创建工单页 · 单页框架预设', () => {
+  it('普通新建只渲染一个面板，没有建单方式 Tab/按钮', () => {
     renderPage();
 
-    expect(screen.getByRole('group', { name: '建单方式' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '用框架' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(screen.getByRole('button', { name: '自定义' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-    expect(screen.getByText('入口:framework')).toBeInTheDocument();
+    expect(screen.getAllByText('建单面板')).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: '建单方式' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '用框架' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '自定义' })).not.toBeInTheDocument();
   });
 
-  it('点「自定义」只切入口，面板仍只有一个实例', async () => {
-    const user = userEvent.setup();
-    renderPage();
-
-    await user.click(screen.getByRole('button', { name: '自定义' }));
-
-    expect(screen.getByText('入口:custom')).toBeInTheDocument();
-    expect(screen.getAllByText(/建单面板/)).toHaveLength(1);
-  });
-
-  it('点回「用框架」选中态正确', async () => {
-    const user = userEvent.setup();
-    renderPage();
-
-    await user.click(screen.getByRole('button', { name: '自定义' }));
-    await user.click(screen.getByRole('button', { name: '用框架' }));
-
-    expect(screen.getByText('入口:framework')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '用框架' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-  });
-
-  it('复用路径不渲染 Tab，面板按默认入口渲染', () => {
+  it('复用路径同样只有一个面板，保留预填内容', () => {
     h.reuse.current = {
       data: {
         title: '旧工单',
@@ -231,13 +199,13 @@ describe('创建工单页 · 用框架 / 自定义入口', () => {
     };
     renderPage('/mixcut/create?reuse=order_1');
 
+    expect(screen.getAllByText('建单面板')).toHaveLength(1);
+    expect(screen.getByText('复用标题:旧工单')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '用框架' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '自定义' })).not.toBeInTheDocument();
-    expect(screen.getByText('建单面板')).toBeInTheDocument();
-    expect(screen.getByText('入口:default')).toBeInTheDocument();
   });
 
-  it('类别错误/加载/无类别时不渲染建单方式 Tab', () => {
+  it('类别错误/加载/无类别时不渲染建单方式入口', () => {
     h.taxonomy.current = {
       data: undefined,
       isPending: false,

@@ -17,7 +17,7 @@ import {
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, Modal, Notice, Select } from '@/shared/ui';
+import { Button, Chip, ConfirmDialog, Modal, Notice, Select } from '@/shared/ui';
 import {
   asFrameworkConfig,
   asOrderConfig,
@@ -35,6 +35,17 @@ import { MixcutVoiceoverPanel } from './MixcutVoiceoverPanel';
 import { useVoiceoverPreparation } from './useVoiceoverPreparation';
 import { FrameworkPicker } from './FrameworkPicker';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
+
+/** “已修改”比较用：结构稳定序列化，字幕/配乐是工单资源，不参与框架覆盖判断。 */
+function configSignature(config: MixcutOrderConfig): string {
+  return JSON.stringify({
+    schemaVersion: config.schemaVersion,
+    segments: config.segments,
+    limits: config.limits,
+    settings: config.settings,
+    dedupe: config.dedupe,
+  });
+}
 
 export interface CustomOrderPreset {
   title: string;
@@ -55,29 +66,27 @@ export function CustomOrderPanel({
   tags,
   frameworks = [],
   preset,
-  entryMode = 'custom',
   onManageFrameworks,
 }: {
   categories: MixcutCategoryOut[];
   tags: MixcutTagOut[];
   frameworks?: MixcutFrameworkOut[];
   preset?: CustomOrderPreset;
-  /**
-   * 入口形态：`framework` 在面板顶部直接铺框架卡片；`custom` 用现有「选择框架」弹窗。
-   * 默认 `custom` 保持既有用法不变；Tab 只切入口区，组件始终是同一个实例。
-   */
-  entryMode?: 'framework' | 'custom';
   onManageFrameworks?: () => void;
 }) {
+  const initialConfigRef = useRef<MixcutOrderConfig>(
+    preset?.config ?? defaultOrderConfig(categories),
+  );
   const [title, setTitle] = useState(preset?.title ?? '');
   const [productId, setProductId] = useState(preset?.productId ?? '');
-  const [config, setConfig] = useState<MixcutOrderConfig>(
-    () => preset?.config ?? defaultOrderConfig(categories),
+  const [config, setConfig] = useState<MixcutOrderConfig>(initialConfigRef.current);
+  const [baselineConfig, setBaselineConfig] = useState<MixcutOrderConfig>(
+    initialConfigRef.current,
   );
   const [cutCount, setCutCount] = useState(preset?.cutCount ?? 1);
   const [reviewerId, setReviewerId] = useState(preset?.reviewerId ?? '');
   const [templateId, setTemplateId] = useState('');
-  const [frameworkOpen, setFrameworkOpen] = useState(false);
+  const [confirmApplyId, setConfirmApplyId] = useState<string | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [frameworkName, setFrameworkName] = useState('');
   // 「开始生成」自动准备的状态机：preparing → estimating → submitting → idle。
@@ -220,33 +229,72 @@ export function CustomOrderPanel({
 
   const selectedFramework =
     frameworkItems.find((framework) => framework.id === templateId) ?? null;
+  const isDirty = configSignature(config) !== configSignature(baselineConfig);
+  const isModified = !!templateId && isDirty;
 
-  const applyFramework = (id: string) => {
-    setTemplateId(id);
+  const applyFrameworkNow = (id: string) => {
     const framework = frameworkItems.find((item) => item.id === id);
-    if (framework) {
-      // 字幕/配乐是工单资源，不在框架配方里；套框架必须保留已选媒体。
-      setConfig((current) => ({
-        ...asOrderConfig(framework.config),
-        subtitle: current.subtitle,
-        music: current.music,
-      }));
+    if (!framework) return;
+    // 字幕/配乐是工单资源，不在框架配方里；套框架必须保留已选媒体。
+    const next = {
+      ...asOrderConfig(framework.config),
+      subtitle: config.subtitle,
+      music: config.music,
+    };
+    setTemplateId(id);
+    setConfig(next);
+    setBaselineConfig(next);
+  };
+
+  const requestApplyFramework = (id: string) => {
+    const framework = frameworkItems.find((item) => item.id === id);
+    if (!framework) return;
+    const next = {
+      ...asOrderConfig(framework.config),
+      subtitle: config.subtitle,
+      music: config.music,
+    };
+    if (isDirty && configSignature(next) !== configSignature(config)) {
+      setConfirmApplyId(id);
+      return;
     }
+    applyFrameworkNow(id);
+  };
+
+  const confirmApplyFramework = () => {
+    if (confirmApplyId) applyFrameworkNow(confirmApplyId);
+    setConfirmApplyId(null);
+  };
+
+  const clearFramework = () => {
+    // 只解除来源关联，保留当前字段；把当前 config 记为新的自定义基线。
+    setTemplateId('');
+    setBaselineConfig(config);
   };
 
   const changeProduct = (nextId: string) => {
     setProductId(nextId);
     // 换了产品，旧产品的目录与手选例外都不再合法：清空它们；类别/标签是配方，保留。
-    setConfig((current) => ({
-      ...current,
-      segments: current.segments.map((segment) => ({
-        ...segment,
-        folderIds: [],
-        includeAssetIds: [],
-        excludeAssetIds: [],
-      })),
-    }));
-    setTemplateId('');
+    // 本来就没有范围/手选时保持原对象，避免把「只选了产品」误算成配置已修改。
+    setConfig((current) => {
+      const hasScope = current.segments.some(
+        (segment) =>
+          (segment.folderIds?.length ?? 0) > 0 ||
+          (segment.includeAssetIds?.length ?? 0) > 0 ||
+          (segment.excludeAssetIds?.length ?? 0) > 0,
+      );
+      if (!hasScope) return current;
+      return {
+        ...current,
+        segments: current.segments.map((segment) => ({
+          ...segment,
+          folderIds: [],
+          includeAssetIds: [],
+          excludeAssetIds: [],
+        })),
+      };
+    });
+    // 框架不绑产品；保留当前来源，让“已修改”能反映这次范围变化。
   };
 
   const updateSegments = (rows: SegmentRangeRow[]) => {
@@ -269,7 +317,7 @@ export function CustomOrderPanel({
         excludeAssetIds: row.excludeAssetIds ?? [],
       })),
     }));
-    if (templateId) setTemplateId('');
+    // 编辑段只产生“已修改”，不清除当前框架来源。
   };
 
   // 只在产品没改时承认「这是同一张工单的复用」：换了产品就是新范围
@@ -477,55 +525,38 @@ export function CustomOrderPanel({
 
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
           <span className="w-16 shrink-0 font-semibold text-ink">框架模板</span>
+          <span data-testid="framework-current" className="min-w-0 truncate font-semibold text-ink">
+            当前框架：
+            {templateId
+              ? selectedFramework?.name ?? '原框架已不可用'
+              : '自定义配置'}
+          </span>
+          {isModified && <Chip tone="warn">已修改</Chip>}
+          {templateId && (
+            <Button size="sm" variant="ghost" onClick={clearFramework}>
+              清除框架
+            </Button>
+          )}
           <Button size="sm" onClick={() => setSaveOpen(true)}>
             保存为框架
           </Button>
-          <span className="text-meta text-ink-mute">套用后仍可逐段修改</span>
+          <span className="text-meta text-ink-mute">应用后可自由编辑</span>
         </div>
 
-        {/* 入口槽固定高度：framework 内联卡片与 custom 摘要/按钮共用同一高度，
-            切 Tab 不推动下方摘要与操作块。 */}
-        <div
-          data-testid="framework-entry-slot"
-          className="h-64 shrink-0 sm:h-72"
-        >
-          {entryMode === 'framework' ? (
-            <FrameworkPicker
-              frameworks={frameworkItems}
-              categoryName={categoryName}
-              activeId={templateId}
-              variant="inline"
-              isLoading={frameworkQuery.isLoading}
-              isError={frameworkQuery.isError}
-              error={frameworkQuery.error}
-              onApply={applyFramework}
-              onRetry={() => void frameworkQuery.refetch()}
-              onManage={onManageFrameworks}
-            />
-          ) : (
-            <div className="flex h-full flex-col justify-center gap-3 rounded-panel border border-line bg-panel-soft p-3">
-              <div className="flex flex-col gap-1 text-xs">
-                <span className="font-semibold text-ink-soft">当前框架</span>
-                <span className="min-w-0 truncate text-sm font-semibold text-ink">
-                  {selectedFramework ? selectedFramework.name : '未选择框架'}
-                </span>
-                <span className="text-meta text-ink-mute">
-                  选择框架会把配方套到当前工单，之后仍可逐段修改。
-                </span>
-              </div>
-              <div>
-                <Button
-                  size="sm"
-                  className="max-w-56"
-                  onClick={() => setFrameworkOpen(true)}
-                >
-                  <span className="truncate">
-                    {selectedFramework ? selectedFramework.name : '选择框架'}
-                  </span>
-                </Button>
-              </div>
-            </div>
-          )}
+        {/* 入口槽固定高度：框架卡片始终可见；不选框架就是自定义配置。 */}
+        <div data-testid="framework-entry-slot" className="h-64 shrink-0 sm:h-72">
+          <FrameworkPicker
+            frameworks={frameworkItems}
+            categoryName={categoryName}
+            activeId={templateId}
+            variant="inline"
+            isLoading={frameworkQuery.isLoading}
+            isError={frameworkQuery.isError}
+            error={frameworkQuery.error}
+            onApply={requestApplyFramework}
+            onRetry={() => void frameworkQuery.refetch()}
+            onManage={onManageFrameworks}
+          />
         </div>
 
         <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
@@ -677,44 +708,15 @@ export function CustomOrderPanel({
         preparation={preparation}
       />
 
-      <Modal
-        open={frameworkOpen}
-        onClose={() => setFrameworkOpen(false)}
-        title="选择框架"
-        width={720}
-      >
-        <FrameworkPicker
-          frameworks={frameworkItems}
-          categoryName={categoryName}
-          activeId={templateId}
-          variant="modal"
-          className="p-4.5"
-          isLoading={frameworkQuery.isLoading}
-          isError={frameworkQuery.isError}
-          error={frameworkQuery.error}
-          onApply={(id) => {
-            applyFramework(id);
-            setFrameworkOpen(false);
-          }}
-          onRetry={() => void frameworkQuery.refetch()}
-        />
-        <div className="flex items-center justify-between gap-2 px-4.5 pb-4">
-          {onManageFrameworks ? (
-            <Button
-              size="sm"
-              onClick={() => {
-                setFrameworkOpen(false);
-                onManageFrameworks();
-              }}
-            >
-              新建 / 管理框架
-            </Button>
-          ) : (
-            <span />
-          )}
-          <Button onClick={() => setFrameworkOpen(false)}>取消</Button>
-        </div>
-      </Modal>
+      <ConfirmDialog
+        open={!!confirmApplyId}
+        title="应用框架会覆盖当前配置？"
+        description="会覆盖段落、上限、去重、画面扰动、口播；字幕/配乐、产品、标题、条数、审片人保留；目录与手选例外会清空。"
+        confirmLabel="应用"
+        cancelLabel="取消"
+        onCancel={() => setConfirmApplyId(null)}
+        onConfirm={confirmApplyFramework}
+      />
 
       <Modal open={saveOpen} onClose={() => setSaveOpen(false)} title="保存为框架" width={420}>
         <div className="flex flex-col gap-3 p-4.5">
