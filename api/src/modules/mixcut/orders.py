@@ -967,7 +967,7 @@ class MixcutOrderService:
         order = await self.session.get(MixcutOrder, cut.order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        self._require_access(order, actor)
+        self._require_video_access(order, actor)
         temp_key = await self.session.scalar(
             select(MixcutRender.temp_key)
             .where(MixcutRender.cut_id == cut.id, MixcutRender.status == MixcutStatus.SUCCEEDED)
@@ -982,10 +982,15 @@ class MixcutOrderService:
         render = await self.session.get(MixcutRender, render_id)
         if render is None:
             raise MixcutRenderNotFound()
-        order = await self.session.get(MixcutOrder, render.order_id)
+        cut = await self.session.get(MixcutCut, render.cut_id)
+        # render 与 cut 的关系是只读链路：不一致时按不存在处理，避免靠拼接
+        # render id / cut id 串到别的工单的视频。
+        if cut is None or cut.order_id != render.order_id:
+            raise MixcutRenderNotFound()
+        order = await self.session.get(MixcutOrder, cut.order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        self._require_access(order, actor)
+        self._require_video_access(order, actor)
         if not render.temp_key:
             raise MixcutRenderNotFound()
         return render.temp_key
@@ -1769,6 +1774,23 @@ class MixcutOrderService:
             and not actor.has("mixcut:order:read:any")
         ):
             raise MixcutOrderForbidden()
+
+    def _require_video_access(self, order: MixcutOrder, actor: CurrentUser) -> None:
+        """成片视频的读边界：owner/read:any 保持；reviewer 仅被指派且待审时放行。
+
+        `mixcut:review` 是审片动作权限，不是无差别的工单读权限。把 reviewer
+        的可见范围收紧到「自己名下 + pending_review」，避免一个 review-only
+        账号靠猜 render/cut id 读其他工单的成片。
+        """
+        if order.owner_id == actor.id or actor.has("mixcut:order:read:any"):
+            return
+        if (
+            order.reviewer_id == actor.id
+            and actor.has("mixcut:review")
+            and order.status == MixcutStatus.PENDING_REVIEW
+        ):
+            return
+        raise MixcutOrderForbidden()
 
     async def _validate_order_media(
         self, actor: CurrentUser, config: MixcutOrderConfig

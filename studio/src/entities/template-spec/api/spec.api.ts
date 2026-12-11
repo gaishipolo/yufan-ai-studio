@@ -15,6 +15,7 @@ import type {
   TemplateCostEstimateOut,
   TemplateCostModelsOut,
 } from '@/shared/api/schema';
+import { REPEATED_ARRAY } from '@/shared/api/query-params';
 
 /**
  * 模板规格（`docs/TEMPLATE_SPEC.md`）的接口。
@@ -23,9 +24,6 @@ import type {
  * 编号展开、数量上下限全在服务端（`compile` / `validate`），前端只负责把
  * 用户的填写原样发出去 —— 规则只有一份，才不会出现"页面能过、后端 400"。
  */
-/** 数组查询参数序列化成 `tagIds=a&tagIds=b`（axios 默认带 [] 会静默不筛选）。 */
-const REPEATED_ARRAY = { indexes: null } as const;
-
 /**
  * 编译请求的单独超时：随机档会在后端调一次大模型（总预算 45s），
  * 全局 axios 的 20s 会让浏览器先断、后端继续跑完并计费。

@@ -946,3 +946,204 @@ def test_review_detail_still_forbidden_without_review_permission(
     denied = client.get(f"{API}/mixcut/orders/{order['id']}/review", headers=headers)
 
     assert denied.status_code == 403, denied.text
+
+
+# --------------------------------------------------------------------------- #
+# reviewer 播放成片：路由 any-of + 服务层归属/状态/一致性
+# --------------------------------------------------------------------------- #
+
+
+def _ready_review_video(
+    client: TestClient, admin: dict[str, str], reviewer_id: str
+) -> tuple[dict[str, object], dict[str, object], str]:
+    """建一张指派给 reviewer 的 pending_review 工单，并把成片写进临时存储。
+
+    不跑 ffmpeg：这里只验证授权与流式读取；字节内容无需是合法 mp4。
+    """
+    import tempfile
+    from pathlib import Path
+
+    from db.session import get_session_factory
+    from infra import get_storage
+    from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender
+
+    product, _ = _add_images(client, admin, 1)
+    order = client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "config": _auto_config(),
+            "cutCount": 1,
+            "productId": product,
+            "reviewerId": reviewer_id,
+            "submit": True,
+        },
+        headers=admin,
+    )
+    assert order.status_code == 201, order.text
+    order_data = order.json()["data"]
+    cut = order_data["cuts"][0]
+    render_id = cut["render"]["id"]
+    key = f"mixcut/tmp/test/{render_id}.mp4"
+
+    async def write_and_mark() -> None:
+        with tempfile.TemporaryDirectory(prefix="mixcut-review-video-") as folder:
+            source = Path(folder) / "out.mp4"
+            source.write_bytes(b"\x00\x00\x00\x18ftypmp42reviewer-video")
+            await get_storage().put_file(key, source, "video/mp4")
+        async with get_session_factory()() as session:
+            render = await session.get(MixcutRender, render_id)
+            assert render is not None
+            render.status = "succeeded"
+            render.progress = 100
+            render.temp_key = key
+            current_cut = await session.get(MixcutCut, cut["id"])
+            assert current_cut is not None
+            current_cut.status = "pending_review"
+            current_order = await session.get(MixcutOrder, order_data["id"])
+            assert current_order is not None
+            current_order.status = "pending_review"
+            await session.commit()
+
+    asyncio.run(write_and_mark())
+    return order_data, cut, key
+
+
+def _drop_storage(key: str) -> None:
+    from infra import get_storage
+
+    asyncio.run(get_storage().delete(key))
+
+
+def test_review_only_assigned_can_stream_pending_render(client: TestClient) -> None:
+    from library_support import make_user
+
+    admin = admin_headers(client)
+    reviewer, reviewer_headers = make_user(client, admin, ["mixcut:review"])
+    order, cut, key = _ready_review_video(client, admin, reviewer["id"])
+    try:
+        render = client.get(
+            f"{API}/mixcut/renders/{cut['render']['id']}/video",
+            headers=reviewer_headers,
+        )
+        assert render.status_code == 200, render.text
+        assert render.headers["content-type"].startswith("video/mp4")
+        assert render.content
+
+        cut_video = client.get(
+            f"{API}/mixcut/cuts/{cut['id']}/video", headers=reviewer_headers
+        )
+        assert cut_video.status_code == 200, cut_video.text
+        assert cut_video.headers["content-type"].startswith("video/mp4")
+    finally:
+        _drop_storage(key)
+
+
+def test_review_only_unassigned_and_read_only_are_denied(client: TestClient) -> None:
+    from library_support import make_user
+
+    admin = admin_headers(client)
+    reviewer, _ = make_user(client, admin, ["mixcut:review"])
+    order, cut, key = _ready_review_video(client, admin, reviewer["id"])
+    try:
+        _other, other_headers = make_user(client, admin, ["mixcut:review"])
+        assert (
+            client.get(
+                f"{API}/mixcut/renders/{cut['render']['id']}/video",
+                headers=other_headers,
+            ).status_code
+            == 403
+        )
+
+        _reader, reader_headers = make_user(client, admin, ["mixcut:order:read"])
+        assert (
+            client.get(
+                f"{API}/mixcut/renders/{cut['render']['id']}/video",
+                headers=reader_headers,
+            ).status_code
+            == 403
+        )
+    finally:
+        _drop_storage(key)
+
+
+def test_owner_admin_and_read_any_can_stream(client: TestClient) -> None:
+    from library_support import make_user
+
+    admin = admin_headers(client)
+    reviewer, _ = make_user(client, admin, ["mixcut:review"])
+    _order, cut, key = _ready_review_video(client, admin, reviewer["id"])
+    try:
+        owner = client.get(
+            f"{API}/mixcut/renders/{cut['render']['id']}/video", headers=admin
+        )
+        assert owner.status_code == 200, owner.text
+
+        _any, any_headers = make_user(client, admin, ["mixcut:order:read:any"])
+        any_read = client.get(
+            f"{API}/mixcut/renders/{cut['render']['id']}/video", headers=any_headers
+        )
+        assert any_read.status_code == 200, any_read.text
+    finally:
+        _drop_storage(key)
+
+
+def test_render_cut_order_mismatch_returns_404(client: TestClient) -> None:
+    import asyncio
+
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutRender
+
+    admin = admin_headers(client)
+    reviewer, _ = make_user(client, admin, ["mixcut:review"])
+    order, cut, key = _ready_review_video(client, admin, reviewer["id"])
+    try:
+        product, _ = _add_images(client, admin, 1)
+        other = client.post(
+            f"{API}/mixcut/orders",
+            json={"config": _auto_config(), "cutCount": 1, "productId": product},
+            headers=admin,
+        ).json()["data"]
+
+        async def break_relation() -> None:
+            async with get_session_factory()() as session:
+                render = await session.get(MixcutRender, cut["render"]["id"])
+                assert render is not None
+                render.order_id = other["id"]
+                await session.commit()
+
+        asyncio.run(break_relation())
+        missing = client.get(
+            f"{API}/mixcut/renders/{cut['render']['id']}/video", headers=admin
+        )
+        assert missing.status_code == 404, missing.text
+    finally:
+        _drop_storage(key)
+
+
+def test_review_only_assigned_completed_is_denied(client: TestClient) -> None:
+    """审片结束后不再通过视频路由回看；owner/read:any 不受这条限制。"""
+    import asyncio
+
+    from library_support import make_user
+
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutOrder
+
+    admin = admin_headers(client)
+    reviewer, reviewer_headers = make_user(client, admin, ["mixcut:review"])
+    order, cut, key = _ready_review_video(client, admin, reviewer["id"])
+    try:
+        async def finish() -> None:
+            async with get_session_factory()() as session:
+                row = await session.get(MixcutOrder, order["id"])
+                assert row is not None
+                row.status = "completed"
+                await session.commit()
+
+        asyncio.run(finish())
+        denied = client.get(
+            f"{API}/mixcut/renders/{cut['render']['id']}/video", headers=reviewer_headers
+        )
+        assert denied.status_code == 403, denied.text
+    finally:
+        _drop_storage(key)

@@ -36,6 +36,7 @@ from modules.mixcut.dependencies import (
     MixcutOrderReadDep,
     MixcutOrderServiceDep,
     MixcutOrderUpdateDep,
+    MixcutOrderVideoAccessDep,
     MixcutReviewDep,
     MixcutTaxonomyManageDep,
     MixcutVoiceoverTermsReadDep,
@@ -299,7 +300,7 @@ async def cancel_order(
 async def render_video(
     render_id: str,
     service: MixcutOrderServiceDep,
-    actor: MixcutOrderReadDep,
+    actor: MixcutOrderVideoAccessDep,
 ) -> StreamingResponse:
     key = await service.video_key(actor, render_id)
     return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")
@@ -309,7 +310,7 @@ async def render_video(
 async def cut_video(
     cut_id: str,
     service: MixcutOrderServiceDep,
-    actor: MixcutOrderReadDep,
+    actor: MixcutOrderVideoAccessDep,
 ) -> StreamingResponse:
     key = await service.video_key_for_cut(actor, cut_id)
     return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")

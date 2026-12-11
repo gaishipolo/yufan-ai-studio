@@ -477,33 +477,56 @@ export function CustomOrderPanel({
 
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
           <span className="w-16 shrink-0 font-semibold text-ink">框架模板</span>
-          {entryMode === 'custom' && (
-            <Button size="sm" className="max-w-56" onClick={() => setFrameworkOpen(true)}>
-              <span className="truncate">
-                {selectedFramework ? selectedFramework.name : '选择框架'}
-              </span>
-            </Button>
-          )}
           <Button size="sm" onClick={() => setSaveOpen(true)}>
             保存为框架
           </Button>
           <span className="text-meta text-ink-mute">套用后仍可逐段修改</span>
         </div>
 
-        {entryMode === 'framework' && (
-          <FrameworkPicker
-            frameworks={frameworkItems}
-            categoryName={categoryName}
-            activeId={templateId}
-            variant="inline"
-            isLoading={frameworkQuery.isLoading}
-            isError={frameworkQuery.isError}
-            error={frameworkQuery.error}
-            onApply={applyFramework}
-            onRetry={() => void frameworkQuery.refetch()}
-            onManage={onManageFrameworks}
-          />
-        )}
+        {/* 入口槽固定高度：framework 内联卡片与 custom 摘要/按钮共用同一高度，
+            切 Tab 不推动下方摘要与操作块。 */}
+        <div
+          data-testid="framework-entry-slot"
+          className="h-64 shrink-0 sm:h-72"
+        >
+          {entryMode === 'framework' ? (
+            <FrameworkPicker
+              frameworks={frameworkItems}
+              categoryName={categoryName}
+              activeId={templateId}
+              variant="inline"
+              isLoading={frameworkQuery.isLoading}
+              isError={frameworkQuery.isError}
+              error={frameworkQuery.error}
+              onApply={applyFramework}
+              onRetry={() => void frameworkQuery.refetch()}
+              onManage={onManageFrameworks}
+            />
+          ) : (
+            <div className="flex h-full flex-col justify-center gap-3 rounded-panel border border-line bg-panel-soft p-3">
+              <div className="flex flex-col gap-1 text-xs">
+                <span className="font-semibold text-ink-soft">当前框架</span>
+                <span className="min-w-0 truncate text-sm font-semibold text-ink">
+                  {selectedFramework ? selectedFramework.name : '未选择框架'}
+                </span>
+                <span className="text-meta text-ink-mute">
+                  选择框架会把配方套到当前工单，之后仍可逐段修改。
+                </span>
+              </div>
+              <div>
+                <Button
+                  size="sm"
+                  className="max-w-56"
+                  onClick={() => setFrameworkOpen(true)}
+                >
+                  <span className="truncate">
+                    {selectedFramework ? selectedFramework.name : '选择框架'}
+                  </span>
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
 
         <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
           <span className="w-16 shrink-0">工单名</span>
@@ -554,12 +577,6 @@ export function CustomOrderPanel({
           onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
         />
 
-        <MixcutVoiceoverPanel
-          productId={productId || undefined}
-          voiceover={voiceoverMode}
-          preparation={preparation}
-        />
-
         <OrderMediaFields
           config={config}
           onChange={(patch) => setConfig((current) => ({ ...current, ...patch }))}
@@ -599,9 +616,6 @@ export function CustomOrderPanel({
         <p className="min-h-9 text-xs text-ink-soft sm:min-h-0">{summary}</p>
         <p className="text-meta text-ink-mute">预估仅供参考，以提交时素材为准</p>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {estimateBlockedReason && (
-            <span className="mr-auto text-meta text-danger">{estimateBlockedReason}</span>
-          )}
           <Button
             size="sm"
             loading={estimate.isPending}
@@ -638,6 +652,9 @@ export function CustomOrderPanel({
           <p role="status">{autoStatusText}</p>
         </div>
         {/* 条件反馈放在按钮之后：按钮的位置只由 summary/提示决定，预估三态切换不推动按钮行。 */}
+        {estimateBlockedReason && (
+          <p className="text-meta text-danger">{estimateBlockedReason}</p>
+        )}
         {estimate.isError && (
           <p className="text-meta text-danger">{describeMixcutError(estimate.error)}</p>
         )}
@@ -652,6 +669,13 @@ export function CustomOrderPanel({
           </p>
         )}
       </div>
+
+      {/* 口播转写是辅助状态区：放在摘要/操作块之后，开/关不改变按钮的 document top。 */}
+      <MixcutVoiceoverPanel
+        productId={productId || undefined}
+        voiceover={voiceoverMode}
+        preparation={preparation}
+      />
 
       <Modal
         open={frameworkOpen}

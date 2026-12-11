@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1153,6 +1153,26 @@ describe('创建工单 · 用框架入口（内联卡片）', () => {
     expect(screen.getByText('2 段')).toBeVisible();
     expect(screen.getByText(/同一素材一批最多用 2 次/)).toBeVisible();
     expect(screen.getByText(/尚未使用/)).toBeVisible();
+  });
+
+  it('framework/custom 入口共用固定高度槽，custom 有当前框架与选择按钮', () => {
+    const custom = renderPanel(undefined, 'custom');
+    const customSlot = screen.getByTestId('framework-entry-slot');
+    expect(customSlot.className).toContain('h-64');
+    expect(customSlot.className).toContain('sm:h-72');
+    expect(within(customSlot).getByText('未选择框架')).toBeVisible();
+    expect(
+      within(customSlot).getByRole('button', { name: '选择框架' }),
+    ).toBeVisible();
+    custom.unmount();
+
+    renderPanel(undefined, 'framework');
+    const frameworkSlot = screen.getByTestId('framework-entry-slot');
+    expect(frameworkSlot.className).toContain('h-64');
+    expect(frameworkSlot.className).toContain('sm:h-72');
+    expect(
+      within(frameworkSlot).getByRole('group', { name: '框架卡片' }),
+    ).toBeVisible();
   });
 
   it('点卡片应用框架：config 与 asOrderConfig 一致、选中态、不打开弹窗', async () => {

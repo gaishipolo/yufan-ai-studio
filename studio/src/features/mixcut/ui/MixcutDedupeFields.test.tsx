@@ -41,6 +41,16 @@ describe('素材重合率档位', () => {
     expect(screen.getByRole('radiogroup', { name: '素材重合率档位' })).toBeInTheDocument();
   });
 
+  it('重合率档位放在可横向滚动的容器里，不撑破窄屏文档', () => {
+    renderFields();
+    const scroll = screen.getByTestId('overlap-segmented-scroll');
+    expect(scroll.className).toContain('overflow-x-auto');
+    expect(scroll.className).toContain('max-w-full');
+    expect(scroll).toContainElement(
+      screen.getByRole('radiogroup', { name: '素材重合率档位' }),
+    );
+  });
+
   it('点击每个档位都回传对应的 overlap 值', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

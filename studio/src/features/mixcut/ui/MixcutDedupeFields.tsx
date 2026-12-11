@@ -61,15 +61,20 @@ export function MixcutDedupeFields({
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="w-16 shrink-0 text-ink-soft">素材去重</span>
-        <Segmented<Overlap>
-          aria-label="素材重合率档位"
-          options={OPTIONS}
-          value={overlap}
-          onChange={(next) => onChange({ ...dedupe, overlap: next })}
-        />
+        <div
+          data-testid="overlap-segmented-scroll"
+          className="min-w-0 max-w-full overflow-x-auto"
+        >
+          <Segmented<Overlap>
+            aria-label="素材重合率档位"
+            options={OPTIONS}
+            value={overlap}
+            onChange={(next) => onChange({ ...dedupe, overlap: next })}
+          />
+        </div>
       </div>
       {/* 高度常驻：档位/次数切换只改这一行文字，不推动下方表单。 */}
-      <p role="status" className="min-h-10 text-meta leading-5 text-ink-mute">
+      <p role="status" className="h-10 min-h-10 overflow-auto text-meta leading-5 text-ink-mute">
         {showCapHint ? capHint : ''}
       </p>
 
@@ -82,7 +87,7 @@ export function MixcutDedupeFields({
         </Switch>
       </div>
       {/* 关闭时同样预留高度：开关切换不推动下方表单。 */}
-      <p className="min-h-10 text-meta leading-5 text-ink-mute">
+      <p className="h-10 min-h-10 overflow-auto text-meta leading-5 text-ink-mute">
         {visual ? visualHint : ''}
       </p>
 
@@ -96,7 +101,7 @@ export function MixcutDedupeFields({
         />
       </div>
       {/* 提示区同样常驻高度：切换档位不推动下方表单。 */}
-      <p className="min-h-10 text-meta leading-5 text-ink-mute">
+      <p className="h-10 min-h-10 overflow-auto text-meta leading-5 text-ink-mute">
         {voiceoverHint}
       </p>
     </div>

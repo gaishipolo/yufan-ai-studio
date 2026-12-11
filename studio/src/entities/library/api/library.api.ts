@@ -27,11 +27,8 @@ import type {
   TextAssetVersionOut,
 } from '@/shared/api/schema';
 import type { Paginated } from '@/shared/api/types';
+import { REPEATED_ARRAY } from '@/shared/api/query-params';
 import { viewQuery, type LibraryView } from '../model/types';
-
-/** 数组查询参数必须序列化成 `tagIds=a&tagIds=b`：后端是 `Query(list[str])`，
- * axios 默认的 `tagIds[]=a` 它解析不到，会静默变成「不筛选」。 */
-const REPEATED_ARRAY = { indexes: null } as const;
 
 export interface LibraryListParams {
   view: LibraryView;

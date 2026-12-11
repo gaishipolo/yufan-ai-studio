@@ -79,6 +79,19 @@ def get_mixcut_order_service(session: SessionDep) -> MixcutOrderService:
 MixcutOrderServiceDep = Annotated[MixcutOrderService, Depends(get_mixcut_order_service)]
 MixcutOrderCreateDep = Annotated[CurrentUser, Depends(require("mixcut:order:create"))]
 MixcutOrderReadDep = Annotated[CurrentUser, Depends(require("mixcut:order:read"))]
+#: 成片视频的读权限：工单读、全局工单读或审片任一都可进门；具体归属与
+#: pending_review 边界由 `MixcutOrderService._require_video_access` 再判。
+MixcutOrderVideoAccessDep = Annotated[
+    CurrentUser,
+    Depends(
+        require(
+            "mixcut:order:read",
+            "mixcut:order:read:any",
+            "mixcut:review",
+            mode="any",
+        )
+    ),
+]
 MixcutOrderUpdateDep = Annotated[CurrentUser, Depends(require("mixcut:order:update"))]
 MixcutReviewDep = Annotated[CurrentUser, Depends(require("mixcut:review"))]
 #: 口播词表只读展示：没有通用 `ops:read`，复用 Ops 页与混剪的既有权限码（任一）。

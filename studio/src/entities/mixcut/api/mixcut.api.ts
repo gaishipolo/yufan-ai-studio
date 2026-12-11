@@ -53,6 +53,7 @@ import type {
   MixcutVoiceoverTermOut,
   Page,
 } from '@/shared/api/schema';
+import { REPEATED_ARRAY } from '@/shared/api/query-params';
 
 export type MixcutAssetSort = '-createdAt' | 'createdAt' | 'name' | 'duration';
 
@@ -127,7 +128,9 @@ export const mixcutApi = {
   copyFolder: (id: string, body: MixcutFolderCopyIn) =>
     api.post<MixcutFolderCopyOut>(`/mixcut/folders/${id}/copy`, body),
   list: (params: MixcutAssetListParams) =>
-    api.get<Page<MixcutAssetOut>>('/mixcut/assets', { ...params }),
+    api.get<Page<MixcutAssetOut>>('/mixcut/assets', { ...params }, {
+      paramsSerializer: REPEATED_ARRAY,
+    }),
   add: (body: MixcutAssetsIn) => api.post<MixcutAssetsAddedOut>('/mixcut/assets', body),
   // 剪贴板：复制 = 新引用；移动跨产品也允许（拖拽只在产品内由界面限制）。
   copyAssets: (body: MixcutAssetCopyIn) =>
