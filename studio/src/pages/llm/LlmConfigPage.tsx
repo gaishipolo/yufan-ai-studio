@@ -473,7 +473,7 @@ function ProviderCard({
     <section className="rounded-card border border-line-soft bg-panel p-4" aria-label={`供应商 ${provider.name}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          {/* 供应商名是这张卡的标题：升到衬线 16px，与全站卡片同一档。 */}
+          {/* 供应商名是这张卡的标题：升到 OPPO Sans 标题 16px，与全站卡片同一档。 */}
           <h2 className="font-serif text-num leading-[1.25] text-ink">{provider.name}</h2>
           {/* 网关地址是数据：等宽字，一列地址能竖着扫。 */}
           <p className="mt-0.5 truncate font-mono text-meta text-ink-mute" title={provider.baseUrl}>

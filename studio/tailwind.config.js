@@ -1,6 +1,19 @@
 /** @type {import('tailwindcss').Config} */
 const rgb = (token) => `rgb(var(--c-${token}) / <alpha-value>)`;
 
+/** 全站正文/标题共用同一 OPPO-first 栈；Noto Sans SC 仅作 OPPO CDN 离线回退。 */
+const OPPO_SANS = [
+  '"OPPO Sans"',
+  '"OPPO Sans 4.0"',
+  '"Noto Sans SC"',
+  '-apple-system',
+  'BlinkMacSystemFont',
+  '"PingFang SC"',
+  '"Hiragino Sans GB"',
+  '"Microsoft YaHei"',
+  'sans-serif',
+];
+
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
@@ -82,28 +95,11 @@ export default {
         stat: ['36px', { lineHeight: '1.08' }],
         hero: ['42px', { lineHeight: '1.15' }],
       },
-      /* 正文仍用 OPPO Sans（中性无衬线，承担「事实」）；
-         标题改用 Noto Serif SC（自托管，含拉丁子集）——
-         Oura 的 Editorial New 专有，按设计说明用高对比衬线替代。 */
+      /* 全站统一 OPPO Sans：正文/UI 与标题同一 OPPO 字族。
+         `serif` 是历史 key 的兼容别名，实际是 OPPO Sans；保留它避免逐处改 9 个组件。 */
       fontFamily: {
-        sans: [
-          '"OPPO Sans"',
-          '"OPPO Sans 4.0"',
-          '"Noto Sans SC"',
-          '-apple-system',
-          'BlinkMacSystemFont',
-          '"PingFang SC"',
-          '"Hiragino Sans GB"',
-          '"Microsoft YaHei"',
-          'sans-serif',
-        ],
-        serif: [
-          '"Noto Serif SC"',
-          '"Source Han Serif SC"',
-          '"Songti SC"',
-          '"STSong"',
-          'serif',
-        ],
+        sans: OPPO_SANS,
+        serif: OPPO_SANS,
         mono: [
           '"JetBrains Mono"',
           '"OPPO Sans"',

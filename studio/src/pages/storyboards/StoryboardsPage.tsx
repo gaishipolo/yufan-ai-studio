@@ -17,7 +17,7 @@ import { useStoryboards } from '@/entities/storyboard/api/storyboard.api';
  * 假交互比没有交互更糟：用户会以为是自己找错了地方。
  * 等后端真的有了创建接口，再把入口挂回来 —— 那时候它会是真的。
  *
- * 卡片语言与任务中心、镜头库一致：衬线标题、规格（画幅）落在封面右下角、
+ * 卡片语言与任务中心、镜头库一致：OPPO Sans 标题、规格（画幅）落在封面右下角、
  * 计数用等宽字。
  */
 export default function StoryboardsPage() {

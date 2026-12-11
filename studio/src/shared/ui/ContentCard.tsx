@@ -14,7 +14,7 @@ import { CoverImage } from './CoverImage';
  *   描边空心 = 排队/在等或只是类型说明。
  * - **右下角 = 规格数据**（等宽 + tabular）：画幅、时长、尺寸、比例。数据用等宽字，
  *   一列数字才能竖着扫。
- * - **标题 = 衬线 16px**（`text-num`）：与 13px 正文差一档，标题才立得住。
+ * - **标题 = OPPO Sans 16px**（`text-num`）：与 13px 正文差一档，标题才立得住。
  *
  * 不做的事：不改信息架构，不动各页的操作区与勾选逻辑 —— 卡片壳只管「长什么样」。
  */
@@ -175,7 +175,7 @@ export function ContentCard({
         {coverFooter}
       </div>
       <div className={cn('flex min-w-0 flex-col gap-1 p-3', onOpen ? 'pointer-events-none' : '')}>
-        {/* 标题升到衬线 16px：与 13px 正文差一档，标题和说明才分得开。 */}
+        {/* 标题升到 OPPO Sans 16px：与 13px 正文差一档，标题和说明才分得开。 */}
         <p className="line-clamp-2 break-words text-num font-medium leading-[1.3] text-ink">
           {title}
         </p>

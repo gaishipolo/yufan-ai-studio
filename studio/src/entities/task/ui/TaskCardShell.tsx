@@ -121,7 +121,7 @@ export function TaskCardShell({
           各卡的内容高度不一样（有没有素材标签、有没有排队提示），不钉住底部
           的话，同一行里「模型 / 时间 / 花费」这几行的基线会错开。 */}
       <div className="relative flex flex-1 flex-col px-3 pb-3 pt-2.5">
-        {/* 标题升到衬线 16px：与 13px 正文差一档，标题和说明才分得开。 */}
+        {/* 标题升到 OPPO Sans 16px：与 13px 正文差一档，标题和说明才分得开。 */}
         <p className="line-clamp-2 min-h-10 break-all font-serif text-num leading-[1.25] text-ink">{title}</p>
         {ownerName ? (
           <p className="mt-1 truncate text-meta text-ink-mute">归属 {ownerName}</p>
