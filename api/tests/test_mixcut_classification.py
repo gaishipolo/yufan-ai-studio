@@ -16,6 +16,7 @@ import json
 import time
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -867,3 +868,177 @@ def test_budget_clock_starts_before_reading_the_video(
     assert seen[0].deadline == 1060.0
     # 读盘的 10 秒不算进「模型调用耗时」。
     assert response.json()["data"]["elapsedMs"] == 2000
+
+
+# --------------------------------------------------------------------------- #
+# 解析器：m3 reasoning / 多 JSON / 尾随文本
+# --------------------------------------------------------------------------- #
+
+
+def _parser_taxonomy() -> classification.ClassificationTaxonomy:
+    categories = (("cat_front", "前段"), ("cat_mid", "中段"), ("cat_back", "后段"))
+    return classification.ClassificationTaxonomy(
+        categories=categories,
+        tags_by_category={"cat_front": (("tag_vo", "E2E口播"),)},
+        category_names=dict(categories),
+        tag_names={"tag_vo": "E2E口播"},
+        tag_category={"tag_vo": "cat_front"},
+    )
+
+
+def _fixed_answer(category_id: str = "cat_mid", confidence: float = 0.7) -> str:
+    return json.dumps(
+        {
+            "categoryId": category_id,
+            "tagIds": [],
+            "confidence": confidence,
+            "reason": "固定测试答案",
+        },
+        ensure_ascii=False,
+    )
+
+
+def test_parse_real_m3_reasoning_raw() -> None:
+    raw = Path(__file__).with_name("fixtures").joinpath("mixcut_m3_reasoning_raw.txt").read_text(
+        encoding="utf-8"
+    )
+    assert len(raw) == 3909
+    parsed = classification.parse_classification_answer(raw, _parser_taxonomy())
+    assert parsed.category_id == "cat_front"
+    assert parsed.tag_ids == []
+    assert parsed.confidence == 0.62
+    assert parsed.reason.strip()
+
+
+def test_parse_removes_reasoning_and_ignores_draft_object() -> None:
+    raw = (
+        "<think>\n草稿 {\"categoryId\":\"cat_front\",\"tagIds\":[],\"confidence\":0.1,"
+        "\"reason\":\"draft\"}\n\n"
+        + "</think>\n"
+        + _fixed_answer("cat_mid")
+    )
+    parsed = classification.parse_classification_answer(raw, _parser_taxonomy())
+    assert parsed.category_id == "cat_mid"
+
+
+def test_parse_skips_invalid_object_and_takes_next_valid() -> None:
+    raw = '{"foo": 1}\n' + _fixed_answer("cat_mid")
+    parsed = classification.parse_classification_answer(raw, _parser_taxonomy())
+    assert parsed.category_id == "cat_mid"
+
+
+def test_parse_tolerates_trailing_text_after_json() -> None:
+    parsed = classification.parse_classification_answer(
+        _fixed_answer("cat_mid") + "\n以上是判断结果。",
+        _parser_taxonomy(),
+    )
+    assert parsed.category_id == "cat_mid"
+
+
+def test_parse_rejects_empty_and_prose_without_json() -> None:
+    with pytest.raises(classification.ClassificationParseError):
+        classification.parse_classification_answer("", _parser_taxonomy())
+    with pytest.raises(classification.ClassificationParseError):
+        classification.parse_classification_answer("我觉得是前段。", _parser_taxonomy())
+
+
+def test_parse_rejects_unclosed_reasoning_even_with_draft_json() -> None:
+    raw = "<think>\n" + _fixed_answer("cat_front")
+    with pytest.raises(classification.ClassificationParseError):
+        classification.parse_classification_answer(raw, _parser_taxonomy())
+
+
+def test_parse_rejects_invented_category_and_cross_category_tag() -> None:
+    with pytest.raises(classification.ClassificationParseError, match="不在现有类别"):
+        classification.parse_classification_answer(
+            _fixed_answer("cat_unknown"), _parser_taxonomy()
+        )
+    bad_tag = json.dumps(
+        {
+            "categoryId": "cat_mid",
+            "tagIds": ["tag_vo"],
+            "confidence": 0.7,
+            "reason": "固定测试答案",
+        },
+        ensure_ascii=False,
+    )
+    with pytest.raises(classification.ClassificationParseError, match="不属于所选类别"):
+        classification.parse_classification_answer(bad_tag, _parser_taxonomy())
+
+
+def test_qwen_empty_category_raw_still_parses_but_is_not_usable() -> None:
+    raw = json.dumps(
+        {
+            "categoryId": "",
+            "tagIds": [],
+            "confidence": 0.15,
+            "reason": "画面仅为测试信号，无法判断前中后位置",
+        },
+        ensure_ascii=False,
+    )
+    parsed = classification.parse_classification_answer(raw, _parser_taxonomy())
+    assert parsed.category_id == ""
+    assert parsed.tag_ids == []
+    assert parsed.confidence == 0.15
+
+
+def test_user_prompt_forces_non_empty_category_and_category_semantics() -> None:
+    prompt = classification._user_prompt(
+        _parser_taxonomy(), asset_name="E2E-AI-5s.mp4", duration_sec=5.0
+    )
+    assert "categoryId 必须" in prompt
+    assert "非空" in prompt
+    assert "不得用空 categoryId" in prompt
+    assert "前段用于开场" in prompt
+    assert "中段用于主体" in prompt
+    assert "后段用于收尾" in prompt
+    assert "tagIds 只能从所选 categoryId 下的标签里选" in prompt
+    assert "不要输出 思考" in prompt
+    assert "categoryId=cat_front" in prompt
+    assert "tagId=tag_vo" in prompt
+
+
+def test_classification_test_parses_m3_reasoning_raw_via_api(
+    client: TestClient, monkeypatch
+) -> None:
+    """m3 的真实 reasoning raw 经过 test 服务端也应 ok=true，而不是 Extra data。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    raw = Path(__file__).with_name("fixtures").joinpath("mixcut_m3_reasoning_raw.txt").read_text(
+        encoding="utf-8"
+    )
+    _install_completion(monkeypatch, text=raw, usage=(835, 943, 1778))
+    reference_id, _ = _video_reference(client, headers, owner_id, duration=1.0)
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id, maxTokens=2048),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["ok"] is True, data
+    assert data["result"]["categoryId"] == "cat_front"
+    assert data["result"]["tagIds"] == []
+    assert data["result"]["confidence"] == 0.62
+    assert data["usage"] == {
+        "promptTokens": 835,
+        "completionTokens": 943,
+        "totalTokens": 1778,
+    }
+
+
+@pytest.mark.parametrize("tag", ["think", "thinking", "thought"])
+def test_parse_accepts_known_reasoning_tag_variants(tag: str) -> None:
+    opening = f"<{tag}>"
+    closing = f"</{tag}>"
+    raw = (
+        opening
+        + '\n草稿 {"categoryId":"cat_front","tagIds":[],"confidence":0.1,'
+        '"reason":"draft"}\n'
+        + closing
+        + "\n"
+        + _fixed_answer("cat_mid")
+    )
+    parsed = classification.parse_classification_answer(raw, _parser_taxonomy())
+    assert parsed.category_id == "cat_mid"

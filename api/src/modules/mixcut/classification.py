@@ -27,6 +27,7 @@ str → `httpx` 序列化 JSON 时再复制一份请求体。峰值是「并发�
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -246,8 +247,13 @@ def _user_prompt(
         "规则：\n"
         "1. 只能从下面列出的现有类别和标签中选择，不能发明新类别或新标签；\n"
         "2. tagIds 里的每个标签都必须属于所选 categoryId；不确定标签时可以是空数组；\n"
-        "3. 完全判断不出时 categoryId 输出空字符串、tagIds 输出空数组；\n"
-        "4. 只输出一个 JSON 对象，不要 Markdown 代码块，不要额外解释。\n"
+        "3. categoryId 必须从上面列出的现有类别中选择一个非空 id；只有类别列表为空时才允许空。\n"
+        "   即使画面是测试条、纯色、空镜、转场或信息不足，也必须选一个最接近的类别，\n"
+        "   并把 confidence 设为 ≤0.3；不得用空 categoryId 逃避选择。\n"
+        "4. tagIds 只能从所选 categoryId 下的标签里选；不确定时为空；不得跨类别。\n"
+        "5. 类别名称表示素材在成片中的时间段：前段用于开场/引入/转场，中段用于主体内容，\n"
+        "   后段用于收尾/结尾；名称不能直接表达时，按列表顺序选择最靠前的合理类别。\n"
+        "6. 不要输出 思考/推理过程、Markdown 代码块或额外解释；只输出一个 JSON 对象。\n"
         '输出 JSON 结构：{"categoryId": "...", "tagIds": ["..."], '
         '"confidence": 0.0, "reason": "..."}\n'
         "confidence 是 0 到 1 的小数；reason 用一句简短中文说明判断依据。\n\n"
@@ -289,26 +295,54 @@ def build_classification_messages(
     )
 
 
-def _loads_json_object(text: str) -> dict[str, Any]:
-    candidate = strip_json_fence(text)
-    if not candidate:
-        raise ClassificationParseError("模型回复为空，没有可解析的 JSON")
-    try:
-        parsed = json.loads(candidate)
-    except ValueError:
-        start = candidate.find("{")
-        end = candidate.rfind("}")
-        if start < 0 or end <= start:
-            raise ClassificationParseError(
-                "模型回复里没有 JSON 对象；请检查提示词或换一个模型"
-            ) from None
+_REASONING_OPEN = re.compile(r"<\s*(think|thinking|thought)\b[^>]*>", re.IGNORECASE)
+
+
+def _strip_reasoning(text: str) -> str | None:
+    """移除 <think>/<thinking>/<thought> 区块；未闭合返回 None。
+
+    未闭合说明回复被截断。此时绝不把 reasoning 里的草稿 JSON 当答案；
+    交给调用方按解析失败处理。
+    """
+    remaining = text
+    while True:
+        opening = _REASONING_OPEN.search(remaining)
+        if opening is None:
+            return remaining
+        tag = opening.group(1)
+        closing = re.search(
+            rf"</\s*{re.escape(tag)}\s*>",
+            remaining[opening.end() :],
+            re.IGNORECASE,
+        )
+        if closing is None:
+            return None
+        remaining = (
+            remaining[: opening.start()]
+            + remaining[opening.end() + closing.end() :]
+        )
+
+
+def _iter_json_objects(text: str):
+    """按出现顺序产出完整 JSON 对象；跳过无效候选，只返回 dict。
+
+    用 raw_decode 从每个 `{` 尝试，而不是 first `{` ~ last `}` 切片：后者会把
+    reasoning 草稿、尾随解释和最终 JSON 拼在一起（m3 的 Extra data 根因）。
+    """
+    decoder = json.JSONDecoder()
+    cursor = 0
+    while True:
+        start = text.find("{", cursor)
+        if start < 0:
+            return
         try:
-            parsed = json.loads(candidate[start : end + 1])
-        except ValueError as exc:
-            raise ClassificationParseError(f"模型回复不是合法 JSON：{exc}") from exc
-    if not isinstance(parsed, dict):
-        raise ClassificationParseError("模型回复的 JSON 不是对象")
-    return parsed
+            value, end = decoder.raw_decode(text, start)
+        except ValueError:
+            cursor = start + 1
+            continue
+        if isinstance(value, dict):
+            yield value
+        cursor = max(end, start + 1)
 
 
 def _pick(payload: dict[str, Any], camel: str, snake: str) -> Any:
@@ -319,16 +353,9 @@ def _pick(payload: dict[str, Any], camel: str, snake: str) -> Any:
     raise ClassificationParseError(f"模型回复缺少字段 {camel}")
 
 
-def parse_classification_answer(
-    text: str, taxonomy: ClassificationTaxonomy
+def _parse_payload(
+    payload: dict[str, Any], taxonomy: ClassificationTaxonomy
 ) -> MixcutClassifyParsedOut:
-    """解析模型回复；任何形状不对都抛 `ClassificationParseError`，不静默成功。
-
-    只接受提示词约定的四个字段（也容忍 snake_case 别名）。类别 / 标签必须是
-    现有词表里的 id —— 测试页要能直接暴露「模型发明了新词」这件事。
-    """
-    payload = _loads_json_object(text)
-
     raw_category = _pick(payload, "categoryId", "category_id")
     if raw_category is None:
         raw_category = ""
@@ -392,6 +419,37 @@ def parse_classification_answer(
         confidence=confidence,
         reason=raw_reason.strip(),
     )
+
+
+def parse_classification_answer(
+    text: str, taxonomy: ClassificationTaxonomy
+) -> MixcutClassifyParsedOut:
+    """解析模型回复；任何形状不对都抛 `ClassificationParseError`，不静默成功。
+
+    只接受提示词约定的四个字段（也容忍 snake_case 别名）。类别 / 标签必须是
+    现有词表里的 id —— 测试页要能直接暴露「模型发明了新词」这件事。
+
+    先剥离 reasoning，再扫描答案段中的完整 JSON 对象，取第一个通过 schema
+    校验的对象；这样 m3 的 answer 段可用，又不会把 reasoning 草稿当答案。
+    """
+    candidate = strip_json_fence(text)
+    if not candidate.strip():
+        raise ClassificationParseError("模型回复为空，没有可解析的 JSON")
+    stripped = _strip_reasoning(candidate)
+    if stripped is None:
+        raise ClassificationParseError("模型回复里的思考过程未闭合，不能解析")
+    if not stripped.strip():
+        raise ClassificationParseError("模型回复为空，没有可解析的 JSON")
+
+    errors: list[ClassificationParseError] = []
+    for payload in _iter_json_objects(stripped):
+        try:
+            return _parse_payload(payload, taxonomy)
+        except ClassificationParseError as exc:
+            errors.append(exc)
+    if errors:
+        raise errors[0]
+    raise ClassificationParseError("模型回复里没有 JSON 对象；请检查提示词或换一个模型")
 
 
 def _usage_of(answer: LlmResponse) -> MixcutClassifyUsageOut:
