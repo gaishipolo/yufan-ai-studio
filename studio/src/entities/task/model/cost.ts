@@ -37,17 +37,25 @@ export interface CostHeadline {
   /** 金额是不是真数字：占位符是「不知道」，不该跟真金额一样重 */
   isValue: boolean;
   /**
-   * 卡面上看得见的补充说明（现在是「积分折算」）。
+   * 金额的补充说明（「积分折算」）；由调用方决定是否展示。
    *
-   * 为什么必须**可见**、不能只放进 `title`：整卡那块「查看任务」的按钮
-   * （`z-media`）盖在文字块上面，鼠标碰到的是按钮而不是这行字 ——
-   * 藏在 title 里的说明根本悬不出来，等于没有。
+   * 任务中心卡片当前只摆金额、不展示这个后缀；未来其他调用方仍可按需展示。
+   * 若展示，必须放在卡面上而不是只放进 `title`：整卡那块「查看任务」的按钮
+   * （`z-media`）盖在文字块上面，悬停说明很难触发。
    */
   note: string;
 }
 
+export interface CostHeadlineOptions {
+  /** 默认 true；任务中心传 false，只显示金额本身。 */
+  showConversionNote?: boolean;
+}
+
 /** 卡片上那一行：`花费 ¥12.34` / `免费` / `—`；预估与无数据留空（高度仍占）。 */
-export function costHeadline(cost?: TaskCost): CostHeadline {
+export function costHeadline(
+  cost?: TaskCost,
+  { showConversionNote = true }: CostHeadlineOptions = {},
+): CostHeadline {
   if (!cost) return { label: '', amount: '', isValue: false, note: '' };
   switch (cost.state) {
     case 'free':
@@ -58,8 +66,8 @@ export function costHeadline(cost?: TaskCost): CostHeadline {
             label: '花费',
             amount: formatCny(cost.amountFen),
             isValue: true,
-            /* 积分折算来的金额有误差，这句话得**看得见**，不能只挂在 title 上 */
-            note: cost.converted ? '积分折算' : '',
+            /* 积分折算来的金额有误差；任务中心按产品要求隐藏后缀，只保留金额 */
+            note: showConversionNote && cost.converted ? '积分折算' : '',
           }
         : { label: '', amount: '—', isValue: false, note: '' };
     case 'estimate':
@@ -75,15 +83,23 @@ export function costTitle(cost?: TaskCost): string | undefined {
   if (!cost) return undefined;
   /* free 先于退款判断：「免费」是对这张卡的整体约束，退过的钱也不该从 title 漏出来 */
   if (cost.state === 'free') return undefined;
-  /* 「积分折算」已经**画在卡面上了**（见 costHeadline 的 note），这里不重复。 */
+  /* 「积分折算」不进入 title；任务中心也不在卡面展示这个后缀。 */
   if ((cost.refundedFen ?? 0) > 0) return `已退款 ${formatCny(cost.refundedFen)}`;
   if (cost.state === 'estimate') return '预估（未结算）';
   const hasNumber = cost.state === 'settled' && cost.amountFen != null;
   return hasNumber ? undefined : '暂无花费数据';
 }
 
+export interface DetailCostLabelOptions {
+  /** 默认 true；任务中心详情传 false，只输出金额。 */
+  showConversionNote?: boolean;
+}
+
 /** 详情里的花费：`实付 ¥12.34` / `折算 ¥12.34` / `预估（未结算） ¥9.90` / `未知（—）` / `免费`。 */
-export function detailCostLabel(cost?: TaskCost): string {
+export function detailCostLabel(
+  cost?: TaskCost,
+  { showConversionNote = true }: DetailCostLabelOptions = {},
+): string {
   /* 没有数据不是「空」，是「不知道」：与 unknown 用同一个词，别让读者去猜破折号 */
   if (!cost) return '未知（—）';
   const amount = cost.amountFen != null ? formatCny(cost.amountFen) : null;
@@ -93,7 +109,9 @@ export function detailCostLabel(cost?: TaskCost): string {
       /* 免费队列到此为止：退款是「退已花的钱」，免费队列没有可退的账 */
       return '免费';
     case 'settled':
-      label = amount ? `${cost.converted ? '折算' : '实付'} ${amount}` : '未知（—）';
+      if (!amount) label = '未知（—）';
+      else if (!cost.converted) label = `实付 ${amount}`;
+      else label = showConversionNote ? `折算 ${amount}` : amount;
       break;
     case 'estimate':
       label = amount ? `预估（未结算） ${amount}` : '预估（未结算）';

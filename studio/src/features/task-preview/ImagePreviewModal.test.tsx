@@ -45,11 +45,14 @@ const item: TaskFeedItem = {
 
 const asUser = (id: string): Subject => ({ id, name: id, roles: [], permissions: [] });
 
-function renderModal(overrides: Partial<TaskFeedItem> = {}) {
+function renderModal(
+  overrides: Partial<TaskFeedItem> = {},
+  props: { showConversionNote?: boolean } = {},
+) {
   const client = createTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <ImagePreviewModal item={{ ...item, ...overrides }} onClose={vi.fn()} />
+      <ImagePreviewModal item={{ ...item, ...overrides }} onClose={vi.fn()} {...props} />
     </QueryClientProvider>,
   );
 }
@@ -76,13 +79,33 @@ describe('ImagePreviewModal · 归属人', () => {
 });
 
 describe('ImagePreviewModal · 花费', () => {
-  it('生图的花费来自 feed 条目，折算过的标成「折算」', () => {
+  it('任务中心详情隐藏折算标记，只保留金额', () => {
+    renderModal(
+      {
+        cost: { amountFen: 300, state: 'settled', kind: 'money', converted: true, refundedFen: 0, occurredAt: null },
+      },
+      { showConversionNote: false },
+    );
+
+    expect(screen.getByText('花费')).toBeInTheDocument();
+    expect(screen.getByText('¥3.00')).toBeInTheDocument();
+    expect(screen.queryByText(/折算/)).not.toBeInTheDocument();
+  });
+
+  it('默认详情仍为其他消费方保留折算标记', () => {
     renderModal({
       cost: { amountFen: 300, state: 'settled', kind: 'money', converted: true, refundedFen: 0, occurredAt: null },
     });
 
-    expect(screen.getByText('花费')).toBeInTheDocument();
     expect(screen.getByText('折算 ¥3.00')).toBeInTheDocument();
+  });
+
+  it('非折算金额保持实付金额', () => {
+    renderModal({
+      cost: { amountFen: 300, state: 'settled', kind: 'money', converted: false, refundedFen: 0, occurredAt: null },
+    });
+
+    expect(screen.getByText('实付 ¥3.00')).toBeInTheDocument();
   });
 
   it('免费队列不摆金额', () => {

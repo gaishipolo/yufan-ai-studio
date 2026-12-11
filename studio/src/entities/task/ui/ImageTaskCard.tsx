@@ -53,7 +53,7 @@ export const ImageTaskCard = memo(function ImageTaskCard({
   const inFlight = item.status === 'queued' || item.status === 'running';
   const cover = item.coverUrl || item.outputUrl || '';
   /* 与视频卡同一份判定：口径词与金额分开拿。 */
-  const costLine = costHeadline(cost);
+  const costLine = costHeadline(cost, { showConversionNote: false });
 
   return (
     <TaskCardShell

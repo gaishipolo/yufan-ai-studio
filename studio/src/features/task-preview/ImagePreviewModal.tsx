@@ -19,6 +19,8 @@ import type { TaskFeedItem } from '@/entities/task/model/feed.types';
 export interface ImagePreviewModalProps {
   item: TaskFeedItem | null;
   onClose: () => void;
+  /** 任务中心传 false：与卡片一致只显示金额；默认保留折算说明。 */
+  showConversionNote?: boolean;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -35,7 +37,11 @@ function suffixOf(url: string): string {
 }
 
 /** 生图在任务中心没有独立详情接口：弹窗直接用 feed 里的投影，不额外发请求。 */
-export function ImagePreviewModal({ item, onClose }: ImagePreviewModalProps) {
+export function ImagePreviewModal({
+  item,
+  onClose,
+  showConversionNote = true,
+}: ImagePreviewModalProps) {
   const qc = useQueryClient();
   const [needConfirm, setNeedConfirm] = useState(false);
   const image = item?.image;
@@ -108,7 +114,9 @@ export function ImagePreviewModal({ item, onClose }: ImagePreviewModalProps) {
 
               {/* 生图的花费在 feed 条目上（`ImageFeedItem` 不带计费信息） */}
               <dt className="text-ink-mute">花费</dt>
-              <dd className="min-w-0 text-ink">{detailCostLabel(item.cost)}</dd>
+              <dd className="min-w-0 text-ink">
+                {detailCostLabel(item.cost, { showConversionNote })}
+              </dd>
 
               <dt className="text-ink-mute">画面描述</dt>
               <dd className="min-w-0 text-ink">

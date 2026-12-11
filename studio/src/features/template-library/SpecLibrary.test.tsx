@@ -309,9 +309,21 @@ async function fillRequiredSlot(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('模板库：卡片信息', () => {
-  it('模板卡显示封装人', async () => {
+  it('模板卡显示作者', async () => {
     renderLibrary();
-    expect((await screen.findAllByText(/封装人 · 老大/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/作者 · 老大/)).length).toBeGreaterThan(0);
+  });
+
+  it('作者名为空时回退到 ownerId', async () => {
+    specState.current = { ...SPEC, ownerName: '', ownerId: 'u-fallback' };
+    renderLibrary();
+    expect((await screen.findAllByText(/作者 · u-fallback/)).length).toBeGreaterThan(0);
+  });
+
+  it('作者名与 ownerId 都为空时显示未知', async () => {
+    specState.current = { ...SPEC, ownerName: '', ownerId: '' };
+    renderLibrary();
+    expect((await screen.findAllByText(/作者 · 未知/)).length).toBeGreaterThan(0);
   });
 });
 

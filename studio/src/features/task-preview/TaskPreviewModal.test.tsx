@@ -58,6 +58,41 @@ describe('归属人', () => {
 });
 
 describe('花费', () => {
+  it('任务中心详情隐藏折算标记，只保留金额', () => {
+    mocks.task = {
+      ...mocks.task,
+      cost: {
+        amountFen: 1234, state: 'settled', kind: 'money',
+        converted: true, refundedFen: 0, occurredAt: null,
+      },
+    };
+    render(
+      <TaskPreviewModal
+        taskId="parent-a"
+        outputUrl="/original.mp4"
+        onClose={vi.fn()}
+        showConversionNote={false}
+      />,
+    );
+
+    expect(screen.getByText('花费')).toBeInTheDocument();
+    expect(screen.getByText('¥12.34')).toBeInTheDocument();
+    expect(screen.queryByText(/折算/)).not.toBeInTheDocument();
+  });
+
+  it('默认详情仍为其他消费方保留折算标记', () => {
+    mocks.task = {
+      ...mocks.task,
+      cost: {
+        amountFen: 1234, state: 'settled', kind: 'money',
+        converted: true, refundedFen: 0, occurredAt: null,
+      },
+    };
+    render(<TaskPreviewModal taskId="parent-a" outputUrl="/original.mp4" onClose={vi.fn()} />);
+
+    expect(screen.getByText('折算 ¥12.34')).toBeInTheDocument();
+  });
+
   it('详情给出花费全称，退款额追加在同一行', () => {
     mocks.task = {
       ...mocks.task,

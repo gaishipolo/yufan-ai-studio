@@ -594,10 +594,12 @@ export default function TaskCenterPage() {
         taskId={preview?.source === 'video' ? preview.id : null}
         outputUrl={preview?.outputUrl}
         onClose={() => setPreview(null)}
+        showConversionNote={false}
       />
       <ImagePreviewModal
         item={preview?.source === 'image' ? preview : null}
         onClose={() => setPreview(null)}
+        showConversionNote={false}
       />
     </>
   );

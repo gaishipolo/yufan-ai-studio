@@ -64,6 +64,14 @@ describe('ImageTaskCard · 花费', () => {
     expect(screen.getByText('¥3.00')).toBeInTheDocument();
   });
 
+  it('积分折算：只显示花费金额，不再显示后缀', () => {
+    render(<ImageTaskCard item={item} cost={cost({ converted: true })} {...props} />);
+
+    expect(screen.getByText('花费')).toBeInTheDocument();
+    expect(screen.getByText('¥3.00')).toBeInTheDocument();
+    expect(screen.queryByText(/积分折算/)).not.toBeInTheDocument();
+  });
+
   it('免费队列只说免费，不摆金额', () => {
     render(<ImageTaskCard item={item} cost={cost({ state: 'free', amountFen: 0, kind: null })} {...props} />);
 

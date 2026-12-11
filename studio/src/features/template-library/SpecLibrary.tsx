@@ -151,7 +151,7 @@ function TemplateCard({
         // 三层深度的中间那层：卡片静止时也有一线投影（告诉眼睛"这是浮在页面上的"），
         // 悬停抬起半像素并加深，选中的用蓝色投影而不是只描一圈边 —— 只描边在
         // 一排白卡里几乎看不出来（尤其是缩略图把边压满的时候）。
-        'group flex flex-col items-stretch rounded-2xl border bg-panel p-1.5 text-left transition-all duration-200',
+        'group flex flex-col items-stretch min-w-0 rounded-2xl border bg-panel p-1.5 text-left transition-all duration-200',
         selected
           ? 'border-primary bg-primary-soft/20 shadow-pop ring-2 ring-primary/45'
           : 'border-line-soft hover:border-line-strong',
@@ -163,7 +163,7 @@ function TemplateCard({
           于是它宽度算成 0，下面 absolute 的封面跟着全塌（图片其实早已解码成功）。
           钉死宽度并禁止压缩，任何内核都按卡片内容宽度渲染。 */}
       <div className="relative w-full shrink-0 overflow-hidden rounded-xl">
-        {/* 禁用态只把**封面**调暗，不整卡 opacity：整卡半透明会把名称、封装人、
+        {/* 禁用态只把**封面**调暗，不整卡 opacity：整卡半透明会把名称、作者、
             「仅作者可测试」和「测试中」徽标一起压到读不清 —— 而这几处正是解释
             「为什么点不进去」的地方。 */}
         <CaseCover
@@ -187,7 +187,20 @@ function TemplateCard({
       <div className="flex flex-col gap-1.5 px-1.5 pb-1.5 pt-2.5">
         {/* 标题放在纸面上而不是压在封面里：浅色封面上的白字经常读不清，
             而挑模板时第一眼要找的就是名字。 */}
-        <div className="truncate text-body font-medium text-ink">{item.name}</div>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div
+            className="min-w-0 flex-1 truncate text-body font-medium text-ink"
+            title={item.name}
+          >
+            {item.name}
+          </div>
+          <span
+            className="shrink-0 max-w-[45%] truncate text-micro leading-6 text-ink-mute"
+            title={`作者：${item.ownerName || item.ownerId || '未知'}`}
+          >
+            作者 · {item.ownerName || item.ownerId || '未知'}
+          </span>
+        </div>
         {/* 卡片下方只摆模板标签，不再摆插槽状态（待填 N / 纯提示词 / 图片·视频）：
             那些说的是「这张表要填什么」，只有点进去才用得上；标签说的是
             「这张模板归哪几档」，才是挑模板时该看的。样式与素材库卡片一致，
@@ -210,12 +223,6 @@ function TemplateCard({
             )}
           </div>
         )}
-        <span
-          className="truncate text-micro text-ink-mute"
-          title={`封装人：${item.ownerName || item.ownerId}`}
-        >
-          封装人 · {item.ownerName || item.ownerId}
-        </span>
         {/* 禁用态必须说出来**为什么**：只把卡片调暗，用户会以为它在加载。 */}
         {disabled && (
           <span className="text-micro text-ink-mute">仅作者可测试</span>

@@ -160,11 +160,12 @@ describe('TaskCard · 花费', () => {
     expect(screen.getByText('¥12.34').className).toContain('font-mono');
   });
 
-  it('积分折算：折算这件事摆在卡面上，不藏在悬停说明里', () => {
+  it('积分折算：任务中心只显示花费金额，不再显示后缀', () => {
     const { container } = setup({ cost: cost({ converted: true }) });
 
     const line = costLine(container);
-    expect(line?.textContent).toBe('花费 ¥12.34（积分折算）');
+    expect(line?.textContent).toBe('花费 ¥12.34');
+    expect(screen.queryByText(/积分折算/)).not.toBeInTheDocument();
   });
 
   it('免费队列只说免费，即使金额为 0 也不摆金额', () => {

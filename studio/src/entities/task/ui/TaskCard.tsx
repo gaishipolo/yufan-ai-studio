@@ -57,7 +57,7 @@ export const TaskCard = memo(function TaskCard({
   const eraseRunning = erase?.status === 'queued' || erase?.status === 'running';
   const shownProgress = liveProgress ?? task.progress;
   /* 花费行：口径词与金额分开拿 —— 金额是数据（等宽体），口径词是字（正文体）。 */
-  const costLine = costHeadline(task.cost);
+  const costLine = costHeadline(task.cost, { showConversionNote: false });
 
   return (
     <TaskCardShell

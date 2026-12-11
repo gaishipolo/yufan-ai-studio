@@ -31,6 +31,8 @@ export interface TaskPreviewModalProps {
   /** 成片地址由 feed 提供（后端已按当前存储驱动现签），详情接口不返回它 */
   outputUrl?: string | null;
   onClose: () => void;
+  /** 任务中心传 false：与卡片一致只显示金额；Studio「最近生成」等默认保留折算说明。 */
+  showConversionNote?: boolean;
 }
 
 const STATUS_TONE = {
@@ -51,7 +53,12 @@ function savedVersion(id: string | null): PlaybackVersion {
   }
 }
 
-export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModalProps) {
+export function TaskPreviewModal({
+  taskId,
+  outputUrl,
+  onClose,
+  showConversionNote = true,
+}: TaskPreviewModalProps) {
   const { data: task, isLoading } = useTaskDetail(taskId);
   const retry = useRetryTask();
   const eraseRetry = useRetryTask();
@@ -191,7 +198,9 @@ export function TaskPreviewModal({ taskId, outputUrl, onClose }: TaskPreviewModa
               <dd className="text-ink">{formatDateTime(task.createdAt)}</dd>
 
               <dt className="text-ink-mute">花费</dt>
-              <dd className="min-w-0 text-ink">{detailCostLabel(task.cost)}</dd>
+              <dd className="min-w-0 text-ink">
+                {detailCostLabel(task.cost, { showConversionNote })}
+              </dd>
 
               <dt className="text-ink-mute">画面描述</dt>
               <dd className="min-w-0 text-ink">
