@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MixcutOrderOut } from '@/shared/api/schema';
@@ -36,6 +36,12 @@ vi.mock('@/shared/access/use-access', () => ({
 
 vi.mock('./EditDraftModal', () => ({ EditDraftModal: () => null }));
 vi.mock('./RenderVideo', () => ({ RenderVideo: () => null }));
+vi.mock('./RenderErrorDialog', () => ({
+  RenderErrorDialog: (props: { open: boolean; canRetry: boolean }) =>
+    props.open ? (
+      <div>错误日志弹窗 {props.canRetry ? 'owner' : '只读'}</div>
+    ) : null,
+}));
 
 const ORDER: MixcutOrderOut = {
   id: 'o1',
@@ -109,5 +115,60 @@ describe('工单详情 · 窄屏卡片不撑破', () => {
       expect(line.className).toContain('min-w-0');
       expect(line.className).toContain('truncate');
     }
+  });
+});
+
+
+describe('工单详情 · 失败 cut 的错误日志与重试权限', () => {
+  const failedOrder = (ownerId: string): MixcutOrderOut => ({
+    ...ORDER,
+    ownerId,
+    status: 'failed',
+    cuts: [
+      {
+        id: 'cut_failed',
+        index: 0,
+        status: 'failed',
+        picks: [],
+        render: {
+          id: 'render_1',
+          attempt: 2,
+          status: 'failed',
+          progress: 0,
+          error: '渲染失败，请重试',
+        },
+      },
+    ],
+  });
+
+  function setup(ownerId: string) {
+    h.order.current = {
+      data: failedOrder(ownerId),
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+      error: null,
+    };
+    render(
+      <MemoryRouter>
+        <OrderDetailPanel orderId="o1" onBack={vi.fn()} />
+      </MemoryRouter>,
+    );
+  }
+
+  it('owner 可查看日志并重试；弹窗收到 owner 权限', () => {
+    setup('u1');
+
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看错误日志' }));
+    expect(screen.getByText('错误日志弹窗 owner')).toBeInTheDocument();
+  });
+
+  it('非 owner 不显示重试按钮，日志弹窗为只读', () => {
+    setup('u9');
+
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看错误日志' }));
+    expect(screen.getByText('错误日志弹窗 只读')).toBeInTheDocument();
   });
 });

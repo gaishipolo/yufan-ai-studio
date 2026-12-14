@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MixcutOrderOut } from '@/shared/api/schema';
+import type { MixcutOrderOut, MixcutOrderSummaryOut } from '@/shared/api/schema';
 import MixcutReviewPage from './ReviewPage';
 
 /**
@@ -9,19 +9,22 @@ import MixcutReviewPage from './ReviewPage';
  * 视频与 toast 用占位；数据全部来自 mock，专注交互契约。
  */
 const h = vi.hoisted(() => ({
-  orders: { current: { data: [] as MixcutOrderOut[], isLoading: false } },
+  orders: { current: {} as Record<string, unknown> },
   detail: { current: {} as Record<string, unknown> },
   reviewMutate: vi.fn(),
   approveAllMutate: vi.fn(),
+  retryMutate: vi.fn(),
   toastMock: vi.fn(),
   canReadAsset: { current: true },
   taxonomyOptions: { current: null as { enabled?: boolean } | null },
 }));
 
-vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
-  useMixcutReviewOrders: () => h.orders.current,
+vi.mock('@/entities/mixcut/api/task', () => ({
+  useMixcutReviewSummaries: () => h.orders.current,
   useMixcutReviewDetail: (id: string | null) =>
-    id ? { ...h.detail.current } : { data: undefined },
+    id
+      ? { ...h.detail.current }
+      : { data: undefined, isPending: false, isError: false, error: null, refetch: vi.fn() },
   useMixcutTaxonomy: (_params: unknown, options?: { enabled?: boolean }) => {
     h.taxonomyOptions.current = options ?? null;
     return {
@@ -40,6 +43,11 @@ vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
     isPending: false,
     variables: undefined,
   }),
+  useRetryMixcutCut: () => ({
+    mutate: h.retryMutate,
+    isPending: false,
+    variables: undefined,
+  }),
   useApproveAllMixcutCuts: () => ({
     mutate: h.approveAllMutate,
     isPending: false,
@@ -55,6 +63,12 @@ vi.mock('@/shared/access/use-access', () => ({
 vi.mock('@/shared/lib/toast', () => ({ toast: h.toastMock }));
 vi.mock('@/features/mixcut/ui/RenderVideo', () => ({
   RenderVideo: () => <div>视频占位</div>,
+}));
+vi.mock('@/features/mixcut/ui/RenderErrorDialog', () => ({
+  RenderErrorDialog: (props: { open: boolean; canRetry: boolean }) =>
+    props.open ? (
+      <div>错误日志弹窗 {props.canRetry ? 'owner' : '只读'}</div>
+    ) : null,
 }));
 
 function orderOf(overrides: Partial<MixcutOrderOut> = {}): MixcutOrderOut {
@@ -110,6 +124,42 @@ function detailOf(order: MixcutOrderOut, reviews: unknown[] = []) {
   };
 }
 
+function summaryOf(
+  order: MixcutOrderOut,
+  phase: MixcutOrderSummaryOut['phase'] = 'pending_review',
+): MixcutOrderSummaryOut {
+  return {
+    id: order.id,
+    title: order.title,
+    ownerId: order.ownerId,
+    ownerName: order.ownerName ?? '其他用户',
+    reviewerId: order.reviewerId,
+    reviewerName: '我',
+    status: order.status,
+    phase,
+    cutCount: order.cutCount,
+    pendingCount: (order.cuts ?? []).filter((cut) => cut.status === 'pending_review').length,
+    approvedCount: (order.cuts ?? []).filter((cut) => cut.status === 'approved').length,
+    rejectedCount: (order.cuts ?? []).filter((cut) => cut.status === 'discarded').length,
+    createdAt: order.createdAt,
+  };
+}
+
+function listOf(items: MixcutOrderSummaryOut[]) {
+  return {
+    data: items,
+    isPending: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  };
+}
+
+function detailLoaded(order: MixcutOrderOut, reviews: unknown[] = []) {
+  return { ...detailOf(order, reviews), isPending: false, isError: false, error: null, isFetching: false, refetch: vi.fn() };
+}
+
 function renderPage(entry = '/mixcut/review') {
   return render(
     <MemoryRouter initialEntries={[entry]}>
@@ -119,8 +169,15 @@ function renderPage(entry = '/mixcut/review') {
 }
 
 beforeEach(() => {
-  h.orders.current = { data: [], isLoading: false };
-  h.detail.current = { data: undefined };
+  h.orders.current = listOf([]);
+  h.detail.current = {
+    data: undefined,
+    isPending: false,
+    isError: false,
+    error: null,
+    isFetching: false,
+    refetch: vi.fn(),
+  };
   h.reviewMutate.mockReset();
   h.approveAllMutate.mockReset();
   h.toastMock.mockReset();
@@ -133,15 +190,31 @@ describe('审片 · 列表与详情', () => {
     renderPage();
     expect(screen.getByText('没有待审的成片')).toBeInTheDocument();
 
-    h.orders.current = { data: [orderOf()], isLoading: false };
+    h.orders.current = listOf([summaryOf(orderOf())]);
+    h.detail.current = {
+      data: undefined,
+      isPending: true,
+      isError: false,
+      error: null,
+      isFetching: true,
+      refetch: vi.fn(),
+    };
     renderPage('/mixcut/review?order=o1');
-    expect(screen.getByText('审片数据加载中…')).toBeInTheDocument();
+    // 头部统计/操作占位 + Tabs 占位 + 详情网格：与真实态等高，避免 44px 下推
+    expect(screen.getByTestId('review-detail-tabs-skeleton')).toBeInTheDocument();
+    expect(screen.getByTestId('review-detail-skeleton')).toBeInTheDocument();
+    // 容器自适应：中栏按视频 16:9 + 37px 头部推导高度，覆盖 1280–1440 全区间
+    const video = screen.getByTestId('review-detail-video-skeleton');
+    expect(video).toHaveClass('aspect-video');
+    expect(screen.getByTestId('review-detail-video-header')).toHaveClass('h-[43px]');
+    expect(screen.getByTestId('review-detail-skeleton')).toHaveClass('xl:items-stretch');
+    expect(screen.queryByText('审片数据加载中…')).not.toBeInTheDocument();
   });
 
   it('选中工单显示统计、过滤与逐条素材/时长', () => {
     const order = orderOf();
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
     renderPage('/mixcut/review?order=o1');
 
     expect(
@@ -167,8 +240,8 @@ describe('审片 · 列表与详情', () => {
         },
       ],
     });
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
     renderPage('/mixcut/review?order=o1');
 
     expect(
@@ -180,8 +253,8 @@ describe('审片 · 列表与详情', () => {
 describe('审片 · 通过', () => {
   it('逐条通过发送 approve 并提示入库', () => {
     const order = orderOf();
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
     renderPage('/mixcut/review?order=o1');
 
     fireEvent.click(screen.getByRole('button', { name: '通过' }));
@@ -196,8 +269,8 @@ describe('审片 · 通过', () => {
 describe('审片 · 驳回', () => {
   it('原因必填；选择废弃这条后发送 reject/discard', () => {
     const order = orderOf();
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
     renderPage('/mixcut/review?order=o1');
 
     fireEvent.click(screen.getByRole('button', { name: '驳回' }));
@@ -221,8 +294,8 @@ describe('审片 · 驳回', () => {
 describe('审片 · 一键通过', () => {
   it('部分失败与全部成功给不同文案', () => {
     const order = orderOf();
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
     renderPage('/mixcut/review?order=o1');
 
     fireEvent.click(screen.getByRole('button', { name: '一键全部通过' }));
@@ -236,8 +309,8 @@ describe('审片 · 一键通过', () => {
 
   it('全部成功时提示已全部通过', () => {
     const order = orderOf();
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
     renderPage('/mixcut/review?order=o1');
 
     fireEvent.click(screen.getByRole('button', { name: '一键全部通过' }));
@@ -250,8 +323,8 @@ describe('审片 · 一键通过', () => {
 describe('审片 · 审核记录', () => {
   it('显示通过与驳回的原因', () => {
     const order = orderOf();
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order, [
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order, [
       {
         id: 'rev1',
         orderId: 'o1',
@@ -290,8 +363,8 @@ describe('审片 · 媒体信息', () => {
         music: { assetId: 'a1', name: 'BGM.mp3', volume: 0.4 },
       },
     });
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
     renderPage('/mixcut/review?order=o1');
 
     expect(screen.getByText(/字幕：字幕\.srt（SRT）/)).toBeInTheDocument();
@@ -330,8 +403,8 @@ describe('审片 · 生成人与类别上下文', () => {
         },
       ],
     });
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
     renderPage('/mixcut/review?order=o1');
 
     expect(screen.getByText(/生成人 张三/)).toBeInTheDocument();
@@ -373,8 +446,8 @@ describe('审片 · 分类词表按权限请求', () => {
   it('审片人无 asset:read：不请求词表，仍显示后端类别名与生成人', () => {
     h.canReadAsset.current = false;
     const order = orderWithBackendCategory();
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
 
     renderPage('/mixcut/review?order=o1');
 
@@ -386,11 +459,98 @@ describe('审片 · 分类词表按权限请求', () => {
   it('有 asset:read 时仍请求词表', () => {
     h.canReadAsset.current = true;
     const order = orderWithBackendCategory();
-    h.orders.current = { data: [order], isLoading: false };
-    h.detail.current = detailOf(order);
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
 
     renderPage('/mixcut/review?order=o1');
 
     expect(h.taxonomyOptions.current).toMatchObject({ enabled: true });
+  });
+});
+
+describe('审片 · 错误态与骨架', () => {
+  it('列表失败显示错误态与重试，不伪装空态', () => {
+    const reload = vi.fn();
+    h.orders.current = {
+      data: undefined,
+      isPending: false,
+      isFetching: false,
+      isError: true,
+      error: new Error('网络中断'),
+      refetch: reload,
+    };
+    renderPage();
+
+    expect(screen.getByText('待审队列加载失败')).toBeInTheDocument();
+    expect(screen.queryByText('没有待审的成片')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('列表加载中显示固定尺寸骨架', () => {
+    h.orders.current = {
+      data: undefined,
+      isPending: true,
+      isFetching: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    renderPage();
+
+    expect(screen.getAllByTestId('mixcut-order-card-skeleton')).toHaveLength(6);
+    // 审片卡没有操作条：骨架不能带 footer（保持 224px）
+    expect(
+      screen.queryAllByTestId('mixcut-order-card-skeleton-actions'),
+    ).toHaveLength(0);
+    expect(screen.queryByText('没有待审的成片')).not.toBeInTheDocument();
+  });
+
+  it('详情失败显示错误态与重试', () => {
+    const reload = vi.fn();
+    h.detail.current = {
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new Error('没有审片权限'),
+      isFetching: false,
+      refetch: reload,
+    };
+    renderPage('/mixcut/review?order=o1');
+
+    expect(screen.getByText('审片数据加载失败')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('审片 · 失败 cut 的错误日志入口', () => {
+  it('失败 cut 可查看错误日志；非 owner 不显示重试', () => {
+    const order = orderOf({
+      status: 'failed',
+      cuts: [
+        {
+          id: 'cut_failed',
+          index: 0,
+          status: 'failed',
+          picks: [],
+          render: {
+            id: 'render_1',
+            attempt: 2,
+            status: 'failed',
+            progress: 0,
+            error: '渲染失败，请重试',
+          },
+        },
+      ],
+    });
+    h.orders.current = listOf([summaryOf(order, 'failed')]);
+    h.detail.current = detailLoaded(order);
+    renderPage('/mixcut/review?order=o1');
+
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看错误日志' }));
+    expect(screen.getByText('错误日志弹窗 只读')).toBeInTheDocument();
   });
 });

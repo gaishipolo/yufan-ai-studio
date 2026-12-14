@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { domAnimation, LazyMotion, m, MotionConfig } from 'framer-motion';
 import { BadgeCheck } from 'lucide-react';
 import {
   useApproveAllMixcutCuts,
   useMixcutReviewDetail,
-  useMixcutReviewOrders,
+  useMixcutReviewSummaries,
   useMixcutTaxonomy,
+  useRetryMixcutCut,
   useReviewMixcutCut,
-} from '@/entities/mixcut/api/mixcut.queries';
+} from '@/entities/mixcut/api/task';
 import { useCan, useSubject } from '@/shared/access/use-access';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime, formatDuration } from '@/shared/lib/format';
@@ -18,14 +20,27 @@ import {
   ConfirmDialog,
   CoverImage,
   EmptyState,
+  ErrorState,
   Modal,
   PageHeader,
   Panel,
+  Skeleton,
   Tabs,
 } from '@/shared/ui';
 import { MixcutOrderCard } from '@/features/mixcut/ui/MixcutOrderCard';
+import { MixcutOrderCardSkeleton } from '@/features/mixcut/ui/MixcutOrderCardSkeleton';
 import { cutStatusLabel } from '@/features/mixcut/model/status';
 import { RenderVideo } from '@/features/mixcut/ui/RenderVideo';
+import { RenderErrorDialog } from '@/features/mixcut/ui/RenderErrorDialog';
+
+const LIST_VARIANTS = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.025 } },
+};
+const ITEM_VARIANTS = {
+  hidden: { opacity: 0, y: 4 },
+  show: { opacity: 1, y: 0 },
+};
 
 type CutFilter = 'pending' | 'approved' | 'discarded' | 'all';
 
@@ -42,7 +57,7 @@ export default function MixcutReviewPage() {
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('order');
   const navigate = useNavigate();
-  const orders = useMixcutReviewOrders();
+  const orders = useMixcutReviewSummaries();
   const detail = useMixcutReviewDetail(selectedId);
   // 审片人可能没有素材库页面权限：没有 asset:read 时不请求词表（否则 403）。
   // 类别名由审片详情接口随 pick 返回（pick.categoryName）。
@@ -50,7 +65,13 @@ export default function MixcutReviewPage() {
   const taxonomy = useMixcutTaxonomy({}, { enabled: canReadTaxonomy });
   const subject = useSubject();
   const review = useReviewMixcutCut();
+  const retry = useRetryMixcutCut();
   const approveAll = useApproveAllMixcutCuts();
+  const [errorDialog, setErrorDialog] = useState<{
+    renderId: string;
+    cutId: string;
+    attempt: number;
+  } | null>(null);
   const [rejecting, setRejecting] = useState<{
     cutId: string;
     reason: string;
@@ -102,16 +123,26 @@ export default function MixcutReviewPage() {
     setParams(next, { replace: true });
   };
 
+  // 详情首载：头部统计/操作与 Tabs 都还没出现，用等高占位撑住布局。
+  const detailLoading = !!selectedId && !order && detail.isPending;
+
   return (
+    <LazyMotion features={domAnimation}>
+      <MotionConfig reducedMotion="user">
     <div className="flex flex-col gap-4">
       <PageHeader
         title="审片"
         meta={
-          order
-            ? `已通过 ${approvedCount} · 已驳回 ${discardedCount} · 待审 ${pendingCount}${
-                remakingCount > 0 ? ` · 重做中 ${remakingCount}` : ''
-              } · 生成人 ${order.ownerName || '其他用户'}`
-            : `${items.length} 张待审工单`
+          order ? (
+            `已通过 ${approvedCount} · 已驳回 ${discardedCount} · 待审 ${pendingCount}${
+              remakingCount > 0 ? ` · 重做中 ${remakingCount}` : ''
+            } · 生成人 ${order.ownerName || '其他用户'}`
+          ) : detailLoading ? (
+            // 统计行等宽占位：不出现假业务数字，只保留一行高度。
+            <Skeleton className="h-4 w-80 max-w-full" />
+          ) : (
+            `${items.length} 张待审工单`
+          )
         }
         actions={
           order ? (
@@ -123,13 +154,81 @@ export default function MixcutReviewPage() {
                 </Button>
               )}
             </div>
+          ) : detailLoading ? (
+            <div className="flex flex-wrap items-center gap-1.5" aria-hidden="true">
+              <Skeleton className="h-8 w-20 rounded-pill" />
+              <Skeleton className="h-8 w-32 rounded-pill" />
+            </div>
           ) : null
         }
       />
 
       {!order ? (
         selectedId ? (
-          <p className="py-16 text-center text-xs text-ink-mute">审片数据加载中…</p>
+          detail.isError ? (
+            <ErrorState
+              title="审片数据加载失败"
+              error={detail.error}
+              retrying={detail.isFetching}
+              onRetry={() => void detail.refetch()}
+            />
+          ) : detail.isPending ? (
+            <div className="flex flex-col gap-3">
+              {/* 真实态这里是 Tabs（高 32 + 父级 gap 12 = 44px）；占位必须等高，
+                  否则数据到达时详情网格会被下推 44px。 */}
+              <div
+                data-testid="review-detail-tabs-skeleton"
+                aria-hidden="true"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {Array.from({ length: 4 }, (_, index) => (
+                  <Skeleton key={index} className="h-8 w-16 rounded-pill" />
+                ))}
+              </div>
+              {/* 容器自适应：真实详情高度由中栏视频（16:9）驱动（1280=284、
+                  1399=351、1440=374 = 中栏宽×9/16 + 37px 头部）。骨架用同样的
+                  aspect-video + 37px 头部占位，全区间随容器宽度变化，不依赖断点。 */}
+              <div
+                data-testid="review-detail-skeleton"
+                className="grid gap-3 xl:grid-cols-[168px_minmax(0,1fr)_320px] xl:items-stretch"
+              >
+                <Skeleton className="h-full min-h-[160px] rounded-panel" />
+                <div className="flex min-w-0 flex-col overflow-hidden rounded-panel border border-line bg-panel">
+                  {/* 43 = 37px 头部 + 6px 面板边框/内边距补偿（实测骨架曾差 6–7px）。 */}
+                  <div
+                    data-testid="review-detail-video-header"
+                    className="flex h-[43px] shrink-0 items-center px-3"
+                  >
+                    <Skeleton className="h-4 w-24" />
+                  </div>
+                  <div
+                    data-testid="review-detail-video-skeleton"
+                    className="aspect-video w-full"
+                  >
+                    <Skeleton className="h-full w-full rounded-none" />
+                  </div>
+                </div>
+                <Skeleton className="h-full min-h-[160px] rounded-panel" />
+              </div>
+            </div>
+          ) : (
+            <p className="py-16 text-center text-xs text-ink-mute">
+              这张工单没有可审的成片。
+            </p>
+          )
+        ) : orders.isError ? (
+          <ErrorState
+            title="待审队列加载失败"
+            error={orders.error}
+            retrying={orders.isFetching}
+            onRetry={() => void orders.refetch()}
+          />
+        ) : orders.isPending ? (
+          <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+            {Array.from({ length: 6 }, (_, index) => (
+              <MixcutOrderCardSkeleton key={index} />
+            ))}
+          </div>
         ) : items.length === 0 ? (
           <EmptyState
             icon={<BadgeCheck size={28} />}
@@ -137,17 +236,31 @@ export default function MixcutReviewPage() {
             description="工单渲染完成后，指派给你的成片会在这里等待审核。"
           />
         ) : (
-          <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          <m.div
+            variants={LIST_VARIANTS}
+            initial="hidden"
+            animate="show"
+            className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3"
+          >
             {items.map((item) => (
-              <MixcutOrderCard
-                key={item.id}
-                order={item}
-                ownerLabel={item.ownerId === subject?.id ? '我' : item.ownerName || '其他用户'}
-                reviewerLabel={item.reviewerId === subject?.id ? '我' : '—'}
-                onOpen={() => select(item.id)}
-              />
+              <m.div key={item.id} variants={ITEM_VARIANTS}>
+                <MixcutOrderCard
+                  order={item}
+                  ownerLabel={
+                    item.ownerId === subject?.id
+                      ? '我'
+                      : item.ownerName || '未知用户'
+                  }
+                  reviewerLabel={
+                    item.reviewerId === subject?.id
+                      ? '我'
+                      : item.reviewerName || '未指派'
+                  }
+                  onOpen={() => select(item.id)}
+                />
+              </m.div>
             ))}
-          </div>
+          </m.div>
         )
       ) : (
         <div className="flex flex-col gap-3">
@@ -251,7 +364,7 @@ export default function MixcutReviewPage() {
                               : selectedCut.status === 'rendering' ||
                                   selectedCut.status === 'queued'
                                 ? '正在生成…'
-                                : '暂无可预览的成片'}
+                                : '这条成片没有可播放的视频'}
                       </div>
                     </div>
                   )}
@@ -344,6 +457,52 @@ export default function MixcutReviewPage() {
                     <p className="text-meta text-ink-mute">
                       这条已经处理过了，不再显示通过/驳回。
                     </p>
+                  )}
+
+                  {selectedCut.status === 'failed' && selectedCut.render && (
+                    <div className="flex flex-col gap-1.5">
+                      <Button
+                        block
+                        size="sm"
+                        onClick={() =>
+                          setErrorDialog({
+                            renderId: selectedCut.render!.id,
+                            cutId: selectedCut.id,
+                            attempt: selectedCut.render!.attempt,
+                          })
+                        }
+                      >
+                        查看错误日志
+                      </Button>
+                      {order.ownerId === subject?.id ? (
+                        <Button
+                          block
+                          size="sm"
+                          variant="primary"
+                          loading={
+                            retry.isPending && retry.variables === selectedCut.id
+                          }
+                          onClick={() =>
+                            retry.mutate(selectedCut.id, {
+                              onSuccess: () => {
+                                toast('已重新排队');
+                                setErrorDialog(null);
+                              },
+                              onError: (error) =>
+                                toast(
+                                  error instanceof Error ? error.message : '重试失败',
+                                ),
+                            })
+                          }
+                        >
+                          重试这条
+                        </Button>
+                      ) : (
+                        <p className="text-center text-meta text-ink-mute">
+                          仅创建人可重试
+                        </p>
+                      )}
+                    </div>
                   )}
 
                   <div className="border-t border-line-soft pt-2.5">
@@ -516,7 +675,28 @@ export default function MixcutReviewPage() {
           });
         }}
       />
+
+      <RenderErrorDialog
+        open={!!errorDialog}
+        renderId={errorDialog?.renderId ?? null}
+        canRetry={order?.ownerId === subject?.id}
+        retrying={!!errorDialog && retry.isPending && retry.variables === errorDialog.cutId}
+        onRetry={() => {
+          if (!errorDialog) return;
+          retry.mutate(errorDialog.cutId, {
+            onSuccess: () => {
+              toast('已重新排队');
+              setErrorDialog(null);
+            },
+            onError: (error) =>
+              toast(error instanceof Error ? error.message : '重试失败'),
+          });
+        }}
+        onClose={() => setErrorDialog(null)}
+      />
     </div>
+      </MotionConfig>
+    </LazyMotion>
   );
 }
 

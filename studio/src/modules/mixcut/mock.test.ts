@@ -10,7 +10,10 @@ import type {
   MixcutLimitsOut,
   MixcutOrderConfig,
   MixcutOrderOut,
+  MixcutOrderSummaryOut,
   MixcutReferencedIdsOut,
+  MixcutRenderErrorOut,
+  MixcutTaskCenterPageOut,
   MixcutVoiceoverStatusOut,
   MixcutVoiceoverTermOut,
   Page,
@@ -343,5 +346,64 @@ describe('混剪 mock · 已引用原片 id', () => {
       { params: { productId: 'missing', folderId: 'missing' } },
     );
     expect(nowhere.body.data).toEqual({ libraryAssetIds: [], total: 0 });
+  });
+});
+
+
+describe('混剪 mock · 任务/审片摘要', () => {
+  it('summary 返回 phase/计数，phase 过滤不改变计数', async () => {
+    const all = await call<MixcutTaskCenterPageOut>(
+      'GET',
+      '/mixcut/orders/summary',
+      { params: { pageSize: 100 } },
+    );
+    expect(all.body.data.items).toHaveLength(5);
+    expect(all.body.data.phaseCounts).toEqual({
+      draft: 0,
+      queued: 1,
+      rendering: 1,
+      pending_review: 1,
+      rejected: 0,
+      cancelled: 0,
+      completed: 1,
+      failed: 1,
+    });
+
+    const filtered = await call<MixcutTaskCenterPageOut>(
+      'GET',
+      '/mixcut/orders/summary',
+      { params: { phase: 'pending_review' } },
+    );
+    expect(filtered.body.data.total).toBe(1);
+    expect(filtered.body.data.items?.[0]?.phase).toBe('pending_review');
+    // 计数跟随全部范围，不跟随当前过滤
+    expect(filtered.body.data.phaseCounts?.queued).toBe(1);
+  });
+
+  it('review summary 只给渲染/排队/待审', async () => {
+    const response = await call<MixcutOrderSummaryOut[]>(
+      'GET',
+      '/mixcut/review/orders/summary',
+    );
+    expect(response.body.data.map((item) => item.phase).sort()).toEqual([
+      'pending_review',
+      'queued',
+      'rendering',
+    ]);
+  });
+});
+
+
+describe('混剪 mock · 渲染错误详情', () => {
+  it('返回结构化的 code/message/stderrTail', async () => {
+    const response = await call<MixcutRenderErrorOut>(
+      'GET',
+      '/mixcut/renders/demo_render_failed/error',
+    );
+    expect(response.status).toBe(200);
+    expect(response.body.data.code).toBe('FFMPEG_FAILED');
+    expect(response.body.data.stage).toBe('render');
+    expect(response.body.data.exitCode).toBe(1);
+    expect(response.body.data.stderrTail).toContain('Error');
   });
 });

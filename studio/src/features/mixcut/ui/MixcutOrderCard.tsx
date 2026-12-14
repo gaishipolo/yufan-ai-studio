@@ -1,19 +1,39 @@
 import type { ReactNode } from 'react';
-import type { MixcutOrderOut } from '@/shared/api/schema';
+import type { MixcutOrderSummaryOut } from '@/shared/api/schema';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime } from '@/shared/lib/format';
 import { Chip } from '@/shared/ui';
-import { orderStatusLabel } from '../model/status';
+import { orderPhaseLabel } from '../model/status';
 import { OrderCoverStrip } from './OrderCoverStrip';
 
 interface MixcutOrderCardProps {
-  order: MixcutOrderOut;
+  /** 轻量 summary：列表不再携带 cuts/picks/renders，计数由后端算好。 */
+  order: MixcutOrderSummaryOut;
   ownerLabel: string;
   reviewerLabel: string;
   onOpen: () => void;
   actions?: ReactNode;
+  /**
+   * 无操作时 footer 显示的真实业务元数据（任务中心用于补齐到 259px）。
+   * 有 `actions` 时操作条优先，meta 不渲染。
+   */
+  meta?: ReactNode;
   className?: string;
 }
+
+const PHASE_TONE: Record<
+  string,
+  'default' | 'brand' | 'warn' | 'ok' | 'danger'
+> = {
+  draft: 'default',
+  queued: 'brand',
+  rendering: 'brand',
+  pending_review: 'warn',
+  rejected: 'danger',
+  cancelled: 'default',
+  completed: 'ok',
+  failed: 'danger',
+};
 
 export function MixcutOrderCard({
   order,
@@ -21,26 +41,27 @@ export function MixcutOrderCard({
   reviewerLabel,
   onOpen,
   actions,
+  meta,
   className,
 }: MixcutOrderCardProps) {
-  const cuts = order.cuts ?? [];
-  const approved = cuts.filter((cut) => cut.status === 'approved').length;
-  const pending = cuts.filter((cut) => cut.status === 'pending_review').length;
-  // 草稿里的 cut 可能已是 queued（详情显示「排队中」），但工单还没提交：
-  // 「生成中」统计只在工单确实处于 rendering 时展示，与状态徽标及筛选口径一致。
-  const rendering =
-    order.status === 'rendering'
-      ? cuts.filter((cut) => cut.status === 'rendering' || cut.status === 'queued').length
-      : 0;
-  const discarded = cuts.filter((cut) => cut.status === 'discarded').length;
-  const seeds = cuts.length
-    ? cuts.slice(0, 3).map((cut) => cut.id)
-    : [order.id, `${order.id}-2`, `${order.id}-3`];
+  const hasFooter = !!actions || !!meta;
+  const approved = order.approvedCount ?? 0;
+  const pending = order.pendingCount ?? 0;
+  const rejected = order.rejectedCount ?? 0;
+  const rendering = order.renderingCount ?? 0;
+  const queued = order.queuedCount ?? 0;
+  // 封面用 id 派生稳定种子：summary 不带 cut id，不能再按 cut 取图。
+  const seeds = [order.id, `${order.id}-2`, `${order.id}-3`];
 
   return (
     <div
       className={cn(
+        /* 固定最小高度：审片列表（无操作条）与任务中心（有操作条）共用同一骨架高度，
+           加载→数据时卡片高度不缩水（内容多时仍可自然增高）。 */
         'group flex flex-col overflow-hidden rounded-panel border border-line bg-panel transition-colors hover:border-ink-soft',
+        // 任务中心所有卡固定 259（footer 承载操作条或真实元数据），长标题/长错误
+        // 限行截断后不再把卡片撑高；审片列表无 footer 保持 224（内容可自然增高）。
+        hasFooter ? 'h-[259px]' : 'min-h-[224px]',
         className,
       )}
     >
@@ -52,25 +73,19 @@ export function MixcutOrderCard({
         <div className="relative">
           <OrderCoverStrip seeds={seeds} className="h-24 w-full" />
           <Chip
-            tone={
-              order.status === 'failed' || order.status === 'discarded'
-                ? 'danger'
-                : order.status === 'rendering'
-                  ? 'brand'
-                  : order.status === 'completed'
-                    ? 'ok'
-                    : 'default'
-            }
+            tone={PHASE_TONE[order.phase] ?? 'default'}
             className="absolute right-2 top-2"
           >
-            {orderStatusLabel(order.status)}
+            {orderPhaseLabel(order.phase)}
           </Chip>
         </div>
         <div className="flex flex-1 flex-col gap-1.5 p-3">
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold text-ink">{order.title}</h3>
+            <h3 className="truncate text-sm font-semibold text-ink" title={order.title}>
+              {order.title}
+            </h3>
             <p className="text-meta text-ink-mute">
-              {cuts.length} 条 · {formatDateTime(order.createdAt)}
+              {order.cutCount} 条 · {formatDateTime(order.createdAt)}
             </p>
           </div>
           <p className="truncate text-meta text-ink-mute">
@@ -78,18 +93,35 @@ export function MixcutOrderCard({
           </p>
           <p className="text-meta text-ink-soft">
             已通过 {approved} 条
-            {rendering > 0 ? `（生成中 ${rendering}）` : ''}
+            {rendering + queued > 0 ? `（生成中 ${rendering + queued}）` : ''}
             {' · '}待审 {pending}
-            {discarded > 0 ? ` · 淘汰 ${discarded}` : ''}
+            {rejected > 0 ? ` · 淘汰 ${rejected}` : ''}
           </p>
-          {order.error && <p className="truncate text-meta text-danger">{order.error}</p>}
+          {order.error && (
+            /* 错误只留一行摘要；全文在详情/错误弹窗查看（用户拍板限行）。 */
+            <p className="truncate text-meta text-danger" title={order.error}>
+              {order.error}
+              {order.latestErrorCode ? ` · ${order.latestErrorCode}` : ''}
+              {order.latestErrorCode ? ' · 查看详情' : ''}
+            </p>
+          )}
         </div>
       </button>
-      {actions && (
+      {actions ? (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-line-soft px-3 py-2">
           {actions}
         </div>
-      )}
+      ) : meta ? (
+        /* 真实元数据 footer：32px = 227 卡身 + 32 = 259（与操作条卡/骨架总高一致）。 */
+        <div className="flex h-[32px] shrink-0 items-center border-t border-line-soft px-3 text-micro text-ink-mute">
+          <span
+            className="truncate"
+            title={typeof meta === 'string' ? meta : undefined}
+          >
+            {meta}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

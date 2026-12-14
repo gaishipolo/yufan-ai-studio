@@ -71,6 +71,97 @@ export const mixcutKeys = {
     [...mixcutKeys.all, 'classify-history', params] as const,
 };
 
+/* ------------------------------------------------------------------ 自适应轮询 */
+
+const POLL_BASE_MS = 2_500;
+const POLL_CAP_MS = 30_000;
+
+/**
+ * 轮询间隔：基础 2.5s，失败次数每加一次翻倍，封顶 30s；成功会重置
+ * （`fetchFailureCount` 归零，下一次又回到 2.5s）。
+ *
+ * 失败时退避而不是继续每 2.5s 打一次：接口挂了的时候，固定间隔只会把浏览器
+ * 和后端一起拖慢，日志也会被同一类错误刷满。
+ */
+export function adaptivePollDelay(failureCount: number): number {
+  const growth = 2 ** Math.max(0, Math.floor(failureCount));
+  return Math.min(POLL_CAP_MS, POLL_BASE_MS * growth);
+}
+
+/**
+ * 每次「开始新一轮 fetch」React Query 都会把 `fetchFailureCount` 归零
+ * （`fetchState()` 里重置），所以它只能表示**一次请求内部**的重试次数，
+ * 无法跨轮询累计。这里按 `queryHash` 记录「连续失败轮数」：
+ *
+ * - 状态 success → 清零（成功重置）；
+ * - 状态 error 且 `errorUpdatedAt` 变了 → 失败轮数 +1（同一次错误只记一次）；
+ * - 请求在途（pending/fetching）→ 沿用当前轮数，间隔保持退避值。
+ */
+type PollBackoff = { failures: number; lastErrorAt: number };
+const pollBackoffs = new Map<string, PollBackoff>();
+
+/** 仅测试使用：清空跨 queryKey 的失败轮数，避免用例互相污染。 */
+export function resetPollBackoff(): void {
+  pollBackoffs.clear();
+}
+
+function notePollOutcome(query: {
+  queryHash: string;
+  state: { status: string; errorUpdatedAt: number };
+}): number {
+  const current = pollBackoffs.get(query.queryHash);
+  if (query.state.status === 'success') {
+    if (current) pollBackoffs.delete(query.queryHash);
+    return 0;
+  }
+  if (query.state.status === 'error') {
+    if (!current) {
+      pollBackoffs.set(query.queryHash, {
+        failures: 1,
+        lastErrorAt: query.state.errorUpdatedAt,
+      });
+      return 1;
+    }
+    if (current.lastErrorAt !== query.state.errorUpdatedAt) {
+      current.failures += 1;
+      current.lastErrorAt = query.state.errorUpdatedAt;
+    }
+    return current.failures;
+  }
+  return current?.failures ?? 0;
+}
+
+/**
+ * 给 React Query 的 `refetchInterval` 用的判定：`shouldPoll(data)` 为 true 时
+ * 返回按**连续失败轮数**退避的间隔，否则返回 false（终态/离开页面即停止，
+ * 同时清掉该 query 的失败计数）。
+ */
+export function adaptiveInterval(shouldPoll: (data: unknown) => boolean) {
+  return (query: {
+    queryHash: string;
+    state: { data?: unknown; status: string; errorUpdatedAt: number };
+  }): number | false => {
+    const failures = notePollOutcome(query);
+    if (!shouldPoll(query.state.data)) {
+      pollBackoffs.delete(query.queryHash);
+      return false;
+    }
+    return adaptivePollDelay(failures);
+  };
+}
+
+/** 任务摘要/审片队列共用：任一工单还在排队/渲染就需要继续轮询。 */
+export function isTaskPageActive(items: unknown): boolean {
+  if (!Array.isArray(items)) return false;
+  return items.some(
+    (item) =>
+      typeof item === 'object' &&
+      item !== null &&
+      ((item as { phase?: string }).phase === 'queued' ||
+        (item as { phase?: string }).phase === 'rendering'),
+  );
+}
+
 /**
  * 素材写操作后只刷新素材相关视图。
  *
@@ -394,8 +485,13 @@ export function useMixcutOrder(orderId: string | null) {
     queryKey: mixcutKeys.order(orderId ?? ''),
     enabled: !!orderId,
     queryFn: () => mixcutApi.getOrder(orderId!),
-    refetchInterval: (query) =>
-      query.state.data?.status === 'rendering' ? 2500 : false,
+    // 渲染中才轮询；失败按次数退避，终态立即停止。
+    refetchInterval: adaptiveInterval(
+      (data) =>
+        (data as MixcutOrderOut | undefined)?.status === 'rendering',
+    ),
+    // 全局默认关闭焦点刷新；任务详情切回标签页要立刻对齐后台状态。
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -404,6 +500,13 @@ export function useMixcutReviewDetail(orderId: string | null) {
     queryKey: mixcutKeys.reviewDetail(orderId ?? ''),
     enabled: !!orderId,
     queryFn: () => mixcutApi.receiveOrderReview(orderId!),
+    // 重做后 cut 进入 queued/rendering：审片详情要自动跟到新状态。
+    refetchInterval: adaptiveInterval((data) =>
+      ((data as MixcutOrderReviewOut | undefined)?.order.cuts ?? []).some(
+        (cut) => cut.status === 'queued' || cut.status === 'rendering',
+      ),
+    ),
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -467,6 +570,7 @@ export function useSubmitMixcutOrder() {
     mutationFn: (id: string) => mixcutApi.submitOrder(id),
     onSuccess: (order: MixcutOrderOut) => {
       void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+      invalidateTaskSummaries(client);
       // 详情页有自己的单数键：只失效列表时，详情会一直停在旧状态。
       void client.invalidateQueries({ queryKey: mixcutKeys.order(order.id) });
     },
@@ -479,6 +583,10 @@ export function useRetryMixcutCut() {
     mutationFn: (id: string) => mixcutApi.retryCut(id),
     onSuccess: (order: MixcutOrderOut) => {
       void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+      invalidateTaskSummaries(client);
+      // 审片页/详情可能同时开着：重试后 cut 状态与审核数据都要重拉。
+      void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'review-detail'] });
+      void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'review-orders'] });
       void client.invalidateQueries({ queryKey: mixcutKeys.order(order.id) });
     },
   });
@@ -529,7 +637,18 @@ export function useMixcutReviewOrders() {
   });
 }
 
+/** 任务中心/审片队列的 summary 缓存：订单状态一变就要按新 phase/计数重排。 */
+function invalidateTaskSummaries(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({
+    queryKey: [...mixcutKeys.all, 'order-summaries'],
+  });
+  void client.invalidateQueries({
+    queryKey: [...mixcutKeys.all, 'review-summaries'],
+  });
+}
+
 function invalidateReviewData(client: ReturnType<typeof useQueryClient>) {
+  invalidateTaskSummaries(client);
   // 只刷新工单/审片数据。不要失效 render-video：通过后临时视频已删除，
   // 重拉旧查询只会制造一次注定 404。
   void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
@@ -578,6 +697,7 @@ export function useCancelMixcutOrder() {
     mutationFn: (id: string) => mixcutApi.cancelOrder(id),
     onSuccess: (order: MixcutOrderOut) => {
       void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+      invalidateTaskSummaries(client);
       void client.invalidateQueries({ queryKey: mixcutKeys.order(order.id) });
     },
   });
@@ -601,6 +721,7 @@ export function useUpdateMixcutDraft() {
       mixcutApi.updateOrder(id, body),
     onSuccess: (order: MixcutOrderOut) => {
       void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });
+      invalidateTaskSummaries(client);
       void client.invalidateQueries({ queryKey: mixcutKeys.order(order.id) });
     },
   });

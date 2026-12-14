@@ -22,6 +22,7 @@ import {
 import { EditDraftModal } from './EditDraftModal';
 import { CombinationOverview } from './CombinationOverview';
 import { RenderVideo } from './RenderVideo';
+import { RenderErrorDialog } from './RenderErrorDialog';
 import { cutStatusLabel, orderStatusLabel } from '../model/status';
 
 interface OrderDetailPanelProps {
@@ -38,6 +39,11 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
   const canReview = useCan('mixcut:review');
   const canCreate = useCan('mixcut:order:create');
   const subject = useSubject();
+  const [errorDialog, setErrorDialog] = useState<{
+    renderId: string;
+    cutId: string;
+    attempt: number;
+  } | null>(null);
   const navigate = useNavigate();
   const [editing, setEditing] = useState<MixcutOrderOut | null>(null);
   const [confirming, setConfirming] = useState<'submit' | 'cancel' | null>(null);
@@ -164,20 +170,39 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
             )}
             {cut.render?.status === 'failed' && (
               <div className="flex items-center justify-between gap-2">
-                <p className="text-meta text-danger">{cut.render.error}</p>
-                <Button
-                  size="sm"
-                  loading={retry.isPending && retry.variables === cut.id}
-                  onClick={() =>
-                    retry.mutate(cut.id, {
-                      onSuccess: () => toast('已重新排队'),
-                      onError: (error) =>
-                        toast(error instanceof Error ? error.message : '重试失败'),
-                    })
-                  }
-                >
-                  重试
-                </Button>
+                <p className="min-w-0 truncate text-meta text-danger" title={cut.render.error}>
+                  {cut.render.error}
+                </p>
+                <div className="flex shrink-0 gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      setErrorDialog({
+                        renderId: cut.render!.id,
+                        cutId: cut.id,
+                        attempt: cut.render!.attempt,
+                      })
+                    }
+                  >
+                    查看错误日志
+                  </Button>
+                  {data.ownerId === subject?.id && (
+                    <Button
+                      size="sm"
+                      loading={retry.isPending && retry.variables === cut.id}
+                      onClick={() =>
+                        retry.mutate(cut.id, {
+                          onSuccess: () => toast('已重新排队'),
+                          onError: (error) =>
+                            toast(error instanceof Error ? error.message : '重试失败'),
+                        })
+                      }
+                    >
+                      重试
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
             {cut.status === 'approved' && cut.render?.libraryAssetId && (
@@ -234,6 +259,25 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
         busy={busy}
         onCancel={() => setConfirming(null)}
         onConfirm={runConfirm}
+      />
+
+      <RenderErrorDialog
+        open={!!errorDialog}
+        renderId={errorDialog?.renderId ?? null}
+        canRetry={data.ownerId === subject?.id}
+        retrying={!!errorDialog && retry.isPending && retry.variables === errorDialog.cutId}
+        onRetry={() => {
+          if (!errorDialog) return;
+          retry.mutate(errorDialog.cutId, {
+            onSuccess: () => {
+              toast('已重新排队');
+              setErrorDialog(null);
+            },
+            onError: (error) =>
+              toast(error instanceof Error ? error.message : '重试失败'),
+          });
+        }}
+        onClose={() => setErrorDialog(null)}
       />
     </div>
   );
