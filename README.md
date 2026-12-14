@@ -423,6 +423,7 @@ cd D:\PythonFile\yufan-ai-studio\api
 | 文档 | 读它是因为 |
 |---|---|
 | [docs/HANDOFF.md](docs/HANDOFF.md) | **接手先读这个**：当前状态、这一轮改了什么、还差什么、本机坑与不变量 |
+| [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | 面向普通使用者的操作手册：AI 工作台（混剪章节暂为占位） |
 | [docs/REVIEW_2026-11-15.md](docs/REVIEW_2026-11-15.md) | 2026-11-15 代码审查报告：P1×3 · P2×15 · P3×15（修完一条删一条） |
 | [docs/REVIEW_2026-11-19_USER_PERMISSIONS.md](docs/REVIEW_2026-11-19_USER_PERMISSIONS.md) | 2026-11-19 用户与权限专项审查：P1×1 · P2×5 · P3×4，含「权限变更无审计」「超管两套判定口径」等 |
 | [docs/PERMISSION_PAGES.md](docs/PERMISSION_PAGES.md) | 页面权限（`page:*`）与接口权限为什么分两层、门控规则、新增一页要改哪三处、403 排障 |
