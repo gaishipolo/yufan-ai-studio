@@ -503,33 +503,36 @@ def test_remake_generates_new_effects(client: TestClient) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _video(path: Path, *, duration: int = 2) -> Path:
-    subprocess.run(
-        [
-            imageio_ffmpeg.get_ffmpeg_exe(),
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            f"testsrc2=size=160x120:rate=30:duration={duration}",
-            "-f",
-            "lavfi",
-            "-i",
-            f"sine=frequency=440:duration={duration}",
-            "-shortest",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            str(path),
-        ],
-        check=True,
-        capture_output=True,
-    )
+def _video(
+    path: Path, *, duration: int = 2, extra_vf: str | None = None
+) -> Path:
+    args = [
+        imageio_ffmpeg.get_ffmpeg_exe(),
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        f"testsrc2=size=160x120:rate=30:duration={duration}",
+        "-f",
+        "lavfi",
+        "-i",
+        f"sine=frequency=440:duration={duration}",
+    ]
+    if extra_vf:
+        args += ["-vf", extra_vf]
+    args += [
+        "-shortest",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        str(path),
+    ]
+    subprocess.run(args, check=True, capture_output=True)
     return path
 
 
@@ -547,6 +550,87 @@ def _media_duration(path: Path) -> float:
     assert match, probe.stderr
     hours, minutes, seconds = match.groups()
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+def _signalstats(path: Path) -> dict[str, float]:
+    """解出整段视频的 signalstats（只读探测，不写媒体）。"""
+    probe = subprocess.run(
+        [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-hide_banner",
+            "-loglevel",
+            "info",
+            "-i",
+            str(path),
+            "-vf",
+            "signalstats,metadata=print",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert probe.returncode == 0, probe.stderr
+    stats: dict[str, float] = {}
+    for line in probe.stderr.splitlines():
+        match = re.search(r"lavfi\.signalstats\.([A-Z]+)=([\d.]+)", line)
+        if match:
+            stats[match.group(1)] = float(match.group(2))
+    return stats
+
+
+def _black_segments(path: Path) -> list[tuple[float, float]]:
+    """整段黑帧检测；返回 (start, end) 列表（阈值按正常暗片留余量）。"""
+    probe = subprocess.run(
+        [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-hide_banner",
+            "-loglevel",
+            "info",
+            "-i",
+            str(path),
+            "-vf",
+            "blackdetect=d=0.1:pix_th=0.10",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert probe.returncode == 0, probe.stderr
+    segments: list[tuple[float, float]] = []
+    for line in probe.stderr.splitlines():
+        match = re.search(r"black_start:([\d.]+) black_end:([\d.]+)", line)
+        if match:
+            segments.append((float(match.group(1)), float(match.group(2))))
+    return segments
+
+
+def test_effects_zero_deltas_add_no_eq_filter(tmp_path: Path) -> None:
+    """三者全 0 时不追加 eq（条件仍按原始 delta 判断，避免永远加 eq）。"""
+    command = build_command(
+        [
+            RenderSegment(
+                path=tmp_path / "in.mp4",
+                duration=1.0,
+                has_audio=True,
+                effects={
+                    "zoom": 1.0,
+                    "rotation_deg": 0.0,
+                    "brightness": 0.0,
+                    "contrast": 0.0,
+                    "saturation": 0.0,
+                },
+            )
+        ],
+        tmp_path / "out.mp4",
+    )
+
+    assert "eq=" not in _graph(command)
 
 
 def test_effects_filter_runs_after_concat_and_before_subtitles(
@@ -576,7 +660,8 @@ def test_effects_filter_runs_after_concat_and_before_subtitles(
 
     assert "concat=n=1:v=1:a=1[vout][aout]" in graph
     assert "scale=1168:2074,rotate=0.4*PI/180:ow=iw:oh=ih,crop=1080:1920" in graph
-    assert "eq=brightness=0.01:contrast=-0.01:saturation=0.02" in graph
+    # contrast/saturation 存的是增量，eq 的中性值是 1.0：必须按 1 + delta 输出。
+    assert "eq=brightness=0.01:contrast=0.99:saturation=1.02" in graph
     assert "setsar=1,format=yuv420p[veff]" in graph
     assert "[veff]subtitles=" in graph
     assert "[vout]subtitles=" not in graph
@@ -641,6 +726,58 @@ def test_effects_render_real_1080x1920_video_and_keep_subtitle_order(
     assert "1080x1920" in probe.stderr
     assert "[veff]subtitles=" in _graph(command)
     assert _media_duration(output) == pytest.approx(2.0, abs=0.2)
+
+
+def test_effects_render_keeps_luma_range_and_color(tmp_path: Path) -> None:
+    """真实渲染回归：扰动后不能变成平灰/去饱和。
+
+    `_make_cut_effects` 存的是增量（contrast ±0.03、saturation ±0.05），而 ffmpeg
+    `eq` 的中性值是 1.0。旧实现把增量直接透传（contrast≈0、saturation≈0），
+    实测输出 `YLOW=122, YHIGH=123, UAVG/VAVG≈127` —— 整帧压成均匀灰。
+    本用例用彩色 `testsrc2` 源做真实渲染，守住「亮度有范围、色度偏离中性」。
+    """
+    source = _video(
+        tmp_path / "src.mp4",
+        duration=1,
+        # testsrc2 的彩色在整段平均后 U/V 也会接近 127（对称抵消）；偏红才能让
+        # 「色度是否被去饱和」在 UAVG/VAVG 上可判（正常 VAVG≈148，平灰≈127）。
+        extra_vf="colorchannelmixer=rr=1.8:gg=0.2:bb=0.2",
+    )
+    output = tmp_path / "effect.mp4"
+    command = [
+        imageio_ffmpeg.get_ffmpeg_exe(),
+        *build_command(
+            [
+                RenderSegment(
+                    path=source,
+                    duration=1.0,
+                    has_audio=True,
+                    effects={
+                        "zoom": 1.08,
+                        "rotation_deg": 0.4,
+                        "brightness": 0.01,
+                        "contrast": -0.01,
+                        "saturation": 0.02,
+                    },
+                )
+            ],
+            output,
+        ),
+    ]
+    subprocess.run(command, check=True, capture_output=True, timeout=120)
+    assert output.is_file() and output.stat().st_size > 0
+
+    stats = _signalstats(output)
+    for key in ("YLOW", "YHIGH", "UAVG", "VAVG"):
+        assert key in stats, f"signalstats 缺少 {key}: {stats}"
+
+    # 平灰时 YHIGH-YLOW ≈ 1；偏红彩色源实测 ≈70，40 留足余量。
+    assert stats["YHIGH"] - stats["YLOW"] >= 40, f"亮度被压平：{stats}"
+    # 去饱和时 UAVG/VAVG 都贴近 127；偏红源实测 VAVG≈148（偏差 ≈21）。
+    assert max(abs(stats["UAVG"] - 127), abs(stats["VAVG"] - 127)) >= 5, (
+        f"画面被去饱和（色度贴近中性 127）：{stats}"
+    )
+    assert _black_segments(output) == [], "输出中出现黑帧"
 
 
 def test_two_stage_atempo_render_has_expected_duration(tmp_path: Path) -> None:

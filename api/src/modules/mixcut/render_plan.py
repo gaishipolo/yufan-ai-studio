@@ -96,9 +96,15 @@ def _effects_chain(effects: dict[str, float]) -> str | None:
             parts.append(f"rotate={rotation:g}*PI/180:ow=iw:oh=ih")
         parts.append(f"crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}")
     if brightness != 0.0 or contrast != 0.0 or saturation != 0.0:
+        # `_make_cut_effects` 存的是**增量**（contrast ±0.03、saturation ±0.05），
+        # 而 ffmpeg `eq` 的 contrast/saturation 中性值是 1.0：直接透传会把画面
+        # 压成近乎均匀的灰/去饱和（实测 YLOW/YHIGH≈122/123、UAVG/VAVG≈127）。
+        # 这里按 1 + delta 解释；brightness 本身就是增量，保持原样。
+        # 条件仍用原始 delta 判断（全 0 不追加 eq），旧 `effects` 无需迁移，
+        # retry/remake 重渲即恢复正常。
         parts.append(
-            f"eq=brightness={brightness:g}:contrast={contrast:g}:"
-            f"saturation={saturation:g}"
+            f"eq=brightness={brightness:g}:contrast={1.0 + contrast:g}:"
+            f"saturation={1.0 + saturation:g}"
         )
     if not parts:
         return None
