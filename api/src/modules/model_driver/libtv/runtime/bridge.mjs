@@ -157,14 +157,15 @@ async function creditsAdapterAvailable(vendor) {
 
 /* 画布上下文会变：captured 的 project_id 一旦落后于浏览器当前项目，
    `create` 就以 `30001 账号状态已切换` 拒绝（2026-11-18 连挂两次就是这个）。
-   提交前按浏览器里**当前打开的画布**刷新一次，避免拿一个已被切走的项目下任务。 */
+   提交前按浏览器里**当前打开的画布**刷新一次，避免拿一个已被切走的项目下任务。
+   站点域名已从 liblib.tv 迁到 libtv.com，两个都认，别再只写旧域名。 */
 async function currentCanvasProjectId() {
   const endpoint = process.env.JS_REVERSE_BROWSER_URL;
   if (!endpoint) return null;
   try {
     const response = await fetch(new URL('/json/list', endpoint), {signal: AbortSignal.timeout(4000)});
     for (const tab of await response.json()) {
-      const match = /liblib\.tv\/canvas\?[^#]*projectId=([0-9a-f]{32})/i.exec(tab.url ?? '');
+      const match = /(?:liblib\.tv|libtv\.com)\/canvas\?[^#]*projectId=([0-9a-f]{32})/i.exec(tab.url ?? '');
       if (match) return match[1];
     }
   } catch {
@@ -179,7 +180,7 @@ async function alignCanvasProject(run, save) {
   if (!projectId) {
     /* 退回写死的旧 project_id 只会换来一句「30001 账号状态已切换」，
        而真正要做的是让人把画布打开。说清楚，别让人去猜。 */
-    throw Error('读不到当前画布：请在该账号的浏览器里打开一个画布页（liblib.tv/canvas）后重试');
+    throw Error('读不到当前画布：请在该账号的浏览器里打开一个画布页（libtv.com/canvas）后重试');
   }
   const file = path.join(run, 'inputs/request.json');
   const request = JSON.parse(await readFile(file, 'utf8'));

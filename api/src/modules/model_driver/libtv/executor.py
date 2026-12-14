@@ -336,7 +336,9 @@ def canvas_project_id(browser: str) -> str:
         return ""
     for tab in tabs if isinstance(tabs, list) else []:
         match = re.search(
-            r"liblib\.tv/canvas\?[^#]*projectId=([0-9a-f]{32})", str(tab.get("url") or ""), re.I
+            # 站点域名已从 liblib.tv 迁到 libtv.com，两个都认，别再只写旧域名。
+            r"(?:liblib\.tv|libtv\.com)/canvas\?[^#]*projectId=([0-9a-f]{32})",
+            str(tab.get("url") or ""), re.I
         )
         if match:
             return match.group(1)

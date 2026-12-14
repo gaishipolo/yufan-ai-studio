@@ -79,7 +79,7 @@ async function currentProjectId(account) {
   try {
     const list = await (await fetch(new URL('/json/list', account), {signal: AbortSignal.timeout(4000)})).json();
     for (const tab of list) {
-      const match = /liblib\.tv\/canvas\?[^#]*projectId=([0-9a-f]{32})/i.exec(tab.url ?? '');
+      const match = /(?:liblib\.tv|libtv\.com)\/canvas\?[^#]*projectId=([0-9a-f]{32})/i.exec(tab.url ?? '');
       if (match) return match[1];
     }
   } catch { /* 浏览器没连上就交给下面的报错 */ }
