@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from core.response import DEFAULT_PAGE_SIZE
 from core.schema import CamelModel, UtcDateTime
 from modules.mixcut.classification_config import (
     DEFAULT_BUDGET_SEC,
@@ -872,6 +873,24 @@ class MixcutRenderOut(CamelModel):
     library_asset_id: str = ""
     duration_sec: float | None = None
     error: str = ""
+    #: 结构化错误码（旧行可能为空串）；详情走 /renders/{id}/error。
+    error_code: str = ""
+
+
+class MixcutRenderErrorOut(CamelModel):
+    """一次渲染失败的可读错误详情（受权限约束）。"""
+
+    render_id: str
+    cut_id: str
+    order_id: str
+    attempt: int
+    code: str = ""
+    message: str = ""
+    stage: str = "render"
+    exit_code: int | None = None
+    #: ffmpeg stderr 最后 4KB（已脱敏）；无日志/旧数据为 None。
+    stderr_tail: str | None = None
+    created_at: UtcDateTime | None = None
 
 
 class MixcutCutOut(CamelModel):
@@ -911,6 +930,65 @@ class MixcutOrderOut(CamelModel):
     created_at: UtcDateTime
     submitted_at: UtcDateTime | None = None
     finished_at: UtcDateTime | None = None
+
+
+#: 任务中心的展示阶段：由 order + cuts + reviews 派生，不落库、不新增枚举。
+MixcutOrderPhase = Literal[
+    "draft",
+    "queued",
+    "rendering",
+    "pending_review",
+    "rejected",
+    "cancelled",
+    "completed",
+    "failed",
+]
+
+#: summary 排序：只允许按创建时间正/倒序（默认倒序与旧列表一致）。
+MixcutOrderSummarySort = Literal["createdAt_desc", "createdAt_asc"]
+
+
+class MixcutOrderSummaryOut(CamelModel):
+    """任务中心/审片队列的**轻量**工单摘要。
+
+    刻意不复用 `MixcutOrderOut`：列表轮询只传状态与计数，不带
+    `config/cuts/picks/renders/reviews`；「看成片」只给第一个已入库资产 id，
+    详情再拉全量。
+    """
+
+    id: str
+    title: str
+    owner_id: str
+    #: 缺失时由服务端回退「未知用户」
+    owner_name: str | None = None
+    reviewer_id: str
+    #: 缺失时由服务端回退「未指派」
+    reviewer_name: str | None = None
+    status: str
+    phase: MixcutOrderPhase
+    cut_count: int
+    approved_count: int = 0
+    rejected_count: int = 0
+    pending_count: int = 0
+    queued_count: int = 0
+    rendering_count: int = 0
+    failed_count: int = 0
+    first_approved_library_asset_id: str | None = None
+    error: str = ""
+    latest_error_code: str | None = None
+    created_at: UtcDateTime
+    submitted_at: UtcDateTime | None = None
+    finished_at: UtcDateTime | None = None
+
+
+class MixcutTaskCenterPageOut(CamelModel):
+    """任务中心分页 + 各 phase 计数（计数忽略当前 phase 过滤）。"""
+
+    items: list[MixcutOrderSummaryOut] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = DEFAULT_PAGE_SIZE
+    phase_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class MixcutOrderReuseOut(CamelModel):

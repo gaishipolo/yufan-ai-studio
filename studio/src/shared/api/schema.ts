@@ -1699,6 +1699,35 @@ export interface MixcutOrderSegment {
   excludeAssetIds?: string[];
 }
 
+/** 任务中心/审片队列的**轻量**工单摘要。
+
+刻意不复用 `MixcutOrderOut`：列表轮询只传状态与计数，不带
+`config/cuts/picks/renders/reviews`；「看成片」只给第一个已入库资产 id，
+详情再拉全量。 */
+export interface MixcutOrderSummaryOut {
+  id: string;
+  title: string;
+  ownerId: string;
+  ownerName?: string | null;
+  reviewerId: string;
+  reviewerName?: string | null;
+  status: string;
+  phase: "draft" | "queued" | "rendering" | "pending_review" | "rejected" | "cancelled" | "completed" | "failed";
+  cutCount: number;
+  approvedCount?: number;
+  rejectedCount?: number;
+  pendingCount?: number;
+  queuedCount?: number;
+  renderingCount?: number;
+  failedCount?: number;
+  firstApprovedLibraryAssetId?: string | null;
+  error?: string;
+  latestErrorCode?: string | null;
+  createdAt: string;
+  submittedAt?: string | null;
+  finishedAt?: string | null;
+}
+
 /** MixcutPickOut */
 export interface MixcutPickOut {
   segmentKey: string;
@@ -1806,6 +1835,20 @@ export interface MixcutRemovedOut {
   removed: boolean;
 }
 
+/** 一次渲染失败的可读错误详情（受权限约束）。 */
+export interface MixcutRenderErrorOut {
+  renderId: string;
+  cutId: string;
+  orderId: string;
+  attempt: number;
+  code?: string;
+  message?: string;
+  stage?: string;
+  exitCode?: number | null;
+  stderrTail?: string | null;
+  createdAt?: string | null;
+}
+
 /** MixcutRenderOut */
 export interface MixcutRenderOut {
   id: string;
@@ -1816,6 +1859,7 @@ export interface MixcutRenderOut {
   libraryAssetId?: string;
   durationSec?: number | null;
   error?: string;
+  errorCode?: string;
 }
 
 /** MixcutReviewBatchOut */
@@ -1918,6 +1962,15 @@ export interface MixcutTagOut {
   sortOrder: number;
   assetCount: number;
   frameworkCount?: number;
+}
+
+/** 任务中心分页 + 各 phase 计数（计数忽略当前 phase 过滤）。 */
+export interface MixcutTaskCenterPageOut {
+  items?: MixcutOrderSummaryOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  phaseCounts?: Record<string, number>;
 }
 
 /** MixcutTaxonomyNameIn */
@@ -3888,6 +3941,8 @@ export interface EndpointData {
   "POST /api/v1/mixcut/orders/estimate": MixcutEstimateOut;
   /** 某段的候选池明细（补充/取消用） */
   "POST /api/v1/mixcut/orders/pool-preview": MixcutPoolPreviewOut;
+  /** 任务中心：工单轻量摘要 */
+  "GET /api/v1/mixcut/orders/summary": MixcutTaskCenterPageOut;
   /** 准备口播候选池的转写（只入队，不等待） */
   "POST /api/v1/mixcut/orders/voiceover-prepare": MixcutVoiceoverStatusOut;
   /** 混剪工单详情 */
@@ -3914,10 +3969,14 @@ export interface EndpointData {
   "PATCH /api/v1/mixcut/products/{product_id}": MixcutProductOut;
   /** 某目标位置已引用的素材库原片 id（选择器排除已添加项） */
   "GET /api/v1/mixcut/referenced-library-ids": MixcutReferencedIdsOut;
+  /** 渲染失败的受控错误详情 */
+  "GET /api/v1/mixcut/renders/{render_id}/error": MixcutRenderErrorOut;
   /** 播放临时成片 */
   "GET /api/v1/mixcut/renders/{render_id}/video": unknown;
   /** 待审工单 */
   "GET /api/v1/mixcut/review/orders": MixcutOrderOut[];
+  /** 审片：队列轻量摘要 */
+  "GET /api/v1/mixcut/review/orders/summary": MixcutOrderSummaryOut[];
   /** 可选审片人 */
   "GET /api/v1/mixcut/reviewers": MixcutReviewerOut[];
   /** 新增标签 */

@@ -1531,6 +1531,7 @@ class MixcutOrderService:
             library_asset_id=render.library_asset_id,
             duration_sec=render.duration,
             error=render.error,
+            error_code=render.error_code,
         )
 
     @staticmethod

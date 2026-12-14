@@ -22,6 +22,7 @@ from infra.queue.base import Job
 from modules.mixcut import scene
 from modules.mixcut.frameworks import load_order_config
 from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender, MixcutSceneBoundary
+from modules.mixcut.render_errors import RenderCommandError, build_error_detail
 from modules.mixcut.render_plan import RenderSegment, build_command
 from modules.mixcut.status import AWAITING_REVIEW_STATUSES, MixcutStatus
 from modules.mixcut.subtitle import text_to_srt, write_srt
@@ -122,18 +123,29 @@ async def render_cut(job: Job) -> None:
             temp_key, duration, size_bytes = await _render(session, render, cut, order)
         except Exception as exc:  # noqa: BLE001 - 失败原因必须落库，不能只进日志
             logger.exception("混剪渲染失败 render=%s", render_id)
+            code = (
+                "RENDER_TEMP_QUOTA"
+                if isinstance(exc, _TempQuotaExceeded)
+                else "RENDER_FAILED"
+            )
+            message = _user_error(exc)
+            detail = build_error_detail(
+                code,
+                message,
+                # ffmpeg 非零退出带 exit code/stderr；其它失败（素材失效/超时等）
+                # 没有这些字段，详情里保持 None。
+                exit_code=getattr(exc, "exit_code", None),
+                stderr=getattr(exc, "stderr", None),
+            )
             await _finalize_render(
                 session,
                 render_id=render_id,
                 order_id=order_id,
                 cut_id=cut_id,
                 success=False,
-                error=_user_error(exc),
-                error_code=(
-                    "RENDER_TEMP_QUOTA"
-                    if isinstance(exc, _TempQuotaExceeded)
-                    else "RENDER_FAILED"
-                ),
+                error=message,
+                error_code=code,
+                error_detail=detail,
             )
             return
 
@@ -161,6 +173,7 @@ async def _finalize_render(
     size_bytes: int = 0,
     error: str = "",
     error_code: str = "",
+    error_detail: dict[str, Any] | None = None,
 ) -> bool:
     """终态栅栏：先锁 order/render 再确认状态，取消先到则丢弃结果。
 
@@ -200,6 +213,7 @@ async def _finalize_render(
         render.duration = duration
         render.error = ""
         render.error_code = ""
+        render.error_detail = None
         cut.status = MixcutStatus.PENDING_REVIEW
         await session.flush()
         awaiting = (
@@ -219,6 +233,7 @@ async def _finalize_render(
         render.progress = 0
         render.error = error
         render.error_code = error_code
+        render.error_detail = error_detail
         cut.status = MixcutStatus.FAILED
         order.status = MixcutStatus.FAILED
         order.error = error
@@ -245,6 +260,10 @@ async def recover_interrupted_renders() -> None:
             render.progress = 0
             render.error_code = "RENDER_INTERRUPTED"
             render.error = "服务重启导致渲染中断，请重试"
+            # 无 stderr/exit code：只写受控的 code/message（其余字段为 None）。
+            render.error_detail = build_error_detail(
+                "RENDER_INTERRUPTED", render.error
+            )
             cut = await session.get(MixcutCut, render.cut_id)
             order = await session.get(MixcutOrder, render.order_id)
             if cut is not None:
@@ -393,7 +412,12 @@ async def _render(
         )
         if result.returncode != 0 or not output.is_file():
             logger.warning("ffmpeg 失败 render=%s stderr=%s", render.id, result.stderr[-800:])
-            raise RuntimeError("渲染失败")
+            # 带上 exit code 与 stderr：worker 在 catch 里脱敏/截断后落库。
+            raise RenderCommandError(
+                "渲染失败",
+                exit_code=result.returncode,
+                stderr=result.stderr,
+            )
 
         size_bytes = output.stat().st_size
         limit_mb = get_settings().mixcut_temp_storage_limit_mb

@@ -292,6 +292,9 @@ class MixcutRender(Base, UUIDMixin, TimestampMixin):
     duration: Mapped[float | None] = mapped_column(Float, nullable=True)
     error_code: Mapped[str] = mapped_column(String(40), default="", nullable=False)
     error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    #: 受控错误详情（code/message/stage/exitCode/stderrTail/createdAt）；
+    #: stderr 只存最后 4KB 且已脱敏。旧行为 NULL，接口用 error/error_code 兜底。
+    error_detail: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     library_asset_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
 
 

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **235** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **238** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -333,7 +333,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 61 | 见下方 `4.8` |
+| 混剪 | 64 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1698,7 +1698,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（61 个）
+### 4.8 混剪（64 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1742,6 +1742,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `GET` | `/api/v1/mixcut/orders` | 我的混剪工单 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/estimate` | 预估能出几条 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/pool-preview` | 某段的候选池明细（补充/取消用） | 🔒 |
+| `GET` | `/api/v1/mixcut/orders/summary` | 任务中心：工单轻量摘要 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/voiceover-prepare` | 准备口播候选池的转写（只入队，不等待） | 🔒 |
 | `GET` | `/api/v1/mixcut/orders/{order_id}` | 混剪工单详情 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/orders/{order_id}` | 编辑草稿 | 🔒 |
@@ -1755,8 +1756,10 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `PATCH` | `/api/v1/mixcut/products/{product_id}` | 改名 / 排序 / 归档产品 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/products/{product_id}` | 删除未使用的产品 | 🔒 |
 | `GET` | `/api/v1/mixcut/referenced-library-ids` | 某目标位置已引用的素材库原片 id（选择器排除已添加项） | 🔒 |
+| `GET` | `/api/v1/mixcut/renders/{render_id}/error` | 渲染失败的受控错误详情 | 🔒 |
 | `GET` | `/api/v1/mixcut/renders/{render_id}/video` | 播放临时成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/review/orders` | 待审工单 | 🔒 |
+| `GET` | `/api/v1/mixcut/review/orders/summary` | 审片：队列轻量摘要 | 🔒 |
 | `GET` | `/api/v1/mixcut/reviewers` | 可选审片人 | 🔒 |
 | `POST` | `/api/v1/mixcut/tags` | 新增标签 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/tags/{tag_id}` | 改标签 | 🔒 |
@@ -2771,6 +2774,34 @@ LLM 配置页的「素材分类测试」。
 | `outsideAssets` | `MixcutPoolAssetOut[]` | 否 |  |
 | `maxManual` | `number \| null` | 否 |  |
 
+#### `GET /api/v1/mixcut/orders/summary`
+
+**任务中心：工单轻量摘要**
+
+列表只给状态与计数，不带 cuts/config；旧 `/orders` 保留。
+
+`phase` 与 `status` 互斥（同时传 400）；`phaseCounts` 只跟随权限与 `mine`，
+忽略当前 `phase` 过滤，供 tab/侧栏显示。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `status` | query | `string | null` | 否 |  |
+| `phase` | query | `"draft" | "queued" | "rendering" | "pending_review" | "rejected" | "cancelled" | "completed" | "failed" | null` | 否 |  |
+| `mine` | query | `boolean` | 否 |  |
+| `sort` | query | `"createdAt_desc" | "createdAt_asc"` | 否 |  |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<MixcutTaskCenterPageOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutOrderSummaryOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `phaseCounts` | `Record<string, number>` | 否 |  |
+
 #### `POST /api/v1/mixcut/orders/voiceover-prepare`
 
 **准备口播候选池的转写（只入队，不等待）**
@@ -3105,6 +3136,31 @@ LLM 配置页的「素材分类测试」。
 | `libraryAssetIds` | `string[]` | 是 |  |
 | `total` | `number` | 是 |  |
 
+#### `GET /api/v1/mixcut/renders/{render_id}/error`
+
+**渲染失败的受控错误详情**
+
+code/message/stage/exitCode/stderrTail/createdAt（stderr 已脱敏且 ≤4KB）。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `render_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutRenderErrorOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `renderId` | `string` | 是 |  |
+| `cutId` | `string` | 是 |  |
+| `orderId` | `string` | 是 |  |
+| `attempt` | `number` | 是 |  |
+| `code` | `string` | 否 |  |
+| `message` | `string` | 否 |  |
+| `stage` | `string` | 否 |  |
+| `exitCode` | `number \| null` | 否 |  |
+| `stderrTail` | `string \| null` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
+
 #### `GET /api/v1/mixcut/renders/{render_id}/video`
 
 **播放临时成片**
@@ -3137,6 +3193,41 @@ LLM 配置页的「素材分类测试」。
 | `[].config` | `MixcutOrderConfig` | 是 |  |
 | `[].segmentCounts` | `MixcutSegmentCountOut[]` | 否 |  |
 | `[].cuts` | `MixcutCutOut[]` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].submittedAt` | `string \| null` | 否 |  |
+| `[].finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/mixcut/review/orders/summary`
+
+**审片：队列轻量摘要**
+
+受派且处于 queued/rendering/pending_review 的工单摘要。
+
+比旧 `/review/orders`（只给 pending_review 的完整工单）多覆盖「渲染中」：
+重做后能自动看到重新排队/渲染的进度，且不装载 cuts/renders 全量。
+
+**响应** `ApiResponse<MixcutOrderSummaryOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].title` | `string` | 是 |  |
+| `[].ownerId` | `string` | 是 |  |
+| `[].ownerName` | `string \| null` | 否 |  |
+| `[].reviewerId` | `string` | 是 |  |
+| `[].reviewerName` | `string \| null` | 否 |  |
+| `[].status` | `string` | 是 |  |
+| `[].phase` | `"draft" \| "queued" \| "rendering" \| "pending_review" \| "rejected" \| "cancelled" \| "completed" \| "failed"` | 是 |  |
+| `[].cutCount` | `number` | 是 |  |
+| `[].approvedCount` | `number` | 否 |  |
+| `[].rejectedCount` | `number` | 否 |  |
+| `[].pendingCount` | `number` | 否 |  |
+| `[].queuedCount` | `number` | 否 |  |
+| `[].renderingCount` | `number` | 否 |  |
+| `[].failedCount` | `number` | 否 |  |
+| `[].firstApprovedLibraryAssetId` | `string \| null` | 否 |  |
+| `[].error` | `string` | 否 |  |
+| `[].latestErrorCode` | `string \| null` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
 | `[].submittedAt` | `string \| null` | 否 |  |
 | `[].finishedAt` | `string \| null` | 否 |  |
@@ -8002,6 +8093,38 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 | `includeAssetIds` | `string[]` | 否 |  |
 | `excludeAssetIds` | `string[]` | 否 |  |
 
+### `MixcutOrderSummaryOut`
+
+任务中心/审片队列的**轻量**工单摘要。
+
+刻意不复用 `MixcutOrderOut`：列表轮询只传状态与计数，不带
+`config/cuts/picks/renders/reviews`；「看成片」只给第一个已入库资产 id，
+详情再拉全量。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `ownerName` | `string \| null` | 否 |  |
+| `reviewerId` | `string` | 是 |  |
+| `reviewerName` | `string \| null` | 否 |  |
+| `status` | `string` | 是 |  |
+| `phase` | `"draft" \| "queued" \| "rendering" \| "pending_review" \| "rejected" \| "cancelled" \| "completed" \| "failed"` | 是 |  |
+| `cutCount` | `number` | 是 |  |
+| `approvedCount` | `number` | 否 |  |
+| `rejectedCount` | `number` | 否 |  |
+| `pendingCount` | `number` | 否 |  |
+| `queuedCount` | `number` | 否 |  |
+| `renderingCount` | `number` | 否 |  |
+| `failedCount` | `number` | 否 |  |
+| `firstApprovedLibraryAssetId` | `string \| null` | 否 |  |
+| `error` | `string` | 否 |  |
+| `latestErrorCode` | `string \| null` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
 ### `MixcutPickOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -8129,6 +8252,23 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
 
+### `MixcutRenderErrorOut`
+
+一次渲染失败的可读错误详情（受权限约束）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `renderId` | `string` | 是 |  |
+| `cutId` | `string` | 是 |  |
+| `orderId` | `string` | 是 |  |
+| `attempt` | `number` | 是 |  |
+| `code` | `string` | 否 |  |
+| `message` | `string` | 否 |  |
+| `stage` | `string` | 否 |  |
+| `exitCode` | `number \| null` | 否 |  |
+| `stderrTail` | `string \| null` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
+
 ### `MixcutRenderOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -8141,6 +8281,7 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 | `libraryAssetId` | `string` | 否 |  |
 | `durationSec` | `number \| null` | 否 |  |
 | `error` | `string` | 否 |  |
+| `errorCode` | `string` | 否 |  |
 
 ### `MixcutReviewBatchOut`
 
@@ -8265,6 +8406,18 @@ B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者�
 | `sortOrder` | `number` | 是 |  |
 | `assetCount` | `number` | 是 |  |
 | `frameworkCount` | `number` | 否 |  |
+
+### `MixcutTaskCenterPageOut`
+
+任务中心分页 + 各 phase 计数（计数忽略当前 phase 过滤）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutOrderSummaryOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `phaseCounts` | `Record<string, number>` | 否 |  |
 
 ### `MixcutTaxonomyNameIn`
 

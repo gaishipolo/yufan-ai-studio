@@ -332,6 +332,138 @@
         }
       }
     },
+    "/api/v1/mixcut/orders/summary": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "任务中心：工单轻量摘要",
+        "description": "列表只给状态与计数，不带 cuts/config；旧 `/orders` 保留。\n\n`phase` 与 `status` 互斥（同时传 400）；`phaseCounts` 只跟随权限与 `mine`，\n忽略当前 `phase` 过滤，供 tab/侧栏显示。",
+        "operationId": "order_summaries_api_v1_mixcut_orders_summary_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "phase",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "queued",
+                    "rendering",
+                    "pending_review",
+                    "rejected",
+                    "cancelled",
+                    "completed",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Phase"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Mine"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "createdAt_desc",
+                "createdAt_asc"
+              ],
+              "type": "string",
+              "default": "createdAt_desc",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "页码，从 1 开始",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "页码，从 1 开始"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "每页条数",
+              "default": 24,
+              "title": "Pagesize"
+            },
+            "description": "每页条数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutTaskCenterPageOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/orders/{order_id}": {
       "get": {
         "tags": [
@@ -714,6 +846,54 @@
         }
       }
     },
+    "/api/v1/mixcut/renders/{render_id}/error": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "渲染失败的受控错误详情",
+        "description": "code/message/stage/exitCode/stderrTail/createdAt（stderr 已脱敏且 ≤4KB）。",
+        "operationId": "render_error_api_v1_mixcut_renders__render_id__error_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "render_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Render Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutRenderErrorOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/cuts/{cut_id}/video": {
       "get": {
         "tags": [
@@ -757,6 +937,33 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/mixcut/review/orders/summary": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "审片：队列轻量摘要",
+        "description": "受派且处于 queued/rendering/pending_review 的工单摘要。\n\n比旧 `/review/orders`（只给 pending_review 的完整工单）多覆盖「渲染中」：\n重做后能自动看到重新排队/渲染的进度，且不装载 cuts/renders 全量。",
+        "operationId": "review_order_summaries_api_v1_mixcut_review_orders_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_MixcutOrderSummaryOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/mixcut/review/orders": {
@@ -14224,6 +14431,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutRemovedOut]"
       },
+      "ApiResponse_MixcutRenderErrorOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutRenderErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutRenderErrorOut]"
+      },
       "ApiResponse_MixcutReviewBatchOut_": {
         "properties": {
           "code": {
@@ -14277,6 +14511,33 @@
         },
         "type": "object",
         "title": "ApiResponse[MixcutTagOut]"
+      },
+      "ApiResponse_MixcutTaskCenterPageOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutTaskCenterPageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutTaskCenterPageOut]"
       },
       "ApiResponse_MixcutTaxonomyOut_": {
         "properties": {
@@ -15842,6 +16103,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[MixcutOrderOut]]"
+      },
+      "ApiResponse_list_MixcutOrderSummaryOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MixcutOrderSummaryOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[MixcutOrderSummaryOut]]"
       },
       "ApiResponse_list_MixcutProductOut__": {
         "properties": {
@@ -22628,6 +22920,169 @@
         "title": "MixcutOrderSegment",
         "description": "工单里的段：在配方上叠加本单的文件夹范围与手选例外。\n\n例外按**素材库原片 id** 记，不按引用 id：同一原片可能有多条引用（不同目录），\n用户想取消的是「这条素材」，而不是某一条组织关系。"
       },
+      "MixcutOrderSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid"
+          },
+          "ownerName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ownername"
+          },
+          "reviewerId": {
+            "type": "string",
+            "title": "Reviewerid"
+          },
+          "reviewerName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewername"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "queued",
+              "rendering",
+              "pending_review",
+              "rejected",
+              "cancelled",
+              "completed",
+              "failed"
+            ],
+            "title": "Phase"
+          },
+          "cutCount": {
+            "type": "integer",
+            "title": "Cutcount"
+          },
+          "approvedCount": {
+            "type": "integer",
+            "title": "Approvedcount",
+            "default": 0
+          },
+          "rejectedCount": {
+            "type": "integer",
+            "title": "Rejectedcount",
+            "default": 0
+          },
+          "pendingCount": {
+            "type": "integer",
+            "title": "Pendingcount",
+            "default": 0
+          },
+          "queuedCount": {
+            "type": "integer",
+            "title": "Queuedcount",
+            "default": 0
+          },
+          "renderingCount": {
+            "type": "integer",
+            "title": "Renderingcount",
+            "default": 0
+          },
+          "failedCount": {
+            "type": "integer",
+            "title": "Failedcount",
+            "default": 0
+          },
+          "firstApprovedLibraryAssetId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstapprovedlibraryassetid"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "latestErrorCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latesterrorcode"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submittedat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "ownerId",
+          "reviewerId",
+          "status",
+          "phase",
+          "cutCount",
+          "createdAt"
+        ],
+        "title": "MixcutOrderSummaryOut",
+        "description": "任务中心/审片队列的**轻量**工单摘要。\n\n刻意不复用 `MixcutOrderOut`：列表轮询只传状态与计数，不带\n`config/cuts/picks/renders/reviews`；「看成片」只给第一个已入库资产 id，\n详情再拉全量。"
+      },
       "MixcutPickOut": {
         "properties": {
           "segmentKey": {
@@ -23131,6 +23586,84 @@
         ],
         "title": "MixcutRemovedOut"
       },
+      "MixcutRenderErrorOut": {
+        "properties": {
+          "renderId": {
+            "type": "string",
+            "title": "Renderid"
+          },
+          "cutId": {
+            "type": "string",
+            "title": "Cutid"
+          },
+          "orderId": {
+            "type": "string",
+            "title": "Orderid"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "default": ""
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": "render"
+          },
+          "exitCode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exitcode"
+          },
+          "stderrTail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stderrtail"
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "renderId",
+          "cutId",
+          "orderId",
+          "attempt"
+        ],
+        "title": "MixcutRenderErrorOut",
+        "description": "一次渲染失败的可读错误详情（受权限约束）。"
+      },
       "MixcutRenderOut": {
         "properties": {
           "id": {
@@ -23179,6 +23712,11 @@
           "error": {
             "type": "string",
             "title": "Error",
+            "default": ""
+          },
+          "errorCode": {
+            "type": "string",
+            "title": "Errorcode",
             "default": ""
           }
         },
@@ -23608,6 +24146,42 @@
           "assetCount"
         ],
         "title": "MixcutTagOut"
+      },
+      "MixcutTaskCenterPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutOrderSummaryOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 24
+          },
+          "phaseCounts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Phasecounts"
+          }
+        },
+        "type": "object",
+        "title": "MixcutTaskCenterPageOut",
+        "description": "任务中心分页 + 各 phase 计数（计数忽略当前 phase 过滤）。"
       },
       "MixcutTaxonomyNameIn": {
         "properties": {

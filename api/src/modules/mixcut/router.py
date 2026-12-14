@@ -35,8 +35,10 @@ from modules.mixcut.dependencies import (
     MixcutOrderCreateDep,
     MixcutOrderReadDep,
     MixcutOrderServiceDep,
+    MixcutOrderSummaryServiceDep,
     MixcutOrderUpdateDep,
     MixcutOrderVideoAccessDep,
+    MixcutRenderErrorServiceDep,
     MixcutReviewDep,
     MixcutTaxonomyManageDep,
     MixcutVoiceoverTermsReadDep,
@@ -81,8 +83,11 @@ from modules.mixcut.schema import (
     MixcutOrderIn,
     MixcutOrderOut,
     MixcutOrderPatchIn,
+    MixcutOrderPhase,
     MixcutOrderReuseOut,
     MixcutOrderReviewOut,
+    MixcutOrderSummaryOut,
+    MixcutOrderSummarySort,
     MixcutPoolPreviewIn,
     MixcutPoolPreviewOut,
     MixcutProductIn,
@@ -90,11 +95,13 @@ from modules.mixcut.schema import (
     MixcutProductPatchIn,
     MixcutReferencedIdsOut,
     MixcutRemovedOut,
+    MixcutRenderErrorOut,
     MixcutReviewBatchOut,
     MixcutReviewerOut,
     MixcutReviewIn,
     MixcutTagCreateIn,
     MixcutTagOut,
+    MixcutTaskCenterPageOut,
     MixcutTaxonomyNameIn,
     MixcutTaxonomyOut,
     MixcutTaxonomyPatchIn,
@@ -224,6 +231,33 @@ async def list_orders(
     )
 
 
+@router.get("/orders/summary", summary="任务中心：工单轻量摘要")
+async def order_summaries(
+    service: MixcutOrderSummaryServiceDep,
+    actor: MixcutOrderReadDep,
+    page: PageDep,
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+    phase: Annotated[MixcutOrderPhase | None, Query()] = None,
+    mine: bool = False,
+    sort: Annotated[MixcutOrderSummarySort, Query()] = "createdAt_desc",
+) -> ApiResponse[MixcutTaskCenterPageOut]:
+    """列表只给状态与计数，不带 cuts/config；旧 `/orders` 保留。
+
+    `phase` 与 `status` 互斥（同时传 400）；`phaseCounts` 只跟随权限与 `mine`，
+    忽略当前 `phase` 过滤，供 tab/侧栏显示。
+    """
+    return ApiResponse.ok(
+        await service.page(
+            actor,
+            status=status_filter,
+            phase=phase,
+            mine=mine,
+            params=page,
+            sort=sort,
+        )
+    )
+
+
 @router.get("/orders/{order_id}", summary="混剪工单详情")
 async def get_order(
     order_id: str,
@@ -307,6 +341,16 @@ async def render_video(
     return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")
 
 
+@router.get("/renders/{render_id}/error", summary="渲染失败的受控错误详情")
+async def render_error(
+    render_id: str,
+    service: MixcutRenderErrorServiceDep,
+    actor: MixcutOrderVideoAccessDep,
+) -> ApiResponse[MixcutRenderErrorOut]:
+    """code/message/stage/exitCode/stderrTail/createdAt（stderr 已脱敏且 ≤4KB）。"""
+    return ApiResponse.ok(await service.get(actor, render_id))
+
+
 @router.get("/cuts/{cut_id}/video", summary="播放一条成片")
 async def cut_video(
     cut_id: str,
@@ -315,6 +359,19 @@ async def cut_video(
 ) -> StreamingResponse:
     key = await service.video_key_for_cut(actor, cut_id)
     return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")
+
+
+@router.get("/review/orders/summary", summary="审片：队列轻量摘要")
+async def review_order_summaries(
+    service: MixcutOrderSummaryServiceDep,
+    actor: MixcutReviewDep,
+) -> ApiResponse[list[MixcutOrderSummaryOut]]:
+    """受派且处于 queued/rendering/pending_review 的工单摘要。
+
+    比旧 `/review/orders`（只给 pending_review 的完整工单）多覆盖「渲染中」：
+    重做后能自动看到重新排队/渲染的进度，且不装载 cuts/renders 全量。
+    """
+    return ApiResponse.ok(await service.review_queue(actor))
 
 
 @router.get("/review/orders", summary="待审工单")

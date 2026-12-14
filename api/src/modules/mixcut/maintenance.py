@@ -12,6 +12,7 @@ from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_storage
 from modules.mixcut.models import MixcutAsset, MixcutAssetProjection, MixcutRender
+from modules.mixcut.render_errors import purge_expired_render_errors
 from modules.mixcut.service import refresh_asset_projections
 
 _TTL = timedelta(hours=24)
@@ -38,7 +39,9 @@ async def reclaim_temp_renders() -> None:
             await storage.delete(render.temp_key)
             render.temp_key = ""
             render.temp_size_bytes = 0
-        if rows:
+        # 30 天前的错误详情一起清空：与临时成片共用本轮巡检，不新增调度器。
+        purged = await purge_expired_render_errors(session)
+        if rows or purged:
             await session.commit()
 
 

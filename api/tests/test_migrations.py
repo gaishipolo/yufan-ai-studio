@@ -1033,3 +1033,54 @@ def test_asset_transcripts_table_has_composite_key_and_status_index(
     assert any(
         row[1] == "ix_mixcut_asset_transcripts_status" for row in indexes
     )
+
+
+def test_render_error_detail_column_is_nullable_and_old_rows_stay_null(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """批次2：升级后旧 render 的 error_detail 必须是 NULL，且列可空。"""
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "render-error-detail.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "c1a7d4e92b60")
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute(
+                "INSERT INTO mixcut_renders"
+                " (id, cut_id, order_id, attempt, status, progress, temp_key,"
+                " temp_size_bytes, duration, error_code, error, library_asset_id,"
+                " created_at, updated_at)"
+                " VALUES ('r_old', 'c_old', 'o_old', 1, 'failed', 0, '', 0, NULL,"
+                " 'RENDER_FAILED', '旧失败', '', '2026-01-01 00:00:00.000000',"
+                " '2026-01-01 00:00:00.000000')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+        conn = sqlite3.connect(db_file)
+        try:
+            detail = conn.execute(
+                "SELECT error_detail FROM mixcut_renders WHERE id = 'r_old'"
+            ).fetchone()
+            columns = {
+                row[1]: row[3]
+                for row in conn.execute("PRAGMA table_info('mixcut_renders')").fetchall()
+            }
+        finally:
+            conn.close()
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert detail == (None,), "旧数据升级后 error_detail 必须是 NULL"
+    assert columns["error_detail"] == 0, "error_detail 必须允许 NULL"

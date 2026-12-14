@@ -8,12 +8,36 @@ from fastapi import Depends
 
 from api.deps import SessionDep, require
 from core.context import CurrentUser
+from modules.mixcut.order_summary import MixcutOrderSummaryService
 from modules.mixcut.orders import MixcutOrderService
+from modules.mixcut.render_errors import MixcutRenderErrorService
 from modules.mixcut.service import MixcutAssetService
 
 
 def get_mixcut_service(session: SessionDep) -> MixcutAssetService:
     return MixcutAssetService(session)
+
+
+def get_mixcut_order_summary_service(
+    session: SessionDep,
+) -> MixcutOrderSummaryService:
+    return MixcutOrderSummaryService(session)
+
+
+MixcutOrderSummaryServiceDep = Annotated[
+    MixcutOrderSummaryService, Depends(get_mixcut_order_summary_service)
+]
+
+
+def get_mixcut_render_error_service(
+    session: SessionDep,
+) -> MixcutRenderErrorService:
+    return MixcutRenderErrorService(session)
+
+
+MixcutRenderErrorServiceDep = Annotated[
+    MixcutRenderErrorService, Depends(get_mixcut_render_error_service)
+]
 
 
 MixcutAssetServiceDep = Annotated[MixcutAssetService, Depends(get_mixcut_service)]
