@@ -344,7 +344,7 @@ class MixcutAssetTag(Base, UUIDMixin):
 
 
 class MixcutClassificationTask(Base, UUIDMixin, TimestampMixin):
-    """一次手动发起的批量分类运行（最多 10 条素材，串行调用）。
+    """一次手动发起的批量分类运行（最多 50 条素材；后台按每批 10 条拆成多个 job，串行调用）。
 
     **历史独立于素材**：任务与建议都不建外键、不随素材删除级联清理。删掉一条
     素材之后，"谁在什么时候用哪个模型给它判过什么" 仍然要查得到（对账与追溯

@@ -80,9 +80,11 @@ from modules.mixcut.classification import (
     video_media_type,
 )
 from modules.mixcut.classification_config import (
+    CLASSIFY_BATCH_SIZE,
     DEFAULT_BUDGET_SEC,
     check_extra_params,
     classify_job_timeout_sec,
+    classify_task_timeout_sec,
     require_video_model,
 )
 from modules.mixcut.classification_tasks import (
@@ -249,29 +251,50 @@ def _read_snapshot(task: MixcutClassificationTask) -> _Snapshot:
 # 与 `classification_config.CLASSIFY_JOB_NAME` 的一致性由用例钉住。
 @register_handler("mixcut.classify")
 async def classify_task(job: Job) -> None:
-    """`mixcut.classify`：整批（`taskId`）或单条重试（`taskId` + `suggestionId`）。
+    """`mixcut.classify`：整批（`taskId` + 可选 `batchIndex`）或单条重试。
 
-    两种 payload 共用一个 job 名：执行逻辑完全一样，差别只在「取几条」。
+    一次选择最多 50 条，发起方按 `CLASSIFY_BATCH_SIZE` 拆成多个 job；每个 job 的
+    payload 带 `batchIndex`，只处理自己的 `position` 区间。**没有 `batchIndex`
+    的旧 job 走 legacy 全任务逻辑**：部署窗口里队列可能还躺着升级前投递的任务。
     """
     task_id = str(job.payload.get("taskId") or "")
     suggestion_id = str(job.payload.get("suggestionId") or "")
     if not task_id:
         return
+    batch_index: int | None = None
+    raw_batch_index = job.payload.get("batchIndex")
+    if raw_batch_index is not None:
+        try:
+            batch_index = max(0, int(raw_batch_index))
+        except (TypeError, ValueError):
+            # 坏 payload（手改队列/旧版本序列化）：退回 legacy，而不是抛异常。
+            logger.warning("分类 job 的 batchIndex 不可解析，按 legacy 处理: %r", raw_batch_index)
     async with get_session_factory()() as session:
         if suggestion_id:
             await _run_single(session, task_id, suggestion_id)
         else:
-            await _run_task(session, task_id)
+            await _run_task(session, task_id, batch_index=batch_index)
+
+
+def _batch_range(total_count: int, batch_index: int | None) -> tuple[int | None, int | None]:
+    """本 job 负责的 position 半开区间 `[start, end)`；None 表示 legacy 全任务。"""
+    if batch_index is None:
+        return None, None
+    start = max(0, int(batch_index)) * CLASSIFY_BATCH_SIZE
+    return start, min(start + CLASSIFY_BATCH_SIZE, int(total_count))
 
 
 # --------------------------------------------------------------------------- #
 # 整批
 # --------------------------------------------------------------------------- #
-async def _run_task(session: AsyncSession, task_id: str) -> None:
+async def _run_task(
+    session: AsyncSession, task_id: str, *, batch_index: int | None = None
+) -> None:
     task = await _claim_task(session, task_id)
     if task is None:
         # 已取消 / 已结束 / 重复投递：重读状态是幂等的全部意义，什么都不做。
         return
+    position_start, position_end = _batch_range(task.total_count, batch_index)
 
     model = str(task.model or "")
     # rollback 会让身份映射里的 `task` 全部过期，收尾统一用提交前拍下的纯值。
@@ -300,7 +323,14 @@ async def _run_task(session: AsyncSession, task_id: str) -> None:
         )
         taxonomy = await load_taxonomy(session)
         await session.commit()
-        await _run_pending(session, task, snapshot, taxonomy)
+        await _run_pending(
+            session,
+            task,
+            snapshot,
+            taxonomy,
+            position_start=position_start,
+            position_end=position_end,
+        )
     except _TaskAborted as exc:
         message = str(exc)[:_TEXT_MAX]
         logger.warning("分类任务无法继续 task=%s：%s", task_id, message)
@@ -312,13 +342,33 @@ async def _run_task(session: AsyncSession, task_id: str) -> None:
             session, task_id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
         )
         return
-    except Exception:  # noqa: BLE001 - 整批兜底：任务不能停在 running
-        logger.exception("分类任务执行异常 task=%s", task_id)
+    except Exception:  # noqa: BLE001 - 兜底：任务不能停在 running
+        logger.exception("分类任务执行异常 task=%s batch=%s", task_id, batch_index)
         message = "分类任务执行异常中断，请稍后重试"
         await session.rollback()
-        await _fail_remaining(session, task_id, message, actor_id=actor_id)
+        if batch_index is None:
+            # legacy（升级前的旧 job）：保持「整任务失败」的旧语义。
+            await _fail_remaining(session, task_id, message, actor_id=actor_id)
+            await _finalize(
+                session, task_id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
+            )
+            return
+        # 批次级异常只失败本区间：别的批次的结果不能被一次异常一起废掉。
+        await _fail_remaining(
+            session,
+            task_id,
+            message,
+            actor_id=actor_id,
+            position_start=position_start,
+            position_end=position_end,
+        )
+        if await _has_active_suggestion(session, task_id):
+            # 其他批次还在 pending/running：计数照刷，终态留给最后一个收尾的人。
+            await refresh_task_counts(session, task_id)
+            await session.commit()
+            return
         await _finalize(
-            session, task_id, desired_status=str(ClassifyTaskStatus.FAILED), error=message
+            session, task_id, desired_status=str(ClassifyTaskStatus.COMPLETED)
         )
         return
 
@@ -335,18 +385,30 @@ async def _run_pending(
     task: MixcutClassificationTask,
     snapshot: _Snapshot,
     taxonomy: ClassificationTaxonomy,
+    *,
+    position_start: int | None = None,
+    position_end: int | None = None,
 ) -> None:
-    """按 position 逐条取待处理建议；每轮都重读任务状态（取消在这里生效）。"""
+    """按 position 逐条取待处理建议；每轮都重读任务状态（取消在这里生效）。
+
+    `position_start/end` = 本 job 负责的半开区间；None 表示 legacy 全任务。
+    区间过滤是**严格**的：每个 job 只处理自己那 10 条，job 超时才能按 10 条算。
+    """
     while True:
         if await _task_status(session, task.id) not in _ACTIVE_TASK_STATUSES:
             return
+        conditions = [
+            MixcutClassificationSuggestion.task_id == task.id,
+            MixcutClassificationSuggestion.status
+            == str(ClassifySuggestionStatus.PENDING),
+        ]
+        if position_start is not None:
+            conditions.append(MixcutClassificationSuggestion.position >= position_start)
+        if position_end is not None:
+            conditions.append(MixcutClassificationSuggestion.position < position_end)
         suggestion_id = await session.scalar(
             select(MixcutClassificationSuggestion.id)
-            .where(
-                MixcutClassificationSuggestion.task_id == task.id,
-                MixcutClassificationSuggestion.status
-                == str(ClassifySuggestionStatus.PENDING),
-            )
+            .where(*conditions)
             .order_by(
                 MixcutClassificationSuggestion.position,
                 MixcutClassificationSuggestion.id,
@@ -884,28 +946,42 @@ def _accumulate_usage(
 
 
 async def _fail_remaining(
-    session: AsyncSession, task_id: str, message: str, *, actor_id: str | None = None
+    session: AsyncSession,
+    task_id: str,
+    message: str,
+    *,
+    actor_id: str | None = None,
+    position_start: int | None = None,
+    position_end: int | None = None,
 ) -> None:
     """整批无法继续：把还没结论的条目一并判失败（保留「为什么」）。
 
     审计按 **UPDATE 真正命中的行** 写（`RETURNING`），不是按先读到的行写：
     「先 SELECT、再 UPDATE」之间，另一个执行者可能刚好把某条改成 `succeeded`，
     那条不会被这里改写，却会被报成「失败」——审计与建议行就对不上了。
+
+    `position_start/end` 非空时只处理本批次区间（批次级异常隔离）；None 保持
+    legacy「整个任务」语义。`_TaskAborted` 的任务级配置错误仍走全任务。
     """
     reason = (message or "")[:_TEXT_MAX]
+    conditions = [
+        MixcutClassificationSuggestion.task_id == task_id,
+        MixcutClassificationSuggestion.status.in_(
+            [
+                str(ClassifySuggestionStatus.PENDING),
+                str(ClassifySuggestionStatus.RUNNING),
+            ]
+        ),
+    ]
+    if position_start is not None:
+        conditions.append(MixcutClassificationSuggestion.position >= position_start)
+    if position_end is not None:
+        conditions.append(MixcutClassificationSuggestion.position < position_end)
     failed = cast(
         CursorResult[Any],
         await session.execute(
             update(MixcutClassificationSuggestion)
-            .where(
-                MixcutClassificationSuggestion.task_id == task_id,
-                MixcutClassificationSuggestion.status.in_(
-                    [
-                        str(ClassifySuggestionStatus.PENDING),
-                        str(ClassifySuggestionStatus.RUNNING),
-                    ]
-                ),
-            )
+            .where(*conditions)
             .values(
                 status=str(ClassifySuggestionStatus.FAILED),
                 error=reason,
@@ -1096,17 +1172,19 @@ async def _sweep_running_suggestions(session: AsyncSession, *, now: datetime) ->
 
 
 async def _sweep_stale_tasks(session: AsyncSession, *, now: datetime) -> int:
-    """把超过**整批 job 超时**仍是 `queued` / `running` 的任务收口成 `failed`。
+    """把超过**任务级超时**仍是 `queued` / `running` 的任务收口成 `failed`。
 
     两种卡法都在这里收口：队列驱动重启把 job 弄丢了（`queued` 永远没人取），
     或者 job 被队列超时取消但 handler 的收尾没写完（`running`）。不处理的话任务
     永远不是终态——审核视图进不去、失败条目不能重试，素材也可能被 `pending`
     建议一直占着。
 
-    阈值按每份任务快照的预算算（`budget_sec × 条数 + 收尾余量`），与入队时的
-    job 超时同源：正常执行的任务每落定一条都会刷新 `updated_at`，因此不会在
-    「另一条还在发请求」的时候被判死。`queued` 还额外给 `_QUEUED_GRACE_SEC`
-    宽限——job 没被取走时，前面可能排着一条很长的渲染。
+    阈值按每份任务快照的预算算（**批数 × 单批超时**，见 `classify_task_timeout_sec`），
+    与拆批入队同源：单个 job 只跑 10 条，50 条任务是 5 个 job，用「总条数 × 预算 +
+    一个余量」会少算每个批次的 60 秒收尾，最后一个 job 可能在正常收尾前被判死。
+    正常执行的任务每落定一条都会刷新 `updated_at`，因此不会在「另一条还在发请求」
+    的时候被判死。`queued` 还额外给 `_QUEUED_GRACE_SEC` 宽限——job 没被取走时，
+    前面可能排着一条很长的渲染。
     """
     active = [str(status) for status in CLASSIFY_TASK_ACTIVE_STATUSES]
     tasks = (
@@ -1126,7 +1204,7 @@ async def _sweep_stale_tasks(session: AsyncSession, *, now: datetime) -> int:
     for task in tasks:
         budget = _snapshot_budget(task)
         budgets[task.id] = budget
-        timeout = classify_job_timeout_sec(budget, max(1, int(task.total_count or 1)))
+        timeout = classify_task_timeout_sec(budget, int(task.total_count or 1))
         if task.status == str(ClassifyTaskStatus.QUEUED):
             # 还在排队：前面可能排着长任务，只有超过宽限才算「队列把 job 丢了」。
             timeout = max(timeout, _QUEUED_GRACE_SEC)

@@ -1090,10 +1090,10 @@ def test_apply_request_shape_is_validated(
         client,
         headers,
         task_id,
-        [{"suggestionId": f"ref-{index}", "categoryId": "cat_front"} for index in range(11)],
+        [{"suggestionId": f"ref-{index}", "categoryId": "cat_front"} for index in range(51)],
     )
     assert too_many.status_code == 422, too_many.text
-    assert "最多应用 10 条" in too_many.json()["message"]
+    assert "最多应用 50 条" in too_many.json()["message"]
 
 
 def test_apply_requires_classify_permission(

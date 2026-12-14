@@ -4,7 +4,7 @@
 `classification_worker` 里做。**应用**（`apply_suggestions`）是唯一在这里写素材的
 路径——人工审核确认后，才把建议里的类别/标签原子写进素材；建议本身永远不会自动
 应用。这样分开的理由是**钱**：发起一次错误的批量 = 立刻产生 N 次付费调用，而
-这几条校验（未分类、1–10 条、视频、50MB / 30 秒、视频模型）必须比任何一次请求
+这几条校验（未分类、1–50 条、视频、50MB / 30 秒、视频模型）必须比任何一次请求
 都早失败。
 
 ## 应用为什么逐条跳过而不是整批失败
@@ -79,8 +79,9 @@ from modules.mixcut.classification import (
     require_video_asset,
 )
 from modules.mixcut.classification_config import (
+    CLASSIFY_BATCH_SIZE,
     CLASSIFY_JOB_NAME,
-    MAX_CLASSIFY_BATCH_SIZE,
+    MAX_CLASSIFY_SELECTION_SIZE,
     classify_job_timeout_sec,
     require_video_model,
 )
@@ -122,7 +123,7 @@ from modules.mixcut.status import (
     ClassifyTaskStatus,
 )
 
-#: 报错里最多列几条素材名：一次 10 条全列出来会把 message 撑成一堵墙，
+#: 报错里最多列几条素材名：一次 50 条全列出来会把 message 撑成一堵墙，
 #: 前端弹窗只显示 message，排在后面的用户也看不到。
 _MAX_PROBLEM_ITEMS = 3
 
@@ -148,9 +149,9 @@ def _normalize_ids(asset_ids: Sequence[str]) -> list[str]:
         raise MixcutClassifyTaskInvalid("素材 id 不能为空，请重新选择后再发起")
     if not requested:
         raise MixcutClassifyTaskInvalid("请至少选择一条未分类素材再发起分类")
-    if len(requested) > MAX_CLASSIFY_BATCH_SIZE:
+    if len(requested) > MAX_CLASSIFY_SELECTION_SIZE:
         raise MixcutClassifyTaskInvalid(
-            f"一次最多分类 {MAX_CLASSIFY_BATCH_SIZE} 条素材，当前选了 {len(requested)} 条；"
+            f"一次最多分类 {MAX_CLASSIFY_SELECTION_SIZE} 条素材，当前选了 {len(requested)} 条；"
             "请分批发起"
         )
     if len(set(requested)) != len(requested):
@@ -340,7 +341,7 @@ async def _check_media(
     """原片可读、是视频、50MB / 30 秒内。
 
     与配置页测试共用 `classification` 里的同一组判断；这里只多做一件事：
-    把「哪一条不满足」拼进文案，因为一次最多 10 条，用户需要知道去掉哪一条。
+    把「哪一条不满足」拼进文案，因为一次最多 50 条，用户需要知道去掉哪一条。
     """
     lookup = get_library_lookup()
     library_ids = [row.library_asset_id for row in rows]
@@ -468,7 +469,7 @@ async def _task_payload(
     """任务出参（含发起人/应用人显示名）。
 
     名字一次批量取：发起人 + 本任务里所有应用人，最多 11 个 id，一次查询足够；
-    逐条现查会让一屏 10 条变成 10 个往返。名字只用于**展示**，不落库快照——
+    逐条现查会让一屏 50 条变成 50 个往返。名字只用于**展示**，不落库快照——
     账号改名后历史应显示当前昵称（与 usage 同一口径）。
     """
     names = await user_names(
@@ -554,15 +555,22 @@ async def audit_suggestion_finish(
     )
 
 
-async def _enqueue_task(task_id: str, *, budget_sec: float, item_count: int) -> None:
-    """整批入队：按任务 id 幂等，重复发起同一条任务只保留一条 job。"""
+async def _enqueue_task(
+    task_id: str, *, batch_index: int, budget_sec: float
+) -> None:
+    """按批次入队：键里带 `batchIndex`，同一批重复投递只保留一条 job。
+
+    每个 job 只负责自己的 10 条区间（worker 按 `batchIndex` 取 position 窗口），
+    所以 job 超时只按本批最多 `CLASSIFY_BATCH_SIZE` 条算，而不是总条数——总条数
+    乘进单批超时会让每个 job 都占着几小时的时限。
+    """
     await get_queue().enqueue(
         Job(
             name=CLASSIFY_JOB_NAME,
-            payload={"taskId": task_id},
-            idempotency_key=f"{CLASSIFY_JOB_NAME}:{task_id}",
+            payload={"taskId": task_id, "batchIndex": batch_index},
+            idempotency_key=f"{CLASSIFY_JOB_NAME}:{task_id}:{batch_index}",
             max_attempts=1,
-            timeout_sec=classify_job_timeout_sec(budget_sec, item_count),
+            timeout_sec=classify_job_timeout_sec(budget_sec, CLASSIFY_BATCH_SIZE),
         )
     )
 
@@ -687,15 +695,19 @@ async def create_task(
         ) from exc
 
     # 任务行先提交、再入队（与 `mixcut.render` 同一顺序）：worker 接手时第一件事
-    # 就是按 id 重读任务状态，取消与重复投递都在那里判断。`max_attempts=1`：
-    # 这条 job 失败就是失败，**不能靠队列自动重跑整批**——那等于把十次付费调用
-    # 再花一遍；失败的单条走显式重试接口。
+    # 就是按 id 重读任务状态，取消与重复投递都在那里判断。一次选择最多 50 条，
+    # 这里按 `CLASSIFY_BATCH_SIZE` 拆成多个 job（50 → 5 个），每个 job 只处理自己
+    # 的 position 区间。`max_attempts=1`：job 失败就是失败，**不能靠队列自动重跑
+    # 整批**——那等于把已经付过的调用再花一遍；失败的单条走显式重试接口。
+    # 任一批入队失败都走 `_fail_enqueue`：任务落库后不能停在 queued 挡住素材。
+    batch_count = -(-len(rows) // CLASSIFY_BATCH_SIZE)
     try:
-        await _enqueue_task(
-            task.id,
-            budget_sec=float(snapshot.get("budget_sec") or 0),
-            item_count=len(rows),
-        )
+        for batch_index in range(batch_count):
+            await _enqueue_task(
+                task.id,
+                batch_index=batch_index,
+                budget_sec=float(snapshot.get("budget_sec") or 0),
+            )
     except Exception:
         # 队列不可用：任务已经落库，不能留一个永远排队、还挡住这批素材的任务。
         logger.exception("分类任务入队失败 task=%s", task.id)
@@ -735,7 +747,7 @@ async def get_task(
 ) -> MixcutClassifyTaskOut:
     """任务 + 逐条建议。
 
-    `include_raw=False` 时不返回模型原始回复：一屏 10 条、每条几百到几千字，
+    `include_raw=False` 时不返回模型原始回复：一屏 50 条、每条几百到几千字，
     常态读取不需要它；要定位解析问题时再带 `includeRaw=true` 读一次。
 
     详情本身就是审计入口：谁（`createdByName`）、何时（`createdAt`/`appliedAt`）、
@@ -1059,17 +1071,18 @@ _NOT_APPLICABLE_REASONS: dict[str, str] = {
 
 
 def _normalize_apply_items(payload: MixcutClassifyApplyIn) -> list[_ApplyItem]:
-    """校验请求形状：1–10 条、建议 id 非空且不重复、类别空白归一为空。
+    """校验请求形状：1–50 条、建议 id 非空且不重复、类别空白归一为空。
 
-    与发起任务同一批上限：一个任务最多 10 条建议，应用也不该接受更多。
-    重复建议直接拒绝而不是静默去重：同一行写两次会让「应用了几条」与实际不一致。
+    与发起任务同一批上限（一次选择/应用最多 50 条）：apply 不调用模型，可以一次
+    提交整批建议；重复建议直接拒绝而不是静默去重，同一行写两次会让「应用了几条」
+    与实际不一致。
     """
     items = payload.items
     if not items:
         raise MixcutClassifyTaskInvalid("请至少选择一条要应用的建议")
-    if len(items) > MAX_CLASSIFY_BATCH_SIZE:
+    if len(items) > MAX_CLASSIFY_SELECTION_SIZE:
         raise MixcutClassifyTaskInvalid(
-            f"一次最多应用 {MAX_CLASSIFY_BATCH_SIZE} 条建议，当前提交了 {len(items)} 条"
+            f"一次最多应用 {MAX_CLASSIFY_SELECTION_SIZE} 条建议，当前提交了 {len(items)} 条"
         )
     normalized: list[_ApplyItem] = []
     seen: set[str] = set()

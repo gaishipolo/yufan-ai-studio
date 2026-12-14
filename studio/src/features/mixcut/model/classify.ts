@@ -7,8 +7,11 @@ import type { MixcutClassifyTaskOut } from '@/shared/api/schema';
  * 说明原因，真正的校验仍在服务端（原片大小读不到，只有后端能判）。
  */
 
-/** 与后端一致的单批上限：一次任务最多 10 次付费调用。 */
-export const CLASSIFY_BATCH_LIMIT = 10;
+/**
+ * 与后端一致的单次选择上限：一次任务最多 50 条（50 次付费调用）。
+ * 后台按每批 10 条自动拆成多个 job，前端只提交一次、只产生一条任务。
+ */
+export const CLASSIFY_SELECTION_LIMIT = 50;
 /** 与后端一致的时长上限（秒）；超过直接拒绝，不抽帧/压缩。 */
 export const CLASSIFY_MAX_DURATION_SEC = 30;
 
@@ -51,8 +54,8 @@ export function classifyBlockedReason(
   if (selectedCount === 0) return undefined;
   // 选择里有当前列表读不到的引用：不能拿旧 id 去发起（类别可能已经变了）。
   if (assets.length !== selectedCount) return '所选素材已不在当前列表，请重新选择';
-  if (assets.length > CLASSIFY_BATCH_LIMIT) {
-    return `单批最多 ${CLASSIFY_BATCH_LIMIT} 条，请减少选择`;
+  if (assets.length > CLASSIFY_SELECTION_LIMIT) {
+    return `单次最多 ${CLASSIFY_SELECTION_LIMIT} 条，请减少选择`;
   }
   if (assets.some((asset) => !!asset.categoryId)) {
     return '只能对全部未分类的素材发起 AI 分类';

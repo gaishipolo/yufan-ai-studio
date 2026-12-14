@@ -33,9 +33,13 @@ describe('AI 分类入口判定', () => {
     );
   });
 
-  it('超过 10 条与选择已不在当前列表都会被挡住', () => {
+  it('11–50 条允许；51 条与选择已不在当前列表都会被挡住', () => {
     const eleven = Array.from({ length: 11 }, () => VIDEO);
-    expect(classifyBlockedReason(eleven, 11, true)).toContain('最多 10 条');
+    expect(classifyBlockedReason(eleven, 11, true)).toBeUndefined();
+    const fifty = Array.from({ length: 50 }, () => VIDEO);
+    expect(classifyBlockedReason(fifty, 50, true)).toBeUndefined();
+    const fiftyOne = Array.from({ length: 51 }, () => VIDEO);
+    expect(classifyBlockedReason(fiftyOne, 51, true)).toContain('最多 50 条');
     expect(classifyBlockedReason([VIDEO], 2, true)).toContain('重新选择');
   });
 });

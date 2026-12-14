@@ -320,6 +320,12 @@ def _run_task(task_id: str, suggestion_id: str | None = None) -> None:
     asyncio.run(classification_worker.classify_task(Job(name="mixcut.classify", payload=payload)))
 
 
+def _run_batch(task_id: str, batch_index: int) -> None:
+    """按 T2 的真实 payload 跑一个批次 job。"""
+    payload: dict[str, Any] = {"taskId": task_id, "batchIndex": batch_index}
+    asyncio.run(classification_worker.classify_task(Job(name="mixcut.classify", payload=payload)))
+
+
 def _set_suggestion_status(task_id: str, status: str) -> list[str]:
     """把任务里的建议直接改成指定状态（模拟执行方已经跑过一轮）。"""
 
@@ -473,7 +479,7 @@ def test_worker_runs_items_serially_and_writes_every_result(
     )
 
     assert created["status"] == "queued"
-    assert f"mixcut.classify:{created['id']}" in _queued_task_keys()
+    assert f"mixcut.classify:{created['id']}:0" in _queued_task_keys()
 
     started = time.monotonic()
     _run_task(created["id"])
@@ -1826,3 +1832,264 @@ def test_stale_running_item_is_audited_without_body_text(
     assert "生产分类提示词" not in rendered
     assert "待分类-" not in rendered
     assert len(model.calls) == 1
+
+
+# --------------------------------------------------------------------------- #
+# T3 · 分批执行：每个 job 只处理自己的 position 区间
+# --------------------------------------------------------------------------- #
+def _many_references(
+    client: TestClient, headers: dict[str, str], owner_id: str, count: int
+) -> list[str]:
+    return [_video_reference(client, headers, owner_id) for _ in range(count)]
+
+
+def test_batch_jobs_only_process_their_own_position_window(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """6 条 + 批大小 2：三个 job 分别只处理 0–1 / 2–3 / 4–5，调用总数 6 不重复。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    references = _many_references(client, headers, owner_id, 6)
+    task_id = _create(client, headers, references)["id"]
+    monkeypatch.setattr(classification_worker, "CLASSIFY_BATCH_SIZE", 2)
+    model = _install_model(
+        monkeypatch, FakeModel([_answer("cat_front", []) for _ in range(6)])
+    )
+
+    _run_batch(task_id, 0)
+    assert len(model.calls) == 2
+    task = _task(client, headers, task_id)
+    assert [row["status"] for row in task["suggestions"]] == [
+        "succeeded",
+        "succeeded",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+    ]
+    assert task["status"] == "running", "其他批次未跑完时不能提前收口"
+
+    _run_batch(task_id, 1)
+    assert len(model.calls) == 4
+    statuses = [row["status"] for row in _task(client, headers, task_id)["suggestions"]]
+    assert statuses[:4] == ["succeeded"] * 4
+    assert statuses[4:] == ["pending", "pending"]
+
+    _run_batch(task_id, 2)
+    assert len(model.calls) == 6
+    task = _task(client, headers, task_id)
+    assert task["status"] == "completed"
+    assert [row["status"] for row in task["suggestions"]] == ["succeeded"] * 6
+    assert task["succeededCount"] == 6
+
+
+def test_duplicate_batch_delivery_does_not_call_the_model_again(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同一 batchIndex 被重复投递：区间内已没有 pending，第二次不产生调用。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    references = _many_references(client, headers, owner_id, 6)
+    task_id = _create(client, headers, references)["id"]
+    monkeypatch.setattr(classification_worker, "CLASSIFY_BATCH_SIZE", 2)
+    model = _install_model(
+        monkeypatch, FakeModel([_answer("cat_front", []) for _ in range(6)])
+    )
+
+    _run_batch(task_id, 0)
+    _run_batch(task_id, 0)
+
+    assert len(model.calls) == 2
+    task = _task(client, headers, task_id)
+    assert task["status"] == "running"
+    assert [row["status"] for row in task["suggestions"]] == [
+        "succeeded",
+        "succeeded",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+    ]
+
+
+def test_batch_exception_fails_only_its_window_and_task_still_completes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """batch 1 抛普通异常：只把 2–3 判失败；0/2 结果保留，最终 completed（失败计数）。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    references = _many_references(client, headers, owner_id, 6)
+    task_id = _create(client, headers, references)["id"]
+    monkeypatch.setattr(classification_worker, "CLASSIFY_BATCH_SIZE", 2)
+    model = _install_model(
+        monkeypatch, FakeModel([_answer("cat_front", []) for _ in range(4)])
+    )
+
+    real_run_pending = classification_worker._run_pending
+
+    async def failing_run_pending(
+        session: Any,
+        task: Any,
+        snapshot: Any,
+        taxonomy: Any,
+        *,
+        position_start: int | None = None,
+        position_end: int | None = None,
+    ) -> None:
+        if position_start == 2:
+            raise RuntimeError("batch boom")
+        await real_run_pending(
+            session,
+            task,
+            snapshot,
+            taxonomy,
+            position_start=position_start,
+            position_end=position_end,
+        )
+
+    monkeypatch.setattr(classification_worker, "_run_pending", failing_run_pending)
+
+    _run_batch(task_id, 0)
+    assert len(model.calls) == 2
+    _run_batch(task_id, 1)  # 区间异常 → 只失败 [2,4)
+    task = _task(client, headers, task_id)
+    assert [row["status"] for row in task["suggestions"]] == [
+        "succeeded",
+        "succeeded",
+        "failed",
+        "failed",
+        "pending",
+        "pending",
+    ]
+    assert task["status"] == "running", "还有别的批次没跑，不能整单收口"
+    assert len(model.calls) == 2, "异常批次一条都没发出去，且不自动重试"
+
+    _run_batch(task_id, 2)
+    assert len(model.calls) == 4
+    task = _task(client, headers, task_id)
+    assert task["status"] == "completed"
+    assert task["succeededCount"] == 4
+    assert task["failedCount"] == 2
+    assert [row["status"] for row in task["suggestions"]] == [
+        "succeeded",
+        "succeeded",
+        "failed",
+        "failed",
+        "succeeded",
+        "succeeded",
+    ]
+
+
+def test_batch_mode_per_item_parse_failure_continues_without_retry(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """单条解析失败只影响这一条；同批与后续批次继续，调用次数不增。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    references = _many_references(client, headers, owner_id, 4)
+    task_id = _create(client, headers, references)["id"]
+    monkeypatch.setattr(classification_worker, "CLASSIFY_BATCH_SIZE", 2)
+    model = _install_model(
+        monkeypatch,
+        FakeModel(
+            [
+                _answer("cat_front", []),
+                "我觉得是前段。",  # 解析失败：该条 failed，不自动重试
+                _answer("cat_front", []),
+                _answer("cat_front", []),
+            ]
+        ),
+    )
+
+    _run_batch(task_id, 0)
+    _run_batch(task_id, 1)
+
+    assert len(model.calls) == 4
+    task = _task(client, headers, task_id)
+    assert task["status"] == "completed"
+    assert task["failedCount"] == 1
+    assert [row["status"] for row in task["suggestions"]] == [
+        "succeeded",
+        "failed",
+        "succeeded",
+        "succeeded",
+    ]
+
+
+def test_batch_mode_task_abort_still_fails_the_whole_task(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """模型失去视频能力是任务级配置错误：多批次也整单失败、一条请求都不发。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    references = _many_references(client, headers, owner_id, 4)
+    task_id = _create(client, headers, references)["id"]
+    monkeypatch.setattr(classification_worker, "CLASSIFY_BATCH_SIZE", 2)
+    _drop_video_capability(monkeypatch)
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    _run_batch(task_id, 0)
+
+    assert len(model.calls) == 0
+    task = _task(client, headers, task_id)
+    assert task["status"] == "failed"
+    assert [row["status"] for row in task["suggestions"]] == ["failed"] * 4
+
+
+def test_cancelled_multi_job_task_skips_all_and_never_calls_the_model(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """取消之后剩下的批次 job 只读任务状态：全部 skipped，不产生任何付费调用。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    references = _many_references(client, headers, owner_id, 6)
+    task_id = _create(client, headers, references)["id"]
+    monkeypatch.setattr(classification_worker, "CLASSIFY_BATCH_SIZE", 2)
+    model = _install_model(monkeypatch, FakeModel([]))
+
+    cancelled = client.post(
+        f"{API}/mixcut/classification/tasks/{task_id}/cancel", headers=headers
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["data"]["status"] == "cancelled"
+
+    _run_batch(task_id, 0)
+    _run_batch(task_id, 1)
+    _run_batch(task_id, 2)
+
+    assert len(model.calls) == 0
+    task = _task(client, headers, task_id)
+    assert task["status"] == "cancelled"
+    assert [row["status"] for row in task["suggestions"]] == ["skipped"] * 6
+
+
+def test_fifty_items_run_across_five_batches_and_finish_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """50 条 = 5 个 10 条批次：每批 10 次调用，最后一次才收口；总计恰好 50 次。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    references = _many_references(client, headers, owner_id, 50)
+    task_id = _create(client, headers, references)["id"]
+    model = _install_model(
+        monkeypatch, FakeModel([_answer("cat_front", []) for _ in range(50)])
+    )
+
+    for batch_index in range(5):
+        _run_batch(task_id, batch_index)
+        assert len(model.calls) == (batch_index + 1) * 10
+        task = _task(client, headers, task_id)
+        expected_status = "completed" if batch_index == 4 else "running"
+        assert task["status"] == expected_status
+
+    task = _task(client, headers, task_id)
+    assert task["status"] == "completed"
+    assert task["succeededCount"] == 50
+    assert [row["status"] for row in task["suggestions"]] == ["succeeded"] * 50

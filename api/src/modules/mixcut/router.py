@@ -755,7 +755,8 @@ async def create_classification_task(
     _: None = Depends(
         rate_limit(
             "mixcut.classify.task",
-            # 一次任务 = 最多 10 次付费调用；按模块默认 60/min 太宽，收到 20/min。
+            # 一次任务最多 50 次付费调用（后台按每批 10 条自动分批）；
+            # 按模块默认 60/min 太宽，收到 20/min。
             limit=min(settings.rate_limit_default_per_min, 20),
         )
     ),
@@ -763,7 +764,8 @@ async def create_classification_task(
     """校验通过后建任务与逐条建议占位，状态 `queued`；本接口不调用模型。
 
     - 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；
-    - 素材：1–10 条、不能重复、全部未分类、全部视频、原片 ≤50MB 且 ≤30 秒；
+    - 素材：1–50 条（后台按每批 10 条自动分批）、不能重复、全部未分类、全部视频、
+      原片 ≤50MB 且 ≤30 秒；
     - 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；
     - 同一素材同时只能有一条待处理/运行中的建议（不重复计费）。
     """

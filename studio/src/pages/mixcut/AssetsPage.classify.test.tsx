@@ -297,8 +297,51 @@ describe('剪辑素材库 · AI 分类入口', () => {
     );
   });
 
+  it('一次可选 50 条：确认框显示 50 次调用，确认后只发一次 create', async () => {
+    const items = Array.from({ length: 50 }, (_, index) =>
+      asset({ id: `ref_many_${index}`, name: `批量${index + 1}.mp4` }),
+    );
+    listMock.mockReturnValue(queryOf(items));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: '全选本页' }));
+    expect(screen.getByText(/已选 50 条/)).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: /AI 分类/ });
+    expect(button).toBeEnabled();
+    await user.click(button);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('50 条')).toBeInTheDocument();
+    expect(within(dialog).getByText('50 次（每条 1 次）')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/后台按每批 10 条自动分批执行/),
+    ).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: '开始分类' }));
+
+    expect(createTaskMock).toHaveBeenCalledTimes(1);
+    const [variables] = createTaskMock.mock.calls[0] as [{ assetIds: string[] }];
+    expect(variables.assetIds).toHaveLength(50);
+    expect(variables.assetIds).toEqual(items.map((item) => item.id));
+  });
+
+  it('51 条被前端提前挡住并说明上限', async () => {
+    const items = Array.from({ length: 51 }, (_, index) =>
+      asset({ id: `ref_over_${index}`, name: `超量${index + 1}.mp4` }),
+    );
+    listMock.mockReturnValue(queryOf(items));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: '全选本页' }));
+
+    expect(screen.getByText(/已选 51 条/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /AI 分类/ })).toBeDisabled();
+    expect(screen.getByText('单次最多 50 条，请减少选择')).toBeInTheDocument();
+  });
+
   it('只有分类权限也能看到生产模型：确认弹窗不依赖 llm_config:read', async () => {
-    // 只给 classify，不给 manage / llm_config:read：仍要能勾选并在确认前看到模型。
     canMock.mockImplementation(
       (permission: string) => permission === 'mixcut:asset:classify',
     );

@@ -1252,7 +1252,7 @@ export interface MixcutClassificationSettingsOut {
 一次请求只处理这个任务里被勾选的条目；未出现的建议保持原状。批内某条冲突
 （素材已被人工分类、版本已变、标签非法等）不会让整批失败，结果里逐条给出原因。 */
 export interface MixcutClassifyApplyIn {
-  /** 要应用的建议及人工编辑后的类别/标签；1–10 条 */
+  /** 要应用的建议及人工编辑后的类别/标签；50 条以内 */
   items?: MixcutClassifyApplyItemIn[];
 }
 
@@ -1321,7 +1321,7 @@ export interface MixcutClassifyParsedOut {
 
 /** 一条素材的建议与它的执行结果。
 
-`raw_response` 默认不返回（可能几 KB，一屏 10 条纯浪费带宽）：
+`raw_response` 默认不返回（可能几 KB，一屏 50 条纯浪费带宽）：
 需要定位「模型问题还是解析问题」时带 `includeRaw=true` 再读。 */
 export interface MixcutClassifySuggestionOut {
   id: string;
@@ -1352,7 +1352,7 @@ export interface MixcutClassifySuggestionOut {
 只传素材：模型、提示词与参数来自 LLM 配置页保存的生产配置，并在发起时冻结
 成任务快照——否则「确认弹窗里的模型」和「真正发出去的模型」可能不是同一个。 */
 export interface MixcutClassifyTaskIn {
-  /** 剪辑素材引用 id 列表；10 条以内、重复直接拒绝（不去重）、且必须都是未分类视频 */
+  /** 剪辑素材引用 id 列表；50 条以内、重复直接拒绝（不去重）、且必须都是未分类视频 */
   assetIds?: string[];
 }
 
@@ -1399,7 +1399,7 @@ export interface MixcutClassifyTaskSettingsOut {
 /** 任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。
 
 刻意不带逐条建议：分页默认一页 24 条（素材库历史弹窗显式要 10 条）、每条最多
-10 条建议，全带上就是一页 240 行的读取，而这个页面只用来挑一条任务重新打开。
+50 条建议，全带上就是一页 1200 行的读取，而这个页面只用来挑一条任务重新打开。
 要看建议就点进去读详情。 */
 export interface MixcutClassifyTaskSummaryOut {
   id: string;

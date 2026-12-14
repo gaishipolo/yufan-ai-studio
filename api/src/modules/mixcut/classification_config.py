@@ -27,17 +27,23 @@ DEFAULT_MAX_TOKENS = 1024
 DEFAULT_TIMEOUT_SEC = 120.0
 DEFAULT_BUDGET_SEC = 180.0
 
-#: 单批最多几条素材。串行调用、逐条计费，所以按「一次能确认多少调用」来定；
-#: 与 `MIXCUT_MAX_RENDERING_ORDERS_PER_USER` 不同，它不是运维可调的并发闸门。
-MAX_CLASSIFY_BATCH_SIZE = 10
+#: 单个 job（一批）最多几条素材。串行调用、逐条计费，所以按「一次能确认多少
+#: 调用」来定；与 `MIXCUT_MAX_RENDERING_ORDERS_PER_USER` 不同，它不是运维可调
+#: 的并发闸门。一次选择超过这一批时由后端自动拆成多个 job（仍是同一条任务）。
+CLASSIFY_BATCH_SIZE = 10
+
+#: 一次选择/发起与应用建议的上限（用户 2026-12-14 拍板 50）。
+#: 发起时后端按 `CLASSIFY_BATCH_SIZE` 自动分批；apply 不调用模型，可一次提交 50。
+MAX_CLASSIFY_SELECTION_SIZE = 50
 
 #: 分类任务的 job 名（`workers.register_handler` 的 key，也是 `ModuleSpec.jobs` 的声明）。
 #: 与 `mixcut.render` 一样：发起方（API）与执行方（worker）都从这里取，改名只改一处。
 CLASSIFY_JOB_NAME = "mixcut.classify"
 
 #: 单条建议的 job 超时余量：读盘、拼提示词、落库都算在里面。
-#: 逐条预算是任务快照里的 `budget_sec`，串行最多 10 条，所以整批最坏耗时就是
-#: `budget_sec × 条数`；多给一分钟收尾，别让任务在写最后一条时被判超时。
+#: 逐条预算是任务快照里的 `budget_sec`，单个 job 串行最多 `CLASSIFY_BATCH_SIZE`
+#: 条，所以单个 job 最坏耗时就是 `budget_sec × 条数`；多给一分钟收尾，别让任务在
+#: 写最后一条时被判超时。
 CLASSIFY_JOB_MARGIN_SEC = 60.0
 
 #: system prompt 上限。与模板规格一样取 20000：多行提示词不是无限文本。
@@ -61,6 +67,19 @@ def classify_job_timeout_sec(budget_sec: float, item_count: int) -> float:
     items = max(1, int(item_count))
     budget = float(budget_sec) if budget_sec and budget_sec > 0 else DEFAULT_BUDGET_SEC
     return budget * items + CLASSIFY_JOB_MARGIN_SEC
+
+
+def classify_task_timeout_sec(budget_sec: float, item_count: int) -> float:
+    """任务级超时（sweep/巡检阈值）：批数 × 单批 job 超时。
+
+    一次任务最多 `ceil(item_count / CLASSIFY_BATCH_SIZE)` 个 job，顺序执行时最坏
+    墙钟就是「批数 × 单批超时」；并发槽位只会更短。不要把总条数直接乘进单批
+    公式——那会少算每个批次的 60 秒收尾余量。
+    """
+    items = max(1, int(item_count))
+    batches = -(-items // CLASSIFY_BATCH_SIZE)
+    batch_items = min(items, CLASSIFY_BATCH_SIZE)
+    return batches * classify_job_timeout_sec(budget_sec, batch_items)
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +169,7 @@ def check_extra_params(extra_params: Mapping[str, Any]) -> None:
 
 
 __all__ = [
+    "CLASSIFY_BATCH_SIZE",
     "CLASSIFY_JOB_MARGIN_SEC",
     "CLASSIFY_JOB_NAME",
     "DEFAULT_BUDGET_SEC",
@@ -157,7 +177,7 @@ __all__ = [
     "DEFAULT_SYSTEM_PROMPT",
     "DEFAULT_TEMPERATURE",
     "DEFAULT_TIMEOUT_SEC",
-    "MAX_CLASSIFY_BATCH_SIZE",
+    "MAX_CLASSIFY_SELECTION_SIZE",
     "MAX_MODEL_ID_LENGTH",
     "MAX_SYSTEM_PROMPT",
     "MAX_TOKENS_LIMIT",
@@ -165,6 +185,7 @@ __all__ = [
     "ClassificationSettings",
     "check_extra_params",
     "classify_job_timeout_sec",
+    "classify_task_timeout_sec",
     "defaults",
     "normalize_settings",
     "require_video_model",

@@ -480,10 +480,10 @@ def test_batch_size_limit_is_enforced(client: TestClient, monkeypatch: pytest.Mo
     _install_provider(monkeypatch)
     _save_settings(client, headers)
 
-    too_many = [f"ref{i}" for i in range(11)]
+    too_many = [f"ref{i}" for i in range(51)]
     response = _create(client, headers, too_many)
     assert response.status_code == 422, response.text
-    assert "最多分类 10 条" in response.json()["message"]
+    assert "最多分类 50 条" in response.json()["message"]
 
     empty = _create(client, headers, [])
     assert empty.status_code == 422, empty.text

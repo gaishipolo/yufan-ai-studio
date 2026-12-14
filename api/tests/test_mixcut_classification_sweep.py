@@ -446,3 +446,50 @@ def test_sweep_fails_a_stale_task_and_its_remaining_suggestions(
     finished = [entry for entry in _finishes(captured_audit)]
     assert [entry.detail["status"] for entry in finished] == ["failed"]
     assert finished[0].detail["asset_id"] == second
+
+# --------------------------------------------------------------------------- #
+# T3 · 任务级阈值按「批数 × 单批超时」算
+# --------------------------------------------------------------------------- #
+def test_sweep_task_timeout_uses_batch_count_for_fifty_items(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """50 条任务阈值 = 5 × 960 = 4800 秒；旧的 90×50+60（4560）会提前判死。"""
+    from modules.mixcut.classification_config import (
+        CLASSIFY_BATCH_SIZE,
+        classify_job_timeout_sec,
+        classify_task_timeout_sec,
+    )
+
+    assert classify_task_timeout_sec(90, 50) == 5 * classify_job_timeout_sec(
+        90, CLASSIFY_BATCH_SIZE
+    )
+    assert classify_task_timeout_sec(90, 50) == 4800
+
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    _save_settings(client, headers)
+    reference_id = _video_reference(client, headers, owner_id)
+    task_id = _create(client, headers, [reference_id])
+
+    async def set_total_count() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(MixcutClassificationTask, task_id)
+            assert row is not None
+            row.total_count = 50
+            await session.commit()
+
+    asyncio.run(set_total_count())
+
+    # 4700 秒 > 旧阈值 4560、< 新阈值 4800：巡检不能动它。
+    _set_task(task_id, status="running", age_sec=4700)
+    _sweep()
+    task = _task(client, headers, task_id)
+    assert task["status"] == "running"
+    assert [row["status"] for row in task["suggestions"]] == ["pending"]
+
+    # 4900 秒 > 新阈值：收口成 failed。
+    _set_task(task_id, age_sec=4900)
+    _sweep()
+    task = _task(client, headers, task_id)
+    assert task["status"] == "failed"
+    assert [row["status"] for row in task["suggestions"]] == ["failed"]

@@ -5,6 +5,7 @@ import type {
   MixcutAssetOut,
   MixcutCategoryOut,
   MixcutClassifyApplyOut,
+  MixcutClassifySuggestionOut,
   MixcutClassifyTaskOut,
   MixcutTagOut,
 } from '@/shared/api/schema';
@@ -152,6 +153,34 @@ function applyOut(patch: Partial<MixcutClassifyApplyOut>): MixcutClassifyApplyOu
   return { applied: 0, skipped: 0, results: [], task: TASK, ...patch };
 }
 
+/** 50 条批量建议：`failedFrom` 之后的状态为 failed（默认全部成功）。 */
+function batchSuggestions(
+  count: number,
+  failedFrom = count,
+): MixcutClassifySuggestionOut[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `sug_batch_${index}`,
+    assetId: `ref_batch_${index}`,
+    position: index,
+    status: index < failedFrom ? 'succeeded' : 'failed',
+    categoryId: index < failedFrom ? 'cat_front' : undefined,
+    tagIds: [],
+    error: index < failedFrom ? '' : '模型超时',
+  }));
+}
+
+function mockBulkAssetDetails(): void {
+  detailMock.mockImplementation((id: string) => ({
+    data: {
+      ...ASSETS.ref_a,
+      id,
+      libraryAssetId: `lib_${id}`,
+      name: `${id}.mp4`,
+    },
+    isError: false,
+  }));
+}
+
 function dialogElement(canClassify = true) {
   return (
     <ClassifyTaskDialog
@@ -275,6 +304,65 @@ describe('AI 分类 · 审核建议', () => {
       expect.anything(),
     );
     expect(toastMock).toHaveBeenCalledWith('已应用 2 条');
+  });
+
+  it('50 条建议可渲染，全选应用一次提交 50 条', async () => {
+    taskMock.mockReturnValue({
+      data: {
+        ...TASK,
+        totalCount: 50,
+        suggestions: batchSuggestions(50),
+      },
+      isError: false,
+      error: null,
+      isPending: false,
+    });
+    mockBulkAssetDetails();
+    applyMock.mockImplementation(
+      (_vars: unknown, options: { onSuccess: (out: MixcutClassifyApplyOut) => void }) =>
+        options.onSuccess(applyOut({ applied: 50 })),
+    );
+    const user = userEvent.setup();
+    renderDialog();
+
+    const review = await screen.findByRole('list', { name: '审核分类建议' });
+    expect(within(review).getAllByRole('listitem')).toHaveLength(50);
+    expect(screen.getByText('全选可应用（50）')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: '全选可应用建议' }));
+    await user.click(screen.getByRole('button', { name: '应用所选' }));
+
+    expect(applyMock).toHaveBeenCalledTimes(1);
+    const [variables] = applyMock.mock.calls[0] as [
+      { taskId: string; body: { items: { suggestionId: string }[] } },
+    ];
+    expect(variables.taskId).toBe('task_1');
+    expect(variables.body.items).toHaveLength(50);
+    expect(variables.body.items[0].suggestionId).toBe('sug_batch_0');
+    expect(variables.body.items[49].suggestionId).toBe('sug_batch_49');
+  });
+
+  it('50 条部分失败：进度计数与审核列表按真实状态渲染', async () => {
+    taskMock.mockReturnValue({
+      data: {
+        ...TASK,
+        totalCount: 50,
+        suggestions: batchSuggestions(50, 45),
+      },
+      isError: false,
+      error: null,
+      isPending: false,
+    });
+    mockBulkAssetDetails();
+    renderDialog();
+
+    // 有结论（成功 + 失败）就算完成：45 + 5 = 50 条全部收口。
+    expect(await screen.findByText('已完成 50 / 50')).toBeInTheDocument();
+    expect(screen.getByText('成功（未应用） 45')).toBeInTheDocument();
+    expect(screen.getByText('失败 5')).toBeInTheDocument();
+    const review = screen.getByRole('list', { name: '审核分类建议' });
+    expect(within(review).getAllByRole('listitem')).toHaveLength(50);
+    expect(within(review).getAllByText('模型超时')).toHaveLength(5);
   });
 
   it('应用后已定案条目立刻失去勾选，不会用旧集合再提交一次', async () => {

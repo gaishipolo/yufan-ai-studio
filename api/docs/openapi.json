@@ -2096,7 +2096,7 @@
           "混剪"
         ],
         "summary": "从未分类素材发起 AI 分类任务（排队，逐条产出建议）",
-        "description": "校验通过后建任务与逐条建议占位，状态 `queued`；本接口不调用模型。\n\n- 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；\n- 素材：1–10 条、不能重复、全部未分类、全部视频、原片 ≤50MB 且 ≤30 秒；\n- 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；\n- 同一素材同时只能有一条待处理/运行中的建议（不重复计费）。",
+        "description": "校验通过后建任务与逐条建议占位，状态 `queued`；本接口不调用模型。\n\n- 权限：`mixcut:asset:classify`（会花钱，与「管理素材」分开）；\n- 素材：1–50 条（后台按每批 10 条自动分批）、不能重复、全部未分类、全部视频、\n  原片 ≤50MB 且 ≤30 秒；\n- 模型：取 LLM 配置页保存的生产配置，必须已标记「视频」能力，发起时冻结成快照；\n- 同一素材同时只能有一条待处理/运行中的建议（不重复计费）。",
         "operationId": "create_classification_task_api_v1_mixcut_classification_tasks_post",
         "security": [
           {
@@ -21103,7 +21103,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "要应用的建议及人工编辑后的类别/标签；1–10 条"
+            "description": "要应用的建议及人工编辑后的类别/标签；50 条以内"
           }
         },
         "type": "object",
@@ -21429,7 +21429,7 @@
           "status"
         ],
         "title": "MixcutClassifySuggestionOut",
-        "description": "一条素材的建议与它的执行结果。\n\n`raw_response` 默认不返回（可能几 KB，一屏 10 条纯浪费带宽）：\n需要定位「模型问题还是解析问题」时带 `includeRaw=true` 再读。"
+        "description": "一条素材的建议与它的执行结果。\n\n`raw_response` 默认不返回（可能几 KB，一屏 50 条纯浪费带宽）：\n需要定位「模型问题还是解析问题」时带 `includeRaw=true` 再读。"
       },
       "MixcutClassifyTaskIn": {
         "properties": {
@@ -21439,7 +21439,7 @@
             },
             "type": "array",
             "title": "Assetids",
-            "description": "剪辑素材引用 id 列表；10 条以内、重复直接拒绝（不去重）、且必须都是未分类视频"
+            "description": "剪辑素材引用 id 列表；50 条以内、重复直接拒绝（不去重）、且必须都是未分类视频"
           }
         },
         "type": "object",
@@ -21688,7 +21688,7 @@
           "createdAt"
         ],
         "title": "MixcutClassifyTaskSummaryOut",
-        "description": "任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。\n\n刻意不带逐条建议：分页默认一页 24 条（素材库历史弹窗显式要 10 条）、每条最多\n10 条建议，全带上就是一页 240 行的读取，而这个页面只用来挑一条任务重新打开。\n要看建议就点进去读详情。"
+        "description": "任务历史列表里的一行：只回答「谁、何时、用哪个模型、几成几败」。\n\n刻意不带逐条建议：分页默认一页 24 条（素材库历史弹窗显式要 10 条）、每条最多\n50 条建议，全带上就是一页 1200 行的读取，而这个页面只用来挑一条任务重新打开。\n要看建议就点进去读详情。"
       },
       "MixcutClassifyTestIn": {
         "properties": {

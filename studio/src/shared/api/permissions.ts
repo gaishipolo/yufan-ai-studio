@@ -66,7 +66,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     group: '混剪',
     items: [
-      { code: 'mixcut:asset:classify', name: '发起、取消 AI 分类任务并应用分类建议', description: 'AI 分类会逐条调用付费视频模型（单批最多 10 条），因此与「管理剪辑素材」分开：能改素材标签不等于能花钱调用模型。' },
+      { code: 'mixcut:asset:classify', name: '发起、取消 AI 分类任务并应用分类建议', description: 'AI 分类会逐条调用付费视频模型（单次最多 50 条，后台每批 10 条自动分批），因此与「管理剪辑素材」分开：能改素材标签不等于能花钱调用模型。' },
       { code: 'mixcut:asset:manage', name: '管理剪辑素材（加入 / 移出 / 改类别标签）', description: '' },
       { code: 'mixcut:asset:read', name: '查看剪辑素材库', description: '含 AI 分类任务历史与逐条结果（与 `mixcut:asset:classify` 任一即可读）。' },
       { code: 'mixcut:framework:manage:any', name: '管理所有人的混剪框架', description: '' },
