@@ -497,3 +497,109 @@ def test_requeue_when_previous_executor_still_busy(
     )
     with pytest.raises(RateLimited):
         asyncio.run(driver_mod.LibTVProvider().submit(req))
+
+
+def test_half_uploaded_state_retries_upload_instead_of_deadlocking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """request.json 已写、status 仍 uploading 的半完成态必须重跑 upload。
+
+    真实故障：upload 阶段先落 request.json、最后才写 status=uploaded，中间
+    SMB 瞬时 EINVAL 让 update() 抛错，留下半完成态。旧判据只看文件存在就跳过
+    upload，随后撞 status 闸门抛「输入尚未完成上传审核」；重试走同一条路，
+    死锁，且修好的 EINVAL 重试永远没机会触发。这里钉住「状态才是权威判据」。
+    """
+    from infra.ai.base import Capability, GenerationRequest
+    from modules.model_driver.drivers import libtv as driver_mod
+    from modules.model_driver.libtv import executor
+    from modules.model_driver.libtv.state import ExecutorResult
+
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "inputs/request.json").write_text("{}", encoding="utf-8")
+    holder = {
+        "meta": LibTVState(
+            id="d" * 32,
+            status="uploading",  # 半完成态：文件在、状态没走到 uploaded
+            created_at=SINCE,
+            browser_url="http://127.0.0.1:9411",
+        )
+    }
+    stages: list[str] = []
+
+    async def fake_materialize(request: GenerationRequest) -> None:
+        return None
+
+    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+        stages.append(stage)
+        if stage == "upload":
+            holder["meta"] = holder["meta"].model_copy(update={"status": "uploaded"})
+        if stage == "submit":
+            holder["meta"] = holder["meta"].model_copy(update={"task_id": "up-1"})
+        return ExecutorResult(code="OK", stage=stage)
+
+    monkeypatch.setattr(driver_mod, "materialize", fake_materialize)
+    monkeypatch.setattr(executor, "run_path", lambda _: tmp_path)
+    monkeypatch.setattr(executor, "browser_for", lambda _: "http://127.0.0.1:9411")
+    monkeypatch.setattr(executor, "state", lambda _: holder["meta"])
+    monkeypatch.setattr(executor, "execute_stage", fake_execute_stage)
+
+    req = GenerationRequest(
+        capability=Capability.VIDEO,
+        model="libtv-wan3-replacement",
+        prompt=PROMPT,
+        params={"billingMode": "credits"},  # 通用入口：无 archiveRunId → generic=True
+        request_id="d" * 32,
+    )
+    result = asyncio.run(driver_mod.LibTVProvider()._submit_untracked(req))
+
+    assert result == "d" * 32 + ":up-1"
+    assert stages == ["upload", "submit"], "半完成态应先重跑 upload 再提交，不能跳过 upload"
+
+
+def test_uploaded_state_does_not_reupload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """已 uploaded 且 request.json 在：不得重复上传（幂等，避免无谓重传素材）。"""
+    from infra.ai.base import Capability, GenerationRequest
+    from modules.model_driver.drivers import libtv as driver_mod
+    from modules.model_driver.libtv import executor
+    from modules.model_driver.libtv.state import ExecutorResult
+
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "inputs/request.json").write_text("{}", encoding="utf-8")
+    holder = {
+        "meta": LibTVState(
+            id="e" * 32,
+            status="uploaded",
+            created_at=SINCE,
+            browser_url="http://127.0.0.1:9411",
+        )
+    }
+    stages: list[str] = []
+
+    async def fake_materialize(request: GenerationRequest) -> None:
+        return None
+
+    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+        stages.append(stage)
+        if stage == "submit":
+            holder["meta"] = holder["meta"].model_copy(update={"task_id": "up-2"})
+        return ExecutorResult(code="OK", stage=stage)
+
+    monkeypatch.setattr(driver_mod, "materialize", fake_materialize)
+    monkeypatch.setattr(executor, "run_path", lambda _: tmp_path)
+    monkeypatch.setattr(executor, "browser_for", lambda _: "http://127.0.0.1:9411")
+    monkeypatch.setattr(executor, "state", lambda _: holder["meta"])
+    monkeypatch.setattr(executor, "execute_stage", fake_execute_stage)
+
+    req = GenerationRequest(
+        capability=Capability.VIDEO,
+        model="libtv-wan3-replacement",
+        prompt=PROMPT,
+        params={"billingMode": "credits"},  # 通用入口：无 archiveRunId → generic=True
+        request_id="e" * 32,
+    )
+    result = asyncio.run(driver_mod.LibTVProvider()._submit_untracked(req))
+
+    assert result == "e" * 32 + ":up-2"
+    assert stages == ["submit"], "已 uploaded 不应重跑 upload"
