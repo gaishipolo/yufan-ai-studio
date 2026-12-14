@@ -12,8 +12,11 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core import audit
@@ -73,6 +76,7 @@ from modules.mixcut.models import (
     MixcutRender,
     MixcutReview,
     MixcutSegmentPool,
+    MixcutSubmitLock,
 )
 from modules.mixcut.pools import (
     PoolAsset,
@@ -1250,7 +1254,15 @@ class MixcutOrderService:
         reason: str,
         on_reject: str | None,
     ) -> MixcutOrderOut:
-        cut = await self.session.get(MixcutCut, cut_id)
+        # 先锁 cut 再判断状态：两个并发通过同一剪辑时，第二个事务等第一个提交后
+        # 用 `populate_existing` 重读，看到 approved/discarded → 409，不重复入库。
+        # SQLite 忽略 `FOR UPDATE`，那里只靠状态检查做顺序回归。
+        cut = await self.session.scalar(
+            select(MixcutCut)
+            .where(MixcutCut.id == cut_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if cut is None:
             raise MixcutOrderNotFound()
         order = await self.session.get(MixcutOrder, cut.order_id)
@@ -1308,12 +1320,21 @@ class MixcutOrderService:
             raise MixcutOrderNotFound()
         if order.reviewer_id != actor.id and not actor.has("mixcut:order:read:any"):
             raise MixcutOrderForbidden()
+        # 批量通过只对「整单待审」有意义：渲染中/已结束的工单即使残留待审片子，
+        # 也不能从这里越级推进（单条审片仍按 cut 状态走，那是刻意保留的差异）。
+        if order.status != MixcutStatus.PENDING_REVIEW:
+            raise MixcutOrderState(details={"reason": "只有待审工单可以批量通过"})
         cuts = (
             await self.session.scalars(
-                select(MixcutCut).where(
+                select(MixcutCut)
+                .where(
                     MixcutCut.order_id == order.id,
                     MixcutCut.status == MixcutStatus.PENDING_REVIEW,
                 )
+                # 按 id 升序加锁：批量与单条审片互斥，且多行锁顺序固定不死锁。
+                .order_by(MixcutCut.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
         ).all()
         results: list[MixcutReviewResultOut] = []
@@ -1352,6 +1373,10 @@ class MixcutOrderService:
         return MixcutReviewBatchOut(results=results)
 
     async def _approve_cut(self, cut: MixcutCut, order: MixcutOrder) -> str:
+        # 两条路径（单条 review_cut / 批量 approve_all）的最终防线：拿到的 cut
+        # 可能已被并发事务推进过，状态不是 pending_review 就不再入库。
+        if cut.status != MixcutStatus.PENDING_REVIEW:
+            raise MixcutOrderState(details={"reason": "这条不在待审状态"})
         render = await self.session.scalar(
             select(MixcutRender)
             .where(MixcutRender.cut_id == cut.id, MixcutRender.status == MixcutStatus.SUCCEEDED)
@@ -1361,14 +1386,19 @@ class MixcutOrderService:
         if render is None or not render.temp_key:
             raise MixcutRenderNotReady()
         ingest = get_library_ingest()
+        # 入库失败时 session 可能已经处于「必须 rollback」状态，属性访问会触发
+        # 惰性刷新并抛 PendingRollbackError，把真正的 502 盖掉。先把 id 存成
+        # 字符串，日志与异常路径就不再碰 ORM 属性。
+        order_id = str(order.id)
+        cut_id = str(cut.id)
         # 入库口按协议自行提交草稿行；确认只 flush，审片终态随外层事务一起提交。
         try:
             result = await ingest.ingest_generated(
                 self.session,
                 IngestRequest(
                     source_module="mixcut",
-                    source_task_id=cut.id,
-                    source_key=f"mixcut:{order.id}:{cut.id}:{render.id}",
+                    source_task_id=cut_id,
+                    source_key=f"mixcut:{order_id}:{cut_id}:{render.id}",
                     kind=LibraryAssetKind.VIDEO,
                     owner_id=order.owner_id,
                     name=f"{order.title}-第{cut.index + 1}条",
@@ -1380,7 +1410,7 @@ class MixcutOrderService:
                 ),
             )
         except Exception as exc:  # noqa: BLE001 - 入库失败必须回 502 且保持待审
-            logger.exception("混剪成片入库失败 order=%s cut=%s", order.id, cut.id)
+            logger.exception("混剪成片入库失败 order=%s cut=%s", order_id, cut_id)
             raise MixcutIngestFailed() from exc
         if not await ingest.confirm_generated(self.session, result.asset_id):
             raise MixcutIngestFailed()
@@ -1753,6 +1783,26 @@ class MixcutOrderService:
         limit = self.settings.mixcut_max_rendering_orders_per_user
         if limit <= 0:
             return
+        # 「先 count 再插入」的窗口会让 50 个并发提交一起看到 0 条在途、一起通过。
+        # 同一 owner 的容量校验先串行化：upsert 锁行 → `FOR UPDATE` → count。
+        # 锁在事务提交时释放，后来的事务能看到前面已提交的 rendering 单。
+        statement: Any = (
+            sqlite_insert(MixcutSubmitLock)
+            if self.settings.is_sqlite
+            else pg_insert(MixcutSubmitLock)
+        )
+        await self.session.execute(
+            statement.values(owner_id=owner_id).on_conflict_do_nothing(
+                index_elements=[MixcutSubmitLock.owner_id]
+            )
+        )
+        # SQLite 忽略 `FOR UPDATE`（与 `service.py::_lock_projection_rows` 同口径），
+        # 并发语义只在 PG 上成立；SQLite 用例只保留顺序回归。
+        await self.session.execute(
+            select(MixcutSubmitLock.owner_id)
+            .where(MixcutSubmitLock.owner_id == owner_id)
+            .with_for_update()
+        )
         stmt = select(func.count()).select_from(MixcutOrder).where(
             MixcutOrder.owner_id == owner_id,
             MixcutOrder.status == MixcutStatus.RENDERING,

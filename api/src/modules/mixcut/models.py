@@ -310,6 +310,23 @@ class MixcutReview(Base, UUIDMixin, TimestampMixin):
     reason: Mapped[str] = mapped_column(String(300), default="", nullable=False)
 
 
+class MixcutSubmitLock(Base):
+    """混剪提交容量锁：每 owner 一行，容量校验前 `SELECT ... FOR UPDATE`。
+
+    **为什么需要一张表**：`_assert_render_capacity` 是「先 count 再插入」，
+    50 个并发提交会一起看到 0 条在途、一起通过，超过单人在途上限。
+    PG 的行锁必须落在一行已提交的记录上（`FOR UPDATE` 不能锁「不存在的行」），
+    所以先 `INSERT ... ON CONFLICT DO NOTHING` 确保 owner 行存在，再锁它。
+    同一 owner 的提交/重试/驳回重做因此串行化，锁在事务提交时释放。
+
+    没有时间戳与业务字段：锁行只做互斥，长期保留、不需要清理。
+    """
+
+    __tablename__ = "mixcut_submit_locks"
+
+    owner_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+
+
 class MixcutAssetTag(Base, UUIDMixin):
     """标签挂在**引用**上，不是原片上：同一原片的两条引用可以有不同标签。"""
 

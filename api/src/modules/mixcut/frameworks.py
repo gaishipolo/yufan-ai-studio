@@ -31,7 +31,10 @@ class MixcutSegment(CamelModel):
     #:
     #: 字段挂在框架段上而不是工单段：「每段多长」是配方的一部分（规则 = 选哪些
     #: 素材、每段多长、什么顺序），框架复用时自然带着它，工单段继承同一个字段。
-    clip_duration_sec: float | None = Field(default=None, gt=0)
+    #:
+    #: `allow_inf_nan=False`：`gt=0` 拦不住 Infinity（`inf > 0` 成立）。放进去会
+    #: 原样落库、回显又被 JSON 序列化写成 null，等于「发 Infinity 收 null」。
+    clip_duration_sec: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     #: 整段倍速（0.5–2，默认 1）。输出时长 = 源片段时长 / speed（ADR-0005）。
     speed: float = Field(default=1, ge=0.5, le=2)
     #: 整段音量（0–2，默认 1=原声；0=静音）。只影响渲染音频链。
