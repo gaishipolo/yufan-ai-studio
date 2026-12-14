@@ -10,7 +10,10 @@ import type {
   MixcutLimitsOut,
   MixcutOrderConfig,
   MixcutOrderOut,
+  MixcutOrderSummaryOut,
+  MixcutRenderErrorOut,
   MixcutTagOut,
+  MixcutTaskCenterPageOut,
   MixcutVoiceoverStatusOut,
   MixcutVoiceoverTermOut,
   Page,
@@ -68,6 +71,100 @@ const ASSETS: Record<string, MixcutAssetOut> = {
     createdAt: '2026-12-04T00:00:00Z',
   },
 };
+
+/* 任务中心/审片演示数据：静态、可重复；phase 与后端 B1a 派生口径一致。
+   演示身份固定，`mine` 不改变结果。 */
+const DEMO_ORDER_SUMMARIES: MixcutOrderSummaryOut[] = [
+  {
+    id: 'demo_order_queued',
+    title: '演示工单 · 排队中',
+    ownerId: 'demo',
+    ownerName: '演示管理员',
+    reviewerId: 'demo_reviewer',
+    reviewerName: '演示审片人',
+    status: 'rendering',
+    phase: 'queued',
+    cutCount: 3,
+    queuedCount: 3,
+    createdAt: '2026-12-10T02:00:00Z',
+  },
+  {
+    id: 'demo_order_rendering',
+    title: '演示工单 · 渲染中',
+    ownerId: 'demo',
+    ownerName: '演示管理员',
+    reviewerId: 'demo_reviewer',
+    reviewerName: '演示审片人',
+    status: 'rendering',
+    phase: 'rendering',
+    cutCount: 2,
+    queuedCount: 1,
+    renderingCount: 1,
+    createdAt: '2026-12-10T01:00:00Z',
+  },
+  {
+    id: 'demo_order_pending',
+    title: '演示工单 · 待审片',
+    ownerId: 'demo',
+    ownerName: '演示管理员',
+    reviewerId: 'demo_reviewer',
+    reviewerName: '演示审片人',
+    status: 'pending_review',
+    phase: 'pending_review',
+    cutCount: 2,
+    pendingCount: 2,
+    createdAt: '2026-12-09T23:00:00Z',
+  },
+  {
+    id: 'demo_order_completed',
+    title: '演示工单 · 已完成',
+    ownerId: 'demo',
+    ownerName: '演示管理员',
+    reviewerId: 'demo_reviewer',
+    reviewerName: '演示审片人',
+    status: 'completed',
+    phase: 'completed',
+    cutCount: 2,
+    approvedCount: 2,
+    firstApprovedLibraryAssetId: 'demo_lib_1',
+    createdAt: '2026-12-09T22:00:00Z',
+  },
+  {
+    id: 'demo_order_failed',
+    title: '演示工单 · 渲染失败',
+    ownerId: 'demo',
+    ownerName: '演示管理员',
+    reviewerId: 'demo_reviewer',
+    reviewerName: '演示审片人',
+    status: 'failed',
+    phase: 'failed',
+    cutCount: 1,
+    failedCount: 1,
+    error: 'ffmpeg 退出码 1',
+    latestErrorCode: 'FFMPEG_FAILED',
+    createdAt: '2026-12-09T21:00:00Z',
+  },
+];
+
+const ORDER_PHASES = [
+  'draft',
+  'queued',
+  'rendering',
+  'pending_review',
+  'rejected',
+  'cancelled',
+  'completed',
+  'failed',
+] as const;
+
+function summaryPhaseCounts(): Record<string, number> {
+  return Object.fromEntries(
+    ORDER_PHASES.map((phase) => [
+      phase,
+      DEMO_ORDER_SUMMARIES.filter((order) => order.phase === phase).length,
+    ]),
+  );
+}
 
 const DEMO_SUGGESTIONS: MixcutClassifySuggestionOut[] = [
   {
@@ -317,6 +414,60 @@ export const routes: MockRoute[] = [
     pattern: /^\/mixcut\/limits$/,
     handler: (): MixcutLimitsOut => ({
       cutMaxDurationSec: DEMO_GLOBAL_CUT_MAX_DURATION_SEC,
+    }),
+  },
+  {
+    method: 'GET',
+    // 任务中心轻量摘要：phase/status 互斥由后端保证；mock 里 status 优先互斥处理。
+    pattern: /^\/mixcut\/orders\/summary$/,
+    handler: (ctx): MixcutTaskCenterPageOut => {
+      const phase = String(ctx.params.phase ?? '');
+      const status = String(ctx.params.status ?? '');
+      let rows = DEMO_ORDER_SUMMARIES;
+      if (phase) rows = rows.filter((order) => order.phase === phase);
+      else if (status) rows = rows.filter((order) => order.status === status);
+      const sort = String(ctx.params.sort ?? 'createdAt_desc');
+      rows = [...rows].sort((left, right) =>
+        sort === 'createdAt_asc'
+          ? left.createdAt.localeCompare(right.createdAt)
+          : right.createdAt.localeCompare(left.createdAt),
+      );
+      const page = Math.max(1, Number(ctx.params.page ?? 1) || 1);
+      const pageSize = Math.max(1, Number(ctx.params.pageSize ?? 24) || 24);
+      return {
+        items: rows.slice((page - 1) * pageSize, page * pageSize),
+        total: rows.length,
+        page,
+        pageSize,
+        phaseCounts: summaryPhaseCounts(),
+      };
+    },
+  },
+  {
+    method: 'GET',
+    // 审片队列：只给渲染/排队/待审三类（重做后能自动看到进度）。
+    pattern: /^\/mixcut\/review\/orders\/summary$/,
+    handler: (): MixcutOrderSummaryOut[] =>
+      DEMO_ORDER_SUMMARIES.filter((order) =>
+        ['queued', 'rendering', 'pending_review'].includes(order.phase),
+      ),
+  },
+  {
+    method: 'GET',
+    // 渲染错误详情：受控 code/message/stderrTail（无真实后端时用于弹窗演示）。
+    pattern: /^\/mixcut\/renders\/([^/]+)\/error$/,
+    handler: (ctx): MixcutRenderErrorOut => ({
+      renderId: ctx.path.split('/')[3] ?? 'demo_render_failed',
+      cutId: 'demo_cut_failed',
+      orderId: 'demo_order_failed',
+      attempt: 2,
+      code: 'FFMPEG_FAILED',
+      message: '渲染失败，请重试',
+      stage: 'render',
+      exitCode: 1,
+      stderrTail:
+        'ffmpeg version 9.0.2\nError: Invalid data found when processing input',
+      createdAt: '2026-12-14T01:00:00Z',
     }),
   },
   {
