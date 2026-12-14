@@ -22,12 +22,36 @@ export async function withRunLock(run,action) {
   try {return await action();}
   finally {await lock.close();const {unlink}=await import('node:fs/promises');await unlink(lockfile);}
 }
+/* SMB/UNC 网络盘上 readdir 偶发瞬时 EINVAL：目录项正被并发写入时，
+   libuv 的 scandir 会短暂失败（实测同一目录 PowerShell/.NET 可读、随后自愈）。
+   校验和遍历不该因为一次枚举抖动就让整条上传阶段失败：
+   先有限退避重试；仍读不到就返回 null，由调用方保留上一版该目录的校验和。 */
+async function readdirResilient(dir, attempts = 4) {
+  let transient = false;
+  for (let i = 0; i < attempts; i++) {
+    try { return await readdir(dir, {withFileTypes:true}); }
+    catch (error) {
+      transient = /EINVAL|EPERM|EBUSY|EACCES|resource busy|being used/i.test(
+        `${error?.code ?? ''} ${error?.message ?? error}`);
+      if (!transient) throw error;
+      if (i < attempts - 1) await new Promise(resolve => setTimeout(resolve, 100 * (i + 1)));
+    }
+  }
+  return null; // 重试耗尽，交给调用方跳过（保留旧校验和）
+}
 export async function update(run, changes) {
-  const meta = {...await load(run),...changes,updated_at:now()};
-  const checksums = {};
+  const prior = await load(run);
+  const meta = {...prior,...changes,updated_at:now()};
+  // 某目录读不到时保留它的旧条目，不制造「Input snapshot changed」假阳性；
+  // 能读到的目录则整段重建，避免残留已删除文件的陈旧校验和。
+  const checksums = {...(prior.file_checksums ?? {})};
+  const skipped = [];
   for (const folder of ['inputs','outputs','records','review','code']) {
     async function visit(relative) {
-      for (const entry of await readdir(path.join(run,relative),{withFileTypes:true})) {
+      const entries = await readdirResilient(path.join(run,relative));
+      if (entries === null) { skipped.push(relative); return; }
+      for (const name of Object.keys(checksums)) if (name === relative || name.startsWith(relative+'/')) delete checksums[name];
+      for (const entry of entries) {
         const name=relative+'/'+entry.name;
         if (entry.isDirectory()) await visit(name);
         else if (entry.isFile() && !/\.(lock|download|tmp)$/.test(name)) checksums[name]=sha(await readFile(path.join(run,name)));
@@ -36,6 +60,7 @@ export async function update(run, changes) {
     await visit(folder);
   }
   meta.file_checksums=checksums;
+  if (skipped.length) meta.checksum_skipped=skipped; else delete meta.checksum_skipped;
   await save(path.join(run,'run.json'),meta);
   await writeFile(path.join(run,'00_本次调用说明.md'),[
     '# LibTV 本地调用', '',

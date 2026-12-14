@@ -119,14 +119,17 @@ export function resolveStatus(progress) {
 
 /* SMB 共享盘上 `writeFile(tmp) + rename` 偶发 EPERM/EBUSY：那是瞬时文件锁，
    不是任务失败。只重放「可重放的写状态」动作；其它异常原样抛出，绝不把写失败
-   伪装成成功。3 次仍失败就按原来的 ADAPTER_FAILED 处理。 */
-export async function withTransientWriteRetry(action, attempts = 3) {
+   伪装成成功。重试仍失败就按原来的 ADAPTER_FAILED 处理。 */
+export async function withTransientWriteRetry(action, attempts = 4) {
   for (let attempt = 0; ; attempt++) {
     try {return await action();}
     catch (error) {
-      const transient = /EPERM|EBUSY|EACCES|resource busy|being used/i.test(String(error?.message ?? error));
+      // EINVAL：SMB 网络盘上 libuv scandir 对正在写入的目录会瞬时报
+      //「EINVAL: invalid argument, scandir ...」，实测片刻后自愈，值得重试。
+      const transient = /EINVAL|EPERM|EBUSY|EACCES|resource busy|being used/i.test(
+        `${error?.code ?? ''} ${error?.message ?? error}`);
       if (!transient || attempt >= attempts - 1) throw error;
-      await new Promise(resolve => setTimeout(resolve, 80 * (attempt + 1)));
+      await new Promise(resolve => setTimeout(resolve, 120 * (attempt + 1)));
     }
   }
 }
