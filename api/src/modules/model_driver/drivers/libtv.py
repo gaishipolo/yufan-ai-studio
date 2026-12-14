@@ -385,14 +385,24 @@ class LibTVProvider:
             value = request.request_id
         path = await asyncio.to_thread(executor.run_path, value)
         account = await asyncio.to_thread(executor.browser_for, path)
-        if generic and not await asyncio.to_thread(_request_ready, path):
-            # `upload` 只做「传素材 + 估价」，不向上游下单；`submit` 才是花钱
-            # 的那一步。缺了它，桥接层会读不到 `inputs/request.json`，报一个
-            # 和用户输入完全无关的 ENOENT。
+        previous = await asyncio.to_thread(executor.state, path)
+        # upload 是否完成，唯一权威是 run.json 的 status，不是 request.json 在不在。
+        # upload 先写 request.json（bridge.mjs:367）、最后才写 status=uploaded（:378）；
+        # 中间失败（SMB 瞬时 EINVAL、素材审核没过）会留下「文件在、status 仍 uploading」
+        # 的半完成态。旧判据只看文件 → 跳过 upload → 撞 status 闸门 → 报「输入尚未完成
+        # 上传审核」，而重试走同一条路 = 死锁，点多少次都同一句，修好的 EINVAL 重试也
+        # 没机会触发。prepared/uploading 一律重跑 upload（幂等：审核通过的素材不重传），
+        # 要么走到 uploaded，要么经 _stage_failure 透出真正的失败原因。
+        if generic and (
+            not await asyncio.to_thread(_request_ready, path)
+            or previous.status in ("prepared", "uploading")
+        ):
             upload = await executor.execute_stage(value, "upload")
             if upload.code != "OK":
                 raise _stage_failure(upload, value, account)
-        previous = await asyncio.to_thread(executor.state, path)
+            # upload 会改 status（uploading→uploaded/waiting_free/service_error），
+            # 后续闸门必须读最新状态，否则又把刚写好的状态误判成半完成。
+            previous = await asyncio.to_thread(executor.state, path)
         if previous.task_id:
             return f"{value}:{previous.task_id}"
         if previous.status in ("submission_unknown", "submitting"):

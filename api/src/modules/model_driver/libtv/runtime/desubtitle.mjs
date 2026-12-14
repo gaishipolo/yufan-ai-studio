@@ -57,7 +57,7 @@ async function currentProjectId() {
   try {
     const tabs = await (await fetch(new URL('/json/list', account), {signal: AbortSignal.timeout(4000)})).json();
     for (const tab of tabs) {
-      const match = /liblib\.tv\/canvas\?[^#]*projectId=([0-9a-f]{32})/i.exec(tab.url ?? '');
+      const match = /(?:liblib\.tv|libtv\.com)\/canvas\?[^#]*projectId=([0-9a-f]{32})/i.exec(tab.url ?? '');
       if (match) return match[1];
     }
   } catch { /* 交给下面的报错 */ }
