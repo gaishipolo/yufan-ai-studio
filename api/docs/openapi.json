@@ -5369,6 +5369,58 @@
         }
       }
     },
+    "/api/v1/teardown/insights": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "AI 洞察统计与已缓存结论",
+        "operationId": "get_insights_api_v1_teardown_insights_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownInsightOverviewOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/insights/summary": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "生成 AI 洞察归纳（按数据指纹缓存）",
+        "operationId": "create_insight_summary_api_v1_teardown_insights_summary_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownInsightSummaryOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [
@@ -17699,6 +17751,60 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownCompetitorOut]"
+      },
+      "ApiResponse_TeardownInsightOverviewOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownInsightOverviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownInsightOverviewOut]"
+      },
+      "ApiResponse_TeardownInsightSummaryOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownInsightSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownInsightSummaryOut]"
       },
       "ApiResponse_TeardownLanAddressOut_": {
         "properties": {
@@ -31743,6 +31849,311 @@
           "name"
         ],
         "title": "TeardownCompetitorWithCountOut"
+      },
+      "TeardownInsightOverviewOut": {
+        "properties": {
+          "stats": {
+            "$ref": "#/components/schemas/TeardownInsightStatsOut"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownInsightSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "stats"
+        ],
+        "title": "TeardownInsightOverviewOut"
+      },
+      "TeardownInsightPatternOut": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "title": "TeardownInsightPatternOut"
+      },
+      "TeardownInsightSegmentCountOut": {
+        "properties": {
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tagid"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownInsightSegmentCountOut"
+      },
+      "TeardownInsightStageCountOut": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": "unmarked"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownInsightStageCountOut"
+      },
+      "TeardownInsightStatsOut": {
+        "properties": {
+          "totalVideos": {
+            "type": "integer",
+            "title": "Totalvideos",
+            "default": 0
+          },
+          "totalShots": {
+            "type": "integer",
+            "title": "Totalshots",
+            "default": 0
+          },
+          "totalSegments": {
+            "type": "integer",
+            "title": "Totalsegments",
+            "default": 0
+          },
+          "stageCounts": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownInsightStageCountOut"
+            },
+            "type": "array",
+            "title": "Stagecounts"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownInsightSegmentCountOut"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "videoTags": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownInsightTagGroupCountOut"
+            },
+            "type": "array",
+            "title": "Videotags"
+          },
+          "functionTags": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownInsightTagCountOut"
+            },
+            "type": "array",
+            "title": "Functiontags"
+          },
+          "structures": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownInsightStructureOut"
+            },
+            "type": "array",
+            "title": "Structures"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownInsightVideoOut"
+            },
+            "type": "array",
+            "title": "Videos"
+          }
+        },
+        "type": "object",
+        "title": "TeardownInsightStatsOut"
+      },
+      "TeardownInsightStructureOut": {
+        "properties": {
+          "formula": {
+            "type": "string",
+            "title": "Formula",
+            "default": ""
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          },
+          "titles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Titles"
+          }
+        },
+        "type": "object",
+        "title": "TeardownInsightStructureOut"
+      },
+      "TeardownInsightSummaryOut": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          },
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownInsightPatternOut"
+            },
+            "type": "array",
+            "title": "Patterns"
+          },
+          "learnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Learnings"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "createdAt"
+        ],
+        "title": "TeardownInsightSummaryOut"
+      },
+      "TeardownInsightTagCountOut": {
+        "properties": {
+          "tagId": {
+            "type": "string",
+            "title": "Tagid",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownInsightTagCountOut"
+      },
+      "TeardownInsightTagGroupCountOut": {
+        "properties": {
+          "groupId": {
+            "type": "string",
+            "title": "Groupid",
+            "default": ""
+          },
+          "groupName": {
+            "type": "string",
+            "title": "Groupname",
+            "default": ""
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownInsightTagCountOut"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "title": "TeardownInsightTagGroupCountOut"
+      },
+      "TeardownInsightVideoOut": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId",
+          "reportId",
+          "title"
+        ],
+        "title": "TeardownInsightVideoOut"
       },
       "TeardownLanAddressOut": {
         "properties": {

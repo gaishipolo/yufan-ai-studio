@@ -430,3 +430,75 @@ class TeardownScriptOut(CamelModel):
 
 class TeardownScriptUpdateIn(CamelModel):
     script: ScriptBodyIn
+
+# ---------------- AI 洞察 ----------------
+
+
+class TeardownInsightStageCountOut(CamelModel):
+    stage: str = "unmarked"
+    label: str = ""
+    count: int = 0
+
+
+class TeardownInsightSegmentCountOut(CamelModel):
+    tag_id: str | None = None
+    label: str = ""
+    stage: str | None = None
+    count: int = 0
+
+
+class TeardownInsightTagCountOut(CamelModel):
+    tag_id: str = ""
+    name: str = ""
+    count: int = 0
+
+
+class TeardownInsightTagGroupCountOut(CamelModel):
+    group_id: str = ""
+    group_name: str = ""
+    tags: list[TeardownInsightTagCountOut] = Field(default_factory=list)
+
+
+class TeardownInsightStructureOut(CamelModel):
+    formula: str = ""
+    count: int = 0
+    titles: list[str] = Field(default_factory=list)
+
+
+class TeardownInsightVideoOut(CamelModel):
+    item_id: str
+    report_id: str
+    title: str
+    duration_sec: float = 0.0
+
+
+class TeardownInsightStatsOut(CamelModel):
+    total_videos: int = 0
+    total_shots: int = 0
+    total_segments: int = 0
+    stage_counts: list[TeardownInsightStageCountOut] = Field(default_factory=list)
+    segments: list[TeardownInsightSegmentCountOut] = Field(default_factory=list)
+    video_tags: list[TeardownInsightTagGroupCountOut] = Field(default_factory=list)
+    function_tags: list[TeardownInsightTagCountOut] = Field(default_factory=list)
+    structures: list[TeardownInsightStructureOut] = Field(default_factory=list)
+    videos: list[TeardownInsightVideoOut] = Field(default_factory=list)
+
+
+class TeardownInsightPatternOut(CamelModel):
+    title: str = ""
+    detail: str = ""
+    evidence: list[str] = Field(default_factory=list)
+
+
+class TeardownInsightSummaryOut(CamelModel):
+    summary: str = ""
+    patterns: list[TeardownInsightPatternOut] = Field(default_factory=list)
+    learnings: list[str] = Field(default_factory=list)
+    model: str = ""
+    created_at: UtcDateTime
+
+
+class TeardownInsightOverviewOut(CamelModel):
+    stats: TeardownInsightStatsOut
+    summary: TeardownInsightSummaryOut | None = None
+    fingerprint: str = ""

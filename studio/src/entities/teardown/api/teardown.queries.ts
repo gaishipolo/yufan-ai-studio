@@ -3,6 +3,8 @@ import { teardownApi } from './teardown.api';
 import type {
   ComparisonView,
   CreativeItemView,
+  InsightOverview,
+  InsightSummary,
   OwnershipKind,
   ReportTagUpdateInput,
   ScriptBody,
@@ -29,6 +31,7 @@ export const teardownKeys = {
   remake: ['teardown', 'remake'] as const,
   script: (id: string) => ['teardown', 'script', id] as const,
   lan: (path: string) => ['teardown', 'lan', path] as const,
+  insight: ['teardown', 'insight'] as const,
 };
 
 /* ---------------- 创意库 ---------------- */
@@ -54,6 +57,7 @@ export function useDeleteCreative() {
       void qc.invalidateQueries({ queryKey: teardownKeys.products });
       void qc.invalidateQueries({ queryKey: teardownKeys.competitors });
       void qc.invalidateQueries({ queryKey: teardownKeys.remake });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insight });
     },
   });
 }
@@ -304,6 +308,7 @@ export function useCreateReport() {
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insight });
     },
   });
 }
@@ -317,6 +322,7 @@ export function useUpdateReportTags() {
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insight });
     },
   });
 }
@@ -400,5 +406,24 @@ export function useLanAddress(path: string, enabled = true) {
     queryKey: teardownKeys.lan(path),
     queryFn: () => teardownApi.mobile.lanAddress(path),
     enabled,
+  });
+}
+
+/* ---------------- AI 洞察 ---------------- */
+
+export function useInsightOverview() {
+  return useQuery({ queryKey: teardownKeys.insight, queryFn: teardownApi.insights.overview });
+}
+
+export function useGenerateInsight() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => teardownApi.insights.summarize(),
+    onSuccess: (summary: InsightSummary) => {
+      qc.setQueryData<InsightOverview>(teardownKeys.insight, (old) =>
+        old ? { ...old, summary } : old,
+      );
+      void qc.invalidateQueries({ queryKey: teardownKeys.insight });
+    },
   });
 }

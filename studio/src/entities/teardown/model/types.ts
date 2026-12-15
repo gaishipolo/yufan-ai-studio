@@ -336,3 +336,73 @@ export interface ReportTagUpdateInput {
   shotFunctionTags?: { shotIndex: number; tagIds: string[] }[];
   segmentTags?: { segmentIndex: number; tagId: string | null }[];
 }
+
+export interface InsightStageCount {
+  stage: 'opening' | 'middle' | 'ending' | 'unmarked';
+  label: string;
+  count: number;
+}
+
+export interface InsightSegmentCount {
+  tagId: string | null;
+  label: string;
+  stage: 'opening' | 'middle' | 'ending' | 'unmarked' | null;
+  count: number;
+}
+
+export interface InsightTagCount {
+  tagId: string;
+  name: string;
+  count: number;
+}
+
+export interface InsightTagGroupCount {
+  groupId: string;
+  groupName: string;
+  tags: InsightTagCount[];
+}
+
+export interface InsightStructure {
+  formula: string;
+  count: number;
+  titles: string[];
+}
+
+export interface InsightVideo {
+  itemId: string;
+  reportId: string;
+  title: string;
+  durationSec: number;
+}
+
+export interface InsightStats {
+  totalVideos: number;
+  totalShots: number;
+  totalSegments: number;
+  stageCounts: InsightStageCount[];
+  segments: InsightSegmentCount[];
+  videoTags: InsightTagGroupCount[];
+  functionTags: InsightTagCount[];
+  structures: InsightStructure[];
+  videos: InsightVideo[];
+}
+
+export interface InsightPattern {
+  title: string;
+  detail: string;
+  evidence: string[];
+}
+
+export interface InsightSummary {
+  summary: string;
+  patterns: InsightPattern[];
+  learnings: string[];
+  model: string;
+  createdAt: string;
+}
+
+export interface InsightOverview {
+  stats: InsightStats;
+  summary: InsightSummary | null;
+  fingerprint: string;
+}

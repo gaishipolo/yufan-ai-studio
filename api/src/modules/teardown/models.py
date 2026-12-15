@@ -130,6 +130,16 @@ class TeardownScript(Base, UUIDMixin, TimestampMixin):
     model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
 
 
+class TeardownInsight(Base, UUIDMixin, TimestampMixin):
+    """AI 洞察缓存：fingerprint = 参与统计的报告集合与更新时间摘要。"""
+
+    __tablename__ = "teardown_insights"
+
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    result: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+
+
 class TeardownRemakeItem(Base, TimestampMixin):
     """翻拍片单：只记录被收藏的创意视频，标题/封面等读取时从创意上取。"""
 

@@ -62,4 +62,8 @@ export const teardownPaths = {
   mobile: {
     lanAddress: P + '/lan-address',
   },
+  insight: {
+    overview: P + '/insights',
+    summarize: P + '/insights/summary',
+  },
 };

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **282** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **284** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 64 | 见下方 `4.8` |
-| 创意拆解 | 44 | 见下方 `4.9` |
+| 创意拆解 | 46 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 48 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3363,7 +3363,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（44 个）
+### 4.9 创意拆解（46 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3385,6 +3385,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（未接入） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
+| `GET` | `/api/v1/teardown/insights` | AI 洞察统计与已缓存结论 | 🔒 |
+| `POST` | `/api/v1/teardown/insights/summary` | 生成 AI 洞察归纳（按数据指纹缓存） | 🔒 |
 | `POST` | `/api/v1/teardown/items/{item_id}/reports` | 发起拆解 | 🔒 |
 | `GET` | `/api/v1/teardown/items/{item_id}/reports` | 某条创意视频的报告列表 | 🔒 |
 | `GET` | `/api/v1/teardown/lan-address` | 手机看片局域网地址 | 🔒 |
@@ -3865,6 +3867,32 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `status` | `string` | 否 |  |
+
+#### `GET /api/v1/teardown/insights`
+
+**AI 洞察统计与已缓存结论**
+
+**响应** `ApiResponse<TeardownInsightOverviewOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `stats` | `TeardownInsightStatsOut` | 是 |  |
+| `summary` | `TeardownInsightSummaryOut \| null` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/insights/summary`
+
+**生成 AI 洞察归纳（按数据指纹缓存）**
+
+**响应** `ApiResponse<TeardownInsightSummaryOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `summary` | `string` | 否 |  |
+| `patterns` | `TeardownInsightPatternOut[]` | 否 |  |
+| `learnings` | `string[]` | 否 |  |
+| `model` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
 
 #### `POST /api/v1/teardown/items/{item_id}/reports`
 
@@ -10831,6 +10859,96 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `note` | `string` | 否 |  |
 | `creativeCount` | `number` | 否 |  |
 | `reportCount` | `number` | 否 |  |
+
+### `TeardownInsightOverviewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `stats` | `TeardownInsightStatsOut` | 是 |  |
+| `summary` | `TeardownInsightSummaryOut \| null` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+
+### `TeardownInsightPatternOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 否 |  |
+| `detail` | `string` | 否 |  |
+| `evidence` | `string[]` | 否 |  |
+
+### `TeardownInsightSegmentCountOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `tagId` | `string \| null` | 否 |  |
+| `label` | `string` | 否 |  |
+| `stage` | `string \| null` | 否 |  |
+| `count` | `number` | 否 |  |
+
+### `TeardownInsightStageCountOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `stage` | `string` | 否 |  |
+| `label` | `string` | 否 |  |
+| `count` | `number` | 否 |  |
+
+### `TeardownInsightStatsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `totalVideos` | `number` | 否 |  |
+| `totalShots` | `number` | 否 |  |
+| `totalSegments` | `number` | 否 |  |
+| `stageCounts` | `TeardownInsightStageCountOut[]` | 否 |  |
+| `segments` | `TeardownInsightSegmentCountOut[]` | 否 |  |
+| `videoTags` | `TeardownInsightTagGroupCountOut[]` | 否 |  |
+| `functionTags` | `TeardownInsightTagCountOut[]` | 否 |  |
+| `structures` | `TeardownInsightStructureOut[]` | 否 |  |
+| `videos` | `TeardownInsightVideoOut[]` | 否 |  |
+
+### `TeardownInsightStructureOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `formula` | `string` | 否 |  |
+| `count` | `number` | 否 |  |
+| `titles` | `string[]` | 否 |  |
+
+### `TeardownInsightSummaryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `summary` | `string` | 否 |  |
+| `patterns` | `TeardownInsightPatternOut[]` | 否 |  |
+| `learnings` | `string[]` | 否 |  |
+| `model` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `TeardownInsightTagCountOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `tagId` | `string` | 否 |  |
+| `name` | `string` | 否 |  |
+| `count` | `number` | 否 |  |
+
+### `TeardownInsightTagGroupCountOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `groupId` | `string` | 否 |  |
+| `groupName` | `string` | 否 |  |
+| `tags` | `TeardownInsightTagCountOut[]` | 否 |  |
+
+### `TeardownInsightVideoOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `durationSec` | `number` | 否 |  |
 
 ### `TeardownLanAddressOut`
 

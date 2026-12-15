@@ -5,6 +5,8 @@ import type {
   Competitor,
   ComparisonView,
   CreativeItemView,
+  InsightOverview,
+  InsightSummary,
   LanAddress,
   OwnershipKind,
   Product,
@@ -126,5 +128,9 @@ export const teardownApi = {
   },
   mobile: {
     lanAddress: (path: string) => api.get<LanAddress>(p.mobile.lanAddress, { path }),
+  },
+  insights: {
+    overview: () => api.get<InsightOverview>(p.insight.overview),
+    summarize: () => api.post<InsightSummary>(p.insight.summarize, {}, { timeout: 180_000 }),
   },
 };

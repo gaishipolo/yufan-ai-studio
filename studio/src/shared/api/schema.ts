@@ -3198,6 +3198,86 @@ export interface TeardownCompetitorWithCountOut {
   reportCount?: number;
 }
 
+/** TeardownInsightOverviewOut */
+export interface TeardownInsightOverviewOut {
+  stats: TeardownInsightStatsOut;
+  summary?: TeardownInsightSummaryOut | null;
+  fingerprint?: string;
+}
+
+/** TeardownInsightPatternOut */
+export interface TeardownInsightPatternOut {
+  title?: string;
+  detail?: string;
+  evidence?: string[];
+}
+
+/** TeardownInsightSegmentCountOut */
+export interface TeardownInsightSegmentCountOut {
+  tagId?: string | null;
+  label?: string;
+  stage?: string | null;
+  count?: number;
+}
+
+/** TeardownInsightStageCountOut */
+export interface TeardownInsightStageCountOut {
+  stage?: string;
+  label?: string;
+  count?: number;
+}
+
+/** TeardownInsightStatsOut */
+export interface TeardownInsightStatsOut {
+  totalVideos?: number;
+  totalShots?: number;
+  totalSegments?: number;
+  stageCounts?: TeardownInsightStageCountOut[];
+  segments?: TeardownInsightSegmentCountOut[];
+  videoTags?: TeardownInsightTagGroupCountOut[];
+  functionTags?: TeardownInsightTagCountOut[];
+  structures?: TeardownInsightStructureOut[];
+  videos?: TeardownInsightVideoOut[];
+}
+
+/** TeardownInsightStructureOut */
+export interface TeardownInsightStructureOut {
+  formula?: string;
+  count?: number;
+  titles?: string[];
+}
+
+/** TeardownInsightSummaryOut */
+export interface TeardownInsightSummaryOut {
+  summary?: string;
+  patterns?: TeardownInsightPatternOut[];
+  learnings?: string[];
+  model?: string;
+  createdAt: string;
+}
+
+/** TeardownInsightTagCountOut */
+export interface TeardownInsightTagCountOut {
+  tagId?: string;
+  name?: string;
+  count?: number;
+}
+
+/** TeardownInsightTagGroupCountOut */
+export interface TeardownInsightTagGroupCountOut {
+  groupId?: string;
+  groupName?: string;
+  tags?: TeardownInsightTagCountOut[];
+}
+
+/** TeardownInsightVideoOut */
+export interface TeardownInsightVideoOut {
+  itemId: string;
+  reportId: string;
+  title: string;
+  durationSec?: number;
+}
+
 /** TeardownLanAddressOut */
 export interface TeardownLanAddressOut {
   url?: string;
@@ -4565,6 +4645,10 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
   /** 设置有米云采集状态 */
   "PUT /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
+  /** AI 洞察统计与已缓存结论 */
+  "GET /api/v1/teardown/insights": TeardownInsightOverviewOut;
+  /** 生成 AI 洞察归纳（按数据指纹缓存） */
+  "POST /api/v1/teardown/insights/summary": TeardownInsightSummaryOut;
   /** 某条创意视频的报告列表 */
   "GET /api/v1/teardown/items/{item_id}/reports": ReportOut[];
   /** 发起拆解 */

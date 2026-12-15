@@ -23,9 +23,15 @@ from db.base import utcnow
 from infra import get_queue, get_storage
 from infra.queue.base import Job
 from modules.teardown.builtin import G_CUSTOM, G_FORM, G_TECH_END, G_TECH_MID, G_TECH_OPEN
+from modules.teardown.insights import (
+    aggregate_insights,
+    generate_insight,
+    insight_fingerprint,
+)
 from modules.teardown.models import (
     TeardownComparison,
     TeardownCompetitor,
+    TeardownInsight,
     TeardownItem,
     TeardownProduct,
     TeardownRemakeItem,
@@ -61,6 +67,10 @@ from modules.teardown.schema import (
     TeardownCompetitorOut,
     TeardownCompetitorUpdateIn,
     TeardownCompetitorWithCountOut,
+    TeardownInsightOverviewOut,
+    TeardownInsightPatternOut,
+    TeardownInsightStatsOut,
+    TeardownInsightSummaryOut,
     TeardownLanAddressOut,
     TeardownProductIn,
     TeardownProductOut,
@@ -1458,3 +1468,137 @@ class TeardownService:
         if selection_mode == "single" and len(picked) > 1:
             raise BadRequest(f"「{group_name}」只能选 1 个标签")
         return picked
+
+    # ---------------- AI 洞察 ----------------
+    async def _insight_snapshot(
+        self,
+    ) -> tuple[dict[str, Any], str, list[dict[str, Any]], dict[str, Any]]:
+        """每条创意取最新成功报告，结合当前词表聚合成确定性统计并计算数据指纹。"""
+        rows = list(
+            await self.session.scalars(
+                select(TeardownReport)
+                .where(TeardownReport.status == "succeeded")
+                .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
+            )
+        )
+        latest: dict[str, TeardownReport] = {}
+        for row in rows:
+            if row.item_id in latest or not isinstance(row.result, dict):
+                continue
+            latest[row.item_id] = row
+        picked = list(latest.values())
+        items: dict[str, TeardownItem] = {}
+        if picked:
+            item_rows = await self.session.scalars(
+                select(TeardownItem).where(TeardownItem.id.in_([r.item_id for r in picked]))
+            )
+            items = {item.id: item for item in item_rows}
+        videos: list[dict[str, Any]] = []
+        entries: list[tuple[str, str, dict[str, Any]]] = []
+        for row in picked:
+            item = items.get(row.item_id)
+            result = row.result or {}
+            videos.append(
+                {
+                    "item_id": row.item_id,
+                    "report_id": row.id,
+                    "title": item.title if item is not None else "未命名视频",
+                    "duration_sec": item.duration_sec if item is not None else 0.0,
+                    "result": result,
+                }
+            )
+            updated = row.updated_at.isoformat() if row.updated_at is not None else ""
+            entries.append((row.id, updated, result))
+
+        groups = await self.list_tag_groups()
+        vocab_tags: dict[str, dict[str, Any]] = {}
+        vocab_groups: dict[str, str] = {}
+        for group in groups:
+            vocab_groups[group.id] = group.name
+            for tag in group.tags:
+                vocab_tags[tag.id] = {
+                    "name": tag.name,
+                    "stage": tag.stage,
+                    "group_id": group.id,
+                }
+        vocab: dict[str, Any] = {"tags": vocab_tags, "groups": vocab_groups}
+        vocab_digest = sorted(
+            [
+                {"id": group_id, "kind": "group", "name": name}
+                for group_id, name in vocab_groups.items()
+            ]
+            + [
+                {
+                    "id": tag_id,
+                    "kind": "tag",
+                    "name": entry["name"],
+                    "stage": entry["stage"] or "",
+                    "group_id": entry["group_id"],
+                }
+                for tag_id, entry in vocab_tags.items()
+            ],
+            key=lambda item: (item["kind"], item["id"]),
+        )
+        stats = aggregate_insights(videos, vocab)
+        fingerprint = insight_fingerprint(entries, vocab_digest)
+        return stats, fingerprint, videos, vocab
+
+    @staticmethod
+    def _insight_summary_out(row: TeardownInsight) -> TeardownInsightSummaryOut:
+        data = row.result if isinstance(row.result, dict) else {}
+        patterns = [
+            TeardownInsightPatternOut.model_validate(p)
+            for p in (data.get("patterns") or [])
+            if isinstance(p, dict)
+        ]
+        learnings = [str(x) for x in (data.get("learnings") or []) if str(x).strip()]
+        return TeardownInsightSummaryOut(
+            summary=str(data.get("summary") or ""),
+            patterns=patterns,
+            learnings=learnings,
+            model=row.model,
+            created_at=row.created_at,
+        )
+
+    async def _cached_insight(self, fingerprint: str) -> TeardownInsight | None:
+        return await self.session.scalar(
+            select(TeardownInsight)
+            .where(TeardownInsight.fingerprint == fingerprint)
+            .order_by(TeardownInsight.created_at.desc(), TeardownInsight.id.desc())
+            .limit(1)
+        )
+
+    async def get_insights(self) -> TeardownInsightOverviewOut:
+        stats, fingerprint, _videos, _vocab = await self._insight_snapshot()
+        summary = None
+        if stats["total_videos"] > 0:
+            row = await self._cached_insight(fingerprint)
+            if row is not None:
+                summary = self._insight_summary_out(row)
+        return TeardownInsightOverviewOut(
+            stats=TeardownInsightStatsOut.model_validate(stats),
+            summary=summary,
+            fingerprint=fingerprint,
+        )
+
+    async def generate_insight_summary(self) -> TeardownInsightSummaryOut:
+        stats, fingerprint, videos, vocab = await self._insight_snapshot()
+        if not videos:
+            raise BadRequest("暂无可用于洞察的已拆解视频")
+        cached = await self._cached_insight(fingerprint)
+        if cached is not None:
+            return self._insight_summary_out(cached)
+        try:
+            body, model = await generate_insight(
+                stats,
+                videos,
+                valid_titles=[str(v["title"]) for v in videos],
+                vocab=vocab,
+            )
+        except ValueError as exc:
+            raise UpstreamError("生成 AI 洞察失败：" + str(exc)) from exc
+        row = TeardownInsight(fingerprint=fingerprint, result=body, model=model[:120])
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._insight_summary_out(row)

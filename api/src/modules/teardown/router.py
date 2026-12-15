@@ -30,6 +30,8 @@ from modules.teardown.schema import (
     TeardownCompetitorOut,
     TeardownCompetitorUpdateIn,
     TeardownCompetitorWithCountOut,
+    TeardownInsightOverviewOut,
+    TeardownInsightSummaryOut,
     TeardownLanAddressOut,
     TeardownProductIn,
     TeardownProductOut,
@@ -595,3 +597,22 @@ async def update_script(
     actor: TeardownManageDep,
 ) -> ApiResponse[TeardownScriptOut]:
     return ApiResponse.ok(await service.update_script(script_id, payload))
+
+
+# ---------------- AI 洞察 ----------------
+@router.get("/insights", summary="AI 洞察统计与已缓存结论")
+async def get_insights(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[TeardownInsightOverviewOut]:
+    return ApiResponse.ok(await service.get_insights())
+
+
+@router.post(
+    "/insights/summary",
+    summary="生成 AI 洞察归纳（按数据指纹缓存）",
+    dependencies=[Depends(rate_limit("teardown.insight", limit=10))],
+)
+async def create_insight_summary(
+    service: TeardownServiceDep, actor: TeardownAnalyzeDep
+) -> ApiResponse[TeardownInsightSummaryOut]:
+    return ApiResponse.ok(await service.generate_insight_summary())

@@ -519,3 +519,222 @@ def test_compare_and_script_basic_validation(client: TestClient, api: str) -> No
         json={"productName": "x", "sellingPoints": "a"},
     )
     assert r.status_code == 404
+
+
+def test_insights_aggregate_and_normalize_helpers() -> None:
+    from modules.teardown.insights import (
+        aggregate_insights,
+        insight_fingerprint,
+        normalize_insight,
+    )
+
+    r1 = _report_result()
+    r1["shots"] = [
+        {"index": 1, "function_tags": [{"tag_id": "t-34", "name": "产品展示"}]},
+        {
+            "index": 2,
+            "function_tags": [
+                {"tag_id": "t-34", "name": "产品展示"},
+                {"tag_id": "t-35", "name": "使用演示"},
+            ],
+        },
+    ]
+    r1["video_tags"][0]["tags"] = [{"tag_id": "t-01", "name": "口播"}]
+    r2 = _report_result()
+    r2["structure_segments"] = [
+        {"index": 0, "tag_id": "t-04", "label": "引出产品", "stage": "opening"},
+        {"index": 1, "tag_id": "t-05", "label": "价格福利", "stage": "middle"},
+    ]
+    stats = aggregate_insights(
+        [
+            {
+                "item_id": "i1",
+                "report_id": "r1",
+                "title": "视频A",
+                "duration_sec": 10,
+                "result": r1,
+            },
+            {
+                "item_id": "i2",
+                "report_id": "r2",
+                "title": "视频B",
+                "duration_sec": 12,
+                "result": r2,
+            },
+        ]
+    )
+    assert stats["total_videos"] == 2
+    assert stats["total_shots"] == 3
+    assert stats["total_segments"] == 3
+    stage_map = {s["stage"]: s["count"] for s in stats["stage_counts"]}
+    assert stage_map == {"opening": 2, "middle": 1, "ending": 0, "unmarked": 0}
+    seg_map = {(s["label"], s["stage"]): s["count"] for s in stats["segments"]}
+    assert seg_map[("引出产品", "opening")] == 2
+    formulas = {s["formula"]: s for s in stats["structures"]}
+    assert formulas["引出产品（开头）"]["titles"] == ["视频A"]
+    assert formulas["引出产品（开头） → 价格福利（中段）"]["titles"] == ["视频B"]
+    assert stats["video_tags"][0]["tags"][0]["count"] == 1
+    fn_map = {t["tag_id"]: t["count"] for t in stats["function_tags"]}
+    assert fn_map["t-34"] == 3 and fn_map["t-35"] == 1
+
+    fp1 = insight_fingerprint([("r1", "t1", {"a": 1})])
+    fp2 = insight_fingerprint([("r1", "t2", {"a": 1})])
+    fp3 = insight_fingerprint([("r1", "t1", {"a": 2})])
+    assert fp1 != fp2 and fp1 != fp3
+
+    # 名称/阶段按当前词表解析：改词表会反映到统计与指纹，词表删掉则回退报告快照
+    vocab = {
+        "tags": {
+            "t-04": {"name": "改名段落", "stage": "ending", "group_id": "g-structure"},
+            "t-34": {"name": "改名功能", "stage": None, "group_id": "g-function"},
+            "t-01": {"name": "改名形式", "stage": None, "group_id": "g-form"},
+        },
+        "groups": {"g-form": "改名形式组"},
+    }
+    renamed = aggregate_insights(
+        [
+            {
+                "item_id": "i1",
+                "report_id": "r1",
+                "title": "视频A",
+                "duration_sec": 10,
+                "result": r1,
+            }
+        ],
+        vocab,
+    )
+    assert renamed["segments"][0]["label"] == "改名段落"
+    assert renamed["segments"][0]["stage"] == "ending"
+    assert renamed["structures"][0]["formula"] == "改名段落（结尾）"
+    assert renamed["video_tags"][0]["group_name"] == "改名形式组"
+    assert renamed["video_tags"][0]["tags"][0]["name"] == "改名形式"
+    assert {t["tag_id"]: t["name"] for t in renamed["function_tags"]}["t-34"] == "改名功能"
+    assert insight_fingerprint(
+        [("r1", "t1", {"a": 1})], [{"id": "t-34", "name": "旧"}]
+    ) != insight_fingerprint([("r1", "t1", {"a": 1})], [{"id": "t-34", "name": "新"}])
+
+    body = normalize_insight(
+        {
+            "summary": "共性总结",
+            "patterns": [
+                {
+                    "title": "开头抛卖点",
+                    "detail": "前三秒抛利益点",
+                    "evidence": ["视频A", "不存在的视频"],
+                }
+            ],
+            "learnings": ["先给结果再解释"],
+        },
+        valid_titles=["视频A", "视频B"],
+    )
+    assert body["patterns"][0]["evidence"] == ["视频A"]
+    assert body["learnings"] == ["先给结果再解释"]
+    with pytest.raises(ValueError):
+        normalize_insight({"summary": "", "patterns": [], "learnings": []}, valid_titles=["视频A"])
+    with pytest.raises(ValueError):
+        normalize_insight({"summary": "x", "patterns": [], "learnings": []}, valid_titles=["视频A"])
+
+
+def test_insights_api_aggregate_and_cache(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from modules.teardown import service as service_module
+
+    item_id = "tdtestitem00000000000000000006"
+    report_id = "tdtestreport00000000000000006"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    calls: list[int] = []
+
+    seen_vocab: list[Any] = []
+
+    async def fake_generate(
+        stats: Any, videos: Any, *, valid_titles: list[str], vocab: Any = None
+    ) -> tuple[dict[str, Any], str]:
+        calls.append(1)
+        seen_vocab.append(vocab)
+        return (
+            {
+                "summary": "这批视频以引出产品开场",
+                "patterns": [
+                    {"title": "直接引出", "detail": "开场即展示产品", "evidence": [valid_titles[0]]}
+                ],
+                "learnings": ["开头三秒给出核心利益"],
+            },
+            "fake/text-model",
+        )
+
+    monkeypatch.setattr(service_module, "generate_insight", fake_generate)
+    try:
+        r = client.get(api + "/teardown/insights")
+        assert r.status_code == 200
+        data = r.json()["data"]
+        assert data["summary"] is None
+        assert data["fingerprint"]
+        mine = [v for v in data["stats"]["videos"] if v["reportId"] == report_id]
+        assert mine and mine[0]["title"] == "测试视频"
+        assert data["stats"]["totalVideos"] >= 1
+
+        r = client.post(api + "/teardown/insights/summary", json={})
+        assert r.status_code == 200
+        summary = r.json()["data"]
+        assert summary["summary"] == "这批视频以引出产品开场"
+        assert summary["patterns"][0]["evidence"] == ["测试视频"]
+        assert summary["model"] == "fake/text-model"
+        assert len(calls) == 1
+        assert seen_vocab[0]["tags"]["t-34"]["name"] == "产品展示"
+
+        # 同指纹再次生成：命中缓存，不再调用模型
+        r = client.post(api + "/teardown/insights/summary", json={})
+        assert r.status_code == 200 and len(calls) == 1
+        overview = client.get(api + "/teardown/insights").json()["data"]
+        assert overview["summary"]["summary"] == "这批视频以引出产品开场"
+        old_fp = overview["fingerprint"]
+
+        # 词表变化（新增标签）也会让指纹失效；删回后指纹恢复、重新命中旧缓存
+        from modules.teardown.builtin import G_CUSTOM
+
+        tag_resp = client.post(
+            api + f"/teardown/tag-groups/{G_CUSTOM}/tags", json={"name": "洞察测试标签"}
+        )
+        assert tag_resp.status_code == 201
+        tag_id = tag_resp.json()["data"]["id"]
+        overview = client.get(api + "/teardown/insights").json()["data"]
+        assert overview["fingerprint"] != old_fp
+        assert overview["summary"] is None
+        assert client.delete(api + f"/teardown/tags/{tag_id}").status_code == 200
+        overview = client.get(api + "/teardown/insights").json()["data"]
+        assert overview["fingerprint"] == old_fp
+        assert overview["summary"]["summary"] == "这批视频以引出产品开场"
+
+        # 报告内容变化 → 指纹变化 → 旧缓存不再返回
+        async def mutate() -> None:
+            async with get_session_factory()() as session:
+                row = await session.get(TeardownReport, report_id)
+                assert row is not None
+                changed = _report_result()
+                changed["structure_segments"] = []
+                row.result = changed
+                await session.commit()
+
+        asyncio.run(mutate())
+        overview = client.get(api + "/teardown/insights").json()["data"]
+        assert overview["fingerprint"] != old_fp
+        assert overview["summary"] is None
+        r = client.post(api + "/teardown/insights/summary", json={})
+        assert r.status_code == 200 and len(calls) == 2
+    finally:
+        _cleanup(item_id, report_id)
+
+        async def drop_cache() -> None:
+            async with get_session_factory()() as session:
+                from sqlalchemy import delete as sa_delete
+
+                from modules.teardown.models import TeardownInsight
+
+                await session.execute(
+                    sa_delete(TeardownInsight).where(TeardownInsight.model == "fake/text-model")
+                )
+                await session.commit()
+
+        asyncio.run(drop_cache())
