@@ -46,8 +46,9 @@ npm run dev             # http://localhost:5173，/api 已代理到 8080
 
 ### 局域网访问
 
-在服务器电脑的 `studio` 目录运行 `npm run dev:lan`，然后在同一局域网的设备上打开
-`http://服务器的局域网IP:5173`。当前电脑地址可用 PowerShell 的 `Get-NetIPConfiguration` 查看。
+在服务器电脑的 `studio` 目录运行 `npm run dev:lan`（根目录的 `start-services.ps1` 默认也以该模式启动前端），
+然后在同一局域网的设备上打开 `http://服务器的局域网IP:5173`，或直接用工作台「手机地址 / 手机看片」里的二维码。
+当前电脑地址可用 PowerShell 的 `Get-NetIPConfiguration` 查看；后端会自动优先选择物理网卡地址，跳过 VMware / WSL 等虚拟网卡。
 该命令固定监听 `0.0.0.0:5173`，端口被占用时直接报错，不会悄悄切到另一个端口。
 
 前端保持 `VITE_API_BASE_URL=/api/v1`、`VITE_API_PROXY_TARGET=http://127.0.0.1:8080`，

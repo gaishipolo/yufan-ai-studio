@@ -56,8 +56,9 @@ if (-not $BrowsersOnly) {
     if (Test-Http 'http://127.0.0.1:5173/') {
         Write-Host 'Frontend already running on 5173; reusing it.'
     } else {
-        Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'npm', 'run', 'dev', '--', '--host', '127.0.0.1') -WorkingDirectory $studio
-        Write-Host 'Frontend starting: http://127.0.0.1:5173'
+        # bind 0.0.0.0 so phones on the same LAN can open the 手机地址 QR code (dev:lan keeps port 5173 strict)
+        Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'npm', 'run', 'dev:lan') -WorkingDirectory $studio
+        Write-Host 'Frontend starting on 0.0.0.0:5173 (LAN: http://<this-pc-lan-ip>:5173)'
     }
 }
 

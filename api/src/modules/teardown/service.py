@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import socket
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -28,6 +27,7 @@ from modules.teardown.insights import (
     generate_insight,
     insight_fingerprint,
 )
+from modules.teardown.lan import list_lan_ips
 from modules.teardown.models import (
     TeardownComparison,
     TeardownCompetitor,
@@ -1081,13 +1081,7 @@ class TeardownService:
 
     def lan_address(self, path: str) -> TeardownLanAddressOut:
         clean = path if path.startswith("/") else "/" + path
-        candidates: list[str] = []
-        try:
-            for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
-                if ip and not ip.startswith("127."):
-                    candidates.append("http://" + ip + ":5173")
-        except OSError:
-            pass
+        candidates = ["http://" + ip + ":5173" for ip in list_lan_ips()]
         if not candidates:
             candidates.append("http://127.0.0.1:5173")
         return TeardownLanAddressOut(url=candidates[0] + clean, candidates=candidates)

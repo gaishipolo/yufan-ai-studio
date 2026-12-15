@@ -437,6 +437,38 @@ def test_products_competitors_tags_templates_crud(client: TestClient, api: str) 
             client.delete(api + f"/teardown/competitors/{competitor_id}")
 
 
+def test_lan_ip_ranking_prefers_physical_gateway() -> None:
+    from modules.teardown.lan import rank_lan_ips
+
+    adapters = [
+        {
+            "alias": "VMware Network Adapter VMnet8",
+            "description": "VMware Virtual Ethernet Adapter for VMnet8",
+            "ip": "192.168.159.1",
+            "gateway": False,
+        },
+        {
+            "alias": "以太网",
+            "description": "Realtek Gaming 2.5GbE Family Controller",
+            "ip": "192.168.77.144",
+            "gateway": True,
+        },
+        {
+            "alias": "vEthernet (WSL)",
+            "description": "Hyper-V Virtual Ethernet Adapter",
+            "ip": "172.21.112.1",
+            "gateway": False,
+        },
+        {"alias": "Meta", "description": "Meta Tunnel", "ip": "198.18.0.1", "gateway": True},
+    ]
+    ranked = rank_lan_ips(adapters, ["192.168.159.1", "198.18.0.1", "192.168.77.144", "127.0.0.1"])
+    assert ranked[0] == "192.168.77.144"
+    assert "198.18.0.1" not in ranked
+    assert "127.0.0.1" not in ranked
+    # 只有主机名解析结果时：过滤回环与保留网段
+    assert rank_lan_ips([], ["10.0.0.5", "127.0.0.1", "198.18.0.1"]) == ["10.0.0.5"]
+
+
 def test_remake_youmi_and_lan_address(client: TestClient, api: str) -> None:
     item_id = "tdtestitem00000000000000000005"
     _add_item(item_id)
