@@ -424,15 +424,29 @@ class TeardownService:
         )
         if active is not None:
             raise Conflict("该视频正在拆解中，暂不能删除")
-        storage_key = row.storage_key
+        keys_to_delete: list[str] = []
+        if row.storage_key:
+            keys_to_delete.append(row.storage_key)
+            keys_to_delete.append(_cover_key(item_id))
+        reports = list(
+            await self.session.scalars(
+                select(TeardownReport).where(TeardownReport.item_id == item_id)
+            )
+        )
+        for rep in reports:
+            if isinstance(rep.result, dict):
+                for shot in rep.result.get("shots") or []:
+                    key = str(shot.get("keyframe_key") or "") if isinstance(shot, dict) else ""
+                    if key:
+                        keys_to_delete.append(key)
         await self.session.execute(delete(TeardownReport).where(TeardownReport.item_id == item_id))
         await self.session.delete(row)
         await self.session.commit()
-        if storage_key:
+        for key in dict.fromkeys(keys_to_delete):
             try:
-                await get_storage().delete(storage_key)
+                await get_storage().delete(key)
             except Exception as exc:  # noqa: BLE001 - 删记录已成功，孤儿文件交给后续清理
-                logger.warning("删除创意视频源文件失败 key=%s: %s", storage_key, exc)
+                logger.warning("删除创意视频文件失败 key=%s: %s", key, exc)
 
     async def classify_item(self, item_id: str, payload: ClassificationIn) -> CreativeItemOut:
         row = await self._get_item_row(item_id)
