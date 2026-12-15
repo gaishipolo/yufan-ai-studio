@@ -95,6 +95,7 @@ class ReportShotOut(CamelModel):
     function_tags: list[TagRefOut] = Field(default_factory=list)
     fields: dict[str, str] = Field(default_factory=dict)
     keyframe_seed: str = ""
+    keyframe_url: str = ""
 
 
 class TranscriptSegmentOut(CamelModel):
@@ -182,6 +183,7 @@ class CreativeItemOut(CamelModel):
     status: str = "pending"
     import_error: str = ""
     created_at: UtcDateTime
+    video_url: str = ""
     language: str = ""
     translated: bool = False
     latest_report_id: str | None = None

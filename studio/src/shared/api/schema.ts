@@ -275,6 +275,7 @@ export interface CreativeItemOut {
   status?: string;
   importError?: string;
   createdAt: string;
+  videoUrl?: string;
   language?: string;
   translated?: boolean;
   latestReportId?: string | null;
@@ -2406,6 +2407,7 @@ export interface ReportShotOut {
   functionTags?: TagRefOut[];
   fields?: Record<string, string>;
   keyframeSeed?: string;
+  keyframeUrl?: string;
 }
 
 /** ReportTagUpdateIn */

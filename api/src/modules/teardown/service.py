@@ -55,8 +55,28 @@ ANALYZE_JOB_NAME = "teardown.analyze"
 MAX_TITLE_LEN = 120
 
 
-def _report_out(row: TeardownReport) -> ReportOut:
-    result = ReportResultOut.model_validate(row.result) if row.result is not None else None
+#: 视频/关键帧签名地址有效期（秒）：够一次页面浏览与拖进度条，过期刷新页面即可重签
+PRESIGN_TTL_SEC = 6 * 3600
+
+
+async def _presigned(key: str) -> str:
+    if not key:
+        return ""
+    try:
+        return await get_storage().presigned_download_url(key, expires_in=PRESIGN_TTL_SEC)
+    except Exception as exc:  # noqa: BLE001 - 签名失败降级为空地址，不影响报告文本
+        logger.warning("生成对象签名地址失败 key=%s: %s", key, exc)
+        return ""
+
+
+async def _report_out(row: TeardownReport) -> ReportOut:
+    result = None
+    if row.result is not None:
+        payload = copy.deepcopy(row.result)
+        for shot in payload.get("shots") or []:
+            key = str(shot.pop("keyframe_key", "") or "")
+            shot["keyframe_url"] = await _presigned(key)
+        result = ReportResultOut.model_validate(payload)
     return ReportOut(
         id=row.id,
         item_id=row.item_id,
@@ -92,7 +112,9 @@ def _structure_formula(result: dict[str, Any]) -> str:
     return " → ".join(parts)
 
 
-def _serialize_item(row: TeardownItem, reports: Sequence[TeardownReport]) -> CreativeItemOut:
+def _serialize_item(
+    row: TeardownItem, reports: Sequence[TeardownReport], video_url: str = ""
+) -> CreativeItemOut:
     latest = reports[0] if reports else None
     import_status = row.import_status
     if import_status == "importing":
@@ -175,6 +197,7 @@ def _serialize_item(row: TeardownItem, reports: Sequence[TeardownReport]) -> Cre
         status=status,
         import_error=row.import_error,
         created_at=row.created_at,
+        video_url=video_url,
         language=language,
         translated=translated,
         latest_report_id=latest.id if latest else None,
@@ -276,7 +299,10 @@ class TeardownService:
             )
         )
         reports = await self._reports_by_item([i.id for i in items])
-        return [_serialize_item(item, reports.get(item.id, [])) for item in items]
+        return [
+            _serialize_item(item, reports.get(item.id, []), await _presigned(item.storage_key))
+            for item in items
+        ]
 
     async def _get_item_row(self, item_id: str) -> TeardownItem:
         row = await self.session.get(TeardownItem, item_id)
@@ -287,7 +313,7 @@ class TeardownService:
     async def get_item(self, item_id: str) -> CreativeItemOut:
         row = await self._get_item_row(item_id)
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
-        return _serialize_item(row, reports)
+        return _serialize_item(row, reports, await _presigned(row.storage_key))
 
     async def register_upload(
         self,
@@ -336,7 +362,7 @@ class TeardownService:
         self.session.add(row)
         await self.session.commit()
         await self.session.refresh(row)
-        return _serialize_item(row, [])
+        return _serialize_item(row, [], await _presigned(row.storage_key))
 
     async def delete_item(self, item_id: str) -> None:
         row = await self._get_item_row(item_id)
@@ -372,7 +398,7 @@ class TeardownService:
         await self.session.commit()
         await self.session.refresh(row)
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
-        return _serialize_item(row, reports)
+        return _serialize_item(row, reports, await _presigned(row.storage_key))
 
     # ---------------- 报告 ----------------
     async def create_report(self, item_id: str, template_id: str) -> ReportOut:
@@ -424,7 +450,7 @@ class TeardownService:
             row.error_message = f"任务入队失败：{exc}"[:300]
             row.finished_at = utcnow()
             await self.session.commit()
-        return _report_out(row)
+        return await _report_out(row)
 
     async def list_reports(self, item_id: str) -> list[ReportOut]:
         await self._get_item_row(item_id)
@@ -435,13 +461,13 @@ class TeardownService:
                 .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
             )
         )
-        return [_report_out(row) for row in rows]
+        return [await _report_out(row) for row in rows]
 
     async def get_report(self, report_id: str) -> ReportOut:
         row = await self.session.get(TeardownReport, report_id)
         if row is None:
             raise NotFound("拆解报告不存在")
-        return _report_out(row)
+        return await _report_out(row)
 
     async def update_report_tags(self, report_id: str, payload: ReportTagUpdateIn) -> ReportOut:
         row = await self.session.get(TeardownReport, report_id)
@@ -525,7 +551,7 @@ class TeardownService:
         row.warnings = list(result.get("warnings") or [])
         await self.session.commit()
         await self.session.refresh(row)
-        return _report_out(row)
+        return await _report_out(row)
 
     @staticmethod
     def _pick_tags(

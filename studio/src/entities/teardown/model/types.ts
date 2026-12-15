@@ -120,6 +120,7 @@ export interface ReportShot {
   functionTags: TagRef[];
   fields: Record<string, string>;
   keyframeSeed: string;
+  keyframeUrl?: string;
 }
 
 export interface TranscriptSegment {
@@ -200,6 +201,7 @@ export interface CreativeItemView {
   rhythmAvgSec: number;
   rhythmLabel: string;
   coverSeed: string;
+  videoUrl?: string;
   productId: string | null;
   ownershipKind: OwnershipKind;
   competitorId: string | null;

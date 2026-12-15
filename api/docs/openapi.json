@@ -17994,6 +17994,11 @@
             "format": "date-time",
             "title": "Createdat"
           },
+          "videoUrl": {
+            "type": "string",
+            "title": "Videourl",
+            "default": ""
+          },
           "language": {
             "type": "string",
             "title": "Language",
@@ -26833,6 +26838,11 @@
           "keyframeSeed": {
             "type": "string",
             "title": "Keyframeseed",
+            "default": ""
+          },
+          "keyframeUrl": {
+            "type": "string",
+            "title": "Keyframeurl",
             "default": ""
           }
         },

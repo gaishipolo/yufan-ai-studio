@@ -132,26 +132,46 @@ export default function ItemDetailPage() {
     lastStatusRef.current = st;
   }, [reportQ.data?.status, itemId, qc]);
 
-  /* 模拟播放器 */
+  /* 播放器：真实接口带签名 videoUrl 时用 <video> 播放，纯 mock 仍走原模拟播放 */
   const duration = item?.durationSec ?? 0;
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const hasVideo = Boolean(item?.videoUrl);
   useEffect(() => {
     setCurrentTime(0);
     setPlaying(false);
   }, [itemId]);
   useEffect(() => {
-    if (!playing || duration <= 0) return;
+    if (hasVideo || !playing || duration <= 0) return;
     const timer = window.setInterval(() => {
       setCurrentTime((prev) => Math.min(duration, prev + 0.1));
     }, 100);
     return () => window.clearInterval(timer);
-  }, [playing, duration]);
+  }, [hasVideo, playing, duration]);
   useEffect(() => {
-    if (playing && duration > 0 && currentTime >= duration) setPlaying(false);
-  }, [playing, currentTime, duration]);
+    if (!hasVideo && playing && duration > 0 && currentTime >= duration) setPlaying(false);
+  }, [hasVideo, playing, currentTime, duration]);
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) {
+      setPlaying((prev) => !prev);
+      return;
+    }
+    if (video.paused) void video.play().catch(() => setPlaying(false));
+    else video.pause();
+  };
   const seek = (sec: number) => {
-    setCurrentTime(Math.max(0, Math.min(duration, sec)));
+    const limit = duration || videoRef.current?.duration || 0;
+    const next = Math.max(0, Math.min(limit, sec));
+    const video = videoRef.current;
+    if (video) {
+      video.currentTime = next;
+      setCurrentTime(next);
+      void video.play().catch(() => setPlaying(false));
+      return;
+    }
+    setCurrentTime(next);
     setPlaying(true);
   };
 
@@ -460,27 +480,49 @@ export default function ItemDetailPage() {
         {/* 左栏：播放器 + 口播对照 */}
         <div className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-4 lg:w-[300px]">
           <Panel className="p-3">
-            <div className="relative aspect-[9/16] max-h-[430px] w-full overflow-hidden rounded-xl border border-line bg-panel-soft">
-              <CoverImage seed={item.coverSeed} className="absolute inset-0 h-full w-full" />
-              <div className="absolute inset-0 bg-cover-shade" />
-              <button
-                type="button"
-                aria-label={playing ? '暂停' : '播放'}
-                onClick={() => setPlaying((p) => !p)}
-                className="absolute inset-0 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-              >
-                {!playing && (
-                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-cta text-cta-ink shadow-float">
-                    <Play size={22} />
-                  </span>
-                )}
-              </button>
-              <span className="absolute left-2 top-2 rounded-xs border border-line bg-panel/90 px-1.5 py-0.5 font-mono text-meta tabular-nums text-ink">
+            <div className={cn(
+              'relative aspect-[9/16] max-h-[430px] w-full overflow-hidden rounded-xl border border-line',
+              hasVideo ? 'bg-black' : 'bg-panel-soft',
+            )}>
+              {hasVideo ? (
+                <video
+                  ref={videoRef}
+                  src={item.videoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-contain"
+                  onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                  onEnded={() => setPlaying(false)}
+                >
+                  <track kind="captions" />
+                </video>
+              ) : (
+                <>
+                  <CoverImage seed={item.coverSeed} className="absolute inset-0 h-full w-full" />
+                  <div className="absolute inset-0 bg-cover-shade" />
+                  <button
+                    type="button"
+                    aria-label={playing ? '暂停' : '播放'}
+                    onClick={togglePlay}
+                    className="absolute inset-0 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                  >
+                    {!playing && (
+                      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-cta text-cta-ink shadow-float">
+                        <Play size={22} />
+                      </span>
+                    )}
+                  </button>
+                </>
+              )}
+              <span className="pointer-events-none absolute left-2 top-2 rounded-xs border border-line bg-panel/90 px-1.5 py-0.5 font-mono text-meta tabular-nums text-ink">
                 {formatClock(currentTime)} / {formatClock(duration)}
               </span>
             </div>
             <div className="mt-2.5 flex items-center gap-2">
-              <Button size="sm" variant="ghost" icon={playing ? <Pause size={13} /> : <Play size={13} />} onClick={() => setPlaying((p) => !p)}>
+              <Button size="sm" variant="ghost" icon={playing ? <Pause size={13} /> : <Play size={13} />} onClick={togglePlay}>
                 {playing ? '暂停' : '播放'}
               </Button>
               <input
@@ -490,9 +532,7 @@ export default function ItemDetailPage() {
                 max={Math.max(duration, 1)}
                 step={0.1}
                 value={Math.min(currentTime, duration)}
-                onChange={(e) => {
-                  setCurrentTime(Number(e.target.value));
-                }}
+                onChange={(e) => seek(Number(e.target.value))}
                 className="min-w-0 flex-1 accent-cta"
               />
             </div>
@@ -793,7 +833,15 @@ export default function ItemDetailPage() {
                             >
                               <td className="sticky left-0 z-media bg-panel px-2 py-2.5 text-center font-mono text-meta tabular-nums text-ink-soft">{shot.index}</td>
                               <td className="px-2 py-2.5">
-                                <CoverImage seed={shot.keyframeSeed} className="h-12 w-9 rounded-md" />
+                                {shot.keyframeUrl ? (
+                                  <img
+                                    src={shot.keyframeUrl}
+                                    alt={'镜头 ' + shot.index + ' 关键帧'}
+                                    className="h-12 w-9 rounded-md border border-line-soft object-cover"
+                                  />
+                                ) : (
+                                  <CoverImage seed={shot.keyframeSeed} className="h-12 w-9 rounded-md" />
+                                )}
                               </td>
                               <td className="whitespace-nowrap px-2 py-2.5 font-mono text-meta tabular-nums text-ink-soft">{formatRange(shot.startSec, shot.endSec)}</td>
                               <td className="px-2 py-2.5">
@@ -900,7 +948,15 @@ export default function ItemDetailPage() {
                           )}
                         >
                           <div className="flex items-center gap-2.5">
-                            <CoverImage seed={shot.keyframeSeed} className="h-14 w-10 shrink-0 rounded-md" />
+                            {shot.keyframeUrl ? (
+                              <img
+                                src={shot.keyframeUrl}
+                                alt={'镜头 ' + shot.index + ' 关键帧'}
+                                className="h-14 w-10 shrink-0 rounded-md border border-line-soft object-cover"
+                              />
+                            ) : (
+                              <CoverImage seed={shot.keyframeSeed} className="h-14 w-10 shrink-0 rounded-md" />
+                            )}
                             <div className="min-w-0">
                               <p className="font-mono text-meta tabular-nums text-ink-mute">
                                 镜 {shot.index} · {formatRange(shot.startSec, shot.endSec)}

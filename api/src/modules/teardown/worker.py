@@ -228,6 +228,18 @@ async def analyze_report(job: Job) -> None:
                 ),
                 coverage_id=coverage_id,
             )
+        # 逐镜头关键帧落对象存储，报告里只存 key（读取时再签短期地址）
+        for shot_index, data in outcome.keyframes.items():
+            key = f"teardown/frames/{report_id}/shot-{int(shot_index)}.jpg"
+            try:
+                await storage.put(key, data, content_type="image/jpeg")
+            except Exception as exc:  # noqa: BLE001 - 关键帧失败不影响报告主体
+                logger.warning("关键帧写入失败 report=%s shot=%s: %s", report_id, shot_index, exc)
+                continue
+            for shot in outcome.result.get("shots") or []:
+                if int(shot.get("index", -1)) == int(shot_index):
+                    shot["keyframe_key"] = key
+                    break
         await _succeed(report_id, item_id, outcome)
     except Exception as exc:  # noqa: BLE001 - 任务失败要落 failed 让前端可见
         logger.warning("拆解任务失败 report=%s: %s", report_id, exc)

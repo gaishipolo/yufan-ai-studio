@@ -3410,6 +3410,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].status` | `string` | 否 |  |
 | `[].importError` | `string` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
+| `[].videoUrl` | `string` | 否 |  |
 | `[].language` | `string` | 否 |  |
 | `[].translated` | `boolean` | 否 |  |
 | `[].latestReportId` | `string \| null` | 否 |  |
@@ -3452,6 +3453,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `videoUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
 | `translated` | `boolean` | 否 |  |
 | `latestReportId` | `string \| null` | 否 |  |
@@ -3516,6 +3518,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `videoUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
 | `translated` | `boolean` | 否 |  |
 | `latestReportId` | `string \| null` | 否 |  |
@@ -3559,6 +3562,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `videoUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
 | `translated` | `boolean` | 否 |  |
 | `latestReportId` | `string \| null` | 否 |  |
@@ -7028,6 +7032,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `status` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `videoUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
 | `translated` | `boolean` | 否 |  |
 | `latestReportId` | `string \| null` | 否 |  |
@@ -9302,6 +9307,7 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `functionTags` | `TagRefOut[]` | 否 |  |
 | `fields` | `Record<string, string>` | 否 |  |
 | `keyframeSeed` | `string` | 否 |  |
+| `keyframeUrl` | `string` | 否 |  |
 
 ### `ReportTagUpdateIn`
 

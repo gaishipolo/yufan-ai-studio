@@ -15,6 +15,7 @@ import tempfile
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any
 
@@ -87,7 +88,8 @@ class PipelineOutcome:
     result: dict[str, Any]
     models: str
     usage: int
-
+    #: 逐镜头关键帧 JPEG 原始字节：worker 负责落对象存储并回填 key
+    keyframes: dict[int, bytes] = dataclass_field(default_factory=dict)
 
 # --------------------------------------------------------------------------- #
 # 模型选择
@@ -179,7 +181,7 @@ def detect_boundaries(path: Path, duration_sec: float, *, timeout: float = 60.0)
         str(path),
         "-an",
         "-vf",
-        "scdet=threshold=15,metadata=print:key=lavfi.scd.time:file=-",
+        "scdet=threshold=9,metadata=print:key=lavfi.scd.time:file=-",
         "-f",
         "null",
         "-",
@@ -705,6 +707,7 @@ async def run_pipeline(
         return " ".join(pieces)
 
     shots: list[dict[str, Any]] = []
+    keyframes: dict[int, bytes] = {}
     base_pct = 35
     span_pct = 45
     with tempfile.TemporaryDirectory(prefix="teardown-frames-") as folder:
@@ -714,6 +717,7 @@ async def run_pipeline(
             image = await asyncio.to_thread(
                 extract_keyframe, video_path, (span.start_sec + span.end_sec) / 2, frame
             )
+            keyframes[span.index] = image
             messages = _visual_messages(
                 shot=span,
                 image=image,
@@ -896,4 +900,4 @@ async def run_pipeline(
     }
     sync_warnings(result)
     await report("done", 100, total, total, None)
-    return PipelineOutcome(result=result, models=models.label, usage=usage)
+    return PipelineOutcome(result=result, models=models.label, usage=usage, keyframes=keyframes)
