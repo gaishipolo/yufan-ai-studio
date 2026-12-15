@@ -48,9 +48,9 @@ module = ModuleSpec(
         ),
         PermissionSpec(
             "teardown:analyze",
-            "发起 AI 拆解（会调用付费模型）",
+            "发起 AI 拆解、拆片对比与同款脚本（会调用付费模型）",
             group="创意拆解",
-            pages=("page:teardown-library",),
+            pages=("page:teardown-library", "page:teardown-compare"),
         ),
     ),
     # 页面码与前端 modules/teardown/module.ts 的入口权限一一对应（router.test.ts 守卫）。
@@ -73,5 +73,5 @@ module = ModuleSpec(
     bootstrap=bootstrap,
     startup=recover_interrupted,
     seed=seed_defaults,
-    jobs=("teardown.analyze",),
+    jobs=("teardown.analyze", "teardown.compare"),
 )

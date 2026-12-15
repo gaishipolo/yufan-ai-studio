@@ -228,6 +228,7 @@ class ClassificationIn(CamelModel):
 class OkOut(CamelModel):
     ok: bool = True
 
+
 # ---------------- 产品 / 竞品 / 标签 / 模板 写接口 ----------------
 
 
@@ -308,6 +309,7 @@ class TeardownTemplateUpdateIn(CamelModel):
     description: str | None = None
     spec: TeardownTemplateSpecOut
 
+
 class TeardownRemakeItemOut(CamelModel):
     creative_item_id: str
     title: str = ""
@@ -359,3 +361,72 @@ class TeardownYoumiImportIn(CamelModel):
     items: list[TeardownYoumiImportItemIn] = Field(default_factory=list)
     mode: str = "keyword"
     query: str = ""
+
+
+# ---------------- 拆片对比 / 同款脚本 ----------------
+
+
+class TeardownCompareCreateIn(CamelModel):
+    left_report_id: str
+    right_report_id: str
+
+
+class ComparisonStageDiffOut(CamelModel):
+    stage: Literal["opening", "middle", "ending", "unmarked"]
+    stage_label: str = ""
+    a_summary: str = ""
+    b_summary: str = ""
+    diff: str = ""
+
+
+class ComparisonConclusionOut(CamelModel):
+    summary: str = ""
+    stage_diffs: list[ComparisonStageDiffOut] = Field(default_factory=list)
+    learnings: list[str] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
+
+
+class TeardownComparisonOut(CamelModel):
+    id: str
+    left_report_id: str
+    right_report_id: str
+    status: Literal["running", "succeeded", "failed"]
+    conclusion: ComparisonConclusionOut | None = None
+    model: str = ""
+    created_at: UtcDateTime
+    finished_at: UtcDateTime | None = None
+
+
+class ScriptBriefIn(CamelModel):
+    product_name: str = ""
+    selling_points: str = ""
+    audience: str = ""
+    extra: str = ""
+    duration_sec: float = 30.0
+
+
+class ScriptShotIn(CamelModel):
+    index: int = 1
+    duration_sec: float = 3.0
+    voiceover: str = ""
+    visual_prompt: str = ""
+
+
+class ScriptBodyIn(CamelModel):
+    title: str = ""
+    summary: str = ""
+    shots: list[ScriptShotIn] = Field(default_factory=list)
+
+
+class TeardownScriptOut(CamelModel):
+    id: str
+    report_id: str
+    item_id: str
+    brief: ScriptBriefIn
+    script: ScriptBodyIn
+    model: str = ""
+    updated_at: UtcDateTime
+
+
+class TeardownScriptUpdateIn(CamelModel):
+    script: ScriptBodyIn

@@ -21,8 +21,11 @@ from modules.teardown.schema import (
     OkOut,
     ReportOut,
     ReportTagUpdateIn,
+    ScriptBriefIn,
     TagGroupWithTagsOut,
     TeardownCollectIn,
+    TeardownCompareCreateIn,
+    TeardownComparisonOut,
     TeardownCompetitorIn,
     TeardownCompetitorOut,
     TeardownCompetitorUpdateIn,
@@ -35,6 +38,8 @@ from modules.teardown.schema import (
     TeardownRemakeAddIn,
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
+    TeardownScriptOut,
+    TeardownScriptUpdateIn,
     TeardownTagIn,
     TeardownTagOut,
     TeardownTagUpdateIn,
@@ -513,3 +518,80 @@ async def get_lan_address(
     path: Annotated[str, Query(max_length=500)] = "/",
 ) -> ApiResponse[TeardownLanAddressOut]:
     return ApiResponse.ok(service.lan_address(path))
+
+
+# ---------------- 拆片对比 ----------------
+@router.post(
+    "/compare",
+    summary="创建拆片对比（异步生成结论）",
+    dependencies=[Depends(rate_limit("teardown.compare", limit=20))],
+)
+async def create_comparison(
+    payload: TeardownCompareCreateIn, service: TeardownServiceDep, actor: TeardownAnalyzeDep
+) -> ApiResponse[TeardownComparisonOut]:
+    return ApiResponse.ok(await service.create_comparison(payload))
+
+
+@router.get("/compare/latest", summary="两条报告的最新一次对比")
+async def latest_comparison(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    left_report_id: Annotated[str, Query(alias="leftReportId")] = "",
+    right_report_id: Annotated[str, Query(alias="rightReportId")] = "",
+) -> ApiResponse[TeardownComparisonOut | None]:
+    return ApiResponse.ok(await service.latest_comparison(left_report_id, right_report_id))
+
+
+@router.get("/compare/{comparison_id}", summary="拆片对比状态与结论")
+async def get_comparison(
+    comparison_id: str, service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[TeardownComparisonOut]:
+    return ApiResponse.ok(await service.get_comparison(comparison_id))
+
+
+@router.post(
+    "/compare/{comparison_id}/refresh",
+    summary="重新生成拆片对比",
+    dependencies=[Depends(rate_limit("teardown.compare", limit=20))],
+)
+async def refresh_comparison(
+    comparison_id: str, service: TeardownServiceDep, actor: TeardownAnalyzeDep
+) -> ApiResponse[TeardownComparisonOut]:
+    return ApiResponse.ok(await service.refresh_comparison(comparison_id))
+
+
+# ---------------- 同款脚本 ----------------
+@router.post(
+    "/reports/{report_id}/scripts",
+    status_code=201,
+    summary="生成同款脚本草稿",
+    dependencies=[Depends(rate_limit("teardown.script.generate", limit=20))],
+)
+async def create_script(
+    report_id: str,
+    payload: ScriptBriefIn,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[TeardownScriptOut]:
+    return ApiResponse.ok(await service.create_script(report_id, payload))
+
+
+@router.get("/scripts/{script_id}", summary="同款脚本草稿详情")
+async def get_script(
+    script_id: str, service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[TeardownScriptOut]:
+    return ApiResponse.ok(await service.get_script(script_id))
+
+
+@router.put(
+    "/scripts/{script_id}",
+    summary="保存同款脚本草稿",
+    dependencies=[Depends(rate_limit("teardown.script.write", limit=60))],
+)
+async def update_script(
+    script_id: str,
+    payload: TeardownScriptUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownScriptOut]:
+    return ApiResponse.ok(await service.update_script(script_id, payload))

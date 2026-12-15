@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **275** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **282** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -112,7 +112,7 @@ Authorization: Bearer <accessToken>
 
 | 权限码 | 名称 | 说明 |
 |---|---|---|
-| `teardown:analyze` | 发起 AI 拆解（会调用付费模型） |  |
+| `teardown:analyze` | 发起 AI 拆解、拆片对比与同款脚本（会调用付费模型） |  |
 | `teardown:manage` | 上传/删除创意视频、编辑归类与报告标签 |  |
 | `teardown:read` | 查看创意拆解库、词表、模板与拆解报告 |  |
 
@@ -214,7 +214,7 @@ Authorization: Bearer <accessToken>
 | `page:studio` | 生成工作台 | 关联接口：catalog:read, image:create, task:create |
 | `page:task-center` | 任务中心 | 关联接口：image:read, model_driver:read, task:cancel, task:cancel:any, task:create, task:delete, task:read, task:read:all, task:retry:any, task:update |
 | `page:teardown-ai-insight` | AI 洞察 | 关联接口：teardown:read |
-| `page:teardown-compare` | 拆片对比 | 关联接口：teardown:read |
+| `page:teardown-compare` | 拆片对比 | 关联接口：teardown:analyze, teardown:read |
 | `page:teardown-competitors` | 竞品 | 关联接口：teardown:read |
 | `page:teardown-library` | 创意库 | 创意库列表与视频拆解详情 |
 | `page:teardown-products` | 产品 | 关联接口：teardown:read |
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 64 | 见下方 `4.8` |
-| 创意拆解 | 37 | 见下方 `4.9` |
+| 创意拆解 | 44 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 48 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3363,10 +3363,14 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（37 个）
+### 4.9 创意拆解（44 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
+| `POST` | `/api/v1/teardown/compare` | 创建拆片对比（异步生成结论） | 🔒 |
+| `GET` | `/api/v1/teardown/compare/latest` | 两条报告的最新一次对比 | 🔒 |
+| `GET` | `/api/v1/teardown/compare/{comparison_id}` | 拆片对比状态与结论 | 🔒 |
+| `POST` | `/api/v1/teardown/compare/{comparison_id}/refresh` | 重新生成拆片对比 | 🔒 |
 | `GET` | `/api/v1/teardown/competitors` | 竞品列表（含创意/报告数） | 🔒 |
 | `POST` | `/api/v1/teardown/competitors` | 新建竞品 | 🔒 |
 | `PUT` | `/api/v1/teardown/competitors/{competitor_id}` | 编辑竞品 | 🔒 |
@@ -3393,7 +3397,10 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/remake-items` | 加入翻拍片单 | 🔒 |
 | `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
+| `POST` | `/api/v1/teardown/reports/{report_id}/scripts` | 生成同款脚本草稿 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/tags` | 修改报告标签（整条 / 逐镜头 / 结构段落） | 🔒 |
+| `GET` | `/api/v1/teardown/scripts/{script_id}` | 同款脚本草稿详情 | 🔒 |
+| `PUT` | `/api/v1/teardown/scripts/{script_id}` | 保存同款脚本草稿 | 🔒 |
 | `GET` | `/api/v1/teardown/tag-groups` | 拆解标签词表（按组） | 🔒 |
 | `POST` | `/api/v1/teardown/tag-groups/{group_id}/tags` | 新增标签 | 🔒 |
 | `PUT` | `/api/v1/teardown/tags/{tag_id}` | 编辑标签 | 🔒 |
@@ -3404,6 +3411,94 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/templates/{template_id}` | 编辑拆解模板（内置模板只读） | 🔒 |
 | `DELETE` | `/api/v1/teardown/templates/{template_id}` | 删除拆解模板（内置模板不可删） | 🔒 |
 | `POST` | `/api/v1/teardown/templates/{template_id}/duplicate` | 复制拆解模板 | 🔒 |
+
+#### `POST /api/v1/teardown/compare`
+
+**创建拆片对比（异步生成结论）**
+
+**请求体** `TeardownCompareCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `leftReportId` | `string` | 是 |  |
+| `rightReportId` | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownComparisonOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `leftReportId` | `string` | 是 |  |
+| `rightReportId` | `string` | 是 |  |
+| `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
+| `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
+| `model` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/teardown/compare/latest`
+
+**两条报告的最新一次对比**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `leftReportId` | query | `string` | 否 |  |
+| `rightReportId` | query | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownComparisonOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `leftReportId` | `string` | 是 |  |
+| `rightReportId` | `string` | 是 |  |
+| `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
+| `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
+| `model` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/teardown/compare/{comparison_id}`
+
+**拆片对比状态与结论**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `comparison_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownComparisonOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `leftReportId` | `string` | 是 |  |
+| `rightReportId` | `string` | 是 |  |
+| `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
+| `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
+| `model` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+#### `POST /api/v1/teardown/compare/{comparison_id}/refresh`
+
+**重新生成拆片对比**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `comparison_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownComparisonOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `leftReportId` | `string` | 是 |  |
+| `rightReportId` | `string` | 是 |  |
+| `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
+| `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
+| `model` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
 
 #### `GET /api/v1/teardown/competitors`
 
@@ -4024,6 +4119,36 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `result` | `ReportResultOut \| null` | 否 |  |
 | `warnings` | `string[]` | 否 |  |
 
+#### `POST /api/v1/teardown/reports/{report_id}/scripts`
+
+**生成同款脚本草稿**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**请求体** `ScriptBriefIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productName` | `string` | 否 |  |
+| `sellingPoints` | `string` | 否 |  |
+| `audience` | `string` | 否 |  |
+| `extra` | `string` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+
+**响应** `ApiResponse<TeardownScriptOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `brief` | `ScriptBriefIn` | 是 |  |
+| `script` | `ScriptBodyIn` | 是 |  |
+| `model` | `string` | 否 |  |
+| `updatedAt` | `string` | 是 |  |
+
 #### `PUT /api/v1/teardown/reports/{report_id}/tags`
 
 **修改报告标签（整条 / 逐镜头 / 结构段落）**
@@ -4062,6 +4187,52 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `shotsTotal` | `number` | 否 |  |
 | `result` | `ReportResultOut \| null` | 否 |  |
 | `warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/scripts/{script_id}`
+
+**同款脚本草稿详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownScriptOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `brief` | `ScriptBriefIn` | 是 |  |
+| `script` | `ScriptBodyIn` | 是 |  |
+| `model` | `string` | 否 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `PUT /api/v1/teardown/scripts/{script_id}`
+
+**保存同款脚本草稿**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownScriptUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `script` | `ScriptBodyIn` | 是 |  |
+
+**响应** `ApiResponse<TeardownScriptOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `brief` | `ScriptBriefIn` | 是 |  |
+| `script` | `ScriptBodyIn` | 是 |  |
+| `model` | `string` | 否 |  |
+| `updatedAt` | `string` | 是 |  |
 
 #### `GET /api/v1/teardown/tag-groups`
 
@@ -7415,6 +7586,25 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `ownershipKind` | `string` | 否 |  |
 | `competitorId` | `string \| null` | 否 |  |
 
+### `ComparisonConclusionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `summary` | `string` | 否 |  |
+| `stageDiffs` | `ComparisonStageDiffOut[]` | 否 |  |
+| `learnings` | `string[]` | 否 |  |
+| `suggestions` | `string[]` | 否 |  |
+
+### `ComparisonStageDiffOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `stage` | `"opening" \| "middle" \| "ending" \| "unmarked"` | 是 |  |
+| `stageLabel` | `string` | 否 |  |
+| `aSummary` | `string` | 否 |  |
+| `bSummary` | `string` | 否 |  |
+| `diff` | `string` | 否 |  |
+
 ### `CompiledSlotOut`
 
 哪几张素材拿到了哪个编号 —— 只给前端画角标，不参与提交。
@@ -9978,6 +10168,33 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `apiKey` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
 
+### `ScriptBodyIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 否 |  |
+| `summary` | `string` | 否 |  |
+| `shots` | `ScriptShotIn[]` | 否 |  |
+
+### `ScriptBriefIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productName` | `string` | 否 |  |
+| `sellingPoints` | `string` | 否 |  |
+| `audience` | `string` | 否 |  |
+| `extra` | `string` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+
+### `ScriptShotIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `index` | `number` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `voiceover` | `string` | 否 |  |
+| `visualPrompt` | `string` | 否 |  |
+
 ### `SegmentTagIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -10553,6 +10770,26 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 |---|---|---|---|
 | `creativeIds` | `string[]` | 否 |  |
 
+### `TeardownCompareCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `leftReportId` | `string` | 是 |  |
+| `rightReportId` | `string` | 是 |  |
+
+### `TeardownComparisonOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `leftReportId` | `string` | 是 |  |
+| `rightReportId` | `string` | 是 |  |
+| `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
+| `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
+| `model` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
 ### `TeardownCompetitorIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -10660,6 +10897,24 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `hasReport` | `boolean` | 否 |  |
 | `reportId` | `string \| null` | 否 |  |
 | `coverSeed` | `string` | 否 |  |
+
+### `TeardownScriptOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `brief` | `ScriptBriefIn` | 是 |  |
+| `script` | `ScriptBodyIn` | 是 |  |
+| `model` | `string` | 否 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `TeardownScriptUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `script` | `ScriptBodyIn` | 是 |  |
 
 ### `TeardownTagIn`
 

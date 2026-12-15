@@ -153,6 +153,23 @@ export interface ClassificationIn {
   competitorId?: string | null;
 }
 
+/** ComparisonConclusionOut */
+export interface ComparisonConclusionOut {
+  summary?: string;
+  stageDiffs?: ComparisonStageDiffOut[];
+  learnings?: string[];
+  suggestions?: string[];
+}
+
+/** ComparisonStageDiffOut */
+export interface ComparisonStageDiffOut {
+  stage: "opening" | "middle" | "ending" | "unmarked";
+  stageLabel?: string;
+  aSummary?: string;
+  bSummary?: string;
+  diff?: string;
+}
+
 /** 哪几张素材拿到了哪个编号 —— 只给前端画角标，不参与提交。 */
 export interface CompiledSlotOut {
   key: string;
@@ -2586,6 +2603,30 @@ export interface SaveProviderIn {
   models?: LlmModelOut[];
 }
 
+/** ScriptBodyIn */
+export interface ScriptBodyIn {
+  title?: string;
+  summary?: string;
+  shots?: ScriptShotIn[];
+}
+
+/** ScriptBriefIn */
+export interface ScriptBriefIn {
+  productName?: string;
+  sellingPoints?: string;
+  audience?: string;
+  extra?: string;
+  durationSec?: number;
+}
+
+/** ScriptShotIn */
+export interface ScriptShotIn {
+  index?: number;
+  durationSec?: number;
+  voiceover?: string;
+  visualPrompt?: string;
+}
+
 /** SegmentTagIn */
 export interface SegmentTagIn {
   segmentIndex: number;
@@ -3101,6 +3142,24 @@ export interface TeardownCollectIn {
   creativeIds?: string[];
 }
 
+/** TeardownCompareCreateIn */
+export interface TeardownCompareCreateIn {
+  leftReportId: string;
+  rightReportId: string;
+}
+
+/** TeardownComparisonOut */
+export interface TeardownComparisonOut {
+  id: string;
+  leftReportId: string;
+  rightReportId: string;
+  status: "running" | "succeeded" | "failed";
+  conclusion?: ComparisonConclusionOut | null;
+  model?: string;
+  createdAt: string;
+  finishedAt?: string | null;
+}
+
 /** TeardownCompetitorIn */
 export interface TeardownCompetitorIn {
   name?: string;
@@ -3195,6 +3254,22 @@ export interface TeardownRemakeItemOut {
   hasReport?: boolean;
   reportId?: string | null;
   coverSeed?: string;
+}
+
+/** TeardownScriptOut */
+export interface TeardownScriptOut {
+  id: string;
+  reportId: string;
+  itemId: string;
+  brief: ScriptBriefIn;
+  script: ScriptBodyIn;
+  model?: string;
+  updatedAt: string;
+}
+
+/** TeardownScriptUpdateIn */
+export interface TeardownScriptUpdateIn {
+  script: ScriptBodyIn;
 }
 
 /** TeardownTagIn */
@@ -4454,6 +4529,14 @@ export interface EndpointData {
   "POST /api/v1/tasks/{task_id}/favorite": core__response__ApiResponse_TaskOut___2;
   /** 重试任务 */
   "POST /api/v1/tasks/{task_id}/retry": TaskRetryOut;
+  /** 创建拆片对比（异步生成结论） */
+  "POST /api/v1/teardown/compare": TeardownComparisonOut;
+  /** 两条报告的最新一次对比 */
+  "GET /api/v1/teardown/compare/latest": TeardownComparisonOut;
+  /** 拆片对比状态与结论 */
+  "GET /api/v1/teardown/compare/{comparison_id}": TeardownComparisonOut;
+  /** 重新生成拆片对比 */
+  "POST /api/v1/teardown/compare/{comparison_id}/refresh": TeardownComparisonOut;
   /** 竞品列表（含创意/报告数） */
   "GET /api/v1/teardown/competitors": TeardownCompetitorWithCountOut[];
   /** 新建竞品 */
@@ -4506,8 +4589,14 @@ export interface EndpointData {
   "DELETE /api/v1/teardown/remake-items/{creative_item_id}": OkOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
+  /** 生成同款脚本草稿 */
+  "POST /api/v1/teardown/reports/{report_id}/scripts": TeardownScriptOut;
   /** 修改报告标签（整条 / 逐镜头 / 结构段落） */
   "PUT /api/v1/teardown/reports/{report_id}/tags": ReportOut;
+  /** 同款脚本草稿详情 */
+  "GET /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
+  /** 保存同款脚本草稿 */
+  "PUT /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
   /** 拆解标签词表（按组） */
   "GET /api/v1/teardown/tag-groups": TagGroupWithTagsOut[];
   /** 新增标签 */

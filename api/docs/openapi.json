@@ -5012,6 +5012,363 @@
         }
       }
     },
+    "/api/v1/teardown/compare": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "创建拆片对比（异步生成结论）",
+        "operationId": "create_comparison_api_v1_teardown_compare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownCompareCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownComparisonOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/compare/latest": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "两条报告的最新一次对比",
+        "operationId": "latest_comparison_api_v1_teardown_compare_latest_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "leftReportId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Leftreportid"
+            }
+          },
+          {
+            "name": "rightReportId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Rightreportid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Union_TeardownComparisonOut__NoneType__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/compare/{comparison_id}": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "拆片对比状态与结论",
+        "operationId": "get_comparison_api_v1_teardown_compare__comparison_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "comparison_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Comparison Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownComparisonOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/compare/{comparison_id}/refresh": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "重新生成拆片对比",
+        "operationId": "refresh_comparison_api_v1_teardown_compare__comparison_id__refresh_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "comparison_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Comparison Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownComparisonOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/reports/{report_id}/scripts": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "生成同款脚本草稿",
+        "operationId": "create_script_api_v1_teardown_reports__report_id__scripts_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptBriefIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownScriptOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/scripts/{script_id}": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "同款脚本草稿详情",
+        "operationId": "get_script_api_v1_teardown_scripts__script_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownScriptOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "保存同款脚本草稿",
+        "operationId": "update_script_api_v1_teardown_scripts__script_id__put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownScriptUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownScriptOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [
@@ -17289,6 +17646,33 @@
         "type": "object",
         "title": "ApiResponse[TaskTagOptionsOut]"
       },
+      "ApiResponse_TeardownComparisonOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownComparisonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownComparisonOut]"
+      },
       "ApiResponse_TeardownCompetitorOut_": {
         "properties": {
           "code": {
@@ -17396,6 +17780,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownRemakeAddOut]"
+      },
+      "ApiResponse_TeardownScriptOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownScriptOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownScriptOut]"
       },
       "ApiResponse_TeardownTagOut_": {
         "properties": {
@@ -17747,6 +18158,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TokenOut]"
+      },
+      "ApiResponse_Union_TeardownComparisonOut__NoneType__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownComparisonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[Union[TeardownComparisonOut, NoneType]]"
       },
       "ApiResponse_UsageCostOut_": {
         "properties": {
@@ -18891,6 +19329,77 @@
         },
         "type": "object",
         "title": "ClassificationIn"
+      },
+      "ComparisonConclusionOut": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          },
+          "stageDiffs": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonStageDiffOut"
+            },
+            "type": "array",
+            "title": "Stagediffs"
+          },
+          "learnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Learnings"
+          },
+          "suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggestions"
+          }
+        },
+        "type": "object",
+        "title": "ComparisonConclusionOut"
+      },
+      "ComparisonStageDiffOut": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "opening",
+              "middle",
+              "ending",
+              "unmarked"
+            ],
+            "title": "Stage"
+          },
+          "stageLabel": {
+            "type": "string",
+            "title": "Stagelabel",
+            "default": ""
+          },
+          "aSummary": {
+            "type": "string",
+            "title": "Asummary",
+            "default": ""
+          },
+          "bSummary": {
+            "type": "string",
+            "title": "Bsummary",
+            "default": ""
+          },
+          "diff": {
+            "type": "string",
+            "title": "Diff",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage"
+        ],
+        "title": "ComparisonStageDiffOut"
       },
       "CompiledSlotOut": {
         "properties": {
@@ -28929,6 +29438,86 @@
         ],
         "title": "SaveProviderIn"
       },
+      "ScriptBodyIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptShotIn"
+            },
+            "type": "array",
+            "title": "Shots"
+          }
+        },
+        "type": "object",
+        "title": "ScriptBodyIn"
+      },
+      "ScriptBriefIn": {
+        "properties": {
+          "productName": {
+            "type": "string",
+            "title": "Productname",
+            "default": ""
+          },
+          "sellingPoints": {
+            "type": "string",
+            "title": "Sellingpoints",
+            "default": ""
+          },
+          "audience": {
+            "type": "string",
+            "title": "Audience",
+            "default": ""
+          },
+          "extra": {
+            "type": "string",
+            "title": "Extra",
+            "default": ""
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 30.0
+          }
+        },
+        "type": "object",
+        "title": "ScriptBriefIn"
+      },
+      "ScriptShotIn": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index",
+            "default": 1
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 3.0
+          },
+          "voiceover": {
+            "type": "string",
+            "title": "Voiceover",
+            "default": ""
+          },
+          "visualPrompt": {
+            "type": "string",
+            "title": "Visualprompt",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ScriptShotIn"
+      },
       "SegmentTagIn": {
         "properties": {
           "segmentIndex": {
@@ -30901,6 +31490,90 @@
         "type": "object",
         "title": "TeardownCollectIn"
       },
+      "TeardownCompareCreateIn": {
+        "properties": {
+          "leftReportId": {
+            "type": "string",
+            "title": "Leftreportid"
+          },
+          "rightReportId": {
+            "type": "string",
+            "title": "Rightreportid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "leftReportId",
+          "rightReportId"
+        ],
+        "title": "TeardownCompareCreateIn"
+      },
+      "TeardownComparisonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "leftReportId": {
+            "type": "string",
+            "title": "Leftreportid"
+          },
+          "rightReportId": {
+            "type": "string",
+            "title": "Rightreportid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "conclusion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonConclusionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "leftReportId",
+          "rightReportId",
+          "status",
+          "createdAt"
+        ],
+        "title": "TeardownComparisonOut"
+      },
       "TeardownCompetitorIn": {
         "properties": {
           "name": {
@@ -31271,6 +31944,60 @@
           "addedAt"
         ],
         "title": "TeardownRemakeItemOut"
+      },
+      "TeardownScriptOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "brief": {
+            "$ref": "#/components/schemas/ScriptBriefIn"
+          },
+          "script": {
+            "$ref": "#/components/schemas/ScriptBodyIn"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reportId",
+          "itemId",
+          "brief",
+          "script",
+          "updatedAt"
+        ],
+        "title": "TeardownScriptOut"
+      },
+      "TeardownScriptUpdateIn": {
+        "properties": {
+          "script": {
+            "$ref": "#/components/schemas/ScriptBodyIn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "script"
+        ],
+        "title": "TeardownScriptUpdateIn"
       },
       "TeardownTagIn": {
         "properties": {

@@ -91,6 +91,7 @@ class PipelineOutcome:
     #: 逐镜头关键帧 JPEG 原始字节：worker 负责落对象存储并回填 key
     keyframes: dict[int, bytes] = dataclass_field(default_factory=dict)
 
+
 # --------------------------------------------------------------------------- #
 # 模型选择
 # --------------------------------------------------------------------------- #
@@ -356,6 +357,7 @@ async def _call_json_retry(
     deadline: float,
 ) -> tuple[dict[str, Any], int]:
     """解析失败时重试一次（附加「只输出 JSON」的提醒）；网络/上游错误不重试。"""
+    tokens = 0
     try:
         parsed, tokens = await _call_json(model, messages, max_tokens=max_tokens, deadline=deadline)
         return parsed, tokens
@@ -482,9 +484,7 @@ def _macro_messages(
         + ("\n".join(field_rows) or "（无）")
         + "\n"
         "3. videoTags：从下列整条标签组里选择，键为标签组 id，值为标签 id 数组"
-        "（只能选给定标签；没有合适的给 []）：\n"
-        + ("\n".join(group_rows) or "（无）")
-        + "\n\n"
+        "（只能选给定标签；没有合适的给 []）：\n" + ("\n".join(group_rows) or "（无）") + "\n\n"
         '输出形状：{"structureSegments":[{"startSec":0,"endSec":3.2,"tagId":"t-02"}],'
         '"videoFields":{"hook_5s":"..."},"videoTags":{"g-form":["t-14"]}}'
     )

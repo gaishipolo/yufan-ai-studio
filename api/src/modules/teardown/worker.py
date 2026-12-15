@@ -22,7 +22,9 @@ from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_storage
 from infra.queue.base import Job
+from modules.teardown.compare import generate_conclusion
 from modules.teardown.models import (
+    TeardownComparison,
     TeardownItem,
     TeardownReport,
     TeardownTag,
@@ -246,6 +248,85 @@ async def analyze_report(job: Job) -> None:
         await _fail(report_id, str(exc) or "拆解失败")
 
 
+@register_handler("teardown.compare")
+async def compare_reports(job: Job) -> None:
+    """执行一条拆片对比：读取两份报告 → 文本模型生成差异 → 回写结论。"""
+    comparison_id = str(job.payload.get("comparisonId") or "").strip()
+    if not comparison_id:
+        return
+    async with get_session_factory()() as session:
+        row = await session.get(TeardownComparison, comparison_id)
+        if row is None or row.status != "running":
+            return
+        left = await session.get(TeardownReport, row.left_report_id)
+        right = await session.get(TeardownReport, row.right_report_id)
+        if (
+            left is None
+            or right is None
+            or left.status != "succeeded"
+            or right.status != "succeeded"
+            or not isinstance(left.result, dict)
+            or not isinstance(right.result, dict)
+        ):
+            row.status = "failed"
+            row.error_message = "对比的拆解报告不存在或未完成"
+            row.finished_at = utcnow()
+            await session.commit()
+            return
+        left_item = await session.get(TeardownItem, left.item_id)
+        right_item = await session.get(TeardownItem, right.item_id)
+        left_title = left_item.title if left_item is not None else "视频 A"
+        right_title = right_item.title if right_item is not None else "视频 B"
+        left_result = dict(left.result)
+        right_result = dict(right.result)
+
+    try:
+        conclusion, model = await generate_conclusion(
+            left_title=left_title,
+            left_result=left_result,
+            right_title=right_title,
+            right_result=right_result,
+        )
+    except Exception as exc:  # noqa: BLE001 - 失败落 failed，不向队列抛
+        logger.warning("拆片对比失败 id=%s: %s", comparison_id, exc)
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(TeardownComparison)
+                .where(
+                    TeardownComparison.id == comparison_id,
+                    TeardownComparison.status == "running",
+                )
+                .values(
+                    status="failed",
+                    error_message=str(exc)[:300],
+                    finished_at=utcnow(),
+                    updated_at=utcnow(),
+                )
+                .execution_options(synchronize_session=False)
+            )
+            await session.commit()
+        return
+
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownComparison)
+            .where(
+                TeardownComparison.id == comparison_id,
+                TeardownComparison.status == "running",
+            )
+            .values(
+                status="succeeded",
+                conclusion=conclusion,
+                model=model[:120],
+                error_message="",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+
 async def recover_interrupted() -> None:
     """进程重启时把中断的报告判失败，避免永远「拆解中」。
 
@@ -262,6 +343,17 @@ async def recover_interrupted() -> None:
                 stage="done",
                 progress_pct=100,
                 error_message="拆解任务被中断，请重新发起拆解",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            update(TeardownComparison)
+            .where(TeardownComparison.status == "running")
+            .values(
+                status="failed",
+                error_message="对比任务被中断，请重新生成",
                 finished_at=utcnow(),
                 updated_at=utcnow(),
             )

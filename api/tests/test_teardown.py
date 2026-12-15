@@ -469,3 +469,53 @@ def test_remake_youmi_and_lan_address(client: TestClient, api: str) -> None:
         assert lan.json()["data"]["url"].endswith("/teardown/library")
     finally:
         client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
+def test_normalize_comparison_and_script_helpers() -> None:
+    from modules.teardown.compare import normalize_conclusion
+    from modules.teardown.script_gen import normalize_script, split_points
+
+    sums = {
+        k: {"a_summary": "A-" + k, "b_summary": "B-" + k}
+        for k in ("opening", "middle", "ending", "unmarked")
+    }
+    concl = normalize_conclusion(
+        {
+            "summary": "对比总结",
+            "stageDiffs": [{"stage": "opening", "diff": "开头差异"}],
+            "learnings": ["共性"],
+            "suggestions": ["建议"],
+        },
+        sums,
+    )
+    assert len(concl["stage_diffs"]) == 4
+    assert concl["stage_diffs"][0]["diff"] == "开头差异"
+    assert concl["stage_diffs"][0]["a_summary"] == "A-opening"
+
+    body = normalize_script(
+        {
+            "title": "标题",
+            "summary": "说明",
+            "shots": [
+                {"index": 1, "durationSec": 2, "voiceover": "口播一", "visualPrompt": "画面一"},
+                {"index": 2, "durationSec": 3, "voiceover": "口播二", "visualPrompt": "画面二"},
+            ],
+        },
+        fallback_title="兜底标题",
+        duration_sec=10,
+    )
+    assert [s["index"] for s in body["shots"]] == [1, 2]
+    assert round(sum(s["duration_sec"] for s in body["shots"]), 1) == 10.0
+    assert split_points("轻便、亮度高，长续航") == ["轻便", "亮度高", "长续航"]
+
+
+def test_compare_and_script_basic_validation(client: TestClient, api: str) -> None:
+    r = client.post(
+        api + "/teardown/compare", json={"leftReportId": "missing-a", "rightReportId": "missing-b"}
+    )
+    assert r.status_code == 400
+    r = client.post(
+        api + "/teardown/reports/missing/scripts",
+        json={"productName": "x", "sellingPoints": "a"},
+    )
+    assert r.status_code == 404

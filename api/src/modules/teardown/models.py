@@ -103,6 +103,33 @@ class TeardownItem(Base, UUIDMixin, TimestampMixin):
     translated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
+class TeardownComparison(Base, UUIDMixin, TimestampMixin):
+    """两条拆解报告的对比结论（异步生成）。"""
+
+    __tablename__ = "teardown_comparisons"
+
+    left_report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    right_report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="running", nullable=False)
+    conclusion: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    error_message: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeardownScript(Base, UUIDMixin, TimestampMixin):
+    """同款脚本草稿：brief 固定生成输入，script 可反复编辑保存。"""
+
+    __tablename__ = "teardown_scripts"
+    __table_args__ = (Index("ix_teardown_scripts_report", "report_id"),)
+
+    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    brief: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    script: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+
+
 class TeardownRemakeItem(Base, TimestampMixin):
     """翻拍片单：只记录被收藏的创意视频，标题/封面等读取时从创意上取。"""
 

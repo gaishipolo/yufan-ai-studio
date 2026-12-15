@@ -59,7 +59,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     group: '创意拆解',
     items: [
-      { code: 'teardown:analyze', name: '发起 AI 拆解（会调用付费模型）', description: '' },
+      { code: 'teardown:analyze', name: '发起 AI 拆解、拆片对比与同款脚本（会调用付费模型）', description: '' },
       { code: 'teardown:manage', name: '上传/删除创意视频、编辑归类与报告标签', description: '' },
       { code: 'teardown:read', name: '查看创意拆解库、词表、模板与拆解报告', description: '' },
     ],
@@ -161,7 +161,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { code: 'page:studio', name: '生成工作台', description: '关联接口：catalog:read, image:create, task:create', requires: ['catalog:read', 'image:create', 'task:create'], route: '/studio' },
       { code: 'page:task-center', name: '任务中心', description: '关联接口：image:read, model_driver:read, task:cancel, task:cancel:any, task:create, task:delete, task:read, task:read:all, task:retry:any, task:update', requires: ['image:read', 'model_driver:read', 'task:cancel', 'task:cancel:any', 'task:create', 'task:delete', 'task:read', 'task:read:all', 'task:retry:any', 'task:update'], route: '/tasks' },
       { code: 'page:teardown-ai-insight', name: 'AI 洞察', description: '关联接口：teardown:read', requires: ['teardown:read'], route: '/teardown/ai-insight' },
-      { code: 'page:teardown-compare', name: '拆片对比', description: '关联接口：teardown:read', requires: ['teardown:read'], route: '/teardown/compare' },
+      { code: 'page:teardown-compare', name: '拆片对比', description: '关联接口：teardown:analyze, teardown:read', requires: ['teardown:analyze', 'teardown:read'], route: '/teardown/compare' },
       { code: 'page:teardown-competitors', name: '竞品', description: '关联接口：teardown:read', requires: ['teardown:read'], route: '/teardown/competitors' },
       { code: 'page:teardown-library', name: '创意库', description: '创意库列表与视频拆解详情', requires: ['teardown:analyze', 'teardown:manage', 'teardown:read'], route: '/teardown/library' },
       { code: 'page:teardown-products', name: '产品', description: '关联接口：teardown:read', requires: ['teardown:read'], route: '/teardown/products' },

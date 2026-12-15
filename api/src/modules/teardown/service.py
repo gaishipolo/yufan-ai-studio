@@ -17,18 +17,20 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
-from core.exceptions import BadRequest, Conflict, NotFound
+from core.exceptions import BadRequest, Conflict, NotFound, UpstreamError
 from core.logging import get_logger
 from db.base import utcnow
 from infra import get_queue, get_storage
 from infra.queue.base import Job
 from modules.teardown.builtin import G_CUSTOM, G_FORM, G_TECH_END, G_TECH_MID, G_TECH_OPEN
 from modules.teardown.models import (
+    TeardownComparison,
     TeardownCompetitor,
     TeardownItem,
     TeardownProduct,
     TeardownRemakeItem,
     TeardownReport,
+    TeardownScript,
     TeardownTag,
     TeardownTagGroup,
     TeardownTemplate,
@@ -43,13 +45,18 @@ from modules.teardown.pipeline import (
 )
 from modules.teardown.schema import (
     ClassificationIn,
+    ComparisonConclusionOut,
     CreativeItemOut,
     CreativeTagSummaryOut,
     ReportOut,
     ReportResultOut,
     ReportTagUpdateIn,
+    ScriptBodyIn,
+    ScriptBriefIn,
     TagGroupWithTagsOut,
     TeardownCollectIn,
+    TeardownCompareCreateIn,
+    TeardownComparisonOut,
     TeardownCompetitorIn,
     TeardownCompetitorOut,
     TeardownCompetitorUpdateIn,
@@ -62,6 +69,8 @@ from modules.teardown.schema import (
     TeardownRemakeAddIn,
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
+    TeardownScriptOut,
+    TeardownScriptUpdateIn,
     TeardownTagIn,
     TeardownTagOut,
     TeardownTagUpdateIn,
@@ -73,6 +82,7 @@ from modules.teardown.schema import (
     TeardownYoumiStatusOut,
     TemplateOut,
 )
+from modules.teardown.script_gen import generate_script, split_points
 
 logger = get_logger(__name__)
 
@@ -1071,6 +1081,212 @@ class TeardownService:
         if not candidates:
             candidates.append("http://127.0.0.1:5173")
         return TeardownLanAddressOut(url=candidates[0] + clean, candidates=candidates)
+
+    # ---------------- 拆片对比 ----------------
+    @staticmethod
+    def _comparison_out(row: TeardownComparison) -> TeardownComparisonOut:
+        conclusion = (
+            ComparisonConclusionOut.model_validate(row.conclusion)
+            if isinstance(row.conclusion, dict)
+            else None
+        )
+        return TeardownComparisonOut(
+            id=row.id,
+            left_report_id=row.left_report_id,
+            right_report_id=row.right_report_id,
+            status=row.status,  # type: ignore[arg-type]
+            conclusion=conclusion,
+            model=row.model,
+            created_at=row.created_at,
+            finished_at=row.finished_at,
+        )
+
+    async def create_comparison(self, payload: TeardownCompareCreateIn) -> TeardownComparisonOut:
+        left = await self.session.get(TeardownReport, payload.left_report_id)
+        right = await self.session.get(TeardownReport, payload.right_report_id)
+        if left is None or right is None:
+            raise BadRequest("请选择两条已完成的拆解报告")
+        if (
+            left.status != "succeeded"
+            or right.status != "succeeded"
+            or not left.result
+            or not right.result
+        ):
+            raise BadRequest("只能选择已完成的拆解报告进行对比")
+        if left.item_id == right.item_id:
+            raise BadRequest("同一条视频不能作为两侧对比")
+        existing = await self.session.scalar(
+            select(TeardownComparison)
+            .where(
+                TeardownComparison.left_report_id == left.id,
+                TeardownComparison.right_report_id == right.id,
+                TeardownComparison.status == "running",
+            )
+            .order_by(TeardownComparison.created_at.desc())
+            .limit(1)
+        )
+        if existing is not None:
+            return self._comparison_out(existing)
+        row = TeardownComparison(
+            id=uuid.uuid4().hex,
+            left_report_id=left.id,
+            right_report_id=right.id,
+            status="running",
+            conclusion=None,
+            model="",
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name="teardown.compare",
+                    payload={"comparisonId": row.id},
+                    idempotency_key=f"teardown.compare:{row.id}",
+                    max_attempts=1,
+                    timeout_sec=900,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败要让记录可见地失败
+            logger.warning("拆片对比入队失败 id=%s: %s", row.id, exc)
+            row.status = "failed"
+            row.error_message = f"任务入队失败：{exc}"[:300]
+            row.finished_at = utcnow()
+            await self.session.commit()
+        return self._comparison_out(row)
+
+    async def latest_comparison(
+        self, left_report_id: str, right_report_id: str
+    ) -> TeardownComparisonOut | None:
+        if not left_report_id or not right_report_id:
+            return None
+        row = await self.session.scalar(
+            select(TeardownComparison)
+            .where(
+                TeardownComparison.left_report_id == left_report_id,
+                TeardownComparison.right_report_id == right_report_id,
+            )
+            .order_by(TeardownComparison.created_at.desc(), TeardownComparison.id.desc())
+            .limit(1)
+        )
+        return self._comparison_out(row) if row is not None else None
+
+    async def get_comparison(self, comparison_id: str) -> TeardownComparisonOut:
+        row = await self.session.get(TeardownComparison, comparison_id)
+        if row is None:
+            raise NotFound("对照记录不存在")
+        return self._comparison_out(row)
+
+    async def refresh_comparison(self, comparison_id: str) -> TeardownComparisonOut:
+        old = await self.session.get(TeardownComparison, comparison_id)
+        if old is None:
+            raise NotFound("对照记录不存在")
+        return await self.create_comparison(
+            TeardownCompareCreateIn(
+                left_report_id=old.left_report_id, right_report_id=old.right_report_id
+            )
+        )
+
+    # ---------------- 同款脚本 ----------------
+    @staticmethod
+    def _script_out(row: TeardownScript) -> TeardownScriptOut:
+        return TeardownScriptOut(
+            id=row.id,
+            report_id=row.report_id,
+            item_id=row.item_id,
+            brief=ScriptBriefIn.model_validate(row.brief),
+            script=ScriptBodyIn.model_validate(row.script),
+            model=row.model,
+            updated_at=row.updated_at,
+        )
+
+    async def create_script(self, report_id: str, payload: ScriptBriefIn) -> TeardownScriptOut:
+        report = await self.session.get(TeardownReport, report_id)
+        if report is None:
+            raise NotFound("拆解报告不存在")
+        if report.status != "succeeded" or not isinstance(report.result, dict):
+            raise BadRequest("需要先完成拆解才能生成同款脚本")
+        points = split_points(payload.selling_points)
+        if not points:
+            raise BadRequest("请填写核心卖点")
+        item = await self.session.get(TeardownItem, report.item_id)
+        item_title = item.title if item is not None else "参考视频"
+        product_name = payload.product_name.strip() or "我们的产品"
+        audience = payload.audience.strip() or "目标人群"
+        extra = payload.extra.strip()
+        raw_duration = float(payload.duration_sec or (item.duration_sec if item else 30) or 30)
+        duration = max(10.0, min(180.0, raw_duration))
+        try:
+            body, model = await generate_script(
+                item_title=item_title,
+                result=report.result,
+                product_name=product_name,
+                points=points,
+                audience=audience,
+                extra=extra,
+                duration_sec=duration,
+            )
+        except ValueError as exc:
+            raise UpstreamError("生成同款脚本失败：" + str(exc)) from exc
+        brief = {
+            "product_name": product_name,
+            "selling_points": "、".join(points),
+            "audience": audience,
+            "extra": extra,
+            "duration_sec": duration,
+        }
+        row = TeardownScript(
+            id=uuid.uuid4().hex,
+            report_id=report.id,
+            item_id=report.item_id,
+            brief=brief,
+            script=body,
+            model=model[:120],
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._script_out(row)
+
+    async def get_script(self, script_id: str) -> TeardownScriptOut:
+        row = await self.session.get(TeardownScript, script_id)
+        if row is None:
+            raise NotFound("脚本草稿不存在")
+        return self._script_out(row)
+
+    async def update_script(
+        self, script_id: str, payload: TeardownScriptUpdateIn
+    ) -> TeardownScriptOut:
+        row = await self.session.get(TeardownScript, script_id)
+        if row is None:
+            raise NotFound("脚本草稿不存在")
+        body = payload.script
+        title = body.title.strip()
+        if not title:
+            raise BadRequest("标题不能为空")
+        if not body.shots:
+            raise BadRequest("至少需要一条分镜")
+        shots: list[dict[str, Any]] = []
+        for index, shot in enumerate(body.shots, start=1):
+            voiceover = shot.voiceover.strip()
+            visual = shot.visual_prompt.strip()
+            if not voiceover and not visual:
+                raise BadRequest(f"第 {index} 镜的口播和画面不能同时为空")
+            if shot.duration_sec <= 0:
+                raise BadRequest(f"第 {index} 镜时长必须大于 0")
+            shots.append(
+                {
+                    "index": index,
+                    "duration_sec": round(float(shot.duration_sec), 2),
+                    "voiceover": voiceover,
+                    "visual_prompt": visual,
+                }
+            )
+        row.script = {"title": title, "summary": body.summary.strip(), "shots": shots}
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._script_out(row)
 
     # ---------------- 报告 ----------------
     async def create_report(self, item_id: str, template_id: str) -> ReportOut:
