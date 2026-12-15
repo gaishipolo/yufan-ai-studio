@@ -264,6 +264,27 @@ def extract_keyframe(video: Path, time_sec: float, target: Path) -> bytes:
 # --------------------------------------------------------------------------- #
 # LLM 小工具
 # --------------------------------------------------------------------------- #
+#: 中文口播统一转简体（Whisper 对中文常输出繁体）；opencc 属于可选依赖，缺失时退回原文
+_OPENCC: Any = None
+
+
+def _to_simplified(text: str) -> str:
+    global _OPENCC
+    if _OPENCC is None:
+        try:
+            from opencc import OpenCC
+
+            _OPENCC = OpenCC("t2s")
+        except Exception:  # noqa: BLE001 - 可选依赖缺失不阻断拆解
+            _OPENCC = False
+    if not _OPENCC:
+        return text
+    try:
+        return str(_OPENCC.convert(text))
+    except Exception:  # noqa: BLE001
+        return text
+
+
 _NON_SPEECH_MARKERS = frozenset({"music", "音乐", "纯音乐", "背景音乐", "instrumental", "♪", "♫"})
 
 
@@ -650,6 +671,9 @@ async def run_pipeline(
                 for s in getattr(transcript, "segments", ())
                 if str(s.text).strip() and not _is_non_speech(str(s.text))
             ]
+            if detected.startswith("zh") and raw_segments:
+                for seg in raw_segments:
+                    seg["original"] = _to_simplified(seg["original"])
             # 纯音乐/无口播时不保留误判的语种（例如把背景音乐识别成 en）
             language = detected if raw_segments else ""
         except Exception as exc:  # noqa: BLE001 - ASR 失败降级为「无口播文本」，画面分析仍继续
