@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **250** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **267** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 64 | 见下方 `4.8` |
-| 创意拆解 | 12 | 见下方 `4.9` |
+| 创意拆解 | 29 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 48 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3363,10 +3363,15 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（12 个）
+### 4.9 创意拆解（29 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
+| `GET` | `/api/v1/teardown/competitors` | 竞品列表（含创意/报告数） | 🔒 |
+| `POST` | `/api/v1/teardown/competitors` | 新建竞品 | 🔒 |
+| `PUT` | `/api/v1/teardown/competitors/{competitor_id}` | 编辑竞品 | 🔒 |
+| `DELETE` | `/api/v1/teardown/competitors/{competitor_id}` | 归档/恢复竞品 | 🔒 |
+| `POST` | `/api/v1/teardown/competitors/{competitor_id}/collect` | 收录创意到竞品 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items` | 创意库列表 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items/{item_id}` | 创意视频详情 | 🔒 |
 | `DELETE` | `/api/v1/teardown/creative/items/{item_id}` | 删除创意视频 | 🔒 |
@@ -3374,11 +3379,131 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
 | `POST` | `/api/v1/teardown/items/{item_id}/reports` | 发起拆解 | 🔒 |
 | `GET` | `/api/v1/teardown/items/{item_id}/reports` | 某条创意视频的报告列表 | 🔒 |
+| `GET` | `/api/v1/teardown/products` | 产品列表（含创意数） | 🔒 |
+| `POST` | `/api/v1/teardown/products` | 新建产品 | 🔒 |
+| `PUT` | `/api/v1/teardown/products/{product_id}` | 编辑产品 | 🔒 |
+| `DELETE` | `/api/v1/teardown/products/{product_id}` | 删除产品 | 🔒 |
+| `POST` | `/api/v1/teardown/products/{product_id}/collect` | 收录创意到产品 | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/tags` | 修改报告标签（整条 / 逐镜头 / 结构段落） | 🔒 |
 | `GET` | `/api/v1/teardown/tag-groups` | 拆解标签词表（按组） | 🔒 |
+| `POST` | `/api/v1/teardown/tag-groups/{group_id}/tags` | 新增标签 | 🔒 |
+| `PUT` | `/api/v1/teardown/tags/{tag_id}` | 编辑标签 | 🔒 |
+| `DELETE` | `/api/v1/teardown/tags/{tag_id}` | 停用标签 | 🔒 |
 | `GET` | `/api/v1/teardown/templates` | 拆解模板列表 | 🔒 |
+| `POST` | `/api/v1/teardown/templates` | 新建拆解模板 | 🔒 |
 | `GET` | `/api/v1/teardown/templates/{template_id}` | 拆解模板详情 | 🔒 |
+| `PUT` | `/api/v1/teardown/templates/{template_id}` | 编辑拆解模板（内置模板只读） | 🔒 |
+| `DELETE` | `/api/v1/teardown/templates/{template_id}` | 删除拆解模板（内置模板不可删） | 🔒 |
+| `POST` | `/api/v1/teardown/templates/{template_id}/duplicate` | 复制拆解模板 | 🔒 |
+
+#### `GET /api/v1/teardown/competitors`
+
+**竞品列表（含创意/报告数）**
+
+**响应** `ApiResponse<TeardownCompetitorWithCountOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 是 |  |
+| `[].status` | `"active" \| "archived"` | 否 |  |
+| `[].shopAccount` | `string` | 否 |  |
+| `[].douyinUrl` | `string` | 否 |  |
+| `[].note` | `string` | 否 |  |
+| `[].creativeCount` | `number` | 否 |  |
+| `[].reportCount` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/competitors`
+
+**新建竞品**
+
+**请求体** `TeardownCompetitorIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `shopAccount` | `string` | 否 |  |
+| `douyinUrl` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownCompetitorOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `status` | `"active" \| "archived"` | 否 |  |
+| `shopAccount` | `string` | 否 |  |
+| `douyinUrl` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+#### `PUT /api/v1/teardown/competitors/{competitor_id}`
+
+**编辑竞品**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `competitor_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownCompetitorUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `shopAccount` | `string \| null` | 否 |  |
+| `douyinUrl` | `string \| null` | 否 |  |
+| `note` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<TeardownCompetitorOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `status` | `"active" \| "archived"` | 否 |  |
+| `shopAccount` | `string` | 否 |  |
+| `douyinUrl` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+#### `DELETE /api/v1/teardown/competitors/{competitor_id}`
+
+**归档/恢复竞品**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `competitor_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownCompetitorOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `status` | `"active" \| "archived"` | 否 |  |
+| `shopAccount` | `string` | 否 |  |
+| `douyinUrl` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/competitors/{competitor_id}/collect`
+
+**收录创意到竞品**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `competitor_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownCollectIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `creativeIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<TeardownUpdatedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `updated` | `number` | 否 |  |
 
 #### `GET /api/v1/teardown/creative/items`
 
@@ -3643,6 +3768,95 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].result` | `ReportResultOut \| null` | 否 |  |
 | `[].warnings` | `string[]` | 否 |  |
 
+#### `GET /api/v1/teardown/products`
+
+**产品列表（含创意数）**
+
+**响应** `ApiResponse<TeardownProductWithCountOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 是 |  |
+| `[].note` | `string` | 否 |  |
+| `[].creativeCount` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/products`
+
+**新建产品**
+
+**请求体** `TeardownProductIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownProductOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `note` | `string` | 否 |  |
+
+#### `PUT /api/v1/teardown/products/{product_id}`
+
+**编辑产品**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `product_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownProductUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `note` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<TeardownProductOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `note` | `string` | 否 |  |
+
+#### `DELETE /api/v1/teardown/products/{product_id}`
+
+**删除产品**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `product_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+
+#### `POST /api/v1/teardown/products/{product_id}/collect`
+
+**收录创意到产品**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `product_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownCollectIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `creativeIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<TeardownUpdatedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `updated` | `number` | 否 |  |
+
 #### `GET /api/v1/teardown/reports/{report_id}`
 
 **拆解报告状态与结果**
@@ -3729,6 +3943,72 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].sortOrder` | `number` | 否 |  |
 | `[].tags` | `TeardownTagOut[]` | 否 |  |
 
+#### `POST /api/v1/teardown/tag-groups/{group_id}/tags`
+
+**新增标签**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `group_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownTagIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
+
+**响应** `ApiResponse<TeardownTagOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `groupId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
+| `sortOrder` | `number` | 否 |  |
+| `active` | `boolean` | 否 |  |
+
+#### `PUT /api/v1/teardown/tags/{tag_id}`
+
+**编辑标签**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `tag_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownTagUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
+
+**响应** `ApiResponse<TeardownTagOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `groupId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
+| `sortOrder` | `number` | 否 |  |
+| `active` | `boolean` | 否 |  |
+
+#### `DELETE /api/v1/teardown/tags/{tag_id}`
+
+**停用标签**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `tag_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+
 #### `GET /api/v1/teardown/templates`
 
 **拆解模板列表**
@@ -3744,9 +4024,92 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].builtIn` | `boolean` | 否 |  |
 | `[].revision` | `number` | 否 |  |
 
+#### `POST /api/v1/teardown/templates`
+
+**新建拆解模板**
+
+**请求体** `TeardownTemplateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `description` | `string` | 否 |  |
+| `spec` | `TeardownTemplateSpecOut` | 是 |  |
+
+**响应** `ApiResponse<TemplateOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `description` | `string` | 否 |  |
+| `spec` | `TeardownTemplateSpecOut` | 是 |  |
+| `builtIn` | `boolean` | 否 |  |
+| `revision` | `number` | 否 |  |
+
 #### `GET /api/v1/teardown/templates/{template_id}`
 
 **拆解模板详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `template_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TemplateOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `description` | `string` | 否 |  |
+| `spec` | `TeardownTemplateSpecOut` | 是 |  |
+| `builtIn` | `boolean` | 否 |  |
+| `revision` | `number` | 否 |  |
+
+#### `PUT /api/v1/teardown/templates/{template_id}`
+
+**编辑拆解模板（内置模板只读）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `template_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownTemplateUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `description` | `string \| null` | 否 |  |
+| `spec` | `TeardownTemplateSpecOut` | 是 |  |
+
+**响应** `ApiResponse<TemplateOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `description` | `string` | 否 |  |
+| `spec` | `TeardownTemplateSpecOut` | 是 |  |
+| `builtIn` | `boolean` | 否 |  |
+| `revision` | `number` | 否 |  |
+
+#### `DELETE /api/v1/teardown/templates/{template_id}`
+
+**删除拆解模板（内置模板不可删）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `template_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+
+#### `POST /api/v1/teardown/templates/{template_id}/duplicate`
+
+**复制拆解模板**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -10048,6 +10411,92 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `outputUrl` | `string \| null` | 否 | 去字幕成片地址；未完成时为 null |
 | `errorMessage` | `string \| null` | 否 | 失败原因，成功时为 null |
 
+### `TeardownCollectIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `creativeIds` | `string[]` | 否 |  |
+
+### `TeardownCompetitorIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `shopAccount` | `string` | 否 |  |
+| `douyinUrl` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `TeardownCompetitorOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `status` | `"active" \| "archived"` | 否 |  |
+| `shopAccount` | `string` | 否 |  |
+| `douyinUrl` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `TeardownCompetitorUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `shopAccount` | `string \| null` | 否 |  |
+| `douyinUrl` | `string \| null` | 否 |  |
+| `note` | `string \| null` | 否 |  |
+
+### `TeardownCompetitorWithCountOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `status` | `"active" \| "archived"` | 否 |  |
+| `shopAccount` | `string` | 否 |  |
+| `douyinUrl` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `creativeCount` | `number` | 否 |  |
+| `reportCount` | `number` | 否 |  |
+
+### `TeardownProductIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `TeardownProductOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `note` | `string` | 否 |  |
+
+### `TeardownProductUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `note` | `string \| null` | 否 |  |
+
+### `TeardownProductWithCountOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `note` | `string` | 否 |  |
+| `creativeCount` | `number` | 否 |  |
+
+### `TeardownTagIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
+
 ### `TeardownTagOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -10058,6 +10507,21 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
 | `sortOrder` | `number` | 否 |  |
 | `active` | `boolean` | 否 |  |
+
+### `TeardownTagUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
+
+### `TeardownTemplateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `description` | `string` | 否 |  |
+| `spec` | `TeardownTemplateSpecOut` | 是 |  |
 
 ### `TeardownTemplateSpecOut`
 
@@ -10071,6 +10535,20 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `videoFields` | `TemplateVideoFieldOut[]` | 否 |  |
 | `videoTagGroupIds` | `string[]` | 否 |  |
 | `shotTagGroupId` | `string` | 否 |  |
+
+### `TeardownTemplateUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 |  |
+| `description` | `string \| null` | 否 |  |
+| `spec` | `TeardownTemplateSpecOut` | 是 |  |
+
+### `TeardownUpdatedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `updated` | `number` | 否 |  |
 
 ### `TemplateCaseCreateIn`
 

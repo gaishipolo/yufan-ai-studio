@@ -1,4 +1,4 @@
-"""创意拆解接口：创意库、上传、标签词表、模板与报告。"""
+"""创意拆解接口：创意库、上传、标签词表、模板与报告、产品/竞品归类。"""
 
 from __future__ import annotations
 
@@ -22,6 +22,21 @@ from modules.teardown.schema import (
     ReportOut,
     ReportTagUpdateIn,
     TagGroupWithTagsOut,
+    TeardownCollectIn,
+    TeardownCompetitorIn,
+    TeardownCompetitorOut,
+    TeardownCompetitorUpdateIn,
+    TeardownCompetitorWithCountOut,
+    TeardownProductIn,
+    TeardownProductOut,
+    TeardownProductUpdateIn,
+    TeardownProductWithCountOut,
+    TeardownTagIn,
+    TeardownTagOut,
+    TeardownTagUpdateIn,
+    TeardownTemplateIn,
+    TeardownTemplateUpdateIn,
+    TeardownUpdatedOut,
     TemplateOut,
 )
 from modules.teardown.service import TeardownService
@@ -124,7 +139,7 @@ async def classify_creative_item(
     return ApiResponse.ok(await service.classify_item(item_id, payload))
 
 
-# ---------------- 词表 / 模板 ----------------
+# ---------------- 词表 / 模板读取 ----------------
 @router.get("/tag-groups", summary="拆解标签词表（按组）")
 async def list_tag_groups(
     service: TeardownServiceDep,
@@ -196,3 +211,215 @@ async def update_report_tags(
     actor: TeardownManageDep,
 ) -> ApiResponse[ReportOut]:
     return ApiResponse.ok(await service.update_report_tags(report_id, payload))
+
+
+# ---------------- 产品 ----------------
+@router.get("/products", summary="产品列表（含创意数）")
+async def list_products(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[list[TeardownProductWithCountOut]]:
+    return ApiResponse.ok(await service.list_products())
+
+
+@router.post(
+    "/products",
+    status_code=201,
+    summary="新建产品",
+    dependencies=[Depends(rate_limit("teardown.product.write", limit=60))],
+)
+async def create_product(
+    payload: TeardownProductIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownProductOut]:
+    return ApiResponse.ok(await service.create_product(payload))
+
+
+@router.put(
+    "/products/{product_id}",
+    summary="编辑产品",
+    dependencies=[Depends(rate_limit("teardown.product.write", limit=60))],
+)
+async def update_product(
+    product_id: str,
+    payload: TeardownProductUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownProductOut]:
+    return ApiResponse.ok(await service.update_product(product_id, payload))
+
+
+@router.delete(
+    "/products/{product_id}",
+    summary="删除产品",
+    dependencies=[Depends(rate_limit("teardown.product.write", limit=30))],
+)
+async def delete_product(
+    product_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    await service.delete_product(product_id)
+    return ApiResponse.ok(OkOut())
+
+
+@router.post(
+    "/products/{product_id}/collect",
+    summary="收录创意到产品",
+    dependencies=[Depends(rate_limit("teardown.product.write", limit=60))],
+)
+async def collect_product(
+    product_id: str,
+    payload: TeardownCollectIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownUpdatedOut]:
+    return ApiResponse.ok(await service.collect_product(product_id, payload))
+
+
+# ---------------- 竞品 ----------------
+@router.get("/competitors", summary="竞品列表（含创意/报告数）")
+async def list_competitors(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[list[TeardownCompetitorWithCountOut]]:
+    return ApiResponse.ok(await service.list_competitors())
+
+
+@router.post(
+    "/competitors",
+    status_code=201,
+    summary="新建竞品",
+    dependencies=[Depends(rate_limit("teardown.competitor.write", limit=60))],
+)
+async def create_competitor(
+    payload: TeardownCompetitorIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownCompetitorOut]:
+    return ApiResponse.ok(await service.create_competitor(payload))
+
+
+@router.put(
+    "/competitors/{competitor_id}",
+    summary="编辑竞品",
+    dependencies=[Depends(rate_limit("teardown.competitor.write", limit=60))],
+)
+async def update_competitor(
+    competitor_id: str,
+    payload: TeardownCompetitorUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownCompetitorOut]:
+    return ApiResponse.ok(await service.update_competitor(competitor_id, payload))
+
+
+@router.delete(
+    "/competitors/{competitor_id}",
+    summary="归档/恢复竞品",
+    dependencies=[Depends(rate_limit("teardown.competitor.write", limit=30))],
+)
+async def toggle_competitor_archive(
+    competitor_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownCompetitorOut]:
+    return ApiResponse.ok(await service.toggle_competitor_archive(competitor_id))
+
+
+@router.post(
+    "/competitors/{competitor_id}/collect",
+    summary="收录创意到竞品",
+    dependencies=[Depends(rate_limit("teardown.competitor.write", limit=60))],
+)
+async def collect_competitor(
+    competitor_id: str,
+    payload: TeardownCollectIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownUpdatedOut]:
+    return ApiResponse.ok(await service.collect_competitor(competitor_id, payload))
+
+
+# ---------------- 标签 CRUD ----------------
+@router.post(
+    "/tag-groups/{group_id}/tags",
+    status_code=201,
+    summary="新增标签",
+    dependencies=[Depends(rate_limit("teardown.tag.write", limit=60))],
+)
+async def add_tag(
+    group_id: str,
+    payload: TeardownTagIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownTagOut]:
+    return ApiResponse.ok(await service.add_tag(group_id, payload))
+
+
+@router.put(
+    "/tags/{tag_id}",
+    summary="编辑标签",
+    dependencies=[Depends(rate_limit("teardown.tag.write", limit=60))],
+)
+async def update_tag(
+    tag_id: str,
+    payload: TeardownTagUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownTagOut]:
+    return ApiResponse.ok(await service.update_tag(tag_id, payload))
+
+
+@router.delete(
+    "/tags/{tag_id}",
+    summary="停用标签",
+    dependencies=[Depends(rate_limit("teardown.tag.write", limit=60))],
+)
+async def delete_tag(
+    tag_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    await service.delete_tag(tag_id)
+    return ApiResponse.ok(OkOut())
+
+
+# ---------------- 模板 CRUD ----------------
+@router.post(
+    "/templates",
+    status_code=201,
+    summary="新建拆解模板",
+    dependencies=[Depends(rate_limit("teardown.template.write", limit=30))],
+)
+async def create_template(
+    payload: TeardownTemplateIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TemplateOut]:
+    return ApiResponse.ok(await service.create_template(payload))
+
+
+@router.put(
+    "/templates/{template_id}",
+    summary="编辑拆解模板（内置模板只读）",
+    dependencies=[Depends(rate_limit("teardown.template.write", limit=30))],
+)
+async def update_template(
+    template_id: str,
+    payload: TeardownTemplateUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TemplateOut]:
+    return ApiResponse.ok(await service.update_template(template_id, payload))
+
+
+@router.delete(
+    "/templates/{template_id}",
+    summary="删除拆解模板（内置模板不可删）",
+    dependencies=[Depends(rate_limit("teardown.template.write", limit=30))],
+)
+async def delete_template(
+    template_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    await service.delete_template(template_id)
+    return ApiResponse.ok(OkOut())
+
+
+@router.post(
+    "/templates/{template_id}/duplicate",
+    status_code=201,
+    summary="复制拆解模板",
+    dependencies=[Depends(rate_limit("teardown.template.write", limit=30))],
+)
+async def duplicate_template(
+    template_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TemplateOut]:
+    return ApiResponse.ok(await service.duplicate_template(template_id))

@@ -3096,6 +3096,82 @@ export interface TaskVariantOut {
   errorMessage?: string | null;
 }
 
+/** TeardownCollectIn */
+export interface TeardownCollectIn {
+  creativeIds?: string[];
+}
+
+/** TeardownCompetitorIn */
+export interface TeardownCompetitorIn {
+  name?: string;
+  shopAccount?: string;
+  douyinUrl?: string;
+  note?: string;
+}
+
+/** TeardownCompetitorOut */
+export interface TeardownCompetitorOut {
+  id: string;
+  name: string;
+  status?: "active" | "archived";
+  shopAccount?: string;
+  douyinUrl?: string;
+  note?: string;
+}
+
+/** TeardownCompetitorUpdateIn */
+export interface TeardownCompetitorUpdateIn {
+  name?: string | null;
+  shopAccount?: string | null;
+  douyinUrl?: string | null;
+  note?: string | null;
+}
+
+/** TeardownCompetitorWithCountOut */
+export interface TeardownCompetitorWithCountOut {
+  id: string;
+  name: string;
+  status?: "active" | "archived";
+  shopAccount?: string;
+  douyinUrl?: string;
+  note?: string;
+  creativeCount?: number;
+  reportCount?: number;
+}
+
+/** TeardownProductIn */
+export interface TeardownProductIn {
+  name?: string;
+  note?: string;
+}
+
+/** TeardownProductOut */
+export interface TeardownProductOut {
+  id: string;
+  name: string;
+  note?: string;
+}
+
+/** TeardownProductUpdateIn */
+export interface TeardownProductUpdateIn {
+  name?: string;
+  note?: string | null;
+}
+
+/** TeardownProductWithCountOut */
+export interface TeardownProductWithCountOut {
+  id: string;
+  name: string;
+  note?: string;
+  creativeCount?: number;
+}
+
+/** TeardownTagIn */
+export interface TeardownTagIn {
+  name?: string;
+  stage?: "opening" | "middle" | "ending" | null;
+}
+
 /** TeardownTagOut */
 export interface TeardownTagOut {
   id: string;
@@ -3104,6 +3180,19 @@ export interface TeardownTagOut {
   stage?: "opening" | "middle" | "ending" | null;
   sortOrder?: number;
   active?: boolean;
+}
+
+/** TeardownTagUpdateIn */
+export interface TeardownTagUpdateIn {
+  name?: string | null;
+  stage?: "opening" | "middle" | "ending" | null;
+}
+
+/** TeardownTemplateIn */
+export interface TeardownTemplateIn {
+  name?: string;
+  description?: string;
+  spec: TeardownTemplateSpecOut;
 }
 
 /** TeardownTemplateSpecOut */
@@ -3116,6 +3205,18 @@ export interface TeardownTemplateSpecOut {
   videoFields?: TemplateVideoFieldOut[];
   videoTagGroupIds?: string[];
   shotTagGroupId?: string;
+}
+
+/** TeardownTemplateUpdateIn */
+export interface TeardownTemplateUpdateIn {
+  name?: string | null;
+  description?: string | null;
+  spec: TeardownTemplateSpecOut;
+}
+
+/** TeardownUpdatedOut */
+export interface TeardownUpdatedOut {
+  updated?: number;
 }
 
 /** TemplateCaseCreateIn */
@@ -4291,6 +4392,16 @@ export interface EndpointData {
   "POST /api/v1/tasks/{task_id}/favorite": core__response__ApiResponse_TaskOut___2;
   /** 重试任务 */
   "POST /api/v1/tasks/{task_id}/retry": TaskRetryOut;
+  /** 竞品列表（含创意/报告数） */
+  "GET /api/v1/teardown/competitors": TeardownCompetitorWithCountOut[];
+  /** 新建竞品 */
+  "POST /api/v1/teardown/competitors": TeardownCompetitorOut;
+  /** 归档/恢复竞品 */
+  "DELETE /api/v1/teardown/competitors/{competitor_id}": TeardownCompetitorOut;
+  /** 编辑竞品 */
+  "PUT /api/v1/teardown/competitors/{competitor_id}": TeardownCompetitorOut;
+  /** 收录创意到竞品 */
+  "POST /api/v1/teardown/competitors/{competitor_id}/collect": TeardownUpdatedOut;
   /** 创意库列表 */
   "GET /api/v1/teardown/creative/items": CreativeItemOut[];
   /** 删除创意视频 */
@@ -4305,16 +4416,40 @@ export interface EndpointData {
   "GET /api/v1/teardown/items/{item_id}/reports": ReportOut[];
   /** 发起拆解 */
   "POST /api/v1/teardown/items/{item_id}/reports": ReportOut;
+  /** 产品列表（含创意数） */
+  "GET /api/v1/teardown/products": TeardownProductWithCountOut[];
+  /** 新建产品 */
+  "POST /api/v1/teardown/products": TeardownProductOut;
+  /** 删除产品 */
+  "DELETE /api/v1/teardown/products/{product_id}": OkOut;
+  /** 编辑产品 */
+  "PUT /api/v1/teardown/products/{product_id}": TeardownProductOut;
+  /** 收录创意到产品 */
+  "POST /api/v1/teardown/products/{product_id}/collect": TeardownUpdatedOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
   /** 修改报告标签（整条 / 逐镜头 / 结构段落） */
   "PUT /api/v1/teardown/reports/{report_id}/tags": ReportOut;
   /** 拆解标签词表（按组） */
   "GET /api/v1/teardown/tag-groups": TagGroupWithTagsOut[];
+  /** 新增标签 */
+  "POST /api/v1/teardown/tag-groups/{group_id}/tags": TeardownTagOut;
+  /** 停用标签 */
+  "DELETE /api/v1/teardown/tags/{tag_id}": OkOut;
+  /** 编辑标签 */
+  "PUT /api/v1/teardown/tags/{tag_id}": TeardownTagOut;
   /** 拆解模板列表 */
   "GET /api/v1/teardown/templates": TemplateOut[];
+  /** 新建拆解模板 */
+  "POST /api/v1/teardown/templates": TemplateOut;
+  /** 删除拆解模板（内置模板不可删） */
+  "DELETE /api/v1/teardown/templates/{template_id}": OkOut;
   /** 拆解模板详情 */
   "GET /api/v1/teardown/templates/{template_id}": TemplateOut;
+  /** 编辑拆解模板（内置模板只读） */
+  "PUT /api/v1/teardown/templates/{template_id}": TemplateOut;
+  /** 复制拆解模板 */
+  "POST /api/v1/teardown/templates/{template_id}/duplicate": TemplateOut;
   /** 案例列表（library=公共案例库 / mine=我发布的 / trash=回收站） */
   "GET /api/v1/template-cases": TemplateCaseListOut;
   /** 把模板发布为案例（快照当前草稿） */

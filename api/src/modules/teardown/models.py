@@ -53,6 +53,27 @@ class TeardownTemplate(Base, UUIDMixin, TimestampMixin):
     revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
 
+class TeardownProduct(Base, UUIDMixin, TimestampMixin):
+    """拆解归属的产品（创意库筛选、归类用）。"""
+
+    __tablename__ = "teardown_products"
+
+    name: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
+class TeardownCompetitor(Base, UUIDMixin, TimestampMixin):
+    """拆解归属的竞品/账号；归档后不再可选，可恢复。"""
+
+    __tablename__ = "teardown_competitors"
+
+    name: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    shop_account: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    douyin_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
 class TeardownItem(Base, UUIDMixin, TimestampMixin):
     """一条创意视频（本期只有上传来源）。"""
 

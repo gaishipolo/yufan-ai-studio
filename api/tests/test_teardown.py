@@ -323,3 +323,115 @@ def test_llm_image_part_wire_format_and_validation() -> None:
         wire_content((LlmImagePart(data=b"abc", media_type="image/gif"),))
     with pytest.raises(BadRequest):
         wire_content((LlmImagePart(data="YWJj", media_type="image/png"),))
+
+
+def test_products_competitors_tags_templates_crud(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000004"
+    _add_item(item_id)
+    product_id = competitor_id = tag_id = template_id = duplicate_id = ""
+    try:
+        r = client.post(api + "/teardown/products", json={"name": "测试产品", "note": "n1"})
+        assert r.status_code == 201
+        product_id = r.json()["data"]["id"]
+        assert client.post(api + "/teardown/products", json={"name": "测试产品"}).status_code == 409
+        r = client.put(
+            api + f"/teardown/products/{product_id}", json={"name": "测试产品改", "note": "n2"}
+        )
+        assert r.status_code == 200 and r.json()["data"]["name"] == "测试产品改"
+
+        r = client.post(
+            api + "/teardown/competitors", json={"name": "测试竞品", "shopAccount": "acc"}
+        )
+        assert r.status_code == 201
+        competitor_id = r.json()["data"]["id"]
+        assert (
+            client.post(api + "/teardown/competitors", json={"name": "测试竞品"}).status_code == 409
+        )
+        r = client.put(api + f"/teardown/competitors/{competitor_id}", json={"name": "测试竞品改"})
+        assert r.status_code == 200 and r.json()["data"]["name"] == "测试竞品改"
+
+        r = client.put(
+            api + f"/teardown/creative/items/{item_id}/classification",
+            json={
+                "productId": product_id,
+                "ownershipKind": "competitor",
+                "competitorId": competitor_id,
+            },
+        )
+        assert r.status_code == 200
+        item = r.json()["data"]
+        assert item["competitorName"] == "测试竞品改" and item["productId"] == product_id
+
+        products = client.get(api + "/teardown/products").json()["data"]
+        assert any(p["id"] == product_id and p["creativeCount"] == 1 for p in products)
+        competitors = client.get(api + "/teardown/competitors").json()["data"]
+        assert any(c["id"] == competitor_id and c["creativeCount"] == 1 for c in competitors)
+
+        r = client.post(
+            api + f"/teardown/products/{product_id}/collect", json={"creativeIds": [item_id]}
+        )
+        assert r.status_code == 200 and r.json()["data"]["updated"] == 1
+        assert client.delete(api + f"/teardown/products/{product_id}").status_code == 409
+
+        r = client.delete(api + f"/teardown/competitors/{competitor_id}")
+        assert r.status_code == 200 and r.json()["data"]["status"] == "archived"
+        archived = client.put(
+            api + f"/teardown/creative/items/{item_id}/classification",
+            json={"productId": None, "ownershipKind": "competitor", "competitorId": competitor_id},
+        )
+        assert archived.status_code == 400
+
+        r = client.post(api + "/teardown/tag-groups/g-custom/tags", json={"name": "测试标签"})
+        assert r.status_code == 201
+        tag_id = r.json()["data"]["id"]
+        assert (
+            client.post(
+                api + "/teardown/tag-groups/g-custom/tags", json={"name": "测试标签"}
+            ).status_code
+            == 409
+        )
+        r = client.put(api + f"/teardown/tags/{tag_id}", json={"name": "测试标签改"})
+        assert r.status_code == 200 and r.json()["data"]["name"] == "测试标签改"
+        assert client.delete(api + f"/teardown/tags/{tag_id}").status_code == 200
+        assert (
+            client.post(
+                api + "/teardown/tag-groups/g-custom/tags", json={"name": "测试标签改"}
+            ).status_code
+            == 201
+        )
+
+        spec = json.loads(json.dumps(pipeline_spec(), ensure_ascii=False))
+        spec["name"] = "测试模板"
+        r = client.post(
+            api + "/teardown/templates",
+            json={"name": "测试模板", "description": "d1", "spec": spec},
+        )
+        assert r.status_code == 201
+        template_id = r.json()["data"]["id"]
+        assert r.json()["data"]["builtIn"] is False
+        r = client.post(api + "/teardown/templates/builtin/duplicate", json={})
+        assert r.status_code == 201
+        duplicate_id = r.json()["data"]["id"]
+        spec["name"] = "测试模板改"
+        r = client.put(
+            api + f"/teardown/templates/{template_id}",
+            json={"name": "测试模板改", "description": "d2", "spec": spec},
+        )
+        assert r.status_code == 200 and r.json()["data"]["revision"] == 2
+        builtin_update = client.put(
+            api + "/teardown/templates/builtin", json={"name": "x", "spec": spec}
+        )
+        assert builtin_update.status_code == 400
+        assert client.delete(api + "/teardown/templates/builtin").status_code == 400
+    finally:
+        client.delete(api + f"/teardown/creative/items/{item_id}")
+        if tag_id:
+            client.delete(api + f"/teardown/tags/{tag_id}")
+        if template_id:
+            client.delete(api + f"/teardown/templates/{template_id}")
+        if duplicate_id:
+            client.delete(api + f"/teardown/templates/{duplicate_id}")
+        if product_id:
+            client.delete(api + f"/teardown/products/{product_id}")
+        if competitor_id:
+            client.delete(api + f"/teardown/competitors/{competitor_id}")

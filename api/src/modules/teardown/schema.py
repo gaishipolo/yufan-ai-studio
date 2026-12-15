@@ -227,3 +227,83 @@ class ClassificationIn(CamelModel):
 
 class OkOut(CamelModel):
     ok: bool = True
+
+# ---------------- 产品 / 竞品 / 标签 / 模板 写接口 ----------------
+
+
+class TeardownProductIn(CamelModel):
+    name: str = ""
+    note: str = ""
+
+
+class TeardownProductUpdateIn(CamelModel):
+    name: str = ""
+    note: str | None = None
+
+
+class TeardownProductOut(CamelModel):
+    id: str
+    name: str
+    note: str = ""
+
+
+class TeardownProductWithCountOut(TeardownProductOut):
+    creative_count: int = 0
+
+
+class TeardownCompetitorIn(CamelModel):
+    name: str = ""
+    shop_account: str = ""
+    douyin_url: str = ""
+    note: str = ""
+
+
+class TeardownCompetitorUpdateIn(CamelModel):
+    name: str | None = None
+    shop_account: str | None = None
+    douyin_url: str | None = None
+    note: str | None = None
+
+
+class TeardownCompetitorOut(CamelModel):
+    id: str
+    name: str
+    status: Literal["active", "archived"] = "active"
+    shop_account: str = ""
+    douyin_url: str = ""
+    note: str = ""
+
+
+class TeardownCompetitorWithCountOut(TeardownCompetitorOut):
+    creative_count: int = 0
+    report_count: int = 0
+
+
+class TeardownCollectIn(CamelModel):
+    creative_ids: list[str] = Field(default_factory=list)
+
+
+class TeardownUpdatedOut(CamelModel):
+    updated: int = 0
+
+
+class TeardownTagIn(CamelModel):
+    name: str = ""
+    stage: TagStage = None
+
+
+class TeardownTagUpdateIn(CamelModel):
+    name: str | None = None
+    stage: TagStage = None
+
+
+class TeardownTemplateIn(CamelModel):
+    name: str = ""
+    description: str = ""
+    spec: TeardownTemplateSpecOut
+
+
+class TeardownTemplateUpdateIn(CamelModel):
+    name: str | None = None
+    description: str | None = None
+    spec: TeardownTemplateSpecOut

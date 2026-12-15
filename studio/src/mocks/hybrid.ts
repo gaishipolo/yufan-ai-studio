@@ -19,9 +19,16 @@ const REAL_TEARDOWN_PATTERNS: RegExp[] = [
   /^\/teardown\/creative\/items\/[^/]+\/classification$/,
   /^\/teardown\/creative\/upload$/,
   /^\/teardown\/tag-groups$/,
+  /^\/teardown\/tag-groups\/[^/]+\/tags$/,
+  /^\/teardown\/tags\/[^/]+$/,
   /^\/teardown\/templates(\/[^/]+)?$/,
+  /^\/teardown\/templates\/[^/]+\/duplicate$/,
   /^\/teardown\/items\/[^/]+\/reports$/,
   /^\/teardown\/reports\/[^/]+(\/tags)?$/,
+  /^\/teardown\/products(\/[^/]+)?$/,
+  /^\/teardown\/products\/[^/]+\/collect$/,
+  /^\/teardown\/competitors(\/[^/]+)?$/,
+  /^\/teardown\/competitors\/[^/]+\/collect$/,
 ];
 
 export function shouldPassThroughToReal(path: string): boolean {
