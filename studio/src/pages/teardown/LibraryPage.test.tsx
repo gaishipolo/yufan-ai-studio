@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMockStore } from '@/entities/teardown/model/mockStore';
 import LibraryPage from './LibraryPage';
@@ -29,11 +30,13 @@ vi.mock('@/entities/teardown/api/teardown.queries', async () => {
   };
 });
 
-function renderPage() {
+function renderPage(permissions: string[] = ['*']) {
   return render(
-    <MemoryRouter>
-      <LibraryPage />
-    </MemoryRouter>,
+    <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
+      <MemoryRouter>
+        <LibraryPage />
+      </MemoryRouter>
+    </AccessProvider>,
   );
 }
 
@@ -94,6 +97,13 @@ describe('创意库页面（mock）', () => {
     fireEvent.click(screen.getByRole('button', { name: '加入翻拍片单（2）' }));
     expect(spies.addRemakeMutate).toHaveBeenCalledTimes(1);
     expect(spies.addRemakeMutate.mock.calls[0][0]).toEqual(expect.arrayContaining(['it-01', 'it-02']));
+  });
+
+  it('只读账号只保留筛选与查看，不显示写操作入口', () => {
+    renderPage(['teardown:read']);
+    expect(screen.queryByRole('button', { name: '新建拆解' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /从创意库移除/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /加入翻拍片单/ })).toBeNull();
   });
 
   it('新建拆解采集面板：三入口页签、上传入口与“导入后不自动拆解”提示', () => {

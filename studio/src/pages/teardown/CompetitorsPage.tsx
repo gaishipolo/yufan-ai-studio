@@ -23,6 +23,7 @@ import {
   useUpdateCompetitor,
 } from '@/entities/teardown/api/teardown.queries';
 import type { Competitor } from '@/entities/teardown/model/types';
+import { useCan } from '@/shared/access';
 import { TeardownShell } from '@/features/teardown/ui/TeardownShell';
 import { CollectCreativesModal } from '@/features/teardown/ui/CollectCreativesModal';
 
@@ -35,6 +36,7 @@ const inputCls =
   'w-full min-w-0 rounded-lg border border-line bg-panel px-3 py-2 text-body text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70';
 
 export default function CompetitorsPage() {
+  const canManage = useCan('teardown:manage');
   const competitorsQ = useCompetitors();
   const create = useCreateCompetitor();
   const update = useUpdateCompetitor();
@@ -108,9 +110,11 @@ export default function CompetitorsPage() {
         title="竞品"
         meta={<span>独立维护，全产品通用</span>}
         actions={
-          <Button variant="primary" icon={<Swords size={14} />} onClick={openCreate}>
-            加竞品
-          </Button>
+          canManage ? (
+            <Button variant="primary" icon={<Swords size={14} />} onClick={openCreate}>
+              加竞品
+            </Button>
+          ) : undefined
         }
       />
 
@@ -127,7 +131,7 @@ export default function CompetitorsPage() {
           <EmptyState
             icon={<Swords size={26} />}
             title="还没有竞品"
-            action={<Button variant="primary" onClick={openCreate}>加竞品</Button>}
+            action={canManage ? <Button variant="primary" onClick={openCreate}>加竞品</Button> : undefined}
           />
         ) : (
           <div className="overflow-x-auto">
@@ -177,30 +181,34 @@ export default function CompetitorsPage() {
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            disabled={archived}
-                            title={archived ? '已归档竞品不能收录创意' : undefined}
-                            onClick={() => setCollectTarget(c)}
-                          >
-                            收录创意
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => openEdit(c)}>
-                            改
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            loading={toggle.isPending}
-                            onClick={() =>
-                              toggle.mutate(c.id, {
-                                onSuccess: (res) => toast(res.status === 'archived' ? '已归档「' + res.name + '」' : '已恢复「' + res.name + '」', 'success'),
-                                onError: (e) => toast(e instanceof Error ? e.message : '操作失败', 'error'),
-                              })
-                            }
-                          >
-                            {archived ? '恢复' : '归档'}
-                          </Button>
+                          {canManage && (
+                            <>
+                              <Button
+                                size="sm"
+                                disabled={archived}
+                                title={archived ? '已归档竞品不能收录创意' : undefined}
+                                onClick={() => setCollectTarget(c)}
+                              >
+                                收录创意
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={() => openEdit(c)}>
+                                改
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                loading={toggle.isPending}
+                                onClick={() =>
+                                  toggle.mutate(c.id, {
+                                    onSuccess: (res) => toast(res.status === 'archived' ? '已归档「' + res.name + '」' : '已恢复「' + res.name + '」', 'success'),
+                                    onError: (e) => toast(e instanceof Error ? e.message : '操作失败', 'error'),
+                                  })
+                                }
+                              >
+                                {archived ? '恢复' : '归档'}
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>

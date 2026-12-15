@@ -26,6 +26,7 @@ import {
   Select,
   Skeleton,
 } from '@/shared/ui';
+import { useCan } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
@@ -106,6 +107,8 @@ export default function ItemDetailPage() {
   const productsQ = useProducts();
   const competitorsQ = useCompetitors();
   const remakeQ = useRemakeItems();
+  const canManage = useCan('teardown:manage');
+  const canAnalyze = useCan('teardown:analyze');
   const createReport = useCreateReport();
   const classify = useClassifyCreative();
   const addRemake = useAddRemake();
@@ -344,31 +347,35 @@ export default function ItemDetailPage() {
               <Button
                 size="sm"
                 icon={<GitCompareArrows size={13} />}
-                disabled={!completed || !activeReport}
-                title={!completed ? '需先完成拆解' : undefined}
+                disabled={!completed || !activeReport || !canAnalyze}
+                title={!canAnalyze ? '需要拆解权限' : !completed ? '需先完成拆解' : undefined}
                 onClick={() => {
                   if (activeReport) navigate('/teardown/compare?left=' + encodeURIComponent(activeReport.id));
                 }}
               >
                 拆片对比
               </Button>
-              <Button
-                size="sm"
-                icon={<Send size={13} />}
-                disabled={!completed}
-                title={!completed ? '需先完成拆解' : undefined}
-                onClick={() => setScriptOpen(true)}
-              >
-                发送到剪辑工作台
-              </Button>
-              <Button
-                size="sm"
-                icon={<ListPlus size={13} />}
-                disabled={inRemake || addRemake.isPending}
-                onClick={addToRemake}
-              >
-                {inRemake ? '已加入翻拍片单' : '加入翻拍片单'}
-              </Button>
+              {canAnalyze && (
+                <Button
+                  size="sm"
+                  icon={<Send size={13} />}
+                  disabled={!completed}
+                  title={!completed ? '需先完成拆解' : undefined}
+                  onClick={() => setScriptOpen(true)}
+                >
+                  发送到剪辑工作台
+                </Button>
+              )}
+              {canManage && (
+                <Button
+                  size="sm"
+                  icon={<ListPlus size={13} />}
+                  disabled={inRemake || addRemake.isPending}
+                  onClick={addToRemake}
+                >
+                  {inRemake ? '已加入翻拍片单' : '加入翻拍片单'}
+                </Button>
+              )}
               <Button size="sm" icon={<Smartphone size={13} />} onClick={() => setQrOpen(true)}>
                 手机看片
               </Button>
@@ -421,20 +428,21 @@ export default function ItemDetailPage() {
                   }}
                 />
               )}
-              {item.status === 'pending' ? (
-                <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={openAnalyze}>
-                  一键拆解
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  icon={<RotateCcw size={13} />}
-                  disabled={isAnalyzing || item.status === 'importing'}
-                  onClick={openAnalyze}
-                >
-                  {isAnalyzing ? '拆解中…' : '重新拆解'}
-                </Button>
-              )}
+              {canAnalyze &&
+                (item.status === 'pending' ? (
+                  <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={openAnalyze}>
+                    一键拆解
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    icon={<RotateCcw size={13} />}
+                    disabled={isAnalyzing || item.status === 'importing'}
+                    onClick={openAnalyze}
+                  >
+                    {isAnalyzing ? '拆解中…' : '重新拆解'}
+                  </Button>
+                ))}
             </div>
           )}
         </div>
@@ -454,7 +462,7 @@ export default function ItemDetailPage() {
           <span className="inline-flex items-center gap-1.5">
             产品 <Chip>{product?.name ?? '未标产品'}</Chip>
           </span>
-          {isDesktop && (
+          {isDesktop && canManage && (
             <button type="button" onClick={openClassify} className="text-meta text-primary-deep underline underline-offset-2 hover:text-ink">
               编辑分类
             </button>
@@ -619,7 +627,7 @@ export default function ItemDetailPage() {
               <Notice tone="error" title="拆解没有完成">
                 {activeReport?.errorMessage || '拆解过程中出现错误，请重新拆解。'}
               </Notice>
-              {isDesktop && (
+              {isDesktop && canAnalyze && (
                 <div className="mt-3">
                   <Button size="sm" icon={<RotateCcw size={13} />} onClick={openAnalyze}>
                     重新拆解
@@ -631,7 +639,7 @@ export default function ItemDetailPage() {
             <Panel>
               <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
                 <p className="font-serif text-title text-ink">待拆解</p>
-                {isDesktop ? (
+                {isDesktop && canAnalyze ? (
                   <>
                     <p className="mt-1.5 text-meta text-ink-mute">选择模板后一键开始拆解</p>
                     <Button className="mt-4" variant="primary" icon={<Play size={14} />} onClick={openAnalyze}>
@@ -639,7 +647,7 @@ export default function ItemDetailPage() {
                     </Button>
                   </>
                 ) : (
-                  <p className="mt-1.5 text-meta text-ink-mute">请在桌面端开始拆解</p>
+                  <p className="mt-1.5 text-meta text-ink-mute">{isDesktop ? '当前账号无拆解权限' : '请在桌面端开始拆解'}</p>
                 )}
               </div>
             </Panel>
@@ -748,7 +756,7 @@ export default function ItemDetailPage() {
                   title="标签"
                   meta="按这些标签在创意库里筛一批"
                   actions={
-                    isDesktop ? (
+                    isDesktop && canManage ? (
                       <Button size="sm" onClick={() => setTagOpen(true)}>
                         改标签
                       </Button>
@@ -891,16 +899,18 @@ export default function ItemDetailPage() {
                                     ) : (
                                       shot.functionTags.map((t) => <Chip key={t.tagId}>{t.name}</Chip>)
                                     )}
-                                    <button
-                                      type="button"
-                                      aria-label={'改镜头 ' + shot.index + ' 功能标签'}
-                                      disabled={!functionGroup}
-                                      title={functionGroup ? '改功能标签' : '模板未启用功能标签组'}
-                                      onClick={() => startEditShotTags(shot)}
-                                      className="inline-flex h-5 w-5 items-center justify-center rounded-full text-ink-mute hover:bg-panel-soft hover:text-ink disabled:opacity-30"
-                                    >
-                                      <Pencil size={11} />
-                                    </button>
+                                    {canManage && (
+                                      <button
+                                        type="button"
+                                        aria-label={'改镜头 ' + shot.index + ' 功能标签'}
+                                        disabled={!functionGroup}
+                                        title={functionGroup ? '改功能标签' : '模板未启用功能标签组'}
+                                        onClick={() => startEditShotTags(shot)}
+                                        className="inline-flex h-5 w-5 items-center justify-center rounded-full text-ink-mute hover:bg-panel-soft hover:text-ink disabled:opacity-30"
+                                      >
+                                        <Pencil size={11} />
+                                      </button>
+                                    )}
                                   </div>
                                 )}
                               </td>

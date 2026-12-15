@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Save, Wand2 } from 'lucide-react';
 import { Button, ConfirmDialog, FormField, Modal, Notice, TextInput } from '@/shared/ui';
+import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import { useCreateScript, useUpdateScript } from '@/entities/teardown/api/teardown.queries';
 import { STUDIO_PROMPT_LIMIT, buildStudioPrompt, clampDuration, durationRangeHint } from '@/entities/teardown/model/format';
@@ -23,6 +24,8 @@ export function ScriptModal({
   defaultDurationSec: number;
 }) {
   const navigate = useNavigate();
+  const canAnalyze = useCan('teardown:analyze');
+  const canManage = useCan('teardown:manage');
   const create = useCreateScript();
   const update = useUpdateScript();
   const models = useModels('video');
@@ -189,6 +192,8 @@ export function ScriptModal({
               size="sm"
               icon={<Wand2 size={13} />}
               loading={create.isPending}
+              disabled={!canAnalyze}
+              title={!canAnalyze ? '需要拆解权限' : undefined}
               onClick={() => {
                 if (draft) setOverwriteOpen(true);
                 else void generate();
@@ -276,10 +281,24 @@ export function ScriptModal({
             <Button size="sm" variant="ghost" onClick={onClose}>
               关闭
             </Button>
-            <Button size="sm" icon={<Save size={13} />} loading={saving} disabled={!draft} onClick={() => void saveDraft()}>
+            <Button
+              size="sm"
+              icon={<Save size={13} />}
+              loading={saving}
+              disabled={!draft || !canManage}
+              title={!canManage ? '需要管理权限' : undefined}
+              onClick={() => void saveDraft()}
+            >
               保存草稿
             </Button>
-            <Button size="sm" variant="primary" loading={saving} disabled={!draft || tooLong} onClick={() => void goStudio()}>
+            <Button
+              size="sm"
+              variant="primary"
+              loading={saving}
+              disabled={!draft || tooLong || !canManage}
+              title={!canManage ? '需要管理权限' : undefined}
+              onClick={() => void goStudio()}
+            >
               去生成
             </Button>
           </div>

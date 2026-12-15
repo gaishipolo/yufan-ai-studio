@@ -14,6 +14,7 @@ import {
   Skeleton,
   TextInput,
 } from '@/shared/ui';
+import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
   useCreateTemplate,
@@ -87,6 +88,7 @@ function fromTemplate(tpl: TeardownTemplate, readOnly: boolean): EditorState {
 }
 
 export default function TemplatesPage() {
+  const canManage = useCan('teardown:manage');
   const templatesQ = useTemplates();
   const tagGroupsQ = useTagGroups();
   const create = useCreateTemplate();
@@ -206,9 +208,11 @@ export default function TemplatesPage() {
         title="拆解模板"
         meta={<span>共 {templates.length} 套 · 内置模板只读可复制</span>}
         actions={
-          <Button variant="primary" icon={<FilePlus2 size={14} />} onClick={openNew} disabled={templates.length === 0}>
-            新建模板
-          </Button>
+          canManage ? (
+            <Button variant="primary" icon={<FilePlus2 size={14} />} onClick={openNew} disabled={templates.length === 0}>
+              新建模板
+            </Button>
+          ) : undefined
         }
       />
 
@@ -237,29 +241,35 @@ export default function TemplatesPage() {
                 {tpl.spec.shotFields.length} 逐镜头 · {tpl.spec.videoFields.length} 整条字段
               </p>
               <div className="flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-2.5">
-                <Button size="sm" onClick={() => (tpl.builtIn ? openView(tpl) : openEdit(tpl))}>
-                  {tpl.builtIn ? '查看' : '编辑'}
-                </Button>
-                <Button
-                  size="sm"
-                  icon={<Copy size={12} />}
-                  loading={duplicate.isPending}
-                  onClick={() =>
-                    duplicate.mutate(tpl.id, {
-                      onSuccess: (copy) => {
-                        toast('已复制为自定义模板', 'success');
-                        setEditor(fromTemplate(copy, false));
-                      },
-                      onError: (e) => toast(e instanceof Error ? e.message : '复制失败', 'error'),
-                    })
-                  }
-                >
-                  复制
-                </Button>
-                {!tpl.builtIn && (
-                  <Button size="sm" variant="ghost" icon={<Trash2 size={12} />} onClick={() => setPendingDelete(tpl)}>
-                    删除
+                {(tpl.builtIn || canManage) && (
+                  <Button size="sm" onClick={() => (tpl.builtIn ? openView(tpl) : openEdit(tpl))}>
+                    {tpl.builtIn ? '查看' : '编辑'}
                   </Button>
+                )}
+                {canManage && (
+                  <>
+                    <Button
+                      size="sm"
+                      icon={<Copy size={12} />}
+                      loading={duplicate.isPending}
+                      onClick={() =>
+                        duplicate.mutate(tpl.id, {
+                          onSuccess: (copy) => {
+                            toast('已复制为自定义模板', 'success');
+                            setEditor(fromTemplate(copy, false));
+                          },
+                          onError: (e) => toast(e instanceof Error ? e.message : '复制失败', 'error'),
+                        })
+                      }
+                    >
+                      复制
+                    </Button>
+                    {!tpl.builtIn && (
+                      <Button size="sm" variant="ghost" icon={<Trash2 size={12} />} onClick={() => setPendingDelete(tpl)}>
+                        删除
+                      </Button>
+                    )}
+                  </>
                 )}
               </div>
             </Panel>

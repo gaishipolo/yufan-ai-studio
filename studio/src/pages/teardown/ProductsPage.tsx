@@ -14,6 +14,7 @@ import {
   Skeleton,
   TextInput,
 } from '@/shared/ui';
+import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
   useCollectProduct,
@@ -33,6 +34,7 @@ interface ProductWithCount extends Product {
 
 export default function ProductsPage() {
   const navigate = useNavigate();
+  const canManage = useCan('teardown:manage');
   const productsQ = useProducts();
   const create = useCreateProduct();
   const update = useUpdateProduct();
@@ -103,9 +105,11 @@ export default function ProductsPage() {
         title="产品"
         meta={<span>独立查看产品标签及关联创意</span>}
         actions={
-          <Button variant="primary" icon={<PackagePlus size={14} />} onClick={openCreate}>
-            加产品
-          </Button>
+          canManage ? (
+            <Button variant="primary" icon={<PackagePlus size={14} />} onClick={openCreate}>
+              加产品
+            </Button>
+          ) : undefined
         }
       />
 
@@ -122,7 +126,7 @@ export default function ProductsPage() {
           <EmptyState
             icon={<PackagePlus size={26} />}
             title="还没有产品"
-            action={<Button variant="primary" onClick={openCreate}>加产品</Button>}
+            action={canManage ? <Button variant="primary" onClick={openCreate}>加产品</Button> : undefined}
           />
         ) : (
           <div className="overflow-x-auto">
@@ -149,26 +153,30 @@ export default function ProductsPage() {
                         <Button size="sm" onClick={() => navigate('/teardown/library?productId=' + encodeURIComponent(p.id))}>
                           查看创意
                         </Button>
-                        <Button size="sm" onClick={() => setCollectTarget(p)}>
-                          收录创意
-                        </Button>
-                        <Button size="sm" variant="ghost" icon={<Pencil size={12} />} onClick={() => openEdit(p)}>
-                          改
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<Trash2 size={12} />}
-                          onClick={() => {
-                            if (p.creativeCount > 0) {
-                              toast('该产品下还有 ' + p.creativeCount + ' 条关联创意，请先在创意库调整归类', 'warning');
-                              return;
-                            }
-                            setPendingDelete(p);
-                          }}
-                        >
-                          删除
-                        </Button>
+                        {canManage && (
+                          <>
+                            <Button size="sm" onClick={() => setCollectTarget(p)}>
+                              收录创意
+                            </Button>
+                            <Button size="sm" variant="ghost" icon={<Pencil size={12} />} onClick={() => openEdit(p)}>
+                              改
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon={<Trash2 size={12} />}
+                              onClick={() => {
+                                if (p.creativeCount > 0) {
+                                  toast('该产品下还有 ' + p.creativeCount + ' 条关联创意，请先在创意库调整归类', 'warning');
+                                  return;
+                                }
+                                setPendingDelete(p);
+                              }}
+                            >
+                              删除
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

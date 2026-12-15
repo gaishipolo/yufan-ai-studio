@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as store from '@/entities/teardown/model/mockStore';
 import { formatClock } from '@/entities/teardown/model/format';
@@ -85,15 +86,17 @@ vi.mock('@/entities/teardown/api/teardown.queries', async () => {
   };
 });
 
-function renderDetail(itemId: string) {
+function renderDetail(itemId: string, permissions: string[] = ['*']) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/teardown/items/' + itemId]}>
-        <Routes>
-          <Route path="/teardown/items/:itemId" element={<ItemDetailPage />} />
-        </Routes>
-      </MemoryRouter>
+      <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
+        <MemoryRouter initialEntries={['/teardown/items/' + itemId]}>
+          <Routes>
+            <Route path="/teardown/items/:itemId" element={<ItemDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AccessProvider>
     </QueryClientProvider>,
   );
 }
@@ -138,6 +141,14 @@ describe('视频详情与拆解报告（mock）', () => {
     const last = report.result!.shots[report.result!.shots.length - 1];
     fireEvent.click(screen.getByRole('button', { name: new RegExp('跳到镜头 ' + last.index + ' ') }));
     expect(screen.getByText(formatClock(last.startSec) + ' / ' + formatClock(32))).toBeInTheDocument();
+  });
+
+  it('只读账号不显示写与拆解操作按钮', () => {
+    renderDetail('it-06', ['teardown:read']);
+    expect(screen.queryByRole('button', { name: '改标签' })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: '重新拆解' })).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: '发送到剪辑工作台' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '加入翻拍片单' })).toBeNull();
   });
 
   it('改标签弹窗：新增标签输入框连续输入不丢焦点', async () => {

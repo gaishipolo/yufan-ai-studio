@@ -13,6 +13,7 @@ import {
   Select,
   Skeleton,
 } from '@/shared/ui';
+import { useCan } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import {
@@ -169,6 +170,7 @@ function StageCell({ digest, stage }: { digest: StageDigest; stage: StageKey }) 
 export default function ComparePage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const canAnalyze = useCan('teardown:analyze');
   const [params, setParams] = useSearchParams();
   const itemsQ = useCreativeItems();
   const [left, setLeft] = useState(params.get('left') ?? '');
@@ -212,6 +214,7 @@ export default function ComparePage() {
   };
 
   useEffect(() => {
+    if (!canAnalyze) return;
     if (!bothReady) return;
     if (!latestQ.isSuccess) return;
     if (latestQ.data) return;
@@ -230,7 +233,7 @@ export default function ComparePage() {
         },
       },
     );
-  }, [bothReady, latestQ.isSuccess, latestQ.data, left, right, create, qc]);
+  }, [canAnalyze, bothReady, latestQ.isSuccess, latestQ.data, left, right, create, qc]);
 
   const swap = () => {
     if (!left && !right) return;
@@ -238,6 +241,7 @@ export default function ComparePage() {
   };
 
   const doRefresh = () => {
+    if (!canAnalyze) return;
     const id = comparison?.id ?? activeId;
     if (!id) return;
     refresh.mutate(id, {
@@ -271,7 +275,8 @@ export default function ComparePage() {
               variant="primary"
               icon={<RefreshCw size={13} />}
               loading={refresh.isPending || create.isPending}
-              disabled={!bothReady || !comparison}
+              disabled={!bothReady || !comparison || !canAnalyze}
+              title={!canAnalyze ? '需要拆解权限' : undefined}
               onClick={doRefresh}
             >
               刷新对照
@@ -403,7 +408,9 @@ export default function ComparePage() {
               }
               meta={comparison?.finishedAt ? ('生成于 ' + formatDateTime(comparison.finishedAt)) : undefined}
             />
-            {!comparison || comparison.status === 'running' ? (
+            {!comparison && !canAnalyze ? (
+              <Notice tone="info">当前账号仅可查看已有对比结论，需要拆解权限才能新建或刷新。</Notice>
+            ) : !comparison || comparison.status === 'running' ? (
               <div className="flex flex-col gap-2.5">
                 <Notice tone="info">AI 正在生成对照结论…</Notice>
                 <Skeleton className="h-4 w-full" />

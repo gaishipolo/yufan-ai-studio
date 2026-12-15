@@ -11,6 +11,7 @@ import {
   Panel,
   Skeleton,
 } from '@/shared/ui';
+import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import { useRemakeItems, useRemoveRemake } from '@/entities/teardown/api/teardown.queries';
 import { formatClock, formatDateTime } from '@/entities/teardown/model/format';
@@ -20,6 +21,8 @@ import { ScriptModal } from '@/features/teardown/ui/ScriptModal';
 
 export default function RemakePage() {
   const navigate = useNavigate();
+  const canAnalyze = useCan('teardown:analyze');
+  const canManage = useCan('teardown:manage');
   const listQ = useRemakeItems();
   const remove = useRemoveRemake();
   const [scriptTarget, setScriptTarget] = useState<RemakeItemView | null>(null);
@@ -82,17 +85,19 @@ export default function RemakePage() {
                   size="sm"
                   variant="primary"
                   icon={<Wand2 size={13} />}
-                  disabled={!it.hasReport || !it.reportId}
-                  title={!it.hasReport ? '需先完成拆解' : undefined}
+                  disabled={!it.hasReport || !it.reportId || !canAnalyze}
+                  title={!canAnalyze ? '需要拆解权限' : !it.hasReport ? '需先完成拆解' : undefined}
                   onClick={() => {
                     if (it.reportId) setScriptTarget(it);
                   }}
                 >
                   生成同款脚本
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => setPendingRemove(it)}>
-                  移出片单
-                </Button>
+                {canManage && (
+                  <Button size="sm" variant="ghost" onClick={() => setPendingRemove(it)}>
+                    移出片单
+                  </Button>
+                )}
               </div>
             </div>
           ))}

@@ -14,6 +14,7 @@ import {
   Select,
   Skeleton,
 } from '@/shared/ui';
+import { useCan } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import {
@@ -66,6 +67,8 @@ function FilterCheck({
 
 export default function LibraryPage() {
   const navigate = useNavigate();
+  const canAnalyze = useCan('teardown:analyze');
+  const canManage = useCan('teardown:manage');
   const [params] = useSearchParams();
   const itemsQ = useCreativeItems();
   const productsQ = useProducts();
@@ -320,21 +323,23 @@ export default function LibraryPage() {
               <Button
                 size="sm"
                 variant="primary"
-                disabled={!canCompare}
-                title={selected.size !== 2 ? '需恰好选择 2 条已完成的视频' : undefined}
+                disabled={!canCompare || !canAnalyze}
+                title={!canAnalyze ? '需要拆解权限才能发起对比' : selected.size !== 2 ? '需恰好选择 2 条已完成的视频' : undefined}
                 onClick={goCompare}
               >
                 拆片对比
               </Button>
               {selected.size !== 2 && <span className="text-meta text-ink-mute">拆片对比需恰好选择 2 条已完成视频</span>}
-              <Button
-                size="sm"
-                icon={<ListPlus size={13} />}
-                loading={addRemake.isPending}
-                onClick={addSelectedToRemake}
-              >
-                加入翻拍片单（{selected.size}）
-              </Button>
+              {canManage && (
+                <Button
+                  size="sm"
+                  icon={<ListPlus size={13} />}
+                  loading={addRemake.isPending}
+                  onClick={addSelectedToRemake}
+                >
+                  加入翻拍片单（{selected.size}）
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
                 取消选择
               </Button>
@@ -355,9 +360,11 @@ export default function LibraryPage() {
                 icon={<Film size={26} />}
                 title="还没有视频"
                 action={
-                  <Button variant="primary" onClick={() => document.getElementById('teardown-new-trigger')?.click()}>
-                    新建拆解
-                  </Button>
+                  canManage ? (
+                    <Button variant="primary" onClick={() => document.getElementById('teardown-new-trigger')?.click()}>
+                      新建拆解
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : filtered.length === 0 ? (
@@ -376,6 +383,7 @@ export default function LibraryPage() {
                           type="checkbox"
                           className="h-3.5 w-3.5 accent-cta"
                           aria-label="全选当前筛选结果"
+                          disabled={!canAnalyze && !canManage}
                           checked={allSelected}
                           onChange={toggleAll}
                         />
@@ -411,6 +419,7 @@ export default function LibraryPage() {
                               type="checkbox"
                               className="h-3.5 w-3.5 accent-cta"
                               aria-label={'选择视频 ' + item.title}
+                              disabled={!canAnalyze && !canManage}
                               checked={checked}
                               onChange={() => toggleSelect(item.id)}
                             />
@@ -500,6 +509,7 @@ export default function LibraryPage() {
                             </span>
                           </td>
                           <td className="px-2 py-3" onClick={(e) => e.stopPropagation()}>
+                            {canManage && (
                             <button
                               type="button"
                               aria-label={'从创意库移除 ' + item.title}
@@ -510,6 +520,7 @@ export default function LibraryPage() {
                             >
                               <Trash2 size={14} />
                             </button>
+                            )}
                           </td>
                         </tr>
                       );
