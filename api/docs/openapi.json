@@ -17999,6 +17999,11 @@
             "title": "Videourl",
             "default": ""
           },
+          "coverUrl": {
+            "type": "string",
+            "title": "Coverurl",
+            "default": ""
+          },
           "language": {
             "type": "string",
             "title": "Language",

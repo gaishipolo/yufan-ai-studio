@@ -417,7 +417,15 @@ export default function LibraryPage() {
                           </td>
                           <td className="px-2 py-3">
                             <div className="flex gap-2.5">
-                              <CoverImage seed={item.coverSeed} className="h-[60px] w-11 shrink-0 rounded-md" />
+                              {item.coverUrl ? (
+                                <img
+                                  src={item.coverUrl}
+                                  alt={'视频封面：' + item.title}
+                                  className="h-[60px] w-11 shrink-0 rounded-md border border-line-soft object-cover"
+                                />
+                              ) : (
+                                <CoverImage seed={item.coverSeed} className="h-[60px] w-11 shrink-0 rounded-md" />
+                              )}
                               <div className="min-w-0">
                                 <button
                                   type="button"

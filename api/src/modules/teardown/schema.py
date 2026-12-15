@@ -184,6 +184,7 @@ class CreativeItemOut(CamelModel):
     import_error: str = ""
     created_at: UtcDateTime
     video_url: str = ""
+    cover_url: str = ""
     language: str = ""
     translated: bool = False
     latest_report_id: str | None = None

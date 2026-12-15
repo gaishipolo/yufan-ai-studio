@@ -276,6 +276,7 @@ export interface CreativeItemOut {
   importError?: string;
   createdAt: string;
   videoUrl?: string;
+  coverUrl?: string;
   language?: string;
   translated?: boolean;
   latestReportId?: string | null;

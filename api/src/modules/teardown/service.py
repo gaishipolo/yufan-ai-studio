@@ -33,6 +33,7 @@ from modules.teardown.pipeline import (
     MAX_DURATION_SEC,
     MIN_DURATION_SEC,
     PipelineError,
+    extract_keyframe,
     probe_video,
     sync_warnings,
 )
@@ -67,6 +68,24 @@ async def _presigned(key: str) -> str:
     except Exception as exc:  # noqa: BLE001 - 签名失败降级为空地址，不影响报告文本
         logger.warning("生成对象签名地址失败 key=%s: %s", key, exc)
         return ""
+
+
+def _cover_key(item_id: str) -> str:
+    return f"teardown/covers/{item_id}.jpg"
+
+
+async def _cover_url(item_id: str, storage_key: str) -> str:
+    """上传时生成的视频封面；对象不存在（旧数据/生成失败）返回空串，前端回退占位封面。"""
+    if not storage_key:
+        return ""
+    key = _cover_key(item_id)
+    try:
+        if not await get_storage().exists(key):
+            return ""
+    except Exception as exc:  # noqa: BLE001 - 封面查询失败不影响列表
+        logger.warning("查询视频封面失败 item=%s: %s", item_id, exc)
+        return ""
+    return await _presigned(key)
 
 
 async def _report_out(row: TeardownReport) -> ReportOut:
@@ -113,7 +132,10 @@ def _structure_formula(result: dict[str, Any]) -> str:
 
 
 def _serialize_item(
-    row: TeardownItem, reports: Sequence[TeardownReport], video_url: str = ""
+    row: TeardownItem,
+    reports: Sequence[TeardownReport],
+    video_url: str = "",
+    cover_url: str = "",
 ) -> CreativeItemOut:
     latest = reports[0] if reports else None
     import_status = row.import_status
@@ -198,6 +220,7 @@ def _serialize_item(
         import_error=row.import_error,
         created_at=row.created_at,
         video_url=video_url,
+        cover_url=cover_url,
         language=language,
         translated=translated,
         latest_report_id=latest.id if latest else None,
@@ -299,10 +322,17 @@ class TeardownService:
             )
         )
         reports = await self._reports_by_item([i.id for i in items])
-        return [
-            _serialize_item(item, reports.get(item.id, []), await _presigned(item.storage_key))
-            for item in items
-        ]
+        serialized: list[CreativeItemOut] = []
+        for item in items:
+            serialized.append(
+                _serialize_item(
+                    item,
+                    reports.get(item.id, []),
+                    await _presigned(item.storage_key),
+                    await _cover_url(item.id, item.storage_key),
+                )
+            )
+        return serialized
 
     async def _get_item_row(self, item_id: str) -> TeardownItem:
         row = await self.session.get(TeardownItem, item_id)
@@ -313,7 +343,12 @@ class TeardownService:
     async def get_item(self, item_id: str) -> CreativeItemOut:
         row = await self._get_item_row(item_id)
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
-        return _serialize_item(row, reports, await _presigned(row.storage_key))
+        return _serialize_item(
+            row,
+            reports,
+            await _presigned(row.storage_key),
+            await _cover_url(row.id, row.storage_key),
+        )
 
     async def register_upload(
         self,
@@ -345,6 +380,18 @@ class TeardownService:
         mime = content_type if content_type.startswith("video/") else "video/mp4"
         await get_storage().put_file(key, local_path, content_type=mime)
 
+        # 用视频首段画面生成真实封面（约 10% 处，最长 0.5 秒）；
+        # 失败不影响登记，列表回退占位封面
+        try:
+            cover_at = min(0.5, max(0.0, meta.duration_sec * 0.1))
+            cover_file = local_path.parent / f"{item_id}-cover.jpg"
+            cover_bytes = await asyncio.to_thread(
+                extract_keyframe, local_path, cover_at, cover_file
+            )
+            await get_storage().put(_cover_key(item_id), cover_bytes, content_type="image/jpeg")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("生成视频封面失败 item=%s: %s", item_id, exc)
+
         row = TeardownItem(
             id=item_id,
             owner_id=actor.id,
@@ -362,7 +409,9 @@ class TeardownService:
         self.session.add(row)
         await self.session.commit()
         await self.session.refresh(row)
-        return _serialize_item(row, [], await _presigned(row.storage_key))
+        return _serialize_item(
+            row, [], await _presigned(row.storage_key), await _cover_url(row.id, row.storage_key)
+        )
 
     async def delete_item(self, item_id: str) -> None:
         row = await self._get_item_row(item_id)
@@ -398,7 +447,12 @@ class TeardownService:
         await self.session.commit()
         await self.session.refresh(row)
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
-        return _serialize_item(row, reports, await _presigned(row.storage_key))
+        return _serialize_item(
+            row,
+            reports,
+            await _presigned(row.storage_key),
+            await _cover_url(row.id, row.storage_key),
+        )
 
     # ---------------- 报告 ----------------
     async def create_report(self, item_id: str, template_id: str) -> ReportOut:

@@ -3411,6 +3411,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].importError` | `string` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
 | `[].videoUrl` | `string` | 否 |  |
+| `[].coverUrl` | `string` | 否 |  |
 | `[].language` | `string` | 否 |  |
 | `[].translated` | `boolean` | 否 |  |
 | `[].latestReportId` | `string \| null` | 否 |  |
@@ -3454,6 +3455,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `videoUrl` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
 | `translated` | `boolean` | 否 |  |
 | `latestReportId` | `string \| null` | 否 |  |
@@ -3519,6 +3521,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `videoUrl` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
 | `translated` | `boolean` | 否 |  |
 | `latestReportId` | `string \| null` | 否 |  |
@@ -3563,6 +3566,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `videoUrl` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
 | `translated` | `boolean` | 否 |  |
 | `latestReportId` | `string \| null` | 否 |  |
@@ -7033,6 +7037,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `videoUrl` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
 | `translated` | `boolean` | 否 |  |
 | `latestReportId` | `string \| null` | 否 |  |

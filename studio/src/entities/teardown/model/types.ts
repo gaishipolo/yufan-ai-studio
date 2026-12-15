@@ -201,6 +201,7 @@ export interface CreativeItemView {
   rhythmAvgSec: number;
   rhythmLabel: string;
   coverSeed: string;
+  coverUrl?: string;
   videoUrl?: string;
   productId: string | null;
   ownershipKind: OwnershipKind;
