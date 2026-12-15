@@ -1,9 +1,37 @@
 import type {
   MixcutCategoryOut,
+  MixcutDedupe,
   MixcutFrameworkConfig,
   MixcutOrderConfig,
   MixcutOrderSegment,
 } from '@/shared/api/schema';
+
+type VisualLevel = NonNullable<MixcutDedupe['visualLevel']>;
+
+/**
+ * 视觉扰动档位：新字段优先；旧订单只有 `visual` 布尔时按 strongest/none 映射。
+ *
+ * T1 后端也做同一归一（旧配置缺 visualLevel 且 visual=true → strongest），
+ * 这里保证旧订单在 UI 上直接显示正确档位，而不是打开时显示「无」。
+ */
+export function visualLevelOf(dedupe?: MixcutDedupe): VisualLevel {
+  return dedupe?.visualLevel ?? (dedupe?.visual ? 'strongest' : 'none');
+}
+
+/**
+ * 保存口径：写 `visualLevel`，同时把旧 `visual` / `overlap` 清零。
+ *
+ * 旧字段仍能解析（兼容旧后端/旧数据），但不再参与交互；新保存一律带显式档位，
+ * 避免「visualLevel 缺省 + visual=true」在旧后端被理解成全强度。
+ */
+export function normalizeDedupe(dedupe?: MixcutDedupe): MixcutDedupe {
+  return {
+    overlap: 'none',
+    visual: false,
+    visualLevel: visualLevelOf(dedupe),
+    voiceover: dedupe?.voiceover ?? 'off',
+  };
+}
 
 /**
  * 默认配方：优先用「有素材」的类别，取首尾两段；全空时也留一个可编辑段。
@@ -31,8 +59,9 @@ export function defaultOrderConfig(categories: MixcutCategoryOut[]): MixcutOrder
   return {
     schemaVersion: 2,
     segments: defaultSegments(categories),
-    limits: { assetMaxUsesPerOrder: 1 },
-    dedupe: { overlap: 'none', visual: false, voiceover: 'off' },
+    // 0 = 不限：默认不再把同一素材锁死在 1 次。
+    limits: { assetMaxUsesPerOrder: 0 },
+    dedupe: normalizeDedupe(),
   };
 }
 
@@ -47,8 +76,8 @@ export function defaultFrameworkConfig(
       categoryId,
       tagIds,
     })),
-    limits: { assetMaxUsesPerOrder: 1 },
-    dedupe: { overlap: 'none', visual: false, voiceover: 'off' },
+    limits: { assetMaxUsesPerOrder: 0 },
+    dedupe: normalizeDedupe(),
   };
 }
 
@@ -74,7 +103,8 @@ export function asOrderConfig(config: MixcutFrameworkConfig): MixcutOrderConfig 
     })),
     limits: config.limits,
     settings: config.settings,
-    ...(config.dedupe ? { dedupe: config.dedupe } : {}),
+    // 旧框架可能只有 visual/overlap：转换时写成显式档位 + 旧字段清零。
+    dedupe: normalizeDedupe(config.dedupe),
   };
 }
 
@@ -95,6 +125,6 @@ export function asFrameworkConfig(config: MixcutOrderConfig): MixcutFrameworkCon
     ),
     limits: config.limits,
     settings: config.settings,
-    ...(config.dedupe ? { dedupe: config.dedupe } : {}),
+    dedupe: normalizeDedupe(config.dedupe),
   };
 }

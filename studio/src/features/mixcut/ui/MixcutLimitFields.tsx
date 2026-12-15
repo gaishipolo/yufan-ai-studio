@@ -69,19 +69,21 @@ export function MixcutLimitFields({
         <span className="w-[5.5rem] shrink-0 whitespace-nowrap text-ink-soft">同一素材最多用</span>
         <input
           type="number"
-          min={1}
+          min={0}
           max={50}
           aria-label="同一素材全单最多使用次数"
-          value={limits?.assetMaxUsesPerOrder ?? 1}
+          value={limits?.assetMaxUsesPerOrder ?? 0}
           onChange={(event) =>
             onChange({
               ...limits,
-              assetMaxUsesPerOrder: clampWholeNumber(event.target.value, 1, 50),
+              assetMaxUsesPerOrder: clampWholeNumber(event.target.value, 0, 50),
             })
           }
           className="focus-ring h-8 w-16 rounded-md border border-line bg-panel px-2 text-xs"
         />
-        <span className="text-ink-mute">次（整张工单）</span>
+        <span className="text-ink-mute">
+          {(limits?.assetMaxUsesPerOrder ?? 0) <= 0 ? '次（0 = 不限）' : '次（整张工单）'}
+        </span>
       </div>
     </>
   );

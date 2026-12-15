@@ -1486,12 +1486,18 @@ export interface MixcutCutOut {
   reviewedAt?: string | null;
 }
 
-/** 素材去重：A 维度 = 成片之间的源区间重合率上限；B 维度 = 画面扰动开关。
+/** 素材去重：视觉扰动强度六档（主）+ 口播去重（C）。
 
-A 的档位是「允许的最大重合比例」：weakest=50% … strongest=10%，none=不检查。
-B 默认关闭；开启后每条 cut 随机放大/旋转/调色/提速。两者默认都不改变旧行为。 */
+旧字段 `overlap`（源区间重合率闸门）与 `visual`（画面扰动开关）**已废弃**：
+仅用于解析旧配置，不再参与选材/UI。旧配置里 `visual=true` 且未显式给
+`visualLevel` 时归一为 `strongest`（保留旧全强度扰动）；显式 `visualLevel`
+（包括 `none`）优先，不被旧字段覆盖。 */
 export interface MixcutDedupe {
+  /** 视觉扰动强度六档：none=无 effects、无倍速；weakest/weak/mid/strong/strongest 按最强档的 20/40/60/80/100% 幅度缩放（最强=放大 7–10%、旋转 0.3–0.6°、调色、提速 2–3%）。 */
+  visualLevel?: "none" | "weakest" | "weak" | "mid" | "strong" | "strongest";
+  /** 已废弃：旧源区间重合率闸门，仅保留解析兼容，不再参与选材。 */
   overlap?: "none" | "weakest" | "weak" | "mid" | "strong" | "strongest";
+  /** 已废弃：旧画面扰动开关，仅保留解析兼容；visual=true 且未显式给 visualLevel 时归一为 strongest。 */
   visual?: boolean;
   voiceover?: "off" | "standard" | "strict";
 }

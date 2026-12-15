@@ -6,7 +6,7 @@ import { MixcutDedupeFields } from './MixcutDedupeFields';
 
 function renderFields({
   dedupe,
-  assetMaxUsesPerOrder = 1,
+  assetMaxUsesPerOrder = 0,
   context = 'order',
   onChange = vi.fn(),
 }: {
@@ -25,148 +25,166 @@ function renderFields({
   );
 }
 
-describe('素材重合率档位', () => {
-  it('旧配置缺 dedupe 时按「不去重」渲染，顺序与值固定', () => {
+describe('视觉扰动六档', () => {
+  it('旧配置缺 dedupe 时按「无」渲染，顺序与值固定；不再有画面扰动开关', () => {
     renderFields();
 
+    const group = screen.getByRole('radiogroup', { name: '视觉扰动档位' });
     expect(
-      within(screen.getByRole('radiogroup', { name: '素材重合率档位' }))
+      within(group)
         .getAllByRole('radio')
         .map((radio) => radio.textContent),
-    ).toEqual(['不去重', '最弱 50%', '弱 40%', '中 30%', '强 20%', '最强 10%']);
-    expect(screen.getByRole('radio', { name: '不去重' })).toHaveAttribute(
+    ).toEqual(['无', '最弱', '弱', '中', '强', '最强']);
+    expect(within(group).getByRole('radio', { name: '无' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    expect(screen.getByRole('radiogroup', { name: '素材重合率档位' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByText(/画面扰动/)).not.toBeInTheDocument();
   });
 
-  it('重合率档位放在可横向滚动的容器里，不撑破窄屏文档', () => {
+  it('六档控件放在可横向滚动的容器里，不撑破窄屏文档', () => {
     renderFields();
-    const scroll = screen.getByTestId('overlap-segmented-scroll');
+    const scroll = screen.getByTestId('visual-level-segmented-scroll');
     expect(scroll.className).toContain('overflow-x-auto');
     expect(scroll.className).toContain('max-w-full');
     expect(scroll).toContainElement(
-      screen.getByRole('radiogroup', { name: '素材重合率档位' }),
+      screen.getByRole('radiogroup', { name: '视觉扰动档位' }),
     );
   });
 
-  it('点击每个档位都回传对应的 overlap 值', async () => {
+  it('点击每个档位都回传 visualLevel，并清掉旧 visual/overlap', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     renderFields({ onChange });
 
     const cases = [
-      ['最弱 50%', 'weakest'],
-      ['弱 40%', 'weak'],
-      ['中 30%', 'mid'],
-      ['强 20%', 'strong'],
-      ['最强 10%', 'strongest'],
-      ['不去重', 'none'],
+      ['最弱', 'weakest'],
+      ['弱', 'weak'],
+      ['中', 'mid'],
+      ['强', 'strong'],
+      ['最强', 'strongest'],
+      ['无', 'none'],
     ] as const;
     for (const [label, value] of cases) {
       await user.click(screen.getByRole('radio', { name: label }));
-      expect(onChange).toHaveBeenLastCalledWith({ overlap: value });
+      expect(onChange).toHaveBeenLastCalledWith({
+        visualLevel: value,
+        visual: false,
+        overlap: 'none',
+      });
     }
   });
 
-  it('非 none 且 cap=1 时提示出现；cap=2 后消失，提示区始终预留高度', () => {
-    const view = renderFields({ dedupe: { overlap: 'strong' }, assetMaxUsesPerOrder: 1 });
-
-    expect(
-      screen.getByText(/同一素材全单最多用 1 次，重合率限制不会生效/),
-    ).toBeInTheDocument();
-    const hint = screen.getByRole('status');
-    expect(hint.className).toContain('min-h-10');
+  it('旧订单 visual=true 映射为最强；visual=false 映射为无', () => {
+    const view = renderFields({ dedupe: { visual: true } });
+    expect(screen.getByRole('radio', { name: '最强' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
 
     view.rerender(
       <MixcutDedupeFields
-        dedupe={{ overlap: 'strong' }}
-        assetMaxUsesPerOrder={2}
+        dedupe={{ visual: false }}
+        assetMaxUsesPerOrder={0}
+        context="order"
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('radio', { name: '无' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
+  it('显式 visualLevel（含无）优先于旧 visual=true', () => {
+    renderFields({ dedupe: { visual: true, visualLevel: 'none' } });
+    expect(screen.getByRole('radio', { name: '无' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
+  it('最强档文案严格包含四个参数与「重试不换参数」，提示区预留高度', () => {
+    renderFields({ dedupe: { visualLevel: 'strongest' } });
+
+    const hint = screen.getByText(/放大 7–10%/);
+    expect(hint.textContent).toContain('旋转 0.3–0.6°');
+    expect(hint.textContent).toContain('调色');
+    expect(hint.textContent).toContain('提速 2–3%');
+    expect(hint.textContent).toContain('重试不换参数');
+    expect(hint.className).toContain('min-h-10');
+  });
+
+  it('低档按强度比例减弱：最弱 20%、弱 40%、中 60%、强 80%', () => {
+    const view = renderFields({ dedupe: { visualLevel: 'weakest' } });
+    expect(screen.getByText(/最强档的 20%/)).toBeInTheDocument();
+
+    for (const [level, percent] of [
+      ['weak', '40%'],
+      ['mid', '60%'],
+      ['strong', '80%'],
+    ] as const) {
+      view.rerender(
+        <MixcutDedupeFields
+          dedupe={{ visualLevel: level }}
+          assetMaxUsesPerOrder={0}
+          context="order"
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByText(new RegExp(`最强档的 ${percent}`))).toBeInTheDocument();
+    }
+  });
+
+  it('无档说明不放大、不旋转、不调色、不改速', () => {
+    renderFields({ dedupe: { visualLevel: 'none' } });
+    const hint = screen.getByText(/不放大、不旋转、不调色、不改变速度/);
+    expect(hint.className).toContain('min-h-10');
+  });
+
+  it('框架上下文提示带「这份配方」', () => {
+    renderFields({
+      dedupe: { visualLevel: 'strongest' },
+      context: 'framework',
+    });
+    expect(screen.getByText(/这份配方：最强：放大 7–10%/)).toBeInTheDocument();
+  });
+});
+
+describe('组合唯一与素材次数提示', () => {
+  it('始终提示「同一工单内两条成片的素材集合不能相同」', () => {
+    renderFields();
+    expect(
+      screen.getByText(/同一工单内两条成片的素材集合不能相同/),
+    ).toBeInTheDocument();
+  });
+
+  it('cap=0 显示不限；cap=3 显示全单最多 3 次', () => {
+    const view = renderFields({ assetMaxUsesPerOrder: 0 });
+    expect(screen.getByText(/同一素材使用次数：不限/)).toBeInTheDocument();
+
+    view.rerender(
+      <MixcutDedupeFields
+        dedupe={undefined}
+        assetMaxUsesPerOrder={3}
         context="order"
         onChange={vi.fn()}
       />,
     );
     expect(
-      screen.queryByText(/重合率限制不会生效/),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole('status').className).toContain('min-h-10');
-  });
-
-  it('none 档不显示 cap 提示', () => {
-    renderFields({ dedupe: { overlap: 'none' }, assetMaxUsesPerOrder: 1 });
-
-    expect(screen.queryByText(/重合率限制不会生效/)).not.toBeInTheDocument();
-  });
-
-  it('框架上下文用「这份配方」措辞', () => {
-    renderFields({
-      dedupe: { overlap: 'strongest' },
-      assetMaxUsesPerOrder: 1,
-      context: 'framework',
-    });
-
-    expect(
-      screen.getByText(/这份配方里同一素材最多用 1 次/),
+      screen.getByText(/同一素材全单最多用 3 次/),
     ).toBeInTheDocument();
   });
-});
 
-describe('画面扰动开关', () => {
-  it('旧配置缺 visual 时默认关闭', () => {
-    renderFields({ dedupe: { overlap: 'none' } });
-
-    expect(
-      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
-    ).not.toBeChecked();
-    expect(screen.queryByText(/重试不换参数/)).not.toBeInTheDocument();
-  });
-
-  it('打开回传 visual=true、关闭回传 false，并保留 overlap', async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    const view = renderFields({ dedupe: { overlap: 'strong' }, onChange });
-
-    await user.click(
-      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
-    );
-    expect(onChange).toHaveBeenLastCalledWith({ overlap: 'strong', visual: true });
-
-    view.rerender(
-      <MixcutDedupeFields
-        dedupe={{ overlap: 'strong', visual: true }}
-        assetMaxUsesPerOrder={1}
-        context="order"
-        onChange={onChange}
-      />,
-    );
-    onChange.mockClear();
-    await user.click(
-      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
-    );
-    expect(onChange).toHaveBeenLastCalledWith({ overlap: 'strong', visual: false });
-  });
-
-  it('打开后显示参数范围与「重试不换」，提示区预留高度', () => {
-    renderFields({ dedupe: { overlap: 'none', visual: true } });
-
-    expect(screen.getByText(/放大 7–10%/)).toBeInTheDocument();
-    expect(screen.getByText(/旋转 0.3–0.6°/)).toBeInTheDocument();
-    expect(screen.getByText(/提速 2–3%/)).toBeInTheDocument();
-    expect(screen.getByText(/重试不换参数/)).toBeInTheDocument();
-    expect(screen.getByText(/重试不换参数/).className).toContain('min-h-10');
-  });
-
-  it('框架上下文提示带「这份配方」', () => {
-    renderFields({
-      dedupe: { overlap: 'none', visual: true },
-      context: 'framework',
-    });
-
-    expect(screen.getByText(/这份配方：/)).toBeInTheDocument();
-    expect(screen.getByText(/重试不换参数/)).toBeInTheDocument();
+  it('框架上下文用「这份配方」与配方口径', () => {
+    renderFields({ assetMaxUsesPerOrder: 2, context: 'framework' });
+    const line = screen.getByText(/同一工单内两条成片的素材集合不能相同/);
+    expect(line.textContent).toContain('这份配方：');
+    expect(line.textContent).toContain('同一素材最多用 2 次');
   });
 });
+
 describe('口播去重档位', () => {
   function voiceoverGroup() {
     return screen.getByRole('radiogroup', { name: '口播去重档位' });
@@ -185,11 +203,11 @@ describe('口播去重档位', () => {
     ).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('切换标准/严格/关闭都回传 enum，并保留 A/B 设置', async () => {
+  it('切换标准/严格/关闭都回传 enum，并保留视觉档位', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const view = renderFields({
-      dedupe: { overlap: 'strong', visual: true },
+      dedupe: { visualLevel: 'strong' },
       onChange,
     });
 
@@ -197,15 +215,14 @@ describe('口播去重档位', () => {
       within(voiceoverGroup()).getByRole('radio', { name: '标准' }),
     );
     expect(onChange).toHaveBeenLastCalledWith({
-      overlap: 'strong',
-      visual: true,
+      visualLevel: 'strong',
       voiceover: 'standard',
     });
 
     view.rerender(
       <MixcutDedupeFields
-        dedupe={{ overlap: 'strong', visual: true, voiceover: 'standard' }}
-        assetMaxUsesPerOrder={1}
+        dedupe={{ visualLevel: 'strong', voiceover: 'standard' }}
+        assetMaxUsesPerOrder={0}
         context="order"
         onChange={onChange}
       />,
@@ -215,15 +232,14 @@ describe('口播去重档位', () => {
       within(voiceoverGroup()).getByRole('radio', { name: '严格' }),
     );
     expect(onChange).toHaveBeenLastCalledWith({
-      overlap: 'strong',
-      visual: true,
+      visualLevel: 'strong',
       voiceover: 'strict',
     });
 
     view.rerender(
       <MixcutDedupeFields
-        dedupe={{ overlap: 'strong', visual: true, voiceover: 'strict' }}
-        assetMaxUsesPerOrder={1}
+        dedupe={{ visualLevel: 'strong', voiceover: 'strict' }}
+        assetMaxUsesPerOrder={0}
         context="order"
         onChange={onChange}
       />,
@@ -233,14 +249,13 @@ describe('口播去重档位', () => {
       within(voiceoverGroup()).getByRole('radio', { name: '关闭' }),
     );
     expect(onChange).toHaveBeenLastCalledWith({
-      overlap: 'strong',
-      visual: true,
+      visualLevel: 'strong',
       voiceover: 'off',
     });
   });
 
   it('标准档提示 0.85/6 字，提示区固定高度', () => {
-    renderFields({ dedupe: { overlap: 'none', voiceover: 'standard' } });
+    renderFields({ dedupe: { visualLevel: 'none', voiceover: 'standard' } });
 
     const hint = screen.getByText(/标准：.*0\.85/);
     expect(hint.textContent).toContain('至少 6 字');
@@ -249,7 +264,7 @@ describe('口播去重档位', () => {
   });
 
   it('严格档提示 0.80/5 字与短句误报说明', () => {
-    renderFields({ dedupe: { overlap: 'none', voiceover: 'strict' } });
+    renderFields({ dedupe: { visualLevel: 'none', voiceover: 'strict' } });
 
     const hint = screen.getByText(/严格：.*0\.80/);
     expect(hint.textContent).toContain('至少 5 字');
@@ -258,14 +273,14 @@ describe('口播去重档位', () => {
   });
 
   it('关闭时不显示口播说明', () => {
-    renderFields({ dedupe: { overlap: 'none', voiceover: 'off' } });
+    renderFields({ dedupe: { visualLevel: 'none', voiceover: 'off' } });
 
     expect(screen.queryByText(/提交只使用已转写素材/)).not.toBeInTheDocument();
   });
 
   it('框架上下文提示带「这份配方」', () => {
     renderFields({
-      dedupe: { overlap: 'none', voiceover: 'strict' },
+      dedupe: { visualLevel: 'none', voiceover: 'strict' },
       context: 'framework',
     });
     expect(screen.getByText(/这份配方：.*0\.80/)).toBeInTheDocument();

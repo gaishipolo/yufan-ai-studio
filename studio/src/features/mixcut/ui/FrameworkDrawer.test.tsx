@@ -65,6 +65,17 @@ const FRAMEWORK: MixcutFrameworkOut = {
   lastUsedAt: null,
 };
 
+/** 旧框架：没有 limits，后端新默认 0=不限；UI 不能回退成 1。 */
+const LEGACY_NO_LIMITS: MixcutFrameworkOut = {
+  ...FRAMEWORK,
+  id: 'fw_legacy',
+  name: '旧配方',
+  config: {
+    schemaVersion: 2,
+    segments: [{ key: 's1', categoryId: 'cat_front', tagIds: [] }],
+  },
+};
+
 const LIMIT_ERROR = new ApiError('成片时长上限不能超过运维全局上限', 40006, {
   reason: '这一单要 120 秒，运维全局上限是 90 秒',
   cutMaxDurationSec: 120,
@@ -163,11 +174,13 @@ describe('框架管理 · 数值输入夹紧', () => {
     h.list.current = { data: [], isLoading: false, isError: false, error: null };
   });
 
-  it('同一素材最多用夹到 [1,50] 并取整，保存 body 与输入一致', async () => {
+  it('同一素材最多用夹到 [0,50] 并取整，保存 body 与输入一致', async () => {
     const user = userEvent.setup();
     renderDrawer();
 
     const input = screen.getByLabelText('同一素材全单最多使用次数');
+    expect(input).toHaveValue(0);
+
     fireEvent.change(input, { target: { value: '51' } });
     expect(input).toHaveValue(50);
 
@@ -175,10 +188,10 @@ describe('框架管理 · 数值输入夹紧', () => {
     expect(input).toHaveValue(1);
 
     fireEvent.change(input, { target: { value: '0' } });
-    expect(input).toHaveValue(1);
+    expect(input).toHaveValue(0);
 
     fireEvent.change(input, { target: { value: '' } });
-    expect(input).toHaveValue(1);
+    expect(input).toHaveValue(0);
 
     fireEvent.change(input, { target: { value: '51' } });
     expect(input).toHaveValue(50);
@@ -193,20 +206,33 @@ describe('框架管理 · 数值输入夹紧', () => {
   });
 });
 
-describe('框架管理 · 素材重合率档位', () => {
-  it('新建框架默认带 dedupe.none', async () => {
+describe('框架管理 · 视觉扰动档位', () => {
+  it('新建框架默认 dedupe 为无、旧字段清零；cap=0 提示不限', async () => {
     const user = userEvent.setup();
     renderDrawer();
 
+    expect(screen.getByRole('radio', { name: '无' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByText(/同一素材使用次数：不限/)).toBeInTheDocument();
     await user.type(screen.getByPlaceholderText('例如：头灯号-日常迭代'), '去重配方');
     await user.click(screen.getByRole('button', { name: '保存框架' }));
 
     expect(h.createMutate.mock.calls[0][0]).toMatchObject({
-      config: { dedupe: { overlap: 'none', visual: false, voiceover: 'off' } },
+      config: {
+        limits: { assetMaxUsesPerOrder: 0 },
+        dedupe: {
+          overlap: 'none',
+          visual: false,
+          visualLevel: 'none',
+          voiceover: 'off',
+        },
+      },
     });
   });
 
-  it('旧框架无 dedupe 显示不去重；选强后保存/回读都保留，提示用「这份配方」', async () => {
+  it('旧框架无 dedupe 显示「无」；选强后保存/回读都写 visualLevel，提示用「这份配方」', async () => {
     const user = userEvent.setup();
     h.list.current = {
       data: [FRAMEWORK],
@@ -217,25 +243,30 @@ describe('框架管理 · 素材重合率档位', () => {
     renderDrawer();
 
     await user.click(screen.getByRole('button', { name: /日常配方/ }));
-    expect(screen.getByRole('radio', { name: '不去重' })).toHaveAttribute(
+    expect(screen.getByRole('radio', { name: '无' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    const visual = screen.getByRole('checkbox', {
-      name: '画面扰动（每条随机）',
-    });
-    expect(visual).not.toBeChecked();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('radio', { name: '强 20%' }));
-    await user.click(visual);
+    await user.click(screen.getByRole('radio', { name: '强' }));
+    expect(screen.getByText(/这份配方：强：按最强档的 80%/)).toBeInTheDocument();
     expect(
-      screen.getByText(/这份配方里同一素材最多用 1 次，重合率限制不会生效/),
+      screen.getByText(/这份配方：同一工单内两条成片的素材集合不能相同/),
     ).toBeInTheDocument();
-    expect(screen.getByText(/这份配方：/)).toBeInTheDocument();
+    expect(screen.getByText(/同一素材最多用 1 次/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '保存框架' }));
     expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
-      body: { config: { dedupe: { overlap: 'strong', visual: true } } },
+      body: {
+        config: {
+          dedupe: {
+            visualLevel: 'strong',
+            visual: false,
+            overlap: 'none',
+          },
+        },
+      },
     });
 
     const options = h.updateMutate.mock.calls[0][1] as {
@@ -245,18 +276,21 @@ describe('框架管理 · 素材重合率档位', () => {
       ...FRAMEWORK,
       config: {
         ...FRAMEWORK.config,
-        dedupe: { overlap: 'strong', visual: true },
+        dedupe: {
+          overlap: 'none',
+          visual: false,
+          visualLevel: 'strong',
+          voiceover: 'off',
+        },
       },
     };
     act(() => options.onSuccess(saved));
 
-    expect(screen.getByRole('radio', { name: '强 20%' })).toHaveAttribute(
+    expect(screen.getByRole('radio', { name: '强' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    expect(
-      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
-    ).toBeChecked();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
   it('口播档位默认关；保存/回读保留 enum，且框架抽屉没有准备面板', async () => {
@@ -315,6 +349,79 @@ describe('框架管理 · 素材重合率档位', () => {
 
     expect(h.updateMutate).toHaveBeenCalledTimes(1);
     expect(h.toastMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('框架管理 · 同一素材次数显示与回传', () => {
+  it('侧栏 cap>0 显示数字、cap=0 显示不限', () => {
+    h.list.current = {
+      data: [
+        FRAMEWORK,
+        {
+          ...FRAMEWORK,
+          id: 'fw_zero',
+          name: '不限配方',
+          config: {
+            ...FRAMEWORK.config,
+            limits: { assetMaxUsesPerOrder: 0 },
+          },
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    renderDrawer();
+
+    expect(
+      within(screen.getByRole('button', { name: /日常配方/ })).getByText(/上限 1/),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: /不限配方/ })).getByText(
+        /上限 不限/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('旧框架缺 limits：输入/提示/侧栏都按 0=不限，保存不回 1', async () => {
+    const user = userEvent.setup();
+    h.list.current = {
+      data: [LEGACY_NO_LIMITS],
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+    renderDrawer();
+
+    const card = screen.getByRole('button', { name: /旧配方/ });
+    expect(within(card).getByText(/上限 不限/)).toBeInTheDocument();
+
+    await user.click(card);
+    const input = screen.getByLabelText('同一素材全单最多使用次数');
+    expect(input).toHaveValue(0);
+    expect(screen.getByText(/同一素材使用次数：不限/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '保存框架' }));
+    const body = h.updateMutate.mock.calls[0][0] as {
+      body: { config: { limits?: { assetMaxUsesPerOrder?: number } } };
+    };
+    // 旧 config 原样保存时不注入 1；按后端默认 0=不限 解释。
+    expect(body.body.config.limits?.assetMaxUsesPerOrder ?? 0).toBe(0);
+
+    const options = h.updateMutate.mock.calls[0][1] as {
+      onSuccess: (framework: MixcutFrameworkOut) => void;
+    };
+    act(() =>
+      options.onSuccess({
+        ...LEGACY_NO_LIMITS,
+        config: {
+          ...LEGACY_NO_LIMITS.config,
+          limits: { assetMaxUsesPerOrder: 0 },
+        },
+      }),
+    );
+    expect(screen.getByLabelText('同一素材全单最多使用次数')).toHaveValue(0);
+    expect(screen.getByText(/同一素材使用次数：不限/)).toBeInTheDocument();
   });
 });
 

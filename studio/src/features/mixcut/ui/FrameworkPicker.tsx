@@ -84,6 +84,7 @@ export function FrameworkPicker({
       )}
       {frameworks.map((framework) => {
         const active = framework.id === activeId;
+        const cap = framework.config.limits?.assetMaxUsesPerOrder ?? 0;
         return (
           <button
             key={framework.id}
@@ -112,7 +113,7 @@ export function FrameworkPicker({
                 .join(' → ')}
             </p>
             <p className="text-meta text-ink-mute">
-              同一素材一批最多用 {framework.config.limits?.assetMaxUsesPerOrder ?? 1} 次
+              {cap > 0 ? `同一素材一批最多用 ${cap} 次` : '同一素材一批不限次数'}
               {framework.lastUsedAt
                 ? ` · 最近使用 ${formatDateTime(framework.lastUsedAt)}`
                 : ' · 尚未使用'}

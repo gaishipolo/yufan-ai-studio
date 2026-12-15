@@ -428,7 +428,10 @@ def test_voiceover_off_does_not_query_transcripts(
     assert estimate.json()["data"]["voiceover"] is None
 
 
-def test_a_and_c_share_attempts_and_reason_mentions_both(client: TestClient) -> None:
+def test_combo_and_voiceover_share_attempts_and_reason_mentions_both(
+    client: TestClient,
+) -> None:
+    """同一素材的第二个 cut：组合唯一与口播判重都用尽 20 次重试，原因要同时说清。"""
     headers = admin_headers(client)
     product = _product(client, headers)
     asset_id = _asset()
@@ -443,7 +446,8 @@ def test_a_and_c_share_attempts_and_reason_mentions_both(client: TestClient) -> 
 
     assert response.status_code == 409, response.text
     reason = response.json()["details"]["reason"]
-    assert "重合率" in reason
+    # 旧 overlap 已退役：改为「组合唯一 + 口播去重」共同生效。
+    assert "组合" in reason
     assert "口播去重" in reason
 
 

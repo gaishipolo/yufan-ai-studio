@@ -1,17 +1,27 @@
 import type { MixcutDedupe } from '@/shared/api/schema';
-import { Segmented, Switch, type SegmentedOption } from '@/shared/ui';
+import { Segmented, type SegmentedOption } from '@/shared/ui';
+import { visualLevelOf } from '../model/defaults';
 import { type VoiceoverMode } from '../model/voiceover';
 
-type Overlap = NonNullable<MixcutDedupe['overlap']>;
+type VisualLevel = NonNullable<MixcutDedupe['visualLevel']>;
 
-const OPTIONS: SegmentedOption<Overlap>[] = [
-  { value: 'none', label: '不去重' },
-  { value: 'weakest', label: '最弱 50%' },
-  { value: 'weak', label: '弱 40%' },
-  { value: 'mid', label: '中 30%' },
-  { value: 'strong', label: '强 20%' },
-  { value: 'strongest', label: '最强 10%' },
+const LEVELS: SegmentedOption<VisualLevel>[] = [
+  { value: 'none', label: '无' },
+  { value: 'weakest', label: '最弱' },
+  { value: 'weak', label: '弱' },
+  { value: 'mid', label: '中' },
+  { value: 'strong', label: '强' },
+  { value: 'strongest', label: '最强' },
 ];
+
+const LEVEL_HINTS: Record<VisualLevel, string> = {
+  none: '无：不放大、不旋转、不调色、不改变速度。',
+  weakest: '最弱：按最强档的 20% 幅度随机，效果更轻微。',
+  weak: '弱：按最强档的 40% 幅度随机。',
+  mid: '中：按最强档的 60% 幅度随机。',
+  strong: '强：按最强档的 80% 幅度随机。',
+  strongest: '最强：放大 7–10%、旋转 0.3–0.6°、调色、提速 2–3%；重试不换参数。',
+};
 
 const VOICEOVER_OPTIONS: SegmentedOption<VoiceoverMode>[] = [
   { value: 'off', label: '关闭' },
@@ -20,11 +30,13 @@ const VOICEOVER_OPTIONS: SegmentedOption<VoiceoverMode>[] = [
 ];
 
 /**
- * 素材去重（A/B/C）：重合率档位、画面扰动开关与口播去重三档。
+ * 素材去重：视觉扰动六档 + 组合唯一/次数提示 + 口播去重。
  *
- * A 是**策略**输入，不是数值上限，所以不塞进 `MixcutLimitFields`。档位文案
- * 直接写出允许的百分比；`none` 时后端不检查，旧配置缺字段也按 `none` 渲染。
- * 口播去重三档（ADR-0010）默认 `off`；工单/草稿/框架三个入口共用本组件。
+ * 六档是**强度**（对最强档幅度按 20/40/60/80/100% 缩放），不是“允许重复的百分比”。
+ * `none` 时后端不生成 effects、也不加倍速。旧订单只有 `visual` 布尔：true→最强、
+ * false/缺省→无（`visualLevelOf`）；新保存写 `visualLevel` 并把旧 `visual`/`overlap`
+ * 清零，避免旧后端按“缺省 + visual=true”误读成全强度。
+ * 工单/草稿/框架三个入口共用本组件；提示区高度常驻，切档不推动下方表单。
  */
 export function MixcutDedupeFields({
   dedupe,
@@ -37,18 +49,16 @@ export function MixcutDedupeFields({
   context: 'order' | 'framework';
   onChange: (next: MixcutDedupe) => void;
 }) {
-  const overlap = dedupe?.overlap ?? 'none';
-  const visual = dedupe?.visual ?? false;
+  const level = visualLevelOf(dedupe);
   const voiceover = dedupe?.voiceover ?? 'off';
-  const showCapHint = overlap !== 'none' && assetMaxUsesPerOrder <= 1;
+  const prefix = context === 'framework' ? '这份配方：' : '';
   const capHint =
-    context === 'framework'
-      ? '这份配方里同一素材最多用 1 次，重合率限制不会生效；调到 2 次以上才会生效'
-      : '同一素材全单最多用 1 次，重合率限制不会生效；调到 2 次以上才会生效';
-  const visualHint =
-    context === 'framework'
-      ? '这份配方：放大 7–10%、旋转 0.3–0.6°、调色、提速 2–3%；重试不换参数。'
-      : '放大 7–10%、旋转 0.3–0.6°、调色、提速 2–3%；重试不换参数。';
+    assetMaxUsesPerOrder <= 0
+      ? '同一素材使用次数：不限。'
+      : context === 'framework'
+        ? `同一素材最多用 ${assetMaxUsesPerOrder} 次。`
+        : `同一素材全单最多用 ${assetMaxUsesPerOrder} 次。`;
+  const comboHint = `${prefix}同一工单内两条成片的素材集合不能相同；${capHint}`;
   const voiceoverPrefix = context === 'framework' ? '这份配方：' : '';
   const voiceoverHint =
     voiceover === 'standard'
@@ -62,33 +72,34 @@ export function MixcutDedupeFields({
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="w-16 shrink-0 text-ink-soft">素材去重</span>
         <div
-          data-testid="overlap-segmented-scroll"
+          data-testid="visual-level-segmented-scroll"
           className="min-w-0 max-w-full overflow-x-auto"
         >
-          <Segmented<Overlap>
-            aria-label="素材重合率档位"
-            options={OPTIONS}
-            value={overlap}
-            onChange={(next) => onChange({ ...dedupe, overlap: next })}
+          <Segmented<VisualLevel>
+            aria-label="视觉扰动档位"
+            options={LEVELS}
+            value={level}
+            onChange={(next) =>
+              onChange({
+                ...dedupe,
+                visualLevel: next,
+                visual: false,
+                overlap: 'none',
+              })
+            }
           />
         </div>
       </div>
-      {/* 高度常驻：档位/次数切换只改这一行文字，不推动下方表单。 */}
-      <p role="status" className="h-10 min-h-10 overflow-auto text-meta leading-5 text-ink-mute">
-        {showCapHint ? capHint : ''}
+      {/* 高度常驻：切档只改这一行说明，不推动下方表单。 */}
+      <p
+        role="status"
+        className="h-10 min-h-10 overflow-auto text-meta leading-5 text-ink-mute"
+      >
+        {`${prefix}${LEVEL_HINTS[level]}`}
       </p>
-
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Switch
-          checked={visual}
-          onChange={(checked) => onChange({ ...dedupe, visual: checked })}
-        >
-          画面扰动（每条随机）
-        </Switch>
-      </div>
-      {/* 关闭时同样预留高度：开关切换不推动下方表单。 */}
+      {/* 组合唯一是硬规则（同单两条成片不能同一组素材）；次数说明随上限变化。 */}
       <p className="h-10 min-h-10 overflow-auto text-meta leading-5 text-ink-mute">
-        {visual ? visualHint : ''}
+        {comboHint}
       </p>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">

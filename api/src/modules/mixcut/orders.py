@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import random
 import uuid
 from collections.abc import Callable, Sequence
@@ -17,6 +18,7 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core import audit
@@ -120,16 +122,17 @@ logger = get_logger(__name__)
 #: prepare 返回失败素材 id 的上限（前端展示/重试用，不是业务上限）。
 VOICEOVER_FAILED_IDS_LIMIT = 50
 
-#: 素材去重 A 的档位 → 允许的最大源区间重合比例（None = 不检查）。
-_OVERLAP_LIMIT: dict[str, float | None] = {
-    "none": None,
-    "weakest": 0.50,
-    "weak": 0.40,
-    "mid": 0.30,
-    "strong": 0.20,
-    "strongest": 0.10,
+#: 视觉扰动六档 → 相对中性幅度的缩放比例（D5）。
+#: 最强=1.0（放大 7–10%、旋转 0.3–0.6°、调色、提速 2–3%）；
+#: 向下按 20/40/60/80% 缩放；none=0（无 effects、无倍速）。
+VISUAL_LEVEL_SCALE: dict[str, float] = {
+    "none": 0.0,
+    "weakest": 0.2,
+    "weak": 0.4,
+    "mid": 0.6,
+    "strong": 0.8,
+    "strongest": 1.0,
 }
-
 
 @dataclass(frozen=True, slots=True)
 class Shortage:
@@ -166,35 +169,32 @@ class MixcutOrderService:
             voiceover_reason,
         ) = await self._voiceover_selection(resolved, pools)
         seed = preview_seed or uuid.uuid4().hex[:12]
-        overlap_limit = _OVERLAP_LIMIT[resolved.dedupe.overlap]
-        visual = resolved.dedupe.visual
+        visual_scale = VISUAL_LEVEL_SCALE[resolved.dedupe.visual_level]
         cut_effects = self._cut_effects_for(resolved, seed, cut_count)
-        # 开了重合检查才读镜头边界：预估要和建单用同一批入点，否则设了片段
-        # 时长的配置会因为「预估全从 0 开始、建单从边界开始」算出不同重合率。
-        # 画面扰动也读：B 开时预估和建单必须用同一批 picks 才能对得上时长。
-        # 两者都关时不读，保持旧预估行为与查询次数不变。
-        boundaries = (
-            await self._scene_boundaries(pools)
-            if overlap_limit is not None or visual
-            else None
-        )
+        # estimate 必须与 create 用同一批 picks：镜头边界（片段入点）无条件读取，
+        # 否则「预估看到的组合 ≠ 建单组合」，组合唯一/同区间检查就会对不上。
+        boundaries = await self._scene_boundaries(pools)
         generated, shortage = self._generate(
             resolved,
             pools,
             cut_count,
             seed,
             boundaries=boundaries,
-            overlap_limit=overlap_limit,
             cut_effects=cut_effects,
             voiceover_index=voiceover_index,
         )
         shortage = self._merge_shortage(shortage, voiceover_reason)
-        cap = max(1, resolved.limits.asset_max_uses_per_order)
+        # 0 = 不限：本段不构成瓶颈，按请求条数展示；>0 才是「候选数 × 上限」。
+        cap_value = resolved.limits.asset_max_uses_per_order
         limits = get_scope_limits()
         cut_max_duration_sec = self._effective_cut_max_duration_sec(resolved, limits)
-        # B 的倍率在 [1.02, 1.03] 内随机：最小时长用 1.03，最大时长用 1.02，
-        # 两端的区间取并集，保证罩住实际抽到的任何倍率。
-        speed_multipliers = (1.03, 1.02) if visual else (1.0,)
+        # 视觉档位的倍率在 [1+0.02×scale, 1+0.03×scale] 内随机：最小时长用
+        # 1+0.03×scale，最大时长用 1+0.02×scale，两端取并集罩住实际倍率。
+        speed_multipliers = (
+            (1.0 + 0.03 * visual_scale, 1.0 + 0.02 * visual_scale)
+            if visual_scale > 0
+            else (1.0,)
+        )
         durations = {
             segment.key: self._combined_duration_bounds(
                 segment,
@@ -212,8 +212,16 @@ class MixcutOrderService:
                 candidate_count=pools[segment.key].count,
                 include_count=len(segment.include_asset_ids),
                 exclude_count=len(segment.exclude_asset_ids),
-                max_cuts=pools[segment.key].count * cap,
-                shortage=max(0, cut_count - pools[segment.key].count * cap),
+                max_cuts=(
+                    cut_count
+                    if cap_value <= 0
+                    else pools[segment.key].count * cap_value
+                ),
+                shortage=(
+                    0
+                    if cap_value <= 0
+                    else max(0, cut_count - pools[segment.key].count * cap_value)
+                ),
                 min_duration_sec=durations[segment.key][0],
                 max_duration_sec=durations[segment.key][1],
             )
@@ -665,7 +673,6 @@ class MixcutOrderService:
             cut_count,
             seed,
             boundaries=boundaries,
-            overlap_limit=_OVERLAP_LIMIT[resolved.dedupe.overlap],
             cut_effects=cut_effects,
             voiceover_index=voiceover_index,
         )
@@ -704,6 +711,7 @@ class MixcutOrderService:
                 seed=f"{seed}:{index}",
                 picks=picks,
                 effects=cut_effects[index] if cut_effects else None,
+                combo_signature=self._combo_signature(picks),
             )
             self.session.add(cut)
             await self.session.flush()
@@ -717,7 +725,7 @@ class MixcutOrderService:
                     )
                 )
         renders = [self._queue_render(cut) for cut in cuts] if submit_now else []
-        await self.session.commit()
+        await self._commit_or_combo_conflict()
         for render in renders:
             await self._enqueue(render.id)
         await audit.record(
@@ -807,7 +815,6 @@ class MixcutOrderService:
             next_count,
             seed,
             boundaries=boundaries,
-            overlap_limit=_OVERLAP_LIMIT[resolved.dedupe.overlap],
             cut_effects=cut_effects,
             voiceover_index=voiceover_index,
         )
@@ -845,9 +852,12 @@ class MixcutOrderService:
                 seed=f"{seed}:{index}",
                 picks=picks,
                 effects=cut_effects[index] if cut_effects else None,
+                combo_signature=self._combo_signature(picks),
             )
             self.session.add(cut)
-            await self.session.flush()
+            # 逐条 flush 也必须走组合冲突翻译：并发改同一草稿时，另一事务可能
+            # 已提交相同签名；裸 flush 的 IntegrityError 会变成 500。
+            await self._flush_or_combo_conflict()
             for pick in picks:
                 self.session.add(
                     MixcutCutAsset(
@@ -856,7 +866,7 @@ class MixcutOrderService:
                         asset_id=str(pick["assetId"]),
                     )
                 )
-        await self.session.commit()
+        await self._commit_or_combo_conflict()
         await audit.record(
             "mixcut.order.update",
             actor_id=actor.id,
@@ -1275,6 +1285,9 @@ class MixcutOrderService:
 
         render_id = await self._latest_render_id(cut.id)
         pending_renders: list[MixcutRender] = []
+        # 旧临时文件的删除推迟到 commit 成功之后：最终 flush 若撞组合唯一索引
+        # 会回滚，提前删文件会让旧待审 cut 的 temp_key 指向已不存在的字节。
+        stale_temp_keys: list[str] = []
         if decision == "approve":
             render_id = await self._approve_cut(cut, order)
         elif decision == "reject":
@@ -1284,7 +1297,11 @@ class MixcutOrderService:
                 await self._assert_render_capacity(
                     order.owner_id, exclude_order_id=order.id
                 )
-                pending_renders.append(await self._remake_cut(cut, order))
+                pending_renders.append(
+                    await self._remake_cut(
+                        cut, order, stale_temp_keys=stale_temp_keys
+                    )
+                )
             else:
                 await self._discard_cut(cut, order)
         else:
@@ -1303,6 +1320,13 @@ class MixcutOrderService:
         await self.session.flush()
         await self._finish_if_done(order)
         await self.session.commit()
+        for key in stale_temp_keys:
+            try:
+                await get_storage().delete(key)
+            except Exception:  # noqa: BLE001 - 审片已提交，清理失败只记录
+                logger.warning(
+                    "混剪重做清理旧临时文件失败 key=%s", key, exc_info=True
+                )
         for render in pending_renders:
             await self._enqueue(render.id)
         await audit.record(
@@ -1421,7 +1445,13 @@ class MixcutOrderService:
         cut.status = MixcutStatus.APPROVED
         return render.id
 
-    async def _remake_cut(self, cut: MixcutCut, order: MixcutOrder) -> MixcutRender:
+    async def _remake_cut(
+        self,
+        cut: MixcutCut,
+        order: MixcutOrder,
+        *,
+        stale_temp_keys: list[str],
+    ) -> MixcutRender:
         config = self._stored_config(order)
         # 重做读**快照**而不是重新解析：目录移动、引用删除都不该改变重做结果。
         pools = await self._snapshot_pools(order.id, config)
@@ -1446,7 +1476,6 @@ class MixcutOrderService:
             usage=await self._usage_excluding(cut),
             boundaries=boundaries,
             prior_picks=prior_picks,
-            overlap_limit=_OVERLAP_LIMIT[config.dedupe.overlap],
             cut_effects=cut_effects,
             voiceover_index=voiceover_index,
             prior_units=prior_voiceover,
@@ -1460,7 +1489,9 @@ class MixcutOrderService:
             )
         ).all():
             if render.temp_key:
-                await get_storage().delete(render.temp_key)
+                # 只清 DB 字段；字节删除由调用方在 commit 成功后执行，避免
+                # 最终 flush 回滚时旧待审 cut 的 temp_key 指向已删除文件。
+                stale_temp_keys.append(render.temp_key)
                 render.temp_key = ""
                 render.temp_size_bytes = 0
         for row in (
@@ -1473,6 +1504,7 @@ class MixcutOrderService:
         cut.picks = generated[0]
         cut.seed = seed
         cut.effects = cut_effects[0] if cut_effects else None
+        cut.combo_signature = self._combo_signature(generated[0])
         cut.status = MixcutStatus.QUEUED
         order.status = MixcutStatus.RENDERING
         order.state_version += 1
@@ -1485,7 +1517,7 @@ class MixcutOrderService:
                 )
             )
         render = self._queue_render(cut, await self._next_attempt(cut.id))
-        await self.session.flush()
+        await self._flush_or_combo_conflict()
         return render
 
     async def _discard_cut(self, cut: MixcutCut, order: MixcutOrder) -> None:
@@ -1907,30 +1939,40 @@ class MixcutOrderService:
         return await read_boundaries(self.session, sorted(asset_ids))
 
     @staticmethod
-    def _make_cut_effects(seed: str, index: int) -> dict[str, float | int]:
-        """一条 cut 的 B 扰动参数；独立 RNG，不消耗选材随机序列。
+    def _make_cut_effects(
+        seed: str, index: int, scale: float = 1.0
+    ) -> dict[str, float | int]:
+        """一条 cut 的视觉扰动参数（effects.version=2）；独立 RNG。
 
-        抽取顺序固定，保证同 seed 同 index 可复现；`speed` 是**整体倍率**，
-        只用于把每段 speed 乘大，渲染层不会再次应用。
+        抽取顺序固定，保证同 seed/index/scale 可复现。`scale` 是相对中性幅度的
+        缩放（最弱 0.2 … 最强 1.0）：`zoom = 1 + Δ×scale`、`speed = 1 + Δ×scale`，
+        不是把绝对 zoom 乘 0.2（那会得到 0.214 这种非法值）。
+        `speed` 是**整体倍率**，只用于把每段 speed 乘大，渲染层不会再次应用。
         """
         rng = random.Random(f"{seed}:{index}:effect")
+        strength = max(0.0, float(scale))
         return {
-            "version": 1,
-            "zoom": rng.uniform(1.07, 1.10),
-            "rotation_deg": rng.uniform(0.3, 0.6),
-            "brightness": rng.uniform(-0.03, 0.03),
-            "contrast": rng.uniform(-0.03, 0.03),
-            "saturation": rng.uniform(-0.05, 0.05),
-            "speed": rng.uniform(1.02, 1.03),
+            "version": 2,
+            "zoom": 1.0 + rng.uniform(0.07, 0.10) * strength,
+            "rotation_deg": rng.uniform(0.3, 0.6) * strength,
+            "brightness": rng.uniform(-0.03, 0.03) * strength,
+            "contrast": rng.uniform(-0.03, 0.03) * strength,
+            "saturation": rng.uniform(-0.05, 0.05) * strength,
+            "speed": 1.0 + rng.uniform(0.02, 0.03) * strength,
         }
 
     @classmethod
     def _cut_effects_for(
         cls, config: MixcutOrderConfig, seed: str, cut_count: int
     ) -> list[dict[str, float | int]] | None:
-        if not config.dedupe.visual:
+        """按 visualLevel 生成整单 effects；none 返回 None（无 effects、无倍速）。"""
+        scale = VISUAL_LEVEL_SCALE[config.dedupe.visual_level]
+        if scale <= 0:
             return None
-        return [cls._make_cut_effects(seed, index) for index in range(cut_count)]
+        return [
+            cls._make_cut_effects(seed, index, scale)
+            for index in range(cut_count)
+        ]
 
     def _generate(
         self,
@@ -1942,16 +1984,16 @@ class MixcutOrderService:
         usage: dict[str, int] | None = None,
         boundaries: dict[str, list[float]] | None = None,
         prior_picks: Sequence[Sequence[dict[str, object]]] = (),
-        overlap_limit: float | None = None,
         cut_effects: Sequence[dict[str, float | int]] | None = None,
         voiceover_index: VoiceoverIndex | None = None,
         prior_units: VoiceoverIndex | None = None,
     ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
-        """按段池随机凑整单：一条成片里同一原片只出现一次，全单遵守使用上限；
-        单段素材与单条成片的时长上限从 OPS 运行时配置读取。
+        """按段池随机凑整单：全单遵守使用上限（cap=None 不限）。
 
-        素材去重 A：`overlap_limit` 非空时，新成片与「prior + 本次已生成」的
-        源区间重合率必须不超过阈值；超了就用同一 rng 重选，最多 20 次。
+        每次 `_pick_cut` 后统一检查三条去重规则（被拒就用同一 rng 重选，最多 20 次）：
+        1. 一条成片内同一素材的同一源区间不能出现两次（不同入点允许）；
+        2. 工单内组合签名（assetId 集合）不能与 prior/本批已生成重复；
+        3. 口播去重（若开启）。
         只有被接受的组合才累加 usage，被拒的尝试不占 batch 使用次数。
         """
         # 段为空只可能来自 v1 旧工单的兜底配置（07 清场前）：宁可报「素材不够」，
@@ -1964,11 +2006,18 @@ class MixcutOrderService:
                 missing=cut_count,
                 reason="工单配置版本过旧，请重新下单",
             )
-        cap = max(1, config.limits.asset_max_uses_per_order)
+        cap_value = config.limits.asset_max_uses_per_order
+        # 0 = 不限（None）；>0 才是硬上限（按 pick 次数全单累计）。
+        cap: int | None = None if cap_value <= 0 else cap_value
         usage = dict(usage or {})
         generated: list[list[dict[str, object]]] = []
         limits = get_scope_limits()
         cut_max_duration_sec = self._effective_cut_max_duration_sec(config, limits)
+        # 旧 cut 的 combo_signature 可能是 NULL（不回填）：从 prior_picks 现场
+        # 计算签名参与比较，保证老工单也受新规则保护。
+        used_signatures = {
+            self._combo_signature(list(prior)) for prior in prior_picks if prior
+        }
 
         active_prior = prior_units or VoiceoverIndex()
         for index in range(cut_count):
@@ -1989,14 +2038,12 @@ class MixcutOrderService:
                 f"{seed}:{index}:{key}:start"
             )
             picks: list[dict[str, object]] | None = None
-            # A 与 C 共用 20 次尝试；都没有限制时只选一次（旧行为与 rng 消耗不变）。
-            attempts = (
-                transcript_cache.VOICEOVER_MAX_ATTEMPTS
-                if overlap_limit is not None or voiceover_index is not None
-                else 1
-            )
-            overlap_blocked = False
+            # 组合唯一 / 同成片同区间 / 口播都是「被拒就重选」，共用 20 次尝试。
+            attempts = transcript_cache.VOICEOVER_MAX_ATTEMPTS
+            signature_blocked = False
+            interval_blocked = False
             voiceover_blocked = False
+            signature = ""
             for _ in range(attempts):
                 picks, failed_segment, available = self._pick_cut(
                     rng,
@@ -2019,42 +2066,40 @@ class MixcutOrderService:
                     )
                 current_voiceover = None
                 if voiceover_index is not None:
-                    asset_ids = {
-                        str(pick["assetId"]) for pick in picks
-                    }
+                    asset_ids = {str(pick["assetId"]) for pick in picks}
                     current_voiceover = voiceover_index.subset(asset_ids)
-                overlap_ok = overlap_limit is None or (
-                    self._overlap_ratio(
-                        picks, [*prior_picks, *generated]
-                    )
-                    <= overlap_limit
-                )
+                signature = self._combo_signature(picks)
+                signature_ok = signature not in used_signatures
+                interval_ok = not self._within_cut_interval_conflict(picks)
                 voiceover_ok = current_voiceover is None or not (
                     transcript_cache.voiceover_conflict(
                         current_voiceover, active_prior
                     )
                 )
-                if not overlap_ok:
-                    overlap_blocked = True
+                if not signature_ok:
+                    signature_blocked = True
+                if not interval_ok:
+                    interval_blocked = True
                 if not voiceover_ok:
                     voiceover_blocked = True
-                if overlap_ok and voiceover_ok:
+                if signature_ok and interval_ok and voiceover_ok:
                     break
             else:
-                if overlap_blocked and voiceover_blocked:
-                    reason = "被重合率与口播去重限制，凑不出满足阈值的组合"
-                elif overlap_blocked:
-                    reason = "被重合率限制，凑不出满足阈值的组合"
-                elif voiceover_blocked:
-                    reason = "口播去重：凑不出不重复台词的组合"
-                else:
-                    reason = "被去重限制，凑不出满足阈值的组合"
+                reasons: list[str] = []
+                if signature_blocked:
+                    reasons.append("工单内已有相同素材组合")
+                if interval_blocked:
+                    reasons.append("同一成片内同区间重复")
+                if voiceover_blocked:
+                    reasons.append("口播去重：台词重复")
+                detail = "、".join(reasons) or "去重约束"
                 return generated, Shortage(
                     segment_key="",
                     available=0,
                     missing=cut_count - index,
-                    reason=reason,
+                    reason=f"被去重限制（{detail}），凑不出满足条件的组合",
                 )
+            used_signatures.add(signature)
             for pick in picks:
                 asset_id = str(pick["assetId"])
                 usage[asset_id] = usage.get(asset_id, 0) + 1
@@ -2081,57 +2126,74 @@ class MixcutOrderService:
             return None
         return (0.0, float(duration) * speed)  # type: ignore[arg-type]
 
-    @classmethod
-    def _overlap_ratio(
-        cls,
-        picks: Sequence[dict[str, object]],
-        prior_picks: Sequence[Sequence[dict[str, object]]],
-    ) -> float:
-        """新成片与任意一条 prior 成片的最大源区间重合比例。
+    @staticmethod
+    def _combo_signature(picks: Sequence[dict[str, object]]) -> str:
+        """工单内组合签名：assetId 集合（排序去重）的 SHA-256（64 hex）。
 
-        分母 = 新成片**已知**源长度之和；逐个 prior 计算后取最大值。时长未知
-        的素材按保守口径处理：只要同素材也出现在 prior 里，就按完全重合
-        （1.0）；所以分母为 0 且有共同素材时比例同样是 1.0，不会静默放行。
+        集合语义：段位/顺序/重复出现都不改变签名；同一素材出现两次仍算一个 id。
         """
-        new_spans: dict[str, list[tuple[float, float] | None]] = {}
-        known_total = 0.0
+        asset_ids = sorted(
+            {str(pick.get("assetId") or "") for pick in picks} - {""}
+        )
+        return hashlib.sha256("|".join(asset_ids).encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _within_cut_interval_conflict(
+        cls, picks: Sequence[dict[str, object]]
+    ) -> bool:
+        """一条成片内是否出现「同一素材的同一源区间」两次。
+
+        规则（D4）：完全相同区间禁止；不同入点（区间不同，即使部分重叠）允许；
+        任一方时长未知时无法证明不同，按重复保守禁止。
+        """
+        seen: dict[str, list[tuple[float, float] | None]] = {}
         for pick in picks:
             asset_id = str(pick.get("assetId") or "")
             if not asset_id:
                 continue
             span = cls._source_span(pick)
-            new_spans.setdefault(asset_id, []).append(span)
-            if span is not None:
-                known_total += span[1] - span[0]
-        if not new_spans:
-            return 0.0
+            previous = seen.setdefault(asset_id, [])
+            for other in previous:
+                if span is None or other is None:
+                    return True
+                if span == other:
+                    return True
+            previous.append(span)
+        return False
 
-        max_ratio = 0.0
-        for prior in prior_picks:
-            overlap = 0.0
-            unknown_shared = False
-            for pick in prior:
-                asset_id = str(pick.get("assetId") or "")
-                spans = new_spans.get(asset_id)
-                if not spans:
-                    continue
-                prior_span = cls._source_span(pick)
-                for span in spans:
-                    if span is None or prior_span is None:
-                        unknown_shared = True
-                        continue
-                    low = max(span[0], prior_span[0])
-                    high = min(span[1], prior_span[1])
-                    if high > low:
-                        overlap += high - low
-            if unknown_shared:
-                ratio = 1.0
-            elif known_total > 0:
-                ratio = min(overlap / known_total, 1.0)
-            else:
-                ratio = 0.0
-            max_ratio = max(max_ratio, ratio)
-        return max_ratio
+    @staticmethod
+    def _is_combo_conflict_error(exc: IntegrityError) -> bool:
+        """是否撞到工单内组合唯一索引（SQLite 与 PG 的错误文案都认）。"""
+        text = str(getattr(exc, "orig", exc))
+        return "combo_signature" in text or "uq_mixcut_cuts_order_combo" in text
+
+    def _combo_conflict(self, exc: IntegrityError) -> MixcutInsufficientAssets:
+        """把组合唯一索引冲突翻译成可读 409（不回 500、不泄漏 SQL 细节）。"""
+        return MixcutInsufficientAssets(
+            details={
+                "reason": "素材集合已被本单另一条成片使用，请调整素材或条数后重试",
+                "maxCuts": 0,
+                "shortages": [],
+            }
+        )
+
+    async def _commit_or_combo_conflict(self) -> None:
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            if not self._is_combo_conflict_error(exc):
+                raise
+            await self.session.rollback()
+            raise self._combo_conflict(exc) from exc
+
+    async def _flush_or_combo_conflict(self) -> None:
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            if not self._is_combo_conflict_error(exc):
+                raise
+            await self.session.rollback()
+            raise self._combo_conflict(exc) from exc
 
     def _pick_cut(
         self,
@@ -2139,7 +2201,7 @@ class MixcutOrderService:
         segments: Sequence[MixcutOrderSegment],
         pools: dict[str, SegmentPool],
         usage: dict[str, int],
-        cap: int,
+        cap: int | None,
         max_asset_duration_sec: int,
         max_cut_duration_sec: float,
         *,
@@ -2147,21 +2209,26 @@ class MixcutOrderService:
         start_rng_factory: Callable[[str], random.Random] | None = None,
         speed_multiplier: float = 1.0,
     ) -> tuple[list[dict[str, object]] | None, str, int]:
-        """给一条成片选材：不重复使用、遵守全单上限，并落在两个时长上限内。
+        """给一条成片选材：遵守全单上限，并落在两个时长上限内。
 
-        先随机试几次；都凑不出时用「各段取最短可用素材」兜底。兜底不是另一套规则，
-        只是把随机顺序换成最短优先 —— 时长上限下最短组合本来就最容易成立。
+        同一素材允许出现在不同段（新语义）：这里只负责「单段时长/成片时长/cap」，
+        同成片同区间与组合唯一由 `_generate` 在拿到 picks 后统一检查并重选。
+        `cap=None` = 不限。先随机试几次；都凑不出时用「各段取最短可用素材」兜底。
         未知时长的素材不参与时长限制（图片等没有时长），与旧行为一致。
         """
         def pairs_for(
-            segment: MixcutOrderSegment, used: set[str]
+            segment: MixcutOrderSegment, local_usage: dict[str, int]
         ) -> list[tuple[PoolAsset, float | None]]:
             pool = pools.get(segment.key)
             pairs: list[tuple[PoolAsset, float | None]] = []
             for asset in pool.assets if pool is not None else ():
-                if asset.library_asset_id in used:
-                    continue
-                if usage.get(asset.library_asset_id, 0) >= cap:
+                # cap 按 pick 次数计：同一 cut 里出现两次也要算 2 次。
+                if (
+                    cap is not None
+                    and usage.get(asset.library_asset_id, 0)
+                    + local_usage.get(asset.library_asset_id, 0)
+                    >= cap
+                ):
                     continue
                 duration = self._segment_duration_sec(
                     segment, asset, speed_multiplier
@@ -2171,6 +2238,20 @@ class MixcutOrderService:
                 pairs.append((asset, duration))
             return pairs
 
+        def prefer_unused(
+            pairs: list[tuple[PoolAsset, float | None]], used: set[str]
+        ) -> list[tuple[PoolAsset, float | None]]:
+            """一条成片里优先选还没用过的素材；池子不够时才允许复用。
+
+            复用本身是合法的（同区间检查在 `_generate`），但随机选材若从一开始
+            就允许重复，「20 段/20 素材」这类配置几乎永远撞同区间；先用旧行为
+            （段内尽量不重复）能保持可预期，池子耗尽再退回复用。
+            """
+            unused = [
+                item for item in pairs if item[0].library_asset_id not in used
+            ]
+            return unused or pairs
+
         def build(
             choose: Callable[
                 [list[tuple[PoolAsset, float | None]]],
@@ -2178,16 +2259,19 @@ class MixcutOrderService:
             ],
         ) -> tuple[list[dict[str, object]] | None, str, int]:
             used: set[str] = set()
+            local_usage: dict[str, int] = {}
             picks: list[dict[str, object]] = []
             total = 0.0
             for index, segment in enumerate(segments):
-                pairs = pairs_for(segment, used)
+                pairs = prefer_unused(pairs_for(segment, local_usage), used)
                 if not pairs:
                     pool = pools.get(segment.key)
                     return None, segment.key, len(pool.assets) if pool is not None else 0
                 reserve = 0.0
                 for later in segments[index + 1 :]:
-                    later_pairs = pairs_for(later, used)
+                    later_pairs = prefer_unused(
+                        pairs_for(later, local_usage), used
+                    )
                     if not later_pairs:
                         pool = pools.get(later.key)
                         return (
@@ -2208,6 +2292,9 @@ class MixcutOrderService:
                     return None, segment.key, len(pool.assets) if pool is not None else 0
                 asset, duration = choose(fitting)
                 used.add(asset.library_asset_id)
+                local_usage[asset.library_asset_id] = (
+                    local_usage.get(asset.library_asset_id, 0) + 1
+                )
                 start = self._start_sec(
                     segment, asset, boundaries, start_rng_factory
                 )

@@ -489,7 +489,7 @@ app meta permissions.catalog    # 这个键的值 + 最近 20 次写入轨迹
 
 ### 10.1 迁移与备份
 
-混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`。此后 `e4b1c9a72d38`（AI 分类）、`c4f8a1d29b60`（混剪来源回填）、`d5a9b3c7e104`（镜头边界缓存）、`b7d2e4f19a63`（画面扰动 `mixcut_cuts.effects`）、`c1a7d4e92b60`（口播转写缓存，ADR-0009）、`e7b3c9d41a52`（渲染错误详情）与 `f4a1c8d70b29`（混剪提交容量锁，ADR-0012）依次叠加；**当前 head 是 `f4a1c8d70b29`**（前几者只是历史节点，详见 §10.8 与 §10.9）：
+混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`。此后 `e4b1c9a72d38`（AI 分类）、`c4f8a1d29b60`（混剪来源回填）、`d5a9b3c7e104`（镜头边界缓存）、`b7d2e4f19a63`（画面扰动 `mixcut_cuts.effects`）、`c1a7d4e92b60`（口播转写缓存，ADR-0009）、`e7b3c9d41a52`（渲染错误详情）、`f4a1c8d70b29`（混剪提交容量锁，ADR-0012）与 `a7d2e5f9c1b3`（组合签名 + 视觉六档，ADR-0014）依次叠加；**当前 head 是 `a7d2e5f9c1b3`**（前几者只是历史节点，详见 §10.8～§10.10）：
 
 ```text
 h3f6d4a35c97
@@ -516,7 +516,8 @@ c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
       d5a9b3c7e104 -> b7d2e4f19a63  混剪 cut 画面扰动参数（ADR-0008，历史节点）
       b7d2e4f19a63 -> c1a7d4e92b60  口播转写缓存表（ADR-0009，历史节点）
       c1a7d4e92b60 -> e7b3c9d41a52  混剪渲染错误详情（历史节点）
-      e7b3c9d41a52 -> f4a1c8d70b29  混剪提交容量锁（当前 head，ADR-0012）
+      e7b3c9d41a52 -> f4a1c8d70b29  混剪提交容量锁（ADR-0012，历史节点）
+      f4a1c8d70b29 -> a7d2e5f9c1b3  组合签名部分唯一 + cut_assets 约束换段（当前 head，ADR-0014）
 ```
 
 上线前：
@@ -524,7 +525,7 @@ c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
 ```bash
 app backup --out /backup/yufan --note "混剪上线前"
 alembic current          # 以实际输出为准；必须在本次构建的迁移链上（见下方版本分叉检查）
-alembic upgrade head     # 收敛到 f4a1c8d70b29（含渲染错误详情与提交容量锁；b7 及更早为历史节点）
+alembic upgrade head     # 收敛到 a7d2e5f9c1b3（含组合签名部分唯一索引与 cut_assets 约束换段；f4 及更早为历史节点）
 alembic check
 app doctor --strict
 ```
@@ -536,7 +537,7 @@ app doctor --strict
 1. 部署本批代码（后端与前端同批）；
 2. 备份：`app backup --out <目录> --note "混剪来源回填前"`；
 3. 只读预览：统计 `origin='generated'` 且 `source_module='mixcut'` 的资产数量与样本，确认后再取得批准；
-4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `f4a1c8d70b29`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
+4. 批准后执行 `alembic upgrade head`（收敛到当前单 head `a7d2e5f9c1b3`；来源回填迁移本身是链路节点 `c4f8a1d29b60`）。
 
 不要用 `UPDATE ... SET origin='generated' WHERE origin='mixcut'` 做回滚：回填之后新建的混剪资产也会被改错来源；需要回滚时用第 2 步的备份。
 
@@ -667,9 +668,9 @@ where p.library_asset_id is null;
 
 **本节发布时的 head**：`e4b1c9a72d38`（分类任务与逐条建议两张表，现为历史节点）。它下面一级 `a7c3e9f12b84`
 只把素材类别放宽为可空（「未分类」），**升级路径不写任何业务数据**。
-当前单 head 已前进到 `c1a7d4e92b60`（口播转写缓存表；此前为来源回填、镜头边界缓存与画面扰动 `mixcut_cuts.effects`，见 §10.1）；部署前的
+当前单 head 已前进到 `a7d2e5f9c1b3`（组合签名 + 视觉六档；此前为提交容量锁、渲染错误详情、口播转写缓存、镜头边界缓存与旧画面扰动，见 §10.1）；部署前的
 `alembic current` 应按 §10.1 的版本分叉检查执行，`alembic upgrade head` 后为
-`c1a7d4e92b60`；随后 `alembic check`、`app doctor --strict`。
+`a7d2e5f9c1b3`；随后 `alembic check`、`app doctor --strict`。
 
 **权限**：分类是逐条付费调用（单次选择最多 50 条，后台每批 10 条自动分批），权限与「管理剪辑素材」分开。发起 / 取消 / 重试 /
 应用建议需要 `mixcut:asset:classify`；读取任务历史与建议需要 `mixcut:asset:read`
@@ -793,3 +794,35 @@ RTF/耗时，再决定是否提高并发。
 冻结为首版默认（0.85/2 句/6 字），strict 档（0.80/5 字）只用现有样本验证跑通、
 未扩样。验证仅覆盖单品类 20 条样本（内衣广告）；通用 CTA 误报已知，首版不做
 白名单。
+
+### 10.10 组合唯一去重与视觉扰动六档（ADR-0014）
+
+**迁移**：`a7d2e5f9c1b3`（父 `f4a1c8d70b29`）。给 `mixcut_cuts` 加 nullable
+`combo_signature` 与部分唯一索引 `(order_id, combo_signature)`（条件
+`combo_signature IS NOT NULL AND status != 'discarded'`），并把
+`mixcut_cut_assets` 唯一约束由 `(cut_id, asset_id)` 换成 `(cut_id, segment_key)`。
+**不回填**旧 cuts 的签名（历史工单可能已有重复集合）；旧行 NULL 不受索引约束，
+生成时从 picks 现场计算签名参与比较。
+
+**行为口径**：
+
+- 同一工单内两条成片的 assetId 集合不能相同（顺序/段位不算差异）；同一成片内
+  同一素材同一起始与区间不能重复（不同入点允许；时长未知保守禁止）。
+- `assetMaxUsesPerOrder` 默认 **0 = 不限**，1–50 为工单内上限，按 pick 次数累计
+  （同一成片内出现两次算 2 次）。旧框架/工单的显式 1 保留，不自动迁移。
+- `dedupe.visualLevel` 六档：无/最弱/弱/中/强/最强 = 最强幅度的 0/20/40/60/80/100%；
+  `none` 不生成 effects、不加速；新生成 `effects.version=2`。旧 `visual=true` 读成
+  最强、`false`/缺省读成无；旧 `overlap` 仅兼容解析、不再限制选材。
+- retry 复用已落库 effects 与 picks；create/update/remake 按当前档位重新生成。
+- 冲突沿用 40995，`details.reason` 说明「组合」「同区间」或「口播去重」；
+  无新权限/端点/错误码。
+
+**回滚**：
+
+- 只回应用：旧代码忽略 `combo_signature`/`visualLevel`；旧代码每段只插一条
+  cut_asset，对新 `(cut_id, segment_key)` 约束兼容。
+- `alembic downgrade` 会删索引与 `combo_signature` 列，但**保留**新唯一约束；
+  要彻底回到旧 schema 需先清理同 cut 同素材多段行（见 ADR-0014 §5）。
+- 已生成 cuts 的 effects/speed 已落库，回代码不会撤销；要 1x/无扰动需 remake。
+
+发布前置冒烟见 `docs/MIXCUT_RELEASE_CHECKLIST_2026-12-09.md` §2/§7（2026-12-09 清单）。

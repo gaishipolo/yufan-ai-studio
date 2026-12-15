@@ -5,6 +5,8 @@ import {
   asOrderConfig,
   defaultFrameworkConfig,
   defaultOrderConfig,
+  normalizeDedupe,
+  visualLevelOf,
 } from './defaults';
 
 function category(id: string, assetCount: number): MixcutCategoryOut {
@@ -44,16 +46,35 @@ describe('defaultOrderConfig', () => {
     expect(config.segments[0].categoryId).toBe('first');
   });
 
-  it('默认素材去重为 none、画面扰动关闭、口播关闭', () => {
-    expect(defaultOrderConfig(categories).dedupe).toEqual({
+  it('默认素材去重为无、旧字段清零、口播关闭；同一素材默认不限次', () => {
+    const expectedDedupe = {
       overlap: 'none',
       visual: false,
+      visualLevel: 'none',
       voiceover: 'off',
-    });
-    expect(defaultFrameworkConfig(categories).dedupe).toEqual({
+    };
+    expect(defaultOrderConfig(categories).dedupe).toEqual(expectedDedupe);
+    expect(defaultFrameworkConfig(categories).dedupe).toEqual(expectedDedupe);
+    expect(defaultOrderConfig(categories).limits?.assetMaxUsesPerOrder).toBe(0);
+    expect(defaultFrameworkConfig(categories).limits?.assetMaxUsesPerOrder).toBe(0);
+  });
+});
+
+describe('视觉档位兼容映射', () => {
+  it('visualLevel 优先；旧 visual=true→最强、false/缺省→无', () => {
+    expect(visualLevelOf({ visualLevel: 'weak', visual: true })).toBe('weak');
+    expect(visualLevelOf({ visualLevel: 'none', visual: true })).toBe('none');
+    expect(visualLevelOf({ visual: true })).toBe('strongest');
+    expect(visualLevelOf({ visual: false })).toBe('none');
+    expect(visualLevelOf(undefined)).toBe('none');
+  });
+
+  it('normalizeDedupe 写显式档位并把旧字段清零', () => {
+    expect(normalizeDedupe({ visual: true, overlap: 'strong', voiceover: 'strict' })).toEqual({
       overlap: 'none',
       visual: false,
-      voiceover: 'off',
+      visualLevel: 'strongest',
+      voiceover: 'strict',
     });
   });
 });
@@ -67,20 +88,30 @@ describe('框架与工单配置互转', () => {
     expect(config.segments[0]).not.toHaveProperty('assetIds');
   });
 
-  it('dedupe 随框架/工单互转，不被剥掉', () => {
+  it('dedupe 随框架/工单互转，归一为新字段且不被剥掉', () => {
     const framework = defaultFrameworkConfig(categories);
     framework.dedupe = { overlap: 'strong', visual: true, voiceover: 'strict' };
 
+    const expected = {
+      overlap: 'none',
+      visual: false,
+      visualLevel: 'strongest',
+      voiceover: 'strict',
+    };
     const order = asOrderConfig(framework);
-    expect(order.dedupe).toEqual({
-      overlap: 'strong',
-      visual: true,
-      voiceover: 'strict',
-    });
-    expect(asFrameworkConfig(order).dedupe).toEqual({
-      overlap: 'strong',
-      visual: true,
-      voiceover: 'strict',
+    expect(order.dedupe).toEqual(expected);
+    expect(asFrameworkConfig(order).dedupe).toEqual(expected);
+  });
+
+  it('旧框架缺 dedupe 时互转补上显式 none，避免旧后端歧义', () => {
+    const framework = defaultFrameworkConfig(categories);
+    delete framework.dedupe;
+
+    expect(asOrderConfig(framework).dedupe).toEqual({
+      overlap: 'none',
+      visual: false,
+      visualLevel: 'none',
+      voiceover: 'off',
     });
   });
 

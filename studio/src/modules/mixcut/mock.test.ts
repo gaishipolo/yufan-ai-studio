@@ -219,9 +219,11 @@ describe('混剪建单/预估 mock · 建单', () => {
     });
     expect(submitted.body.data.status).toBe('submitted');
     expect(submitted.body.data.title).toBe('演示工单');
+    expect(submitted.body.data.config?.limits?.assetMaxUsesPerOrder).toBe(0);
     expect(submitted.body.data.config?.dedupe).toEqual({
       overlap: 'none',
       visual: false,
+      visualLevel: 'none',
       voiceover: 'off',
     });
   });

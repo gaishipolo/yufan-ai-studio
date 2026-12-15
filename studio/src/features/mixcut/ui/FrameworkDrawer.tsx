@@ -164,7 +164,9 @@ export function FrameworkDrawer({
           {!list.isLoading && !list.isError && frameworks.length === 0 && (
             <p className="px-2.5 py-2 text-meta text-ink-mute">还没有框架</p>
           )}
-          {frameworks.map((framework) => (
+          {frameworks.map((framework) => {
+            const cap = framework.config.limits?.assetMaxUsesPerOrder ?? 0;
+            return (
             <button
               key={framework.id}
               type="button"
@@ -177,8 +179,7 @@ export function FrameworkDrawer({
             >
               <span className="block truncate">{framework.name}</span>
               <span className="mt-0.5 block text-meta text-ink-mute">
-                {framework.config.segments.length} 段 · 上限{' '}
-                {framework.config.limits?.assetMaxUsesPerOrder ?? 1}
+                {framework.config.segments.length} 段 · 上限 {cap > 0 ? cap : '不限'}
               </span>
               <span className="mt-0.5 block text-meta text-ink-mute">
                 {framework.lastUsedAt
@@ -186,7 +187,8 @@ export function FrameworkDrawer({
                   : '尚未使用'}
               </span>
             </button>
-          ))}
+            );
+          })}
         </aside>
 
         <section className="flex min-w-0 flex-col gap-3">
@@ -228,7 +230,7 @@ export function FrameworkDrawer({
           />
           <MixcutDedupeFields
             dedupe={config.dedupe}
-            assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 1}
+            assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 0}
             context="framework"
             onChange={(dedupe) => setConfig({ ...config, dedupe })}
           />

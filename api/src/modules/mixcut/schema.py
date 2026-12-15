@@ -659,7 +659,7 @@ class MixcutShortageOut(CamelModel):
     segment_key: str
     available: int
     missing: int = 0
-    #: 可读原因（如被素材重合率挡住）；空串 = 只有段级缺口。
+    #: 可读原因（如组合重复 / 同一素材同一源区间重复 / 口播判重）；空串 = 只有段级缺口。
     reason: str = ""
 
 
@@ -673,7 +673,8 @@ class MixcutSegmentEstimateOut(CamelModel):
     #: 手动补充 / 取消的原片条数（选了多少，不是生效了多少）
     include_count: int = 0
     exclude_count: int = 0
-    #: 只按这一段算，最多能凑出几条整单（候选数 × 同一素材最多用几次）
+    #: 只按这一段算，最多能凑出几条整单（同一素材最多用 0=不限时按请求条数；
+    #: 否则 候选数 × 上限；实际可出条数还要受组合唯一/同区间/口播约束）
     max_cuts: int
     #: = max(0, 条数 - 可出条数)
     shortage: int = 0
@@ -740,7 +741,7 @@ class MixcutEstimateOut(CamelModel):
     segments: list[MixcutSegmentEstimateOut] = Field(default_factory=list)
     shortages: list[MixcutShortageOut] = Field(default_factory=list)
     #: 整条成片的时长下界（秒）：各段都抽到最短的那条时有多长。
-    #: 同一原片不能在一单里用两次，所以实际最短可能比这个数大。
+    #: 同一素材的同一源区间不能在一单里出现两次，所以实际最短可能比这个数大。
     min_duration_sec: float | None = None
     #: 整条成片的时长上界（秒）：各段都抽到最长的那条时有多长，
     #: 并压到单条成片的时长上限 —— 凑不出的组合不会真的渲出来。

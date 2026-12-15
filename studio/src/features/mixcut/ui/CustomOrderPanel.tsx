@@ -22,6 +22,7 @@ import {
   asFrameworkConfig,
   asOrderConfig,
   defaultOrderConfig,
+  normalizeDedupe,
 } from '../model/defaults';
 import { formatDurationRange } from '../model/duration';
 import { describeMixcutError } from '../model/errors';
@@ -75,7 +76,9 @@ export function CustomOrderPanel({
   onManageFrameworks?: () => void;
 }) {
   const initialConfigRef = useRef<MixcutOrderConfig>(
-    preset?.config ?? defaultOrderConfig(categories),
+    preset
+      ? { ...preset.config, dedupe: normalizeDedupe(preset.config.dedupe) }
+      : defaultOrderConfig(categories),
   );
   const [title, setTitle] = useState(preset?.title ?? '');
   const [productId, setProductId] = useState(preset?.productId ?? '');
@@ -603,7 +606,7 @@ export function CustomOrderPanel({
       <section className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-4">
         <MixcutDedupeFields
           dedupe={config.dedupe}
-          assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 1}
+          assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 0}
           context="order"
           onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
         />
@@ -711,7 +714,7 @@ export function CustomOrderPanel({
       <ConfirmDialog
         open={!!confirmApplyId}
         title="应用框架会覆盖当前配置？"
-        description="会覆盖段落、上限、去重、画面扰动、口播；字幕/配乐、产品、标题、条数、审片人保留；目录与手选例外会清空。"
+        description="会覆盖段落、上限、视觉扰动、口播；字幕/配乐、产品、标题、条数、审片人保留；目录与手选例外会清空。"
         confirmLabel="应用"
         cancelLabel="取消"
         onCancel={() => setConfirmApplyId(null)}
@@ -721,7 +724,7 @@ export function CustomOrderPanel({
       <Modal open={saveOpen} onClose={() => setSaveOpen(false)} title="保存为框架" width={420}>
         <div className="flex flex-col gap-3 p-4.5">
           <p className="text-meta text-ink-mute">
-            框架只保存段、类别、标签、上限、去重档位与画面扰动；产品、目录和手选例外属于这张工单，不会存进框架。
+            框架只保存段、类别、标签、上限、视觉扰动与口播；产品、目录和手选例外属于这张工单，不会存进框架。
           </p>
           <input
             value={frameworkName}

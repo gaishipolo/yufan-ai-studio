@@ -15,7 +15,7 @@ import { toast } from '@/shared/lib/toast';
 import { describeMixcutError } from '../model/errors';
 import { clampWholeNumber } from '../model/number';
 import { Button, Modal, Notice } from '@/shared/ui';
-import { defaultOrderConfig } from '../model/defaults';
+import { defaultOrderConfig, normalizeDedupe } from '../model/defaults';
 import { voiceoverModeOf } from '../model/voiceover';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
@@ -55,7 +55,11 @@ export function EditDraftModal({
     if (!open || !order || seededId === order.id) return;
     setSeededId(order.id);
     setTitle(order.title);
-    setConfig(order.config ?? defaultOrderConfig(categories));
+    // 旧草稿可能只有 visual/overlap：打开即换算成显式 visualLevel，保存写新字段。
+    setConfig({
+      ...(order.config ?? defaultOrderConfig(categories)),
+      dedupe: normalizeDedupe(order.config?.dedupe),
+    });
     setCutCount(order.cutCount);
     setReviewerId(order.reviewerId ?? '');
   }, [open, order, categories, seededId]);
@@ -228,7 +232,7 @@ export function EditDraftModal({
         />
         <MixcutDedupeFields
           dedupe={config.dedupe}
-          assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 1}
+          assetMaxUsesPerOrder={config.limits?.assetMaxUsesPerOrder ?? 0}
           context="order"
           onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
         />

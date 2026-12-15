@@ -280,8 +280,13 @@ const DEMO_VOICEOVER_STATUS: MixcutVoiceoverStatusOut = {
 const DEMO_ORDER_CONFIG: MixcutOrderConfig = {
   schemaVersion: 2,
   segments: [{ key: 'demo_s_1', categoryId: 'demo_cat_front', tagIds: [] }],
-  limits: { assetMaxUsesPerOrder: 1 },
-  dedupe: { overlap: 'none', visual: false, voiceover: 'off' },
+  limits: { assetMaxUsesPerOrder: 0 },
+  dedupe: {
+    overlap: 'none',
+    visual: false,
+    visualLevel: 'none',
+    voiceover: 'off',
+  },
 };
 
 /** 口播词表只读演示：与后端同形状，含一条「待确认」。 */

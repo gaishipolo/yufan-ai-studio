@@ -63,7 +63,7 @@ def test_effects_are_in_range_and_stable_for_same_seed_index() -> None:
 
     assert first == again
     assert set(first) == EFFECT_KEYS
-    assert first["version"] == 1
+    assert first["version"] == 2
     assert 1.07 <= first["zoom"] <= 1.10
     assert 0.3 <= first["rotation_deg"] <= 0.6
     assert -0.03 <= first["brightness"] <= 0.03

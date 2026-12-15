@@ -484,11 +484,14 @@ describe('草稿编辑 · 两个上限输入', () => {
     expect(screen.getByText(/暂时拿不到全局上限/)).toBeInTheDocument();
   });
 
-  it('同一素材最多用夹到 [1,50] 并取整，保存 body 与显示一致', async () => {
+  it('同一素材最多用夹到 [0,50] 并取整，0 表示不限，保存 body 与显示一致', async () => {
     const user = userEvent.setup();
     renderModal();
 
     const input = screen.getByLabelText('同一素材全单最多使用次数');
+    expect(input).toHaveValue(0);
+    expect(screen.getByText(/0 = 不限/)).toBeInTheDocument();
+
     fireEvent.change(input, { target: { value: '51' } });
     expect(input).toHaveValue(50);
 
@@ -496,7 +499,7 @@ describe('草稿编辑 · 两个上限输入', () => {
     expect(input).toHaveValue(1);
 
     fireEvent.change(input, { target: { value: '' } });
-    expect(input).toHaveValue(1);
+    expect(input).toHaveValue(0);
 
     fireEvent.change(input, { target: { value: '7.9' } });
     expect(input).toHaveValue(7);
@@ -532,60 +535,92 @@ describe('草稿编辑 · 两个上限输入', () => {
   });
 });
 
-describe('草稿编辑 · 素材重合率档位', () => {
-  it('旧草稿没有 dedupe：显示不去重，直接保存不报错、不悄悄补写', async () => {
+describe('草稿编辑 · 视觉扰动档位', () => {
+  it('旧草稿没有 dedupe：显示「无」、无画面扰动开关，保存写显式 none', async () => {
     const user = userEvent.setup();
     renderModal(ORDER);
 
-    expect(screen.getByRole('radio', { name: '不去重' })).toHaveAttribute(
+    expect(screen.getByRole('radio', { name: '无' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    expect(
-      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
-    ).not.toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: /画面扰动/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '保存草稿' }));
 
     expect(h.updateMutate).toHaveBeenCalledTimes(1);
     const body = h.updateMutate.mock.calls[0][0] as {
       body: { config: { dedupe?: unknown } };
     };
-    expect(body.body.config.dedupe).toBeUndefined();
-  });
-
-  it('选择档位后保存 body 带 dedupe，并显示工单口径的 cap=1 提示', async () => {
-    const user = userEvent.setup();
-    renderModal(ORDER);
-
-    await user.click(screen.getByRole('radio', { name: '强 20%' }));
-    expect(
-      screen.getByText(/同一素材全单最多用 1 次，重合率限制不会生效/),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '保存草稿' }));
-    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
-      body: { config: { dedupe: { overlap: 'strong' } } },
+    expect(body.body.config.dedupe).toEqual({
+      overlap: 'none',
+      visual: false,
+      visualLevel: 'none',
+      voiceover: 'off',
     });
   });
 
-  it('打开画面扰动后保存 body 带 visual:true', async () => {
+  it('选择档位后保存 body 带 visualLevel，旧字段清零，并显示 cap=0 不限', async () => {
     const user = userEvent.setup();
     renderModal(ORDER);
 
-    await user.click(
-      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
+    await user.click(screen.getByRole('radio', { name: '强' }));
+    expect(screen.getByText(/同一素材使用次数：不限/)).toBeInTheDocument();
+    expect(screen.getByText(/最强档的 80%/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: {
+        config: {
+          dedupe: {
+            visualLevel: 'strong',
+            visual: false,
+            overlap: 'none',
+          },
+        },
+      },
+    });
+  });
+
+  it('旧草稿 visual=true 映射为最强，直接保存也写 strongest', async () => {
+    const user = userEvent.setup();
+    const legacy: MixcutOrderOut = {
+      ...ORDER,
+      config: {
+        ...ORDER.config,
+        dedupe: { overlap: 'strong', visual: true },
+      },
+    };
+    renderModal(legacy);
+
+    expect(screen.getByRole('radio', { name: '最强' })).toHaveAttribute(
+      'aria-checked',
+      'true',
     );
-    expect(screen.getByText(/重试不换参数/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '保存草稿' }));
-
     expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
-      body: { config: { dedupe: { visual: true } } },
+      body: { config: { dedupe: { visualLevel: 'strongest', visual: false } } },
     });
+  });
+
+  it('最强档文案严格，低档显示按比例减弱', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER);
+
+    await user.click(screen.getByRole('radio', { name: '最强' }));
+    const hint = screen.getByText(/放大 7–10%/);
+    expect(hint.textContent).toContain('旋转 0.3–0.6°');
+    expect(hint.textContent).toContain('调色');
+    expect(hint.textContent).toContain('提速 2–3%');
+    expect(hint.textContent).toContain('重试不换参数');
+
+    await user.click(screen.getByRole('radio', { name: '最弱' }));
+    expect(screen.getByText(/最强档的 20%/)).toBeInTheDocument();
+    expect(screen.queryByText(/放大 7–10%/)).not.toBeInTheDocument();
   });
 });
 
 describe('草稿编辑 · 口播准备面板', () => {
-  it('旧草稿未动口播时保存不补写 voiceover', async () => {
+  it('旧草稿未动口播时保存写 voiceover=off（随新 dedupe 显式落盘）', async () => {
     const user = userEvent.setup();
     renderModal(ORDER);
 
@@ -593,9 +628,9 @@ describe('草稿编辑 · 口播准备面板', () => {
 
     expect(h.updateMutate).toHaveBeenCalledTimes(1);
     const body = h.updateMutate.mock.calls[0][0].body as {
-      config: { dedupe?: unknown };
+      config: { dedupe?: { voiceover?: string } };
     };
-    expect(body.config.dedupe).toBeUndefined();
+    expect(body.config.dedupe?.voiceover).toBe('off');
   });
 
   it('旧草稿 voiceover 默认关且不渲染面板；选标准后保存 body=standard', async () => {

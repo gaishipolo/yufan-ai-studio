@@ -282,30 +282,38 @@ describe('创建工单 · 选产品与段候选数', () => {
     expect(screen.getByText('已就绪，可以提交')).toBeInTheDocument();
   });
 
-  it('默认请求体带 dedupe.none；选档位后 estimate/create 都带上', async () => {
+  it('默认请求体带 visualLevel=none 且旧字段清零；选档位后 estimate/create 都带上', async () => {
     const user = userEvent.setup();
     productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
     renderPanel();
 
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    expect(lastEstimateBody().config?.dedupe?.overlap).toBe('none');
+    expect(lastEstimateBody().config?.dedupe).toMatchObject({
+      visualLevel: 'none',
+      visual: false,
+      overlap: 'none',
+    });
 
-    await user.click(screen.getByRole('radio', { name: '强 20%' }));
+    await user.click(screen.getByRole('radio', { name: '强' }));
     await waitFor(() =>
-      expect(lastEstimateBody().config?.dedupe?.overlap).toBe('strong'),
+      expect(lastEstimateBody().config?.dedupe?.visualLevel).toBe('strong'),
     );
 
-    await user.click(screen.getByRole('radio', { name: '最强 10%' }));
+    await user.click(screen.getByRole('radio', { name: '最强' }));
     await waitFor(() =>
-      expect(lastEstimateBody().config?.dedupe?.overlap).toBe('strongest'),
+      expect(lastEstimateBody().config?.dedupe?.visualLevel).toBe('strongest'),
     );
 
     await user.click(screen.getByRole('button', { name: '开始生成' }));
     expect(createMutate).toHaveBeenCalledTimes(1);
-    expect(lastCreateBody().config?.dedupe?.overlap).toBe('strongest');
+    expect(lastCreateBody().config?.dedupe).toMatchObject({
+      visualLevel: 'strongest',
+      visual: false,
+      overlap: 'none',
+    });
   });
 
-  it('旧工单配置没有 dedupe：显示不去重，保存请求照常发出', async () => {
+  it('旧工单配置没有 dedupe：显示「无」，保存请求带显式 none', async () => {
     const user = userEvent.setup();
     renderPanel({
       title: '旧工单',
@@ -318,68 +326,115 @@ describe('创建工单 · 选产品与段候选数', () => {
       reviewerId: '',
     });
 
-    expect(screen.getByRole('radio', { name: '不去重' })).toHaveAttribute(
+    expect(screen.getByRole('radio', { name: '无' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    expect(
-      screen.getByRole('checkbox', { name: '画面扰动（每条随机）' }),
-    ).not.toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: /画面扰动/ })).not.toBeInTheDocument();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
     await user.click(screen.getByRole('button', { name: '开始生成' }));
     expect(createMutate).toHaveBeenCalledTimes(1);
+    expect(lastCreateBody().config?.dedupe).toMatchObject({
+      visualLevel: 'none',
+      visual: false,
+      overlap: 'none',
+    });
   });
 
-  it('画面扰动默认关；打开/关闭后 estimate 与 create 都同步', async () => {
+  it('视觉扰动默认无；选档位后 estimate 与 create 都同步', async () => {
     const user = userEvent.setup();
     productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    expect(lastEstimateBody().config?.dedupe?.visual).toBe(false);
+    expect(lastEstimateBody().config?.dedupe?.visualLevel).toBe('none');
 
-    const toggle = screen.getByRole('checkbox', { name: '画面扰动（每条随机）' });
-    await user.click(toggle);
+    await user.click(screen.getByRole('radio', { name: '最弱' }));
     await waitFor(() =>
-      expect(lastEstimateBody().config?.dedupe?.visual).toBe(true),
+      expect(lastEstimateBody().config?.dedupe?.visualLevel).toBe('weakest'),
     );
-    expect(screen.getByText(/放大 7–10%/)).toBeInTheDocument();
+    expect(screen.getByText(/最强档的 20%/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '开始生成' }));
-    expect(lastCreateBody().config?.dedupe?.visual).toBe(true);
+    expect(lastCreateBody().config?.dedupe?.visualLevel).toBe('weakest');
 
-    await user.click(toggle);
+    await user.click(screen.getByRole('radio', { name: '强' }));
     await waitFor(() =>
-      expect(lastEstimateBody().config?.dedupe?.visual).toBe(false),
+      expect(lastEstimateBody().config?.dedupe?.visualLevel).toBe('strong'),
     );
-    expect(screen.queryByText(/重试不换参数/)).not.toBeInTheDocument();
+    expect(screen.getByText(/最强档的 80%/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '开始生成' }));
-    expect(lastCreateBody().config?.dedupe?.visual).toBe(false);
+    expect(lastCreateBody().config?.dedupe?.visualLevel).toBe('strong');
   });
 
-  it('重合率非 none 且 cap=1 时提示；cap 改 2 后消失，提示区高度不变', async () => {
+  it('同款再下单的旧 visual=true 映射为最强，保存写显式档位', async () => {
+    renderPanel({
+      title: '旧工单',
+      productId: 'prod_1',
+      config: {
+        schemaVersion: 2,
+        segments: [{ key: 's1', categoryId: 'cat_front', tagIds: [] }],
+        limits: { assetMaxUsesPerOrder: 1 },
+        dedupe: { overlap: 'strong', visual: true },
+      },
+      cutCount: 1,
+      reviewerId: '',
+    });
+
+    expect(screen.getByRole('radio', { name: '最强' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe).toMatchObject({
+        visualLevel: 'strongest',
+        visual: false,
+        overlap: 'none',
+      }),
+    );
+  });
+
+  it('组合唯一提示常驻；cap=0 显示不限，改 2 后显示 2 次，提示区高度不变', async () => {
     const user = userEvent.setup();
     productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
 
-    const capHint = () =>
-      screen
-        .getAllByRole('status')
-        .find((element) => element.className.includes('min-h-10'));
-
-    expect(screen.queryByText(/重合率限制不会生效/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: '强 20%' }));
-    expect(
-      screen.getByText(/同一素材全单最多用 1 次，重合率限制不会生效/),
-    ).toBeInTheDocument();
-    expect(capHint()?.className).toContain('min-h-10');
+    const comboLine = () =>
+      screen.getByText(/同一工单内两条成片的素材集合不能相同/);
+    expect(comboLine().className).toContain('min-h-10');
+    expect(screen.getByText(/同一素材使用次数：不限/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('同一素材全单最多使用次数'), {
       target: { value: '2' },
     });
     await waitFor(() =>
-      expect(screen.queryByText(/重合率限制不会生效/)).not.toBeInTheDocument(),
+      expect(screen.getByText(/同一素材全单最多用 2 次/)).toBeInTheDocument(),
     );
-    expect(capHint()?.className).toContain('min-h-10');
+    expect(comboLine().className).toContain('min-h-10');
+
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(lastCreateBody().config?.limits?.assetMaxUsesPerOrder).toBe(2);
+  });
+
+  it('建单 409 组合重复时 toast 带可读 reason', async () => {
+    const user = userEvent.setup();
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+    const options = createMutate.mock.calls[0][1] as {
+      onError: (error: unknown) => void;
+    };
+    options.onError(
+      new ApiError('可出条数不足', 40995, {
+        reason: '被去重限制（工单内已有相同素材组合），凑不出满足条件的组合',
+        maxCuts: 0,
+      }),
+    );
+
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.stringContaining('工单内已有相同素材组合'),
+    );
   });
 
   it('没有产品时不估算，提交按钮不可用', () => {
@@ -607,11 +662,14 @@ describe('创建工单 · 数值输入夹紧', () => {
     await waitFor(() => expect(lastEstimateBody().cutCount).toBe(7));
   });
 
-  it('同一素材最多用夹到 [1,50] 并取整', async () => {
+  it('同一素材最多用夹到 [0,50] 并取整；0 表示不限', async () => {
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
 
     const input = screen.getByLabelText('同一素材全单最多使用次数');
+    expect(input).toHaveValue(0);
+    expect(screen.getByText(/0 = 不限/)).toBeInTheDocument();
+
     fireEvent.change(input, { target: { value: '51' } });
     expect(input).toHaveValue(50);
     await waitFor(() =>
@@ -622,7 +680,10 @@ describe('创建工单 · 数值输入夹紧', () => {
     expect(input).toHaveValue(1);
 
     fireEvent.change(input, { target: { value: '' } });
-    expect(input).toHaveValue(1);
+    expect(input).toHaveValue(0);
+
+    fireEvent.change(input, { target: { value: '-3' } });
+    expect(input).toHaveValue(0);
   });
 
   it('成片上限跟随预估返回的全局值：120 夹到 90，小数取整，并显示中性上限说明', async () => {
@@ -1157,6 +1218,20 @@ describe('创建工单 · 单页框架预设', () => {
     expect(screen.getByText(/同一素材一批最多用 2 次/)).toBeVisible();
   });
 
+  it('框架卡片 cap=0 显示不限次数', () => {
+    frameworksState.current = frameworksOf([
+      {
+        ...FRAMEWORK,
+        id: 'fw_zero',
+        name: '不限配方',
+        config: { ...FRAMEWORK.config, limits: { assetMaxUsesPerOrder: 0 } },
+      },
+    ]);
+    renderPanel();
+
+    expect(screen.getByText(/同一素材一批不限次数/)).toBeVisible();
+  });
+
   it('点卡片应用框架：config 与 asOrderConfig 一致、选中态、无确认', async () => {
     const user = userEvent.setup();
     renderPanel();
@@ -1172,7 +1247,7 @@ describe('创建工单 · 单页框架预设', () => {
     expect(screen.getByTestId('framework-current')).toHaveTextContent('当前框架：两段配方');
     expect(screen.queryByText('已修改')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: '强 20%' })).toHaveAttribute(
+    expect(screen.getByRole('radio', { name: '无' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
@@ -1344,7 +1419,7 @@ describe('创建工单 · 预估条数不足的原因', () => {
           segmentKey: '',
           available: 0,
           missing: 1,
-          reason: '被重合率限制，凑不出满足阈值的组合',
+          reason: '被去重限制（工单内已有相同素材组合），凑不出满足条件的组合',
         },
       ],
     };
@@ -1353,14 +1428,14 @@ describe('创建工单 · 预估条数不足的原因', () => {
 
     fireEvent.change(screen.getByLabelText('出几条成片'), { target: { value: '2' } });
     await waitFor(() =>
-      expect(screen.getByText(/被重合率限制，凑不出满足阈值的组合/)).toBeVisible(),
+      expect(screen.getByText(/被去重限制（工单内已有相同素材组合），凑不出满足条件的组合/)).toBeVisible(),
     );
-    const reason = screen.getByText(/被重合率限制，凑不出满足阈值的组合/);
+    const reason = screen.getByText(/被去重限制（工单内已有相同素材组合），凑不出满足条件的组合/);
     expect(reason.textContent).toContain('当前范围最多可出 1 条');
     expect(reason.textContent).toContain('少于要出的 2 条');
     expect(screen.getByRole('button', { name: '开始生成' })).toHaveAttribute(
       'title',
-      expect.stringContaining('被重合率限制'),
+      expect.stringContaining('工单内已有相同素材组合'),
     );
   });
 
@@ -1379,7 +1454,7 @@ describe('创建工单 · 预估条数不足的原因', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText('同一句台词只说一次（后续支持）')).not.toBeInTheDocument();
     expect(
-      screen.getByRole('radiogroup', { name: '素材重合率档位' }),
+      screen.getByRole('radiogroup', { name: '视觉扰动档位' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('radiogroup', { name: '口播去重档位' }),

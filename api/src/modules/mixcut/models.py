@@ -188,6 +188,20 @@ class MixcutCut(Base, UUIDMixin, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("order_id", "index", name="uq_mixcut_cuts_order_index"),
         Index("ix_mixcut_cuts_order", "order_id"),
+        # 工单内组合唯一：assetId 集合的 SHA-256。部分唯一索引排除「旧行（NULL）」
+        # 与「已废弃 cut」——它们不该占住组合；并发靠这个索引兜底。
+        Index(
+            "uq_mixcut_cuts_order_combo",
+            "order_id",
+            "combo_signature",
+            unique=True,
+            sqlite_where=text(
+                "combo_signature IS NOT NULL AND status != 'discarded'"
+            ),
+            postgresql_where=text(
+                "combo_signature IS NOT NULL AND status != 'discarded'"
+            ),
+        ),
     )
 
     order_id: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -197,6 +211,9 @@ class MixcutCut(Base, UUIDMixin, TimestampMixin):
     picks: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
     #: B 画面扰动参数（版本 + zoom/rotation/调色/speed）；NULL = 旧数据不扰动。
     effects: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    #: 工单内组合签名：assetId 集合排序去重后的 SHA-256（64 hex）。
+    #: 旧行为 NULL（部分唯一索引不约束旧行）；不做一次性回填。
+    combo_signature: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class MixcutAssetTranscript(Base, TimestampMixin):
@@ -237,7 +254,11 @@ class MixcutAssetTranscript(Base, TimestampMixin):
 class MixcutCutAsset(Base, UUIDMixin):
     __tablename__ = "mixcut_cut_assets"
     __table_args__ = (
-        UniqueConstraint("cut_id", "asset_id", name="uq_mixcut_cut_assets_cut_asset"),
+        # 一条成片里「同一段只能有一条素材」；同一素材允许出现在不同段
+        # （组合去重由 cut 级签名与同区间检查负责，不再按 assetId 禁止复用）。
+        UniqueConstraint(
+            "cut_id", "segment_key", name="uq_mixcut_cut_assets_cut_segment"
+        ),
         Index("ix_mixcut_cut_assets_asset", "asset_id"),
     )
 
