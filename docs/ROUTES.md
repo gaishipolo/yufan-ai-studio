@@ -23,12 +23,12 @@
 | `/studio` | studio | shell | `page:studio` | 创作 / 生成工作台 |
 | `/system/user-access` | user-access | shell | `page:user-access` | 系统管理 / 用户与权限 |
 | `/tasks` | task-center | shell | `page:task-center` | 资产与数据 / 任务中心 |
-| `/teardown/ai-insight` | teardown | shell | `page:teardown-ai-insight` | — |
-| `/teardown/compare` | teardown | shell | `page:teardown-compare` | — |
-| `/teardown/competitors` | teardown | shell | `page:teardown-competitors` | — |
+| `/teardown/ai-insight` | teardown | shell | `page:teardown-ai-insight` | 创意拆解 / AI 洞察 |
+| `/teardown/compare` | teardown | shell | `page:teardown-compare` | 创意拆解 / 拆片对比 |
+| `/teardown/competitors` | teardown | shell | `page:teardown-competitors` | 创意拆解 / 竞品 |
 | `/teardown/items/:itemId` | teardown | shell | `page:teardown-library` | — |
-| `/teardown/library` | teardown | shell | `page:teardown-library` | 拆解 / 创意拆解 |
-| `/teardown/products` | teardown | shell | `page:teardown-products` | — |
+| `/teardown/library` | teardown | shell | `page:teardown-library` | 创意拆解 / 创意库 |
+| `/teardown/products` | teardown | shell | `page:teardown-products` | 创意拆解 / 产品 |
 | `/teardown/remake` | teardown | shell | `page:teardown-remake` | — |
 | `/teardown/templates` | teardown | shell | `page:teardown-templates` | — |
 | `/templates/library` | templates | shell | `page:templates` | 模板与镜头 / 模板库 |
@@ -59,8 +59,12 @@
   - 创建工单 → `/mixcut/create`
   - 任务中心 → `/mixcut/tasks`
   - 审片 → `/mixcut/review`
-- **拆解**（order 11）
-  - 创意拆解 → `/teardown/library`
+- **创意拆解**（order 10）
+  - 创意库 → `/teardown/library`
+  - 产品 → `/teardown/products`
+  - 竞品 → `/teardown/competitors`
+  - 拆片对比 → `/teardown/compare`
+  - AI 洞察 → `/teardown/ai-insight`
 
 ## 模块清单
 
@@ -76,7 +80,7 @@
 | storyboards | 1 | 1 | 0 |
 | studio | 1 | 1 | 0 |
 | task-center | 1 | 1 | 1 |
-| teardown | 8 | 1 | 0 |
+| teardown | 8 | 5 | 0 |
 | templates | 2 | 2 | 0 |
 | usage | 1 | 1 | 0 |
 | user-access | 1 | 1 | 0 |

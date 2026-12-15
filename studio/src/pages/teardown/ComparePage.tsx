@@ -254,7 +254,7 @@ export default function ComparePage() {
   const rightDigest = (stage: StageKey) => (rightReport?.result ? digestStage(rightReport.result, stage) : null);
 
   return (
-    <TeardownShell active="compare">
+    <TeardownShell>
       <PageHeader
         title="拆片对比"
         meta={<span>选两条视频，按开头、中段、结尾对照</span>}

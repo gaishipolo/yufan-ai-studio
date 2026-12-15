@@ -27,7 +27,7 @@ export default function RemakePage() {
   const items = listQ.data ?? [];
 
   return (
-    <TeardownShell active="remake">
+    <TeardownShell>
       <PageHeader
         title="翻拍片单"
         meta={<span>待翻拍收藏夹 · 共 {items.length} 条</span>}

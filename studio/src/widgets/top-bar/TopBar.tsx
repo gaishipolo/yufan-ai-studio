@@ -37,7 +37,11 @@ export function TopBar() {
           </div>
           <div className="hidden h-5 w-px shrink-0 bg-line-strong sm:block" />
           <span className="hidden whitespace-nowrap text-body font-medium tracking-[.02em] text-ink sm:inline">
-            {currentProduct?.id === 'mixcut' ? '智能混剪工作台' : APP_NAME}
+            {currentProduct?.id === 'mixcut'
+              ? '智能混剪工作台'
+              : currentProduct?.id === 'teardown'
+                ? '创意拆解工作台'
+                : APP_NAME}
           </span>
           <span className="hidden shrink-0 whitespace-nowrap rounded-pill border border-gold-line bg-gold-soft px-2 py-0.5 font-mono text-micro font-medium tabular-nums text-gold-deep xl:inline">
             {APP_VERSION}

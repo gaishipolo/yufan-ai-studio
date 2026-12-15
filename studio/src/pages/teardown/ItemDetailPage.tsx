@@ -193,7 +193,7 @@ export default function ItemDetailPage() {
 
   if (itemQ.isLoading) {
     return (
-      <TeardownShell active="item">
+      <TeardownShell>
         <div className="flex flex-col gap-3">
           <Skeleton className="h-20 w-full" />
           <div className="flex gap-4">
@@ -206,7 +206,7 @@ export default function ItemDetailPage() {
   }
   if (itemQ.isError || !item) {
     return (
-      <TeardownShell active="item">
+      <TeardownShell>
         <ErrorState title="视频加载失败" error={itemQ.error ?? new Error('创意视频不存在')} onRetry={() => void itemQ.refetch()} />
       </TeardownShell>
     );
@@ -308,7 +308,7 @@ export default function ItemDetailPage() {
   const shotFields = activeReport?.templateSnapshot.shotFields ?? [];
 
   return (
-    <TeardownShell active="item">
+    <TeardownShell>
       {/* 顶部标题与信息行 */}
       <div className="rounded-card border border-line bg-panel p-4">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">

@@ -153,7 +153,7 @@ export default function LibraryPage() {
   };
 
   return (
-    <TeardownShell active="library">
+    <TeardownShell>
       <PageHeader
         title="创意库"
         meta={

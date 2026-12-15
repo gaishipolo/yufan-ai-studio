@@ -98,7 +98,7 @@ export default function ProductsPage() {
   };
 
   return (
-    <TeardownShell active="products">
+    <TeardownShell>
       <PageHeader
         title="产品"
         meta={<span>独立查看产品标签及关联创意</span>}

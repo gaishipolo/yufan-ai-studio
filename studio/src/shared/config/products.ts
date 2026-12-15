@@ -16,4 +16,5 @@ export const DEFAULT_PRODUCT: ProductId = 'ai';
 export const PRODUCTS: readonly ProductDef[] = [
   { id: 'ai', label: 'AI 工作台', home: HOME_PATH, order: 1 },
   { id: 'mixcut', label: '混剪', home: '/mixcut/assets', order: 2 },
+  { id: 'teardown', label: '创意拆解', home: '/teardown/library', order: 3 },
 ];

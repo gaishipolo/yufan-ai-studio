@@ -201,7 +201,7 @@ export default function TemplatesPage() {
   };
 
   return (
-    <TeardownShell active="templates">
+    <TeardownShell>
       <PageHeader
         title="拆解模板"
         meta={<span>共 {templates.length} 套 · 内置模板只读可复制</span>}

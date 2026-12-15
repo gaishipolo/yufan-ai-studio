@@ -83,11 +83,11 @@ describe('创意库页面（mock）', () => {
     fireEvent.click(first);
     fireEvent.click(second);
     const buttons = compareActionButtons();
-    expect(buttons.length).toBe(2);
-    expect(buttons[buttons.length - 1]).toBeEnabled();
+    expect(buttons.length).toBe(1);
+    expect(buttons[0]).toBeEnabled();
 
     fireEvent.click(pending);
-    expect(compareActionButtons()[compareActionButtons().length - 1]).toBeDisabled();
+    expect(compareActionButtons()[0]).toBeDisabled();
     expect(screen.getByText('拆片对比需恰好选择 2 条已完成视频')).toBeInTheDocument();
 
     fireEvent.click(pending);

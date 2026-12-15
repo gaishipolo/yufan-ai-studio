@@ -1,36 +1,41 @@
-import { Clapperboard } from 'lucide-react';
+import { Clapperboard, GitCompareArrows, Package, Sparkles, Swords } from 'lucide-react';
 import { defineModule } from '@/shared/registry/define-module';
 
-/** 创意拆解工作台：创意库 / 产品 / 竞品 / 拆片对比 / AI 洞察（占位）+ 详情 / 模板 / 翻拍片单。 */
+/** 创意拆解产品：顶栏独立切换，侧栏为 创意库 / 产品 / 竞品 / 拆片对比 / AI 洞察。 */
 export default defineModule({
   id: 'teardown',
   title: '创意拆解',
+  product: 'teardown',
   routes: [
     {
       path: 'teardown/library',
       load: () => import('@/pages/teardown/LibraryPage'),
       permissions: ['page:teardown-library'],
-      nav: { label: '创意拆解', icon: Clapperboard, group: '拆解', groupOrder: 11, order: 1 },
+      nav: { label: '创意库', icon: Clapperboard, group: '创意拆解', groupOrder: 10, order: 1 },
     },
     {
       path: 'teardown/products',
       load: () => import('@/pages/teardown/ProductsPage'),
       permissions: ['page:teardown-products'],
+      nav: { label: '产品', icon: Package, group: '创意拆解', groupOrder: 10, order: 2 },
     },
     {
       path: 'teardown/competitors',
       load: () => import('@/pages/teardown/CompetitorsPage'),
       permissions: ['page:teardown-competitors'],
+      nav: { label: '竞品', icon: Swords, group: '创意拆解', groupOrder: 10, order: 3 },
     },
     {
       path: 'teardown/compare',
       load: () => import('@/pages/teardown/ComparePage'),
       permissions: ['page:teardown-compare'],
+      nav: { label: '拆片对比', icon: GitCompareArrows, group: '创意拆解', groupOrder: 10, order: 4 },
     },
     {
       path: 'teardown/ai-insight',
       load: () => import('@/pages/teardown/InsightPage'),
       permissions: ['page:teardown-ai-insight'],
+      nav: { label: 'AI 洞察', icon: Sparkles, group: '创意拆解', groupOrder: 10, order: 5 },
     },
     {
       path: 'teardown/remake',

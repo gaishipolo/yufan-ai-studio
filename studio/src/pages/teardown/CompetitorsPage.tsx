@@ -103,7 +103,7 @@ export default function CompetitorsPage() {
   };
 
   return (
-    <TeardownShell active="competitors">
+    <TeardownShell>
       <PageHeader
         title="竞品"
         meta={<span>独立维护，全产品通用</span>}

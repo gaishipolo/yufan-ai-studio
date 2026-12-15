@@ -4,7 +4,7 @@ import { TeardownShell } from '@/features/teardown/ui/TeardownShell';
 
 export default function InsightPage() {
   return (
-    <TeardownShell active="ai-insight">
+    <TeardownShell>
       <PageHeader title="AI 洞察" meta={<span>基于已拆解报告的问答案例</span>} />
       <Panel>
         <EmptyState
