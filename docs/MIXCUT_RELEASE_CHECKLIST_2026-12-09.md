@@ -34,7 +34,7 @@
 
 ## 2. 数据库迁移（含混剪来源回填）
 
-当前代码的单 head 是 `a7d2e5f9c1b3`（`api/migrations/versions/a7d2e5f9c1b3_mixcut_combo_and_visual_levels.py`，混剪组合签名与视觉档位；父节点 `f4a1c8d70b29`）。此前 `f4a1c8d70b29`（提交容量锁）、`e7b3c9d41a52`（渲染错误详情）、`c1a7d4e92b60`（口播转写缓存）、`b7d2e4f19a63`（旧画面扰动 `mixcut_cuts.effects`）、`d5a9b3c7e104`（镜头边界缓存）、`c4f8a1d29b60`（来源回填）与 `e4b1c9a72d38`（AI 分类表）是历史节点。
+当前代码的单 head 是 `a7d2e5f9c1b3`（`api/migrations/versions/a7d2e5f9c1b3_mixcut_combo_and_visual_levels.py`，混剪组合签名与视觉档位；父节点 `f4a1c8d70b29`）。此前 `f4a1c8d70b29`（提交容量锁）、`e7b3c9d41a52`（渲染错误详情）、`c1a7d4e92b60`（语音转写缓存）、`b7d2e4f19a63`（旧画面扰动 `mixcut_cuts.effects`）、`d5a9b3c7e104`（镜头边界缓存）、`c4f8a1d29b60`（来源回填）与 `e4b1c9a72d38`（AI 分类表）是历史节点。
 
 ```bash
 cd api
@@ -78,7 +78,7 @@ cd api
   旧 schema 需先人工清理同 cut 同素材多段行，见 ADR-0014 §5；
 - 无新权限/端点/错误码；组合/同区间耗尽复用 40995，`details.reason` 可读。
 
-**口播转写缓存（`c1a7d4e92b60`，ADR-0009）**：
+**语音转写缓存（`c1a7d4e92b60`，ADR-0009）**：
 
 - 迁移只建表 `mixcut_asset_transcripts`（复合主键 `library_asset_id + model + model_version + language`，另有状态、文本、句段 JSON、错误与计算时间），不写业务数据；`downgrade` 删表。
 - 不做历史回填：开启口播后由 prepare 按候选池逐条建 pending 并入队转写；成功结果由 `succeeded` 行读取，失败/进行中不参与选材。
@@ -238,6 +238,9 @@ cd api
     任一权限账号返回 200，无权限账号 403；返回「错误形式 → 正确形式 → 备注」，
     歧义项备注含「待确认」；Ops 页在「任务中心标签维度」后只读展示、无编辑入口；
     词表不参与判重（不改判重结果/ASR prompt）。
+11. **自动字幕冒烟**（ADR-0016 上线后执行，本节仅列清单、**未执行**）：`prepare`
+    就绪 → 建一张 `subtitle.mode=auto` 的工单并提交 → 渲出后抽帧确认字幕；再删/改
+    缓存键验证渲染失败文案。
 
 ## 7. 发布后冒烟（Phase1 §14 最小用例）
 

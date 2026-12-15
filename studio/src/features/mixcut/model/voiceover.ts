@@ -13,16 +13,19 @@ export function voiceoverModeOf(
  * 候选池签名：只有会改变「准备哪些素材」的字段才参与。
  *
  * 产品/框架/段的类别、标签、目录与手选例外变化 → 转写状态失效、需要重新准备；
- * 条数、时长上限、字幕/配乐等运行参数不参与，改它们不重置已就绪的转写。
+ * 自动字幕开关（`subtitle.mode === 'auto'`）也会启用转写，纳入签名；旧人工字幕
+ * （`manual`）与缺省不启用，与关闭同签名。条数、时长上限、配乐等运行参数不参与，
+ * 改它们不重置已就绪的转写。
  */
 export function voiceoverPoolSignature(
   productId: string | undefined,
   frameworkId: string | null | undefined,
-  config: Pick<MixcutOrderConfig, 'segments'>,
+  config: Pick<MixcutOrderConfig, 'segments' | 'subtitle'>,
 ): string {
   return JSON.stringify({
     productId: productId ?? '',
     frameworkId: frameworkId ?? '',
+    subtitleAuto: config.subtitle?.mode === 'auto',
     segments: config.segments.map((segment) => ({
       categoryId: segment.categoryId,
       tagIds: [...(segment.tagIds ?? [])],

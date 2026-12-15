@@ -697,7 +697,7 @@ class MixcutEstimateIn(CamelModel):
 
 
 class MixcutVoiceoverPrepareIn(CamelModel):
-    """口播预转写：与 estimate/create 同一产品/框架/config 解析路径。"""
+    """语音转写准备（口播去重/自动字幕共用）：与 estimate/create 同一产品/框架/config 解析路径。"""
 
     product_id: str = Field(min_length=1, max_length=32)
     framework_id: str | None = None
@@ -706,7 +706,10 @@ class MixcutVoiceoverPrepareIn(CamelModel):
 
 
 class MixcutVoiceoverStatusOut(CamelModel):
-    """prepare 的计数与状态；重复 POST 同一请求即可轮询。"""
+    """prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕开。
+
+    重复 POST 同一请求即可轮询。
+    """
 
     enabled: bool
     model: str
@@ -750,7 +753,7 @@ class MixcutEstimateOut(CamelModel):
     #: 工单里写了就用工单的，没写就继承运维全局。界面要显示它 ——
     #: 「继承全局」也得让用户看得见。
     cut_max_duration_sec: float | None = None
-    #: 口播去重状态（C1b）：voiceover=off 时为 None。
+    #: 语音转写状态（C1b）：口播去重或自动字幕启用时返回；两者都关时为 None。
     voiceover: MixcutVoiceoverStatusOut | None = None
     #: 运维全局的成片时长上限（秒），**不随这一单的 override 变化**。
     #: 与上面的生效值分开：前端只有拿这个值才能当输入框上界，否则会形成

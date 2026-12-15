@@ -17,7 +17,7 @@ import {
   useSaveMixcutFramework,
 } from '@/entities/mixcut/api/mixcut.queries';
 import { toast } from '@/shared/lib/toast';
-import { Button, Chip, ConfirmDialog, Modal, Notice, Select } from '@/shared/ui';
+import { Button, Chip, ConfirmDialog, Modal, Notice, Select, Switch } from '@/shared/ui';
 import {
   asFrameworkConfig,
   asOrderConfig,
@@ -148,13 +148,15 @@ export function CustomOrderPanel({
   const canSubmit =
     !!productId && !!estimate.data && !estimate.isError && maxCuts >= cutCount;
   const voiceoverMode = voiceoverModeOf(config);
-  // 刚切到标准/严格、estimate 还没回来时 voiceover 为 null，同样按「未就绪」处理。
+  const subtitleAuto = config.subtitle?.mode === 'auto';
+  // 口播或自动字幕需要语音转写；estimate 还没回来（voiceover 为 null）同样按未就绪处理。
+  const asrNeeded = voiceoverMode !== 'off' || subtitleAuto;
   const voiceoverNeedsPrepare =
-    voiceoverMode !== 'off' &&
+    asrNeeded &&
     !!estimate.data &&
     !estimate.isError &&
     estimate.data.voiceover?.ready !== true;
-  // 「开始生成」比「存草稿」多放行一种情况：口播未就绪但可自动准备。
+  // 「开始生成」比「存草稿」多放行一种情况：口播/自动字幕未就绪但可自动准备。
   const canStartGeneration =
     !!productId &&
     !!estimate.data &&
@@ -459,8 +461,8 @@ export function CustomOrderPanel({
   }, [productId, templateId, config, cutCount, cancelAutoRun]);
 
   useEffect(() => {
-    if (voiceoverMode === 'off') cancelPreparation();
-  }, [voiceoverMode, cancelPreparation]);
+    if (!asrNeeded) cancelPreparation();
+  }, [asrNeeded, cancelPreparation]);
 
   const startGeneration = () => {
     if (!canStartGeneration || create.isPending || autoPhaseRef.current !== 'idle') {
@@ -704,10 +706,10 @@ export function CustomOrderPanel({
         )}
       </div>
 
-      {/* 口播转写是辅助状态区：放在摘要/操作块之后，开/关不改变按钮的 document top。 */}
+      {/* 语音转写是辅助状态区：放在摘要/操作块之后，开/关不改变按钮的 document top。 */}
       <MixcutVoiceoverPanel
         productId={productId || undefined}
-        voiceover={voiceoverMode}
+        asrEnabled={asrNeeded}
         preparation={preparation}
       />
 
@@ -763,10 +765,11 @@ export function CustomOrderPanel({
 }
 
 /**
- * 工单媒体（字幕 / 配乐 / 配乐音量，ADR-0006）。
+ * 工单媒体（字幕开关 / 配乐 / 配乐音量，ADR-0006 / ADR-0016）。
  *
- * 字幕文本随 config 保存；纯文本在渲染时按成片总时长均分（保存时不固化时间轴）。
- * 配乐引用素材库音频，循环裁剪后与原声混音。框架配方不携带这两项。
+ * 字幕默认关；打开即 `{mode:'auto'}` 自动字幕（素材语音转写，渲染时生成 SRT），
+ * 关闭写 `subtitle: null`。旧工单的人工字幕（`mode` 缺省 manual）保留展示与移除，
+ * 不再提供人工上传入口。配乐引用素材库音频，循环裁剪后与原声混音。框架配方不携带这两项。
  */
 export function OrderMediaFields({
   config,
@@ -776,60 +779,42 @@ export function OrderMediaFields({
   onChange: (patch: Partial<MixcutOrderConfig>) => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [mediaError, setMediaError] = useState<string | null>(null);
   const subtitle = config.subtitle ?? null;
+  const subtitleMode = subtitle ? (subtitle.mode ?? 'manual') : 'off';
+  const legacyManual = subtitleMode === 'manual';
   const music = config.music ?? null;
-
-  const readSubtitle = async (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > 200_000) {
-      setMediaError(`字幕文件过大（${file.size} 字节，最多 200KB）`);
-      return;
-    }
-    setMediaError(null);
-    const content = await file.text();
-    const format: 'srt' | 'text' = file.name.toLowerCase().endsWith('.txt')
-      ? 'text'
-      : 'srt';
-    onChange({ subtitle: { format, content, name: file.name } });
-  };
 
   return (
     <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-panel-soft px-3 py-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-16 shrink-0 text-ink-soft">字幕</span>
-        <input
-          type="file"
-          accept=".srt,.txt"
-          aria-label="上传字幕文件"
-          onChange={(event) => {
-            void readSubtitle(event.target.files?.[0]);
-            event.target.value = '';
-          }}
-          className="max-w-56 text-meta text-ink-soft file:mr-2 file:rounded-md file:border file:border-line file:bg-panel file:px-2 file:py-1 file:text-meta"
-        />
-        {subtitle ? (
+        {legacyManual && subtitle ? (
           <span className="flex items-center gap-1.5 text-meta text-ink-mute">
-            <span className="max-w-40 truncate" title={subtitle.name}>
-              {subtitle.name || '字幕文件'}（{(subtitle.format ?? 'srt').toUpperCase()}，
-              {(subtitle.content ?? '').length} 字符）
+            <span className="max-w-60 truncate" title={subtitle.name}>
+              {`已有人工字幕：${subtitle.name || '字幕文件'}（${(subtitle.format ?? 'srt').toUpperCase()}，${(subtitle.content ?? '').length} 字符）`}
             </span>
             <Button size="sm" variant="ghost" onClick={() => onChange({ subtitle: null })}>
               移除字幕
             </Button>
           </span>
         ) : (
-          <span className="text-meta text-ink-mute">未上传</span>
+          <Switch
+            checked={subtitleMode === 'auto'}
+            onChange={(checked) =>
+              onChange({ subtitle: checked ? { mode: 'auto' } : null })
+            }
+          >
+            自动字幕（语音识别）
+          </Switch>
         )}
       </div>
       <p className="text-meta text-ink-mute">
-        支持 SRT 或纯文本；纯文本一行一条，渲染时按成片时长均分。SRT 时间轴固定，不随倍速缩放。
+        {legacyManual
+          ? '旧工单的人工字幕保留原样烧录；移除后可改为自动字幕。'
+          : subtitleMode === 'auto'
+            ? '从素材音频识别语音并烧录；需先准备语音转写，只从已转写素材出片。无音轨/静音段不出字幕。'
+            : '字幕默认关闭；打开后自动识别素材语音并烧录。'}
       </p>
-      {mediaError && (
-        <p role="alert" className="text-meta text-danger">
-          {mediaError}
-        </p>
-      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-16 shrink-0 text-ink-soft">配乐</span>

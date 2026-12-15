@@ -541,8 +541,9 @@ export default function MixcutReviewPage() {
                     <p className="text-xs font-semibold text-ink">媒体</p>
                     {order?.config.subtitle ? (
                       <p className="mt-1 text-meta text-ink-mute">
-                        字幕：{order.config.subtitle.name || '未命名字幕'}（
-                        {(order.config.subtitle.format ?? 'srt').toUpperCase()}）
+                        {order.config.subtitle.mode === 'auto'
+                          ? '字幕：自动字幕（语音识别）'
+                          : `字幕：${order.config.subtitle.name || '未命名字幕'}（${(order.config.subtitle.format ?? 'srt').toUpperCase()}）`}
                       </p>
                     ) : null}
                     {order?.config.music ? (

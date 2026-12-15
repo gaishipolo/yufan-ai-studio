@@ -163,7 +163,7 @@ async def estimate_order(
 
 @router.post(
     "/orders/voiceover-prepare",
-    summary="准备口播候选池的转写（只入队，不等待）",
+    summary="准备语音转写候选池（口播去重/自动字幕共用；只入队，不等待）",
 )
 async def prepare_voiceover(
     payload: MixcutVoiceoverPrepareIn,

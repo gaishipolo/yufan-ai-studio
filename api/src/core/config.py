@@ -301,7 +301,7 @@ class Settings(BaseSettings):
     # ffmpeg 编码与滤镜线程数；0 = 交给 ffmpeg 自动决定。
     mixcut_ffmpeg_threads: int = 2
 
-    # ---------- 口播转写（ASR）----------
+    # ---------- 语音转写（ASR）----------
     # 默认 local：模型/依赖不装时 prepare 明确 503，不静默降级；off = 明确关闭。
     # 生产离线部署应把 ASR_MODEL 指到本地模型目录，并设置 ASR_MODEL_ROOT。
     asr_provider: str = "local"

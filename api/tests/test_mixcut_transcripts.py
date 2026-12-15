@@ -1,4 +1,4 @@
-"""口播转写缓存：复合键、只读成功、版本隔离与幂等 upsert。"""
+"""语音转写缓存：复合键、只读成功、版本隔离与幂等 upsert。"""
 
 from __future__ import annotations
 

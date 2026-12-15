@@ -1943,14 +1943,21 @@ export interface MixcutShortageOut {
   reason?: string;
 }
 
-/** 工单字幕（ADR-0006）：文本随 config 存，渲染时烧录。
+/** 工单字幕（ADR-0006 / ADR-0016）：文本随 config 存，渲染时烧录。
 
+`mode` 缺省 `manual`：旧数据（无 mode 字段）按人工字幕读取，行为不变；
+`mode="auto"` 表示自动字幕（素材语音转写，渲染时生成 SRT）。
+`asr_model_version` / `asr_language` 仅由服务端在 auto 模式固化写入
+（建单 / 改草稿时），请求里的值不被信任。
 `content` 在**列表响应**里会被剥离为 None（保留 format/name），避免每页
 12 条 × 200KB 的体积；详情/审片仍返回完整文本。 */
 export interface MixcutSubtitle {
+  mode?: "manual" | "auto";
   format?: "srt" | "text";
   content?: string | null;
   name?: string;
+  asrModelVersion?: string | null;
+  asrLanguage?: string | null;
 }
 
 /** MixcutTagCreateIn */
@@ -1998,7 +2005,7 @@ export interface MixcutTaxonomyPatchIn {
   sortOrder?: number | null;
 }
 
-/** 口播预转写：与 estimate/create 同一产品/框架/config 解析路径。 */
+/** 语音转写准备（口播去重/自动字幕共用）：与 estimate/create 同一产品/框架/config 解析路径。 */
 export interface MixcutVoiceoverPrepareIn {
   productId: string;
   frameworkId?: string | null;
@@ -2006,7 +2013,9 @@ export interface MixcutVoiceoverPrepareIn {
   retryFailed?: boolean;
 }
 
-/** prepare 的计数与状态；重复 POST 同一请求即可轮询。 */
+/** prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕开。
+
+重复 POST 同一请求即可轮询。 */
 export interface MixcutVoiceoverStatusOut {
   enabled: boolean;
   model: string;
@@ -3949,7 +3958,7 @@ export interface EndpointData {
   "POST /api/v1/mixcut/orders/pool-preview": MixcutPoolPreviewOut;
   /** 任务中心：工单轻量摘要 */
   "GET /api/v1/mixcut/orders/summary": MixcutTaskCenterPageOut;
-  /** 准备口播候选池的转写（只入队，不等待） */
+  /** 准备语音转写候选池（口播去重/自动字幕共用；只入队，不等待） */
   "POST /api/v1/mixcut/orders/voiceover-prepare": MixcutVoiceoverStatusOut;
   /** 混剪工单详情 */
   "GET /api/v1/mixcut/orders/{order_id}": MixcutOrderOut;

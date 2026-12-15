@@ -489,7 +489,7 @@ app meta permissions.catalog    # 这个键的值 + 最近 20 次写入轨迹
 
 ### 10.1 迁移与备份
 
-混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`。此后 `e4b1c9a72d38`（AI 分类）、`c4f8a1d29b60`（混剪来源回填）、`d5a9b3c7e104`（镜头边界缓存）、`b7d2e4f19a63`（画面扰动 `mixcut_cuts.effects`）、`c1a7d4e92b60`（口播转写缓存，ADR-0009）、`e7b3c9d41a52`（渲染错误详情）、`f4a1c8d70b29`（混剪提交容量锁，ADR-0012）与 `a7d2e5f9c1b3`（组合签名 + 视觉六档，ADR-0014）依次叠加；**当前 head 是 `a7d2e5f9c1b3`**（前几者只是历史节点，详见 §10.8～§10.10）：
+混剪发布分支已包含主线的 `runtime_settings`，并把 01–05 的迁移收成单 head `d1e2f3a4b5c6`。此后 `e4b1c9a72d38`（AI 分类）、`c4f8a1d29b60`（混剪来源回填）、`d5a9b3c7e104`（镜头边界缓存）、`b7d2e4f19a63`（画面扰动 `mixcut_cuts.effects`）、`c1a7d4e92b60`（语音转写缓存，ADR-0009）、`e7b3c9d41a52`（渲染错误详情）、`f4a1c8d70b29`（混剪提交容量锁，ADR-0012）与 `a7d2e5f9c1b3`（组合签名 + 视觉六档，ADR-0014）依次叠加；**当前 head 是 `a7d2e5f9c1b3`**（前几者只是历史节点，详见 §10.8～§10.10）：
 
 ```text
 h3f6d4a35c97
@@ -514,7 +514,7 @@ c4e6f8a2b3d4 + b9d5e7f1a2c3 -> d1e2f3a4b5c6  最终合并点
       89b21d4ac5ee -> c4f8a1d29b60  混剪来源回填（历史节点）
       c4f8a1d29b60 -> d5a9b3c7e104  镜头边界缓存表（ADR-0004）
       d5a9b3c7e104 -> b7d2e4f19a63  混剪 cut 画面扰动参数（ADR-0008，历史节点）
-      b7d2e4f19a63 -> c1a7d4e92b60  口播转写缓存表（ADR-0009，历史节点）
+      b7d2e4f19a63 -> c1a7d4e92b60  语音转写缓存表（ADR-0009，历史节点）
       c1a7d4e92b60 -> e7b3c9d41a52  混剪渲染错误详情（历史节点）
       e7b3c9d41a52 -> f4a1c8d70b29  混剪提交容量锁（ADR-0012，历史节点）
       f4a1c8d70b29 -> a7d2e5f9c1b3  组合签名部分唯一 + cut_assets 约束换段（当前 head，ADR-0014）
@@ -557,7 +557,7 @@ app doctor --strict
 - 无缓存/检测失败/静帧无边界时，建单回退 `start=0`（整条原片或从 0 取的片段），
   不阻塞建单；片段时长与入点只影响成片内容，不影响预估条数/时长区间。
 
-**口播转写缓存（`c1a7d4e92b60`，ADR-0009）**：迁移只建表
+**语音转写缓存（`c1a7d4e92b60`，ADR-0009）**：迁移只建表
 `mixcut_asset_transcripts`（复合主键 `library_asset_id + model + model_version +
 language`，含状态、文本、句段 JSON、错误与计算时间），不写业务数据；`downgrade`
 删表。不做历史回填：开启口播后由 prepare 按候选池逐条建 pending 并入队。缓存行
@@ -668,7 +668,7 @@ where p.library_asset_id is null;
 
 **本节发布时的 head**：`e4b1c9a72d38`（分类任务与逐条建议两张表，现为历史节点）。它下面一级 `a7c3e9f12b84`
 只把素材类别放宽为可空（「未分类」），**升级路径不写任何业务数据**。
-当前单 head 已前进到 `a7d2e5f9c1b3`（组合签名 + 视觉六档；此前为提交容量锁、渲染错误详情、口播转写缓存、镜头边界缓存与旧画面扰动，见 §10.1）；部署前的
+当前单 head 已前进到 `a7d2e5f9c1b3`（组合签名 + 视觉六档；此前为提交容量锁、渲染错误详情、语音转写缓存、镜头边界缓存与旧画面扰动，见 §10.1）；部署前的
 `alembic current` 应按 §10.1 的版本分叉检查执行，`alembic upgrade head` 后为
 `a7d2e5f9c1b3`；随后 `alembic check`、`app doctor --strict`。
 
@@ -723,7 +723,7 @@ where status = 'running' and updated_at < now() - interval '5 minutes';
 最后才 `alembic downgrade`。没有明确删数据需求时，只回应用版本（旧版本不读这些
 表/列）。
 
-### 10.9 口播转写（ASR）
+### 10.9 语音转写（ASR）
 
 口播去重（C，ADR-0009/0010）默认关闭；`dedupe.voiceover` 三档：`off` 关闭、
 `standard`（0.85、2 句窗口、6 字）、`strict`（0.80、2 句窗口、5 字）。旧配置的
@@ -734,7 +734,8 @@ bool `true` 自动按 `standard`、`false`/缺省按 `off` 读取（入参兼容
 `enabled=false`，不解析池、不入队。prepare 端点为
 `POST /mixcut/orders/voiceover-prepare`，权限复用 `mixcut:order:create`，不新增
 权限点。候选池默认最多 200 条唯一原片（`MIXCUT_VOICEOVER_MAX_ASSETS`），超限
-返回 400；依赖/模型不可用时开启口播的 prepare 返回 503（fail-closed）。
+返回 400；依赖/模型不可用时开启口播或自动字幕的 prepare 返回 503（fail-closed）。
+自动字幕（ADR-0016）复用同一 ASR 缓存与 prepare 端点；启用条件为「口播去重 ≠ off 或 自动字幕开」；渲染只读缓存（不跑 ASR）；有音轨且未静音的 pick 缺转写时渲染失败并提示重新准备；候选池上限（200）与模型/依赖前置同口播。
 
 **口播词表（只读）**：`GET /api/v1/mixcut/voiceover-terms` 返回「错误形式 →
 正确形式 → 备注」的静态列表（`api/src/modules/mixcut/voiceover_terms.py` 的
@@ -753,7 +754,7 @@ bool `true` 自动按 `standard`、`false`/缺省按 `off` 读取（入参兼容
 - 模型不随仓库分发。默认 `ASR_MODEL=small`（约 464MB）；`medium` 可选但更大、
   更慢。生产把模型放到本机可读目录，设置 `ASR_MODEL_ROOT` 与
   `HF_HUB_OFFLINE=1`，避免运行时联网拉取。
-- `ASR_PROVIDER=local`（默认）；`ASR_PROVIDER=off` 或模型路径不存在时，开启口播
+- `ASR_PROVIDER=local`（默认）；`ASR_PROVIDER=off` 或模型路径不存在时，开启口播或自动字幕
   的 prepare 明确 503，不静默产出空文本。
 
 **CPU 与并发**：

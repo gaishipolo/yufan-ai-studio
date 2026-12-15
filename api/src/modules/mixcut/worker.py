@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import tempfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,14 +19,23 @@ from core.logging import get_logger
 from core.ports.library_lookup import LibraryAssetKind, LibraryAssetState, get_library_lookup
 from db.session import get_session_factory
 from infra import get_storage
+from infra.asr import ASR_MODEL_NAME
+from infra.asr import get_status as get_asr_status
 from infra.queue.base import Job
 from modules.mixcut import scene
-from modules.mixcut.frameworks import load_order_config
+from modules.mixcut import transcripts as transcript_cache
+from modules.mixcut.frameworks import MixcutSubtitle, load_order_config
 from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender, MixcutSceneBoundary
 from modules.mixcut.render_errors import RenderCommandError, build_error_detail
 from modules.mixcut.render_plan import RenderSegment, build_command
 from modules.mixcut.status import AWAITING_REVIEW_STATUSES, MixcutStatus
-from modules.mixcut.subtitle import text_to_srt, write_srt
+from modules.mixcut.subtitle import (
+    AutoSubtitleSegment,
+    auto_subtitle_cues,
+    cues_to_srt,
+    text_to_srt,
+    write_srt,
+)
 from workers import register_handler
 
 logger = get_logger(__name__)
@@ -353,9 +363,14 @@ async def _render(
         total_duration = sum(segment.duration for segment in segments)
 
         subtitle_path: Path | None = None
-        if config.subtitle is not None and config.subtitle.content:
-            content = config.subtitle.content
-            if config.subtitle.format == "text":
+        subtitle = config.subtitle
+        if subtitle is not None and subtitle.mode == "auto":
+            subtitle_path = await _auto_subtitle_file(
+                session, subtitle, picks, segments, root
+            )
+        elif subtitle is not None and subtitle.content:
+            content = subtitle.content
+            if subtitle.format == "text":
                 try:
                     content = text_to_srt(content, total_duration)
                 except ValueError as exc:
@@ -449,6 +464,8 @@ def _user_error(exc: Exception) -> str:
         return "素材已失效，请重做这条或补充素材"
     if str(exc) == "配乐素材不可用":
         return "配乐素材已失效，请更换或移除配乐后重试"
+    if str(exc) == "自动字幕缺少语音转写":
+        return "自动字幕缺少语音转写，请重新准备语音转写后重试"
     if str(exc) == "字幕内容无法生成字幕文件":
         return "字幕内容无法生成字幕文件，请检查文本或改用 SRT"
     if str(exc) == "字幕文件写入失败":
@@ -458,3 +475,62 @@ def _user_error(exc: Exception) -> str:
     if isinstance(exc, _TempQuotaExceeded):
         return "临时成片占用超限，请先审片或清理后重试"
     return "渲染失败，请重试"
+
+
+async def _auto_subtitle_file(
+    session: AsyncSession,
+    subtitle: MixcutSubtitle,
+    picks: Sequence[Mapping[str, object]],
+    segments: Sequence[RenderSegment],
+    root: Path,
+) -> Path | None:
+    """自动字幕（ADR-0016）：读固化键的转写缓存 → 纯函数生成 cue → 写 SRT。
+
+    fail-closed：有音轨、未静音、非图片的 pick 缺 succeeded 转写直接失败
+    （render_cut 落 RENDER_FAILED + 用户文案）；无 cue（无音轨 / 全静音 /
+    转写为空）返回 None，不写文件、不加 `subtitles` 滤镜。
+    """
+    asr = get_asr_status()
+    version = subtitle.asr_model_version or asr.model_version
+    language = subtitle.asr_language or asr.language
+    pairs = list(zip(picks, segments, strict=True))
+    asset_ids = sorted({str(pick["assetId"]) for pick, _ in pairs})
+    transcripts = await transcript_cache.read_transcripts(
+        session, asset_ids, version, language, model=ASR_MODEL_NAME
+    )
+    required = {
+        str(pick["assetId"])
+        for pick, seg in pairs
+        if seg.has_audio and not seg.is_image and seg.volume > 0
+    }
+    missing = sorted(asset_id for asset_id in required if asset_id not in transcripts)
+    if missing:
+        raise RuntimeError("自动字幕缺少语音转写")
+    cues = auto_subtitle_cues(
+        [
+            AutoSubtitleSegment(
+                asset_id=str(pick["assetId"]),
+                start=seg.start,
+                source_duration=(
+                    seg.source_duration
+                    if seg.source_duration is not None
+                    else seg.duration * seg.speed
+                ),
+                duration=seg.duration,
+                speed=seg.speed,
+                volume=seg.volume,
+                has_audio=seg.has_audio,
+                is_image=seg.is_image,
+            )
+            for pick, seg in pairs
+        ],
+        transcripts,
+    )
+    if not cues:
+        return None
+    path = root / "subtitle.srt"
+    try:
+        write_srt(path, cues_to_srt(cues))
+    except OSError as exc:
+        raise RuntimeError("字幕文件写入失败") from exc
+    return path

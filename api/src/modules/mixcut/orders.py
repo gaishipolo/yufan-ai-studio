@@ -286,15 +286,19 @@ class MixcutOrderService:
     ]:
         """过滤缓存不可用的候选，并建好本次/prior 的句级索引。
 
-        voiceover=off 直接返回原池，不查表、不做任何归一化。noAudio 保留；
-        有音轨但缺转写/失败/未完成才排除。prior 中若有音频素材缺可用转写，
-        fail-closed（不静默跳过）。standard/strict 的阈值由请求内 policy 决定。
+        口播去重与自动字幕（ADR-0016）共用同一 ASR 缓存与过滤：两者都关闭时
+        直接返回原池，不查表、不做任何归一化。noAudio 保留；有音轨但缺转写/
+        失败/未完成才排除。仅自动字幕开启（口播 off）时只做池过滤与状态计数，
+        不建口播索引、不要求 OpenCC、不检查 prior。prior 中若有音频素材缺可用
+        转写，fail-closed（不静默跳过）。standard/strict 的阈值由请求内 policy 决定。
         """
-        if config.dedupe.voiceover == "off":
+        voiceover_on = config.dedupe.voiceover != "off"
+        subtitle_auto = self._auto_subtitle(config)
+        if not voiceover_on and not subtitle_auto:
             return pools, None, None, None, ""
 
         asr = get_asr_status()
-        version, language = asr.model_version, asr.language
+        version, language = self._asr_key(config)
         asset_ids = sorted(
             {
                 asset.library_asset_id
@@ -326,42 +330,6 @@ class MixcutOrderService:
             if not asset.ref.has_audio
         }
         audio_ids = set(asset_ids) - no_audio_ids
-        # noAudio 是「无台词」，即使历史缓存里意外有文本也不参与判重。
-        audio_transcripts = {
-            asset_id: transcript
-            for asset_id, transcript in transcripts.items()
-            if asset_id in audio_ids
-        }
-        try:
-            policy = transcript_cache.voiceover_policy(config.dedupe.voiceover)
-            index = transcript_cache.build_voiceover_index(
-                audio_transcripts, policy=policy
-            )
-        except AsrUnavailable as exc:
-            raise Unavailable(details={"reason": str(exc)}) from exc
-
-        prior_ids = sorted(
-            {
-                str(pick.get("assetId") or "")
-                for cut in prior_picks
-                for pick in cut
-                if pick.get("assetId") and pick.get("hasAudio") is not False
-            }
-        )
-        missing_prior = [asset_id for asset_id in prior_ids if asset_id not in transcripts]
-        if missing_prior:
-            raise MixcutInsufficientAssets(
-                details={
-                    "maxCuts": 0,
-                    "shortages": [],
-                    "reason": (
-                        f"口播去重：prior 素材缺少可用转写（{len(missing_prior)} 条）；"
-                        "请先准备口播转写"
-                    ),
-                }
-            )
-        prior_index = index.subset(set(prior_ids))
-
         waiting = filtered.pending + filtered.missing
         failed_ids = sorted(
             asset_id
@@ -394,6 +362,44 @@ class MixcutOrderService:
             failed_asset_ids=failed_ids[:VOICEOVER_FAILED_IDS_LIMIT],
             failed_truncated=len(failed_ids) > VOICEOVER_FAILED_IDS_LIMIT,
         )
+        if not voiceover_on:
+            return filtered.pools, status, None, None, filtered.reason
+
+        # noAudio 是「无台词」，即使历史缓存里意外有文本也不参与判重。
+        audio_transcripts = {
+            asset_id: transcript
+            for asset_id, transcript in transcripts.items()
+            if asset_id in audio_ids
+        }
+        try:
+            policy = transcript_cache.voiceover_policy(config.dedupe.voiceover)
+            index = transcript_cache.build_voiceover_index(
+                audio_transcripts, policy=policy
+            )
+        except AsrUnavailable as exc:
+            raise Unavailable(details={"reason": str(exc)}) from exc
+
+        prior_ids = sorted(
+            {
+                str(pick.get("assetId") or "")
+                for cut in prior_picks
+                for pick in cut
+                if pick.get("assetId") and pick.get("hasAudio") is not False
+            }
+        )
+        missing_prior = [asset_id for asset_id in prior_ids if asset_id not in transcripts]
+        if missing_prior:
+            raise MixcutInsufficientAssets(
+                details={
+                    "maxCuts": 0,
+                    "shortages": [],
+                    "reason": (
+                        f"口播去重：prior 素材缺少可用转写（{len(missing_prior)} 条）；"
+                        "请先准备语音转写"
+                    ),
+                }
+            )
+        prior_index = index.subset(set(prior_ids))
         return filtered.pools, status, index, prior_index, filtered.reason
 
     @staticmethod
@@ -421,9 +427,10 @@ class MixcutOrderService:
         config: MixcutOrderConfig | None,
         retry_failed: bool = False,
     ) -> MixcutVoiceoverStatusOut:
-        """准备候选池的口播转写；只入队、不等待。
+        """准备候选池的语音转写（口播去重 / 自动字幕共用）；只入队、不等待。
 
-        `voiceover=off` 不解析池、不入队，直接返回 enabled=false（200）。
+        启用条件：口播去重 ≠ off 或 自动字幕开；两者都关时不解析池、不入队，
+        直接返回 enabled=false（200）。口播与字幕同开时只转写一次。
         provider/依赖/模型不可用返回 503；候选池超过 cap 返回 400，均不入队。
         """
         resolved = await self._resolve_config(
@@ -435,7 +442,7 @@ class MixcutOrderService:
             "model_version": asr.model_version,
             "language": asr.language,
         }
-        if resolved.dedupe.voiceover == "off":
+        if not self._asr_required(resolved):
             return MixcutVoiceoverStatusOut(enabled=False, **base)
         if not asr.available:
             raise Unavailable(details={"reason": asr.reason})
@@ -449,9 +456,9 @@ class MixcutOrderService:
         max_assets = self.settings.mixcut_voiceover_max_assets
         if len(asset_ids) > max_assets:
             raise BadRequest(
-                "口播候选池超过上限",
+                "语音转写候选池超过上限",
                 details={
-                    "reason": "口播候选池超过上限，请收窄段范围后再试",
+                    "reason": "语音转写候选池超过上限，请收窄段范围后再试",
                     "count": len(asset_ids),
                     "max": max_assets,
                 },
@@ -655,6 +662,7 @@ class MixcutOrderService:
         await self._require_creatable_product(actor, product_id, reuse_order_id)
         resolved = await self._resolve_config(actor, product_id, framework_id, config)
         await self._validate_order_media(actor, resolved)
+        self._pin_subtitle_asr(resolved)
         if reviewer_id:
             await self._require_reviewer(reviewer_id)
         if submit_now:
@@ -800,6 +808,7 @@ class MixcutOrderService:
         resolved = config if config is not None else self._stored_config(order)
         await validate_framework_config(self.session, resolved)
         await self._validate_order_media(actor, resolved)
+        self._pin_subtitle_asr(resolved)
         next_count = cut_count or order.cut_count
         pools = await self._pools(actor, order.product_id, resolved)
         (
@@ -1730,7 +1739,58 @@ class MixcutOrderService:
         else:
             raise MixcutInvalidFramework(details={"reason": "缺少框架或自定义配置"})
         await validate_framework_config(self.session, resolved)
+        # 请求态（estimate / prepare / create / update 入参）里的 asr pins 一律不信任：
+        # create / update_draft 随后按当前 ASR 状态重新固化（ADR-0016）。
+        self._clear_subtitle_asr_pins(resolved)
         return resolved
+
+    @staticmethod
+    def _auto_subtitle(config: MixcutOrderConfig) -> bool:
+        return config.subtitle is not None and config.subtitle.mode == "auto"
+
+    @staticmethod
+    def _clear_subtitle_asr_pins(config: MixcutOrderConfig) -> None:
+        if config.subtitle is not None:
+            config.subtitle.asr_model_version = None
+            config.subtitle.asr_language = None
+
+    def _pin_subtitle_asr(self, config: MixcutOrderConfig) -> None:
+        """建单 / 改草稿时固化自动字幕的 ASR 缓存键（模型版本 + 语言）。
+
+        auto：清空人工内容并把当前 `get_asr_status()` 写进 config，worker /
+        `_remake_cut` 按固化键读缓存，避免包升级换键后读不到转写；
+        manual：清空 `asr_*` 字段（只有 auto 使用）。
+        """
+        subtitle = config.subtitle
+        if subtitle is None:
+            return
+        if subtitle.mode == "auto":
+            asr = get_asr_status()
+            subtitle.content = None
+            subtitle.name = ""
+            subtitle.format = "srt"
+            subtitle.asr_model_version = asr.model_version
+            subtitle.asr_language = asr.language
+        else:
+            subtitle.asr_model_version = None
+            subtitle.asr_language = None
+
+    def _asr_required(self, config: MixcutOrderConfig) -> bool:
+        """是否需要准备/读取语音转写：口播去重 ≠ off 或 自动字幕开（ADR-0016）。"""
+        return config.dedupe.voiceover != "off" or self._auto_subtitle(config)
+
+    def _asr_key(self, config: MixcutOrderConfig) -> tuple[str, str]:
+        """语音转写缓存键：优先 auto 字幕的固化 pins，缺失回退当前 ASR 状态。"""
+        asr = get_asr_status()
+        subtitle = config.subtitle
+        if (
+            subtitle is not None
+            and subtitle.mode == "auto"
+            and subtitle.asr_model_version
+            and subtitle.asr_language
+        ):
+            return subtitle.asr_model_version, subtitle.asr_language
+        return asr.model_version, asr.language
 
     def _stored_config(self, order: MixcutOrder) -> MixcutOrderConfig:
         """读工单配置；v1 旧行（07 清场前）读不动时不把整个列表打成 400。"""
@@ -1900,25 +1960,38 @@ class MixcutOrderService:
     async def _validate_order_media(
         self, actor: CurrentUser, config: MixcutOrderConfig
     ) -> None:
-        """字幕/配乐的语义校验（结构由 Pydantic 负责，ADR-0006）。
+        """字幕/配乐的语义校验（结构由 Pydantic 负责，ADR-0006 / ADR-0016）。
 
-        字幕：SRT 至少一条时间轴，纯文本不能为空白。
+        字幕：`mode="auto"` 不接受非空人工内容；manual（缺省）保持旧校验
+        （SRT 至少一条时间轴，纯文本不能为空白）。
         配乐：素材存在、是音频、ACTIVE、且当前用户可读。
         失败用既有 400（BadRequest），details 带 reason / assetId。
         """
         subtitle = config.subtitle
         if subtitle is not None:
             content = (subtitle.content or "").strip()
-            if not content:
-                raise BadRequest(
-                    "字幕内容不能为空",
-                    details={"reason": "请上传有内容的字幕文件"},
-                )
-            if subtitle.format == "srt" and not is_valid_srt(content):
-                raise BadRequest(
-                    "SRT 字幕格式不正确",
-                    details={"reason": "SRT 至少需要一条时间轴（HH:MM:SS,mmm --> ...）"},
-                )
+            if subtitle.mode == "auto":
+                if content:
+                    raise BadRequest(
+                        "自动字幕不接受人工字幕文本",
+                        details={
+                            "reason": (
+                                "自动字幕不需要字幕内容；请关闭自动字幕后重新上传，"
+                                "或移除 content"
+                            )
+                        },
+                    )
+            else:
+                if not content:
+                    raise BadRequest(
+                        "字幕内容不能为空",
+                        details={"reason": "请上传有内容的字幕文件"},
+                    )
+                if subtitle.format == "srt" and not is_valid_srt(content):
+                    raise BadRequest(
+                        "SRT 字幕格式不正确",
+                        details={"reason": "SRT 至少需要一条时间轴（HH:MM:SS,mmm --> ...）"},
+                    )
 
         music = config.music
         if music is None:

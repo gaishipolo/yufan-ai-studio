@@ -235,14 +235,14 @@ describe('创建工单 · 选产品与段候选数', () => {
     await waitFor(() =>
       expect(lastEstimateBody().config?.dedupe?.voiceover).toBe('standard'),
     );
-    expect(screen.getByRole('button', { name: '准备口播转写' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeVisible();
 
     await user.click(screen.getByRole('radio', { name: '关闭' }));
     await waitFor(() =>
       expect(lastEstimateBody().config?.dedupe?.voiceover).toBe('off'),
     );
     expect(
-      screen.queryByRole('button', { name: '准备口播转写' }),
+      screen.queryByRole('button', { name: '准备语音转写' }),
     ).not.toBeInTheDocument();
   });
 
@@ -250,7 +250,7 @@ describe('创建工单 · 选产品与段候选数', () => {
     const user = userEvent.setup();
     renderPanel();
     await user.click(screen.getByRole('radio', { name: '标准' }));
-    expect(screen.getByRole('button', { name: '准备口播转写' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeDisabled();
   });
 
   it('准备完成后重新触发 estimate，参数是当前 config/cutCount', async () => {
@@ -267,7 +267,7 @@ describe('创建工单 · 选产品与段候选数', () => {
     });
     const before = estimateMutate.mock.calls.length;
 
-    await user.click(screen.getByRole('button', { name: '准备口播转写' }));
+    await user.click(screen.getByRole('button', { name: '准备语音转写' }));
 
     expect(prepareMutate).toHaveBeenCalledTimes(1);
     expect(prepareMutate.mock.calls[0][0]).toMatchObject({
@@ -1616,7 +1616,7 @@ describe('创建工单 · 开始生成自动准备', () => {
     );
 
     expect(createMutate).not.toHaveBeenCalled();
-    expect(screen.getByText('准备口播转写失败')).toBeInTheDocument();
+    expect(screen.getByText('准备语音转写失败')).toBeInTheDocument();
     expect(screen.getByText(/未安装 faster-whisper/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '开始生成' })).toBeEnabled();
   });
@@ -1670,7 +1670,7 @@ describe('创建工单 · 开始生成自动准备', () => {
       expect(lastEstimateBody().config?.segments[0].categoryId).toBe('cat_back'),
     );
     expect(
-      screen.getByText('尚未准备口播转写；首次使用请先准备。'),
+      screen.getByText('尚未准备语音转写；首次使用请先准备。'),
     ).toBeInTheDocument();
     expect(screen.queryByText('正在准备中，请稍候…')).not.toBeInTheDocument();
 
@@ -1719,7 +1719,7 @@ describe('创建工单 · 开始生成自动准备', () => {
     await waitFor(() => expect(lastEstimateBody().productId).toBe('prod_2'));
 
     expect(
-      screen.getByText('尚未准备口播转写；首次使用请先准备。'),
+      screen.getByText('尚未准备语音转写；首次使用请先准备。'),
     ).toBeInTheDocument();
     act(() => prepareOptions!.onSuccess(VOICEOVER_READY));
     expect(createMutate).not.toHaveBeenCalled();
@@ -1804,6 +1804,41 @@ describe('创建工单 · 开始生成自动准备', () => {
 
     expect(createMutate).toHaveBeenCalledTimes(1);
     expect(toastMock).toHaveBeenCalledWith(expect.stringContaining('口播'));
+  });
+
+  it('口播关、字幕开时开始生成会先自动准备语音转写并自动提交', async () => {
+    const user = userEvent.setup();
+    estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    await user.click(screen.getByRole('checkbox', { name: '自动字幕（语音识别）' }));
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.subtitle).toEqual({ mode: 'auto' }),
+    );
+
+    let prepareOptions: PrepareOptions | null = null;
+    prepareMutate.mockImplementation((_body, options) => {
+      prepareOptions = options;
+    });
+    estimateMutate.mockImplementation((_body, options) => {
+      options?.onSuccess?.(FRESH_ESTIMATE);
+    });
+
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+
+    expect(prepareMutate).toHaveBeenCalledTimes(1);
+    expect(prepareMutate.mock.calls[0][0]).toMatchObject({
+      productId: 'prod_1',
+      retryFailed: false,
+      config: { subtitle: { mode: 'auto' } },
+    });
+    expect(screen.getByText('正在准备中，请稍候…')).toBeInTheDocument();
+    expect(createMutate).not.toHaveBeenCalled();
+
+    act(() => prepareOptions!.onSuccess(VOICEOVER_READY));
+
+    expect(createMutate).toHaveBeenCalledTimes(1);
+    expect(lastCreateBody().config?.subtitle).toEqual({ mode: 'auto' });
   });
 });
 
@@ -1916,18 +1951,9 @@ vi.mock('@/entities/library/ui/LibraryPicker', () => ({
     ) : null,
 }));
 
-class FakeFile extends File {
-  private readonly body: string;
-  constructor(parts: string[], name: string) {
-    super(parts, name);
-    this.body = parts.join('');
-  }
-  override text(): Promise<string> {
-    return Promise.resolve(this.body);
-  }
-}
-
 describe('创建工单 · 字幕与配乐', () => {
+  const AUTO_SUBTITLE = { name: '自动字幕（语音识别）' };
+
   beforeEach(() => {
     productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
@@ -1945,24 +1971,40 @@ describe('创建工单 · 字幕与配乐', () => {
     estimateErrorRef.current = false;
   });
 
-  it('上传 SRT、选择配乐、调音量后随预估发出；移除后为 null', async () => {
+  it('字幕开关默认关；打开后 estimate body 带 subtitle.mode=auto，关闭后为 null', async () => {
     const user = userEvent.setup();
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(lastEstimateBody().config?.subtitle ?? null).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    const toggle = screen.getByRole('checkbox', AUTO_SUBTITLE);
+    expect(toggle).not.toBeChecked();
 
-    const file = new FakeFile(
-      ['1\n00:00:00,000 --> 00:00:01,000\nhello'],
-      '字幕.srt',
-    );
-    fireEvent.change(screen.getByLabelText('上传字幕文件'), {
-      target: { files: [file] },
-    });
+    await user.click(toggle);
     await waitFor(() =>
-      expect(lastEstimateBody().config?.subtitle).toMatchObject({
-        format: 'srt',
-        name: '字幕.srt',
-      }),
+      expect(lastEstimateBody().config?.subtitle).toEqual({ mode: 'auto' }),
     );
+    expect(toggle).toBeChecked();
+
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.subtitle ?? null).toBeNull(),
+    );
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('口播与字幕都关时不显示语音转写面板', async () => {
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(
+      screen.queryByRole('button', { name: '准备语音转写' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('选择配乐、调音量后随预估发出；移除后为 null', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
 
     await user.click(screen.getByRole('button', { name: '选择配乐' }));
     await user.click(screen.getByRole('button', { name: '挑选音频' }));
@@ -1981,15 +2023,13 @@ describe('创建工单 · 字幕与配乐', () => {
       expect(lastEstimateBody().config?.music?.volume).toBe(0.5),
     );
 
-    await user.click(screen.getByRole('button', { name: '移除字幕' }));
     await user.click(screen.getByRole('button', { name: '移除配乐' }));
     await waitFor(() => {
-      expect(lastEstimateBody().config?.subtitle ?? null).toBeNull();
       expect(lastEstimateBody().config?.music ?? null).toBeNull();
     });
   });
 
-  it('套用框架保留已选字幕与配乐', async () => {
+  it('套用框架保留自动字幕与配乐', async () => {
     const user = userEvent.setup();
     frameworksState.current = {
       data: [
@@ -2015,11 +2055,10 @@ describe('创建工单 · 字幕与配乐', () => {
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
 
-    fireEvent.change(screen.getByLabelText('上传字幕文件'), {
-      target: {
-        files: [new FakeFile(['1\n00:00:00,000 --> 00:00:01,000\nhi'], 'a.srt')],
-      },
-    });
+    await user.click(screen.getByRole('checkbox', AUTO_SUBTITLE));
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.subtitle).toEqual({ mode: 'auto' }),
+    );
     await user.click(screen.getByRole('button', { name: '选择配乐' }));
     await user.click(screen.getByRole('button', { name: '挑选音频' }));
     await waitFor(() => expect(lastEstimateBody().config?.music).toBeTruthy());
@@ -2027,7 +2066,7 @@ describe('创建工单 · 字幕与配乐', () => {
     await user.click(screen.getByRole('button', { name: /两段配方/ }));
 
     await waitFor(() => {
-      expect(lastEstimateBody().config?.subtitle?.name).toBe('a.srt');
+      expect(lastEstimateBody().config?.subtitle).toEqual({ mode: 'auto' });
       expect(lastEstimateBody().config?.music?.assetId).toBe('audio_1');
     });
   });
@@ -2103,30 +2142,5 @@ describe('创建工单 · 打磨批（窄屏/按钮/入口高度）', () => {
     expect(screen.queryAllByRole('button', { name: '管理框架' })).toHaveLength(0);
     await user.click(screen.getByRole('button', { name: '打开框架管理' }));
     expect(manageFrameworks).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('创建工单 · 字幕字节上限', () => {
-  beforeEach(() => {
-    productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
-    foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
-    estimateMutate.mockReset();
-    createMutate.mockReset();
-    prepareMutate.mockReset();
-    estimateRef.current = null;
-    estimateErrorRef.current = false;
-  });
-
-  it('超过 200KB 的字幕文件被拒绝并提示，未写入 config', async () => {
-    renderPanel();
-    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-
-    const tooBig = new FakeFile(['x'.repeat(200_001)], 'big.srt');
-    fireEvent.change(screen.getByLabelText('上传字幕文件'), {
-      target: { files: [tooBig] },
-    });
-
-    expect(screen.getByRole('alert')).toHaveTextContent(/200KB/);
-    expect(lastEstimateBody().config?.subtitle ?? null).toBeNull();
   });
 });

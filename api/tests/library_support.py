@@ -169,6 +169,7 @@ def upload_mixcut_video(
     name: str = "clip.mp4",
     color: str = "purple",
     fmt: str = "PNG",
+    has_audio: bool = False,
 ) -> dict[str, Any]:
     """剪辑库用例专用的视频资产：真实落一份小 mp4，元数据走库。
 
@@ -187,7 +188,7 @@ def upload_mixcut_video(
         duration=1.0,
         width=64,
         height=64,
-        has_audio=False,
+        has_audio=has_audio,
     )
     return {
         "id": asset_id,

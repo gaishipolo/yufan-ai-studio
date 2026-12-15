@@ -2,13 +2,90 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
+import pytest
 from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from library_support import insert_asset, upload_mixcut_video
 
+from db.session import get_session_factory
+from infra.asr import ASR_MODEL_NAME, AsrStatus
+from modules.mixcut import orders as orders_module
+from modules.mixcut import transcripts
+from modules.mixcut.models import MixcutOrder
+
 API = "/api/v1"
+VERSION = "fw-media-test-v1"
+VERSION2 = "fw-media-test-v2"
+LANG = "zh"
+LANG2 = "zh-cn"
+
+
+def _asr_status(*, model_version: str = VERSION, language: str = LANG) -> AsrStatus:
+    return AsrStatus(
+        provider="local",
+        available=True,
+        reason="",
+        model=ASR_MODEL_NAME,
+        model_version=model_version,
+        language=language,
+    )
+
+
+def _product_with_video_asset(
+    client: TestClient, headers: dict[str, str]
+) -> tuple[str, str]:
+    suffix = uuid.uuid4().hex[:8]
+    product = client.post(
+        f"{API}/mixcut/products",
+        json={"name": f"媒体产品-{suffix}", "sortOrder": 0},
+        headers=headers,
+    )
+    assert product.status_code == 201, product.text
+    product_id = product.json()["data"]["id"]
+    video = upload_mixcut_video(client, API, headers, name=f"media-{suffix}.mp4")
+    added = client.post(
+        f"{API}/mixcut/assets",
+        json={
+            "libraryAssetIds": [video["id"]],
+            "categoryId": "cat_front",
+            "productId": product_id,
+        },
+        headers=headers,
+    )
+    assert added.status_code == 201, added.text
+    return str(product_id), str(video["id"])
+
+
+def _write_succeeded(
+    asset_id: str, *, model_version: str = VERSION, language: str = LANG
+) -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            await transcripts.write_transcript(
+                session,
+                asset_id=asset_id,
+                model=ASR_MODEL_NAME,
+                model_version=model_version,
+                language=language,
+                status="succeeded",
+                text="已转写",
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _stored_subtitle(order_id: str) -> dict:
+    async def run() -> dict:
+        async with get_session_factory()() as session:
+            order = await session.get(MixcutOrder, order_id)
+            assert order is not None
+            return dict(order.config["subtitle"])
+
+    return asyncio.run(run())
 
 
 def _product_with_video(client: TestClient, headers: dict[str, str]) -> str:
@@ -302,3 +379,172 @@ def test_subtitle_byte_limit_also_applies_to_update_draft(client: TestClient) ->
     )
 
     assert response.status_code == 422, response.text
+
+
+# --------------------------------------------------------------------------- #
+# 自动字幕（ADR-0016）：mode 缺省 manual、auto 拒 content、服务端固化 asr pins
+# --------------------------------------------------------------------------- #
+
+
+def test_subtitle_defaults_to_manual_and_legacy_payload_still_accepted(
+    client: TestClient,
+) -> None:
+    headers = admin_headers(client)
+    product = _product_with_video(client, headers)
+    created = client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "productId": product,
+            "cutCount": 1,
+            "config": _config(
+                subtitle={"format": "text", "content": "第一行\n第二行", "name": "a.txt"}
+            ),
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    order = created.json()["data"]
+    subtitle = order["config"]["subtitle"]
+    assert subtitle["mode"] == "manual"
+    assert subtitle["format"] == "text"
+    assert subtitle["content"] == "第一行\n第二行"
+    assert subtitle["name"] == "a.txt"
+    assert subtitle["asrModelVersion"] is None
+    assert subtitle["asrLanguage"] is None
+
+    listed = client.get(
+        f"{API}/mixcut/orders", params={"page": 1, "pageSize": 50}, headers=headers
+    ).json()["data"]["items"]
+    row = next(item for item in listed if item["id"] == order["id"])
+    assert row["config"]["subtitle"]["mode"] == "manual"
+    assert row["config"]["subtitle"]["content"] is None
+    assert row["config"]["subtitle"]["name"] == "a.txt"
+
+    detail = client.get(f"{API}/mixcut/orders/{order['id']}", headers=headers)
+    assert detail.json()["data"]["config"]["subtitle"]["content"] == "第一行\n第二行"
+
+
+def test_auto_subtitle_rejects_non_empty_content(client: TestClient) -> None:
+    headers = admin_headers(client)
+    product = _product_with_video(client, headers)
+    response = client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "productId": product,
+            "cutCount": 1,
+            "config": _config(subtitle={"mode": "auto", "content": "x"}),
+        },
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    body = response.json()
+    assert body["message"] == "自动字幕不接受人工字幕文本"
+    assert "自动字幕" in body["details"]["reason"]
+
+
+def test_auto_subtitle_pins_server_version_and_clears_content(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product, video_id = _product_with_video_asset(client, headers)
+    _write_succeeded(video_id)
+    monkeypatch.setattr(orders_module, "get_asr_status", _asr_status)
+    response = client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "productId": product,
+            "cutCount": 1,
+            "config": _config(
+                subtitle={
+                    "mode": "auto",
+                    "name": "x",
+                    "format": "text",
+                    "asrModelVersion": "forged",
+                    "asrLanguage": "en",
+                }
+            ),
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    order = response.json()["data"]
+    assert order["config"]["subtitle"] == {
+        "mode": "auto",
+        "format": "srt",
+        "content": None,
+        "name": "",
+        "asrModelVersion": VERSION,
+        "asrLanguage": LANG,
+    }
+    assert _stored_subtitle(order["id"]) == {
+        "mode": "auto",
+        "format": "srt",
+        "content": None,
+        "name": "",
+        "asr_model_version": VERSION,
+        "asr_language": LANG,
+    }
+
+
+def test_manual_subtitle_clears_forged_asr_pins(client: TestClient) -> None:
+    headers = admin_headers(client)
+    product = _product_with_video(client, headers)
+    response = client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "productId": product,
+            "cutCount": 1,
+            "config": _config(
+                subtitle={
+                    "format": "text",
+                    "content": "第一行",
+                    "asrModelVersion": "forged",
+                    "asrLanguage": "en",
+                }
+            ),
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    subtitle = response.json()["data"]["config"]["subtitle"]
+    assert subtitle["mode"] == "manual"
+    assert subtitle["asrModelVersion"] is None
+    assert subtitle["asrLanguage"] is None
+
+
+def test_update_draft_auto_subtitle_repins_current_version(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = admin_headers(client)
+    product, video_id = _product_with_video_asset(client, headers)
+    _write_succeeded(video_id)
+    monkeypatch.setattr(orders_module, "get_asr_status", _asr_status)
+    created = client.post(
+        f"{API}/mixcut/orders",
+        json={
+            "productId": product,
+            "cutCount": 1,
+            "config": _config(subtitle={"mode": "auto"}),
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    order = created.json()["data"]
+    assert order["config"]["subtitle"]["asrModelVersion"] == VERSION
+
+    _write_succeeded(video_id, model_version=VERSION2, language=LANG2)
+    monkeypatch.setattr(
+        orders_module,
+        "get_asr_status",
+        lambda: _asr_status(model_version=VERSION2, language=LANG2),
+    )
+    patched = client.patch(
+        f"{API}/mixcut/orders/{order['id']}",
+        json={"title": f"改标题-{uuid.uuid4().hex[:6]}"},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+    subtitle = patched.json()["data"]["config"]["subtitle"]
+    assert subtitle["mode"] == "auto"
+    assert subtitle["asrModelVersion"] == VERSION2
+    assert subtitle["asrLanguage"] == LANG2

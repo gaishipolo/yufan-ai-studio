@@ -994,7 +994,7 @@ def test_cut_effects_column_is_nullable_and_old_rows_stay_null(
 def test_asset_transcripts_table_has_composite_key_and_status_index(
     migrated: Path,
 ) -> None:
-    """口播转写缓存：四列复合主键 + status 索引，升级后可直接查。"""
+    """语音转写缓存：四列复合主键 + status 索引，升级后可直接查。"""
     import sqlite3
 
     conn = sqlite3.connect(migrated)

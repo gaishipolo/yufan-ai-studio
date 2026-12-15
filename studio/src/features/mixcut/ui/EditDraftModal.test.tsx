@@ -642,11 +642,11 @@ describe('草稿编辑 · 口播准备面板', () => {
       within(group).getByRole('radio', { name: '关闭' }),
     ).toHaveAttribute('aria-checked', 'true');
     expect(
-      screen.queryByRole('button', { name: '准备口播转写' }),
+      screen.queryByRole('button', { name: '准备语音转写' }),
     ).not.toBeInTheDocument();
 
     await user.click(within(group).getByRole('radio', { name: '标准' }));
-    expect(screen.getByRole('button', { name: '准备口播转写' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: '保存草稿' }));
     expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
       body: { config: { dedupe: { voiceover: 'standard' } } },
@@ -668,7 +668,7 @@ describe('草稿编辑 · 口播准备面板', () => {
     });
     const before = h.estimateMutate.mock.calls.length;
 
-    await user.click(screen.getByRole('button', { name: '准备口播转写' }));
+    await user.click(screen.getByRole('button', { name: '准备语音转写' }));
 
     expect(h.prepareMutate).toHaveBeenCalledTimes(1);
     await waitFor(() =>
@@ -793,7 +793,7 @@ vi.mock('@/entities/library/ui/LibraryPicker', () => ({
 }));
 
 describe('草稿编辑 · 字幕与配乐', () => {
-  it('已有字幕/配乐原样回传；音量修改写进 PATCH body', async () => {
+  it('已有旧人工字幕原样回传且可移除（无上传入口）', async () => {
     const user = userEvent.setup();
     const subtitle = {
       format: 'srt' as const,
@@ -809,6 +809,11 @@ describe('草稿编辑 · 字幕与配乐', () => {
       },
     });
 
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(
+      screen.getByText(`已有人工字幕：a.srt（SRT，${subtitle.content.length} 字符）`),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '移除字幕' }));
     fireEvent.change(screen.getByLabelText('配乐音量（%）'), {
       target: { value: '60' },
     });
@@ -817,10 +822,50 @@ describe('草稿编辑 · 字幕与配乐', () => {
     expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
       body: {
         config: {
-          subtitle: { name: 'a.srt', content: subtitle.content },
+          subtitle: null,
           music: { assetId: 'audio_1', volume: 0.6 },
         },
       },
     });
+  });
+
+  it('未触碰旧人工字幕时保存仍原样回传', async () => {
+    const user = userEvent.setup();
+    const subtitle = {
+      format: 'srt' as const,
+      content: '1\n00:00:00,000 --> 00:00:01,000\nhi',
+      name: 'old.srt',
+    };
+    renderModal({
+      ...ORDER,
+      config: { ...ORDER.config, subtitle },
+    });
+
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+
+    expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
+      body: { config: { subtitle } },
+    });
+  });
+
+  it('已有自动字幕草稿显示开关开', () => {
+    renderModal({
+      ...ORDER,
+      config: { ...ORDER.config, subtitle: { mode: 'auto' } },
+    });
+
+    expect(
+      screen.getByRole('checkbox', { name: '自动字幕（语音识别）' }),
+    ).toBeChecked();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('口播关 + 自动字幕时显示语音转写面板', () => {
+    renderModal({
+      ...ORDER,
+      config: { ...ORDER.config, subtitle: { mode: 'auto' } },
+    });
+
+    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeVisible();
   });
 });

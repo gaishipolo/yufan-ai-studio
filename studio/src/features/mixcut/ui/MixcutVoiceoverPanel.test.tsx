@@ -83,7 +83,7 @@ function renderPanel(
   return render(
     <MixcutVoiceoverPanel
       productId="prod_1"
-      voiceover="standard"
+      asrEnabled
       preparation={preparationOf()}
       {...overrides}
     />,
@@ -100,23 +100,27 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('口播准备面板（受控）', () => {
-  it('voiceover=off 时不渲染', () => {
-    const { container } = renderPanel({ voiceover: 'off' });
+describe('语音转写面板（受控）', () => {
+  it('asrEnabled=false 时不渲染', () => {
+    const { container } = renderPanel({ asrEnabled: false });
     expect(container).toBeEmptyDOMElement();
   });
 
   it('无产品时按钮禁用', () => {
     renderPanel({ productId: undefined });
-    expect(screen.getByRole('button', { name: '准备口播转写' })).toBeDisabled();
-    expect(screen.getByText(/先选择产品/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeDisabled();
+    expect(screen.getByText('先选择产品，才能准备语音转写。')).toBeInTheDocument();
   });
 
   it('点击准备调用 run(false)，展示固定高度状态区与轮询文案', () => {
     const preparation = preparationOf({ status: PENDING, polling: true });
     renderPanel({ preparation });
 
-    fireEvent.click(screen.getByRole('button', { name: '准备口播转写' }));
+    expect(screen.getByText('语音转写')).toBeInTheDocument();
+    expect(
+      screen.getByText('口播去重与自动字幕只使用已转写素材；未准备会少条'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '准备语音转写' }));
 
     expect(preparation.run).toHaveBeenCalledTimes(1);
     expect(preparation.run).toHaveBeenCalledWith(false);
@@ -136,7 +140,7 @@ describe('口播准备面板（受控）', () => {
 
   it('准备中按钮 loading/禁用由 hook pending 驱动', () => {
     renderPanel({ preparation: preparationOf({ pending: true }) });
-    expect(screen.getByRole('button', { name: '准备口播转写' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeDisabled();
   });
 
   it.each([400, 503])('prepare %s 错误由 hook 的 error 驱动', (code) => {
@@ -144,7 +148,7 @@ describe('口播准备面板（受控）', () => {
       preparation: preparationOf({ error: `后端原因 ${code}` }),
     });
 
-    expect(screen.getByText('准备口播转写失败')).toBeInTheDocument();
+    expect(screen.getByText('准备语音转写失败')).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`后端原因 ${code}`))).toBeInTheDocument();
   });
 

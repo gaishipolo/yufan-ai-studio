@@ -110,7 +110,7 @@
         "tags": [
           "混剪"
         ],
-        "summary": "准备口播候选池的转写（只入队，不等待）",
+        "summary": "准备语音转写候选池（口播去重/自动字幕共用；只入队，不等待）",
         "operationId": "prepare_voiceover_api_v1_mixcut_orders_voiceover_prepare_post",
         "requestBody": {
           "content": {
@@ -24068,6 +24068,15 @@
       },
       "MixcutSubtitle": {
         "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "auto"
+            ],
+            "title": "Mode",
+            "default": "manual"
+          },
           "format": {
             "type": "string",
             "enum": [
@@ -24094,11 +24103,35 @@
             "maxLength": 200,
             "title": "Name",
             "default": ""
+          },
+          "asrModelVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asrmodelversion"
+          },
+          "asrLanguage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asrlanguage"
           }
         },
         "type": "object",
         "title": "MixcutSubtitle",
-        "description": "工单字幕（ADR-0006）：文本随 config 存，渲染时烧录。\n\n`content` 在**列表响应**里会被剥离为 None（保留 format/name），避免每页\n12 条 × 200KB 的体积；详情/审片仍返回完整文本。"
+        "description": "工单字幕（ADR-0006 / ADR-0016）：文本随 config 存，渲染时烧录。\n\n`mode` 缺省 `manual`：旧数据（无 mode 字段）按人工字幕读取，行为不变；\n`mode=\"auto\"` 表示自动字幕（素材语音转写，渲染时生成 SRT）。\n`asr_model_version` / `asr_language` 仅由服务端在 auto 模式固化写入\n（建单 / 改草稿时），请求里的值不被信任。\n`content` 在**列表响应**里会被剥离为 None（保留 format/name），避免每页\n12 条 × 200KB 的体积；详情/审片仍返回完整文本。"
       },
       "MixcutTagCreateIn": {
         "properties": {
@@ -24316,7 +24349,7 @@
           "productId"
         ],
         "title": "MixcutVoiceoverPrepareIn",
-        "description": "口播预转写：与 estimate/create 同一产品/框架/config 解析路径。"
+        "description": "语音转写准备（口播去重/自动字幕共用）：与 estimate/create 同一产品/框架/config 解析路径。"
       },
       "MixcutVoiceoverStatusOut": {
         "properties": {
@@ -24397,7 +24430,7 @@
           "language"
         ],
         "title": "MixcutVoiceoverStatusOut",
-        "description": "prepare 的计数与状态；重复 POST 同一请求即可轮询。"
+        "description": "prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕开。\n\n重复 POST 同一请求即可轮询。"
       },
       "MixcutVoiceoverTermOut": {
         "properties": {

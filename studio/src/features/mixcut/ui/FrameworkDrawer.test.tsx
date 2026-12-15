@@ -309,7 +309,7 @@ describe('框架管理 · 视觉扰动档位', () => {
       within(group).getByRole('radio', { name: '关闭' }),
     ).toHaveAttribute('aria-checked', 'true');
     expect(
-      screen.queryByRole('button', { name: '准备口播转写' }),
+      screen.queryByRole('button', { name: '准备语音转写' }),
     ).not.toBeInTheDocument();
 
     await user.click(within(group).getByRole('radio', { name: '标准' }));

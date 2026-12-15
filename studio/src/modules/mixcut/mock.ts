@@ -367,9 +367,11 @@ export const routes: MockRoute[] = [
         maxDurationSec: Math.min(15 * segmentCount, cutMaxDurationSec),
         cutMaxDurationSec,
         globalCutMaxDurationSec: DEMO_GLOBAL_CUT_MAX_DURATION_SEC,
-        voiceover: (config?.dedupe?.voiceover ?? 'off') !== 'off'
-          ? { ...DEMO_VOICEOVER_STATUS, enabled: true }
-          : null,
+        voiceover:
+          (config?.dedupe?.voiceover ?? 'off') !== 'off' ||
+          config?.subtitle?.mode === 'auto'
+            ? { ...DEMO_VOICEOVER_STATUS, enabled: true }
+            : null,
       };
     },
   },
@@ -382,7 +384,9 @@ export const routes: MockRoute[] = [
       const config = (ctx.body.config ?? null) as MixcutOrderConfig | null;
       return {
         ...DEMO_VOICEOVER_STATUS,
-        enabled: (config?.dedupe?.voiceover ?? 'off') !== 'off',
+        enabled:
+          (config?.dedupe?.voiceover ?? 'off') !== 'off' ||
+          config?.subtitle?.mode === 'auto',
       };
     },
   },

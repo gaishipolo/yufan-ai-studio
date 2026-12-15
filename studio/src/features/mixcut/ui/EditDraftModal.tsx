@@ -113,6 +113,8 @@ export function EditDraftModal({
     estimateOrder({ productId, config, cutCount });
   };
   const voiceoverMode = voiceoverModeOf(config);
+  const subtitleAuto = config.subtitle?.mode === 'auto';
+  const asrNeeded = voiceoverMode !== 'off' || subtitleAuto;
   const preparation = useVoiceoverPreparation({
     productId: productId || undefined,
     config,
@@ -120,8 +122,8 @@ export function EditDraftModal({
   });
   const { cancel: cancelPreparation } = preparation;
   useEffect(() => {
-    if (voiceoverMode === 'off') cancelPreparation();
-  }, [voiceoverMode, cancelPreparation]);
+    if (!asrNeeded) cancelPreparation();
+  }, [asrNeeded, cancelPreparation]);
   const poolCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const segment of estimate.data?.segments ?? []) {
@@ -238,7 +240,7 @@ export function EditDraftModal({
         />
         <MixcutVoiceoverPanel
           productId={productId || undefined}
-          voiceover={voiceoverMode}
+          asrEnabled={asrNeeded}
           preparation={preparation}
         />
         <OrderMediaFields

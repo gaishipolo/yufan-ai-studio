@@ -1,6 +1,5 @@
 import type { MixcutVoiceoverStatusOut } from '@/shared/api/schema';
 import { Button, Notice } from '@/shared/ui';
-import { type VoiceoverMode } from '../model/voiceover';
 import { type VoiceoverPreparation } from './useVoiceoverPreparation';
 
 const FAILED_PREVIEW = 5;
@@ -15,22 +14,22 @@ function Metric({ label, value }: { label: string; value: number }) {
 }
 
 /**
- * 口播转写准备面板（受控展示组件）。
+ * 语音转写准备面板（受控展示组件；口播去重与自动字幕共用）。
  *
  * 轮询与状态全部由 `useVoiceoverPreparation` 驱动；面板只负责渲染与触发
- * `run(retryFailed)`。`voiceover === 'off'` 时不渲染。状态区固定高度，
- * 计数变化不推动下方表单。
+ * `run(retryFailed)`。`asrEnabled === false`（口播 off 且自动字幕关）时不渲染。
+ * 状态区固定高度，计数变化不推动下方表单。
  */
 export function MixcutVoiceoverPanel({
   productId,
-  voiceover,
+  asrEnabled,
   preparation,
 }: {
   productId?: string;
-  voiceover: VoiceoverMode;
+  asrEnabled: boolean;
   preparation: VoiceoverPreparation;
 }) {
-  if (voiceover === 'off') return null;
+  if (!asrEnabled) return null;
 
   const { status, error, polling, pending, run } = preparation;
 
@@ -42,25 +41,25 @@ export function MixcutVoiceoverPanel({
   return (
     <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-panel-soft px-3 py-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-ink-soft">口播转写</span>
+        <span className="font-semibold text-ink-soft">语音转写</span>
         <Button
           size="sm"
           disabled={!productId || pending}
           loading={pending}
           onClick={() => run(false)}
         >
-          准备口播转写
+          准备语音转写
         </Button>
         <span className="text-meta text-ink-mute">
-          提交将只使用已转写素材；未准备会少条
+          口播去重与自动字幕只使用已转写素材；未准备会少条
         </span>
       </div>
 
       {!productId && (
-        <p className="text-meta text-ink-mute">先选择产品，才能准备口播转写。</p>
+        <p className="text-meta text-ink-mute">先选择产品，才能准备语音转写。</p>
       )}
       {error && (
-        <Notice tone="error" title="准备口播转写失败">
+        <Notice tone="error" title="准备语音转写失败">
           {error}
         </Notice>
       )}
@@ -72,7 +71,7 @@ export function MixcutVoiceoverPanel({
         className="h-32 overflow-auto rounded-sm bg-panel px-3 py-2 text-meta"
       >
         {!status ? (
-          <p className="text-ink-mute">尚未准备口播转写；首次使用请先准备。</p>
+          <p className="text-ink-mute">尚未准备语音转写；首次使用请先准备。</p>
         ) : (
           <StatusBody
             status={status}
@@ -134,7 +133,7 @@ function StatusBody({
       </p>
       {(status.noAudio ?? 0) > 0 && (
         <p className="text-ink-mute">
-          无音轨素材 {status.noAudio} 条不参与口播判重。
+          无音轨素材 {status.noAudio} 条不参与口播判重，也不会生成自动字幕。
         </p>
       )}
       {failedIds.length > 0 && (

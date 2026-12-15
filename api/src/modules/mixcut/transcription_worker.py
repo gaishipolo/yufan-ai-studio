@@ -135,7 +135,7 @@ async def _fail(
     asset_id: str, model_version: str, language: str, message: str
 ) -> None:
     logger.warning(
-        "口播转写失败 asset=%s version=%s: %s",
+        "语音转写失败 asset=%s version=%s: %s",
         asset_id,
         model_version,
         message,

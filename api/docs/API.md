@@ -1743,7 +1743,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/orders/estimate` | 预估能出几条 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/pool-preview` | 某段的候选池明细（补充/取消用） | 🔒 |
 | `GET` | `/api/v1/mixcut/orders/summary` | 任务中心：工单轻量摘要 | 🔒 |
-| `POST` | `/api/v1/mixcut/orders/voiceover-prepare` | 准备口播候选池的转写（只入队，不等待） | 🔒 |
+| `POST` | `/api/v1/mixcut/orders/voiceover-prepare` | 准备语音转写候选池（口播去重/自动字幕共用；只入队，不等待） | 🔒 |
 | `GET` | `/api/v1/mixcut/orders/{order_id}` | 混剪工单详情 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/orders/{order_id}` | 编辑草稿 | 🔒 |
 | `POST` | `/api/v1/mixcut/orders/{order_id}/cancel` | 取消工单 | 🔒 |
@@ -2805,7 +2805,7 @@ LLM 配置页的「素材分类测试」。
 
 #### `POST /api/v1/mixcut/orders/voiceover-prepare`
 
-**准备口播候选池的转写（只入队，不等待）**
+**准备语音转写候选池（口播去重/自动字幕共用；只入队，不等待）**
 
 **请求体** `MixcutVoiceoverPrepareIn`
 
@@ -8381,16 +8381,23 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 
 ### `MixcutSubtitle`
 
-工单字幕（ADR-0006）：文本随 config 存，渲染时烧录。
+工单字幕（ADR-0006 / ADR-0016）：文本随 config 存，渲染时烧录。
 
+`mode` 缺省 `manual`：旧数据（无 mode 字段）按人工字幕读取，行为不变；
+`mode="auto"` 表示自动字幕（素材语音转写，渲染时生成 SRT）。
+`asr_model_version` / `asr_language` 仅由服务端在 auto 模式固化写入
+（建单 / 改草稿时），请求里的值不被信任。
 `content` 在**列表响应**里会被剥离为 None（保留 format/name），避免每页
 12 条 × 200KB 的体积；详情/审片仍返回完整文本。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `mode` | `"manual" \| "auto"` | 否 |  |
 | `format` | `"srt" \| "text"` | 否 |  |
 | `content` | `string \| null` | 否 |  |
 | `name` | `string` | 否 |  |
+| `asrModelVersion` | `string \| null` | 否 |  |
+| `asrLanguage` | `string \| null` | 否 |  |
 
 ### `MixcutTagCreateIn`
 
@@ -8447,7 +8454,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 
 ### `MixcutVoiceoverPrepareIn`
 
-口播预转写：与 estimate/create 同一产品/框架/config 解析路径。
+语音转写准备（口播去重/自动字幕共用）：与 estimate/create 同一产品/框架/config 解析路径。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -8458,7 +8465,9 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 
 ### `MixcutVoiceoverStatusOut`
 
-prepare 的计数与状态；重复 POST 同一请求即可轮询。
+prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕开。
+
+重复 POST 同一请求即可轮询。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|

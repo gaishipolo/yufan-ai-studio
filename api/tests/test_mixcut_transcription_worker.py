@@ -1,4 +1,4 @@
-"""口播转写 worker：幂等、claim、失败落库、无音轨与启动恢复。"""
+"""语音转写 worker：幂等、claim、失败落库、无音轨与启动恢复。"""
 
 from __future__ import annotations
 

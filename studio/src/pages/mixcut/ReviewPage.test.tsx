@@ -372,6 +372,21 @@ describe('审片 · 媒体信息', () => {
     expect(screen.queryByText(/后续支持/)).not.toBeInTheDocument();
     expect(screen.queryByText('正文不展示')).not.toBeInTheDocument();
   });
+
+  it('自动字幕显示「字幕：自动字幕（语音识别）」', () => {
+    const order = orderOf({
+      config: {
+        schemaVersion: 2,
+        segments: [],
+        subtitle: { mode: 'auto', format: 'srt', content: null, name: '' },
+      },
+    });
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
+    renderPage('/mixcut/review?order=o1');
+
+    expect(screen.getByText('字幕：自动字幕（语音识别）')).toBeInTheDocument();
+  });
 });
 
 describe('审片 · 生成人与类别上下文', () => {

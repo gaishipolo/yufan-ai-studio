@@ -1,4 +1,4 @@
-"""口播转写缓存、句级判重与候选池过滤。
+"""语音转写缓存、句级判重与候选池过滤。
 
 缓存键 = `(library_asset_id, model, model_version, language)`；只有
 `succeeded` 可以被选材读取。C1b 的归一化/切句/窗口判重都是纯函数，
@@ -297,11 +297,11 @@ class VoiceoverPoolFilter:
         parts: list[str] = []
         if self.waiting:
             parts.append(
-                f"口播转写未完成：待转写 {self.waiting} 条；请先准备口播转写"
+                f"语音转写未完成：待转写 {self.waiting} 条；请先准备语音转写"
             )
         if self.failed:
             parts.append(
-                f"口播转写失败：转写失败 {self.failed} 条；请重试或关闭口播去重"
+                f"语音转写失败：转写失败 {self.failed} 条；请重试，或关闭口播去重/自动字幕后继续"
             )
         return "；".join(parts)
 

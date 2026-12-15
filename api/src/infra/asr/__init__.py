@@ -64,13 +64,13 @@ def get_status() -> AsrStatus:
     )
     if provider == "off":
         return AsrStatus(
-            **base, available=False, reason="口播转写已关闭（ASR_PROVIDER=off）"
+            **base, available=False, reason="语音转写已关闭（ASR_PROVIDER=off）"
         )
     if provider != "local":
         return AsrStatus(
             **base,
             available=False,
-            reason=f"口播转写 provider={provider!r} 暂不支持，请使用 local 或 off",
+            reason=f"语音转写 provider={provider!r} 暂不支持，请使用 local 或 off",
         )
     missing = [
         name

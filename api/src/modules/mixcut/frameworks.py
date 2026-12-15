@@ -152,16 +152,28 @@ class MixcutFrameworkConfig(CamelModel):
     dedupe: MixcutDedupe = Field(default_factory=MixcutDedupe)
 
 
-class MixcutSubtitle(CamelModel):
-    """工单字幕（ADR-0006）：文本随 config 存，渲染时烧录。
+#: 字幕来源模式（ADR-0016）：manual=旧工单的人工字幕；auto=素材语音自动字幕。
+SubtitleMode = Literal["manual", "auto"]
 
+
+class MixcutSubtitle(CamelModel):
+    """工单字幕（ADR-0006 / ADR-0016）：文本随 config 存，渲染时烧录。
+
+    `mode` 缺省 `manual`：旧数据（无 mode 字段）按人工字幕读取，行为不变；
+    `mode="auto"` 表示自动字幕（素材语音转写，渲染时生成 SRT）。
+    `asr_model_version` / `asr_language` 仅由服务端在 auto 模式固化写入
+    （建单 / 改草稿时），请求里的值不被信任。
     `content` 在**列表响应**里会被剥离为 None（保留 format/name），避免每页
     12 条 × 200KB 的体积；详情/审片仍返回完整文本。
     """
 
+    mode: SubtitleMode = "manual"
     format: Literal["srt", "text"] = "srt"
     content: str | None = Field(default=None, max_length=200_000)
     name: str = Field(default="", max_length=200)
+    #: 服务端写入（仅 auto）：建单 / 改草稿时固化，worker 按此读转写缓存。
+    asr_model_version: str | None = Field(default=None, max_length=80)
+    asr_language: str | None = Field(default=None, max_length=16)
 
     @field_validator("content")
     @classmethod

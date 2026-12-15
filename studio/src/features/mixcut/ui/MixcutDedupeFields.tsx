@@ -62,7 +62,7 @@ export function MixcutDedupeFields({
   const voiceoverPrefix = context === 'framework' ? '这份配方：' : '';
   const voiceoverHint =
     voiceover === 'standard'
-      ? `${voiceoverPrefix}标准：单句或相邻 2 句相似度 ≥0.85、至少 6 字；提交只使用已转写素材，首次使用需先准备口播转写。`
+      ? `${voiceoverPrefix}标准：单句或相邻 2 句相似度 ≥0.85、至少 6 字；提交只使用已转写素材，首次使用需先准备语音转写。`
       : voiceover === 'strict'
         ? `${voiceoverPrefix}严格：相似度 ≥0.80、至少 5 字；更容易判重，短句误报可能增加；提交只使用已转写素材。`
         : '';

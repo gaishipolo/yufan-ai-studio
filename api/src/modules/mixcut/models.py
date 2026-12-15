@@ -217,7 +217,7 @@ class MixcutCut(Base, UUIDMixin, TimestampMixin):
 
 
 class MixcutAssetTranscript(Base, TimestampMixin):
-    """口播转写缓存：复合键 = 原片 + 模型 + 模型版本 + 语言。
+    """语音转写缓存：复合键 = 原片 + 模型 + 模型版本 + 语言。
 
     只读 `succeeded`；pending/running/failed 都不可用于选材。缓存键包含模型版本，
     换模型/精度/beam/vad/包版本后旧文本不会被误当新结果。空文本 + succeeded
