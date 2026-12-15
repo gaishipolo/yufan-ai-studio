@@ -64,3 +64,32 @@ def test_terminal_states_pass_through_and_unknown_ones_stay_unmapped() -> None:
     ]
 
     assert _statuses(cases) == ["generated", "failed", "timeout", None]
+
+
+def test_submit_failure_classification_separates_rejection_from_unknown() -> None:
+    """业务码失败=明确拒绝（没建单没扣费）；超时/HTTP/无 task_id=回执未知。
+
+    2026-12-14 任务 03b5560b 的真实故障：上游回 1200000136「算力不足」被
+    一律归成 submission_unknown，用户看到「可能已扣费、核对账单二选一」，
+    而实际是同步拒绝、根本没建单。两类的处理方向相反，必须分开。
+    """
+    cases = [
+        "LibTV business code 1200000136 (算力不足); no retry",  # → rejected
+        "LibTV business code 12345 (其他业务错误)",  # → rejected
+        "LibTV HTTP 500: internal error",  # → unknown
+        "This operation was aborted",  # 超时 → unknown
+        "Submission returned no task_id",  # → unknown
+        "some text mentioning LibTV business code inline",  # 非开头 → unknown
+    ]
+    script = (
+        f"import({json.dumps(BRIDGE.as_uri())}).then(m => {{"
+        f"console.log(JSON.stringify({json.dumps(cases)}.map(r => m.classifySubmitFailure(r))));"
+        "});"
+    )
+    completed = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert completed.returncode == 0, completed.stderr[-400:]
+    assert json.loads(completed.stdout) == [
+        "rejected", "rejected", "unknown", "unknown", "unknown", "unknown"
+    ]

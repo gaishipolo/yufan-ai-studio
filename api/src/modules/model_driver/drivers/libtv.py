@@ -55,6 +55,7 @@ from modules.model_driver.libtv.models import (
     resolve_libtv_profile,
 )
 from modules.model_driver.libtv.reconcile import reconcile as reconcile_state
+from modules.model_driver.libtv.reconcile import release_rejected
 from modules.model_driver.libtv.routes import router as libtv_routes
 from modules.model_driver.libtv.schema import (
     LibTvAccountOut,
@@ -429,7 +430,18 @@ class LibTVProvider:
         if generic and previous.status == "waiting_free":
             raise _waiting_free_error(previous)
         if generic and previous.status == "service_error" and previous.last_error:
-            raise BadRequest(f"{previous.last_error}；未提交生成")
+            if previous.error_code == "SUBMISSION_REJECTED":
+                # 上游明确拒绝（算力不足等业务码）：没建单也没扣费，与「回执未知」
+                # 是两回事。这类档案落 service_error 只为透出真实原因，不该被
+                # reconcile 的二选一账单核对流程锁死。原因消除后点重试，安全地
+                # 复位到 uploaded 再走 submitCredits——那一步会重新读 request.json、
+                # 重新取令牌、重新估价、重新 create，不会复用失败请求。
+                previous = release_rejected(previous)
+                await asyncio.to_thread(executor.save_state, path, previous)
+            else:
+                # 其它 service_error（积分队列报价为 0、适配器未接入等）仍需
+                # 人工核对账号权益，原样透出原因，不自动重提。
+                raise BadRequest(f"{previous.last_error}；未提交生成")
         if previous.status != "uploaded":
             raise BadRequest("输入尚未完成上传审核，请先继续准备")
         result = await executor.execute_stage(value, "submit")

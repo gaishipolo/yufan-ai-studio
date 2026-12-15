@@ -19,7 +19,7 @@ import pytest
 
 from core.exceptions import BadRequest, RateLimited
 from modules.model_driver.drivers.libtv import _stage_failure, _uncertain_hint
-from modules.model_driver.libtv.reconcile import reconcile
+from modules.model_driver.libtv.reconcile import reconcile, release_rejected
 from modules.model_driver.libtv.state import ExecutorResult, LibTVState
 
 RUN = "a" * 32
@@ -267,3 +267,39 @@ def test_cli_auto_verdict_refuses_when_created_at_is_missing(tmp_path: Path) -> 
 
     verdict = asyncio.run(_auto_verdict(tmp_path, before))
     assert verdict.action == "unknown"
+
+
+# --------------------------------------------------------------------------- #
+# 明确业务拒绝：算力不足等没建单没扣费的失败，不该走账单二选一
+# --------------------------------------------------------------------------- #
+def test_release_rejected_restores_uploaded_without_charging_check() -> None:
+    """上游明确拒绝（SUBMISSION_REJECTED）解封后可直接重提，不需查账单。"""
+    rejected = LibTVState(
+        id=RUN,
+        status="service_error",
+        error_code="SUBMISSION_REJECTED",
+        last_error="上游拒绝提交（未建单未扣费）：LibTV business code 1200000136 (算力不足)",
+        browser_url=ACCOUNT,
+    )
+    after = release_rejected(rejected)
+
+    assert after.status == "uploaded"
+    assert after.error_code is None and after.last_error is None
+    assert after.task_id is None
+
+
+def test_release_rejected_refuses_other_errors_and_existing_task() -> None:
+    """别的 service_error 与已有 task_id 的档案都不能按明确拒绝解封。"""
+    other = LibTVState(id=RUN, status="service_error", error_code=None, browser_url=ACCOUNT)
+    with pytest.raises(BadRequest):
+        release_rejected(other)
+
+    charged = LibTVState(
+        id=RUN,
+        status="service_error",
+        error_code="SUBMISSION_REJECTED",
+        task_id="upstream-1",
+        browser_url=ACCOUNT,
+    )
+    with pytest.raises(BadRequest):
+        release_rejected(charged)

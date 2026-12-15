@@ -26,11 +26,40 @@ from dataclasses import dataclass, field
 from core.exceptions import BadRequest
 from modules.model_driver.libtv.state import LibTVState
 
-__all__ = ["RECONCILABLE", "AutoVerdict", "auto_verdict", "reconcile"]
+__all__ = ["RECONCILABLE", "AutoVerdict", "auto_verdict", "reconcile", "release_rejected"]
 
 #: 需要人工核对的起点。`success` 不必解封（已经出片）；上游自己判的 `failed`
 #: 也不放行 —— 那种情况重新提交会再花一次钱，该由人决定是不是新建任务。
 RECONCILABLE = frozenset({"submission_unknown", "submitting"})
+
+
+def release_rejected(state: LibTVState) -> LibTVState:
+    """解封「上游明确拒绝」的档案，回到可重提的 `uploaded`。
+
+    `service_error + error_code=SUBMISSION_REJECTED` 是上游同步回业务失败码
+    （如 1200000136 算力不足）—— 没建单、没扣费，与 `submission_unknown`
+    那种「请求发出、回执未知、可能已扣费」完全不同。因此它不该走查账单的
+    人工对账，而可以在原因消除后安全重提：保持 RECONCILIABLE 不变，正是
+    为了避免把确定没扣费的任务也塞进「二选一核对账单」的误导流程。
+
+    重提本身不在这里发生：本函数只做状态迁移，由调用方 save_state 写回后
+    继续 submitCredits —— 那一步会重新读 request.json、重新取令牌、重新估价，
+    不会复用上一次的失败请求。
+    """
+    if state.error_code != "SUBMISSION_REJECTED":
+        raise BadRequest(
+            f"档案 error_code 不是 SUBMISSION_REJECTED（当前 {state.error_code}），"
+            "不能按明确拒绝解封"
+        )
+    if state.task_id:
+        raise BadRequest(
+            f"档案已有上游 task_id {state.task_id}，不该按未建单解封；"
+            "请直接查询该任务"
+        )
+    return state.model_copy(
+        update={"status": "uploaded", "last_error": None, "error_code": None}
+    )
+
 
 _HINT = (
     "先到该账号的 LibTV 记录里核对这笔任务："

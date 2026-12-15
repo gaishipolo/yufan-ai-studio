@@ -603,3 +603,67 @@ def test_uploaded_state_does_not_reupload(
 
     assert result == "e" * 32 + ":up-2"
     assert stages == ["submit"], "已 uploaded 不应重跑 upload"
+
+
+def test_rejected_service_error_retries_after_safe_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """明确业务拒绝（算力不足等）重试时复位到 uploaded 并重跑 submit。
+
+    这类档案由 bridge 落 service_error + error_code=SUBMISSION_REJECTED，
+    真实原因透在 last_error（不再误导核对账单）。重试必须先安全复位——
+    上游明确拒绝=没建单没扣费——否则 bridge 的 status 闸门会一直拒绝重提。
+    """
+    from infra.ai.base import Capability, GenerationRequest
+    from modules.model_driver.drivers import libtv as driver_mod
+    from modules.model_driver.libtv import executor
+    from modules.model_driver.libtv.state import ExecutorResult
+
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "inputs/request.json").write_text("{}", encoding="utf-8")
+    holder = {
+        "meta": LibTVState(
+            id="f" * 32,
+            status="service_error",
+            error_code="SUBMISSION_REJECTED",
+            last_error="上游拒绝提交（未建单未扣费）：LibTV business code 1200000136 (算力不足)",
+            created_at=SINCE,
+            browser_url="http://127.0.0.1:9411",
+        )
+    }
+    stages: list[str] = []
+    saved: list[LibTVState] = []
+
+    async def fake_materialize(request: GenerationRequest) -> None:
+        return None
+
+    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+        stages.append(stage)
+        if stage == "submit":
+            holder["meta"] = holder["meta"].model_copy(update={"task_id": "up-retry"})
+        return ExecutorResult(code="OK", stage=stage)
+
+    def fake_save_state(path: Path, meta: LibTVState) -> None:
+        saved.append(meta)
+        holder["meta"] = meta
+
+    monkeypatch.setattr(driver_mod, "materialize", fake_materialize)
+    monkeypatch.setattr(executor, "run_path", lambda _: tmp_path)
+    monkeypatch.setattr(executor, "browser_for", lambda _: "http://127.0.0.1:9411")
+    monkeypatch.setattr(executor, "state", lambda _: holder["meta"])
+    monkeypatch.setattr(executor, "save_state", fake_save_state)
+    monkeypatch.setattr(executor, "execute_stage", fake_execute_stage)
+
+    req = GenerationRequest(
+        capability=Capability.VIDEO,
+        model="libtv-wan3-replacement",
+        prompt=PROMPT,
+        params={"billingMode": "credits"},
+        request_id="f" * 32,
+    )
+    result = asyncio.run(driver_mod.LibTVProvider()._submit_untracked(req))
+
+    assert result == "f" * 32 + ":up-retry"
+    assert stages == ["submit"], "复位后应直接重跑 submit，不重跑 upload"
+    assert len(saved) == 1 and saved[0].status == "uploaded"
+    assert saved[0].error_code is None and saved[0].last_error is None

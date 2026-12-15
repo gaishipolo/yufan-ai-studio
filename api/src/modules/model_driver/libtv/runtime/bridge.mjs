@@ -117,6 +117,17 @@ export function resolveStatus(progress) {
   return {0:'queued',1:'running',2:'generated',3:'failed',4:'timeout'}[progress?.status];
 }
 
+/* CreateTask 失败分两类，处理方向完全相反，不能混成一句「回执未知」：
+   - rejected：上游同步回了业务失败码（`LibTV business code N (msg); no retry`，
+     见 canvas-transport.mjs）。请求被明确拒绝、没建单也没扣费，是确定失败。
+     例如 1200000136「算力不足」——该透出真实原因，不该让人去核对账单。
+   - unknown：HTTP 错误、超时、拿到 code=0 却没 task_id。请求可能已发出，
+     回执未知、可能已扣费，必须交 reconcile 对账，绝不自动重提。
+   只认错误串开头的业务码，避免 HTTP 响应体里偶然出现的同名字样误判。 */
+export function classifySubmitFailure(reason) {
+  return /^LibTV business code \d+/.test(String(reason ?? '')) ? 'rejected' : 'unknown';
+}
+
 /* SMB 共享盘上 `writeFile(tmp) + rename` 偶发 EPERM/EBUSY：那是瞬时文件锁，
    不是任务失败。只重放「可重放的写状态」动作；其它异常原样抛出，绝不把写失败
    伪装成成功。重试仍失败就按原来的 ADAPTER_FAILED 处理。 */
@@ -242,8 +253,18 @@ export async function main() {
       await save(path.join(run, 'records/submission.json'), result);
     } catch (error) {
       /* 真实原因必须落盘：以前这里 `catch {}` 把上游的 4xx 与业务码全吞了，
-         档案只剩一句「unknown」，人只能靠猜。原因会一路带到任务详情的 errorMessage。 */
+         档案只剩一句「unknown」，人只能靠猜。原因会一路带到任务详情的 errorMessage。
+         关键是分类：明确业务拒绝（没建单没扣费）落 service_error 并透出业务文案；
+         只有真正的回执未知才落 submission_unknown 走 reconcile，别让用户去核对
+         一张根本不存在的账单。 */
       const reason = String(error?.message ?? error).slice(0, 300);
+      if (classifySubmitFailure(reason) === 'rejected') {
+        await update(run, {status: 'service_error', error_code: 'SUBMISSION_REJECTED',
+          last_error: `上游拒绝提交（未建单未扣费）：${reason}`});
+        const rejected = Error(`Submission rejected: ${reason}; not charged`);
+        rejected.code = 'SUBMISSION_REJECTED';
+        throw rejected;
+      }
       await update(run, {status: 'submission_unknown',
         last_error: `CreateTask unconfirmed: ${reason}`});
       throw Error(`Submission unknown: ${reason}; never automatically resubmit`);
@@ -405,7 +426,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   main().catch(async error => {
     const codes = {verify:'RELEASE_INVALID',login:'LOGIN_REQUIRED',upload:'UPLOAD_OR_AUDIT_FAILED',
       estimate:'ESTIMATE_UNAVAILABLE',submit:'SUBMISSION_UNCONFIRMED',poll:'POLL_FAILED',download:'DOWNLOAD_FAILED'};
-    const code = error?.code === 'EEXIST' ? 'RUN_LOCK_BUSY' : codes[stage] ?? 'ADAPTER_FAILED';
+    const code = error?.code === 'EEXIST' ? 'RUN_LOCK_BUSY'
+      : error?.code === 'SUBMISSION_REJECTED' ? 'SUBMISSION_REJECTED'
+      : codes[stage] ?? 'ADAPTER_FAILED';
     const {writeFile} = await import('node:fs/promises');
     const run = process.argv[3];
     // 只脱敏长凭证串（token/uuid/签名），保留可诊断的信息如 HTTP 状态、审计结论与出问题的文件。
