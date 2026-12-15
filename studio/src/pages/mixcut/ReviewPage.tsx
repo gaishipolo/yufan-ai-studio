@@ -4,13 +4,16 @@ import { domAnimation, LazyMotion, m, MotionConfig } from 'framer-motion';
 import { BadgeCheck } from 'lucide-react';
 import {
   useApproveAllMixcutCuts,
+  useMixcutCutSubtitle,
   useMixcutReviewDetail,
   useMixcutReviewSummaries,
   useMixcutTaxonomy,
   useRetryMixcutCut,
   useReviewMixcutCut,
+  useUpdateMixcutCutSubtitle,
 } from '@/entities/mixcut/api/task';
 import { useCan, useSubject } from '@/shared/access/use-access';
+import { ApiError, errorHttpStatus } from '@/shared/api/types';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime, formatDuration } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
@@ -22,6 +25,7 @@ import {
   EmptyState,
   ErrorState,
   Modal,
+  Notice,
   PageHeader,
   Panel,
   Skeleton,
@@ -29,6 +33,8 @@ import {
 } from '@/shared/ui';
 import { MixcutOrderCard } from '@/features/mixcut/ui/MixcutOrderCard';
 import { MixcutOrderCardSkeleton } from '@/features/mixcut/ui/MixcutOrderCardSkeleton';
+import { describeMixcutError } from '@/features/mixcut/model/errors';
+import { subtitleCueTimeLabel } from '@/features/mixcut/model/review';
 import { cutStatusLabel } from '@/features/mixcut/model/status';
 import { RenderVideo } from '@/features/mixcut/ui/RenderVideo';
 import { RenderErrorDialog } from '@/features/mixcut/ui/RenderErrorDialog';
@@ -100,7 +106,7 @@ export default function MixcutReviewPage() {
   const approvedCount = cuts.filter((cut) => cut.status === 'approved').length;
   const pendingCount = cuts.filter((cut) => cut.status === 'pending_review').length;
   const discardedCount = cuts.filter((cut) => cut.status === 'discarded').length;
-  // 重做/重试后 cut 进入 queued/rendering（失败则 failed）：既不是待审也不是已通过，
+  // 重做/重试/烧录/失败后 cut 进入 queued/rendering/failed：既不是待审也不是已通过，
   // 单独计数，避免「待审 0」看起来像什么都没发生。
   const remakingCount = cuts.filter((cut) =>
     ['queued', 'rendering', 'failed'].includes(cut.status),
@@ -115,6 +121,76 @@ export default function MixcutReviewPage() {
   });
   const selectedCut =
     visibleCuts.find((cut) => cut.id === selectedCutId) ?? visibleCuts[0] ?? null;
+
+  const subtitleAuto = order?.config.subtitle?.mode === 'auto';
+  const subtitleQuery = useMixcutCutSubtitle(
+    subtitleAuto && selectedCut ? selectedCut.id : null,
+  );
+  const updateSubtitle = useUpdateMixcutCutSubtitle();
+  const subtitleData = subtitleQuery.data;
+  const subtitleCues = subtitleData?.cues ?? [];
+  const serverTexts = useMemo(
+    () => (subtitleData?.cues ?? []).map((cue) => cue.text),
+    [subtitleData],
+  );
+  const [draftTexts, setDraftTexts] = useState<string[] | null>(null);
+  useEffect(() => {
+    setDraftTexts(null);
+  }, [selectedCut?.id, subtitleData?.version]);
+  const texts = draftTexts ?? serverTexts;
+  const dirty =
+    draftTexts !== null &&
+    texts.some((text, index) => text !== serverTexts[index]);
+  const subtitleEditable =
+    subtitleData?.editable === true && selectedCut?.status === 'pending_review';
+  const subtitleLoading = subtitleAuto && subtitleQuery.isPending;
+  const showSubtitleSection =
+    !!selectedCut &&
+    subtitleAuto &&
+    (selectedCut.status === 'pending_review' || subtitleCues.length > 0);
+
+  const handleSaveSubtitle = async (): Promise<boolean> => {
+    if (!selectedCut || !subtitleData) return false;
+    try {
+      await updateSubtitle.mutateAsync({
+        cutId: selectedCut.id,
+        body: { expectedVersion: subtitleData.version, texts },
+      });
+      setDraftTexts(null);
+      toast('字幕文本已保存');
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && errorHttpStatus(error.code) === 409) {
+        toast('字幕文本已被更新，请刷新后重试');
+        void subtitleQuery.refetch();
+      } else {
+        toast(describeMixcutError(error));
+      }
+      return false;
+    }
+  };
+
+  const handleApprove = async (cut: NonNullable<typeof selectedCut>) => {
+    if (dirty) {
+      const saved = await handleSaveSubtitle();
+      if (!saved) return;
+    }
+    review.mutate(
+      { id: cut.id, body: { decision: 'approve' } },
+      {
+        onSuccess: (nextOrder) => {
+          const nextCut = nextOrder?.cuts?.find((item) => item.id === cut.id);
+          toast(
+            !nextCut || nextCut.status === 'approved'
+              ? '已通过并入库'
+              : '已通过，正在处理字幕…',
+          );
+        },
+        onError: (error) =>
+          toast(error instanceof Error ? error.message : '通过失败'),
+      },
+    );
+  };
 
   const select = (id: string | null) => {
     const next = new URLSearchParams(params);
@@ -135,7 +211,7 @@ export default function MixcutReviewPage() {
         meta={
           order ? (
             `已通过 ${approvedCount} · 已驳回 ${discardedCount} · 待审 ${pendingCount}${
-              remakingCount > 0 ? ` · 重做中 ${remakingCount}` : ''
+              remakingCount > 0 ? ` · 处理中 ${remakingCount}` : ''
             } · 生成人 ${order.ownerName || '其他用户'}`
           ) : detailLoading ? (
             // 统计行等宽占位：不出现假业务数字，只保留一行高度。
@@ -363,9 +439,108 @@ export default function MixcutReviewPage() {
                               ? '这条生成失败'
                               : selectedCut.status === 'rendering' ||
                                   selectedCut.status === 'queued'
-                                ? '正在生成…'
+                                ? selectedCut.render?.kind === 'final'
+                                  ? '正在烧录字幕…'
+                                  : '正在生成…'
                                 : '这条成片没有可播放的视频'}
                       </div>
+                    </div>
+                  )}
+
+                  {selectedCut && showSubtitleSection && (
+                    <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-panel-soft px-3 py-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-ink-soft">识别文本</span>
+                        {subtitleEditable && !subtitleQuery.isPending && (
+                          <span className="text-meta text-ink-mute">
+                            {dirty ? '有未保存的修改' : '已保存'}
+                          </span>
+                        )}
+                      </div>
+                      {subtitleQuery.isPending ? (
+                        <p className="text-meta text-ink-mute">正在读取识别文本…</p>
+                      ) : subtitleQuery.isError ? (
+                        <Notice tone="error" title="识别文本加载失败">
+                          {subtitleQuery.error instanceof Error
+                            ? subtitleQuery.error.message
+                            : '请稍后重试。'}
+                          <div className="mt-2">
+                            <Button
+                              size="sm"
+                              onClick={() => void subtitleQuery.refetch()}
+                            >
+                              重试
+                            </Button>
+                          </div>
+                        </Notice>
+                      ) : !subtitleData ? null : subtitleEditable ? (
+                        subtitleCues.length === 0 ? (
+                          <p className="text-meta text-ink-mute">
+                            这条成片没有识别到语音文本
+                          </p>
+                        ) : (
+                          <>
+                            <div className="flex flex-col gap-1.5">
+                              {subtitleCues.map((cue, index) => (
+                                <div
+                                  key={`${cue.startSec}-${cue.endSec}-${index}`}
+                                  className="flex items-center gap-2"
+                                >
+                                  <span className="w-28 shrink-0 font-mono tabular-nums text-meta text-ink-mute">
+                                    {subtitleCueTimeLabel(cue.startSec, cue.endSec)}
+                                  </span>
+                                  <input
+                                    aria-label={`第 ${index + 1} 句字幕`}
+                                    maxLength={200}
+                                    value={texts[index] ?? ''}
+                                    onChange={(event) => {
+                                      const value = event.target.value;
+                                      const base = draftTexts ?? serverTexts;
+                                      setDraftTexts(
+                                        base.map((item, itemIndex) =>
+                                          itemIndex === index ? value : item,
+                                        ),
+                                      );
+                                    }}
+                                    className="focus-ring h-8 min-w-0 flex-1 rounded-md border border-line bg-panel px-2 text-xs text-ink outline-none"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex justify-end">
+                              <Button
+                                size="sm"
+                                disabled={!dirty || updateSubtitle.isPending}
+                                loading={updateSubtitle.isPending}
+                                onClick={() => void handleSaveSubtitle()}
+                              >
+                                保存文本
+                              </Button>
+                            </div>
+                          </>
+                        )
+                      ) : subtitleCues.length > 0 ? (
+                        <div className="flex flex-col gap-1">
+                          {subtitleCues.map((cue, index) => (
+                            <div
+                              key={`${cue.startSec}-${cue.endSec}-${index}`}
+                              className="flex items-start gap-2"
+                            >
+                              <span className="w-28 shrink-0 font-mono tabular-nums text-meta text-ink-mute">
+                                {subtitleCueTimeLabel(cue.startSec, cue.endSec)}
+                              </span>
+                              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-ink-soft">
+                                {cue.text}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : subtitleData.mode === 'auto' &&
+                        selectedCut.status === 'pending_review' ? (
+                        <p className="text-meta text-ink-mute">
+                          这条成片为旧版渲染，无识别文本可编辑
+                        </p>
+                      ) : null}
                     </div>
                   )}
 
@@ -437,18 +612,16 @@ export default function MixcutReviewPage() {
                         loading={
                           review.isPending && review.variables?.id === selectedCut.id
                         }
-                        onClick={() =>
-                          review.mutate(
-                            { id: selectedCut.id, body: { decision: 'approve' } },
-                            {
-                              onSuccess: () => toast('已通过并入库'),
-                              onError: (error) =>
-                                toast(
-                                  error instanceof Error ? error.message : '通过失败',
-                                ),
-                            },
-                          )
+                        disabled={
+                          subtitleLoading ||
+                          (review.isPending &&
+                            review.variables?.id === selectedCut.id) ||
+                          updateSubtitle.isPending
                         }
+                        title={
+                          subtitleLoading ? '识别文本加载中，请稍候' : undefined
+                        }
+                        onClick={() => void handleApprove(selectedCut)}
                       >
                         通过
                       </Button>
@@ -542,7 +715,7 @@ export default function MixcutReviewPage() {
                     {order?.config.subtitle ? (
                       <p className="mt-1 text-meta text-ink-mute">
                         {order.config.subtitle.mode === 'auto'
-                          ? '字幕：自动字幕（语音识别）'
+                          ? '字幕：自动字幕（语音识别）· 审片通过后烧录'
                           : `字幕：${order.config.subtitle.name || '未命名字幕'}（${(order.config.subtitle.format ?? 'srt').toUpperCase()}）`}
                       </p>
                     ) : null}

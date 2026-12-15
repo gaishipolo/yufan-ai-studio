@@ -214,6 +214,14 @@ class MixcutCut(Base, UUIDMixin, TimestampMixin):
     #: 工单内组合签名：assetId 集合排序去重后的 SHA-256（64 hex）。
     #: 旧行为 NULL（部分唯一索引不约束旧行）；不做一次性回填。
     combo_signature: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: 自动字幕识别文本（ADR-0017）：审片渲染成功时写入；NULL = 旧单/无文本。
+    subtitle_cues: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    #: 字幕文本版本（乐观锁）；编辑成功后 +1。
+    subtitle_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    subtitle_edited_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    subtitle_edited_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class MixcutAssetTranscript(Base, TimestampMixin):
@@ -304,6 +312,8 @@ class MixcutRender(Base, UUIDMixin, TimestampMixin):
     cut_id: Mapped[str] = mapped_column(String(32), nullable=False)
     order_id: Mapped[str] = mapped_column(String(32), nullable=False)
     attempt: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 渲染阶段（ADR-0017）：review=审片成片（默认）；final=通过后烧录字幕。
+    kind: Mapped[str] = mapped_column(String(16), default="review", nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="queued", nullable=False)
     progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     temp_key: Mapped[str] = mapped_column(String(300), default="", nullable=False)

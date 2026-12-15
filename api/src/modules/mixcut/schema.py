@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, field_validator
 
 from core.response import DEFAULT_PAGE_SIZE
 from core.schema import CamelModel, UtcDateTime
@@ -873,6 +873,8 @@ class MixcutPickOut(CamelModel):
 class MixcutRenderOut(CamelModel):
     id: str
     attempt: int
+    #: 渲染阶段（ADR-0017）：review=审片成片；final=通过后烧录字幕的终片。
+    kind: Literal["review", "final"] = "review"
     status: str
     progress: int
     video_url: str | None = None
@@ -881,6 +883,44 @@ class MixcutRenderOut(CamelModel):
     error: str = ""
     #: 结构化错误码（旧行可能为空串）；详情走 /renders/{id}/error。
     error_code: str = ""
+
+
+class MixcutCutSubtitleCueOut(CamelModel):
+    """一条识别文本 cue：时间点只读，只有文本可编辑。"""
+
+    start_sec: float
+    end_sec: float
+    text: str
+
+
+class MixcutCutSubtitleOut(CamelModel):
+    """审片字幕文本：时间点 + 文本 + 版本/编辑人；`editable` 由后端判定。"""
+
+    cut_id: str
+    order_id: str
+    mode: Literal["auto", "manual", "none"]
+    editable: bool
+    version: int
+    edited_by: str = ""
+    edited_at: UtcDateTime | None = None
+    cues: list[MixcutCutSubtitleCueOut] = Field(default_factory=list)
+
+
+class MixcutCutSubtitleUpdateIn(CamelModel):
+    """保存审片字幕文本：只接受版本号与等长文本数组（时间点不可改）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=0)
+    texts: list[str] = Field(max_length=500)
+
+    @field_validator("texts")
+    @classmethod
+    def _limit_each(cls, value: list[str]) -> list[str]:
+        for item in value:
+            if len(item) > 200:
+                raise ValueError("单句字幕最多 200 字")
+        return value
 
 
 class MixcutRenderErrorOut(CamelModel):

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -83,6 +83,13 @@ const VOICEOVER_READY: MixcutVoiceoverStatusOut = {
   enqueued: 0,
   failedAssetIds: [],
   failedTruncated: false,
+};
+
+const VOICEOVER_NOT_READY: MixcutVoiceoverStatusOut = {
+  ...VOICEOVER_READY,
+  succeeded: 0,
+  pending: 1,
+  ready: false,
 };
 
 const ORDER_WITH_LIMITS: MixcutOrderOut = {
@@ -619,7 +626,7 @@ describe('草稿编辑 · 视觉扰动档位', () => {
   });
 });
 
-describe('草稿编辑 · 口播准备面板', () => {
+describe('草稿编辑 · 口播自动准备', () => {
   it('旧草稿未动口播时保存写 voiceover=off（随新 dedupe 显式落盘）', async () => {
     const user = userEvent.setup();
     renderModal(ORDER);
@@ -633,7 +640,7 @@ describe('草稿编辑 · 口播准备面板', () => {
     expect(body.config.dedupe?.voiceover).toBe('off');
   });
 
-  it('旧草稿 voiceover 默认关且不渲染面板；选标准后保存 body=standard', async () => {
+  it('无手动准备按钮；选标准后自动触发 prepare 一次并可保存 standard', async () => {
     const user = userEvent.setup();
     renderModal(ORDER);
 
@@ -642,38 +649,115 @@ describe('草稿编辑 · 口播准备面板', () => {
       within(group).getByRole('radio', { name: '关闭' }),
     ).toHaveAttribute('aria-checked', 'true');
     expect(
-      screen.queryByRole('button', { name: '准备语音转写' }),
+      screen.queryByRole('button', { name: /准备.*语音转写/ }),
     ).not.toBeInTheDocument();
 
     await user.click(within(group).getByRole('radio', { name: '标准' }));
-    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeVisible();
+    await waitFor(() => expect(h.prepareMutate).toHaveBeenCalledTimes(1));
+    expect(h.prepareMutate.mock.calls[0][0]).toMatchObject({
+      productId: 'prod_1',
+      retryFailed: false,
+      config: { dedupe: { voiceover: 'standard' } },
+    });
+    expect(screen.queryByText(/尚未准备.*语音转写/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /准备.*语音转写/ }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '保存草稿' }));
     expect(h.updateMutate.mock.calls[0][0]).toMatchObject({
       body: { config: { dedupe: { voiceover: 'standard' } } },
     });
-    expect(h.prepareMutate).not.toHaveBeenCalled();
   });
 
-  it('准备完成后重新触发 estimate', async () => {
+  it('自动转写失败显示错误 Notice，重试在 failed>0 时带 retryFailed=true', async () => {
     const user = userEvent.setup();
     renderModal(ORDER);
+    let lastOptions: PrepareOptions | null = null;
+    h.prepareMutate.mockImplementation((_body, options) => {
+      lastOptions = options;
+    });
+
     await user.click(
       within(screen.getByRole('radiogroup', { name: '口播去重档位' })).getByRole(
         'radio',
         { name: '标准' },
       ),
     );
+    await waitFor(() => expect(h.prepareMutate).toHaveBeenCalledTimes(1));
+
+    act(() =>
+      lastOptions!.onSuccess({
+        ...VOICEOVER_READY,
+        succeeded: 0,
+        pending: 0,
+        running: 0,
+        failed: 2,
+        ready: false,
+        failedAssetIds: ['a1', 'a2'],
+      }),
+    );
+    expect(screen.getByText('有 2 条素材语音转写失败')).toBeInTheDocument();
+    expect(h.prepareMutate).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(h.prepareMutate).toHaveBeenCalledTimes(2);
+    expect(
+      (h.prepareMutate.mock.calls[1][0] as { retryFailed?: boolean }).retryFailed,
+    ).toBe(true);
+  });
+
+  it('自动转写完成后重新触发 estimate', async () => {
+    const user = userEvent.setup();
+    renderModal(ORDER);
+    const before = h.estimateMutate.mock.calls.length;
     h.prepareMutate.mockImplementation((_: unknown, options: PrepareOptions) => {
       options.onSuccess(VOICEOVER_READY);
     });
-    const before = h.estimateMutate.mock.calls.length;
 
-    await user.click(screen.getByRole('button', { name: '准备语音转写' }));
+    await user.click(
+      within(screen.getByRole('radiogroup', { name: '口播去重档位' })).getByRole(
+        'radio',
+        { name: '标准' },
+      ),
+    );
 
-    expect(h.prepareMutate).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(h.prepareMutate).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(h.estimateMutate.mock.calls.length).toBeGreaterThan(before),
     );
+    expect(
+      (h.estimateMutate.mock.calls.at(-1)?.[0] as { config?: { dedupe?: { voiceover?: string } } })
+        .config?.dedupe?.voiceover,
+    ).toBe('standard');
+  });
+
+  it('未就绪且 estimate 有缺口时禁用保存并显示进度', async () => {
+    h.estimate.current = estimateOf({
+      data: {
+        maxCuts: 0,
+        previewSeed: 'seed-1',
+        segments: [],
+        globalCutMaxDurationSec: 90,
+        voiceover: VOICEOVER_NOT_READY,
+        shortages: [
+          {
+            segmentKey: 's1',
+            available: 0,
+            missing: 1,
+            reason: '语音转写未完成：待转写 1 条',
+          },
+        ],
+      },
+    });
+    renderModal({
+      ...ORDER,
+      config: { ...ORDER.config, dedupe: { voiceover: 'standard' } },
+    });
+
+    await waitFor(() => expect(h.prepareMutate).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('正在自动转写语音…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled();
+    expect(screen.getByText(/语音转写未完成/)).toBeInTheDocument();
   });
 });
 
@@ -860,12 +944,20 @@ describe('草稿编辑 · 字幕与配乐', () => {
     expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
-  it('口播关 + 自动字幕时显示语音转写面板', () => {
+  it('口播关 + 自动字幕时自动触发 prepare 并显示进度，无手动准备按钮', async () => {
     renderModal({
       ...ORDER,
       config: { ...ORDER.config, subtitle: { mode: 'auto' } },
     });
 
-    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeVisible();
+    await waitFor(() => expect(h.prepareMutate).toHaveBeenCalledTimes(1));
+    expect(h.prepareMutate.mock.calls[0][0]).toMatchObject({
+      productId: 'prod_1',
+      retryFailed: false,
+    });
+    expect(
+      screen.queryByRole('button', { name: /准备.*语音转写/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('正在自动转写语音…')).toBeInTheDocument();
   });
 });

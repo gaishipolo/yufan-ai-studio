@@ -15,6 +15,13 @@ class MixcutStatus(StrEnum):
     COMPLETED = "completed"
 
 
+class MixcutRenderKind(StrEnum):
+    """渲染阶段（ADR-0017）：review=审片成片；final=通过后烧录字幕的终片。"""
+
+    REVIEW = "review"
+    FINAL = "final"
+
+
 ACTIVE_ORDER_STATUSES = (
     MixcutStatus.DRAFT,
     MixcutStatus.RENDERING,

@@ -111,3 +111,17 @@ export function countSelectedSkips(
       !validCategoryIds.has(draftOf(drafts, suggestion).categoryId),
   ).length;
 }
+
+function formatCueSeconds(seconds: number): string {
+  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  const tenths = Math.round(safe * 10);
+  const minutes = Math.floor(tenths / 600);
+  const remainder = tenths % 600;
+  const wholeSeconds = Math.floor(remainder / 10);
+  return `${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')}.${remainder % 10}`;
+}
+
+/** 审片字幕只读时间列：`mm:ss.s – mm:ss.s`（如 `00:00.0 – 00:01.5`）。 */
+export function subtitleCueTimeLabel(startSec: number, endSec: number): string {
+  return `${formatCueSeconds(startSec)} – ${formatCueSeconds(endSec)}`;
+}

@@ -6,6 +6,8 @@ import type {
   MixcutClassifySuggestionOut,
   MixcutClassifyTaskOut,
   MixcutClassifyTaskSummaryOut,
+  MixcutCutSubtitleCueOut,
+  MixcutCutSubtitleOut,
   MixcutEstimateOut,
   MixcutLimitsOut,
   MixcutOrderConfig,
@@ -319,6 +321,48 @@ function readCutCount(body: Record<string, unknown>): number {
     : 1;
 }
 
+interface DemoSubtitleState {
+  version: number;
+  cues: MixcutCutSubtitleCueOut[];
+  editedBy: string;
+  editedAt: string | null;
+}
+
+/* 审片字幕文本演示状态：按 cutId 记住 PATCH 后的文本与版本，GET 返回同一份。 */
+const demoSubtitleStates = new Map<string, DemoSubtitleState>();
+
+function subtitleStateFor(cutId: string): DemoSubtitleState {
+  let state = demoSubtitleStates.get(cutId);
+  if (!state) {
+    state = {
+      version: 0,
+      cues: [{ startSec: 0, endSec: 1.5, text: '示例字幕' }],
+      editedBy: '',
+      editedAt: null,
+    };
+    demoSubtitleStates.set(cutId, state);
+  }
+  return state;
+}
+
+function subtitleCutId(path: string): string {
+  return decodeURIComponent(path.split('/')[3] ?? 'demo_cut');
+}
+
+function subtitleOut(cutId: string): MixcutCutSubtitleOut {
+  const state = subtitleStateFor(cutId);
+  return {
+    cutId,
+    orderId: 'demo_order_pending',
+    mode: 'auto',
+    editable: true,
+    version: state.version,
+    editedBy: state.editedBy,
+    editedAt: state.editedAt,
+    cues: state.cues,
+  };
+}
+
 export const routes: MockRoute[] = [
   {
     method: 'GET',
@@ -460,6 +504,54 @@ export const routes: MockRoute[] = [
       DEMO_ORDER_SUMMARIES.filter((order) =>
         ['queued', 'rendering', 'pending_review'].includes(order.phase),
       ),
+  },
+  {
+    method: 'GET',
+    // 审片字幕识别文本：只读时间点 + 可编辑文本（演示固定一条 cue）。
+    pattern: /^\/mixcut\/cuts\/[^/]+\/subtitle$/,
+    handler: (ctx): MixcutCutSubtitleOut => subtitleOut(subtitleCutId(ctx.path)),
+  },
+  {
+    method: 'PATCH',
+    // 回显 PATCH 的 texts 为 cues 并 version+1；行数/长度/版本校验贴近后端。
+    pattern: /^\/mixcut\/cuts\/[^/]+\/subtitle$/,
+    handler: (ctx): MixcutCutSubtitleOut => {
+      const cutId = subtitleCutId(ctx.path);
+      const state = subtitleStateFor(cutId);
+      const expectedVersion = ctx.body.expectedVersion;
+      if (
+        typeof expectedVersion !== 'number' ||
+        !Number.isInteger(expectedVersion) ||
+        expectedVersion < 0
+      ) {
+        throw new HttpError(422, 'expectedVersion 必须是非负整数');
+      }
+      const texts = ctx.body.texts;
+      if (!Array.isArray(texts) || texts.some((item) => typeof item !== 'string')) {
+        throw new HttpError(422, 'texts 必须是字符串数组');
+      }
+      if (texts.length > 500) throw new HttpError(422, '字幕最多 500 句');
+      if (texts.some((item) => (item as string).length > 200)) {
+        throw new HttpError(422, '单句字幕最多 200 字');
+      }
+      if (texts.length !== state.cues.length) {
+        throw new HttpError(
+          400,
+          `字幕行数与原识别结果不一致：需要 ${state.cues.length} 行，收到 ${texts.length} 行`,
+        );
+      }
+      if (expectedVersion !== state.version) {
+        throw new HttpError(409, '字幕文本已被更新，请刷新后重试');
+      }
+      state.cues = state.cues.map((cue, index) => ({
+        ...cue,
+        text: (texts[index] as string).trim(),
+      }));
+      state.version += 1;
+      state.editedBy = 'demo';
+      state.editedAt = new Date().toISOString();
+      return subtitleOut(cutId);
+    },
   },
   {
     method: 'GET',

@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   MixcutClassifyApplyOut,
+  MixcutCutSubtitleOut,
   MixcutVoiceoverStatusOut,
   MixcutClassifyTaskOut,
   MixcutClassifyTaskSummaryOut,
@@ -22,6 +23,7 @@ import {
   useCopyMixcutAssets,
   useCopyMixcutFolder,
   useMixcutClassifyHistory,
+  useMixcutCutSubtitle,
   useMixcutReferencedLibraryIds,
   useMoveMixcutAssets,
   usePatchMixcutAsset,
@@ -30,6 +32,7 @@ import {
   useRetryMixcutCut,
   useReviewMixcutCut,
   useSubmitMixcutOrder,
+  useUpdateMixcutCutSubtitle,
   useUpdateMixcutDraft,
 } from './mixcut.queries';
 
@@ -513,5 +516,92 @@ describe('口播准备 mutation', () => {
     });
 
     expect(spy).toHaveBeenCalledWith(body);
+  });
+});
+
+describe('审片字幕文本 hooks', () => {
+  const SUBTITLE: MixcutCutSubtitleOut = {
+    cutId: 'cut1',
+    orderId: 'o1',
+    mode: 'auto',
+    editable: true,
+    version: 0,
+    editedBy: '',
+    editedAt: null,
+    cues: [{ startSec: 0, endSec: 1.5, text: '示例字幕' }],
+  };
+
+  function wrapperFor(client: QueryClient) {
+    return function Wrapper({ children }: { children: ReactNode }) {
+      return createElement(QueryClientProvider, { client }, children);
+    };
+  }
+
+  it('useMixcutCutSubtitle：cutId 为 null 不请求；有 cutId 时返回 cues', async () => {
+    const spy = vi.spyOn(mixcutApi, 'cutSubtitle').mockResolvedValue(SUBTITLE);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { result, rerender } = renderHook(
+      ({ cutId }: { cutId: string | null }) => useMixcutCutSubtitle(cutId),
+      { wrapper: wrapperFor(client), initialProps: { cutId: null as string | null } },
+    );
+
+    expect(spy).not.toHaveBeenCalled();
+
+    rerender({ cutId: 'cut1' });
+    await waitFor(() => expect(result.current.data?.cues).toEqual(SUBTITLE.cues));
+    expect(spy).toHaveBeenCalledWith('cut1');
+    expect(mixcutKeys.cutSubtitle('cut1')).toEqual([
+      ...mixcutKeys.all,
+      'cut-subtitle',
+      'cut1',
+    ]);
+  });
+
+  it('useMixcutCutSubtitle：enabled=false 时不请求', () => {
+    const spy = vi.spyOn(mixcutApi, 'cutSubtitle').mockResolvedValue(SUBTITLE);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    renderHook(() => useMixcutCutSubtitle('cut1', false), {
+      wrapper: wrapperFor(client),
+    });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('useUpdateMixcutCutSubtitle：PATCH body 透传、写回字幕缓存并失效 reviewDetail', async () => {
+    const updated: MixcutCutSubtitleOut = {
+      ...SUBTITLE,
+      version: 1,
+      editedBy: 'u1',
+      editedAt: '2026-12-15T00:00:00Z',
+      cues: [{ startSec: 0, endSec: 1.5, text: '改后字幕' }],
+    };
+    const spy = vi.spyOn(mixcutApi, 'updateCutSubtitle').mockResolvedValue(updated);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    client.setQueryData(mixcutKeys.cutSubtitle('cut1'), SUBTITLE);
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+    const { result } = renderHook(() => useUpdateMixcutCutSubtitle(), {
+      wrapper: wrapperFor(client),
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        cutId: 'cut1',
+        body: { expectedVersion: 0, texts: ['改后字幕'] },
+      });
+    });
+
+    expect(spy).toHaveBeenCalledWith('cut1', {
+      expectedVersion: 0,
+      texts: ['改后字幕'],
+    });
+    expect(client.getQueryData(mixcutKeys.cutSubtitle('cut1'))).toEqual(updated);
+    expect(invalidateSpy.mock.calls.map(([filters]) => filters?.queryKey)).toContainEqual(
+      mixcutKeys.reviewDetail('o1'),
+    );
   });
 });

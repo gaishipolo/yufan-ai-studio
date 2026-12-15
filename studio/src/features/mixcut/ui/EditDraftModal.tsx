@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   MixcutCategoryOut,
   MixcutOrderConfig,
@@ -16,14 +16,14 @@ import { describeMixcutError } from '../model/errors';
 import { clampWholeNumber } from '../model/number';
 import { Button, Modal, Notice } from '@/shared/ui';
 import { defaultOrderConfig, normalizeDedupe } from '../model/defaults';
-import { voiceoverModeOf } from '../model/voiceover';
+import { voiceoverModeOf, voiceoverPoolSignature } from '../model/voiceover';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
 import { MixcutDedupeFields } from './MixcutDedupeFields';
-import { MixcutVoiceoverPanel } from './MixcutVoiceoverPanel';
 import { OrderMediaFields } from './CustomOrderPanel';
 import { useVoiceoverPreparation } from './useVoiceoverPreparation';
+import { AsrAutoNotice } from './AsrAutoNotice';
 
 export function EditDraftModal({
   open,
@@ -120,10 +120,51 @@ export function EditDraftModal({
     config,
     onReady: retryEstimate,
   });
-  const { cancel: cancelPreparation } = preparation;
+  const {
+    cancel: cancelPreparation,
+    run: runPreparation,
+    polling: preparationPolling,
+    pending: preparationPending,
+    status: preparationStatus,
+    error: preparationError,
+  } = preparation;
+  const poolSignature = voiceoverPoolSignature(
+    productId || undefined,
+    undefined,
+    config,
+  );
+  const autoPreparedSigRef = useRef<string | null>(null);
   useEffect(() => {
     if (!asrNeeded) cancelPreparation();
   }, [asrNeeded, cancelPreparation]);
+  // 未就绪自动触发转写：同一池签名只自动触发一次（失败后需显式重试）。
+  useEffect(() => {
+    if (!asrNeeded || !productId || !estimate.data || estimate.isError) return;
+    if (estimate.data.voiceover?.ready === true) return;
+    if (preparationPolling || preparationPending) return;
+    if (autoPreparedSigRef.current === poolSignature) return;
+    autoPreparedSigRef.current = poolSignature;
+    runPreparation(false);
+  }, [
+    asrNeeded,
+    productId,
+    estimate.data,
+    estimate.isError,
+    poolSignature,
+    preparationPolling,
+    preparationPending,
+    runPreparation,
+  ]);
+  const asrFailed =
+    preparationError !== '' || (preparationStatus?.failed ?? 0) > 0;
+  const showAsrNotice =
+    asrNeeded &&
+    !!productId &&
+    (asrFailed ||
+      (!!estimate.data &&
+        !estimate.isError &&
+        estimate.data.voiceover?.ready !== true &&
+        preparationStatus?.ready !== true));
   const poolCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const segment of estimate.data?.segments ?? []) {
@@ -238,16 +279,21 @@ export function EditDraftModal({
           context="order"
           onChange={(dedupe) => setConfig((current) => ({ ...current, dedupe }))}
         />
-        <MixcutVoiceoverPanel
-          productId={productId || undefined}
-          asrEnabled={asrNeeded}
-          preparation={preparation}
-        />
         <OrderMediaFields
           config={config}
           onChange={(patch) => setConfig((current) => ({ ...current, ...patch }))}
         />
         <p className="text-meta text-ink-mute">预估仅供参考，以提交时素材为准</p>
+        {showAsrNotice && (
+          <AsrAutoNotice
+            status={preparationStatus}
+            error={preparationError}
+            onRetry={(retryFailed) => {
+              autoPreparedSigRef.current = poolSignature;
+              runPreparation(retryFailed);
+            }}
+          />
+        )}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
           <Button

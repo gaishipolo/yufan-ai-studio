@@ -18,6 +18,8 @@ import type {
   MixcutClassifyTaskIn,
   MixcutClassifyTaskOut,
   MixcutClassifyTaskSummaryOut,
+  MixcutCutSubtitleOut,
+  MixcutCutSubtitleUpdateIn,
   MixcutEstimateIn,
   MixcutEstimateOut,
   MixcutFolderCopyIn,
@@ -222,6 +224,10 @@ export const mixcutApi = {
   listReviewOrders: () => api.get<MixcutOrderOut[]>('/mixcut/review/orders'),
   reviewCut: (id: string, body: MixcutReviewIn) =>
     api.post<MixcutOrderOut>(`/mixcut/cuts/${id}/review`, body),
+  cutSubtitle: (cutId: string) =>
+    api.get<MixcutCutSubtitleOut>(`/mixcut/cuts/${cutId}/subtitle`),
+  updateCutSubtitle: (cutId: string, body: MixcutCutSubtitleUpdateIn) =>
+    api.patch<MixcutCutSubtitleOut>(`/mixcut/cuts/${cutId}/subtitle`, body),
   approveAll: (orderId: string) =>
     api.post<MixcutReviewBatchOut>(`/mixcut/orders/${orderId}/review/approve-all`),
   video: (renderId: string) =>

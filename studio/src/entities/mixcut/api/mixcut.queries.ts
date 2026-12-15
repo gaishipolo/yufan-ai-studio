@@ -16,6 +16,8 @@ import type {
   MixcutClassifyApplyOut,
   MixcutClassifyTaskIn,
   MixcutClassifyTaskOut,
+  MixcutCutSubtitleOut,
+  MixcutCutSubtitleUpdateIn,
   MixcutFolderCopyIn,
   MixcutFolderIn,
   MixcutFolderPatchIn,
@@ -63,6 +65,8 @@ export const mixcutKeys = {
   orders: (params: MixcutOrderListParams) => [...mixcutKeys.all, 'orders', params] as const,
   order: (id: string) => [...mixcutKeys.all, 'order', id] as const,
   reviewDetail: (id: string) => [...mixcutKeys.all, 'review-detail', id] as const,
+  cutSubtitle: (cutId: string) =>
+    [...mixcutKeys.all, 'cut-subtitle', cutId] as const,
   reuse: (id: string) => [...mixcutKeys.all, 'reuse', id] as const,
   poolPreview: (productId: string, segment: MixcutOrderSegment) =>
     [...mixcutKeys.all, 'pool-preview', productId, segment] as const,
@@ -521,6 +525,35 @@ export function usePrepareMixcutVoiceover() {
   return useMutation({
     mutationFn: (body: MixcutVoiceoverPrepareIn) =>
       mixcutApi.prepareVoiceover(body),
+  });
+}
+
+/** 审片字幕文本：仅自动字幕单请求；cutId 为空不请求。 */
+export function useMixcutCutSubtitle(cutId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: mixcutKeys.cutSubtitle(cutId ?? ''),
+    enabled: !!cutId && enabled,
+    queryFn: () => mixcutApi.cutSubtitle(cutId!),
+  });
+}
+
+/** 保存审片字幕文本：成功写回字幕缓存并刷新审片详情。 */
+export function useUpdateMixcutCutSubtitle() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      cutId,
+      body,
+    }: {
+      cutId: string;
+      body: MixcutCutSubtitleUpdateIn;
+    }) => mixcutApi.updateCutSubtitle(cutId, body),
+    onSuccess: (data: MixcutCutSubtitleOut) => {
+      client.setQueryData(mixcutKeys.cutSubtitle(data.cutId), data);
+      void client.invalidateQueries({
+        queryKey: mixcutKeys.reviewDetail(data.orderId),
+      });
+    },
   });
 }
 

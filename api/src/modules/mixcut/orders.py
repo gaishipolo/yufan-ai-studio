@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -26,7 +26,6 @@ from core.config import get_settings
 from core.context import CurrentUser
 from core.exceptions import AppError, BadRequest, Unavailable
 from core.logging import get_logger
-from core.ports.library_ingest import IngestRequest, get_library_ingest
 from core.ports.library_lookup import (
     LibraryAssetKind,
     LibraryAssetState,
@@ -44,7 +43,6 @@ from modules.mixcut import transcripts as transcript_cache
 from modules.mixcut.errors import (
     MixcutFrameworkForbidden,
     MixcutFrameworkNotFound,
-    MixcutIngestFailed,
     MixcutInsufficientAssets,
     MixcutInvalidFramework,
     MixcutOrderForbidden,
@@ -67,6 +65,7 @@ from modules.mixcut.frameworks import (
     load_framework_config,
     load_order_config,
 )
+from modules.mixcut.lifecycle import finish_order_if_done, ingest_cut_video
 from modules.mixcut.models import (
     MixcutCategory,
     MixcutCut,
@@ -90,6 +89,8 @@ from modules.mixcut.pools import (
 from modules.mixcut.scene import read_boundaries
 from modules.mixcut.schema import (
     MixcutCutOut,
+    MixcutCutSubtitleCueOut,
+    MixcutCutSubtitleOut,
     MixcutEstimateOut,
     MixcutOrderOut,
     MixcutOrderReuseOut,
@@ -111,10 +112,10 @@ from modules.mixcut.scope_config import ScopeLimits, get_scope_limits
 from modules.mixcut.service import validate_framework_config
 from modules.mixcut.status import (
     ACTIVE_CUT_STATUSES,
-    TERMINAL_CUT_STATUSES,
+    MixcutRenderKind,
     MixcutStatus,
 )
-from modules.mixcut.subtitle import is_valid_srt
+from modules.mixcut.subtitle import cues_from_records, is_valid_srt
 from modules.mixcut.transcripts import VoiceoverIndex
 
 logger = get_logger(__name__)
@@ -935,7 +936,18 @@ class MixcutOrderService:
         order.status = MixcutStatus.RENDERING
         order.error = ""
         order.state_version += 1
-        render = self._queue_render(cut, await self._next_attempt(cut.id))
+        latest_kind = (
+            await self.session.scalar(
+                select(MixcutRender.kind)
+                .where(MixcutRender.cut_id == cut.id)
+                .order_by(MixcutRender.attempt.desc())
+                .limit(1)
+            )
+            or MixcutRenderKind.REVIEW
+        )
+        render = self._queue_render(
+            cut, await self._next_attempt(cut.id), kind=str(latest_kind)
+        )
         await self.session.commit()
         await self._enqueue(render.id)
         await audit.record(
@@ -993,7 +1005,7 @@ class MixcutOrderService:
         order = await self.session.get(MixcutOrder, cut.order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        self._require_video_access(order, actor)
+        self._require_video_access(order, actor, cut=cut)
         temp_key = await self.session.scalar(
             select(MixcutRender.temp_key)
             .where(MixcutRender.cut_id == cut.id, MixcutRender.status == MixcutStatus.SUCCEEDED)
@@ -1016,10 +1028,119 @@ class MixcutOrderService:
         order = await self.session.get(MixcutOrder, cut.order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        self._require_video_access(order, actor)
+        self._require_video_access(order, actor, cut=cut)
         if not render.temp_key:
             raise MixcutRenderNotFound()
         return render.temp_key
+
+    @staticmethod
+    def _can_manage_cut_subtitle(order: MixcutOrder, actor: CurrentUser) -> bool:
+        """字幕文本读写权限（ADR-0017）：owner / read:any / 被指派审片人。"""
+        if order.owner_id == actor.id or actor.has("mixcut:order:read:any"):
+            return True
+        return order.reviewer_id == actor.id and actor.has("mixcut:review")
+
+    def _cut_subtitle_mode(
+        self, order: MixcutOrder
+    ) -> Literal["auto", "manual", "none"]:
+        subtitle = self._stored_config(order).subtitle
+        if subtitle is None:
+            return "none"
+        return subtitle.mode
+
+    async def cut_subtitle(self, actor: CurrentUser, cut_id: str) -> MixcutCutSubtitleOut:
+        """审片字幕文本（只读）：owner / 被指派审片人 / read:any 可读任意状态。"""
+        cut = await self.session.get(MixcutCut, cut_id)
+        if cut is None:
+            raise MixcutOrderNotFound()
+        order = await self.session.get(MixcutOrder, cut.order_id)
+        if order is None:
+            raise MixcutOrderNotFound()
+        if not self._can_manage_cut_subtitle(order, actor):
+            raise MixcutOrderForbidden()
+        cues = cues_from_records(cut.subtitle_cues)
+        editable = (
+            cut.status == MixcutStatus.PENDING_REVIEW and cut.subtitle_cues is not None
+        )
+        return MixcutCutSubtitleOut(
+            cut_id=cut.id,
+            order_id=order.id,
+            mode=self._cut_subtitle_mode(order),
+            editable=editable,
+            version=cut.subtitle_version,
+            edited_by=cut.subtitle_edited_by,
+            edited_at=cut.subtitle_edited_at,
+            cues=[
+                MixcutCutSubtitleCueOut(
+                    start_sec=cue.start, end_sec=cue.end, text=cue.text
+                )
+                for cue in cues
+            ],
+        )
+
+    async def update_cut_subtitle(
+        self,
+        actor: CurrentUser,
+        cut_id: str,
+        *,
+        expected_version: int,
+        texts: list[str],
+    ) -> MixcutCutSubtitleOut:
+        """保存审片字幕文本：只改文字不改时间点；版本乐观锁；仅待审可改。"""
+        cut = await self.session.scalar(
+            select(MixcutCut)
+            .where(MixcutCut.id == cut_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if cut is None:
+            raise MixcutOrderNotFound()
+        order = await self.session.get(MixcutOrder, cut.order_id)
+        if order is None:
+            raise MixcutOrderNotFound()
+        if not self._can_manage_cut_subtitle(order, actor):
+            raise MixcutOrderForbidden()
+        if cut.status != MixcutStatus.PENDING_REVIEW:
+            raise MixcutOrderState(details={"reason": "只有待审成片可以编辑字幕文本"})
+        records = cut.subtitle_cues
+        if records is None:
+            raise MixcutOrderState(details={"reason": "这条成片没有可编辑的识别文本"})
+        if expected_version != cut.subtitle_version:
+            raise MixcutOrderState(
+                details={"reason": "字幕文本已被更新，请刷新后重试"}
+            )
+        if len(texts) != len(records):
+            raise BadRequest(
+                "字幕行数与原识别结果不一致",
+                details={"reason": f"需要 {len(records)} 行，收到 {len(texts)} 行"},
+            )
+        new_records: list[dict[str, Any]] = []
+        changed = 0
+        for record, text in zip(records, texts, strict=True):
+            new_text = text.strip()
+            if new_text != str(record.get("text", "")):
+                changed += 1
+            # 时间点从入参排除来强制「只改文字、时间点不动」：原样保留。
+            new_records.append(
+                {"start": record["start"], "end": record["end"], "text": new_text}
+            )
+        cut.subtitle_cues = new_records
+        cut.subtitle_version += 1
+        cut.subtitle_edited_by = actor.id
+        cut.subtitle_edited_at = utcnow()
+        await self.session.commit()
+        await audit.record(
+            "mixcut.subtitle.edit",
+            actor_id=actor.id,
+            target_type="mixcut_cut",
+            target_id=cut.id,
+            detail={
+                "orderId": order.id,
+                "version": cut.subtitle_version,
+                "changed": changed,
+            },
+        )
+        return await self.cut_subtitle(actor, cut_id)
 
     async def _enqueue(self, render_id: str) -> None:
         await get_queue().enqueue(
@@ -1319,7 +1440,9 @@ class MixcutOrderService:
         # 会回滚，提前删文件会让旧待审 cut 的 temp_key 指向已不存在的字节。
         stale_temp_keys: list[str] = []
         if decision == "approve":
-            render_id = await self._approve_cut(cut, order)
+            render_id, final_render = await self._approve_cut(cut, order)
+            if final_render is not None:
+                pending_renders.append(final_render)
         elif decision == "reject":
             if not reason.strip() or on_reject not in {"remake", "discard"}:
                 raise MixcutReviewInvalid()
@@ -1392,9 +1515,10 @@ class MixcutOrderService:
             )
         ).all()
         results: list[MixcutReviewResultOut] = []
+        pending_renders: list[MixcutRender] = []
         for cut in cuts:
             try:
-                render_id = await self._approve_cut(cut, order)
+                render_id, final_render = await self._approve_cut(cut, order)
             except AppError as exc:
                 logger.warning(
                     "混剪批量入库失败 order=%s cut=%s error=%s", order.id, cut.id, exc
@@ -1403,6 +1527,8 @@ class MixcutOrderService:
                     MixcutReviewResultOut(cut_id=cut.id, ok=False, message=exc.message)
                 )
                 continue
+            if final_render is not None:
+                pending_renders.append(final_render)
             self.session.add(
                 MixcutReview(
                     order_id=order.id,
@@ -1417,6 +1543,8 @@ class MixcutOrderService:
         await self.session.flush()
         await self._finish_if_done(order)
         await self.session.commit()
+        for render in pending_renders:
+            await self._enqueue(render.id)
         await audit.record(
             "mixcut.review.batch",
             actor_id=actor.id,
@@ -1426,7 +1554,9 @@ class MixcutOrderService:
         )
         return MixcutReviewBatchOut(results=results)
 
-    async def _approve_cut(self, cut: MixcutCut, order: MixcutOrder) -> str:
+    async def _approve_cut(
+        self, cut: MixcutCut, order: MixcutOrder
+    ) -> tuple[str, MixcutRender | None]:
         # 两条路径（单条 review_cut / 批量 approve_all）的最终防线：拿到的 cut
         # 可能已被并发事务推进过，状态不是 pending_review 就不再入库。
         if cut.status != MixcutStatus.PENDING_REVIEW:
@@ -1439,41 +1569,38 @@ class MixcutOrderService:
         )
         if render is None or not render.temp_key:
             raise MixcutRenderNotReady()
-        ingest = get_library_ingest()
-        # 入库失败时 session 可能已经处于「必须 rollback」状态，属性访问会触发
-        # 惰性刷新并抛 PendingRollbackError，把真正的 502 盖掉。先把 id 存成
-        # 字符串，日志与异常路径就不再碰 ORM 属性。
-        order_id = str(order.id)
-        cut_id = str(cut.id)
-        # 入库口按协议自行提交草稿行；确认只 flush，审片终态随外层事务一起提交。
-        try:
-            result = await ingest.ingest_generated(
-                self.session,
-                IngestRequest(
-                    source_module="mixcut",
-                    source_task_id=cut_id,
-                    source_key=f"mixcut:{order_id}:{cut_id}:{render.id}",
-                    kind=LibraryAssetKind.VIDEO,
-                    owner_id=order.owner_id,
-                    name=f"{order.title}-第{cut.index + 1}条",
-                    storage_key=render.temp_key,
-                    mime_type="video/mp4",
-                    # 内部端口值，必须与 `LibraryAssetOrigin.MIXCUT` 一致：
-                    # 混剪是本地拼接，不是模型生成，来源要和 generated 分开。
-                    origin="mixcut",
-                ),
+        # 自动字幕 + 有识别文本（至少一句非空白）→ 异步 final 渲染烧录字幕
+        # （ADR-0017 D7）；manual / 旧单 cues NULL / 全空白 → 原同步入库。
+        if (
+            self._auto_subtitle(self._stored_config(order))
+            and cut.subtitle_cues is not None
+            and any(
+                str(record.get("text") or "").strip()
+                for record in cut.subtitle_cues
             )
-        except Exception as exc:  # noqa: BLE001 - 入库失败必须回 502 且保持待审
-            logger.exception("混剪成片入库失败 order=%s cut=%s", order_id, cut_id)
-            raise MixcutIngestFailed() from exc
-        if not await ingest.confirm_generated(self.session, result.asset_id):
-            raise MixcutIngestFailed()
-        render.library_asset_id = result.asset_id
+        ):
+            final = self._queue_render(
+                cut, await self._next_attempt(cut.id), kind=MixcutRenderKind.FINAL
+            )
+            cut.status = MixcutStatus.QUEUED
+            order.status = MixcutStatus.RENDERING
+            order.error = ""
+            order.state_version += 1
+            return render.id, final
+        # 入库口按协议自行提交草稿行；确认只 flush，审片终态随外层事务一起提交。
+        asset_id = await ingest_cut_video(
+            self.session,
+            order=order,
+            cut=cut,
+            storage_key=render.temp_key,
+            source_suffix=render.id,
+        )
+        render.library_asset_id = asset_id
         await get_storage().delete(render.temp_key)
         render.temp_key = ""
         render.temp_size_bytes = 0
         cut.status = MixcutStatus.APPROVED
-        return render.id
+        return render.id, None
 
     async def _remake_cut(
         self,
@@ -1535,6 +1662,11 @@ class MixcutOrderService:
         cut.seed = seed
         cut.effects = cut_effects[0] if cut_effects else None
         cut.combo_signature = self._combo_signature(generated[0])
+        # 重做重生识别文本：清空上次编辑的 cues/版本/编辑人（ADR-0017 D9）。
+        cut.subtitle_cues = None
+        cut.subtitle_version = 0
+        cut.subtitle_edited_by = ""
+        cut.subtitle_edited_at = None
         cut.status = MixcutStatus.QUEUED
         order.status = MixcutStatus.RENDERING
         order.state_version += 1
@@ -1546,7 +1678,9 @@ class MixcutOrderService:
                     asset_id=str(pick["assetId"]),
                 )
             )
-        render = self._queue_render(cut, await self._next_attempt(cut.id))
+        render = self._queue_render(
+            cut, await self._next_attempt(cut.id), kind=MixcutRenderKind.REVIEW
+        )
         await self._flush_or_combo_conflict()
         return render
 
@@ -1559,23 +1693,23 @@ class MixcutOrderService:
                 render.temp_key = ""
                 render.temp_size_bytes = 0
         cut.status = MixcutStatus.DISCARDED
-        order.status = MixcutStatus.PENDING_REVIEW
-
-    async def _finish_if_done(self, order: MixcutOrder) -> None:
-        statuses = (
+        # 多 cut 混合态：若同单另一条 cut 正在 finalize（queued/rendering），
+        # 不能把整单拉回 pending_review（否则 cancel 会误判不可取消）。
+        other_statuses = (
             await self.session.scalars(
-                select(MixcutCut.status).where(MixcutCut.order_id == order.id)
+                select(MixcutCut.status).where(
+                    MixcutCut.order_id == order.id, MixcutCut.id != cut.id
+                )
             )
         ).all()
-        if not statuses or any(status not in TERMINAL_CUT_STATUSES for status in statuses):
-            return
-        order.status = (
-            MixcutStatus.COMPLETED
-            if MixcutStatus.APPROVED in statuses
-            else MixcutStatus.DISCARDED
-        )
-        order.finished_at = utcnow()
-        order.state_version += 1
+        if not any(
+            status in {MixcutStatus.QUEUED, MixcutStatus.RENDERING}
+            for status in other_statuses
+        ):
+            order.status = MixcutStatus.PENDING_REVIEW
+
+    async def _finish_if_done(self, order: MixcutOrder) -> None:
+        await finish_order_if_done(self.session, order)
 
     def _render_out(self, render: MixcutRender | None) -> MixcutRenderOut | None:
         if render is None:
@@ -1583,6 +1717,7 @@ class MixcutOrderService:
         return MixcutRenderOut(
             id=render.id,
             attempt=render.attempt,
+            kind="final" if render.kind == MixcutRenderKind.FINAL else "review",
             status=render.status,
             progress=render.progress,
             video_url=(
@@ -1620,11 +1755,18 @@ class MixcutOrderService:
     def _default_title(self) -> str:
         return f"未命名工单-{datetime.now(UTC).date().isoformat()}"
 
-    def _queue_render(self, cut: MixcutCut, attempt: int = 1) -> MixcutRender:
+    def _queue_render(
+        self,
+        cut: MixcutCut,
+        attempt: int = 1,
+        *,
+        kind: str = MixcutRenderKind.REVIEW,
+    ) -> MixcutRender:
         render = MixcutRender(
             cut_id=cut.id,
             order_id=cut.order_id,
             attempt=attempt,
+            kind=kind,
             status=MixcutStatus.QUEUED,
             progress=0,
             temp_key="",
@@ -1940,19 +2082,28 @@ class MixcutOrderService:
         ):
             raise MixcutOrderForbidden()
 
-    def _require_video_access(self, order: MixcutOrder, actor: CurrentUser) -> None:
-        """成片视频的读边界：owner/read:any 保持；reviewer 仅被指派且待审时放行。
+    def _require_video_access(
+        self,
+        order: MixcutOrder,
+        actor: CurrentUser,
+        *,
+        cut: MixcutCut | None = None,
+    ) -> None:
+        """成片视频的读边界：owner/read:any 保持；reviewer 仅被指派且目标 cut 待审时放行。
 
         `mixcut:review` 是审片动作权限，不是无差别的工单读权限。把 reviewer
-        的可见范围收紧到「自己名下 + pending_review」，避免一个 review-only
-        账号靠猜 render/cut id 读其他工单的成片。
+        的可见范围收紧到「自己名下 + 目标 cut 为 pending_review」，避免一个
+        review-only 账号靠猜 render/cut id 读其他工单的成片。按 cut 判而不是
+        按整单 status：多 cut 混合态下一条已通过进入烧录时，审片人仍需看其它
+        待审 cut（ADR-0017，修订 ADR-0011）。
         """
         if order.owner_id == actor.id or actor.has("mixcut:order:read:any"):
             return
         if (
-            order.reviewer_id == actor.id
+            cut is not None
+            and order.reviewer_id == actor.id
             and actor.has("mixcut:review")
-            and order.status == MixcutStatus.PENDING_REVIEW
+            and cut.status == MixcutStatus.PENDING_REVIEW
         ):
             return
         raise MixcutOrderForbidden()

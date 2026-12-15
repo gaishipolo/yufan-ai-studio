@@ -1,6 +1,7 @@
 # ADR-0011：审片人播放被指派成片的权限边界
 
 - 状态：**已接受**（2026-12-11，用户拍板）
+- 修订：reviewer 视频边界由「order.status == pending_review」改为「目标 cut.status == pending_review（且 render 属于该 cut）」；不再要求整单 pending_review（ADR-0017，多 cut 混合态：一条已通过进入烧录时审片人仍需看其它待审 cut）。owner / read:any 不变。
 - 实现状态：**已实现**（2026-12-11）
 - 领域：混剪工作台
 - 关联：ADR-0007（取消与在飞渲染）
@@ -21,7 +22,8 @@
    - owner：保持可看；
    - `mixcut:order:read:any`：保持可看；
    - reviewer：仅当 `order.reviewer_id == actor.id`、持有
-     `mixcut:review` 且 `order.status == pending_review` 时可看；
+     `mixcut:review` 且 `order.status == pending_review` 时可看
+     （2026-12-15 修订：改为目标 `cut.status == pending_review`，见 ADR-0017）；
    - 其他情况（未指派、仅有 `order:read`、已结束时回看等）一律 403。
 3. `renders/{id}/video` 额外校验 render→cut→order 关系一致；不一致按 404
    处理，防止拼接 id 串读其他工单。

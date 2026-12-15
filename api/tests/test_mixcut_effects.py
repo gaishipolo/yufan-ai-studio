@@ -36,7 +36,7 @@ from modules.mixcut.frameworks import (
 )
 from modules.mixcut.orders import MixcutOrderService
 from modules.mixcut.pools import PoolAsset, SegmentPool
-from modules.mixcut.render_plan import RenderSegment, build_command
+from modules.mixcut.render_plan import RenderSegment, build_burn_command, build_command
 from modules.mixcut.scope_config import ScopeLimits
 
 API = "/api/v1"
@@ -804,3 +804,34 @@ def test_two_stage_atempo_render_has_expected_duration(tmp_path: Path) -> None:
     assert output.is_file() and output.stat().st_size > 0
     assert "atempo=2,atempo=1.03" in _graph(command)
     assert _media_duration(output) == pytest.approx(2.0 / speed, abs=0.15)
+
+
+def test_build_burn_command_real_ffmpeg_burns_subtitle_and_keeps_audio(
+    tmp_path: Path,
+) -> None:
+    """ADR-0017 方案 B：对已有成片二次编码烧录字幕，视频重编码、音频 copy。
+
+    真实 ffmpeg 回归：输出存在、时长保持、视频/音频流都在；命令带字幕滤镜
+    与 `-c:a copy` / `-c:v libx264`。
+    """
+    source = _video(tmp_path / "src.mp4", duration=2)
+    subtitle = tmp_path / "sub.srt"
+    subtitle.write_text("1\n00:00:00,000 --> 00:00:01,500\n字幕\n", encoding="utf-8")
+    output = tmp_path / "final.mp4"
+    burn_args = build_burn_command(source, output, subtitle_path=subtitle, threads=2)
+    command = [imageio_ffmpeg.get_ffmpeg_exe(), *burn_args]
+    subprocess.run(command, check=True, capture_output=True, timeout=120)
+
+    assert output.is_file() and output.stat().st_size > 0
+    assert _media_duration(output) == pytest.approx(2.0, abs=0.2)
+    assert any("subtitles=filename='" in arg for arg in burn_args)
+    assert any("force_style=" in arg for arg in burn_args)
+    assert burn_args[burn_args.index("-c:a") + 1] == "copy"
+    assert burn_args[burn_args.index("-c:v") + 1] == "libx264"
+    probe = subprocess.run(
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-i", str(output)],
+        capture_output=True,
+        text=True,
+    )
+    assert "Video:" in probe.stderr
+    assert "Audio:" in probe.stderr

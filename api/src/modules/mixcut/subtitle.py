@@ -10,10 +10,12 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from infra.asr import Transcript
 
@@ -23,6 +25,8 @@ __all__ = [
     "AutoSubtitleSegment",
     "SubtitleCue",
     "auto_subtitle_cues",
+    "cues_from_records",
+    "cues_to_records",
     "cues_to_srt",
     "is_valid_srt",
     "split_cue_text",
@@ -224,3 +228,41 @@ def cues_to_srt(cues: Sequence[SubtitleCue]) -> str:
         for index, cue in enumerate(cues, start=1)
     ]
     return "\n".join(blocks)
+
+
+def cues_to_records(cues: Sequence[SubtitleCue]) -> list[dict[str, object]]:
+    """cue 列表 → 可落库 JSON 记录（时间保留 3 位小数，文本原样）。"""
+    return [
+        {
+            "start": round(float(cue.start), 3),
+            "end": round(float(cue.end), 3),
+            "text": cue.text,
+        }
+        for cue in cues
+    ]
+
+
+def cues_from_records(
+    records: Sequence[Mapping[str, object]] | None,
+) -> tuple[SubtitleCue, ...]:
+    """JSON 记录 → cue 元组；None/[] → ()；非法记录跳过（防御旧/脏 JSON）。"""
+    if not records:
+        return ()
+    result: list[SubtitleCue] = []
+    for record in records:
+        if not isinstance(record, Mapping):
+            continue
+        text = record.get("text", "")
+        if not isinstance(text, str):
+            continue
+        start_value: Any = record.get("start")
+        end_value: Any = record.get("end")
+        try:
+            start = float(start_value)
+            end = float(end_value)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(start) and math.isfinite(end)) or end <= start:
+            continue
+        result.append(SubtitleCue(start=start, end=end, text=text))
+    return tuple(result)

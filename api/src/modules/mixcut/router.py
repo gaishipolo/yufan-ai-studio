@@ -72,6 +72,8 @@ from modules.mixcut.schema import (
     MixcutClassifyTaskSummaryOut,
     MixcutClassifyTestIn,
     MixcutClassifyTestOut,
+    MixcutCutSubtitleOut,
+    MixcutCutSubtitleUpdateIn,
     MixcutEstimateIn,
     MixcutEstimateOut,
     MixcutFolderCopyIn,
@@ -360,6 +362,32 @@ async def cut_video(
 ) -> StreamingResponse:
     key = await service.video_key_for_cut(actor, cut_id)
     return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")
+
+
+@router.get("/cuts/{cut_id}/subtitle", summary="审片字幕文本（自动字幕识别结果）")
+async def get_cut_subtitle(
+    cut_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderVideoAccessDep,
+) -> ApiResponse[MixcutCutSubtitleOut]:
+    return ApiResponse.ok(await service.cut_subtitle(actor, cut_id))
+
+
+@router.patch("/cuts/{cut_id}/subtitle", summary="保存审片字幕文本（只改文字，不改时间点）")
+async def patch_cut_subtitle(
+    cut_id: str,
+    payload: MixcutCutSubtitleUpdateIn,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderVideoAccessDep,
+) -> ApiResponse[MixcutCutSubtitleOut]:
+    return ApiResponse.ok(
+        await service.update_cut_subtitle(
+            actor,
+            cut_id,
+            expected_version=payload.expected_version,
+            texts=payload.texts,
+        )
+    )
 
 
 @router.get("/review/orders/summary", summary="审片：队列轻量摘要")

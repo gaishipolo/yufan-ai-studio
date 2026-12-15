@@ -374,3 +374,173 @@ def test_two_concurrent_reviews_of_same_cut_only_one_wins(client: TestClient) ->
     data = detail.json()["data"]
     assert len(data["reviews"]) == 1
     assert data["approvedCount"] == 1
+
+
+# --------------------------------------------------------------- T8：字幕编辑 / 烧录分支并发
+
+
+def _prepare_subtitle_cut(order_id: str, cut_id: str, *, auto: bool) -> None:
+    """给待审 cut 写入两条识别文本；auto=True 时把工单字幕配置改为自动字幕。"""
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutCut, MixcutOrder
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            order = await session.get(MixcutOrder, order_id)
+            cut = await session.get(MixcutCut, cut_id)
+            assert order is not None and cut is not None
+            if auto:
+                config = dict(order.config)
+                config["subtitle"] = {"mode": "auto"}
+                order.config = config
+            cut.subtitle_cues = [
+                {"start": 0.0, "end": 1.5, "text": "第一句"},
+                {"start": 1.5, "end": 3.0, "text": "第二句"},
+            ]
+            cut.subtitle_version = 0
+            await session.commit()
+
+    asyncio.run(run())
+
+
+async def _edit_subtitle_one(
+    actor: CurrentUser,
+    cut_id: str,
+    *,
+    expected_version: int,
+    texts: list[str],
+) -> str:
+    from db.session import get_session_factory
+    from modules.mixcut.orders import MixcutOrderService
+
+    async with get_session_factory()() as session:
+        service = MixcutOrderService(session)
+        try:
+            await service.update_cut_subtitle(
+                actor, cut_id, expected_version=expected_version, texts=texts
+            )
+            return "ok"
+        except AppError as exc:
+            await session.rollback()
+            if exc.http_status == 409 and exc.code == 40996:  # MixcutOrderState
+                return "state"
+            return f"error:{exc.code}"
+        except BaseException:
+            await session.rollback()
+            raise
+
+
+def _subtitle_snapshot(cut_id: str) -> tuple[int, list[dict], str]:
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutCut
+
+    async def run() -> tuple[int, list[dict], str]:
+        async with get_session_factory()() as session:
+            cut = await session.get(MixcutCut, cut_id)
+            assert cut is not None
+            return (
+                int(cut.subtitle_version),
+                list(cut.subtitle_cues or []),
+                str(cut.subtitle_edited_by),
+            )
+
+    return asyncio.run(run())
+
+
+def _renders_for_cut(cut_id: str) -> list[dict]:
+    from db.session import get_session_factory
+    from modules.mixcut.models import MixcutRender
+
+    async def run() -> list[dict]:
+        async with get_session_factory()() as session:
+            rows = (
+                await session.scalars(
+                    select(MixcutRender)
+                    .where(MixcutRender.cut_id == cut_id)
+                    .order_by(MixcutRender.attempt)
+                )
+            ).all()
+            return [
+                {
+                    "attempt": row.attempt,
+                    "kind": row.kind,
+                    "status": row.status,
+                    "temp_key": row.temp_key,
+                }
+                for row in rows
+            ]
+
+    return asyncio.run(run())
+
+
+def test_concurrent_subtitle_edit_versions_only_one_wins(client: TestClient) -> None:
+    """两个并发 PATCH 同 expectedVersion：一个成功、一个 409；version 只 +1。"""
+    admin = admin_headers(client)
+    order_id, cut_id = _submitted_order_with_rendered_cut(client, admin)
+    _prepare_subtitle_cut(order_id, cut_id, auto=False)
+
+    async def run() -> list[str]:
+        return list(
+            await asyncio.wait_for(
+                asyncio.gather(
+                    _edit_subtitle_one(
+                        ADMIN,
+                        cut_id,
+                        expected_version=0,
+                        texts=["并发A1", "并发A2"],
+                    ),
+                    _edit_subtitle_one(
+                        SECOND_REVIEWER,
+                        cut_id,
+                        expected_version=0,
+                        texts=["并发B1", "并发B2"],
+                    ),
+                ),
+                timeout=30,
+            )
+        )
+
+    results = asyncio.run(run())
+    assert sorted(results) == ["ok", "state"], f"并发字幕编辑结果异常：{_tally(results)}"
+    version, cues, edited_by = _subtitle_snapshot(cut_id)
+    assert version == 1
+    assert [str(cue.get("text")) for cue in cues] in (
+        ["并发A1", "并发A2"],
+        ["并发B1", "并发B2"],
+    )
+    assert edited_by in {"u_001", "u_reviewer_2"}
+
+
+def test_concurrent_approve_auto_with_cues_queues_one_final_render(
+    client: TestClient,
+) -> None:
+    """auto + 有识别文本的 cut 并发通过：一个成功、一个 409；只建一条 final render。"""
+    admin = admin_headers(client)
+    order_id, cut_id = _submitted_order_with_rendered_cut(client, admin)
+    _prepare_subtitle_cut(order_id, cut_id, auto=True)
+
+    async def run() -> list[str]:
+        return list(
+            await asyncio.wait_for(
+                asyncio.gather(
+                    _review_one(ADMIN, cut_id),
+                    _review_one(SECOND_REVIEWER, cut_id),
+                ),
+                timeout=30,
+            )
+        )
+
+    results = asyncio.run(run())
+    assert sorted(results) == ["ok", "state"], f"并发审片结果异常：{_tally(results)}"
+    assert _review_count(cut_id) == 1
+    assert _cut_status(cut_id) == "queued"
+    renders = _renders_for_cut(cut_id)
+    assert [(r["attempt"], r["kind"], r["status"]) for r in renders] == [
+        (1, "review", "succeeded"),
+        (2, "final", "queued"),
+    ]
+    assert renders[0]["temp_key"], "审片 temp 必须保留给 final 渲染"
+    detail = client.get(f"{API}/mixcut/orders/{order_id}/review", headers=admin)
+    assert detail.status_code == 200, detail.text
+    data = detail.json()["data"]
+    assert len(data["reviews"]) == 1

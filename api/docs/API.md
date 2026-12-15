@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **238** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **240** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -333,7 +333,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 64 | 见下方 `4.8` |
+| 混剪 | 66 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 48 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -1698,7 +1698,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（64 个）
+### 4.8 混剪（66 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1726,6 +1726,8 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/classification/test` | 用一条现有素材测试视频分类（只读，不写素材/建议/生产配置） | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/retry` | 重试失败的片子 | 🔒 |
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/review` | 审核一条成片 | 🔒 |
+| `GET` | `/api/v1/mixcut/cuts/{cut_id}/subtitle` | 审片字幕文本（自动字幕识别结果） | 🔒 |
+| `PATCH` | `/api/v1/mixcut/cuts/{cut_id}/subtitle` | 保存审片字幕文本（只改文字，不改时间点） | 🔒 |
 | `GET` | `/api/v1/mixcut/cuts/{cut_id}/video` | 播放一条成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/folders` | 文件夹列表（只读，前端自己拼树） | 🔒 |
 | `POST` | `/api/v1/mixcut/folders` | 新建文件夹（受深度上限约束） | 🔒 |
@@ -2425,6 +2427,55 @@ LLM 配置页的「素材分类测试」。
 | `createdAt` | `string` | 是 |  |
 | `submittedAt` | `string \| null` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/mixcut/cuts/{cut_id}/subtitle`
+
+**审片字幕文本（自动字幕识别结果）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `cut_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<MixcutCutSubtitleOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `cutId` | `string` | 是 |  |
+| `orderId` | `string` | 是 |  |
+| `mode` | `"auto" \| "manual" \| "none"` | 是 |  |
+| `editable` | `boolean` | 是 |  |
+| `version` | `number` | 是 |  |
+| `editedBy` | `string` | 否 |  |
+| `editedAt` | `string \| null` | 否 |  |
+| `cues` | `MixcutCutSubtitleCueOut[]` | 否 |  |
+
+#### `PATCH /api/v1/mixcut/cuts/{cut_id}/subtitle`
+
+**保存审片字幕文本（只改文字，不改时间点）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `cut_id` | path | `string` | 是 |  |
+
+**请求体** `MixcutCutSubtitleUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `expectedVersion` | `number` | 是 |  |
+| `texts` | `string[]` | 是 |  |
+
+**响应** `ApiResponse<MixcutCutSubtitleOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `cutId` | `string` | 是 |  |
+| `orderId` | `string` | 是 |  |
+| `mode` | `"auto" \| "manual" \| "none"` | 是 |  |
+| `editable` | `boolean` | 是 |  |
+| `version` | `number` | 是 |  |
+| `editedBy` | `string` | 否 |  |
+| `editedAt` | `string \| null` | 否 |  |
+| `cues` | `MixcutCutSubtitleCueOut[]` | 否 |  |
 
 #### `GET /api/v1/mixcut/cuts/{cut_id}/video`
 
@@ -7849,6 +7900,40 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `reviewReason` | `string` | 否 |  |
 | `reviewedAt` | `string \| null` | 否 |  |
 
+### `MixcutCutSubtitleCueOut`
+
+一条识别文本 cue：时间点只读，只有文本可编辑。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startSec` | `number` | 是 |  |
+| `endSec` | `number` | 是 |  |
+| `text` | `string` | 是 |  |
+
+### `MixcutCutSubtitleOut`
+
+审片字幕文本：时间点 + 文本 + 版本/编辑人；`editable` 由后端判定。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `cutId` | `string` | 是 |  |
+| `orderId` | `string` | 是 |  |
+| `mode` | `"auto" \| "manual" \| "none"` | 是 |  |
+| `editable` | `boolean` | 是 |  |
+| `version` | `number` | 是 |  |
+| `editedBy` | `string` | 否 |  |
+| `editedAt` | `string \| null` | 否 |  |
+| `cues` | `MixcutCutSubtitleCueOut[]` | 否 |  |
+
+### `MixcutCutSubtitleUpdateIn`
+
+保存审片字幕文本：只接受版本号与等长文本数组（时间点不可改）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `expectedVersion` | `number` | 是 |  |
+| `texts` | `string[]` | 是 |  |
+
 ### `MixcutDedupe`
 
 素材去重：视觉扰动强度六档（主）+ 口播去重（C）。
@@ -8279,6 +8364,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 |---|---|---|---|
 | `id` | `string` | 是 |  |
 | `attempt` | `number` | 是 |  |
+| `kind` | `"review" \| "final"` | 否 |  |
 | `status` | `string` | 是 |  |
 | `progress` | `number` | 是 |  |
 | `videoUrl` | `string \| null` | 否 |  |

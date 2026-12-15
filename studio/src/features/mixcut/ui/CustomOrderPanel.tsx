@@ -27,13 +27,13 @@ import {
 import { formatDurationRange } from '../model/duration';
 import { describeMixcutError } from '../model/errors';
 import { clampWholeNumber } from '../model/number';
-import { voiceoverModeOf } from '../model/voiceover';
+import { voiceoverModeOf, voiceoverPoolSignature } from '../model/voiceover';
 import { ReviewerSelect } from './ReviewerSelect';
 import { SegmentEditor, type SegmentRangeRow } from './SegmentEditor';
 import { MixcutLimitFields } from './MixcutLimitFields';
 import { MixcutDedupeFields } from './MixcutDedupeFields';
-import { MixcutVoiceoverPanel } from './MixcutVoiceoverPanel';
 import { useVoiceoverPreparation } from './useVoiceoverPreparation';
+import { AsrAutoNotice } from './AsrAutoNotice';
 import { FrameworkPicker } from './FrameworkPicker';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
 
@@ -96,6 +96,7 @@ export function CustomOrderPanel({
   const [autoPhase, setAutoPhase] = useState<
     'idle' | 'preparing' | 'estimating' | 'submitting'
   >('idle');
+  const [asrCancelled, setAsrCancelled] = useState(false);
   const autoPhaseRef = useRef(autoPhase);
   const autoRunIdRef = useRef(0);
   const autoSnapshotRef = useRef<{
@@ -453,7 +454,20 @@ export function CustomOrderPanel({
       if (autoPhaseRef.current === 'preparing') cancelAutoRun();
     },
   });
-  const { cancel: cancelPreparation } = preparation;
+  const {
+    cancel: cancelPreparation,
+    run: runPreparation,
+    polling: preparationPolling,
+    pending: preparationPending,
+    status: preparationStatus,
+    error: preparationError,
+  } = preparation;
+  const poolSignature = voiceoverPoolSignature(
+    productId || undefined,
+    templateId || null,
+    config,
+  );
+  const autoPreparedSigRef = useRef<string | null>(null);
 
   // 任何产品/框架/配置/条数变化都让点击时的快照失效；段池变化由 hook 自己重置。
   useEffect(() => {
@@ -463,6 +477,26 @@ export function CustomOrderPanel({
   useEffect(() => {
     if (!asrNeeded) cancelPreparation();
   }, [asrNeeded, cancelPreparation]);
+
+  // 未就绪自动触发转写：同一池签名只自动触发一次（失败后不自动重试，需显式点重试）。
+  useEffect(() => {
+    if (!asrNeeded || !productId || !estimate.data || estimate.isError) return;
+    if (estimate.data.voiceover?.ready === true) return;
+    if (preparationPolling || preparationPending) return;
+    if (autoPreparedSigRef.current === poolSignature) return;
+    autoPreparedSigRef.current = poolSignature;
+    setAsrCancelled(false);
+    runPreparation(false);
+  }, [
+    asrNeeded,
+    productId,
+    estimate.data,
+    estimate.isError,
+    poolSignature,
+    preparationPolling,
+    preparationPending,
+    runPreparation,
+  ]);
 
   const startGeneration = () => {
     if (!canStartGeneration || create.isPending || autoPhaseRef.current !== 'idle') {
@@ -475,16 +509,31 @@ export function CustomOrderPanel({
     const runId = autoRunIdRef.current + 1;
     autoRunIdRef.current = runId;
     autoSnapshotRef.current = { runId, productId, config, cutCount };
+    autoPreparedSigRef.current = poolSignature;
+    setAsrCancelled(false);
     updateAutoPhase('preparing');
     preparation.run(false);
   };
 
   const autoStatusText =
-    autoPhase === 'preparing' || autoPhase === 'estimating'
+    autoPhase === 'estimating'
       ? '正在准备中，请稍候…'
       : autoPhase === 'submitting'
         ? '正在提交…'
         : '';
+  const asrFailed =
+    preparationError !== '' || (preparationStatus?.failed ?? 0) > 0;
+  const showAsrNotice =
+    asrNeeded &&
+    !!productId &&
+    !asrCancelled &&
+    (asrFailed ||
+      (!!estimate.data &&
+        !estimate.isError &&
+        estimate.data.voiceover?.ready !== true &&
+        preparationStatus?.ready !== true &&
+        autoPhase !== 'estimating' &&
+        autoPhase !== 'submitting'));
 
   return (
     <div className="flex flex-col gap-4">
@@ -668,6 +717,7 @@ export function CustomOrderPanel({
               // 准备中保存草稿：先取消自动流程，避免 ready 后自动提交劫持。
               cancelAutoRun();
               preparation.cancel();
+              setAsrCancelled(true);
               runCreate(false);
             }}
           >
@@ -685,7 +735,18 @@ export function CustomOrderPanel({
         </div>
         {/* 固定高度状态行：自动准备/提交的提示出现或消失都不推动按钮行。 */}
         <div className="min-h-5 text-meta text-ink-mute">
-          <p role="status">{autoStatusText}</p>
+          {autoStatusText ? <p role="status">{autoStatusText}</p> : null}
+          {showAsrNotice && (
+            <AsrAutoNotice
+              status={preparationStatus}
+              error={preparationError}
+              onRetry={(retryFailed) => {
+                autoPreparedSigRef.current = poolSignature;
+                setAsrCancelled(false);
+                runPreparation(retryFailed);
+              }}
+            />
+          )}
         </div>
         {/* 条件反馈放在按钮之后：按钮的位置只由 summary/提示决定，预估三态切换不推动按钮行。 */}
         {estimateBlockedReason && (
@@ -705,13 +766,6 @@ export function CustomOrderPanel({
           </p>
         )}
       </div>
-
-      {/* 语音转写是辅助状态区：放在摘要/操作块之后，开/关不改变按钮的 document top。 */}
-      <MixcutVoiceoverPanel
-        productId={productId || undefined}
-        asrEnabled={asrNeeded}
-        preparation={preparation}
-      />
 
       <ConfirmDialog
         open={!!confirmApplyId}
@@ -812,7 +866,7 @@ export function OrderMediaFields({
         {legacyManual
           ? '旧工单的人工字幕保留原样烧录；移除后可改为自动字幕。'
           : subtitleMode === 'auto'
-            ? '从素材音频识别语音并烧录；需先准备语音转写，只从已转写素材出片。无音轨/静音段不出字幕。'
+            ? '从素材音频识别语音并烧录；系统会自动转写语音，只从已转写素材出片。无音轨/静音段不出字幕。'
             : '字幕默认关闭；打开后自动识别素材语音并烧录。'}
       </p>
 

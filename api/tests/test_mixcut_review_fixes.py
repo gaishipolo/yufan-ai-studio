@@ -88,8 +88,12 @@ def _mark_pending_review(client: TestClient, order_id: str, cut_ids: list[str]) 
 
 
 def test_mixcut_reviewer_must_hold_review_permission(client: TestClient) -> None:
+    from library_support import set_visibility
+
     admin = admin_headers(client)
     product, ids = _add_images(client, admin, 1)
+    # 候选池按操作者可读性过滤（ADR-0015）：让非 owner 账号也能选到这条素材。
+    set_visibility(ids[0], "team")
     _reviewer, reviewer_headers = make_user(client, admin, ["mixcut:order:create"])
 
     rejected = client.post(
@@ -562,12 +566,16 @@ def test_mixcut_framework_recent_usage_and_admin_scope(client: TestClient) -> No
 def test_mixcut_render_capacity_per_user(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from library_support import set_visibility
+
     from core.config import get_settings
 
     settings = get_settings()
     monkeypatch.setattr(settings, "mixcut_max_rendering_orders_per_user", 1)
     admin = admin_headers(client)
     product, ids = _add_images(client, admin, 1)
+    # 候选池按操作者可读性过滤（ADR-0015）：让非 owner 账号也能选到这条素材。
+    set_visibility(ids[0], "team")
     config = _auto_config()
     _owner, headers = make_user(
         client,
@@ -1127,7 +1135,7 @@ def test_review_only_assigned_completed_is_denied(client: TestClient) -> None:
     from library_support import make_user
 
     from db.session import get_session_factory
-    from modules.mixcut.models import MixcutOrder
+    from modules.mixcut.models import MixcutCut, MixcutOrder
 
     admin = admin_headers(client)
     reviewer, reviewer_headers = make_user(client, admin, ["mixcut:review"])
@@ -1138,6 +1146,9 @@ def test_review_only_assigned_completed_is_denied(client: TestClient) -> None:
                 row = await session.get(MixcutOrder, order["id"])
                 assert row is not None
                 row.status = "completed"
+                cut_row = await session.get(MixcutCut, cut["id"])
+                assert cut_row is not None
+                cut_row.status = "approved"
                 await session.commit()
 
         asyncio.run(finish())

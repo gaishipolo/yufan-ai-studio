@@ -129,6 +129,13 @@ const VOICEOVER_READY: MixcutVoiceoverStatusOut = {
   failedTruncated: false,
 };
 
+const VOICEOVER_NOT_READY: MixcutVoiceoverStatusOut = {
+  ...VOICEOVER_READY,
+  succeeded: 0,
+  pending: 1,
+  ready: false,
+};
+
 const PRODUCTS: MixcutProductOut[] = [
   { id: 'prod_1', name: '春装', sortOrder: 1, assetCount: 4 },
   { id: 'prod_2', name: '秋装', sortOrder: 2, assetCount: 0 },
@@ -171,6 +178,13 @@ describe('创建工单 · 选产品与段候选数', () => {
   beforeEach(() => {
     productsMock.mockReset().mockReturnValue(productsOf(PRODUCTS));
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    frameworksState.current = {
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: frameworksRefetch,
+    };
     estimateMutate.mockReset();
     createMutate.mockReset();
     prepareMutate.mockReset();
@@ -224,62 +238,115 @@ describe('创建工单 · 选产品与段候选数', () => {
     expect(screen.getByText('s_2 段差 1 条（候选 1）')).toBeInTheDocument();
   });
 
-  it('口播档位默认关；选标准后 body=standard、面板出现，选关闭后 body=off 且面板消失', async () => {
+  it('口播字段默认关；选标准后 body=standard、选关闭后 body=off，全程没有手动准备按钮', async () => {
     const user = userEvent.setup();
     productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
     expect(lastEstimateBody().config?.dedupe?.voiceover).toBe('off');
+    expect(
+      screen.queryByRole('button', { name: /准备.*语音转写/ }),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: '标准' }));
     await waitFor(() =>
       expect(lastEstimateBody().config?.dedupe?.voiceover).toBe('standard'),
     );
-    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /准备.*语音转写/ }),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: '关闭' }));
     await waitFor(() =>
       expect(lastEstimateBody().config?.dedupe?.voiceover).toBe('off'),
     );
     expect(
-      screen.queryByRole('button', { name: '准备语音转写' }),
+      screen.queryByRole('button', { name: /准备.*语音转写/ }),
     ).not.toBeInTheDocument();
+    expect(prepareMutate).not.toHaveBeenCalled();
   });
 
-  it('无产品时切到标准后准备按钮禁用', async () => {
+  it('口播未就绪时自动触发一次 prepare，同一池签名不重复；池变化再触发且无手动准备面板', async () => {
     const user = userEvent.setup();
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(prepareMutate).not.toHaveBeenCalled();
+
     await user.click(screen.getByRole('radio', { name: '标准' }));
-    expect(screen.getByRole('button', { name: '准备语音转写' })).toBeDisabled();
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
+    expect(prepareMutate.mock.calls[0][0]).toMatchObject({
+      productId: 'prod_1',
+      retryFailed: false,
+      config: { dedupe: { voiceover: 'standard' } },
+    });
+    expect(
+      screen.queryByRole('button', { name: /准备.*语音转写/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/尚未准备.*语音转写/)).not.toBeInTheDocument();
+
+    // 非池签名变化（视觉档位）不重复自动触发。
+    await user.click(screen.getByRole('radio', { name: '强' }));
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe?.visualLevel).toBe('strong'),
+    );
+    expect(prepareMutate).toHaveBeenCalledTimes(1);
+
+    // 段范围变化 → 池签名变化 → 自动再触发一次。
+    fireEvent.change(screen.getByLabelText('第 1 段类别'), {
+      target: { value: 'cat_back' },
+    });
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(2));
+    expect(
+      (prepareMutate.mock.calls[1][0] as MixcutEstimateIn).config?.segments[0]
+        .categoryId,
+    ).toBe('cat_back');
   });
 
-  it('准备完成后重新触发 estimate，参数是当前 config/cutCount', async () => {
-    const user = userEvent.setup();
+  it('口播与字幕都关时不自动 prepare、不显示进度', async () => {
     productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    expect(prepareMutate).not.toHaveBeenCalled();
+    expect(screen.queryByText(/正在自动转写语音/)).not.toBeInTheDocument();
+    expect(screen.queryByText('语音转写失败')).not.toBeInTheDocument();
+  });
+
+  it('无产品时切到标准也不会自动 prepare', async () => {
+    const user = userEvent.setup();
+    renderPanel();
     await user.click(screen.getByRole('radio', { name: '标准' }));
-    await waitFor(() =>
-      expect(lastEstimateBody().config?.dedupe?.voiceover).toBe('standard'),
-    );
+    expect(prepareMutate).not.toHaveBeenCalled();
+    expect(screen.queryByText(/正在自动转写语音/)).not.toBeInTheDocument();
+  });
+
+  it('自动转写完成后重新触发 estimate，参数是当前 config/cutCount', async () => {
+    const user = userEvent.setup();
+    productsMock.mockReturnValue(productsOf([PRODUCTS[0]]));
+    estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
+    renderPanel();
+    await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
     prepareMutate.mockImplementation((_: unknown, options: PrepareOptions) => {
       options.onSuccess(VOICEOVER_READY);
     });
     const before = estimateMutate.mock.calls.length;
 
-    await user.click(screen.getByRole('button', { name: '准备语音转写' }));
+    await user.click(screen.getByRole('radio', { name: '标准' }));
 
+    await waitFor(() =>
+      expect(estimateMutate.mock.calls.length).toBeGreaterThan(before),
+    );
     expect(prepareMutate).toHaveBeenCalledTimes(1);
     expect(prepareMutate.mock.calls[0][0]).toMatchObject({
       productId: 'prod_1',
       retryFailed: false,
+      config: { dedupe: { voiceover: 'standard' } },
     });
-    await waitFor(() =>
-      expect(estimateMutate.mock.calls.length).toBeGreaterThan(before),
-    );
     expect(lastEstimateBody().config?.dedupe?.voiceover).toBe('standard');
     expect(lastEstimateBody().cutCount).toBe(1);
-    expect(screen.getByText('已就绪，可以提交')).toBeInTheDocument();
+    expect(screen.queryByText(/正在自动转写语音/)).not.toBeInTheDocument();
   });
 
   it('默认请求体带 visualLevel=none 且旧字段清零；选档位后 estimate/create 都带上', async () => {
@@ -1470,12 +1537,6 @@ describe('创建工单 · 预估条数不足的原因', () => {
 });
 
 describe('创建工单 · 开始生成自动准备', () => {
-  const VOICEOVER_NOT_READY: MixcutVoiceoverStatusOut = {
-    ...VOICEOVER_READY,
-    succeeded: 0,
-    pending: 1,
-    ready: false,
-  };
   const FRESH_ESTIMATE: MixcutEstimateOut = {
     ...ESTIMATE,
     maxCuts: 1,
@@ -1486,6 +1547,13 @@ describe('创建工单 · 开始生成自动准备', () => {
   beforeEach(() => {
     productsMock.mockReset().mockReturnValue(productsOf([PRODUCTS[0]]));
     foldersMock.mockReset().mockReturnValue({ data: [], isLoading: false, error: null });
+    frameworksState.current = {
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: frameworksRefetch,
+    };
     estimateMutate.mockReset();
     createMutate.mockReset();
     prepareMutate.mockReset();
@@ -1501,33 +1569,33 @@ describe('创建工单 · 开始生成自动准备', () => {
     );
   }
 
-  it('未就绪时开始生成会 prepare 一次，ready 后用 fresh estimate 自动提交一次', async () => {
+  it('未就绪时自动 prepare；开始生成等待 ready 后重新 estimate 并自动提交一次', async () => {
     const user = userEvent.setup();
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    await chooseStandard(user);
-
-    let prepareOptions: PrepareOptions | null = null;
+    let lastOptions: PrepareOptions | null = null;
     prepareMutate.mockImplementation((_body, options) => {
-      prepareOptions = options;
+      lastOptions = options;
     });
+    await chooseStandard(user);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('正在自动转写语音…')).toBeInTheDocument();
+
     estimateMutate.mockImplementation((_body, options) => {
       options?.onSuccess?.(FRESH_ESTIMATE);
     });
-
     await user.click(screen.getByRole('button', { name: '开始生成' }));
 
-    expect(prepareMutate).toHaveBeenCalledTimes(1);
-    expect(prepareMutate.mock.calls[0][0]).toMatchObject({
+    expect(prepareMutate).toHaveBeenCalledTimes(2);
+    expect(prepareMutate.mock.calls.at(-1)?.[0]).toMatchObject({
       productId: 'prod_1',
       retryFailed: false,
       config: { dedupe: { voiceover: 'standard' } },
     });
-    expect(screen.getByText('正在准备中，请稍候…')).toBeInTheDocument();
     expect(createMutate).not.toHaveBeenCalled();
 
-    act(() => prepareOptions!.onSuccess(VOICEOVER_READY));
+    act(() => lastOptions!.onSuccess(VOICEOVER_READY));
 
     expect(createMutate).toHaveBeenCalledTimes(1);
     expect(lastCreateBody()).toMatchObject({
@@ -1539,17 +1607,19 @@ describe('创建工单 · 开始生成自动准备', () => {
     expect(lastCreateBody().config?.dedupe?.voiceover).toBe('standard');
   });
 
-  it('estimate 还没返回口播状态（null）时也按未就绪触发 prepare', async () => {
+  it('estimate 还没返回口播状态（null）时也自动触发 prepare', async () => {
     const user = userEvent.setup();
-    // 默认 ESTIMATE 没有 voiceover 字段：刚切到标准、estimate 还没回来的场景
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    await chooseStandard(user);
     prepareMutate.mockImplementation(() => {});
+    await chooseStandard(user);
 
-    await user.click(screen.getByRole('button', { name: '开始生成' }));
-
-    expect(prepareMutate).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
+    expect(prepareMutate.mock.calls[0][0]).toMatchObject({
+      productId: 'prod_1',
+      retryFailed: false,
+      config: { dedupe: { voiceover: 'standard' } },
+    });
     expect(createMutate).not.toHaveBeenCalled();
   });
 
@@ -1558,15 +1628,16 @@ describe('创建工单 · 开始生成自动准备', () => {
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    await chooseStandard(user);
     prepareMutate.mockImplementation(() => {});
+    await chooseStandard(user);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
 
     const button = screen.getByRole('button', { name: '开始生成' });
     await user.click(button);
-    expect(prepareMutate).toHaveBeenCalledTimes(1);
+    expect(prepareMutate).toHaveBeenCalledTimes(2);
     expect(button).toBeDisabled();
     await user.click(button);
-    expect(prepareMutate).toHaveBeenCalledTimes(1);
+    expect(prepareMutate).toHaveBeenCalledTimes(2);
     expect(createMutate).not.toHaveBeenCalled();
   });
 
@@ -1575,20 +1646,19 @@ describe('创建工单 · 开始生成自动准备', () => {
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    let lastOptions: PrepareOptions | null = null;
+    prepareMutate.mockImplementation((_body, options) => {
+      lastOptions = options;
+    });
     await chooseStandard(user);
     fireEvent.change(screen.getByLabelText('出几条成片'), { target: { value: '2' } });
     await waitFor(() => expect(lastEstimateBody().cutCount).toBe(2));
 
-    let prepareOptions: PrepareOptions | null = null;
-    prepareMutate.mockImplementation((_body, options) => {
-      prepareOptions = options;
-    });
     estimateMutate.mockImplementation((_body, options) => {
       options?.onSuccess?.({ ...FRESH_ESTIMATE, maxCuts: 1 });
     });
-
     await user.click(screen.getByRole('button', { name: '开始生成' }));
-    act(() => prepareOptions!.onSuccess(VOICEOVER_READY));
+    act(() => lastOptions!.onSuccess(VOICEOVER_READY));
 
     expect(createMutate).not.toHaveBeenCalled();
     expect(
@@ -1596,48 +1666,56 @@ describe('创建工单 · 开始生成自动准备', () => {
     ).toBeInTheDocument();
   });
 
-  it('prepare 失败时不 create，错误可见并可再次尝试', async () => {
+  it('自动转写失败显示错误 Notice 与重试；重试 retryFailed=false（无 failed）', async () => {
     const user = userEvent.setup();
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    await chooseStandard(user);
-
-    let prepareOptions: PrepareOptions | null = null;
+    let lastOptions: PrepareOptions | null = null;
     prepareMutate.mockImplementation((_body, options) => {
-      prepareOptions = options;
+      lastOptions = options;
     });
+    await chooseStandard(user);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
 
-    await user.click(screen.getByRole('button', { name: '开始生成' }));
     act(() =>
-      prepareOptions!.onError(
+      lastOptions!.onError(
         new ApiError('准备失败', 50300, { reason: '未安装 faster-whisper' }),
       ),
     );
 
     expect(createMutate).not.toHaveBeenCalled();
-    expect(screen.getByText('准备语音转写失败')).toBeInTheDocument();
+    expect(screen.getByText('语音转写失败')).toBeInTheDocument();
     expect(screen.getByText(/未安装 faster-whisper/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '开始生成' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(prepareMutate).toHaveBeenCalledTimes(2);
+    expect(
+      (prepareMutate.mock.calls[1][0] as { retryFailed?: boolean }).retryFailed,
+    ).toBe(false);
   });
 
-  it('terminal failed（failed>0 且无在途）停止自动流程，不自动重试', async () => {
+  it('terminal failed（failed>0 且无在途）停止自动流程；重试带 retryFailed=true 且不自动重试', async () => {
     const user = userEvent.setup();
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    await chooseStandard(user);
-
-    let prepareOptions: PrepareOptions | null = null;
+    let lastOptions: PrepareOptions | null = null;
     prepareMutate.mockImplementation((_body, options) => {
-      prepareOptions = options;
+      lastOptions = options;
     });
-
+    await chooseStandard(user);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
     await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(prepareMutate).toHaveBeenCalledTimes(2);
+
     act(() =>
-      prepareOptions!.onSuccess({
+      lastOptions!.onSuccess({
         ...VOICEOVER_READY,
         succeeded: 0,
+        pending: 0,
+        running: 0,
         failed: 2,
         ready: false,
         failedAssetIds: ['a1', 'a2'],
@@ -1645,7 +1723,14 @@ describe('创建工单 · 开始生成自动准备', () => {
     );
 
     expect(createMutate).not.toHaveBeenCalled();
-    expect(screen.getByText('有转写失败，重试后继续')).toBeInTheDocument();
+    expect(prepareMutate).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('有 2 条素材语音转写失败')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(prepareMutate).toHaveBeenCalledTimes(3);
+    expect(
+      (prepareMutate.mock.calls[2][0] as { retryFailed?: boolean }).retryFailed,
+    ).toBe(true);
   });
 
   it('准备中改类别：自动取消、轮询停止、状态重置，迟到的 ready 不再提交', async () => {
@@ -1653,15 +1738,14 @@ describe('创建工单 · 开始生成自动准备', () => {
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    await chooseStandard(user);
-
-    let prepareOptions: PrepareOptions | null = null;
+    let firstOptions: PrepareOptions | null = null;
     prepareMutate.mockImplementation((_body, options) => {
-      prepareOptions = options;
+      firstOptions = firstOptions ?? options;
     });
-
+    await chooseStandard(user);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
     await user.click(screen.getByRole('button', { name: '开始生成' }));
-    expect(screen.getByText('正在准备中，请稍候…')).toBeInTheDocument();
+    expect(screen.getByText('正在自动转写语音…')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('第 1 段类别'), {
       target: { value: 'cat_back' },
@@ -1669,12 +1753,10 @@ describe('创建工单 · 开始生成自动准备', () => {
     await waitFor(() =>
       expect(lastEstimateBody().config?.segments[0].categoryId).toBe('cat_back'),
     );
-    expect(
-      screen.getByText('尚未准备语音转写；首次使用请先准备。'),
-    ).toBeInTheDocument();
     expect(screen.queryByText('正在准备中，请稍候…')).not.toBeInTheDocument();
+    await waitFor(() => expect(prepareMutate.mock.calls.length).toBeGreaterThanOrEqual(3));
 
-    act(() => prepareOptions!.onSuccess(VOICEOVER_READY));
+    act(() => firstOptions!.onSuccess(VOICEOVER_READY));
     expect(createMutate).not.toHaveBeenCalled();
   });
 
@@ -1683,20 +1765,34 @@ describe('创建工单 · 开始生成自动准备', () => {
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    await chooseStandard(user);
-
-    let prepareOptions: PrepareOptions | null = null;
+    let lastOptions: PrepareOptions | null = null;
     prepareMutate.mockImplementation((_body, options) => {
-      prepareOptions = options;
+      lastOptions = options;
     });
-
+    await chooseStandard(user);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
     await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(prepareMutate).toHaveBeenCalledTimes(2);
+    act(() =>
+      lastOptions!.onSuccess({
+        ...VOICEOVER_READY,
+        total: 3,
+        succeeded: 1,
+        pending: 1,
+        running: 0,
+        failed: 0,
+        noAudio: 1,
+        ready: false,
+      }),
+    );
+    expect(screen.getByText('正在自动转写语音（已转写 1/2）…')).toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText('出几条成片'), { target: { value: '2' } });
     await waitFor(() => expect(lastEstimateBody().cutCount).toBe(2));
     expect(screen.queryByText('正在准备中，请稍候…')).not.toBeInTheDocument();
+    expect(screen.getByText('正在自动转写语音（已转写 1/2）…')).toBeInTheDocument();
 
-    act(() => prepareOptions!.onSuccess({ ...VOICEOVER_READY, pending: 1, ready: false }));
-    expect(screen.getByText('正在准备，每 2 秒自动刷新…')).toBeInTheDocument();
+    act(() => lastOptions!.onSuccess(VOICEOVER_READY));
     expect(createMutate).not.toHaveBeenCalled();
   });
 
@@ -1707,21 +1803,27 @@ describe('创建工单 · 开始生成自动准备', () => {
     renderPanel();
     await user.selectOptions(screen.getByLabelText('工单产品'), 'prod_1');
     await waitFor(() => expect(lastEstimateBody().productId).toBe('prod_1'));
-    await chooseStandard(user);
-
-    let prepareOptions: PrepareOptions | null = null;
+    let firstOptions: PrepareOptions | null = null;
     prepareMutate.mockImplementation((_body, options) => {
-      prepareOptions = options;
+      firstOptions = firstOptions ?? options;
     });
-
+    await chooseStandard(user);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
     await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(prepareMutate).toHaveBeenCalledTimes(2);
+
     await user.selectOptions(screen.getByLabelText('工单产品'), 'prod_2');
     await waitFor(() => expect(lastEstimateBody().productId).toBe('prod_2'));
+    await waitFor(() =>
+      expect(prepareMutate.mock.calls.length).toBeGreaterThanOrEqual(3),
+    );
+    expect(prepareMutate.mock.calls.at(-1)?.[0]).toMatchObject({
+      productId: 'prod_2',
+      retryFailed: false,
+    });
+    expect(screen.queryByText(/尚未准备.*语音转写/)).not.toBeInTheDocument();
 
-    expect(
-      screen.getByText('尚未准备语音转写；首次使用请先准备。'),
-    ).toBeInTheDocument();
-    act(() => prepareOptions!.onSuccess(VOICEOVER_READY));
+    act(() => firstOptions!.onSuccess(VOICEOVER_READY));
     expect(createMutate).not.toHaveBeenCalled();
   });
 
@@ -1730,13 +1832,12 @@ describe('创建工单 · 开始生成自动准备', () => {
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
-    await chooseStandard(user);
-
-    let prepareOptions: PrepareOptions | null = null;
+    let lastOptions: PrepareOptions | null = null;
     prepareMutate.mockImplementation((_body, options) => {
-      prepareOptions = options;
+      lastOptions = options;
     });
-
+    await chooseStandard(user);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
     await user.click(screen.getByRole('button', { name: '开始生成' }));
     expect(screen.getByRole('button', { name: '存草稿' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: '存草稿' }));
@@ -1744,8 +1845,9 @@ describe('创建工单 · 开始生成自动准备', () => {
     expect(createMutate).toHaveBeenCalledTimes(1);
     expect(lastCreateBody().submit).toBeFalsy();
     expect(screen.queryByText('正在准备中，请稍候…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/正在自动转写语音/)).not.toBeInTheDocument();
 
-    act(() => prepareOptions!.onSuccess(VOICEOVER_READY));
+    act(() => lastOptions!.onSuccess(VOICEOVER_READY));
     expect(createMutate).toHaveBeenCalledTimes(1);
   });
 
@@ -1755,6 +1857,9 @@ describe('创建工单 · 开始生成自动准备', () => {
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
     await chooseStandard(user);
+    await waitFor(() =>
+      expect(lastEstimateBody().config?.dedupe?.voiceover).toBe('standard'),
+    );
 
     await user.click(screen.getByRole('button', { name: '开始生成' }));
 
@@ -1776,7 +1881,7 @@ describe('创建工单 · 开始生成自动准备', () => {
     expect(prepareMutate).not.toHaveBeenCalled();
   });
 
-  it('estimate 失败时即便口播未就绪也不允许点击', async () => {
+  it('estimate 失败时即便口播未就绪也不允许点击且不自动 prepare', async () => {
     const user = userEvent.setup();
     estimateErrorRef.current = true;
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
@@ -1788,6 +1893,7 @@ describe('创建工单 · 开始生成自动准备', () => {
     );
 
     expect(screen.getByRole('button', { name: '开始生成' })).toBeDisabled();
+    expect(prepareMutate).not.toHaveBeenCalled();
   });
 
   it('create 失败（409）不自动重试，错误走 toast', async () => {
@@ -1806,36 +1912,34 @@ describe('创建工单 · 开始生成自动准备', () => {
     expect(toastMock).toHaveBeenCalledWith(expect.stringContaining('口播'));
   });
 
-  it('口播关、字幕开时开始生成会先自动准备语音转写并自动提交', async () => {
+  it('口播关、字幕开时自动准备，开始生成等待 ready 后自动提交', async () => {
     const user = userEvent.setup();
     estimateRef.current = { ...ESTIMATE, voiceover: VOICEOVER_NOT_READY };
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
+    let lastOptions: PrepareOptions | null = null;
+    prepareMutate.mockImplementation((_body, options) => {
+      lastOptions = options;
+    });
     await user.click(screen.getByRole('checkbox', { name: '自动字幕（语音识别）' }));
     await waitFor(() =>
       expect(lastEstimateBody().config?.subtitle).toEqual({ mode: 'auto' }),
     );
-
-    let prepareOptions: PrepareOptions | null = null;
-    prepareMutate.mockImplementation((_body, options) => {
-      prepareOptions = options;
-    });
-    estimateMutate.mockImplementation((_body, options) => {
-      options?.onSuccess?.(FRESH_ESTIMATE);
-    });
-
-    await user.click(screen.getByRole('button', { name: '开始生成' }));
-
-    expect(prepareMutate).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(prepareMutate).toHaveBeenCalledTimes(1));
     expect(prepareMutate.mock.calls[0][0]).toMatchObject({
       productId: 'prod_1',
       retryFailed: false,
       config: { subtitle: { mode: 'auto' } },
     });
-    expect(screen.getByText('正在准备中，请稍候…')).toBeInTheDocument();
+
+    estimateMutate.mockImplementation((_body, options) => {
+      options?.onSuccess?.(FRESH_ESTIMATE);
+    });
+    await user.click(screen.getByRole('button', { name: '开始生成' }));
+    expect(prepareMutate).toHaveBeenCalledTimes(2);
     expect(createMutate).not.toHaveBeenCalled();
 
-    act(() => prepareOptions!.onSuccess(VOICEOVER_READY));
+    act(() => lastOptions!.onSuccess(VOICEOVER_READY));
 
     expect(createMutate).toHaveBeenCalledTimes(1);
     expect(lastCreateBody().config?.subtitle).toEqual({ mode: 'auto' });
@@ -1993,12 +2097,14 @@ describe('创建工单 · 字幕与配乐', () => {
     expect(toggle).not.toBeChecked();
   });
 
-  it('口播与字幕都关时不显示语音转写面板', async () => {
+  it('口播与字幕都关时不显示任何语音转写提示', async () => {
     renderPanel();
     await waitFor(() => expect(estimateMutate).toHaveBeenCalled());
     expect(
-      screen.queryByRole('button', { name: '准备语音转写' }),
+      screen.queryByRole('button', { name: /准备.*语音转写/ }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText(/正在自动转写语音/)).not.toBeInTheDocument();
+    expect(screen.queryByText('语音转写失败')).not.toBeInTheDocument();
   });
 
   it('选择配乐、调音量后随预估发出；移除后为 null', async () => {

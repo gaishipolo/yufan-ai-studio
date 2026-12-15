@@ -4,18 +4,26 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, not_, or_, select
 
 from core.ports.library_lookup import get_library_lookup
 from core.scheduler import periodic
 from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_storage
-from modules.mixcut.models import MixcutAsset, MixcutAssetProjection, MixcutRender
+from modules.mixcut.models import (
+    MixcutAsset,
+    MixcutAssetProjection,
+    MixcutCut,
+    MixcutRender,
+)
 from modules.mixcut.render_errors import purge_expired_render_errors
 from modules.mixcut.service import refresh_asset_projections
+from modules.mixcut.status import MixcutRenderKind, MixcutStatus
 
 _TTL = timedelta(hours=24)
+#: 待审/待烧录（finalizing）的审片成片最长保留 7 天（ADR-0017）。
+_REVIEW_TEMP_TTL = timedelta(days=7)
 _REFRESH_LIMIT = 500
 _STALE_AFTER = timedelta(minutes=10)
 
@@ -23,13 +31,59 @@ _STALE_AFTER = timedelta(minutes=10)
 @periodic("mixcut.tmp.gc", every=3600, leader_only=True)
 async def reclaim_temp_renders() -> None:
     storage = get_storage()
-    cutoff = utcnow() - _TTL
+    now = utcnow()
+    cutoff = now - _TTL
     async with get_session_factory()() as session:
+        latest_attempt = (
+            select(
+                MixcutRender.cut_id.label("cut_id"),
+                func.max(MixcutRender.attempt).label("max_attempt"),
+            )
+            .group_by(MixcutRender.cut_id)
+            .subquery()
+        )
+        # 最新一次尝试是 final 且 cut 仍在排队/渲染/失败待重试：审片 temp 是
+        # final 的输入，必须保留（超限时仍按 7 天上限回收）。
+        finalizing_cuts = (
+            select(MixcutCut.id)
+            .join(latest_attempt, latest_attempt.c.cut_id == MixcutCut.id)
+            .join(
+                MixcutRender,
+                and_(
+                    MixcutRender.cut_id == MixcutCut.id,
+                    MixcutRender.attempt == latest_attempt.c.max_attempt,
+                ),
+            )
+            .where(
+                MixcutRender.kind == MixcutRenderKind.FINAL,
+                MixcutCut.status.in_(
+                    (
+                        MixcutStatus.QUEUED,
+                        MixcutStatus.RENDERING,
+                        MixcutStatus.FAILED,
+                    )
+                ),
+            )
+        )
+        needed_cut_ids = select(MixcutCut.id).where(
+            or_(
+                MixcutCut.status == MixcutStatus.PENDING_REVIEW,
+                MixcutCut.id.in_(finalizing_cuts),
+            )
+        )
+        # 豁免在 SQL 侧排除：不占用每次 200 条的清理窗口。
+        protected = and_(
+            MixcutRender.kind == MixcutRenderKind.REVIEW,
+            MixcutRender.updated_at >= now - _REVIEW_TEMP_TTL,
+            MixcutRender.cut_id.in_(needed_cut_ids),
+        )
         rows = (
             await session.scalars(
-                select(MixcutRender).where(
+                select(MixcutRender)
+                .where(
                     MixcutRender.temp_key != "",
                     MixcutRender.updated_at < cutoff,
+                    not_(protected),
                 )
                 .order_by(MixcutRender.updated_at)
                 .limit(200)

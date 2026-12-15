@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -207,7 +208,15 @@ def _auto_config(*, model_version: str = VERSION, language: str = LANG) -> dict:
     }
 
 
-def _insert_render(config: dict, picks: list[dict]) -> tuple[str, str, str]:
+def _insert_render(
+    config: dict,
+    picks: list[dict],
+    *,
+    subtitle_cues: list[dict] | None = None,
+    subtitle_version: int = 0,
+    subtitle_edited_by: str = "",
+    subtitle_edited_at: datetime | None = None,
+) -> tuple[str, str, str]:
     order_id = uuid.uuid4().hex
     cut_id = uuid.uuid4().hex
     render_id = uuid.uuid4().hex
@@ -238,6 +247,10 @@ def _insert_render(config: dict, picks: list[dict]) -> tuple[str, str, str]:
                     status="queued",
                     seed="auto-subtitle-seed:0",
                     picks=picks,
+                    subtitle_cues=subtitle_cues,
+                    subtitle_version=subtitle_version,
+                    subtitle_edited_by=subtitle_edited_by,
+                    subtitle_edited_at=subtitle_edited_at,
                 )
             )
             session.add(
@@ -286,6 +299,20 @@ async def _read_render(render_id: str) -> MixcutRender:
         return row
 
 
+async def _read_cut(cut_id: str) -> MixcutCut:
+    async with get_session_factory()() as session:
+        row = await session.get(MixcutCut, cut_id)
+        assert row is not None
+        return row
+
+
+async def _read_order(order_id: str) -> MixcutOrder:
+    async with get_session_factory()() as session:
+        row = await session.get(MixcutOrder, order_id)
+        assert row is not None
+        return row
+
+
 def _run_worker(monkeypatch: pytest.MonkeyPatch, render_id: str) -> dict[str, object]:
     from infra.queue.base import Job
 
@@ -320,7 +347,7 @@ def _pick(asset_id: str, **extra: object) -> dict:
     return {"assetId": asset_id, "segmentKey": "s1", "durationSec": 1.0, **extra}
 
 
-def test_worker_auto_subtitle_writes_srt_and_passes_to_build_command(
+def test_review_render_stores_cues_without_burning_subtitles(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     admin = admin_headers(client)
@@ -332,17 +359,60 @@ def test_worker_auto_subtitle_writes_srt_and_passes_to_build_command(
         [{"start": 0.0, "end": 1.0, "text": "测试字幕"}],
         text="测试字幕",
     )
-    _, _, render_id = _insert_render(_auto_config(), [_pick(asset["id"])])
+    order_id, cut_id, render_id = _insert_render(
+        _auto_config(), [_pick(asset["id"])]
+    )
 
     captured = _run_worker(monkeypatch, render_id)
 
-    assert captured["subtitle_path"] is not None
-    srt = captured["subtitle_text"]
-    assert isinstance(srt, str)
-    assert "00:00:00,000 --> 00:00:01,000" in srt
-    assert "测试字幕" in srt
+    # 审片渲染（review）不写 SRT、不传字幕滤镜：识别文本落 cut。
+    assert captured["subtitle_path"] is None
+    assert captured["subtitle_text"] is None
     render = asyncio.run(_read_render(render_id))
     assert render.status == "succeeded"
+    assert render.kind == "review"
+    cut = asyncio.run(_read_cut(cut_id))
+    assert cut.status == "pending_review"
+    assert cut.subtitle_cues == [{"start": 0.0, "end": 1.0, "text": "测试字幕"}]
+    assert cut.subtitle_version == 0
+    order = asyncio.run(_read_order(order_id))
+    assert order.status == "pending_review"
+
+
+def test_review_render_does_not_overwrite_edited_cues(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = admin_headers(client)
+    asset = upload_mixcut_video(
+        client, API, admin, name="auto-subtitle-edited.mp4", has_audio=True
+    )
+    _write_transcript(
+        asset["id"],
+        [{"start": 0.0, "end": 1.0, "text": "新识别文本"}],
+        text="新识别文本",
+    )
+    edited = [{"start": 0.0, "end": 1.0, "text": "用户改过"}]
+    edited_at = datetime(2026, 12, 15, 1, 2, 3, tzinfo=UTC)
+    _, cut_id, render_id = _insert_render(
+        _auto_config(),
+        [_pick(asset["id"])],
+        subtitle_cues=edited,
+        subtitle_version=2,
+        subtitle_edited_by="u_001",
+        subtitle_edited_at=edited_at,
+    )
+
+    captured = _run_worker(monkeypatch, render_id)
+
+    assert captured["subtitle_path"] is None
+    render = asyncio.run(_read_render(render_id))
+    assert render.status == "succeeded"
+    cut = asyncio.run(_read_cut(cut_id))
+    assert cut.status == "pending_review"
+    assert cut.subtitle_cues == edited
+    assert cut.subtitle_version == 2
+    assert cut.subtitle_edited_by == "u_001"
+    assert cut.subtitle_edited_at is not None
 
 
 def test_worker_auto_subtitle_fails_when_transcript_missing(
@@ -352,7 +422,7 @@ def test_worker_auto_subtitle_fails_when_transcript_missing(
     asset = upload_mixcut_video(
         client, API, admin, name="auto-subtitle-missing.mp4", has_audio=True
     )
-    _, _, render_id = _insert_render(_auto_config(), [_pick(asset["id"])])
+    _, cut_id, render_id = _insert_render(_auto_config(), [_pick(asset["id"])])
 
     _run_worker(monkeypatch, render_id)
 
@@ -360,6 +430,8 @@ def test_worker_auto_subtitle_fails_when_transcript_missing(
     assert render.status == "failed"
     assert render.error_code == "RENDER_FAILED"
     assert render.error == "自动字幕缺少语音转写，请重新准备语音转写后重试"
+    cut = asyncio.run(_read_cut(cut_id))
+    assert cut.subtitle_cues is None
 
 
 def test_worker_auto_subtitle_with_empty_transcript_skips_subtitles_filter(
@@ -370,13 +442,15 @@ def test_worker_auto_subtitle_with_empty_transcript_skips_subtitles_filter(
         client, API, admin, name="auto-subtitle-empty.mp4", has_audio=True
     )
     _write_transcript(asset["id"], [], text="无时间戳")
-    _, _, render_id = _insert_render(_auto_config(), [_pick(asset["id"])])
+    _, cut_id, render_id = _insert_render(_auto_config(), [_pick(asset["id"])])
 
     captured = _run_worker(monkeypatch, render_id)
 
     assert captured["subtitle_path"] is None
     render = asyncio.run(_read_render(render_id))
     assert render.status == "succeeded"
+    cut = asyncio.run(_read_cut(cut_id))
+    assert cut.subtitle_cues == []
 
 
 def test_worker_manual_subtitle_without_transcript_unchanged(
@@ -388,7 +462,7 @@ def test_worker_manual_subtitle_without_transcript_unchanged(
         **_segment_config(),
         "subtitle": {"format": "text", "content": "第一行\n第二行", "name": "a.txt"},
     }
-    _, _, render_id = _insert_render(config, [_pick(asset["id"])])
+    _, cut_id, render_id = _insert_render(config, [_pick(asset["id"])])
 
     captured = _run_worker(monkeypatch, render_id)
 
@@ -396,6 +470,8 @@ def test_worker_manual_subtitle_without_transcript_unchanged(
     assert captured["subtitle_text"] == text_to_srt("第一行\n第二行", 1.0)
     render = asyncio.run(_read_render(render_id))
     assert render.status == "succeeded"
+    cut = asyncio.run(_read_cut(cut_id))
+    assert cut.subtitle_cues is None
 
 
 def test_worker_muted_segment_does_not_require_transcript(
@@ -405,7 +481,7 @@ def test_worker_muted_segment_does_not_require_transcript(
     asset = upload_mixcut_video(
         client, API, admin, name="auto-subtitle-muted.mp4", has_audio=True
     )
-    _, _, render_id = _insert_render(
+    _, cut_id, render_id = _insert_render(
         _auto_config(), [_pick(asset["id"], volume=0.0, hasAudio=True)]
     )
 
@@ -414,3 +490,5 @@ def test_worker_muted_segment_does_not_require_transcript(
     assert captured["subtitle_path"] is None
     render = asyncio.run(_read_render(render_id))
     assert render.status == "succeeded"
+    cut = asyncio.run(_read_cut(cut_id))
+    assert cut.subtitle_cues == []

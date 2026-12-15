@@ -14,10 +14,12 @@ import { taskApi, type MixcutOrderSummaryParams } from './task.api';
  */
 export {
   useApproveAllMixcutCuts,
+  useMixcutCutSubtitle,
   useMixcutOrder,
   useMixcutReviewDetail,
   useRetryMixcutCut,
   useReviewMixcutCut,
+  useUpdateMixcutCutSubtitle,
 } from './mixcut.queries';
 
 export const taskKeys = {

@@ -939,6 +939,108 @@
         }
       }
     },
+    "/api/v1/mixcut/cuts/{cut_id}/subtitle": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "审片字幕文本（自动字幕识别结果）",
+        "operationId": "get_cut_subtitle_api_v1_mixcut_cuts__cut_id__subtitle_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cut_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cut Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutCutSubtitleOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "保存审片字幕文本（只改文字，不改时间点）",
+        "operationId": "patch_cut_subtitle_api_v1_mixcut_cuts__cut_id__subtitle_patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cut_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cut Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MixcutCutSubtitleUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutCutSubtitleOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/review/orders/summary": {
       "get": {
         "tags": [
@@ -14107,6 +14209,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutClassifyTestOut]"
       },
+      "ApiResponse_MixcutCutSubtitleOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutCutSubtitleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutCutSubtitleOut]"
+      },
       "ApiResponse_MixcutEstimateOut_": {
         "properties": {
           "code": {
@@ -21905,6 +22034,118 @@
         ],
         "title": "MixcutCutOut"
       },
+      "MixcutCutSubtitleCueOut": {
+        "properties": {
+          "startSec": {
+            "type": "number",
+            "title": "Startsec"
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "startSec",
+          "endSec",
+          "text"
+        ],
+        "title": "MixcutCutSubtitleCueOut",
+        "description": "一条识别文本 cue：时间点只读，只有文本可编辑。"
+      },
+      "MixcutCutSubtitleOut": {
+        "properties": {
+          "cutId": {
+            "type": "string",
+            "title": "Cutid"
+          },
+          "orderId": {
+            "type": "string",
+            "title": "Orderid"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "manual",
+              "none"
+            ],
+            "title": "Mode"
+          },
+          "editable": {
+            "type": "boolean",
+            "title": "Editable"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "editedBy": {
+            "type": "string",
+            "title": "Editedby",
+            "default": ""
+          },
+          "editedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editedat"
+          },
+          "cues": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutCutSubtitleCueOut"
+            },
+            "type": "array",
+            "title": "Cues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cutId",
+          "orderId",
+          "mode",
+          "editable",
+          "version"
+        ],
+        "title": "MixcutCutSubtitleOut",
+        "description": "审片字幕文本：时间点 + 文本 + 版本/编辑人；`editable` 由后端判定。"
+      },
+      "MixcutCutSubtitleUpdateIn": {
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expectedversion"
+          },
+          "texts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Texts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expectedVersion",
+          "texts"
+        ],
+        "title": "MixcutCutSubtitleUpdateIn",
+        "description": "保存审片字幕文本：只接受版本号与等长文本数组（时间点不可改）。"
+      },
       "MixcutDedupe": {
         "properties": {
           "visualLevel": {
@@ -23691,6 +23932,15 @@
           "attempt": {
             "type": "integer",
             "title": "Attempt"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "review",
+              "final"
+            ],
+            "title": "Kind",
+            "default": "review"
           },
           "status": {
             "type": "string",

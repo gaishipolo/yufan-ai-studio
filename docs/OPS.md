@@ -737,6 +737,8 @@ bool `true` 自动按 `standard`、`false`/缺省按 `off` 读取（入参兼容
 返回 400；依赖/模型不可用时开启口播或自动字幕的 prepare 返回 503（fail-closed）。
 自动字幕（ADR-0016）复用同一 ASR 缓存与 prepare 端点；启用条件为「口播去重 ≠ off 或 自动字幕开」；渲染只读缓存（不跑 ASR）；有音轨且未静音的 pick 缺转写时渲染失败并提示重新准备；候选池上限（200）与模型/依赖前置同口播。
 
+审片与烧录（ADR-0017）：自动转写不再提供手动「准备语音转写」面板——`estimate` 未就绪时按候选池签名自动触发一次（失败可重试）；`review` 渲染不烧字幕并写 `mixcut_cuts.subtitle_cues`，审片页查看无字幕成片并逐句编辑文本（时间点固定，仅待审可改；权限 owner / 审片人 / read:any，审批仍仅审片人）；审片通过后 `final` 渲染二次编码烧录并入库，失败错误码为 `FINALIZE_FAILED`；重试保留编辑文本、重做重生。待审 / 待烧录的 review 临时成片 24h 内不清，最长 7 天。
+
 **口播词表（只读）**：`GET /api/v1/mixcut/voiceover-terms` 返回「错误形式 →
 正确形式 → 备注」的静态列表（`api/src/modules/mixcut/voiceover_terms.py` 的
 不可变 tuple），无 DB、无编辑/CRUD/版本化、无副作用。权限复用 any-of

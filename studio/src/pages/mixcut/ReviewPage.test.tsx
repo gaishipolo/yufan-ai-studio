@@ -1,7 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MixcutOrderOut, MixcutOrderSummaryOut } from '@/shared/api/schema';
+import type {
+  MixcutCutSubtitleOut,
+  MixcutOrderOut,
+  MixcutOrderSummaryOut,
+} from '@/shared/api/schema';
+import { ApiError } from '@/shared/api/types';
 import MixcutReviewPage from './ReviewPage';
 
 /**
@@ -11,11 +16,16 @@ import MixcutReviewPage from './ReviewPage';
 const h = vi.hoisted(() => ({
   orders: { current: {} as Record<string, unknown> },
   detail: { current: {} as Record<string, unknown> },
+  subtitle: { current: {} as Record<string, unknown> },
+  subtitleCutId: { current: null as string | null },
+  updateSubtitleMutateAsync: vi.fn(),
+  updateSubtitlePending: { current: false },
   reviewMutate: vi.fn(),
   approveAllMutate: vi.fn(),
   retryMutate: vi.fn(),
   toastMock: vi.fn(),
   canReadAsset: { current: true },
+  canReview: { current: true },
   taxonomyOptions: { current: null as { enabled?: boolean } | null },
 }));
 
@@ -25,6 +35,14 @@ vi.mock('@/entities/mixcut/api/task', () => ({
     id
       ? { ...h.detail.current }
       : { data: undefined, isPending: false, isError: false, error: null, refetch: vi.fn() },
+  useMixcutCutSubtitle: (cutId: string | null) => {
+    h.subtitleCutId.current = cutId;
+    return h.subtitle.current;
+  },
+  useUpdateMixcutCutSubtitle: () => ({
+    mutateAsync: h.updateSubtitleMutateAsync,
+    isPending: h.updateSubtitlePending.current,
+  }),
   useMixcutTaxonomy: (_params: unknown, options?: { enabled?: boolean }) => {
     h.taxonomyOptions.current = options ?? null;
     return {
@@ -56,8 +74,11 @@ vi.mock('@/entities/mixcut/api/task', () => ({
 
 vi.mock('@/shared/access/use-access', () => ({
   useSubject: () => ({ id: 'u1' }),
-  useCan: (code: string) =>
-    code === 'mixcut:asset:read' ? h.canReadAsset.current : true,
+  useCan: (code: string) => {
+    if (code === 'mixcut:asset:read') return h.canReadAsset.current;
+    if (code === 'mixcut:review') return h.canReview.current;
+    return true;
+  },
 }));
 
 vi.mock('@/shared/lib/toast', () => ({ toast: h.toastMock }));
@@ -160,6 +181,38 @@ function detailLoaded(order: MixcutOrderOut, reviews: unknown[] = []) {
   return { ...detailOf(order, reviews), isPending: false, isError: false, error: null, isFetching: false, refetch: vi.fn() };
 }
 
+function orderWithAutoSubtitle(overrides: Partial<MixcutOrderOut> = {}): MixcutOrderOut {
+  const base = orderOf(overrides);
+  return {
+    ...base,
+    config: { ...base.config, subtitle: { mode: 'auto' } },
+  };
+}
+
+function subtitleOf(overrides: Partial<MixcutCutSubtitleOut> = {}) {
+  const data: MixcutCutSubtitleOut = {
+    cutId: 'cut1',
+    orderId: 'o1',
+    mode: 'auto',
+    editable: true,
+    version: 0,
+    editedBy: '',
+    editedAt: null,
+    cues: [
+      { startSec: 0, endSec: 1.5, text: '第一句' },
+      { startSec: 1.5, endSec: 3, text: '第二句' },
+    ],
+    ...overrides,
+  };
+  return {
+    data,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  };
+}
+
 function renderPage(entry = '/mixcut/review') {
   return render(
     <MemoryRouter initialEntries={[entry]}>
@@ -178,10 +231,21 @@ beforeEach(() => {
     isFetching: false,
     refetch: vi.fn(),
   };
+  h.subtitle.current = {
+    data: undefined,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  };
+  h.subtitleCutId.current = null;
+  h.updateSubtitleMutateAsync.mockReset();
+  h.updateSubtitlePending.current = false;
   h.reviewMutate.mockReset();
   h.approveAllMutate.mockReset();
   h.toastMock.mockReset();
   h.canReadAsset.current = true;
+  h.canReview.current = true;
   h.taxonomyOptions.current = null;
 });
 
@@ -227,7 +291,7 @@ describe('审片 · 列表与详情', () => {
     expect(screen.getAllByText(/前段/).length).toBeGreaterThan(0);
   });
 
-  it('重做中的 cut 计入「重做中 N」而不是待审', () => {
+  it('重做/重试/烧录中的 cut 计入「处理中 N」而不是待审', () => {
     const order = orderOf({
       status: 'rendering',
       cuts: [
@@ -245,7 +309,7 @@ describe('审片 · 列表与详情', () => {
     renderPage('/mixcut/review?order=o1');
 
     expect(
-      screen.getByText('已通过 0 · 已驳回 0 · 待审 0 · 重做中 1 · 生成人 其他用户'),
+      screen.getByText('已通过 0 · 已驳回 0 · 待审 0 · 处理中 1 · 生成人 其他用户'),
     ).toBeInTheDocument();
   });
 });
@@ -373,7 +437,7 @@ describe('审片 · 媒体信息', () => {
     expect(screen.queryByText('正文不展示')).not.toBeInTheDocument();
   });
 
-  it('自动字幕显示「字幕：自动字幕（语音识别）」', () => {
+  it('自动字幕显示「字幕：自动字幕（语音识别）· 审片通过后烧录」', () => {
     const order = orderOf({
       config: {
         schemaVersion: 2,
@@ -385,7 +449,9 @@ describe('审片 · 媒体信息', () => {
     h.detail.current = detailLoaded(order);
     renderPage('/mixcut/review?order=o1');
 
-    expect(screen.getByText('字幕：自动字幕（语音识别）')).toBeInTheDocument();
+    expect(
+      screen.getByText('字幕：自动字幕（语音识别）· 审片通过后烧录'),
+    ).toBeInTheDocument();
   });
 });
 
@@ -567,5 +633,207 @@ describe('审片 · 失败 cut 的错误日志入口', () => {
     expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看错误日志' }));
     expect(screen.getByText('错误日志弹窗 只读')).toBeInTheDocument();
+  });
+});
+
+describe('审片 · 识别文本编辑与烧录', () => {
+  function renderAuto(
+    order: MixcutOrderOut,
+    subtitle: Record<string, unknown> = subtitleOf(),
+  ) {
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
+    h.subtitle.current = subtitle;
+    return renderPage('/mixcut/review?order=o1');
+  }
+
+  it('自动字幕待审成片展示时间与可编辑文本，保存只改文字', async () => {
+    const order = orderWithAutoSubtitle();
+    h.updateSubtitleMutateAsync.mockResolvedValue({});
+    renderAuto(order);
+
+    expect(h.subtitleCutId.current).toBe('cut1');
+    const time = screen.getByText('00:00.0 – 00:01.5');
+    expect(time.tagName).toBe('SPAN');
+    expect(screen.queryByDisplayValue('00:00.0 – 00:01.5')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('第 1 句字幕')).toHaveValue('第一句');
+    const second = screen.getByLabelText('第 2 句字幕');
+    expect(second).toHaveValue('第二句');
+
+    fireEvent.change(second, { target: { value: '改后第二句' } });
+    expect(screen.getByText('有未保存的修改')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存文本' }));
+
+    await waitFor(() =>
+      expect(h.updateSubtitleMutateAsync).toHaveBeenCalledWith({
+        cutId: 'cut1',
+        body: { expectedVersion: 0, texts: ['第一句', '改后第二句'] },
+      }),
+    );
+    await waitFor(() =>
+      expect(h.toastMock).toHaveBeenCalledWith('字幕文本已保存'),
+    );
+    expect(screen.getByText('00:00.0 – 00:01.5').tagName).toBe('SPAN');
+  });
+
+  it('有未保存修改时点击通过先保存再审批', async () => {
+    const order = orderWithAutoSubtitle();
+    h.updateSubtitleMutateAsync.mockResolvedValue({});
+    renderAuto(order);
+
+    fireEvent.change(screen.getByLabelText('第 1 句字幕'), {
+      target: { value: '改后第一句' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '通过' }));
+
+    await waitFor(() =>
+      expect(h.updateSubtitleMutateAsync).toHaveBeenCalledWith({
+        cutId: 'cut1',
+        body: { expectedVersion: 0, texts: ['改后第一句', '第二句'] },
+      }),
+    );
+    await waitFor(() =>
+      expect(h.reviewMutate).toHaveBeenCalledWith(
+        { id: 'cut1', body: { decision: 'approve' } },
+        expect.any(Object),
+      ),
+    );
+    expect(
+      h.updateSubtitleMutateAsync.mock.invocationCallOrder[0],
+    ).toBeLessThan(h.reviewMutate.mock.invocationCallOrder[0]);
+  });
+
+  it('保存失败时阻断通过', async () => {
+    const order = orderWithAutoSubtitle();
+    h.updateSubtitleMutateAsync.mockRejectedValue(new Error('保存失败'));
+    renderAuto(order);
+
+    fireEvent.change(screen.getByLabelText('第 1 句字幕'), {
+      target: { value: '改后第一句' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '通过' }));
+
+    await waitFor(() => expect(h.toastMock).toHaveBeenCalledWith('保存失败'));
+    expect(h.updateSubtitleMutateAsync).toHaveBeenCalledTimes(1);
+    expect(h.reviewMutate).not.toHaveBeenCalled();
+  });
+
+  it('版本冲突提示刷新并重取字幕', async () => {
+    const order = orderWithAutoSubtitle();
+    const subtitle = subtitleOf();
+    h.updateSubtitleMutateAsync.mockRejectedValue(
+      new ApiError('字幕文本已被更新，请刷新后重试', 40996, {
+        reason: '字幕文本已被更新，请刷新后重试',
+      }),
+    );
+    renderAuto(order, subtitle);
+
+    fireEvent.change(screen.getByLabelText('第 1 句字幕'), {
+      target: { value: '改后第一句' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存文本' }));
+
+    await waitFor(() =>
+      expect(h.toastMock).toHaveBeenCalledWith(
+        expect.stringContaining('刷新'),
+      ),
+    );
+    expect(subtitle.refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('只读态展示时间与文本，不显示输入框和保存按钮', () => {
+    const order = orderWithAutoSubtitle();
+    renderAuto(order, subtitleOf({ editable: false }));
+
+    expect(screen.getByText('00:00.0 – 00:01.5')).toBeInTheDocument();
+    expect(screen.getByText('第一句')).toBeInTheDocument();
+    expect(screen.queryByLabelText('第 1 句字幕')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存文本' })).not.toBeInTheDocument();
+  });
+
+  it('旧版 auto 无识别文本显示不可编辑提示', () => {
+    const order = orderWithAutoSubtitle();
+    renderAuto(order, subtitleOf({ editable: false, cues: [] }));
+
+    expect(
+      screen.getByText('这条成片为旧版渲染，无识别文本可编辑'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('第 1 句字幕')).not.toBeInTheDocument();
+  });
+
+  it('空识别结果提示没有识别到语音文本，不出输入框', () => {
+    const order = orderWithAutoSubtitle();
+    renderAuto(order, subtitleOf({ editable: true, cues: [] }));
+
+    expect(screen.getByText('这条成片没有识别到语音文本')).toBeInTheDocument();
+    expect(screen.queryByLabelText('第 1 句字幕')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存文本' })).not.toBeInTheDocument();
+  });
+
+  it('手动字幕不请求也不渲染识别文本区', () => {
+    const order = orderOf({
+      config: {
+        schemaVersion: 2,
+        segments: [],
+        subtitle: {
+          mode: 'manual',
+          format: 'srt',
+          content: '1\n00:00:00,000 --> 00:00:01,000\nhi',
+          name: 'a.srt',
+        },
+      },
+    });
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
+    renderPage('/mixcut/review?order=o1');
+
+    expect(h.subtitleCutId.current).toBeNull();
+    expect(screen.queryByText('识别文本')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('第 1 句字幕')).not.toBeInTheDocument();
+  });
+
+  it('通过后进入烧录中：显示文案且不出现通过/驳回按钮', () => {
+    const order = orderWithAutoSubtitle({
+      status: 'rendering',
+      cuts: [
+        {
+          id: 'cut1',
+          index: 0,
+          status: 'queued',
+          picks: [],
+          render: { id: 'r2', attempt: 2, kind: 'final', status: 'queued', progress: 20 },
+        },
+      ],
+    });
+    h.orders.current = listOf([summaryOf(order, 'rendering')]);
+    h.detail.current = detailLoaded(order);
+    renderPage('/mixcut/review?order=o1');
+
+    expect(screen.getByText('正在烧录字幕…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '驳回' })).not.toBeInTheDocument();
+  });
+
+  it('字幕文本加载中禁用通过', () => {
+    const order = orderWithAutoSubtitle();
+    renderAuto(order, {
+      data: undefined,
+      isPending: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    expect(screen.getByText('正在读取识别文本…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '通过' })).toBeDisabled();
+  });
+
+  it('owner 无 mixcut:review 权限也按后端 editable 显示可编辑输入', () => {
+    h.canReview.current = false;
+    const order = orderWithAutoSubtitle();
+    renderAuto(order, subtitleOf({ editable: true }));
+
+    expect(screen.getByLabelText('第 1 句字幕')).toBeEnabled();
+    expect(screen.getByRole('button', { name: '保存文本' })).toBeInTheDocument();
   });
 });

@@ -25,13 +25,21 @@ from infra.queue.base import Job
 from modules.mixcut import scene
 from modules.mixcut import transcripts as transcript_cache
 from modules.mixcut.frameworks import MixcutSubtitle, load_order_config
+from modules.mixcut.lifecycle import finish_order_if_done, ingest_cut_video
 from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender, MixcutSceneBoundary
 from modules.mixcut.render_errors import RenderCommandError, build_error_detail
-from modules.mixcut.render_plan import RenderSegment, build_command
-from modules.mixcut.status import AWAITING_REVIEW_STATUSES, MixcutStatus
+from modules.mixcut.render_plan import RenderSegment, build_burn_command, build_command
+from modules.mixcut.status import (
+    AWAITING_REVIEW_STATUSES,
+    MixcutRenderKind,
+    MixcutStatus,
+)
 from modules.mixcut.subtitle import (
     AutoSubtitleSegment,
+    SubtitleCue,
     auto_subtitle_cues,
+    cues_from_records,
+    cues_to_records,
     cues_to_srt,
     text_to_srt,
     write_srt,
@@ -128,15 +136,20 @@ async def render_cut(job: Job) -> None:
             return
         order_id = order.id
         cut_id = cut.id
+        is_final = render.kind == MixcutRenderKind.FINAL
+        if is_final:
+            # 通过后烧录字幕：二阶段渲染与入库独立处理（ADR-0017 D7/D8）。
+            await _run_final_render(session, render, cut, order)
+            return
 
         try:
-            temp_key, duration, size_bytes = await _render(session, render, cut, order)
+            raw: tuple[Any, ...] = await _render(session, render, cut, order)
         except Exception as exc:  # noqa: BLE001 - 失败原因必须落库，不能只进日志
             logger.exception("混剪渲染失败 render=%s", render_id)
             code = (
                 "RENDER_TEMP_QUOTA"
                 if isinstance(exc, _TempQuotaExceeded)
-                else "RENDER_FAILED"
+                else ("FINALIZE_FAILED" if is_final else "RENDER_FAILED")
             )
             message = _user_error(exc)
             detail = build_error_detail(
@@ -159,6 +172,12 @@ async def render_cut(job: Job) -> None:
             )
             return
 
+        if len(raw) == 3:
+            # 兼容既有测试桩（返回 3 元组、不产生识别文本）。
+            temp_key, duration, size_bytes = raw
+            subtitle_cues: tuple[SubtitleCue, ...] | None = None
+        else:
+            temp_key, duration, size_bytes, subtitle_cues = raw
         await _finalize_render(
             session,
             render_id=render_id,
@@ -168,6 +187,7 @@ async def render_cut(job: Job) -> None:
             temp_key=temp_key,
             duration=duration,
             size_bytes=size_bytes,
+            subtitle_cues=subtitle_cues,
         )
 
 
@@ -184,6 +204,7 @@ async def _finalize_render(
     error: str = "",
     error_code: str = "",
     error_detail: dict[str, Any] | None = None,
+    subtitle_cues: tuple[SubtitleCue, ...] | None = None,
 ) -> bool:
     """终态栅栏：先锁 order/render 再确认状态，取消先到则丢弃结果。
 
@@ -224,6 +245,9 @@ async def _finalize_render(
         render.error = ""
         render.error_code = ""
         render.error_detail = None
+        # 仅首次写入识别文本（None）；已存在（可能是用户编辑过）不覆盖。
+        if subtitle_cues is not None and cut.subtitle_cues is None:
+            cut.subtitle_cues = cues_to_records(subtitle_cues)
         cut.status = MixcutStatus.PENDING_REVIEW
         await session.flush()
         awaiting = (
@@ -249,6 +273,168 @@ async def _finalize_render(
         order.error = error
         order.state_version += 1
     await session.commit()
+    return True
+
+
+async def _delete_temp_best_effort(key: str, *, render_id: str) -> None:
+    if not key:
+        return
+    try:
+        await get_storage().delete(key)
+    except Exception:  # noqa: BLE001 - 删除失败由 GC 兜底
+        logger.warning(
+            "删除混剪临时文件失败 render=%s key=%s", render_id, key, exc_info=True
+        )
+
+
+async def _run_final_render(
+    session: AsyncSession,
+    render: MixcutRender,
+    cut: MixcutCut,
+    order: MixcutOrder,
+) -> None:
+    render_id = render.id
+    order_id = order.id
+    cut_id = cut.id
+    try:
+        (
+            final_key,
+            duration,
+            size_bytes,
+            reused_review_key,
+            review_render_id,
+        ) = await _render_final(session, render, cut, order)
+    except Exception as exc:  # noqa: BLE001 - 失败原因必须落库，不能只进日志
+        logger.exception("混剪终片烧录失败 render=%s", render_id)
+        code = (
+            "RENDER_TEMP_QUOTA"
+            if isinstance(exc, _TempQuotaExceeded)
+            else "FINALIZE_FAILED"
+        )
+        message = _user_error(exc)
+        detail = build_error_detail(
+            code,
+            message,
+            exit_code=getattr(exc, "exit_code", None),
+            stderr=getattr(exc, "stderr", None),
+        )
+        await _finalize_render(
+            session,
+            render_id=render_id,
+            order_id=order_id,
+            cut_id=cut_id,
+            success=False,
+            error=message,
+            error_code=code,
+            error_detail=detail,
+        )
+        return
+    await _finalize_final_render(
+        session,
+        render_id=render_id,
+        order_id=order_id,
+        cut_id=cut_id,
+        final_key=final_key,
+        duration=duration,
+        size_bytes=size_bytes,
+        review_render_id=review_render_id,
+        reused_review_key=reused_review_key,
+    )
+
+
+async def _finalize_final_render(
+    session: AsyncSession,
+    *,
+    render_id: str,
+    order_id: str,
+    cut_id: str,
+    final_key: str,
+    duration: float,
+    size_bytes: int,
+    review_render_id: str,
+    reused_review_key: bool,
+) -> bool:
+    """final 渲染终态：入库成片并清理两个 temp；取消先到则丢弃并删 final temp。"""
+    await session.rollback()
+    order = await session.scalar(
+        select(MixcutOrder).where(MixcutOrder.id == order_id).with_for_update()
+    )
+    render = await session.scalar(
+        select(MixcutRender).where(MixcutRender.id == render_id).with_for_update()
+    )
+    cut = await session.get(MixcutCut, cut_id)
+    discarded = (
+        order is None
+        or render is None
+        or cut is None
+        or order.status == MixcutStatus.DISCARDED
+        or render.status != MixcutStatus.RENDERING
+    )
+    if discarded:
+        await session.rollback()
+        if not reused_review_key:
+            await _delete_temp_best_effort(final_key, render_id=render_id)
+        return False
+
+    assert order is not None and render is not None and cut is not None
+    review = await session.get(MixcutRender, review_render_id)
+    review_temp_key = review.temp_key if review is not None else ""
+    try:
+        asset_id = await ingest_cut_video(
+            session,
+            order=order,
+            cut=cut,
+            storage_key=final_key,
+            source_suffix="final",
+        )
+    except Exception:  # noqa: BLE001 - 入库失败必须落 FINALIZE_FAILED 且保留审片 temp
+        logger.exception("混剪终片入库失败 order=%s cut=%s", order_id, cut_id)
+        await session.rollback()
+        order_row = await session.get(MixcutOrder, order_id)
+        render_row = await session.get(MixcutRender, render_id)
+        cut_row = await session.get(MixcutCut, cut_id)
+        message = "成片入库失败，请重试"
+        if render_row is not None:
+            render_row.status = MixcutStatus.FAILED
+            render_row.progress = 0
+            render_row.error_code = "FINALIZE_FAILED"
+            render_row.error = message
+            render_row.error_detail = build_error_detail("FINALIZE_FAILED", message)
+        if cut_row is not None:
+            cut_row.status = MixcutStatus.FAILED
+        if order_row is not None:
+            order_row.status = MixcutStatus.FAILED
+            order_row.error = message
+            order_row.state_version += 1
+        await session.commit()
+        if not reused_review_key:
+            await _delete_temp_best_effort(final_key, render_id=render_id)
+        return False
+
+    render.status = MixcutStatus.SUCCEEDED
+    render.progress = 100
+    render.temp_key = ""
+    render.temp_size_bytes = 0
+    render.duration = duration
+    render.library_asset_id = asset_id
+    render.error = ""
+    render.error_code = ""
+    render.error_detail = None
+    cut.status = MixcutStatus.APPROVED
+    if review is not None:
+        review.temp_key = ""
+        review.temp_size_bytes = 0
+    await session.flush()
+    await finish_order_if_done(session, order)
+    await session.commit()
+
+    keys: list[str] = []
+    if review_temp_key:
+        keys.append(review_temp_key)
+    if not reused_review_key and final_key and final_key not in keys:
+        keys.append(final_key)
+    for key in keys:
+        await _delete_temp_best_effort(key, render_id=render_id)
     return True
 
 
@@ -288,7 +474,7 @@ async def recover_interrupted_renders() -> None:
 
 async def _render(
     session: AsyncSession, render: MixcutRender, cut: MixcutCut, order: MixcutOrder
-) -> tuple[str, float, int]:
+) -> tuple[str, float, int, tuple[SubtitleCue, ...] | None]:
     storage = get_storage()
     lookup = get_library_lookup()
     picks = cut.picks or []
@@ -363,10 +549,12 @@ async def _render(
         total_duration = sum(segment.duration for segment in segments)
 
         subtitle_path: Path | None = None
+        subtitle_cues: tuple[SubtitleCue, ...] | None = None
         subtitle = config.subtitle
         if subtitle is not None and subtitle.mode == "auto":
-            subtitle_path = await _auto_subtitle_file(
-                session, subtitle, picks, segments, root
+            # 审片成片不烧字幕：只生成识别文本，通过后由 final 渲染烧录。
+            subtitle_cues = await _auto_subtitle_cues(
+                session, subtitle, picks, segments
             )
         elif subtitle is not None and subtitle.content:
             content = subtitle.content
@@ -435,28 +623,134 @@ async def _render(
             )
 
         size_bytes = output.stat().st_size
-        limit_mb = get_settings().mixcut_temp_storage_limit_mb
-        if limit_mb > 0:
-            used = int(
-                await session.scalar(
-                    select(func.coalesce(func.sum(MixcutRender.temp_size_bytes), 0)).where(
-                        MixcutRender.order_id.in_(
-                            select(MixcutOrder.id).where(
-                                MixcutOrder.owner_id == order.owner_id
-                            )
-                        ),
-                        MixcutRender.temp_key != "",
-                        MixcutRender.id != render.id,
-                    )
-                )
-                or 0
-            )
-            if used + size_bytes > limit_mb * 1024 * 1024:
-                raise _TempQuotaExceeded()
+        await _check_temp_quota(
+            session, render=render, order=order, size_bytes=size_bytes
+        )
 
         temp_key = f"{_TMP_PREFIX}/{order.id}/{cut.id}/{render.attempt}.mp4"
         await storage.put_file(temp_key, output, "video/mp4")
-        return temp_key, sum(segment.duration for segment in segments), size_bytes
+        return (
+            temp_key,
+            sum(segment.duration for segment in segments),
+            size_bytes,
+            subtitle_cues,
+        )
+
+
+async def _check_temp_quota(
+    session: AsyncSession,
+    *,
+    render: MixcutRender,
+    order: MixcutOrder,
+    size_bytes: int,
+) -> None:
+    limit_mb = get_settings().mixcut_temp_storage_limit_mb
+    if limit_mb <= 0:
+        return
+    used = int(
+        await session.scalar(
+            select(func.coalesce(func.sum(MixcutRender.temp_size_bytes), 0)).where(
+                MixcutRender.order_id.in_(
+                    select(MixcutOrder.id).where(MixcutOrder.owner_id == order.owner_id)
+                ),
+                MixcutRender.temp_key != "",
+                MixcutRender.id != render.id,
+            )
+        )
+        or 0
+    )
+    if used + size_bytes > limit_mb * 1024 * 1024:
+        raise _TempQuotaExceeded()
+
+
+async def _render_final(
+    session: AsyncSession, render: MixcutRender, cut: MixcutCut, order: MixcutOrder
+) -> tuple[str, float, int, bool, str]:
+    """二阶段渲染：取最新审片成片 temp，二次编码烧录编辑后的识别文本（ADR-0017）。
+
+    返回 `(final_key, duration, size_bytes, reused_review_key, review_render_id)`；
+    所有 cue 文本为空白时不烧录，直接复用审片 temp 入库。
+    """
+    storage = get_storage()
+    review = await session.scalar(
+        select(MixcutRender)
+        .where(
+            MixcutRender.cut_id == cut.id,
+            MixcutRender.kind == MixcutRenderKind.REVIEW,
+            MixcutRender.status == MixcutStatus.SUCCEEDED,
+        )
+        .order_by(MixcutRender.attempt.desc())
+        .limit(1)
+    )
+    if review is None or not review.temp_key:
+        raise RuntimeError("审片成片不可用")
+    review_key = review.temp_key
+    cues = tuple(
+        cue for cue in cues_from_records(cut.subtitle_cues) if cue.text.strip()
+    )
+    if not cues:
+        return (
+            review_key,
+            review.duration or 0.0,
+            review.temp_size_bytes,
+            True,
+            review.id,
+        )
+
+    settings = get_settings()
+    with tempfile.TemporaryDirectory(prefix="mixcut-final-") as folder:
+        root = Path(folder)
+        input_path = root / "review.mp4"
+        local = storage.local_path(review_key)
+        if local is not None and local.is_file():
+            input_path = local
+        else:
+            try:
+                with input_path.open("wb") as handle:
+                    async for chunk in storage.iter_chunks(review_key):
+                        await asyncio.to_thread(handle.write, chunk)
+            except Exception as exc:  # noqa: BLE001 - 审片临时文件缺失或不可读
+                raise RuntimeError("审片成片不可用") from exc
+        subtitle_path = root / "subtitle.srt"
+        try:
+            write_srt(subtitle_path, cues_to_srt(cues))
+        except OSError as exc:
+            raise RuntimeError("字幕文件写入失败") from exc
+        output = root / "final.mp4"
+        command = [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            *build_burn_command(
+                input_path,
+                output,
+                subtitle_path=subtitle_path,
+                threads=settings.mixcut_ffmpeg_threads,
+            ),
+        ]
+        result = await asyncio.to_thread(
+            subprocess.run,
+            command,
+            capture_output=True,
+            text=True,
+            timeout=settings.mixcut_render_timeout_sec,
+        )
+        if result.returncode != 0 or not output.is_file():
+            logger.warning(
+                "ffmpeg 烧录字幕失败 render=%s stderr=%s",
+                render.id,
+                result.stderr[-800:],
+            )
+            raise RenderCommandError(
+                "烧录字幕失败",
+                exit_code=result.returncode,
+                stderr=result.stderr,
+            )
+        size_bytes = output.stat().st_size
+        await _check_temp_quota(
+            session, render=render, order=order, size_bytes=size_bytes
+        )
+        final_key = f"{_TMP_PREFIX}/{order.id}/{cut.id}/{render.attempt}.mp4"
+        await storage.put_file(final_key, output, "video/mp4")
+        return final_key, review.duration or 0.0, size_bytes, False, review.id
 
 
 def _user_error(exc: Exception) -> str:
@@ -470,6 +764,10 @@ def _user_error(exc: Exception) -> str:
         return "字幕内容无法生成字幕文件，请检查文本或改用 SRT"
     if str(exc) == "字幕文件写入失败":
         return "字幕文件写入失败，请重试"
+    if str(exc) == "审片成片不可用":
+        return "审片成片不可用，请重做这条"
+    if str(exc) == "烧录字幕失败":
+        return "烧录字幕失败，请重试"
     if isinstance(exc, subprocess.TimeoutExpired):
         return "渲染超时，请重试"
     if isinstance(exc, _TempQuotaExceeded):
@@ -477,18 +775,17 @@ def _user_error(exc: Exception) -> str:
     return "渲染失败，请重试"
 
 
-async def _auto_subtitle_file(
+async def _auto_subtitle_cues(
     session: AsyncSession,
     subtitle: MixcutSubtitle,
     picks: Sequence[Mapping[str, object]],
     segments: Sequence[RenderSegment],
-    root: Path,
-) -> Path | None:
-    """自动字幕（ADR-0016）：读固化键的转写缓存 → 纯函数生成 cue → 写 SRT。
+) -> tuple[SubtitleCue, ...]:
+    """自动字幕（ADR-0016/0017）：读固化键的转写缓存 → 纯函数生成 cue（不写 SRT）。
 
     fail-closed：有音轨、未静音、非图片的 pick 缺 succeeded 转写直接失败
     （render_cut 落 RENDER_FAILED + 用户文案）；无 cue（无音轨 / 全静音 /
-    转写为空）返回 None，不写文件、不加 `subtitles` 滤镜。
+    转写为空）返回空元组，不写文件、不追加 `subtitles` 滤镜。
     """
     asr = get_asr_status()
     version = subtitle.asr_model_version or asr.model_version
@@ -506,7 +803,7 @@ async def _auto_subtitle_file(
     missing = sorted(asset_id for asset_id in required if asset_id not in transcripts)
     if missing:
         raise RuntimeError("自动字幕缺少语音转写")
-    cues = auto_subtitle_cues(
+    return auto_subtitle_cues(
         [
             AutoSubtitleSegment(
                 asset_id=str(pick["assetId"]),
@@ -526,11 +823,3 @@ async def _auto_subtitle_file(
         ],
         transcripts,
     )
-    if not cues:
-        return None
-    path = root / "subtitle.srt"
-    try:
-        write_srt(path, cues_to_srt(cues))
-    except OSError as exc:
-        raise RuntimeError("字幕文件写入失败") from exc
-    return path

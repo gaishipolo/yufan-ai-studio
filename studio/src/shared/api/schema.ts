@@ -1486,6 +1486,31 @@ export interface MixcutCutOut {
   reviewedAt?: string | null;
 }
 
+/** 一条识别文本 cue：时间点只读，只有文本可编辑。 */
+export interface MixcutCutSubtitleCueOut {
+  startSec: number;
+  endSec: number;
+  text: string;
+}
+
+/** 审片字幕文本：时间点 + 文本 + 版本/编辑人；`editable` 由后端判定。 */
+export interface MixcutCutSubtitleOut {
+  cutId: string;
+  orderId: string;
+  mode: "auto" | "manual" | "none";
+  editable: boolean;
+  version: number;
+  editedBy?: string;
+  editedAt?: string | null;
+  cues?: MixcutCutSubtitleCueOut[];
+}
+
+/** 保存审片字幕文本：只接受版本号与等长文本数组（时间点不可改）。 */
+export interface MixcutCutSubtitleUpdateIn {
+  expectedVersion: number;
+  texts: string[];
+}
+
 /** 素材去重：视觉扰动强度六档（主）+ 口播去重（C）。
 
 旧字段 `overlap`（源区间重合率闸门）与 `visual`（画面扰动开关）**已废弃**：
@@ -1859,6 +1884,7 @@ export interface MixcutRenderErrorOut {
 export interface MixcutRenderOut {
   id: string;
   attempt: number;
+  kind?: "review" | "final";
   status: string;
   progress: number;
   videoUrl?: string | null;
@@ -3924,6 +3950,10 @@ export interface EndpointData {
   "POST /api/v1/mixcut/cuts/{cut_id}/retry": MixcutOrderOut;
   /** 审核一条成片 */
   "POST /api/v1/mixcut/cuts/{cut_id}/review": MixcutOrderOut;
+  /** 审片字幕文本（自动字幕识别结果） */
+  "GET /api/v1/mixcut/cuts/{cut_id}/subtitle": MixcutCutSubtitleOut;
+  /** 保存审片字幕文本（只改文字，不改时间点） */
+  "PATCH /api/v1/mixcut/cuts/{cut_id}/subtitle": MixcutCutSubtitleOut;
   /** 播放一条成片 */
   "GET /api/v1/mixcut/cuts/{cut_id}/video": unknown;
   /** 文件夹列表（只读，前端自己拼树） */

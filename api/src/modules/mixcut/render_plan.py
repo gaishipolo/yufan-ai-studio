@@ -314,3 +314,53 @@ def build_command(
         str(output),
     ]
     return args
+
+
+def build_burn_command(
+    input_path: Path,
+    output: Path,
+    *,
+    subtitle_path: Path,
+    subtitle_style: str = SUBTITLE_STYLE,
+    threads: int = 2,
+    crf: int = 18,
+) -> list[str]:
+    """对已合成的审片成片二次编码烧录字幕（ADR-0017 方案 B）。
+
+    视频用 libx264 重编码（veryfast/crf 18，yuv420p），音频直接 copy；
+    单输入流 + `subtitles` 滤镜，输出带 +faststart。
+    """
+    args: list[str] = [
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-loglevel",
+        "error",
+    ]
+    if threads > 0:
+        args += ["-filter_threads", str(threads)]
+    escaped = _escape_filter_path(subtitle_path)
+    args += [
+        "-i",
+        str(input_path),
+        "-vf",
+        f"subtitles=filename='{escaped}':force_style='{subtitle_style}'",
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a?",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        str(crf),
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "copy",
+        "-movflags",
+        "+faststart",
+        str(output),
+    ]
+    return args

@@ -87,7 +87,7 @@ describe('OrderMediaFields · 字幕开关', () => {
     expect(screen.queryByRole('button', { name: '移除字幕' })).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        '从素材音频识别语音并烧录；需先准备语音转写，只从已转写素材出片。无音轨/静音段不出字幕。',
+        '从素材音频识别语音并烧录；系统会自动转写语音，只从已转写素材出片。无音轨/静音段不出字幕。',
       ),
     ).toBeInTheDocument();
   });

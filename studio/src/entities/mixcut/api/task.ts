@@ -25,7 +25,9 @@ export {
 /* 页面同属任务域、但仍由既有实现提供的取数（审片人候选/类别词表/临时成片）。 */
 export {
   adaptivePollDelay,
+  useMixcutCutSubtitle,
   useMixcutRenderVideo,
   useMixcutReviewers,
   useMixcutTaxonomy,
+  useUpdateMixcutCutSubtitle,
 } from './mixcut.queries';
