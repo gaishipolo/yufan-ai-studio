@@ -77,6 +77,63 @@ export function valueToStage(value: string): TagStage {
   return null;
 }
 
+
+/* ---------- 生成时长按视频模型档位对齐（避免脚本写 67 秒、生成工作台却只给 5 秒） ---------- */
+
+export interface DurationFieldLike {
+  type?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  default?: unknown;
+  options?: Array<string | number>;
+}
+
+export interface DurationClampResult {
+  value: number;
+  min: number | null;
+  max: number | null;
+  defaultValue: number;
+  options: number[];
+  adjusted: boolean;
+}
+
+export function clampDuration(raw: number, field?: DurationFieldLike): DurationClampResult {
+  const wanted = Number.isFinite(raw) && raw > 0 ? raw : 0;
+  const options = (field?.options ?? []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  const defRaw = Number(field?.default);
+  const defaultValue = Number.isFinite(defRaw) && defRaw > 0 ? defRaw : options[0] ?? (wanted || 5);
+  if (options.length > 0) {
+    const pick = options.reduce((best, cur) => (Math.abs(cur - wanted) < Math.abs(best - wanted) ? cur : best), options[0]);
+    return {
+      value: pick,
+      min: Math.min(...options),
+      max: Math.max(...options),
+      defaultValue,
+      options,
+      adjusted: pick !== wanted,
+    };
+  }
+  const min = typeof field?.min === 'number' && field.min > 0 ? field.min : null;
+  const max = typeof field?.max === 'number' && field.max > 0 ? field.max : null;
+  if (min === null && max === null) {
+    return { value: wanted || defaultValue, min: null, max: null, defaultValue, options: [], adjusted: false };
+  }
+  let value = wanted || defaultValue;
+  if (min !== null && value < min) value = min;
+  if (max !== null && value > max) value = max;
+  if (field?.type === 'int' || field?.type === 'integer') value = Math.round(value);
+  return { value, min, max, defaultValue, options: [], adjusted: value !== wanted };
+}
+
+export function durationRangeHint(clamped: DurationClampResult): string {
+  if (clamped.options.length > 0) return '当前视频模型可选 ' + clamped.options.join(' / ') + ' 秒';
+  if (clamped.min !== null && clamped.max !== null) return '当前视频模型支持 ' + clamped.min + '–' + clamped.max + ' 秒';
+  if (clamped.min !== null) return '当前视频模型最少 ' + clamped.min + ' 秒';
+  if (clamped.max !== null) return '当前视频模型最多 ' + clamped.max + ' 秒';
+  return '';
+}
+
 /* ---------- 同款脚本 → /studio 预填 ---------- */
 
 export const STUDIO_PROMPT_LIMIT = 7000;

@@ -115,7 +115,18 @@ export default function StudioPage() {
     setPrompt(prefill.prompt);
     setPrefillTitle(prefill.title);
     setPrefillBanner(prefill.title);
-    if (paramControls.some((c) => c.key === 'durationSec')) setParam('durationSec', prefill.durationSec);
+    const durCtrl = paramControls.find((c) => c.key === 'durationSec');
+    if (durCtrl) {
+      let v = prefill.durationSec;
+      const opts = durCtrl.options.map((o) => Number(o.value)).filter((n) => Number.isFinite(n));
+      if (opts.length > 0) {
+        if (!opts.includes(v)) v = opts.reduce((best, cur) => (Math.abs(cur - v) < Math.abs(best - v) ? cur : best), opts[0]);
+      } else {
+        if (typeof durCtrl.min === 'number') v = Math.max(v, durCtrl.min);
+        if (typeof durCtrl.max === 'number') v = Math.min(v, durCtrl.max);
+      }
+      setParam('durationSec', v);
+    }
     if (paramControls.some((c) => c.key === 'aspectRatio')) setParam('aspectRatio', prefill.aspectRatio);
     navigate(location.pathname, { replace: true, state: null });
   }, [location.state, location.pathname, navigate, paramControls, setParam, setPrompt]);

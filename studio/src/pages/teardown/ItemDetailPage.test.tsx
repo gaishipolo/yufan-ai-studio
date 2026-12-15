@@ -7,6 +7,22 @@ import * as store from '@/entities/teardown/model/mockStore';
 import { formatClock } from '@/entities/teardown/model/format';
 import ItemDetailPage from './ItemDetailPage';
 
+vi.mock('@/entities/model/api/model.queries', () => ({
+  useModels: () => [
+    {
+      id: 'seedance-2.5',
+      label: 'Seedance 2.5',
+      capability: 'video',
+      provider: 'echo',
+      paramSchema: {
+        durationSec: { type: 'int', min: 5, max: 12, default: 5 },
+        aspectRatio: { type: 'enum', options: ['9:16', '16:9', '1:1'], default: '9:16' },
+      },
+      isDefault: true,
+    },
+  ],
+}));
+
 const spies = vi.hoisted(() => ({
   updateReportTagsMutate: vi.fn(),
   createReportMutate: vi.fn(),

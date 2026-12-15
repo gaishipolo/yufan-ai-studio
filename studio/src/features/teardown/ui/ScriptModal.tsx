@@ -4,7 +4,8 @@ import { AlertTriangle, Save, Wand2 } from 'lucide-react';
 import { Button, ConfirmDialog, FormField, Modal, Notice, TextInput } from '@/shared/ui';
 import { toast } from '@/shared/lib/toast';
 import { useCreateScript, useUpdateScript } from '@/entities/teardown/api/teardown.queries';
-import { STUDIO_PROMPT_LIMIT, buildStudioPrompt } from '@/entities/teardown/model/format';
+import { STUDIO_PROMPT_LIMIT, buildStudioPrompt, clampDuration, durationRangeHint } from '@/entities/teardown/model/format';
+import { useModels } from '@/entities/model/api/model.queries';
 import type { ScriptBody, ScriptDraft, StudioPrefill } from '@/entities/teardown/model/types';
 
 const inputCls =
@@ -24,12 +25,17 @@ export function ScriptModal({
   const navigate = useNavigate();
   const create = useCreateScript();
   const update = useUpdateScript();
+  const models = useModels('video');
+  const defaultModel = models.find((m) => m.isDefault) ?? models[0];
+  const durationField = defaultModel?.paramSchema?.durationSec;
+  const durationClampDefault = clampDuration(defaultDurationSec || 30, durationField);
 
   const [productName, setProductName] = useState('');
   const [sellingPoints, setSellingPoints] = useState('');
   const [audience, setAudience] = useState('');
   const [extra, setExtra] = useState('');
-  const [duration, setDuration] = useState(String(defaultDurationSec));
+  const [duration, setDuration] = useState(String(durationClampDefault.value));
+  const [durationAdjusted, setDurationAdjusted] = useState(durationClampDefault.adjusted);
   const [draft, setDraft] = useState<ScriptDraft | null>(null);
   const [error, setError] = useState('');
   const [overwriteOpen, setOverwriteOpen] = useState(false);
@@ -37,14 +43,16 @@ export function ScriptModal({
 
   useEffect(() => {
     if (!open) return;
+    const clamped = clampDuration(defaultDurationSec || 30, durationField);
     setProductName('');
     setSellingPoints('');
     setAudience('');
     setExtra('');
-    setDuration(String(defaultDurationSec || 30));
+    setDuration(String(clamped.value));
+    setDurationAdjusted(clamped.adjusted);
     setDraft(null);
     setError('');
-  }, [open, reportId, defaultDurationSec]);
+  }, [open, reportId, defaultDurationSec, durationField]);
 
   const script = draft?.script ?? null;
   const prompt = script ? buildStudioPrompt(script, '竖屏 9:16') : '';
@@ -57,6 +65,11 @@ export function ScriptModal({
       return;
     }
     try {
+      const clamped = clampDuration(Number(duration) || defaultDurationSec || 30, durationField);
+      if (clamped.adjusted) {
+        setDuration(String(clamped.value));
+        setDurationAdjusted(true);
+      }
       const res = await create.mutateAsync({
         reportId,
         brief: {
@@ -64,7 +77,7 @@ export function ScriptModal({
           sellingPoints: sellingPoints.trim(),
           audience: audience.trim(),
           extra: extra.trim(),
-          durationSec: Number(duration) || defaultDurationSec || 30,
+          durationSec: clamped.value,
         },
       });
       setDraft(res);
@@ -156,14 +169,17 @@ export function ScriptModal({
             <FormField label="额外要求" htmlFor="script-extra" className="sm:col-span-2">
               <TextInput id="script-extra" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="选填，例如：开头更反差" maxLength={60} />
             </FormField>
-            <FormField label="目标时长（秒）" htmlFor="script-duration">
+            <FormField label="目标时长（秒）" htmlFor="script-duration" hint={durationRangeHint(durationClampDefault)}>
               <TextInput
                 id="script-duration"
                 type="number"
-                min={10}
-                max={180}
+                min={durationClampDefault.min ?? 1}
+                max={durationClampDefault.max ?? 600}
                 value={duration}
-                onChange={(e) => setDuration(e.target.value)}
+                onChange={(e) => {
+                  setDuration(e.target.value);
+                  setDurationAdjusted(false);
+                }}
               />
             </FormField>
           </div>
@@ -183,6 +199,9 @@ export function ScriptModal({
             <span className="text-meta text-ink-mute">只迁移结构与节奏，不复用原口播原文与素材；生成只产出文字。</span>
           </div>
 
+          {durationAdjusted && (
+            <Notice tone="info">目标时长已按当前视频模型范围调整为 {durationClampDefault.value} 秒</Notice>
+          )}
           {error && <Notice tone="error">{error}</Notice>}
 
           {draft && script && (

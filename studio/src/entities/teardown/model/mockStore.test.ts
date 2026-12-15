@@ -28,7 +28,7 @@ import {
   updateTag,
   updateTemplate,
 } from './mockStore';
-import { buildStudioPrompt, reportToRows, STUDIO_PROMPT_LIMIT } from './format';
+import { buildStudioPrompt, clampDuration, reportToRows, STUDIO_PROMPT_LIMIT } from './format';
 import { EMPTY_LIBRARY_FILTER, computeFacets, filterCreativeItems } from './selectors';
 
 describe('创意拆解 mock 数据仓', () => {
@@ -248,6 +248,18 @@ describe('创意拆解 mock 数据仓', () => {
       shots: Array.from({ length: 60 }, (_, i) => ({ index: i + 1, durationSec: 2, voiceover: '很长的口播'.repeat(20), visualPrompt: '很长的画面描述'.repeat(20) })),
     };
     expect(buildStudioPrompt(huge).length).toBeGreaterThan(STUDIO_PROMPT_LIMIT);
+  });
+
+  it('同款脚本目标时长按视频模型支持范围对齐：67 秒 → 12 秒，提示词与实际时长一致', () => {
+    const clamped = clampDuration(67, { type: 'int', min: 5, max: 12, default: 5 });
+    expect(clamped.value).toBe(12);
+    expect(clamped.adjusted).toBe(true);
+    expect(clampDuration(8, { type: 'int', min: 5, max: 12, default: 5 })).toMatchObject({ value: 8, adjusted: false });
+    expect(clampDuration(20, { type: 'enum', options: [5, 10, 15] })).toMatchObject({ value: 15, min: 5, max: 15, adjusted: true });
+    const draft = createScript('r-it-11-2', { productName: '夜灯', sellingPoints: '轻便、亮度高', audience: '宝妈', extra: '', durationSec: clamped.value });
+    const total = draft.script.shots.reduce((n, s) => n + s.durationSec, 0);
+    expect(Math.round(total)).toBe(12);
+    expect(buildStudioPrompt(draft.script)).toContain('总时长约 12 秒');
   });
 
   it('模板校验：内置只读、字段上限与空名称拒绝、可新建', () => {
