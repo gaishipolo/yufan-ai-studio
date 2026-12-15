@@ -5,6 +5,7 @@ import type {
   Competitor,
   ComparisonView,
   CreativeItemView,
+  InsightFilter,
   InsightOverview,
   InsightSummary,
   LanAddress,
@@ -130,7 +131,21 @@ export const teardownApi = {
     lanAddress: (path: string) => api.get<LanAddress>(p.mobile.lanAddress, { path }),
   },
   insights: {
-    overview: () => api.get<InsightOverview>(p.insight.overview),
-    summarize: () => api.post<InsightSummary>(p.insight.summarize, {}, { timeout: 180_000 }),
+    overview: (filter?: InsightFilter) =>
+      api.get<InsightOverview>(p.insight.overview, insightParams(filter)),
+    summarize: (filter?: InsightFilter) =>
+      api.post<InsightSummary>(p.insight.summarize, {}, {
+        params: insightParams(filter),
+        timeout: 180_000,
+      }),
   },
 };
+
+function insightParams(filter?: InsightFilter): Record<string, unknown> | undefined {
+  if (!filter) return undefined;
+  const params: Record<string, unknown> = {};
+  if (filter.productId) params.productId = filter.productId;
+  if (filter.competitorId) params.competitorId = filter.competitorId;
+  if (filter.ownershipKind) params.ownershipKind = filter.ownershipKind;
+  return Object.keys(params).length > 0 ? params : undefined;
+}

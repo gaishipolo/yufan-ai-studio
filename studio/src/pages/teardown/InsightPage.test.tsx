@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,17 +10,29 @@ const spies = vi.hoisted(() => ({
   refetch: vi.fn(),
   overview: { current: null as InsightOverview | null },
   isPending: { current: false },
+  filter: { current: null as unknown },
+}));
+
+vi.mock('@/entities/model/api/model.queries', () => ({
+  useModels: () => [],
 }));
 
 vi.mock('@/entities/teardown/api/teardown.queries', () => ({
-  useInsightOverview: () => ({
-    data: spies.overview.current,
-    isLoading: false,
-    isError: false,
-    error: null,
-    refetch: spies.refetch,
-  }),
+  useInsightOverview: (filter?: unknown) => {
+    spies.filter.current = filter;
+    return {
+      data: spies.overview.current,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: spies.refetch,
+    };
+  },
   useGenerateInsight: () => ({ mutate: spies.mutate, isPending: spies.isPending.current }),
+  useProducts: () => ({ data: [{ id: 'p-1', name: '夜钓灯', note: '' }] }),
+  useCompetitors: () => ({ data: [{ id: 'c-1', name: '竞品甲', status: 'active' }] }),
+  useCreateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
   // TeardownShell 的弹窗所依赖的 hooks
   useYoumiStatus: () => ({ data: { status: 'connected' } }),
   useSetYoumiStatus: () => ({ mutate: vi.fn(), isPending: false }),
@@ -144,5 +156,71 @@ describe('AI 洞察页面', () => {
     renderPage();
     expect(screen.getByText('还没有可用于洞察的已拆解视频')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '去创意库' })).toBeInTheDocument();
+  });
+
+  it('筛选变化会带参数重新查询；筛选无结果时展示空态并可回到全部', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('按产品筛选'), { target: { value: 'p-1' } });
+    expect(spies.filter.current).toMatchObject({ productId: 'p-1' });
+    fireEvent.change(screen.getByLabelText('按竞品筛选'), { target: { value: 'c-1' } });
+    fireEvent.change(screen.getByLabelText('按归属筛选'), { target: { value: 'competitor' } });
+    expect(spies.filter.current).toEqual({
+      productId: 'p-1',
+      competitorId: 'c-1',
+      ownershipKind: 'competitor',
+    });
+
+    // 模拟该筛选下没有已拆解视频，再触发一次筛选变化让页面按新数据重渲染
+    spies.overview.current = {
+      stats: {
+        ...BASE_STATS,
+        totalVideos: 0,
+        totalShots: 0,
+        totalSegments: 0,
+        stageCounts: [],
+        segments: [],
+        videoTags: [],
+        functionTags: [],
+        structures: [],
+        videos: [],
+      },
+      summary: null,
+      fingerprint: 'fp-empty',
+    };
+    fireEvent.change(screen.getByLabelText('按归属筛选'), { target: { value: 'self' } });
+    expect(screen.getByText('该筛选条件下没有已拆解视频')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '清空筛选' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '查看全部洞察' }));
+    expect(spies.filter.current).toEqual({});
+    expect(screen.getByText('还没有可用于洞察的已拆解视频')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '清空筛选' })).toBeNull();
+  });
+
+  it('勾选打法与建议后带入同款脚本弹窗', () => {
+    setOverview(SUMMARY);
+    renderPage();
+    expect(screen.getByRole('checkbox', { name: '痛点开场' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '先给结果再解释' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '用真实场景做证明' })).toBeChecked();
+    expect(screen.getByRole('button', { name: '生成同款脚本（3）' })).toBeInTheDocument();
+    expect(screen.getByLabelText('参考视频')).toHaveValue('r-1');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '先给结果再解释' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成同款脚本（2）' }));
+
+    const dialog = screen.getByRole('dialog', { name: '生成同款脚本' });
+    expect(within(dialog).getByText('已带入 AI 洞察（2 条）')).toBeInTheDocument();
+    expect(within(dialog).getByText(/痛点开场：前三秒直接抛出夜间看不清的问题/)).toBeInTheDocument();
+    expect(within(dialog).getByText('用真实场景做证明')).toBeInTheDocument();
+    expect(within(dialog).queryByText('先给结果再解释')).toBeNull();
+  });
+
+  it('只读账号看到已有结论时也没有勾选框与脚本入口', () => {
+    setOverview(SUMMARY);
+    renderPage(['teardown:read']);
+    expect(screen.getByText('这批视频普遍用痛点开场，再给实测证据。')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /生成同款脚本/ })).toBeNull();
   });
 });

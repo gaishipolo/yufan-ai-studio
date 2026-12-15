@@ -403,6 +403,7 @@ class ScriptBriefIn(CamelModel):
     audience: str = ""
     extra: str = ""
     duration_sec: float = 30.0
+    insight_notes: list[str] = Field(default_factory=list)
 
 
 class ScriptShotIn(CamelModel):
@@ -430,6 +431,7 @@ class TeardownScriptOut(CamelModel):
 
 class TeardownScriptUpdateIn(CamelModel):
     script: ScriptBodyIn
+
 
 # ---------------- AI 洞察 ----------------
 

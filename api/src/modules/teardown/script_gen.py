@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from infra.llm import LlmMessage
@@ -69,6 +70,7 @@ def build_script_messages(
     audience: str,
     extra: str,
     duration_sec: float,
+    insight_notes: Sequence[str] = (),
 ) -> list[LlmMessage]:
     payload = {
         "referenceTitle": item_title,
@@ -79,6 +81,7 @@ def build_script_messages(
             "audience": audience,
             "extra": extra,
             "durationSec": duration_sec,
+            "insightNotes": list(insight_notes),
         },
     }
     system = (
@@ -94,6 +97,8 @@ def build_script_messages(
         f"要求：3-8 个分镜，所有分镜 durationSec 之和约等于 {duration_sec:.0f} 秒；"
         "每镜口播与画面都要具体可执行；开头 3-5 秒要有留人钩子；"
         "参考视频的结构与节奏，但卖点、人群、画面要换成用户 brief 里的内容。"
+        "brief.insightNotes 是 AI 洞察筛出的可借鉴打法与建议，请尽量落实到分镜；"
+        "产品、卖点与人群仍以 brief 其余字段为准。"
     )
     return [
         LlmMessage(role="system", content=system),
@@ -155,6 +160,7 @@ async def generate_script(
     audience: str,
     extra: str,
     duration_sec: float,
+    insight_notes: Sequence[str] = (),
 ) -> tuple[dict[str, Any], str]:
     selection = select_models(require_image=False)
     messages = build_script_messages(
@@ -165,6 +171,7 @@ async def generate_script(
         audience=audience,
         extra=extra,
         duration_sec=duration_sec,
+        insight_notes=insight_notes,
     )
     parsed, _tokens = await _call_json_retry(
         selection.text,

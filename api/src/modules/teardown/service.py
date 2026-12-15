@@ -1221,6 +1221,9 @@ class TeardownService:
         extra = payload.extra.strip()
         raw_duration = float(payload.duration_sec or (item.duration_sec if item else 30) or 30)
         duration = max(10.0, min(180.0, raw_duration))
+        insight_notes = [
+            str(note).strip()[:300] for note in payload.insight_notes if str(note).strip()
+        ][:8]
         try:
             body, model = await generate_script(
                 item_title=item_title,
@@ -1230,6 +1233,7 @@ class TeardownService:
                 audience=audience,
                 extra=extra,
                 duration_sec=duration,
+                insight_notes=insight_notes,
             )
         except ValueError as exc:
             raise UpstreamError("生成同款脚本失败：" + str(exc)) from exc
@@ -1239,6 +1243,7 @@ class TeardownService:
             "audience": audience,
             "extra": extra,
             "duration_sec": duration,
+            "insight_notes": insight_notes,
         }
         row = TeardownScript(
             id=uuid.uuid4().hex,
@@ -1466,27 +1471,41 @@ class TeardownService:
     # ---------------- AI 洞察 ----------------
     async def _insight_snapshot(
         self,
+        *,
+        product_id: str = "",
+        competitor_id: str = "",
+        ownership_kind: str = "",
     ) -> tuple[dict[str, Any], str, list[dict[str, Any]], dict[str, Any]]:
-        """每条创意取最新成功报告，结合当前词表聚合成确定性统计并计算数据指纹。"""
-        rows = list(
-            await self.session.scalars(
-                select(TeardownReport)
-                .where(TeardownReport.status == "succeeded")
-                .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
+        """按产品/竞品/归属筛选，每条创意取最新成功报告，结合当前词表聚合并算数据指纹。"""
+        if ownership_kind not in ("", "self", "competitor"):
+            raise BadRequest("归属筛选不合法")
+        item_stmt = select(TeardownItem)
+        if product_id:
+            item_stmt = item_stmt.where(TeardownItem.product_id == product_id)
+        if competitor_id:
+            item_stmt = item_stmt.where(TeardownItem.competitor_id == competitor_id)
+        if ownership_kind:
+            item_stmt = item_stmt.where(TeardownItem.ownership_kind == ownership_kind)
+        item_rows = list(await self.session.scalars(item_stmt))
+        items: dict[str, TeardownItem] = {item.id: item for item in item_rows}
+        picked: list[TeardownReport] = []
+        if items:
+            rows = list(
+                await self.session.scalars(
+                    select(TeardownReport)
+                    .where(
+                        TeardownReport.status == "succeeded",
+                        TeardownReport.item_id.in_(list(items.keys())),
+                    )
+                    .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
+                )
             )
-        )
-        latest: dict[str, TeardownReport] = {}
-        for row in rows:
-            if row.item_id in latest or not isinstance(row.result, dict):
-                continue
-            latest[row.item_id] = row
-        picked = list(latest.values())
-        items: dict[str, TeardownItem] = {}
-        if picked:
-            item_rows = await self.session.scalars(
-                select(TeardownItem).where(TeardownItem.id.in_([r.item_id for r in picked]))
-            )
-            items = {item.id: item for item in item_rows}
+            latest: dict[str, TeardownReport] = {}
+            for row in rows:
+                if row.item_id in latest or not isinstance(row.result, dict):
+                    continue
+                latest[row.item_id] = row
+            picked = list(latest.values())
         videos: list[dict[str, Any]] = []
         entries: list[tuple[str, str, dict[str, Any]]] = []
         for row in picked:
@@ -1534,7 +1553,14 @@ class TeardownService:
             key=lambda item: (item["kind"], item["id"]),
         )
         stats = aggregate_insights(videos, vocab)
-        fingerprint = insight_fingerprint(entries, vocab_digest)
+        scope: dict[str, Any] | None = None
+        if product_id or competitor_id or ownership_kind:
+            scope = {
+                "productId": product_id,
+                "competitorId": competitor_id,
+                "ownershipKind": ownership_kind,
+            }
+        fingerprint = insight_fingerprint(entries, vocab_digest, scope)
         return stats, fingerprint, videos, vocab
 
     @staticmethod
@@ -1562,8 +1588,16 @@ class TeardownService:
             .limit(1)
         )
 
-    async def get_insights(self) -> TeardownInsightOverviewOut:
-        stats, fingerprint, _videos, _vocab = await self._insight_snapshot()
+    async def get_insights(
+        self,
+        *,
+        product_id: str = "",
+        competitor_id: str = "",
+        ownership_kind: str = "",
+    ) -> TeardownInsightOverviewOut:
+        stats, fingerprint, _videos, _vocab = await self._insight_snapshot(
+            product_id=product_id, competitor_id=competitor_id, ownership_kind=ownership_kind
+        )
         summary = None
         if stats["total_videos"] > 0:
             row = await self._cached_insight(fingerprint)
@@ -1575,8 +1609,16 @@ class TeardownService:
             fingerprint=fingerprint,
         )
 
-    async def generate_insight_summary(self) -> TeardownInsightSummaryOut:
-        stats, fingerprint, videos, vocab = await self._insight_snapshot()
+    async def generate_insight_summary(
+        self,
+        *,
+        product_id: str = "",
+        competitor_id: str = "",
+        ownership_kind: str = "",
+    ) -> TeardownInsightSummaryOut:
+        stats, fingerprint, videos, vocab = await self._insight_snapshot(
+            product_id=product_id, competitor_id=competitor_id, ownership_kind=ownership_kind
+        )
         if not videos:
             raise BadRequest("暂无可用于洞察的已拆解视频")
         cached = await self._cached_insight(fingerprint)

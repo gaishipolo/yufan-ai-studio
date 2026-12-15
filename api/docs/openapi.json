@@ -5376,6 +5376,46 @@
         ],
         "summary": "AI 洞察统计与已缓存结论",
         "operationId": "get_insights_api_v1_teardown_insights_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "competitorId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Competitorid"
+            }
+          },
+          {
+            "name": "ownershipKind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "",
+              "title": "Ownershipkind"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5386,13 +5426,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/teardown/insights/summary": {
@@ -5400,8 +5445,48 @@
         "tags": [
           "创意拆解"
         ],
-        "summary": "生成 AI 洞察归纳（按数据指纹缓存）",
+        "summary": "生成 AI 洞察归纳（按筛选范围与数据指纹缓存）",
         "operationId": "create_insight_summary_api_v1_teardown_insights_summary_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "competitorId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Competitorid"
+            }
+          },
+          {
+            "name": "ownershipKind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "",
+              "title": "Ownershipkind"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5412,13 +5497,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/models": {
@@ -29593,6 +29683,13 @@
             "type": "number",
             "title": "Durationsec",
             "default": 30.0
+          },
+          "insightNotes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Insightnotes"
           }
         },
         "type": "object",

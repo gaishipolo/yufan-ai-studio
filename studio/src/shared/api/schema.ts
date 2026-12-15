@@ -2617,6 +2617,7 @@ export interface ScriptBriefIn {
   audience?: string;
   extra?: string;
   durationSec?: number;
+  insightNotes?: string[];
 }
 
 /** ScriptShotIn */
@@ -4647,7 +4648,7 @@ export interface EndpointData {
   "PUT /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
   /** AI 洞察统计与已缓存结论 */
   "GET /api/v1/teardown/insights": TeardownInsightOverviewOut;
-  /** 生成 AI 洞察归纳（按数据指纹缓存） */
+  /** 生成 AI 洞察归纳（按筛选范围与数据指纹缓存） */
   "POST /api/v1/teardown/insights/summary": TeardownInsightSummaryOut;
   /** 某条创意视频的报告列表 */
   "GET /api/v1/teardown/items/{item_id}/reports": ReportOut[];

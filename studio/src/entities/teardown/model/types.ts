@@ -264,6 +264,7 @@ export interface ScriptBrief {
   audience: string;
   extra: string;
   durationSec: number;
+  insightNotes?: string[];
 }
 
 export interface ScriptShot {
@@ -405,4 +406,10 @@ export interface InsightOverview {
   stats: InsightStats;
   summary: InsightSummary | null;
   fingerprint: string;
+}
+
+export interface InsightFilter {
+  productId?: string;
+  competitorId?: string;
+  ownershipKind?: OwnershipKind;
 }

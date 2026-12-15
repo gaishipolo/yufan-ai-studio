@@ -540,6 +540,20 @@ def test_normalize_comparison_and_script_helpers() -> None:
     assert round(sum(s["duration_sec"] for s in body["shots"]), 1) == 10.0
     assert split_points("轻便、亮度高，长续航") == ["轻便", "亮度高", "长续航"]
 
+    from modules.teardown.script_gen import build_script_messages
+
+    msgs = build_script_messages(
+        item_title="参考视频",
+        result=_report_result(),
+        product_name="产品",
+        points=["轻便"],
+        audience="露营人群",
+        extra="",
+        duration_sec=30,
+        insight_notes=["开场三秒抛利益点"],
+    )
+    assert "insightNotes" in msgs[1].content and "开场三秒抛利益点" in msgs[1].content
+
 
 def test_compare_and_script_basic_validation(client: TestClient, api: str) -> None:
     r = client.post(
@@ -644,6 +658,13 @@ def test_insights_aggregate_and_normalize_helpers() -> None:
     assert insight_fingerprint(
         [("r1", "t1", {"a": 1})], [{"id": "t-34", "name": "旧"}]
     ) != insight_fingerprint([("r1", "t1", {"a": 1})], [{"id": "t-34", "name": "新"}])
+    assert insight_fingerprint(
+        [("r1", "t1", {"a": 1})], None, {"productId": "p1"}
+    ) != insight_fingerprint([("r1", "t1", {"a": 1})], None, {"productId": "p2"})
+    # 未筛选（scope=None）保持与历史指纹一致
+    assert insight_fingerprint([("r1", "t1", {"a": 1})]) == insight_fingerprint(
+        [("r1", "t1", {"a": 1})], None, None
+    )
 
     body = normalize_insight(
         {
@@ -766,6 +787,108 @@ def test_insights_api_aggregate_and_cache(
 
                 await session.execute(
                     sa_delete(TeardownInsight).where(TeardownInsight.model == "fake/text-model")
+                )
+                await session.commit()
+
+        asyncio.run(drop_cache())
+
+
+def test_insights_filters_and_scope_cache(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from modules.teardown import service as service_module
+
+    item_id = "tdtestitem00000000000000000007"
+    report_id = "tdtestreport00000000000000007"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    calls: list[int] = []
+
+    async def fake_generate(
+        stats: Any, videos: Any, *, valid_titles: list[str], vocab: Any = None
+    ) -> tuple[dict[str, Any], str]:
+        calls.append(1)
+        return (
+            {
+                "summary": "筛选范围洞察",
+                "patterns": [],
+                "learnings": ["先给结果再解释"],
+            },
+            "fake/filter-model",
+        )
+
+    monkeypatch.setattr(service_module, "generate_insight", fake_generate)
+
+    async def classify() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItem, item_id)
+            assert row is not None
+            row.product_id = "prod-filter-1"
+            row.competitor_id = "comp-filter-1"
+            row.ownership_kind = "self"
+            await session.commit()
+
+    asyncio.run(classify())
+    try:
+        base = client.get(api + "/teardown/insights").json()["data"]
+        assert any(v["reportId"] == report_id for v in base["stats"]["videos"])
+
+        scoped = client.get(
+            api + "/teardown/insights", params={"productId": "prod-filter-1"}
+        ).json()["data"]
+        assert scoped["fingerprint"] != base["fingerprint"]
+        assert [v["reportId"] for v in scoped["stats"]["videos"]] == [report_id]
+        assert scoped["summary"] is None
+
+        cases = [
+            ({"productId": "prod-filter-1"}, True),
+            ({"productId": "prod-none"}, False),
+            ({"competitorId": "comp-filter-1"}, True),
+            ({"competitorId": "comp-none"}, False),
+            ({"ownershipKind": "self"}, True),
+            ({"ownershipKind": "competitor"}, False),
+            ({"productId": "prod-filter-1", "ownershipKind": "self"}, True),
+            ({"productId": "prod-filter-1", "ownershipKind": "competitor"}, False),
+        ]
+        for params, should_include in cases:
+            data = client.get(api + "/teardown/insights", params=params).json()["data"]
+            ids = [v["reportId"] for v in data["stats"]["videos"]]
+            assert (report_id in ids) is should_include, params
+
+        bad = client.get(api + "/teardown/insights", params={"ownershipKind": "bogus"})
+        assert bad.status_code == 400
+
+        empty_post = client.post(
+            api + "/teardown/insights/summary", params={"productId": "prod-none"}, json={}
+        )
+        assert empty_post.status_code == 400
+
+        params = {"productId": "prod-filter-1"}
+        r = client.post(api + "/teardown/insights/summary", params=params, json={})
+        assert r.status_code == 200 and r.json()["data"]["summary"] == "筛选范围洞察"
+        assert len(calls) == 1
+        r = client.post(api + "/teardown/insights/summary", params=params, json={})
+        assert r.status_code == 200 and len(calls) == 1
+        scoped_after = client.get(api + "/teardown/insights", params=params).json()["data"]
+        assert scoped_after["summary"]["summary"] == "筛选范围洞察"
+        # 全局范围不受筛选范围缓存影响；同素材不同筛选条件缓存也彼此独立
+        base_after = client.get(api + "/teardown/insights").json()["data"]
+        assert base_after["summary"] is None
+        other = client.get(api + "/teardown/insights", params={"ownershipKind": "self"}).json()[
+            "data"
+        ]
+        assert other["summary"] is None
+    finally:
+        _cleanup(item_id, report_id)
+
+        async def drop_cache() -> None:
+            async with get_session_factory()() as session:
+                from sqlalchemy import delete as sa_delete
+
+                from modules.teardown.models import TeardownInsight
+
+                await session.execute(
+                    sa_delete(TeardownInsight).where(TeardownInsight.model == "fake/filter-model")
                 )
                 await session.commit()
 

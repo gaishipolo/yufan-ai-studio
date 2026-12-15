@@ -17,11 +17,13 @@ export function ScriptModal({
   onClose,
   reportId,
   defaultDurationSec,
+  insightNotes,
 }: {
   open: boolean;
   onClose: () => void;
   reportId: string;
   defaultDurationSec: number;
+  insightNotes?: string[];
 }) {
   const navigate = useNavigate();
   const canAnalyze = useCan('teardown:analyze');
@@ -81,6 +83,7 @@ export function ScriptModal({
           audience: audience.trim(),
           extra: extra.trim(),
           durationSec: clamped.value,
+          insightNotes: insightNotes ?? [],
         },
       });
       setDraft(res);
@@ -186,6 +189,18 @@ export function ScriptModal({
               />
             </FormField>
           </div>
+          {insightNotes && insightNotes.length > 0 && (
+            <div className="rounded-lg border border-line-soft bg-panel-soft/40 px-3 py-2">
+              <p className="text-meta text-ink-mute">已带入 AI 洞察（{insightNotes.length} 条）</p>
+              <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-meta leading-relaxed text-ink-soft">
+                {insightNotes.map((note, i) => (
+                  <li key={i} className="line-clamp-2" title={note}>
+                    {note}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="primary"

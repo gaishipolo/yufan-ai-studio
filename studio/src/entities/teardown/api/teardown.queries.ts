@@ -3,6 +3,7 @@ import { teardownApi } from './teardown.api';
 import type {
   ComparisonView,
   CreativeItemView,
+  InsightFilter,
   InsightOverview,
   InsightSummary,
   OwnershipKind,
@@ -31,7 +32,15 @@ export const teardownKeys = {
   remake: ['teardown', 'remake'] as const,
   script: (id: string) => ['teardown', 'script', id] as const,
   lan: (path: string) => ['teardown', 'lan', path] as const,
-  insight: ['teardown', 'insight'] as const,
+  insightRoot: ['teardown', 'insight'] as const,
+  insight: (filter?: InsightFilter) =>
+    [
+      'teardown',
+      'insight',
+      filter?.productId ?? '',
+      filter?.competitorId ?? '',
+      filter?.ownershipKind ?? '',
+    ] as const,
 };
 
 /* ---------------- 创意库 ---------------- */
@@ -57,7 +66,7 @@ export function useDeleteCreative() {
       void qc.invalidateQueries({ queryKey: teardownKeys.products });
       void qc.invalidateQueries({ queryKey: teardownKeys.competitors });
       void qc.invalidateQueries({ queryKey: teardownKeys.remake });
-      void qc.invalidateQueries({ queryKey: teardownKeys.insight });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
     },
   });
 }
@@ -308,7 +317,7 @@ export function useCreateReport() {
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
-      void qc.invalidateQueries({ queryKey: teardownKeys.insight });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
     },
   });
 }
@@ -322,7 +331,7 @@ export function useUpdateReportTags() {
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
-      void qc.invalidateQueries({ queryKey: teardownKeys.insight });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
     },
   });
 }
@@ -411,19 +420,22 @@ export function useLanAddress(path: string, enabled = true) {
 
 /* ---------------- AI 洞察 ---------------- */
 
-export function useInsightOverview() {
-  return useQuery({ queryKey: teardownKeys.insight, queryFn: teardownApi.insights.overview });
+export function useInsightOverview(filter?: InsightFilter) {
+  return useQuery({
+    queryKey: teardownKeys.insight(filter),
+    queryFn: () => teardownApi.insights.overview(filter),
+  });
 }
 
-export function useGenerateInsight() {
+export function useGenerateInsight(filter?: InsightFilter) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => teardownApi.insights.summarize(),
+    mutationFn: () => teardownApi.insights.summarize(filter),
     onSuccess: (summary: InsightSummary) => {
-      qc.setQueryData<InsightOverview>(teardownKeys.insight, (old) =>
+      qc.setQueryData<InsightOverview>(teardownKeys.insight(filter), (old) =>
         old ? { ...old, summary } : old,
       );
-      void qc.invalidateQueries({ queryKey: teardownKeys.insight });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insight(filter) });
     },
   });
 }

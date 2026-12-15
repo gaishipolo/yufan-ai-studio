@@ -3386,7 +3386,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
 | `GET` | `/api/v1/teardown/insights` | AI 洞察统计与已缓存结论 | 🔒 |
-| `POST` | `/api/v1/teardown/insights/summary` | 生成 AI 洞察归纳（按数据指纹缓存） | 🔒 |
+| `POST` | `/api/v1/teardown/insights/summary` | 生成 AI 洞察归纳（按筛选范围与数据指纹缓存） | 🔒 |
 | `POST` | `/api/v1/teardown/items/{item_id}/reports` | 发起拆解 | 🔒 |
 | `GET` | `/api/v1/teardown/items/{item_id}/reports` | 某条创意视频的报告列表 | 🔒 |
 | `GET` | `/api/v1/teardown/lan-address` | 手机看片局域网地址 | 🔒 |
@@ -3872,6 +3872,12 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **AI 洞察统计与已缓存结论**
 
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `productId` | query | `string` | 否 |  |
+| `competitorId` | query | `string` | 否 |  |
+| `ownershipKind` | query | `string` | 否 |  |
+
 **响应** `ApiResponse<TeardownInsightOverviewOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -3882,7 +3888,13 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 #### `POST /api/v1/teardown/insights/summary`
 
-**生成 AI 洞察归纳（按数据指纹缓存）**
+**生成 AI 洞察归纳（按筛选范围与数据指纹缓存）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `productId` | query | `string` | 否 |  |
+| `competitorId` | query | `string` | 否 |  |
+| `ownershipKind` | query | `string` | 否 |  |
 
 **响应** `ApiResponse<TeardownInsightSummaryOut>`（前端取 `res.data`）
 
@@ -4164,6 +4176,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `audience` | `string` | 否 |  |
 | `extra` | `string` | 否 |  |
 | `durationSec` | `number` | 否 |  |
+| `insightNotes` | `string[]` | 否 |  |
 
 **响应** `ApiResponse<TeardownScriptOut>`（前端取 `res.data`）
 
@@ -10213,6 +10226,7 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `audience` | `string` | 否 |  |
 | `extra` | `string` | 否 |  |
 | `durationSec` | `number` | 否 |  |
+| `insightNotes` | `string[]` | 否 |  |
 
 ### `ScriptShotIn`
 

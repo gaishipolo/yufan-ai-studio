@@ -50,15 +50,21 @@ def _vocab_parts(
 def insight_fingerprint(
     entries: list[tuple[str, str, dict[str, Any]]],
     vocab: list[dict[str, Any]] | None = None,
+    scope: dict[str, Any] | None = None,
 ) -> str:
-    """数据指纹：参与统计的报告集合（id + updated_at + 结果内容）+ 当前词表摘要的 sha256。"""
-    payload = {
+    """数据指纹：参与统计的报告集合 + 当前词表摘要 + 筛选范围的 sha256。
+
+    scope 为空（未筛选）时不写入 payload，保持全局范围的指纹与历史缓存兼容。
+    """
+    payload: dict[str, Any] = {
         "reports": [
             {"report_id": report_id, "updated_at": updated_at, "result": result}
             for report_id, updated_at, result in entries
         ],
         "vocab": vocab or [],
     }
+    if scope:
+        payload["scope"] = scope
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
