@@ -75,7 +75,7 @@ export function useClassifyCreative() {
 export function useUploadCreative() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { title: string; durationSec?: number }) => teardownApi.creative.upload(body),
+    mutationFn: (body: { title: string; durationSec?: number; file?: File }) => teardownApi.creative.upload(body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
     },

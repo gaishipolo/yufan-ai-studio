@@ -46,3 +46,9 @@ export const APP_DESCRIPTION = `${APP_FULL_NAME} — 生成、任务、素材、
  * （`shared/api/auth`）必须落在同一个前缀上，否则续期会打到别的地址。
  */
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+/**
+ * 联调期混合放行开关：VITE_USE_MOCK=true 时，只把创意拆解里「真实后端已实现」的接口
+ * 转发到 Vite 代理的真实后端（其余模块继续走 mock）；纯 mock 演示时设为 false。
+ */
+export const TEARDOWN_REAL = import.meta.env.VITE_TEARDOWN_REAL === 'true';

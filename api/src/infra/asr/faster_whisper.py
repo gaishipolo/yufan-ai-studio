@@ -77,9 +77,11 @@ class FasterWhisperTranscriber:
             model_root=self.model_root,
             cpu_threads=self.cpu_threads,
         )
+        # 空字符串 = 自动识别语言（faster-whisper 约定 language=None）
+        language_arg: str | None = language if (language or "").strip() else None
         segments_iter, info = model.transcribe(
             str(path),
-            language=language,
+            language=language_arg,
             beam_size=self.beam_size,
             vad_filter=self.vad_filter,
             condition_on_previous_text=False,

@@ -22,6 +22,7 @@ from infra.driver_config import DriverSettings, driver_config
 from infra.env_settings import vendor_settings
 from infra.llm.base import (
     LlmContentPart,
+    LlmImagePart,
     LlmMessage,
     LlmTextPart,
     LlmVideoPart,
@@ -96,6 +97,9 @@ MODELS: dict[str, str] = {}
 #: 本适配层认的视频格式。只认一种：`video_url` + base64 data URL。
 #: 其它格式（webm / mov / 网关私有字段）一律明确报错，不静默抽帧或转码降级。
 SUPPORTED_VIDEO_MEDIA_TYPES = frozenset({"video/mp4"})
+
+#: 本适配层认的图片格式：`image_url` + base64 data URL。
+SUPPORTED_IMAGE_MEDIA_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 
 @dataclass(frozen=True, slots=True)
 class ProviderRuntime:
@@ -182,14 +186,41 @@ def wire_content(content: str | Sequence[LlmContentPart]) -> Any:
     for part in content:
         if isinstance(part, LlmTextPart):
             parts.append({"type": "text", "text": part.text})
+        elif isinstance(part, LlmImagePart):
+            parts.append({"type": "image_url", "image_url": {"url": image_data_url(part)}})
         elif isinstance(part, LlmVideoPart):
             parts.append({"type": "video_url", "video_url": {"url": video_data_url(part)}})
         else:
             raise BadRequest(
                 f"不支持的 LLM 内容段类型：{type(part).__name__}"
-                "（当前只支持文本段与视频段）"
+                "（当前只支持文本段、图片段与视频段）"
             )
     return parts
+
+
+def image_data_url(part: LlmImagePart) -> str:
+    """图片段 → `data:<media-type>;base64,<payload>`，格式白名单与类型守卫同视频段。"""
+    if not isinstance(part.media_type, str):
+        raise BadRequest(
+            "图片媒体类型必须是字符串："
+            + f"收到 {type(part.media_type).__name__}（形如 image/jpeg）"
+        )
+    media_type = part.media_type.strip().lower()
+    if media_type not in SUPPORTED_IMAGE_MEDIA_TYPES:
+        raise BadRequest(
+            f"不支持的图片格式：{part.media_type or '（空）'}；当前适配层只支持 "
+            + "、".join(sorted(SUPPORTED_IMAGE_MEDIA_TYPES))
+        )
+    if isinstance(part.data, str):
+        raise BadRequest("图片内容必须是原始字节，不能是已 base64 的字符串")
+    if not isinstance(part.data, (bytes, bytearray, memoryview)):
+        raise BadRequest(
+            "图片内容必须是 bytes/bytearray/memoryview："
+            + f"收到 {type(part.data).__name__}"
+        )
+    if not part.data:
+        raise BadRequest("图片内容为空：请检查关键帧提取结果")
+    return f"data:{media_type};base64," + base64.b64encode(part.data).decode("ascii")
 
 
 def video_data_url(part: LlmVideoPart) -> str:
@@ -234,8 +265,10 @@ __all__ = [
     "MAX_CHAIN",
     "MODELS",
     "ProviderRuntime",
+    "SUPPORTED_IMAGE_MEDIA_TYPES",
     "SUPPORTED_VIDEO_MEDIA_TYPES",
     "get_llm_settings",
+    "image_data_url",
     "load_provider",
     "normalize_model_chain",
     "parse_model_chain",

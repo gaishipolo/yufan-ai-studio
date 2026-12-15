@@ -123,7 +123,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
     if (!file) return;
     setUploadError('');
     try {
-      await upload.mutateAsync({ title: file.name });
+      await upload.mutateAsync({ title: file.name, file });
       toast('已上传「' + file.name + '」，进入创意库「待拆解」', 'success');
     } catch (e) {
       setUploadError(errMsg(e, '上传失败，请稍后重试'));

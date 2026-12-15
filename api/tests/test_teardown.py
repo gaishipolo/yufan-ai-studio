@@ -1,0 +1,325 @@
+"""创意拆解最小闭环：内置词表/模板、上传校验、报告创建与改标签、流水线归一与模型选择。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import delete
+
+from core.exceptions import BadRequest
+from db.session import get_session_factory
+from infra.llm import LlmImagePart, LlmTextPart
+from infra.llm.providers.openai_compatible import wire_content
+from modules.teardown import pipeline, worker
+from modules.teardown.builtin import G_FORM, G_STRUCTURE
+from modules.teardown.models import TeardownItem, TeardownReport
+
+
+def _add_item(item_id: str, *, import_status: str = "ready") -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownItem(
+                    id=item_id,
+                    title="测试视频",
+                    duration_sec=10.0,
+                    storage_key=f"teardown/uploads/{item_id}.mp4",
+                    cover_seed=f"up-{item_id[:8]}",
+                    import_status=import_status,
+                )
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _add_report(
+    report_id: str, item_id: str, *, status: str, result: dict[str, Any] | None = None
+) -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownReport(
+                    id=report_id,
+                    item_id=item_id,
+                    template_id="builtin",
+                    template_revision=1,
+                    template_name="参考图式创意拆解",
+                    template_snapshot=pipeline_spec(),
+                    status=status,
+                    stage="done" if status in ("succeeded", "failed") else "preflight",
+                    result=result,
+                    warnings=[],
+                )
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def pipeline_spec() -> dict[str, Any]:
+    from modules.teardown.builtin import builtin_template_spec
+
+    return builtin_template_spec()
+
+
+def _report_result() -> dict[str, Any]:
+    return {
+        "transcript_language": "zh",
+        "translated": True,
+        "transcript_segments": [],
+        "shots": [
+            {
+                "index": 1,
+                "start_sec": 0.0,
+                "end_sec": 10.0,
+                "segment_index": 0,
+                "transcript_original": "",
+                "transcript_zh": "",
+                "on_screen_text": [],
+                "proven_selling_points": "",
+                "function_tags": [{"tag_id": "t-34", "name": "产品展示"}],
+                "fields": {"visual": "画面"},
+                "keyframe_seed": "s1",
+            }
+        ],
+        "structure_segments": [
+            {
+                "index": 0,
+                "start_sec": 0.0,
+                "end_sec": 10.0,
+                "tag_id": "t-04",
+                "label": "引出产品",
+                "stage": "opening",
+            }
+        ],
+        "video_fields": [],
+        "video_tags": [
+            {
+                "group_id": G_FORM,
+                "group_name": "创意形式",
+                "selection_mode": "multi",
+                "ai_selectable": True,
+                "tags": [],
+            }
+        ],
+        "warnings": [],
+    }
+
+
+def _cleanup(item_id: str, report_id: str) -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(delete(TeardownReport).where(TeardownReport.id == report_id))
+            await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def test_builtin_taxonomy_and_template_registered(client: TestClient, api: str) -> None:
+    groups = client.get(api + "/teardown/tag-groups")
+    assert groups.status_code == 200
+    data = groups.json()["data"]
+    assert len(data) == 7
+    structure = next(g for g in data if g["id"] == G_STRUCTURE)
+    assert structure["selectionMode"] == "single"
+    assert {t["stage"] for t in structure["tags"]} == {"opening", "middle", "ending"}
+    assert sum(len(g["tags"]) for g in data) == 40
+
+    templates = client.get(api + "/teardown/templates")
+    assert templates.status_code == 200
+    builtin = next(t for t in templates.json()["data"] if t["id"] == "builtin")
+    assert builtin["builtIn"] is True
+    assert [f["key"] for f in builtin["spec"]["videoFields"]] == [
+        "hook_5s",
+        "mid_selling_points",
+        "ending_guide",
+        "price_mechanism",
+        "audience",
+        "viral_attribution",
+    ]
+
+
+def test_upload_rejects_empty_and_invalid_video(client: TestClient, api: str) -> None:
+    empty = client.post(
+        api + "/teardown/creative/upload", content=b"", headers={"X-File-Name": "a.mp4"}
+    )
+    assert empty.status_code == 400
+    bad = client.post(
+        api + "/teardown/creative/upload", content=b"not a video", headers={"X-File-Name": "a.mp4"}
+    )
+    assert bad.status_code == 400
+
+
+def test_report_lifecycle_and_tag_update(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000001"
+    report_id = "tdtestreport000000000000000001"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    try:
+        listed = client.get(api + f"/teardown/creative/items/{item_id}")
+        assert listed.status_code == 200
+        item = listed.json()["data"]
+        assert item["status"] == "completed"
+        assert item["shotCount"] == 1
+        assert item["structureFormula"] == "引出产品(0.0-10.0s)"
+
+        updated = client.put(
+            api + f"/teardown/reports/{report_id}/tags",
+            json={
+                "videoTags": [{"groupId": G_FORM, "tagIds": ["t-14"]}],
+                "shotFunctionTags": [{"shotIndex": 1, "tagIds": ["t-34", "t-35"]}],
+                "segmentTags": [{"segmentIndex": 0, "tagId": "t-05"}],
+            },
+        )
+        assert updated.status_code == 200
+        result = updated.json()["data"]["result"]
+        assert result["structureSegments"][0]["label"] == "实测演示"
+        assert result["structureSegments"][0]["stage"] == "middle"
+        assert [t["name"] for t in result["shots"][0]["functionTags"]] == ["产品展示", "使用演示"]
+        assert result["videoTags"][0]["tags"] == [{"tagId": "t-14", "name": "口播"}]
+
+        invalid = client.put(
+            api + f"/teardown/reports/{report_id}/tags",
+            json={"videoTags": [{"groupId": G_FORM, "tagIds": ["t-01"]}]},
+        )
+        assert invalid.status_code == 400
+
+        cleared = client.put(
+            api + f"/teardown/reports/{report_id}/tags",
+            json={"segmentTags": [{"segmentIndex": 0, "tagId": None}]},
+        )
+        assert cleared.status_code == 200
+        cleared_result = cleared.json()["data"]["result"]
+        assert cleared_result["structureSegments"][0]["tagId"] is None
+        assert any("结构段落缺少" in w for w in cleared_result["warnings"])
+    finally:
+        _cleanup(item_id, report_id)
+
+
+def test_report_creation_enqueues_for_ready_item(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000002"
+    _add_item(item_id)
+    report_id = ""
+    try:
+        blocked = client.post(
+            api + f"/teardown/items/{item_id}/reports", json={"templateId": "builtin"}
+        )
+        # 测试环境 worker 不消费内存队列：返回 201 且停在 queued
+        assert blocked.status_code == 201
+        data = blocked.json()["data"]
+        report_id = data["id"]
+        assert data["status"] == "queued"
+        assert data["templateSnapshot"]["name"] == "参考图式创意拆解"
+        again = client.post(
+            api + f"/teardown/items/{item_id}/reports", json={"templateId": "builtin"}
+        )
+        assert again.status_code == 409
+    finally:
+        _cleanup(item_id, report_id or "none")
+
+
+def test_recover_interrupted_fails_queued_and_running_reports(client: TestClient) -> None:
+    item_id = "tdtestitem00000000000000000003"
+    queued_id = "tdtestreport000000000000000003"
+    running_id = "tdtestreport000000000000000004"
+    _add_item(item_id)
+    _add_report(queued_id, item_id, status="queued")
+    _add_report(running_id, item_id, status="running")
+    try:
+        asyncio.run(worker.recover_interrupted())
+        statuses = client.get(api_prefix() + f"/teardown/items/{item_id}/reports").json()["data"]
+        by_id = {r["id"]: r for r in statuses}
+        assert by_id[queued_id]["status"] == "failed"
+        assert by_id[running_id]["status"] == "failed"
+        assert "中断" in by_id[queued_id]["errorMessage"]
+    finally:
+        _cleanup(item_id, queued_id)
+        _cleanup(item_id, running_id)
+
+
+def api_prefix() -> str:
+    return "/api/v1"
+
+
+def test_build_shots_covers_duration_and_splits_long_single_shot() -> None:
+    shots = pipeline.build_shots([3.0, 7.5], 10.0)
+    assert [(s.start_sec, s.end_sec) for s in shots] == [(0.0, 3.0), (3.0, 7.5), (7.5, 10.0)]
+    assert [s.index for s in shots] == [1, 2, 3]
+
+    split = pipeline.build_shots([], 12.0)
+    assert len(split) >= 2
+    assert split[0].start_sec == 0.0
+    assert split[-1].end_sec == 12.0
+    assert all(a.end_sec == b.start_sec for a, b in zip(split, split[1:], strict=False))
+
+
+def test_normalize_structure_tiles_and_drops_unknown_tag() -> None:
+    tags = [
+        {"id": "t-01", "name": "场景钩子", "stage": "opening"},
+        {"id": "t-05", "name": "实测演示", "stage": "middle"},
+    ]
+    segments = pipeline._normalize_structure(
+        [
+            {"startSec": 4.0, "endSec": 8.0, "tagId": "t-05"},
+            {"startSec": 0.5, "endSec": 3.0, "tagId": "nope"},
+            {"startSec": 20.0, "endSec": 25.0, "tagId": "t-01"},
+        ],
+        10.0,
+        tags,
+    )
+    assert segments[0]["start_sec"] == 0.0
+    assert segments[0]["tag_id"] is None
+    assert segments[-1]["end_sec"] == 10.0
+    assert any(s["tag_id"] == "t-05" and s["label"] == "实测演示" for s in segments)
+    assert all(s["end_sec"] > s["start_sec"] for s in segments)
+
+
+def test_non_speech_marker_filter() -> None:
+    assert pipeline._is_non_speech("Music")
+    assert pipeline._is_non_speech("[音乐]")
+    assert pipeline._is_non_speech("♪")
+    assert not pipeline._is_non_speech("新聚拢款")
+
+
+def test_select_models_prefers_chain_text_and_scans_image_capable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = {
+        "LLM_ACME_BASE_URL": "https://example.com/v1",
+        "LLM_ACME_API_KEY": "test-key",
+        "LLM_ACME_MODELS": json.dumps(
+            [
+                {"id": "acme/text", "upstream": "t", "capabilities": ["text"]},
+                {"id": "acme/vision", "upstream": "v", "capabilities": ["text", "image"]},
+            ]
+        ),
+        "LLM_MODEL_CHAIN": json.dumps(["acme/text"]),
+    }
+    monkeypatch.setattr(pipeline, "get_resolver", lambda: SimpleNamespace(values=lambda: values))
+    selection = pipeline.select_models()
+    assert selection.text == "acme/text"
+    assert selection.vision == "acme/vision"
+
+    values["LLM_ACME_MODELS"] = json.dumps([{"id": "acme/text", "upstream": "t"}])
+    with pytest.raises(pipeline.PipelineError, match="image"):
+        pipeline.select_models()
+
+
+def test_llm_image_part_wire_format_and_validation() -> None:
+    parts = wire_content(
+        (LlmTextPart(text="看图"), LlmImagePart(data=b"abc", media_type="image/png"))
+    )
+    assert parts[0] == {"type": "text", "text": "看图"}
+    assert parts[1]["type"] == "image_url"
+    assert parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+    with pytest.raises(BadRequest):
+        wire_content((LlmImagePart(data=b"abc", media_type="image/gif"),))
+    with pytest.raises(BadRequest):
+        wire_content((LlmImagePart(data="YWJj", media_type="image/png"),))

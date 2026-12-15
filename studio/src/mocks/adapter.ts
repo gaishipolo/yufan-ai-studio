@@ -12,6 +12,7 @@ import {
   type MockContext,
   type MockMethod,
 } from './kernel';
+import { passThroughToReal, shouldPassThroughToReal } from './hybrid';
 import { mockRouteTable, resolveMockRoute } from './registry';
 
 /* ------------------------------------------------------------------
@@ -23,10 +24,15 @@ import { mockRouteTable, resolveMockRoute } from './registry';
  * ------------------------------------------------------------------ */
 
 export const mockAdapter: AxiosAdapter = async (config) => {
-  await delay(randomLatency());
-
   const method = (config.method ?? 'get').toUpperCase() as MockMethod;
   const path = pathOf(config.url ?? '');
+
+  /* 联调期混合放行：真实后端已实现的创意拆解接口直接转发，其余继续走 mock */
+  if (shouldPassThroughToReal(path)) {
+    return passThroughToReal(config);
+  }
+
+  await delay(randomLatency());
   const route = resolveMockRoute(method, path);
 
   if (!route) {

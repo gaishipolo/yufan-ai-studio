@@ -506,7 +506,9 @@ export default function ItemDetailPage() {
             <PanelHeader title="口播原文 / 中文对照" />
             {res ? (
               <>
-                {res.transcriptLanguage === 'zh' || !res.translated ? (
+                {res.transcriptSegments.length === 0 ? (
+                  <p className="mb-2 text-meta text-ink-mute">未识别到口播内容</p>
+                ) : res.transcriptLanguage === 'zh' || !res.translated ? (
                   <p className="mb-2 text-meta text-ink-mute">中文原文，无需翻译</p>
                 ) : (
                   <p className="mb-2 text-meta text-ink-mute">已自动翻译为中文，原文保留对照</p>

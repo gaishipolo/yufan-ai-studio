@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **238** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **250** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -108,6 +108,14 @@ Authorization: Bearer <accessToken>
 | `template_pack:publish` | 发布或停用模板封装 |  |
 | `template_pack:read` | 查看模板封装 |  |
 
+**创意拆解**
+
+| 权限码 | 名称 | 说明 |
+|---|---|---|
+| `teardown:analyze` | 发起 AI 拆解（会调用付费模型） |  |
+| `teardown:manage` | 上传/删除创意视频、编辑归类与报告标签 |  |
+| `teardown:read` | 查看创意拆解库、词表、模板与拆解报告 |  |
+
 **数据统计**
 
 | 权限码 | 名称 | 说明 |
@@ -205,6 +213,13 @@ Authorization: Bearer <accessToken>
 | `page:storyboards` | 分镜模板库 | 关联接口：storyboard:read |
 | `page:studio` | 生成工作台 | 关联接口：catalog:read, image:create, task:create |
 | `page:task-center` | 任务中心 | 关联接口：image:read, model_driver:read, task:cancel, task:cancel:any, task:create, task:delete, task:read, task:read:all, task:retry:any, task:update |
+| `page:teardown-ai-insight` | AI 洞察 | 关联接口：teardown:read |
+| `page:teardown-compare` | 拆片对比 | 关联接口：teardown:read |
+| `page:teardown-competitors` | 竞品 | 关联接口：teardown:read |
+| `page:teardown-library` | 创意库 | 创意库列表与视频拆解详情 |
+| `page:teardown-products` | 产品 | 关联接口：teardown:read |
+| `page:teardown-remake` | 翻拍片单 | 关联接口：teardown:read |
+| `page:teardown-templates` | 拆解模板 | 关联接口：teardown:read |
 | `page:template-specs` | 模板封装 | 关联接口：library:case:read, library:case:write, library:read, template_pack:case:read, template_pack:case:write, template_pack:create, template_pack:publish, template_pack:read |
 | `page:templates` | 模板库 | 关联接口：template_pack:read |
 | `page:usage` | 用量看板 | 按区间查看生成次数、已产出时长 / 张数、趋势与构成 |
@@ -334,12 +349,13 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 64 | 见下方 `4.8` |
-| 导出 | 6 | 见下方 `4.9` |
-| 资产库 | 48 | 见下方 `4.10` |
-| LLM 配置 | 7 | 见下方 `4.11` |
-| 模型驱动 | 14 | 见下方 `4.12` |
-| 模板封装 | 33 | 见下方 `4.13` |
-| 用量看板 | 3 | 见下方 `4.14` |
+| 创意拆解 | 12 | 见下方 `4.9` |
+| 导出 | 6 | 见下方 `4.10` |
+| 资产库 | 48 | 见下方 `4.11` |
+| LLM 配置 | 7 | 见下方 `4.12` |
+| 模型驱动 | 14 | 见下方 `4.13` |
+| 模板封装 | 33 | 见下方 `4.14` |
+| 用量看板 | 3 | 见下方 `4.15` |
 
 ### 4.1 身份（42 个）
 
@@ -3347,7 +3363,399 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 导出（6 个）
+### 4.9 创意拆解（12 个）
+
+| 方法 | 路径 | 说明 | 鉴权 |
+|---|---|---|---|
+| `GET` | `/api/v1/teardown/creative/items` | 创意库列表 | 🔒 |
+| `GET` | `/api/v1/teardown/creative/items/{item_id}` | 创意视频详情 | 🔒 |
+| `DELETE` | `/api/v1/teardown/creative/items/{item_id}` | 删除创意视频 | 🔒 |
+| `PUT` | `/api/v1/teardown/creative/items/{item_id}/classification` | 更新创意视频归类 | 🔒 |
+| `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
+| `POST` | `/api/v1/teardown/items/{item_id}/reports` | 发起拆解 | 🔒 |
+| `GET` | `/api/v1/teardown/items/{item_id}/reports` | 某条创意视频的报告列表 | 🔒 |
+| `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
+| `PUT` | `/api/v1/teardown/reports/{report_id}/tags` | 修改报告标签（整条 / 逐镜头 / 结构段落） | 🔒 |
+| `GET` | `/api/v1/teardown/tag-groups` | 拆解标签词表（按组） | 🔒 |
+| `GET` | `/api/v1/teardown/templates` | 拆解模板列表 | 🔒 |
+| `GET` | `/api/v1/teardown/templates/{template_id}` | 拆解模板详情 | 🔒 |
+
+#### `GET /api/v1/teardown/creative/items`
+
+**创意库列表**
+
+**响应** `ApiResponse<CreativeItemOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].title` | `string` | 是 |  |
+| `[].origin` | `string` | 否 |  |
+| `[].sourceLabel` | `string` | 否 |  |
+| `[].sourceUrl` | `string` | 否 |  |
+| `[].keyword` | `string` | 否 |  |
+| `[].platform` | `string` | 否 |  |
+| `[].authorName` | `string` | 否 |  |
+| `[].sourceMeta` | `Record<string, string>` | 否 |  |
+| `[].durationSec` | `number` | 否 |  |
+| `[].shotCount` | `number` | 否 |  |
+| `[].wordCount` | `number` | 否 |  |
+| `[].rhythmAvgSec` | `number` | 否 |  |
+| `[].rhythmLabel` | `string` | 否 |  |
+| `[].coverSeed` | `string` | 否 |  |
+| `[].productId` | `string \| null` | 否 |  |
+| `[].ownershipKind` | `string` | 否 |  |
+| `[].competitorId` | `string \| null` | 否 |  |
+| `[].competitorName` | `string` | 否 |  |
+| `[].status` | `string` | 否 |  |
+| `[].importError` | `string` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].language` | `string` | 否 |  |
+| `[].translated` | `boolean` | 否 |  |
+| `[].latestReportId` | `string \| null` | 否 |  |
+| `[].reportCount` | `number` | 否 |  |
+| `[].latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
+| `[].tags` | `CreativeTagSummaryOut` | 否 |  |
+| `[].structureFormula` | `string` | 否 |  |
+
+#### `GET /api/v1/teardown/creative/items/{item_id}`
+
+**创意视频详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `origin` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `keyword` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `sourceMeta` | `Record<string, string>` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `wordCount` | `number` | 否 |  |
+| `rhythmAvgSec` | `number` | 否 |  |
+| `rhythmLabel` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+| `competitorName` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `importError` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `language` | `string` | 否 |  |
+| `translated` | `boolean` | 否 |  |
+| `latestReportId` | `string \| null` | 否 |  |
+| `reportCount` | `number` | 否 |  |
+| `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
+| `tags` | `CreativeTagSummaryOut` | 否 |  |
+| `structureFormula` | `string` | 否 |  |
+
+#### `DELETE /api/v1/teardown/creative/items/{item_id}`
+
+**删除创意视频**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+
+#### `PUT /api/v1/teardown/creative/items/{item_id}/classification`
+
+**更新创意视频归类**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+
+**请求体** `ClassificationIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `origin` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `keyword` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `sourceMeta` | `Record<string, string>` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `wordCount` | `number` | 否 |  |
+| `rhythmAvgSec` | `number` | 否 |  |
+| `rhythmLabel` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+| `competitorName` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `importError` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `language` | `string` | 否 |  |
+| `translated` | `boolean` | 否 |  |
+| `latestReportId` | `string \| null` | 否 |  |
+| `reportCount` | `number` | 否 |  |
+| `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
+| `tags` | `CreativeTagSummaryOut` | 否 |  |
+| `structureFormula` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/creative/upload`
+
+**上传创意视频（原始字节流）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `title` | query | `string` | 否 |  |
+| `X-File-Name` | header | `string` | 否 |  |
+
+**响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `origin` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `keyword` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `sourceMeta` | `Record<string, string>` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `wordCount` | `number` | 否 |  |
+| `rhythmAvgSec` | `number` | 否 |  |
+| `rhythmLabel` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+| `competitorName` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `importError` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `language` | `string` | 否 |  |
+| `translated` | `boolean` | 否 |  |
+| `latestReportId` | `string \| null` | 否 |  |
+| `reportCount` | `number` | 否 |  |
+| `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
+| `tags` | `CreativeTagSummaryOut` | 否 |  |
+| `structureFormula` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/items/{item_id}/reports`
+
+**发起拆解**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+
+**请求体** `CreateReportIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `templateId` | `string` | 否 |  |
+
+**响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/items/{item_id}/reports`
+
+**某条创意视频的报告列表**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReportOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].itemId` | `string` | 是 |  |
+| `[].templateId` | `string` | 是 |  |
+| `[].templateRevision` | `number` | 否 |  |
+| `[].templateName` | `string` | 否 |  |
+| `[].templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `[].status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `[].stage` | `string` | 是 |  |
+| `[].errorMessage` | `string` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].finishedAt` | `string \| null` | 否 |  |
+| `[].models` | `string` | 否 |  |
+| `[].usage` | `number \| null` | 否 |  |
+| `[].progressPct` | `number` | 否 |  |
+| `[].shotsDone` | `number` | 否 |  |
+| `[].shotsTotal` | `number` | 否 |  |
+| `[].result` | `ReportResultOut \| null` | 否 |  |
+| `[].warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/reports/{report_id}`
+
+**拆解报告状态与结果**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
+#### `PUT /api/v1/teardown/reports/{report_id}/tags`
+
+**修改报告标签（整条 / 逐镜头 / 结构段落）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**请求体** `ReportTagUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoTags` | `VideoTagSelectionIn[] \| null` | 否 |  |
+| `shotFunctionTags` | `ShotFunctionTagsIn[] \| null` | 否 |  |
+| `segmentTags` | `SegmentTagIn[] \| null` | 否 |  |
+
+**响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/tag-groups`
+
+**拆解标签词表（按组）**
+
+**响应** `ApiResponse<TagGroupWithTagsOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 是 |  |
+| `[].purpose` | `"structure" \| "video" \| "shot"` | 是 |  |
+| `[].selectionMode` | `"single" \| "multi"` | 否 |  |
+| `[].aiSelectable` | `boolean` | 否 |  |
+| `[].sortOrder` | `number` | 否 |  |
+| `[].tags` | `TeardownTagOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/templates`
+
+**拆解模板列表**
+
+**响应** `ApiResponse<TemplateOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 是 |  |
+| `[].description` | `string` | 否 |  |
+| `[].spec` | `TeardownTemplateSpecOut` | 是 |  |
+| `[].builtIn` | `boolean` | 否 |  |
+| `[].revision` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/templates/{template_id}`
+
+**拆解模板详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `template_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TemplateOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `description` | `string` | 否 |  |
+| `spec` | `TeardownTemplateSpecOut` | 是 |  |
+| `builtIn` | `boolean` | 否 |  |
+| `revision` | `number` | 否 |  |
+
+### 4.10 导出（6 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3467,7 +3875,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.10 资产库（48 个）
+### 4.11 资产库（48 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -4955,7 +5363,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `rejectReason` | `string \| null` | 否 |  |
 | `trashedFromState` | `string \| null` | 否 |  |
 
-### 4.11 LLM 配置（7 个）
+### 4.12 LLM 配置（7 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -5113,7 +5521,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `promptTokens` | `number` | 否 |  |
 | `completionTokens` | `number` | 否 |  |
 
-### 4.12 模型驱动（14 个）
+### 4.13 模型驱动（14 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -5399,7 +5807,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.13 模板封装（33 个）
+### 4.14 模板封装（33 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6363,7 +6771,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.14 用量看板（3 个）
+### 4.15 用量看板（3 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6492,6 +6900,14 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 取值：`video`、`image`、`audio`
 
+### `ClassificationIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+
 ### `CompiledSlotOut`
 
 哪几张素材拿到了哪个编号 —— 只给前端画角标，不参与提交。
@@ -6555,6 +6971,12 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `dataSource` | `ExportSource` | 是 | 数据源，见 enums.ExportSource |
 | `params` | `ExportParams` | 否 | 筛选条件；不填表示该源的全量 |
 
+### `CreateReportIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `templateId` | `string` | 否 |  |
+
 ### `CreateTaskIn`
 
 创建任务入参。
@@ -6579,6 +7001,48 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `templateKey` | `string \| null` | 否 | 模板库提交时带上的模板身份（`TemplateSpec.spec_key`），用于使用次数统计。直接建任务不传。只做计数，不改变生成内容。 |
 | `templateVersion` | `number \| null` | 否 | 本次使用的模板发布版本号（仅统计） |
 | `templateName` | `string \| null` | 否 | 提交时的模板名快照（仅展示） |
+
+### `CreativeItemOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `origin` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `keyword` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `sourceMeta` | `Record<string, string>` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `wordCount` | `number` | 否 |  |
+| `rhythmAvgSec` | `number` | 否 |  |
+| `rhythmLabel` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+| `competitorName` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `importError` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `language` | `string` | 否 |  |
+| `translated` | `boolean` | 否 |  |
+| `latestReportId` | `string \| null` | 否 |  |
+| `reportCount` | `number` | 否 |  |
+| `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
+| `tags` | `CreativeTagSummaryOut` | 否 |  |
+| `structureFormula` | `string` | 否 |  |
+
+### `CreativeTagSummaryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `form` | `string[]` | 否 |  |
+| `technique` | `string[]` | 否 |  |
+| `custom` | `string[]` | 否 |  |
 
 ### `DebugTemplateOut`
 
@@ -8495,6 +8959,12 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 |---|---|---|---|
 | `models` | `string[]` | 否 |  |
 
+### `OkOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+
 ### `PackIn`
 
 建封装：一次挑一组素材（同产品同颜色的多个视角）。
@@ -8781,6 +9251,66 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 |---|---|---|---|
 | `name` | `string` | 是 |  |
 
+### `ReportOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
+### `ReportResultOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `transcriptLanguage` | `string` | 否 |  |
+| `translated` | `boolean` | 否 |  |
+| `transcriptSegments` | `TranscriptSegmentOut[]` | 否 |  |
+| `shots` | `ReportShotOut[]` | 否 |  |
+| `structureSegments` | `StructureSegmentOut[]` | 否 |  |
+| `videoFields` | `VideoFieldValueOut[]` | 否 |  |
+| `videoTags` | `VideoTagGroupValueOut[]` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
+### `ReportShotOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `index` | `number` | 是 |  |
+| `startSec` | `number` | 是 |  |
+| `endSec` | `number` | 是 |  |
+| `segmentIndex` | `number` | 否 |  |
+| `transcriptOriginal` | `string` | 否 |  |
+| `transcriptZh` | `string` | 否 |  |
+| `onScreenText` | `string[]` | 否 |  |
+| `provenSellingPoints` | `string` | 否 |  |
+| `functionTags` | `TagRefOut[]` | 否 |  |
+| `fields` | `Record<string, string>` | 否 |  |
+| `keyframeSeed` | `string` | 否 |  |
+
+### `ReportTagUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoTags` | `VideoTagSelectionIn[] \| null` | 否 |  |
+| `shotFunctionTags` | `ShotFunctionTagsIn[] \| null` | 否 |  |
+| `segmentTags` | `SegmentTagIn[] \| null` | 否 |  |
+
 ### `ResetPasswordIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -8938,6 +9468,13 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `apiKey` | `string` | 否 |  |
 | `models` | `LlmModelOut[]` | 否 |  |
 
+### `SegmentTagIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentIndex` | `number` | 是 |  |
+| `tagId` | `string \| null` | 否 |  |
+
 ### `SessionOut`
 
 一条登录会话。前端「我的登录设备」列表用它。
@@ -9041,6 +9578,13 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 ### `ShareTarget`（枚举）
 
 取值：`group`、`team`
+
+### `ShotFunctionTagsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `shotIndex` | `number` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
 
 ### `ShotListOut`
 
@@ -9239,6 +9783,17 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `coverUrl` | `string` | 是 |  |
 | `createdAt` | `string` | 是 |  |
 
+### `StructureSegmentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `index` | `number` | 是 |  |
+| `startSec` | `number` | 是 |  |
+| `endSec` | `number` | 是 |  |
+| `tagId` | `string \| null` | 否 |  |
+| `label` | `string` | 否 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
+
 ### `SubmitIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -9279,6 +9834,18 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `source` | `string` | 否 | 配置来源 |
 | `editable` | `boolean` | 否 | 是否可以在页面上改 |
 
+### `TagGroupWithTagsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `purpose` | `"structure" \| "video" \| "shot"` | 是 |  |
+| `selectionMode` | `"single" \| "multi"` | 否 |  |
+| `aiSelectable` | `boolean` | 否 |  |
+| `sortOrder` | `number` | 否 |  |
+| `tags` | `TeardownTagOut[]` | 否 |  |
+
 ### `TagOut`
 
 词表里的一条模板标签（平铺，两级：`parentId` 空 = 一级维度）。
@@ -9291,6 +9858,13 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `parentName` | `string \| null` | 否 |  |
 | `depth` | `number` | 否 |  |
 | `specCount` | `number` | 否 |  |
+
+### `TagRefOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `tagId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
 
 ### `TagValueOut`
 
@@ -9463,6 +10037,30 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `outputUrl` | `string \| null` | 否 | 去字幕成片地址；未完成时为 null |
 | `errorMessage` | `string \| null` | 否 | 失败原因，成功时为 null |
 
+### `TeardownTagOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `groupId` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
+| `sortOrder` | `number` | 否 |  |
+| `active` | `boolean` | 否 |  |
+
+### `TeardownTemplateSpecOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `description` | `string` | 否 |  |
+| `analysisGuidance` | `string` | 否 |  |
+| `structureInstruction` | `string` | 否 |  |
+| `shotFields` | `TemplateShotFieldOut[]` | 否 |  |
+| `videoFields` | `TemplateVideoFieldOut[]` | 否 |  |
+| `videoTagGroupIds` | `string[]` | 否 |  |
+| `shotTagGroupId` | `string` | 否 |  |
+
 ### `TemplateCaseCreateIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -9551,6 +10149,26 @@ null 不是 0。
 | `scope` | `"model" \| "model_key" \| "insufficient"` | 否 | 模型口径：model 当前版本 / model_key 同模型跨版本 / insufficient 样本不足 |
 | `convertedShare` | `number` | 否 | 该模型样本里积分折算的占比 |
 
+### `TemplateOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `description` | `string` | 否 |  |
+| `spec` | `TeardownTemplateSpecOut` | 是 |  |
+| `builtIn` | `boolean` | 否 |  |
+| `revision` | `number` | 否 |  |
+
+### `TemplateShotFieldOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `type` | `"text" \| "list"` | 否 |  |
+| `instruction` | `string` | 否 |  |
+
 ### `TemplateSpecIn`
 
 一份规格（草稿的整份内容）。`key` 是幂等边界，发布后不可改名。
@@ -9602,6 +10220,17 @@ null 不是 0。
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
+
+### `TemplateVideoFieldOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `type` | `"text" \| "list"` | 否 |  |
+| `source` | `"text" \| "audio"` | 否 |  |
+| `badge` | `"" \| "ai_guess" \| "ai_draft"` | 否 |  |
+| `instruction` | `string` | 否 |  |
 
 ### `TextAssetIn`
 
@@ -9677,6 +10306,15 @@ null 不是 0。
 | `refreshToken` | `string` | 否 | 刷新令牌，只用来换新的 accessToken，不能访问业务接口 |
 | `refreshExpiresIn` | `number` | 否 | 刷新令牌有效期（秒）；续期时滑动延长 |
 | `user` | `MeOut` | 是 | 登录用户，可省一次 `/me` 请求 |
+
+### `TranscriptSegmentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startSec` | `number` | 是 |  |
+| `endSec` | `number` | 是 |  |
+| `original` | `string` | 否 |  |
+| `zh` | `string` | 否 |  |
 
 ### `UpdateTaskIn`
 
@@ -9945,6 +10583,34 @@ null 不是 0。
 | `type` | `string` | 是 |  |
 | `input` | `unknown` | 否 |  |
 | `ctx` | `Record<string, unknown>` | 否 |  |
+
+### `VideoFieldValueOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `type` | `"text" \| "list"` | 否 |  |
+| `source` | `"text" \| "audio"` | 否 |  |
+| `badge` | `"" \| "ai_guess" \| "ai_draft"` | 否 |  |
+| `value` | `string \| string[] \| null` | 否 |  |
+
+### `VideoTagGroupValueOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `groupId` | `string` | 是 |  |
+| `groupName` | `string` | 是 |  |
+| `selectionMode` | `"single" \| "multi"` | 否 |  |
+| `aiSelectable` | `boolean` | 否 |  |
+| `tags` | `TagRefOut[]` | 否 |  |
+
+### `VideoTagSelectionIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `groupId` | `string` | 是 |  |
+| `tagIds` | `string[]` | 否 |  |
 
 ### `core__response__ApiResponse_ModelListOut___1`
 

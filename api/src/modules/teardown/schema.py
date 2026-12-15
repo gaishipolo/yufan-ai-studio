@@ -1,0 +1,226 @@
+"""创意拆解出入参：字段名与前端 entities/teardown/model/types.ts 一一对应（camelCase）。"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+
+from core.schema import CamelModel, UtcDateTime
+
+TagStage = Literal["opening", "middle", "ending"] | None
+TagPurpose = Literal["structure", "video", "shot"]
+SelectionMode = Literal["single", "multi"]
+ReportStatus = Literal["queued", "running", "succeeded", "failed"]
+
+
+class TeardownTagOut(CamelModel):
+    id: str
+    group_id: str
+    name: str
+    stage: TagStage = None
+    sort_order: int = 0
+    active: bool = True
+
+
+class TagGroupWithTagsOut(CamelModel):
+    id: str
+    name: str
+    purpose: TagPurpose
+    selection_mode: SelectionMode = "multi"
+    ai_selectable: bool = True
+    sort_order: int = 0
+    tags: list[TeardownTagOut] = Field(default_factory=list)
+
+
+class TemplateShotFieldOut(CamelModel):
+    key: str
+    label: str
+    type: Literal["text", "list"] = "text"
+    instruction: str = ""
+
+
+class TemplateVideoFieldOut(CamelModel):
+    key: str
+    label: str
+    type: Literal["text", "list"] = "text"
+    source: Literal["text", "audio"] = "text"
+    badge: Literal["", "ai_guess", "ai_draft"] = ""
+    instruction: str = ""
+
+
+class TeardownTemplateSpecOut(CamelModel):
+    name: str
+    description: str = ""
+    analysis_guidance: str = ""
+    structure_instruction: str = ""
+    shot_fields: list[TemplateShotFieldOut] = Field(default_factory=list)
+    video_fields: list[TemplateVideoFieldOut] = Field(default_factory=list)
+    video_tag_group_ids: list[str] = Field(default_factory=list)
+    shot_tag_group_id: str = ""
+
+
+class TemplateOut(CamelModel):
+    id: str
+    name: str
+    description: str = ""
+    spec: TeardownTemplateSpecOut
+    built_in: bool = False
+    revision: int = 1
+
+
+class TagRefOut(CamelModel):
+    tag_id: str
+    name: str
+
+
+class StructureSegmentOut(CamelModel):
+    index: int
+    start_sec: float
+    end_sec: float
+    tag_id: str | None = None
+    label: str = ""
+    stage: TagStage = None
+
+
+class ReportShotOut(CamelModel):
+    index: int
+    start_sec: float
+    end_sec: float
+    segment_index: int = 0
+    transcript_original: str = ""
+    transcript_zh: str = ""
+    on_screen_text: list[str] = Field(default_factory=list)
+    proven_selling_points: str = ""
+    function_tags: list[TagRefOut] = Field(default_factory=list)
+    fields: dict[str, str] = Field(default_factory=dict)
+    keyframe_seed: str = ""
+
+
+class TranscriptSegmentOut(CamelModel):
+    start_sec: float
+    end_sec: float
+    original: str = ""
+    zh: str = ""
+
+
+class VideoFieldValueOut(CamelModel):
+    key: str
+    label: str
+    type: Literal["text", "list"] = "text"
+    source: Literal["text", "audio"] = "text"
+    badge: Literal["", "ai_guess", "ai_draft"] = ""
+    value: str | list[str] | None = None
+
+
+class VideoTagGroupValueOut(CamelModel):
+    group_id: str
+    group_name: str
+    selection_mode: SelectionMode = "multi"
+    ai_selectable: bool = True
+    tags: list[TagRefOut] = Field(default_factory=list)
+
+
+class ReportResultOut(CamelModel):
+    transcript_language: str = ""
+    translated: bool = False
+    transcript_segments: list[TranscriptSegmentOut] = Field(default_factory=list)
+    shots: list[ReportShotOut] = Field(default_factory=list)
+    structure_segments: list[StructureSegmentOut] = Field(default_factory=list)
+    video_fields: list[VideoFieldValueOut] = Field(default_factory=list)
+    video_tags: list[VideoTagGroupValueOut] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ReportOut(CamelModel):
+    id: str
+    item_id: str
+    template_id: str
+    template_revision: int = 1
+    template_name: str = ""
+    template_snapshot: TeardownTemplateSpecOut
+    status: ReportStatus
+    stage: str
+    error_message: str = ""
+    created_at: UtcDateTime
+    finished_at: UtcDateTime | None = None
+    models: str = ""
+    usage: int | None = None
+    progress_pct: int = 0
+    shots_done: int = 0
+    shots_total: int = 0
+    result: ReportResultOut | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class CreativeTagSummaryOut(CamelModel):
+    form: list[str] = Field(default_factory=list)
+    technique: list[str] = Field(default_factory=list)
+    custom: list[str] = Field(default_factory=list)
+
+
+class CreativeItemOut(CamelModel):
+    id: str
+    title: str
+    origin: str = "upload"
+    source_label: str = "上传"
+    source_url: str = ""
+    keyword: str = ""
+    platform: str = ""
+    author_name: str = ""
+    source_meta: dict[str, str] = Field(default_factory=dict)
+    duration_sec: float = 0.0
+    shot_count: int = 0
+    word_count: int = 0
+    rhythm_avg_sec: float = 0.0
+    rhythm_label: str = ""
+    cover_seed: str = ""
+    product_id: str | None = None
+    ownership_kind: str = ""
+    competitor_id: str | None = None
+    competitor_name: str = ""
+    status: str = "pending"
+    import_error: str = ""
+    created_at: UtcDateTime
+    language: str = ""
+    translated: bool = False
+    latest_report_id: str | None = None
+    report_count: int = 0
+    latest_report_status: ReportStatus | None = None
+    tags: CreativeTagSummaryOut = Field(default_factory=CreativeTagSummaryOut)
+    structure_formula: str = ""
+
+
+class CreateReportIn(CamelModel):
+    template_id: str = Field(default="builtin", max_length=32)
+
+
+class VideoTagSelectionIn(CamelModel):
+    group_id: str
+    tag_ids: list[str] = Field(default_factory=list)
+
+
+class ShotFunctionTagsIn(CamelModel):
+    shot_index: int
+    tag_ids: list[str] = Field(default_factory=list)
+
+
+class SegmentTagIn(CamelModel):
+    segment_index: int
+    tag_id: str | None = None
+
+
+class ReportTagUpdateIn(CamelModel):
+    video_tags: list[VideoTagSelectionIn] | None = None
+    shot_function_tags: list[ShotFunctionTagsIn] | None = None
+    segment_tags: list[SegmentTagIn] | None = None
+
+
+class ClassificationIn(CamelModel):
+    product_id: str | None = None
+    ownership_kind: str = ""
+    competitor_id: str | None = None
+
+
+class OkOut(CamelModel):
+    ok: bool = True
