@@ -110,7 +110,7 @@ class VideoFieldValueOut(CamelModel):
     label: str
     type: Literal["text", "list"] = "text"
     source: Literal["text", "audio"] = "text"
-    badge: Literal["", "ai_guess", "ai_draft"] = ""
+    badge: Literal["", "ai_guess", "ai_draft", "manual"] = ""
     value: str | list[str] | None = None
 
 
@@ -122,6 +122,20 @@ class VideoTagGroupValueOut(CamelModel):
     tags: list[TagRefOut] = Field(default_factory=list)
 
 
+class TeardownManualEditShotOut(CamelModel):
+    index: int
+    fields: list[str] = Field(default_factory=list)
+    proven_selling_points: bool = False
+    on_screen_text: bool = False
+
+
+class TeardownManualEditsOut(CamelModel):
+    at: str = ""
+    by: str = ""
+    video_fields: list[str] = Field(default_factory=list)
+    shots: list[TeardownManualEditShotOut] = Field(default_factory=list)
+
+
 class ReportResultOut(CamelModel):
     transcript_language: str = ""
     translated: bool = False
@@ -131,6 +145,7 @@ class ReportResultOut(CamelModel):
     video_fields: list[VideoFieldValueOut] = Field(default_factory=list)
     video_tags: list[VideoTagGroupValueOut] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    manual_edits: TeardownManualEditsOut | None = None
 
 
 class ReportOut(CamelModel):
@@ -504,3 +519,23 @@ class TeardownInsightOverviewOut(CamelModel):
     stats: TeardownInsightStatsOut
     summary: TeardownInsightSummaryOut | None = None
     fingerprint: str = ""
+
+
+# ---------------- 报告人工修订 ----------------
+
+
+class TeardownReportRevisionVideoFieldIn(CamelModel):
+    key: str
+    value: str | list[str]
+
+
+class TeardownReportRevisionShotIn(CamelModel):
+    shot_index: int
+    fields: dict[str, str] | None = None
+    proven_selling_points: str | None = None
+    on_screen_text: list[str] | None = None
+
+
+class TeardownReportRevisionIn(CamelModel):
+    video_fields: list[TeardownReportRevisionVideoFieldIn] = Field(default_factory=list)
+    shots: list[TeardownReportRevisionShotIn] = Field(default_factory=list)

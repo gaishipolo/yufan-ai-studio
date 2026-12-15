@@ -79,6 +79,7 @@ from modules.teardown.schema import (
     TeardownRemakeAddIn,
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
+    TeardownReportRevisionIn,
     TeardownScriptOut,
     TeardownScriptUpdateIn,
     TeardownTagIn,
@@ -1443,6 +1444,129 @@ class TeardownService:
                 target["label"] = tag.name
                 target["stage"] = tag.stage
 
+        sync_warnings(result)
+        row.result = result
+        row.warnings = list(result.get("warnings") or [])
+        await self.session.commit()
+        await self.session.refresh(row)
+        return await _report_out(row)
+
+    async def revise_report(
+        self, report_id: str, payload: TeardownReportRevisionIn, actor: CurrentUser
+    ) -> ReportOut:
+        """人工修订报告：整条字段 / 逐镜头字段 / 卖点举证 / 画面文字，并记录人工修订标记。"""
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        if row.status != "succeeded" or not isinstance(row.result, dict):
+            raise BadRequest("报告尚未完成，暂不能修订")
+        if not payload.video_fields and not payload.shots:
+            raise BadRequest("请至少修订一项内容")
+        result = copy.deepcopy(row.result)
+
+        video_fields = {
+            str(f.get("key")): f
+            for f in (result.get("video_fields") or [])
+            if isinstance(f, dict) and f.get("key")
+        }
+        edited_video_keys: list[str] = []
+        for update in payload.video_fields:
+            field = video_fields.get(update.key)
+            if field is None:
+                raise BadRequest(f"整条字段不存在：{update.key}")
+            label = str(field.get("label") or update.key)
+            kind = str(field.get("type") or "text")
+            if kind == "list":
+                if isinstance(update.value, str):
+                    raise BadRequest(f"「{label}」需要列表值")
+                field["value"] = [str(v).strip() for v in update.value if str(v).strip()]
+            else:
+                if not isinstance(update.value, str):
+                    raise BadRequest(f"「{label}」需要文本值")
+                field["value"] = update.value.strip()
+            field["badge"] = "manual"
+            if update.key not in edited_video_keys:
+                edited_video_keys.append(update.key)
+
+        shots = {
+            int(s.get("index", -1)): s for s in (result.get("shots") or []) if isinstance(s, dict)
+        }
+        spec_keys = {
+            str(f.get("key"))
+            for f in ((row.template_snapshot or {}).get("shot_fields") or [])
+            if isinstance(f, dict) and f.get("key")
+        }
+        edited_shots: dict[int, dict[str, Any]] = {}
+        for update in payload.shots:
+            shot = shots.get(update.shot_index)
+            if shot is None:
+                raise BadRequest(f"镜头不存在：{update.shot_index}")
+            entry = edited_shots.setdefault(
+                update.shot_index,
+                {
+                    "index": update.shot_index,
+                    "fields": [],
+                    "proven_selling_points": False,
+                    "on_screen_text": False,
+                },
+            )
+            if update.fields is not None:
+                shot_fields = shot.setdefault("fields", {})
+                allowed = spec_keys | {str(k) for k in shot_fields}
+                for key, value in update.fields.items():
+                    if key not in allowed:
+                        raise BadRequest(f"镜头字段不存在：{key}")
+                    shot_fields[key] = str(value).strip()
+                    if key not in entry["fields"]:
+                        entry["fields"].append(key)
+            if update.proven_selling_points is not None:
+                shot["proven_selling_points"] = update.proven_selling_points.strip()
+                entry["proven_selling_points"] = True
+            if update.on_screen_text is not None:
+                shot["on_screen_text"] = [
+                    str(t).strip() for t in update.on_screen_text if str(t).strip()
+                ]
+                entry["on_screen_text"] = True
+        has_shot_edit = any(
+            e["fields"] or e["proven_selling_points"] or e["on_screen_text"]
+            for e in edited_shots.values()
+        )
+        if not edited_video_keys and not has_shot_edit:
+            raise BadRequest("请至少修订一项内容")
+
+        previous = (
+            result.get("manual_edits") if isinstance(result.get("manual_edits"), dict) else {}
+        )
+        prev_keys = [str(k) for k in previous.get("video_fields") or []]
+        prev_shots = {
+            int(e.get("index", -1)): e
+            for e in (previous.get("shots") or [])
+            if isinstance(e, dict) and e.get("index") is not None
+        }
+        merged_shots: list[dict[str, Any]] = []
+        for index in sorted(set(prev_shots) | set(edited_shots)):
+            base = prev_shots.get(index, {})
+            fresh = edited_shots.get(index, {})
+            fields_list = [str(k) for k in base.get("fields") or []]
+            for key in fresh.get("fields", []):
+                if key not in fields_list:
+                    fields_list.append(key)
+            merged_shots.append(
+                {
+                    "index": index,
+                    "fields": fields_list,
+                    "proven_selling_points": bool(base.get("proven_selling_points"))
+                    or bool(fresh.get("proven_selling_points")),
+                    "on_screen_text": bool(base.get("on_screen_text"))
+                    or bool(fresh.get("on_screen_text")),
+                }
+            )
+        result["manual_edits"] = {
+            "at": utcnow().isoformat(),
+            "by": (actor.name or actor.id)[:60],
+            "video_fields": list(dict.fromkeys([*prev_keys, *edited_video_keys])),
+            "shots": merged_shots,
+        }
         sync_warnings(result)
         row.result = result
         row.warnings = list(result.get("warnings") or [])

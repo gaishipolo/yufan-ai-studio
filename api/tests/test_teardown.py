@@ -893,3 +893,134 @@ def test_insights_filters_and_scope_cache(
                 await session.commit()
 
         asyncio.run(drop_cache())
+
+
+def test_report_manual_revision(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000008"
+    report_id = "tdtestreport00000000000000008"
+    running_report = "tdtestreport00000000000000008b"
+    _add_item(item_id)
+    result = _report_result()
+    result["video_fields"] = [
+        {
+            "key": "scene",
+            "label": "场景",
+            "type": "text",
+            "source": "text",
+            "badge": "ai_guess",
+            "value": "室内",
+        },
+        {
+            "key": "points",
+            "label": "卖点",
+            "type": "list",
+            "source": "text",
+            "badge": "ai_draft",
+            "value": ["旧卖点"],
+        },
+    ]
+    _add_report(report_id, item_id, status="succeeded", result=result)
+    _add_report(running_report, item_id, status="running", result=None)
+    try:
+        r = client.put(
+            api + f"/teardown/reports/{report_id}/revision",
+            json={
+                "videoFields": [
+                    {"key": "scene", "value": " 户外夜间 "},
+                    {"key": "points", "value": [" 轻便 ", "亮度高", ""]},
+                ],
+                "shots": [
+                    {
+                        "shotIndex": 1,
+                        "fields": {"visual": " 手持产品特写 "},
+                        "provenSellingPoints": " 亮度高 ",
+                        "onScreenText": [" 一开就亮 ", ""],
+                    }
+                ],
+            },
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        fields = {f["key"]: f for f in data["videoFields"]}
+        assert fields["scene"]["value"] == "户外夜间" and fields["scene"]["badge"] == "manual"
+        assert fields["points"]["value"] == ["轻便", "亮度高"]
+        assert fields["points"]["badge"] == "manual"
+        shot = data["shots"][0]
+        assert shot["fields"]["visual"] == "手持产品特写"
+        assert shot["provenSellingPoints"] == "亮度高"
+        assert shot["onScreenText"] == ["一开就亮"]
+        edits = data["manualEdits"]
+        assert edits["by"] and edits["at"]
+        assert edits["videoFields"] == ["scene", "points"]
+        assert edits["shots"] == [
+            {
+                "index": 1,
+                "fields": ["visual"],
+                "provenSellingPoints": True,
+                "onScreenText": True,
+            }
+        ]
+
+        # 第二次只改卖点举证：人工修订标记合并保留
+        r = client.put(
+            api + f"/teardown/reports/{report_id}/revision",
+            json={"shots": [{"shotIndex": 1, "provenSellingPoints": "更高亮度"}]},
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        assert data["shots"][0]["provenSellingPoints"] == "更高亮度"
+        assert data["manualEdits"]["videoFields"] == ["scene", "points"]
+        assert data["manualEdits"]["shots"] == [
+            {
+                "index": 1,
+                "fields": ["visual"],
+                "provenSellingPoints": True,
+                "onScreenText": True,
+            }
+        ]
+
+        base = api + f"/teardown/reports/{report_id}/revision"
+        assert client.put(base, json={}).status_code == 400
+        assert (
+            client.put(base, json={"videoFields": [{"key": "missing", "value": "x"}]}).status_code
+            == 400
+        )
+        assert (
+            client.put(base, json={"videoFields": [{"key": "scene", "value": ["x"]}]}).status_code
+            == 400
+        )
+        assert (
+            client.put(
+                base, json={"videoFields": [{"key": "points", "value": "不是列表"}]}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.put(
+                base, json={"shots": [{"shotIndex": 99, "provenSellingPoints": "x"}]}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.put(
+                base, json={"shots": [{"shotIndex": 1, "fields": {"nope": "x"}}]}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.put(
+                api + "/teardown/reports/missing/revision",
+                json={"shots": [{"shotIndex": 1, "provenSellingPoints": "x"}]},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.put(
+                api + f"/teardown/reports/{running_report}/revision",
+                json={"shots": [{"shotIndex": 1, "provenSellingPoints": "x"}]},
+            ).status_code
+            == 400
+        )
+    finally:
+        _cleanup(item_id, report_id)
+        _cleanup(item_id, running_report)

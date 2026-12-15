@@ -2410,6 +2410,7 @@ export interface ReportResultOut {
   videoFields?: VideoFieldValueOut[];
   videoTags?: VideoTagGroupValueOut[];
   warnings?: string[];
+  manualEdits?: TeardownManualEditsOut | null;
 }
 
 /** ReportShotOut */
@@ -3285,6 +3286,22 @@ export interface TeardownLanAddressOut {
   candidates?: string[];
 }
 
+/** TeardownManualEditShotOut */
+export interface TeardownManualEditShotOut {
+  index: number;
+  fields?: string[];
+  provenSellingPoints?: boolean;
+  onScreenText?: boolean;
+}
+
+/** TeardownManualEditsOut */
+export interface TeardownManualEditsOut {
+  at?: string;
+  by?: string;
+  videoFields?: string[];
+  shots?: TeardownManualEditShotOut[];
+}
+
 /** TeardownProductIn */
 export interface TeardownProductIn {
   name?: string;
@@ -3335,6 +3352,26 @@ export interface TeardownRemakeItemOut {
   hasReport?: boolean;
   reportId?: string | null;
   coverSeed?: string;
+}
+
+/** TeardownReportRevisionIn */
+export interface TeardownReportRevisionIn {
+  videoFields?: TeardownReportRevisionVideoFieldIn[];
+  shots?: TeardownReportRevisionShotIn[];
+}
+
+/** TeardownReportRevisionShotIn */
+export interface TeardownReportRevisionShotIn {
+  shotIndex: number;
+  fields?: Record<string, string> | null;
+  provenSellingPoints?: string | null;
+  onScreenText?: string[] | null;
+}
+
+/** TeardownReportRevisionVideoFieldIn */
+export interface TeardownReportRevisionVideoFieldIn {
+  key: string;
+  value: string | string[];
 }
 
 /** TeardownScriptOut */
@@ -4002,7 +4039,7 @@ export interface VideoFieldValueOut {
   label: string;
   type?: "text" | "list";
   source?: "text" | "audio";
-  badge?: "" | "ai_guess" | "ai_draft";
+  badge?: "" | "ai_guess" | "ai_draft" | "manual";
   value?: string | string[] | null;
 }
 
@@ -4674,6 +4711,8 @@ export interface EndpointData {
   "DELETE /api/v1/teardown/remake-items/{creative_item_id}": OkOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
+  /** 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） */
+  "PUT /api/v1/teardown/reports/{report_id}/revision": ReportOut;
   /** 生成同款脚本草稿 */
   "POST /api/v1/teardown/reports/{report_id}/scripts": TeardownScriptOut;
   /** 修改报告标签（整条 / 逐镜头 / 结构段落） */

@@ -40,6 +40,7 @@ from modules.teardown.schema import (
     TeardownRemakeAddIn,
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
+    TeardownReportRevisionIn,
     TeardownScriptOut,
     TeardownScriptUpdateIn,
     TeardownTagIn,
@@ -226,6 +227,20 @@ async def update_report_tags(
     actor: TeardownManageDep,
 ) -> ApiResponse[ReportOut]:
     return ApiResponse.ok(await service.update_report_tags(report_id, payload))
+
+
+@router.put(
+    "/reports/{report_id}/revision",
+    summary="人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字）",
+    dependencies=[Depends(rate_limit("teardown.revision", limit=60))],
+)
+async def revise_report(
+    report_id: str,
+    payload: TeardownReportRevisionIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.revise_report(report_id, payload, actor))
 
 
 # ---------------- 产品 ----------------

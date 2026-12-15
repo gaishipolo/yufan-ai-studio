@@ -71,6 +71,7 @@ vi.mock('@/entities/teardown/api/teardown.queries', async () => {
     useClassifyCreative: () => ({ mutate: spies.classifyMutate, isPending: false }),
     useAddRemake: () => ({ mutate: spies.addRemakeMutate, isPending: false }),
     useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
+    useReviseReport: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useAddTag: () => ({ mutateAsync: spies.addTagMutateAsync, isPending: false }),
     useUpdateTag: () => ({ mutateAsync: spies.updateTagMutateAsync, isPending: false }),
     useDeleteTag: () => ({ mutateAsync: spies.deleteTagMutateAsync, isPending: false }),
@@ -149,6 +150,13 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.queryAllByRole('button', { name: '重新拆解' })).toHaveLength(0);
     expect(screen.queryByRole('button', { name: '发送到剪辑工作台' })).toBeNull();
     expect(screen.queryByRole('button', { name: '加入翻拍片单' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '修订报告' })).toBeNull();
+  });
+
+  it('已拆解报告可打开修订弹窗', () => {
+    renderDetail('it-01', ['*']);
+    fireEvent.click(screen.getByRole('button', { name: '修订报告' }));
+    expect(screen.getByRole('dialog', { name: '修订报告' })).toBeInTheDocument();
   });
 
   it('改标签弹窗：新增标签输入框连续输入不丢焦点', async () => {

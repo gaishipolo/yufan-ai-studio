@@ -4020,6 +4020,63 @@
         }
       }
     },
+    "/api/v1/teardown/reports/{report_id}/revision": {
+      "put": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字）",
+        "operationId": "revise_report_api_v1_teardown_reports__report_id__revision_put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownReportRevisionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/products": {
       "get": {
         "tags": [
@@ -28903,6 +28960,16 @@
             },
             "type": "array",
             "title": "Warnings"
+          },
+          "manualEdits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownManualEditsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -32270,6 +32337,66 @@
         "type": "object",
         "title": "TeardownLanAddressOut"
       },
+      "TeardownManualEditShotOut": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "provenSellingPoints": {
+            "type": "boolean",
+            "title": "Provensellingpoints",
+            "default": false
+          },
+          "onScreenText": {
+            "type": "boolean",
+            "title": "Onscreentext",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "index"
+        ],
+        "title": "TeardownManualEditShotOut"
+      },
+      "TeardownManualEditsOut": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "title": "At",
+            "default": ""
+          },
+          "by": {
+            "type": "string",
+            "title": "By",
+            "default": ""
+          },
+          "videoFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Videofields"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownManualEditShotOut"
+            },
+            "type": "array",
+            "title": "Shots"
+          }
+        },
+        "type": "object",
+        "title": "TeardownManualEditsOut"
+      },
       "TeardownProductIn": {
         "properties": {
           "name": {
@@ -32452,6 +32579,106 @@
           "addedAt"
         ],
         "title": "TeardownRemakeItemOut"
+      },
+      "TeardownReportRevisionIn": {
+        "properties": {
+          "videoFields": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownReportRevisionVideoFieldIn"
+            },
+            "type": "array",
+            "title": "Videofields"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownReportRevisionShotIn"
+            },
+            "type": "array",
+            "title": "Shots"
+          }
+        },
+        "type": "object",
+        "title": "TeardownReportRevisionIn"
+      },
+      "TeardownReportRevisionShotIn": {
+        "properties": {
+          "shotIndex": {
+            "type": "integer",
+            "title": "Shotindex"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "provenSellingPoints": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provensellingpoints"
+          },
+          "onScreenText": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onscreentext"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shotIndex"
+        ],
+        "title": "TeardownReportRevisionShotIn"
+      },
+      "TeardownReportRevisionVideoFieldIn": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "TeardownReportRevisionVideoFieldIn"
       },
       "TeardownScriptOut": {
         "properties": {
@@ -35017,7 +35244,8 @@
             "enum": [
               "",
               "ai_guess",
-              "ai_draft"
+              "ai_draft",
+              "manual"
             ],
             "title": "Badge",
             "default": ""

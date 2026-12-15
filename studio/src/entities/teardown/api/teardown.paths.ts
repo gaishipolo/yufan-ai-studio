@@ -44,6 +44,7 @@ export const teardownPaths = {
     create: (itemId: string) => P + '/items/' + enc(itemId) + '/reports',
     item: (id: string) => P + '/reports/' + enc(id),
     tags: (id: string) => P + '/reports/' + enc(id) + '/tags',
+    revise: (id: string) => P + '/reports/' + enc(id) + '/revision',
     scripts: (reportId: string) => P + '/reports/' + enc(reportId) + '/scripts',
   },
   compare: {

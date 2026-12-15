@@ -66,6 +66,7 @@ export function stageBlockClass(stage: TagStage): string {
 export function badgeLabel(badge: string): string {
   if (badge === 'ai_guess') return 'AI 猜的';
   if (badge === 'ai_draft') return 'AI 起草';
+  if (badge === 'manual') return '人工修订';
   return '';
 }
 

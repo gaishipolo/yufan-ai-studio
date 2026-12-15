@@ -68,7 +68,7 @@ export interface TemplateShotField {
   instruction: string;
 }
 
-export type FieldBadge = '' | 'ai_guess' | 'ai_draft';
+export type FieldBadge = '' | 'ai_guess' | 'ai_draft' | 'manual';
 
 export interface TemplateVideoField {
   key: string;
@@ -147,6 +147,20 @@ export interface VideoTagGroupValue {
   tags: TagRef[];
 }
 
+export interface ManualEditShot {
+  index: number;
+  fields: string[];
+  provenSellingPoints: boolean;
+  onScreenText: boolean;
+}
+
+export interface ManualEdits {
+  at: string;
+  by: string;
+  videoFields: string[];
+  shots: ManualEditShot[];
+}
+
 export interface ReportResult {
   transcriptLanguage: string;
   translated: boolean;
@@ -156,6 +170,24 @@ export interface ReportResult {
   videoFields: VideoFieldValue[];
   videoTags: VideoTagGroupValue[];
   warnings: string[];
+  manualEdits?: ManualEdits | null;
+}
+
+export interface ReportRevisionVideoFieldInput {
+  key: string;
+  value: string | string[];
+}
+
+export interface ReportRevisionShotInput {
+  shotIndex: number;
+  fields?: Record<string, string>;
+  provenSellingPoints?: string;
+  onScreenText?: string[];
+}
+
+export interface ReportRevisionInput {
+  videoFields?: ReportRevisionVideoFieldInput[];
+  shots?: ReportRevisionShotInput[];
 }
 
 export interface TeardownReportView {

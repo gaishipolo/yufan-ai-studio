@@ -65,6 +65,7 @@ import type {
 } from '@/entities/teardown/model/types';
 import { TeardownShell } from '@/features/teardown/ui/TeardownShell';
 import { TagEditModal } from '@/features/teardown/ui/TagEditModal';
+import { ReportReviseModal } from '@/features/teardown/ui/ReportReviseModal';
 import { ScriptModal } from '@/features/teardown/ui/ScriptModal';
 import { QrAddressModal } from '@/features/teardown/ui/QrAddressModal';
 
@@ -188,6 +189,7 @@ export default function ItemDetailPage() {
   const [cCompetitorId, setCCompetitorId] = useState('');
   const [classifyError, setClassifyError] = useState('');
   const [tagOpen, setTagOpen] = useState(false);
+  const [reviseOpen, setReviseOpen] = useState(false);
   const [scriptOpen, setScriptOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -364,6 +366,17 @@ export default function ItemDetailPage() {
                   onClick={() => setScriptOpen(true)}
                 >
                   发送到剪辑工作台
+                </Button>
+              )}
+              {canManage && (
+                <Button
+                  size="sm"
+                  icon={<Pencil size={13} />}
+                  disabled={!completed}
+                  title={!completed ? '需先完成拆解' : undefined}
+                  onClick={() => setReviseOpen(true)}
+                >
+                  修订报告
                 </Button>
               )}
               {canManage && (
@@ -655,7 +668,24 @@ export default function ItemDetailPage() {
             <>
               {/* 整条怎么搭的 */}
               <Panel>
-                <PanelHeader title="整条怎么搭的" meta={res.shots.length + ' 个镜头'} />
+                <PanelHeader
+                  title="整条怎么搭的"
+                  meta={res.shots.length + ' 个镜头'}
+                  actions={
+                    res.manualEdits ? (
+                      <span
+                        title={
+                          '人工修订：' +
+                          res.manualEdits.by +
+                          ' · ' +
+                          formatDateTime(res.manualEdits.at)
+                        }
+                      >
+                        <Chip tone="warn">人工修订</Chip>
+                      </span>
+                    ) : undefined
+                  }
+                />
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                   {reportSegs.map((seg, i) => (
                     <span key={seg.index} className="inline-flex items-center gap-1.5">
@@ -1117,6 +1147,16 @@ export default function ItemDetailPage() {
               qc.setQueryData(teardownKeys.report(updated.id), updated);
             }}
           />
+          {reviseOpen && (
+            <ReportReviseModal
+              open={reviseOpen}
+              onClose={() => setReviseOpen(false)}
+              report={activeReport}
+              onSaved={(updated: TeardownReportView) => {
+                qc.setQueryData(teardownKeys.report(updated.id), updated);
+              }}
+            />
+          )}
           <ScriptModal
             open={scriptOpen}
             onClose={() => setScriptOpen(false)}

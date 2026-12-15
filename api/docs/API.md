@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **284** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **285** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 64 | 见下方 `4.8` |
-| 创意拆解 | 46 | 见下方 `4.9` |
+| 创意拆解 | 47 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 48 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3363,7 +3363,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（46 个）
+### 4.9 创意拆解（47 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3399,6 +3399,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/remake-items` | 加入翻拍片单 | 🔒 |
 | `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
+| `PUT` | `/api/v1/teardown/reports/{report_id}/revision` | 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/scripts` | 生成同款脚本草稿 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/tags` | 修改报告标签（整条 / 逐镜头 / 结构段落） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts/{script_id}` | 同款脚本草稿详情 | 🔒 |
@@ -4135,6 +4136,44 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
+#### `PUT /api/v1/teardown/reports/{report_id}/revision`
+
+**人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownReportRevisionIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoFields` | `TeardownReportRevisionVideoFieldIn[]` | 否 |  |
+| `shots` | `TeardownReportRevisionShotIn[]` | 否 |  |
 
 **响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
 
@@ -10026,6 +10065,7 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `videoFields` | `VideoFieldValueOut[]` | 否 |  |
 | `videoTags` | `VideoTagGroupValueOut[]` | 否 |  |
 | `warnings` | `string[]` | 否 |  |
+| `manualEdits` | `TeardownManualEditsOut \| null` | 否 |  |
 
 ### `ReportShotOut`
 
@@ -10971,6 +11011,24 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `url` | `string` | 否 |  |
 | `candidates` | `string[]` | 否 |  |
 
+### `TeardownManualEditShotOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `index` | `number` | 是 |  |
+| `fields` | `string[]` | 否 |  |
+| `provenSellingPoints` | `boolean` | 否 |  |
+| `onScreenText` | `boolean` | 否 |  |
+
+### `TeardownManualEditsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `at` | `string` | 否 |  |
+| `by` | `string` | 否 |  |
+| `videoFields` | `string[]` | 否 |  |
+| `shots` | `TeardownManualEditShotOut[]` | 否 |  |
+
 ### `TeardownProductIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -11029,6 +11087,29 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `hasReport` | `boolean` | 否 |  |
 | `reportId` | `string \| null` | 否 |  |
 | `coverSeed` | `string` | 否 |  |
+
+### `TeardownReportRevisionIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoFields` | `TeardownReportRevisionVideoFieldIn[]` | 否 |  |
+| `shots` | `TeardownReportRevisionShotIn[]` | 否 |  |
+
+### `TeardownReportRevisionShotIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `shotIndex` | `number` | 是 |  |
+| `fields` | `Record<string, string> \| null` | 否 |  |
+| `provenSellingPoints` | `string \| null` | 否 |  |
+| `onScreenText` | `string[] \| null` | 否 |  |
+
+### `TeardownReportRevisionVideoFieldIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `value` | `string \| string[]` | 是 |  |
 
 ### `TeardownScriptOut`
 
@@ -11675,7 +11756,7 @@ null 不是 0。
 | `label` | `string` | 是 |  |
 | `type` | `"text" \| "list"` | 否 |  |
 | `source` | `"text" \| "audio"` | 否 |  |
-| `badge` | `"" \| "ai_guess" \| "ai_draft"` | 否 |  |
+| `badge` | `"" \| "ai_guess" \| "ai_draft" \| "manual"` | 否 |  |
 | `value` | `string \| string[] \| null` | 否 |  |
 
 ### `VideoTagGroupValueOut`

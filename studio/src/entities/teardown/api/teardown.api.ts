@@ -12,6 +12,7 @@ import type {
   OwnershipKind,
   Product,
   RemakeItemView,
+  ReportRevisionInput,
   ReportTagUpdateInput,
   ScriptBody,
   ScriptBrief,
@@ -108,6 +109,7 @@ export const teardownApi = {
     create: (itemId: string, body: { templateId: string }) =>
       api.post<TeardownReportView>(p.reports.create(itemId), body),
     updateTags: (id: string, body: ReportTagUpdateInput) => api.put<TeardownReportView>(p.reports.tags(id), body),
+    revise: (id: string, body: ReportRevisionInput) => api.put<TeardownReportView>(p.reports.revise(id), body),
   },
   compare: {
     create: (body: { leftReportId: string; rightReportId: string }) => api.post<ComparisonView>(p.compare.create, body),

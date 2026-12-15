@@ -7,6 +7,7 @@ import type {
   InsightOverview,
   InsightSummary,
   OwnershipKind,
+  ReportRevisionInput,
   ReportTagUpdateInput,
   ScriptBody,
   ScriptBrief,
@@ -331,6 +332,21 @@ export function useUpdateReportTags() {
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
+    },
+  });
+}
+
+export function useReviseReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { reportId: string; revision: ReportRevisionInput }) =>
+      teardownApi.reports.revise(vars.reportId, vars.revision),
+    onSuccess: (data) => {
+      qc.setQueryData(teardownKeys.report(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
       void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
     },
   });
