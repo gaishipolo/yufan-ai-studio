@@ -2763,3 +2763,58 @@ def test_mixcut_products_previews_are_filtered_by_actor(client: TestClient) -> N
     page = listed.json()["data"]
     assert page["total"] == 1
     assert [item["libraryAssetId"] for item in page["items"]] == [asset_id]
+
+
+def test_mixcut_segment_counts_follow_config_order(client: TestClient) -> None:
+    """segmentCounts 按该单 config.segments 的顺序输出，而不是字典序。
+
+    段 key 可以是随机的（`s_${random}`），字典序与界面段顺序无关；快照表没有
+    顺序列，GROUP BY 在 PG 下也不保证返回顺序。这里用 6 个逆字典序 key 的配置
+    钉住「按 config 顺序」：只加 SQL ORDER BY 或完整回退都会返回字典序而失败。
+    """
+    headers = admin_headers(client)
+    product = _create_product(client, headers, f"段序产品-{suffix()}")
+    ids = [
+        upload_image(client, API, headers, name=f"seg-order-{suffix()}-{i}.mp4")["id"]
+        for i in range(6)
+    ]
+    added = client.post(
+        f"{API}/mixcut/assets",
+        json={"libraryAssetIds": ids, "categoryId": "cat_front", "productId": product},
+        headers=headers,
+    )
+    assert added.status_code == 201, added.text
+
+    # 配置顺序与字典序相反：当前实现（GROUP BY 无 ORDER BY）在 SQLite 上按字典序
+    # 返回 seg_01..seg_06，本断言会失败；PG 复用库下 HashAggregate 更不保证顺序。
+    keys = ["seg_06", "seg_05", "seg_04", "seg_03", "seg_02", "seg_01"]
+    config = {
+        "segments": [{"key": key, "categoryId": "cat_front", "tagIds": []} for key in keys],
+        "limits": {"assetMaxUsesPerOrder": 1},
+    }
+    estimate = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={"productId": product, "config": config, "cutCount": 1},
+        headers=headers,
+    )
+    assert estimate.status_code == 200, estimate.text
+    assert [item["segmentKey"] for item in estimate.json()["data"]["segments"]] == keys
+
+    created = client.post(
+        f"{API}/mixcut/orders",
+        json={"productId": product, "config": config, "cutCount": 1},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    order = created.json()["data"]
+    expected = [{"segmentKey": key, "libraryAssetCount": 6} for key in keys]
+    assert order["segmentCounts"] == expected
+
+    detail = client.get(f"{API}/mixcut/orders/{order['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["data"]["segmentCounts"] == expected
+
+    listed = client.get(f"{API}/mixcut/orders", headers=headers)
+    assert listed.status_code == 200, listed.text
+    row = next(item for item in listed.json()["data"]["items"] if item["id"] == order["id"])
+    assert row["segmentCounts"] == expected

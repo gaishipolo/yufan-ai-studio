@@ -1042,15 +1042,33 @@ class MixcutOrderService:
                 )
                 .where(MixcutSegmentPool.order_id.in_(order_ids))
                 .group_by(MixcutSegmentPool.order_id, MixcutSegmentPool.segment_key)
+                .order_by(MixcutSegmentPool.order_id, MixcutSegmentPool.segment_key)
             )
         ).all()
         by_order_counts: dict[str, list[MixcutSegmentCountOut]] = {}
+        # 段池计数按该单 config.segments 的顺序回：快照表没有顺序列，GROUP BY 在 PG
+        # 下也不保证返回顺序。配置里没有的 key（v1 旧配置/异常快照）排最后，
+        # 以 segment_key 兜底，结果仍然确定。
+        ranks = {
+            order.id: {
+                segment.key: index
+                for index, segment in enumerate(self._stored_config(order).segments)
+            }
+            for order in orders
+        }
+        grouped_counts: dict[str, list[tuple[int, str, int]]] = {}
         for order_id, segment_key, count in counts:
-            by_order_counts.setdefault(str(order_id), []).append(
-                MixcutSegmentCountOut(
-                    segment_key=str(segment_key), library_asset_count=int(count)
-                )
+            key = str(order_id)
+            rank = ranks.get(key, {})
+            grouped_counts.setdefault(key, []).append(
+                (rank.get(str(segment_key), len(rank)), str(segment_key), int(count))
             )
+        for order_id, items in grouped_counts.items():
+            items.sort()
+            by_order_counts[order_id] = [
+                MixcutSegmentCountOut(segment_key=segment_key, library_asset_count=count)
+                for _, segment_key, count in items
+            ]
         cuts = (
             await self.session.scalars(
                 select(MixcutCut).where(MixcutCut.order_id.in_(order_ids)).order_by(MixcutCut.index)
