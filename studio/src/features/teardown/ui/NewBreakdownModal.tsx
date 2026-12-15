@@ -1,0 +1,350 @@
+import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { RefreshCw, Search, Upload } from 'lucide-react';
+import { Button, Chip, CoverImage, Modal, Notice, Select, Tabs, TextInput } from '@/shared/ui';
+import { toast } from '@/shared/lib/toast';
+import {
+  useSetYoumiStatus,
+  useUploadCreative,
+  useYoumiImport,
+  useYoumiSearch,
+  useYoumiStatus,
+} from '@/entities/teardown/api/teardown.queries';
+import { formatClock } from '@/entities/teardown/model/format';
+import type { YoumiSearchMode, YoumiSearchResponse, YoumiStatus } from '@/entities/teardown/model/types';
+
+const MODE_TABS: { value: YoumiSearchMode; label: string }[] = [
+  { value: 'competitor', label: '按同行/竞品' },
+  { value: 'track', label: '按赛道/行业' },
+  { value: 'keyword', label: '按关键词' },
+];
+
+const COMPETITOR_TYPES = [
+  { value: '账号', label: '账号' },
+  { value: '品牌', label: '品牌' },
+  { value: '店铺', label: '店铺' },
+  { value: '商品', label: '商品' },
+];
+
+const TRACKS = ['户外照明', '露营装备', '夜钓', '车载好物', '通勤出行', '骑行装备'].map((t) => ({ value: t, label: t }));
+
+const STATUS_OPTIONS = [
+  { value: 'connected', label: '已连接' },
+  { value: 'expired', label: '登录失效' },
+  { value: 'disabled', label: '未启用' },
+];
+
+function errMsg(e: unknown, fallback: string): string {
+  return e instanceof Error && e.message ? e.message : fallback;
+}
+
+export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const navigate = useNavigate();
+  const statusQ = useYoumiStatus();
+  const setStatus = useSetYoumiStatus();
+  const search = useYoumiSearch();
+  const importMut = useYoumiImport();
+  const upload = useUploadCreative();
+
+  const [mode, setMode] = useState<YoumiSearchMode>('competitor');
+  const [competitorQuery, setCompetitorQuery] = useState('');
+  const [competitorType, setCompetitorType] = useState('账号');
+  const [trackQuery, setTrackQuery] = useState('户外照明');
+  const [keyword, setKeyword] = useState('');
+  const [results, setResults] = useState<YoumiSearchResponse | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [searchError, setSearchError] = useState('');
+  const [importError, setImportError] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const [importedIds, setImportedIds] = useState<Set<string>>(new Set());
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const status: YoumiStatus = statusQ.data?.status ?? 'connected';
+  const connected = status === 'connected';
+  const items = results?.items ?? [];
+  const importedSet = new Set([...items.filter((i) => i.imported).map((i) => i.externalId), ...importedIds]);
+
+  const currentQuery = mode === 'competitor' ? competitorQuery.trim() : mode === 'track' ? trackQuery : keyword.trim();
+
+  const doSearch = async (page: number) => {
+    if (mode !== 'track' && !currentQuery) {
+      setSearchError(mode === 'keyword' ? '请输入关键词' : '请输入同行/竞品名称');
+      return;
+    }
+    setSearchError('');
+    setImportError('');
+    try {
+      const res = await search.mutateAsync({ mode, query: currentQuery, type: competitorType, page });
+      setResults((prev) => {
+        if (page === 1 || !prev) return res;
+        const seen = new Set(prev.items.map((i) => i.externalId));
+        return { ...res, items: [...prev.items, ...res.items.filter((i) => !seen.has(i.externalId))] };
+      });
+      if (page === 1) setSelected(new Set());
+    } catch (e) {
+      setSearchError(errMsg(e, '搜索失败，请稍后重试'));
+    }
+  };
+
+  const toggle = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const doImport = async () => {
+    if (!selected.size) return;
+    setImportError('');
+    const chosen = items.filter((i) => selected.has(i.externalId) && !importedSet.has(i.externalId));
+    if (!chosen.length) return;
+    try {
+      const res = await importMut.mutateAsync({
+        items: chosen.map((i) => ({ externalId: i.externalId, title: i.title })),
+        mode,
+        query: currentQuery,
+      });
+      const okItems = res.results.filter((r) => r.status === 'importing' || r.status === 'already');
+      setImportedIds((prev) => {
+        const next = new Set(prev);
+        okItems.forEach((r) => next.add(r.externalId));
+        return next;
+      });
+      setSelected(new Set());
+      toast('已导入 ' + okItems.length + ' 条，进入创意库「待拆解」', 'success');
+    } catch (e) {
+      setImportError(errMsg(e, '导入失败，请稍后重试'));
+    }
+  };
+
+  const doUpload = async (file: File | null) => {
+    if (!file) return;
+    setUploadError('');
+    try {
+      await upload.mutateAsync({ title: file.name });
+      toast('已上传「' + file.name + '」，进入创意库「待拆解」', 'success');
+    } catch (e) {
+      setUploadError(errMsg(e, '上传失败，请稍后重试'));
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  const goLibrary = () => {
+    onClose();
+    navigate('/teardown/library');
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title="新建拆解" width={980}>
+      <div className="flex flex-col gap-4 p-4.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-meta text-ink-mute">有米云</span>
+          <Chip tone={connected ? 'ok' : status === 'expired' ? 'danger' : 'default'}>
+            {connected ? '已连接' : status === 'expired' ? '登录失效' : '未启用'}
+          </Chip>
+          <Select
+            aria-label="演示有米云状态"
+            value={status}
+            options={STATUS_OPTIONS}
+            onChange={(e) => {
+              setStatus.mutate(e.target.value as YoumiStatus, {
+                onSuccess: () => toast('已切换演示状态：' + e.target.value, 'info'),
+              });
+            }}
+          />
+          {!connected && (
+            <Button
+              size="sm"
+              icon={<RefreshCw size={13} />}
+              loading={setStatus.isPending}
+              onClick={() => {
+                setStatus.mutate('connected', { onSuccess: () => toast('有米云已重新连接', 'success') });
+              }}
+            >
+              重新检测
+            </Button>
+          )}
+          {status === 'expired' && <span className="text-meta text-danger">请先在采集浏览器登录有米云，再点重新检测</span>}
+          {status === 'disabled' && <span className="text-meta text-ink-mute">有米云采集未启用，仍可上传本地视频</span>}
+        </div>
+
+        <section className="rounded-xl border border-line bg-panel-soft/50 p-3.5">
+          <Tabs items={MODE_TABS} value={mode} onChange={(v) => { setMode(v); setSearchError(''); }} />
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {mode === 'competitor' && (
+              <>
+                <TextInput
+                  aria-label="同行或竞品名称"
+                  placeholder="输入同行/竞品名称"
+                  value={competitorQuery}
+                  onChange={(e) => setCompetitorQuery(e.target.value)}
+                  className="w-64"
+                  disabled={!connected}
+                />
+                <Select aria-label="同行类型" value={competitorType} options={COMPETITOR_TYPES} onChange={(e) => setCompetitorType(e.target.value)} disabled={!connected} />
+              </>
+            )}
+            {mode === 'track' && (
+              <Select aria-label="赛道/行业" value={trackQuery} options={TRACKS} onChange={(e) => setTrackQuery(e.target.value)} disabled={!connected} />
+            )}
+            {mode === 'keyword' && (
+              <TextInput
+                aria-label="搜索关键词"
+                placeholder="输入关键词，如 夜钓头灯"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                className="w-72"
+                disabled={!connected}
+              />
+            )}
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Search size={13} />}
+              loading={search.isPending}
+              disabled={!connected}
+              onClick={() => void doSearch(1)}
+            >
+              搜索
+            </Button>
+          </div>
+          {searchError && (
+            <Notice tone="error" className="mt-3">
+              {searchError}
+            </Notice>
+          )}
+
+          {results && (
+            <div className="mt-4">
+              <div className="mb-2.5 flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-ink">搜索结果</span>
+                <span className="font-mono text-meta tabular-nums text-ink-mute">{items.length} 条</span>
+                <span className="ml-auto text-meta text-ink-mute">已选 {selected.size} 条</span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={importMut.isPending}
+                  disabled={selected.size === 0 || !connected}
+                  onClick={() => void doImport()}
+                >
+                  导入所选{selected.size > 0 ? '(' + selected.size + ')' : ''}
+                </Button>
+              </div>
+              {importError && (
+                <Notice tone="error" className="mb-2.5">
+                  {importError}
+                </Notice>
+              )}
+              {items.length === 0 ? (
+                <p className="rounded-lg border border-line-soft bg-panel px-3 py-6 text-center text-meta text-ink-mute">没有搜索到结果</p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {items.map((r) => {
+                    const already = importedSet.has(r.externalId);
+                    return (
+                      <label
+                        key={r.externalId}
+                        className={
+                          'flex cursor-pointer gap-3 rounded-xl border bg-panel p-2.5 transition-colors ' +
+                          (selected.has(r.externalId) ? 'border-primary bg-primary-soft/50' : 'border-line hover:border-primary/50') +
+                          (already ? ' cursor-default opacity-70' : '')
+                        }
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-1 h-4 w-4 shrink-0 accent-cta"
+                          checked={already || selected.has(r.externalId)}
+                          disabled={already}
+                          aria-label={'选择 ' + r.title}
+                          onChange={() => toggle(r.externalId)}
+                        />
+                        <CoverImage seed={r.coverSeed} className="aspect-[3/4] w-14 shrink-0 rounded-lg" />
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 text-xs font-medium leading-snug text-ink">{r.title}</p>
+                          <p className="mt-1 text-meta text-ink-mute">
+                            {formatClock(r.durationSec)} · {r.authorName} · {r.platform}
+                          </p>
+                          <p className="mt-0.5 text-meta text-gold-deep">{r.metrics}</p>
+                          <div className="mt-1.5 flex items-center gap-2">
+                            {already ? (
+                              <Chip tone="ok">已导入</Chip>
+                            ) : (
+                              <a
+                                href={r.sourceUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-meta text-primary-deep underline underline-offset-2"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                源链接 ↗
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+              {results.hasMore && (
+                <div className="mt-3 flex justify-center">
+                  <Button size="sm" loading={search.isPending} onClick={() => void doSearch(results.page + 1)}>
+                    加载更多
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-line bg-panel-soft/50 p-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-ink">上传本地视频</span>
+            <input
+              ref={fileRef}
+              id="teardown-upload-input"
+              type="file"
+              accept="video/*"
+              className="sr-only"
+              onChange={(e) => void doUpload(e.target.files?.[0] ?? null)}
+            />
+            <Button size="sm" icon={<Upload size={13} />} loading={upload.isPending} onClick={() => fileRef.current?.click()}>
+              选择本地视频
+            </Button>
+          </div>
+          {uploadError && (
+            <Notice tone="error" className="mt-2.5">
+              {uploadError}
+            </Notice>
+          )}
+        </section>
+
+        <Notice tone="info">导入后进入创意库「待拆解」，需要时在创意库或详情页手动开始拆解。</Notice>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              onClose();
+              navigate('/teardown/templates');
+            }}
+          >
+            管理拆解模板
+          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={onClose}>
+              关闭
+            </Button>
+            <Button size="sm" onClick={goLibrary}>
+              去创意库
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}

@@ -3,7 +3,7 @@
 # Mock 覆盖率（只记录，不作门禁）
 
 后端端点 238 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 147 条（来自 `mockRouteTable()`），
+已注册 mock 路由 191 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 150 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
@@ -14,7 +14,7 @@
 
 ## 模块级覆盖率
 
-**7 / 13** 个模块带 `mock.ts`。
+**8 / 14** 个模块带 `mock.ts`。
 
 | 模块 | mock.ts |
 | --- | --- |
@@ -28,6 +28,7 @@
 | `storyboards` | — |
 | `studio` | — |
 | `task-center` | — |
+| `teardown` | ✓ |
 | `templates` | — |
 | `usage` | ✓ |
 | `user-access` | ✓ |

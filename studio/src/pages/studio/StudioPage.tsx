@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Wand2 } from 'lucide-react';
 import {
   BottomActionBar,
@@ -22,6 +22,7 @@ import { LibraryFlyout } from '@/entities/library/ui/LibraryFlyout';
 import { TextRefPicker } from '@/features/library/TextRefPicker';
 import type { LibraryAssetKind } from '@/shared/api/schema';
 import { useCan } from '@/shared/access/use-access';
+import type { StudioPrefill } from '@/entities/teardown/model/types';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { ParamFields } from '@/entities/model/ui/ParamFields';
 import { GenerationModelSwitchDialog } from '@/features/generation-form/GenerationModelSwitchDialog';
@@ -42,6 +43,9 @@ import {
 
 export default function StudioPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [prefillTitle, setPrefillTitle] = useState('');
+  const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
   const create = useCreateTask();
   const { data: shots } = useShots();
   const { data: recent } = useTaskList({ page: 1, pageSize: 3, scope: 'mine' });
@@ -86,7 +90,7 @@ export default function StudioPage() {
     kind: 'video',
     models,
     canReadLibrary,
-    titleFromPrompt: text => text.slice(0, 40),
+    titleFromPrompt: text => prefillTitle || text.slice(0, 40),
     submit: payload =>
       new Promise<VideoTask>((resolve, reject) => {
         create.mutate(payload as CreateTaskPayload, {
@@ -96,10 +100,35 @@ export default function StudioPage() {
       }),
     onSuccess: () => {
       toast('已提交生成，正在跳转任务中心', 'success');
+      setPrefillTitle('');
+      setPrefillBanner(null);
       navigate('/tasks');
     },
     onError: message => toast(message, 'error'),
   });
+
+  /* 从创意拆解工作台带入脚本：一次性预填提示词/标题/时长/画幅，不强制模型，不自动提交 */
+  useEffect(() => {
+    const state = location.state as { teardownPrefill?: StudioPrefill } | null;
+    const prefill = state?.teardownPrefill;
+    if (!prefill) return;
+    setPrompt(prefill.prompt);
+    setPrefillTitle(prefill.title);
+    setPrefillBanner(prefill.title);
+    if (paramControls.some((c) => c.key === 'durationSec')) setParam('durationSec', prefill.durationSec);
+    if (paramControls.some((c) => c.key === 'aspectRatio')) setParam('aspectRatio', prefill.aspectRatio);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate, paramControls, setParam, setPrompt]);
+
+  const clearTeardownPrefill = () => {
+    setPrompt('');
+    setPrefillTitle('');
+    setPrefillBanner(null);
+    const dur = paramControls.find((c) => c.key === 'durationSec');
+    const ratio = paramControls.find((c) => c.key === 'aspectRatio');
+    if (dur) setParam('durationSec', dur.defaultValue);
+    if (ratio) setParam('aspectRatio', ratio.defaultValue);
+  };
 
   const recentLibtvIds = useMemo(
     () => inFlightLibtvIds(recent?.items ?? []),
@@ -139,6 +168,15 @@ export default function StudioPage() {
           重新念一遍。流程说明在顶部模块宫格里写着「描述→脚本→分镜→成片」，
           不用在这儿再抄一遍。 */}
       <PageHeader title="生成工作台" />
+
+      {prefillBanner && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary-line bg-panel px-3 py-2">
+          <span className="min-w-0 flex-1 truncate text-xs text-ink-soft">已带入拆解脚本：{prefillBanner}</span>
+          <Button size="sm" variant="ghost" onClick={clearTeardownPrefill}>
+            清除
+          </Button>
+        </div>
+      )}
 
       <div className={cn(
         'mt-5 grid gap-4.5',

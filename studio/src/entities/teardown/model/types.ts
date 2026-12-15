@@ -1,0 +1,335 @@
+/* 创意拆解工作台 —— 前端 mock 阶段的数据契约（与计划接口 camelCase 对齐） */
+
+export type TagPurpose = 'structure' | 'video' | 'shot';
+export type TagStage = 'opening' | 'middle' | 'ending' | null;
+export type SelectionMode = 'single' | 'multi';
+export type OwnershipKind = '' | 'self' | 'competitor';
+export type DisplayStatus = 'importing' | 'import_failed' | 'pending' | 'analyzing' | 'completed' | 'failed';
+export type ReportStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+export type ReportStage =
+  | 'preflight'
+  | 'probing'
+  | 'segmenting'
+  | 'transcribing'
+  | 'translating'
+  | 'visual'
+  | 'audio'
+  | 'macro'
+  | 'done';
+
+export interface TagGroup {
+  id: string;
+  name: string;
+  purpose: TagPurpose;
+  selectionMode: SelectionMode;
+  aiSelectable: boolean;
+  sortOrder: number;
+}
+
+export interface Tag {
+  id: string;
+  groupId: string;
+  name: string;
+  stage: TagStage;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface TagGroupWithTags extends TagGroup {
+  tags: Tag[];
+}
+
+export interface TagRef {
+  tagId: string;
+  name: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  note: string;
+}
+
+export type CompetitorStatus = 'active' | 'archived';
+
+export interface Competitor {
+  id: string;
+  name: string;
+  status: CompetitorStatus;
+  shopAccount: string;
+  douyinUrl: string;
+  note: string;
+}
+
+export interface TemplateShotField {
+  key: string;
+  label: string;
+  type: 'text' | 'list';
+  instruction: string;
+}
+
+export type FieldBadge = '' | 'ai_guess' | 'ai_draft';
+
+export interface TemplateVideoField {
+  key: string;
+  label: string;
+  type: 'text' | 'list';
+  source: 'text' | 'audio';
+  badge: FieldBadge;
+  instruction: string;
+}
+
+export interface TemplateSpec {
+  name: string;
+  description: string;
+  analysisGuidance: string;
+  structureInstruction: string;
+  shotFields: TemplateShotField[];
+  videoFields: TemplateVideoField[];
+  videoTagGroupIds: string[];
+  shotTagGroupId: string;
+}
+
+export interface TeardownTemplate {
+  id: string;
+  name: string;
+  description: string;
+  spec: TemplateSpec;
+  builtIn: boolean;
+  revision: number;
+}
+
+export interface StructureSegment {
+  index: number;
+  startSec: number;
+  endSec: number;
+  tagId: string | null;
+  label: string;
+  stage: TagStage;
+}
+
+export interface ReportShot {
+  index: number;
+  startSec: number;
+  endSec: number;
+  segmentIndex: number;
+  transcriptOriginal: string;
+  transcriptZh: string;
+  onScreenText: string[];
+  provenSellingPoints: string;
+  functionTags: TagRef[];
+  fields: Record<string, string>;
+  keyframeSeed: string;
+}
+
+export interface TranscriptSegment {
+  startSec: number;
+  endSec: number;
+  original: string;
+  zh: string;
+}
+
+export interface VideoFieldValue {
+  key: string;
+  label: string;
+  type: 'text' | 'list';
+  source: 'text' | 'audio';
+  badge: FieldBadge;
+  value: string | string[] | null;
+}
+
+export interface VideoTagGroupValue {
+  groupId: string;
+  groupName: string;
+  selectionMode: SelectionMode;
+  aiSelectable: boolean;
+  tags: TagRef[];
+}
+
+export interface ReportResult {
+  transcriptLanguage: string;
+  translated: boolean;
+  transcriptSegments: TranscriptSegment[];
+  shots: ReportShot[];
+  structureSegments: StructureSegment[];
+  videoFields: VideoFieldValue[];
+  videoTags: VideoTagGroupValue[];
+  warnings: string[];
+}
+
+export interface TeardownReportView {
+  id: string;
+  itemId: string;
+  templateId: string;
+  templateRevision: number;
+  templateName: string;
+  templateSnapshot: TemplateSpec;
+  status: ReportStatus;
+  stage: ReportStage;
+  errorMessage: string;
+  createdAt: string;
+  finishedAt: string | null;
+  models: string;
+  usage: number | null;
+  progressPct: number;
+  shotsDone: number;
+  shotsTotal: number;
+  result: ReportResult | null;
+  warnings: string[];
+}
+
+export interface CreativeTagSummary {
+  form: string[];
+  technique: string[];
+  custom: string[];
+}
+
+export interface CreativeItemView {
+  id: string;
+  title: string;
+  origin: 'upload' | 'youmi_web';
+  sourceLabel: string;
+  sourceUrl: string;
+  keyword: string;
+  platform: string;
+  authorName: string;
+  sourceMeta: { metrics?: string; ranking?: string };
+  durationSec: number;
+  shotCount: number;
+  wordCount: number;
+  rhythmAvgSec: number;
+  rhythmLabel: string;
+  coverSeed: string;
+  productId: string | null;
+  ownershipKind: OwnershipKind;
+  competitorId: string | null;
+  competitorName: string;
+  status: DisplayStatus;
+  importError: string;
+  createdAt: string;
+  language: string;
+  translated: boolean;
+  latestReportId: string | null;
+  reportCount: number;
+  latestReportStatus: ReportStatus | null;
+  tags: CreativeTagSummary;
+  structureFormula: string;
+}
+
+export interface ComparisonStageDiff {
+  stage: 'opening' | 'middle' | 'ending' | 'unmarked';
+  stageLabel: string;
+  aSummary: string;
+  bSummary: string;
+  diff: string;
+}
+
+export interface ComparisonConclusion {
+  summary: string;
+  stageDiffs: ComparisonStageDiff[];
+  learnings: string[];
+  suggestions: string[];
+}
+
+export interface ComparisonView {
+  id: string;
+  leftReportId: string;
+  rightReportId: string;
+  status: 'running' | 'succeeded' | 'failed';
+  conclusion: ComparisonConclusion | null;
+  model: string;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface RemakeItemView {
+  creativeItemId: string;
+  title: string;
+  durationSec: number;
+  sourceLabel: string;
+  productName: string;
+  competitorName: string;
+  addedAt: string;
+  hasReport: boolean;
+  reportId: string | null;
+  coverSeed: string;
+}
+
+export interface ScriptBrief {
+  productName: string;
+  sellingPoints: string;
+  audience: string;
+  extra: string;
+  durationSec: number;
+}
+
+export interface ScriptShot {
+  index: number;
+  durationSec: number;
+  voiceover: string;
+  visualPrompt: string;
+}
+
+export interface ScriptBody {
+  title: string;
+  summary: string;
+  shots: ScriptShot[];
+}
+
+export interface ScriptDraft {
+  id: string;
+  reportId: string;
+  itemId: string;
+  brief: ScriptBrief;
+  script: ScriptBody;
+  model: string;
+  updatedAt: string;
+}
+
+export type YoumiStatus = 'connected' | 'expired' | 'disabled';
+export type YoumiSearchMode = 'competitor' | 'track' | 'keyword';
+
+export interface YoumiSearchResult {
+  externalId: string;
+  title: string;
+  durationSec: number;
+  authorName: string;
+  platform: string;
+  coverSeed: string;
+  metrics: string;
+  sourceUrl: string;
+  imported: boolean;
+}
+
+export interface YoumiSearchResponse {
+  items: YoumiSearchResult[];
+  hasMore: boolean;
+  page: number;
+  mode: YoumiSearchMode;
+}
+
+export interface YoumiImportResult {
+  externalId: string;
+  status: 'importing' | 'already' | 'failed';
+  itemId?: string;
+}
+
+export interface StudioPrefill {
+  prompt: string;
+  title: string;
+  durationSec: number;
+  aspectRatio: '9:16' | '16:9' | '1:1';
+  sourceReportId: string;
+  scriptDraftId: string;
+}
+
+export interface LanAddress {
+  url: string;
+  candidates: string[];
+}
+
+export interface ReportTagUpdateInput {
+  videoTags?: { groupId: string; tagIds: string[] }[];
+  shotFunctionTags?: { shotIndex: number; tagIds: string[] }[];
+  segmentTags?: { segmentIndex: number; tagId: string | null }[];
+}

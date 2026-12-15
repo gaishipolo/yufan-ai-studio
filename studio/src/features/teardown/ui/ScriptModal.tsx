@@ -1,0 +1,281 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AlertTriangle, Save, Wand2 } from 'lucide-react';
+import { Button, ConfirmDialog, FormField, Modal, Notice, TextInput } from '@/shared/ui';
+import { toast } from '@/shared/lib/toast';
+import { useCreateScript, useUpdateScript } from '@/entities/teardown/api/teardown.queries';
+import { STUDIO_PROMPT_LIMIT, buildStudioPrompt } from '@/entities/teardown/model/format';
+import type { ScriptBody, ScriptDraft, StudioPrefill } from '@/entities/teardown/model/types';
+
+const inputCls =
+  'w-full min-w-0 rounded-lg border border-line bg-panel px-3 py-2 text-body text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70';
+
+export function ScriptModal({
+  open,
+  onClose,
+  reportId,
+  defaultDurationSec,
+}: {
+  open: boolean;
+  onClose: () => void;
+  reportId: string;
+  defaultDurationSec: number;
+}) {
+  const navigate = useNavigate();
+  const create = useCreateScript();
+  const update = useUpdateScript();
+
+  const [productName, setProductName] = useState('');
+  const [sellingPoints, setSellingPoints] = useState('');
+  const [audience, setAudience] = useState('');
+  const [extra, setExtra] = useState('');
+  const [duration, setDuration] = useState(String(defaultDurationSec));
+  const [draft, setDraft] = useState<ScriptDraft | null>(null);
+  const [error, setError] = useState('');
+  const [overwriteOpen, setOverwriteOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setProductName('');
+    setSellingPoints('');
+    setAudience('');
+    setExtra('');
+    setDuration(String(defaultDurationSec || 30));
+    setDraft(null);
+    setError('');
+  }, [open, reportId, defaultDurationSec]);
+
+  const script = draft?.script ?? null;
+  const prompt = script ? buildStudioPrompt(script, '竖屏 9:16') : '';
+  const tooLong = prompt.length > STUDIO_PROMPT_LIMIT;
+
+  const generate = async () => {
+    setError('');
+    if (!sellingPoints.trim()) {
+      setError('请填写核心卖点');
+      return;
+    }
+    try {
+      const res = await create.mutateAsync({
+        reportId,
+        brief: {
+          productName: productName.trim(),
+          sellingPoints: sellingPoints.trim(),
+          audience: audience.trim(),
+          extra: extra.trim(),
+          durationSec: Number(duration) || defaultDurationSec || 30,
+        },
+      });
+      setDraft(res);
+      setOverwriteOpen(false);
+      toast('同款脚本已生成，可继续修改', 'success');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '生成失败，请稍后重试');
+      setOverwriteOpen(false);
+    }
+  };
+
+  const patchScript = (part: Partial<ScriptBody>) => {
+    setDraft((prev) => (prev ? { ...prev, script: { ...prev.script, ...part } } : prev));
+  };
+  const patchShot = (index: number, part: Partial<ScriptBody['shots'][number]>) => {
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            script: {
+              ...prev.script,
+              shots: prev.script.shots.map((s, i) => (i === index ? { ...s, ...part } : s)),
+            },
+          }
+        : prev,
+    );
+  };
+
+  const persist = async (): Promise<ScriptDraft | null> => {
+    if (!draft) return null;
+    setError('');
+    setSaving(true);
+    try {
+      const res = await update.mutateAsync({ id: draft.id, script: draft.script });
+      setDraft(res);
+      return res;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存失败');
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveDraft = async () => {
+    const res = await persist();
+    if (res) toast('脚本草稿已保存', 'success');
+  };
+
+  const goStudio = async () => {
+    if (!draft || tooLong) return;
+    const res = await persist();
+    if (!res) return;
+    const prefill: StudioPrefill = {
+      prompt: buildStudioPrompt(res.script, '竖屏 9:16'),
+      title: res.script.title,
+      durationSec: Math.max(1, Math.round(res.script.shots.reduce((n, s) => n + s.durationSec, 0))),
+      aspectRatio: '9:16',
+      sourceReportId: reportId,
+      scriptDraftId: res.id,
+    };
+    onClose();
+    navigate('/studio', { state: { teardownPrefill: prefill } });
+  };
+
+  return (
+    <>
+      <Modal open={open} onClose={onClose} title="生成同款脚本" width={880}>
+        <div className="flex max-h-[72vh] flex-col gap-3 overflow-y-auto p-4.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label="产品 / 品牌" htmlFor="script-product">
+              <TextInput id="script-product" value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="例如：天火便携灯" maxLength={40} />
+            </FormField>
+            <FormField label="目标人群" htmlFor="script-audience">
+              <TextInput id="script-audience" value={audience} onChange={(e) => setAudience(e.target.value)} placeholder="例如：夜钓、露营人群" maxLength={40} />
+            </FormField>
+          </div>
+          <FormField label="核心卖点" htmlFor="script-points" required>
+            <textarea
+              id="script-points"
+              rows={2}
+              value={sellingPoints}
+              onChange={(e) => setSellingPoints(e.target.value)}
+              placeholder="用逗号或顿号分隔，例如：轻小便携、亮度高、三档调光"
+              className={inputCls}
+            />
+          </FormField>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <FormField label="额外要求" htmlFor="script-extra" className="sm:col-span-2">
+              <TextInput id="script-extra" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="选填，例如：开头更反差" maxLength={60} />
+            </FormField>
+            <FormField label="目标时长（秒）" htmlFor="script-duration">
+              <TextInput
+                id="script-duration"
+                type="number"
+                min={10}
+                max={180}
+                value={duration}
+                onChange={(e) => setDuration(e.target.value)}
+              />
+            </FormField>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Wand2 size={13} />}
+              loading={create.isPending}
+              onClick={() => {
+                if (draft) setOverwriteOpen(true);
+                else void generate();
+              }}
+            >
+              {draft ? '按当前简报重写' : '生成脚本'}
+            </Button>
+            <span className="text-meta text-ink-mute">只迁移结构与节奏，不复用原口播原文与素材；生成只产出文字。</span>
+          </div>
+
+          {error && <Notice tone="error">{error}</Notice>}
+
+          {draft && script && (
+            <section className="rounded-lg border border-line bg-panel-soft/40 p-3">
+              <FormField label="脚本标题" htmlFor="script-title">
+                <TextInput
+                  id="script-title"
+                  value={script.title}
+                  onChange={(e) => patchScript({ title: e.target.value })}
+                  maxLength={80}
+                />
+              </FormField>
+              {script.summary && <p className="mt-2 text-meta leading-relaxed text-ink-mute">{script.summary}</p>}
+
+              <div className="mt-3 flex flex-col gap-2.5">
+                {script.shots.map((shot, i) => (
+                  <div key={shot.index} className="rounded-lg border border-line-soft bg-panel p-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-ink">镜 {shot.index}</span>
+                      <label className="flex items-center gap-1 text-meta text-ink-mute" htmlFor={'shot-dur-' + i}>
+                        时长
+                        <TextInput
+                          id={'shot-dur-' + i}
+                          type="number"
+                          step="0.5"
+                          min="1"
+                          className="h-7 w-16 px-2 text-xs"
+                          value={shot.durationSec}
+                          onChange={(e) => patchShot(i, { durationSec: Number(e.target.value) || 1 })}
+                        />
+                        秒
+                      </label>
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <FormField label="口播文案" htmlFor={'shot-voice-' + i}>
+                        <textarea
+                          id={'shot-voice-' + i}
+                          rows={2}
+                          value={shot.voiceover}
+                          onChange={(e) => patchShot(i, { voiceover: e.target.value })}
+                          className={inputCls}
+                        />
+                      </FormField>
+                      <FormField label="画面提示词" htmlFor={'shot-visual-' + i}>
+                        <textarea
+                          id={'shot-visual-' + i}
+                          rows={2}
+                          value={shot.visualPrompt}
+                          onChange={(e) => patchShot(i, { visualPrompt: e.target.value })}
+                          className={inputCls}
+                        />
+                      </FormField>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line-soft pt-2.5">
+                <span className={tooLong ? 'font-mono text-meta text-danger' : 'font-mono text-meta text-ink-mute'}>
+                  提示词 {prompt.length} / {STUDIO_PROMPT_LIMIT} 字
+                </span>
+                {tooLong && (
+                  <span className="inline-flex items-center gap-1 text-meta text-danger">
+                    <AlertTriangle size={12} /> 超过生成工作台上限，请精简口播或画面描述
+                  </span>
+                )}
+              </div>
+            </section>
+          )}
+
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-line-soft bg-panel pt-3">
+            <Button size="sm" variant="ghost" onClick={onClose}>
+              关闭
+            </Button>
+            <Button size="sm" icon={<Save size={13} />} loading={saving} disabled={!draft} onClick={() => void saveDraft()}>
+              保存草稿
+            </Button>
+            <Button size="sm" variant="primary" loading={saving} disabled={!draft || tooLong} onClick={() => void goStudio()}>
+              去生成
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={overwriteOpen}
+        title="按当前简报重写脚本？"
+        description="会覆盖下方已编辑的标题、口播与画面提示词。"
+        confirmLabel="重写"
+        busy={create.isPending}
+        onCancel={() => setOverwriteOpen(false)}
+        onConfirm={() => void generate()}
+      />
+    </>
+  );
+}

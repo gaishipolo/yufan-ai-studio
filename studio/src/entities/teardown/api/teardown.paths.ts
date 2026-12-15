@@ -1,0 +1,65 @@
+/* 创意拆解接口路径集中在非 .api.ts 文件里：
+ * Phase A 是纯前端 mock 原型，后端还没有这些端点；endpoints.test.ts 会扫描所有
+ * entities 下的 .api.ts 路径字面量并与后端生成物比对。等 Phase B 接后端、
+ * 由 export-openapi 导出这些端点后，可把这层去掉/替换为真实路径。
+ */
+const P = '/teardown';
+const enc = encodeURIComponent;
+
+export const teardownPaths = {
+  creative: {
+    list: P + '/creative/items',
+    item: (id: string) => P + '/creative/items/' + enc(id),
+    classify: (id: string) => P + '/creative/items/' + enc(id) + '/classification',
+    upload: P + '/creative/upload',
+    retryImport: (id: string) => P + '/creative/items/' + enc(id) + '/retry-import',
+  },
+  youmi: {
+    status: P + '/creative/youmi/status',
+    search: P + '/creative/youmi/search',
+    importItems: P + '/creative/youmi/import',
+  },
+  products: {
+    list: P + '/products',
+    item: (id: string) => P + '/products/' + enc(id),
+    collect: (id: string) => P + '/products/' + enc(id) + '/collect',
+  },
+  competitors: {
+    list: P + '/competitors',
+    item: (id: string) => P + '/competitors/' + enc(id),
+    collect: (id: string) => P + '/competitors/' + enc(id) + '/collect',
+  },
+  tags: {
+    groups: P + '/tag-groups',
+    add: (groupId: string) => P + '/tag-groups/' + enc(groupId) + '/tags',
+    item: (tagId: string) => P + '/tags/' + enc(tagId),
+  },
+  templates: {
+    list: P + '/templates',
+    item: (id: string) => P + '/templates/' + enc(id),
+    duplicate: (id: string) => P + '/templates/' + enc(id) + '/duplicate',
+  },
+  reports: {
+    listByItem: (itemId: string) => P + '/items/' + enc(itemId) + '/reports',
+    create: (itemId: string) => P + '/items/' + enc(itemId) + '/reports',
+    item: (id: string) => P + '/reports/' + enc(id),
+    tags: (id: string) => P + '/reports/' + enc(id) + '/tags',
+    scripts: (reportId: string) => P + '/reports/' + enc(reportId) + '/scripts',
+  },
+  compare: {
+    create: P + '/compare',
+    item: (id: string) => P + '/compare/' + enc(id),
+    latest: P + '/compare/latest',
+    refresh: (id: string) => P + '/compare/' + enc(id) + '/refresh',
+  },
+  remake: {
+    list: P + '/remake-items',
+    item: (creativeItemId: string) => P + '/remake-items/' + enc(creativeItemId),
+  },
+  scripts: {
+    item: (id: string) => P + '/scripts/' + enc(id),
+  },
+  mobile: {
+    lanAddress: P + '/lan-address',
+  },
+};

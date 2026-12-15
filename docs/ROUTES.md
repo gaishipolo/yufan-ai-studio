@@ -2,7 +2,7 @@
 
 # 前端路由清单
 
-共 17 条路由，来自 13 个模块。
+共 25 条路由，来自 14 个模块。
 
 > 路由由 `src/app/registry/index.ts` 的 `import.meta.glob` 自动发现；
 > 新增模块只需写 `module.ts`，本文件由 `npm run gen:routes` 重新生成。
@@ -23,6 +23,14 @@
 | `/studio` | studio | shell | `page:studio` | 创作 / 生成工作台 |
 | `/system/user-access` | user-access | shell | `page:user-access` | 系统管理 / 用户与权限 |
 | `/tasks` | task-center | shell | `page:task-center` | 资产与数据 / 任务中心 |
+| `/teardown/ai-insight` | teardown | shell | `page:teardown-ai-insight` | — |
+| `/teardown/compare` | teardown | shell | `page:teardown-compare` | — |
+| `/teardown/competitors` | teardown | shell | `page:teardown-competitors` | — |
+| `/teardown/items/:itemId` | teardown | shell | `page:teardown-library` | — |
+| `/teardown/library` | teardown | shell | `page:teardown-library` | 拆解 / 创意拆解 |
+| `/teardown/products` | teardown | shell | `page:teardown-products` | — |
+| `/teardown/remake` | teardown | shell | `page:teardown-remake` | — |
+| `/teardown/templates` | teardown | shell | `page:teardown-templates` | — |
 | `/templates/library` | templates | shell | `page:templates` | 模板与镜头 / 模板库 |
 | `/templates/specs` | templates | shell | `page:template-specs` | 模板与镜头 / 模板封装 |
 | `/usage` | usage | shell | `page:usage` | 资产与数据 / 用量看板 |
@@ -51,6 +59,8 @@
   - 创建工单 → `/mixcut/create`
   - 任务中心 → `/mixcut/tasks`
   - 审片 → `/mixcut/review`
+- **拆解**（order 11）
+  - 创意拆解 → `/teardown/library`
 
 ## 模块清单
 
@@ -66,6 +76,7 @@
 | storyboards | 1 | 1 | 0 |
 | studio | 1 | 1 | 0 |
 | task-center | 1 | 1 | 1 |
+| teardown | 8 | 1 | 0 |
 | templates | 2 | 2 | 0 |
 | usage | 1 | 1 | 0 |
 | user-access | 1 | 1 | 0 |

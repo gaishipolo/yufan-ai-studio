@@ -1,0 +1,404 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { teardownApi } from './teardown.api';
+import type {
+  ComparisonView,
+  CreativeItemView,
+  OwnershipKind,
+  ReportTagUpdateInput,
+  ScriptBody,
+  ScriptBrief,
+  TagStage,
+  TeardownReportView,
+  TemplateSpec,
+  YoumiSearchMode,
+  YoumiStatus,
+} from '../model/types';
+
+export const teardownKeys = {
+  items: ['teardown', 'items'] as const,
+  item: (id: string) => ['teardown', 'item', id] as const,
+  youmiStatus: ['teardown', 'youmi-status'] as const,
+  products: ['teardown', 'products'] as const,
+  competitors: ['teardown', 'competitors'] as const,
+  tagGroups: ['teardown', 'tag-groups'] as const,
+  templates: ['teardown', 'templates'] as const,
+  reports: (itemId: string) => ['teardown', 'reports', itemId] as const,
+  report: (id: string) => ['teardown', 'report', id] as const,
+  compare: (id: string) => ['teardown', 'compare', id] as const,
+  compareLatest: (left: string, right: string) => ['teardown', 'compare-latest', left, right] as const,
+  remake: ['teardown', 'remake'] as const,
+  script: (id: string) => ['teardown', 'script', id] as const,
+  lan: (path: string) => ['teardown', 'lan', path] as const,
+};
+
+/* ---------------- 创意库 ---------------- */
+
+export function useCreativeItems() {
+  return useQuery({ queryKey: teardownKeys.items, queryFn: teardownApi.creative.list });
+}
+
+export function useCreativeItem(id: string | undefined) {
+  return useQuery({
+    queryKey: teardownKeys.item(id ?? ''),
+    queryFn: () => teardownApi.creative.get(id as string),
+    enabled: Boolean(id),
+  });
+}
+
+export function useDeleteCreative() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.creative.remove(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+      void qc.invalidateQueries({ queryKey: teardownKeys.products });
+      void qc.invalidateQueries({ queryKey: teardownKeys.competitors });
+      void qc.invalidateQueries({ queryKey: teardownKeys.remake });
+    },
+  });
+}
+
+export function useClassifyCreative() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; productId: string | null; ownershipKind: OwnershipKind; competitorId: string | null }) =>
+      teardownApi.creative.classify(vars.id, { productId: vars.productId, ownershipKind: vars.ownershipKind, competitorId: vars.competitorId }),
+    onSuccess: (data: CreativeItemView) => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(data.id) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.products });
+      void qc.invalidateQueries({ queryKey: teardownKeys.competitors });
+    },
+  });
+}
+
+export function useUploadCreative() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { title: string; durationSec?: number }) => teardownApi.creative.upload(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+/* ---------------- 有米云 ---------------- */
+
+export function useYoumiStatus() {
+  return useQuery({ queryKey: teardownKeys.youmiStatus, queryFn: teardownApi.youmi.status });
+}
+
+export function useSetYoumiStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (status: YoumiStatus) => teardownApi.youmi.setStatus(status),
+    onSuccess: (data) => {
+      qc.setQueryData(teardownKeys.youmiStatus, data);
+    },
+  });
+}
+
+export function useYoumiSearch() {
+  return useMutation({
+    mutationFn: (body: { mode: YoumiSearchMode; query?: string; type?: string; page?: number }) => teardownApi.youmi.search(body),
+  });
+}
+
+export function useYoumiImport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { items: { externalId: string; title?: string }[]; mode?: YoumiSearchMode; query?: string }) => teardownApi.youmi.importItems(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+export function useRetryImport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.creative.retryImport(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+/* ---------------- 产品 / 竞品 ---------------- */
+
+export function useProducts() {
+  return useQuery({ queryKey: teardownKeys.products, queryFn: teardownApi.products.list });
+}
+export function useCreateProduct() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string; note?: string }) => teardownApi.products.create(body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.products }),
+  });
+}
+export function useUpdateProduct() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; name: string; note?: string }) => teardownApi.products.update(vars.id, { name: vars.name, note: vars.note }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.products });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+export function useDeleteProduct() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.products.remove(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.products }),
+  });
+}
+export function useCollectProduct() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; creativeIds: string[] }) => teardownApi.products.collect(vars.id, vars.creativeIds),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.products });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+export function useCompetitors() {
+  return useQuery({ queryKey: teardownKeys.competitors, queryFn: teardownApi.competitors.list });
+}
+export function useCreateCompetitor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string; shopAccount?: string; douyinUrl?: string; note?: string }) => teardownApi.competitors.create(body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.competitors }),
+  });
+}
+export function useUpdateCompetitor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; name?: string; shopAccount?: string; douyinUrl?: string; note?: string }) =>
+      teardownApi.competitors.update(vars.id, { name: vars.name, shopAccount: vars.shopAccount, douyinUrl: vars.douyinUrl, note: vars.note }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.competitors });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+export function useToggleCompetitor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.competitors.toggleArchive(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.competitors });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+export function useCollectCompetitor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; creativeIds: string[] }) => teardownApi.competitors.collect(vars.id, vars.creativeIds),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.competitors });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+/* ---------------- 标签 ---------------- */
+
+export function useTagGroups() {
+  return useQuery({ queryKey: teardownKeys.tagGroups, queryFn: teardownApi.tags.groups });
+}
+export function useAddTag() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { groupId: string; name: string; stage?: TagStage }) => teardownApi.tags.add(vars.groupId, { name: vars.name, stage: vars.stage }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.tagGroups }),
+  });
+}
+export function useUpdateTag() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { tagId: string; name?: string; stage?: TagStage }) => teardownApi.tags.update(vars.tagId, { name: vars.name, stage: vars.stage }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.tagGroups }),
+  });
+}
+export function useDeleteTag() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (tagId: string) => teardownApi.tags.remove(tagId),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.tagGroups }),
+  });
+}
+
+/* ---------------- 模板 ---------------- */
+
+export function useTemplates() {
+  return useQuery({ queryKey: teardownKeys.templates, queryFn: teardownApi.templates.list });
+}
+export function useCreateTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string; description?: string; spec: TemplateSpec }) => teardownApi.templates.create(body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.templates }),
+  });
+}
+export function useUpdateTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; name?: string; description?: string; spec: TemplateSpec }) =>
+      teardownApi.templates.update(vars.id, { name: vars.name, description: vars.description, spec: vars.spec }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.templates }),
+  });
+}
+export function useDeleteTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.templates.remove(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.templates }),
+  });
+}
+export function useDuplicateTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.templates.duplicate(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.templates }),
+  });
+}
+
+/* ---------------- 拆解报告 ---------------- */
+
+function hasRunningReport(list: TeardownReportView[] | undefined): boolean {
+  return Boolean(list?.some((r) => r.status === 'queued' || r.status === 'running' || r.status === 'succeeded' && !r.result));
+}
+
+export function useItemReports(itemId: string | undefined) {
+  return useQuery({
+    queryKey: teardownKeys.reports(itemId ?? ''),
+    queryFn: () => teardownApi.reports.listByItem(itemId as string),
+    enabled: Boolean(itemId),
+    refetchInterval: (query) => (hasRunningReport(query.state.data) ? 1000 : false),
+  });
+}
+
+export function useReport(id: string | undefined) {
+  return useQuery({
+    queryKey: teardownKeys.report(id ?? ''),
+    queryFn: () => teardownApi.reports.get(id as string),
+    enabled: Boolean(id),
+    refetchInterval: (query) => {
+      const s = query.state.data?.status;
+      return s === 'queued' || s === 'running' ? 1000 : false;
+    },
+  });
+}
+
+export function useCreateReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { itemId: string; templateId: string }) => teardownApi.reports.create(vars.itemId, { templateId: vars.templateId }),
+    onSuccess: (data) => {
+      qc.setQueryData(teardownKeys.report(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+export function useUpdateReportTags() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { reportId: string; update: ReportTagUpdateInput }) => teardownApi.reports.updateTags(vars.reportId, vars.update),
+    onSuccess: (data) => {
+      qc.setQueryData(teardownKeys.report(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
+    },
+  });
+}
+
+/* ---------------- 拆片对比 ---------------- */
+
+export function useLatestCompare(left: string, right: string) {
+  return useQuery({
+    queryKey: teardownKeys.compareLatest(left, right),
+    queryFn: () => teardownApi.compare.latest(left, right),
+    enabled: Boolean(left && right && left !== right),
+  });
+}
+
+export function useCompare(id: string | undefined) {
+  return useQuery({
+    queryKey: teardownKeys.compare(id ?? ''),
+    queryFn: () => teardownApi.compare.get(id as string),
+    enabled: Boolean(id),
+    refetchInterval: (query) => (query.state.data?.status === 'running' ? 800 : false),
+  });
+}
+
+export function useCreateCompare() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { leftReportId: string; rightReportId: string }) => teardownApi.compare.create(body),
+    onSuccess: (data: ComparisonView) => {
+      qc.setQueryData(teardownKeys.compare(data.id), data);
+    },
+  });
+}
+
+export function useRefreshCompare() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.compare.refresh(id),
+    onSuccess: (data: ComparisonView) => {
+      qc.setQueryData(teardownKeys.compare(data.id), data);
+    },
+  });
+}
+
+/* ---------------- 翻拍片单 ---------------- */
+
+export function useRemakeItems() {
+  return useQuery({ queryKey: teardownKeys.remake, queryFn: teardownApi.remake.list });
+}
+export function useAddRemake() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (creativeIds: string[]) => teardownApi.remake.add(creativeIds),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.remake }),
+  });
+}
+export function useRemoveRemake() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (creativeItemId: string) => teardownApi.remake.remove(creativeItemId),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.remake }),
+  });
+}
+
+/* ---------------- 同款脚本 ---------------- */
+
+export function useCreateScript() {
+  return useMutation({
+    mutationFn: (vars: { reportId: string; brief: ScriptBrief }) => teardownApi.scripts.create(vars.reportId, vars.brief),
+  });
+}
+export function useUpdateScript() {
+  return useMutation({
+    mutationFn: (vars: { id: string; script: ScriptBody }) => teardownApi.scripts.update(vars.id, vars.script),
+  });
+}
+
+/* ---------------- 手机地址 ---------------- */
+
+export function useLanAddress(path: string, enabled = true) {
+  return useQuery({
+    queryKey: teardownKeys.lan(path),
+    queryFn: () => teardownApi.mobile.lanAddress(path),
+    enabled,
+  });
+}
