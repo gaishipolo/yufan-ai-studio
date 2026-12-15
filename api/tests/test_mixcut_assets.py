@@ -2457,3 +2457,309 @@ def test_mixcut_referenced_library_ids_needs_manage_permission(
     forbidden = client.get(f"{API}/mixcut/referenced-library-ids", headers=read_headers)
     assert forbidden.status_code == 403, forbidden.text
     assert client.get(f"{API}/mixcut/referenced-library-ids", headers=admin).status_code == 200
+
+
+def test_readable_asset_id_query_matches_readable_ids(client: TestClient) -> None:
+    """SQL 判据 `readable_clause` 必须与 Python 的 `readable_ids` 逐行对账。
+
+    矩阵：owner / team / group / case / 封装继承 可读；personal（非本人）/ draft /
+    trash 不可读。SQLite 只做本地快跑，通过依据是专用 PG 上的这份用例
+    （CI 的 `postgres-mixcut` job 跑本文件）。
+    """
+    from library_support import insert_asset, make_group, make_user
+
+    from core.context import CurrentUser
+    from core.ports.library_lookup import get_library_lookup
+    from db.session import get_session_factory
+    from modules.library.models import LibraryAssetGroup, LibraryPackItem
+
+    admin = admin_headers(client)
+    owner, _ = make_user(client, admin, [])
+    other, _ = make_user(client, admin, [])
+    group = make_group(client, admin, [owner["id"], other["id"]])
+
+    a_personal = insert_asset(
+        owner_id=owner["id"], visibility="personal", state="active"
+    )
+    a_team = insert_asset(owner_id=owner["id"], visibility="team", state="active")
+    a_group = insert_asset(owner_id=owner["id"], visibility="group", state="active")
+    a_case = insert_asset(
+        owner_id=owner["id"], visibility="personal", state="active", purpose="case"
+    )
+    a_draft = insert_asset(owner_id=owner["id"], visibility="personal", state="draft")
+    a_trash = insert_asset(owner_id=owner["id"], visibility="personal", state="trash")
+    pack_member = insert_asset(
+        owner_id=owner["id"], visibility="personal", state="active"
+    )
+    pack = insert_asset(
+        owner_id=owner["id"], kind="pack", visibility="team", state="active"
+    )
+    all_ids = [
+        a_personal,
+        a_team,
+        a_group,
+        a_case,
+        a_draft,
+        a_trash,
+        pack_member,
+    ]
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            session.add(LibraryAssetGroup(asset_id=a_group, group_id=group["id"]))
+            session.add(LibraryPackItem(pack_id=pack, asset_id=pack_member, position=0))
+            await session.commit()
+
+            actor = CurrentUser(id=other["id"], name=other["username"])
+            lookup = get_library_lookup()
+
+            stmt = await lookup.readable_asset_id_query(session, actor)
+            sql_ids = set(await session.scalars(stmt)) & set(all_ids)
+            python_ids = await lookup.readable_ids(session, actor, all_ids)
+
+            assert sql_ids == python_ids
+            assert sql_ids == {a_team, a_group, a_case, pack_member}
+            assert a_personal not in sql_ids
+            assert a_draft not in sql_ids
+            assert a_trash not in sql_ids
+
+    asyncio.run(run())
+
+
+def _visibility_segment(
+    *, include: list[str] | None = None, exclude: list[str] | None = None
+) -> dict:
+    return {
+        "key": "s1",
+        "categoryId": "cat_front",
+        "tagIds": [],
+        "folderIds": [],
+        "includeAssetIds": include or [],
+        "excludeAssetIds": exclude or [],
+    }
+
+
+def _visibility_config(segment: dict) -> dict:
+    return {"segments": [segment], "limits": {"assetMaxUsesPerOrder": 1}}
+
+
+def _video_asset(
+    owner_id: str, name: str, *, visibility: str = "personal", cover_key: str = ""
+) -> str:
+    from library_support import insert_asset
+
+    return insert_asset(
+        name=name,
+        kind="video",
+        mime_type="video/mp4",
+        size_bytes=1024,
+        cover_key=cover_key,
+        duration=2.0,
+        width=64,
+        height=64,
+        has_audio=False,
+        owner_id=owner_id,
+        visibility=visibility,
+        state="active",
+    )
+
+
+def _visibility_users(
+    client: TestClient, admin: dict[str, str]
+) -> tuple[dict[str, Any], dict[str, str], dict[str, str]]:
+    from library_support import make_user
+
+    owner, owner_headers = make_user(
+        client,
+        admin,
+        ["mixcut:asset:read", "mixcut:asset:manage", "mixcut:order:create"],
+    )
+    _, other_headers = make_user(
+        client,
+        admin,
+        ["mixcut:asset:read", "mixcut:order:create"],
+    )
+    return owner, owner_headers, other_headers
+
+
+def test_mixcut_pool_excludes_assets_unreadable_by_actor(client: TestClient) -> None:
+    """候选池只含操作者可读原片：B 看不到 A 的私有原片，A 自己正常。"""
+    from modules.mixcut.errors import MixcutInsufficientAssets
+
+    admin = admin_headers(client)
+    owner, owner_headers, other_headers = _visibility_users(client, admin)
+    product = _create_product(client, admin, f"可读性-{suffix()}")
+    asset_id = _video_asset(owner["id"], f"private-{suffix()}.mp4")
+    _add_reference(client, owner_headers, asset_id, product_id=product)
+    config = _visibility_config(_visibility_segment())
+
+    estimate = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={"productId": product, "config": config, "cutCount": 1},
+        headers=other_headers,
+    )
+    assert estimate.status_code == 200, estimate.text
+    data = estimate.json()["data"]
+    assert data["segments"][0]["candidateCount"] == 0
+    assert data["segments"][0]["includeCount"] == 0
+    assert data["maxCuts"] == 0
+
+    created = client.post(
+        f"{API}/mixcut/orders",
+        json={"productId": product, "config": config, "cutCount": 1},
+        headers=other_headers,
+    )
+    assert created.status_code == 409, created.text
+    assert created.json()["code"] == MixcutInsufficientAssets.code
+
+    preview = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={"productId": product, "segment": _visibility_segment()},
+        headers=other_headers,
+    )
+    assert preview.status_code == 200, preview.text
+    preview_data = preview.json()["data"]
+    assert preview_data["scopeCount"] == 0
+    assert preview_data["eligibleCount"] == 0
+    assert preview_data["scopeAssets"] == []
+
+    own_estimate = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={"productId": product, "config": config, "cutCount": 1},
+        headers=owner_headers,
+    )
+    assert own_estimate.status_code == 200, own_estimate.text
+    assert own_estimate.json()["data"]["segments"][0]["candidateCount"] == 1
+
+
+def test_mixcut_pool_preview_hides_unreadable_assets(client: TestClient) -> None:
+    """pool-preview 只列可读池：A 的私有原片隐藏，同产品的 team 原片仍可见。"""
+    admin = admin_headers(client)
+    owner, owner_headers, other_headers = _visibility_users(client, admin)
+    product = _create_product(client, admin, f"池预览-{suffix()}")
+    private_id = _video_asset(owner["id"], f"private-{suffix()}.mp4")
+    shared_id = _video_asset(owner["id"], f"shared-{suffix()}.mp4", visibility="team")
+    _add_reference(client, owner_headers, private_id, product_id=product)
+    _add_reference(client, owner_headers, shared_id, product_id=product)
+
+    preview = client.post(
+        f"{API}/mixcut/orders/pool-preview",
+        json={"productId": product, "segment": _visibility_segment()},
+        headers=other_headers,
+    )
+    assert preview.status_code == 200, preview.text
+    data = preview.json()["data"]
+    assert data["scopeCount"] == 1
+    assert data["eligibleCount"] == 1
+    assert [item["libraryAssetId"] for item in data["scopeAssets"]] == [shared_id]
+
+
+def test_mixcut_manual_include_rejects_unreadable_asset(client: TestClient) -> None:
+    """手动补充不可读原片直接 400；A 自己补充成功；exclude 不校验可读性。"""
+    from modules.mixcut.errors import MixcutAssetUnreadable
+
+    admin = admin_headers(client)
+    owner, owner_headers, other_headers = _visibility_users(client, admin)
+    product = _create_product(client, admin, f"手动补充-{suffix()}")
+    asset_id = _video_asset(owner["id"], f"private-{suffix()}.mp4")
+    _add_reference(client, owner_headers, asset_id, product_id=product)
+
+    rejected = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={
+            "productId": product,
+            "config": _visibility_config(_visibility_segment(include=[asset_id])),
+            "cutCount": 1,
+        },
+        headers=other_headers,
+    )
+    assert rejected.status_code == 400, rejected.text
+    body = rejected.json()
+    assert body["code"] == MixcutAssetUnreadable.code
+    assert asset_id in body["details"]["assetIds"]
+
+    allowed = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={
+            "productId": product,
+            "config": _visibility_config(_visibility_segment(include=[asset_id])),
+            "cutCount": 1,
+        },
+        headers=owner_headers,
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["data"]["segments"][0]["candidateCount"] == 1
+
+    excluded = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={
+            "productId": product,
+            "config": _visibility_config(_visibility_segment(exclude=[asset_id])),
+            "cutCount": 1,
+        },
+        headers=other_headers,
+    )
+    assert excluded.status_code == 200, excluded.text
+
+
+def test_mixcut_estimate_empty_pool_after_visibility_filter(client: TestClient) -> None:
+    """可读池为空时 estimate 不报 500：candidateCount/maxCuts 为 0 且时长区间为空。"""
+    admin = admin_headers(client)
+    owner, owner_headers, other_headers = _visibility_users(client, admin)
+    product = _create_product(client, admin, f"空池-{suffix()}")
+    asset_id = _video_asset(owner["id"], f"private-{suffix()}.mp4")
+    _add_reference(client, owner_headers, asset_id, product_id=product)
+
+    estimate = client.post(
+        f"{API}/mixcut/orders/estimate",
+        json={
+            "productId": product,
+            "config": _visibility_config(_visibility_segment()),
+            "cutCount": 1,
+        },
+        headers=other_headers,
+    )
+    assert estimate.status_code == 200, estimate.text
+    data = estimate.json()["data"]
+    segment = data["segments"][0]
+    assert segment["candidateCount"] == 0
+    assert segment["maxCuts"] == 0
+    assert segment["minDurationSec"] is None
+    assert segment["maxDurationSec"] is None
+    assert data["minDurationSec"] is None
+    assert data["maxDurationSec"] is None
+
+
+def test_mixcut_products_previews_are_filtered_by_actor(client: TestClient) -> None:
+    """产品墙预览只返回当前账号可读的封面；计数与引用列表仍全站共享。"""
+    admin = admin_headers(client)
+    owner, owner_headers, other_headers = _visibility_users(client, admin)
+    product = _create_product(client, admin, f"预览过滤-{suffix()}")
+    asset_id = _video_asset(
+        owner["id"],
+        f"preview-{suffix()}.mp4",
+        cover_key="library/covers/preview-test.jpg",
+    )
+    _add_reference(client, owner_headers, asset_id, product_id=product)
+
+    def product_out(headers: dict[str, str]) -> dict[str, Any]:
+        response = client.get(f"{API}/mixcut/products", headers=headers)
+        assert response.status_code == 200, response.text
+        items = response.json()["data"]
+        return next(item for item in items if item["id"] == product)
+
+    mine = product_out(owner_headers)
+    assert len(mine["previewAssets"]) == 1
+    assert mine["assetCount"] == 1
+
+    theirs = product_out(other_headers)
+    assert theirs["previewAssets"] == []
+    assert theirs["assetCount"] == 1
+
+    listed = client.get(
+        f"{API}/mixcut/assets", params={"productId": product}, headers=other_headers
+    )
+    assert listed.status_code == 200, listed.text
+    page = listed.json()["data"]
+    assert page["total"] == 1
+    assert [item["libraryAssetId"] for item in page["items"]] == [asset_id]

@@ -24,10 +24,12 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, distinct, false, func, not_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.context import CurrentUser
 from core.logging import get_logger
 from core.ports.library_lookup import (
     LibraryAssetKind,
@@ -36,6 +38,7 @@ from core.ports.library_lookup import (
     LibraryLookup,
 )
 from modules.mixcut.errors import (
+    MixcutAssetUnreadable,
     MixcutFolderNotFound,
     MixcutManualConflict,
     MixcutManualLimitExceeded,
@@ -220,13 +223,20 @@ async def validate_segment_ranges(
 async def resolve_pools(
     session: AsyncSession,
     *,
+    actor: CurrentUser,
     product_id: str,
     segments: Sequence[MixcutOrderSegment],
     lookup: LibraryLookup,
     limits: ScopeLimits | None = None,
 ) -> dict[str, SegmentPool]:
-    """一次解析所有段（文件夹展开每个产品只查一遍）。"""
+    """一次解析所有段（文件夹展开每个产品只查一遍）。
+
+    候选池按操作者当前可读性收窄（ADR-0015）：只把 `actor` 可读的素材库原片
+    计入池子；可读性判据只取一次 `readable_asset_id_query`，以子查询下推到 SQL
+    （不对候选逐条查）。冻结策略下只在这里判定，提交 / 重试 / 重做 / worker 不复核。
+    """
     scope_limits = limits or get_scope_limits()
+    readable = await lookup.readable_asset_id_query(session, actor)
     subtree_cache: dict[frozenset[str], set[str]] = {}
     pools: dict[str, SegmentPool] = {}
     for segment in segments:
@@ -240,20 +250,24 @@ async def resolve_pools(
             )
         assets = await _segment_assets(
             session,
+            actor=actor,
             product_id=product_id,
             segment=segment,
             folder_scope=subtree_cache[key] if segment.folder_ids else None,
+            readable=readable,
             lookup=lookup,
             limits=scope_limits,
         )
         if len(assets) > scope_limits.max_pool:
             hard = await _segment_assets(
                 session,
+                actor=actor,
                 product_id=product_id,
                 segment=segment.model_copy(
                     update={"folder_ids": [], "tag_ids": []}
                 ),
                 folder_scope=None,
+                readable=readable,
                 lookup=lookup,
                 limits=scope_limits,
             )
@@ -277,6 +291,7 @@ async def resolve_pools(
 async def resolve_pool_preview(
     session: AsyncSession,
     *,
+    actor: CurrentUser,
     product_id: str,
     segment: MixcutOrderSegment,
     lookup: LibraryLookup,
@@ -287,6 +302,7 @@ async def resolve_pool_preview(
 
     与 `resolve_pools` 共用同一套判定：手选例外的冲突/越界/上限照样在这里报，
     选择器里看到的「在范围内」「可补充」与真正建单时的结果不会分叉。
+    解析范围同样按操作者可读性收窄（ADR-0015）：计数与两组明细都只含可读池。
 
     截断口径：范围内、范围外**各取前 `limit` 条**。曾经是先按硬边界全集排序再截断，
     大产品下取消侧要取消的那条会被范围外素材挤出窗口（看起来像「候选池是空的」），
@@ -296,6 +312,7 @@ async def resolve_pool_preview(
     （明细里会被跳过，候选池解析也不含它）——为了不再把整段读一遍，这里接受这点偏差。
     """
     scope_limits = limits or get_scope_limits()
+    readable = await lookup.readable_asset_id_query(session, actor)
     subtree = await expand_folder_scope(
         session,
         product_id=product_id,
@@ -303,10 +320,11 @@ async def resolve_pool_preview(
         include_descendants=scope_limits.folder_include_descendants,
     )
     folder_scope = subtree if segment.folder_ids else None
-    # 例外先校验：冲突/超限/补充越界都直接报，与建单同一入口（`_validated_manual`）。
+    # 例外先校验：冲突/超限/补充越界/补充不可读都直接报，与建单同一入口（`_validated_manual`）。
     # 这里不传 `present`：预览没有「已在池子里」的基集，每条补充都要能进硬边界。
     manual = await _validated_manual(
         session,
+        actor=actor,
         product_id=product_id,
         segment=segment,
         lookup=lookup,
@@ -319,11 +337,15 @@ async def resolve_pool_preview(
         segment=segment,
         folder_scope=folder_scope,
         library_asset_ids=manual_ids,
+        readable=readable,
     )
     scope_count = await _count_assets(
         session,
         _reference_where(
-            product_id=product_id, segment=segment, folder_scope=folder_scope
+            product_id=product_id,
+            segment=segment,
+            folder_scope=folder_scope,
+            readable=readable,
         ),
     )
     outside_count = await _count_assets(
@@ -333,6 +355,7 @@ async def resolve_pool_preview(
             segment=segment,
             folder_scope=folder_scope,
             outside_scope=True,
+            readable=readable,
         ),
     )
     scope_assets, scope_truncated = await _bounded_assets(
@@ -343,6 +366,7 @@ async def resolve_pool_preview(
         outside_scope=False,
         limit=limit,
         lookup=lookup,
+        readable=readable,
     )
     outside_assets, outside_truncated = await _bounded_assets(
         session,
@@ -352,6 +376,7 @@ async def resolve_pool_preview(
         outside_scope=True,
         limit=limit,
         lookup=lookup,
+        readable=readable,
     )
     # 候选池 = 范围内 - 范围内被取消的 + 范围外补进来的（冲突/越界已在上面报过）
     excluded_in_scope = sum(1 for asset_id in manual.exclude if asset_id in manual_in_scope)
@@ -378,10 +403,12 @@ async def _scope_subset(
     segment: MixcutOrderSegment,
     folder_scope: set[str] | None,
     library_asset_ids: Sequence[str],
+    readable: Select[Any] | None = None,
 ) -> set[str]:
     """给手选例外用的「其中哪些落在范围内」。
 
     入参只有勾选过的那几条（受 `maxManual` 限制，两侧合计最多 2×），规模有界。
+    与计数同口径（`readable`）：不可读的取消项不算「在范围内」，避免候选数被扣两次。
     """
     if not library_asset_ids:
         return set()
@@ -393,6 +420,7 @@ async def _scope_subset(
                 segment=segment,
                 folder_scope=folder_scope,
                 library_asset_ids=library_asset_ids,
+                readable=readable,
             )
         )
         .distinct()
@@ -419,6 +447,7 @@ async def _bounded_assets(
     outside_scope: bool,
     limit: int,
     lookup: LibraryLookup,
+    readable: Select[Any] | None = None,
 ) -> tuple[list[PoolAsset], bool]:
     """取一侧（范围内 / 范围外）的前 `limit` 个原片，附带是否被截断。
 
@@ -430,6 +459,7 @@ async def _bounded_assets(
         segment=segment,
         folder_scope=folder_scope,
         outside_scope=outside_scope,
+        readable=readable,
     )
     ids = [
         str(library_asset_id)
@@ -454,6 +484,7 @@ async def _bounded_assets(
                 folder_scope=folder_scope,
                 library_asset_ids=ids[:limit],
                 outside_scope=outside_scope,
+                readable=readable,
             )
         )
     ).all()
@@ -463,9 +494,11 @@ async def _bounded_assets(
 async def _segment_assets(
     session: AsyncSession,
     *,
+    actor: CurrentUser,
     product_id: str,
     segment: MixcutOrderSegment,
     folder_scope: set[str] | None,
+    readable: Select[Any] | None,
     lookup: LibraryLookup,
     limits: ScopeLimits,
 ) -> list[PoolAsset]:
@@ -475,9 +508,11 @@ async def _segment_assets(
         segment=segment,
         folder_scope=folder_scope,
         lookup=lookup,
+        readable=readable,
     )
     return await _apply_manual(
         session,
+        actor=actor,
         product_id=product_id,
         segment=segment,
         base=base,
@@ -499,6 +534,7 @@ class _Manual:
 async def _apply_manual(
     session: AsyncSession,
     *,
+    actor: CurrentUser,
     product_id: str,
     segment: MixcutOrderSegment,
     base: Sequence[PoolAsset],
@@ -513,6 +549,7 @@ async def _apply_manual(
     present = {asset.library_asset_id for asset in base}
     manual = await _validated_manual(
         session,
+        actor=actor,
         product_id=product_id,
         segment=segment,
         lookup=lookup,
@@ -532,6 +569,7 @@ async def _apply_manual(
 async def _validated_manual(
     session: AsyncSession,
     *,
+    actor: CurrentUser,
     product_id: str,
     segment: MixcutOrderSegment,
     lookup: LibraryLookup,
@@ -542,6 +580,8 @@ async def _validated_manual(
 
     `present` 是已经在基集里的原片 id：省掉一次「它们是否还在硬边界内」的查询。
     预览没有基集，传空即可 —— 每条补充都要能进硬边界，正是选择器要看到的结论。
+    手动补充不可读的原片直接拒绝（400 `MixcutAssetUnreadable`，ADR-0015）；
+    取消不校验可读性（不消费字节，只从池中移除）。
     """
     include = list(dict.fromkeys(segment.include_asset_ids))
     exclude = list(dict.fromkeys(segment.exclude_asset_ids))
@@ -562,6 +602,11 @@ async def _validated_manual(
     missing = [asset_id for asset_id in include if asset_id not in present]
     if not missing:
         return _Manual(tuple(include), tuple(exclude))
+
+    readable_ids = await lookup.readable_ids(session, actor, missing)
+    unreadable = [asset_id for asset_id in missing if asset_id not in readable_ids]
+    if unreadable:
+        raise MixcutAssetUnreadable(details={"assetIds": unreadable[:20]})
 
     additions, out_of_scope, unavailable = await _include_assets(
         session,
@@ -624,11 +669,14 @@ def _reference_where(
     folder_scope: set[str] | None,
     library_asset_ids: Sequence[str] | None = None,
     outside_scope: bool = False,
+    readable: Select[Any] | None = None,
 ) -> list[ColumnElement[bool]]:
-    """引用行的过滤条件（硬边界 + 软边界），两套查询共用一份定义。
+    """引用行的过滤条件（硬边界 + 软边界 + 可读性），两套查询共用一份定义。
 
     `outside_scope=True` 取**软边界的补集**：硬边界内、但不满足文件夹/标签
     条件的那些行。没有软边界时全部都在范围内，补集为空 —— 不能退化成「全部」。
+    `readable` 是 `SELECT library_assets.id` 子查询（操作者可读的 active 原片）：
+    过滤下推到 SQL，不对候选逐条查（ADR-0015）。
     """
     where: list[ColumnElement[bool]] = [
         MixcutAsset.product_id == product_id,
@@ -642,6 +690,8 @@ def _reference_where(
             )
         ),
     ]
+    if readable is not None:
+        where.append(MixcutAsset.library_asset_id.in_(readable))
     if library_asset_ids is not None:
         where.append(MixcutAsset.library_asset_id.in_(list(library_asset_ids)))
     soft: list[ColumnElement[bool]] = []
@@ -686,6 +736,7 @@ def _reference_stmt(
     folder_scope: set[str] | None,
     library_asset_ids: Sequence[str] | None = None,
     outside_scope: bool = False,
+    readable: Select[Any] | None = None,
 ) -> Select[str, str, str]:
     return (
         select(
@@ -698,6 +749,7 @@ def _reference_stmt(
                 folder_scope=folder_scope,
                 library_asset_ids=library_asset_ids,
                 outside_scope=outside_scope,
+                readable=readable,
             )
         )
         .order_by(
@@ -720,11 +772,15 @@ async def _resolve_assets(
     segment: MixcutOrderSegment,
     folder_scope: set[str] | None,
     lookup: LibraryLookup,
+    readable: Select[Any] | None = None,
 ) -> list[PoolAsset]:
     rows = (
         await session.execute(
             _reference_stmt(
-                product_id=product_id, segment=segment, folder_scope=folder_scope
+                product_id=product_id,
+                segment=segment,
+                folder_scope=folder_scope,
+                readable=readable,
             )
         )
     ).all()

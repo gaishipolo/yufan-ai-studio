@@ -50,12 +50,12 @@ def _product(client: TestClient, headers: dict[str, str]) -> str:
     return str(response.json()["data"]["id"])
 
 
-def _asset(*, has_audio: bool = True) -> str:
+def _asset(*, has_audio: bool = True, owner_id: str = "u_001") -> str:
     return insert_asset(
         name=f"asr-{_suffix()}.mp4",
         kind="video",
         mime_type="video/mp4",
-        owner_id="u_001",
+        owner_id=owner_id,
         state="active",
         visibility="personal",
         size_bytes=1024,
@@ -416,3 +416,38 @@ def test_estimate_reads_voiceover_cache_without_enqueue(client: TestClient) -> N
     assert data["maxCuts"] == 0
     assert data["voiceover"]["pending"] == 1
     assert after == before, "estimate 不得入队"
+
+
+def test_mixcut_voiceover_prepare_skips_unreadable_assets(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """口播准备只对操作者可读的候选池入队：B 不会为 A 的私有原片建转写行/入队。"""
+    admin = admin_headers(client)
+    owner, owner_headers = make_user(
+        client,
+        admin,
+        ["mixcut:asset:read", "mixcut:asset:manage", "mixcut:order:create"],
+    )
+    _, other_headers = make_user(
+        client,
+        admin,
+        ["mixcut:asset:read", "mixcut:order:create"],
+    )
+    product = _product(client, admin)
+    asset_id = _asset(owner_id=owner["id"])
+    _add(client, owner_headers, product, [asset_id])
+    monkeypatch.setattr(orders_module, "get_asr_status", _available)
+
+    other = _prepare(client, other_headers, product)
+    assert other.status_code == 200, other.text
+    other_data = other.json()["data"]
+    assert other_data["total"] == 0
+    assert other_data["enqueued"] == 0
+    assert asyncio.run(_row_count([asset_id])) == 0
+
+    own = _prepare(client, owner_headers, product)
+    assert own.status_code == 200, own.text
+    own_data = own.json()["data"]
+    assert own_data["total"] == 1
+    assert own_data["pending"] == 1
+    assert own_data["enqueued"] == 1

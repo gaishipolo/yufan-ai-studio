@@ -189,6 +189,7 @@ async def pool_preview(
 ) -> ApiResponse[MixcutPoolPreviewOut]:
     return ApiResponse.ok(
         await service.pool_preview(
+            actor=actor,
             product_id=payload.product_id,
             segment=payload.segment,
             limit=payload.limit,
@@ -499,7 +500,9 @@ async def list_products(
 ) -> ApiResponse[list[MixcutProductOut]]:
     # 默认包含归档，保持产品墙（01/02）语义；产品选择器这类「只给可选项」的
     # 消费方应显式传 includeArchived=false。
-    return ApiResponse.ok(await service.list_products(include_archived=include_archived))
+    return ApiResponse.ok(
+        await service.list_products(actor, include_archived=include_archived)
+    )
 
 
 @router.get("/folders", summary="文件夹列表（只读，前端自己拼树）")

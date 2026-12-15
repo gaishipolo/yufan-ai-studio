@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/shared/api/http';
 
+/** 受保护封面的加载态：无地址 / 取字节中 / 可显示 / 取字节失败。 */
+export type ProtectedCoverStatus = 'empty' | 'loading' | 'ready' | 'failed';
+
+export interface ProtectedCoverState {
+  url: string | undefined;
+  status: ProtectedCoverStatus;
+}
+
 /**
  * 受保护封面：`/api/...` 的地址要带 Bearer 才能读，`<img>` 发不出这个头。
  *
@@ -9,18 +17,27 @@ import { api } from '@/shared/api/http';
  * —— 与 `ArchivedThumbnail` / `/large` 同一条路。
  *
  * 非接口地址（预签名 / blob: / 外部图）保持原样，不做二次请求。
+ *
+ * 返回 `{ url, status }`：需要区分「没有封面」与「取字节失败」的调用方（素材卡
+ * 「无权预览」）读 `status`；只需要地址的调用方继续用 `useProtectedCoverUrl`。
  */
-export function useProtectedCoverUrl(src?: string | null): string | undefined {
+export function useProtectedCoverState(src?: string | null): ProtectedCoverState {
   const protectedUrl = src && src.startsWith('/api/') ? src : undefined;
-  const [objectUrl, setObjectUrl] = useState<string | undefined>();
+  const [state, setState] = useState<ProtectedCoverState>(() =>
+    protectedUrl
+      ? { url: undefined, status: 'loading' }
+      : { url: src ?? undefined, status: src ? 'ready' : 'empty' },
+  );
 
   useEffect(() => {
     if (!protectedUrl) {
-      setObjectUrl(undefined);
+      setState({ url: src ?? undefined, status: src ? 'ready' : 'empty' });
       return undefined;
     }
     let cancelled = false;
     let created: string | undefined;
+    // 与旧实现一致：换 src 时保留上一张 url 直到新请求完成（旧 url 已在 cleanup 里 revoke）
+    setState((current) => ({ url: current.url, status: 'loading' }));
     api
       .get<Blob>(protectedUrl.replace('/api/v1', ''), undefined, {
         responseType: 'blob',
@@ -29,16 +46,24 @@ export function useProtectedCoverUrl(src?: string | null): string | undefined {
       .then((blob) => {
         if (cancelled) return;
         created = URL.createObjectURL(blob);
-        setObjectUrl(created);
+        setState({ url: created, status: 'ready' });
       })
       .catch(() => {
-        if (!cancelled) setObjectUrl(undefined);
+        if (!cancelled) setState({ url: undefined, status: 'failed' });
       });
     return () => {
       cancelled = true;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [protectedUrl]);
+  }, [protectedUrl, src]);
 
-  return protectedUrl ? objectUrl : (src ?? undefined);
+  return state;
+}
+
+/**
+ * 受保护封面的地址（旧入口，返回值语义不变）：取字节失败时为 `undefined`，
+ * 非接口地址原样返回。需要区分失败与无地址时用 `useProtectedCoverState`。
+ */
+export function useProtectedCoverUrl(src?: string | null): string | undefined {
+  return useProtectedCoverState(src).url;
 }

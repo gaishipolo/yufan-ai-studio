@@ -1374,11 +1374,15 @@ class MixcutAssetService:
             )
         )
 
-    async def list_products(self, include_archived: bool = True) -> list[MixcutProductOut]:
+    async def list_products(
+        self, actor: CurrentUser, include_archived: bool = True
+    ) -> list[MixcutProductOut]:
         """产品卡片墙的数据源：只读列表 + 引用数 + 最近视频缩略图。
 
         `include_archived` 默认 True，保持 01/02 的产品墙语义（归档产品也展示并标
         「已归档」）；需要「只给可选项」的消费方（如 04 的产品选择器）显式传 False。
+        产品 / 计数仍全站共享；只有 `preview_assets` 按当前账号可读性过滤（ADR-0015）：
+        不可读的封面取图会 404，不把它当作预览发给前端。
         """
         stat_rows = (
             await self.session.execute(
@@ -1456,9 +1460,13 @@ class MixcutAssetService:
                 .order_by(ranked_previews.c.product_id, ranked_previews.c.rank)
             )
         ).all()
+        preview_ids = [str(row.library_asset_id) for row in preview_rows]
+        readable = await self.lookup.readable_ids(self.session, actor, preview_ids)
         prefix = self.settings.api_prefix
         previews: dict[str, list[MixcutProductPreviewOut]] = {}
         for row in preview_rows:
+            if str(row.library_asset_id) not in readable:
+                continue
             previews.setdefault(str(row.product_id), []).append(
                 MixcutProductPreviewOut(
                     reference_id=str(row.reference_id),

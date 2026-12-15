@@ -11,8 +11,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -27,7 +28,7 @@ from core.ports.library_lookup import (
     LibraryVisibility,
     register_library_lookup,
 )
-from modules.library.access import readable_rows
+from modules.library.access import all_groups, readable_clause, readable_rows
 from modules.library.models import (
     LibraryAsset,
     LibraryAssetTag,
@@ -83,6 +84,21 @@ class SqlLibraryLookup(LibraryLookup):
         # 这里只转发：换个地方重写一份，第一处漂的永远是「小组共享」。
         rows = await readable_rows(session, list(asset_ids), actor, via_pack=True)
         return set(rows)
+
+    async def readable_asset_id_query(
+        self, session: AsyncSession, actor: CurrentUser
+    ) -> Select[Any]:
+        """`SELECT library_assets.id`：actor 可读的 active 资产（含可见封装成员）。
+
+        判据复用 `access.readable_clause`（与 `readable_ids`/`can_read` 同源），
+        这里只补上 active 与未删除这两个行级前提。
+        """
+        groups = await all_groups(session, actor)
+        return select(LibraryAsset.id).where(
+            LibraryAsset.state == "active",
+            LibraryAsset.deleted_at.is_(None),
+            readable_clause(actor, groups),
+        )
 
     async def get_many(
         self, session: AsyncSession, asset_ids: Sequence[str]

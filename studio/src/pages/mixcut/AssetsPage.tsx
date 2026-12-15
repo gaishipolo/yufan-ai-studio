@@ -97,6 +97,7 @@ import {
   Button,
   Chip,
   ConfirmDialog,
+  CoverImage,
   EmptyState,
   IconButton,
   Modal,
@@ -107,7 +108,10 @@ import {
   Select,
   Skeleton,
 } from '@/shared/ui';
-import { useProtectedCoverUrl } from '@/shared/lib/useProtectedCoverUrl';
+import {
+  useProtectedCoverState,
+  useProtectedCoverUrl,
+} from '@/shared/lib/useProtectedCoverUrl';
 
 const PAGE_SIZE = 24;
 const ASSET_SORT_OPTIONS: ReadonlyArray<{ value: MixcutAssetSort; label: string }> = [
@@ -212,6 +216,29 @@ function InlineAssetVideo({ asset, src }: { asset: MixcutAssetOut; src: string }
     >
       <track kind="captions" />
     </video>
+  );
+}
+
+/** 素材卡封面：取覆盖失败且素材有效时明确告知「无权预览」，不用渐变块伪装加载失败。 */
+function AssetCardCover({ asset }: { asset: MixcutAssetOut }) {
+  const cover = useProtectedCoverState(asset.coverUrl);
+  return (
+    <>
+      <CoverImage
+        src={cover.url}
+        seed={asset.libraryAssetId}
+        alt={asset.name}
+        className="h-full w-full"
+      />
+      {asset.valid && cover.status === 'failed' && (
+        <span
+          title="原片可能未共享给你，或封面已不可用"
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-ink/55 text-xs font-semibold text-white"
+        >
+          无权预览
+        </span>
+      )}
+    </>
   );
 }
 
@@ -1352,12 +1379,7 @@ export default function MixcutAssetsPage() {
             )
           ) : (
             <>
-              <ProtectedCoverImage
-                src={asset.coverUrl ?? undefined}
-                seed={asset.libraryAssetId}
-                alt={asset.name}
-                className="h-full w-full"
-              />
+              <AssetCardCover asset={asset} />
               {asset.kind === 'video' && asset.valid ? (
                 <button
                   type="button"

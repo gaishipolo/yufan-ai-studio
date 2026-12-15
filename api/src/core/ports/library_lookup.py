@@ -22,8 +22,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
+from sqlalchemy import Select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -196,6 +197,18 @@ class LibraryLookup(Protocol):
         调用方（生成链路把素材当参考图）必须过这一关：能读到 id 不等于能读到
         内容以外的用途，但**读不到内容却能把图交给供应商、再取回产物**，等于
         绕过整个共享审批把别人的私有素材复制出来。
+        """
+        ...
+
+    async def readable_asset_id_query(
+        self, session: AsyncSession, actor: CurrentUser
+    ) -> Select[Any]:
+        """返回 `SELECT library_assets.id`：actor 现在可读的 `active` 资产（含可见封装成员）。
+
+        不是集合，是**可嵌进调用方 SQL 的子查询**：候选池上限 5000，
+        逐条 `readable_ids` 或把 id 列表塞进 IN (...) 都不可接受。
+        判据与 `readable_ids` 同源（`library/access.py` 一份），调用方按需拼接
+        `state='active' AND deleted_at IS NULL`。
         """
         ...
 

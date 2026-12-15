@@ -160,7 +160,7 @@ class MixcutOrderService:
         preview_seed: str | None,
     ) -> MixcutEstimateOut:
         resolved = await self._resolve_config(actor, product_id, framework_id, config)
-        pools = await self._pools(product_id, resolved)
+        pools = await self._pools(actor, product_id, resolved)
         (
             pools,
             voiceover_status,
@@ -440,7 +440,7 @@ class MixcutOrderService:
         if not asr.available:
             raise Unavailable(details={"reason": asr.reason})
 
-        pools = await self._pools(product_id, resolved)
+        pools = await self._pools(actor, product_id, resolved)
         assets: dict[str, PoolAsset] = {}
         for pool in pools.values():
             for asset in pool.assets:
@@ -541,6 +541,7 @@ class MixcutOrderService:
 
     async def pool_preview(
         self,
+        actor: CurrentUser,
         *,
         product_id: str,
         segment: MixcutOrderSegment,
@@ -551,6 +552,7 @@ class MixcutOrderService:
         与建单共用 `resolve_pool_preview`：选择器里看到的「在范围内」「可补充」
         就是真正下单时的判定，不会出现「界面说能补、接口报越界」。
         两组是分开截断的 —— 范围外的素材再多也挤不掉取消侧的目标素材。
+        解析范围按操作者可读性收窄（ADR-0015）。
         """
         if await self.session.get(MixcutProduct, product_id) is None:
             raise MixcutProductNotFound(details={"productId": product_id})
@@ -558,6 +560,7 @@ class MixcutOrderService:
         limits = get_scope_limits()
         preview = await resolve_pool_preview(
             self.session,
+            actor=actor,
             product_id=product_id,
             segment=segment,
             lookup=self.lookup,
@@ -656,7 +659,7 @@ class MixcutOrderService:
             await self._require_reviewer(reviewer_id)
         if submit_now:
             await self._assert_render_capacity(actor.id)
-        pools = await self._pools(product_id, resolved)
+        pools = await self._pools(actor, product_id, resolved)
         (
             pools,
             _voiceover_status,
@@ -798,7 +801,7 @@ class MixcutOrderService:
         await validate_framework_config(self.session, resolved)
         await self._validate_order_media(actor, resolved)
         next_count = cut_count or order.cut_count
-        pools = await self._pools(order.product_id, resolved)
+        pools = await self._pools(actor, order.product_id, resolved)
         (
             pools,
             _voiceover_status,
@@ -1731,13 +1734,14 @@ class MixcutOrderService:
         return config
 
     async def _pools(
-        self, product_id: str, config: MixcutOrderConfig
+        self, actor: CurrentUser, product_id: str, config: MixcutOrderConfig
     ) -> dict[str, SegmentPool]:
         await validate_segment_ranges(
             self.session, product_id=product_id, segments=config.segments
         )
         return await resolve_pools(
             self.session,
+            actor=actor,
             product_id=product_id,
             segments=config.segments,
             lookup=self.lookup,

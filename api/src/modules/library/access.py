@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 from sqlalchemy import ColumnElement, and_, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -95,6 +96,7 @@ __all__ = [
     "owner_names",
     "pack_inherited_member_ids",
     "packed_member_clause",
+    "readable_clause",
     "readable_rows",
     "tab_clause",
     "visible_asset_clause",
@@ -188,6 +190,50 @@ def active_visible_clause(
     )
 
 
+def _readable_branches(
+    row: Any, actor: CurrentUser, groups: Sequence[str]
+) -> ColumnElement[bool]:
+    """`can_read` 的 active 分支（owner / case / team / group），对指定行类/别名生效。"""
+    return or_(
+        row.owner_id == actor.id,
+        row.purpose == PURPOSE_CASE,
+        row.visibility == "team",
+        and_(
+            row.visibility == "group",
+            row.id.in_(
+                select(LibraryAssetGroup.asset_id).where(
+                    LibraryAssetGroup.group_id.in_(list(groups))
+                )
+            ),
+        ),
+    )
+
+
+def readable_clause(actor: CurrentUser, groups: Sequence[str]) -> ColumnElement[bool]:
+    """`can_read` 的 SQL 版（只对 `state=active` 的行有意义）。
+
+    **不要用 `owner_clause` 代替 owner 分支**：那条是素材库「个人库不重复显示」
+    的展示口径（共享出去且我还在组里时不出现在个人库），不是读判定。
+    改这里必须同步 `can_read`；`test_readable_asset_id_query_matches_readable_ids`
+    用矩阵逐行对账。
+    """
+    pack = aliased(LibraryAsset)
+    inherited = (
+        select(LibraryPackItem.asset_id)
+        .join(pack, pack.id == LibraryPackItem.pack_id)
+        .where(
+            pack.kind == "pack",
+            pack.state == "active",
+            pack.deleted_at.is_(None),
+            _readable_branches(pack, actor, groups),
+        )
+    )
+    return or_(
+        _readable_branches(LibraryAsset, actor, groups),
+        LibraryAsset.id.in_(inherited),
+    )
+
+
 def tab_clause(
     actor: CurrentUser,
     groups: Sequence[str],
@@ -258,6 +304,7 @@ def can_read(
     与 `active_visible_clause` 必须同口径，但这里是 Python 分支：数据已经在手里，
     再拼一段 SQL 去问数据库同一个问题是浪费。两处改一处就漂——名字取成
     `can_read` 而不是 `is_visible`，是为了在调用点读起来就是「读判定」。
+    SQL 侧 `readable_clause` 是 active 行 + 封装继承的同口径版本，改这里必须同步它。
 
     `asset_groups` 必须由调用方给出（`library_asset_groups` 里的行）：
     「我在某个组里」不等于「这条资产共享到了我的组」，少了这个参数就会把
