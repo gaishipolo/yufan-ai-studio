@@ -4684,6 +4684,334 @@
         }
       }
     },
+    "/api/v1/teardown/remake-items": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "翻拍片单列表",
+        "operationId": "list_remake_items_api_v1_teardown_remake_items_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_TeardownRemakeItemOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "加入翻拍片单",
+        "operationId": "add_remake_items_api_v1_teardown_remake_items_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownRemakeAddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownRemakeAddOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/remake-items/{creative_item_id}": {
+      "delete": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "移出翻拍片单",
+        "operationId": "remove_remake_item_api_v1_teardown_remake_items__creative_item_id__delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "creative_item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Creative Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/creative/youmi/status": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "有米云采集状态",
+        "operationId": "get_youmi_status_api_v1_teardown_creative_youmi_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownYoumiStatusOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "设置有米云采集状态",
+        "operationId": "set_youmi_status_api_v1_teardown_creative_youmi_status_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownYoumiStatusIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownYoumiStatusOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/creative/youmi/search": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "有米云搜索（未接入）",
+        "operationId": "search_youmi_api_v1_teardown_creative_youmi_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownYoumiSearchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/creative/youmi/import": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "有米云导入（未接入）",
+        "operationId": "import_youmi_api_v1_teardown_creative_youmi_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownYoumiImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/lan-address": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "手机看片局域网地址",
+        "operationId": "get_lan_address_api_v1_teardown_lan_address_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 500,
+              "default": "/",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownLanAddressOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [
@@ -16988,6 +17316,33 @@
         "type": "object",
         "title": "ApiResponse[TeardownCompetitorOut]"
       },
+      "ApiResponse_TeardownLanAddressOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownLanAddressOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownLanAddressOut]"
+      },
       "ApiResponse_TeardownProductOut_": {
         "properties": {
           "code": {
@@ -17014,6 +17369,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownProductOut]"
+      },
+      "ApiResponse_TeardownRemakeAddOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownRemakeAddOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownRemakeAddOut]"
       },
       "ApiResponse_TeardownTagOut_": {
         "properties": {
@@ -17068,6 +17450,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownUpdatedOut]"
+      },
+      "ApiResponse_TeardownYoumiStatusOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownYoumiStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownYoumiStatusOut]"
       },
       "ApiResponse_TemplateCaseListOut_": {
         "properties": {
@@ -18101,6 +18510,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[TeardownProductWithCountOut]]"
+      },
+      "ApiResponse_list_TeardownRemakeItemOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownRemakeItemOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[TeardownRemakeItemOut]]"
       },
       "ApiResponse_list_TemplateOut__": {
         "properties": {
@@ -30631,6 +31071,24 @@
         ],
         "title": "TeardownCompetitorWithCountOut"
       },
+      "TeardownLanAddressOut": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "default": ""
+          },
+          "candidates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Candidates"
+          }
+        },
+        "type": "object",
+        "title": "TeardownLanAddressOut"
+      },
       "TeardownProductIn": {
         "properties": {
           "name": {
@@ -30719,6 +31177,100 @@
           "name"
         ],
         "title": "TeardownProductWithCountOut"
+      },
+      "TeardownRemakeAddIn": {
+        "properties": {
+          "creativeIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Creativeids"
+          }
+        },
+        "type": "object",
+        "title": "TeardownRemakeAddIn"
+      },
+      "TeardownRemakeAddOut": {
+        "properties": {
+          "added": {
+            "type": "integer",
+            "title": "Added",
+            "default": 0
+          },
+          "already": {
+            "type": "integer",
+            "title": "Already",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownRemakeAddOut"
+      },
+      "TeardownRemakeItemOut": {
+        "properties": {
+          "creativeItemId": {
+            "type": "string",
+            "title": "Creativeitemid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 0.0
+          },
+          "sourceLabel": {
+            "type": "string",
+            "title": "Sourcelabel",
+            "default": ""
+          },
+          "productName": {
+            "type": "string",
+            "title": "Productname",
+            "default": ""
+          },
+          "competitorName": {
+            "type": "string",
+            "title": "Competitorname",
+            "default": ""
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Addedat"
+          },
+          "hasReport": {
+            "type": "boolean",
+            "title": "Hasreport",
+            "default": false
+          },
+          "reportId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportid"
+          },
+          "coverSeed": {
+            "type": "string",
+            "title": "Coverseed",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "creativeItemId",
+          "addedAt"
+        ],
+        "title": "TeardownRemakeItemOut"
       },
       "TeardownTagIn": {
         "properties": {
@@ -30949,6 +31501,93 @@
         },
         "type": "object",
         "title": "TeardownUpdatedOut"
+      },
+      "TeardownYoumiImportIn": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownYoumiImportItemIn"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "keyword"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiImportIn"
+      },
+      "TeardownYoumiImportItemIn": {
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "title": "Externalid",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiImportItemIn"
+      },
+      "TeardownYoumiSearchIn": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "keyword"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query",
+            "default": ""
+          },
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "default": ""
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiSearchIn"
+      },
+      "TeardownYoumiStatusIn": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "disabled"
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiStatusIn"
+      },
+      "TeardownYoumiStatusOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "disabled"
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiStatusOut"
       },
       "TemplateCaseCreateIn": {
         "properties": {

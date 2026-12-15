@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **267** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **275** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 64 | 见下方 `4.8` |
-| 创意拆解 | 29 | 见下方 `4.9` |
+| 创意拆解 | 37 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 48 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3363,7 +3363,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（29 个）
+### 4.9 创意拆解（37 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3377,13 +3377,21 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/creative/items/{item_id}` | 删除创意视频 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/items/{item_id}/classification` | 更新创意视频归类 | 🔒 |
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/youmi/import` | 有米云导入（未接入） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（未接入） | 🔒 |
+| `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
+| `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
 | `POST` | `/api/v1/teardown/items/{item_id}/reports` | 发起拆解 | 🔒 |
 | `GET` | `/api/v1/teardown/items/{item_id}/reports` | 某条创意视频的报告列表 | 🔒 |
+| `GET` | `/api/v1/teardown/lan-address` | 手机看片局域网地址 | 🔒 |
 | `GET` | `/api/v1/teardown/products` | 产品列表（含创意数） | 🔒 |
 | `POST` | `/api/v1/teardown/products` | 新建产品 | 🔒 |
 | `PUT` | `/api/v1/teardown/products/{product_id}` | 编辑产品 | 🔒 |
 | `DELETE` | `/api/v1/teardown/products/{product_id}` | 删除产品 | 🔒 |
 | `POST` | `/api/v1/teardown/products/{product_id}/collect` | 收录创意到产品 | 🔒 |
+| `GET` | `/api/v1/teardown/remake-items` | 翻拍片单列表 | 🔒 |
+| `POST` | `/api/v1/teardown/remake-items` | 加入翻拍片单 | 🔒 |
+| `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/tags` | 修改报告标签（整条 / 逐镜头 / 结构段落） | 🔒 |
 | `GET` | `/api/v1/teardown/tag-groups` | 拆解标签词表（按组） | 🔒 |
@@ -3700,6 +3708,69 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `tags` | `CreativeTagSummaryOut` | 否 |  |
 | `structureFormula` | `string` | 否 |  |
 
+#### `POST /api/v1/teardown/creative/youmi/import`
+
+**有米云导入（未接入）**
+
+**请求体** `TeardownYoumiImportIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownYoumiImportItemIn[]` | 否 |  |
+| `mode` | `string` | 否 |  |
+| `query` | `string` | 否 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+
+#### `POST /api/v1/teardown/creative/youmi/search`
+
+**有米云搜索（未接入）**
+
+**请求体** `TeardownYoumiSearchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `mode` | `string` | 否 |  |
+| `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `page` | `number` | 否 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+
+#### `GET /api/v1/teardown/creative/youmi/status`
+
+**有米云采集状态**
+
+**响应** `ApiResponse<TeardownYoumiStatusOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 否 |  |
+
+#### `PUT /api/v1/teardown/creative/youmi/status`
+
+**设置有米云采集状态**
+
+**请求体** `TeardownYoumiStatusIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownYoumiStatusOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 否 |  |
+
 #### `POST /api/v1/teardown/items/{item_id}/reports`
 
 **发起拆解**
@@ -3767,6 +3838,21 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].shotsTotal` | `number` | 否 |  |
 | `[].result` | `ReportResultOut \| null` | 否 |  |
 | `[].warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/lan-address`
+
+**手机看片局域网地址**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `path` | query | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownLanAddressOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `url` | `string` | 否 |  |
+| `candidates` | `string[]` | 否 |  |
 
 #### `GET /api/v1/teardown/products`
 
@@ -3856,6 +3942,56 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `updated` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/remake-items`
+
+**翻拍片单列表**
+
+**响应** `ApiResponse<TeardownRemakeItemOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].creativeItemId` | `string` | 是 |  |
+| `[].title` | `string` | 否 |  |
+| `[].durationSec` | `number` | 否 |  |
+| `[].sourceLabel` | `string` | 否 |  |
+| `[].productName` | `string` | 否 |  |
+| `[].competitorName` | `string` | 否 |  |
+| `[].addedAt` | `string` | 是 |  |
+| `[].hasReport` | `boolean` | 否 |  |
+| `[].reportId` | `string \| null` | 否 |  |
+| `[].coverSeed` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/remake-items`
+
+**加入翻拍片单**
+
+**请求体** `TeardownRemakeAddIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `creativeIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<TeardownRemakeAddOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `added` | `number` | 否 |  |
+| `already` | `number` | 否 |  |
+
+#### `DELETE /api/v1/teardown/remake-items/{creative_item_id}`
+
+**移出翻拍片单**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `creative_item_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
 
 #### `GET /api/v1/teardown/reports/{report_id}`
 
@@ -10459,6 +10595,13 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `creativeCount` | `number` | 否 |  |
 | `reportCount` | `number` | 否 |  |
 
+### `TeardownLanAddressOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `url` | `string` | 否 |  |
+| `candidates` | `string[]` | 否 |  |
+
 ### `TeardownProductIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -10489,6 +10632,34 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `name` | `string` | 是 |  |
 | `note` | `string` | 否 |  |
 | `creativeCount` | `number` | 否 |  |
+
+### `TeardownRemakeAddIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `creativeIds` | `string[]` | 否 |  |
+
+### `TeardownRemakeAddOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `added` | `number` | 否 |  |
+| `already` | `number` | 否 |  |
+
+### `TeardownRemakeItemOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `creativeItemId` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `productName` | `string` | 否 |  |
+| `competitorName` | `string` | 否 |  |
+| `addedAt` | `string` | 是 |  |
+| `hasReport` | `boolean` | 否 |  |
+| `reportId` | `string \| null` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
 
 ### `TeardownTagIn`
 
@@ -10549,6 +10720,42 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `updated` | `number` | 否 |  |
+
+### `TeardownYoumiImportIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownYoumiImportItemIn[]` | 否 |  |
+| `mode` | `string` | 否 |  |
+| `query` | `string` | 否 |  |
+
+### `TeardownYoumiImportItemIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `externalId` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+
+### `TeardownYoumiSearchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `mode` | `string` | 否 |  |
+| `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `page` | `number` | 否 |  |
+
+### `TeardownYoumiStatusIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 否 |  |
+
+### `TeardownYoumiStatusOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 否 |  |
 
 ### `TemplateCaseCreateIn`
 

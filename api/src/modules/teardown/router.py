@@ -27,16 +27,24 @@ from modules.teardown.schema import (
     TeardownCompetitorOut,
     TeardownCompetitorUpdateIn,
     TeardownCompetitorWithCountOut,
+    TeardownLanAddressOut,
     TeardownProductIn,
     TeardownProductOut,
     TeardownProductUpdateIn,
     TeardownProductWithCountOut,
+    TeardownRemakeAddIn,
+    TeardownRemakeAddOut,
+    TeardownRemakeItemOut,
     TeardownTagIn,
     TeardownTagOut,
     TeardownTagUpdateIn,
     TeardownTemplateIn,
     TeardownTemplateUpdateIn,
     TeardownUpdatedOut,
+    TeardownYoumiImportIn,
+    TeardownYoumiSearchIn,
+    TeardownYoumiStatusIn,
+    TeardownYoumiStatusOut,
     TemplateOut,
 )
 from modules.teardown.service import TeardownService
@@ -423,3 +431,85 @@ async def duplicate_template(
     template_id: str, service: TeardownServiceDep, actor: TeardownManageDep
 ) -> ApiResponse[TemplateOut]:
     return ApiResponse.ok(await service.duplicate_template(template_id))
+
+
+# ---------------- 翻拍片单 ----------------
+@router.get("/remake-items", summary="翻拍片单列表")
+async def list_remake_items(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[list[TeardownRemakeItemOut]]:
+    return ApiResponse.ok(await service.list_remake_items())
+
+
+@router.post(
+    "/remake-items",
+    summary="加入翻拍片单",
+    dependencies=[Depends(rate_limit("teardown.remake.write", limit=60))],
+)
+async def add_remake_items(
+    payload: TeardownRemakeAddIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownRemakeAddOut]:
+    return ApiResponse.ok(await service.add_remake_items(payload))
+
+
+@router.delete(
+    "/remake-items/{creative_item_id}",
+    summary="移出翻拍片单",
+    dependencies=[Depends(rate_limit("teardown.remake.write", limit=60))],
+)
+async def remove_remake_item(
+    creative_item_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    await service.remove_remake_item(creative_item_id)
+    return ApiResponse.ok(OkOut())
+
+
+# ---------------- 有米云（本期只提供状态占位，采集未接入） ----------------
+@router.get("/creative/youmi/status", summary="有米云采集状态")
+async def get_youmi_status(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[TeardownYoumiStatusOut]:
+    return ApiResponse.ok(service.get_youmi_status())
+
+
+@router.put(
+    "/creative/youmi/status",
+    summary="设置有米云采集状态",
+    dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
+)
+async def set_youmi_status(
+    payload: TeardownYoumiStatusIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownYoumiStatusOut]:
+    return ApiResponse.ok(service.set_youmi_status(payload))
+
+
+@router.post(
+    "/creative/youmi/search",
+    summary="有米云搜索（未接入）",
+    dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
+)
+async def search_youmi(
+    payload: TeardownYoumiSearchIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    raise BadRequest("有米云采集尚未接入，请先用上传本地视频")
+
+
+@router.post(
+    "/creative/youmi/import",
+    summary="有米云导入（未接入）",
+    dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
+)
+async def import_youmi(
+    payload: TeardownYoumiImportIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    raise BadRequest("有米云采集尚未接入，请先用上传本地视频")
+
+
+# ---------------- 手机看片地址 ----------------
+@router.get("/lan-address", summary="手机看片局域网地址")
+async def get_lan_address(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    path: Annotated[str, Query(max_length=500)] = "/",
+) -> ApiResponse[TeardownLanAddressOut]:
+    return ApiResponse.ok(service.lan_address(path))

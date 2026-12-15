@@ -3139,6 +3139,12 @@ export interface TeardownCompetitorWithCountOut {
   reportCount?: number;
 }
 
+/** TeardownLanAddressOut */
+export interface TeardownLanAddressOut {
+  url?: string;
+  candidates?: string[];
+}
+
 /** TeardownProductIn */
 export interface TeardownProductIn {
   name?: string;
@@ -3164,6 +3170,31 @@ export interface TeardownProductWithCountOut {
   name: string;
   note?: string;
   creativeCount?: number;
+}
+
+/** TeardownRemakeAddIn */
+export interface TeardownRemakeAddIn {
+  creativeIds?: string[];
+}
+
+/** TeardownRemakeAddOut */
+export interface TeardownRemakeAddOut {
+  added?: number;
+  already?: number;
+}
+
+/** TeardownRemakeItemOut */
+export interface TeardownRemakeItemOut {
+  creativeItemId: string;
+  title?: string;
+  durationSec?: number;
+  sourceLabel?: string;
+  productName?: string;
+  competitorName?: string;
+  addedAt: string;
+  hasReport?: boolean;
+  reportId?: string | null;
+  coverSeed?: string;
 }
 
 /** TeardownTagIn */
@@ -3217,6 +3248,37 @@ export interface TeardownTemplateUpdateIn {
 /** TeardownUpdatedOut */
 export interface TeardownUpdatedOut {
   updated?: number;
+}
+
+/** TeardownYoumiImportIn */
+export interface TeardownYoumiImportIn {
+  items?: TeardownYoumiImportItemIn[];
+  mode?: string;
+  query?: string;
+}
+
+/** TeardownYoumiImportItemIn */
+export interface TeardownYoumiImportItemIn {
+  externalId?: string;
+  title?: string;
+}
+
+/** TeardownYoumiSearchIn */
+export interface TeardownYoumiSearchIn {
+  mode?: string;
+  query?: string;
+  type?: string;
+  page?: number;
+}
+
+/** TeardownYoumiStatusIn */
+export interface TeardownYoumiStatusIn {
+  status?: string;
+}
+
+/** TeardownYoumiStatusOut */
+export interface TeardownYoumiStatusOut {
+  status?: string;
 }
 
 /** TemplateCaseCreateIn */
@@ -4412,10 +4474,20 @@ export interface EndpointData {
   "PUT /api/v1/teardown/creative/items/{item_id}/classification": CreativeItemOut;
   /** 上传创意视频（原始字节流） */
   "POST /api/v1/teardown/creative/upload": CreativeItemOut;
+  /** 有米云导入（未接入） */
+  "POST /api/v1/teardown/creative/youmi/import": OkOut;
+  /** 有米云搜索（未接入） */
+  "POST /api/v1/teardown/creative/youmi/search": OkOut;
+  /** 有米云采集状态 */
+  "GET /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
+  /** 设置有米云采集状态 */
+  "PUT /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
   /** 某条创意视频的报告列表 */
   "GET /api/v1/teardown/items/{item_id}/reports": ReportOut[];
   /** 发起拆解 */
   "POST /api/v1/teardown/items/{item_id}/reports": ReportOut;
+  /** 手机看片局域网地址 */
+  "GET /api/v1/teardown/lan-address": TeardownLanAddressOut;
   /** 产品列表（含创意数） */
   "GET /api/v1/teardown/products": TeardownProductWithCountOut[];
   /** 新建产品 */
@@ -4426,6 +4498,12 @@ export interface EndpointData {
   "PUT /api/v1/teardown/products/{product_id}": TeardownProductOut;
   /** 收录创意到产品 */
   "POST /api/v1/teardown/products/{product_id}/collect": TeardownUpdatedOut;
+  /** 翻拍片单列表 */
+  "GET /api/v1/teardown/remake-items": TeardownRemakeItemOut[];
+  /** 加入翻拍片单 */
+  "POST /api/v1/teardown/remake-items": TeardownRemakeAddOut;
+  /** 移出翻拍片单 */
+  "DELETE /api/v1/teardown/remake-items/{creative_item_id}": OkOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
   /** 修改报告标签（整条 / 逐镜头 / 结构段落） */

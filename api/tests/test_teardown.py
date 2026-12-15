@@ -435,3 +435,37 @@ def test_products_competitors_tags_templates_crud(client: TestClient, api: str) 
             client.delete(api + f"/teardown/products/{product_id}")
         if competitor_id:
             client.delete(api + f"/teardown/competitors/{competitor_id}")
+
+
+def test_remake_youmi_and_lan_address(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000005"
+    _add_item(item_id)
+    try:
+        r = client.post(api + "/teardown/remake-items", json={"creativeIds": [item_id]})
+        assert r.status_code == 200 and r.json()["data"]["added"] == 1
+        items = client.get(api + "/teardown/remake-items").json()["data"]
+        assert any(x["creativeItemId"] == item_id and x["title"] == "测试视频" for x in items)
+        again = client.post(api + "/teardown/remake-items", json={"creativeIds": [item_id]})
+        assert again.json()["data"]["already"] == 1
+        assert client.delete(api + f"/teardown/remake-items/{item_id}").status_code == 200
+        assert (
+            client.get(api + "/teardown/creative/youmi/status").json()["data"]["status"]
+            == "disabled"
+        )
+        assert (
+            client.put(
+                api + "/teardown/creative/youmi/status", json={"status": "disabled"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                api + "/teardown/creative/youmi/search", json={"mode": "keyword", "query": "x"}
+            ).status_code
+            == 400
+        )
+        lan = client.get(api + "/teardown/lan-address", params={"path": "/teardown/library"})
+        assert lan.status_code == 200
+        assert lan.json()["data"]["url"].endswith("/teardown/library")
+    finally:
+        client.delete(api + f"/teardown/creative/items/{item_id}")

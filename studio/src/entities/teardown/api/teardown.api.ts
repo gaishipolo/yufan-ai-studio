@@ -1,5 +1,5 @@
 import { api } from '@/shared/api/http';
-import { TEARDOWN_REAL } from '@/shared/config/app';
+import { USE_MOCK } from '@/shared/api/mock-adapter-loader';
 import { teardownPaths as p } from './teardown.paths';
 import type {
   Competitor,
@@ -44,9 +44,9 @@ export const teardownApi = {
     classify: (id: string, body: { productId: string | null; ownershipKind: OwnershipKind; competitorId: string | null }) =>
       api.put<CreativeItemView>(p.creative.classify(id), body),
     upload: (body: { title: string; durationSec?: number; file?: File }) => {
-      /* 真实后端联调：上传原始视频字节流（后端不走 multipart，避免额外依赖）；
+      /* 真实后端：上传原始视频字节流（后端不走 multipart，避免额外依赖）；
          纯 mock 模式保持原来的 JSON 体。 */
-      if (TEARDOWN_REAL && body.file) {
+      if (!USE_MOCK && body.file) {
         return api.post<CreativeItemView>(p.creative.upload, body.file, {
           params: { title: body.title },
           headers: {

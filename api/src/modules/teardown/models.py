@@ -103,6 +103,14 @@ class TeardownItem(Base, UUIDMixin, TimestampMixin):
     translated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
+class TeardownRemakeItem(Base, TimestampMixin):
+    """翻拍片单：只记录被收藏的创意视频，标题/封面等读取时从创意上取。"""
+
+    __tablename__ = "teardown_remake_items"
+
+    creative_item_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+
+
 class TeardownReport(Base, UUIDMixin, TimestampMixin):
     """一次拆解：输入模板快照 + 异步进度 + 完整结果 JSON。"""
 

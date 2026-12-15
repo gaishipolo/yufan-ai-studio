@@ -29,16 +29,9 @@
 - 「新建拆解」面板里的「演示有米云状态」下拉可切换 已连接 / 登录失效 / 未启用；导入后进创意库「待拆解」，不会自动拆解。
 - 有米云真实采集、真实模型调用、真实视频文件播放与后端导出均不在 Phase A 范围内。
 
-## Phase B：真实后端拆解（混剪模式联调）
+## Phase B：真实后端（默认模式）
 
-后端已新增 `api/src/modules/teardown`（内置词表/模板、创意视频上传、报告与 `teardown.analyze` 后台任务：ffmpeg 镜头切分 → 本地 faster-whisper ASR → 外文翻译 → 声明 image 能力的模型逐镜头视觉分析 → 整条综合）。
-
-- 开发环境默认 `VITE_USE_MOCK=true`、`VITE_TEARDOWN_REAL=false`（纯前端 mock 演示不受影响）。
-- 打开真实拆解联调：在 `studio/.env.development.local`（已在 .gitignore 忽略）里写：
-  ```
-  VITE_TEARDOWN_REAL=true
-  VITE_API_PROXY_TARGET=http://127.0.0.1:8080
-  ```
-  并启动带 `teardown` 模块的后端（需已执行迁移 `alembic upgrade head`、LLM 配置里有声明 image 能力的模型、本机有 ASR 模型与 ffmpeg）。重启 `npm run dev`。
-- 该开关只把真实后端已实现的创意拆解接口（创意库列表/详情/上传/删除/分类、标签词表、模板、报告创建/查询/改标签）转发到真实后端，并去掉 mock 假令牌走开发环境匿名演示账号；产品、竞品、有米云、翻拍片单、同款脚本等仍走 mock。
-- 真实上传走原始字节流（`POST /teardown/creative/upload`，`X-File-Name` 为 encodeURIComponent 后的文件名），后端不依赖 python-multipart。
+- 开发与生产环境默认 `VITE_USE_MOCK=false`，前端登录、权限、创意拆解、产品/竞品/模板/词表、翻拍片单全部直连真实后端（Vite 代理默认 `http://127.0.0.1:8080`）。
+- 开发联调需启动带 `teardown` 模块的后端并执行迁移；演示账号见 `api/src/modules/identity/seed.py`（admin/editor/viewer，仅演示库口令）。后端开发环境需要时用 `ALLOW_ANONYMOUS=false` 关闭匿名演示账号。
+- 纯前端 mock 演示仍可把 `VITE_USE_MOCK` 临时改为 `true`（不依赖后端，但数据为内存 mock；创意拆解的上传在 mock 模式下仍走 mock 路由的 JSON 模拟）。
+- 尚未接真实后端的拆解页面：拆片对比、同款脚本、AI 洞察、有米云采集（有米云状态接口返回 disabled，仍可上传本地视频）。

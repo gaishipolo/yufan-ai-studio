@@ -307,3 +307,55 @@ class TeardownTemplateUpdateIn(CamelModel):
     name: str | None = None
     description: str | None = None
     spec: TeardownTemplateSpecOut
+
+class TeardownRemakeItemOut(CamelModel):
+    creative_item_id: str
+    title: str = ""
+    duration_sec: float = 0.0
+    source_label: str = ""
+    product_name: str = ""
+    competitor_name: str = ""
+    added_at: UtcDateTime
+    has_report: bool = False
+    report_id: str | None = None
+    cover_seed: str = ""
+
+
+class TeardownRemakeAddIn(CamelModel):
+    creative_ids: list[str] = Field(default_factory=list)
+
+
+class TeardownRemakeAddOut(CamelModel):
+    added: int = 0
+    already: int = 0
+
+
+class TeardownYoumiStatusOut(CamelModel):
+    status: str = "disabled"
+
+
+class TeardownYoumiStatusIn(CamelModel):
+    status: str = "disabled"
+
+
+class TeardownLanAddressOut(CamelModel):
+    url: str = ""
+    candidates: list[str] = Field(default_factory=list)
+
+
+class TeardownYoumiImportItemIn(CamelModel):
+    external_id: str = ""
+    title: str = ""
+
+
+class TeardownYoumiSearchIn(CamelModel):
+    mode: str = "keyword"
+    query: str = ""
+    type: str = ""
+    page: int = 1
+
+
+class TeardownYoumiImportIn(CamelModel):
+    items: list[TeardownYoumiImportItemIn] = Field(default_factory=list)
+    mode: str = "keyword"
+    query: str = ""

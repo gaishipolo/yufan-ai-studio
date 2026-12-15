@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import socket
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -26,6 +27,7 @@ from modules.teardown.models import (
     TeardownCompetitor,
     TeardownItem,
     TeardownProduct,
+    TeardownRemakeItem,
     TeardownReport,
     TeardownTag,
     TeardownTagGroup,
@@ -52,10 +54,14 @@ from modules.teardown.schema import (
     TeardownCompetitorOut,
     TeardownCompetitorUpdateIn,
     TeardownCompetitorWithCountOut,
+    TeardownLanAddressOut,
     TeardownProductIn,
     TeardownProductOut,
     TeardownProductUpdateIn,
     TeardownProductWithCountOut,
+    TeardownRemakeAddIn,
+    TeardownRemakeAddOut,
+    TeardownRemakeItemOut,
     TeardownTagIn,
     TeardownTagOut,
     TeardownTagUpdateIn,
@@ -63,12 +69,17 @@ from modules.teardown.schema import (
     TeardownTemplateSpecOut,
     TeardownTemplateUpdateIn,
     TeardownUpdatedOut,
+    TeardownYoumiStatusIn,
+    TeardownYoumiStatusOut,
     TemplateOut,
 )
 
 logger = get_logger(__name__)
 
 ANALYZE_JOB_NAME = "teardown.analyze"
+
+#: 有米云采集本期未接入：状态默认 disabled（前端会提示仍可上传本地视频）
+_YOUMI_STATUS = "disabled"
 MAX_TITLE_LEN = 120
 
 
@@ -517,6 +528,9 @@ class TeardownService:
                     if key:
                         keys_to_delete.append(key)
         await self.session.execute(delete(TeardownReport).where(TeardownReport.item_id == item_id))
+        await self.session.execute(
+            delete(TeardownRemakeItem).where(TeardownRemakeItem.creative_item_id == item_id)
+        )
         await self.session.delete(row)
         await self.session.commit()
         for key in dict.fromkeys(keys_to_delete):
@@ -941,6 +955,122 @@ class TeardownService:
         await self.session.commit()
         await self.session.refresh(row)
         return self._template_out(row)
+
+    # ---------------- 翻拍片单 / 有米云状态 / 手机地址 ----------------
+    async def list_remake_items(self) -> list[TeardownRemakeItemOut]:
+        rows = list(
+            await self.session.scalars(
+                select(TeardownRemakeItem).order_by(
+                    TeardownRemakeItem.created_at.desc(), TeardownRemakeItem.creative_item_id
+                )
+            )
+        )
+        ids = [r.creative_item_id for r in rows]
+        if not ids:
+            return []
+        items = {
+            i.id: i
+            for i in await self.session.scalars(
+                select(TeardownItem).where(TeardownItem.id.in_(ids))
+            )
+        }
+        product_ids = [i.product_id for i in items.values() if i.product_id]
+        products = (
+            {
+                p.id: p.name
+                for p in await self.session.scalars(
+                    select(TeardownProduct).where(TeardownProduct.id.in_(set(product_ids)))
+                )
+            }
+            if product_ids
+            else {}
+        )
+        comp_names = await self._competitor_names([i.competitor_id or "" for i in items.values()])
+        reports = await self._reports_by_item(list(items))
+        out: list[TeardownRemakeItemOut] = []
+        for row in rows:
+            item = items.get(row.creative_item_id)
+            if item is None:
+                continue
+            succeeded = next((r for r in reports.get(item.id, []) if r.status == "succeeded"), None)
+            comp_name = (
+                comp_names.get(item.competitor_id or "", "")
+                if item.ownership_kind == "competitor"
+                else ""
+            )
+            out.append(
+                TeardownRemakeItemOut(
+                    creative_item_id=item.id,
+                    title=item.title,
+                    duration_sec=round(float(item.duration_sec or 0), 2),
+                    source_label=item.source_label,
+                    product_name=products.get(item.product_id or "", ""),
+                    competitor_name=comp_name,
+                    added_at=row.created_at,
+                    has_report=succeeded is not None,
+                    report_id=succeeded.id if succeeded else None,
+                    cover_seed=item.cover_seed,
+                )
+            )
+        return out
+
+    async def add_remake_items(self, payload: TeardownRemakeAddIn) -> TeardownRemakeAddOut:
+        ids = [i for i in dict.fromkeys(payload.creative_ids) if i]
+        if not ids:
+            return TeardownRemakeAddOut()
+        existing_items = set(
+            await self.session.scalars(select(TeardownItem.id).where(TeardownItem.id.in_(ids)))
+        )
+        existing_rows = set(
+            await self.session.scalars(
+                select(TeardownRemakeItem.creative_item_id).where(
+                    TeardownRemakeItem.creative_item_id.in_(ids)
+                )
+            )
+        )
+        added = already = 0
+        for item_id in ids:
+            if item_id not in existing_items:
+                continue
+            if item_id in existing_rows:
+                already += 1
+                continue
+            self.session.add(TeardownRemakeItem(creative_item_id=item_id))
+            added += 1
+        await self.session.commit()
+        return TeardownRemakeAddOut(added=added, already=already)
+
+    async def remove_remake_item(self, creative_item_id: str) -> None:
+        await self.session.execute(
+            delete(TeardownRemakeItem).where(
+                TeardownRemakeItem.creative_item_id == creative_item_id
+            )
+        )
+        await self.session.commit()
+
+    def get_youmi_status(self) -> TeardownYoumiStatusOut:
+        return TeardownYoumiStatusOut(status=_YOUMI_STATUS)
+
+    def set_youmi_status(self, payload: TeardownYoumiStatusIn) -> TeardownYoumiStatusOut:
+        global _YOUMI_STATUS
+        status = payload.status.strip()
+        if status not in ("connected", "expired", "disabled"):
+            raise BadRequest("有米云状态不合法")
+        _YOUMI_STATUS = status
+        return TeardownYoumiStatusOut(status=status)
+
+    def lan_address(self, path: str) -> TeardownLanAddressOut:
+        clean = path if path.startswith("/") else "/" + path
+        candidates: list[str] = []
+        try:
+            for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+                if ip and not ip.startswith("127."):
+                    candidates.append("http://" + ip + ":5173")
+        except OSError:
+            pass
+        if not candidates:
+            candidates.append("http://127.0.0.1:5173")
+        return TeardownLanAddressOut(url=candidates[0] + clean, candidates=candidates)
 
     # ---------------- 报告 ----------------
     async def create_report(self, item_id: str, template_id: str) -> ReportOut:
