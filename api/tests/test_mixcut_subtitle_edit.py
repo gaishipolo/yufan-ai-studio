@@ -523,3 +523,48 @@ def test_patch_cut_subtitle_writes_audit(
     assert entry.target_type == "mixcut_cut"
     assert entry.target_id == cut_id
     assert entry.detail == {"orderId": order_id, "version": 1, "changed": 1}
+
+
+@pytest.mark.parametrize(
+    "dirty",
+    [
+        [{"text": "缺 start 和 end"}],
+        [{"start": 0.0, "text": "缺 end"}],
+        [{"start": "bad", "end": 1.5, "text": "start 非法"}],
+        [{"start": 0.0, "end": 0.0, "text": "end <= start"}],
+        [{"start": 0.0, "end": 1.5, "text": "好句"}, {"text": "缺时间"}],
+        "not-a-list",
+        5,
+        True,
+        1.5,
+    ],
+)
+def test_patch_cut_subtitle_rejects_dirty_cues_json_without_500(
+    client: TestClient, dirty: object
+) -> None:
+    """脏 subtitle_cues JSON（缺键/非法值/非数组）PATCH 返回 409 而不是 500。"""
+    admin = admin_headers(client)
+    owner, _ = _user_with(client, admin, ["mixcut:order:read"])
+    reviewer, reviewer_headers = _user_with(client, admin, ["mixcut:review"])
+    _order_id, cut_id = asyncio.run(
+        _insert_order_and_cut(
+            owner_id=owner["id"],
+            reviewer_id=reviewer["id"],
+            config=_config(AUTO),
+            cues=dirty,  # type: ignore[arg-type]
+        )
+    )
+
+    response = client.patch(
+        f"{API}/mixcut/cuts/{cut_id}/subtitle",
+        json={"expectedVersion": 0, "texts": ["改一"]},
+        headers=reviewer_headers,
+    )
+    assert response.status_code == 409, response.text
+    body = response.json()
+    assert body["code"] == STATE_CODE
+    assert "数据异常" in body["details"]["reason"]
+    assert "刷新" in body["details"]["reason"]
+    stored = asyncio.run(_load_cut(cut_id))
+    assert stored["cues"] == dirty
+    assert stored["version"] == 0

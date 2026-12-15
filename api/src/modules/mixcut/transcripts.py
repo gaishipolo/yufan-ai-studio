@@ -297,7 +297,7 @@ class VoiceoverPoolFilter:
         parts: list[str] = []
         if self.waiting:
             parts.append(
-                f"语音转写未完成：待转写 {self.waiting} 条；请先准备语音转写"
+                f"语音转写未完成：待转写 {self.waiting} 条；请等待自动转写完成后重试"
             )
         if self.failed:
             parts.append(

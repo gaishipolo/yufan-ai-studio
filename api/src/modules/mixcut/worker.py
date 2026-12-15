@@ -759,7 +759,7 @@ def _user_error(exc: Exception) -> str:
     if str(exc) == "配乐素材不可用":
         return "配乐素材已失效，请更换或移除配乐后重试"
     if str(exc) == "自动字幕缺少语音转写":
-        return "自动字幕缺少语音转写，请重新准备语音转写后重试"
+        return "自动字幕缺少语音转写，请重试或重新生成该条"
     if str(exc) == "字幕内容无法生成字幕文件":
         return "字幕内容无法生成字幕文件，请检查文本或改用 SRT"
     if str(exc) == "字幕文件写入失败":

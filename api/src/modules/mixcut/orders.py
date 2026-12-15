@@ -396,7 +396,7 @@ class MixcutOrderService:
                     "shortages": [],
                     "reason": (
                         f"口播去重：prior 素材缺少可用转写（{len(missing_prior)} 条）；"
-                        "请先准备语音转写"
+                        "请等待自动转写完成后重试"
                     ),
                 }
             )
@@ -1105,6 +1105,18 @@ class MixcutOrderService:
         records = cut.subtitle_cues
         if records is None:
             raise MixcutOrderState(details={"reason": "这条成片没有可编辑的识别文本"})
+        # 脏 JSON 防御：先确认是数组再逐条校验（缺 start/end、非法值、非对象、
+        # 标量/非数组都视为数据异常），不直接下标取值导致 500；正常记录保留原始
+        # start/end 数值。
+        if not isinstance(records, list):
+            raise MixcutOrderState(
+                details={"reason": "识别文本数据异常，请刷新后重试"}
+            )
+        cues = cues_from_records(records)
+        if len(cues) != len(records):
+            raise MixcutOrderState(
+                details={"reason": "识别文本数据异常，请刷新后重试"}
+            )
         if expected_version != cut.subtitle_version:
             raise MixcutOrderState(
                 details={"reason": "字幕文本已被更新，请刷新后重试"}
@@ -1116,13 +1128,17 @@ class MixcutOrderService:
             )
         new_records: list[dict[str, Any]] = []
         changed = 0
-        for record, text in zip(records, texts, strict=True):
+        for record, cue, text in zip(records, cues, texts, strict=True):
             new_text = text.strip()
-            if new_text != str(record.get("text", "")):
+            if new_text != cue.text:
                 changed += 1
             # 时间点从入参排除来强制「只改文字、时间点不动」：原样保留。
             new_records.append(
-                {"start": record["start"], "end": record["end"], "text": new_text}
+                {
+                    "start": record.get("start", cue.start),
+                    "end": record.get("end", cue.end),
+                    "text": new_text,
+                }
             )
         cut.subtitle_cues = new_records
         cut.subtitle_version += 1

@@ -429,7 +429,7 @@ def test_worker_auto_subtitle_fails_when_transcript_missing(
     render = asyncio.run(_read_render(render_id))
     assert render.status == "failed"
     assert render.error_code == "RENDER_FAILED"
-    assert render.error == "自动字幕缺少语音转写，请重新准备语音转写后重试"
+    assert render.error == "自动字幕缺少语音转写，请重试或重新生成该条"
     cut = asyncio.run(_read_cut(cut_id))
     assert cut.subtitle_cues is None
 
