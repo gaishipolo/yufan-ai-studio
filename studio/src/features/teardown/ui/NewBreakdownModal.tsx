@@ -55,7 +55,16 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [searchError, setSearchError] = useState('');
   const [importError, setImportError] = useState('');
-  const [uploadError, setUploadError] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    current: number;
+    total: number;
+    name: string;
+  } | null>(null);
+  const [uploadSummary, setUploadSummary] = useState<{
+    ok: string[];
+    failed: { name: string; message: string }[];
+  } | null>(null);
   const [importedIds, setImportedIds] = useState<Set<string>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -119,15 +128,36 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
     }
   };
 
-  const doUpload = async (file: File | null) => {
-    if (!file) return;
-    setUploadError('');
+  const doUpload = async (fileList: FileList | null) => {
+    const files = Array.from(fileList ?? []);
+    if (!files.length || uploading) return;
+    const ok: string[] = [];
+    const failed: { name: string; message: string }[] = [];
+    setUploadSummary(null);
+    setUploading(true);
     try {
-      await upload.mutateAsync({ title: file.name, file });
-      toast('已上传「' + file.name + '」，进入创意库「待拆解」', 'success');
-    } catch (e) {
-      setUploadError(errMsg(e, '上传失败，请稍后重试'));
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        setUploadProgress({ current: i + 1, total: files.length, name: file.name });
+        try {
+          await upload.mutateAsync({ title: file.name, file });
+          ok.push(file.name);
+        } catch (e) {
+          failed.push({ name: file.name, message: errMsg(e, '上传失败，请稍后重试') });
+        }
+      }
+      setUploadSummary({ ok, failed });
+      if (ok.length > 0) {
+        toast(
+          failed.length > 0
+            ? '已上传 ' + ok.length + ' 条，' + failed.length + ' 条失败'
+            : '已上传 ' + ok.length + ' 条，进入创意库「待拆解」',
+          failed.length > 0 ? 'warning' : 'success',
+        );
+      }
     } finally {
+      setUploading(false);
+      setUploadProgress(null);
       if (fileRef.current) fileRef.current.value = '';
     }
   };
@@ -308,17 +338,45 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
               id="teardown-upload-input"
               type="file"
               accept="video/*"
+              multiple
               className="sr-only"
-              onChange={(e) => void doUpload(e.target.files?.[0] ?? null)}
+              onChange={(e) => void doUpload(e.target.files)}
             />
-            <Button size="sm" icon={<Upload size={13} />} loading={upload.isPending} onClick={() => fileRef.current?.click()}>
+            <Button
+              size="sm"
+              icon={<Upload size={13} />}
+              loading={uploading}
+              onClick={() => fileRef.current?.click()}
+            >
               选择本地视频
             </Button>
+            <span className="text-meta text-ink-mute">可一次选择多个视频</span>
           </div>
-          {uploadError && (
-            <Notice tone="error" className="mt-2.5">
-              {uploadError}
+          {uploading && uploadProgress && (
+            <Notice tone="info" className="mt-2.5">
+              正在上传 {uploadProgress.current} / {uploadProgress.total}：{uploadProgress.name}
             </Notice>
+          )}
+          {uploadSummary && (
+            <div className="mt-2.5 flex flex-col gap-2">
+              {uploadSummary.ok.length > 0 && (
+                <Notice tone="success">
+                  已上传 {uploadSummary.ok.length} 条，进入创意库「待拆解」
+                </Notice>
+              )}
+              {uploadSummary.failed.length > 0 && (
+                <Notice tone="error">
+                  上传失败 {uploadSummary.failed.length} 条：
+                  <ul className="mt-1 flex flex-col gap-1">
+                    {uploadSummary.failed.map((f, i) => (
+                      <li key={i}>
+                        <span className="font-medium">{f.name}</span>：{f.message}
+                      </li>
+                    ))}
+                  </ul>
+                </Notice>
+              )}
+            </div>
           )}
         </section>
 
