@@ -230,10 +230,14 @@ class FeatureSpec:
     requires_image: bool
     default_system_prompt: str
     default_user_prompt_template: str
-    #: 用户指令模板里允许出现的占位符名称（保存/调试前校验）
-    placeholders: tuple[str, ...]
+    #: 用户指令模板里允许出现的占位符与注入数据说明（校验 + 调试页说明共用一份）
+    placeholder_docs: tuple[tuple[str, str], ...]
     default_max_tokens: int
     default_temperature: float = DEFAULT_TEMPERATURE
+
+    @property
+    def placeholders(self) -> tuple[str, ...]:
+        return tuple(name for name, _desc in self.placeholder_docs)
 
 
 FEATURES: tuple[FeatureSpec, ...] = (
@@ -245,7 +249,12 @@ FEATURES: tuple[FeatureSpec, ...] = (
         requires_image=False,
         default_system_prompt="你是翻译助手。把每句口播翻译成自然、准确的中文；只输出 JSON 对象。",
         default_user_prompt_template=_TRANSLATE_USER_TEMPLATE,
-        placeholders=("lines_json",),
+        placeholder_docs=(
+            (
+                "lines_json",
+                '待翻译的台词数组 JSON，如 ["Hello world","Buy now"]；调试时取文本框每行一句',
+            ),
+        ),
         default_max_tokens=3000,
     ),
     FeatureSpec(
@@ -259,15 +268,15 @@ FEATURES: tuple[FeatureSpec, ...] = (
             "不要编造画面里看不到的品牌、销量、功效或价格。只输出 JSON。"
         ),
         default_user_prompt_template=_VISUAL_USER_TEMPLATE,
-        placeholders=(
-            "shot_index",
-            "start_sec",
-            "end_sec",
-            "analysis_guidance",
-            "transcript",
-            "shot_fields",
-            "function_tags",
-            "output_shape",
+        placeholder_docs=(
+            ("shot_index", "镜头序号（从 1 开始）"),
+            ("start_sec", "该镜头的开始时间（秒，两位小数）"),
+            ("end_sec", "该镜头的结束时间（秒，两位小数）"),
+            ("analysis_guidance", "所选拆解模板的「分析指导」文本（可为空）"),
+            ("transcript", "该镜头口播（中文译文优先，其次原文；为空时注入「（无）」）"),
+            ("shot_fields", "模板的逐镜头字段定义，每行「- key（字段名）：填写说明」"),
+            ("function_tags", "当前词表「功能标签」组，id=名称 用顿号连接；空时为「（无）」"),
+            ("output_shape", "期望输出 JSON 的示例字符串"),
         ),
         default_max_tokens=2400,
     ),
@@ -282,16 +291,29 @@ FEATURES: tuple[FeatureSpec, ...] = (
             "推断内容要标明是推测，不要编造数据。只输出 JSON。"
         ),
         default_user_prompt_template=_MACRO_USER_TEMPLATE,
-        placeholders=(
-            "duration_sec",
-            "shot_count",
-            "analysis_guidance",
-            "structure_instruction",
-            "shots_json",
-            "structure_tags",
-            "video_fields",
-            "video_groups",
-            "output_shape",
+        placeholder_docs=(
+            ("duration_sec", "视频总时长（秒，两位小数）"),
+            ("shot_count", "镜头数量（整数）"),
+            ("analysis_guidance", "模板的「分析指导」文本"),
+            ("structure_instruction", "模板的「结构分段说明」文本"),
+            (
+                "shots_json",
+                "逐镜头分析结果数组 JSON：每项含 index、time、台词原文/中文、fields、"
+                "卖点举证、画面文字与功能标签名称",
+            ),
+            (
+                "structure_tags",
+                "词表「结构段落名」标签组：id=名称（阶段）用顿号连接；空时为「（无）」",
+            ),
+            (
+                "video_fields",
+                "模板的整条字段定义，每行「- key（字段名，字符串/字符串数组）：填写说明」",
+            ),
+            (
+                "video_groups",
+                "模板选中的整条标签组，每行「- 组id（组名，单选/多选）：id=名称、…」",
+            ),
+            ("output_shape", "期望输出 JSON 示例（structureSegments / videoFields / videoTags）"),
         ),
         default_max_tokens=4000,
     ),
@@ -306,7 +328,17 @@ FEATURES: tuple[FeatureSpec, ...] = (
             "不要编造报告里没有的信息。只输出 JSON。"
         ),
         default_user_prompt_template=_COMPARE_USER_TEMPLATE,
-        placeholders=("payload_json", "output_shape"),
+        placeholder_docs=(
+            (
+                "payload_json",
+                "JSON 对象：A/B 两份报告摘要（段落、整条字段、视频标签、逐镜头台词/卖点/标签，"
+                "最多 20 镜）与 stageSummaries 阶段摘要",
+            ),
+            (
+                "output_shape",
+                "期望输出 JSON 示例（summary / stageDiffs / learnings / suggestions）",
+            ),
+        ),
         default_max_tokens=5000,
     ),
     FeatureSpec(
@@ -320,7 +352,15 @@ FEATURES: tuple[FeatureSpec, ...] = (
             "不要编造未出现的数据、价格、功效或销量。只输出 JSON。"
         ),
         default_user_prompt_template=_INSIGHT_USER_TEMPLATE,
-        placeholders=("payload_json", "titles_json", "output_shape"),
+        placeholder_docs=(
+            (
+                "payload_json",
+                "JSON 对象 {stats, videos}：确定性聚合统计 + 每条视频要点"
+                "（结构段落、标签、字段、台词摘要）",
+            ),
+            ("titles_json", "视频标题数组 JSON（evidence 只能原样引用这些标题）"),
+            ("output_shape", "期望输出 JSON 示例（summary / patterns / learnings）"),
+        ),
         default_max_tokens=4000,
     ),
     FeatureSpec(
@@ -335,7 +375,15 @@ FEATURES: tuple[FeatureSpec, ...] = (
             "不要编造未提供的价格、销量或功效数据。只输出 JSON。"
         ),
         default_user_prompt_template=_SCRIPT_USER_TEMPLATE,
-        placeholders=("payload_json", "shot_count", "duration_sec"),
+        placeholder_docs=(
+            (
+                "payload_json",
+                "JSON 对象：参考视频标题、参考报告摘要（段落、字段、标签、逐镜头摘要）"
+                "与产品 brief",
+            ),
+            ("shot_count", "参考视频的镜头数（整数）"),
+            ("duration_sec", "目标时长（秒，取整）"),
+        ),
         default_max_tokens=8000,
     ),
     FeatureSpec(
@@ -351,7 +399,13 @@ FEATURES: tuple[FeatureSpec, ...] = (
             "不要编造未提供的价格、销量、功效数据或具体品牌。只输出 JSON。"
         ),
         default_user_prompt_template=_PROMPT_USER_TEMPLATE,
-        placeholders=("payload_json",),
+        placeholder_docs=(
+            (
+                "payload_json",
+                "JSON 对象：参考视频标题、参考报告摘要、产品 brief 与脚本正文"
+                "（分镜及每镜起止秒）",
+            ),
+        ),
         default_max_tokens=8000,
     ),
 )

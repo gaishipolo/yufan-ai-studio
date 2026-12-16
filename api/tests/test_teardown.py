@@ -2006,6 +2006,8 @@ def test_teardown_llm_debug_options_save_and_run(
         assert "{{lines_json}}" in tr["defaultUserPromptTemplate"]
         assert tr["userPromptTemplate"] == tr["defaultUserPromptTemplate"]
         assert tr["placeholders"] == ["lines_json"]
+        assert tr["placeholderDocs"][0]["name"] == "lines_json"
+        assert "待翻译" in tr["placeholderDocs"][0]["description"]
         vis = data["features"][1]
         assert "shots_json" not in vis["placeholders"]
         assert "shot_fields" in vis["placeholders"]

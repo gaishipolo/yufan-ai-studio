@@ -3473,6 +3473,7 @@ export interface TeardownLlmFeatureOut {
   defaultSystemPrompt: string;
   defaultUserPromptTemplate: string;
   placeholders?: string[];
+  placeholderDocs?: TeardownLlmPlaceholderOut[];
   defaultTemperature: number;
   defaultMaxTokens: number;
   model?: string;
@@ -3481,6 +3482,12 @@ export interface TeardownLlmFeatureOut {
   temperature: number;
   maxTokens: number;
   customized?: boolean;
+}
+
+/** TeardownLlmPlaceholderOut */
+export interface TeardownLlmPlaceholderOut {
+  name: string;
+  description?: string;
 }
 
 /** TeardownLlmSettingsIn */

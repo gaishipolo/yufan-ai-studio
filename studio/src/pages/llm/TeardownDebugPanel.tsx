@@ -1193,6 +1193,26 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
             </Button>
           </div>
 
+          <section
+            className="mt-4 rounded-lg border border-line-soft bg-panel-soft p-3"
+            aria-label="占位符注入说明"
+          >
+            <h3 className="text-meta font-medium text-ink">占位符注入说明</h3>
+            <p className="mt-1 text-micro text-ink-mute">
+              模板里写双大括号占位符，运行时会替换成下面的数据；不写某个占位符，对应数据就不会传入。
+            </p>
+            <dl className="mt-2 flex flex-col gap-1.5">
+              {(feature.placeholderDocs ?? []).map((doc) => (
+                <div key={doc.name} className="flex flex-wrap gap-x-2 text-meta">
+                  <dt className="shrink-0 font-mono text-micro text-ink-soft">
+                    {'{{' + doc.name + '}}'}
+                  </dt>
+                  <dd className="min-w-0 text-ink-soft">{doc.description}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
           {saved && (
             <Notice tone="info" title="配置已保存">
               {saved}

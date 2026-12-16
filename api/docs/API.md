@@ -4130,6 +4130,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `defaultSystemPrompt` | `string` | 是 |  |
 | `defaultUserPromptTemplate` | `string` | 是 |  |
 | `placeholders` | `string[]` | 否 |  |
+| `placeholderDocs` | `TeardownLlmPlaceholderOut[]` | 否 |  |
 | `defaultTemperature` | `number` | 是 |  |
 | `defaultMaxTokens` | `number` | 是 |  |
 | `model` | `string` | 否 |  |
@@ -11498,6 +11499,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `defaultSystemPrompt` | `string` | 是 |  |
 | `defaultUserPromptTemplate` | `string` | 是 |  |
 | `placeholders` | `string[]` | 否 |  |
+| `placeholderDocs` | `TeardownLlmPlaceholderOut[]` | 否 |  |
 | `defaultTemperature` | `number` | 是 |  |
 | `defaultMaxTokens` | `number` | 是 |  |
 | `model` | `string` | 否 |  |
@@ -11506,6 +11508,13 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `temperature` | `number` | 是 |  |
 | `maxTokens` | `number` | 是 |  |
 | `customized` | `boolean` | 否 |  |
+
+### `TeardownLlmPlaceholderOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `description` | `string` | 否 |  |
 
 ### `TeardownLlmSettingsIn`
 

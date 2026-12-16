@@ -634,6 +634,11 @@ class TeardownBatchReportOut(CamelModel):
 # ---------------- LLM 配置与调试 ----------------
 
 
+class TeardownLlmPlaceholderOut(CamelModel):
+    name: str
+    description: str = ""
+
+
 class TeardownLlmFeatureOut(CamelModel):
     key: str
     label: str
@@ -644,6 +649,8 @@ class TeardownLlmFeatureOut(CamelModel):
     default_user_prompt_template: str
     #: 用户指令模板里允许出现的占位符名称（如 shots_json）
     placeholders: list[str] = Field(default_factory=list)
+    #: 占位符 → 注入数据说明（与 placeholders 同序，调试页下方展示）
+    placeholder_docs: list[TeardownLlmPlaceholderOut] = Field(default_factory=list)
     default_temperature: float
     default_max_tokens: int
     #: 当前生产配置；model 为空串表示自动（按能力从全局模型链挑选）

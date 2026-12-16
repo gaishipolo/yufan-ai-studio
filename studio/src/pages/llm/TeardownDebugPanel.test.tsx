@@ -38,6 +38,7 @@ function featureOf(patch: Record<string, unknown>) {
     defaultSystemPrompt: '你是翻译助手。',
     defaultUserPromptTemplate: '默认模板 {{shots_json}}',
     placeholders: ['shots_json'],
+    placeholderDocs: [{ name: 'shots_json', description: '默认占位符说明' }],
     defaultTemperature: 0.2,
     defaultMaxTokens: 3000,
     model: '',
@@ -57,6 +58,7 @@ const FEATURES = [
     defaultUserPromptTemplate: '默认翻译模板 {{lines_json}}',
     userPromptTemplate: '已保存翻译模板 {{lines_json}}',
     placeholders: ['lines_json'],
+    placeholderDocs: [{ name: 'lines_json', description: '待翻译的台词数组 JSON' }],
     temperature: 0.5,
     maxTokens: 1200,
     customized: true,
@@ -70,6 +72,10 @@ const FEATURES = [
     defaultUserPromptTemplate: '视觉模板 {{shot_fields}}',
     userPromptTemplate: '视觉模板 {{shot_fields}}',
     placeholders: ['shot_fields', 'shot_index'],
+    placeholderDocs: [
+      { name: 'shot_fields', description: '模板的逐镜头字段定义' },
+      { name: 'shot_index', description: '镜头序号（从 1 开始）' },
+    ],
     defaultMaxTokens: 2400,
     maxTokens: 2400,
   }),
@@ -146,12 +152,17 @@ describe('创意拆解调试面板', () => {
     expect(screen.getByLabelText('temperature')).toHaveValue(0.5);
     expect(screen.getByLabelText('max tokens')).toHaveValue(1200);
     expect(screen.getByLabelText('用户指令模板')).toHaveValue('已保存翻译模板 {{lines_json}}');
-    expect(screen.getByText('{{lines_json}}')).toBeInTheDocument();
+    expect(screen.getByText('{{lines_json}}', { selector: 'p code' })).toBeInTheDocument();
+    expect(screen.getByText('占位符注入说明')).toBeInTheDocument();
+    expect(screen.getByText('待翻译的台词数组 JSON')).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('功能'), 'visual');
     await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('视觉默认'));
     expect(screen.getByLabelText('用户指令模板')).toHaveValue('视觉模板 {{shot_fields}}');
-    expect(screen.getByText('{{shot_fields}}')).toBeInTheDocument();
+    expect(screen.getByText('{{shot_fields}}', { selector: 'p code' })).toBeInTheDocument();
+    expect(screen.getByText('模板的逐镜头字段定义')).toBeInTheDocument();
+    expect(screen.getByText('镜头序号（从 1 开始）')).toBeInTheDocument();
+    expect(screen.queryByText('待翻译的台词数组 JSON')).not.toBeInTheDocument();
     const modelValues = within(screen.getByLabelText('模型'))
       .getAllByRole('option')
       .map((option) => option.getAttribute('value'));

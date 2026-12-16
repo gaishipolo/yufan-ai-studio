@@ -153,6 +153,7 @@ describe('LLM 配置页', () => {
           defaultSystemPrompt: '你是翻译助手。',
           defaultUserPromptTemplate: '默认翻译模板 {{lines_json}}',
           placeholders: ['lines_json'],
+          placeholderDocs: [{ name: 'lines_json', description: '待翻译的台词数组 JSON' }],
           defaultTemperature: 0.2,
           defaultMaxTokens: 3000,
           model: '',

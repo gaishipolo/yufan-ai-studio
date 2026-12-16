@@ -63,6 +63,7 @@ from modules.teardown.schema import (
     TeardownLlmDebugSampleTemplateOut,
     TeardownLlmDebugUsageOut,
     TeardownLlmFeatureOut,
+    TeardownLlmPlaceholderOut,
     TeardownLlmSettingsIn,
 )
 from modules.teardown.script_gen import (
@@ -89,6 +90,10 @@ def _feature_out(spec_key: str, state: FeatureState) -> TeardownLlmFeatureOut:
         default_system_prompt=spec.default_system_prompt,
         default_user_prompt_template=spec.default_user_prompt_template,
         placeholders=list(spec.placeholders),
+        placeholder_docs=[
+            TeardownLlmPlaceholderOut(name=name, description=desc)
+            for name, desc in spec.placeholder_docs
+        ],
         default_temperature=spec.default_temperature,
         default_max_tokens=spec.default_max_tokens,
         model=state.settings.model,

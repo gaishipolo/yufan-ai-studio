@@ -33919,6 +33919,13 @@
             "type": "array",
             "title": "Placeholders"
           },
+          "placeholderDocs": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmPlaceholderOut"
+            },
+            "type": "array",
+            "title": "Placeholderdocs"
+          },
           "defaultTemperature": {
             "type": "number",
             "title": "Defaulttemperature"
@@ -33968,6 +33975,24 @@
           "maxTokens"
         ],
         "title": "TeardownLlmFeatureOut"
+      },
+      "TeardownLlmPlaceholderOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TeardownLlmPlaceholderOut"
       },
       "TeardownLlmSettingsIn": {
         "properties": {
