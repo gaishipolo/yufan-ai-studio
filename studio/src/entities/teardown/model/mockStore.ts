@@ -880,7 +880,7 @@ export function setYoumiStatus(status: YoumiStatus): YoumiStatus {
   return status;
 }
 
-const YOUMI_POOLS: Record<Exclude<YoumiSearchMode, 'track'>, { id: string; title: string; author: string; dur: number; metrics: string; platform: string; rank: string }[]> = {
+const YOUMI_POOLS: Record<YoumiSearchMode, { id: string; title: string; author: string; dur: number; metrics: string; platform: string; rank: string }[]> = {
   competitor: [
     { id: 'ym-c-21', title: '奥克斯新款头灯开箱：比上一代亮了不止一点', author: 'AUX 奥克斯运动户外旗舰店', dur: 52, metrics: '点赞 6.8w · 评论 1400', platform: '抖音', rank: '品牌素材榜 #4' },
     { id: 'ym-c-03', title: '露营氛围灯开箱：一挂就出片', author: 'One Fire 氛围灯', dur: 45, metrics: '点赞 5.6w · 收藏 1.1w', platform: '抖音', rank: '露营灯爆款榜 #6' },
@@ -898,21 +898,13 @@ const YOUMI_POOLS: Record<Exclude<YoumiSearchMode, 'track'>, { id: string; title
     { id: 'ym-k-36', title: '一只手就能开灯：挥手感应到底灵不灵', author: '数码小满', dur: 33, metrics: '点赞 1.1w · 评论 290', platform: '抖音', rank: '关键词搜索 #12' },
   ],
 };
-const YOUMI_TRACK_POOL = [
-  { id: 'ym-t-41', title: '冬季露营照明全套方案｜保暖又出片', author: '山野日记', dur: 74, metrics: '点赞 7.3w · 收藏 2.4w', platform: '抖音', rank: '露营赛道热榜 #1' },
-  { id: 'ym-t-42', title: '夜路通勤安全感：包里的那一束光', author: '下班慢跑', dur: 29, metrics: '点赞 2.1w · 评论 320', platform: '小红书', rank: '通勤好物榜 #4' },
-  { id: 'ym-t-04', title: '海外素材｜アウトドアライト 3シーン実測', author: 'camp_tokyo', dur: 38, metrics: '播放 32w · 点赞 1.8w', platform: 'TikTok', rank: '日本户外照明榜 #9' },
-  { id: 'ym-t-43', title: '夜钓装备清单：头灯、钓灯、氛围灯怎么搭', author: '钓具研究所', dur: 61, metrics: '点赞 3.9w · 收藏 1.2w', platform: '抖音', rank: '夜钓赛道榜 #2' },
-  { id: 'ym-t-44', title: '户外电源搭配灯具，露营一夜不断电', author: '野营实验室', dur: 66, metrics: '点赞 1.6w · 评论 240', platform: '抖音', rank: '户外电源榜 #8' },
-  { id: 'ym-t-45', title: '骑行补光灯：城市夜骑怎么拍才安全', author: '骑行阿凯', dur: 47, metrics: '点赞 9800 · 评论 180', platform: '抖音', rank: '骑行好物榜 #10' },
-];
 
 export function searchYoumi(input: { mode: YoumiSearchMode; query?: string; type?: string; page?: number }): YoumiSearchResponse {
   const s = getState();
   if (s.youmiStatus === 'disabled') throw new StoreError('有米云采集未启用', 400);
   if (s.youmiStatus === 'expired') throw new StoreError('有米云登录态已失效，请在采集浏览器重新登录', 401);
   const page = Math.max(1, Number(input.page) || 1);
-  const pool = input.mode === 'track' ? YOUMI_TRACK_POOL : YOUMI_POOLS[input.mode];
+  const pool = YOUMI_POOLS[input.mode];
   const q = (input.query ?? '').trim().toLowerCase();
   let filtered = pool;
   if (q) {
@@ -942,9 +934,9 @@ export function searchYoumi(input: { mode: YoumiSearchMode; query?: string; type
 export function importYoumi(input: { items: { externalId: string; title?: string }[]; mode?: YoumiSearchMode; query?: string }): YoumiImportResult[] {
   const s = getState();
   if (s.youmiStatus !== 'connected') throw new StoreError('有米云登录态已失效，请在采集浏览器重新登录', 401);
-  const all = [...YOUMI_POOLS.competitor, ...YOUMI_POOLS.keyword, ...YOUMI_TRACK_POOL];
+  const all = [...YOUMI_POOLS.competitor, ...YOUMI_POOLS.keyword];
   const mode = input.mode ?? 'keyword';
-  const sourceLabel = mode === 'competitor' ? '有米云·同行' : mode === 'track' ? '有米云·赛道' : '有米云·关键词';
+  const sourceLabel = mode === 'competitor' ? '有米云·同行' : '有米云·关键词';
   return input.items.map((ref) => {
     const existing = s.items.find((i) => i.externalId === ref.externalId);
     if (existing) return { externalId: ref.externalId, status: 'already', itemId: existing.id };

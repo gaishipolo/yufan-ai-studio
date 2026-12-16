@@ -16,7 +16,6 @@ import type { YoumiSearchMode, YoumiSearchResponse, YoumiStatus } from '@/entiti
 
 const MODE_TABS: { value: YoumiSearchMode; label: string }[] = [
   { value: 'competitor', label: '按同行/竞品' },
-  { value: 'track', label: '按赛道/行业' },
   { value: 'keyword', label: '按关键词' },
 ];
 
@@ -26,8 +25,6 @@ const COMPETITOR_TYPES = [
   { value: '店铺', label: '店铺' },
   { value: '商品', label: '商品' },
 ];
-
-const TRACKS = ['户外照明', '露营装备', '夜钓', '车载好物', '通勤出行', '骑行装备'].map((t) => ({ value: t, label: t }));
 
 const STATUS_OPTIONS = [
   { value: 'connected', label: '已连接' },
@@ -51,7 +48,6 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const [mode, setMode] = useState<YoumiSearchMode>('competitor');
   const [competitorQuery, setCompetitorQuery] = useState('');
   const [competitorType, setCompetitorType] = useState('账号');
-  const [trackQuery, setTrackQuery] = useState('户外照明');
   const [keyword, setKeyword] = useState('');
   const [results, setResults] = useState<YoumiSearchResponse | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -77,10 +73,10 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const items = results?.items ?? [];
   const importedSet = new Set([...items.filter((i) => i.imported).map((i) => i.externalId), ...importedIds]);
 
-  const currentQuery = mode === 'competitor' ? competitorQuery.trim() : mode === 'track' ? trackQuery : keyword.trim();
+  const currentQuery = mode === 'competitor' ? competitorQuery.trim() : keyword.trim();
 
   const doSearch = async (page: number) => {
-    if (mode !== 'track' && !currentQuery) {
+    if (!currentQuery) {
       setSearchError(mode === 'keyword' ? '请输入关键词' : '请输入同行/竞品名称');
       return;
     }
@@ -240,9 +236,6 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
                 />
                 <Select aria-label="同行类型" value={competitorType} options={COMPETITOR_TYPES} onChange={(e) => setCompetitorType(e.target.value)} disabled={!connected} />
               </>
-            )}
-            {mode === 'track' && (
-              <Select aria-label="赛道/行业" value={trackQuery} options={TRACKS} onChange={(e) => setTrackQuery(e.target.value)} disabled={!connected} />
             )}
             {mode === 'keyword' && (
               <TextInput

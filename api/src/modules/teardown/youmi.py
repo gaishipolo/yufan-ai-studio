@@ -314,14 +314,14 @@ async def _fetch_list(
     }
     context = {"author": ""}
     category = str(getattr(payload, "category", "") or "").strip()
-    if mode in ("keyword", "track"):
+    if mode == "keyword":
         if not query:
             raise BadRequest("请输入关键词")
         op = "getGlobalMaterialList"
         variables["keyword"] = query
         if category:
             variables["category"] = category
-    else:
+    elif mode == "competitor":
         if not query:
             raise BadRequest("请输入同行/竞品名称")
         resolved = await _resolve_competitor(query, kind)
@@ -331,6 +331,8 @@ async def _fetch_list(
             variables["uid"] = resolved["uid"]
         else:
             variables["brandId"] = resolved["brandId"]
+    else:
+        raise BadRequest("不支持的搜索方式")
     data = await _gql(op, variables)
     listing = data.get("globalMaterialList") or {}
     items = listing.get("data") or []
