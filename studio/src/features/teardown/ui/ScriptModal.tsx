@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Save, Wand2 } from 'lucide-react';
-import { Button, ConfirmDialog, FormField, Modal, Notice, Select, TextInput } from '@/shared/ui';
+import { Button, Chip, ConfirmDialog, FormField, Modal, Notice, Select, TextInput } from '@/shared/ui';
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
@@ -111,8 +111,10 @@ export function ScriptModal({
   }, [open, reportId, scriptsQ.data, scriptsQ.isError, applyDraft]);
 
   const script = draft?.script ?? null;
-  const prompt = script ? buildStudioPrompt(script, '竖屏 9:16') : '';
+  const fallbackPrompt = script ? buildStudioPrompt(script, '竖屏 9:16') : '';
+  const prompt = script ? script.videoPrompt?.trim() || fallbackPrompt : '';
   const tooLong = prompt.length > STUDIO_PROMPT_LIMIT;
+  const referenceSlots = script?.referenceSlots ?? [];
 
   const generate = async () => {
     setError('');
@@ -190,12 +192,13 @@ export function ScriptModal({
     const res = await persist();
     if (!res) return;
     const prefill: StudioPrefill = {
-      prompt: buildStudioPrompt(res.script, '竖屏 9:16'),
+      prompt: res.script.videoPrompt?.trim() || buildStudioPrompt(res.script, '竖屏 9:16'),
       title: res.script.title,
       durationSec: Math.max(1, Math.round(res.script.shots.reduce((n, s) => n + s.durationSec, 0))),
       aspectRatio: '9:16',
       sourceReportId: reportId,
       scriptDraftId: res.id,
+      referenceSlots: res.script.referenceSlots ?? [],
     };
     onClose();
     navigate('/studio', { state: { teardownPrefill: prefill } });
@@ -381,6 +384,30 @@ export function ScriptModal({
                     </div>
                   </div>
                 ))}
+              </div>
+
+              <div className="mt-3 border-t border-line-soft pt-2.5">
+                <FormField label="详细提示词" htmlFor="script-video-prompt">
+                  <textarea
+                    id="script-video-prompt"
+                    rows={10}
+                    value={script.videoPrompt ?? ''}
+                    onChange={(e) => patchScript({ videoPrompt: e.target.value })}
+                    placeholder="生成后按分段格式展示，可继续编辑；留空则回退使用上方分镜拼接的提示词"
+                    maxLength={8000}
+                    className={inputCls}
+                  />
+                </FormField>
+                {referenceSlots.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="text-meta text-ink-mute">参考图清单</span>
+                    {referenceSlots.map((slot) => (
+                      <Chip key={slot.index}>
+                        {`参考图${slot.index} · ${slot.role}${slot.note ? '：' + slot.note : ''}`}
+                      </Chip>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line-soft pt-2.5">

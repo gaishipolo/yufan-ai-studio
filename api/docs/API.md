@@ -10322,6 +10322,8 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `title` | `string` | 否 |  |
 | `summary` | `string` | 否 |  |
 | `shots` | `ScriptShotIn[]` | 否 |  |
+| `videoPrompt` | `string` | 否 |  |
+| `referenceSlots` | `ScriptReferenceSlotIn[]` | 否 |  |
 
 ### `ScriptBriefIn`
 
@@ -10333,6 +10335,14 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `extra` | `string` | 否 |  |
 | `durationSec` | `number` | 否 |  |
 | `insightNotes` | `string[]` | 否 |  |
+
+### `ScriptReferenceSlotIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `index` | `number` | 否 |  |
+| `role` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
 
 ### `ScriptShotIn`
 

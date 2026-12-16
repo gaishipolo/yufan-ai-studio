@@ -355,19 +355,22 @@ async def _call_json_retry(
     *,
     max_tokens: int,
     deadline: float,
+    retry_hint: str | None = None,
 ) -> tuple[dict[str, Any], int]:
-    """解析失败时重试一次（附加「只输出 JSON」的提醒）；网络/上游错误不重试。"""
+    """解析失败时重试一次（附加提醒）；网络/上游错误不重试。"""
     tokens = 0
     try:
         parsed, tokens = await _call_json(model, messages, max_tokens=max_tokens, deadline=deadline)
         return parsed, tokens
     except ValueError:
+        hint = (
+            "上次返回不是合法 JSON 或输出被截断。" + retry_hint
+            if retry_hint
+            else "上次返回不是合法 JSON。请只输出一个 JSON 对象，不要代码围栏或解释。"
+        )
         reminder = [
             *messages,
-            LlmMessage(
-                role="user",
-                content="上次返回不是合法 JSON。请只输出一个 JSON 对象，不要代码围栏或解释。",
-            ),
+            LlmMessage(role="user", content=hint),
         ]
         parsed, tokens2 = await _call_json(
             model, reminder, max_tokens=max_tokens, deadline=deadline

@@ -541,9 +541,43 @@ def test_normalize_comparison_and_script_helpers() -> None:
     )
     assert [s["index"] for s in body["shots"]] == [1, 2]
     assert round(sum(s["duration_sec"] for s in body["shots"]), 1) == 10.0
+    assert body["video_prompt"] == "" and body["reference_slots"] == []
     assert split_points("轻便、亮度高，长续航") == ["轻便", "亮度高", "长续航"]
 
+    detailed = normalize_script(
+        {
+            "title": "详细脚本",
+            "summary": "说明",
+            "shots": [{"index": 1, "durationSec": 5, "voiceover": "口播", "visualPrompt": "画面"}],
+            "videoPrompt": "【总体描述】真实手机随拍生活种草视频",
+            "referenceSlots": [
+                {"index": 7, "role": " 产品正面图 ", "note": " 锁定款式与配色 "},
+                {"index": 8, "role": " 人物服装参考图 ", "note": ""},
+                {"index": 9, "role": "", "note": ""},
+            ],
+        },
+        fallback_title="兜底",
+        duration_sec=5,
+    )
+    assert detailed["video_prompt"].startswith("【总体描述】")
+    assert detailed["reference_slots"] == [
+        {"index": 1, "role": "产品正面图", "note": "锁定款式与配色"},
+        {"index": 2, "role": "人物服装参考图", "note": ""},
+    ]
     from modules.teardown.script_gen import build_script_messages
+
+    assert (
+        "videoPrompt"
+        in build_script_messages(
+            item_title="参考视频",
+            result=_report_result(),
+            product_name="产品",
+            points=["轻便"],
+            audience="人群",
+            extra="",
+            duration_sec=15,
+        )[1].content
+    )
 
     msgs = build_script_messages(
         item_title="参考视频",
@@ -556,6 +590,8 @@ def test_normalize_comparison_and_script_helpers() -> None:
         insight_notes=["开场三秒抛利益点"],
     )
     assert "insightNotes" in msgs[1].content and "开场三秒抛利益点" in msgs[1].content
+    assert "referenceSlots" in msgs[1].content and "【总体描述】" in msgs[1].content
+    assert "产品自适应" in msgs[1].content
 
 
 def test_compare_and_script_basic_validation(client: TestClient, api: str) -> None:
@@ -1135,6 +1171,10 @@ def test_script_draft_history_by_report(
                         "visual_prompt": "画面二",
                     },
                 ],
+                "video_prompt": f"【总体描述】脚本{n}，{duration_sec:.0f}秒",
+                "reference_slots": [
+                    {"index": 1, "role": "产品正面图", "note": "锁定款式、配色与结构"}
+                ],
             },
             "fake/script-model",
         )
@@ -1163,6 +1203,10 @@ def test_script_draft_history_by_report(
         assert [x["id"] for x in listed] == [id2, id1]
         assert listed[0]["brief"]["productName"] == "产品B"
         assert listed[0]["script"]["title"] == "脚本2"
+        assert listed[0]["script"]["videoPrompt"] == "【总体描述】脚本2，20秒"
+        assert listed[0]["script"]["referenceSlots"] == [
+            {"index": 1, "role": "产品正面图", "note": "锁定款式、配色与结构"}
+        ]
 
         # 保存旧草稿后按更新时间排到最前，且不改动另一条草稿
         updated = client.put(
@@ -1179,6 +1223,8 @@ def test_script_draft_history_by_report(
                             "visualPrompt": "b",
                         }
                     ],
+                    "videoPrompt": "【总体描述】修订后的详细提示词",
+                    "referenceSlots": [{"index": 4, "role": " 产品正面图 ", "note": " 锁定外观 "}],
                 }
             },
         )
@@ -1186,6 +1232,10 @@ def test_script_draft_history_by_report(
         listed = client.get(api + f"/teardown/reports/{report_id}/scripts").json()["data"]
         assert [x["id"] for x in listed] == [id1, id2]
         assert listed[0]["script"]["title"] == "脚本1修订"
+        assert listed[0]["script"]["videoPrompt"] == "【总体描述】修订后的详细提示词"
+        assert listed[0]["script"]["referenceSlots"] == [
+            {"index": 1, "role": "产品正面图", "note": "锁定外观"}
+        ]
         assert listed[1]["script"]["title"] == "脚本2"
         assert client.get(api + "/teardown/reports/missing/scripts").status_code == 404
     finally:

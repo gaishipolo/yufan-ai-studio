@@ -330,10 +330,18 @@ export interface ScriptShot {
   visualPrompt: string;
 }
 
+export interface ScriptReferenceSlot {
+  index: number;
+  role: string;
+  note: string;
+}
+
 export interface ScriptBody {
   title: string;
   summary: string;
   shots: ScriptShot[];
+  videoPrompt?: string;
+  referenceSlots?: ScriptReferenceSlot[];
 }
 
 export interface ScriptDraft {
@@ -381,6 +389,7 @@ export interface StudioPrefill {
   aspectRatio: '9:16' | '16:9' | '1:1';
   sourceReportId: string;
   scriptDraftId: string;
+  referenceSlots?: ScriptReferenceSlot[];
 }
 
 export interface LanAddress {

@@ -7,6 +7,7 @@ import {
   CardBadge,
   CoverImage,
   FormField,
+  Notice,
   PageHeader,
   Panel,
   PanelHeader,
@@ -22,7 +23,7 @@ import { LibraryFlyout } from '@/entities/library/ui/LibraryFlyout';
 import { TextRefPicker } from '@/features/library/TextRefPicker';
 import type { LibraryAssetKind } from '@/shared/api/schema';
 import { useCan } from '@/shared/access/use-access';
-import type { StudioPrefill } from '@/entities/teardown/model/types';
+import type { ScriptReferenceSlot, StudioPrefill } from '@/entities/teardown/model/types';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { ParamFields } from '@/entities/model/ui/ParamFields';
 import { GenerationModelSwitchDialog } from '@/features/generation-form/GenerationModelSwitchDialog';
@@ -46,6 +47,7 @@ export default function StudioPage() {
   const location = useLocation();
   const [prefillTitle, setPrefillTitle] = useState('');
   const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
+  const [prefillRefSlots, setPrefillRefSlots] = useState<ScriptReferenceSlot[]>([]);
   const create = useCreateTask();
   const { data: shots } = useShots();
   const { data: recent } = useTaskList({ page: 1, pageSize: 3, scope: 'mine' });
@@ -102,6 +104,7 @@ export default function StudioPage() {
       toast('已提交生成，正在跳转任务中心', 'success');
       setPrefillTitle('');
       setPrefillBanner(null);
+      setPrefillRefSlots([]);
       navigate('/tasks');
     },
     onError: message => toast(message, 'error'),
@@ -115,6 +118,7 @@ export default function StudioPage() {
     setPrompt(prefill.prompt);
     setPrefillTitle(prefill.title);
     setPrefillBanner(prefill.title);
+    setPrefillRefSlots(prefill.referenceSlots ?? []);
     const durCtrl = paramControls.find((c) => c.key === 'durationSec');
     if (durCtrl) {
       let v = prefill.durationSec;
@@ -135,6 +139,7 @@ export default function StudioPage() {
     setPrompt('');
     setPrefillTitle('');
     setPrefillBanner(null);
+    setPrefillRefSlots([]);
     const dur = paramControls.find((c) => c.key === 'durationSec');
     const ratio = paramControls.find((c) => c.key === 'aspectRatio');
     if (dur) setParam('durationSec', dur.defaultValue);
@@ -199,6 +204,19 @@ export default function StudioPage() {
         {/* 左：创作输入 */}
         <Panel className="self-start lg:row-span-2 xl:row-span-1">
           <PanelHeader title="创作输入" />
+
+          {prefillRefSlots.length > 0 && (
+            <Notice tone="info" className="mb-3">
+              本提示词引用了 {prefillRefSlots.length} 张参考图，请按序号添加：
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {prefillRefSlots.map((slot) => (
+                  <li key={slot.index}>
+                    参考图{slot.index}（{slot.role}）{slot.note ? '：' + slot.note : ''}
+                  </li>
+                ))}
+              </ul>
+            </Notice>
+          )}
 
           {maxReferences > 0 && (
             <ReferenceImages

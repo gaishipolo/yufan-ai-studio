@@ -833,4 +833,23 @@ describe('StudioPage · 拆解脚本带入预填（mock）', () => {
     expect(prompt()).toHaveValue('');
     expect(screen.queryByText(/已带入拆解脚本/)).toBeNull();
   });
+
+  it('带入参考图清单：显示按序号添加提示，清除后隐藏', () => {
+    locationStateMock.mockReturnValueOnce({
+      teardownPrefill: {
+        ...prefill,
+        referenceSlots: [
+          { index: 1, role: '产品正面图', note: '锁定款式' },
+          { index: 2, role: '人物服装参考图', note: '' },
+        ],
+      },
+    });
+    render(<StudioPage />);
+    expect(screen.getByText(/本提示词引用了 2 张参考图/)).toBeInTheDocument();
+    expect(screen.getByText(/参考图1（产品正面图）：锁定款式/)).toBeInTheDocument();
+    expect(screen.getByText(/参考图2（人物服装参考图）/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '清除' }));
+    expect(screen.queryByText(/本提示词引用了/)).toBeNull();
+  });
 });

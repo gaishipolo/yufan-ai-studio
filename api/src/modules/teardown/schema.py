@@ -441,10 +441,18 @@ class ScriptShotIn(CamelModel):
     visual_prompt: str = ""
 
 
+class ScriptReferenceSlotIn(CamelModel):
+    index: int = 1
+    role: str = ""
+    note: str = ""
+
+
 class ScriptBodyIn(CamelModel):
     title: str = ""
     summary: str = ""
     shots: list[ScriptShotIn] = Field(default_factory=list)
+    video_prompt: str = ""
+    reference_slots: list[ScriptReferenceSlotIn] = Field(default_factory=list)
 
 
 class TeardownScriptOut(CamelModel):

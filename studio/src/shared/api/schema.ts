@@ -2609,6 +2609,8 @@ export interface ScriptBodyIn {
   title?: string;
   summary?: string;
   shots?: ScriptShotIn[];
+  videoPrompt?: string;
+  referenceSlots?: ScriptReferenceSlotIn[];
 }
 
 /** ScriptBriefIn */
@@ -2619,6 +2621,13 @@ export interface ScriptBriefIn {
   extra?: string;
   durationSec?: number;
   insightNotes?: string[];
+}
+
+/** ScriptReferenceSlotIn */
+export interface ScriptReferenceSlotIn {
+  index?: number;
+  role?: string;
+  note?: string;
 }
 
 /** ScriptShotIn */

@@ -1401,7 +1401,21 @@ class TeardownService:
                     "visual_prompt": visual,
                 }
             )
-        row.script = {"title": title, "summary": body.summary.strip(), "shots": shots}
+        slots: list[dict[str, Any]] = []
+        for slot in body.reference_slots[:4]:
+            role = slot.role.strip()[:40]
+            note = slot.note.strip()[:120]
+            if not role and not note:
+                continue
+            index = len(slots) + 1
+            slots.append({"index": index, "role": role or f"参考图{index}", "note": note})
+        row.script = {
+            "title": title,
+            "summary": body.summary.strip(),
+            "shots": shots,
+            "video_prompt": body.video_prompt.strip()[:8000],
+            "reference_slots": slots,
+        }
         await self.session.commit()
         await self.session.refresh(row)
         return self._script_out(row)

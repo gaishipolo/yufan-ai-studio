@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScriptDraft } from '@/entities/teardown/model/types';
@@ -41,6 +41,8 @@ function makeDraft(
       title,
       summary: '概述',
       shots: [{ index: 1, durationSec: 15, voiceover: voice, visualPrompt: '画面' }],
+      videoPrompt: '【总体描述】' + title + ' 的详细提示词',
+      referenceSlots: [{ index: 1, role: '产品正面图', note: '锁定款式' }],
     },
     model: 'fake/model',
     updatedAt,
@@ -75,6 +77,8 @@ describe('同款脚本弹窗 · 历史草稿', () => {
     expect(screen.getByLabelText(/口播文案/)).toHaveValue('新口播');
     expect(screen.getByLabelText(/产品 \/ 品牌/)).toHaveValue('产品新');
     expect(screen.getByText('2 条')).toBeInTheDocument();
+    expect(screen.getByLabelText('详细提示词')).toHaveValue('【总体描述】新脚本 的详细提示词');
+    expect(screen.getByText('参考图1 · 产品正面图：锁定款式')).toBeInTheDocument();
   });
 
   it('切换历史草稿会替换编辑器内容与简报', () => {
@@ -98,5 +102,48 @@ describe('同款脚本弹窗 · 历史草稿', () => {
       brief: { sellingPoints: '轻便、耐用' },
     });
     expect(await screen.findByLabelText(/脚本标题/)).toHaveValue('新脚本');
+  });
+
+  it('去生成时将详细提示词与参考图清单带入生成工作台', async () => {
+    spies.scripts.current = [NEWER];
+    spies.updateMutateAsync.mockResolvedValue(NEWER);
+    function LocationCapture() {
+      const loc = useLocation();
+      const state = loc.state as {
+        teardownPrefill?: { prompt: string; title: string; referenceSlots?: unknown };
+      } | null;
+      return (
+        <div data-testid="studio-state">
+          {loc.pathname + '|' + JSON.stringify(state?.teardownPrefill ?? null)}
+        </div>
+      );
+    }
+    render(
+      <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <ScriptModal open onClose={vi.fn()} reportId="rep-1" defaultDurationSec={15} />
+              }
+            />
+            <Route path="/studio" element={<LocationCapture />} />
+          </Routes>
+        </MemoryRouter>
+      </AccessProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '去生成' }));
+    await waitFor(() => expect(screen.getByTestId('studio-state')).toBeInTheDocument());
+    const raw = screen.getByTestId('studio-state').textContent ?? '';
+    expect(raw.startsWith('/studio|')).toBe(true);
+    const prefill = JSON.parse(raw.slice(raw.indexOf('|') + 1)) as {
+      prompt: string;
+      title: string;
+      referenceSlots: unknown;
+    };
+    expect(prefill.prompt).toBe('【总体描述】新脚本 的详细提示词');
+    expect(prefill.title).toBe('新脚本');
+    expect(prefill.referenceSlots).toEqual([{ index: 1, role: '产品正面图', note: '锁定款式' }]);
   });
 });

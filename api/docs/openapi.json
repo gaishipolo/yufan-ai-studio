@@ -29969,6 +29969,18 @@
             },
             "type": "array",
             "title": "Shots"
+          },
+          "videoPrompt": {
+            "type": "string",
+            "title": "Videoprompt",
+            "default": ""
+          },
+          "referenceSlots": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptReferenceSlotIn"
+            },
+            "type": "array",
+            "title": "Referenceslots"
           }
         },
         "type": "object",
@@ -30011,6 +30023,27 @@
         },
         "type": "object",
         "title": "ScriptBriefIn"
+      },
+      "ScriptReferenceSlotIn": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index",
+            "default": 1
+          },
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ScriptReferenceSlotIn"
       },
       "ScriptShotIn": {
         "properties": {
