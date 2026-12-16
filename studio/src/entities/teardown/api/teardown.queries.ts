@@ -47,7 +47,14 @@ export const teardownKeys = {
 /* ---------------- 创意库 ---------------- */
 
 export function useCreativeItems() {
-  return useQuery({ queryKey: teardownKeys.items, queryFn: teardownApi.creative.list });
+  return useQuery({
+    queryKey: teardownKeys.items,
+    queryFn: teardownApi.creative.list,
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((i) => i.status === 'analyzing' || i.status === 'importing')
+        ? 3000
+        : false,
+  });
 }
 
 export function useCreativeItem(id: string | undefined) {
@@ -333,6 +340,22 @@ export function useUpdateReportTags() {
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
+    },
+  });
+}
+
+export function useBatchCreateReports() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { itemIds: string[]; templateId: string }) =>
+      teardownApi.reports.createBatch(body),
+    onSuccess: (data) => {
+      for (const report of data.created) {
+        qc.setQueryData(teardownKeys.report(report.id), report);
+        void qc.invalidateQueries({ queryKey: teardownKeys.reports(report.itemId) });
+        void qc.invalidateQueries({ queryKey: teardownKeys.item(report.itemId) });
+      }
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
     },
   });
 }

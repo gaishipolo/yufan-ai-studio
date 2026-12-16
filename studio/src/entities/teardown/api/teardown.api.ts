@@ -2,6 +2,7 @@ import { api } from '@/shared/api/http';
 import { USE_MOCK } from '@/shared/api/mock-adapter-loader';
 import { teardownPaths as p } from './teardown.paths';
 import type {
+  BatchReportResult,
   Competitor,
   ComparisonView,
   CreativeItemView,
@@ -110,6 +111,8 @@ export const teardownApi = {
       api.post<TeardownReportView>(p.reports.create(itemId), body),
     updateTags: (id: string, body: ReportTagUpdateInput) => api.put<TeardownReportView>(p.reports.tags(id), body),
     revise: (id: string, body: ReportRevisionInput) => api.put<TeardownReportView>(p.reports.revise(id), body),
+    createBatch: (body: { itemIds: string[]; templateId: string }) =>
+      api.post<BatchReportResult>(p.reports.batch, body),
   },
   compare: {
     create: (body: { leftReportId: string; rightReportId: string }) => api.post<ComparisonView>(p.compare.create, body),

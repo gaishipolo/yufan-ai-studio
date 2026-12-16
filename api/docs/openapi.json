@@ -4020,6 +4020,52 @@
         }
       }
     },
+    "/api/v1/teardown/reports/batch": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "批量开始拆解（跳过不可用视频）",
+        "operationId": "batch_create_reports_api_v1_teardown_reports_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownBatchReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownBatchReportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teardown/reports/{report_id}/revision": {
       "put": {
         "tags": [
@@ -17844,6 +17890,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TaskTagOptionsOut]"
+      },
+      "ApiResponse_TeardownBatchReportOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownBatchReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownBatchReportOut]"
       },
       "ApiResponse_TeardownComparisonOut_": {
         "properties": {
@@ -31746,6 +31819,67 @@
         ],
         "title": "TaskVariantOut",
         "description": "一条派生任务（目前只有「去字幕版」）。"
+      },
+      "TeardownBatchReportIn": {
+        "properties": {
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Itemids"
+          },
+          "templateId": {
+            "type": "string",
+            "title": "Templateid",
+            "default": "builtin"
+          }
+        },
+        "type": "object",
+        "title": "TeardownBatchReportIn"
+      },
+      "TeardownBatchReportOut": {
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/ReportOut"
+            },
+            "type": "array",
+            "title": "Created"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownBatchSkippedOut"
+            },
+            "type": "array",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "title": "TeardownBatchReportOut"
+      },
+      "TeardownBatchSkippedOut": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId"
+        ],
+        "title": "TeardownBatchSkippedOut"
       },
       "TeardownCollectIn": {
         "properties": {

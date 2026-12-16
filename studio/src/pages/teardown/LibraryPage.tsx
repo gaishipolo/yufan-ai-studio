@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Film, ListPlus, Trash2 } from 'lucide-react';
+import { Film, Layers, ListPlus, Trash2 } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -38,6 +38,7 @@ import {
 import { STATUS_META, formatClock, formatDate } from '@/entities/teardown/model/format';
 import type { CreativeItemView } from '@/entities/teardown/model/types';
 import { TeardownShell } from '@/features/teardown/ui/TeardownShell';
+import { BatchAnalyzeModal } from '@/features/teardown/ui/BatchAnalyzeModal';
 
 function toggleIn(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
@@ -85,6 +86,7 @@ export default function LibraryPage() {
   }));
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<CreativeItemView | null>(null);
+  const [batchOpen, setBatchOpen] = useState(false);
 
   const items = useMemo(() => itemsQ.data ?? [], [itemsQ.data]);
   const filtered = useMemo(() => filterCreativeItems(items, filter), [items, filter]);
@@ -330,6 +332,15 @@ export default function LibraryPage() {
                 拆片对比
               </Button>
               {selected.size !== 2 && <span className="text-meta text-ink-mute">拆片对比需恰好选择 2 条已完成视频</span>}
+              {canAnalyze && (
+                <Button
+                  size="sm"
+                  icon={<Layers size={13} />}
+                  onClick={() => setBatchOpen(true)}
+                >
+                  批量开始拆解（{selected.size}）
+                </Button>
+              )}
               {canManage && (
                 <Button
                   size="sm"
@@ -559,6 +570,14 @@ export default function LibraryPage() {
           });
         }}
       />
+      {batchOpen && (
+        <BatchAnalyzeModal
+          open={batchOpen}
+          onClose={() => setBatchOpen(false)}
+          itemIds={[...selected]}
+          onStarted={() => setSelected(new Set())}
+        />
+      )}
     </TeardownShell>
   );
 }

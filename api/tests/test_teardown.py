@@ -1024,3 +1024,66 @@ def test_report_manual_revision(client: TestClient, api: str) -> None:
     finally:
         _cleanup(item_id, report_id)
         _cleanup(item_id, running_report)
+
+
+def test_batch_create_reports_skips_unavailable(client: TestClient, api: str) -> None:
+    a = "tdtestitem00000000000000000009"
+    b = "tdtestitem00000000000000000010"
+    c = "tdtestitem00000000000000000011"
+    d = "tdtestitem00000000000000000012"
+    c_report = "tdtestreport000000000000000009"
+    _add_item(a)
+    _add_item(b, import_status="importing")
+    _add_item(c)
+    _add_report(c_report, c, status="running", result=None)
+    report_a = ""
+    try:
+        r = client.post(
+            api + "/teardown/reports/batch",
+            json={"itemIds": [a, a, b, c, "missing", d], "templateId": "builtin"},
+        )
+        assert r.status_code == 201, r.text
+        data = r.json()["data"]
+        assert [x["itemId"] for x in data["created"]] == [a]
+        assert data["created"][0]["status"] == "queued"
+        report_a = data["created"][0]["id"]
+        skipped = {x["itemId"]: x["reason"] for x in data["skipped"]}
+        assert skipped[b] == "视频尚未导入完成"
+        assert skipped[c] == "已有正在进行的拆解"
+        assert skipped["missing"] == "视频不存在"
+        assert skipped[d] == "视频不存在"
+        reports = client.get(api + f"/teardown/items/{a}/reports").json()["data"]
+        assert [x["id"] for x in reports] == [report_a]
+
+        # 已有 queued 报告的视频再次批量会被跳过
+        again = client.post(
+            api + "/teardown/reports/batch", json={"itemIds": [a], "templateId": "builtin"}
+        )
+        assert again.status_code == 201
+        assert again.json()["data"]["created"] == []
+        assert again.json()["data"]["skipped"][0]["reason"] == "已有正在进行的拆解"
+
+        assert (
+            client.post(
+                api + "/teardown/reports/batch", json={"itemIds": [], "templateId": "builtin"}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                api + "/teardown/reports/batch", json={"itemIds": [a], "templateId": "missing"}
+            ).status_code
+            == 400
+        )
+        too_many = [f"x{i}" for i in range(21)]
+        assert (
+            client.post(
+                api + "/teardown/reports/batch",
+                json={"itemIds": too_many, "templateId": "builtin"},
+            ).status_code
+            == 400
+        )
+    finally:
+        _cleanup(a, report_a or "none")
+        _cleanup(b, "none")
+        _cleanup(c, c_report)

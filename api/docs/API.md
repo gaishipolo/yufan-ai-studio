@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **285** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **286** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 64 | 见下方 `4.8` |
-| 创意拆解 | 47 | 见下方 `4.9` |
+| 创意拆解 | 48 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 48 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3363,7 +3363,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（47 个）
+### 4.9 创意拆解（48 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3398,6 +3398,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/remake-items` | 翻拍片单列表 | 🔒 |
 | `POST` | `/api/v1/teardown/remake-items` | 加入翻拍片单 | 🔒 |
 | `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
+| `POST` | `/api/v1/teardown/reports/batch` | 批量开始拆解（跳过不可用视频） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/revision` | 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/scripts` | 生成同款脚本草稿 | 🔒 |
@@ -4128,6 +4129,24 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `ok` | `boolean` | 否 |  |
+
+#### `POST /api/v1/teardown/reports/batch`
+
+**批量开始拆解（跳过不可用视频）**
+
+**请求体** `TeardownBatchReportIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemIds` | `string[]` | 否 |  |
+| `templateId` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownBatchReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `created` | `ReportOut[]` | 否 |  |
+| `skipped` | `TeardownBatchSkippedOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/reports/{report_id}`
 
@@ -10845,6 +10864,28 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `progress` | `number` | 否 | 生成进度 0-100 |
 | `outputUrl` | `string \| null` | 否 | 去字幕成片地址；未完成时为 null |
 | `errorMessage` | `string \| null` | 否 | 失败原因，成功时为 null |
+
+### `TeardownBatchReportIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemIds` | `string[]` | 否 |  |
+| `templateId` | `string` | 否 |  |
+
+### `TeardownBatchReportOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `created` | `ReportOut[]` | 否 |  |
+| `skipped` | `TeardownBatchSkippedOut[]` | 否 |  |
+
+### `TeardownBatchSkippedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `reason` | `string` | 否 |  |
 
 ### `TeardownCollectIn`
 

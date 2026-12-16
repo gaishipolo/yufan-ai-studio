@@ -41,6 +41,7 @@ export const teardownPaths = {
   },
   reports: {
     listByItem: (itemId: string) => P + '/items/' + enc(itemId) + '/reports',
+    batch: P + '/reports/batch',
     create: (itemId: string) => P + '/items/' + enc(itemId) + '/reports',
     item: (id: string) => P + '/reports/' + enc(id),
     tags: (id: string) => P + '/reports/' + enc(id) + '/tags',

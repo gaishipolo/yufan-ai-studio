@@ -190,6 +190,17 @@ export interface ReportRevisionInput {
   shots?: ReportRevisionShotInput[];
 }
 
+export interface BatchReportSkipped {
+  itemId: string;
+  title: string;
+  reason: string;
+}
+
+export interface BatchReportResult {
+  created: TeardownReportView[];
+  skipped: BatchReportSkipped[];
+}
+
 export interface TeardownReportView {
   id: string;
   itemId: string;

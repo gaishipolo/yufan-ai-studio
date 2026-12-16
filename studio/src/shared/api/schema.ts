@@ -3139,6 +3139,25 @@ export interface TaskVariantOut {
   errorMessage?: string | null;
 }
 
+/** TeardownBatchReportIn */
+export interface TeardownBatchReportIn {
+  itemIds?: string[];
+  templateId?: string;
+}
+
+/** TeardownBatchReportOut */
+export interface TeardownBatchReportOut {
+  created?: ReportOut[];
+  skipped?: TeardownBatchSkippedOut[];
+}
+
+/** TeardownBatchSkippedOut */
+export interface TeardownBatchSkippedOut {
+  itemId: string;
+  title?: string;
+  reason?: string;
+}
+
 /** TeardownCollectIn */
 export interface TeardownCollectIn {
   creativeIds?: string[];
@@ -4709,6 +4728,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/remake-items": TeardownRemakeAddOut;
   /** 移出翻拍片单 */
   "DELETE /api/v1/teardown/remake-items/{creative_item_id}": OkOut;
+  /** 批量开始拆解（跳过不可用视频） */
+  "POST /api/v1/teardown/reports/batch": TeardownBatchReportOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
   /** 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） */

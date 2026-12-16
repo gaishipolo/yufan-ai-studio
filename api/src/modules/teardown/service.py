@@ -60,6 +60,9 @@ from modules.teardown.schema import (
     ScriptBodyIn,
     ScriptBriefIn,
     TagGroupWithTagsOut,
+    TeardownBatchReportIn,
+    TeardownBatchReportOut,
+    TeardownBatchSkippedOut,
     TeardownCollectIn,
     TeardownCompareCreateIn,
     TeardownComparisonOut,
@@ -102,6 +105,7 @@ ANALYZE_JOB_NAME = "teardown.analyze"
 #: 有米云采集本期未接入：状态默认 disabled（前端会提示仍可上传本地视频）
 _YOUMI_STATUS = "disabled"
 MAX_TITLE_LEN = 120
+MAX_BATCH_REPORTS = 20
 
 
 #: 视频/关键帧签名地址有效期（秒）：够一次页面浏览与拖进度条，过期刷新页面即可重签
@@ -1349,6 +1353,95 @@ class TeardownService:
             row.finished_at = utcnow()
             await self.session.commit()
         return await _report_out(row)
+
+    async def batch_create_reports(self, payload: TeardownBatchReportIn) -> TeardownBatchReportOut:
+        """批量开始拆解：逐个跳过不可用视频，其余创建 queued 报告并入队。"""
+        item_ids = list(dict.fromkeys(i.strip() for i in payload.item_ids if i and i.strip()))
+        if not item_ids:
+            raise BadRequest("请选择要拆解的视频")
+        if len(item_ids) > MAX_BATCH_REPORTS:
+            raise BadRequest(f"单次最多批量拆解 {MAX_BATCH_REPORTS} 条视频")
+        template = await self.session.get(TeardownTemplate, payload.template_id or "builtin")
+        if template is None:
+            raise BadRequest("拆解模板不存在")
+        item_rows = list(
+            await self.session.scalars(select(TeardownItem).where(TeardownItem.id.in_(item_ids)))
+        )
+        items = {item.id: item for item in item_rows}
+        active_result = await self.session.scalars(
+            select(TeardownReport.item_id).where(
+                TeardownReport.item_id.in_(item_ids),
+                TeardownReport.status.in_(("queued", "running")),
+            )
+        )
+        active = set(active_result.all())
+        skipped: list[TeardownBatchSkippedOut] = []
+        rows: list[TeardownReport] = []
+        for item_id in item_ids:
+            item = items.get(item_id)
+            if item is None:
+                skipped.append(
+                    TeardownBatchSkippedOut(item_id=item_id, title="", reason="视频不存在")
+                )
+                continue
+            if item.import_status != "ready":
+                reason = "视频导入失败" if item.import_status == "failed" else "视频尚未导入完成"
+                skipped.append(
+                    TeardownBatchSkippedOut(item_id=item_id, title=item.title, reason=reason)
+                )
+                continue
+            if item_id in active:
+                skipped.append(
+                    TeardownBatchSkippedOut(
+                        item_id=item_id, title=item.title, reason="已有正在进行的拆解"
+                    )
+                )
+                continue
+            row = TeardownReport(
+                item_id=item_id,
+                template_id=template.id,
+                template_revision=template.revision,
+                template_name=template.name,
+                template_snapshot=copy.deepcopy(template.spec),
+                status="queued",
+                stage="preflight",
+                progress_pct=0,
+                shots_done=0,
+                shots_total=0,
+                warnings=[],
+            )
+            self.session.add(row)
+            rows.append(row)
+        if rows:
+            await self.session.commit()
+            for row in rows:
+                await self.session.refresh(row)
+            failed: set[str] = set()
+            for row in rows:
+                try:
+                    await get_queue().enqueue(
+                        Job(
+                            name=ANALYZE_JOB_NAME,
+                            payload={"reportId": row.id},
+                            idempotency_key=f"teardown.analyze:{row.id}",
+                            max_attempts=1,
+                            timeout_sec=1800,
+                        )
+                    )
+                except Exception as exc:  # noqa: BLE001 - 入队失败要让记录可见地失败
+                    logger.warning("批量拆解任务入队失败 report=%s: %s", row.id, exc)
+                    row.status = "failed"
+                    row.stage = "done"
+                    row.error_message = f"任务入队失败：{exc}"[:300]
+                    row.finished_at = utcnow()
+                    failed.add(row.id)
+            if failed:
+                await self.session.commit()
+                for row in rows:
+                    if row.id in failed:
+                        await self.session.refresh(row)
+        created = [await _report_out(row) for row in rows]
+        return TeardownBatchReportOut(created=created, skipped=skipped)
 
     async def list_reports(self, item_id: str) -> list[ReportOut]:
         await self._get_item_row(item_id)

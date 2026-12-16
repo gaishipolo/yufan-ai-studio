@@ -23,6 +23,8 @@ from modules.teardown.schema import (
     ReportTagUpdateIn,
     ScriptBriefIn,
     TagGroupWithTagsOut,
+    TeardownBatchReportIn,
+    TeardownBatchReportOut,
     TeardownCollectIn,
     TeardownCompareCreateIn,
     TeardownComparisonOut,
@@ -227,6 +229,20 @@ async def update_report_tags(
     actor: TeardownManageDep,
 ) -> ApiResponse[ReportOut]:
     return ApiResponse.ok(await service.update_report_tags(report_id, payload))
+
+
+@router.post(
+    "/reports/batch",
+    status_code=201,
+    summary="批量开始拆解（跳过不可用视频）",
+    dependencies=[Depends(rate_limit("teardown.batch", limit=10))],
+)
+async def batch_create_reports(
+    payload: TeardownBatchReportIn,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[TeardownBatchReportOut]:
+    return ApiResponse.ok(await service.batch_create_reports(payload))
 
 
 @router.put(

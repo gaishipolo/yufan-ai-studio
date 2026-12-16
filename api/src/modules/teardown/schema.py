@@ -539,3 +539,22 @@ class TeardownReportRevisionShotIn(CamelModel):
 class TeardownReportRevisionIn(CamelModel):
     video_fields: list[TeardownReportRevisionVideoFieldIn] = Field(default_factory=list)
     shots: list[TeardownReportRevisionShotIn] = Field(default_factory=list)
+
+
+# ---------------- 批量拆解 ----------------
+
+
+class TeardownBatchReportIn(CamelModel):
+    item_ids: list[str] = Field(default_factory=list)
+    template_id: str = "builtin"
+
+
+class TeardownBatchSkippedOut(CamelModel):
+    item_id: str
+    title: str = ""
+    reason: str = ""
+
+
+class TeardownBatchReportOut(CamelModel):
+    created: list[ReportOut] = Field(default_factory=list)
+    skipped: list[TeardownBatchSkippedOut] = Field(default_factory=list)
