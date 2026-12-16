@@ -641,11 +641,15 @@ class TeardownLlmFeatureOut(CamelModel):
     description: str = ""
     requires_image: bool = False
     default_system_prompt: str
+    default_user_prompt_template: str
+    #: 用户指令模板里允许出现的占位符名称（如 shots_json）
+    placeholders: list[str] = Field(default_factory=list)
     default_temperature: float
     default_max_tokens: int
     #: 当前生产配置；model 为空串表示自动（按能力从全局模型链挑选）
     model: str = ""
     system_prompt: str
+    user_prompt_template: str
     temperature: float
     max_tokens: int
     customized: bool = False
@@ -679,6 +683,8 @@ class TeardownLlmDebugOptionsOut(CamelModel):
 class TeardownLlmSettingsIn(CamelModel):
     model: str = Field(default="", max_length=120)
     system_prompt: str = Field(min_length=1, max_length=20_000)
+    #: 用户指令模板，{{占位符}} 注入镜头/标签/报告等数据
+    user_prompt_template: str = Field(min_length=1, max_length=20_000)
     temperature: float = Field(default=0.2, ge=0, le=2)
     max_tokens: int = Field(default=4000, ge=1, le=128_000)
 
@@ -687,6 +693,7 @@ class TeardownLlmDebugIn(CamelModel):
     feature: str = Field(min_length=1, max_length=32)
     model: str = Field(default="", max_length=120)
     system_prompt: str = Field(min_length=1, max_length=20_000)
+    user_prompt_template: str = Field(min_length=1, max_length=20_000)
     temperature: float = Field(default=0.2, ge=0, le=2)
     max_tokens: int = Field(default=4000, ge=1, le=128_000)
     #: 外文翻译：待翻译句子（一行一句）

@@ -36,10 +36,13 @@ function featureOf(patch: Record<string, unknown>) {
     description: '把外文口播逐句翻译成中文',
     requiresImage: false,
     defaultSystemPrompt: '你是翻译助手。',
+    defaultUserPromptTemplate: '默认模板 {{shots_json}}',
+    placeholders: ['shots_json'],
     defaultTemperature: 0.2,
     defaultMaxTokens: 3000,
     model: '',
     systemPrompt: '你是翻译助手。',
+    userPromptTemplate: '默认模板 {{shots_json}}',
     temperature: 0.2,
     maxTokens: 3000,
     customized: false,
@@ -51,6 +54,9 @@ const FEATURES = [
   featureOf({
     model: 'minimax/flash',
     systemPrompt: '已保存翻译提示词',
+    defaultUserPromptTemplate: '默认翻译模板 {{lines_json}}',
+    userPromptTemplate: '已保存翻译模板 {{lines_json}}',
+    placeholders: ['lines_json'],
     temperature: 0.5,
     maxTokens: 1200,
     customized: true,
@@ -61,6 +67,9 @@ const FEATURES = [
     requiresImage: true,
     defaultSystemPrompt: '视觉默认',
     systemPrompt: '视觉默认',
+    defaultUserPromptTemplate: '视觉模板 {{shot_fields}}',
+    userPromptTemplate: '视觉模板 {{shot_fields}}',
+    placeholders: ['shot_fields', 'shot_index'],
     defaultMaxTokens: 2400,
     maxTokens: 2400,
   }),
@@ -84,7 +93,7 @@ const RUN_RESULT = {
   model: 'minimax/flash',
   platformModel: 'minimax/flash',
   systemPrompt: '已保存翻译提示词',
-  userPrompt: '["hello","world"]',
+  userPrompt: '已保存翻译模板 ["hello","world"]',
   hasImage: false,
   rawOutput: '{"translations":["你好","世界"]}',
   parsed: { translations: ['你好', '世界'] },
@@ -136,9 +145,13 @@ describe('创意拆解调试面板', () => {
     expect(screen.getByLabelText('模型')).toHaveValue('minimax/flash');
     expect(screen.getByLabelText('temperature')).toHaveValue(0.5);
     expect(screen.getByLabelText('max tokens')).toHaveValue(1200);
+    expect(screen.getByLabelText('用户指令模板')).toHaveValue('已保存翻译模板 {{lines_json}}');
+    expect(screen.getByText('{{lines_json}}')).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('功能'), 'visual');
     await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('视觉默认'));
+    expect(screen.getByLabelText('用户指令模板')).toHaveValue('视觉模板 {{shot_fields}}');
+    expect(screen.getByText('{{shot_fields}}')).toBeInTheDocument();
     const modelValues = within(screen.getByLabelText('模型'))
       .getAllByRole('option')
       .map((option) => option.getAttribute('value'));
@@ -161,6 +174,7 @@ describe('创意拆解调试面板', () => {
         feature: 'translate',
         model: 'minimax/flash',
         systemPrompt: '已保存翻译提示词',
+        userPromptTemplate: '已保存翻译模板 {{lines_json}}',
         temperature: 0.5,
         maxTokens: 1200,
         lines: ['hello', 'world'],
@@ -185,6 +199,7 @@ describe('创意拆解调试面板', () => {
       expect(saveMock).toHaveBeenCalledWith('translate', {
         model: 'minimax/flash',
         systemPrompt: '已保存翻译提示词',
+        userPromptTemplate: '已保存翻译模板 {{lines_json}}',
         temperature: 0.7,
         maxTokens: 1200,
       }),
@@ -215,6 +230,7 @@ describe('创意拆解调试面板', () => {
         feature: 'visual',
         model: '',
         systemPrompt: '视觉默认',
+        userPromptTemplate: '视觉模板 {{shot_fields}}',
         temperature: 0.2,
         maxTokens: 2400,
         reportId: 'rep-1',
@@ -242,6 +258,7 @@ describe('创意拆解调试面板', () => {
         feature: 'prompt',
         model: '',
         systemPrompt: '你是翻译助手。',
+        userPromptTemplate: '默认模板 {{shots_json}}',
         temperature: 0.2,
         maxTokens: 8000,
         scriptId: 'sc-1',
@@ -259,9 +276,22 @@ describe('创意拆解调试面板', () => {
 
     expect(screen.getByLabelText('模型')).toHaveValue('');
     expect(screen.getByLabelText('System prompt')).toHaveValue('你是翻译助手。');
+    expect(screen.getByLabelText('用户指令模板')).toHaveValue('默认翻译模板 {{lines_json}}');
     expect(screen.getByLabelText('temperature')).toHaveValue(0.2);
     expect(screen.getByLabelText('max tokens')).toHaveValue(3000);
     expect(saveMock).not.toHaveBeenCalled();
+    expect(runMock).not.toHaveBeenCalled();
+  });
+
+  it('用户指令模板为空时保存与运行都不发请求', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('已保存翻译提示词'));
+    await user.clear(screen.getByLabelText('用户指令模板'));
+    await user.click(screen.getByRole('button', { name: /保存为生产配置/ }));
+    expect(await screen.findByText('用户指令模板不能为空')).toBeInTheDocument();
+    expect(saveMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /运行调试/ }));
     expect(runMock).not.toHaveBeenCalled();
   });
 

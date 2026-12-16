@@ -3382,6 +3382,7 @@ export interface TeardownLlmDebugIn {
   feature: string;
   model?: string;
   systemPrompt: string;
+  userPromptTemplate: string;
   temperature?: number;
   maxTokens?: number;
   lines?: string[];
@@ -3470,10 +3471,13 @@ export interface TeardownLlmFeatureOut {
   description?: string;
   requiresImage?: boolean;
   defaultSystemPrompt: string;
+  defaultUserPromptTemplate: string;
+  placeholders?: string[];
   defaultTemperature: number;
   defaultMaxTokens: number;
   model?: string;
   systemPrompt: string;
+  userPromptTemplate: string;
   temperature: number;
   maxTokens: number;
   customized?: boolean;
@@ -3483,6 +3487,7 @@ export interface TeardownLlmFeatureOut {
 export interface TeardownLlmSettingsIn {
   model?: string;
   systemPrompt: string;
+  userPromptTemplate: string;
   temperature?: number;
   maxTokens?: number;
 }

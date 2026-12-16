@@ -17,6 +17,7 @@ from infra.llm import LlmMessage
 from modules.teardown.llm_settings import (
     FeatureState,
     defaults_for,
+    render_user_prompt,
     runtime_config,
     saved_model,
 )
@@ -109,6 +110,7 @@ def build_script_messages(
     duration_sec: float,
     insight_notes: Sequence[str] = (),
     system_prompt: str = "",
+    user_prompt_template: str = "",
 ) -> list[LlmMessage]:
     payload = {
         "referenceTitle": item_title,
@@ -122,23 +124,18 @@ def build_script_messages(
             insight_notes=insight_notes,
         ),
     }
-    system = system_prompt or defaults_for("script").system_prompt
+    defaults = defaults_for("script")
+    template = user_prompt_template or defaults.user_prompt_template
+    system = system_prompt or defaults.system_prompt
     reference_shots = result.get("shots") or []
-    user = (
-        "参考拆解报告与用户需求（JSON）：\n"
-        + json.dumps(payload, ensure_ascii=False)
-        + "\n\n请输出 JSON 对象：\n"
-        '{"title":"脚本标题","summary":"一句话说明如何借鉴参考结构","shots":['
-        '{"index":1,"durationSec":4.0,"voiceover":"口播文案","visualPrompt":"画面/镜头提示"}]}\n'
-        f"要求：分镜数量与参考视频基本一致（原视频 {len(reference_shots)} 个镜头），"
-        f"所有分镜 durationSec 之和约等于 {duration_sec:.0f} 秒；"
-        "分镜时长按参考视频各镜头时长比例缩放到目标时长；"
-        "每个分镜的 visualPrompt 必须沿用参考报告对应镜头的场景、机位、人物站位、动作与画面质感，"
-        "只把原产品替换成 brief 产品（款式与配色以 brief 为准）；"
-        "除非 brief.extra 明确要求更换场景或风格，不要新增参考视频没有的场景、新机位、"
-        "上身穿着演示、新人物或新镜头；口播换成新卖点与人群文案，开头沿用参考视频的留人钩子；"
-        "brief.insightNotes 是可借鉴打法与建议，在不改变画面结构的前提下落实；"
-        "产品、卖点与人群以 brief 其余字段为准。"
+    user = render_user_prompt(
+        "script",
+        template,
+        {
+            "payload_json": json.dumps(payload, ensure_ascii=False),
+            "shot_count": str(len(reference_shots)),
+            "duration_sec": f"{duration_sec:.0f}",
+        },
     )
     return [
         LlmMessage(role="system", content=system),
@@ -158,6 +155,7 @@ def build_prompt_messages(
     script: dict[str, Any],
     insight_notes: Sequence[str] = (),
     system_prompt: str = "",
+    user_prompt_template: str = "",
 ) -> list[LlmMessage]:
     shots: list[dict[str, Any]] = []
     cursor = 0.0
@@ -197,50 +195,13 @@ def build_prompt_messages(
             "shots": shots,
         },
     }
-    system = system_prompt or defaults_for("prompt").system_prompt
-    user = (
-        "产品需求、分镜脚本与参考视频拆解报告（JSON）：\n"
-        + json.dumps(payload, ensure_ascii=False)
-        + "\n\n请输出 JSON 对象：\n"
-        '{"videoPrompt":"详细视频生成提示词（分段格式）",'
-        '"referenceSlots":[{"index":1,"role":"产品正面图","note":"锁定什么"}]}\n\n'
-        "videoPrompt（详细视频生成提示词）必须遵守：\n"
-        "1) 用简体中文，按以下分段顺序书写，每段以【标题】开头，内容具体且有画面密度：\n"
-        "【总体描述】写明时长（与目标时长一致）、9:16竖屏、720P、开启声音；"
-        "拍摄风格、机位与运镜必须按参考视频实际形式复刻（参考视频是固定机位棚拍/桌面讲解，"
-        "就写固定机位棚拍/桌面讲解，不要套用第一人称 POV 手持跟拍等与参考不符的风格）。\n"
-        "【产品】锁定 brief 产品的真实款式、配色与结构：如需产品参考图，"
-        "写「参考图1（产品正面图）为产品正面主参考」，只按参考图可见内容呈现、不自行增改；"
-        "没有产品参考图时用文字准确描述产品外观。\n"
-        "【场景】严格复刻参考视频的实际场景（环境、背景墙面/陈设、灯光、桌面与道具、色调），"
-        "只把原产品相关道具替换为 brief 产品，不自行换到新地点或新风格。\n"
-        "【人物_A】【人物_B】沿用参考视频的人物数量、角色分工、站位/坐姿、服装、妆发与动作职责"
-        "（原视频是谁口播、谁展示产品就保持一致），只替换口播内容；原视频只有一个人物就写一个人物。\n"
-        "【服装_B】沿用参考视频人物的实际服装与配饰，不虚构与原视频不同的穿搭；"
-        "如需服装参考图写「参考图2（人物服装参考图）」。\n"
-        "【镜头】逐镜对齐参考视频：镜头数量、顺序、时长边界、景别/机位/运镜、人物动作、"
-        "产品持物/展示方式与参考视频一致，只把原产品换成 brief 产品；"
-        "不得新增原视频没有的上身穿着演示、新场景、新机位、新人物或新道具，"
-        "除非 brief.extra 明确要求。\n"
-        "2) 按参考视频与 script.shots 的镜头/时间边界逐段写镜头（以 payload 的 reference.shots "
-        "与 script.shots 为准：参考视频有几个镜头就写几段，保持相同顺序与时间段，不合并、不重排）；"
-        "每段以 [起–止秒] 起行，可带小标题；每段画面描述对应参考视频该镜头的场景/人物/机位/动作"
-        "（只换产品与卖点），精简为 1-2 句 + 对白；有对话时每句写 "
-        "对白｜人物A（画外/画内，语气）：“台词”，结尾留自然气口。\n"
-        "3) 最后写「声音：…」与「【负面提示词】…」"
-        "（无字幕、无水印、无贴纸、无平台文字、无竞品品牌字样、不换装、不畸变穿模、"
-        "不截断对白或生硬收尾，以及该产品专属禁忌）。\n"
-        "4) 产品适配：产品品类词与专属展示细节按 brief 替换，但画面场景、机位、人物与镜头结构"
-        "仍按参考视频复刻，不要因为换品类另编场景或展示形式（除非 brief.extra 要求）；"
-        "非内衣/贴身服饰产品时，视频提示词全文（包括【负面提示词】）都不得出现内衣、文胸、胸型、"
-        "罩杯、聚拢、副乳等词；若为内衣/服饰类，可保留产品结构展示与身材气质描述（不低俗、不露点），"
-        "但展示方式仍按参考视频实际镜头。\n"
-        "5) 参考图规则：videoPrompt 里统一用「参考图1（产品正面图）」「参考图2（人物服装参考图）」"
-        "这类带序号的称呼，不写具体文件名；referenceSlots 只列 videoPrompt 实际引用的参考图，"
-        "index 从 1 连续编号，role 简短，note 用 1 句话（40 字以内）写清锁定什么；"
-        "不需要参考图时 referenceSlots 为 []。\n"
-        "6) videoPrompt 总长控制在 2200 字以内（建议 1200–2000 字），各段与时间块不要重复相同信息；"
-        "只输出 JSON，确保闭合完整。"
+    defaults = defaults_for("prompt")
+    template = user_prompt_template or defaults.user_prompt_template
+    system = system_prompt or defaults.system_prompt
+    user = render_user_prompt(
+        "prompt",
+        template,
+        {"payload_json": json.dumps(payload, ensure_ascii=False)},
     )
     return [
         LlmMessage(role="system", content=system),
@@ -355,6 +316,7 @@ async def generate_script(
             duration_sec=duration_sec,
             insight_notes=insight_notes,
             system_prompt=script_cfg.system_prompt,
+            user_prompt_template=script_cfg.user_prompt_template,
         ),
         max_tokens=script_cfg.max_tokens,
         deadline=deadline,
@@ -377,6 +339,7 @@ async def generate_script(
                 script=body,
                 insight_notes=insight_notes,
                 system_prompt=prompt_cfg.system_prompt,
+                user_prompt_template=prompt_cfg.user_prompt_template,
             ),
             max_tokens=prompt_cfg.max_tokens,
             deadline=deadline,

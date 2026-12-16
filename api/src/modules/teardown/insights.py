@@ -15,8 +15,10 @@ from typing import Any
 
 from infra.llm import LlmMessage
 from modules.teardown.llm_settings import (
+    INSIGHT_OUTPUT_SHAPE,
     FeatureState,
     defaults_for,
+    render_user_prompt,
     runtime_config,
     saved_model,
 )
@@ -300,26 +302,24 @@ def build_insight_messages(
     vocab: dict[str, Any] | None = None,
     *,
     system_prompt: str = "",
+    user_prompt_template: str = "",
 ) -> list[LlmMessage]:
     payload = {
         "stats": _model_stats(stats),
         "videos": [_video_digest(v, vocab) for v in videos],
     }
     titles = [v["title"] for v in payload["videos"]]
-    system = system_prompt or defaults_for("insight").system_prompt
-    user = (
-        "下面是一批已拆解短视频的确定性统计与逐条要点（JSON）：\n"
-        + json.dumps(payload, ensure_ascii=False)
-        + "\n\n请输出 JSON 对象，包含：\n"
-        "1. summary：总体归纳（200 字以内，说明这批视频在结构、开头钩子、卖点举证与标签上的共性）\n"
-        "2. patterns：2-5 条常见打法，每条 "
-        '{"title":"打法名","detail":"具体怎么做、为何有效","evidence":["视频标题"]}；'
-        "evidence 每条至少 1 个，且只能从下列视频标题里原样复制："
-        + json.dumps(titles, ensure_ascii=False)
-        + "\n"
-        "3. learnings：2-4 条可提炼建议，具体可执行、不要空话\n"
-        '输出形状：{"summary":"...","patterns":[{"title":"...","detail":"...",'
-        '"evidence":["视频标题"]}],"learnings":["..."]}'
+    defaults = defaults_for("insight")
+    template = user_prompt_template or defaults.user_prompt_template
+    system = system_prompt or defaults.system_prompt
+    user = render_user_prompt(
+        "insight",
+        template,
+        {
+            "payload_json": json.dumps(payload, ensure_ascii=False),
+            "titles_json": json.dumps(titles, ensure_ascii=False),
+            "output_shape": INSIGHT_OUTPUT_SHAPE,
+        },
     )
     return [
         LlmMessage(role="system", content=system),
@@ -377,7 +377,13 @@ async def generate_insight(
     if not saved_model(states, "insight"):
         auto_text = select_models(require_image=False).text
     cfg = runtime_config("insight", states, auto_model=auto_text)
-    messages = build_insight_messages(stats, videos, vocab, system_prompt=cfg.system_prompt)
+    messages = build_insight_messages(
+        stats,
+        videos,
+        vocab,
+        system_prompt=cfg.system_prompt,
+        user_prompt_template=cfg.user_prompt_template,
+    )
     parsed, _tokens = await _call_json_retry(
         cfg.model,
         messages,

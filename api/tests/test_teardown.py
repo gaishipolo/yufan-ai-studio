@@ -1868,11 +1868,13 @@ def test_teardown_llm_settings_defaults_save_and_runtime(
                 ]
                 assert all(not s.customized and s.settings.model == "" for s in states.values())
                 assert states["translate"].settings.system_prompt.startswith("你是翻译助手")
+                assert "{{lines_json}}" in states["translate"].settings.user_prompt_template
                 saved = await save_feature_state(
                     session,
                     "translate",
                     model="tdtest/text",
                     system_prompt="自定义翻译提示词",
+                    user_prompt_template="自定义模板 {{lines_json}}",
                     temperature=0.6,
                     max_tokens=1234,
                     actor="tester",
@@ -1881,6 +1883,7 @@ def test_teardown_llm_settings_defaults_save_and_runtime(
                 again = (await read_all_feature_states(session))["translate"]
                 assert again.customized
                 assert again.settings.system_prompt == "自定义翻译提示词"
+                assert again.settings.user_prompt_template == "自定义模板 {{lines_json}}"
                 assert again.settings.temperature == 0.6
                 assert again.settings.max_tokens == 1234
 
@@ -1893,8 +1896,17 @@ def test_teardown_llm_settings_defaults_save_and_runtime(
         with pytest.raises(ValueError):
             validate_model_for_feature("translate", "nope/missing")
 
+        # 占位符校验与渲染
+        with pytest.raises(ValueError, match="{{nope}}"):
+            llm_settings.validate_user_prompt_template("translate", "x {{nope}}")
+        assert (
+            llm_settings.render_user_prompt("translate", "T {{lines_json}}", {"lines_json": "[1]"})
+            == "T [1]"
+        )
+
         cfg = runtime_config("translate", {}, auto_model="tdtest/text")
         assert cfg.model == "tdtest/text" and cfg.temperature == 0.2 and cfg.max_tokens == 3000
+        assert "{{lines_json}}" in cfg.user_prompt_template
         saved_state = {
             "translate": FeatureState(
                 FeatureSettings(
@@ -1920,6 +1932,18 @@ def test_teardown_llm_settings_defaults_save_and_runtime(
                         "translate",
                         model="",
                         system_prompt="   ",
+                        user_prompt_template="{{lines_json}}",
+                        temperature=0.2,
+                        max_tokens=100,
+                        actor="tester",
+                    )
+                with pytest.raises(BadRequest, match="未知占位符"):
+                    await save_feature_state(
+                        session,
+                        "translate",
+                        model="",
+                        system_prompt="ok",
+                        user_prompt_template="x {{nope}}",
                         temperature=0.2,
                         max_tokens=100,
                         actor="tester",
@@ -1979,14 +2003,25 @@ def test_teardown_llm_debug_options_save_and_run(
         tr = data["features"][0]
         assert tr["customized"] is False and tr["model"] == "" and tr["requiresImage"] is False
         assert tr["defaultMaxTokens"] == 3000 and tr["defaultSystemPrompt"]
+        assert "{{lines_json}}" in tr["defaultUserPromptTemplate"]
+        assert tr["userPromptTemplate"] == tr["defaultUserPromptTemplate"]
+        assert tr["placeholders"] == ["lines_json"]
         vis = data["features"][1]
+        assert "shots_json" not in vis["placeholders"]
+        assert "shot_fields" in vis["placeholders"]
         assert vis["requiresImage"] is True
         assert any(x["id"] == report_id for x in data["reports"])
         assert len(data["templates"]) >= 1
 
         bad = client.put(
             api + "/teardown/llm-debug/features/nope",
-            json={"model": "", "systemPrompt": "x", "temperature": 0.2, "maxTokens": 100},
+            json={
+                "model": "",
+                "systemPrompt": "x",
+                "userPromptTemplate": "{{lines_json}}",
+                "temperature": 0.2,
+                "maxTokens": 100,
+            },
         )
         assert bad.status_code == 400
         bad = client.put(
@@ -1994,17 +2029,32 @@ def test_teardown_llm_debug_options_save_and_run(
             json={
                 "model": "tdtest/text",
                 "systemPrompt": "x",
+                "userPromptTemplate": llm_settings.defaults_for(
+                    "visual"
+                ).user_prompt_template,
                 "temperature": 0.2,
                 "maxTokens": 100,
             },
         )
         assert bad.status_code == 400 and "图片" in bad.text
+        bad = client.put(
+            api + "/teardown/llm-debug/features/translate",
+            json={
+                "model": "",
+                "systemPrompt": "x",
+                "userPromptTemplate": "x {{nope}}",
+                "temperature": 0.2,
+                "maxTokens": 100,
+            },
+        )
+        assert bad.status_code == 400 and "未知占位符" in bad.text
 
         saved = client.put(
             api + "/teardown/llm-debug/features/translate",
             json={
                 "model": "tdtest/text",
                 "systemPrompt": "SYS-SAVED",
+                "userPromptTemplate": "SAVED-TPL {{lines_json}}",
                 "temperature": 0.5,
                 "maxTokens": 1500,
             },
@@ -2012,9 +2062,11 @@ def test_teardown_llm_debug_options_save_and_run(
         assert saved.status_code == 200, saved.text
         saved_data = saved.json()["data"]
         assert saved_data["customized"] is True and saved_data["systemPrompt"] == "SYS-SAVED"
+        assert saved_data["userPromptTemplate"] == "SAVED-TPL {{lines_json}}"
         assert saved_data["model"] == "tdtest/text" and saved_data["maxTokens"] == 1500
         again = client.get(api + "/teardown/llm-debug/options").json()["data"]["features"][0]
         assert again["customized"] is True and again["systemPrompt"] == "SYS-SAVED"
+        assert again["userPromptTemplate"] == "SAVED-TPL {{lines_json}}"
 
         def run(payload: dict[str, Any]) -> dict[str, Any]:
             resp = client.post(api + "/teardown/llm-debug/run", json=payload)
@@ -2027,9 +2079,29 @@ def test_teardown_llm_debug_options_save_and_run(
             "temperature": 0.7,
             "maxTokens": 777,
         }
-        out = run({"feature": "translate", **base_settings, "lines": ["hello", "world"]})
+
+        def run_feature(
+            feature: str, sample: dict[str, Any], **overrides: Any
+        ) -> dict[str, Any]:
+            payload: dict[str, Any] = {
+                "feature": feature,
+                **base_settings,
+                "userPromptTemplate": llm_settings.defaults_for(
+                    feature
+                ).user_prompt_template,
+                **sample,
+                **overrides,
+            }
+            return run(payload)
+
+        out = run_feature(
+            "translate",
+            {"lines": ["hello", "world"]},
+            userPromptTemplate="TPL {{lines_json}}",
+        )
         assert out["ok"] is True and out["parsed"]["translations"] == ["你好"]
-        assert out["systemPrompt"] == "SYS-RUN" and "hello" in out["userPrompt"]
+        assert out["systemPrompt"] == "SYS-RUN"
+        assert out["userPrompt"] == 'TPL ["hello", "world"]'
         assert out["usage"]["totalTokens"] == 8 and out["model"] == "tdtest/text"
         req = captured[-1]
         assert req.model == "tdtest/text"
@@ -2039,9 +2111,27 @@ def test_teardown_llm_debug_options_save_and_run(
         # 空行被忽略；没有任何行是输入错误 400
         empty = client.post(
             api + "/teardown/llm-debug/run",
-            json={"feature": "translate", **base_settings, "lines": ["  "]},
+            json={
+                "feature": "translate",
+                **base_settings,
+                "userPromptTemplate": llm_settings.defaults_for(
+                    "translate"
+                ).user_prompt_template,
+                "lines": ["  "],
+            },
         )
         assert empty.status_code == 400
+        # 未知占位符在调用模型前就被拒绝
+        unknown = client.post(
+            api + "/teardown/llm-debug/run",
+            json={
+                "feature": "translate",
+                **base_settings,
+                "userPromptTemplate": "x {{bad_placeholder}}",
+                "lines": ["hi"],
+            },
+        )
+        assert unknown.status_code == 400 and "未知占位符" in unknown.text
 
         brief = {"productName": "产品A", "sellingPoints": "轻便、防水", "durationSec": 20}
         structured = [
@@ -2078,20 +2168,29 @@ def test_teardown_llm_debug_options_save_and_run(
             ),
         ]
         for feature, sample, marker in structured:
-            out = run({"feature": feature, **base_settings, **sample})
+            out = run_feature(feature, sample)
             assert out["ok"] is True, (feature, out.get("error"))
             assert marker in out["userPrompt"], feature
             assert out["systemPrompt"] == "SYS-RUN", feature
 
+        # 自定义用户指令模板：占位符按样例数据渲染
+        out = run_feature(
+            "macro",
+            {"reportId": report_id},
+            userPromptTemplate=(
+                "CUSTOM {{shot_count}} 镜 {{duration_sec}}s\n"
+                "{{structure_tags}}\n{{shots_json}}"
+            ),
+        )
+        assert out["userPrompt"].startswith("CUSTOM 1 镜 10.00s")
+        assert "t-01=场景钩子" in out["userPrompt"]
+        assert '"functionTags": ["产品展示"]' in out["userPrompt"]
+
         image_b64 = base64.b64encode(b"fake-png-bytes").decode()
-        out = run(
-            {
-                "feature": "visual",
-                **base_settings,
-                "model": "tdtest/vision",
-                "imageBase64": "data:image/png;base64," + image_b64,
-                "transcript": "台词",
-            }
+        out = run_feature(
+            "visual",
+            {"imageBase64": "data:image/png;base64," + image_b64, "transcript": "台词"},
+            model="tdtest/vision",
         )
         assert out["ok"] is True and out["hasImage"] is True
         assert "[图片 image/png" in out["userPrompt"]
@@ -2110,7 +2209,7 @@ def test_teardown_llm_debug_options_save_and_run(
             )
 
         monkeypatch.setattr(llm_debug, "llm_complete", bad_complete)
-        out = run({"feature": "translate", **base_settings, "lines": ["hello"]})
+        out = run_feature("translate", {"lines": ["hello"]})
         assert out["ok"] is False and out["rawOutput"] == "not json"
         assert "截断" in out["error"] and out["model"] == "tdtest/text"
     finally:
@@ -2153,6 +2252,7 @@ def test_generate_script_uses_feature_settings(monkeypatch: pytest.MonkeyPatch) 
             FeatureSettings(
                 model="tdtest/text",
                 system_prompt="SCRIPT-SYS",
+                user_prompt_template="SCRIPT-TPL {{shot_count}};{{duration_sec}}",
                 temperature=0.3,
                 max_tokens=1111,
             ),
@@ -2162,6 +2262,7 @@ def test_generate_script_uses_feature_settings(monkeypatch: pytest.MonkeyPatch) 
             FeatureSettings(
                 model="tdtest/vision",
                 system_prompt="PROMPT-SYS",
+                user_prompt_template="PROMPT-TPL {{payload_json}}",
                 temperature=0.8,
                 max_tokens=2222,
             ),
@@ -2184,5 +2285,8 @@ def test_generate_script_uses_feature_settings(monkeypatch: pytest.MonkeyPatch) 
     assert body["video_prompt"] == "【总体描述】测试"
     assert calls[0][0] == "tdtest/text" and calls[0][2] == 1111 and calls[0][3] == 0.3
     assert calls[0][1][0].content == "SCRIPT-SYS"
+    assert calls[0][1][1].content == "SCRIPT-TPL 1;5"
     assert calls[1][0] == "tdtest/vision" and calls[1][2] == 2222 and calls[1][3] == 0.8
     assert calls[1][1][0].content == "PROMPT-SYS"
+    assert calls[1][1][1].content.startswith("PROMPT-TPL {")
+    assert "referenceTitle" in calls[1][1][1].content

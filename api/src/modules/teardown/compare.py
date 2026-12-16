@@ -13,8 +13,10 @@ from typing import Any
 
 from infra.llm import LlmMessage
 from modules.teardown.llm_settings import (
+    COMPARE_OUTPUT_SHAPE,
     FeatureState,
     defaults_for,
+    render_user_prompt,
     runtime_config,
     saved_model,
 )
@@ -109,26 +111,23 @@ def build_compare_messages(
     right_result: dict[str, Any],
     stage_summaries: dict[str, dict[str, str]],
     system_prompt: str = "",
+    user_prompt_template: str = "",
 ) -> list[LlmMessage]:
     payload = {
         "A": _brief_report(left_title, left_result),
         "B": _brief_report(right_title, right_result),
         "stageSummaries": stage_summaries,
     }
-    system = system_prompt or defaults_for("compare").system_prompt
-    user = (
-        "下面是两条视频的拆解报告摘要（JSON）以及按阶段（opening 开头 / middle 中段 / "
-        "ending 结尾 / unmarked 未标阶段）整理好的阶段摘要：\n"
-        + json.dumps(payload, ensure_ascii=False)
-        + "\n\n请输出 JSON 对象，包含：\n"
-        "1. summary：总体对比总结（150 字以内，说明两条在结构链路、钩子、"
-        "卖点举证与引导上的核心异同）\n"
-        "2. stageDiffs：数组，4 项，分别对应 opening / middle / ending / unmarked，每项 "
-        '{"stage":"opening","diff":"该阶段两条的具体差异"}；没有该阶段就说明哪边缺失\n'
-        "3. learnings：2-4 条可复用的共性打法\n"
-        "4. suggestions：2-4 条可执行的借鉴建议（说明 A 可借鉴 B 什么、B 可借鉴 A 什么）\n"
-        '输出形状：{"summary":"...","stageDiffs":[{"stage":"opening","diff":"..."}],'
-        '"learnings":["..."],"suggestions":["..."]}'
+    defaults = defaults_for("compare")
+    template = user_prompt_template or defaults.user_prompt_template
+    system = system_prompt or defaults.system_prompt
+    user = render_user_prompt(
+        "compare",
+        template,
+        {
+            "payload_json": json.dumps(payload, ensure_ascii=False),
+            "output_shape": COMPARE_OUTPUT_SHAPE,
+        },
     )
     return [
         LlmMessage(role="system", content=system),
@@ -204,6 +203,7 @@ async def generate_conclusion(
         right_result=right_result,
         stage_summaries=stage_summaries,
         system_prompt=cfg.system_prompt,
+        user_prompt_template=cfg.user_prompt_template,
     )
     parsed, _tokens = await _call_json_retry(
         cfg.model,

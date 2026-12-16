@@ -33497,6 +33497,12 @@
             "minLength": 1,
             "title": "Systemprompt"
           },
+          "userPromptTemplate": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Userprompttemplate"
+          },
           "temperature": {
             "type": "number",
             "maximum": 2.0,
@@ -33668,7 +33674,8 @@
         "type": "object",
         "required": [
           "feature",
-          "systemPrompt"
+          "systemPrompt",
+          "userPromptTemplate"
         ],
         "title": "TeardownLlmDebugIn"
       },
@@ -33901,6 +33908,17 @@
             "type": "string",
             "title": "Defaultsystemprompt"
           },
+          "defaultUserPromptTemplate": {
+            "type": "string",
+            "title": "Defaultuserprompttemplate"
+          },
+          "placeholders": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Placeholders"
+          },
           "defaultTemperature": {
             "type": "number",
             "title": "Defaulttemperature"
@@ -33917,6 +33935,10 @@
           "systemPrompt": {
             "type": "string",
             "title": "Systemprompt"
+          },
+          "userPromptTemplate": {
+            "type": "string",
+            "title": "Userprompttemplate"
           },
           "temperature": {
             "type": "number",
@@ -33937,9 +33959,11 @@
           "key",
           "label",
           "defaultSystemPrompt",
+          "defaultUserPromptTemplate",
           "defaultTemperature",
           "defaultMaxTokens",
           "systemPrompt",
+          "userPromptTemplate",
           "temperature",
           "maxTokens"
         ],
@@ -33959,6 +33983,12 @@
             "minLength": 1,
             "title": "Systemprompt"
           },
+          "userPromptTemplate": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Userprompttemplate"
+          },
           "temperature": {
             "type": "number",
             "maximum": 2.0,
@@ -33976,7 +34006,8 @@
         },
         "type": "object",
         "required": [
-          "systemPrompt"
+          "systemPrompt",
+          "userPromptTemplate"
         ],
         "title": "TeardownLlmSettingsIn"
       },

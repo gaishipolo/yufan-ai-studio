@@ -45,6 +45,7 @@ const MAX_INSIGHT_REPORTS = 20;
 interface FormState {
   model: string;
   systemPrompt: string;
+  userPromptTemplate: string;
   temperature: string;
   maxTokens: string;
 }
@@ -71,6 +72,7 @@ function formOf(feature: TeardownLlmFeatureOut): FormState {
   return {
     model: feature.model ?? '',
     systemPrompt: feature.systemPrompt,
+    userPromptTemplate: feature.userPromptTemplate,
     temperature: String(feature.temperature),
     maxTokens: String(feature.maxTokens),
   };
@@ -200,6 +202,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
   const [form, setForm] = useState<FormState>({
     model: '',
     systemPrompt: '',
+    userPromptTemplate: '',
     temperature: '0.2',
     maxTokens: '4000',
   });
@@ -349,11 +352,16 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
   const parseCommon = (): {
     model: string;
     systemPrompt: string;
+    userPromptTemplate: string;
     temperature: number;
     maxTokens: number;
   } | null => {
     if (!form.systemPrompt.trim()) {
       setLocalError('System prompt 不能为空');
+      return null;
+    }
+    if (!form.userPromptTemplate.trim()) {
+      setLocalError('用户指令模板不能为空');
       return null;
     }
     const temperature = Number(form.temperature);
@@ -366,7 +374,13 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
       setLocalError('max tokens 必须是 1–' + String(MAX_TOKENS_LIMIT) + ' 的整数');
       return null;
     }
-    return { model: form.model, systemPrompt: form.systemPrompt, temperature, maxTokens };
+    return {
+      model: form.model,
+      systemPrompt: form.systemPrompt,
+      userPromptTemplate: form.userPromptTemplate,
+      temperature,
+      maxTokens,
+    };
   };
 
   const buildBrief = (): NonNullable<TeardownLlmDebugIn['brief']> | null => {
@@ -528,6 +542,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     setForm({
       model: '',
       systemPrompt: feature.defaultSystemPrompt,
+      userPromptTemplate: feature.defaultUserPromptTemplate,
       temperature: String(feature.defaultTemperature),
       maxTokens: String(feature.defaultMaxTokens),
     });
@@ -662,10 +677,31 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
             <textarea
               id="td-llm-system"
               aria-label="System prompt"
-              className={cn(TEXTAREA_CLASS, 'min-h-[160px]')}
+              className={cn(TEXTAREA_CLASS, 'min-h-[100px]')}
               value={form.systemPrompt}
               onChange={(event) => patchForm({ systemPrompt: event.target.value })}
             />
+          </FormField>
+
+          <FormField label="用户指令模板" htmlFor="td-llm-user-template">
+            <textarea
+              id="td-llm-user-template"
+              aria-label="用户指令模板"
+              className={cn(TEXTAREA_CLASS, 'min-h-[220px]')}
+              value={form.userPromptTemplate}
+              onChange={(event) => patchForm({ userPromptTemplate: event.target.value })}
+            />
+            <p className="mt-1 text-micro text-ink-mute">
+              用双大括号占位符注入数据，例如{' '}
+              {(feature.placeholders ?? []).map((name, index) => (
+                <span key={name}>
+                  {index > 0 ? '、' : ''}
+                  <code>{'{{' + name + '}}'}</code>
+                </span>
+              ))}
+              {(feature.placeholders ?? []).length === 0 ? '（本功能无可用占位符）' : ''}
+              ；未识别的占位符会在保存或运行前报错。
+            </p>
           </FormField>
 
           <section

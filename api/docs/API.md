@@ -4114,6 +4114,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `model` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
 
@@ -4127,10 +4128,13 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `description` | `string` | 否 |  |
 | `requiresImage` | `boolean` | 否 |  |
 | `defaultSystemPrompt` | `string` | 是 |  |
+| `defaultUserPromptTemplate` | `string` | 是 |  |
+| `placeholders` | `string[]` | 否 |  |
 | `defaultTemperature` | `number` | 是 |  |
 | `defaultMaxTokens` | `number` | 是 |  |
 | `model` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
 | `maxTokens` | `number` | 是 |  |
 | `customized` | `boolean` | 否 |  |
@@ -4159,6 +4163,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `feature` | `string` | 是 |  |
 | `model` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
 | `lines` | `string[]` | 否 |  |
@@ -11395,6 +11400,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `feature` | `string` | 是 |  |
 | `model` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
 | `lines` | `string[]` | 否 |  |
@@ -11490,10 +11496,13 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `description` | `string` | 否 |  |
 | `requiresImage` | `boolean` | 否 |  |
 | `defaultSystemPrompt` | `string` | 是 |  |
+| `defaultUserPromptTemplate` | `string` | 是 |  |
+| `placeholders` | `string[]` | 否 |  |
 | `defaultTemperature` | `number` | 是 |  |
 | `defaultMaxTokens` | `number` | 是 |  |
 | `model` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
 | `maxTokens` | `number` | 是 |  |
 | `customized` | `boolean` | 否 |  |
@@ -11504,6 +11513,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `model` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
 

@@ -34,6 +34,7 @@ from modules.teardown.llm_settings import (
     read_all_feature_states,
     save_feature_state,
     validate_model_for_feature,
+    validate_user_prompt_template,
 )
 from modules.teardown.models import (
     TeardownItem,
@@ -86,10 +87,13 @@ def _feature_out(spec_key: str, state: FeatureState) -> TeardownLlmFeatureOut:
         description=spec.description,
         requires_image=spec.requires_image,
         default_system_prompt=spec.default_system_prompt,
+        default_user_prompt_template=spec.default_user_prompt_template,
+        placeholders=list(spec.placeholders),
         default_temperature=spec.default_temperature,
         default_max_tokens=spec.default_max_tokens,
         model=state.settings.model,
         system_prompt=state.settings.system_prompt,
+        user_prompt_template=state.settings.user_prompt_template,
         temperature=state.settings.temperature,
         max_tokens=state.settings.max_tokens,
         customized=state.customized,
@@ -175,6 +179,7 @@ async def save_feature(
         feature,
         model=payload.model,
         system_prompt=payload.system_prompt,
+        user_prompt_template=payload.user_prompt_template,
         temperature=payload.temperature,
         max_tokens=payload.max_tokens,
         actor=actor,
@@ -311,7 +316,11 @@ async def _translate_debug_messages(
     lines = [line.strip() for line in payload.lines if line and line.strip()]
     if not lines:
         raise BadRequest("请填写待翻译的台词（一行一句）")
-    return _translate_messages(lines, system_prompt=payload.system_prompt)
+    return _translate_messages(
+        lines,
+        system_prompt=payload.system_prompt,
+        user_prompt_template=payload.user_prompt_template,
+    )
 
 
 async def _visual_debug_messages(
@@ -370,6 +379,7 @@ async def _visual_debug_messages(
         spec=spec,
         function_tags=function_tags,
         system_prompt=payload.system_prompt,
+        user_prompt_template=payload.user_prompt_template,
         image_media_type=media_type,
     )
 
@@ -447,6 +457,7 @@ async def _macro_debug_messages(
         structure_tags=structure_tags,
         video_groups=video_groups,
         system_prompt=payload.system_prompt,
+        user_prompt_template=payload.user_prompt_template,
     )
 
 
@@ -481,6 +492,7 @@ async def _compare_debug_messages(
         right_result=right_result,
         stage_summaries=stage_summaries,
         system_prompt=payload.system_prompt,
+        user_prompt_template=payload.user_prompt_template,
     )
 
 
@@ -518,7 +530,11 @@ async def _insight_debug_messages(
         vocab: dict[str, Any] = {"tags": vocab_tags, "groups": vocab_groups}
         stats = aggregate_insights(videos, vocab)
         return build_insight_messages(
-            stats, videos, vocab, system_prompt=payload.system_prompt
+            stats,
+            videos,
+            vocab,
+            system_prompt=payload.system_prompt,
+            user_prompt_template=payload.user_prompt_template,
         )
     if not payload.videos_json.strip():
         raise BadRequest("请选择已有拆解报告，或填写视频要点 JSON")
@@ -530,7 +546,13 @@ async def _insight_debug_messages(
         if payload.stats_json.strip()
         else aggregate_insights(videos, None)
     )
-    return build_insight_messages(stats, videos, None, system_prompt=payload.system_prompt)
+    return build_insight_messages(
+        stats,
+        videos,
+        None,
+        system_prompt=payload.system_prompt,
+        user_prompt_template=payload.user_prompt_template,
+    )
 
 
 async def _script_debug_messages(
@@ -557,6 +579,7 @@ async def _script_debug_messages(
         duration_sec=duration,
         insight_notes=notes,
         system_prompt=payload.system_prompt,
+        user_prompt_template=payload.user_prompt_template,
     )
 
 
@@ -596,6 +619,7 @@ async def _prompt_debug_messages(
         script=script_body,
         insight_notes=notes,
         system_prompt=payload.system_prompt,
+        user_prompt_template=payload.user_prompt_template,
     )
 
 
@@ -661,6 +685,10 @@ async def run_debug(
     """跑一次真实模型调用并返回提示词/原始输出/解析结果；不写任何业务表。"""
     feature = payload.feature
     feature_spec(feature)
+    try:
+        validate_user_prompt_template(feature, payload.user_prompt_template)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
     model = _resolve_debug_model(feature, payload.model)
     messages = await _BUILDERS[feature](session, payload)
     system_prompt, user_prompt, has_image = _split_prompts(messages)

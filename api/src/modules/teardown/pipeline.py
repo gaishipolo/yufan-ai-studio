@@ -39,8 +39,11 @@ from infra.llm.providers.source import (
 )
 from infra.runtime_settings.resolve import get_resolver
 from modules.teardown.llm_settings import (
+    MACRO_OUTPUT_SHAPE,
+    VISUAL_OUTPUT_SHAPE,
     FeatureState,
     defaults_for,
+    render_user_prompt,
     runtime_config,
     saved_model,
 )
@@ -406,26 +409,26 @@ def _visual_messages(
     spec: dict[str, Any],
     function_tags: Sequence[dict[str, Any]],
     system_prompt: str = "",
+    user_prompt_template: str = "",
     image_media_type: str = "image/jpeg",
 ) -> list[LlmMessage]:
     tag_rows = "、".join(f"{t['id']}={t['name']}" for t in function_tags)
-    system = system_prompt or defaults_for("visual").system_prompt
-    user_text = (
-        f"这是视频的第 {shot.index} 个镜头"
-        f"（{shot.start_sec:.2f}s - {shot.end_sec:.2f}s）的关键帧。\n"
-        f"模板分析指导：{spec.get('analysis_guidance', '')}\n"
-        f"本镜头口播（可能为空，仅作参考）：{transcript or '（无）'}\n\n"
-        f"请严格按模板字段输出 JSON：\n"
-        "1. fields：逐镜头字段，键必须来自下面定义，值为中文字符串：\n"
-        f"{_shot_fields_text(spec)}\n"
-        "2. provenSellingPoints：画面/台词能证明的卖点（一句话；"
-        "没有证据就写「无明确卖点证明」）\n"
-        "3. onScreenText：画面中真实可见的文字/字幕/贴纸，字符串数组；"
-        "没有就给 []，不要臆造\n"
-        "4. functionTags：从下列功能标签里选 1-3 个最贴切的标签 id，数组："
-        f"{tag_rows or '（无）'}\n\n"
-        '输出形状：{"fields":{"visual":"...","scene":"...","character":"..."},'
-        '"provenSellingPoints":"...","onScreenText":["..."],"functionTags":["t-34"]}'
+    defaults = defaults_for("visual")
+    template = user_prompt_template or defaults.user_prompt_template
+    system = system_prompt or defaults.system_prompt
+    user_text = render_user_prompt(
+        "visual",
+        template,
+        {
+            "shot_index": str(shot.index),
+            "start_sec": f"{shot.start_sec:.2f}",
+            "end_sec": f"{shot.end_sec:.2f}",
+            "analysis_guidance": str(spec.get("analysis_guidance", "") or ""),
+            "transcript": transcript or "（无）",
+            "shot_fields": _shot_fields_text(spec),
+            "function_tags": tag_rows or "（无）",
+            "output_shape": VISUAL_OUTPUT_SHAPE,
+        },
     )
     return [
         LlmMessage(role="system", content=system),
@@ -439,19 +442,20 @@ def _visual_messages(
     ]
 
 
-def _translate_messages(lines: Sequence[str], *, system_prompt: str = "") -> list[LlmMessage]:
+def _translate_messages(
+    lines: Sequence[str], *, system_prompt: str = "", user_prompt_template: str = ""
+) -> list[LlmMessage]:
     payload = json.dumps(list(lines), ensure_ascii=False)
+    defaults = defaults_for("translate")
+    template = user_prompt_template or defaults.user_prompt_template
     return [
         LlmMessage(
             role="system",
-            content=system_prompt or defaults_for("translate").system_prompt,
+            content=system_prompt or defaults.system_prompt,
         ),
         LlmMessage(
             role="user",
-            content=(
-                "把下面 JSON 数组的每一句翻译成中文，保持顺序与句数，只输出："
-                f'{{"translations":["..."]}}\n{payload}'
-            ),
+            content=render_user_prompt("translate", template, {"lines_json": payload}),
         ),
     ]
 
@@ -464,6 +468,7 @@ def _macro_messages(
     structure_tags: Sequence[dict[str, Any]],
     video_groups: Sequence[dict[str, Any]],
     system_prompt: str = "",
+    user_prompt_template: str = "",
 ) -> list[LlmMessage]:
     structure_rows = "、".join(
         f"{t['id']}={t['name']}（{t.get('stage') or '未标阶段'}）" for t in structure_tags
@@ -480,23 +485,23 @@ def _macro_messages(
             f"- {field.get('key')}（{field.get('label')}，{kind}）：{field.get('instruction', '')}"
         )
     shots_text = json.dumps(list(shots), ensure_ascii=False)
-    system = system_prompt or defaults_for("macro").system_prompt
-    user_text = (
-        f"视频总时长：{duration_sec:.2f} 秒，共 {len(shots)} 个镜头。\n"
-        f"整体拆解指导：{spec.get('analysis_guidance', '')}\n"
-        f"结构分段说明：{spec.get('structure_instruction', '')}\n\n"
-        f"逐镜头分析（JSON）：\n{shots_text}\n\n"
-        "1. structureSegments：按叙事功能把全片切成若干连续段落（可跨镜头，覆盖 0 到 "
-        f"{duration_sec:.2f} 秒），每段给出 startSec/endSec，并从下列结构标签里选一个 "
-        "tagId；没有合适标签就填 null：\n"
-        f"{structure_rows or '（无）'}\n"
-        f"2. videoFields：整条字段，键必须来自下面定义：\n"
-        + ("\n".join(field_rows) or "（无）")
-        + "\n"
-        "3. videoTags：从下列整条标签组里选择，键为标签组 id，值为标签 id 数组"
-        "（只能选给定标签；没有合适的给 []）：\n" + ("\n".join(group_rows) or "（无）") + "\n\n"
-        '输出形状：{"structureSegments":[{"startSec":0,"endSec":3.2,"tagId":"t-02"}],'
-        '"videoFields":{"hook_5s":"..."},"videoTags":{"g-form":["t-14"]}}'
+    defaults = defaults_for("macro")
+    template = user_prompt_template or defaults.user_prompt_template
+    system = system_prompt or defaults.system_prompt
+    user_text = render_user_prompt(
+        "macro",
+        template,
+        {
+            "duration_sec": f"{duration_sec:.2f}",
+            "shot_count": str(len(shots)),
+            "analysis_guidance": str(spec.get("analysis_guidance", "") or ""),
+            "structure_instruction": str(spec.get("structure_instruction", "") or ""),
+            "shots_json": shots_text,
+            "structure_tags": structure_rows or "（无）",
+            "video_fields": "\n".join(field_rows) or "（无）",
+            "video_groups": "\n".join(group_rows) or "（无）",
+            "output_shape": MACRO_OUTPUT_SHAPE,
+        },
     )
     return [
         LlmMessage(role="system", content=system),
@@ -721,6 +726,7 @@ async def run_pipeline(
                     _translate_messages(
                         [seg["original"] for seg in raw_segments],
                         system_prompt=translate_cfg.system_prompt,
+                        user_prompt_template=translate_cfg.user_prompt_template,
                     ),
                     max_tokens=translate_cfg.max_tokens,
                     deadline=deadline,
@@ -778,6 +784,7 @@ async def run_pipeline(
                 spec=template_spec,
                 function_tags=function_tags,
                 system_prompt=visual_cfg.system_prompt,
+                user_prompt_template=visual_cfg.user_prompt_template,
             )
             try:
                 parsed, tokens = await _call_json_retry(
@@ -871,6 +878,7 @@ async def run_pipeline(
             structure_tags=structure_tags,
             video_groups=video_groups,
             system_prompt=macro_cfg.system_prompt,
+            user_prompt_template=macro_cfg.user_prompt_template,
         ),
         max_tokens=macro_cfg.max_tokens,
         deadline=deadline,
