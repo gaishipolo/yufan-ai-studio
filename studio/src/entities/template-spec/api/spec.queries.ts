@@ -5,6 +5,10 @@ import type {
   modules__template_pack__spec_schema__TagIn,
   modules__template_pack__spec_schema__TagParentIn,
 } from '@/shared/api/schema';
+import type {
+  SpecDateField,
+  SpecSortKey,
+} from '@/entities/template-spec/model/specFilters';
 import { specApi } from './spec.api';
 
 /** 列表与详情共用一个前缀；发布/停用会改状态，失效范围覆盖同前缀。 */
@@ -55,18 +59,45 @@ export function useSpecLimits() {
 /** 模板库（填表）的两个集合：已发布、测试中。 */
 export type LibraryStatus = 'published' | 'testing';
 
+export interface PublishedSpecsOptions {
+  sort?: SpecSortKey;
+  dateField?: SpecDateField;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
 /** 模板库（填表）读的是**已发布 / 测试中**的规格，与「我的草稿」不是一个集合。 */
 export function usePublishedSpecs(
   tagIds: string[] = [],
   status: LibraryStatus = 'published',
+  options: PublishedSpecsOptions = {},
 ) {
   const owner = useSessionStore(s => s.subject.id);
+  const sort = options.sort ?? '-updatedAt';
+  const dateFrom = options.dateFrom ?? '';
+  const dateTo = options.dateTo ?? '';
+  const hasRange = Boolean(dateFrom || dateTo);
+  const rangeField: SpecDateField = options.dateField ?? 'updatedAt';
+  const dateField = hasRange ? rangeField : '';
   return useQuery({
-    queryKey: [...specKeys.all(owner), 'published', status, tagIds],
+    queryKey: [
+      ...specKeys.all(owner),
+      'published',
+      status,
+      tagIds,
+      sort,
+      dateField,
+      dateFrom,
+      dateTo,
+    ],
     queryFn: () =>
       specApi.published({
         status,
         tagIds: tagIds.length ? tagIds : undefined,
+        sort,
+        ...(hasRange
+          ? {dateField: rangeField, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined}
+          : {}),
         pageSize: 100,
       }),
     /* 切标签只换筛选，保留上一份结果；切状态是换集合，不能用上一状态的数据顶替。

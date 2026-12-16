@@ -940,7 +940,7 @@ def test_scene_boundaries_table_upgrades_and_downgrades(migrated: Path) -> None:
     command.upgrade(config, "head")
     assert table_exists()
     heads = ScriptDirectory.from_config(config).get_heads()
-    assert heads == ["b8f3c1d2e4a5"], heads
+    assert heads == ["c7e2a9f4d1b8"], heads
 
 
 def test_cut_effects_column_is_nullable_and_old_rows_stay_null(
@@ -1084,3 +1084,142 @@ def test_render_error_detail_column_is_nullable_and_old_rows_stay_null(
 
     assert detail == (None,), "旧数据升级后 error_detail 必须是 NULL"
     assert columns["error_detail"] == 0, "error_detail 必须允许 NULL"
+
+
+def test_template_first_published_at_backfill_and_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """模板 `first_published_at`：加列、回填、降级删列、再升级恢复。
+
+    回填口径：仅有公开发布过历史的行（`published_at IS NOT NULL AND
+    current_version > 0`）才填；值为「所有版本里最早的 published_at」，
+    没有版本行时退回 head 的 published_at。仅测试中 / 草稿必须保持 NULL。
+    """
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "first-published.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    parent = "b8f3c1d2e4a5"
+    expected = {
+        "spec-a": "2026-11-20",
+        "spec-b": "2026-12-01",
+        "spec-c": None,
+        "spec-d": "2026-12-02",
+        "spec-e": None,
+    }
+    try:
+        config = _config()
+        command.upgrade(config, parent)
+
+        conn = sqlite3.connect(db_file)
+        try:
+            before_columns = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_specs)")
+            ]
+            assert "first_published_at" not in before_columns
+
+            specs = [
+                # (id, key, status, current_version, published_at)
+                ("spec-a", "spec-a", "published", 2, "2026-12-05 00:00:00.000000"),
+                ("spec-b", "spec-b", "testing", 1, "2026-12-01 00:00:00.000000"),
+                ("spec-c", "spec-c", "testing", 1, None),
+                ("spec-d", "spec-d", "published", 1, "2026-12-02 00:00:00.000000"),
+                ("spec-e", "spec-e", "draft", 0, None),
+            ]
+            for spec_id, spec_key, status, current_version, published_at in specs:
+                conn.execute(
+                    "INSERT INTO template_specs (id, spec_key, name, description,"
+                    " owner_id, status, draft, revision, fingerprint, current_version,"
+                    " published_at, tag_ids)"
+                    " VALUES (?, ?, ?, '', 'u1', ?, '{}', 1, '', ?, ?, '[]')",
+                    (
+                        spec_id,
+                        spec_key,
+                        spec_key,
+                        status,
+                        current_version,
+                        published_at,
+                    ),
+                )
+
+            versions = [
+                ("ver-a1", "spec-a", 1, "2026-11-20 00:00:00.000000"),
+                ("ver-a2", "spec-a", 2, "2026-12-05 00:00:00.000000"),
+                ("ver-b1", "spec-b", 1, "2026-12-01 00:00:00.000000"),
+                ("ver-c1", "spec-c", 1, "2026-12-10 00:00:00.000000"),
+                # spec-d 没有任何版本行：COALESCE 回退到 head.published_at
+            ]
+            for version_id, spec_id, version, published_at in versions:
+                conn.execute(
+                    "INSERT INTO template_spec_versions (id, spec_id, version, model,"
+                    " allowed_models, params, prompt, random_prompt, demo_asset_id,"
+                    " fingerprint, published_by, published_at)"
+                    " VALUES (?, ?, ?, 'm', '[]', '{}', '', '', NULL, '', 'u1', ?)",
+                    (version_id, spec_id, version, published_at),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+        conn = sqlite3.connect(db_file)
+        try:
+            rows = dict(
+                conn.execute(
+                    "SELECT spec_key, first_published_at FROM template_specs"
+                ).fetchall()
+            )
+            after_columns = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_specs)")
+            ]
+        finally:
+            conn.close()
+
+        def check_rows(values: dict[str, str | None]) -> None:
+            assert set(values) == set(expected), values
+            for spec_key, prefix in expected.items():
+                if prefix is None:
+                    assert values[spec_key] is None, (spec_key, values[spec_key])
+                else:
+                    assert values[spec_key] is not None, spec_key
+                    assert values[spec_key].startswith(prefix), (
+                        spec_key,
+                        values[spec_key],
+                    )
+
+        assert "first_published_at" in after_columns
+        check_rows(rows)
+
+        command.downgrade(config, parent)
+        conn = sqlite3.connect(db_file)
+        try:
+            downgraded_columns = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_specs)")
+            ]
+        finally:
+            conn.close()
+        assert "first_published_at" not in downgraded_columns
+
+        command.upgrade(config, "head")
+        conn = sqlite3.connect(db_file)
+        try:
+            restored_columns = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_specs)")
+            ]
+            restored_rows = dict(
+                conn.execute(
+                    "SELECT spec_key, first_published_at FROM template_specs"
+                ).fetchall()
+            )
+        finally:
+            conn.close()
+        assert "first_published_at" in restored_columns
+        check_rows(restored_rows)
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()

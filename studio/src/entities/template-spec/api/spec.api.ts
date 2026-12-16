@@ -16,6 +16,7 @@ import type {
   TemplateCostModelsOut,
 } from '@/shared/api/schema';
 import { REPEATED_ARRAY } from '@/shared/api/query-params';
+import type { SpecDateField, SpecSortKey } from '@/entities/template-spec/model/specFilters';
 
 /**
  * 模板规格（`docs/TEMPLATE_SPEC.md`）的接口。
@@ -39,6 +40,10 @@ export const specApi = {
     status?: 'published' | 'testing';
     keyword?: string;
     tagIds?: string[];
+    sort?: SpecSortKey;
+    dateField?: SpecDateField;
+    dateFrom?: string;
+    dateTo?: string;
     page?: number;
     pageSize?: number;
   }) =>

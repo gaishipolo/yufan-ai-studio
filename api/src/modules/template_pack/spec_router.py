@@ -13,6 +13,7 @@ create=存草稿、publish=发布/下架。
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
@@ -45,8 +46,10 @@ from modules.template_pack.rewrite_debug_schema import (
 from modules.template_pack.spec_schema import (
     SpecCompileIn,
     SpecCompileOut,
+    SpecDateField,
     SpecLimitsOut,
     SpecPublishOut,
+    SpecSort,
     SpecTagsIn,
     SpecValidateOut,
     TagIn,
@@ -254,6 +257,22 @@ async def list_published_specs(
         Literal["all", "replacement", "generation"],
         Query(description="按模型声明的替换能力筛：replacement / generation / all"),
     ] = "all",
+    sort: SpecSort = Query(
+        default=SpecSort.UPDATED_DESC,
+        description="排序：-updatedAt（默认）/ updatedAt / -firstPublishedAt / firstPublishedAt",
+    ),
+    date_field: Annotated[
+        SpecDateField | None,
+        Query(alias="dateField", description="日期筛选字段：updatedAt（缺省）/ firstPublishedAt"),
+    ] = None,
+    date_from: Annotated[
+        datetime | None,
+        Query(alias="dateFrom", description="起始时间（含），ISO 8601；本地自然日零点转 UTC"),
+    ] = None,
+    date_to: Annotated[
+        datetime | None,
+        Query(alias="dateTo", description="结束时间（不含），ISO 8601；结束日次日零点转 UTC"),
+    ] = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
 ) -> ApiResponse[TemplateSpecListOut]:
@@ -266,6 +285,10 @@ async def list_published_specs(
             keyword=keyword,
             tag_ids=tuple(tag_ids or ()),
             target=target,
+            sort=sort,
+            date_field=date_field,
+            date_from=date_from,
+            date_to=date_to,
             page=page,
             page_size=page_size,
         )

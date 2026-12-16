@@ -64,6 +64,7 @@ function makeSpec(overrides: Partial<TemplateSpecOut> = {}): TemplateSpecOut {
     fingerprint: 'fp-chaoshi',
     currentVersion: 2,
     publishedAt: '2026-11-20T00:00:00Z',
+    firstPublishedAt: '2026-11-20T00:00:00Z',
     disabledAt: null,
     deletedAt: null,
     createdAt: '2026-11-10T00:00:00Z',
@@ -98,6 +99,7 @@ const TESTING = makeSpec({
   fingerprint: 'fp-techan',
   currentVersion: 0,
   publishedAt: null,
+  firstPublishedAt: null,
   usageCount: 0,
   tagIds: [],
   latest: null,
@@ -162,7 +164,18 @@ function makeTag(name: string, parentId?: string): TagOut {
   };
 }
 
-function list(status?: string, keyword?: string): TemplateSpecOut[] {
+interface SpecListFilters {
+  sort?: string;
+  dateField?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+function list(
+  status?: string,
+  keyword?: string,
+  filters: SpecListFilters = {},
+): TemplateSpecOut[] {
   let items = specs.filter((spec) => !spec.deletedAt);
   if (status === 'published') items = items.filter((spec) => spec.status === 'published');
   if (status === 'testing') items = items.filter((spec) => spec.status === 'testing');
@@ -171,6 +184,46 @@ function list(status?: string, keyword?: string): TemplateSpecOut[] {
     items = items.filter((spec) =>
       [spec.name, spec.key, spec.description].some((field) => field.includes(word)),
     );
+  }
+
+  const dateField =
+    filters.dateField === 'firstPublishedAt' ? 'firstPublishedAt' : 'updatedAt';
+  const from = filters.dateFrom ? new Date(filters.dateFrom).getTime() : null;
+  const to = filters.dateTo ? new Date(filters.dateTo).getTime() : null;
+  if (from !== null || to !== null) {
+    items = items.filter((spec) => {
+      const raw = spec[dateField];
+      // firstPublishedAt 为 null（从未公开发布）时按日期筛选直接排除。
+      if (!raw) return false;
+      const value = new Date(raw).getTime();
+      if (Number.isNaN(value)) return false;
+      if (from !== null && !(value >= from)) return false;
+      if (to !== null && !(value < to)) return false;
+      return true;
+    });
+  }
+
+  const sort = filters.sort ?? '-updatedAt';
+  if (sort === 'updatedAt' || sort === '-updatedAt') {
+    const direction = sort === 'updatedAt' ? 1 : -1;
+    items = [...items].sort((a, b) => {
+      const diff = new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
+      if (diff !== 0) return diff * direction;
+      return a.id.localeCompare(b.id);
+    });
+  } else if (sort === 'firstPublishedAt' || sort === '-firstPublishedAt') {
+    const direction = sort === 'firstPublishedAt' ? 1 : -1;
+    items = [...items].sort((a, b) => {
+      const av = a.firstPublishedAt ?? null;
+      const bv = b.firstPublishedAt ?? null;
+      // 空值永远排在最后（升序、降序一致）。
+      if (av === null && bv === null) return a.id.localeCompare(b.id);
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      const diff = new Date(av).getTime() - new Date(bv).getTime();
+      if (diff !== 0) return diff * direction;
+      return a.id.localeCompare(b.id);
+    });
   }
   return items;
 }
@@ -199,7 +252,12 @@ export const routes: MockRoute[] = [
     method: 'GET',
     pattern: /^\/template-specs\/published$/,
     handler: (ctx) => {
-      const items = list(String(ctx.params.status ?? ''), ctx.params.keyword as string | undefined);
+      const items = list(String(ctx.params.status ?? ''), ctx.params.keyword as string | undefined, {
+        sort: ctx.params.sort as string | undefined,
+        dateField: ctx.params.dateField as string | undefined,
+        dateFrom: ctx.params.dateFrom as string | undefined,
+        dateTo: ctx.params.dateTo as string | undefined,
+      });
       return { items, total: items.length };
     },
   },
@@ -295,6 +353,7 @@ export const routes: MockRoute[] = [
       spec.status = 'published';
       spec.currentVersion += 1;
       spec.publishedAt = NOW;
+      spec.firstPublishedAt = spec.firstPublishedAt ?? NOW;
       return { version: spec.currentVersion, spec };
     },
   },
@@ -360,6 +419,7 @@ export const routes: MockRoute[] = [
         revision: 1,
         currentVersion: 0,
         publishedAt: null,
+        firstPublishedAt: null,
         usageCount: 0,
         tagIds: [],
         latest: null,

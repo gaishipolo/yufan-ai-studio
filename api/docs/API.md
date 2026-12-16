@@ -5773,6 +5773,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `deletedAt` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `firstPublishedAt` | `string \| null` | 否 |  |
 | `draft` | `TemplateSpecIn \| null` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
@@ -5917,6 +5918,10 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `keyword` | query | `string` | 否 |  |
 | `tagIds` | query | `string[] | null` | 否 |  |
 | `target` | query | `"all" | "replacement" | "generation"` | 否 | 按模型声明的替换能力筛：replacement / generation / all |
+| `sort` | query | `SpecSort` | 否 | 排序：-updatedAt（默认）/ updatedAt / -firstPublishedAt / firstPublishedAt |
+| `dateField` | query | `SpecDateField | null` | 否 | 日期筛选字段：updatedAt（缺省）/ firstPublishedAt |
+| `dateFrom` | query | `string | null` | 否 | 起始时间（含），ISO 8601；本地自然日零点转 UTC |
+| `dateTo` | query | `string | null` | 否 | 结束时间（不含），ISO 8601；结束日次日零点转 UTC |
 | `page` | query | `number` | 否 |  |
 | `pageSize` | query | `number` | 否 |  |
 
@@ -6105,6 +6110,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `deletedAt` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `firstPublishedAt` | `string \| null` | 否 |  |
 | `draft` | `TemplateSpecIn \| null` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
@@ -6138,6 +6144,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `deletedAt` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `firstPublishedAt` | `string \| null` | 否 |  |
 | `draft` | `TemplateSpecIn \| null` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
@@ -6207,6 +6214,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `deletedAt` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `firstPublishedAt` | `string \| null` | 否 |  |
 | `draft` | `TemplateSpecIn \| null` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
@@ -6336,6 +6344,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `deletedAt` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `firstPublishedAt` | `string \| null` | 否 |  |
 | `draft` | `TemplateSpecIn \| null` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
@@ -6375,6 +6384,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `deletedAt` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `firstPublishedAt` | `string \| null` | 否 |  |
 | `draft` | `TemplateSpecIn \| null` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
@@ -6408,6 +6418,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `deletedAt` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `firstPublishedAt` | `string \| null` | 否 |  |
 | `draft` | `TemplateSpecIn \| null` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
@@ -9200,6 +9211,10 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `textLibraryIds` | `string[]` | 否 |  |
 | `slots` | `CompiledSlotOut[]` | 否 |  |
 
+### `SpecDateField`（枚举）
+
+取值：`updatedAt`、`firstPublishedAt`
+
 ### `SpecGroupIn`
 
 封装容器的名字：`key` 对应槽位上的 `group`，`label` 是作者起的名字。
@@ -9282,6 +9297,10 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `emptyTextFromAnchor` | `boolean` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `position` | `number` | 否 |  |
+
+### `SpecSort`（枚举）
+
+取值：`-updatedAt`、`updatedAt`、`-firstPublishedAt`、`firstPublishedAt`
 
 ### `SpecTagsIn`
 
@@ -9695,6 +9714,7 @@ null 不是 0。
 | `deletedAt` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `firstPublishedAt` | `string \| null` | 否 |  |
 | `draft` | `TemplateSpecIn \| null` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |

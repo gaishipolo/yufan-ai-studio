@@ -81,6 +81,14 @@ export const ShareAction_VALUES = ["share", "revoke"] as const;
 export type ShareTarget = "group" | "team";
 export const ShareTarget_VALUES = ["group", "team"] as const;
 
+/** 取值：updatedAt, firstPublishedAt */
+export type SpecDateField = "updatedAt" | "firstPublishedAt";
+export const SpecDateField_VALUES = ["updatedAt", "firstPublishedAt"] as const;
+
+/** 取值：-updatedAt, updatedAt, -firstPublishedAt, firstPublishedAt */
+export type SpecSort = "-updatedAt" | "updatedAt" | "-firstPublishedAt" | "firstPublishedAt";
+export const SpecSort_VALUES = ["-updatedAt", "updatedAt", "-firstPublishedAt", "firstPublishedAt"] as const;
+
 /** 取值：mine, team, all */
 export type TaskScope = "mine" | "team" | "all";
 export const TaskScope_VALUES = ["mine", "team", "all"] as const;
@@ -3108,6 +3116,7 @@ export interface TemplateSpecOut {
   deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+  firstPublishedAt?: string | null;
   draft?: TemplateSpecIn | null;
   demoAssetId?: string | null;
   tagIds?: string[];

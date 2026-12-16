@@ -1,15 +1,16 @@
 import {QueryClientProvider} from '@tanstack/react-query';
 import { createTestQueryClient } from '@/test/query-client';
-import {render, screen, waitFor, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {TagOut, TemplateSpecOut} from '@/shared/api/schema';
 import {useSessionStore} from '@/shared/access/session';
+import {formatDate, formatDateTime} from '@/shared/lib/format';
 import {SpecLibrary} from './SpecLibrary';
 import {confirmStillValid} from './submitGuard';
 
-const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, publishedStatusCalls, testingState, tagState, estimateState, rangeState, videoItems} = vi.hoisted(() => ({
+const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, publishedStatusCalls, publishedQueryCalls, testingState, tagState, estimateState, rangeState, videoItems} = vi.hoisted(() => ({
   compileMock: vi.fn(),
   createTaskMock: vi.fn(),
   generateImageMock: vi.fn(),
@@ -31,6 +32,12 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
   publishedTagCalls: [] as string[][],
   /* 每次请求带的状态 —— 守卫「默认已发布、切档真的换了集合」。 */
   publishedStatusCalls: [] as ('published' | 'testing')[],
+  /* 每次usePublishedSpecs 的完整入参（含第三参 options）—— 守卫排序/日期透传。 */
+  publishedQueryCalls: [] as Array<{
+    tagIds: string[];
+    status: 'published' | 'testing';
+    options: {sort?: string; dateField?: string; dateFrom?: string; dateTo?: string};
+  }>,
   /* 「测试中」集合：只有它非空时，切到测试中才有卡片。 */
   testingState: {current: null as TemplateSpecOut | null},
   tagState: {current: [] as TagOut[]},
@@ -47,9 +54,14 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
 }));
 
 vi.mock('@/entities/template-spec/api/spec.queries', () => ({
-  usePublishedSpecs: (tagIds: string[] = [], status: 'published' | 'testing' = 'published') => {
+  usePublishedSpecs: (
+    tagIds: string[] = [],
+    status: 'published' | 'testing' = 'published',
+    options: {sort?: string; dateField?: string; dateFrom?: string; dateTo?: string} = {},
+  ) => {
     publishedTagCalls.push(tagIds);
     publishedStatusCalls.push(status);
+    publishedQueryCalls.push({tagIds, status, options});
     const baseItems =
       status === 'testing'
         ? testingState.current
@@ -58,8 +70,11 @@ vi.mock('@/entities/template-spec/api/spec.queries', () => ({
         : publishedState.empty
           ? []
           : [specState.current];
+    const filteredByDate = Boolean(options.dateFrom || options.dateTo);
     const items =
-      publishedState.emptyWhenFiltered && tagIds.length ? [] : baseItems;
+      publishedState.emptyWhenFiltered && (tagIds.length > 0 || filteredByDate)
+        ? []
+        : baseItems;
     return {
       data: publishedState.isError ? undefined : {items, total: items.length},
       isLoading: publishedState.loading,
@@ -163,6 +178,7 @@ const SPEC: TemplateSpecOut = {
   usageCount: 0,
   createdAt: '2026-11-10T02:00:00Z',
   updatedAt: '2026-11-10T02:00:00Z',
+  firstPublishedAt: '2026-11-20T02:00:00Z',
   latest: {
     version: 3,
     model: 'libtv-wan3-replacement',
@@ -277,6 +293,7 @@ beforeEach(() => {
   publishedState.loading = false;
   publishedTagCalls.length = 0;
   publishedStatusCalls.length = 0;
+  publishedQueryCalls.length = 0;
   /* 会话是全局 store：上一个用例登录成谁，会带进下一个用例。 */
   useSessionStore.setState({subject: SIGNED_IN});
   estimateState.calls.length = 0;
@@ -1389,5 +1406,104 @@ describe('模板库 · 参考视频单段上限', () => {
     expect(screen.getByText(/参考视频 1–15 秒/)).toBeInTheDocument();
     expect(screen.getByTitle(/21\.55秒\.mp4/)).toBeDisabled();
     expect(screen.getByTitle('10秒.mp4')).toBeEnabled();
+  });
+});
+
+describe('模板库：日期排序与筛选', () => {
+  it('卡片显示首次发布时间与最近更新时间，未公开显示占位', async () => {
+    renderLibrary();
+    const card = await screen.findByRole('button', {name: /商品替换/});
+    const firstPublished = SPEC.firstPublishedAt as string;
+    expect(within(card).getByText(`首次发布 ${formatDate(firstPublished)}`)).toBeInTheDocument();
+    expect(within(card).getByText(`更新 ${formatDate(SPEC.updatedAt)}`)).toBeInTheDocument();
+    expect(
+      within(card).getByTitle(`首次发布 ${formatDateTime(firstPublished)}`),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByTitle(`最近更新 ${formatDateTime(SPEC.updatedAt)}`),
+    ).toBeInTheDocument();
+  });
+
+  it('首次发布时间为空时卡片仍显示占位，不隐藏这一行', async () => {
+    specState.current = {...SPEC, firstPublishedAt: null};
+    renderLibrary();
+    const card = await screen.findByRole('button', {name: /商品替换/});
+    expect(within(card).getByText('首次发布 —')).toBeInTheDocument();
+    expect(within(card).getByTitle('首次发布 —')).toBeInTheDocument();
+    expect(within(card).getByText(`更新 ${formatDate(SPEC.updatedAt)}`)).toBeInTheDocument();
+  });
+
+  it('默认按 -updatedAt 查询，切换排序发 -firstPublishedAt', async () => {
+    const user = userEvent.setup();
+    renderLibrary();
+    await waitFor(() => expect(publishedQueryCalls.length).toBeGreaterThan(0));
+    expect(publishedQueryCalls.at(-1)?.options.sort).toBe('-updatedAt');
+
+    await user.selectOptions(screen.getByLabelText('排序'), '-firstPublishedAt');
+
+    await waitFor(() =>
+      expect(publishedQueryCalls.at(-1)?.options.sort).toBe('-firstPublishedAt'),
+    );
+  });
+
+  it('选择时间口径与起止日期后按本地自然日转 UTC 半开区间查询', async () => {
+    const user = userEvent.setup();
+    renderLibrary();
+    await waitFor(() => expect(publishedQueryCalls.length).toBeGreaterThan(0));
+
+    await user.selectOptions(screen.getByLabelText('日期字段'), 'firstPublishedAt');
+    fireEvent.change(screen.getByLabelText('起始日期'), {target: {value: '2026-12-01'}});
+    fireEvent.change(screen.getByLabelText('结束日期'), {target: {value: '2026-12-15'}});
+
+    await waitFor(() => {
+      const options = publishedQueryCalls.at(-1)?.options;
+      expect(options?.dateField).toBe('firstPublishedAt');
+      expect(options?.dateFrom).toBe(new Date(2026, 11, 1, 0, 0, 0, 0).toISOString());
+      expect(options?.dateTo).toBe(new Date(2026, 11, 16, 0, 0, 0, 0).toISOString());
+    });
+  });
+
+  it('只填起始日期不发 dateTo；起始晚于结束提示且不发日期', async () => {
+    renderLibrary();
+    await waitFor(() => expect(publishedQueryCalls.length).toBeGreaterThan(0));
+
+    fireEvent.change(screen.getByLabelText('起始日期'), {target: {value: '2026-12-01'}});
+    await waitFor(() => {
+      const options = publishedQueryCalls.at(-1)?.options;
+      expect(options?.dateFrom).toBe(new Date(2026, 11, 1, 0, 0, 0, 0).toISOString());
+      expect(options?.dateTo).toBeUndefined();
+    });
+
+    fireEvent.change(screen.getByLabelText('结束日期'), {target: {value: '2026-11-30'}});
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('起始日期不能晚于结束日期');
+    await waitFor(() => {
+      const options = publishedQueryCalls.at(-1)?.options;
+      expect(options?.dateField).toBeUndefined();
+      expect(options?.dateFrom).toBeUndefined();
+      expect(options?.dateTo).toBeUndefined();
+    });
+  });
+
+  it('清除筛选把日期也清掉，但保留排序与日期字段', async () => {
+    publishedState.emptyWhenFiltered = true;
+    const user = userEvent.setup();
+    renderLibrary();
+    await waitFor(() => expect(publishedQueryCalls.length).toBeGreaterThan(0));
+
+    await user.selectOptions(screen.getByLabelText('排序'), '-firstPublishedAt');
+    await user.selectOptions(screen.getByLabelText('日期字段'), 'firstPublishedAt');
+    fireEvent.change(screen.getByLabelText('起始日期'), {target: {value: '2026-12-01'}});
+
+    await user.click(await screen.findByRole('button', {name: '清除筛选'}));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('起始日期')).toHaveValue('');
+      const options = publishedQueryCalls.at(-1)?.options;
+      expect(options?.sort).toBe('-firstPublishedAt');
+      expect(options?.dateField).toBe('firstPublishedAt');
+      expect(options?.dateFrom).toBeUndefined();
+      expect(options?.dateTo).toBeUndefined();
+    });
   });
 });

@@ -528,7 +528,10 @@ override 必得同一结果。
 | `revision` | 乐观锁，每次保存 +1 |
 | `fingerprint` | draft 的结构摘要（幂等判定 + 冲突检测） |
 | `current_version` | 指向最新已发布版本；0 = 从未发布 |
-| `published_at` / `disabled_at` | |
+| `published_at` | 当前发布版本首次公开时间，**每发新版本覆盖**（≠ 首次发布） |
+| `first_published_at` | 首次**公开发布**时间；仅首次 `status→published` 写一次、永不覆盖/清零；NULL = 从未公开发布（草稿 / 仅测试中）。迁移 `c7e2a9f4d1b8` 加列并回填：仅对公开发布过的行（`published_at IS NOT NULL AND current_version > 0`）取 `MIN(version.published_at)`；历史 `publish-test` 快照可能被计入，属**近似值**；无版本行时回退 `published_at` |
+| `updated_at` | 最近更新时间；保存草稿与发布/撤回/停用等状态变更会推进；改标签不推进 |
+| `disabled_at` | 下架时间 |
 | `deleted_at` | 软删 |
 
 ### `template_spec_versions`（发布快照，不可变）
@@ -591,7 +594,7 @@ override 必得同一结果。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` | `/template-specs/published` | 模板库卡片：已发布版本的快照（slots + prompt + model + params），不返回 draft。`?status=published\|testing` 选卡片集合，默认 `published`；`?target=replacement\|generation\|all` 按**模型声明**筛（见 §11.0），不按槽位形状猜 |
+| `GET` | `/template-specs/published` | 模板库卡片：已发布版本的快照（slots + prompt + model + params），不返回 draft。`?status=published\|testing` 选卡片集合，默认 `published`；`?target=replacement\|generation\|all` 按**模型声明**筛（见 §11.0），不按槽位形状猜；`sort`（`-updatedAt` 默认 / `updatedAt` / `-firstPublishedAt` / `firstPublishedAt`）、`dateField`（`updatedAt` 默认 / `firstPublishedAt`）、`dateFrom`/`dateTo`（ISO 8601 半开区间 `[from, to)`；前端把本地自然日转为 UTC 传入）。`first_published_at` 为 NULL（从未公开发布）的模板不参与 `dateField=firstPublishedAt` 的日期筛选；按首次发布排序时 NULL 置后 |
 | `POST` | `/template-specs/{key}/compile` | **纯函数式**：入参 `{version?, model?, slotValues}`，出参见 §6。不落库、不调 task。`model` = 使用者挑的那款，必须落在该版本的允许清单里（§4.3）；不传 = 固定模型 |
 
 `compile` 之所以存在：展开与校验是**模板语义**，不能下放前端（否则编号规则有两份），也不该让封装去调 task（跨模块）。它只做映射，不产生副作用，天然可缓存、可单测。
@@ -1398,7 +1401,8 @@ total 与 items 走同一份过滤后的列表，避免分页错位。
 - 模板封装列表页：顶部两行筛选条（维度 / 取值）+「管理标签」弹窗 + 卡片上的
   打标入口；封装页编辑态不变。
 - 模板库：顶部两行筛选条；卡片下方**不再展示插槽信息**（待填 N / 图片 / 素材
-  类型），换成该模板的标签胶囊。
+  类型），换成该模板的标签胶囊。工具栏支持按更新时间/首次发布筛选与排序（本地自然日
+  转 UTC 半开区间）；卡片展示「首次发布 / 更新」日期行（`firstPublishedAt` 为空显示 `—`）。
 
 ### 权限
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
 from sqlalchemy import ColumnElement, and_, false, func, select, true, update
@@ -71,9 +72,11 @@ from modules.template_pack.spec_schema import (
     CompiledSlotOut,
     SpecCompileIn,
     SpecCompileOut,
+    SpecDateField,
     SpecGroupIn,
     SpecPublishOut,
     SpecSlotOut,
+    SpecSort,
     SpecValidateOut,
     SpecVersionOut,
     TemplateSpecIn,
@@ -164,6 +167,7 @@ def _spec_out(
         deleted_at=head.deleted_at,
         created_at=head.created_at,
         updated_at=head.updated_at,
+        first_published_at=head.first_published_at,
         draft=draft,
         demo_asset_id=(authored.demo_asset_id if authored is not None else None),
         tag_ids=list(head.tag_ids or ()),
@@ -508,8 +512,12 @@ async def publish(
             # 上线（两个请求都会 200，但模板仍在库里对外）。
             values: dict[str, Any] = {"status": target, "disabled_at": None}
             # 测试冻结不写 public 时间；正式公开且从未公开过时才落时间。
-            if target == "published" and head.published_at is None:
-                values["published_at"] = utcnow()
+            if target == "published":
+                now = utcnow()
+                if head.published_at is None:
+                    values["published_at"] = now
+                if head.first_published_at is None:
+                    values["first_published_at"] = now
             revived = await session.execute(
                 update(SpecRow)
                 .where(
@@ -599,7 +607,10 @@ async def publish(
     head.current_version = version
     values = {"status": target, "disabled_at": None}
     if target == "published":
-        values["published_at"] = utcnow()
+        now = utcnow()
+        values["published_at"] = now
+        if head.first_published_at is None:
+            values["first_published_at"] = now
     marked = await session.execute(
         update(SpecRow)
         .where(
@@ -799,6 +810,65 @@ async def get_out(session: AsyncSession, actor: CurrentUser, key: str) -> Templa
     return await _spec_out_of(session, head, include_draft=head.owner_id == actor.id)
 
 
+def _spec_order(sort: SpecSort, *, trashed: bool) -> tuple[Any, ...]:
+    """列表排序表达式（SQLite / PG 通用）。
+
+    `first_published_at` 升/降序都让 NULL 排在最后：先按 `is_(None)` 升序
+    （false < true），再按时间；`id` 兜底保证稳定分页。
+    """
+    if trashed:
+        return (SpecRow.deleted_at.desc(), SpecRow.id)
+    if sort is SpecSort.UPDATED_ASC:
+        return (SpecRow.updated_at.asc(), SpecRow.id)
+    if sort is SpecSort.FIRST_PUBLISHED_DESC:
+        return (
+            SpecRow.first_published_at.is_(None),
+            SpecRow.first_published_at.desc(),
+            SpecRow.id,
+        )
+    if sort is SpecSort.FIRST_PUBLISHED_ASC:
+        return (
+            SpecRow.first_published_at.is_(None),
+            SpecRow.first_published_at.asc(),
+            SpecRow.id,
+        )
+    return (SpecRow.updated_at.desc(), SpecRow.id)
+
+
+def _spec_date_conditions(
+    date_field: SpecDateField | None,
+    date_from: datetime | None,
+    date_to: datetime | None,
+) -> list[ColumnElement[bool]]:
+    """日期范围条件：半开区间 `[from, to)`；无时区输入按 UTC 解释。"""
+    if date_from is None and date_to is None:
+        return []
+    field = date_field or SpecDateField.UPDATED_AT
+    column = (
+        SpecRow.updated_at
+        if field is SpecDateField.UPDATED_AT
+        else SpecRow.first_published_at
+    )
+    start = (
+        (date_from if date_from.tzinfo else date_from.replace(tzinfo=UTC))
+        if date_from
+        else None
+    )
+    end = (
+        (date_to if date_to.tzinfo else date_to.replace(tzinfo=UTC))
+        if date_to
+        else None
+    )
+    if start is not None and end is not None and start >= end:
+        raise BadRequest("日期范围无效：开始时间必须早于结束时间")
+    conds: list[ColumnElement[bool]] = []
+    if start is not None:
+        conds.append(column >= start)
+    if end is not None:
+        conds.append(column < end)
+    return conds
+
+
 async def list_out(
     session: AsyncSession,
     actor: CurrentUser,
@@ -810,6 +880,10 @@ async def list_out(
     target: str = "all",
     trashed: bool = False,
     tag_ids: tuple[str, ...] = (),
+    sort: SpecSort = SpecSort.UPDATED_DESC,
+    date_field: SpecDateField | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
     page: int = 1,
     page_size: int = 20,
 ) -> TemplateSpecListOut:
@@ -868,11 +942,10 @@ async def list_out(
         count_stmt = count_stmt.where(
             SpecRow.name.contains(needle) | SpecRow.spec_key.contains(needle)
         )
-    order = (
-        (SpecRow.deleted_at.desc(), SpecRow.id)
-        if trashed
-        else (SpecRow.updated_at.desc(), SpecRow.id)
-    )
+    for condition in _spec_date_conditions(date_field, date_from, date_to):
+        stmt = stmt.where(condition)
+        count_stmt = count_stmt.where(condition)
+    order = _spec_order(sort, trashed=trashed)
     if tag_ids:
         # 标签筛选在 Python 里做：tag_ids 是 JSON 列，跨维度 AND 用 SQL 表达
         # 要写方言相关的 JSON 查询（sqlite/pg 行为不一致），而模板数量本来就少。

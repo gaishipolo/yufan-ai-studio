@@ -27,6 +27,13 @@ import {
   useTemplateTags,
 } from '@/entities/template-spec/api/spec.queries';
 import type { LibraryStatus } from '@/entities/template-spec/api/spec.queries';
+import {
+  localDateRangeToUtc,
+  SPEC_DATE_FIELD_OPTIONS,
+  SPEC_SORT_OPTIONS,
+  type SpecDateField,
+  type SpecSortKey,
+} from '@/entities/template-spec/model/specFilters';
 import type {
   SpecCompileOut,
   SpecSlotOut,
@@ -51,9 +58,10 @@ import {
   Segmented,
   Select,
   Skeleton,
+  TextInput,
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
-import { formatCny } from '@/shared/lib/format';
+import { formatCny, formatDate, formatDateTime } from '@/shared/lib/format';
 import { toast } from '@/shared/lib/toast';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useStickyFitHeight } from '@/shared/hooks/useStickyFitHeight';
@@ -234,6 +242,26 @@ function TemplateCard({
         >
           模板使用次数——{item.usageCount}
         </span>
+        {/* 固定一行展示两个日期：首次发布为空也显示占位（`—`），
+            不隐藏这一行 —— 隐藏会让卡片高度随数据变化而抖动。 */}
+        <div className="flex items-center justify-between gap-2 text-micro text-ink-mute">
+          <span
+            className="min-w-0 truncate"
+            title={
+              item.firstPublishedAt
+                ? `首次发布 ${formatDateTime(item.firstPublishedAt)}`
+                : '首次发布 —'
+            }
+          >
+            首次发布 {item.firstPublishedAt ? formatDate(item.firstPublishedAt) : '—'}
+          </span>
+          <span
+            className="shrink-0 tabular-nums"
+            title={`最近更新 ${formatDateTime(item.updatedAt)}`}
+          >
+            更新 {formatDate(item.updatedAt)}
+          </span>
+        </div>
         {/* `mt-auto`：一行里卡片的 chip 数量不同时会换行成一两行，不推到底的话
             底栏会各自停在不同高度，一排看过去参差。 */}
         <div className="mt-auto flex items-center justify-between gap-2 border-t border-line-soft pt-1.5">
@@ -356,6 +384,19 @@ export function SpecLibrary() {
   /* 已发布 / 测试中：两个**集合**，不是同一次查询的过滤条件。默认已发布 ——
      使用者真正能用的只有这一档；测试中是作者自己试用的入口。 */
   const [libraryStatus, setLibraryStatus] = useState<LibraryStatus>('published');
+  /* 排序与时间筛选：状态留在组件里（同标签筛选，不进 URL）。 */
+  const [sort, setSort] = useState<SpecSortKey>('-updatedAt');
+  const [dateField, setDateField] = useState<SpecDateField>('updatedAt');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const dateRange = useMemo(
+    () => localDateRangeToUtc(dateFrom, dateTo),
+    [dateFrom, dateTo],
+  );
+  /* 起止颠倒/非法串时不发日期参数（页面提示，不撞后端 400）。 */
+  const dateParams = dateRange.invalid
+    ? {}
+    : {dateField, dateFrom: dateRange.dateFrom, dateTo: dateRange.dateTo};
   const currentUserId = useSessionStore(s => s.subject.id);
   const tagsQuery = useTemplateTags('published', libraryStatus);
   const tags = useMemo(() => tagsQuery.data ?? [], [tagsQuery.data]);
@@ -364,7 +405,10 @@ export function SpecLibrary() {
     () => tagRequestIds(tags, selectedTagIds),
     [tags, selectedTagIds],
   );
-  const published = usePublishedSpecs(effectiveTagIds, libraryStatus);
+  const published = usePublishedSpecs(effectiveTagIds, libraryStatus, {
+    sort,
+    ...dateParams,
+  });
   /* 测试中的模板只有作者能填：别人的卡片看得见（知道自己有模板在测试），
      但选中它毫无意义 —— 后端对非所有者也不给详情，填表填不出东西。 */
   const canUse = useCallback(
@@ -445,7 +489,10 @@ export function SpecLibrary() {
     () => new Map(tags.map(tag => [tag.id, templateTagLabel(tag)])),
     [tags],
   );
-  const hasActiveFilter = keyword.trim().length > 0 || selectedTagIds.length > 0;
+  const hasActiveFilter =
+    keyword.trim().length > 0 ||
+    selectedTagIds.length > 0 ||
+    Boolean(dateRange.dateFrom || dateRange.dateTo);
   /* 已选标签的全路径名：窄屏筛选收进弹层后，按钮上得写清楚筛了什么 ——
      收起也要看得见自己筛了什么（与资产库 C4 同一口径）。 */
   const selectedTagSummary = useMemo(
@@ -937,6 +984,42 @@ export function SpecLibrary() {
             onChange={setLibraryStatus}
             aria-label="模板状态"
           />
+          {/* 排序 / 时间口径 / 起止日期：固定宽度，换行时各自成一格，不把计数挤出去。 */}
+          <span className="inline-flex w-[120px]">
+            <Select
+              aria-label="排序"
+              options={SPEC_SORT_OPTIONS.map(o => ({value: o.value, label: o.label}))}
+              value={sort}
+              onChange={event => setSort(event.target.value as SpecSortKey)}
+              className="h-[30px] w-full"
+            />
+          </span>
+          <span className="inline-flex w-[120px]">
+            <Select
+              aria-label="日期字段"
+              options={SPEC_DATE_FIELD_OPTIONS.map(o => ({
+                value: o.value,
+                label: o.label,
+              }))}
+              value={dateField}
+              onChange={event => setDateField(event.target.value as SpecDateField)}
+              className="h-[30px] w-full"
+            />
+          </span>
+          <TextInput
+            type="date"
+            aria-label="起始日期"
+            value={dateFrom}
+            onChange={event => setDateFrom(event.target.value)}
+            className="h-[30px] w-[136px]"
+          />
+          <TextInput
+            type="date"
+            aria-label="结束日期"
+            value={dateTo}
+            onChange={event => setDateTo(event.target.value)}
+            className="h-[30px] w-[136px]"
+          />
           <span className="rounded-xs bg-panel-soft px-2 py-[2px] text-micro text-ink-soft ring-1 ring-inset ring-line-soft">
             {items.length} 个模板
           </span>
@@ -964,6 +1047,11 @@ export function SpecLibrary() {
             </span>
           )}
         </div>
+        {dateRange.invalid && (
+          <p role="alert" className="text-micro text-warn-deep">
+            起始日期不能晚于结束日期
+          </p>
+        )}
         {/* 两行标签筛选（维度 / 取值）放在工具栏下方，跟搜索框同属「挑模板」的
             前置动作；选中项发后端筛选，关键词仍在本地滤。 */}
         {tagsQuery.isError ? (
@@ -1000,6 +1088,8 @@ export function SpecLibrary() {
                   onClick={() => {
                     setKeyword('');
                     setSelectedTagIds([]);
+                    setDateFrom('');
+                    setDateTo('');
                   }}
                 >
                   清除筛选

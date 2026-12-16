@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -1463,6 +1464,7 @@ def test_all_timestamps_come_back_with_the_same_shape(client: TestClient) -> Non
     for field in ("createdAt", "updatedAt"):
         assert saved[field].endswith("Z"), f"{field}={saved[field]}"
     assert saved["publishedAt"] is None
+    assert saved["firstPublishedAt"] is None
 
     client.post(f"{API}/{draft['key']}/publish", headers=headers)
 
@@ -1471,7 +1473,7 @@ def test_all_timestamps_come_back_with_the_same_shape(client: TestClient) -> Non
     detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
 
     for payload in (row, detail):
-        for field in ("createdAt", "updatedAt", "publishedAt"):
+        for field in ("createdAt", "updatedAt", "publishedAt", "firstPublishedAt"):
             assert payload[field].endswith("Z"), f"{field}={payload[field]}"
     assert detail["latest"]["publishedAt"].endswith("Z")
 
@@ -2384,3 +2386,582 @@ def test_编译_用户视频槽位合计超30秒被拒(client: TestClient) -> No
     message = rejected.json()["message"]
     assert "槽位「参考视频」" in message
     assert "总时长不能超过 30 秒（本次合计 31 秒）" in message
+
+
+# --------------------------------------------------------------------------- #
+# 模板库日期：首次公开发布时间 / 排序 / 日期筛选
+# --------------------------------------------------------------------------- #
+def _utc(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def _set_spec_fields(key: str, **fields: Any) -> None:
+    """直接改 head 行的时间字段，造确定性的排序/筛选现场。"""
+    import asyncio
+
+    from sqlalchemy import select
+
+    from db.session import get_session_factory
+    from modules.template_pack.models import TemplateSpec as SpecRow
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            row = await session.scalar(select(SpecRow).where(SpecRow.spec_key == key))
+            assert row is not None, key
+            for name, value in fields.items():
+                setattr(row, name, value)
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _publish_new_spec(
+    client: TestClient,
+    headers: dict[str, str],
+    video: str,
+    first: str,
+    second: str,
+    token: str,
+) -> str:
+    draft = _draft(video, first, second, name=f"dates-{token}")
+    _save(client, headers, draft)
+    response = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert response.status_code == 200, response.text
+    return str(draft["key"])
+
+
+def _publish_new_testing_only_spec(
+    client: TestClient,
+    headers: dict[str, str],
+    video: str,
+    first: str,
+    second: str,
+    token: str,
+) -> str:
+    draft = _draft(video, first, second, name=f"dates-{token}")
+    _save(client, headers, draft)
+    response = client.post(f"{API}/{draft['key']}/publish-test", headers=headers)
+    assert response.status_code == 200, response.text
+    return str(draft["key"])
+
+
+def test_first_published_at_is_set_once_on_first_public_publish(
+    client: TestClient,
+) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    saved = _save(client, headers, draft)
+    assert saved["firstPublishedAt"] is None
+
+    first_publish = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert first_publish.status_code == 200, first_publish.text
+    first_spec = first_publish.json()["data"]["spec"]
+    first_value = first_spec["firstPublishedAt"]
+    assert first_value and first_value.endswith("Z")
+    assert first_spec["publishedAt"].endswith("Z")
+
+    # 把首次公开时间固定成一个旧值，确认重新发版不会覆盖它，
+    # 而 publishedAt（当前版本发布时间）确实被新版本刷新。
+    fixed_old = _utc("2026-01-02T03:04:05Z")
+    _set_spec_fields(draft["key"], first_published_at=fixed_old, published_at=fixed_old)
+
+    changed = dict(draft, prompt=f"{draft['prompt']}\n第二版")
+    _save(client, headers, changed)
+    second_publish = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert second_publish.status_code == 200, second_publish.text
+    payload = second_publish.json()["data"]
+    assert payload["version"] == 2
+    second_spec = payload["spec"]
+    assert second_spec["firstPublishedAt"] == "2026-01-02T03:04:05Z"
+    assert second_spec["publishedAt"] != "2026-01-02T03:04:05Z"
+    assert second_spec["publishedAt"].endswith("Z")
+
+    detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
+    assert detail["firstPublishedAt"] == "2026-01-02T03:04:05Z"
+
+
+def test_first_published_at_survives_withdraw_disable_restore(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+
+    published = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    first_value = published.json()["data"]["spec"]["firstPublishedAt"]
+    assert first_value and first_value.endswith("Z")
+
+    withdrawn = client.post(f"{API}/{draft['key']}/withdraw", headers=headers)
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["data"]["firstPublishedAt"] == first_value
+
+    disabled = client.post(f"{API}/{draft['key']}/disable", headers=headers)
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["data"]["firstPublishedAt"] == first_value
+
+    deleted = client.delete(f"{API}/{draft['key']}", headers=headers)
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["data"]["firstPublishedAt"] == first_value
+
+    restored = client.post(f"{API}/{draft['key']}/restore", headers=headers)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["data"]["firstPublishedAt"] == first_value
+
+    # 同草稿重新发布：走幂等状态恢复分支
+    revived = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert revived.status_code == 200, revived.text
+    assert revived.json()["data"]["spec"]["status"] == "published"
+    assert revived.json()["data"]["spec"]["firstPublishedAt"] == first_value
+
+    # 改草稿再发布：走新增版本分支
+    changed = dict(draft, prompt=f"{draft['prompt']}\n停用后改过的句子。")
+    _save(client, headers, changed)
+    republished = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert republished.status_code == 200, republished.text
+    assert republished.json()["data"]["version"] == 2
+    assert republished.json()["data"]["spec"]["firstPublishedAt"] == first_value
+
+
+def test_publish_test_does_not_set_first_published_at(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    _save(client, headers, draft)
+
+    tested = client.post(f"{API}/{draft['key']}/publish-test", headers=headers)
+    assert tested.status_code == 200, tested.text
+    spec = tested.json()["data"]["spec"]
+    assert spec["status"] == "testing"
+    assert spec["firstPublishedAt"] is None
+    assert spec["publishedAt"] is None
+
+    detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
+    assert detail["firstPublishedAt"] is None
+    assert detail["publishedAt"] is None
+
+    public = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert public.status_code == 200, public.text
+    public_spec = public.json()["data"]["spec"]
+    assert public_spec["status"] == "published"
+    assert public_spec["firstPublishedAt"] is not None
+    assert public_spec["firstPublishedAt"].endswith("Z")
+    assert public_spec["publishedAt"] is not None
+
+
+def test_failed_public_publish_does_not_write_first_published_at(
+    client: TestClient,
+) -> None:
+    headers = _headers(client)
+    _, first, second = _media(client, headers)
+    private_video = upload(
+        client,
+        f"private-{suffix()}.mp4",
+        "source",
+        video_bytes(2, audio=True),
+        headers=headers,
+    )
+    draft = _draft(str(private_video["id"]), first, second)
+    _save(client, headers, draft)
+
+    failed = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert failed.status_code == 400, failed.text
+
+    detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
+    assert detail["firstPublishedAt"] is None
+    assert detail["publishedAt"] is None
+
+    set_visibility(str(private_video["id"]), "team")
+    ok = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert ok.status_code == 200, ok.text
+    spec = ok.json()["data"]["spec"]
+    assert spec["firstPublishedAt"] is not None
+    assert spec["firstPublishedAt"].endswith("Z")
+    assert spec["publishedAt"] is not None
+
+
+def test_saving_draft_and_tags_do_not_set_first_published_at(
+    client: TestClient,
+) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    saved = _save(client, headers, draft)
+    assert saved["firstPublishedAt"] is None
+
+    tag = client.post(f"{API}/tags", json={"name": f"dates-{suffix()}"}, headers=headers)
+    assert tag.status_code == 201, tag.text
+    tag_id = tag.json()["data"]["id"]
+    tagged = client.patch(
+        f"{API}/{draft['key']}/tags", json={"tagIds": [tag_id]}, headers=headers
+    )
+    assert tagged.status_code == 200, tagged.text
+    assert tagged.json()["data"]["firstPublishedAt"] is None
+
+    detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
+    assert detail["firstPublishedAt"] is None
+
+
+def test_published_list_sort_default_is_updated_desc(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    token = suffix()
+    keys = [
+        _publish_new_spec(client, headers, video, first, second, token) for _ in range(3)
+    ]
+    _set_spec_fields(keys[0], updated_at=_utc("2031-01-01T00:00:00Z"))
+    _set_spec_fields(keys[1], updated_at=_utc("2031-01-02T00:00:00Z"))
+    _set_spec_fields(keys[2], updated_at=_utc("2031-01-03T00:00:00Z"))
+
+    response = client.get(
+        f"{API}/published",
+        params={"keyword": token, "pageSize": 100},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["total"] == 3
+    assert [item["key"] for item in data["items"]] == [keys[2], keys[1], keys[0]]
+
+
+def test_published_list_sort_updated_asc(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    token = suffix()
+    keys = [
+        _publish_new_spec(client, headers, video, first, second, token) for _ in range(3)
+    ]
+    _set_spec_fields(keys[0], updated_at=_utc("2031-01-01T00:00:00Z"))
+    _set_spec_fields(keys[1], updated_at=_utc("2031-01-02T00:00:00Z"))
+    _set_spec_fields(keys[2], updated_at=_utc("2031-01-03T00:00:00Z"))
+
+    response = client.get(
+        f"{API}/published",
+        params={"keyword": token, "pageSize": 100, "sort": "updatedAt"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["total"] == 3
+    assert [item["key"] for item in data["items"]] == [keys[0], keys[1], keys[2]]
+
+
+def test_published_list_sort_first_published_nulls_last(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    token = suffix()
+    key_a = _publish_new_spec(client, headers, video, first, second, token)
+    key_b = _publish_new_spec(client, headers, video, first, second, token)
+    key_d = _publish_new_spec(client, headers, video, first, second, token)
+    key_e = _publish_new_spec(client, headers, video, first, second, token)
+    key_c = _publish_new_testing_only_spec(client, headers, video, first, second, token)
+
+    _set_spec_fields(key_a, first_published_at=_utc("2031-01-01T00:00:00Z"))
+    _set_spec_fields(key_b, first_published_at=_utc("2031-01-02T00:00:00Z"))
+    # 曾公开发布后撤回：firstPublishedAt 仍非空（时间 T3）
+    _set_spec_fields(key_d, first_published_at=_utc("2031-01-03T00:00:00Z"))
+    withdraw_d = client.post(f"{API}/{key_d}/withdraw", headers=headers)
+    assert withdraw_d.status_code == 200, withdraw_d.text
+    # 另一条撤回模板：时间 T0，用来区分升序与倒序
+    _set_spec_fields(key_e, first_published_at=_utc("2030-12-31T00:00:00Z"))
+    withdraw_e = client.post(f"{API}/{key_e}/withdraw", headers=headers)
+    assert withdraw_e.status_code == 200, withdraw_e.text
+
+    published_desc = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "status": "published",
+            "sort": "-firstPublishedAt",
+        },
+        headers=headers,
+    )
+    assert published_desc.status_code == 200, published_desc.text
+    assert [item["key"] for item in published_desc.json()["data"]["items"]] == [
+        key_b,
+        key_a,
+    ]
+
+    published_asc = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "status": "published",
+            "sort": "firstPublishedAt",
+        },
+        headers=headers,
+    )
+    assert published_asc.status_code == 200, published_asc.text
+    assert [item["key"] for item in published_asc.json()["data"]["items"]] == [
+        key_a,
+        key_b,
+    ]
+
+    testing_desc = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "status": "testing",
+            "sort": "-firstPublishedAt",
+        },
+        headers=headers,
+    )
+    assert testing_desc.status_code == 200, testing_desc.text
+    assert [item["key"] for item in testing_desc.json()["data"]["items"]] == [
+        key_d,
+        key_e,
+        key_c,
+    ]
+
+    testing_asc = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "status": "testing",
+            "sort": "firstPublishedAt",
+        },
+        headers=headers,
+    )
+    assert testing_asc.status_code == 200, testing_asc.text
+    assert [item["key"] for item in testing_asc.json()["data"]["items"]] == [
+        key_e,
+        key_d,
+        key_c,
+    ]
+
+
+def test_published_list_filters_updated_range_half_open(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    token = suffix()
+    key_t1 = _publish_new_spec(client, headers, video, first, second, token)
+    key_t2 = _publish_new_spec(client, headers, video, first, second, token)
+    key_t3 = _publish_new_spec(client, headers, video, first, second, token)
+    _set_spec_fields(key_t1, updated_at=_utc("2031-02-01T00:00:00Z"))
+    _set_spec_fields(key_t2, updated_at=_utc("2031-02-02T00:00:00Z"))
+    _set_spec_fields(key_t3, updated_at=_utc("2031-02-03T00:00:00Z"))
+
+    ranged = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "dateFrom": "2031-02-02T00:00:00Z",
+            "dateTo": "2031-02-03T00:00:00Z",
+        },
+        headers=headers,
+    )
+    assert ranged.status_code == 200, ranged.text
+    data = ranged.json()["data"]
+    assert data["total"] == 1
+    assert [item["key"] for item in data["items"]] == [key_t2]
+
+    explicit = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "dateField": "updatedAt",
+            "dateFrom": "2031-02-02T00:00:00Z",
+            "dateTo": "2031-02-03T00:00:00Z",
+        },
+        headers=headers,
+    )
+    assert explicit.status_code == 200, explicit.text
+    assert [item["key"] for item in explicit.json()["data"]["items"]] == [key_t2]
+
+    from_only = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "dateFrom": "2031-02-02T00:00:00Z",
+        },
+        headers=headers,
+    )
+    assert from_only.status_code == 200, from_only.text
+    assert from_only.json()["data"]["total"] == 2
+    assert [item["key"] for item in from_only.json()["data"]["items"]] == [
+        key_t3,
+        key_t2,
+    ]
+
+    to_only = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "dateTo": "2031-02-03T00:00:00Z",
+        },
+        headers=headers,
+    )
+    assert to_only.status_code == 200, to_only.text
+    assert to_only.json()["data"]["total"] == 2
+    assert [item["key"] for item in to_only.json()["data"]["items"]] == [
+        key_t2,
+        key_t1,
+    ]
+
+    for date_from, date_to in (
+        ("2031-02-02T00:00:00Z", "2031-02-02T00:00:00Z"),
+        ("2031-02-03T00:00:00Z", "2031-02-02T00:00:00Z"),
+    ):
+        invalid = client.get(
+            f"{API}/published",
+            params={"keyword": token, "dateFrom": date_from, "dateTo": date_to},
+            headers=headers,
+        )
+        assert invalid.status_code == 400, invalid.text
+        assert "开始时间必须早于结束时间" in invalid.json()["message"]
+
+
+def test_published_list_filters_first_published_excludes_null(
+    client: TestClient,
+) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    token = suffix()
+    key_a = _publish_new_spec(client, headers, video, first, second, token)
+    key_b = _publish_new_spec(client, headers, video, first, second, token)
+    key_d = _publish_new_spec(client, headers, video, first, second, token)
+    key_c = _publish_new_testing_only_spec(client, headers, video, first, second, token)
+
+    _set_spec_fields(key_a, first_published_at=_utc("2031-03-01T00:00:00Z"))
+    _set_spec_fields(key_b, first_published_at=_utc("2031-03-03T00:00:00Z"))
+    _set_spec_fields(key_d, first_published_at=_utc("2031-03-02T00:00:00Z"))
+    withdraw_d = client.post(f"{API}/{key_d}/withdraw", headers=headers)
+    assert withdraw_d.status_code == 200, withdraw_d.text
+
+    # 测试中列表不筛日期时 C（NULL）确实存在
+    testing_all = client.get(
+        f"{API}/published",
+        params={"keyword": token, "pageSize": 100, "status": "testing"},
+        headers=headers,
+    )
+    assert testing_all.status_code == 200, testing_all.text
+    assert {item["key"] for item in testing_all.json()["data"]["items"]} == {
+        key_d,
+        key_c,
+    }
+
+    testing_ranged = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "status": "testing",
+            "dateField": "firstPublishedAt",
+            "dateFrom": "2031-03-02T00:00:00Z",
+            "dateTo": "2031-03-04T00:00:00Z",
+        },
+        headers=headers,
+    )
+    assert testing_ranged.status_code == 200, testing_ranged.text
+    data = testing_ranged.json()["data"]
+    assert data["total"] == 1
+    assert [item["key"] for item in data["items"]] == [key_d]
+
+    published_ranged = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "status": "published",
+            "sort": "-firstPublishedAt",
+            "dateField": "firstPublishedAt",
+            "dateFrom": "2031-03-01T00:00:00Z",
+            "dateTo": "2031-03-04T00:00:00Z",
+        },
+        headers=headers,
+    )
+    assert published_ranged.status_code == 200, published_ranged.text
+    data = published_ranged.json()["data"]
+    assert data["total"] == 2
+    assert [item["key"] for item in data["items"]] == [key_b, key_a]
+
+    # 半开区间：from 含、to 不含
+    boundary = client.get(
+        f"{API}/published",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "status": "published",
+            "dateField": "firstPublishedAt",
+            "dateFrom": "2031-03-01T00:00:00Z",
+            "dateTo": "2031-03-03T00:00:00Z",
+        },
+        headers=headers,
+    )
+    assert boundary.status_code == 200, boundary.text
+    data = boundary.json()["data"]
+    assert data["total"] == 1
+    assert [item["key"] for item in data["items"]] == [key_a]
+
+
+def test_published_list_filter_sort_combine_with_tag_and_pagination(
+    client: TestClient,
+) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    token = suffix()
+    tag = client.post(f"{API}/tags", json={"name": f"dates-{token}"}, headers=headers)
+    assert tag.status_code == 201, tag.text
+    tag_id = tag.json()["data"]["id"]
+
+    keys = [
+        _publish_new_spec(client, headers, video, first, second, token) for _ in range(3)
+    ]
+    for index, key in enumerate(keys):
+        tagged = client.patch(
+            f"{API}/{key}/tags", json={"tagIds": [tag_id]}, headers=headers
+        )
+        assert tagged.status_code == 200, tagged.text
+        _set_spec_fields(
+            key,
+            first_published_at=_utc(f"2031-04-0{index + 1}T00:00:00Z"),
+            updated_at=_utc(f"2031-05-0{3 - index}T00:00:00Z"),
+        )
+
+    base = [
+        ("keyword", token),
+        ("tagIds", tag_id),
+        ("sort", "-firstPublishedAt"),
+        ("dateField", "firstPublishedAt"),
+        ("dateFrom", "2031-04-01T00:00:00Z"),
+        ("dateTo", "2031-04-04T00:00:00Z"),
+    ]
+    first_page = client.get(
+        f"{API}/published",
+        params=[*base, ("pageSize", "2"), ("page", "1")],
+        headers=headers,
+    )
+    assert first_page.status_code == 200, first_page.text
+    data = first_page.json()["data"]
+    assert data["total"] == 3
+    assert [item["key"] for item in data["items"]] == [keys[2], keys[1]]
+
+    second_page = client.get(
+        f"{API}/published",
+        params=[*base, ("pageSize", "1"), ("page", "2")],
+        headers=headers,
+    )
+    assert second_page.status_code == 200, second_page.text
+    data = second_page.json()["data"]
+    assert data["total"] == 3
+    assert [item["key"] for item in data["items"]] == [keys[1]]
+
+
+def test_published_list_invalid_sort_or_date_field_is_422(client: TestClient) -> None:
+    headers = _headers(client)
+    for params in (
+        {"sort": "bogus"},
+        {"dateField": "bogus"},
+        {"dateFrom": "not-a-date"},
+        {"dateTo": "not-a-date"},
+    ):
+        response = client.get(f"{API}/published", params=params, headers=headers)
+        assert response.status_code == 422, (params, response.status_code, response.text)

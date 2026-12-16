@@ -11546,6 +11546,73 @@
             "description": "按模型声明的替换能力筛：replacement / generation / all"
           },
           {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SpecSort",
+              "description": "排序：-updatedAt（默认）/ updatedAt / -firstPublishedAt / firstPublishedAt",
+              "default": "-updatedAt"
+            },
+            "description": "排序：-updatedAt（默认）/ updatedAt / -firstPublishedAt / firstPublishedAt"
+          },
+          {
+            "name": "dateField",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SpecDateField"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "日期筛选字段：updatedAt（缺省）/ firstPublishedAt",
+              "title": "Datefield"
+            },
+            "description": "日期筛选字段：updatedAt（缺省）/ firstPublishedAt"
+          },
+          {
+            "name": "dateFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "起始时间（含），ISO 8601；本地自然日零点转 UTC",
+              "title": "Datefrom"
+            },
+            "description": "起始时间（含），ISO 8601；本地自然日零点转 UTC"
+          },
+          {
+            "name": "dateTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "结束时间（不含），ISO 8601；结束日次日零点转 UTC",
+              "title": "Dateto"
+            },
+            "description": "结束时间（不含），ISO 8601；结束日次日零点转 UTC"
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -27024,6 +27091,15 @@
         "title": "SpecCompileOut",
         "description": "编译结果（模板层）。\n\n**不是**任何端点的请求体：`/tasks` 的时长与画幅是顶层字段、不接受自由\n`params`。摊平由提交方按目标端点做（模板库页面对照生成的 `CreateTaskIn` 类型），\n这里刻意不假设端点，否则换端点就要改编译规则。"
       },
+      "SpecDateField": {
+        "type": "string",
+        "enum": [
+          "updatedAt",
+          "firstPublishedAt"
+        ],
+        "title": "SpecDateField",
+        "description": "日期筛选作用的时间字段。"
+      },
       "SpecGroupIn": {
         "properties": {
           "key": {
@@ -27313,6 +27389,17 @@
         ],
         "title": "SpecSlotOut",
         "description": "槽位出参：与入参同形。"
+      },
+      "SpecSort": {
+        "type": "string",
+        "enum": [
+          "-updatedAt",
+          "updatedAt",
+          "-firstPublishedAt",
+          "firstPublishedAt"
+        ],
+        "title": "SpecSort",
+        "description": "模板列表排序键。默认最近更新倒序（与历史默认顺序一致）。"
       },
       "SpecTagsIn": {
         "properties": {
@@ -28808,6 +28895,18 @@
             "type": "string",
             "format": "date-time",
             "title": "Updatedat"
+          },
+          "firstPublishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstpublishedat"
           },
           "draft": {
             "anyOf": [

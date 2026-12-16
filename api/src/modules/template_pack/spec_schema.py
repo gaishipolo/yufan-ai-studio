@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
@@ -37,6 +38,22 @@ _KEY = r"^[a-z][a-z0-9_]{0,39}$"
 _SPEC_KEY = r"^[a-z][a-z0-9_-]{0,39}$"
 #: 封装容器 key（空串 = 不属于任何容器）
 _GROUP = r"^(|[a-z][a-z0-9_]{0,39})$"
+
+
+class SpecSort(StrEnum):
+    """模板列表排序键。默认最近更新倒序（与历史默认顺序一致）。"""
+
+    UPDATED_DESC = "-updatedAt"
+    UPDATED_ASC = "updatedAt"
+    FIRST_PUBLISHED_DESC = "-firstPublishedAt"
+    FIRST_PUBLISHED_ASC = "firstPublishedAt"
+
+
+class SpecDateField(StrEnum):
+    """日期筛选作用的时间字段。"""
+
+    UPDATED_AT = "updatedAt"
+    FIRST_PUBLISHED_AT = "firstPublishedAt"
 
 
 class StrictIn(CamelModel):
@@ -293,6 +310,9 @@ class TemplateSpecOut(CamelModel):
     deleted_at: UtcDateTime | None = None
     created_at: UtcDateTime
     updated_at: UtcDateTime
+    #: 首次公开发布时间（首次 status→published 时写一次）；与 published_at
+    #: （当前版本首次公开）不同；NULL = 从未公开发布（草稿 / 仅测试中）。
+    first_published_at: UtcDateTime | None = None
     #: 正在编辑的整份内容；为空表示还没保存过。
     draft: TemplateSpecIn | None = None
     #: 展示案例（图片/视频资产 id）。存在草稿里，不进发布快照 —— 改案例不用发新版。

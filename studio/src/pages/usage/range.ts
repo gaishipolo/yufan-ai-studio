@@ -86,19 +86,12 @@ export function shanghaiToday(): string {
 }
 
 /**
- * URL 里的日期参数：`YYYY-MM-DD`，且必须是**真实存在**的那一天。
+ * URL 里的日期参数：`YYYY-MM-DD` 且必须是真实存在的那一天。
  *
- * `2026-02-31` 会被 `Date` 滚到 3 月 3 日 —— 那不是用户填的那天，
- * 照着显示就会拿到一段没人要的区间。解析不过就当没填。
+ * 实现已上移到 `@/shared/lib/date`（模板库日期筛选共用同一套校验）；
+ * 这里保留原导出路径，`UsagePage` 与既有测试的 import 不用改。
  */
-export function parseIsoDate(value: string | null): string | null {
-  if (!value) return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) return null;
-  if (parsed.toISOString().slice(0, 10) !== value) return null;
-  return value;
-}
+export { parseIsoDate } from '@/shared/lib/date';
 
 /** 日期字符串推前推后若干天（`days` 可为负）。 */
 export function shiftIsoDate(iso: string, days: number): string {

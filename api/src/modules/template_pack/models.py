@@ -93,6 +93,11 @@ class TemplateSpec(Base, UUIDMixin, TimestampMixin):
     #: 最新已发布版本号；0 = 从未发布。
     current_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: 首次**公开发布**时间（首次 status→published 时写一次，永不覆盖、不清零）。
+    #: 与 `published_at`（当前版本首次公开、每版本覆盖）不同；NULL = 从未公开发布。
+    first_published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     #: 模板自身的两级标签（存 template_tags.id）。独立于 draft JSON 与发布快照：

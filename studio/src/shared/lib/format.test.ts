@@ -3,6 +3,7 @@ import {
   fileStamp,
   formatBytes,
   formatCny,
+  formatDate,
   formatDateTime,
   formatDuration,
   formatElapsed,
@@ -52,6 +53,19 @@ describe('formatDateTime', () => {
 
   it('非法时间回落为占位符而不是 Invalid Date', () => {
     expect(formatDateTime('not-a-date')).toBe('—');
+  });
+});
+
+describe('formatDate', () => {
+  it('ISO → 本地日历日 YYYY-MM-DD', () => {
+    // 本地正午构造，断言显示的始终是本地那一天（不是 UTC 截断）。
+    expect(formatDate(new Date(2026, 11, 16, 12, 0, 0).toISOString())).toBe('2026-12-16');
+    expect(formatDate(new Date(2026, 0, 5, 0, 30, 0).toISOString())).toBe('2026-01-05');
+    expect(formatDate(new Date(2024, 1, 29, 23, 30, 0).toISOString())).toBe('2024-02-29');
+  });
+
+  it('非法时间回落为占位符', () => {
+    expect(formatDate('not-a-date')).toBe('—');
   });
 });
 

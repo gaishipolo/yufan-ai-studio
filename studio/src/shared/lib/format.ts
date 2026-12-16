@@ -32,6 +32,14 @@ export function formatDateTime(iso: string): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** ISO → 本地日历日 YYYY-MM-DD（模板库「首次发布/更新」日期行用）。 */
+export function formatDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 /** ISO → 「3 分钟前」 */
 export function formatRelative(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
