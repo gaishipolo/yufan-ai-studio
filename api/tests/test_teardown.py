@@ -588,8 +588,11 @@ def test_normalize_comparison_and_script_helpers() -> None:
     )
     prompt_user = prompt_msgs[1].content
     assert "videoPrompt" in prompt_user and "referenceSlots" in prompt_user
-    assert "【总体描述】" in prompt_user and "产品自适应" in prompt_user
+    assert "【总体描述】" in prompt_user and "产品适配" in prompt_user
     assert "参考图1（产品正面图）" in prompt_user
+    assert "忠实复刻参考视频" in prompt_msgs[0].content
+    assert "严格复刻参考视频的实际场景" in prompt_user
+    assert "沿用参考视频的场景" in script_msgs[0].content
 
     msgs = build_script_messages(
         item_title="参考视频",
