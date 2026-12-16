@@ -145,6 +145,10 @@ describe('视频详情与拆解报告（mock）', () => {
 
     const report = store.getReport('r-it-01-1');
     const last = report.result!.shots[report.result!.shots.length - 1];
+    // 显示层分组后：镜头块一个不少（每个镜头仍可单独点击）
+    expect(screen.getAllByRole('button', { name: /^跳到镜头 \d+ / })).toHaveLength(
+      report.result!.shots.length,
+    );
     fireEvent.click(screen.getByRole('button', { name: new RegExp('跳到镜头 ' + last.index + ' ') }));
     expect(screen.getByText(formatClock(last.startSec) + ' / ' + formatClock(32))).toBeInTheDocument();
   });
