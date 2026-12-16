@@ -1658,19 +1658,27 @@ class TeardownService:
         if payload.segment_tags is not None:
             structure_group = next((g for g in groups if g.purpose == "structure"), None)
             segments = result.get("structure_segments") or []
-            for update in payload.segment_tags:
+            for segment_update in payload.segment_tags:
                 target = next(
-                    (s for s in segments if int(s.get("index", -1)) == update.segment_index), None
+                    (
+                        s
+                        for s in segments
+                        if int(s.get("index", -1)) == segment_update.segment_index
+                    ),
+                    None,
                 )
                 if target is None:
-                    raise BadRequest(f"结构段落不存在：{update.segment_index}")
-                if update.tag_id is None:
+                    raise BadRequest(f"结构段落不存在：{segment_update.segment_index}")
+                if segment_update.tag_id is None:
                     target["tag_id"] = None
                     target["label"] = ""
                     target["stage"] = None
                     continue
-                tag_group_id, tag = tags_by_id.get(update.tag_id, ("", None))  # type: ignore[assignment]
-                if tag is None or structure_group is None or tag_group_id != structure_group.id:
+                found_tag = tags_by_id.get(segment_update.tag_id)
+                if found_tag is None or structure_group is None:
+                    raise BadRequest("结构段落标签不在词表内")
+                tag_group_id, tag = found_tag
+                if tag_group_id != structure_group.id:
                     raise BadRequest("结构段落标签不在词表内")
                 target["tag_id"] = tag.id
                 target["label"] = tag.name
@@ -1729,34 +1737,34 @@ class TeardownService:
             if isinstance(f, dict) and f.get("key")
         }
         edited_shots: dict[int, dict[str, Any]] = {}
-        for update in payload.shots:
-            shot = shots.get(update.shot_index)
+        for shot_update in payload.shots:
+            shot = shots.get(shot_update.shot_index)
             if shot is None:
-                raise BadRequest(f"镜头不存在：{update.shot_index}")
+                raise BadRequest(f"镜头不存在：{shot_update.shot_index}")
             entry = edited_shots.setdefault(
-                update.shot_index,
+                shot_update.shot_index,
                 {
-                    "index": update.shot_index,
+                    "index": shot_update.shot_index,
                     "fields": [],
                     "proven_selling_points": False,
                     "on_screen_text": False,
                 },
             )
-            if update.fields is not None:
+            if shot_update.fields is not None:
                 shot_fields = shot.setdefault("fields", {})
                 allowed = spec_keys | {str(k) for k in shot_fields}
-                for key, value in update.fields.items():
+                for key, value in shot_update.fields.items():
                     if key not in allowed:
                         raise BadRequest(f"镜头字段不存在：{key}")
                     shot_fields[key] = str(value).strip()
                     if key not in entry["fields"]:
                         entry["fields"].append(key)
-            if update.proven_selling_points is not None:
-                shot["proven_selling_points"] = update.proven_selling_points.strip()
+            if shot_update.proven_selling_points is not None:
+                shot["proven_selling_points"] = shot_update.proven_selling_points.strip()
                 entry["proven_selling_points"] = True
-            if update.on_screen_text is not None:
+            if shot_update.on_screen_text is not None:
                 shot["on_screen_text"] = [
-                    str(t).strip() for t in update.on_screen_text if str(t).strip()
+                    str(t).strip() for t in shot_update.on_screen_text if str(t).strip()
                 ]
                 entry["on_screen_text"] = True
         has_shot_edit = any(
@@ -1766,9 +1774,8 @@ class TeardownService:
         if not edited_video_keys and not has_shot_edit:
             raise BadRequest("请至少修订一项内容")
 
-        previous = (
-            result.get("manual_edits") if isinstance(result.get("manual_edits"), dict) else {}
-        )
+        manual_edits = result.get("manual_edits")
+        previous = manual_edits if isinstance(manual_edits, dict) else {}
         prev_keys = [str(k) for k in previous.get("video_fields") or []]
         prev_shots = {
             int(e.get("index", -1)): e

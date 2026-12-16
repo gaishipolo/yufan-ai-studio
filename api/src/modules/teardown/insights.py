@@ -127,17 +127,17 @@ def aggregate_insights(
         total_segments += len(segments)
         parts: list[str] = []
         for seg in segments:
-            tag_id = _text(seg.get("tag_id")) or None
+            seg_tag_id = _text(seg.get("tag_id")) or None
             label = _text(seg.get("label")) or "未命名"
             stage = _text(seg.get("stage")) or "unmarked"
-            if tag_id and tag_id in vocab_tags:
-                entry = _dict(vocab_tags[tag_id])
+            if seg_tag_id and seg_tag_id in vocab_tags:
+                entry = _dict(vocab_tags[seg_tag_id])
                 label = _text(entry.get("name")) or label
                 stage = _text(entry.get("stage")) or "unmarked"
             if stage not in stage_counts:
                 stage = "unmarked"
             stage_counts[stage] += 1
-            key = (tag_id, label, stage)
+            key = (seg_tag_id, label, stage)
             segment_counts[key] = segment_counts.get(key, 0) + 1
             parts.append(f"{label}（{_STAGE_LABEL[stage]}）")
         if parts:
@@ -292,11 +292,12 @@ def build_insight_messages(
     videos: list[dict[str, Any]],
     vocab: dict[str, Any] | None = None,
 ) -> list[LlmMessage]:
+    video_digests = [_video_digest(v, vocab) for v in videos]
     payload = {
         "stats": _model_stats(stats),
-        "videos": [_video_digest(v, vocab) for v in videos],
+        "videos": video_digests,
     }
-    titles = [v["title"] for v in payload["videos"]]
+    titles = [v["title"] for v in video_digests]
     system = (
         "你是短视频创意拆解顾问。只根据给定的拆解统计与视频要点归纳常见打法、可提炼建议；"
         "不要编造未出现的数据、价格、功效或销量。只输出 JSON。"

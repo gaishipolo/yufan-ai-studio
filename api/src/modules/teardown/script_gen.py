@@ -286,7 +286,7 @@ def normalize_script(
                 continue
             raw_dur = item.get("durationSec", item.get("duration_sec", 0))
             try:
-                dur = float(raw_dur)
+                dur = float(raw_dur) if raw_dur is not None else 0.0
             except (TypeError, ValueError):
                 dur = 0.0
             voiceover = _as_text(item.get("voiceover") or item.get("voiceOver") or item.get("台词"))

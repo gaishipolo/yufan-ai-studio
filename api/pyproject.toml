@@ -50,6 +50,9 @@ dev = [
   "alembic>=1.14",
   # 口播判重的归一化测试需要 OpenCC；只装轻量实现，不拉 faster-whisper/av。
   "opencc-python-reimplemented==0.1.7",
+  # 拆解上传的视频探测（probe_video）依赖 PyAV；CI 只装 .[dev] 也要覆盖真实上传解析。
+  # 版本与 [asr] 保持一致（不重复声明、不冲突）。
+  "av==15.1.0",
 ]
 
 [project.scripts]

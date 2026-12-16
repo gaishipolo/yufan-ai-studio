@@ -17,7 +17,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import imageio_ffmpeg
 
@@ -110,10 +110,10 @@ def select_models(*, require_image: bool = True) -> ModelSelection:
     candidates: list[str] = list(chain)
     for name in discover_provider_names(values):
         try:
-            profile = load_provider_profile(name, values)
+            provider = load_provider_profile(name, values)
         except ValueError:
             continue
-        for spec in profile.specs:
+        for spec in provider.specs:
             if spec.id not in candidates:
                 candidates.append(spec.id)
 
@@ -121,10 +121,10 @@ def select_models(*, require_image: bool = True) -> ModelSelection:
     text = ""
     for model_id in candidates:
         try:
-            profile = resolve_model_profile(model_id, values)
+            model_profile = resolve_model_profile(model_id, values)
         except ValueError:
             continue
-        caps = profile.spec.capabilities
+        caps = model_profile.spec.capabilities
         if not vision and CAPABILITY_IMAGE in caps and CAPABILITY_TEXT in caps:
             vision = model_id
         if not text and CAPABILITY_TEXT in caps:
@@ -159,10 +159,11 @@ def probe_video(path: Path) -> VideoMeta:
                 duration = float(stream.duration * stream.time_base)
             has_audio = any(s.type == "audio" for s in container.streams)
             fps = float(stream.average_rate) if stream.average_rate else 0.0
+            codec_context = cast(Any, stream.codec_context)
             return VideoMeta(
                 duration_sec=round(duration, 3),
-                width=int(stream.codec_context.width or 0),
-                height=int(stream.codec_context.height or 0),
+                width=int(codec_context.width or 0),
+                height=int(codec_context.height or 0),
                 fps=round(fps, 2),
                 has_audio=has_audio,
             )
@@ -170,6 +171,7 @@ def probe_video(path: Path) -> VideoMeta:
         raise
     except Exception as exc:  # noqa: BLE001
         raise PipelineError(f"视频无法解码：{exc}") from exc
+    raise PipelineError("视频无法解码")
 
 
 def detect_boundaries(path: Path, duration_sec: float, *, timeout: float = 60.0) -> list[float]:
@@ -529,9 +531,13 @@ def _normalize_structure(
         for item in raw_segments:
             if not isinstance(item, dict):
                 continue
+            start_raw = item.get("startSec")
+            end_raw = item.get("endSec")
+            if start_raw is None or end_raw is None:
+                continue
             try:
-                start = float(item.get("startSec"))
-                end = float(item.get("endSec"))
+                start = float(start_raw)
+                end = float(end_raw)
             except (TypeError, ValueError):
                 continue
             start = max(0.0, min(duration_sec, start))
@@ -761,7 +767,8 @@ async def run_pipeline(
             except ValueError as exc:
                 raise PipelineError(f"第 {span.index} 个镜头视觉分析失败：{exc}") from exc
             usage += tokens
-            fields_raw = parsed.get("fields") if isinstance(parsed.get("fields"), dict) else {}
+            fields_value = parsed.get("fields")
+            fields_raw = fields_value if isinstance(fields_value, dict) else {}
             fields = {}
             for field in template_spec.get("shot_fields") or []:
                 fields[str(field.get("key"))] = _as_text(fields_raw.get(field.get("key")))
@@ -848,7 +855,8 @@ async def run_pipeline(
     segments = _normalize_structure(parsed.get("structureSegments"), duration, structure_tags)
     _assign_segments(shots, segments)
 
-    raw_fields = parsed.get("videoFields") if isinstance(parsed.get("videoFields"), dict) else {}
+    raw_fields_value = parsed.get("videoFields")
+    raw_fields = raw_fields_value if isinstance(raw_fields_value, dict) else {}
     video_fields: list[dict[str, Any]] = []
     for field in template_spec.get("video_fields") or []:
         key = str(field.get("key"))
@@ -871,14 +879,15 @@ async def run_pipeline(
             }
         )
 
-    raw_video_tags = parsed.get("videoTags") if isinstance(parsed.get("videoTags"), dict) else {}
+    raw_video_tags_value = parsed.get("videoTags")
+    raw_video_tags = raw_video_tags_value if isinstance(raw_video_tags_value, dict) else {}
     video_tags: list[dict[str, Any]] = []
     for gid in video_group_ids:
         group = groups_by_id.get(gid)
         if group is None:
             continue
         allowed = {t["id"]: t for t in group.get("tags", []) if t.get("active", True)}
-        picked: list[dict[str, str]] = []
+        picked_video_tags: list[dict[str, str]] = []
         if group.get("ai_selectable", True):
             ids = _as_list(raw_video_tags.get(gid))
             if group.get("selection_mode") == "single":
@@ -886,14 +895,14 @@ async def run_pipeline(
             for tid in dict.fromkeys(ids):
                 tag = allowed.get(tid)
                 if tag:
-                    picked.append({"tag_id": tag["id"], "name": tag["name"]})
+                    picked_video_tags.append({"tag_id": tag["id"], "name": tag["name"]})
         video_tags.append(
             {
                 "group_id": group["id"],
                 "group_name": group["name"],
                 "selection_mode": group.get("selection_mode", "multi"),
                 "ai_selectable": bool(group.get("ai_selectable", True)),
-                "tags": picked,
+                "tags": picked_video_tags,
             }
         )
 
