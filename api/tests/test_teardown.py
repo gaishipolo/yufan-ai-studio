@@ -1090,3 +1090,115 @@ def test_batch_create_reports_skips_unavailable(client: TestClient, api: str) ->
         _cleanup(a, report_a or "none")
         _cleanup(b, "none")
         _cleanup(c, c_report)
+
+
+def test_script_draft_history_by_report(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from modules.teardown import service as service_module
+
+    item_id = "tdtestitem00000000000000000013"
+    report_id = "tdtestreport000000000000000013"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    calls: list[str] = []
+
+    async def fake_generate(
+        *,
+        item_title: str,
+        result: dict[str, Any],
+        product_name: str,
+        points: list[str],
+        audience: str,
+        extra: str,
+        duration_sec: float,
+        insight_notes: Any = (),
+    ) -> tuple[dict[str, Any], str]:
+        calls.append(product_name)
+        n = len(calls)
+        half = round(duration_sec / 2, 1)
+        return (
+            {
+                "title": f"脚本{n}",
+                "summary": "说明",
+                "shots": [
+                    {
+                        "index": 1,
+                        "duration_sec": half,
+                        "voiceover": "口播一",
+                        "visual_prompt": "画面一",
+                    },
+                    {
+                        "index": 2,
+                        "duration_sec": half,
+                        "voiceover": "口播二",
+                        "visual_prompt": "画面二",
+                    },
+                ],
+            },
+            "fake/script-model",
+        )
+
+    monkeypatch.setattr(service_module, "generate_script", fake_generate)
+    script_ids: list[str] = []
+    try:
+        empty = client.get(api + f"/teardown/reports/{report_id}/scripts")
+        assert empty.status_code == 200 and empty.json()["data"] == []
+
+        first = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品A", "sellingPoints": "轻便", "durationSec": 20},
+        )
+        assert first.status_code == 201, first.text
+        id1 = first.json()["data"]["id"]
+        second = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品B", "sellingPoints": "耐用", "durationSec": 20},
+        )
+        assert second.status_code == 201, second.text
+        id2 = second.json()["data"]["id"]
+        script_ids.extend([id1, id2])
+
+        listed = client.get(api + f"/teardown/reports/{report_id}/scripts").json()["data"]
+        assert [x["id"] for x in listed] == [id2, id1]
+        assert listed[0]["brief"]["productName"] == "产品B"
+        assert listed[0]["script"]["title"] == "脚本2"
+
+        # 保存旧草稿后按更新时间排到最前，且不改动另一条草稿
+        updated = client.put(
+            api + f"/teardown/scripts/{id1}",
+            json={
+                "script": {
+                    "title": "脚本1修订",
+                    "summary": "s",
+                    "shots": [
+                        {
+                            "index": 1,
+                            "durationSec": 5,
+                            "voiceover": "a",
+                            "visualPrompt": "b",
+                        }
+                    ],
+                }
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        listed = client.get(api + f"/teardown/reports/{report_id}/scripts").json()["data"]
+        assert [x["id"] for x in listed] == [id1, id2]
+        assert listed[0]["script"]["title"] == "脚本1修订"
+        assert listed[1]["script"]["title"] == "脚本2"
+        assert client.get(api + "/teardown/reports/missing/scripts").status_code == 404
+    finally:
+
+        async def cleanup_scripts() -> None:
+            async with get_session_factory()() as session:
+                from modules.teardown.models import TeardownScript
+
+                if script_ids:
+                    await session.execute(
+                        delete(TeardownScript).where(TeardownScript.id.in_(script_ids))
+                    )
+                    await session.commit()
+
+        asyncio.run(cleanup_scripts())
+        _cleanup(item_id, report_id)

@@ -594,6 +594,13 @@ async def refresh_comparison(
 
 
 # ---------------- 同款脚本 ----------------
+@router.get("/reports/{report_id}/scripts", summary="该报告的脚本草稿列表（最新在前）")
+async def list_report_scripts(
+    report_id: str, service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[list[TeardownScriptOut]]:
+    return ApiResponse.ok(await service.list_scripts_by_report(report_id))
+
+
 @router.post(
     "/reports/{report_id}/scripts",
     status_code=201,

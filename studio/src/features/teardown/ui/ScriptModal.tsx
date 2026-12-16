@@ -1,11 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Save, Wand2 } from 'lucide-react';
-import { Button, ConfirmDialog, FormField, Modal, Notice, TextInput } from '@/shared/ui';
+import { Button, ConfirmDialog, FormField, Modal, Notice, Select, TextInput } from '@/shared/ui';
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
-import { useCreateScript, useUpdateScript } from '@/entities/teardown/api/teardown.queries';
-import { STUDIO_PROMPT_LIMIT, buildStudioPrompt, clampDuration, durationRangeHint } from '@/entities/teardown/model/format';
+import {
+  useCreateScript,
+  useReportScripts,
+  useUpdateScript,
+} from '@/entities/teardown/api/teardown.queries';
+import {
+  STUDIO_PROMPT_LIMIT,
+  buildStudioPrompt,
+  clampDuration,
+  durationRangeHint,
+  formatDateTime,
+} from '@/entities/teardown/model/format';
 import { useModels } from '@/entities/model/api/model.queries';
 import type { ScriptBody, ScriptDraft, StudioPrefill } from '@/entities/teardown/model/types';
 
@@ -45,9 +55,37 @@ export function ScriptModal({
   const [error, setError] = useState('');
   const [overwriteOpen, setOverwriteOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [activeDraftId, setActiveDraftId] = useState('');
+  const scriptsQ = useReportScripts(reportId, open);
+  const drafts = scriptsQ.data ?? [];
+  const loadedRef = useRef('');
+  const touchedRef = useRef(false);
+
+  const applyDraft = useCallback(
+    (item: ScriptDraft) => {
+      setDraft(item);
+      setActiveDraftId(item.id);
+      touchedRef.current = false;
+      setProductName(item.brief.productName ?? '');
+      setSellingPoints(item.brief.sellingPoints ?? '');
+      setAudience(item.brief.audience ?? '');
+      setExtra(item.brief.extra ?? '');
+      const clamped = clampDuration(
+        item.brief.durationSec || defaultDurationSec || 30,
+        durationField,
+      );
+      setDuration(String(clamped.value));
+      setDurationAdjusted(clamped.adjusted);
+      setError('');
+    },
+    [defaultDurationSec, durationField],
+  );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      loadedRef.current = '';
+      return;
+    }
     const clamped = clampDuration(defaultDurationSec || 30, durationField);
     setProductName('');
     setSellingPoints('');
@@ -56,8 +94,21 @@ export function ScriptModal({
     setDuration(String(clamped.value));
     setDurationAdjusted(clamped.adjusted);
     setDraft(null);
+    setActiveDraftId('');
     setError('');
+    touchedRef.current = false;
+    loadedRef.current = '';
   }, [open, reportId, defaultDurationSec, durationField]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (loadedRef.current === reportId) return;
+    if (!scriptsQ.data && !scriptsQ.isError) return;
+    loadedRef.current = reportId;
+    if (touchedRef.current) return;
+    const latest = scriptsQ.data?.[0];
+    if (latest) applyDraft(latest);
+  }, [open, reportId, scriptsQ.data, scriptsQ.isError, applyDraft]);
 
   const script = draft?.script ?? null;
   const prompt = script ? buildStudioPrompt(script, '竖屏 9:16') : '';
@@ -87,6 +138,7 @@ export function ScriptModal({
         },
       });
       setDraft(res);
+      setActiveDraftId(res.id);
       setOverwriteOpen(false);
       toast('同款脚本已生成，可继续修改', 'success');
     } catch (e) {
@@ -153,12 +205,51 @@ export function ScriptModal({
     <>
       <Modal open={open} onClose={onClose} title="生成同款脚本" width={880}>
         <div className="flex max-h-[72vh] flex-col gap-3 overflow-y-auto p-4.5">
+          {drafts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line-soft bg-panel-soft/40 px-3 py-2">
+              <span className="text-meta text-ink-mute">历史草稿</span>
+              <Select
+                aria-label="历史脚本草稿"
+                value={activeDraftId}
+                onChange={(e) => {
+                  const found = drafts.find((d) => d.id === e.target.value);
+                  if (found) applyDraft(found);
+                }}
+                options={drafts.map((d) => ({
+                  value: d.id,
+                  label: (d.script.title || '未命名脚本') + ' · ' + formatDateTime(d.updatedAt),
+                }))}
+                className="w-72"
+              />
+              <span className="font-mono text-meta tabular-nums text-ink-mute">
+                {drafts.length} 条
+              </span>
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="产品 / 品牌" htmlFor="script-product">
-              <TextInput id="script-product" value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="例如：天火便携灯" maxLength={40} />
+              <TextInput
+                id="script-product"
+                value={productName}
+                onChange={(e) => {
+                  touchedRef.current = true;
+                  setProductName(e.target.value);
+                }}
+                placeholder="例如：天火便携灯"
+                maxLength={40}
+              />
             </FormField>
             <FormField label="目标人群" htmlFor="script-audience">
-              <TextInput id="script-audience" value={audience} onChange={(e) => setAudience(e.target.value)} placeholder="例如：夜钓、露营人群" maxLength={40} />
+              <TextInput
+                id="script-audience"
+                value={audience}
+                onChange={(e) => {
+                  touchedRef.current = true;
+                  setAudience(e.target.value);
+                }}
+                placeholder="例如：夜钓、露营人群"
+                maxLength={40}
+              />
             </FormField>
           </div>
           <FormField label="核心卖点" htmlFor="script-points" required>
@@ -166,14 +257,26 @@ export function ScriptModal({
               id="script-points"
               rows={2}
               value={sellingPoints}
-              onChange={(e) => setSellingPoints(e.target.value)}
+              onChange={(e) => {
+                touchedRef.current = true;
+                setSellingPoints(e.target.value);
+              }}
               placeholder="用逗号或顿号分隔，例如：轻小便携、亮度高、三档调光"
               className={inputCls}
             />
           </FormField>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <FormField label="额外要求" htmlFor="script-extra" className="sm:col-span-2">
-              <TextInput id="script-extra" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="选填，例如：开头更反差" maxLength={60} />
+              <TextInput
+                id="script-extra"
+                value={extra}
+                onChange={(e) => {
+                  touchedRef.current = true;
+                  setExtra(e.target.value);
+                }}
+                placeholder="选填，例如：开头更反差"
+                maxLength={60}
+              />
             </FormField>
             <FormField label="目标时长（秒）" htmlFor="script-duration" hint={durationRangeHint(durationClampDefault)}>
               <TextInput
@@ -183,6 +286,7 @@ export function ScriptModal({
                 max={durationClampDefault.max ?? 600}
                 value={duration}
                 onChange={(e) => {
+                  touchedRef.current = true;
                   setDuration(e.target.value);
                   setDurationAdjusted(false);
                 }}

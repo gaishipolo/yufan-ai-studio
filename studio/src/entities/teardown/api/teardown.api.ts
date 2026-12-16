@@ -127,6 +127,7 @@ export const teardownApi = {
     remove: (creativeItemId: string) => api.delete<{ ok: boolean }>(p.remake.item(creativeItemId)),
   },
   scripts: {
+    listByReport: (reportId: string) => api.get<ScriptDraft[]>(p.reports.scripts(reportId)),
     create: (reportId: string, brief: ScriptBrief) =>
       api.post<ScriptDraft>(p.reports.scripts(reportId), brief, { timeout: 180_000 }),
     get: (id: string) => api.get<ScriptDraft>(p.scripts.item(id)),

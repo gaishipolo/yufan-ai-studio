@@ -10,6 +10,7 @@ import type {
   ReportRevisionInput,
   ReportTagUpdateInput,
   ScriptBody,
+  ScriptDraft,
   ScriptBrief,
   TagStage,
   TeardownReportView,
@@ -32,6 +33,7 @@ export const teardownKeys = {
   compareLatest: (left: string, right: string) => ['teardown', 'compare-latest', left, right] as const,
   remake: ['teardown', 'remake'] as const,
   script: (id: string) => ['teardown', 'script', id] as const,
+  scriptsByReport: (reportId: string) => ['teardown', 'scripts', reportId] as const,
   lan: (path: string) => ['teardown', 'lan', path] as const,
   insightRoot: ['teardown', 'insight'] as const,
   insight: (filter?: InsightFilter) =>
@@ -436,14 +438,32 @@ export function useRemoveRemake() {
 
 /* ---------------- 同款脚本 ---------------- */
 
+export function useReportScripts(reportId: string, enabled = true) {
+  return useQuery({
+    queryKey: teardownKeys.scriptsByReport(reportId),
+    queryFn: () => teardownApi.scripts.listByReport(reportId),
+    enabled: enabled && Boolean(reportId),
+  });
+}
+
 export function useCreateScript() {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { reportId: string; brief: ScriptBrief }) => teardownApi.scripts.create(vars.reportId, vars.brief),
+    mutationFn: (vars: { reportId: string; brief: ScriptBrief }) =>
+      teardownApi.scripts.create(vars.reportId, vars.brief),
+    onSuccess: (data: ScriptDraft) => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.scriptsByReport(data.reportId) });
+    },
   });
 }
 export function useUpdateScript() {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { id: string; script: ScriptBody }) => teardownApi.scripts.update(vars.id, vars.script),
+    mutationFn: (vars: { id: string; script: ScriptBody }) =>
+      teardownApi.scripts.update(vars.id, vars.script),
+    onSuccess: (data: ScriptDraft) => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.scriptsByReport(data.reportId) });
+    },
   });
 }
 

@@ -4734,6 +4734,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
   /** 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） */
   "PUT /api/v1/teardown/reports/{report_id}/revision": ReportOut;
+  /** 该报告的脚本草稿列表（最新在前） */
+  "GET /api/v1/teardown/reports/{report_id}/scripts": TeardownScriptOut[];
   /** 生成同款脚本草稿 */
   "POST /api/v1/teardown/reports/{report_id}/scripts": TeardownScriptOut;
   /** 修改报告标签（整条 / 逐镜头 / 结构段落） */

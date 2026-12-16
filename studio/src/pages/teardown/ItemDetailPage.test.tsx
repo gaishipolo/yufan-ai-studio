@@ -75,6 +75,7 @@ vi.mock('@/entities/teardown/api/teardown.queries', async () => {
     useAddTag: () => ({ mutateAsync: spies.addTagMutateAsync, isPending: false }),
     useUpdateTag: () => ({ mutateAsync: spies.updateTagMutateAsync, isPending: false }),
     useDeleteTag: () => ({ mutateAsync: spies.deleteTagMutateAsync, isPending: false }),
+    useReportScripts: () => ({ data: [], isLoading: false, isError: false }),
     useCreateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useUpdateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
     // TeardownShell / 手机看片弹窗 hooks

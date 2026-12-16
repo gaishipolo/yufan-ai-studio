@@ -31,6 +31,7 @@ vi.mock('@/entities/teardown/api/teardown.queries', () => ({
   useGenerateInsight: () => ({ mutate: spies.mutate, isPending: spies.isPending.current }),
   useProducts: () => ({ data: [{ id: 'p-1', name: '夜钓灯', note: '' }] }),
   useCompetitors: () => ({ data: [{ id: 'c-1', name: '竞品甲', status: 'active' }] }),
+  useReportScripts: () => ({ data: [], isLoading: false, isError: false }),
   useCreateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
   // TeardownShell 的弹窗所依赖的 hooks

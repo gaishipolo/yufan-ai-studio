@@ -1264,6 +1264,23 @@ class TeardownService:
         await self.session.refresh(row)
         return self._script_out(row)
 
+    async def list_scripts_by_report(self, report_id: str) -> list[TeardownScriptOut]:
+        report = await self.session.get(TeardownReport, report_id)
+        if report is None:
+            raise NotFound("拆解报告不存在")
+        rows = list(
+            await self.session.scalars(
+                select(TeardownScript)
+                .where(TeardownScript.report_id == report_id)
+                .order_by(
+                    TeardownScript.updated_at.desc(),
+                    TeardownScript.created_at.desc(),
+                    TeardownScript.id.desc(),
+                )
+            )
+        )
+        return [self._script_out(row) for row in rows]
+
     async def get_script(self, script_id: str) -> TeardownScriptOut:
         row = await self.session.get(TeardownScript, script_id)
         if row is None:
