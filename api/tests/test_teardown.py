@@ -1366,3 +1366,67 @@ def test_compare_history_list_and_filters(client: TestClient, api: str) -> None:
         _cleanup(item_a, report_a)
         _cleanup(item_b, report_b)
         _cleanup(item_a, report_c)
+
+
+def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modules.teardown import script_gen
+    from modules.teardown.pipeline import PipelineError
+
+    monkeypatch.setattr(
+        script_gen, "select_models", lambda **kwargs: SimpleNamespace(text="fake/text")
+    )
+    script_payload = {
+        "title": "脚本",
+        "summary": "说明",
+        "shots": [{"index": 1, "durationSec": 5, "voiceover": "口播", "visualPrompt": "画面"}],
+    }
+    prompt_payload = {
+        "videoPrompt": "【总体描述】测试",
+        "referenceSlots": [{"index": 1, "role": "产品正面图", "note": "锁定外观"}],
+    }
+    calls: list[int] = []
+
+    async def two_stage(
+        model: str, messages: Any, *, max_tokens: int, deadline: float, retry_hint: Any = None
+    ):
+        calls.append(max_tokens)
+        return (script_payload if len(calls) % 2 == 1 else prompt_payload), 10
+
+    monkeypatch.setattr(script_gen, "_call_json_retry", two_stage)
+    body, model = asyncio.run(
+        script_gen.generate_script(
+            item_title="参考",
+            result=_report_result(),
+            product_name="产品",
+            points=["轻便"],
+            audience="人群",
+            extra="",
+            duration_sec=5,
+        )
+    )
+    assert model == "fake/text" and len(calls) == 2
+    assert body["video_prompt"] == "【总体描述】测试"
+    assert body["reference_slots"][0]["role"] == "产品正面图"
+
+    async def second_fails(
+        model: str, messages: Any, *, max_tokens: int, deadline: float, retry_hint: Any = None
+    ):
+        calls.append(max_tokens)
+        if len(calls) % 2 == 1:
+            return script_payload, 10
+        raise PipelineError("拆解超过总时长预算")
+
+    monkeypatch.setattr(script_gen, "_call_json_retry", second_fails)
+    body2, _ = asyncio.run(
+        script_gen.generate_script(
+            item_title="参考",
+            result=_report_result(),
+            product_name="产品",
+            points=["轻便"],
+            audience="人群",
+            extra="",
+            duration_sec=5,
+        )
+    )
+    assert body2["title"] == "脚本"
+    assert body2["video_prompt"] == "" and body2["reference_slots"] == []

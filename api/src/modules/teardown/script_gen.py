@@ -204,7 +204,9 @@ def build_prompt_messages(
         "（无字幕、无水印、无贴纸、无平台文字、无竞品品牌字样、不换装、不畸变穿模、不截断对白或生硬收尾，"
         "以及该产品专属禁忌）。\n"
         "4) 产品自适应：先根据 brief 判断产品品类与形态；除非 brief 明确是内衣/贴身服饰，"
-        "否则不要把产品写成内衣/文胸，也不要出现文胸、胸型等无关词。"
+        "否则不要把产品写成内衣/文胸，也不要出现文胸、胸型等无关词；"
+        "非内衣/贴身服饰产品时，视频提示词全文（包括【负面提示词】）都不得出现"
+        "内衣、文胸、胸型、罩杯、聚拢、副乳等词。"
         "若为内衣/服饰类，保留产品结构展示、穿着/手持展示与身材气质描述（不低俗、不露点）；"
         "若为 3C、家居、食品、美妆、工具等其他品类，人物关系、场景、道具、动作与镜头主题都要替换成"
         "该品类合适的生活实拍内容。\n"
@@ -352,6 +354,6 @@ async def generate_script(
         prompt_part = normalize_video_prompt(prompt_parsed)
         body["video_prompt"] = prompt_part["video_prompt"]
         body["reference_slots"] = prompt_part["reference_slots"]
-    except ValueError as exc:
+    except Exception as exc:  # noqa: BLE001 - 详细提示词是增强项，任何失败都保留脚本并回退
         logger.warning("同款脚本详细提示词生成失败: %s", exc)
     return body, selection.text
