@@ -4125,6 +4125,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].hasReport` | `boolean` | 否 |  |
 | `[].reportId` | `string \| null` | 否 |  |
 | `[].coverSeed` | `string` | 否 |  |
+| `[].coverUrl` | `string` | 否 |  |
 
 #### `POST /api/v1/teardown/remake-items`
 
@@ -11200,6 +11201,7 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `hasReport` | `boolean` | 否 |  |
 | `reportId` | `string \| null` | 否 |  |
 | `coverSeed` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
 
 ### `TeardownReportRevisionIn`
 

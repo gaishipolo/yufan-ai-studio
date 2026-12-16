@@ -1037,6 +1037,7 @@ class TeardownService:
                     has_report=succeeded is not None,
                     report_id=succeeded.id if succeeded else None,
                     cover_seed=item.cover_seed,
+                    cover_url=await _cover_url(item.id, item.storage_key),
                 )
             )
         return out

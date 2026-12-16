@@ -32986,6 +32986,11 @@
             "type": "string",
             "title": "Coverseed",
             "default": ""
+          },
+          "coverUrl": {
+            "type": "string",
+            "title": "Coverurl",
+            "default": ""
           }
         },
         "type": "object",

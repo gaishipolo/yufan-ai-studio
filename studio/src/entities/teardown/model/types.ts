@@ -312,6 +312,7 @@ export interface RemakeItemView {
   hasReport: boolean;
   reportId: string | null;
   coverSeed: string;
+  coverUrl?: string;
 }
 
 export interface ScriptBrief {

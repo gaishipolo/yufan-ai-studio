@@ -3394,6 +3394,7 @@ export interface TeardownRemakeItemOut {
   hasReport?: boolean;
   reportId?: string | null;
   coverSeed?: string;
+  coverUrl?: string;
 }
 
 /** TeardownReportRevisionIn */

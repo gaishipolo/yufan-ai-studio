@@ -62,7 +62,12 @@ export default function RemakePage() {
         <Panel className="overflow-hidden p-0">
           {items.map((it) => (
             <div key={it.creativeItemId} className="flex flex-col gap-3 border-b border-line-soft p-3.5 last:border-b-0 sm:flex-row sm:items-center">
-              <CoverImage seed={it.coverSeed} className="h-20 w-14 shrink-0 rounded-lg" />
+              <CoverImage
+                src={it.coverUrl}
+                seed={it.coverSeed}
+                alt={'视频封面：' + it.title}
+                className="h-20 w-14 shrink-0 rounded-lg"
+              />
               <div className="min-w-0 flex-1">
                 <button
                   type="button"

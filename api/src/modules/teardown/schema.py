@@ -336,6 +336,7 @@ class TeardownRemakeItemOut(CamelModel):
     has_report: bool = False
     report_id: str | None = None
     cover_seed: str = ""
+    cover_url: str = ""
 
 
 class TeardownRemakeAddIn(CamelModel):

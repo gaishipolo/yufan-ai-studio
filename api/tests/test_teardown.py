@@ -506,6 +506,32 @@ def test_remake_youmi_and_lan_address(client: TestClient, api: str) -> None:
         client.delete(api + f"/teardown/creative/items/{item_id}")
 
 
+def test_remake_items_include_cover_url(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000006"
+    _add_item(item_id)
+    cover_key = f"teardown/covers/{item_id}.jpg"
+
+    async def put_cover() -> None:
+        from infra import get_storage
+
+        await get_storage().put(cover_key, b"\xff\xd8\xff\xd9", "image/jpeg")
+
+    try:
+        client.post(api + "/teardown/remake-items", json={"creativeIds": [item_id]})
+        before = client.get(api + "/teardown/remake-items").json()["data"]
+        row = next(x for x in before if x["creativeItemId"] == item_id)
+        assert row["coverUrl"] == ""
+        assert row["coverSeed"] == f"up-{item_id[:8]}"
+
+        asyncio.run(put_cover())
+        after = client.get(api + "/teardown/remake-items").json()["data"]
+        row = next(x for x in after if x["creativeItemId"] == item_id)
+        assert f"/teardown/covers/{item_id}.jpg" in row["coverUrl"]
+        assert "token=" in row["coverUrl"]
+    finally:
+        client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
 def test_normalize_comparison_and_script_helpers() -> None:
     from modules.teardown.compare import normalize_conclusion
     from modules.teardown.script_gen import normalize_script, split_points
