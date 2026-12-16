@@ -260,6 +260,8 @@ export interface CreateTaskIn {
   aspectRatio?: AspectRatio;
   /** 参考素材的资产库 v2 资产 id，最多 20 个，**顺序即提交顺序**。受理时校验：必须存在、当前账号能读、不在回收站 / 草稿里，且是 `image` / `video` / `audio` 之一（能否收图、收几张由模型的 `maxReferences` 决定）。传 id 而不是 URL：取件链接是私签的，供应商取不到 */
   referenceLibraryIds?: string[];
+  /** 模板帧替换选中的候选帧 id（`template_frame_candidates.id`），按帧槽顺序最多 3 个。受理时校验：候选属于当前账号与请求的模板版本、生成成功、批次未过期未丢弃；候选字节会复制到任务自有快照，批次过期/清理不影响已受理任务。不传时行为与旧请求完全一致 */
+  frameReferenceIds?: string[];
   /** 要拼进提示词的文本资产 id，按顺序对应 `{{Text 1}}` / `{{Text 2}}`…；提交时按当时版本冻结正文，之后编辑资产不影响本次生成与重试。只接受当前账号可读、在库的 text 类型资产，最多 8 份 */
   textLibraryIds?: string[];
   /** 风格预设标识，留空为不套风格。**只在模型声明了 `stylePreset` 参数时可用**，取值须在它的 options 内；未声明的模型传非空值直接 400 */
@@ -517,6 +519,68 @@ export interface FetchModelsIn {
 /** FetchModelsOut */
 export interface FetchModelsOut {
   models?: UpstreamModelOut[];
+}
+
+/** FrameBatchFrameOut */
+export interface FrameBatchFrameOut {
+  frameSlotKey: string;
+  frameIndex: number;
+  timeSec: number;
+  targetSlotKey: string;
+  prompt: string;
+  candidates?: FrameCandidateOut[];
+}
+
+/** 创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给每个目标图槽 1 张图。 */
+export interface FrameBatchIn {
+  version?: number | null;
+  slotValues?: Record<string, string[]>;
+}
+
+/** FrameBatchOut */
+export interface FrameBatchOut {
+  id: string;
+  specKey: string;
+  specVersion: number;
+  status: string;
+  imageModel: string;
+  candidateCount: number;
+  ownerId: string;
+  error?: string;
+  selections?: Record<string, string>;
+  frames?: FrameBatchFrameOut[];
+  createdAt: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  expiresAt?: string | null;
+}
+
+/** 重试失败候选；`candidateIds` 为空 = 全部失败候选。 */
+export interface FrameBatchRetryIn {
+  candidateIds?: string[];
+}
+
+/** 选择候选：`{frameSlotKey: candidateId}`（只允许 succeeded 候选）。 */
+export interface FrameBatchSelectIn {
+  selections?: Record<string, string>;
+}
+
+/** FrameCandidateOut */
+export interface FrameCandidateOut {
+  id: string;
+  frameSlotKey: string;
+  frameIndex: number;
+  candidateIndex: number;
+  status: string;
+  imageJobId?: string | null;
+  mimeType?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
+  error?: string;
+  attempts?: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** 生成结果入库（也经 `library-ingest` 注入口供后端模块调用）。
@@ -2818,6 +2882,7 @@ export interface SpecCompileIn {
   version?: number | null;
   model?: string | null;
   slotValues?: Record<string, string[]>;
+  frameSelections?: Record<string, string>;
   useRandomPrompt?: boolean;
   slotTextOverrides?: Record<string, string>;
   paramOverrides?: Record<string, unknown>;
@@ -2835,7 +2900,16 @@ export interface SpecCompileOut {
   params: Record<string, unknown>;
   referenceLibraryIds?: string[];
   textLibraryIds?: string[];
+  frameReferenceIds?: string[];
   slots?: CompiledSlotOut[];
+}
+
+/** 帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，换掉 `targetSlotKey`。 */
+export interface SpecFrameIn {
+  videoSlotKey: string;
+  timeSec: number;
+  targetSlotKey: string;
+  prompt: string;
 }
 
 /** 封装容器的名字：`key` 对应槽位上的 `group`，`label` 是作者起的名字。
@@ -2890,6 +2964,7 @@ export interface SpecSlotIn {
   emptyTextFromAnchor?: boolean;
   tagIds?: string[];
   position?: number;
+  frame?: SpecFrameIn | null;
 }
 
 /** 槽位出参：与入参同形。 */
@@ -2908,6 +2983,7 @@ export interface SpecSlotOut {
   emptyTextFromAnchor?: boolean;
   tagIds?: string[];
   position?: number;
+  frame?: SpecFrameIn | null;
 }
 
 /** 给一个模板打标签：交回**完整** id 数组（空数组 = 清空）。 */
@@ -2932,6 +3008,8 @@ export interface SpecVersionOut {
   demoAssetId?: string | null;
   slots: SpecSlotOut[];
   groups?: SpecGroupIn[];
+  frameCandidateCount?: number;
+  frameImageModel?: string;
   fingerprint?: string;
   publishedBy?: string;
   publishedAt?: string | null;
@@ -3686,6 +3764,8 @@ export interface TemplateSpecIn {
   groups?: SpecGroupIn[];
   attributes?: Record<string, string>;
   demoAssetId?: string | null;
+  frameCandidateCount?: number;
+  frameImageModel?: string;
   revision?: number | null;
 }
 
@@ -3719,6 +3799,8 @@ export interface TemplateSpecOut {
   tagIds?: string[];
   /** 累计使用次数（含失败/进行中） */
   usageCount: number;
+  frameCandidateCount?: number;
+  frameImageModel?: string;
   latest?: SpecVersionOut | null;
 }
 
@@ -4463,6 +4545,8 @@ export interface EndpointData {
   "PATCH /api/v1/library/assets/{asset_id}": LibraryAssetDetailOut;
   /** 下载或预览原文件 */
   "GET /api/v1/library/assets/{asset_id}/file": unknown;
+  /** 视频截帧（指定时间点，image/jpeg） */
+  "GET /api/v1/library/assets/{asset_id}/frame": unknown;
   /** 读取悬浮大图（长边 1280 的派生图） */
   "GET /api/v1/library/assets/{asset_id}/large": unknown;
   /** 受控公共预览（视频给派生流） */
@@ -4903,6 +4987,20 @@ export interface EndpointData {
   "GET /api/v1/template-specs/{key}/estimated-cost": TemplateCostEstimateOut;
   /** 多模型模板的各模型预估（不回退到别的模型） */
   "GET /api/v1/template-specs/{key}/estimated-cost/models": TemplateCostModelsOut;
+  /** 本人未过期/未丢弃的帧候选批次（恢复用） */
+  "GET /api/v1/template-specs/{key}/frame-batches": FrameBatchOut[];
+  /** 创建帧候选批次：抽帧并调用生图模型生成候选新帧 */
+  "POST /api/v1/template-specs/{key}/frame-batches": FrameBatchOut;
+  /** 丢弃批次（未终态标记 discarded，并清理候选 blob） */
+  "DELETE /api/v1/template-specs/{key}/frame-batches/{batch_id}": null;
+  /** 帧候选批次详情 */
+  "GET /api/v1/template-specs/{key}/frame-batches/{batch_id}": FrameBatchOut;
+  /** 读取候选帧图片（仅批次 owner、未过期/未丢弃） */
+  "GET /api/v1/template-specs/{key}/frame-batches/{batch_id}/candidates/{candidate_id}/image": unknown;
+  /** 重试失败候选（attempts 达上限拒绝） */
+  "POST /api/v1/template-specs/{key}/frame-batches/{batch_id}/retry": FrameBatchOut;
+  /** 选择候选帧（只允许 succeeded 候选） */
+  "POST /api/v1/template-specs/{key}/frame-batches/{batch_id}/select": FrameBatchOut;
   /** 发布：把当前草稿冻结成新版本 */
   "POST /api/v1/template-specs/{key}/publish": SpecPublishOut;
   /** 发布测试版（仅作者可测试） */

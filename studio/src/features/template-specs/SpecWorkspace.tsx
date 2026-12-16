@@ -81,6 +81,8 @@ import { useSpecLimits } from '@/entities/template-spec/api/spec.queries';
 import { PromptBox } from '@/features/template-specs/PromptBox';
 import { groupLabels, groupRuns } from '@/entities/template-spec/model/slotGroups';
 import { SlotCard } from '@/features/template-specs/SlotCard';
+import { FrameSwapModal } from '@/features/template-specs/FrameSwapModal';
+import { frameDraftsFromSlots } from '@/features/template-specs/frameSwap';
 import {
   SLOT_TYPE_LABELS,
   SLOT_TYPES,
@@ -289,6 +291,8 @@ export function SpecWorkspace() {
   };
 
   const [picker, setPicker] = useState<PickTarget | null>(null);
+  const [frameSwapOpen, setFrameSwapOpen] = useState(false);
+  const [frameSwapVideoKey, setFrameSwapVideoKey] = useState<string | null>(null);
   /* 固定视频槽位按模型参考时长禁用超限素材；允许清单有多款视频模型时取最严：
      min 取最大、max/maxTotal 取最小（未声明模型按 1/15/15 兜底）。 */
   const referenceVideoLimit = useMemo(() => {
@@ -784,6 +788,16 @@ export function SpecWorkspace() {
           onPatch={patch => patchSlot(index, patch)}
           onDelete={() => removeSlots([slot.key])}
           onPickAsset={() => setPicker({target: 'slot', index})}
+          onFrameSwap={
+            slotTypeOf(slot.type) === 'video' &&
+            (slot.binding ?? 'user') === 'fixed' &&
+            slot.assetId
+              ? () => {
+                  setFrameSwapVideoKey(slot.key);
+                  setFrameSwapOpen(true);
+                }
+              : undefined
+          }
           tagOptions={tagOptions}
           typeOptions={inGroup ? PACK_CHILD_OPTIONS : TYPE_OPTIONS}
           slots={slots}
@@ -1260,6 +1274,25 @@ export function SpecWorkspace() {
     }
   }
   const paramValues = resolveParamValues(paramControls, paramOverrides);
+  /* 帧替换相关派生值：固定视频槽 / 用户图片槽 / 现有帧草稿 / 模板级配置。 */
+  const frameSlots = slots.filter(slot => !!slot.frame);
+  const frameDrafts = frameDraftsFromSlots(slots);
+  const fixedVideoSlots = slots.filter(
+    slot =>
+      slotTypeOf(slot.type) === 'video' &&
+      (slot.binding ?? 'user') === 'fixed' &&
+      !!slot.assetId,
+  );
+  const frameImageSlots = slots.filter(
+    slot =>
+      slotTypeOf(slot.type) === 'image' &&
+      (slot.binding ?? 'user') === 'user' &&
+      !slot.frame,
+  );
+  const frameCandidateCount = draft.frameCandidateCount ?? 3;
+  const frameImageModel = draft.frameImageModel ?? '';
+  const frameImageModelLabel =
+    findModelSpec(imageModels, frameImageModel)?.label ?? frameImageModel;
   return (
     <section className="flex flex-col gap-4">
       {/* 操作栏吸顶：槽位一多就要滚很久，保存/发布不该被滚出屏幕。
@@ -1606,6 +1639,17 @@ export function SpecWorkspace() {
                 </div>
               )}
             </div>
+            {frameSlots.length > 0 && (
+              <div
+                data-testid="frame-config-summary"
+                className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line-soft bg-panel-soft px-2.5 py-2 text-meta text-ink-soft"
+              >
+                <span className="font-medium text-ink">帧替换</span>
+                <span>{frameSlots.length} 帧</span>
+                <span>候选数 {frameCandidateCount}</span>
+                <span>生图模型 {frameImageModelLabel || '未选择'}</span>
+              </div>
+            )}
           </Section>
         </div>
 
@@ -1883,6 +1927,34 @@ export function SpecWorkspace() {
           setPresetConfigOpen(false);
         }}
       />
+
+      {frameSwapOpen && (
+        <FrameSwapModal
+          open={frameSwapOpen}
+          onClose={() => {
+            setFrameSwapOpen(false);
+            setFrameSwapVideoKey(null);
+          }}
+          videoSlots={fixedVideoSlots}
+          imageSlots={frameImageSlots}
+          frames={frameDrafts}
+          candidateCount={frameCandidateCount}
+          imageModel={frameImageModel}
+          models={imageModels}
+          initialVideoSlotKey={frameSwapVideoKey ?? undefined}
+          onSave={payload => {
+            applyOp({
+              kind: 'replaceFrames',
+              videoSlotKey: payload.videoSlotKey,
+              frames: payload.frames,
+              candidateCount: payload.candidateCount,
+              imageModel: payload.imageModel,
+            });
+            setFrameSwapOpen(false);
+            setFrameSwapVideoKey(null);
+          }}
+        />
+      )}
     </section>
   );
 }

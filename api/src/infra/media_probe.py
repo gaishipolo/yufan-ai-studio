@@ -432,3 +432,67 @@ def create_browser_preview(source: Path, destination: Path) -> bool:
         return False
     finally:
         temporary.unlink(missing_ok=True)
+
+
+class MediaProbeError(RuntimeError):
+    """媒体处理失败（例如视频截帧）；调用方按业务错误转成 400 / PipelineError。"""
+
+
+def extract_frame(
+    video: Path,
+    time_sec: float,
+    target: Path,
+    *,
+    max_edge: int = 1280,
+    timeout: float = 30.0,
+) -> bytes:
+    """从视频的 `time_sec` 抽一帧 JPEG，返回字节；越界时用 `-sseof -0.2` 兜底。
+
+    先按 `-ss` 精确定位；若 ffmpeg 没有产出（时间点超出时长 / 容器尾部无帧），
+    再尝试从头定位到结尾前 0.2 秒，保证「尾帧」快捷在边界上也能出图。
+    任何失败都抛 `MediaProbeError`（带 ffmpeg 最后一行错误，供上层转成可读文案）。
+    """
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    scale = f"scale='min({max_edge},iw)':-2"
+    # 第一轮按给定时间点；第二轮兜底取结尾前 0.2 秒（尾帧快捷可能正好卡在边界）。
+    seeks: tuple[list[str], ...] = (
+        ["-ss", f"{max(0.0, time_sec):.3f}"],
+        ["-sseof", "-0.2"],
+    )
+    last_error = "帧提取失败"
+    for seek in seeks:
+        target.unlink(missing_ok=True)
+        command = [
+            ffmpeg,
+            "-hide_banner",
+            "-nostdin",
+            "-y",
+            "-loglevel",
+            "error",
+            *seek,
+            "-i",
+            str(video),
+            "-frames:v",
+            "1",
+            "-vf",
+            scale,
+            "-q:v",
+            "2",
+            str(target),
+        ]
+        try:
+            result = subprocess.run(
+                command, capture_output=True, text=True, timeout=timeout
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise MediaProbeError("帧提取超时") from exc
+        except OSError as exc:
+            raise MediaProbeError(f"帧提取失败：{exc}") from exc
+        if result.returncode == 0 and target.is_file():
+            data = target.read_bytes()
+            if data:
+                return data
+        tail = (result.stderr or "").strip().splitlines()[-1:]
+        if tail:
+            last_error = tail[0][:300]
+    raise MediaProbeError(last_error or "帧提取失败")

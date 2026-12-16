@@ -121,6 +121,7 @@ vi.mock('@/entities/library/api/library.queries', async (importOriginal) => {
     ...actual,
     useLibraryTags: () => ({ data: [] }),
     useLibraryDetail: () => ({ data: null, isLoading: false }),
+    useLibraryMedia: () => ({ url: 'blob:video', isLoading: false }),
   };
 });
 
@@ -144,7 +145,7 @@ vi.mock('@/entities/template-case/api/case.queries', () => ({
 }));
 
 vi.mock('@/entities/library/api/library.api', () => ({
-  libraryApi: { setPurpose: vi.fn(), selection: vi.fn() },
+  libraryApi: { setPurpose: vi.fn(), selection: vi.fn(), frame: vi.fn() },
 }));
 
 /* 案例封面会去取素材字节：列表区用不到，替成占位。 */
@@ -182,6 +183,18 @@ beforeEach(() => {
   canState.templateTagCreate = true;
   templateTags.current = [];
   modelsState.current = [];
+  vi.mocked(libraryApi.frame).mockReset();
+  vi.mocked(libraryApi.frame).mockResolvedValue(new Blob(['jpeg']));
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    writable: true,
+    value: vi.fn(() => 'blob:frame-preview'),
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    writable: true,
+    value: vi.fn(),
+  });
   specFilterCalls.length = 0;
   specTagCalls.length = 0;
   /* 图片插槽预设存在 localStorage；不清的话上一个用例改的预设会漏到下一个。 */
@@ -2236,5 +2249,182 @@ describe('模板封装 · 参考视频单段上限', () => {
       screen.getByText(/参考视频单段不超过 15 秒，超出的素材不可选/),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /21\.55秒\.mp4/ })).toBeDisabled();
+  });
+});
+
+
+describe('模板封装 · 帧替换（截帧换元素）', () => {
+  const IMAGE_MODEL: ModelSpec = {
+    id: 'agnes-image-2.5-flash',
+    label: 'Agnes · Image 2.5 Flash',
+    capability: 'image',
+    provider: 'agnes',
+    paramSchema: {},
+    isDefault: true,
+  };
+
+  const baseDraft = (): TemplateSpecIn => ({
+    key: 'spec-1',
+    name: '商品图模板',
+    description: '',
+    model: 'libtv-wan3-replacement',
+    allowedModels: [],
+    params: {},
+    prompt: '原片 {{Mixed 1}} 与 {{Mixed 2}}',
+    slots: [
+      {
+        key: 'source',
+        type: 'video',
+        binding: 'fixed',
+        assetId: 'v-1',
+        label: '原片',
+        position: 0,
+      },
+      {
+        key: 'hero',
+        type: 'image',
+        binding: 'user',
+        refMode: 'mixed',
+        minCount: 0,
+        maxCount: 1,
+        label: '主图',
+        emptyText: '默认主图',
+        position: 1,
+      },
+    ],
+    groups: [],
+    attributes: {},
+    frameCandidateCount: 3,
+    frameImageModel: '',
+  });
+
+  const enterFrameEditor = async (specDraft: TemplateSpecIn) => {
+    modelsState.current = [IMAGE_MODEL];
+    const user = userEvent.setup();
+    renderWorkspace([specOf({status: 'draft', draft: specDraft})]);
+    await user.click(cardOf('商品图模板').getByRole('button', {name: '编辑'}));
+    return user;
+  };
+
+  it('从固定视频槽打开弹窗，保存后草稿出现帧槽、目标槽必填、模板字段与摘要', async () => {
+    const user = await enterFrameEditor(baseDraft());
+    await user.click(screen.getByRole('button', {name: '截帧换元素…'}));
+    expect(screen.getByRole('dialog', {name: '截帧换元素'})).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', {name: '首帧'}));
+    await screen.findByText('1 / 3 帧');
+    await user.selectOptions(screen.getByLabelText('第 1 帧目标参考图槽'), 'hero');
+    await user.type(screen.getByLabelText('第 1 帧提示词'), '换成海边');
+    await user.selectOptions(screen.getByLabelText('候选数'), '4');
+    await user.click(screen.getByRole('button', {name: '保存'}));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', {name: '截帧换元素'})).not.toBeInTheDocument(),
+    );
+    // 帧槽卡片 + 摘要
+    expect(screen.getAllByText('帧替换').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('frame-config-summary')).toHaveTextContent('1 帧');
+    expect(screen.getByTestId('frame-config-summary')).toHaveTextContent('候选数 4');
+    expect(screen.getByTestId('frame-config-summary')).toHaveTextContent(
+      'Agnes · Image 2.5 Flash',
+    );
+
+    mutations.save.mockClear();
+    await user.click(screen.getByRole('button', {name: '保存草稿'}));
+    expect(mutations.save).toHaveBeenCalledTimes(1);
+    const sent = mutations.save.mock.calls[0][0];
+    const frameSlot = sent.slots?.find(slot => slot.key === 'frame_1');
+    expect(frameSlot).toMatchObject({
+      type: 'image',
+      binding: 'user',
+      refMode: 'mixed',
+      minCount: 1,
+      maxCount: 1,
+      frame: {
+        videoSlotKey: 'source',
+        timeSec: 0,
+        targetSlotKey: 'hero',
+        prompt: '换成海边',
+      },
+    });
+    expect(frameSlot?.tagIds ?? []).toEqual([]);
+    const target = sent.slots?.find(slot => slot.key === 'hero');
+    expect(target).toMatchObject({minCount: 1, maxCount: 1, emptyText: ''});
+    expect(sent.frameCandidateCount).toBe(4);
+    expect(sent.frameImageModel).toBe('agnes-image-2.5-flash');
+  });
+
+  it('清空帧后 prompt 引用被清理，目标槽保持必填', async () => {
+    const existing: TemplateSpecIn = {
+      ...baseDraft(),
+      prompt: '原片 {{Mixed 1}} 与 {{Mixed 2}} 和帧 {{Mixed 3}}',
+      slots: [
+        {
+          key: 'source',
+          type: 'video',
+          binding: 'fixed',
+          assetId: 'v-1',
+          label: '原片',
+          position: 0,
+        },
+        {
+          key: 'hero',
+          type: 'image',
+          binding: 'user',
+          refMode: 'mixed',
+          minCount: 1,
+          maxCount: 1,
+          label: '主图',
+          position: 1,
+        },
+        {
+          key: 'frame_1',
+          type: 'image',
+          binding: 'user',
+          refMode: 'mixed',
+          minCount: 1,
+          maxCount: 1,
+          label: '帧替换',
+          tagIds: [],
+          position: 2,
+          frame: {videoSlotKey: 'source', timeSec: 1, targetSlotKey: 'hero', prompt: '旧帧'},
+        },
+      ],
+      frameCandidateCount: 3,
+      frameImageModel: 'agnes-image-2.5-flash',
+    };
+    const user = await enterFrameEditor(existing);
+    await user.click(screen.getByRole('button', {name: '截帧换元素…'}));
+    await user.click(screen.getByRole('button', {name: '删除第 1 帧'}));
+    await user.click(screen.getByRole('button', {name: '保存'}));
+    expect(screen.getByRole('dialog', {name: '清空帧替换配置？'})).toBeInTheDocument();
+    await user.click(screen.getByRole('button', {name: '清空并保存'}));
+
+    mutations.save.mockClear();
+    await user.click(screen.getByRole('button', {name: '保存草稿'}));
+    const sent = mutations.save.mock.calls[0][0];
+    expect(sent.slots?.some(slot => slot.frame)).toBe(false);
+    const hero = sent.slots?.find(slot => slot.key === 'hero');
+    expect(hero).toMatchObject({minCount: 1, maxCount: 1});
+    expect(sent.prompt).not.toContain('Mixed 3');
+    expect(sent.prompt).not.toContain('frame_1');
+  });
+
+  it('发布被后端 gate 拦截时展示错误文案（沿用现有错误区）', async () => {
+    const clean: TemplateSpecIn = {
+      ...baseDraft(),
+      prompt: '原片 {{Mixed 1}}',
+      slots: [baseDraft().slots![0]],
+    };
+    const user = await enterFrameEditor(clean);
+    mutations.save.mockResolvedValueOnce({key: 'spec-1', revision: 2});
+    mutations.publish.mockRejectedValueOnce(
+      new Error('含帧插槽的模板只能使用视频模型：doubao-image'),
+    );
+    await user.click(screen.getByRole('button', {name: '保存并发布'}));
+
+    expect(
+      await screen.findByText('含帧插槽的模板只能使用视频模型：doubao-image'),
+    ).toBeInTheDocument();
   });
 });

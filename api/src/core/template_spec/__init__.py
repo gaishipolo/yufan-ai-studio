@@ -16,7 +16,11 @@
 from core.template_spec.compile import compile_spec
 from core.template_spec.models import (
     EXECUTION_PROMPT_LIMIT,
+    FRAME_CANDIDATE_MAX,
+    FRAME_CANDIDATE_MIN,
     MAX_ALLOWED_MODELS,
+    MAX_FRAME_PROMPT,
+    MAX_FRAME_SLOTS,
     MAX_PROMPT,
     MAX_SLOT_REFS,
     MAX_SLOT_TAGS,
@@ -26,6 +30,7 @@ from core.template_spec.models import (
     CompiledRequest,
     FilledAsset,
     FilledSlot,
+    FrameSpec,
     InputSlot,
     RefMode,
     SlotBinding,
@@ -58,6 +63,10 @@ from core.template_spec.rules import (
 
 __all__ = [
     "EXECUTION_PROMPT_LIMIT",
+    "FRAME_CANDIDATE_MAX",
+    "FRAME_CANDIDATE_MIN",
+    "MAX_FRAME_PROMPT",
+    "MAX_FRAME_SLOTS",
     "always_filled_slot_keys",
     "has_single_ref",
     "is_always_filled",
@@ -80,6 +89,7 @@ __all__ = [
     "CompiledRequest",
     "FilledAsset",
     "FilledSlot",
+    "FrameSpec",
     "InputSlot",
     "PACK_GROUP_TYPES",
     "RefMode",

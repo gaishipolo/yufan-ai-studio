@@ -37,6 +37,7 @@ from infra.llm.providers.source import (
     parse_model_chain,
     resolve_model_profile,
 )
+from infra.media_probe import MediaProbeError, extract_frame
 from infra.runtime_settings.resolve import get_resolver
 
 logger = get_logger(__name__)
@@ -235,33 +236,11 @@ def build_shots(boundaries: Sequence[float], duration_sec: float) -> list[ShotSp
 
 
 def extract_keyframe(video: Path, time_sec: float, target: Path) -> bytes:
-    command = [
-        imageio_ffmpeg.get_ffmpeg_exe(),
-        "-hide_banner",
-        "-nostdin",
-        "-y",
-        "-loglevel",
-        "error",
-        "-ss",
-        f"{max(0.0, time_sec):.3f}",
-        "-i",
-        str(video),
-        "-frames:v",
-        "1",
-        "-vf",
-        "scale=720:-2",
-        "-q:v",
-        "4",
-        str(target),
-    ]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
-    if result.returncode != 0 or not target.is_file():
-        tail = (result.stderr or "").strip().splitlines()[-1:] or ["关键帧提取失败"]
-        raise PipelineError(tail[0][:300])
-    data = target.read_bytes()
-    if not data:
-        raise PipelineError("关键帧提取结果为空")
-    return data
+    """拆解关键帧：薄封装共享 `infra.media_probe.extract_frame`（720 长边）。"""
+    try:
+        return extract_frame(video, time_sec, target, max_edge=720)
+    except MediaProbeError as exc:
+        raise PipelineError(str(exc)[:300]) from exc
 
 
 # --------------------------------------------------------------------------- #

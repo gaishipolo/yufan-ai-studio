@@ -32,19 +32,22 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from modules.template_pack.models import (
     TemplateCase,
+    TemplateFrameBatch,
     TemplateSpec,
     TemplateSpecSlot,
     TemplateSpecVersion,
 )
 
-__all__ = ["CaseSnapshots", "SpecDemoCases", "SpecFixedAssets"]
+__all__ = ["CaseSnapshots", "FrameBatchInputs", "SpecDemoCases", "SpecFixedAssets"]
 
 
 class SpecFixedAssets:
@@ -169,4 +172,62 @@ class CaseSnapshots:
                     used.add(asset_id)
             for asset_id in used & wanted:
                 found.setdefault(asset_id, []).append(f"模板案例《{name}》")
+        return found
+
+
+class FrameBatchInputs:
+    """未过期/未丢弃的帧候选批次 `inputs_json` 里引用的 v2 资产。
+
+    批次活着时，视频源与目标参考图都还是生成候选/后续任务的输入；此时把资产彻底
+    删除会让批次抽帧/生图或已选候选失效。过期或已丢弃的批次不再占引用。
+    """
+
+    async def references(
+        self, session: AsyncSession, asset_ids: Sequence[str]
+    ) -> Mapping[str, Sequence[str]]:
+        wanted = {asset_id for asset_id in asset_ids if asset_id}
+        if not wanted:
+            return {}
+        rows = await session.execute(
+            select(
+                TemplateFrameBatch.id,
+                TemplateFrameBatch.status,
+                TemplateFrameBatch.expires_at,
+                TemplateFrameBatch.inputs_json,
+                TemplateFrameBatch.spec_key,
+            )
+        )
+        now = datetime.now(tz=UTC)
+        found: dict[str, list[str]] = {}
+        for batch_id, status, expires_at, raw, spec_key in rows.all():
+            if status in ("expired", "discarded"):
+                continue
+            expires = expires_at
+            if expires is not None and expires.tzinfo is None:
+                expires = expires.replace(tzinfo=UTC)
+            if expires is not None and expires <= now:
+                continue
+            try:
+                inputs = json.loads(raw or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(inputs, dict):
+                continue
+            used: set[str] = set()
+            reference_ids = inputs.get("referenceAssetIds")
+            if isinstance(reference_ids, list):
+                used.update(str(item) for item in reference_ids if isinstance(item, str))
+            frames = inputs.get("frames")
+            if isinstance(frames, list):
+                for frame in frames:
+                    if not isinstance(frame, dict):
+                        continue
+                    for field in ("videoAssetId", "targetAssetId"):
+                        value = frame.get(field)
+                        if isinstance(value, str) and value:
+                            used.add(value)
+            for asset_id in used & wanted:
+                found.setdefault(asset_id, []).append(
+                    f"模板帧候选批次 {batch_id}（{spec_key}）"
+                )
         return found

@@ -65,6 +65,7 @@ def compile_spec(
     mixed_ids: list[str] = []
     attachment_ids: list[str] = []
     text_ids: list[str] = []
+    frame_pairs: list[tuple[InputSlot, tuple[FilledAsset, ...]]] = []
     counter = 0
     text_counter = 0
     # 参与编号的素材 id → 它第一次出现的槽位（用于「同一素材进两个槽位」的报错）
@@ -116,6 +117,14 @@ def compile_spec(
                     f"「{seen_assets[asset.asset_id]}」和「{_label(slot)}」"
                 )
 
+        if slot.frame is not None:
+            # 帧槽不占库内参考编号：等全部库内参考（mixed + attachment）算完，
+            # 再按帧顺序追加编号（见循环后的 base）。位置不敏感。
+            frame_pairs.append((slot, assets))
+            for asset in assets:
+                seen_assets.setdefault(asset.asset_id, _label(slot))
+            continue
+
         if slot.ref_mode == "attachment":
             # 附加输入不占**视觉**编号：音频/文本塞进 Mixed 会让后面的图整体偏移。
             # 但文本另有自己的编号空间（`{{Text N}}`）：执行层按 `textLibraryIds`
@@ -142,10 +151,21 @@ def compile_spec(
             seen_assets.setdefault(asset.asset_id, _label(slot))
         mixed_ids.extend(asset.asset_id for asset in assets)
 
-    if counter > MAX_SLOT_REFS:
+    base = len(mixed_ids) + len(attachment_ids)
+    frame_ids: list[str] = []
+    for slot, assets in frame_pairs:
+        assigned = tuple(
+            f"{{{{Mixed {base + index + 1}}}}}" for index in range(len(assets))
+        )
+        base += len(assets)
+        tokens[slot.key] = assigned
+        frame_ids.extend(asset.asset_id for asset in assets)
+
+    total_refs = len(mixed_ids) + len(attachment_ids) + len(frame_ids)
+    if total_refs > MAX_SLOT_REFS:
         raise BadRequest(
-            f"参与编号的素材共 {counter} 个，超过上限 {MAX_SLOT_REFS}；"
-            "请减少参考素材数量，或改用附加输入"
+            f"参考素材共 {total_refs} 个，超过上限 {MAX_SLOT_REFS}；"
+            "请减少参考素材数量"
         )
 
     prepend = _expander(by_key, tokens)
@@ -158,6 +178,7 @@ def compile_spec(
         reference_ids=tuple([*mixed_ids, *attachment_ids]),
         text_ids=tuple(text_ids),
         slot_tokens={key: value for key, value in tokens.items() if value},
+        frame_reference_ids=tuple(frame_ids),
     )
 
 

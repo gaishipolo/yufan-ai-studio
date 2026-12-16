@@ -18,6 +18,7 @@ import {
 } from './specDraft';
 import { SLOT_TYPE_ICONS } from './slotIcons';
 import { parseAnchors } from './defaultText';
+import { FRAME_BADGE_LABEL, frameSlotSummary } from './frameSwap';
 
 /**
  * 一个槽位卡片。
@@ -43,6 +44,7 @@ export function SlotCard({
   slots,
   prompt,
   inGroup = false,
+  onFrameSwap,
 }: {
   slot: SpecSlotIn;
   index: number;
@@ -60,14 +62,21 @@ export function SlotCard({
   prompt: string;
   /** 在封装容器里：只能由使用者填（包由使用者选），所以不给「用户填 / 已固定」。 */
   inGroup?: boolean;
+  /** 固定视频槽的「截帧换元素…」入口（只有固定视频槽 + 已选素材时传入）。 */
+  onFrameSwap?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const fixed = (slot.binding ?? 'user') === 'fixed';
   const type = slotTypeOf(slot.type);
+  const isFrame = !!slot.frame;
   // 候选标签只对「让用户挑的图片/视频」有意义：模板库那一格靠它圈定候选范围
   // （和封装包的成员标签取交集），文本/音频走各自的选择器，固定槽位作者已经选死。
-  const needsTag = type === 'image' || type === 'video';
-  const name = slot.label?.trim() || `${SLOT_TYPE_LABELS[type]} ${index + 1}`;
+  // 帧槽的候选由帧替换批次生成，不圈标签（也不允许改标签）。
+  const needsTag = !isFrame && (type === 'image' || type === 'video');
+  const name =
+    slot.label?.trim() ||
+    (isFrame ? `${FRAME_BADGE_LABEL} ${index + 1}` : `${SLOT_TYPE_LABELS[type]} ${index + 1}`);
+  const frameSummary = slot.frame ? frameSlotSummary(slot.frame, slots) : null;
   const TypeIcon = SLOT_TYPE_ICONS[type];
   /* 可选 = `minCount === 0`。**不加独立的 `required` 字段**：两个事实源
      不同步时，界面显示「必填」而编译器放行（或反过来），用户看到的与
@@ -149,6 +158,12 @@ export function SlotCard({
           <TypeIcon size={14} />
         </span>
 
+        {isFrame && (
+          <span className="shrink-0 rounded-md bg-primary-soft px-1.5 py-0.5 text-micro font-medium text-primary-deep ring-1 ring-inset ring-primary-line">
+            {FRAME_BADGE_LABEL}
+          </span>
+        )}
+
         {/* 展示名直接就是标题：以前它躺在一堆下拉框中间，要先找才知道这个槽位叫什么。
             空着时显示占位提示，一眼知道还没起名。
             `min-w-0` 是关键：没有它，这个 input 会按内容宽度撑开父级
@@ -175,7 +190,7 @@ export function SlotCard({
 
             **容器里的槽位不给这个开关**：它只能是「用户填」（包由使用者选），
             切成固定会被后端拒（固定槽位钉的是一张具体素材）。 */}
-        {!inGroup && (
+        {!inGroup && !isFrame && (
         <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-line-soft bg-panel-soft p-0.5">
           {BINDING_TOGGLES.map(item => {
             const active = (slot.binding ?? 'user') === item.value;
@@ -212,7 +227,7 @@ export function SlotCard({
             这是**作者在封装时的一次性决定**：使用者要不要挑这张图。挑了 →
             用挑的那张；没挑 → 用「未选时文案」兜底。做成两个小字而不是下拉，
             因为它只有两档，且是高频决定。 */}
-        {!fixed && (
+        {!fixed && !isFrame && (
           <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-line-soft bg-panel-soft p-0.5">
             {REQUIRED_TOGGLES.map(item => {
               const active = optional === item.optional;
@@ -240,19 +255,21 @@ export function SlotCard({
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={() => setOpen(value => !value)}
-          aria-expanded={open}
-          aria-label={open ? '收起更多设置' : '展开更多设置'}
-          title="更多设置"
-          className={cn(
-            'grid size-7 shrink-0 place-items-center rounded-md text-ink-mute transition-colors hover:bg-panel-soft hover:text-ink-soft',
-            open && 'bg-panel-soft text-ink-soft',
-          )}
-        >
-          <ChevronDown size={14} className={cn('transition-transform', open && 'rotate-180')} />
-        </button>
+        {!isFrame && (
+          <button
+            type="button"
+            onClick={() => setOpen(value => !value)}
+            aria-expanded={open}
+            aria-label={open ? '收起更多设置' : '展开更多设置'}
+            title="更多设置"
+            className={cn(
+              'grid size-7 shrink-0 place-items-center rounded-md text-ink-mute transition-colors hover:bg-panel-soft hover:text-ink-soft',
+              open && 'bg-panel-soft text-ink-soft',
+            )}
+          >
+            <ChevronDown size={14} className={cn('transition-transform', open && 'rotate-180')} />
+          </button>
+        )}
 
         <button
           type="button"
@@ -264,51 +281,64 @@ export function SlotCard({
         </button>
       </div>
 
-      {/* 类型 + 候选标签**常驻主行下方**，默认可见，不用点「更多设置」。
-          两者都决定这个槽位「能不能配出来」：类型错了拿错素材，标签没圈
-          发布会被 400 打回 —— 都是发布前就要看到的东西，不是低频设置。
-
-          展开区那份同步删掉，不两处重复（同一件事两处维护必然漂移）。
-          类型对所有槽位都显示；候选标签只对「用户填的图片/视频」有意义。 */}
-      <div className="mt-2 flex items-center gap-2">
-        <div className="w-[150px] shrink-0">
-          <Select
-            aria-label="类型"
-            block
-            value={slot.type}
-            options={typeOptions}
-            onChange={event =>
-              onPatch({type: event.target.value as SpecSlotIn['type']})
-            }
-          />
+      {isFrame && slot.frame && frameSummary ? (
+        <div
+          className="mt-2 ml-9 flex flex-col gap-1 rounded-lg border border-line-soft bg-panel-soft px-2.5 py-2"
+          aria-label="帧槽信息"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-meta text-ink-soft">
+            <span>时间点 {slot.frame.timeSec} 秒</span>
+            <span>目标参考图槽「{frameSummary.targetLabel}」</span>
+          </div>
+          <p className="whitespace-pre-wrap text-body text-ink">{slot.frame.prompt}</p>
         </div>
-        {needsTag && !fixed && (
-          <>
-            <div className="min-w-0 flex-1">
-              {/* 槽位的标签是「圈定候选范围」，不是「打在素材上」：
-                  所以任意级别都能圈（分组也行），多个标签之间是并集。 */}
-              <MultiSelect
-                ariaLabel="候选标签"
-                options={tagOptions}
-                value={slot.tagIds ?? []}
-                onChange={values => onPatch({tagIds: values})}
-                placeholder="候选标签：不限（全部素材）"
-                emptyText="还没有标签"
-              />
-            </div>
-            {!slot.tagIds?.length && (
-              <span className="shrink-0 whitespace-nowrap rounded-md bg-warn-soft px-1.5 py-0.5 text-micro text-warn-deep">
-                缺标签 · 发布前必须选
-              </span>
-            )}
-          </>
-        )}
-      </div>
+      ) : (
+        /* 类型 + 候选标签**常驻主行下方**，默认可见，不用点「更多设置」。
+            两者都决定这个槽位「能不能配出来」：类型错了拿错素材，标签没圈
+            发布会被 400 打回 —— 都是发布前就要看到的东西，不是低频设置。
+
+            展开区那份同步删掉，不两处重复（同一件事两处维护必然漂移）。
+            类型对所有槽位都显示；候选标签只对「用户填的图片/视频」有意义。 */
+        <div className="mt-2 flex items-center gap-2">
+          <div className="w-[150px] shrink-0">
+            <Select
+              aria-label="类型"
+              block
+              value={slot.type}
+              options={typeOptions}
+              onChange={event =>
+                onPatch({type: event.target.value as SpecSlotIn['type']})
+              }
+            />
+          </div>
+          {needsTag && !fixed && (
+            <>
+              <div className="min-w-0 flex-1">
+                {/* 槽位的标签是「圈定候选范围」，不是「打在素材上」：
+                    所以任意级别都能圈（分组也行），多个标签之间是并集。 */}
+                <MultiSelect
+                  ariaLabel="候选标签"
+                  options={tagOptions}
+                  value={slot.tagIds ?? []}
+                  onChange={values => onPatch({tagIds: values})}
+                  placeholder="候选标签：不限（全部素材）"
+                  emptyText="还没有标签"
+                />
+              </div>
+              {!slot.tagIds?.length && (
+                <span className="shrink-0 whitespace-nowrap rounded-md bg-warn-soft px-1.5 py-0.5 text-micro text-warn-deep">
+                  缺标签 · 发布前必须选
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* 固定槽位选好了东西：显示它是什么，而不是一串 id。
           单独一行、缩进对齐到槽位名，左边一道绿 —— 扫一眼就知道
           「这几个是作者定死的，那几个留给使用者挑」。 */}
-      {fixed && (
+      {fixed && !isFrame && (
         <div className="mt-2 ml-9 flex items-center gap-2 rounded-lg border border-line-soft border-l-[3px] border-l-ok bg-panel-soft py-1.5 pl-2.5 pr-2">
           {slot.assetId ? (
             <AssetChip assetId={slot.assetId} className="border-transparent bg-panel" />
@@ -326,8 +356,16 @@ export function SlotCard({
         </div>
       )}
 
+      {fixed && !isFrame && type === 'video' && slot.assetId && onFrameSwap && (
+        <div className="mt-1.5 ml-9 flex">
+          <Button variant="secondary" size="sm" onClick={onFrameSwap}>
+            截帧换元素…
+          </Button>
+        </div>
+      )}
+
       {/* 更多设置：低频项收在这里。默认收起，主行只剩真正天天改的东西。 */}
-      {open && (
+      {open && !isFrame && (
         <div className="mt-3 grid gap-2 border-t border-line-soft pt-3 sm:grid-cols-2">
           {/* 文本槽位「占 {{Text N}}」、音频槽位「不占编号」这类**类型属性**
               已经写进类型下拉的选项名里（见 SpecWorkspace 的 TYPE_OPTIONS），

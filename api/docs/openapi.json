@@ -9826,6 +9826,63 @@
         }
       }
     },
+    "/api/v1/library/assets/{asset_id}/frame": {
+      "get": {
+        "tags": [
+          "资产库"
+        ],
+        "summary": "视频截帧（指定时间点，image/jpeg）",
+        "description": "模板封装截帧换元素 / 模板库帧源预览：按可读性取视频指定时间点的一帧。",
+        "operationId": "asset_frame_api_v1_library_assets__asset_id__frame_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          },
+          {
+            "name": "timeSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.0,
+              "title": "Timesec"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/library/assets/{asset_id}/large": {
       "get": {
         "tags": [
@@ -15222,6 +15279,437 @@
         }
       }
     },
+    "/api/v1/template-specs/{key}/frame-batches": {
+      "post": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "创建帧候选批次：抽帧并调用生图模型生成候选新帧",
+        "operationId": "create_frame_batch_api_v1_template_specs__key__frame_batches_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameBatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FrameBatchOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "本人未过期/未丢弃的帧候选批次（恢复用）",
+        "operationId": "list_frame_batches_api_v1_template_specs__key__frame_batches_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_FrameBatchOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/template-specs/{key}/frame-batches/{batch_id}": {
+      "get": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "帧候选批次详情",
+        "operationId": "get_frame_batch_api_v1_template_specs__key__frame_batches__batch_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FrameBatchOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "丢弃批次（未终态标记 discarded，并清理候选 blob）",
+        "operationId": "delete_frame_batch_api_v1_template_specs__key__frame_batches__batch_id__delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/template-specs/{key}/frame-batches/{batch_id}/select": {
+      "post": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "选择候选帧（只允许 succeeded 候选）",
+        "operationId": "select_frame_batch_api_v1_template_specs__key__frame_batches__batch_id__select_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameBatchSelectIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FrameBatchOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/template-specs/{key}/frame-batches/{batch_id}/retry": {
+      "post": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "重试失败候选（attempts 达上限拒绝）",
+        "operationId": "retry_frame_batch_api_v1_template_specs__key__frame_batches__batch_id__retry_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameBatchRetryIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FrameBatchOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/template-specs/{key}/frame-batches/{batch_id}/candidates/{candidate_id}/image": {
+      "get": {
+        "tags": [
+          "模板封装",
+          "模板规格"
+        ],
+        "summary": "读取候选帧图片（仅批次 owner、未过期/未丢弃）",
+        "operationId": "frame_candidate_image_api_v1_template_specs__key__frame_batches__batch_id__candidates__candidate_id__image_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "candidate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Candidate Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/usage/overview": {
       "get": {
         "tags": [
@@ -15858,6 +16346,33 @@
         },
         "type": "object",
         "title": "ApiResponse[FetchModelsOut]"
+      },
+      "ApiResponse_FrameBatchOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrameBatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[FrameBatchOut]"
       },
       "ApiResponse_GroupOut_": {
         "properties": {
@@ -18997,6 +19512,37 @@
         "type": "object",
         "title": "ApiResponse[list[ExportSourceOut]]"
       },
+      "ApiResponse_list_FrameBatchOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FrameBatchOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[FrameBatchOut]]"
+      },
       "ApiResponse_list_GroupOut__": {
         "properties": {
           "code": {
@@ -20408,6 +20954,15 @@
             "title": "Referencelibraryids",
             "description": "参考素材的资产库 v2 资产 id，最多 20 个，**顺序即提交顺序**。受理时校验：必须存在、当前账号能读、不在回收站 / 草稿里，且是 `image` / `video` / `audio` 之一（能否收图、收几张由模型的 `maxReferences` 决定）。传 id 而不是 URL：取件链接是私签的，供应商取不到"
           },
+          "frameReferenceIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Framereferenceids",
+            "description": "模板帧替换选中的候选帧 id（`template_frame_candidates.id`），按帧槽顺序最多 3 个。受理时校验：候选属于当前账号与请求的模板版本、生成成功、批次未过期未丢弃；候选字节会复制到任务自有快照，批次过期/清理不影响已受理任务。不传时行为与旧请求完全一致"
+          },
           "textLibraryIds": {
             "items": {
               "type": "string"
@@ -21519,6 +22074,296 @@
         },
         "type": "object",
         "title": "FetchModelsOut"
+      },
+      "FrameBatchFrameOut": {
+        "properties": {
+          "frameSlotKey": {
+            "type": "string",
+            "title": "Frameslotkey"
+          },
+          "frameIndex": {
+            "type": "integer",
+            "title": "Frameindex"
+          },
+          "timeSec": {
+            "type": "number",
+            "title": "Timesec"
+          },
+          "targetSlotKey": {
+            "type": "string",
+            "title": "Targetslotkey"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/FrameCandidateOut"
+            },
+            "type": "array",
+            "title": "Candidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "frameSlotKey",
+          "frameIndex",
+          "timeSec",
+          "targetSlotKey",
+          "prompt"
+        ],
+        "title": "FrameBatchFrameOut"
+      },
+      "FrameBatchIn": {
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "slotValues": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Slotvalues"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FrameBatchIn",
+        "description": "创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给每个目标图槽 1 张图。"
+      },
+      "FrameBatchOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "specKey": {
+            "type": "string",
+            "title": "Speckey"
+          },
+          "specVersion": {
+            "type": "integer",
+            "title": "Specversion"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "imageModel": {
+            "type": "string",
+            "title": "Imagemodel"
+          },
+          "candidateCount": {
+            "type": "integer",
+            "title": "Candidatecount"
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "selections": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Selections"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/FrameBatchFrameOut"
+            },
+            "type": "array",
+            "title": "Frames"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "specKey",
+          "specVersion",
+          "status",
+          "imageModel",
+          "candidateCount",
+          "ownerId",
+          "createdAt"
+        ],
+        "title": "FrameBatchOut"
+      },
+      "FrameBatchRetryIn": {
+        "properties": {
+          "candidateIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Candidateids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FrameBatchRetryIn",
+        "description": "重试失败候选；`candidateIds` 为空 = 全部失败候选。"
+      },
+      "FrameBatchSelectIn": {
+        "properties": {
+          "selections": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Selections"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FrameBatchSelectIn",
+        "description": "选择候选：`{frameSlotKey: candidateId}`（只允许 succeeded 候选）。"
+      },
+      "FrameCandidateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "frameSlotKey": {
+            "type": "string",
+            "title": "Frameslotkey"
+          },
+          "frameIndex": {
+            "type": "integer",
+            "title": "Frameindex"
+          },
+          "candidateIndex": {
+            "type": "integer",
+            "title": "Candidateindex"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "imageJobId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imagejobid"
+          },
+          "mimeType": {
+            "type": "string",
+            "title": "Mimetype",
+            "default": ""
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "title": "Sizebytes",
+            "default": 0
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width",
+            "default": 0
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height",
+            "default": 0
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "frameSlotKey",
+          "frameIndex",
+          "candidateIndex",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "FrameCandidateOut"
       },
       "FromGenerationIn": {
         "properties": {
@@ -30974,6 +31819,13 @@
             "type": "object",
             "title": "Slotvalues"
           },
+          "frameSelections": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Frameselections"
+          },
           "useRandomPrompt": {
             "type": "boolean",
             "title": "Userandomprompt",
@@ -31030,6 +31882,13 @@
             "type": "array",
             "title": "Textlibraryids"
           },
+          "frameReferenceIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Framereferenceids"
+          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/CompiledSlotOut"
@@ -31056,6 +31915,41 @@
         ],
         "title": "SpecDateField",
         "description": "日期筛选作用的时间字段。"
+      },
+      "SpecFrameIn": {
+        "properties": {
+          "videoSlotKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Videoslotkey"
+          },
+          "timeSec": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Timesec"
+          },
+          "targetSlotKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Targetslotkey"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Prompt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "videoSlotKey",
+          "timeSec",
+          "targetSlotKey",
+          "prompt"
+        ],
+        "title": "SpecFrameIn",
+        "description": "帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，换掉 `targetSlotKey`。"
       },
       "SpecGroupIn": {
         "properties": {
@@ -31222,6 +32116,16 @@
             "minimum": 0.0,
             "title": "Position",
             "default": 0
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecFrameIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -31336,6 +32240,16 @@
             "minimum": 0.0,
             "title": "Position",
             "default": 0
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecFrameIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -31447,6 +32361,16 @@
             },
             "type": "array",
             "title": "Groups"
+          },
+          "frameCandidateCount": {
+            "type": "integer",
+            "title": "Framecandidatecount",
+            "default": 3
+          },
+          "frameImageModel": {
+            "type": "string",
+            "title": "Frameimagemodel",
+            "default": ""
           },
           "fingerprint": {
             "type": "string",
@@ -34380,6 +35304,19 @@
             ],
             "title": "Demoassetid"
           },
+          "frameCandidateCount": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 3.0,
+            "title": "Framecandidatecount",
+            "default": 3
+          },
+          "frameImageModel": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Frameimagemodel",
+            "default": ""
+          },
           "revision": {
             "anyOf": [
               {
@@ -34562,6 +35499,16 @@
             "type": "integer",
             "title": "Usagecount",
             "description": "累计使用次数（含失败/进行中）"
+          },
+          "frameCandidateCount": {
+            "type": "integer",
+            "title": "Framecandidatecount",
+            "default": 3
+          },
+          "frameImageModel": {
+            "type": "string",
+            "title": "Frameimagemodel",
+            "default": ""
           },
           "latest": {
             "anyOf": [

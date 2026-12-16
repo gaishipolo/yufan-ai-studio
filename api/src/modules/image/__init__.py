@@ -6,6 +6,7 @@
 
 from api.module import ModuleSpec
 from core.pages import PageSpec
+from core.ports.frame_image_generation import register_frame_image_generation
 from core.ports.generation_feed import register_generation_feed
 from core.ports.library_references import LibraryReferenceSource, bind_library_reference_sources
 from core.ports.template_usage import register_template_usage
@@ -16,6 +17,7 @@ from modules.image import (
 )
 from modules.image.feed_provider import read_generation_feed
 from modules.image.health import check as health_check
+from modules.image.internal_image import InternalImageGeneration
 from modules.image.library_references import ImageJobReferences
 from modules.image.permissions import SPECS
 from modules.image.router import router
@@ -34,6 +36,9 @@ LIBRARY_REFERENCE_SOURCES = (
     ),
 )
 bind_library_reference_sources("image", LIBRARY_REFERENCE_SOURCES)
+
+# 模板帧候选生图：跨模块注入口，模板模块不 import image。
+register_frame_image_generation(InternalImageGeneration())
 
 # 任务中心要显示生图记录，但业务模块之间不许互相 import：由本模块在 import 期
 # 把只读 reader 交给 core 注入口，任务中心只认 `GenerationFeedPage` 这份契约。

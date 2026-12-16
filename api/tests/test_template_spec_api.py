@@ -2965,3 +2965,154 @@ def test_published_list_invalid_sort_or_date_field_is_422(client: TestClient) ->
     ):
         response = client.get(f"{API}/published", params=params, headers=headers)
         assert response.status_code == 422, (params, response.status_code, response.text)
+
+
+# --------------------------------------------------------------------------- #
+# 帧插槽（截帧换元素）
+# --------------------------------------------------------------------------- #
+IMAGE_MODEL = "agnes-image-2.5-flash"
+
+
+def _frame_draft(
+    video: str,
+    first: str,
+    second: str,
+    *,
+    frame_image_model: str = IMAGE_MODEL,
+    time_sec: float = 1.0,
+    **over: Any,
+) -> dict[str, Any]:
+    draft = _draft(video, first, second, **over)
+    draft["prompt"] = f"{draft['prompt']}\n{{{{slot:frame_1}}}}"
+    draft["frameCandidateCount"] = 4
+    draft["frameImageModel"] = frame_image_model
+    draft["slots"].append(
+        {
+            "key": "frame_1",
+            "type": "image",
+            "binding": "user",
+            "refMode": "mixed",
+            "minCount": 1,
+            "maxCount": 1,
+            "position": 3,
+            "label": "帧替换",
+            "frame": {
+                "videoSlotKey": "source",
+                "timeSec": time_sec,
+                "targetSlotKey": "hero",
+                "prompt": "把背景换成海边",
+            },
+        }
+    )
+    return draft
+
+
+def _frame_slot(payload: dict[str, Any]) -> dict[str, Any]:
+    return next(slot for slot in payload["slots"] if slot["key"] == "frame_1")
+
+
+def test_frame_template_saves_publishes_and_reads_full_fields(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _frame_draft(video, first, second, name="帧模板")
+
+    saved = _save(client, headers, draft)
+    assert saved["frameCandidateCount"] == 4
+    assert saved["frameImageModel"] == IMAGE_MODEL
+    saved_draft = saved["draft"]
+    assert saved_draft["frameCandidateCount"] == 4
+    assert saved_draft["frameImageModel"] == IMAGE_MODEL
+    saved_frame = _frame_slot(saved_draft)
+    assert saved_frame["frame"] == {
+        "videoSlotKey": "source",
+        "timeSec": 1.0,
+        "targetSlotKey": "hero",
+        "prompt": "把背景换成海边",
+    }
+    # 老槽位没有 frame 键 → None
+    assert next(slot for slot in saved_draft["slots"] if slot["key"] == "hero")["frame"] is None
+
+    published = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    spec = published.json()["data"]["spec"]
+    latest = spec["latest"]
+    assert latest["frameCandidateCount"] == 4
+    assert latest["frameImageModel"] == IMAGE_MODEL
+    latest_frame = _frame_slot(latest)
+    assert latest_frame["frame"]["videoSlotKey"] == "source"
+    assert latest_frame["frame"]["timeSec"] == 1.0
+    assert latest_frame["frame"]["targetSlotKey"] == "hero"
+    assert latest_frame["frame"]["prompt"] == "把背景换成海边"
+    assert spec["frameCandidateCount"] == 4
+    assert spec["frameImageModel"] == IMAGE_MODEL
+
+    detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
+    assert detail["draft"]["frameCandidateCount"] == 4
+    assert detail["draft"]["frameImageModel"] == IMAGE_MODEL
+    assert _frame_slot(detail["draft"])["frame"]["targetSlotKey"] == "hero"
+    assert detail["latest"]["frameCandidateCount"] == 4
+    assert detail["latest"]["frameImageModel"] == IMAGE_MODEL
+    assert _frame_slot(detail["latest"])["frame"]["timeSec"] == 1.0
+
+
+def test_legacy_template_frame_fields_default_when_missing(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _draft(video, first, second)
+    saved = _save(client, headers, draft)
+    assert saved["draft"]["frameCandidateCount"] == 3
+    assert saved["draft"]["frameImageModel"] == ""
+    assert next(slot for slot in saved["draft"]["slots"] if slot["key"] == "hero")["frame"] is None
+
+    published = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    latest = published.json()["data"]["spec"]["latest"]
+    assert latest["frameCandidateCount"] == 3
+    assert latest["frameImageModel"] == ""
+    assert next(slot for slot in latest["slots"] if slot["key"] == "hero")["frame"] is None
+
+
+def test_frame_template_rejects_bad_frame_image_model(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    for bad_model in ("", "no-such-frame-model"):
+        draft = _frame_draft(video, first, second, frame_image_model=bad_model)
+        response = client.post(f"{API}/validate", json=draft, headers=headers)
+        assert response.status_code == 400, response.text
+        assert "帧生图模型未选择或不可用" in response.json()["message"]
+
+
+def test_frame_template_rejects_frame_time_beyond_video_duration(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _frame_draft(video, first, second, time_sec=9.0)
+    response = client.post(f"{API}/validate", json=draft, headers=headers)
+    assert response.status_code == 400, response.text
+    assert "超出参考视频时长" in response.json()["message"]
+
+
+def test_frame_template_rejects_optional_target_slot(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _frame_draft(video, first, second)
+    draft["slots"][1]["minCount"] = 0
+    response = client.post(f"{API}/validate", json=draft, headers=headers)
+    assert response.status_code == 400, response.text
+    assert "被帧插槽引用，必须设为必填" in response.json()["message"]
+
+
+def test_frame_template_random_compile_is_rejected(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _frame_draft(video, first, second)
+    _save(client, headers, draft)
+    published = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+
+    response = client.post(
+        f"{API}/{draft['key']}/compile",
+        json={"useRandomPrompt": True},
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert "含帧插槽的模板不支持随机档" in response.json()["message"]

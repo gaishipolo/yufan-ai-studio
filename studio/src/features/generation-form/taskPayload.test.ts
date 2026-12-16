@@ -265,3 +265,46 @@ describe('toSubmitPayload', () => {
     expect(result.message).toContain('count');
   });
 });
+
+
+describe('toTaskPayload / toSubmitPayload：帧参考（frameReferenceIds）', () => {
+  it('compiled.frameReferenceIds 非空时 payload 带 frameReferenceIds', () => {
+    const result = toTaskPayload(
+      compiled({frameReferenceIds: ['cand-1', 'cand-2']}),
+      '帧模板',
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.payload).toMatchObject({
+      frameReferenceIds: ['cand-1', 'cand-2'],
+      referenceLibraryIds: ['a', 'b'],
+    });
+  });
+
+  it('无帧参考（缺失或空数组）时不带 frameReferenceIds，旧请求体完全不变', () => {
+    const missing = toTaskPayload(compiled(), 't');
+    const empty = toTaskPayload(compiled({frameReferenceIds: []}), 't');
+    expect(missing.ok && 'frameReferenceIds' in missing.payload).toBe(false);
+    expect(empty.ok && 'frameReferenceIds' in empty.payload).toBe(false);
+  });
+
+  it('toSubmitPayload 视频链路透传 frameReferenceIds；无帧模板不带空字段', () => {
+    const withFrames = toSubmitPayload(
+      compiled({frameReferenceIds: ['cand-1']}),
+      '帧模板',
+      'video',
+    );
+    expect(withFrames.ok && withFrames.kind).toBe('video');
+    if (withFrames.ok && withFrames.kind === 'video') {
+      const payload = withFrames.payload as typeof withFrames.payload & {
+        frameReferenceIds?: string[];
+      };
+      expect(payload.frameReferenceIds).toEqual(['cand-1']);
+    }
+    const plain = toSubmitPayload(compiled(), '普通模板', 'video');
+    expect(plain.ok).toBe(true);
+    if (plain.ok) {
+      expect('frameReferenceIds' in plain.payload).toBe(false);
+    }
+  });
+});

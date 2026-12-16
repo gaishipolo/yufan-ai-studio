@@ -1,0 +1,357 @@
+"""模板帧候选批次的队列 worker 与周期任务（reconcile / reclaim）。"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.config import get_settings
+from core.logging import get_logger
+from core.ports.frame_image_generation import (
+    FrameImageReference,
+    FrameImageRequest,
+    get_frame_image_generation,
+    has_frame_image_generation,
+)
+from core.scheduler import periodic
+from db.base import utcnow
+from db.session import get_session_factory
+from infra import get_storage
+from infra.media_probe import extract_frame, image_size
+from infra.queue.base import Job
+from infra.storage.base import StorageError
+from modules.template_pack.frame_service import (
+    ACTIVE_BATCH_STATUSES,
+    EXPIRED_BATCH_STATUSES,
+    FRAME_BATCH_JOB,
+    _candidates_of,
+    _input_frames,
+    _load_inputs,
+)
+from modules.template_pack.models import (
+    TemplateFrameBatch,
+    TemplateFrameCandidate,
+)
+from workers import register_handler
+
+logger = get_logger(__name__)
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _is_expired(batch: TemplateFrameBatch, now: datetime) -> bool:
+    expires = _as_utc(batch.expires_at)
+    return expires is not None and expires <= now
+
+
+def _frame_blob_key(batch: TemplateFrameBatch, frame_slot_key: str) -> str:
+    return f"template-frames/{batch.id}/{frame_slot_key}.jpg"
+
+
+async def _prepare_frame_source(
+    batch: TemplateFrameBatch, item: dict[str, Any]
+) -> str:
+    """抽帧并落到批次自己的对象 key，返回 frameStorageKey（已存在则复用）。"""
+    existing = str(item.get("frameStorageKey") or "")
+    if existing:
+        return existing
+    video_key = str(item.get("videoStorageKey") or "")
+    if not video_key:
+        raise RuntimeError("帧源视频缺少存储键")
+    slot_key = str(item.get("frameSlotKey") or "frame")
+    target_key = _frame_blob_key(batch, slot_key)
+    storage = get_storage()
+    video_bytes = await storage.get(video_key)
+    with tempfile.TemporaryDirectory(prefix="frame-batch-") as folder:
+        source = Path(folder) / "source.mp4"
+        source.write_bytes(video_bytes)
+        target = Path(folder) / "frame.jpg"
+        frame_bytes = await _to_thread_extract(
+            source, float(item.get("timeSec") or 0.0), target
+        )
+    await storage.put(target_key, frame_bytes, "image/jpeg")
+    return target_key
+
+
+async def _to_thread_extract(source: Path, time_sec: float, target: Path) -> bytes:
+    import asyncio
+
+    return await asyncio.to_thread(extract_frame, source, time_sec, target)
+
+
+def _finalize_if_done(
+    batch: TemplateFrameBatch,
+    inputs: dict[str, Any],
+    candidates: list[TemplateFrameCandidate],
+) -> bool:
+    if any(c.status in ("pending", "queued", "running") for c in candidates):
+        return False
+    frames = inputs.get("frames")
+    frame_keys = [
+        str(item.get("frameSlotKey") or "")
+        for item in (frames if isinstance(frames, list) else [])
+        if isinstance(item, dict)
+    ]
+    if not frame_keys:
+        batch.status = "failed"
+        batch.error = "候选批次缺少帧信息"
+        batch.finished_at = utcnow()
+        return True
+    results: list[bool] = []
+    for frame_key in frame_keys:
+        results.append(
+            any(
+                c.frame_slot_key == frame_key and c.status == "succeeded"
+                for c in candidates
+            )
+        )
+    failed = any(c.status == "failed" for c in candidates)
+    if all(results):
+        batch.status = "partial" if failed else "succeeded"
+        batch.error = "部分候选帧生成失败，可重试失败项" if failed else ""
+    else:
+        batch.status = "failed"
+        batch.error = "部分帧没有生成成功，请重试"
+    batch.finished_at = utcnow()
+    return True
+
+
+async def _submit_pending(session: AsyncSession, batch: TemplateFrameBatch) -> None:
+    """把批次里 pending 的候选提交为内部生图作业（失败逐候选标记）。"""
+    inputs = _load_inputs(batch)
+    frames = [item for item in (inputs.get("frames") or []) if isinstance(item, dict)]
+    candidates = await _candidates_of(session, batch.id)
+    if batch.status == "queued":
+        batch.status = "running"
+        batch.started_at = batch.started_at or utcnow()
+    if not has_frame_image_generation():
+        for candidate in candidates:
+            if candidate.status == "pending":
+                candidate.status = "failed"
+                candidate.error = "生图能力未装配"
+        batch.status = "failed"
+        batch.error = "生图能力未装配"
+        batch.finished_at = utcnow()
+        await session.commit()
+        return
+    changed_inputs = False
+    for item in frames:
+        slot_key = str(item.get("frameSlotKey") or "")
+        pending = [
+            c
+            for c in candidates
+            if c.frame_slot_key == slot_key and c.status == "pending"
+        ]
+        if not pending:
+            continue
+        try:
+            frame_key = await _prepare_frame_source(batch, item)
+        except Exception as exc:  # noqa: BLE001 - 单帧失败只影响该帧候选
+            logger.warning("帧候选抽帧失败 batch=%s slot=%s", batch.id, slot_key, exc_info=True)
+            for candidate in pending:
+                candidate.status = "failed"
+                candidate.error = f"帧提取失败：{exc}"[:300]
+            continue
+        if item.get("frameStorageKey") != frame_key:
+            item["frameStorageKey"] = frame_key
+            changed_inputs = True
+        target_slot_key = str(item.get("targetSlotKey") or "")
+        references = (
+            FrameImageReference(
+                id=f"frame:{slot_key}", storage_key=frame_key, mime_type="image/jpeg"
+            ),
+            FrameImageReference(
+                id=f"ref:{target_slot_key}",
+                storage_key=str(item.get("targetStorageKey") or ""),
+                mime_type=str(item.get("targetMime") or "image/png"),
+            ),
+        )
+        request = FrameImageRequest(
+            owner_id=batch.owner_id,
+            model=batch.image_model,
+            prompt=str(item.get("prompt") or ""),
+            references=references,
+            params=dict(inputs.get("imageParams") or {}),
+            name="帧候选",
+        )
+        for candidate in pending:
+            try:
+                job_id = await get_frame_image_generation().submit(request)
+            except Exception as exc:  # noqa: BLE001 - 逐候选失败可重试
+                logger.warning(
+                    "帧候选生图提交失败 batch=%s candidate=%s",
+                    batch.id,
+                    candidate.id,
+                    exc_info=True,
+                )
+                candidate.status = "failed"
+                candidate.error = str(exc)[:300]
+                continue
+            candidate.status = "queued"
+            candidate.image_job_id = job_id
+            candidate.error = ""
+    if changed_inputs:
+        batch.inputs_json = json.dumps(inputs, ensure_ascii=False)
+    await session.flush()
+    candidates = await _candidates_of(session, batch.id)
+    _finalize_if_done(batch, inputs, candidates)
+    await session.commit()
+
+
+@register_handler(FRAME_BATCH_JOB)
+async def run_frame_batch(job: Job) -> None:
+    batch_id = str(job.payload.get("id") or "")
+    if not batch_id:
+        return
+    async with get_session_factory()() as session:
+        batch = await session.get(TemplateFrameBatch, batch_id)
+        if batch is None:
+            logger.info("帧候选批次不存在，跳过 id=%s", batch_id)
+            return
+        if batch.status not in ACTIVE_BATCH_STATUSES:
+            return
+        await _submit_pending(session, batch)
+
+
+async def _read_output(key: str) -> bytes | None:
+    try:
+        return await get_storage().get(key)
+    except StorageError:
+        return None
+
+
+@periodic("template_pack.frame_batch.reconcile", every=5)
+async def reconcile_frame_batches() -> None:
+    settings = get_settings()
+    async with get_session_factory()() as session:
+        batches = list(
+            await session.scalars(
+                select(TemplateFrameBatch).where(
+                    TemplateFrameBatch.status.in_(ACTIVE_BATCH_STATUSES)
+                )
+            )
+        )
+        now = utcnow()
+        for batch in batches:
+            if _is_expired(batch, now):
+                continue
+            candidates = await _candidates_of(session, batch.id)
+            if batch.status == "queued" or any(c.status == "pending" for c in candidates):
+                await _submit_pending(session, batch)
+                refreshed = await session.get(TemplateFrameBatch, batch.id)
+                if refreshed is None:
+                    continue
+                batch = refreshed
+                candidates = await _candidates_of(session, batch.id)
+            if batch.status not in ACTIVE_BATCH_STATUSES:
+                continue
+            inputs = _load_inputs(batch)
+            if not has_frame_image_generation():
+                for candidate in candidates:
+                    if candidate.status in ("pending", "queued", "running"):
+                        candidate.status = "failed"
+                        candidate.error = "生图能力未装配"
+                batch.status = "failed"
+                batch.error = "生图能力未装配"
+                batch.finished_at = now
+                await session.commit()
+                continue
+            for candidate in candidates:
+                if candidate.status not in ("queued", "running"):
+                    continue
+                status = (
+                    await get_frame_image_generation().status(candidate.image_job_id)
+                    if candidate.image_job_id
+                    else None
+                )
+                if status is not None and status.status == "succeeded":
+                    key = status.output_key or ""
+                    data = await _read_output(key) if key else None
+                    if not key or data is None:
+                        candidate.status = "failed"
+                        candidate.error = "候选帧文件丢失"
+                        continue
+                    candidate.status = "succeeded"
+                    candidate.storage_key = key
+                    candidate.mime_type = status.mime_type or "image/png"
+                    candidate.size_bytes = len(data)
+                    try:
+                        width, height = image_size(data)
+                        candidate.width = width
+                        candidate.height = height
+                    except Exception:  # noqa: BLE001 - 尺寸只是展示信息
+                        candidate.width = 0
+                        candidate.height = 0
+                    candidate.error = ""
+                    continue
+                if status is not None and status.status == "failed":
+                    candidate.status = "failed"
+                    candidate.error = (status.error or "生成失败")[:300]
+                    continue
+                if status is not None and status.status in ("queued", "running"):
+                    candidate.status = status.status
+                elif candidate.image_job_id is None:
+                    candidate.status = "failed"
+                    candidate.error = "生图作业未提交"
+                    continue
+                updated = _as_utc(candidate.updated_at) or now
+                elapsed = (now - updated).total_seconds()
+                if elapsed > settings.template_frame_candidate_timeout_sec:
+                    candidate.status = "failed"
+                    candidate.error = "生成超时"
+            await session.flush()
+            _finalize_if_done(batch, inputs, candidates)
+            await session.commit()
+
+
+async def _delete_key(key: str) -> None:
+    if not key or key.startswith(("http://", "https://")):
+        return
+    try:
+        await get_storage().delete(key)
+    except Exception:  # noqa: BLE001 - 清理失败留待下轮/人工
+        logger.warning("回收帧候选文件失败 key=%s", key, exc_info=True)
+
+
+@periodic("template_pack.frame_batch.reclaim", every=900, leader_only=True)
+async def reclaim_frame_batches() -> None:
+    now = utcnow()
+    async with get_session_factory()() as session:
+        batches = list(
+            await session.scalars(
+                select(TemplateFrameBatch).where(
+                    TemplateFrameBatch.status.notin_(EXPIRED_BATCH_STATUSES)
+                )
+            )
+        )
+        for batch in batches:
+            if not _is_expired(batch, now):
+                continue
+            candidates = await _candidates_of(session, batch.id)
+            for candidate in candidates:
+                if candidate.storage_key:
+                    await _delete_key(candidate.storage_key)
+                    candidate.storage_key = ""
+                if candidate.image_job_id and has_frame_image_generation():
+                    try:
+                        await get_frame_image_generation().purge_output(candidate.image_job_id)
+                    except Exception:  # noqa: BLE001
+                        logger.warning(
+                            "回收帧候选生图输出失败 job=%s", candidate.image_job_id
+                        )
+            for item in _input_frames(batch):
+                frame_key = str(item.get("frameStorageKey") or "")
+                await _delete_key(frame_key)
+            batch.status = "expired"
+            batch.finished_at = batch.finished_at or now
+            await session.commit()

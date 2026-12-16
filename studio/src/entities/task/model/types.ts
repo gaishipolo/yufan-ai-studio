@@ -130,6 +130,8 @@ export interface CreateTaskPayload {
   aspectRatio: AspectRatio;
   /** 参考图：资产库 v2 的资产 id，顺序即提交顺序（后端按顺序解析，不是所有权凭证） */
   referenceLibraryIds?: string[];
+  /** 帧替换选中的候选帧 id（来自模板帧候选批次，追加在库参考之后） */
+  frameReferenceIds?: string[];
   /** 提示词 {{Text N}} 对应的文本资产 id，顺序即编号顺序；与参考素材互不混用 */
   textLibraryIds?: string[];
   stylePreset?: string;

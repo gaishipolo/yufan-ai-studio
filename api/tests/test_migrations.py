@@ -940,7 +940,7 @@ def test_scene_boundaries_table_upgrades_and_downgrades(migrated: Path) -> None:
     command.upgrade(config, "head")
     assert table_exists()
     heads = ScriptDirectory.from_config(config).get_heads()
-    assert heads == ["9e4b7c2f1a6d"], heads
+    assert heads == ["c4e8b2a6f9d1"], heads
 
 
 def test_cut_effects_column_is_nullable_and_old_rows_stay_null(
@@ -1220,6 +1220,236 @@ def test_template_first_published_at_backfill_and_downgrade(
             conn.close()
         assert "first_published_at" in restored_columns
         check_rows(restored_rows)
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+
+def test_template_frame_columns_upgrade_and_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B1 帧槽列：旧行升级后 frame NULL / count 3 / model ''，降级删列、再升级恢复。"""
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "template-frame-columns.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    parent = "9e4b7c2f1a6d"
+    try:
+        config = _config()
+        command.upgrade(config, parent)
+        conn = sqlite3.connect(db_file)
+        try:
+            version_cols = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_spec_versions)")
+            ]
+            slot_cols = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_spec_slots)")
+            ]
+            assert "frame_candidate_count" not in version_cols
+            assert "frame_image_model" not in version_cols
+            assert "frame" not in slot_cols
+            conn.execute(
+                "INSERT INTO template_spec_versions (id, spec_id, version, model,"
+                " allowed_models, params, prompt, random_prompt, demo_asset_id,"
+                " fingerprint, published_by, published_at)"
+                " VALUES ('ver-old', 'spec-old', 1, 'm', '[]', '{}', 'p', '', NULL,"
+                " '', 'u1', '2026-01-01 00:00:00.000000')"
+            )
+            conn.execute(
+                "INSERT INTO template_spec_slots (id, version_id, slot_key, type,"
+                " binding, ref_mode, group_key, group_label, min_count, max_count,"
+                " label, asset_id, tag_ids, tag_id, filled_text, empty_text,"
+                " empty_text_from_anchor, position)"
+                " VALUES ('slot-old', 'ver-old', 'hero', 'image', 'user', 'mixed',"
+                " '', '', 1, 1, '主图', NULL, '[]', '', '', '', 0, 0)"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+        conn = sqlite3.connect(db_file)
+        try:
+            version_row = conn.execute(
+                "SELECT frame_candidate_count, frame_image_model"
+                " FROM template_spec_versions WHERE id = 'ver-old'"
+            ).fetchone()
+            slot_row = conn.execute(
+                "SELECT frame FROM template_spec_slots WHERE id = 'slot-old'"
+            ).fetchone()
+            version_cols = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_spec_versions)")
+            ]
+            slot_cols = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_spec_slots)")
+            ]
+        finally:
+            conn.close()
+        assert version_row == (3, "")
+        assert slot_row == (None,)
+        assert "frame_candidate_count" in version_cols
+        assert "frame_image_model" in version_cols
+        assert "frame" in slot_cols
+
+        command.downgrade(config, parent)
+        conn = sqlite3.connect(db_file)
+        try:
+            downgraded_version_cols = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_spec_versions)")
+            ]
+            downgraded_slot_cols = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_spec_slots)")
+            ]
+        finally:
+            conn.close()
+        assert "frame_candidate_count" not in downgraded_version_cols
+        assert "frame_image_model" not in downgraded_version_cols
+        assert "frame" not in downgraded_slot_cols
+
+        command.upgrade(config, "head")
+        conn = sqlite3.connect(db_file)
+        try:
+            version_row = conn.execute(
+                "SELECT frame_candidate_count, frame_image_model"
+                " FROM template_spec_versions WHERE id = 'ver-old'"
+            ).fetchone()
+            slot_row = conn.execute(
+                "SELECT frame FROM template_spec_slots WHERE id = 'slot-old'"
+            ).fetchone()
+            restored_version_cols = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_spec_versions)")
+            ]
+            restored_slot_cols = [
+                row[1] for row in conn.execute("PRAGMA table_info(template_spec_slots)")
+            ]
+        finally:
+            conn.close()
+        assert version_row == (3, "")
+        assert slot_row == (None,)
+        assert "frame_candidate_count" in restored_version_cols
+        assert "frame_image_model" in restored_version_cols
+        assert "frame" in restored_slot_cols
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+
+def test_template_frame_batches_columns_upgrade_and_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B2 帧候选表与列：旧行默认 purpose='user' / frame_refs_json=''，降级删表删列。"""
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "template-frame-batches.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    parent = "b1f3a7c9d2e4"
+    try:
+        config = _config()
+        command.upgrade(config, parent)
+        conn = sqlite3.connect(db_file)
+        try:
+            video_cols = [r[1] for r in conn.execute("PRAGMA table_info(video_tasks)")]
+            image_cols = [r[1] for r in conn.execute("PRAGMA table_info(image_jobs)")]
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            assert "frame_refs_json" not in video_cols
+            assert "purpose" not in image_cols
+            assert "template_frame_batches" not in tables
+            assert "template_frame_candidates" not in tables
+            conn.execute(
+                "INSERT INTO video_tasks (id, title, prompt, status, model,"
+                " duration_sec, aspect_ratio, progress, cover_url, author_id,"
+                " author_name, downloadable, billing_mode, params_json,"
+                " created_at, updated_at)"
+                " VALUES ('task-old', '旧任务', 'p', 'completed', 'm', 5, '9:16', 100,"
+                " '', 'u1', '作者', 1, 'free', '', '2026-01-01 00:00:00',"
+                " '2026-01-01 00:00:00')"
+            )
+            conn.execute(
+                "INSERT INTO image_jobs (id, name, prompt, size, cover_url, owner_id,"
+                " created_at, updated_at)"
+                " VALUES ('img-old', '旧生图', 'p', '1024x1024', '', 'u1',"
+                " '2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        command.upgrade(config, "head")
+        conn = sqlite3.connect(db_file)
+        try:
+            task_row = conn.execute(
+                "SELECT frame_refs_json FROM video_tasks WHERE id = 'task-old'"
+            ).fetchone()
+            image_row = conn.execute(
+                "SELECT purpose FROM image_jobs WHERE id = 'img-old'"
+            ).fetchone()
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            batch_cols = [
+                r[1] for r in conn.execute("PRAGMA table_info(template_frame_batches)")
+            ]
+            candidate_cols = [
+                r[1]
+                for r in conn.execute("PRAGMA table_info(template_frame_candidates)")
+            ]
+        finally:
+            conn.close()
+        assert task_row == ("",)
+        assert image_row == ("user",)
+        assert {"template_frame_batches", "template_frame_candidates"} <= tables
+        assert {"inputs_json", "selections_json", "expires_at"} <= set(batch_cols)
+        assert {"storage_key", "image_job_id", "attempts"} <= set(candidate_cols)
+
+        command.downgrade(config, parent)
+        conn = sqlite3.connect(db_file)
+        try:
+            video_cols = [r[1] for r in conn.execute("PRAGMA table_info(video_tasks)")]
+            image_cols = [r[1] for r in conn.execute("PRAGMA table_info(image_jobs)")]
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+        finally:
+            conn.close()
+        assert "frame_refs_json" not in video_cols
+        assert "purpose" not in image_cols
+        assert "template_frame_batches" not in tables
+        assert "template_frame_candidates" not in tables
+
+        command.upgrade(config, "head")
+        conn = sqlite3.connect(db_file)
+        try:
+            task_row = conn.execute(
+                "SELECT frame_refs_json FROM video_tasks WHERE id = 'task-old'"
+            ).fetchone()
+            image_row = conn.execute(
+                "SELECT purpose FROM image_jobs WHERE id = 'img-old'"
+            ).fetchone()
+        finally:
+            conn.close()
+        assert task_row == ("",)
+        assert image_row == ("user",)
     finally:
         reload_settings()
         db_session.reset_state_for_tests()

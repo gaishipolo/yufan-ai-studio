@@ -601,6 +601,31 @@ async def asset_thumbnail(
     return (await service.file(asset_id, actor, preview=True)).response()
 
 
+@router.get(
+    "/assets/{asset_id}/frame",
+    summary="视频截帧（指定时间点，image/jpeg）",
+    dependencies=[
+        Depends(rate_limit("library.frame", limit=settings.rate_limit_default_per_min))
+    ],
+)
+async def asset_frame(
+    asset_id: str,
+    actor: LibraryReadDep,
+    service: LibraryServiceDep,
+    time_sec: Annotated[float, Query(alias="timeSec", ge=0)] = 0.0,
+) -> Response:
+    """模板封装截帧换元素 / 模板库帧源预览：按可读性取视频指定时间点的一帧。"""
+    data = await service.frame(asset_id, actor, time_sec)
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/assets/{asset_id}/large", summary="读取悬浮大图（长边 1280 的派生图）")
 async def asset_large(
     asset_id: str, actor: LibraryReadDep, service: LibraryServiceDep

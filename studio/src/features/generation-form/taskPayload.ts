@@ -167,28 +167,32 @@ export function toTaskPayload(
     return { ok: false, message: `画幅不合法：${aspectRatio}` };
   }
 
-  return {
-    ok: true,
-    payload: {
-      title,
-      prompt: compiled.prompt,
-      model: compiled.model,
-      ...(template
-        ? {
-            templateKey: template.key,
-            templateVersion: template.version,
-            templateName: template.name,
-          }
-        : {}),
-      aspectRatio,
-      ...(duration > 0 ? { durationSec: duration } : {}),
-      referenceLibraryIds: compiled.referenceLibraryIds ?? [],
-      textLibraryIds: compiled.textLibraryIds ?? [],
-      ...(params.stylePreset ? { stylePreset: String(params.stylePreset) } : {}),
-      ...(params.billingMode ? { billingMode: String(params.billingMode) } : {}),
-      ...(Object.keys(collected.params).length > 0 ? { params: collected.params } : {}),
-    },
+  /* 帧替换：仅当编译结果带帧候选引用时才出现该字段；无帧模板不带空数组，
+     保持既有请求体完全一致（请求指纹也不受影响）。 */
+  const frameReferenceIds = (compiled.frameReferenceIds ?? []).filter(
+    (item): item is string => typeof item === 'string' && item.trim().length > 0,
+  );
+  const payload: CreateTaskPayload = {
+    title,
+    prompt: compiled.prompt,
+    model: compiled.model,
+    ...(template
+      ? {
+          templateKey: template.key,
+          templateVersion: template.version,
+          templateName: template.name,
+        }
+      : {}),
+    aspectRatio,
+    ...(duration > 0 ? { durationSec: duration } : {}),
+    referenceLibraryIds: compiled.referenceLibraryIds ?? [],
+    textLibraryIds: compiled.textLibraryIds ?? [],
+    ...(params.stylePreset ? { stylePreset: String(params.stylePreset) } : {}),
+    ...(params.billingMode ? { billingMode: String(params.billingMode) } : {}),
+    ...(Object.keys(collected.params).length > 0 ? { params: collected.params } : {}),
+    ...(frameReferenceIds.length > 0 ? { frameReferenceIds } : {}),
   };
+  return { ok: true, payload };
 }
 
 export function toImagePayload(

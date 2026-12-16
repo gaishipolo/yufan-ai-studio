@@ -1,4 +1,5 @@
 import type {
+  SpecFrameIn,
   SpecGroupIn,
   SpecSlotIn,
   TemplateSpecIn,
@@ -27,6 +28,9 @@ import { defaultGroupLabel, groupLabels } from '@/entities/template-spec/model/s
  */
 export type SlotType = 'image' | 'video' | 'audio' | 'text';
 export type SlotBinding = NonNullable<SpecSlotIn['binding']>;
+/** 帧槽元数据：与契约 `SpecFrameIn` 同形（`frame` 非空即帧槽）。 */
+export type FrameSpec = SpecFrameIn;
+export type FrameMeta = SpecFrameIn;
 
 /** 槽位类型的取值，顺序即「加槽位」菜单里的顺序。 */
 export const SLOT_TYPES: readonly SlotType[] = ['image', 'video', 'audio', 'text'];
@@ -69,16 +73,18 @@ export function newKey(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** 槽位 key 的前缀：自动生成、界面上不显示，但提示词里的 `{{slot:image_1}}` 要人能读。 */
-const SLOT_KEY_PREFIX: Record<SlotType, string> = {
+/** 槽位 key 的前缀：自动生成、界面上不显示，但提示词里的 `{{slot:image_1}}` 要人能读。
+ *  帧槽也用它生成 `frame_N`（`SlotType` 仍是四种，帧是 image 槽上的元数据）。 */
+export const SLOT_KEY_PREFIX: Record<SlotType | 'frame', string> = {
   image: 'image',
   video: 'video',
   audio: 'audio',
   text: 'text',
+  frame: 'frame',
 };
 
-/** 取一个同类型里最小可用的序号，避免 `image_1` 重复。 */
-export function nextSlotKey(slots: SpecSlotIn[], type: SlotType): string {
+/** 取一个同类型里最小可用的序号，避免 `image_1` / `frame_1` 重复。 */
+export function nextSlotKey(slots: SpecSlotIn[], type: SlotType | 'frame'): string {
   const used = new Set(slots.map(slot => slot.key));
   const prefix = SLOT_KEY_PREFIX[type];
   for (let index = 1; index <= 99; index += 1) {
@@ -93,7 +99,25 @@ export function blankSlot(
   type: SlotType = 'image',
   slots: SpecSlotIn[] = [],
   group = '',
+  frame: SpecFrameIn | null = null,
 ): SpecSlotIn {
+  if (frame) {
+    // 帧槽 = 带 frame 元数据的 image user 槽：固定必填、无标签、固定末尾追加。
+    return {
+      key: nextSlotKey(slots, 'frame'),
+      type: 'image',
+      binding: 'user',
+      refMode: 'mixed',
+      minCount: 1,
+      maxCount: 1,
+      label: '',
+      filledText: '',
+      emptyText: '',
+      tagIds: [],
+      position,
+      frame: {...frame},
+    };
+  }
   return {
     key: nextSlotKey(slots, type),
     type,
@@ -108,6 +132,15 @@ export function blankSlot(
     emptyText: '',
     position,
   };
+}
+
+/** 生成一个帧槽（自动分配 `frame_N`）；等价于 `blankSlot(..., frame)`。 */
+export function blankFrameSlot(
+  frame: SpecFrameIn,
+  position: number,
+  slots: SpecSlotIn[] = [],
+): SpecSlotIn {
+  return blankSlot(position, 'image', slots, '', frame);
 }
 
 /**
@@ -218,6 +251,8 @@ export function blankSpec(): TemplateSpecIn {
     // 空模板没有容器（第一个槽位是独立槽位）。加容器时才往里写一条。
     groups: [],
     attributes: {},
+    frameCandidateCount: 3,
+    frameImageModel: '',
   };
 }
 
@@ -266,7 +301,15 @@ export function fromSpecOut(out: TemplateSpecOut): TemplateSpecIn {
   /* 打开就统一成作者写法（`{{Mixed N}}`）：老草稿里存的是 `{{slot:image_1}}`，
      那是内部 key。在这里换一次，作者不会看到两套写法 —— 而且换完才记基线，
      所以「打开就被判成有改动」不会发生。 */
-  if (out.draft) return toAuthoredForm({...out.draft, name: out.draft.name ?? name, revision: out.revision});
+  if (out.draft) {
+    return toAuthoredForm({
+      ...out.draft,
+      name: out.draft.name ?? name,
+      frameCandidateCount: out.draft.frameCandidateCount ?? 3,
+      frameImageModel: out.draft.frameImageModel ?? '',
+      revision: out.revision,
+    });
+  }
   if (out.latest) {
     return toAuthoredForm({
       key: out.key,
@@ -278,6 +321,8 @@ export function fromSpecOut(out: TemplateSpecOut): TemplateSpecIn {
       prompt: out.latest.prompt ?? '',
       slots: (out.latest.slots ?? []).map((slot, index) => ({...slot, position: index})),
       attributes: {},
+      frameCandidateCount: out.latest.frameCandidateCount ?? 3,
+      frameImageModel: out.latest.frameImageModel ?? '',
       revision: out.revision,
     });
   }
@@ -319,6 +364,8 @@ export function fromCaseSnapshot(
     slots,
     groups: raw.groups ?? [],
     attributes: raw.attributes ?? {},
+    frameCandidateCount: raw.frameCandidateCount ?? 3,
+    frameImageModel: raw.frameImageModel ?? '',
     demoAssetId: null,
     // 新模板没有并发令牌：留 null 才是「这是一份还没存过的草稿」。
     revision: null,
@@ -516,6 +563,15 @@ function slotFingerprint(slot: SpecSlotIn, index: number) {
     emptyText: slot.emptyText ?? '',
     // 候选标签是**集合**：顺序不携带信息
     tagIds: [...new Set(slot.tagIds ?? [])].sort(),
+    // 帧槽元数据：缺失与 null 是同一件事（非帧槽）
+    frame: slot.frame
+      ? {
+          videoSlotKey: slot.frame.videoSlotKey,
+          timeSec: slot.frame.timeSec,
+          targetSlotKey: slot.frame.targetSlotKey,
+          prompt: slot.frame.prompt,
+        }
+      : null,
     // 位置就是数组下标，别让两者各自漂移
     position: index,
   };
@@ -564,6 +620,8 @@ export function authoredFingerprint(spec: TemplateSpecIn): string {
       Object.entries(spec.attributes ?? {}).filter(([, value]) => value !== ''),
     ),
     demoAssetId: spec.demoAssetId || null,
+    frameCandidateCount: spec.frameCandidateCount ?? 3,
+    frameImageModel: spec.frameImageModel ?? '',
     slots: (spec.slots ?? []).map(slotFingerprint),
     // 容器名是内容的一部分：改了名却不算「未保存」，作者会以为没生效；
     // 发布时也会被后端判成「与上一版一样」而拿不到新版本。
@@ -1061,7 +1119,9 @@ export function promptRefError(prompt: string, slots: SpecSlotIn[]): string | nu
  */
 export function slotsMissingTag(slots: SpecSlotIn[]): string[] {
   return slots.flatMap((slot, index) => {
+    // 帧槽是系统生成的候选选择，不需要（也不允许）圈标签。
     const needsTag =
+      !slot.frame &&
       (slot.type === 'image' || slot.type === 'video') &&
       (slot.binding ?? 'user') === 'user' &&
       !slot.tagIds?.length;

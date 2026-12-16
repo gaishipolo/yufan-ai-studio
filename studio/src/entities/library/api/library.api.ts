@@ -153,6 +153,19 @@ export const libraryApi = {
     }),
 
   /**
+   * 视频指定时间点截帧（模板封装「截帧换元素」/ 模板库帧源预览）。
+   *
+   * 返回 JPEG Blob；与 `stream`/`large` 同一约定：带 Bearer 走 XHR 取 blob，
+   * 由调用方转 object URL（`<img>`/`<video>` 直链不会带鉴权头）。
+   */
+  frame: (id: string, timeSec: number) =>
+    api.get<Blob>(
+      `/library/assets/${id}/frame`,
+      { timeSec },
+      { responseType: 'blob', timeout: 600_000 },
+    ),
+
+  /**
    * 设置用途：`case` = 移入案例池，空串 = 移回普通素材。
    *
    * 独立于 `patch`：改用途会改变这条素材的可见范围（案例对所有人可读），

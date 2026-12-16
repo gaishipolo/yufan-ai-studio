@@ -243,6 +243,16 @@ class CreateTaskIn(CamelModel):
             " `maxReferences` 决定）。传 id 而不是 URL：取件链接是私签的，供应商取不到"
         ),
     )
+    frame_reference_ids: list[str] = Field(
+        default_factory=list,
+        max_length=3,
+        description=(
+            "模板帧替换选中的候选帧 id（`template_frame_candidates.id`），按帧槽顺序"
+            "最多 3 个。受理时校验：候选属于当前账号与请求的模板版本、生成成功、"
+            "批次未过期未丢弃；候选字节会复制到任务自有快照，批次过期/清理不影响"
+            "已受理任务。不传时行为与旧请求完全一致"
+        ),
+    )
     text_library_ids: list[str] = Field(
         default_factory=list,
         max_length=8,

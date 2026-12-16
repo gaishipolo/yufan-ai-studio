@@ -8,8 +8,10 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from typing import Any
 
 import httpx
@@ -30,13 +32,16 @@ from core.exceptions import (
     UpstreamError,
 )
 from core.idempotency import fingerprint_matches, request_fingerprint
-from core.library_refs import resolve_reference_images
+from core.library_refs import normalize_reference_ids, resolve_reference_images
 from core.library_text import dumps_text_refs, freeze_text_refs
 from core.logging import get_logger
 from core.ports.billing import TaskCost, billing
+from core.ports.frame_candidates import FrameReferenceInfo, get_frame_reference_resolver
 from core.ports.library_lookup import (
     LibraryAssetKind,
+    LibraryAssetRef,
     LibraryAssetState,
+    LibraryVisibility,
     get_library_lookup,
     has_library_lookup,
 )
@@ -47,6 +52,7 @@ from core.response import PageParams
 from db.clock import read_now
 from db.guarded_update import update_with_predicate
 from generation.runner import get_runner
+from infra import get_storage
 from infra.ai.base import (
     CancelCapable,
     Capability,
@@ -68,7 +74,9 @@ from modules.task.models import (
     TaskFavorite,
     TaskIdempotencyTombstone,
     VideoTask,
+    dumps_frame_refs,
     dumps_params,
+    parse_frame_refs_json,
     remember_previous_external_id,
 )
 from modules.task.params import (
@@ -348,6 +356,188 @@ def _reference_kinds(spec: ModelSpec) -> tuple[LibraryAssetKind, ...]:
     return tuple(kinds) or fallback
 
 
+# 帧参考（模板帧替换选中候选）的受理期辅助：mime/后缀推导、合成资产快照、
+# 快照复制。候选表属于 template_pack，这里只经 `core.ports.frame_candidates`
+# 取只读事实，不 import 业务模块。
+_IMAGE_SUFFIX_BY_MIME = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+}
+_IMAGE_MIME_BY_SUFFIX = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
+
+def _normalize_frame_ids(raw: Sequence[str]) -> list[str]:
+    """去空白、去重保序；空白 id 直接拒绝（不能静默当作没选帧）。"""
+    cleaned = [item.strip() for item in raw]
+    if any(not item for item in cleaned):
+        raise BadRequest("帧参考 id 不能为空")
+    return list(dict.fromkeys(cleaned))
+
+
+def _frame_mime_and_suffix(storage_key: str, mime_type: str) -> tuple[str, str]:
+    """从候选 key / mime 推出（content_type, 后缀）；认不出的按 png 处理。"""
+    suffix = PurePosixPath(storage_key).suffix.lower()
+    declared = (mime_type or "").strip().lower()
+    if suffix in _IMAGE_MIME_BY_SUFFIX:
+        return (
+            declared if declared in _IMAGE_SUFFIX_BY_MIME else _IMAGE_MIME_BY_SUFFIX[suffix],
+            suffix,
+        )
+    suffix = _IMAGE_SUFFIX_BY_MIME.get(declared, ".png")
+    mime = declared if declared in _IMAGE_SUFFIX_BY_MIME else _IMAGE_MIME_BY_SUFFIX[suffix]
+    return mime, suffix
+
+
+def _frame_asset_ref(info: FrameReferenceInfo, index: int) -> LibraryAssetRef:
+    """把只读候选信息合成 `LibraryAssetRef`，参与现有的张数/体积/类型校验。
+
+    `duration_ms=None` 让时长门禁跳过（帧是图片）；`width/height=0` 让受理期
+    边长门禁跳过（物化期还有一道按真实字节的检查）。
+    """
+    return LibraryAssetRef(
+        id=info.id,
+        owner_id=info.owner_id,
+        kind=LibraryAssetKind.IMAGE,
+        name=f"参考帧 {index + 1}",
+        state=LibraryAssetState.ACTIVE,
+        visibility=LibraryVisibility.PERSONAL,
+        mime_type=info.mime_type,
+        storage_key=info.storage_key,
+        size_bytes=info.size_bytes,
+        duration_ms=None,
+    )
+
+
+async def _resolve_frame_references(
+    session: AsyncSession,
+    actor: CurrentUser,
+    payload: CreateTaskIn,
+    frame_ids: Sequence[str],
+) -> list[FrameReferenceInfo]:
+    """经端口校验帧候选（存在/本人/成功/批次有效/模板版本匹配），返回快照信息。"""
+    if not frame_ids:
+        return []
+    resolver = get_frame_reference_resolver()
+    infos = await resolver.resolve(session, actor.id, frame_ids)
+    missing = [candidate_id for candidate_id in frame_ids if candidate_id not in infos]
+    if missing:
+        raise BadRequest(f"候选帧不存在或已失效：{'、'.join(missing)}")
+    request_key = (payload.template_key or "").strip()
+    request_version = payload.template_version
+    now = datetime.now(tz=UTC)
+    resolved: list[FrameReferenceInfo] = []
+    for candidate_id in frame_ids:
+        info = infos[candidate_id]
+        if info.owner_id != actor.id:
+            raise Forbidden(f"无权使用候选帧：{candidate_id}")
+        if not request_key or request_version is None:
+            raise BadRequest("使用帧参考时必须同时提供 templateKey 与 templateVersion")
+        if info.template_key != request_key or info.template_version != request_version:
+            raise BadRequest(f"候选帧不属于当前模板版本：{candidate_id}")
+        if info.status != "succeeded":
+            raise BadRequest(f"候选帧尚未生成成功：{candidate_id}")
+        if info.batch_status in ("expired", "discarded"):
+            raise BadRequest(f"候选帧批次已失效：{candidate_id}")
+        expires = info.expires_at
+        if expires is not None:
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=UTC)
+            if expires <= now:
+                raise BadRequest(f"候选帧已过期：{candidate_id}")
+        if not info.storage_key:
+            raise BadRequest(f"候选帧素材已不可用：{candidate_id}")
+        resolved.append(info)
+    return resolved
+
+
+async def _delete_storage_keys(keys: Sequence[str]) -> None:
+    """尽力删除任务自有的帧快照 key（受理失败/幂等竞争/删除任务时清理）。"""
+    if not keys:
+        return
+    storage = get_storage()
+    for key in keys:
+        try:
+            await storage.delete(key)
+        except Exception:  # noqa: BLE001 - 清理失败只能留痕，不能盖住原始错误
+            logger.warning("清理任务帧快照失败 key=%s", key, exc_info=True)
+
+
+def _frame_snapshot_keys(task: VideoTask) -> list[str]:
+    """从任务的 `frame_refs_json` 取出待清的快照 key（只认 `task-frames/` 前缀）。
+
+    旧任务（空串）返回空列表；历史脏数据解析失败只留痕、不阻断删除任务。
+    """
+    try:
+        entries = parse_frame_refs_json(task.frame_refs_json)
+    except ValueError:
+        logger.warning("任务帧快照 JSON 无法解析，跳过清理 id=%s", task.id, exc_info=True)
+        return []
+    keys: list[str] = []
+    for entry in entries:
+        key = str(entry.get("key") or "").strip()
+        if key.startswith("task-frames/"):
+            keys.append(key)
+    return keys
+
+
+async def _snapshot_frame_refs(
+    task_id: str, infos: Sequence[FrameReferenceInfo]
+) -> tuple[str, list[str]]:
+    """把选中候选字节复制到任务自有 key（`task-frames/{task_id}/{i}{suffix}`）。
+
+    返回（`frame_refs_json` 文本, 已复制的 key 列表）。任一读取/写入失败都抛
+    400 并清掉本次已复制的半截 key —— 不允许「任务建了但快照缺一张」。
+    """
+    storage = get_storage()
+    entries: list[dict[str, str]] = []
+    copied: list[str] = []
+    try:
+        for index, info in enumerate(infos):
+            source = info.storage_key
+            if not source:
+                raise BadRequest(f"候选帧素材已不可用：{info.id}")
+            mime, suffix = _frame_mime_and_suffix(source, info.mime_type)
+            target_key = f"task-frames/{task_id}/{index}{suffix}"
+            try:
+                data = await storage.get(source)
+            except Exception as exc:  # noqa: BLE001 - 存储失败统一转 400
+                logger.warning(
+                    "读取候选帧字节失败 id=%s key=%s", info.id, source, exc_info=True
+                )
+                raise BadRequest(
+                    "参考帧素材已不可用，无法保存任务快照，请重新生成候选帧"
+                ) from exc
+            if not data:
+                raise BadRequest("参考帧素材为空，无法保存任务快照，请重新生成候选帧")
+            try:
+                await storage.put(target_key, data, mime)
+            except Exception as exc:  # noqa: BLE001 - 存储失败统一转 400
+                logger.warning(
+                    "保存任务帧快照失败 id=%s key=%s", info.id, target_key, exc_info=True
+                )
+                raise BadRequest("参考帧快照保存失败，请稍后重试") from exc
+            copied.append(target_key)
+            entries.append(
+                {
+                    "id": info.id,
+                    "key": target_key,
+                    "kind": "image",
+                    "name": f"参考帧 {index + 1}",
+                    "mime": mime,
+                }
+            )
+    except Exception:
+        await _delete_storage_keys(copied)
+        raise
+    return dumps_frame_refs(entries), copied
+
+
 class TaskService:
     def __init__(
         self,
@@ -591,15 +781,33 @@ class TaskService:
         # 现在这批 id 会真的交给驱动（`VideoTaskStore.load` 换成 storage key），
         # 所以「模型声明 0 张」必须当场拒：收下再静默丢掉，用户只会拿到一段
         # 与参考素材毫无关系的成片，界面上却没有任何异常。
-        if payload.reference_library_ids and spec.max_references <= 0:
+        frame_ids = _normalize_frame_ids(payload.frame_reference_ids)
+        if (payload.reference_library_ids or frame_ids) and spec.max_references <= 0:
             raise BadRequest(
                 f"模型 {spec.label} 不支持参考素材，请换用支持参考素材的模型"
             )
+        library_limit = spec.max_references
+        if frame_ids:
+            # 帧参考与库参考共用模型的总参考张数上限；先把总数判掉，给出的文案
+            # 才说清「一共几张、其中帧几张」，而不是让 resolve 报「最多 0 张图」。
+            if len(frame_ids) > spec.max_references:
+                raise BadRequest(
+                    f"模型 {spec.label} 最多接受 {spec.max_references} 张参考素材，"
+                    f"本次帧参考 {len(frame_ids)} 张"
+                )
+            library_limit = spec.max_references - len(frame_ids)
+            normalized_library = normalize_reference_ids(payload.reference_library_ids)
+            if len(normalized_library) > library_limit:
+                raise BadRequest(
+                    f"模型 {spec.label} 最多接受 {spec.max_references} 张参考素材，"
+                    f"本次共 {len(normalized_library) + len(frame_ids)} 张"
+                    f"（库参考 {len(normalized_library)} 张 + 帧参考 {len(frame_ids)} 张）"
+                )
         references = await resolve_reference_images(
             self.session,
             actor,
             payload.reference_library_ids,
-            limit=spec.max_references,
+            limit=library_limit,
             # 视频替换模型吃「原片视频 + 参考图 + 音频」混合输入；纯文生视频
             # 模型在上面已经被 0 张上限挡掉了。
             # 能收哪几类**由模型声明**：视频替换模型吃「原片视频 + 参考图 + 音频」
@@ -607,6 +815,17 @@ class TaskService:
             # 在上面已经被 0 张上限挡掉了。
             kinds=_reference_kinds(spec),
         )
+        frame_infos = await _resolve_frame_references(
+            self.session, actor, payload, frame_ids
+        )
+        if frame_infos and LibraryAssetKind.IMAGE not in _reference_kinds(spec):
+            raise BadRequest(
+                f"模型 {spec.label} 不支持图片参考素材，无法使用帧参考"
+            )
+        frame_refs = [
+            _frame_asset_ref(info, index) for index, info in enumerate(frame_infos)
+        ]
+        all_references = [*references, *frame_refs]
         # 参考素材的张数 / 边长 / 体积 / 时长：限制一律由供应商声明。
         # 先解析 provider 再判，是因为时长区间也来自声明（Agnes 音频 2-12 秒，
         # LibTV 原片 1-15 秒）—— 判据取错会把能用的素材挡在门外。
@@ -617,13 +836,13 @@ class TaskService:
             # 带了参考素材却拿不到供应商声明时不能 fail-open：超张数/超时长/
             # 格式不符的素材会被放行到上游，用户要么收到英文 400，要么拿到一段
             # 被静默截断的成片。宁可当场 502 让他稍后重试。
-            if references:
+            if references or frame_refs:
                 raise UpstreamError(
                     "模型供应商暂时不可用，无法校验参考素材，请稍后重试"
                 ) from None
             provider = None
-        _check_reference_limits(spec, provider, references)
-        _check_reference_durations(spec, provider, references)
+        _check_reference_limits(spec, provider, all_references)
+        _check_reference_durations(spec, provider, all_references)
 
         # 文本快照在受理期冻结，与生图同一口径：提交 / 重试只读这份，
         # 资产改稿不会让同一条任务的两跳用上不同的提示词。
@@ -656,7 +875,17 @@ class TaskService:
             else:
                 template_version = info.version
                 template_name = info.name
+        task_id = uuid.uuid4().hex
+        frame_refs_json = ""
+        copied_frame_keys: list[str] = []
+        if frame_infos:
+            # 候选批次会过期/回收，任务必须把选中候选字节复制到自己的 key。
+            # 任一复制失败直接 400，不创建任务（`_snapshot_frame_refs` 已清理半截 key）。
+            frame_refs_json, copied_frame_keys = await _snapshot_frame_refs(
+                task_id, frame_infos
+            )
         task = VideoTask(
+            id=task_id,
             title=title or DEFAULT_TITLE,
             prompt=payload.prompt.strip(),
             template_key=template_key,
@@ -678,6 +907,7 @@ class TaskService:
             params_json=dumps_params(extra_params),
             # 存去重保序之后的 id：同一张图传两遍不会多占一个保护名额
             reference_library_ids=[ref.id for ref in references],
+            frame_refs_json=frame_refs_json,
             text_json=dumps_text_refs(text_refs),
             # 封面由真实结果决定：**不写占位图**。以前这里塞一张 picsum 风景照，
             # 生成完又没人改它（供应商不回首帧），任务中心一直显示那张假图 ——
@@ -695,13 +925,22 @@ class TaskService:
         except IntegrityError:
             # 并发同键：唯一索引兜底；回读那一条并按指纹决定重放还是 409。
             await self.session.rollback()
+            await _delete_storage_keys(copied_frame_keys)
             if key:
                 raced = await self._idempotent_task(actor.id, key, fingerprint)
                 if raced is not None:
                     return raced
             raise
+        except Exception:
+            await _delete_storage_keys(copied_frame_keys)
+            raise
 
-        await self._enforce_in_flight_after_commit(actor.id, task.id)
+        try:
+            await self._enforce_in_flight_after_commit(actor.id, task.id)
+        except RateLimited:
+            # 提交后被在途上限淘汰：任务行已删，刚复制的帧快照一并清掉。
+            await _delete_storage_keys(copied_frame_keys)
+            raise
         # 一行完成「入队 + 幂等键 + 超时 + 后续轮询编排」
         await self._dispatch(task)
         logger.info("任务已创建并入队 id=%s author=%s model=%s", task.id, actor.id, spec.id)
@@ -1202,6 +1441,10 @@ class TaskService:
         for task in removing.values():
             await self.session.delete(task)
         await self.session.commit()
+        snapshot_keys = [
+            key for task in removing.values() for key in _frame_snapshot_keys(task)
+        ]
+        await _delete_storage_keys(snapshot_keys)
         # 在途任务上面已逐条留痕（含供应商任务号）；已终态的行同样要回答
         # 「谁在什么时候删掉了哪条」，否则删除成了唯一没有审计的破坏动作。
         terminal = [

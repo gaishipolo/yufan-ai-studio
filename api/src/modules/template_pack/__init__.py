@@ -33,14 +33,17 @@ from fastapi import APIRouter
 from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec
+from core.ports.frame_candidates import register_frame_reference_resolver
 from core.ports.library_references import (
     LibraryReferenceSource,
     bind_library_reference_sources,
 )
 from core.ports.template_catalog import register_template_catalog
 from modules.template_pack.case_router import router as case_router
+from modules.template_pack.frame_router import router as frame_router
 from modules.template_pack.library_references import (
     CaseSnapshots,
+    FrameBatchInputs,
     SpecDemoCases,
     SpecFixedAssets,
 )
@@ -49,6 +52,7 @@ from modules.template_pack.spec_router import router as spec_router
 router = APIRouter()
 router.include_router(spec_router)
 router.include_router(case_router)
+router.include_router(frame_router)
 
 # 资产「彻底删除」前问「还有谁在用」。已发布版本里 `binding=fixed` 的槽位
 # 直接咬着 asset id，删了这张图 = 该版本再也编不出原文（编号对不上素材）。
@@ -73,8 +77,22 @@ LIBRARY_REFERENCE_SOURCES = (
         location="modules/template_pack/models.py:TemplateCase.config",
         description="模板案例快照里固定槽位与展示案例指向的 v2 资产；下架/软删后仍算引用",
     ),
+    LibraryReferenceSource(
+        name="template_frame_batches.inputs_json",
+        checker=FrameBatchInputs(),
+        location="modules/template_pack/models.py:TemplateFrameBatch.inputs_json",
+        description="未过期/未丢弃的帧候选批次里冻结的视频/参考图 v2 资产",
+    ),
 )
 bind_library_reference_sources("template_pack", LIBRARY_REFERENCE_SOURCES)
+
+# 副作用导入：注册帧候选 worker handler 与周期任务（reconcile / reclaim）。
+from modules.template_pack import frame_worker  # noqa: E402,F401  isort: skip
+from modules.template_pack.frame_service import (  # noqa: E402
+    SpecFrameReferenceResolver,
+)
+
+register_frame_reference_resolver(SpecFrameReferenceResolver())
 
 from modules.template_pack.template_catalog import TEMPLATE_CATALOG  # noqa: E402
 
@@ -133,4 +151,9 @@ module = ModuleSpec(
         ),
     ),
     library_reference_sources=LIBRARY_REFERENCE_SOURCES,
+    jobs=("template_pack.frame_batch",),
+    periodic=(
+        "template_pack.frame_batch.reconcile",
+        "template_pack.frame_batch.reclaim",
+    ),
 )

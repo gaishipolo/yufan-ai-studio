@@ -209,3 +209,285 @@ describe('draftOps：改容器名', () => {
     expect(renamed.draft.groups).toEqual([{key: 'g1', label: '人物'}]);
   });
 });
+
+describe('draftOps：帧替换（replaceFrames）', () => {
+  const FRAME_META = {
+    videoSlotKey: 'source',
+    timeSec: 1,
+    targetSlotKey: 'target',
+    prompt: '旧帧提示词',
+  };
+
+  function frameSlot(key = 'frame_1', overrides: Partial<SpecSlotIn> = {}): SpecSlotIn {
+    return slot(key, {
+      label: '旧帧',
+      tagIds: [],
+      frame: {...FRAME_META},
+      ...overrides,
+    });
+  }
+
+  it('替换帧：保留已有 key/展示名，新帧追加在末尾，目标槽自动必填并清空两段文案', () => {
+    const before = draft(
+      [
+        slot('hero', {position: 0}),
+        slot('target', {
+          position: 1,
+          minCount: 0,
+          maxCount: 1,
+          filledText: '选中时',
+          emptyText: '未选时',
+        }),
+        frameSlot('frame_1', {position: 2}),
+      ],
+      {
+        prompt: '{{Mixed 1}} {{Mixed 2}} {{Mixed 3}}',
+        frameCandidateCount: 3,
+        frameImageModel: '',
+      },
+    );
+
+    const {draft: after, changed, notices} = applyDraftOp(before, {
+      kind: 'replaceFrames',
+      videoSlotKey: 'source',
+      frames: [
+        {
+          key: 'frame_1',
+          videoSlotKey: 'source',
+          timeSec: 1.25,
+          targetSlotKey: 'target',
+          prompt: '新帧提示词',
+        },
+        {
+          videoSlotKey: 'source',
+          timeSec: 2,
+          targetSlotKey: 'target',
+          prompt: '第二帧',
+        },
+      ],
+      candidateCount: 4,
+      imageModel: 'agnes-image-2.5-flash',
+    });
+
+    expect(changed).toBe(true);
+    expect(notices).toEqual([]);
+    expect(after.slots?.map(item => item.key)).toEqual([
+      'hero',
+      'target',
+      'frame_1',
+      'frame_2',
+    ]);
+    expect(after.slots?.[1]).toMatchObject({minCount: 1, maxCount: 1});
+    expect(after.slots?.[2]).toMatchObject({
+      key: 'frame_1',
+      type: 'image',
+      binding: 'user',
+      refMode: 'mixed',
+      minCount: 1,
+      maxCount: 1,
+      label: '旧帧',
+      tagIds: [],
+      position: 2,
+      frame: {
+        videoSlotKey: 'source',
+        timeSec: 1.25,
+        targetSlotKey: 'target',
+        prompt: '新帧提示词',
+      },
+    });
+    expect(after.slots?.[3]).toMatchObject({
+      key: 'frame_2',
+      type: 'image',
+      binding: 'user',
+      refMode: 'mixed',
+      minCount: 1,
+      maxCount: 1,
+      label: '',
+      tagIds: [],
+      position: 3,
+      frame: {
+        videoSlotKey: 'source',
+        timeSec: 2,
+        targetSlotKey: 'target',
+        prompt: '第二帧',
+      },
+    });
+    expect(after.frameCandidateCount).toBe(4);
+    expect(after.frameImageModel).toBe('agnes-image-2.5-flash');
+    expect(after.prompt).toBe('{{Mixed 1}} {{Mixed 2}} {{Mixed 3}}');
+  });
+
+  it('帧槽自动追加在 slots 末尾（原有槽位顺序不变）', () => {
+    const before = draft(
+      [frameSlot('frame_1'), slot('hero', {position: 1}), slot('target', {position: 2})],
+      {prompt: '{{Mixed 1}} {{Mixed 2}} {{Mixed 3}}'},
+    );
+
+    const {draft: after} = applyDraftOp(before, {
+      kind: 'replaceFrames',
+      videoSlotKey: 'source',
+      frames: [
+        {key: 'frame_1', timeSec: 1.5, targetSlotKey: 'target', prompt: '换背景'},
+      ],
+      candidateCount: 3,
+      imageModel: 'agnes-image-2.5-flash',
+    });
+
+    expect(after.slots?.map(item => item.key)).toEqual(['hero', 'target', 'frame_1']);
+    expect(after.slots?.map(item => item.position)).toEqual([0, 1, 2]);
+    expect(after.prompt).toBe('{{Mixed 3}} {{Mixed 1}} {{Mixed 2}}');
+  });
+
+  it('删除帧槽清理正文与槽位文案引用，且不还原目标槽的必填', () => {
+    const before = draft(
+      [
+        slot('hero', {position: 0}),
+        slot('target', {position: 1, minCount: 1, maxCount: 1}),
+        frameSlot('frame_1', {position: 2}),
+        frameSlot('frame_2', {position: 3, frame: {...FRAME_META, targetSlotKey: 'hero'}}),
+        slot('note', {
+          position: 4,
+          filledText: '引用帧 {{slot:frame_1}}',
+        }),
+      ],
+      {
+        prompt: '{{Mixed 1}} {{Mixed 2}} {{Mixed 3}} {{Mixed 4}}',
+        frameCandidateCount: 3,
+        frameImageModel: '',
+      },
+    );
+
+    const {draft: after, notices} = applyDraftOp(before, {
+      kind: 'replaceFrames',
+      videoSlotKey: 'source',
+      frames: [
+        {
+          key: 'frame_2',
+          videoSlotKey: 'source',
+          timeSec: 3,
+          targetSlotKey: 'hero',
+          prompt: '保留帧',
+        },
+      ],
+      candidateCount: 3,
+      imageModel: 'agnes-image-2.5-flash',
+    });
+
+    expect(after.slots?.map(item => item.key)).toEqual([
+      'hero',
+      'target',
+      'note',
+      'frame_2',
+    ]);
+    const target = after.slots?.find(item => item.key === 'target');
+    expect(target).toMatchObject({minCount: 1, maxCount: 1});
+    expect(after.slots?.find(item => item.key === 'note')?.filledText).toBe('引用帧 ');
+    expect(after.prompt).not.toContain('frame_1');
+    expect(after.prompt).not.toContain('{{slot:frame_1}}');
+    expect(after.prompt).toBe('{{Mixed 1}} {{Mixed 2}} {{Mixed 4}}');
+    expect(notices[0]?.message).toContain('2 处引用');
+  });
+
+  it('清空全部帧后目标槽仍保持必填（不自动还原）', () => {
+    const before = draft(
+      [
+        slot('hero', {position: 0}),
+        slot('target', {position: 1, minCount: 1, maxCount: 1}),
+        frameSlot('frame_1', {position: 2}),
+      ],
+      {prompt: '{{Mixed 1}} {{Mixed 2}} {{Mixed 3}}'},
+    );
+
+    const {draft: after} = applyDraftOp(before, {
+      kind: 'replaceFrames',
+      videoSlotKey: 'source',
+      frames: [],
+      candidateCount: 3,
+      imageModel: '',
+    });
+
+    expect(after.slots?.map(item => item.key)).toEqual(['hero', 'target']);
+    expect(after.slots?.find(item => item.key === 'target')).toMatchObject({
+      minCount: 1,
+      maxCount: 1,
+    });
+    expect(after.prompt).not.toContain('frame_1');
+    expect(after.prompt).not.toContain('{{Mixed 3}}');
+  });
+
+  it('patchSlot 对帧槽只允许改展示名，禁止改 type/binding/refMode', () => {
+    const before = draft([frameSlot('frame_1')]);
+
+    const forbidden = applyDraftOp(before, {
+      kind: 'patchSlot',
+      index: 0,
+      patch: {type: 'video', binding: 'fixed', refMode: 'attachment'},
+    });
+    expect(forbidden.changed).toBe(false);
+    expect(forbidden.draft).toBe(before);
+
+    const patched = applyDraftOp(before, {
+      kind: 'patchSlot',
+      index: 0,
+      patch: {label: '换背景', type: 'video', binding: 'fixed', refMode: 'attachment'},
+    });
+    expect(patched.changed).toBe(true);
+    expect(patched.draft.slots?.[0]).toMatchObject({
+      label: '换背景',
+      type: 'image',
+      binding: 'user',
+      refMode: 'mixed',
+    });
+  });
+
+  it('超过 3 帧时拒绝并保持草稿不变', () => {
+    const before = draft([slot('hero'), slot('target')]);
+    const result = applyDraftOp(before, {
+      kind: 'replaceFrames',
+      videoSlotKey: 'source',
+      frames: [1, 2, 3, 4].map(index => ({
+        timeSec: index,
+        targetSlotKey: 'target',
+        prompt: '换背景',
+      })),
+      candidateCount: 3,
+      imageModel: 'agnes-image-2.5-flash',
+    });
+    expect(result.changed).toBe(false);
+    expect(result.draft).toBe(before);
+    expect(result.notices[0]).toMatchObject({tone: 'error'});
+    expect(result.notices[0].message).toContain('3');
+  });
+
+  it('只替换指定视频槽的帧，其它视频槽的帧保留', () => {
+    const before = draft([
+      slot('source2', {type: 'video', binding: 'fixed', assetId: 'v-2', position: 0}),
+      slot('hero', {position: 1}),
+      frameSlot('frame_1', {position: 2}),
+      frameSlot('frame_2', {
+        position: 3,
+        frame: {...FRAME_META, videoSlotKey: 'source2', targetSlotKey: 'hero'},
+      }),
+    ]);
+
+    const {draft: after} = applyDraftOp(before, {
+      kind: 'replaceFrames',
+      videoSlotKey: 'source2',
+      frames: [{key: 'frame_2', timeSec: 5, targetSlotKey: 'hero', prompt: '只改 source2'}],
+      candidateCount: 3,
+      imageModel: 'agnes-image-2.5-flash',
+    });
+
+    expect(after.slots?.map(item => item.key)).toEqual([
+      'source2',
+      'hero',
+      'frame_1',
+      'frame_2',
+    ]);
+    expect(after.slots?.find(item => item.key === 'frame_2')?.frame).toMatchObject({
+      videoSlotKey: 'source2',
+      timeSec: 5,
+      prompt: '只改 source2',
+    });
+  });
+});

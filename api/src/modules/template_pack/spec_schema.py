@@ -21,7 +21,10 @@ from core.ports.billing import ModelEstimateScope
 from core.schema import CamelModel, UtcDateTime
 from core.template_spec import (
     EXECUTION_PROMPT_LIMIT,
+    FRAME_CANDIDATE_MAX,
+    FRAME_CANDIDATE_MIN,
     MAX_ALLOWED_MODELS,
+    MAX_FRAME_PROMPT,
     MAX_PROMPT,
     MAX_SLOT_REFS,
     MAX_SLOT_TAGS,
@@ -60,6 +63,19 @@ class StrictIn(CamelModel):
     """入参拒绝未声明的键：少一个拼写错误就变成"配置被静默忽略"。"""
 
     model_config = ConfigDict(extra="forbid")
+
+
+class SpecFrameIn(StrictIn):
+    """帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，换掉 `targetSlotKey`。"""
+
+    video_slot_key: str = Field(pattern=_KEY)
+    time_sec: float = Field(ge=0, allow_inf_nan=False)
+    target_slot_key: str = Field(pattern=_KEY)
+    prompt: str = Field(min_length=1, max_length=MAX_FRAME_PROMPT)
+
+
+class SpecFrameOut(SpecFrameIn):
+    """帧插槽出参：与入参同形。"""
 
 
 class SpecGroupIn(StrictIn):
@@ -134,6 +150,8 @@ class SpecSlotIn(StrictIn):
     #: 素材上"，所以不必限叶子。多个标签之间是并集。
     tag_ids: list[str] = Field(default_factory=list, max_length=MAX_SLOT_TAGS)
     position: int = Field(default=0, ge=0, le=MAX_SLOTS * 10)
+    #: 帧插槽元数据；非空表示这一格是「截帧换元素」自动生成的帧插槽。
+    frame: SpecFrameIn | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -238,6 +256,12 @@ class TemplateSpecIn(StrictIn):
     attributes: dict[str, str] = Field(default_factory=dict)
     #: 展示案例（图片/视频资产 id）。纯展示：不进发布快照，改图不用发新版。
     demo_asset_id: str | None = Field(default=None, max_length=32)
+    #: 帧替换：每个帧插槽生成几张候选新帧（3–5；无帧模板默认 3）。
+    frame_candidate_count: int = Field(
+        default=FRAME_CANDIDATE_MIN, ge=FRAME_CANDIDATE_MIN, le=FRAME_CANDIDATE_MAX
+    )
+    #: 帧替换生图使用的模型 id（无帧模板为空串）。
+    frame_image_model: str = Field(default="", max_length=80)
     #: 乐观锁：与 head 上的 `revision` 比对。为空表示"不校验版本"（首次保存）。
     revision: int | None = Field(default=None, ge=0)
 
@@ -287,6 +311,10 @@ class SpecVersionOut(CamelModel):
     #: 封装容器的名字（发布时冻结）。**老版本为空**：那时还没这个字段，
     #: 前端按段序回退成「封装槽位 N」。
     groups: list[SpecGroupIn] = Field(default_factory=list)
+    #: 帧候选数（发布时冻结；老版本默认 3）。
+    frame_candidate_count: int = FRAME_CANDIDATE_MIN
+    #: 帧生图模型 id（发布时冻结；老版本 / 无帧模板为空串）。
+    frame_image_model: str = ""
     fingerprint: str = ""
     published_by: str = ""
     published_at: UtcDateTime | None = None
@@ -321,6 +349,9 @@ class TemplateSpecOut(CamelModel):
     tag_ids: list[str] = Field(default_factory=list)
     #: 累计使用次数（从模板提交的生成尝试，含失败/进行中）。只由列表填充。
     usage_count: int = Field(description="累计使用次数（含失败/进行中）")
+    #: 帧候选数 / 帧生图模型（与 draft / latest 同源；无帧模板为默认值 3 / ""）。
+    frame_candidate_count: int = FRAME_CANDIDATE_MIN
+    frame_image_model: str = ""
     #: 最近一次发布；为空表示从未发布。
     latest: SpecVersionOut | None = None
 
@@ -363,6 +394,8 @@ class SpecCompileIn(StrictIn):
     #: 一切正常。
     model: str | None = Field(default=None, max_length=80)
     slot_values: dict[str, list[str]] = Field(default_factory=dict)
+    #: 帧槽 key → 选中的候选 id（帧候选校验/表查询在 B2 接入；B1 字段先透传）。
+    frame_selections: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _slot_values_fit_the_number_space(self) -> SpecCompileIn:
@@ -422,6 +455,7 @@ class SpecCompileOut(CamelModel):
     params: dict[str, Any]
     reference_library_ids: list[str] = Field(default_factory=list)
     text_library_ids: list[str] = Field(default_factory=list)
+    frame_reference_ids: list[str] = Field(default_factory=list)
     slots: list[CompiledSlotOut] = Field(default_factory=list)
 
 

@@ -108,7 +108,8 @@
 | `empty_text` | str(0..2000) | **未选时文案**：`min=0` 的槽位没填素材时，提示词里这一处替换成什么。空 = 编译时报错。可引用**必定有素材**的槽位（必填 / 已固定），但**不得引用它自己**。同样**只对可选槽位有意义** |
 | `asset_id` | str \| null | 非封装槽位且 `binding=fixed` 时必填；其余为空 |
 | `tag_ids` | list[str] | **候选集范围**：一组标签 id（**任意级别**：分组 / 系列 / 具体词），空 = 不限。固定与填写都只在这几个标签（各自含下级）里挑；多个标签之间是并集；编译不看它 |
-| `position` | int | 排序，**就是编号顺序**，见 §6 |
+| `position` | int | 排序，**就是编号顺序**，见 §6（帧槽例外：不占库内编号，见 §6.4） |
+| `frame` | object \| null | **帧替换元数据**（2026-12-16）：非空即「帧槽」。`{videoSlotKey, timeSec, targetSlotKey, prompt}` = 从固定视频槽 `videoSlotKey` 的 `timeSec` 秒截一帧，按 `prompt` 把 `targetSlotKey` 对应的元素换成该参考图槽里用户选的素材，生成候选新帧。约束见下方与 §6.2 |
 
 > 素材封装（`kind=pack`）下线后，槽位表里的 `pack_id` 与 `type=pack` 相关约束已从契约里删除（
 > 后端 `SpecSlotIn` 里没有这些字段，迁移 `c3d8e1f04a7b` 也删了 `template_spec_slots.pack_id`。
@@ -124,6 +125,17 @@
 - `type=text` 不许 `ref_mode=mixed`（文本不占视觉编号）；
 - `type=audio` 只允许 `ref_mode=attachment`；
 - 版本内 `position` 连续唯一；`key` 唯一；
+- **帧槽**（`frame` 非空，2026-12-16）：
+  - 最多 **3** 个（`MAX_FRAME_SLOTS`）；新增时自动追加在 `slots` 末尾（按帧创建顺序）。帧槽自身必须是
+    `type=image`、`binding=user`、`ref_mode=mixed`、`min=1`、`max=1`、不属于任何 `group`（`group` 为空），
+    且 `filled_text` / `empty_text` 为空（必填槽位本来就没有两段文案，见 §12.14）；
+  - `videoSlotKey` 必须指向一个 `type=video`、`binding=fixed`、带 `assetId` 的**非帧槽**（不支持非固定视频或多视频选择）；
+  - `targetSlotKey` 必须指向一个 `type=image`、`binding=user` 的**非帧槽**；同一个目标槽可被多帧共用；
+    被任何帧引用为目标的目标槽必须**必填**（`min=1`）——否则校验直接 400「参考图槽位「X」被帧插槽引用，必须设为必填」；
+  - `timeSec` 为不小于 0 的有限数字；已知固定视频时长时不得超过时长（容许 +0.05s，发布闸门与创建批次都会校验）；
+  - `prompt` 去空白后非空、最长 **500** 字（`MAX_FRAME_PROMPT`）；
+  - 帧槽**豁免**「用户槽位必须圈候选标签」的要求（它不按标签选素材，候选来自截帧 + 目标槽素材）；
+    但它是必填槽，仍沿用 §12.24：**提示词正文必须引用它**（`{{slot:frame_1}}` / `{{Mixed N}}`，编号见 §6.2）。
 > **以下两条已作废（2026-11-19）**：`type=pack` 不再是合法槽位类型，校验收在
 > `PICK_MODES` 之外 —— 现在只有 `pick_mode`（`asset`/`pack`，默认 `asset`）这一层
 > 历史字段，且模板库不使用它（封装走 §10.5 的网格）。保留原文只为说明当时的取舍。
@@ -178,6 +190,28 @@
   ]
 }
 ```
+
+**帧替换字段（2026-12-16）**：模板级另有
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `frameCandidateCount` | int(3..5) | 每个帧槽生成几张候选新帧；默认 3。无帧模板也保留默认值 3 |
+| `frameImageModel` | str(≤80) | 候选新帧的生图模型 id；无帧模板为空串。`extra="forbid"` 拒未知键 |
+
+带帧槽的模板还有三条闸门：`frameImageModel` 必须非空、在公共 image 模型目录里可用，且
+`maxReferences >= 2`（要同时收「原视频帧图 + 目标参考图」两张图）；含帧模板的有效模型
+（`model` 与 `allowedModels`）必须**全是视频模型**。帧槽示例：
+
+```jsonc
+{
+  "key": "frame_1", "type": "image", "binding": "user", "refMode": "mixed",
+  "min": 1, "max": 1, "position": 3, "label": "帧替换",
+  "frame": { "videoSlotKey": "source", "timeSec": 1.5, "targetSlotKey": "hero", "prompt": "把背景换成海边" }
+}
+```
+
+`frameCandidateCount`、`frameImageModel` 与槽位上的 `frame` 都进发布快照，也参与草稿/发布指纹；
+老草稿缺键回退为 `frameCandidateCount=3`、`frameImageModel=""`、`frame=null`。
 
 ### 4.3 allowedModels（使用模板时允许选用的模型清单）
 
@@ -510,6 +544,54 @@
 **快照冻结不受影响**：`compile` 本来就是纯函数，改的只是入参；同一份 spec + 同一份
 override 必得同一结果。
 
+### 6.4 帧槽：库参考之后的编号与 `frameReferenceIds`（2026-12-16）
+
+帧槽（`slot.frame != null`）**不占用库内参考的编号**：它不参与上面的 `counter`，
+而是等所有库内参考（`mixed` 按槽位顺序 + `attachment` 按槽位顺序）算完后，按帧槽在
+`slots` 里的顺序**追加**：
+
+```
+base = len(mixed_ids) + len(attachment_ids)
+帧槽第 i 张 → {{Mixed base+i}}
+```
+
+「库内参考」包括固定原片槽、用户参考图槽等 `mixed` 槽位，以及音频/文本之外的
+`attachment`（音频也进 `referenceLibraryIds`，所以帧编号必须把它算进 `base`）。
+提示词里的 `{{slot:frame_N}}` 与作者写的 `{{Mixed N}}` 经同一次 `normalize_refs`
+换算，最终 N = 上述追加编号；帧槽同样受提示词正文必须引用（§12.24）与总张数上限约束：
+
+- 总参考数 = `mixed + attachment + 帧槽` ≤ `MAX_SLOT_REFS`（10），且创建任务时还要过
+  模型的 `maxReferences` / 图片张数与体积上限（帧候选用合成 `LibraryAssetRef` 参与校验，
+  `duration_ms=None` 跳过时长门禁），其中库参考可用上限为 `spec.max_references - len(frame_ids)`；
+- 任务受理时最终参考顺序 = `referenceLibraryIds`（`mixed` + `attachment`）→ `frameReferenceIds`
+  （帧槽按顺序）→ 与提示词里的 `{{Mixed N}}` 编号一一对应。
+
+`POST /template-specs/{key}/compile` 入参增 `frameSelections`（`{帧槽 key: 候选 id}`），
+出参增 `frameReferenceIds`：
+
+```jsonc
+// 请求
+{ "version": 3, "slotValues": { "hero": ["asset-1"] }, "frameSelections": { "frame_1": "cand-1" } }
+// 响应（节选）
+{
+  "referenceLibraryIds": ["video-asset", "asset-1"],
+  "frameReferenceIds": ["cand-1"],
+  "prompt": "… {{Mixed 1}} … {{Mixed 2}} … {{Mixed 3}} …"
+}
+```
+
+帧候选的校验全在服务端（`_resolve_frame_fills` + `frame-candidates` 端口）：
+
+- 每个帧槽都必须在 `frameSelections` 里有值，多出的未知帧槽 key 直接 400；
+- 候选必须存在、属于当前使用者的批次、属于**当前模板 key 与版本**、候选的 `frameSlotKey`
+  对得上、`status=succeeded`、批次既未过期也未丢弃、候选本身未过期；不满足分别 400/403，
+  不静默换成别的图；
+- 候选的库内归属/可见性不参与：候选不是 library 资产，不做 `library:read` 检查，只在
+  任务受理时按所有者校验。
+
+**随机档不支持含帧模板**：`useRandomPrompt=true` 且模板含帧槽 → 400「含帧插槽的模板
+不支持随机档」（随机档会改写可选槽位的兜底文案，而帧槽的候选选择不能被丢弃/重排）。
+前端对含帧模板把「随机」档置灰并写明同一原因；均衡/自定义档可正常使用帧槽。
 
 ## 7. 数据模型
 
@@ -581,6 +663,7 @@ override 必得同一结果。
 | `POST` | `/template-specs/{key}/disable` | 下架（历史版本保留） |
 | — | `demoAssetId`（`POST`/`GET` 出参） | 展示案例：图或视频的资产 id。**只存在草稿、不进发布快照** —— 改案例不用发新版。挑选走 `/library/selection?purpose=case`（案例池，要 `library:case:read`）；从「我的素材」挑的那条会先转成案例（要 `library:case:write`），所以**没有该权限时整条「设置案例」入口不出现** |
 | — | `allowedModels`（`POST`/`GET` 出参） | 使用模板时允许选用的模型清单。草稿里可改，**进发布快照**（见 §4.3） |
+| — | `frameCandidateCount` / `frameImageModel` / `slots[].frame`（`POST`/`GET` 出参） | 帧替换：候选张数（3–5）、候选生图模型、帧槽元数据。**进发布快照**，草稿/发布指纹包含（见 §4.2、§6.4） |
 | `DELETE` | `/template-specs/{key}` | **软删**进回收站（`deleted_at`）。列表与模板库都看不到，可恢复 |
 | `POST` | `/template-specs/{key}/restore` | 从回收站恢复 |
 | `GET` | `/template-specs/trash` | 回收站列表（按删除时间倒序；不看 status / target） |
@@ -595,7 +678,7 @@ override 必得同一结果。
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `GET` | `/template-specs/published` | 模板库卡片：已发布版本的快照（slots + prompt + model + params），不返回 draft。`?status=published\|testing` 选卡片集合，默认 `published`；`?target=replacement\|generation\|all` 按**模型声明**筛（见 §11.0），不按槽位形状猜；`sort`（`-updatedAt` 默认 / `updatedAt` / `-firstPublishedAt` / `firstPublishedAt`）、`dateField`（`updatedAt` 默认 / `firstPublishedAt`）、`dateFrom`/`dateTo`（ISO 8601 半开区间 `[from, to)`；前端把本地自然日转为 UTC 传入）。`first_published_at` 为 NULL（从未公开发布）的模板不参与 `dateField=firstPublishedAt` 的日期筛选；按首次发布排序时 NULL 置后 |
-| `POST` | `/template-specs/{key}/compile` | **纯函数式**：入参 `{version?, model?, slotValues}`，出参见 §6。不落库、不调 task。`model` = 使用者挑的那款，必须落在该版本的允许清单里（§4.3）；不传 = 固定模型 |
+| `POST` | `/template-specs/{key}/compile` | **纯函数式**：入参 `{version?, model?, slotValues, frameSelections?}`，出参见 §6。不落库、不调 task。`model` = 使用者挑的那款，必须落在该版本的允许清单里（§4.3）；不传 = 固定模型。`frameSelections` 为帧槽 key → 候选 id（见 §6.4）；出参增 `frameReferenceIds` |
 
 `compile` 之所以存在：展开与校验是**模板语义**，不能下放前端（否则编号规则有两份），也不该让封装去调 task（跨模块）。它只做映射，不产生副作用，天然可缓存、可单测。
 
@@ -624,6 +707,53 @@ override 必得同一结果。
 
 `compile` **不再有 `promptOverride`**（2026-11-14）：模板库不改文字，可变内容走 `text` 槽位。
 旧字段会被 `extra="forbid"` 拒成 422，不是静默忽略。
+
+### 8.1 帧替换端点与任务帧参考（2026-12-16）
+
+帧候选批次（模块 `template_pack`，权限复用 `template_pack:read` + 模板可见性规则；批次只对 owner 可见；
+写接口挂 `rate_limit("template_pack.frame_batch")`）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/template-specs/{key}/frame-batches` | 创建候选批次（201）：入参 `{version?, slotValues}`，其中每个被帧引用的目标参考图槽必须正好 1 张 active/可读 image 资产；校验模板含帧、时间点不超时长、`frameImageModel` 可用；同一账号活跃批次（queued/running）达上限 429；冻结 `inputs_json` 后入队 worker |
+| `GET` | `/template-specs/{key}/frame-batches?version=` | 本人未过期/未丢弃的批次（最近 20 条，恢复用） |
+| `GET` | `/template-specs/{key}/frame-batches/{batch_id}` | 批次详情（owner）；状态 `queued/running/succeeded/partial/failed/expired/discarded` |
+| `POST` | `/template-specs/{key}/frame-batches/{batch_id}/select` | 保存选择 `{selections: {帧槽 key: 候选 id}}`：候选须属于该批次且属于对应帧槽、`status=succeeded`；批次过期/丢弃 400 |
+| `POST` | `/template-specs/{key}/frame-batches/{batch_id}/retry` | 重试失败候选（`{candidateIds?}`）：只允许 `partial/failed` 批次，只能指定 `failed` 候选，`attempts` 达上限（默认 3）400；重新入队 |
+| `DELETE` | `/template-specs/{key}/frame-batches/{batch_id}` | 丢弃批次：标 `discarded`、清理候选/截帧/生图产物 blob（保留行与 `image_jobs` 供审计/用量） |
+| `GET` | `/template-specs/{key}/frame-batches/{batch_id}/candidates/{candidate_id}/image` | 候选帧图片字节（owner；批次未过期/未丢弃且候选成功；`Cache-Control: private, max-age=300`） |
+
+候选生图：
+- worker 用 `infra.media_probe.extract_frame` 截取固定视频帧图，经 `frame-image-generation` 端口向
+  `modules/image` 提交**内部生图作业**（`image_jobs.purpose='frame_candidate'`）；固定提示词包装为
+  「`{{Mixed 1}}` 原视频画面帧 + `{{Mixed 2}}` 替换元素参考图，按帧提示词替换」，参数按视频宽高比选生图模型的
+  最接近档；每个候选一张独立作业（`count=1`）。
+- 内部作业**不产生 library 资产/草稿箱**（`archive_request` 返回 None），不出现在 `/generations/image`
+  历史、删除、重试接口里；**模板使用次数**（`read_template_counts`）与模板卡片 `usageCount` 只计 `purpose='user'`；
+  用量看板/计费不过滤，按真实 image 模型记账。
+- 周期任务：`template_pack.frame_batch.reconcile`（5s 轮询生图作业、回填候选、汇总批次终态、超时判失败
+  600s）与 `template_pack.frame_batch.reclaim`（900s，leader-only：过期批次 24h TTL 删 blob 并标 `expired`）。
+  `Settings` 常量：`template_frame_max_active_batches_per_user=2`、`template_frame_batch_ttl_sec=86400`、
+  `template_frame_candidate_timeout_sec=600`、`template_frame_max_retries=3`。
+
+库侧截帧（模块 `library`，权限 `library:read` + 资产可读性）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/library/assets/{asset_id}/frame?timeSec=<float>` | 视频指定时间点截帧，返回 `image/jpeg` 字节（`timeSec >= 0`；非视频 400、回收站内 404、超出时长 +0.05s 400；`Cache-Control: private, max-age=300`，挂 `rate_limit("library.frame")`）。模板封装页截帧弹窗与模板库帧源预览共用 |
+
+任务侧（`POST /tasks`）：
+
+| 字段 | 说明 |
+|---|---|
+| `frameReferenceIds` | 帧槽选中的候选 id 列表，最多 3 个（`max_length=3`）；必须与 `templateKey`/`templateVersion` 同时提供且版本匹配；候选归属当前用户、`status=succeeded`、批次未过期/丢弃、候选未过期、storage key 非空。不满足 400/403；端口未注册 fail-closed（带帧请求 503） |
+| 受理时快照 | 任务把每个候选字节复制到 `task-frames/{task_id}/{i}{suffix}`，并在 `video_tasks.frame_refs_json` 存 `[{id, key, kind:"image", name, mime}]`；批次过期/丢弃/候选 blob 删除不影响已受理任务的加载、重试与物化 |
+| 加载顺序 | `params["referenceKeys"]` 与 `reference_urls` = 库参考（`reference_library_ids`，即 mixed + attachment）→ 帧快照（`frame_refs_json`），与 §6.4 的编号一致；快照缺失/坏 JSON → `BadRequest("参考帧素材已不可用…")` 整条拒绝 |
+| 删除清理 | 删除任务（含批量删除与派生任务）时清理它自己 `frame_refs_json` 里 `task-frames/` 前缀的快照 blob；候选原始 blob 由批次管理，不随任务删除 |
+
+新增两个跨模块端口（`api/ports.py::PORT_CATALOG` 已登记，均 fail-closed）：`frame-image-generation`
+（`modules/image` 实现，未注册时批次 worker 标 failed「生图能力未装配」）与 `frame-candidates`
+（`modules/template_pack` 实现，未注册时带 `frameSelections`/`frameReferenceIds` 的编译与任务返回 503）。
 
 ## 9. 封装页 UI 规格（按参考截图）
 
@@ -1339,6 +1469,34 @@ P3 补上 capability 判据后，迁移只需要让这份守卫继续绿，就�
     正文里普通的乘号与小数点不受影响。
     判据两处同口径：后端 `rules.py::_validate_ref_modifier`、
     前端 `specDraft.ts::promptRefError`（作者粘贴时当场拒）。
+
+28. **帧槽是带 `frame` 元数据的必填图片用户槽**（2026-12-16）：`type=image`、`binding=user`、
+    `ref_mode=mixed`、`min=max=1`、无 `group`、无两段文案；最多 3 个，追加在 `slots` 末尾（位置不敏感）。
+    帧槽自身必填、且沿用 §12.24 必须在**提示词正文**被引用；帧槽豁免「圈候选标签」要求。
+    判据：后端 `rules._validate_slot` / `_validate_frame_refs`、前端 `frameSwap.frameValidationError`。
+29. **帧的来源与目标**：`videoSlotKey` 必须是 `video` + `binding=fixed` + 有 `assetId` 的非帧槽；
+    `targetSlotKey` 必须是 `image` + `binding=user` 的非帧槽，且该目标槽必须 `min=1`（被引用即强制必填；
+    同一目标可被多帧共用）。前端添加帧时自动把目标槽设为必填，移除最后一帧后**不自动还原**。
+30. **含帧模板的模型与时间闸门**：`frameCandidateCount ∈ [3,5]`（默认 3）；`frameImageModel` 必须非空、
+    公共 image 模型、`maxReferences >= 2`；模板的有效模型全为视频模型；`timeSec` 有限且 ≥0，已知视频时长时
+    不超出时长（+0.05s 容差）；`prompt` 非空且 ≤500 字。判据：`rules._validate_frame_*`、
+    `spec_gate._check_frame_config` / `_check_frame_times`、`frame_service.create_batch`。
+31. **帧编号在库参考之后**：帧槽不占库内编号；`{{slot:frame_N}}` / `{{Mixed N}}` 展开为
+    `base + i`（`base = len(mixed_ids) + len(attachment_ids)`，含音频 attachment），帧按槽位顺序追加；
+    总参考数 = mixed + attachment + frames ≤ `MAX_SLOT_REFS`(10)，受模型 `maxReferences` 约束。
+    `compile` 出参 `referenceLibraryIds`（mixed + attachment）与 `frameReferenceIds`（帧按顺序）分离；
+    任务加载时 `reference_urls`/`params["referenceKeys"]` 也按「库参考 → 帧快照」顺序拼接，与编号一致。
+    判据：`compile.py`（`base` 在循环后计算）与 `VideoTaskStore.load` / `_frame_reference_keys`。
+32. **帧候选校验全在服务端，随机档不支持含帧模板**：`frameSelections` 必须覆盖所有帧槽、无未知 key；
+    候选须为当前用户、当前模板 key+版本、对应 `frameSlotKey`、`succeeded`、批次未过期/丢弃、候选未过期。
+    `useRandomPrompt=true` + 含帧模板 → 400「含帧插槽的模板不支持随机档」，前端同步禁用随机档并写明原因。
+33. **候选不进素材库，任务受理即快照**：候选生图走 `image_jobs.purpose='frame_candidate'` 内部作业
+    （不进 library/草稿箱、不出现在 `/generations/image` 历史、不过滤用量看板/计费；模板使用次数只计 `user`）；
+    任务受理时把选中的候选字节复制到 `task-frames/{task_id}/{i}{suffix}` 并写入 `video_tasks.frame_refs_json`，
+    批次过期/丢弃/候选 blob 删除不影响已受理任务；快照 key 缺失或 JSON 损坏时整条拒绝加载；
+    **删除任务时清理该任务自己的 `task-frames/` 快照 blob**（旧任务无帧字段行为不变）。
+34. **帧相关端口 fail-closed**：`frame-image-generation` 未注册时 worker 把批次标 failed「生图能力未装配」；
+    `frame-candidates` 未注册时带 `frameSelections`/`frameReferenceIds` 的编译与任务返回 503，不静默丢帧。
 
 ## 13. 开放问题（实施时再定，不阻塞 P1）
 

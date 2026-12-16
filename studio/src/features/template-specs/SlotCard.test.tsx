@@ -31,12 +31,14 @@ function SlotHarness({
   prompt,
   inGroup,
   allSlots,
+  onFrameSwap,
 }: {
   base: SpecSlotIn;
   onPatch: (patch: Partial<SpecSlotIn>) => void;
   prompt: string;
   inGroup?: boolean;
   allSlots?: SpecSlotIn[];
+  onFrameSwap?: () => void;
 }) {
   const [current, setCurrent] = useState<SpecSlotIn>(base);
   const patch = (next: Partial<SpecSlotIn>) => {
@@ -58,6 +60,7 @@ function SlotHarness({
       typeOptions={TYPE_OPTIONS}
       slots={allSlots ?? [current]}
       prompt={prompt}
+      onFrameSwap={onFrameSwap}
     />
   );
 }
@@ -73,7 +76,7 @@ const DEFAULT_PROMPT = '把 {{Mixed 1}} 放进画面';
 function renderSlot(
   slot: Partial<SpecSlotIn> = {},
   prompt = DEFAULT_PROMPT,
-  extra: {inGroup?: boolean; allSlots?: SpecSlotIn[]} = {},
+  extra: {inGroup?: boolean; allSlots?: SpecSlotIn[]; onFrameSwap?: () => void} = {},
 ) {
   const onPatch = vi.fn();
   const base: SpecSlotIn = {
@@ -464,5 +467,80 @@ describe('选中时文案的引用校验', () => {
     await userEvent.click(screen.getByRole('button', {name: '展开更多设置'}));
     expect(screen.getByRole('alert')).toHaveTextContent('可能没有素材');
     expect(container.textContent).not.toContain('保存');
+  });
+});
+
+
+describe('槽位卡片 · 帧槽与截帧入口', () => {
+  const FRAME_META = {
+    videoSlotKey: 'source',
+    timeSec: 1.5,
+    targetSlotKey: 'hero',
+    prompt: '把背景换成海边',
+  };
+  const HERO: SpecSlotIn = {
+    key: 'hero',
+    type: 'image',
+    binding: 'user',
+    refMode: 'mixed',
+    minCount: 1,
+    maxCount: 1,
+    label: '主图',
+    position: 0,
+  };
+  const FRAME_SLOT: SpecSlotIn = {
+    key: 'frame_1',
+    type: 'image',
+    binding: 'user',
+    refMode: 'mixed',
+    minCount: 1,
+    maxCount: 1,
+    tagIds: [],
+    position: 1,
+    frame: FRAME_META,
+  };
+
+  it('帧槽展示「帧替换」徽标与只读摘要，隐藏类型/绑定/必填/标签控件，不要求标签', () => {
+    renderSlot(FRAME_SLOT, '{{Mixed 1}} 与 {{Mixed 2}}', {allSlots: [HERO, FRAME_SLOT]});
+
+    expect(screen.getByText('帧替换')).toBeInTheDocument();
+    expect(screen.getByText(/1\.5 秒/)).toBeInTheDocument();
+    expect(screen.getByText(/主图/)).toBeInTheDocument();
+    expect(screen.getByText('把背景换成海边')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', {name: '类型'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: '候选标签'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: '用户填'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: '已固定'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: '必填'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: '可选'})).not.toBeInTheDocument();
+    expect(screen.queryByText(/缺标签/)).not.toBeInTheDocument();
+    // 仍允许改展示名与删除
+    expect(screen.getByLabelText('展示名')).toBeInTheDocument();
+    expect(screen.getByTitle('删除槽位')).toBeInTheDocument();
+  });
+
+  it('固定视频槽 + 已选素材时出现「截帧换元素…」入口并回调', async () => {
+    const user = userEvent.setup();
+    const onFrameSwap = vi.fn();
+    renderSlot(
+      {key: 'source', type: 'video', binding: 'fixed', assetId: 'v-1', label: '原片'},
+      '原片 {{Mixed 1}}',
+      {onFrameSwap},
+    );
+    await user.click(screen.getByRole('button', {name: '截帧换元素…'}));
+    expect(onFrameSwap).toHaveBeenCalledTimes(1);
+  });
+
+  it('非视频或固定视频未选素材时不显示截帧入口', () => {
+    const first = renderSlot({type: 'image', binding: 'fixed', assetId: 'a-1'}, DEFAULT_PROMPT, {
+      onFrameSwap: vi.fn(),
+    });
+    expect(screen.queryByRole('button', {name: '截帧换元素…'})).not.toBeInTheDocument();
+    first.unmount();
+
+    renderSlot({key: 'source', type: 'video', binding: 'fixed', assetId: ''}, '原片 {{Mixed 1}}', {
+      onFrameSwap: vi.fn(),
+    });
+    expect(screen.queryByRole('button', {name: '截帧换元素…'})).not.toBeInTheDocument();
   });
 });

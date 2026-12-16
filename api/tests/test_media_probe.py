@@ -267,3 +267,72 @@ def test_inspect_accepts_an_image_under_the_pixel_limit(tmp_path: Path) -> None:
 
     info = media_probe.inspect(source, ".png")
     assert (info["width"], info["height"]) == (64, 64)
+
+
+# --------------------------------------------------------------------------- #
+# 共享截帧：`extract_frame`（模板帧候选 + 素材库截帧端点 + 拆解流水线共用）
+# --------------------------------------------------------------------------- #
+def _real_mp4(tmp_path: Path, duration: float = 2.0) -> Path:
+    """带动态测试图案的真实 mp4：不同时间点抽到的帧字节应当不同。"""
+    import imageio_ffmpeg
+
+    path = tmp_path / "clip.mp4"
+    subprocess.run(
+        [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=size=64x64:rate=10:duration={duration}",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return path
+
+
+def _jpeg_size(data: bytes) -> tuple[int, int]:
+    assert data.startswith(b"\xff\xd8"), "输出必须是 JPEG（SOI 魔数）"
+    with Image.open(io.BytesIO(data)) as image:
+        assert image.format == "JPEG"
+        return image.size
+
+
+def test_extract_frame_first_mid_and_out_of_range_fallback(tmp_path: Path) -> None:
+    """首帧 / 中段 / 越界时间点都能出 JPEG；越界走 `-sseof -0.2` 兜底。"""
+    video = _real_mp4(tmp_path, 2.0)
+    target = tmp_path / "frame.jpg"
+
+    first = media_probe.extract_frame(video, 0.0, target)
+    mid = media_probe.extract_frame(video, 1.0, target)
+    tail = media_probe.extract_frame(video, 10.0, target)
+
+    for data in (first, mid, tail):
+        assert _jpeg_size(data) == (64, 64)
+    assert first != mid, "不同时间点应取到不同的帧字节"
+
+
+def test_extract_frame_scales_down_to_max_edge(tmp_path: Path) -> None:
+    video = _real_mp4(tmp_path, 1.0)
+    target = tmp_path / "small.jpg"
+
+    data = media_probe.extract_frame(video, 0.5, target, max_edge=32)
+
+    assert _jpeg_size(data) == (32, 32)
+
+
+def test_extract_frame_reports_broken_video_as_media_probe_error(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"not a video at all")
+    target = tmp_path / "frame.jpg"
+
+    with pytest.raises(media_probe.MediaProbeError):
+        media_probe.extract_frame(broken, 0.5, target, timeout=10.0)

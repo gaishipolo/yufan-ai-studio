@@ -31,6 +31,16 @@ def model_catalog() -> dict[str, ModelSummary]:
     return catalog
 
 
+def image_model_catalog() -> dict[str, ModelSummary]:
+    """按 id 与兼容别名索引**公共 image 模型**（帧替换生图模型只能从中选）。"""
+    catalog: dict[str, ModelSummary] = {}
+    for item in get_model_generation().models("image"):
+        catalog[item.id] = item
+        for alias in item.aliases:
+            catalog.setdefault(alias, item)
+    return catalog
+
+
 def model_capability(model_id: str) -> str:
     model = model_catalog().get(model_id)
     return model.capability if model is not None else "video"

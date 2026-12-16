@@ -72,6 +72,8 @@ from core.audit import has_audit_sink
 from core.ports.accounts import has_account_status_checker
 from core.ports.billing import has_billing
 from core.ports.export_sources import export_sources
+from core.ports.frame_candidates import has_frame_reference_resolver
+from core.ports.frame_image_generation import has_frame_image_generation
 from core.ports.generation_feed import has_generation_feed
 from core.ports.library_asset_observer import has_library_asset_observer
 from core.ports.library_ingest import has_library_ingest
@@ -292,6 +294,25 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         when_unregistered="任务受理时不落 template_key/version/name：宁可少统计，"
         "也不让客户端自报的 key 把使用次数刷高；任务本身照常创建",
         is_registered=has_template_catalog,
+    ),
+    PortSpec(
+        name="frame-image-generation",
+        module="core.ports.frame_image_generation",
+        protocol="FrameImageGeneration",
+        implementer="modules/image（`internal_image.InternalImageGeneration`，import 期注册）",
+        when_unregistered="fail-closed：帧候选批次 worker 把批次标 failed「生图能力未装配」；"
+        "直接调用 get_* 抛 503。不会静默产出空候选",
+        is_registered=has_frame_image_generation,
+    ),
+    PortSpec(
+        name="frame-candidates",
+        module="core.ports.frame_candidates",
+        protocol="FrameReferenceResolver",
+        implementer="modules/template_pack（`frame_service.SpecFrameReferenceResolver`，"
+        "import 期注册）",
+        when_unregistered="fail-closed：带 frameSelections / frameReferenceIds 的编译与任务"
+        "返回 503，不静默丢弃参考帧",
+        is_registered=has_frame_reference_resolver,
     ),
 )
 

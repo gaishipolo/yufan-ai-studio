@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -104,6 +104,9 @@ class VideoTask(Base, UUIDMixin, TimestampMixin):
     # 文本素材冻结快照（JSON 文本），见 `core.library_text`。重试从本行重建
     # GenerationRecord，不落库就会在用户改稿后静默换一段提示词。
     text_json: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    #: 模板帧替换选中的候选帧快照（JSON 数组 `[{id,key,kind,name}]`）。
+    #: 候选字节在受理时复制到 `task-frames/`，批次过期不影响已受理任务。
+    frame_refs_json: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
     progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     cover_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
@@ -233,6 +236,31 @@ def parse_params_json(raw: str | None) -> dict[str, Any]:
     except (TypeError, ValueError):
         return {}
     return dict(data) if isinstance(data, dict) else {}
+
+
+def dumps_frame_refs(refs: Sequence[Mapping[str, Any]]) -> str:
+    """把任务自有的帧参考快照写成 JSON 文本（空列表写空串，便于判空）。"""
+    if not refs:
+        return ""
+    return json.dumps([dict(item) for item in refs], ensure_ascii=False)
+
+
+def parse_frame_refs_json(raw: str | None) -> list[dict[str, Any]]:
+    """解析 `video_tasks.frame_refs_json`。
+
+    与 `parse_params_json` 不同：这里**不吞坏数据**。帧参考的缺失会让提示词里的
+    `{{Mixed N}}` 编号整体错位（静默生成一段与描述对不上的成片），所以坏 JSON
+    或非对象数组由调用方转成明确错误，不能当作「没有帧参考」。
+    """
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("frame_refs_json 不是合法 JSON") from exc
+    if not isinstance(data, list) or not all(isinstance(item, Mapping) for item in data):
+        raise ValueError("frame_refs_json 必须是对象数组")
+    return [dict(item) for item in data]
 
 
 def parse_external_id_history(raw: str | None) -> list[str]:

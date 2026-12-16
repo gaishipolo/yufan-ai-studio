@@ -7,13 +7,18 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from dataclasses import replace
 
 from core.exceptions import BadRequest
 from core.template_spec.models import (
+    FRAME_CANDIDATE_MAX,
+    FRAME_CANDIDATE_MIN,
     MAX_ALLOWED_MODELS,
+    MAX_FRAME_PROMPT,
+    MAX_FRAME_SLOTS,
     MAX_PROMPT,
     MAX_SLOT_TAGS,
     MAX_SLOTS,
@@ -276,6 +281,7 @@ def validate_spec(spec: TemplateSpec) -> None:
     if not spec.model.strip():
         raise BadRequest("必须选择模型")
     _validate_allowed_models(spec.allowed_models)
+    _validate_frame_template_config(spec)
     if len(spec.slots) > MAX_SLOTS:
         raise BadRequest(f"槽位不能超过 {MAX_SLOTS} 个")
 
@@ -295,6 +301,7 @@ def validate_spec(spec: TemplateSpec) -> None:
         positions.add(slot.position)
         _validate_slot(slot)
 
+    _validate_frame_refs(spec)
     _validate_groups(spec)
 
     _validate_prompt_text(
@@ -768,7 +775,87 @@ def _validate_groups(spec: TemplateSpec) -> None:
             )
 
 
+def _validate_frame_template_config(spec: TemplateSpec) -> None:
+    if not FRAME_CANDIDATE_MIN <= spec.frame_candidate_count <= FRAME_CANDIDATE_MAX:
+        raise BadRequest(
+            f"帧候选数必须在 {FRAME_CANDIDATE_MIN}~{FRAME_CANDIDATE_MAX} 之间"
+        )
+    if spec.frame_image_model and (
+        len(spec.frame_image_model) > 80
+        or not _MODEL_ID.fullmatch(spec.frame_image_model)
+    ):
+        raise BadRequest(
+            f"帧生图模型 id 不合法：{spec.frame_image_model!r}"
+            "（小写字母/数字开头，可含 . _ : -，最长 80）"
+        )
+
+
+def _validate_frame_refs(spec: TemplateSpec) -> None:
+    """帧槽的跨槽位约束：数量、引用对象、被引用目标槽必须必填。"""
+    frame_slots = [slot for slot in spec.slots if slot.frame is not None]
+    if len(frame_slots) > MAX_FRAME_SLOTS:
+        raise BadRequest(f"帧插槽最多 {MAX_FRAME_SLOTS} 个")
+    if not frame_slots:
+        return
+    by_key = {slot.key: slot for slot in spec.slots}
+    required_targets: dict[str, str] = {}
+    for slot in frame_slots:
+        frame = slot.frame
+        if frame is None:
+            continue
+        video_slot = by_key.get(frame.video_slot_key)
+        if (
+            video_slot is None
+            or video_slot.frame is not None
+            or video_slot.type != "video"
+            or video_slot.binding != "fixed"
+            or not video_slot.asset_id
+        ):
+            raise BadRequest(
+                f"帧插槽「{slot.key}」的原视频槽位不存在或不是固定视频"
+            )
+        target_slot = by_key.get(frame.target_slot_key)
+        if (
+            target_slot is None
+            or target_slot.frame is not None
+            or target_slot.type != "image"
+            or target_slot.binding != "user"
+        ):
+            raise BadRequest(f"帧插槽「{slot.key}」的目标参考图槽位无效")
+        required_targets.setdefault(target_slot.key, slot.key)
+    for target_key in required_targets:
+        target_slot = by_key[target_key]
+        if target_slot.min_count < 1:
+            label = target_slot.label.strip() or target_slot.key
+            raise BadRequest(
+                f"参考图槽位「{label}」被帧插槽引用，必须设为必填"
+            )
+
+
 def _validate_slot(slot: InputSlot) -> None:
+    if slot.frame is not None:
+        frame = slot.frame
+        if (
+            slot.type != "image"
+            or slot.binding != "user"
+            or slot.ref_mode != "mixed"
+            or slot.min_count != 1
+            or slot.max_count != 1
+            or slot.group
+            or slot.filled_text.strip()
+            or slot.empty_text.strip()
+        ):
+            raise BadRequest(f"帧插槽「{slot.key}」必须是必填的图片用户槽")
+        if not math.isfinite(frame.time_sec) or frame.time_sec < 0:
+            raise BadRequest(
+                f"帧插槽「{slot.key}」的时间点必须是不小于 0 的有限数字"
+            )
+        if not frame.prompt.strip():
+            raise BadRequest(f"帧插槽「{slot.key}」的提示词不能为空")
+        if len(frame.prompt) > MAX_FRAME_PROMPT:
+            raise BadRequest(
+                f"帧插槽「{slot.key}」的提示词不能超过 {MAX_FRAME_PROMPT} 字"
+            )
     if slot.type not in SLOT_TYPES:
         raise BadRequest(f"槽位「{slot.key}」的类型无效：{slot.type}")
     # 音频与文本都不该占视觉编号：执行器按位置取图/视频，塞进去会让编号整体偏移。

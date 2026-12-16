@@ -47,6 +47,8 @@ export interface FillPlanInput {
   values: ManualSlotValues;
   slotModes: Record<string, SlotFillMode>;
   slotTexts: Record<string, string>;
+  /** 帧槽 key → 选中的候选帧 id（模板库帧替换面板回填/选择）。 */
+  frameSelections?: Record<string, string>;
 }
 
 export interface FillPlan {
@@ -81,7 +83,19 @@ export interface FillPlan {
   progress: number;
   /** 作者固定死的槽位：不显示，但确认框要算进素材数。 */
   fixedSlots: SpecSlotOut[];
-  /** 确认框里的槽位行（不含参数/计费）。 */
+  /** 帧槽（`slot.frame != null`）：候选由帧替换批次生成，不走素材库选择。 */
+  frameSlots: SpecSlotOut[];
+  /** 是否存在含帧插槽的模板（含帧模板不支持随机档）。 */
+  frameTemplate: boolean;
+  /** 当前帧选择（帧槽 key → 候选帧 id）。 */
+  frameSelections: Record<string, string>;
+  /** 还没选候选帧的帧槽（逐个列出，用于提示/进度/按钮禁用）。 */
+  missingFrames: SpecSlotOut[];
+  /** 有帧槽没选候选帧（提交前必须补齐）。 */
+  frameSelectionMissing: boolean;
+  /** 确认框里的帧行（帧替换 · 帧 N → 已选候选/未选择）。 */
+  frameConfirmLines: {label: string; value: string}[];
+  /** 确认框里的槽位行（不含帧槽/参数/计费）。 */
   confirmSlots: ConfirmSlotLine[];
   /** @ 菜单/胶囊的槽位清单。 */
   referenceChips: RefChip[];
@@ -108,10 +122,18 @@ export function buildFillPlan(input: FillPlanInput): FillPlan {
   const version = input.version ?? undefined;
   const slots = version?.slots ?? [];
   const prompt = version?.prompt ?? '';
+  const frameSelections = input.frameSelections ?? {};
+  const frameSlots = slots.filter(slot => !!slot.frame);
+  const frameTemplate = frameSlots.length > 0;
+  const frameKeys = new Set(frameSlots.map(slot => slot.key));
 
-  const randomAvailable = hasRewritableSlots(version);
+  /* 含帧插槽的模板不支持随机档（后端 `_check_random_request` 直接 400）。 */
+  const randomAvailable = !frameTemplate && hasRewritableSlots(version);
   const customAvailable = visibleSlots(slots, 'custom').some(isOptionalSlot);
-  const resolved = resolveRandomness(input.mode, version);
+  const resolved =
+    frameTemplate && input.mode === 'random'
+      ? DEFAULT_RANDOMNESS
+      : resolveRandomness(input.mode, version);
   const mode: RandomnessMode =
     resolved === 'custom' && !customAvailable ? DEFAULT_RANDOMNESS : resolved;
 
@@ -136,23 +158,38 @@ export function buildFillPlan(input: FillPlanInput): FillPlan {
   const textOf = (key: string): string =>
     input.slotTexts[key] ?? authorTexts[key] ?? '';
 
+  /* 帧槽不提交素材库 id（它选的是候选帧，走 compile 的 frameSelections）。 */
   const submitValues = mergeSlotValues(input.values, [
     ...suppressedKeys,
     ...textModeKeys,
+    ...Array.from(frameKeys),
   ]);
 
   const missing = slots.filter(slot => {
+    if (slot.frame) return false;
     if ((slot.binding ?? 'user') !== 'user') return false;
     if (suppressedKeys.includes(slot.key)) return false;
     if (textModeKeys.includes(slot.key)) return textOf(slot.key).trim().length === 0;
     return (submitValues[slot.key] ?? []).length < (requiredCounts[slot.key] ?? 0);
   });
   const missingHasText = missing.some(slot => textModeKeys.includes(slot.key));
+  const missingFrames = frameSlots.filter(
+    slot => !(frameSelections[slot.key] ?? '').trim(),
+  );
+  const frameSelectionMissing = missingFrames.length > 0;
 
   const fixedSlots = slots.filter(slot => slot.binding === 'fixed' && slot.assetId);
 
+  const frameConfirmLines = frameSlots.map((slot, index) => {
+    const selected = (frameSelections[slot.key] ?? '').trim();
+    return {
+      label: `帧替换 · 帧 ${index + 1}`,
+      value: selected ? `已选候选（${selected}）` : '未选择候选帧',
+    };
+  });
+
   const confirmSlots: ConfirmSlotLine[] = [
-    ...fillSlots.map(slot => {
+    ...fillSlots.filter(slot => !slot.frame).map(slot => {
       const count = (submitValues[slot.key] ?? []).length;
       if (textModeKeys.includes(slot.key)) {
         const text = textOf(slot.key).trim();
@@ -179,7 +216,7 @@ export function buildFillPlan(input: FillPlanInput): FillPlan {
     ...fixedSlots.map(slot => ({ label: slot.label || slot.key, count: 1 })),
   ];
 
-  const filledCount = fillSlots.length - missing.length;
+  const filledCount = fillSlots.length - missing.length - missingFrames.length;
   const progress =
     fillSlots.length > 0 ? Math.round((filledCount / fillSlots.length) * 100) : 0;
 
@@ -203,6 +240,12 @@ export function buildFillPlan(input: FillPlanInput): FillPlan {
     filledCount,
     progress,
     fixedSlots,
+    frameSlots,
+    frameTemplate,
+    frameSelections,
+    missingFrames,
+    frameSelectionMissing,
+    frameConfirmLines,
     confirmSlots,
     referenceChips: referenceChipsOf(slots as unknown as SpecSlotIn[]),
     groupNames: groupLabels(slots, version?.groups),
@@ -218,6 +261,8 @@ export interface CompilePayloadOptions {
   model: string;
   /** 使用者选的运行时参数（计费模式等），不落进模板版本。 */
   userChoices?: Record<string, unknown>;
+  /** 帧槽 key → 候选帧 id；不传时用 plan.frameSelections。 */
+  frameSelections?: Record<string, string>;
 }
 
 /**
@@ -238,6 +283,12 @@ export function buildCompilePayload(
     if (text) slotTextOverrides[key] = text;
   }
   const userChoices = options.userChoices ?? {};
+  const selectionSource = options.frameSelections ?? plan.frameSelections ?? {};
+  const frameSelections: Record<string, string> = {};
+  for (const slot of plan.frameSlots) {
+    const candidateId = (selectionSource[slot.key] ?? '').trim();
+    if (candidateId) frameSelections[slot.key] = candidateId;
+  }
   return {
     slotValues: plan.submitValues,
     useRandomPrompt: plan.mode === 'random',
@@ -245,6 +296,7 @@ export function buildCompilePayload(
     model: options.model,
     ...(Object.keys(slotTextOverrides).length ? { slotTextOverrides } : {}),
     ...(Object.keys(userChoices).length ? { paramOverrides: userChoices } : {}),
+    ...(Object.keys(frameSelections).length ? { frameSelections } : {}),
   };
 }
 

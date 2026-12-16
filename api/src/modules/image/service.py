@@ -21,6 +21,7 @@ from core.exceptions import (
     Conflict,
     Forbidden,
     InvalidState,
+    NotFound,
     RateLimited,
     UpstreamError,
 )
@@ -154,7 +155,9 @@ class ImageService:
         """
         # 排序键必须以主键收尾，否则同一时间戳的行在翻页边界上顺序不定，
         # 会重复或漏掉（sqlite 按 rowid 兜底，换 PG 就现形）——R8-06
-        stmt = select(ImageJob).order_by(ImageJob.created_at.desc(), ImageJob.id.desc())
+        stmt = select(ImageJob).where(ImageJob.purpose == "user").order_by(
+            ImageJob.created_at.desc(), ImageJob.id.desc()
+        )
         if job_id:
             # 深链 `?job=`：只返回这一条，调用方不必知道它落在第几页。
             stmt = stmt.where(ImageJob.id == job_id)
@@ -397,7 +400,11 @@ class ImageService:
         if not ids:
             return 0, []
         can_read_all = actor.has(PERM_READ_ALL)
-        rows = await self.session.scalars(select(ImageJob).where(ImageJob.id.in_(ids)))
+        rows = await self.session.scalars(
+            select(ImageJob).where(
+                ImageJob.id.in_(ids), ImageJob.purpose == "user"
+            )
+        )
         owned = [row for row in rows if can_read_all or row.owner_id == actor.id]
         owned_ids = {row.id for row in owned}
         skipped = [job_id for job_id in ids if job_id not in owned_ids]
@@ -460,6 +467,9 @@ class ImageService:
           任务号 / attempts / error 写进审计与 `previous_external_id`。
         """
         job = await self.repo.get_or_404(job_id, "生图记录不存在")
+        if job.purpose != "user":
+            # 内部作业（帧候选）不出现在生图历史，也不允许通过用户入口重试。
+            raise NotFound("生图记录不存在")
         if job.owner_id != actor.id and not actor.has(PERM_RETRY_ANY):
             raise Forbidden("无权重试他人生图任务")
         if job.status != STATUS_FAILED:

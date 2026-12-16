@@ -10,11 +10,14 @@
  * 非法操作（固定槽位拖进封装等）返回原 draft + error notice，页面据此不写 state。
  */
 import type { SpecSlotIn, TemplateSpecIn } from '@/shared/api/schema';
+import { FRAME_CANDIDATE_COUNTS, FRAME_MAX_COUNT, roundFrameTime } from './frameSwap';
+import type { FrameDraft } from './frameSwap';
 import {
   SLOT_TYPE_LABELS,
   blankSlot,
   nextGroupKey,
   nextGroupLabel,
+  nextSlotKey,
   normalize,
   renumberRefs,
   rekeySlot,
@@ -44,7 +47,15 @@ export type DraftOp =
   | { kind: 'addSlot'; type?: SlotType; group?: string; preset?: ImageSlotPreset }
   | { kind: 'addPackGroup' }
   | { kind: 'removeSlots'; keys: string[] }
-  | { kind: 'renameGroup'; group: string; label: string };
+  | { kind: 'renameGroup'; group: string; label: string }
+  | {
+      kind: 'replaceFrames';
+      /** 只替换某个固定视频槽的帧（缺省 = 替换全部帧槽） */
+      videoSlotKey?: string;
+      frames: FrameDraft[];
+      candidateCount?: number;
+      imageModel?: string;
+    };
 
 export interface DraftOpOutcome {
   draft: TemplateSpecIn;
@@ -78,6 +89,8 @@ export function applyDraftOp(draft: TemplateSpecIn, op: DraftOp): DraftOpOutcome
       return addPackGroup(draft);
     case 'removeSlots':
       return removeSlots(draft, slots, op.keys);
+    case 'replaceFrames':
+      return replaceFrames(draft, slots, op);
     case 'renameGroup': {
       const groups = draft.groups ?? [];
       return {
@@ -101,6 +114,17 @@ function patchSlot(
   patch: Partial<SpecSlotIn>,
 ): DraftOpOutcome {
   if (!slots[index]) return unchanged(draft);
+  if (slots[index].frame) {
+    /* 帧槽的类型 / 绑定 / 编号方式是帧替换的结构约束：只允许改展示名，
+       其余字段由 `replaceFrames` 统一维护；直接 patch 类型会把它变成坏帧槽。 */
+    const allowed: Partial<SpecSlotIn> = {};
+    if (patch.label !== undefined) allowed.label = patch.label;
+    if (patch.frame !== undefined) allowed.frame = patch.frame;
+    if (Object.keys(allowed).length === 0) return unchanged(draft);
+    const frameSlots = slots.slice();
+    frameSlots[index] = {...frameSlots[index], ...allowed};
+    return {draft: {...draft, slots: frameSlots}, notices: [], changed: true};
+  }
   const nextSlots = slots.slice();
   const next = {...nextSlots[index], ...patch};
   // 音频/文本一律是附加输入：类型一改就同步，别让用户先撞一次 400 再回来改。
@@ -159,6 +183,197 @@ function patchSlot(
     prompt = replaceAnchorWithRef(prompt, slots[index].key, slotRefToken(nextSlots, next));
   }
   return {draft: {...renumbered, prompt}, notices, changed: true};
+}
+
+function normalizeFrameCandidateCount(
+  value: number | undefined,
+  fallback: number | undefined,
+): number {
+  const candidate = Number(value ?? fallback ?? 3);
+  return (FRAME_CANDIDATE_COUNTS as readonly number[]).includes(candidate)
+    ? candidate
+    : 3;
+}
+
+/**
+ * 替换帧槽（模板封装「截帧换元素」保存）：
+ * - 帧槽自动追加在 `slots` 末尾；保留已有帧槽 key 与展示名，其余字段按新帧更新；
+ * - 新帧分配 `frame_N`（取最小可用序号）；被移除的帧槽按 `removeSlots` 同口径清理
+ *   正文 / 槽位文案里的引用与锚点；
+ * - 新帧引用的目标参考图槽自动置为必填（`minCount=1`）；移除帧**不**自动还原必填；
+ * - 模板级 `frameCandidateCount` / `frameImageModel` 同步更新。
+ *
+ * `videoSlotKey` 给定时只替换该视频槽的帧，其他视频槽的帧保留；缺省替换全部帧槽。
+ */
+function replaceFrames(
+  draft: TemplateSpecIn,
+  slots: SpecSlotIn[],
+  op: Extract<DraftOp, {kind: 'replaceFrames'}>,
+): DraftOpOutcome {
+  const frames = op.frames ?? [];
+  if (frames.length > FRAME_MAX_COUNT) {
+    return unchanged(draft, [
+      {message: `最多添加 ${FRAME_MAX_COUNT} 帧`, tone: 'error'},
+    ]);
+  }
+  const scopeKey = (op.videoSlotKey ?? '').trim();
+  const oldFrameSlots = slots.filter(slot => !!slot.frame);
+  const inScope = scopeKey
+    ? oldFrameSlots.filter(slot => (slot.frame?.videoSlotKey ?? '') === scopeKey)
+    : oldFrameSlots;
+  const nonFrameSlots = slots.filter(slot => !slot.frame);
+  const nonFrameByKey = new Map(nonFrameSlots.map(slot => [slot.key, slot]));
+  for (let index = 0; index < frames.length; index += 1) {
+    const target = (frames[index].targetSlotKey ?? '').trim();
+    const slot = nonFrameByKey.get(target);
+    if (!slot || slot.type !== 'image' || (slot.binding ?? 'user') !== 'user') {
+      return unchanged(draft, [
+        {
+          message: `第 ${index + 1} 帧的目标参考图槽不存在或不可用`,
+          tone: 'error',
+        },
+      ]);
+    }
+  }
+
+  const inScopeByKey = new Map(inScope.map(slot => [slot.key, slot]));
+  const inScopeKeys = new Set(inScope.map(slot => slot.key));
+  const reserved = new Set<string>();
+  for (const frame of frames) {
+    const key = (frame.key ?? '').trim();
+    if (key && inScopeKeys.has(key) && !reserved.has(key)) reserved.add(key);
+  }
+  const usedKeys = new Set<string>();
+  const keys: (string | null)[] = frames.map(frame => {
+    const key = (frame.key ?? '').trim();
+    if (key && inScopeKeys.has(key) && !usedKeys.has(key)) {
+      usedKeys.add(key);
+      return key;
+    }
+    return null;
+  });
+  /* 未带 key 的帧（比如新建截取）按位置沿用同位置旧帧槽的 key：保持顺序编辑时
+     key 稳定；已被显式 key 预定的旧 key 不抢。 */
+  frames.forEach((frame, index) => {
+    if (keys[index]) return;
+    if ((frame.key ?? '').trim()) return;
+    const previous = inScope[index];
+    if (previous && !usedKeys.has(previous.key) && !reserved.has(previous.key)) {
+      keys[index] = previous.key;
+      usedKeys.add(previous.key);
+    }
+  });
+  const preservedFrames = oldFrameSlots.filter(slot => !inScope.includes(slot));
+  const claimedKeys = new Set<string>([
+    ...nonFrameSlots.map(slot => slot.key),
+    ...preservedFrames.map(slot => slot.key),
+    ...Array.from(usedKeys),
+  ]);
+  frames.forEach((_frame, index) => {
+    if (keys[index]) return;
+    const synthetic = Array.from(claimedKeys).map(key => ({key}) as SpecSlotIn);
+    const nextKey = nextSlotKey(synthetic, 'frame');
+    keys[index] = nextKey;
+    claimedKeys.add(nextKey);
+  });
+
+  const selectedTargets = new Set(
+    frames.map(frame => (frame.targetSlotKey ?? '').trim()).filter(Boolean),
+  );
+  const newFrameSlots: SpecSlotIn[] = frames.map((frame, index) => {
+    const key = keys[index] ?? nextSlotKey(slots, 'frame');
+    const previous = inScopeByKey.get(key);
+    const videoSlotKey = (
+      frame.videoSlotKey ??
+      scopeKey ??
+      previous?.frame?.videoSlotKey ??
+      ''
+    ).trim();
+    return {
+      key,
+      type: 'image',
+      binding: 'user',
+      refMode: 'mixed',
+      minCount: 1,
+      maxCount: 1,
+      label: previous?.label ?? '',
+      filledText: '',
+      emptyText: '',
+      tagIds: [],
+      position: 0,
+      frame: {
+        videoSlotKey,
+        timeSec: roundFrameTime(frame.timeSec),
+        targetSlotKey: (frame.targetSlotKey ?? '').trim(),
+        prompt: frame.prompt ?? '',
+      },
+    };
+  });
+  const baseNonFrame = nonFrameSlots.map(slot => {
+    if (!selectedTargets.has(slot.key)) return slot;
+    /* 被帧引用的目标槽必须必填（只改 minCount，不收紧 maxCount；不自动还原）。
+       切必填时清掉两段文案，避免「必填槽位带文案」被后端 400。 */
+    return {
+      ...slot,
+      minCount: 1,
+      ...(textsToClearForRequired(slot) ?? {}),
+    };
+  });
+  const nextSlots = [...baseNonFrame, ...preservedFrames, ...newFrameSlots].map(
+    (slot, index) => ({...slot, position: index}),
+  );
+  const retainedKeys = new Set(nextSlots.filter(slot => !!slot.frame).map(slot => slot.key));
+  const removedKeys = inScope
+    .map(slot => slot.key)
+    .filter(key => !retainedKeys.has(key));
+
+  let next = renumberRefs(
+    {
+      ...draft,
+      frameCandidateCount: normalizeFrameCandidateCount(
+        op.candidateCount,
+        draft.frameCandidateCount,
+      ),
+      frameImageModel:
+        op.imageModel !== undefined
+          ? op.imageModel.trim()
+          : draft.frameImageModel ?? '',
+    },
+    nextSlots,
+  );
+  let stripped = 0;
+  for (const key of removedKeys) {
+    const result = stripSlotRefsAuthored(next.prompt ?? '', key, nextSlots);
+    next = {...next, prompt: unwrapAnchor(result.text, key)};
+    stripped += result.count;
+  }
+  if (removedKeys.length) {
+    next = {
+      ...next,
+      slots: (next.slots ?? []).map(slot => {
+        let filled = slot.filledText ?? '';
+        let empty = slot.emptyText ?? '';
+        for (const key of removedKeys) {
+          const inFilled = stripSlotRefsAuthored(filled, key, nextSlots);
+          filled = inFilled.text;
+          stripped += inFilled.count;
+          const inEmpty = stripSlotRefsAuthored(empty, key, nextSlots);
+          empty = inEmpty.text;
+          stripped += inEmpty.count;
+        }
+        if (!slot.filledText && !slot.emptyText) return slot;
+        return {...slot, filledText: filled, emptyText: empty};
+      }),
+    };
+  }
+  const notices: DraftNotice[] = [];
+  if (stripped > 0) {
+    notices.push({
+      message: `已更新帧替换配置，提示词与槽位文案里的 ${stripped} 处引用一并清掉`,
+      tone: 'success',
+    });
+  }
+  return {draft: normalize(next), notices, changed: true};
 }
 
 function moveSlot(

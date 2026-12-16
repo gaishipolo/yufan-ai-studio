@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **290** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **298** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -351,10 +351,10 @@ Authorization: Bearer <accessToken>
 | 混剪 | 66 | 见下方 `4.8` |
 | 创意拆解 | 50 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
-| 资产库 | 48 | 见下方 `4.11` |
+| 资产库 | 49 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
 | 模型驱动 | 14 | 见下方 `4.13` |
-| 模板封装 | 33 | 见下方 `4.14` |
+| 模板封装 | 40 | 见下方 `4.14` |
 | 用量看板 | 3 | 见下方 `4.15` |
 
 ### 4.1 身份（42 个）
@@ -1281,6 +1281,7 @@ Authorization: Bearer <accessToken>
 | `durationSec` | `number \| null` | 否 | 视频时长（秒），缺省取模型的默认档位 |
 | `aspectRatio` | `AspectRatio` | 否 | 画幅比例，缺省 9:16 竖屏 |
 | `referenceLibraryIds` | `string[]` | 否 | 参考素材的资产库 v2 资产 id，最多 20 个，**顺序即提交顺序**。受理时校验：必须存在、当前账号能读、不在回收站 / 草稿里，且是 `image` / `video` / `audio` 之一（能否收图、收几张由模型的 `maxReferences` 决定）。传 id 而不是 URL：取件链接是私签的，供应商取不到 |
+| `frameReferenceIds` | `string[]` | 否 | 模板帧替换选中的候选帧 id（`template_frame_candidates.id`），按帧槽顺序最多 3 个。受理时校验：候选属于当前账号与请求的模板版本、生成成功、批次未过期未丢弃；候选字节会复制到任务自有快照，批次过期/清理不影响已受理任务。不传时行为与旧请求完全一致 |
 | `textLibraryIds` | `string[]` | 否 | 要拼进提示词的文本资产 id，按顺序对应 `{{Text 1}}` / `{{Text 2}}`…；提交时按当时版本冻结正文，之后编辑资产不影响本次生成与重试。只接受当前账号可读、在库的 text 类型资产，最多 8 份 |
 | `stylePreset` | `string \| null` | 否 | 风格预设标识，留空为不套风格。**只在模型声明了 `stylePreset` 参数时可用**，取值须在它的 options 内；未声明的模型传非空值直接 400 |
 | `billingMode` | `string \| null` | 否 | 计费模式：`free` 免费队列 / `credits` 积分加速。**只在模型声明了 `billingMode` 参数时可用**（当前只有 LibTV 两条队列），取值须在它的 options 内；未声明的模型传非空值直接 400 |
@@ -4763,7 +4764,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.11 资产库（48 个）
+### 4.11 资产库（49 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -4775,6 +4776,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/library/assets/{asset_id}` | 移入回收站（软删，可恢复） | 🔒 |
 | `GET` | `/api/v1/library/assets/{asset_id}` | 资产详情（含标签与生成参数） | 🔒 |
 | `GET` | `/api/v1/library/assets/{asset_id}/file` | 下载或预览原文件 | 🔒 |
+| `GET` | `/api/v1/library/assets/{asset_id}/frame` | 视频截帧（指定时间点，image/jpeg） | 🔒 |
 | `GET` | `/api/v1/library/assets/{asset_id}/large` | 读取悬浮大图（长边 1280 的派生图） | 🔒 |
 | `GET` | `/api/v1/library/assets/{asset_id}/preview` | 受控公共预览（视频给派生流） | 🔒 |
 | `POST` | `/api/v1/library/assets/{asset_id}/purpose` | 设置用途：普通素材 / 模板案例 | 🔒 |
@@ -5106,6 +5108,19 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `asset_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
+#### `GET /api/v1/library/assets/{asset_id}/frame`
+
+**视频截帧（指定时间点，image/jpeg）**
+
+模板封装截帧换元素 / 模板库帧源预览：按可读性取视频指定时间点的一帧。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `asset_id` | path | `string` | 是 |  |
+| `timeSec` | query | `number` | 否 |  |
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
@@ -6695,7 +6710,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.14 模板封装（33 个）
+### 4.14 模板封装（40 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6727,6 +6742,13 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `POST` | `/api/v1/template-specs/{key}/disable` | 下架（历史版本保留） | 🔒 |
 | `GET` | `/api/v1/template-specs/{key}/estimated-cost` | 模板预估花费（近 30 天成功任务均值） | 🔒 |
 | `GET` | `/api/v1/template-specs/{key}/estimated-cost/models` | 多模型模板的各模型预估（不回退到别的模型） | 🔒 |
+| `POST` | `/api/v1/template-specs/{key}/frame-batches` | 创建帧候选批次：抽帧并调用生图模型生成候选新帧 | 🔒 |
+| `GET` | `/api/v1/template-specs/{key}/frame-batches` | 本人未过期/未丢弃的帧候选批次（恢复用） | 🔒 |
+| `GET` | `/api/v1/template-specs/{key}/frame-batches/{batch_id}` | 帧候选批次详情 | 🔒 |
+| `DELETE` | `/api/v1/template-specs/{key}/frame-batches/{batch_id}` | 丢弃批次（未终态标记 discarded，并清理候选 blob） | 🔒 |
+| `GET` | `/api/v1/template-specs/{key}/frame-batches/{batch_id}/candidates/{candidate_id}/image` | 读取候选帧图片（仅批次 owner、未过期/未丢弃） | 🔒 |
+| `POST` | `/api/v1/template-specs/{key}/frame-batches/{batch_id}/retry` | 重试失败候选（attempts 达上限拒绝） | 🔒 |
+| `POST` | `/api/v1/template-specs/{key}/frame-batches/{batch_id}/select` | 选择候选帧（只允许 succeeded 候选） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/publish` | 发布：把当前草稿冻结成新版本 | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/publish-test` | 发布测试版（仅作者可测试） | 🔒 |
 | `POST` | `/api/v1/template-specs/{key}/restore` | 从回收站恢复 | 🔒 |
@@ -6997,6 +7019,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `groups` | `SpecGroupIn[]` | 否 |  |
 | `attributes` | `Record<string, string>` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `revision` | `number \| null` | 否 |  |
 
 **响应** `ApiResponse<TemplateSpecOut>`（前端取 `res.data`）
@@ -7023,6 +7047,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
 #### `GET /api/v1/template-specs`
@@ -7319,6 +7345,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `groups` | `SpecGroupIn[]` | 否 |  |
 | `attributes` | `Record<string, string>` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `revision` | `number \| null` | 否 |  |
 
 **响应** `ApiResponse<SpecValidateOut>`（前端取 `res.data`）
@@ -7360,6 +7388,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
 #### `DELETE /api/v1/template-specs/{key}`
@@ -7394,6 +7424,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
 #### `POST /api/v1/template-specs/{key}/compile`
@@ -7416,6 +7448,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `version` | `number \| null` | 否 |  |
 | `model` | `string \| null` | 否 |  |
 | `slotValues` | `Record<string, string[]>` | 否 |  |
+| `frameSelections` | `Record<string, string>` | 否 |  |
 | `useRandomPrompt` | `boolean` | 否 |  |
 | `slotTextOverrides` | `Record<string, string>` | 否 |  |
 | `paramOverrides` | `Record<string, unknown>` | 否 |  |
@@ -7430,6 +7463,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `params` | `Record<string, unknown>` | 是 |  |
 | `referenceLibraryIds` | `string[]` | 否 |  |
 | `textLibraryIds` | `string[]` | 否 |  |
+| `frameReferenceIds` | `string[]` | 否 |  |
 | `slots` | `CompiledSlotOut[]` | 否 |  |
 
 #### `POST /api/v1/template-specs/{key}/disable`
@@ -7464,6 +7498,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
 #### `GET /api/v1/template-specs/{key}/estimated-cost`
@@ -7518,6 +7554,187 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 |---|---|---|---|
 | `models` | `TemplateModelEstimateOut[]` | 否 | 按请求的模型顺序返回；样本不足的项 amountFen 为 null |
 | `windowDays` | `number` | 否 | 均值窗口（天） |
+
+#### `POST /api/v1/template-specs/{key}/frame-batches`
+
+**创建帧候选批次：抽帧并调用生图模型生成候选新帧**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+
+**请求体** `FrameBatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `number \| null` | 否 |  |
+| `slotValues` | `Record<string, string[]>` | 否 |  |
+
+**响应** `ApiResponse<FrameBatchOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `specKey` | `string` | 是 |  |
+| `specVersion` | `number` | 是 |  |
+| `status` | `string` | 是 |  |
+| `imageModel` | `string` | 是 |  |
+| `candidateCount` | `number` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `error` | `string` | 否 |  |
+| `selections` | `Record<string, string>` | 否 |  |
+| `frames` | `FrameBatchFrameOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/template-specs/{key}/frame-batches`
+
+**本人未过期/未丢弃的帧候选批次（恢复用）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `version` | query | `number | null` | 否 |  |
+
+**响应** `ApiResponse<FrameBatchOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].specKey` | `string` | 是 |  |
+| `[].specVersion` | `number` | 是 |  |
+| `[].status` | `string` | 是 |  |
+| `[].imageModel` | `string` | 是 |  |
+| `[].candidateCount` | `number` | 是 |  |
+| `[].ownerId` | `string` | 是 |  |
+| `[].error` | `string` | 否 |  |
+| `[].selections` | `Record<string, string>` | 否 |  |
+| `[].frames` | `FrameBatchFrameOut[]` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].startedAt` | `string \| null` | 否 |  |
+| `[].finishedAt` | `string \| null` | 否 |  |
+| `[].expiresAt` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/template-specs/{key}/frame-batches/{batch_id}`
+
+**帧候选批次详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<FrameBatchOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `specKey` | `string` | 是 |  |
+| `specVersion` | `number` | 是 |  |
+| `status` | `string` | 是 |  |
+| `imageModel` | `string` | 是 |  |
+| `candidateCount` | `number` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `error` | `string` | 否 |  |
+| `selections` | `Record<string, string>` | 否 |  |
+| `frames` | `FrameBatchFrameOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+
+#### `DELETE /api/v1/template-specs/{key}/frame-batches/{batch_id}`
+
+**丢弃批次（未终态标记 discarded，并清理候选 blob）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<null>`（前端取 `res.data`）
+
+#### `GET /api/v1/template-specs/{key}/frame-batches/{batch_id}/candidates/{candidate_id}/image`
+
+**读取候选帧图片（仅批次 owner、未过期/未丢弃）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `batch_id` | path | `string` | 是 |  |
+| `candidate_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
+#### `POST /api/v1/template-specs/{key}/frame-batches/{batch_id}/retry`
+
+**重试失败候选（attempts 达上限拒绝）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `batch_id` | path | `string` | 是 |  |
+
+**请求体** `FrameBatchRetryIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `candidateIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<FrameBatchOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `specKey` | `string` | 是 |  |
+| `specVersion` | `number` | 是 |  |
+| `status` | `string` | 是 |  |
+| `imageModel` | `string` | 是 |  |
+| `candidateCount` | `number` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `error` | `string` | 否 |  |
+| `selections` | `Record<string, string>` | 否 |  |
+| `frames` | `FrameBatchFrameOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+
+#### `POST /api/v1/template-specs/{key}/frame-batches/{batch_id}/select`
+
+**选择候选帧（只允许 succeeded 候选）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `key` | path | `string` | 是 |  |
+| `batch_id` | path | `string` | 是 |  |
+
+**请求体** `FrameBatchSelectIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `selections` | `Record<string, string>` | 否 |  |
+
+**响应** `ApiResponse<FrameBatchOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `specKey` | `string` | 是 |  |
+| `specVersion` | `number` | 是 |  |
+| `status` | `string` | 是 |  |
+| `imageModel` | `string` | 是 |  |
+| `candidateCount` | `number` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `error` | `string` | 否 |  |
+| `selections` | `Record<string, string>` | 否 |  |
+| `frames` | `FrameBatchFrameOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
 
 #### `POST /api/v1/template-specs/{key}/publish`
 
@@ -7594,6 +7811,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
 #### `PATCH /api/v1/template-specs/{key}/tags`
@@ -7634,6 +7853,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
 #### `POST /api/v1/template-specs/{key}/withdraw`
@@ -7668,6 +7889,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
 ### 4.15 用量看板（3 个）
@@ -7912,6 +8135,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `durationSec` | `number \| null` | 否 | 视频时长（秒），缺省取模型的默认档位 |
 | `aspectRatio` | `AspectRatio` | 否 | 画幅比例，缺省 9:16 竖屏 |
 | `referenceLibraryIds` | `string[]` | 否 | 参考素材的资产库 v2 资产 id，最多 20 个，**顺序即提交顺序**。受理时校验：必须存在、当前账号能读、不在回收站 / 草稿里，且是 `image` / `video` / `audio` 之一（能否收图、收几张由模型的 `maxReferences` 决定）。传 id 而不是 URL：取件链接是私签的，供应商取不到 |
+| `frameReferenceIds` | `string[]` | 否 | 模板帧替换选中的候选帧 id（`template_frame_candidates.id`），按帧槽顺序最多 3 个。受理时校验：候选属于当前账号与请求的模板版本、生成成功、批次未过期未丢弃；候选字节会复制到任务自有快照，批次过期/清理不影响已受理任务。不传时行为与旧请求完全一致 |
 | `textLibraryIds` | `string[]` | 否 | 要拼进提示词的文本资产 id，按顺序对应 `{{Text 1}}` / `{{Text 2}}`…；提交时按当时版本冻结正文，之后编辑资产不影响本次生成与重试。只接受当前账号可读、在库的 text 类型资产，最多 8 份 |
 | `stylePreset` | `string \| null` | 否 | 风格预设标识，留空为不套风格。**只在模型声明了 `stylePreset` 参数时可用**，取值须在它的 options 内；未声明的模型传非空值直接 400 |
 | `billingMode` | `string \| null` | 否 | 计费模式：`free` 免费队列 / `credits` 积分加速。**只在模型声明了 `billingMode` 参数时可用**（当前只有 LibTV 两条队列），取值须在它的 options 内；未声明的模型传非空值直接 400 |
@@ -8178,6 +8402,80 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `models` | `UpstreamModelOut[]` | 否 |  |
+
+### `FrameBatchFrameOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `frameSlotKey` | `string` | 是 |  |
+| `frameIndex` | `number` | 是 |  |
+| `timeSec` | `number` | 是 |  |
+| `targetSlotKey` | `string` | 是 |  |
+| `prompt` | `string` | 是 |  |
+| `candidates` | `FrameCandidateOut[]` | 否 |  |
+
+### `FrameBatchIn`
+
+创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给每个目标图槽 1 张图。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `number \| null` | 否 |  |
+| `slotValues` | `Record<string, string[]>` | 否 |  |
+
+### `FrameBatchOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `specKey` | `string` | 是 |  |
+| `specVersion` | `number` | 是 |  |
+| `status` | `string` | 是 |  |
+| `imageModel` | `string` | 是 |  |
+| `candidateCount` | `number` | 是 |  |
+| `ownerId` | `string` | 是 |  |
+| `error` | `string` | 否 |  |
+| `selections` | `Record<string, string>` | 否 |  |
+| `frames` | `FrameBatchFrameOut[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+
+### `FrameBatchRetryIn`
+
+重试失败候选；`candidateIds` 为空 = 全部失败候选。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `candidateIds` | `string[]` | 否 |  |
+
+### `FrameBatchSelectIn`
+
+选择候选：`{frameSlotKey: candidateId}`（只允许 succeeded 候选）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `selections` | `Record<string, string>` | 否 |  |
+
+### `FrameCandidateOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `frameSlotKey` | `string` | 是 |  |
+| `frameIndex` | `number` | 是 |  |
+| `candidateIndex` | `number` | 是 |  |
+| `status` | `string` | 是 |  |
+| `imageJobId` | `string \| null` | 否 |  |
+| `mimeType` | `string` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+| `width` | `number` | 否 |  |
+| `height` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `attempts` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
 
 ### `FromGenerationIn`
 
@@ -10631,6 +10929,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `version` | `number \| null` | 否 |  |
 | `model` | `string \| null` | 否 |  |
 | `slotValues` | `Record<string, string[]>` | 否 |  |
+| `frameSelections` | `Record<string, string>` | 否 |  |
 | `useRandomPrompt` | `boolean` | 否 |  |
 | `slotTextOverrides` | `Record<string, string>` | 否 |  |
 | `paramOverrides` | `Record<string, unknown>` | 否 |  |
@@ -10651,11 +10950,23 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `params` | `Record<string, unknown>` | 是 |  |
 | `referenceLibraryIds` | `string[]` | 否 |  |
 | `textLibraryIds` | `string[]` | 否 |  |
+| `frameReferenceIds` | `string[]` | 否 |  |
 | `slots` | `CompiledSlotOut[]` | 否 |  |
 
 ### `SpecDateField`（枚举）
 
 取值：`updatedAt`、`firstPublishedAt`
+
+### `SpecFrameIn`
+
+帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，换掉 `targetSlotKey`。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoSlotKey` | `string` | 是 |  |
+| `timeSec` | `number` | 是 |  |
+| `targetSlotKey` | `string` | 是 |  |
+| `prompt` | `string` | 是 |  |
 
 ### `SpecGroupIn`
 
@@ -10718,6 +11029,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `emptyTextFromAnchor` | `boolean` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `position` | `number` | 否 |  |
+| `frame` | `SpecFrameIn \| null` | 否 |  |
 
 ### `SpecSlotOut`
 
@@ -10739,6 +11051,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `emptyTextFromAnchor` | `boolean` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `position` | `number` | 否 |  |
+| `frame` | `SpecFrameIn \| null` | 否 |  |
 
 ### `SpecSort`（枚举）
 
@@ -10774,6 +11087,8 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `demoAssetId` | `string \| null` | 否 |  |
 | `slots` | `SpecSlotOut[]` | 是 |  |
 | `groups` | `SpecGroupIn[]` | 否 |  |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `fingerprint` | `string` | 否 |  |
 | `publishedBy` | `string` | 否 |  |
 | `publishedAt` | `string \| null` | 否 |  |
@@ -11598,6 +11913,8 @@ null 不是 0。
 | `groups` | `SpecGroupIn[]` | 否 |  |
 | `attributes` | `Record<string, string>` | 否 |  |
 | `demoAssetId` | `string \| null` | 否 |  |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `revision` | `number \| null` | 否 |  |
 
 ### `TemplateSpecListOut`
@@ -11631,6 +11948,8 @@ null 不是 0。
 | `demoAssetId` | `string \| null` | 否 |  |
 | `tagIds` | `string[]` | 否 |  |
 | `usageCount` | `number` | 是 | 累计使用次数（含失败/进行中） |
+| `frameCandidateCount` | `number` | 否 |  |
+| `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
 ### `TemplateVideoFieldOut`

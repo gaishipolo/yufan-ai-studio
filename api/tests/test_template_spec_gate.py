@@ -570,3 +570,243 @@ def test_固定视频不足1秒被拦(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not report.ok
     assert report.blockers[0].code == "fixed_asset_duration"
     assert "时长不足 1 秒（实测 0.5 秒）" in report.blockers[0].message
+
+
+# ------------------------------------------------------------ 帧插槽（截帧换元素）
+
+
+FRAME_IMAGE_MODEL = "fake-frame-image"
+
+
+def _frame_image_model(max_references: int = 2) -> ModelSummary:
+    return ModelSummary(
+        id=FRAME_IMAGE_MODEL,
+        label="Fake Frame Image",
+        capability="image",
+        provider="fake",
+        max_references=max_references,
+    )
+
+
+def _frame_models(
+    *,
+    capability: str = "video",
+    max_references: int = 5,
+    frame_image_max_refs: int = 2,
+) -> FakeModels:
+    return FakeModels(
+        capability=capability,
+        max_references=max_references,
+        extra_models=(_frame_image_model(frame_image_max_refs),),
+    )
+
+
+def _frame_payload(
+    *,
+    prompt: str = "原片 {{slot:clip}} 主图 {{slot:hero}} 帧 {{slot:frame_1}}",
+    frame_image_model: str = FRAME_IMAGE_MODEL,
+    frame_candidate_count: int = 3,
+    model: str = MODEL,
+    allowed_models: list[str] | None = None,
+    time_sec: float = 2.5,
+    target_min_count: int = 1,
+    slots: list[dict] | None = None,
+) -> TemplateSpecIn:
+    if slots is None:
+        hero: dict = {
+            "key": "hero",
+            "type": "image",
+            "binding": "user",
+            "tagIds": ["tag-1"],
+            "minCount": target_min_count,
+            "maxCount": 1,
+            "position": 1,
+            "label": "主图",
+        }
+        if target_min_count == 0:
+            hero["emptyText"] = "没有主图"
+            hero["emptyTextFromAnchor"] = True
+        slots = [
+            {
+                "key": "clip",
+                "type": "video",
+                "binding": "fixed",
+                "assetId": "v-1",
+                "position": 0,
+                "label": "参考视频",
+            },
+            hero,
+            {
+                "key": "frame_1",
+                "type": "image",
+                "binding": "user",
+                "minCount": 1,
+                "maxCount": 1,
+                "position": 2,
+                "label": "帧 1",
+                "frame": {
+                    "videoSlotKey": "clip",
+                    "timeSec": time_sec,
+                    "targetSlotKey": "hero",
+                    "prompt": "把背景换成海边",
+                },
+            },
+        ]
+    data: dict = {
+        "key": "gate-frame",
+        "name": "帧门禁测试",
+        "model": model,
+        "params": {},
+        "prompt": prompt,
+        "slots": slots,
+        "frameCandidateCount": frame_candidate_count,
+        "frameImageModel": frame_image_model,
+    }
+    if allowed_models is not None:
+        data["allowedModels"] = allowed_models
+    return TemplateSpecIn.model_validate(data)
+
+
+def _patch_frame_ports(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    models: FakeModels | None = None,
+    duration_ms: int | None = 10_000,
+) -> None:
+    monkeypatch.setattr(
+        spec_catalog,
+        "get_model_generation",
+        lambda: models if models is not None else _frame_models(),
+    )
+    monkeypatch.setattr(
+        spec_gate,
+        "get_library_lookup",
+        lambda: FakeLookup(refs={"v-1": _video_ref("v-1", duration_ms=duration_ms)}),
+    )
+
+
+def test_含帧模板_无标签帧槽可发布_快照冻结帧配置(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_frame_ports(monkeypatch)
+    payload = _frame_payload()
+
+    draft = asyncio.run(review_draft(None, ACTOR, payload))
+    publish = asyncio.run(review_publish(None, ACTOR, payload))
+
+    assert draft.ok, [blocker.message for blocker in draft.blockers]
+    assert publish.ok, [blocker.message for blocker in publish.blockers]
+    snapshot = publish.snapshot
+    assert snapshot is not None
+    assert snapshot.frame_candidate_count == 3
+    assert snapshot.frame_image_model == FRAME_IMAGE_MODEL
+
+
+def test_含帧模板_帧槽仍需被提示词正文引用(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_frame_ports(monkeypatch)
+    payload = _frame_payload(prompt="原片 {{slot:clip}} 主图 {{slot:hero}}")
+
+    draft = asyncio.run(review_draft(None, ACTOR, payload))
+    publish = asyncio.run(review_publish(None, ACTOR, payload))
+
+    for report in (draft, publish):
+        assert not report.ok
+        assert report.blockers[0].code == "required_slot_refs"
+        assert "没有引用" in report.blockers[0].message
+
+
+def test_含帧模板_帧生图模型未选或不可用_发布拦截(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_frame_ports(monkeypatch)
+    for bad_model in ("", "fake-no-such-image"):
+        payload = _frame_payload(frame_image_model=bad_model)
+        report = asyncio.run(review_publish(None, ACTOR, payload))
+        assert not report.ok, bad_model
+        assert report.blockers[0].code == "frame_config"
+        assert "帧生图模型未选择或不可用" in report.blockers[0].message
+
+
+def test_含帧模板_帧生图模型参考图不足2张_发布拦截(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_frame_ports(
+        monkeypatch,
+        models=_frame_models(frame_image_max_refs=1),
+    )
+    payload = _frame_payload()
+
+    report = asyncio.run(review_publish(None, ACTOR, payload))
+    assert not report.ok
+    assert report.blockers[0].code == "frame_config"
+    assert "至少支持 2 张参考图" in report.blockers[0].message
+
+
+def test_含帧模板_非视频模型_发布拦截(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_frame_ports(monkeypatch, models=_frame_models(capability="image"))
+    payload = _frame_payload()
+
+    report = asyncio.run(review_publish(None, ACTOR, payload))
+    assert not report.ok
+    assert report.blockers[0].code == "frame_config"
+    assert "只能使用视频模型" in report.blockers[0].message
+
+
+def test_含帧模板_帧时间超出固定视频时长_草稿与发布拦截(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_frame_ports(monkeypatch)
+    payload = _frame_payload(time_sec=10.2)
+
+    draft = asyncio.run(review_draft(None, ACTOR, payload))
+    publish = asyncio.run(review_publish(None, ACTOR, payload))
+
+    for report in (draft, publish):
+        assert not report.ok
+        assert report.blockers[0].code == "frame_times"
+        message = report.blockers[0].message
+        assert "帧插槽「帧 1」" in message
+        assert "时间点 10.2 秒超出参考视频时长 10 秒" in message
+
+
+def test_含帧模板_帧时间为时长边界及未知时长_不误拦(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_frame_ports(monkeypatch)
+    assert asyncio.run(review_publish(None, ACTOR, _frame_payload(time_sec=10.0))).ok
+    assert asyncio.run(review_publish(None, ACTOR, _frame_payload(time_sec=10.04))).ok
+
+    _patch_frame_ports(monkeypatch, duration_ms=None)
+    assert asyncio.run(review_publish(None, ACTOR, _frame_payload(time_sec=99.0))).ok
+
+
+def test_含帧模板_目标参考图槽位必须必填(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_frame_ports(monkeypatch)
+    payload = _frame_payload(target_min_count=0)
+
+    draft = asyncio.run(review_draft(None, ACTOR, payload))
+    publish = asyncio.run(review_publish(None, ACTOR, payload))
+
+    for report in (draft, publish):
+        assert not report.ok
+        assert report.blockers[0].code == "spec_invalid"
+        assert "被帧插槽引用，必须设为必填" in report.blockers[0].message
+
+
+def test_含帧模板_容量把帧槽计入模型参考上限(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_frame_ports(monkeypatch, models=_frame_models(max_references=2))
+    payload = _frame_payload()
+
+    draft = asyncio.run(review_draft(None, ACTOR, payload))
+    publish = asyncio.run(review_publish(None, ACTOR, payload))
+
+    for report in (draft, publish):
+        assert not report.ok
+        assert report.blockers[0].code == "model_invalid"
+        message = report.blockers[0].message
+        assert "最多接 2 张参考素材" in message
+        assert "要 3 张" in message

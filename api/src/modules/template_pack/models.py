@@ -47,6 +47,8 @@ __all__ = [
     "CASE_STATUSES",
     "SPEC_STATUSES",
     "TemplateCase",
+    "TemplateFrameBatch",
+    "TemplateFrameCandidate",
     "TemplateSpec",
     "TemplateSpecSlot",
     "TemplateSpecVersion",
@@ -172,6 +174,10 @@ class TemplateSpecVersion(Base, UUIDMixin):
     published_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+    #: 帧替换：每个帧插槽生成几张候选新帧（3–5；老版本 / 无帧模板默认 3）。
+    frame_candidate_count: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    #: 帧替换生图模型 id（老版本 / 无帧模板默认空串）。
+    frame_image_model: Mapped[str] = mapped_column(String(80), default="", nullable=False)
 
 
 class TemplateSpecSlot(Base, UUIDMixin):
@@ -235,6 +241,9 @@ class TemplateSpecSlot(Base, UUIDMixin):
     #: core/template_spec/rules.py::validate_optional_slot_refs）。
     empty_text_from_anchor: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 帧插槽元数据（JSON，可空）：`{videoSlotKey, timeSec, targetSlotKey, prompt}`。
+    #: 老版本行 / 普通槽位为 NULL。
+    frame: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class TemplateCase(Base, UUIDMixin, TimestampMixin):
@@ -304,3 +313,62 @@ class TemplateCase(Base, UUIDMixin, TimestampMixin):
     offline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     #: 软删时间。非空 = 在回收站里，列表与复用选择器都看不到它。
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TemplateFrameBatch(Base, UUIDMixin, TimestampMixin):
+    """模板帧替换的候选生图批次（不落素材库；候选 blob 存对象存储）。
+
+    状态机：`queued → running → {succeeded | partial | failed} → {expired | discarded}`。
+    `inputs_json` 冻结提交时的全部输入（视频/参考图 storage key、时间点、提示词、参数），
+    重试与恢复都只读这份快照，不受模板改版/用户改选影响。
+    """
+
+    __tablename__ = "template_frame_batches"
+    __table_args__ = (
+        Index("ix_template_frame_batches_owner_status", "owner_id", "status"),
+        Index("ix_template_frame_batches_spec_version", "spec_key", "spec_version"),
+    )
+
+    owner_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    spec_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    spec_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: `queued` | `running` | `succeeded` | `partial` | `failed` | `expired` | `discarded`
+    status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
+    image_model: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    candidate_count: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    inputs_json: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    selections_json: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    error: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TemplateFrameCandidate(Base, UUIDMixin, TimestampMixin):
+    """批次里的单张候选帧：一次 `image_jobs`（purpose=frame_candidate）的映射。"""
+
+    __tablename__ = "template_frame_candidates"
+    __table_args__ = (
+        UniqueConstraint(
+            "batch_id",
+            "frame_slot_key",
+            "candidate_index",
+            name="uq_template_frame_candidates_slot_index",
+        ),
+        Index("ix_template_frame_candidates_batch", "batch_id"),
+    )
+
+    batch_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    frame_slot_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    frame_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    candidate_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: `pending` | `queued` | `running` | `succeeded` | `failed`
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    image_job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    storage_key: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(32), default="image/png", nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    width: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

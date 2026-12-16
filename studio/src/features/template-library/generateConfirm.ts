@@ -49,6 +49,8 @@ export interface GenerateConfirmInput {
   params: ConfirmParamLine[];
   /** 计费模式：`free` / `credits`；模型没声明就没有 */
   billingMode?: string;
+  /** 帧替换的候选选择行（`帧替换 · 帧 N` → `已选候选（…）`）。 */
+  frames?: {label: string; value: string}[];
 }
 
 export interface GenerateConfirmRow {
@@ -107,6 +109,11 @@ export function buildGenerateConfirm(input: GenerateConfirmInput): GenerateConfi
       label: '参数',
       value: input.params.map(item => `${item.label} ${item.text}`).join(' · '),
     });
+  }
+
+  /* 帧替换：每帧选中的候选帧单独列出来（帧槽不走素材库选择，不能只算进素材数）。 */
+  for (const frame of input.frames ?? []) {
+    rows.push({label: frame.label, value: frame.value});
   }
 
   if (input.billingMode) {

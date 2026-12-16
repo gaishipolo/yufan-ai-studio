@@ -288,6 +288,16 @@ class Settings(BaseSettings):
     # 注册一个来源 + create/retry 共四处闸门），不要把两个上限合并成一个。
     image_max_in_flight_per_user: int = 5
 
+    # ---------- 模板帧候选批次（截帧换元素）----------
+    # 同一账号最多同时有几个活跃批次（queued/running）。`0` = 不限。
+    template_frame_max_active_batches_per_user: int = 2
+    # 批次有效期（秒，默认 24h）：过期后候选不可再选/编译/重试，周期任务回收 blob。
+    template_frame_batch_ttl_sec: int = 86400
+    # 单个候选生图作业超时（秒，默认 10 分钟）；reconcile 判 failed。
+    template_frame_candidate_timeout_sec: int = 600
+    # 单个候选最多允许重试次数（手动 retry 上限）。
+    template_frame_max_retries: int = 3
+
     # ---------- 混剪渲染资源 ----------
     # 同一账号最多同时有几张工单处于 rendering。`0` = 不限。
     # 计数是近似值：提交/重做并发时两个请求可能同时通过检查，第一阶段接受这个窗口，

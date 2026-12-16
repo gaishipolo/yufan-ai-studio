@@ -511,7 +511,7 @@ class ImageGenerationPipeline:
 
     async def archive_request(
         self, session: AsyncSession, record: GenerationRecord, stored: str
-    ) -> IngestRequest:
+    ) -> IngestRequest | None:
         """把一条成功的生图记录翻译成「入草稿箱」的请求（可选钩子）。
 
         `stored` 是 `persist_output` 的产物：落盘成功时是对象 key，落盘失败时
@@ -520,8 +520,13 @@ class ImageGenerationPipeline:
 
         名字取作业名（用户建任务时填的那个），不带参数名进快照：`record.params`
         是直接发给供应商的请求体，往里面塞 `name` 会变成供应商收到的多余字段。
+
+        内部作业（`purpose='frame_candidate'`）**不进素材库/草稿箱**：返回 None，
+        runner 会跳过 `ingest_generated`；候选字节留在对象存储由批次生命周期管理。
         """
         job = await session.get(ImageJob, record.id)
+        if job is not None and job.purpose != "user":
+            return None
         # 名字用「作者-生成时间」而不是作业名：作业名是从提示词派生的，模板生成的
         # 那张图会直接叫「{{Text 1}}」（见 `core.naming`）。作者名走组织目录端口，
         # 生图模块不 import 身份模块。

@@ -1,5 +1,7 @@
 import type { MockRoute } from '../kernel';
 import type {
+  FrameBatchOut,
+  FrameCandidateOut,
   SpecCompileOut,
   TagOut,
   TemplateSpecIn,
@@ -50,6 +52,8 @@ function makeSpec(overrides: Partial<TemplateSpecOut> = {}): TemplateSpecOut {
     slots: SLOTS,
     groups: [],
     params: { durationSec: 5, aspectRatio: '9:16' },
+    frameCandidateCount: 3,
+    frameImageModel: '',
   };
 
   return {
@@ -73,6 +77,8 @@ function makeSpec(overrides: Partial<TemplateSpecOut> = {}): TemplateSpecOut {
     demoAssetId: null,
     tagIds: ['tag-product'],
     usageCount: 12,
+    frameCandidateCount: 3,
+    frameImageModel: '',
     latest: {
       version: 2,
       model: draft.model,
@@ -81,6 +87,8 @@ function makeSpec(overrides: Partial<TemplateSpecOut> = {}): TemplateSpecOut {
       randomPrompt: draft.randomPrompt,
       slots: SLOTS,
       groups: [],
+      frameCandidateCount: 3,
+      frameImageModel: '',
       fingerprint: 'fp-chaoshi',
       publishedBy: 'u_001',
       publishedAt: '2026-11-20T00:00:00Z',
@@ -117,6 +125,37 @@ const TESTING = makeSpec({
 
 /** 内存态：写操作改这里，列表与详情都从这里读 */
 const specs: TemplateSpecOut[] = [makeSpec(), TESTING];
+
+/* ------------------------------------------------------------------
+ * 帧候选批次（B2.6 mock）：内存态，create 返回 queued，读取时推进到
+ * succeeded 并生成占位候选图。形状与真实后端 `FrameBatchOut` 对齐。
+ * ------------------------------------------------------------------ */
+const frameBatches: FrameBatchOut[] = [];
+let frameBatchSeq = 0;
+
+function frameSlotsOf(spec: TemplateSpecOut) {
+  const slots = spec.latest?.slots ?? spec.draft?.slots ?? [];
+  return slots.filter((slot) => slot.frame);
+}
+
+function advanceFrameBatch(batch: FrameBatchOut): FrameBatchOut {
+  if (batch.status === 'queued' || batch.status === 'running') {
+    batch.status = 'succeeded';
+    batch.startedAt = batch.startedAt ?? NOW;
+    batch.finishedAt = NOW;
+    for (const frame of batch.frames ?? []) {
+      for (const candidate of frame.candidates ?? []) {
+        candidate.status = 'succeeded';
+        candidate.updatedAt = NOW;
+      }
+    }
+  }
+  return batch;
+}
+
+function findFrameBatch(key: string, batchId: string): FrameBatchOut | undefined {
+  return frameBatches.find((batch) => batch.specKey === key && batch.id === batchId);
+}
 
 let TAGS: TagOut[] = [
   { id: 'tag-product', name: '产品', depth: 1, specCount: 1 },
@@ -247,6 +286,211 @@ function specKey(ctx: { path: string }): string {
 }
 
 export const routes: MockRoute[] = [
+  /* —— 帧候选批次（B2.6 mock）：create → queued，读取时推进到 succeeded —— */
+  {
+    method: 'POST',
+    pattern: /^\/template-specs\/([^/]+)\/frame-batches$/,
+    status: 201,
+    handler: (ctx) => {
+      const key = specKey(ctx);
+      const spec = findSpec(key);
+      if (!spec) throw new Error('模板不存在');
+      const body = (ctx.body ?? {}) as {
+        version?: number;
+        slotValues?: Record<string, string[]>;
+      };
+      const slotValues = body.slotValues ?? {};
+      const frameSlots = frameSlotsOf(spec);
+      const candidateCount =
+        spec.frameCandidateCount ??
+        spec.latest?.frameCandidateCount ??
+        spec.draft?.frameCandidateCount ??
+        3;
+      const imageModel =
+        spec.frameImageModel ||
+        spec.latest?.frameImageModel ||
+        spec.draft?.frameImageModel ||
+        'agnes-image-2.5-flash';
+      const frameDefs = frameSlots.length
+        ? frameSlots.map((slot, index) => ({
+            frameSlotKey: slot.key,
+            frameIndex: index,
+            timeSec: slot.frame?.timeSec ?? 0,
+            targetSlotKey:
+              slot.frame?.targetSlotKey ?? Object.keys(slotValues)[0] ?? 'Main',
+            prompt: slot.frame?.prompt ?? '替换对应元素',
+          }))
+        : [
+            {
+              frameSlotKey: 'frame_1',
+              frameIndex: 0,
+              timeSec: 1,
+              targetSlotKey: Object.keys(slotValues)[0] ?? 'Main',
+              prompt: '替换对应元素',
+            },
+          ];
+      frameBatchSeq += 1;
+      const batchId = `fb-${frameBatchSeq}`;
+      const frames = frameDefs.map((frame) => {
+        const candidates: FrameCandidateOut[] = Array.from(
+          { length: candidateCount },
+          (_, index) => ({
+            id: `${batchId}-${frame.frameSlotKey}-${index}`,
+            frameSlotKey: frame.frameSlotKey,
+            frameIndex: frame.frameIndex,
+            candidateIndex: index,
+            status: 'pending',
+            imageJobId: null,
+            mimeType: 'image/png',
+            sizeBytes: 0,
+            width: 1024,
+            height: 1024,
+            error: '',
+            attempts: 0,
+            createdAt: NOW,
+            updatedAt: NOW,
+          }),
+        );
+        return { ...frame, candidates };
+      });
+      const batch: FrameBatchOut = {
+        id: batchId,
+        specKey: key,
+        specVersion: body.version ?? (spec.currentVersion || 1),
+        status: 'queued',
+        imageModel,
+        candidateCount,
+        ownerId: 'u_001',
+        error: '',
+        selections: {},
+        frames,
+        createdAt: NOW,
+        startedAt: null,
+        finishedAt: null,
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      };
+      frameBatches.unshift(batch);
+      return batch;
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/template-specs\/([^/]+)\/frame-batches$/,
+    handler: (ctx) => {
+      const key = specKey(ctx);
+      if (!findSpec(key)) throw new Error('模板不存在');
+      const rawVersion = ctx.params.version;
+      const version =
+        rawVersion === undefined || rawVersion === '' ? null : Number(rawVersion);
+      return frameBatches
+        .filter(
+          (batch) =>
+            batch.specKey === key &&
+            batch.status !== 'discarded' &&
+            batch.status !== 'expired' &&
+            (version === null || batch.specVersion === version),
+        )
+        .map(advanceFrameBatch);
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/template-specs\/([^/]+)\/frame-batches\/([^/]+)$/,
+    handler: (ctx) => {
+      const batchId = ctx.path.split('/')[4] ?? '';
+      const batch = findFrameBatch(specKey(ctx), batchId);
+      if (!batch) throw new Error('候选批次不存在');
+      return advanceFrameBatch(batch);
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/template-specs\/([^/]+)\/frame-batches\/([^/]+)\/select$/,
+    handler: (ctx) => {
+      const batchId = ctx.path.split('/')[4] ?? '';
+      const batch = findFrameBatch(specKey(ctx), batchId);
+      if (!batch) throw new Error('候选批次不存在');
+      if (batch.status === 'expired' || batch.status === 'discarded') {
+        throw new Error('候选批次已过期或已丢弃');
+      }
+      advanceFrameBatch(batch);
+      const body = (ctx.body ?? {}) as { selections?: Record<string, string> };
+      const selections = body.selections ?? {};
+      for (const [slotKey, candidateId] of Object.entries(selections)) {
+        const frame = batch.frames?.find((item) => item.frameSlotKey === slotKey);
+        if (!frame) throw new Error(`未知帧槽位：${slotKey}`);
+        const candidate = frame.candidates?.find((item) => item.id === candidateId);
+        if (!candidate) {
+          throw new Error(`候选帧不存在或不属于帧槽位「${slotKey}」：${candidateId}`);
+        }
+        if (candidate.status !== 'succeeded') {
+          throw new Error(`候选帧尚未生成成功：${candidateId}`);
+        }
+      }
+      batch.selections = { ...selections };
+      return batch;
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/template-specs\/([^/]+)\/frame-batches\/([^/]+)\/retry$/,
+    handler: (ctx) => {
+      const batchId = ctx.path.split('/')[4] ?? '';
+      const batch = findFrameBatch(specKey(ctx), batchId);
+      if (!batch) throw new Error('候选批次不存在');
+      if (batch.status === 'expired' || batch.status === 'discarded') {
+        throw new Error('候选批次已过期或已丢弃');
+      }
+      advanceFrameBatch(batch);
+      for (const frame of batch.frames ?? []) {
+        for (const candidate of frame.candidates ?? []) {
+          if (candidate.status !== 'succeeded') {
+            candidate.status = 'succeeded';
+            candidate.error = '';
+            candidate.updatedAt = NOW;
+          }
+        }
+      }
+      batch.status = 'succeeded';
+      batch.error = '';
+      return batch;
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/template-specs\/([^/]+)\/frame-batches\/([^/]+)$/,
+    handler: (ctx) => {
+      const batchId = ctx.path.split('/')[4] ?? '';
+      const batch = findFrameBatch(specKey(ctx), batchId);
+      if (!batch) throw new Error('候选批次不存在');
+      batch.status = 'discarded';
+      batch.finishedAt = NOW;
+      return null;
+    },
+  },
+  {
+    method: 'GET',
+    pattern:
+      /^\/template-specs\/([^/]+)\/frame-batches\/([^/]+)\/candidates\/([^/]+)\/image$/,
+    handler: (ctx) => {
+      const parts = ctx.path.split('/');
+      const batchId = parts[4] ?? '';
+      const candidateId = parts[6] ?? '';
+      const batch = findFrameBatch(specKey(ctx), batchId);
+      if (!batch) throw new Error('候选批次不存在');
+      if (batch.status === 'expired' || batch.status === 'discarded') {
+        throw new Error('候选帧已失效');
+      }
+      advanceFrameBatch(batch);
+      const found = batch.frames
+        ?.flatMap((frame) => frame.candidates ?? [])
+        .find((candidate) => candidate.id === candidateId);
+      if (!found || found.status !== 'succeeded') {
+        throw new Error('候选帧不存在或尚未生成成功');
+      }
+      return 'mock://binary';
+    },
+  },
   /* —— 读 —— */
   {
     method: 'GET',
@@ -330,6 +574,15 @@ export const routes: MockRoute[] = [
       const spec = findSpec(specKey(ctx));
       if (!spec) throw new Error('模板不存在');
       const draft = spec.draft;
+      const body = (ctx.body ?? {}) as { frameSelections?: Record<string, string> };
+      const frameSelections = body.frameSelections ?? {};
+      const frameSlots = (draft?.slots ?? []).filter((slot) => slot.frame);
+      const orderedFrameKeys = frameSlots.length
+        ? frameSlots.map((slot) => slot.key)
+        : Object.keys(frameSelections);
+      const frameReferenceIds = orderedFrameKeys
+        .map((key) => frameSelections[key])
+        .filter((id): id is string => Boolean(id));
       const compiled: SpecCompileOut = {
         version: spec.currentVersion || 1,
         model: draft?.model ?? 'seedance-2.5',
@@ -338,8 +591,10 @@ export const routes: MockRoute[] = [
         slots: (draft?.slots ?? []).map((slot) => ({
           key: slot.key,
           tokens: slot.type === 'text' ? [slot.filledText ?? slot.emptyText ?? ''] : [],
-          assetIds: [],
+          assetIds:
+            slot.frame && frameSelections[slot.key] ? [frameSelections[slot.key]] : [],
         })),
+        frameReferenceIds,
       };
       return compiled;
     },

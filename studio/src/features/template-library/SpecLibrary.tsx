@@ -7,6 +7,8 @@ import { AssetChip } from '@/entities/library/ui/AssetChip';
 import { CaseCover } from '@/entities/library/ui/CaseCover';
 import { PackGroupPicker } from './PackGroupPicker';
 import { SlotMediaPicker } from './SlotMediaPicker';
+import { FrameSlotPanel } from './FrameSlotPanel';
+import { frameSelectionError } from './frameBatches';
 import { useGenerateImage } from '@/entities/image/api/image.api';
 import { useModels } from '@/entities/model/api/model.queries';
 import { findModelSpec } from '@/entities/model/model/types';
@@ -35,6 +37,7 @@ import {
   type SpecSortKey,
 } from '@/entities/template-spec/model/specFilters';
 import type {
+  FrameBatchOut,
   SpecCompileOut,
   SpecSlotOut,
   TemplateCostEstimateOut,
@@ -109,6 +112,9 @@ function isImageJob(result: VideoTask | ImageJob): result is ImageJob {
 /* 类型名与卡片上的类型标签同源：都是资产库的 kind。别再写一份本地表 ——
    漏掉一项时页面上会直接印出英文（真机截到过）。 */
 const TYPE_LABEL: Record<string, string> = KIND_LABEL;
+
+/** 空帧选择：稳定引用，避免 useMemo 依赖每次渲染都变。 */
+const NO_FRAME_SELECTIONS: Record<string, string> = {};
 
 function maxOf(slot: SpecSlotOut): number {
   return slot.maxCount ?? 1;
@@ -441,6 +447,14 @@ export function SpecLibrary() {
      这里偷偷清掉等于让「我刚才写的话」凭空消失。 */
   const [slotModes, setSlotModes] = useState<Record<string, SlotFillMode>>({});
   const [slotTexts, setSlotTexts] = useState<Record<string, string>>({});
+  /* 帧替换：选中的候选帧（帧槽 key → 候选 id）与当前批次快照（提交校验/确认框用）。
+     用 scope 标记所属模板/版本：切模板时直接派生为空，不靠 effect 回写（effect 会在
+     子组件从 sessionStorage 恢复 selections 之后把新值冲掉）。 */
+  const [frameState, setFrameState] = useState<{
+    scope: string;
+    selections: Record<string, string>;
+    batch: FrameBatchOut | null;
+  }>({scope: '', selections: {}, batch: null});
   const [picker, setPicker] = useState<string | null>(null);
   /* 使用者挑的模型。作者声明了「允许选用的模型」时才有得挑；清单为空 = 只有
      固定模型（老模板），页面上连下拉都不出现。空串 = 还没挑（用固定模型）。 */
@@ -523,6 +537,38 @@ export function SpecLibrary() {
   }, [spec]);
   const version = spec?.latest;
   const focused = spec?.key ?? null;
+  /* 模板/版本作用域：只在**切换**时清空填写状态；首次挂载不清空（否则会把
+     帧候选面板从 sessionStorage 恢复回来的 selections 立即抹掉）。 */
+  const scopeKey = `${focused ?? ''}:${version?.version ?? ''}`;
+  const scopeRef = useRef(scopeKey);
+  const frameScope = scopeKey;
+  const frameSelections =
+    frameState.scope === frameScope ? frameState.selections : NO_FRAME_SELECTIONS;
+  const frameBatch = frameState.scope === frameScope ? frameState.batch : null;
+  const setFrameSelections = useCallback(
+    (next: Record<string, string>) => {
+      setFrameState(current => {
+        const base =
+          current.scope === frameScope
+            ? current
+            : {scope: frameScope, selections: {}, batch: null};
+        return {scope: frameScope, selections: next, batch: base.batch};
+      });
+    },
+    [frameScope],
+  );
+  const setFrameBatch = useCallback(
+    (batch: FrameBatchOut | null) => {
+      setFrameState(current => {
+        const base =
+          current.scope === frameScope
+            ? current
+            : {scope: frameScope, selections: {}, batch: null};
+        return {scope: frameScope, selections: base.selections, batch};
+      });
+    },
+    [frameScope],
+  );
   /* 所有派生值一次算完：可见槽位、最低数量、文案格、缺料、提交值、确认行。
      页面只消费 plan，不再在 state 之间各自重算。 */
   const plan = useMemo(
@@ -533,8 +579,9 @@ export function SpecLibrary() {
         values,
         slotModes,
         slotTexts,
+        frameSelections,
       }),
-    [version, randomness, values, slotModes, slotTexts],
+    [version, randomness, values, slotModes, slotTexts, frameSelections],
   );
   const {
     slots,
@@ -551,6 +598,9 @@ export function SpecLibrary() {
     filledCount,
     progress,
     confirmSlots,
+    frameSlots,
+    frameTemplate,
+    frameConfirmLines,
     referenceChips: refChips,
     groupNames,
     allowedModels,
@@ -564,6 +614,8 @@ export function SpecLibrary() {
      两个模板重名是常态 —— 留着的话，上一个模板里改成文案的格子会让
      新模板的同一格一打开就是输入框。 */
   useEffect(() => {
+    if (scopeRef.current === scopeKey) return;
+    scopeRef.current = scopeKey;
     setValues({});
     setUserChoices({});
     setChosenModel('');
@@ -571,7 +623,7 @@ export function SpecLibrary() {
     setError('');
     setSlotModes({});
     setSlotTexts({});
-  }, [focused, version?.version]);
+  }, [scopeKey]);
 
   /** 换模型要清掉上一款的用户选择：两款模型的 `userSelectable` 参数未必相同，
      残留的 `paramOverrides` 会被后端以「模型 X 没有这些参数」拒掉，而界面上那个控件
@@ -635,6 +687,8 @@ export function SpecLibrary() {
      suppressed 不提交，切回自定义档又原样回来。 */
   const changeRandomness = (next: RandomnessMode) => {
     if (next === randomness) return;
+    /* 含帧插槽的模板不支持随机档（后端直接 400）；按钮本身也已禁用，这里兜底。 */
+    if (next === 'random' && frameTemplate) return;
     setRandomness(next);
   };
 
@@ -808,6 +862,7 @@ export function SpecLibrary() {
     modelLabel: model?.label ?? modelId,
     slots: confirmSlots,
     params: confirmParams,
+    ...(frameConfirmLines.length ? {frames: frameConfirmLines} : {}),
     ...(billingMode ? {billingMode} : {}),
   });
 
@@ -839,6 +894,17 @@ export function SpecLibrary() {
     if (limit <= 1) setPicker(null);
   };
 
+  const startGenerate = () => {
+    const issue = frameSelectionError(frameSlots, frameSelections, frameBatch);
+    if (issue) {
+      setError(issue);
+      toast(issue, 'error');
+      return;
+    }
+    confirmedVersion.current = version?.version ?? null;
+    setConfirming(true);
+  };
+
   const submit = async () => {
     if (!spec || submitting) return;
     /* 确认框打开之后，模板可能刷新到新版本、填写也可能被清空：
@@ -848,6 +914,13 @@ export function SpecLibrary() {
       setConfirming(false);
       setError('模板或填写内容已更新，请重新确认后再提交');
       toast('模板或填写内容已更新，请重新确认', 'error');
+      return;
+    }
+    const frameProblem = frameSelectionError(frameSlots, frameSelections, frameBatch);
+    if (frameProblem) {
+      setConfirming(false);
+      setError(frameProblem);
+      toast(frameProblem, 'error');
       return;
     }
     setSubmitting(true);
@@ -864,7 +937,7 @@ export function SpecLibrary() {
       compiled = await compile.mutateAsync({
         key: spec.key,
         // 提交值、随机标记、钉死版本、文案改写都按 plan 算，页面不再手拼。
-        payload: buildCompilePayload(plan, {model: modelId, userChoices}),
+        payload: buildCompilePayload(plan, {model: modelId, userChoices, frameSelections}),
       });
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
@@ -1206,7 +1279,9 @@ export function SpecLibrary() {
                     hints={{
                       random: randomAvailable
                         ? '模型改写未选素材时的默认描述，不换素材'
-                        : '该模板没有可改写的可选槽位',
+                        : frameTemplate
+                          ? '含帧插槽的模板不支持随机档'
+                          : '该模板没有可改写的可选槽位',
                       balanced: '可选的那张不传素材，用固定文案',
                       custom: customAvailable
                         ? '每张素材都由你亲自挑'
@@ -1230,7 +1305,9 @@ export function SpecLibrary() {
               </div>
               {!randomAvailable && (
                 <p className="mt-1 text-micro text-ink-mute">
-                  该模板没有可改写的可选槽位，随机档不可用
+                  {frameTemplate
+                    ? '含帧插槽的模板不支持随机档'
+                    : '该模板没有可改写的可选槽位，随机档不可用'}
                 </p>
               )}
               {!customAvailable && (
@@ -1275,6 +1352,29 @@ export function SpecLibrary() {
                 >
                   <div className="flex flex-col gap-2">
                     {fillSlots.map((slot, index) => {
+                      /* 帧槽走候选帧面板（所有帧共用一个批次面板，只在第一个帧槽处渲染）。 */
+                      if (slot.frame) {
+                        if (slot.key !== frameSlots[0]?.key) return null;
+                        return (
+                          <FrameSlotPanel
+                            key={`${spec?.key ?? ''}:${version.version}:${frameSlots
+                              .map(item => item.key)
+                              .join(',')}`}
+                            specKey={spec?.key ?? ''}
+                            version={version}
+                            frameSlots={frameSlots}
+                            values={values}
+                            missing={missing}
+                            frameSelections={frameSelections}
+                            onFrameSelectionsChange={setFrameSelections}
+                            onBatchChange={setFrameBatch}
+                            imageModelLabel={
+                              modelLabelOf(version.frameImageModel ?? '') ??
+                              (version.frameImageModel || '')
+                            }
+                          />
+                        );
+                      }
                       /* 界面上显示的素材：只有使用者亲手挑的（随机/均衡档的
                          可选槽位不出现在这里，由文案接管）。 */
                       const filled = displaySlotValues(slot.key, values);
@@ -1462,10 +1562,7 @@ export function SpecLibrary() {
                 size="lg"
                 variant={missing.length > 0 ? 'secondary' : 'primary'}
                 disabled={busy || missing.length > 0 || modelMissing}
-                onClick={() => {
-                  confirmedVersion.current = version?.version ?? null;
-                  setConfirming(true);
-                }}
+                onClick={startGenerate}
               >
                 <Play size={13} />
                 {busy
@@ -1539,10 +1636,7 @@ export function SpecLibrary() {
                 className="shrink-0"
                 variant="primary"
                 disabled={busy || modelMissing}
-                onClick={() => {
-                  confirmedVersion.current = version?.version ?? null;
-                  setConfirming(true);
-                }}
+                onClick={startGenerate}
               >
                 <Play size={13} />
                 {busy

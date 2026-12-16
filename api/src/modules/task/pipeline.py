@@ -46,7 +46,7 @@ from infra.media_channel import (
 from infra.media_probe import MAX_BYTES
 from infra.reference_inline import MIME_BY_SUFFIX, prepare_inline_payloads
 from modules.task.enums import TaskStatus
-from modules.task.models import VideoTask, parse_params_json
+from modules.task.models import VideoTask, parse_frame_refs_json, parse_params_json
 
 KIND_VIDEO = "video"
 
@@ -139,6 +139,38 @@ class VideoTaskStore:
     async def _get(self, record_id: str) -> VideoTask | None:
         return await self.session.get(VideoTask, record_id)
 
+    def _frame_reference_keys(self, raw: str | None) -> list[dict[str, str]]:
+        """解析任务自有的帧参考快照，按存储顺序追加在库参考之后。
+
+        快照在受理时按 `task-frames/{task_id}/{i}{suffix}` 复制，批次过期/回收
+        不影响这里。缺 key 或坏 JSON 必须整条拒绝：静默少一张会让提示词里的
+        `{{Mixed N}}` 编号错位，且用户完全看不出原因。
+        """
+        try:
+            entries = parse_frame_refs_json(raw)
+        except (TypeError, ValueError) as exc:
+            raise BadRequest("参考帧素材已不可用，无法重建生成请求") from exc
+        keys: list[dict[str, str]] = []
+        missing: list[str] = []
+        for index, entry in enumerate(entries):
+            key = str(entry.get("key") or "").strip()
+            if not key:
+                missing.append(str(entry.get("id") or f"#{index}"))
+                continue
+            keys.append(
+                {
+                    "id": str(entry.get("id") or ""),
+                    "key": key,
+                    "kind": str(entry.get("kind") or "image"),
+                    "name": str(entry.get("name") or ""),
+                }
+            )
+        if missing:
+            raise BadRequest(
+                f"参考帧素材已不可用，无法重建生成请求：{'、'.join(missing)}"
+            )
+        return keys
+
     async def load(self, record_id: str) -> GenerationRecord | None:
         task = await self._get(record_id)
         if task is None:
@@ -170,6 +202,7 @@ class VideoTaskStore:
         # 下面 reference_urls 无条件读 `found`：模型不收参考素材时也要有安全初值，
         # 否则「带参考素材 + 模型 max_references=0」会在终态判据前抛 NameError。
         found: Mapping[str, LibraryAssetRef] = {}
+        reference_keys: list[dict[str, str]] = []
         if task.reference_library_ids and spec and spec.max_references > 0:
             found = await get_library_lookup().get_many(
                 self.session, task.reference_library_ids
@@ -185,7 +218,7 @@ class VideoTaskStore:
             ]
             if lost:
                 raise BadRequest(f"参考素材已不可用，无法重建生成请求：{lost}")
-            params["referenceKeys"] = [
+            reference_keys = [
                 {
                     "id": asset_id,
                     "key": found[asset_id].storage_key,
@@ -194,14 +227,22 @@ class VideoTaskStore:
                 }
                 for asset_id in task.reference_library_ids
             ]
+        # 帧参考快照追加在库参考之后：顺序 = 库参考（mixed+attachment）→ 帧，
+        # 与 compile 的 `{{Mixed N}}` 编号一致。任务自有 key 不受候选批次回收影响。
+        frame_keys = self._frame_reference_keys(task.frame_refs_json)
+        reference_keys.extend(frame_keys)
+        if reference_keys:
+            params["referenceKeys"] = reference_keys
+        library_urls = [
+            found[asset_id].storage_key
+            for asset_id in (task.reference_library_ids or [])
+            if asset_id in found
+        ]
+        frame_urls = [item["key"] for item in frame_keys]
         return GenerationRecord(
             # 参考素材的**存储 key**（不是地址）：链路层按供应商的声明决定
             # 走「内联 data URI」还是「落盘物化」那两条路（见 build_request）。
-            reference_urls=tuple(
-                found[asset_id].storage_key
-                for asset_id in (task.reference_library_ids or [])
-                if asset_id in found
-            ),
+            reference_urls=tuple([*library_urls, *frame_urls]),
             id=task.id,
             kind=KIND_VIDEO,
             # 路由供应商用目录 id；历史数据可能只有可读名（ModelRouter 两种都认）

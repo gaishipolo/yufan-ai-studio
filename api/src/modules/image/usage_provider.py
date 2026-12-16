@@ -246,7 +246,10 @@ async def read_template_counts(template_keys: Sequence[str]) -> Mapping[str, int
     async with get_session_factory()() as session:
         rows = await session.execute(
             select(ImageJob.template_key, func.count())
-            .where(ImageJob.template_key.in_(wanted))
+            .where(
+                ImageJob.template_key.in_(wanted),
+                ImageJob.purpose == "user",
+            )
             .group_by(ImageJob.template_key)
         )
         return {

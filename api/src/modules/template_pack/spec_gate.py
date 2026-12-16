@@ -29,6 +29,7 @@ from core.reference_limits import check_reference_duration
 from core.template_spec import (
     EXECUTION_PROMPT_LIMIT,
     MAX_SLOT_REFS,
+    FrameSpec,
     InputSlot,
     SpecGroup,
     TemplateSpec,
@@ -43,6 +44,7 @@ from core.template_spec import (
 from modules.template_pack.spec_catalog import (
     capability_label,
     effective_model_ids,
+    image_model_catalog,
     model_catalog,
 )
 from modules.template_pack.spec_schema import TemplateSpecIn
@@ -72,6 +74,8 @@ class PublishSnapshot:
     prompt: str
     slots: tuple[InputSlot, ...]
     groups: tuple[SpecGroup, ...]
+    frame_candidate_count: int = 3
+    frame_image_model: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,12 +117,24 @@ def to_core(payload: TemplateSpecIn) -> TemplateSpec:
                 empty_text=slot.empty_text,
                 empty_text_from_anchor=slot.empty_text_from_anchor,
                 position=slot.position,
+                frame=(
+                    FrameSpec(
+                        video_slot_key=slot.frame.video_slot_key,
+                        time_sec=slot.frame.time_sec,
+                        target_slot_key=slot.frame.target_slot_key,
+                        prompt=slot.frame.prompt,
+                    )
+                    if slot.frame is not None
+                    else None
+                ),
             )
             for slot in payload.slots
         ),
         attributes=dict(payload.attributes),
         demo_asset_id=payload.demo_asset_id,
         groups=tuple(SpecGroup(key=group.key, label=group.label) for group in payload.groups),
+        frame_candidate_count=payload.frame_candidate_count,
+        frame_image_model=payload.frame_image_model,
     )
 
 
@@ -164,6 +180,7 @@ def _base_checks(spec: TemplateSpec) -> tuple[CheckSpec, ...]:
     return (
         ("spec_invalid", "prompt", lambda: validate_spec(spec)),
         ("model_invalid", "model", lambda: _check_model(spec)),
+        ("frame_config", "frameImageModel", lambda: _check_frame_config(spec)),
         ("required_slot_refs", "slots", lambda: validate_required_slot_refs(spec)),
         ("optional_slot_refs", "slots", lambda: validate_optional_slot_refs(spec)),
     )
@@ -188,6 +205,11 @@ def _asset_checks(
             "fixed_asset_duration",
             "slots",
             lambda: _check_fixed_durations(session, actor, spec),
+        ),
+        (
+            "frame_times",
+            "slots",
+            lambda: _check_frame_times(session, actor, spec),
         ),
         (
             "demo_asset_unreadable",
@@ -296,6 +318,8 @@ async def review_publish(
             prompt=prompt,
             slots=inlined_slots,
             groups=spec.groups,
+            frame_candidate_count=spec.frame_candidate_count,
+            frame_image_model=spec.frame_image_model,
         ),
     )
 
@@ -341,7 +365,8 @@ def _check_executable(spec: TemplateSpec) -> None:
     missing = [
         slot.label.strip() or slot.key
         for slot in spec.slots
-        if slot.type in ("image", "video")
+        if slot.frame is None
+        and slot.type in ("image", "video")
         and slot.binding == "user"
         and not slot.tag_ids
     ]
@@ -385,6 +410,22 @@ async def _check_model(spec: TemplateSpec) -> None:
         if model is None:
             raise BadRequest(f"模型不存在或未启用：{model_id}")
         _check_model_params(spec, model)
+
+
+def _check_frame_config(spec: TemplateSpec) -> None:
+    """含帧模板的模型约束：帧生图模型必须可用且能收 ≥2 张参考图；模板模型均为视频。"""
+    if not any(slot.frame is not None for slot in spec.slots):
+        return
+    image_model = image_model_catalog().get(spec.frame_image_model)
+    if image_model is None:
+        raise BadRequest("帧生图模型未选择或不可用")
+    if image_model.max_references < 2:
+        raise BadRequest("帧替换需要生图模型至少支持 2 张参考图")
+    catalog = model_catalog()
+    for model_id in effective_model_ids(spec.model, spec.allowed_models):
+        model = catalog.get(model_id)
+        if model is not None and model.capability != "video":
+            raise BadRequest(f"含帧插槽的模板只能使用视频模型：{model_id}")
 
 
 def _check_model_params(spec: TemplateSpec, model: ModelSummary) -> None:
@@ -480,6 +521,44 @@ async def _check_fixed_durations(
                 limit=model.reference_durations.get(kind),
                 accumulated=totals[kind],
                 prefix=f"模型 {model.label} 的槽位「{slot.label or slot.key}」：",
+            )
+
+
+async def _check_frame_times(
+    session: AsyncSession, actor: CurrentUser, spec: TemplateSpec
+) -> None:
+    """帧时间点不能超过固定参考视频时长（时长已知时容许 +0.05s；未知跳过）。"""
+    frame_slots = [slot for slot in spec.slots if slot.frame is not None]
+    if not frame_slots:
+        return
+    by_key = {slot.key: slot for slot in spec.slots}
+    video_ids: list[str] = []
+    for slot in frame_slots:
+        frame = slot.frame
+        if frame is None:
+            continue
+        video_slot = by_key.get(frame.video_slot_key)
+        if video_slot is not None and video_slot.asset_id:
+            video_ids.append(video_slot.asset_id)
+    if not video_ids:
+        return
+    refs = await get_library_lookup().get_many(session, video_ids)
+    for slot in frame_slots:
+        frame = slot.frame
+        if frame is None:
+            continue
+        video_slot = by_key.get(frame.video_slot_key)
+        if video_slot is None or not video_slot.asset_id:
+            continue
+        ref = refs.get(video_slot.asset_id)
+        if ref is None or not ref.duration_ms:
+            continue
+        limit = ref.duration_ms / 1000
+        if frame.time_sec > limit + 0.05:
+            label = slot.label.strip() or slot.key
+            raise BadRequest(
+                f"帧插槽「{label}」的时间点 {frame.time_sec:g} 秒"
+                f"超出参考视频时长 {limit:g} 秒"
             )
 
 

@@ -1,6 +1,12 @@
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSessionStore } from '@/shared/access/session';
+import { libraryApi } from '@/entities/library/api/library.api';
 import type {
+  FrameBatchIn,
+  FrameBatchOut,
+  FrameBatchRetryIn,
+  FrameBatchSelectIn,
   SpecCompileIn,
   modules__template_pack__spec_schema__TagIn,
   modules__template_pack__spec_schema__TagParentIn,
@@ -9,7 +15,7 @@ import type {
   SpecDateField,
   SpecSortKey,
 } from '@/entities/template-spec/model/specFilters';
-import { specApi } from './spec.api';
+import { frameBatchPollInterval, specApi } from './spec.api';
 
 /** 列表与详情共用一个前缀；发布/停用会改状态，失效范围覆盖同前缀。 */
 export const specKeys = {
@@ -54,6 +60,163 @@ export function useSpecLimits() {
     queryFn: specApi.limits,
     staleTime: 10 * 60 * 1000,
   });
+}
+
+/** 帧候选批次的查询键：模板 key + 版本（列表）/批次 id（详情）/候选图。 */
+export const frameBatchKeys = {
+  all: (key: string) => ['template-specs', 'frame-batches', key] as const,
+  list: (key: string, version?: number | null) =>
+    ['template-specs', 'frame-batches', key, 'list', version ?? 'all'] as const,
+  detail: (key: string, batchId: string) =>
+    ['template-specs', 'frame-batches', key, 'detail', batchId] as const,
+  candidateImage: (key: string, batchId: string, candidateId: string) =>
+    ['template-specs', 'frame-batches', key, 'candidate-image', batchId, candidateId] as const,
+  framePreview: (assetId: string, timeSec: number) =>
+    ['library', 'frame-preview', assetId, timeSec] as const,
+};
+
+/** Blob → object URL（创建/撤销成对，组件卸载或数据变化时释放）。 */
+function useBlobObjectUrl(data: unknown): string | undefined {
+  const [url, setUrl] = useState<string | undefined>();
+  useEffect(() => {
+    if (!(data instanceof Blob)) {
+      setUrl(undefined);
+      return undefined;
+    }
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      setUrl(undefined);
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(data);
+    setUrl(objectUrl);
+    return () => {
+      if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(objectUrl);
+    };
+  }, [data]);
+  return url;
+}
+
+/** 某模板（某版本）的本人未过期/未丢弃批次列表（恢复用）。 */
+export function useFrameBatches(
+  key: string | null,
+  version?: number | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: frameBatchKeys.list(key ?? '', version),
+    queryFn: () => specApi.listFrameBatches(key ?? '', version ?? undefined),
+    enabled: enabled && Boolean(key),
+    staleTime: 5_000,
+  });
+}
+
+/**
+ * 帧候选批次详情。非终态（queued/running）每 3s 轮询，终态/过期/丢弃停止。
+ */
+export function useFrameBatch(
+  key: string | null,
+  batchId: string | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: frameBatchKeys.detail(key ?? '', batchId ?? ''),
+    queryFn: () => specApi.getFrameBatch(key ?? '', batchId ?? ''),
+    enabled: enabled && Boolean(key) && Boolean(batchId),
+    refetchInterval: query =>
+      frameBatchPollInterval(query.state.data as FrameBatchOut | undefined),
+  });
+}
+
+export function useCreateFrameBatch(key: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: FrameBatchIn) => specApi.createFrameBatch(key, payload),
+    onSuccess: batch => {
+      client.setQueryData(frameBatchKeys.detail(key, batch.id), batch);
+      void client.invalidateQueries({queryKey: frameBatchKeys.list(key, batch.specVersion)});
+    },
+  });
+}
+
+export function useSelectFrameBatch(key: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      batchId,
+      selections,
+    }: {
+      batchId: string;
+      selections: FrameBatchSelectIn['selections'];
+    }) => specApi.selectFrameBatch(key, batchId, {selections: selections ?? {}}),
+    onSuccess: batch => {
+      client.setQueryData(frameBatchKeys.detail(key, batch.id), batch);
+    },
+  });
+}
+
+export function useRetryFrameBatch(key: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      batchId,
+      candidateIds,
+    }: {
+      batchId: string;
+      candidateIds?: FrameBatchRetryIn['candidateIds'];
+    }) => specApi.retryFrameBatch(key, batchId, candidateIds ? {candidateIds} : {}),
+    onSuccess: batch => {
+      client.setQueryData(frameBatchKeys.detail(key, batch.id), batch);
+    },
+  });
+}
+
+export function useDiscardFrameBatch(key: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (batchId: string) => specApi.discardFrameBatch(key, batchId),
+    onSuccess: (_data, batchId) => {
+      client.removeQueries({queryKey: frameBatchKeys.detail(key, batchId)});
+      void client.invalidateQueries({queryKey: frameBatchKeys.all(key)});
+    },
+  });
+}
+
+/** 候选帧图片 blob → object URL（owner/未过期才可读）。 */
+export function useFrameCandidateImage(
+  key: string | null,
+  batchId: string | null,
+  candidateId: string | null,
+  enabled = true,
+) {
+  const query = useQuery({
+    queryKey: frameBatchKeys.candidateImage(
+      key ?? '',
+      batchId ?? '',
+      candidateId ?? '',
+    ),
+    queryFn: () =>
+      specApi.frameCandidateImage(key ?? '', batchId ?? '', candidateId ?? ''),
+    enabled: enabled && Boolean(key) && Boolean(batchId) && Boolean(candidateId),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  return {url: useBlobObjectUrl(query.data), ...query};
+}
+
+/** 模板库帧源预览：`libraryApi.frame(assetId, timeSec)` blob → object URL。 */
+export function useFramePreview(
+  assetId: string | null,
+  timeSec: number | null,
+  enabled = true,
+) {
+  const query = useQuery({
+    queryKey: frameBatchKeys.framePreview(assetId ?? '', timeSec ?? 0),
+    queryFn: () => libraryApi.frame(assetId ?? '', timeSec ?? 0),
+    enabled: enabled && Boolean(assetId) && timeSec !== null,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  return {url: useBlobObjectUrl(query.data), ...query};
 }
 
 /** 模板库（填表）的两个集合：已发布、测试中。 */

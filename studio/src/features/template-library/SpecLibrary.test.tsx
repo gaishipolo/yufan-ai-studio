@@ -4,11 +4,12 @@ import {fireEvent, render, screen, waitFor, within} from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import type {TagOut, TemplateSpecOut} from '@/shared/api/schema';
+import type {FrameBatchOut, TagOut, TemplateSpecOut} from '@/shared/api/schema';
 import {useSessionStore} from '@/shared/access/session';
 import {formatDate, formatDateTime} from '@/shared/lib/format';
 import {SpecLibrary} from './SpecLibrary';
 import {confirmStillValid} from './submitGuard';
+import {frameBatchStorageKey, frameSignature} from './frameBatches';
 
 const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, publishedStatusCalls, publishedQueryCalls, testingState, tagState, estimateState, rangeState, videoItems} = vi.hoisted(() => ({
   compileMock: vi.fn(),
@@ -50,6 +51,23 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
   rangeState: {
     current: {isPending: false, error: null as unknown, data: undefined as unknown},
     calls: [] as [string | null, number | null, string[]][],
+  },
+}));
+
+const frameMockState = vi.hoisted(() => ({
+  batch: null as FrameBatchOut | null,
+  batches: [] as FrameBatchOut[],
+  calls: {
+    create: [] as unknown[],
+    select: [] as unknown[],
+    retry: [] as unknown[],
+    discard: [] as string[],
+  },
+  impl: {
+    create: null as null | ((payload: unknown) => Promise<FrameBatchOut>),
+    select: null as null | ((payload: unknown) => Promise<FrameBatchOut>),
+    retry: null as null | ((payload: unknown) => Promise<FrameBatchOut>),
+    discard: null as null | ((batchId: string) => Promise<null>),
   },
 }));
 
@@ -98,6 +116,47 @@ vi.mock('@/entities/template-spec/api/spec.queries', () => ({
     rangeState.calls.push([key, version, models]);
     return rangeState.current;
   },
+  useFrameBatches: (_key: string | null, _version: number | null, enabled = true) => ({
+    data: enabled ? frameMockState.batches : undefined,
+  }),
+  useFrameBatch: (_key: string | null, batchId: string | null, enabled = true) => ({
+    data: enabled && batchId ? frameMockState.batch : undefined,
+    isError: false,
+  }),
+  useCreateFrameBatch: () => ({
+    mutateAsync: async (payload: unknown) => {
+      frameMockState.calls.create.push(payload);
+      if (!frameMockState.impl.create) throw new Error('no create impl');
+      return frameMockState.impl.create(payload);
+    },
+    isPending: false,
+  }),
+  useSelectFrameBatch: () => ({
+    mutateAsync: async (payload: unknown) => {
+      frameMockState.calls.select.push(payload);
+      if (frameMockState.impl.select) return frameMockState.impl.select(payload);
+      return frameMockState.batch as FrameBatchOut;
+    },
+    isPending: false,
+  }),
+  useRetryFrameBatch: () => ({
+    mutateAsync: async (payload: unknown) => {
+      frameMockState.calls.retry.push(payload);
+      if (frameMockState.impl.retry) return frameMockState.impl.retry(payload);
+      return frameMockState.batch as FrameBatchOut;
+    },
+    isPending: false,
+  }),
+  useDiscardFrameBatch: () => ({
+    mutateAsync: async (batchId: string) => {
+      frameMockState.calls.discard.push(batchId);
+      if (frameMockState.impl.discard) return frameMockState.impl.discard(batchId);
+      return null;
+    },
+    isPending: false,
+  }),
+  useFramePreview: () => ({url: 'blob:frame-preview'}),
+  useFrameCandidateImage: () => ({url: 'blob:candidate'}),
 }));
 
 vi.mock('@/entities/task/api/task.queries', () => ({
@@ -285,6 +344,11 @@ const TEMPLATE_TAGS: TagOut[] = [
 ];
 
 beforeEach(() => {
+  sessionStorage.clear();
+  frameMockState.batch = null;
+  frameMockState.batches = [];
+  frameMockState.calls = {create: [], select: [], retry: [], discard: []};
+  frameMockState.impl = {create: null, select: null, retry: null, discard: null};
   specState.current = SPEC;
   testingState.current = null;
   tagState.current = TEMPLATE_TAGS;
@@ -1505,5 +1569,265 @@ describe('模板库：日期排序与筛选', () => {
       expect(options?.dateFrom).toBeUndefined();
       expect(options?.dateTo).toBeUndefined();
     });
+  });
+});
+
+
+describe('模板库 · 帧替换（候选帧面板 + compile/submit）', () => {
+  const AGNES_IMAGE = {
+    id: 'agnes-image-2.5-flash',
+    label: 'Agnes · Image 2.5 Flash',
+    capability: 'image',
+    provider: 'agnes',
+    isDefault: true,
+    maxReferences: 4,
+    referenceKinds: ['image'],
+    paramSchema: {},
+  };
+
+  const FRAME_SPEC: TemplateSpecOut = {
+    ...SPEC,
+    id: 's-frame',
+    key: 'frame-replace',
+    name: '帧替换模板',
+    latest: {
+      version: 3,
+      model: 'libtv-wan3-replacement',
+      allowedModels: [],
+      params: {durationSec: 5},
+      prompt: '原片 {{Mixed 1}} 主图 {{Mixed 2}} 帧 {{Mixed 3}}',
+      frameCandidateCount: 3,
+      frameImageModel: 'agnes-image-2.5-flash',
+      slots: [
+        {
+          key: 'source',
+          type: 'video',
+          binding: 'fixed',
+          assetId: 'a9',
+          minCount: 1,
+          maxCount: 1,
+          label: '原片',
+          tagIds: [],
+          position: 0,
+        },
+        {
+          key: 'hero',
+          type: 'image',
+          binding: 'user',
+          refMode: 'mixed',
+          minCount: 1,
+          maxCount: 1,
+          label: '主图',
+          tagIds: [],
+          position: 1,
+        },
+        {
+          key: 'frame_1',
+          type: 'image',
+          binding: 'user',
+          refMode: 'mixed',
+          minCount: 1,
+          maxCount: 1,
+          label: '帧替换',
+          tagIds: [],
+          position: 2,
+          frame: {
+            videoSlotKey: 'source',
+            timeSec: 1.5,
+            targetSlotKey: 'hero',
+            prompt: '把背景换成海边',
+          },
+        },
+      ],
+    },
+  };
+
+  function frameBatch(overrides: Partial<FrameBatchOut> = {}): FrameBatchOut {
+    return {
+      id: 'b1',
+      specKey: 'frame-replace',
+      specVersion: 3,
+      status: 'succeeded',
+      imageModel: 'agnes-image-2.5-flash',
+      candidateCount: 3,
+      ownerId: 'u1',
+      error: '',
+      selections: {},
+      frames: [
+        {
+          frameSlotKey: 'frame_1',
+          frameIndex: 0,
+          timeSec: 1.5,
+          targetSlotKey: 'hero',
+          prompt: '把背景换成海边',
+          candidates: [
+            {
+              id: 'c1',
+              frameSlotKey: 'frame_1',
+              frameIndex: 0,
+              candidateIndex: 0,
+              status: 'succeeded',
+              imageJobId: 'job-c1',
+              mimeType: 'image/png',
+              sizeBytes: 100,
+              width: 32,
+              height: 32,
+              error: '',
+              attempts: 0,
+              createdAt: '2026-12-16T00:00:00Z',
+              updatedAt: '2026-12-16T00:00:00Z',
+            },
+          ],
+        },
+      ],
+      createdAt: '2026-12-16T00:00:00Z',
+      expiresAt: '2099-01-01T00:00:00Z',
+      ...overrides,
+    };
+  }
+
+  function useFrameModels() {
+    modelsMock.mockImplementation((capability: string) =>
+      capability === 'video' ? [LIBTV] : [AGNES_IMAGE],
+    );
+  }
+
+  beforeEach(() => {
+    useFrameModels();
+    compileMock.mockResolvedValue({
+      version: 3,
+      model: 'libtv-wan3-replacement',
+      prompt: '原片 {{Mixed 1}} 主图 {{Mixed 2}} 帧 {{Mixed 3}}',
+      params: {durationSec: 5, aspectRatio: '9:16'},
+      referenceLibraryIds: ['a1'],
+      textLibraryIds: [],
+      frameReferenceIds: ['c1'],
+    });
+  });
+
+  it('帧模板渲染帧槽候选面板；随机档禁用并提示；未选候选提交被拦截', async () => {
+    const user = userEvent.setup();
+    specState.current = FRAME_SPEC;
+    renderLibrary();
+    await fillRequiredSlot(user);
+
+    expect(await screen.findByText('帧替换候选')).toBeInTheDocument();
+    expect(screen.getByText('把背景换成海边')).toBeInTheDocument();
+    expect(screen.getAllByText('含帧插槽的模板不支持随机档').length).toBeGreaterThan(0);
+    const random = within(screen.getByRole('radiogroup', {name: '随机性'})).getByRole(
+      'radio',
+      {name: '随机'},
+    );
+    expect(random).toBeDisabled();
+    expect(random).toHaveAttribute('title', '含帧插槽的模板不支持随机档');
+
+    // 未选候选帧：点生成被拦截（不打开确认框、不调 compile）
+    await user.click(screen.getByRole('button', {name: /生成视频/}));
+    expect(await screen.findByText('请为每帧选择一张候选新帧')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(compileMock).not.toHaveBeenCalled();
+    expect(createTaskMock).not.toHaveBeenCalled();
+  });
+
+  it('选中候选后 compile 带 frameSelections、提交 payload 带 frameReferenceIds、确认框含帧行', async () => {
+    const user = userEvent.setup();
+    specState.current = FRAME_SPEC;
+    const version = FRAME_SPEC.latest!;
+    const key = frameBatchStorageKey(
+      FRAME_SPEC.key,
+      version.version,
+      frameSignature(version),
+    );
+    sessionStorage.setItem(key, 'b1');
+    frameMockState.batch = frameBatch();
+    renderLibrary();
+    await fillRequiredSlot(user);
+
+    const tile = await screen.findByRole('button', {name: '第 1 帧候选 1'});
+    await user.click(tile);
+    await waitFor(() =>
+      expect(frameMockState.calls.select).toEqual([
+        {batchId: 'b1', selections: {frame_1: 'c1'}},
+      ]),
+    );
+    expect(tile).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', {name: /生成视频/}));
+    const dialog = await screen.findByRole('dialog', {name: '确认生成视频？'});
+    expect(dialog).toHaveTextContent('帧替换 · 帧 1');
+    expect(dialog).toHaveTextContent('已选候选（c1）');
+    await user.click(within(dialog).getByRole('button', {name: '生成视频'}));
+
+    await waitFor(() => expect(compileMock).toHaveBeenCalledTimes(1));
+    const compilePayload = compileMock.mock.calls[0][0] as {
+      key: string;
+      payload: {frameSelections?: Record<string, string>; slotValues?: Record<string, string[]>};
+    };
+    expect(compilePayload.key).toBe('frame-replace');
+    expect(compilePayload.payload.frameSelections).toEqual({frame_1: 'c1'});
+    expect(compilePayload.payload.slotValues).toEqual({hero: ['a1']});
+
+    await waitFor(() => expect(createTaskMock).toHaveBeenCalledTimes(1));
+    const taskPayload = createTaskMock.mock.calls[0][0] as {
+      frameReferenceIds?: string[];
+      referenceLibraryIds?: string[];
+    };
+    expect(taskPayload.frameReferenceIds).toEqual(['c1']);
+    expect(taskPayload.referenceLibraryIds).toEqual(['a1']);
+  });
+
+  it('sessionStorage 的批次 selections 恢复回填并进入 compile payload', async () => {
+    const user = userEvent.setup();
+    specState.current = FRAME_SPEC;
+    const version = FRAME_SPEC.latest!;
+    const key = frameBatchStorageKey(
+      FRAME_SPEC.key,
+      version.version,
+      frameSignature(version),
+    );
+    sessionStorage.setItem(key, 'b1');
+    frameMockState.batch = frameBatch({selections: {frame_1: 'c1'}});
+    renderLibrary();
+    await fillRequiredSlot(user);
+
+    const tile = await screen.findByRole('button', {name: '第 1 帧候选 1'});
+    await waitFor(() => expect(tile).toHaveAttribute('aria-pressed', 'true'));
+
+    await user.click(screen.getByRole('button', {name: /生成视频/}));
+    const dialog = await screen.findByRole('dialog', {name: '确认生成视频？'});
+    await user.click(within(dialog).getByRole('button', {name: '生成视频'}));
+    await waitFor(() => expect(compileMock).toHaveBeenCalledTimes(1));
+    const compilePayload = compileMock.mock.calls[0][0] as {
+      payload: {frameSelections?: Record<string, string>};
+    };
+    expect(compilePayload.payload.frameSelections).toEqual({frame_1: 'c1'});
+  });
+
+  it('非帧模板不渲染帧候选面板，compile/submit 不带帧字段', async () => {
+    const user = userEvent.setup();
+    compileMock.mockResolvedValueOnce({
+      version: 3,
+      model: 'libtv-wan3-replacement',
+      prompt: '把原片里的商品换成 {{Mixed 1}}',
+      params: {durationSec: 5, aspectRatio: '9:16'},
+      referenceLibraryIds: [],
+      textLibraryIds: [],
+    });
+    renderLibrary();
+    await fillRequiredSlot(user);
+    expect(screen.queryByText('帧替换候选')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', {name: /生成视频/}));
+    const dialog = await screen.findByRole('dialog', {name: '确认生成视频？'});
+    await user.click(within(dialog).getByRole('button', {name: '生成视频'}));
+    await waitFor(() => expect(compileMock).toHaveBeenCalledTimes(1));
+    const compilePayload = compileMock.mock.calls[0][0] as {
+      payload: {frameSelections?: unknown};
+    };
+    expect('frameSelections' in compilePayload.payload).toBe(false);
+    await waitFor(() => expect(createTaskMock).toHaveBeenCalledTimes(1));
+    const taskPayload = createTaskMock.mock.calls[0][0] as {
+      frameReferenceIds?: unknown;
+    };
+    expect('frameReferenceIds' in taskPayload).toBe(false);
   });
 });

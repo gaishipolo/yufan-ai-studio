@@ -51,10 +51,12 @@ from infra.media_probe import (
     MAX_TEXT_BYTES,
     PREVIEW_VERSION,
     TEXT_EXTENSIONS,
+    MediaProbeError,
     create_browser_preview,
     create_large_preview,
     create_preview,
     decode_text,
+    extract_frame,
     inspect,
     text_excerpt,
 )
@@ -570,6 +572,35 @@ class LibraryService:
             size=None if preview else row.size_bytes,
             headers={"X-Content-Type-Options": "nosniff"} if is_text else None,
         )
+
+    async def frame(self, asset_id: str, actor: CurrentUser, time_sec: float) -> bytes:
+        """视频指定时间点截一帧 JPEG（模板封装截帧换元素 / 模板库帧源预览共用）。"""
+        row = await access.load_readable(self.session, asset_id, actor)
+        if row.state == "trash":
+            raise NotFound("回收站内的资产不提供预览与下载")
+        if row.kind != "video":
+            raise BadRequest("只有视频资产可以截帧")
+        if row.duration and time_sec > row.duration + 0.05:
+            raise BadRequest(
+                f"时间点 {time_sec:g} 秒超出视频时长 {row.duration:g} 秒"
+            )
+        if not row.storage_key:
+            raise NotFound("此资产没有原文件")
+        with tempfile.TemporaryDirectory(prefix="library-frame-") as folder:
+            source = Path(folder) / f"source{Path(row.storage_key).suffix or '.mp4'}"
+            try:
+                with source.open("wb") as handle:
+                    async for chunk in self.storage.iter_chunks(row.storage_key):
+                        handle.write(chunk)
+            except StorageError as exc:
+                raise NotFound("视频文件不存在或暂时不可读") from exc
+            target = Path(folder) / "frame.jpg"
+            try:
+                return await asyncio.to_thread(
+                    extract_frame, source, time_sec, target
+                )
+            except MediaProbeError as exc:
+                raise BadRequest(f"视频截帧失败：{exc}") from exc
 
     async def large(self, asset_id: str, actor: CurrentUser) -> Served:
         """悬浮大图：长边 1280 的派生 JPEG，**按摘要缓存**。

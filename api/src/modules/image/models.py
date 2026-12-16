@@ -29,6 +29,9 @@ class ImageJob(Base, TimestampMixin, UUIDMixin):
     #: （上限 160）原样当任务名传，两边显示要一样长。
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    #: 作业用途：`user` = 普通生图历史；`frame_candidate` = 模板帧候选内部作业
+    #: （不产生素材库资产、不在 /images 列表展示、不计模板使用次数，但计入用量/计费）。
+    purpose: Mapped[str] = mapped_column(String(24), default="user", nullable=False)
     #: 模板来源。直接生图是 NULL；模板库提交时冻结 key/version/name。
     template_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     template_version: Mapped[int | None] = mapped_column(Integer, nullable=True)

@@ -9,6 +9,14 @@ import type { MockRoute } from '../kernel';
 
 export const routes: MockRoute[] = [
   {
+    // 资产库视频截帧（模板封装截帧换元素 / 模板库帧源预览）：
+    // 真实 library mock 在 `modules/library/mock.ts`（不在 B2-B 改动清单），
+    // 这里按全局路由表补一条占位二进制响应。
+    method: 'GET',
+    pattern: /^\/library\/assets\/([^/]+)\/frame$/,
+    handler: () => 'mock://binary',
+  },
+  {
     method: 'GET',
     pattern: /^\/storyboards$/,
     handler: () => ({ items: db.storyboards, total: db.storyboards.length }),

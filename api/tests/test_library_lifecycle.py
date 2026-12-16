@@ -652,3 +652,107 @@ def test_restore_is_a_readable_conflict_when_a_duplicate_was_reuploaded(
 
     row = fetch_asset(first["id"])
     assert row is not None and row["state"] == "trash"
+
+
+def _insert_frame_batch(
+    owner_id: str,
+    asset_ids: list[str],
+    *,
+    status: str = "running",
+    expires_at: object | None = None,
+) -> str:
+    """造一条帧候选批次（inputs_json 冻结引用了这些资产）。"""
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    from modules.template_pack.models import TemplateFrameBatch
+
+    async def run() -> str:
+        from db.session import get_session_factory
+
+        async with get_session_factory()() as session:
+            row = TemplateFrameBatch(
+                owner_id=owner_id,
+                spec_key="lifecycle-frame-spec",
+                spec_version=1,
+                status=status,
+                image_model="agnes-image-2.5-flash",
+                candidate_count=1,
+                inputs_json=json.dumps(
+                    {
+                        "referenceAssetIds": asset_ids,
+                        "frames": [
+                            {
+                                "videoAssetId": "not-an-asset",
+                                "targetAssetId": asset_ids[0],
+                            }
+                        ],
+                    }
+                ),
+                expires_at=expires_at
+                if expires_at is not None
+                else datetime.now(UTC) + timedelta(hours=1),
+            )
+            session.add(row)
+            await session.commit()
+            return row.id
+
+    return asyncio.run(run())
+
+
+def _set_frame_batch_status(batch_id: str, status: str) -> None:
+    from sqlalchemy import update
+
+    from db.session import get_session_factory
+    from modules.template_pack.models import TemplateFrameBatch
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(TemplateFrameBatch)
+                .where(TemplateFrameBatch.id == batch_id)
+                .values(status=status)
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def test_purge_is_blocked_while_a_live_frame_batch_references_the_asset(
+    client: TestClient, api: str
+) -> None:
+    """长期存活的候选批次还捏着输入素材时，不能把素材彻底删掉。"""
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW)
+    asset = upload_image(client, api, owner_h, color="plum")
+    client.delete(f"{api}/library/assets/{asset['id']}", headers=owner_h)
+    batch_id = _insert_frame_batch(str(owner["id"]), [str(asset["id"])])
+
+    blocked = client.delete(f"{api}/library/trash/{asset['id']}", headers=owner_h)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["code"] == 40986
+    references = blocked.json()["details"]["references"]
+    assert any(batch_id in item for item in references), references
+
+    _set_frame_batch_status(batch_id, "discarded")
+    purged = client.delete(f"{api}/library/trash/{asset['id']}", headers=owner_h)
+    assert purged.status_code == 200, purged.text
+    assert fetch_asset(asset["id"]) is None
+
+
+def test_expired_frame_batch_does_not_block_purge(client: TestClient, api: str) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW)
+    asset = upload_image(client, api, owner_h, color="teal")
+    client.delete(f"{api}/library/assets/{asset['id']}", headers=owner_h)
+    _insert_frame_batch(
+        str(owner["id"]),
+        [str(asset["id"])],
+        status="succeeded",
+        expires_at=datetime.now(UTC) - timedelta(seconds=5),
+    )
+
+    purged = client.delete(f"{api}/library/trash/{asset['id']}", headers=owner_h)
+    assert purged.status_code == 200, purged.text

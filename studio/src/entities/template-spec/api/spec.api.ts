@@ -1,5 +1,9 @@
 import { api } from '@/shared/api/http';
 import type {
+  FrameBatchIn,
+  FrameBatchOut,
+  FrameBatchRetryIn,
+  FrameBatchSelectIn,
   SpecCompileIn,
   SpecCompileOut,
   SpecLimitsOut,
@@ -32,6 +36,29 @@ import type { SpecDateField, SpecSortKey } from '@/entities/template-spec/model/
 // 随机档后端总预算 180s（含一次可能 120s 的推理模型调用）；前端必须留出余量，
 // 否则浏览器先断、后端继续跑完并计费，用户再点一次就是第二次调用。
 export const COMPILE_TIMEOUT_MS = 210_000;
+
+/** 帧候选批次在排队/生成中时的轮询间隔。 */
+export const FRAME_BATCH_POLL_MS = 3000;
+
+/** 批次是否还需要轮询：queued/running 且未过期/未丢弃。 */
+export function shouldPollFrameBatch(
+  batch: FrameBatchOut | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (!batch) return false;
+  if (batch.status !== 'queued' && batch.status !== 'running') return false;
+  if (!batch.expiresAt) return true;
+  const expires = new Date(batch.expiresAt).getTime();
+  return Number.isNaN(expires) || expires > now;
+}
+
+/** react-query `refetchInterval` 用：非终态 3s，终态/过期停止。 */
+export function frameBatchPollInterval(
+  batch: FrameBatchOut | null | undefined,
+  now = Date.now(),
+): number | false {
+  return shouldPollFrameBatch(batch, now) ? FRAME_BATCH_POLL_MS : false;
+}
 
 export const specApi = {
   list: (params: {status?: string; keyword?: string; tagIds?: string[]; page?: number; pageSize?: number}) =>
@@ -100,6 +127,36 @@ export const specApi = {
     api.post<SpecCompileOut>(`/template-specs/${key}/compile`, payload, {
       timeout: COMPILE_TIMEOUT_MS,
     }),
+
+  /* ------------------------------------------------------------ 帧候选批次 */
+  createFrameBatch: (key: string, payload: FrameBatchIn) =>
+    api.post<FrameBatchOut>(`/template-specs/${key}/frame-batches`, payload),
+  listFrameBatches: (key: string, version?: number) =>
+    api.get<FrameBatchOut[]>(
+      `/template-specs/${key}/frame-batches`,
+      version !== undefined ? {version} : undefined,
+    ),
+  getFrameBatch: (key: string, batchId: string) =>
+    api.get<FrameBatchOut>(`/template-specs/${key}/frame-batches/${batchId}`),
+  selectFrameBatch: (key: string, batchId: string, payload: FrameBatchSelectIn) =>
+    api.post<FrameBatchOut>(
+      `/template-specs/${key}/frame-batches/${batchId}/select`,
+      payload,
+    ),
+  retryFrameBatch: (key: string, batchId: string, payload: FrameBatchRetryIn) =>
+    api.post<FrameBatchOut>(
+      `/template-specs/${key}/frame-batches/${batchId}/retry`,
+      payload,
+    ),
+  discardFrameBatch: (key: string, batchId: string) =>
+    api.delete<null>(`/template-specs/${key}/frame-batches/${batchId}`),
+  /** 候选帧图片（仅批次 owner、未过期/未丢弃）：JPEG/PNG Blob。 */
+  frameCandidateImage: (key: string, batchId: string, candidateId: string) =>
+    api.get<Blob>(
+      `/template-specs/${key}/frame-batches/${batchId}/candidates/${candidateId}/image`,
+      undefined,
+      {responseType: 'blob', timeout: 600_000},
+    ),
 
   /** 模板独立标签词表（与素材库词表互不影响）；计数口径随入口收窄。 */
   tags: (

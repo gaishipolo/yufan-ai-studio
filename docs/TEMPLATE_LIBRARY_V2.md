@@ -94,3 +94,49 @@ media_order、referenceBindings / fixedReferences）、`modules/template/pack_*`
 但只有作者能填表、编译、生成；其他用户点选时只看到“仅作者可测试”。
 卡片显示首次发布与最近更新日期（首次发布为空显示 `—`），工具栏支持按最近更新 / 首次发布
 筛选与排序。
+
+## 10. 帧替换流程（2026-12-16）
+
+模板含帧插槽（`slot.frame != null`）时，模板库在填表区为每个帧槽展示**帧候选面板**
+（`FrameSlotPanel`），流程如下。
+
+### 10.1 展示与生成前置
+
+- 面板展示：源帧预览（`GET /library/assets/{id}/frame?timeSec=…`，按字节点一次）、目标参考图槽
+  的槽位名（「目标参考图槽「主图」」）、帧提示词（作者写的 `frame.prompt`）；批次状态与候选网格。
+- **生成前置条件**（后端会再校验，前端提前禁用并说明）：
+  1. 所有目标参考图槽已填素材（「请先为参考图槽位「X」选择素材」）；
+  2. 必填槽位已填完（「请先填完必填槽位」）。
+- 含帧模板**不支持随机档**：随机性「随机」档置灰，并显示原因「含帧插槽的模板不支持随机档」
+  （后端 `useRandomPrompt` 同样 400）。
+- 「生成候选帧」→ 确认框展示「将为 N 帧 × M 张 = 共 T 次生图（模型：…），会消耗生图额度/费用，
+  不影响个人素材库。」；确认后调 `POST /template-specs/{key}/frame-batches`（`slotValues` 只需目标槽），
+  写入 `sessionStorage` 并每 3 秒轮询该批次直到终态。
+- 候选批次有 TTL（默认 24h）与每用户活跃批次上限（默认 2 个）；同帧模板「重新生成」会先丢弃旧批次。
+
+### 10.2 候选择一、重试、重新生成、丢弃
+
+- 每帧候选（3–5 张）单选：点击候选 → 本地立即选中（`aria-pressed`）+ `select` 同步服务端；
+  同步失败**不阻断本地选择**，面板内提示后再由提交时的 compile 服务端兜底校验。
+- 批次状态：`queued / running / succeeded / partial / failed`；过期/丢弃后禁用候选并提示，
+  同时清掉本地选择与 sessionStorage。
+- `partial / failed`：有失败候选时出现「重试失败项（k）」，确认后 `POST …/retry`（只重提 failed 候选，
+  重试次数有上限）；「重新生成」确认后先 `DELETE` 旧批次再新建；「丢弃」确认后 `DELETE` 批次并清本地记录。
+- **刷新恢复**：批次 id 存在 `sessionStorage` 的 `frame-batch:{specKey}:{version}:{frameSignature}`
+  （`frameSignature` 由帧槽 key/时间点/目标槽派生）；挂载时先读 sessionStorage 的批次并回填服务端
+  `selections`；没有或已失效时调 `GET …/frame-batches?version=` 取最新未过期/未丢弃批次恢复。
+
+### 10.3 提交与计费口径
+
+- 提交前校验：所有帧槽都选了候选、且批次有效；缺失时拦截并提示「请为每帧选择一张候选新帧」，
+  不打开确认框、不调 compile。
+- `compile` 入参带 `frameSelections`；确认框在参数行后追加帧行（`帧替换 · 帧 1：已选候选（#n）`）；
+  `compile` 出参的 `frameReferenceIds` 经 `toTaskPayload` 进入 `POST /tasks` 的 `frameReferenceIds`；
+  非帧模板不渲染帧面板、不带 `frameSelections`/`frameReferenceIds`，请求体与旧行为完全一致。
+- 候选生图消耗按真实生图模型计入用量/计费（`image_jobs.purpose='frame_candidate'`），
+  但**不进个人素材库/草稿箱、不出现在生图历史、也不抬高模板使用次数**；使用者只需既有
+  `template_pack:read` 与资产库读权限。
+- 任务受理时会把选中的候选字节复制为任务自己的快照（`task-frames/{task_id}/…`），
+  因此批次过期、丢弃或候选清理**不影响已受理任务**；任务删除时清理这些快照。
+- 选择是显式冻结的：`selections` 只是批次内的服务端状态，真正的冻结发生在 `compile` → 任务快照；
+  前端过滤不能替代服务端校验（归属、模板版本、候选状态、过期均以服务端为准）。

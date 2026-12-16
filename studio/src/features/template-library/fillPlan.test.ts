@@ -317,3 +317,126 @@ describe('fillPlan：封装包分发', () => {
     expect(result.patch).toEqual({});
   });
 });
+
+describe('fillPlan：帧槽（帧候选选择）', () => {
+  const frameSlot = (overrides: Partial<SpecSlotOut> = {}) =>
+    slot('frame_1', {
+      key: 'frame_1',
+      label: '帧替换',
+      tagIds: [],
+      frame: {videoSlotKey: 'source', timeSec: 1.5, targetSlotKey: 'hero', prompt: '换背景'},
+      ...overrides,
+    });
+  const frameVersion = (overrides: Partial<SpecVersionOut> = {}) =>
+    version(
+      [
+        slot('source', {type: 'video', binding: 'fixed', assetId: 'v1'}),
+        slot('hero', {label: '主图'}),
+        frameSlot(),
+      ],
+      {
+        prompt: '{{slot:source}} {{slot:hero}} {{slot:frame_1}}',
+        frameCandidateCount: 4,
+        frameImageModel: 'agnes-image-2.5-flash',
+        ...overrides,
+      },
+    );
+
+  it('submitValues 排除帧槽；missing 不计帧槽，未选候选进 missingFrames/frameSelectionMissing', () => {
+    const plan = buildFillPlan({
+      mode: 'custom',
+      values: {hero: ['a1'], frame_1: ['should-not-submit']},
+      slotModes: {},
+      slotTexts: {},
+      version: frameVersion(),
+    });
+
+    expect(plan.frameSlots.map(item => item.key)).toEqual(['frame_1']);
+    expect(plan.frameTemplate).toBe(true);
+    expect(plan.submitValues).toEqual({hero: ['a1']});
+    expect(plan.missing).toEqual([]);
+    expect(plan.missingFrames.map(item => item.key)).toEqual(['frame_1']);
+    expect(plan.frameSelectionMissing).toBe(true);
+    // fillSlots 含 hero + frame_1；未选候选不算已填
+    expect(plan.fillSlots.map(item => item.key)).toEqual(['hero', 'frame_1']);
+    expect(plan.filledCount).toBe(1);
+    expect(plan.progress).toBe(50);
+    expect(plan.frameConfirmLines).toEqual([
+      {label: '帧替换 · 帧 1', value: '未选择候选帧'},
+    ]);
+    // 帧槽不进 confirmSlots（由 frameConfirmLines 单独展示）
+    expect(plan.confirmSlots.map(line => line.label)).toEqual(['主图', 'source']);
+  });
+
+  it('选中候选后 missingFrames 清空，确认行展示候选 id', () => {
+    const plan = buildFillPlan({
+      mode: 'custom',
+      values: {hero: ['a1']},
+      slotModes: {},
+      slotTexts: {},
+      frameSelections: {frame_1: 'cand-1'},
+      version: frameVersion(),
+    });
+    expect(plan.missingFrames).toEqual([]);
+    expect(plan.frameSelectionMissing).toBe(false);
+    expect(plan.filledCount).toBe(2);
+    expect(plan.progress).toBe(100);
+    expect(plan.frameConfirmLines).toEqual([
+      {label: '帧替换 · 帧 1', value: '已选候选（cand-1）'},
+    ]);
+  });
+
+  it('buildCompilePayload 带 frameSelections（来自 plan 或 options），无帧模板不占键', () => {
+    const plan = buildFillPlan({
+      mode: 'custom',
+      values: {hero: ['a1']},
+      slotModes: {},
+      slotTexts: {},
+      frameSelections: {frame_1: 'cand-1'},
+      version: frameVersion(),
+    });
+    expect(buildCompilePayload(plan, {model: 'picked'})).toEqual({
+      slotValues: {hero: ['a1']},
+      useRandomPrompt: false,
+      version: 3,
+      model: 'picked',
+      frameSelections: {frame_1: 'cand-1'},
+    });
+    expect(
+      buildCompilePayload(plan, {model: 'picked', frameSelections: {frame_1: 'cand-2'}}),
+    ).toMatchObject({frameSelections: {frame_1: 'cand-2'}});
+
+    const noFrame = buildFillPlan({
+      mode: 'balanced',
+      values: {hero: ['a1']},
+      slotModes: {},
+      slotTexts: {},
+      version: version([slot('hero')]),
+    });
+    expect('frameSelections' in buildCompilePayload(noFrame, {model: 'picked'})).toBe(
+      false,
+    );
+  });
+
+  it('含帧模板禁用随机档：即使有可改写可选槽位也退回均衡', () => {
+    const withOptional = frameVersion({
+      slots: [
+        slot('source', {type: 'video', binding: 'fixed', assetId: 'v1'}),
+        slot('hero', {label: '主图'}),
+        slot('mood', {minCount: 0, emptyText: '默认情绪'}),
+        frameSlot(),
+      ],
+      prompt: '{{slot:source}} {{slot:hero}} {{slot:mood}} {{slot:frame_1}}',
+    });
+    const plan = buildFillPlan({
+      mode: 'random',
+      values: {},
+      slotModes: {},
+      slotTexts: {},
+      version: withOptional,
+    });
+    expect(plan.frameTemplate).toBe(true);
+    expect(plan.randomAvailable).toBe(false);
+    expect(plan.mode).toBe('balanced');
+  });
+});

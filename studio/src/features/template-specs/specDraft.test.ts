@@ -7,6 +7,7 @@ import {
   MAX_ALLOWED_MODELS,
   SLOT_TYPE_LABELS,
   authoredFingerprint,
+  blankFrameSlot,
   blankSlot,
   blankSpec,
   dropUserSelectableParams,
@@ -960,5 +961,144 @@ describe('nextGroupLabel', () => {
       {key: 'g2', label: '后景'},
     ];
     expect(nextGroupLabel(slots, groups)).toBe('封装槽位2');
+  });
+});
+
+
+describe('帧槽草稿支持', () => {
+  const FRAME_META = {
+    videoSlotKey: 'source',
+    timeSec: 1.5,
+    targetSlotKey: 'hero',
+    prompt: '把背景换成海边',
+  };
+
+  it('nextSlotKey 支持 frame 前缀并避开已有 frame_N', () => {
+    expect(nextSlotKey([], 'frame')).toBe('frame_1');
+    const slots = [
+      {...blankSlot(0), key: 'frame_1'},
+      {...blankSlot(1), key: 'frame_3'},
+    ];
+    expect(nextSlotKey(slots, 'frame')).toBe('frame_2');
+  });
+
+  it('blankFrameSlot 生成 image/user/mixed/必填/无标签的帧槽，并支持 frame 元数据', () => {
+    const slots = [{...blankSlot(0), key: 'frame_1'}];
+    const frameSlot = blankFrameSlot(FRAME_META, 2, slots);
+    expect(frameSlot).toMatchObject({
+      key: 'frame_2',
+      type: 'image',
+      binding: 'user',
+      refMode: 'mixed',
+      minCount: 1,
+      maxCount: 1,
+      tagIds: [],
+      position: 2,
+      frame: FRAME_META,
+    });
+    // 普通 blankSlot 也接受可选 frame 参数
+    const viaBlank = blankSlot(3, 'image', slots, '', FRAME_META);
+    expect(viaBlank.key).toBe('frame_2');
+    expect(viaBlank.frame).toEqual(FRAME_META);
+  });
+
+  it('帧槽不需要标签；referenceChips 自动包含帧槽编号', () => {
+    const hero = {...blankSlot(0), key: 'hero', label: '主图', minCount: 1, tagIds: ['tag-1']};
+    const frame = {
+      ...blankFrameSlot(FRAME_META, 1, [hero]),
+      key: 'frame_1',
+      label: '帧替换',
+    };
+    expect(slotsMissingTag([hero, frame])).toEqual([]);
+    const chips = referenceChips({...blankSpec(), slots: [hero, frame]});
+    expect(chips.map(chip => chip.token)).toEqual(['{{Mixed 1}}', '{{Mixed 2}}']);
+    expect(chips[1].label).toBe('帧替换');
+  });
+
+  it('renumberRefs 兼容帧槽在末尾：插入图片槽后帧编号顺延', () => {
+    const hero = {...blankSlot(0), key: 'hero', position: 0};
+    const frame = {...blankFrameSlot(FRAME_META, 1, [hero]), key: 'frame_1', position: 1};
+    const before = {
+      ...blankSpec(),
+      slots: [hero, frame],
+      prompt: '{{Mixed 1}} 与 {{Mixed 2}}',
+    };
+    const extra = {...blankSlot(1), key: 'extra', position: 1};
+    const next = [
+      {...hero, position: 0},
+      extra,
+      {...frame, position: 2},
+    ];
+    expect(renumberRefs(before, next).prompt).toBe('{{Mixed 1}} 与 {{Mixed 3}}');
+  });
+
+  it('authoredFingerprint 包含帧槽元数据与模板级帧字段；缺省与默认一致', () => {
+    const base = blankSpec();
+    const frame = {...blankFrameSlot(FRAME_META, 1, []), key: 'frame_1'};
+    const withFrame = {...base, slots: [frame]};
+    expect(authoredFingerprint(withFrame)).not.toBe(authoredFingerprint(base));
+    const changedTime = {
+      ...withFrame,
+      slots: [{...frame, frame: {...FRAME_META, timeSec: 2.5}}],
+    };
+    expect(authoredFingerprint(changedTime)).not.toBe(authoredFingerprint(withFrame));
+    const changedModel = {...withFrame, frameImageModel: 'agnes-image-2.5-flash'};
+    expect(authoredFingerprint(changedModel)).not.toBe(authoredFingerprint(withFrame));
+    const changedCount = {...withFrame, frameCandidateCount: 5};
+    expect(authoredFingerprint(changedCount)).not.toBe(authoredFingerprint(withFrame));
+    // 缺省字段与显式默认值等价
+    const explicit = {...base, frameCandidateCount: 3, frameImageModel: ''};
+    const missing = {...base};
+    delete missing.frameCandidateCount;
+    delete missing.frameImageModel;
+    expect(authoredFingerprint(missing)).toBe(authoredFingerprint(explicit));
+  });
+
+  it('fromSpecOut / fromCaseSnapshot 带上模板级帧字段与帧槽元数据', () => {
+    const frameSlot = {...blankFrameSlot(FRAME_META, 1, []), key: 'frame_1'};
+    const out = {
+      id: 'spec-1',
+      key: 'spec-1',
+      name: '帧模板',
+      description: '',
+      ownerId: 'u-1',
+      status: 'published',
+      revision: 2,
+      fingerprint: 'fp',
+      currentVersion: 1,
+      usageCount: 0,
+      createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-01T00:00:00Z',
+      latest: {
+        version: 1,
+        model: 'libtv-wan3-replacement',
+        params: {},
+        prompt: '{{Mixed 1}}',
+        slots: [frameSlot],
+        frameCandidateCount: 5,
+        frameImageModel: 'agnes-image-2.5-flash',
+        fingerprint: 'fp2',
+        publishedBy: 'u-1',
+        publishedAt: '2026-11-01T00:00:00Z',
+      },
+    } as TemplateSpecOut;
+    const fromLatest = fromSpecOut(out);
+    expect(fromLatest.frameCandidateCount).toBe(5);
+    expect(fromLatest.frameImageModel).toBe('agnes-image-2.5-flash');
+    expect(fromLatest.slots?.[0].frame).toEqual(FRAME_META);
+
+    const fromCase = fromCaseSnapshot(
+      {
+        model: 'm',
+        prompt: '{{Mixed 1}}',
+        slots: [frameSlot],
+        frameCandidateCount: 4,
+        frameImageModel: 'agnes-image-2.5-flash',
+      },
+      {key: 'spec-new', name: '副本'},
+    );
+    expect(fromCase.frameCandidateCount).toBe(4);
+    expect(fromCase.frameImageModel).toBe('agnes-image-2.5-flash');
+    expect(fromCase.slots?.[0].frame).toEqual(FRAME_META);
   });
 });

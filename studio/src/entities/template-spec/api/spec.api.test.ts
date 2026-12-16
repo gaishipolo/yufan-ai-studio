@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {api} from '@/shared/api/http';
 import {REPEATED_ARRAY} from '@/shared/api/query-params';
 import {COMPILE_TIMEOUT_MS, specApi} from './spec.api';
-import {usePublishedSpecs} from './spec.queries';
+import {useFrameBatch, usePublishedSpecs} from './spec.queries';
 
 const queryMock = vi.hoisted(() => ({
   options: null as unknown,
@@ -205,5 +205,94 @@ describe('template spec api', () => {
         queryKey: ['template-specs', 'u_owner', 'published', 'testing'],
       }),
     ).toBeUndefined();
+  });
+});
+
+interface FrameQueryLike {
+  refetchInterval?: (query: {state: {data: unknown}}) => number | false;
+}
+
+describe('template spec api · 帧候选批次', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.post).mockResolvedValue({});
+    vi.mocked(api.get).mockResolvedValue({});
+    vi.mocked(api.delete).mockResolvedValue(null);
+  });
+
+  it('帧批次的创建/列表/详情/选择/重试/丢弃/候选图路径与参数', async () => {
+    await specApi.createFrameBatch('demo', {version: 3, slotValues: {hero: ['a1']}});
+    expect(api.post).toHaveBeenCalledWith('/template-specs/demo/frame-batches', {
+      version: 3,
+      slotValues: {hero: ['a1']},
+    });
+
+    await specApi.listFrameBatches('demo', 3);
+    expect(api.get).toHaveBeenCalledWith('/template-specs/demo/frame-batches', {
+      version: 3,
+    });
+    await specApi.listFrameBatches('demo');
+    expect(api.get).toHaveBeenLastCalledWith(
+      '/template-specs/demo/frame-batches',
+      undefined,
+    );
+
+    await specApi.getFrameBatch('demo', 'b1');
+    expect(api.get).toHaveBeenLastCalledWith(
+      '/template-specs/demo/frame-batches/b1',
+    );
+
+    await specApi.selectFrameBatch('demo', 'b1', {selections: {frame_1: 'c1'}});
+    expect(api.post).toHaveBeenLastCalledWith(
+      '/template-specs/demo/frame-batches/b1/select',
+      {selections: {frame_1: 'c1'}},
+    );
+
+    await specApi.retryFrameBatch('demo', 'b1', {candidateIds: ['c1']});
+    expect(api.post).toHaveBeenLastCalledWith(
+      '/template-specs/demo/frame-batches/b1/retry',
+      {candidateIds: ['c1']},
+    );
+
+    await specApi.discardFrameBatch('demo', 'b1');
+    expect(api.delete).toHaveBeenCalledWith(
+      '/template-specs/demo/frame-batches/b1',
+    );
+
+    await specApi.frameCandidateImage('demo', 'b1', 'c1');
+    expect(api.get).toHaveBeenLastCalledWith(
+      '/template-specs/demo/frame-batches/b1/candidates/c1/image',
+      undefined,
+      {responseType: 'blob', timeout: 600_000},
+    );
+  });
+
+  it('useFrameBatch 非终态每 3s 轮询，终态/过期/丢弃停止', () => {
+    useFrameBatch('demo', 'b1');
+    const options = lastQuery() as CapturedQuery & FrameQueryLike;
+    const interval = options.refetchInterval;
+    expect(interval).toBeTypeOf('function');
+    const at = (batch: unknown) => interval?.({state: {data: batch}});
+    expect(
+      at({
+        status: 'queued',
+        expiresAt: '2099-01-01T00:00:00Z',
+      }),
+    ).toBe(3000);
+    expect(
+      at({
+        status: 'running',
+        expiresAt: '2099-01-01T00:00:00Z',
+      }),
+    ).toBe(3000);
+    expect(at({status: 'succeeded', expiresAt: '2099-01-01T00:00:00Z'})).toBe(false);
+    expect(at({status: 'partial'})).toBe(false);
+    expect(at({status: 'failed'})).toBe(false);
+    expect(at({status: 'expired'})).toBe(false);
+    expect(at({status: 'discarded'})).toBe(false);
+    expect(
+      at({status: 'queued', expiresAt: '2020-01-01T00:00:00Z'}),
+    ).toBe(false);
+    expect(at(undefined)).toBe(false);
   });
 });

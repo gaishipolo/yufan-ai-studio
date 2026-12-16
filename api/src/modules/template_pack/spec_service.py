@@ -27,17 +27,20 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
-from core.exceptions import BadRequest, Conflict, NotFound, StateChanged
+from core.exceptions import BadRequest, Conflict, Forbidden, NotFound, StateChanged
 from core.param_schema import resolve_params
+from core.ports.frame_candidates import get_frame_reference_resolver
 from core.ports.library_lookup import get_library_lookup
 from core.ports.model_generation import ModelSummary, get_model_generation
 from core.ports.org_directory import user_names
 from core.ports.template_usage import template_usage_counts
 from core.reference_limits import check_reference_duration
 from core.template_spec import (
+    FRAME_CANDIDATE_MIN,
     CompiledRequest,
     FilledAsset,
     FilledSlot,
+    FrameSpec,
     InputSlot,
     TemplateSpec,
     compile_spec,
@@ -73,6 +76,7 @@ from modules.template_pack.spec_schema import (
     SpecCompileIn,
     SpecCompileOut,
     SpecDateField,
+    SpecFrameIn,
     SpecGroupIn,
     SpecPublishOut,
     SpecSlotOut,
@@ -120,6 +124,38 @@ def _slot_out(row: TemplateSpecSlot) -> SpecSlotOut:
         empty_text=row.empty_text or "",
         empty_text_from_anchor=row.empty_text_from_anchor,
         position=row.position,
+        frame=_frame_in(row.frame),
+    )
+
+
+def _frame_in(data: Mapping[str, Any] | None) -> SpecFrameIn | None:
+    """快照 JSON（camelCase 或 snake_case）→ 出参帧元数据；老行为 NULL → None。"""
+    if not data:
+        return None
+    return SpecFrameIn.model_validate(data)
+
+
+def _frame_data(frame: FrameSpec | None) -> dict[str, Any] | None:
+    """core FrameSpec → 快照 JSON（camelCase，与草稿/契约同形）。"""
+    if frame is None:
+        return None
+    return {
+        "videoSlotKey": frame.video_slot_key,
+        "timeSec": frame.time_sec,
+        "targetSlotKey": frame.target_slot_key,
+        "prompt": frame.prompt,
+    }
+
+
+def _frame_core(data: Mapping[str, Any] | None) -> FrameSpec | None:
+    frame = _frame_in(data)
+    if frame is None:
+        return None
+    return FrameSpec(
+        video_slot_key=frame.video_slot_key,
+        time_sec=frame.time_sec,
+        target_slot_key=frame.target_slot_key,
+        prompt=frame.prompt,
     )
 
 
@@ -152,6 +188,16 @@ def _spec_out(
 ) -> TemplateSpecOut:
     authored = TemplateSpecIn.model_validate(head.draft) if head.draft else None
     draft = authored if include_draft else None
+    frame_candidate_count = (
+        authored.frame_candidate_count
+        if authored is not None
+        else (latest.frame_candidate_count if latest is not None else FRAME_CANDIDATE_MIN)
+    )
+    frame_image_model = (
+        authored.frame_image_model
+        if authored is not None
+        else (latest.frame_image_model if latest is not None else "")
+    )
     return TemplateSpecOut(
         id=head.id,
         key=head.spec_key,
@@ -172,6 +218,8 @@ def _spec_out(
         demo_asset_id=(authored.demo_asset_id if authored is not None else None),
         tag_ids=list(head.tag_ids or ()),
         usage_count=0,
+        frame_candidate_count=frame_candidate_count,
+        frame_image_model=frame_image_model,
         latest=(
             SpecVersionOut(
                 version=latest.version,
@@ -185,6 +233,8 @@ def _spec_out(
                 demo_asset_id=latest.demo_asset_id,
                 slots=[_slot_out(slot) for slot in slots],
                 groups=_group_outs(slots),
+                frame_candidate_count=latest.frame_candidate_count,
+                frame_image_model=latest.frame_image_model or "",
                 fingerprint=latest.fingerprint,
                 published_by=latest.published_by,
                 published_at=latest.published_at,
@@ -322,6 +372,8 @@ async def _hide_testing_content(
     for item in foreign:
         item.draft = None
         item.demo_asset_id = None  # 草稿里的展示案例也不外露
+        item.frame_candidate_count = FRAME_CANDIDATE_MIN
+        item.frame_image_model = ""
         latest = item.latest
         if latest is None:
             continue
@@ -572,6 +624,8 @@ async def publish(
         # random_prompt 是死字段：历史行保留旧值，新版本不再写（2026-11-28 W5）。
         random_prompt="",
         demo_asset_id=payload.demo_asset_id,
+        frame_candidate_count=snapshot.frame_candidate_count,
+        frame_image_model=snapshot.frame_image_model,
         fingerprint=fingerprint,
         published_by=actor.id,
     )
@@ -602,6 +656,7 @@ async def publish(
                 empty_text=slot.empty_text,
                 empty_text_from_anchor=slot.empty_text_from_anchor,
                 position=slot.position,
+                frame=_frame_data(slot.frame),
             )
         )
     head.current_version = version
@@ -985,6 +1040,8 @@ def _check_random_request(spec: TemplateSpec, payload: SpecCompileIn) -> None:
     这两条是给其他 API 调用方的最后一道：随机档的语义是「每一个可选槽位都由
     模型写兜底文案」，同时送素材或改写文案就变成「半随机」，而界面看不出来。
     """
+    if any(slot.frame is not None for slot in spec.slots):
+        raise BadRequest("含帧插槽的模板不支持随机档")
     if payload.slot_text_overrides:
         raise BadRequest(
             "随机档不能同时提交改写的未选时文案：一格只能有一种说法；"
@@ -1038,6 +1095,8 @@ async def spec_of_version(
         params=dict(row.params or {}),
         prompt=row.prompt,
         slots=tuple(_slot_core(item) for item in slots),
+        frame_candidate_count=row.frame_candidate_count,
+        frame_image_model=row.frame_image_model or "",
     )
 
 
@@ -1102,6 +1161,18 @@ async def compile_for(
         payload.slot_values,
         model=model_catalog().get(chosen),
     )
+    frame_slots = [slot for slot in ordered_slots(spec) if slot.frame is not None]
+    if frame_slots:
+        fills.update(
+            await _resolve_frame_fills(
+                session,
+                actor,
+                spec_key=head.spec_key,
+                version=version_no,
+                frame_slots=frame_slots,
+                selections=payload.frame_selections,
+            )
+        )
 
     if payload.use_random_prompt:
         # 随机档要等一次外部模型调用（最长 45s）。先结束只读事务，
@@ -1134,6 +1205,66 @@ async def compile_for(
             "少填几张参考图或缩短描述"
         )
     return _compile_out(version_no, compiled, spec, fills)
+
+
+async def _resolve_frame_fills(
+    session: AsyncSession,
+    actor: CurrentUser,
+    *,
+    spec_key: str,
+    version: int,
+    frame_slots: Sequence[InputSlot],
+    selections: Mapping[str, str],
+) -> dict[str, FilledSlot]:
+    """校验 `frameSelections`（候选归属/版本/状态/有效期）并合成帧槽 fills。"""
+    known = {slot.key for slot in frame_slots}
+    unknown = sorted(set(selections) - known)
+    if unknown:
+        raise BadRequest(f"未知帧槽位：{'、'.join(unknown)}")
+    missing = [
+        slot.label.strip() or slot.key
+        for slot in frame_slots
+        if not (selections.get(slot.key) or "").strip()
+    ]
+    if missing:
+        raise BadRequest(f"请为每个帧插槽选择候选帧：{'、'.join(missing)}")
+    ids = [str(selections[slot.key]).strip() for slot in frame_slots]
+    resolver = get_frame_reference_resolver()
+    infos = await resolver.resolve(session, actor.id, ids)
+    now = utcnow()
+    fills: dict[str, FilledSlot] = {}
+    for slot in frame_slots:
+        candidate_id = str(selections[slot.key]).strip()
+        info = infos.get(candidate_id)
+        label = slot.label.strip() or slot.key
+        if info is None:
+            raise BadRequest(f"帧插槽「{label}」选择的候选帧不存在或已失效")
+        if info.owner_id != actor.id:
+            raise Forbidden(f"无权使用帧插槽「{label}」选择的候选帧")
+        if info.template_key != spec_key or info.template_version != version:
+            raise BadRequest(f"帧插槽「{label}」选择的候选帧不属于当前模板版本")
+        if info.frame_slot_key != slot.key:
+            raise BadRequest(f"帧插槽「{label}」选择的候选帧与该帧槽位不匹配")
+        if info.status != "succeeded":
+            raise BadRequest(f"帧插槽「{label}」选择的候选帧尚未生成成功")
+        if info.batch_status in ("expired", "discarded"):
+            raise BadRequest(f"帧插槽「{label}」选择的候选帧批次已失效")
+        expires = info.expires_at
+        if expires is not None and expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        if expires is not None and expires <= now:
+            raise BadRequest(f"帧插槽「{label}」选择的候选帧已过期")
+        fills[slot.key] = FilledSlot(
+            slot_key=slot.key,
+            assets=(
+                FilledAsset(
+                    asset_id=info.id,
+                    kind="image",
+                    name=label,
+                ),
+            ),
+        )
+    return fills
 
 
 def _checked_overrides(model_id: str, overrides: Mapping[str, Any]) -> dict[str, Any]:
@@ -1193,6 +1324,7 @@ def _slot_core(row: TemplateSpecSlot) -> InputSlot:
         # 但「读出来恒为 false」是埋雷：将来谁在编译路径上判它就会踩坑。
         empty_text_from_anchor=row.empty_text_from_anchor,
         position=row.position,
+        frame=_frame_core(row.frame),
     )
 
 
@@ -1302,5 +1434,6 @@ def _compile_out(
         params=dict(compiled.params),
         reference_library_ids=list(compiled.reference_ids),
         text_library_ids=list(compiled.text_ids),
+        frame_reference_ids=list(compiled.frame_reference_ids),
         slots=slots,
     )

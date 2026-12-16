@@ -33,6 +33,13 @@ PACK_GROUP_TYPES: tuple[SlotType, ...] = ("image", "video")
 MAX_SLOT_REFS = 10
 #: 单个版本最多几个槽位。防"把整本画册塞进一个模板"。
 MAX_SLOTS = 20
+#: 最多几个帧插槽（每个帧插槽对应一次「截帧换元素」）。
+MAX_FRAME_SLOTS = 3
+#: 单帧提示词的编写上限。
+MAX_FRAME_PROMPT = 500
+#: 帧候选数（每个帧插槽生成几张候选新帧）的允许范围与默认值。
+FRAME_CANDIDATE_MIN = 3
+FRAME_CANDIDATE_MAX = 5
 #: 一个槽位最多能圈几个标签（候选集范围）。标签树只有三档，但"产品 + 角色 +
 #: 某个具体词"这种组合是真实需求 —— 给个上限免得有人把整本词表塞进来。
 MAX_SLOT_TAGS = 20
@@ -63,6 +70,20 @@ EXECUTION_PROMPT_LIMIT = PROMPT_LIMITS_BY_CAPABILITY["video"]
 def prompt_limit_for_capability(capability: str | None) -> int:
     """取该能力的执行端点上上限；未知能力按视频（通用任务）兜底。"""
     return PROMPT_LIMITS_BY_CAPABILITY.get(capability or "", EXECUTION_PROMPT_LIMIT)
+
+
+@dataclass(frozen=True, slots=True)
+class FrameSpec:
+    """帧插槽的元数据：从某个固定视频的某个时间点截帧，换掉目标参考图槽位的内容。
+
+    帧插槽本身仍是一个普通的 `image / user / mixed / min=max=1` 槽位（见
+    `rules._validate_slot`），`frame` 只描述「截哪一帧、换谁、怎么换」。
+    """
+
+    video_slot_key: str
+    time_sec: float
+    target_slot_key: str
+    prompt: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +167,8 @@ class InputSlot:
     tag_ids: tuple[str, ...] = ()
     #: 排序，**就是编号顺序**。编号本身不落库，由它算出来。
     position: int = 0
+    #: 帧插槽元数据；非空即帧插槽（必须满足 `image/user/mixed/min=max=1` 等约束）。
+    frame: FrameSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,6 +227,10 @@ class TemplateSpec:
     #: 前端按段序回退成「封装槽位 1/2/…」。所以 `validate_spec` **不要求**
     #: groups 与 `slots[].group` 一一对应 —— 强校验会把所有老模板判成非法。
     groups: tuple[SpecGroup, ...] = ()
+    #: 每个帧插槽生成几张候选新帧（3–5；老模板 / 无帧模板默认 3）。
+    frame_candidate_count: int = FRAME_CANDIDATE_MIN
+    #: 帧替换生图使用的模型 id；无帧模板为空串（老模板默认）。
+    frame_image_model: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,3 +273,5 @@ class CompiledRequest:
     reference_ids: tuple[str, ...]
     text_ids: tuple[str, ...]
     slot_tokens: Mapping[str, tuple[str, ...]]
+    #: 帧插槽编译出的参考 id（顺序 = 帧槽顺序），追加在 `reference_ids` 之后。
+    frame_reference_ids: tuple[str, ...] = ()
