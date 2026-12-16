@@ -29,10 +29,11 @@ from core.ports.model_generation import (
     ModelSummary,
     SubmitSpec,
 )
+from core.reference_limits import ReferenceDuration
 from db.session import get_session_factory
 from generation.runner import get_runner
 from infra import get_model_router
-from infra.ai.base import Capability
+from infra.ai.base import Capability, reference_limits_of
 from modules.model_driver.kit.submission_guard import abandon_receipt
 from modules.model_driver.models import (
     KIND_MODEL_DRIVER,
@@ -358,11 +359,29 @@ class ModelGenerationFacade:
                 param_schema=dict(spec.param_schema),
                 description=spec.description,
                 max_references=spec.max_references,
+                reference_durations=self._reference_durations(spec.id),
                 replacement=spec.replacement,
                 aliases=spec.aliases,
             )
             for spec in get_model_router().public_models(wanted)
         )
+
+    @staticmethod
+    def _reference_durations(model_id: str) -> dict[str, ReferenceDuration]:
+        router = get_model_router()
+        try:
+            provider = router.provider_for(model_id, allow_fallback=False)
+        except Exception:  # noqa: BLE001 - 目录不因装配异常整体失败
+            return {}
+        durations: dict[str, ReferenceDuration] = {}
+        for kind, limit in reference_limits_of(provider, model_id).items():
+            if limit.min_seconds or limit.max_seconds or limit.max_total_seconds:
+                durations[kind] = ReferenceDuration(
+                    min_seconds=limit.min_seconds,
+                    max_seconds=limit.max_seconds,
+                    max_total_seconds=limit.max_total_seconds,
+                )
+        return durations
 
     def drivers(self) -> tuple[DriverSummary, ...]:
         return driver_summaries()

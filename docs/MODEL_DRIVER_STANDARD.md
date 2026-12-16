@@ -168,13 +168,17 @@ async def prepare_inputs(self, run_id: str, model: str = "") -> dict: ...   # �
 **合计口径必须单独声明**，不能靠逐份判推出来：供应商的表格同时写着「单张 15MB」
 和「整单 50MB」—— 五张满额就是 75MB，每张都合法而整体超限；时长同理，
 「总时长 2–12 秒」是合计，三段各 5 秒单看都合规。没有声明时就退回
-`modules/task/service.py` 的兜底 1–15 秒（LibTV「原片」的口径），**别把兜底
+`core/reference_limits.py` 的兜底 1–15 秒（原 `modules/task/service.py` 常量已上移；
+单段 1–15 秒、同类型合计 15 秒；2026-12-16 起 `libtv-seedance-2.5-flash` 显式声明
+参考视频单段 1–30 秒、同类合计 30 秒，其余模型仍走兜底），**别把兜底
 当成 Agnes 的规矩**：它比 Agnes 宽，会把 1.5 秒的音频放过去，到上游才 400。
 
 这份声明还会**经目录接口下发给前端**（`GET /models` 的 `referenceLimits`，
-按类型分组）。必须下发，因为 `max_references` 只是**总数**：「5 张图 + 3 段音频
+按类型分组）；参考时长秒数同样随 `referenceLimits` 下发（`minSeconds` /
+`maxSeconds` / `maxTotalSeconds`，0/缺省 = 未声明）。必须下发，因为 `max_references` 只是**总数**：「5 张图 + 3 段音频
 = 总数 8」的模型只给总数，用户加到第 6 张图时界面还说「还能再加」，提交才吃 400。
 前端据此逐类算余量，没声明的供应商拿空对象、退回只守总数。
+模板封装发布闸门与模板库编译使用同一份 `core/reference_limits.py` 判据校验槽位素材时长。
 
 **提示词里的素材指代由驱动自己翻**：`{{Mixed N}}` 是本项目的模板语法，上游不认识。
 `core.prompt_refs.translate_prompt_with()` 给的是**编号规则**（按类型各自从 1 开始，

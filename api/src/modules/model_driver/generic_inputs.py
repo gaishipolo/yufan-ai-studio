@@ -45,8 +45,11 @@ from pathlib import Path
 from typing import Any
 
 from core.exceptions import BadRequest, NotFound
+from core.logging import get_logger
+from core.reference_limits import check_reference_duration
 from infra import get_storage
-from infra.ai.base import GenerationRequest
+from infra.ai import get_model_router
+from infra.ai.base import GenerationRequest, ReferenceLimit, reference_limits_of
 from infra.archive import get_archive_storage, save_pointer
 from infra.archive.base import write_json
 from infra.archive.runs import check_id, relative_key, runs_root
@@ -57,6 +60,8 @@ from modules.model_driver.libtv.models import (
     resolve_libtv_resolution,
     validate_libtv_references,
 )
+
+logger = get_logger(__name__)
 
 __all__ = ["materialize"]
 
@@ -71,16 +76,6 @@ _SUFFIXES = {
 }
 _DEFAULT_SUFFIX = {"image": ".png", "video": ".mp4", "audio": ".wav"}
 _RATIOS = frozenset({"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"})
-
-#: 参考素材里**视频 / 音频**的时长门禁。单段 1–15 秒，且同类型总时长不超过 15 秒。
-#:
-#: 这条以前只是一句注释（2026-11-15 补的），代码只把时长记下来不校验，
-#: 于是用户能拿一个 3 秒的片段当「原片」提交 —— 上游拿到的就是一个 3 秒的
-#: 参考片段，而替换链的语义是「完整待编辑原片」，两者根本不是一回事，
-#: 生成出来的片子会静默地不对，却没有任何报错。百炼那条链有同样的门禁
-#: （`drivers/bailian.py::_validated_inputs`），两条链的契约应当一致。
-_MIN_REFERENCE_SECONDS = 1.0
-_MAX_REFERENCE_SECONDS = 15.0
 
 #: 计费模式。只有 LibTV 有两条队列（免费 / 积分加速），其余模型恒 `free`。
 #: 桥接层 `bridge.mjs` 读 `run.json` 的这个字段决定走哪一条 —— 写死 `free`
@@ -164,11 +159,26 @@ def _prompt_spec(
     return spec
 
 
+def _model_reference_limits(model_id: str) -> dict[str, ReferenceLimit]:
+    """物化期按模型解析参考素材限制；解析失败记 warning 并退回 1–15 兜底。"""
+    try:
+        provider = get_model_router().provider_for(model_id, allow_fallback=False)
+    except Exception:  # noqa: BLE001 - 物化兜底不因装配异常换一种失败方式
+        logger.warning(
+            "物化期解析供应商失败，参考素材时长按兜底 1–15 秒校验 model=%s",
+            model_id,
+        )
+        return {}
+    return reference_limits_of(provider, model_id)
+
+
 def _write_inputs(
     folder: Path,
     refs: Sequence[Mapping[str, Any]],
     blobs: Sequence[bytes],
     references: Sequence[dict[str, str]],
+    *,
+    reference_limits: Mapping[str, ReferenceLimit] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     entries: list[dict[str, Any]] = []
     metadata: dict[str, dict[str, Any]] = {}
@@ -180,13 +190,24 @@ def _write_inputs(
         target = folder / relative
         target.write_bytes(data)
         probe = inspect(target, target.suffix.lower())
-        # 视频/音频的素材时长必须落在 1–15 秒；输出时长由 prompt-spec 单独给。
+        # 视频/音频的素材时长必须落在模型声明/兜底区间内；输出时长由 prompt-spec 单独给。
         duration = (
             round(float(probe["duration"]), 3) if item["type"] in {"video", "audio"} else 0.0
         )
         if item["type"] in totals:
-            _check_reference_duration(item, duration, totals[item["type"]])
-            totals[item["type"]] += duration
+            # 必须报错而不是截断：用户提交的是「原片」，被悄悄截短后动作会静默丢失。
+            totals[item["type"]] = check_reference_duration(
+                kind_label="视频" if item["type"] == "video" else "音频",
+                label=str(
+                    item.get("name")
+                    or item.get("id")
+                    or item.get("file")
+                    or "参考素材"
+                ),
+                seconds=duration,
+                limit=(reference_limits or {}).get(item["type"]),
+                accumulated=totals[item["type"]],
+            )
         # `fps` 故意不给值：百炼的 `_validated_inputs` 在缺 fps 时会自己跑一次
         # ffprobe。写死 24 等于替用户伪造一份「帧率合规」的证据。
         meta = {
@@ -216,41 +237,6 @@ def _write_inputs(
             }
         )
     return entries, metadata
-
-
-def _check_reference_duration(
-    item: Mapping[str, str], duration: float, accumulated: float
-) -> None:
-    """视频 / 音频参考素材的时长门禁。
-
-    两道检查，缺一不可：
-
-    1. 单段 1–15 秒。短于 1 秒的片段给上游当参考没有意义（它连一个动作
-       都放不下）；超过 15 秒就超出了这条链能吃的长度。
-    2. 同类型总时长不超过 15 秒。两段各 9 秒的素材单看都合法，凑起来
-       18 秒就超了 —— 逐段检查查不出来。
-
-    这里**必须**报错而不是截断：用户提交的是「原片」，被悄悄截成前 15 秒
-    之后，成片里后一半的动作就没了，而用户从头到尾没收到任何提示。
-    """
-    label = item.get("name") or item.get("id") or item.get("file") or "参考素材"
-    kind = "视频" if item.get("type") == "video" else "音频"
-    if duration < _MIN_REFERENCE_SECONDS:
-        raise BadRequest(
-            f"{kind}参考素材「{label}」时长不足 {_MIN_REFERENCE_SECONDS:g} 秒"
-            f"（实测 {duration:g} 秒），请换一段更长的素材"
-        )
-    if duration > _MAX_REFERENCE_SECONDS:
-        raise BadRequest(
-            f"{kind}参考素材「{label}」时长超过 {_MAX_REFERENCE_SECONDS:g} 秒"
-            f"（实测 {duration:g} 秒），请裁短后再提交"
-        )
-    total = accumulated + duration
-    if total > _MAX_REFERENCE_SECONDS + 1e-6:
-        raise BadRequest(
-            f"{kind}参考素材总时长不能超过 {_MAX_REFERENCE_SECONDS:g} 秒"
-            f"（本次合计 {total:g} 秒），请减少素材数量"
-        )
 
 
 def _billing_mode(request: GenerationRequest) -> str:
@@ -336,6 +322,7 @@ async def materialize(request: GenerationRequest) -> None:
     # 而且参数错误本该在受理期就报给用户。
     references = _reference_index(refs)
     spec = _prompt_spec(request, references)
+    reference_limits = _model_reference_limits(request.model)
 
     folder = await asyncio.to_thread(_ensure_workspace, run_id)
     # 已经物化过（框架重试 / 启动恢复）就别重新下载一遍：归档里的回执可能
@@ -359,7 +346,12 @@ async def materialize(request: GenerationRequest) -> None:
             raise BadRequest("参考素材字节已丢失，请重新选择素材")
         blobs.append(data)
     entries, metadata = await asyncio.to_thread(
-        _write_inputs, folder, refs, blobs, references
+        _write_inputs,
+        folder,
+        refs,
+        blobs,
+        references,
+        reference_limits=reference_limits,
     )
     await asyncio.to_thread(
         _write_everything, folder, run_id, request, spec, entries, metadata, references

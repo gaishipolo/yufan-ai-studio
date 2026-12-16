@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import tempfile
 from collections.abc import Mapping
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -352,11 +353,22 @@ class LibTVProvider:
         profile = resolve_libtv_profile(model_id)
         if profile is None:
             return {}
-        return {
+        limits = {
             "image": ReferenceLimit(max_count=profile.image_max),
             "video": ReferenceLimit(max_count=profile.video_max),
             "audio": ReferenceLimit(max_count=profile.audio_max),
         }
+        for kind, declared in profile.reference_durations.items():
+            base = limits.get(kind)
+            if base is None:
+                continue
+            limits[kind] = replace(
+                base,
+                min_seconds=declared.min_seconds,
+                max_seconds=declared.max_seconds,
+                max_total_seconds=declared.max_total_seconds,
+            )
+        return limits
 
     async def submit(self, request: GenerationRequest) -> str:
         if request.model == DESUBTITLE_MODEL:

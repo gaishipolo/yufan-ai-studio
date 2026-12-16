@@ -42,7 +42,7 @@ from core.ports.library_lookup import (
 )
 from core.ports.submission_ledger import abandon_submission
 from core.ports.template_catalog import get_template_catalog, has_template_catalog
-from core.reference_limits import check_side_lengths
+from core.reference_limits import check_reference_duration, check_side_lengths
 from core.response import PageParams
 from db.clock import read_now
 from db.guarded_update import update_with_predicate
@@ -50,10 +50,9 @@ from generation.runner import get_runner
 from infra.ai.base import (
     CancelCapable,
     Capability,
-    ModelReferenceLimitsCapable,
     ModelSpec,
     ReferenceLimit,
-    ReferenceLimitsCapable,
+    reference_limits_of,
 )
 from infra.ai.router import ModelRouter
 from infra.artifacts import artifact_urls
@@ -183,22 +182,10 @@ def _desubtitle_size(aspect_ratio: str) -> tuple[int, int]:
 
 DEFAULT_TITLE = "未命名任务"
 
-#: 视频 / 音频参考素材的**兜底**时长门禁。单段 1–15 秒，同类型总时长不超过 15 秒。
-#:
-#: 这条以前只是 `generic_inputs.py` 里的一句注释，代码只记时长不校验。后果是
-#: 用户能拿一个 3 秒片段当「原片」提交 —— 上游拿到的就是一个 3 秒参考片段，
-#: 而替换链的语义是「完整待编辑原片」，两者不是一回事，生成出来的片子会
-#: 静默地不对，却没有任何报错。
-#:
-#: 在受理期就查，是因为资产库里已经存了探测出来的时长（`library_assets.duration`
-#: → `LibraryAssetRef.duration_ms`），不必下载字节就能判。物化期还有一道
-#: 兜底校验（`generic_inputs.py`），防止绕过受理期直接调驱动的路径。
-#:
-#: 供应商声明了自己的时长区间时（`ReferenceLimit.min_seconds` 等）以声明为准：
-#: Agnes 视频是 2–12 秒，比这份兜底更紧。写死成全局常量会把「另一个模型
-#: 收得下的素材」在受理期拒掉。
-_MIN_REFERENCE_SECONDS = 1.0
-_MAX_REFERENCE_SECONDS = 15.0
+#: 视频 / 音频参考素材的时长门禁统一由 `core/reference_limits.py` 持有
+#: （兜底单段 1–15 秒、同类合计 15 秒；模型/provider 声明了更宽/更紧的区间时
+#: 以声明为准，如 Agnes 音频 2–12 秒、LibTV Seedance 2.5 Flash 参考视频 1–30 秒）。
+#: 受理期在资产库时长上判一次，物化期按真实字节再判一次，两处共用同一判据。
 
 #: 报错文案里的素材称呼。三处判据（张数 / 字节 / 时长）共用一份，避免
 #: 同一件事在不同错误里被叫成「音频」和「音轨」。
@@ -215,11 +202,7 @@ def _mb(size: int) -> str:
 
 
 def _provider_limits(spec: ModelSpec, provider: Any) -> dict[str, ReferenceLimit]:
-    if isinstance(provider, ModelReferenceLimitsCapable):
-        return dict(provider.reference_limits_for(spec.id))
-    if isinstance(provider, ReferenceLimitsCapable):
-        return dict(provider.reference_limits)
-    return {}
+    return reference_limits_of(provider, spec.id)
 
 
 def _check_reference_limits(spec: ModelSpec, provider: Any, references: Sequence[Any]) -> None:
@@ -315,30 +298,13 @@ def _check_reference_durations(
         millis = ref.duration_ms
         if not millis:
             continue
-        seconds = millis / 1000
-        limit = limits.get(kind)
-        low = limit.min_seconds if limit and limit.min_seconds else _MIN_REFERENCE_SECONDS
-        high = limit.max_seconds if limit and limit.max_seconds else _MAX_REFERENCE_SECONDS
-        cap = (
-            limit.max_total_seconds
-            if limit and limit.max_total_seconds
-            else _MAX_REFERENCE_SECONDS
+        totals[kind] = check_reference_duration(
+            kind_label=_kind_label(kind),
+            label=ref.name or ref.id,
+            seconds=millis / 1000,
+            limit=limits.get(kind),
+            accumulated=totals[kind],
         )
-        subject = f"{_kind_label(kind)}参考素材「{ref.name or ref.id}」"
-        if seconds < low:
-            raise BadRequest(
-                f"{subject}时长不足 {low:g} 秒（实测 {seconds:g} 秒），请换一段更长的素材"
-            )
-        if seconds > high:
-            raise BadRequest(
-                f"{subject}时长超过 {high:g} 秒（实测 {seconds:g} 秒），请裁短后再提交"
-            )
-        totals[kind] += seconds
-        if totals[kind] > cap + 1e-6:
-            raise BadRequest(
-                f"{_kind_label(kind)}参考素材总时长不能超过 {cap:g} 秒"
-                f"（本次合计 {totals[kind]:g} 秒），请减少素材数量"
-            )
 
 
 def merge_tags(

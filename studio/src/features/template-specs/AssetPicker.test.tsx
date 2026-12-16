@@ -4,7 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/test/query-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryTagStatOut } from '@/shared/api/schema';
-import { AssetPicker } from './AssetPicker';
+import { AssetPicker, type PickedAsset } from './AssetPicker';
 
 /**
  * 素材选择器（封装页与模板库共用）：
@@ -94,7 +94,12 @@ beforeEach(() => {
 function renderPicker(
   tagIds: string[],
   kind: 'image' | 'video' | 'audio' | 'text' = 'image',
-  extra: {casePool?: boolean; title?: string} = {},
+  extra: {
+    casePool?: boolean;
+    title?: string;
+    durationLimit?: { maxSeconds: number } | null;
+    onToggle?: (asset: PickedAsset) => void;
+  } = {},
 ) {
   const client = createTestQueryClient();
   return render(
@@ -278,5 +283,60 @@ describe('AssetPicker · 案例池', () => {
     renderPicker([], 'image', {casePool: true});
     await user.click(screen.getByRole('button', {name: '案例池'}));
     expect(await screen.findByText(/挑一条转成案例/)).toBeInTheDocument();
+  });
+});
+
+describe('AssetPicker · 参考视频单段上限', () => {
+  const video = (
+    id: string,
+    name: string,
+    durationSec: number,
+  ): Record<string, unknown> => ({
+    id,
+    name,
+    kind: 'video',
+    origin: 'upload',
+    ownerId: 'u-1',
+    visibility: 'personal',
+    state: 'active',
+    createdAt: '2026-11-01T00:00:00Z',
+    durationSec,
+  });
+
+  it('固定视频素材超过模型单段上限时禁用并回传时长', async () => {
+    const user = userEvent.setup();
+    selectionItems.current = [
+      video('v21', '21.55秒.mp4', 21.55),
+      video('v31', '31秒.mp4', 31),
+    ];
+    const onToggle = vi.fn();
+    renderPicker([], 'video', { durationLimit: { maxSeconds: 30 }, onToggle });
+
+    expect(screen.getByText(/参考视频单段不超过 30 秒/)).toBeInTheDocument();
+    const blocked = screen.getByRole('button', { name: /31秒\.mp4/ });
+    expect(blocked).toBeDisabled();
+    expect(blocked).toHaveAttribute('title', expect.stringContaining('超过 30 秒'));
+
+    await user.click(screen.getByRole('button', { name: /21\.55秒\.mp4/ }));
+    expect(onToggle).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'v21', durationSec: 21.55 }),
+    );
+  });
+
+  it('未声明秒数按 15 秒兜底：21.55s 禁用、10s 可选', async () => {
+    const user = userEvent.setup();
+    selectionItems.current = [
+      video('v21', '21.55秒.mp4', 21.55),
+      video('v10', '10秒.mp4', 10),
+    ];
+    const onToggle = vi.fn();
+    renderPicker([], 'video', { durationLimit: { maxSeconds: 15 }, onToggle });
+
+    expect(screen.getByText(/参考视频单段不超过 15 秒/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /21\.55秒\.mp4/ })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /10秒\.mp4/ }));
+    expect(onToggle).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'v10', durationSec: 10 }),
+    );
   });
 });

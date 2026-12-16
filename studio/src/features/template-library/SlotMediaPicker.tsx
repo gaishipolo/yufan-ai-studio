@@ -17,6 +17,10 @@ import { TagFilter } from '@/entities/library/ui/TagFilter';
 import { pickWithin } from './slotPick';
 import { SlotTextField } from './SlotTextField';
 import type { RefChip } from '@/features/template-specs/specDraft';
+import {
+  formatReferenceSeconds,
+  type ReferenceSecondsLimit,
+} from '@/entities/model/model/referenceLimits';
 
 /* 首屏取 24 张，「显示全部」按**服务端单页上限**翻页取全。
  *
@@ -38,7 +42,9 @@ export function SlotMediaPicker({
   onModeChange,
   onTextChange,
   chips,
-  authorText,}: {
+  authorText,
+  referenceLimit,
+}: {
   slot: SpecSlotOut;
   selected: string[];
   onChange: (ids: string[]) => void;
@@ -56,6 +62,8 @@ export function SlotMediaPicker({
   chips?: RefChip[];
   /** 作者写的原文：允许保留的引用以它为准。 */
   authorText?: string;
+  /** 该模型的参考视频秒数上限（仅视频槽位生效）；单段超限的候选禁用。 */
+  referenceLimit?: ReferenceSecondsLimit | null;
 }) {
   const kind = slot.type as 'image' | 'video';
   const label = KIND_LABEL[kind];
@@ -177,6 +185,10 @@ export function SlotMediaPicker({
   /* 只有父层说「这一格能改文案」时 `text` 才算数：换模板/换版本后残留的
      状态不该让一个没有插入点的槽位画出一个打了字也不生效的输入框。 */
   const editingText = canEditText && mode === 'text';
+  const videoLimitMax =
+    kind === 'video' && referenceLimit && !editingText
+      ? referenceLimit.maxSeconds
+      : null;
 
   /* 收起时那一行要说出「现在筛在什么上」：只写「标签筛选」的话，
      用户看着缩略图不知道这批是筛过的。取**完整路径**（父 / 名）——
@@ -254,12 +266,22 @@ export function SlotMediaPicker({
             {/* 提示词里的「第 N 张」推出的下限可能**超过上限**（作者配置错了）。
                 那时候写「已选 0/1」是骗人的 —— 照实说，别让使用者以为挑一张就够。 */}
             {need > max && ` · 至少 ${need} 张`}
+            {kind === 'video' &&
+              referenceLimit &&
+              ` · 参考视频 ${formatReferenceSeconds(referenceLimit)}`}
             {typeof list.data?.total === 'number' &&
               filterIds.length > 0 &&
               ` · 共 ${list.data.total}`}
           </span>
         )}
       </div>
+
+      {kind === 'video' && referenceLimit && !editingText && (
+        <p className="mt-1 text-micro text-ink-mute">
+          单段 {formatReferenceSeconds(referenceLimit)}，同类合计 ≤{' '}
+          {referenceLimit.maxTotalSeconds} 秒
+        </p>
+      )}
 
       {/* 搜索框：搜的是**当前可选的那批**（候选集 + 已挑标签之内），
           不是全库 —— 全库搜出来的图这一格根本不能选。 */}
@@ -440,13 +462,26 @@ export function SlotMediaPicker({
           {items.map(item => {
               const isPicked = selected.includes(item.id);
               const blocked = full && !isPicked && max > 1;
+              const seconds = item.durationSec ?? null;
+              const overLimit =
+                videoLimitMax !== null &&
+                typeof seconds === 'number' &&
+                seconds > 0 &&
+                seconds > videoLimitMax;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  title={item.name}
-                  disabled={blocked}
-                  onClick={() => toggle(item.id)}
+                  title={
+                    overLimit && videoLimitMax !== null
+                      ? `${item.name}（${seconds} 秒，超过 ${videoLimitMax} 秒上限）`
+                      : item.name
+                  }
+                  disabled={blocked || overLimit}
+                  onClick={() => {
+                    if (overLimit) return;
+                    toggle(item.id);
+                  }}
                   /* 鼠标事件挂在**按钮**上（不是里面的图）：缩略图只占按钮的一部分，
                      挂在内层会让鼠标滑到边框时浮层闪一下。 */
                   onMouseEnter={event => {
@@ -463,7 +498,7 @@ export function SlotMediaPicker({
                     isPicked
                       ? 'border-primary-line ring-2 ring-primary/25'
                       : 'border-line-soft hover:border-line-strong',
-                    blocked && 'cursor-not-allowed opacity-40',
+                    (blocked || overLimit) && 'cursor-not-allowed opacity-40',
                   )}
                 >
                   <CoverImage
@@ -479,6 +514,11 @@ export function SlotMediaPicker({
                   {item.kind === 'video' && (
                     <span className="absolute bottom-1 left-1 rounded bg-black/55 px-1 text-micro text-white">
                       视频
+                    </span>
+                  )}
+                  {overLimit && videoLimitMax !== null && (
+                    <span className="absolute bottom-1 right-1 rounded bg-black/55 px-1 text-micro text-white">
+                      超 {videoLimitMax} 秒
                     </span>
                   )}
                 </button>

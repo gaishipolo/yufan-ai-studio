@@ -31,6 +31,7 @@ from typing import Any, Protocol, runtime_checkable
 from core.context import CurrentUser
 from core.exceptions import Unavailable
 from core.ports.host import Port
+from core.reference_limits import ReferenceDuration
 
 __all__ = [
     "DriverSummary",
@@ -90,6 +91,8 @@ class ModelSummary:
     # 这个模型最多收几张参考图，`0` = 纯文生图。下游据此决定要不要渲染
     # 参考图入口、以及提交时该不该带 `reference_urls`
     max_references: int = 0
+    #: 按素材类型声明的参考时长秒数；未出现的类型 = 未声明 → 调用方按 1/15/15 兜底。
+    reference_durations: Mapping[str, ReferenceDuration] = field(default_factory=dict)
     #: 能不能跑替换链（按「原片 + 素材包」替换）。由驱动声明，不靠槽位组合推断。
     replacement: bool = False
     #: 兼容历史模型 id 的别名，仅供目录解析，不另列条目。

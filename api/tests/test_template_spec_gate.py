@@ -21,6 +21,7 @@ from core.ports.library_lookup import (
     LibraryVisibility,
 )
 from core.ports.model_generation import ModelSummary
+from core.reference_limits import ReferenceDuration
 from modules.template_pack.spec_gate import review_draft, review_publish
 from modules.template_pack.spec_schema import TemplateSpecIn
 
@@ -29,17 +30,29 @@ ACTOR = SimpleNamespace(id="actor-1")
 
 
 class FakeModels:
-    def __init__(self, *, capability: str = "image", max_references: int = 5) -> None:
+    def __init__(
+        self,
+        *,
+        capability: str = "image",
+        max_references: int = 5,
+        reference_durations: dict[str, ReferenceDuration] | None = None,
+        extra_models: tuple[ModelSummary, ...] = (),
+    ) -> None:
         self._model = ModelSummary(
             id=MODEL,
             label="Fake Image",
             capability=capability,
             provider="fake",
             max_references=max_references,
+            reference_durations=reference_durations or {},
         )
+        self._extra = extra_models
 
     def models(self, capability: str = "") -> tuple[ModelSummary, ...]:
-        return (self._model,) if not capability or capability == self._model.capability else ()
+        items = (self._model, *self._extra)
+        if not capability:
+            return items
+        return tuple(item for item in items if item.capability == capability)
 
 
 class FakeLookup:
@@ -72,28 +85,73 @@ def _payload(
     *,
     prompt: str = "主图 {{slot:hero}}",
     slots: list[dict] | None = None,
+    model: str = MODEL,
+    allowed_models: list[str] | None = None,
 ) -> TemplateSpecIn:
-    return TemplateSpecIn.model_validate(
-        {
-            "key": "gate-test",
-            "name": "发布闸测试",
-            "model": MODEL,
-            "params": {},
-            "prompt": prompt,
-            "slots": slots
-            or [
-                {
-                    "key": "hero",
-                    "type": "image",
-                    "binding": "user",
-                    "tagIds": ["tag-1"],
-                    "minCount": 1,
-                    "maxCount": 1,
-                    "position": 0,
-                    "label": "主图",
-                }
-            ],
-        }
+    data: dict = {
+        "key": "gate-test",
+        "name": "发布闸测试",
+        "model": model,
+        "params": {},
+        "prompt": prompt,
+        "slots": slots
+        or [
+            {
+                "key": "hero",
+                "type": "image",
+                "binding": "user",
+                "tagIds": ["tag-1"],
+                "minCount": 1,
+                "maxCount": 1,
+                "position": 0,
+                "label": "主图",
+            }
+        ],
+    }
+    if allowed_models is not None:
+        data["allowedModels"] = allowed_models
+    return TemplateSpecIn.model_validate(data)
+
+
+def _fixed_video_payload(
+    *,
+    slots: list[dict] | None = None,
+    prompt: str = "看 {{slot:clip}}",
+    model: str = MODEL,
+    allowed_models: list[str] | None = None,
+) -> TemplateSpecIn:
+    return _payload(
+        prompt=prompt,
+        slots=slots
+        or [
+            {
+                "key": "clip",
+                "type": "video",
+                "binding": "fixed",
+                "assetId": "v-1",
+                "position": 0,
+                "label": "参考视频",
+            }
+        ],
+        model=model,
+        allowed_models=allowed_models,
+    )
+
+
+def _video_ref(
+    asset_id: str,
+    *,
+    duration_ms: int | None,
+    name: str = "原片.mp4",
+) -> LibraryAssetRef:
+    return LibraryAssetRef(
+        id=asset_id,
+        owner_id="actor-1",
+        kind=LibraryAssetKind.VIDEO,
+        name=name,
+        state=LibraryAssetState.ACTIVE,
+        visibility=LibraryVisibility.TEAM,
+        duration_ms=duration_ms,
     )
 
 
@@ -306,3 +364,209 @@ def test_text_optional_slot_does_not_require_fallback() -> None:
         ],
     )
     _check_optional_slots_have_fallback(to_core(payload))  # 不抛即通过
+
+
+# --------------------------------------------------------------- T2.3 固定槽位时长
+
+
+def test_固定视频超过模型参考时长_草稿与发布都拦(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        spec_catalog,
+        "get_model_generation",
+        lambda: FakeModels(
+            capability="video",
+            reference_durations={"video": ReferenceDuration(1.0, 30.0, 30.0)},
+        ),
+    )
+    monkeypatch.setattr(
+        spec_gate,
+        "get_library_lookup",
+        lambda: FakeLookup(refs={"v-1": _video_ref("v-1", duration_ms=31_000)}),
+    )
+    payload = _fixed_video_payload()
+
+    draft = asyncio.run(review_draft(None, ACTOR, payload))
+    publish = asyncio.run(review_publish(None, ACTOR, payload))
+
+    for report in (draft, publish):
+        assert not report.ok
+        assert report.blockers[0].code == "fixed_asset_duration"
+        message = report.blockers[0].message
+        assert "模型 Fake Image 的槽位「参考视频」：" in message
+        assert "时长超过 30 秒" in message
+        assert "实测 31 秒" in message
+
+
+def test_固定视频在模型参考时长内_发布通过(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        spec_catalog,
+        "get_model_generation",
+        lambda: FakeModels(
+            capability="video",
+            reference_durations={"video": ReferenceDuration(1.0, 30.0, 30.0)},
+        ),
+    )
+    monkeypatch.setattr(
+        spec_gate,
+        "get_library_lookup",
+        lambda: FakeLookup(refs={"v-1": _video_ref("v-1", duration_ms=21_550)}),
+    )
+
+    report = asyncio.run(review_publish(None, ACTOR, _fixed_video_payload()))
+
+    assert report.ok, [blocker.message for blocker in report.blockers]
+
+
+def test_未声明秒数的模型固定视频回退15秒(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        spec_catalog,
+        "get_model_generation",
+        lambda: FakeModels(capability="video"),
+    )
+    monkeypatch.setattr(
+        spec_gate,
+        "get_library_lookup",
+        lambda: FakeLookup(refs={"v-1": _video_ref("v-1", duration_ms=21_550)}),
+    )
+    payload = _fixed_video_payload()
+    report = asyncio.run(review_publish(None, ACTOR, payload))
+    assert not report.ok
+    assert report.blockers[0].code == "fixed_asset_duration"
+    assert "时长超过 15 秒" in report.blockers[0].message
+
+    monkeypatch.setattr(
+        spec_gate,
+        "get_library_lookup",
+        lambda: FakeLookup(refs={"v-1": _video_ref("v-1", duration_ms=8_000)}),
+    )
+    assert asyncio.run(review_publish(None, ACTOR, payload)).ok
+
+
+def test_允许模型清单取最严(monkeypatch: pytest.MonkeyPatch) -> None:
+    loose_b = ModelSummary(
+        id="fake-video-b",
+        label="Fake Video B",
+        capability="video",
+        provider="fake",
+        max_references=5,
+    )
+    monkeypatch.setattr(
+        spec_catalog,
+        "get_model_generation",
+        lambda: FakeModels(
+            capability="video",
+            reference_durations={"video": ReferenceDuration(1.0, 30.0, 30.0)},
+            extra_models=(loose_b,),
+        ),
+    )
+    monkeypatch.setattr(
+        spec_gate,
+        "get_library_lookup",
+        lambda: FakeLookup(refs={"v-1": _video_ref("v-1", duration_ms=21_550)}),
+    )
+    payload = _fixed_video_payload(allowed_models=["fake-video-b"])
+
+    report = asyncio.run(review_publish(None, ACTOR, payload))
+    assert not report.ok
+    assert report.blockers[0].code == "fixed_asset_duration"
+    assert "时长超过 15 秒" in report.blockers[0].message
+    assert "Fake Video B" in report.blockers[0].message
+
+    strict_b = ModelSummary(
+        id="fake-video-b",
+        label="Fake Video B",
+        capability="video",
+        provider="fake",
+        max_references=5,
+        reference_durations={"video": ReferenceDuration(1.0, 30.0, 30.0)},
+    )
+    monkeypatch.setattr(
+        spec_catalog,
+        "get_model_generation",
+        lambda: FakeModels(
+            capability="video",
+            reference_durations={"video": ReferenceDuration(1.0, 30.0, 30.0)},
+            extra_models=(strict_b,),
+        ),
+    )
+    assert asyncio.run(review_publish(None, ACTOR, payload)).ok
+
+
+def test_固定视频合计超过声明上限(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        spec_catalog,
+        "get_model_generation",
+        lambda: FakeModels(
+            capability="video",
+            reference_durations={"video": ReferenceDuration(1.0, 30.0, 30.0)},
+        ),
+    )
+    slots = [
+        {
+            "key": "a",
+            "type": "video",
+            "binding": "fixed",
+            "assetId": "v-a",
+            "position": 0,
+            "label": "参考视频A",
+        },
+        {
+            "key": "b",
+            "type": "video",
+            "binding": "fixed",
+            "assetId": "v-b",
+            "position": 1,
+            "label": "参考视频B",
+        },
+    ]
+    payload = _fixed_video_payload(slots=slots, prompt="看 {{slot:a}} 与 {{slot:b}}")
+    refs = {
+        "v-a": _video_ref("v-a", duration_ms=16_000, name="a.mp4"),
+        "v-b": _video_ref("v-b", duration_ms=16_000, name="b.mp4"),
+    }
+    monkeypatch.setattr(
+        spec_gate, "get_library_lookup", lambda: FakeLookup(refs=refs)
+    )
+
+    report = asyncio.run(review_publish(None, ACTOR, payload))
+    assert not report.ok
+    assert report.blockers[0].code == "fixed_asset_duration"
+    assert "总时长不能超过 30 秒（本次合计 32 秒）" in report.blockers[0].message
+
+    refs_ok = {
+        "v-a": _video_ref("v-a", duration_ms=10_000, name="a.mp4"),
+        "v-b": _video_ref("v-b", duration_ms=10_000, name="b.mp4"),
+    }
+    monkeypatch.setattr(
+        spec_gate, "get_library_lookup", lambda: FakeLookup(refs=refs_ok)
+    )
+    assert asyncio.run(review_publish(None, ACTOR, payload)).ok
+
+
+def test_固定视频不足1秒被拦(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        spec_catalog,
+        "get_model_generation",
+        lambda: FakeModels(
+            capability="video",
+            reference_durations={"video": ReferenceDuration(1.0, 30.0, 30.0)},
+        ),
+    )
+    monkeypatch.setattr(
+        spec_gate,
+        "get_library_lookup",
+        lambda: FakeLookup(
+            refs={"v-1": _video_ref("v-1", duration_ms=500, name="短.mp4")}
+        ),
+    )
+
+    report = asyncio.run(review_publish(None, ACTOR, _fixed_video_payload()))
+    assert not report.ok
+    assert report.blockers[0].code == "fixed_asset_duration"
+    assert "时长不足 1 秒（实测 0.5 秒）" in report.blockers[0].message

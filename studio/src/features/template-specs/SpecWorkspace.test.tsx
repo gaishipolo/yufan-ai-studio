@@ -5,6 +5,7 @@ import { createTestQueryClient } from '@/test/query-client';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetOut, TagOut, TemplateSpecIn, TemplateSpecOut } from '@/shared/api/schema';
+import type { ModelSpec } from '@/entities/model/model/types';
 import { libraryApi } from '@/entities/library/api/library.api';
 import { useToastStore } from '@/shared/lib/toast';
 import { Toaster } from '@/shared/ui/Toaster';
@@ -21,7 +22,8 @@ import { SpecWorkspace } from './SpecWorkspace';
  * **没有任何入口** —— 死胡同。
  */
 
-const { specs, trashedSpecs, listState, mutations, canState, templateTags, specFilterCalls, specTagCalls } = vi.hoisted(() => ({
+const { specs, trashedSpecs, listState, mutations, canState, templateTags, specFilterCalls, specTagCalls, modelsState } = vi.hoisted(() => ({
+  modelsState: { current: [] as ModelSpec[] },
   canState: { caseWrite: true, templateTagCreate: true },
   specs: { current: [] as TemplateSpecOut[] },
   trashedSpecs: { current: [] as TemplateSpecOut[] },
@@ -109,7 +111,8 @@ vi.mock('@/entities/template-spec/api/spec.queries', () => ({
 }));
 
 vi.mock('@/entities/model/api/model.queries', () => ({
-  useModels: () => [],
+  useModels: (capability: string) =>
+    modelsState.current.filter((item) => item.capability === capability),
 }));
 
 vi.mock('@/entities/library/api/library.queries', async (importOriginal) => {
@@ -178,6 +181,7 @@ beforeEach(() => {
   canState.caseWrite = true;
   canState.templateTagCreate = true;
   templateTags.current = [];
+  modelsState.current = [];
   specFilterCalls.length = 0;
   specTagCalls.length = 0;
   /* 图片插槽预设存在 localStorage；不清的话上一个用例改的预设会漏到下一个。 */
@@ -2120,5 +2124,117 @@ describe('模板封装 · 保存撞上 revision 冲突', () => {
 
     await waitFor(() => expect(mutations.save).toHaveBeenCalledTimes(2));
     expect(mutations.refreshRevision).toHaveBeenCalledWith('spec-1');
+  });
+});
+
+describe('模板封装 · 参考视频单段上限', () => {
+  const FLASH_MODEL: ModelSpec = {
+    id: 'libtv-seedance-2.5-flash',
+    label: 'LibTV · Seedance 2.5 Flash',
+    capability: 'video',
+    provider: 'libtv',
+    paramSchema: {},
+    isDefault: true,
+    maxReferences: 5,
+    referenceLimits: {
+      video: { maxCount: 5, minSeconds: 1, maxSeconds: 30, maxTotalSeconds: 30 },
+    },
+  };
+  const WAN_MODEL: ModelSpec = {
+    id: 'libtv-wan3.0',
+    label: 'LibTV · Wan 3.0',
+    capability: 'video',
+    provider: 'libtv',
+    paramSchema: {},
+    isDefault: false,
+    maxReferences: 5,
+  };
+
+  const videoDraft = (extra: Partial<TemplateSpecIn> = {}): TemplateSpecIn => ({
+    key: 'spec-video',
+    name: '商品图模板',
+    model: FLASH_MODEL.id,
+    prompt: '原片 {{slot:source}}',
+    slots: [
+      {
+        key: 'source',
+        type: 'video',
+        binding: 'fixed',
+        minCount: 1,
+        maxCount: 1,
+        label: '参考视频',
+        position: 0,
+      },
+    ],
+    ...extra,
+  });
+
+  const videoAsset = (
+    id: string,
+    name: string,
+    durationSec: number,
+  ): LibraryAssetOut => ({
+    id,
+    name,
+    kind: 'video',
+    origin: 'upload',
+    ownerId: 'u-1',
+    visibility: 'team',
+    state: 'active',
+    createdAt: '2026-11-01T00:00:00Z',
+    durationSec,
+  });
+
+  async function openPicker(
+    models: ModelSpec[],
+    specDraft: TemplateSpecIn,
+    items: LibraryAssetOut[],
+  ) {
+    modelsState.current = models;
+    vi.mocked(libraryApi.selection).mockReset();
+    vi.mocked(libraryApi.selection).mockResolvedValue({
+      items,
+      total: items.length,
+      page: 1,
+      pageSize: 20,
+    });
+    const user = userEvent.setup();
+    renderWorkspace([specOf({ status: 'draft', draft: specDraft })]);
+    await user.click(cardOf('商品图模板').getByRole('button', { name: '编辑' }));
+    await user.click(screen.getByRole('button', { name: '选择素材' }));
+    const picker = await screen.findByRole('dialog', { name: '选择固定素材' });
+    return { user, picker };
+  }
+
+  it('按当前模型的参考时长禁用超限视频固定素材', async () => {
+    await openPicker(
+      [FLASH_MODEL],
+      videoDraft(),
+      [
+        videoAsset('v21', '21.55秒.mp4', 21.55),
+        videoAsset('v31', '31秒.mp4', 31),
+      ],
+    );
+
+    expect(
+      screen.getByText(/参考视频单段不超过 30 秒，超出的素材不可选/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /31秒\.mp4/ })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: /21\.55秒\.mp4/ }),
+    ).toBeEnabled();
+  });
+
+  it('允许模型清单取最严：Flash 30s + Wan 15s → 15s', async () => {
+    await openPicker(
+      [FLASH_MODEL, WAN_MODEL],
+      videoDraft({ allowedModels: [WAN_MODEL.id] }),
+      [videoAsset('v21', '21.55秒.mp4', 21.55)],
+    );
+
+    expect(
+      screen.getByText(/参考视频单段不超过 15 秒，超出的素材不可选/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /21\.55秒\.mp4/ })).toBeDisabled();
   });
 });

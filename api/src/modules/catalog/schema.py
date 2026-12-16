@@ -29,6 +29,19 @@ class ReferenceLimitOut(CamelModel):
     #: 图片**单边**像素范围，`0` 表示不限。音频不做边长校验。
     min_side: int = 0
     max_side: int = 0
+    #: 参考视频/音频的单段与同类合计秒数；`0` = 未声明（前端按 1/15/15 兜底）。
+    min_seconds: float = Field(
+        default=0.0,
+        description="参考视频/音频单段最小时长（秒）；0 表示未声明，前端按 1 秒兜底",
+    )
+    max_seconds: float = Field(
+        default=0.0,
+        description="参考视频/音频单段最大时长（秒）；0 表示未声明，前端按 15 秒兜底",
+    )
+    max_total_seconds: float = Field(
+        default=0.0,
+        description="参考视频/音频同类合计最大时长（秒）；0 表示未声明，前端按 15 秒兜底",
+    )
 
 
 class ModelOut(CamelModel):

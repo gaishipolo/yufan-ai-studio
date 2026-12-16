@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryTagStatOut, SpecSlotOut } from '@/shared/api/schema';
 import { SlotMediaPicker } from './SlotMediaPicker';
 import { HOVER_PREVIEW_DELAY_MS } from '@/entities/library/ui/AssetHoverPreview';
+import { referenceSecondsFor } from '@/entities/model/model/referenceLimits';
 
 /**
  * 模板库填表页的槽位选择器：
@@ -20,7 +21,7 @@ const { selectionCalls, infiniteCalls, tagsData, itemsData, infiniteState } = vi
   selectionCalls: [] as { kind?: string; tagIds?: string[]; pageSize?: number; keyword?: string }[],
   infiniteCalls: [] as { pageSize?: number; enabled?: boolean; keyword?: string }[],
   tagsData: { current: [] as LibraryTagStatOut[] },
-  itemsData: { current: [] as { id: string; name: string; kind: string; coverUrl?: string }[] },
+  itemsData: { current: [] as { id: string; name: string; kind: string; coverUrl?: string; durationSec?: number | null }[] },
   infiniteState: {
     current: null as null | {
       isError: boolean;
@@ -532,5 +533,65 @@ describe('SlotMediaPicker · 显示全部失败', () => {
     expect(retry).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', {name: '重试'}));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SlotMediaPicker · 模型参考视频时长', () => {
+  const FLASH_LIMIT = {
+    minSeconds: 1,
+    maxSeconds: 30,
+    maxTotalSeconds: 30,
+    declared: true,
+  };
+  const VIDEO_SLOT = slotOf({ key: 'clip', type: 'video', label: '参考视频' });
+
+  it('视频槽位显示模型参考时长并在单段超限时禁用素材', async () => {
+    const user = userEvent.setup();
+    itemsData.current = [
+      { id: 'v21', name: '21.55秒.mp4', kind: 'video', durationSec: 21.55 },
+      { id: 'v31', name: '31秒.mp4', kind: 'video', durationSec: 31 },
+    ];
+    const onChange = vi.fn();
+    render(
+      <SlotMediaPicker
+        slot={VIDEO_SLOT}
+        selected={[]}
+        onChange={onChange}
+        referenceLimit={FLASH_LIMIT}
+      />,
+    );
+
+    expect(screen.getByText(/参考视频 1–30 秒/)).toBeInTheDocument();
+    expect(screen.getByText(/单段 1–30 秒，同类合计 ≤ 30 秒/)).toBeInTheDocument();
+    await user.click(screen.getByTitle('21.55秒.mp4'));
+    expect(onChange).toHaveBeenCalledWith(['v21']);
+
+    const blocked = screen.getByTitle(/31秒\.mp4/);
+    expect(blocked).toBeDisabled();
+    expect(blocked).toHaveAttribute('title', expect.stringContaining('超过 30 秒'));
+    fireEvent.click(blocked);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('未声明秒数时候选按 15 秒兜底禁用', async () => {
+    const user = userEvent.setup();
+    itemsData.current = [
+      { id: 'v21', name: '21.55秒.mp4', kind: 'video', durationSec: 21.55 },
+      { id: 'v10', name: '10秒.mp4', kind: 'video', durationSec: 10 },
+    ];
+    const onChange = vi.fn();
+    render(
+      <SlotMediaPicker
+        slot={VIDEO_SLOT}
+        selected={[]}
+        onChange={onChange}
+        referenceLimit={referenceSecondsFor(undefined, 'video')}
+      />,
+    );
+
+    expect(screen.getByText(/参考视频 1–15 秒/)).toBeInTheDocument();
+    expect(screen.getByTitle(/21\.55秒\.mp4/)).toBeDisabled();
+    await user.click(screen.getByTitle('10秒.mp4'));
+    expect(onChange).toHaveBeenCalledWith(['v10']);
   });
 });

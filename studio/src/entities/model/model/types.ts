@@ -72,7 +72,14 @@ export interface ModelSpec {
    */
   referenceLimits?: Record<
     string,
-    { maxCount?: number; minSide?: number; maxSide?: number }
+    {
+      maxCount?: number;
+      minSide?: number;
+      maxSide?: number;
+      minSeconds?: number;
+      maxSeconds?: number;
+      maxTotalSeconds?: number;
+    }
   >;
   /** 兼容历史模型 id 或旧展示名的别名列表，供匹配存量模板/任务 */
   aliases?: string[];

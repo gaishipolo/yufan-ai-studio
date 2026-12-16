@@ -29,9 +29,10 @@ from core.context import CurrentUser
 from core.exceptions import BadRequest, Conflict, NotFound, StateChanged
 from core.param_schema import resolve_params
 from core.ports.library_lookup import get_library_lookup
-from core.ports.model_generation import get_model_generation
+from core.ports.model_generation import ModelSummary, get_model_generation
 from core.ports.org_directory import user_names
 from core.ports.template_usage import template_usage_counts
+from core.reference_limits import check_reference_duration
 from core.template_spec import (
     CompiledRequest,
     FilledAsset,
@@ -1021,7 +1022,13 @@ async def compile_for(
         )
 
     # 所有 DB 访问到此为止（模板、版本、槽位、素材都在上面查完）。
-    fills = await _fills(session, actor, spec, payload.slot_values)
+    fills = await _fills(
+        session,
+        actor,
+        spec,
+        payload.slot_values,
+        model=model_catalog().get(chosen),
+    )
 
     if payload.use_random_prompt:
         # 随机档要等一次外部模型调用（最长 45s）。先结束只读事务，
@@ -1121,6 +1128,8 @@ async def _fills(
     actor: CurrentUser,
     spec: TemplateSpec,
     values: Mapping[str, Sequence[str]],
+    *,
+    model: ModelSummary | None = None,
 ) -> dict[str, FilledSlot]:
     """把「用户填的 id」翻译成编译需要的 `FilledSlot`。
 
@@ -1128,6 +1137,8 @@ async def _fills(
     不猜类型。
     """
     lookup = get_library_lookup()
+    durations = model.reference_durations if model is not None else {}
+    duration_totals = {"video": 0.0, "audio": 0.0}
     known = {slot.key for slot in spec.slots}
     unknown = sorted(set(values) - known)
     if unknown:
@@ -1166,6 +1177,18 @@ async def _fills(
                     "请让作者把这条素材移进案例池或改成团队可见后再用。"
                 )
             raise BadRequest(f"槽位「{slot.label or slot.key}」的素材无权访问：{'、'.join(denied)}")
+        for item in asset_ids:
+            ref = refs[item]
+            kind = str(ref.kind)
+            if kind in duration_totals and ref.duration_ms:
+                duration_totals[kind] = check_reference_duration(
+                    kind_label="视频" if kind == "video" else "音频",
+                    label=ref.name or item,
+                    seconds=ref.duration_ms / 1000,
+                    limit=durations.get(kind),
+                    accumulated=duration_totals[kind],
+                    prefix=f"槽位「{slot.label or slot.key}」：",
+                )
         fills[slot.key] = FilledSlot(
             slot_key=slot.key,
             assets=tuple(

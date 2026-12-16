@@ -39,6 +39,7 @@
     "resolutions": ["480p", "720p"],
     "defaultResolution": "480p",
     "duration": {"min": 4, "max": 30},
+    "referenceDuration": {"video": {"min": 1, "max": 30, "totalMax": 30}},
     "maxReferences": 10,
     "mixed2video": {"imageMax": 10, "videoMax": 5, "audioMax": 5, "totalMax": 20},
     "aliases": [],

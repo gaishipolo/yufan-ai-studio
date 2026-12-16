@@ -16,7 +16,8 @@ import {
 import { SpecTagBar } from './SpecTagBar';
 import { useMutation } from '@tanstack/react-query';
 import { useModels } from '@/entities/model/api/model.queries';
-import { findModelSpec } from '@/entities/model/model/types';
+import { findModelSpec, type ModelSpec } from '@/entities/model/model/types';
+import { referenceSecondsFor } from '@/entities/model/model/referenceLimits';
 import { ParamFields } from '@/entities/model/ui/ParamFields';
 import {
   authorParamControls,
@@ -288,6 +289,22 @@ export function SpecWorkspace() {
   };
 
   const [picker, setPicker] = useState<PickTarget | null>(null);
+  /* 固定视频槽位按模型参考时长禁用超限素材；允许清单有多款视频模型时取最严：
+     min 取最大、max/maxTotal 取最小（未声明模型按 1/15/15 兜底）。 */
+  const referenceVideoLimit = useMemo(() => {
+    if (!draft) return null;
+    const limits = [draft.model, ...(draft.allowedModels ?? [])]
+      .map((id) => findModelSpec(models, id))
+      .filter((spec): spec is ModelSpec => !!spec && spec.capability === 'video')
+      .map((spec) => referenceSecondsFor(spec, 'video'));
+    if (limits.length === 0) return null;
+    return {
+      minSeconds: Math.max(...limits.map((limit) => limit.minSeconds)),
+      maxSeconds: Math.min(...limits.map((limit) => limit.maxSeconds)),
+      maxTotalSeconds: Math.min(...limits.map((limit) => limit.maxTotalSeconds)),
+      declared: limits.some((limit) => limit.declared),
+    };
+  }, [draft, models]);
   const [uploading, setUploading] = useState(false);
   /* 选了一条还不在案例池里的素材：先问一句再动它。
      「设为案例」= 把这条素材**移出**个人库（普通列表默认不再显示它），
@@ -1714,6 +1731,12 @@ export function SpecWorkspace() {
         /* 槽位的标签就是候选集范围：封装页挑固定素材时也要收窄，
            否则作者能选到模板使用者那边根本看不到的东西。 */
         tagIds={picker?.target === 'slot' ? (pickerSlot?.tagIds ?? []) : []}
+        durationLimit={
+          picker?.target === 'slot' &&
+          slotTypeOf(pickerSlot?.type ?? 'image') === 'video'
+            ? referenceVideoLimit
+            : undefined
+        }
         selected={
           picker === null
             ? []

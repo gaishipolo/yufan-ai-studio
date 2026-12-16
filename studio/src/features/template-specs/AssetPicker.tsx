@@ -12,6 +12,8 @@ export interface PickedAsset {
   id: string;
   name: string;
   coverUrl?: string;
+  /** 视频/音频素材时长（秒）；仅用于按模型参考时长上限禁用超限素材。 */
+  durationSec?: number | null;
   /** 资产用途：`case` 表示已经在案例池里。模板案例要据此决定是否弹二次确认。 */
   purpose?: string;
   /**
@@ -56,6 +58,8 @@ export interface AssetPickerProps {
   casePool?: boolean;
   /** 标题。默认按类型给（「选择参考图」）；设置展示案例时要换成「选择展示案例」。 */
   title?: string;
+  /** 参考视频单段最大时长（秒）；仅视频类型生效，超限素材禁用并提示。 */
+  durationLimit?: { maxSeconds: number } | null;
   onClose: () => void;
   onToggle: (asset: PickedAsset) => void;
 }
@@ -92,6 +96,7 @@ export function AssetPicker({
   selected,
   casePool,
   title,
+  durationLimit,
   onClose,
   onToggle,
 }: AssetPickerProps) {
@@ -219,6 +224,11 @@ export function AssetPicker({
           aria-label="搜索素材"
           placeholder="按名称搜索"
         />
+        {kind === 'video' && durationLimit && (
+          <p className="text-meta text-ink-mute">
+            参考视频单段不超过 {durationLimit.maxSeconds} 秒，超出的素材不可选
+          </p>
+        )}
         {query.isLoading ? (
           <p className="py-10 text-center text-xs text-ink-mute">正在读取素材…</p>
         ) : items.length === 0 ? (
@@ -232,23 +242,40 @@ export function AssetPicker({
           <div className="grid max-h-[420px] grid-cols-3 gap-3 overflow-y-auto pr-1 sm:grid-cols-4">
             {items.map(item => {
               const active = selected.includes(item.id);
+              const overLimit =
+                kind === 'video' &&
+                !!durationLimit &&
+                typeof item.durationSec === 'number' &&
+                item.durationSec > 0 &&
+                item.durationSec > durationLimit.maxSeconds;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => onToggle({
-                    id: item.id,
-                    name: item.name,
-                    coverUrl: item.coverUrl ?? undefined,
-                    purpose: item.purpose,
-                    visibility: item.visibility,
-                    state: item.state,
-                  })}
+                  disabled={overLimit}
+                  title={
+                    overLimit && durationLimit
+                      ? `${item.name}（${item.durationSec} 秒，超过 ${durationLimit.maxSeconds} 秒上限）`
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (overLimit) return;
+                    onToggle({
+                      id: item.id,
+                      name: item.name,
+                      coverUrl: item.coverUrl ?? undefined,
+                      durationSec: item.durationSec ?? null,
+                      purpose: item.purpose,
+                      visibility: item.visibility,
+                      state: item.state,
+                    });
+                  }}
                   className={cn(
                     'group relative flex flex-col gap-1 rounded-xl border p-1.5 text-left transition-colors',
                     active
                       ? 'border-primary-line bg-primary/5'
                       : 'border-line hover:border-line-strong',
+                    overLimit && 'cursor-not-allowed opacity-40',
                   )}
                 >
                   {/* 文本资产没有缩略图：后端对 `kind=text` 的 `/thumbnail`
@@ -286,6 +313,11 @@ export function AssetPicker({
                   >
                     <Check size={10} strokeWidth={3} />
                   </span>
+                  {overLimit && durationLimit && (
+                    <span className="absolute bottom-1 right-1 rounded bg-black/55 px-1 text-micro text-white">
+                      超 {durationLimit.maxSeconds} 秒
+                    </span>
+                  )}
                 </button>
               );
             })}

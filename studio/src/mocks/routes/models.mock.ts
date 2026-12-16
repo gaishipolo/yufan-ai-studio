@@ -46,7 +46,14 @@ const MOCK_MODELS = [
     // mock 里不写这条，离线开发就看不到「图 0/5 · 音频 0/3」的按类余量。
     referenceLimits: {
       image: { maxCount: 5, minSide: 256, maxSide: 5760 },
-      audio: { maxCount: 3, minSide: 0, maxSide: 0 },
+      audio: {
+        maxCount: 3,
+        minSide: 0,
+        maxSide: 0,
+        minSeconds: 2,
+        maxSeconds: 12,
+        maxTotalSeconds: 12,
+      },
     },
   },
   // 生图模型与真实后端 /models?capability=image 保持一致：

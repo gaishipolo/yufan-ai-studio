@@ -342,6 +342,15 @@ class ModelReferenceLimitsCapable(Protocol):
     def reference_limits_for(self, model_id: str) -> Mapping[str, ReferenceLimit]: ...
 
 
+def reference_limits_of(provider: object, model_id: str) -> dict[str, ReferenceLimit]:
+    """按「模型级声明优先、驱动级声明其次、未声明为空」读取参考素材限制。"""
+    if isinstance(provider, ModelReferenceLimitsCapable):
+        return dict(provider.reference_limits_for(model_id))
+    if isinstance(provider, ReferenceLimitsCapable):
+        return dict(provider.reference_limits)
+    return {}
+
+
 @runtime_checkable
 class ModelProvider(Protocol):
     """供应商适配器。实现三个方法即可接入一个新厂商。

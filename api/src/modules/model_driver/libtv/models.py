@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from core.exceptions import BadRequest
+from core.reference_limits import ReferenceDuration
 
 DEFAULT_LIBTV_MODEL_ID = "libtv-wan3.0"
 
@@ -35,6 +36,57 @@ class LibTVModelProfile:
     audio_max: int
     total_max: int
     aliases: tuple[str, ...] = ()
+    #: 按素材类型声明的参考时长秒数；未声明的类型不出现（走 core 的 1–15 兜底）。
+    reference_durations: Mapping[str, ReferenceDuration] = field(default_factory=dict)
+
+
+def _parse_reference_durations(item: Mapping[str, Any]) -> dict[str, ReferenceDuration]:
+    """解析并校验 models.json 的 `referenceDuration`（导入期早炸）。"""
+    model_id = str(item.get("id") or "?")
+    raw = item.get("referenceDuration")
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"models.json {model_id} 的 referenceDuration 必须是对象")
+    parsed: dict[str, ReferenceDuration] = {}
+    for kind, spec in raw.items():
+        if kind not in {"image", "video", "audio"}:
+            raise ValueError(
+                f"models.json {model_id} 的 referenceDuration 含未知类型 {kind!r}"
+            )
+        if not isinstance(spec, Mapping):
+            raise ValueError(
+                f"models.json {model_id} 的 referenceDuration.{kind} 必须是对象"
+            )
+        raw_min = spec.get("min")
+        raw_max = spec.get("max")
+        raw_total = spec.get("totalMax")
+        if (
+            isinstance(raw_min, bool)
+            or not isinstance(raw_min, (int, float))
+            or isinstance(raw_max, bool)
+            or not isinstance(raw_max, (int, float))
+            or isinstance(raw_total, bool)
+            or not isinstance(raw_total, (int, float))
+        ):
+            raise ValueError(
+                f"models.json {model_id} 的 referenceDuration.{kind} "
+                "需要数字 min/max/totalMax"
+            )
+        min_seconds = float(raw_min)
+        max_seconds = float(raw_max)
+        total_seconds = float(raw_total)
+        if not 0 < min_seconds <= max_seconds <= total_seconds:
+            raise ValueError(
+                f"models.json {model_id} 的 referenceDuration.{kind} "
+                "必须满足 0 < min <= max <= totalMax"
+            )
+        parsed[str(kind)] = ReferenceDuration(
+            min_seconds=min_seconds,
+            max_seconds=max_seconds,
+            max_total_seconds=total_seconds,
+        )
+    return parsed
 
 
 def _load_profiles() -> tuple[LibTVModelProfile, ...]:
@@ -63,6 +115,7 @@ def _load_profiles() -> tuple[LibTVModelProfile, ...]:
                 audio_max=int(mixed["audioMax"]),
                 total_max=int(mixed["totalMax"]),
                 aliases=tuple(str(a) for a in item.get("aliases", ())),
+                reference_durations=_parse_reference_durations(item),
             )
         )
     return tuple(profiles)

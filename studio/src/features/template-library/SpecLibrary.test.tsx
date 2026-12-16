@@ -9,11 +9,12 @@ import {useSessionStore} from '@/shared/access/session';
 import {SpecLibrary} from './SpecLibrary';
 import {confirmStillValid} from './submitGuard';
 
-const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, publishedStatusCalls, testingState, tagState, estimateState, rangeState} = vi.hoisted(() => ({
+const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, publishedStatusCalls, testingState, tagState, estimateState, rangeState, videoItems} = vi.hoisted(() => ({
   compileMock: vi.fn(),
   createTaskMock: vi.fn(),
   generateImageMock: vi.fn(),
   modelsMock: vi.fn(),
+  videoItems: {current: [] as Array<{id: string; name: string; kind: string; durationSec?: number | null}>},
   /* 当前发布的规格。用例可以换掉它来测另一种槽位配置。 */
   specState: {current: null as unknown},
   publishedState: {
@@ -125,16 +126,25 @@ vi.mock('@/entities/library/api/library.queries', () => ({
   /* 包预览浮层用的详情查询（悬停才 enabled，这里不关心内容） */
   useLibraryPack: () => ({data: undefined, isError: false, error: null}),
   useLibraryPacks: () => ({data: []}),
-  useLibrarySelection: (params: {tagIds?: string[]}) => ({
-    data: {
-      items: params.tagIds?.includes('tag-person')
-        ? [{id: 'p1', name: '人物图.png', kind: 'image'}]
-        : [{id: 'a1', name: '商品图.png', kind: 'image'}],
-      total: 1,
-    },
-    isLoading: false,
-    isSuccess: true,
-  }),
+  useLibrarySelection: (params: {tagIds?: string[]; kind?: string}) => {
+    if (params.kind === 'video') {
+      return {
+        data: { items: videoItems.current, total: videoItems.current.length },
+        isLoading: false,
+        isSuccess: true,
+      };
+    }
+    return {
+      data: {
+        items: params.tagIds?.includes('tag-person')
+          ? [{id: 'p1', name: '人物图.png', kind: 'image'}]
+          : [{id: 'a1', name: '商品图.png', kind: 'image'}],
+        total: 1,
+      },
+      isLoading: false,
+      isSuccess: true,
+    };
+  },
   useLibrarySelectionInfinite: () => ({data: {pages: []}, hasNextPage: false}),
   useLibraryLargePreview: () => ({url: undefined}),
 }));
@@ -277,6 +287,7 @@ beforeEach(() => {
   };
   rangeState.calls.length = 0;
   rangeState.current = {isPending: false, error: null, data: undefined};
+  videoItems.current = [];
   modelsMock.mockImplementation((capability: string) =>
     capability === 'video' ? [LIBTV] : [],
   );
@@ -1311,5 +1322,72 @@ describe('模板库：窄屏筛选收进弹层（2026-12-05 视觉重做）', ()
     await waitFor(() => {
       expect(screen.getByRole('button', {name: /^筛选/}).textContent).toContain('产品');
     });
+  });
+});
+
+describe('模板库 · 参考视频单段上限', () => {
+  const FLASH_MODEL = {
+    ...LIBTV,
+    id: 'libtv-seedance-2.5-flash',
+    label: 'LibTV · Seedance 2.5 Flash',
+    referenceLimits: {
+      video: { maxCount: 5, minSeconds: 1, maxSeconds: 30, maxTotalSeconds: 30 },
+    },
+  };
+  const specWithVideoSlot = (model: string): TemplateSpecOut => ({
+    ...SPEC,
+    latest: {
+      ...SPEC.latest!,
+      model,
+      prompt: '把原片里的商品换成 {{Mixed 1}} 参考 {{slot:clip}}',
+      slots: [
+        ...(SPEC.latest!.slots ?? []),
+        {
+          key: 'clip',
+          type: 'video',
+          binding: 'user',
+          minCount: 1,
+          maxCount: 1,
+          label: '参考视频',
+          tagIds: [],
+          position: 2,
+        },
+      ],
+    },
+  });
+
+  it('按当前模型参考时长提示并禁用超限视频候选', async () => {
+    const user = userEvent.setup();
+    specState.current = specWithVideoSlot(FLASH_MODEL.id);
+    modelsMock.mockImplementation((capability: string) =>
+      capability === 'video' ? [FLASH_MODEL] : [],
+    );
+    videoItems.current = [
+      { id: 'v21', name: '21.55秒.mp4', kind: 'video', durationSec: 21.55 },
+      { id: 'v31', name: '31秒.mp4', kind: 'video', durationSec: 31 },
+    ];
+    renderLibrary();
+
+    expect(await screen.findByText(/参考视频 1–30 秒/)).toBeInTheDocument();
+    expect(screen.getByTitle(/31秒\.mp4/)).toBeDisabled();
+    await user.click(screen.getByTitle('21.55秒.mp4'));
+    await waitFor(() =>
+      expect(screen.getByTitle('21.55秒.mp4').className).toContain(
+        'border-primary-line',
+      ),
+    );
+  });
+
+  it('模型未声明秒数时按 15 秒兜底禁用 21.55s 素材', () => {
+    specState.current = specWithVideoSlot(LIBTV.id);
+    videoItems.current = [
+      { id: 'v21', name: '21.55秒.mp4', kind: 'video', durationSec: 21.55 },
+      { id: 'v10', name: '10秒.mp4', kind: 'video', durationSec: 10 },
+    ];
+    renderLibrary();
+
+    expect(screen.getByText(/参考视频 1–15 秒/)).toBeInTheDocument();
+    expect(screen.getByTitle(/21\.55秒\.mp4/)).toBeDisabled();
+    expect(screen.getByTitle('10秒.mp4')).toBeEnabled();
   });
 });

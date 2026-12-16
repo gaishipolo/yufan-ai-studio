@@ -25,6 +25,7 @@ from core.ports.library_lookup import (
     get_library_lookup,
 )
 from core.ports.model_generation import ModelSummary
+from core.reference_limits import check_reference_duration
 from core.template_spec import (
     EXECUTION_PROMPT_LIMIT,
     MAX_SLOT_REFS,
@@ -182,6 +183,11 @@ def _asset_checks(
             lambda: _check_fixed_refs(
                 session, actor, spec, require_public=require_public
             ),
+        ),
+        (
+            "fixed_asset_duration",
+            "slots",
+            lambda: _check_fixed_durations(session, actor, spec),
         ),
         (
             "demo_asset_unreadable",
@@ -439,6 +445,42 @@ def _is_publicly_readable(ref: LibraryAssetRef) -> bool:
     if ref.state != LibraryAssetState.ACTIVE:
         return False
     return ref.purpose == "case" or ref.visibility == LibraryVisibility.TEAM
+
+
+async def _check_fixed_durations(
+    session: AsyncSession, actor: CurrentUser, spec: TemplateSpec
+) -> None:
+    """固定槽位视频/音频素材的时长按每个有效模型的参考时长声明判（同一份 core 判据）。"""
+    slots = [
+        slot
+        for slot in spec.slots
+        if slot.asset_id and slot.type in {"video", "audio"}
+    ]
+    if not slots:
+        return
+    lookup = get_library_lookup()
+    refs = await lookup.get_many(
+        session, [slot.asset_id for slot in slots if slot.asset_id]
+    )
+    catalog = model_catalog()
+    for model_id in effective_model_ids(spec.model, spec.allowed_models):
+        model = catalog.get(model_id)
+        if model is None:
+            continue  # 未知模型由 _check_model 先报（_base_checks 在前）
+        totals = {"video": 0.0, "audio": 0.0}
+        for slot in slots:
+            ref = refs.get(slot.asset_id or "")
+            if ref is None or not ref.duration_ms:
+                continue  # 未知时长跳过；与受理期一致（物化期按真实字节兜底）
+            kind = slot.type
+            totals[kind] = check_reference_duration(
+                kind_label="视频" if kind == "video" else "音频",
+                label=ref.name or slot.asset_id or "",
+                seconds=ref.duration_ms / 1000,
+                limit=model.reference_durations.get(kind),
+                accumulated=totals[kind],
+                prefix=f"模型 {model.label} 的槽位「{slot.label or slot.key}」：",
+            )
 
 
 async def _check_fixed_refs(

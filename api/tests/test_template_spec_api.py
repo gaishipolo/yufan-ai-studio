@@ -2231,3 +2231,156 @@ def test_testing_card_keeps_readable_cover_for_non_owner(
     assert item["latest"]["demoAssetId"] == str(public_cover["id"])
     assert item["latest"]["prompt"] == ""
     assert item["latest"]["slots"] == []
+
+
+# --------------------------------------------------------------- T2.4 槽位素材时长
+
+
+FLASH = "libtv-seedance-2.5-flash"
+
+
+def _upload_video(client: TestClient, headers: dict[str, str], seconds: float) -> str:
+    body = upload_shared(
+        client,
+        f"ref-{suffix()}.mp4",
+        "source",
+        video_bytes(seconds, audio=True),
+        headers=headers,
+    )
+    return str(body["id"])
+
+
+def test_固定视频21_55秒_Flash模板可校验并发布(client: TestClient) -> None:
+    headers = _headers(client)
+    _, first, second = _media(client, headers)
+    long_video = _upload_video(client, headers, 21.55)
+    draft = _draft(long_video, first, second, model=FLASH)
+
+    validate = client.post(f"{API}/validate", json=draft, headers=headers)
+    assert validate.status_code == 200, validate.text
+    _save(client, headers, draft)
+    publish = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert publish.status_code == 200, publish.text
+
+
+def test_固定视频30秒_Flash模板边界通过(client: TestClient) -> None:
+    headers = _headers(client)
+    _, first, second = _media(client, headers)
+    long_video = _upload_video(client, headers, 30.0)
+    draft = _draft(long_video, first, second, model=FLASH)
+
+    validate = client.post(f"{API}/validate", json=draft, headers=headers)
+    assert validate.status_code == 200, validate.text
+    _save(client, headers, draft)
+    publish = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert publish.status_code == 200, publish.text
+
+
+def test_固定视频超30秒_Flash模板校验发布被拒(client: TestClient) -> None:
+    headers = _headers(client)
+    _, first, second = _media(client, headers)
+    long_video = _upload_video(client, headers, 31.0)
+    draft = _draft(long_video, first, second, model=FLASH)
+
+    validate = client.post(f"{API}/validate", json=draft, headers=headers)
+    assert validate.status_code == 400, validate.text
+    message = validate.json()["message"]
+    assert "模型 LibTV · Seedance 2.5 Flash 的槽位「原片」：" in message
+    assert "时长超过 30 秒" in message
+    assert "实测 31" in message
+
+    saved = client.post(API, json=draft, headers=headers)
+    assert saved.status_code == 400, saved.text
+    assert "时长超过 30 秒" in saved.json()["message"]
+
+
+def test_固定视频不足1秒_Flash模板校验被拒(client: TestClient) -> None:
+    headers = _headers(client)
+    _, first, second = _media(client, headers)
+    short_video = _upload_video(client, headers, 0.5)
+    draft = _draft(short_video, first, second, model=FLASH)
+
+    validate = client.post(f"{API}/validate", json=draft, headers=headers)
+    assert validate.status_code == 400, validate.text
+    assert "时长不足 1 秒" in validate.json()["message"]
+
+
+def test_固定视频21_55秒_默认模型模板仍按15秒拒(client: TestClient) -> None:
+    headers = _headers(client)
+    _, first, second = _media(client, headers)
+    long_video = _upload_video(client, headers, 21.55)
+    draft = _draft(long_video, first, second)
+
+    validate = client.post(f"{API}/validate", json=draft, headers=headers)
+    assert validate.status_code == 400, validate.text
+    assert "时长超过 15 秒" in validate.json()["message"]
+
+
+def _user_video_draft(
+    client: TestClient,
+    headers: dict[str, str],
+    video: str,
+    first: str,
+    second: str,
+) -> dict[str, Any]:
+    draft = _draft(video, first, second, model=FLASH)
+    draft["slots"].append(
+        {
+            "key": "clip",
+            "type": "video",
+            "binding": "user",
+            "tagIds": [_TAG],
+            "minCount": 1,
+            "maxCount": 1,
+            "position": 3,
+            "label": "参考视频",
+        }
+    )
+    draft["prompt"] += " {{slot:clip}}"
+    _save(client, headers, draft)
+    published = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    return draft
+
+
+def test_编译_用户视频槽位超30秒被拒(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _user_video_draft(client, headers, video, first, second)
+    long31 = _upload_video(client, headers, 31.0)
+    long21 = _upload_video(client, headers, 21.55)
+
+    rejected = client.post(
+        f"{API}/{draft['key']}/compile",
+        json={"slotValues": {"hero": [first], "clip": [long31]}},
+        headers=headers,
+    )
+    assert rejected.status_code == 400, rejected.text
+    message = rejected.json()["message"]
+    assert "槽位「参考视频」" in message
+    assert "时长超过 30 秒" in message
+
+    accepted = client.post(
+        f"{API}/{draft['key']}/compile",
+        json={"slotValues": {"hero": [first], "clip": [long21]}},
+        headers=headers,
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert long21 in accepted.json()["data"]["referenceLibraryIds"]
+
+
+def test_编译_用户视频槽位合计超30秒被拒(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _user_video_draft(client, headers, video, first, second)
+    long29 = _upload_video(client, headers, 29.0)
+
+    rejected = client.post(
+        f"{API}/{draft['key']}/compile",
+        json={"slotValues": {"hero": [first], "clip": [long29]}},
+        headers=headers,
+    )
+    assert rejected.status_code == 400, rejected.text
+    message = rejected.json()["message"]
+    assert "槽位「参考视频」" in message
+    assert "总时长不能超过 30 秒（本次合计 31 秒）" in message

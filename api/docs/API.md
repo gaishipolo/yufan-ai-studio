@@ -8846,6 +8846,9 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `maxCount` | `number` | 否 |  |
 | `minSide` | `number` | 否 |  |
 | `maxSide` | `number` | 否 |  |
+| `minSeconds` | `number` | 否 | 参考视频/音频单段最小时长（秒）；0 表示未声明，前端按 1 秒兜底 |
+| `maxSeconds` | `number` | 否 | 参考视频/音频单段最大时长（秒）；0 表示未声明，前端按 15 秒兜底 |
+| `maxTotalSeconds` | `number` | 否 | 参考视频/音频同类合计最大时长（秒）；0 表示未声明，前端按 15 秒兜底 |
 
 ### `RefreshIn`
 

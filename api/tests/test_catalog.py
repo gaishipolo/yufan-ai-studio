@@ -87,3 +87,31 @@ def test_models_without_declared_limits_stay_empty(client: TestClient, api: str)
     assert s20["referenceLimits"]["image"]["maxCount"] == 9
     assert s20["referenceLimits"]["video"]["maxCount"] == 3
     assert s20["referenceLimits"]["audio"]["maxCount"] == 3
+
+
+def test_reference_duration_seconds_are_served(client: TestClient, api: str) -> None:
+    """模型声明的参考时长秒数随目录下发（0/缺省 = 未声明，前端按 1/15/15 兜底）。"""
+    data = client.get(f"{api}/models", params={"capability": "video"}).json()["data"]
+    by_id = {item["id"]: item for item in data["items"]}
+
+    flash_video = by_id["libtv-seedance-2.5-flash"]["referenceLimits"]["video"]
+    assert flash_video["maxCount"] == 5
+    assert flash_video["minSide"] == 0
+    assert flash_video["maxSide"] == 0
+    assert flash_video["minSeconds"] == 1
+    assert flash_video["maxSeconds"] == 30
+    assert flash_video["maxTotalSeconds"] == 30
+
+    wan_video = by_id["libtv-wan3.0"]["referenceLimits"]["video"]
+    assert wan_video["maxCount"] == 5
+    assert wan_video["minSeconds"] == 0
+    assert wan_video["maxSeconds"] == 0
+    assert wan_video["maxTotalSeconds"] == 0
+
+    agnes_audio = by_id["agnes-video-2.5-flash"]["referenceLimits"]["audio"]
+    assert agnes_audio["minSeconds"] == 2
+    assert agnes_audio["maxSeconds"] == 12
+    assert agnes_audio["maxTotalSeconds"] == 12
+
+    bailian = by_id["bailian-wan3-replacement"]
+    assert bailian["referenceLimits"] == {}

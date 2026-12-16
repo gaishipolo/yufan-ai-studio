@@ -7,11 +7,7 @@
 from __future__ import annotations
 
 from core.logging import get_logger
-from infra.ai.base import (
-    Capability,
-    ModelReferenceLimitsCapable,
-    ReferenceLimitsCapable,
-)
+from infra.ai.base import Capability, reference_limits_of
 from infra.ai.router import ModelRouter
 from modules.catalog.schema import ModelListOut, ModelOut, ReferenceLimitOut
 
@@ -25,28 +21,24 @@ class CatalogService:
     def _reference_limits(self, model_id: str) -> dict[str, ReferenceLimitOut]:
         """供应商声明的**按类**上限（图片 5 张、音频 3 段…）。
 
-        只认 `ReferenceLimitsCapable` 这个协议，不用 `getattr` 探测：声明与不声明
-        是两种能力，靠属性名猜会「猜对了但意思是别的」。
-
-        解析失败返回空：目录是只读展示，一个供应商装配异常不该让整页 500；
-        前端在空对象时退回「只守总数」的老行为。
+        声明与不声明是两种能力：`reference_limits_of` 只认协议；解析失败返回空：
+        目录是只读展示，一个供应商装配异常不该让整页 500；前端在空对象时退回
+        「只守总数」的老行为。
         """
         try:
             provider = self.router.provider_for(model_id)
         except Exception:  # noqa: BLE001 - 目录接口不该因为装配异常整体失败
             logger.warning("解析供应商失败，参考上限按未声明处理 model=%s", model_id)
             return {}
-        if isinstance(provider, ModelReferenceLimitsCapable):
-            raw = provider.reference_limits_for(model_id)
-        elif isinstance(provider, ReferenceLimitsCapable):
-            raw = provider.reference_limits
-        else:
-            return {}
+        raw = reference_limits_of(provider, model_id)
         return {
             kind: ReferenceLimitOut(
                 max_count=limit.max_count,
                 min_side=limit.min_side,
                 max_side=limit.max_side,
+                min_seconds=limit.min_seconds,
+                max_seconds=limit.max_seconds,
+                max_total_seconds=limit.max_total_seconds,
             )
             for kind, limit in raw.items()
         }

@@ -343,3 +343,88 @@ def test_vendor_submit_models_match_single_source_models_json() -> None:
         for p in LIBTV_PROFILES
     }
     assert workbench == expected
+
+
+def test_seedance_25_flash_declares_reference_video_seconds() -> None:
+    from core.reference_limits import ReferenceDuration
+
+    flash = resolve_libtv_profile("libtv-seedance-2.5-flash")
+    assert flash is not None
+    assert dict(flash.reference_durations) == {
+        "video": ReferenceDuration(1.0, 30.0, 30.0)
+    }
+    for model_id in ("libtv-wan3.0", "libtv-seedance-2.5", "libtv-seedance-2.0"):
+        profile = resolve_libtv_profile(model_id)
+        assert profile is not None
+        assert dict(profile.reference_durations) == {}
+    assert len(LIBTV_PROFILES) == 4
+
+
+def test_reference_duration_config_must_be_consistent() -> None:
+    from modules.model_driver.libtv.models import _parse_reference_durations
+
+    assert _parse_reference_durations({"id": "x"}) == {}
+    with pytest.raises(ValueError, match="referenceDuration"):
+        _parse_reference_durations(
+            {
+                "id": "x",
+                "referenceDuration": {
+                    "video": {"min": 5, "max": 3, "totalMax": 30}
+                },
+            }
+        )
+    with pytest.raises(ValueError, match="referenceDuration"):
+        _parse_reference_durations(
+            {
+                "id": "x",
+                "referenceDuration": {
+                    "video": {"min": 1, "max": 31, "totalMax": 30}
+                },
+            }
+        )
+    with pytest.raises(ValueError, match="referenceDuration"):
+        _parse_reference_durations(
+            {
+                "id": "x",
+                "referenceDuration": {
+                    "text": {"min": 1, "max": 30, "totalMax": 30}
+                },
+            }
+        )
+    with pytest.raises(ValueError, match="referenceDuration"):
+        _parse_reference_durations(
+            {
+                "id": "x",
+                "referenceDuration": {
+                    "video": {"min": 1, "max": 30}
+                },
+            }
+        )
+
+
+def test_libtv_provider_exposes_reference_seconds_for_flash_only() -> None:
+    from modules.model_driver.drivers.libtv import LibTVProvider
+
+    provider = LibTVProvider()
+    limits = provider.reference_limits_for("libtv-seedance-2.5-flash")
+    video = limits["video"]
+    assert (
+        video.max_count,
+        video.min_seconds,
+        video.max_seconds,
+        video.max_total_seconds,
+    ) == (5, 1.0, 30.0, 30.0)
+    audio = limits["audio"]
+    assert (
+        audio.min_seconds,
+        audio.max_seconds,
+        audio.max_total_seconds,
+    ) == (0.0, 0.0, 0.0)
+
+    wan = provider.reference_limits_for("libtv-wan3.0")["video"]
+    assert (
+        wan.max_count,
+        wan.min_seconds,
+        wan.max_seconds,
+        wan.max_total_seconds,
+    ) == (5, 0.0, 0.0, 0.0)

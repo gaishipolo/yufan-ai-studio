@@ -10,6 +10,7 @@ import { SlotMediaPicker } from './SlotMediaPicker';
 import { useGenerateImage } from '@/entities/image/api/image.api';
 import { useModels } from '@/entities/model/api/model.queries';
 import { findModelSpec } from '@/entities/model/model/types';
+import { referenceSecondsFor } from '@/entities/model/model/referenceLimits';
 import {
   isUserSelectable,
   paramControlsFor,
@@ -547,6 +548,7 @@ export function SpecLibrary() {
   );
   const modelId = choice.id;
   const model = choice.model;
+  const videoReferenceLimit = referenceSecondsFor(model, 'video');
   /* 单模型：按「模板 + 版本 + 当前模型」算一个数；多模型：一次拿各模型预估，
      由前端展示区间。两个 hook 都无条件调用，靠 enabled 决定谁真正发请求。
      预估是右栏辅助信息，失败也只降级成一句话，不影响填表。 */
@@ -1240,6 +1242,7 @@ export function SpecLibrary() {
                               setSlotModes(current => ({...current, [slot.key]: mode}))
                             }
                             chips={refChips}
+                            referenceLimit={videoReferenceLimit}
                             onTextChange={value =>
                               setSlotTexts(current => ({...current, [slot.key]: value}))
                             }

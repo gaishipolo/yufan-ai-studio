@@ -2310,6 +2310,12 @@ export interface ReferenceLimitOut {
   maxCount?: number;
   minSide?: number;
   maxSide?: number;
+  /** 参考视频/音频单段最小时长（秒）；0 表示未声明，前端按 1 秒兜底 */
+  minSeconds?: number;
+  /** 参考视频/音频单段最大时长（秒）；0 表示未声明，前端按 15 秒兜底 */
+  maxSeconds?: number;
+  /** 参考视频/音频同类合计最大时长（秒）；0 表示未声明，前端按 15 秒兜底 */
+  maxTotalSeconds?: number;
 }
 
 /** RefreshIn */

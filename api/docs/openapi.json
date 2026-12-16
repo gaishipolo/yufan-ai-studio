@@ -25750,6 +25750,24 @@
             "type": "integer",
             "title": "Maxside",
             "default": 0
+          },
+          "minSeconds": {
+            "type": "number",
+            "title": "Minseconds",
+            "description": "参考视频/音频单段最小时长（秒）；0 表示未声明，前端按 1 秒兜底",
+            "default": 0.0
+          },
+          "maxSeconds": {
+            "type": "number",
+            "title": "Maxseconds",
+            "description": "参考视频/音频单段最大时长（秒）；0 表示未声明，前端按 15 秒兜底",
+            "default": 0.0
+          },
+          "maxTotalSeconds": {
+            "type": "number",
+            "title": "Maxtotalseconds",
+            "description": "参考视频/音频同类合计最大时长（秒）；0 表示未声明，前端按 15 秒兜底",
+            "default": 0.0
           }
         },
         "type": "object",
