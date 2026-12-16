@@ -249,6 +249,22 @@ describe('创意拆解调试面板', () => {
     );
   });
 
+  it('恢复默认：把模型、提示词与参数填回代码默认值，不保存也不调用', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('已保存翻译提示词'));
+    expect(screen.getByLabelText('模型')).toHaveValue('minimax/flash');
+
+    await user.click(screen.getByRole('button', { name: /恢复默认/ }));
+
+    expect(screen.getByLabelText('模型')).toHaveValue('');
+    expect(screen.getByLabelText('System prompt')).toHaveValue('你是翻译助手。');
+    expect(screen.getByLabelText('temperature')).toHaveValue(0.2);
+    expect(screen.getByLabelText('max tokens')).toHaveValue(3000);
+    expect(saveMock).not.toHaveBeenCalled();
+    expect(runMock).not.toHaveBeenCalled();
+  });
+
   it('解析失败也展示原始输出与失败提示', async () => {
     const user = userEvent.setup();
     runMock.mockResolvedValue({

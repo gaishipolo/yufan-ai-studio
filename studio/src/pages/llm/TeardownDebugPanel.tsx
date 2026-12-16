@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Play, Save } from 'lucide-react';
+import { Play, RotateCcw, Save } from 'lucide-react';
 import {
   llmConfigApi,
   type TeardownLlmDebugIn,
@@ -521,6 +521,22 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     save.reset();
   };
 
+  /** 把模型、提示词、参数填回代码默认值（只改表单；保存后才覆盖生产配置）。 */
+  const restoreDefaults = () => {
+    if (!feature) return;
+    loadedFor.current = featureKey;
+    setForm({
+      model: '',
+      systemPrompt: feature.defaultSystemPrompt,
+      temperature: String(feature.defaultTemperature),
+      maxTokens: String(feature.defaultMaxTokens),
+    });
+    setLocalError('');
+    setSaved('');
+    run.reset();
+    save.reset();
+  };
+
   const changeFeature = (key: string) => {
     setFeatureKey(key);
     setLocalError('');
@@ -597,7 +613,10 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                 onChange={(event) => changeFeature(event.target.value)}
                 options={features.map((item) => ({
                   value: item.key,
-                  label: (item.group ? item.group + ' · ' : '') + item.label,
+                  label:
+                    item.group && !item.label.startsWith(item.group)
+                      ? item.group + ' · ' + item.label
+                      : item.label,
                 }))}
               />
             </FormField>
@@ -1128,6 +1147,13 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
             </Button>
             <Button variant="ghost" onClick={saveSettings} disabled={save.isPending || run.isPending}>
               <Save size={14} /> {save.isPending ? '保存中…' : '保存为生产配置'}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={restoreDefaults}
+              title="把模型、提示词与参数填回代码默认值；保存为生产配置后才覆盖生产"
+            >
+              <RotateCcw size={14} /> 恢复默认
             </Button>
           </div>
 
