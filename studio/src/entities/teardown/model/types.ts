@@ -372,6 +372,7 @@ export interface YoumiSearchResult {
   coverSeed: string;
   metrics: string;
   sourceUrl: string;
+  coverUrl?: string;
   imported: boolean;
 }
 

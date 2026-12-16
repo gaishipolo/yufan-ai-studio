@@ -11504,6 +11504,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `coverSeed` | `string` | 否 |  |
 | `metrics` | `string` | 否 |  |
 | `sourceUrl` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
 | `imported` | `boolean` | 否 |  |
 
 ### `TeardownYoumiStatusIn`

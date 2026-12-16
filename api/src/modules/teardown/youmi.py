@@ -26,6 +26,7 @@ import websockets
 
 from core.exceptions import BadRequest
 from core.logging import get_logger
+from infra import get_storage
 
 logger = get_logger(__name__)
 
@@ -64,6 +65,7 @@ class YoumiMaterial:
     metrics: str
     source_url: str
     video_url: str
+    cover_url: str = ""
 
 
 def _strip_html(value: str) -> str:
@@ -263,8 +265,18 @@ def _to_material(
     if cc_uids:
         author = authors.get(str(cc_uids[0]), "")
     duration = 0.0
+    cover_url = ""
     if resources:
-        duration = float(resources[0].get("duration") or 0)
+        first_res = resources[0]
+        duration = float(first_res.get("duration") or 0)
+        cover_url = str(first_res.get("poster") or first_res.get("firstFrame") or "")
+        if not cover_url:
+            res_type = str(first_res.get("type") or "").lower()
+            res_url = str(first_res.get("url") or "")
+            if res_type in ("jpeg", "jpg", "png", "webp", "image") or any(
+                ext in res_url.split("?")[0].lower() for ext in (".jpg", ".jpeg", ".png", ".webp")
+            ):
+                cover_url = res_url
     if duration <= 0:
         duration = float(material.get("duration") or 0)
     return YoumiMaterial(
@@ -277,6 +289,7 @@ def _to_material(
         metrics=_metrics_text(material),
         source_url=share,
         video_url=video_url,
+        cover_url=cover_url,
     )
 
 
@@ -325,6 +338,41 @@ async def _fetch_list(
     return items, context
 
 
+
+async def _localize_covers(materials: list[YoumiMaterial]) -> list[str]:
+    """把有米云外部封面下载缓存到本地存储，返回同源签名地址（失败保留原地址）。"""
+    out = [m.cover_url for m in materials]
+    if not any(out):
+        return out
+    try:
+        storage = get_storage()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("有米云封面存储不可用: %s", exc)
+        return out
+    sem = asyncio.Semaphore(5)
+    async with httpx.AsyncClient(timeout=15) as client:
+
+        async def one(index: int, material: YoumiMaterial) -> None:
+            if not material.cover_url:
+                return
+            key = f"teardown/youmi-covers/{material.external_id}.jpg"
+            try:
+                if not await storage.exists(key):
+                    async with sem:
+                        resp = await client.get(
+                            material.cover_url, headers={"User-Agent": USER_AGENT}
+                        )
+                    if resp.status_code != 200 or not resp.content:
+                        return
+                    await storage.put(key, resp.content, content_type="image/jpeg")
+                out[index] = await storage.presigned_download_url(key, expires_in=6 * 3600)
+            except Exception as exc:  # noqa: BLE001 - 封面失败不影响搜索结果
+                logger.debug("有米云封面缓存失败 id=%s: %s", material.external_id, exc)
+
+        await asyncio.gather(*(one(i, m) for i, m in enumerate(materials)))
+    return out
+
+
 async def search(payload: Any) -> dict[str, Any]:
     """搜索并按总曝光降序返回前 10 条（每页 10 条，基于上游前 60 条）。"""
     items, context = await _fetch_list(payload)
@@ -350,21 +398,25 @@ async def search(payload: Any) -> dict[str, Any]:
     has_more = bool(total > page * TOP_N and len(sorted_items) > page * TOP_N)
     mode = getattr(payload, "mode", "keyword") or "keyword"
 
-    async def _to_dict(m: YoumiMaterial) -> dict[str, Any]:
-        return {
-            "externalId": m.external_id,
-            "title": m.title,
-            "durationSec": m.duration_sec,
-            "authorName": m.author_name,
-            "platform": m.platform,
-            "coverSeed": m.cover_seed,
-            "metrics": m.metrics,
-            "sourceUrl": m.source_url,
-            "imported": False,
-        }
-
+    covers = await _localize_covers(results)
+    items_out: list[dict[str, Any]] = []
+    for index, m in enumerate(results):
+        items_out.append(
+            {
+                "externalId": m.external_id,
+                "title": m.title,
+                "durationSec": m.duration_sec,
+                "authorName": m.author_name,
+                "platform": m.platform,
+                "coverSeed": m.cover_seed,
+                "metrics": m.metrics,
+                "sourceUrl": m.source_url,
+                "coverUrl": covers[index] if index < len(covers) else m.cover_url,
+                "imported": False,
+            }
+        )
     return {
-        "items": await asyncio.gather(*(_to_dict(m) for m in results)),
+        "items": items_out,
         "hasMore": has_more,
         "page": page,
         "mode": mode,

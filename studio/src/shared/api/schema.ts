@@ -3592,6 +3592,7 @@ export interface TeardownYoumiSearchResultOut {
   coverSeed?: string;
   metrics?: string;
   sourceUrl?: string;
+  coverUrl?: string;
   imported?: boolean;
 }
 

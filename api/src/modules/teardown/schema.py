@@ -391,6 +391,7 @@ class TeardownYoumiSearchResultOut(CamelModel):
     cover_seed: str = ""
     metrics: str = ""
     source_url: str = ""
+    cover_url: str = ""
     imported: bool = False
 
 

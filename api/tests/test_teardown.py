@@ -1612,7 +1612,13 @@ def test_youmi_helpers_parse_and_map() -> None:
                 "like": {"valueDefinite": "4100", "value": "4100"},
                 "comment": {"valueDefinite": "109", "value": "109"},
             },
-            "resource": [{"url": "https://cdn.example/x.mp4?auth=1", "type": "mp4"}],
+            "resource": [
+                {
+                    "url": "https://cdn.example/x.mp4?auth=1",
+                    "type": "mp4",
+                    "poster": "https://cdn.example/cover.jpg",
+                }
+            ],
         }
     }
     m = youmi_module._to_material(item, {"2524912824882067": "雨范内衣旗舰店"}, "")
@@ -1624,6 +1630,7 @@ def test_youmi_helpers_parse_and_map() -> None:
     assert "曝光 72.5万" in m.metrics and "点赞 4100" in m.metrics
     assert m.video_url.startswith("https://cdn.example/x.mp4")
     assert m.source_url == "https://link.youcloud.com?x=1"
+    assert m.cover_url == "https://cdn.example/cover.jpg"
 
 
 def test_youmi_search_sorts_top10_and_keyword_category(monkeypatch: pytest.MonkeyPatch) -> None:

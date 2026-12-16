@@ -292,7 +292,12 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
                           aria-label={'选择 ' + r.title}
                           onChange={() => toggle(r.externalId)}
                         />
-                        <CoverImage seed={r.coverSeed} className="aspect-[3/4] w-14 shrink-0 rounded-lg" />
+                        <CoverImage
+                          src={r.coverUrl}
+                          seed={r.coverSeed}
+                          alt={r.title}
+                          className="aspect-[3/4] w-14 shrink-0 rounded-lg"
+                        />
                         <div className="min-w-0 flex-1">
                           <p className="line-clamp-2 text-xs font-medium leading-snug text-ink">{r.title}</p>
                           <p className="mt-1 text-meta text-ink-mute">

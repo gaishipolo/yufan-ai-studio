@@ -34045,6 +34045,11 @@
             "title": "Sourceurl",
             "default": ""
           },
+          "coverUrl": {
+            "type": "string",
+            "title": "Coverurl",
+            "default": ""
+          },
           "imported": {
             "type": "boolean",
             "title": "Imported",
