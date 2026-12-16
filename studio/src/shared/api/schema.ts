@@ -3543,6 +3543,8 @@ export interface TeardownYoumiImportIn {
   items?: TeardownYoumiImportItemIn[];
   mode?: string;
   query?: string;
+  type?: string;
+  category?: string;
 }
 
 /** TeardownYoumiImportItemIn */
@@ -3551,12 +3553,46 @@ export interface TeardownYoumiImportItemIn {
   title?: string;
 }
 
+/** TeardownYoumiImportOut */
+export interface TeardownYoumiImportOut {
+  results?: TeardownYoumiImportResultOut[];
+}
+
+/** TeardownYoumiImportResultOut */
+export interface TeardownYoumiImportResultOut {
+  externalId: string;
+  status?: string;
+  itemId?: string | null;
+}
+
 /** TeardownYoumiSearchIn */
 export interface TeardownYoumiSearchIn {
   mode?: string;
   query?: string;
   type?: string;
   page?: number;
+  category?: string;
+}
+
+/** TeardownYoumiSearchOut */
+export interface TeardownYoumiSearchOut {
+  items?: TeardownYoumiSearchResultOut[];
+  hasMore?: boolean;
+  page?: number;
+  mode?: string;
+}
+
+/** TeardownYoumiSearchResultOut */
+export interface TeardownYoumiSearchResultOut {
+  externalId: string;
+  title?: string;
+  durationSec?: number;
+  authorName?: string;
+  platform?: string;
+  coverSeed?: string;
+  metrics?: string;
+  sourceUrl?: string;
+  imported?: boolean;
 }
 
 /** TeardownYoumiStatusIn */
@@ -4777,10 +4813,10 @@ export interface EndpointData {
   "PUT /api/v1/teardown/creative/items/{item_id}/classification": CreativeItemOut;
   /** 上传创意视频（原始字节流） */
   "POST /api/v1/teardown/creative/upload": CreativeItemOut;
-  /** 有米云导入（未接入） */
-  "POST /api/v1/teardown/creative/youmi/import": OkOut;
-  /** 有米云搜索（未接入） */
-  "POST /api/v1/teardown/creative/youmi/search": OkOut;
+  /** 有米云导入（下载所选素材到创意库） */
+  "POST /api/v1/teardown/creative/youmi/import": TeardownYoumiImportOut;
+  /** 有米云搜索（按曝光量取前 10 条） */
+  "POST /api/v1/teardown/creative/youmi/search": TeardownYoumiSearchOut;
   /** 有米云采集状态 */
   "GET /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
   /** 设置有米云采集状态 */

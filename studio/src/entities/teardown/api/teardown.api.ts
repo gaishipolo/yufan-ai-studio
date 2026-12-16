@@ -69,10 +69,20 @@ export const teardownApi = {
   youmi: {
     status: () => api.get<{ status: YoumiStatus }>(p.youmi.status),
     setStatus: (status: YoumiStatus) => api.put<{ status: YoumiStatus }>(p.youmi.status, { status }),
-    search: (body: { mode: YoumiSearchMode; query?: string; type?: string; page?: number }) =>
-      api.post<YoumiSearchResponse>(p.youmi.search, body),
-    importItems: (body: { items: { externalId: string; title?: string }[]; mode?: YoumiSearchMode; query?: string }) =>
-      api.post<{ results: YoumiImportResult[] }>(p.youmi.importItems, body),
+    search: (body: {
+      mode: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      page?: number;
+      category?: string;
+    }) => api.post<YoumiSearchResponse>(p.youmi.search, body),
+    importItems: (body: {
+      items: { externalId: string; title?: string }[];
+      mode?: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      category?: string;
+    }) => api.post<{ results: YoumiImportResult[] }>(p.youmi.importItems, body, { timeout: 180_000 }),
   },
   products: {
     list: () => api.get<ProductWithCount[]>(p.products.list),

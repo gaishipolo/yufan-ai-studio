@@ -5081,7 +5081,7 @@
         "tags": [
           "创意拆解"
         ],
-        "summary": "有米云搜索（未接入）",
+        "summary": "有米云搜索（按曝光量取前 10 条）",
         "operationId": "search_youmi_api_v1_teardown_creative_youmi_search_post",
         "requestBody": {
           "content": {
@@ -5099,7 +5099,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_OkOut_"
+                  "$ref": "#/components/schemas/ApiResponse_TeardownYoumiSearchOut_"
                 }
               }
             }
@@ -5127,7 +5127,7 @@
         "tags": [
           "创意拆解"
         ],
-        "summary": "有米云导入（未接入）",
+        "summary": "有米云导入（下载所选素材到创意库）",
         "operationId": "import_youmi_api_v1_teardown_creative_youmi_import_post",
         "requestBody": {
           "content": {
@@ -5145,7 +5145,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_OkOut_"
+                  "$ref": "#/components/schemas/ApiResponse_TeardownYoumiImportOut_"
                 }
               }
             }
@@ -18498,6 +18498,60 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownUpdatedOut]"
+      },
+      "ApiResponse_TeardownYoumiImportOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownYoumiImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownYoumiImportOut]"
+      },
+      "ApiResponse_TeardownYoumiSearchOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownYoumiSearchOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownYoumiSearchOut]"
       },
       "ApiResponse_TeardownYoumiStatusOut_": {
         "properties": {
@@ -33818,6 +33872,16 @@
             "type": "string",
             "title": "Query",
             "default": ""
+          },
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
           }
         },
         "type": "object",
@@ -33838,6 +33902,48 @@
         },
         "type": "object",
         "title": "TeardownYoumiImportItemIn"
+      },
+      "TeardownYoumiImportOut": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownYoumiImportResultOut"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiImportOut"
+      },
+      "TeardownYoumiImportResultOut": {
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "title": "Externalid"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "failed"
+          },
+          "itemId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itemid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "externalId"
+        ],
+        "title": "TeardownYoumiImportResultOut"
       },
       "TeardownYoumiSearchIn": {
         "properties": {
@@ -33860,10 +33966,96 @@
             "type": "integer",
             "title": "Page",
             "default": 1
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
           }
         },
         "type": "object",
         "title": "TeardownYoumiSearchIn"
+      },
+      "TeardownYoumiSearchOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownYoumiSearchResultOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "title": "Hasmore",
+            "default": false
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "keyword"
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiSearchOut"
+      },
+      "TeardownYoumiSearchResultOut": {
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "title": "Externalid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 0.0
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform",
+            "default": "抖音"
+          },
+          "coverSeed": {
+            "type": "string",
+            "title": "Coverseed",
+            "default": ""
+          },
+          "metrics": {
+            "type": "string",
+            "title": "Metrics",
+            "default": ""
+          },
+          "sourceUrl": {
+            "type": "string",
+            "title": "Sourceurl",
+            "default": ""
+          },
+          "imported": {
+            "type": "boolean",
+            "title": "Imported",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "externalId"
+        ],
+        "title": "TeardownYoumiSearchResultOut"
       },
       "TeardownYoumiStatusIn": {
         "properties": {

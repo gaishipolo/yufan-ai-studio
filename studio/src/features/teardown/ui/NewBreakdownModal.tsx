@@ -114,6 +114,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
         items: chosen.map((i) => ({ externalId: i.externalId, title: i.title })),
         mode,
         query: currentQuery,
+        type: mode === 'competitor' ? competitorType : undefined,
       });
       const okItems = res.results.filter((r) => r.status === 'importing' || r.status === 'already');
       setImportedIds((prev) => {

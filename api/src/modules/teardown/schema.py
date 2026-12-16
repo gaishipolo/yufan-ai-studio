@@ -371,12 +371,44 @@ class TeardownYoumiSearchIn(CamelModel):
     query: str = ""
     type: str = ""
     page: int = 1
+    category: str = ""
 
 
 class TeardownYoumiImportIn(CamelModel):
     items: list[TeardownYoumiImportItemIn] = Field(default_factory=list)
     mode: str = "keyword"
     query: str = ""
+    type: str = ""
+    category: str = ""
+
+
+class TeardownYoumiSearchResultOut(CamelModel):
+    external_id: str
+    title: str = ""
+    duration_sec: float = 0.0
+    author_name: str = ""
+    platform: str = "抖音"
+    cover_seed: str = ""
+    metrics: str = ""
+    source_url: str = ""
+    imported: bool = False
+
+
+class TeardownYoumiSearchOut(CamelModel):
+    items: list[TeardownYoumiSearchResultOut] = Field(default_factory=list)
+    has_more: bool = False
+    page: int = 1
+    mode: str = "keyword"
+
+
+class TeardownYoumiImportResultOut(CamelModel):
+    external_id: str
+    status: str = "failed"
+    item_id: str | None = None
+
+
+class TeardownYoumiImportOut(CamelModel):
+    results: list[TeardownYoumiImportResultOut] = Field(default_factory=list)
 
 
 # ---------------- 拆片对比 / 同款脚本 ----------------

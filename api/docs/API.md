@@ -3433,8 +3433,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/creative/items/{item_id}` | 删除创意视频 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/items/{item_id}/classification` | 更新创意视频归类 | 🔒 |
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
-| `POST` | `/api/v1/teardown/creative/youmi/import` | 有米云导入（未接入） | 🔒 |
-| `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（未接入） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/youmi/import` | 有米云导入（下载所选素材到创意库） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（按曝光量取前 10 条） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
 | `GET` | `/api/v1/teardown/insights` | AI 洞察统计与已缓存结论 | 🔒 |
@@ -3887,7 +3887,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 #### `POST /api/v1/teardown/creative/youmi/import`
 
-**有米云导入（未接入）**
+**有米云导入（下载所选素材到创意库）**
 
 **请求体** `TeardownYoumiImportIn`
 
@@ -3896,16 +3896,18 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `items` | `TeardownYoumiImportItemIn[]` | 否 |  |
 | `mode` | `string` | 否 |  |
 | `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
 
-**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+**响应** `ApiResponse<TeardownYoumiImportOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `ok` | `boolean` | 否 |  |
+| `results` | `TeardownYoumiImportResultOut[]` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/youmi/search`
 
-**有米云搜索（未接入）**
+**有米云搜索（按曝光量取前 10 条）**
 
 **请求体** `TeardownYoumiSearchIn`
 
@@ -3915,12 +3917,16 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `query` | `string` | 否 |  |
 | `type` | `string` | 否 |  |
 | `page` | `number` | 否 |  |
+| `category` | `string` | 否 |  |
 
-**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+**响应** `ApiResponse<TeardownYoumiSearchOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `ok` | `boolean` | 否 |  |
+| `items` | `TeardownYoumiSearchResultOut[]` | 否 |  |
+| `hasMore` | `boolean` | 否 |  |
+| `page` | `number` | 否 |  |
+| `mode` | `string` | 否 |  |
 
 #### `GET /api/v1/teardown/creative/youmi/status`
 
@@ -11443,6 +11449,8 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `items` | `TeardownYoumiImportItemIn[]` | 否 |  |
 | `mode` | `string` | 否 |  |
 | `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
 
 ### `TeardownYoumiImportItemIn`
 
@@ -11450,6 +11458,20 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `externalId` | `string` | 否 |  |
 | `title` | `string` | 否 |  |
+
+### `TeardownYoumiImportOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `results` | `TeardownYoumiImportResultOut[]` | 否 |  |
+
+### `TeardownYoumiImportResultOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `externalId` | `string` | 是 |  |
+| `status` | `string` | 否 |  |
+| `itemId` | `string \| null` | 否 |  |
 
 ### `TeardownYoumiSearchIn`
 
@@ -11459,6 +11481,30 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `query` | `string` | 否 |  |
 | `type` | `string` | 否 |  |
 | `page` | `number` | 否 |  |
+| `category` | `string` | 否 |  |
+
+### `TeardownYoumiSearchOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownYoumiSearchResultOut[]` | 否 |  |
+| `hasMore` | `boolean` | 否 |  |
+| `page` | `number` | 否 |  |
+| `mode` | `string` | 否 |  |
+
+### `TeardownYoumiSearchResultOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `externalId` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `metrics` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `imported` | `boolean` | 否 |  |
 
 ### `TeardownYoumiStatusIn`
 

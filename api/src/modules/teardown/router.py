@@ -53,7 +53,9 @@ from modules.teardown.schema import (
     TeardownTemplateUpdateIn,
     TeardownUpdatedOut,
     TeardownYoumiImportIn,
+    TeardownYoumiImportOut,
     TeardownYoumiSearchIn,
+    TeardownYoumiSearchOut,
     TeardownYoumiStatusIn,
     TeardownYoumiStatusOut,
     TemplateOut,
@@ -503,12 +505,12 @@ async def remove_remake_item(
     return ApiResponse.ok(OkOut())
 
 
-# ---------------- 有米云（本期只提供状态占位，采集未接入） ----------------
+# ---------------- 有米云（CDP 已登录浏览器 + GraphQL） ----------------
 @router.get("/creative/youmi/status", summary="有米云采集状态")
 async def get_youmi_status(
     service: TeardownServiceDep, actor: TeardownReadDep
 ) -> ApiResponse[TeardownYoumiStatusOut]:
-    return ApiResponse.ok(service.get_youmi_status())
+    return ApiResponse.ok(await service.get_youmi_status())
 
 
 @router.put(
@@ -519,29 +521,29 @@ async def get_youmi_status(
 async def set_youmi_status(
     payload: TeardownYoumiStatusIn, service: TeardownServiceDep, actor: TeardownManageDep
 ) -> ApiResponse[TeardownYoumiStatusOut]:
-    return ApiResponse.ok(service.set_youmi_status(payload))
+    return ApiResponse.ok(await service.set_youmi_status(payload))
 
 
 @router.post(
     "/creative/youmi/search",
-    summary="有米云搜索（未接入）",
+    summary="有米云搜索（按曝光量取前 10 条）",
     dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
 )
 async def search_youmi(
     payload: TeardownYoumiSearchIn, service: TeardownServiceDep, actor: TeardownManageDep
-) -> ApiResponse[OkOut]:
-    raise BadRequest("有米云采集尚未接入，请先用上传本地视频")
+) -> ApiResponse[TeardownYoumiSearchOut]:
+    return ApiResponse.ok(await service.search_youmi(payload))
 
 
 @router.post(
     "/creative/youmi/import",
-    summary="有米云导入（未接入）",
+    summary="有米云导入（下载所选素材到创意库）",
     dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
 )
 async def import_youmi(
     payload: TeardownYoumiImportIn, service: TeardownServiceDep, actor: TeardownManageDep
-) -> ApiResponse[OkOut]:
-    raise BadRequest("有米云采集尚未接入，请先用上传本地视频")
+) -> ApiResponse[TeardownYoumiImportOut]:
+    return ApiResponse.ok(await service.import_youmi(actor, payload))
 
 
 # ---------------- 手机看片地址 ----------------

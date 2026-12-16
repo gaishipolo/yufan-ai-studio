@@ -472,7 +472,17 @@ def test_lan_ip_ranking_prefers_physical_gateway() -> None:
     assert rank_lan_ips([], ["10.0.0.5", "127.0.0.1", "198.18.0.1"]) == ["10.0.0.5"]
 
 
-def test_remake_youmi_and_lan_address(client: TestClient, api: str) -> None:
+def test_remake_youmi_and_lan_address(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from modules.teardown import service as service_module
+    from modules.teardown import youmi as youmi_module
+
+    async def offline_status() -> str:
+        return "disabled"
+
+    monkeypatch.setattr(service_module, "_YOUMI_STATUS", "auto")
+    monkeypatch.setattr(youmi_module, "check_status", offline_status)
     item_id = "tdtestitem00000000000000000005"
     _add_item(item_id)
     try:
@@ -1580,3 +1590,138 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
     )
     assert body2["title"] == "脚本"
     assert body2["video_prompt"] == "" and body2["reference_slots"] == []
+
+
+def test_youmi_helpers_parse_and_map() -> None:
+    from modules.teardown import youmi as youmi_module
+
+    assert youmi_module.parse_cn_number("511万") == 5_110_000
+    assert youmi_module.parse_cn_number("82.5万") == 825_000
+    assert youmi_module.parse_cn_number("2975") == 2975
+    assert youmi_module.parse_cn_number("-") == 0
+    item = {
+        "material": {
+            "id": "abc123",
+            "slogan": "<em>雨</em>范新款文胸 #带货",
+            "duration": 5,
+            "impression_inc_2y": "72.5万",
+            "impressionInc2yDefinite": "72.5万",
+            "shareUrl": "https://link.youcloud.com?x=1",
+            "cc_uids": ["2524912824882067"],
+            "socialInfo": {
+                "like": {"valueDefinite": "4100", "value": "4100"},
+                "comment": {"valueDefinite": "109", "value": "109"},
+            },
+            "resource": [{"url": "https://cdn.example/x.mp4?auth=1", "type": "mp4"}],
+        }
+    }
+    m = youmi_module._to_material(item, {"2524912824882067": "雨范内衣旗舰店"}, "")
+    assert m is not None
+    assert m.external_id == "abc123"
+    assert m.title == "雨范新款文胸 #带货"
+    assert m.duration_sec == 5
+    assert m.author_name == "雨范内衣旗舰店"
+    assert "曝光 72.5万" in m.metrics and "点赞 4100" in m.metrics
+    assert m.video_url.startswith("https://cdn.example/x.mp4")
+    assert m.source_url == "https://link.youcloud.com?x=1"
+
+
+def test_youmi_search_sorts_top10_and_keyword_category(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from modules.teardown import youmi as youmi_module
+
+    items = []
+    imps = [
+        "10万", "72.5万", "511万", "3万", "82万", "1000",
+        "20万", "8.8万", "65万", "51万", "40万", "0",
+    ]
+    for idx, imp in enumerate(imps):
+        items.append(
+            {
+                "material": {
+                    "id": f"m{idx:02d}",
+                    "slogan": f"素材{idx}",
+                    "duration": 5,
+                    "impression_inc_2y": imp,
+                    "impressionInc2yDefinite": imp,
+                    "cc_uids": ["u1"],
+                    "resource": [{"url": "https://cdn.example/v.mp4", "type": "mp4"}],
+                }
+            }
+        )
+
+    async def fake_fetch(payload):
+        return items, {"author": "雨范内衣旗舰店", "total": 1845}
+
+    async def fake_authors(_items):
+        return {"u1": "雨范内衣旗舰店"}
+
+    original_fetch = youmi_module._fetch_list
+    monkeypatch.setattr(youmi_module, "_fetch_list", fake_fetch)
+    monkeypatch.setattr(youmi_module, "_author_names", fake_authors)
+    payload = SimpleNamespace(mode="competitor", query="雨范", type="账号", page=1, category="")
+    res = asyncio.run(youmi_module.search(payload))
+    assert len(res["items"]) == 10
+    assert [x["externalId"] for x in res["items"]][:3] == ["m02", "m04", "m01"]
+    assert res["hasMore"] is True
+    assert res["items"][0]["authorName"] == "雨范内衣旗舰店"
+
+    captured: dict[str, object] = {}
+
+    async def fake_gql(operation: str, variables: dict[str, object]):
+        captured["op"] = operation
+        captured["vars"] = variables
+        return {"globalMaterialList": {"data": [], "total": 0}}
+
+    monkeypatch.setattr(youmi_module, "_fetch_list", original_fetch)
+    monkeypatch.setattr(youmi_module, "_gql", fake_gql)
+    asyncio.run(
+        youmi_module._fetch_list(
+            SimpleNamespace(mode="keyword", query="雨范", type="", page=1, category="120")
+        )
+    )
+    assert captured["op"] == "getGlobalMaterialList"
+    assert captured["vars"]["keyword"] == "雨范"
+    assert captured["vars"]["category"] == "120"
+    assert captured["vars"]["order"] == youmi_module.ORDER_EXPOSURE_DESC
+
+    captured.clear()
+    asyncio.run(
+        youmi_module._fetch_list(
+            SimpleNamespace(mode="keyword", query="雨范", type="", page=1, category="")
+        )
+    )
+    assert "category" not in captured["vars"]
+
+
+def test_youmi_resolve_competitor_maps_kol_and_brand(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modules.teardown import youmi as youmi_module
+
+    search_payload = {
+        "ysSearch": [
+            {
+                "type": "Kol",
+                "list": [{"info": {"uid": "2524912824882067", "nickname": "雨范内衣旗舰店"}}],
+            },
+            {"type": "Brand", "list": [{"info": {"id": "5265942905027729374", "name": "雨范"}}]},
+        ]
+    }
+
+    async def fake_gql(operation: str, variables: dict[str, object]):
+        assert operation == "ysSearch"
+        return search_payload
+
+    monkeypatch.setattr(youmi_module, "_gql", fake_gql)
+    kol = asyncio.run(youmi_module._resolve_competitor("雨范", "账号"))
+    assert kol == {
+        "op": "getKolGlobalMaterialList",
+        "uid": "2524912824882067",
+        "author": "雨范内衣旗舰店",
+    }
+    brand = asyncio.run(youmi_module._resolve_competitor("雨范", "品牌"))
+    assert brand == {
+        "op": "getGlobalMaterialList",
+        "brandId": "5265942905027729374",
+        "author": "雨范",
+    }

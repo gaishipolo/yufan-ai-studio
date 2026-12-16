@@ -125,14 +125,26 @@ export function useSetYoumiStatus() {
 
 export function useYoumiSearch() {
   return useMutation({
-    mutationFn: (body: { mode: YoumiSearchMode; query?: string; type?: string; page?: number }) => teardownApi.youmi.search(body),
+    mutationFn: (body: {
+      mode: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      page?: number;
+      category?: string;
+    }) => teardownApi.youmi.search(body),
   });
 }
 
 export function useYoumiImport() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { items: { externalId: string; title?: string }[]; mode?: YoumiSearchMode; query?: string }) => teardownApi.youmi.importItems(body),
+    mutationFn: (body: {
+      items: { externalId: string; title?: string }[];
+      mode?: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      category?: string;
+    }) => teardownApi.youmi.importItems(body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
     },
