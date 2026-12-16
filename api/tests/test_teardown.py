@@ -1170,7 +1170,8 @@ def test_batch_create_reports_skips_unavailable(client: TestClient, api: str) ->
 def test_script_draft_history_by_report(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from modules.teardown import service as service_module
+    from infra.queue.base import Job
+    from modules.teardown import worker as worker_module
 
     item_id = "tdtestitem00000000000000000013"
     report_id = "tdtestreport000000000000000013"
@@ -1218,8 +1219,16 @@ def test_script_draft_history_by_report(
             "fake/script-model",
         )
 
-    monkeypatch.setattr(service_module, "generate_script", fake_generate)
+    monkeypatch.setattr(worker_module, "generate_script", fake_generate)
     script_ids: list[str] = []
+
+    def run_job(script_id: str) -> None:
+        asyncio.run(
+            worker_module.generate_script_draft(
+                Job(name="teardown.script", payload={"scriptId": script_id})
+            )
+        )
+
     try:
         empty = client.get(api + f"/teardown/reports/{report_id}/scripts")
         assert empty.status_code == 200 and empty.json()["data"] == []
@@ -1229,14 +1238,53 @@ def test_script_draft_history_by_report(
             json={"productName": "产品A", "sellingPoints": "轻便", "durationSec": 20},
         )
         assert first.status_code == 201, first.text
-        id1 = first.json()["data"]["id"]
+        first_data = first.json()["data"]
+        id1 = first_data["id"]
+        script_ids.append(id1)
+        # 请求立即返回 queued，不再在接口里同步等模型
+        assert first_data["status"] == "queued"
+        assert first_data["script"]["title"] == ""
+        assert calls == []
+
+        # 生成中不允许重复发起，也不允许编辑空草稿
+        duplicate = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品B", "sellingPoints": "耐用", "durationSec": 20},
+        )
+        assert duplicate.status_code == 409
+        editing_queued = client.put(
+            api + f"/teardown/scripts/{id1}",
+            json={
+                "script": {
+                    "title": "x",
+                    "summary": "",
+                    "shots": [
+                        {"index": 1, "durationSec": 5, "voiceover": "a", "visualPrompt": "b"}
+                    ],
+                }
+            },
+        )
+        assert editing_queued.status_code == 400
+
+        # worker 领取并完成生成
+        run_job(id1)
+        listed = client.get(api + f"/teardown/reports/{report_id}/scripts").json()["data"]
+        assert len(listed) == 1
+        assert listed[0]["status"] == "succeeded"
+        assert listed[0]["finishedAt"]
+        assert listed[0]["script"]["title"] == "脚本1"
+        assert listed[0]["script"]["videoPrompt"] == "【总体描述】脚本1，20秒"
+
         second = client.post(
             api + f"/teardown/reports/{report_id}/scripts",
             json={"productName": "产品B", "sellingPoints": "耐用", "durationSec": 20},
         )
         assert second.status_code == 201, second.text
         id2 = second.json()["data"]["id"]
-        script_ids.extend([id1, id2])
+        script_ids.append(id2)
+        assert second.json()["data"]["status"] == "queued"
+        run_job(id2)
+        run_job(id2)  # 已成功的不再被重复领取
 
         listed = client.get(api + f"/teardown/reports/{report_id}/scripts").json()["data"]
         assert [x["id"] for x in listed] == [id2, id1]
@@ -1283,6 +1331,79 @@ def test_script_draft_history_by_report(
             async with get_session_factory()() as session:
                 from modules.teardown.models import TeardownScript
 
+                if script_ids:
+                    await session.execute(
+                        delete(TeardownScript).where(TeardownScript.id.in_(script_ids))
+                    )
+                    await session.commit()
+
+        asyncio.run(cleanup_scripts())
+        _cleanup(item_id, report_id)
+
+
+def test_script_job_failure_and_recover_interrupted(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.queue.base import Job
+    from modules.teardown import worker as worker_module
+    from modules.teardown.models import TeardownScript
+
+    item_id = "tdtestitem00000000000000000017"
+    report_id = "tdtestreport000000000000000017"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+
+    async def boom(**kwargs: Any) -> tuple[dict[str, Any], str]:
+        raise RuntimeError("模型调用超时")
+
+    monkeypatch.setattr(worker_module, "generate_script", boom)
+    script_ids: list[str] = []
+    try:
+        created = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品C", "sellingPoints": "便携", "durationSec": 15},
+        )
+        assert created.status_code == 201, created.text
+        sid = created.json()["data"]["id"]
+        script_ids.append(sid)
+        asyncio.run(
+            worker_module.generate_script_draft(
+                Job(name="teardown.script", payload={"scriptId": sid})
+            )
+        )
+        failed = client.get(api + f"/teardown/scripts/{sid}").json()["data"]
+        assert failed["status"] == "failed"
+        assert failed["errorMessage"] == "模型调用超时"
+        assert failed["finishedAt"]
+        # 失败草稿不可编辑；失败后允许重新发起
+        edit_failed = client.put(
+            api + f"/teardown/scripts/{sid}",
+            json={
+                "script": {
+                    "title": "x",
+                    "summary": "",
+                    "shots": [
+                        {"index": 1, "durationSec": 5, "voiceover": "a", "visualPrompt": "b"}
+                    ],
+                }
+            },
+        )
+        assert edit_failed.status_code == 400
+        retry = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品C", "sellingPoints": "便携", "durationSec": 15},
+        )
+        assert retry.status_code == 201, retry.text
+        sid2 = retry.json()["data"]["id"]
+        script_ids.append(sid2)
+        asyncio.run(worker_module.recover_interrupted())
+        interrupted = client.get(api + f"/teardown/scripts/{sid2}").json()["data"]
+        assert interrupted["status"] == "failed"
+        assert "中断" in interrupted["errorMessage"]
+    finally:
+
+        async def cleanup_scripts() -> None:
+            async with get_session_factory()() as session:
                 if script_ids:
                     await session.execute(
                         delete(TeardownScript).where(TeardownScript.id.in_(script_ids))

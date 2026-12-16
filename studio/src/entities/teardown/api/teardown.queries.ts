@@ -452,11 +452,16 @@ export function useRemoveRemake() {
 
 /* ---------------- 同款脚本 ---------------- */
 
+function hasGeneratingScript(list: ScriptDraft[] | undefined): boolean {
+  return Boolean(list?.some((d) => d.status === 'queued' || d.status === 'running'));
+}
+
 export function useReportScripts(reportId: string, enabled = true) {
   return useQuery({
     queryKey: teardownKeys.scriptsByReport(reportId),
     queryFn: () => teardownApi.scripts.listByReport(reportId),
     enabled: enabled && Boolean(reportId),
+    refetchInterval: (query) => (hasGeneratingScript(query.state.data) ? 1500 : false),
   });
 }
 
@@ -466,6 +471,12 @@ export function useCreateScript() {
     mutationFn: (vars: { reportId: string; brief: ScriptBrief }) =>
       teardownApi.scripts.create(vars.reportId, vars.brief),
     onSuccess: (data: ScriptDraft) => {
+      /* 先把任务行写进列表缓存：即使紧接着的重拉迟到或失败，界面也能立刻进入
+         「生成中」并触发轮询，而不是回到可点状态。 */
+      qc.setQueryData<ScriptDraft[]>(teardownKeys.scriptsByReport(data.reportId), (prev) => {
+        const rest = (prev ?? []).filter((d) => d.id !== data.id);
+        return [data, ...rest];
+      });
       void qc.invalidateQueries({ queryKey: teardownKeys.scriptsByReport(data.reportId) });
     },
   });

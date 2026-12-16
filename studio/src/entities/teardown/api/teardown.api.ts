@@ -139,7 +139,7 @@ export const teardownApi = {
   scripts: {
     listByReport: (reportId: string) => api.get<ScriptDraft[]>(p.reports.scripts(reportId)),
     create: (reportId: string, brief: ScriptBrief) =>
-      api.post<ScriptDraft>(p.reports.scripts(reportId), brief, { timeout: 300_000 }),
+      api.post<ScriptDraft>(p.reports.scripts(reportId), brief),
     get: (id: string) => api.get<ScriptDraft>(p.scripts.item(id)),
     update: (id: string, script: ScriptBody) => api.put<ScriptDraft>(p.scripts.item(id), { script }),
   },

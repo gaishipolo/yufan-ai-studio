@@ -33125,6 +33125,34 @@
             "title": "Model",
             "default": ""
           },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "default": "succeeded"
+          },
+          "errorMessage": {
+            "type": "string",
+            "title": "Errormessage",
+            "default": ""
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time",

@@ -463,6 +463,9 @@ class TeardownScriptOut(CamelModel):
     brief: ScriptBriefIn
     script: ScriptBodyIn
     model: str = ""
+    status: Literal["queued", "running", "succeeded", "failed"] = "succeeded"
+    error_message: str = ""
+    finished_at: UtcDateTime | None = None
     updated_at: UtcDateTime
 
 

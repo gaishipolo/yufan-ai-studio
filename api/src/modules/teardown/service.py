@@ -97,11 +97,12 @@ from modules.teardown.schema import (
     TeardownYoumiStatusOut,
     TemplateOut,
 )
-from modules.teardown.script_gen import generate_script, split_points
+from modules.teardown.script_gen import split_points
 
 logger = get_logger(__name__)
 
 ANALYZE_JOB_NAME = "teardown.analyze"
+SCRIPT_JOB_NAME = "teardown.script"
 
 #: 有米云采集本期未接入：状态默认 disabled（前端会提示仍可上传本地视频）
 _YOUMI_STATUS = "disabled"
@@ -1293,8 +1294,11 @@ class TeardownService:
             report_id=row.report_id,
             item_id=row.item_id,
             brief=ScriptBriefIn.model_validate(row.brief),
-            script=ScriptBodyIn.model_validate(row.script),
+            script=ScriptBodyIn.model_validate(row.script or {}),
             model=row.model,
+            status=row.status,
+            error_message=row.error_message,
+            finished_at=row.finished_at,
             updated_at=row.updated_at,
         )
 
@@ -1304,11 +1308,20 @@ class TeardownService:
             raise NotFound("拆解报告不存在")
         if report.status != "succeeded" or not isinstance(report.result, dict):
             raise BadRequest("需要先完成拆解才能生成同款脚本")
+        active = await self.session.scalar(
+            select(TeardownScript.id)
+            .where(
+                TeardownScript.report_id == report.id,
+                TeardownScript.status.in_(("queued", "running")),
+            )
+            .limit(1)
+        )
+        if active:
+            raise Conflict("该报告已有脚本正在生成，请稍候")
         points = split_points(payload.selling_points)
         if not points:
             raise BadRequest("请填写核心卖点")
         item = await self.session.get(TeardownItem, report.item_id)
-        item_title = item.title if item is not None else "参考视频"
         product_name = payload.product_name.strip() or "我们的产品"
         audience = payload.audience.strip() or "目标人群"
         extra = payload.extra.strip()
@@ -1317,19 +1330,6 @@ class TeardownService:
         insight_notes = [
             str(note).strip()[:300] for note in payload.insight_notes if str(note).strip()
         ][:8]
-        try:
-            body, model = await generate_script(
-                item_title=item_title,
-                result=report.result,
-                product_name=product_name,
-                points=points,
-                audience=audience,
-                extra=extra,
-                duration_sec=duration,
-                insight_notes=insight_notes,
-            )
-        except ValueError as exc:
-            raise UpstreamError("生成同款脚本失败：" + str(exc)) from exc
         brief = {
             "product_name": product_name,
             "selling_points": "、".join(points),
@@ -1343,12 +1343,30 @@ class TeardownService:
             report_id=report.id,
             item_id=report.item_id,
             brief=brief,
-            script=body,
-            model=model[:120],
+            script={},
+            model="",
+            status="queued",
+            error_message="",
         )
         self.session.add(row)
         await self.session.commit()
         await self.session.refresh(row)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=SCRIPT_JOB_NAME,
+                    payload={"scriptId": row.id},
+                    idempotency_key=f"teardown.script:{row.id}",
+                    max_attempts=1,
+                    timeout_sec=600,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败要让草稿可见地失败
+            logger.warning("脚本生成任务入队失败 script=%s: %s", row.id, exc)
+            row.status = "failed"
+            row.error_message = f"任务入队失败：{exc}"[:300]
+            row.finished_at = utcnow()
+            await self.session.commit()
         return self._script_out(row)
 
     async def list_scripts_by_report(self, report_id: str) -> list[TeardownScriptOut]:
@@ -1380,6 +1398,8 @@ class TeardownService:
         row = await self.session.get(TeardownScript, script_id)
         if row is None:
             raise NotFound("脚本草稿不存在")
+        if row.status != "succeeded":
+            raise BadRequest("脚本尚未生成完成，暂不能编辑")
         body = payload.script
         title = body.title.strip()
         if not title:

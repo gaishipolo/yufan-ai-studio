@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Save, Wand2 } from 'lucide-react';
 import { Button, ConfirmDialog, FormField, Modal, Notice, Select, TextInput } from '@/shared/ui';
@@ -17,10 +17,18 @@ import {
   formatDateTime,
 } from '@/entities/teardown/model/format';
 import { useModels } from '@/entities/model/api/model.queries';
-import type { ScriptBody, ScriptDraft, StudioPrefill } from '@/entities/teardown/model/types';
+import type { ScriptBody, ScriptDraft, ScriptStatus, StudioPrefill } from '@/entities/teardown/model/types';
 
 const inputCls =
   'w-full min-w-0 rounded-lg border border-line bg-panel px-3 py-2 text-body text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70';
+
+function isSucceededDraft(item: ScriptDraft): boolean {
+  return item.status === 'succeeded';
+}
+
+function isActiveDraftStatus(status: ScriptStatus): boolean {
+  return status === 'queued' || status === 'running';
+}
 
 export function ScriptModal({
   open,
@@ -56,10 +64,20 @@ export function ScriptModal({
   const [overwriteOpen, setOverwriteOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [activeDraftId, setActiveDraftId] = useState('');
+  const [submitted, setSubmitted] = useState<ScriptDraft | null>(null);
   const scriptsQ = useReportScripts(reportId, open);
-  const drafts = scriptsQ.data ?? [];
+  const queryDrafts = scriptsQ.data;
+  /* POST 刚返回的 queued 草稿先本地兜底展示；列表一旦带回同一行就以列表为准 */
+  const drafts = useMemo(() => {
+    const list = queryDrafts ?? [];
+    return submitted && !list.some((d) => d.id === submitted.id) ? [submitted, ...list] : list;
+  }, [queryDrafts, submitted]);
+  const succeededDrafts = drafts.filter(isSucceededDraft);
+  const generating = drafts.some((d) => isActiveDraftStatus(d.status));
+  const latestFailed = drafts[0]?.status === 'failed' ? drafts[0] : null;
   const loadedRef = useRef('');
   const touchedRef = useRef(false);
+  const prevStatusesRef = useRef<Record<string, ScriptStatus>>({});
 
   const applyDraft = useCallback(
     (item: ScriptDraft) => {
@@ -98,6 +116,8 @@ export function ScriptModal({
     setError('');
     touchedRef.current = false;
     loadedRef.current = '';
+    prevStatusesRef.current = {};
+    setSubmitted(null);
   }, [open, reportId, defaultDurationSec, durationField]);
 
   useEffect(() => {
@@ -107,9 +127,39 @@ export function ScriptModal({
     if (!scriptsQ.data && !scriptsQ.isError) return;
     loadedRef.current = reportId;
     if (touchedRef.current) return;
-    const latest = scriptsQ.data?.[0];
+    const latest = (scriptsQ.data ?? []).find(isSucceededDraft);
     if (latest) applyDraft(latest);
   }, [open, reportId, scriptsQ.data, scriptsQ.isError, scriptsQ.isFetching, applyDraft]);
+
+  /* 轮询到草稿从 queued/running 变成 succeeded/failed：完成即刷新编辑区，
+     失败落错误提示；用户正在编辑旧草稿时不覆盖输入，只提示去历史草稿查看。 */
+  useEffect(() => {
+    if (!open || drafts.length === 0) return;
+    const prev = prevStatusesRef.current;
+    const next: Record<string, ScriptStatus> = {};
+    let settledSubmittedId: string | null = null;
+    for (const item of drafts) {
+      next[item.id] = item.status;
+      const before = prev[item.id];
+      if (!before || !isActiveDraftStatus(before)) continue;
+      if (isActiveDraftStatus(item.status)) continue;
+      if (item.id === submitted?.id) settledSubmittedId = item.id;
+      if (item.status === 'succeeded') {
+        if (!touchedRef.current) {
+          applyDraft(item);
+          toast('同款脚本已生成，可继续修改', 'success');
+        } else {
+          toast('同款脚本已生成，可在历史草稿中切换查看', 'success');
+        }
+      } else if (item.status === 'failed') {
+        const message = item.errorMessage || '生成失败，请稍后重试';
+        setError(message);
+        toast(message, 'error');
+      }
+    }
+    prevStatusesRef.current = next;
+    if (settledSubmittedId) setSubmitted(null);
+  }, [open, drafts, applyDraft, submitted]);
 
   const script = draft?.script ?? null;
   const fallbackPrompt = script ? buildStudioPrompt(script, '竖屏 9:16') : '';
@@ -140,10 +190,17 @@ export function ScriptModal({
           insightNotes: insightNotes ?? [],
         },
       });
-      setDraft(res);
-      setActiveDraftId(res.id);
-      setOverwriteOpen(false);
-      toast('同款脚本已生成，可继续修改', 'success');
+      if (res.status === 'failed') {
+        const message = res.errorMessage || '生成失败，请稍后重试';
+        setError(message);
+        toast(message, 'error');
+        return;
+      }
+      /* 提交时的简报就是基线：之后用户再改表单才算「正在编辑」，完成时才不覆盖 */
+      touchedRef.current = false;
+      /* 立即进入生成中，并预记状态供轮询到终态时识别完成 */
+      prevStatusesRef.current[res.id] = res.status;
+      setSubmitted(res);
     } catch (e) {
       const message = e instanceof Error && e.message ? e.message : '生成失败，请稍后重试';
       setError(message);
@@ -153,9 +210,11 @@ export function ScriptModal({
   };
 
   const patchScript = (part: Partial<ScriptBody>) => {
+    touchedRef.current = true;
     setDraft((prev) => (prev ? { ...prev, script: { ...prev.script, ...part } } : prev));
   };
   const patchShot = (index: number, part: Partial<ScriptBody['shots'][number]>) => {
+    touchedRef.current = true;
     setDraft((prev) =>
       prev
         ? {
@@ -211,24 +270,24 @@ export function ScriptModal({
     <>
       <Modal open={open} onClose={onClose} title="生成同款脚本" width={880}>
         <div className="flex max-h-[72vh] flex-col gap-3 overflow-y-auto p-4.5">
-          {drafts.length > 0 && (
+          {succeededDrafts.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line-soft bg-panel-soft/40 px-3 py-2">
               <span className="text-meta text-ink-mute">历史草稿</span>
               <Select
                 aria-label="历史脚本草稿"
                 value={activeDraftId}
                 onChange={(e) => {
-                  const found = drafts.find((d) => d.id === e.target.value);
+                  const found = succeededDrafts.find((d) => d.id === e.target.value);
                   if (found) applyDraft(found);
                 }}
-                options={drafts.map((d) => ({
+                options={succeededDrafts.map((d) => ({
                   value: d.id,
                   label: (d.script.title || '未命名脚本') + ' · ' + formatDateTime(d.updatedAt),
                 }))}
                 className="w-72"
               />
               <span className="font-mono text-meta tabular-nums text-ink-mute">
-                {drafts.length} 条
+                {succeededDrafts.length} 条
               </span>
             </div>
           )}
@@ -316,23 +375,26 @@ export function ScriptModal({
               variant="primary"
               size="sm"
               icon={<Wand2 size={13} />}
-              loading={create.isPending}
-              disabled={!canAnalyze}
+              loading={create.isPending || generating}
+              disabled={!canAnalyze || generating || create.isPending}
               title={!canAnalyze ? '需要拆解权限' : undefined}
               onClick={() => {
                 if (draft) setOverwriteOpen(true);
                 else void generate();
               }}
             >
-              {create.isPending ? '正在生成…' : draft ? '按当前简报重写' : '生成脚本'}
+              {create.isPending || generating ? '正在生成…' : draft ? '按当前简报重写' : '生成脚本'}
             </Button>
             <span className="text-meta text-ink-mute">只迁移结构与节奏，不复用原口播原文与素材；生成只产出文字。</span>
           </div>
 
-          {create.isPending && (
+          {generating && (
             <Notice tone="info">
-              正在生成脚本与详细提示词（约 1 分钟）；可以关闭弹窗继续其他操作，完成后新草稿会出现在历史草稿中。
+              正在生成脚本与详细提示词（约 1 分钟）；可以关闭弹窗或刷新页面，任务在后台继续，完成后新草稿会出现在历史草稿中。
             </Notice>
+          )}
+          {!generating && latestFailed && !error && (
+            <Notice tone="error">上次生成失败：{latestFailed.errorMessage || '请稍后重试'}</Notice>
           )}
           {durationAdjusted && (
             <Notice tone="info">目标时长已按当前视频模型范围调整为 {durationClampDefault.value} 秒</Notice>

@@ -27,10 +27,12 @@ from modules.teardown.models import (
     TeardownComparison,
     TeardownItem,
     TeardownReport,
+    TeardownScript,
     TeardownTag,
     TeardownTagGroup,
 )
 from modules.teardown.pipeline import run_pipeline
+from modules.teardown.script_gen import generate_script, split_points
 from workers import register_handler
 
 logger = get_logger(__name__)
@@ -327,6 +329,97 @@ async def compare_reports(job: Job) -> None:
         await session.commit()
 
 
+@register_handler("teardown.script")
+async def generate_script_draft(job: Job) -> None:
+    """执行一条同款脚本生成：CAS queued→running，回写 script 或 failed。
+
+    幂等：只有 queued 能抢到 running；任何异常落 failed + errorMessage，不向队列抛
+    （max_attempts=1，重试由用户重新发起）。
+    """
+    script_id = str(job.payload.get("scriptId") or "").strip()
+    if not script_id:
+        return
+    async with get_session_factory()() as session:
+        claimed = await session.execute(
+            update(TeardownScript)
+            .where(TeardownScript.id == script_id, TeardownScript.status == "queued")
+            .values(status="running", error_message="", updated_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        rowcount = getattr(claimed, "rowcount", 0)
+        await session.commit()
+    if rowcount != 1:
+        return
+
+    try:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownScript, script_id)
+            if row is None:
+                raise RuntimeError("脚本草稿不存在")
+            report = await session.get(TeardownReport, row.report_id)
+            if (
+                report is None
+                or report.status != "succeeded"
+                or not isinstance(report.result, dict)
+            ):
+                raise RuntimeError("拆解报告不存在或未完成")
+            item = await session.get(TeardownItem, report.item_id)
+            item_title = item.title if item is not None else "参考视频"
+            brief = dict(row.brief or {})
+            report_result = dict(report.result)
+        points = split_points(str(brief.get("selling_points") or ""))
+        if not points:
+            raise ValueError("请填写核心卖点")
+        insight_notes = [
+            str(note).strip()[:300]
+            for note in (brief.get("insight_notes") or [])
+            if str(note).strip()
+        ][:8]
+        body, model = await generate_script(
+            item_title=item_title,
+            result=report_result,
+            product_name=str(brief.get("product_name") or "我们的产品"),
+            points=points,
+            audience=str(brief.get("audience") or "目标人群"),
+            extra=str(brief.get("extra") or ""),
+            duration_sec=float(brief.get("duration_sec") or 30),
+            insight_notes=insight_notes,
+        )
+    except Exception as exc:  # noqa: BLE001 - 任务失败要落 failed 让前端可见
+        logger.warning("脚本生成任务失败 script=%s: %s", script_id, exc)
+        message = str(exc).strip() or "生成同款脚本失败"
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(TeardownScript)
+                .where(TeardownScript.id == script_id, TeardownScript.status == "running")
+                .values(
+                    status="failed",
+                    error_message=message[:300],
+                    finished_at=utcnow(),
+                    updated_at=utcnow(),
+                )
+                .execution_options(synchronize_session=False)
+            )
+            await session.commit()
+        return
+
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownScript)
+            .where(TeardownScript.id == script_id, TeardownScript.status == "running")
+            .values(
+                status="succeeded",
+                script=body,
+                model=model[:120],
+                error_message="",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+
 async def recover_interrupted() -> None:
     """进程重启时把中断的报告判失败，避免永远「拆解中」。
 
@@ -354,6 +447,17 @@ async def recover_interrupted() -> None:
             .values(
                 status="failed",
                 error_message="对比任务被中断，请重新生成",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            update(TeardownScript)
+            .where(TeardownScript.status.in_(statuses))
+            .values(
+                status="failed",
+                error_message="脚本生成任务被中断，请重新生成",
                 finished_at=utcnow(),
                 updated_at=utcnow(),
             )

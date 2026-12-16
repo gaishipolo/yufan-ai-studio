@@ -118,7 +118,10 @@ class TeardownComparison(Base, UUIDMixin, TimestampMixin):
 
 
 class TeardownScript(Base, UUIDMixin, TimestampMixin):
-    """同款脚本草稿：brief 固定生成输入，script 可反复编辑保存。"""
+    """同款脚本草稿：brief 固定生成输入，script 可反复编辑保存。
+
+    status 跟踪后台生成：queued|running|succeeded|failed；历史行按 succeeded 处理。
+    """
 
     __tablename__ = "teardown_scripts"
     __table_args__ = (Index("ix_teardown_scripts_report", "report_id"),)
@@ -128,6 +131,13 @@ class TeardownScript(Base, UUIDMixin, TimestampMixin):
     brief: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     script: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), default="succeeded", server_default="succeeded", nullable=False
+    )  # queued|running|succeeded|failed
+    error_message: Mapped[str] = mapped_column(
+        String(300), default="", server_default="", nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class TeardownInsight(Base, UUIDMixin, TimestampMixin):

@@ -3425,6 +3425,9 @@ export interface TeardownScriptOut {
   brief: ScriptBriefIn;
   script: ScriptBodyIn;
   model?: string;
+  status?: "queued" | "running" | "succeeded" | "failed";
+  errorMessage?: string;
+  finishedAt?: string | null;
   updatedAt: string;
 }
 

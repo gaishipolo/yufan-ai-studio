@@ -47,6 +47,7 @@ function makeDraft(
   voice: string,
   product: string,
   updatedAt: string,
+  over: Partial<ScriptDraft> = {},
 ): ScriptDraft {
   return {
     id,
@@ -68,25 +69,53 @@ function makeDraft(
       referenceSlots: [{ index: 1, role: '产品正面图', note: '锁定款式' }],
     },
     model: 'fake/model',
+    status: 'succeeded',
+    errorMessage: '',
     updatedAt,
+    ...over,
   };
 }
 
 const NEWER = makeDraft('s-new', '新脚本', '新口播', '产品新', '2026-12-16T09:00:00Z');
 const OLDER = makeDraft('s-old', '旧脚本', '旧口播', '产品旧', '2026-12-15T09:00:00Z');
 const REWRITTEN = makeDraft('s-new2', '重写后的脚本', '重写口播', '产品新', '2026-12-16T10:00:00Z');
+const EMPTY_SCRIPT = { title: '', summary: '', shots: [], videoPrompt: '', referenceSlots: [] };
+const QUEUED_REWRITE: ScriptDraft = makeDraft(
+  's-new2',
+  '',
+  '',
+  '产品新',
+  '2026-12-16T10:00:00Z',
+  { status: 'queued', script: EMPTY_SCRIPT },
+);
+const QUEUED_NEW: ScriptDraft = makeDraft('s-new', '', '', '产品新', '2026-12-16T09:00:00Z', {
+  status: 'queued',
+  script: EMPTY_SCRIPT,
+});
+const FAILED_REWRITE: ScriptDraft = makeDraft(
+  's-new2',
+  '',
+  '',
+  '产品新',
+  '2026-12-16T10:00:00Z',
+  { status: 'failed', errorMessage: '模型调用超时', script: EMPTY_SCRIPT },
+);
 
-function renderModal() {
-  return render(
+function modalTree() {
+  return (
     <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
       <MemoryRouter>
         <ScriptModal open onClose={vi.fn()} reportId="rep-1" defaultDurationSec={15} />
       </MemoryRouter>
-    </AccessProvider>,
+    </AccessProvider>
   );
 }
 
-describe('同款脚本弹窗 · 历史草稿', () => {
+function renderModal() {
+  return render(modalTree());
+}
+
+describe('同款脚本弹窗 · 历史草稿与异步生成', () => {
   beforeEach(() => {
     spies.scripts.current = [];
     spies.createMutateAsync.mockReset();
@@ -115,9 +144,9 @@ describe('同款脚本弹窗 · 历史草稿', () => {
     expect(screen.getByLabelText(/产品 \/ 品牌/)).toHaveValue('产品旧');
   });
 
-  it('没有历史草稿时正常空白并可生成新草稿', async () => {
-    spies.createMutateAsync.mockResolvedValue(NEWER);
-    renderModal();
+  it('没有历史草稿时正常空白，提交后在轮询成功时带出新草稿', async () => {
+    spies.createMutateAsync.mockResolvedValue(QUEUED_NEW);
+    const view = renderModal();
     expect(screen.queryByLabelText('历史脚本草稿')).toBeNull();
     fireEvent.change(screen.getByLabelText(/核心卖点/), { target: { value: '轻便、耐用' } });
     fireEvent.click(screen.getByRole('button', { name: '生成脚本' }));
@@ -126,7 +155,16 @@ describe('同款脚本弹窗 · 历史草稿', () => {
       reportId: 'rep-1',
       brief: { sellingPoints: '轻便、耐用' },
     });
+    // 提交后立刻显示生成中，等待轮询
+    expect(await screen.findByRole('button', { name: /正在生成/ })).toBeDisabled();
+    expect(screen.getByText(/任务在后台继续/)).toBeInTheDocument();
+
+    spies.scripts.current = [NEWER];
+    await act(async () => {
+      view.rerender(modalTree());
+    });
     expect(await screen.findByLabelText(/脚本标题/)).toHaveValue('新脚本');
+    expect(screen.getByRole('button', { name: '按当前简报重写' })).toBeEnabled();
   });
 
   it('去生成时将详细提示词与参考图清单带入生成工作台', async () => {
@@ -172,31 +210,41 @@ describe('同款脚本弹窗 · 历史草稿', () => {
     expect(prefill.referenceSlots).toEqual([{ index: 1, role: '产品正面图', note: '锁定款式' }]);
   });
 
-  it('确认重写后确认框立即关闭，生成期间弹窗可继续操作', async () => {
+  it('确认重写后确认框立即关闭；列表未重拉也显示生成中，完成后应用新草稿', async () => {
     spies.scripts.current = [NEWER];
     let resolveCreate!: (value: ScriptDraft) => void;
     spies.createMutateAsync.mockImplementation(
       () => new Promise<ScriptDraft>((resolve) => (resolveCreate = resolve)),
     );
-    renderModal();
+    const view = renderModal();
 
     fireEvent.click(screen.getByRole('button', { name: '按当前简报重写' }));
-    const confirmDialog = await screen.findByRole('dialog', { name: '按当前简报重写脚本？' });
-    expect(confirmDialog).toBeInTheDocument();
+    expect(
+      await screen.findByRole('dialog', { name: '按当前简报重写脚本？' }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重写' }));
 
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: '按当前简报重写脚本？' })).toBeNull(),
     );
+    // POST 还没返回：弹窗可继续操作
+    expect(screen.getByLabelText(/核心卖点/)).not.toBeDisabled();
+
+    await act(async () => {
+      resolveCreate(QUEUED_REWRITE);
+    });
+    // 列表尚未重拉：靠 POST 返回的 queued 草稿立刻进入生成中
     expect(await screen.findByRole('button', { name: /正在生成/ })).toBeDisabled();
-    expect(screen.getByText(/可以关闭弹窗继续其他操作/)).toBeInTheDocument();
+    expect(screen.getByText(/任务在后台继续/)).toBeInTheDocument();
     const closeButtons = screen.getAllByRole('button', { name: '关闭' });
     expect(closeButtons.length).toBeGreaterThan(0);
     for (const btn of closeButtons) expect(btn).toBeEnabled();
     expect(screen.getByLabelText(/核心卖点/)).not.toBeDisabled();
 
+    // 模拟轮询到成功结果
+    spies.scripts.current = [REWRITTEN, NEWER];
     await act(async () => {
-      resolveCreate(REWRITTEN);
+      view.rerender(modalTree());
     });
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '按当前简报重写' })).toBeEnabled(),
@@ -205,7 +253,7 @@ describe('同款脚本弹窗 · 历史草稿', () => {
     expect(spies.toast).toHaveBeenCalledWith('同款脚本已生成，可继续修改', 'success');
   });
 
-  it('生成失败时确认框关闭并提示错误', async () => {
+  it('生成提交失败时确认框关闭并提示错误', async () => {
     spies.scripts.current = [NEWER];
     spies.createMutateAsync.mockRejectedValue(new Error('模型调用失败'));
     renderModal();
@@ -220,5 +268,38 @@ describe('同款脚本弹窗 · 历史草稿', () => {
     expect(await screen.findByText('模型调用失败')).toBeInTheDocument();
     expect(spies.toast).toHaveBeenCalledWith('模型调用失败', 'error');
     expect(screen.getByRole('button', { name: '按当前简报重写' })).toBeEnabled();
+  });
+
+  it('后台生成失败时轮询结果转为错误提示并恢复按钮', async () => {
+    spies.scripts.current = [QUEUED_REWRITE, NEWER];
+    const view = renderModal();
+    // 初始打开：生成中，编辑区仍显示最近一条成功草稿
+    expect(await screen.findByRole('button', { name: /正在生成/ })).toBeDisabled();
+    expect(screen.getByLabelText(/脚本标题/)).toHaveValue('新脚本');
+
+    spies.scripts.current = [FAILED_REWRITE, NEWER];
+    await act(async () => {
+      view.rerender(modalTree());
+    });
+    expect((await screen.findAllByText(/模型调用超时/)).length).toBeGreaterThan(0);
+    expect(spies.toast).toHaveBeenCalledWith('模型调用超时', 'error');
+    expect(screen.getByRole('button', { name: '按当前简报重写' })).toBeEnabled();
+  });
+
+  it('生成完成时若用户已改旧草稿正文，不覆盖编辑区内容', async () => {
+    spies.scripts.current = [QUEUED_REWRITE, NEWER];
+    const view = renderModal();
+    expect(await screen.findByRole('button', { name: /正在生成/ })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/脚本标题/), {
+      target: { value: '我改过的标题' },
+    });
+
+    spies.scripts.current = [REWRITTEN, NEWER];
+    await act(async () => {
+      view.rerender(modalTree());
+    });
+    expect(screen.getByLabelText(/脚本标题/)).toHaveValue('我改过的标题');
+    expect(spies.toast).toHaveBeenCalledWith('同款脚本已生成，可在历史草稿中切换查看', 'success');
+    expect(screen.getByText('2 条')).toBeInTheDocument();
   });
 });

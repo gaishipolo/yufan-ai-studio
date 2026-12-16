@@ -345,6 +345,8 @@ export interface ScriptBody {
   referenceSlots?: ScriptReferenceSlot[];
 }
 
+export type ScriptStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+
 export interface ScriptDraft {
   id: string;
   reportId: string;
@@ -352,6 +354,9 @@ export interface ScriptDraft {
   brief: ScriptBrief;
   script: ScriptBody;
   model: string;
+  status: ScriptStatus;
+  errorMessage?: string;
+  finishedAt?: string | null;
   updatedAt: string;
 }
 

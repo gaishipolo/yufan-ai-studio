@@ -4263,6 +4263,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].brief` | `ScriptBriefIn` | 是 |  |
 | `[].script` | `ScriptBodyIn` | 是 |  |
 | `[].model` | `string` | 否 |  |
+| `[].status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
+| `[].errorMessage` | `string` | 否 |  |
+| `[].finishedAt` | `string \| null` | 否 |  |
 | `[].updatedAt` | `string` | 是 |  |
 
 #### `POST /api/v1/teardown/reports/{report_id}/scripts`
@@ -4294,6 +4297,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `brief` | `ScriptBriefIn` | 是 |  |
 | `script` | `ScriptBodyIn` | 是 |  |
 | `model` | `string` | 否 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `PUT /api/v1/teardown/reports/{report_id}/tags`
@@ -4353,6 +4359,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `brief` | `ScriptBriefIn` | 是 |  |
 | `script` | `ScriptBodyIn` | 是 |  |
 | `model` | `string` | 否 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `PUT /api/v1/teardown/scripts/{script_id}`
@@ -4379,6 +4388,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `brief` | `ScriptBriefIn` | 是 |  |
 | `script` | `ScriptBodyIn` | 是 |  |
 | `model` | `string` | 否 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `GET /api/v1/teardown/tag-groups`
@@ -11236,6 +11248,9 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 | `brief` | `ScriptBriefIn` | 是 |  |
 | `script` | `ScriptBodyIn` | 是 |  |
 | `model` | `string` | 否 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 ### `TeardownScriptUpdateIn`

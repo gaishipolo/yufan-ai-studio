@@ -1633,6 +1633,8 @@ export function createScript(reportId: string, brief: ScriptBrief): ScriptDraft 
       shots,
     },
     model: 'Mock-LLM-Pro',
+    status: 'succeeded',
+    errorMessage: '',
     updatedAt: new Date().toISOString(),
   };
   s.scripts.push(draft);
