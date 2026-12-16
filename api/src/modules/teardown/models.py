@@ -1,0 +1,185 @@
+"""创意拆解 ORM 实体。
+
+表结构按「词表 / 模板 / 创意视频 / 报告」四块切分：
+- 标签组与标签：内置种子写入，标签带阶段属性（结构段落名用）；
+- 模板：内置默认模板 + 用户模板（本期只读内置，表结构支持后续编辑）；
+- 创意视频：上传来源的原始视频与基础元数据；
+- 报告：一次拆解的输入快照、进度状态与完整结果（result 为 JSON）。
+
+项目约定不建外键，引用完整性由 service 显式检查。
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from db.base import Base, TimestampMixin, UUIDMixin
+
+
+class TeardownTagGroup(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "teardown_tag_groups"
+
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)  # structure | video | shot
+    selection_mode: Mapped[str] = mapped_column(String(8), default="multi", nullable=False)
+    ai_selectable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class TeardownTag(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "teardown_tags"
+    __table_args__ = (Index("ix_teardown_tags_group", "group_id"),)
+
+    group_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    stage: Mapped[str | None] = mapped_column(
+        String(16), nullable=True
+    )  # opening | middle | ending
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class TeardownTemplate(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "teardown_templates"
+
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    built_in: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+
+class TeardownProduct(Base, UUIDMixin, TimestampMixin):
+    """拆解归属的产品（创意库筛选、归类用）。"""
+
+    __tablename__ = "teardown_products"
+
+    name: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
+class TeardownCompetitor(Base, UUIDMixin, TimestampMixin):
+    """拆解归属的竞品/账号；归档后不再可选，可恢复。"""
+
+    __tablename__ = "teardown_competitors"
+
+    name: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    shop_account: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    douyin_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
+class TeardownItem(Base, UUIDMixin, TimestampMixin):
+    """一条创意视频（本期只有上传来源）。"""
+
+    __tablename__ = "teardown_items"
+    __table_args__ = (Index("ix_teardown_items_created", "created_at"),)
+
+    owner_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    origin: Mapped[str] = mapped_column(String(16), default="upload", nullable=False)
+    source_label: Mapped[str] = mapped_column(String(40), default="上传", nullable=False)
+    source_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    keyword: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    platform: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    author_name: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    source_meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    duration_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    file_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    content_type: Mapped[str] = mapped_column(String(80), default="video/mp4", nullable=False)
+    cover_seed: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    product_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ownership_kind: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    competitor_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    import_status: Mapped[str] = mapped_column(String(16), default="ready", nullable=False)
+    import_error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    language: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    translated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class TeardownComparison(Base, UUIDMixin, TimestampMixin):
+    """两条拆解报告的对比结论（异步生成）。"""
+
+    __tablename__ = "teardown_comparisons"
+
+    left_report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    right_report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="running", nullable=False)
+    conclusion: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    error_message: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeardownScript(Base, UUIDMixin, TimestampMixin):
+    """同款脚本草稿：brief 固定生成输入，script 可反复编辑保存。
+
+    status 跟踪后台生成：queued|running|succeeded|failed；历史行按 succeeded 处理。
+    """
+
+    __tablename__ = "teardown_scripts"
+    __table_args__ = (Index("ix_teardown_scripts_report", "report_id"),)
+
+    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    brief: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    script: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), default="succeeded", server_default="succeeded", nullable=False
+    )  # queued|running|succeeded|failed
+    error_message: Mapped[str] = mapped_column(
+        String(300), default="", server_default="", nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeardownInsight(Base, UUIDMixin, TimestampMixin):
+    """AI 洞察缓存：fingerprint = 参与统计的报告集合与更新时间摘要。"""
+
+    __tablename__ = "teardown_insights"
+
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    result: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+
+
+class TeardownRemakeItem(Base, TimestampMixin):
+    """翻拍片单：只记录被收藏的创意视频，标题/封面等读取时从创意上取。"""
+
+    __tablename__ = "teardown_remake_items"
+
+    creative_item_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+
+
+class TeardownReport(Base, UUIDMixin, TimestampMixin):
+    """一次拆解：输入模板快照 + 异步进度 + 完整结果 JSON。"""
+
+    __tablename__ = "teardown_reports"
+    __table_args__ = (Index("ix_teardown_reports_item_created", "item_id", "created_at"),)
+
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    template_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    template_revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    template_name: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    template_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), default="queued", nullable=False
+    )  # queued|running|succeeded|failed
+    stage: Mapped[str] = mapped_column(String(16), default="preflight", nullable=False)
+    progress_pct: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    shots_done: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    shots_total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_message: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    models: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    usage: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

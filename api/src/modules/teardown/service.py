@@ -1,0 +1,1996 @@
+"""创意拆解业务服务：词表/模板读取、创意视频登记、报告创建/读取/改标签。
+
+所有事务边界都在本层：提交后返回、入队失败时把报告落为 failed。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import uuid
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.context import CurrentUser
+from core.exceptions import BadRequest, Conflict, NotFound, UpstreamError
+from core.logging import get_logger
+from db.base import utcnow
+from infra import get_queue, get_storage
+from infra.queue.base import Job
+from modules.teardown.builtin import G_CUSTOM, G_FORM, G_TECH_END, G_TECH_MID, G_TECH_OPEN
+from modules.teardown.insights import (
+    aggregate_insights,
+    generate_insight,
+    insight_fingerprint,
+)
+from modules.teardown.lan import list_lan_ips
+from modules.teardown.models import (
+    TeardownComparison,
+    TeardownCompetitor,
+    TeardownInsight,
+    TeardownItem,
+    TeardownProduct,
+    TeardownRemakeItem,
+    TeardownReport,
+    TeardownScript,
+    TeardownTag,
+    TeardownTagGroup,
+    TeardownTemplate,
+)
+from modules.teardown.pipeline import (
+    MAX_DURATION_SEC,
+    MIN_DURATION_SEC,
+    PipelineError,
+    extract_keyframe,
+    probe_video,
+    sync_warnings,
+)
+from modules.teardown.schema import (
+    ClassificationIn,
+    ComparisonConclusionOut,
+    CreativeItemOut,
+    CreativeTagSummaryOut,
+    ReportOut,
+    ReportResultOut,
+    ReportTagUpdateIn,
+    ScriptBodyIn,
+    ScriptBriefIn,
+    TagGroupWithTagsOut,
+    TeardownBatchReportIn,
+    TeardownBatchReportOut,
+    TeardownBatchSkippedOut,
+    TeardownCollectIn,
+    TeardownCompareCreateIn,
+    TeardownComparisonHistoryOut,
+    TeardownComparisonOut,
+    TeardownCompetitorIn,
+    TeardownCompetitorOut,
+    TeardownCompetitorUpdateIn,
+    TeardownCompetitorWithCountOut,
+    TeardownInsightOverviewOut,
+    TeardownInsightPatternOut,
+    TeardownInsightStatsOut,
+    TeardownInsightSummaryOut,
+    TeardownLanAddressOut,
+    TeardownProductIn,
+    TeardownProductOut,
+    TeardownProductUpdateIn,
+    TeardownProductWithCountOut,
+    TeardownRemakeAddIn,
+    TeardownRemakeAddOut,
+    TeardownRemakeItemOut,
+    TeardownReportRevisionIn,
+    TeardownScriptOut,
+    TeardownScriptUpdateIn,
+    TeardownTagIn,
+    TeardownTagOut,
+    TeardownTagUpdateIn,
+    TeardownTemplateIn,
+    TeardownTemplateSpecOut,
+    TeardownTemplateUpdateIn,
+    TeardownUpdatedOut,
+    TeardownYoumiStatusIn,
+    TeardownYoumiStatusOut,
+    TemplateOut,
+)
+from modules.teardown.script_gen import split_points
+
+logger = get_logger(__name__)
+
+ANALYZE_JOB_NAME = "teardown.analyze"
+SCRIPT_JOB_NAME = "teardown.script"
+
+#: 有米云采集本期未接入：状态默认 disabled（前端会提示仍可上传本地视频）
+_YOUMI_STATUS = "disabled"
+MAX_TITLE_LEN = 120
+MAX_BATCH_REPORTS = 20
+
+
+#: 视频/关键帧签名地址有效期（秒）：够一次页面浏览与拖进度条，过期刷新页面即可重签
+PRESIGN_TTL_SEC = 6 * 3600
+
+
+async def _presigned(key: str) -> str:
+    if not key:
+        return ""
+    try:
+        return await get_storage().presigned_download_url(key, expires_in=PRESIGN_TTL_SEC)
+    except Exception as exc:  # noqa: BLE001 - 签名失败降级为空地址，不影响报告文本
+        logger.warning("生成对象签名地址失败 key=%s: %s", key, exc)
+        return ""
+
+
+def _cover_key(item_id: str) -> str:
+    return f"teardown/covers/{item_id}.jpg"
+
+
+async def _cover_url(item_id: str, storage_key: str) -> str:
+    """上传时生成的视频封面；对象不存在（旧数据/生成失败）返回空串，前端回退占位封面。"""
+    if not storage_key:
+        return ""
+    key = _cover_key(item_id)
+    try:
+        if not await get_storage().exists(key):
+            return ""
+    except Exception as exc:  # noqa: BLE001 - 封面查询失败不影响列表
+        logger.warning("查询视频封面失败 item=%s: %s", item_id, exc)
+        return ""
+    return await _presigned(key)
+
+
+async def _report_out(row: TeardownReport) -> ReportOut:
+    result = None
+    if row.result is not None:
+        payload = copy.deepcopy(row.result)
+        for shot in payload.get("shots") or []:
+            key = str(shot.pop("keyframe_key", "") or "")
+            shot["keyframe_url"] = await _presigned(key)
+        result = ReportResultOut.model_validate(payload)
+    return ReportOut(
+        id=row.id,
+        item_id=row.item_id,
+        template_id=row.template_id,
+        template_revision=row.template_revision,
+        template_name=row.template_name,
+        template_snapshot=TeardownTemplateSpecOut.model_validate(row.template_snapshot),
+        status=row.status,  # type: ignore[arg-type]
+        stage=row.stage,
+        error_message=row.error_message,
+        created_at=row.created_at,
+        finished_at=row.finished_at,
+        models=row.models,
+        usage=row.usage,
+        progress_pct=row.progress_pct,
+        shots_done=row.shots_done,
+        shots_total=row.shots_total,
+        result=result,
+        warnings=list(row.warnings or []),
+    )
+
+
+def _structure_formula(result: dict[str, Any]) -> str:
+    segments = result.get("structure_segments") or []
+    if not segments:
+        return ""
+    parts = []
+    for seg in segments:
+        label = seg.get("label") or "未命名"
+        parts.append(
+            f"{label}({float(seg.get('start_sec', 0)):.1f}-{float(seg.get('end_sec', 0)):.1f}s)"
+        )
+    return " → ".join(parts)
+
+
+def _serialize_item(
+    row: TeardownItem,
+    reports: Sequence[TeardownReport],
+    video_url: str = "",
+    cover_url: str = "",
+    competitor_name: str = "",
+) -> CreativeItemOut:
+    latest = reports[0] if reports else None
+    import_status = row.import_status
+    if import_status == "importing":
+        status = "importing"
+    elif import_status == "failed":
+        status = "import_failed"
+    elif latest is None:
+        status = "pending"
+    elif latest.status in ("queued", "running"):
+        status = "analyzing"
+    elif latest.status == "failed":
+        status = "failed"
+    else:
+        status = "completed"
+
+    result: dict[str, Any] | None = None
+    if latest is not None and latest.status == "succeeded" and isinstance(latest.result, dict):
+        result = latest.result
+
+    tags = CreativeTagSummaryOut()
+    if result:
+        form: list[str] = []
+        technique: list[str] = []
+        custom: list[str] = []
+        for group in result.get("video_tags") or []:
+            names = [str(t.get("name") or "") for t in group.get("tags") or [] if t.get("name")]
+            gid = group.get("group_id")
+            if gid == G_FORM:
+                form = names
+            elif gid in (G_TECH_OPEN, G_TECH_MID, G_TECH_END):
+                technique.extend(names)
+            elif gid == G_CUSTOM:
+                custom = names
+        tags = CreativeTagSummaryOut(form=form, technique=technique, custom=custom)
+
+    shot_count = len(result.get("shots") or []) if result else 0
+    word_count = 0
+    if result:
+        for shot in result.get("shots") or []:
+            word_count += len(str(shot.get("transcript_zh") or "").replace(" ", ""))
+    duration = float(row.duration_sec or 0)
+    avg = duration / shot_count if shot_count > 0 else 0.0
+    rhythm_label = (
+        "偏快"
+        if shot_count and avg <= 3.4
+        else "偏慢"
+        if shot_count and avg >= 6
+        else ("正常" if shot_count else "")
+    )
+
+    if row.ownership_kind == "self":
+        resolved_competitor = "我方"
+    elif row.ownership_kind == "competitor" and row.competitor_id:
+        resolved_competitor = competitor_name or "未归属"
+    else:
+        resolved_competitor = "未归属"
+
+    language = str(result.get("transcript_language") or row.language) if result else row.language
+    translated = bool(result.get("translated")) if result else row.translated
+    return CreativeItemOut(
+        id=row.id,
+        title=row.title,
+        origin=row.origin,
+        source_label=row.source_label,
+        source_url=row.source_url,
+        keyword=row.keyword,
+        platform=row.platform,
+        author_name=row.author_name,
+        source_meta={str(k): str(v) for k, v in (row.source_meta or {}).items() if v is not None},
+        duration_sec=round(duration, 2),
+        shot_count=shot_count,
+        word_count=word_count,
+        rhythm_avg_sec=round(avg, 1),
+        rhythm_label=rhythm_label,
+        cover_seed=row.cover_seed,
+        product_id=row.product_id,
+        ownership_kind=row.ownership_kind,
+        competitor_id=row.competitor_id,
+        competitor_name=resolved_competitor,
+        status=status,
+        import_error=row.import_error,
+        created_at=row.created_at,
+        video_url=video_url,
+        cover_url=cover_url,
+        language=language,
+        translated=translated,
+        latest_report_id=latest.id if latest else None,
+        report_count=len(reports),
+        latest_report_status=latest.status if latest else None,  # type: ignore[arg-type]
+        tags=tags,
+        structure_formula=_structure_formula(result) if result else "",
+    )
+
+
+def _validate_template_spec(
+    spec: TeardownTemplateSpecOut, groups: Sequence[TagGroupWithTagsOut]
+) -> None:
+    name = spec.name.strip()
+    if not name:
+        raise BadRequest("请填写模板名称")
+    if len(name) > 40:
+        raise BadRequest("模板名称不超过 40 个字")
+    if len(spec.shot_fields) > 15:
+        raise BadRequest("逐镜头字段最多 15 个")
+    if len(spec.video_fields) > 15:
+        raise BadRequest("整条字段最多 15 个")
+
+    def check_fields(fields: Sequence[Any], kind: str) -> None:
+        seen: set[str] = set()
+        for field in fields:
+            label = field.label.strip()
+            if not label:
+                raise BadRequest(kind + "字段名称不能为空")
+            if len(label) > 20:
+                raise BadRequest(kind + "字段「" + label + "」名称不超过 20 个字")
+            if len(field.instruction) > 300:
+                raise BadRequest(kind + "字段「" + label + "」说明不超过 300 个字")
+            key = field.key.strip()
+            if not key:
+                raise BadRequest(kind + "字段缺少 key")
+            if key in seen:
+                raise BadRequest(kind + "字段 key 重复：" + key)
+            seen.add(key)
+
+    check_fields(spec.shot_fields, "逐镜头")
+    check_fields(spec.video_fields, "整条")
+    if len(spec.analysis_guidance) > 2000:
+        raise BadRequest("整体拆解指导不超过 2000 个字")
+    if len(spec.structure_instruction) > 800:
+        raise BadRequest("结构分段说明不超过 800 个字")
+    group_by_id = {g.id: g for g in groups}
+    for gid in spec.video_tag_group_ids:
+        group = group_by_id.get(gid)
+        if group is None or group.purpose != "video":
+            raise BadRequest("启用的整条标签组无效：" + gid)
+    if spec.shot_tag_group_id:
+        group = group_by_id.get(spec.shot_tag_group_id)
+        if group is None or group.purpose != "shot":
+            raise BadRequest("逐镜头功能标签组无效")
+
+
+class TeardownService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    # ---------------- 词表 / 模板 ----------------
+    async def list_tag_groups(self) -> list[TagGroupWithTagsOut]:
+        groups = list(
+            await self.session.scalars(
+                select(TeardownTagGroup).order_by(TeardownTagGroup.sort_order, TeardownTagGroup.id)
+            )
+        )
+        tags = list(
+            await self.session.scalars(
+                select(TeardownTag)
+                .where(TeardownTag.active.is_(True))
+                .order_by(TeardownTag.sort_order, TeardownTag.id)
+            )
+        )
+        by_group: dict[str, list[TeardownTagOut]] = {}
+        for tag in tags:
+            by_group.setdefault(tag.group_id, []).append(TeardownTagOut.model_validate(tag))
+        return [
+            TagGroupWithTagsOut(
+                id=g.id,
+                name=g.name,
+                purpose=g.purpose,  # type: ignore[arg-type]
+                selection_mode=g.selection_mode,  # type: ignore[arg-type]
+                ai_selectable=g.ai_selectable,
+                sort_order=g.sort_order,
+                tags=by_group.get(g.id, []),
+            )
+            for g in groups
+        ]
+
+    async def _tag_groups_dicts(self) -> list[dict[str, Any]]:
+        groups = await self.list_tag_groups()
+        return [g.model_dump(by_alias=False) for g in groups]
+
+    async def list_templates(self) -> list[TemplateOut]:
+        rows = list(
+            await self.session.scalars(
+                select(TeardownTemplate).order_by(
+                    TeardownTemplate.built_in.desc(), TeardownTemplate.created_at
+                )
+            )
+        )
+        return [self._template_out(row) for row in rows]
+
+    @staticmethod
+    def _template_out(row: TeardownTemplate) -> TemplateOut:
+        return TemplateOut(
+            id=row.id,
+            name=row.name,
+            description=row.description,
+            spec=TeardownTemplateSpecOut.model_validate(row.spec),
+            built_in=row.built_in,
+            revision=row.revision,
+        )
+
+    async def get_template(self, template_id: str) -> TemplateOut:
+        row = await self.session.get(TeardownTemplate, template_id)
+        if row is None:
+            raise NotFound("拆解模板不存在")
+        return self._template_out(row)
+
+    # ---------------- 创意视频 ----------------
+    async def _reports_by_item(self, item_ids: Sequence[str]) -> dict[str, list[TeardownReport]]:
+        wanted = [i for i in dict.fromkeys(item_ids) if i]
+        if not wanted:
+            return {}
+        rows = list(
+            await self.session.scalars(
+                select(TeardownReport)
+                .where(TeardownReport.item_id.in_(wanted))
+                .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
+            )
+        )
+        grouped: dict[str, list[TeardownReport]] = {}
+        for row in rows:
+            grouped.setdefault(row.item_id, []).append(row)
+        return grouped
+
+    async def list_items(self) -> list[CreativeItemOut]:
+        items = list(
+            await self.session.scalars(
+                select(TeardownItem).order_by(
+                    TeardownItem.created_at.desc(), TeardownItem.id.desc()
+                )
+            )
+        )
+        reports = await self._reports_by_item([i.id for i in items])
+        comp_names = await self._competitor_names([i.competitor_id or "" for i in items])
+        serialized: list[CreativeItemOut] = []
+        for item in items:
+            serialized.append(
+                _serialize_item(
+                    item,
+                    reports.get(item.id, []),
+                    await _presigned(item.storage_key),
+                    await _cover_url(item.id, item.storage_key),
+                    comp_names.get(item.competitor_id or "", ""),
+                )
+            )
+        return serialized
+
+    async def _get_item_row(self, item_id: str) -> TeardownItem:
+        row = await self.session.get(TeardownItem, item_id)
+        if row is None:
+            raise NotFound("创意视频不存在")
+        return row
+
+    async def _competitor_names(self, ids: Sequence[str]) -> dict[str, str]:
+        wanted = [i for i in dict.fromkeys(ids) if i]
+        if not wanted:
+            return {}
+        rows = await self.session.scalars(
+            select(TeardownCompetitor).where(TeardownCompetitor.id.in_(wanted))
+        )
+        return {c.id: c.name for c in rows}
+
+    async def get_item(self, item_id: str) -> CreativeItemOut:
+        row = await self._get_item_row(item_id)
+        reports = (await self._reports_by_item([row.id])).get(row.id, [])
+        names = await self._competitor_names([row.competitor_id or ""])
+        return _serialize_item(
+            row,
+            reports,
+            await _presigned(row.storage_key),
+            await _cover_url(row.id, row.storage_key),
+            names.get(row.competitor_id or "", ""),
+        )
+
+    async def register_upload(
+        self,
+        actor: CurrentUser,
+        *,
+        local_path: Path,
+        file_name: str,
+        title: str,
+        content_type: str,
+    ) -> CreativeItemOut:
+        stem = Path(file_name).stem if file_name else ""
+        clean_title = (title or stem or "未命名视频").strip()[:MAX_TITLE_LEN] or "未命名视频"
+        try:
+            meta = await asyncio.to_thread(probe_video, local_path)
+        except PipelineError as exc:
+            logger.warning("视频无法解析 file=%s: %s", file_name, exc)
+            raise BadRequest("视频无法解析，请确认文件是有效的视频文件") from exc
+        if meta.duration_sec < MIN_DURATION_SEC:
+            raise BadRequest("视频时长过短，无法拆解")
+        if meta.duration_sec > MAX_DURATION_SEC:
+            raise BadRequest(
+                f"视频时长 {meta.duration_sec:.0f} 秒超过当前上限 {MAX_DURATION_SEC:.0f} 秒"
+            )
+
+        suffix = Path(file_name).suffix.lower()
+        if suffix not in (".mp4", ".mov", ".m4v", ".webm", ".mkv"):
+            suffix = ".mp4"
+        item_id = uuid.uuid4().hex
+        key = f"teardown/uploads/{item_id}{suffix}"
+        mime = content_type if content_type.startswith("video/") else "video/mp4"
+        await get_storage().put_file(key, local_path, content_type=mime)
+
+        # 用视频首段画面生成真实封面（约 10% 处，最长 0.5 秒）；
+        # 失败不影响登记，列表回退占位封面
+        try:
+            cover_at = min(0.5, max(0.0, meta.duration_sec * 0.1))
+            cover_file = local_path.parent / f"{item_id}-cover.jpg"
+            cover_bytes = await asyncio.to_thread(
+                extract_keyframe, local_path, cover_at, cover_file
+            )
+            await get_storage().put(_cover_key(item_id), cover_bytes, content_type="image/jpeg")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("生成视频封面失败 item=%s: %s", item_id, exc)
+
+        row = TeardownItem(
+            id=item_id,
+            owner_id=actor.id,
+            title=clean_title,
+            origin="upload",
+            source_label="上传",
+            file_name=file_name[:255],
+            content_type=mime,
+            storage_key=key,
+            duration_sec=round(meta.duration_sec, 2),
+            cover_seed=f"up-{item_id[:8]}",
+            author_name=actor.name or "我方账号",
+            import_status="ready",
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return _serialize_item(
+            row, [], await _presigned(row.storage_key), await _cover_url(row.id, row.storage_key)
+        )
+
+    async def delete_item(self, item_id: str) -> None:
+        row = await self._get_item_row(item_id)
+        active = await self.session.scalar(
+            select(TeardownReport.id)
+            .where(
+                TeardownReport.item_id == item_id, TeardownReport.status.in_(("queued", "running"))
+            )
+            .limit(1)
+        )
+        if active is not None:
+            raise Conflict("该视频正在拆解中，暂不能删除")
+        keys_to_delete: list[str] = []
+        if row.storage_key:
+            keys_to_delete.append(row.storage_key)
+            keys_to_delete.append(_cover_key(item_id))
+        reports = list(
+            await self.session.scalars(
+                select(TeardownReport).where(TeardownReport.item_id == item_id)
+            )
+        )
+        for rep in reports:
+            if isinstance(rep.result, dict):
+                for shot in rep.result.get("shots") or []:
+                    key = str(shot.get("keyframe_key") or "") if isinstance(shot, dict) else ""
+                    if key:
+                        keys_to_delete.append(key)
+        await self.session.execute(delete(TeardownReport).where(TeardownReport.item_id == item_id))
+        await self.session.execute(
+            delete(TeardownRemakeItem).where(TeardownRemakeItem.creative_item_id == item_id)
+        )
+        await self.session.delete(row)
+        await self.session.commit()
+        for key in dict.fromkeys(keys_to_delete):
+            try:
+                await get_storage().delete(key)
+            except Exception as exc:  # noqa: BLE001 - 删记录已成功，孤儿文件交给后续清理
+                logger.warning("删除创意视频文件失败 key=%s: %s", key, exc)
+
+    async def classify_item(self, item_id: str, payload: ClassificationIn) -> CreativeItemOut:
+        row = await self._get_item_row(item_id)
+        kind = payload.ownership_kind.strip()
+        if kind not in ("", "self", "competitor"):
+            raise BadRequest("归属类型不合法")
+        product_id = (payload.product_id or "").strip() or None
+        if product_id and await self.session.get(TeardownProduct, product_id) is None:
+            raise BadRequest("产品不存在")
+        competitor_id = (payload.competitor_id or "").strip() or None
+        if kind == "competitor":
+            comp = await self.session.get(TeardownCompetitor, competitor_id or "")
+            if comp is None:
+                raise BadRequest("请选择归属竞品")
+            if comp.status == "archived":
+                raise BadRequest("已归档竞品不可选择")
+        row.product_id = product_id
+        row.ownership_kind = kind
+        row.competitor_id = competitor_id if kind == "competitor" else None
+        await self.session.commit()
+        await self.session.refresh(row)
+        reports = (await self._reports_by_item([row.id])).get(row.id, [])
+        names = await self._competitor_names([row.competitor_id or ""])
+        return _serialize_item(
+            row,
+            reports,
+            await _presigned(row.storage_key),
+            await _cover_url(row.id, row.storage_key),
+            names.get(row.competitor_id or "", ""),
+        )
+
+    # ---------------- 产品 / 竞品 ----------------
+    async def list_products(self) -> list[TeardownProductWithCountOut]:
+        products = list(
+            await self.session.scalars(
+                select(TeardownProduct).order_by(TeardownProduct.created_at, TeardownProduct.id)
+            )
+        )
+        rows = await self.session.execute(
+            select(TeardownItem.product_id, func.count())
+            .where(TeardownItem.product_id.is_not(None))
+            .group_by(TeardownItem.product_id)
+        )
+        counts = {pid: int(n) for pid, n in rows.all() if pid}
+        return [
+            TeardownProductWithCountOut(
+                id=p.id, name=p.name, note=p.note, creative_count=counts.get(p.id, 0)
+            )
+            for p in products
+        ]
+
+    async def create_product(self, payload: TeardownProductIn) -> TeardownProductOut:
+        name = payload.name.strip()
+        if not name:
+            raise BadRequest("请填写产品名称")
+        if len(name) > 80:
+            raise BadRequest("产品名称不超过 80 个字")
+        exists = await self.session.scalar(
+            select(TeardownProduct.id).where(TeardownProduct.name == name)
+        )
+        if exists:
+            raise Conflict("产品名称已存在")
+        row = TeardownProduct(id=uuid.uuid4().hex, name=name, note=payload.note.strip())
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return TeardownProductOut.model_validate(row)
+
+    async def update_product(
+        self, product_id: str, payload: TeardownProductUpdateIn
+    ) -> TeardownProductOut:
+        row = await self.session.get(TeardownProduct, product_id)
+        if row is None:
+            raise NotFound("产品不存在")
+        name = payload.name.strip()
+        if not name:
+            raise BadRequest("请填写产品名称")
+        if len(name) > 80:
+            raise BadRequest("产品名称不超过 80 个字")
+        dup = await self.session.scalar(
+            select(TeardownProduct.id).where(
+                TeardownProduct.name == name, TeardownProduct.id != product_id
+            )
+        )
+        if dup:
+            raise Conflict("产品名称已存在")
+        row.name = name
+        row.note = (payload.note or "").strip()
+        await self.session.commit()
+        await self.session.refresh(row)
+        return TeardownProductOut.model_validate(row)
+
+    async def delete_product(self, product_id: str) -> None:
+        row = await self.session.get(TeardownProduct, product_id)
+        if row is None:
+            raise NotFound("产品不存在")
+        used = await self.session.scalar(
+            select(TeardownItem.id).where(TeardownItem.product_id == product_id).limit(1)
+        )
+        if used:
+            raise Conflict("该产品下还有关联创意，请先调整创意归类")
+        await self.session.delete(row)
+        await self.session.commit()
+
+    async def collect_product(
+        self, product_id: str, payload: TeardownCollectIn
+    ) -> TeardownUpdatedOut:
+        row = await self.session.get(TeardownProduct, product_id)
+        if row is None:
+            raise NotFound("产品不存在")
+        ids = [i for i in dict.fromkeys(payload.creative_ids) if i]
+        items = (
+            list(await self.session.scalars(select(TeardownItem).where(TeardownItem.id.in_(ids))))
+            if ids
+            else []
+        )
+        for item in items:
+            item.product_id = product_id
+        await self.session.commit()
+        return TeardownUpdatedOut(updated=len(items))
+
+    async def list_competitors(self) -> list[TeardownCompetitorWithCountOut]:
+        competitors = list(
+            await self.session.scalars(
+                select(TeardownCompetitor).order_by(
+                    TeardownCompetitor.created_at, TeardownCompetitor.id
+                )
+            )
+        )
+        items = list(
+            await self.session.scalars(
+                select(TeardownItem).where(
+                    TeardownItem.ownership_kind == "competitor",
+                    TeardownItem.competitor_id.is_not(None),
+                )
+            )
+        )
+        creative_counts: dict[str, int] = {}
+        item_owner: dict[str, str] = {}
+        for item in items:
+            if item.competitor_id:
+                creative_counts[item.competitor_id] = creative_counts.get(item.competitor_id, 0) + 1
+                item_owner[item.id] = item.competitor_id
+        report_counts: dict[str, int] = {}
+        if item_owner:
+            succeeded = await self.session.scalars(
+                select(TeardownReport.item_id).where(
+                    TeardownReport.status == "succeeded",
+                    TeardownReport.item_id.in_(list(item_owner)),
+                )
+            )
+            for item_id in succeeded:
+                cid = item_owner.get(item_id)
+                if cid:
+                    report_counts[cid] = report_counts.get(cid, 0) + 1
+        return [
+            TeardownCompetitorWithCountOut(
+                id=c.id,
+                name=c.name,
+                status=c.status,  # type: ignore[arg-type]
+                shop_account=c.shop_account,
+                douyin_url=c.douyin_url,
+                note=c.note,
+                creative_count=creative_counts.get(c.id, 0),
+                report_count=report_counts.get(c.id, 0),
+            )
+            for c in competitors
+        ]
+
+    async def create_competitor(self, payload: TeardownCompetitorIn) -> TeardownCompetitorOut:
+        name = payload.name.strip()
+        if not name:
+            raise BadRequest("请填写竞品名称")
+        if len(name) > 80:
+            raise BadRequest("竞品名称不超过 80 个字")
+        exists = await self.session.scalar(
+            select(TeardownCompetitor.id).where(TeardownCompetitor.name == name)
+        )
+        if exists:
+            raise Conflict("竞品名称已存在")
+        row = TeardownCompetitor(
+            id=uuid.uuid4().hex,
+            name=name,
+            status="active",
+            shop_account=payload.shop_account.strip()[:120],
+            douyin_url=payload.douyin_url.strip(),
+            note=payload.note.strip(),
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return TeardownCompetitorOut.model_validate(row)
+
+    async def update_competitor(
+        self, competitor_id: str, payload: TeardownCompetitorUpdateIn
+    ) -> TeardownCompetitorOut:
+        row = await self.session.get(TeardownCompetitor, competitor_id)
+        if row is None:
+            raise NotFound("竞品不存在")
+        if payload.name is not None:
+            name = payload.name.strip()
+            if not name:
+                raise BadRequest("请填写竞品名称")
+            if len(name) > 80:
+                raise BadRequest("竞品名称不超过 80 个字")
+            dup = await self.session.scalar(
+                select(TeardownCompetitor.id).where(
+                    TeardownCompetitor.name == name, TeardownCompetitor.id != competitor_id
+                )
+            )
+            if dup:
+                raise Conflict("竞品名称已存在")
+            row.name = name
+        if payload.shop_account is not None:
+            row.shop_account = payload.shop_account.strip()[:120]
+        if payload.douyin_url is not None:
+            row.douyin_url = payload.douyin_url.strip()
+        if payload.note is not None:
+            row.note = payload.note.strip()
+        await self.session.commit()
+        await self.session.refresh(row)
+        return TeardownCompetitorOut.model_validate(row)
+
+    async def toggle_competitor_archive(self, competitor_id: str) -> TeardownCompetitorOut:
+        row = await self.session.get(TeardownCompetitor, competitor_id)
+        if row is None:
+            raise NotFound("竞品不存在")
+        row.status = "archived" if row.status == "active" else "active"
+        await self.session.commit()
+        await self.session.refresh(row)
+        return TeardownCompetitorOut.model_validate(row)
+
+    async def collect_competitor(
+        self, competitor_id: str, payload: TeardownCollectIn
+    ) -> TeardownUpdatedOut:
+        row = await self.session.get(TeardownCompetitor, competitor_id)
+        if row is None:
+            raise NotFound("竞品不存在")
+        if row.status == "archived":
+            raise BadRequest("已归档竞品不能收录创意")
+        ids = [i for i in dict.fromkeys(payload.creative_ids) if i]
+        items = (
+            list(await self.session.scalars(select(TeardownItem).where(TeardownItem.id.in_(ids))))
+            if ids
+            else []
+        )
+        for item in items:
+            item.ownership_kind = "competitor"
+            item.competitor_id = competitor_id
+        await self.session.commit()
+        return TeardownUpdatedOut(updated=len(items))
+
+    # ---------------- 标签 CRUD ----------------
+    async def add_tag(self, group_id: str, payload: TeardownTagIn) -> TeardownTagOut:
+        group = await self.session.get(TeardownTagGroup, group_id)
+        if group is None:
+            raise NotFound("标签组不存在")
+        name = payload.name.strip()
+        if not name:
+            raise BadRequest("请填写标签名称")
+        if len(name) > 20:
+            raise BadRequest("标签名称不超过 20 个字")
+        dup = await self.session.scalar(
+            select(TeardownTag.id).where(
+                TeardownTag.group_id == group_id,
+                TeardownTag.name == name,
+                TeardownTag.active.is_(True),
+            )
+        )
+        if dup:
+            raise Conflict("该标签已存在")
+        stage = payload.stage if group.purpose == "structure" else None
+        inactive = await self.session.scalar(
+            select(TeardownTag).where(
+                TeardownTag.group_id == group_id,
+                TeardownTag.name == name,
+                TeardownTag.active.is_(False),
+            )
+        )
+        if inactive is not None:
+            inactive.active = True
+            inactive.stage = stage
+            row = inactive
+        else:
+            max_order = await self.session.scalar(select(func.max(TeardownTag.sort_order)))
+            row = TeardownTag(
+                id=uuid.uuid4().hex,
+                group_id=group_id,
+                name=name,
+                stage=stage,
+                sort_order=int(max_order or 0) + 1,
+                active=True,
+            )
+            self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return TeardownTagOut.model_validate(row)
+
+    async def update_tag(self, tag_id: str, payload: TeardownTagUpdateIn) -> TeardownTagOut:
+        row = await self.session.get(TeardownTag, tag_id)
+        if row is None or not row.active:
+            raise NotFound("标签不存在")
+        group = await self.session.get(TeardownTagGroup, row.group_id)
+        if payload.name is not None:
+            name = payload.name.strip()
+            if not name or len(name) > 20:
+                raise BadRequest("标签名称需为 1–20 个字")
+            dup = await self.session.scalar(
+                select(TeardownTag.id).where(
+                    TeardownTag.group_id == row.group_id,
+                    TeardownTag.name == name,
+                    TeardownTag.active.is_(True),
+                    TeardownTag.id != tag_id,
+                )
+            )
+            if dup:
+                raise Conflict("同组内标签重名")
+            row.name = name
+        if (
+            group is not None
+            and group.purpose == "structure"
+            and "stage" in payload.model_fields_set
+        ):
+            row.stage = payload.stage
+        await self.session.commit()
+        await self.session.refresh(row)
+        return TeardownTagOut.model_validate(row)
+
+    async def delete_tag(self, tag_id: str) -> None:
+        row = await self.session.get(TeardownTag, tag_id)
+        if row is None or not row.active:
+            raise NotFound("标签不存在")
+        group = await self.session.get(TeardownTagGroup, row.group_id)
+        if group is not None and group.purpose == "structure":
+            active_count = await self.session.scalar(
+                select(func.count())
+                .select_from(TeardownTag)
+                .where(TeardownTag.group_id == row.group_id, TeardownTag.active.is_(True))
+            )
+            if int(active_count or 0) <= 1:
+                raise BadRequest("结构段落标签至少保留一个")
+        row.active = False
+        await self.session.commit()
+
+    # ---------------- 模板 CRUD ----------------
+    async def create_template(self, payload: TeardownTemplateIn) -> TemplateOut:
+        groups = await self.list_tag_groups()
+        name = (payload.name or payload.spec.name).strip()
+        spec = payload.spec.model_copy(deep=True)
+        spec.name = name
+        _validate_template_spec(spec, groups)
+        row = TeardownTemplate(
+            id=uuid.uuid4().hex,
+            name=name,
+            description=payload.description.strip(),
+            spec=spec.model_dump(),
+            built_in=False,
+            revision=1,
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._template_out(row)
+
+    async def update_template(
+        self, template_id: str, payload: TeardownTemplateUpdateIn
+    ) -> TemplateOut:
+        row = await self.session.get(TeardownTemplate, template_id)
+        if row is None:
+            raise NotFound("拆解模板不存在")
+        if row.built_in:
+            raise BadRequest("内置模板只读，请复制后修改")
+        groups = await self.list_tag_groups()
+        name = (payload.name if payload.name is not None else payload.spec.name).strip()
+        spec = payload.spec.model_copy(deep=True)
+        spec.name = name
+        _validate_template_spec(spec, groups)
+        row.name = name
+        row.description = (
+            payload.description if payload.description is not None else row.description
+        ).strip()
+        row.spec = spec.model_dump()
+        row.revision += 1
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._template_out(row)
+
+    async def delete_template(self, template_id: str) -> None:
+        row = await self.session.get(TeardownTemplate, template_id)
+        if row is None:
+            raise NotFound("拆解模板不存在")
+        if row.built_in:
+            raise BadRequest("内置模板不可删除")
+        await self.session.delete(row)
+        await self.session.commit()
+
+    async def duplicate_template(self, template_id: str) -> TemplateOut:
+        src = await self.session.get(TeardownTemplate, template_id)
+        if src is None:
+            raise NotFound("拆解模板不存在")
+        groups = await self.list_tag_groups()
+        name = (src.name + " 副本")[:40]
+        spec = TeardownTemplateSpecOut.model_validate(copy.deepcopy(src.spec))
+        spec.name = name
+        _validate_template_spec(spec, groups)
+        row = TeardownTemplate(
+            id=uuid.uuid4().hex,
+            name=name,
+            description=src.description,
+            spec=spec.model_dump(),
+            built_in=False,
+            revision=1,
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._template_out(row)
+
+    # ---------------- 翻拍片单 / 有米云状态 / 手机地址 ----------------
+    async def list_remake_items(self) -> list[TeardownRemakeItemOut]:
+        rows = list(
+            await self.session.scalars(
+                select(TeardownRemakeItem).order_by(
+                    TeardownRemakeItem.created_at.desc(), TeardownRemakeItem.creative_item_id
+                )
+            )
+        )
+        ids = [r.creative_item_id for r in rows]
+        if not ids:
+            return []
+        items = {
+            i.id: i
+            for i in await self.session.scalars(
+                select(TeardownItem).where(TeardownItem.id.in_(ids))
+            )
+        }
+        product_ids = [i.product_id for i in items.values() if i.product_id]
+        products = (
+            {
+                p.id: p.name
+                for p in await self.session.scalars(
+                    select(TeardownProduct).where(TeardownProduct.id.in_(set(product_ids)))
+                )
+            }
+            if product_ids
+            else {}
+        )
+        comp_names = await self._competitor_names([i.competitor_id or "" for i in items.values()])
+        reports = await self._reports_by_item(list(items))
+        out: list[TeardownRemakeItemOut] = []
+        for row in rows:
+            item = items.get(row.creative_item_id)
+            if item is None:
+                continue
+            succeeded = next((r for r in reports.get(item.id, []) if r.status == "succeeded"), None)
+            comp_name = (
+                comp_names.get(item.competitor_id or "", "")
+                if item.ownership_kind == "competitor"
+                else ""
+            )
+            out.append(
+                TeardownRemakeItemOut(
+                    creative_item_id=item.id,
+                    title=item.title,
+                    duration_sec=round(float(item.duration_sec or 0), 2),
+                    source_label=item.source_label,
+                    product_name=products.get(item.product_id or "", ""),
+                    competitor_name=comp_name,
+                    added_at=row.created_at,
+                    has_report=succeeded is not None,
+                    report_id=succeeded.id if succeeded else None,
+                    cover_seed=item.cover_seed,
+                    cover_url=await _cover_url(item.id, item.storage_key),
+                )
+            )
+        return out
+
+    async def add_remake_items(self, payload: TeardownRemakeAddIn) -> TeardownRemakeAddOut:
+        ids = [i for i in dict.fromkeys(payload.creative_ids) if i]
+        if not ids:
+            return TeardownRemakeAddOut()
+        existing_items = set(
+            await self.session.scalars(select(TeardownItem.id).where(TeardownItem.id.in_(ids)))
+        )
+        existing_rows = set(
+            await self.session.scalars(
+                select(TeardownRemakeItem.creative_item_id).where(
+                    TeardownRemakeItem.creative_item_id.in_(ids)
+                )
+            )
+        )
+        added = already = 0
+        for item_id in ids:
+            if item_id not in existing_items:
+                continue
+            if item_id in existing_rows:
+                already += 1
+                continue
+            self.session.add(TeardownRemakeItem(creative_item_id=item_id))
+            added += 1
+        await self.session.commit()
+        return TeardownRemakeAddOut(added=added, already=already)
+
+    async def remove_remake_item(self, creative_item_id: str) -> None:
+        await self.session.execute(
+            delete(TeardownRemakeItem).where(
+                TeardownRemakeItem.creative_item_id == creative_item_id
+            )
+        )
+        await self.session.commit()
+
+    def get_youmi_status(self) -> TeardownYoumiStatusOut:
+        return TeardownYoumiStatusOut(status=_YOUMI_STATUS)
+
+    def set_youmi_status(self, payload: TeardownYoumiStatusIn) -> TeardownYoumiStatusOut:
+        global _YOUMI_STATUS
+        status = payload.status.strip()
+        if status not in ("connected", "expired", "disabled"):
+            raise BadRequest("有米云状态不合法")
+        _YOUMI_STATUS = status
+        return TeardownYoumiStatusOut(status=status)
+
+    def lan_address(self, path: str) -> TeardownLanAddressOut:
+        clean = path if path.startswith("/") else "/" + path
+        candidates = ["http://" + ip + ":5173" for ip in list_lan_ips()]
+        if not candidates:
+            candidates.append("http://127.0.0.1:5173")
+        return TeardownLanAddressOut(url=candidates[0] + clean, candidates=candidates)
+
+    # ---------------- 拆片对比 ----------------
+    @staticmethod
+    def _comparison_out(row: TeardownComparison) -> TeardownComparisonOut:
+        conclusion = (
+            ComparisonConclusionOut.model_validate(row.conclusion)
+            if isinstance(row.conclusion, dict)
+            else None
+        )
+        return TeardownComparisonOut(
+            id=row.id,
+            left_report_id=row.left_report_id,
+            right_report_id=row.right_report_id,
+            status=row.status,  # type: ignore[arg-type]
+            conclusion=conclusion,
+            model=row.model,
+            created_at=row.created_at,
+            finished_at=row.finished_at,
+        )
+
+    async def create_comparison(self, payload: TeardownCompareCreateIn) -> TeardownComparisonOut:
+        left = await self.session.get(TeardownReport, payload.left_report_id)
+        right = await self.session.get(TeardownReport, payload.right_report_id)
+        if left is None or right is None:
+            raise BadRequest("请选择两条已完成的拆解报告")
+        if (
+            left.status != "succeeded"
+            or right.status != "succeeded"
+            or not left.result
+            or not right.result
+        ):
+            raise BadRequest("只能选择已完成的拆解报告进行对比")
+        if left.item_id == right.item_id:
+            raise BadRequest("同一条视频不能作为两侧对比")
+        existing = await self.session.scalar(
+            select(TeardownComparison)
+            .where(
+                TeardownComparison.left_report_id == left.id,
+                TeardownComparison.right_report_id == right.id,
+                TeardownComparison.status == "running",
+            )
+            .order_by(TeardownComparison.created_at.desc())
+            .limit(1)
+        )
+        if existing is not None:
+            return self._comparison_out(existing)
+        row = TeardownComparison(
+            id=uuid.uuid4().hex,
+            left_report_id=left.id,
+            right_report_id=right.id,
+            status="running",
+            conclusion=None,
+            model="",
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name="teardown.compare",
+                    payload={"comparisonId": row.id},
+                    idempotency_key=f"teardown.compare:{row.id}",
+                    max_attempts=1,
+                    timeout_sec=900,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败要让记录可见地失败
+            logger.warning("拆片对比入队失败 id=%s: %s", row.id, exc)
+            row.status = "failed"
+            row.error_message = f"任务入队失败：{exc}"[:300]
+            row.finished_at = utcnow()
+            await self.session.commit()
+        return self._comparison_out(row)
+
+    async def latest_comparison(
+        self, left_report_id: str, right_report_id: str
+    ) -> TeardownComparisonOut | None:
+        if not left_report_id or not right_report_id:
+            return None
+        row = await self.session.scalar(
+            select(TeardownComparison)
+            .where(
+                TeardownComparison.left_report_id == left_report_id,
+                TeardownComparison.right_report_id == right_report_id,
+            )
+            .order_by(TeardownComparison.created_at.desc(), TeardownComparison.id.desc())
+            .limit(1)
+        )
+        return self._comparison_out(row) if row is not None else None
+
+    async def list_comparisons(
+        self,
+        *,
+        left_report_id: str = "",
+        right_report_id: str = "",
+        limit: int = 20,
+    ) -> list[TeardownComparisonHistoryOut]:
+        size = max(1, min(50, limit))
+        stmt = select(TeardownComparison)
+        if left_report_id and right_report_id:
+            stmt = stmt.where(
+                or_(
+                    and_(
+                        TeardownComparison.left_report_id == left_report_id,
+                        TeardownComparison.right_report_id == right_report_id,
+                    ),
+                    and_(
+                        TeardownComparison.left_report_id == right_report_id,
+                        TeardownComparison.right_report_id == left_report_id,
+                    ),
+                )
+            )
+        elif left_report_id:
+            stmt = stmt.where(
+                or_(
+                    TeardownComparison.left_report_id == left_report_id,
+                    TeardownComparison.right_report_id == left_report_id,
+                )
+            )
+        elif right_report_id:
+            stmt = stmt.where(
+                or_(
+                    TeardownComparison.left_report_id == right_report_id,
+                    TeardownComparison.right_report_id == right_report_id,
+                )
+            )
+        rows = list(
+            await self.session.scalars(
+                stmt.order_by(
+                    TeardownComparison.created_at.desc(), TeardownComparison.id.desc()
+                ).limit(size)
+            )
+        )
+        report_ids = {
+            rid for row in rows for rid in (row.left_report_id, row.right_report_id) if rid
+        }
+        reports: dict[str, TeardownReport] = {}
+        items: dict[str, TeardownItem] = {}
+        if report_ids:
+            report_rows = await self.session.scalars(
+                select(TeardownReport).where(TeardownReport.id.in_(list(report_ids)))
+            )
+            reports = {rep.id: rep for rep in report_rows}
+            item_ids = {rep.item_id for rep in reports.values() if rep.item_id}
+            if item_ids:
+                item_rows = await self.session.scalars(
+                    select(TeardownItem).where(TeardownItem.id.in_(list(item_ids)))
+                )
+                items = {item.id: item for item in item_rows}
+
+        def _title(report_id: str) -> str:
+            rep = reports.get(report_id)
+            if rep is None:
+                return "已删除报告"
+            item = items.get(rep.item_id)
+            if item is not None and item.title:
+                return item.title
+            return rep.template_name or "未命名视频"
+
+        return [
+            TeardownComparisonHistoryOut(
+                id=row.id,
+                left_report_id=row.left_report_id,
+                right_report_id=row.right_report_id,
+                left_title=_title(row.left_report_id),
+                right_title=_title(row.right_report_id),
+                status=row.status,  # type: ignore[arg-type]
+                model=row.model,
+                error_message=row.error_message,
+                created_at=row.created_at,
+                finished_at=row.finished_at,
+            )
+            for row in rows
+        ]
+
+    async def get_comparison(self, comparison_id: str) -> TeardownComparisonOut:
+        row = await self.session.get(TeardownComparison, comparison_id)
+        if row is None:
+            raise NotFound("对照记录不存在")
+        return self._comparison_out(row)
+
+    async def refresh_comparison(self, comparison_id: str) -> TeardownComparisonOut:
+        old = await self.session.get(TeardownComparison, comparison_id)
+        if old is None:
+            raise NotFound("对照记录不存在")
+        return await self.create_comparison(
+            TeardownCompareCreateIn(
+                left_report_id=old.left_report_id, right_report_id=old.right_report_id
+            )
+        )
+
+    # ---------------- 同款脚本 ----------------
+    @staticmethod
+    def _script_out(row: TeardownScript) -> TeardownScriptOut:
+        return TeardownScriptOut(
+            id=row.id,
+            report_id=row.report_id,
+            item_id=row.item_id,
+            brief=ScriptBriefIn.model_validate(row.brief),
+            script=ScriptBodyIn.model_validate(row.script or {}),
+            model=row.model,
+            status=row.status,
+            error_message=row.error_message,
+            finished_at=row.finished_at,
+            updated_at=row.updated_at,
+        )
+
+    async def create_script(self, report_id: str, payload: ScriptBriefIn) -> TeardownScriptOut:
+        report = await self.session.get(TeardownReport, report_id)
+        if report is None:
+            raise NotFound("拆解报告不存在")
+        if report.status != "succeeded" or not isinstance(report.result, dict):
+            raise BadRequest("需要先完成拆解才能生成同款脚本")
+        active = await self.session.scalar(
+            select(TeardownScript.id)
+            .where(
+                TeardownScript.report_id == report.id,
+                TeardownScript.status.in_(("queued", "running")),
+            )
+            .limit(1)
+        )
+        if active:
+            raise Conflict("该报告已有脚本正在生成，请稍候")
+        points = split_points(payload.selling_points)
+        if not points:
+            raise BadRequest("请填写核心卖点")
+        item = await self.session.get(TeardownItem, report.item_id)
+        product_name = payload.product_name.strip() or "我们的产品"
+        audience = payload.audience.strip() or "目标人群"
+        extra = payload.extra.strip()
+        raw_duration = float(payload.duration_sec or (item.duration_sec if item else 30) or 30)
+        duration = max(10.0, min(180.0, raw_duration))
+        insight_notes = [
+            str(note).strip()[:300] for note in payload.insight_notes if str(note).strip()
+        ][:8]
+        brief = {
+            "product_name": product_name,
+            "selling_points": "、".join(points),
+            "audience": audience,
+            "extra": extra,
+            "duration_sec": duration,
+            "insight_notes": insight_notes,
+        }
+        row = TeardownScript(
+            id=uuid.uuid4().hex,
+            report_id=report.id,
+            item_id=report.item_id,
+            brief=brief,
+            script={},
+            model="",
+            status="queued",
+            error_message="",
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=SCRIPT_JOB_NAME,
+                    payload={"scriptId": row.id},
+                    idempotency_key=f"teardown.script:{row.id}",
+                    max_attempts=1,
+                    timeout_sec=600,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败要让草稿可见地失败
+            logger.warning("脚本生成任务入队失败 script=%s: %s", row.id, exc)
+            row.status = "failed"
+            row.error_message = f"任务入队失败：{exc}"[:300]
+            row.finished_at = utcnow()
+            await self.session.commit()
+        return self._script_out(row)
+
+    async def list_scripts_by_report(self, report_id: str) -> list[TeardownScriptOut]:
+        report = await self.session.get(TeardownReport, report_id)
+        if report is None:
+            raise NotFound("拆解报告不存在")
+        rows = list(
+            await self.session.scalars(
+                select(TeardownScript)
+                .where(TeardownScript.report_id == report_id)
+                .order_by(
+                    TeardownScript.updated_at.desc(),
+                    TeardownScript.created_at.desc(),
+                    TeardownScript.id.desc(),
+                )
+            )
+        )
+        return [self._script_out(row) for row in rows]
+
+    async def get_script(self, script_id: str) -> TeardownScriptOut:
+        row = await self.session.get(TeardownScript, script_id)
+        if row is None:
+            raise NotFound("脚本草稿不存在")
+        return self._script_out(row)
+
+    async def update_script(
+        self, script_id: str, payload: TeardownScriptUpdateIn
+    ) -> TeardownScriptOut:
+        row = await self.session.get(TeardownScript, script_id)
+        if row is None:
+            raise NotFound("脚本草稿不存在")
+        if row.status != "succeeded":
+            raise BadRequest("脚本尚未生成完成，暂不能编辑")
+        body = payload.script
+        title = body.title.strip()
+        if not title:
+            raise BadRequest("标题不能为空")
+        if not body.shots:
+            raise BadRequest("至少需要一条分镜")
+        shots: list[dict[str, Any]] = []
+        for index, shot in enumerate(body.shots, start=1):
+            voiceover = shot.voiceover.strip()
+            visual = shot.visual_prompt.strip()
+            if not voiceover and not visual:
+                raise BadRequest(f"第 {index} 镜的口播和画面不能同时为空")
+            if shot.duration_sec <= 0:
+                raise BadRequest(f"第 {index} 镜时长必须大于 0")
+            shots.append(
+                {
+                    "index": index,
+                    "duration_sec": round(float(shot.duration_sec), 2),
+                    "voiceover": voiceover,
+                    "visual_prompt": visual,
+                }
+            )
+        slots: list[dict[str, Any]] = []
+        for slot in body.reference_slots[:4]:
+            role = slot.role.strip()[:40]
+            note = slot.note.strip()[:120]
+            if not role and not note:
+                continue
+            index = len(slots) + 1
+            slots.append({"index": index, "role": role or f"参考图{index}", "note": note})
+        row.script = {
+            "title": title,
+            "summary": body.summary.strip(),
+            "shots": shots,
+            "video_prompt": body.video_prompt.strip()[:8000],
+            "reference_slots": slots,
+        }
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._script_out(row)
+
+    # ---------------- 报告 ----------------
+    async def create_report(self, item_id: str, template_id: str) -> ReportOut:
+        item = await self._get_item_row(item_id)
+        if item.import_status != "ready":
+            raise BadRequest("视频尚未导入完成，暂不能拆解")
+        active = await self.session.scalar(
+            select(TeardownReport.id)
+            .where(
+                TeardownReport.item_id == item_id, TeardownReport.status.in_(("queued", "running"))
+            )
+            .limit(1)
+        )
+        if active is not None:
+            raise Conflict("该视频已有正在进行的拆解，请等待完成")
+        template = await self.session.get(TeardownTemplate, template_id)
+        if template is None:
+            raise BadRequest("拆解模板不存在")
+        row = TeardownReport(
+            item_id=item_id,
+            template_id=template.id,
+            template_revision=template.revision,
+            template_name=template.name,
+            template_snapshot=copy.deepcopy(template.spec),
+            status="queued",
+            stage="preflight",
+            progress_pct=0,
+            shots_done=0,
+            shots_total=0,
+            warnings=[],
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=ANALYZE_JOB_NAME,
+                    payload={"reportId": row.id},
+                    idempotency_key=f"teardown.analyze:{row.id}",
+                    max_attempts=1,
+                    timeout_sec=1800,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败要让报告可见地失败，不留下永远 queued 的行
+            logger.warning("拆解任务入队失败 report=%s: %s", row.id, exc)
+            row.status = "failed"
+            row.stage = "done"
+            row.error_message = f"任务入队失败：{exc}"[:300]
+            row.finished_at = utcnow()
+            await self.session.commit()
+        return await _report_out(row)
+
+    async def batch_create_reports(self, payload: TeardownBatchReportIn) -> TeardownBatchReportOut:
+        """批量开始拆解：逐个跳过不可用视频，其余创建 queued 报告并入队。"""
+        item_ids = list(dict.fromkeys(i.strip() for i in payload.item_ids if i and i.strip()))
+        if not item_ids:
+            raise BadRequest("请选择要拆解的视频")
+        if len(item_ids) > MAX_BATCH_REPORTS:
+            raise BadRequest(f"单次最多批量拆解 {MAX_BATCH_REPORTS} 条视频")
+        template = await self.session.get(TeardownTemplate, payload.template_id or "builtin")
+        if template is None:
+            raise BadRequest("拆解模板不存在")
+        item_rows = list(
+            await self.session.scalars(select(TeardownItem).where(TeardownItem.id.in_(item_ids)))
+        )
+        items = {item.id: item for item in item_rows}
+        active_result = await self.session.scalars(
+            select(TeardownReport.item_id).where(
+                TeardownReport.item_id.in_(item_ids),
+                TeardownReport.status.in_(("queued", "running")),
+            )
+        )
+        active = set(active_result.all())
+        skipped: list[TeardownBatchSkippedOut] = []
+        rows: list[TeardownReport] = []
+        for item_id in item_ids:
+            item = items.get(item_id)
+            if item is None:
+                skipped.append(
+                    TeardownBatchSkippedOut(item_id=item_id, title="", reason="视频不存在")
+                )
+                continue
+            if item.import_status != "ready":
+                reason = "视频导入失败" if item.import_status == "failed" else "视频尚未导入完成"
+                skipped.append(
+                    TeardownBatchSkippedOut(item_id=item_id, title=item.title, reason=reason)
+                )
+                continue
+            if item_id in active:
+                skipped.append(
+                    TeardownBatchSkippedOut(
+                        item_id=item_id, title=item.title, reason="已有正在进行的拆解"
+                    )
+                )
+                continue
+            row = TeardownReport(
+                item_id=item_id,
+                template_id=template.id,
+                template_revision=template.revision,
+                template_name=template.name,
+                template_snapshot=copy.deepcopy(template.spec),
+                status="queued",
+                stage="preflight",
+                progress_pct=0,
+                shots_done=0,
+                shots_total=0,
+                warnings=[],
+            )
+            self.session.add(row)
+            rows.append(row)
+        if rows:
+            await self.session.commit()
+            for row in rows:
+                await self.session.refresh(row)
+            failed: set[str] = set()
+            for row in rows:
+                try:
+                    await get_queue().enqueue(
+                        Job(
+                            name=ANALYZE_JOB_NAME,
+                            payload={"reportId": row.id},
+                            idempotency_key=f"teardown.analyze:{row.id}",
+                            max_attempts=1,
+                            timeout_sec=1800,
+                        )
+                    )
+                except Exception as exc:  # noqa: BLE001 - 入队失败要让记录可见地失败
+                    logger.warning("批量拆解任务入队失败 report=%s: %s", row.id, exc)
+                    row.status = "failed"
+                    row.stage = "done"
+                    row.error_message = f"任务入队失败：{exc}"[:300]
+                    row.finished_at = utcnow()
+                    failed.add(row.id)
+            if failed:
+                await self.session.commit()
+                for row in rows:
+                    if row.id in failed:
+                        await self.session.refresh(row)
+        created = [await _report_out(row) for row in rows]
+        return TeardownBatchReportOut(created=created, skipped=skipped)
+
+    async def list_reports(self, item_id: str) -> list[ReportOut]:
+        await self._get_item_row(item_id)
+        rows = list(
+            await self.session.scalars(
+                select(TeardownReport)
+                .where(TeardownReport.item_id == item_id)
+                .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
+            )
+        )
+        return [await _report_out(row) for row in rows]
+
+    async def get_report(self, report_id: str) -> ReportOut:
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        return await _report_out(row)
+
+    async def update_report_tags(self, report_id: str, payload: ReportTagUpdateIn) -> ReportOut:
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        if row.status != "succeeded" or not isinstance(row.result, dict):
+            raise BadRequest("报告尚未完成，暂不能改标签")
+
+        groups = await self.list_tag_groups()
+        group_by_id = {g.id: g for g in groups}
+        tags_by_id = {t.id: (g.id, t) for g in groups for t in g.tags}
+        result = copy.deepcopy(row.result)
+
+        if payload.video_tags is not None:
+            seen: set[str] = set()
+            current = {g["group_id"]: g for g in result.get("video_tags") or []}
+            for selection in payload.video_tags:
+                group = group_by_id.get(selection.group_id)
+                if group is None or group.purpose != "video":
+                    raise BadRequest("整条标签组不存在")
+                if group.id in seen:
+                    raise BadRequest("标签组重复")
+                seen.add(group.id)
+                picked = self._pick_tags(
+                    group.id, selection.tag_ids, group.selection_mode, tags_by_id, group.name
+                )
+                current[group.id] = {
+                    "group_id": group.id,
+                    "group_name": group.name,
+                    "selection_mode": group.selection_mode,
+                    "ai_selectable": group.ai_selectable,
+                    "tags": [{"tag_id": t.id, "name": t.name} for t in picked],
+                }
+            result["video_tags"] = sorted(
+                current.values(),
+                key=lambda g: (
+                    group_by_id[g["group_id"]].sort_order if g["group_id"] in group_by_id else 999
+                ),
+            )
+
+        if payload.shot_function_tags is not None:
+            snapshot = TeardownTemplateSpecOut.model_validate(row.template_snapshot)
+            group = group_by_id.get(snapshot.shot_tag_group_id)
+            if group is None:
+                raise BadRequest("模板未启用逐镜头功能标签组")
+            shots = result.get("shots") or []
+            for update in payload.shot_function_tags:
+                target = next(
+                    (s for s in shots if int(s.get("index", -1)) == update.shot_index), None
+                )
+                if target is None:
+                    raise BadRequest(f"镜头不存在：{update.shot_index}")
+                picked = self._pick_tags(
+                    group.id, update.tag_ids, group.selection_mode, tags_by_id, group.name
+                )
+                target["function_tags"] = [{"tag_id": t.id, "name": t.name} for t in picked]
+
+        if payload.segment_tags is not None:
+            structure_group = next((g for g in groups if g.purpose == "structure"), None)
+            segments = result.get("structure_segments") or []
+            for update in payload.segment_tags:
+                target = next(
+                    (s for s in segments if int(s.get("index", -1)) == update.segment_index), None
+                )
+                if target is None:
+                    raise BadRequest(f"结构段落不存在：{update.segment_index}")
+                if update.tag_id is None:
+                    target["tag_id"] = None
+                    target["label"] = ""
+                    target["stage"] = None
+                    continue
+                tag_group_id, tag = tags_by_id.get(update.tag_id, ("", None))  # type: ignore[assignment]
+                if tag is None or structure_group is None or tag_group_id != structure_group.id:
+                    raise BadRequest("结构段落标签不在词表内")
+                target["tag_id"] = tag.id
+                target["label"] = tag.name
+                target["stage"] = tag.stage
+
+        sync_warnings(result)
+        row.result = result
+        row.warnings = list(result.get("warnings") or [])
+        await self.session.commit()
+        await self.session.refresh(row)
+        return await _report_out(row)
+
+    async def revise_report(
+        self, report_id: str, payload: TeardownReportRevisionIn, actor: CurrentUser
+    ) -> ReportOut:
+        """人工修订报告：整条字段 / 逐镜头字段 / 卖点举证 / 画面文字，并记录人工修订标记。"""
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        if row.status != "succeeded" or not isinstance(row.result, dict):
+            raise BadRequest("报告尚未完成，暂不能修订")
+        if not payload.video_fields and not payload.shots:
+            raise BadRequest("请至少修订一项内容")
+        result = copy.deepcopy(row.result)
+
+        video_fields = {
+            str(f.get("key")): f
+            for f in (result.get("video_fields") or [])
+            if isinstance(f, dict) and f.get("key")
+        }
+        edited_video_keys: list[str] = []
+        for update in payload.video_fields:
+            field = video_fields.get(update.key)
+            if field is None:
+                raise BadRequest(f"整条字段不存在：{update.key}")
+            label = str(field.get("label") or update.key)
+            kind = str(field.get("type") or "text")
+            if kind == "list":
+                if isinstance(update.value, str):
+                    raise BadRequest(f"「{label}」需要列表值")
+                field["value"] = [str(v).strip() for v in update.value if str(v).strip()]
+            else:
+                if not isinstance(update.value, str):
+                    raise BadRequest(f"「{label}」需要文本值")
+                field["value"] = update.value.strip()
+            field["badge"] = "manual"
+            if update.key not in edited_video_keys:
+                edited_video_keys.append(update.key)
+
+        shots = {
+            int(s.get("index", -1)): s for s in (result.get("shots") or []) if isinstance(s, dict)
+        }
+        spec_keys = {
+            str(f.get("key"))
+            for f in ((row.template_snapshot or {}).get("shot_fields") or [])
+            if isinstance(f, dict) and f.get("key")
+        }
+        edited_shots: dict[int, dict[str, Any]] = {}
+        for update in payload.shots:
+            shot = shots.get(update.shot_index)
+            if shot is None:
+                raise BadRequest(f"镜头不存在：{update.shot_index}")
+            entry = edited_shots.setdefault(
+                update.shot_index,
+                {
+                    "index": update.shot_index,
+                    "fields": [],
+                    "proven_selling_points": False,
+                    "on_screen_text": False,
+                },
+            )
+            if update.fields is not None:
+                shot_fields = shot.setdefault("fields", {})
+                allowed = spec_keys | {str(k) for k in shot_fields}
+                for key, value in update.fields.items():
+                    if key not in allowed:
+                        raise BadRequest(f"镜头字段不存在：{key}")
+                    shot_fields[key] = str(value).strip()
+                    if key not in entry["fields"]:
+                        entry["fields"].append(key)
+            if update.proven_selling_points is not None:
+                shot["proven_selling_points"] = update.proven_selling_points.strip()
+                entry["proven_selling_points"] = True
+            if update.on_screen_text is not None:
+                shot["on_screen_text"] = [
+                    str(t).strip() for t in update.on_screen_text if str(t).strip()
+                ]
+                entry["on_screen_text"] = True
+        has_shot_edit = any(
+            e["fields"] or e["proven_selling_points"] or e["on_screen_text"]
+            for e in edited_shots.values()
+        )
+        if not edited_video_keys and not has_shot_edit:
+            raise BadRequest("请至少修订一项内容")
+
+        previous = (
+            result.get("manual_edits") if isinstance(result.get("manual_edits"), dict) else {}
+        )
+        prev_keys = [str(k) for k in previous.get("video_fields") or []]
+        prev_shots = {
+            int(e.get("index", -1)): e
+            for e in (previous.get("shots") or [])
+            if isinstance(e, dict) and e.get("index") is not None
+        }
+        merged_shots: list[dict[str, Any]] = []
+        for index in sorted(set(prev_shots) | set(edited_shots)):
+            base = prev_shots.get(index, {})
+            fresh = edited_shots.get(index, {})
+            fields_list = [str(k) for k in base.get("fields") or []]
+            for key in fresh.get("fields", []):
+                if key not in fields_list:
+                    fields_list.append(key)
+            merged_shots.append(
+                {
+                    "index": index,
+                    "fields": fields_list,
+                    "proven_selling_points": bool(base.get("proven_selling_points"))
+                    or bool(fresh.get("proven_selling_points")),
+                    "on_screen_text": bool(base.get("on_screen_text"))
+                    or bool(fresh.get("on_screen_text")),
+                }
+            )
+        result["manual_edits"] = {
+            "at": utcnow().isoformat(),
+            "by": (actor.name or actor.id)[:60],
+            "video_fields": list(dict.fromkeys([*prev_keys, *edited_video_keys])),
+            "shots": merged_shots,
+        }
+        sync_warnings(result)
+        row.result = result
+        row.warnings = list(result.get("warnings") or [])
+        await self.session.commit()
+        await self.session.refresh(row)
+        return await _report_out(row)
+
+    @staticmethod
+    def _pick_tags(
+        group_id: str,
+        tag_ids: Sequence[str],
+        selection_mode: str,
+        tags_by_id: dict[str, tuple[str, TeardownTagOut]],
+        group_name: str,
+    ) -> list[TeardownTagOut]:
+        picked: list[TeardownTagOut] = []
+        for tag_id in dict.fromkeys(tag_ids):
+            entry = tags_by_id.get(tag_id)
+            if entry is None or entry[0] != group_id:
+                raise BadRequest(f"标签不在词表内或不属于「{group_name}」")
+            picked.append(entry[1])
+        if selection_mode == "single" and len(picked) > 1:
+            raise BadRequest(f"「{group_name}」只能选 1 个标签")
+        return picked
+
+    # ---------------- AI 洞察 ----------------
+    async def _insight_snapshot(
+        self,
+        *,
+        product_id: str = "",
+        competitor_id: str = "",
+        ownership_kind: str = "",
+    ) -> tuple[dict[str, Any], str, list[dict[str, Any]], dict[str, Any]]:
+        """按产品/竞品/归属筛选，每条创意取最新成功报告，结合当前词表聚合并算数据指纹。"""
+        if ownership_kind not in ("", "self", "competitor"):
+            raise BadRequest("归属筛选不合法")
+        item_stmt = select(TeardownItem)
+        if product_id:
+            item_stmt = item_stmt.where(TeardownItem.product_id == product_id)
+        if competitor_id:
+            item_stmt = item_stmt.where(TeardownItem.competitor_id == competitor_id)
+        if ownership_kind:
+            item_stmt = item_stmt.where(TeardownItem.ownership_kind == ownership_kind)
+        item_rows = list(await self.session.scalars(item_stmt))
+        items: dict[str, TeardownItem] = {item.id: item for item in item_rows}
+        picked: list[TeardownReport] = []
+        if items:
+            rows = list(
+                await self.session.scalars(
+                    select(TeardownReport)
+                    .where(
+                        TeardownReport.status == "succeeded",
+                        TeardownReport.item_id.in_(list(items.keys())),
+                    )
+                    .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
+                )
+            )
+            latest: dict[str, TeardownReport] = {}
+            for row in rows:
+                if row.item_id in latest or not isinstance(row.result, dict):
+                    continue
+                latest[row.item_id] = row
+            picked = list(latest.values())
+        videos: list[dict[str, Any]] = []
+        entries: list[tuple[str, str, dict[str, Any]]] = []
+        for row in picked:
+            item = items.get(row.item_id)
+            result = row.result or {}
+            videos.append(
+                {
+                    "item_id": row.item_id,
+                    "report_id": row.id,
+                    "title": item.title if item is not None else "未命名视频",
+                    "duration_sec": item.duration_sec if item is not None else 0.0,
+                    "result": result,
+                }
+            )
+            updated = row.updated_at.isoformat() if row.updated_at is not None else ""
+            entries.append((row.id, updated, result))
+
+        groups = await self.list_tag_groups()
+        vocab_tags: dict[str, dict[str, Any]] = {}
+        vocab_groups: dict[str, str] = {}
+        for group in groups:
+            vocab_groups[group.id] = group.name
+            for tag in group.tags:
+                vocab_tags[tag.id] = {
+                    "name": tag.name,
+                    "stage": tag.stage,
+                    "group_id": group.id,
+                }
+        vocab: dict[str, Any] = {"tags": vocab_tags, "groups": vocab_groups}
+        vocab_digest = sorted(
+            [
+                {"id": group_id, "kind": "group", "name": name}
+                for group_id, name in vocab_groups.items()
+            ]
+            + [
+                {
+                    "id": tag_id,
+                    "kind": "tag",
+                    "name": entry["name"],
+                    "stage": entry["stage"] or "",
+                    "group_id": entry["group_id"],
+                }
+                for tag_id, entry in vocab_tags.items()
+            ],
+            key=lambda item: (item["kind"], item["id"]),
+        )
+        stats = aggregate_insights(videos, vocab)
+        scope: dict[str, Any] | None = None
+        if product_id or competitor_id or ownership_kind:
+            scope = {
+                "productId": product_id,
+                "competitorId": competitor_id,
+                "ownershipKind": ownership_kind,
+            }
+        fingerprint = insight_fingerprint(entries, vocab_digest, scope)
+        return stats, fingerprint, videos, vocab
+
+    @staticmethod
+    def _insight_summary_out(row: TeardownInsight) -> TeardownInsightSummaryOut:
+        data = row.result if isinstance(row.result, dict) else {}
+        patterns = [
+            TeardownInsightPatternOut.model_validate(p)
+            for p in (data.get("patterns") or [])
+            if isinstance(p, dict)
+        ]
+        learnings = [str(x) for x in (data.get("learnings") or []) if str(x).strip()]
+        return TeardownInsightSummaryOut(
+            summary=str(data.get("summary") or ""),
+            patterns=patterns,
+            learnings=learnings,
+            model=row.model,
+            created_at=row.created_at,
+        )
+
+    async def _cached_insight(self, fingerprint: str) -> TeardownInsight | None:
+        return await self.session.scalar(
+            select(TeardownInsight)
+            .where(TeardownInsight.fingerprint == fingerprint)
+            .order_by(TeardownInsight.created_at.desc(), TeardownInsight.id.desc())
+            .limit(1)
+        )
+
+    async def get_insights(
+        self,
+        *,
+        product_id: str = "",
+        competitor_id: str = "",
+        ownership_kind: str = "",
+    ) -> TeardownInsightOverviewOut:
+        stats, fingerprint, _videos, _vocab = await self._insight_snapshot(
+            product_id=product_id, competitor_id=competitor_id, ownership_kind=ownership_kind
+        )
+        summary = None
+        if stats["total_videos"] > 0:
+            row = await self._cached_insight(fingerprint)
+            if row is not None:
+                summary = self._insight_summary_out(row)
+        return TeardownInsightOverviewOut(
+            stats=TeardownInsightStatsOut.model_validate(stats),
+            summary=summary,
+            fingerprint=fingerprint,
+        )
+
+    async def generate_insight_summary(
+        self,
+        *,
+        product_id: str = "",
+        competitor_id: str = "",
+        ownership_kind: str = "",
+    ) -> TeardownInsightSummaryOut:
+        stats, fingerprint, videos, vocab = await self._insight_snapshot(
+            product_id=product_id, competitor_id=competitor_id, ownership_kind=ownership_kind
+        )
+        if not videos:
+            raise BadRequest("暂无可用于洞察的已拆解视频")
+        cached = await self._cached_insight(fingerprint)
+        if cached is not None:
+            return self._insight_summary_out(cached)
+        try:
+            body, model = await generate_insight(
+                stats,
+                videos,
+                valid_titles=[str(v["title"]) for v in videos],
+                vocab=vocab,
+            )
+        except ValueError as exc:
+            raise UpstreamError("生成 AI 洞察失败：" + str(exc)) from exc
+        row = TeardownInsight(fingerprint=fingerprint, result=body, model=model[:120])
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._insight_summary_out(row)

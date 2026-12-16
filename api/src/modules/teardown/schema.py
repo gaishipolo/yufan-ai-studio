@@ -1,0 +1,585 @@
+"""创意拆解出入参：字段名与前端 entities/teardown/model/types.ts 一一对应（camelCase）。"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+
+from core.schema import CamelModel, UtcDateTime
+
+TagStage = Literal["opening", "middle", "ending"] | None
+TagPurpose = Literal["structure", "video", "shot"]
+SelectionMode = Literal["single", "multi"]
+ReportStatus = Literal["queued", "running", "succeeded", "failed"]
+
+
+class TeardownTagOut(CamelModel):
+    id: str
+    group_id: str
+    name: str
+    stage: TagStage = None
+    sort_order: int = 0
+    active: bool = True
+
+
+class TagGroupWithTagsOut(CamelModel):
+    id: str
+    name: str
+    purpose: TagPurpose
+    selection_mode: SelectionMode = "multi"
+    ai_selectable: bool = True
+    sort_order: int = 0
+    tags: list[TeardownTagOut] = Field(default_factory=list)
+
+
+class TemplateShotFieldOut(CamelModel):
+    key: str
+    label: str
+    type: Literal["text", "list"] = "text"
+    instruction: str = ""
+
+
+class TemplateVideoFieldOut(CamelModel):
+    key: str
+    label: str
+    type: Literal["text", "list"] = "text"
+    source: Literal["text", "audio"] = "text"
+    badge: Literal["", "ai_guess", "ai_draft"] = ""
+    instruction: str = ""
+
+
+class TeardownTemplateSpecOut(CamelModel):
+    name: str
+    description: str = ""
+    analysis_guidance: str = ""
+    structure_instruction: str = ""
+    shot_fields: list[TemplateShotFieldOut] = Field(default_factory=list)
+    video_fields: list[TemplateVideoFieldOut] = Field(default_factory=list)
+    video_tag_group_ids: list[str] = Field(default_factory=list)
+    shot_tag_group_id: str = ""
+
+
+class TemplateOut(CamelModel):
+    id: str
+    name: str
+    description: str = ""
+    spec: TeardownTemplateSpecOut
+    built_in: bool = False
+    revision: int = 1
+
+
+class TagRefOut(CamelModel):
+    tag_id: str
+    name: str
+
+
+class StructureSegmentOut(CamelModel):
+    index: int
+    start_sec: float
+    end_sec: float
+    tag_id: str | None = None
+    label: str = ""
+    stage: TagStage = None
+
+
+class ReportShotOut(CamelModel):
+    index: int
+    start_sec: float
+    end_sec: float
+    segment_index: int = 0
+    transcript_original: str = ""
+    transcript_zh: str = ""
+    on_screen_text: list[str] = Field(default_factory=list)
+    proven_selling_points: str = ""
+    function_tags: list[TagRefOut] = Field(default_factory=list)
+    fields: dict[str, str] = Field(default_factory=dict)
+    keyframe_seed: str = ""
+    keyframe_url: str = ""
+
+
+class TranscriptSegmentOut(CamelModel):
+    start_sec: float
+    end_sec: float
+    original: str = ""
+    zh: str = ""
+
+
+class VideoFieldValueOut(CamelModel):
+    key: str
+    label: str
+    type: Literal["text", "list"] = "text"
+    source: Literal["text", "audio"] = "text"
+    badge: Literal["", "ai_guess", "ai_draft", "manual"] = ""
+    value: str | list[str] | None = None
+
+
+class VideoTagGroupValueOut(CamelModel):
+    group_id: str
+    group_name: str
+    selection_mode: SelectionMode = "multi"
+    ai_selectable: bool = True
+    tags: list[TagRefOut] = Field(default_factory=list)
+
+
+class TeardownManualEditShotOut(CamelModel):
+    index: int
+    fields: list[str] = Field(default_factory=list)
+    proven_selling_points: bool = False
+    on_screen_text: bool = False
+
+
+class TeardownManualEditsOut(CamelModel):
+    at: str = ""
+    by: str = ""
+    video_fields: list[str] = Field(default_factory=list)
+    shots: list[TeardownManualEditShotOut] = Field(default_factory=list)
+
+
+class ReportResultOut(CamelModel):
+    transcript_language: str = ""
+    translated: bool = False
+    transcript_segments: list[TranscriptSegmentOut] = Field(default_factory=list)
+    shots: list[ReportShotOut] = Field(default_factory=list)
+    structure_segments: list[StructureSegmentOut] = Field(default_factory=list)
+    video_fields: list[VideoFieldValueOut] = Field(default_factory=list)
+    video_tags: list[VideoTagGroupValueOut] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    manual_edits: TeardownManualEditsOut | None = None
+
+
+class ReportOut(CamelModel):
+    id: str
+    item_id: str
+    template_id: str
+    template_revision: int = 1
+    template_name: str = ""
+    template_snapshot: TeardownTemplateSpecOut
+    status: ReportStatus
+    stage: str
+    error_message: str = ""
+    created_at: UtcDateTime
+    finished_at: UtcDateTime | None = None
+    models: str = ""
+    usage: int | None = None
+    progress_pct: int = 0
+    shots_done: int = 0
+    shots_total: int = 0
+    result: ReportResultOut | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class CreativeTagSummaryOut(CamelModel):
+    form: list[str] = Field(default_factory=list)
+    technique: list[str] = Field(default_factory=list)
+    custom: list[str] = Field(default_factory=list)
+
+
+class CreativeItemOut(CamelModel):
+    id: str
+    title: str
+    origin: str = "upload"
+    source_label: str = "上传"
+    source_url: str = ""
+    keyword: str = ""
+    platform: str = ""
+    author_name: str = ""
+    source_meta: dict[str, str] = Field(default_factory=dict)
+    duration_sec: float = 0.0
+    shot_count: int = 0
+    word_count: int = 0
+    rhythm_avg_sec: float = 0.0
+    rhythm_label: str = ""
+    cover_seed: str = ""
+    product_id: str | None = None
+    ownership_kind: str = ""
+    competitor_id: str | None = None
+    competitor_name: str = ""
+    status: str = "pending"
+    import_error: str = ""
+    created_at: UtcDateTime
+    video_url: str = ""
+    cover_url: str = ""
+    language: str = ""
+    translated: bool = False
+    latest_report_id: str | None = None
+    report_count: int = 0
+    latest_report_status: ReportStatus | None = None
+    tags: CreativeTagSummaryOut = Field(default_factory=CreativeTagSummaryOut)
+    structure_formula: str = ""
+
+
+class CreateReportIn(CamelModel):
+    template_id: str = Field(default="builtin", max_length=32)
+
+
+class VideoTagSelectionIn(CamelModel):
+    group_id: str
+    tag_ids: list[str] = Field(default_factory=list)
+
+
+class ShotFunctionTagsIn(CamelModel):
+    shot_index: int
+    tag_ids: list[str] = Field(default_factory=list)
+
+
+class SegmentTagIn(CamelModel):
+    segment_index: int
+    tag_id: str | None = None
+
+
+class ReportTagUpdateIn(CamelModel):
+    video_tags: list[VideoTagSelectionIn] | None = None
+    shot_function_tags: list[ShotFunctionTagsIn] | None = None
+    segment_tags: list[SegmentTagIn] | None = None
+
+
+class ClassificationIn(CamelModel):
+    product_id: str | None = None
+    ownership_kind: str = ""
+    competitor_id: str | None = None
+
+
+class OkOut(CamelModel):
+    ok: bool = True
+
+
+# ---------------- 产品 / 竞品 / 标签 / 模板 写接口 ----------------
+
+
+class TeardownProductIn(CamelModel):
+    name: str = ""
+    note: str = ""
+
+
+class TeardownProductUpdateIn(CamelModel):
+    name: str = ""
+    note: str | None = None
+
+
+class TeardownProductOut(CamelModel):
+    id: str
+    name: str
+    note: str = ""
+
+
+class TeardownProductWithCountOut(TeardownProductOut):
+    creative_count: int = 0
+
+
+class TeardownCompetitorIn(CamelModel):
+    name: str = ""
+    shop_account: str = ""
+    douyin_url: str = ""
+    note: str = ""
+
+
+class TeardownCompetitorUpdateIn(CamelModel):
+    name: str | None = None
+    shop_account: str | None = None
+    douyin_url: str | None = None
+    note: str | None = None
+
+
+class TeardownCompetitorOut(CamelModel):
+    id: str
+    name: str
+    status: Literal["active", "archived"] = "active"
+    shop_account: str = ""
+    douyin_url: str = ""
+    note: str = ""
+
+
+class TeardownCompetitorWithCountOut(TeardownCompetitorOut):
+    creative_count: int = 0
+    report_count: int = 0
+
+
+class TeardownCollectIn(CamelModel):
+    creative_ids: list[str] = Field(default_factory=list)
+
+
+class TeardownUpdatedOut(CamelModel):
+    updated: int = 0
+
+
+class TeardownTagIn(CamelModel):
+    name: str = ""
+    stage: TagStage = None
+
+
+class TeardownTagUpdateIn(CamelModel):
+    name: str | None = None
+    stage: TagStage = None
+
+
+class TeardownTemplateIn(CamelModel):
+    name: str = ""
+    description: str = ""
+    spec: TeardownTemplateSpecOut
+
+
+class TeardownTemplateUpdateIn(CamelModel):
+    name: str | None = None
+    description: str | None = None
+    spec: TeardownTemplateSpecOut
+
+
+class TeardownRemakeItemOut(CamelModel):
+    creative_item_id: str
+    title: str = ""
+    duration_sec: float = 0.0
+    source_label: str = ""
+    product_name: str = ""
+    competitor_name: str = ""
+    added_at: UtcDateTime
+    has_report: bool = False
+    report_id: str | None = None
+    cover_seed: str = ""
+    cover_url: str = ""
+
+
+class TeardownRemakeAddIn(CamelModel):
+    creative_ids: list[str] = Field(default_factory=list)
+
+
+class TeardownRemakeAddOut(CamelModel):
+    added: int = 0
+    already: int = 0
+
+
+class TeardownYoumiStatusOut(CamelModel):
+    status: str = "disabled"
+
+
+class TeardownYoumiStatusIn(CamelModel):
+    status: str = "disabled"
+
+
+class TeardownLanAddressOut(CamelModel):
+    url: str = ""
+    candidates: list[str] = Field(default_factory=list)
+
+
+class TeardownYoumiImportItemIn(CamelModel):
+    external_id: str = ""
+    title: str = ""
+
+
+class TeardownYoumiSearchIn(CamelModel):
+    mode: str = "keyword"
+    query: str = ""
+    type: str = ""
+    page: int = 1
+
+
+class TeardownYoumiImportIn(CamelModel):
+    items: list[TeardownYoumiImportItemIn] = Field(default_factory=list)
+    mode: str = "keyword"
+    query: str = ""
+
+
+# ---------------- 拆片对比 / 同款脚本 ----------------
+
+
+class TeardownCompareCreateIn(CamelModel):
+    left_report_id: str
+    right_report_id: str
+
+
+class ComparisonStageDiffOut(CamelModel):
+    stage: Literal["opening", "middle", "ending", "unmarked"]
+    stage_label: str = ""
+    a_summary: str = ""
+    b_summary: str = ""
+    diff: str = ""
+
+
+class ComparisonConclusionOut(CamelModel):
+    summary: str = ""
+    stage_diffs: list[ComparisonStageDiffOut] = Field(default_factory=list)
+    learnings: list[str] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
+
+
+class TeardownComparisonOut(CamelModel):
+    id: str
+    left_report_id: str
+    right_report_id: str
+    status: Literal["running", "succeeded", "failed"]
+    conclusion: ComparisonConclusionOut | None = None
+    model: str = ""
+    created_at: UtcDateTime
+    finished_at: UtcDateTime | None = None
+
+
+class TeardownComparisonHistoryOut(CamelModel):
+    id: str
+    left_report_id: str
+    right_report_id: str
+    left_title: str = ""
+    right_title: str = ""
+    status: Literal["running", "succeeded", "failed"]
+    model: str = ""
+    error_message: str = ""
+    created_at: UtcDateTime
+    finished_at: UtcDateTime | None = None
+
+
+class ScriptBriefIn(CamelModel):
+    product_name: str = ""
+    selling_points: str = ""
+    audience: str = ""
+    extra: str = ""
+    duration_sec: float = 30.0
+    insight_notes: list[str] = Field(default_factory=list)
+
+
+class ScriptShotIn(CamelModel):
+    index: int = 1
+    duration_sec: float = 3.0
+    voiceover: str = ""
+    visual_prompt: str = ""
+
+
+class ScriptReferenceSlotIn(CamelModel):
+    index: int = 1
+    role: str = ""
+    note: str = ""
+
+
+class ScriptBodyIn(CamelModel):
+    title: str = ""
+    summary: str = ""
+    shots: list[ScriptShotIn] = Field(default_factory=list)
+    video_prompt: str = ""
+    reference_slots: list[ScriptReferenceSlotIn] = Field(default_factory=list)
+
+
+class TeardownScriptOut(CamelModel):
+    id: str
+    report_id: str
+    item_id: str
+    brief: ScriptBriefIn
+    script: ScriptBodyIn
+    model: str = ""
+    status: Literal["queued", "running", "succeeded", "failed"] = "succeeded"
+    error_message: str = ""
+    finished_at: UtcDateTime | None = None
+    updated_at: UtcDateTime
+
+
+class TeardownScriptUpdateIn(CamelModel):
+    script: ScriptBodyIn
+
+
+# ---------------- AI 洞察 ----------------
+
+
+class TeardownInsightStageCountOut(CamelModel):
+    stage: str = "unmarked"
+    label: str = ""
+    count: int = 0
+
+
+class TeardownInsightSegmentCountOut(CamelModel):
+    tag_id: str | None = None
+    label: str = ""
+    stage: str | None = None
+    count: int = 0
+
+
+class TeardownInsightTagCountOut(CamelModel):
+    tag_id: str = ""
+    name: str = ""
+    count: int = 0
+
+
+class TeardownInsightTagGroupCountOut(CamelModel):
+    group_id: str = ""
+    group_name: str = ""
+    tags: list[TeardownInsightTagCountOut] = Field(default_factory=list)
+
+
+class TeardownInsightStructureOut(CamelModel):
+    formula: str = ""
+    count: int = 0
+    titles: list[str] = Field(default_factory=list)
+
+
+class TeardownInsightVideoOut(CamelModel):
+    item_id: str
+    report_id: str
+    title: str
+    duration_sec: float = 0.0
+
+
+class TeardownInsightStatsOut(CamelModel):
+    total_videos: int = 0
+    total_shots: int = 0
+    total_segments: int = 0
+    stage_counts: list[TeardownInsightStageCountOut] = Field(default_factory=list)
+    segments: list[TeardownInsightSegmentCountOut] = Field(default_factory=list)
+    video_tags: list[TeardownInsightTagGroupCountOut] = Field(default_factory=list)
+    function_tags: list[TeardownInsightTagCountOut] = Field(default_factory=list)
+    structures: list[TeardownInsightStructureOut] = Field(default_factory=list)
+    videos: list[TeardownInsightVideoOut] = Field(default_factory=list)
+
+
+class TeardownInsightPatternOut(CamelModel):
+    title: str = ""
+    detail: str = ""
+    evidence: list[str] = Field(default_factory=list)
+
+
+class TeardownInsightSummaryOut(CamelModel):
+    summary: str = ""
+    patterns: list[TeardownInsightPatternOut] = Field(default_factory=list)
+    learnings: list[str] = Field(default_factory=list)
+    model: str = ""
+    created_at: UtcDateTime
+
+
+class TeardownInsightOverviewOut(CamelModel):
+    stats: TeardownInsightStatsOut
+    summary: TeardownInsightSummaryOut | None = None
+    fingerprint: str = ""
+
+
+# ---------------- 报告人工修订 ----------------
+
+
+class TeardownReportRevisionVideoFieldIn(CamelModel):
+    key: str
+    value: str | list[str]
+
+
+class TeardownReportRevisionShotIn(CamelModel):
+    shot_index: int
+    fields: dict[str, str] | None = None
+    proven_selling_points: str | None = None
+    on_screen_text: list[str] | None = None
+
+
+class TeardownReportRevisionIn(CamelModel):
+    video_fields: list[TeardownReportRevisionVideoFieldIn] = Field(default_factory=list)
+    shots: list[TeardownReportRevisionShotIn] = Field(default_factory=list)
+
+
+# ---------------- 批量拆解 ----------------
+
+
+class TeardownBatchReportIn(CamelModel):
+    item_ids: list[str] = Field(default_factory=list)
+    template_id: str = "builtin"
+
+
+class TeardownBatchSkippedOut(CamelModel):
+    item_id: str
+    title: str = ""
+    reason: str = ""
+
+
+class TeardownBatchReportOut(CamelModel):
+    created: list[ReportOut] = Field(default_factory=list)
+    skipped: list[TeardownBatchSkippedOut] = Field(default_factory=list)

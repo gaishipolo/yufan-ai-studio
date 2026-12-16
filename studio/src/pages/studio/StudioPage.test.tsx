@@ -18,6 +18,7 @@ const {
   recentTasksMock,
   libtvQueueMock,
   outputUrlMock,
+  locationStateMock,
 } = vi.hoisted(() => ({
   modelsMock: vi.fn(),
   mutateMock: vi.fn(),
@@ -28,12 +29,14 @@ const {
   recentTasksMock: vi.fn(),
   libtvQueueMock: vi.fn(),
   outputUrlMock: vi.fn(),
+  locationStateMock: vi.fn(),
 }));
 
 /* Link 也要 mock：页头右侧「全部 →」是站内跳转，
    mock 里给个真 anchor，用例还能顺手验 href。 */
 vi.mock('react-router-dom', () => ({
   useNavigate: () => navigateMock,
+  useLocation: () => ({ pathname: '/studio', state: locationStateMock() }),
   Link: ({ to, children, ...rest }: { to: string; children?: ReactNode }) => (
     <a href={to} {...rest}>
       {children}
@@ -236,6 +239,8 @@ beforeEach(() => {
   libtvQueueMock.mockReset();
   outputUrlMock.mockReset();
   outputUrlMock.mockReturnValue({ data: null });
+  locationStateMock.mockReset();
+  locationStateMock.mockReturnValue(null);
   modelsMock.mockReturnValue([videoModel()]);
   recentTasksMock.mockReturnValue({ data: { items: [], total: 0 } });
   libtvQueueMock.mockReturnValue({ data: { items: [] } });
@@ -794,5 +799,57 @@ describe('StudioPage · 最近生成点开就是那条片子（2026-12-05 UX 评
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(outputUrlMock).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe('StudioPage · 拆解脚本带入预填（mock）', () => {
+  const prefill = {
+    prompt: '【生成目标】按以下分镜脚本生成一条竖屏短视频',
+    title: '天火便携灯 · 分镜脚本',
+    durationSec: 20,
+    aspectRatio: '9:16',
+    sourceReportId: 'r-1',
+    scriptDraftId: 'scr-1',
+  };
+
+  it('带入提示词与标题：显示提示条，提交时使用带入标题', () => {
+    locationStateMock.mockReturnValueOnce({ teardownPrefill: prefill });
+    render(<StudioPage />);
+    expect(prompt()).toHaveValue(prefill.prompt);
+    expect(screen.getByText('已带入拆解脚本：天火便携灯 · 分镜脚本')).toBeInTheDocument();
+    expect(navigateMock).toHaveBeenCalledWith('/studio', { replace: true, state: null });
+
+    fireEvent.click(screen.getByRole('button', { name: '生成视频任务' }));
+    expect(mutateMock.mock.calls[0][0].title).toBe('天火便携灯 · 分镜脚本');
+    expect(mutateMock.mock.calls[0][0].prompt).toBe(prefill.prompt);
+  });
+
+  it('点击清除：恢复空白提示词并隐藏带入提示条', () => {
+    locationStateMock.mockReturnValueOnce({ teardownPrefill: prefill });
+    render(<StudioPage />);
+    expect(prompt()).toHaveValue(prefill.prompt);
+
+    fireEvent.click(screen.getByRole('button', { name: '清除' }));
+    expect(prompt()).toHaveValue('');
+    expect(screen.queryByText(/已带入拆解脚本/)).toBeNull();
+  });
+
+  it('带入参考图清单：显示按序号添加提示，清除后隐藏', () => {
+    locationStateMock.mockReturnValueOnce({
+      teardownPrefill: {
+        ...prefill,
+        referenceSlots: [
+          { index: 1, role: '产品正面图', note: '锁定款式' },
+          { index: 2, role: '人物服装参考图', note: '' },
+        ],
+      },
+    });
+    render(<StudioPage />);
+    expect(screen.getByText(/本提示词引用了 2 张参考图/)).toBeInTheDocument();
+    expect(screen.getByText(/参考图1（产品正面图）：锁定款式/)).toBeInTheDocument();
+    expect(screen.getByText(/参考图2（人物服装参考图）/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '清除' }));
+    expect(screen.queryByText(/本提示词引用了/)).toBeNull();
   });
 });

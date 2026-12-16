@@ -53,11 +53,19 @@ if (-not $BrowsersOnly) {
         Write-Host 'Backend starting: http://127.0.0.1:8080'
     }
 
-    if (Test-Http 'http://127.0.0.1:5173/') {
-        Write-Host 'Frontend already running on 5173; reusing it.'
+    $frontendListeners = @(Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue)
+    $frontendLan = @($frontendListeners | Where-Object { $_.LocalAddress -eq '0.0.0.0' -or $_.LocalAddress -eq '::' })
+    if ($frontendLan.Count -gt 0) {
+        Write-Host 'Frontend already running on 5173 and listening for LAN access; reusing it.'
+    } elseif ($frontendListeners.Count -gt 0) {
+        # loopback-only dev server is unreachable from phones: warn instead of silently reusing it
+        $loopbackPids = ($frontendListeners | Select-Object -ExpandProperty OwningProcess -Unique) -join ', '
+        Write-Warning "Port 5173 is bound to loopback only (PID: $loopbackPids); phones on the LAN cannot open the QR code."
+        Write-Warning "Stop that process and restart with 'npm run dev:lan' in studio (or rerun this script) to enable LAN access."
     } else {
-        Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'npm', 'run', 'dev', '--', '--host', '127.0.0.1') -WorkingDirectory $studio
-        Write-Host 'Frontend starting: http://127.0.0.1:5173'
+        # bind 0.0.0.0 so phones on the same LAN can open the 手机地址 QR code (dev:lan keeps port 5173 strict)
+        Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'npm', 'run', 'dev:lan') -WorkingDirectory $studio
+        Write-Host 'Frontend starting on 0.0.0.0:5173 (LAN: http://<this-pc-lan-ip>:5173)'
     }
 }
 

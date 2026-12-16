@@ -24,6 +24,17 @@ class LlmTextPart:
 
 
 @dataclass(frozen=True, slots=True)
+class LlmImagePart:
+    """多模态消息里的一张图片（关键帧）。
+
+    与视频段同口径：只传原始字节，不传 base64；编码与格式白名单在供应商适配层。
+    """
+
+    data: bytes
+    media_type: str = "image/jpeg"
+
+
+@dataclass(frozen=True, slots=True)
 class LlmVideoPart:
     """多模态消息里的一段视频内容。
 
@@ -42,7 +53,7 @@ class LlmVideoPart:
 
 
 #: 统一内容段：供应商适配层负责映射到各自的 wire format。
-LlmContentPart = LlmTextPart | LlmVideoPart
+LlmContentPart = LlmTextPart | LlmImagePart | LlmVideoPart
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +124,7 @@ class LlmResponse:
 
 __all__ = [
     "LlmContentPart",
+    "LlmImagePart",
     "LlmMessage",
     "LlmRequest",
     "LlmResponse",

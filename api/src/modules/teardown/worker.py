@@ -1,0 +1,466 @@
+"""`teardown.analyze`：执行一条拆解报告的后台任务。
+
+幂等：只有 `queued` 能 CAS 到 `running`；完成后写 `succeeded` + result，
+任何失败都落 `failed` + errorMessage，不向队列抛异常（max_attempts=1，
+重试由用户重新发起一条报告）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import tempfile
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select, update
+
+from core.config import get_settings
+from core.logging import get_logger
+from db.base import utcnow
+from db.session import get_session_factory
+from infra import get_storage
+from infra.queue.base import Job
+from modules.teardown.compare import generate_conclusion
+from modules.teardown.models import (
+    TeardownComparison,
+    TeardownItem,
+    TeardownReport,
+    TeardownScript,
+    TeardownTag,
+    TeardownTagGroup,
+)
+from modules.teardown.pipeline import run_pipeline
+from modules.teardown.script_gen import generate_script, split_points
+from workers import register_handler
+
+logger = get_logger(__name__)
+
+
+async def _claim(report_id: str) -> bool:
+    async with get_session_factory()() as session:
+        claimed = await session.execute(
+            update(TeardownReport)
+            .where(TeardownReport.id == report_id)
+            .where(TeardownReport.status == "queued")
+            .values(
+                status="running",
+                stage="preflight",
+                progress_pct=0,
+                shots_done=0,
+                error_message="",
+                started_at=utcnow(),
+                finished_at=None,
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        rowcount = getattr(claimed, "rowcount", 0)
+        await session.commit()
+        return rowcount == 1
+
+
+async def _load_tag_groups() -> list[dict[str, Any]]:
+    async with get_session_factory()() as session:
+        groups = list(
+            await session.scalars(
+                select(TeardownTagGroup).order_by(TeardownTagGroup.sort_order, TeardownTagGroup.id)
+            )
+        )
+        tags = list(
+            await session.scalars(
+                select(TeardownTag)
+                .where(TeardownTag.active.is_(True))
+                .order_by(TeardownTag.sort_order, TeardownTag.id)
+            )
+        )
+    by_group: dict[str, list[dict[str, Any]]] = {}
+    for tag in tags:
+        by_group.setdefault(tag.group_id, []).append(
+            {
+                "id": tag.id,
+                "group_id": tag.group_id,
+                "name": tag.name,
+                "stage": tag.stage,
+                "sort_order": tag.sort_order,
+                "active": tag.active,
+            }
+        )
+    return [
+        {
+            "id": g.id,
+            "name": g.name,
+            "purpose": g.purpose,
+            "selection_mode": g.selection_mode,
+            "ai_selectable": g.ai_selectable,
+            "sort_order": g.sort_order,
+            "tags": by_group.get(g.id, []),
+        }
+        for g in groups
+    ]
+
+
+@contextlib.asynccontextmanager
+async def _materialize(storage: Any, storage_key: str) -> AsyncIterator[Path]:
+    local = storage.local_path(storage_key)
+    if local is not None and await asyncio.to_thread(Path(local).is_file):
+        yield Path(local)
+        return
+    suffix = Path(storage_key).suffix or ".mp4"
+    with tempfile.TemporaryDirectory(prefix="teardown-src-") as folder:
+        path = Path(folder) / f"input{suffix}"
+        with path.open("wb") as handle:
+            async for chunk in storage.iter_chunks(storage_key):
+                await asyncio.to_thread(handle.write, chunk)
+        yield path
+
+
+async def _update_progress(
+    report_id: str,
+    stage: str,
+    pct: int,
+    shots_done: int | None,
+    shots_total: int | None,
+    models: str | None,
+) -> None:
+    values: dict[str, Any] = {
+        "stage": stage,
+        "progress_pct": max(0, min(100, int(pct))),
+        "updated_at": utcnow(),
+    }
+    if shots_done is not None:
+        values["shots_done"] = int(shots_done)
+    if shots_total is not None:
+        values["shots_total"] = int(shots_total)
+    if models:
+        values["models"] = models[:255]
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownReport)
+            .where(TeardownReport.id == report_id, TeardownReport.status == "running")
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+
+async def _fail(report_id: str, message: str) -> None:
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownReport)
+            .where(TeardownReport.id == report_id, TeardownReport.status == "running")
+            .values(
+                status="failed",
+                stage="done",
+                progress_pct=100,
+                error_message=message[:300],
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+
+async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
+    result = outcome.result
+    shots_total = len(result.get("shots") or [])
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownReport)
+            .where(TeardownReport.id == report_id, TeardownReport.status == "running")
+            .values(
+                status="succeeded",
+                stage="done",
+                progress_pct=100,
+                shots_done=shots_total,
+                shots_total=shots_total,
+                result=result,
+                warnings=list(result.get("warnings") or []),
+                models=outcome.models[:255],
+                usage=int(outcome.usage),
+                error_message="",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            update(TeardownItem)
+            .where(TeardownItem.id == item_id)
+            .values(
+                language=str(result.get("transcript_language") or ""),
+                translated=bool(result.get("translated")),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+
+@register_handler("teardown.analyze")
+async def analyze_report(job: Job) -> None:
+    report_id = str(job.payload.get("reportId") or "").strip()
+    if not report_id:
+        return
+    if not await _claim(report_id):
+        return
+
+    try:
+        async with get_session_factory()() as session:
+            report = await session.get(TeardownReport, report_id)
+            if report is None:
+                raise RuntimeError("拆解报告不存在")
+            item = await session.get(TeardownItem, report.item_id)
+            if item is None or not item.storage_key:
+                raise RuntimeError("创意视频不存在或没有可读取的源文件")
+            item_id = item.id
+            storage_key = item.storage_key
+            template_spec = dict(report.template_snapshot or {})
+            coverage_id = item.cover_seed or "shot"
+
+        groups = await _load_tag_groups()
+        storage = get_storage()
+        async with _materialize(storage, storage_key) as video_path:
+            outcome = await run_pipeline(
+                video_path,
+                template_spec=template_spec,
+                tag_groups=groups,
+                progress=lambda stage, pct, done, total, models: _update_progress(
+                    report_id, stage, pct, done, total, models
+                ),
+                coverage_id=coverage_id,
+            )
+        # 逐镜头关键帧落对象存储，报告里只存 key（读取时再签短期地址）
+        for shot_index, data in outcome.keyframes.items():
+            key = f"teardown/frames/{report_id}/shot-{int(shot_index)}.jpg"
+            try:
+                await storage.put(key, data, content_type="image/jpeg")
+            except Exception as exc:  # noqa: BLE001 - 关键帧失败不影响报告主体
+                logger.warning("关键帧写入失败 report=%s shot=%s: %s", report_id, shot_index, exc)
+                continue
+            for shot in outcome.result.get("shots") or []:
+                if int(shot.get("index", -1)) == int(shot_index):
+                    shot["keyframe_key"] = key
+                    break
+        await _succeed(report_id, item_id, outcome)
+    except Exception as exc:  # noqa: BLE001 - 任务失败要落 failed 让前端可见
+        logger.warning("拆解任务失败 report=%s: %s", report_id, exc)
+        await _fail(report_id, str(exc) or "拆解失败")
+
+
+@register_handler("teardown.compare")
+async def compare_reports(job: Job) -> None:
+    """执行一条拆片对比：读取两份报告 → 文本模型生成差异 → 回写结论。"""
+    comparison_id = str(job.payload.get("comparisonId") or "").strip()
+    if not comparison_id:
+        return
+    async with get_session_factory()() as session:
+        row = await session.get(TeardownComparison, comparison_id)
+        if row is None or row.status != "running":
+            return
+        left = await session.get(TeardownReport, row.left_report_id)
+        right = await session.get(TeardownReport, row.right_report_id)
+        if (
+            left is None
+            or right is None
+            or left.status != "succeeded"
+            or right.status != "succeeded"
+            or not isinstance(left.result, dict)
+            or not isinstance(right.result, dict)
+        ):
+            row.status = "failed"
+            row.error_message = "对比的拆解报告不存在或未完成"
+            row.finished_at = utcnow()
+            await session.commit()
+            return
+        left_item = await session.get(TeardownItem, left.item_id)
+        right_item = await session.get(TeardownItem, right.item_id)
+        left_title = left_item.title if left_item is not None else "视频 A"
+        right_title = right_item.title if right_item is not None else "视频 B"
+        left_result = dict(left.result)
+        right_result = dict(right.result)
+
+    try:
+        conclusion, model = await generate_conclusion(
+            left_title=left_title,
+            left_result=left_result,
+            right_title=right_title,
+            right_result=right_result,
+        )
+    except Exception as exc:  # noqa: BLE001 - 失败落 failed，不向队列抛
+        logger.warning("拆片对比失败 id=%s: %s", comparison_id, exc)
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(TeardownComparison)
+                .where(
+                    TeardownComparison.id == comparison_id,
+                    TeardownComparison.status == "running",
+                )
+                .values(
+                    status="failed",
+                    error_message=str(exc)[:300],
+                    finished_at=utcnow(),
+                    updated_at=utcnow(),
+                )
+                .execution_options(synchronize_session=False)
+            )
+            await session.commit()
+        return
+
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownComparison)
+            .where(
+                TeardownComparison.id == comparison_id,
+                TeardownComparison.status == "running",
+            )
+            .values(
+                status="succeeded",
+                conclusion=conclusion,
+                model=model[:120],
+                error_message="",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+
+@register_handler("teardown.script")
+async def generate_script_draft(job: Job) -> None:
+    """执行一条同款脚本生成：CAS queued→running，回写 script 或 failed。
+
+    幂等：只有 queued 能抢到 running；任何异常落 failed + errorMessage，不向队列抛
+    （max_attempts=1，重试由用户重新发起）。
+    """
+    script_id = str(job.payload.get("scriptId") or "").strip()
+    if not script_id:
+        return
+    async with get_session_factory()() as session:
+        claimed = await session.execute(
+            update(TeardownScript)
+            .where(TeardownScript.id == script_id, TeardownScript.status == "queued")
+            .values(status="running", error_message="", updated_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        rowcount = getattr(claimed, "rowcount", 0)
+        await session.commit()
+    if rowcount != 1:
+        return
+
+    try:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownScript, script_id)
+            if row is None:
+                raise RuntimeError("脚本草稿不存在")
+            report = await session.get(TeardownReport, row.report_id)
+            if (
+                report is None
+                or report.status != "succeeded"
+                or not isinstance(report.result, dict)
+            ):
+                raise RuntimeError("拆解报告不存在或未完成")
+            item = await session.get(TeardownItem, report.item_id)
+            item_title = item.title if item is not None else "参考视频"
+            brief = dict(row.brief or {})
+            report_result = dict(report.result)
+        points = split_points(str(brief.get("selling_points") or ""))
+        if not points:
+            raise ValueError("请填写核心卖点")
+        insight_notes = [
+            str(note).strip()[:300]
+            for note in (brief.get("insight_notes") or [])
+            if str(note).strip()
+        ][:8]
+        body, model = await generate_script(
+            item_title=item_title,
+            result=report_result,
+            product_name=str(brief.get("product_name") or "我们的产品"),
+            points=points,
+            audience=str(brief.get("audience") or "目标人群"),
+            extra=str(brief.get("extra") or ""),
+            duration_sec=float(brief.get("duration_sec") or 30),
+            insight_notes=insight_notes,
+        )
+    except Exception as exc:  # noqa: BLE001 - 任务失败要落 failed 让前端可见
+        logger.warning("脚本生成任务失败 script=%s: %s", script_id, exc)
+        message = str(exc).strip() or "生成同款脚本失败"
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(TeardownScript)
+                .where(TeardownScript.id == script_id, TeardownScript.status == "running")
+                .values(
+                    status="failed",
+                    error_message=message[:300],
+                    finished_at=utcnow(),
+                    updated_at=utcnow(),
+                )
+                .execution_options(synchronize_session=False)
+            )
+            await session.commit()
+        return
+
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownScript)
+            .where(TeardownScript.id == script_id, TeardownScript.status == "running")
+            .values(
+                status="succeeded",
+                script=body,
+                model=model[:120],
+                error_message="",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+
+async def recover_interrupted() -> None:
+    """进程重启时把中断的报告判失败，避免永远「拆解中」。
+
+    内存队列（`QUEUE_DRIVER=memory`）重启即丢任务，`queued` 行同样永远不会有人消费；
+    持久队列驱动下 `queued` 仍可能被正常消费，只处理停在进行中的 `running`。
+    """
+    statuses = ("running",) if get_settings().queue_driver != "memory" else ("queued", "running")
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownReport)
+            .where(TeardownReport.status.in_(statuses))
+            .values(
+                status="failed",
+                stage="done",
+                progress_pct=100,
+                error_message="拆解任务被中断，请重新发起拆解",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            update(TeardownComparison)
+            .where(TeardownComparison.status == "running")
+            .values(
+                status="failed",
+                error_message="对比任务被中断，请重新生成",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            update(TeardownScript)
+            .where(TeardownScript.status.in_(statuses))
+            .values(
+                status="failed",
+                error_message="脚本生成任务被中断，请重新生成",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()

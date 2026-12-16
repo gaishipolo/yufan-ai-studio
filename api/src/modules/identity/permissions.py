@@ -177,6 +177,17 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "page:templates",
             "page:template-specs",
             "page:usage",
+            # 创意拆解：编辑可上传/拆解/归类/维护词表与模板
+            "teardown:read",
+            "teardown:manage",
+            "teardown:analyze",
+            "page:teardown-library",
+            "page:teardown-products",
+            "page:teardown-competitors",
+            "page:teardown-compare",
+            "page:teardown-ai-insight",
+            "page:teardown-remake",
+            "page:teardown-templates",
         ),
     ),
     BuiltinRole(
@@ -205,6 +216,15 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "page:templates",
             "page:template-specs",
             "page:usage",
+            # 创意拆解：只读（能看创意库/报告/模板与词表，写接口由后端 403）
+            "teardown:read",
+            "page:teardown-library",
+            "page:teardown-products",
+            "page:teardown-competitors",
+            "page:teardown-compare",
+            "page:teardown-ai-insight",
+            "page:teardown-remake",
+            "page:teardown-templates",
         ),
     ),
     BuiltinRole(

@@ -154,6 +154,30 @@ export interface BulkOut {
   results?: BulkItemResult[];
 }
 
+/** ClassificationIn */
+export interface ClassificationIn {
+  productId?: string | null;
+  ownershipKind?: string;
+  competitorId?: string | null;
+}
+
+/** ComparisonConclusionOut */
+export interface ComparisonConclusionOut {
+  summary?: string;
+  stageDiffs?: ComparisonStageDiffOut[];
+  learnings?: string[];
+  suggestions?: string[];
+}
+
+/** ComparisonStageDiffOut */
+export interface ComparisonStageDiffOut {
+  stage: "opening" | "middle" | "ending" | "unmarked";
+  stageLabel?: string;
+  aSummary?: string;
+  bSummary?: string;
+  diff?: string;
+}
+
 /** 哪几张素材拿到了哪个编号 —— 只给前端画角标，不参与提交。 */
 export interface CompiledSlotOut {
   key: string;
@@ -211,6 +235,11 @@ export interface CreateExportIn {
   params?: ExportParams;
 }
 
+/** CreateReportIn */
+export interface CreateReportIn {
+  templateId?: string;
+}
+
 /** 创建任务入参。
 
 `model` / `durationSec` 不设默认值：合法取值来自模型目录（`GET /models`），
@@ -245,6 +274,48 @@ export interface CreateTaskIn {
   templateVersion?: number | null;
   /** 提交时的模板名快照（仅展示） */
   templateName?: string | null;
+}
+
+/** CreativeItemOut */
+export interface CreativeItemOut {
+  id: string;
+  title: string;
+  origin?: string;
+  sourceLabel?: string;
+  sourceUrl?: string;
+  keyword?: string;
+  platform?: string;
+  authorName?: string;
+  sourceMeta?: Record<string, string>;
+  durationSec?: number;
+  shotCount?: number;
+  wordCount?: number;
+  rhythmAvgSec?: number;
+  rhythmLabel?: string;
+  coverSeed?: string;
+  productId?: string | null;
+  ownershipKind?: string;
+  competitorId?: string | null;
+  competitorName?: string;
+  status?: string;
+  importError?: string;
+  createdAt: string;
+  videoUrl?: string;
+  coverUrl?: string;
+  language?: string;
+  translated?: boolean;
+  latestReportId?: string | null;
+  reportCount?: number;
+  latestReportStatus?: "queued" | "running" | "succeeded" | "failed" | null;
+  tags?: CreativeTagSummaryOut;
+  structureFormula?: string;
+}
+
+/** CreativeTagSummaryOut */
+export interface CreativeTagSummaryOut {
+  form?: string[];
+  technique?: string[];
+  custom?: string[];
 }
 
 /** DebugTemplateOut */
@@ -2081,6 +2152,11 @@ export interface ModelChainIn {
   models?: string[];
 }
 
+/** OkOut */
+export interface OkOut {
+  ok?: boolean;
+}
+
 /** 建封装：一次挑一组素材（同产品同颜色的多个视角）。 */
 export interface PackIn {
   name?: string;
@@ -2351,6 +2427,64 @@ export interface RenameProviderIn {
   name: string;
 }
 
+/** ReportOut */
+export interface ReportOut {
+  id: string;
+  itemId: string;
+  templateId: string;
+  templateRevision?: number;
+  templateName?: string;
+  templateSnapshot: TeardownTemplateSpecOut;
+  status: "queued" | "running" | "succeeded" | "failed";
+  stage: string;
+  errorMessage?: string;
+  createdAt: string;
+  finishedAt?: string | null;
+  models?: string;
+  usage?: number | null;
+  progressPct?: number;
+  shotsDone?: number;
+  shotsTotal?: number;
+  result?: ReportResultOut | null;
+  warnings?: string[];
+}
+
+/** ReportResultOut */
+export interface ReportResultOut {
+  transcriptLanguage?: string;
+  translated?: boolean;
+  transcriptSegments?: TranscriptSegmentOut[];
+  shots?: ReportShotOut[];
+  structureSegments?: StructureSegmentOut[];
+  videoFields?: VideoFieldValueOut[];
+  videoTags?: VideoTagGroupValueOut[];
+  warnings?: string[];
+  manualEdits?: TeardownManualEditsOut | null;
+}
+
+/** ReportShotOut */
+export interface ReportShotOut {
+  index: number;
+  startSec: number;
+  endSec: number;
+  segmentIndex?: number;
+  transcriptOriginal?: string;
+  transcriptZh?: string;
+  onScreenText?: string[];
+  provenSellingPoints?: string;
+  functionTags?: TagRefOut[];
+  fields?: Record<string, string>;
+  keyframeSeed?: string;
+  keyframeUrl?: string;
+}
+
+/** ReportTagUpdateIn */
+export interface ReportTagUpdateIn {
+  videoTags?: VideoTagSelectionIn[] | null;
+  shotFunctionTags?: ShotFunctionTagsIn[] | null;
+  segmentTags?: SegmentTagIn[] | null;
+}
+
 /** ResetPasswordIn */
 export interface ResetPasswordIn {
   /** 管理员设置的新密码；至少 10 位，不能是纯数字 */
@@ -2519,6 +2653,46 @@ export interface SaveProviderIn {
   models?: LlmModelOut[];
 }
 
+/** ScriptBodyIn */
+export interface ScriptBodyIn {
+  title?: string;
+  summary?: string;
+  shots?: ScriptShotIn[];
+  videoPrompt?: string;
+  referenceSlots?: ScriptReferenceSlotIn[];
+}
+
+/** ScriptBriefIn */
+export interface ScriptBriefIn {
+  productName?: string;
+  sellingPoints?: string;
+  audience?: string;
+  extra?: string;
+  durationSec?: number;
+  insightNotes?: string[];
+}
+
+/** ScriptReferenceSlotIn */
+export interface ScriptReferenceSlotIn {
+  index?: number;
+  role?: string;
+  note?: string;
+}
+
+/** ScriptShotIn */
+export interface ScriptShotIn {
+  index?: number;
+  durationSec?: number;
+  voiceover?: string;
+  visualPrompt?: string;
+}
+
+/** SegmentTagIn */
+export interface SegmentTagIn {
+  segmentIndex: number;
+  tagId?: string | null;
+}
+
 /** 一条登录会话。前端「我的登录设备」列表用它。 */
 export interface SessionOut {
   /** 会话 ID，踢下线时用它 */
@@ -2604,6 +2778,12 @@ export interface ShareRequestOut {
   reason?: string;
   decidedAt?: string | null;
   createdAt: string;
+}
+
+/** ShotFunctionTagsIn */
+export interface ShotFunctionTagsIn {
+  shotIndex: number;
+  tagIds?: string[];
 }
 
 /** ShotListOut */
@@ -2775,6 +2955,16 @@ export interface StoryboardOut {
   createdAt: string;
 }
 
+/** StructureSegmentOut */
+export interface StructureSegmentOut {
+  index: number;
+  startSec: number;
+  endSec: number;
+  tagId?: string | null;
+  label?: string;
+  stage?: "opening" | "middle" | "ending" | null;
+}
+
 /** SubmitIn */
 export interface SubmitIn {
   model: string;
@@ -2809,6 +2999,17 @@ export interface TagDimensionsOut {
   editable?: boolean;
 }
 
+/** TagGroupWithTagsOut */
+export interface TagGroupWithTagsOut {
+  id: string;
+  name: string;
+  purpose: "structure" | "video" | "shot";
+  selectionMode?: "single" | "multi";
+  aiSelectable?: boolean;
+  sortOrder?: number;
+  tags?: TeardownTagOut[];
+}
+
 /** 词表里的一条模板标签（平铺，两级：`parentId` 空 = 一级维度）。 */
 export interface TagOut {
   id: string;
@@ -2817,6 +3018,12 @@ export interface TagOut {
   parentName?: string | null;
   depth?: number;
   specCount?: number;
+}
+
+/** TagRefOut */
+export interface TagRefOut {
+  tagId: string;
+  name: string;
 }
 
 /** 一个二级取值（「产品 / 3030」里的「3030」）。 */
@@ -2990,6 +3197,378 @@ export interface TaskVariantOut {
   errorMessage?: string | null;
 }
 
+/** TeardownBatchReportIn */
+export interface TeardownBatchReportIn {
+  itemIds?: string[];
+  templateId?: string;
+}
+
+/** TeardownBatchReportOut */
+export interface TeardownBatchReportOut {
+  created?: ReportOut[];
+  skipped?: TeardownBatchSkippedOut[];
+}
+
+/** TeardownBatchSkippedOut */
+export interface TeardownBatchSkippedOut {
+  itemId: string;
+  title?: string;
+  reason?: string;
+}
+
+/** TeardownCollectIn */
+export interface TeardownCollectIn {
+  creativeIds?: string[];
+}
+
+/** TeardownCompareCreateIn */
+export interface TeardownCompareCreateIn {
+  leftReportId: string;
+  rightReportId: string;
+}
+
+/** TeardownComparisonHistoryOut */
+export interface TeardownComparisonHistoryOut {
+  id: string;
+  leftReportId: string;
+  rightReportId: string;
+  leftTitle?: string;
+  rightTitle?: string;
+  status: "running" | "succeeded" | "failed";
+  model?: string;
+  errorMessage?: string;
+  createdAt: string;
+  finishedAt?: string | null;
+}
+
+/** TeardownComparisonOut */
+export interface TeardownComparisonOut {
+  id: string;
+  leftReportId: string;
+  rightReportId: string;
+  status: "running" | "succeeded" | "failed";
+  conclusion?: ComparisonConclusionOut | null;
+  model?: string;
+  createdAt: string;
+  finishedAt?: string | null;
+}
+
+/** TeardownCompetitorIn */
+export interface TeardownCompetitorIn {
+  name?: string;
+  shopAccount?: string;
+  douyinUrl?: string;
+  note?: string;
+}
+
+/** TeardownCompetitorOut */
+export interface TeardownCompetitorOut {
+  id: string;
+  name: string;
+  status?: "active" | "archived";
+  shopAccount?: string;
+  douyinUrl?: string;
+  note?: string;
+}
+
+/** TeardownCompetitorUpdateIn */
+export interface TeardownCompetitorUpdateIn {
+  name?: string | null;
+  shopAccount?: string | null;
+  douyinUrl?: string | null;
+  note?: string | null;
+}
+
+/** TeardownCompetitorWithCountOut */
+export interface TeardownCompetitorWithCountOut {
+  id: string;
+  name: string;
+  status?: "active" | "archived";
+  shopAccount?: string;
+  douyinUrl?: string;
+  note?: string;
+  creativeCount?: number;
+  reportCount?: number;
+}
+
+/** TeardownInsightOverviewOut */
+export interface TeardownInsightOverviewOut {
+  stats: TeardownInsightStatsOut;
+  summary?: TeardownInsightSummaryOut | null;
+  fingerprint?: string;
+}
+
+/** TeardownInsightPatternOut */
+export interface TeardownInsightPatternOut {
+  title?: string;
+  detail?: string;
+  evidence?: string[];
+}
+
+/** TeardownInsightSegmentCountOut */
+export interface TeardownInsightSegmentCountOut {
+  tagId?: string | null;
+  label?: string;
+  stage?: string | null;
+  count?: number;
+}
+
+/** TeardownInsightStageCountOut */
+export interface TeardownInsightStageCountOut {
+  stage?: string;
+  label?: string;
+  count?: number;
+}
+
+/** TeardownInsightStatsOut */
+export interface TeardownInsightStatsOut {
+  totalVideos?: number;
+  totalShots?: number;
+  totalSegments?: number;
+  stageCounts?: TeardownInsightStageCountOut[];
+  segments?: TeardownInsightSegmentCountOut[];
+  videoTags?: TeardownInsightTagGroupCountOut[];
+  functionTags?: TeardownInsightTagCountOut[];
+  structures?: TeardownInsightStructureOut[];
+  videos?: TeardownInsightVideoOut[];
+}
+
+/** TeardownInsightStructureOut */
+export interface TeardownInsightStructureOut {
+  formula?: string;
+  count?: number;
+  titles?: string[];
+}
+
+/** TeardownInsightSummaryOut */
+export interface TeardownInsightSummaryOut {
+  summary?: string;
+  patterns?: TeardownInsightPatternOut[];
+  learnings?: string[];
+  model?: string;
+  createdAt: string;
+}
+
+/** TeardownInsightTagCountOut */
+export interface TeardownInsightTagCountOut {
+  tagId?: string;
+  name?: string;
+  count?: number;
+}
+
+/** TeardownInsightTagGroupCountOut */
+export interface TeardownInsightTagGroupCountOut {
+  groupId?: string;
+  groupName?: string;
+  tags?: TeardownInsightTagCountOut[];
+}
+
+/** TeardownInsightVideoOut */
+export interface TeardownInsightVideoOut {
+  itemId: string;
+  reportId: string;
+  title: string;
+  durationSec?: number;
+}
+
+/** TeardownLanAddressOut */
+export interface TeardownLanAddressOut {
+  url?: string;
+  candidates?: string[];
+}
+
+/** TeardownManualEditShotOut */
+export interface TeardownManualEditShotOut {
+  index: number;
+  fields?: string[];
+  provenSellingPoints?: boolean;
+  onScreenText?: boolean;
+}
+
+/** TeardownManualEditsOut */
+export interface TeardownManualEditsOut {
+  at?: string;
+  by?: string;
+  videoFields?: string[];
+  shots?: TeardownManualEditShotOut[];
+}
+
+/** TeardownProductIn */
+export interface TeardownProductIn {
+  name?: string;
+  note?: string;
+}
+
+/** TeardownProductOut */
+export interface TeardownProductOut {
+  id: string;
+  name: string;
+  note?: string;
+}
+
+/** TeardownProductUpdateIn */
+export interface TeardownProductUpdateIn {
+  name?: string;
+  note?: string | null;
+}
+
+/** TeardownProductWithCountOut */
+export interface TeardownProductWithCountOut {
+  id: string;
+  name: string;
+  note?: string;
+  creativeCount?: number;
+}
+
+/** TeardownRemakeAddIn */
+export interface TeardownRemakeAddIn {
+  creativeIds?: string[];
+}
+
+/** TeardownRemakeAddOut */
+export interface TeardownRemakeAddOut {
+  added?: number;
+  already?: number;
+}
+
+/** TeardownRemakeItemOut */
+export interface TeardownRemakeItemOut {
+  creativeItemId: string;
+  title?: string;
+  durationSec?: number;
+  sourceLabel?: string;
+  productName?: string;
+  competitorName?: string;
+  addedAt: string;
+  hasReport?: boolean;
+  reportId?: string | null;
+  coverSeed?: string;
+  coverUrl?: string;
+}
+
+/** TeardownReportRevisionIn */
+export interface TeardownReportRevisionIn {
+  videoFields?: TeardownReportRevisionVideoFieldIn[];
+  shots?: TeardownReportRevisionShotIn[];
+}
+
+/** TeardownReportRevisionShotIn */
+export interface TeardownReportRevisionShotIn {
+  shotIndex: number;
+  fields?: Record<string, string> | null;
+  provenSellingPoints?: string | null;
+  onScreenText?: string[] | null;
+}
+
+/** TeardownReportRevisionVideoFieldIn */
+export interface TeardownReportRevisionVideoFieldIn {
+  key: string;
+  value: string | string[];
+}
+
+/** TeardownScriptOut */
+export interface TeardownScriptOut {
+  id: string;
+  reportId: string;
+  itemId: string;
+  brief: ScriptBriefIn;
+  script: ScriptBodyIn;
+  model?: string;
+  status?: "queued" | "running" | "succeeded" | "failed";
+  errorMessage?: string;
+  finishedAt?: string | null;
+  updatedAt: string;
+}
+
+/** TeardownScriptUpdateIn */
+export interface TeardownScriptUpdateIn {
+  script: ScriptBodyIn;
+}
+
+/** TeardownTagIn */
+export interface TeardownTagIn {
+  name?: string;
+  stage?: "opening" | "middle" | "ending" | null;
+}
+
+/** TeardownTagOut */
+export interface TeardownTagOut {
+  id: string;
+  groupId: string;
+  name: string;
+  stage?: "opening" | "middle" | "ending" | null;
+  sortOrder?: number;
+  active?: boolean;
+}
+
+/** TeardownTagUpdateIn */
+export interface TeardownTagUpdateIn {
+  name?: string | null;
+  stage?: "opening" | "middle" | "ending" | null;
+}
+
+/** TeardownTemplateIn */
+export interface TeardownTemplateIn {
+  name?: string;
+  description?: string;
+  spec: TeardownTemplateSpecOut;
+}
+
+/** TeardownTemplateSpecOut */
+export interface TeardownTemplateSpecOut {
+  name: string;
+  description?: string;
+  analysisGuidance?: string;
+  structureInstruction?: string;
+  shotFields?: TemplateShotFieldOut[];
+  videoFields?: TemplateVideoFieldOut[];
+  videoTagGroupIds?: string[];
+  shotTagGroupId?: string;
+}
+
+/** TeardownTemplateUpdateIn */
+export interface TeardownTemplateUpdateIn {
+  name?: string | null;
+  description?: string | null;
+  spec: TeardownTemplateSpecOut;
+}
+
+/** TeardownUpdatedOut */
+export interface TeardownUpdatedOut {
+  updated?: number;
+}
+
+/** TeardownYoumiImportIn */
+export interface TeardownYoumiImportIn {
+  items?: TeardownYoumiImportItemIn[];
+  mode?: string;
+  query?: string;
+}
+
+/** TeardownYoumiImportItemIn */
+export interface TeardownYoumiImportItemIn {
+  externalId?: string;
+  title?: string;
+}
+
+/** TeardownYoumiSearchIn */
+export interface TeardownYoumiSearchIn {
+  mode?: string;
+  query?: string;
+  type?: string;
+  page?: number;
+}
+
+/** TeardownYoumiStatusIn */
+export interface TeardownYoumiStatusIn {
+  status?: string;
+}
+
+/** TeardownYoumiStatusOut */
+export interface TeardownYoumiStatusOut {
+  status?: string;
+}
+
 /** TemplateCaseCreateIn */
 export interface TemplateCaseCreateIn {
   specKey: string;
@@ -3075,6 +3654,24 @@ export interface TemplateModelEstimateOut {
   convertedShare?: number;
 }
 
+/** TemplateOut */
+export interface TemplateOut {
+  id: string;
+  name: string;
+  description?: string;
+  spec: TeardownTemplateSpecOut;
+  builtIn?: boolean;
+  revision?: number;
+}
+
+/** TemplateShotFieldOut */
+export interface TemplateShotFieldOut {
+  key: string;
+  label: string;
+  type?: "text" | "list";
+  instruction?: string;
+}
+
 /** 一份规格（草稿的整份内容）。`key` 是幂等边界，发布后不可改名。 */
 export interface TemplateSpecIn {
   key: string;
@@ -3123,6 +3720,16 @@ export interface TemplateSpecOut {
   /** 累计使用次数（含失败/进行中） */
   usageCount: number;
   latest?: SpecVersionOut | null;
+}
+
+/** TemplateVideoFieldOut */
+export interface TemplateVideoFieldOut {
+  key: string;
+  label: string;
+  type?: "text" | "list";
+  source?: "text" | "audio";
+  badge?: "" | "ai_guess" | "ai_draft";
+  instruction?: string;
 }
 
 /** 站内新建一份文本资产（不传文件，直接写正文）。
@@ -3188,6 +3795,14 @@ export interface TokenOut {
   refreshExpiresIn?: number;
   /** 登录用户，可省一次 `/me` 请求 */
   user: MeOut;
+}
+
+/** TranscriptSegmentOut */
+export interface TranscriptSegmentOut {
+  startSec: number;
+  endSec: number;
+  original?: string;
+  zh?: string;
 }
 
 /** 局部更新（目前只开放展示属性，生成参数不可改，需重试）。 */
@@ -3512,6 +4127,31 @@ export interface ValidationError {
   type: string;
   input?: unknown;
   ctx?: Record<string, unknown>;
+}
+
+/** VideoFieldValueOut */
+export interface VideoFieldValueOut {
+  key: string;
+  label: string;
+  type?: "text" | "list";
+  source?: "text" | "audio";
+  badge?: "" | "ai_guess" | "ai_draft" | "manual";
+  value?: string | string[] | null;
+}
+
+/** VideoTagGroupValueOut */
+export interface VideoTagGroupValueOut {
+  groupId: string;
+  groupName: string;
+  selectionMode?: "single" | "multi";
+  aiSelectable?: boolean;
+  tags?: TagRefOut[];
+}
+
+/** VideoTagSelectionIn */
+export interface VideoTagSelectionIn {
+  groupId: string;
+  tagIds?: string[];
 }
 
 /** ApiResponse[ModelListOut] */
@@ -4107,6 +4747,106 @@ export interface EndpointData {
   "POST /api/v1/tasks/{task_id}/favorite": core__response__ApiResponse_TaskOut___2;
   /** 重试任务 */
   "POST /api/v1/tasks/{task_id}/retry": TaskRetryOut;
+  /** 拆片对比历史（可按报告对筛选） */
+  "GET /api/v1/teardown/compare": TeardownComparisonHistoryOut[];
+  /** 创建拆片对比（异步生成结论） */
+  "POST /api/v1/teardown/compare": TeardownComparisonOut;
+  /** 两条报告的最新一次对比 */
+  "GET /api/v1/teardown/compare/latest": TeardownComparisonOut;
+  /** 拆片对比状态与结论 */
+  "GET /api/v1/teardown/compare/{comparison_id}": TeardownComparisonOut;
+  /** 重新生成拆片对比 */
+  "POST /api/v1/teardown/compare/{comparison_id}/refresh": TeardownComparisonOut;
+  /** 竞品列表（含创意/报告数） */
+  "GET /api/v1/teardown/competitors": TeardownCompetitorWithCountOut[];
+  /** 新建竞品 */
+  "POST /api/v1/teardown/competitors": TeardownCompetitorOut;
+  /** 归档/恢复竞品 */
+  "DELETE /api/v1/teardown/competitors/{competitor_id}": TeardownCompetitorOut;
+  /** 编辑竞品 */
+  "PUT /api/v1/teardown/competitors/{competitor_id}": TeardownCompetitorOut;
+  /** 收录创意到竞品 */
+  "POST /api/v1/teardown/competitors/{competitor_id}/collect": TeardownUpdatedOut;
+  /** 创意库列表 */
+  "GET /api/v1/teardown/creative/items": CreativeItemOut[];
+  /** 删除创意视频 */
+  "DELETE /api/v1/teardown/creative/items/{item_id}": OkOut;
+  /** 创意视频详情 */
+  "GET /api/v1/teardown/creative/items/{item_id}": CreativeItemOut;
+  /** 更新创意视频归类 */
+  "PUT /api/v1/teardown/creative/items/{item_id}/classification": CreativeItemOut;
+  /** 上传创意视频（原始字节流） */
+  "POST /api/v1/teardown/creative/upload": CreativeItemOut;
+  /** 有米云导入（未接入） */
+  "POST /api/v1/teardown/creative/youmi/import": OkOut;
+  /** 有米云搜索（未接入） */
+  "POST /api/v1/teardown/creative/youmi/search": OkOut;
+  /** 有米云采集状态 */
+  "GET /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
+  /** 设置有米云采集状态 */
+  "PUT /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
+  /** AI 洞察统计与已缓存结论 */
+  "GET /api/v1/teardown/insights": TeardownInsightOverviewOut;
+  /** 生成 AI 洞察归纳（按筛选范围与数据指纹缓存） */
+  "POST /api/v1/teardown/insights/summary": TeardownInsightSummaryOut;
+  /** 某条创意视频的报告列表 */
+  "GET /api/v1/teardown/items/{item_id}/reports": ReportOut[];
+  /** 发起拆解 */
+  "POST /api/v1/teardown/items/{item_id}/reports": ReportOut;
+  /** 手机看片局域网地址 */
+  "GET /api/v1/teardown/lan-address": TeardownLanAddressOut;
+  /** 产品列表（含创意数） */
+  "GET /api/v1/teardown/products": TeardownProductWithCountOut[];
+  /** 新建产品 */
+  "POST /api/v1/teardown/products": TeardownProductOut;
+  /** 删除产品 */
+  "DELETE /api/v1/teardown/products/{product_id}": OkOut;
+  /** 编辑产品 */
+  "PUT /api/v1/teardown/products/{product_id}": TeardownProductOut;
+  /** 收录创意到产品 */
+  "POST /api/v1/teardown/products/{product_id}/collect": TeardownUpdatedOut;
+  /** 翻拍片单列表 */
+  "GET /api/v1/teardown/remake-items": TeardownRemakeItemOut[];
+  /** 加入翻拍片单 */
+  "POST /api/v1/teardown/remake-items": TeardownRemakeAddOut;
+  /** 移出翻拍片单 */
+  "DELETE /api/v1/teardown/remake-items/{creative_item_id}": OkOut;
+  /** 批量开始拆解（跳过不可用视频） */
+  "POST /api/v1/teardown/reports/batch": TeardownBatchReportOut;
+  /** 拆解报告状态与结果 */
+  "GET /api/v1/teardown/reports/{report_id}": ReportOut;
+  /** 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） */
+  "PUT /api/v1/teardown/reports/{report_id}/revision": ReportOut;
+  /** 该报告的脚本草稿列表（最新在前） */
+  "GET /api/v1/teardown/reports/{report_id}/scripts": TeardownScriptOut[];
+  /** 生成同款脚本草稿 */
+  "POST /api/v1/teardown/reports/{report_id}/scripts": TeardownScriptOut;
+  /** 修改报告标签（整条 / 逐镜头 / 结构段落） */
+  "PUT /api/v1/teardown/reports/{report_id}/tags": ReportOut;
+  /** 同款脚本草稿详情 */
+  "GET /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
+  /** 保存同款脚本草稿 */
+  "PUT /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
+  /** 拆解标签词表（按组） */
+  "GET /api/v1/teardown/tag-groups": TagGroupWithTagsOut[];
+  /** 新增标签 */
+  "POST /api/v1/teardown/tag-groups/{group_id}/tags": TeardownTagOut;
+  /** 停用标签 */
+  "DELETE /api/v1/teardown/tags/{tag_id}": OkOut;
+  /** 编辑标签 */
+  "PUT /api/v1/teardown/tags/{tag_id}": TeardownTagOut;
+  /** 拆解模板列表 */
+  "GET /api/v1/teardown/templates": TemplateOut[];
+  /** 新建拆解模板 */
+  "POST /api/v1/teardown/templates": TemplateOut;
+  /** 删除拆解模板（内置模板不可删） */
+  "DELETE /api/v1/teardown/templates/{template_id}": OkOut;
+  /** 拆解模板详情 */
+  "GET /api/v1/teardown/templates/{template_id}": TemplateOut;
+  /** 编辑拆解模板（内置模板只读） */
+  "PUT /api/v1/teardown/templates/{template_id}": TemplateOut;
+  /** 复制拆解模板 */
+  "POST /api/v1/teardown/templates/{template_id}/duplicate": TemplateOut;
   /** 案例列表（library=公共案例库 / mine=我发布的 / trash=回收站） */
   "GET /api/v1/template-cases": TemplateCaseListOut;
   /** 把模板发布为案例（快照当前草稿） */

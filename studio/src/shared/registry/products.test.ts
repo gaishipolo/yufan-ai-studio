@@ -62,6 +62,34 @@ describe('产品隔离', () => {
     expect(productForPath(registry.routes, '/tasks/anything')).toBe('ai');
   });
 
+  it('带 :param 的路由也能归到所属产品（详情页不回落默认产品）', () => {
+    const withDetail = createRegistry([
+      defineModule({
+        id: 'task-center',
+        routes: [
+          { path: 'tasks', load, permissions: ['page:task-center'], nav: { label: '任务中心', icon: Boxes, group: 'AI', groupOrder: 1, order: 1 } },
+        ],
+      }),
+      defineModule({
+        id: 'teardown',
+        product: 'teardown',
+        routes: [
+          { path: 'teardown/library', load, permissions: ['page:teardown-library'], nav: { label: '创意库', icon: Boxes, group: '创意拆解', groupOrder: 10, order: 1 } },
+          { path: 'teardown/products', load, permissions: ['page:teardown-products'], nav: { label: '产品', icon: Boxes, group: '创意拆解', groupOrder: 10, order: 2 } },
+          { path: 'teardown/items/:itemId', load, permissions: ['page:teardown-library'] },
+          { path: 'teardown/remake', load, permissions: ['page:teardown-remake'] },
+        ],
+      }),
+    ]);
+    expect(productForPath(withDetail.routes, '/teardown/library')).toBe('teardown');
+    expect(productForPath(withDetail.routes, '/teardown/items/it-01')).toBe('teardown');
+    expect(productForPath(withDetail.routes, '/teardown/items/it-01/report')).toBe('teardown');
+    expect(productForPath(withDetail.routes, '/teardown/remake')).toBe('teardown');
+    expect(productForPath(withDetail.routes, '/teardown/unknown')).toBe('ai');
+    expect(productForPath(withDetail.routes, '/tasks')).toBe('ai');
+    expect(navGroupsForProduct(withDetail.navGroups, 'teardown').flatMap((g) => g.items).map((i) => i.label)).toEqual(['创意库', '产品']);
+  });
+
   it('产品切换的落地页只在该产品里找有权限的页面', () => {
     expect(firstAccessiblePath(subject(['page:mixcut-tasks']), registry, 'mixcut')).toBe(
       '/mixcut/tasks',

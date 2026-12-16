@@ -10,6 +10,7 @@ infra → 业务 单向依赖成立，不需要注入口（见设计文档 §3.2
 from __future__ import annotations
 
 from infra.llm.base import (
+    LlmImagePart,
     LlmMessage,
     LlmRequest,
     LlmResponse,
@@ -21,6 +22,7 @@ from infra.llm.base import (
 from infra.llm.client import OpenAICompatibleClient, complete
 
 __all__ = [
+    "LlmImagePart",
     "LlmMessage",
     "LlmRequest",
     "LlmResponse",

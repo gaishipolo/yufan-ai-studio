@@ -940,7 +940,7 @@ def test_scene_boundaries_table_upgrades_and_downgrades(migrated: Path) -> None:
     command.upgrade(config, "head")
     assert table_exists()
     heads = ScriptDirectory.from_config(config).get_heads()
-    assert heads == ["c7e2a9f4d1b8"], heads
+    assert heads == ["9e4b7c2f1a6d"], heads
 
 
 def test_cut_effects_column_is_nullable_and_old_rows_stay_null(

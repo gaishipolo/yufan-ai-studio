@@ -1,0 +1,694 @@
+"""创意拆解接口：创意库、上传、标签词表、模板与报告、产品/竞品归类。"""
+
+from __future__ import annotations
+
+import asyncio
+import tempfile
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import unquote
+
+from fastapi import APIRouter, Depends, Header, Query, Request
+
+from api.deps import SessionDep, rate_limit, require
+from core.context import CurrentUser
+from core.exceptions import BadRequest
+from core.response import ApiResponse
+from modules.teardown.schema import (
+    ClassificationIn,
+    CreateReportIn,
+    CreativeItemOut,
+    OkOut,
+    ReportOut,
+    ReportTagUpdateIn,
+    ScriptBriefIn,
+    TagGroupWithTagsOut,
+    TeardownBatchReportIn,
+    TeardownBatchReportOut,
+    TeardownCollectIn,
+    TeardownCompareCreateIn,
+    TeardownComparisonHistoryOut,
+    TeardownComparisonOut,
+    TeardownCompetitorIn,
+    TeardownCompetitorOut,
+    TeardownCompetitorUpdateIn,
+    TeardownCompetitorWithCountOut,
+    TeardownInsightOverviewOut,
+    TeardownInsightSummaryOut,
+    TeardownLanAddressOut,
+    TeardownProductIn,
+    TeardownProductOut,
+    TeardownProductUpdateIn,
+    TeardownProductWithCountOut,
+    TeardownRemakeAddIn,
+    TeardownRemakeAddOut,
+    TeardownRemakeItemOut,
+    TeardownReportRevisionIn,
+    TeardownScriptOut,
+    TeardownScriptUpdateIn,
+    TeardownTagIn,
+    TeardownTagOut,
+    TeardownTagUpdateIn,
+    TeardownTemplateIn,
+    TeardownTemplateUpdateIn,
+    TeardownUpdatedOut,
+    TeardownYoumiImportIn,
+    TeardownYoumiSearchIn,
+    TeardownYoumiStatusIn,
+    TeardownYoumiStatusOut,
+    TemplateOut,
+)
+from modules.teardown.service import TeardownService
+
+router = APIRouter(prefix="/teardown", tags=["创意拆解"])
+
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+
+
+def get_teardown_service(session: SessionDep) -> TeardownService:
+    return TeardownService(session)
+
+
+TeardownServiceDep = Annotated[TeardownService, Depends(get_teardown_service)]
+
+TeardownReadDep = Annotated[CurrentUser, Depends(require("teardown:read"))]
+TeardownManageDep = Annotated[CurrentUser, Depends(require("teardown:manage"))]
+TeardownAnalyzeDep = Annotated[CurrentUser, Depends(require("teardown:analyze"))]
+
+
+# ---------------- 创意库 ----------------
+@router.get("/creative/items", summary="创意库列表")
+async def list_creative_items(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[list[CreativeItemOut]]:
+    return ApiResponse.ok(await service.list_items())
+
+
+@router.post(
+    "/creative/upload",
+    status_code=201,
+    summary="上传创意视频（原始字节流）",
+    dependencies=[Depends(rate_limit("teardown.upload", limit=10))],
+)
+async def upload_creative(
+    request: Request,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+    title: Annotated[str, Query(max_length=120)] = "",
+    x_file_name: Annotated[str, Header(alias="X-File-Name", max_length=512)] = "",
+) -> ApiResponse[CreativeItemOut]:
+    file_name = unquote(x_file_name).strip() or "upload.mp4"
+    content_type = (request.headers.get("content-type") or "video/mp4").split(";")[
+        0
+    ].strip() or "video/mp4"
+    with tempfile.TemporaryDirectory(prefix="teardown-upload-") as folder:
+        path = Path(folder) / "upload.bin"
+        total = 0
+        with path.open("wb") as handle:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > MAX_UPLOAD_BYTES:
+                    raise BadRequest(f"视频文件超过 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 上限")
+                await asyncio.to_thread(handle.write, chunk)
+        if total == 0:
+            raise BadRequest("上传内容为空，请选择视频文件")
+        data = await service.register_upload(
+            actor, local_path=path, file_name=file_name, title=title, content_type=content_type
+        )
+    return ApiResponse.ok(data)
+
+
+@router.get("/creative/items/{item_id}", summary="创意视频详情")
+async def get_creative_item(
+    item_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[CreativeItemOut]:
+    return ApiResponse.ok(await service.get_item(item_id))
+
+
+@router.delete(
+    "/creative/items/{item_id}",
+    summary="删除创意视频",
+    dependencies=[Depends(rate_limit("teardown.delete", limit=30))],
+)
+async def delete_creative_item(
+    item_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[OkOut]:
+    await service.delete_item(item_id)
+    return ApiResponse.ok(OkOut())
+
+
+@router.put(
+    "/creative/items/{item_id}/classification",
+    summary="更新创意视频归类",
+    dependencies=[Depends(rate_limit("teardown.classify", limit=60))],
+)
+async def classify_creative_item(
+    item_id: str,
+    payload: ClassificationIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[CreativeItemOut]:
+    return ApiResponse.ok(await service.classify_item(item_id, payload))
+
+
+# ---------------- 词表 / 模板读取 ----------------
+@router.get("/tag-groups", summary="拆解标签词表（按组）")
+async def list_tag_groups(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[list[TagGroupWithTagsOut]]:
+    return ApiResponse.ok(await service.list_tag_groups())
+
+
+@router.get("/templates", summary="拆解模板列表")
+async def list_templates(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[list[TemplateOut]]:
+    return ApiResponse.ok(await service.list_templates())
+
+
+@router.get("/templates/{template_id}", summary="拆解模板详情")
+async def get_template(
+    template_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[TemplateOut]:
+    return ApiResponse.ok(await service.get_template(template_id))
+
+
+# ---------------- 报告 ----------------
+@router.post(
+    "/items/{item_id}/reports",
+    status_code=201,
+    summary="发起拆解",
+    dependencies=[Depends(rate_limit("teardown.analyze", limit=10))],
+)
+async def create_report(
+    item_id: str,
+    payload: CreateReportIn,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.create_report(item_id, payload.template_id))
+
+
+@router.get("/items/{item_id}/reports", summary="某条创意视频的报告列表")
+async def list_reports(
+    item_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[list[ReportOut]]:
+    return ApiResponse.ok(await service.list_reports(item_id))
+
+
+@router.get("/reports/{report_id}", summary="拆解报告状态与结果")
+async def get_report(
+    report_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.get_report(report_id))
+
+
+@router.put(
+    "/reports/{report_id}/tags",
+    summary="修改报告标签（整条 / 逐镜头 / 结构段落）",
+    dependencies=[Depends(rate_limit("teardown.tags", limit=60))],
+)
+async def update_report_tags(
+    report_id: str,
+    payload: ReportTagUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.update_report_tags(report_id, payload))
+
+
+@router.post(
+    "/reports/batch",
+    status_code=201,
+    summary="批量开始拆解（跳过不可用视频）",
+    dependencies=[Depends(rate_limit("teardown.batch", limit=10))],
+)
+async def batch_create_reports(
+    payload: TeardownBatchReportIn,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[TeardownBatchReportOut]:
+    return ApiResponse.ok(await service.batch_create_reports(payload))
+
+
+@router.put(
+    "/reports/{report_id}/revision",
+    summary="人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字）",
+    dependencies=[Depends(rate_limit("teardown.revision", limit=60))],
+)
+async def revise_report(
+    report_id: str,
+    payload: TeardownReportRevisionIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.revise_report(report_id, payload, actor))
+
+
+# ---------------- 产品 ----------------
+@router.get("/products", summary="产品列表（含创意数）")
+async def list_products(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[list[TeardownProductWithCountOut]]:
+    return ApiResponse.ok(await service.list_products())
+
+
+@router.post(
+    "/products",
+    status_code=201,
+    summary="新建产品",
+    dependencies=[Depends(rate_limit("teardown.product.write", limit=60))],
+)
+async def create_product(
+    payload: TeardownProductIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownProductOut]:
+    return ApiResponse.ok(await service.create_product(payload))
+
+
+@router.put(
+    "/products/{product_id}",
+    summary="编辑产品",
+    dependencies=[Depends(rate_limit("teardown.product.write", limit=60))],
+)
+async def update_product(
+    product_id: str,
+    payload: TeardownProductUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownProductOut]:
+    return ApiResponse.ok(await service.update_product(product_id, payload))
+
+
+@router.delete(
+    "/products/{product_id}",
+    summary="删除产品",
+    dependencies=[Depends(rate_limit("teardown.product.write", limit=30))],
+)
+async def delete_product(
+    product_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    await service.delete_product(product_id)
+    return ApiResponse.ok(OkOut())
+
+
+@router.post(
+    "/products/{product_id}/collect",
+    summary="收录创意到产品",
+    dependencies=[Depends(rate_limit("teardown.product.write", limit=60))],
+)
+async def collect_product(
+    product_id: str,
+    payload: TeardownCollectIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownUpdatedOut]:
+    return ApiResponse.ok(await service.collect_product(product_id, payload))
+
+
+# ---------------- 竞品 ----------------
+@router.get("/competitors", summary="竞品列表（含创意/报告数）")
+async def list_competitors(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[list[TeardownCompetitorWithCountOut]]:
+    return ApiResponse.ok(await service.list_competitors())
+
+
+@router.post(
+    "/competitors",
+    status_code=201,
+    summary="新建竞品",
+    dependencies=[Depends(rate_limit("teardown.competitor.write", limit=60))],
+)
+async def create_competitor(
+    payload: TeardownCompetitorIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownCompetitorOut]:
+    return ApiResponse.ok(await service.create_competitor(payload))
+
+
+@router.put(
+    "/competitors/{competitor_id}",
+    summary="编辑竞品",
+    dependencies=[Depends(rate_limit("teardown.competitor.write", limit=60))],
+)
+async def update_competitor(
+    competitor_id: str,
+    payload: TeardownCompetitorUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownCompetitorOut]:
+    return ApiResponse.ok(await service.update_competitor(competitor_id, payload))
+
+
+@router.delete(
+    "/competitors/{competitor_id}",
+    summary="归档/恢复竞品",
+    dependencies=[Depends(rate_limit("teardown.competitor.write", limit=30))],
+)
+async def toggle_competitor_archive(
+    competitor_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownCompetitorOut]:
+    return ApiResponse.ok(await service.toggle_competitor_archive(competitor_id))
+
+
+@router.post(
+    "/competitors/{competitor_id}/collect",
+    summary="收录创意到竞品",
+    dependencies=[Depends(rate_limit("teardown.competitor.write", limit=60))],
+)
+async def collect_competitor(
+    competitor_id: str,
+    payload: TeardownCollectIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownUpdatedOut]:
+    return ApiResponse.ok(await service.collect_competitor(competitor_id, payload))
+
+
+# ---------------- 标签 CRUD ----------------
+@router.post(
+    "/tag-groups/{group_id}/tags",
+    status_code=201,
+    summary="新增标签",
+    dependencies=[Depends(rate_limit("teardown.tag.write", limit=60))],
+)
+async def add_tag(
+    group_id: str,
+    payload: TeardownTagIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownTagOut]:
+    return ApiResponse.ok(await service.add_tag(group_id, payload))
+
+
+@router.put(
+    "/tags/{tag_id}",
+    summary="编辑标签",
+    dependencies=[Depends(rate_limit("teardown.tag.write", limit=60))],
+)
+async def update_tag(
+    tag_id: str,
+    payload: TeardownTagUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownTagOut]:
+    return ApiResponse.ok(await service.update_tag(tag_id, payload))
+
+
+@router.delete(
+    "/tags/{tag_id}",
+    summary="停用标签",
+    dependencies=[Depends(rate_limit("teardown.tag.write", limit=60))],
+)
+async def delete_tag(
+    tag_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    await service.delete_tag(tag_id)
+    return ApiResponse.ok(OkOut())
+
+
+# ---------------- 模板 CRUD ----------------
+@router.post(
+    "/templates",
+    status_code=201,
+    summary="新建拆解模板",
+    dependencies=[Depends(rate_limit("teardown.template.write", limit=30))],
+)
+async def create_template(
+    payload: TeardownTemplateIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TemplateOut]:
+    return ApiResponse.ok(await service.create_template(payload))
+
+
+@router.put(
+    "/templates/{template_id}",
+    summary="编辑拆解模板（内置模板只读）",
+    dependencies=[Depends(rate_limit("teardown.template.write", limit=30))],
+)
+async def update_template(
+    template_id: str,
+    payload: TeardownTemplateUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TemplateOut]:
+    return ApiResponse.ok(await service.update_template(template_id, payload))
+
+
+@router.delete(
+    "/templates/{template_id}",
+    summary="删除拆解模板（内置模板不可删）",
+    dependencies=[Depends(rate_limit("teardown.template.write", limit=30))],
+)
+async def delete_template(
+    template_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    await service.delete_template(template_id)
+    return ApiResponse.ok(OkOut())
+
+
+@router.post(
+    "/templates/{template_id}/duplicate",
+    status_code=201,
+    summary="复制拆解模板",
+    dependencies=[Depends(rate_limit("teardown.template.write", limit=30))],
+)
+async def duplicate_template(
+    template_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TemplateOut]:
+    return ApiResponse.ok(await service.duplicate_template(template_id))
+
+
+# ---------------- 翻拍片单 ----------------
+@router.get("/remake-items", summary="翻拍片单列表")
+async def list_remake_items(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[list[TeardownRemakeItemOut]]:
+    return ApiResponse.ok(await service.list_remake_items())
+
+
+@router.post(
+    "/remake-items",
+    summary="加入翻拍片单",
+    dependencies=[Depends(rate_limit("teardown.remake.write", limit=60))],
+)
+async def add_remake_items(
+    payload: TeardownRemakeAddIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownRemakeAddOut]:
+    return ApiResponse.ok(await service.add_remake_items(payload))
+
+
+@router.delete(
+    "/remake-items/{creative_item_id}",
+    summary="移出翻拍片单",
+    dependencies=[Depends(rate_limit("teardown.remake.write", limit=60))],
+)
+async def remove_remake_item(
+    creative_item_id: str, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    await service.remove_remake_item(creative_item_id)
+    return ApiResponse.ok(OkOut())
+
+
+# ---------------- 有米云（本期只提供状态占位，采集未接入） ----------------
+@router.get("/creative/youmi/status", summary="有米云采集状态")
+async def get_youmi_status(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[TeardownYoumiStatusOut]:
+    return ApiResponse.ok(service.get_youmi_status())
+
+
+@router.put(
+    "/creative/youmi/status",
+    summary="设置有米云采集状态",
+    dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
+)
+async def set_youmi_status(
+    payload: TeardownYoumiStatusIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownYoumiStatusOut]:
+    return ApiResponse.ok(service.set_youmi_status(payload))
+
+
+@router.post(
+    "/creative/youmi/search",
+    summary="有米云搜索（未接入）",
+    dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
+)
+async def search_youmi(
+    payload: TeardownYoumiSearchIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    raise BadRequest("有米云采集尚未接入，请先用上传本地视频")
+
+
+@router.post(
+    "/creative/youmi/import",
+    summary="有米云导入（未接入）",
+    dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
+)
+async def import_youmi(
+    payload: TeardownYoumiImportIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[OkOut]:
+    raise BadRequest("有米云采集尚未接入，请先用上传本地视频")
+
+
+# ---------------- 手机看片地址 ----------------
+@router.get("/lan-address", summary="手机看片局域网地址")
+async def get_lan_address(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    path: Annotated[str, Query(max_length=500)] = "/",
+) -> ApiResponse[TeardownLanAddressOut]:
+    return ApiResponse.ok(service.lan_address(path))
+
+
+# ---------------- 拆片对比 ----------------
+@router.get("/compare", summary="拆片对比历史（可按报告对筛选）")
+async def list_comparisons(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    left_report_id: Annotated[str, Query(alias="leftReportId", max_length=32)] = "",
+    right_report_id: Annotated[str, Query(alias="rightReportId", max_length=32)] = "",
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> ApiResponse[list[TeardownComparisonHistoryOut]]:
+    return ApiResponse.ok(
+        await service.list_comparisons(
+            left_report_id=left_report_id,
+            right_report_id=right_report_id,
+            limit=limit,
+        )
+    )
+
+
+@router.post(
+    "/compare",
+    summary="创建拆片对比（异步生成结论）",
+    dependencies=[Depends(rate_limit("teardown.compare", limit=20))],
+)
+async def create_comparison(
+    payload: TeardownCompareCreateIn, service: TeardownServiceDep, actor: TeardownAnalyzeDep
+) -> ApiResponse[TeardownComparisonOut]:
+    return ApiResponse.ok(await service.create_comparison(payload))
+
+
+@router.get("/compare/latest", summary="两条报告的最新一次对比")
+async def latest_comparison(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    left_report_id: Annotated[str, Query(alias="leftReportId")] = "",
+    right_report_id: Annotated[str, Query(alias="rightReportId")] = "",
+) -> ApiResponse[TeardownComparisonOut | None]:
+    return ApiResponse.ok(await service.latest_comparison(left_report_id, right_report_id))
+
+
+@router.get("/compare/{comparison_id}", summary="拆片对比状态与结论")
+async def get_comparison(
+    comparison_id: str, service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[TeardownComparisonOut]:
+    return ApiResponse.ok(await service.get_comparison(comparison_id))
+
+
+@router.post(
+    "/compare/{comparison_id}/refresh",
+    summary="重新生成拆片对比",
+    dependencies=[Depends(rate_limit("teardown.compare", limit=20))],
+)
+async def refresh_comparison(
+    comparison_id: str, service: TeardownServiceDep, actor: TeardownAnalyzeDep
+) -> ApiResponse[TeardownComparisonOut]:
+    return ApiResponse.ok(await service.refresh_comparison(comparison_id))
+
+
+# ---------------- 同款脚本 ----------------
+@router.get("/reports/{report_id}/scripts", summary="该报告的脚本草稿列表（最新在前）")
+async def list_report_scripts(
+    report_id: str, service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[list[TeardownScriptOut]]:
+    return ApiResponse.ok(await service.list_scripts_by_report(report_id))
+
+
+@router.post(
+    "/reports/{report_id}/scripts",
+    status_code=201,
+    summary="生成同款脚本草稿",
+    dependencies=[Depends(rate_limit("teardown.script.generate", limit=20))],
+)
+async def create_script(
+    report_id: str,
+    payload: ScriptBriefIn,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[TeardownScriptOut]:
+    return ApiResponse.ok(await service.create_script(report_id, payload))
+
+
+@router.get("/scripts/{script_id}", summary="同款脚本草稿详情")
+async def get_script(
+    script_id: str, service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[TeardownScriptOut]:
+    return ApiResponse.ok(await service.get_script(script_id))
+
+
+@router.put(
+    "/scripts/{script_id}",
+    summary="保存同款脚本草稿",
+    dependencies=[Depends(rate_limit("teardown.script.write", limit=60))],
+)
+async def update_script(
+    script_id: str,
+    payload: TeardownScriptUpdateIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownScriptOut]:
+    return ApiResponse.ok(await service.update_script(script_id, payload))
+
+
+# ---------------- AI 洞察 ----------------
+@router.get("/insights", summary="AI 洞察统计与已缓存结论")
+async def get_insights(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    product_id: Annotated[str, Query(alias="productId", max_length=32)] = "",
+    competitor_id: Annotated[str, Query(alias="competitorId", max_length=32)] = "",
+    ownership_kind: Annotated[str, Query(alias="ownershipKind", max_length=16)] = "",
+) -> ApiResponse[TeardownInsightOverviewOut]:
+    return ApiResponse.ok(
+        await service.get_insights(
+            product_id=product_id,
+            competitor_id=competitor_id,
+            ownership_kind=ownership_kind,
+        )
+    )
+
+
+@router.post(
+    "/insights/summary",
+    summary="生成 AI 洞察归纳（按筛选范围与数据指纹缓存）",
+    dependencies=[Depends(rate_limit("teardown.insight", limit=10))],
+)
+async def create_insight_summary(
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+    product_id: Annotated[str, Query(alias="productId", max_length=32)] = "",
+    competitor_id: Annotated[str, Query(alias="competitorId", max_length=32)] = "",
+    ownership_kind: Annotated[str, Query(alias="ownershipKind", max_length=16)] = "",
+) -> ApiResponse[TeardownInsightSummaryOut]:
+    return ApiResponse.ok(
+        await service.generate_insight_summary(
+            product_id=product_id,
+            competitor_id=competitor_id,
+            ownership_kind=ownership_kind,
+        )
+    )

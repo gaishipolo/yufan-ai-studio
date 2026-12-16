@@ -1,0 +1,583 @@
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Film, Layers, ListPlus, Trash2 } from 'lucide-react';
+import {
+  Button,
+  Chip,
+  ConfirmDialog,
+  CoverImage,
+  EmptyState,
+  ErrorState,
+  MultiSelect,
+  PageHeader,
+  Panel,
+  Select,
+  Skeleton,
+} from '@/shared/ui';
+import { useCan } from '@/shared/access';
+import { cn } from '@/shared/lib/cn';
+import { toast } from '@/shared/lib/toast';
+import {
+  useAddRemake,
+  useCompetitors,
+  useCreativeItems,
+  useDeleteCreative,
+  useProducts,
+  useRemakeItems,
+  useTagGroups,
+} from '@/entities/teardown/api/teardown.queries';
+import {
+  EMPTY_LIBRARY_FILTER,
+  ORIGIN_OPTIONS,
+  OWNERSHIP_OPTIONS,
+  computeFacets,
+  filterCreativeItems,
+  techniqueTagNames,
+  type LibraryFilter,
+} from '@/entities/teardown/model/selectors';
+import { STATUS_META, formatClock, formatDate } from '@/entities/teardown/model/format';
+import type { CreativeItemView } from '@/entities/teardown/model/types';
+import { TeardownShell } from '@/features/teardown/ui/TeardownShell';
+import { BatchAnalyzeModal } from '@/features/teardown/ui/BatchAnalyzeModal';
+
+function toggleIn(list: string[], value: string): string[] {
+  return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
+}
+
+function FilterCheck({
+  label,
+  count,
+  checked,
+  onToggle,
+}: {
+  label: string;
+  count: number;
+  checked: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs text-ink-soft hover:bg-panel-soft">
+      <input type="checkbox" className="h-3.5 w-3.5 accent-cta" checked={checked} onChange={onToggle} />
+      <span className="min-w-0 flex-1 truncate" title={label}>
+        {label}
+      </span>
+      <span className="font-mono text-meta tabular-nums text-ink-mute">{count}</span>
+    </label>
+  );
+}
+
+export default function LibraryPage() {
+  const navigate = useNavigate();
+  const canAnalyze = useCan('teardown:analyze');
+  const canManage = useCan('teardown:manage');
+  const [params] = useSearchParams();
+  const itemsQ = useCreativeItems();
+  const productsQ = useProducts();
+  const competitorsQ = useCompetitors();
+  const tagGroupsQ = useTagGroups();
+  const remakeQ = useRemakeItems();
+  const addRemake = useAddRemake();
+  const deleteItem = useDeleteCreative();
+
+  const [filter, setFilter] = useState<LibraryFilter>(() => ({
+    ...EMPTY_LIBRARY_FILTER,
+    productIds: params.get('productId') ? [params.get('productId') as string] : [],
+    competitorIds: params.get('competitorId') ? [params.get('competitorId') as string] : [],
+  }));
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pendingDelete, setPendingDelete] = useState<CreativeItemView | null>(null);
+  const [batchOpen, setBatchOpen] = useState(false);
+
+  const items = useMemo(() => itemsQ.data ?? [], [itemsQ.data]);
+  const filtered = useMemo(() => filterCreativeItems(items, filter), [items, filter]);
+  const facets = useMemo(() => computeFacets(items, filter), [items, filter]);
+  const products = productsQ.data ?? [];
+  const competitors = competitorsQ.data ?? [];
+  const tagGroups = tagGroupsQ.data ?? [];
+  const formGroup = tagGroups.find((g) => g.id === 'g-form');
+  const customGroup = tagGroups.find((g) => g.id === 'g-custom');
+  const techNames = techniqueTagNames(tagGroups);
+  const formNames = formGroup?.tags.map((t) => t.name) ?? [];
+  const customNames = customGroup?.tags.map((t) => t.name) ?? [];
+
+  const remakeIds = useMemo(() => new Set((remakeQ.data ?? []).map((r) => r.creativeItemId)), [remakeQ.data]);
+  const activeFilterCount =
+    filter.productIds.length +
+    filter.competitorIds.length +
+    (filter.ownership !== 'all' ? 1 : 0) +
+    (filter.origin !== 'all' ? 1 : 0) +
+    filter.formTags.length +
+    filter.techniqueTags.length +
+    filter.customTags.length;
+  const allSelected = filtered.length > 0 && filtered.every((i) => selected.has(i.id));
+
+  const toggleSelect = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleAll = () => {
+    setSelected((prev) => {
+      if (allSelected) {
+        const next = new Set(prev);
+        filtered.forEach((i) => next.delete(i.id));
+        return next;
+      }
+      const next = new Set(prev);
+      filtered.forEach((i) => next.add(i.id));
+      return next;
+    });
+  };
+
+  const selectedItems = filtered.filter((i) => selected.has(i.id));
+  const canCompare = selected.size === 2 && selectedItems.every((i) => i.status === 'completed' && i.latestReportId);
+
+  const goCompare = () => {
+    if (selectedItems.length !== 2) return;
+    const [a, b] = selectedItems;
+    if (!a.latestReportId || !b.latestReportId) {
+      toast('只能对比已完成的视频，请先完成拆解', 'warning');
+      return;
+    }
+    navigate('/teardown/compare?left=' + encodeURIComponent(a.latestReportId) + '&right=' + encodeURIComponent(b.latestReportId));
+  };
+
+  const addSelectedToRemake = () => {
+    if (!selected.size) return;
+    addRemake.mutate([...selected], {
+      onSuccess: (res) => {
+        const already = res.already + [...selected].filter((id) => remakeIds.has(id)).length;
+        toast('已加入翻拍片单 ' + res.added + ' 条' + (already > 0 ? '，' + already + ' 条已在片单' : ''), 'success');
+        setSelected(new Set());
+      },
+      onError: (e) => toast(e instanceof Error ? e.message : '加入翻拍片单失败', 'error'),
+    });
+  };
+
+  return (
+    <TeardownShell>
+      <PageHeader
+        title="创意库"
+        meta={
+          <span>
+            筛选结果 <span className="text-ink">{filtered.length}</span> 条 / 当前分类范围 {items.length} 条
+          </span>
+        }
+        actions={
+          activeFilterCount > 0 ? (
+            <Button size="sm" variant="ghost" onClick={() => { setFilter({ ...EMPTY_LIBRARY_FILTER }); setSelected(new Set()); }}>
+              清空筛选（{activeFilterCount}）
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        {/* 左侧筛选栏 */}
+        <aside className="w-full shrink-0 rounded-card border border-line bg-panel p-3 lg:sticky lg:top-4 lg:w-60">
+          <button
+            type="button"
+            onClick={() => setFilter({ ...EMPTY_LIBRARY_FILTER })}
+            className={cn(
+              'flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs transition-colors',
+              activeFilterCount === 0 ? 'bg-primary text-white' : 'text-ink-soft hover:bg-panel-soft',
+            )}
+          >
+            <span>全部创意</span>
+            <span className="font-mono tabular-nums">{items.length}</span>
+          </button>
+
+          <div className="mt-3">
+            <p className="px-1.5 text-meta font-medium text-ink-mute">产品标签 · 可多选</p>
+            <div className="mt-1 max-h-56 overflow-y-auto">
+              {products.map((p) => (
+                <FilterCheck
+                  key={p.id}
+                  label={p.name}
+                  count={facets.product[p.id] ?? 0}
+                  checked={filter.productIds.includes(p.id)}
+                  onToggle={() => setFilter((f) => ({ ...f, productIds: toggleIn(f.productIds, p.id) }))}
+                />
+              ))}
+              {(facets.product['__none__'] ?? 0) > 0 && (
+                <FilterCheck
+                  label="未标产品"
+                  count={facets.product['__none__'] ?? 0}
+                  checked={filter.productIds.includes('__none__')}
+                  onToggle={() => setFilter((f) => ({ ...f, productIds: toggleIn(f.productIds, '__none__') }))}
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 border-t border-line-soft pt-3">
+            <p className="px-1.5 text-meta font-medium text-ink-mute">竞品标签 · 可多选</p>
+            <div className="mt-1 max-h-64 overflow-y-auto">
+              {competitors
+                .filter((c) => c.status === 'active' || (facets.competitor[c.id] ?? 0) > 0)
+                .map((c) => (
+                  <FilterCheck
+                    key={c.id}
+                    label={c.status === 'archived' ? c.name + '（已归档）' : c.name}
+                    count={facets.competitor[c.id] ?? 0}
+                    checked={filter.competitorIds.includes(c.id)}
+                    onToggle={() => setFilter((f) => ({ ...f, competitorIds: toggleIn(f.competitorIds, c.id) }))}
+                  />
+                ))}
+              {(facets.competitor['__none__'] ?? 0) > 0 && (
+                <FilterCheck
+                  label="未归属"
+                  count={facets.competitor['__none__'] ?? 0}
+                  checked={filter.competitorIds.includes('__none__')}
+                  onToggle={() => setFilter((f) => ({ ...f, competitorIds: toggleIn(f.competitorIds, '__none__') }))}
+                />
+              )}
+            </div>
+          </div>
+        </aside>
+
+        {/* 主区 */}
+        <div className="min-w-0 flex-1">
+          <Panel className="p-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-ink-mute">内容归属</span>
+              <Select
+                aria-label="内容归属"
+                value={filter.ownership}
+                options={OWNERSHIP_OPTIONS}
+                onChange={(e) => setFilter((f) => ({ ...f, ownership: e.target.value as LibraryFilter['ownership'] }))}
+              />
+              <span className="ml-1 text-xs text-ink-mute">采集来源</span>
+              <Select
+                aria-label="采集来源"
+                value={filter.origin}
+                options={ORIGIN_OPTIONS}
+                onChange={(e) => setFilter((f) => ({ ...f, origin: e.target.value }))}
+              />
+              <span className="ml-1 text-xs text-ink-mute">手法</span>
+              <MultiSelect
+                ariaLabel="手法筛选"
+                options={techNames.map((n) => ({ value: n, label: n }))}
+                value={filter.techniqueTags}
+                onChange={(v) => setFilter((f) => ({ ...f, techniqueTags: v }))}
+                placeholder="挑一个手法…"
+              />
+            </div>
+
+            {formNames.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs text-ink-mute">创意形式</span>
+                {formNames.map((name) => {
+                  const on = filter.formTags.includes(name);
+                  const count = facets.form[name] ?? 0;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setFilter((f) => ({ ...f, formTags: toggleIn(f.formTags, name) }))}
+                      className={cn(
+                        'inline-flex h-7 items-center gap-1 rounded-pill border px-2.5 text-meta transition-colors',
+                        on ? 'border-primary bg-primary text-white' : 'border-line bg-panel-soft text-ink-soft hover:border-primary/50 hover:text-ink',
+                        count === 0 && !on && 'opacity-50',
+                      )}
+                    >
+                      {name}
+                      <span className="font-mono tabular-nums">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {customNames.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs text-ink-mute">自定义</span>
+                {customNames.map((name) => {
+                  const on = filter.customTags.includes(name);
+                  const count = facets.custom[name] ?? 0;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setFilter((f) => ({ ...f, customTags: toggleIn(f.customTags, name) }))}
+                      className={cn(
+                        'inline-flex h-7 items-center gap-1 rounded-pill border px-2.5 text-meta transition-colors',
+                        on ? 'border-gold-line bg-warn-soft text-warn-deep' : 'border-line bg-panel-soft text-ink-soft hover:border-gold-line hover:text-ink',
+                      )}
+                    >
+                      {name}
+                      <span className="font-mono tabular-nums">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </Panel>
+
+          {selected.size > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary-line bg-panel px-3 py-2">
+              <span className="text-xs text-ink-soft">已选 {selected.size} 条</span>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={!canCompare || !canAnalyze}
+                title={!canAnalyze ? '需要拆解权限才能发起对比' : selected.size !== 2 ? '需恰好选择 2 条已完成的视频' : undefined}
+                onClick={goCompare}
+              >
+                拆片对比
+              </Button>
+              {selected.size !== 2 && <span className="text-meta text-ink-mute">拆片对比需恰好选择 2 条已完成视频</span>}
+              {canAnalyze && (
+                <Button
+                  size="sm"
+                  icon={<Layers size={13} />}
+                  onClick={() => setBatchOpen(true)}
+                >
+                  批量开始拆解（{selected.size}）
+                </Button>
+              )}
+              {canManage && (
+                <Button
+                  size="sm"
+                  icon={<ListPlus size={13} />}
+                  loading={addRemake.isPending}
+                  onClick={addSelectedToRemake}
+                >
+                  加入翻拍片单（{selected.size}）
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                取消选择
+              </Button>
+            </div>
+          )}
+
+          <Panel className="mt-3 overflow-hidden p-0">
+            {itemsQ.isLoading ? (
+              <div className="flex flex-col gap-2.5 p-4">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            ) : itemsQ.isError ? (
+              <ErrorState title="创意库加载失败" error={itemsQ.error} onRetry={() => void itemsQ.refetch()} />
+            ) : items.length === 0 ? (
+              <EmptyState
+                icon={<Film size={26} />}
+                title="还没有视频"
+                action={
+                  canManage ? (
+                    <Button variant="primary" onClick={() => document.getElementById('teardown-new-trigger')?.click()}>
+                      新建拆解
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : filtered.length === 0 ? (
+              <EmptyState
+                icon={<Film size={26} />}
+                title="没有符合条件的视频"
+                action={<Button onClick={() => { setFilter({ ...EMPTY_LIBRARY_FILTER }); setSelected(new Set()); }}>清空筛选</Button>}
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[1040px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-line bg-panel-soft/60 text-meta text-ink-mute">
+                      <th className="w-9 px-3 py-2.5">
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 accent-cta"
+                          aria-label="全选当前筛选结果"
+                          disabled={!canAnalyze && !canManage}
+                          checked={allSelected}
+                          onChange={toggleAll}
+                        />
+                      </th>
+                      <th className="min-w-[220px] px-2 py-2.5 font-medium">视频</th>
+                      <th className="w-24 px-2 py-2.5 font-medium">竞品</th>
+                      <th className="w-36 px-2 py-2.5 font-medium">来源 / 榜单数据</th>
+                      <th className="w-14 px-2 py-2.5 font-medium">时长</th>
+                      <th className="w-12 px-2 py-2.5 font-medium">镜头</th>
+                      <th className="min-w-[170px] px-2 py-2.5 font-medium">标签</th>
+                      <th className="min-w-[220px] px-2 py-2.5 font-medium">结构公式</th>
+                      <th className="w-20 px-2 py-2.5 font-medium">状态</th>
+                      <th className="w-10 px-2 py-2.5" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((item) => {
+                      const meta = STATUS_META[item.status];
+                      const checked = selected.has(item.id);
+                      const product = products.find((p) => p.id === item.productId);
+                      const busy = item.status === 'analyzing' || item.status === 'importing';
+                      return (
+                        <tr
+                          key={item.id}
+                          className={cn(
+                            'cursor-pointer border-b border-line-soft align-top transition-colors last:border-b-0',
+                            checked ? 'bg-primary-soft/40' : 'hover:bg-panel-soft/50',
+                          )}
+                          onClick={() => navigate('/teardown/items/' + item.id)}
+                        >
+                          <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              className="h-3.5 w-3.5 accent-cta"
+                              aria-label={'选择视频 ' + item.title}
+                              disabled={!canAnalyze && !canManage}
+                              checked={checked}
+                              onChange={() => toggleSelect(item.id)}
+                            />
+                          </td>
+                          <td className="px-2 py-3">
+                            <div className="flex gap-2.5">
+                              {item.coverUrl ? (
+                                <img
+                                  src={item.coverUrl}
+                                  alt={'视频封面：' + item.title}
+                                  className="h-[60px] w-11 shrink-0 rounded-md border border-line-soft object-cover"
+                                />
+                              ) : (
+                                <CoverImage seed={item.coverSeed} className="h-[60px] w-11 shrink-0 rounded-md" />
+                              )}
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  className="line-clamp-2 text-left text-xs font-medium leading-snug text-ink hover:underline"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    navigate('/teardown/items/' + item.id);
+                                  }}
+                                >
+                                  {item.title}
+                                </button>
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  <Chip>{product?.name ?? '未标产品'}</Chip>
+                                </div>
+                                <p className="mt-1 font-mono text-meta tabular-nums text-ink-mute">导入 {formatDate(item.createdAt)}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-2 py-3 text-xs text-ink-soft">
+                            <span className={item.ownershipKind === 'self' ? 'font-medium text-primary-deep' : ''}>{item.competitorName}</span>
+                          </td>
+                          <td className="px-2 py-3 text-meta leading-relaxed text-ink-soft">
+                            {item.origin === 'upload' ? (
+                              <span className="text-ink-mute">—</span>
+                            ) : (
+                              <>
+                                <p>{item.sourceLabel.replace('有米云·', '')}</p>
+                                {item.sourceMeta.metrics && <p className="text-ink-mute">{item.sourceMeta.metrics}</p>}
+                                {item.sourceMeta.ranking && <p className="text-gold-deep">{item.sourceMeta.ranking}</p>}
+                              </>
+                            )}
+                          </td>
+                          <td className="px-2 py-3 font-mono text-xs tabular-nums text-ink-soft">{formatClock(item.durationSec)}</td>
+                          <td className="px-2 py-3 font-mono text-xs tabular-nums text-ink-soft">{item.shotCount}</td>
+                          <td className="px-2 py-3">
+                            {item.tags.form.length === 0 && item.tags.technique.length === 0 && item.tags.custom.length === 0 ? (
+                              <span className="text-meta text-ink-mute">—</span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {item.tags.form.map((t) => (
+                                  <span key={t} className="inline-flex items-center rounded-xs border border-gold-line bg-warn-soft px-1.5 py-px text-meta leading-[16px] text-warn-deep">
+                                    {t}
+                                  </span>
+                                ))}
+                                {item.tags.custom.map((t) => (
+                                  <span key={'c-' + t} className="inline-flex items-center rounded-xs border border-line bg-panel-soft px-1.5 py-px text-meta leading-[16px] text-ink-soft">
+                                    {t}
+                                  </span>
+                                ))}
+                                {item.tags.technique.length > 0 && (
+                                  <span className="w-full text-meta leading-snug text-ink-mute">
+                                    {item.tags.technique.slice(0, 2).join(' · ')}
+                                    {item.tags.technique.length > 2 ? ' 等 ' + item.tags.technique.length + ' 个' : ''}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-2 py-3 text-meta leading-relaxed text-ink-soft">
+                            {item.structureFormula ? (
+                              <p className="line-clamp-3" title={item.structureFormula}>
+                                {item.structureFormula}
+                              </p>
+                            ) : (
+                              <span className="text-ink-mute">—</span>
+                            )}
+                          </td>
+                          <td className="px-2 py-3">
+                            <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta', meta.text)}>
+                              <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot, item.status === 'analyzing' && 'animate-pulse')} />
+                              {meta.label}
+                            </span>
+                          </td>
+                          <td className="px-2 py-3" onClick={(e) => e.stopPropagation()}>
+                            {canManage && (
+                            <button
+                              type="button"
+                              aria-label={'从创意库移除 ' + item.title}
+                              disabled={busy || deleteItem.isPending}
+                              title={busy ? '拆解或导入中不可移除' : '从创意库移除'}
+                              onClick={() => setPendingDelete(item)}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-mute transition-colors hover:bg-danger-soft hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="从创意库移除这条视频？"
+        description="只移出创意库及其拆解报告入口，不会删除素材库中的原始文件。"
+        details={pendingDelete ? [{ label: '视频', value: pendingDelete.title }, { label: '来源', value: pendingDelete.sourceLabel }] : undefined}
+        confirmLabel="移除"
+        confirmTone="danger"
+        busy={deleteItem.isPending}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          const id = pendingDelete.id;
+          deleteItem.mutate(id, {
+            onSuccess: () => {
+              toast('已从创意库移除', 'success');
+              setPendingDelete(null);
+              setSelected((prev) => {
+                const next = new Set(prev);
+                next.delete(id);
+                return next;
+              });
+            },
+            onError: (e) => toast(e instanceof Error ? e.message : '移除失败', 'error'),
+          });
+        }}
+      />
+      {batchOpen && (
+        <BatchAnalyzeModal
+          open={batchOpen}
+          onClose={() => setBatchOpen(false)}
+          itemIds={[...selected]}
+          onStarted={() => setSelected(new Set())}
+        />
+      )}
+    </TeardownShell>
+  );
+}

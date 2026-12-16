@@ -1,0 +1,166 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetMockStore } from '@/entities/teardown/model/mockStore';
+import LibraryPage from './LibraryPage';
+
+const spies = vi.hoisted(() => ({
+  addRemakeMutate: vi.fn(),
+  deleteMutate: vi.fn(),
+  batchMutateAsync: vi.fn(),
+}));
+
+vi.mock('@/entities/teardown/api/teardown.queries', async () => {
+  const store = await import('@/entities/teardown/model/mockStore');
+  return {
+    useCreativeItems: () => ({ data: store.listCreativeItems(), isLoading: false, isError: false, refetch: vi.fn() }),
+    useProducts: () => ({ data: store.listProducts() }),
+    useCompetitors: () => ({ data: store.listCompetitors() }),
+    useTagGroups: () => ({ data: store.listTagGroups() }),
+    useRemakeItems: () => ({ data: store.listRemakeItems() }),
+    useAddRemake: () => ({ mutate: spies.addRemakeMutate, isPending: false }),
+    useDeleteCreative: () => ({ mutate: spies.deleteMutate, isPending: false }),
+    useBatchCreateReports: () => ({ mutateAsync: spies.batchMutateAsync, isPending: false }),
+    useTemplates: () => ({
+      data: [{ id: 'builtin', name: '参考图式创意拆解', builtIn: true, revision: 1 }],
+    }),
+    // TeardownShell / 新建拆解 / 手机地址弹窗所依赖的 hooks
+    useYoumiStatus: () => ({ data: { status: 'connected' } }),
+    useSetYoumiStatus: () => ({ mutate: vi.fn(), isPending: false }),
+    useYoumiSearch: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useUploadCreative: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useLanAddress: (path: string) => ({ data: { url: 'http://localhost:5173' + path, candidates: [] } }),
+  };
+});
+
+function renderPage(permissions: string[] = ['*']) {
+  return render(
+    <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
+      <MemoryRouter>
+        <LibraryPage />
+      </MemoryRouter>
+    </AccessProvider>,
+  );
+}
+
+function expectCountMeta() {
+  expect(document.body.textContent ?? '').toMatch(/筛选结果\s*13\s*条\s*\/\s*当前分类范围\s*13\s*条/);
+}
+
+function compareActionButtons(): HTMLElement[] {
+  return screen.getAllByRole('button', { name: '拆片对比' });
+}
+
+describe('创意库页面（mock）', () => {
+  beforeEach(() => {
+    resetMockStore();
+    spies.addRemakeMutate.mockReset();
+    spies.deleteMutate.mockReset();
+    spies.batchMutateAsync.mockReset();
+  });
+
+  it('渲染列表、左侧产品筛选、创意形式筛选与分面计数联动', () => {
+    renderPage();
+    expect(screen.getByRole('heading', { name: '创意库' })).toBeInTheDocument();
+    expect(screen.getByText('夜钓头灯实测：三档亮度对比，一开就亮')).toBeInTheDocument();
+    expect(screen.getByText('露营氛围灯开箱：一挂就出片')).toBeInTheDocument();
+    expectCountMeta();
+
+    // 按产品筛选：露营氛围灯·萤火 下不应再有「主播口播」
+    fireEvent.click(screen.getByRole('checkbox', { name: /露营氛围灯·萤火/ }));
+    expect(screen.queryByText('主播口播：为什么我们敢卖这个价')).toBeNull();
+    expect(screen.getByText('露营氛围灯开箱：一挂就出片')).toBeInTheDocument();
+
+    // 再叠加创意形式筛选后，没有结果的组合显示空态
+    fireEvent.click(screen.getByRole('checkbox', { name: /户外照明·天火/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /露营氛围灯·萤火/ }));
+    expect(screen.getByText('主播口播：为什么我们敢卖这个价')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /场景种草/ }));
+    expect(screen.getByText('没有符合条件的视频')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '清空筛选' }));
+    expectCountMeta();
+  });
+
+  it('勾选：恰好 2 条已完成视频才可拆片对比；任意多条可加入翻拍片单', () => {
+    renderPage();
+    const first = screen.getByRole('checkbox', { name: '选择视频 【商城】-12.28-怡鸿-天火546--10.mp4' });
+    const second = screen.getByRole('checkbox', { name: '选择视频 夜钓头灯实测：三档亮度对比，一开就亮' });
+    const pending = screen.getByRole('checkbox', { name: '选择视频 主播口播：为什么我们敢卖这个价' });
+
+    fireEvent.click(first);
+    fireEvent.click(second);
+    const buttons = compareActionButtons();
+    expect(buttons.length).toBe(1);
+    expect(buttons[0]).toBeEnabled();
+
+    fireEvent.click(pending);
+    expect(compareActionButtons()[0]).toBeDisabled();
+    expect(screen.getByText('拆片对比需恰好选择 2 条已完成视频')).toBeInTheDocument();
+
+    fireEvent.click(pending);
+    fireEvent.click(screen.getByRole('button', { name: '加入翻拍片单（2）' }));
+    expect(spies.addRemakeMutate).toHaveBeenCalledTimes(1);
+    expect(spies.addRemakeMutate.mock.calls[0][0]).toEqual(expect.arrayContaining(['it-01', 'it-02']));
+  });
+
+  it('只读账号只保留筛选与查看，不显示写操作入口', () => {
+    renderPage(['teardown:read']);
+    expect(screen.queryByRole('button', { name: '新建拆解' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /从创意库移除/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /加入翻拍片单/ })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择视频 【商城】-12.28-怡鸿-天火546--10.mp4' }));
+    expect(screen.queryByRole('button', { name: /批量开始拆解/ })).toBeNull();
+  });
+
+  it('新建拆解采集面板：三入口页签、上传入口与“导入后不自动拆解”提示', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '新建拆解' }));
+    expect(screen.getByRole('dialog', { name: '新建拆解' })).toBeInTheDocument();
+    expect(screen.getByLabelText('同行或竞品名称')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '按关键词' }));
+    expect(screen.getByLabelText('搜索关键词')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '按赛道/行业' }));
+    expect(screen.getByLabelText('赛道/行业')).toBeInTheDocument();
+    expect(screen.getByText('导入后进入创意库「待拆解」，需要时在创意库或详情页手动开始拆解。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '选择本地视频' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '管理拆解模板' })).toBeInTheDocument();
+  });
+
+  it('多选后批量开始拆解：提交已选视频并展示跳过原因', async () => {
+    spies.batchMutateAsync.mockResolvedValue({
+      created: [{ id: 'rep-new', itemId: 'it-01' }],
+      skipped: [
+        {
+          itemId: 'it-02',
+          title: '夜钓头灯实测：三档亮度对比，一开就亮',
+          reason: '已有正在进行的拆解',
+        },
+      ],
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择视频 【商城】-12.28-怡鸿-天火546--10.mp4' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择视频 夜钓头灯实测：三档亮度对比，一开就亮' }));
+    fireEvent.click(screen.getByRole('button', { name: '批量开始拆解（2）' }));
+
+    const dialog = screen.getByRole('dialog', { name: '批量开始拆解' });
+    expect(within(dialog).getByText(/已选 2 条视频/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('拆解模板')).toHaveValue('builtin');
+    fireEvent.click(within(dialog).getByRole('button', { name: '开始拆解' }));
+
+    await waitFor(() => expect(spies.batchMutateAsync).toHaveBeenCalledTimes(1));
+    const body = spies.batchMutateAsync.mock.calls[0][0] as {
+      itemIds: string[];
+      templateId: string;
+    };
+    expect(body.itemIds).toHaveLength(2);
+    expect(body.templateId).toBe('builtin');
+    expect(await within(dialog).findByText('已开始拆解 1 条，跳过 1 条')).toBeInTheDocument();
+    expect(within(dialog).getByText('已有正在进行的拆解')).toBeInTheDocument();
+    // 开始成功后清空勾选，避免重复提交
+    expect(screen.queryByRole('button', { name: /批量开始拆解/ })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: '完成' }));
+    expect(screen.queryByRole('dialog', { name: '批量开始拆解' })).toBeNull();
+  });
+});

@@ -46,3 +46,4 @@ export const APP_DESCRIPTION = `${APP_FULL_NAME} — 生成、任务、素材、
  * （`shared/api/auth`）必须落在同一个前缀上，否则续期会打到别的地址。
  */
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+

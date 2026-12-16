@@ -1,0 +1,167 @@
+import { api } from '@/shared/api/http';
+import { USE_MOCK } from '@/shared/api/mock-adapter-loader';
+import { teardownPaths as p } from './teardown.paths';
+import type {
+  BatchReportResult,
+  Competitor,
+  ComparisonHistoryItem,
+  ComparisonView,
+  CreativeItemView,
+  InsightFilter,
+  InsightOverview,
+  InsightSummary,
+  LanAddress,
+  OwnershipKind,
+  Product,
+  RemakeItemView,
+  ReportRevisionInput,
+  ReportTagUpdateInput,
+  ScriptBody,
+  ScriptBrief,
+  ScriptDraft,
+  Tag,
+  TagGroupWithTags,
+  TagStage,
+  TeardownReportView,
+  TeardownTemplate,
+  TemplateSpec,
+  YoumiImportResult,
+  YoumiSearchMode,
+  YoumiSearchResponse,
+  YoumiStatus,
+} from '../model/types';
+
+/* 创意拆解工作台接口层：全部走 shared/api/http（mock 模式下由自动注册的 mock 路由拦截） */
+
+export interface ProductWithCount extends Product {
+  creativeCount: number;
+}
+
+export interface CompetitorWithCount extends Competitor {
+  creativeCount: number;
+  reportCount: number;
+}
+
+export const teardownApi = {
+  creative: {
+    list: () => api.get<CreativeItemView[]>(p.creative.list),
+    get: (id: string) => api.get<CreativeItemView>(p.creative.item(id)),
+    remove: (id: string) => api.delete<{ ok: boolean }>(p.creative.item(id)),
+    classify: (id: string, body: { productId: string | null; ownershipKind: OwnershipKind; competitorId: string | null }) =>
+      api.put<CreativeItemView>(p.creative.classify(id), body),
+    upload: (body: { title: string; durationSec?: number; file?: File }) => {
+      /* 真实后端：上传原始视频字节流（后端不走 multipart，避免额外依赖）；
+         纯 mock 模式保持原来的 JSON 体。 */
+      if (!USE_MOCK && body.file) {
+        return api.post<CreativeItemView>(p.creative.upload, body.file, {
+          params: { title: body.title },
+          headers: {
+            'Content-Type': body.file.type || 'video/mp4',
+            'X-File-Name': encodeURIComponent(body.file.name),
+          },
+          timeout: 120_000,
+        });
+      }
+      return api.post<CreativeItemView>(p.creative.upload, { title: body.title, durationSec: body.durationSec });
+    },
+    retryImport: (id: string) => api.post<CreativeItemView>(p.creative.retryImport(id), {}),
+  },
+  youmi: {
+    status: () => api.get<{ status: YoumiStatus }>(p.youmi.status),
+    setStatus: (status: YoumiStatus) => api.put<{ status: YoumiStatus }>(p.youmi.status, { status }),
+    search: (body: { mode: YoumiSearchMode; query?: string; type?: string; page?: number }) =>
+      api.post<YoumiSearchResponse>(p.youmi.search, body),
+    importItems: (body: { items: { externalId: string; title?: string }[]; mode?: YoumiSearchMode; query?: string }) =>
+      api.post<{ results: YoumiImportResult[] }>(p.youmi.importItems, body),
+  },
+  products: {
+    list: () => api.get<ProductWithCount[]>(p.products.list),
+    create: (body: { name: string; note?: string }) => api.post<Product>(p.products.list, body),
+    update: (id: string, body: { name: string; note?: string }) => api.put<Product>(p.products.item(id), body),
+    remove: (id: string) => api.delete<{ ok: boolean }>(p.products.item(id)),
+    collect: (id: string, creativeIds: string[]) => api.post<{ updated: number }>(p.products.collect(id), { creativeIds }),
+  },
+  competitors: {
+    list: () => api.get<CompetitorWithCount[]>(p.competitors.list),
+    create: (body: { name: string; shopAccount?: string; douyinUrl?: string; note?: string }) =>
+      api.post<Competitor>(p.competitors.list, body),
+    update: (id: string, body: { name?: string; shopAccount?: string; douyinUrl?: string; note?: string }) =>
+      api.put<Competitor>(p.competitors.item(id), body),
+    toggleArchive: (id: string) => api.delete<Competitor>(p.competitors.item(id)),
+    collect: (id: string, creativeIds: string[]) => api.post<{ updated: number }>(p.competitors.collect(id), { creativeIds }),
+  },
+  tags: {
+    groups: () => api.get<TagGroupWithTags[]>(p.tags.groups),
+    add: (groupId: string, body: { name: string; stage?: TagStage }) => api.post<Tag>(p.tags.add(groupId), body),
+    update: (tagId: string, body: { name?: string; stage?: TagStage }) => api.put<Tag>(p.tags.item(tagId), body),
+    remove: (tagId: string) => api.delete<{ ok: boolean }>(p.tags.item(tagId)),
+  },
+  templates: {
+    list: () => api.get<TeardownTemplate[]>(p.templates.list),
+    create: (body: { name: string; description?: string; spec: TemplateSpec }) =>
+      api.post<TeardownTemplate>(p.templates.list, body),
+    update: (id: string, body: { name?: string; description?: string; spec: TemplateSpec }) =>
+      api.put<TeardownTemplate>(p.templates.item(id), body),
+    remove: (id: string) => api.delete<{ ok: boolean }>(p.templates.item(id)),
+    duplicate: (id: string) => api.post<TeardownTemplate>(p.templates.duplicate(id), {}),
+  },
+  reports: {
+    listByItem: (itemId: string) => api.get<TeardownReportView[]>(p.reports.listByItem(itemId)),
+    get: (id: string) => api.get<TeardownReportView>(p.reports.item(id)),
+    create: (itemId: string, body: { templateId: string }) =>
+      api.post<TeardownReportView>(p.reports.create(itemId), body),
+    updateTags: (id: string, body: ReportTagUpdateInput) => api.put<TeardownReportView>(p.reports.tags(id), body),
+    revise: (id: string, body: ReportRevisionInput) => api.put<TeardownReportView>(p.reports.revise(id), body),
+    createBatch: (body: { itemIds: string[]; templateId: string }) =>
+      api.post<BatchReportResult>(p.reports.batch, body),
+  },
+  compare: {
+    list: (params?: { leftReportId?: string; rightReportId?: string }) => {
+      const query: Record<string, unknown> = {};
+      if (params?.leftReportId) query.leftReportId = params.leftReportId;
+      if (params?.rightReportId) query.rightReportId = params.rightReportId;
+      return api.get<ComparisonHistoryItem[]>(
+        p.compare.list,
+        Object.keys(query).length ? query : undefined,
+      );
+    },
+    create: (body: { leftReportId: string; rightReportId: string }) => api.post<ComparisonView>(p.compare.create, body),
+    get: (id: string) => api.get<ComparisonView>(p.compare.item(id)),
+    latest: (leftReportId: string, rightReportId: string) =>
+      api.get<ComparisonView | null>(p.compare.latest, { leftReportId, rightReportId }),
+    refresh: (id: string) => api.post<ComparisonView>(p.compare.refresh(id), {}),
+  },
+  remake: {
+    list: () => api.get<RemakeItemView[]>(p.remake.list),
+    add: (creativeIds: string[]) => api.post<{ added: number; already: number }>(p.remake.list, { creativeIds }),
+    remove: (creativeItemId: string) => api.delete<{ ok: boolean }>(p.remake.item(creativeItemId)),
+  },
+  scripts: {
+    listByReport: (reportId: string) => api.get<ScriptDraft[]>(p.reports.scripts(reportId)),
+    create: (reportId: string, brief: ScriptBrief) =>
+      api.post<ScriptDraft>(p.reports.scripts(reportId), brief),
+    get: (id: string) => api.get<ScriptDraft>(p.scripts.item(id)),
+    update: (id: string, script: ScriptBody) => api.put<ScriptDraft>(p.scripts.item(id), { script }),
+  },
+  mobile: {
+    lanAddress: (path: string) => api.get<LanAddress>(p.mobile.lanAddress, { path }),
+  },
+  insights: {
+    overview: (filter?: InsightFilter) =>
+      api.get<InsightOverview>(p.insight.overview, insightParams(filter)),
+    summarize: (filter?: InsightFilter) =>
+      api.post<InsightSummary>(p.insight.summarize, {}, {
+        params: insightParams(filter),
+        timeout: 180_000,
+      }),
+  },
+};
+
+function insightParams(filter?: InsightFilter): Record<string, unknown> | undefined {
+  if (!filter) return undefined;
+  const params: Record<string, unknown> = {};
+  if (filter.productId) params.productId = filter.productId;
+  if (filter.competitorId) params.competitorId = filter.competitorId;
+  if (filter.ownershipKind) params.ownershipKind = filter.ownershipKind;
+  return Object.keys(params).length > 0 ? params : undefined;
+}

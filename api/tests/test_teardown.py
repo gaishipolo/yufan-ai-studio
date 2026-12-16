@@ -1,0 +1,1582 @@
+"""创意拆解最小闭环：内置词表/模板、上传校验、报告创建与改标签、流水线归一与模型选择。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import delete
+
+from core.exceptions import BadRequest
+from db.session import get_session_factory
+from infra.llm import LlmImagePart, LlmTextPart
+from infra.llm.providers.openai_compatible import wire_content
+from modules.teardown import pipeline, worker
+from modules.teardown.builtin import G_FORM, G_STRUCTURE
+from modules.teardown.models import TeardownItem, TeardownReport
+
+
+def _add_item(item_id: str, *, import_status: str = "ready") -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownItem(
+                    id=item_id,
+                    title="测试视频",
+                    duration_sec=10.0,
+                    storage_key=f"teardown/uploads/{item_id}.mp4",
+                    cover_seed=f"up-{item_id[:8]}",
+                    import_status=import_status,
+                )
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _add_report(
+    report_id: str, item_id: str, *, status: str, result: dict[str, Any] | None = None
+) -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownReport(
+                    id=report_id,
+                    item_id=item_id,
+                    template_id="builtin",
+                    template_revision=1,
+                    template_name="参考图式创意拆解",
+                    template_snapshot=pipeline_spec(),
+                    status=status,
+                    stage="done" if status in ("succeeded", "failed") else "preflight",
+                    result=result,
+                    warnings=[],
+                )
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def pipeline_spec() -> dict[str, Any]:
+    from modules.teardown.builtin import builtin_template_spec
+
+    return builtin_template_spec()
+
+
+def _report_result() -> dict[str, Any]:
+    return {
+        "transcript_language": "zh",
+        "translated": True,
+        "transcript_segments": [],
+        "shots": [
+            {
+                "index": 1,
+                "start_sec": 0.0,
+                "end_sec": 10.0,
+                "segment_index": 0,
+                "transcript_original": "",
+                "transcript_zh": "",
+                "on_screen_text": [],
+                "proven_selling_points": "",
+                "function_tags": [{"tag_id": "t-34", "name": "产品展示"}],
+                "fields": {"visual": "画面"},
+                "keyframe_seed": "s1",
+            }
+        ],
+        "structure_segments": [
+            {
+                "index": 0,
+                "start_sec": 0.0,
+                "end_sec": 10.0,
+                "tag_id": "t-04",
+                "label": "引出产品",
+                "stage": "opening",
+            }
+        ],
+        "video_fields": [],
+        "video_tags": [
+            {
+                "group_id": G_FORM,
+                "group_name": "创意形式",
+                "selection_mode": "multi",
+                "ai_selectable": True,
+                "tags": [],
+            }
+        ],
+        "warnings": [],
+    }
+
+
+def _cleanup(item_id: str, report_id: str) -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(delete(TeardownReport).where(TeardownReport.id == report_id))
+            await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def test_builtin_taxonomy_and_template_registered(client: TestClient, api: str) -> None:
+    groups = client.get(api + "/teardown/tag-groups")
+    assert groups.status_code == 200
+    data = groups.json()["data"]
+    assert len(data) == 7
+    structure = next(g for g in data if g["id"] == G_STRUCTURE)
+    assert structure["selectionMode"] == "single"
+    assert {t["stage"] for t in structure["tags"]} == {"opening", "middle", "ending"}
+    assert sum(len(g["tags"]) for g in data) == 40
+
+    templates = client.get(api + "/teardown/templates")
+    assert templates.status_code == 200
+    builtin = next(t for t in templates.json()["data"] if t["id"] == "builtin")
+    assert builtin["builtIn"] is True
+    assert [f["key"] for f in builtin["spec"]["videoFields"]] == [
+        "hook_5s",
+        "mid_selling_points",
+        "ending_guide",
+        "price_mechanism",
+        "audience",
+        "viral_attribution",
+    ]
+
+
+def test_upload_rejects_empty_and_invalid_video(client: TestClient, api: str) -> None:
+    empty = client.post(
+        api + "/teardown/creative/upload", content=b"", headers={"X-File-Name": "a.mp4"}
+    )
+    assert empty.status_code == 400
+    bad = client.post(
+        api + "/teardown/creative/upload", content=b"not a video", headers={"X-File-Name": "a.mp4"}
+    )
+    assert bad.status_code == 400
+    message = bad.json()["message"]
+    assert "视频无法解析" in message
+    assert "AppData" not in message and "upload.bin" not in message
+
+
+def test_report_lifecycle_and_tag_update(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000001"
+    report_id = "tdtestreport000000000000000001"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    try:
+        listed = client.get(api + f"/teardown/creative/items/{item_id}")
+        assert listed.status_code == 200
+        item = listed.json()["data"]
+        assert item["status"] == "completed"
+        assert item["shotCount"] == 1
+        assert item["structureFormula"] == "引出产品(0.0-10.0s)"
+
+        updated = client.put(
+            api + f"/teardown/reports/{report_id}/tags",
+            json={
+                "videoTags": [{"groupId": G_FORM, "tagIds": ["t-14"]}],
+                "shotFunctionTags": [{"shotIndex": 1, "tagIds": ["t-34", "t-35"]}],
+                "segmentTags": [{"segmentIndex": 0, "tagId": "t-05"}],
+            },
+        )
+        assert updated.status_code == 200
+        result = updated.json()["data"]["result"]
+        assert result["structureSegments"][0]["label"] == "实测演示"
+        assert result["structureSegments"][0]["stage"] == "middle"
+        assert [t["name"] for t in result["shots"][0]["functionTags"]] == ["产品展示", "使用演示"]
+        assert result["videoTags"][0]["tags"] == [{"tagId": "t-14", "name": "口播"}]
+
+        invalid = client.put(
+            api + f"/teardown/reports/{report_id}/tags",
+            json={"videoTags": [{"groupId": G_FORM, "tagIds": ["t-01"]}]},
+        )
+        assert invalid.status_code == 400
+
+        cleared = client.put(
+            api + f"/teardown/reports/{report_id}/tags",
+            json={"segmentTags": [{"segmentIndex": 0, "tagId": None}]},
+        )
+        assert cleared.status_code == 200
+        cleared_result = cleared.json()["data"]["result"]
+        assert cleared_result["structureSegments"][0]["tagId"] is None
+        assert any("结构段落缺少" in w for w in cleared_result["warnings"])
+    finally:
+        _cleanup(item_id, report_id)
+
+
+def test_report_creation_enqueues_for_ready_item(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000002"
+    _add_item(item_id)
+    report_id = ""
+    try:
+        blocked = client.post(
+            api + f"/teardown/items/{item_id}/reports", json={"templateId": "builtin"}
+        )
+        # 测试环境 worker 不消费内存队列：返回 201 且停在 queued
+        assert blocked.status_code == 201
+        data = blocked.json()["data"]
+        report_id = data["id"]
+        assert data["status"] == "queued"
+        assert data["templateSnapshot"]["name"] == "参考图式创意拆解"
+        again = client.post(
+            api + f"/teardown/items/{item_id}/reports", json={"templateId": "builtin"}
+        )
+        assert again.status_code == 409
+    finally:
+        _cleanup(item_id, report_id or "none")
+
+
+def test_recover_interrupted_fails_queued_and_running_reports(client: TestClient) -> None:
+    item_id = "tdtestitem00000000000000000003"
+    queued_id = "tdtestreport000000000000000003"
+    running_id = "tdtestreport000000000000000004"
+    _add_item(item_id)
+    _add_report(queued_id, item_id, status="queued")
+    _add_report(running_id, item_id, status="running")
+    try:
+        asyncio.run(worker.recover_interrupted())
+        statuses = client.get(api_prefix() + f"/teardown/items/{item_id}/reports").json()["data"]
+        by_id = {r["id"]: r for r in statuses}
+        assert by_id[queued_id]["status"] == "failed"
+        assert by_id[running_id]["status"] == "failed"
+        assert "中断" in by_id[queued_id]["errorMessage"]
+    finally:
+        _cleanup(item_id, queued_id)
+        _cleanup(item_id, running_id)
+
+
+def api_prefix() -> str:
+    return "/api/v1"
+
+
+def test_build_shots_covers_duration_and_splits_long_single_shot() -> None:
+    shots = pipeline.build_shots([3.0, 7.5], 10.0)
+    assert [(s.start_sec, s.end_sec) for s in shots] == [(0.0, 3.0), (3.0, 7.5), (7.5, 10.0)]
+    assert [s.index for s in shots] == [1, 2, 3]
+
+    split = pipeline.build_shots([], 12.0)
+    assert len(split) >= 2
+    assert split[0].start_sec == 0.0
+    assert split[-1].end_sec == 12.0
+    assert all(a.end_sec == b.start_sec for a, b in zip(split, split[1:], strict=False))
+
+
+def test_normalize_structure_tiles_and_drops_unknown_tag() -> None:
+    tags = [
+        {"id": "t-01", "name": "场景钩子", "stage": "opening"},
+        {"id": "t-05", "name": "实测演示", "stage": "middle"},
+    ]
+    segments = pipeline._normalize_structure(
+        [
+            {"startSec": 4.0, "endSec": 8.0, "tagId": "t-05"},
+            {"startSec": 0.5, "endSec": 3.0, "tagId": "nope"},
+            {"startSec": 20.0, "endSec": 25.0, "tagId": "t-01"},
+        ],
+        10.0,
+        tags,
+    )
+    assert segments[0]["start_sec"] == 0.0
+    assert segments[0]["tag_id"] is None
+    assert segments[-1]["end_sec"] == 10.0
+    assert any(s["tag_id"] == "t-05" and s["label"] == "实测演示" for s in segments)
+    assert all(s["end_sec"] > s["start_sec"] for s in segments)
+
+
+def test_non_speech_marker_filter() -> None:
+    assert pipeline._is_non_speech("Music")
+    assert pipeline._is_non_speech("[音乐]")
+    assert pipeline._is_non_speech("♪")
+    assert not pipeline._is_non_speech("新聚拢款")
+
+
+def test_select_models_prefers_chain_text_and_scans_image_capable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = {
+        "LLM_ACME_BASE_URL": "https://example.com/v1",
+        "LLM_ACME_API_KEY": "test-key",
+        "LLM_ACME_MODELS": json.dumps(
+            [
+                {"id": "acme/text", "upstream": "t", "capabilities": ["text"]},
+                {"id": "acme/vision", "upstream": "v", "capabilities": ["text", "image"]},
+            ]
+        ),
+        "LLM_MODEL_CHAIN": json.dumps(["acme/text"]),
+    }
+    monkeypatch.setattr(pipeline, "get_resolver", lambda: SimpleNamespace(values=lambda: values))
+    selection = pipeline.select_models()
+    assert selection.text == "acme/text"
+    assert selection.vision == "acme/vision"
+
+    values["LLM_ACME_MODELS"] = json.dumps([{"id": "acme/text", "upstream": "t"}])
+    with pytest.raises(pipeline.PipelineError, match="image"):
+        pipeline.select_models()
+
+
+def test_llm_image_part_wire_format_and_validation() -> None:
+    parts = wire_content(
+        (LlmTextPart(text="看图"), LlmImagePart(data=b"abc", media_type="image/png"))
+    )
+    assert parts[0] == {"type": "text", "text": "看图"}
+    assert parts[1]["type"] == "image_url"
+    assert parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+    with pytest.raises(BadRequest):
+        wire_content((LlmImagePart(data=b"abc", media_type="image/gif"),))
+    with pytest.raises(BadRequest):
+        wire_content((LlmImagePart(data="YWJj", media_type="image/png"),))
+
+
+def test_products_competitors_tags_templates_crud(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000004"
+    _add_item(item_id)
+    product_id = competitor_id = tag_id = template_id = duplicate_id = ""
+    try:
+        r = client.post(api + "/teardown/products", json={"name": "测试产品", "note": "n1"})
+        assert r.status_code == 201
+        product_id = r.json()["data"]["id"]
+        assert client.post(api + "/teardown/products", json={"name": "测试产品"}).status_code == 409
+        r = client.put(
+            api + f"/teardown/products/{product_id}", json={"name": "测试产品改", "note": "n2"}
+        )
+        assert r.status_code == 200 and r.json()["data"]["name"] == "测试产品改"
+
+        r = client.post(
+            api + "/teardown/competitors", json={"name": "测试竞品", "shopAccount": "acc"}
+        )
+        assert r.status_code == 201
+        competitor_id = r.json()["data"]["id"]
+        assert (
+            client.post(api + "/teardown/competitors", json={"name": "测试竞品"}).status_code == 409
+        )
+        r = client.put(api + f"/teardown/competitors/{competitor_id}", json={"name": "测试竞品改"})
+        assert r.status_code == 200 and r.json()["data"]["name"] == "测试竞品改"
+
+        r = client.put(
+            api + f"/teardown/creative/items/{item_id}/classification",
+            json={
+                "productId": product_id,
+                "ownershipKind": "competitor",
+                "competitorId": competitor_id,
+            },
+        )
+        assert r.status_code == 200
+        item = r.json()["data"]
+        assert item["competitorName"] == "测试竞品改" and item["productId"] == product_id
+
+        products = client.get(api + "/teardown/products").json()["data"]
+        assert any(p["id"] == product_id and p["creativeCount"] == 1 for p in products)
+        competitors = client.get(api + "/teardown/competitors").json()["data"]
+        assert any(c["id"] == competitor_id and c["creativeCount"] == 1 for c in competitors)
+
+        r = client.post(
+            api + f"/teardown/products/{product_id}/collect", json={"creativeIds": [item_id]}
+        )
+        assert r.status_code == 200 and r.json()["data"]["updated"] == 1
+        assert client.delete(api + f"/teardown/products/{product_id}").status_code == 409
+
+        r = client.delete(api + f"/teardown/competitors/{competitor_id}")
+        assert r.status_code == 200 and r.json()["data"]["status"] == "archived"
+        archived = client.put(
+            api + f"/teardown/creative/items/{item_id}/classification",
+            json={"productId": None, "ownershipKind": "competitor", "competitorId": competitor_id},
+        )
+        assert archived.status_code == 400
+
+        r = client.post(api + "/teardown/tag-groups/g-custom/tags", json={"name": "测试标签"})
+        assert r.status_code == 201
+        tag_id = r.json()["data"]["id"]
+        assert (
+            client.post(
+                api + "/teardown/tag-groups/g-custom/tags", json={"name": "测试标签"}
+            ).status_code
+            == 409
+        )
+        r = client.put(api + f"/teardown/tags/{tag_id}", json={"name": "测试标签改"})
+        assert r.status_code == 200 and r.json()["data"]["name"] == "测试标签改"
+        assert client.delete(api + f"/teardown/tags/{tag_id}").status_code == 200
+        assert (
+            client.post(
+                api + "/teardown/tag-groups/g-custom/tags", json={"name": "测试标签改"}
+            ).status_code
+            == 201
+        )
+
+        spec = json.loads(json.dumps(pipeline_spec(), ensure_ascii=False))
+        spec["name"] = "测试模板"
+        r = client.post(
+            api + "/teardown/templates",
+            json={"name": "测试模板", "description": "d1", "spec": spec},
+        )
+        assert r.status_code == 201
+        template_id = r.json()["data"]["id"]
+        assert r.json()["data"]["builtIn"] is False
+        r = client.post(api + "/teardown/templates/builtin/duplicate", json={})
+        assert r.status_code == 201
+        duplicate_id = r.json()["data"]["id"]
+        spec["name"] = "测试模板改"
+        r = client.put(
+            api + f"/teardown/templates/{template_id}",
+            json={"name": "测试模板改", "description": "d2", "spec": spec},
+        )
+        assert r.status_code == 200 and r.json()["data"]["revision"] == 2
+        builtin_update = client.put(
+            api + "/teardown/templates/builtin", json={"name": "x", "spec": spec}
+        )
+        assert builtin_update.status_code == 400
+        assert client.delete(api + "/teardown/templates/builtin").status_code == 400
+    finally:
+        client.delete(api + f"/teardown/creative/items/{item_id}")
+        if tag_id:
+            client.delete(api + f"/teardown/tags/{tag_id}")
+        if template_id:
+            client.delete(api + f"/teardown/templates/{template_id}")
+        if duplicate_id:
+            client.delete(api + f"/teardown/templates/{duplicate_id}")
+        if product_id:
+            client.delete(api + f"/teardown/products/{product_id}")
+        if competitor_id:
+            client.delete(api + f"/teardown/competitors/{competitor_id}")
+
+
+def test_lan_ip_ranking_prefers_physical_gateway() -> None:
+    from modules.teardown.lan import rank_lan_ips
+
+    adapters = [
+        {
+            "alias": "VMware Network Adapter VMnet8",
+            "description": "VMware Virtual Ethernet Adapter for VMnet8",
+            "ip": "192.168.159.1",
+            "gateway": False,
+        },
+        {
+            "alias": "以太网",
+            "description": "Realtek Gaming 2.5GbE Family Controller",
+            "ip": "192.168.77.144",
+            "gateway": True,
+        },
+        {
+            "alias": "vEthernet (WSL)",
+            "description": "Hyper-V Virtual Ethernet Adapter",
+            "ip": "172.21.112.1",
+            "gateway": False,
+        },
+        {"alias": "Meta", "description": "Meta Tunnel", "ip": "198.18.0.1", "gateway": True},
+    ]
+    ranked = rank_lan_ips(adapters, ["192.168.159.1", "198.18.0.1", "192.168.77.144", "127.0.0.1"])
+    assert ranked[0] == "192.168.77.144"
+    assert "198.18.0.1" not in ranked
+    assert "127.0.0.1" not in ranked
+    # 只有主机名解析结果时：过滤回环与保留网段
+    assert rank_lan_ips([], ["10.0.0.5", "127.0.0.1", "198.18.0.1"]) == ["10.0.0.5"]
+
+
+def test_remake_youmi_and_lan_address(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000005"
+    _add_item(item_id)
+    try:
+        r = client.post(api + "/teardown/remake-items", json={"creativeIds": [item_id]})
+        assert r.status_code == 200 and r.json()["data"]["added"] == 1
+        items = client.get(api + "/teardown/remake-items").json()["data"]
+        assert any(x["creativeItemId"] == item_id and x["title"] == "测试视频" for x in items)
+        again = client.post(api + "/teardown/remake-items", json={"creativeIds": [item_id]})
+        assert again.json()["data"]["already"] == 1
+        assert client.delete(api + f"/teardown/remake-items/{item_id}").status_code == 200
+        assert (
+            client.get(api + "/teardown/creative/youmi/status").json()["data"]["status"]
+            == "disabled"
+        )
+        assert (
+            client.put(
+                api + "/teardown/creative/youmi/status", json={"status": "disabled"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                api + "/teardown/creative/youmi/search", json={"mode": "keyword", "query": "x"}
+            ).status_code
+            == 400
+        )
+        lan = client.get(api + "/teardown/lan-address", params={"path": "/teardown/library"})
+        assert lan.status_code == 200
+        assert lan.json()["data"]["url"].endswith("/teardown/library")
+    finally:
+        client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
+def test_remake_items_include_cover_url(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000006"
+    _add_item(item_id)
+    cover_key = f"teardown/covers/{item_id}.jpg"
+
+    async def put_cover() -> None:
+        from infra import get_storage
+
+        await get_storage().put(cover_key, b"\xff\xd8\xff\xd9", "image/jpeg")
+
+    try:
+        client.post(api + "/teardown/remake-items", json={"creativeIds": [item_id]})
+        before = client.get(api + "/teardown/remake-items").json()["data"]
+        row = next(x for x in before if x["creativeItemId"] == item_id)
+        assert row["coverUrl"] == ""
+        assert row["coverSeed"] == f"up-{item_id[:8]}"
+
+        asyncio.run(put_cover())
+        after = client.get(api + "/teardown/remake-items").json()["data"]
+        row = next(x for x in after if x["creativeItemId"] == item_id)
+        assert f"/teardown/covers/{item_id}.jpg" in row["coverUrl"]
+        assert "token=" in row["coverUrl"]
+    finally:
+        client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
+def test_normalize_comparison_and_script_helpers() -> None:
+    from modules.teardown.compare import normalize_conclusion
+    from modules.teardown.script_gen import normalize_script, split_points
+
+    sums = {
+        k: {"a_summary": "A-" + k, "b_summary": "B-" + k}
+        for k in ("opening", "middle", "ending", "unmarked")
+    }
+    concl = normalize_conclusion(
+        {
+            "summary": "对比总结",
+            "stageDiffs": [{"stage": "opening", "diff": "开头差异"}],
+            "learnings": ["共性"],
+            "suggestions": ["建议"],
+        },
+        sums,
+    )
+    assert len(concl["stage_diffs"]) == 4
+    assert concl["stage_diffs"][0]["diff"] == "开头差异"
+    assert concl["stage_diffs"][0]["a_summary"] == "A-opening"
+
+    body = normalize_script(
+        {
+            "title": "标题",
+            "summary": "说明",
+            "shots": [
+                {"index": 1, "durationSec": 2, "voiceover": "口播一", "visualPrompt": "画面一"},
+                {"index": 2, "durationSec": 3, "voiceover": "口播二", "visualPrompt": "画面二"},
+            ],
+        },
+        fallback_title="兜底标题",
+        duration_sec=10,
+    )
+    assert [s["index"] for s in body["shots"]] == [1, 2]
+    assert round(sum(s["duration_sec"] for s in body["shots"]), 1) == 10.0
+    assert body["video_prompt"] == "" and body["reference_slots"] == []
+    assert split_points("轻便、亮度高，长续航") == ["轻便", "亮度高", "长续航"]
+
+    detailed = normalize_script(
+        {
+            "title": "详细脚本",
+            "summary": "说明",
+            "shots": [{"index": 1, "durationSec": 5, "voiceover": "口播", "visualPrompt": "画面"}],
+            "videoPrompt": "【总体描述】真实手机随拍生活种草视频",
+            "referenceSlots": [
+                {"index": 7, "role": " 产品正面图 ", "note": " 锁定款式与配色 "},
+                {"index": 8, "role": " 人物服装参考图 ", "note": ""},
+                {"index": 9, "role": "", "note": ""},
+            ],
+        },
+        fallback_title="兜底",
+        duration_sec=5,
+    )
+    assert detailed["video_prompt"].startswith("【总体描述】")
+    assert detailed["reference_slots"] == [
+        {"index": 1, "role": "产品正面图", "note": "锁定款式与配色"},
+        {"index": 2, "role": "人物服装参考图", "note": ""},
+    ]
+    from modules.teardown.script_gen import build_prompt_messages, build_script_messages
+
+    script_msgs = build_script_messages(
+        item_title="参考视频",
+        result=_report_result(),
+        product_name="产品",
+        points=["轻便"],
+        audience="人群",
+        extra="",
+        duration_sec=15,
+    )
+    assert "videoPrompt" not in script_msgs[1].content
+    prompt_msgs = build_prompt_messages(
+        item_title="参考视频",
+        result=_report_result(),
+        product_name="产品",
+        points=["轻便"],
+        audience="人群",
+        extra="",
+        duration_sec=15,
+        script={"title": "脚本", "summary": "说明", "shots": detailed["shots"]},
+    )
+    prompt_user = prompt_msgs[1].content
+    assert "videoPrompt" in prompt_user and "referenceSlots" in prompt_user
+    assert "【总体描述】" in prompt_user and "产品适配" in prompt_user
+    assert "参考图1（产品正面图）" in prompt_user
+    assert "忠实复刻参考视频" in prompt_msgs[0].content
+    assert "严格复刻参考视频的实际场景" in prompt_user
+    assert "沿用参考视频的场景" in script_msgs[0].content
+
+    msgs = build_script_messages(
+        item_title="参考视频",
+        result=_report_result(),
+        product_name="产品",
+        points=["轻便"],
+        audience="露营人群",
+        extra="",
+        duration_sec=30,
+        insight_notes=["开场三秒抛利益点"],
+    )
+    assert "insightNotes" in msgs[1].content and "开场三秒抛利益点" in msgs[1].content
+
+
+def test_compare_and_script_basic_validation(client: TestClient, api: str) -> None:
+    r = client.post(
+        api + "/teardown/compare", json={"leftReportId": "missing-a", "rightReportId": "missing-b"}
+    )
+    assert r.status_code == 400
+    r = client.post(
+        api + "/teardown/reports/missing/scripts",
+        json={"productName": "x", "sellingPoints": "a"},
+    )
+    assert r.status_code == 404
+
+
+def test_insights_aggregate_and_normalize_helpers() -> None:
+    from modules.teardown.insights import (
+        aggregate_insights,
+        insight_fingerprint,
+        normalize_insight,
+    )
+
+    r1 = _report_result()
+    r1["shots"] = [
+        {"index": 1, "function_tags": [{"tag_id": "t-34", "name": "产品展示"}]},
+        {
+            "index": 2,
+            "function_tags": [
+                {"tag_id": "t-34", "name": "产品展示"},
+                {"tag_id": "t-35", "name": "使用演示"},
+            ],
+        },
+    ]
+    r1["video_tags"][0]["tags"] = [{"tag_id": "t-01", "name": "口播"}]
+    r2 = _report_result()
+    r2["structure_segments"] = [
+        {"index": 0, "tag_id": "t-04", "label": "引出产品", "stage": "opening"},
+        {"index": 1, "tag_id": "t-05", "label": "价格福利", "stage": "middle"},
+    ]
+    stats = aggregate_insights(
+        [
+            {
+                "item_id": "i1",
+                "report_id": "r1",
+                "title": "视频A",
+                "duration_sec": 10,
+                "result": r1,
+            },
+            {
+                "item_id": "i2",
+                "report_id": "r2",
+                "title": "视频B",
+                "duration_sec": 12,
+                "result": r2,
+            },
+        ]
+    )
+    assert stats["total_videos"] == 2
+    assert stats["total_shots"] == 3
+    assert stats["total_segments"] == 3
+    stage_map = {s["stage"]: s["count"] for s in stats["stage_counts"]}
+    assert stage_map == {"opening": 2, "middle": 1, "ending": 0, "unmarked": 0}
+    seg_map = {(s["label"], s["stage"]): s["count"] for s in stats["segments"]}
+    assert seg_map[("引出产品", "opening")] == 2
+    formulas = {s["formula"]: s for s in stats["structures"]}
+    assert formulas["引出产品（开头）"]["titles"] == ["视频A"]
+    assert formulas["引出产品（开头） → 价格福利（中段）"]["titles"] == ["视频B"]
+    assert stats["video_tags"][0]["tags"][0]["count"] == 1
+    fn_map = {t["tag_id"]: t["count"] for t in stats["function_tags"]}
+    assert fn_map["t-34"] == 3 and fn_map["t-35"] == 1
+
+    fp1 = insight_fingerprint([("r1", "t1", {"a": 1})])
+    fp2 = insight_fingerprint([("r1", "t2", {"a": 1})])
+    fp3 = insight_fingerprint([("r1", "t1", {"a": 2})])
+    assert fp1 != fp2 and fp1 != fp3
+
+    # 名称/阶段按当前词表解析：改词表会反映到统计与指纹，词表删掉则回退报告快照
+    vocab = {
+        "tags": {
+            "t-04": {"name": "改名段落", "stage": "ending", "group_id": "g-structure"},
+            "t-34": {"name": "改名功能", "stage": None, "group_id": "g-function"},
+            "t-01": {"name": "改名形式", "stage": None, "group_id": "g-form"},
+        },
+        "groups": {"g-form": "改名形式组"},
+    }
+    renamed = aggregate_insights(
+        [
+            {
+                "item_id": "i1",
+                "report_id": "r1",
+                "title": "视频A",
+                "duration_sec": 10,
+                "result": r1,
+            }
+        ],
+        vocab,
+    )
+    assert renamed["segments"][0]["label"] == "改名段落"
+    assert renamed["segments"][0]["stage"] == "ending"
+    assert renamed["structures"][0]["formula"] == "改名段落（结尾）"
+    assert renamed["video_tags"][0]["group_name"] == "改名形式组"
+    assert renamed["video_tags"][0]["tags"][0]["name"] == "改名形式"
+    assert {t["tag_id"]: t["name"] for t in renamed["function_tags"]}["t-34"] == "改名功能"
+    assert insight_fingerprint(
+        [("r1", "t1", {"a": 1})], [{"id": "t-34", "name": "旧"}]
+    ) != insight_fingerprint([("r1", "t1", {"a": 1})], [{"id": "t-34", "name": "新"}])
+    assert insight_fingerprint(
+        [("r1", "t1", {"a": 1})], None, {"productId": "p1"}
+    ) != insight_fingerprint([("r1", "t1", {"a": 1})], None, {"productId": "p2"})
+    # 未筛选（scope=None）保持与历史指纹一致
+    assert insight_fingerprint([("r1", "t1", {"a": 1})]) == insight_fingerprint(
+        [("r1", "t1", {"a": 1})], None, None
+    )
+
+    body = normalize_insight(
+        {
+            "summary": "共性总结",
+            "patterns": [
+                {
+                    "title": "开头抛卖点",
+                    "detail": "前三秒抛利益点",
+                    "evidence": ["视频A", "不存在的视频"],
+                }
+            ],
+            "learnings": ["先给结果再解释"],
+        },
+        valid_titles=["视频A", "视频B"],
+    )
+    assert body["patterns"][0]["evidence"] == ["视频A"]
+    assert body["learnings"] == ["先给结果再解释"]
+    with pytest.raises(ValueError):
+        normalize_insight({"summary": "", "patterns": [], "learnings": []}, valid_titles=["视频A"])
+    with pytest.raises(ValueError):
+        normalize_insight({"summary": "x", "patterns": [], "learnings": []}, valid_titles=["视频A"])
+
+
+def test_insights_api_aggregate_and_cache(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from modules.teardown import service as service_module
+
+    item_id = "tdtestitem00000000000000000006"
+    report_id = "tdtestreport00000000000000006"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    calls: list[int] = []
+
+    seen_vocab: list[Any] = []
+
+    async def fake_generate(
+        stats: Any, videos: Any, *, valid_titles: list[str], vocab: Any = None
+    ) -> tuple[dict[str, Any], str]:
+        calls.append(1)
+        seen_vocab.append(vocab)
+        return (
+            {
+                "summary": "这批视频以引出产品开场",
+                "patterns": [
+                    {"title": "直接引出", "detail": "开场即展示产品", "evidence": [valid_titles[0]]}
+                ],
+                "learnings": ["开头三秒给出核心利益"],
+            },
+            "fake/text-model",
+        )
+
+    monkeypatch.setattr(service_module, "generate_insight", fake_generate)
+    try:
+        r = client.get(api + "/teardown/insights")
+        assert r.status_code == 200
+        data = r.json()["data"]
+        assert data["summary"] is None
+        assert data["fingerprint"]
+        mine = [v for v in data["stats"]["videos"] if v["reportId"] == report_id]
+        assert mine and mine[0]["title"] == "测试视频"
+        assert data["stats"]["totalVideos"] >= 1
+
+        r = client.post(api + "/teardown/insights/summary", json={})
+        assert r.status_code == 200
+        summary = r.json()["data"]
+        assert summary["summary"] == "这批视频以引出产品开场"
+        assert summary["patterns"][0]["evidence"] == ["测试视频"]
+        assert summary["model"] == "fake/text-model"
+        assert len(calls) == 1
+        assert seen_vocab[0]["tags"]["t-34"]["name"] == "产品展示"
+
+        # 同指纹再次生成：命中缓存，不再调用模型
+        r = client.post(api + "/teardown/insights/summary", json={})
+        assert r.status_code == 200 and len(calls) == 1
+        overview = client.get(api + "/teardown/insights").json()["data"]
+        assert overview["summary"]["summary"] == "这批视频以引出产品开场"
+        old_fp = overview["fingerprint"]
+
+        # 词表变化（新增标签）也会让指纹失效；删回后指纹恢复、重新命中旧缓存
+        from modules.teardown.builtin import G_CUSTOM
+
+        tag_resp = client.post(
+            api + f"/teardown/tag-groups/{G_CUSTOM}/tags", json={"name": "洞察测试标签"}
+        )
+        assert tag_resp.status_code == 201
+        tag_id = tag_resp.json()["data"]["id"]
+        overview = client.get(api + "/teardown/insights").json()["data"]
+        assert overview["fingerprint"] != old_fp
+        assert overview["summary"] is None
+        assert client.delete(api + f"/teardown/tags/{tag_id}").status_code == 200
+        overview = client.get(api + "/teardown/insights").json()["data"]
+        assert overview["fingerprint"] == old_fp
+        assert overview["summary"]["summary"] == "这批视频以引出产品开场"
+
+        # 报告内容变化 → 指纹变化 → 旧缓存不再返回
+        async def mutate() -> None:
+            async with get_session_factory()() as session:
+                row = await session.get(TeardownReport, report_id)
+                assert row is not None
+                changed = _report_result()
+                changed["structure_segments"] = []
+                row.result = changed
+                await session.commit()
+
+        asyncio.run(mutate())
+        overview = client.get(api + "/teardown/insights").json()["data"]
+        assert overview["fingerprint"] != old_fp
+        assert overview["summary"] is None
+        r = client.post(api + "/teardown/insights/summary", json={})
+        assert r.status_code == 200 and len(calls) == 2
+    finally:
+        _cleanup(item_id, report_id)
+
+        async def drop_cache() -> None:
+            async with get_session_factory()() as session:
+                from sqlalchemy import delete as sa_delete
+
+                from modules.teardown.models import TeardownInsight
+
+                await session.execute(
+                    sa_delete(TeardownInsight).where(TeardownInsight.model == "fake/text-model")
+                )
+                await session.commit()
+
+        asyncio.run(drop_cache())
+
+
+def test_insights_filters_and_scope_cache(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from modules.teardown import service as service_module
+
+    item_id = "tdtestitem00000000000000000007"
+    report_id = "tdtestreport00000000000000007"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    calls: list[int] = []
+
+    async def fake_generate(
+        stats: Any, videos: Any, *, valid_titles: list[str], vocab: Any = None
+    ) -> tuple[dict[str, Any], str]:
+        calls.append(1)
+        return (
+            {
+                "summary": "筛选范围洞察",
+                "patterns": [],
+                "learnings": ["先给结果再解释"],
+            },
+            "fake/filter-model",
+        )
+
+    monkeypatch.setattr(service_module, "generate_insight", fake_generate)
+
+    async def classify() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItem, item_id)
+            assert row is not None
+            row.product_id = "prod-filter-1"
+            row.competitor_id = "comp-filter-1"
+            row.ownership_kind = "self"
+            await session.commit()
+
+    asyncio.run(classify())
+    try:
+        base = client.get(api + "/teardown/insights").json()["data"]
+        assert any(v["reportId"] == report_id for v in base["stats"]["videos"])
+
+        scoped = client.get(
+            api + "/teardown/insights", params={"productId": "prod-filter-1"}
+        ).json()["data"]
+        assert scoped["fingerprint"] != base["fingerprint"]
+        assert [v["reportId"] for v in scoped["stats"]["videos"]] == [report_id]
+        assert scoped["summary"] is None
+
+        cases = [
+            ({"productId": "prod-filter-1"}, True),
+            ({"productId": "prod-none"}, False),
+            ({"competitorId": "comp-filter-1"}, True),
+            ({"competitorId": "comp-none"}, False),
+            ({"ownershipKind": "self"}, True),
+            ({"ownershipKind": "competitor"}, False),
+            ({"productId": "prod-filter-1", "ownershipKind": "self"}, True),
+            ({"productId": "prod-filter-1", "ownershipKind": "competitor"}, False),
+        ]
+        for params, should_include in cases:
+            data = client.get(api + "/teardown/insights", params=params).json()["data"]
+            ids = [v["reportId"] for v in data["stats"]["videos"]]
+            assert (report_id in ids) is should_include, params
+
+        bad = client.get(api + "/teardown/insights", params={"ownershipKind": "bogus"})
+        assert bad.status_code == 400
+
+        empty_post = client.post(
+            api + "/teardown/insights/summary", params={"productId": "prod-none"}, json={}
+        )
+        assert empty_post.status_code == 400
+
+        params = {"productId": "prod-filter-1"}
+        r = client.post(api + "/teardown/insights/summary", params=params, json={})
+        assert r.status_code == 200 and r.json()["data"]["summary"] == "筛选范围洞察"
+        assert len(calls) == 1
+        r = client.post(api + "/teardown/insights/summary", params=params, json={})
+        assert r.status_code == 200 and len(calls) == 1
+        scoped_after = client.get(api + "/teardown/insights", params=params).json()["data"]
+        assert scoped_after["summary"]["summary"] == "筛选范围洞察"
+        # 全局范围不受筛选范围缓存影响；同素材不同筛选条件缓存也彼此独立
+        base_after = client.get(api + "/teardown/insights").json()["data"]
+        assert base_after["summary"] is None
+        other = client.get(api + "/teardown/insights", params={"ownershipKind": "self"}).json()[
+            "data"
+        ]
+        assert other["summary"] is None
+    finally:
+        _cleanup(item_id, report_id)
+
+        async def drop_cache() -> None:
+            async with get_session_factory()() as session:
+                from sqlalchemy import delete as sa_delete
+
+                from modules.teardown.models import TeardownInsight
+
+                await session.execute(
+                    sa_delete(TeardownInsight).where(TeardownInsight.model == "fake/filter-model")
+                )
+                await session.commit()
+
+        asyncio.run(drop_cache())
+
+
+def test_report_manual_revision(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000008"
+    report_id = "tdtestreport00000000000000008"
+    running_report = "tdtestreport00000000000000008b"
+    _add_item(item_id)
+    result = _report_result()
+    result["video_fields"] = [
+        {
+            "key": "scene",
+            "label": "场景",
+            "type": "text",
+            "source": "text",
+            "badge": "ai_guess",
+            "value": "室内",
+        },
+        {
+            "key": "points",
+            "label": "卖点",
+            "type": "list",
+            "source": "text",
+            "badge": "ai_draft",
+            "value": ["旧卖点"],
+        },
+    ]
+    _add_report(report_id, item_id, status="succeeded", result=result)
+    _add_report(running_report, item_id, status="running", result=None)
+    try:
+        r = client.put(
+            api + f"/teardown/reports/{report_id}/revision",
+            json={
+                "videoFields": [
+                    {"key": "scene", "value": " 户外夜间 "},
+                    {"key": "points", "value": [" 轻便 ", "亮度高", ""]},
+                ],
+                "shots": [
+                    {
+                        "shotIndex": 1,
+                        "fields": {"visual": " 手持产品特写 "},
+                        "provenSellingPoints": " 亮度高 ",
+                        "onScreenText": [" 一开就亮 ", ""],
+                    }
+                ],
+            },
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        fields = {f["key"]: f for f in data["videoFields"]}
+        assert fields["scene"]["value"] == "户外夜间" and fields["scene"]["badge"] == "manual"
+        assert fields["points"]["value"] == ["轻便", "亮度高"]
+        assert fields["points"]["badge"] == "manual"
+        shot = data["shots"][0]
+        assert shot["fields"]["visual"] == "手持产品特写"
+        assert shot["provenSellingPoints"] == "亮度高"
+        assert shot["onScreenText"] == ["一开就亮"]
+        edits = data["manualEdits"]
+        assert edits["by"] and edits["at"]
+        assert edits["videoFields"] == ["scene", "points"]
+        assert edits["shots"] == [
+            {
+                "index": 1,
+                "fields": ["visual"],
+                "provenSellingPoints": True,
+                "onScreenText": True,
+            }
+        ]
+
+        # 第二次只改卖点举证：人工修订标记合并保留
+        r = client.put(
+            api + f"/teardown/reports/{report_id}/revision",
+            json={"shots": [{"shotIndex": 1, "provenSellingPoints": "更高亮度"}]},
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        assert data["shots"][0]["provenSellingPoints"] == "更高亮度"
+        assert data["manualEdits"]["videoFields"] == ["scene", "points"]
+        assert data["manualEdits"]["shots"] == [
+            {
+                "index": 1,
+                "fields": ["visual"],
+                "provenSellingPoints": True,
+                "onScreenText": True,
+            }
+        ]
+
+        base = api + f"/teardown/reports/{report_id}/revision"
+        assert client.put(base, json={}).status_code == 400
+        assert (
+            client.put(base, json={"videoFields": [{"key": "missing", "value": "x"}]}).status_code
+            == 400
+        )
+        assert (
+            client.put(base, json={"videoFields": [{"key": "scene", "value": ["x"]}]}).status_code
+            == 400
+        )
+        assert (
+            client.put(
+                base, json={"videoFields": [{"key": "points", "value": "不是列表"}]}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.put(
+                base, json={"shots": [{"shotIndex": 99, "provenSellingPoints": "x"}]}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.put(
+                base, json={"shots": [{"shotIndex": 1, "fields": {"nope": "x"}}]}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.put(
+                api + "/teardown/reports/missing/revision",
+                json={"shots": [{"shotIndex": 1, "provenSellingPoints": "x"}]},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.put(
+                api + f"/teardown/reports/{running_report}/revision",
+                json={"shots": [{"shotIndex": 1, "provenSellingPoints": "x"}]},
+            ).status_code
+            == 400
+        )
+    finally:
+        _cleanup(item_id, report_id)
+        _cleanup(item_id, running_report)
+
+
+def test_batch_create_reports_skips_unavailable(client: TestClient, api: str) -> None:
+    a = "tdtestitem00000000000000000009"
+    b = "tdtestitem00000000000000000010"
+    c = "tdtestitem00000000000000000011"
+    d = "tdtestitem00000000000000000012"
+    c_report = "tdtestreport000000000000000009"
+    _add_item(a)
+    _add_item(b, import_status="importing")
+    _add_item(c)
+    _add_report(c_report, c, status="running", result=None)
+    report_a = ""
+    try:
+        r = client.post(
+            api + "/teardown/reports/batch",
+            json={"itemIds": [a, a, b, c, "missing", d], "templateId": "builtin"},
+        )
+        assert r.status_code == 201, r.text
+        data = r.json()["data"]
+        assert [x["itemId"] for x in data["created"]] == [a]
+        assert data["created"][0]["status"] == "queued"
+        report_a = data["created"][0]["id"]
+        skipped = {x["itemId"]: x["reason"] for x in data["skipped"]}
+        assert skipped[b] == "视频尚未导入完成"
+        assert skipped[c] == "已有正在进行的拆解"
+        assert skipped["missing"] == "视频不存在"
+        assert skipped[d] == "视频不存在"
+        reports = client.get(api + f"/teardown/items/{a}/reports").json()["data"]
+        assert [x["id"] for x in reports] == [report_a]
+
+        # 已有 queued 报告的视频再次批量会被跳过
+        again = client.post(
+            api + "/teardown/reports/batch", json={"itemIds": [a], "templateId": "builtin"}
+        )
+        assert again.status_code == 201
+        assert again.json()["data"]["created"] == []
+        assert again.json()["data"]["skipped"][0]["reason"] == "已有正在进行的拆解"
+
+        assert (
+            client.post(
+                api + "/teardown/reports/batch", json={"itemIds": [], "templateId": "builtin"}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                api + "/teardown/reports/batch", json={"itemIds": [a], "templateId": "missing"}
+            ).status_code
+            == 400
+        )
+        too_many = [f"x{i}" for i in range(21)]
+        assert (
+            client.post(
+                api + "/teardown/reports/batch",
+                json={"itemIds": too_many, "templateId": "builtin"},
+            ).status_code
+            == 400
+        )
+    finally:
+        _cleanup(a, report_a or "none")
+        _cleanup(b, "none")
+        _cleanup(c, c_report)
+
+
+def test_script_draft_history_by_report(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.queue.base import Job
+    from modules.teardown import worker as worker_module
+
+    item_id = "tdtestitem00000000000000000013"
+    report_id = "tdtestreport000000000000000013"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    calls: list[str] = []
+
+    async def fake_generate(
+        *,
+        item_title: str,
+        result: dict[str, Any],
+        product_name: str,
+        points: list[str],
+        audience: str,
+        extra: str,
+        duration_sec: float,
+        insight_notes: Any = (),
+    ) -> tuple[dict[str, Any], str]:
+        calls.append(product_name)
+        n = len(calls)
+        half = round(duration_sec / 2, 1)
+        return (
+            {
+                "title": f"脚本{n}",
+                "summary": "说明",
+                "shots": [
+                    {
+                        "index": 1,
+                        "duration_sec": half,
+                        "voiceover": "口播一",
+                        "visual_prompt": "画面一",
+                    },
+                    {
+                        "index": 2,
+                        "duration_sec": half,
+                        "voiceover": "口播二",
+                        "visual_prompt": "画面二",
+                    },
+                ],
+                "video_prompt": f"【总体描述】脚本{n}，{duration_sec:.0f}秒",
+                "reference_slots": [
+                    {"index": 1, "role": "产品正面图", "note": "锁定款式、配色与结构"}
+                ],
+            },
+            "fake/script-model",
+        )
+
+    monkeypatch.setattr(worker_module, "generate_script", fake_generate)
+    script_ids: list[str] = []
+
+    def run_job(script_id: str) -> None:
+        asyncio.run(
+            worker_module.generate_script_draft(
+                Job(name="teardown.script", payload={"scriptId": script_id})
+            )
+        )
+
+    try:
+        empty = client.get(api + f"/teardown/reports/{report_id}/scripts")
+        assert empty.status_code == 200 and empty.json()["data"] == []
+
+        first = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品A", "sellingPoints": "轻便", "durationSec": 20},
+        )
+        assert first.status_code == 201, first.text
+        first_data = first.json()["data"]
+        id1 = first_data["id"]
+        script_ids.append(id1)
+        # 请求立即返回 queued，不再在接口里同步等模型
+        assert first_data["status"] == "queued"
+        assert first_data["script"]["title"] == ""
+        assert calls == []
+
+        # 生成中不允许重复发起，也不允许编辑空草稿
+        duplicate = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品B", "sellingPoints": "耐用", "durationSec": 20},
+        )
+        assert duplicate.status_code == 409
+        editing_queued = client.put(
+            api + f"/teardown/scripts/{id1}",
+            json={
+                "script": {
+                    "title": "x",
+                    "summary": "",
+                    "shots": [
+                        {"index": 1, "durationSec": 5, "voiceover": "a", "visualPrompt": "b"}
+                    ],
+                }
+            },
+        )
+        assert editing_queued.status_code == 400
+
+        # worker 领取并完成生成
+        run_job(id1)
+        listed = client.get(api + f"/teardown/reports/{report_id}/scripts").json()["data"]
+        assert len(listed) == 1
+        assert listed[0]["status"] == "succeeded"
+        assert listed[0]["finishedAt"]
+        assert listed[0]["script"]["title"] == "脚本1"
+        assert listed[0]["script"]["videoPrompt"] == "【总体描述】脚本1，20秒"
+
+        second = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品B", "sellingPoints": "耐用", "durationSec": 20},
+        )
+        assert second.status_code == 201, second.text
+        id2 = second.json()["data"]["id"]
+        script_ids.append(id2)
+        assert second.json()["data"]["status"] == "queued"
+        run_job(id2)
+        run_job(id2)  # 已成功的不再被重复领取
+
+        listed = client.get(api + f"/teardown/reports/{report_id}/scripts").json()["data"]
+        assert [x["id"] for x in listed] == [id2, id1]
+        assert listed[0]["brief"]["productName"] == "产品B"
+        assert listed[0]["script"]["title"] == "脚本2"
+        assert listed[0]["script"]["videoPrompt"] == "【总体描述】脚本2，20秒"
+        assert listed[0]["script"]["referenceSlots"] == [
+            {"index": 1, "role": "产品正面图", "note": "锁定款式、配色与结构"}
+        ]
+
+        # 保存旧草稿后按更新时间排到最前，且不改动另一条草稿
+        updated = client.put(
+            api + f"/teardown/scripts/{id1}",
+            json={
+                "script": {
+                    "title": "脚本1修订",
+                    "summary": "s",
+                    "shots": [
+                        {
+                            "index": 1,
+                            "durationSec": 5,
+                            "voiceover": "a",
+                            "visualPrompt": "b",
+                        }
+                    ],
+                    "videoPrompt": "【总体描述】修订后的详细提示词",
+                    "referenceSlots": [{"index": 4, "role": " 产品正面图 ", "note": " 锁定外观 "}],
+                }
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        listed = client.get(api + f"/teardown/reports/{report_id}/scripts").json()["data"]
+        assert [x["id"] for x in listed] == [id1, id2]
+        assert listed[0]["script"]["title"] == "脚本1修订"
+        assert listed[0]["script"]["videoPrompt"] == "【总体描述】修订后的详细提示词"
+        assert listed[0]["script"]["referenceSlots"] == [
+            {"index": 1, "role": "产品正面图", "note": "锁定外观"}
+        ]
+        assert listed[1]["script"]["title"] == "脚本2"
+        assert client.get(api + "/teardown/reports/missing/scripts").status_code == 404
+    finally:
+
+        async def cleanup_scripts() -> None:
+            async with get_session_factory()() as session:
+                from modules.teardown.models import TeardownScript
+
+                if script_ids:
+                    await session.execute(
+                        delete(TeardownScript).where(TeardownScript.id.in_(script_ids))
+                    )
+                    await session.commit()
+
+        asyncio.run(cleanup_scripts())
+        _cleanup(item_id, report_id)
+
+
+def test_script_job_failure_and_recover_interrupted(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.queue.base import Job
+    from modules.teardown import worker as worker_module
+    from modules.teardown.models import TeardownScript
+
+    item_id = "tdtestitem00000000000000000017"
+    report_id = "tdtestreport000000000000000017"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+
+    async def boom(**kwargs: Any) -> tuple[dict[str, Any], str]:
+        raise RuntimeError("模型调用超时")
+
+    monkeypatch.setattr(worker_module, "generate_script", boom)
+    script_ids: list[str] = []
+    try:
+        created = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品C", "sellingPoints": "便携", "durationSec": 15},
+        )
+        assert created.status_code == 201, created.text
+        sid = created.json()["data"]["id"]
+        script_ids.append(sid)
+        asyncio.run(
+            worker_module.generate_script_draft(
+                Job(name="teardown.script", payload={"scriptId": sid})
+            )
+        )
+        failed = client.get(api + f"/teardown/scripts/{sid}").json()["data"]
+        assert failed["status"] == "failed"
+        assert failed["errorMessage"] == "模型调用超时"
+        assert failed["finishedAt"]
+        # 失败草稿不可编辑；失败后允许重新发起
+        edit_failed = client.put(
+            api + f"/teardown/scripts/{sid}",
+            json={
+                "script": {
+                    "title": "x",
+                    "summary": "",
+                    "shots": [
+                        {"index": 1, "durationSec": 5, "voiceover": "a", "visualPrompt": "b"}
+                    ],
+                }
+            },
+        )
+        assert edit_failed.status_code == 400
+        retry = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={"productName": "产品C", "sellingPoints": "便携", "durationSec": 15},
+        )
+        assert retry.status_code == 201, retry.text
+        sid2 = retry.json()["data"]["id"]
+        script_ids.append(sid2)
+        asyncio.run(worker_module.recover_interrupted())
+        interrupted = client.get(api + f"/teardown/scripts/{sid2}").json()["data"]
+        assert interrupted["status"] == "failed"
+        assert "中断" in interrupted["errorMessage"]
+    finally:
+
+        async def cleanup_scripts() -> None:
+            async with get_session_factory()() as session:
+                if script_ids:
+                    await session.execute(
+                        delete(TeardownScript).where(TeardownScript.id.in_(script_ids))
+                    )
+                    await session.commit()
+
+        asyncio.run(cleanup_scripts())
+        _cleanup(item_id, report_id)
+
+
+def test_compare_history_list_and_filters(client: TestClient, api: str) -> None:
+    item_a = "tdtestitem00000000000000000014"
+    item_b = "tdtestitem00000000000000000015"
+    report_a = "tdtestreport000000000000000014"
+    report_b = "tdtestreport000000000000000015"
+    report_c = "tdtestreport000000000000000016"
+    c_old = "tdtestcomp00000000000000000001"
+    c_new = "tdtestcomp00000000000000000002"
+    c_other = "tdtestcomp00000000000000000003"
+    _add_item(item_a)
+    _add_item(item_b)
+    _add_report(report_a, item_a, status="succeeded", result=_report_result())
+    _add_report(report_b, item_b, status="succeeded", result=_report_result())
+    _add_report(report_c, item_a, status="succeeded", result=_report_result())
+
+    async def setup() -> None:
+        from modules.teardown.models import TeardownComparison
+
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownComparison(
+                    id=c_old,
+                    left_report_id=report_a,
+                    right_report_id=report_b,
+                    status="succeeded",
+                    conclusion=None,
+                    model="fake/model",
+                )
+            )
+            await session.commit()
+            await asyncio.sleep(0.01)
+            session.add(
+                TeardownComparison(
+                    id=c_new,
+                    left_report_id=report_b,
+                    right_report_id=report_a,
+                    status="failed",
+                    conclusion=None,
+                    model="",
+                    error_message="模型失败",
+                )
+            )
+            await session.commit()
+            await asyncio.sleep(0.01)
+            session.add(
+                TeardownComparison(
+                    id=c_other,
+                    left_report_id=report_a,
+                    right_report_id=report_c,
+                    status="succeeded",
+                    conclusion=None,
+                    model="fake/model",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(setup())
+    try:
+        listed = client.get(api + "/teardown/compare").json()["data"]
+        by_id = {x["id"]: x for x in listed}
+        assert {c_old, c_new, c_other} <= set(by_id)
+        positions = {x["id"]: i for i, x in enumerate(listed)}
+        assert positions[c_other] < positions[c_new] < positions[c_old]
+        assert by_id[c_old]["leftTitle"] == "测试视频"
+        assert by_id[c_old]["rightTitle"] == "测试视频"
+        assert by_id[c_new]["status"] == "failed"
+        assert by_id[c_new]["errorMessage"] == "模型失败"
+
+        pair = client.get(
+            api + "/teardown/compare",
+            params={"leftReportId": report_a, "rightReportId": report_b},
+        ).json()["data"]
+        assert [x["id"] for x in pair] == [c_new, c_old]
+
+        single = client.get(api + "/teardown/compare", params={"leftReportId": report_a}).json()[
+            "data"
+        ]
+        assert [x["id"] for x in single] == [c_other, c_new, c_old]
+
+        limited = client.get(
+            api + "/teardown/compare", params={"leftReportId": report_a, "limit": 2}
+        ).json()["data"]
+        assert [x["id"] for x in limited] == [c_other, c_new]
+    finally:
+
+        async def cleanup() -> None:
+            from sqlalchemy import delete as sa_delete
+
+            from modules.teardown.models import TeardownComparison
+
+            async with get_session_factory()() as session:
+                await session.execute(
+                    sa_delete(TeardownComparison).where(
+                        TeardownComparison.id.in_([c_old, c_new, c_other])
+                    )
+                )
+                await session.commit()
+
+        asyncio.run(cleanup())
+        _cleanup(item_a, report_a)
+        _cleanup(item_b, report_b)
+        _cleanup(item_a, report_c)
+
+
+def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modules.teardown import script_gen
+    from modules.teardown.pipeline import PipelineError
+
+    monkeypatch.setattr(
+        script_gen, "select_models", lambda **kwargs: SimpleNamespace(text="fake/text")
+    )
+    script_payload = {
+        "title": "脚本",
+        "summary": "说明",
+        "shots": [{"index": 1, "durationSec": 5, "voiceover": "口播", "visualPrompt": "画面"}],
+    }
+    prompt_payload = {
+        "videoPrompt": "【总体描述】测试",
+        "referenceSlots": [{"index": 1, "role": "产品正面图", "note": "锁定外观"}],
+    }
+    calls: list[int] = []
+
+    async def two_stage(
+        model: str, messages: Any, *, max_tokens: int, deadline: float, retry_hint: Any = None
+    ):
+        calls.append(max_tokens)
+        return (script_payload if len(calls) % 2 == 1 else prompt_payload), 10
+
+    monkeypatch.setattr(script_gen, "_call_json_retry", two_stage)
+    body, model = asyncio.run(
+        script_gen.generate_script(
+            item_title="参考",
+            result=_report_result(),
+            product_name="产品",
+            points=["轻便"],
+            audience="人群",
+            extra="",
+            duration_sec=5,
+        )
+    )
+    assert model == "fake/text" and len(calls) == 2
+    assert body["video_prompt"] == "【总体描述】测试"
+    assert body["reference_slots"][0]["role"] == "产品正面图"
+
+    async def second_fails(
+        model: str, messages: Any, *, max_tokens: int, deadline: float, retry_hint: Any = None
+    ):
+        calls.append(max_tokens)
+        if len(calls) % 2 == 1:
+            return script_payload, 10
+        raise PipelineError("拆解超过总时长预算")
+
+    monkeypatch.setattr(script_gen, "_call_json_retry", second_fails)
+    body2, _ = asyncio.run(
+        script_gen.generate_script(
+            item_title="参考",
+            result=_report_result(),
+            product_name="产品",
+            points=["轻便"],
+            audience="人群",
+            extra="",
+            duration_sec=5,
+        )
+    )
+    assert body2["title"] == "脚本"
+    assert body2["video_prompt"] == "" and body2["reference_slots"] == []

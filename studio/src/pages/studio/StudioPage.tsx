@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Wand2 } from 'lucide-react';
 import {
   BottomActionBar,
@@ -7,6 +7,7 @@ import {
   CardBadge,
   CoverImage,
   FormField,
+  Notice,
   PageHeader,
   Panel,
   PanelHeader,
@@ -22,6 +23,7 @@ import { LibraryFlyout } from '@/entities/library/ui/LibraryFlyout';
 import { TextRefPicker } from '@/features/library/TextRefPicker';
 import type { LibraryAssetKind } from '@/shared/api/schema';
 import { useCan } from '@/shared/access/use-access';
+import type { ScriptReferenceSlot, StudioPrefill } from '@/entities/teardown/model/types';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { ParamFields } from '@/entities/model/ui/ParamFields';
 import { GenerationModelSwitchDialog } from '@/features/generation-form/GenerationModelSwitchDialog';
@@ -42,6 +44,10 @@ import {
 
 export default function StudioPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [prefillTitle, setPrefillTitle] = useState('');
+  const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
+  const [prefillRefSlots, setPrefillRefSlots] = useState<ScriptReferenceSlot[]>([]);
   const create = useCreateTask();
   const { data: shots } = useShots();
   const { data: recent } = useTaskList({ page: 1, pageSize: 3, scope: 'mine' });
@@ -86,7 +92,7 @@ export default function StudioPage() {
     kind: 'video',
     models,
     canReadLibrary,
-    titleFromPrompt: text => text.slice(0, 40),
+    titleFromPrompt: text => prefillTitle || text.slice(0, 40),
     submit: payload =>
       new Promise<VideoTask>((resolve, reject) => {
         create.mutate(payload as CreateTaskPayload, {
@@ -96,10 +102,49 @@ export default function StudioPage() {
       }),
     onSuccess: () => {
       toast('已提交生成，正在跳转任务中心', 'success');
+      setPrefillTitle('');
+      setPrefillBanner(null);
+      setPrefillRefSlots([]);
       navigate('/tasks');
     },
     onError: message => toast(message, 'error'),
   });
+
+  /* 从创意拆解工作台带入脚本：一次性预填提示词/标题/时长/画幅，不强制模型，不自动提交 */
+  useEffect(() => {
+    const state = location.state as { teardownPrefill?: StudioPrefill } | null;
+    const prefill = state?.teardownPrefill;
+    if (!prefill) return;
+    setPrompt(prefill.prompt);
+    setPrefillTitle(prefill.title);
+    setPrefillBanner(prefill.title);
+    setPrefillRefSlots(prefill.referenceSlots ?? []);
+    const durCtrl = paramControls.find((c) => c.key === 'durationSec');
+    if (durCtrl) {
+      let v = prefill.durationSec;
+      const opts = durCtrl.options.map((o) => Number(o.value)).filter((n) => Number.isFinite(n));
+      if (opts.length > 0) {
+        if (!opts.includes(v)) v = opts.reduce((best, cur) => (Math.abs(cur - v) < Math.abs(best - v) ? cur : best), opts[0]);
+      } else {
+        if (typeof durCtrl.min === 'number') v = Math.max(v, durCtrl.min);
+        if (typeof durCtrl.max === 'number') v = Math.min(v, durCtrl.max);
+      }
+      setParam('durationSec', v);
+    }
+    if (paramControls.some((c) => c.key === 'aspectRatio')) setParam('aspectRatio', prefill.aspectRatio);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate, paramControls, setParam, setPrompt]);
+
+  const clearTeardownPrefill = () => {
+    setPrompt('');
+    setPrefillTitle('');
+    setPrefillBanner(null);
+    setPrefillRefSlots([]);
+    const dur = paramControls.find((c) => c.key === 'durationSec');
+    const ratio = paramControls.find((c) => c.key === 'aspectRatio');
+    if (dur) setParam('durationSec', dur.defaultValue);
+    if (ratio) setParam('aspectRatio', ratio.defaultValue);
+  };
 
   const recentLibtvIds = useMemo(
     () => inFlightLibtvIds(recent?.items ?? []),
@@ -140,6 +185,15 @@ export default function StudioPage() {
           不用在这儿再抄一遍。 */}
       <PageHeader title="生成工作台" />
 
+      {prefillBanner && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary-line bg-panel px-3 py-2">
+          <span className="min-w-0 flex-1 truncate text-xs text-ink-soft">已带入拆解脚本：{prefillBanner}</span>
+          <Button size="sm" variant="ghost" onClick={clearTeardownPrefill}>
+            清除
+          </Button>
+        </div>
+      )}
+
       <div className={cn(
         'mt-5 grid gap-4.5',
         storyboard.length > 0
@@ -150,6 +204,19 @@ export default function StudioPage() {
         {/* 左：创作输入 */}
         <Panel className="self-start lg:row-span-2 xl:row-span-1">
           <PanelHeader title="创作输入" />
+
+          {prefillRefSlots.length > 0 && (
+            <Notice tone="info" className="mb-3">
+              本提示词引用了 {prefillRefSlots.length} 张参考图，请按序号添加：
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {prefillRefSlots.map((slot) => (
+                  <li key={slot.index}>
+                    参考图{slot.index}（{slot.role}）{slot.note ? '：' + slot.note : ''}
+                  </li>
+                ))}
+              </ul>
+            </Notice>
+          )}
 
           {maxReferences > 0 && (
             <ReferenceImages

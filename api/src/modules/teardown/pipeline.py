@@ -1,0 +1,930 @@
+"""真实拆解流水线：镜头切分 → 本地 ASR → 外文翻译 → 逐镜头视觉 → 整条综合。
+
+这里只做「输入原片文件，产出 ReportResult」，不碰数据库、不读任务状态；
+进度与落库由 worker 注入的 `progress` 回调负责。这样流水线可以单独测试，
+也可以被脚本直接调用验证真实视频。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import subprocess
+import tempfile
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from pathlib import Path
+from typing import Any
+
+import imageio_ffmpeg
+
+from core.logging import get_logger
+from infra.asr import get_transcriber
+from infra.asr.audio import extract_audio
+from infra.llm import LlmImagePart, LlmMessage, LlmRequest, LlmTextPart
+from infra.llm import complete as llm_complete
+from infra.llm.json_fence import strip_json_fence
+from infra.llm.providers.source import (
+    CAPABILITY_IMAGE,
+    CAPABILITY_TEXT,
+    MODEL_CHAIN_KEY,
+    discover_provider_names,
+    effective,
+    load_provider_profile,
+    parse_model_chain,
+    resolve_model_profile,
+)
+from infra.runtime_settings.resolve import get_resolver
+
+logger = get_logger(__name__)
+
+MAX_DURATION_SEC = 180.0
+MIN_DURATION_SEC = 1.0
+MAX_SHOTS = 24
+MIN_SHOT_SEC = 0.8
+#: 检测不到切点时，按最长 5 秒把长镜头拆成若干分析段
+SPLIT_LONG_SHOT_SEC = 5.0
+
+_SCD_TIME = re.compile(r"lavfi\.scd\.time=([0-9]+(?:\.[0-9]+)?)")
+
+ProgressFn = Callable[[str, int, int | None, int | None, str | None], Awaitable[None]]
+
+
+class PipelineError(RuntimeError):
+    """流水线执行失败：消息可以直接展示给用户。"""
+
+
+@dataclass(frozen=True, slots=True)
+class VideoMeta:
+    duration_sec: float
+    width: int
+    height: int
+    fps: float
+    has_audio: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ModelSelection:
+    vision: str
+    text: str
+
+    @property
+    def label(self) -> str:
+        return f"视觉：{self.vision} · 文本：{self.text}"
+
+
+@dataclass(frozen=True, slots=True)
+class ShotSpan:
+    index: int  # 1-based，与报告一致
+    start_sec: float
+    end_sec: float
+
+
+@dataclass(frozen=True, slots=True)
+class PipelineOutcome:
+    result: dict[str, Any]
+    models: str
+    usage: int
+    #: 逐镜头关键帧 JPEG 原始字节：worker 负责落对象存储并回填 key
+    keyframes: dict[int, bytes] = dataclass_field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------- #
+# 模型选择
+# --------------------------------------------------------------------------- #
+def select_models(*, require_image: bool = True) -> ModelSelection:
+    """从现有 LLM 配置里挑「声明了 image 能力」的视觉模型与文本模型。
+
+    顺序：`LLM_MODEL_CHAIN` 优先，其次按供应商/模型表顺序扫描；缺密钥或
+    供应商配置坏的项直接跳过。没有任何可用视觉模型时明确报错，不静默降级。
+    """
+    values = get_resolver().values()
+    chain_raw, _ = effective(MODEL_CHAIN_KEY, values)
+    try:
+        chain = list(parse_model_chain(chain_raw))
+    except ValueError:
+        chain = []
+    candidates: list[str] = list(chain)
+    for name in discover_provider_names(values):
+        try:
+            profile = load_provider_profile(name, values)
+        except ValueError:
+            continue
+        for spec in profile.specs:
+            if spec.id not in candidates:
+                candidates.append(spec.id)
+
+    vision = ""
+    text = ""
+    for model_id in candidates:
+        try:
+            profile = resolve_model_profile(model_id, values)
+        except ValueError:
+            continue
+        caps = profile.spec.capabilities
+        if not vision and CAPABILITY_IMAGE in caps and CAPABILITY_TEXT in caps:
+            vision = model_id
+        if not text and CAPABILITY_TEXT in caps:
+            text = model_id
+        if vision and text:
+            break
+    if require_image and not vision:
+        raise PipelineError(
+            "LLM 配置中没有声明 image（且含 text）能力的可用模型，"
+            "请先在 LLM 配置页为视觉模型勾选图片能力"
+        )
+    if not text:
+        raise PipelineError("LLM 配置中没有可用的文本模型")
+    return ModelSelection(vision=vision, text=text)
+
+
+# --------------------------------------------------------------------------- #
+# 探测 / 切分 / 抽帧
+# --------------------------------------------------------------------------- #
+def probe_video(path: Path) -> VideoMeta:
+    import av  # 可选依赖 api[asr]：延迟导入，保证未装 ASR extra 的环境也能装配应用
+
+    try:
+        with av.open(str(path)) as container:
+            stream = next((s for s in container.streams if s.type == "video"), None)
+            if stream is None:
+                raise PipelineError("文件中没有视频画面，无法拆解")
+            duration = 0.0
+            if container.duration:
+                duration = float(container.duration) / float(av.time_base)
+            if duration <= 0 and stream.duration and stream.time_base:
+                duration = float(stream.duration * stream.time_base)
+            has_audio = any(s.type == "audio" for s in container.streams)
+            fps = float(stream.average_rate) if stream.average_rate else 0.0
+            return VideoMeta(
+                duration_sec=round(duration, 3),
+                width=int(stream.codec_context.width or 0),
+                height=int(stream.codec_context.height or 0),
+                fps=round(fps, 2),
+                has_audio=has_audio,
+            )
+    except PipelineError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise PipelineError(f"视频无法解码：{exc}") from exc
+
+
+def detect_boundaries(path: Path, duration_sec: float, *, timeout: float = 60.0) -> list[float]:
+    """ffmpeg scdet 场景切点；只返回 (0, 结尾) 之间的升序时间点。"""
+    command = [
+        imageio_ffmpeg.get_ffmpeg_exe(),
+        "-hide_banner",
+        "-nostdin",
+        "-i",
+        str(path),
+        "-an",
+        "-vf",
+        "scdet=threshold=9,metadata=print:key=lavfi.scd.time:file=-",
+        "-f",
+        "null",
+        "-",
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    if result.returncode != 0:
+        tail = (result.stderr or "").strip().splitlines()[-1:] or ["ffmpeg 镜头检测失败"]
+        raise PipelineError(tail[0][:300])
+    text = f"{result.stdout or ''}\n{result.stderr or ''}"
+    edge = 0.2
+    values = {
+        round(float(raw), 3)
+        for raw in _SCD_TIME.findall(text)
+        if edge < float(raw) < max(edge + 0.1, duration_sec - edge)
+    }
+    return sorted(values)
+
+
+def build_shots(boundaries: Sequence[float], duration_sec: float) -> list[ShotSpan]:
+    """把切点变成连续、覆盖全片的镜头列表；切点太少时按 5 秒兜底拆分。"""
+    points = [
+        0.0,
+        *sorted({float(b) for b in boundaries if 0.01 < float(b) < duration_sec - 0.01}),
+        duration_sec,
+    ]
+    raw = [(a, b) for a, b in zip(points, points[1:], strict=False) if b - a > 0.02]
+    merged: list[tuple[float, float]] = []
+    for start, end in raw:
+        if merged and (end - start) < MIN_SHOT_SEC:
+            merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+    if len(merged) == 1 and duration_sec > SPLIT_LONG_SHOT_SEC * 1.4:
+        count = min(6, max(2, round(duration_sec / SPLIT_LONG_SHOT_SEC)))
+        size = duration_sec / count
+        merged = [
+            (i * size, (i + 1) * size if i < count - 1 else duration_sec) for i in range(count)
+        ]
+    while len(merged) > MAX_SHOTS:
+        best = min(range(len(merged) - 1), key=lambda i: merged[i + 1][1] - merged[i][0])
+        merged[best : best + 2] = [(merged[best][0], merged[best + 1][1])]
+    merged[0] = (0.0, merged[0][1])
+    merged[-1] = (merged[-1][0], duration_sec)
+    return [
+        ShotSpan(index=i + 1, start_sec=round(a, 2), end_sec=round(b, 2))
+        for i, (a, b) in enumerate(merged)
+    ]
+
+
+def extract_keyframe(video: Path, time_sec: float, target: Path) -> bytes:
+    command = [
+        imageio_ffmpeg.get_ffmpeg_exe(),
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-loglevel",
+        "error",
+        "-ss",
+        f"{max(0.0, time_sec):.3f}",
+        "-i",
+        str(video),
+        "-frames:v",
+        "1",
+        "-vf",
+        "scale=720:-2",
+        "-q:v",
+        "4",
+        str(target),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    if result.returncode != 0 or not target.is_file():
+        tail = (result.stderr or "").strip().splitlines()[-1:] or ["关键帧提取失败"]
+        raise PipelineError(tail[0][:300])
+    data = target.read_bytes()
+    if not data:
+        raise PipelineError("关键帧提取结果为空")
+    return data
+
+
+# --------------------------------------------------------------------------- #
+# LLM 小工具
+# --------------------------------------------------------------------------- #
+#: 中文口播统一转简体（Whisper 对中文常输出繁体）；opencc 属于可选依赖，缺失时退回原文
+_OPENCC: Any = None
+
+
+def _to_simplified(text: str) -> str:
+    global _OPENCC
+    if _OPENCC is None:
+        try:
+            from opencc import OpenCC
+
+            _OPENCC = OpenCC("t2s")
+        except Exception:  # noqa: BLE001 - 可选依赖缺失不阻断拆解
+            _OPENCC = False
+    if not _OPENCC:
+        return text
+    try:
+        return str(_OPENCC.convert(text))
+    except Exception:  # noqa: BLE001
+        return text
+
+
+_NON_SPEECH_MARKERS = frozenset({"music", "音乐", "纯音乐", "背景音乐", "instrumental", "♪", "♫"})
+
+
+def _is_non_speech(text: str) -> bool:
+    """过滤 Whisper 对纯音乐/无口播音频常吐出的占位标记（如 Music、♪）。"""
+    cleaned = text.strip().strip("[]()（）【】♪♫ ").lower()
+    return not cleaned or cleaned in _NON_SPEECH_MARKERS
+
+
+def parse_json_object(text: str) -> dict[str, Any]:
+    raw = strip_json_fence(text)
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        start, end = raw.find("{"), raw.rfind("}")
+        if start < 0 or end <= start:
+            raise ValueError("模型返回不是合法 JSON") from None
+        try:
+            parsed = json.loads(raw[start : end + 1])
+        except ValueError as exc:
+            raise ValueError(f"模型返回不是合法 JSON：{exc}") from None
+    if not isinstance(parsed, dict):
+        raise ValueError("模型返回不是 JSON 对象")
+    return parsed
+
+
+async def _call_json(
+    model: str,
+    messages: list[LlmMessage],
+    *,
+    max_tokens: int,
+    deadline: float,
+) -> tuple[dict[str, Any], int]:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise PipelineError("拆解超过总时长预算")
+    response = await llm_complete(
+        LlmRequest(
+            model=model,
+            messages=tuple(messages),
+            params={"temperature": 0.2, "max_tokens": max_tokens},
+        ),
+        timeout_sec=min(120.0, remaining),
+        deadline=deadline,
+    )
+    tokens = int(getattr(response.usage, "total_tokens", 0) or 0)
+    try:
+        return parse_json_object(response.text), tokens
+    except ValueError as exc:
+        raw = (response.text or "").strip()
+        logger.warning(
+            "拆解 LLM 返回无法解析 model=%s finish=%s len=%s head=%r",
+            response.platform_model or model,
+            response.finish_reason,
+            len(raw),
+            raw[:120],
+        )
+        suffix = ""
+        if response.finish_reason == "length":
+            suffix = "（输出被截断，finish_reason=length）"
+        raise ValueError(f"{exc}{suffix}") from exc
+
+
+async def _call_json_retry(
+    model: str,
+    messages: list[LlmMessage],
+    *,
+    max_tokens: int,
+    deadline: float,
+    retry_hint: str | None = None,
+) -> tuple[dict[str, Any], int]:
+    """解析失败时重试一次（附加提醒）；网络/上游错误不重试。"""
+    tokens = 0
+    try:
+        parsed, tokens = await _call_json(model, messages, max_tokens=max_tokens, deadline=deadline)
+        return parsed, tokens
+    except ValueError:
+        hint = (
+            "上次返回不是合法 JSON 或输出被截断。" + retry_hint
+            if retry_hint
+            else "上次返回不是合法 JSON。请只输出一个 JSON 对象，不要代码围栏或解释。"
+        )
+        reminder = [
+            *messages,
+            LlmMessage(role="user", content=hint),
+        ]
+        parsed, tokens2 = await _call_json(
+            model, reminder, max_tokens=max_tokens, deadline=deadline
+        )
+        return parsed, tokens + tokens2
+
+
+# --------------------------------------------------------------------------- #
+# 提示词
+# --------------------------------------------------------------------------- #
+def _shot_fields_text(spec: dict[str, Any]) -> str:
+    rows = []
+    for field in spec.get("shot_fields") or []:
+        rows.append(f"- {field.get('key')}（{field.get('label')}）：{field.get('instruction', '')}")
+    return "\n".join(rows) or "- visual（画面）：描述画面内容"
+
+
+def _visual_messages(
+    *,
+    shot: ShotSpan,
+    image: bytes,
+    transcript: str,
+    spec: dict[str, Any],
+    function_tags: Sequence[dict[str, Any]],
+) -> list[LlmMessage]:
+    tag_rows = "、".join(f"{t['id']}={t['name']}" for t in function_tags)
+    system = (
+        "你是短视频拆解助手，只根据这一镜头的关键帧画面与给定台词做判断。"
+        "不要编造画面里看不到的品牌、销量、功效或价格。只输出 JSON。"
+    )
+    user_text = (
+        f"这是视频的第 {shot.index} 个镜头"
+        f"（{shot.start_sec:.2f}s - {shot.end_sec:.2f}s）的关键帧。\n"
+        f"模板分析指导：{spec.get('analysis_guidance', '')}\n"
+        f"本镜头口播（可能为空，仅作参考）：{transcript or '（无）'}\n\n"
+        f"请严格按模板字段输出 JSON：\n"
+        "1. fields：逐镜头字段，键必须来自下面定义，值为中文字符串：\n"
+        f"{_shot_fields_text(spec)}\n"
+        "2. provenSellingPoints：画面/台词能证明的卖点（一句话；"
+        "没有证据就写「无明确卖点证明」）\n"
+        "3. onScreenText：画面中真实可见的文字/字幕/贴纸，字符串数组；"
+        "没有就给 []，不要臆造\n"
+        "4. functionTags：从下列功能标签里选 1-3 个最贴切的标签 id，数组："
+        f"{tag_rows or '（无）'}\n\n"
+        '输出形状：{"fields":{"visual":"...","scene":"...","character":"..."},'
+        '"provenSellingPoints":"...","onScreenText":["..."],"functionTags":["t-34"]}'
+    )
+    return [
+        LlmMessage(role="system", content=system),
+        LlmMessage(
+            role="user",
+            content=(
+                LlmTextPart(text=user_text),
+                LlmImagePart(data=image, media_type="image/jpeg"),
+            ),
+        ),
+    ]
+
+
+def _translate_messages(lines: Sequence[str]) -> list[LlmMessage]:
+    payload = json.dumps(list(lines), ensure_ascii=False)
+    return [
+        LlmMessage(
+            role="system",
+            content="你是翻译助手。把每句口播翻译成自然、准确的中文；只输出 JSON 对象。",
+        ),
+        LlmMessage(
+            role="user",
+            content=(
+                "把下面 JSON 数组的每一句翻译成中文，保持顺序与句数，只输出："
+                f'{{"translations":["..."]}}\n{payload}'
+            ),
+        ),
+    ]
+
+
+def _macro_messages(
+    *,
+    duration_sec: float,
+    shots: Sequence[dict[str, Any]],
+    spec: dict[str, Any],
+    structure_tags: Sequence[dict[str, Any]],
+    video_groups: Sequence[dict[str, Any]],
+) -> list[LlmMessage]:
+    structure_rows = "、".join(
+        f"{t['id']}={t['name']}（{t.get('stage') or '未标阶段'}）" for t in structure_tags
+    )
+    group_rows = []
+    for group in video_groups:
+        tags = "、".join(f"{t['id']}={t['name']}" for t in group.get("tags", []))
+        mode = "单选" if group.get("selection_mode") == "single" else "多选"
+        group_rows.append(f"- {group['id']}（{group['name']}，{mode}）：{tags}")
+    field_rows = []
+    for field in spec.get("video_fields") or []:
+        kind = "字符串数组" if field.get("type") == "list" else "字符串"
+        field_rows.append(
+            f"- {field.get('key')}（{field.get('label')}，{kind}）：{field.get('instruction', '')}"
+        )
+    shots_text = json.dumps(list(shots), ensure_ascii=False)
+    system = (
+        "你是短视频创意拆解助手。只根据逐镜头分析结果归纳整条视频的结构、打法与标签；"
+        "推断内容要标明是推测，不要编造数据。只输出 JSON。"
+    )
+    user_text = (
+        f"视频总时长：{duration_sec:.2f} 秒，共 {len(shots)} 个镜头。\n"
+        f"整体拆解指导：{spec.get('analysis_guidance', '')}\n"
+        f"结构分段说明：{spec.get('structure_instruction', '')}\n\n"
+        f"逐镜头分析（JSON）：\n{shots_text}\n\n"
+        "1. structureSegments：按叙事功能把全片切成若干连续段落（可跨镜头，覆盖 0 到 "
+        f"{duration_sec:.2f} 秒），每段给出 startSec/endSec，并从下列结构标签里选一个 "
+        "tagId；没有合适标签就填 null：\n"
+        f"{structure_rows or '（无）'}\n"
+        f"2. videoFields：整条字段，键必须来自下面定义：\n"
+        + ("\n".join(field_rows) or "（无）")
+        + "\n"
+        "3. videoTags：从下列整条标签组里选择，键为标签组 id，值为标签 id 数组"
+        "（只能选给定标签；没有合适的给 []）：\n" + ("\n".join(group_rows) or "（无）") + "\n\n"
+        '输出形状：{"structureSegments":[{"startSec":0,"endSec":3.2,"tagId":"t-02"}],'
+        '"videoFields":{"hook_5s":"..."},"videoTags":{"g-form":["t-14"]}}'
+    )
+    return [
+        LlmMessage(role="system", content=system),
+        LlmMessage(role="user", content=user_text),
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# 结果归一
+# --------------------------------------------------------------------------- #
+def _as_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, list):
+        return "、".join(str(v).strip() for v in value if str(v).strip())
+    return ""
+
+
+def _as_list(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    if isinstance(value, str) and value.strip():
+        return [value.strip()]
+    return []
+
+
+def _normalize_structure(
+    raw_segments: Any,
+    duration_sec: float,
+    structure_tags: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    by_id = {t["id"]: t for t in structure_tags}
+    cleaned: list[tuple[float, float, str | None]] = []
+    if isinstance(raw_segments, list):
+        for item in raw_segments:
+            if not isinstance(item, dict):
+                continue
+            try:
+                start = float(item.get("startSec"))
+                end = float(item.get("endSec"))
+            except (TypeError, ValueError):
+                continue
+            start = max(0.0, min(duration_sec, start))
+            end = max(0.0, min(duration_sec, end))
+            if end - start < 0.05:
+                continue
+            tag_id = item.get("tagId")
+            tag = by_id.get(tag_id) if isinstance(tag_id, str) else None
+            cleaned.append((start, end, tag["id"] if tag else None))
+    cleaned.sort(key=lambda x: x[0])
+    # 连续覆盖 0..duration：裁掉重叠、补齐空隙
+    tiled: list[tuple[float, float, str | None]] = []
+    cursor = 0.0
+    for start, end, tag_id in cleaned:
+        start = max(cursor, start)
+        if end <= start + 0.04:
+            continue
+        tiled.append((start, end, tag_id))
+        cursor = end
+    if not tiled:
+        tiled = [(0.0, duration_sec, None)]
+    elif tiled[0][0] > 0.05:
+        tiled.insert(0, (0.0, tiled[0][0], None))
+    elif tiled[0][0] > 0:
+        tiled[0] = (0.0, tiled[0][1], tiled[0][2])
+    if tiled[-1][1] < duration_sec - 0.05:
+        tiled.append((tiled[-1][1], duration_sec, None))
+    elif tiled[-1][1] < duration_sec:
+        last = tiled[-1]
+        tiled[-1] = (last[0], duration_sec, last[2])
+    segments = []
+    for idx, (start, end, tag_id) in enumerate(tiled):
+        tag = by_id.get(tag_id) if tag_id else None
+        segments.append(
+            {
+                "index": idx,
+                "start_sec": round(start, 2),
+                "end_sec": round(end, 2),
+                "tag_id": tag["id"] if tag else None,
+                "label": tag["name"] if tag else "",
+                "stage": tag.get("stage") if tag else None,
+            }
+        )
+    return segments
+
+
+def _assign_segments(shots: list[dict[str, Any]], segments: list[dict[str, Any]]) -> None:
+    for shot in shots:
+        mid = (shot["start_sec"] + shot["end_sec"]) / 2
+        chosen = segments[0]["index"]
+        for seg in segments:
+            if seg["start_sec"] - 0.01 <= mid <= seg["end_sec"] + 0.01:
+                chosen = seg["index"]
+                break
+        shot["segment_index"] = chosen
+
+
+def sync_warnings(result: dict[str, Any]) -> list[str]:
+    warnings: list[str] = [w for w in result.get("warnings") or [] if w]
+    fixed = [
+        w
+        for w in warnings
+        if not w.startswith("结构段落缺少") and not w.startswith("未配置音频/视频模型")
+    ]
+    if any(not seg.get("tag_id") for seg in result.get("structure_segments") or []):
+        fixed.append("结构段落缺少合适标签，请在「改标签」中补充")
+    if any(
+        f.get("source") == "audio" and f.get("value") is None
+        for f in result.get("video_fields") or []
+    ):
+        fixed.append("未配置音频/视频模型，音频字段未识别")
+    result["warnings"] = fixed
+    return fixed
+
+
+# --------------------------------------------------------------------------- #
+# 主流程
+# --------------------------------------------------------------------------- #
+async def run_pipeline(
+    video_path: Path,
+    *,
+    template_spec: dict[str, Any],
+    tag_groups: Sequence[dict[str, Any]],
+    progress: ProgressFn | None = None,
+    coverage_id: str = "shot",
+) -> PipelineOutcome:
+    """对本地视频文件跑完整拆解，返回 `result`（snake_case 字典）。"""
+
+    async def report(
+        stage: str,
+        pct: int,
+        done: int | None = None,
+        total: int | None = None,
+        models: str | None = None,
+    ) -> None:
+        if progress is not None:
+            await progress(stage, pct, done, total, models)
+
+    models = select_models(require_image=True)
+    await report("probing", 2, None, None, models.label)
+
+    meta = await asyncio.to_thread(probe_video, video_path)
+    if meta.duration_sec < MIN_DURATION_SEC:
+        raise PipelineError("视频时长过短，无法拆解")
+    if meta.duration_sec > MAX_DURATION_SEC:
+        raise PipelineError(
+            f"视频时长 {meta.duration_sec:.0f} 秒超过当前上限 {MAX_DURATION_SEC:.0f} 秒"
+        )
+    duration = meta.duration_sec
+
+    # 1. 镜头切分
+    await report("segmenting", 8, None, None, None)
+    boundaries = await asyncio.to_thread(detect_boundaries, video_path, duration)
+    spans = build_shots(boundaries, duration)
+    total = len(spans)
+    await report("segmenting", 12, 0, total, None)
+
+    # 2. 语音转写（本地 faster-whisper，自动识别语言）
+    await report("transcribing", 15, None, total, None)
+    raw_segments: list[dict[str, Any]] = []
+    language = ""
+    transcript_error = ""
+    if meta.has_audio:
+        try:
+            with tempfile.TemporaryDirectory(prefix="teardown-asr-") as folder:
+                audio_path = Path(folder) / "audio.wav"
+                await asyncio.to_thread(extract_audio, video_path, audio_path, timeout=120.0)
+                transcriber = get_transcriber()
+                transcript = await asyncio.wait_for(
+                    asyncio.to_thread(transcriber.transcribe, audio_path, ""),
+                    timeout=600.0,
+                )
+            detected = str(getattr(transcript, "language", "") or "").strip().lower()
+            raw_segments = [
+                {
+                    "start_sec": round(float(s.start), 2),
+                    "end_sec": round(float(s.end), 2),
+                    "original": str(s.text).strip(),
+                }
+                for s in getattr(transcript, "segments", ())
+                if str(s.text).strip() and not _is_non_speech(str(s.text))
+            ]
+            if detected.startswith("zh") and raw_segments:
+                for seg in raw_segments:
+                    seg["original"] = _to_simplified(seg["original"])
+            # 纯音乐/无口播时不保留误判的语种（例如把背景音乐识别成 en）
+            language = detected if raw_segments else ""
+        except Exception as exc:  # noqa: BLE001 - ASR 失败降级为「无口播文本」，画面分析仍继续
+            transcript_error = f"口播转写失败：{exc}"
+
+    # 3. 外文翻译
+    deadline = time.monotonic() + 25 * 60
+    translated = False
+    usage = 0
+    await report("translating", 30, None, total, None)
+    if raw_segments:
+        if language.startswith("zh"):
+            for seg in raw_segments:
+                seg["zh"] = seg["original"]
+            translated = True
+        else:
+            try:
+                parsed, tokens = await _call_json_retry(
+                    models.text,
+                    _translate_messages([seg["original"] for seg in raw_segments]),
+                    max_tokens=3000,
+                    deadline=deadline,
+                )
+                usage += tokens
+                values = parsed.get("translations")
+                if not isinstance(values, list) or len(values) != len(raw_segments):
+                    raise ValueError("翻译结果条数与原文不一致")
+                for seg, zh in zip(raw_segments, values, strict=True):
+                    seg["zh"] = str(zh or "").strip()
+                translated = True
+            except Exception as exc:  # noqa: BLE001
+                for seg in raw_segments:
+                    seg["zh"] = seg["original"]
+                translated = False
+                transcript_error = (
+                    transcript_error + "；" if transcript_error else ""
+                ) + f"外文翻译失败：{exc}"
+    else:
+        translated = True  # 没有口播文本，无需翻译
+    await report("translating", 35, None, total, None)
+
+    # 4. 逐镜头视觉分析
+    groups_by_id = {g["id"]: g for g in tag_groups}
+    shot_group = groups_by_id.get(str(template_spec.get("shot_tag_group_id") or ""))
+    function_tags = [t for t in (shot_group or {}).get("tags", []) if t.get("active", True)]
+
+    def transcript_for(span: ShotSpan) -> str:
+        pieces = []
+        for seg in raw_segments:
+            mid = (seg["start_sec"] + seg["end_sec"]) / 2
+            if span.start_sec - 0.15 <= mid <= span.end_sec + 0.15:
+                text = seg.get("zh") or seg.get("original") or ""
+                if text:
+                    pieces.append(text)
+        return " ".join(pieces)
+
+    shots: list[dict[str, Any]] = []
+    keyframes: dict[int, bytes] = {}
+    base_pct = 35
+    span_pct = 45
+    with tempfile.TemporaryDirectory(prefix="teardown-frames-") as folder:
+        root = Path(folder)
+        for i, span in enumerate(spans):
+            frame = root / f"shot-{span.index}.jpg"
+            image = await asyncio.to_thread(
+                extract_keyframe, video_path, (span.start_sec + span.end_sec) / 2, frame
+            )
+            keyframes[span.index] = image
+            messages = _visual_messages(
+                shot=span,
+                image=image,
+                transcript=transcript_for(span),
+                spec=template_spec,
+                function_tags=function_tags,
+            )
+            try:
+                parsed, tokens = await _call_json_retry(
+                    models.vision, messages, max_tokens=2400, deadline=deadline
+                )
+            except PipelineError:
+                raise
+            except ValueError as exc:
+                raise PipelineError(f"第 {span.index} 个镜头视觉分析失败：{exc}") from exc
+            usage += tokens
+            fields_raw = parsed.get("fields") if isinstance(parsed.get("fields"), dict) else {}
+            fields = {}
+            for field in template_spec.get("shot_fields") or []:
+                fields[str(field.get("key"))] = _as_text(fields_raw.get(field.get("key")))
+            picked_ids = _as_list(parsed.get("functionTags"))
+            allowed = {t["id"]: t for t in function_tags}
+            picked = [
+                {"tag_id": tid, "name": allowed[tid]["name"]}
+                for tid in dict.fromkeys(picked_ids)
+                if tid in allowed
+            ]
+            shots.append(
+                {
+                    "index": span.index,
+                    "start_sec": span.start_sec,
+                    "end_sec": span.end_sec,
+                    "segment_index": 0,
+                    "transcript_original": "",
+                    "transcript_zh": "",
+                    "on_screen_text": _as_list(parsed.get("onScreenText"))[:12],
+                    "proven_selling_points": _as_text(parsed.get("provenSellingPoints")),
+                    "function_tags": picked,
+                    "fields": fields,
+                    "keyframe_seed": f"{coverage_id}-s{span.index}",
+                }
+            )
+            pct = base_pct + round(span_pct * (i + 1) / total)
+            await report("visual", min(80, pct), i + 1, total, None)
+
+    # 把转写段落挂到对应的镜头上（一个转写段跨多个镜头时按中点归属，再回退到重叠）
+    for shot in shots:
+        own_o = [
+            s.get("original", "")
+            for s in raw_segments
+            if (shot["start_sec"] <= (s["start_sec"] + s["end_sec"]) / 2 <= shot["end_sec"])
+        ]
+        own_z = [
+            s.get("zh", "")
+            for s in raw_segments
+            if (shot["start_sec"] <= (s["start_sec"] + s["end_sec"]) / 2 <= shot["end_sec"])
+        ]
+        shot["transcript_original"] = " ".join(x for x in own_o if x)
+        shot["transcript_zh"] = " ".join(x for x in own_z if x)
+
+    # 5. 整条综合
+    await report("macro", 85, total, total, None)
+    structure_group = next((g for g in tag_groups if g.get("purpose") == "structure"), None)
+    structure_tags = [t for t in (structure_group or {}).get("tags", []) if t.get("active", True)]
+    video_group_ids = [str(g) for g in (template_spec.get("video_tag_group_ids") or [])]
+    video_groups = [
+        {
+            **groups_by_id[gid],
+            "tags": [t for t in groups_by_id[gid].get("tags", []) if t.get("active", True)],
+        }
+        for gid in video_group_ids
+        if gid in groups_by_id and groups_by_id[gid].get("ai_selectable", True)
+    ]
+    macro_shots = [
+        {
+            "index": s["index"],
+            "time": f"{s['start_sec']:.1f}-{s['end_sec']:.1f}s",
+            "transcript": s["transcript_original"],
+            "transcriptZh": s["transcript_zh"],
+            "fields": s["fields"],
+            "provenSellingPoints": s["proven_selling_points"],
+            "onScreenText": s["on_screen_text"],
+            "functionTags": [t["name"] for t in s["function_tags"]],
+        }
+        for s in shots
+    ]
+    parsed, tokens = await _call_json_retry(
+        models.text,
+        _macro_messages(
+            duration_sec=duration,
+            shots=macro_shots,
+            spec=template_spec,
+            structure_tags=structure_tags,
+            video_groups=video_groups,
+        ),
+        max_tokens=4000,
+        deadline=deadline,
+    )
+    usage += tokens
+
+    segments = _normalize_structure(parsed.get("structureSegments"), duration, structure_tags)
+    _assign_segments(shots, segments)
+
+    raw_fields = parsed.get("videoFields") if isinstance(parsed.get("videoFields"), dict) else {}
+    video_fields: list[dict[str, Any]] = []
+    for field in template_spec.get("video_fields") or []:
+        key = str(field.get("key"))
+        source = field.get("source") or "text"
+        kind = field.get("type") or "text"
+        if source == "audio":
+            value: Any = None
+        elif kind == "list":
+            value = _as_list(raw_fields.get(key))
+        else:
+            value = _as_text(raw_fields.get(key))
+        video_fields.append(
+            {
+                "key": key,
+                "label": field.get("label", key),
+                "type": kind,
+                "source": source,
+                "badge": field.get("badge", ""),
+                "value": value,
+            }
+        )
+
+    raw_video_tags = parsed.get("videoTags") if isinstance(parsed.get("videoTags"), dict) else {}
+    video_tags: list[dict[str, Any]] = []
+    for gid in video_group_ids:
+        group = groups_by_id.get(gid)
+        if group is None:
+            continue
+        allowed = {t["id"]: t for t in group.get("tags", []) if t.get("active", True)}
+        picked: list[dict[str, str]] = []
+        if group.get("ai_selectable", True):
+            ids = _as_list(raw_video_tags.get(gid))
+            if group.get("selection_mode") == "single":
+                ids = ids[:1]
+            for tid in dict.fromkeys(ids):
+                tag = allowed.get(tid)
+                if tag:
+                    picked.append({"tag_id": tag["id"], "name": tag["name"]})
+        video_tags.append(
+            {
+                "group_id": group["id"],
+                "group_name": group["name"],
+                "selection_mode": group.get("selection_mode", "multi"),
+                "ai_selectable": bool(group.get("ai_selectable", True)),
+                "tags": picked,
+            }
+        )
+
+    warnings: list[str] = []
+    if transcript_error:
+        warnings.append(transcript_error)
+    if not meta.has_audio:
+        warnings.append("视频没有音轨，未做口播转写")
+    elif not raw_segments and not transcript_error:
+        warnings.append("未识别到口播内容")
+    if language and not language.startswith("zh") and not translated:
+        warnings.append("外文台词尚未翻译")
+
+    result: dict[str, Any] = {
+        "transcript_language": language,
+        "translated": translated,
+        "transcript_segments": [
+            {
+                "start_sec": s["start_sec"],
+                "end_sec": s["end_sec"],
+                "original": s.get("original", ""),
+                "zh": s.get("zh", ""),
+            }
+            for s in raw_segments
+        ],
+        "shots": shots,
+        "structure_segments": segments,
+        "video_fields": video_fields,
+        "video_tags": video_tags,
+        "warnings": warnings,
+    }
+    sync_warnings(result)
+    await report("done", 100, total, total, None)
+    return PipelineOutcome(result=result, models=models.label, usage=usage, keyframes=keyframes)

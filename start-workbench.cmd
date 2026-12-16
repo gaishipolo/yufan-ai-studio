@@ -22,7 +22,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%start-services.ps1" -
 
 echo.
 echo Backend:  http://127.0.0.1:8080
-echo Frontend: http://127.0.0.1:5173
+echo Frontend: http://127.0.0.1:5173  (LAN: scan the QR code in the app)
 echo Keep this window open. Closing it stops the backend.
 echo.
 pause
