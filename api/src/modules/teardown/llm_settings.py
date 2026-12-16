@@ -565,11 +565,11 @@ async def read_all_feature_states(session: AsyncSession) -> dict[str, FeatureSta
         stored[str(key)] = (value, int(version))
     states: dict[str, FeatureState] = {}
     for spec in FEATURES:
-        value, version = stored.get(_META_KEY_BY_FEATURE[spec.key], (None, None))
-        if version is None:
+        entry = stored.get(_META_KEY_BY_FEATURE[spec.key])
+        if entry is None:
             states[spec.key] = FeatureState(defaults_for(spec.key), False, None)
         else:
-            states[spec.key] = _parse_state(spec.key, value, version)
+            states[spec.key] = _parse_state(spec.key, entry[0], entry[1])
     return states
 
 

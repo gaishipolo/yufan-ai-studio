@@ -767,8 +767,11 @@ async def run_pipeline(
         for item in raw:
             if not isinstance(item, dict):
                 continue
+            raw_index = item.get("index")
+            if raw_index is None:
+                continue
             try:
-                idx = int(item.get("index"))
+                idx = int(raw_index)
             except (TypeError, ValueError):
                 continue
             out[idx] = dict(item)

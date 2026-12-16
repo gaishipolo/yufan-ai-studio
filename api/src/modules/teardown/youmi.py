@@ -318,7 +318,7 @@ def _to_material(
 
 async def _fetch_list(
     payload: Any,
-) -> tuple[list[dict[str, Any]], dict[str, str]]:
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """按请求模式拉原始列表并返回 (items, 上下文)。"""
     mode = getattr(payload, "mode", "keyword") or "keyword"
     query = (getattr(payload, "query", "") or "").strip()
@@ -335,7 +335,7 @@ async def _fetch_list(
         "isSearchAiScene": 0,
         "limit": FETCH_LIMIT,
     }
-    context = {"author": ""}
+    context: dict[str, Any] = {"author": ""}
     category = str(getattr(payload, "category", "") or "").strip()
     if mode == "keyword":
         if not query:
@@ -414,7 +414,7 @@ async def search(payload: Any) -> dict[str, Any]:
     start = (page - 1) * TOP_N
     page_items = sorted_items[start : start + TOP_N]
     authors = await _author_names(page_items)
-    results: list[dict[str, Any]] = []
+    results: list[YoumiMaterial] = []
     for item in page_items:
         material = _to_material(item, authors, fallback_author)
         if material:

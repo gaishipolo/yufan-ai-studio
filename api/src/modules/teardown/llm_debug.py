@@ -159,12 +159,12 @@ async def debug_options(session: AsyncSession) -> TeardownLlmDebugOptionsOut:
         )
     )
     scripts = []
-    for row in script_rows:
-        body = row.script if isinstance(row.script, dict) else {}
+    for script_row in script_rows:
+        body = script_row.script if isinstance(script_row.script, dict) else {}
         scripts.append(
             TeardownLlmDebugSampleScriptOut(
-                id=row.id,
-                report_id=row.report_id,
+                id=script_row.id,
+                report_id=script_row.report_id,
                 title=str(body.get("title") or "") or "未命名脚本",
             )
         )
@@ -397,7 +397,8 @@ def _macro_shots_from(raw_shots: list[Any]) -> list[dict[str, Any]]:
     for raw in raw_shots:
         if not isinstance(raw, dict):
             continue
-        tags = raw.get("function_tags") if isinstance(raw.get("function_tags"), list) else []
+        raw_tags = raw.get("function_tags")
+        tags: list[Any] = raw_tags if isinstance(raw_tags, list) else []
         shots.append(
             {
                 "index": raw.get("index"),
@@ -594,6 +595,7 @@ async def _script_debug_messages(
 async def _prompt_debug_messages(
     session: AsyncSession, payload: TeardownLlmDebugIn
 ) -> list[LlmMessage]:
+    brief: ScriptBriefIn | None
     if payload.script_id.strip():
         row = await session.get(TeardownScript, payload.script_id.strip())
         if row is None:
