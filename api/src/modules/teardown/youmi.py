@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -46,6 +47,8 @@ ORDER_EXPOSURE_DESC = "impression_inc_2y_desc"
 DATE_WINDOW_DAYS = 179
 TOP_N = 10
 FETCH_LIMIT = 60
+LOGIN_URL = "https://auth.youcloud.com/login?app_id=youshu"
+LOGIN_ATTEMPTS = 3
 
 _QUERIES = json.loads(
     (Path(__file__).parent / "youmi_queries.json").read_text(encoding="utf-8")
@@ -577,28 +580,492 @@ async def _cdp_eval(ws: Any, seq: list[int], expression: str) -> Any:
     return result.get("value")
 
 
+async def _cdp_send(
+    ws: Any, seq: list[int], method: str, params: dict[str, Any] | None = None
+) -> None:
+    """发送 CDP 命令但不等待回执（WebSocket 保序，用于连续输入事件）。"""
+    seq[0] += 1
+    await ws.send(json.dumps({"id": seq[0], "method": method, "params": params or {}}))
+
+
+async def _mouse_move(ws: Any, seq: list[int], x: float, y: float, *, buttons: int = 0) -> None:
+    params: dict[str, Any] = {"type": "mouseMoved", "x": round(x, 2), "y": round(y, 2)}
+    if buttons:
+        params["button"] = "left"
+        params["buttons"] = buttons
+    await _cdp_send(ws, seq, "Input.dispatchMouseEvent", params)
+
+
+async def _human_move_to(
+    ws: Any, seq: list[int], fx: float, fy: float, tx: float, ty: float
+) -> None:
+    """带弧线与缓动的鼠标移动。"""
+    steps = random.randint(7, 13)
+    ctrl_x = (fx + tx) / 2 + random.uniform(-40, 40)
+    ctrl_y = (fy + ty) / 2 + random.uniform(-30, 30)
+    for i in range(1, steps + 1):
+        t = i / steps
+        e = t * t * (3 - 2 * t)
+        x = (1 - e) ** 2 * fx + 2 * (1 - e) * e * ctrl_x + e**2 * tx
+        y = (1 - e) ** 2 * fy + 2 * (1 - e) * e * ctrl_y + e**2 * ty
+        await _mouse_move(
+            ws, seq, x + random.uniform(-0.8, 0.8), y + random.uniform(-0.8, 0.8)
+        )
+        await asyncio.sleep(random.uniform(0.008, 0.024))
+
+
 async def _click_point(ws: Any, seq: list[int], x: float, y: float) -> None:
-    await _cdp_call(
-        ws, seq, "Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y}
-    )
-    await asyncio.sleep(0.08)
-    await _cdp_call(
+    await _mouse_move(ws, seq, x + random.uniform(-1.2, 1.2), y + random.uniform(-1.2, 1.2))
+    await asyncio.sleep(random.uniform(0.05, 0.12))
+    px, py = round(x, 2), round(y, 2)
+    await _cdp_send(
         ws,
         seq,
         "Input.dispatchMouseEvent",
-        {"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
+        {
+            "type": "mousePressed",
+            "x": px,
+            "y": py,
+            "button": "left",
+            "buttons": 1,
+            "clickCount": 1,
+        },
     )
-    await asyncio.sleep(0.06)
-    await _cdp_call(
+    await asyncio.sleep(random.uniform(0.05, 0.1))
+    await _cdp_send(
         ws,
         seq,
         "Input.dispatchMouseEvent",
-        {"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1},
+        {
+            "type": "mouseReleased",
+            "x": px,
+            "y": py,
+            "button": "left",
+            "buttons": 0,
+            "clickCount": 1,
+        },
     )
+    await asyncio.sleep(0.03)
+
+
+async def _human_click(ws: Any, seq: list[int], x: float, y: float) -> None:
+    await _human_move_to(ws, seq, x - random.uniform(70, 160), y + random.uniform(-55, 55), x, y)
+    await asyncio.sleep(random.uniform(0.04, 0.1))
+    await _click_point(ws, seq, x, y)
+
+
+def _key_fields(ch: str) -> tuple[str, str, int]:
+    if ch.isdigit():
+        return ch, f"Digit{ch}", 48 + int(ch)
+    if ch == "@":
+        return "@", "Digit2", 50
+    if ch == ".":
+        return ".", "Period", 190
+    if ch.isalpha():
+        up = ch.upper()
+        return ch, f"Key{up}", ord(up)
+    if ch == " ":
+        return " ", "Space", 32
+    return ch, "", 0
+
+
+async def _human_type(ws: Any, seq: list[int], text: str) -> None:
+    """逐字符派发可信键盘事件输入文本，不打印内容。"""
+    for ch in text:
+        key, code, vk = _key_fields(ch)
+        base: dict[str, Any] = {
+            "key": key,
+            "code": code,
+            "windowsVirtualKeyCode": vk,
+            "nativeVirtualKeyCode": vk,
+        }
+        await _cdp_send(
+            ws,
+            seq,
+            "Input.dispatchKeyEvent",
+            {"type": "keyDown", **base, "text": ch, "unmodifiedText": ch},
+        )
+        await asyncio.sleep(random.uniform(0.02, 0.05))
+        await _cdp_send(ws, seq, "Input.dispatchKeyEvent", {"type": "keyUp", **base})
+        await asyncio.sleep(random.uniform(0.045, 0.12))
+        if random.random() < 0.08:
+            await asyncio.sleep(random.uniform(0.15, 0.3))
+
+
+async def _select_all(ws: Any, seq: list[int]) -> None:
+    ctrl: dict[str, Any] = {
+        "key": "Control",
+        "code": "ControlLeft",
+        "windowsVirtualKeyCode": 17,
+        "nativeVirtualKeyCode": 17,
+    }
+    key_a: dict[str, Any] = {
+        "key": "a",
+        "code": "KeyA",
+        "windowsVirtualKeyCode": 65,
+        "nativeVirtualKeyCode": 65,
+    }
+    await _cdp_send(
+        ws, seq, "Input.dispatchKeyEvent", {"type": "keyDown", **ctrl, "modifiers": 2}
+    )
+    await asyncio.sleep(0.03)
+    await _cdp_send(
+        ws, seq, "Input.dispatchKeyEvent", {"type": "keyDown", **key_a, "modifiers": 2}
+    )
+    await asyncio.sleep(0.03)
+    await _cdp_send(ws, seq, "Input.dispatchKeyEvent", {"type": "keyUp", **key_a, "modifiers": 2})
+    await asyncio.sleep(0.03)
+    await _cdp_send(ws, seq, "Input.dispatchKeyEvent", {"type": "keyUp", **ctrl})
+    await asyncio.sleep(0.04)
+
+
+_FIELDS_JS = (
+    "(() => {"
+    " const inputs = Array.from(document.querySelectorAll('input'))"
+    ".filter((el) => el.offsetWidth || el.offsetHeight);"
+    " const pw = inputs.find((el) => el.type === 'password');"
+    " const acct = inputs.find((el) => el.type === 'text'"
+    "  && /手机号|邮箱|账号|请输入/.test(el.placeholder || ''));"
+    " if (!pw || !acct) return '';"
+    " const c = (el) => { const r = el.getBoundingClientRect();"
+    "  return {x: r.x + r.width/2, y: r.y + r.height/2}; };"
+    " return JSON.stringify({acct: c(acct), pw: c(pw)});"
+    "})()"
+)
+
+_AGREE_JS = (
+    "(() => {"
+    " const boxes = Array.from(document.querySelectorAll('input[type=checkbox]'));"
+    " const agree = boxes.find((el) =>"
+    "  ((el.closest('label') || el.parentElement)?.innerText || '').includes('协议'));"
+    " if (!agree) return 'none';"
+    " if (agree.checked) return 'checked';"
+    " const r = agree.getBoundingClientRect();"
+    " if (r.width && r.height) {"
+    "  return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2});"
+    " }"
+    " const lab = agree.closest('label') || agree.parentElement;"
+    " if (!lab) return 'none';"
+    " const lr = lab.getBoundingClientRect();"
+    " return JSON.stringify({x: lr.x + 10, y: lr.y + lr.height/2});"
+    "})()"
+)
+
+_AGREE_CHECKED_JS = (
+    "(() => { const boxes = Array.from(document.querySelectorAll('input[type=checkbox]'));"
+    " const agree = boxes.find((el) =>"
+    "  ((el.closest('label') || el.parentElement)?.innerText || '').includes('协议'));"
+    " return !!(agree && agree.checked); })()"
+)
+
+_SLIDER_GEOM_JS = (
+    "(() => {"
+    " const el = document.querySelector('#aliyunCaptcha-sliding-slider');"
+    " if (!el || !(el.offsetWidth || el.offsetHeight)) return '';"
+    " const body = document.querySelector('#aliyunCaptcha-sliding-body') || el.parentElement;"
+    " if (!body) return '';"
+    " const r = el.getBoundingClientRect();"
+    " const tr = body.getBoundingClientRect();"
+    " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2,"
+    "  toX: tr.x + tr.width - r.width/2});"
+    "})()"
+)
+
+_LOGIN_STATE_JS = (
+    "(() => {"
+    " const body = document.body ? (document.body.innerText || '') : '';"
+    " const slider = document.querySelector('#aliyunCaptcha-sliding-slider');"
+    " const textEl = document.querySelector('#aliyunCaptcha-sliding-text');"
+    " const sliderText = textEl ? (textEl.textContent || '').trim() : '';"
+    " return JSON.stringify({"
+    "  url: location.href,"
+    "  sliderVisible: !!(slider && (slider.offsetWidth || slider.offsetHeight)),"
+    "  sliderText,"
+    "  failed: /滑块验证不通过|验证失败|请刷新页面重试|请先完成滑块验证/.test(body),"
+    "  hasForm: !!document.querySelector('input[type=password]'),"
+    "  verifying: /登录中/.test(body)"
+    " });"
+    "})()"
+)
+
+
+async def _click_text(ws: Any, seq: list[int], selector: str, text: str) -> bool:
+    js = (
+        "(() => {"
+        f" const els = Array.from(document.querySelectorAll({json.dumps(selector)}))"
+        ".filter((el) => (el.offsetWidth || el.offsetHeight)"
+        f" && (el.textContent || '').trim() === {json.dumps(text)});"
+        " const el = els[0]; if (!el) return '';"
+        " const r = el.getBoundingClientRect();"
+        " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2});"
+        "})()"
+    )
+    val = await _cdp_eval(ws, seq, js)
+    if not val:
+        return False
+    pt = json.loads(str(val))
+    await _human_click(ws, seq, pt["x"], pt["y"])
+    return True
+
+
+async def _wait_login_form(ws: Any, seq: list[int]) -> bool:
+    """等待登录页出现密码表单；若先出现产品选择列表则点击「有米有数」。"""
+    picked = False
+    for _ in range(60):
+        st = json.loads(
+            str(
+                await _cdp_eval(
+                    ws,
+                    seq,
+                    "JSON.stringify({ready: document.readyState,"
+                    " form: !!document.querySelector('input[type=password]'),"
+                    " items: document.querySelectorAll('.product-list-dialog__list__item')"
+                    ".length})",
+                )
+                or "{}"
+            )
+        )
+        if st.get("form"):
+            return True
+        if not picked and st.get("ready") == "complete" and int(st.get("items") or 0) >= 2:
+            picked = True
+            rect = await _cdp_eval(
+                ws,
+                seq,
+                "(() => { const el = Array.from("
+                "document.querySelectorAll('.product-list-dialog__list__item'))[1];"
+                " if (!el) return ''; const r = el.getBoundingClientRect();"
+                " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2}); })()",
+            )
+            if rect:
+                pt = json.loads(str(rect))
+                await _click_point(ws, seq, pt["x"], pt["y"])
+                await asyncio.sleep(2.0)
+                continue
+        await asyncio.sleep(0.35)
+    return False
+
+
+async def _switch_login_mode(ws: Any, seq: list[int], account: str) -> None:
+    if await _click_text(ws, seq, ".toggle-btn", "密码登录"):
+        await asyncio.sleep(random.uniform(0.5, 0.9))
+    if "@" in account and await _click_text(ws, seq, ".tab", "邮箱登录"):
+        await asyncio.sleep(random.uniform(0.4, 0.8))
+
+
+async def _fill_credentials(ws: Any, seq: list[int], account: str, password: str) -> bool:
+    """真实点击输入框并逐字键入账号密码，再勾选协议。"""
+    fields = ""
+    for _ in range(14):
+        fields = str(await _cdp_eval(ws, seq, _FIELDS_JS) or "")
+        if fields:
+            break
+        await asyncio.sleep(0.35)
+    if not fields:
+        return False
+    pts = json.loads(fields)
+    await _human_click(ws, seq, pts["acct"]["x"], pts["acct"]["y"])
+    await asyncio.sleep(random.uniform(0.12, 0.25))
+    await _select_all(ws, seq)
+    await _human_type(ws, seq, account)
+    await asyncio.sleep(random.uniform(0.2, 0.45))
+    await _human_click(ws, seq, pts["pw"]["x"], pts["pw"]["y"])
+    await asyncio.sleep(random.uniform(0.12, 0.25))
+    await _select_all(ws, seq)
+    await _human_type(ws, seq, password)
+    await asyncio.sleep(random.uniform(0.2, 0.4))
+    val = await _cdp_eval(ws, seq, _AGREE_JS)
+    if val and val not in ("none", "checked"):
+        pt = json.loads(str(val))
+        await _human_click(ws, seq, pt["x"], pt["y"])
+        await asyncio.sleep(0.15)
+    if not await _cdp_eval(ws, seq, _AGREE_CHECKED_JS):
+        await _cdp_eval(
+            ws,
+            seq,
+            "(() => { const boxes = Array.from(document.querySelectorAll("
+            "'input[type=checkbox]'));"
+            " const agree = boxes.find((el) =>"
+            "  ((el.closest('label') || el.parentElement)?.innerText || '').includes('协议'));"
+            " if (agree && !agree.checked) agree.click(); return true; })()",
+        )
+    return True
+
+
+async def _ws_has_session(ws: Any, seq: list[int]) -> bool:
+    resp = await _cdp_call(ws, seq, "Network.getAllCookies")
+    cookies = (resp.get("result") or {}).get("cookies") or []
+    return any(
+        c.get("name") == "sessionId"
+        and c.get("value")
+        and "youcloud" in (c.get("domain") or "")
+        for c in cookies
+    )
+
+
+async def _wait_slider_result(ws: Any, seq: list[int], wait_sec: float = 6.0) -> str:
+    """松手后等待滑块校验：passed / failed / timeout。"""
+    end = asyncio.get_event_loop().time() + wait_sec
+    while asyncio.get_event_loop().time() < end:
+        st = json.loads(str(await _cdp_eval(ws, seq, _LOGIN_STATE_JS) or "{}"))
+        if st.get("failed"):
+            return "failed"
+        if not st.get("sliderVisible") or "验证通过" in str(st.get("sliderText") or ""):
+            return "passed"
+        await asyncio.sleep(0.12)
+    return "timeout"
+
+
+async def _human_drag_slider(ws: Any, seq: list[int]) -> str:
+    """拟人拖动滑块：弧线靠近、缓入缓出、纵向抖动、顶过右墙回正、随机停顿。"""
+    geom = ""
+    for _ in range(15):
+        geom = str(await _cdp_eval(ws, seq, _SLIDER_GEOM_JS) or "")
+        if geom:
+            break
+        await asyncio.sleep(0.3)
+    if not geom:
+        return "missing"
+    g = json.loads(geom)
+    sx = g["x"] + random.uniform(-2, 2)
+    sy = g["y"] + random.uniform(-2, 2)
+    ex = g["toX"]
+    fx = sx - random.uniform(120, 240)
+    fy = sy + random.uniform(-55, 55)
+    await _human_move_to(
+        ws, seq, fx - random.uniform(80, 160), fy + random.uniform(-40, 40), fx, fy
+    )
+    await _human_move_to(ws, seq, fx, fy, sx, sy)
+    await asyncio.sleep(random.uniform(0.12, 0.26))
+    await _cdp_send(
+        ws,
+        seq,
+        "Input.dispatchMouseEvent",
+        {
+            "type": "mousePressed",
+            "x": round(sx, 2),
+            "y": round(sy, 2),
+            "button": "left",
+            "buttons": 1,
+            "clickCount": 1,
+        },
+    )
+    await asyncio.sleep(random.uniform(0.05, 0.11))
+    dist = (ex + random.uniform(18, 30)) - sx
+    settle = ex + random.uniform(-1.5, 1.5)
+    dur = random.uniform(0.8, 1.35)
+    pauses = sorted(random.uniform(0.2, 0.8) for _ in range(random.randint(1, 2)))
+    paused = [False] * len(pauses)
+    elapsed = 0.0
+    y = sy
+    yv = 0.0
+    while elapsed < dur:
+        dt = random.uniform(0.006, 0.017)
+        if random.random() < 0.07:
+            dt += random.uniform(0.012, 0.03)
+        elapsed = min(dur, elapsed + dt)
+        p = elapsed / dur
+        e = 4 * p**3 if p < 0.5 else 1 - ((-2 * p + 2) ** 3) / 2
+        x = sx + dist * e + random.uniform(-1.2, 1.2) * (1 - p)
+        yv = yv * 0.7 + random.uniform(-0.9, 0.9)
+        y = sy + max(-1.7, min(1.7, (y - sy) * 0.8 + yv * 0.35))
+        await _mouse_move(ws, seq, x, y, buttons=1)
+        await asyncio.sleep(dt)
+        for i, at in enumerate(pauses):
+            if not paused[i] and p >= at:
+                paused[i] = True
+                await asyncio.sleep(random.uniform(0.025, 0.065))
+    top = sx + dist
+    steps = random.randint(4, 7)
+    for i in range(1, steps + 1):
+        x = top + (settle - top) * i / steps
+        await _mouse_move(ws, seq, x, sy + random.uniform(-0.6, 0.6), buttons=1)
+        await asyncio.sleep(random.uniform(0.008, 0.02))
+    await asyncio.sleep(random.uniform(0.08, 0.17))
+    await _cdp_send(
+        ws,
+        seq,
+        "Input.dispatchMouseEvent",
+        {
+            "type": "mouseReleased",
+            "x": round(settle, 2),
+            "y": round(sy, 2),
+            "button": "left",
+            "buttons": 0,
+            "clickCount": 1,
+        },
+    )
+    return await _wait_slider_result(ws, seq)
+
+
+async def _click_login_button(ws: Any, seq: list[int]) -> bool:
+    val = await _cdp_eval(
+        ws,
+        seq,
+        "(() => { const els = Array.from(document.querySelectorAll('div, button, span'))"
+        ".filter((el) => (el.offsetWidth || el.offsetHeight)"
+        " && (el.textContent || '').trim() === '登录' && el.children.length <= 1);"
+        " const el = els[els.length - 1]; if (!el) return '';"
+        " const r = el.getBoundingClientRect();"
+        " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2}); })()",
+    )
+    if not val:
+        return False
+    pt = json.loads(str(val))
+    await _human_click(ws, seq, pt["x"], pt["y"])
+    return True
+
+
+async def _finish_login(ws: Any, seq: list[int]) -> bool:
+    """滑块通过后等待登录完成；页面未自动提交时点击「登录」。"""
+    loop = asyncio.get_event_loop()
+    tried = False
+    started = loop.time()
+    end = started + 15
+    while loop.time() < end:
+        if await _ws_has_session(ws, seq):
+            return True
+        st = json.loads(str(await _cdp_eval(ws, seq, _LOGIN_STATE_JS) or "{}"))
+        if "console.youshu.youcloud.com" in str(st.get("url") or ""):
+            return True
+        if st.get("failed"):
+            return False
+        if (
+            not tried
+            and st.get("hasForm")
+            and not st.get("verifying")
+            and loop.time() - started > 1.0
+        ):
+            tried = True
+            await _click_login_button(ws, seq)
+        await asyncio.sleep(0.15)
+    return False
+
+
+async def _wait_fresh_document(ws: Any, seq: list[int]) -> None:
+    """刷新登录页后等待新文档加载完成（用一次性标记区分旧文档）。"""
+    for _ in range(50):
+        await asyncio.sleep(0.3)
+        raw = await _cdp_eval(
+            ws,
+            seq,
+            "JSON.stringify({mark: typeof window.__ymReload,"
+            " ready: document.readyState, url: location.href})",
+        )
+        try:
+            st = json.loads(str(raw or "{}"))
+        except ValueError:
+            continue
+        if (
+            st.get("mark") == "undefined"
+            and st.get("ready") == "complete"
+            and "auth.youcloud.com" in str(st.get("url") or "")
+        ):
+            return
 
 
 async def _auto_login() -> bool:
-    """打开有米有数登录页，使用配置的账号密码自动登录（支持滑块拖动）。"""
+    """打开有米有数登录页，使用配置的账号密码自动登录（拟人输入与滑块拖拽）。"""
     account = _setting("YOUMI_ACCOUNT")
     password = _setting("YOUMI_PASSWORD")
     if not account or not password:
@@ -607,9 +1074,7 @@ async def _auto_login() -> bool:
     target_id = ""
     try:
         async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.put(
-                cdp_url() + "/json/new?https://auth.youcloud.com/login?app_id=youshu"
-            )
+            resp = await client.put(cdp_url() + "/json/new?" + LOGIN_URL)
             target = resp.json()
             target_id = str(target.get("id") or "")
             ws_url = str(target.get("webSocketDebuggerUrl") or "")
@@ -617,161 +1082,35 @@ async def _auto_login() -> bool:
             return False
         seq = [0]
         async with websockets.connect(ws_url, max_size=20_000_000, open_timeout=10) as ws:
-            for _ in range(30):
-                if await _cdp_eval(ws, seq, "document.readyState") == "complete":
-                    break
-                await asyncio.sleep(0.4)
-            has_form = await _cdp_eval(ws, seq, "!!document.querySelector('input[type=password]')")
-            if not has_form:
-                for _ in range(20):
-                    cnt = await _cdp_eval(
-                        ws,
-                        seq,
-                        "document.querySelectorAll('.product-list-dialog__list__item').length",
-                    )
-                    if cnt and int(cnt) >= 2:
-                        break
-                    await asyncio.sleep(0.4)
-                rect_val = await _cdp_eval(
-                    ws,
-                    seq,
-                    "(() => { const el = Array.from("
-                    "document.querySelectorAll('.product-list-dialog__list__item'))[1];"
-                    " if (!el) return ''; const r = el.getBoundingClientRect();"
-                    " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2}); })()",
-                )
-                if rect_val:
-                    pt = json.loads(str(rect_val))
-                    await _click_point(ws, seq, pt["x"], pt["y"])
-                    await asyncio.sleep(2.5)
-            clicked = await _cdp_eval(
-                ws,
-                seq,
-                "(() => { const els = Array.from(document.querySelectorAll('.toggle-btn'))"
-                ".filter((e) => (e.textContent||'').trim() === '密码登录');"
-                " if (els.length) { els[0].click(); return true; } return false; })()",
-            )
-            if clicked:
-                await asyncio.sleep(0.8)
-            if "@" in account:
-                await _cdp_eval(
-                    ws,
-                    seq,
-                    "(() => { const tabs = Array.from(document.querySelectorAll('.tab'))"
-                    ".filter((e) => (e.textContent||'').trim() === '邮箱登录');"
-                    " if (tabs.length) tabs[0].click(); return true; })()",
-                )
-                await asyncio.sleep(0.6)
-            for _ in range(12):
-                if await _cdp_eval(ws, seq, "!!document.querySelector('input[type=password]')"):
-                    break
-                await asyncio.sleep(0.4)
-            fill_js = (
-                "(() => {"
-                " const setVal = (el, val) => {"
-                "   const setter = Object.getOwnPropertyDescriptor("
-                "HTMLInputElement.prototype, 'value').set;"
-                "   setter.call(el, val);"
-                "   el.dispatchEvent(new Event('input', { bubbles: true }));"
-                "   el.dispatchEvent(new Event('change', { bubbles: true }));"
-                " };"
-                " const inputs = Array.from(document.querySelectorAll('input'))"
-                ".filter((el) => el.offsetWidth || el.offsetHeight);"
-                " const pw = inputs.find((el) => el.type === 'password');"
-                " const acct = inputs.find((el) => el.type === 'text'"
-                "   && /手机号|邮箱|账号|请输入/.test(el.placeholder || ''));"
-                " if (!pw || !acct) return 'missing';"
-                f" setVal(acct, {json.dumps(account)});"
-                f" setVal(pw, {json.dumps(password)});"
-                " const boxes = Array.from(document.querySelectorAll('input[type=checkbox]'))"
-                ".filter((el) => el.offsetWidth || el.offsetHeight);"
-                " const agree = boxes.find((el) =>"
-                "   ((el.closest('label') || el.parentElement)?.innerText || '').includes('协议'));"
-                " if (agree && !agree.checked) agree.click();"
-                " return 'filled';"
-                "})()"
-            )
-            if await _cdp_eval(ws, seq, fill_js) != "filled":
-                logger.warning("有米云自动登录：未找到账号或密码输入框")
-                return False
-            await asyncio.sleep(0.4)
-            login_rect = await _cdp_eval(
-                ws,
-                seq,
-                "(() => { const els = Array.from(document.querySelectorAll('div, button, span'))"
-                ".filter((el) => (el.offsetWidth || el.offsetHeight)"
-                " && (el.textContent || '').trim() === '登录' && el.children.length <= 1);"
-                " const el = els[els.length - 1]; if (!el) return '';"
-                " const r = el.getBoundingClientRect();"
-                " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2}); })()",
-            )
-            login_pt = json.loads(str(login_rect)) if login_rect else None
-            if login_pt:
-                await _click_point(ws, seq, login_pt["x"], login_pt["y"])
-            await asyncio.sleep(1.5)
-            for _ in range(2):
-                slider_val = await _cdp_eval(
-                    ws,
-                    seq,
-                    "(() => { const el = document.querySelector('.aliyunCaptcha-sliding-slider');"
-                    " if (!el || !(el.offsetWidth || el.offsetHeight)) return '';"
-                    " const track = el.closest('[class*=track]') || el.parentElement;"
-                    " if (!track) return ''; const r = el.getBoundingClientRect();"
-                    " const tr = track.getBoundingClientRect();"
-                    " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2,"
-                    " toX: tr.x + tr.width - 4}); })()",
-                )
-                if not slider_val:
-                    break
-                sp = json.loads(str(slider_val))
-                await _cdp_call(
-                    ws, seq, "Input.dispatchMouseEvent",
-                    {"type": "mouseMoved", "x": sp["x"], "y": sp["y"]},
-                )
-                await _cdp_call(
-                    ws, seq, "Input.dispatchMouseEvent",
-                    {
-                        "type": "mousePressed", "x": sp["x"], "y": sp["y"],
-                        "button": "left", "buttons": 1, "clickCount": 1,
-                    },
-                )
-                steps = 12
-                for step in range(1, steps + 1):
-                    nx = sp["x"] + (sp["toX"] - sp["x"]) * step / steps
-                    await _cdp_call(
-                        ws, seq, "Input.dispatchMouseEvent",
-                        {
-                            "type": "mouseMoved", "x": nx, "y": sp["y"],
-                            "button": "left", "buttons": 1,
-                        },
-                    )
-                    await asyncio.sleep(0.03)
-                await _cdp_call(
-                    ws, seq, "Input.dispatchMouseEvent",
-                    {
-                        "type": "mouseReleased", "x": sp["toX"], "y": sp["y"],
-                        "button": "left", "buttons": 0, "clickCount": 1,
-                    },
-                )
-                await asyncio.sleep(2)
-                still = await _cdp_eval(ws, seq, "!!document.querySelector('input[type=password]')")
-                if still and login_pt:
-                    await _click_point(ws, seq, login_pt["x"], login_pt["y"])
-                    await asyncio.sleep(1.5)
-            for _ in range(25):
-                cookies_resp = await _cdp_call(ws, seq, "Network.getAllCookies")
-                cookies = (cookies_resp.get("result") or {}).get("cookies") or []
-                if any(
-                    c.get("name") == "sessionId"
-                    and c.get("value")
-                    and "youcloud" in (c.get("domain") or "")
-                    for c in cookies
-                ):
+            with contextlib.suppress(Exception):
+                await _cdp_call(ws, seq, "Emulation.setFocusEmulationEnabled", {"enabled": True})
+            with contextlib.suppress(Exception):
+                await _cdp_call(ws, seq, "Page.bringToFront")
+            for attempt in range(1, LOGIN_ATTEMPTS + 1):
+                if attempt > 1:
+                    with contextlib.suppress(Exception):
+                        await _cdp_eval(ws, seq, "window.__ymReload = 1")
+                        await _cdp_call(ws, seq, "Page.navigate", {"url": LOGIN_URL})
+                    await _wait_fresh_document(ws, seq)
+                if not await _wait_login_form(ws, seq):
+                    logger.warning("有米云自动登录：第%d次未进入登录页", attempt)
+                    continue
+                await _switch_login_mode(ws, seq, account)
+                if not await _fill_credentials(ws, seq, account, password):
+                    logger.warning("有米云自动登录：第%d次未找到账号或密码输入框", attempt)
+                    continue
+                captcha = await _human_drag_slider(ws, seq)
+                if captcha == "missing":
+                    logger.warning("有米云自动登录：第%d次未找到滑块", attempt)
+                    continue
+                if captcha in ("failed", "timeout"):
+                    logger.info("有米云自动登录：第%d次滑块未通过（%s），重试", attempt, captcha)
+                    continue
+                if await _finish_login(ws, seq):
+                    logger.info("有米云自动登录成功（第%d次）", attempt)
                     return True
-                if "console.youshu.youcloud.com" in str(await _cdp_eval(ws, seq, "location.href")):
-                    return True
-                await asyncio.sleep(0.6)
-            logger.warning("有米云自动登录超时（可能需要人工验证）")
+                logger.info("有米云自动登录：第%d次校验未通过，重试", attempt)
+            logger.warning("有米云自动登录失败（已重试%d次，可能需要人工验证）", LOGIN_ATTEMPTS)
             return False
     except Exception as exc:  # noqa: BLE001
         logger.warning("有米云自动登录异常: %s", exc)
