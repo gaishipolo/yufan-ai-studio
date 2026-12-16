@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { RefreshCw, Search, Upload } from 'lucide-react';
+import { Play, RefreshCw, Search, Upload } from 'lucide-react';
 import { Button, Chip, CoverImage, Modal, Notice, Select, Tabs, TextInput } from '@/shared/ui';
 import { toast } from '@/shared/lib/toast';
 import {
   useSetYoumiStatus,
   useUploadCreative,
   useYoumiImport,
+  useYoumiPreview,
   useYoumiSearch,
   useYoumiStatus,
 } from '@/entities/teardown/api/teardown.queries';
@@ -45,6 +46,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const search = useYoumiSearch();
   const importMut = useYoumiImport();
   const upload = useUploadCreative();
+  const previewMut = useYoumiPreview();
 
   const [mode, setMode] = useState<YoumiSearchMode>('competitor');
   const [competitorQuery, setCompetitorQuery] = useState('');
@@ -66,6 +68,8 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
     failed: { name: string; message: string }[];
   } | null>(null);
   const [importedIds, setImportedIds] = useState<Set<string>>(new Set());
+  const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
+  const [previewingId, setPreviewingId] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const status: YoumiStatus = statusQ.data?.status ?? 'connected';
@@ -129,6 +133,24 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
     }
   };
 
+  const doPreview = async (item: { externalId: string; title: string }) => {
+    if (previewingId) return;
+    setPreviewingId(item.externalId);
+    try {
+      const res = await previewMut.mutateAsync({
+        externalId: item.externalId,
+        mode,
+        query: currentQuery,
+        type: mode === 'competitor' ? competitorType : undefined,
+      });
+      setPreview({ url: res.url, title: item.title });
+    } catch (e) {
+      toast(errMsg(e, '视频预览加载失败，请稍后重试'), 'error');
+    } finally {
+      setPreviewingId('');
+    }
+  };
+
   const doUpload = async (fileList: FileList | null) => {
     const files = Array.from(fileList ?? []);
     if (!files.length || uploading) return;
@@ -169,7 +191,8 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="新建拆解" width={980}>
+    <>
+      <Modal open={open} onClose={onClose} title="新建拆解" width={980}>
       <div className="flex flex-col gap-4 p-4.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-meta text-ink-mute">有米云</span>
@@ -305,6 +328,20 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
                           </p>
                           <p className="mt-0.5 text-meta text-gold-deep">{r.metrics}</p>
                           <div className="mt-1.5 flex items-center gap-2">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon={<Play size={12} />}
+                              loading={previewingId === r.externalId}
+                              disabled={Boolean(previewingId)}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                void doPreview(r);
+                              }}
+                            >
+                              预览
+                            </Button>
                             {already ? (
                               <Chip tone="ok">已导入</Chip>
                             ) : (
@@ -409,6 +446,29 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
           </div>
         </div>
       </div>
-    </Modal>
+      </Modal>
+
+      <Modal
+        open={preview !== null}
+        onClose={() => setPreview(null)}
+        title={preview?.title ?? '视频预览'}
+        width={720}
+      >
+        {preview && (
+          <div className="p-3">
+            <video
+              key={preview.url}
+              src={preview.url}
+              controls
+              autoPlay
+              playsInline
+              className="max-h-[70vh] w-full rounded-lg bg-black"
+            >
+              <track kind="captions" />
+            </video>
+          </div>
+        )}
+      </Modal>
+    </>
   );
 }

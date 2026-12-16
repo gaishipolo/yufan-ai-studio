@@ -457,3 +457,21 @@ async def fetch_video_bytes(material: YoumiMaterial) -> bytes:
         if material.source_url:
             return await _download_video(material.source_url)
         raise
+
+
+async def prepare_preview_url(payload: Any, external_id: str) -> tuple[str, str]:
+    """把素材视频下载缓存到本地存储并返回同源可播放签名地址。"""
+    material = await find_material(payload, external_id)
+    if material is None:
+        raise BadRequest("有米云未找到该素材")
+    if not material.video_url:
+        raise BadRequest("该素材没有可播放的视频地址")
+    storage = get_storage()
+    key = f"teardown/youmi-videos/{material.external_id}.mp4"
+    if not await storage.exists(key):
+        data = await fetch_video_bytes(material)
+        if len(data) > 500 * 1024 * 1024:
+            raise BadRequest("该素材视频超过 500MB，暂不支持在线预览")
+        await storage.put(key, data, content_type="video/mp4")
+    url = await storage.presigned_download_url(key, expires_in=6 * 3600)
+    return url, material.title

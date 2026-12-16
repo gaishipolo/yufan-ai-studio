@@ -54,6 +54,8 @@ from modules.teardown.schema import (
     TeardownUpdatedOut,
     TeardownYoumiImportIn,
     TeardownYoumiImportOut,
+    TeardownYoumiPreviewIn,
+    TeardownYoumiPreviewOut,
     TeardownYoumiSearchIn,
     TeardownYoumiSearchOut,
     TeardownYoumiStatusIn,
@@ -544,6 +546,17 @@ async def import_youmi(
     payload: TeardownYoumiImportIn, service: TeardownServiceDep, actor: TeardownManageDep
 ) -> ApiResponse[TeardownYoumiImportOut]:
     return ApiResponse.ok(await service.import_youmi(actor, payload))
+
+
+@router.post(
+    "/creative/youmi/preview",
+    summary="有米云素材视频预览（缓存并返回可播放地址）",
+    dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
+)
+async def preview_youmi(
+    payload: TeardownYoumiPreviewIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownYoumiPreviewOut]:
+    return ApiResponse.ok(await service.youmi_preview(payload))
 
 
 # ---------------- 手机看片地址 ----------------

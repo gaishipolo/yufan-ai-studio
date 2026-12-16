@@ -3565,6 +3565,21 @@ export interface TeardownYoumiImportResultOut {
   itemId?: string | null;
 }
 
+/** TeardownYoumiPreviewIn */
+export interface TeardownYoumiPreviewIn {
+  externalId: string;
+  mode?: string;
+  query?: string;
+  type?: string;
+  category?: string;
+}
+
+/** TeardownYoumiPreviewOut */
+export interface TeardownYoumiPreviewOut {
+  url?: string;
+  title?: string;
+}
+
 /** TeardownYoumiSearchIn */
 export interface TeardownYoumiSearchIn {
   mode?: string;
@@ -4816,6 +4831,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/creative/upload": CreativeItemOut;
   /** 有米云导入（下载所选素材到创意库） */
   "POST /api/v1/teardown/creative/youmi/import": TeardownYoumiImportOut;
+  /** 有米云素材视频预览（缓存并返回可播放地址） */
+  "POST /api/v1/teardown/creative/youmi/preview": TeardownYoumiPreviewOut;
   /** 有米云搜索（按曝光量取前 10 条） */
   "POST /api/v1/teardown/creative/youmi/search": TeardownYoumiSearchOut;
   /** 有米云采集状态 */

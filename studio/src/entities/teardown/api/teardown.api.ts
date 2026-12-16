@@ -83,6 +83,13 @@ export const teardownApi = {
       type?: string;
       category?: string;
     }) => api.post<{ results: YoumiImportResult[] }>(p.youmi.importItems, body, { timeout: 180_000 }),
+    previewVideo: (body: {
+      externalId: string;
+      mode?: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      category?: string;
+    }) => api.post<{ url: string; title?: string }>(p.youmi.preview, body, { timeout: 300_000 }),
   },
   products: {
     list: () => api.get<ProductWithCount[]>(p.products.list),

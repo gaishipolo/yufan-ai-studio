@@ -3,13 +3,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NewBreakdownModal } from './NewBreakdownModal';
 
-const spies = vi.hoisted(() => ({ uploadMutateAsync: vi.fn() }));
+const spies = vi.hoisted(() => ({ uploadMutateAsync: vi.fn(), previewMutateAsync: vi.fn() }));
 
 vi.mock('@/entities/teardown/api/teardown.queries', () => ({
   useYoumiStatus: () => ({ data: { status: 'disabled' } }),
   useSetYoumiStatus: () => ({ mutate: vi.fn(), isPending: false }),
   useYoumiSearch: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useYoumiPreview: () => ({ mutateAsync: spies.previewMutateAsync, isPending: false }),
   useUploadCreative: () => ({ mutateAsync: spies.uploadMutateAsync, isPending: false }),
 }));
 

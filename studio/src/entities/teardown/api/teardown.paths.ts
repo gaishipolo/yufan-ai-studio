@@ -18,6 +18,7 @@ export const teardownPaths = {
     status: P + '/creative/youmi/status',
     search: P + '/creative/youmi/search',
     importItems: P + '/creative/youmi/import',
+    preview: P + '/creative/youmi/preview',
   },
   products: {
     list: P + '/products',

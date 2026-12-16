@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **290** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **291** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 66 | 见下方 `4.8` |
-| 创意拆解 | 50 | 见下方 `4.9` |
+| 创意拆解 | 51 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 48 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3414,7 +3414,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（50 个）
+### 4.9 创意拆解（51 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3434,6 +3434,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/creative/items/{item_id}/classification` | 更新创意视频归类 | 🔒 |
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/youmi/import` | 有米云导入（下载所选素材到创意库） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/youmi/preview` | 有米云素材视频预览（缓存并返回可播放地址） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（按曝光量取前 10 条） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
@@ -3904,6 +3905,27 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `results` | `TeardownYoumiImportResultOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/creative/youmi/preview`
+
+**有米云素材视频预览（缓存并返回可播放地址）**
+
+**请求体** `TeardownYoumiPreviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `externalId` | `string` | 是 |  |
+| `mode` | `string` | 否 |  |
+| `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownYoumiPreviewOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `url` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/youmi/search`
 
@@ -11472,6 +11494,23 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `externalId` | `string` | 是 |  |
 | `status` | `string` | 否 |  |
 | `itemId` | `string \| null` | 否 |  |
+
+### `TeardownYoumiPreviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `externalId` | `string` | 是 |  |
+| `mode` | `string` | 否 |  |
+| `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+
+### `TeardownYoumiPreviewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `url` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
 
 ### `TeardownYoumiSearchIn`
 

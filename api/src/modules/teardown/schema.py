@@ -412,6 +412,19 @@ class TeardownYoumiImportOut(CamelModel):
     results: list[TeardownYoumiImportResultOut] = Field(default_factory=list)
 
 
+class TeardownYoumiPreviewIn(CamelModel):
+    external_id: str
+    mode: str = "keyword"
+    query: str = ""
+    type: str = ""
+    category: str = ""
+
+
+class TeardownYoumiPreviewOut(CamelModel):
+    url: str = ""
+    title: str = ""
+
+
 # ---------------- 拆片对比 / 同款脚本 ----------------
 
 

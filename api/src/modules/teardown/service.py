@@ -98,6 +98,8 @@ from modules.teardown.schema import (
     TeardownYoumiImportIn,
     TeardownYoumiImportOut,
     TeardownYoumiImportResultOut,
+    TeardownYoumiPreviewIn,
+    TeardownYoumiPreviewOut,
     TeardownYoumiSearchIn,
     TeardownYoumiSearchOut,
     TeardownYoumiStatusIn,
@@ -1132,6 +1134,11 @@ class TeardownService:
         for item in data["items"]:
             item["imported"] = str(item.get("externalId") or "") in imported
         return TeardownYoumiSearchOut.model_validate(data)
+
+    async def youmi_preview(self, payload: TeardownYoumiPreviewIn) -> TeardownYoumiPreviewOut:
+        await self._youmi_ready()
+        url, title = await youmi.prepare_preview_url(payload, payload.external_id.strip())
+        return TeardownYoumiPreviewOut(url=url, title=title)
 
     async def import_youmi(
         self, actor: CurrentUser, payload: TeardownYoumiImportIn

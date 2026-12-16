@@ -135,6 +135,18 @@ export function useYoumiSearch() {
   });
 }
 
+export function useYoumiPreview() {
+  return useMutation({
+    mutationFn: (body: {
+      externalId: string;
+      mode?: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      category?: string;
+    }) => teardownApi.youmi.previewVideo(body),
+  });
+}
+
 export function useYoumiImport() {
   const qc = useQueryClient();
   return useMutation({
