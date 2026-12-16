@@ -869,21 +869,28 @@ async def run_pipeline(
         }
         for s in shots
     ]
-    parsed, tokens = await _call_json_retry(
-        macro_cfg.model,
-        _macro_messages(
-            duration_sec=duration,
-            shots=macro_shots,
-            spec=template_spec,
-            structure_tags=structure_tags,
-            video_groups=video_groups,
-            system_prompt=macro_cfg.system_prompt,
-            user_prompt_template=macro_cfg.user_prompt_template,
-        ),
-        max_tokens=macro_cfg.max_tokens,
-        deadline=deadline,
-        temperature=macro_cfg.temperature,
-    )
+    try:
+        parsed, tokens = await _call_json_retry(
+            macro_cfg.model,
+            _macro_messages(
+                duration_sec=duration,
+                shots=macro_shots,
+                spec=template_spec,
+                structure_tags=structure_tags,
+                video_groups=video_groups,
+                system_prompt=macro_cfg.system_prompt,
+                user_prompt_template=macro_cfg.user_prompt_template,
+            ),
+            max_tokens=macro_cfg.max_tokens,
+            deadline=deadline,
+            temperature=macro_cfg.temperature,
+            retry_hint=(
+                "请精简整条字段与段落描述的文字，只输出一个 JSON 对象并确保完整闭合"
+                "（上次因输出过长被截断）。"
+            ),
+        )
+    except ValueError as exc:
+        raise PipelineError(f"整条综合失败：{exc}") from exc
     usage += tokens
 
     segments = _normalize_structure(parsed.get("structureSegments"), duration, structure_tags)

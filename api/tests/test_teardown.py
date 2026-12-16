@@ -1869,6 +1869,7 @@ def test_teardown_llm_settings_defaults_save_and_runtime(
                 assert all(not s.customized and s.settings.model == "" for s in states.values())
                 assert states["translate"].settings.system_prompt.startswith("你是翻译助手")
                 assert "{{lines_json}}" in states["translate"].settings.user_prompt_template
+                assert states["macro"].settings.max_tokens == 8000
                 saved = await save_feature_state(
                     session,
                     "translate",

@@ -315,7 +315,8 @@ FEATURES: tuple[FeatureSpec, ...] = (
             ),
             ("output_shape", "期望输出 JSON 示例（structureSegments / videoFields / videoTags）"),
         ),
-        default_max_tokens=4000,
+        # 整条综合要汇总全部镜头的结构、整条字段与标签；镜头多时 4000 容易被截断
+        default_max_tokens=8000,
     ),
     FeatureSpec(
         key="compare",
