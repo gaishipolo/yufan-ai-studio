@@ -125,6 +125,8 @@ export const teardownApi = {
   reports: {
     listByItem: (itemId: string) => api.get<TeardownReportView[]>(p.reports.listByItem(itemId)),
     get: (id: string) => api.get<TeardownReportView>(p.reports.item(id)),
+    /* 继续拆解：仅失败报告可续跑（复用已完成的转写与逐镜头结果），原地续跑 */
+    resume: (id: string) => api.post<TeardownReportView>(p.reports.resume(id), {}),
     create: (itemId: string, body: { templateId: string }) =>
       api.post<TeardownReportView>(p.reports.create(itemId), body),
     updateTags: (id: string, body: ReportTagUpdateInput) => api.put<TeardownReportView>(p.reports.tags(id), body),

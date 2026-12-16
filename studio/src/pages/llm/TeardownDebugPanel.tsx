@@ -48,6 +48,7 @@ interface FormState {
   userPromptTemplate: string;
   temperature: string;
   maxTokens: string;
+  concurrency: string;
 }
 
 interface BriefForm {
@@ -75,6 +76,7 @@ function formOf(feature: TeardownLlmFeatureOut): FormState {
     userPromptTemplate: feature.userPromptTemplate,
     temperature: String(feature.temperature),
     maxTokens: String(feature.maxTokens),
+    concurrency: String(feature.concurrency ?? feature.defaultConcurrency ?? 1),
   };
 }
 
@@ -205,6 +207,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     userPromptTemplate: '',
     temperature: '0.2',
     maxTokens: '4000',
+    concurrency: '1',
   });
   const [brief, setBrief] = useState<BriefForm>(EMPTY_BRIEF);
   const [localError, setLocalError] = useState('');
@@ -355,6 +358,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     userPromptTemplate: string;
     temperature: number;
     maxTokens: number;
+    concurrency: number;
   } | null => {
     if (!form.systemPrompt.trim()) {
       setLocalError('System prompt 不能为空');
@@ -374,12 +378,18 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
       setLocalError('max tokens 必须是 1–' + String(MAX_TOKENS_LIMIT) + ' 的整数');
       return null;
     }
+    const concurrency = Number(form.concurrency);
+    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {
+      setLocalError('并发数必须是 1–8 的整数');
+      return null;
+    }
     return {
       model: form.model,
       systemPrompt: form.systemPrompt,
       userPromptTemplate: form.userPromptTemplate,
       temperature,
       maxTokens,
+      concurrency,
     };
   };
 
@@ -405,7 +415,14 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
   const buildPayload = (): TeardownLlmDebugIn | null => {
     const common = parseCommon();
     if (!common) return null;
-    const payload: TeardownLlmDebugIn = { feature: featureKey, ...common };
+    const payload: TeardownLlmDebugIn = {
+      feature: featureKey,
+      model: common.model,
+      systemPrompt: common.systemPrompt,
+      userPromptTemplate: common.userPromptTemplate,
+      temperature: common.temperature,
+      maxTokens: common.maxTokens,
+    };
     const fail = (message: string): null => {
       setLocalError(message);
       return null;
@@ -545,6 +562,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
       userPromptTemplate: feature.defaultUserPromptTemplate,
       temperature: String(feature.defaultTemperature),
       maxTokens: String(feature.defaultMaxTokens),
+      concurrency: String(feature.defaultConcurrency ?? 1),
     });
     setLocalError('');
     setSaved('');
@@ -665,11 +683,27 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                 onChange={(event) => patchForm({ maxTokens: event.target.value })}
               />
             </FormField>
+            {feature.key === 'visual' && (
+              <FormField label="并发数（1–8）" htmlFor="td-llm-concurrency">
+                <TextInput
+                  id="td-llm-concurrency"
+                  type="number"
+                  min={1}
+                  max={8}
+                  step={1}
+                  value={form.concurrency}
+                  onChange={(event) => patchForm({ concurrency: event.target.value })}
+                />
+              </FormField>
+            )}
           </div>
           {feature.description && (
             <p className="mt-1 text-micro text-ink-mute">
               {feature.description}
               {feature.requiresImage ? '（需要同时标记文本 + 图片能力的模型）' : ''}
+              {feature.key === 'visual'
+                ? ' · 并发数控制同时调用视觉模型的镜头数（默认 4，上限 8；越大越快，但更容易触发上游限流）'
+                : ''}
             </p>
           )}
 

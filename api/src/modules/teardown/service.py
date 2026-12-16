@@ -1600,6 +1600,46 @@ class TeardownService:
             await self.session.commit()
         return await _report_out(row)
 
+    async def resume_report(self, report_id: str) -> ReportOut:
+        """继续拆解一条失败的报告：复用检查点里已完成的阶段与镜头，原地续跑。"""
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        if row.status in ("queued", "running"):
+            raise Conflict("该报告正在拆解中，请等待完成")
+        if row.status != "failed":
+            raise BadRequest("只有失败的拆解报告可以继续拆解；已完成的报告请重新拆解")
+        item = await self.session.get(TeardownItem, row.item_id)
+        if item is None or not item.storage_key:
+            raise BadRequest("创意视频不存在或没有可读取的源文件")
+        row.status = "queued"
+        row.stage = "preflight"
+        row.progress_pct = 0
+        row.shots_done = 0
+        row.error_message = ""
+        row.finished_at = None
+        row.updated_at = utcnow()
+        await self.session.commit()
+        await self.session.refresh(row)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=ANALYZE_JOB_NAME,
+                    payload={"reportId": row.id, "resume": True},
+                    idempotency_key=f"teardown.analyze:{row.id}:resume:{uuid.uuid4().hex[:8]}",
+                    max_attempts=1,
+                    timeout_sec=1800,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败要让报告可见地失败
+            logger.warning("继续拆解任务入队失败 report=%s: %s", row.id, exc)
+            row.status = "failed"
+            row.stage = "done"
+            row.error_message = f"任务入队失败：{exc}"[:300]
+            row.finished_at = utcnow()
+            await self.session.commit()
+        return await _report_out(row)
+
     async def batch_create_reports(self, payload: TeardownBatchReportIn) -> TeardownBatchReportOut:
         """批量开始拆解：逐个跳过不可用视频，其余创建 queued 报告并入队。"""
         item_ids = list(dict.fromkeys(i.strip() for i in payload.item_ids if i and i.strip()))

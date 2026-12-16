@@ -36,6 +36,7 @@ import {
   useClassifyCreative,
   useCompetitors,
   useCreateReport,
+  useResumeReport,
   useCreativeItem,
   useItemReports,
   useProducts,
@@ -111,6 +112,7 @@ export default function ItemDetailPage() {
   const canManage = useCan('teardown:manage');
   const canAnalyze = useCan('teardown:analyze');
   const createReport = useCreateReport();
+  const resumeReport = useResumeReport();
   const classify = useClassifyCreative();
   const addRemake = useAddRemake();
   const updateTags = useUpdateReportTags();
@@ -241,6 +243,18 @@ export default function ItemDetailPage() {
     setTemplateId(activeReport?.templateId ?? 'builtin');
     setAnalyzeError('');
     setAnalyzeOpen(true);
+  };
+
+  /* 继续拆解：仅失败报告可用，原地续跑（复用已完成的转写与逐镜头结果） */
+  const resumeAnalyze = () => {
+    if (!activeReport) return;
+    resumeReport.mutate(activeReport.id, {
+      onSuccess: () => {
+        setPlaying(false);
+        toast('已继续拆解', 'success');
+      },
+      onError: (e) => toast(e instanceof Error ? e.message : '继续拆解失败', 'error'),
+    });
   };
 
   const submitAnalyze = () => {
@@ -641,7 +655,16 @@ export default function ItemDetailPage() {
                 {activeReport?.errorMessage || '拆解过程中出现错误，请重新拆解。'}
               </Notice>
               {isDesktop && canAnalyze && (
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Play size={13} />}
+                    disabled={resumeReport.isPending}
+                    onClick={resumeAnalyze}
+                  >
+                    {resumeReport.isPending ? '继续中…' : '继续拆解'}
+                  </Button>
                   <Button size="sm" icon={<RotateCcw size={13} />} onClick={openAnalyze}>
                     重新拆解
                   </Button>

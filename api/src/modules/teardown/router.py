@@ -222,6 +222,19 @@ async def list_reports(
     return ApiResponse.ok(await service.list_reports(item_id))
 
 
+@router.post(
+    "/reports/{report_id}/resume",
+    summary="继续拆解（复用已完成阶段与镜头，仅失败报告可用）",
+    dependencies=[Depends(rate_limit("teardown.resume", limit=10))],
+)
+async def resume_report(
+    report_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.resume_report(report_id))
+
+
 @router.get("/reports/{report_id}", summary="拆解报告状态与结果")
 async def get_report(
     report_id: str,

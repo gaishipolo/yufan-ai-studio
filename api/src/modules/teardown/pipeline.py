@@ -622,6 +622,10 @@ def sync_warnings(result: dict[str, Any]) -> list[str]:
 # --------------------------------------------------------------------------- #
 # 主流程
 # --------------------------------------------------------------------------- #
+CheckpointFn = Callable[[dict[str, Any]], Awaitable[None]]
+StoreKeyframeFn = Callable[[int, bytes], Awaitable[str]]
+
+
 async def run_pipeline(
     video_path: Path,
     *,
@@ -630,8 +634,16 @@ async def run_pipeline(
     progress: ProgressFn | None = None,
     coverage_id: str = "shot",
     llm_settings: Mapping[str, FeatureState] | None = None,
+    resume: Mapping[str, Any] | None = None,
+    checkpoint: CheckpointFn | None = None,
+    store_keyframe: StoreKeyframeFn | None = None,
 ) -> PipelineOutcome:
-    """对本地视频文件跑完整拆解，返回 `result`（snake_case 字典）。"""
+    """对本地视频文件跑完整拆解，返回 result（snake_case 字典）。
+
+    支持从检查点续跑：resume 传入上次保存的检查点（探视频/切镜头/转写/翻译/已完成镜头），
+    已完成的阶段与镜头直接复用；checkpoint 在每完成一个镜头后回调保存检查点。
+    逐镜头视觉分析按 visual 功能的 concurrency（默认 4）并发调用模型。
+    """
 
     async def report(
         stage: str,
@@ -658,9 +670,131 @@ async def run_pipeline(
         raise PipelineError(str(exc)) from exc
     text_models = "/".join(dict.fromkeys([translate_cfg.model, macro_cfg.model]))
     models_label = f"视觉：{visual_cfg.model} · 文本：{text_models}"
-    await report("probing", 2, None, None, models_label)
 
-    meta = await asyncio.to_thread(probe_video, video_path)
+    saved: Mapping[str, Any] = resume if isinstance(resume, Mapping) else {}
+
+    meta: VideoMeta | None = None
+    spans: list[ShotSpan] = []
+    asr_done = False
+    language = ""
+    transcript_error = ""
+    raw_segments: list[dict[str, Any]] = []
+    translated = False
+    try:
+        usage = int(saved.get("usage") or 0)
+    except (TypeError, ValueError):
+        usage = 0
+    shots_by_index: dict[int, dict[str, Any]] = {}
+
+    async def flush() -> None:
+        if checkpoint is None:
+            return
+        await checkpoint(
+            {
+                "version": 1,
+                "models": models_label,
+                "meta": (
+                    {
+                        "duration_sec": meta.duration_sec,
+                        "width": meta.width,
+                        "height": meta.height,
+                        "fps": meta.fps,
+                        "has_audio": meta.has_audio,
+                    }
+                    if meta is not None
+                    else None
+                ),
+                "spans": [
+                    {"index": s.index, "start_sec": s.start_sec, "end_sec": s.end_sec}
+                    for s in spans
+                ],
+                "asr_done": asr_done,
+                "language": language,
+                "transcript_error": transcript_error,
+                "raw_segments": [dict(seg) for seg in raw_segments],
+                "translated": translated,
+                "shots": [shots_by_index[i] for i in sorted(shots_by_index)],
+                "usage": usage,
+            }
+        )
+
+    def saved_meta() -> VideoMeta | None:
+        raw = saved.get("meta")
+        if not isinstance(raw, Mapping):
+            return None
+        try:
+            return VideoMeta(
+                duration_sec=float(raw["duration_sec"]),
+                width=int(raw["width"]),
+                height=int(raw["height"]),
+                fps=float(raw["fps"]),
+                has_audio=bool(raw["has_audio"]),
+            )
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def saved_spans() -> list[ShotSpan] | None:
+        raw = saved.get("spans")
+        if not isinstance(raw, list) or not raw:
+            return None
+        out: list[ShotSpan] = []
+        for item in raw:
+            if not isinstance(item, Mapping):
+                return None
+            try:
+                out.append(
+                    ShotSpan(
+                        index=int(item["index"]),
+                        start_sec=float(item["start_sec"]),
+                        end_sec=float(item["end_sec"]),
+                    )
+                )
+            except (KeyError, TypeError, ValueError):
+                return None
+        return out
+
+    def saved_segments() -> list[dict[str, Any]] | None:
+        raw = saved.get("raw_segments")
+        if not isinstance(raw, list):
+            return None
+        out: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, Mapping):
+                return None
+            try:
+                seg: dict[str, Any] = {
+                    "start_sec": float(item["start_sec"]),
+                    "end_sec": float(item["end_sec"]),
+                    "original": str(item.get("original") or ""),
+                }
+            except (KeyError, TypeError, ValueError):
+                return None
+            if isinstance(item.get("zh"), str):
+                seg["zh"] = item["zh"]
+            out.append(seg)
+        return out
+
+    def saved_shots() -> dict[int, dict[str, Any]]:
+        raw = saved.get("shots")
+        out: dict[int, dict[str, Any]] = {}
+        if not isinstance(raw, list):
+            return out
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            try:
+                idx = int(item.get("index"))
+            except (TypeError, ValueError):
+                continue
+            out[idx] = dict(item)
+        return out
+
+    await report("probing", 2, None, None, models_label)
+    checkpoint_meta = saved_meta()
+    if checkpoint_meta is not None:
+        meta = checkpoint_meta
+    else:
+        meta = await asyncio.to_thread(probe_video, video_path)
     if meta.duration_sec < MIN_DURATION_SEC:
         raise PipelineError("视频时长过短，无法拆解")
     if meta.duration_sec > MAX_DURATION_SEC:
@@ -671,50 +805,70 @@ async def run_pipeline(
 
     # 1. 镜头切分
     await report("segmenting", 8, None, None, None)
-    boundaries = await asyncio.to_thread(detect_boundaries, video_path, duration)
-    spans = build_shots(boundaries, duration)
+    checkpoint_spans = saved_spans()
+    if checkpoint_spans is not None:
+        spans = checkpoint_spans
+    else:
+        boundaries = await asyncio.to_thread(detect_boundaries, video_path, duration)
+        spans = build_shots(boundaries, duration)
     total = len(spans)
     await report("segmenting", 12, 0, total, None)
+    await flush()
 
     # 2. 语音转写（本地 faster-whisper，自动识别语言）
     await report("transcribing", 15, None, total, None)
-    raw_segments: list[dict[str, Any]] = []
-    language = ""
-    transcript_error = ""
-    if meta.has_audio:
-        try:
-            with tempfile.TemporaryDirectory(prefix="teardown-asr-") as folder:
-                audio_path = Path(folder) / "audio.wav"
-                await asyncio.to_thread(extract_audio, video_path, audio_path, timeout=120.0)
-                transcriber = get_transcriber()
-                transcript = await asyncio.wait_for(
-                    asyncio.to_thread(transcriber.transcribe, audio_path, ""),
-                    timeout=600.0,
-                )
-            detected = str(getattr(transcript, "language", "") or "").strip().lower()
-            raw_segments = [
-                {
-                    "start_sec": round(float(s.start), 2),
-                    "end_sec": round(float(s.end), 2),
-                    "original": str(s.text).strip(),
-                }
-                for s in getattr(transcript, "segments", ())
-                if str(s.text).strip() and not _is_non_speech(str(s.text))
-            ]
-            if detected.startswith("zh") and raw_segments:
-                for seg in raw_segments:
-                    seg["original"] = _to_simplified(seg["original"])
-            # 纯音乐/无口播时不保留误判的语种（例如把背景音乐识别成 en）
-            language = detected if raw_segments else ""
-        except Exception as exc:  # noqa: BLE001 - ASR 失败降级为「无口播文本」，画面分析仍继续
-            transcript_error = f"口播转写失败：{exc}"
+    checkpoint_segments = saved_segments()
+    if saved.get("asr_done") is True and checkpoint_segments is not None:
+        raw_segments = checkpoint_segments
+        language = str(saved.get("language") or "")
+        transcript_error = str(saved.get("transcript_error") or "")
+        asr_done = True
+    else:
+        raw_segments = []
+        language = ""
+        transcript_error = ""
+        if meta.has_audio:
+            try:
+                with tempfile.TemporaryDirectory(prefix="teardown-asr-") as folder:
+                    audio_path = Path(folder) / "audio.wav"
+                    await asyncio.to_thread(
+                        extract_audio, video_path, audio_path, timeout=120.0
+                    )
+                    transcriber = get_transcriber()
+                    transcript = await asyncio.wait_for(
+                        asyncio.to_thread(transcriber.transcribe, audio_path, ""),
+                        timeout=600.0,
+                    )
+                detected = str(getattr(transcript, "language", "") or "").strip().lower()
+                raw_segments = [
+                    {
+                        "start_sec": round(float(s.start), 2),
+                        "end_sec": round(float(s.end), 2),
+                        "original": str(s.text).strip(),
+                    }
+                    for s in getattr(transcript, "segments", ())
+                    if str(s.text).strip() and not _is_non_speech(str(s.text))
+                ]
+                if detected.startswith("zh") and raw_segments:
+                    for seg in raw_segments:
+                        seg["original"] = _to_simplified(seg["original"])
+                # 纯音乐/无口播时不保留误判的语种（例如把背景音乐识别成 en）
+                language = detected if raw_segments else ""
+            except Exception as exc:  # noqa: BLE001 - ASR 失败降级为「无口播文本」
+                transcript_error = f"口播转写失败：{exc}"
+        asr_done = True
+    await flush()
 
     # 3. 外文翻译
     deadline = time.monotonic() + 25 * 60
-    translated = False
-    usage = 0
     await report("translating", 30, None, total, None)
-    if raw_segments:
+    if bool(saved.get("translated")):
+        translated = True
+        if raw_segments:
+            for seg in raw_segments:
+                if "zh" not in seg:
+                    seg["zh"] = seg.get("original", "")
+    elif raw_segments:
         if language.startswith("zh"):
             for seg in raw_segments:
                 seg["zh"] = seg["original"]
@@ -749,8 +903,9 @@ async def run_pipeline(
     else:
         translated = True  # 没有口播文本，无需翻译
     await report("translating", 35, None, total, None)
+    await flush()
 
-    # 4. 逐镜头视觉分析
+    # 4. 逐镜头视觉分析（并发调用模型，可续跑）
     groups_by_id = {g["id"]: g for g in tag_groups}
     shot_group = groups_by_id.get(str(template_spec.get("shot_tag_group_id") or ""))
     function_tags = [t for t in (shot_group or {}).get("tags", []) if t.get("active", True)]
@@ -765,53 +920,72 @@ async def run_pipeline(
                     pieces.append(text)
         return " ".join(pieces)
 
-    shots: list[dict[str, Any]] = []
-    keyframes: dict[int, bytes] = {}
+    valid_indices = {span.index for span in spans}
+    shots_by_index = {
+        idx: shot for idx, shot in saved_shots().items() if idx in valid_indices
+    }
+    done = len(shots_by_index)
     base_pct = 35
     span_pct = 45
-    with tempfile.TemporaryDirectory(prefix="teardown-frames-") as folder:
-        root = Path(folder)
-        for i, span in enumerate(spans):
-            frame = root / f"shot-{span.index}.jpg"
-            image = await asyncio.to_thread(
-                extract_keyframe, video_path, (span.start_sec + span.end_sec) / 2, frame
-            )
-            keyframes[span.index] = image
-            messages = _visual_messages(
-                shot=span,
-                image=image,
-                transcript=transcript_for(span),
-                spec=template_spec,
-                function_tags=function_tags,
-                system_prompt=visual_cfg.system_prompt,
-                user_prompt_template=visual_cfg.user_prompt_template,
-            )
-            try:
-                parsed, tokens = await _call_json_retry(
-                    visual_cfg.model,
-                    messages,
-                    max_tokens=visual_cfg.max_tokens,
-                    deadline=deadline,
-                    temperature=visual_cfg.temperature,
+    keyframes: dict[int, bytes] = {}
+
+    def visual_pct(done_count: int) -> int:
+        if total <= 0:
+            return 80
+        return min(80, base_pct + round(span_pct * done_count / total))
+
+    await report("visual", visual_pct(done), done, total, None)
+    pending_spans = [span for span in spans if span.index not in shots_by_index]
+    if pending_spans:
+        concurrency = max(1, int(visual_cfg.concurrency or 1))
+        sem = asyncio.Semaphore(concurrency)
+        allowed_tags = {t["id"]: t for t in function_tags}
+
+        async def analyze_shot(span: ShotSpan, root: Path) -> tuple[int, dict[str, Any], int]:
+            async with sem:
+                frame = root / f"shot-{span.index}.jpg"
+                image = await asyncio.to_thread(
+                    extract_keyframe, video_path, (span.start_sec + span.end_sec) / 2, frame
                 )
-            except PipelineError:
-                raise
-            except ValueError as exc:
-                raise PipelineError(f"第 {span.index} 个镜头视觉分析失败：{exc}") from exc
-            usage += tokens
-            fields_raw = parsed.get("fields") if isinstance(parsed.get("fields"), dict) else {}
-            fields = {}
-            for field in template_spec.get("shot_fields") or []:
-                fields[str(field.get("key"))] = _as_text(fields_raw.get(field.get("key")))
-            picked_ids = _as_list(parsed.get("functionTags"))
-            allowed = {t["id"]: t for t in function_tags}
-            picked = [
-                {"tag_id": tid, "name": allowed[tid]["name"]}
-                for tid in dict.fromkeys(picked_ids)
-                if tid in allowed
-            ]
-            shots.append(
-                {
+                messages = _visual_messages(
+                    shot=span,
+                    image=image,
+                    transcript=transcript_for(span),
+                    spec=template_spec,
+                    function_tags=function_tags,
+                    system_prompt=visual_cfg.system_prompt,
+                    user_prompt_template=visual_cfg.user_prompt_template,
+                )
+                try:
+                    parsed, tokens = await _call_json_retry(
+                        visual_cfg.model,
+                        messages,
+                        max_tokens=visual_cfg.max_tokens,
+                        deadline=deadline,
+                        temperature=visual_cfg.temperature,
+                        retry_hint="请精简各字段文字，只输出一个 JSON 对象并确保完整闭合。",
+                    )
+                except PipelineError:
+                    raise
+                except ValueError as exc:
+                    raise PipelineError(
+                        f"第 {span.index} 个镜头视觉分析失败：{exc}"
+                    ) from exc
+                fields_raw = (
+                    parsed.get("fields") if isinstance(parsed.get("fields"), dict) else {}
+                )
+                fields = {}
+                for field in template_spec.get("shot_fields") or []:
+                    fields[str(field.get("key"))] = _as_text(
+                        fields_raw.get(field.get("key"))
+                    )
+                picked_ids = _as_list(parsed.get("functionTags"))
+                picked = [
+                    {"tag_id": tid, "name": allowed_tags[tid]["name"]}
+                    for tid in dict.fromkeys(picked_ids)
+                    if tid in allowed_tags
+                ]
+                shot = {
                     "index": span.index,
                     "start_sec": span.start_sec,
                     "end_sec": span.end_sec,
@@ -824,9 +998,36 @@ async def run_pipeline(
                     "fields": fields,
                     "keyframe_seed": f"{coverage_id}-s{span.index}",
                 }
-            )
-            pct = base_pct + round(span_pct * (i + 1) / total)
-            await report("visual", min(80, pct), i + 1, total, None)
+                if store_keyframe is not None:
+                    key = await store_keyframe(span.index, image)
+                    if key:
+                        shot["keyframe_key"] = key
+                else:
+                    keyframes[span.index] = image
+                return span.index, shot, tokens
+
+        with tempfile.TemporaryDirectory(prefix="teardown-frames-") as folder:
+            root = Path(folder)
+            tasks = [
+                asyncio.create_task(analyze_shot(span, root)) for span in pending_spans
+            ]
+            try:
+                for future in asyncio.as_completed(tasks):
+                    index, shot, tokens = await future
+                    shots_by_index[index] = shot
+                    usage += tokens
+                    done += 1
+                    await report("visual", visual_pct(done), done, total, None)
+                    await flush()
+            except BaseException:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+
+    if len(shots_by_index) != total:
+        raise PipelineError("逐镜头分析结果不完整，请重试或继续拆解")
+    shots = [shots_by_index[i] for i in sorted(shots_by_index)]
 
     # 把转写段落挂到对应的镜头上（一个转写段跨多个镜头时按中点归属，再回退到重叠）
     for shot in shots:
@@ -846,7 +1047,9 @@ async def run_pipeline(
     # 5. 整条综合
     await report("macro", 85, total, total, None)
     structure_group = next((g for g in tag_groups if g.get("purpose") == "structure"), None)
-    structure_tags = [t for t in (structure_group or {}).get("tags", []) if t.get("active", True)]
+    structure_tags = [
+        t for t in (structure_group or {}).get("tags", []) if t.get("active", True)
+    ]
     video_group_ids = [str(g) for g in (template_spec.get("video_tag_group_ids") or [])]
     video_groups = [
         {
@@ -903,11 +1106,11 @@ async def run_pipeline(
         source = field.get("source") or "text"
         kind = field.get("type") or "text"
         if source == "audio":
-            value: Any = None
+            val: Any = None
         elif kind == "list":
-            value = _as_list(raw_fields.get(key))
+            val = _as_list(raw_fields.get(key))
         else:
-            value = _as_text(raw_fields.get(key))
+            val = _as_text(raw_fields.get(key))
         video_fields.append(
             {
                 "key": key,
@@ -915,7 +1118,7 @@ async def run_pipeline(
                 "type": kind,
                 "source": source,
                 "badge": field.get("badge", ""),
-                "value": value,
+                "value": val,
             }
         )
 

@@ -41,11 +41,13 @@ function featureOf(patch: Record<string, unknown>) {
     placeholderDocs: [{ name: 'shots_json', description: '默认占位符说明' }],
     defaultTemperature: 0.2,
     defaultMaxTokens: 3000,
+    defaultConcurrency: 1,
     model: '',
     systemPrompt: '你是翻译助手。',
     userPromptTemplate: '默认模板 {{shots_json}}',
     temperature: 0.2,
     maxTokens: 3000,
+    concurrency: 1,
     customized: false,
     ...patch,
   };
@@ -78,6 +80,8 @@ const FEATURES = [
     ],
     defaultMaxTokens: 2400,
     maxTokens: 2400,
+    defaultConcurrency: 4,
+    concurrency: 4,
   }),
   featureOf({ key: 'macro', label: '整条综合', defaultMaxTokens: 4000, maxTokens: 4000 }),
   featureOf({ key: 'compare', label: '拆片对比', defaultMaxTokens: 5000, maxTokens: 5000 }),
@@ -155,6 +159,7 @@ describe('创意拆解调试面板', () => {
     expect(screen.getByText('{{lines_json}}', { selector: 'p code' })).toBeInTheDocument();
     expect(screen.getByText('占位符注入说明')).toBeInTheDocument();
     expect(screen.getByText('待翻译的台词数组 JSON')).toBeInTheDocument();
+    expect(screen.queryByLabelText('并发数（1–8）')).toBeNull();
 
     await user.selectOptions(screen.getByLabelText('功能'), 'visual');
     await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('视觉默认'));
@@ -163,6 +168,7 @@ describe('创意拆解调试面板', () => {
     expect(screen.getByText('模板的逐镜头字段定义')).toBeInTheDocument();
     expect(screen.getByText('镜头序号（从 1 开始）')).toBeInTheDocument();
     expect(screen.queryByText('待翻译的台词数组 JSON')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('并发数（1–8）')).toHaveValue(4);
     const modelValues = within(screen.getByLabelText('模型'))
       .getAllByRole('option')
       .map((option) => option.getAttribute('value'));
@@ -213,6 +219,7 @@ describe('创意拆解调试面板', () => {
         userPromptTemplate: '已保存翻译模板 {{lines_json}}',
         temperature: 0.7,
         maxTokens: 1200,
+        concurrency: 1,
       }),
     );
     expect(await screen.findByText('配置已保存')).toBeInTheDocument();
@@ -304,6 +311,37 @@ describe('创意拆解调试面板', () => {
     expect(saveMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: /运行调试/ }));
     expect(runMock).not.toHaveBeenCalled();
+  });
+
+  it('视觉分析可调并发数并随生产配置保存，非 1–8 不发请求', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('已保存翻译提示词'));
+    await user.selectOptions(screen.getByLabelText('功能'), 'visual');
+    await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('视觉默认'));
+    const input = screen.getByLabelText('并发数（1–8）');
+    expect(input).toHaveValue(4);
+    await user.clear(input);
+    await user.type(input, '2');
+    await user.click(screen.getByRole('button', { name: /保存为生产配置/ }));
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith('visual', {
+        model: '',
+        systemPrompt: '视觉默认',
+        userPromptTemplate: '视觉模板 {{shot_fields}}',
+        temperature: 0.2,
+        maxTokens: 2400,
+        concurrency: 2,
+      }),
+    );
+
+    saveMock.mockClear();
+    const again = screen.getByLabelText('并发数（1–8）');
+    await user.clear(again);
+    await user.type(again, '9');
+    await user.click(screen.getByRole('button', { name: /保存为生产配置/ }));
+    expect(await screen.findByText('并发数必须是 1–8 的整数')).toBeInTheDocument();
+    expect(saveMock).not.toHaveBeenCalled();
   });
 
   it('解析失败也展示原始输出与失败提示', async () => {

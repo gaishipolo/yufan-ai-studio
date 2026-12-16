@@ -1315,6 +1315,28 @@ export function createReport(itemId: string, templateId: string): TeardownReport
   return serializeReport(rec);
 }
 
+export function resumeReport(reportId: string): TeardownReportView {
+  advanceState();
+  const s = getState();
+  const rec = s.reports.find((r) => r.id === reportId);
+  if (!rec) throw new StoreError('拆解报告不存在', 404);
+  if (rec.status === 'queued' || rec.status === 'running') {
+    throw new StoreError('该报告正在拆解中，请等待完成', 409);
+  }
+  if (rec.status !== 'failed') {
+    throw new StoreError('只有失败的拆解报告可以继续拆解；已完成的报告请重新拆解', 400);
+  }
+  const now = Date.now();
+  rec.status = 'queued';
+  rec.stage = 'preflight';
+  rec.errorMessage = '';
+  rec.finishedAtMs = null;
+  rec.startedAtMs = now;
+  rec.failAtStage = null;
+  advanceState();
+  return serializeReport(rec);
+}
+
 function checkSelection(group: TagGroup, tagIds: string[], s: StoreState): Tag[] {
   const uniq = Array.from(new Set(tagIds));
   const picked: Tag[] = [];

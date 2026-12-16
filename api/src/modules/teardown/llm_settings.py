@@ -43,6 +43,9 @@ MAX_SYSTEM_PROMPT = 20_000
 MAX_TOKENS_LIMIT = 128_000
 MAX_MODEL_ID_LENGTH = 120
 DEFAULT_TEMPERATURE = 0.2
+#: 逐镜头视觉分析的并发数上限与默认值（主要提速这一段：24 个镜头不再串行调用）
+MAX_CONCURRENCY = 8
+DEFAULT_VISUAL_CONCURRENCY = 4
 
 #: 用户指令模板里的数据占位符写法：{{placeholder_name}}
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
@@ -234,6 +237,8 @@ class FeatureSpec:
     placeholder_docs: tuple[tuple[str, str], ...]
     default_max_tokens: int
     default_temperature: float = DEFAULT_TEMPERATURE
+    #: 该功能并发调用模型的默认数量（目前只有逐镜头视觉分析会用 >1）
+    default_concurrency: int = 1
 
     @property
     def placeholders(self) -> tuple[str, ...]:
@@ -279,6 +284,7 @@ FEATURES: tuple[FeatureSpec, ...] = (
             ("output_shape", "期望输出 JSON 的示例字符串"),
         ),
         default_max_tokens=2400,
+        default_concurrency=DEFAULT_VISUAL_CONCURRENCY,
     ),
     FeatureSpec(
         key="macro",
@@ -443,6 +449,8 @@ class FeatureSettings:
     user_prompt_template: str = ""
     temperature: float = DEFAULT_TEMPERATURE
     max_tokens: int = 0
+    #: 并发调用模型的镜头数（目前只有逐镜头视觉分析使用；0/缺省按功能默认值）
+    concurrency: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -463,6 +471,7 @@ class FeatureRuntime:
     user_prompt_template: str
     temperature: float
     max_tokens: int
+    concurrency: int = 1
 
 
 def defaults_for(key: str) -> FeatureSettings:
@@ -473,7 +482,14 @@ def defaults_for(key: str) -> FeatureSettings:
         user_prompt_template=spec.default_user_prompt_template,
         temperature=spec.default_temperature,
         max_tokens=spec.default_max_tokens,
+        concurrency=spec.default_concurrency,
     )
+
+
+def _concurrency(raw: Any, default: int) -> int:
+    if isinstance(raw, int) and not isinstance(raw, bool) and 1 <= raw <= MAX_CONCURRENCY:
+        return raw
+    return default
 
 
 def _temperature(raw: Any, default: float) -> float:
@@ -516,6 +532,10 @@ def _parse_state(key: str, raw: Any, version: int | None = None) -> FeatureState
         max_tokens=_max_tokens(
             raw.get("max_tokens", spec.default_max_tokens),
             spec.default_max_tokens,
+        ),
+        concurrency=_concurrency(
+            raw.get("concurrency", spec.default_concurrency),
+            spec.default_concurrency,
         ),
     )
     return FeatureState(settings, True, version)
@@ -614,6 +634,7 @@ async def save_feature_state(
     temperature: float,
     max_tokens: int,
     actor: str,
+    concurrency: int | None = None,
 ) -> FeatureState:
     """校验并保存一项功能的生产配置；CAS 落败 409，成功返回保存后的生效值。"""
     spec = feature_spec(key)
@@ -625,6 +646,13 @@ async def save_feature_state(
         raise BadRequest("temperature 必须在 0 到 2 之间")
     if not 1 <= max_tokens <= MAX_TOKENS_LIMIT:
         raise BadRequest(f"max tokens 必须在 1 到 {MAX_TOKENS_LIMIT} 之间")
+    effective_concurrency = spec.default_concurrency if concurrency is None else concurrency
+    if (
+        not isinstance(effective_concurrency, int)
+        or isinstance(effective_concurrency, bool)
+        or not 1 <= effective_concurrency <= MAX_CONCURRENCY
+    ):
+        raise BadRequest(f"并发数必须在 1 到 {MAX_CONCURRENCY} 之间")
     try:
         validate_user_prompt_template(key, user_prompt_template)
         canonical = validate_model_for_feature(key, model)
@@ -636,6 +664,7 @@ async def save_feature_state(
         user_prompt_template=user_prompt_template,
         temperature=float(temperature),
         max_tokens=int(max_tokens),
+        concurrency=int(effective_concurrency),
     )
     meta_key = feature_meta_key(key)
     entry = await read_entry(session, meta_key)
@@ -648,6 +677,7 @@ async def save_feature_state(
             "user_prompt_template": user_prompt_template,
             "temperature": settings.temperature,
             "max_tokens": settings.max_tokens,
+            "concurrency": settings.concurrency,
         },
         expected_version=0 if entry is None else entry.version,
         actor=actor,
@@ -690,13 +720,16 @@ def runtime_config(
         user_prompt_template=template,
         temperature=settings.temperature,
         max_tokens=settings.max_tokens or spec.default_max_tokens,
+        concurrency=_concurrency(settings.concurrency, spec.default_concurrency),
     )
 
 
 __all__ = [
     "COMPARE_OUTPUT_SHAPE",
     "DEFAULT_TEMPERATURE",
+    "DEFAULT_VISUAL_CONCURRENCY",
     "FEATURES",
+    "MAX_CONCURRENCY",
     "INSIGHT_OUTPUT_SHAPE",
     "MACRO_OUTPUT_SHAPE",
     "MAX_MODEL_ID_LENGTH",

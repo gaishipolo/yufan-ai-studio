@@ -653,12 +653,14 @@ class TeardownLlmFeatureOut(CamelModel):
     placeholder_docs: list[TeardownLlmPlaceholderOut] = Field(default_factory=list)
     default_temperature: float
     default_max_tokens: int
+    default_concurrency: int = 1
     #: 当前生产配置；model 为空串表示自动（按能力从全局模型链挑选）
     model: str = ""
     system_prompt: str
     user_prompt_template: str
     temperature: float
     max_tokens: int
+    concurrency: int = 1
     customized: bool = False
 
 
@@ -694,6 +696,8 @@ class TeardownLlmSettingsIn(CamelModel):
     user_prompt_template: str = Field(min_length=1, max_length=20_000)
     temperature: float = Field(default=0.2, ge=0, le=2)
     max_tokens: int = Field(default=4000, ge=1, le=128_000)
+    #: 并发调用模型的镜头数（目前只有逐镜头视觉分析使用）
+    concurrency: int = Field(default=1, ge=1, le=8)
 
 
 class TeardownLlmDebugIn(CamelModel):

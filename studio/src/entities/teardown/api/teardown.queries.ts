@@ -358,6 +358,20 @@ export function useCreateReport() {
   });
 }
 
+/* 继续拆解（仅失败报告可用）：与新建报告同一套缓存更新 */
+export function useResumeReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reportId: string) => teardownApi.reports.resume(reportId),
+    onSuccess: (data) => {
+      qc.setQueryData(teardownKeys.report(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
 export function useUpdateReportTags() {
   const qc = useQueryClient();
   return useMutation({

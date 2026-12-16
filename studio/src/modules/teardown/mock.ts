@@ -33,6 +33,7 @@ import {
   listTemplates,
   refreshComparison,
   removeRemakeItem,
+  resumeReport,
   retryYoumiImport,
   searchYoumi,
   setYoumiStatus,
@@ -81,6 +82,7 @@ const TPL_RE = /^\/teardown\/templates\/([^/]+)$/;
 const TPL_DUP_RE = /^\/teardown\/templates\/([^/]+)\/duplicate$/;
 const ITEM_REPORTS_RE = /^\/teardown\/items\/([^/]+)\/reports$/;
 const REPORT_RE = /^\/teardown\/reports\/([^/]+)$/;
+const REPORT_RESUME_RE = /^\/teardown\/reports\/([^/]+)\/resume$/;
 const REPORT_TAGS_RE = /^\/teardown\/reports\/([^/]+)\/tags$/;
 const REPORT_SCRIPTS_RE = /^\/teardown\/reports\/([^/]+)\/scripts$/;
 const SCRIPT_RE = /^\/teardown\/scripts\/([^/]+)$/;
@@ -237,6 +239,11 @@ export const routes: MockRoute[] = [
     handler: (ctx) => guard(() => createReport(idFrom(ctx.path, ITEM_REPORTS_RE), str(ctx.body.templateId))),
   },
   { method: 'GET', pattern: REPORT_RE, handler: (ctx) => guard(() => getReport(idFrom(ctx.path, REPORT_RE))) },
+  {
+    method: 'POST',
+    pattern: REPORT_RESUME_RE,
+    handler: (ctx) => guard(() => resumeReport(idFrom(ctx.path, REPORT_RESUME_RE))),
+  },
   {
     method: 'PUT',
     pattern: REPORT_TAGS_RE,

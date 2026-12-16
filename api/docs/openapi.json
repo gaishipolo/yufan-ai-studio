@@ -4018,6 +4018,53 @@
         }
       }
     },
+    "/api/v1/teardown/reports/{report_id}/resume": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "继续拆解（复用已完成阶段与镜头，仅失败报告可用）",
+        "operationId": "resume_report_api_v1_teardown_reports__report_id__resume_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/reports/{report_id}": {
       "get": {
         "tags": [
@@ -33934,6 +33981,11 @@
             "type": "integer",
             "title": "Defaultmaxtokens"
           },
+          "defaultConcurrency": {
+            "type": "integer",
+            "title": "Defaultconcurrency",
+            "default": 1
+          },
           "model": {
             "type": "string",
             "title": "Model",
@@ -33954,6 +34006,11 @@
           "maxTokens": {
             "type": "integer",
             "title": "Maxtokens"
+          },
+          "concurrency": {
+            "type": "integer",
+            "title": "Concurrency",
+            "default": 1
           },
           "customized": {
             "type": "boolean",
@@ -34027,6 +34084,13 @@
             "minimum": 1.0,
             "title": "Maxtokens",
             "default": 4000
+          },
+          "concurrency": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Concurrency",
+            "default": 1
           }
         },
         "type": "object",

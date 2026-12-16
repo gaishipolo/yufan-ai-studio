@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 
 from core.config import get_settings
 from core.logging import get_logger
+from db.app_meta import get_json, set_json
 from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_storage
@@ -100,6 +101,34 @@ async def _load_tag_groups() -> list[dict[str, Any]]:
         }
         for g in groups
     ]
+
+
+def _checkpoint_key(report_id: str) -> str:
+    return f"teardown.report.checkpoint.{report_id}"
+
+
+async def _save_checkpoint(report_id: str, state: dict[str, Any]) -> None:
+    """保存拆解中间检查点（app_meta）：失败/中断后「继续拆解」从这里接着跑。"""
+    async with get_session_factory()() as session:
+        await set_json(
+            session,
+            _checkpoint_key(report_id),
+            state,
+            actor="",
+            detail="拆解检查点",
+        )
+        await session.commit()
+
+
+async def _store_keyframe(report_id: str, shot_index: int, data: bytes) -> str:
+    """逐镜头关键帧即时落对象存储；失败只记日志、不阻断拆解。"""
+    key = f"teardown/frames/{report_id}/shot-{int(shot_index)}.jpg"
+    try:
+        await get_storage().put(key, data, content_type="image/jpeg")
+        return key
+    except Exception as exc:  # noqa: BLE001 - 关键帧失败不影响报告主体
+        logger.warning("关键帧写入失败 report=%s shot=%s: %s", report_id, shot_index, exc)
+        return ""
 
 
 @contextlib.asynccontextmanager
@@ -221,6 +250,7 @@ async def analyze_report(job: Job) -> None:
             template_spec = dict(report.template_snapshot or {})
             coverage_id = item.cover_seed or "shot"
             llm_settings = await read_all_feature_states(session)
+            saved_checkpoint = await get_json(session, _checkpoint_key(report_id))
 
         groups = await _load_tag_groups()
         storage = get_storage()
@@ -234,6 +264,9 @@ async def analyze_report(job: Job) -> None:
                 ),
                 coverage_id=coverage_id,
                 llm_settings=llm_settings,
+                resume=saved_checkpoint if isinstance(saved_checkpoint, dict) else None,
+                checkpoint=lambda state: _save_checkpoint(report_id, state),
+                store_keyframe=lambda index, data: _store_keyframe(report_id, index, data),
             )
         # 逐镜头关键帧落对象存储，报告里只存 key（读取时再签短期地址）
         for shot_index, data in outcome.keyframes.items():
@@ -442,7 +475,7 @@ async def recover_interrupted() -> None:
                 status="failed",
                 stage="done",
                 progress_pct=100,
-                error_message="拆解任务被中断，请重新发起拆解",
+                error_message="拆解任务被中断，可点击继续拆解",
                 finished_at=utcnow(),
                 updated_at=utcnow(),
             )

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **294** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **295** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 66 | 见下方 `4.8` |
-| 创意拆解 | 54 | 见下方 `4.9` |
+| 创意拆解 | 55 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 48 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3414,7 +3414,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（54 个）
+### 4.9 创意拆解（55 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3456,6 +3456,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
 | `POST` | `/api/v1/teardown/reports/batch` | 批量开始拆解（跳过不可用视频） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
+| `POST` | `/api/v1/teardown/reports/{report_id}/resume` | 继续拆解（复用已完成阶段与镜头，仅失败报告可用） | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/revision` | 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/scripts` | 该报告的脚本草稿列表（最新在前） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/scripts` | 生成同款脚本草稿 | 🔒 |
@@ -4117,6 +4118,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
+| `concurrency` | `number` | 否 |  |
 
 **响应** `ApiResponse<TeardownLlmFeatureOut>`（前端取 `res.data`）
 
@@ -4133,11 +4135,13 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `placeholderDocs` | `TeardownLlmPlaceholderOut[]` | 否 |  |
 | `defaultTemperature` | `number` | 是 |  |
 | `defaultMaxTokens` | `number` | 是 |  |
+| `defaultConcurrency` | `number` | 否 |  |
 | `model` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
 | `maxTokens` | `number` | 是 |  |
+| `concurrency` | `number` | 否 |  |
 | `customized` | `boolean` | 否 |  |
 
 #### `GET /api/v1/teardown/llm-debug/options`
@@ -4370,6 +4374,37 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 #### `GET /api/v1/teardown/reports/{report_id}`
 
 **拆解报告状态与结果**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
+#### `POST /api/v1/teardown/reports/{report_id}/resume`
+
+**继续拆解（复用已完成阶段与镜头，仅失败报告可用）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -11502,11 +11537,13 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `placeholderDocs` | `TeardownLlmPlaceholderOut[]` | 否 |  |
 | `defaultTemperature` | `number` | 是 |  |
 | `defaultMaxTokens` | `number` | 是 |  |
+| `defaultConcurrency` | `number` | 否 |  |
 | `model` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
 | `maxTokens` | `number` | 是 |  |
+| `concurrency` | `number` | 否 |  |
 | `customized` | `boolean` | 否 |  |
 
 ### `TeardownLlmPlaceholderOut`
@@ -11525,6 +11562,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
+| `concurrency` | `number` | 否 |  |
 
 ### `TeardownManualEditShotOut`
 

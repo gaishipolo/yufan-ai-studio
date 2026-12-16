@@ -3476,11 +3476,13 @@ export interface TeardownLlmFeatureOut {
   placeholderDocs?: TeardownLlmPlaceholderOut[];
   defaultTemperature: number;
   defaultMaxTokens: number;
+  defaultConcurrency?: number;
   model?: string;
   systemPrompt: string;
   userPromptTemplate: string;
   temperature: number;
   maxTokens: number;
+  concurrency?: number;
   customized?: boolean;
 }
 
@@ -3497,6 +3499,7 @@ export interface TeardownLlmSettingsIn {
   userPromptTemplate: string;
   temperature?: number;
   maxTokens?: number;
+  concurrency?: number;
 }
 
 /** TeardownManualEditShotOut */
@@ -4997,6 +5000,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/reports/batch": TeardownBatchReportOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
+  /** 继续拆解（复用已完成阶段与镜头，仅失败报告可用） */
+  "POST /api/v1/teardown/reports/{report_id}/resume": ReportOut;
   /** 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） */
   "PUT /api/v1/teardown/reports/{report_id}/revision": ReportOut;
   /** 该报告的脚本草稿列表（最新在前） */

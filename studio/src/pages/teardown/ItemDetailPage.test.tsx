@@ -27,6 +27,7 @@ vi.mock('@/entities/model/api/model.queries', () => ({
 const spies = vi.hoisted(() => ({
   updateReportTagsMutate: vi.fn(),
   createReportMutate: vi.fn(),
+  resumeReportMutate: vi.fn(),
   classifyMutate: vi.fn(),
   addRemakeMutate: vi.fn(),
   addTagMutateAsync: vi.fn(),
@@ -68,6 +69,7 @@ vi.mock('@/entities/teardown/api/teardown.queries', async () => {
     useCompetitors: () => ({ data: m.listCompetitors() }),
     useRemakeItems: () => ({ data: m.listRemakeItems() }),
     useCreateReport: () => ({ mutate: spies.createReportMutate, isPending: false }),
+    useResumeReport: () => ({ mutate: spies.resumeReportMutate, isPending: false }),
     useClassifyCreative: () => ({ mutate: spies.classifyMutate, isPending: false }),
     useAddRemake: () => ({ mutate: spies.addRemakeMutate, isPending: false }),
     useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
@@ -109,6 +111,7 @@ describe('视频详情与拆解报告（mock）', () => {
     store.resetMockStore();
     spies.updateReportTagsMutate.mockReset();
     spies.createReportMutate.mockReset();
+    spies.resumeReportMutate.mockReset();
     spies.classifyMutate.mockReset();
     spies.addRemakeMutate.mockReset();
     spies.updateReportTagsMutate.mockImplementation((vars: { reportId: string; update: Parameters<typeof store.updateReportTags>[1] }, opts?: { onSuccess?: (v: unknown) => void; onError?: (e: unknown) => void }) => {
@@ -144,6 +147,16 @@ describe('视频详情与拆解报告（mock）', () => {
     const last = report.result!.shots[report.result!.shots.length - 1];
     fireEvent.click(screen.getByRole('button', { name: new RegExp('跳到镜头 ' + last.index + ' ') }));
     expect(screen.getByText(formatClock(last.startSec) + ' / ' + formatClock(32))).toBeInTheDocument();
+  });
+
+  it('拆解失败的详情页提供「继续拆解」，点击调用续跑接口', () => {
+    renderDetail('it-07', ['*']);
+    expect(screen.getByText('拆解失败')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '继续拆解' }));
+    expect(spies.resumeReportMutate).toHaveBeenCalledWith(
+      'r-it-07-1',
+      expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
+    );
   });
 
   it('只读账号不显示写与拆解操作按钮', () => {
