@@ -18,6 +18,7 @@ export const teardownPaths = {
     status: P + '/creative/youmi/status',
     search: P + '/creative/youmi/search',
     importItems: P + '/creative/youmi/import',
+    preview: P + '/creative/youmi/preview',
   },
   products: {
     list: P + '/products',
@@ -44,6 +45,7 @@ export const teardownPaths = {
     batch: P + '/reports/batch',
     create: (itemId: string) => P + '/items/' + enc(itemId) + '/reports',
     item: (id: string) => P + '/reports/' + enc(id),
+    resume: (id: string) => P + '/reports/' + enc(id) + '/resume',
     tags: (id: string) => P + '/reports/' + enc(id) + '/tags',
     revise: (id: string) => P + '/reports/' + enc(id) + '/revision',
     scripts: (reportId: string) => P + '/reports/' + enc(reportId) + '/scripts',

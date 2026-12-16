@@ -331,6 +331,45 @@ _MIXCUT_FIELDS: tuple[ConfigField, ...] = (
     ),
 )
 
+# 有米云采集：CDP 浏览器地址、Chrome 路径与自动登录账号密码。
+_YOUMI_GROUP = "有米云"
+_YOUMI_FIELDS: tuple[ConfigField, ...] = (
+    ConfigField(
+        "YOUMI_CDP_URL",
+        "浏览器调试地址",
+        _YOUMI_GROUP,
+        secret=False,
+        validate=_validate_url,
+        hint="采集 Chrome 的 CDP 地址，默认 http://127.0.0.1:9421；浏览器被关闭时会自动重启",
+        default="http://127.0.0.1:9421",
+    ),
+    ConfigField(
+        "YOUMI_CHROME_PATH",
+        "Chrome 可执行文件",
+        _YOUMI_GROUP,
+        secret=False,
+        validate=_validate_any,
+        hint="浏览器意外关闭时用这个路径重新启动（默认标准安装路径）",
+        default=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    ),
+    ConfigField(
+        "YOUMI_ACCOUNT",
+        "有米云账号",
+        _YOUMI_GROUP,
+        secret=False,
+        validate=_validate_any,
+        hint="有米有数登录账号（手机号或邮箱），用于登录态过期后自动登录",
+    ),
+    ConfigField(
+        "YOUMI_PASSWORD",
+        "有米云密码",
+        _YOUMI_GROUP,
+        secret=True,
+        validate=_validate_any,
+        hint="填写新值覆盖；留空表示不改。用于登录态过期后自动登录",
+    ),
+)
+
 # 功能开关：按字段名后缀自动发现（不含供应商名），标签从后缀映射。
 _FEATURE_FIELDS: tuple[tuple[str, str, str], ...] = (
     (
@@ -499,6 +538,7 @@ def _build_fields() -> tuple[ConfigField, ...]:
     fields = (
         _ALLOWLIST_FIELDS
         + _MIXCUT_FIELDS
+        + _YOUMI_FIELDS
         + _discover_vendor_fields()
         + _discover_billing_fields()
     )

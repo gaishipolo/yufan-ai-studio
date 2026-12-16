@@ -69,10 +69,27 @@ export const teardownApi = {
   youmi: {
     status: () => api.get<{ status: YoumiStatus }>(p.youmi.status),
     setStatus: (status: YoumiStatus) => api.put<{ status: YoumiStatus }>(p.youmi.status, { status }),
-    search: (body: { mode: YoumiSearchMode; query?: string; type?: string; page?: number }) =>
-      api.post<YoumiSearchResponse>(p.youmi.search, body),
-    importItems: (body: { items: { externalId: string; title?: string }[]; mode?: YoumiSearchMode; query?: string }) =>
-      api.post<{ results: YoumiImportResult[] }>(p.youmi.importItems, body),
+    search: (body: {
+      mode: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      page?: number;
+      category?: string;
+    }) => api.post<YoumiSearchResponse>(p.youmi.search, body),
+    importItems: (body: {
+      items: { externalId: string; title?: string }[];
+      mode?: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      category?: string;
+    }) => api.post<{ results: YoumiImportResult[] }>(p.youmi.importItems, body, { timeout: 180_000 }),
+    previewVideo: (body: {
+      externalId: string;
+      mode?: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      category?: string;
+    }) => api.post<{ url: string; title?: string }>(p.youmi.preview, body, { timeout: 300_000 }),
   },
   products: {
     list: () => api.get<ProductWithCount[]>(p.products.list),
@@ -108,6 +125,8 @@ export const teardownApi = {
   reports: {
     listByItem: (itemId: string) => api.get<TeardownReportView[]>(p.reports.listByItem(itemId)),
     get: (id: string) => api.get<TeardownReportView>(p.reports.item(id)),
+    /* 继续拆解：仅失败报告可续跑（复用已完成的转写与逐镜头结果），原地续跑 */
+    resume: (id: string) => api.post<TeardownReportView>(p.reports.resume(id), {}),
     create: (itemId: string, body: { templateId: string }) =>
       api.post<TeardownReportView>(p.reports.create(itemId), body),
     updateTags: (id: string, body: ReportTagUpdateInput) => api.put<TeardownReportView>(p.reports.tags(id), body),

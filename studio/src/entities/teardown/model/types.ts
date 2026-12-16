@@ -361,7 +361,7 @@ export interface ScriptDraft {
 }
 
 export type YoumiStatus = 'connected' | 'expired' | 'disabled';
-export type YoumiSearchMode = 'competitor' | 'track' | 'keyword';
+export type YoumiSearchMode = 'competitor' | 'keyword';
 
 export interface YoumiSearchResult {
   externalId: string;
@@ -372,6 +372,7 @@ export interface YoumiSearchResult {
   coverSeed: string;
   metrics: string;
   sourceUrl: string;
+  coverUrl?: string;
   imported: boolean;
 }
 

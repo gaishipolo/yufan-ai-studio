@@ -30,6 +30,7 @@ vi.mock('@/entities/teardown/api/teardown.queries', async () => {
     useSetYoumiStatus: () => ({ mutate: vi.fn(), isPending: false }),
     useYoumiSearch: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useYoumiPreview: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useUploadCreative: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useLanAddress: (path: string) => ({ data: { url: 'http://localhost:5173' + path, candidates: [] } }),
   };
@@ -121,8 +122,7 @@ describe('创意库页面（mock）', () => {
     expect(screen.getByLabelText('同行或竞品名称')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '按关键词' }));
     expect(screen.getByLabelText('搜索关键词')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '按赛道/行业' }));
-    expect(screen.getByLabelText('赛道/行业')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '按赛道/行业' })).toBeNull();
     expect(screen.getByText('导入后进入创意库「待拆解」，需要时在创意库或详情页手动开始拆解。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '选择本地视频' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '管理拆解模板' })).toBeInTheDocument();

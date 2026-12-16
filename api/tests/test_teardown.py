@@ -472,7 +472,18 @@ def test_lan_ip_ranking_prefers_physical_gateway() -> None:
     assert rank_lan_ips([], ["10.0.0.5", "127.0.0.1", "198.18.0.1"]) == ["10.0.0.5"]
 
 
-def test_remake_youmi_and_lan_address(client: TestClient, api: str) -> None:
+def test_remake_youmi_and_lan_address(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from modules.teardown import service as service_module
+    from modules.teardown import youmi as youmi_module
+
+    async def offline_status() -> str:
+        return "disabled"
+
+    monkeypatch.setattr(service_module, "_YOUMI_STATUS", "auto")
+    monkeypatch.setattr(youmi_module, "check_status", offline_status)
+    monkeypatch.setattr(youmi_module, "ensure_session", offline_status)
     item_id = "tdtestitem00000000000000000005"
     _add_item(item_id)
     try:
@@ -780,7 +791,12 @@ def test_insights_api_aggregate_and_cache(
     seen_vocab: list[Any] = []
 
     async def fake_generate(
-        stats: Any, videos: Any, *, valid_titles: list[str], vocab: Any = None
+        stats: Any,
+        videos: Any,
+        *,
+        valid_titles: list[str],
+        vocab: Any = None,
+        llm_settings: Any = None,
     ) -> tuple[dict[str, Any], str]:
         calls.append(1)
         seen_vocab.append(vocab)
@@ -883,7 +899,12 @@ def test_insights_filters_and_scope_cache(
     calls: list[int] = []
 
     async def fake_generate(
-        stats: Any, videos: Any, *, valid_titles: list[str], vocab: Any = None
+        stats: Any,
+        videos: Any,
+        *,
+        valid_titles: list[str],
+        vocab: Any = None,
+        llm_settings: Any = None,
     ) -> tuple[dict[str, Any], str]:
         calls.append(1)
         return (
@@ -1189,6 +1210,7 @@ def test_script_draft_history_by_report(
         extra: str,
         duration_sec: float,
         insight_notes: Any = (),
+        llm_settings: Any = None,
     ) -> tuple[dict[str, Any], str]:
         calls.append(product_name)
         n = len(calls)
@@ -1537,7 +1559,13 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
     calls: list[int] = []
 
     async def two_stage(
-        model: str, messages: Any, *, max_tokens: int, deadline: float, retry_hint: Any = None
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
     ):
         calls.append(max_tokens)
         return (script_payload if len(calls) % 2 == 1 else prompt_payload), 10
@@ -1559,7 +1587,13 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
     assert body["reference_slots"][0]["role"] == "产品正面图"
 
     async def second_fails(
-        model: str, messages: Any, *, max_tokens: int, deadline: float, retry_hint: Any = None
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
     ):
         calls.append(max_tokens)
         if len(calls) % 2 == 1:
@@ -1580,3 +1614,1060 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
     )
     assert body2["title"] == "脚本"
     assert body2["video_prompt"] == "" and body2["reference_slots"] == []
+
+
+def test_youmi_helpers_parse_and_map() -> None:
+    from modules.teardown import youmi as youmi_module
+
+    assert youmi_module.parse_cn_number("511万") == 5_110_000
+    assert youmi_module.parse_cn_number("82.5万") == 825_000
+    assert youmi_module.parse_cn_number("2975") == 2975
+    assert youmi_module.parse_cn_number("-") == 0
+    item = {
+        "material": {
+            "id": "abc123",
+            "slogan": "<em>雨</em>范新款文胸 #带货",
+            "duration": 5,
+            "impression_inc_2y": "72.5万",
+            "impressionInc2yDefinite": "72.5万",
+            "shareUrl": "https://link.youcloud.com?x=1",
+            "cc_uids": ["2524912824882067"],
+            "socialInfo": {
+                "like": {"valueDefinite": "4100", "value": "4100"},
+                "comment": {"valueDefinite": "109", "value": "109"},
+            },
+            "resource": [
+                {
+                    "url": "https://cdn.example/x.mp4?auth=1",
+                    "type": "mp4",
+                    "poster": "https://cdn.example/cover.jpg",
+                }
+            ],
+        }
+    }
+    m = youmi_module._to_material(item, {"2524912824882067": "雨范内衣旗舰店"}, "")
+    assert m is not None
+    assert m.external_id == "abc123"
+    assert m.title == "雨范新款文胸 #带货"
+    assert m.duration_sec == 5
+    assert m.author_name == "雨范内衣旗舰店"
+    assert "曝光 72.5万" in m.metrics and "点赞 4100" in m.metrics
+    assert m.video_url.startswith("https://cdn.example/x.mp4")
+    assert m.source_url == "https://link.youcloud.com?x=1"
+    assert m.cover_url == "https://cdn.example/cover.jpg"
+
+
+def test_youmi_search_sorts_top10_and_keyword_category(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from modules.teardown import youmi as youmi_module
+
+    items = []
+    imps = [
+        "10万", "72.5万", "511万", "3万", "82万", "1000",
+        "20万", "8.8万", "65万", "51万", "40万", "0",
+    ]
+    for idx, imp in enumerate(imps):
+        items.append(
+            {
+                "material": {
+                    "id": f"m{idx:02d}",
+                    "slogan": f"素材{idx}",
+                    "duration": 5,
+                    "impression_inc_2y": imp,
+                    "impressionInc2yDefinite": imp,
+                    "cc_uids": ["u1"],
+                    "resource": [{"url": "https://cdn.example/v.mp4", "type": "mp4"}],
+                }
+            }
+        )
+
+    async def fake_fetch(payload):
+        return items, {"author": "雨范内衣旗舰店", "total": 1845}
+
+    async def fake_authors(_items):
+        return {"u1": "雨范内衣旗舰店"}
+
+    original_fetch = youmi_module._fetch_list
+    monkeypatch.setattr(youmi_module, "_fetch_list", fake_fetch)
+    monkeypatch.setattr(youmi_module, "_author_names", fake_authors)
+    payload = SimpleNamespace(mode="competitor", query="雨范", type="账号", page=1, category="")
+    res = asyncio.run(youmi_module.search(payload))
+    assert len(res["items"]) == 10
+    assert [x["externalId"] for x in res["items"]][:3] == ["m02", "m04", "m01"]
+    assert res["hasMore"] is True
+    assert res["items"][0]["authorName"] == "雨范内衣旗舰店"
+
+    captured: dict[str, object] = {}
+
+    async def fake_gql(operation: str, variables: dict[str, object]):
+        captured["op"] = operation
+        captured["vars"] = variables
+        return {"globalMaterialList": {"data": [], "total": 0}}
+
+    monkeypatch.setattr(youmi_module, "_fetch_list", original_fetch)
+    monkeypatch.setattr(youmi_module, "_gql", fake_gql)
+    asyncio.run(
+        youmi_module._fetch_list(
+            SimpleNamespace(mode="keyword", query="雨范", type="", page=1, category="120")
+        )
+    )
+    assert captured["op"] == "getGlobalMaterialList"
+    assert captured["vars"]["keyword"] == "雨范"
+    assert captured["vars"]["category"] == "120"
+    assert captured["vars"]["order"] == youmi_module.ORDER_EXPOSURE_DESC
+
+    captured.clear()
+    asyncio.run(
+        youmi_module._fetch_list(
+            SimpleNamespace(mode="keyword", query="雨范", type="", page=1, category="")
+        )
+    )
+    assert "category" not in captured["vars"]
+
+
+def test_youmi_resolve_competitor_maps_kol_and_brand(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modules.teardown import youmi as youmi_module
+
+    search_payload = {
+        "ysSearch": [
+            {
+                "type": "Kol",
+                "list": [{"info": {"uid": "2524912824882067", "nickname": "雨范内衣旗舰店"}}],
+            },
+            {"type": "Brand", "list": [{"info": {"id": "5265942905027729374", "name": "雨范"}}]},
+        ]
+    }
+
+    async def fake_gql(operation: str, variables: dict[str, object]):
+        assert operation == "ysSearch"
+        return search_payload
+
+    monkeypatch.setattr(youmi_module, "_gql", fake_gql)
+    kol = asyncio.run(youmi_module._resolve_competitor("雨范", "账号"))
+    assert kol == {
+        "op": "getKolGlobalMaterialList",
+        "uid": "2524912824882067",
+        "author": "雨范内衣旗舰店",
+    }
+    brand = asyncio.run(youmi_module._resolve_competitor("雨范", "品牌"))
+    assert brand == {
+        "op": "getGlobalMaterialList",
+        "brandId": "5265942905027729374",
+        "author": "雨范",
+    }
+
+
+def test_youmi_gql_retries_after_forced_relogin(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modules.teardown import youmi as youmi_module
+
+    async def fake_cookies():
+        return True, [{"name": "sessionId", "value": "v", "domain": ".youcloud.com"}]
+
+    class FakeResponse:
+        status_code = 200
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    calls = {"n": 0, "relogin": 0}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return FakeResponse({"errors": [{"message": "expired"}]})
+            return FakeResponse({"data": {"ok": 1}})
+
+    async def fake_relogin() -> bool:
+        calls["relogin"] += 1
+        return True
+
+    monkeypatch.setattr(youmi_module, "_read_cookies", fake_cookies)
+    monkeypatch.setattr(youmi_module, "_has_credentials", lambda: True)
+    monkeypatch.setattr(youmi_module, "_force_relogin", fake_relogin)
+    monkeypatch.setattr(youmi_module.httpx, "AsyncClient", FakeClient)
+    out = asyncio.run(youmi_module._gql("getGlobalMaterialList", {}))
+    assert out == {"ok": 1}
+    assert calls == {"n": 2, "relogin": 1}
+
+# --------------------------------------------------------------------------- #
+# 创意拆解 LLM 功能配置与调试台
+# --------------------------------------------------------------------------- #
+
+
+def _delete_meta_keys(keys: list[str]) -> None:
+    async def run() -> None:
+        from db.app_meta import AppMeta
+
+        async with get_session_factory()() as session:
+            await session.execute(delete(AppMeta).where(AppMeta.key.in_(keys)))
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _llm_test_values() -> dict[str, str]:
+    return {
+        "LLM_TDTEST_BASE_URL": "https://example.com/v1",
+        "LLM_TDTEST_API_KEY": "test-key",
+        "LLM_TDTEST_MODELS": json.dumps(
+            [
+                {"id": "tdtest/text", "upstream": "t", "capabilities": ["text"]},
+                {"id": "tdtest/vision", "upstream": "v", "capabilities": ["text", "image"]},
+            ]
+        ),
+        "LLM_MODEL_CHAIN": json.dumps(["tdtest/text"]),
+    }
+
+
+def test_teardown_llm_settings_defaults_save_and_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import (
+        FEATURES,
+        FeatureSettings,
+        FeatureState,
+        read_all_feature_states,
+        runtime_config,
+        save_feature_state,
+        validate_model_for_feature,
+    )
+
+    keys = [llm_settings.feature_meta_key(spec.key) for spec in FEATURES]
+    _delete_meta_keys(keys)
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    try:
+
+        async def flow() -> None:
+            async with get_session_factory()() as session:
+                states = await read_all_feature_states(session)
+                assert [spec.key for spec in FEATURES] == [
+                    "translate",
+                    "visual",
+                    "macro",
+                    "compare",
+                    "insight",
+                    "script",
+                    "prompt",
+                ]
+                assert all(not s.customized and s.settings.model == "" for s in states.values())
+                assert states["translate"].settings.system_prompt.startswith("你是翻译助手")
+                assert "{{lines_json}}" in states["translate"].settings.user_prompt_template
+                assert states["macro"].settings.max_tokens == 8000
+                assert states["visual"].settings.concurrency == 4
+                assert states["translate"].settings.concurrency == 1
+                saved = await save_feature_state(
+                    session,
+                    "translate",
+                    model="tdtest/text",
+                    system_prompt="自定义翻译提示词",
+                    user_prompt_template="自定义模板 {{lines_json}}",
+                    temperature=0.6,
+                    max_tokens=1234,
+                    concurrency=2,
+                    actor="tester",
+                )
+                assert saved.customized and saved.settings.model == "tdtest/text"
+                again = (await read_all_feature_states(session))["translate"]
+                assert again.customized
+                assert again.settings.system_prompt == "自定义翻译提示词"
+                assert again.settings.user_prompt_template == "自定义模板 {{lines_json}}"
+                assert again.settings.temperature == 0.6
+                assert again.settings.max_tokens == 1234
+                assert again.settings.concurrency == 2
+
+        asyncio.run(flow())
+
+        with pytest.raises(ValueError, match="图片"):
+            validate_model_for_feature("visual", "tdtest/text")
+        assert validate_model_for_feature("visual", "tdtest/vision") == "tdtest/vision"
+        assert validate_model_for_feature("translate", "") == ""
+        with pytest.raises(ValueError):
+            validate_model_for_feature("translate", "nope/missing")
+
+        # 占位符校验与渲染
+        with pytest.raises(ValueError, match="{{nope}}"):
+            llm_settings.validate_user_prompt_template("translate", "x {{nope}}")
+        assert (
+            llm_settings.render_user_prompt("translate", "T {{lines_json}}", {"lines_json": "[1]"})
+            == "T [1]"
+        )
+
+        cfg = runtime_config("translate", {}, auto_model="tdtest/text")
+        assert cfg.model == "tdtest/text" and cfg.temperature == 0.2 and cfg.max_tokens == 3000
+        assert "{{lines_json}}" in cfg.user_prompt_template
+        saved_state = {
+            "translate": FeatureState(
+                FeatureSettings(
+                    model="tdtest/vision",
+                    system_prompt="S",
+                    temperature=0.9,
+                    max_tokens=99,
+                ),
+                True,
+            )
+        }
+        cfg2 = runtime_config("translate", saved_state, auto_model="tdtest/text")
+        assert cfg2.model == "tdtest/vision" and cfg2.system_prompt == "S"
+        assert cfg2.temperature == 0.9 and cfg2.max_tokens == 99
+        with pytest.raises(ValueError, match="没有可用"):
+            runtime_config("compare", {}, auto_model="")
+
+        async def bad_prompt() -> None:
+            async with get_session_factory()() as session:
+                with pytest.raises(BadRequest):
+                    await save_feature_state(
+                        session,
+                        "translate",
+                        model="",
+                        system_prompt="   ",
+                        user_prompt_template="{{lines_json}}",
+                        temperature=0.2,
+                        max_tokens=100,
+                        actor="tester",
+                    )
+                with pytest.raises(BadRequest, match="未知占位符"):
+                    await save_feature_state(
+                        session,
+                        "translate",
+                        model="",
+                        system_prompt="ok",
+                        user_prompt_template="x {{nope}}",
+                        temperature=0.2,
+                        max_tokens=100,
+                        actor="tester",
+                    )
+                with pytest.raises(BadRequest, match="并发数"):
+                    await save_feature_state(
+                        session,
+                        "visual",
+                        model="",
+                        system_prompt="ok",
+                        user_prompt_template=llm_settings.defaults_for(
+                            "visual"
+                        ).user_prompt_template,
+                        temperature=0.2,
+                        max_tokens=100,
+                        concurrency=99,
+                        actor="tester",
+                    )
+
+        asyncio.run(bad_prompt())
+    finally:
+        _delete_meta_keys(keys)
+
+
+def test_teardown_llm_debug_options_save_and_run(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+
+    from infra.llm import LlmResponse, LlmUsage
+    from modules.teardown import llm_debug, llm_settings
+
+    keys = [
+        llm_settings.feature_meta_key("translate"),
+        llm_settings.feature_meta_key("visual"),
+    ]
+    _delete_meta_keys(keys)
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    captured: list[Any] = []
+
+    async def fake_complete(request: Any, *, timeout_sec: float = 0.0) -> LlmResponse:
+        captured.append(request)
+        return LlmResponse(
+            text=json.dumps({"translations": ["你好"], "summary": "ok"}, ensure_ascii=False),
+            model="upstream-t",
+            finish_reason="stop",
+            usage=LlmUsage(prompt_tokens=5, completion_tokens=3, total_tokens=8),
+            platform_model=request.model,
+        )
+
+    monkeypatch.setattr(llm_debug, "llm_complete", fake_complete)
+    item_id = "tdtestitem00000000000000000031"
+    report_id = "tdtestreport000000000000000031"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    try:
+        r = client.get(api + "/teardown/llm-debug/options")
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]
+        assert [f["key"] for f in data["features"]] == [
+            "translate",
+            "visual",
+            "macro",
+            "compare",
+            "insight",
+            "script",
+            "prompt",
+        ]
+        tr = data["features"][0]
+        assert tr["customized"] is False and tr["model"] == "" and tr["requiresImage"] is False
+        assert tr["defaultMaxTokens"] == 3000 and tr["defaultSystemPrompt"]
+        assert "{{lines_json}}" in tr["defaultUserPromptTemplate"]
+        assert tr["userPromptTemplate"] == tr["defaultUserPromptTemplate"]
+        assert tr["placeholders"] == ["lines_json"]
+        assert tr["placeholderDocs"][0]["name"] == "lines_json"
+        assert "待翻译" in tr["placeholderDocs"][0]["description"]
+        vis = data["features"][1]
+        assert "shots_json" not in vis["placeholders"]
+        assert "shot_fields" in vis["placeholders"]
+        assert vis["requiresImage"] is True
+        assert vis["defaultConcurrency"] == 4 and vis["concurrency"] == 4
+        assert tr["defaultConcurrency"] == 1 and tr["concurrency"] == 1
+        assert any(x["id"] == report_id for x in data["reports"])
+        assert len(data["templates"]) >= 1
+
+        bad = client.put(
+            api + "/teardown/llm-debug/features/nope",
+            json={
+                "model": "",
+                "systemPrompt": "x",
+                "userPromptTemplate": "{{lines_json}}",
+                "temperature": 0.2,
+                "maxTokens": 100,
+            },
+        )
+        assert bad.status_code == 400
+        bad = client.put(
+            api + "/teardown/llm-debug/features/visual",
+            json={
+                "model": "tdtest/text",
+                "systemPrompt": "x",
+                "userPromptTemplate": llm_settings.defaults_for(
+                    "visual"
+                ).user_prompt_template,
+                "temperature": 0.2,
+                "maxTokens": 100,
+            },
+        )
+        assert bad.status_code == 400 and "图片" in bad.text
+        bad = client.put(
+            api + "/teardown/llm-debug/features/translate",
+            json={
+                "model": "",
+                "systemPrompt": "x",
+                "userPromptTemplate": "x {{nope}}",
+                "temperature": 0.2,
+                "maxTokens": 100,
+            },
+        )
+        assert bad.status_code == 400 and "未知占位符" in bad.text
+
+        saved = client.put(
+            api + "/teardown/llm-debug/features/translate",
+            json={
+                "model": "tdtest/text",
+                "systemPrompt": "SYS-SAVED",
+                "userPromptTemplate": "SAVED-TPL {{lines_json}}",
+                "temperature": 0.5,
+                "maxTokens": 1500,
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        saved_data = saved.json()["data"]
+        assert saved_data["customized"] is True and saved_data["systemPrompt"] == "SYS-SAVED"
+        assert saved_data["userPromptTemplate"] == "SAVED-TPL {{lines_json}}"
+        assert saved_data["model"] == "tdtest/text" and saved_data["maxTokens"] == 1500
+        again = client.get(api + "/teardown/llm-debug/options").json()["data"]["features"][0]
+        assert again["customized"] is True and again["systemPrompt"] == "SYS-SAVED"
+        assert again["userPromptTemplate"] == "SAVED-TPL {{lines_json}}"
+
+        def run(payload: dict[str, Any]) -> dict[str, Any]:
+            resp = client.post(api + "/teardown/llm-debug/run", json=payload)
+            assert resp.status_code == 200, resp.text
+            return resp.json()["data"]
+
+        base_settings = {
+            "model": "tdtest/text",
+            "systemPrompt": "SYS-RUN",
+            "temperature": 0.7,
+            "maxTokens": 777,
+        }
+
+        def run_feature(
+            feature: str, sample: dict[str, Any], **overrides: Any
+        ) -> dict[str, Any]:
+            payload: dict[str, Any] = {
+                "feature": feature,
+                **base_settings,
+                "userPromptTemplate": llm_settings.defaults_for(
+                    feature
+                ).user_prompt_template,
+                **sample,
+                **overrides,
+            }
+            return run(payload)
+
+        out = run_feature(
+            "translate",
+            {"lines": ["hello", "world"]},
+            userPromptTemplate="TPL {{lines_json}}",
+        )
+        assert out["ok"] is True and out["parsed"]["translations"] == ["你好"]
+        assert out["systemPrompt"] == "SYS-RUN"
+        assert out["userPrompt"] == 'TPL ["hello", "world"]'
+        assert out["usage"]["totalTokens"] == 8 and out["model"] == "tdtest/text"
+        req = captured[-1]
+        assert req.model == "tdtest/text"
+        assert req.params == {"temperature": 0.7, "max_tokens": 777}
+        assert req.messages[0].role == "system" and req.messages[0].content == "SYS-RUN"
+
+        # 空行被忽略；没有任何行是输入错误 400
+        empty = client.post(
+            api + "/teardown/llm-debug/run",
+            json={
+                "feature": "translate",
+                **base_settings,
+                "userPromptTemplate": llm_settings.defaults_for(
+                    "translate"
+                ).user_prompt_template,
+                "lines": ["  "],
+            },
+        )
+        assert empty.status_code == 400
+        # 未知占位符在调用模型前就被拒绝
+        unknown = client.post(
+            api + "/teardown/llm-debug/run",
+            json={
+                "feature": "translate",
+                **base_settings,
+                "userPromptTemplate": "x {{bad_placeholder}}",
+                "lines": ["hi"],
+            },
+        )
+        assert unknown.status_code == 400 and "未知占位符" in unknown.text
+
+        brief = {"productName": "产品A", "sellingPoints": "轻便、防水", "durationSec": 20}
+        structured = [
+            ("macro", {"reportId": report_id}, "逐镜头分析"),
+            (
+                "compare",
+                {"leftReportId": report_id, "rightReportId": report_id},
+                "stageSummaries",
+            ),
+            ("insight", {"reportIds": [report_id]}, "patterns"),
+            ("script", {"reportId": report_id, "brief": brief}, "sellingPoints"),
+            (
+                "prompt",
+                {
+                    "reportId": report_id,
+                    "brief": brief,
+                    "scriptJson": json.dumps(
+                        {
+                            "title": "脚本",
+                            "summary": "说明",
+                            "shots": [
+                                {
+                                    "index": 1,
+                                    "durationSec": 5,
+                                    "voiceover": "口播",
+                                    "visualPrompt": "画面",
+                                }
+                            ],
+                        },
+                        ensure_ascii=False,
+                    ),
+                },
+                "videoPrompt",
+            ),
+        ]
+        for feature, sample, marker in structured:
+            out = run_feature(feature, sample)
+            assert out["ok"] is True, (feature, out.get("error"))
+            assert marker in out["userPrompt"], feature
+            assert out["systemPrompt"] == "SYS-RUN", feature
+
+        # 自定义用户指令模板：占位符按样例数据渲染
+        out = run_feature(
+            "macro",
+            {"reportId": report_id},
+            userPromptTemplate=(
+                "CUSTOM {{shot_count}} 镜 {{duration_sec}}s\n"
+                "{{structure_tags}}\n{{shots_json}}"
+            ),
+        )
+        assert out["userPrompt"].startswith("CUSTOM 1 镜 10.00s")
+        assert "t-01=场景钩子" in out["userPrompt"]
+        assert '"functionTags": ["产品展示"]' in out["userPrompt"]
+
+        image_b64 = base64.b64encode(b"fake-png-bytes").decode()
+        out = run_feature(
+            "visual",
+            {"imageBase64": "data:image/png;base64," + image_b64, "transcript": "台词"},
+            model="tdtest/vision",
+        )
+        assert out["ok"] is True and out["hasImage"] is True
+        assert "[图片 image/png" in out["userPrompt"]
+        last_req = captured[-1]
+        parts = last_req.messages[1].content
+        assert any(isinstance(part, LlmImagePart) for part in parts)
+
+        # 解析失败是测试结果：HTTP 200 + ok=false + 原始输出
+        async def bad_complete(request: Any, *, timeout_sec: float = 0.0) -> LlmResponse:
+            return LlmResponse(
+                text="not json",
+                model="upstream-t",
+                finish_reason="length",
+                usage=LlmUsage(1, 2, 3),
+                platform_model=request.model,
+            )
+
+        monkeypatch.setattr(llm_debug, "llm_complete", bad_complete)
+        out = run_feature("translate", {"lines": ["hello"]})
+        assert out["ok"] is False and out["rawOutput"] == "not json"
+        assert "截断" in out["error"] and out["model"] == "tdtest/text"
+    finally:
+        _delete_meta_keys(keys)
+
+
+def test_generate_script_uses_feature_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modules.teardown import llm_settings, script_gen
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        script_gen, "select_models", lambda **kwargs: SimpleNamespace(text="tdtest/text")
+    )
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    script_payload = {
+        "title": "脚本",
+        "summary": "说明",
+        "shots": [{"index": 1, "durationSec": 5, "voiceover": "口播", "visualPrompt": "画面"}],
+    }
+    prompt_payload = {"videoPrompt": "【总体描述】测试", "referenceSlots": []}
+    calls: list[tuple[str, Any, int, float]] = []
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+    ) -> tuple[dict[str, Any], int]:
+        calls.append((model, messages, max_tokens, temperature))
+        return (script_payload if len(calls) == 1 else prompt_payload), 10
+
+    monkeypatch.setattr(script_gen, "_call_json_retry", fake_call)
+    states = {
+        "script": FeatureState(
+            FeatureSettings(
+                model="tdtest/text",
+                system_prompt="SCRIPT-SYS",
+                user_prompt_template="SCRIPT-TPL {{shot_count}};{{duration_sec}}",
+                temperature=0.3,
+                max_tokens=1111,
+            ),
+            True,
+        ),
+        "prompt": FeatureState(
+            FeatureSettings(
+                model="tdtest/vision",
+                system_prompt="PROMPT-SYS",
+                user_prompt_template="PROMPT-TPL {{payload_json}}",
+                temperature=0.8,
+                max_tokens=2222,
+            ),
+            True,
+        ),
+    }
+    body, model = asyncio.run(
+        script_gen.generate_script(
+            item_title="参考",
+            result=_report_result(),
+            product_name="产品",
+            points=["轻便"],
+            audience="人群",
+            extra="",
+            duration_sec=5,
+            llm_settings=states,
+        )
+    )
+    assert model == "tdtest/text"
+    assert body["video_prompt"] == "【总体描述】测试"
+    assert calls[0][0] == "tdtest/text" and calls[0][2] == 1111 and calls[0][3] == 0.3
+    assert calls[0][1][0].content == "SCRIPT-SYS"
+    assert calls[0][1][1].content == "SCRIPT-TPL 1;5"
+    assert calls[1][0] == "tdtest/vision" and calls[1][2] == 2222 and calls[1][3] == 0.8
+    assert calls[1][1][0].content == "PROMPT-SYS"
+    assert calls[1][1][1].content.startswith("PROMPT-TPL {")
+    assert "referenceTitle" in calls[1][1][1].content
+
+
+# --------------------------------------------------------------------------- #
+# 并行视觉分析 / 检查点续跑
+# --------------------------------------------------------------------------- #
+
+
+def _pipeline_test_tag_groups() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": "g-structure",
+            "name": "结构段落名",
+            "purpose": "structure",
+            "selection_mode": "single",
+            "ai_selectable": True,
+            "tags": [{"id": "t-01", "name": "场景钩子", "stage": "opening", "active": True}],
+        },
+        {
+            "id": "g-function",
+            "name": "功能标签",
+            "purpose": "shot",
+            "selection_mode": "multi",
+            "ai_selectable": True,
+            "tags": [{"id": "t-34", "name": "产品展示", "stage": None, "active": True}],
+        },
+        {
+            "id": "g-form",
+            "name": "创意形式",
+            "purpose": "video",
+            "selection_mode": "multi",
+            "ai_selectable": True,
+            "tags": [{"id": "t-14", "name": "口播", "stage": None, "active": True}],
+        },
+    ]
+
+
+def _pipeline_test_spec() -> dict[str, Any]:
+    return {
+        "name": "测试模板",
+        "analysis_guidance": "",
+        "structure_instruction": "",
+        "shot_fields": [{"key": "visual", "label": "画面", "type": "text", "instruction": "x"}],
+        "video_fields": [
+            {
+                "key": "hook_5s",
+                "label": "5秒钩子",
+                "type": "text",
+                "source": "text",
+                "instruction": "x",
+            }
+        ],
+        "video_tag_group_ids": ["g-form"],
+        "shot_tag_group_id": "g-function",
+    }
+
+
+def test_run_pipeline_parallel_and_resume_with_checkpoint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    import re
+
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+    counters = {"probe": 0, "asr": 0}
+
+    def fake_probe(path: Any) -> Any:
+        counters["probe"] += 1
+        return pipeline.VideoMeta(30.0, 1080, 1920, 30.0, True)
+
+    def fake_transcribe(path: Any, lang: str) -> Any:
+        counters["asr"] += 1
+        return SimpleNamespace(
+            language="zh",
+            segments=[
+                SimpleNamespace(start=i * 5.0, end=(i + 1) * 5.0, text=f"口播{i + 1}")
+                for i in range(6)
+            ],
+        )
+
+    monkeypatch.setattr(pipeline, "probe_video", fake_probe)
+    monkeypatch.setattr(
+        pipeline, "detect_boundaries", lambda path, dur: [5.0, 10.0, 15.0, 20.0, 25.0]
+    )
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
+    monkeypatch.setattr(
+        pipeline, "get_transcriber", lambda: SimpleNamespace(transcribe=fake_transcribe)
+    )
+
+    state: dict[str, Any] = {"inflight": 0, "max": 0, "calls": [], "macro_fail": False}
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+    ) -> tuple[dict[str, Any], int]:
+        state["inflight"] += 1
+        state["max"] = max(state["max"], state["inflight"])
+        try:
+            content = messages[1].content
+            if isinstance(content, tuple):
+                text = content[0].text
+                match = re.search(r"第 (\d+) 个镜头", text)
+                index = int(match.group(1)) if match else 0
+                await asyncio.sleep(0.05)
+                state["calls"].append(("visual", index))
+                return (
+                    {
+                        "fields": {"visual": f"画面{index}"},
+                        "provenSellingPoints": "卖点",
+                        "onScreenText": [],
+                        "functionTags": ["t-34"],
+                    },
+                    7,
+                )
+            text = str(content)
+            if "逐镜头分析" in text:
+                if state["macro_fail"]:
+                    raise ValueError("模型返回不是合法 JSON（输出被截断，finish_reason=length）")
+                state["calls"].append(("macro", 0))
+                return (
+                    {
+                        "structureSegments": [{"startSec": 0, "endSec": 30, "tagId": "t-01"}],
+                        "videoFields": {"hook_5s": "钩子"},
+                        "videoTags": {"g-form": ["t-14"]},
+                    },
+                    9,
+                )
+            raise AssertionError("unexpected prompt: " + text[:60])
+        finally:
+            state["inflight"] -= 1
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(
+                model="tdtest/vision",
+                system_prompt="S",
+                temperature=0.2,
+                max_tokens=100,
+                concurrency=3,
+            ),
+            True,
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100),
+            True,
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100),
+            True,
+        ),
+    }
+    checkpoints: list[dict[str, Any]] = []
+    stored_keys: dict[int, bytes] = {}
+
+    async def save_checkpoint(data: dict[str, Any]) -> None:
+        checkpoints.append(data)
+
+    async def save_keyframe(index: int, data: bytes) -> str:
+        stored_keys[index] = data
+        return f"teardown/frames/rep/shot-{index}.jpg"
+
+    progress: list[tuple[Any, ...]] = []
+
+    async def on_progress(*args: Any) -> None:
+        progress.append(args)
+
+    kwargs = {
+        "template_spec": _pipeline_test_spec(),
+        "tag_groups": _pipeline_test_tag_groups(),
+        "llm_settings": states,
+    }
+
+    async def run(resume: Any = None, collect: Any = False) -> Any:
+        return await pipeline.run_pipeline(
+            video,
+            progress=on_progress,
+            resume=resume,
+            checkpoint=save_checkpoint if collect else None,
+            store_keyframe=save_keyframe,
+            **kwargs,
+        )
+
+    outcome = asyncio.run(run(collect=True))
+    assert state["max"] == 3  # 6 个镜头、并发 3：不会超过 3 个同时调用
+    shots = outcome.result["shots"]
+    assert [s["index"] for s in shots] == [1, 2, 3, 4, 5, 6]
+    assert [s["fields"]["visual"] for s in shots] == [f"画面{i}" for i in range(1, 7)]
+    assert all(s["transcript_zh"] == f"口播{s['index']}" for s in shots)
+    assert shots[2]["keyframe_key"] == "teardown/frames/rep/shot-3.jpg"
+    assert set(stored_keys) == {1, 2, 3, 4, 5, 6}
+    assert outcome.usage == 6 * 7 + 9
+    last_cp = checkpoints[-1]
+    assert len(last_cp["shots"]) == 6 and last_cp["asr_done"] is True
+    assert last_cp["translated"] is True
+    assert last_cp["usage"] == 6 * 7
+
+    # 模拟「整条综合失败后继续拆解」：已完成 4 个镜头，只补最后 2 个 + 整条综合
+    state["calls"].clear()
+    state["max"] = 0
+    counters["probe"] = 0
+    counters["asr"] = 0
+    resume_state = dict(last_cp)
+    resume_state["shots"] = last_cp["shots"][:4]
+    resume_state["usage"] = 4 * 7
+    outcome2 = asyncio.run(run(resume=resume_state))
+    assert counters == {"probe": 0, "asr": 0}  # 探视频 / 转写都没有重跑
+    visual_indexes = sorted(i for kind, i in state["calls"] if kind == "visual")
+    assert visual_indexes == [5, 6]
+    assert [s["index"] for s in outcome2.result["shots"]] == [1, 2, 3, 4, 5, 6]
+    assert outcome2.usage == 4 * 7 + 2 * 7 + 9
+
+    # 整条综合解析失败：错误带阶段，且检查点里已保留全部 6 个镜头的结果
+    state["macro_fail"] = True
+    state["calls"].clear()
+    checkpoints.clear()
+    with pytest.raises(pipeline.PipelineError, match="整条综合失败"):
+        asyncio.run(
+            pipeline.run_pipeline(
+                video,
+                progress=on_progress,
+                checkpoint=save_checkpoint,
+                store_keyframe=save_keyframe,
+                **kwargs,
+            )
+        )
+    assert len(checkpoints[-1]["shots"]) == 6
+
+
+def test_report_resume_api_and_worker_checkpoint(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from db.app_meta import get_json, set_json
+    from infra import get_storage
+    from infra.queue.base import Job
+    from modules.teardown import worker as worker_module
+
+    item_id = "tdtestitem00000000000000000041"
+    failed_id = "tdtestreport000000000000000041"
+    stub_failed_id = "tdtestreport000000000000000042"
+    ok_id = "tdtestreport000000000000000043"
+    _add_item(item_id)
+    _add_report(failed_id, item_id, status="failed", result=None)
+    _add_report(stub_failed_id, item_id, status="failed", result=None)
+    _add_report(ok_id, item_id, status="succeeded", result=_report_result())
+    keys = [
+        worker_module._checkpoint_key(failed_id),
+        worker_module._checkpoint_key(stub_failed_id),
+    ]
+    _delete_meta_keys(keys)
+
+    async def seed() -> None:
+        await get_storage().put(f"teardown/uploads/{item_id}.mp4", b"video", "video/mp4")
+        async with get_session_factory()() as session:
+            await set_json(
+                session,
+                worker_module._checkpoint_key(stub_failed_id),
+                {"version": 1, "shots": [{"index": 1, "marker": "cp"}], "usage": 3},
+                detail="test",
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+
+    seen: list[Any] = []
+
+    async def fake_pipeline(
+        video_path: Any,
+        *,
+        template_spec: Any,
+        tag_groups: Any,
+        progress: Any,
+        coverage_id: Any,
+        llm_settings: Any,
+        resume: Any = None,
+        checkpoint: Any = None,
+        store_keyframe: Any = None,
+    ) -> Any:
+        seen.append({"resume": resume, "llm_settings": llm_settings})
+        if checkpoint is not None:
+            await checkpoint({"version": 1, "shots": [{"index": 1}], "usage": 5})
+        key = ""
+        if store_keyframe is not None:
+            key = await store_keyframe(1, b"jpeg-data")
+        result = _report_result()
+        result["shots"][0]["fields"] = {"visual": "x"}
+        if key:
+            result["shots"][0]["keyframe_key"] = key
+        return SimpleNamespace(
+            result=result,
+            models="视觉：v · 文本：t",
+            usage=5,
+            keyframes={},
+        )
+
+    monkeypatch.setattr(worker_module, "run_pipeline", fake_pipeline)
+    try:
+        r = client.post(api + f"/teardown/reports/{failed_id}/resume")
+        assert r.status_code == 200, r.text
+        assert r.json()["data"]["status"] == "queued"
+        # 排队/进行中的报告不能再续跑
+        assert client.post(api + f"/teardown/reports/{failed_id}/resume").status_code == 409
+        # 已完成的报告不能续跑（要重跑请重新拆解）
+        assert client.post(api + f"/teardown/reports/{ok_id}/resume").status_code == 400
+        assert client.post(api + "/teardown/reports/nope/resume").status_code == 404
+
+        asyncio.run(
+            worker_module.analyze_report(
+                Job(name="teardown.analyze", payload={"reportId": failed_id})
+            )
+        )
+        assert seen[-1]["resume"] is None
+        got = client.get(api + f"/teardown/reports/{failed_id}")
+        assert got.status_code == 200, got.text
+        done = got.json()["data"]
+        assert done["status"] == "succeeded", done
+
+        async def read_checkpoint() -> Any:
+            async with get_session_factory()() as session:
+                return await get_json(session, worker_module._checkpoint_key(failed_id))
+
+        cp = asyncio.run(read_checkpoint())
+        assert cp and cp["shots"] == [{"index": 1}]
+
+        async def key_exists() -> bool:
+            return await get_storage().exists(f"teardown/frames/{failed_id}/shot-1.jpg")
+
+        assert asyncio.run(key_exists())
+
+        # 有检查点的失败报告：续跑时把检查点交给 pipeline
+        r = client.post(api + f"/teardown/reports/{stub_failed_id}/resume")
+        assert r.status_code == 200 and r.json()["data"]["status"] == "queued"
+        asyncio.run(
+            worker_module.analyze_report(
+                Job(name="teardown.analyze", payload={"reportId": stub_failed_id})
+            )
+        )
+        assert seen[-1]["resume"] == {
+            "version": 1,
+            "shots": [{"index": 1, "marker": "cp"}],
+            "usage": 3,
+        }
+        final = client.get(api + f"/teardown/reports/{stub_failed_id}").json()["data"]
+        assert final["status"] == "succeeded"
+    finally:
+        _delete_meta_keys(keys)

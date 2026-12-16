@@ -4018,6 +4018,53 @@
         }
       }
     },
+    "/api/v1/teardown/reports/{report_id}/resume": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "继续拆解（复用已完成阶段与镜头，仅失败报告可用）",
+        "operationId": "resume_report_api_v1_teardown_reports__report_id__resume_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/reports/{report_id}": {
       "get": {
         "tags": [
@@ -5081,7 +5128,7 @@
         "tags": [
           "创意拆解"
         ],
-        "summary": "有米云搜索（未接入）",
+        "summary": "有米云搜索（按曝光量取前 10 条）",
         "operationId": "search_youmi_api_v1_teardown_creative_youmi_search_post",
         "requestBody": {
           "content": {
@@ -5099,7 +5146,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_OkOut_"
+                  "$ref": "#/components/schemas/ApiResponse_TeardownYoumiSearchOut_"
                 }
               }
             }
@@ -5127,7 +5174,7 @@
         "tags": [
           "创意拆解"
         ],
-        "summary": "有米云导入（未接入）",
+        "summary": "有米云导入（下载所选素材到创意库）",
         "operationId": "import_youmi_api_v1_teardown_creative_youmi_import_post",
         "requestBody": {
           "content": {
@@ -5145,7 +5192,53 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_OkOut_"
+                  "$ref": "#/components/schemas/ApiResponse_TeardownYoumiImportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/creative/youmi/preview": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "有米云素材视频预览（缓存并返回可播放地址）",
+        "operationId": "preview_youmi_api_v1_teardown_creative_youmi_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownYoumiPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownYoumiPreviewOut_"
                 }
               }
             }
@@ -5829,6 +5922,135 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/teardown/llm-debug/options": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例",
+        "operationId": "teardown_llm_debug_options_api_v1_teardown_llm_debug_options_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownLlmDebugOptionsOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/llm-debug/features/{feature}": {
+      "put": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "LLM 配置页：保存创意拆解某项功能的生产配置",
+        "operationId": "teardown_llm_debug_save_feature_api_v1_teardown_llm_debug_features__feature__put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "feature",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Feature"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownLlmSettingsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownLlmFeatureOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/llm-debug/run": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置）",
+        "operationId": "teardown_llm_debug_run_api_v1_teardown_llm_debug_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownLlmDebugIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownLlmDebugOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/models": {
@@ -18879,6 +19101,87 @@
         "type": "object",
         "title": "ApiResponse[TeardownLanAddressOut]"
       },
+      "ApiResponse_TeardownLlmDebugOptionsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownLlmDebugOptionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownLlmDebugOptionsOut]"
+      },
+      "ApiResponse_TeardownLlmDebugOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownLlmDebugOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownLlmDebugOut]"
+      },
+      "ApiResponse_TeardownLlmFeatureOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownLlmFeatureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownLlmFeatureOut]"
+      },
       "ApiResponse_TeardownProductOut_": {
         "properties": {
           "code": {
@@ -19013,6 +19316,87 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownUpdatedOut]"
+      },
+      "ApiResponse_TeardownYoumiImportOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownYoumiImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownYoumiImportOut]"
+      },
+      "ApiResponse_TeardownYoumiPreviewOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownYoumiPreviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownYoumiPreviewOut]"
+      },
+      "ApiResponse_TeardownYoumiSearchOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownYoumiSearchOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownYoumiSearchOut]"
       },
       "ApiResponse_TeardownYoumiStatusOut_": {
         "properties": {
@@ -34064,6 +34448,582 @@
         "type": "object",
         "title": "TeardownLanAddressOut"
       },
+      "TeardownLlmDebugIn": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Feature"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Model",
+            "default": ""
+          },
+          "systemPrompt": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Systemprompt"
+          },
+          "userPromptTemplate": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Userprompttemplate"
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "default": 0.2
+          },
+          "maxTokens": {
+            "type": "integer",
+            "maximum": 128000.0,
+            "minimum": 1.0,
+            "title": "Maxtokens",
+            "default": 4000
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Lines"
+          },
+          "reportId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Reportid",
+            "default": ""
+          },
+          "reportIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Reportids"
+          },
+          "shotIndex": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shotindex"
+          },
+          "imageBase64": {
+            "type": "string",
+            "maxLength": 16000000,
+            "title": "Imagebase64",
+            "default": ""
+          },
+          "transcript": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Transcript",
+            "default": ""
+          },
+          "templateId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Templateid",
+            "default": ""
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1800.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "itemTitle": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "shotsJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Shotsjson",
+            "default": ""
+          },
+          "leftReportId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Leftreportid",
+            "default": ""
+          },
+          "rightReportId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Rightreportid",
+            "default": ""
+          },
+          "leftTitle": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Lefttitle",
+            "default": ""
+          },
+          "rightTitle": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Righttitle",
+            "default": ""
+          },
+          "leftResultJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Leftresultjson",
+            "default": ""
+          },
+          "rightResultJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Rightresultjson",
+            "default": ""
+          },
+          "statsJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Statsjson",
+            "default": ""
+          },
+          "videosJson": {
+            "type": "string",
+            "maxLength": 600000,
+            "title": "Videosjson",
+            "default": ""
+          },
+          "brief": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScriptBriefIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scriptId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Scriptid",
+            "default": ""
+          },
+          "scriptJson": {
+            "type": "string",
+            "maxLength": 200000,
+            "title": "Scriptjson",
+            "default": ""
+          },
+          "resultJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Resultjson",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "systemPrompt",
+          "userPromptTemplate"
+        ],
+        "title": "TeardownLlmDebugIn"
+      },
+      "TeardownLlmDebugOptionsOut": {
+        "properties": {
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmFeatureOut"
+            },
+            "type": "array",
+            "title": "Features"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmDebugSampleReportOut"
+            },
+            "type": "array",
+            "title": "Reports"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmDebugSampleTemplateOut"
+            },
+            "type": "array",
+            "title": "Templates"
+          },
+          "scripts": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmDebugSampleScriptOut"
+            },
+            "type": "array",
+            "title": "Scripts"
+          }
+        },
+        "type": "object",
+        "title": "TeardownLlmDebugOptionsOut"
+      },
+      "TeardownLlmDebugOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "requestedModel": {
+            "type": "string",
+            "title": "Requestedmodel",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "platformModel": {
+            "type": "string",
+            "title": "Platformmodel",
+            "default": ""
+          },
+          "systemPrompt": {
+            "type": "string",
+            "title": "Systemprompt",
+            "default": ""
+          },
+          "userPrompt": {
+            "type": "string",
+            "title": "Userprompt",
+            "default": ""
+          },
+          "hasImage": {
+            "type": "boolean",
+            "title": "Hasimage",
+            "default": false
+          },
+          "rawOutput": {
+            "type": "string",
+            "title": "Rawoutput",
+            "default": ""
+          },
+          "parsed": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parsed"
+          },
+          "finishReason": {
+            "type": "string",
+            "title": "Finishreason",
+            "default": ""
+          },
+          "usage": {
+            "$ref": "#/components/schemas/TeardownLlmDebugUsageOut"
+          },
+          "latencyMs": {
+            "type": "integer",
+            "title": "Latencyms",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "feature"
+        ],
+        "title": "TeardownLlmDebugOut"
+      },
+      "TeardownLlmDebugSampleReportOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "templateName": {
+            "type": "string",
+            "title": "Templatename",
+            "default": ""
+          },
+          "shots": {
+            "type": "integer",
+            "title": "Shots",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "TeardownLlmDebugSampleReportOut"
+      },
+      "TeardownLlmDebugSampleScriptOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reportId"
+        ],
+        "title": "TeardownLlmDebugSampleScriptOut"
+      },
+      "TeardownLlmDebugSampleTemplateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "TeardownLlmDebugSampleTemplateOut"
+      },
+      "TeardownLlmDebugUsageOut": {
+        "properties": {
+          "promptTokens": {
+            "type": "integer",
+            "title": "Prompttokens",
+            "default": 0
+          },
+          "completionTokens": {
+            "type": "integer",
+            "title": "Completiontokens",
+            "default": 0
+          },
+          "totalTokens": {
+            "type": "integer",
+            "title": "Totaltokens",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownLlmDebugUsageOut"
+      },
+      "TeardownLlmFeatureOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "requiresImage": {
+            "type": "boolean",
+            "title": "Requiresimage",
+            "default": false
+          },
+          "defaultSystemPrompt": {
+            "type": "string",
+            "title": "Defaultsystemprompt"
+          },
+          "defaultUserPromptTemplate": {
+            "type": "string",
+            "title": "Defaultuserprompttemplate"
+          },
+          "placeholders": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Placeholders"
+          },
+          "placeholderDocs": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmPlaceholderOut"
+            },
+            "type": "array",
+            "title": "Placeholderdocs"
+          },
+          "defaultTemperature": {
+            "type": "number",
+            "title": "Defaulttemperature"
+          },
+          "defaultMaxTokens": {
+            "type": "integer",
+            "title": "Defaultmaxtokens"
+          },
+          "defaultConcurrency": {
+            "type": "integer",
+            "title": "Defaultconcurrency",
+            "default": 1
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "systemPrompt": {
+            "type": "string",
+            "title": "Systemprompt"
+          },
+          "userPromptTemplate": {
+            "type": "string",
+            "title": "Userprompttemplate"
+          },
+          "temperature": {
+            "type": "number",
+            "title": "Temperature"
+          },
+          "maxTokens": {
+            "type": "integer",
+            "title": "Maxtokens"
+          },
+          "concurrency": {
+            "type": "integer",
+            "title": "Concurrency",
+            "default": 1
+          },
+          "customized": {
+            "type": "boolean",
+            "title": "Customized",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "defaultSystemPrompt",
+          "defaultUserPromptTemplate",
+          "defaultTemperature",
+          "defaultMaxTokens",
+          "systemPrompt",
+          "userPromptTemplate",
+          "temperature",
+          "maxTokens"
+        ],
+        "title": "TeardownLlmFeatureOut"
+      },
+      "TeardownLlmPlaceholderOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TeardownLlmPlaceholderOut"
+      },
+      "TeardownLlmSettingsIn": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Model",
+            "default": ""
+          },
+          "systemPrompt": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Systemprompt"
+          },
+          "userPromptTemplate": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Userprompttemplate"
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "default": 0.2
+          },
+          "maxTokens": {
+            "type": "integer",
+            "maximum": 128000.0,
+            "minimum": 1.0,
+            "title": "Maxtokens",
+            "default": 4000
+          },
+          "concurrency": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Concurrency",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "required": [
+          "systemPrompt",
+          "userPromptTemplate"
+        ],
+        "title": "TeardownLlmSettingsIn"
+      },
       "TeardownManualEditShotOut": {
         "properties": {
           "index": {
@@ -34742,6 +35702,16 @@
             "type": "string",
             "title": "Query",
             "default": ""
+          },
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
           }
         },
         "type": "object",
@@ -34762,6 +35732,97 @@
         },
         "type": "object",
         "title": "TeardownYoumiImportItemIn"
+      },
+      "TeardownYoumiImportOut": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownYoumiImportResultOut"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiImportOut"
+      },
+      "TeardownYoumiImportResultOut": {
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "title": "Externalid"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "failed"
+          },
+          "itemId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itemid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "externalId"
+        ],
+        "title": "TeardownYoumiImportResultOut"
+      },
+      "TeardownYoumiPreviewIn": {
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "title": "Externalid"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "keyword"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query",
+            "default": ""
+          },
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "externalId"
+        ],
+        "title": "TeardownYoumiPreviewIn"
+      },
+      "TeardownYoumiPreviewOut": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiPreviewOut"
       },
       "TeardownYoumiSearchIn": {
         "properties": {
@@ -34784,10 +35845,101 @@
             "type": "integer",
             "title": "Page",
             "default": 1
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
           }
         },
         "type": "object",
         "title": "TeardownYoumiSearchIn"
+      },
+      "TeardownYoumiSearchOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownYoumiSearchResultOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "hasMore": {
+            "type": "boolean",
+            "title": "Hasmore",
+            "default": false
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "keyword"
+          }
+        },
+        "type": "object",
+        "title": "TeardownYoumiSearchOut"
+      },
+      "TeardownYoumiSearchResultOut": {
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "title": "Externalid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 0.0
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform",
+            "default": "抖音"
+          },
+          "coverSeed": {
+            "type": "string",
+            "title": "Coverseed",
+            "default": ""
+          },
+          "metrics": {
+            "type": "string",
+            "title": "Metrics",
+            "default": ""
+          },
+          "sourceUrl": {
+            "type": "string",
+            "title": "Sourceurl",
+            "default": ""
+          },
+          "coverUrl": {
+            "type": "string",
+            "title": "Coverurl",
+            "default": ""
+          },
+          "imported": {
+            "type": "boolean",
+            "title": "Imported",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "externalId"
+        ],
+        "title": "TeardownYoumiSearchResultOut"
       },
       "TeardownYoumiStatusIn": {
         "properties": {

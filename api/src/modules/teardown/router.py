@@ -14,6 +14,7 @@ from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
 from core.exceptions import BadRequest
 from core.response import ApiResponse
+from modules.teardown import llm_debug
 from modules.teardown.schema import (
     ClassificationIn,
     CreateReportIn,
@@ -36,6 +37,11 @@ from modules.teardown.schema import (
     TeardownInsightOverviewOut,
     TeardownInsightSummaryOut,
     TeardownLanAddressOut,
+    TeardownLlmDebugIn,
+    TeardownLlmDebugOptionsOut,
+    TeardownLlmDebugOut,
+    TeardownLlmFeatureOut,
+    TeardownLlmSettingsIn,
     TeardownProductIn,
     TeardownProductOut,
     TeardownProductUpdateIn,
@@ -53,7 +59,11 @@ from modules.teardown.schema import (
     TeardownTemplateUpdateIn,
     TeardownUpdatedOut,
     TeardownYoumiImportIn,
+    TeardownYoumiImportOut,
+    TeardownYoumiPreviewIn,
+    TeardownYoumiPreviewOut,
     TeardownYoumiSearchIn,
+    TeardownYoumiSearchOut,
     TeardownYoumiStatusIn,
     TeardownYoumiStatusOut,
     TemplateOut,
@@ -74,6 +84,9 @@ TeardownServiceDep = Annotated[TeardownService, Depends(get_teardown_service)]
 TeardownReadDep = Annotated[CurrentUser, Depends(require("teardown:read"))]
 TeardownManageDep = Annotated[CurrentUser, Depends(require("teardown:manage"))]
 TeardownAnalyzeDep = Annotated[CurrentUser, Depends(require("teardown:analyze"))]
+#: LLM 配置页的「创意拆解调试」挂在拆解模块（要读报告/模板/词表），权限沿用
+#: `llm_config:write`：它是 LLM 配置页里的运维工具，不该要求拆解权限。
+TeardownLlmDebugDep = Annotated[CurrentUser, Depends(require("llm_config:write"))]
 
 
 # ---------------- 创意库 ----------------
@@ -207,6 +220,19 @@ async def list_reports(
     actor: TeardownReadDep,
 ) -> ApiResponse[list[ReportOut]]:
     return ApiResponse.ok(await service.list_reports(item_id))
+
+
+@router.post(
+    "/reports/{report_id}/resume",
+    summary="继续拆解（复用已完成阶段与镜头，仅失败报告可用）",
+    dependencies=[Depends(rate_limit("teardown.resume", limit=10))],
+)
+async def resume_report(
+    report_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.resume_report(report_id))
 
 
 @router.get("/reports/{report_id}", summary="拆解报告状态与结果")
@@ -503,12 +529,12 @@ async def remove_remake_item(
     return ApiResponse.ok(OkOut())
 
 
-# ---------------- 有米云（本期只提供状态占位，采集未接入） ----------------
+# ---------------- 有米云（CDP 已登录浏览器 + GraphQL） ----------------
 @router.get("/creative/youmi/status", summary="有米云采集状态")
 async def get_youmi_status(
     service: TeardownServiceDep, actor: TeardownReadDep
 ) -> ApiResponse[TeardownYoumiStatusOut]:
-    return ApiResponse.ok(service.get_youmi_status())
+    return ApiResponse.ok(await service.get_youmi_status())
 
 
 @router.put(
@@ -519,29 +545,40 @@ async def get_youmi_status(
 async def set_youmi_status(
     payload: TeardownYoumiStatusIn, service: TeardownServiceDep, actor: TeardownManageDep
 ) -> ApiResponse[TeardownYoumiStatusOut]:
-    return ApiResponse.ok(service.set_youmi_status(payload))
+    return ApiResponse.ok(await service.set_youmi_status(payload))
 
 
 @router.post(
     "/creative/youmi/search",
-    summary="有米云搜索（未接入）",
+    summary="有米云搜索（按曝光量取前 10 条）",
     dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
 )
 async def search_youmi(
     payload: TeardownYoumiSearchIn, service: TeardownServiceDep, actor: TeardownManageDep
-) -> ApiResponse[OkOut]:
-    raise BadRequest("有米云采集尚未接入，请先用上传本地视频")
+) -> ApiResponse[TeardownYoumiSearchOut]:
+    return ApiResponse.ok(await service.search_youmi(payload))
 
 
 @router.post(
     "/creative/youmi/import",
-    summary="有米云导入（未接入）",
+    summary="有米云导入（下载所选素材到创意库）",
     dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
 )
 async def import_youmi(
     payload: TeardownYoumiImportIn, service: TeardownServiceDep, actor: TeardownManageDep
-) -> ApiResponse[OkOut]:
-    raise BadRequest("有米云采集尚未接入，请先用上传本地视频")
+) -> ApiResponse[TeardownYoumiImportOut]:
+    return ApiResponse.ok(await service.import_youmi(actor, payload))
+
+
+@router.post(
+    "/creative/youmi/preview",
+    summary="有米云素材视频预览（缓存并返回可播放地址）",
+    dependencies=[Depends(rate_limit("teardown.youmi", limit=30))],
+)
+async def preview_youmi(
+    payload: TeardownYoumiPreviewIn, service: TeardownServiceDep, actor: TeardownManageDep
+) -> ApiResponse[TeardownYoumiPreviewOut]:
+    return ApiResponse.ok(await service.youmi_preview(payload))
 
 
 # ---------------- 手机看片地址 ----------------
@@ -692,3 +729,46 @@ async def create_insight_summary(
             ownership_kind=ownership_kind,
         )
     )
+
+
+# ---------------- LLM 配置与调试 ----------------
+
+
+@router.get(
+    "/llm-debug/options",
+    summary="LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例",
+)
+async def teardown_llm_debug_options(
+    session: SessionDep,
+    actor: TeardownLlmDebugDep,
+) -> ApiResponse[TeardownLlmDebugOptionsOut]:
+    return ApiResponse.ok(await llm_debug.debug_options(session))
+
+
+@router.put(
+    "/llm-debug/features/{feature}",
+    summary="LLM 配置页：保存创意拆解某项功能的生产配置",
+    dependencies=[Depends(rate_limit("teardown.llm_debug.settings", limit=60))],
+)
+async def teardown_llm_debug_save_feature(
+    feature: str,
+    payload: TeardownLlmSettingsIn,
+    session: SessionDep,
+    actor: TeardownLlmDebugDep,
+) -> ApiResponse[TeardownLlmFeatureOut]:
+    return ApiResponse.ok(
+        await llm_debug.save_feature(session, feature, payload, actor=actor.id)
+    )
+
+
+@router.post(
+    "/llm-debug/run",
+    summary="LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置）",
+    dependencies=[Depends(rate_limit("teardown.llm_debug.run", limit=20))],
+)
+async def teardown_llm_debug_run(
+    payload: TeardownLlmDebugIn,
+    session: SessionDep,
+    actor: TeardownLlmDebugDep,
+) -> ApiResponse[TeardownLlmDebugOut]:
+    return ApiResponse.ok(await llm_debug.run_debug(session, payload))

@@ -36,6 +36,7 @@ import {
   useClassifyCreative,
   useCompetitors,
   useCreateReport,
+  useResumeReport,
   useCreativeItem,
   useItemReports,
   useProducts,
@@ -53,6 +54,8 @@ import {
   formatClock,
   formatDateTime,
   formatRange,
+  groupShotsBySegmentLabel,
+  mergeAdjacentSegments,
   stageBlockClass,
 } from '@/entities/teardown/model/format';
 import type {
@@ -60,7 +63,6 @@ import type {
   ReportShot,
   ReportStage,
   StructureSegment,
-  TagStage,
   TeardownReportView,
 } from '@/entities/teardown/model/types';
 import { TeardownShell } from '@/features/teardown/ui/TeardownShell';
@@ -111,6 +113,7 @@ export default function ItemDetailPage() {
   const canManage = useCan('teardown:manage');
   const canAnalyze = useCan('teardown:analyze');
   const createReport = useCreateReport();
+  const resumeReport = useResumeReport();
   const classify = useClassifyCreative();
   const addRemake = useAddRemake();
   const updateTags = useUpdateReportTags();
@@ -243,6 +246,18 @@ export default function ItemDetailPage() {
     setAnalyzeOpen(true);
   };
 
+  /* 继续拆解：仅失败报告可用，原地续跑（复用已完成的转写与逐镜头结果） */
+  const resumeAnalyze = () => {
+    if (!activeReport) return;
+    resumeReport.mutate(activeReport.id, {
+      onSuccess: () => {
+        setPlaying(false);
+        toast('已继续拆解', 'success');
+      },
+      onError: (e) => toast(e instanceof Error ? e.message : '继续拆解失败', 'error'),
+    });
+  };
+
   const submitAnalyze = () => {
     setAnalyzeError('');
     createReport.mutate(
@@ -330,6 +345,9 @@ export default function ItemDetailPage() {
 
   const res = completed && activeReport?.result ? activeReport.result : null;
   const reportSegs: StructureSegment[] = res?.structureSegments ?? [];
+  /* 显示层合并：相邻同名段落合成一段、连续同标签镜头并成色带组；底层镜头与段落数据不变 */
+  const displaySegs = mergeAdjacentSegments(reportSegs);
+  const shotGroups = res ? groupShotsBySegmentLabel(res.shots, reportSegs) : [];
   const shotFields = activeReport?.templateSnapshot.shotFields ?? [];
 
   return (
@@ -641,7 +659,16 @@ export default function ItemDetailPage() {
                 {activeReport?.errorMessage || '拆解过程中出现错误，请重新拆解。'}
               </Notice>
               {isDesktop && canAnalyze && (
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Play size={13} />}
+                    disabled={resumeReport.isPending}
+                    onClick={resumeAnalyze}
+                  >
+                    {resumeReport.isPending ? '继续中…' : '继续拆解'}
+                  </Button>
                   <Button size="sm" icon={<RotateCcw size={13} />} onClick={openAnalyze}>
                     重新拆解
                   </Button>
@@ -687,15 +714,15 @@ export default function ItemDetailPage() {
                   }
                 />
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                  {reportSegs.map((seg, i) => (
-                    <span key={seg.index} className="inline-flex items-center gap-1.5">
+                  {displaySegs.map((seg, i) => (
+                    <span key={seg.key} className="inline-flex items-center gap-1.5">
                       {i > 0 && <span className="text-meta text-ink-mute" aria-hidden>→</span>}
                       <button
                         type="button"
                         onClick={() => seek(seg.startSec)}
                         className="text-xs font-medium text-ink hover:text-primary-deep hover:underline"
                       >
-                        {seg.label || '未命名'}
+                        {seg.label}
                         <span className="ml-1 font-mono text-meta font-normal tabular-nums text-ink-mute">
                           ({formatRange(seg.startSec, seg.endSec)})
                         </span>
@@ -705,31 +732,50 @@ export default function ItemDetailPage() {
                 </div>
 
                 <div className="mt-3 overflow-x-auto">
-                  <div className="flex h-10 min-w-[420px] items-stretch gap-0.5 rounded-lg border border-line bg-panel-soft/60 p-1">
-                    {res.shots.map((shot) => {
-                      const seg = reportSegs.find((s) => s.index === shot.segmentIndex);
-                      const label = seg?.label || '未命名';
-                      const stage: TagStage = seg?.stage ?? null;
-                      const span = Math.max(0.4, shot.endSec - shot.startSec);
-                      const on = currentTime >= shot.startSec && currentTime < shot.endSec;
-                      return (
-                        <button
-                          key={shot.index}
-                          type="button"
-                          onClick={() => seek(shot.startSec)}
-                          style={{ flexGrow: span, flexBasis: 0 }}
-                          title={'镜 ' + shot.index + ' · ' + formatRange(shot.startSec, shot.endSec) + ' · ' + label + (seg?.stage ? ' · ' + STAGE_LABEL[seg.stage] : '')}
-                          aria-label={'跳到镜头 ' + shot.index + ' ' + label}
-                          className={cn(
-                            'min-w-0 overflow-hidden rounded-sm border px-1 text-left text-meta leading-8 transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
-                            stageBlockClass(stage),
-                            on && 'ring-2 ring-primary/70',
-                          )}
-                        >
-                          <span className="block truncate">{label}</span>
-                        </button>
-                      );
-                    })}
+                  <div className="flex h-10 min-w-[420px] items-stretch gap-1 rounded-lg border border-line bg-panel-soft/60 p-1">
+                    {shotGroups.map((group) => (
+                      <div
+                        key={group.key}
+                        style={{ flexGrow: group.span, flexBasis: 0 }}
+                        aria-label={'段落色带 ' + group.label + '（' + group.blocks.length + ' 个镜头）'}
+                        className={cn(
+                          'relative flex min-w-0 items-stretch overflow-hidden rounded-sm border',
+                          stageBlockClass(group.stage),
+                        )}
+                      >
+                        <span className="pointer-events-none absolute inset-0 z-10 flex items-center overflow-hidden px-1.5">
+                          <span className="truncate text-meta leading-8">{group.label}</span>
+                        </span>
+                        {group.blocks.map((block, i) => {
+                          const on =
+                            currentTime >= block.shot.startSec &&
+                            currentTime < block.shot.endSec;
+                          return (
+                            <button
+                              key={block.shot.index}
+                              type="button"
+                              onClick={() => seek(block.shot.startSec)}
+                              style={{ flexGrow: block.span, flexBasis: 0 }}
+                              title={
+                                '镜 ' +
+                                block.shot.index +
+                                ' · ' +
+                                formatRange(block.shot.startSec, block.shot.endSec) +
+                                ' · ' +
+                                block.label +
+                                (block.stage ? ' · ' + STAGE_LABEL[block.stage] : '')
+                              }
+                              aria-label={'跳到镜头 ' + block.shot.index + ' ' + block.label}
+                              className={cn(
+                                'min-w-0 px-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                                i > 0 && 'border-l border-line',
+                                on && 'bg-panel/50 ring-2 ring-inset ring-primary/70',
+                              )}
+                            />
+                          );
+                        })}
+                      </div>
+                    ))}
                   </div>
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-ink-mute">

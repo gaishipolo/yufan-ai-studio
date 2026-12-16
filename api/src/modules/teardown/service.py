@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import tempfile
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -21,6 +22,7 @@ from core.logging import get_logger
 from db.base import utcnow
 from infra import get_queue, get_storage
 from infra.queue.base import Job
+from modules.teardown import youmi
 from modules.teardown.builtin import G_CUSTOM, G_FORM, G_TECH_END, G_TECH_MID, G_TECH_OPEN
 from modules.teardown.insights import (
     aggregate_insights,
@@ -28,6 +30,7 @@ from modules.teardown.insights import (
     insight_fingerprint,
 )
 from modules.teardown.lan import list_lan_ips
+from modules.teardown.llm_settings import read_all_feature_states
 from modules.teardown.models import (
     TeardownComparison,
     TeardownCompetitor,
@@ -93,6 +96,13 @@ from modules.teardown.schema import (
     TeardownTemplateSpecOut,
     TeardownTemplateUpdateIn,
     TeardownUpdatedOut,
+    TeardownYoumiImportIn,
+    TeardownYoumiImportOut,
+    TeardownYoumiImportResultOut,
+    TeardownYoumiPreviewIn,
+    TeardownYoumiPreviewOut,
+    TeardownYoumiSearchIn,
+    TeardownYoumiSearchOut,
     TeardownYoumiStatusIn,
     TeardownYoumiStatusOut,
     TemplateOut,
@@ -104,8 +114,8 @@ logger = get_logger(__name__)
 ANALYZE_JOB_NAME = "teardown.analyze"
 SCRIPT_JOB_NAME = "teardown.script"
 
-#: 有米云采集本期未接入：状态默认 disabled（前端会提示仍可上传本地视频）
-_YOUMI_STATUS = "disabled"
+#: 有米云状态覆盖：auto = 按 CDP 浏览器实际登录态检测；也可手动置为 disabled/expired
+_YOUMI_STATUS = "auto"
 MAX_TITLE_LEN = 120
 MAX_BATCH_REPORTS = 20
 
@@ -1077,16 +1087,113 @@ class TeardownService:
         )
         await self.session.commit()
 
-    def get_youmi_status(self) -> TeardownYoumiStatusOut:
-        return TeardownYoumiStatusOut(status=_YOUMI_STATUS)
+    async def get_youmi_status(self) -> TeardownYoumiStatusOut:
+        if _YOUMI_STATUS in ("disabled", "expired"):
+            return TeardownYoumiStatusOut(status=_YOUMI_STATUS)
+        return TeardownYoumiStatusOut(status=await youmi.ensure_session())
 
-    def set_youmi_status(self, payload: TeardownYoumiStatusIn) -> TeardownYoumiStatusOut:
+    async def set_youmi_status(self, payload: TeardownYoumiStatusIn) -> TeardownYoumiStatusOut:
         global _YOUMI_STATUS
         status = payload.status.strip()
         if status not in ("connected", "expired", "disabled"):
             raise BadRequest("有米云状态不合法")
-        _YOUMI_STATUS = status
-        return TeardownYoumiStatusOut(status=status)
+        _YOUMI_STATUS = "auto" if status == "connected" else status
+        return await self.get_youmi_status()
+
+    async def _youmi_ready(self) -> None:
+        status = (await self.get_youmi_status()).status
+        if status == "disabled":
+            raise BadRequest("有米云采集未启用或采集浏览器未启动")
+        if status == "expired":
+            raise BadRequest("有米云登录态已失效，请在采集浏览器重新登录")
+
+    async def _youmi_imported_ids(self) -> set[str]:
+        metas = await self.session.scalars(
+            select(TeardownItem.source_meta).where(TeardownItem.origin == "youmi_web")
+        )
+        out: set[str] = set()
+        for meta in metas:
+            if isinstance(meta, dict) and meta.get("externalId"):
+                out.add(str(meta["externalId"]))
+        return out
+
+    async def _youmi_item_by_external_id(self, external_id: str) -> str | None:
+        rows = await self.session.execute(
+            select(TeardownItem.id, TeardownItem.source_meta).where(
+                TeardownItem.origin == "youmi_web"
+            )
+        )
+        for item_id, meta in rows.all():
+            if isinstance(meta, dict) and str(meta.get("externalId") or "") == external_id:
+                return str(item_id)
+        return None
+
+    async def search_youmi(self, payload: TeardownYoumiSearchIn) -> TeardownYoumiSearchOut:
+        await self._youmi_ready()
+        data = await youmi.search(payload)
+        imported = await self._youmi_imported_ids()
+        for item in data["items"]:
+            item["imported"] = str(item.get("externalId") or "") in imported
+        return TeardownYoumiSearchOut.model_validate(data)
+
+    async def youmi_preview(self, payload: TeardownYoumiPreviewIn) -> TeardownYoumiPreviewOut:
+        await self._youmi_ready()
+        url, title = await youmi.prepare_preview_url(payload, payload.external_id.strip())
+        return TeardownYoumiPreviewOut(url=url, title=title)
+
+    async def import_youmi(
+        self, actor: CurrentUser, payload: TeardownYoumiImportIn
+    ) -> TeardownYoumiImportOut:
+        await self._youmi_ready()
+        results: list[TeardownYoumiImportResultOut] = []
+        for entry in payload.items[:20]:
+            ext = entry.external_id.strip()
+            if not ext:
+                results.append(TeardownYoumiImportResultOut(external_id="", status="failed"))
+                continue
+            existing = await self._youmi_item_by_external_id(ext)
+            if existing:
+                results.append(
+                    TeardownYoumiImportResultOut(
+                        external_id=ext, status="already", item_id=existing
+                    )
+                )
+                continue
+            try:
+                material = await youmi.find_material(payload, ext)
+                if material is None:
+                    raise BadRequest("有米云未找到该素材")
+                data = await youmi.fetch_video_bytes(material)
+                with tempfile.TemporaryDirectory(prefix="youmi-") as folder:
+                    path = Path(folder) / f"{ext}.mp4"
+                    await asyncio.to_thread(path.write_bytes, data)
+                    created = await self.register_upload(
+                        actor,
+                        local_path=path,
+                        file_name=f"{ext}.mp4",
+                        title=(entry.title or material.title)[:MAX_TITLE_LEN],
+                        content_type="video/mp4",
+                    )
+                row = await self.session.get(TeardownItem, created.id)
+                if row is not None:
+                    row.origin = "youmi_web"
+                    row.source_label = "有米云"
+                    row.source_url = material.source_url[:2000]
+                    row.keyword = (payload.query or "")[:120]
+                    row.platform = material.platform
+                    row.author_name = material.author_name[:80] or "抖音"
+                    row.source_meta = {"externalId": ext, "metrics": material.metrics}
+                    await self.session.commit()
+                results.append(
+                    TeardownYoumiImportResultOut(
+                        external_id=ext, status="importing", item_id=created.id
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - 单条失败不影响其它条
+                logger.warning("有米云素材导入失败 id=%s: %s", ext, exc)
+                await self.session.rollback()
+                results.append(TeardownYoumiImportResultOut(external_id=ext, status="failed"))
+        return TeardownYoumiImportOut(results=results)
 
     def lan_address(self, path: str) -> TeardownLanAddressOut:
         clean = path if path.startswith("/") else "/" + path
@@ -1486,6 +1593,46 @@ class TeardownService:
             )
         except Exception as exc:  # noqa: BLE001 - 入队失败要让报告可见地失败，不留下永远 queued 的行
             logger.warning("拆解任务入队失败 report=%s: %s", row.id, exc)
+            row.status = "failed"
+            row.stage = "done"
+            row.error_message = f"任务入队失败：{exc}"[:300]
+            row.finished_at = utcnow()
+            await self.session.commit()
+        return await _report_out(row)
+
+    async def resume_report(self, report_id: str) -> ReportOut:
+        """继续拆解一条失败的报告：复用检查点里已完成的阶段与镜头，原地续跑。"""
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        if row.status in ("queued", "running"):
+            raise Conflict("该报告正在拆解中，请等待完成")
+        if row.status != "failed":
+            raise BadRequest("只有失败的拆解报告可以继续拆解；已完成的报告请重新拆解")
+        item = await self.session.get(TeardownItem, row.item_id)
+        if item is None or not item.storage_key:
+            raise BadRequest("创意视频不存在或没有可读取的源文件")
+        row.status = "queued"
+        row.stage = "preflight"
+        row.progress_pct = 0
+        row.shots_done = 0
+        row.error_message = ""
+        row.finished_at = None
+        row.updated_at = utcnow()
+        await self.session.commit()
+        await self.session.refresh(row)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=ANALYZE_JOB_NAME,
+                    payload={"reportId": row.id, "resume": True},
+                    idempotency_key=f"teardown.analyze:{row.id}:resume:{uuid.uuid4().hex[:8]}",
+                    max_attempts=1,
+                    timeout_sec=1800,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败要让报告可见地失败
+            logger.warning("继续拆解任务入队失败 report=%s: %s", row.id, exc)
             row.status = "failed"
             row.stage = "done"
             row.error_message = f"任务入队失败：{exc}"[:300]
@@ -1987,12 +2134,14 @@ class TeardownService:
         cached = await self._cached_insight(fingerprint)
         if cached is not None:
             return self._insight_summary_out(cached)
+        llm_settings = await read_all_feature_states(self.session)
         try:
             body, model = await generate_insight(
                 stats,
                 videos,
                 valid_titles=[str(v["title"]) for v in videos],
                 vocab=vocab,
+                llm_settings=llm_settings,
             )
         except ValueError as exc:
             raise UpstreamError("生成 AI 洞察失败：" + str(exc)) from exc

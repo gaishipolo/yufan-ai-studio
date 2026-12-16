@@ -2,7 +2,9 @@ import type {
   CreativeItemView,
   DisplayStatus,
   ReportResult,
+  ReportShot,
   ScriptBody,
+  StructureSegment,
   TagStage,
   TeardownReportView,
 } from './types';
@@ -61,6 +63,84 @@ export function stageBlockClass(stage: TagStage): string {
   if (stage === 'middle') return 'border-primary-line bg-primary-soft text-primary-deep';
   if (stage === 'ending') return 'border-ok-line bg-ok-soft text-ok-deep';
   return 'border-line bg-panel-soft text-ink-mute';
+}
+
+/* ---------------- 整条结构时间条：显示层合并（不改报告数据） ---------------- */
+
+export interface ShotBlockView {
+  shot: ReportShot;
+  label: string;
+  stage: TagStage;
+  /** 用于 flexGrow 的镜头时长（最短 0.4s，避免极短镜头宽为 0） */
+  span: number;
+}
+
+export interface ShotGroupView {
+  key: string;
+  label: string;
+  stage: TagStage;
+  span: number;
+  blocks: ShotBlockView[];
+}
+
+/**
+ * 时间条显示分组：连续「同段落标签 + 同阶段」的镜头并成一个色带组，组内仍保留每个镜头块
+ * （可点击、按各自时长占宽、播放高亮当前镜头）。只影响显示，不合并镜头数据。
+ */
+export function groupShotsBySegmentLabel(
+  shots: readonly ReportShot[],
+  segments: readonly StructureSegment[],
+): ShotGroupView[] {
+  const segById = new Map(segments.map((s) => [s.index, s]));
+  const groups: ShotGroupView[] = [];
+  for (const shot of shots) {
+    const seg = segById.get(shot.segmentIndex);
+    const label = seg?.label || '未命名';
+    const stage = seg?.stage ?? null;
+    const span = Math.max(0.4, shot.endSec - shot.startSec);
+    const block: ShotBlockView = { shot, label, stage, span };
+    const last = groups[groups.length - 1];
+    if (last && last.label === label && last.stage === stage) {
+      last.blocks.push(block);
+      last.span += span;
+      continue;
+    }
+    groups.push({ key: 'group-' + shot.index, label, stage, span, blocks: [block] });
+  }
+  return groups;
+}
+
+export interface MergedSegmentView {
+  key: string;
+  label: string;
+  stage: TagStage;
+  startSec: number;
+  endSec: number;
+}
+
+/**
+ * 上方公式行显示合并：相邻「同名 + 同阶段」的结构段落合成一段（如两个「卖点强化」合成
+ * 33.1–72s），底层段落数据与边界保持不变。
+ */
+export function mergeAdjacentSegments(segments: readonly StructureSegment[]): MergedSegmentView[] {
+  const out: MergedSegmentView[] = [];
+  for (const seg of segments) {
+    const label = seg.label || '未命名';
+    const stage = seg.stage ?? null;
+    const last = out[out.length - 1];
+    if (last && last.label === label && last.stage === stage) {
+      last.endSec = Math.max(last.endSec, seg.endSec);
+      continue;
+    }
+    out.push({
+      key: 'seg-' + seg.index,
+      label,
+      stage,
+      startSec: seg.startSec,
+      endSec: seg.endSec,
+    });
+  }
+  return out;
 }
 
 export function badgeLabel(badge: string): string {

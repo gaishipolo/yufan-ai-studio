@@ -17,6 +17,11 @@ import type {
   RewriteDebugOptionsOut,
   RewriteDebugOut,
   SaveProviderIn,
+  TeardownLlmDebugIn,
+  TeardownLlmDebugOptionsOut,
+  TeardownLlmDebugOut,
+  TeardownLlmFeatureOut,
+  TeardownLlmSettingsIn,
 } from '@/shared/api/schema';
 
 /** LLM 供应商配置 API：密钥明文永不回显，只有掩码与指纹。 */
@@ -83,6 +88,27 @@ export const llmConfigApi = {
   /** 显式覆盖生产配置：只有点「覆盖生产配置」才写，测试运行不经过这里。 */
   saveClassificationSettings: (payload: MixcutClassificationSettingsIn) =>
     api.put<MixcutClassificationSettingsOut>('/mixcut/classification/settings', payload),
+
+  /* ------------------------------------------------------------------
+   * 创意拆解调试：路由挂在拆解模块（要读报告 / 模板 / 词表），权限仍是
+   * `llm_config:write`，与随机改写调试同一个习惯。
+   * ------------------------------------------------------------------ */
+
+  /** 创意拆解各功能的 LLM 配置与可调试样例（已完成报告 / 模板 / 脚本草稿）。 */
+  teardownDebugOptions: () =>
+    api.get<TeardownLlmDebugOptionsOut>('/teardown/llm-debug/options'),
+  /** 用样例运行一次创意拆解某项功能：只调模型，不创建任务、不改生产配置。 */
+  teardownDebugRun: (payload: TeardownLlmDebugIn) =>
+    api.post<TeardownLlmDebugOut>('/teardown/llm-debug/run', payload, {
+      // 后端单次调用超时 180s，前端留出余量。
+      timeout: 210_000,
+    }),
+  /** 显式保存某项功能的生产配置；下一轮正式任务生效。 */
+  saveTeardownFeature: (feature: string, payload: TeardownLlmSettingsIn) =>
+    api.put<TeardownLlmFeatureOut>(
+      `/teardown/llm-debug/features/${encodeURIComponent(feature)}`,
+      payload,
+    ),
 };
 
 export type {
@@ -98,4 +124,9 @@ export type {
   RewriteDebugIn,
   RewriteDebugOptionsOut,
   RewriteDebugOut,
+  TeardownLlmDebugIn,
+  TeardownLlmDebugOptionsOut,
+  TeardownLlmDebugOut,
+  TeardownLlmFeatureOut,
+  TeardownLlmSettingsIn,
 };

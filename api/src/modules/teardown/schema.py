@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -371,12 +371,58 @@ class TeardownYoumiSearchIn(CamelModel):
     query: str = ""
     type: str = ""
     page: int = 1
+    category: str = ""
 
 
 class TeardownYoumiImportIn(CamelModel):
     items: list[TeardownYoumiImportItemIn] = Field(default_factory=list)
     mode: str = "keyword"
     query: str = ""
+    type: str = ""
+    category: str = ""
+
+
+class TeardownYoumiSearchResultOut(CamelModel):
+    external_id: str
+    title: str = ""
+    duration_sec: float = 0.0
+    author_name: str = ""
+    platform: str = "抖音"
+    cover_seed: str = ""
+    metrics: str = ""
+    source_url: str = ""
+    cover_url: str = ""
+    imported: bool = False
+
+
+class TeardownYoumiSearchOut(CamelModel):
+    items: list[TeardownYoumiSearchResultOut] = Field(default_factory=list)
+    has_more: bool = False
+    page: int = 1
+    mode: str = "keyword"
+
+
+class TeardownYoumiImportResultOut(CamelModel):
+    external_id: str
+    status: str = "failed"
+    item_id: str | None = None
+
+
+class TeardownYoumiImportOut(CamelModel):
+    results: list[TeardownYoumiImportResultOut] = Field(default_factory=list)
+
+
+class TeardownYoumiPreviewIn(CamelModel):
+    external_id: str
+    mode: str = "keyword"
+    query: str = ""
+    type: str = ""
+    category: str = ""
+
+
+class TeardownYoumiPreviewOut(CamelModel):
+    url: str = ""
+    title: str = ""
 
 
 # ---------------- 拆片对比 / 同款脚本 ----------------
@@ -583,3 +629,135 @@ class TeardownBatchSkippedOut(CamelModel):
 class TeardownBatchReportOut(CamelModel):
     created: list[ReportOut] = Field(default_factory=list)
     skipped: list[TeardownBatchSkippedOut] = Field(default_factory=list)
+
+
+# ---------------- LLM 配置与调试 ----------------
+
+
+class TeardownLlmPlaceholderOut(CamelModel):
+    name: str
+    description: str = ""
+
+
+class TeardownLlmFeatureOut(CamelModel):
+    key: str
+    label: str
+    group: str = ""
+    description: str = ""
+    requires_image: bool = False
+    default_system_prompt: str
+    default_user_prompt_template: str
+    #: 用户指令模板里允许出现的占位符名称（如 shots_json）
+    placeholders: list[str] = Field(default_factory=list)
+    #: 占位符 → 注入数据说明（与 placeholders 同序，调试页下方展示）
+    placeholder_docs: list[TeardownLlmPlaceholderOut] = Field(default_factory=list)
+    default_temperature: float
+    default_max_tokens: int
+    default_concurrency: int = 1
+    #: 当前生产配置；model 为空串表示自动（按能力从全局模型链挑选）
+    model: str = ""
+    system_prompt: str
+    user_prompt_template: str
+    temperature: float
+    max_tokens: int
+    concurrency: int = 1
+    customized: bool = False
+
+
+class TeardownLlmDebugSampleReportOut(CamelModel):
+    id: str
+    title: str = ""
+    template_name: str = ""
+    shots: int = 0
+
+
+class TeardownLlmDebugSampleTemplateOut(CamelModel):
+    id: str
+    name: str = ""
+
+
+class TeardownLlmDebugSampleScriptOut(CamelModel):
+    id: str
+    report_id: str
+    title: str = ""
+
+
+class TeardownLlmDebugOptionsOut(CamelModel):
+    features: list[TeardownLlmFeatureOut] = Field(default_factory=list)
+    reports: list[TeardownLlmDebugSampleReportOut] = Field(default_factory=list)
+    templates: list[TeardownLlmDebugSampleTemplateOut] = Field(default_factory=list)
+    scripts: list[TeardownLlmDebugSampleScriptOut] = Field(default_factory=list)
+
+
+class TeardownLlmSettingsIn(CamelModel):
+    model: str = Field(default="", max_length=120)
+    system_prompt: str = Field(min_length=1, max_length=20_000)
+    #: 用户指令模板，{{占位符}} 注入镜头/标签/报告等数据
+    user_prompt_template: str = Field(min_length=1, max_length=20_000)
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    max_tokens: int = Field(default=4000, ge=1, le=128_000)
+    #: 并发调用模型的镜头数（目前只有逐镜头视觉分析使用）
+    concurrency: int = Field(default=1, ge=1, le=8)
+
+
+class TeardownLlmDebugIn(CamelModel):
+    feature: str = Field(min_length=1, max_length=32)
+    model: str = Field(default="", max_length=120)
+    system_prompt: str = Field(min_length=1, max_length=20_000)
+    user_prompt_template: str = Field(min_length=1, max_length=20_000)
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    max_tokens: int = Field(default=4000, ge=1, le=128_000)
+    #: 外文翻译：待翻译句子（一行一句）
+    lines: list[str] = Field(default_factory=list, max_length=200)
+    #: 通用：选一份已完成的拆解报告作为样例来源
+    report_id: str = Field(default="", max_length=64)
+    report_ids: list[str] = Field(default_factory=list, max_length=30)
+    shot_index: int | None = Field(default=None, ge=1)
+    #: 逐镜头视觉分析（手填）：图片 data URL / base64 与台词
+    image_base64: str = Field(default="", max_length=16_000_000)
+    transcript: str = Field(default="", max_length=8000)
+    template_id: str = Field(default="", max_length=64)
+    duration_sec: float | None = Field(default=None, gt=0, le=1800)
+    item_title: str = Field(default="", max_length=120)
+    #: 整条综合（手填）：逐镜头结果数组 JSON
+    shots_json: str = Field(default="", max_length=400_000)
+    left_report_id: str = Field(default="", max_length=64)
+    right_report_id: str = Field(default="", max_length=64)
+    left_title: str = Field(default="", max_length=120)
+    right_title: str = Field(default="", max_length=120)
+    left_result_json: str = Field(default="", max_length=400_000)
+    right_result_json: str = Field(default="", max_length=400_000)
+    #: AI 洞察归纳（手填）
+    stats_json: str = Field(default="", max_length=400_000)
+    videos_json: str = Field(default="", max_length=600_000)
+    #: 同款脚本 / 分镜提示词：产品 brief
+    brief: ScriptBriefIn | None = None
+    #: 分镜提示词：复用已有脚本草稿，或手填脚本 JSON
+    script_id: str = Field(default="", max_length=64)
+    script_json: str = Field(default="", max_length=200_000)
+    #: 同款脚本 / 分镜提示词（手填）：拆解结果 JSON（不选报告时用）
+    result_json: str = Field(default="", max_length=400_000)
+
+
+class TeardownLlmDebugUsageOut(CamelModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
+class TeardownLlmDebugOut(CamelModel):
+    ok: bool
+    error: str = ""
+    feature: str
+    #: 请求里填的模型（空串 = 自动）
+    requested_model: str = ""
+    model: str = ""
+    platform_model: str = ""
+    system_prompt: str = ""
+    user_prompt: str = ""
+    has_image: bool = False
+    raw_output: str = ""
+    parsed: dict[str, Any] = Field(default_factory=dict)
+    finish_reason: str = ""
+    usage: TeardownLlmDebugUsageOut = Field(default_factory=TeardownLlmDebugUsageOut)
+    latency_ms: int = 0

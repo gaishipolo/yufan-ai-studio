@@ -208,7 +208,7 @@ describe('创意拆解 mock 数据仓', () => {
     setYoumiStatus('expired');
     expect(() => searchYoumi({ mode: 'keyword', query: 'x', page: 1 })).toThrowError(/登录态已失效/);
     setYoumiStatus('disabled');
-    expect(() => searchYoumi({ mode: 'track', page: 1 })).toThrowError(/未启用/);
+    expect(() => searchYoumi({ mode: 'keyword', query: 'x', page: 1 })).toThrowError(/未启用/);
   });
 
   it('拆片对比：同一视频不可对比；AI 对照结论生成并可刷新', () => {

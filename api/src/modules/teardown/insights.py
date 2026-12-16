@@ -10,9 +10,18 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from infra.llm import LlmMessage
+from modules.teardown.llm_settings import (
+    INSIGHT_OUTPUT_SHAPE,
+    FeatureState,
+    defaults_for,
+    render_user_prompt,
+    runtime_config,
+    saved_model,
+)
 from modules.teardown.pipeline import _call_json_retry, select_models
 
 STAGES: tuple[tuple[str, str], ...] = (
@@ -291,6 +300,9 @@ def build_insight_messages(
     stats: dict[str, Any],
     videos: list[dict[str, Any]],
     vocab: dict[str, Any] | None = None,
+    *,
+    system_prompt: str = "",
+    user_prompt_template: str = "",
 ) -> list[LlmMessage]:
     video_digests = [_video_digest(v, vocab) for v in videos]
     payload = {
@@ -298,23 +310,17 @@ def build_insight_messages(
         "videos": video_digests,
     }
     titles = [v["title"] for v in video_digests]
-    system = (
-        "你是短视频创意拆解顾问。只根据给定的拆解统计与视频要点归纳常见打法、可提炼建议；"
-        "不要编造未出现的数据、价格、功效或销量。只输出 JSON。"
-    )
-    user = (
-        "下面是一批已拆解短视频的确定性统计与逐条要点（JSON）：\n"
-        + json.dumps(payload, ensure_ascii=False)
-        + "\n\n请输出 JSON 对象，包含：\n"
-        "1. summary：总体归纳（200 字以内，说明这批视频在结构、开头钩子、卖点举证与标签上的共性）\n"
-        "2. patterns：2-5 条常见打法，每条 "
-        '{"title":"打法名","detail":"具体怎么做、为何有效","evidence":["视频标题"]}；'
-        "evidence 每条至少 1 个，且只能从下列视频标题里原样复制："
-        + json.dumps(titles, ensure_ascii=False)
-        + "\n"
-        "3. learnings：2-4 条可提炼建议，具体可执行、不要空话\n"
-        '输出形状：{"summary":"...","patterns":[{"title":"...","detail":"...",'
-        '"evidence":["视频标题"]}],"learnings":["..."]}'
+    defaults = defaults_for("insight")
+    template = user_prompt_template or defaults.user_prompt_template
+    system = system_prompt or defaults.system_prompt
+    user = render_user_prompt(
+        "insight",
+        template,
+        {
+            "payload_json": json.dumps(payload, ensure_ascii=False),
+            "titles_json": json.dumps(titles, ensure_ascii=False),
+            "output_shape": INSIGHT_OUTPUT_SHAPE,
+        },
     )
     return [
         LlmMessage(role="system", content=system),
@@ -365,13 +371,25 @@ async def generate_insight(
     *,
     valid_titles: list[str],
     vocab: dict[str, Any] | None = None,
+    llm_settings: Mapping[str, FeatureState] | None = None,
 ) -> tuple[dict[str, Any], str]:
-    selection = select_models(require_image=False)
-    messages = build_insight_messages(stats, videos, vocab)
-    parsed, _tokens = await _call_json_retry(
-        selection.text,
-        messages,
-        max_tokens=4000,
-        deadline=time.monotonic() + 300,
+    states = llm_settings or {}
+    auto_text = ""
+    if not saved_model(states, "insight"):
+        auto_text = select_models(require_image=False).text
+    cfg = runtime_config("insight", states, auto_model=auto_text)
+    messages = build_insight_messages(
+        stats,
+        videos,
+        vocab,
+        system_prompt=cfg.system_prompt,
+        user_prompt_template=cfg.user_prompt_template,
     )
-    return normalize_insight(parsed, valid_titles=valid_titles), selection.text
+    parsed, _tokens = await _call_json_retry(
+        cfg.model,
+        messages,
+        max_tokens=cfg.max_tokens,
+        deadline=time.monotonic() + 300,
+        temperature=cfg.temperature,
+    )
+    return normalize_insight(parsed, valid_titles=valid_titles), cfg.model

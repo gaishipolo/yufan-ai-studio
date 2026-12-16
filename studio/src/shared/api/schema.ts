@@ -3455,6 +3455,131 @@ export interface TeardownLanAddressOut {
   candidates?: string[];
 }
 
+/** TeardownLlmDebugIn */
+export interface TeardownLlmDebugIn {
+  feature: string;
+  model?: string;
+  systemPrompt: string;
+  userPromptTemplate: string;
+  temperature?: number;
+  maxTokens?: number;
+  lines?: string[];
+  reportId?: string;
+  reportIds?: string[];
+  shotIndex?: number | null;
+  imageBase64?: string;
+  transcript?: string;
+  templateId?: string;
+  durationSec?: number | null;
+  itemTitle?: string;
+  shotsJson?: string;
+  leftReportId?: string;
+  rightReportId?: string;
+  leftTitle?: string;
+  rightTitle?: string;
+  leftResultJson?: string;
+  rightResultJson?: string;
+  statsJson?: string;
+  videosJson?: string;
+  brief?: ScriptBriefIn | null;
+  scriptId?: string;
+  scriptJson?: string;
+  resultJson?: string;
+}
+
+/** TeardownLlmDebugOptionsOut */
+export interface TeardownLlmDebugOptionsOut {
+  features?: TeardownLlmFeatureOut[];
+  reports?: TeardownLlmDebugSampleReportOut[];
+  templates?: TeardownLlmDebugSampleTemplateOut[];
+  scripts?: TeardownLlmDebugSampleScriptOut[];
+}
+
+/** TeardownLlmDebugOut */
+export interface TeardownLlmDebugOut {
+  ok: boolean;
+  error?: string;
+  feature: string;
+  requestedModel?: string;
+  model?: string;
+  platformModel?: string;
+  systemPrompt?: string;
+  userPrompt?: string;
+  hasImage?: boolean;
+  rawOutput?: string;
+  parsed?: Record<string, unknown>;
+  finishReason?: string;
+  usage?: TeardownLlmDebugUsageOut;
+  latencyMs?: number;
+}
+
+/** TeardownLlmDebugSampleReportOut */
+export interface TeardownLlmDebugSampleReportOut {
+  id: string;
+  title?: string;
+  templateName?: string;
+  shots?: number;
+}
+
+/** TeardownLlmDebugSampleScriptOut */
+export interface TeardownLlmDebugSampleScriptOut {
+  id: string;
+  reportId: string;
+  title?: string;
+}
+
+/** TeardownLlmDebugSampleTemplateOut */
+export interface TeardownLlmDebugSampleTemplateOut {
+  id: string;
+  name?: string;
+}
+
+/** TeardownLlmDebugUsageOut */
+export interface TeardownLlmDebugUsageOut {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+}
+
+/** TeardownLlmFeatureOut */
+export interface TeardownLlmFeatureOut {
+  key: string;
+  label: string;
+  group?: string;
+  description?: string;
+  requiresImage?: boolean;
+  defaultSystemPrompt: string;
+  defaultUserPromptTemplate: string;
+  placeholders?: string[];
+  placeholderDocs?: TeardownLlmPlaceholderOut[];
+  defaultTemperature: number;
+  defaultMaxTokens: number;
+  defaultConcurrency?: number;
+  model?: string;
+  systemPrompt: string;
+  userPromptTemplate: string;
+  temperature: number;
+  maxTokens: number;
+  concurrency?: number;
+  customized?: boolean;
+}
+
+/** TeardownLlmPlaceholderOut */
+export interface TeardownLlmPlaceholderOut {
+  name: string;
+  description?: string;
+}
+
+/** TeardownLlmSettingsIn */
+export interface TeardownLlmSettingsIn {
+  model?: string;
+  systemPrompt: string;
+  userPromptTemplate: string;
+  temperature?: number;
+  maxTokens?: number;
+  concurrency?: number;
+}
+
 /** TeardownManualEditShotOut */
 export interface TeardownManualEditShotOut {
   index: number;
@@ -3621,11 +3746,40 @@ export interface TeardownYoumiImportIn {
   items?: TeardownYoumiImportItemIn[];
   mode?: string;
   query?: string;
+  type?: string;
+  category?: string;
 }
 
 /** TeardownYoumiImportItemIn */
 export interface TeardownYoumiImportItemIn {
   externalId?: string;
+  title?: string;
+}
+
+/** TeardownYoumiImportOut */
+export interface TeardownYoumiImportOut {
+  results?: TeardownYoumiImportResultOut[];
+}
+
+/** TeardownYoumiImportResultOut */
+export interface TeardownYoumiImportResultOut {
+  externalId: string;
+  status?: string;
+  itemId?: string | null;
+}
+
+/** TeardownYoumiPreviewIn */
+export interface TeardownYoumiPreviewIn {
+  externalId: string;
+  mode?: string;
+  query?: string;
+  type?: string;
+  category?: string;
+}
+
+/** TeardownYoumiPreviewOut */
+export interface TeardownYoumiPreviewOut {
+  url?: string;
   title?: string;
 }
 
@@ -3635,6 +3789,29 @@ export interface TeardownYoumiSearchIn {
   query?: string;
   type?: string;
   page?: number;
+  category?: string;
+}
+
+/** TeardownYoumiSearchOut */
+export interface TeardownYoumiSearchOut {
+  items?: TeardownYoumiSearchResultOut[];
+  hasMore?: boolean;
+  page?: number;
+  mode?: string;
+}
+
+/** TeardownYoumiSearchResultOut */
+export interface TeardownYoumiSearchResultOut {
+  externalId: string;
+  title?: string;
+  durationSec?: number;
+  authorName?: string;
+  platform?: string;
+  coverSeed?: string;
+  metrics?: string;
+  sourceUrl?: string;
+  coverUrl?: string;
+  imported?: boolean;
 }
 
 /** TeardownYoumiStatusIn */
@@ -4861,10 +5038,12 @@ export interface EndpointData {
   "PUT /api/v1/teardown/creative/items/{item_id}/classification": CreativeItemOut;
   /** 上传创意视频（原始字节流） */
   "POST /api/v1/teardown/creative/upload": CreativeItemOut;
-  /** 有米云导入（未接入） */
-  "POST /api/v1/teardown/creative/youmi/import": OkOut;
-  /** 有米云搜索（未接入） */
-  "POST /api/v1/teardown/creative/youmi/search": OkOut;
+  /** 有米云导入（下载所选素材到创意库） */
+  "POST /api/v1/teardown/creative/youmi/import": TeardownYoumiImportOut;
+  /** 有米云素材视频预览（缓存并返回可播放地址） */
+  "POST /api/v1/teardown/creative/youmi/preview": TeardownYoumiPreviewOut;
+  /** 有米云搜索（按曝光量取前 10 条） */
+  "POST /api/v1/teardown/creative/youmi/search": TeardownYoumiSearchOut;
   /** 有米云采集状态 */
   "GET /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
   /** 设置有米云采集状态 */
@@ -4879,6 +5058,12 @@ export interface EndpointData {
   "POST /api/v1/teardown/items/{item_id}/reports": ReportOut;
   /** 手机看片局域网地址 */
   "GET /api/v1/teardown/lan-address": TeardownLanAddressOut;
+  /** LLM 配置页：保存创意拆解某项功能的生产配置 */
+  "PUT /api/v1/teardown/llm-debug/features/{feature}": TeardownLlmFeatureOut;
+  /** LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例 */
+  "GET /api/v1/teardown/llm-debug/options": TeardownLlmDebugOptionsOut;
+  /** LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置） */
+  "POST /api/v1/teardown/llm-debug/run": TeardownLlmDebugOut;
   /** 产品列表（含创意数） */
   "GET /api/v1/teardown/products": TeardownProductWithCountOut[];
   /** 新建产品 */
@@ -4899,6 +5084,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/reports/batch": TeardownBatchReportOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
+  /** 继续拆解（复用已完成阶段与镜头，仅失败报告可用） */
+  "POST /api/v1/teardown/reports/{report_id}/resume": ReportOut;
   /** 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） */
   "PUT /api/v1/teardown/reports/{report_id}/revision": ReportOut;
   /** 该报告的脚本草稿列表（最新在前） */

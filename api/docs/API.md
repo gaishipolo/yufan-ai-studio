@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **298** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **303** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 66 | 见下方 `4.8` |
-| 创意拆解 | 50 | 见下方 `4.9` |
+| 创意拆解 | 55 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 49 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3415,7 +3415,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（50 个）
+### 4.9 创意拆解（55 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3434,8 +3434,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/creative/items/{item_id}` | 删除创意视频 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/items/{item_id}/classification` | 更新创意视频归类 | 🔒 |
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
-| `POST` | `/api/v1/teardown/creative/youmi/import` | 有米云导入（未接入） | 🔒 |
-| `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（未接入） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/youmi/import` | 有米云导入（下载所选素材到创意库） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/youmi/preview` | 有米云素材视频预览（缓存并返回可播放地址） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（按曝光量取前 10 条） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
 | `GET` | `/api/v1/teardown/insights` | AI 洞察统计与已缓存结论 | 🔒 |
@@ -3443,6 +3444,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/items/{item_id}/reports` | 发起拆解 | 🔒 |
 | `GET` | `/api/v1/teardown/items/{item_id}/reports` | 某条创意视频的报告列表 | 🔒 |
 | `GET` | `/api/v1/teardown/lan-address` | 手机看片局域网地址 | 🔒 |
+| `PUT` | `/api/v1/teardown/llm-debug/features/{feature}` | LLM 配置页：保存创意拆解某项功能的生产配置 | 🔒 |
+| `GET` | `/api/v1/teardown/llm-debug/options` | LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例 | 🔒 |
+| `POST` | `/api/v1/teardown/llm-debug/run` | LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置） | 🔒 |
 | `GET` | `/api/v1/teardown/products` | 产品列表（含创意数） | 🔒 |
 | `POST` | `/api/v1/teardown/products` | 新建产品 | 🔒 |
 | `PUT` | `/api/v1/teardown/products/{product_id}` | 编辑产品 | 🔒 |
@@ -3453,6 +3457,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
 | `POST` | `/api/v1/teardown/reports/batch` | 批量开始拆解（跳过不可用视频） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
+| `POST` | `/api/v1/teardown/reports/{report_id}/resume` | 继续拆解（复用已完成阶段与镜头，仅失败报告可用） | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/revision` | 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/scripts` | 该报告的脚本草稿列表（最新在前） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/scripts` | 生成同款脚本草稿 | 🔒 |
@@ -3888,7 +3893,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 #### `POST /api/v1/teardown/creative/youmi/import`
 
-**有米云导入（未接入）**
+**有米云导入（下载所选素材到创意库）**
 
 **请求体** `TeardownYoumiImportIn`
 
@@ -3897,16 +3902,39 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `items` | `TeardownYoumiImportItemIn[]` | 否 |  |
 | `mode` | `string` | 否 |  |
 | `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
 
-**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+**响应** `ApiResponse<TeardownYoumiImportOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `ok` | `boolean` | 否 |  |
+| `results` | `TeardownYoumiImportResultOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/creative/youmi/preview`
+
+**有米云素材视频预览（缓存并返回可播放地址）**
+
+**请求体** `TeardownYoumiPreviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `externalId` | `string` | 是 |  |
+| `mode` | `string` | 否 |  |
+| `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownYoumiPreviewOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `url` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/youmi/search`
 
-**有米云搜索（未接入）**
+**有米云搜索（按曝光量取前 10 条）**
 
 **请求体** `TeardownYoumiSearchIn`
 
@@ -3916,12 +3944,16 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `query` | `string` | 否 |  |
 | `type` | `string` | 否 |  |
 | `page` | `number` | 否 |  |
+| `category` | `string` | 否 |  |
 
-**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+**响应** `ApiResponse<TeardownYoumiSearchOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `ok` | `boolean` | 否 |  |
+| `items` | `TeardownYoumiSearchResultOut[]` | 否 |  |
+| `hasMore` | `boolean` | 否 |  |
+| `page` | `number` | 否 |  |
+| `mode` | `string` | 否 |  |
 
 #### `GET /api/v1/teardown/creative/youmi/status`
 
@@ -4069,6 +4101,118 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `url` | `string` | 否 |  |
 | `candidates` | `string[]` | 否 |  |
+
+#### `PUT /api/v1/teardown/llm-debug/features/{feature}`
+
+**LLM 配置页：保存创意拆解某项功能的生产配置**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `feature` | path | `string` | 是 |  |
+
+**请求体** `TeardownLlmSettingsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 否 |  |
+| `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
+| `temperature` | `number` | 否 |  |
+| `maxTokens` | `number` | 否 |  |
+| `concurrency` | `number` | 否 |  |
+
+**响应** `ApiResponse<TeardownLlmFeatureOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `group` | `string` | 否 |  |
+| `description` | `string` | 否 |  |
+| `requiresImage` | `boolean` | 否 |  |
+| `defaultSystemPrompt` | `string` | 是 |  |
+| `defaultUserPromptTemplate` | `string` | 是 |  |
+| `placeholders` | `string[]` | 否 |  |
+| `placeholderDocs` | `TeardownLlmPlaceholderOut[]` | 否 |  |
+| `defaultTemperature` | `number` | 是 |  |
+| `defaultMaxTokens` | `number` | 是 |  |
+| `defaultConcurrency` | `number` | 否 |  |
+| `model` | `string` | 否 |  |
+| `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
+| `temperature` | `number` | 是 |  |
+| `maxTokens` | `number` | 是 |  |
+| `concurrency` | `number` | 否 |  |
+| `customized` | `boolean` | 否 |  |
+
+#### `GET /api/v1/teardown/llm-debug/options`
+
+**LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例**
+
+**响应** `ApiResponse<TeardownLlmDebugOptionsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `features` | `TeardownLlmFeatureOut[]` | 否 |  |
+| `reports` | `TeardownLlmDebugSampleReportOut[]` | 否 |  |
+| `templates` | `TeardownLlmDebugSampleTemplateOut[]` | 否 |  |
+| `scripts` | `TeardownLlmDebugSampleScriptOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/llm-debug/run`
+
+**LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置）**
+
+**请求体** `TeardownLlmDebugIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `feature` | `string` | 是 |  |
+| `model` | `string` | 否 |  |
+| `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
+| `temperature` | `number` | 否 |  |
+| `maxTokens` | `number` | 否 |  |
+| `lines` | `string[]` | 否 |  |
+| `reportId` | `string` | 否 |  |
+| `reportIds` | `string[]` | 否 |  |
+| `shotIndex` | `number \| null` | 否 |  |
+| `imageBase64` | `string` | 否 |  |
+| `transcript` | `string` | 否 |  |
+| `templateId` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `itemTitle` | `string` | 否 |  |
+| `shotsJson` | `string` | 否 |  |
+| `leftReportId` | `string` | 否 |  |
+| `rightReportId` | `string` | 否 |  |
+| `leftTitle` | `string` | 否 |  |
+| `rightTitle` | `string` | 否 |  |
+| `leftResultJson` | `string` | 否 |  |
+| `rightResultJson` | `string` | 否 |  |
+| `statsJson` | `string` | 否 |  |
+| `videosJson` | `string` | 否 |  |
+| `brief` | `ScriptBriefIn \| null` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `scriptJson` | `string` | 否 |  |
+| `resultJson` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownLlmDebugOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 是 |  |
+| `error` | `string` | 否 |  |
+| `feature` | `string` | 是 |  |
+| `requestedModel` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `platformModel` | `string` | 否 |  |
+| `systemPrompt` | `string` | 否 |  |
+| `userPrompt` | `string` | 否 |  |
+| `hasImage` | `boolean` | 否 |  |
+| `rawOutput` | `string` | 否 |  |
+| `parsed` | `Record<string, unknown>` | 否 |  |
+| `finishReason` | `string` | 否 |  |
+| `usage` | `TeardownLlmDebugUsageOut` | 否 |  |
+| `latencyMs` | `number` | 否 |  |
 
 #### `GET /api/v1/teardown/products`
 
@@ -4231,6 +4375,37 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 #### `GET /api/v1/teardown/reports/{report_id}`
 
 **拆解报告状态与结果**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
+#### `POST /api/v1/teardown/reports/{report_id}/resume`
+
+**继续拆解（复用已完成阶段与镜头，仅失败报告可用）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -11569,6 +11744,141 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `url` | `string` | 否 |  |
 | `candidates` | `string[]` | 否 |  |
 
+### `TeardownLlmDebugIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `feature` | `string` | 是 |  |
+| `model` | `string` | 否 |  |
+| `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
+| `temperature` | `number` | 否 |  |
+| `maxTokens` | `number` | 否 |  |
+| `lines` | `string[]` | 否 |  |
+| `reportId` | `string` | 否 |  |
+| `reportIds` | `string[]` | 否 |  |
+| `shotIndex` | `number \| null` | 否 |  |
+| `imageBase64` | `string` | 否 |  |
+| `transcript` | `string` | 否 |  |
+| `templateId` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `itemTitle` | `string` | 否 |  |
+| `shotsJson` | `string` | 否 |  |
+| `leftReportId` | `string` | 否 |  |
+| `rightReportId` | `string` | 否 |  |
+| `leftTitle` | `string` | 否 |  |
+| `rightTitle` | `string` | 否 |  |
+| `leftResultJson` | `string` | 否 |  |
+| `rightResultJson` | `string` | 否 |  |
+| `statsJson` | `string` | 否 |  |
+| `videosJson` | `string` | 否 |  |
+| `brief` | `ScriptBriefIn \| null` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `scriptJson` | `string` | 否 |  |
+| `resultJson` | `string` | 否 |  |
+
+### `TeardownLlmDebugOptionsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `features` | `TeardownLlmFeatureOut[]` | 否 |  |
+| `reports` | `TeardownLlmDebugSampleReportOut[]` | 否 |  |
+| `templates` | `TeardownLlmDebugSampleTemplateOut[]` | 否 |  |
+| `scripts` | `TeardownLlmDebugSampleScriptOut[]` | 否 |  |
+
+### `TeardownLlmDebugOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 是 |  |
+| `error` | `string` | 否 |  |
+| `feature` | `string` | 是 |  |
+| `requestedModel` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `platformModel` | `string` | 否 |  |
+| `systemPrompt` | `string` | 否 |  |
+| `userPrompt` | `string` | 否 |  |
+| `hasImage` | `boolean` | 否 |  |
+| `rawOutput` | `string` | 否 |  |
+| `parsed` | `Record<string, unknown>` | 否 |  |
+| `finishReason` | `string` | 否 |  |
+| `usage` | `TeardownLlmDebugUsageOut` | 否 |  |
+| `latencyMs` | `number` | 否 |  |
+
+### `TeardownLlmDebugSampleReportOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `shots` | `number` | 否 |  |
+
+### `TeardownLlmDebugSampleScriptOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+
+### `TeardownLlmDebugSampleTemplateOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+
+### `TeardownLlmDebugUsageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `promptTokens` | `number` | 否 |  |
+| `completionTokens` | `number` | 否 |  |
+| `totalTokens` | `number` | 否 |  |
+
+### `TeardownLlmFeatureOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `group` | `string` | 否 |  |
+| `description` | `string` | 否 |  |
+| `requiresImage` | `boolean` | 否 |  |
+| `defaultSystemPrompt` | `string` | 是 |  |
+| `defaultUserPromptTemplate` | `string` | 是 |  |
+| `placeholders` | `string[]` | 否 |  |
+| `placeholderDocs` | `TeardownLlmPlaceholderOut[]` | 否 |  |
+| `defaultTemperature` | `number` | 是 |  |
+| `defaultMaxTokens` | `number` | 是 |  |
+| `defaultConcurrency` | `number` | 否 |  |
+| `model` | `string` | 否 |  |
+| `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
+| `temperature` | `number` | 是 |  |
+| `maxTokens` | `number` | 是 |  |
+| `concurrency` | `number` | 否 |  |
+| `customized` | `boolean` | 否 |  |
+
+### `TeardownLlmPlaceholderOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `description` | `string` | 否 |  |
+
+### `TeardownLlmSettingsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 否 |  |
+| `systemPrompt` | `string` | 是 |  |
+| `userPromptTemplate` | `string` | 是 |  |
+| `temperature` | `number` | 否 |  |
+| `maxTokens` | `number` | 否 |  |
+| `concurrency` | `number` | 否 |  |
+
 ### `TeardownManualEditShotOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -11758,12 +12068,45 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `items` | `TeardownYoumiImportItemIn[]` | 否 |  |
 | `mode` | `string` | 否 |  |
 | `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
 
 ### `TeardownYoumiImportItemIn`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `externalId` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+
+### `TeardownYoumiImportOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `results` | `TeardownYoumiImportResultOut[]` | 否 |  |
+
+### `TeardownYoumiImportResultOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `externalId` | `string` | 是 |  |
+| `status` | `string` | 否 |  |
+| `itemId` | `string \| null` | 否 |  |
+
+### `TeardownYoumiPreviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `externalId` | `string` | 是 |  |
+| `mode` | `string` | 否 |  |
+| `query` | `string` | 否 |  |
+| `type` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+
+### `TeardownYoumiPreviewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `url` | `string` | 否 |  |
 | `title` | `string` | 否 |  |
 
 ### `TeardownYoumiSearchIn`
@@ -11774,6 +12117,31 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `query` | `string` | 否 |  |
 | `type` | `string` | 否 |  |
 | `page` | `number` | 否 |  |
+| `category` | `string` | 否 |  |
+
+### `TeardownYoumiSearchOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownYoumiSearchResultOut[]` | 否 |  |
+| `hasMore` | `boolean` | 否 |  |
+| `page` | `number` | 否 |  |
+| `mode` | `string` | 否 |  |
+
+### `TeardownYoumiSearchResultOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `externalId` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `metrics` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
+| `imported` | `boolean` | 否 |  |
 
 ### `TeardownYoumiStatusIn`
 

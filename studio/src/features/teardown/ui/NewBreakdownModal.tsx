@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { RefreshCw, Search, Upload } from 'lucide-react';
+import { Play, RefreshCw, Search, Upload } from 'lucide-react';
 import { Button, Chip, CoverImage, Modal, Notice, Select, Tabs, TextInput } from '@/shared/ui';
 import { toast } from '@/shared/lib/toast';
 import {
   useSetYoumiStatus,
   useUploadCreative,
   useYoumiImport,
+  useYoumiPreview,
   useYoumiSearch,
   useYoumiStatus,
 } from '@/entities/teardown/api/teardown.queries';
@@ -15,7 +16,6 @@ import type { YoumiSearchMode, YoumiSearchResponse, YoumiStatus } from '@/entiti
 
 const MODE_TABS: { value: YoumiSearchMode; label: string }[] = [
   { value: 'competitor', label: '按同行/竞品' },
-  { value: 'track', label: '按赛道/行业' },
   { value: 'keyword', label: '按关键词' },
 ];
 
@@ -25,8 +25,6 @@ const COMPETITOR_TYPES = [
   { value: '店铺', label: '店铺' },
   { value: '商品', label: '商品' },
 ];
-
-const TRACKS = ['户外照明', '露营装备', '夜钓', '车载好物', '通勤出行', '骑行装备'].map((t) => ({ value: t, label: t }));
 
 const STATUS_OPTIONS = [
   { value: 'connected', label: '已连接' },
@@ -45,11 +43,11 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const search = useYoumiSearch();
   const importMut = useYoumiImport();
   const upload = useUploadCreative();
+  const previewMut = useYoumiPreview();
 
   const [mode, setMode] = useState<YoumiSearchMode>('competitor');
   const [competitorQuery, setCompetitorQuery] = useState('');
   const [competitorType, setCompetitorType] = useState('账号');
-  const [trackQuery, setTrackQuery] = useState('户外照明');
   const [keyword, setKeyword] = useState('');
   const [results, setResults] = useState<YoumiSearchResponse | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -66,6 +64,8 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
     failed: { name: string; message: string }[];
   } | null>(null);
   const [importedIds, setImportedIds] = useState<Set<string>>(new Set());
+  const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
+  const [previewingId, setPreviewingId] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const status: YoumiStatus = statusQ.data?.status ?? 'connected';
@@ -73,10 +73,10 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const items = results?.items ?? [];
   const importedSet = new Set([...items.filter((i) => i.imported).map((i) => i.externalId), ...importedIds]);
 
-  const currentQuery = mode === 'competitor' ? competitorQuery.trim() : mode === 'track' ? trackQuery : keyword.trim();
+  const currentQuery = mode === 'competitor' ? competitorQuery.trim() : keyword.trim();
 
   const doSearch = async (page: number) => {
-    if (mode !== 'track' && !currentQuery) {
+    if (!currentQuery) {
       setSearchError(mode === 'keyword' ? '请输入关键词' : '请输入同行/竞品名称');
       return;
     }
@@ -114,6 +114,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
         items: chosen.map((i) => ({ externalId: i.externalId, title: i.title })),
         mode,
         query: currentQuery,
+        type: mode === 'competitor' ? competitorType : undefined,
       });
       const okItems = res.results.filter((r) => r.status === 'importing' || r.status === 'already');
       setImportedIds((prev) => {
@@ -125,6 +126,24 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
       toast('已导入 ' + okItems.length + ' 条，进入创意库「待拆解」', 'success');
     } catch (e) {
       setImportError(errMsg(e, '导入失败，请稍后重试'));
+    }
+  };
+
+  const doPreview = async (item: { externalId: string; title: string }) => {
+    if (previewingId) return;
+    setPreviewingId(item.externalId);
+    try {
+      const res = await previewMut.mutateAsync({
+        externalId: item.externalId,
+        mode,
+        query: currentQuery,
+        type: mode === 'competitor' ? competitorType : undefined,
+      });
+      setPreview({ url: res.url, title: item.title });
+    } catch (e) {
+      toast(errMsg(e, '视频预览加载失败，请稍后重试'), 'error');
+    } finally {
+      setPreviewingId('');
     }
   };
 
@@ -168,7 +187,8 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="新建拆解" width={980}>
+    <>
+      <Modal open={open} onClose={onClose} title="新建拆解" width={980}>
       <div className="flex flex-col gap-4 p-4.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-meta text-ink-mute">有米云</span>
@@ -216,9 +236,6 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
                 />
                 <Select aria-label="同行类型" value={competitorType} options={COMPETITOR_TYPES} onChange={(e) => setCompetitorType(e.target.value)} disabled={!connected} />
               </>
-            )}
-            {mode === 'track' && (
-              <Select aria-label="赛道/行业" value={trackQuery} options={TRACKS} onChange={(e) => setTrackQuery(e.target.value)} disabled={!connected} />
             )}
             {mode === 'keyword' && (
               <TextInput
@@ -291,7 +308,12 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
                           aria-label={'选择 ' + r.title}
                           onChange={() => toggle(r.externalId)}
                         />
-                        <CoverImage seed={r.coverSeed} className="aspect-[3/4] w-14 shrink-0 rounded-lg" />
+                        <CoverImage
+                          src={r.coverUrl}
+                          seed={r.coverSeed}
+                          alt={r.title}
+                          className="aspect-[3/4] w-14 shrink-0 rounded-lg"
+                        />
                         <div className="min-w-0 flex-1">
                           <p className="line-clamp-2 text-xs font-medium leading-snug text-ink">{r.title}</p>
                           <p className="mt-1 text-meta text-ink-mute">
@@ -299,6 +321,20 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
                           </p>
                           <p className="mt-0.5 text-meta text-gold-deep">{r.metrics}</p>
                           <div className="mt-1.5 flex items-center gap-2">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon={<Play size={12} />}
+                              loading={previewingId === r.externalId}
+                              disabled={Boolean(previewingId)}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                void doPreview(r);
+                              }}
+                            >
+                              预览
+                            </Button>
                             {already ? (
                               <Chip tone="ok">已导入</Chip>
                             ) : (
@@ -403,6 +439,29 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
           </div>
         </div>
       </div>
-    </Modal>
+      </Modal>
+
+      <Modal
+        open={preview !== null}
+        onClose={() => setPreview(null)}
+        title={preview?.title ?? '视频预览'}
+        width={720}
+      >
+        {preview && (
+          <div className="p-3">
+            <video
+              key={preview.url}
+              src={preview.url}
+              controls
+              autoPlay
+              playsInline
+              className="max-h-[70vh] w-full rounded-lg bg-black"
+            >
+              <track kind="captions" />
+            </video>
+          </div>
+        )}
+      </Modal>
+    </>
   );
 }

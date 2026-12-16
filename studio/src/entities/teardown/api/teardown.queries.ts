@@ -125,14 +125,38 @@ export function useSetYoumiStatus() {
 
 export function useYoumiSearch() {
   return useMutation({
-    mutationFn: (body: { mode: YoumiSearchMode; query?: string; type?: string; page?: number }) => teardownApi.youmi.search(body),
+    mutationFn: (body: {
+      mode: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      page?: number;
+      category?: string;
+    }) => teardownApi.youmi.search(body),
+  });
+}
+
+export function useYoumiPreview() {
+  return useMutation({
+    mutationFn: (body: {
+      externalId: string;
+      mode?: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      category?: string;
+    }) => teardownApi.youmi.previewVideo(body),
   });
 }
 
 export function useYoumiImport() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { items: { externalId: string; title?: string }[]; mode?: YoumiSearchMode; query?: string }) => teardownApi.youmi.importItems(body),
+    mutationFn: (body: {
+      items: { externalId: string; title?: string }[];
+      mode?: YoumiSearchMode;
+      query?: string;
+      type?: string;
+      category?: string;
+    }) => teardownApi.youmi.importItems(body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
     },
@@ -330,6 +354,20 @@ export function useCreateReport() {
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
       void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
+    },
+  });
+}
+
+/* 继续拆解（仅失败报告可用）：与新建报告同一套缓存更新 */
+export function useResumeReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reportId: string) => teardownApi.reports.resume(reportId),
+    onSuccess: (data) => {
+      qc.setQueryData(teardownKeys.report(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
     },
   });
 }
