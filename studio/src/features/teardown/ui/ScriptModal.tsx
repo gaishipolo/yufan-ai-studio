@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Save, Wand2 } from 'lucide-react';
-import { Button, Chip, ConfirmDialog, FormField, Modal, Notice, Select, TextInput } from '@/shared/ui';
+import { Button, ConfirmDialog, FormField, Modal, Notice, Select, TextInput } from '@/shared/ui';
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
@@ -399,13 +399,20 @@ export function ScriptModal({
                   />
                 </FormField>
                 {referenceSlots.length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <div className="mt-2 flex flex-col gap-1.5">
                     <span className="text-meta text-ink-mute">参考图清单</span>
-                    {referenceSlots.map((slot) => (
-                      <Chip key={slot.index}>
-                        {`参考图${slot.index} · ${slot.role}${slot.note ? '：' + slot.note : ''}`}
-                      </Chip>
-                    ))}
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      {referenceSlots.map((slot) => (
+                        <span
+                          key={slot.index}
+                          className="inline-flex max-w-full min-w-0 items-start rounded-xs border border-line-soft bg-panel-soft px-1.5 py-px text-left text-meta leading-[16px] text-ink-soft"
+                        >
+                          <span className="min-w-0 break-words">
+                            {`参考图${slot.index} · ${slot.role}${slot.note ? '：' + slot.note : ''}`}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

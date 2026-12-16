@@ -564,20 +564,32 @@ def test_normalize_comparison_and_script_helpers() -> None:
         {"index": 1, "role": "产品正面图", "note": "锁定款式与配色"},
         {"index": 2, "role": "人物服装参考图", "note": ""},
     ]
-    from modules.teardown.script_gen import build_script_messages
+    from modules.teardown.script_gen import build_prompt_messages, build_script_messages
 
-    assert (
-        "videoPrompt"
-        in build_script_messages(
-            item_title="参考视频",
-            result=_report_result(),
-            product_name="产品",
-            points=["轻便"],
-            audience="人群",
-            extra="",
-            duration_sec=15,
-        )[1].content
+    script_msgs = build_script_messages(
+        item_title="参考视频",
+        result=_report_result(),
+        product_name="产品",
+        points=["轻便"],
+        audience="人群",
+        extra="",
+        duration_sec=15,
     )
+    assert "videoPrompt" not in script_msgs[1].content
+    prompt_msgs = build_prompt_messages(
+        item_title="参考视频",
+        result=_report_result(),
+        product_name="产品",
+        points=["轻便"],
+        audience="人群",
+        extra="",
+        duration_sec=15,
+        script={"title": "脚本", "summary": "说明", "shots": detailed["shots"]},
+    )
+    prompt_user = prompt_msgs[1].content
+    assert "videoPrompt" in prompt_user and "referenceSlots" in prompt_user
+    assert "【总体描述】" in prompt_user and "产品自适应" in prompt_user
+    assert "参考图1（产品正面图）" in prompt_user
 
     msgs = build_script_messages(
         item_title="参考视频",
@@ -590,8 +602,6 @@ def test_normalize_comparison_and_script_helpers() -> None:
         insight_notes=["开场三秒抛利益点"],
     )
     assert "insightNotes" in msgs[1].content and "开场三秒抛利益点" in msgs[1].content
-    assert "referenceSlots" in msgs[1].content and "【总体描述】" in msgs[1].content
-    assert "产品自适应" in msgs[1].content
 
 
 def test_compare_and_script_basic_validation(client: TestClient, api: str) -> None:
