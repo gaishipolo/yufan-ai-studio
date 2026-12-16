@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,14 +9,37 @@ const spies = vi.hoisted(() => ({
   scripts: { current: [] as ScriptDraft[] },
   createMutateAsync: vi.fn(),
   updateMutateAsync: vi.fn(),
+  toast: vi.fn(),
 }));
 
+vi.mock('@/shared/lib/toast', () => ({ toast: spies.toast }));
 vi.mock('@/entities/model/api/model.queries', () => ({ useModels: () => [] }));
-vi.mock('@/entities/teardown/api/teardown.queries', () => ({
-  useReportScripts: () => ({ data: spies.scripts.current, isLoading: false, isError: false }),
-  useCreateScript: () => ({ mutateAsync: spies.createMutateAsync, isPending: false }),
-  useUpdateScript: () => ({ mutateAsync: spies.updateMutateAsync, isPending: false }),
-}));
+vi.mock('@/entities/teardown/api/teardown.queries', async () => {
+  const { useState } = await import('react');
+  return {
+    useReportScripts: () => ({
+      data: spies.scripts.current,
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+    }),
+    useCreateScript: () => {
+      const [pending, setPending] = useState(false);
+      return {
+        isPending: pending,
+        mutateAsync: async (input: unknown) => {
+          setPending(true);
+          try {
+            return await spies.createMutateAsync(input);
+          } finally {
+            setPending(false);
+          }
+        },
+      };
+    },
+    useUpdateScript: () => ({ mutateAsync: spies.updateMutateAsync, isPending: false }),
+  };
+});
 
 function makeDraft(
   id: string,
@@ -51,6 +74,7 @@ function makeDraft(
 
 const NEWER = makeDraft('s-new', '新脚本', '新口播', '产品新', '2026-12-16T09:00:00Z');
 const OLDER = makeDraft('s-old', '旧脚本', '旧口播', '产品旧', '2026-12-15T09:00:00Z');
+const REWRITTEN = makeDraft('s-new2', '重写后的脚本', '重写口播', '产品新', '2026-12-16T10:00:00Z');
 
 function renderModal() {
   return render(
@@ -67,6 +91,7 @@ describe('同款脚本弹窗 · 历史草稿', () => {
     spies.scripts.current = [];
     spies.createMutateAsync.mockReset();
     spies.updateMutateAsync.mockReset();
+    spies.toast.mockReset();
   });
 
   it('打开时自动带出最近一条草稿并列出历史选项', () => {
@@ -145,5 +170,55 @@ describe('同款脚本弹窗 · 历史草稿', () => {
     expect(prefill.prompt).toBe('【总体描述】新脚本 的详细提示词');
     expect(prefill.title).toBe('新脚本');
     expect(prefill.referenceSlots).toEqual([{ index: 1, role: '产品正面图', note: '锁定款式' }]);
+  });
+
+  it('确认重写后确认框立即关闭，生成期间弹窗可继续操作', async () => {
+    spies.scripts.current = [NEWER];
+    let resolveCreate!: (value: ScriptDraft) => void;
+    spies.createMutateAsync.mockImplementation(
+      () => new Promise<ScriptDraft>((resolve) => (resolveCreate = resolve)),
+    );
+    renderModal();
+
+    fireEvent.click(screen.getByRole('button', { name: '按当前简报重写' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: '按当前简报重写脚本？' });
+    expect(confirmDialog).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重写' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '按当前简报重写脚本？' })).toBeNull(),
+    );
+    expect(await screen.findByRole('button', { name: /正在生成/ })).toBeDisabled();
+    expect(screen.getByText(/可以关闭弹窗继续其他操作/)).toBeInTheDocument();
+    const closeButtons = screen.getAllByRole('button', { name: '关闭' });
+    expect(closeButtons.length).toBeGreaterThan(0);
+    for (const btn of closeButtons) expect(btn).toBeEnabled();
+    expect(screen.getByLabelText(/核心卖点/)).not.toBeDisabled();
+
+    await act(async () => {
+      resolveCreate(REWRITTEN);
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '按当前简报重写' })).toBeEnabled(),
+    );
+    expect(screen.getByLabelText(/脚本标题/)).toHaveValue('重写后的脚本');
+    expect(spies.toast).toHaveBeenCalledWith('同款脚本已生成，可继续修改', 'success');
+  });
+
+  it('生成失败时确认框关闭并提示错误', async () => {
+    spies.scripts.current = [NEWER];
+    spies.createMutateAsync.mockRejectedValue(new Error('模型调用失败'));
+    renderModal();
+
+    fireEvent.click(screen.getByRole('button', { name: '按当前简报重写' }));
+    await screen.findByRole('dialog', { name: '按当前简报重写脚本？' });
+    fireEvent.click(screen.getByRole('button', { name: '重写' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '按当前简报重写脚本？' })).toBeNull(),
+    );
+    expect(await screen.findByText('模型调用失败')).toBeInTheDocument();
+    expect(spies.toast).toHaveBeenCalledWith('模型调用失败', 'error');
+    expect(screen.getByRole('button', { name: '按当前简报重写' })).toBeEnabled();
   });
 });

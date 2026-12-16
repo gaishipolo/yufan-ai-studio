@@ -103,12 +103,13 @@ export function ScriptModal({
   useEffect(() => {
     if (!open) return;
     if (loadedRef.current === reportId) return;
+    if (scriptsQ.isFetching) return;
     if (!scriptsQ.data && !scriptsQ.isError) return;
     loadedRef.current = reportId;
     if (touchedRef.current) return;
     const latest = scriptsQ.data?.[0];
     if (latest) applyDraft(latest);
-  }, [open, reportId, scriptsQ.data, scriptsQ.isError, applyDraft]);
+  }, [open, reportId, scriptsQ.data, scriptsQ.isError, scriptsQ.isFetching, applyDraft]);
 
   const script = draft?.script ?? null;
   const fallbackPrompt = script ? buildStudioPrompt(script, '竖屏 9:16') : '';
@@ -144,8 +145,10 @@ export function ScriptModal({
       setOverwriteOpen(false);
       toast('同款脚本已生成，可继续修改', 'success');
     } catch (e) {
-      setError(e instanceof Error ? e.message : '生成失败，请稍后重试');
+      const message = e instanceof Error && e.message ? e.message : '生成失败，请稍后重试';
+      setError(message);
       setOverwriteOpen(false);
+      toast(message, 'error');
     }
   };
 
@@ -321,11 +324,16 @@ export function ScriptModal({
                 else void generate();
               }}
             >
-              {draft ? '按当前简报重写' : '生成脚本'}
+              {create.isPending ? '正在生成…' : draft ? '按当前简报重写' : '生成脚本'}
             </Button>
             <span className="text-meta text-ink-mute">只迁移结构与节奏，不复用原口播原文与素材；生成只产出文字。</span>
           </div>
 
+          {create.isPending && (
+            <Notice tone="info">
+              正在生成脚本与详细提示词（约 1 分钟）；可以关闭弹窗继续其他操作，完成后新草稿会出现在历史草稿中。
+            </Notice>
+          )}
           {durationAdjusted && (
             <Notice tone="info">目标时长已按当前视频模型范围调整为 {durationClampDefault.value} 秒</Notice>
           )}
@@ -461,11 +469,13 @@ export function ScriptModal({
       <ConfirmDialog
         open={overwriteOpen}
         title="按当前简报重写脚本？"
-        description="会覆盖下方已编辑的标题、口播与画面提示词。"
+        description="会生成一条新草稿并替换下方编辑区内容，旧草稿保留在历史草稿中。"
         confirmLabel="重写"
-        busy={create.isPending}
         onCancel={() => setOverwriteOpen(false)}
-        onConfirm={() => void generate()}
+        onConfirm={() => {
+          setOverwriteOpen(false);
+          void generate();
+        }}
       />
     </>
   );
