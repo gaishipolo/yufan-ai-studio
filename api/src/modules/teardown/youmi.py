@@ -13,13 +13,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
+import subprocess
+import sys
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import websockets
@@ -27,6 +31,7 @@ import websockets
 from core.exceptions import BadRequest
 from core.logging import get_logger
 from infra import get_storage
+from infra.runtime_settings.resolve import get_resolver
 
 logger = get_logger(__name__)
 
@@ -50,8 +55,19 @@ _COMPETITOR_KIND_TO_TYPE = {"账号": "Kol", "品牌": "Brand", "店铺": "Shop"
 _KOL_KEY = "账号"
 
 
+def _setting(key: str, default: str = "") -> str:
+    try:
+        value, _source = get_resolver().effective(key, default)
+        return (value or "").strip()
+    except Exception:  # noqa: BLE001 - 运行时配置不可用时退回默认值
+        return default
+
+
 def cdp_url() -> str:
-    return os.environ.get("YOUMI_CDP_URL", DEFAULT_CDP_URL).rstrip("/")
+    env = os.environ.get("YOUMI_CDP_URL")
+    if env and env.strip():
+        return env.strip().rstrip("/")
+    return (_setting("YOUMI_CDP_URL", DEFAULT_CDP_URL) or DEFAULT_CDP_URL).rstrip("/")
 
 
 @dataclass
@@ -133,7 +149,9 @@ async def check_status() -> str:
     return "expired"
 
 
-async def _gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+async def _gql(
+    operation: str, variables: dict[str, Any], *, _retried: bool = False
+) -> dict[str, Any]:
     query = _QUERIES.get(operation)
     if not query:
         raise BadRequest("有米云查询模板缺失：" + operation)
@@ -170,6 +188,8 @@ async def _gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
         logger.warning(
             "有米云 GraphQL 返回错误 op=%s errors=%s", operation, str(payload["errors"])[:200]
         )
+        if not _retried and _has_credentials() and await _force_relogin():
+            return await _gql(operation, variables, _retried=True)
         raise BadRequest("有米云接口返回异常，可能登录态已失效，请在采集浏览器重新登录")
     return payload.get("data") or {}
 
@@ -477,3 +497,365 @@ async def prepare_preview_url(payload: Any, external_id: str) -> tuple[str, str]
         await storage.put(key, data, content_type="video/mp4")
     url = await storage.presigned_download_url(key, expires_in=6 * 3600)
     return url, material.title
+
+
+def _has_credentials() -> bool:
+    return bool(_setting("YOUMI_ACCOUNT") and _setting("YOUMI_PASSWORD"))
+
+
+def _chrome_path() -> str:
+    chrome_default = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    default = chrome_default if sys.platform == "win32" else "google-chrome"
+    return _setting("YOUMI_CHROME_PATH", default).strip('"')
+
+
+def _profile_dir() -> Path:
+    default = str(Path(__file__).resolve().parents[3] / "var" / "youmi-chrome-profile")
+    return Path(_setting("YOUMI_PROFILE_DIR", default) or default)
+
+
+def _cdp_port() -> int:
+    try:
+        port = urlsplit(cdp_url()).port
+        if port:
+            return int(port)
+    except Exception:  # noqa: BLE001
+        pass
+    return 9421
+
+
+def _launch_browser() -> bool:
+    """CDP 不通时拉起专用 Chrome（独立配置目录，复用已保存登录态）。"""
+    chrome = _chrome_path()
+    if not chrome or not Path(chrome).is_file():
+        logger.warning("有米云自动启动失败：未找到 Chrome 可执行文件 %s", chrome)
+        return False
+    profile = _profile_dir()
+    try:
+        profile.mkdir(parents=True, exist_ok=True)
+        args = [
+            chrome,
+            f"--remote-debugging-port={_cdp_port()}",
+            "--remote-allow-origins=*",
+            f"--user-data-dir={profile}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-blink-features=AutomationControlled",
+            "https://console.youshu.youcloud.com/workbench",
+        ]
+        kwargs: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        if sys.platform == "win32":
+            # DETACHED_PROCESS | NEW_PROCESS_GROUP
+            kwargs["creationflags"] = 0x00000008 | 0x00000200
+        subprocess.Popen(args, **kwargs)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("有米云自动启动浏览器失败: %s", exc)
+        return False
+
+
+async def _cdp_call(
+    ws: Any, seq: list[int], method: str, params: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    seq[0] += 1
+    request_id = seq[0]
+    await ws.send(json.dumps({"id": request_id, "method": method, "params": params or {}}))
+    while True:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=20))
+        if msg.get("id") == request_id:
+            return msg
+
+
+async def _cdp_eval(ws: Any, seq: list[int], expression: str) -> Any:
+    resp = await _cdp_call(
+        ws,
+        seq,
+        "Runtime.evaluate",
+        {"expression": expression, "returnByValue": True, "awaitPromise": True},
+    )
+    result = (resp.get("result") or {}).get("result") or {}
+    return result.get("value")
+
+
+async def _click_point(ws: Any, seq: list[int], x: float, y: float) -> None:
+    await _cdp_call(
+        ws, seq, "Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y}
+    )
+    await asyncio.sleep(0.08)
+    await _cdp_call(
+        ws,
+        seq,
+        "Input.dispatchMouseEvent",
+        {"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
+    )
+    await asyncio.sleep(0.06)
+    await _cdp_call(
+        ws,
+        seq,
+        "Input.dispatchMouseEvent",
+        {"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1},
+    )
+
+
+async def _auto_login() -> bool:
+    """打开有米有数登录页，使用配置的账号密码自动登录（支持滑块拖动）。"""
+    account = _setting("YOUMI_ACCOUNT")
+    password = _setting("YOUMI_PASSWORD")
+    if not account or not password:
+        logger.info("有米云自动登录跳过：未配置账号或密码")
+        return False
+    target_id = ""
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.put(
+                cdp_url() + "/json/new?https://auth.youcloud.com/login?app_id=youshu"
+            )
+            target = resp.json()
+            target_id = str(target.get("id") or "")
+            ws_url = str(target.get("webSocketDebuggerUrl") or "")
+        if not ws_url:
+            return False
+        seq = [0]
+        async with websockets.connect(ws_url, max_size=20_000_000, open_timeout=10) as ws:
+            for _ in range(30):
+                if await _cdp_eval(ws, seq, "document.readyState") == "complete":
+                    break
+                await asyncio.sleep(0.4)
+            has_form = await _cdp_eval(ws, seq, "!!document.querySelector('input[type=password]')")
+            if not has_form:
+                for _ in range(20):
+                    cnt = await _cdp_eval(
+                        ws,
+                        seq,
+                        "document.querySelectorAll('.product-list-dialog__list__item').length",
+                    )
+                    if cnt and int(cnt) >= 2:
+                        break
+                    await asyncio.sleep(0.4)
+                rect_val = await _cdp_eval(
+                    ws,
+                    seq,
+                    "(() => { const el = Array.from("
+                    "document.querySelectorAll('.product-list-dialog__list__item'))[1];"
+                    " if (!el) return ''; const r = el.getBoundingClientRect();"
+                    " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2}); })()",
+                )
+                if rect_val:
+                    pt = json.loads(str(rect_val))
+                    await _click_point(ws, seq, pt["x"], pt["y"])
+                    await asyncio.sleep(2.5)
+            clicked = await _cdp_eval(
+                ws,
+                seq,
+                "(() => { const els = Array.from(document.querySelectorAll('.toggle-btn'))"
+                ".filter((e) => (e.textContent||'').trim() === '密码登录');"
+                " if (els.length) { els[0].click(); return true; } return false; })()",
+            )
+            if clicked:
+                await asyncio.sleep(0.8)
+            if "@" in account:
+                await _cdp_eval(
+                    ws,
+                    seq,
+                    "(() => { const tabs = Array.from(document.querySelectorAll('.tab'))"
+                    ".filter((e) => (e.textContent||'').trim() === '邮箱登录');"
+                    " if (tabs.length) tabs[0].click(); return true; })()",
+                )
+                await asyncio.sleep(0.6)
+            for _ in range(12):
+                if await _cdp_eval(ws, seq, "!!document.querySelector('input[type=password]')"):
+                    break
+                await asyncio.sleep(0.4)
+            fill_js = (
+                "(() => {"
+                " const setVal = (el, val) => {"
+                "   const setter = Object.getOwnPropertyDescriptor("
+                "HTMLInputElement.prototype, 'value').set;"
+                "   setter.call(el, val);"
+                "   el.dispatchEvent(new Event('input', { bubbles: true }));"
+                "   el.dispatchEvent(new Event('change', { bubbles: true }));"
+                " };"
+                " const inputs = Array.from(document.querySelectorAll('input'))"
+                ".filter((el) => el.offsetWidth || el.offsetHeight);"
+                " const pw = inputs.find((el) => el.type === 'password');"
+                " const acct = inputs.find((el) => el.type === 'text'"
+                "   && /手机号|邮箱|账号|请输入/.test(el.placeholder || ''));"
+                " if (!pw || !acct) return 'missing';"
+                f" setVal(acct, {json.dumps(account)});"
+                f" setVal(pw, {json.dumps(password)});"
+                " const boxes = Array.from(document.querySelectorAll('input[type=checkbox]'))"
+                ".filter((el) => el.offsetWidth || el.offsetHeight);"
+                " const agree = boxes.find((el) =>"
+                "   ((el.closest('label') || el.parentElement)?.innerText || '').includes('协议'));"
+                " if (agree && !agree.checked) agree.click();"
+                " return 'filled';"
+                "})()"
+            )
+            if await _cdp_eval(ws, seq, fill_js) != "filled":
+                logger.warning("有米云自动登录：未找到账号或密码输入框")
+                return False
+            await asyncio.sleep(0.4)
+            login_rect = await _cdp_eval(
+                ws,
+                seq,
+                "(() => { const els = Array.from(document.querySelectorAll('div, button, span'))"
+                ".filter((el) => (el.offsetWidth || el.offsetHeight)"
+                " && (el.textContent || '').trim() === '登录' && el.children.length <= 1);"
+                " const el = els[els.length - 1]; if (!el) return '';"
+                " const r = el.getBoundingClientRect();"
+                " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2}); })()",
+            )
+            login_pt = json.loads(str(login_rect)) if login_rect else None
+            if login_pt:
+                await _click_point(ws, seq, login_pt["x"], login_pt["y"])
+            await asyncio.sleep(1.5)
+            for _ in range(2):
+                slider_val = await _cdp_eval(
+                    ws,
+                    seq,
+                    "(() => { const el = document.querySelector('.aliyunCaptcha-sliding-slider');"
+                    " if (!el || !(el.offsetWidth || el.offsetHeight)) return '';"
+                    " const track = el.closest('[class*=track]') || el.parentElement;"
+                    " if (!track) return ''; const r = el.getBoundingClientRect();"
+                    " const tr = track.getBoundingClientRect();"
+                    " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2,"
+                    " toX: tr.x + tr.width - 4}); })()",
+                )
+                if not slider_val:
+                    break
+                sp = json.loads(str(slider_val))
+                await _cdp_call(
+                    ws, seq, "Input.dispatchMouseEvent",
+                    {"type": "mouseMoved", "x": sp["x"], "y": sp["y"]},
+                )
+                await _cdp_call(
+                    ws, seq, "Input.dispatchMouseEvent",
+                    {
+                        "type": "mousePressed", "x": sp["x"], "y": sp["y"],
+                        "button": "left", "buttons": 1, "clickCount": 1,
+                    },
+                )
+                steps = 12
+                for step in range(1, steps + 1):
+                    nx = sp["x"] + (sp["toX"] - sp["x"]) * step / steps
+                    await _cdp_call(
+                        ws, seq, "Input.dispatchMouseEvent",
+                        {
+                            "type": "mouseMoved", "x": nx, "y": sp["y"],
+                            "button": "left", "buttons": 1,
+                        },
+                    )
+                    await asyncio.sleep(0.03)
+                await _cdp_call(
+                    ws, seq, "Input.dispatchMouseEvent",
+                    {
+                        "type": "mouseReleased", "x": sp["toX"], "y": sp["y"],
+                        "button": "left", "buttons": 0, "clickCount": 1,
+                    },
+                )
+                await asyncio.sleep(2)
+                still = await _cdp_eval(ws, seq, "!!document.querySelector('input[type=password]')")
+                if still and login_pt:
+                    await _click_point(ws, seq, login_pt["x"], login_pt["y"])
+                    await asyncio.sleep(1.5)
+            for _ in range(25):
+                cookies_resp = await _cdp_call(ws, seq, "Network.getAllCookies")
+                cookies = (cookies_resp.get("result") or {}).get("cookies") or []
+                if any(
+                    c.get("name") == "sessionId"
+                    and c.get("value")
+                    and "youcloud" in (c.get("domain") or "")
+                    for c in cookies
+                ):
+                    return True
+                if "console.youshu.youcloud.com" in str(await _cdp_eval(ws, seq, "location.href")):
+                    return True
+                await asyncio.sleep(0.6)
+            logger.warning("有米云自动登录超时（可能需要人工验证）")
+            return False
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("有米云自动登录异常: %s", exc)
+        return False
+    finally:
+        if target_id:
+            with contextlib.suppress(Exception):
+                async with httpx.AsyncClient(timeout=5) as client:
+                    await client.get(cdp_url() + "/json/close/" + target_id)
+
+
+async def _clear_youcloud_cookies() -> None:
+    """清掉有米云域下旧 cookie，确保登录页显示账号密码表单而不是直接跳工作台。"""
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            targets = (await client.get(cdp_url() + "/json/list")).json()
+        pages = [t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")]
+        if not pages:
+            return
+        async with websockets.connect(
+            pages[0]["webSocketDebuggerUrl"], max_size=20_000_000, open_timeout=8
+        ) as ws:
+            seq = [0]
+            resp = await _cdp_call(ws, seq, "Network.getAllCookies")
+            for cookie in (resp.get("result") or {}).get("cookies") or []:
+                if "youcloud" not in (cookie.get("domain") or ""):
+                    continue
+                await _cdp_call(
+                    ws,
+                    seq,
+                    "Network.deleteCookies",
+                    {
+                        "name": cookie.get("name"),
+                        "domain": cookie.get("domain"),
+                        "path": cookie.get("path") or "/",
+                    },
+                )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("清理有米云旧 cookie 失败: %s", exc)
+
+
+async def _force_relogin() -> bool:
+    """服务端会话失效时强制自动重登（清旧 cookie + 限频，避免重复触发）。"""
+    global _last_login_attempt
+    async with _login_lock:
+        now = asyncio.get_event_loop().time()
+        if now - _last_login_attempt < 20:
+            return False
+        _last_login_attempt = now
+        await _clear_youcloud_cookies()
+        return await _auto_login()
+
+
+_login_lock = asyncio.Lock()
+_last_login_attempt = 0.0
+
+
+async def ensure_session() -> str:
+    """保证 CDP 浏览器在线且已登录；浏览器关闭自动拉起，登录态失效自动密码登录。"""
+    global _last_login_attempt
+    status = await check_status()
+    if status == "connected":
+        return status
+    async with _login_lock:
+        status = await check_status()
+        if status == "connected":
+            return status
+        reachable, _cookies = await _read_cookies()
+        if not reachable:
+            if not _launch_browser():
+                return "disabled"
+            for _ in range(40):
+                await asyncio.sleep(0.5)
+                reachable, _cookies = await _read_cookies()
+                if reachable:
+                    break
+            if not reachable:
+                return "disabled"
+            status = await check_status()
+            if status == "connected":
+                return status
+        if _has_credentials():
+            now = asyncio.get_event_loop().time()
+            if now - _last_login_attempt >= 20:
+                _last_login_attempt = now
+                await _auto_login()
+        return await check_status()

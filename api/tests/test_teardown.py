@@ -483,6 +483,7 @@ def test_remake_youmi_and_lan_address(
 
     monkeypatch.setattr(service_module, "_YOUMI_STATUS", "auto")
     monkeypatch.setattr(youmi_module, "check_status", offline_status)
+    monkeypatch.setattr(youmi_module, "ensure_session", offline_status)
     item_id = "tdtestitem00000000000000000005"
     _add_item(item_id)
     try:
@@ -1732,3 +1733,49 @@ def test_youmi_resolve_competitor_maps_kol_and_brand(monkeypatch: pytest.MonkeyP
         "brandId": "5265942905027729374",
         "author": "雨范",
     }
+
+
+def test_youmi_gql_retries_after_forced_relogin(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modules.teardown import youmi as youmi_module
+
+    async def fake_cookies():
+        return True, [{"name": "sessionId", "value": "v", "domain": ".youcloud.com"}]
+
+    class FakeResponse:
+        status_code = 200
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    calls = {"n": 0, "relogin": 0}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return FakeResponse({"errors": [{"message": "expired"}]})
+            return FakeResponse({"data": {"ok": 1}})
+
+    async def fake_relogin() -> bool:
+        calls["relogin"] += 1
+        return True
+
+    monkeypatch.setattr(youmi_module, "_read_cookies", fake_cookies)
+    monkeypatch.setattr(youmi_module, "_has_credentials", lambda: True)
+    monkeypatch.setattr(youmi_module, "_force_relogin", fake_relogin)
+    monkeypatch.setattr(youmi_module.httpx, "AsyncClient", FakeClient)
+    out = asyncio.run(youmi_module._gql("getGlobalMaterialList", {}))
+    assert out == {"ok": 1}
+    assert calls == {"n": 2, "relogin": 1}

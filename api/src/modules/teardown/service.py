@@ -1089,7 +1089,7 @@ class TeardownService:
     async def get_youmi_status(self) -> TeardownYoumiStatusOut:
         if _YOUMI_STATUS in ("disabled", "expired"):
             return TeardownYoumiStatusOut(status=_YOUMI_STATUS)
-        return TeardownYoumiStatusOut(status=await youmi.check_status())
+        return TeardownYoumiStatusOut(status=await youmi.ensure_session())
 
     async def set_youmi_status(self, payload: TeardownYoumiStatusIn) -> TeardownYoumiStatusOut:
         global _YOUMI_STATUS
