@@ -155,6 +155,9 @@ def test_upload_rejects_empty_and_invalid_video(client: TestClient, api: str) ->
         api + "/teardown/creative/upload", content=b"not a video", headers={"X-File-Name": "a.mp4"}
     )
     assert bad.status_code == 400
+    message = bad.json()["message"]
+    assert "视频无法解析" in message
+    assert "AppData" not in message and "upload.bin" not in message
 
 
 def test_report_lifecycle_and_tag_update(client: TestClient, api: str) -> None:

@@ -477,7 +477,8 @@ class TeardownService:
         try:
             meta = await asyncio.to_thread(probe_video, local_path)
         except PipelineError as exc:
-            raise BadRequest(f"视频无法解析：{exc}") from exc
+            logger.warning("视频无法解析 file=%s: %s", file_name, exc)
+            raise BadRequest("视频无法解析，请确认文件是有效的视频文件") from exc
         if meta.duration_sec < MIN_DURATION_SEC:
             raise BadRequest("视频时长过短，无法拆解")
         if meta.duration_sec > MAX_DURATION_SEC:
