@@ -4,6 +4,7 @@ import { teardownPaths as p } from './teardown.paths';
 import type {
   BatchReportResult,
   Competitor,
+  ComparisonHistoryItem,
   ComparisonView,
   CreativeItemView,
   InsightFilter,
@@ -115,6 +116,15 @@ export const teardownApi = {
       api.post<BatchReportResult>(p.reports.batch, body),
   },
   compare: {
+    list: (params?: { leftReportId?: string; rightReportId?: string }) => {
+      const query: Record<string, unknown> = {};
+      if (params?.leftReportId) query.leftReportId = params.leftReportId;
+      if (params?.rightReportId) query.rightReportId = params.rightReportId;
+      return api.get<ComparisonHistoryItem[]>(
+        p.compare.list,
+        Object.keys(query).length ? query : undefined,
+      );
+    },
     create: (body: { leftReportId: string; rightReportId: string }) => api.post<ComparisonView>(p.compare.create, body),
     get: (id: string) => api.get<ComparisonView>(p.compare.item(id)),
     latest: (leftReportId: string, rightReportId: string) =>

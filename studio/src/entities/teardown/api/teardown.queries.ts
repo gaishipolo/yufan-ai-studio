@@ -30,6 +30,8 @@ export const teardownKeys = {
   reports: (itemId: string) => ['teardown', 'reports', itemId] as const,
   report: (id: string) => ['teardown', 'report', id] as const,
   compare: (id: string) => ['teardown', 'compare', id] as const,
+  compareHistoryRoot: ['teardown', 'compare-history'] as const,
+  compareHistory: ['teardown', 'compare-history'] as const,
   compareLatest: (left: string, right: string) => ['teardown', 'compare-latest', left, right] as const,
   remake: ['teardown', 'remake'] as const,
   script: (id: string) => ['teardown', 'script', id] as const,
@@ -396,12 +398,23 @@ export function useCompare(id: string | undefined) {
   });
 }
 
+export function useCompareHistory() {
+  return useQuery({
+    queryKey: teardownKeys.compareHistory,
+    queryFn: () => teardownApi.compare.list(),
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((c) => c.status === 'running') ? 1500 : false,
+  });
+}
+
 export function useCreateCompare() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { leftReportId: string; rightReportId: string }) => teardownApi.compare.create(body),
+    mutationFn: (body: { leftReportId: string; rightReportId: string }) =>
+      teardownApi.compare.create(body),
     onSuccess: (data: ComparisonView) => {
       qc.setQueryData(teardownKeys.compare(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.compareHistoryRoot });
     },
   });
 }
@@ -412,6 +425,7 @@ export function useRefreshCompare() {
     mutationFn: (id: string) => teardownApi.compare.refresh(id),
     onSuccess: (data: ComparisonView) => {
       qc.setQueryData(teardownKeys.compare(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.compareHistoryRoot });
     },
   });
 }

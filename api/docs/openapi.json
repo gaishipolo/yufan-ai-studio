@@ -5116,21 +5116,96 @@
       }
     },
     "/api/v1/teardown/compare": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "拆片对比历史（可按报告对筛选）",
+        "operationId": "list_comparisons_api_v1_teardown_compare_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "leftReportId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Leftreportid"
+            }
+          },
+          {
+            "name": "rightReportId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Rightreportid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_TeardownComparisonHistoryOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "创意拆解"
         ],
         "summary": "创建拆片对比（异步生成结论）",
         "operationId": "create_comparison_api_v1_teardown_compare_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TeardownCompareCreateIn"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -5153,12 +5228,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/teardown/compare/latest": {
@@ -19258,6 +19328,37 @@
         "type": "object",
         "title": "ApiResponse[list[TagOut]]"
       },
+      "ApiResponse_list_TeardownComparisonHistoryOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownComparisonHistoryOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[TeardownComparisonHistoryOut]]"
+      },
       "ApiResponse_list_TeardownCompetitorWithCountOut__": {
         "properties": {
           "code": {
@@ -31987,6 +32088,77 @@
           "rightReportId"
         ],
         "title": "TeardownCompareCreateIn"
+      },
+      "TeardownComparisonHistoryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "leftReportId": {
+            "type": "string",
+            "title": "Leftreportid"
+          },
+          "rightReportId": {
+            "type": "string",
+            "title": "Rightreportid"
+          },
+          "leftTitle": {
+            "type": "string",
+            "title": "Lefttitle",
+            "default": ""
+          },
+          "rightTitle": {
+            "type": "string",
+            "title": "Righttitle",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "errorMessage": {
+            "type": "string",
+            "title": "Errormessage",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "leftReportId",
+          "rightReportId",
+          "status",
+          "createdAt"
+        ],
+        "title": "TeardownComparisonHistoryOut"
       },
       "TeardownComparisonOut": {
         "properties": {

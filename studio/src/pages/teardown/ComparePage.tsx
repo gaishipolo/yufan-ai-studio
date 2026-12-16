@@ -19,6 +19,7 @@ import { toast } from '@/shared/lib/toast';
 import {
   teardownKeys,
   useCompare,
+  useCompareHistory,
   useCreateCompare,
   useCreativeItems,
   useLatestCompare,
@@ -31,6 +32,12 @@ import type { ReportResult, StructureSegment, TeardownReportView } from '@/entit
 import { TeardownShell } from '@/features/teardown/ui/TeardownShell';
 
 type StageKey = 'opening' | 'middle' | 'ending' | 'unmarked';
+
+const COMPARE_STATUS_LABEL: Record<'running' | 'succeeded' | 'failed', string> = {
+  running: '生成中',
+  succeeded: '成功',
+  failed: '失败',
+};
 
 const STAGES: { key: StageKey; label: string }[] = [
   { key: 'opening', label: '开头' },
@@ -176,6 +183,7 @@ export default function ComparePage() {
   const [left, setLeft] = useState(params.get('left') ?? '');
   const [right, setRight] = useState(params.get('right') ?? '');
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [historyId, setHistoryId] = useState<string | null>(null);
   const requestedRef = useRef('');
 
   const completed = useMemo(() => (itemsQ.data ?? []).filter((i) => i.status === 'completed' && i.latestReportId), [itemsQ.data]);
@@ -194,13 +202,16 @@ export default function ComparePage() {
   const bothReady = Boolean(left && right && left !== right && leftReport?.status === 'succeeded' && rightReport?.status === 'succeeded');
 
   const latestQ = useLatestCompare(left, right);
+  const historyQ = useCompareHistory();
+  const history = historyQ.data ?? [];
   const create = useCreateCompare();
-  const activeId = createdId ?? latestQ.data?.id ?? null;
+  const activeId = historyId ?? createdId ?? latestQ.data?.id ?? null;
   const compareQ = useCompare(activeId ?? undefined);
   const refresh = useRefreshCompare();
-  const comparison = compareQ.data ?? latestQ.data ?? null;
+  const comparison =
+    compareQ.data ?? (activeId && latestQ.data?.id === activeId ? latestQ.data : null);
 
-  const syncUrl = (l: string, r: string) => {
+  const setPair = (l: string, r: string) => {
     setLeft(l);
     setRight(r);
     setCreatedId(null);
@@ -211,6 +222,24 @@ export default function ComparePage() {
     if (r) next.set('right', r);
     else next.delete('right');
     setParams(next, { replace: true });
+  };
+
+  const syncUrl = (l: string, r: string) => {
+    setHistoryId(null);
+    setPair(l, r);
+  };
+
+  const chooseHistory = (id: string) => {
+    if (!id) {
+      setHistoryId(null);
+      return;
+    }
+    const item = history.find((h) => h.id === id);
+    if (!item) return;
+    setHistoryId(item.id);
+    if (item.leftReportId !== left || item.rightReportId !== right) {
+      setPair(item.leftReportId, item.rightReportId);
+    }
   };
 
   useEffect(() => {
@@ -225,6 +254,7 @@ export default function ComparePage() {
       { leftReportId: left, rightReportId: right },
       {
         onSuccess: (res) => {
+          setHistoryId(null);
           setCreatedId(res.id);
           void qc.invalidateQueries({ queryKey: teardownKeys.compareLatest(left, right) });
         },
@@ -246,6 +276,7 @@ export default function ComparePage() {
     if (!id) return;
     refresh.mutate(id, {
       onSuccess: (res) => {
+        setHistoryId(null);
         setCreatedId(res.id);
         void qc.invalidateQueries({ queryKey: teardownKeys.compareLatest(left, right) });
         toast('已重新生成对照结论', 'success');
@@ -324,6 +355,32 @@ export default function ComparePage() {
                 <span className="truncate text-meta text-ink-mute">{rightReport.templateName} · {formatDateTime(rightReport.createdAt)}</span>
               </div>
             )}
+          </div>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line-soft pt-2.5">
+          <span className="shrink-0 text-meta text-ink-mute">历史对比</span>
+          <div className="min-w-0 flex-1">
+            <Select
+              aria-label="历史对比记录"
+              block
+              value={historyId ?? ''}
+              disabled={history.length === 0}
+              onChange={(e) => chooseHistory(e.target.value)}
+              options={[
+                { value: '', label: history.length > 0 ? '最新一次' : '暂无历史对比' },
+                ...history.map((h) => ({
+                  value: h.id,
+                  label:
+                    (h.leftTitle || h.leftReportId) +
+                    ' ↔ ' +
+                    (h.rightTitle || h.rightReportId) +
+                    ' · ' +
+                    formatDateTime(h.createdAt) +
+                    ' · ' +
+                    COMPARE_STATUS_LABEL[h.status],
+                })),
+              ]}
+            />
           </div>
         </div>
         <p className="mt-2 text-meta text-ink-mute">可选择两条已拆完的视频；也可以在创意库勾选两条后点「拆片对比」。</p>
@@ -406,7 +463,13 @@ export default function ComparePage() {
                   AI 对照结论
                 </span>
               }
-              meta={comparison?.finishedAt ? ('生成于 ' + formatDateTime(comparison.finishedAt)) : undefined}
+              meta={
+                comparison
+                  ? comparison.finishedAt
+                    ? '生成于 ' + formatDateTime(comparison.finishedAt)
+                    : '开始于 ' + formatDateTime(comparison.createdAt)
+                  : undefined
+              }
             />
             {!comparison && !canAnalyze ? (
               <Notice tone="info">当前账号仅可查看已有对比结论，需要拆解权限才能新建或刷新。</Notice>

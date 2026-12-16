@@ -412,6 +412,19 @@ class TeardownComparisonOut(CamelModel):
     finished_at: UtcDateTime | None = None
 
 
+class TeardownComparisonHistoryOut(CamelModel):
+    id: str
+    left_report_id: str
+    right_report_id: str
+    left_title: str = ""
+    right_title: str = ""
+    status: Literal["running", "succeeded", "failed"]
+    model: str = ""
+    error_message: str = ""
+    created_at: UtcDateTime
+    finished_at: UtcDateTime | None = None
+
+
 class ScriptBriefIn(CamelModel):
     product_name: str = ""
     selling_points: str = ""

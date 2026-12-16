@@ -27,6 +27,7 @@ from modules.teardown.schema import (
     TeardownBatchReportOut,
     TeardownCollectIn,
     TeardownCompareCreateIn,
+    TeardownComparisonHistoryOut,
     TeardownComparisonOut,
     TeardownCompetitorIn,
     TeardownCompetitorOut,
@@ -554,6 +555,23 @@ async def get_lan_address(
 
 
 # ---------------- 拆片对比 ----------------
+@router.get("/compare", summary="拆片对比历史（可按报告对筛选）")
+async def list_comparisons(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    left_report_id: Annotated[str, Query(alias="leftReportId", max_length=32)] = "",
+    right_report_id: Annotated[str, Query(alias="rightReportId", max_length=32)] = "",
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> ApiResponse[list[TeardownComparisonHistoryOut]]:
+    return ApiResponse.ok(
+        await service.list_comparisons(
+            left_report_id=left_report_id,
+            right_report_id=right_report_id,
+            limit=limit,
+        )
+    )
+
+
 @router.post(
     "/compare",
     summary="创建拆片对比（异步生成结论）",

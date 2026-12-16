@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -65,6 +65,7 @@ from modules.teardown.schema import (
     TeardownBatchSkippedOut,
     TeardownCollectIn,
     TeardownCompareCreateIn,
+    TeardownComparisonHistoryOut,
     TeardownComparisonOut,
     TeardownCompetitorIn,
     TeardownCompetitorOut,
@@ -1181,6 +1182,91 @@ class TeardownService:
             .limit(1)
         )
         return self._comparison_out(row) if row is not None else None
+
+    async def list_comparisons(
+        self,
+        *,
+        left_report_id: str = "",
+        right_report_id: str = "",
+        limit: int = 20,
+    ) -> list[TeardownComparisonHistoryOut]:
+        size = max(1, min(50, limit))
+        stmt = select(TeardownComparison)
+        if left_report_id and right_report_id:
+            stmt = stmt.where(
+                or_(
+                    and_(
+                        TeardownComparison.left_report_id == left_report_id,
+                        TeardownComparison.right_report_id == right_report_id,
+                    ),
+                    and_(
+                        TeardownComparison.left_report_id == right_report_id,
+                        TeardownComparison.right_report_id == left_report_id,
+                    ),
+                )
+            )
+        elif left_report_id:
+            stmt = stmt.where(
+                or_(
+                    TeardownComparison.left_report_id == left_report_id,
+                    TeardownComparison.right_report_id == left_report_id,
+                )
+            )
+        elif right_report_id:
+            stmt = stmt.where(
+                or_(
+                    TeardownComparison.left_report_id == right_report_id,
+                    TeardownComparison.right_report_id == right_report_id,
+                )
+            )
+        rows = list(
+            await self.session.scalars(
+                stmt.order_by(
+                    TeardownComparison.created_at.desc(), TeardownComparison.id.desc()
+                ).limit(size)
+            )
+        )
+        report_ids = {
+            rid for row in rows for rid in (row.left_report_id, row.right_report_id) if rid
+        }
+        reports: dict[str, TeardownReport] = {}
+        items: dict[str, TeardownItem] = {}
+        if report_ids:
+            report_rows = await self.session.scalars(
+                select(TeardownReport).where(TeardownReport.id.in_(list(report_ids)))
+            )
+            reports = {rep.id: rep for rep in report_rows}
+            item_ids = {rep.item_id for rep in reports.values() if rep.item_id}
+            if item_ids:
+                item_rows = await self.session.scalars(
+                    select(TeardownItem).where(TeardownItem.id.in_(list(item_ids)))
+                )
+                items = {item.id: item for item in item_rows}
+
+        def _title(report_id: str) -> str:
+            rep = reports.get(report_id)
+            if rep is None:
+                return "已删除报告"
+            item = items.get(rep.item_id)
+            if item is not None and item.title:
+                return item.title
+            return rep.template_name or "未命名视频"
+
+        return [
+            TeardownComparisonHistoryOut(
+                id=row.id,
+                left_report_id=row.left_report_id,
+                right_report_id=row.right_report_id,
+                left_title=_title(row.left_report_id),
+                right_title=_title(row.right_report_id),
+                status=row.status,  # type: ignore[arg-type]
+                model=row.model,
+                error_message=row.error_message,
+                created_at=row.created_at,
+                finished_at=row.finished_at,
+            )
+            for row in rows
+        ]
 
     async def get_comparison(self, comparison_id: str) -> TeardownComparisonOut:
         row = await self.session.get(TeardownComparison, comparison_id)

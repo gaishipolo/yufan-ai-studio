@@ -288,6 +288,19 @@ export interface ComparisonView {
   finishedAt: string | null;
 }
 
+export interface ComparisonHistoryItem {
+  id: string;
+  leftReportId: string;
+  rightReportId: string;
+  leftTitle: string;
+  rightTitle: string;
+  status: 'running' | 'succeeded' | 'failed';
+  model: string;
+  errorMessage: string;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
 export interface RemakeItemView {
   creativeItemId: string;
   title: string;

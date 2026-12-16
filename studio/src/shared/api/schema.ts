@@ -3169,6 +3169,20 @@ export interface TeardownCompareCreateIn {
   rightReportId: string;
 }
 
+/** TeardownComparisonHistoryOut */
+export interface TeardownComparisonHistoryOut {
+  id: string;
+  leftReportId: string;
+  rightReportId: string;
+  leftTitle?: string;
+  rightTitle?: string;
+  status: "running" | "succeeded" | "failed";
+  model?: string;
+  errorMessage?: string;
+  createdAt: string;
+  finishedAt?: string | null;
+}
+
 /** TeardownComparisonOut */
 export interface TeardownComparisonOut {
   id: string;
@@ -4666,6 +4680,8 @@ export interface EndpointData {
   "POST /api/v1/tasks/{task_id}/favorite": core__response__ApiResponse_TaskOut___2;
   /** 重试任务 */
   "POST /api/v1/tasks/{task_id}/retry": TaskRetryOut;
+  /** 拆片对比历史（可按报告对筛选） */
+  "GET /api/v1/teardown/compare": TeardownComparisonHistoryOut[];
   /** 创建拆片对比（异步生成结论） */
   "POST /api/v1/teardown/compare": TeardownComparisonOut;
   /** 两条报告的最新一次对比 */

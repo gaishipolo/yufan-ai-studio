@@ -1202,3 +1202,107 @@ def test_script_draft_history_by_report(
 
         asyncio.run(cleanup_scripts())
         _cleanup(item_id, report_id)
+
+
+def test_compare_history_list_and_filters(client: TestClient, api: str) -> None:
+    item_a = "tdtestitem00000000000000000014"
+    item_b = "tdtestitem00000000000000000015"
+    report_a = "tdtestreport000000000000000014"
+    report_b = "tdtestreport000000000000000015"
+    report_c = "tdtestreport000000000000000016"
+    c_old = "tdtestcomp00000000000000000001"
+    c_new = "tdtestcomp00000000000000000002"
+    c_other = "tdtestcomp00000000000000000003"
+    _add_item(item_a)
+    _add_item(item_b)
+    _add_report(report_a, item_a, status="succeeded", result=_report_result())
+    _add_report(report_b, item_b, status="succeeded", result=_report_result())
+    _add_report(report_c, item_a, status="succeeded", result=_report_result())
+
+    async def setup() -> None:
+        from modules.teardown.models import TeardownComparison
+
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownComparison(
+                    id=c_old,
+                    left_report_id=report_a,
+                    right_report_id=report_b,
+                    status="succeeded",
+                    conclusion=None,
+                    model="fake/model",
+                )
+            )
+            await session.commit()
+            await asyncio.sleep(0.01)
+            session.add(
+                TeardownComparison(
+                    id=c_new,
+                    left_report_id=report_b,
+                    right_report_id=report_a,
+                    status="failed",
+                    conclusion=None,
+                    model="",
+                    error_message="模型失败",
+                )
+            )
+            await session.commit()
+            await asyncio.sleep(0.01)
+            session.add(
+                TeardownComparison(
+                    id=c_other,
+                    left_report_id=report_a,
+                    right_report_id=report_c,
+                    status="succeeded",
+                    conclusion=None,
+                    model="fake/model",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(setup())
+    try:
+        listed = client.get(api + "/teardown/compare").json()["data"]
+        by_id = {x["id"]: x for x in listed}
+        assert {c_old, c_new, c_other} <= set(by_id)
+        positions = {x["id"]: i for i, x in enumerate(listed)}
+        assert positions[c_other] < positions[c_new] < positions[c_old]
+        assert by_id[c_old]["leftTitle"] == "测试视频"
+        assert by_id[c_old]["rightTitle"] == "测试视频"
+        assert by_id[c_new]["status"] == "failed"
+        assert by_id[c_new]["errorMessage"] == "模型失败"
+
+        pair = client.get(
+            api + "/teardown/compare",
+            params={"leftReportId": report_a, "rightReportId": report_b},
+        ).json()["data"]
+        assert [x["id"] for x in pair] == [c_new, c_old]
+
+        single = client.get(api + "/teardown/compare", params={"leftReportId": report_a}).json()[
+            "data"
+        ]
+        assert [x["id"] for x in single] == [c_other, c_new, c_old]
+
+        limited = client.get(
+            api + "/teardown/compare", params={"leftReportId": report_a, "limit": 2}
+        ).json()["data"]
+        assert [x["id"] for x in limited] == [c_other, c_new]
+    finally:
+
+        async def cleanup() -> None:
+            from sqlalchemy import delete as sa_delete
+
+            from modules.teardown.models import TeardownComparison
+
+            async with get_session_factory()() as session:
+                await session.execute(
+                    sa_delete(TeardownComparison).where(
+                        TeardownComparison.id.in_([c_old, c_new, c_other])
+                    )
+                )
+                await session.commit()
+
+        asyncio.run(cleanup())
+        _cleanup(item_a, report_a)
+        _cleanup(item_b, report_b)
+        _cleanup(item_a, report_c)

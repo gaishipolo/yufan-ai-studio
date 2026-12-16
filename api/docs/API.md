@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **287** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **288** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -349,7 +349,7 @@ Authorization: Bearer <accessToken>
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
 | 混剪 | 64 | 见下方 `4.8` |
-| 创意拆解 | 49 | 见下方 `4.9` |
+| 创意拆解 | 50 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 48 | 见下方 `4.11` |
 | LLM 配置 | 7 | 见下方 `4.12` |
@@ -3363,10 +3363,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（49 个）
+### 4.9 创意拆解（50 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
+| `GET` | `/api/v1/teardown/compare` | 拆片对比历史（可按报告对筛选） | 🔒 |
 | `POST` | `/api/v1/teardown/compare` | 创建拆片对比（异步生成结论） | 🔒 |
 | `GET` | `/api/v1/teardown/compare/latest` | 两条报告的最新一次对比 | 🔒 |
 | `GET` | `/api/v1/teardown/compare/{comparison_id}` | 拆片对比状态与结论 | 🔒 |
@@ -3416,6 +3417,31 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/templates/{template_id}` | 编辑拆解模板（内置模板只读） | 🔒 |
 | `DELETE` | `/api/v1/teardown/templates/{template_id}` | 删除拆解模板（内置模板不可删） | 🔒 |
 | `POST` | `/api/v1/teardown/templates/{template_id}/duplicate` | 复制拆解模板 | 🔒 |
+
+#### `GET /api/v1/teardown/compare`
+
+**拆片对比历史（可按报告对筛选）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `leftReportId` | query | `string` | 否 |  |
+| `rightReportId` | query | `string` | 否 |  |
+| `limit` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<TeardownComparisonHistoryOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].leftReportId` | `string` | 是 |  |
+| `[].rightReportId` | `string` | 是 |  |
+| `[].leftTitle` | `string` | 否 |  |
+| `[].rightTitle` | `string` | 否 |  |
+| `[].status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
+| `[].model` | `string` | 否 |  |
+| `[].errorMessage` | `string` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].finishedAt` | `string \| null` | 否 |  |
 
 #### `POST /api/v1/teardown/compare`
 
@@ -10920,6 +10946,21 @@ prepare 的计数与状态；重复 POST 同一请求即可轮询。
 |---|---|---|---|
 | `leftReportId` | `string` | 是 |  |
 | `rightReportId` | `string` | 是 |  |
+
+### `TeardownComparisonHistoryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `leftReportId` | `string` | 是 |  |
+| `rightReportId` | `string` | 是 |  |
+| `leftTitle` | `string` | 否 |  |
+| `rightTitle` | `string` | 否 |  |
+| `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
+| `model` | `string` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
 
 ### `TeardownComparisonOut`
 
