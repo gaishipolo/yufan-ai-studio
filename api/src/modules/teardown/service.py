@@ -30,6 +30,7 @@ from modules.teardown.insights import (
     insight_fingerprint,
 )
 from modules.teardown.lan import list_lan_ips
+from modules.teardown.llm_settings import read_all_feature_states
 from modules.teardown.models import (
     TeardownComparison,
     TeardownCompetitor,
@@ -2086,12 +2087,14 @@ class TeardownService:
         cached = await self._cached_insight(fingerprint)
         if cached is not None:
             return self._insight_summary_out(cached)
+        llm_settings = await read_all_feature_states(self.session)
         try:
             body, model = await generate_insight(
                 stats,
                 videos,
                 valid_titles=[str(v["title"]) for v in videos],
                 vocab=vocab,
+                llm_settings=llm_settings,
             )
         except ValueError as exc:
             raise UpstreamError("生成 AI 洞察失败：" + str(exc)) from exc

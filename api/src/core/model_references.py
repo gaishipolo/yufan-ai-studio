@@ -15,6 +15,17 @@ from __future__ import annotations
 
 RANDOM_REWRITE_META_KEY = "llm.random_rewrite"
 CLASSIFICATION_SETTINGS_META_KEY = "mixcut.classification.settings"
+#: 创意拆解工作台：每项 LLM 功能一个键（键 → 功能 key 的映射在 teardown 模块维护），
+#: 每个键的值里都有 `model` 字段，供应商改名时要一起迁移。
+TEARDOWN_LLM_META_KEYS: tuple[str, ...] = (
+    "teardown.llm.translate",
+    "teardown.llm.visual",
+    "teardown.llm.macro",
+    "teardown.llm.compare",
+    "teardown.llm.insight",
+    "teardown.llm.script",
+    "teardown.llm.prompt",
+)
 
 #: (app_meta 键, 存模型 id 的字段)。新增一份「存模型 id 的配置」只在这里加一行，
 #: 改名 / 迁移就会自动带上它 —— 漏一行的症状是静默的（改名时不报错），所以别在
@@ -22,6 +33,7 @@ CLASSIFICATION_SETTINGS_META_KEY = "mixcut.classification.settings"
 MODEL_REFERENCE_FIELDS: tuple[tuple[str, str], ...] = (
     (RANDOM_REWRITE_META_KEY, "model"),
     (CLASSIFICATION_SETTINGS_META_KEY, "model"),
+    *((key, "model") for key in TEARDOWN_LLM_META_KEYS),
 )
 
 
@@ -41,5 +53,6 @@ __all__ = [
     "CLASSIFICATION_SETTINGS_META_KEY",
     "MODEL_REFERENCE_FIELDS",
     "RANDOM_REWRITE_META_KEY",
+    "TEARDOWN_LLM_META_KEYS",
     "renamed_model_reference",
 ]

@@ -23,6 +23,7 @@ from db.session import get_session_factory
 from infra import get_storage
 from infra.queue.base import Job
 from modules.teardown.compare import generate_conclusion
+from modules.teardown.llm_settings import read_all_feature_states
 from modules.teardown.models import (
     TeardownComparison,
     TeardownItem,
@@ -219,6 +220,7 @@ async def analyze_report(job: Job) -> None:
             storage_key = item.storage_key
             template_spec = dict(report.template_snapshot or {})
             coverage_id = item.cover_seed or "shot"
+            llm_settings = await read_all_feature_states(session)
 
         groups = await _load_tag_groups()
         storage = get_storage()
@@ -231,6 +233,7 @@ async def analyze_report(job: Job) -> None:
                     report_id, stage, pct, done, total, models
                 ),
                 coverage_id=coverage_id,
+                llm_settings=llm_settings,
             )
         # 逐镜头关键帧落对象存储，报告里只存 key（读取时再签短期地址）
         for shot_index, data in outcome.keyframes.items():
@@ -281,6 +284,7 @@ async def compare_reports(job: Job) -> None:
         right_title = right_item.title if right_item is not None else "视频 B"
         left_result = dict(left.result)
         right_result = dict(right.result)
+        llm_settings = await read_all_feature_states(session)
 
     try:
         conclusion, model = await generate_conclusion(
@@ -288,6 +292,7 @@ async def compare_reports(job: Job) -> None:
             left_result=left_result,
             right_title=right_title,
             right_result=right_result,
+            llm_settings=llm_settings,
         )
     except Exception as exc:  # noqa: BLE001 - 失败落 failed，不向队列抛
         logger.warning("拆片对比失败 id=%s: %s", comparison_id, exc)
@@ -367,6 +372,7 @@ async def generate_script_draft(job: Job) -> None:
             item_title = item.title if item is not None else "参考视频"
             brief = dict(row.brief or {})
             report_result = dict(report.result)
+            llm_settings = await read_all_feature_states(session)
         points = split_points(str(brief.get("selling_points") or ""))
         if not points:
             raise ValueError("请填写核心卖点")
@@ -384,6 +390,7 @@ async def generate_script_draft(job: Job) -> None:
             extra=str(brief.get("extra") or ""),
             duration_sec=float(brief.get("duration_sec") or 30),
             insight_notes=insight_notes,
+            llm_settings=llm_settings,
         )
     except Exception as exc:  # noqa: BLE001 - 任务失败要落 failed 让前端可见
         logger.warning("脚本生成任务失败 script=%s: %s", script_id, exc)

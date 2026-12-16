@@ -3377,6 +3377,116 @@ export interface TeardownLanAddressOut {
   candidates?: string[];
 }
 
+/** TeardownLlmDebugIn */
+export interface TeardownLlmDebugIn {
+  feature: string;
+  model?: string;
+  systemPrompt: string;
+  temperature?: number;
+  maxTokens?: number;
+  lines?: string[];
+  reportId?: string;
+  reportIds?: string[];
+  shotIndex?: number | null;
+  imageBase64?: string;
+  transcript?: string;
+  templateId?: string;
+  durationSec?: number | null;
+  itemTitle?: string;
+  shotsJson?: string;
+  leftReportId?: string;
+  rightReportId?: string;
+  leftTitle?: string;
+  rightTitle?: string;
+  leftResultJson?: string;
+  rightResultJson?: string;
+  statsJson?: string;
+  videosJson?: string;
+  brief?: ScriptBriefIn | null;
+  scriptId?: string;
+  scriptJson?: string;
+  resultJson?: string;
+}
+
+/** TeardownLlmDebugOptionsOut */
+export interface TeardownLlmDebugOptionsOut {
+  features?: TeardownLlmFeatureOut[];
+  reports?: TeardownLlmDebugSampleReportOut[];
+  templates?: TeardownLlmDebugSampleTemplateOut[];
+  scripts?: TeardownLlmDebugSampleScriptOut[];
+}
+
+/** TeardownLlmDebugOut */
+export interface TeardownLlmDebugOut {
+  ok: boolean;
+  error?: string;
+  feature: string;
+  requestedModel?: string;
+  model?: string;
+  platformModel?: string;
+  systemPrompt?: string;
+  userPrompt?: string;
+  hasImage?: boolean;
+  rawOutput?: string;
+  parsed?: Record<string, unknown>;
+  finishReason?: string;
+  usage?: TeardownLlmDebugUsageOut;
+  latencyMs?: number;
+}
+
+/** TeardownLlmDebugSampleReportOut */
+export interface TeardownLlmDebugSampleReportOut {
+  id: string;
+  title?: string;
+  templateName?: string;
+  shots?: number;
+}
+
+/** TeardownLlmDebugSampleScriptOut */
+export interface TeardownLlmDebugSampleScriptOut {
+  id: string;
+  reportId: string;
+  title?: string;
+}
+
+/** TeardownLlmDebugSampleTemplateOut */
+export interface TeardownLlmDebugSampleTemplateOut {
+  id: string;
+  name?: string;
+}
+
+/** TeardownLlmDebugUsageOut */
+export interface TeardownLlmDebugUsageOut {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+}
+
+/** TeardownLlmFeatureOut */
+export interface TeardownLlmFeatureOut {
+  key: string;
+  label: string;
+  group?: string;
+  description?: string;
+  requiresImage?: boolean;
+  defaultSystemPrompt: string;
+  defaultTemperature: number;
+  defaultMaxTokens: number;
+  model?: string;
+  systemPrompt: string;
+  temperature: number;
+  maxTokens: number;
+  customized?: boolean;
+}
+
+/** TeardownLlmSettingsIn */
+export interface TeardownLlmSettingsIn {
+  model?: string;
+  systemPrompt: string;
+  temperature?: number;
+  maxTokens?: number;
+}
+
 /** TeardownManualEditShotOut */
 export interface TeardownManualEditShotOut {
   index: number;
@@ -4849,6 +4959,12 @@ export interface EndpointData {
   "POST /api/v1/teardown/items/{item_id}/reports": ReportOut;
   /** 手机看片局域网地址 */
   "GET /api/v1/teardown/lan-address": TeardownLanAddressOut;
+  /** LLM 配置页：保存创意拆解某项功能的生产配置 */
+  "PUT /api/v1/teardown/llm-debug/features/{feature}": TeardownLlmFeatureOut;
+  /** LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例 */
+  "GET /api/v1/teardown/llm-debug/options": TeardownLlmDebugOptionsOut;
+  /** LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置） */
+  "POST /api/v1/teardown/llm-debug/run": TeardownLlmDebugOut;
   /** 产品列表（含创意数） */
   "GET /api/v1/teardown/products": TeardownProductWithCountOut[];
   /** 新建产品 */

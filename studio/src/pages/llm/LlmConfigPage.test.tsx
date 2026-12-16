@@ -22,6 +22,9 @@ const {
   classifyTestMock,
   saveClassifySettingsMock,
   assetListMock,
+  teardownOptionsMock,
+  teardownRunMock,
+  teardownSaveMock,
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   saveMock: vi.fn(),
@@ -36,6 +39,9 @@ const {
   classifyTestMock: vi.fn(),
   saveClassifySettingsMock: vi.fn(),
   assetListMock: vi.fn(),
+  teardownOptionsMock: vi.fn(),
+  teardownRunMock: vi.fn(),
+  teardownSaveMock: vi.fn(),
 }));
 vi.mock('@/entities/llm/api/llm-config.api', () => ({
   llmConfigApi: {
@@ -52,6 +58,9 @@ vi.mock('@/entities/llm/api/llm-config.api', () => ({
     classificationSettings: classifySettingsMock,
     classificationTest: classifyTestMock,
     saveClassificationSettings: saveClassifySettingsMock,
+    teardownDebugOptions: teardownOptionsMock,
+    teardownDebugRun: teardownRunMock,
+    saveTeardownFeature: teardownSaveMock,
   },
 }));
 // 分类测试页读素材列表挑样本；写素材的接口故意不 mock，误写会直接炸出来。
@@ -133,6 +142,55 @@ describe('LLM 配置页', () => {
       customized: true,
     });
     assetListMock.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
+    teardownOptionsMock.mockResolvedValue({
+      features: [
+        {
+          key: 'translate',
+          label: '外文翻译',
+          group: '拆解流水线',
+          description: '把外文口播逐句翻译成中文',
+          requiresImage: false,
+          defaultSystemPrompt: '你是翻译助手。',
+          defaultTemperature: 0.2,
+          defaultMaxTokens: 3000,
+          model: '',
+          systemPrompt: '你是翻译助手。',
+          temperature: 0.2,
+          maxTokens: 3000,
+          customized: false,
+        },
+      ],
+      reports: [],
+      templates: [],
+      scripts: [],
+    });
+    teardownRunMock.mockResolvedValue({
+      ok: true,
+      error: '',
+      feature: 'translate',
+      model: 'minimax/flash',
+      systemPrompt: '你是翻译助手。',
+      userPrompt: 'hello',
+      rawOutput: '{"translations":["你好"]}',
+      parsed: { translations: ['你好'] },
+      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+      latencyMs: 1,
+    });
+    teardownSaveMock.mockResolvedValue({
+      key: 'translate',
+      label: '外文翻译',
+      group: '拆解流水线',
+      description: '',
+      requiresImage: false,
+      defaultSystemPrompt: '你是翻译助手。',
+      defaultTemperature: 0.2,
+      defaultMaxTokens: 3000,
+      model: '',
+      systemPrompt: '你是翻译助手。',
+      temperature: 0.2,
+      maxTokens: 3000,
+      customized: true,
+    });
   });
 
   it('空态显示还没有供应商', async () => {
@@ -582,6 +640,7 @@ describe('LLM 配置页', () => {
     expect(screen.getByRole('button', {name: '供应商配置'})).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '随机改写调试'})).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '素材分类测试'})).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: '创意拆解调试'})).toBeInTheDocument();
 
     await switchTab(user, '默认模型与降级顺序');
     expect(
@@ -590,6 +649,10 @@ describe('LLM 配置页', () => {
 
     await switchTab(user, '随机改写调试');
     expect(await screen.findByRole('heading', {name: '随机改写调试'})).toBeInTheDocument();
+
+    await switchTab(user, '创意拆解调试');
+    expect(await screen.findByRole('heading', {name: '创意拆解调试'})).toBeInTheDocument();
+    expect(await screen.findByLabelText('功能')).toBeInTheDocument();
   });
 
   it('素材分类测试页签只列带视频能力的模型', async () => {

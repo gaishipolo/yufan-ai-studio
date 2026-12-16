@@ -9,11 +9,17 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from core.logging import get_logger
 from infra.llm import LlmMessage
+from modules.teardown.llm_settings import (
+    FeatureState,
+    defaults_for,
+    runtime_config,
+    saved_model,
+)
 from modules.teardown.pipeline import _call_json_retry, select_models
 
 logger = get_logger(__name__)
@@ -102,6 +108,7 @@ def build_script_messages(
     extra: str,
     duration_sec: float,
     insight_notes: Sequence[str] = (),
+    system_prompt: str = "",
 ) -> list[LlmMessage]:
     payload = {
         "referenceTitle": item_title,
@@ -115,11 +122,7 @@ def build_script_messages(
             insight_notes=insight_notes,
         ),
     }
-    system = (
-        "你是短视频脚本策划。根据参考视频的拆解报告，为用户的产品写一条同款结构的新视频脚本；"
-        "忠实沿用参考视频的场景、机位、人物与镜头设计，只替换产品、卖点、人群与口播文案；"
-        "不要编造未提供的价格、销量或功效数据。只输出 JSON。"
-    )
+    system = system_prompt or defaults_for("script").system_prompt
     reference_shots = result.get("shots") or []
     user = (
         "参考拆解报告与用户需求（JSON）：\n"
@@ -154,6 +157,7 @@ def build_prompt_messages(
     duration_sec: float,
     script: dict[str, Any],
     insight_notes: Sequence[str] = (),
+    system_prompt: str = "",
 ) -> list[LlmMessage]:
     shots: list[dict[str, Any]] = []
     cursor = 0.0
@@ -193,12 +197,7 @@ def build_prompt_messages(
             "shots": shots,
         },
     }
-    system = (
-        "你是视频生成提示词策划。根据给定的产品需求、分镜脚本与参考视频拆解报告，"
-        "产出可直接给视频生成模型使用的中文详细提示词与参考图清单；"
-        "画面必须忠实复刻参考视频，只替换产品、卖点与口播文案；"
-        "不要编造未提供的价格、销量、功效数据或具体品牌。只输出 JSON。"
-    )
+    system = system_prompt or defaults_for("prompt").system_prompt
     user = (
         "产品需求、分镜脚本与参考视频拆解报告（JSON）：\n"
         + json.dumps(payload, ensure_ascii=False)
@@ -335,11 +334,17 @@ async def generate_script(
     extra: str,
     duration_sec: float,
     insight_notes: Sequence[str] = (),
+    llm_settings: Mapping[str, FeatureState] | None = None,
 ) -> tuple[dict[str, Any], str]:
-    selection = select_models(require_image=False)
+    states = llm_settings or {}
+    auto_text = ""
+    if not (saved_model(states, "script") and saved_model(states, "prompt")):
+        auto_text = select_models(require_image=False).text
+    script_cfg = runtime_config("script", states, auto_model=auto_text)
+    prompt_cfg = runtime_config("prompt", states, auto_model=auto_text)
     deadline = time.monotonic() + 300
     parsed, _tokens = await _call_json_retry(
-        selection.text,
+        script_cfg.model,
         build_script_messages(
             item_title=item_title,
             result=result,
@@ -349,16 +354,18 @@ async def generate_script(
             extra=extra,
             duration_sec=duration_sec,
             insight_notes=insight_notes,
+            system_prompt=script_cfg.system_prompt,
         ),
-        max_tokens=8000,
+        max_tokens=script_cfg.max_tokens,
         deadline=deadline,
         retry_hint="请只输出一个 JSON 对象，不要代码围栏或解释；分镜描述从简，确保 JSON 完整结束。",
+        temperature=script_cfg.temperature,
     )
     fallback_title = product_name + " · " + (points[0] if points else "同款脚本")
     body = normalize_script(parsed, fallback_title=fallback_title, duration_sec=duration_sec)
     try:
         prompt_parsed, _prompt_tokens = await _call_json_retry(
-            selection.text,
+            prompt_cfg.model,
             build_prompt_messages(
                 item_title=item_title,
                 result=result,
@@ -369,17 +376,19 @@ async def generate_script(
                 duration_sec=duration_sec,
                 script=body,
                 insight_notes=insight_notes,
+                system_prompt=prompt_cfg.system_prompt,
             ),
-            max_tokens=8000,
+            max_tokens=prompt_cfg.max_tokens,
             deadline=deadline,
             retry_hint=(
                 "请只输出一个 JSON 对象，不要代码围栏或解释；把 videoPrompt 压缩到 1500 字以内，"
                 "referenceSlots 的 note 用短句，确保 JSON 完整结束。"
             ),
+            temperature=prompt_cfg.temperature,
         )
         prompt_part = normalize_video_prompt(prompt_parsed)
         body["video_prompt"] = prompt_part["video_prompt"]
         body["reference_slots"] = prompt_part["reference_slots"]
     except Exception as exc:  # noqa: BLE001 - 详细提示词是增强项，任何失败都保留脚本并回退
         logger.warning("同款脚本详细提示词生成失败: %s", exc)
-    return body, selection.text
+    return body, script_cfg.model

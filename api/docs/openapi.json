@@ -5877,6 +5877,135 @@
         }
       }
     },
+    "/api/v1/teardown/llm-debug/options": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例",
+        "operationId": "teardown_llm_debug_options_api_v1_teardown_llm_debug_options_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownLlmDebugOptionsOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/llm-debug/features/{feature}": {
+      "put": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "LLM 配置页：保存创意拆解某项功能的生产配置",
+        "operationId": "teardown_llm_debug_save_feature_api_v1_teardown_llm_debug_features__feature__put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "feature",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Feature"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownLlmSettingsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownLlmFeatureOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/llm-debug/run": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置）",
+        "operationId": "teardown_llm_debug_run_api_v1_teardown_llm_debug_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownLlmDebugIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownLlmDebugOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [
@@ -18409,6 +18538,87 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownLanAddressOut]"
+      },
+      "ApiResponse_TeardownLlmDebugOptionsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownLlmDebugOptionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownLlmDebugOptionsOut]"
+      },
+      "ApiResponse_TeardownLlmDebugOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownLlmDebugOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownLlmDebugOut]"
+      },
+      "ApiResponse_TeardownLlmFeatureOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownLlmFeatureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownLlmFeatureOut]"
       },
       "ApiResponse_TeardownProductOut_": {
         "properties": {
@@ -33266,6 +33476,509 @@
         },
         "type": "object",
         "title": "TeardownLanAddressOut"
+      },
+      "TeardownLlmDebugIn": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Feature"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Model",
+            "default": ""
+          },
+          "systemPrompt": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Systemprompt"
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "default": 0.2
+          },
+          "maxTokens": {
+            "type": "integer",
+            "maximum": 128000.0,
+            "minimum": 1.0,
+            "title": "Maxtokens",
+            "default": 4000
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Lines"
+          },
+          "reportId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Reportid",
+            "default": ""
+          },
+          "reportIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Reportids"
+          },
+          "shotIndex": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shotindex"
+          },
+          "imageBase64": {
+            "type": "string",
+            "maxLength": 16000000,
+            "title": "Imagebase64",
+            "default": ""
+          },
+          "transcript": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Transcript",
+            "default": ""
+          },
+          "templateId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Templateid",
+            "default": ""
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1800.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "itemTitle": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "shotsJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Shotsjson",
+            "default": ""
+          },
+          "leftReportId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Leftreportid",
+            "default": ""
+          },
+          "rightReportId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Rightreportid",
+            "default": ""
+          },
+          "leftTitle": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Lefttitle",
+            "default": ""
+          },
+          "rightTitle": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Righttitle",
+            "default": ""
+          },
+          "leftResultJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Leftresultjson",
+            "default": ""
+          },
+          "rightResultJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Rightresultjson",
+            "default": ""
+          },
+          "statsJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Statsjson",
+            "default": ""
+          },
+          "videosJson": {
+            "type": "string",
+            "maxLength": 600000,
+            "title": "Videosjson",
+            "default": ""
+          },
+          "brief": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScriptBriefIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scriptId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Scriptid",
+            "default": ""
+          },
+          "scriptJson": {
+            "type": "string",
+            "maxLength": 200000,
+            "title": "Scriptjson",
+            "default": ""
+          },
+          "resultJson": {
+            "type": "string",
+            "maxLength": 400000,
+            "title": "Resultjson",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "systemPrompt"
+        ],
+        "title": "TeardownLlmDebugIn"
+      },
+      "TeardownLlmDebugOptionsOut": {
+        "properties": {
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmFeatureOut"
+            },
+            "type": "array",
+            "title": "Features"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmDebugSampleReportOut"
+            },
+            "type": "array",
+            "title": "Reports"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmDebugSampleTemplateOut"
+            },
+            "type": "array",
+            "title": "Templates"
+          },
+          "scripts": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmDebugSampleScriptOut"
+            },
+            "type": "array",
+            "title": "Scripts"
+          }
+        },
+        "type": "object",
+        "title": "TeardownLlmDebugOptionsOut"
+      },
+      "TeardownLlmDebugOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "requestedModel": {
+            "type": "string",
+            "title": "Requestedmodel",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "platformModel": {
+            "type": "string",
+            "title": "Platformmodel",
+            "default": ""
+          },
+          "systemPrompt": {
+            "type": "string",
+            "title": "Systemprompt",
+            "default": ""
+          },
+          "userPrompt": {
+            "type": "string",
+            "title": "Userprompt",
+            "default": ""
+          },
+          "hasImage": {
+            "type": "boolean",
+            "title": "Hasimage",
+            "default": false
+          },
+          "rawOutput": {
+            "type": "string",
+            "title": "Rawoutput",
+            "default": ""
+          },
+          "parsed": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parsed"
+          },
+          "finishReason": {
+            "type": "string",
+            "title": "Finishreason",
+            "default": ""
+          },
+          "usage": {
+            "$ref": "#/components/schemas/TeardownLlmDebugUsageOut"
+          },
+          "latencyMs": {
+            "type": "integer",
+            "title": "Latencyms",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "feature"
+        ],
+        "title": "TeardownLlmDebugOut"
+      },
+      "TeardownLlmDebugSampleReportOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "templateName": {
+            "type": "string",
+            "title": "Templatename",
+            "default": ""
+          },
+          "shots": {
+            "type": "integer",
+            "title": "Shots",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "TeardownLlmDebugSampleReportOut"
+      },
+      "TeardownLlmDebugSampleScriptOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reportId"
+        ],
+        "title": "TeardownLlmDebugSampleScriptOut"
+      },
+      "TeardownLlmDebugSampleTemplateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "TeardownLlmDebugSampleTemplateOut"
+      },
+      "TeardownLlmDebugUsageOut": {
+        "properties": {
+          "promptTokens": {
+            "type": "integer",
+            "title": "Prompttokens",
+            "default": 0
+          },
+          "completionTokens": {
+            "type": "integer",
+            "title": "Completiontokens",
+            "default": 0
+          },
+          "totalTokens": {
+            "type": "integer",
+            "title": "Totaltokens",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownLlmDebugUsageOut"
+      },
+      "TeardownLlmFeatureOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "requiresImage": {
+            "type": "boolean",
+            "title": "Requiresimage",
+            "default": false
+          },
+          "defaultSystemPrompt": {
+            "type": "string",
+            "title": "Defaultsystemprompt"
+          },
+          "defaultTemperature": {
+            "type": "number",
+            "title": "Defaulttemperature"
+          },
+          "defaultMaxTokens": {
+            "type": "integer",
+            "title": "Defaultmaxtokens"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "systemPrompt": {
+            "type": "string",
+            "title": "Systemprompt"
+          },
+          "temperature": {
+            "type": "number",
+            "title": "Temperature"
+          },
+          "maxTokens": {
+            "type": "integer",
+            "title": "Maxtokens"
+          },
+          "customized": {
+            "type": "boolean",
+            "title": "Customized",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "defaultSystemPrompt",
+          "defaultTemperature",
+          "defaultMaxTokens",
+          "systemPrompt",
+          "temperature",
+          "maxTokens"
+        ],
+        "title": "TeardownLlmFeatureOut"
+      },
+      "TeardownLlmSettingsIn": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Model",
+            "default": ""
+          },
+          "systemPrompt": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Systemprompt"
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "default": 0.2
+          },
+          "maxTokens": {
+            "type": "integer",
+            "maximum": 128000.0,
+            "minimum": 1.0,
+            "title": "Maxtokens",
+            "default": 4000
+          }
+        },
+        "type": "object",
+        "required": [
+          "systemPrompt"
+        ],
+        "title": "TeardownLlmSettingsIn"
       },
       "TeardownManualEditShotOut": {
         "properties": {

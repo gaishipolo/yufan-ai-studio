@@ -14,6 +14,7 @@ from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
 from core.exceptions import BadRequest
 from core.response import ApiResponse
+from modules.teardown import llm_debug
 from modules.teardown.schema import (
     ClassificationIn,
     CreateReportIn,
@@ -36,6 +37,11 @@ from modules.teardown.schema import (
     TeardownInsightOverviewOut,
     TeardownInsightSummaryOut,
     TeardownLanAddressOut,
+    TeardownLlmDebugIn,
+    TeardownLlmDebugOptionsOut,
+    TeardownLlmDebugOut,
+    TeardownLlmFeatureOut,
+    TeardownLlmSettingsIn,
     TeardownProductIn,
     TeardownProductOut,
     TeardownProductUpdateIn,
@@ -78,6 +84,9 @@ TeardownServiceDep = Annotated[TeardownService, Depends(get_teardown_service)]
 TeardownReadDep = Annotated[CurrentUser, Depends(require("teardown:read"))]
 TeardownManageDep = Annotated[CurrentUser, Depends(require("teardown:manage"))]
 TeardownAnalyzeDep = Annotated[CurrentUser, Depends(require("teardown:analyze"))]
+#: LLM 配置页的「创意拆解调试」挂在拆解模块（要读报告/模板/词表），权限沿用
+#: `llm_config:write`：它是 LLM 配置页里的运维工具，不该要求拆解权限。
+TeardownLlmDebugDep = Annotated[CurrentUser, Depends(require("llm_config:write"))]
 
 
 # ---------------- 创意库 ----------------
@@ -707,3 +716,46 @@ async def create_insight_summary(
             ownership_kind=ownership_kind,
         )
     )
+
+
+# ---------------- LLM 配置与调试 ----------------
+
+
+@router.get(
+    "/llm-debug/options",
+    summary="LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例",
+)
+async def teardown_llm_debug_options(
+    session: SessionDep,
+    actor: TeardownLlmDebugDep,
+) -> ApiResponse[TeardownLlmDebugOptionsOut]:
+    return ApiResponse.ok(await llm_debug.debug_options(session))
+
+
+@router.put(
+    "/llm-debug/features/{feature}",
+    summary="LLM 配置页：保存创意拆解某项功能的生产配置",
+    dependencies=[Depends(rate_limit("teardown.llm_debug.settings", limit=60))],
+)
+async def teardown_llm_debug_save_feature(
+    feature: str,
+    payload: TeardownLlmSettingsIn,
+    session: SessionDep,
+    actor: TeardownLlmDebugDep,
+) -> ApiResponse[TeardownLlmFeatureOut]:
+    return ApiResponse.ok(
+        await llm_debug.save_feature(session, feature, payload, actor=actor.id)
+    )
+
+
+@router.post(
+    "/llm-debug/run",
+    summary="LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置）",
+    dependencies=[Depends(rate_limit("teardown.llm_debug.run", limit=20))],
+)
+async def teardown_llm_debug_run(
+    payload: TeardownLlmDebugIn,
+    session: SessionDep,
+    actor: TeardownLlmDebugDep,
+) -> ApiResponse[TeardownLlmDebugOut]:
+    return ApiResponse.ok(await llm_debug.run_debug(session, payload))

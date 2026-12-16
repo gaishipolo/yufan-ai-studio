@@ -29,6 +29,7 @@ import { ApiError } from '@/shared/api/types';
 import { useCan } from '@/shared/access/use-access';
 import { RewriteDebugPanel } from './RewriteDebugPanel';
 import { ClassificationTestPanel } from './ClassificationTestPanel';
+import { TeardownDebugPanel } from './TeardownDebugPanel';
 
 /**
  * LLM 供应商配置：增删供应商、维护「平台 id → 上游模型名」映射、
@@ -574,15 +575,16 @@ function ProviderCard({
   );
 }
 
-type LlmTab = 'chain' | 'providers' | 'debug' | 'classify';
+type LlmTab = 'chain' | 'providers' | 'debug' | 'classify' | 'teardown';
 
 export default function LlmConfigPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<LlmTab>(() =>
-    new URLSearchParams(window.location.search).get('tab') === 'classify'
-      ? 'classify'
-      : 'providers',
-  );
+  const [tab, setTab] = useState<LlmTab>(() => {
+    const initial = new URLSearchParams(window.location.search).get('tab');
+    if (initial === 'classify') return 'classify';
+    if (initial === 'teardown') return 'teardown';
+    return 'providers';
+  });
   /** 只有这两个页签吃页头的通用提示；调试页各自显示自己的结果。 */
   const isConfigTab = tab === 'chain' || tab === 'providers';
   const canWrite = useCan('llm_config:write');
@@ -614,6 +616,14 @@ export default function LlmConfigPage() {
   );
   const allModelIds = providers.flatMap((provider) =>
     (provider.models ?? []).map((model) => model.id),
+  );
+  /* 创意拆解调试页按能力过滤模型（视觉分析只列同时标了 text + image 的模型）。 */
+  const teardownModels = providers.flatMap((provider) =>
+    (provider.models ?? []).map((model) => ({
+      id: model.id,
+      label: model.id + ' · ' + model.upstream,
+      capabilities: capabilitiesOf(model),
+    })),
   );
 
   useEffect(() => {
@@ -779,6 +789,7 @@ export default function LlmConfigPage() {
             ? [
                 {value: 'debug' as const, label: '随机改写调试'},
                 {value: 'classify' as const, label: '素材分类测试'},
+                {value: 'teardown' as const, label: '创意拆解调试'},
               ]
             : []),
         ]}
@@ -844,6 +855,9 @@ export default function LlmConfigPage() {
         )}
         {tab === 'classify' && canWrite && (
           <ClassificationTestPanel videoModels={videoModels} allModelIds={allModelIds} />
+        )}
+        {tab === 'teardown' && canWrite && (
+          <TeardownDebugPanel models={teardownModels} />
         )}
       </div>
 

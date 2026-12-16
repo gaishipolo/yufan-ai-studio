@@ -791,7 +791,12 @@ def test_insights_api_aggregate_and_cache(
     seen_vocab: list[Any] = []
 
     async def fake_generate(
-        stats: Any, videos: Any, *, valid_titles: list[str], vocab: Any = None
+        stats: Any,
+        videos: Any,
+        *,
+        valid_titles: list[str],
+        vocab: Any = None,
+        llm_settings: Any = None,
     ) -> tuple[dict[str, Any], str]:
         calls.append(1)
         seen_vocab.append(vocab)
@@ -894,7 +899,12 @@ def test_insights_filters_and_scope_cache(
     calls: list[int] = []
 
     async def fake_generate(
-        stats: Any, videos: Any, *, valid_titles: list[str], vocab: Any = None
+        stats: Any,
+        videos: Any,
+        *,
+        valid_titles: list[str],
+        vocab: Any = None,
+        llm_settings: Any = None,
     ) -> tuple[dict[str, Any], str]:
         calls.append(1)
         return (
@@ -1200,6 +1210,7 @@ def test_script_draft_history_by_report(
         extra: str,
         duration_sec: float,
         insight_notes: Any = (),
+        llm_settings: Any = None,
     ) -> tuple[dict[str, Any], str]:
         calls.append(product_name)
         n = len(calls)
@@ -1548,7 +1559,13 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
     calls: list[int] = []
 
     async def two_stage(
-        model: str, messages: Any, *, max_tokens: int, deadline: float, retry_hint: Any = None
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
     ):
         calls.append(max_tokens)
         return (script_payload if len(calls) % 2 == 1 else prompt_payload), 10
@@ -1570,7 +1587,13 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
     assert body["reference_slots"][0]["role"] == "产品正面图"
 
     async def second_fails(
-        model: str, messages: Any, *, max_tokens: int, deadline: float, retry_hint: Any = None
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
     ):
         calls.append(max_tokens)
         if len(calls) % 2 == 1:
@@ -1779,3 +1802,387 @@ def test_youmi_gql_retries_after_forced_relogin(monkeypatch: pytest.MonkeyPatch)
     out = asyncio.run(youmi_module._gql("getGlobalMaterialList", {}))
     assert out == {"ok": 1}
     assert calls == {"n": 2, "relogin": 1}
+
+# --------------------------------------------------------------------------- #
+# 创意拆解 LLM 功能配置与调试台
+# --------------------------------------------------------------------------- #
+
+
+def _delete_meta_keys(keys: list[str]) -> None:
+    async def run() -> None:
+        from db.app_meta import AppMeta
+
+        async with get_session_factory()() as session:
+            await session.execute(delete(AppMeta).where(AppMeta.key.in_(keys)))
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _llm_test_values() -> dict[str, str]:
+    return {
+        "LLM_TDTEST_BASE_URL": "https://example.com/v1",
+        "LLM_TDTEST_API_KEY": "test-key",
+        "LLM_TDTEST_MODELS": json.dumps(
+            [
+                {"id": "tdtest/text", "upstream": "t", "capabilities": ["text"]},
+                {"id": "tdtest/vision", "upstream": "v", "capabilities": ["text", "image"]},
+            ]
+        ),
+        "LLM_MODEL_CHAIN": json.dumps(["tdtest/text"]),
+    }
+
+
+def test_teardown_llm_settings_defaults_save_and_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import (
+        FEATURES,
+        FeatureSettings,
+        FeatureState,
+        read_all_feature_states,
+        runtime_config,
+        save_feature_state,
+        validate_model_for_feature,
+    )
+
+    keys = [llm_settings.feature_meta_key(spec.key) for spec in FEATURES]
+    _delete_meta_keys(keys)
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    try:
+
+        async def flow() -> None:
+            async with get_session_factory()() as session:
+                states = await read_all_feature_states(session)
+                assert [spec.key for spec in FEATURES] == [
+                    "translate",
+                    "visual",
+                    "macro",
+                    "compare",
+                    "insight",
+                    "script",
+                    "prompt",
+                ]
+                assert all(not s.customized and s.settings.model == "" for s in states.values())
+                assert states["translate"].settings.system_prompt.startswith("你是翻译助手")
+                saved = await save_feature_state(
+                    session,
+                    "translate",
+                    model="tdtest/text",
+                    system_prompt="自定义翻译提示词",
+                    temperature=0.6,
+                    max_tokens=1234,
+                    actor="tester",
+                )
+                assert saved.customized and saved.settings.model == "tdtest/text"
+                again = (await read_all_feature_states(session))["translate"]
+                assert again.customized
+                assert again.settings.system_prompt == "自定义翻译提示词"
+                assert again.settings.temperature == 0.6
+                assert again.settings.max_tokens == 1234
+
+        asyncio.run(flow())
+
+        with pytest.raises(ValueError, match="图片"):
+            validate_model_for_feature("visual", "tdtest/text")
+        assert validate_model_for_feature("visual", "tdtest/vision") == "tdtest/vision"
+        assert validate_model_for_feature("translate", "") == ""
+        with pytest.raises(ValueError):
+            validate_model_for_feature("translate", "nope/missing")
+
+        cfg = runtime_config("translate", {}, auto_model="tdtest/text")
+        assert cfg.model == "tdtest/text" and cfg.temperature == 0.2 and cfg.max_tokens == 3000
+        saved_state = {
+            "translate": FeatureState(
+                FeatureSettings(
+                    model="tdtest/vision",
+                    system_prompt="S",
+                    temperature=0.9,
+                    max_tokens=99,
+                ),
+                True,
+            )
+        }
+        cfg2 = runtime_config("translate", saved_state, auto_model="tdtest/text")
+        assert cfg2.model == "tdtest/vision" and cfg2.system_prompt == "S"
+        assert cfg2.temperature == 0.9 and cfg2.max_tokens == 99
+        with pytest.raises(ValueError, match="没有可用"):
+            runtime_config("compare", {}, auto_model="")
+
+        async def bad_prompt() -> None:
+            async with get_session_factory()() as session:
+                with pytest.raises(BadRequest):
+                    await save_feature_state(
+                        session,
+                        "translate",
+                        model="",
+                        system_prompt="   ",
+                        temperature=0.2,
+                        max_tokens=100,
+                        actor="tester",
+                    )
+
+        asyncio.run(bad_prompt())
+    finally:
+        _delete_meta_keys(keys)
+
+
+def test_teardown_llm_debug_options_save_and_run(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+
+    from infra.llm import LlmResponse, LlmUsage
+    from modules.teardown import llm_debug, llm_settings
+
+    keys = [
+        llm_settings.feature_meta_key("translate"),
+        llm_settings.feature_meta_key("visual"),
+    ]
+    _delete_meta_keys(keys)
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    captured: list[Any] = []
+
+    async def fake_complete(request: Any, *, timeout_sec: float = 0.0) -> LlmResponse:
+        captured.append(request)
+        return LlmResponse(
+            text=json.dumps({"translations": ["你好"], "summary": "ok"}, ensure_ascii=False),
+            model="upstream-t",
+            finish_reason="stop",
+            usage=LlmUsage(prompt_tokens=5, completion_tokens=3, total_tokens=8),
+            platform_model=request.model,
+        )
+
+    monkeypatch.setattr(llm_debug, "llm_complete", fake_complete)
+    item_id = "tdtestitem00000000000000000031"
+    report_id = "tdtestreport000000000000000031"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    try:
+        r = client.get(api + "/teardown/llm-debug/options")
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]
+        assert [f["key"] for f in data["features"]] == [
+            "translate",
+            "visual",
+            "macro",
+            "compare",
+            "insight",
+            "script",
+            "prompt",
+        ]
+        tr = data["features"][0]
+        assert tr["customized"] is False and tr["model"] == "" and tr["requiresImage"] is False
+        assert tr["defaultMaxTokens"] == 3000 and tr["defaultSystemPrompt"]
+        vis = data["features"][1]
+        assert vis["requiresImage"] is True
+        assert any(x["id"] == report_id for x in data["reports"])
+        assert len(data["templates"]) >= 1
+
+        bad = client.put(
+            api + "/teardown/llm-debug/features/nope",
+            json={"model": "", "systemPrompt": "x", "temperature": 0.2, "maxTokens": 100},
+        )
+        assert bad.status_code == 400
+        bad = client.put(
+            api + "/teardown/llm-debug/features/visual",
+            json={
+                "model": "tdtest/text",
+                "systemPrompt": "x",
+                "temperature": 0.2,
+                "maxTokens": 100,
+            },
+        )
+        assert bad.status_code == 400 and "图片" in bad.text
+
+        saved = client.put(
+            api + "/teardown/llm-debug/features/translate",
+            json={
+                "model": "tdtest/text",
+                "systemPrompt": "SYS-SAVED",
+                "temperature": 0.5,
+                "maxTokens": 1500,
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        saved_data = saved.json()["data"]
+        assert saved_data["customized"] is True and saved_data["systemPrompt"] == "SYS-SAVED"
+        assert saved_data["model"] == "tdtest/text" and saved_data["maxTokens"] == 1500
+        again = client.get(api + "/teardown/llm-debug/options").json()["data"]["features"][0]
+        assert again["customized"] is True and again["systemPrompt"] == "SYS-SAVED"
+
+        def run(payload: dict[str, Any]) -> dict[str, Any]:
+            resp = client.post(api + "/teardown/llm-debug/run", json=payload)
+            assert resp.status_code == 200, resp.text
+            return resp.json()["data"]
+
+        base_settings = {
+            "model": "tdtest/text",
+            "systemPrompt": "SYS-RUN",
+            "temperature": 0.7,
+            "maxTokens": 777,
+        }
+        out = run({"feature": "translate", **base_settings, "lines": ["hello", "world"]})
+        assert out["ok"] is True and out["parsed"]["translations"] == ["你好"]
+        assert out["systemPrompt"] == "SYS-RUN" and "hello" in out["userPrompt"]
+        assert out["usage"]["totalTokens"] == 8 and out["model"] == "tdtest/text"
+        req = captured[-1]
+        assert req.model == "tdtest/text"
+        assert req.params == {"temperature": 0.7, "max_tokens": 777}
+        assert req.messages[0].role == "system" and req.messages[0].content == "SYS-RUN"
+
+        # 空行被忽略；没有任何行是输入错误 400
+        empty = client.post(
+            api + "/teardown/llm-debug/run",
+            json={"feature": "translate", **base_settings, "lines": ["  "]},
+        )
+        assert empty.status_code == 400
+
+        brief = {"productName": "产品A", "sellingPoints": "轻便、防水", "durationSec": 20}
+        structured = [
+            ("macro", {"reportId": report_id}, "逐镜头分析"),
+            (
+                "compare",
+                {"leftReportId": report_id, "rightReportId": report_id},
+                "stageSummaries",
+            ),
+            ("insight", {"reportIds": [report_id]}, "patterns"),
+            ("script", {"reportId": report_id, "brief": brief}, "sellingPoints"),
+            (
+                "prompt",
+                {
+                    "reportId": report_id,
+                    "brief": brief,
+                    "scriptJson": json.dumps(
+                        {
+                            "title": "脚本",
+                            "summary": "说明",
+                            "shots": [
+                                {
+                                    "index": 1,
+                                    "durationSec": 5,
+                                    "voiceover": "口播",
+                                    "visualPrompt": "画面",
+                                }
+                            ],
+                        },
+                        ensure_ascii=False,
+                    ),
+                },
+                "videoPrompt",
+            ),
+        ]
+        for feature, sample, marker in structured:
+            out = run({"feature": feature, **base_settings, **sample})
+            assert out["ok"] is True, (feature, out.get("error"))
+            assert marker in out["userPrompt"], feature
+            assert out["systemPrompt"] == "SYS-RUN", feature
+
+        image_b64 = base64.b64encode(b"fake-png-bytes").decode()
+        out = run(
+            {
+                "feature": "visual",
+                **base_settings,
+                "model": "tdtest/vision",
+                "imageBase64": "data:image/png;base64," + image_b64,
+                "transcript": "台词",
+            }
+        )
+        assert out["ok"] is True and out["hasImage"] is True
+        assert "[图片 image/png" in out["userPrompt"]
+        last_req = captured[-1]
+        parts = last_req.messages[1].content
+        assert any(isinstance(part, LlmImagePart) for part in parts)
+
+        # 解析失败是测试结果：HTTP 200 + ok=false + 原始输出
+        async def bad_complete(request: Any, *, timeout_sec: float = 0.0) -> LlmResponse:
+            return LlmResponse(
+                text="not json",
+                model="upstream-t",
+                finish_reason="length",
+                usage=LlmUsage(1, 2, 3),
+                platform_model=request.model,
+            )
+
+        monkeypatch.setattr(llm_debug, "llm_complete", bad_complete)
+        out = run({"feature": "translate", **base_settings, "lines": ["hello"]})
+        assert out["ok"] is False and out["rawOutput"] == "not json"
+        assert "截断" in out["error"] and out["model"] == "tdtest/text"
+    finally:
+        _delete_meta_keys(keys)
+
+
+def test_generate_script_uses_feature_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modules.teardown import llm_settings, script_gen
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        script_gen, "select_models", lambda **kwargs: SimpleNamespace(text="tdtest/text")
+    )
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    script_payload = {
+        "title": "脚本",
+        "summary": "说明",
+        "shots": [{"index": 1, "durationSec": 5, "voiceover": "口播", "visualPrompt": "画面"}],
+    }
+    prompt_payload = {"videoPrompt": "【总体描述】测试", "referenceSlots": []}
+    calls: list[tuple[str, Any, int, float]] = []
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+    ) -> tuple[dict[str, Any], int]:
+        calls.append((model, messages, max_tokens, temperature))
+        return (script_payload if len(calls) == 1 else prompt_payload), 10
+
+    monkeypatch.setattr(script_gen, "_call_json_retry", fake_call)
+    states = {
+        "script": FeatureState(
+            FeatureSettings(
+                model="tdtest/text",
+                system_prompt="SCRIPT-SYS",
+                temperature=0.3,
+                max_tokens=1111,
+            ),
+            True,
+        ),
+        "prompt": FeatureState(
+            FeatureSettings(
+                model="tdtest/vision",
+                system_prompt="PROMPT-SYS",
+                temperature=0.8,
+                max_tokens=2222,
+            ),
+            True,
+        ),
+    }
+    body, model = asyncio.run(
+        script_gen.generate_script(
+            item_title="参考",
+            result=_report_result(),
+            product_name="产品",
+            points=["轻便"],
+            audience="人群",
+            extra="",
+            duration_sec=5,
+            llm_settings=states,
+        )
+    )
+    assert model == "tdtest/text"
+    assert body["video_prompt"] == "【总体描述】测试"
+    assert calls[0][0] == "tdtest/text" and calls[0][2] == 1111 and calls[0][3] == 0.3
+    assert calls[0][1][0].content == "SCRIPT-SYS"
+    assert calls[1][0] == "tdtest/vision" and calls[1][2] == 2222 and calls[1][3] == 0.8
+    assert calls[1][1][0].content == "PROMPT-SYS"

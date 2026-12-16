@@ -13,7 +13,7 @@ import re
 import subprocess
 import tempfile
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
@@ -38,6 +38,12 @@ from infra.llm.providers.source import (
     resolve_model_profile,
 )
 from infra.runtime_settings.resolve import get_resolver
+from modules.teardown.llm_settings import (
+    FeatureState,
+    defaults_for,
+    runtime_config,
+    saved_model,
+)
 
 logger = get_logger(__name__)
 
@@ -318,6 +324,7 @@ async def _call_json(
     *,
     max_tokens: int,
     deadline: float,
+    temperature: float = 0.2,
 ) -> tuple[dict[str, Any], int]:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -326,7 +333,7 @@ async def _call_json(
         LlmRequest(
             model=model,
             messages=tuple(messages),
-            params={"temperature": 0.2, "max_tokens": max_tokens},
+            params={"temperature": temperature, "max_tokens": max_tokens},
         ),
         timeout_sec=min(120.0, remaining),
         deadline=deadline,
@@ -356,11 +363,14 @@ async def _call_json_retry(
     max_tokens: int,
     deadline: float,
     retry_hint: str | None = None,
+    temperature: float = 0.2,
 ) -> tuple[dict[str, Any], int]:
     """解析失败时重试一次（附加提醒）；网络/上游错误不重试。"""
     tokens = 0
     try:
-        parsed, tokens = await _call_json(model, messages, max_tokens=max_tokens, deadline=deadline)
+        parsed, tokens = await _call_json(
+            model, messages, max_tokens=max_tokens, deadline=deadline, temperature=temperature
+        )
         return parsed, tokens
     except ValueError:
         hint = (
@@ -373,7 +383,7 @@ async def _call_json_retry(
             LlmMessage(role="user", content=hint),
         ]
         parsed, tokens2 = await _call_json(
-            model, reminder, max_tokens=max_tokens, deadline=deadline
+            model, reminder, max_tokens=max_tokens, deadline=deadline, temperature=temperature
         )
         return parsed, tokens + tokens2
 
@@ -395,12 +405,11 @@ def _visual_messages(
     transcript: str,
     spec: dict[str, Any],
     function_tags: Sequence[dict[str, Any]],
+    system_prompt: str = "",
+    image_media_type: str = "image/jpeg",
 ) -> list[LlmMessage]:
     tag_rows = "、".join(f"{t['id']}={t['name']}" for t in function_tags)
-    system = (
-        "你是短视频拆解助手，只根据这一镜头的关键帧画面与给定台词做判断。"
-        "不要编造画面里看不到的品牌、销量、功效或价格。只输出 JSON。"
-    )
+    system = system_prompt or defaults_for("visual").system_prompt
     user_text = (
         f"这是视频的第 {shot.index} 个镜头"
         f"（{shot.start_sec:.2f}s - {shot.end_sec:.2f}s）的关键帧。\n"
@@ -424,18 +433,18 @@ def _visual_messages(
             role="user",
             content=(
                 LlmTextPart(text=user_text),
-                LlmImagePart(data=image, media_type="image/jpeg"),
+                LlmImagePart(data=image, media_type=image_media_type),
             ),
         ),
     ]
 
 
-def _translate_messages(lines: Sequence[str]) -> list[LlmMessage]:
+def _translate_messages(lines: Sequence[str], *, system_prompt: str = "") -> list[LlmMessage]:
     payload = json.dumps(list(lines), ensure_ascii=False)
     return [
         LlmMessage(
             role="system",
-            content="你是翻译助手。把每句口播翻译成自然、准确的中文；只输出 JSON 对象。",
+            content=system_prompt or defaults_for("translate").system_prompt,
         ),
         LlmMessage(
             role="user",
@@ -454,6 +463,7 @@ def _macro_messages(
     spec: dict[str, Any],
     structure_tags: Sequence[dict[str, Any]],
     video_groups: Sequence[dict[str, Any]],
+    system_prompt: str = "",
 ) -> list[LlmMessage]:
     structure_rows = "、".join(
         f"{t['id']}={t['name']}（{t.get('stage') or '未标阶段'}）" for t in structure_tags
@@ -470,10 +480,7 @@ def _macro_messages(
             f"- {field.get('key')}（{field.get('label')}，{kind}）：{field.get('instruction', '')}"
         )
     shots_text = json.dumps(list(shots), ensure_ascii=False)
-    system = (
-        "你是短视频创意拆解助手。只根据逐镜头分析结果归纳整条视频的结构、打法与标签；"
-        "推断内容要标明是推测，不要编造数据。只输出 JSON。"
-    )
+    system = system_prompt or defaults_for("macro").system_prompt
     user_text = (
         f"视频总时长：{duration_sec:.2f} 秒，共 {len(shots)} 个镜头。\n"
         f"整体拆解指导：{spec.get('analysis_guidance', '')}\n"
@@ -617,6 +624,7 @@ async def run_pipeline(
     tag_groups: Sequence[dict[str, Any]],
     progress: ProgressFn | None = None,
     coverage_id: str = "shot",
+    llm_settings: Mapping[str, FeatureState] | None = None,
 ) -> PipelineOutcome:
     """对本地视频文件跑完整拆解，返回 `result`（snake_case 字典）。"""
 
@@ -630,8 +638,22 @@ async def run_pipeline(
         if progress is not None:
             await progress(stage, pct, done, total, models)
 
-    models = select_models(require_image=True)
-    await report("probing", 2, None, None, models.label)
+    states = llm_settings or {}
+    need_vision_auto = not saved_model(states, "visual")
+    need_text_auto = not (saved_model(states, "translate") and saved_model(states, "macro"))
+    if need_vision_auto or need_text_auto:
+        auto = select_models(require_image=need_vision_auto)
+    else:
+        auto = ModelSelection(vision="", text="")
+    try:
+        translate_cfg = runtime_config("translate", states, auto_model=auto.text)
+        visual_cfg = runtime_config("visual", states, auto_model=auto.vision)
+        macro_cfg = runtime_config("macro", states, auto_model=auto.text)
+    except ValueError as exc:
+        raise PipelineError(str(exc)) from exc
+    text_models = "/".join(dict.fromkeys([translate_cfg.model, macro_cfg.model]))
+    models_label = f"视觉：{visual_cfg.model} · 文本：{text_models}"
+    await report("probing", 2, None, None, models_label)
 
     meta = await asyncio.to_thread(probe_video, video_path)
     if meta.duration_sec < MIN_DURATION_SEC:
@@ -695,10 +717,14 @@ async def run_pipeline(
         else:
             try:
                 parsed, tokens = await _call_json_retry(
-                    models.text,
-                    _translate_messages([seg["original"] for seg in raw_segments]),
-                    max_tokens=3000,
+                    translate_cfg.model,
+                    _translate_messages(
+                        [seg["original"] for seg in raw_segments],
+                        system_prompt=translate_cfg.system_prompt,
+                    ),
+                    max_tokens=translate_cfg.max_tokens,
                     deadline=deadline,
+                    temperature=translate_cfg.temperature,
                 )
                 usage += tokens
                 values = parsed.get("translations")
@@ -751,10 +777,15 @@ async def run_pipeline(
                 transcript=transcript_for(span),
                 spec=template_spec,
                 function_tags=function_tags,
+                system_prompt=visual_cfg.system_prompt,
             )
             try:
                 parsed, tokens = await _call_json_retry(
-                    models.vision, messages, max_tokens=2400, deadline=deadline
+                    visual_cfg.model,
+                    messages,
+                    max_tokens=visual_cfg.max_tokens,
+                    deadline=deadline,
+                    temperature=visual_cfg.temperature,
                 )
             except PipelineError:
                 raise
@@ -832,16 +863,18 @@ async def run_pipeline(
         for s in shots
     ]
     parsed, tokens = await _call_json_retry(
-        models.text,
+        macro_cfg.model,
         _macro_messages(
             duration_sec=duration,
             shots=macro_shots,
             spec=template_spec,
             structure_tags=structure_tags,
             video_groups=video_groups,
+            system_prompt=macro_cfg.system_prompt,
         ),
-        max_tokens=4000,
+        max_tokens=macro_cfg.max_tokens,
         deadline=deadline,
+        temperature=macro_cfg.temperature,
     )
     usage += tokens
 
@@ -927,4 +960,4 @@ async def run_pipeline(
     }
     sync_warnings(result)
     await report("done", 100, total, total, None)
-    return PipelineOutcome(result=result, models=models.label, usage=usage, keyframes=keyframes)
+    return PipelineOutcome(result=result, models=models_label, usage=usage, keyframes=keyframes)
