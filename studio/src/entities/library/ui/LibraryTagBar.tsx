@@ -36,6 +36,12 @@ export interface LibraryTagBarProps {
    * 没筛选时收起，把版面让给卡片。
    */
   defaultOpen?: boolean;
+  /** 不作为筛选项展示的标签 id（如候选集本身）；只影响展示，选中仍按完整词表解析 */
+  excludeIds?: string[];
+  /** 不显示一级维度行（调用方已经限定在某一档标签范围里） */
+  hideTopLevel?: boolean;
+  /** 取值行是否随已选维度收窄（默认 true；需要在所有取值间切换时传 false） */
+  narrowValues?: boolean;
 }
 
 /** 标签筛选条：**两行**，第一行是**维度**（产品 / 画面类型 / 角色），
@@ -67,6 +73,9 @@ export function LibraryTagBar({
   onManage,
   canManage,
   defaultOpen = true,
+  excludeIds = [],
+  hideTopLevel = false,
+  narrowValues = true,
 }: LibraryTagBarProps) {
   const [topQuery, setTopQuery] = useState('');
   const [secondQuery, setSecondQuery] = useState('');
@@ -85,12 +94,19 @@ export function LibraryTagBar({
     onChange(toggleTagSelection(ordered, selected, tag));
   }
 
+  const excluded = useMemo(() => new Set(excludeIds), [excludeIds]);
   const visibleTop = top.filter(
-    (tag) => (tag.assetCount ?? 0) > 0 && tag.name.includes(topQuery.trim()),
-  );
-  const visibleSecond = second.filter(
     (tag) =>
-      (tag.assetCount ?? 0) > 0 && tagLabel(tag).includes(secondQuery.trim()),
+      (tag.assetCount ?? 0) > 0 &&
+      !excluded.has(tag.id) &&
+      tag.name.includes(topQuery.trim()),
+  );
+  const secondBase = narrowValues ? second : ordered.filter((tag) => !!tag.parentId);
+  const visibleSecond = secondBase.filter(
+    (tag) =>
+      (tag.assetCount ?? 0) > 0 &&
+      !excluded.has(tag.id) &&
+      tagLabel(tag).includes(secondQuery.trim()),
   );
 
   /* 收起时也要看得见「现在筛了什么」：只留一个标题的话，
@@ -179,21 +195,23 @@ export function LibraryTagBar({
 
                     单选规则（点别的替换当前、再点取消）并进行标题的 `title`：
                     悬浮才看，常驻版面干净。 */}
-                <TagRow
-                  label="维度"
-                  labelHint="单选：点别的维度会替换并清掉已选取值"
-                  ariaLabel="维度标签"
-                  allLabel="全部标签"
-                  query={topQuery}
-                  onQuery={setTopQuery}
-                  searchLabel="搜索维度标签"
-                  allActive={selected.length === 0}
-                  onAll={onClear}
-                  items={visibleTop}
-                  active={active}
-                  onToggle={toggle}
-                  showParentName={false}
-                />
+                {!hideTopLevel && (
+                  <TagRow
+                    label="维度"
+                    labelHint="单选：点别的维度会替换并清掉已选取值"
+                    ariaLabel="维度标签"
+                    allLabel="全部标签"
+                    query={topQuery}
+                    onQuery={setTopQuery}
+                    searchLabel="搜索维度标签"
+                    allActive={selected.length === 0}
+                    onAll={onClear}
+                    items={visibleTop}
+                    active={active}
+                    onToggle={toggle}
+                    showParentName={false}
+                  />
+                )}
 
                 <TagRow
                   label="取值"

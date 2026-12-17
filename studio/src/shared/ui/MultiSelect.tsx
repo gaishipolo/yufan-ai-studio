@@ -33,6 +33,8 @@ export interface MultiSelectOption {
   description?: string;
   /** 右上角小标记，如「超管」「内置」 */
   badge?: string;
+  /** 子选项（如二级标签）：有子项的选项是一级分组头，可折叠/展开，自身仍可勾选 */
+  children?: MultiSelectOption[];
 }
 
 export interface MultiSelectProps {
@@ -101,6 +103,8 @@ export function MultiSelect({
 }: MultiSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  /* 展开的一级分组 value；默认全部收起，搜索时命中项自动展开 */
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -184,8 +188,15 @@ export function MultiSelect({
     triggerRef.current?.focus();
   }, [open]);
 
-  const labelOf = (item: string) =>
-    options.find((option) => option.value === item)?.label ?? item;
+  const findOption = (items: MultiSelectOption[], target: string): MultiSelectOption | undefined => {
+    for (const option of items) {
+      if (option.value === target) return option;
+      const child = option.children ? findOption(option.children, target) : undefined;
+      if (child) return child;
+    }
+    return undefined;
+  };
+  const labelOf = (item: string) => findOption(options, item)?.label ?? item;
   const selectedLabels = value.map(labelOf);
   // 收起态只占一行：多选时不把所有名字铺出来（否则弹窗会被撑变形），
   // 完整清单放 title，hover 即可看到。
@@ -198,6 +209,14 @@ export function MultiSelect({
 
   const toggle = (item: string) => {
     onChange(value.includes(item) ? value.filter((v) => v !== item) : [...value, item]);
+  };
+  const toggleGroup = (groupValue: string) => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(groupValue)) next.delete(groupValue);
+      else next.add(groupValue);
+      return next;
+    });
   };
 
   /* 空态动作点完要收起浮层。收起逻辑注入到子元素的 `onClick` 里：
@@ -223,17 +242,56 @@ export function MultiSelect({
     /* 每次展开都从空查询开始：上次搜的关键字留在框里，下次打开只看到
        那一两条，会以为标签只剩这些了。 */
     if (searchable) setQuery('');
+    if (!open) {
+      /* 重新打开时自动展开含已选子项的分组，免得已选内容藏在收起的分组里 */
+      setExpanded((current) => {
+        const next = new Set(current);
+        for (const option of options) {
+          if (option.children?.some((child) => value.includes(child.value))) {
+            next.add(option.value);
+          }
+        }
+        return next;
+      });
+    }
     setOpen(!open);
   };
 
   const keyword = query.trim().toLowerCase();
-  const visible = keyword
-    ? options.filter(
-        (option) =>
-          option.label.toLowerCase().includes(keyword) ||
-          (option.description ?? '').toLowerCase().includes(keyword),
-      )
-    : options;
+  const matchesOption = (option: MultiSelectOption) =>
+    option.label.toLowerCase().includes(keyword) ||
+    (option.description ?? '').toLowerCase().includes(keyword);
+  const rows: Array<{
+    option: MultiSelectOption;
+    depth: number;
+    hasChildren: boolean;
+    expanded: boolean;
+  }> = [];
+  if (keyword) {
+    /* 搜索时按「自身或子项命中」筛分组；命中的分组临时展开，不受折叠状态影响 */
+    for (const option of options) {
+      const children = option.children ?? [];
+      const selfMatch = matchesOption(option);
+      const matchingChildren = children.filter((child) => selfMatch || matchesOption(child));
+      if (!selfMatch && matchingChildren.length === 0) continue;
+      const hasChildren = children.length > 0;
+      rows.push({option, depth: 0, hasChildren, expanded: hasChildren});
+      for (const child of matchingChildren) {
+        rows.push({option: child, depth: 1, hasChildren: false, expanded: false});
+      }
+    }
+  } else {
+    for (const option of options) {
+      const hasChildren = (option.children?.length ?? 0) > 0;
+      const groupExpanded = hasChildren && expanded.has(option.value);
+      rows.push({option, depth: 0, hasChildren, expanded: groupExpanded});
+      if (groupExpanded) {
+        for (const child of option.children ?? []) {
+          rows.push({option: child, depth: 1, hasChildren: false, expanded: false});
+        }
+      }
+    }
+  }
 
   return (
     <div ref={rootRef} className="relative">
@@ -295,7 +353,7 @@ export function MultiSelect({
               />
             </div>
           )}
-          {options.length === 0 || visible.length === 0 ? (
+          {options.length === 0 || rows.length === 0 ? (
             <div className="px-3 py-4 text-center">
               <p className="text-meta text-ink-mute">
                 {options.length === 0
@@ -308,13 +366,65 @@ export function MultiSelect({
             </div>
           ) : (
             <ul className="min-h-0 flex-1 space-y-0.5 overflow-auto p-1.5">
-              {visible.map((option) => {
+              {rows.map((row) => {
+                const option = row.option;
                 const checked = value.includes(option.value);
+                if (row.hasChildren) {
+                  return (
+                    <li key={`group-${option.value}`}>
+                      <div
+                        className={cn(
+                          'flex items-center rounded-lg transition-colors',
+                          checked ? 'bg-primary-soft' : 'hover:bg-panel-soft',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          aria-label={`${row.expanded ? '收起' : '展开'}「${option.label}」`}
+                          aria-expanded={row.expanded}
+                          onClick={() => toggleGroup(option.value)}
+                          className="grid size-7 shrink-0 place-items-center rounded-md text-ink-mute hover:bg-panel hover:text-ink-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                        >
+                          <ChevronDown
+                            size={12}
+                            className={cn('transition-transform', !row.expanded && '-rotate-90')}
+                          />
+                        </button>
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 pr-2">
+                          <input
+                            type="checkbox"
+                            className="h-3 w-3 shrink-0 accent-primary"
+                            checked={checked}
+                            disabled={disabled}
+                            onChange={() => toggle(option.value)}
+                          />
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate text-xs text-ink">{option.label}</span>
+                              {option.badge && (
+                                <span className="shrink-0 rounded bg-primary-soft px-1 py-px text-micro text-primary">
+                                  {option.badge}
+                                </span>
+                              )}
+                            </span>
+                            {option.description && (
+                              <span className="truncate text-meta text-ink-mute">
+                                {option.description}
+                              </span>
+                            )}
+                          </span>
+                          {checked && <Check size={12} className="shrink-0 text-primary" />}
+                        </label>
+                      </div>
+                    </li>
+                  );
+                }
                 return (
                   <li key={option.value}>
                     <label
                       className={cn(
                         'flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 transition-colors',
+                        row.depth > 0 && 'pl-7',
                         checked ? 'bg-primary-soft' : 'hover:bg-panel-soft',
                       )}
                     >

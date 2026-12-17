@@ -70,7 +70,7 @@ vi.mock('./LibraryToolbar', () => ({
     </button>
   ),
 }));
-vi.mock('./LibraryTagBar', () => ({ LibraryTagBar: () => null }));
+vi.mock('@/entities/library/ui/LibraryTagBar', () => ({ LibraryTagBar: () => null }));
 
 const ASSET: LibraryAssetOut = {
   id: 'a1',

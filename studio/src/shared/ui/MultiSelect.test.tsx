@@ -258,4 +258,59 @@ describe('MultiSelect', () => {
       expect(screen.getByRole('checkbox', { name: '音效' })).toBeInTheDocument();
     });
   });
+
+  describe('分组折叠（children）', () => {
+    const TREE: MultiSelectOption[] = [
+      {
+        value: 'role',
+        label: '角色',
+        children: [
+          { value: 'role-a', label: '角色 / 菜菜' },
+          { value: 'role-b', label: '角色 / 妈妈' },
+        ],
+      },
+      { value: 'music', label: '音乐' },
+    ];
+
+    it('一级分组默认收起，点展开才出子项；一级自身仍可勾选', async () => {
+      const user = userEvent.setup();
+      render(<Harness options={TREE} />);
+      await user.click(screen.getByRole('button', { name: '标签' }));
+
+      expect(screen.getByRole('checkbox', { name: '角色' })).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: '音乐' })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: '角色 / 菜菜' })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: '展开「角色」' }));
+      expect(screen.getByRole('checkbox', { name: '角色 / 菜菜' })).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: '角色 / 妈妈' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('checkbox', { name: '角色' }));
+      expect(screen.getByTestId('picked')).toHaveTextContent('role');
+      await user.click(screen.getByRole('button', { name: '收起「角色」' }));
+      expect(screen.queryByRole('checkbox', { name: '角色 / 菜菜' })).not.toBeInTheDocument();
+    });
+
+    it('搜索时按子项命中自动展开分组，并过滤掉不匹配的项', async () => {
+      const user = userEvent.setup();
+      function TreeSearch() {
+        const [value, setValue] = useState<string[]>([]);
+        return (
+          <MultiSelect
+            options={TREE}
+            value={value}
+            onChange={setValue}
+            ariaLabel="标签"
+            searchable
+          />
+        );
+      }
+      render(<TreeSearch />);
+      await user.click(screen.getByRole('button', { name: '标签' }));
+      await user.type(screen.getByRole('searchbox', { name: '搜索标签' }), '菜菜');
+      expect(screen.getByRole('checkbox', { name: '角色 / 菜菜' })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: '角色 / 妈妈' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: '音乐' })).not.toBeInTheDocument();
+    });
+  });
 });

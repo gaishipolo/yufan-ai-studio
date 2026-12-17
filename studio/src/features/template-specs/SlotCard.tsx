@@ -3,6 +3,7 @@ import { ChevronDown, GripVertical, Trash2 } from 'lucide-react';
 import { AssetChip } from '@/entities/library/ui/AssetChip';
 import type { SpecSlotIn } from '@/shared/api/schema';
 import { Button, FormField, MultiSelect, Select } from '@/shared/ui';
+import type { MultiSelectOption } from '@/shared/ui/MultiSelect';
 import { FORM_LIMITS } from '@/shared/lib/formLimits';
 import { MentionTextarea } from './MentionTextarea';
 import { cn } from '@/shared/lib/cn';
@@ -54,7 +55,7 @@ export function SlotCard({
   onPatch: (patch: Partial<SpecSlotIn>) => void;
   onDelete: () => void;
   onPickAsset: () => void;
-  tagOptions: {value: string; label: string}[];
+  tagOptions: MultiSelectOption[];
   typeOptions: {value: string; label: string}[];
   /** 全部槽位：算「自己是第几个图片/成片槽位」（引用写法 `{{Mixed N}}` 要用）。 */
   slots: SpecSlotIn[];
@@ -323,6 +324,8 @@ export function SlotCard({
                   onChange={values => onPatch({tagIds: values})}
                   placeholder="候选标签：不限（全部素材）"
                   emptyText="还没有标签"
+                  searchable
+                  searchPlaceholder="搜索标签"
                 />
               </div>
               {!slot.tagIds?.length && (

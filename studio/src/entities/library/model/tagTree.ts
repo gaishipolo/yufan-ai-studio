@@ -336,10 +336,28 @@ export function scopeFilterIds(
  * 槽位的标签是「圈定候选范围」，不是「打在素材上」，所以不必限叶子 ——
  * 圈一个维度正是它的用途。打标选择器要的才是叶子，那边用 `tagOptions`。
  */
-export function scopeTagOptions(
-  tags: LibraryTagStatOut[],
-): { value: string; label: string }[] {
-  return sortByCreated(tags).map((tag) => ({ value: tag.id, label: tagLabel(tag) }));
+export interface ScopeTagOption {
+  value: string;
+  label: string;
+  /** 二级取值挂在所属一级分组下，供下拉框折叠展示 */
+  children?: ScopeTagOption[];
+}
+
+export function scopeTagOptions(tags: LibraryTagStatOut[]): ScopeTagOption[] {
+  const ordered = sortByCreated(tags);
+  const nodes = new Map<string, ScopeTagOption>();
+  for (const tag of ordered) nodes.set(tag.id, { value: tag.id, label: tagLabel(tag) });
+  const roots: ScopeTagOption[] = [];
+  for (const tag of ordered) {
+    const node = nodes.get(tag.id) as ScopeTagOption;
+    const parent = tag.parentId ? nodes.get(tag.parentId) : undefined;
+    if (parent) {
+      parent.children = [...(parent.children ?? []), node];
+    } else {
+      roots.push(node);
+    }
+  }
+  return roots;
 }
 
 /** 打标选择器 / 上传 / 批量栏的选项：只给叶子（任意层级的叶子）。 */

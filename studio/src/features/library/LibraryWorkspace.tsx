@@ -41,7 +41,7 @@ import { LibraryDetail } from './LibraryDetail';
 import { LibraryDownloadsModal } from './LibraryDownloadsModal';
 import { LibraryGrid, LibrarySelectAll } from './LibraryGrid';
 import { LibraryShareModal } from './LibraryShareModal';
-import { LibraryTagBar } from './LibraryTagBar';
+import { LibraryTagBar } from '@/entities/library/ui/LibraryTagBar';
 import { LibraryTagManager } from './LibraryTagManager';
 import { LibraryTagPicker } from './LibraryTagPicker';
 import { LibraryToolbar } from './LibraryToolbar';

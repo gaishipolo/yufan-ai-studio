@@ -117,48 +117,63 @@ function renderPicker(
   );
 }
 
+async function openAssetPickerTags(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', {name: /标签筛选/}));
+}
+
 describe('AssetPicker · 候选集里再筛', () => {
   it('没挑标签时按槽位的候选集筛', async () => {
+    const user = userEvent.setup();
     renderPicker(['t1']);
+    await openAssetPickerTags(user);
     expect(selectionCalls.at(-1)?.tagIds).toEqual(['t1']);
   });
 
-  it('维度行不显示（那只是分组头，范围已由候选集定死）', async () => {
+  it('维度行不显示（复用资产库标签条，但只出取值行）', async () => {
+    const user = userEvent.setup();
     renderPicker(['t1']);
+    await openAssetPickerTags(user);
     expect(screen.queryByRole('group', {name: '维度标签'})).not.toBeInTheDocument();
+    expect(screen.getByRole('group', {name: '取值标签'})).toBeInTheDocument();
   });
 
   it('只列这批素材身上实际有的取值（计数为 0 的不出现）', async () => {
     /* 词表里「菜菜」没有素材 → 不该出现，用户点了只会得到空列表。 */
+    const user = userEvent.setup();
     tagsData.current = TAGS.map((tag) =>
       tag.id === 't21' ? { ...tag, assetCount: 0 } : tag,
     );
     renderPicker(['t1']);
+    await openAssetPickerTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
-    expect(second.queryByRole('button', {name: '菜菜'})).not.toBeInTheDocument();
-    expect(second.getByRole('button', {name: '3030'})).toBeInTheDocument();
+    expect(second.queryByRole('button', {name: /^菜菜/})).not.toBeInTheDocument();
+    expect(second.getByRole('button', {name: /^3030/})).toBeInTheDocument();
   });
 
   it('候选集里的标签不列出来（它就是范围，点了等于没筛）', async () => {
+    const user = userEvent.setup();
     renderPicker(['t11']);
+    await openAssetPickerTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
-    expect(second.queryByRole('button', {name: '3030'})).not.toBeInTheDocument();
-    expect(second.getByRole('button', {name: '菜菜'})).toBeInTheDocument();
+    expect(second.queryByRole('button', {name: /^3030/})).not.toBeInTheDocument();
+    expect(second.getByRole('button', {name: /^菜菜/})).toBeInTheDocument();
   });
 
   it('同一维度：使用者的挑替换候选集里那一维', async () => {
     const user = userEvent.setup();
     renderPicker(['t1']);
+    await openAssetPickerTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
-    await user.click(second.getByRole('button', {name: '3030'}));
+    await user.click(second.getByRole('button', {name: /^3030/}));
     expect(selectionCalls.at(-1)?.tagIds).toEqual(['t11']);
   });
 
   it('跨维度：候选集那一维保留，使用者挑的加进来', async () => {
     const user = userEvent.setup();
     renderPicker(['t1']);
+    await openAssetPickerTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
-    await user.click(second.getByRole('button', {name: '菜菜'}));
+    await user.click(second.getByRole('button', {name: /^菜菜/}));
     expect(selectionCalls.at(-1)?.tagIds).toEqual(['t1', 't21']);
   });
 
@@ -171,17 +186,19 @@ describe('AssetPicker · 候选集里再筛', () => {
       { id: 't12', name: 'T40', parentId: 't1', parentName: '产品', depth: 2, assetCount: 2, childCount: 0, createdAt: '2026-11-09T10:05:00Z' },
     ];
     renderPicker(['t1']);
+    await openAssetPickerTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
-    await user.click(second.getByRole('button', {name: '3030'}));
-    await user.click(second.getByRole('button', {name: 'T40'}));
+    await user.click(second.getByRole('button', {name: /^3030/}));
+    await user.click(second.getByRole('button', {name: /^T40/}));
     expect(selectionCalls.at(-1)?.tagIds).toEqual(['t12']);
   });
 
   it('没圈标签的槽位也能按任意取值筛', async () => {
     const user = userEvent.setup();
     renderPicker([]);
+    await openAssetPickerTags(user);
     const second = within(screen.getByRole('group', {name: '取值标签'}));
-    await user.click(second.getByRole('button', {name: '菜菜'}));
+    await user.click(second.getByRole('button', {name: /^菜菜/}));
     expect(selectionCalls.at(-1)?.tagIds).toEqual(['t21']);
   });
 });

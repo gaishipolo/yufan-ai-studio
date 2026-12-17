@@ -2,9 +2,9 @@ import { useLayoutEffect, useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { useCan } from '@/shared/access/use-access';
 import { useLibrarySelectionInfinite, useLibraryTags } from '@/entities/library/api/library.queries';
-import { scopeFilterIds } from '@/entities/library/model/tagTree';
+import { effectiveTagSelection, scopeFilterIds } from '@/entities/library/model/tagTree';
 import { viewQuery } from '@/entities/library/model/types';
-import { TagFilter } from '@/entities/library/ui/TagFilter';
+import { LibraryTagBar } from '@/entities/library/ui/LibraryTagBar';
 import { CoverImage, Modal, SearchInput } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 
@@ -124,6 +124,13 @@ export function AssetPicker({
     includePackMembers: true,
   });
 
+  const changePicked = (next: string[]) => {
+    const known = tags.data ?? [];
+    /* LibraryTagBar 回传的选中项带父维度（[维度, 取值]），落进 picked 前收敛成
+       最具体的那一档，避免父维度参与 scopeFilterIds 时把范围放宽。 */
+    setPicked(known.length ? effectiveTagSelection(known, next) : next);
+  };
+
   /* 换了一个槽位 = 换了候选集，之前挑的标签可能已经在范围外：清掉重来。 */
   useLayoutEffect(() => {
     // layout effect：在 React Query 的取数 effect 之前把筛选归零，
@@ -208,14 +215,15 @@ export function AssetPicker({
             `purpose`），摆出来会列一堆池子里一张都没有的标签，点下去只得到
             空列表。案例池本来就只有几十条，按名字搜更快。 */}
         {pool === 'mine' && (
-        <TagFilter
+        <LibraryTagBar
           tags={tags.data ?? []}
-          onlyWithAssets
+          selected={picked}
+          defaultOpen={picked.length > 0}
           hideTopLevel
+          narrowValues={false}
           excludeIds={scope}
-          single
-          value={picked}
-          onChange={setPicked}
+          onChange={changePicked}
+          onClear={() => setPicked([])}
         />
         )}
         <SearchInput
