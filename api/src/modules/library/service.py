@@ -77,6 +77,7 @@ from modules.library.models import (
     LibraryTag,
     LibraryTextVersion,
 )
+from modules.library.naming import ensure_file_extension
 from modules.library.schema import (
     AssetPatchIn,
     AssetSort,
@@ -566,7 +567,13 @@ class LibraryService:
             "text/plain; charset=utf-8" if is_text else (
                 "image/jpeg" if preview else row.mime_type
             ),
-            filename=None if preview else row.name,
+            filename=(
+                None
+                if preview
+                else ensure_file_extension(
+                    row.name, mime_type=row.mime_type, storage_key=row.storage_key
+                )
+            ),
             # 缩略图给 `<img>` 直接引用；原文件一律同源转发（见 `_serve` 的注释）
             proxy=not preview,
             size=None if preview else row.size_bytes,

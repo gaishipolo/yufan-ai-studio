@@ -23,7 +23,9 @@ from library_support import (
     backdate_download,
     build_download_job,
     fetch_download_job,
+    insert_asset,
     make_user,
+    put_blob,
     set_visibility,
     upload_image,
 )
@@ -75,6 +77,53 @@ def test_download_builds_a_zip_with_every_file(client: TestClient, api: str) -> 
     assert names[0].startswith("001_")
     assert "猫" in names[0]
     assert names[1].startswith("002_")
+
+
+def test_download_adds_extension_for_name_without_suffix(
+    client: TestClient, api: str
+) -> None:
+    admin = admin_headers(client)
+    key = put_blob("library-tests/mixcut-final-noext.mp4", b"video-bytes", "video/mp4")
+    asset_id = insert_asset(
+        name="未命名工单-2026-12-11-第1条",
+        kind="video",
+        mime_type="video/mp4",
+        owner_id="u_001",
+        state="active",
+        storage_key=key,
+        size_bytes=11,
+        origin="mixcut",
+    )
+
+    created = _create(client, api, admin, [asset_id])
+    assert created.status_code == 202, created.text
+    job = created.json()["data"]
+    build_download_job(job["id"])
+
+    served = client.get(f"{api}/library/downloads/{job['id']}/file", headers=admin)
+    assert served.status_code == 200, served.text
+    with zipfile.ZipFile(io.BytesIO(served.content)) as archive:
+        names = archive.namelist()
+    assert names == ["001_未命名工单-2026-12-11-第1条.mp4"], names
+
+    single = client.get(f"{api}/library/assets/{asset_id}/file", headers=admin)
+    assert single.status_code == 200, single.text
+    assert ".mp4" in single.headers.get("content-disposition", "")
+
+
+def test_ensure_file_extension_rules() -> None:
+    from modules.library.naming import ensure_file_extension
+
+    assert ensure_file_extension("成片.mp4") == "成片.mp4"
+    assert (
+        ensure_file_extension("未命名工单-第1条", mime_type="video/mp4")
+        == "未命名工单-第1条.mp4"
+    )
+    assert ensure_file_extension("v1.2 成片", mime_type="video/mp4") == "v1.2 成片.mp4"
+    assert (
+        ensure_file_extension("封面", storage_key="uploads/abc.png") == "封面.png"
+    )
+    assert ensure_file_extension("内容", mime_type="text/plain") == "内容.txt"
 
 
 def test_download_skips_drafts_and_trash_without_failing(

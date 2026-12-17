@@ -60,6 +60,7 @@ from modules.library.models import (
     LibraryDownloadJobAsset,
     LibraryPackItem,
 )
+from modules.library.naming import ensure_file_extension
 from modules.library.schema import DownloadIn, DownloadJobOut, DownloadSkip
 from workers import register_handler
 
@@ -468,7 +469,15 @@ async def build_download(job_id: str) -> None:
                     if path is None:
                         notes.append(f"{asset.name}: 文件读取失败")
                         continue
-                    arcname = _unique_arcname(index, asset.name, used)
+                    arcname = _unique_arcname(
+                        index,
+                        ensure_file_extension(
+                            asset.name,
+                            mime_type=asset.mime_type,
+                            storage_key=asset.storage_key,
+                        ),
+                        used,
+                    )
                     entries.append((arcname, path))
 
                 if not entries:
