@@ -244,20 +244,22 @@ def _idle_queue() -> DbJobQueue:
 
 
 def test_enqueue_wakes_a_waiting_worker() -> None:
-    """空闲 worker 已经在等 1 秒退避，此时入队必须把它叫醒。
+    """空闲 worker 已经在等 3 秒退避，此时入队必须把它叫醒。
 
-    不唤醒的话 `dequeue` 会等满 1 秒才再查一次库。断言用 0.5s 上限：
-    它要钉的是「被叫醒」（几十毫秒）与「睡满退避」（1 秒）之间的量级差，
-    不是精确耗时。
+    不唤醒的话 `dequeue` 会等满 3 秒才再查一次库。断言用 1.5s 上限：
+    它要钉的是「被叫醒」（正常情况下几十毫秒）与「睡满退避」（3 秒）
+    之间的量级差，不是精确耗时——CI 机器负载高时一次入队 + 领取
+    的数据库往返本身就可能到 0.5s（2026-12-17 CI 实测 0.56s），
+    0.5s 上限配 1s 退避余量太窄会把慢当「没叫醒」。
     """
     import time
 
     asyncio.run(_reset())
-    queue = _idle_queue()
+    queue = DbJobQueue(lease_sec=30, poll_interval_sec=0.01, idle_max_interval_sec=3.0)
 
     async def scenario() -> tuple[Job | None, float]:
-        queue._idle = 16  # 等价于「空转很久了」，下一轮间隔就是 1s 封顶
-        waiting = asyncio.create_task(queue.dequeue(timeout=3.0))
+        queue._idle = 16  # 等价于「空转很久了」，下一轮间隔就是 3s 封顶
+        waiting = asyncio.create_task(queue.dequeue(timeout=4.0))
         await asyncio.sleep(0.05)  # 让它真的进到等待里
         started = time.perf_counter()
         await queue.enqueue(Job(name="wake.me", payload={}))
@@ -266,7 +268,7 @@ def test_enqueue_wakes_a_waiting_worker() -> None:
 
     job, waited = asyncio.run(scenario())
     assert job is not None and job.name == "wake.me"
-    assert waited < 0.5, f"入队后没被叫醒，等了 {waited:.2f}s（退避是 1s）"
+    assert waited < 1.5, f"入队后没被叫醒，等了 {waited:.2f}s（退避是 3s）"
 
 
 def test_delayed_enqueue_does_not_wake() -> None:
