@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
-from api.deps import PageDep, SessionDep, rate_limit
+from api.deps import ActorDep, PageDep, SessionDep, rate_limit
+from api.ratelimit_policy import mark_rate_limited
 from core.config import settings
 from core.response import ApiResponse, Page
 from infra import get_storage
@@ -115,10 +116,33 @@ from modules.mixcut.schema import (
 from modules.mixcut.scope_config import get_scope_limits
 from modules.mixcut.voiceover_terms import VOICEOVER_TERMS
 
+_mixcut_api_limit = rate_limit("mixcut.api", limit=120)
+#: 缩略图 / 预览流这类媒体读取单独计额度：一个素材墙一次渲染几十上百张封面，
+#: 和普通接口共用一个 120/min 的桶时，一次加载就能把额度打满、后面的封面全部 429。
+#: 1200/min 只是基线，运维可通过 `RATE_LIMIT_OVERRIDES={"mixcut.media": ...}` 调。
+_mixcut_media_limit = rate_limit("mixcut.media", limit=1200)
+
+
+async def _mixcut_rate_limit(request: Request, actor: ActorDep) -> None:
+    """模块级限流入口：媒体读取走 `mixcut.media`，其余接口走 `mixcut.api`。
+
+    为什么要按路径分流而不是把 router 级依赖拆掉：整个 router 的写接口都靠
+    这一条 router 级依赖满足「写接口必须声明限流」的守卫；拆掉要么逐条补、
+    要么漏掉。在依赖内部只把媒体读取分到独立桶，守卫看到的仍是 `mixcut.api`。
+    """
+    path = request.url.path.rstrip("/")
+    if path.endswith(("/thumbnail", "/stream", "/video")):
+        await _mixcut_media_limit(request, actor)
+    else:
+        await _mixcut_api_limit(request, actor)
+
+
+mark_rate_limited(_mixcut_rate_limit, "mixcut.api")
+
 router = APIRouter(
     prefix="/mixcut",
     tags=["混剪"],
-    dependencies=[Depends(rate_limit("mixcut.api", limit=120))],
+    dependencies=[Depends(_mixcut_rate_limit)],
 )
 
 
