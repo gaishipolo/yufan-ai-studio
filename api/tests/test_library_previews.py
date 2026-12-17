@@ -11,16 +11,25 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import io
+import subprocess
+import tempfile
+from pathlib import Path
 
+import imageio_ffmpeg
 import pytest
 from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from library_support import (
     LIB_RW,
     fetch_asset,
+    insert_asset,
     make_user,
+    put_blob,
     upload_image,
 )
+from PIL import Image
 
 
 def _storage():
@@ -104,3 +113,129 @@ def test_repreview_scans_images_and_videos_only(client: TestClient, api: str) ->
 
     report = asyncio.run(run_preview_repair(owner=owner["id"], dry_run=True))
     assert report.scanned == 1
+
+
+def _make_legacy_video_asset(
+    owner_id: str, *, pattern: str, name: str
+) -> tuple[str, str, str]:
+    """造一条带旧版封面 key（无版本号）的真实小视频资产。
+
+    返回 `(asset_id, sha256, 旧封面 key)`；旧封面对象由用例自己写入。
+    """
+    with tempfile.TemporaryDirectory(prefix="legacy-video-") as folder:
+        path = Path(folder) / "clip.mp4"
+        subprocess.run(
+            [
+                imageio_ffmpeg.get_ffmpeg_exe(),
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                pattern,
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                str(path),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    storage_key = put_blob(f"library/blobs/{digest[:2]}/{digest}.mp4", data, "video/mp4")
+    legacy_key = f"library/previews/{digest[:2]}/{digest}.jpg"
+    asset_id = insert_asset(
+        name=name,
+        kind="video",
+        mime_type="video/mp4",
+        size_bytes=len(data),
+        storage_key=storage_key,
+        cover_key=legacy_key,
+        sha256=digest,
+        duration=1.0,
+        width=64,
+        height=64,
+        owner_id=owner_id,
+        state="active",
+    )
+    return asset_id, digest, legacy_key
+
+
+def _put_jpeg(key: str, image: Image.Image) -> None:
+    from infra import get_storage
+
+    buffer = io.BytesIO()
+    image.convert("RGB").save(buffer, format="JPEG", quality=92)
+    asyncio.run(get_storage().put(key, buffer.getvalue(), "image/jpeg"))
+
+
+def test_repreview_refresh_blank_rebuilds_legacy_flat_video_cover(
+    client: TestClient, api: str
+) -> None:
+    """旧版首帧抽帧留下的空白视频封面：--refresh-blank 才重建，且幂等。"""
+    from infra import get_storage
+    from infra.media_probe import COVER_VERSION, frame_is_flat
+    from modules.library.maintenance import run_preview_repair
+    from modules.library.service import preview_key
+
+    admin = admin_headers(client)
+    owner, _ = make_user(client, admin, LIB_RW)
+    asset_id, digest, legacy_key = _make_legacy_video_asset(
+        owner["id"],
+        pattern="testsrc2=size=64x64:rate=10:duration=1",
+        name="legacy-blank.mp4",
+    )
+    _put_jpeg(legacy_key, Image.new("RGB", (64, 64), (250, 250, 250)))
+    storage = get_storage()
+
+    plain = asyncio.run(run_preview_repair(owner=owner["id"], dry_run=True))
+    assert plain.scanned == 1
+    assert plain.pending == 0, "旧键封面还在时，默认 repreview 只对账缺失"
+
+    dry = asyncio.run(
+        run_preview_repair(owner=owner["id"], dry_run=True, refresh_blank=True)
+    )
+    assert dry.scanned == 1
+    assert dry.pending == 1, "试运行要报告旧键里的空白封面"
+    assert asyncio.run(storage.exists(legacy_key)) is True, "试运行不能写盘"
+
+    report = asyncio.run(run_preview_repair(owner=owner["id"], refresh_blank=True))
+    assert report.rebuilt == 1
+    assert report.broken == 0
+
+    rebuilt = fetch_asset(asset_id)["cover_key"]
+    assert rebuilt == preview_key(digest)
+    assert rebuilt != legacy_key
+    assert rebuilt.endswith(f".{COVER_VERSION}.jpg")
+    assert asyncio.run(storage.exists(rebuilt)) is True
+    assert frame_is_flat(asyncio.run(storage.get(rebuilt))) is False
+
+    again = asyncio.run(run_preview_repair(owner=owner["id"], refresh_blank=True))
+    assert again.ok == 1
+    assert again.rebuilt == 0, "新键封面已经是代表帧，重复跑不该再重建"
+
+
+def test_repreview_refresh_blank_leaves_a_normal_legacy_cover_alone(
+    client: TestClient, api: str
+) -> None:
+    """旧键但画面正常的视频封面不该被 --refresh-blank 重建。"""
+    from modules.library.maintenance import run_preview_repair
+
+    admin = admin_headers(client)
+    owner, _ = make_user(client, admin, LIB_RW)
+    asset_id, _digest, legacy_key = _make_legacy_video_asset(
+        owner["id"],
+        pattern="smptebars=size=64x64:rate=10:duration=1",
+        name="legacy-ok.mp4",
+    )
+    normal = Image.new("RGB", (64, 64), (240, 220, 30))
+    normal.paste((20, 40, 160), (0, 0, 32, 64))
+    _put_jpeg(legacy_key, normal)
+
+    report = asyncio.run(run_preview_repair(owner=owner["id"], refresh_blank=True))
+    assert report.ok == 1
+    assert report.rebuilt == 0
+    assert fetch_asset(asset_id)["cover_key"] == legacy_key

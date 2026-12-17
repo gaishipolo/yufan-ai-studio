@@ -252,7 +252,7 @@
 | `modules/task/enums.py` | 枚举与状态机（queued → running → completed / failed）。 |
 | `modules/task/permissions.py` | 权限点单一常量，避免权限码散落成字符串。 |
 | `modules/task/params.py` | 「模型目录 → 创建入参」的校验：入口就把非法请求挡住。 |
-| `modules/task/pipeline.py` | 把 `video_tasks` 表适配到通用生成框架。另实现 `attach_cover`：成片入库后把 `library` 抽好的首帧 key 写回 `cover_url`（供应商不回视频首帧）。 |
+| `modules/task/pipeline.py` | 把 `video_tasks` 表适配到通用生成框架。另实现 `attach_cover`：成片入库后把 `library` 抽好的封面 key 写回 `cover_url`（供应商不回视频封面）。 |
 | `modules/task/dependencies.py` | 依赖装配。 |
 | `modules/task/maintenance.py` | 周期巡检：把久未写入的在飞视频任务交给 `generation/recovery.py`。 |
 | `modules/task/feed_schema.py` | 任务中心聚合契约：`TaskFeedItem` 用「来源前缀 + id」当 key，`video` / `image` 两路投影互斥，另带 `stats` / `warnings`。 |

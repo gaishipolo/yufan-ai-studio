@@ -402,7 +402,7 @@ GET /downloads/{id}/file     → 本地 FileResponse / 远端 307
    （`origin=mixcut`，混剪审片通过后由内部端口写入）、「模板原片」
    （`origin=template_source`，仍只走 `/source-videos`）在来源上可区分。
    格式只 `.mp4`、上限沿用 `MAX_BYTES`（300 MB），与模板库原片同一口径。
-   注意：视频与图片走同一条 `_ingest`，首帧封面不依赖来源，上传的视频有封面。
+   注意：视频与图片走同一条 `_ingest`，视频封面取代表帧（避开片头空白帧），不依赖来源，上传的视频有封面。
 2. **列表隐藏封装成员，但详情仍可直接访问**：`can_read` 不看 `hidden_by_pack_clause`，
    拿到 id 仍能打开被隐藏的成员。这是有意的「隐藏是列表口径，不是权限」，但容易被误当成越权。
 3. **审批通过不校验申请单自带的 `expectedVersion`**（只校验资产当前版本）：一张等了很久的旧申请仍能落地。

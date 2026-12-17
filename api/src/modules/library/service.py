@@ -45,6 +45,7 @@ from core.response import PageParams
 from core.serving import Served
 from infra.archive.blobs import normalize_suffix
 from infra.media_probe import (
+    COVER_VERSION,
     EXTENSIONS,
     LARGE_PREVIEW_VERSION,
     MAX_BYTES,
@@ -154,7 +155,13 @@ def blob_key(digest: str, extension: str) -> str:
 
 
 def preview_key(digest: str) -> str:
-    return f"{PREVIEW_PREFIX}/{digest[:2]}/{digest}.jpg"
+    """资产库封面的存放位置：按摘要命名，带 `COVER_VERSION` 档位号。
+
+    视频封面抽帧策略改过（首帧 → 避开空白帧的代表帧），key 带版本号后
+    新写入自然落到新对象上；与 `PREVIEW_VERSION` 分开：后者还用于
+    浏览器可播视频派生流（mp4），跟着换会让所有转码缓存失效。
+    """
+    return f"{PREVIEW_PREFIX}/{digest[:2]}/{digest}.{COVER_VERSION}.jpg"
 
 
 def large_preview_key(digest: str) -> str:

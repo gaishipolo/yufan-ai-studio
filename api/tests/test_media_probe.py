@@ -336,3 +336,179 @@ def test_extract_frame_reports_broken_video_as_media_probe_error(tmp_path: Path)
 
     with pytest.raises(media_probe.MediaProbeError):
         media_probe.extract_frame(broken, 0.5, target, timeout=10.0)
+
+
+# --------------------------------------------------------------------------- 视频封面代表帧
+
+
+def _fake_clip(path: Path) -> Path:
+    """只用于打桩的子进程输入：内容不重要，探测与抽帧全部由 fake_run 接管。"""
+    path.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64)
+    return path
+
+
+def _probe_done(duration: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(
+        args=["ffmpeg"],
+        returncode=0,
+        stdout="",
+        stderr=(
+            f"  Duration: {duration}, start: 0.000000, bitrate: 100 kb/s\n"
+            "  Stream #0:0: Video: h264, yuv420p, 64x64, 30 fps\n"
+        ),
+    )
+
+
+def _jpeg_of(image: Image.Image) -> bytes:
+    buffer = io.BytesIO()
+    image.convert("RGB").save(buffer, format="JPEG", quality=92)
+    return buffer.getvalue()
+
+
+def _white_frame() -> bytes:
+    return _jpeg_of(Image.new("RGB", (64, 64), (250, 250, 250)))
+
+
+def _washed_frame() -> bytes:
+    """泛白淡入帧：亮、对比低、几乎没颜色（模拟白闪渐隐的中间帧）。"""
+    image = Image.new("RGB", (64, 64), (225, 216, 210))
+    for x in range(16, 48):
+        for y in range(16, 48):
+            image.putpixel((x, y), (185, 177, 172))
+    return _jpeg_of(image)
+
+
+def _patterned_frame() -> bytes:
+    """明暗反差大的彩色画面：灰度标准差与饱和度都远高于空白帧门槛。"""
+    image = Image.new("RGB", (64, 64), (240, 220, 30))
+    for x in range(64):
+        for y in range(64):
+            if (x // 8 + y // 8) % 2 == 0:
+                image.putpixel((x, y), (20, 40, 160))
+    return _jpeg_of(image)
+
+
+def test_frame_is_flat_flags_white_and_washed_out_but_not_patterns() -> None:
+    """纯白 / 灰场、泛白淡入帧都要判成空白；正常彩色画面不能误判。"""
+    assert media_probe.frame_is_flat(_white_frame()) is True
+    assert media_probe.frame_is_flat(_washed_frame()) is True
+    assert media_probe.frame_is_flat(_patterned_frame()) is False
+
+
+def test_video_cover_skips_blank_opening_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """10 秒视频：10% 处是白闪，25% 处有画面，封面取 25% 那帧。
+
+    判别点：封面字节等于正常帧、且抽帧点按 1.0 → 2.5 依次试；如果仍取首帧
+    （不定位）这条会失败。
+    """
+    source = _fake_clip(tmp_path / "clip.mp4")
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(list(command))
+        if "-vf" not in command:
+            return _probe_done("00:00:10.00")
+        moment = float(command[command.index("-ss") + 1])
+        Path(command[-1]).write_bytes(
+            _white_frame() if moment < 2.0 else _patterned_frame()
+        )
+        return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(media_probe.subprocess, "run", fake_run)
+    destination = tmp_path / "cover.jpg"
+
+    assert media_probe.create_preview(source, destination, "video") is True
+    assert destination.read_bytes() == _patterned_frame()
+    seeks = [float(c[c.index("-ss") + 1]) for c in calls if "-ss" in c]
+    assert seeks == [1.0, 2.5], "候选点按 10% → 25% 依次尝试"
+    assert all(c.index("-ss") < c.index("-i") for c in calls if "-ss" in c)
+
+
+def test_video_cover_falls_back_to_first_frame_when_duration_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """探测不出时长时退回原来的首帧口径，而不是产出空封面或报错。"""
+    source = _fake_clip(tmp_path / "clip.mp4")
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(list(command))
+        if "-vf" not in command:
+            return subprocess.CompletedProcess(
+                args=command, returncode=0, stdout="", stderr=""
+            )
+        Path(command[-1]).write_bytes(_patterned_frame())
+        return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(media_probe.subprocess, "run", fake_run)
+    destination = tmp_path / "cover.jpg"
+
+    assert media_probe.create_preview(source, destination, "video") is True
+    assert destination.read_bytes() == _patterned_frame()
+    extractions = [c for c in calls if "-vf" in c]
+    assert len(extractions) == 1
+    assert "-ss" not in extractions[0], "时长未知时不定位，直接取首帧"
+
+
+def test_video_cover_keeps_a_frame_when_every_candidate_is_blank(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """候选帧全是空白时仍留下细节最多的一帧，不把封面生成判失败。"""
+    source = _fake_clip(tmp_path / "clip.mp4")
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if "-vf" not in command:
+            return _probe_done("00:00:10.00")
+        moment = float(command[command.index("-ss") + 1])
+        Path(command[-1]).write_bytes(
+            _white_frame() if moment < 3.0 else _washed_frame()
+        )
+        return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(media_probe.subprocess, "run", fake_run)
+    destination = tmp_path / "cover.jpg"
+
+    assert media_probe.create_preview(source, destination, "video") is True
+    assert destination.read_bytes() == _washed_frame(), "空白帧里留灰度标准差更高的"
+
+
+def test_create_preview_avoids_white_first_frame_of_a_real_video(tmp_path: Path) -> None:
+    """真实 ffmpeg 视频：开头 0.2 秒纯白，封面不能是白帧。"""
+    import imageio_ffmpeg
+
+    video = tmp_path / "white-intro.mp4"
+    subprocess.run(
+        [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=white:size=64x64:rate=10:duration=0.2",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=64x64:rate=10:duration=1.8",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map",
+            "[v]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(video),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    first_frame = media_probe.extract_frame(video, 0.0, tmp_path / "first.jpg")
+    assert media_probe.frame_is_flat(first_frame) is True
+
+    destination = tmp_path / "cover.jpg"
+    assert media_probe.create_preview(video, destination, "video") is True
+    assert media_probe.frame_is_flat(destination.read_bytes()) is False

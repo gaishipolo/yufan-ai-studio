@@ -6,6 +6,8 @@ import io
 import math
 import re
 import subprocess
+import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import TypedDict
@@ -42,14 +44,32 @@ MAX_IMAGE_PIXELS = 40_000_000
 # 探测单次上限。超过它就不是「这个文件有点慢」，而是解析不出来。
 PROBE_TIMEOUT_SEC = 30.0
 PREVIEW_VERSION = "hd-v2"
+#: 资产库封面的缓存档位号。视频封面抽帧从「首帧」改成「避开空白帧的代表帧」
+#: 后必须换代，否则旧封面还在原 key 下被命中；与 `PREVIEW_VERSION` 分开：
+#: 后者同时用于浏览器可播视频派生流（mp4），跟着换会让所有转码缓存失效。
+COVER_VERSION = "v2"
+#: 视频封面的候选抽帧位置（按视频时长比例）：先取 10% 处，避开片头常见的
+#: 单帧白闪 / 淡入；抽到空白帧再依次往后试。
+COVER_SEEK_FRACTIONS: tuple[float, ...] = (0.1, 0.25, 0.5, 0.75)
+#: 判定「空白帧」的灰度标准差阈值（0–255，32×32 缩略图上计算）。纯白 / 纯黑 /
+#: 灰场转场的标准差接近 0，真实口播画面实测在 50 以上。
+COVER_BLANK_STD_THRESHOLD = 16.0
+#: 泛白淡入帧：亮度高、对比低、几乎没颜色。白闪渐隐的中间帧落在这组门槛内，
+#: 正常画面实测饱和度 0.11 以上、标准差 40 以上。
+COVER_WASHED_MEAN_THRESHOLD = 190.0
+COVER_WASHED_STD_THRESHOLD = 45.0
+COVER_WASHED_SAT_THRESHOLD = 0.10
+#: 一次封面抽帧的总时间预算（秒）：候选帧全部抽不出来 / 全是空白时，
+#: 不能把上传线程拖上几分钟。
+COVER_FRAME_BUDGET_SEC = 30.0
 #: 悬浮大图的长边像素。封面只有 360×240，网格里看不清产品细节；
 #: 1280 足够看清三视图的走线与缝线，又能把 9MB 的 PNG 压到几百 KB。
 LARGE_PREVIEW_MAX_EDGE = 1280
 #: 悬浮大图的 JPEG 质量。比封面（82）高一点：大图要经得起放大看细节。
 LARGE_PREVIEW_QUALITY = 88
-#: 悬浮大图的缓存档位号。改尺寸 / 改质量时必须一起改，
-#: 否则旧缓存还在，界面上看到的还是老尺寸。
-LARGE_PREVIEW_VERSION = "1280"
+#: 悬浮大图的缓存档位号。改尺寸 / 改质量 / 改抽帧位置时必须一起改，
+#: 否则旧缓存还在，界面上看到的还是老尺寸（或老的首帧）。
+LARGE_PREVIEW_VERSION = "1280-v2"
 # AAC 每帧 1024 采样（48kHz 下 21.3ms），音轨尾部填充会让容器时长比画面多几十毫秒。
 # 15 秒原片因此常报 15.02 / 15.07 秒，被 1–15 秒门禁误判为超长素材。
 TAIL_PADDING = 0.1
@@ -273,6 +293,166 @@ def _probe_stream(path: Path) -> str:
     return probe.stderr
 
 
+def _duration_of(source: Path) -> float | None:
+    """探测视频容器时长（秒）；探不出来返回 None。"""
+    try:
+        info = _container_info(_probe_stream(source))
+    except (BadRequest, OSError):
+        return None
+    match = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
+    if not match:
+        return None
+    seconds = int(match[1]) * 3600 + int(match[2]) * 60 + float(match[3])
+    return seconds if seconds > 0 else None
+
+
+def _cover_seek_times(duration: float) -> list[float]:
+    """按时长比例给出封面候选抽帧点（去重、避开结尾）。"""
+    times: list[float] = []
+    for fraction in COVER_SEEK_FRACTIONS:
+        moment = round(duration * fraction, 3)
+        if moment <= 0 or moment >= duration - 0.05:
+            continue
+        if not times or moment - times[-1] > 0.05:
+            times.append(moment)
+    return times
+
+
+def _run_ffmpeg_frame(
+    source: Path,
+    destination: Path,
+    *,
+    time_sec: float | None,
+    vf: str,
+    quality: int,
+    timeout: float = 15.0,
+) -> bool:
+    """抽一帧写到 destination。time_sec 为空时不定位、直接从首帧解。"""
+    command = [
+        imageio_ffmpeg.get_ffmpeg_exe(),
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-loglevel",
+        "error",
+    ]
+    if time_sec is not None:
+        # `-ss` 放在 `-i` 前是快速定位（关键帧起解）：封面不需要帧级精确。
+        command += ["-ss", f"{time_sec:.3f}"]
+    command += [
+        "-i",
+        str(source),
+        "-frames:v",
+        "1",
+        "-vf",
+        vf,
+        "-q:v",
+        str(quality),
+        "-update",
+        "1",
+        str(destination),
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and destination.is_file()
+
+
+def image_detail_score(data: bytes) -> float:
+    """图片字节的灰度标准差（0–255，32×32 缩略图上算）：越低越接近纯色。"""
+    with Image.open(io.BytesIO(data)) as image:
+        gray = image.convert("L").resize((32, 32))
+        pixels = gray.tobytes()
+    mean = sum(pixels) / len(pixels)
+    return math.sqrt(sum((pixel - mean) ** 2 for pixel in pixels) / len(pixels))
+
+
+def frame_is_flat(data: bytes) -> bool:
+    """这张封面是不是空白帧（纯白 / 纯黑 / 灰场）或泛白淡入的中间帧。
+
+    实测（生产 6036 的 81 条口播原片）：片头白闪帧的灰度标准差在 0–13，
+    白闪渐隐的泛白帧亮度 209–219、标准差 24–33、饱和度 0.05–0.06；
+    正常画面标准差 50 以上、饱和度 0.11 以上。两条判据分开写，避免
+    纯白低对比和「亮而没颜色」互相稀释。
+    """
+    with Image.open(io.BytesIO(data)) as image:
+        raw = image.convert("RGB").resize((32, 32)).tobytes()
+    pixels = [(raw[i], raw[i + 1], raw[i + 2]) for i in range(0, len(raw), 3)]
+    luma = [0.299 * r + 0.587 * g + 0.114 * b for r, g, b in pixels]
+    mean = sum(luma) / len(luma)
+    std = math.sqrt(sum((value - mean) ** 2 for value in luma) / len(luma))
+    if std < COVER_BLANK_STD_THRESHOLD:
+        return True
+    saturation = [
+        0.0 if max(r, g, b) == 0 else (max(r, g, b) - min(r, g, b)) / max(r, g, b)
+        for r, g, b in pixels
+    ]
+    return (
+        mean > COVER_WASHED_MEAN_THRESHOLD
+        and std < COVER_WASHED_STD_THRESHOLD
+        and sum(saturation) / len(saturation) < COVER_WASHED_SAT_THRESHOLD
+    )
+
+
+def _pick_video_cover_frame(
+    source: Path,
+    destination: Path,
+    *,
+    vf: str,
+    quality: int,
+) -> bool:
+    """挑一帧不是空白的画面当封面，挑不到才回退首帧。
+
+    首帧经常是片头白闪 / 淡入帧（实测 6036 有 11/81 条），所以先按视频时长
+    的 10%、25%、50%、75% 依次抽帧，第一张不空白的直接用；全是空白就留
+    细节最多的那张。时长探测失败（坏文件 / 探测超时）或候选帧全抽不出来
+    时，仍按老口径取首帧；仍失败返回 False。
+    """
+    deadline = time.monotonic() + COVER_FRAME_BUDGET_SEC
+    duration = _duration_of(source)
+    if duration is not None:
+        with tempfile.TemporaryDirectory(prefix="cover-frame-") as folder:
+            best: tuple[float, bytes] | None = None
+            for index, moment in enumerate(_cover_seek_times(duration)):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                candidate = Path(folder) / f"frame-{index}.jpg"
+                if not _run_ffmpeg_frame(
+                    source,
+                    candidate,
+                    time_sec=moment,
+                    vf=vf,
+                    quality=quality,
+                    timeout=min(15.0, remaining),
+                ):
+                    continue
+                data = candidate.read_bytes()
+                try:
+                    flat = frame_is_flat(data)
+                except (OSError, SyntaxError, ValueError):
+                    continue
+                if not flat:
+                    destination.write_bytes(data)
+                    return True
+                score = image_detail_score(data)
+                if best is None or score > best[0]:
+                    best = (score, data)
+            if best is not None:
+                destination.write_bytes(best[1])
+                return True
+    remaining = deadline - time.monotonic()
+    return _run_ffmpeg_frame(
+        source,
+        destination,
+        time_sec=None,
+        vf=vf,
+        quality=quality,
+        timeout=min(15.0, max(1.0, remaining)),
+    )
+
+
 def create_preview(source: Path, destination: Path, kind: str) -> bool:
     # 文本没有缩略图：卡片按 `textExcerpt` 画文字卡。`cover_key` 恒为空，
     # 前端必须按 `previewUrl === null` 跳过 `/thumbnail`，否则每张卡一次 404。
@@ -293,33 +473,18 @@ def create_preview(source: Path, destination: Path, kind: str) -> bool:
             # 引用的字节，库里却没有对应行。
             return False
         return True
-    try:
-        result = subprocess.run(
-            [
-                imageio_ffmpeg.get_ffmpeg_exe(),
-                "-y",
-                "-loglevel",
-                "error",
-                "-i",
-                str(source),
-                "-frames:v",
-                "1",
-                "-vf",
-                "scale=w='min(720,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease",
-                "-q:v",
-                "2",
-                "-update",
-                "1",
-                str(destination),
-            ],
-            capture_output=True,
-            timeout=30,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        # 首帧抽取超时 / ffmpeg 起不来：返回 False，让调用方记「这个文件没有
-        # 缩略图」，而不是把整条入库打成 500。
-        return False
-    return result.returncode == 0
+    # 首帧可能是片头白闪 / 淡入帧：交给 picker 挑一帧有内容的画面，挑不到
+    # 再回退首帧。超时 / ffmpeg 起不来都返回 False，让调用方记「这个文件
+    # 没有缩略图」，而不是把整条入库打成 500。
+    return _pick_video_cover_frame(
+        source,
+        destination,
+        vf=(
+            "scale=w='min(720,iw)':h='min(1280,ih)'"
+            ":force_original_aspect_ratio=decrease"
+        ),
+        quality=2,
+    )
 
 
 def create_large_preview(source: Path, destination: Path) -> bool:
@@ -332,7 +497,7 @@ def create_large_preview(source: Path, destination: Path) -> bool:
     **原图不动**：只读原图、另写一份派生。原图是 9MB 的 PNG，
     直接给前端就是「悬停一次拉 9MB」；缩到 1280 长边后是几百 KB。
 
-    视频走 ffmpeg 抽帧（第一帧），与封面同口径；音频 / 文本没有画面，
+    视频抽代表帧（避开片头空白帧），与封面同口径；音频 / 文本没有画面，
     返回 False 让调用方明确说「这张没有预览」。
     """
     if destination.exists():
@@ -351,35 +516,16 @@ def create_large_preview(source: Path, destination: Path) -> bool:
             # 不是服务端故障。抛出去会让取件端点变成 500。
             return False
         return True
-    try:
-        result = subprocess.run(
-            [
-                imageio_ffmpeg.get_ffmpeg_exe(),
-                "-y",
-                "-loglevel",
-                "error",
-                "-i",
-                str(source),
-                "-frames:v",
-                "1",
-                "-vf",
-                (
-                    f"scale=w='min({LARGE_PREVIEW_MAX_EDGE},iw)'"
-                    f":h='min({LARGE_PREVIEW_MAX_EDGE},ih)'"
-                    ":force_original_aspect_ratio=decrease"
-                ),
-                "-q:v",
-                "3",
-                "-update",
-                "1",
-                str(destination),
-            ],
-            capture_output=True,
-            timeout=30,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return result.returncode == 0
+    return _pick_video_cover_frame(
+        source,
+        destination,
+        vf=(
+            f"scale=w='min({LARGE_PREVIEW_MAX_EDGE},iw)'"
+            f":h='min({LARGE_PREVIEW_MAX_EDGE},ih)'"
+            ":force_original_aspect_ratio=decrease"
+        ),
+        quality=3,
+    )
 
 
 def create_browser_preview(source: Path, destination: Path) -> bool:

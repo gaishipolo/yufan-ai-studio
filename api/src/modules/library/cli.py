@@ -8,7 +8,8 @@
   与队列里的 handler 是同一个函数（幂等：只处理 `queued`）。
 - `library repreview`：重建缺失的缩略图。原图在 `blobs/`、封面在 `previews/`，
   是两套字节一条记录；封面对象丢了原图仍然完好，但界面只剩占位与裂图。
-  默认试运行，只报告有几条需要重建。
+  默认试运行，只报告有几条需要重建。加 `--refresh-blank` 会把旧版抽帧
+  留下的空白 / 泛白视频封面一起重建（只处理旧缓存键，幂等）。
 - `library prune-blobs`：列出「对象存储里有、库里无引用」的孤儿字节；默认只报告，
   加 `--execute` 才删。保护期默认 24 小时，避免误删刚写入、尚未落库的对象。
 - `library init-tag-tree`：把存量扁平词表按内置映射归成两级（产品 → 3030/T35、
@@ -71,7 +72,12 @@ def cmd_preview_repair(args: argparse.Namespace) -> None:
     from modules.library.maintenance import run_preview_repair
 
     report = asyncio.run(
-        run_preview_repair(batch=args.batch or None, dry_run=args.dry_run, owner=args.owner)
+        run_preview_repair(
+            batch=args.batch or None,
+            dry_run=args.dry_run,
+            owner=args.owner,
+            refresh_blank=args.refresh_blank,
+        )
     )
     for line in report.lines():
         print(line)
@@ -145,7 +151,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--no-dry-run",
         dest="dry_run",
         action="store_false",
-        help="真的生成并写回存储；不传时只报告有几条缺失",
+        help="真的生成并写回存储；不传时只报告有几条缺失或空白",
     )
     previews.set_defaults(func=cmd_preview_repair, dry_run=True)
     previews.add_argument(
@@ -155,6 +161,11 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         help="最多处理多少条（0 = 用默认批大小，不会整表读进内存）",
     )
     previews.add_argument("--owner", default="", help="只修指定 owner_id 的素材")
+    previews.add_argument(
+        "--refresh-blank",
+        action="store_true",
+        help="顺带重建旧版抽帧留下的空白 / 泛白视频封面（只处理旧缓存键，幂等）",
+    )
 
     prune = actions.add_parser(
         "prune-blobs",

@@ -35,7 +35,7 @@ from core.scheduler import periodic
 from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_storage
-from infra.media_probe import create_preview
+from infra.media_probe import create_preview, frame_is_flat
 from infra.storage.base import ObjectStorage, StorageError
 from modules.library.lifecycle import LifecycleService
 from modules.library.models import LibraryAsset, LibraryDownloadJob, LibraryTag
@@ -295,7 +295,7 @@ class PreviewReport:
 
     def lines(self) -> list[str]:
         head = (
-            f"试运行：扫描 {self.scanned}，封面缺失或为空 {self.pending}"
+            f"试运行：扫描 {self.scanned}，封面缺失或空白 {self.pending}"
             if self.dry_run
             else f"扫描 {self.scanned}，封面正常 {self.ok}，重建 {self.rebuilt}，失败 {self.broken}"
         )
@@ -305,7 +305,11 @@ class PreviewReport:
 
 
 async def run_preview_repair(
-    *, batch: int | None = None, dry_run: bool = False, owner: str = ""
+    *,
+    batch: int | None = None,
+    dry_run: bool = False,
+    owner: str = "",
+    refresh_blank: bool = False,
 ) -> PreviewReport:
     """重建「记录在、字节不在」的缩略图。
 
@@ -322,6 +326,10 @@ async def run_preview_repair(
     例如视频抽帧那次 ffmpeg 超时）——两者都要重建。`kind` 只扫 `image` / `video`：
     音频与文本没有封面（自己的 `sha256` 为空），给它重建会把别人的图写到
     `previews/<空摘要>` 上去。
+
+    `refresh_blank=True` 额外扫视频封面：只处理**旧缓存键**（抽帧策略换代前
+    写下、`cover_key` 还不是 `preview_key(sha256)` 的）里接近纯色 / 泛白
+    淡入的封面。新键封面已经是代表帧，不再重读，所以重复跑是幂等的。
 
     `--dry-run` 只探测不写，用来先回答「到底有几条」。
     """
@@ -348,6 +356,14 @@ async def run_preview_repair(
             report.scanned += 1
             try:
                 intact = bool(row.cover_key) and await storage.exists(row.cover_key)
+                if (
+                    intact
+                    and refresh_blank
+                    and row.kind == "video"
+                    and row.sha256
+                    and row.cover_key != preview_key(row.sha256)
+                ):
+                    intact = not await _is_flat_cover(storage, row.cover_key)
             except StorageError:
                 # 探测本身失败（权限、网关）：记成失败继续下一条，别让一条坏账号
                 # 把整轮修复停住——这正是要来修「裂图」的人最不想看到的。
@@ -477,6 +493,15 @@ async def run_tag_tree_init(
         if report.changed and not dry_run:
             await session.commit()
     return report
+
+
+async def _is_flat_cover(storage: ObjectStorage, key: str) -> bool:
+    """读回封面字节判断是不是空白 / 泛白帧；解码失败也当成该重建。"""
+    data = await storage.get(key)
+    try:
+        return frame_is_flat(data)
+    except (OSError, SyntaxError, ValueError):
+        return True
 
 
 async def _rebuild_cover(storage: ObjectStorage, row: LibraryAsset) -> str:
