@@ -16,10 +16,11 @@ describe('TagChipPicker · 选中态', () => {
     expect(selected).toHaveAttribute('aria-pressed', 'true');
     expect(idle).toHaveAttribute('aria-pressed', 'false');
     expect(selected.className).toContain('bg-primary');
-    expect(selected.className).toContain('text-white');
+    expect(selected.className).toContain('text-canvas');
+    expect(selected.className).not.toContain('text-white');
     expect(selected.querySelector('svg')).not.toBeNull();
     expect(idle.className).toContain('bg-panel-soft');
-    expect(idle.className).not.toContain('text-white');
+    expect(idle.className).not.toContain('text-canvas');
     expect(idle.querySelector('svg')).toBeNull();
   });
 
