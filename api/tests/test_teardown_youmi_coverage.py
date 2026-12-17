@@ -1173,7 +1173,11 @@ def test_youmi_env_and_launch_browser(
     calls: list[tuple[Any, Any]] = []
     monkeypatch.setattr(a.subprocess, "Popen", lambda args, **kwargs: calls.append((args, kwargs)))
     assert a._launch_browser() is True
-    assert calls and any("--remote-debugging-port=9421" in arg for arg in calls[0][0])
+    launched = calls[0][0]
+    assert any("--remote-debugging-port=9421" in arg for arg in launched)
+    # 生产专用 Chrome 无 GPU 环境会因 GPU 进程 0xC0000005 崩溃：这两个开关必须带上
+    assert "--disable-gpu" in launched
+    assert "--disable-software-rasterizer" in launched
 
     def boom(*args: Any, **kwargs: Any) -> Any:
         raise OSError("nope")

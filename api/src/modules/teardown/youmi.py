@@ -569,6 +569,11 @@ def _launch_browser() -> bool:
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-blink-features=AutomationControlled",
+            # 生产 2026-12-17 实测：专用 Chrome 启动后 GPU 进程立刻以 0xC0000005
+            # 退出、Network service 跟着崩，CDP 还没对外监听就已退出。这台机器
+            # 没有可用 GPU，禁用硬件加速与软件光栅化后浏览器才能稳定存活。
+            "--disable-gpu",
+            "--disable-software-rasterizer",
             "https://console.youshu.youcloud.com/workbench",
         ]
         kwargs: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
