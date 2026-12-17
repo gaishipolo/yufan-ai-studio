@@ -46,6 +46,7 @@ class FrameReferenceInfo:
     status: str
     batch_status: str
     expires_at: datetime | None = None
+    batch_id: str = ""
 
 
 @runtime_checkable
@@ -54,6 +55,18 @@ class FrameReferenceResolver(Protocol):
         self, session: AsyncSession, actor_id: str, ids: Sequence[str]
     ) -> Mapping[str, FrameReferenceInfo]:
         """按 id 批量返回候选帧信息；不存在/已删除的 id 不出现在结果里。"""
+        ...
+
+    async def claim_batch_costs(
+        self, session: AsyncSession, batch_ids: Sequence[str], task_id: str
+    ) -> set[str]:
+        """把尚未归属的截帧批次费用归给 task_id（只认第一条使用它的视频任务）。"""
+        ...
+
+    async def cost_image_job_ids_by_task(
+        self, session: AsyncSession, task_ids: Sequence[str]
+    ) -> Mapping[str, tuple[str, ...]]:
+        """已归给这些视频任务的截帧批次 → 全部候选生图作业 id（含历次尝试）。"""
         ...
 
 

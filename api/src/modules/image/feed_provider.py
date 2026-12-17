@@ -48,7 +48,9 @@ _GROUPS = ("running", "completed", "failed", "attention")
 
 def _conditions(query: GenerationFeedQuery) -> list[Any]:
     """范围 / 关键词 / 只看成图：统计与列表共用同一套 where，避免两个数字。"""
-    conditions: list[Any] = []
+    # 任务中心只展示用户自己的生图作业：模板截帧候选（purpose='frame_candidate'）
+    # 是内部作业，不进生图历史，也不该以一条条独立任务刷屏（与 ImageService.list_jobs 同口径）。
+    conditions: list[Any] = [ImageJob.purpose == "user"]
     # 数据范围只在来源方自己有跨用户开关时生效。没有 `image:read:all` 的人
     # 即便被聚合方传了 scope=all，也只能看自己的生图记录。
     if not (query.can_read_all and query.scope != "mine"):

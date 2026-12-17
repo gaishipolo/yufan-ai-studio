@@ -8,9 +8,10 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import get_settings
@@ -674,5 +675,75 @@ class SpecFrameReferenceResolver:
                 status=candidate.status,
                 batch_status=batch.status,
                 expires_at=batch.expires_at,
+                batch_id=batch.id,
             )
         return out
+
+    async def claim_batch_costs(
+        self, session: AsyncSession, batch_ids: Sequence[str], task_id: str
+    ) -> set[str]:
+        """把尚未归属的批次的生图费用归给 task_id；并发下只有一个任务能认领成功。"""
+        claimed: set[str] = set()
+        for batch_id in dict.fromkeys(item for item in batch_ids if item):
+            result = cast(
+                CursorResult[Any],
+                await session.execute(
+                    update(TemplateFrameBatch)
+                    .where(
+                        TemplateFrameBatch.id == batch_id,
+                        TemplateFrameBatch.cost_task_id.is_(None),
+                    )
+                    .values(cost_task_id=task_id)
+                ),
+            )
+            if result.rowcount:
+                claimed.add(batch_id)
+        return claimed
+
+    async def cost_image_job_ids_by_task(
+        self, session: AsyncSession, task_ids: Sequence[str]
+    ) -> Mapping[str, tuple[str, ...]]:
+        """已归给这些视频任务的截帧批次 → 整批候选的生图作业 id。"""
+        wanted = [item for item in dict.fromkeys(task_ids) if item]
+        if not wanted:
+            return {}
+        batches = list(
+            (
+                await session.scalars(
+                    select(TemplateFrameBatch).where(
+                        TemplateFrameBatch.cost_task_id.in_(wanted)
+                    )
+                )
+            ).all()
+        )
+        if not batches:
+            return {}
+        candidates = list(
+            (
+                await session.scalars(
+                    select(TemplateFrameCandidate).where(
+                        TemplateFrameCandidate.batch_id.in_([b.id for b in batches])
+                    )
+                )
+            ).all()
+        )
+        jobs_by_batch: dict[str, list[str]] = {}
+        for candidate in candidates:
+            if candidate.image_job_id:
+                jobs_by_batch.setdefault(candidate.batch_id, []).append(
+                    candidate.image_job_id
+                )
+        for batch in batches:
+            # 候选行只记最近一次作业；历次失败的尝试 id 记在 inputs_json 里，一并计入。
+            for item in _input_frames(batch):
+                raw = item.get("imageJobIds")
+                if isinstance(raw, list):
+                    jobs_by_batch.setdefault(batch.id, []).extend(
+                        str(job_id) for job_id in raw if isinstance(job_id, str) and job_id
+                    )
+        out: dict[str, list[str]] = {}
+        for batch in batches:
+            task_id = batch.cost_task_id or ""
+            if task_id:
+                out.setdefault(task_id, []).extend(jobs_by_batch.get(batch.id, []))
+        return {task_id: tuple(dict.fromkeys(ids)) for task_id, ids in out.items()}

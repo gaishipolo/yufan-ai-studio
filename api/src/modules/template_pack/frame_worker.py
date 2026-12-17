@@ -200,6 +200,15 @@ async def _submit_pending(session: AsyncSession, batch: TemplateFrameBatch) -> N
             candidate.status = "queued"
             candidate.image_job_id = job_id
             candidate.error = ""
+            # 候选行只保留最近一次作业；历次尝试的作业 id 一并记进批次输入，
+            # 视频任务合并截帧费用时才能把重试前的花费也算进去。
+            job_ids = item.get("imageJobIds")
+            if not isinstance(job_ids, list):
+                job_ids = []
+                item["imageJobIds"] = job_ids
+            if job_id not in job_ids:
+                job_ids.append(job_id)
+                changed_inputs = True
     if changed_inputs:
         batch.inputs_json = json.dumps(inputs, ensure_ascii=False)
     await session.flush()

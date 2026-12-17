@@ -342,6 +342,10 @@ class TemplateFrameBatch(Base, UUIDMixin, TimestampMixin):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: 截帧生图费用归属的视频任务 id：只归第一条使用该批次的视频任务；NULL = 尚未归属
+    cost_task_id: Mapped[str | None] = mapped_column(
+        String(32), nullable=True, index=True
+    )
 
 
 class TemplateFrameCandidate(Base, UUIDMixin, TimestampMixin):

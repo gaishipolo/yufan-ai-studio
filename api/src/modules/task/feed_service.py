@@ -37,7 +37,13 @@ from modules.task.feed_schema import (
 )
 from modules.task.models import VideoTask
 from modules.task.schema import TaskListQuery
-from modules.task.service import TaskService, cost_out, load_costs, merge_tags
+from modules.task.service import (
+    TaskService,
+    cost_out,
+    load_costs,
+    load_video_costs,
+    merge_tags,
+)
 
 logger = get_logger(__name__)
 
@@ -171,7 +177,10 @@ async def list_feed(
         # 一页一次把派生任务查出来（去字幕版的进度要显示在卡片上），
         # 别在卡片里逐个请求：48 张卡就是 48 次数据库往返。
         variants = await service.subtitle_variants([row.id for row in rows])
-        video_costs = await load_costs(source="video", task_ids=[row.id for row in rows])
+        video_costs = await load_video_costs(
+            task_ids=[row.id for row in rows],
+            session=getattr(service, "session", None),
+        )
         for index, row in enumerate(rows):
             video = service.to_out(row, favorited=row.id in favorites)
             video.subtitle_erase = variants.get(row.id)

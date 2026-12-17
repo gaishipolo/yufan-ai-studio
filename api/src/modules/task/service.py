@@ -36,7 +36,11 @@ from core.library_refs import normalize_reference_ids, resolve_reference_images
 from core.library_text import dumps_text_refs, freeze_text_refs
 from core.logging import get_logger
 from core.ports.billing import TaskCost, billing
-from core.ports.frame_candidates import FrameReferenceInfo, get_frame_reference_resolver
+from core.ports.frame_candidates import (
+    FrameReferenceInfo,
+    get_frame_reference_resolver,
+    has_frame_reference_resolver,
+)
 from core.ports.library_lookup import (
     LibraryAssetKind,
     LibraryAssetRef,
@@ -163,6 +167,73 @@ async def load_costs(*, source: str, task_ids: Sequence[str]) -> dict[str, TaskC
             exc_info=True,
         )
         return {}
+
+
+def merge_task_costs(base: TaskCost | None, extras: Sequence[TaskCost]) -> TaskCost | None:
+    """把截帧生图费用并入视频任务花费（只影响展示，不改计费流水）。
+
+    流水仍分别记在视频与各自的截帧生图作业上；用量看板直接按流水求和，
+    不会因为视频任务多展示了一段并入金额就重复计费。
+    """
+    components = [item for item in (base, *extras) if item is not None]
+    if not components:
+        return None
+    if base is not None and not any(item.amount_fen is not None for item in extras):
+        # 没有可并入的截帧金额：保持视频自身口径（unknown/estimate/free 交给 cost_out）
+        return base
+    known = [item for item in components if item.amount_fen is not None]
+    if not known:
+        return base
+    converted = any(item.converted for item in known)
+    kinds = {item.kind for item in known if item.kind is not None}
+    kind = next(iter(kinds)) if len(kinds) == 1 else ("credits" if converted else "money")
+    moments = [item.occurred_at for item in known if item.occurred_at is not None]
+    return TaskCost(
+        amount_fen=sum(item.amount_fen or 0 for item in known),
+        state="settled",
+        kind=kind,
+        converted=converted,
+        refunded_fen=sum(item.refunded_fen for item in components),
+        occurred_at=max(moments) if moments else None,
+    )
+
+
+async def load_frame_cost_components(
+    session: AsyncSession | None, task_ids: Sequence[str]
+) -> dict[str, list[TaskCost]]:
+    """已归属到这些视频任务的截帧批次费用 → 视频任务 id → 各生图作业花费。"""
+    if session is None or not task_ids or not has_frame_reference_resolver():
+        return {}
+    try:
+        links = await get_frame_reference_resolver().cost_image_job_ids_by_task(
+            session, task_ids
+        )
+    except Exception:  # noqa: BLE001 - 费用归属是次要数据，读不出来按不并入处理
+        logger.warning("读取截帧生图费用归属失败 count=%d", len(task_ids), exc_info=True)
+        return {}
+    job_ids = sorted({job_id for ids in links.values() for job_id in ids if job_id})
+    if not job_ids:
+        return {}
+    image_costs = await load_costs(source="image", task_ids=job_ids)
+    out: dict[str, list[TaskCost]] = {}
+    for task_id, ids in links.items():
+        components = [image_costs[job_id] for job_id in ids if job_id in image_costs]
+        if components:
+            out[task_id] = components
+    return out
+
+
+async def load_video_costs(
+    *, task_ids: Sequence[str], session: AsyncSession | None = None
+) -> dict[str, TaskCost]:
+    """视频任务花费：视频自身流水 + 已归给它的截帧生图费用（仅展示口径）。"""
+    costs = await load_costs(source="video", task_ids=task_ids)
+    components = await load_frame_cost_components(session, task_ids)
+    for task_id, extras in components.items():
+        merged = merge_task_costs(costs.get(task_id), extras)
+        if merged is not None:
+            costs[task_id] = merged
+    return costs
 
 #: 去字幕模型的 id（驱动里同名常量；这里只用它写库与解析规格）
 DESUBTITLE_MODEL_ID = "libtv-subtitle-eraser"
@@ -941,10 +1012,29 @@ class TaskService:
             # 提交后被在途上限淘汰：任务行已删，刚复制的帧快照一并清掉。
             await _delete_storage_keys(copied_frame_keys)
             raise
+        if frame_infos:
+            # 放在在途淘汰之后：被删掉的任务不能占着批次费用；失败也不阻断派发。
+            await self._claim_frame_costs(task.id, frame_infos)
         # 一行完成「入队 + 幂等键 + 超时 + 后续轮询编排」
         await self._dispatch(task)
         logger.info("任务已创建并入队 id=%s author=%s model=%s", task.id, actor.id, spec.id)
         return task
+
+    async def _claim_frame_costs(
+        self, task_id: str, frame_infos: Sequence[FrameReferenceInfo]
+    ) -> None:
+        """把截帧批次的生图费用归给第一条使用它的视频任务；失败只留痕，不阻断任务。"""
+        batch_ids = [info.batch_id for info in frame_infos if info.batch_id]
+        if not batch_ids or not has_frame_reference_resolver():
+            return
+        try:
+            await get_frame_reference_resolver().claim_batch_costs(
+                self.session, batch_ids, task_id
+            )
+            await self.session.commit()
+        except Exception:  # noqa: BLE001 - 费用归属是次要数据，失败不能影响任务创建/派发
+            logger.warning("截帧生图费用归属失败 task=%s", task_id, exc_info=True)
+            await self.session.rollback()
 
     async def create_desubtitle(self, task_id: str, actor: CurrentUser) -> VideoTask:
         """给一条已完成的视频派生「去字幕版」。
@@ -1597,8 +1687,12 @@ class TaskService:
     async def _cost_out(
         self, *, source: str, task_id: str, billing_mode: str | None
     ) -> TaskCostOut:
-        """单条花费。批量场景用 `load_costs` + `cost_out`，不要逐条走这里。"""
-        costs = await load_costs(source=source, task_ids=[task_id])
+        """单条花费。批量场景用 `load_video_costs` / `load_costs` + `cost_out`，不要逐条走这里。"""
+        session = getattr(self, "session", None)
+        if source == "video":
+            costs = await load_video_costs(task_ids=[task_id], session=session)
+        else:
+            costs = await load_costs(source=source, task_ids=[task_id])
         return cost_out(costs.get(task_id), billing_mode=billing_mode)
 
     async def subtitle_variants(self, task_ids: Sequence[str]) -> dict[str, TaskVariantOut]:
@@ -1639,7 +1733,10 @@ class TaskService:
         for out in outs:
             out.subtitle_erase = variants.get(out.id)
         # 一页一次批量取花费：逐条查就是 24 次端口往返。
-        costs = await load_costs(source="video", task_ids=[task.id for task in tasks])
+        costs = await load_video_costs(
+            task_ids=[task.id for task in tasks],
+            session=getattr(self, "session", None),
+        )
         for out, task in zip(outs, tasks, strict=True):
             out.cost = cost_out(costs.get(task.id), billing_mode=task.billing_mode)
         # 同理：素材标签也是一页一次，不逐条查。
