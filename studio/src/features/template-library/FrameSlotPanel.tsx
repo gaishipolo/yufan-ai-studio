@@ -15,7 +15,13 @@ import {
   useRetryFrameBatch,
   useSelectFrameBatch,
 } from '@/entities/template-spec/api/spec.queries';
-import { Button, ConfirmDialog, CoverImage } from '@/shared/ui';
+import {
+  Button,
+  ConfirmDialog,
+  CoverImage,
+  HoverPreview,
+  useHoverPreviewArmed,
+} from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import type { ManualSlotValues } from './randomness';
 import {
@@ -95,52 +101,74 @@ function CandidateTile({
 }) {
   const canLoad = candidate.status === 'succeeded' && !disabled;
   const image = useFrameCandidateImage(specKey, batchId, candidate.id, canLoad);
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const label = `第 ${frameIndex + 1} 帧候选 ${(candidate.candidateIndex ?? 0) + 1}`;
   const failed = candidate.status === 'failed';
   const ready = candidate.status === 'succeeded';
+  /* 缩略图只有几十像素，看不清要选哪张；悬停够久浮出同一张的大图。
+     图片字节已经为缩略图取回（同一个 object URL），不额外发请求。 */
+  const previewArmed = useHoverPreviewArmed(pointer && canLoad ? candidate.id : null);
   return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={selected}
-      disabled={disabled || !ready}
-      title={
-        failed
-          ? candidate.error || '候选帧生成失败'
-          : ready
-            ? selected
-              ? '已选中'
-              : '选择这张候选帧'
-            : '候选帧生成中'
-      }
-      onClick={onSelect}
-      className={cn(
-        'group relative flex flex-col overflow-hidden rounded-lg border bg-panel text-left transition-all',
-        'disabled:cursor-not-allowed disabled:opacity-70',
-        selected
-          ? 'border-primary ring-2 ring-primary/40'
-          : 'border-line-soft hover:border-primary-line',
-      )}
-    >
-      <CoverImage
-        src={image.url}
-        seed={candidate.id}
-        alt={`${label} 预览`}
-        className="aspect-[4/3] w-full"
-      />
-      <span className="flex items-center justify-between gap-1 px-1.5 py-1 text-micro">
-        <span className="truncate text-ink-soft">候选 {(candidate.candidateIndex ?? 0) + 1}</span>
-        {failed ? (
-          <span className="shrink-0 text-danger">失败</span>
-        ) : ready ? (
-          <span className={cn('shrink-0', selected ? 'text-primary-deep' : 'text-ink-mute')}>
-            {selected ? '已选' : '选择'}
-          </span>
-        ) : (
-          <span className="shrink-0 text-ink-mute">生成中</span>
+    <>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={selected}
+        disabled={disabled || !ready}
+        title={
+          failed
+            ? candidate.error || '候选帧生成失败'
+            : ready
+              ? selected
+                ? '已选中'
+                : '选择这张候选帧'
+              : '候选帧生成中'
+        }
+        onClick={onSelect}
+        onMouseEnter={event => {
+          if (!canLoad) return;
+          setPointer({ x: event.clientX, y: event.clientY });
+        }}
+        onMouseMove={event => {
+          if (!canLoad) return;
+          setPointer({ x: event.clientX, y: event.clientY });
+        }}
+        onMouseLeave={() => setPointer(null)}
+        className={cn(
+          'group relative flex flex-col overflow-hidden rounded-lg border bg-panel text-left transition-all',
+          'disabled:cursor-not-allowed disabled:opacity-70',
+          selected
+            ? 'border-primary ring-2 ring-primary/40'
+            : 'border-line-soft hover:border-primary-line',
         )}
-      </span>
-    </button>
+      >
+        <CoverImage
+          src={image.url}
+          seed={candidate.id}
+          alt={`${label} 预览`}
+          className="aspect-[4/3] w-full"
+        />
+        <span className="flex items-center justify-between gap-1 px-1.5 py-1 text-micro">
+          <span className="truncate text-ink-soft">候选 {(candidate.candidateIndex ?? 0) + 1}</span>
+          {failed ? (
+            <span className="shrink-0 text-danger">失败</span>
+          ) : ready ? (
+            <span className={cn('shrink-0', selected ? 'text-primary-deep' : 'text-ink-mute')}>
+              {selected ? '已选' : '选择'}
+            </span>
+          ) : (
+            <span className="shrink-0 text-ink-mute">生成中</span>
+          )}
+        </span>
+      </button>
+      <HoverPreview
+        src={previewArmed && canLoad ? image.url : undefined}
+        name={label}
+        width={candidate.width}
+        height={candidate.height}
+        pointer={pointer}
+      />
+    </>
   );
 }
 

@@ -71,3 +71,12 @@ export type { PanelProps, PanelHeaderProps } from './Panel';
 export { BrandMark } from './BrandMark';
 
 export { Toaster } from './Toaster';
+
+export {
+  HoverPreview,
+  HOVER_PREVIEW_DELAY_MS,
+  HOVER_PREVIEW_MAX_HEIGHT,
+  HOVER_PREVIEW_WIDTH,
+} from './HoverPreview';
+export type { HoverPreviewProps } from './HoverPreview';
+export { useHoverPreviewArmed } from './useHoverPreview';

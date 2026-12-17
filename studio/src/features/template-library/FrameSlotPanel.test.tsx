@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -8,6 +8,7 @@ import type {
   SpecSlotOut,
   SpecVersionOut,
 } from '@/shared/api/schema';
+import { HOVER_PREVIEW_DELAY_MS } from '@/shared/ui/HoverPreview';
 import { FrameSlotPanel, type FrameSlotPanelProps } from './FrameSlotPanel';
 import {
   frameBatchStorageKey,
@@ -427,3 +428,80 @@ describe('FrameSlotPanel：生成 / 轮询 / 恢复 / 选择', () => {
     expect(batchChanges.at(-1)).toBeNull();
   });
 });
+
+describe('FrameSlotPanel · 候选帧悬浮大图', () => {
+  function renderWithBatch(batch = makeBatch(), initialSelections: Record<string, string> = {}) {
+    hoisted.state.batch = batch;
+    sessionStorage.setItem(storageKey, batch.id);
+    render(<Harness initialSelections={initialSelections} />);
+    return screen.getByRole('button', {name: '第 1 帧候选 1'});
+  }
+
+  it('悬停候选缩略图延迟后浮出大图，移开就撤掉', async () => {
+    vi.useFakeTimers();
+    try {
+      const thumb = renderWithBatch();
+      expect(screen.queryByAltText('第 1 帧候选 1')).not.toBeInTheDocument();
+
+      fireEvent.mouseEnter(thumb, {clientX: 200, clientY: 200});
+      /* 延迟没到之前不出图（快速划过不闪烁） */
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS - 1);
+      expect(screen.queryByAltText('第 1 帧候选 1')).not.toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(1);
+      const preview = screen.getByAltText('第 1 帧候选 1');
+      expect(preview).toHaveAttribute('src', 'blob:candidate-image');
+      expect(document.querySelector('.pointer-events-none')).not.toBeNull();
+
+      fireEvent.mouseLeave(thumb);
+      expect(screen.queryByAltText('第 1 帧候选 1')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('浮层出现后点缩略图仍然触发选择', async () => {
+    vi.useFakeTimers();
+    try {
+      const thumb = renderWithBatch();
+      fireEvent.mouseEnter(thumb, {clientX: 200, clientY: 200});
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
+      expect(screen.getByAltText('第 1 帧候选 1')).toBeInTheDocument();
+      fireEvent.click(thumb);
+      expect(hoisted.state.calls.select).toEqual([
+        {batchId: 'b1', selections: {frame_1: 'c1'}},
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('鼠标快速划过不出图', async () => {
+    vi.useFakeTimers();
+    try {
+      const thumb = renderWithBatch();
+      fireEvent.mouseEnter(thumb, {clientX: 200, clientY: 200});
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS - 50);
+      fireEvent.mouseLeave(thumb);
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
+      expect(screen.queryByAltText('第 1 帧候选 1')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('过期批次的候选不出悬浮大图', async () => {
+    vi.useFakeTimers();
+    try {
+      const thumb = renderWithBatch(
+        makeBatch({id: 'b-expired', expiresAt: '2020-01-01T00:00:00Z'}),
+        {frame_1: 'c1'},
+      );
+      fireEvent.mouseEnter(thumb, {clientX: 200, clientY: 200});
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
+      expect(screen.queryByAltText('第 1 帧候选 1')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
