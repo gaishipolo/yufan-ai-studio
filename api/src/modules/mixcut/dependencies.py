@@ -116,6 +116,22 @@ MixcutOrderVideoAccessDep = Annotated[
         )
     ),
 ]
+
+#: 混剪素材缩略图：任务中心 / 审片卡片也会展示 picks 原片封面，因此除素材库读权限外，
+#: 只要持有任一混剪读入口（工单读 / 全局工单读 / 审片）也可以取缩略图；
+#: 视频流仍只给 `mixcut:asset:read`（播放器只在素材页/详情用）。
+MixcutThumbnailReadDep = Annotated[
+    CurrentUser,
+    Depends(
+        require(
+            "mixcut:asset:read",
+            "mixcut:order:read",
+            "mixcut:order:read:any",
+            "mixcut:review",
+            mode="any",
+        )
+    ),
+]
 MixcutOrderUpdateDep = Annotated[CurrentUser, Depends(require("mixcut:order:update"))]
 MixcutReviewDep = Annotated[CurrentUser, Depends(require("mixcut:review"))]
 #: 口播词表只读展示：没有通用 `ops:read`，复用 Ops 页与混剪的既有权限码（任一）。

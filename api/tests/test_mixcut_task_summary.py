@@ -36,6 +36,7 @@ SUMMARY_KEYS = {
     "renderingCount",
     "failedCount",
     "firstApprovedLibraryAssetId",
+    "coverUrls",
     "error",
     "latestErrorCode",
     "createdAt",
@@ -61,12 +62,13 @@ def _insert_order(
     reviewer_id: str,
     status: str,
     cut_statuses: list[str] = (),
+    cut_picks: list[list[dict]] | None = None,
     cut_count: int | None = None,
     title: str | None = None,
     created_at: datetime | None = None,
     error: str = "",
 ) -> tuple[str, list[str]]:
-    """直接落一行工单 + 若干 cut（summary 只读，不需要真实 picks）。"""
+    """直接落一行工单 + 若干 cut（cut_picks 可选：封面用例需要 picks）。"""
     order_id = uuid.uuid4().hex
     cut_ids = [uuid.uuid4().hex for _ in cut_statuses]
 
@@ -97,13 +99,47 @@ def _insert_order(
                         index=index,
                         status=cut_status,
                         seed=f"summary-seed:{index}",
-                        picks=[],
+                        picks=cut_picks[index] if cut_picks else [],
                     )
                 )
             await session.commit()
 
     asyncio.run(insert())
     return order_id, cut_ids
+
+
+def _insert_cover_asset(library_asset_id: str, *, has_cover: bool) -> str:
+    """插一条混剪素材引用 + 投影（只用于卡片封面测试）。"""
+    from modules.mixcut.models import MixcutAsset, MixcutAssetProjection
+
+    reference_id = uuid.uuid4().hex
+
+    async def insert() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                MixcutAsset(
+                    id=reference_id,
+                    library_asset_id=library_asset_id,
+                    product_id="prod_cover",
+                    folder_id="",
+                    category_id=None,
+                    created_by="tester",
+                )
+            )
+            session.add(
+                MixcutAssetProjection(
+                    library_asset_id=library_asset_id,
+                    name="封面素材",
+                    kind="video",
+                    has_cover=has_cover,
+                    valid=True,
+                    library_state="active",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(insert())
+    return reference_id
 
 
 def _insert_review(
@@ -296,6 +332,48 @@ def test_summary_rejects_status_and_phase_together(client: TestClient) -> None:
         params={"status": "draft"},
         headers=owner_h,
     ).status_code == 200
+
+
+def test_summary_includes_up_to_three_pick_covers(client: TestClient) -> None:
+    """summary.coverUrls：取当前页各单 picks 的原片缩略图（最多 3 张），无封面/失效/无引用跳过。"""
+    owner, owner_h = _owner(client)
+    reviewer, _ = _owner(client)
+    suffix_now = suffix()
+    lib_ids = [f"lib_cov_{suffix_now}_{i}" for i in range(5)]
+    refs = [_insert_cover_asset(lib, has_cover=True) for lib in lib_ids[:4]]
+    _insert_cover_asset(lib_ids[4], has_cover=False)
+
+    covered_id, _ = _insert_order(
+        owner_id=owner["id"],
+        reviewer_id=reviewer["id"],
+        status="pending_review",
+        cut_statuses=["pending_review", "pending_review"],
+        cut_picks=[
+            [{"assetId": lib_ids[0]}, {"assetId": lib_ids[1]}],
+            [{"assetId": lib_ids[2]}, {"assetId": lib_ids[3]}, {"assetId": lib_ids[4]}],
+        ],
+    )
+
+    data = _get(client, owner_h, mine=True, pageSize=50)
+    item = next(i for i in data["items"] if i["id"] == covered_id)
+    assert item["coverUrls"] == [
+        f"/api/v1/mixcut/assets/{refs[0]}/thumbnail",
+        f"/api/v1/mixcut/assets/{refs[1]}/thumbnail",
+        f"/api/v1/mixcut/assets/{refs[2]}/thumbnail",
+    ]
+
+    no_cover_id, _ = _insert_order(
+        owner_id=owner["id"],
+        reviewer_id=reviewer["id"],
+        status="pending_review",
+        cut_statuses=["pending_review"],
+        cut_picks=[[{"assetId": lib_ids[4]}]],
+    )
+    data2 = _get(client, owner_h, mine=True, pageSize=50)
+    other = next(i for i in data2["items"] if i["id"] == no_cover_id)
+    assert other["coverUrls"] == []
+    assert item["coverUrls"]
+    assert all(u.startswith("/api/v1/mixcut/assets/") for u in item["coverUrls"])
 
 
 def test_summary_phase_filter_pagination_and_sort(client: TestClient) -> None:

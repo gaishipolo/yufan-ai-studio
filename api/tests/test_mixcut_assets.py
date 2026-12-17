@@ -2807,10 +2807,21 @@ def test_mixcut_referenced_media_readable_by_other_mixcut_user(client: TestClien
     wrong = client.get(f"{API}/mixcut/assets/{asset_id}/stream", headers=other_headers)
     assert wrong.status_code == 404
 
-    # 没有 mixcut:asset:read 的账号仍拿不到混剪媒体
+    # 没有任何混剪权限的账号仍拿不到混剪媒体
     _, no_perm = make_user(client, admin, [])
     denied = client.get(f"{API}/mixcut/assets/{ref['id']}/thumbnail", headers=no_perm)
     assert denied.status_code == 403
+
+    # 任务中心 / 审片卡片：只有审片权限的账号也能取缩略图（封面），视频流仍只给素材读
+    _, reviewer = make_user(client, admin, ["mixcut:review"])
+    thumb_by_reviewer = client.get(
+        f"{API}/mixcut/assets/{ref['id']}/thumbnail", headers=reviewer
+    )
+    assert thumb_by_reviewer.status_code == 200, thumb_by_reviewer.text
+    stream_by_reviewer = client.get(
+        f"{API}/mixcut/assets/{ref['id']}/stream", headers=reviewer
+    )
+    assert stream_by_reviewer.status_code == 403
 
 
 def test_mixcut_segment_counts_follow_config_order(client: TestClient) -> None:

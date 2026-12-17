@@ -22,7 +22,8 @@ ADR-0015 让混剪候选池、手动补充、产品墙预览与分类按操作�
    不再直接引用资产库受保护地址，改走**混剪专用读取通道**：
    - `GET /mixcut/assets/{reference_id}/thumbnail`
    - `GET /mixcut/assets/{reference_id}/stream`
-   两者要求 `mixcut:asset:read`，按**引用 id**（`MixcutAsset.id`）定位混剪素材行，再把其 `library_asset_id` 交给
+   stream 要求 `mixcut:asset:read`；thumbnail 额外允许任一混剪读入口（`mixcut:order:read` / `mixcut:order:read:any` / `mixcut:review`），
+   因为任务中心 / 审片卡片也要显示 picks 原片封面（2026-12-17 补充）。两者都按**引用 id**（`MixcutAsset.id`）定位混剪素材行，再把其 `library_asset_id` 交给
    `LibraryLookup.referenced_thumbnail` / `referenced_stream` 端口；只接受引用 id，直接传资产库 id 返回 404。
    实现复用 `LibraryService` 的派生流 / 缩略图逻辑（`referenced_stream` / `referenced_thumbnail`，均强制 active + 未删除；
    视频流转码失败时仅原所有者可回退原件，其余 400——与资产库 `stream()` 同一回退规则）。

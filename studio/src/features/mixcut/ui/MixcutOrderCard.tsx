@@ -50,7 +50,8 @@ export function MixcutOrderCard({
   const rejected = order.rejectedCount ?? 0;
   const rendering = order.renderingCount ?? 0;
   const queued = order.queuedCount ?? 0;
-  // 封面用 id 派生稳定种子：summary 不带 cut id，不能再按 cut 取图。
+  // 封面：summary 带最多 3 张 picks 原片缩略图地址（coverUrls）；缺省时用 id 派生稳定
+  // 种子画渐变占位，不再只有色块。
   const seeds = [order.id, `${order.id}-2`, `${order.id}-3`];
 
   return (
@@ -71,7 +72,7 @@ export function MixcutOrderCard({
         className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
       >
         <div className="relative">
-          <OrderCoverStrip seeds={seeds} className="h-24 w-full" />
+          <OrderCoverStrip seeds={seeds} covers={order.coverUrls} className="h-24 w-full" />
           <Chip
             tone={PHASE_TONE[order.phase] ?? 'default'}
             className="absolute right-2 top-2"

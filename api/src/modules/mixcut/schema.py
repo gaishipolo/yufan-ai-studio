@@ -1020,6 +1020,9 @@ class MixcutOrderSummaryOut(CamelModel):
     rendering_count: int = 0
     failed_count: int = 0
     first_approved_library_asset_id: str | None = None
+    #: 卡片封面（最多 3 张）：来自成片 picks 的原片在混剪素材库里的缩略图接口地址；
+    #: 没有 picks / 原片没有封面 / 引用已移出混剪时为空，由前端回落渐变占位。
+    cover_urls: list[str] = Field(default_factory=list)
     error: str = ""
     latest_error_code: str | None = None
     created_at: UtcDateTime

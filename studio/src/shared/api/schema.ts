@@ -1895,6 +1895,7 @@ export interface MixcutOrderSummaryOut {
   renderingCount?: number;
   failedCount?: number;
   firstApprovedLibraryAssetId?: string | null;
+  coverUrls?: string[];
   error?: string;
   latestErrorCode?: string | null;
   createdAt: string;

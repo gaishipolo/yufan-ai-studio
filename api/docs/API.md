@@ -2007,6 +2007,8 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 **混剪引用素材的缩略图**
 
+任务中心 / 审片卡片也会用封面：任意混剪读入口（素材读 / 工单读 / 审片）都可取缩略图。
+
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `reference_id` | path | `string` | 是 |  |
@@ -3319,6 +3321,7 @@ code/message/stage/exitCode/stderrTail/createdAt（stderr 已脱敏且 ≤4KB）
 | `[].renderingCount` | `number` | 否 |  |
 | `[].failedCount` | `number` | 否 |  |
 | `[].firstApprovedLibraryAssetId` | `string \| null` | 否 |  |
+| `[].coverUrls` | `string[]` | 否 |  |
 | `[].error` | `string` | 否 |  |
 | `[].latestErrorCode` | `string \| null` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
@@ -10038,6 +10041,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `renderingCount` | `number` | 否 |  |
 | `failedCount` | `number` | 否 |  |
 | `firstApprovedLibraryAssetId` | `string \| null` | 否 |  |
+| `coverUrls` | `string[]` | 否 |  |
 | `error` | `string` | 否 |  |
 | `latestErrorCode` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |

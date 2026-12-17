@@ -1,6 +1,7 @@
 """任务中心/审片队列的轻量 summary：phase 派生、SQL 过滤与计数。
 
-只读查询，不装载 `cuts/picks/renders/reviews` 全量，也不复用 `_to_outs`。
+只读查询，不把 `cuts/picks/renders/reviews` 全量回传给调用方；只为卡片封面从当前页
+各单的 picks 取最多 3 个原片缩略图（不返回 picks 本身），也不复用 `_to_outs`。
 列表过滤与 `phaseCounts` 共用同一组 `phase_clause`：tab 上的数字与点进去的
 条数必须由同一份条件算出来，否则迟早出现「写 3 点进去 2 条」。
 
@@ -16,11 +17,19 @@ from sqlalchemy import case, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from core.config import get_settings
 from core.context import CurrentUser
 from core.exceptions import BadRequest
 from core.ports.org_directory import user_names
 from core.response import PageParams
-from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender, MixcutReview
+from modules.mixcut.models import (
+    MixcutAsset,
+    MixcutAssetProjection,
+    MixcutCut,
+    MixcutOrder,
+    MixcutRender,
+    MixcutReview,
+)
 from modules.mixcut.schema import (
     MixcutOrderPhase,
     MixcutOrderSummaryOut,
@@ -288,6 +297,60 @@ class MixcutOrderSummaryService:
         for order_id, _index, library_asset_id in asset_rows:
             first_asset.setdefault(str(order_id), str(library_asset_id))
 
+        # 卡片封面：从当前页各单的 picks 取前 3 个原片，映射到混剪素材库里有封面的引用。
+        # 只读当前页、每单最多 3 个，不把 picks 回传给列表；没有封面/引用已移出混剪
+        # 时缺省，由前端回落渐变占位。
+        pick_assets: dict[str, list[str]] = {}
+        pick_rows = (
+            await self.session.execute(
+                select(MixcutCut.order_id, MixcutCut.index, MixcutCut.picks)
+                .where(MixcutCut.order_id.in_(order_ids))
+                .order_by(MixcutCut.order_id, MixcutCut.index)
+            )
+        ).all()
+        for order_id, _index, picks in pick_rows:
+            bucket = pick_assets.setdefault(str(order_id), [])
+            if len(bucket) >= 3:
+                continue
+            for pick in picks or []:
+                if not isinstance(pick, dict):
+                    continue
+                asset_id = str(pick.get("assetId") or pick.get("asset_id") or "")
+                if asset_id and asset_id not in bucket:
+                    bucket.append(asset_id)
+                if len(bucket) >= 3:
+                    break
+        wanted_assets = sorted({aid for ids in pick_assets.values() for aid in ids})
+        ref_by_asset: dict[str, str] = {}
+        if wanted_assets:
+            ref_rows = (
+                await self.session.execute(
+                    select(MixcutAsset.library_asset_id, MixcutAsset.id)
+                    .join(
+                        MixcutAssetProjection,
+                        MixcutAssetProjection.library_asset_id
+                        == MixcutAsset.library_asset_id,
+                    )
+                    .where(
+                        MixcutAsset.library_asset_id.in_(wanted_assets),
+                        MixcutAssetProjection.has_cover.is_(True),
+                        MixcutAssetProjection.valid.is_(True),
+                    )
+                    .order_by(MixcutAsset.created_at, MixcutAsset.id)
+                )
+            ).all()
+            for library_asset_id, reference_id in ref_rows:
+                ref_by_asset.setdefault(str(library_asset_id), str(reference_id))
+        prefix = get_settings().api_prefix
+        cover_urls: dict[str, list[str]] = {
+            oid: [
+                f"{prefix}/mixcut/assets/{ref_by_asset[aid]}/thumbnail"
+                for aid in ids
+                if aid in ref_by_asset
+            ]
+            for oid, ids in pick_assets.items()
+        }
+
         # 最近一条带错误码的 render（跨 cut 按创建时间），只作列表提示；
         # 结构化错误详情由后续批次单独提供。
         latest_error: dict[str, str] = {}
@@ -347,6 +410,7 @@ class MixcutOrderSummaryService:
                     rendering_count=counts.get(MixcutStatus.RENDERING, 0),
                     failed_count=counts.get(MixcutStatus.FAILED, 0),
                     first_approved_library_asset_id=first_asset.get(order.id),
+                    cover_urls=cover_urls.get(order.id, []),
                     error=order.error,
                     latest_error_code=latest_error.get(order.id),
                     created_at=order.created_at,

@@ -1,8 +1,13 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { MixcutOrderSummaryOut } from '@/shared/api/schema';
 import { MixcutOrderCard } from './MixcutOrderCard';
 import { MixcutOrderCardSkeleton } from './MixcutOrderCardSkeleton';
+
+// 单测里直接把受保护地址当普通 src，验证卡片确实拿到了封面图。
+vi.mock('@/shared/lib/useProtectedCoverUrl', () => ({
+  useProtectedCoverUrl: (src?: string | null) => src ?? undefined,
+}));
 
 /**
  * 卡片只渲染后端 summary 的 phase/计数：不在前端重新数 cuts。
@@ -38,6 +43,32 @@ function renderCard(order: MixcutOrderSummaryOut) {
     />,
   );
 }
+
+describe('混剪工单卡片 · 封面', () => {
+  it('带 coverUrls 时显示真实缩略图，缺省格保留渐变占位', () => {
+    const { container } = renderCard(
+      summaryOf({
+        coverUrls: [
+          '/api/v1/mixcut/assets/ref1/thumbnail',
+          '/api/v1/mixcut/assets/ref2/thumbnail',
+        ],
+      }),
+    );
+    const imgs = Array.from(container.querySelectorAll('img'));
+    expect(imgs.map((img) => img.getAttribute('src'))).toEqual([
+      '/api/v1/mixcut/assets/ref1/thumbnail',
+      '/api/v1/mixcut/assets/ref2/thumbnail',
+    ]);
+    // 三格封面条始终保留占位；没图的第三格不渲染 img。
+    expect(container.querySelectorAll('.grid-cols-3 > div').length).toBe(3);
+  });
+
+  it('没有 coverUrls 时三格都是渐变占位（不渲染 img）', () => {
+    const { container } = renderCard(summaryOf());
+    expect(container.querySelectorAll('img')).toHaveLength(0);
+    expect(container.querySelectorAll('.grid-cols-3 > div').length).toBe(3);
+  });
+});
 
 describe('混剪工单卡片 · phase 与计数', () => {
   it('徽标使用 phase 文案（排队/渲染/驳回等），不再用底层 status', () => {

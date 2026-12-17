@@ -41,6 +41,7 @@ from modules.mixcut.dependencies import (
     MixcutRenderErrorServiceDep,
     MixcutReviewDep,
     MixcutTaxonomyManageDep,
+    MixcutThumbnailReadDep,
     MixcutVoiceoverTermsReadDep,
 )
 from modules.mixcut.frameworks import (
@@ -1160,8 +1161,9 @@ async def asset_stream(
 async def asset_thumbnail(
     reference_id: str,
     service: MixcutAssetServiceDep,
-    actor: MixcutAssetReadDep,
+    actor: MixcutThumbnailReadDep,
 ) -> Response:
+    """任务中心 / 审片卡片也会用封面：任意混剪读入口（素材读 / 工单读 / 审片）都可取缩略图。"""
     return (await service.asset_thumbnail(reference_id)).response()
 
 
