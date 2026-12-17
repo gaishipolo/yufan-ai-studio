@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import StreamingResponse
 
 from api.deps import PageDep, SessionDep, rate_limit
@@ -1144,6 +1144,25 @@ async def get_asset(
     actor: MixcutAssetReadDep,
 ) -> ApiResponse[MixcutAssetOut]:
     return ApiResponse.ok(await service.asset_detail(reference_id))
+
+
+@router.get("/assets/{reference_id}/stream", summary="混剪引用素材的浏览器兼容视频预览")
+async def asset_stream(
+    reference_id: str,
+    service: MixcutAssetServiceDep,
+    actor: MixcutAssetReadDep,
+) -> Response:
+    """混剪域读取通道：只要求 `mixcut:asset:read` 且该引用存在，不再查资产库逐资产 ACL。"""
+    return (await service.asset_stream(reference_id, actor)).response()
+
+
+@router.get("/assets/{reference_id}/thumbnail", summary="混剪引用素材的缩略图")
+async def asset_thumbnail(
+    reference_id: str,
+    service: MixcutAssetServiceDep,
+    actor: MixcutAssetReadDep,
+) -> Response:
+    return (await service.asset_thumbnail(reference_id)).response()
 
 
 @router.patch("/assets/{reference_id}", summary="改类别或标签（按引用 id）")

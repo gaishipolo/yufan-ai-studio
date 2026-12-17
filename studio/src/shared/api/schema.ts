@@ -4836,6 +4836,10 @@ export interface EndpointData {
   "GET /api/v1/mixcut/assets/{reference_id}": MixcutAssetOut;
   /** 改类别或标签（按引用 id） */
   "PATCH /api/v1/mixcut/assets/{reference_id}": MixcutAssetOut;
+  /** 混剪引用素材的浏览器兼容视频预览 */
+  "GET /api/v1/mixcut/assets/{reference_id}/stream": unknown;
+  /** 混剪引用素材的缩略图 */
+  "GET /api/v1/mixcut/assets/{reference_id}/thumbnail": unknown;
   /** 新增类别 */
   "POST /api/v1/mixcut/categories": MixcutCategoryOut;
   /** 删除类别 */

@@ -3438,6 +3438,97 @@
         }
       }
     },
+    "/api/v1/mixcut/assets/{reference_id}/stream": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "混剪引用素材的浏览器兼容视频预览",
+        "description": "混剪域读取通道：只要求 `mixcut:asset:read` 且该引用存在，不再查资产库逐资产 ACL。",
+        "operationId": "asset_stream_api_v1_mixcut_assets__reference_id__stream_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reference_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Reference Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mixcut/assets/{reference_id}/thumbnail": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "混剪引用素材的缩略图",
+        "operationId": "asset_thumbnail_api_v1_mixcut_assets__reference_id__thumbnail_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reference_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Reference Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/creative/items": {
       "get": {
         "tags": [
@@ -32749,7 +32840,7 @@
           "frameCandidateCount": {
             "type": "integer",
             "title": "Framecandidatecount",
-            "default": 3
+            "default": 1
           },
           "frameImageModel": {
             "type": "string",
@@ -36459,9 +36550,9 @@
           "frameCandidateCount": {
             "type": "integer",
             "maximum": 5.0,
-            "minimum": 3.0,
+            "minimum": 1.0,
             "title": "Framecandidatecount",
-            "default": 3
+            "default": 1
           },
           "frameImageModel": {
             "type": "string",
@@ -36655,7 +36746,7 @@
           "frameCandidateCount": {
             "type": "integer",
             "title": "Framecandidatecount",
-            "default": 3
+            "default": 1
           },
           "frameImageModel": {
             "type": "string",

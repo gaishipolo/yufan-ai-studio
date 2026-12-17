@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **303** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **305** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -348,7 +348,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 镜头库 | 1 | 见下方 `4.6` |
 | 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 66 | 见下方 `4.8` |
+| 混剪 | 68 | 见下方 `4.8` |
 | 创意拆解 | 55 | 见下方 `4.9` |
 | 导出 | 6 | 见下方 `4.10` |
 | 资产库 | 49 | 见下方 `4.11` |
@@ -1715,7 +1715,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（66 个）
+### 4.8 混剪（68 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1728,6 +1728,8 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `GET` | `/api/v1/mixcut/assets/{reference_id}` | 剪辑素材详情（按引用 id） | 🔒 |
 | `PATCH` | `/api/v1/mixcut/assets/{reference_id}` | 改类别或标签（按引用 id） | 🔒 |
 | `DELETE` | `/api/v1/mixcut/assets/{reference_id}` | 移出剪辑库（按引用 id） | 🔒 |
+| `GET` | `/api/v1/mixcut/assets/{reference_id}/stream` | 混剪引用素材的浏览器兼容视频预览 | 🔒 |
+| `GET` | `/api/v1/mixcut/assets/{reference_id}/thumbnail` | 混剪引用素材的缩略图 | 🔒 |
 | `POST` | `/api/v1/mixcut/categories` | 新增类别 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/categories/{category_id}` | 改类别 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/categories/{category_id}` | 删除类别 | 🔒 |
@@ -1988,6 +1990,28 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
+
+#### `GET /api/v1/mixcut/assets/{reference_id}/stream`
+
+**混剪引用素材的浏览器兼容视频预览**
+
+混剪域读取通道：只要求 `mixcut:asset:read` 且该引用存在，不再查资产库逐资产 ACL。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `reference_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
+#### `GET /api/v1/mixcut/assets/{reference_id}/thumbnail`
+
+**混剪引用素材的缩略图**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `reference_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
 #### `POST /api/v1/mixcut/categories`
 

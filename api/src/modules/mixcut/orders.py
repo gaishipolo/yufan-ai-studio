@@ -560,7 +560,7 @@ class MixcutOrderService:
         与建单共用 `resolve_pool_preview`：选择器里看到的「在范围内」「可补充」
         就是真正下单时的判定，不会出现「界面说能补、接口报越界」。
         两组是分开截断的 —— 范围外的素材再多也挤不掉取消侧的目标素材。
-        解析范围按操作者可读性收窄（ADR-0015）。
+        解析范围不再按资产库可读性收窄（2026-12-17 决策）：所有有 mixcut:asset:read 的账号一致。
         """
         if await self.session.get(MixcutProduct, product_id) is None:
             raise MixcutProductNotFound(details={"productId": product_id})

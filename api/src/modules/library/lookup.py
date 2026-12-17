@@ -28,6 +28,7 @@ from core.ports.library_lookup import (
     LibraryVisibility,
     register_library_lookup,
 )
+from core.serving import Served
 from modules.library.access import all_groups, readable_clause, readable_rows
 from modules.library.models import (
     LibraryAsset,
@@ -99,6 +100,20 @@ class SqlLibraryLookup(LibraryLookup):
             LibraryAsset.deleted_at.is_(None),
             readable_clause(actor, groups),
         )
+
+    async def referenced_stream(
+        self, session: AsyncSession, asset_id: str, actor: CurrentUser
+    ) -> Served:
+        from infra import get_storage
+        from modules.library.service import LibraryService
+
+        return await LibraryService(session, get_storage()).referenced_stream(asset_id, actor)
+
+    async def referenced_thumbnail(self, session: AsyncSession, asset_id: str) -> Served:
+        from infra import get_storage
+        from modules.library.service import LibraryService
+
+        return await LibraryService(session, get_storage()).referenced_thumbnail(asset_id)
 
     async def get_many(
         self, session: AsyncSession, asset_ids: Sequence[str]

@@ -91,7 +91,6 @@ from modules.mixcut.classification_settings import (
 )
 from modules.mixcut.errors import (
     MixcutAssetNotFound,
-    MixcutAssetUnreadable,
     MixcutClassifyRejected,
     MixcutClassifyTaskInvalid,
     MixcutClassifyTaskNotFound,
@@ -338,18 +337,14 @@ def _snapshot(state: ClassificationSettingsState) -> tuple[str, dict[str, Any]]:
 async def _check_media(
     session: AsyncSession, actor: CurrentUser, rows: Sequence[MixcutAsset]
 ) -> None:
-    """原片可读、是视频、50MB / 30 秒内。
+    """原片有效（active）、是视频、50MB / 30 秒内。
 
     与配置页测试共用 `classification` 里的同一组判断；这里只多做一件事：
     把「哪一条不满足」拼进文案，因为一次最多 50 条，用户需要知道去掉哪一条。
+    不按资产库可读性拦截（2026-12-17 决策）。
     """
     lookup = get_library_lookup()
     library_ids = [row.library_asset_id for row in rows]
-    readable = await lookup.readable_ids(session, actor, library_ids)
-    unreadable = [row.id for row in rows if row.library_asset_id not in readable]
-    if unreadable:
-        raise MixcutAssetUnreadable(details={"assetIds": unreadable})
-
     refs = await lookup.get_many(session, library_ids)
     projections = {
         row.library_asset_id: row

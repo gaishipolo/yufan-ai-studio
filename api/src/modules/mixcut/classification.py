@@ -63,7 +63,6 @@ from modules.mixcut.classification_config import (
 )
 from modules.mixcut.errors import (
     MixcutAssetNotFound,
-    MixcutAssetUnreadable,
     MixcutClassifyRejected,
 )
 from modules.mixcut.models import (
@@ -509,10 +508,9 @@ async def run_classification_test(
     ref = refs.get(row.library_asset_id)
     if ref is None:
         raise MixcutAssetNotFound("素材库原片不存在，可能已被删除")
-    readable = await lookup.readable_ids(session, actor, [row.library_asset_id])
-    if row.library_asset_id not in readable:
-        raise MixcutAssetUnreadable()
 
+    # 不按资产库可读性拦截（2026-12-17 决策）：只要求原片有效（active + 视频），
+    # 由下面的 `require_video_asset(ref)` 校验。
     # 模型能力在读取 50MB 原片之前校验：能力不对时连字节都不读。
     model_id = _require_video_model(payload.model_id)
     _check_extra_params(payload.extra_params)

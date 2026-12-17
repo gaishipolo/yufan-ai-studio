@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.context import CurrentUser
 from core.exceptions import Unavailable
 from core.ports.host import Port
+from core.serving import Served
 
 __all__ = [
     "LibraryAssetRef",
@@ -210,6 +211,21 @@ class LibraryLookup(Protocol):
         判据与 `readable_ids` 同源（`library/access.py` 一份），调用方按需拼接
         `state='active' AND deleted_at IS NULL`。
         """
+        ...
+
+    async def referenced_stream(
+        self, session: AsyncSession, asset_id: str, actor: CurrentUser
+    ) -> Served:
+        """混剪引用素材的浏览器兼容视频流（H.264 派生流）。
+
+        **不做资产库逐资产 ACL 判定**：调用方（混剪）必须先确认该原片被自己的
+        引用行指向且调用方有域读权限（mixcut:asset:read）。本方法只校验原片
+        仍为 active、未删除、是视频，并沿用资产库的派生与回退规则。
+        """
+        ...
+
+    async def referenced_thumbnail(self, session: AsyncSession, asset_id: str) -> Served:
+        """混剪引用素材的缩略图；跳过资产库 ACL，由调用方做域权限与引用校验。"""
         ...
 
     async def read_text_many(

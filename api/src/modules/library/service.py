@@ -697,6 +697,31 @@ class LibraryService:
         当「预览」送出去，等于绕过「只给派生预览」这层收窄。
         """
         row = await access.load_readable(self.session, asset_id, actor)
+        return await self._stream_row(row, actor)
+
+    async def referenced_stream(self, asset_id: str, actor: CurrentUser) -> Served:
+        """混剪引用素材的派生流：调用方（混剪）已确认引用存在且有域读权限。
+
+        不走资产库逐资产 ACL，但仍要求原片 active、未删除（草稿/回收站不算）。
+        转码失败时保持与原 `stream()` 相同的回退规则：只有所有者回退原件。
+        """
+        row = await self._referenced_row(asset_id)
+        return await self._stream_row(row, actor)
+
+    async def referenced_thumbnail(self, asset_id: str) -> Served:
+        """混剪引用素材的缩略图：只要求原片 active、未删除且有封面。"""
+        row = await self._referenced_row(asset_id)
+        if not row.cover_key:
+            raise NotFound("此资产没有缩略图")
+        return await self._serve(row.cover_key, "image/jpeg")
+
+    async def _referenced_row(self, asset_id: str) -> LibraryAsset:
+        row = await self.session.get(LibraryAsset, asset_id)
+        if row is None or row.state != "active" or row.deleted_at is not None:
+            raise NotFound("资产不存在或已不可用")
+        return row
+
+    async def _stream_row(self, row: LibraryAsset, actor: CurrentUser) -> Served:
         if row.state == "trash":
             raise NotFound("回收站内的资产不提供预览与下载")
         if row.kind != "video":
@@ -709,8 +734,8 @@ class LibraryService:
         if not ready:
             if row.owner_id != actor.id:
                 raise BadRequest("公共预览生成失败，请稍后重试；原件不会作为预览返回")
-            logger.warning("浏览器预览派生失败，回退原文件：%s", asset_id)
-            return await self.file(asset_id, actor)
+            logger.warning("浏览器预览派生失败，回退原文件：%s", row.id)
+            return await self.file(row.id, actor)
         # 与 `/file` 一样走同源转发：前端既可能 `<video src>` 直接引用，
         # 也可能 XHR 取 blob 再 createObjectURL，307 到桶会踩 CORS。
         return await self._serve(derived, "video/mp4", proxy=True)

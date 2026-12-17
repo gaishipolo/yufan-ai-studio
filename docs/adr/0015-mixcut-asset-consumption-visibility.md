@@ -1,6 +1,6 @@
 # ADR-0015：混剪素材消费按操作者可读性收窄（候选池与手动补充）
 
-- 状态：**已接受**（2026-12-15，用户确认方案 C+B、A 不做）
+- 状态：**已被 [ADR-0019](0019-mixcut-asset-visibility-all-readers.md) 取代**（2026-12-17：混剪素材库对所有持 `mixcut:asset:read` 的账号全员可见；以下为历史记录）
 - 实现状态：**已实现**（T0–T4，2026-12-15；仅工作区、未提交、未部署）
   - T0 文档：本 ADR、`CONTEXT.md`（混剪规则 / 剪辑素材）、spec 硬不变量 9；
   - T1 库侧判据：`library/access.py::readable_clause` + `LibraryLookup.readable_asset_id_query`

@@ -707,8 +707,8 @@ def test_missing_asset_reference_is_404(client: TestClient, monkeypatch) -> None
     assert seen == []
 
 
-def test_unreadable_original_is_40095(client: TestClient, monkeypatch) -> None:
-    """原片不可读沿用 40095：配置管理员有测试权限，但没有这条素材的读权限。"""
+def test_classification_test_ignores_library_visibility(client: TestClient, monkeypatch) -> None:
+    """不按资产库可读性拦截：仅持 llm_config:write 的账号也能做混剪素材分类测试（2026-12-17）。"""
     admin, owner_id = _admin(client)
     _install_provider(monkeypatch)
     seen = _install_completion(monkeypatch, text=_answer("", []))
@@ -720,11 +720,8 @@ def test_unreadable_original_is_40095(client: TestClient, monkeypatch) -> None:
         json=_payload(reference_id),
         headers=viewer,
     )
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert body["code"] == 40095
-    assert "不可读" in body["message"]
-    assert seen == []
+    assert response.status_code == 200, response.text
+    assert seen
 
 
 def test_production_llm_config_is_not_modified(

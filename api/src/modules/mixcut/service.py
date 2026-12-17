@@ -22,6 +22,7 @@ from core.ports.library_lookup import (
     get_library_lookup,
 )
 from core.response import Page, PageParams
+from core.serving import Served
 from db.base import utcnow
 from db.session import get_session_factory
 from modules.mixcut.errors import (
@@ -411,8 +412,9 @@ class MixcutAssetService:
             invalid=await count(invalid),
         )
 
-    # 引用元数据全站共享（2026-12-05 决策）：有 mixcut:asset:read 即可看名称、时长与
-    # 原片深链；原片字节仍由资产库 ACL 保护，不在这里再按原片可读性裁剪。
+    # 引用元数据全站共享（2026-12-05 决策），原片媒体走混剪专用读取通道（2026-12-17
+    # 决策）：有 mixcut:asset:read 即可看名称、时长、封面与派生视频流，不按资产库
+    # 逐资产 ACL 收窄；从素材库添加新原片仍按 add_assets 的可读性校验。
     async def list_assets(
         self,
         *,
@@ -533,6 +535,23 @@ class MixcutAssetService:
             )
             return self._to_out_live(row, ref=ref, tag_ids=tag_ids)
         return self._to_out(row, projection, tag_ids=tag_ids)
+
+    async def asset_stream(self, reference_id: str, actor: CurrentUser) -> Served:
+        """混剪引用素材的浏览器兼容视频流。
+
+        先按**引用 id** 找到混剪素材库里的那一行，再把其原片 id 交给资产库端口；
+        这样只有进入混剪素材库的原片能被这条通道读到，直接传资产库 id 查不到。
+        """
+        row = await self.session.get(MixcutAsset, reference_id)
+        if row is None:
+            raise MixcutAssetNotFound()
+        return await self.lookup.referenced_stream(self.session, row.library_asset_id, actor)
+
+    async def asset_thumbnail(self, reference_id: str) -> Served:
+        row = await self.session.get(MixcutAsset, reference_id)
+        if row is None:
+            raise MixcutAssetNotFound()
+        return await self.lookup.referenced_thumbnail(self.session, row.library_asset_id)
 
     async def referenced_library_ids(
         self, product_id: str = "", folder_id: str = ""
@@ -1381,8 +1400,8 @@ class MixcutAssetService:
 
         `include_archived` 默认 True，保持 01/02 的产品墙语义（归档产品也展示并标
         「已归档」）；需要「只给可选项」的消费方（如 04 的产品选择器）显式传 False。
-        产品 / 计数仍全站共享；只有 `preview_assets` 按当前账号可读性过滤（ADR-0015）：
-        不可读的封面取图会 404，不把它当作预览发给前端。
+        产品 / 计数 / 预览对所有有 `mixcut:asset:read` 的账号一致（2026-12-17 决策）：
+        封面走混剪引用素材的缩略图接口，不再按资产库逐资产可读性过滤。
         """
         stat_rows = (
             await self.session.execute(
@@ -1460,20 +1479,16 @@ class MixcutAssetService:
                 .order_by(ranked_previews.c.product_id, ranked_previews.c.rank)
             )
         ).all()
-        preview_ids = [str(row.library_asset_id) for row in preview_rows]
-        readable = await self.lookup.readable_ids(self.session, actor, preview_ids)
         prefix = self.settings.api_prefix
         previews: dict[str, list[MixcutProductPreviewOut]] = {}
         for row in preview_rows:
-            if str(row.library_asset_id) not in readable:
-                continue
             previews.setdefault(str(row.product_id), []).append(
                 MixcutProductPreviewOut(
                     reference_id=str(row.reference_id),
                     name=str(row.name or ""),
                     duration_sec=row.duration_sec,
                     cover_url=(
-                        f"{prefix}/library/assets/{row.library_asset_id}/thumbnail"
+                        f"{prefix}/mixcut/assets/{row.reference_id}/thumbnail"
                         if row.has_cover
                         else None
                     ),
@@ -2124,12 +2139,12 @@ class MixcutAssetService:
             height=projection.height,
             has_audio=projection.has_audio,
             cover_url=(
-                f"{prefix}/library/assets/{row.library_asset_id}/thumbnail"
+                f"{prefix}/mixcut/assets/{row.id}/thumbnail"
                 if projection.has_cover
                 else None
             ),
             stream_url=(
-                f"{prefix}/library/assets/{row.library_asset_id}/stream"
+                f"{prefix}/mixcut/assets/{row.id}/stream"
                 if projection.kind == "video"
                 else None
             ),
@@ -2174,12 +2189,12 @@ class MixcutAssetService:
             height=ref.height or None,
             has_audio=ref.has_audio,
             cover_url=(
-                f"{prefix}/library/assets/{row.library_asset_id}/thumbnail"
+                f"{prefix}/mixcut/assets/{row.id}/thumbnail"
                 if ref.cover_key
                 else None
             ),
             stream_url=(
-                f"{prefix}/library/assets/{row.library_asset_id}/stream"
+                f"{prefix}/mixcut/assets/{row.id}/stream"
                 if kind == "video"
                 else None
             ),

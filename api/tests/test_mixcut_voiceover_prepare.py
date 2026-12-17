@@ -427,10 +427,10 @@ def test_estimate_reads_voiceover_cache_without_enqueue(client: TestClient) -> N
     assert after == before, "estimate 不得入队"
 
 
-def test_mixcut_voiceover_prepare_skips_unreadable_assets(
+def test_mixcut_voiceover_prepare_includes_other_users_assets(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """口播准备只对操作者可读的候选池入队：B 不会为 A 的私有原片建转写行/入队。"""
+    """口播准备不再按资产库可读性跳过：B 也能为 A 的私有原片建转写行并入队。"""
     admin = admin_headers(client)
     owner, owner_headers = make_user(
         client,
@@ -450,16 +450,16 @@ def test_mixcut_voiceover_prepare_skips_unreadable_assets(
     other = _prepare(client, other_headers, product)
     assert other.status_code == 200, other.text
     other_data = other.json()["data"]
-    assert other_data["total"] == 0
-    assert other_data["enqueued"] == 0
-    assert asyncio.run(_row_count([asset_id])) == 0
+    assert other_data["total"] == 1
+    assert other_data["pending"] == 1
+    assert other_data["enqueued"] == 1
+    assert asyncio.run(_row_count([asset_id])) == 1
 
     own = _prepare(client, owner_headers, product)
     assert own.status_code == 200, own.text
     own_data = own.json()["data"]
     assert own_data["total"] == 1
     assert own_data["pending"] == 1
-    assert own_data["enqueued"] == 1
 
 
 def _order_body(

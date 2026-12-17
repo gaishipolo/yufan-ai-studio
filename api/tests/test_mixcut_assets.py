@@ -685,7 +685,7 @@ def test_mixcut_products_and_folders_are_readable(client: TestClient) -> None:
     preview = demo["previewAssets"][0]
     assert preview["referenceId"] == placed_refs[0]["id"]
     assert preview["durationSec"] == 8
-    assert preview["coverUrl"].endswith(f"/library/assets/{asset['id']}/thumbnail")
+    assert preview["coverUrl"].endswith(f"/mixcut/assets/{placed_refs[0]['id']}/thumbnail")
 
     # 「未归属 / 未归档」视图：有产品或有文件夹的引用不出现在这两个视图里
     unassigned = _references(client, headers, unassignedProduct=True, pageSize=100)
@@ -2582,13 +2582,11 @@ def _visibility_users(
     return owner, owner_headers, other_headers
 
 
-def test_mixcut_pool_excludes_assets_unreadable_by_actor(client: TestClient) -> None:
-    """候选池只含操作者可读原片：B 看不到 A 的私有原片，A 自己正常。"""
-    from modules.mixcut.errors import MixcutInsufficientAssets
-
+def test_mixcut_pool_includes_assets_owned_by_other_users(client: TestClient) -> None:
+    """混剪素材库全员可见：B 能使用 A 的私有原片估算、建单与查看池明细（2026-12-17 决策）。"""
     admin = admin_headers(client)
     owner, owner_headers, other_headers = _visibility_users(client, admin)
-    product = _create_product(client, admin, f"可读性-{suffix()}")
+    product = _create_product(client, admin, f"全员可见-{suffix()}")
     asset_id = _video_asset(owner["id"], f"private-{suffix()}.mp4")
     _add_reference(client, owner_headers, asset_id, product_id=product)
     config = _visibility_config(_visibility_segment())
@@ -2600,17 +2598,8 @@ def test_mixcut_pool_excludes_assets_unreadable_by_actor(client: TestClient) -> 
     )
     assert estimate.status_code == 200, estimate.text
     data = estimate.json()["data"]
-    assert data["segments"][0]["candidateCount"] == 0
-    assert data["segments"][0]["includeCount"] == 0
-    assert data["maxCuts"] == 0
-
-    created = client.post(
-        f"{API}/mixcut/orders",
-        json={"productId": product, "config": config, "cutCount": 1},
-        headers=other_headers,
-    )
-    assert created.status_code == 409, created.text
-    assert created.json()["code"] == MixcutInsufficientAssets.code
+    assert data["segments"][0]["candidateCount"] == 1
+    assert data["maxCuts"] >= 1
 
     preview = client.post(
         f"{API}/mixcut/orders/pool-preview",
@@ -2619,21 +2608,20 @@ def test_mixcut_pool_excludes_assets_unreadable_by_actor(client: TestClient) -> 
     )
     assert preview.status_code == 200, preview.text
     preview_data = preview.json()["data"]
-    assert preview_data["scopeCount"] == 0
-    assert preview_data["eligibleCount"] == 0
-    assert preview_data["scopeAssets"] == []
+    assert preview_data["scopeCount"] == 1
+    assert preview_data["eligibleCount"] == 1
+    assert [item["libraryAssetId"] for item in preview_data["scopeAssets"]] == [asset_id]
 
-    own_estimate = client.post(
-        f"{API}/mixcut/orders/estimate",
+    created = client.post(
+        f"{API}/mixcut/orders",
         json={"productId": product, "config": config, "cutCount": 1},
-        headers=owner_headers,
+        headers=other_headers,
     )
-    assert own_estimate.status_code == 200, own_estimate.text
-    assert own_estimate.json()["data"]["segments"][0]["candidateCount"] == 1
+    assert created.status_code in (200, 201), created.text
 
 
-def test_mixcut_pool_preview_hides_unreadable_assets(client: TestClient) -> None:
-    """pool-preview 只列可读池：A 的私有原片隐藏，同产品的 team 原片仍可见。"""
+def test_mixcut_pool_preview_includes_all_active_assets(client: TestClient) -> None:
+    """pool-preview 对 A 私有与 team 原片一视同仁，都出现在范围明细里。"""
     admin = admin_headers(client)
     owner, owner_headers, other_headers = _visibility_users(client, admin)
     product = _create_product(client, admin, f"池预览-{suffix()}")
@@ -2649,34 +2637,18 @@ def test_mixcut_pool_preview_hides_unreadable_assets(client: TestClient) -> None
     )
     assert preview.status_code == 200, preview.text
     data = preview.json()["data"]
-    assert data["scopeCount"] == 1
-    assert data["eligibleCount"] == 1
-    assert [item["libraryAssetId"] for item in data["scopeAssets"]] == [shared_id]
+    assert data["scopeCount"] == 2
+    assert data["eligibleCount"] == 2
+    assert {item["libraryAssetId"] for item in data["scopeAssets"]} == {private_id, shared_id}
 
 
-def test_mixcut_manual_include_rejects_unreadable_asset(client: TestClient) -> None:
-    """手动补充不可读原片直接 400；A 自己补充成功；exclude 不校验可读性。"""
-    from modules.mixcut.errors import MixcutAssetUnreadable
-
+def test_mixcut_manual_include_accepts_other_users_asset(client: TestClient) -> None:
+    """手动补充不再因资产库不可读被拒：B 可以补充 A 的私有原片，exclude 也正常。"""
     admin = admin_headers(client)
     owner, owner_headers, other_headers = _visibility_users(client, admin)
     product = _create_product(client, admin, f"手动补充-{suffix()}")
     asset_id = _video_asset(owner["id"], f"private-{suffix()}.mp4")
     _add_reference(client, owner_headers, asset_id, product_id=product)
-
-    rejected = client.post(
-        f"{API}/mixcut/orders/estimate",
-        json={
-            "productId": product,
-            "config": _visibility_config(_visibility_segment(include=[asset_id])),
-            "cutCount": 1,
-        },
-        headers=other_headers,
-    )
-    assert rejected.status_code == 400, rejected.text
-    body = rejected.json()
-    assert body["code"] == MixcutAssetUnreadable.code
-    assert asset_id in body["details"]["assetIds"]
 
     allowed = client.post(
         f"{API}/mixcut/orders/estimate",
@@ -2685,7 +2657,7 @@ def test_mixcut_manual_include_rejects_unreadable_asset(client: TestClient) -> N
             "config": _visibility_config(_visibility_segment(include=[asset_id])),
             "cutCount": 1,
         },
-        headers=owner_headers,
+        headers=other_headers,
     )
     assert allowed.status_code == 200, allowed.text
     assert allowed.json()["data"]["segments"][0]["candidateCount"] == 1
@@ -2702,14 +2674,29 @@ def test_mixcut_manual_include_rejects_unreadable_asset(client: TestClient) -> N
     assert excluded.status_code == 200, excluded.text
 
 
-def test_mixcut_estimate_empty_pool_after_visibility_filter(client: TestClient) -> None:
-    """可读池为空时 estimate 不报 500：candidateCount/maxCuts 为 0 且时长区间为空。"""
+def test_mixcut_estimate_empty_pool_when_original_trashed(client: TestClient) -> None:
+    """原片进了回收站：候选池不含它（引用行还在也一样），estimate 返回空池而不是 500。"""
+    import asyncio
+
+    from sqlalchemy import update
+
+    from db.session import get_session_factory
+    from modules.library.models import LibraryAsset
+
     admin = admin_headers(client)
     owner, owner_headers, other_headers = _visibility_users(client, admin)
     product = _create_product(client, admin, f"空池-{suffix()}")
     asset_id = _video_asset(owner["id"], f"private-{suffix()}.mp4")
     _add_reference(client, owner_headers, asset_id, product_id=product)
 
+    async def trash() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(
+                update(LibraryAsset).where(LibraryAsset.id == asset_id).values(state="trash")
+            )
+            await session.commit()
+
+    asyncio.run(trash())
     estimate = client.post(
         f"{API}/mixcut/orders/estimate",
         json={
@@ -2730,11 +2717,11 @@ def test_mixcut_estimate_empty_pool_after_visibility_filter(client: TestClient) 
     assert data["maxDurationSec"] is None
 
 
-def test_mixcut_products_previews_are_filtered_by_actor(client: TestClient) -> None:
-    """产品墙预览只返回当前账号可读的封面；计数与引用列表仍全站共享。"""
+def test_mixcut_products_previews_include_all_mixcut_assets(client: TestClient) -> None:
+    """产品墙预览与引用列表对同样有 mixcut:asset:read 的账号一致，封面走混剪专用缩略图端点。"""
     admin = admin_headers(client)
     owner, owner_headers, other_headers = _visibility_users(client, admin)
-    product = _create_product(client, admin, f"预览过滤-{suffix()}")
+    product = _create_product(client, admin, f"预览一致-{suffix()}")
     asset_id = _video_asset(
         owner["id"],
         f"preview-{suffix()}.mp4",
@@ -2753,8 +2740,12 @@ def test_mixcut_products_previews_are_filtered_by_actor(client: TestClient) -> N
     assert mine["assetCount"] == 1
 
     theirs = product_out(other_headers)
-    assert theirs["previewAssets"] == []
+    assert len(theirs["previewAssets"]) == 1
     assert theirs["assetCount"] == 1
+    preview = theirs["previewAssets"][0]
+    assert preview["coverUrl"].endswith(
+        f"/mixcut/assets/{preview['referenceId']}/thumbnail"
+    )
 
     listed = client.get(
         f"{API}/mixcut/assets", params={"productId": product}, headers=other_headers
@@ -2763,6 +2754,63 @@ def test_mixcut_products_previews_are_filtered_by_actor(client: TestClient) -> N
     page = listed.json()["data"]
     assert page["total"] == 1
     assert [item["libraryAssetId"] for item in page["items"]] == [asset_id]
+    item = page["items"][0]
+    assert item["coverUrl"].endswith(f"/mixcut/assets/{item['id']}/thumbnail")
+    assert item["streamUrl"].endswith(f"/mixcut/assets/{item['id']}/stream")
+
+
+def test_mixcut_referenced_media_readable_by_other_mixcut_user(client: TestClient) -> None:
+    """B 有 mixcut:asset:read 即可读 A 私有原片的混剪缩略图/派生流；资产库 ACL 与引用定位不变。"""
+    from library_support import insert_asset, make_user, put_blob
+
+    from modules.library.service import clip_key
+
+    admin = admin_headers(client)
+    owner, owner_headers, other_headers = _visibility_users(client, admin)
+    product = _create_product(client, admin, f"媒体-{suffix()}")
+    digest = "a" * 64
+    cover_key = f"mixcut-media/cover-{digest[:8]}.jpg"
+    put_blob("mixcut-media/source-secret.mp4", b"original-video", "video/mp4")
+    put_blob(cover_key, b"cover-bytes", "image/jpeg")
+    put_blob(clip_key(digest), b"derived-video", "video/mp4")
+    asset_id = insert_asset(
+        name=f"media-{suffix()}.mp4",
+        kind="video",
+        mime_type="video/mp4",
+        owner_id=owner["id"],
+        visibility="personal",
+        state="active",
+        storage_key="mixcut-media/source-secret.mp4",
+        cover_key=cover_key,
+        sha256=digest,
+        size_bytes=14,
+        duration=2.0,
+        width=64,
+        height=64,
+    )
+    _add_reference(client, owner_headers, asset_id, product_id=product)
+    ref = _references(client, owner_headers, libraryAssetId=asset_id)[0]
+
+    thumb = client.get(f"{API}/mixcut/assets/{ref['id']}/thumbnail", headers=other_headers)
+    assert thumb.status_code == 200, thumb.text
+    assert thumb.headers["content-type"].startswith("image/jpeg")
+    assert thumb.content == b"cover-bytes"
+
+    stream = client.get(f"{API}/mixcut/assets/{ref['id']}/stream", headers=other_headers)
+    assert stream.status_code == 200, stream.text
+    assert stream.content == b"derived-video"
+
+    # 资产库自己的权限不动：B 直接走资产库接口仍被拒（无 library:read 403，有权限也会被 ACL 挡）；
+    # 混剪通道只按引用 id 定位
+    direct = client.get(f"{API}/library/assets/{asset_id}/thumbnail", headers=other_headers)
+    assert direct.status_code in (403, 404)
+    wrong = client.get(f"{API}/mixcut/assets/{asset_id}/stream", headers=other_headers)
+    assert wrong.status_code == 404
+
+    # 没有 mixcut:asset:read 的账号仍拿不到混剪媒体
+    _, no_perm = make_user(client, admin, [])
+    denied = client.get(f"{API}/mixcut/assets/{ref['id']}/thumbnail", headers=no_perm)
+    assert denied.status_code == 403
 
 
 def test_mixcut_segment_counts_follow_config_order(client: TestClient) -> None:
