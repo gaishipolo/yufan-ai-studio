@@ -503,5 +503,27 @@ describe('FrameSlotPanel · 候选帧悬浮大图', () => {
       vi.useRealTimers();
     }
   });
+
+  it('悬停源帧预览图也浮出大图，移开就撤掉', async () => {
+    vi.useFakeTimers();
+    try {
+      render(<Harness />);
+      const thumb = screen.getByAltText('第 1 帧源帧预览');
+      const wrapper = thumb.parentElement?.parentElement;
+      expect(wrapper).not.toBeNull();
+      expect(screen.queryByAltText('第 1 帧源帧')).not.toBeInTheDocument();
+
+      fireEvent.mouseEnter(wrapper as Element, {clientX: 200, clientY: 200});
+      await vi.advanceTimersByTimeAsync(HOVER_PREVIEW_DELAY_MS);
+      const preview = screen.getByAltText('第 1 帧源帧');
+      expect(preview).toHaveAttribute('src', 'blob:source-preview');
+
+      fireEvent.mouseLeave(wrapper as Element);
+      expect(screen.queryByAltText('第 1 帧源帧')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+
 

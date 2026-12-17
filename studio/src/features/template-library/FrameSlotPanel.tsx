@@ -72,13 +72,54 @@ function FrameSourcePreview({
   index: number;
 }) {
   const preview = useFramePreview(assetId || null, timeSec, enabled);
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const previewArmed = useHoverPreviewArmed(
+    pointer && preview.url ? `frame-source-${assetId}-${timeSec}` : null,
+  );
+  /* 源帧接口只回 JPEG 字节，宽高要等解码后才知道；拿到后大图按原比例显示，不裁切。 */
+  useEffect(() => {
+    if (!preview.url) {
+      setNatural(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const image = new Image();
+    image.onload = () => {
+      if (!cancelled && image.naturalWidth > 0 && image.naturalHeight > 0) {
+        setNatural({ width: image.naturalWidth, height: image.naturalHeight });
+      }
+    };
+    image.src = preview.url;
+    return () => {
+      cancelled = true;
+    };
+  }, [preview.url]);
   return (
-    <CoverImage
-      src={preview.url}
-      seed={`frame-source-${assetId}-${timeSec}`}
-      alt={`第 ${index + 1} 帧源帧预览`}
-      className="aspect-video w-full rounded-lg"
-    />
+    <div
+      className="w-full"
+      onMouseEnter={event =>
+        setPointer({ x: event.clientX, y: event.clientY })
+      }
+      onMouseMove={event =>
+        setPointer({ x: event.clientX, y: event.clientY })
+      }
+      onMouseLeave={() => setPointer(null)}
+    >
+      <CoverImage
+        src={preview.url}
+        seed={`frame-source-${assetId}-${timeSec}`}
+        alt={`第 ${index + 1} 帧源帧预览`}
+        className="aspect-video w-full rounded-lg"
+      />
+      <HoverPreview
+        src={previewArmed && preview.url ? preview.url : undefined}
+        name={`第 ${index + 1} 帧源帧`}
+        width={natural?.width}
+        height={natural?.height}
+        pointer={pointer}
+      />
+    </div>
   );
 }
 
