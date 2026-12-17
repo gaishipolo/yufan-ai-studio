@@ -159,6 +159,25 @@ def reset_http_client() -> None:
 
 
 
+def _host_allowed(host: str, allowed_hosts: frozenset[str]) -> bool:
+    """白名单命中判定：精确域名，或 `*.example.com` 后缀通配（只匹配子域名）。
+
+    通配只认 `*.` 开头：单独的 `*` 不会放行任何主机，避免误配把白名单变成全开。
+    后缀必须按“点”边界匹配，`evil-example.com` 不会命中 `*.example.com`。
+    """
+    for entry in allowed_hosts:
+        pattern = entry.strip().lower()
+        if not pattern:
+            continue
+        if pattern.startswith("*."):
+            suffix = pattern[1:]
+            if len(suffix) > 1 and host.endswith(suffix) and host != suffix[1:]:
+                return True
+        elif host == pattern:
+            return True
+    return False
+
+
 def validate_public_url(
     url: str,
     *,
@@ -186,7 +205,7 @@ def validate_public_url(
         raise ValueError(f"{label}缺少 host")
 
     if allowed_hosts:
-        if host not in allowed_hosts:
+        if not _host_allowed(host, allowed_hosts):
             raise ValueError(f"{label} host 不在白名单里：{host}")
         return
 

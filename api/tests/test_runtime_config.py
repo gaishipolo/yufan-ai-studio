@@ -252,6 +252,15 @@ async def test_host_whitelist_rejects_urls_and_paths() -> None:
     assert await _stored("IMAGE_ASSET_ALLOWED_HOSTS") is None
 
 
+async def test_host_whitelist_accepts_suffix_wildcard() -> None:
+    result = await _apply(
+        {"IMAGE_ASSET_ALLOWED_HOSTS": "*.aitohumanize.com,cos-platform-outputs.agnes-ai.cn"}
+    )
+    assert "IMAGE_ASSET_ALLOWED_HOSTS" in result.updated
+    assert (await _stored("IMAGE_ASSET_ALLOWED_HOSTS")) is not None
+    with pytest.raises(ValueError, match="白名单"):
+        await _apply({"IMAGE_ASSET_ALLOWED_HOSTS": "*"})
+
 async def test_base_url_cannot_point_to_internal_address() -> None:
     """网关地址是**带着 API Key 出网**的地址：指向内网 = 把密钥发过去。"""
     for url in (

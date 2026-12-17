@@ -79,7 +79,7 @@ logger = get_logger(__name__)
 #: 单值长度上限。白名单/URL 都不会超；挡住误粘贴整段文本把库里的值撑坏。
 _MAX_VALUE_LEN = 2048
 #: 域名白名单单项：只认 host[:port]，不认带协议/路径的 URL（那是 SSRF 入口）。
-_HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$")
+_HOST_RE = re.compile(r"^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$")
 _URL_RE = re.compile(r"^https?://[^\s]+$", re.IGNORECASE)
 #: 整数配置只认十进制正整数；`-1` / `+1` / `1_000` / `8.5` 一律拒绝。
 _INTEGER_RE = re.compile(r"[0-9]+")
@@ -97,7 +97,7 @@ def _validate_hosts(value: str) -> str:
     bad = [part for part in parts if not _HOST_RE.match(part)]
     if bad:
         raise ValueError(
-            "白名单只接受域名或 host:port（逗号分隔），不能带 http:// 或路径："
+            "白名单只接受域名、*.域名 或 host:port（逗号分隔），不能带 http:// 或路径："
             + "、".join(bad)
         )
     return ",".join(parts)
@@ -237,7 +237,10 @@ _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
         secret=False,
         validate=_validate_hosts,
         required=True,
-        hint="成图地址只允许这些域名（逗号分隔）；缺域名会让任务成功但存不进封面",
+        hint=(
+            "成图地址只允许这些域名（逗号分隔，支持 *.域名 后缀通配）；"
+            "缺域名会让任务成功但存不进封面"
+        ),
     ),
     ConfigField(
         "LIBRARY_INGEST_ALLOWED_HOSTS",
@@ -246,7 +249,10 @@ _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
         secret=False,
         validate=_validate_hosts,
         required=True,
-        hint="从外部链接入库时允许下载的域名（逗号分隔）；缺域名会让成片进不了草稿箱",
+        hint=(
+            "从外部链接入库时允许下载的域名（逗号分隔，支持 *.域名 后缀通配）；"
+            "缺域名会让成片进不了草稿箱"
+        ),
     ),
 )
 

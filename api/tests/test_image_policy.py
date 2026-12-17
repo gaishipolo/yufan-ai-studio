@@ -185,6 +185,27 @@ def test_public_host_and_whitelist_still_pass_after_sharing_the_guard() -> None:
         _validate_asset_url("http://evil.example.net/x.png", frozenset({"cdn.example.com"}))
 
 
+def test_whitelist_supports_wildcard_subdomains_only() -> None:
+    """`*.example.com` 只放行子域名：裸域、仿冒后缀、`*` 本身都不算命中。"""
+    allowed = frozenset({"*.aitohumanize.com", "cdn.example.com"})
+    validate_public_url("https://file3.aitohumanize.com/file/a.png", allowed_hosts=allowed)
+    validate_public_url("https://file8.aitohumanize.com/file/a.png", allowed_hosts=allowed)
+    validate_public_url("https://a.b.aitohumanize.com/file/a.png", allowed_hosts=allowed)
+    validate_public_url("https://cdn.example.com/a.png", allowed_hosts=allowed)
+    for url in (
+        "https://aitohumanize.com/a.png",
+        "https://evil-aitohumanize.com/a.png",
+        "https://file3.aitohumanize.com.evil.com/a.png",
+        "https://file3.notaitohumanize.com/a.png",
+    ):
+        with pytest.raises(ValueError, match="白名单"):
+            validate_public_url(url, allowed_hosts=allowed)
+    with pytest.raises(ValueError, match="白名单"):
+        validate_public_url(
+            "https://file3.aitohumanize.com/a.png",
+            allowed_hosts=frozenset({"*"}),
+        )
+
 def test_discovery_makes_startup_checks_see_every_driver() -> None:
     """注册表只记「被 import 过」的子类，启动自检不能靠谁碰巧 import 了驱动（R13-05）。
 
