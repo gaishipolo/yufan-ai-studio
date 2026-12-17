@@ -67,8 +67,11 @@ export const teardownApi = {
     retryImport: (id: string) => api.post<CreativeItemView>(p.creative.retryImport(id), {}),
   },
   youmi: {
-    status: () => api.get<{ status: YoumiStatus }>(p.youmi.status),
-    setStatus: (status: YoumiStatus) => api.put<{ status: YoumiStatus }>(p.youmi.status, { status }),
+    // 状态检测可能触发自动拉起 Chrome 与自动登录，耗时会超过默认 20s
+    status: () =>
+      api.get<{ status: YoumiStatus }>(p.youmi.status, undefined, { timeout: 60_000 }),
+    setStatus: (status: YoumiStatus) =>
+      api.put<{ status: YoumiStatus }>(p.youmi.status, { status }, { timeout: 60_000 }),
     search: (body: {
       mode: YoumiSearchMode;
       query?: string;

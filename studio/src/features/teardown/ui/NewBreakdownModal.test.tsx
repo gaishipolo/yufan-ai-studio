@@ -3,10 +3,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NewBreakdownModal } from './NewBreakdownModal';
 
-const spies = vi.hoisted(() => ({ uploadMutateAsync: vi.fn(), previewMutateAsync: vi.fn() }));
+const spies = vi.hoisted(() => ({
+  uploadMutateAsync: vi.fn(),
+  previewMutateAsync: vi.fn(),
+  youmiStatus: { data: { status: 'disabled' } } as Record<string, unknown>,
+}));
 
 vi.mock('@/entities/teardown/api/teardown.queries', () => ({
-  useYoumiStatus: () => ({ data: { status: 'disabled' } }),
+  useYoumiStatus: () => spies.youmiStatus,
   useSetYoumiStatus: () => ({ mutate: vi.fn(), isPending: false }),
   useYoumiSearch: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -32,6 +36,7 @@ function pickFiles(files: File[]) {
 describe('新建拆解 · 多文件上传', () => {
   beforeEach(() => {
     spies.uploadMutateAsync.mockReset();
+    spies.youmiStatus = { data: { status: 'disabled' } };
   });
 
   it('一次选择多个视频：逐个上传并列出失败项', async () => {
@@ -95,5 +100,21 @@ describe('新建拆解 · 多文件上传', () => {
     expect(await screen.findByText('上传失败 2 条：')).toBeInTheDocument();
     expect(screen.getAllByText(/视频无法解析/)).toHaveLength(2);
     expect(screen.queryByText(/已上传 /)).toBeNull();
+  });
+});
+
+describe('新建拆解 · 有米云状态', () => {
+  it('状态还没返回时显示检测中，不默认显示已连接', () => {
+    spies.youmiStatus = { data: undefined, isError: false, isFetching: true };
+    renderModal();
+    expect(screen.getByText('检测中…')).toBeInTheDocument();
+    expect(screen.queryByText('已连接')).toBeNull();
+  });
+
+  it('状态查询失败时显示检测失败与重新检测入口', () => {
+    spies.youmiStatus = { data: undefined, isError: true, isFetching: false };
+    renderModal();
+    expect(screen.getByText('检测失败')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /重新检测/ })).toBeInTheDocument();
   });
 });

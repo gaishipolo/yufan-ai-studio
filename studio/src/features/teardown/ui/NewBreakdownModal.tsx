@@ -68,7 +68,9 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const [previewingId, setPreviewingId] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const status: YoumiStatus = statusQ.data?.status ?? 'connected';
+  const status: YoumiStatus | undefined = statusQ.data?.status;
+  const checking = status === undefined && !statusQ.isError;
+  const statusFailed = status === undefined && Boolean(statusQ.isError);
   const connected = status === 'connected';
   const items = results?.items ?? [];
   const importedSet = new Set([...items.filter((i) => i.imported).map((i) => i.externalId), ...importedIds]);
@@ -192,20 +194,34 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
       <div className="flex flex-col gap-4 p-4.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-meta text-ink-mute">有米云</span>
-          <Chip tone={connected ? 'ok' : status === 'expired' ? 'danger' : 'default'}>
-            {connected ? '已连接' : status === 'expired' ? '登录失效' : '未启用'}
+          <Chip
+            tone={
+              connected ? 'ok' : status === 'expired' || statusFailed ? 'danger' : 'default'
+            }
+          >
+            {checking
+              ? '检测中…'
+              : statusFailed
+                ? '检测失败'
+                : connected
+                  ? '已连接'
+                  : status === 'expired'
+                    ? '登录失效'
+                    : '未启用'}
           </Chip>
-          <Select
-            aria-label="演示有米云状态"
-            value={status}
-            options={STATUS_OPTIONS}
-            onChange={(e) => {
-              setStatus.mutate(e.target.value as YoumiStatus, {
-                onSuccess: () => toast('已切换演示状态：' + e.target.value, 'info'),
-              });
-            }}
-          />
-          {!connected && (
+          {status !== undefined && (
+            <Select
+              aria-label="演示有米云状态"
+              value={status}
+              options={STATUS_OPTIONS}
+              onChange={(e) => {
+                setStatus.mutate(e.target.value as YoumiStatus, {
+                  onSuccess: () => toast('已切换演示状态：' + e.target.value, 'info'),
+                });
+              }}
+            />
+          )}
+          {!connected && !checking && (
             <Button
               size="sm"
               icon={<RefreshCw size={13} />}
@@ -217,6 +233,8 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
               重新检测
             </Button>
           )}
+          {checking && <span className="text-meta text-ink-mute">正在检测采集浏览器…</span>}
+          {statusFailed && <span className="text-meta text-danger">检测超时或失败，请点「重新检测」</span>}
           {status === 'expired' && <span className="text-meta text-danger">请先在采集浏览器登录有米云，再点重新检测</span>}
           {status === 'disabled' && <span className="text-meta text-ink-mute">有米云采集未启用，仍可上传本地视频</span>}
         </div>
