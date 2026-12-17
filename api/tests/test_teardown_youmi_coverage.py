@@ -662,6 +662,50 @@ def test_youmi_read_cookies_and_status(monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(status_run())
 
 
+def test_youmi_browser_user_agent_prefers_real_ua(monkeypatch: pytest.MonkeyPatch) -> None:
+    a = youmi_module
+    monkeypatch.setattr(a, "cdp_url", lambda: "http://127.0.0.1:9411")
+    monkeypatch.setattr(a, "_cached_user_agent", ("", 0.0))
+
+    async def run() -> None:
+        targets = [
+            {"type": "page", "webSocketDebuggerUrl": "ws://a", "url": "https://other"},
+        ]
+        monkeypatch.setattr(
+            a.httpx, "AsyncClient", lambda *args, **kwargs: FakeHttpClient(data=targets)
+        )
+        ws = FakeWS([{"result": {"result": {"value": "Chrome/158.0.0.0"}}}])
+
+        @asynccontextmanager
+        async def fake_connect(url: str, **kwargs: Any):
+            yield ws
+
+        monkeypatch.setattr(a.websockets, "connect", fake_connect)
+        assert await a._browser_user_agent() == "Chrome/158.0.0.0"
+        # 缓存命中后不再连 CDP
+        called: list[str] = []
+
+        @asynccontextmanager
+        async def no_connect(url: str, **kwargs: Any):
+            called.append(url)
+            yield ws  # pragma: no cover
+
+        monkeypatch.setattr(a.websockets, "connect", no_connect)
+        assert await a._browser_user_agent() == "Chrome/158.0.0.0"
+        assert called == []
+
+        # CDP 不可用时回退默认 UA
+        monkeypatch.setattr(a, "_cached_user_agent", ("", 0.0))
+        monkeypatch.setattr(
+            a.httpx,
+            "AsyncClient",
+            lambda *args, **kwargs: FakeHttpClient(exc=RuntimeError("down")),
+        )
+        assert await a._browser_user_agent() == a.USER_AGENT
+
+    asyncio.run(run())
+
+
 def test_youmi_gql_error_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     a = youmi_module
 
@@ -755,6 +799,7 @@ def test_youmi_gql_error_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     assert asyncio.run(a._gql("getGlobalMaterialList", {})) == {}
     headers = client.posts[0][2]
     assert headers["Cookie"] == "sessionId=v"
+    assert headers["User-Agent"] == a.USER_AGENT
 
 
 def test_youmi_resolve_competitor_and_author_branches(monkeypatch: pytest.MonkeyPatch) -> None:

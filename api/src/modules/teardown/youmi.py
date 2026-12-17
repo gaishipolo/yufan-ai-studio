@@ -43,6 +43,9 @@ USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
 )
+#: 采集浏览器真实 UA 的缓存秒数，避免每个 GraphQL 请求都连一次 CDP。
+_UA_CACHE_SEC = 300.0
+_cached_user_agent: tuple[str, float] = ("", 0.0)
 ORDER_EXPOSURE_DESC = "impression_inc_2y_desc"
 DATE_WINDOW_DAYS = 179
 TOP_N = 10
@@ -166,6 +169,42 @@ async def check_status() -> str:
     return "expired"
 
 
+async def _browser_user_agent() -> str:
+    """读取采集浏览器的真实 User-Agent。
+
+    2026-12-17 实测：有米云接口会把会话和 UA 绑定校验。自动登录后浏览器是
+    Chrome/158，而这里写死 Chrome/157，同一个 sessionId 用 157 的 UA 请求
+    GraphQL 直接返回 05:403005「登录已失效，请重新登录」；换成浏览器真实 UA
+    后查询立刻成功。因此优先从浏览器取 UA，取不到再回退常量。
+    """
+    global _cached_user_agent
+    now = asyncio.get_event_loop().time()
+    value, cached_at = _cached_user_agent
+    if value and now - cached_at < _UA_CACHE_SEC:
+        return value
+    try:
+        async with _cdp_client(3) as client:
+            resp = await client.get(cdp_url() + "/json/list")
+            targets = resp.json()
+        pages = [
+            t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")
+        ]
+        preferred = [t for t in pages if "youcloud" in (t.get("url") or "")]
+        target = (preferred or pages or [None])[0]
+        if target is not None:
+            async with websockets.connect(
+                target["webSocketDebuggerUrl"], max_size=20_000_000, open_timeout=3
+            ) as ws:
+                seq = [0]
+                ua = str(await _cdp_eval(ws, seq, "navigator.userAgent") or "").strip()
+                if ua:
+                    _cached_user_agent = (ua, now)
+                    return ua
+    except Exception as exc:  # noqa: BLE001 - 拿不到 UA 不影响主流程，退回常量
+        logger.debug("读取采集浏览器 UA 失败，回退默认 UA: %s", exc)
+    return USER_AGENT
+
+
 async def _gql(
     operation: str, variables: dict[str, Any], *, _retried: bool = False
 ) -> dict[str, Any]:
@@ -187,7 +226,7 @@ async def _gql(
         "Accept-Language": "zh-CN,zh;q=0.9",
         "Origin": CONSOLE_ORIGIN,
         "Referer": CONSOLE_ORIGIN + "/globalMaterial",
-        "User-Agent": USER_AGENT,
+        "User-Agent": await _browser_user_agent(),
         "x-operation-name": operation,
         "Cookie": cookie_header,
     }
