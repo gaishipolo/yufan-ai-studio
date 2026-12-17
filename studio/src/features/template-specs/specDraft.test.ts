@@ -1047,7 +1047,7 @@ describe('帧槽草稿支持', () => {
     const changedCount = {...withFrame, frameCandidateCount: 5};
     expect(authoredFingerprint(changedCount)).not.toBe(authoredFingerprint(withFrame));
     // 缺省字段与显式默认值等价
-    const explicit = {...base, frameCandidateCount: 3, frameImageModel: ''};
+    const explicit = {...base, frameCandidateCount: 1, frameImageModel: ''};
     const missing = {...base};
     delete missing.frameCandidateCount;
     delete missing.frameImageModel;

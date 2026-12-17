@@ -324,7 +324,7 @@ export function FrameSlotPanel({
   const statusText = frameBatchStatusText(displayBatch);
   const progress = frameBatchProgress(displayBatch);
   const retryable = retryableFailedCandidates(batch);
-  const candidateCount = version.frameCandidateCount ?? 3;
+  const candidateCount = version.frameCandidateCount ?? 1;
   const imageModel = version.frameImageModel ?? '';
   const modelLabel = imageModelLabel || imageModel || '未设置';
   const totalJobs = frameSlots.length * candidateCount;

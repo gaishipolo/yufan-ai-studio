@@ -1289,7 +1289,7 @@ export function SpecWorkspace() {
       (slot.binding ?? 'user') === 'user' &&
       !slot.frame,
   );
-  const frameCandidateCount = draft.frameCandidateCount ?? 3;
+  const frameCandidateCount = draft.frameCandidateCount ?? 1;
   const frameImageModel = draft.frameImageModel ?? '';
   const frameImageModelLabel =
     findModelSpec(imageModels, frameImageModel)?.label ?? frameImageModel;

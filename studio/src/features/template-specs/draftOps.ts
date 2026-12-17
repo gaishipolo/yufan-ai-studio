@@ -10,7 +10,12 @@
  * 非法操作（固定槽位拖进封装等）返回原 draft + error notice，页面据此不写 state。
  */
 import type { SpecSlotIn, TemplateSpecIn } from '@/shared/api/schema';
-import { FRAME_CANDIDATE_COUNTS, FRAME_MAX_COUNT, roundFrameTime } from './frameSwap';
+import {
+  FRAME_CANDIDATE_DEFAULT,
+  clampFrameCandidateCount,
+  FRAME_MAX_COUNT,
+  roundFrameTime,
+} from './frameSwap';
 import type { FrameDraft } from './frameSwap';
 import {
   SLOT_TYPE_LABELS,
@@ -189,10 +194,7 @@ function normalizeFrameCandidateCount(
   value: number | undefined,
   fallback: number | undefined,
 ): number {
-  const candidate = Number(value ?? fallback ?? 3);
-  return (FRAME_CANDIDATE_COUNTS as readonly number[]).includes(candidate)
-    ? candidate
-    : 3;
+  return clampFrameCandidateCount(value ?? fallback ?? FRAME_CANDIDATE_DEFAULT);
 }
 
 /**

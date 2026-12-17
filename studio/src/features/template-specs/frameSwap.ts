@@ -6,14 +6,27 @@ import { SLOT_TYPE_LABELS, nextSlotKey } from './specDraft';
  *
  * 截帧弹窗、槽位卡片、草稿操作共用这里的规则：
  * - 帧元数据就是契约里的 `SpecFrameIn`（`{videoSlotKey, timeSec, targetSlotKey, prompt}`）；
- * - 最多 3 帧、候选数 3–5、帧提示词 ≤ 500 字；
+ * - 最多 3 帧、候选数 1–5（默认 1，超范围自动夹到 1 或 5）、帧提示词 ≤ 500 字；
  * - 尾帧时间 = `max(0, duration - 0.1)`（保留两位小数）；
  * - 目标参考图槽只能是「用户填」的图片槽（不能是固定槽 / 视频 / 帧槽）。
  */
 
 export const FRAME_MAX_COUNT = 3;
 export const FRAME_PROMPT_MAX = 500;
-export const FRAME_CANDIDATE_COUNTS = [3, 4, 5] as const;
+export const FRAME_CANDIDATE_MIN = 1;
+export const FRAME_CANDIDATE_MAX = 5;
+export const FRAME_CANDIDATE_DEFAULT = 1;
+
+/** 候选数一律收敛到 1–5 的整数：超过 5 变 5、低于 1 变 1，空/非数字回默认值 1。 */
+export function clampFrameCandidateCount(value: unknown): number {
+  if (value === '' || value === null || value === undefined) {
+    return FRAME_CANDIDATE_DEFAULT;
+  }
+  const numeric = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numeric)) return FRAME_CANDIDATE_DEFAULT;
+  const rounded = Math.round(numeric);
+  return Math.min(FRAME_CANDIDATE_MAX, Math.max(FRAME_CANDIDATE_MIN, rounded));
+}
 export const FRAME_BADGE_LABEL = '帧替换';
 
 /** 弹窗里的一帧：`key` 用于编辑已有帧时保留原帧槽 key；`previewUrl` 仅界面预览。 */
@@ -24,6 +37,8 @@ export interface FrameDraft {
   targetSlotKey: string;
   prompt: string;
   previewUrl?: string;
+  /** 预览图对应的 `videoSlotKey|timeSec`，时间点改动后据此重新取图 */
+  previewSig?: string;
 }
 
 export interface FrameSwapPayload {

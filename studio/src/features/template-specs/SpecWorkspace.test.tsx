@@ -2315,7 +2315,9 @@ describe('模板封装 · 帧替换（截帧换元素）', () => {
     await screen.findByText('1 / 3 帧');
     await user.selectOptions(screen.getByLabelText('第 1 帧目标参考图槽'), 'hero');
     await user.type(screen.getByLabelText('第 1 帧提示词'), '换成海边');
-    await user.selectOptions(screen.getByLabelText('候选数'), '4');
+    const candidateInput = screen.getByLabelText('候选数');
+    await user.clear(candidateInput);
+    await user.type(candidateInput, '4');
     await user.click(screen.getByRole('button', {name: '保存'}));
 
     await waitFor(() =>

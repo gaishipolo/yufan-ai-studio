@@ -38,7 +38,7 @@ MAX_FRAME_SLOTS = 3
 #: 单帧提示词的编写上限。
 MAX_FRAME_PROMPT = 500
 #: 帧候选数（每个帧插槽生成几张候选新帧）的允许范围与默认值。
-FRAME_CANDIDATE_MIN = 3
+FRAME_CANDIDATE_MIN = 1
 FRAME_CANDIDATE_MAX = 5
 #: 一个槽位最多能圈几个标签（候选集范围）。标签树只有三档，但"产品 + 角色 +
 #: 某个具体词"这种组合是真实需求 —— 给个上限免得有人把整本词表塞进来。

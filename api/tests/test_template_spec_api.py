@@ -3060,14 +3060,14 @@ def test_legacy_template_frame_fields_default_when_missing(client: TestClient) -
     video, first, second = _media(client, headers)
     draft = _draft(video, first, second)
     saved = _save(client, headers, draft)
-    assert saved["draft"]["frameCandidateCount"] == 3
+    assert saved["draft"]["frameCandidateCount"] == 1
     assert saved["draft"]["frameImageModel"] == ""
     assert next(slot for slot in saved["draft"]["slots"] if slot["key"] == "hero")["frame"] is None
 
     published = client.post(f"{API}/{draft['key']}/publish", headers=headers)
     assert published.status_code == 200, published.text
     latest = published.json()["data"]["spec"]["latest"]
-    assert latest["frameCandidateCount"] == 3
+    assert latest["frameCandidateCount"] == 1
     assert latest["frameImageModel"] == ""
     assert next(slot for slot in latest["slots"] if slot["key"] == "hero")["frame"] is None
 

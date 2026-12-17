@@ -18,7 +18,10 @@ import {
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import {
-  FRAME_CANDIDATE_COUNTS,
+  FRAME_CANDIDATE_DEFAULT,
+  FRAME_CANDIDATE_MAX,
+  FRAME_CANDIDATE_MIN,
+  clampFrameCandidateCount,
   FRAME_MAX_COUNT,
   FRAME_PROMPT_MAX,
   frameSwapAvailability,
@@ -67,7 +70,7 @@ function revokeObjectUrl(url: string): void {
  * 截帧换元素弹窗：
  * - 固定参考视频播放器 + 截帧 / 首帧 / 尾帧快捷（最多 3 帧）；
  * - 逐帧编辑时间点、目标参考图槽（仅 user image 非帧槽）、帧提示词；
- * - 模板级候选数（3/4/5）与帧生图模型；
+ * - 模板级候选数（自由输入 1–5，超范围自动夹到 1/5）与帧生图模型；
  * - 0 帧保存 = 清空帧配置，先二次确认。
  */
 export function FrameSwapModal({
@@ -84,7 +87,8 @@ export function FrameSwapModal({
 }: FrameSwapModalProps) {
   const [selectedVideoKey, setSelectedVideoKey] = useState('');
   const [frames, setFrames] = useState<FrameDraft[]>([]);
-  const [candidateCount, setCandidateCount] = useState(3);
+  const [candidateCount, setCandidateCount] = useState(FRAME_CANDIDATE_DEFAULT);
+  const [candidateInput, setCandidateInput] = useState(String(FRAME_CANDIDATE_DEFAULT));
   const [imageModel, setImageModel] = useState('');
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -94,6 +98,10 @@ export function FrameSwapModal({
   const wasOpenRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const previewInflightRef = useRef<Set<string>>(new Set());
+  const previewFailedRef = useRef<Set<string>>(new Set());
 
   const imageModels = models.filter(model => model.capability === 'image');
   const targetOptions = useMemo(() => targetSlotOptions(imageSlots), [imageSlots]);
@@ -122,12 +130,20 @@ export function FrameSwapModal({
     setFrames(
       initialFrames
         .filter(frame => (frame.videoSlotKey ?? preferredVideo) === preferredVideo)
-        .map(frame => ({...frame, videoSlotKey: frame.videoSlotKey ?? preferredVideo})),
+        .map(frame => {
+          const videoSlotKey = frame.videoSlotKey ?? preferredVideo;
+          return {
+            ...frame,
+            videoSlotKey,
+            ...(frame.previewUrl && !frame.previewSig
+              ? {previewSig: `${videoSlotKey}|${roundFrameTime(frame.timeSec)}`}
+              : {}),
+          };
+        }),
     );
-    const validCounts = FRAME_CANDIDATE_COUNTS as readonly number[];
-    setCandidateCount(
-      validCounts.includes(initialCandidateCount) ? initialCandidateCount : 3,
-    );
+    const nextCount = clampFrameCandidateCount(initialCandidateCount);
+    setCandidateCount(nextCount);
+    setCandidateInput(String(nextCount));
     const messageModels = models.filter(model => model.capability === 'image');
     const preferredModel =
       messageModels.find(model => model.id === initialImageModel)?.id ||
@@ -140,6 +156,7 @@ export function FrameSwapModal({
     setCapturing(false);
     setError('');
     setConfirmClear(false);
+    previewFailedRef.current.clear();
   }, [
     open,
     initialVideoSlotKey,
@@ -161,6 +178,64 @@ export function FrameSwapModal({
     objectUrlsRef.current = [];
     return undefined;
   }, [open]);
+
+  /* 打开弹窗回填的已有帧没有 previewUrl：按视频槽 + 时间点补取预览图；
+     改时间点后签名不一致也会重新取图，取不到就保留渐变占位。 */
+  useEffect(() => {
+    if (!open) return undefined;
+    const timer = setTimeout(() => {
+      const pending: Array<{
+        index: number;
+        key: string;
+        assetId: string;
+        timeSec: number;
+        sig: string;
+      }> = [];
+      frames.forEach((frame, index) => {
+        const slotKey = frame.videoSlotKey || selectedVideoSlot?.key || '';
+        const frameAssetId =
+          videoSlots.find(slot => slot.key === slotKey)?.assetId ?? '';
+        const timeSec = roundFrameTime(frame.timeSec);
+        const sig = `${slotKey}|${timeSec}`;
+        if (!frameAssetId || frame.previewSig === sig) return;
+        const requestKey = `${frameAssetId}|${timeSec}`;
+        if (previewFailedRef.current.has(requestKey)) return;
+        pending.push({index, key: frame.key ?? '', assetId: frameAssetId, timeSec, sig});
+      });
+      for (const item of pending) {
+        const requestKey = `${item.assetId}|${item.timeSec}`;
+        if (previewInflightRef.current.has(requestKey)) continue;
+        previewInflightRef.current.add(requestKey);
+        void libraryApi
+          .frame(item.assetId, item.timeSec)
+          .then(blob => {
+            if (!openRef.current) return;
+            const previewUrl = createObjectUrl(blob);
+            if (previewUrl) objectUrlsRef.current.push(previewUrl);
+            setFrames(current =>
+              current.map((frame, index) => {
+                const slotKey = frame.videoSlotKey || selectedVideoSlot?.key || '';
+                if (`${slotKey}|${roundFrameTime(frame.timeSec)}` !== item.sig) return frame;
+                const sameFrame = item.key ? frame.key === item.key : index === item.index;
+                if (!sameFrame) return frame;
+                return {
+                  ...frame,
+                  ...(previewUrl ? {previewUrl} : {}),
+                  previewSig: item.sig,
+                };
+              }),
+            );
+          })
+          .catch(() => {
+            previewFailedRef.current.add(requestKey);
+          })
+          .finally(() => {
+            previewInflightRef.current.delete(requestKey);
+          });
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [open, frames, videoSlots, selectedVideoSlot?.key]);
 
   const liveDuration = (() => {
     const fromElement = videoRef.current?.duration;
@@ -200,7 +275,9 @@ export function FrameSwapModal({
             timeSec: targetTime,
             targetSlotKey: '',
             prompt: '',
-            ...(previewUrl ? {previewUrl} : {}),
+            ...(previewUrl
+              ? {previewUrl, previewSig: `${selectedVideoSlot.key}|${targetTime}`}
+              : {}),
           },
         ];
       });
@@ -228,7 +305,16 @@ export function FrameSwapModal({
     setFrames(
       initialFrames
         .filter(frame => (frame.videoSlotKey ?? key) === key)
-        .map(frame => ({...frame, videoSlotKey: frame.videoSlotKey ?? key})),
+        .map(frame => {
+          const videoSlotKey = frame.videoSlotKey ?? key;
+          return {
+            ...frame,
+            videoSlotKey,
+            ...(frame.previewUrl && !frame.previewSig
+              ? {previewSig: `${videoSlotKey}|${roundFrameTime(frame.timeSec)}`}
+              : {}),
+          };
+        }),
     );
     setCurrentTime(0);
     setDuration(0);
@@ -468,15 +554,37 @@ export function FrameSwapModal({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField label="候选数" htmlFor="frame-swap-candidate-count">
-            <Select
+            <TextInput
               id="frame-swap-candidate-count"
-              block
-              value={String(candidateCount)}
-              options={FRAME_CANDIDATE_COUNTS.map(count => ({
-                value: String(count),
-                label: `${count} 张`,
-              }))}
-              onChange={event => setCandidateCount(Number(event.target.value))}
+              type="number"
+              min={FRAME_CANDIDATE_MIN}
+              max={FRAME_CANDIDATE_MAX}
+              step={1}
+              inputMode="numeric"
+              value={candidateInput}
+              onChange={event => {
+                const raw = event.target.value;
+                if (raw.trim() === '') {
+                  setCandidateInput('');
+                  setCandidateCount(FRAME_CANDIDATE_DEFAULT);
+                  return;
+                }
+                const parsed = Number(raw);
+                if (!Number.isFinite(parsed)) {
+                  setCandidateInput('');
+                  setCandidateCount(FRAME_CANDIDATE_DEFAULT);
+                  return;
+                }
+                const clamped = clampFrameCandidateCount(parsed);
+                setCandidateCount(clamped);
+                setCandidateInput(String(clamped));
+              }}
+              onBlur={() => {
+                if (candidateInput.trim() === '' || !Number.isFinite(Number(candidateInput))) {
+                  setCandidateCount(FRAME_CANDIDATE_DEFAULT);
+                  setCandidateInput(String(FRAME_CANDIDATE_DEFAULT));
+                }
+              }}
             />
           </FormField>
           <FormField label="帧生图模型" htmlFor="frame-swap-image-model">

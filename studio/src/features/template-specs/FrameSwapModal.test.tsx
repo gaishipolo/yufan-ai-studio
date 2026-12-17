@@ -135,7 +135,9 @@ describe('截帧换元素弹窗', () => {
 
     await user.selectOptions(screen.getByLabelText('第 1 帧目标参考图槽'), 'hero');
     await user.type(screen.getByLabelText('第 1 帧提示词'), '把背景换成海边');
-    await user.selectOptions(screen.getByLabelText('候选数'), '4');
+    const countInput = screen.getByLabelText('候选数');
+    await user.clear(countInput);
+    await user.type(countInput, '4');
     await user.selectOptions(screen.getByLabelText('帧生图模型'), 'gpt-image-2');
     await user.click(screen.getByRole('button', {name: '保存'}));
 
@@ -309,5 +311,52 @@ describe('截帧换元素弹窗', () => {
         frames: [expect.objectContaining({key: 'frame_2', prompt: '副视频帧'})],
       }),
     );
+  });
+
+  it('已有帧没有 previewUrl 时打开弹窗自动取预览图，改时间点重新取图', async () => {
+    const user = userEvent.setup();
+    const legacy: FrameDraft = {
+      key: 'frame_1',
+      videoSlotKey: 'source',
+      timeSec: 2,
+      targetSlotKey: 'hero',
+      prompt: '旧帧',
+    };
+    renderModal({frames: [legacy]});
+
+    await waitFor(() => expect(hoisted.frame).toHaveBeenCalledWith('v-1', 2));
+    const preview = screen.getByAltText('第 1 帧预览');
+    await waitFor(() => expect(preview).toHaveAttribute('src', 'blob:frame-1'));
+
+    hoisted.frame.mockClear();
+    const timeInput = screen.getByLabelText('第 1 帧时间点（秒）');
+    await user.clear(timeInput);
+    await user.type(timeInput, '3.5');
+    await waitFor(() => expect(hoisted.frame).toHaveBeenCalledWith('v-1', 3.5));
+  });
+
+  it('候选数自由输入 1-5：超过 5 变 5、低于 1 变 1、清空失焦回默认 1，越界初值按夹取后显示', async () => {
+    const user = userEvent.setup();
+    const clamped = renderModal({frames: [EXISTING_FRAME], candidateCount: 0});
+    const input = screen.getByLabelText('候选数') as HTMLInputElement;
+    expect(input).toHaveValue(1);
+    clamped.view.unmount();
+
+    const {onSave} = renderModal({frames: [EXISTING_FRAME]});
+    const count = screen.getByLabelText('候选数') as HTMLInputElement;
+    await user.clear(count);
+    await user.type(count, '9');
+    expect(count).toHaveValue(5);
+
+    await user.clear(count);
+    await user.type(count, '0');
+    expect(count).toHaveValue(1);
+
+    await user.clear(count);
+    fireEvent.blur(count);
+    expect(count).toHaveValue(1);
+
+    await user.click(screen.getByRole('button', {name: '保存'}));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({candidateCount: 1}));
   });
 });

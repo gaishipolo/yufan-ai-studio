@@ -305,7 +305,7 @@ export function fromSpecOut(out: TemplateSpecOut): TemplateSpecIn {
     return toAuthoredForm({
       ...out.draft,
       name: out.draft.name ?? name,
-      frameCandidateCount: out.draft.frameCandidateCount ?? 3,
+      frameCandidateCount: out.draft.frameCandidateCount ?? 1,
       frameImageModel: out.draft.frameImageModel ?? '',
       revision: out.revision,
     });
@@ -321,7 +321,7 @@ export function fromSpecOut(out: TemplateSpecOut): TemplateSpecIn {
       prompt: out.latest.prompt ?? '',
       slots: (out.latest.slots ?? []).map((slot, index) => ({...slot, position: index})),
       attributes: {},
-      frameCandidateCount: out.latest.frameCandidateCount ?? 3,
+      frameCandidateCount: out.latest.frameCandidateCount ?? 1,
       frameImageModel: out.latest.frameImageModel ?? '',
       revision: out.revision,
     });
@@ -364,7 +364,7 @@ export function fromCaseSnapshot(
     slots,
     groups: raw.groups ?? [],
     attributes: raw.attributes ?? {},
-    frameCandidateCount: raw.frameCandidateCount ?? 3,
+    frameCandidateCount: raw.frameCandidateCount ?? 1,
     frameImageModel: raw.frameImageModel ?? '',
     demoAssetId: null,
     // 新模板没有并发令牌：留 null 才是「这是一份还没存过的草稿」。
@@ -620,7 +620,7 @@ export function authoredFingerprint(spec: TemplateSpecIn): string {
       Object.entries(spec.attributes ?? {}).filter(([, value]) => value !== ''),
     ),
     demoAssetId: spec.demoAssetId || null,
-    frameCandidateCount: spec.frameCandidateCount ?? 3,
+    frameCandidateCount: spec.frameCandidateCount ?? 1,
     frameImageModel: spec.frameImageModel ?? '',
     slots: (spec.slots ?? []).map(slotFingerprint),
     // 容器名是内容的一部分：改了名却不算「未保存」，作者会以为没生效；
