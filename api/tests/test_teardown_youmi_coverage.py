@@ -719,6 +719,14 @@ def test_youmi_gql_error_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         a.httpx,
         "AsyncClient",
+        lambda *args, **kwargs: GqlClient(exc=httpx.ReadTimeout("slow")),
+    )
+    with pytest.raises(BadRequest, match="请求超时，请稍后重试"):
+        asyncio.run(a._gql("getGlobalMaterialList", {}))
+
+    monkeypatch.setattr(
+        a.httpx,
+        "AsyncClient",
         lambda *args, **kwargs: GqlClient(resp=FakeResp({}, status=502)),
     )
     with pytest.raises(BadRequest, match="502"):
@@ -945,6 +953,51 @@ def test_youmi_localize_covers(monkeypatch: pytest.MonkeyPatch) -> None:
         assert st.urls[0][1] == 6 * 3600
 
     asyncio.run(run())
+
+
+def test_youmi_search_budget_and_cover_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    a = youmi_module
+
+    class SlowClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> SlowClient:
+            return self
+
+        async def __aexit__(self, *args: Any) -> bool:
+            return False
+
+        async def get(self, url: str, headers: Any = None) -> Any:
+            await asyncio.sleep(5)
+            raise AssertionError("超时的封面不该等到下载完成")
+
+    class Storage:
+        async def exists(self, key: str) -> bool:
+            return False
+
+        async def put(self, key: str, data: bytes, content_type: Any = None) -> None:
+            raise AssertionError("超时的封面不该落盘")
+
+        async def presigned_download_url(self, key: str, expires_in: int = 0) -> str:
+            raise AssertionError("超时的封面不该签名")
+
+    mat = a.YoumiMaterial(
+        "m1", "t", 1.0, "a", "抖音", "m1", "", "", "", "https://ok/cover.jpg"
+    )
+    monkeypatch.setattr(a.httpx, "AsyncClient", SlowClient)
+    monkeypatch.setattr(a, "get_storage", lambda: Storage())
+    monkeypatch.setattr(a, "COVERS_BUDGET_SEC", 0.05)
+    assert asyncio.run(a._localize_covers([mat])) == ["https://ok/cover.jpg"]
+
+    async def slow_fetch(payload: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        await asyncio.sleep(5)
+        return [], {}
+
+    monkeypatch.setattr(a, "_fetch_list", slow_fetch)
+    monkeypatch.setattr(a, "SEARCH_BUDGET_SEC", 0.05)
+    with pytest.raises(BadRequest, match="有米云查询超时"):
+        asyncio.run(a.search(SimpleNamespace(mode="keyword", query="x", page=1)))
 
 
 def test_youmi_download_and_preview(monkeypatch: pytest.MonkeyPatch) -> None:

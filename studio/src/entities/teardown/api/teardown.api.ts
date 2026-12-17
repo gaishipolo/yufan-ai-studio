@@ -75,7 +75,7 @@ export const teardownApi = {
       type?: string;
       page?: number;
       category?: string;
-    }) => api.post<YoumiSearchResponse>(p.youmi.search, body),
+    }) => api.post<YoumiSearchResponse>(p.youmi.search, body, { timeout: 60_000 }),
     importItems: (body: {
       items: { externalId: string; title?: string }[];
       mode?: YoumiSearchMode;

@@ -49,6 +49,10 @@ TOP_N = 10
 FETCH_LIMIT = 60
 LOGIN_URL = "https://auth.youcloud.com/login?app_id=youshu"
 LOGIN_ATTEMPTS = 3
+#: 单次搜索的总预算（秒）：前端搜索请求超时要大于它，否则用户只会看到笼统的 axios 超时
+SEARCH_BUDGET_SEC = 50.0
+#: 搜索时本地化封面的总预算（秒）：超预算的封面直接回退上游原地址，不拖住整个搜索
+COVERS_BUDGET_SEC = 8.0
 
 _QUERIES = json.loads(
     (Path(__file__).parent / "youmi_queries.json").read_text(encoding="utf-8")
@@ -181,6 +185,8 @@ async def _gql(
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.post(GRAPHQL_URL, json=body, headers=headers)
+    except httpx.TimeoutException as exc:
+        raise BadRequest("有米云请求超时，请稍后重试") from exc
     except httpx.HTTPError as exc:
         raise BadRequest("有米云请求失败，请稍后重试") from exc
     if resp.status_code != 200:
@@ -394,12 +400,31 @@ async def _localize_covers(materials: list[YoumiMaterial]) -> list[str]:
             except Exception as exc:  # noqa: BLE001 - 封面失败不影响搜索结果
                 logger.debug("有米云封面缓存失败 id=%s: %s", material.external_id, exc)
 
-        await asyncio.gather(*(one(i, m) for i, m in enumerate(materials)))
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*(one(i, m) for i, m in enumerate(materials))),
+                timeout=COVERS_BUDGET_SEC,
+            )
+        except TimeoutError:
+            logger.debug(
+                "有米云封面缓存超过 %.1fs 预算，未完成的回退原地址", COVERS_BUDGET_SEC
+            )
     return out
 
 
 async def search(payload: Any) -> dict[str, Any]:
-    """搜索并按总曝光降序返回前 10 条（每页 10 条，基于上游前 60 条）。"""
+    """搜索并按总曝光降序返回前 10 条（每页 10 条，基于上游前 60 条）。
+
+    整次搜索受 SEARCH_BUDGET_SEC 约束（前端超时要大于它）：上游慢时给明确提示，
+    不让请求在浏览器侧静默超时。
+    """
+    try:
+        return await asyncio.wait_for(_search(payload), timeout=SEARCH_BUDGET_SEC)
+    except TimeoutError as exc:
+        raise BadRequest("有米云查询超时，请稍后重试") from exc
+
+
+async def _search(payload: Any) -> dict[str, Any]:
     items, context = await _fetch_list(payload)
     fallback_author = context.get("author", "")
     # 先按 impression_inc_2y 数值降序（上游数据顺序作为次序稳定）
