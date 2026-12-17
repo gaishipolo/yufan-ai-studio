@@ -77,6 +77,16 @@ def cdp_url() -> str:
     return (_setting("YOUMI_CDP_URL", DEFAULT_CDP_URL) or DEFAULT_CDP_URL).rstrip("/")
 
 
+def _cdp_client(timeout: float) -> httpx.AsyncClient:
+    """CDP 只在 127.0.0.1 回环地址上，绝不能走进程继承的 HTTP_PROXY。
+
+    生产机上 `HTTP_PROXY=http://127.0.0.1:64389` 会把 `http://127.0.0.1:9421`
+    也代理掉，探测要等 2~4 秒才拿到 502，状态接口因此从「快照」退化成慢请求；
+    关掉环境变量信任后连接失败会立刻返回，status 才能即时可用。
+    """
+    return httpx.AsyncClient(timeout=timeout, trust_env=False)
+
+
 @dataclass
 class YoumiMaterial:
     external_id: str
@@ -120,7 +130,7 @@ async def _read_cookies() -> tuple[bool, list[dict[str, Any]]]:
     """返回 (CDP 是否可达, 浏览器全部 cookie)。"""
     url = cdp_url()
     try:
-        async with httpx.AsyncClient(timeout=4) as client:
+        async with _cdp_client(4) as client:
             resp = await client.get(url + "/json/list")
             targets = resp.json()
     except Exception as exc:  # noqa: BLE001 - CDP 没起就是 disabled
@@ -532,9 +542,24 @@ def _has_credentials() -> bool:
 
 
 def _chrome_path() -> str:
-    chrome_default = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-    default = chrome_default if sys.platform == "win32" else "google-chrome"
-    return _setting("YOUMI_CHROME_PATH", default).strip('"')
+    configured = _setting("YOUMI_CHROME_PATH").strip('"')
+    if configured:
+        return configured
+    if sys.platform != "win32":
+        return "google-chrome"
+    # 2026-12-17 生产机实测：新版 Chrome 159 从常驻服务拉起后 1 秒内以
+    # 0x80000003（内部 CHECK 失败）退出，GPU 开关救不了；Edge 能启动并监听
+    # CDP，但页面级 Runtime/Page 命令会 targetCrashed，无法自动登录。生产已
+    # 通过 YOUMI_CDP_URL 指向常驻的稳定浏览器（9411），这里只作兜底。
+    candidates = [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    ]
+    for path in candidates:
+        if Path(path).is_file():
+            return path
+    return candidates[-1]
 
 
 def _profile_dir() -> Path:
@@ -553,38 +578,52 @@ def _cdp_port() -> int:
 
 
 def _launch_browser() -> bool:
-    """CDP 不通时拉起专用 Chrome（独立配置目录，复用已保存登录态）。"""
-    chrome = _chrome_path()
-    if not chrome or not Path(chrome).is_file():
-        logger.warning("有米云自动启动失败：未找到 Chrome 可执行文件 %s", chrome)
+    """CDP 不通时拉起专用浏览器（独立配置目录，复用已保存登录态）。"""
+    browser = _chrome_path()
+    if not browser or not Path(browser).is_file():
+        logger.warning("有米云自动启动失败：未找到浏览器可执行文件 %s", browser)
         return False
     profile = _profile_dir()
+    log: Any = None
     try:
         profile.mkdir(parents=True, exist_ok=True)
         args = [
-            chrome,
+            browser,
             f"--remote-debugging-port={_cdp_port()}",
             "--remote-allow-origins=*",
             f"--user-data-dir={profile}",
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-blink-features=AutomationControlled",
-            # 生产 2026-12-17 实测：专用 Chrome 启动后 GPU 进程立刻以 0xC0000005
-            # 退出、Network service 跟着崩，CDP 还没对外监听就已退出。这台机器
-            # 没有可用 GPU，禁用硬件加速与软件光栅化后浏览器才能稳定存活。
+            # 生产 2026-12-17 实测：本机 GPU 进程会以 0xC0000005 退出并拖垮
+            # 浏览器主进程，禁用硬件加速与软件光栅化后才能稳定存活。
             "--disable-gpu",
             "--disable-software-rasterizer",
+            # 崩溃时留下 stderr，避免再次出现「进程秒退但没有任何日志」。
+            "--enable-logging=stderr",
+            "--v=0",
             "https://console.youshu.youcloud.com/workbench",
         ]
-        kwargs: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        try:
+            log = (profile.parent / "youmi-browser.log").open("ab")
+        except OSError:
+            log = None
+        kwargs: dict[str, Any] = {
+            "stdout": log if log is not None else subprocess.DEVNULL,
+            "stderr": subprocess.STDOUT if log is not None else subprocess.DEVNULL,
+        }
         if sys.platform == "win32":
             # DETACHED_PROCESS | NEW_PROCESS_GROUP
             kwargs["creationflags"] = 0x00000008 | 0x00000200
         subprocess.Popen(args, **kwargs)
+        logger.info("有米云采集浏览器已拉起 exe=%s cdp=%s", browser, cdp_url())
         return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("有米云自动启动浏览器失败: %s", exc)
         return False
+    finally:
+        if log is not None:
+            log.close()
 
 
 async def _cdp_call(
@@ -839,8 +878,9 @@ async def _click_text(ws: Any, seq: list[int], selector: str, text: str) -> bool
 
 
 async def _wait_login_form(ws: Any, seq: list[int]) -> bool:
-    """等待登录页出现密码表单；若先出现产品选择列表则点击「有米有数」。"""
+    """等待登录页出现密码表单；必要时先切「密码登录」或点「有米有数」。"""
     picked = False
+    switched = False
     for _ in range(60):
         st = json.loads(
             str(
@@ -850,7 +890,8 @@ async def _wait_login_form(ws: Any, seq: list[int]) -> bool:
                     "JSON.stringify({ready: document.readyState,"
                     " form: !!document.querySelector('input[type=password]'),"
                     " items: document.querySelectorAll('.product-list-dialog__list__item')"
-                    ".length})",
+                    ".length,"
+                    " passwordTab: /密码登录/.test(document.body.innerText || '')})",
                 )
                 or "{}"
             )
@@ -871,6 +912,13 @@ async def _wait_login_form(ws: Any, seq: list[int]) -> bool:
                 pt = json.loads(str(rect))
                 await _click_point(ws, seq, pt["x"], pt["y"])
                 await asyncio.sleep(2.0)
+                continue
+        # 有米云默认停在「微信扫码 / 手机验证码」，密码框尚未挂载；必须先点
+        # 「密码登录」，否则 _FIELDS_JS 永远找不到 input[type=password]。
+        if not switched and st.get("ready") == "complete" and st.get("passwordTab"):
+            switched = await _click_text(ws, seq, ".toggle-btn", "密码登录")
+            if switched:
+                await asyncio.sleep(0.6)
                 continue
         await asyncio.sleep(0.35)
     return False
@@ -1103,7 +1151,7 @@ async def _auto_login() -> bool:
         return False
     target_id = ""
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with _cdp_client(15) as client:
             resp = await client.put(cdp_url() + "/json/new?" + LOGIN_URL)
             target = resp.json()
             target_id = str(target.get("id") or "")
@@ -1143,19 +1191,19 @@ async def _auto_login() -> bool:
             logger.warning("有米云自动登录失败（已重试%d次，可能需要人工验证）", LOGIN_ATTEMPTS)
             return False
     except Exception as exc:  # noqa: BLE001
-        logger.warning("有米云自动登录异常: %s", exc)
+        logger.warning("有米云自动登录异常: %s", exc, exc_info=True)
         return False
     finally:
         if target_id:
             with contextlib.suppress(Exception):
-                async with httpx.AsyncClient(timeout=5) as client:
+                async with _cdp_client(5) as client:
                     await client.get(cdp_url() + "/json/close/" + target_id)
 
 
 async def _clear_youcloud_cookies() -> None:
     """清掉有米云域下旧 cookie，确保登录页显示账号密码表单而不是直接跳工作台。"""
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
+        async with _cdp_client(8) as client:
             targets = (await client.get(cdp_url() + "/json/list")).json()
         pages = [t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")]
         if not pages:
@@ -1233,6 +1281,9 @@ async def ensure_session() -> str:
 #: 后台连接任务的重试间隔（秒）。status 前端会轮询，失败后不能每几秒就重新
 #: 拉起 / 登录一次；用户点「重新检测」走 force=True 可以立即重试。
 SESSION_KICK_INTERVAL_SEC = 60.0
+#: 后台连接任务的最长生命周期。拉浏览器 20s + 自动登录最多 3 轮，正常不会
+#: 超过 2 分钟；加硬超时防止 CDP/WebSocket 异常时前端永远停在「启动中」。
+SESSION_TASK_TIMEOUT_SEC = 180.0
 _session_task: asyncio.Task[str] | None = None
 _last_session_kick = float("-inf")
 
@@ -1244,7 +1295,15 @@ async def status_snapshot() -> str:
 
 async def _run_session_task() -> str:
     try:
-        return await ensure_session()
+        return await asyncio.wait_for(
+            ensure_session(), timeout=SESSION_TASK_TIMEOUT_SEC
+        )
+    except TimeoutError:
+        logger.warning(
+            "有米云后台连接任务超过 %.0fs，强制结束，状态回到快照",
+            SESSION_TASK_TIMEOUT_SEC,
+        )
+        return "disabled"
     except Exception as exc:  # noqa: BLE001
         logger.warning("有米云后台连接任务异常: %s", exc)
         return "disabled"

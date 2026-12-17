@@ -1135,7 +1135,8 @@ def test_youmi_env_and_launch_browser(
     assert a._has_credentials() is False
     monkeypatch.setattr(a, "_setting", lambda key, default="": default)
     if sys.platform == "win32":
-        assert a._chrome_path().endswith("chrome.exe")
+        # 生产机新版 Chrome 159 启动即崩溃，兜底路径允许 Edge（同为 Chromium CDP）。
+        assert a._chrome_path().endswith(("chrome.exe", "msedge.exe"))
     else:
         assert a._chrome_path() == "google-chrome"
 
@@ -1178,6 +1179,7 @@ def test_youmi_env_and_launch_browser(
     # 生产专用 Chrome 无 GPU 环境会因 GPU 进程 0xC0000005 崩溃：这两个开关必须带上
     assert "--disable-gpu" in launched
     assert "--disable-software-rasterizer" in launched
+    assert "--enable-logging=stderr" in launched
 
     def boom(*args: Any, **kwargs: Any) -> Any:
         raise OSError("nope")
