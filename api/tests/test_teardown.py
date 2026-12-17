@@ -484,6 +484,7 @@ def test_remake_youmi_and_lan_address(
     monkeypatch.setattr(service_module, "_YOUMI_STATUS", "auto")
     monkeypatch.setattr(youmi_module, "check_status", offline_status)
     monkeypatch.setattr(youmi_module, "ensure_session", offline_status)
+    monkeypatch.setattr(youmi_module, "kick_session", lambda **_: False)
     item_id = "tdtestitem00000000000000000005"
     _add_item(item_id)
     try:
@@ -515,6 +516,63 @@ def test_remake_youmi_and_lan_address(
         assert lan.json()["data"]["url"].endswith("/teardown/library")
     finally:
         client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
+def test_youmi_status_returns_snapshot_while_connecting_in_background(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """status 接口不等 ensure_session：未连接时立刻回 starting，拉起/登录在后台跑。"""
+    from modules.teardown import service as service_module
+    from modules.teardown import youmi as youmi_module
+
+    monkeypatch.setattr(service_module, "_YOUMI_STATUS", "auto")
+
+    async def snapshot() -> str:
+        return "disabled"
+
+    kicked: list[bool] = []
+    busy = {"running": False}
+
+    def kick(*, force: bool = False) -> bool:
+        kicked.append(force)
+        busy["running"] = True
+        return True
+
+    monkeypatch.setattr(youmi_module, "status_snapshot", snapshot)
+    monkeypatch.setattr(youmi_module, "kick_session", kick)
+    monkeypatch.setattr(youmi_module, "session_busy", lambda: busy["running"])
+
+    first = client.get(api + "/teardown/creative/youmi/status")
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["status"] == "starting"
+    assert kicked == [False]
+
+    # 浏览器已连接：直接返回，不触发后台任务
+    async def connected() -> str:
+        return "connected"
+
+    monkeypatch.setattr(youmi_module, "status_snapshot", connected)
+    kicked.clear()
+    second = client.get(api + "/teardown/creative/youmi/status")
+    assert second.json()["data"]["status"] == "connected"
+    assert kicked == []
+
+    # 手动「重新检测」：强制立刻触发后台任务，并马上返回 starting
+    monkeypatch.setattr(youmi_module, "status_snapshot", snapshot)
+    third = client.put(
+        api + "/teardown/creative/youmi/status", json={"status": "connected"}
+    )
+    assert third.status_code == 200, third.text
+    assert third.json()["data"]["status"] == "starting"
+    assert kicked == [True]
+
+    # 启动中执行搜索：明确提示正在启动，而不是假装没事
+    search = client.post(
+        api + "/teardown/creative/youmi/search",
+        json={"mode": "keyword", "query": "x"},
+    )
+    assert search.status_code == 400
+    assert "正在启动" in search.json()["message"]
 
 
 def test_remake_items_include_cover_url(client: TestClient, api: str) -> None:

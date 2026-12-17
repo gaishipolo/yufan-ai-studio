@@ -38,7 +38,7 @@ function errMsg(e: unknown, fallback: string): string {
 
 export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
-  const statusQ = useYoumiStatus();
+  const statusQ = useYoumiStatus(open);
   const setStatus = useSetYoumiStatus();
   const search = useYoumiSearch();
   const importMut = useYoumiImport();
@@ -69,7 +69,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const fileRef = useRef<HTMLInputElement>(null);
 
   const status: YoumiStatus | undefined = statusQ.data?.status;
-  const checking = status === undefined && !statusQ.isError;
+  const checking = (status === undefined && !statusQ.isError) || status === 'starting';
   const statusFailed = status === undefined && Boolean(statusQ.isError);
   const connected = status === 'connected';
   const items = results?.items ?? [];
@@ -209,7 +209,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
                     ? '登录失效'
                     : '未启用'}
           </Chip>
-          {status !== undefined && (
+          {status !== undefined && status !== 'starting' && (
             <Select
               aria-label="演示有米云状态"
               value={status}
@@ -227,7 +227,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
               icon={<RefreshCw size={13} />}
               loading={setStatus.isPending}
               onClick={() => {
-                setStatus.mutate('connected', { onSuccess: () => toast('有米云已重新连接', 'success') });
+                setStatus.mutate('connected', { onSuccess: () => toast('正在重新检测有米云采集浏览器…', 'info') });
               }}
             >
               重新检测

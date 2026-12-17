@@ -111,6 +111,14 @@ describe('新建拆解 · 有米云状态', () => {
     expect(screen.queryByText('已连接')).toBeNull();
   });
 
+  it('后台正在拉起浏览器或自动登录（starting）时显示检测中，不显示未启用', () => {
+    spies.youmiStatus = { data: { status: 'starting' }, isError: false, isFetching: false };
+    renderModal();
+    expect(screen.getByText('检测中…')).toBeInTheDocument();
+    expect(screen.queryByText('未启用')).toBeNull();
+    expect(screen.queryByRole('button', { name: /重新检测/ })).toBeNull();
+  });
+
   it('状态查询失败时显示检测失败与重新检测入口', () => {
     spies.youmiStatus = { data: undefined, isError: true, isFetching: false };
     renderModal();

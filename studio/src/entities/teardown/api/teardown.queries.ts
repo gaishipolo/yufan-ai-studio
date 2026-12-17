@@ -109,8 +109,16 @@ export function useUploadCreative() {
 
 /* ---------------- 有米云 ---------------- */
 
-export function useYoumiStatus() {
-  return useQuery({ queryKey: teardownKeys.youmiStatus, queryFn: teardownApi.youmi.status });
+export function useYoumiStatus(enabled = true) {
+  return useQuery({
+    queryKey: teardownKeys.youmiStatus,
+    queryFn: teardownApi.youmi.status,
+    enabled,
+    // 状态接口只回快照；后端返回 starting 表示浏览器拉起 / 自动登录正在后台跑，
+    // 只在 starting 时短轮询等结果，变成 connected / expired / disabled 就停下
+    refetchInterval: (query) =>
+      enabled && query.state.data?.status === 'starting' ? 2000 : false,
+  });
 }
 
 export function useSetYoumiStatus() {

@@ -1479,3 +1479,85 @@ def test_youmi_ensure_session_branches(
         assert auto_calls == []
 
     asyncio.run(run())
+
+
+def test_youmi_status_snapshot_reads_check_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a = youmi_module
+
+    async def connected() -> str:
+        return "connected"
+
+    monkeypatch.setattr(a, "check_status", connected)
+    assert asyncio.run(a.status_snapshot()) == "connected"
+
+
+def test_youmi_status_kick_session_is_single_flight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """后台连接任务：单飞、冷却、force 立即重试、异常/取消不泄漏。"""
+    a = youmi_module
+
+    async def scenario() -> None:
+        monkeypatch.setattr(a, "_session_task", None)
+        monkeypatch.setattr(a, "_last_session_kick", float("-inf"))
+        started = asyncio.Event()
+        release = asyncio.Event()
+        calls: list[int] = []
+
+        async def fake_ensure() -> str:
+            calls.append(1)
+            started.set()
+            await release.wait()
+            return "connected"
+
+        monkeypatch.setattr(a, "ensure_session", fake_ensure)
+        assert a.session_busy() is False
+        assert a.kick_session() is True
+        assert a.session_busy() is True
+        assert a.kick_session(force=True) is False, "已有任务在跑时不再新建"
+        task = a._session_task
+        assert task is not None
+        await started.wait()
+        assert calls == [1]
+        release.set()
+        assert await task == "connected"
+        await asyncio.sleep(0)
+        assert a.session_busy() is False
+        assert a._session_task is None
+
+        # 冷却期内不重复触发；force 立即新建任务
+        assert a.kick_session() is False
+        assert a.kick_session(force=True) is True
+        second = a._session_task
+        assert second is not None
+        assert await second == "connected"
+        await asyncio.sleep(0)
+
+        # ensure_session 抛异常：收敛成 disabled，回调清理不炸
+        async def boom() -> str:
+            raise RuntimeError("nope")
+
+        monkeypatch.setattr(a, "ensure_session", boom)
+        assert await a._run_session_task() == "disabled"
+        monkeypatch.setattr(a, "_last_session_kick", float("-inf"))
+        assert a.kick_session() is True
+        leaked = a._session_task
+        assert leaked is not None
+        assert await leaked == "disabled"
+        await asyncio.sleep(0)
+        assert a._session_task is None
+
+        # 被取消的任务：回调直接返回
+        cancelled = asyncio.create_task(asyncio.sleep(10))
+        a._session_task = cancelled
+        cancelled.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled
+        await asyncio.sleep(0)
+        a._on_session_task_done(cancelled)
+        assert a._session_task is None
+
+    asyncio.run(scenario())
+    assert a.kick_session() is False, "没有 running loop 时不能抛异常"

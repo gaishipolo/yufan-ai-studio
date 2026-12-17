@@ -360,7 +360,7 @@ export interface ScriptDraft {
   updatedAt: string;
 }
 
-export type YoumiStatus = 'connected' | 'expired' | 'disabled';
+export type YoumiStatus = 'connected' | 'expired' | 'disabled' | 'starting';
 export type YoumiSearchMode = 'competitor' | 'keyword';
 
 export interface YoumiSearchResult {

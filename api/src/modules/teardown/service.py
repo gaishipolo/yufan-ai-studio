@@ -1088,9 +1088,17 @@ class TeardownService:
         await self.session.commit()
 
     async def get_youmi_status(self) -> TeardownYoumiStatusOut:
+        """返回状态快照；浏览器未连接时把拉起 / 自动登录丢到后台，不等它完成。"""
         if _YOUMI_STATUS in ("disabled", "expired"):
             return TeardownYoumiStatusOut(status=_YOUMI_STATUS)
-        return TeardownYoumiStatusOut(status=await youmi.ensure_session())
+        snapshot = await youmi.status_snapshot()
+        if snapshot == "connected":
+            return TeardownYoumiStatusOut(status=snapshot)
+        if not youmi.session_busy():
+            youmi.kick_session()
+        if youmi.session_busy():
+            return TeardownYoumiStatusOut(status="starting")
+        return TeardownYoumiStatusOut(status=snapshot)
 
     async def set_youmi_status(self, payload: TeardownYoumiStatusIn) -> TeardownYoumiStatusOut:
         global _YOUMI_STATUS
@@ -1098,10 +1106,15 @@ class TeardownService:
         if status not in ("connected", "expired", "disabled"):
             raise BadRequest("有米云状态不合法")
         _YOUMI_STATUS = "auto" if status == "connected" else status
+        if _YOUMI_STATUS == "auto":
+            # 用户主动点「重新检测」：不等冷却，立刻在后台重新连一次
+            youmi.kick_session(force=True)
         return await self.get_youmi_status()
 
     async def _youmi_ready(self) -> None:
         status = (await self.get_youmi_status()).status
+        if status == "starting":
+            raise BadRequest("有米云采集浏览器正在启动，请稍后再试")
         if status == "disabled":
             raise BadRequest("有米云采集未启用或采集浏览器未启动")
         if status == "expired":

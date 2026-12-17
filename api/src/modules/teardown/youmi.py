@@ -1228,3 +1228,62 @@ async def ensure_session() -> str:
                 _last_login_attempt = now
                 await _auto_login()
         return await check_status()
+
+
+#: 后台连接任务的重试间隔（秒）。status 前端会轮询，失败后不能每几秒就重新
+#: 拉起 / 登录一次；用户点「重新检测」走 force=True 可以立即重试。
+SESSION_KICK_INTERVAL_SEC = 60.0
+_session_task: asyncio.Task[str] | None = None
+_last_session_kick = float("-inf")
+
+
+async def status_snapshot() -> str:
+    """只读当前状态快照：不拉起浏览器、不自动登录，给 status 接口即时返回。"""
+    return await check_status()
+
+
+async def _run_session_task() -> str:
+    try:
+        return await ensure_session()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("有米云后台连接任务异常: %s", exc)
+        return "disabled"
+
+
+def _on_session_task_done(task: asyncio.Task[str]) -> None:
+    global _session_task
+    if _session_task is task:
+        _session_task = None
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.warning("有米云后台连接任务失败: %s", exc)
+
+
+def session_busy() -> bool:
+    """后台连接任务是否还在跑（浏览器拉起 / 自动登录中）。"""
+    return _session_task is not None and not _session_task.done()
+
+
+def kick_session(*, force: bool = False) -> bool:
+    """后台单飞地跑 ensure_session()；已有任务在跑或冷却中不重复触发。
+
+    返回是否真的新建了任务。浏览器拉起与自动登录可能耗时几十秒，不能放在
+    status 请求里等；这里只把它丢到后台，由前端轮询看结果。
+    """
+    global _session_task, _last_session_kick
+    if session_busy():
+        return False
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    now = loop.time()
+    if not force and now - _last_session_kick < SESSION_KICK_INTERVAL_SEC:
+        return False
+    _last_session_kick = now
+    task = loop.create_task(_run_session_task())
+    _session_task = task
+    task.add_done_callback(_on_session_task_done)
+    return True
