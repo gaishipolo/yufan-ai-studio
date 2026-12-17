@@ -7,8 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
-from api.deps import ActorDep, PageDep, SessionDep, rate_limit
-from api.ratelimit_policy import mark_rate_limited
+from api.deps import ActorDep, PageDep, SessionDep, mark_rate_limited, rate_limit
 from core.config import settings
 from core.response import ApiResponse, Page
 from infra import get_storage
