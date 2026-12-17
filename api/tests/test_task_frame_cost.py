@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -17,12 +18,14 @@ from decimal import Decimal
 
 from auth_support import admin_headers
 from fastapi.testclient import TestClient
+from library_support import png_bytes
 from sqlalchemy import delete
-from tests_template_helpers import ADMIN, API
+from tests_template_helpers import ADMIN, API, spec_draft, spec_media, spec_save
 
 from core.ports.billing import BillingSample, CostQuery, TaskCost
 from db.billing_events import GenerationChargeEvent
 from db.session import get_session_factory
+from infra import get_storage
 from infra.billing import read as billing_read
 from infra.billing import store as billing_store
 from modules.image.models import ImageJob
@@ -30,6 +33,156 @@ from modules.task.models import VideoTask, dumps_frame_refs
 from modules.task.service import cost_out, merge_task_costs
 from modules.template_pack.frame_service import SpecFrameReferenceResolver
 from modules.template_pack.models import TemplateFrameBatch, TemplateFrameCandidate
+
+IMAGE_MODEL = "agnes-image-2.5-flash"
+FRAME_MODEL = "libtv-wan3-replacement"
+
+
+def _me(client: TestClient, headers: dict[str, str]) -> str:
+    response = client.get(f"{API}/identity/me", headers=headers)
+    assert response.status_code == 200, response.text
+    return str(response.json()["data"]["id"])
+
+
+def _publish_frame_template(client: TestClient, headers: dict[str, str]) -> str:
+    """发布一份含 1 个帧槽的模板，返回模板 key（version=1）。"""
+    video, first, second = spec_media(client, headers)
+    draft = spec_draft(video, first, second)
+    draft["prompt"] = f"{draft['prompt']}\n{{{{slot:frame_1}}}}"
+    draft["frameCandidateCount"] = 3
+    draft["frameImageModel"] = IMAGE_MODEL
+    draft["slots"].append(
+        {
+            "key": "frame_1",
+            "type": "image",
+            "binding": "user",
+            "refMode": "mixed",
+            "minCount": 1,
+            "maxCount": 1,
+            "position": 3,
+            "label": "帧替换",
+            "frame": {
+                "videoSlotKey": "source",
+                "timeSec": 1.0,
+                "targetSlotKey": "hero",
+                "prompt": "把背景换成海边",
+            },
+        }
+    )
+    spec_save(client, headers, draft)
+    published = client.post(
+        f"{API}/template-specs/{draft['key']}/publish", headers=headers
+    )
+    assert published.status_code == 200, published.text
+    return str(draft["key"])
+
+
+async def _seed_frame_candidate(
+    *, owner_id: str, template_key: str, image_job_id: str
+) -> dict[str, str]:
+    """直接插一条批次 + 成功候选与真实存储 blob（绕开生图 worker）。"""
+    blob_key = f"images/cand-{uuid.uuid4().hex}.png"
+    data = png_bytes(color="#" + uuid.uuid4().hex[:6], size=(32, 32))
+    await get_storage().put(blob_key, data, "image/png")
+    batch_id = uuid.uuid4().hex
+    candidate_id = uuid.uuid4().hex
+    inputs = json.dumps(
+        {
+            "frames": [
+                {
+                    "frameSlotKey": "frame_1",
+                    "frameIndex": 0,
+                    "timeSec": 1.0,
+                    "targetSlotKey": "hero",
+                    "prompt": "把背景换成海边",
+                    "imageJobIds": [image_job_id],
+                }
+            ]
+        }
+    )
+    async with get_session_factory()() as session:
+        session.add(
+            TemplateFrameBatch(
+                id=batch_id,
+                owner_id=owner_id,
+                spec_key=template_key,
+                spec_version=1,
+                status="succeeded",
+                image_model=IMAGE_MODEL,
+                candidate_count=3,
+                inputs_json=inputs,
+                selections_json="{}",
+                error="",
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            )
+        )
+        session.add(
+            TemplateFrameCandidate(
+                id=candidate_id,
+                batch_id=batch_id,
+                frame_slot_key="frame_1",
+                frame_index=0,
+                candidate_index=0,
+                status="succeeded",
+                image_job_id=image_job_id,
+                storage_key=blob_key,
+                mime_type="image/png",
+                size_bytes=len(data),
+                width=32,
+                height=32,
+                error="",
+                attempts=0,
+            )
+        )
+        await session.commit()
+    return {"id": candidate_id, "batch_id": batch_id}
+
+
+async def _append_settled(
+    source: str, task_id: str, yuan: str, ext: str, *, billing_mode: str = "credits"
+) -> None:
+    await billing_store.append_event(
+        source=source,
+        task_id=task_id,
+        owner_id=ADMIN,
+        provider=f"testprov-{ext}",
+        model="m",
+        template_key=None,
+        template_version=None,
+        template_name=None,
+        billing_mode=billing_mode,
+        task_state="succeeded",
+        sample=BillingSample(
+            "money", Decimal(yuan), "cny_yuan", "settled", f"ext-{ext}"
+        ),
+    )
+
+
+async def _batch_cost_owner(batch_id: str) -> str | None:
+    async with get_session_factory()() as session:
+        batch = await session.get(TemplateFrameBatch, batch_id)
+        assert batch is not None
+        return batch.cost_task_id
+
+
+async def _cleanup_create_test(
+    first_id: str, second_id: str, job_id: str, batch_id: str
+) -> None:
+    async with get_session_factory()() as session:
+        await session.execute(
+            delete(GenerationChargeEvent).where(
+                GenerationChargeEvent.task_id.in_([first_id, second_id, job_id])
+            )
+        )
+        await session.execute(
+            delete(TemplateFrameCandidate).where(
+                TemplateFrameCandidate.batch_id == batch_id
+            )
+        )
+        await session.execute(
+            delete(TemplateFrameBatch).where(TemplateFrameBatch.id == batch_id)
+        )
+        await session.commit()
 
 
 async def test_feed_excludes_frame_candidate_internal_jobs(client: TestClient) -> None:
@@ -349,3 +502,62 @@ async def test_video_cost_includes_whole_batch_frame_cost_once(client: TestClien
                 delete(TemplateFrameBatch).where(TemplateFrameBatch.id == batch_id)
             )
             await session.commit()
+
+
+def test_create_task_claims_batch_cost_and_second_task_does_not(
+    client: TestClient,
+) -> None:
+    """走真实创建接口：第一条视频任务认领批次费用，第二条不再重复并入。"""
+    headers = admin_headers(client)
+    owner = _me(client, headers)
+    key = _publish_frame_template(client, headers)
+    job_id = uuid.uuid4().hex
+    cand = asyncio.run(
+        _seed_frame_candidate(owner_id=owner, template_key=key, image_job_id=job_id)
+    )
+    payload = {
+        "prompt": "{{Mixed 1}} 帧替换",
+        "model": FRAME_MODEL,
+        "frameReferenceIds": [cand["id"]],
+        "templateKey": key,
+        "templateVersion": 1,
+    }
+    first = client.post(
+        f"{API}/tasks", json={**payload, "title": "截帧费用任务1"}, headers=headers
+    )
+    assert first.status_code == 201, first.text
+    first_id = first.json()["data"]["id"]
+    second = client.post(
+        f"{API}/tasks", json={**payload, "title": "截帧费用任务2"}, headers=headers
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["data"]["id"]
+
+    assert asyncio.run(_batch_cost_owner(cand["batch_id"])) == first_id
+
+    asyncio.run(_append_settled("video", first_id, "10", f"cv1-{first_id}"))
+    asyncio.run(_append_settled("video", second_id, "20", f"cv2-{second_id}"))
+    asyncio.run(_append_settled("image", job_id, "6", f"ci-{job_id}"))
+    try:
+        d1 = client.get(f"{API}/tasks/{first_id}", headers=headers)
+        assert d1.status_code == 200, d1.text
+        assert d1.json()["data"]["cost"]["state"] == "settled"
+        assert d1.json()["data"]["cost"]["amountFen"] == 1600
+
+        d2 = client.get(f"{API}/tasks/{second_id}", headers=headers)
+        assert d2.status_code == 200, d2.text
+        assert d2.json()["data"]["cost"]["amountFen"] == 2000
+
+        assert asyncio.run(_batch_cost_owner(cand["batch_id"])) == first_id
+    finally:
+        client.request(
+            "DELETE",
+            f"{API}/tasks",
+            json={"ids": [first_id, second_id]},
+            headers=headers,
+        )
+        asyncio.run(
+            _cleanup_create_test(
+                first_id, second_id, job_id, cand["batch_id"]
+            )
+        )
