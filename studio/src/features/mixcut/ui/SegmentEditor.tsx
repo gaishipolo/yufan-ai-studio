@@ -5,12 +5,13 @@ import type {
   MixcutFolderOut,
   MixcutTagOut,
 } from '@/shared/api/schema';
-import { Button, Chip, Select } from '@/shared/ui';
+import { Button, Select } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { formatDurationRange } from '../model/duration';
 import { flattenFolders } from '../model/folderTree';
 import { ManualExceptionPicker } from './ManualExceptionPicker';
 import { SegmentPoolPreview } from './SegmentPoolPreview';
+import { TagChipPicker } from './TagChipPicker';
 
 /** 一段的可编辑范围：框架只有类别/标签，工单多出文件夹与手选例外。 */
 export interface SegmentRangeRow {
@@ -283,30 +284,14 @@ export function SegmentEditor({
                   </details>
                 )}
 
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {segmentTags.length === 0 ? (
-                    <span className="text-meta text-ink-mute">这个类别还没有标签</span>
-                  ) : (
-                    segmentTags.map((tag) => {
-                      const checked = pickedTags.includes(tag.id);
-                      return (
-                        <button
-                          key={tag.id}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() =>
-                            update(index, {
-                              tagIds: checked
-                                ? pickedTags.filter((id) => id !== tag.id)
-                                : [...pickedTags, tag.id],
-                            })
-                          }
-                        >
-                          <Chip tone={checked ? 'primary' : 'default'}>{tag.name}</Chip>
-                        </button>
-                      );
-                    })
-                  )}
+                <div className="pt-0.5">
+                  <TagChipPicker
+                    tags={segmentTags}
+                    value={pickedTags}
+                    disabled={disabled}
+                    emptyText="这个类别还没有标签"
+                    onChange={(tagIds) => update(index, { tagIds })}
+                  />
                 </div>
 
                 {manual && (

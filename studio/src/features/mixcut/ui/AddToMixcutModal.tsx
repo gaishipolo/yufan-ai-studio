@@ -7,7 +7,8 @@ import type {
   MixcutTagOut,
 } from '@/shared/api/schema';
 import { flattenFolders } from '@/features/mixcut/model/folderTree';
-import { Button, Chip, Modal, Select } from '@/shared/ui';
+import { Button, Modal, Select } from '@/shared/ui';
+import { TagChipPicker } from './TagChipPicker';
 
 interface AddToMixcutModalProps {
   open: boolean;
@@ -198,27 +199,7 @@ export function AddToMixcutModal({
             {unclassified ? null : categoryTags.length > 0 ? (
               <div className="flex flex-col gap-1.5 text-xs text-ink-soft">
                 标签
-                <div className="flex flex-wrap gap-1.5">
-                  {categoryTags.map((tag) => {
-                    const checked = tagIds.includes(tag.id);
-                    return (
-                      <button
-                        key={tag.id}
-                        type="button"
-                        aria-pressed={checked}
-                        onClick={() =>
-                          setTagIds((current) =>
-                            checked
-                              ? current.filter((id) => id !== tag.id)
-                              : [...current, tag.id],
-                          )
-                        }
-                      >
-                        <Chip tone={checked ? 'primary' : 'default'}>{tag.name}</Chip>
-                      </button>
-                    );
-                  })}
-                </div>
+                <TagChipPicker tags={categoryTags} value={tagIds} onChange={setTagIds} />
               </div>
             ) : (
               <p className="text-meta text-ink-mute">这个类别还没有标签，直接加入即可。</p>
