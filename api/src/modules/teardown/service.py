@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.context import CurrentUser
 from core.exceptions import BadRequest, Conflict, NotFound, UpstreamError
 from core.logging import get_logger
+from db.app_meta import get_json, set_json
 from db.base import utcnow
 from infra import get_queue, get_storage
 from infra.queue.base import Job
@@ -31,6 +32,10 @@ from modules.teardown.insights import (
 )
 from modules.teardown.lan import list_lan_ips
 from modules.teardown.llm_settings import read_all_feature_states
+from modules.teardown.maintenance import (
+    delete_report_checkpoints,
+    remember_orphan_objects,
+)
 from modules.teardown.models import (
     TeardownComparison,
     TeardownCompetitor,
@@ -114,8 +119,9 @@ logger = get_logger(__name__)
 ANALYZE_JOB_NAME = "teardown.analyze"
 SCRIPT_JOB_NAME = "teardown.script"
 
-#: 有米云状态覆盖：auto = 按 CDP 浏览器实际登录态检测；也可手动置为 disabled/expired
-_YOUMI_STATUS = "auto"
+#: 有米云状态覆盖（app_meta）：auto = 按 CDP 浏览器实际登录态检测；也可手动置为 disabled/expired
+_YOUMI_STATUS_KEY = "teardown.youmi.status"
+_YOUMI_OVERRIDES = ("auto", "disabled", "expired")
 MAX_TITLE_LEN = 120
 MAX_BATCH_REPORTS = 20
 
@@ -559,23 +565,43 @@ class TeardownService:
                 select(TeardownReport).where(TeardownReport.item_id == item_id)
             )
         )
+        report_ids = [rep.id for rep in reports]
         for rep in reports:
             if isinstance(rep.result, dict):
                 for shot in rep.result.get("shots") or []:
                     key = str(shot.get("keyframe_key") or "") if isinstance(shot, dict) else ""
                     if key:
                         keys_to_delete.append(key)
+        # 关联的脚本/对比与检查点一起清掉：无外键，不删会留下按脚本 id 仍可读写的孤儿行。
+        if report_ids:
+            await self.session.execute(
+                delete(TeardownScript).where(TeardownScript.report_id.in_(report_ids))
+            )
+            await self.session.execute(
+                delete(TeardownComparison).where(
+                    or_(
+                        TeardownComparison.left_report_id.in_(report_ids),
+                        TeardownComparison.right_report_id.in_(report_ids),
+                    )
+                )
+            )
+            await delete_report_checkpoints(self.session, report_ids)
         await self.session.execute(delete(TeardownReport).where(TeardownReport.item_id == item_id))
         await self.session.execute(
             delete(TeardownRemakeItem).where(TeardownRemakeItem.creative_item_id == item_id)
         )
         await self.session.delete(row)
         await self.session.commit()
+        orphan_keys: list[str] = []
         for key in dict.fromkeys(keys_to_delete):
             try:
                 await get_storage().delete(key)
-            except Exception as exc:  # noqa: BLE001 - 删记录已成功，孤儿文件交给后续清理
-                logger.warning("删除创意视频文件失败 key=%s: %s", key, exc)
+            except Exception as exc:  # noqa: BLE001 - 记录已删，失败的 key 登记供周期任务重试
+                logger.warning("删除创意视频文件失败，登记待回收 key=%s: %s", key, exc)
+                orphan_keys.append(key)
+        if orphan_keys:
+            await remember_orphan_objects(self.session, orphan_keys)
+            await self.session.commit()
 
     async def classify_item(self, item_id: str, payload: ClassificationIn) -> CreativeItemOut:
         row = await self._get_item_row(item_id)
@@ -1087,10 +1113,15 @@ class TeardownService:
         )
         await self.session.commit()
 
+    async def _youmi_override(self) -> str:
+        value = await get_json(self.session, _YOUMI_STATUS_KEY)
+        return value if value in _YOUMI_OVERRIDES else "auto"
+
     async def get_youmi_status(self) -> TeardownYoumiStatusOut:
         """返回状态快照；浏览器未连接时把拉起 / 自动登录丢到后台，不等它完成。"""
-        if _YOUMI_STATUS in ("disabled", "expired"):
-            return TeardownYoumiStatusOut(status=_YOUMI_STATUS)
+        override = await self._youmi_override()
+        if override in ("disabled", "expired"):
+            return TeardownYoumiStatusOut(status=override)
         snapshot = await youmi.status_snapshot()
         if snapshot == "connected":
             return TeardownYoumiStatusOut(status=snapshot)
@@ -1101,12 +1132,19 @@ class TeardownService:
         return TeardownYoumiStatusOut(status=snapshot)
 
     async def set_youmi_status(self, payload: TeardownYoumiStatusIn) -> TeardownYoumiStatusOut:
-        global _YOUMI_STATUS
         status = payload.status.strip()
         if status not in ("connected", "expired", "disabled"):
             raise BadRequest("有米云状态不合法")
-        _YOUMI_STATUS = "auto" if status == "connected" else status
-        if _YOUMI_STATUS == "auto":
+        override = "auto" if status == "connected" else status
+        # 覆盖状态落 app_meta：进程重启/多实例下保持一致（不再是进程内全局变量）。
+        await set_json(
+            self.session,
+            _YOUMI_STATUS_KEY,
+            override,
+            detail="有米云采集状态",
+        )
+        await self.session.commit()
+        if override == "auto":
             # 用户主动点「重新检测」：不等冷却，立刻在后台重新连一次
             youmi.kick_session(force=True)
         return await self.get_youmi_status()
@@ -1176,10 +1214,9 @@ class TeardownService:
                 material = await youmi.find_material(payload, ext)
                 if material is None:
                     raise BadRequest("有米云未找到该素材")
-                data = await youmi.fetch_video_bytes(material)
                 with tempfile.TemporaryDirectory(prefix="youmi-") as folder:
                     path = Path(folder) / f"{ext}.mp4"
-                    await asyncio.to_thread(path.write_bytes, data)
+                    await youmi.download_video_to_path(material, path)
                     created = await self.register_upload(
                         actor,
                         local_path=path,
@@ -1235,8 +1272,22 @@ class TeardownService:
         )
 
     async def create_comparison(self, payload: TeardownCompareCreateIn) -> TeardownComparisonOut:
-        left = await self.session.get(TeardownReport, payload.left_report_id)
-        right = await self.session.get(TeardownReport, payload.right_report_id)
+        # 按 id 升序锁两份报告：同对报告的并发创建与刷新串行，避免各建一条付费对比。
+        locked_reports = list(
+            await self.session.scalars(
+                select(TeardownReport)
+                .where(
+                    TeardownReport.id.in_(
+                        [payload.left_report_id, payload.right_report_id]
+                    )
+                )
+                .order_by(TeardownReport.id)
+                .with_for_update()
+            )
+        )
+        by_id = {report.id: report for report in locked_reports}
+        left = by_id.get(payload.left_report_id)
+        right = by_id.get(payload.right_report_id)
         if left is None or right is None:
             raise BadRequest("请选择两条已完成的拆解报告")
         if (
@@ -1423,7 +1474,11 @@ class TeardownService:
         )
 
     async def create_script(self, report_id: str, payload: ScriptBriefIn) -> TeardownScriptOut:
-        report = await self.session.get(TeardownReport, report_id)
+        report = await self.session.scalar(
+            select(TeardownReport)
+            .where(TeardownReport.id == report_id)
+            .with_for_update()
+        )
         if report is None:
             raise NotFound("拆解报告不存在")
         if report.status != "succeeded" or not isinstance(report.result, dict):
@@ -1563,7 +1618,14 @@ class TeardownService:
 
     # ---------------- 报告 ----------------
     async def create_report(self, item_id: str, template_id: str) -> ReportOut:
-        item = await self._get_item_row(item_id)
+        # 先锁创意行：「查在途再插入」需要串行化，否则并发请求会各建一条付费报告。
+        item = await self.session.scalar(
+            select(TeardownItem)
+            .where(TeardownItem.id == item_id)
+            .with_for_update()
+        )
+        if item is None:
+            raise NotFound("创意视频不存在")
         if item.import_status != "ready":
             raise BadRequest("视频尚未导入完成，暂不能拆解")
         active = await self.session.scalar(
@@ -1615,7 +1677,12 @@ class TeardownService:
 
     async def resume_report(self, report_id: str) -> ReportOut:
         """继续拆解一条失败的报告：复用检查点里已完成的阶段与镜头，原地续跑。"""
-        row = await self.session.get(TeardownReport, report_id)
+        row = await self.session.scalar(
+            select(TeardownReport)
+            .where(TeardownReport.id == report_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if row is None:
             raise NotFound("拆解报告不存在")
         if row.status in ("queued", "running"):
@@ -1663,8 +1730,14 @@ class TeardownService:
         template = await self.session.get(TeardownTemplate, payload.template_id or "builtin")
         if template is None:
             raise BadRequest("拆解模板不存在")
+        # 与 create_report 同一把锁（按 id 升序防死锁）：批量与单条并发不会为同一条视频各建一份。
         item_rows = list(
-            await self.session.scalars(select(TeardownItem).where(TeardownItem.id.in_(item_ids)))
+            await self.session.scalars(
+                select(TeardownItem)
+                .where(TeardownItem.id.in_(item_ids))
+                .order_by(TeardownItem.id)
+                .with_for_update()
+            )
         )
         items = {item.id: item for item in item_rows}
         active_result = await self.session.scalars(
@@ -1760,7 +1833,13 @@ class TeardownService:
         return await _report_out(row)
 
     async def update_report_tags(self, report_id: str, payload: ReportTagUpdateIn) -> ReportOut:
-        row = await self.session.get(TeardownReport, report_id)
+        # 锁报告行再读改写整份 result：并发改标签/修订不再因「后写覆盖先写」丢修改。
+        row = await self.session.scalar(
+            select(TeardownReport)
+            .where(TeardownReport.id == report_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if row is None:
             raise NotFound("拆解报告不存在")
         if row.status != "succeeded" or not isinstance(row.result, dict):
@@ -1855,7 +1934,13 @@ class TeardownService:
         self, report_id: str, payload: TeardownReportRevisionIn, actor: CurrentUser
     ) -> ReportOut:
         """人工修订报告：整条字段 / 逐镜头字段 / 卖点举证 / 画面文字，并记录人工修订标记。"""
-        row = await self.session.get(TeardownReport, report_id)
+        # 同 update_report_tags：锁报告行，串行化整份 result 的读改写。
+        row = await self.session.scalar(
+            select(TeardownReport)
+            .where(TeardownReport.id == report_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if row is None:
             raise NotFound("拆解报告不存在")
         if row.status != "succeeded" or not isinstance(row.result, dict):

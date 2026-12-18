@@ -20,6 +20,7 @@ import random
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -50,6 +51,10 @@ ORDER_EXPOSURE_DESC = "impression_inc_2y_desc"
 DATE_WINDOW_DAYS = 179
 TOP_N = 10
 FETCH_LIMIT = 60
+#: 有米云视频（预览缓存 / 素材导入）单文件上限，超限在下载过程中即中止
+MAX_VIDEO_BYTES = 500 * 1024 * 1024
+#: 封面本地化的大小上限（正常封面远小于此）
+MAX_COVER_BYTES = 10 * 1024 * 1024
 LOGIN_URL = "https://auth.youcloud.com/login?app_id=youshu"
 LOGIN_ATTEMPTS = 3
 #: 单次搜索的总预算（秒）：前端搜索请求超时要大于它，否则用户只会看到笼统的 axios 超时
@@ -444,6 +449,8 @@ async def _localize_covers(materials: list[YoumiMaterial]) -> list[str]:
                         )
                     if resp.status_code != 200 or not resp.content:
                         return
+                    if len(resp.content) > MAX_COVER_BYTES:
+                        return
                     await storage.put(key, resp.content, content_type="image/jpeg")
                 out[index] = await storage.presigned_download_url(key, expires_in=6 * 3600)
             except Exception as exc:  # noqa: BLE001 - 封面失败不影响搜索结果
@@ -558,8 +565,65 @@ async def fetch_video_bytes(material: YoumiMaterial) -> bytes:
         raise
 
 
+async def download_video_to_path(
+    material: YoumiMaterial,
+    target: Path,
+    *,
+    max_bytes: int = MAX_VIDEO_BYTES,
+) -> int:
+    """流式下载素材视频到本地文件：保留有米云要求的 UA/Referer，边读边写盘。
+
+    先试 video_url，失败（非 200 / 网络错误）再试 source_url；大小超限立即中止并报错，
+    不再回退下载。内存占用与文件大小无关。
+    """
+    urls = [url for url in (material.video_url, material.source_url) if url]
+    if not urls:
+        raise BadRequest("该素材没有可下载的视频地址")
+    headers = {"User-Agent": USER_AGENT, "Referer": CONSOLE_ORIGIN}
+    last_error = ""
+    for url in urls:
+        total = 0
+        try:
+            async with (
+                httpx.AsyncClient(timeout=120, follow_redirects=True) as client,
+                client.stream("GET", url, headers=headers) as resp,
+            ):
+                if resp.status_code != 200:
+                    last_error = f"下载有米云素材失败（{resp.status_code}）"
+                    continue
+                declared = resp.headers.get("content-length")
+                if (
+                    declared is not None
+                    and declared.isdigit()
+                    and int(declared) > max_bytes
+                ):
+                    raise BadRequest(
+                        f"该素材视频超过 {max_bytes // (1024 * 1024)}MB 上限"
+                    )
+                with target.open("wb") as handle:
+                    async for chunk in resp.aiter_bytes():
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise BadRequest(
+                                f"该素材视频超过 {max_bytes // (1024 * 1024)}MB 上限"
+                            )
+                        await asyncio.to_thread(handle.write, chunk)
+                if total == 0:
+                    last_error = "下载有米云素材失败（空文件）"
+                    continue
+                return total
+        except BadRequest:
+            raise
+        except httpx.HTTPError as exc:
+            last_error = f"下载有米云素材失败：{exc}"
+            continue
+    raise BadRequest((last_error or "下载有米云素材失败")[:300])
+
+
 async def prepare_preview_url(payload: Any, external_id: str) -> tuple[str, str]:
-    """把素材视频下载缓存到本地存储并返回同源可播放签名地址。"""
+    """把素材视频流式下载缓存到本地存储（不整段读进内存）并返回同源可播放签名地址。"""
     material = await find_material(payload, external_id)
     if material is None:
         raise BadRequest("有米云未找到该素材")
@@ -568,10 +632,10 @@ async def prepare_preview_url(payload: Any, external_id: str) -> tuple[str, str]
     storage = get_storage()
     key = f"teardown/youmi-videos/{material.external_id}.mp4"
     if not await storage.exists(key):
-        data = await fetch_video_bytes(material)
-        if len(data) > 500 * 1024 * 1024:
-            raise BadRequest("该素材视频超过 500MB，暂不支持在线预览")
-        await storage.put(key, data, content_type="video/mp4")
+        with tempfile.TemporaryDirectory(prefix="youmi-preview-") as folder:
+            target = Path(folder) / "video.mp4"
+            await download_video_to_path(material, target)
+            await storage.put_file(key, target, "video/mp4")
     url = await storage.presigned_download_url(key, expires_in=6 * 3600)
     return url, material.title
 

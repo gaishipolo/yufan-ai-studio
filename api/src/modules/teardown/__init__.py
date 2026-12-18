@@ -14,8 +14,8 @@ from modules.teardown.router import router
 from modules.teardown.seed import bootstrap, seed_defaults
 from modules.teardown.worker import recover_interrupted
 
-# 副作用导入：注册 teardown.analyze handler；漏了会启动期核对失败。
-from modules.teardown import worker  # noqa: E402,F401  isort: skip
+# 副作用导入：注册 teardown.analyze handler 与周期 gc；漏了会启动期核对失败。
+from modules.teardown import maintenance, worker  # noqa: E402,F401  isort: skip
 
 module = ModuleSpec(
     name="teardown",
@@ -74,4 +74,5 @@ module = ModuleSpec(
     startup=recover_interrupted,
     seed=seed_defaults,
     jobs=("teardown.analyze", "teardown.compare", "teardown.script"),
+    periodic=("teardown.gc",),
 )

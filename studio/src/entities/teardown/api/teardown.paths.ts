@@ -12,7 +12,6 @@ export const teardownPaths = {
     item: (id: string) => P + '/creative/items/' + enc(id),
     classify: (id: string) => P + '/creative/items/' + enc(id) + '/classification',
     upload: P + '/creative/upload',
-    retryImport: (id: string) => P + '/creative/items/' + enc(id) + '/retry-import',
   },
   youmi: {
     status: P + '/creative/youmi/status',

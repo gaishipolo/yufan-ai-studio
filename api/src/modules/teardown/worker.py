@@ -25,6 +25,7 @@ from infra import get_storage
 from infra.queue.base import Job
 from modules.teardown.compare import generate_conclusion
 from modules.teardown.llm_settings import read_all_feature_states
+from modules.teardown.maintenance import delete_report_checkpoints
 from modules.teardown.models import (
     TeardownComparison,
     TeardownItem,
@@ -226,6 +227,43 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
             )
             .execution_options(synchronize_session=False)
         )
+        # 成功后检查点不再需要（续跑只针对失败报告），与报告状态同一事务清理。
+        await delete_report_checkpoints(session, [report_id])
+        await session.commit()
+
+
+async def _fail_comparison(comparison_id: str, message: str) -> None:
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownComparison)
+            .where(
+                TeardownComparison.id == comparison_id,
+                TeardownComparison.status == "running",
+            )
+            .values(
+                status="failed",
+                error_message=message[:300],
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+
+async def _fail_script(script_id: str, message: str) -> None:
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(TeardownScript)
+            .where(TeardownScript.id == script_id, TeardownScript.status == "running")
+            .values(
+                status="failed",
+                error_message=message[:300],
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
         await session.commit()
 
 
@@ -281,6 +319,11 @@ async def analyze_report(job: Job) -> None:
                     shot["keyframe_key"] = key
                     break
         await _succeed(report_id, item_id, outcome)
+    except asyncio.CancelledError:
+        # 队列超时 / 停机取消：外层 wait_for 注入的是 CancelledError（BaseException），
+        # 不落 failed 会让报告一直停在 running、前端无限轮询。
+        await asyncio.shield(_fail(report_id, "拆解任务被中断，可点击继续拆解"))
+        raise
     except Exception as exc:  # noqa: BLE001 - 任务失败要落 failed 让前端可见
         logger.warning("拆解任务失败 report=%s: %s", report_id, exc)
         await _fail(report_id, str(exc) or "拆解失败")
@@ -327,24 +370,12 @@ async def compare_reports(job: Job) -> None:
             right_result=right_result,
             llm_settings=llm_settings,
         )
+    except asyncio.CancelledError:
+        await asyncio.shield(_fail_comparison(comparison_id, "对比任务被中断，请重新生成"))
+        raise
     except Exception as exc:  # noqa: BLE001 - 失败落 failed，不向队列抛
         logger.warning("拆片对比失败 id=%s: %s", comparison_id, exc)
-        async with get_session_factory()() as session:
-            await session.execute(
-                update(TeardownComparison)
-                .where(
-                    TeardownComparison.id == comparison_id,
-                    TeardownComparison.status == "running",
-                )
-                .values(
-                    status="failed",
-                    error_message=str(exc)[:300],
-                    finished_at=utcnow(),
-                    updated_at=utcnow(),
-                )
-                .execution_options(synchronize_session=False)
-            )
-            await session.commit()
+        await _fail_comparison(comparison_id, str(exc))
         return
 
     async with get_session_factory()() as session:
@@ -425,22 +456,13 @@ async def generate_script_draft(job: Job) -> None:
             insight_notes=insight_notes,
             llm_settings=llm_settings,
         )
+    except asyncio.CancelledError:
+        await asyncio.shield(_fail_script(script_id, "脚本生成任务被中断，请重新生成"))
+        raise
     except Exception as exc:  # noqa: BLE001 - 任务失败要落 failed 让前端可见
         logger.warning("脚本生成任务失败 script=%s: %s", script_id, exc)
         message = str(exc).strip() or "生成同款脚本失败"
-        async with get_session_factory()() as session:
-            await session.execute(
-                update(TeardownScript)
-                .where(TeardownScript.id == script_id, TeardownScript.status == "running")
-                .values(
-                    status="failed",
-                    error_message=message[:300],
-                    finished_at=utcnow(),
-                    updated_at=utcnow(),
-                )
-                .execution_options(synchronize_session=False)
-            )
-            await session.commit()
+        await _fail_script(script_id, message)
         return
 
     async with get_session_factory()() as session:

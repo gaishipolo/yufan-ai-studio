@@ -57,6 +57,9 @@ MAX_SHOTS = 24
 MIN_SHOT_SEC = 0.8
 #: 检测不到切点时，按最长 5 秒把长镜头拆成若干分析段
 SPLIT_LONG_SHOT_SEC = 5.0
+#: LLM 阶段的墙钟预算（秒）。job 超时 1800s，ASR 最坏 120s 抽音频 + 600s 转写，
+#: 这里收在 17 分钟，保证「ASR + LLM」最坏 1740s 仍落在 job 超时内。
+LLM_BUDGET_SEC = 17 * 60
 
 _SCD_TIME = re.compile(r"lavfi\.scd\.time=([0-9]+(?:\.[0-9]+)?)")
 
@@ -848,7 +851,7 @@ async def run_pipeline(
     await flush()
 
     # 3. 外文翻译
-    deadline = time.monotonic() + 25 * 60
+    deadline = time.monotonic() + LLM_BUDGET_SEC
     await report("translating", 30, None, total, None)
     if bool(saved.get("translated")):
         translated = True

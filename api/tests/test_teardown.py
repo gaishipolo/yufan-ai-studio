@@ -481,7 +481,10 @@ def test_remake_youmi_and_lan_address(
     async def offline_status() -> str:
         return "disabled"
 
-    monkeypatch.setattr(service_module, "_YOUMI_STATUS", "auto")
+    async def auto_override(self: Any) -> str:
+        return "auto"
+
+    monkeypatch.setattr(service_module.TeardownService, "_youmi_override", auto_override)
     monkeypatch.setattr(youmi_module, "check_status", offline_status)
     monkeypatch.setattr(youmi_module, "ensure_session", offline_status)
     monkeypatch.setattr(youmi_module, "kick_session", lambda **_: False)
@@ -505,6 +508,16 @@ def test_remake_youmi_and_lan_address(
             ).status_code
             == 200
         )
+        # 覆盖状态落 app_meta，而不是进程内全局变量（重启/多实例一致）。
+        async def read_override() -> Any:
+            from db.app_meta import get_json
+            from db.session import get_session_factory
+            from modules.teardown.service import _YOUMI_STATUS_KEY
+
+            async with get_session_factory()() as session:
+                return await get_json(session, _YOUMI_STATUS_KEY)
+
+        assert asyncio.run(read_override()) == "disabled"
         assert (
             client.post(
                 api + "/teardown/creative/youmi/search", json={"mode": "keyword", "query": "x"}
@@ -525,7 +538,10 @@ def test_youmi_status_returns_snapshot_while_connecting_in_background(
     from modules.teardown import service as service_module
     from modules.teardown import youmi as youmi_module
 
-    monkeypatch.setattr(service_module, "_YOUMI_STATUS", "auto")
+    async def auto_override(self: Any) -> str:
+        return "auto"
+
+    monkeypatch.setattr(service_module.TeardownService, "_youmi_override", auto_override)
 
     async def snapshot() -> str:
         return "disabled"
@@ -2705,7 +2721,7 @@ def test_report_resume_api_and_worker_checkpoint(
                 return await get_json(session, worker_module._checkpoint_key(failed_id))
 
         cp = asyncio.run(read_checkpoint())
-        assert cp and cp["shots"] == [{"index": 1}]
+        assert cp is None, "成功后的检查点应与报告状态一起清理"
 
         async def key_exists() -> bool:
             return await get_storage().exists(f"teardown/frames/{failed_id}/shot-1.jpg")
@@ -2729,3 +2745,183 @@ def test_report_resume_api_and_worker_checkpoint(
         assert final["status"] == "succeeded"
     finally:
         _delete_meta_keys(keys)
+
+def test_cancelled_jobs_mark_rows_failed(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """handler 被队列超时/停机取消（CancelledError）时也要把 running 行落 failed。"""
+    from infra import get_storage
+    from infra.queue.base import Job
+    from modules.teardown import worker as worker_module
+    from modules.teardown.models import TeardownComparison, TeardownScript
+
+    item_id = "tdtestitem00000000000000000051"
+    report_id = "tdtestreport000000000000000051"
+    ok_report_id = "tdtestreport000000000000000053"
+    other_item = "tdtestitem00000000000000000052"
+    other_report = "tdtestreport000000000000000052"
+    script_id = "tdtestscript000000000000000051"
+    comparison_id = "tdtestcmp00000000000000000051"
+    _add_item(item_id)
+    _add_item(other_item)
+    _add_report(report_id, item_id, status="queued", result=None)
+    _add_report(ok_report_id, item_id, status="succeeded", result=_report_result())
+    _add_report(other_report, other_item, status="succeeded", result=_report_result())
+
+    async def seed_rows() -> None:
+        await get_storage().put(f"teardown/uploads/{item_id}.mp4", b"video", "video/mp4")
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownScript(
+                    id=script_id,
+                    report_id=ok_report_id,
+                    item_id=item_id,
+                    brief={"selling_points": "卖点一"},
+                    script={},
+                    model="",
+                    status="queued",
+                    error_message="",
+                )
+            )
+            session.add(
+                TeardownComparison(
+                    id=comparison_id,
+                    left_report_id=ok_report_id,
+                    right_report_id=other_report,
+                    status="running",
+                    conclusion=None,
+                    model="",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed_rows())
+
+    async def cancelled(*args: Any, **kwargs: Any) -> Any:
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(worker_module, "run_pipeline", cancelled)
+    monkeypatch.setattr(worker_module, "generate_script", cancelled)
+    monkeypatch.setattr(worker_module, "generate_conclusion", cancelled)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            worker_module.analyze_report(
+                Job(name="teardown.analyze", payload={"reportId": report_id})
+            )
+        )
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            worker_module.generate_script_draft(
+                Job(name="teardown.script", payload={"scriptId": script_id})
+            )
+        )
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            worker_module.compare_reports(
+                Job(name="teardown.compare", payload={"comparisonId": comparison_id})
+            )
+        )
+
+    async def statuses() -> tuple[str, str, str]:
+        async with get_session_factory()() as session:
+            rep = await session.get(TeardownReport, report_id)
+            scr = await session.get(TeardownScript, script_id)
+            cmp = await session.get(TeardownComparison, comparison_id)
+            assert rep is not None and scr is not None and cmp is not None
+            return rep.status, scr.status, cmp.status
+
+    assert asyncio.run(statuses()) == ("failed", "failed", "failed")
+    got = client.get(api + f"/teardown/reports/{report_id}").json()["data"]
+    assert got["status"] == "failed"
+    assert got["errorMessage"] == "拆解任务被中断，可点击继续拆解"
+
+
+def test_delete_item_cleans_associations_and_gc_orphans(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """删除创意：脚本/对比/检查点一并清理；对象删除失败登记后由周期 GC 回收。"""
+    from db.app_meta import get_json, set_json
+    from infra import get_storage
+    from modules.teardown import maintenance
+    from modules.teardown import service as service_module
+    from modules.teardown import worker as worker_module
+    from modules.teardown.models import TeardownComparison, TeardownScript
+
+    item_id = "tdtestitem00000000000000000053"
+    report_id = "tdtestreport000000000000000054"
+    script_id = "tdtestscript000000000000000053"
+    comparison_id = "tdtestcmp00000000000000000053"
+    upload_key = f"teardown/uploads/{item_id}.mp4"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+
+    async def seed_rows() -> None:
+        await get_storage().put(upload_key, b"video", "video/mp4")
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownScript(
+                    id=script_id,
+                    report_id=report_id,
+                    item_id=item_id,
+                    brief={},
+                    script={},
+                    model="",
+                    status="succeeded",
+                    error_message="",
+                )
+            )
+            session.add(
+                TeardownComparison(
+                    id=comparison_id,
+                    left_report_id=report_id,
+                    right_report_id=report_id,
+                    status="succeeded",
+                    conclusion=None,
+                    model="",
+                )
+            )
+            await set_json(
+                session,
+                worker_module._checkpoint_key(report_id),
+                {"version": 1, "shots": []},
+                detail="test",
+            )
+            await session.commit()
+
+    asyncio.run(seed_rows())
+    real_storage = get_storage()
+
+    class FailingDelete:
+        async def delete(self, key: str) -> None:
+            raise RuntimeError("storage down")
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(real_storage, name)
+
+    with monkeypatch.context() as m:
+        m.setattr(service_module, "get_storage", lambda: FailingDelete())
+        r = client.delete(api + f"/teardown/creative/items/{item_id}")
+    assert r.status_code == 200, r.text
+
+    async def state() -> Any:
+        async with get_session_factory()() as session:
+            assert await session.get(TeardownItem, item_id) is None
+            assert await session.get(TeardownReport, report_id) is None
+            assert await session.get(TeardownScript, script_id) is None
+            assert await session.get(TeardownComparison, comparison_id) is None
+            assert await get_json(session, worker_module._checkpoint_key(report_id)) is None
+            return await get_json(session, maintenance.ORPHAN_OBJECTS_KEY)
+
+    pending = asyncio.run(state())
+    assert isinstance(pending, list) and upload_key in pending
+
+    # 周期 GC 重试删除：对象真正消失、待删列表清空
+    asyncio.run(maintenance.reclaim_orphan_objects())
+
+    async def after_gc() -> Any:
+        async with get_session_factory()() as session:
+            return await get_json(session, maintenance.ORPHAN_OBJECTS_KEY)
+
+    assert asyncio.run(after_gc()) == []
+    assert asyncio.run(get_storage().exists(upload_key)) is False

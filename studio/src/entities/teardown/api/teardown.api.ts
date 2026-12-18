@@ -64,7 +64,6 @@ export const teardownApi = {
       }
       return api.post<CreativeItemView>(p.creative.upload, { title: body.title, durationSec: body.durationSec });
     },
-    retryImport: (id: string) => api.post<CreativeItemView>(p.creative.retryImport(id), {}),
   },
   youmi: {
     // 状态检测可能触发自动拉起 Chrome 与自动登录，耗时会超过默认 20s

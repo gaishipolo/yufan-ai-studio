@@ -1129,6 +1129,9 @@ def test_youmi_download_and_preview(monkeypatch: pytest.MonkeyPatch) -> None:
         async def put(self, key: str, data: bytes, content_type: Any = None) -> None:
             self.puts.append((key, data, content_type))
 
+        async def put_file(self, key: str, path: Path, content_type: Any = None) -> None:
+            self.puts.append((key, await asyncio.to_thread(path.read_bytes), content_type))
+
         async def presigned_download_url(self, key: str, expires_in: int = 0) -> str:
             return "https://signed/" + key
 
@@ -1144,26 +1147,94 @@ def test_youmi_download_and_preview(monkeypatch: pytest.MonkeyPatch) -> None:
     st2 = Storage(False)
     monkeypatch.setattr(a, "get_storage", lambda: st2)
 
-    async def fake_bytes(material: Any) -> bytes:
-        return b"data"
+    async def fake_download(material: Any, target: Path, **kwargs: Any) -> int:
+        await asyncio.to_thread(target.write_bytes, b"data")
+        return 4
 
-    monkeypatch.setattr(a, "fetch_video_bytes", fake_bytes)
+    monkeypatch.setattr(a, "download_video_to_path", fake_download)
     url2, _ = asyncio.run(a.prepare_preview_url(None, "x1"))
     assert url2.endswith("x1.mp4") and st2.puts[0][1] == b"data"
 
-    class Huge:
-        def __len__(self) -> int:
-            return 500 * 1024 * 1024 + 1
+    async def huge_download(material: Any, target: Path, **kwargs: Any) -> int:
+        raise BadRequest("该素材视频超过 500MB 上限")
 
-    async def huge_bytes(material: Any) -> Any:
-        return Huge()
-
-    monkeypatch.setattr(a, "fetch_video_bytes", huge_bytes)
+    monkeypatch.setattr(a, "download_video_to_path", huge_download)
     st3 = Storage(False)
     monkeypatch.setattr(a, "get_storage", lambda: st3)
     with pytest.raises(BadRequest, match="500MB"):
         asyncio.run(a.prepare_preview_url(None, "x1"))
     assert st3.puts == []
+
+
+def test_youmi_download_video_to_path_streams_with_headers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """流式落盘：保留有米云要求的 UA/Referer；超上限在读取途中即中止且不回退。"""
+    a = youmi_module
+    calls: list[dict[str, Any]] = []
+
+    class StreamResp:
+        def __init__(
+            self, status: int, chunks: list[bytes], headers: dict[str, str] | None = None
+        ) -> None:
+            self.status_code = status
+            self._chunks = chunks
+            self.headers = headers or {}
+
+        async def __aenter__(self) -> StreamResp:
+            return self
+
+        async def __aexit__(self, *args: Any) -> bool:
+            return False
+
+        async def aiter_bytes(self):
+            for chunk in self._chunks:
+                yield chunk
+
+    class Client:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> Client:
+            return self
+
+        async def __aexit__(self, *args: Any) -> bool:
+            return False
+
+        def stream(self, method: str, url: str, headers: Any = None) -> StreamResp:
+            calls.append({"method": method, "url": url, "headers": headers})
+            if "bad" in url:
+                return StreamResp(404, [])
+            if "huge" in url:
+                return StreamResp(200, [b"x" * 6, b"y" * 6])
+            return StreamResp(200, [b"abc", b"def"])
+
+    monkeypatch.setattr(a.httpx, "AsyncClient", Client)
+    target = tmp_path / "v.mp4"
+    ok = a.YoumiMaterial("1", "t", 1.0, "a", "抖音", "1", "", "", "https://v/ok.mp4", "")
+    size = asyncio.run(a.download_video_to_path(ok, target, max_bytes=10))
+    assert size == 6 and target.read_bytes() == b"abcdef"
+    assert calls[0]["method"] == "GET"
+    assert calls[0]["headers"]["User-Agent"] == a.USER_AGENT
+    assert calls[0]["headers"]["Referer"] == a.CONSOLE_ORIGIN
+
+    # video_url 404 → 回退 source_url；仍带同样请求头
+    calls.clear()
+    fallback = a.YoumiMaterial(
+        "2", "t", 1.0, "a", "抖音", "2", "", "https://v/share-ok", "https://v/bad.mp4", ""
+    )
+    assert asyncio.run(a.download_video_to_path(fallback, tmp_path / "v2.mp4", max_bytes=10)) == 6
+    assert [c["url"] for c in calls] == ["https://v/bad.mp4", "https://v/share-ok"]
+    assert all(c["headers"]["Referer"] == a.CONSOLE_ORIGIN for c in calls)
+
+    # 超过上限：读取途中中止，不回退 source_url
+    calls.clear()
+    huge = a.YoumiMaterial(
+        "3", "t", 1.0, "a", "抖音", "3", "", "https://v/share-ok", "https://v/huge.mp4", ""
+    )
+    with pytest.raises(BadRequest, match="上限"):
+        asyncio.run(a.download_video_to_path(huge, tmp_path / "v3.mp4", max_bytes=10))
+    assert [c["url"] for c in calls] == ["https://v/huge.mp4"]
 
 
 def test_youmi_env_and_launch_browser(

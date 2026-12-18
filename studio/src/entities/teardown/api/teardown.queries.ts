@@ -171,16 +171,6 @@ export function useYoumiImport() {
   });
 }
 
-export function useRetryImport() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => teardownApi.creative.retryImport(id),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: teardownKeys.items });
-    },
-  });
-}
-
 /* ---------------- 产品 / 竞品 ---------------- */
 
 export function useProducts() {
