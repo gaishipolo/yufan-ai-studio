@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 305 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 306 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 201 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 203 条。
 
@@ -87,6 +87,7 @@
 | POST | `/api/v1/mixcut/classification/test` |
 | POST | `/api/v1/mixcut/cuts/{}/retry` |
 | POST | `/api/v1/mixcut/cuts/{}/review` |
+| GET | `/api/v1/mixcut/cuts/{}/thumbnail` |
 | GET | `/api/v1/mixcut/cuts/{}/video` |
 | GET | `/api/v1/mixcut/folders` |
 | POST | `/api/v1/mixcut/folders` |
@@ -142,4 +143,4 @@
 | POST | `/api/v1/teardown/reports/batch` |
 | GET | `/api/v1/teardown/templates/{}` |
 
-（未命中 102 条；已命中 203 条不在本表重复列出。）
+（未命中 103 条；已命中 203 条不在本表重复列出。）
