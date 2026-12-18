@@ -20,7 +20,7 @@ beforeEach(() => {
     data: { id: 'a1', kind: 'video', coverUrl: 'https://cdn/cover.jpg', width: 16, height: 9 },
   });
   mediaMock.mockReturnValue({ url: undefined, isPending: false, isError: true });
-  largeMock.mockReturnValue({ url: undefined });
+  largeMock.mockReturnValue({ url: undefined, isError: false });
 });
 
 describe('AssetPreview · 封面走同源，不直连对象存储', () => {
@@ -34,8 +34,24 @@ describe('AssetPreview · 封面走同源，不直连对象存储', () => {
     expect(img.src).not.toContain('cdn/cover.jpg');
   });
 
-  it('同源大图没就绪时回退详情的 coverUrl，不留空封面', () => {
+  it('视频大图还没回来时不拿旧首帧封面顶上，避免首帧→代表帧跳一下', () => {
     render(<AssetPreview assetId="a1" />);
+    expect(screen.queryByAltText('展示案例')).not.toBeInTheDocument();
+  });
+
+  it('视频大图明确失败时才回退详情的 coverUrl 兜底', () => {
+    largeMock.mockReturnValue({ url: undefined, isError: true });
+    render(<AssetPreview assetId="a1" />);
+    expect((screen.getByAltText('展示案例') as HTMLImageElement).src).toContain(
+      'cdn/cover.jpg',
+    );
+  });
+
+  it('图片资产的大图与缩略图是同一画面，未就绪时直接回退 coverUrl 不留空', () => {
+    detailMock.mockReturnValue({
+      data: { id: 'i1', kind: 'image', coverUrl: 'https://cdn/cover.jpg', width: 4, height: 3 },
+    });
+    render(<AssetPreview assetId="i1" />);
     expect((screen.getByAltText('展示案例') as HTMLImageElement).src).toContain(
       'cdn/cover.jpg',
     );

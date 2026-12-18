@@ -51,8 +51,14 @@ export function AssetPreview({
      object URL，与视频/大图同一条路，任何能打开页面的主机都能看到封面。
      派生失败（文本/音频）时回退直链，至少在有网络的机器上还能显示。 */
   const largeCover = useLibraryLargePreview(assetId, true);
-  const cover = largeCover.url ?? detail.data?.coverUrl ?? undefined;
   const isVideo = detail.data?.kind === 'video';
+  /* 视频的大图是「代表帧」（10% / 25% 处挑的有内容画面），而 `coverUrl` 指向的
+     旧缩略图是首帧 —— 同一张卡片两帧画面。大图还没回来时不要先拿旧封面顶上，
+     否则（缓存过期后）会先闪一下首帧再跳到代表帧；只有大图明确失败、派生不出来
+     时才退回旧封面兜底。图片资产缩略图与大图是同一画面，未就绪时仍可直接回退。 */
+  const cover =
+    largeCover.url ??
+    (isVideo && !largeCover.isError ? undefined : detail.data?.coverUrl ?? undefined);
   const [playing, setPlaying] = useState(false);
   const [hovered, setHovered] = useState(false);
   const hoverNow = active ?? hovered;

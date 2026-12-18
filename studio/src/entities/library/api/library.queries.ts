@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AssetPatchIn,
@@ -542,28 +542,26 @@ export function useLibraryMedia(
  * 取悬浮大图并转成 object URL。
  *
  * **只在真的要显示时才发请求**：网格里几十张缩略图，悬停一张才拉那一张。
- * 大图字节不长期缓存：卸载/关闭即释放（`gcTime: 0`），再次显示时重新取。
+ * 保留 5 分钟缓存：模板库/模板封装之间来回切页时封面能立刻显示，不会每次
+ * 重新拉 /large 导致整片卡片先空白一瞬（视频字节在 useLibraryMedia 里另算）。
+ *
+ * **用 useLayoutEffect 建 object URL**：缓存命中时第二次进页面，`useQuery`
+ * 同步返回 Blob，但 `useEffect` 要等浏览器画完这一帧才执行 —— 中间那一帧
+ * 调用方拿到的 `url` 是 undefined，会退回旧缩略图（视频是首帧），下一帧再
+ * 跳到大图（代表帧）。layout effect 在绘制前同步 flush，用户看不到这一次
+ * 回退；StrictMode 下清理后重新 setup 会再建一个 URL，不会留下被撤销的 blob。
  */
 export function useLibraryLargePreview(assetId: string | null, enabled: boolean) {
-  const client = useQueryClient();
-  const queryKey = libraryKeys.large(assetId ?? '');
-  const active = !!assetId && enabled;
   const query = useQuery({
-    queryKey,
-    enabled: active,
+    queryKey: libraryKeys.large(assetId ?? ''),
+    enabled: !!assetId && enabled,
     staleTime: 5 * 60_000,
-    gcTime: 0,
     queryFn: async () => libraryApi.large(assetId ?? ''),
   });
 
-  useEffect(() => {
-    if (!active) void client.resetQueries({ queryKey, exact: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, assetId, active]);
-
   const [url, setUrl] = useState<string | undefined>();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!(query.data instanceof Blob)) {
       setUrl(undefined);
       return undefined;
