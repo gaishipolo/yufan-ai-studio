@@ -345,7 +345,7 @@ def test_port_ingest_accepts_a_fresh_storage_key(client: TestClient) -> None:
 
 
 def test_port_ingest_writes_the_requested_origin(client: TestClient, api: str) -> None:
-    """混剪审批走端口时显式传 `mixcut`，落库与 `?origin=mixcut` 过滤都要成立。"""
+    """混剪审批走端口时显式传 `mixcut`，落库成立；通用资产库展示口径隐藏混剪成片。"""
     admin = admin_headers(client)
     owner, owner_h = make_user(client, admin, LIB_RW + ["library:generation:ingest"])
     mark = suffix()
@@ -365,17 +365,18 @@ def test_port_ingest_writes_the_requested_origin(client: TestClient, api: str) -
     ).json()["data"]
     assert detail["origin"] == "mixcut"
 
+    # 通用资产库所有展示口径都排除 origin=mixcut（成片走混剪成片库）：
+    # 即使显式按 origin=mixcut 查列表，也不会露出；草稿与 active 同一规则。
     listed = client.get(
         f"{api}/library/assets",
         params={"state": "draft", "origin": "mixcut"},
         headers=owner_h,
     )
     assert listed.status_code == 200, listed.text
-    ids = [item["id"] for item in listed.json()["data"]["items"]]
-    assert created["assetId"] in ids
+    assert created["assetId"] not in [
+        item["id"] for item in listed.json()["data"]["items"]
+    ]
 
-    # 排除断言（验收 P3）：origin=upload 的资产不能在 mixcut 结果里。
-    # 上传资产是 active，用默认 state 查询才能让它进入候选集，这条断言才有意义。
     active_mixcut = client.get(
         f"{api}/library/assets", params={"origin": "mixcut"}, headers=owner_h
     )

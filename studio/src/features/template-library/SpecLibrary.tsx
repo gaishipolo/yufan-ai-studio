@@ -430,6 +430,7 @@ export function SpecLibrary() {
   const imageModels = useModels('image');
 
   const [keyword, setKeyword] = useState('');
+  const [ownerKeyword, setOwnerKeyword] = useState('');
   /* 窄屏：标签筛选收进弹层（见下面那个 Modal）。测试环境没有 matchMedia，
      这里传 fallback=false —— 按桌面布局算，用例里的标签行才还在 DOM 里。 */
   const isNarrow = useMediaQuery('(max-width: 639px)', false);
@@ -496,8 +497,18 @@ export function SpecLibrary() {
   const items = useMemo(() => {
     const all = published.data?.items ?? [];
     const word = keyword.trim().toLowerCase();
-    return word ? all.filter(item => item.name.toLowerCase().includes(word)) : all;
-  }, [published.data, keyword]);
+    const ownerWord = ownerKeyword.trim().toLowerCase();
+    return all.filter(item => {
+      if (word && !item.name.toLowerCase().includes(word)) return false;
+      if (
+        ownerWord &&
+        !(item.ownerName || item.ownerId || '未知').toLowerCase().includes(ownerWord)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [published.data, keyword, ownerKeyword]);
   /* 词表 id → 全路径显示名。卡片只拿映射结果，不各自查词表。 */
   const tagLabelById = useMemo(
     () => new Map(tags.map(tag => [tag.id, templateTagLabel(tag)])),
@@ -505,6 +516,7 @@ export function SpecLibrary() {
   );
   const hasActiveFilter =
     keyword.trim().length > 0 ||
+    ownerKeyword.trim().length > 0 ||
     selectedTagIds.length > 0 ||
     Boolean(dateRange.dateFrom || dateRange.dateTo);
   /* 已选标签的全路径名：窄屏筛选收进弹层后，按钮上得写清楚筛了什么 ——
@@ -1046,6 +1058,13 @@ export function SpecLibrary() {
             placeholder="按名称筛选"
             wrapperClassName="w-56"
           />
+          <SearchInput
+            value={ownerKeyword}
+            onChange={event => setOwnerKeyword(event.target.value)}
+            aria-label="搜索封装人"
+            placeholder="按封装人筛选"
+            wrapperClassName="w-48"
+          />
           {/* 状态是**换集合**，不是再加一个筛选条件：所以它比标签更高一层，
               就摆在搜索框旁边。窄屏靠工具栏的 flex-wrap 换行，不把数量挤出去。 */}
           <Segmented
@@ -1160,6 +1179,7 @@ export function SpecLibrary() {
                   variant="secondary"
                   onClick={() => {
                     setKeyword('');
+                    setOwnerKeyword('');
                     setSelectedTagIds([]);
                     setDateFrom('');
                     setDateTo('');

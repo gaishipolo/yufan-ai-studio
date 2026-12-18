@@ -24,6 +24,8 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
     error: null as unknown,
     refetch: vi.fn(),
     emptyWhenFiltered: false,
+    /* 额外一起返回的已发布模板（多封装人筛选用例）。 */
+    extra: [] as TemplateSpecOut[],
     /* 「已发布」集合一张都没有 —— 空态里的那个出口就在这个状态下验。 */
     empty: false,
     /* 模拟切档时的加载：工具栏与状态筛选必须留着，只有网格换骨架。 */
@@ -87,7 +89,7 @@ vi.mock('@/entities/template-spec/api/spec.queries', () => ({
           : []
         : publishedState.empty
           ? []
-          : [specState.current];
+          : [specState.current, ...publishedState.extra];
     const filteredByDate = Boolean(options.dateFrom || options.dateTo);
     const items =
       publishedState.emptyWhenFiltered && (tagIds.length > 0 || filteredByDate)
@@ -353,6 +355,7 @@ beforeEach(() => {
   testingState.current = null;
   tagState.current = TEMPLATE_TAGS;
   publishedState.emptyWhenFiltered = false;
+  publishedState.extra = [];
   publishedState.empty = false;
   publishedState.loading = false;
   publishedTagCalls.length = 0;
@@ -1138,6 +1141,43 @@ describe('模板库：提交前置条件复核', () => {
   });
 });
 
+
+describe('模板库：按封装人筛选', () => {
+  it('输入封装人只保留对应模板，清空后恢复全部', async () => {
+    const user = userEvent.setup();
+    const other: TemplateSpecOut = {
+      ...SPEC,
+      id: 's2',
+      key: 'other-template',
+      name: '另一模板',
+      ownerId: 'u2',
+      ownerName: '小明',
+    };
+    publishedState.extra = [other];
+    renderLibrary();
+    expect(screen.getAllByText('商品替换').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('另一模板').length).toBeGreaterThan(0);
+
+    const ownerSearch = screen.getByLabelText('搜索封装人');
+    await user.type(ownerSearch, '小明');
+    expect(screen.queryAllByText('商品替换')).toHaveLength(0);
+    expect(screen.getAllByText('另一模板').length).toBeGreaterThan(0);
+
+    await user.clear(ownerSearch);
+    expect(screen.getAllByText('商品替换').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('另一模板').length).toBeGreaterThan(0);
+  });
+
+  it('封装人筛空时显示筛选空态，清除筛选会连封装人一起清', async () => {
+    const user = userEvent.setup();
+    renderLibrary();
+    await user.type(screen.getByLabelText('搜索封装人'), '不存在的人');
+    expect(screen.getByText('没有符合筛选条件的模板')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '清除筛选' }));
+    expect(screen.queryByText('没有符合筛选条件的模板')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('搜索封装人')).toHaveValue('');
+  });
+});
 
 describe('模板库：模型目录未就绪', () => {
   it('图片模板的模型查不到时禁用生成，不按视频提交', async () => {
