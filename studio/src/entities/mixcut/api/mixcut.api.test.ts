@@ -39,3 +39,18 @@ describe('mixcut 列表查询参数', () => {
     expect(uri).not.toContain('tagIds%5B%5D');
   });
 });
+
+describe('mixcut 素材预览视频超时', () => {
+  it('assetVideo 与成片视频一致使用 600s，不沿用 20s 默认值', async () => {
+    const get = vi.spyOn(http, 'get').mockResolvedValue({ data: new Blob() } as never);
+
+    await mixcutApi.assetVideo('/api/v1/mixcut/assets/a1/stream');
+
+    expect(get).toHaveBeenCalledWith('/api/v1/mixcut/assets/a1/stream', {
+      params: undefined,
+      responseType: 'blob',
+      baseURL: '',
+      timeout: 600_000,
+    });
+  });
+});

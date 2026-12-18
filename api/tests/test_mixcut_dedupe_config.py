@@ -28,6 +28,7 @@ from modules.mixcut.frameworks import (
     MixcutFrameworkConfig,
     MixcutFrameworkLimits,
     MixcutOrderConfig,
+    as_framework_config,
     as_order_config,
 )
 from modules.mixcut.models import MixcutCut, MixcutCutAsset
@@ -84,6 +85,44 @@ def test_order_and_framework_configs_carry_visual_level() -> None:
     # 反向持久化（工单 → 框架）也保留同一档位。
     dumped = MixcutOrderConfig.model_validate(order.model_dump(by_alias=True))
     assert dumped.dedupe.visual_level == "mid"
+
+
+def test_segment_render_fields_survive_framework_order_conversion() -> None:
+    """段倍速 / 音量 / 转场在 框架→工单 与 工单→框架 转换中都必须保留。
+
+    回归：两处转换曾只复制 key/category/tag/clip，1.5x 倍速、0.4 音量、flash
+    转场被静默重置为默认值（1 / 1 / none）。
+    """
+    framework = MixcutFrameworkConfig.model_validate(
+        {
+            "segments": [
+                {
+                    "key": "s1",
+                    "categoryId": "cat_front",
+                    "tagIds": [],
+                    "clipDurationSec": 2.5,
+                    "speed": 1.5,
+                    "volume": 0.4,
+                    "transition": "flash",
+                }
+            ]
+        }
+    )
+    order = as_order_config(framework)
+    segment = order.segments[0]
+    assert (
+        segment.clip_duration_sec,
+        segment.speed,
+        segment.volume,
+        segment.transition,
+    ) == (2.5, 1.5, 0.4, "flash")
+    restored = as_framework_config(order).segments[0]
+    assert (
+        restored.clip_duration_sec,
+        restored.speed,
+        restored.volume,
+        restored.transition,
+    ) == (2.5, 1.5, 0.4, "flash")
 
 
 # --------------------------------------------------------------------------- #

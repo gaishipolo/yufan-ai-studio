@@ -375,3 +375,23 @@ def test_review_cut_twice_second_time_conflicts(client: TestClient) -> None:
     data = detail.json()["data"]
     assert len(data["reviews"]) == 1, "同一条剪辑只允许一条审片记录"
     assert data["approvedCount"] == 1
+
+
+def test_preview_seed_is_length_bounded() -> None:
+    """previewSeed 落库到 String(40) 的 seed 列；超长必须在入口 422，而不是 PG 500。"""
+    from pydantic import ValidationError
+
+    from modules.mixcut.schema import MixcutEstimateIn, MixcutOrderIn
+
+    base = {
+        "productId": "p1",
+        "config": {
+            "segments": [{"key": "s1", "categoryId": "cat_front", "tagIds": []}]
+        },
+        "cutCount": 1,
+    }
+    for model in (MixcutEstimateIn, MixcutOrderIn):
+        ok = model.model_validate({**base, "previewSeed": "a" * 32})
+        assert ok.preview_seed == "a" * 32
+        with pytest.raises(ValidationError):
+            model.model_validate({**base, "previewSeed": "a" * 33})

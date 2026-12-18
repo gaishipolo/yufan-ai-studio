@@ -217,3 +217,102 @@ def test_normal_success_still_reaches_pending_review(
     assert render_status == "succeeded"
     assert temp_key == "mixcut/tmp/race/normal.mp4"
     assert fake_storage.deleted == []
+
+async def _raise_commit_error(self) -> None:
+    raise RuntimeError("commit boom")
+
+
+def test_cancel_does_not_delete_temp_when_commit_fails(
+    client: TestClient, monkeypatch
+) -> None:
+    """提交失败回滚时临时文件必须保留：DB 里的 temp_key 仍指向它。
+
+    回归：cancel 曾在 commit 前删字节，回滚后 render.temp_key 悬空、待审成片无法播放。
+    """
+    import pytest
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from core.context import CurrentUser
+    from db.session import get_session_factory
+    from modules.mixcut import orders as orders_module
+    from modules.mixcut.orders import MixcutOrderService
+
+    headers = admin_headers(client)
+    order = _make_submitted_order(client, headers)
+    render_id = order["cuts"][0]["render"]["id"]
+    temp_key = "mixcut/tmp/race/cancel-commit-fails.mp4"
+    fake_storage = _FakeStorage()
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            render = await session.get(MixcutRender, render_id)
+            assert render is not None
+            render.temp_key = temp_key
+            await session.commit()
+            owner = CurrentUser(
+                id=str(order["ownerId"]),
+                name="owner",
+                roles=("editor",),
+                permissions=frozenset({"*"}),
+            )
+            service = MixcutOrderService(session)
+            with monkeypatch.context() as m:
+                m.setattr(orders_module, "get_storage", lambda: fake_storage)
+                m.setattr(AsyncSession, "commit", _raise_commit_error)
+                with pytest.raises(RuntimeError, match="commit boom"):
+                    await service.cancel(owner, str(order["id"]))
+            assert fake_storage.deleted == [], "提交失败时不得删除临时文件"
+
+    asyncio.run(run())
+
+
+class _FailingStorage:
+    def __init__(self) -> None:
+        self.attempts: list[str] = []
+
+    async def delete(self, key: str) -> None:
+        self.attempts.append(key)
+        raise RuntimeError("storage down")
+
+
+def test_cancel_restores_temp_key_when_cleanup_fails(
+    client: TestClient, monkeypatch
+) -> None:
+    """提交成功但删对象失败：temp_key 必须回写，24h GC 才能按 DB 指针重试。
+
+    回归：清理失败只记日志且 temp_key 已清空时，reclaim_temp_renders 永远扫不到这条，
+    对象存储里的临时成片成为孤儿。
+    """
+    from core.context import CurrentUser
+    from db.session import get_session_factory
+    from modules.mixcut import orders as orders_module
+    from modules.mixcut.orders import MixcutOrderService
+
+    headers = admin_headers(client)
+    order = _make_submitted_order(client, headers)
+    render_id = order["cuts"][0]["render"]["id"]
+    temp_key = "mixcut/tmp/race/cancel-cleanup-fails.mp4"
+    failing_storage = _FailingStorage()
+
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            render = await session.get(MixcutRender, render_id)
+            assert render is not None
+            render.temp_key = temp_key
+            await session.commit()
+            owner = CurrentUser(
+                id=str(order["ownerId"]),
+                name="owner",
+                roles=("editor",),
+                permissions=frozenset({"*"}),
+            )
+            service = MixcutOrderService(session)
+            with monkeypatch.context() as m:
+                m.setattr(orders_module, "get_storage", lambda: failing_storage)
+                await service.cancel(owner, str(order["id"]))
+
+    asyncio.run(run())
+    assert failing_storage.attempts == [temp_key]
+    _, cut_status, _, stored_key = asyncio.run(_snapshot(order["id"]))
+    assert cut_status == "discarded"
+    assert stored_key == temp_key, "删除失败必须回写 temp_key 供 GC 重试"

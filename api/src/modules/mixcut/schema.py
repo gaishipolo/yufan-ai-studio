@@ -693,7 +693,7 @@ class MixcutEstimateIn(CamelModel):
     framework_id: str | None = None
     config: MixcutOrderConfig | None = None
     cut_count: int = Field(default=1, ge=1, le=50)
-    preview_seed: str | None = None
+    preview_seed: str | None = Field(default=None, max_length=32)
 
 
 class MixcutVoiceoverPrepareIn(CamelModel):
@@ -836,7 +836,7 @@ class MixcutOrderIn(CamelModel):
     framework_id: str | None = None
     config: MixcutOrderConfig | None = None
     cut_count: int = Field(default=1, ge=1, le=50)
-    preview_seed: str | None = None
+    preview_seed: str | None = Field(default=None, max_length=32)
     reviewer_id: str | None = None
     submit: bool = False
     #: 「同款再下单」的来源工单：归档产品只能靠它新建。只是请求字段，不落单

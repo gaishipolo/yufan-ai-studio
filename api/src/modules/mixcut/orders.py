@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -1104,7 +1104,13 @@ class MixcutOrderService:
         return await self.get(actor, order.id)
 
     async def submit(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:
-        order = await self.session.get(MixcutOrder, order_id)
+        # 先锁订单再判状态：与 cancel 的 FOR UPDATE 串行，并发提交/取消不会互相覆盖。
+        order = await self.session.scalar(
+            select(MixcutOrder)
+            .where(MixcutOrder.id == order_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if order is None:
             raise MixcutOrderNotFound()
         self._require_owner(order, actor)
@@ -1137,13 +1143,30 @@ class MixcutOrderService:
         return await self.get(actor, order_id)
 
     async def retry_cut(self, actor: CurrentUser, cut_id: str) -> MixcutOrderOut:
-        cut = await self.session.get(MixcutCut, cut_id)
-        if cut is None:
+        # 锁顺序与 cancel 一致（先订单、后 cut）：与取消/并发重试串行，
+        # 避免覆盖已取消状态或重复建渲染。
+        order_id = await self.session.scalar(
+            select(MixcutCut.order_id).where(MixcutCut.id == cut_id)
+        )
+        if order_id is None:
             raise MixcutOrderNotFound()
-        order = await self.session.get(MixcutOrder, cut.order_id)
+        order = await self.session.scalar(
+            select(MixcutOrder)
+            .where(MixcutOrder.id == order_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if order is None:
             raise MixcutOrderNotFound()
         self._require_owner(order, actor)
+        cut = await self.session.scalar(
+            select(MixcutCut)
+            .where(MixcutCut.id == cut_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if cut is None:
+            raise MixcutOrderNotFound()
         if cut.status != MixcutStatus.FAILED:
             raise MixcutOrderState(details={"reason": "只有渲染失败的片子可以重试"})
         await self._assert_render_capacity(order.owner_id, exclude_order_id=order.id)
@@ -1184,13 +1207,15 @@ class MixcutOrderService:
         self._require_owner(order, actor)
         if order.status not in {MixcutStatus.DRAFT, MixcutStatus.RENDERING}:
             raise MixcutOrderState(details={"reason": "只有草稿或生成中的工单可以取消"})
+        stale_temp_keys: list[tuple[str, str]] = []
         for render in (
             await self.session.scalars(
                 select(MixcutRender).where(MixcutRender.order_id == order.id)
             )
         ).all():
             if render.temp_key:
-                await get_storage().delete(render.temp_key)
+                # 提交成功后再删字节：提交失败回滚时数据库里的 temp_key 仍可用。
+                stale_temp_keys.append((render.id, render.temp_key))
                 render.temp_key = ""
                 render.temp_size_bytes = 0
             if render.status in {MixcutStatus.QUEUED, MixcutStatus.RENDERING}:
@@ -1205,6 +1230,7 @@ class MixcutOrderService:
         order.finished_at = utcnow()
         order.state_version += 1
         await self.session.commit()
+        await self._delete_stale_temp_files(stale_temp_keys)
         await audit.record(
             "mixcut.order.cancel",
             actor_id=actor.id,
@@ -1464,6 +1490,46 @@ class MixcutOrderService:
             },
         )
         return await self.cut_subtitle(actor, cut_id)
+
+    async def _delete_stale_temp_files(
+        self, entries: Sequence[tuple[str, str]]
+    ) -> None:
+        """事务提交后删除临时成片；删除失败把 key 写回 render 行交给 24h GC 重试。
+
+        `reclaim_temp_renders` 只扫 `temp_key != ""` 的行：若只记日志不回写，
+        删除失败的字节就失去 DB 指针、GC 永远找不到。失败时新开一小笔事务
+        回写 temp_key（`updated_at` 随 onupdate 刷新），由周期 GC 重试删除。
+        """
+        if not entries:
+            return
+        storage = get_storage()
+        failed: list[tuple[str, str]] = []
+        for render_id, key in entries:
+            try:
+                await storage.delete(key)
+            except Exception:  # noqa: BLE001 - 已提交，清理失败回写以便 GC 兜底
+                logger.warning(
+                    "混剪临时文件清理失败，回写 temp_key 等待 GC render=%s key=%s",
+                    render_id,
+                    key,
+                    exc_info=True,
+                )
+                failed.append((render_id, key))
+        if not failed:
+            return
+        try:
+            for render_id, key in failed:
+                await self.session.execute(
+                    update(MixcutRender)
+                    .where(MixcutRender.id == render_id)
+                    .values(temp_key=key)
+                )
+            await self.session.commit()
+        except Exception:  # noqa: BLE001 - 回写失败只能留日志（对象存储孤儿）
+            await self.session.rollback()
+            logger.exception(
+                "混剪临时文件失败标记回写失败 keys=%s", [key for _, key in failed]
+            )
 
     async def _enqueue(self, render_id: str) -> None:
         await get_queue().enqueue(
@@ -1817,9 +1883,11 @@ class MixcutOrderService:
         pending_renders: list[MixcutRender] = []
         # 旧临时文件的删除推迟到 commit 成功之后：最终 flush 若撞组合唯一索引
         # 会回滚，提前删文件会让旧待审 cut 的 temp_key 指向已不存在的字节。
-        stale_temp_keys: list[str] = []
+        stale_temp_keys: list[tuple[str, str]] = []
         if decision == "approve":
-            render_id, final_render = await self._approve_cut(cut, order)
+            render_id, final_render = await self._approve_cut(
+                cut, order, stale_temp_keys=stale_temp_keys
+            )
             if final_render is not None:
                 pending_renders.append(final_render)
         elif decision == "reject":
@@ -1835,7 +1903,9 @@ class MixcutOrderService:
                     )
                 )
             else:
-                await self._discard_cut(cut, order)
+                await self._discard_cut(
+                    cut, order, stale_temp_keys=stale_temp_keys
+                )
         else:
             raise MixcutReviewInvalid()
 
@@ -1852,13 +1922,7 @@ class MixcutOrderService:
         await self.session.flush()
         await self._finish_if_done(order)
         await self.session.commit()
-        for key in stale_temp_keys:
-            try:
-                await get_storage().delete(key)
-            except Exception:  # noqa: BLE001 - 审片已提交，清理失败只记录
-                logger.warning(
-                    "混剪重做清理旧临时文件失败 key=%s", key, exc_info=True
-                )
+        await self._delete_stale_temp_files(stale_temp_keys)
         for render in pending_renders:
             await self._enqueue(render.id)
         await audit.record(
@@ -1895,9 +1959,12 @@ class MixcutOrderService:
         ).all()
         results: list[MixcutReviewResultOut] = []
         pending_renders: list[MixcutRender] = []
+        stale_temp_keys: list[tuple[str, str]] = []
         for cut in cuts:
             try:
-                render_id, final_render = await self._approve_cut(cut, order)
+                render_id, final_render = await self._approve_cut(
+                    cut, order, stale_temp_keys=stale_temp_keys
+                )
             except AppError as exc:
                 logger.warning(
                     "混剪批量入库失败 order=%s cut=%s error=%s", order.id, cut.id, exc
@@ -1922,6 +1989,7 @@ class MixcutOrderService:
         await self.session.flush()
         await self._finish_if_done(order)
         await self.session.commit()
+        await self._delete_stale_temp_files(stale_temp_keys)
         for render in pending_renders:
             await self._enqueue(render.id)
         await audit.record(
@@ -1934,7 +2002,11 @@ class MixcutOrderService:
         return MixcutReviewBatchOut(results=results)
 
     async def _approve_cut(
-        self, cut: MixcutCut, order: MixcutOrder
+        self,
+        cut: MixcutCut,
+        order: MixcutOrder,
+        *,
+        stale_temp_keys: list[tuple[str, str]],
     ) -> tuple[str, MixcutRender | None]:
         # 两条路径（单条 review_cut / 批量 approve_all）的最终防线：拿到的 cut
         # 可能已被并发事务推进过，状态不是 pending_review 就不再入库。
@@ -1975,7 +2047,9 @@ class MixcutOrderService:
             source_suffix=render.id,
         )
         render.library_asset_id = asset_id
-        await get_storage().delete(render.temp_key)
+        # 临时文件删除推迟到事务提交成功之后（同 `_remake_cut`）：提交失败回滚时
+        # 数据库里的 temp_key 仍指向可用字节，不会悬空。
+        stale_temp_keys.append((render.id, render.temp_key))
         render.temp_key = ""
         render.temp_size_bytes = 0
         cut.status = MixcutStatus.APPROVED
@@ -1986,7 +2060,7 @@ class MixcutOrderService:
         cut: MixcutCut,
         order: MixcutOrder,
         *,
-        stale_temp_keys: list[str],
+        stale_temp_keys: list[tuple[str, str]],
     ) -> MixcutRender:
         config = self._stored_config(order)
         # 重做读**快照**而不是重新解析：目录移动、引用删除都不该改变重做结果。
@@ -2027,7 +2101,7 @@ class MixcutOrderService:
             if render.temp_key:
                 # 只清 DB 字段；字节删除由调用方在 commit 成功后执行，避免
                 # 最终 flush 回滚时旧待审 cut 的 temp_key 指向已删除文件。
-                stale_temp_keys.append(render.temp_key)
+                stale_temp_keys.append((render.id, render.temp_key))
                 render.temp_key = ""
                 render.temp_size_bytes = 0
         for row in (
@@ -2063,12 +2137,14 @@ class MixcutOrderService:
         await self._flush_or_combo_conflict()
         return render
 
-    async def _discard_cut(self, cut: MixcutCut, order: MixcutOrder) -> None:
+    async def _discard_cut(
+        self, cut: MixcutCut, order: MixcutOrder, *, stale_temp_keys: list[tuple[str, str]]
+    ) -> None:
         for render in (
             await self.session.scalars(select(MixcutRender).where(MixcutRender.cut_id == cut.id))
         ).all():
             if render.temp_key:
-                await get_storage().delete(render.temp_key)
+                stale_temp_keys.append((render.id, render.temp_key))
                 render.temp_key = ""
                 render.temp_size_bytes = 0
         cut.status = MixcutStatus.DISCARDED

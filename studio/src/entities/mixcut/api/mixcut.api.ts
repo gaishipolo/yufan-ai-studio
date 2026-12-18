@@ -268,5 +268,9 @@ export const mixcutApi = {
       { responseType: 'blob', timeout: 600_000 },
     ),
   assetVideo: (url: string) =>
-    api.get<Blob>(url, undefined, { responseType: 'blob', baseURL: '' }),
+    api.get<Blob>(url, undefined, {
+      responseType: 'blob',
+      baseURL: '',
+      timeout: 600_000,
+    }),
 };

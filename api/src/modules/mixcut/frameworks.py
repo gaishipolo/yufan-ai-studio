@@ -274,6 +274,9 @@ def as_order_config(config: MixcutFrameworkConfig) -> MixcutOrderConfig:
                 category_id=segment.category_id,
                 tag_ids=list(segment.tag_ids),
                 clip_duration_sec=segment.clip_duration_sec,
+                speed=segment.speed,
+                volume=segment.volume,
+                transition=segment.transition,
             )
             for segment in config.segments
         ],
@@ -292,6 +295,9 @@ def as_framework_config(config: MixcutOrderConfig) -> MixcutFrameworkConfig:
                 category_id=segment.category_id,
                 tag_ids=list(segment.tag_ids),
                 clip_duration_sec=segment.clip_duration_sec,
+                speed=segment.speed,
+                volume=segment.volume,
+                transition=segment.transition,
             )
             for segment in config.segments
         ],
