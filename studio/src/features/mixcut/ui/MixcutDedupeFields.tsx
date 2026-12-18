@@ -54,7 +54,7 @@ export function MixcutDedupeFields({
   const prefix = context === 'framework' ? '这份配方：' : '';
   const capHint =
     assetMaxUsesPerOrder <= 0
-      ? '同一素材使用次数：不限。'
+      ? '同一素材使用次数：不限（默认按段轮换，优先用没用过的素材）。'
       : context === 'framework'
         ? `同一素材最多用 ${assetMaxUsesPerOrder} 次。`
         : `同一素材全单最多用 ${assetMaxUsesPerOrder} 次。`;

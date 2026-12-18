@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import random
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -2266,11 +2266,17 @@ class MixcutOrderService:
     ) -> tuple[list[list[dict[str, object]]], Shortage | None]:
         """按段池随机凑整单：全单遵守使用上限（cap=None 不限）。
 
-        每次 `_pick_cut` 后统一检查三条去重规则（被拒就用同一 rng 重选，最多 20 次）：
+        每次 `_pick_cut` 后统一检查三条去重规则（被拒就用同一 rng 重选）：
         1. 一条成片内同一素材的同一源区间不能出现两次（不同入点允许）；
         2. 工单内组合签名（assetId 集合）不能与 prior/本批已生成重复；
         3. 口播去重（若开启）。
-        只有被接受的组合才累加 usage，被拒的尝试不占 batch 使用次数。
+        先按同段轮换偏好试 20 次；仍被挡住就关掉轮换偏好再试 20 次（避免轮换把本来
+        还能凑出的唯一组合卡死）。只有被接受的组合才累加 usage，被拒的尝试不占 batch 使用次数。
+
+        选材偏好（不是拒绝规则）：同一段位按 (segmentKey, assetId) 统计本批使用次数，
+        优先挑用得最少的素材——池子够覆盖时就是一条一轮、全部用上；池子小于成片数时
+        才均匀重复。重做时 prior_picks 带入同工单其它未废弃 cuts，重做的那条同样避开
+        本段已经用过的素材。`assetMaxUsesPerOrder` 仍是全单硬上限。
         """
         # 段为空只可能来自 v1 旧工单的兜底配置（07 清场前）：宁可报「素材不够」，
         # 也不能悄悄建出没有 pick 的空成片。details 里要写明原因——空的 segmentKey
@@ -2286,6 +2292,16 @@ class MixcutOrderService:
         # 0 = 不限（None）；>0 才是硬上限（按 pick 次数全单累计）。
         cap: int | None = None if cap_value <= 0 else cap_value
         usage = dict(usage or {})
+        # 同段轮换：segmentKey -> assetId -> 本批（含 prior）已用次数。
+        # prior_picks 来自重做时同工单其它未废弃 cuts；新单为空，从 0 起算。
+        segment_usage: dict[str, dict[str, int]] = {}
+        for prior in prior_picks:
+            for pick in prior:
+                seg_key = str(pick.get("segmentKey") or "")
+                asset_id = str(pick.get("assetId") or "")
+                if seg_key and asset_id:
+                    counts = segment_usage.setdefault(seg_key, {})
+                    counts[asset_id] = counts.get(asset_id, 0) + 1
         generated: list[list[dict[str, object]]] = []
         limits = get_scope_limits()
         cut_max_duration_sec = self._effective_cut_max_duration_sec(config, limits)
@@ -2320,7 +2336,7 @@ class MixcutOrderService:
             interval_blocked = False
             voiceover_blocked = False
             signature = ""
-            for _ in range(attempts):
+            for attempt in range(attempts * 2):
                 picks, failed_segment, available = self._pick_cut(
                     rng,
                     config.segments,
@@ -2332,6 +2348,9 @@ class MixcutOrderService:
                     boundaries=boundaries,
                     start_rng_factory=start_rng,
                     speed_multiplier=speed_multiplier,
+                    # 前 20 次按同段轮换偏好；仍被去重挡住时放下轮换偏好兜底，
+                    # 避免「必须用最少次数的素材」把本来还能凑出的唯一组合卡死。
+                    segment_usage=segment_usage if attempt < attempts else None,
                 )
                 if picks is None:
                     return generated, Shortage(
@@ -2379,6 +2398,10 @@ class MixcutOrderService:
             for pick in picks:
                 asset_id = str(pick["assetId"])
                 usage[asset_id] = usage.get(asset_id, 0) + 1
+                seg_key = str(pick.get("segmentKey") or "")
+                if seg_key:
+                    counts = segment_usage.setdefault(seg_key, {})
+                    counts[asset_id] = counts.get(asset_id, 0) + 1
             if current_voiceover is not None:
                 active_prior = active_prior.merge(current_voiceover)
             generated.append(picks)
@@ -2484,6 +2507,7 @@ class MixcutOrderService:
         boundaries: dict[str, list[float]] | None = None,
         start_rng_factory: Callable[[str], random.Random] | None = None,
         speed_multiplier: float = 1.0,
+        segment_usage: Mapping[str, Mapping[str, int]] | None = None,
     ) -> tuple[list[dict[str, object]] | None, str, int]:
         """给一条成片选材：遵守全单上限，并落在两个时长上限内。
 
@@ -2491,6 +2515,9 @@ class MixcutOrderService:
         同成片同区间与组合唯一由 `_generate` 在拿到 picks 后统一检查并重选。
         `cap=None` = 不限。先随机试几次；都凑不出时用「各段取最短可用素材」兜底。
         未知时长的素材不参与时长限制（图片等没有时长），与旧行为一致。
+
+        `segment_usage` 给了时，每段先按该段已用次数分桶、只保留用得最少的素材，
+        再在桶内随机（同优先级之间保留随机感）；时长不合适的素材不参与分桶。
         """
         def pairs_for(
             segment: MixcutOrderSegment, local_usage: dict[str, int]
@@ -2566,6 +2593,20 @@ class MixcutOrderService:
                 if not fitting:
                     pool = pools.get(segment.key)
                     return None, segment.key, len(pool.assets) if pool is not None else 0
+                counts = (
+                    segment_usage.get(segment.key)
+                    if segment_usage is not None
+                    else None
+                )
+                if counts:
+                    least_used = min(
+                        counts.get(item[0].library_asset_id, 0) for item in fitting
+                    )
+                    fitting = [
+                        item
+                        for item in fitting
+                        if counts.get(item[0].library_asset_id, 0) == least_used
+                    ]
                 asset, duration = choose(fitting)
                 used.add(asset.library_asset_id)
                 local_usage[asset.library_asset_id] = (
