@@ -123,7 +123,7 @@ function renderPage(items: MixcutAssetOut[]) {
   );
 }
 
-describe('剪辑素材库 · 素材卡封面无权预览', () => {
+describe('镜头库 · 素材卡封面无权预览', () => {
   beforeEach(() => {
     listMock.mockReset();
     productsMock.mockReset().mockReturnValue({ data: [PRODUCT], isLoading: false, error: null });

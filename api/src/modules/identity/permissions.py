@@ -159,7 +159,6 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "library:case:read",
             "library:case:write",
             "storyboard:read",
-            "shot:read",
             # 用量看板：只给自己看（`usage:read:all` 不给 —— 编辑看别人的
             # 用量是管理视角，应该由管理员显式授予，不该默认带上）。
             "usage:read",
@@ -171,7 +170,6 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "page:studio",
             "page:image",
             "page:library",
-            "page:shots",
             "page:storyboards",
             "page:task-center",
             "page:templates",
@@ -202,7 +200,6 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "image:read",
             "template_pack:read",
             "storyboard:read",
-            "shot:read",
             # 用量看板：看自己的用量。谁都能看自己的用量，所以这条码
             # 跟着团队基础权限走（`TEAM_BASE_PERMISSIONS` 从 viewer 派生）。
             "usage:read",
@@ -210,7 +207,6 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "page:studio",
             "page:image",
             "page:library",
-            "page:shots",
             "page:storyboards",
             "page:task-center",
             "page:templates",

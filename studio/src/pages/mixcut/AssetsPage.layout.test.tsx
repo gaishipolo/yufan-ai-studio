@@ -184,7 +184,7 @@ function lastListOptions() {
   return listMock.mock.calls.at(-1)?.[1] as { enabled?: boolean } | undefined;
 }
 
-describe('剪辑素材库 · 新布局', () => {
+describe('镜头库 · 新布局', () => {
   beforeEach(setup);
 
   it('产品墙直接展示产品卡与四张特殊卡，不再显示左侧产品列表', () => {
@@ -350,7 +350,7 @@ describe('剪辑素材库 · 新布局', () => {
 
     fireEvent.click(within(group).getByRole('button', { name: '移出 前段素材.png' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('把这条素材移出剪辑库？')).toBeInTheDocument();
+    expect(screen.getByText('把这条素材移出镜头库？')).toBeInTheDocument();
   });
 
   it('视频卡点击播放按钮在卡片内播放，不弹编辑框', () => {
@@ -589,7 +589,7 @@ describe('剪辑素材库 · 新布局', () => {
   });
 });
 
-describe('剪辑素材库 · 卡片 roving tabindex', () => {
+describe('镜头库 · 卡片 roving tabindex', () => {
   beforeEach(setup);
 
   const SECOND: MixcutAssetOut = {
@@ -669,7 +669,7 @@ describe('剪辑素材库 · 卡片 roving tabindex', () => {
     expect(() => fireEvent.keyDown(first, { key: 'Enter' })).not.toThrow();
     expect(screen.getByRole('button', { name: '打开 前段素材.png' })).toBeInTheDocument();
     expect(screen.queryByText('设置标签')).not.toBeInTheDocument();
-    expect(screen.queryByText('把这条素材移出剪辑库？')).not.toBeInTheDocument();
+    expect(screen.queryByText('把这条素材移出镜头库？')).not.toBeInTheDocument();
   });
 
   it('卡片内部按钮的方向键不被卡片抢走', () => {
@@ -697,7 +697,7 @@ describe('剪辑素材库 · 卡片 roving tabindex', () => {
   });
 });
 
-describe('剪辑素材库 · URL 参数归一', () => {
+describe('镜头库 · URL 参数归一', () => {
   beforeEach(setup);
 
   it('非法 view 回落产品墙，且不查引用列表', () => {

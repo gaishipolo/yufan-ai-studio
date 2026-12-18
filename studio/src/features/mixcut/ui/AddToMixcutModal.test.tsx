@@ -25,7 +25,7 @@ const FOLDERS = [
   { id: 'f_b', productId: 'prod_2', parentId: '', name: '风衣', sortOrder: 1, assetCount: 0 },
 ];
 
-describe('加入剪辑素材库 · 产品与目录', () => {
+describe('加入镜头库 · 产品与目录', () => {
   it('未选产品时目录不可选，选了产品只列出该产品的目录', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
@@ -89,7 +89,7 @@ const TAGS = [
   { id: 'tag_mid', categoryId: 'cat_mid', name: '转场', sortOrder: 1, assetCount: 0 },
 ];
 
-describe('加入剪辑素材库 · 暂不分类', () => {
+describe('加入镜头库 · 暂不分类', () => {
   it('选「暂不分类」后标签不可选，确认时不带类别', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
@@ -114,7 +114,7 @@ describe('加入剪辑素材库 · 暂不分类', () => {
     await user.selectOptions(screen.getByLabelText('类别'), '');
 
     expect(screen.queryByText('开场')).not.toBeInTheDocument();
-    expect(screen.getByText(/之后可以在剪辑素材库里手动补类别/)).toBeInTheDocument();
+    expect(screen.getByText(/之后可以在镜头库里手动补类别/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '加入' }));
 
@@ -157,7 +157,7 @@ describe('加入剪辑素材库 · 暂不分类', () => {
 });
 
 /* 落点前置：第一步只选位置，第二步才是素材选择器，第三步回到这里锁位置确认分类。 */
-describe('加入剪辑素材库 · 位置步骤与锁定', () => {
+describe('加入镜头库 · 位置步骤与锁定', () => {
   it('location 模式只渲染产品/目录，确认交出位置、不带类别/标签', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();

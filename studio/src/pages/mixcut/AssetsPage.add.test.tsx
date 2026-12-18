@@ -242,7 +242,7 @@ const confirmPicker = () =>
   fireEvent.click(screen.getByRole('button', { name: '确认选择' }));
 const confirmAdd = () => fireEvent.click(screen.getByRole('button', { name: '确认入库' }));
 
-describe('剪辑素材库 · 入库失败提示', () => {
+describe('镜头库 · 入库失败提示', () => {
   beforeEach(setup);
 
   it('入库请求失败时把接口原因提示出来，不静默停在弹窗', () => {
@@ -264,7 +264,7 @@ describe('剪辑素材库 · 入库失败提示', () => {
   });
 });
 
-describe('剪辑素材库 · 素材选择器能力', () => {
+describe('镜头库 · 素材选择器能力', () => {
   beforeEach(setup);
 
   it('只给混剪入口开启标签筛选、全选当前页与 200 条上限', () => {
@@ -279,7 +279,7 @@ describe('剪辑素材库 · 素材选择器能力', () => {
     expect(pickerProps.maxSelection).toBe(200);
   });
 });
-describe('剪辑素材库 · 落点前置与已添加排除', () => {
+describe('镜头库 · 落点前置与已添加排除', () => {
   beforeEach(setup);
 
   const openAddFlow = () => {
@@ -411,7 +411,7 @@ describe('剪辑素材库 · 落点前置与已添加排除', () => {
     openAddFlow();
     nextStep();
 
-    expect(pickerProps.emptyDescription).toContain('该位置可用的视频都已加入剪辑库');
+    expect(pickerProps.emptyDescription).toContain('该位置可用的视频都已加入镜头库');
   });
 
   it('取消选择器会清空目标：重开回到位置步骤，且不再请求旧位置', () => {

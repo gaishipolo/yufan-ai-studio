@@ -43,7 +43,7 @@ export default function MixcutCreateOrderPage() {
   );
   const noCategories = (
     <Notice tone="warning" title="还没有类别">
-      先去「剪辑素材库」建一个类别（前段/中段/后段），再回来创建工单。
+      先去「镜头库」建一个类别（前段/中段/后段），再回来创建工单。
     </Notice>
   );
 

@@ -1,7 +1,8 @@
-"""混剪路由：状态 + 剪辑素材库。"""
+"""混剪路由：状态 + 镜头库。"""
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -31,6 +32,7 @@ from modules.mixcut.dependencies import (
     MixcutFrameworkReadDep,
     MixcutFrameworkWriteAnyDep,
     MixcutFrameworkWriteDep,
+    MixcutLibraryReadDep,
     MixcutLimitsReadDep,
     MixcutOrderCreateDep,
     MixcutOrderReadDep,
@@ -82,6 +84,8 @@ from modules.mixcut.schema import (
     MixcutFolderIn,
     MixcutFolderOut,
     MixcutFolderPatchIn,
+    MixcutLibraryPageOut,
+    MixcutLibrarySort,
     MixcutLimitsOut,
     MixcutOrderIn,
     MixcutOrderOut,
@@ -281,6 +285,40 @@ async def order_summaries(
             mine=mine,
             params=page,
             sort=sort,
+        )
+    )
+
+
+@router.get("/library/cuts", summary="混剪成片库：已通过并入库的成片")
+async def list_library_cuts(
+    service: MixcutOrderServiceDep,
+    actor: MixcutLibraryReadDep,
+    page: PageDep,
+    keyword: Annotated[str, Query(max_length=100)] = "",
+    product_id: Annotated[str | None, Query(alias="productId", max_length=32)] = None,
+    date_from: Annotated[
+        datetime | None,
+        Query(alias="dateFrom", description="起始时间（含），ISO 8601；本地自然日零点转 UTC"),
+    ] = None,
+    date_to: Annotated[
+        datetime | None,
+        Query(alias="dateTo", description="结束时间（不含），ISO 8601；结束日次日零点转 UTC"),
+    ] = None,
+    sort: Annotated[MixcutLibrarySort, Query()] = "generatedAt_desc",
+) -> ApiResponse[MixcutLibraryPageOut]:
+    """只列能播放的成片：可见性与 `/cuts/{id}/video` 同一口径。
+
+    支持按工单产品、生成时间范围、工单名筛选；按生成时间 / 时长 / 大小排序。
+    """
+    return ApiResponse.ok(
+        await service.library_cuts(
+            actor,
+            keyword=keyword,
+            product_id=product_id,
+            date_from=date_from,
+            date_to=date_to,
+            sort=sort,
+            params=page,
         )
     )
 
@@ -1089,7 +1127,7 @@ async def bulk_assets(
 @router.post(
     "/assets",
     status_code=status.HTTP_201_CREATED,
-    summary="从素材库加入剪辑库",
+    summary="从素材库加入镜头库",
 )
 async def add_assets(
     payload: MixcutAssetsIn,
@@ -1206,7 +1244,7 @@ async def patch_asset(
     )
 
 
-@router.delete("/assets/{reference_id}", summary="移出剪辑库（按引用 id）")
+@router.delete("/assets/{reference_id}", summary="移出镜头库（按引用 id）")
 async def remove_asset(
     reference_id: str,
     service: MixcutAssetServiceDep,

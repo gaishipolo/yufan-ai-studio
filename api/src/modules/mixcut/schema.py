@@ -950,6 +950,50 @@ class MixcutCutOut(CamelModel):
     reviewed_at: UtcDateTime | None = None
 
 
+class MixcutLibraryCutOut(CamelModel):
+    """混剪成片库的一条已通过、已入库成片。"""
+
+    cut_id: str
+    order_id: str
+    order_title: str
+    cut_index: int
+    #: 工单产品（也就是用的哪一类产品的素材）；旧工单产品不存在时为空串。
+    product_id: str = ""
+    product_name: str = ""
+    #: 成片生成时间（归档 render 完成时间）；旧数据回落到工单完成 / cut 创建时间。
+    generated_at: UtcDateTime | None = None
+    duration_sec: float | None = None
+    size_bytes: int = 0
+    #: 成片封面（资产库入库时生成的缩略图签名地址）；旧成片可能没有。
+    cover_url: str | None = None
+
+
+class MixcutLibraryProductOut(CamelModel):
+    """成片库可选的产品筛选项。"""
+
+    id: str
+    name: str
+
+
+MixcutLibrarySort = Literal[
+    "generatedAt_desc",
+    "generatedAt_asc",
+    "duration_desc",
+    "duration_asc",
+    "size_desc",
+]
+
+
+class MixcutLibraryPageOut(CamelModel):
+    """成片库列表：分页 + 当前可见成片里出现过的产品（筛选项）。"""
+
+    items: list[MixcutLibraryCutOut] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = DEFAULT_PAGE_SIZE
+    products: list[MixcutLibraryProductOut] = Field(default_factory=list)
+
+
 class MixcutSegmentCountOut(CamelModel):
     """工单详情里的段池规模：只给数量，不回传大池。"""
 

@@ -464,6 +464,155 @@
         }
       }
     },
+    "/api/v1/mixcut/library/cuts": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "混剪成片库：已通过并入库的成片",
+        "description": "只列能播放的成片：可见性与 `/cuts/{id}/video` 同一口径。\n\n支持按工单产品、生成时间范围、工单名筛选；按生成时间 / 时长 / 大小排序。",
+        "operationId": "list_library_cuts_api_v1_mixcut_library_cuts_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Keyword"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "dateFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "起始时间（含），ISO 8601；本地自然日零点转 UTC",
+              "title": "Datefrom"
+            },
+            "description": "起始时间（含），ISO 8601；本地自然日零点转 UTC"
+          },
+          {
+            "name": "dateTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "结束时间（不含），ISO 8601；结束日次日零点转 UTC",
+              "title": "Dateto"
+            },
+            "description": "结束时间（不含），ISO 8601；结束日次日零点转 UTC"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "generatedAt_desc",
+                "generatedAt_asc",
+                "duration_desc",
+                "duration_asc",
+                "size_desc"
+              ],
+              "type": "string",
+              "default": "generatedAt_desc",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "页码，从 1 开始",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "页码，从 1 开始"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "每页条数",
+              "default": 24,
+              "title": "Pagesize"
+            },
+            "description": "每页条数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MixcutLibraryPageOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/orders/{order_id}": {
       "get": {
         "tags": [
@@ -2755,7 +2904,7 @@
         "tags": [
           "混剪"
         ],
-        "summary": "从素材库加入剪辑库",
+        "summary": "从素材库加入镜头库",
         "operationId": "add_assets_api_v1_mixcut_assets_post",
         "security": [
           {
@@ -3396,7 +3545,7 @@
         "tags": [
           "混剪"
         ],
-        "summary": "移出剪辑库（按引用 id）",
+        "summary": "移出镜头库（按引用 id）",
         "operationId": "remove_asset_api_v1_mixcut_assets__reference_id__delete",
         "security": [
           {
@@ -12691,55 +12840,6 @@
         }
       }
     },
-    "/api/v1/shots": {
-      "get": {
-        "tags": [
-          "镜头库"
-        ],
-        "summary": "镜头词条列表",
-        "operationId": "list_shots_api_v1_shots_get",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "keyword",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 100,
-              "default": "",
-              "title": "Keyword"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ShotListOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/storyboards": {
       "get": {
         "tags": [
@@ -17660,6 +17760,33 @@
         "type": "object",
         "title": "ApiResponse[MixcutFrameworkOut]"
       },
+      "ApiResponse_MixcutLibraryPageOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixcutLibraryPageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[MixcutLibraryPageOut]"
+      },
       "ApiResponse_MixcutLimitsOut_": {
         "properties": {
           "code": {
@@ -18679,33 +18806,6 @@
         },
         "type": "object",
         "title": "ApiResponse[ShareRequestOut]"
-      },
-      "ApiResponse_ShotListOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ShotListOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[ShotListOut]"
       },
       "ApiResponse_SpecCompileOut_": {
         "properties": {
@@ -27523,6 +27623,139 @@
         "type": "object",
         "title": "MixcutFrameworkPatchIn"
       },
+      "MixcutLibraryCutOut": {
+        "properties": {
+          "cutId": {
+            "type": "string",
+            "title": "Cutid"
+          },
+          "orderId": {
+            "type": "string",
+            "title": "Orderid"
+          },
+          "orderTitle": {
+            "type": "string",
+            "title": "Ordertitle"
+          },
+          "cutIndex": {
+            "type": "integer",
+            "title": "Cutindex"
+          },
+          "productId": {
+            "type": "string",
+            "title": "Productid",
+            "default": ""
+          },
+          "productName": {
+            "type": "string",
+            "title": "Productname",
+            "default": ""
+          },
+          "generatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generatedat"
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "title": "Sizebytes",
+            "default": 0
+          },
+          "coverUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverurl"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cutId",
+          "orderId",
+          "orderTitle",
+          "cutIndex"
+        ],
+        "title": "MixcutLibraryCutOut",
+        "description": "混剪成片库的一条已通过、已入库成片。"
+      },
+      "MixcutLibraryPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutLibraryCutOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 24
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/MixcutLibraryProductOut"
+            },
+            "type": "array",
+            "title": "Products"
+          }
+        },
+        "type": "object",
+        "title": "MixcutLibraryPageOut",
+        "description": "成片库列表：分页 + 当前可见成片里出现过的产品（筛选项）。"
+      },
+      "MixcutLibraryProductOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "MixcutLibraryProductOut",
+        "description": "成片库可选的产品筛选项。"
+      },
       "MixcutLimitsOut": {
         "properties": {
           "cutMaxDurationSec": {
@@ -32209,62 +32442,6 @@
           "shotIndex"
         ],
         "title": "ShotFunctionTagsIn"
-      },
-      "ShotListOut": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ShotPresetOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total",
-            "default": 0
-          }
-        },
-        "type": "object",
-        "title": "ShotListOut"
-      },
-      "ShotPresetOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "promptFragment": {
-            "type": "string",
-            "title": "Promptfragment"
-          },
-          "durationSec": {
-            "type": "integer",
-            "title": "Durationsec"
-          },
-          "coverUrl": {
-            "type": "string",
-            "title": "Coverurl"
-          },
-          "popularity": {
-            "type": "integer",
-            "title": "Popularity"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "promptFragment",
-          "durationSec",
-          "coverUrl",
-          "popularity"
-        ],
-        "title": "ShotPresetOut"
       },
       "SpecCompileIn": {
         "properties": {

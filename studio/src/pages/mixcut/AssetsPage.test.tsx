@@ -154,7 +154,7 @@ function lastListCall() {
   };
 }
 
-describe('剪辑素材库 · 产品卡片墙', () => {
+describe('镜头库 · 产品卡片墙', () => {
   beforeEach(() => {
     listMock.mockReset().mockReturnValue(queryOf([]));
     productsMock.mockReset().mockReturnValue(productsOf([]));
@@ -196,7 +196,7 @@ describe('剪辑素材库 · 产品卡片墙', () => {
   });
 });
 
-describe('剪辑素材库 · 目录树与面包屑', () => {
+describe('镜头库 · 目录树与面包屑', () => {
   beforeEach(() => {
     listMock.mockReset().mockReturnValue(queryOf([REFERENCE]));
     productsMock.mockReset().mockReturnValue(productsOf([PRODUCT]));
@@ -248,7 +248,7 @@ describe('剪辑素材库 · 目录树与面包屑', () => {
   });
 });
 
-describe('剪辑素材库 · 批量整理', () => {
+describe('镜头库 · 批量整理', () => {
   beforeEach(() => {
     listMock.mockReset().mockReturnValue(queryOf([REFERENCE]));
     productsMock.mockReset().mockReturnValue(
@@ -258,12 +258,12 @@ describe('剪辑素材库 · 批量整理', () => {
     bulkMock.mockReset();
   });
 
-  it('未归属视图可以批量移出剪辑库', async () => {
+  it('未归属视图可以批量移出镜头库', async () => {
     const user = userEvent.setup();
     renderPage('/mixcut/assets?view=unassigned');
 
     await user.click(screen.getByRole('checkbox', { name: '选择 前段素材.png' }));
-    await user.click(screen.getByRole('button', { name: '移出剪辑库' }));
+    await user.click(screen.getByRole('button', { name: '移出镜头库' }));
     await user.click(screen.getByRole('button', { name: '移出' }));
 
     expect(bulkMock).toHaveBeenCalledWith(
@@ -288,7 +288,7 @@ describe('剪辑素材库 · 批量整理', () => {
   });
 });
 
-describe('剪辑素材库 · 未归属 / 未归档视图', () => {
+describe('镜头库 · 未归属 / 未归档视图', () => {
   beforeEach(() => {
     listMock.mockReset();
     productsMock.mockReset().mockReturnValue(productsOf([]));
@@ -323,7 +323,7 @@ describe('剪辑素材库 · 未归属 / 未归档视图', () => {
     expect(screen.getByText('没有未归属的素材')).toBeInTheDocument();
   });
 });
-describe('剪辑素材库 · 未分类', () => {
+describe('镜头库 · 未分类', () => {
   beforeEach(() => {
     listMock.mockReset();
     productsMock.mockReset().mockReturnValue(productsOf([PRODUCT]));

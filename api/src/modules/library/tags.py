@@ -697,7 +697,10 @@ class TagService:
                         pack.owner_id == LibraryAsset.owner_id,
                     ),
                 )
-                .where(LibraryAsset.state == state)
+                .where(
+                    LibraryAsset.state == state,
+                    LibraryAsset.origin.not_in(access.HIDDEN_LIBRARY_ORIGINS),
+                )
             )
             if kind:
                 # 类别看的是折叠后的目标：成员进包后是 pack，不再算 image 等。
@@ -713,7 +716,10 @@ class TagService:
                     LibraryAssetTag.asset_id.label("target_id"),
                 )
                 .join(LibraryAsset, LibraryAsset.id == LibraryAssetTag.asset_id)
-                .where(LibraryAsset.state == state)
+                .where(
+                    LibraryAsset.state == state,
+                    LibraryAsset.origin.not_in(access.HIDDEN_LIBRARY_ORIGINS),
+                )
             )
             if kind:
                 query = query.where(LibraryAsset.kind == kind)

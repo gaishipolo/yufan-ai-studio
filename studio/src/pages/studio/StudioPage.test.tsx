@@ -66,10 +66,6 @@ vi.mock('@/entities/model/api/model.queries', async (importOriginal) => ({
   useModels: modelsMock,
 }));
 
-vi.mock('@/entities/shot/api/shot.api', () => ({
-  useShots: () => ({ data: { items: [] } }),
-}));
-
 // 参考图先传素材库再提交 id；悬浮栏的候选列表也走这条 mock
 vi.mock('@/entities/library/api/library.queries', () => ({
   useUploadAsset: () => ({ mutateAsync: uploadMock, isPending: false }),

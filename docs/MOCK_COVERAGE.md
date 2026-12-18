@@ -3,8 +3,8 @@
 # Mock 覆盖率（只记录，不作门禁）
 
 后端端点 305 条（来自 `schema.ts` 的 `EndpointData`），
-已注册 mock 路由 202 条（来自 `mockRouteTable()`），
-按「同方法 + 正则能匹配」判定疑似覆盖 204 条。
+已注册 mock 路由 201 条（来自 `mockRouteTable()`），
+按「同方法 + 正则能匹配」判定疑似覆盖 203 条。
 
 > **这是记录，不是门禁**：CI 不检查覆盖率是否达标，也不要求新增端点必须带 mock。
 > 一条 handler 可以覆盖多个端点（例如 `/tasks/([\w-]+)` 同时命中详情与删除），
@@ -14,7 +14,7 @@
 
 ## 模块级覆盖率
 
-**8 / 14** 个模块带 `mock.ts`。
+**8 / 13** 个模块带 `mock.ts`。
 
 | 模块 | mock.ts |
 | --- | --- |
@@ -24,7 +24,6 @@
 | `llm` | ✓ |
 | `mixcut` | ✓ |
 | `ops` | ✓ |
-| `shots` | — |
 | `storyboards` | — |
 | `studio` | — |
 | `task-center` | — |
@@ -99,6 +98,7 @@
 | DELETE | `/api/v1/mixcut/frameworks/{}` |
 | GET | `/api/v1/mixcut/frameworks/{}` |
 | PATCH | `/api/v1/mixcut/frameworks/{}` |
+| GET | `/api/v1/mixcut/library/cuts` |
 | GET | `/api/v1/mixcut/orders` |
 | GET | `/api/v1/mixcut/orders/{}` |
 | PATCH | `/api/v1/mixcut/orders/{}` |
@@ -142,4 +142,4 @@
 | POST | `/api/v1/teardown/reports/batch` |
 | GET | `/api/v1/teardown/templates/{}` |
 
-（未命中 101 条；已命中 204 条不在本表重复列出。）
+（未命中 102 条；已命中 203 条不在本表重复列出。）

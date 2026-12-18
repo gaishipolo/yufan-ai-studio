@@ -532,7 +532,6 @@ def render_markdown(spec: Spec) -> str:
         "生图",
         "模板",
         "分镜模板",
-        "镜头库",
         "系统",
     ]
     ordered_tags = [t for t in order if t in groups] + [

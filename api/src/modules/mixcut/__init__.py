@@ -1,6 +1,6 @@
-"""混剪：从剪辑素材库选材，按框架拼接成片。
+"""混剪：从镜头库选材，按框架拼接成片。
 
-第一阶段包含剪辑素材库、框架、工单、ffmpeg 渲染与审片入库。
+第一阶段包含镜头库、框架、工单、ffmpeg 渲染与审片入库。
 """
 
 from api.module import ModuleSpec
@@ -53,19 +53,19 @@ module = ModuleSpec(
     name="mixcut",
     router=router,
     tags=["混剪"],
-    description="混剪：剪辑素材库、框架、工单、审片",
+    description="混剪：镜头库、框架、工单、审片",
     order=45,
     permissions=(
         PermissionSpec(
             "mixcut:asset:read",
-            "查看剪辑素材库",
+            "查看镜头库",
             description="含 AI 分类任务历史与逐条结果（与 `mixcut:asset:classify` 任一即可读）。",
             group="混剪",
             pages=("page:mixcut-assets", "page:mixcut-create"),
         ),
         PermissionSpec(
             "mixcut:asset:manage",
-            "管理剪辑素材（加入 / 移出 / 改类别标签）",
+            "管理镜头（加入 / 移出 / 改类别标签）",
             group="混剪",
             pages=("page:mixcut-assets",),
         ),
@@ -74,14 +74,14 @@ module = ModuleSpec(
             "发起、取消 AI 分类任务并应用分类建议",
             description=(
                 "AI 分类会逐条调用付费视频模型（单次最多 50 条，后台每批 10 条自动分批），因此与"
-                "「管理剪辑素材」分开：能改素材标签不等于能花钱调用模型。"
+                "「管理镜头」分开：能改素材标签不等于能花钱调用模型。"
             ),
             group="混剪",
             pages=("page:mixcut-assets",),
         ),
         PermissionSpec(
             "mixcut:taxonomy:manage",
-            "管理剪辑素材的类别与标签",
+            "管理镜头库的类别与标签",
             group="混剪",
             pages=("page:mixcut-assets",),
         ),
@@ -151,9 +151,9 @@ module = ModuleSpec(
     pages=(
         PageSpec(
             code="page:mixcut-assets",
-            name="剪辑素材库",
+            name="镜头库",
             route="/mixcut/assets",
-            description="剪辑专用素材的分类、标签与引用",
+            description="混剪镜头素材的分类、标签与引用",
         ),
         PageSpec(
             code="page:mixcut-create",

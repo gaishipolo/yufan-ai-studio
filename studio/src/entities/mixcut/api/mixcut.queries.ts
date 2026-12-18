@@ -41,6 +41,7 @@ import {
   mixcutApi,
   type MixcutAssetListParams,
   type MixcutClassifyTaskListParams,
+  type MixcutLibraryCutsParams,
   type MixcutOrderListParams,
   type MixcutProductListParams,
   type MixcutTaxonomyParams,
@@ -63,6 +64,8 @@ export const mixcutKeys = {
   limits: () => [...mixcutKeys.all, 'limits'] as const,
   voiceoverTerms: () => [...mixcutKeys.all, 'voiceover-terms'] as const,
   orders: (params: MixcutOrderListParams) => [...mixcutKeys.all, 'orders', params] as const,
+  libraryCuts: (params: MixcutLibraryCutsParams) =>
+    [...mixcutKeys.all, 'library-cuts', params] as const,
   order: (id: string) => [...mixcutKeys.all, 'order', id] as const,
   reviewDetail: (id: string) => [...mixcutKeys.all, 'review-detail', id] as const,
   cutSubtitle: (cutId: string) =>
@@ -484,6 +487,14 @@ export function useMixcutOrderReuse(orderId: string | null) {
   });
 }
 
+export function useMixcutLibraryCuts(params: MixcutLibraryCutsParams = {}) {
+  return useQuery({
+    queryKey: mixcutKeys.libraryCuts(params),
+    queryFn: () => mixcutApi.libraryCuts(params),
+    refetchOnWindowFocus: true,
+  });
+}
+
 export function useMixcutOrder(orderId: string | null) {
   return useQuery({
     queryKey: mixcutKeys.order(orderId ?? ''),
@@ -694,6 +705,7 @@ function invalidateTaskSummaries(client: ReturnType<typeof useQueryClient>) {
 
 function invalidateReviewData(client: ReturnType<typeof useQueryClient>) {
   invalidateTaskSummaries(client);
+  void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'library-cuts'] });
   // 只刷新工单/审片数据。不要失效 render-video：通过后临时视频已删除，
   // 重拉旧查询只会制造一次注定 404。
   void client.invalidateQueries({ queryKey: [...mixcutKeys.all, 'orders'] });

@@ -42,6 +42,10 @@ from modules.library.models import (
 )
 from modules.library.schema import LibraryTab
 
+#: 通用资产库里**不展示**的来源：混剪成片有混剪工作台自己的资产库入口。
+#: 只隐藏展示口径（列表 / 计数 / 标签 / 选择器 / 回收站），数据与入库链路不变。
+HIDDEN_LIBRARY_ORIGINS: tuple[str, ...] = ("mixcut",)
+
 
 def packed_member_clause() -> ColumnElement[bool]:
     """「这条素材被某个**还在库里的**封装收录」。

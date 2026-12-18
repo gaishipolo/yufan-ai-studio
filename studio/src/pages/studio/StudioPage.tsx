@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Wand2 } from 'lucide-react';
 import {
   BottomActionBar,
@@ -18,7 +18,6 @@ import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import { useCreateTask, useTaskList, useTaskOutputUrl } from '@/entities/task/api/task.queries';
 import { useModels } from '@/entities/model/api/model.queries';
-import { useShots } from '@/entities/shot/api/shot.api';
 import { LibraryFlyout } from '@/entities/library/ui/LibraryFlyout';
 import { TextRefPicker } from '@/features/library/TextRefPicker';
 import type { LibraryAssetKind } from '@/shared/api/schema';
@@ -49,7 +48,6 @@ export default function StudioPage() {
   const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
   const [prefillRefSlots, setPrefillRefSlots] = useState<ScriptReferenceSlot[]>([]);
   const create = useCreateTask();
-  const { data: shots } = useShots();
   const { data: recent } = useTaskList({ page: 1, pageSize: 3, scope: 'mine' });
   const models = useModels('video');
   const canReadLibrary = useCan('library:read');
@@ -156,8 +154,6 @@ export default function StudioPage() {
     [queueData?.items],
   );
 
-  const storyboard = useMemo(() => (shots?.items ?? []).slice(0, 4), [shots]);
-
   /* 窄屏（单列）时操作栏落到内容下方，提交按钮要滚完整页才够得着 ——
      把它钉在屏幕底部。宽屏仍留在面板里，不同时出现两个同名按钮。 */
   const isWide = useMediaQuery('(min-width: 1024px)');
@@ -196,9 +192,7 @@ export default function StudioPage() {
 
       <div className={cn(
         'mt-5 grid gap-4.5',
-        storyboard.length > 0
-          ? 'lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)]'
-          : 'lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]',
+        'lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]',
         !isWide && 'pb-24',
       )}>
         {/* 左：创作输入 */}
@@ -292,63 +286,6 @@ export default function StudioPage() {
 
           {isWide && submitButton}
         </Panel>
-
-        {storyboard.length > 0 && (
-          <Panel className="self-start">
-            <PanelHeader
-              title="常用镜头"
-              meta={storyboard.length}
-              actions={
-                <Link
-                  to="/shots"
-                  className="text-meta text-gold-deep transition-colors hover:text-ink"
-                >
-                  全部 →
-                </Link>
-              }
-            />
-            <div className="flex flex-col gap-2.5">
-              {storyboard.map((shot, i) => (
-                <button
-                  key={shot.id}
-                  type="button"
-                  onClick={() => {
-                    const frag = shot.promptFragment?.trim();
-                    if (!frag) return;
-                    setPrompt(
-                      prompt.includes(frag)
-                        ? prompt
-                        : prompt.trim()
-                          ? `${prompt.trim()}，${frag}`
-                          : frag,
-                    );
-                    toast(`已插入镜头词条：${shot.name}`, 'info');
-                  }}
-                  className="group flex w-full items-center gap-2.5 rounded-lg border border-line-soft bg-panel/75 p-2 text-left transition-all duration-200 ease-smooth hover:-translate-y-px hover:border-gold-line hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-                >
-                  <div className="relative h-10 w-12 shrink-0 overflow-hidden rounded-sm">
-                    <CoverImage src={shot.coverUrl} seed={shot.id} className="h-full w-full" />
-                    <span className="absolute left-1 top-1 grid h-4 w-4 place-items-center rounded-xs bg-stage/75 font-mono text-micro font-semibold tabular-nums text-white backdrop-blur-sm">
-                      {i + 1}
-                    </span>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <b className="block truncate text-xs font-medium text-ink">{shot.name}</b>
-                    <span className="block truncate text-meta text-ink-mute">{shot.promptFragment}</span>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="font-mono text-micro tabular-nums text-ink-mute">
-                      {shot.durationSec}s
-                    </span>
-                    <span className="rounded-pill border border-gold-line bg-gold-soft px-2 py-px text-micro font-medium text-gold-deep opacity-80 transition-opacity group-hover:opacity-100">
-                      + 插入
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </Panel>
-        )}
 
         <Panel className="self-start">
           <PanelHeader title="最近生成" />

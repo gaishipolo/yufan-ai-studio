@@ -118,6 +118,9 @@ MixcutOrderVideoAccessDep = Annotated[
     ),
 ]
 
+#: 混剪成片库（已通过成片列表）：与成片播放通道同一组代码，能列出的一定能播。
+MixcutLibraryReadDep = MixcutOrderVideoAccessDep
+
 #: 混剪素材缩略图：任务中心 / 审片卡片也会展示 picks 原片封面，因此除素材库读权限外，
 #: 只要持有任一混剪读入口（工单读 / 全局工单读 / 审片）也可以取缩略图；
 #: 视频流仍只给 `mixcut:asset:read`（播放器只在素材页/详情用）。

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { cn } from '@/shared/lib/cn';
 import { coverGradient } from '@/shared/lib/gradient';
 
@@ -9,10 +9,19 @@ export interface CoverImageProps {
   alt?: string;
   className?: string;
   imgClassName?: string;
+  /** 没有封面或封面加载失败时叠在渐变占位上的图标等（默认不渲染）。 */
+  fallback?: ReactNode;
 }
 
 /** 统一封面：加载失败自动回落为渐变占位，避免破图影响布局 */
-export function CoverImage({ src, seed, alt = '', className, imgClassName }: CoverImageProps) {
+export function CoverImage({
+  src,
+  seed,
+  alt = '',
+  className,
+  imgClassName,
+  fallback,
+}: CoverImageProps) {
   const [failed, setFailed] = useState(false);
 
   /* 换图必须重置失败态：素材卡的封面先是远端地址、随后换成鉴权取回的 Blob，
@@ -35,6 +44,11 @@ export function CoverImage({ src, seed, alt = '', className, imgClassName }: Cov
           className={cn('absolute inset-0 h-full w-full object-cover', imgClassName)}
         />
       )}
+      {(!src || failed) && fallback ? (
+        <span className="pointer-events-none absolute inset-0 grid place-items-center">
+          {fallback}
+        </span>
+      ) : null}
     </div>
   );
 }

@@ -1,4 +1,3 @@
-import type { ShotPreset } from '@/entities/shot/model/types';
 import type { Storyboard } from '@/entities/storyboard/model/types';
 import type { AspectRatio, TaskStatus, VideoTask } from '@/entities/task/model/types';
 import type { ImageJob } from '@/entities/image/model/types';
@@ -128,24 +127,6 @@ const storyboards: Storyboard[] = [
   createdAt: minutesAgo(60 * 24 * (i + 1)),
 }));
 
-const shots: ShotPreset[] = [
-  ['推镜-人物特写', 'slow push in, close-up, shallow depth of field', 3],
-  ['环绕-产品', 'orbit camera, product hero shot, soft light', 4],
-  ['手持跟拍', 'handheld follow, natural shake, documentary style', 5],
-  ['俯拍-桌面', 'top-down shot, flat lay, clean background', 3],
-  ['穿越-第一视角', 'dolly through, POV, immersive', 6],
-  ['拉镜-环境交代', 'pull out, establishing shot, wide angle', 4],
-  ['摇镜-街景', 'pan left, street scene, golden hour', 3],
-  ['升降-建筑', 'crane up, architecture, dramatic scale', 5],
-].map(([name, promptFragment, durationSec], i) => ({
-  id: `SH${300 + i}`,
-  name: name as string,
-  promptFragment: promptFragment as string,
-  durationSec: durationSec as number,
-  coverUrl: cover(`sf-shot-${i}`, 480, 280),
-  popularity: 30 + i * 9,
-}));
-
 /** 出参形状跟随后端 ImageJobOut，mock 额外把异步状态设为必填 */
 export type MockImageJob = ImageJob & {
   status: 'queued' | 'running' | 'succeeded' | 'failed';
@@ -186,7 +167,6 @@ const imageJobs: MockImageJob[] = [
 export const db = {
   tasks: buildTasks(),
   storyboards,
-  shots,
   imageJobs,
 
   /**

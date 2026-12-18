@@ -415,7 +415,7 @@ export default function MixcutAssetsPage() {
   /* 全部被服务端排除时用专用空态；读失败或降级时不冒充「已全部加入」。 */
   const pickerEmptyDescription =
     !referencedError && !referencedLoading && referencedTotal > 0 && referencedTotal <= 200
-      ? '该位置可用的视频都已加入剪辑库；换个位置或到剪辑素材库查看'
+      ? '该位置可用的视频都已加入镜头库；换个位置或到镜头库查看'
       : undefined;
   /* 落点前置的默认值：产品内取当前产品/目录；产品根与未归档都落到产品 + 空目录；
      非产品视图与产品墙默认「未归属产品 + 未归档」。 */
@@ -1014,7 +1014,7 @@ export default function MixcutAssetsPage() {
         },
         {
           key: 'remove',
-          label: '移出剪辑库',
+          label: '移出镜头库',
           shortcut: 'Delete',
           danger: true,
           onSelect: () => setConfirmRemove('selected'),
@@ -1215,7 +1215,7 @@ export default function MixcutAssetsPage() {
     if (view === 'unassigned') {
       return {
         title: '没有未归属的素材',
-        description: '素材加入剪辑库时选了产品就会归到那个产品下；这里放还没归属的。',
+        description: '素材加入镜头库时选了产品就会归到那个产品下；这里放还没归属的。',
       };
     }
     if (view === 'unfiled') {
@@ -1237,7 +1237,7 @@ export default function MixcutAssetsPage() {
       };
     }
     return {
-      title: '剪辑素材库还是空的',
+      title: '镜头库还是空的',
       description: '从素材库挑选视频或图片，设好类别后就能在这里管理。',
     };
   };
@@ -1491,7 +1491,7 @@ export default function MixcutAssetsPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
-        title="剪辑素材库"
+        title="镜头库"
         meta={headerMeta}
         actions={
           /* 420px 下四个操作按一行排会溢出：允许换行，右对齐保持与标题同侧。 */
@@ -2010,7 +2010,7 @@ export default function MixcutAssetsPage() {
                         disabled={bulk.isPending}
                         onClick={() => setConfirmRemove('selected')}
                       >
-                        移出剪辑库
+                        移出镜头库
                       </Button>
                     </>
                   )}
@@ -2081,7 +2081,7 @@ export default function MixcutAssetsPage() {
 
       <LibraryPicker
         open={pickerOpen}
-        title="从素材库加入剪辑库（仅视频）"
+        title="从素材库加入镜头库（仅视频）"
         multiple
         kinds={['video']}
         /* 混剪入库才需要的候选收窄与排除：标签筛选、全选当前页、按目标位置
@@ -2292,8 +2292,8 @@ export default function MixcutAssetsPage() {
 
       <ConfirmDialog
         open={!!confirmRemove}
-        title={confirmRemove === 'selected' ? '把选中的素材移出剪辑库？' : '把这条素材移出剪辑库？'}
-        description="只删除剪辑库里的这条素材（组织关系），不会删除素材库原片，也不影响同一原片在其他位置的素材。"
+        title={confirmRemove === 'selected' ? '把选中的素材移出镜头库？' : '把这条素材移出镜头库？'}
+        description="只删除镜头库里的这条素材（组织关系），不会删除素材库原片，也不影响同一原片在其他位置的素材。"
         details={[
           {
             label: '数量',
@@ -2319,7 +2319,7 @@ export default function MixcutAssetsPage() {
                 next.delete(confirmRemove);
                 return next;
               });
-              toast('已移出剪辑素材库');
+              toast('已移出镜头库');
             },
             onError: (error) => toast(error instanceof Error ? error.message : '移出失败'),
             onSettled: () => setConfirmRemove(null),

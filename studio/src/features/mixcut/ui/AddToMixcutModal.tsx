@@ -149,7 +149,7 @@ export function AddToMixcutModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={pickingLocation ? '选择加入位置' : '加入剪辑素材库'}
+      title={pickingLocation ? '选择加入位置' : '加入镜头库'}
       width={520}
     >
       <div className="flex flex-col gap-4 p-4.5">
@@ -191,7 +191,7 @@ export function AddToMixcutModal({
               />
               {unclassified && (
                 <span className="text-meta text-ink-mute">
-                  暂不分类的素材没有标签，之后可以在剪辑素材库里手动补类别，或用 AI 分类。
+                  暂不分类的素材没有标签，之后可以在镜头库里手动补类别，或用 AI 分类。
                 </span>
               )}
             </div>

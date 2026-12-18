@@ -180,7 +180,7 @@ function treeItem(name: string) {
   return within(tree).getByText(name);
 }
 
-describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
+describe('镜头库 · 资源管理器（拖拽与剪贴板）', () => {
   beforeEach(() => {
     listMock.mockReset().mockReturnValue(queryOf(ITEMS));
     productsMock.mockReset().mockReturnValue({ data: [PRODUCT], isLoading: false });
@@ -270,7 +270,7 @@ describe('剪辑素材库 · 资源管理器（拖拽与剪贴板）', () => {
 
     await user.click(selectAsset('素材一'));
     await user.keyboard('{Delete}');
-    expect(await screen.findByText('把选中的素材移出剪辑库？')).toBeInTheDocument();
+    expect(await screen.findByText('把选中的素材移出镜头库？')).toBeInTheDocument();
     expect(screen.getByText(/不会删除素材库原片/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '移出' }));

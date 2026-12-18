@@ -22,11 +22,6 @@ export const routes: MockRoute[] = [
     handler: () => ({ items: db.storyboards, total: db.storyboards.length }),
   },
   {
-    method: 'GET',
-    pattern: /^\/shots$/,
-    handler: () => ({ items: db.shots, total: db.shots.length }),
-  },
-  {
     // 批量删除（与后端 `DELETE /images` 同形）：不存在或本次已删过的进 skipped。
     // 以前 mock 里没有这条，任务中心在 mock 模式下勾了生图点删除会直接 404
     // —— 新写的界面看着像坏的（2026-11-15 审查 P3）。

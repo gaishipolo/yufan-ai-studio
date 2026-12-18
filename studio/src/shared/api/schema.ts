@@ -1770,6 +1770,35 @@ export interface MixcutFrameworkPatchIn {
   config?: MixcutFrameworkConfig | null;
 }
 
+/** 混剪成片库的一条已通过、已入库成片。 */
+export interface MixcutLibraryCutOut {
+  cutId: string;
+  orderId: string;
+  orderTitle: string;
+  cutIndex: number;
+  productId?: string;
+  productName?: string;
+  generatedAt?: string | null;
+  durationSec?: number | null;
+  sizeBytes?: number;
+  coverUrl?: string | null;
+}
+
+/** 成片库列表：分页 + 当前可见成片里出现过的产品（筛选项）。 */
+export interface MixcutLibraryPageOut {
+  items?: MixcutLibraryCutOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  products?: MixcutLibraryProductOut[];
+}
+
+/** 成片库可选的产品筛选项。 */
+export interface MixcutLibraryProductOut {
+  id: string;
+  name: string;
+}
+
 /** 只读的运维范围限制：配方编辑器拿它当输入上界。
 
 只回传一个值：成片时长上限。前端按整数取整后当 `max` 用；缺失/旧后端
@@ -2849,22 +2878,6 @@ export interface ShareRequestOut {
 export interface ShotFunctionTagsIn {
   shotIndex: number;
   tagIds?: string[];
-}
-
-/** ShotListOut */
-export interface ShotListOut {
-  items?: ShotPresetOut[];
-  total?: number;
-}
-
-/** ShotPresetOut */
-export interface ShotPresetOut {
-  id: string;
-  name: string;
-  promptFragment: string;
-  durationSec: number;
-  coverUrl: string;
-  popularity: number;
 }
 
 /** 填表结果：`{slotKey: [assetId…]}`。
@@ -4821,7 +4834,7 @@ export interface EndpointData {
   "POST /api/v1/llm-config/providers/{name}/test": ProviderTestOut;
   /** 剪辑素材列表 */
   "GET /api/v1/mixcut/assets": Page<MixcutAssetOut>;
-  /** 从素材库加入剪辑库 */
+  /** 从素材库加入镜头库 */
   "POST /api/v1/mixcut/assets": MixcutAssetsAddedOut;
   /** 批量整理素材 */
   "POST /api/v1/mixcut/assets/bulk": MixcutBulkOut;
@@ -4831,7 +4844,7 @@ export interface EndpointData {
   "POST /api/v1/mixcut/assets/move": MixcutAssetsMovedOut;
   /** 素材特殊范围计数 */
   "GET /api/v1/mixcut/assets/summary": MixcutAssetSummaryOut;
-  /** 移出剪辑库（按引用 id） */
+  /** 移出镜头库（按引用 id） */
   "DELETE /api/v1/mixcut/assets/{reference_id}": MixcutAssetRemovedOut;
   /** 剪辑素材详情（按引用 id） */
   "GET /api/v1/mixcut/assets/{reference_id}": MixcutAssetOut;
@@ -4897,6 +4910,8 @@ export interface EndpointData {
   "GET /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
   /** 编辑框架 */
   "PATCH /api/v1/mixcut/frameworks/{framework_id}": MixcutFrameworkOut;
+  /** 混剪成片库：已通过并入库的成片 */
+  "GET /api/v1/mixcut/library/cuts": MixcutLibraryPageOut;
   /** 混剪范围限制（只读） */
   "GET /api/v1/mixcut/limits": MixcutLimitsOut;
   /** 我的混剪工单 */
@@ -4985,8 +5000,6 @@ export interface EndpointData {
   "POST /api/v1/model-driver/tasks/{task_id}/retry": core__response__ApiResponse_TaskOut___1;
   /** 可用模型目录（含参数 schema） */
   "GET /api/v1/models": core__response__ApiResponse_ModelListOut___1;
-  /** 镜头词条列表 */
-  "GET /api/v1/shots": ShotListOut;
   /** 分镜模板列表 */
   "GET /api/v1/storyboards": StoryboardListOut;
   /** 批量删除任务 */

@@ -28,6 +28,7 @@ from core.exceptions import AppError, BadRequest, Unavailable
 from core.logging import get_logger
 from core.ports.library_lookup import (
     LibraryAssetKind,
+    LibraryAssetRef,
     LibraryAssetState,
     get_library_lookup,
 )
@@ -92,6 +93,9 @@ from modules.mixcut.schema import (
     MixcutCutSubtitleCueOut,
     MixcutCutSubtitleOut,
     MixcutEstimateOut,
+    MixcutLibraryCutOut,
+    MixcutLibraryPageOut,
+    MixcutLibraryProductOut,
     MixcutOrderOut,
     MixcutOrderReuseOut,
     MixcutOrderReviewOut,
@@ -778,6 +782,211 @@ class MixcutOrderService:
         ).all()
         return Page.create(
             await self._to_outs(orders, strip_subtitle_content=True), total, params
+        )
+
+    async def library_cuts(
+        self,
+        actor: CurrentUser,
+        *,
+        keyword: str,
+        product_id: str | None,
+        date_from: datetime | None,
+        date_to: datetime | None,
+        sort: str,
+        params: PageParams,
+    ) -> MixcutLibraryPageOut:
+        """混剪成片库：已通过且已入库的成片列表（按产品 / 日期筛选与排序）。
+
+        可见性与成片播放通道（`_require_video_access`）同一口径：
+        owner / `mixcut:order:read:any` / 被指派且持 `mixcut:review` 的审片人。
+        只列存档资产仍为 active 的成片（与 `video_key_for_cut` 同一判据），
+        列出来的每条都保证能走 `/mixcut/cuts/{id}/video` 播放与下载。
+
+        产品筛选取工单产品（`mixcut_orders.product_id`）：混剪按工单选产品，
+        候选池与手动补充都限定在该产品下（见 pools.resolve_pools）。
+        日期筛的是「生成时间」（归档那条 render 的完成时间），旧数据没有
+        render 时间时回落到工单完成时间、再回落到 cut 创建时间。
+        """
+        latest_asset_id = (
+            select(MixcutRender.library_asset_id)
+            .where(
+                MixcutRender.cut_id == MixcutCut.id,
+                MixcutRender.status == MixcutStatus.SUCCEEDED,
+                MixcutRender.library_asset_id != "",
+            )
+            .order_by(MixcutRender.attempt.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        generated_render_at = (
+            select(
+                func.coalesce(MixcutRender.updated_at, MixcutRender.created_at)
+            )
+            .where(
+                MixcutRender.cut_id == MixcutCut.id,
+                MixcutRender.status == MixcutStatus.SUCCEEDED,
+                MixcutRender.library_asset_id != "",
+            )
+            .order_by(MixcutRender.attempt.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        effective_at = func.coalesce(
+            generated_render_at, MixcutOrder.finished_at, MixcutCut.created_at
+        )
+        base = (
+            select(
+                MixcutCut.id,
+                MixcutCut.order_id,
+                MixcutCut.index,
+                MixcutOrder.title,
+                effective_at.label("generated_at"),
+                latest_asset_id.label("library_asset_id"),
+                MixcutOrder.product_id,
+                MixcutProduct.name,
+            )
+            .join(MixcutOrder, MixcutOrder.id == MixcutCut.order_id)
+            .outerjoin(MixcutProduct, MixcutProduct.id == MixcutOrder.product_id)
+            .where(MixcutCut.status == MixcutStatus.APPROVED)
+        )
+        if not actor.has("mixcut:order:read:any"):
+            visibility = MixcutOrder.owner_id == actor.id
+            if actor.has("mixcut:review"):
+                visibility = visibility | (MixcutOrder.reviewer_id == actor.id)
+            base = base.where(visibility)
+
+        # 先取可见范围内所有已通过成片，按存档可用性过滤：
+        # 存档进了回收站 / 被删的成片不列（与播放通道同一判据），total 与列表同口径。
+        candidates = (await self.session.execute(base)).all()
+        lookup = get_library_lookup()
+        asset_ids = list(
+            dict.fromkeys(str(row[5]) for row in candidates if row[5])
+        )
+        active_refs: dict[str, LibraryAssetRef] = {}
+        for chunk_start in range(0, len(asset_ids), 200):
+            refs = await lookup.get_many(
+                self.session, asset_ids[chunk_start : chunk_start + 200]
+            )
+            active_refs.update(
+                {
+                    asset_id: ref
+                    for asset_id, ref in refs.items()
+                    if ref.state == LibraryAssetState.ACTIVE and ref.storage_key
+                }
+            )
+        rows = [row for row in candidates if str(row[5]) in active_refs]
+
+        # 产品筛选项跟着「真的能看到的成片」走（忽略当前产品/日期/关键词筛选，
+        # 避免选了某个产品后其它产品从下拉里消失）。
+        products = [
+            MixcutLibraryProductOut(id=str(pid), name=str(name or ""))
+            for pid, name in sorted(
+                {(str(row[6]), str(row[7] or "")) for row in rows if row[6]},
+                key=lambda item: (item[1], item[0]),
+            )
+        ]
+
+        def to_timestamp(value: datetime | None) -> float:
+            if value is None:
+                return 0.0
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=UTC)
+            return value.timestamp()
+
+        kw = keyword.strip().casefold()
+        product = (product_id or "").strip()
+        start_ts = to_timestamp(date_from) if date_from is not None else None
+        end_ts = to_timestamp(date_to) if date_to is not None else None
+        rows = [
+            row
+            for row in rows
+            if (not kw or kw in str(row[3]).casefold())
+            and (not product or str(row[6]) == product)
+            and (start_ts is None or to_timestamp(row[4]) >= start_ts)
+            and (end_ts is None or to_timestamp(row[4]) < end_ts)
+        ]
+        total = len(rows)
+        durations: dict[str, float | None] = {}
+        if rows:
+            renders = (
+                await self.session.execute(
+                    select(MixcutRender.cut_id, MixcutRender.duration)
+                    .where(
+                        MixcutRender.cut_id.in_([str(row[0]) for row in rows]),
+                        MixcutRender.status == MixcutStatus.SUCCEEDED,
+                        MixcutRender.library_asset_id != "",
+                    )
+                    .order_by(MixcutRender.attempt.asc())
+                )
+            ).all()
+            for cut_id, duration in renders:
+                durations[str(cut_id)] = duration
+
+        if sort == "generatedAt_asc":
+            rows.sort(key=lambda row: (to_timestamp(row[4]), str(row[0])))
+        elif sort == "duration_desc":
+            rows.sort(
+                key=lambda row: (
+                    durations.get(str(row[0]))
+                    if durations.get(str(row[0])) is not None
+                    else -1.0,
+                    to_timestamp(row[4]),
+                    str(row[0]),
+                ),
+                reverse=True,
+            )
+        elif sort == "duration_asc":
+            rows.sort(
+                key=lambda row: (
+                    durations.get(str(row[0])) is None,
+                    durations.get(str(row[0])) or 0.0,
+                    str(row[0]),
+                )
+            )
+        elif sort == "size_desc":
+            rows.sort(
+                key=lambda row: (
+                    active_refs[str(row[5])].size_bytes,
+                    to_timestamp(row[4]),
+                    str(row[0]),
+                ),
+                reverse=True,
+            )
+        else:
+            rows.sort(
+                key=lambda row: (to_timestamp(row[4]), str(row[0])),
+                reverse=True,
+            )
+        page_rows = rows[params.offset : params.offset + params.limit]
+        storage = get_storage()
+        items = []
+        for row in page_rows:
+            ref = active_refs[str(row[5])]
+            cover_url = (
+                await storage.presigned_download_url(ref.cover_key, expires_in=6 * 3600)
+                if ref.cover_key
+                else None
+            )
+            items.append(
+                MixcutLibraryCutOut(
+                    cut_id=str(row[0]),
+                    order_id=str(row[1]),
+                    order_title=str(row[3]),
+                    cut_index=int(row[2]),
+                    product_id=str(row[6] or ""),
+                    product_name=str(row[7] or ""),
+                    generated_at=row[4],
+                    duration_sec=durations.get(str(row[0])),
+                    size_bytes=ref.size_bytes,
+                    cover_url=cover_url,
+                )
+            )
+        return MixcutLibraryPageOut(
+            items=items,
+            total=total,
+            page=params.page,
+            page_size=params.page_size,
+            products=products,
         )
 
     async def get(self, actor: CurrentUser, order_id: str) -> MixcutOrderOut:

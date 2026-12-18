@@ -30,6 +30,7 @@ import type {
   MixcutFrameworkIn,
   MixcutFrameworkOut,
   MixcutFrameworkPatchIn,
+  MixcutLibraryPageOut,
   MixcutLimitsOut,
   MixcutOrderIn,
   MixcutOrderOut,
@@ -103,6 +104,26 @@ export interface MixcutProductListParams {
 export interface MixcutOrderListParams {
   status?: string;
   mine?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export type MixcutLibrarySort =
+  | 'generatedAt_desc'
+  | 'generatedAt_asc'
+  | 'duration_desc'
+  | 'duration_asc'
+  | 'size_desc';
+
+export interface MixcutLibraryCutsParams {
+  keyword?: string;
+  /** 工单产品 id（素材所属产品） */
+  productId?: string;
+  /** 生成时间起（含），ISO 8601 UTC */
+  dateFrom?: string;
+  /** 生成时间止（不含），ISO 8601 UTC */
+  dateTo?: string;
+  sort?: MixcutLibrarySort;
   page?: number;
   pageSize?: number;
 }
@@ -215,6 +236,8 @@ export const mixcutApi = {
     api.get<MixcutOrderReviewOut>(`/mixcut/orders/${id}/review`),
   listOrders: (params: MixcutOrderListParams) =>
     api.get<Page<MixcutOrderOut>>('/mixcut/orders', { ...params }),
+  libraryCuts: (params: MixcutLibraryCutsParams = {}) =>
+    api.get<MixcutLibraryPageOut>('/mixcut/library/cuts', { ...params }),
   updateOrder: (id: string, body: MixcutOrderPatchIn) =>
     api.patch<MixcutOrderOut>(`/mixcut/orders/${id}`, body),
   submitOrder: (id: string) => api.post<MixcutOrderOut>(`/mixcut/orders/${id}/submit`),

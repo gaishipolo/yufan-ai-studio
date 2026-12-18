@@ -297,7 +297,10 @@ class LibraryService:
             state = "active"
         groups = await access.all_groups(self.session, actor)
 
-        query = select(LibraryAsset).where(LibraryAsset.state == state)
+        query = select(LibraryAsset).where(
+            LibraryAsset.state == state,
+            LibraryAsset.origin.not_in(access.HIDDEN_LIBRARY_ORIGINS),
+        )
         if state == "active":
             query = query.where(
                 await access.visible_asset_clause(
@@ -1655,6 +1658,8 @@ class LibraryService:
                     LibraryAsset.purpose != access.PURPOSE_CASE,
                     # 角标与列表同口径：进了包的成员不单列，也不单独计数。
                     ~access.packed_member_clause(),
+                    # 混剪成片不在通用资产库展示，也不计数。
+                    LibraryAsset.origin.not_in(access.HIDDEN_LIBRARY_ORIGINS),
                 )
             )
             return int(await self.session.scalar(query) or 0)
@@ -1664,12 +1669,18 @@ class LibraryService:
         facets.group = await visible_count(LibraryTab.GROUP)
         facets.team = await visible_count(LibraryTab.TEAM)
 
-        draft_query = select(func.count()).where(LibraryAsset.state == "draft")
+        draft_query = select(func.count()).where(
+            LibraryAsset.state == "draft",
+            LibraryAsset.origin.not_in(access.HIDDEN_LIBRARY_ORIGINS),
+        )
         if not actor.has(access.PERM_DRAFT_REVIEW):
             draft_query = draft_query.where(LibraryAsset.owner_id == actor.id)
         facets.drafts = int(await self.session.scalar(draft_query) or 0)
 
-        trash_query = select(func.count()).where(LibraryAsset.state == "trash")
+        trash_query = select(func.count()).where(
+            LibraryAsset.state == "trash",
+            LibraryAsset.origin.not_in(access.HIDDEN_LIBRARY_ORIGINS),
+        )
         if not actor.has(access.PERM_DELETE_ANY):
             trash_query = trash_query.where(LibraryAsset.owner_id == actor.id)
         facets.trash = int(await self.session.scalar(trash_query) or 0)

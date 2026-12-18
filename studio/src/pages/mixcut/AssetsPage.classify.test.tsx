@@ -214,7 +214,7 @@ function renderPage() {
   );
 }
 
-describe('剪辑素材库 · AI 分类入口', () => {
+describe('镜头库 · AI 分类入口', () => {
   beforeEach(() => {
     listMock.mockReset();
     productsMock.mockReset().mockReturnValue({ data: [PRODUCT], isLoading: false });

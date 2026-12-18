@@ -282,7 +282,6 @@
 | `modules/image/feed_provider.py` | 生图 → 任务中心的只读来源：注册在 `modules/image/__init__.py`，关键词 / 范围 / 状态 / 排序都在 SQL 里做完，`limit=0` 只回统计；出参批量现签封面与成图 URL。`succeeded` 但成图不在归 `attention`。 |
 | `modules/image/maintenance.py` | 生图周期任务 `image.reconcile`：捞回卡在 `queued` / `running` 且无 `external_id` 的记录（已受理的不碰）。阈值只取声明了 IMAGE 提交预算的驱动的 `timeout_sec`、按 `coalesce(started_at, created_at)` 判陈旧、cutoff 按 dialect 选 aware/naive、`LIMIT` 下推到 SQL、日志按「重投 / 待人工核对」分分支。 |
 | `modules/image/seed.py` | 生图演示数据：由 `ModuleSpec.seed` 调用，不再改 `src/seed.py`；演示记录必须是终态，否则会被巡检重投到真实供应商。 |
-| `modules/shot/router.py` / `service.py` / `schema.py` / `models.py` | 镜头库：可复用的运镜指令词条。 |
 | `modules/storyboard/router.py` / `service.py` / `schema.py` / `models.py` | 分镜模板：整段分镜结构与时长/比例预设。 |
 
 ### 3.8 测试（`api/tests/`，32 个文件）
@@ -431,7 +430,6 @@
 | `entities/model/api/model.queries.ts` | 模型目录查询键与 hooks。 |
 | `entities/model/api/model.queries.test.ts` | 目录取数与缓存行为。 |
 | `entities/model/model/types.ts` | 模型目录资源形状。 |
-| `entities/shot/api/shot.api.ts` / `entities/shot/model/types.ts` | 镜头库接口与类型。 |
 | `entities/storyboard/api/storyboard.api.ts` / `entities/storyboard/model/types.ts` | 分镜模板接口与类型。 |
 | `entities/template/api/template.api.ts` / `entities/template/model/types.ts` | 行业模板接口与类型。 |
 | `entities/template/api/replacement.api.ts` | 替换模板接口（目录、准备、执行、轮询）。 |
@@ -480,7 +478,6 @@
 |---|---|
 | `modules/library/module.ts` | 资产库：路由 `/library` + 侧栏项 + 权限 `library:read`（v1 `/assets` 已彻底下线）。 |
 | `modules/templates/module.ts` | 模板库：路由 `/templates` + 权限 `template:read/use`。 |
-| `modules/shots/module.ts` | 镜头库：路由 + 侧栏项 + 权限。 |
 | `modules/storyboards/module.ts` | 分镜模板：路由 + 侧栏项 + 权限。 |
 | `modules/image/module.ts` | 生图：路由 + 侧栏项 + 权限。 |
 | `modules/studio/module.ts` | 创作台：**模块清单示例**（路由 + 侧栏，两处一次声明）。 |
@@ -499,7 +496,6 @@
 |---|---|
 | `pages/assets/AssetsPage.tsx` | 素材资产库页：页头 + `<AssetLibrary />`。 |
 | `pages/templates/TemplatesPage.tsx` | 模板库页：页头 + `<ReplacementTemplates />`。 |
-| `pages/shots/ShotsPage.tsx` | 镜头库页（词条列表与增删改）。 |
 | `pages/storyboards/StoryboardsPage.tsx` | 分镜模板页。 |
 | `pages/image/ImagePage.tsx` | 生图历史页（分页器在「总数未知」时不回退页码）。 |
 | `pages/studio/StudioPage.tsx` | 创作台：模型/时长/比例全部来自 `/models`，加模型不改这里。 |

@@ -132,7 +132,6 @@ PermissionSpec("catalog:read", "查看模型目录", group="内容生产",
 | `page:studio` | `/studio` | 3 | catalog |
 | `page:image` | `/image` | 6 | image |
 | `page:library` | `/library` | 14 | library |
-| `page:shots` | `/shots` | 1 | shot |
 | `page:storyboards` | `/storyboards` | 1 | storyboard |
 | `page:task-center` | `/tasks` | 8 | task |
 | `page:templates` | `/templates/library` | 1 | template_pack |

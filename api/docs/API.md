@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **305** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **305** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -92,7 +92,6 @@ Authorization: Bearer <accessToken>
 | `model_driver:read` | 查看模型驱动、模型目录与生成任务 |  |
 | `model_driver:read:all` | 查看他人生成任务 | 跨用户可见：详情查询的归属判定依据；不含重试/取消他人任务 |
 | `model_driver:retry:any` | 重试他人生成任务 | 会消耗额度：重试他人任务前额外校验此权限 |
-| `shot:read` | 查看镜头库 |  |
 | `storyboard:read` | 查看分镜模板 |  |
 | `task:cancel` | 取消自己的生成任务 | 只能取消未开始的排队任务；已提交供应商的仅在上游仍排队时可取消 |
 | `task:cancel:any` | 取消他人的生成任务 | 影响别人正在或即将执行的生成；不认 task:read:all |
@@ -127,9 +126,9 @@ Authorization: Bearer <accessToken>
 
 | 权限码 | 名称 | 说明 |
 |---|---|---|
-| `mixcut:asset:classify` | 发起、取消 AI 分类任务并应用分类建议 | AI 分类会逐条调用付费视频模型（单次最多 50 条，后台每批 10 条自动分批），因此与「管理剪辑素材」分开：能改素材标签不等于能花钱调用模型。 |
-| `mixcut:asset:manage` | 管理剪辑素材（加入 / 移出 / 改类别标签） |  |
-| `mixcut:asset:read` | 查看剪辑素材库 | 含 AI 分类任务历史与逐条结果（与 `mixcut:asset:classify` 任一即可读）。 |
+| `mixcut:asset:classify` | 发起、取消 AI 分类任务并应用分类建议 | AI 分类会逐条调用付费视频模型（单次最多 50 条，后台每批 10 条自动分批），因此与「管理镜头」分开：能改素材标签不等于能花钱调用模型。 |
+| `mixcut:asset:manage` | 管理镜头（加入 / 移出 / 改类别标签） |  |
+| `mixcut:asset:read` | 查看镜头库 | 含 AI 分类任务历史与逐条结果（与 `mixcut:asset:classify` 任一即可读）。 |
 | `mixcut:framework:manage:any` | 管理所有人的混剪框架 |  |
 | `mixcut:framework:read` | 查看自己的混剪框架 |  |
 | `mixcut:framework:write` | 新建、编辑、删除自己的混剪框架 |  |
@@ -138,7 +137,7 @@ Authorization: Bearer <accessToken>
 | `mixcut:order:read:any` | 查看所有混剪工单 |  |
 | `mixcut:order:update` | 提交、重试、取消自己的混剪工单 |  |
 | `mixcut:review` | 审核混剪成片 |  |
-| `mixcut:taxonomy:manage` | 管理剪辑素材的类别与标签 |  |
+| `mixcut:taxonomy:manage` | 管理镜头库的类别与标签 |  |
 
 **系统**
 
@@ -204,12 +203,11 @@ Authorization: Bearer <accessToken>
 | `page:image` | 生图 | 关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any |
 | `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:member:remove:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
 | `page:llm` | LLM 配置 | 关联接口：llm_config:read, llm_config:write |
-| `page:mixcut-assets` | 剪辑素材库 | 剪辑专用素材的分类、标签与引用 |
+| `page:mixcut-assets` | 镜头库 | 混剪镜头素材的分类、标签与引用 |
 | `page:mixcut-create` | 创建工单 | 用框架或自定义配置创建混剪工单 |
 | `page:mixcut-review` | 混剪审片 | 审核混剪成片并通过入库 |
 | `page:mixcut-tasks` | 混剪任务中心 | 查看混剪工单与生成进度 |
 | `page:ops` | 运维 | 关联接口：model_driver:config:read, model_driver:config:write, model_driver:refresh |
-| `page:shots` | 镜头库 | 关联接口：shot:read |
 | `page:storyboards` | 分镜模板库 | 关联接口：storyboard:read |
 | `page:studio` | 生成工作台 | 关联接口：catalog:read, image:create, task:create |
 | `page:task-center` | 任务中心 | 关联接口：image:read, model_driver:read, task:cancel, task:cancel:any, task:create, task:delete, task:read, task:read:all, task:retry:any, task:update |
@@ -346,16 +344,15 @@ Authorization: Bearer <accessToken>
 | 模型 | 1 | 见下方 `4.3` |
 | 生图 | 4 | 见下方 `4.4` |
 | 分镜模板 | 1 | 见下方 `4.5` |
-| 镜头库 | 1 | 见下方 `4.6` |
-| 系统 | 2 | 见下方 `4.7` |
-| 混剪 | 68 | 见下方 `4.8` |
-| 创意拆解 | 55 | 见下方 `4.9` |
-| 导出 | 6 | 见下方 `4.10` |
-| 资产库 | 49 | 见下方 `4.11` |
-| LLM 配置 | 7 | 见下方 `4.12` |
-| 模型驱动 | 14 | 见下方 `4.13` |
-| 模板封装 | 40 | 见下方 `4.14` |
-| 用量看板 | 3 | 见下方 `4.15` |
+| 系统 | 2 | 见下方 `4.6` |
+| 混剪 | 69 | 见下方 `4.7` |
+| 创意拆解 | 55 | 见下方 `4.8` |
+| 导出 | 6 | 见下方 `4.9` |
+| 资产库 | 49 | 见下方 `4.10` |
+| LLM 配置 | 7 | 见下方 `4.11` |
+| 模型驱动 | 14 | 见下方 `4.12` |
+| 模板封装 | 40 | 见下方 `4.13` |
+| 用量看板 | 3 | 见下方 `4.14` |
 
 ### 4.1 身份（42 个）
 
@@ -1652,28 +1649,7 @@ Authorization: Bearer <accessToken>
 | `items` | `StoryboardOut[]` | 否 |  |
 | `total` | `number` | 否 |  |
 
-### 4.6 镜头库（1 个）
-
-| 方法 | 路径 | 说明 | 鉴权 |
-|---|---|---|---|
-| `GET` | `/api/v1/shots` | 镜头词条列表 | 🔒 |
-
-#### `GET /api/v1/shots`
-
-**镜头词条列表**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `keyword` | query | `string` | 否 |  |
-
-**响应** `ApiResponse<ShotListOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `ShotPresetOut[]` | 否 |  |
-| `total` | `number` | 否 |  |
-
-### 4.7 系统（2 个）
+### 4.6 系统（2 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1715,19 +1691,19 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.8 混剪（68 个）
+### 4.7 混剪（69 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | `GET` | `/api/v1/mixcut/assets` | 剪辑素材列表 | 🔒 |
-| `POST` | `/api/v1/mixcut/assets` | 从素材库加入剪辑库 | 🔒 |
+| `POST` | `/api/v1/mixcut/assets` | 从素材库加入镜头库 | 🔒 |
 | `POST` | `/api/v1/mixcut/assets/bulk` | 批量整理素材 | 🔒 |
 | `POST` | `/api/v1/mixcut/assets/copy` | 复制素材为新的引用（按引用 id） | 🔒 |
 | `POST` | `/api/v1/mixcut/assets/move` | 移动素材到产品/文件夹（按引用 id） | 🔒 |
 | `GET` | `/api/v1/mixcut/assets/summary` | 素材特殊范围计数 | 🔒 |
 | `GET` | `/api/v1/mixcut/assets/{reference_id}` | 剪辑素材详情（按引用 id） | 🔒 |
 | `PATCH` | `/api/v1/mixcut/assets/{reference_id}` | 改类别或标签（按引用 id） | 🔒 |
-| `DELETE` | `/api/v1/mixcut/assets/{reference_id}` | 移出剪辑库（按引用 id） | 🔒 |
+| `DELETE` | `/api/v1/mixcut/assets/{reference_id}` | 移出镜头库（按引用 id） | 🔒 |
 | `GET` | `/api/v1/mixcut/assets/{reference_id}/stream` | 混剪引用素材的浏览器兼容视频预览 | 🔒 |
 | `GET` | `/api/v1/mixcut/assets/{reference_id}/thumbnail` | 混剪引用素材的缩略图 | 🔒 |
 | `POST` | `/api/v1/mixcut/categories` | 新增类别 | 🔒 |
@@ -1758,6 +1734,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `GET` | `/api/v1/mixcut/frameworks/{framework_id}` | 框架详情 | 🔒 |
 | `PATCH` | `/api/v1/mixcut/frameworks/{framework_id}` | 编辑框架 | 🔒 |
 | `DELETE` | `/api/v1/mixcut/frameworks/{framework_id}` | 删除框架 | 🔒 |
+| `GET` | `/api/v1/mixcut/library/cuts` | 混剪成片库：已通过并入库的成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/limits` | 混剪范围限制（只读） | 🔒 |
 | `POST` | `/api/v1/mixcut/orders` | 创建混剪工单 | 🔒 |
 | `GET` | `/api/v1/mixcut/orders` | 我的混剪工单 | 🔒 |
@@ -1819,7 +1796,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 #### `POST /api/v1/mixcut/assets`
 
-**从素材库加入剪辑库**
+**从素材库加入镜头库**
 
 **请求体** `MixcutAssetsIn`
 
@@ -1979,7 +1956,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 
 #### `DELETE /api/v1/mixcut/assets/{reference_id}`
 
-**移出剪辑库（按引用 id）**
+**移出镜头库（按引用 id）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -2743,6 +2720,34 @@ LLM 配置页的「素材分类测试」。
 |---|---|---|---|
 | `removed` | `boolean` | 是 |  |
 
+#### `GET /api/v1/mixcut/library/cuts`
+
+**混剪成片库：已通过并入库的成片**
+
+只列能播放的成片：可见性与 `/cuts/{id}/video` 同一口径。
+
+支持按工单产品、生成时间范围、工单名筛选；按生成时间 / 时长 / 大小排序。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `keyword` | query | `string` | 否 |  |
+| `productId` | query | `string | null` | 否 |  |
+| `dateFrom` | query | `string | null` | 否 | 起始时间（含），ISO 8601；本地自然日零点转 UTC |
+| `dateTo` | query | `string | null` | 否 | 结束时间（不含），ISO 8601；结束日次日零点转 UTC |
+| `sort` | query | `"generatedAt_desc" | "generatedAt_asc" | "duration_desc" | "duration_asc" | "size_desc"` | 否 |  |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<MixcutLibraryPageOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutLibraryCutOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `products` | `MixcutLibraryProductOut[]` | 否 |  |
+
 #### `GET /api/v1/mixcut/limits`
 
 **混剪范围限制（只读）**
@@ -3442,7 +3447,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.9 创意拆解（55 个）
+### 4.8 创意拆解（55 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -4846,7 +4851,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `builtIn` | `boolean` | 否 |  |
 | `revision` | `number` | 否 |  |
 
-### 4.10 导出（6 个）
+### 4.9 导出（6 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -4966,7 +4971,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.11 资产库（49 个）
+### 4.10 资产库（49 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6468,7 +6473,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `rejectReason` | `string \| null` | 否 |  |
 | `trashedFromState` | `string \| null` | 否 |  |
 
-### 4.12 LLM 配置（7 个）
+### 4.11 LLM 配置（7 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6626,7 +6631,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `promptTokens` | `number` | 否 |  |
 | `completionTokens` | `number` | 否 |  |
 
-### 4.13 模型驱动（14 个）
+### 4.12 模型驱动（14 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6912,7 +6917,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.14 模板封装（40 个）
+### 4.13 模板封装（40 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -8095,7 +8100,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.15 用量看板（3 个）
+### 4.14 用量看板（3 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -9897,6 +9902,44 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `name` | `string \| null` | 否 |  |
 | `config` | `MixcutFrameworkConfig \| null` | 否 |  |
 
+### `MixcutLibraryCutOut`
+
+混剪成片库的一条已通过、已入库成片。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `cutId` | `string` | 是 |  |
+| `orderId` | `string` | 是 |  |
+| `orderTitle` | `string` | 是 |  |
+| `cutIndex` | `number` | 是 |  |
+| `productId` | `string` | 否 |  |
+| `productName` | `string` | 否 |  |
+| `generatedAt` | `string \| null` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+| `coverUrl` | `string \| null` | 否 |  |
+
+### `MixcutLibraryPageOut`
+
+成片库列表：分页 + 当前可见成片里出现过的产品（筛选项）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `MixcutLibraryCutOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `products` | `MixcutLibraryProductOut[]` | 否 |  |
+
+### `MixcutLibraryProductOut`
+
+成片库可选的产品筛选项。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+
 ### `MixcutLimitsOut`
 
 只读的运维范围限制：配方编辑器拿它当输入上界。
@@ -11093,24 +11136,6 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `shotIndex` | `number` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
-
-### `ShotListOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `ShotPresetOut[]` | 否 |  |
-| `total` | `number` | 否 |  |
-
-### `ShotPresetOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `name` | `string` | 是 |  |
-| `promptFragment` | `string` | 是 |  |
-| `durationSec` | `number` | 是 |  |
-| `coverUrl` | `string` | 是 |  |
-| `popularity` | `number` | 是 |  |
 
 ### `SpecCompileIn`
 
