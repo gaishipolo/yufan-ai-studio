@@ -34,7 +34,8 @@ export function useRemoteBlob(url: string | undefined) {
     queryKey: mediaKeys.one(url ?? ''),
     enabled: !!url,
     queryFn: () => fetchBlob(url ?? ''),
-    gcTime: 10 * 60_000,
+    /* 大媒体字节不长期缓存：卸载即释放 */
+    gcTime: 0,
     staleTime: 5 * 60_000,
   });
 }

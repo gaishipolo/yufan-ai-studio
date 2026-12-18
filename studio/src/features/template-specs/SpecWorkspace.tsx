@@ -63,6 +63,7 @@ import {
   MultiSelect,
   Notice,
   PageHeader,
+  Pager,
   TextInput,
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
@@ -607,6 +608,12 @@ export function SpecWorkspace() {
     else if (blocker.state === 'blocked') blocker.proceed();
   };
   const [view, setView] = useState<'list' | 'cases' | 'trash'>('list');
+  /* 模板列表分页：每张卡的案例封面都取流 + 悬停播放，一屏铺太多既卡又费内存。 */
+  const [listPage, setListPage] = useState(1);
+  const [listPageSize, setListPageSize] = useState(10);
+  useEffect(() => {
+    setListPage(1);
+  }, [view, selectedTagIds]);
   /** 模板标签词表管理弹窗。 */
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
   /** 「从案例库复用」的案例选择器。 */
@@ -1035,6 +1042,12 @@ export function SpecWorkspace() {
   if (!draft) {
     const trashed = view === 'trash';
     const rows = (trashed ? trash.data?.items : list.data?.items) ?? [];
+    const listTotalPages = Math.max(1, Math.ceil(rows.length / listPageSize));
+    const safeListPage = Math.min(listPage, listTotalPages);
+    const pagedRows = rows.slice(
+      (safeListPage - 1) * listPageSize,
+      safeListPage * listPageSize,
+    );
     const loading = trashed ? trash.isLoading : list.isLoading;
     const listQueryError = trashed ? (trash.isError ? trash.error : null) : (list.isError ? list.error : null);
     /* 三档：模板 / 案例库 / 回收站。
@@ -1132,8 +1145,9 @@ export function SpecWorkspace() {
              一行 5 个（`lg` 档 3 列过渡）：封面是 9:16，列数再少每张卡就太高。
              5 列下卡片较窄，脚上「打标签」用图标按钮（带 title/aria-label）
              给其余文字按钮让位，五个一行刚好放得下。 */
+          <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {rows.map(item => (
+            {pagedRows.map(item => (
               <SpecCard
                 key={item.id}
                 item={item}
@@ -1191,6 +1205,39 @@ export function SpecWorkspace() {
               />
             ))}
           </div>
+          {rows.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-1 pt-2.5 text-meta text-ink-mute">
+              <div className="flex items-center gap-3">
+                <span>{rows.length} 个模板</span>
+                <label className="flex items-center gap-1.5">
+                  每页
+                  <select
+                    aria-label="每页条数"
+                    value={listPageSize}
+                    onChange={event => {
+                      setListPageSize(Number(event.target.value));
+                      setListPage(1);
+                    }}
+                    className="h-7 rounded-lg border border-line bg-panel px-1.5 text-meta text-ink outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70"
+                  >
+                    {[10, 20, 40].map(size => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                  条
+                </label>
+              </div>
+              <Pager
+                page={listPage}
+                totalPages={listTotalPages}
+                onChange={setListPage}
+                className="border-t-0 px-0 py-0"
+              />
+            </div>
+          )}
+          </>
             )}
           </>
         )}

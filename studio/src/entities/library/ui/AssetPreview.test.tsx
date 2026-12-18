@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssetPreview } from './AssetPreview';
@@ -39,6 +39,64 @@ describe('AssetPreview · 封面走同源，不直连对象存储', () => {
     expect((screen.getByAltText('展示案例') as HTMLImageElement).src).toContain(
       'cdn/cover.jpg',
     );
+  });
+});
+
+describe('AssetPreview · 悬停 1 秒后才取流', () => {
+  it('悬停不满 1 秒不取流，满 1 秒才启用取流；下载期间显示「加载中…」', () => {
+    vi.useFakeTimers();
+    try {
+      mediaMock.mockImplementation((_id: string, enabled: boolean) => ({
+        url: undefined,
+        isPending: enabled,
+        isFetching: enabled,
+        isError: false,
+      }));
+      const { container } = render(<AssetPreview assetId="a1" hoverPlay />);
+      const root = container.firstElementChild as HTMLElement;
+
+      fireEvent.mouseEnter(root);
+      act(() => {
+        vi.advanceTimersByTime(999);
+      });
+      expect(mediaMock).toHaveBeenLastCalledWith('a1', false, 'video');
+      expect(screen.queryByText('加载中…')).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(mediaMock).toHaveBeenLastCalledWith('a1', true, 'video');
+      expect(screen.getByText('加载中…')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('悬停不到 1 秒就移开，不会取流', () => {
+    vi.useFakeTimers();
+    try {
+      mediaMock.mockImplementation(() => ({
+        url: undefined,
+        isPending: false,
+        isFetching: false,
+        isError: false,
+      }));
+      const { container } = render(<AssetPreview assetId="a1" hoverPlay />);
+      const root = container.firstElementChild as HTMLElement;
+
+      fireEvent.mouseEnter(root);
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      fireEvent.mouseLeave(root);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(mediaMock).not.toHaveBeenCalledWith('a1', true, 'video');
+      expect(screen.queryByText('加载中…')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

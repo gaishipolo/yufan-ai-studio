@@ -874,6 +874,31 @@ describe('模板库：右栏', () => {
  * 2. 筛选条真的有两行，且一级/二级只能单选切换；
  * 3. 选中项作为 `tagIds` 交给 `usePublishedSpecs`（后端筛选），不是只在本地.hide。
  */
+describe('模板库：分页与每页条数', () => {
+  it('默认每页 12 条，可翻页并切换每页条数', async () => {
+    const user = userEvent.setup();
+    publishedState.extra = Array.from({ length: 13 }, (_, index) => ({
+      ...SPEC,
+      id: `page-${index + 1}`,
+      key: `page-${index + 1}`,
+      name: `分页模板${index + 1}`,
+    }));
+    renderLibrary();
+
+    expect(await screen.findByText('分页模板11')).toBeInTheDocument();
+    expect(screen.queryByText('分页模板12')).not.toBeInTheDocument();
+    expect(screen.getByText('第 1 / 2 页')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', {name: '下一页'}));
+    expect(await screen.findByText('分页模板13')).toBeInTheDocument();
+    expect(screen.queryByText('分页模板1')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('每页条数'), '24');
+    expect(await screen.findByText('分页模板1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: '下一页'})).not.toBeInTheDocument();
+  });
+});
+
 describe('模板库：标签筛选与卡片标签', () => {
   beforeEach(() => {
     specState.current = {...SPEC, tagIds: ['tt-6036']};

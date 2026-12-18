@@ -500,13 +500,28 @@ export function useLibraryMedia(
   enabled: boolean,
   kind?: LibraryAssetKind,
 ) {
+  const client = useQueryClient();
+  const source = kind === 'video' ? 'stream' : 'file';
+  const queryKey = libraryKeys.media(assetId ?? '', source);
+  const active = !!assetId && enabled;
   const query = useQuery({
-    queryKey: libraryKeys.media(assetId ?? '', kind === 'video' ? 'stream' : 'file'),
-    enabled: !!assetId && enabled,
+    queryKey,
+    enabled: active,
     staleTime: 5 * 60_000,
+    /* 视频字节是大 Blob：卸载即释放，不在缓存里留 5 分钟 */
+    gcTime: 0,
     queryFn: async () =>
       kind === 'video' ? libraryApi.stream(assetId ?? '') : libraryApi.file(assetId ?? ''),
   });
+
+  /* 关闭/悬停结束时组件仍挂着，enabled=false 的查询照样被观察者订阅、Blob
+     不会因 gcTime 回收；这里主动 reset 把数据清回 undefined（setQueryData 遇
+     undefined 会跳过，必须用 resetQueries）。enabled=false 不算 active，不会触发重拉。 */
+  useEffect(() => {
+    if (!active) void client.resetQueries({ queryKey, exact: true });
+    // queryKey 每次渲染都是新数组，按原始值作依赖（哈希后的 key 相同）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, assetId, source, active]);
 
   const [url, setUrl] = useState<string | undefined>();
 
@@ -527,15 +542,24 @@ export function useLibraryMedia(
  * 取悬浮大图并转成 object URL。
  *
  * **只在真的要显示时才发请求**：网格里几十张缩略图，悬停一张才拉那一张。
- * 缓存 5 分钟 —— 同一份字节在这次会话里不会变，来回悬停不该重复拉。
+ * 大图字节不长期缓存：卸载/关闭即释放（`gcTime: 0`），再次显示时重新取。
  */
 export function useLibraryLargePreview(assetId: string | null, enabled: boolean) {
+  const client = useQueryClient();
+  const queryKey = libraryKeys.large(assetId ?? '');
+  const active = !!assetId && enabled;
   const query = useQuery({
-    queryKey: libraryKeys.large(assetId ?? ''),
-    enabled: !!assetId && enabled,
+    queryKey,
+    enabled: active,
     staleTime: 5 * 60_000,
+    gcTime: 0,
     queryFn: async () => libraryApi.large(assetId ?? ''),
   });
+
+  useEffect(() => {
+    if (!active) void client.resetQueries({ queryKey, exact: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, assetId, active]);
 
   const [url, setUrl] = useState<string | undefined>();
 

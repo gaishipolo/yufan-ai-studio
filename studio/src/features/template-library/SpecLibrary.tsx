@@ -57,6 +57,7 @@ import {
   EmptyState,
   ErrorState,
   Modal,
+  Pager,
   SearchInput,
   Segmented,
   Select,
@@ -395,6 +396,9 @@ export function SpecLibrary() {
   const [dateField, setDateField] = useState<SpecDateField>('updatedAt');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  /* 分页：模板多时避免一次渲染全部卡片（每张卡都带案例封面与悬停取流）。 */
+  const [pageSize, setPageSize] = useState(12);
+  const [page, setPage] = useState(1);
   const dateRange = useMemo(
     () => localDateRangeToUtc(dateFrom, dateTo),
     [dateFrom, dateTo],
@@ -509,6 +513,19 @@ export function SpecLibrary() {
       return true;
     });
   }, [published.data, keyword, ownerKeyword]);
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedItems = useMemo(
+    () => items.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [items, safePage, pageSize],
+  );
+  /* 筛选/状态/排序变化回到第一页；总数变少时页码跟着回收。 */
+  useEffect(() => {
+    setPage(1);
+  }, [keyword, ownerKeyword, selectedTagIds, dateFrom, dateTo, libraryStatus, dateField, sort]);
+  useEffect(() => {
+    setPage(current => Math.min(current, Math.max(1, Math.ceil(items.length / pageSize))));
+  }, [items.length, pageSize]);
   /* 词表 id → 全路径显示名。卡片只拿映射结果，不各自查词表。 */
   const tagLabelById = useMemo(
     () => new Map(tags.map(tag => [tag.id, templateTagLabel(tag)])),
@@ -1191,7 +1208,7 @@ export function SpecLibrary() {
             />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {items.map(item => {
+              {pagedItems.map(item => {
                 const disabled = !canUse(item);
                 return (
                   <TemplateCard
@@ -1215,6 +1232,35 @@ export function SpecLibrary() {
                   />
                 );
               })}
+            </div>
+          )}
+          {items.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-1.5 pt-2.5 text-meta text-ink-mute">
+              <label className="flex items-center gap-1.5">
+                每页
+                <select
+                  aria-label="每页条数"
+                  value={pageSize}
+                  onChange={event => {
+                    setPageSize(Number(event.target.value));
+                    setPage(1);
+                  }}
+                  className="h-7 rounded-lg border border-line bg-panel px-1.5 text-meta text-ink outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70"
+                >
+                  {[12, 24, 48].map(size => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+                条
+              </label>
+              <Pager
+                page={safePage}
+                totalPages={totalPages}
+                onChange={setPage}
+                className="border-t-0 px-0 py-0"
+              />
             </div>
           )}
         </div>

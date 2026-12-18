@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Play } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Loader2, Play } from 'lucide-react';
 import {
   useLibraryDetail,
   useLibraryLargePreview,
@@ -17,6 +17,9 @@ import { cn } from '@/shared/lib/cn';
  * 所以：先给封面（`coverUrl` 是签名直链，`<img>` 能用），想播再经
  * `useLibraryMedia` 取 blob 转 object URL。
  */
+/* 悬停多久才开始拉整条视频：鼠标只是划过卡片时不下载。 */
+const HOVER_PLAY_DELAY_MS = 1000;
+
 export function AssetPreview({
   assetId,
   className,
@@ -53,11 +56,21 @@ export function AssetPreview({
   const [playing, setPlaying] = useState(false);
   const [hovered, setHovered] = useState(false);
   const hoverNow = active ?? hovered;
-  /* 取流只在真的要播时才发：卡片上一排视频各拉一份 blob 是浪费，hover 一次也只发一次
-     （`useLibraryMedia` 有 5 分钟缓存）。 */
+  /* 悬停满 1 秒才允许取流：快速划过一排卡片不会触发整条视频下载。 */
+  const [hoverReady, setHoverReady] = useState(false);
+  useEffect(() => {
+    if (!hoverPlay || !hoverNow) {
+      setHoverReady(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setHoverReady(true), HOVER_PLAY_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [hoverPlay, hoverNow]);
+  /* 取流只在真的要播时才发：卡片上一排视频各拉一份 blob 是浪费；移开/关闭时
+     `useLibraryMedia` 会把字节清掉（`gcTime: 0`），不在页面里留存。 */
   const media = useLibraryMedia(
     assetId,
-    isVideo && ((playable && playing) || (hoverPlay && hoverNow)),
+    isVideo && ((playable && playing) || (hoverPlay && hoverReady)),
     isVideo ? 'video' : undefined,
   );
 
@@ -105,7 +118,9 @@ export function AssetPreview({
   }
 
   if (isVideo && hoverPlay) {
-    const playingNow = hoverNow && !!media.url;
+    const hoverLoading =
+      hoverNow && hoverReady && !media.url && (media.isPending || media.isFetching);
+    const playingNow = hoverNow && hoverReady && !!media.url;
     /* 外部接管时不再绑自己那对事件：整张卡已经负责了，两套状态各自 setHovered 只会打架
        （鼠标从封面滑到 chips 上会被判成「离开了」）。 */
     const ownEvents =
@@ -130,7 +145,16 @@ export function AssetPreview({
             className="absolute inset-0 h-full w-full object-cover"
           />
         )}
-        {!playingNow && (
+        {hoverLoading && (
+          <span
+            role="status"
+            className="absolute inset-0 flex items-center justify-center gap-1 bg-black/25 text-micro font-medium text-white"
+          >
+            <Loader2 size={13} className="animate-spin" />
+            加载中…
+          </span>
+        )}
+        {!playingNow && !hoverLoading && (
           <span className="absolute bottom-1.5 right-1.5 rounded bg-black/55 px-1 py-0.5 text-micro text-white">
             视频
           </span>

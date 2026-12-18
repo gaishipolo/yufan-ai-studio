@@ -687,6 +687,8 @@ export function useMixcutAssetVideo(streamUrl: string | null) {
     enabled: !!streamUrl,
     retry: false,
     staleTime: 5 * 60_000,
+    /* 素材视频是大 Blob：streamUrl 变空（关预览/切下一条）即释放，不在缓存留 5 分钟 */
+    gcTime: 0,
     queryFn: () => mixcutApi.assetVideo(streamUrl!),
   });
   return { ...query, url: useBlobUrl(query.data) };
