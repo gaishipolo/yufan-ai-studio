@@ -491,6 +491,9 @@ export function useMixcutLibraryCuts(params: MixcutLibraryCutsParams = {}) {
   return useQuery({
     queryKey: mixcutKeys.libraryCuts(params),
     queryFn: () => mixcutApi.libraryCuts(params),
+    // 改筛选/排序/翻页时保留上一份结果直到新数据到达：否则每次都会闪成
+    // 两行骨架屏再换回列表，页面高度和滚动条来回跳（筛选抖动）。
+    placeholderData: (previous) => previous,
     refetchOnWindowFocus: true,
   });
 }

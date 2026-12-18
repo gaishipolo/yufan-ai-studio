@@ -426,6 +426,16 @@ async def cut_video(
     return StreamingResponse(get_storage().iter_chunks(key), media_type="video/mp4")
 
 
+@router.get("/cuts/{cut_id}/thumbnail", summary="一条成片的缩略图")
+async def cut_thumbnail(
+    cut_id: str,
+    service: MixcutOrderServiceDep,
+    actor: MixcutOrderVideoAccessDep,
+) -> Response:
+    """审片页左侧成片列表等处的封面；权限与成片视频同一读边界。"""
+    return (await service.cut_thumbnail(actor, cut_id)).response()
+
+
 @router.get("/cuts/{cut_id}/subtitle", summary="审片字幕文本（自动字幕识别结果）")
 async def get_cut_subtitle(
     cut_id: str,

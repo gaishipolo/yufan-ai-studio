@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **305** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **306** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -345,7 +345,7 @@ Authorization: Bearer <accessToken>
 | 生图 | 4 | 见下方 `4.4` |
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
-| 混剪 | 69 | 见下方 `4.7` |
+| 混剪 | 70 | 见下方 `4.7` |
 | 创意拆解 | 55 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 49 | 见下方 `4.10` |
@@ -1691,7 +1691,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `queueSize` | `number` | 是 |  |
 | `checks` | `RuntimeCheckOut[]` | 否 |  |
 
-### 4.7 混剪（69 个）
+### 4.7 混剪（70 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -1723,6 +1723,7 @@ k8s 都会把这台实例继续留在 Service 后面——判定了却没人执�
 | `POST` | `/api/v1/mixcut/cuts/{cut_id}/review` | 审核一条成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/cuts/{cut_id}/subtitle` | 审片字幕文本（自动字幕识别结果） | 🔒 |
 | `PATCH` | `/api/v1/mixcut/cuts/{cut_id}/subtitle` | 保存审片字幕文本（只改文字，不改时间点） | 🔒 |
+| `GET` | `/api/v1/mixcut/cuts/{cut_id}/thumbnail` | 一条成片的缩略图 | 🔒 |
 | `GET` | `/api/v1/mixcut/cuts/{cut_id}/video` | 播放一条成片 | 🔒 |
 | `GET` | `/api/v1/mixcut/folders` | 文件夹列表（只读，前端自己拼树） | 🔒 |
 | `POST` | `/api/v1/mixcut/folders` | 新建文件夹（受深度上限约束） | 🔒 |
@@ -2496,6 +2497,18 @@ LLM 配置页的「素材分类测试」。
 | `editedBy` | `string` | 否 |  |
 | `editedAt` | `string \| null` | 否 |  |
 | `cues` | `MixcutCutSubtitleCueOut[]` | 否 |  |
+
+#### `GET /api/v1/mixcut/cuts/{cut_id}/thumbnail`
+
+**一条成片的缩略图**
+
+审片页左侧成片列表等处的封面；权限与成片视频同一读边界。
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `cut_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
 #### `GET /api/v1/mixcut/cuts/{cut_id}/video`
 
@@ -9734,6 +9747,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `status` | `string` | 是 |  |
 | `picks` | `MixcutPickOut[]` | 否 |  |
 | `render` | `MixcutRenderOut \| null` | 否 |  |
+| `thumbnailUrl` | `string \| null` | 否 |  |
 | `reviewDecision` | `string` | 否 |  |
 | `reviewReason` | `string` | 否 |  |
 | `reviewedAt` | `string \| null` | 否 |  |
@@ -10109,6 +10123,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `speed` | `number` | 否 |  |
 | `volume` | `number` | 否 |  |
 | `transition` | `"none" \| "dissolve" \| "flash"` | 否 |  |
+| `thumbnailUrl` | `string \| null` | 否 |  |
 
 ### `MixcutPoolAssetOut`
 

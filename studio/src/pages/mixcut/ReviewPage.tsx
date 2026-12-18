@@ -21,13 +21,13 @@ import {
   Button,
   Chip,
   ConfirmDialog,
-  CoverImage,
   EmptyState,
   ErrorState,
   Modal,
   Notice,
   PageHeader,
   Panel,
+  ProtectedCoverImage,
   Skeleton,
   Tabs,
 } from '@/shared/ui';
@@ -376,7 +376,8 @@ export default function MixcutReviewPage() {
                         active ? 'bg-panel-soft' : 'hover:bg-panel-soft',
                       )}
                     >
-                      <CoverImage
+                      <ProtectedCoverImage
+                        src={cut.thumbnailUrl}
                         seed={cut.id}
                         className="h-9 w-14 shrink-0 rounded-sm"
                       />
@@ -428,7 +429,8 @@ export default function MixcutReviewPage() {
                     <RenderVideo render={selectedCut.render} />
                   ) : (
                     <div className="relative">
-                      <CoverImage
+                      <ProtectedCoverImage
+                        src={selectedCut.thumbnailUrl}
                         seed={selectedCut.id}
                         className="aspect-video w-full rounded-md"
                       />
@@ -686,7 +688,8 @@ export default function MixcutReviewPage() {
                             key={`${pick.segmentKey}-${pick.assetId}`}
                             className="flex items-center gap-2"
                           >
-                            <CoverImage
+                            <ProtectedCoverImage
+                              src={pick.thumbnailUrl}
                               seed={pick.assetId}
                               className="h-9 w-14 shrink-0 rounded-sm"
                             />

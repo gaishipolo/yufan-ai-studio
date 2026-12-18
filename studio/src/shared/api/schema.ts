@@ -1624,6 +1624,7 @@ export interface MixcutCutOut {
   status: string;
   picks?: MixcutPickOut[];
   render?: MixcutRenderOut | null;
+  thumbnailUrl?: string | null;
   reviewDecision?: string;
   reviewReason?: string;
   reviewedAt?: string | null;
@@ -1948,6 +1949,7 @@ export interface MixcutPickOut {
   speed?: number;
   volume?: number;
   transition?: "none" | "dissolve" | "flash";
+  thumbnailUrl?: string | null;
 }
 
 /** 池子里的一个原片（按原片去重，带代表引用所在目录与标签）。 */
@@ -4888,6 +4890,8 @@ export interface EndpointData {
   "GET /api/v1/mixcut/cuts/{cut_id}/subtitle": MixcutCutSubtitleOut;
   /** 保存审片字幕文本（只改文字，不改时间点） */
   "PATCH /api/v1/mixcut/cuts/{cut_id}/subtitle": MixcutCutSubtitleOut;
+  /** 一条成片的缩略图 */
+  "GET /api/v1/mixcut/cuts/{cut_id}/thumbnail": unknown;
   /** 播放一条成片 */
   "GET /api/v1/mixcut/cuts/{cut_id}/video": unknown;
   /** 文件夹列表（只读，前端自己拼树） */

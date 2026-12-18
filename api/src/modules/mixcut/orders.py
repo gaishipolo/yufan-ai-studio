@@ -7,12 +7,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import random
+import tempfile
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from sqlalchemy import delete, func, select
@@ -35,10 +38,12 @@ from core.ports.library_lookup import (
 from core.ports.org_directory import user_names
 from core.ports.reviewer_directory import get_reviewer_directory
 from core.response import Page, PageParams
+from core.serving import Served
 from db.base import utcnow
 from infra import get_queue, get_storage
 from infra.asr import ASR_MODEL_NAME, AsrUnavailable
 from infra.asr import get_status as get_asr_status
+from infra.media_probe import create_preview
 from infra.queue.base import Job
 from modules.mixcut import transcripts as transcript_cache
 from modules.mixcut.errors import (
@@ -68,6 +73,7 @@ from modules.mixcut.frameworks import (
 )
 from modules.mixcut.lifecycle import finish_order_if_done, ingest_cut_video
 from modules.mixcut.models import (
+    MixcutAsset,
     MixcutCategory,
     MixcutCut,
     MixcutCutAsset,
@@ -1248,6 +1254,75 @@ class MixcutOrderService:
             raise MixcutRenderNotFound("成片已不在资产库，可能已被删除或移入回收站")
         return ref.storage_key
 
+    async def cut_thumbnail(self, actor: CurrentUser, cut_id: str) -> Served:
+        """一条成片的缩略图：待审从临时成片抽帧，通过后优先用入库封面。
+
+        权限与成片视频同一读边界（`_require_video_access`）。抽帧走资产库入库
+        封面的同一工具，按 render 缓存；旧存档没有封面时从归档视频补抽并缓存。
+        """
+        cut = await self.session.get(MixcutCut, cut_id)
+        if cut is None:
+            raise MixcutRenderNotFound()
+        order = await self.session.get(MixcutOrder, cut.order_id)
+        if order is None:
+            raise MixcutOrderNotFound()
+        self._require_video_access(order, actor)
+        render = await self.session.scalar(
+            select(MixcutRender)
+            .where(
+                MixcutRender.cut_id == cut.id,
+                MixcutRender.status == MixcutStatus.SUCCEEDED,
+            )
+            .order_by(MixcutRender.attempt.desc())
+            .limit(1)
+        )
+        if render is None:
+            raise MixcutRenderNotFound()
+        storage = get_storage()
+        thumb_key = f"mixcut/thumbs/{render.id}.jpg"
+        source_key = render.temp_key
+        if not source_key and render.library_asset_id:
+            ref = (
+                await get_library_lookup().get_many(
+                    self.session, [render.library_asset_id]
+                )
+            ).get(render.library_asset_id)
+            if (
+                ref is None
+                or ref.state != LibraryAssetState.ACTIVE
+                or not ref.storage_key
+            ):
+                raise MixcutRenderNotFound(
+                    "成片已不在资产库，可能已被删除或移入回收站"
+                )
+            if ref.cover_key:
+                return await self._served_thumbnail(ref.cover_key)
+            source_key = ref.storage_key
+        if not source_key:
+            raise MixcutRenderNotFound()
+        if await storage.exists(thumb_key):
+            return await self._served_thumbnail(thumb_key)
+        with tempfile.TemporaryDirectory(prefix="mixcut-cut-thumb-") as folder:
+            source = Path(folder) / "source.mp4"
+            target = Path(folder) / "cover.jpg"
+            with source.open("wb") as handle:
+                async for chunk in storage.iter_chunks(source_key):
+                    await asyncio.to_thread(handle.write, chunk)
+            ok = await asyncio.to_thread(create_preview, source, target, "video")
+            if not ok or not target.is_file():
+                raise MixcutRenderNotFound("这条成片暂时无法生成缩略图")
+            await storage.put_file(thumb_key, target, "image/jpeg")
+        return await self._served_thumbnail(thumb_key)
+
+    async def _served_thumbnail(self, key: str) -> Served:
+        storage = get_storage()
+        path = storage.local_path(key)
+        if path is not None:
+            return Served.local(path, "image/jpeg")
+        return Served.remote(
+            await storage.presigned_download_url(key), "image/jpeg"
+        )
+
     async def video_key(self, actor: CurrentUser, render_id: str) -> str:
         render = await self.session.get(MixcutRender, render_id)
         if render is None:
@@ -1484,7 +1559,7 @@ class MixcutOrderService:
             latest_review[review.cut_id] = review
         for cut in cuts:
             by_order.setdefault(cut.order_id, []).append(cut)
-        return [
+        outs = [
             MixcutOrderOut(
                 id=order.id,
                 title=order.title,
@@ -1523,6 +1598,62 @@ class MixcutOrderService:
             )
             for order in orders
         ]
+        # 缩略图地址：成片走 cut 缩略图接口；素材走原片在混剪库里的引用缩略图
+        # （按引用 id 走混剪域受保护接口，不依赖投影是否刷新；没有封面时接口 404，
+        # 前端回落渐变占位）。
+        prefix = self.settings.api_prefix
+        pick_asset_ids = sorted(
+            {
+                pick.asset_id
+                for out in outs
+                for out_cut in out.cuts
+                for pick in out_cut.picks
+                if pick.asset_id
+            }
+        )
+        ref_by_asset: dict[str, str] = {}
+        if pick_asset_ids:
+            ref_rows = (
+                await self.session.execute(
+                    select(MixcutAsset.library_asset_id, MixcutAsset.id)
+                    .where(MixcutAsset.library_asset_id.in_(pick_asset_ids))
+                    .order_by(MixcutAsset.created_at, MixcutAsset.id)
+                )
+            ).all()
+            for library_asset_id, reference_id in ref_rows:
+                ref_by_asset.setdefault(str(library_asset_id), str(reference_id))
+        # 原片已不在混剪库（引用被移出）但资产库仍有封面：退回资产库封面的
+        # 预签名地址，避免老工单的「用了哪些素材」永远只剩渐变块。
+        fallback_covers: dict[str, str] = {}
+        missing_ids = [aid for aid in pick_asset_ids if aid not in ref_by_asset]
+        if missing_ids:
+            storage = get_storage()
+            refs = await get_library_lookup().get_many(self.session, missing_ids)
+            for asset_id, ref in refs.items():
+                if ref.state == LibraryAssetState.ACTIVE and ref.cover_key:
+                    fallback_covers[asset_id] = (
+                        await storage.presigned_download_url(
+                            ref.cover_key, expires_in=6 * 3600
+                        )
+                    )
+        for out in outs:
+            for out_cut in out.cuts:
+                if (
+                    out_cut.render is not None
+                    and out_cut.render.status == MixcutStatus.SUCCEEDED
+                ):
+                    out_cut.thumbnail_url = (
+                        f"{prefix}/mixcut/cuts/{out_cut.id}/thumbnail"
+                    )
+                for pick_out in out_cut.picks:
+                    ref_id = ref_by_asset.get(pick_out.asset_id)
+                    if ref_id:
+                        pick_out.thumbnail_url = (
+                            f"{prefix}/mixcut/assets/{ref_id}/thumbnail"
+                        )
+                    elif pick_out.asset_id in fallback_covers:
+                        pick_out.thumbnail_url = fallback_covers[pick_out.asset_id]
+        return outs
 
     async def reviewers(self) -> list[MixcutReviewerOut]:
         directory = get_reviewer_directory()

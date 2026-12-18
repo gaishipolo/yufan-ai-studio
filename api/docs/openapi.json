@@ -1088,6 +1088,52 @@
         }
       }
     },
+    "/api/v1/mixcut/cuts/{cut_id}/thumbnail": {
+      "get": {
+        "tags": [
+          "混剪"
+        ],
+        "summary": "一条成片的缩略图",
+        "description": "审片页左侧成片列表等处的封面；权限与成片视频同一读边界。",
+        "operationId": "cut_thumbnail_api_v1_mixcut_cuts__cut_id__thumbnail_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cut_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cut Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mixcut/cuts/{cut_id}/subtitle": {
       "get": {
         "tags": [
@@ -26959,6 +27005,17 @@
               }
             ]
           },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnailurl"
+          },
           "reviewDecision": {
             "type": "string",
             "title": "Reviewdecision",
@@ -28546,6 +28603,17 @@
             ],
             "title": "Transition",
             "default": "none"
+          },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnailurl"
           }
         },
         "type": "object",

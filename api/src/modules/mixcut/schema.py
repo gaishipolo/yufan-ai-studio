@@ -868,6 +868,8 @@ class MixcutPickOut(CamelModel):
     speed: float = 1.0
     volume: float = 1.0
     transition: Literal["none", "dissolve", "flash"] = "none"
+    #: 素材缩略图（混剪域受保护接口）；无引用 / 无封面时为空。
+    thumbnail_url: str | None = None
 
 
 class MixcutRenderOut(CamelModel):
@@ -945,6 +947,8 @@ class MixcutCutOut(CamelModel):
     status: str
     picks: list[MixcutPickOut] = Field(default_factory=list)
     render: MixcutRenderOut | None = None
+    #: 这条成片的缩略图（混剪域受保护接口）；没有成功成片时为空。
+    thumbnail_url: str | None = None
     review_decision: str = ""
     review_reason: str = ""
     reviewed_at: UtcDateTime | None = None
