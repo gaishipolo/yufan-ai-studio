@@ -36,6 +36,14 @@ vi.mock('@/shared/access/use-access', () => ({
 
 vi.mock('./EditDraftModal', () => ({ EditDraftModal: () => null }));
 vi.mock('./RenderVideo', () => ({ RenderVideo: () => null }));
+vi.mock('./ApprovedCutsDialog', () => ({
+  ApprovedCutsDialog: (props: { open: boolean; initialCutId?: string; cuts?: unknown[] }) =>
+    props.open ? (
+      <div>
+        成片弹窗 {props.initialCutId ?? 'all'}（{props.cuts?.length ?? 0} 条）
+      </div>
+    ) : null,
+}));
 vi.mock('./RenderErrorDialog', () => ({
   RenderErrorDialog: (props: { open: boolean; canRetry: boolean }) =>
     props.open ? (
@@ -170,5 +178,46 @@ describe('工单详情 · 失败 cut 的错误日志与重试权限', () => {
     expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看错误日志' }));
     expect(screen.getByText('错误日志弹窗 只读')).toBeInTheDocument();
+  });
+});
+
+describe('工单详情 · 成片弹窗', () => {
+  it('已通过成片的“查看成片”与“查看已入库成片”都打开当前页弹窗，不跳资产库', () => {
+    h.order.current = {
+      data: {
+        ...ORDER,
+        status: 'completed',
+        cuts: [
+          {
+            id: 'cut_ok',
+            index: 0,
+            status: 'approved',
+            picks: [],
+            render: {
+              id: 'render_ok',
+              attempt: 1,
+              status: 'succeeded',
+              progress: 100,
+              libraryAssetId: 'lib_ok',
+            },
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+      error: null,
+    };
+    render(
+      <MemoryRouter>
+        <OrderDetailPanel orderId="o1" onBack={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '查看成片' }));
+    expect(screen.getByText('成片弹窗 cut_ok（1 条）')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '查看已入库成片' }));
+    expect(screen.getByText('成片弹窗 all（1 条）')).toBeInTheDocument();
   });
 });

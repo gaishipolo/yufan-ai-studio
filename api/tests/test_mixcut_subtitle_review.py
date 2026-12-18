@@ -730,7 +730,7 @@ def test_cancel_during_finalize_discards_order_and_cuts(client: TestClient) -> N
     assert blob_exists(key) is False
 
 
-def test_reviewer_streams_other_pending_cut_while_sibling_finalizing(
+def test_reviewer_streams_pending_and_finalizing_cuts(
     client: TestClient,
 ) -> None:
     admin = admin_headers(client)
@@ -761,21 +761,22 @@ def test_reviewer_streams_other_pending_cut_while_sibling_finalizing(
         f"{API}/mixcut/renders/{render_b}/video", headers=reviewer_headers
     )
     assert render_video.status_code == 200, render_video.text
+    # 新口径：能看这张工单的审片人就能看它的每条成片，包括已通过进入烧录的那条。
     assert (
         client.get(
             f"{API}/mixcut/renders/{render_a}/video", headers=reviewer_headers
         ).status_code
-        == 403
+        == 200
     )
     assert (
         client.get(
             f"{API}/mixcut/cuts/{cut_a}/video", headers=reviewer_headers
         ).status_code
-        == 403
+        == 200
     )
 
 
-def test_reviewer_denied_for_approved_cut_in_rerendering_order(
+def test_reviewer_can_view_approved_cut_in_rerendering_order(
     client: TestClient,
 ) -> None:
     admin = admin_headers(client)
@@ -796,10 +797,10 @@ def test_reviewer_denied_for_approved_cut_in_rerendering_order(
         _set_statuses(order["id"], order_status="rendering", cut_id=cut_id, cut_status="approved")
     )
 
-    denied = client.get(
+    reviewer_view = client.get(
         f"{API}/mixcut/renders/{review_render_id}/video", headers=reviewer_headers
     )
-    assert denied.status_code == 403, denied.text
+    assert reviewer_view.status_code == 200, reviewer_view.text
     owner = client.get(
         f"{API}/mixcut/renders/{review_render_id}/video", headers=admin
     )

@@ -103,8 +103,9 @@ def get_mixcut_order_service(session: SessionDep) -> MixcutOrderService:
 MixcutOrderServiceDep = Annotated[MixcutOrderService, Depends(get_mixcut_order_service)]
 MixcutOrderCreateDep = Annotated[CurrentUser, Depends(require("mixcut:order:create"))]
 MixcutOrderReadDep = Annotated[CurrentUser, Depends(require("mixcut:order:read"))]
-#: 成片视频的读权限：工单读、全局工单读或审片任一都可进门；具体归属与
-#: pending_review 边界由 `MixcutOrderService._require_video_access` 再判。
+#: 成片视频的读权限：工单读、全局工单读或审片任一都可进门；具体归属
+#: （本人 / 全局工单读 / 被指派审片人）由 `MixcutOrderService._require_video_access`
+#: 再判。通过后的成片回放读资产库存档，不查资产库逐资产 ACL。
 MixcutOrderVideoAccessDep = Annotated[
     CurrentUser,
     Depends(

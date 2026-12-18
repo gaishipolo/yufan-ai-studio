@@ -21,6 +21,7 @@ import {
 } from '@/shared/ui';
 import { EditDraftModal } from './EditDraftModal';
 import { CombinationOverview } from './CombinationOverview';
+import { ApprovedCutsDialog } from './ApprovedCutsDialog';
 import { RenderVideo } from './RenderVideo';
 import { RenderErrorDialog } from './RenderErrorDialog';
 import { cutStatusLabel, orderStatusLabel } from '../model/status';
@@ -47,6 +48,7 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
   const navigate = useNavigate();
   const [editing, setEditing] = useState<MixcutOrderOut | null>(null);
   const [confirming, setConfirming] = useState<'submit' | 'cancel' | null>(null);
+  const [viewing, setViewing] = useState<{ cutId?: string } | null>(null);
 
   if (order.isLoading) {
     return <p className="py-16 text-center text-xs text-ink-mute">加载工单中…</p>;
@@ -128,7 +130,7 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
               </Button>
             )}
             {approved > 0 && (
-              <Button onClick={() => navigate('/library')}>查看已入库成片</Button>
+              <Button onClick={() => setViewing({})}>查看已入库成片</Button>
             )}
           </div>
         }
@@ -210,12 +212,7 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
                 <span className="min-w-0 truncate text-meta text-ink-mute">
                   成片：{data.title}-第{cut.index + 1}条
                 </span>
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    navigate(`/library?asset=${cut.render?.libraryAssetId}`)
-                  }
-                >
+                <Button size="sm" onClick={() => setViewing({ cutId: cut.id })}>
                   查看成片
                 </Button>
               </div>
@@ -236,6 +233,15 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
           {data.finishedAt ? ` · 完成于 ${formatDateTime(data.finishedAt)}` : ''}
         </p>
       )}
+
+      <ApprovedCutsDialog
+        open={viewing !== null}
+        orderId={data.id}
+        orderTitle={data.title}
+        cuts={cuts}
+        initialCutId={viewing?.cutId}
+        onClose={() => setViewing(null)}
+      />
 
       <EditDraftModal
         open={!!editing}

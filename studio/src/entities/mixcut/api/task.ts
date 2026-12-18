@@ -26,6 +26,7 @@ export {
 export {
   adaptivePollDelay,
   useMixcutCutSubtitle,
+  useMixcutCutVideo,
   useMixcutRenderVideo,
   useMixcutReviewers,
   useMixcutTaxonomy,

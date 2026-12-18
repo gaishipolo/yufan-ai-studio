@@ -999,22 +999,45 @@ class MixcutOrderService:
         return await self.get(actor, order.id)
 
     async def video_key_for_cut(self, actor: CurrentUser, cut_id: str) -> str:
+        """混剪域内的成片播放通道：能看这张工单的人就能看它的成片。
+
+        待审成片读临时文件（`temp_key`）；审核通过后临时文件已清，改读资产库
+        归档文件（`library_asset_id` 指向的 storage key）。这里不做资产库逐资产
+        ACL——权限边界就是 `_require_video_access` 判定的混剪任务可见性。
+        """
         cut = await self.session.get(MixcutCut, cut_id)
         if cut is None:
             raise MixcutRenderNotFound()
         order = await self.session.get(MixcutOrder, cut.order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        self._require_video_access(order, actor, cut=cut)
+        self._require_video_access(order, actor)
         temp_key = await self.session.scalar(
             select(MixcutRender.temp_key)
             .where(MixcutRender.cut_id == cut.id, MixcutRender.status == MixcutStatus.SUCCEEDED)
             .order_by(MixcutRender.attempt.desc())
             .limit(1)
         )
-        if not temp_key:
+        if temp_key:
+            return str(temp_key)
+        asset_id = await self.session.scalar(
+            select(MixcutRender.library_asset_id)
+            .where(
+                MixcutRender.cut_id == cut.id,
+                MixcutRender.status == MixcutStatus.SUCCEEDED,
+                MixcutRender.library_asset_id != "",
+            )
+            .order_by(MixcutRender.attempt.desc())
+            .limit(1)
+        )
+        if not asset_id:
             raise MixcutRenderNotFound()
-        return str(temp_key)
+        ref = (
+            await get_library_lookup().get_many(self.session, [str(asset_id)])
+        ).get(str(asset_id))
+        if ref is None or ref.state != LibraryAssetState.ACTIVE or not ref.storage_key:
+            raise MixcutRenderNotFound("成片已不在资产库，可能已被删除或移入回收站")
+        return ref.storage_key
 
     async def video_key(self, actor: CurrentUser, render_id: str) -> str:
         render = await self.session.get(MixcutRender, render_id)
@@ -1028,7 +1051,7 @@ class MixcutOrderService:
         order = await self.session.get(MixcutOrder, cut.order_id)
         if order is None:
             raise MixcutOrderNotFound()
-        self._require_video_access(order, actor, cut=cut)
+        self._require_video_access(order, actor)
         if not render.temp_key:
             raise MixcutRenderNotFound()
         return render.temp_key
@@ -2102,25 +2125,16 @@ class MixcutOrderService:
         self,
         order: MixcutOrder,
         actor: CurrentUser,
-        *,
-        cut: MixcutCut | None = None,
     ) -> None:
-        """成片视频的读边界：owner/read:any 保持；reviewer 仅被指派且目标 cut 待审时放行。
+        """成片视频的读边界：能看这张工单的人就能看它的成片。
 
-        `mixcut:review` 是审片动作权限，不是无差别的工单读权限。把 reviewer
-        的可见范围收紧到「自己名下 + 目标 cut 为 pending_review」，避免一个
-        review-only 账号靠猜 render/cut id 读其他工单的成片。按 cut 判而不是
-        按整单 status：多 cut 混合态下一条已通过进入烧录时，审片人仍需看其它
-        待审 cut（ADR-0017，修订 ADR-0011）。
+        owner / `mixcut:order:read:any` 保持；被指派且持 `mixcut:review` 的
+        审片人可看该工单的成片（含通过后的回放）。`mixcut:review` 仍不是无差别
+        的工单读权限：非本单审片人不能靠猜 cut/render id 读别人的成片。
         """
         if order.owner_id == actor.id or actor.has("mixcut:order:read:any"):
             return
-        if (
-            cut is not None
-            and order.reviewer_id == actor.id
-            and actor.has("mixcut:review")
-            and cut.status == MixcutStatus.PENDING_REVIEW
-        ):
+        if order.reviewer_id == actor.id and actor.has("mixcut:review"):
             return
         raise MixcutOrderForbidden()
 

@@ -236,6 +236,12 @@ export const mixcutApi = {
       undefined,
       { responseType: 'blob' },
     ),
+  cutVideo: (cutId: string) =>
+    api.get<Blob>(
+      `/mixcut/cuts/${cutId}/video`,
+      undefined,
+      { responseType: 'blob' },
+    ),
   assetVideo: (url: string) =>
     api.get<Blob>(url, undefined, { responseType: 'blob', baseURL: '' }),
 };

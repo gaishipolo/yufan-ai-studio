@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { domAnimation, LazyMotion, m, MotionConfig } from 'framer-motion';
 import { Check, ListChecks, Plus, RefreshCw } from 'lucide-react';
@@ -8,6 +8,7 @@ import { MixcutOrderCard } from '@/features/mixcut/ui/MixcutOrderCard';
 import { MixcutOrderCardSkeleton } from '@/features/mixcut/ui/MixcutOrderCardSkeleton';
 import { MixcutSidebar } from '@/features/mixcut/ui/MixcutSidebar';
 import { OrderDetailPanel } from '@/features/mixcut/ui/OrderDetailPanel';
+import { ApprovedCutsDialog } from '@/features/mixcut/ui/ApprovedCutsDialog';
 import { ORDER_PHASE_OPTIONS, orderFooterMeta } from '@/features/mixcut/model/status';
 import { Button, EmptyState, ErrorState, PageHeader, Pager } from '@/shared/ui';
 
@@ -35,6 +36,7 @@ export default function MixcutTaskCenterPage() {
   const navigate = useNavigate();
   const canReview = useCan('mixcut:review');
   const subject = useSubject();
+  const [viewing, setViewing] = useState<{ orderId: string; title: string } | null>(null);
   const list = useMixcutOrderSummaries({
     phase: phase || undefined,
     status: phase ? undefined : legacyStatus || undefined,
@@ -211,9 +213,7 @@ export default function MixcutTaskCenterPage() {
                                     size="sm"
                                     variant="primary"
                                     onClick={() =>
-                                      navigate(
-                                        `/library?asset=${order.firstApprovedLibraryAssetId}`,
-                                      )
+                                      setViewing({ orderId: order.id, title: order.title })
                                     }
                                   >
                                     看成片（{order.approvedCount ?? 0} 条）
@@ -241,6 +241,13 @@ export default function MixcutTaskCenterPage() {
               )}
             </div>
           </div>
+
+          <ApprovedCutsDialog
+            open={viewing !== null}
+            orderId={viewing?.orderId ?? ''}
+            orderTitle={viewing?.title}
+            onClose={() => setViewing(null)}
+          />
         </div>
       </MotionConfig>
     </LazyMotion>

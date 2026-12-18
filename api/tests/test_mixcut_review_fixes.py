@@ -1128,33 +1128,126 @@ def test_render_cut_order_mismatch_returns_404(client: TestClient) -> None:
         _drop_storage(key)
 
 
-def test_review_only_assigned_completed_is_denied(client: TestClient) -> None:
-    """审片结束后不再通过视频路由回看；owner/read:any 不受这条限制。"""
-    import asyncio
+def _publish_cut_to_library(
+    order: dict[str, object], cut: dict[str, object], temp_key: str
+) -> tuple[str, str]:
+    """把待审成片模拟成「已通过并入库」：归档文件进存储、资产行 active、临时 key 清空。"""
+    import tempfile
+    from pathlib import Path
 
-    from library_support import make_user
+    from library_support import insert_asset
 
     from db.session import get_session_factory
-    from modules.mixcut.models import MixcutCut, MixcutOrder
+    from infra import get_storage
+    from modules.mixcut.models import MixcutCut, MixcutOrder, MixcutRender
 
+    payload = b"\x00\x00\x00\x18ftypmp42approved-video"
+    library_key = f"library/blobs/ab/{uuid.uuid4().hex}.mp4"
+    with tempfile.TemporaryDirectory(prefix="mixcut-approved-video-") as folder:
+        source = Path(folder) / "out.mp4"
+        source.write_bytes(payload)
+        asyncio.run(get_storage().put_file(library_key, source, "video/mp4"))
+    asset_id = insert_asset(
+        name="成片.mp4",
+        kind="video",
+        origin="mixcut",
+        mime_type="video/mp4",
+        owner_id="u_001",
+        state="active",
+        storage_key=library_key,
+        size_bytes=len(payload),
+        duration=1.0,
+    )
+    render_info = cut["render"]
+    assert isinstance(render_info, dict)
+    render_id = str(render_info["id"])
+
+    async def finish() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(MixcutOrder, order["id"])
+            assert row is not None
+            row.status = "completed"
+            cut_row = await session.get(MixcutCut, cut["id"])
+            assert cut_row is not None
+            cut_row.status = "approved"
+            render = await session.get(MixcutRender, render_id)
+            assert render is not None
+            render.library_asset_id = asset_id
+            render.temp_key = ""
+            await session.commit()
+
+    asyncio.run(finish())
+    _drop_storage(temp_key)
+    return asset_id, library_key
+
+
+def test_review_only_assigned_can_replay_approved_cut(client: TestClient) -> None:
+    """审核通过后临时文件已清：被指派审片人与管理员仍能在混剪域回看成片。
+
+    成片从资产库存档读，但权限只看混剪任务可见性——不要求资产库读权限。
+    """
     admin = admin_headers(client)
     reviewer, reviewer_headers = make_user(client, admin, ["mixcut:review"])
     order, cut, key = _ready_review_video(client, admin, reviewer["id"])
+    asset_id, library_key = _publish_cut_to_library(order, cut, key)
     try:
-        async def finish() -> None:
+        replay = client.get(
+            f"{API}/mixcut/cuts/{cut['id']}/video", headers=reviewer_headers
+        )
+        assert replay.status_code == 200, replay.text
+        assert replay.headers["content-type"].startswith("video/mp4")
+        assert replay.content.endswith(b"approved-video")
+
+        _any, any_headers = make_user(client, admin, ["mixcut:order:read:any"])
+        assert (
+            client.get(
+                f"{API}/mixcut/cuts/{cut['id']}/video", headers=any_headers
+            ).status_code
+            == 200
+        )
+        # 同一个人走资产库入口仍然无权限：混剪域通道没有顺手放开资产库 ACL。
+        assert (
+            client.get(
+                f"{API}/library/assets/{asset_id}/stream", headers=any_headers
+            ).status_code
+            == 403
+        )
+
+        _other, other_headers = make_user(client, admin, ["mixcut:review"])
+        assert (
+            client.get(
+                f"{API}/mixcut/cuts/{cut['id']}/video", headers=other_headers
+            ).status_code
+            == 403
+        )
+    finally:
+        _drop_storage(library_key)
+
+
+def test_approved_cut_video_gone_from_library_returns_clear_404(
+    client: TestClient,
+) -> None:
+    """入库成片被删/进回收站：给明确的 404 文案，而非空白或报错。"""
+    import asyncio
+
+    from db.session import get_session_factory
+    from modules.library.models import LibraryAsset
+
+    admin = admin_headers(client)
+    reviewer, _ = make_user(client, admin, ["mixcut:review"])
+    order, cut, key = _ready_review_video(client, admin, reviewer["id"])
+    asset_id, library_key = _publish_cut_to_library(order, cut, key)
+    try:
+        async def trash() -> None:
             async with get_session_factory()() as session:
-                row = await session.get(MixcutOrder, order["id"])
+                row = await session.get(LibraryAsset, asset_id)
                 assert row is not None
-                row.status = "completed"
-                cut_row = await session.get(MixcutCut, cut["id"])
-                assert cut_row is not None
-                cut_row.status = "approved"
+                row.state = "trash"
                 await session.commit()
 
-        asyncio.run(finish())
-        denied = client.get(
-            f"{API}/mixcut/renders/{cut['render']['id']}/video", headers=reviewer_headers
-        )
-        assert denied.status_code == 403, denied.text
+        asyncio.run(trash())
+        gone = client.get(f"{API}/mixcut/cuts/{cut['id']}/video", headers=admin)
+        assert gone.status_code == 404, gone.text
+        assert "资产库" in gone.json()["message"]
     finally:
-        _drop_storage(key)
+        _drop_storage(library_key)

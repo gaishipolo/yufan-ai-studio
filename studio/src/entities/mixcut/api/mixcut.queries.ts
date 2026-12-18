@@ -651,6 +651,18 @@ export function useMixcutRenderVideo(renderId: string | null) {
   return { ...query, url: useBlobUrl(query.data) };
 }
 
+/** 按 cut 取成片：待审走临时文件，通过后走资产库存档（混剪域权限，不查资产库 ACL）。 */
+export function useMixcutCutVideo(cutId: string | null) {
+  const query = useQuery({
+    queryKey: [...mixcutKeys.all, 'cut-video', cutId],
+    enabled: !!cutId,
+    retry: false,
+    staleTime: 5 * 60_000,
+    queryFn: () => mixcutApi.cutVideo(cutId!),
+  });
+  return { ...query, url: useBlobUrl(query.data) };
+}
+
 export function useMixcutAssetVideo(streamUrl: string | null) {
   const query = useQuery({
     queryKey: [...mixcutKeys.all, 'asset-video', streamUrl],

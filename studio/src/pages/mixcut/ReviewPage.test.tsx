@@ -85,6 +85,10 @@ vi.mock('@/shared/lib/toast', () => ({ toast: h.toastMock }));
 vi.mock('@/features/mixcut/ui/RenderVideo', () => ({
   RenderVideo: () => <div>视频占位</div>,
 }));
+vi.mock('@/features/mixcut/ui/ApprovedCutsDialog', () => ({
+  ApprovedCutsDialog: (props: { open: boolean; initialCutId?: string }) =>
+    props.open ? <div>成片弹窗:{props.initialCutId}</div> : null,
+}));
 vi.mock('@/features/mixcut/ui/RenderErrorDialog', () => ({
   RenderErrorDialog: (props: { open: boolean; canRetry: boolean }) =>
     props.open ? (
@@ -311,6 +315,19 @@ describe('审片 · 列表与详情', () => {
     expect(
       screen.getByText('已通过 0 · 已驳回 0 · 待审 0 · 处理中 1 · 生成人 其他用户'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('审片 · 已通过成片弹窗', () => {
+  it('已通过那条的“查看成片”打开当前页弹窗，不跳资产库', () => {
+    const order = orderOf();
+    h.orders.current = listOf([summaryOf(order)]);
+    h.detail.current = detailLoaded(order);
+    renderPage('/mixcut/review?order=o1');
+
+    fireEvent.click(screen.getByRole('button', { name: /^通过\s*1$/ }));
+    fireEvent.click(screen.getByRole('button', { name: '查看成片' }));
+    expect(screen.getByText('成片弹窗:cut2')).toBeInTheDocument();
   });
 });
 

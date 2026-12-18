@@ -72,9 +72,10 @@ ADR-0016 的自动字幕在**审片渲染**时就把 SRT 烧进成片：审片�
 
 ### D6 审片视频可见边界
 
-- `_require_video_access(order, actor, *, cut)`：owner / `mixcut:order:read:any` 不变；reviewer 仅当
-  `order.reviewer_id == actor.id` + `mixcut:review` + **`cut.status == pending_review`**（不再看整单 `order.status`）；
-- `video_key_for_cut` / `video_key` 传对应 cut（render→cut→order 一致性检查保留）。
+- `_require_video_access(order, actor)`：owner / `mixcut:order:read:any` 不变；reviewer 当
+  `order.reviewer_id == actor.id` + `mixcut:review` 时可看该工单全部成片；
+  （2026-12-18 修订：原「**`cut.status == pending_review`**」限制取消，通过后的成片可回看，见 ADR-0011）；
+- `video_key_for_cut` / `video_key` 仍做 render→cut→order 一致性检查；`cuts/{id}/video` 对已通过成片读资产库存档。
 
 ### D7 通过分支
 

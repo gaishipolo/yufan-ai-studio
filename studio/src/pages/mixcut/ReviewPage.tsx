@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { domAnimation, LazyMotion, m, MotionConfig } from 'framer-motion';
 import { BadgeCheck } from 'lucide-react';
 import {
@@ -38,6 +38,7 @@ import { subtitleCueTimeLabel } from '@/features/mixcut/model/review';
 import { cutStatusLabel } from '@/features/mixcut/model/status';
 import { RenderVideo } from '@/features/mixcut/ui/RenderVideo';
 import { RenderErrorDialog } from '@/features/mixcut/ui/RenderErrorDialog';
+import { ApprovedCutsDialog } from '@/features/mixcut/ui/ApprovedCutsDialog';
 
 const LIST_VARIANTS = {
   hidden: {},
@@ -62,7 +63,6 @@ const DOT_TONE: Record<string, string> = {
 export default function MixcutReviewPage() {
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('order');
-  const navigate = useNavigate();
   const orders = useMixcutReviewSummaries();
   const detail = useMixcutReviewDetail(selectedId);
   // 审片人可能没有素材库页面权限：没有 asset:read 时不请求词表（否则 403）。
@@ -86,10 +86,12 @@ export default function MixcutReviewPage() {
   const [confirmApproveAll, setConfirmApproveAll] = useState(false);
   const [cutFilter, setCutFilter] = useState<CutFilter | null>(null);
   const [selectedCutId, setSelectedCutId] = useState<string | null>(null);
+  const [viewingCutId, setViewingCutId] = useState<string | null>(null);
 
   useEffect(() => {
     setCutFilter(null);
     setSelectedCutId(null);
+    setViewingCutId(null);
   }, [selectedId]);
 
   const items = orders.data ?? [];
@@ -546,12 +548,7 @@ export default function MixcutReviewPage() {
 
                   {selectedCut.status === 'approved' && selectedCut.render?.libraryAssetId && (
                     <div className="flex justify-end">
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          navigate(`/library?asset=${selectedCut.render?.libraryAssetId}`)
-                        }
-                      >
+                      <Button size="sm" onClick={() => setViewingCutId(selectedCut.id)}>
                         查看成片
                       </Button>
                     </div>
@@ -848,6 +845,15 @@ export default function MixcutReviewPage() {
             },
           });
         }}
+      />
+
+      <ApprovedCutsDialog
+        open={viewingCutId !== null}
+        orderId={order?.id ?? ''}
+        orderTitle={order?.title}
+        cuts={cuts}
+        initialCutId={viewingCutId ?? undefined}
+        onClose={() => setViewingCutId(null)}
       />
 
       <RenderErrorDialog

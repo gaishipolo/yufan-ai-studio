@@ -27,6 +27,19 @@ vi.mock('@/shared/access/use-access', () => ({
   useSubject: () => ({ id: 'u1' }),
 }));
 
+vi.mock('@/features/mixcut/ui/ApprovedCutsDialog', () => ({
+  ApprovedCutsDialog: (props: {
+    open: boolean;
+    orderId: string;
+    orderTitle?: string;
+  }) =>
+    props.open ? (
+      <div>
+        成片弹窗:{props.orderId}:{props.orderTitle}
+      </div>
+    ) : null,
+}));
+
 vi.mock('@/features/mixcut/ui/OrderDetailPanel', () => ({
   OrderDetailPanel: ({
     orderId,
@@ -248,6 +261,10 @@ describe('任务中心 · 权限/文案/操作入口', () => {
 
     expect(screen.getByRole('button', { name: '去审片' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '看成片（2 条）' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '看成片（2 条）' }));
+    expect(screen.getByText('成片弹窗:o2:工单甲')).toBeInTheDocument();
+    expect(loc()).toBe('/mixcut/tasks');
 
     h.canReview.current = false;
     view.rerender(
