@@ -7,13 +7,15 @@ interface RenderVideoProps {
   render?: MixcutRenderOut | null;
   /** 已通过成片：按 cut 走混剪域成片通道（可读资产库存档，不查资产库 ACL）。 */
   cutId?: string | null;
+  /** 挂载后自动播放（由用户的点击触发时使用）。 */
+  autoPlay?: boolean;
 }
 
 /**
  * 成片播放器：把「没有 URL / 正在加载 / 加载失败 / 可播放」四种情况
  * 都说清楚，不再用 `return null` 留一块空白。
  */
-export function RenderVideo({ render, cutId }: RenderVideoProps) {
+export function RenderVideo({ render, cutId, autoPlay = false }: RenderVideoProps) {
   const renderQuery = useMixcutRenderVideo(render?.videoUrl ? render.id : null);
   const cutQuery = useMixcutCutVideo(cutId ?? null);
   const active = cutId ? cutQuery : renderQuery;
@@ -59,6 +61,7 @@ export function RenderVideo({ render, cutId }: RenderVideoProps) {
       src={url}
       controls
       playsInline
+      autoPlay={autoPlay}
       className="mt-1.5 aspect-video w-full rounded-md bg-black"
     >
       <track kind="captions" />

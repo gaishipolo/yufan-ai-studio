@@ -654,12 +654,15 @@ function useBlobUrl(data: Blob | undefined) {
   return url;
 }
 
+/* 成片 Blob 单条几十 MB：gcTime 设 0，播放器一卸载（切换/收起/关弹窗）就从
+   缓存里清掉，不在后台继续占内存；重新打开再拉一次即可。 */
 export function useMixcutRenderVideo(renderId: string | null) {
   const query = useQuery({
     queryKey: [...mixcutKeys.all, 'render-video', renderId],
     enabled: !!renderId,
     retry: false,
     staleTime: 5 * 60_000,
+    gcTime: 0,
     queryFn: () => mixcutApi.video(renderId!),
   });
   return { ...query, url: useBlobUrl(query.data) };
@@ -672,6 +675,7 @@ export function useMixcutCutVideo(cutId: string | null) {
     enabled: !!cutId,
     retry: false,
     staleTime: 5 * 60_000,
+    gcTime: 0,
     queryFn: () => mixcutApi.cutVideo(cutId!),
   });
   return { ...query, url: useBlobUrl(query.data) };

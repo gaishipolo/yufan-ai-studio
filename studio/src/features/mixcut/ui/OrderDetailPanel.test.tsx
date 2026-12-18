@@ -35,7 +35,14 @@ vi.mock('@/shared/access/use-access', () => ({
 }));
 
 vi.mock('./EditDraftModal', () => ({ EditDraftModal: () => null }));
-vi.mock('./RenderVideo', () => ({ RenderVideo: () => null }));
+vi.mock('./RenderVideo', () => ({
+    RenderVideo: (props: { render?: { id?: string }; autoPlay?: boolean }) => (
+      <div data-testid="render-video">
+        成片播放器 {props.render?.id}
+        {props.autoPlay ? ' 自动播放' : ''}
+      </div>
+    ),
+  }));
 vi.mock('./ApprovedCutsDialog', () => ({
   ApprovedCutsDialog: (props: { open: boolean; initialCutId?: string; cuts?: unknown[] }) =>
     props.open ? (
@@ -178,6 +185,76 @@ describe('工单详情 · 失败 cut 的错误日志与重试权限', () => {
     expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看错误日志' }));
     expect(screen.getByText('错误日志弹窗 只读')).toBeInTheDocument();
+  });
+});
+
+describe('工单详情 · 待审成片按需加载', () => {
+  const pendingOrder: MixcutOrderOut = {
+    ...ORDER,
+    status: 'pending_review',
+    cuts: [
+      {
+        id: 'cut_1',
+        index: 0,
+        status: 'pending_review',
+        picks: [],
+        render: {
+          id: 'render_1',
+          attempt: 1,
+          status: 'succeeded',
+          progress: 100,
+          videoUrl: '/api/v1/mixcut/renders/render_1/video',
+          durationSec: 45.3,
+        },
+      },
+      {
+        id: 'cut_2',
+        index: 1,
+        status: 'pending_review',
+        picks: [],
+        render: {
+          id: 'render_2',
+          attempt: 1,
+          status: 'succeeded',
+          progress: 100,
+          videoUrl: '/api/v1/mixcut/renders/render_2/video',
+          durationSec: 70,
+        },
+      },
+    ],
+  };
+
+  it('展开工单时不挂播放器；点哪条只加载哪条，切换或收起即卸载', () => {
+    h.order.current = {
+      data: pendingOrder,
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+      error: null,
+    };
+    render(
+      <MemoryRouter>
+        <OrderDetailPanel orderId="o1" onBack={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryAllByTestId('render-video')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: '播放第 1 条成片' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '播放第 2 条成片' })).toBeInTheDocument();
+    expect(screen.getByText(/45\.3s/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '播放第 1 条成片' }));
+    expect(screen.getAllByTestId('render-video')).toHaveLength(1);
+    expect(screen.getByTestId('render-video')).toHaveTextContent('render_1');
+    expect(screen.getByTestId('render-video')).toHaveTextContent('自动播放');
+
+    fireEvent.click(screen.getByRole('button', { name: '播放第 2 条成片' }));
+    expect(screen.getAllByTestId('render-video')).toHaveLength(1);
+    expect(screen.getByTestId('render-video')).toHaveTextContent('render_2');
+
+    fireEvent.click(screen.getByRole('button', { name: '收起视频' }));
+    expect(screen.queryAllByTestId('render-video')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: '播放第 2 条成片' })).toBeInTheDocument();
   });
 });
 

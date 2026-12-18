@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Play } from 'lucide-react';
 import type { MixcutOrderOut } from '@/shared/api/schema';
 import { useCan, useSubject } from '@/shared/access/use-access';
 import {
@@ -24,6 +25,7 @@ import { CombinationOverview } from './CombinationOverview';
 import { ApprovedCutsDialog } from './ApprovedCutsDialog';
 import { RenderVideo } from './RenderVideo';
 import { RenderErrorDialog } from './RenderErrorDialog';
+import { formatSeconds } from '../model/duration';
 import { cutStatusLabel, orderStatusLabel } from '../model/status';
 
 interface OrderDetailPanelProps {
@@ -49,6 +51,9 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
   const [editing, setEditing] = useState<MixcutOrderOut | null>(null);
   const [confirming, setConfirming] = useState<'submit' | 'cancel' | null>(null);
   const [viewing, setViewing] = useState<{ cutId?: string } | null>(null);
+  /* 待审成片按需加载：一单可能十几条、每条几十 MB，展开详情时不能全量拉成
+     Blob；一次只挂一个播放器，切换/收起即卸载并释放。 */
+  const [playingCutId, setPlayingCutId] = useState<string | null>(null);
 
   if (order.isLoading) {
     return <p className="py-16 text-center text-xs text-ink-mute">加载工单中…</p>;
@@ -220,9 +225,33 @@ export function OrderDetailPanel({ orderId, onBack }: OrderDetailPanelProps) {
             {cut.status === 'discarded' && cut.reviewReason && (
               <p className="text-meta text-danger">驳回原因：{cut.reviewReason}</p>
             )}
-            {cut.status === 'pending_review' && cut.render?.videoUrl && (
-              <RenderVideo render={cut.render} />
-            )}
+            {cut.status === 'pending_review' &&
+              cut.render?.videoUrl &&
+              (playingCutId === cut.id ? (
+                <div>
+                  <RenderVideo render={cut.render} autoPlay />
+                  <div className="flex justify-end">
+                    <Button size="sm" variant="ghost" onClick={() => setPlayingCutId(null)}>
+                      收起视频
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPlayingCutId(cut.id)}
+                  aria-label={`播放第 ${cut.index + 1} 条成片`}
+                  className="mt-1.5 flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-md bg-panel-soft text-meta text-ink-soft transition-colors hover:bg-panel hover:text-ink"
+                >
+                  <Play size={22} className="text-ink-mute" />
+                  <span>
+                    点击播放
+                    {cut.render.durationSec != null
+                      ? ` · ${formatSeconds(cut.render.durationSec)}`
+                      : ''}
+                  </span>
+                </button>
+              ))}
           </Panel>
         ))}
       </div>

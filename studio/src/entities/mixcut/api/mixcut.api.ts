@@ -253,17 +253,19 @@ export const mixcutApi = {
     api.patch<MixcutCutSubtitleOut>(`/mixcut/cuts/${cutId}/subtitle`, body),
   approveAll: (orderId: string) =>
     api.post<MixcutReviewBatchOut>(`/mixcut/orders/${orderId}/review/approve-all`),
+  /* 成片是几十 MB 的大文件，不能沿用实例默认的 20s 超时（慢机器/慢网络会直接
+     中断）；与资产库 file/stream 一样给 10 分钟。 */
   video: (renderId: string) =>
     api.get<Blob>(
       `/mixcut/renders/${renderId}/video`,
       undefined,
-      { responseType: 'blob' },
+      { responseType: 'blob', timeout: 600_000 },
     ),
   cutVideo: (cutId: string) =>
     api.get<Blob>(
       `/mixcut/cuts/${cutId}/video`,
       undefined,
-      { responseType: 'blob' },
+      { responseType: 'blob', timeout: 600_000 },
     ),
   assetVideo: (url: string) =>
     api.get<Blob>(url, undefined, { responseType: 'blob', baseURL: '' }),
