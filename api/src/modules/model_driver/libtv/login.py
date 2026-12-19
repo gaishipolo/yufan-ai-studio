@@ -131,6 +131,24 @@ async def read_login_token(browser_url: str) -> str | None:
         return _cookie_token(cookies)
 
 
+async def _reset_home(page: _Cdp) -> None:
+    """重新打开首页，清掉可能残留的弹窗/过期二维码遮罩状态。"""
+    await page.eval("(() => { location.href = 'https://www.libtv.com/'; return true; })()")
+    ready_js = (
+        "(() => document.readyState === 'complete' && (document.body.innerText||'').includes("
+        + json.dumps("注册/登录")
+        + "))()"
+    )
+    for _ in range(30):
+        await asyncio.sleep(0.5)
+        try:
+            if await page.eval(ready_js):
+                await asyncio.sleep(1.5)
+                return
+        except Exception:  # noqa: BLE001 - 导航过渡期页面上下文会短暂断开
+            continue
+
+
 async def _open_login_modal(page: _Cdp) -> bool:
     for _ in range(10):
         has = await page.eval(
@@ -226,11 +244,12 @@ def _base_url() -> str:
 
 async def _qr_flow(browser_url: str, port: int) -> None:
     async with _page(browser_url) as page:
+        await _reset_home(page)
         if not await _open_login_modal(page):
             raise RuntimeError("未找到 LibTV 登录入口（注册/登录按钮）")
         await _click_text(page, "微信一键登录")
         rect = ""
-        for _ in range(30):
+        for _ in range(40):
             rect = str(
                 await page.eval(
                     "(() => { const img = Array.from(document.querySelectorAll('img')).find("
@@ -238,6 +257,8 @@ async def _qr_flow(browser_url: str, port: int) -> None:
                     " if (!img || !img.complete || !img.naturalWidth) return '';"
                     " const r = img.getBoundingClientRect();"
                     " if (!r.width || !r.height) return '';"
+                    " const top = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);"
+                    " if (top !== img) return '';"
                     " return JSON.stringify({x: r.x, y: r.y, w: r.width, h: r.height}); })()"
                 )
                 or ""
@@ -279,6 +300,7 @@ async def _qr_flow(browser_url: str, port: int) -> None:
 
 async def _sms_flow(browser_url: str, port: int, phone: str) -> None:
     async with _page(browser_url) as page:
+        await _reset_home(page)
         if not await _open_login_modal(page):
             raise RuntimeError("未找到 LibTV 登录入口（注册/登录按钮）")
         await _click_text(page, "手机号登录")
