@@ -33,6 +33,12 @@ class S3Connection:
     region: str
     use_ssl: bool
     verify: bool
+    # 部署相关而不是业务相关：MinIO 用 path-style + s3v4，OSS 只支持 virtual-hosted，
+    # 且官方文档要求 boto3 用 V2 签名（`signature_version="s3"`）。
+    signature_version: str = "s3v4"
+    addressing_style: str = "path"
+    # 仅条件写专用 client 置 True：给 PutObject 注入 OSS 原生禁止覆盖头。
+    forbid_overwrite: bool = False
 
 
 @lru_cache(maxsize=16)
@@ -42,7 +48,7 @@ def _cached_client(connection: S3Connection, factory: Callable[..., Any]) -> Any
     from botocore.client import Config
 
     make = factory if factory is not None else boto3.client
-    return make(
+    client = make(
         "s3",
         endpoint_url=connection.endpoint or None,
         aws_access_key_id=connection.access_key or None,
@@ -50,9 +56,29 @@ def _cached_client(connection: S3Connection, factory: Callable[..., Any]) -> Any
         region_name=connection.region,
         use_ssl=connection.use_ssl,
         verify=connection.verify,
-        # MinIO 必须 path-style，否则虚拟主机风格会把桶名当域名解析
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        # MinIO 必须 path-style，否则虚拟主机风格会把桶名当域名解析；
+        # OSS 反过来只支持 virtual-hosted，且 boto3 需用 V2 签名（"s3"）。
+        config=Config(
+            signature_version=connection.signature_version,
+            s3={"addressing_style": connection.addressing_style},
+        ),
     )
+    if connection.forbid_overwrite and hasattr(client, "meta"):
+        _register_forbid_overwrite(client)
+    return client
+
+
+def _register_forbid_overwrite(client: Any) -> None:
+    """给条件写专用 client 的 PutObject 注入 `x-oss-forbid-overwrite: true`。
+
+    只能挂在专用 client 上：挂到共享 client 会让所有普通 PutObject 在遇到同名
+    key 时变成 409，覆盖语义被悄悄改掉。
+    """
+
+    def _add_header(request: Any, **_kwargs: Any) -> None:
+        request.headers["x-oss-forbid-overwrite"] = "true"
+
+    client.meta.events.register("before-sign.s3.PutObject", _add_header)
 
 
 def s3_client(
@@ -63,6 +89,9 @@ def s3_client(
     region: str,
     use_ssl: bool,
     verify: bool,
+    signature_version: str = "s3v4",
+    addressing_style: str = "path",
+    forbid_overwrite: bool = False,
     factory: Callable[..., Any] | None = None,
 ) -> Any:
     """按连接参数取共享 client。`factory` 供测试注入假的 boto3.client。
@@ -78,6 +107,9 @@ def s3_client(
         region=region,
         use_ssl=use_ssl,
         verify=verify,
+        signature_version=signature_version,
+        addressing_style=addressing_style,
+        forbid_overwrite=forbid_overwrite,
     )
     return _cached_client(connection, factory or boto3.client)
 

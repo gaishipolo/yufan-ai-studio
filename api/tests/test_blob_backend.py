@@ -239,3 +239,131 @@ def test_copy_does_not_prefix_the_key_twice(tmp_path: Path) -> None:
 
     assert client.heads == ["archive/catalog/blobs/a.mp4"]
     assert client.uploads == ["archive/catalog/blobs/a.mp4"]
+
+
+def test_s3_client_passes_signature_and_addressing_to_botocore() -> None:
+    """OSS 兼容：签名版本与寻址风格必须传到 botocore Config，不再写死 s3v4+path。"""
+    reset_client_cache()
+    seen: dict[str, Any] = {}
+
+    def factory(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {"args": args}
+
+    s3_client(
+        endpoint="https://s3.oss-cn-guangzhou.aliyuncs.com",
+        access_key="key",
+        secret_key="secret",
+        region="cn-guangzhou",
+        use_ssl=True,
+        verify=True,
+        signature_version="s3",
+        addressing_style="virtual",
+        factory=factory,
+    )
+    config = seen["config"]
+    assert config.signature_version == "s3"
+    assert config.s3 == {"addressing_style": "virtual"}
+    reset_client_cache()
+
+
+def test_forbid_overwrite_client_injects_oss_header() -> None:
+    """条件写专用 client 在 PutObject 发出前注入 OSS 原生禁止覆盖头。"""
+    reset_client_cache()
+    registered: dict[str, Any] = {}
+
+    class _Events:
+        def register(self, name: str, handler: Any) -> None:
+            registered[name] = handler
+
+    class _Client:
+        meta = SimpleNamespace(events=_Events())
+
+    client = s3_client(
+        endpoint="https://s3.oss-cn-guangzhou.aliyuncs.com",
+        access_key="key",
+        secret_key="secret",
+        region="cn-guangzhou",
+        use_ssl=True,
+        verify=True,
+        signature_version="s3",
+        addressing_style="virtual",
+        forbid_overwrite=True,
+        factory=lambda *a, **k: _Client(),
+    )
+    assert isinstance(client, _Client)
+    request = SimpleNamespace(headers={})
+    registered["before-sign.s3.PutObject"](request)
+    assert request.headers["x-oss-forbid-overwrite"] == "true"
+    reset_client_cache()
+
+
+class _CasClient:
+    """只记调用参数的假 CAS client。"""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.error = error
+
+    def put_object(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        return {}
+
+
+def test_archive_create_uses_if_none_match_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("infra.archive.s3.boto3.client", lambda *a, **k: object())
+    storage = S3ArchiveStorage(settings=_settings(archive_bucket="arc"))
+    cas = _CasClient()
+    storage._cas_client = cas
+    assert storage.create("catalog/v1.json", {"v": 1}) is True
+    assert cas.calls[0]["IfNoneMatch"] == "*"
+    reset_client_cache()
+
+
+def test_archive_create_forbid_overwrite_mode_omits_if_none_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from botocore.exceptions import ClientError
+
+    monkeypatch.setattr("infra.archive.s3.boto3.client", lambda *a, **k: object())
+    storage = S3ArchiveStorage(
+        settings=_settings(archive_bucket="arc", conditional_write="oss-forbid-overwrite")
+    )
+    cas = _CasClient()
+    storage._cas_client = cas
+    assert storage.create("catalog/v1.json", {"v": 1}) is True
+    assert "IfNoneMatch" not in cas.calls[0]
+
+    exists = ClientError(
+        {
+            "Error": {"Code": "FileAlreadyExists", "Message": "exists"},
+            "ResponseMetadata": {"HTTPStatusCode": 409},
+        },
+        "PutObject",
+    )
+    storage._cas_client = _CasClient(error=exists)
+    assert storage.create("catalog/v1.json", {"v": 1}) is False
+    reset_client_cache()
+
+
+def test_archive_create_default_mode_does_not_treat_generic_409_as_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """默认 if-none-match 模式：无关的 409 不能被静默当成「已存在」。"""
+    from botocore.exceptions import ClientError
+
+    monkeypatch.setattr("infra.archive.s3.boto3.client", lambda *a, **k: object())
+    storage = S3ArchiveStorage(settings=_settings(archive_bucket="arc"))
+    conflict = ClientError(
+        {
+            "Error": {"Code": "OperationAborted", "Message": "busy"},
+            "ResponseMetadata": {"HTTPStatusCode": 409},
+        },
+        "PutObject",
+    )
+    storage._cas_client = _CasClient(error=conflict)
+    with pytest.raises(UpstreamError):
+        storage.create("catalog/v1.json", {"v": 1})
+    reset_client_cache()

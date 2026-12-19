@@ -5,7 +5,9 @@
 升级时容易连带冲突。
 
 key 由调用方决定（`library/**` 归档历史、`assets/**` 新素材），驱动不关心业务分类。
-MinIO 必须用 path-style 寻址，否则虚拟主机风格会把桶名当域名解析。
+寻址风格与签名版本按部署配置：MinIO 必须 path-style + s3v4；阿里云 OSS 的 S3 兼容
+接口只支持 virtual-hosted，且官方文档要求 boto3 用 V2 签名（`s3`）。
+`public_endpoint` 用于「服务端走内网 endpoint、预签名地址给浏览器走公网 endpoint」。
 
 已知边界：
 - `presigned_upload_url` 直传要求桶配了 CORS PUT；内网 MinIO 默认不带，
@@ -21,9 +23,11 @@ from collections.abc import AsyncIterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, ClassVar
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
+from pydantic import field_validator
 
 from core.logging import get_logger
 from infra.blob import s3_client
@@ -54,6 +58,13 @@ class S3Settings(DriverSettings):
     region: str = "us-east-1"
     use_ssl: bool = True
     verify: bool = True
+    # MinIO：s3v4 + path；阿里云 OSS：s3（V2 签名）+ virtual
+    signature_version: str = "s3v4"
+    addressing_style: str = "path"
+    # 给浏览器用的对外 endpoint。留空 = 与 endpoint 相同（单 endpoint 部署）。
+    # 服务端走内网 endpoint、浏览器走公网 endpoint 时填公网地址：
+    # 预签名与 url_for 都用它，服务端读写仍用 endpoint。
+    public_endpoint: str = ""
 
     prod_required_fields: ClassVar[tuple[str, ...]] = (
         "endpoint",
@@ -61,6 +72,22 @@ class S3Settings(DriverSettings):
         "access_key",
         "secret_key",
     )
+
+    @field_validator("signature_version")
+    @classmethod
+    def _check_signature_version(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"s3v4", "s3"}:
+            raise ValueError("S3_SIGNATURE_VERSION 只能是 s3v4（MinIO/AWS）或 s3（V2 签名，OSS）")
+        return normalized
+
+    @field_validator("addressing_style")
+    @classmethod
+    def _check_addressing_style(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"path", "virtual"}:
+            raise ValueError("S3_ADDRESSING_STYLE 只能是 path（MinIO）或 virtual（OSS）")
+        return normalized
 
 
 @lru_cache
@@ -102,8 +129,27 @@ class S3Storage:
             region=self.settings.region,
             use_ssl=self.settings.use_ssl,
             verify=self.settings.verify,
+            signature_version=self.settings.signature_version,
+            addressing_style=self.settings.addressing_style,
             factory=boto3.client,
         )
+        # 对外（浏览器）endpoint 与对内不同时，预签名要用另一个 client 签，
+        # 否则签出来的 Host 是内网地址，浏览器打不开。
+        public_endpoint = self.settings.public_endpoint.strip()
+        if public_endpoint and public_endpoint.rstrip("/") != self.settings.endpoint.rstrip("/"):
+            self._public_client = s3_client(
+                endpoint=public_endpoint,
+                access_key=self.settings.access_key,
+                secret_key=self.settings.secret_key,
+                region=self.settings.region,
+                use_ssl=self.settings.use_ssl,
+                verify=self.settings.verify,
+                signature_version=self.settings.signature_version,
+                addressing_style=self.settings.addressing_style,
+                factory=boto3.client,
+            )
+        else:
+            self._public_client = self._client
 
     # ------------------------------------------------------------------ 写
     async def put(
@@ -212,8 +258,13 @@ class S3Storage:
 
     def url_for(self, key: str) -> str:
         key = self._key(key)
-        if self.settings.endpoint:
-            return f"{self.settings.endpoint.rstrip('/')}/{self.settings.bucket}/{key}"
+        base = (self.settings.public_endpoint or self.settings.endpoint).rstrip("/")
+        if base:
+            if self.settings.addressing_style == "virtual":
+                # OSS 只支持虚拟主机风格：https://{bucket}.{endpoint-host}/{key}
+                parts = urlsplit(base)
+                return f"{parts.scheme}://{self.settings.bucket}.{parts.netloc}/{key}"
+            return f"{base}/{self.settings.bucket}/{key}"
         return f"https://{self.settings.bucket}.s3.{self.settings.region}.amazonaws.com/{key}"
 
     # ------------------------------------------------------------------ 签名
@@ -227,7 +278,7 @@ class S3Storage:
         # 恰恰是「一张图的地址算不出来，不该让整个列表挂掉」。
         try:
             return await asyncio.to_thread(
-                self._client.generate_presigned_url,
+                self._public_client.generate_presigned_url,
                 "put_object",
                 Params={
                     "Bucket": self.settings.bucket,
@@ -245,7 +296,7 @@ class S3Storage:
         key = self._key(key)
         try:
             return await asyncio.to_thread(
-                self._client.generate_presigned_url,
+                self._public_client.generate_presigned_url,
                 "get_object",
                 Params={
                     "Bucket": self.settings.bucket,

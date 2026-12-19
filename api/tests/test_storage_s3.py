@@ -116,6 +116,57 @@ def asyncio_run(coroutine: Any) -> Any:
     return asyncio.run(coroutine)
 
 
+def test_oss_virtual_addressing_and_public_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """OSS 兼容：virtual 寻址的直链、预签名走对外 endpoint、服务端读写走内网 endpoint。"""
+    created: list[tuple[_FakeClient, dict[str, Any]]] = []
+
+    def fake_boto(*args: Any, **kwargs: Any) -> _FakeClient:
+        fake = _FakeClient()
+        created.append((fake, kwargs))
+        return fake
+
+    monkeypatch.setattr("infra.storage.s3.boto3.client", fake_boto)
+    settings = S3Settings(
+        bucket="media",
+        endpoint="https://s3.oss-cn-guangzhou-internal.aliyuncs.com",
+        public_endpoint="https://s3.oss-cn-guangzhou.aliyuncs.com",
+        access_key="ak",
+        secret_key="sk",
+        region="cn-guangzhou",
+        signature_version="s3",
+        addressing_style="virtual",
+    )
+    storage = S3Storage(settings)
+
+    assert len(created) == 2
+    internal_kwargs = created[0][1]
+    public_kwargs = created[1][1]
+    assert internal_kwargs["endpoint_url"].endswith("-internal.aliyuncs.com")
+    assert public_kwargs["endpoint_url"] == "https://s3.oss-cn-guangzhou.aliyuncs.com"
+    for kwargs in (internal_kwargs, public_kwargs):
+        assert kwargs["config"].signature_version == "s3"
+        assert kwargs["config"].s3 == {"addressing_style": "virtual"}
+
+    assert (
+        storage.url_for("assets/a.png")
+        == "https://media.s3.oss-cn-guangzhou.aliyuncs.com/assets/a.png"
+    )
+
+    asyncio_run(storage.presigned_download_url("assets/a.png"))
+    assert created[1][0].presigned and not created[0][0].presigned
+
+    asyncio_run(storage.put("assets/a.png", b"x"))
+    assert "assets/a.png" in created[0][0].objects
+    assert "assets/a.png" not in created[1][0].objects
+
+
+def test_rejects_unknown_signature_or_addressing() -> None:
+    with pytest.raises(ValueError):
+        S3Settings(bucket="b", signature_version="v9")
+    with pytest.raises(ValueError):
+        S3Settings(bucket="b", addressing_style="weird")
+
+
 def test_presigned_failures_are_wrapped_as_storage_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """签名失败必须包成 `StorageError`，不能把 botocore 异常放出去。
 

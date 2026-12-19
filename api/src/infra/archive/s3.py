@@ -45,6 +45,7 @@ from uuid import uuid4
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
+from pydantic import field_validator
 
 from core.exceptions import Conflict, UpstreamError
 from core.logging import get_logger
@@ -93,6 +94,45 @@ class ArchiveS3Settings(DriverSettings):
     region: str = "us-east-1"
     use_ssl: bool = True
     verify: bool = True
+    # 与 S3Settings 同义（同一个 S3_ 前缀，一处配置两条通路共用）：
+    # MinIO：s3v4 + path；阿里云 OSS：s3（V2 签名）+ virtual。
+    signature_version: str = "s3v4"
+    addressing_style: str = "path"
+    # 给浏览器用的对外 endpoint；留空 = 与 endpoint 相同。
+    public_endpoint: str = ""
+    # 条件写（`create()` 的 CAS）实现方式：
+    # - if-none-match（默认）：PutObject 带 `If-None-Match: *`，MinIO / AWS 支持；
+    # - oss-forbid-overwrite：改用 OSS 原生头 `x-oss-forbid-overwrite: true`，
+    #   409 FileAlreadyExists 视为「已存在」。OSS 的 S3 兼容层对 If-None-Match
+    #   不可靠时用它（以 `app doctor --strict` 的 archive.cas 探针实测为准）。
+    conditional_write: str = "if-none-match"
+
+    @field_validator("signature_version")
+    @classmethod
+    def _check_signature_version(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"s3v4", "s3"}:
+            raise ValueError("S3_SIGNATURE_VERSION 只能是 s3v4（MinIO/AWS）或 s3（V2 签名，OSS）")
+        return normalized
+
+    @field_validator("addressing_style")
+    @classmethod
+    def _check_addressing_style(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"path", "virtual"}:
+            raise ValueError("S3_ADDRESSING_STYLE 只能是 path（MinIO）或 virtual（OSS）")
+        return normalized
+
+    @field_validator("conditional_write")
+    @classmethod
+    def _check_conditional_write(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"if-none-match", "oss-forbid-overwrite"}:
+            raise ValueError(
+                "S3_CONDITIONAL_WRITE 只能是 if-none-match（MinIO/AWS）"
+                "或 oss-forbid-overwrite（OSS）"
+            )
+        return normalized
 
 
 @lru_cache
@@ -130,8 +170,41 @@ class S3ArchiveStorage:
             region=self.settings.region,
             use_ssl=self.settings.use_ssl,
             verify=self.settings.verify,
+            signature_version=self.settings.signature_version,
+            addressing_style=self.settings.addressing_style,
             factory=boto3.client,
         )
+        # 预签名 GET（浏览器 307 直连）必须用对外 endpoint 签，否则签出内网地址。
+        public_endpoint = self.settings.public_endpoint.strip()
+        if public_endpoint and public_endpoint.rstrip("/") != self.settings.endpoint.rstrip("/"):
+            self._public_client = s3_client(
+                endpoint=public_endpoint,
+                access_key=self.settings.access_key,
+                secret_key=self.settings.secret_key,
+                region=self.settings.region,
+                use_ssl=self.settings.use_ssl,
+                verify=self.settings.verify,
+                signature_version=self.settings.signature_version,
+                addressing_style=self.settings.addressing_style,
+                factory=boto3.client,
+            )
+        else:
+            self._public_client = self._client
+        # 条件写单独一个 client：forbid_overwrite 头只挂在它身上，普通 PutObject 不受影响。
+        self._cas_client = self._client
+        if self.settings.conditional_write == "oss-forbid-overwrite":
+            self._cas_client = s3_client(
+                endpoint=self.settings.endpoint,
+                access_key=self.settings.access_key,
+                secret_key=self.settings.secret_key,
+                region=self.settings.region,
+                use_ssl=self.settings.use_ssl,
+                verify=self.settings.verify,
+                signature_version=self.settings.signature_version,
+                addressing_style=self.settings.addressing_style,
+                forbid_overwrite=True,
+                factory=boto3.client,
+            )
 
     # ---------------------------------------------------------------- 位置
     def root(self) -> Path:
@@ -243,16 +316,23 @@ class S3ArchiveStorage:
             return True
         key = self._key(location)
         body = json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8")
+        params: dict[str, object] = {
+            "Bucket": self._bucket,
+            "Key": key,
+            "Body": body,
+            "ContentType": "application/json",
+        }
+        if self.settings.conditional_write == "if-none-match":
+            params["IfNoneMatch"] = "*"
         try:
-            self._client.put_object(
-                Bucket=self._bucket,
-                Key=key,
-                Body=body,
-                ContentType="application/json",
-                IfNoneMatch="*",
-            )
+            # oss-forbid-overwrite 模式走专用 client（已注入 x-oss-forbid-overwrite 头）
+            self._cas_client.put_object(**params)
         except ClientError as exc:
-            if _precondition_failed(exc):
+            already_exists = _precondition_failed(exc) or (
+                self.settings.conditional_write == "oss-forbid-overwrite"
+                and _forbid_overwrite_conflict(exc)
+            )
+            if already_exists:
                 return False
             raise UpstreamError(f"归档写入失败（{self._display(key)}）：{exc}") from exc
         except BotoCoreError as exc:
@@ -376,7 +456,7 @@ class S3ArchiveStorage:
         key = self._key(location)
         try:
             return str(
-                self._client.generate_presigned_url(
+                self._public_client.generate_presigned_url(
                     "get_object",
                     Params={"Bucket": self._bucket, "Key": key},
                     ExpiresIn=expires_in,
@@ -507,15 +587,29 @@ def _is_missing(exc: ClientError) -> bool:
 
 
 def _precondition_failed(exc: ClientError) -> bool:
-    """条件写没抢到：对象已经存在。
+    """条件写没抢到：对象已经存在（S3 / MinIO 的 If-None-Match）。
 
-    不同实现给的状态码不一致（S3 用 `PreconditionFailed`，部分网关回 412），
-    两种都认，别让「版号被别人抢了」冒泡成 502。
+    只认 412 / `PreconditionFailed`。默认模式下 409 可能是无关冲突
+    （`OperationAborted` 之类），不能静默当成「已存在」。
     """
     error = exc.response.get("Error", {})
     code = str(error.get("Code", ""))
     status = str(exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", ""))
     return code in {"PreconditionFailed", "412"} or status == "412"
+
+
+def _forbid_overwrite_conflict(exc: ClientError) -> bool:
+    """OSS `x-oss-forbid-overwrite` 的「同名已存在」：409 `FileAlreadyExists`。
+
+    只在 `conditional_write == "oss-forbid-overwrite"` 时启用，避免把别的 409 吞掉。
+    """
+    error = exc.response.get("Error", {})
+    code = str(error.get("Code", ""))
+    status = str(exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", ""))
+    return (
+        code in {"FileAlreadyExists", "Conflict", "ConditionalRequestConflict"}
+        or status == "409"
+    )
 
 
 Driver = S3ArchiveStorage
