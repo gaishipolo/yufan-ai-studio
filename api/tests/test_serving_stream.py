@@ -15,6 +15,8 @@ import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import pytest
+
 from core.serving import Served
 from infra.storage.local import LocalStorage
 from modules.library.service import LibraryService
@@ -72,12 +74,13 @@ def test_served_stream_sets_length_and_filename() -> None:
     )
 
 
-def test_library_serve_streams_originals_but_redirects_thumbnails() -> None:
-    """原文件（XHR）同源转发；缩略图（`<img>`）仍 307。
+def test_library_serve_streams_originals_and_thumbnails() -> None:
+    """原文件与缩略图都同源转发（XHR 取 blob）：307 到对象存储会踩跨域 CORS。
 
-    两者共用 `_serve`，所以这条用例真正锁的是那个 `proxy` 分支：把缩略图也改成
-    转发，封面就会白白经过应用进程（一屏几十张图）；把原文件改回 307，
-    「下载」又会开始报 CORS。
+    回归：OSS/MinIO 后端下，前端受保护封面组件用带 Bearer 的 XHR 取
+    `/mixcut/assets/{id}/thumbnail`，缩略图接口回 307 到对象存储后浏览器跨域
+    CORS 拦截 → 状态变 failed → 素材卡显示「无权预览」，但视频流（已 proxy）
+    仍能播放。所以封面/缩略图必须和原文件一样走同源流式转发。
     """
     storage = _RemoteStorage(b"ray")
     # `_serve` 只用 storage，不碰 session
@@ -87,7 +90,7 @@ def test_library_serve_streams_originals_but_redirects_thumbnails() -> None:
         original = await service._serve(  # noqa: SLF001
             "k.jpg", "image/jpeg", proxy=True, filename="a.jpg"
         )
-        thumbnail = await service._serve("k.jpg", "image/jpeg")  # noqa: SLF001
+        thumbnail = await service._serve("k.jpg", "image/jpeg", proxy=True)  # noqa: SLF001
         return original, thumbnail
 
     original, thumbnail = asyncio.run(run())
@@ -96,5 +99,20 @@ def test_library_serve_streams_originals_but_redirects_thumbnails() -> None:
     assert original.url is None
     assert original.filename == "a.jpg"
 
-    assert thumbnail.chunks is None
-    assert thumbnail.url == "https://bucket.example/k.jpg?sig=stub"
+    assert thumbnail.chunks is not None
+    assert thumbnail.url is None
+
+
+def test_mixcut_cut_thumbnail_streams_when_storage_is_remote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """混剪成片缩略图在远端存储下也必须同源流式返回，而不是 307。"""
+    from modules.mixcut import orders as mixcut_orders
+
+    storage = _RemoteStorage(b"thumb")
+    monkeypatch.setattr(mixcut_orders, "get_storage", lambda: storage)
+    served = asyncio.run(
+        mixcut_orders.MixcutOrderService._served_thumbnail(None, "k.jpg")  # type: ignore[arg-type]
+    )
+    assert served.chunks is not None
+    assert served.url is None

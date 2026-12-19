@@ -584,8 +584,9 @@ class LibraryService:
                     row.name, mime_type=row.mime_type, storage_key=row.storage_key
                 )
             ),
-            # 缩略图给 `<img>` 直接引用；原文件一律同源转发（见 `_serve` 的注释）
-            proxy=not preview,
+            # 封面/缩略图也被前端用带鉴权的 XHR 取 blob（受保护封面组件），307 到
+            # 对象存储会被跨域 CORS 拦成「无权预览」，因此一律同源转发。
+            proxy=True,
             size=None if preview else row.size_bytes,
             headers={"X-Content-Type-Options": "nosniff"} if is_text else None,
         )
@@ -651,7 +652,7 @@ class LibraryService:
             # 正常入库都会算摘要 —— 但回退到封面比报错好。
             if not row.cover_key:
                 raise NotFound("此资产没有大图预览")
-            return await self._serve(row.cover_key, "image/jpeg")
+            return await self._serve(row.cover_key, "image/jpeg", proxy=True)
 
         derived = large_preview_key(digest)
         if not await self.storage.exists(derived):
@@ -723,7 +724,8 @@ class LibraryService:
         row = await self._referenced_row(asset_id)
         if not row.cover_key:
             raise NotFound("此资产没有缩略图")
-        return await self._serve(row.cover_key, "image/jpeg")
+        # 封面由前端 XHR 取 blob：同源转发，不依赖桶的 CORS
+        return await self._serve(row.cover_key, "image/jpeg", proxy=True)
 
     async def _referenced_row(self, asset_id: str) -> LibraryAsset:
         row = await self.session.get(LibraryAsset, asset_id)
@@ -1603,8 +1605,8 @@ class LibraryService:
                 size=size or None,
                 headers=headers,
             )
-        # 缩略图走 `<img>` / `<video poster>`：不受 CORS 限制，交给对象存储
-        # 省掉一次中转，Range 也由它处理。
+        # proxy=False 时 307 到对象存储（仅适合不经 XHR 的直链消费方）。
+        # 受保护封面组件走 XHR 取 blob，调用方应传 proxy=True 走同源转发。
         return Served.remote(
             await self.storage.presigned_download_url(key), mime, headers=headers
         )

@@ -1345,9 +1345,9 @@ class MixcutOrderService:
         path = storage.local_path(key)
         if path is not None:
             return Served.local(path, "image/jpeg")
-        return Served.remote(
-            await storage.presigned_download_url(key), "image/jpeg"
-        )
+        # 封面由前端 XHR 取 blob（带 Bearer），307 到 OSS 会被跨域 CORS 拦成
+        # 「无权预览」；同源转发，不依赖桶配置。
+        return Served.stream(storage.iter_chunks(key), "image/jpeg")
 
     async def video_key(self, actor: CurrentUser, render_id: str) -> str:
         render = await self.session.get(MixcutRender, render_id)
