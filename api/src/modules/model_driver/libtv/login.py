@@ -230,12 +230,13 @@ async def _qr_flow(browser_url: str, port: int) -> None:
             raise RuntimeError("未找到 LibTV 登录入口（注册/登录按钮）")
         await _click_text(page, "微信一键登录")
         rect = ""
-        for _ in range(20):
+        for _ in range(30):
             rect = str(
                 await page.eval(
                     "(() => { const img = Array.from(document.querySelectorAll('img')).find("
                     "i => (i.src||'').includes('showqrcode') || /qr/i.test(i.className||''));"
-                    " if (!img) return ''; const r = img.getBoundingClientRect();"
+                    " if (!img || !img.complete || !img.naturalWidth) return '';"
+                    " const r = img.getBoundingClientRect();"
                     " if (!r.width || !r.height) return '';"
                     " return JSON.stringify({x: r.x, y: r.y, w: r.width, h: r.height}); })()"
                 )
@@ -248,16 +249,18 @@ async def _qr_flow(browser_url: str, port: int) -> None:
             err = await _error_text(page)
             raise RuntimeError(f"未出现登录二维码{f'（{err}）' if err else ''}")
         box = json.loads(rect)
+        # 图片已 complete 再截；前一帧后稍等一下避免截到刚切换的旧图
+        await asyncio.sleep(0.3)
         shot = await page.call(
             "Page.captureScreenshot",
             {
                 "format": "png",
                 "clip": {
-                    "x": max(0.0, float(box["x"]) - 8),
-                    "y": max(0.0, float(box["y"]) - 8),
-                    "width": float(box["w"]) + 16,
-                    "height": float(box["h"]) + 16,
-                    "scale": 1,
+                    "x": max(0.0, float(box["x"]) - 12),
+                    "y": max(0.0, float(box["y"]) - 12),
+                    "width": float(box["w"]) + 24,
+                    "height": float(box["h"]) + 24,
+                    "scale": 2,
                 },
             },
         )
