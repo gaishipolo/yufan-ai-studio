@@ -23,6 +23,9 @@ from modules.model_driver import (
 from modules.model_driver.cli import register as register_cli
 from modules.model_driver.health import check as health_check
 from modules.model_driver.ledger import SubmissionLedgerFacade
+from modules.model_driver.libtv import (  # noqa: F401  副作用：LibTV 登录态周期检查
+    login as _libtv_login,
+)
 from modules.model_driver.models import KIND_MODEL_DRIVER
 from modules.model_driver.permissions import SPECS
 from modules.model_driver.registry import (
@@ -56,6 +59,7 @@ module = ModuleSpec(
         "model_driver.drivers.refresh",
         "model_driver.billing.reconcile",
         "model_driver.reconcile",
+        "model_driver.login.check",
     ),
     recovery_kinds=(KIND_MODEL_DRIVER,),
     bootstrap=bootstrap,

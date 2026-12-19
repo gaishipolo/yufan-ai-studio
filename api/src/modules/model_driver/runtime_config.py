@@ -376,6 +376,108 @@ _YOUMI_FIELDS: tuple[ConfigField, ...] = (
     ),
 )
 
+_BROWSER_LOGIN_GROUP = "浏览器登录"
+_FEISHU_GROUP = "飞书通知"
+
+
+def _validate_login_mode(value: str) -> str:
+    normalized = value.strip().lower()
+    if normalized not in {"qr", "sms"}:
+        raise ValueError("登录方式只能是 qr（微信扫码）或 sms（手机号+验证码）")
+    return normalized
+
+
+def _validate_phone(value: str) -> str:
+    text = value.strip()
+    if not text:
+        return ""
+    if not re.fullmatch(r"1[3-9]\d{9}", text):
+        raise ValueError("手机号需为 11 位大陆手机号")
+    return text
+
+
+def _validate_receive_id_type(value: str) -> str:
+    normalized = value.strip().lower() or "open_id"
+    if normalized not in {"open_id", "chat_id"}:
+        raise ValueError("只接受 open_id（发给个人）或 chat_id（发到群）")
+    return normalized
+
+
+_BROWSER_LOGIN_FIELDS: tuple[ConfigField, ...] = (
+    ConfigField(
+        "BROWSER_9411_LOGIN_MODE",
+        "9411 登录方式",
+        _BROWSER_LOGIN_GROUP,
+        secret=False,
+        validate=_validate_login_mode,
+        hint="对应 CDP 端口 9411 的账号：qr = 微信扫码（二维码发飞书）；"
+        "sms = 手机号 + 验证码（验证码链接发飞书）",
+        default="qr",
+    ),
+    ConfigField(
+        "BROWSER_9411_PHONE",
+        "9411 手机号",
+        _BROWSER_LOGIN_GROUP,
+        secret=False,
+        validate=_validate_phone,
+        hint="sms 方式下该账号登录用的 11 位手机号；qr 方式可留空",
+    ),
+    ConfigField(
+        "BROWSER_9412_LOGIN_MODE",
+        "9412 登录方式",
+        _BROWSER_LOGIN_GROUP,
+        secret=False,
+        validate=_validate_login_mode,
+        hint="对应 CDP 端口 9412 的账号：qr = 微信扫码（二维码发飞书）；"
+        "sms = 手机号 + 验证码（验证码链接发飞书）",
+        default="qr",
+    ),
+    ConfigField(
+        "BROWSER_9412_PHONE",
+        "9412 手机号",
+        _BROWSER_LOGIN_GROUP,
+        secret=False,
+        validate=_validate_phone,
+        hint="sms 方式下该账号登录用的 11 位手机号；qr 方式可留空",
+    ),
+)
+
+_FEISHU_FIELDS: tuple[ConfigField, ...] = (
+    ConfigField(
+        "FEISHU_APP_ID",
+        "App ID",
+        _FEISHU_GROUP,
+        secret=False,
+        validate=_validate_any,
+        hint="飞书自建应用的 App ID，用于发送登录二维码与验证码链接",
+    ),
+    ConfigField(
+        "FEISHU_APP_SECRET",
+        "App Secret",
+        _FEISHU_GROUP,
+        secret=True,
+        validate=_validate_any,
+        hint="飞书自建应用的 App Secret；留空表示不改",
+    ),
+    ConfigField(
+        "FEISHU_RECEIVE_ID",
+        "接收人 / 群 ID",
+        _FEISHU_GROUP,
+        secret=False,
+        validate=_validate_any,
+        hint="登录通知发到哪：你的 open_id，或某个群 chat_id（类型见下一项）",
+    ),
+    ConfigField(
+        "FEISHU_RECEIVE_ID_TYPE",
+        "接收 ID 类型",
+        _FEISHU_GROUP,
+        secret=False,
+        validate=_validate_receive_id_type,
+        hint="open_id = 发给个人；chat_id = 发到群",
+        default="open_id",
+    ),
+)
+
 # 功能开关：按字段名后缀自动发现（不含供应商名），标签从后缀映射。
 _FEATURE_FIELDS: tuple[tuple[str, str, str], ...] = (
     (
@@ -545,6 +647,8 @@ def _build_fields() -> tuple[ConfigField, ...]:
         _ALLOWLIST_FIELDS
         + _MIXCUT_FIELDS
         + _YOUMI_FIELDS
+        + _BROWSER_LOGIN_FIELDS
+        + _FEISHU_FIELDS
         + _discover_vendor_fields()
         + _discover_billing_fields()
     )

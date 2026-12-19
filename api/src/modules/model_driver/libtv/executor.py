@@ -597,6 +597,11 @@ async def _execute_stage(run_id: str, stage: str) -> ExecutorResult:
             result.message = f"{error.code}：{error.detail}" if error.detail else error.code
         # 登录阶段的粗码在这里落脚：浏览器没连上 / 没登录，两种下一动作。
         result = explain_login_failure(result, error, browser)
+        if result.code == "EXECUTOR_LOGIN_REQUIRED":
+            # 任务侧兜底：检测到登录失效后异步拉起自动登录（二维码/接码链接发飞书）。
+            from modules.model_driver.libtv import login as libtv_login
+
+            libtv_login.schedule_login(browser)
     return result
 
 

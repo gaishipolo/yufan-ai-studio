@@ -20,9 +20,12 @@ router 统一给，避免同一个接口在 OpenAPI 里出现两个重复的「�
 
 from __future__ import annotations
 
+from html import escape
 from typing import Annotated, Any
+from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import HTMLResponse
 
 from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
@@ -161,3 +164,60 @@ async def libtv_consumption(
             ],
         )
     )
+
+
+_LOGIN_CODE_PAGE = """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LibTV 登录验证码</title>
+<style>
+body{{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:440px;
+margin:48px auto;padding:0 16px;color:#111}}
+h1{{font-size:18px;margin:0 0 12px}}
+p{{line-height:1.6;margin:0 0 16px}}
+input{{font-size:16px;padding:10px 12px;width:100%;box-sizing:border-box;
+border:1px solid #ccc;border-radius:8px;margin-bottom:12px}}
+button{{font-size:16px;padding:10px 18px;border:0;border-radius:8px;background:#111;
+color:#fff;cursor:pointer}}
+</style></head><body><h1>LibTV 登录验证码</h1><p>{message}</p>{form}</body></html>"""
+
+_LOGIN_CODE_FORM = """<form method="post" action="">
+<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"
+placeholder="请输入短信验证码" required>
+<button type="submit">提交验证码</button>
+</form>"""
+
+
+def _login_code_html(message: str, with_form: bool) -> str:
+    return _LOGIN_CODE_PAGE.format(
+        message=escape(message),
+        form=_LOGIN_CODE_FORM if with_form else "",
+    )
+
+
+# 公开的一次性验证码回填页：只凭随机 token 访问，不走登录鉴权（链接只通过飞书发给运维本人）。
+@router.get("/login/code/{token}", include_in_schema=False)
+async def libtv_login_code_page(token: str) -> HTMLResponse:
+    from modules.model_driver.libtv import login as libtv_login
+
+    account = libtv_login.pending_account(token)
+    if account is None:
+        return HTMLResponse(
+            _login_code_html("链接已失效或已使用，请等待系统重新发送。", False),
+            status_code=404,
+        )
+    return HTMLResponse(
+        _login_code_html(f"LibTV 账号 {account} 正在登录，请输入短信收到的验证码：", True)
+    )
+
+
+@router.post("/login/code/{token}", include_in_schema=False)
+async def libtv_login_code_submit(token: str, request: Request) -> HTMLResponse:
+    from modules.model_driver.libtv import login as libtv_login
+
+    body = (await request.body()).decode("utf-8", "ignore")
+    code = (parse_qs(body).get("code") or [""])[0]
+    ok, message = await libtv_login.submit_code(token, code)
+    if ok:
+        return HTMLResponse(_login_code_html(message, False))
+    return HTMLResponse(_login_code_html(message, True), status_code=400)
