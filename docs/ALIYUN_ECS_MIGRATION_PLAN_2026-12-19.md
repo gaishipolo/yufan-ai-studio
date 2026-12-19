@@ -2,7 +2,7 @@
 
 > 2026-12-19 核实整理。目标环境：ECS（Ubuntu 24.04，4C16G，200G 单盘，广州）+ RDS PostgreSQL 18.0 + OSS（oss-cn-guangzhou）。
 >
-> **2026-12-19 晚更新**：第一阶段**临时用 IP 访问**（http://8.148.228.101:8080，不走域名/证书/备案），域名后续再解决；**数据只迁旧生产 PG，MinIO 不迁移**（OSS 两桶从空开始）；OSS 兼容代码改动已在本地完成并通过受影响测试。
+> **2026-12-19 晚更新**：第一阶段**临时用 IP 访问**（http://8.148.228.101:8080，不走域名/证书/备案），域名后续再解决；旧生产 PG 已恢复到 RDS；后改为 **MinIO 也一并迁移**：已用 rclone 按原 key 复制到 OSS（归档桶 yufan-archive 完成并核对一致；素材桶 yufan-dev → yufan-material 进行中）；OSS 兼容代码改动已在本地完成并通过受影响测试。
 
 ## 1. 现状与目标（已核实）
 
@@ -124,11 +124,11 @@ cd /opt/yufan/app/api && .venv/bin/python -m alembic upgrade head
 - 恢复前先把旧库的 db 版本与当前代码 migrations head 对比，restore 后再 upgrade。
 - 应用自带备份（BACKUP_AUTO_ENABLED=true）走 pg_dump/restore：ECS 上的客户端必须是 18（与 RDS 一致），否则恢复可能报错（backup.py 注释有说明）。
 
-### 6.2 MinIO：不迁移（已决定）
-- OSS 的 yufan-material、yufan-archive 两桶保持为空起步，不做 MinIO→OSS 复制。
-- **已知后果**：旧库里的资产、归档原片、成片等记录仍然存在，但它们引用的对象 key 在 OSS 里没有对应对象——页面能看到旧记录，预览 / 播放 / 混剪引用 / 导出等会报对象不存在，`app verify-blobs` 也会列出缺失对象；新上传、新生成的数据不受影响。
-- 如果以后反悔要补迁：本机可直连旧 MinIO（192.168.77.64:9000），用 rclone 按原 key 把 yufan-dev → yufan-material、yufan-archive → yufan-archive 复制过去即可（ETag 算法不同，核对用对象数/大小，不要比 MD5）。
-- 若旧库某些 *_url 列存着旧 MinIO 的绝对地址，割接前用 app doctor --strict 检查并改成 key（新写库只存 key）。
+### 6.2 MinIO → OSS（已改为迁移，rclone 按原 key 复制）
+- 桶映射：yufan-dev → yufan-material（9471 对象 / 46.9GiB）；yufan-archive → yufan-archive（1531 对象 / 920.7MiB）。key 保持不变。
+- 工具：本机便携 rclone 1.76.1（源码库 .venv 的 Python 读两端 env 后以环境变量注入配置，不落盘明文）。OSS 端用通用 S3 provider + endpoint https://s3.oss-cn-guangzhou.aliyuncs.com + V4 签名 + virtual-hosted（force_path_style=false）；MinIO 端 path-style。
+- 进度：归档桶已复制完成并核对（OSS 1531 对象 / 965474120 字节，与源一致）；素材桶后台复制中（~7 MiB/s，预计约 2 小时）。
+- 完成后用 rclone size 对比对象数与字节数，并在 ECS 上跑 app verify-blobs 抽查；ETag 算法不同不要比 MD5。
 
 ### 6.3 本地目录
 - 不随对象存储走、需在新机重新准备：ASR 模型（拷 api/var/asr-models/faster-whisper-small 约 464MB 到 ECS 并配 ASR_MODEL_ROOT）；Chrome 登录 profile 不能跨 Windows/Linux 复用，需在 ECS 上重新扫码登录；在途任务的 run 目录（MEDIA_ARCHIVE_ROOT/TASK_RUNS_ROOT）如需保留则整体拷过去（可选，旧任务终态的归档指针在工作区里有引用时才需要）。
