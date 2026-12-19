@@ -68,7 +68,7 @@
 - APP_ENV=prod、DEBUG=false、WEB_DIST_DIR=studio/dist、CORS_ORIGINS=http://8.148.228.101:8080（第一阶段 IP 直连；同源访问，后端发页面）
 - JWT_SECRET：生成新值（openssl rand -hex 32）；如要保留旧会话可沿用旧值（不必要）
 - **CONFIG_SECRET_KEY：必须沿用旧生产值**——旧库 runtime_settings 里加密的 LLM key/运维配置靠它解密
-- DB_URL=postgresql+asyncpg://yufan:<密码>@pgm-7xv3sfn10g1d34t0.pg.cn-guangzhou.rds.aliyuncs.com:5432/yufan_aistudio?ssl=require
+- DB_URL=postgresql+asyncpg://yufan:<密码>@pgm-7xv3sfn10g1d34t0.pg.cn-guangzhou.rds.aliyuncs.com:5432/yufan_aistudio（**当前 RDS 未开启 SSL**，连接实测报 `server does not support SSL`，所以不带 `?ssl=require`；在 RDS 控制台开启 SSL 加密后再加回 `?ssl=require` 或更高校验级别）
 - STORAGE_DRIVER=s3、ARCHIVE_DRIVER=s3、S3_BUCKET_MODE=separate、S3_BUCKET=yufan-material、S3_ARCHIVE_BUCKET=yufan-archive
 - S3_ENDPOINT（服务端，建议内网 https://s3.oss-cn-guangzhou-internal.aliyuncs.com）、S3_PUBLIC_ENDPOINT（公网 https://s3.oss-cn-guangzhou.aliyuncs.com，新增配置）、S3_REGION=cn-guangzhou、S3_USE_SSL=true、S3_VERIFY=true、S3_SIGNATURE_VERSION=s3、S3_ADDRESSING_STYLE=virtual、S3_ACCESS_KEY/S3_SECRET_KEY（RAM 子账号）
 - S3_CONDITIONAL_WRITE：先不配（默认 if-none-match）跑 app doctor --strict 看 archive.cas；若探针红改成 oss-forbid-overwrite
@@ -179,3 +179,30 @@ cd /opt/yufan/app/api && .venv/bin/python -m alembic upgrade head
 - **安全**：部署完轮换 AccessKey 与数据库密码（配置曾明文存放 E:\xx\ai\aliyun_ops.env，建议不要留在仓库或共享目录）；api/.env chmod 600；.env、备份、私钥不入库；宝塔面板卸载或限制 IP 访问；fail2ban 可选。
 - **旧机下线**：迁移后旧 Windows 机保留 1-2 周只读观察，确认无回滚需求再停。
 - **不要做的事**：不要给服务起多副本或挂 ASG；不要改 CONFIG_SECRET_KEY（改后 DB 里加密配置全失效）；不要在 OSS 桶上开「自动转归档」；不要把 Cloudflare 代理开成橙云（100MB 上传限制）。
+
+## 11. 本次部署进展（2026-12-19 晚，实际执行记录）
+
+已完成：
+- ECS 依赖：Python 3.12 venv + `pip install -e ".[postgres]"`、alembic 1.20.1、Node 20.18.1（/usr/local/bin/node）、PostgreSQL 18.7 客户端（/usr/lib/postgresql/18/bin）、fonts-noto-cjk（已配 fontconfig 把 Microsoft YaHei 映射到 Noto Sans CJK SC）。
+- 代码：本地提交 `ceb0cf32`（OSS 兼容改动）用 `git archive` 上传解压到 `/opt/yufan/app`；前端在 ECS 上 `npm ci && npm run build` 生成 `studio/dist`。
+- 配置：`/opt/yufan/app/api/.env`（chmod 600）。要点：`DB_URL` 密码含 @/+ 已 URL 编码且**不带 ?ssl=require**（RDS 未开 SSL）；`S3_ENDPOINT` 内网、`S3_PUBLIC_ENDPOINT` 公网、`S3_SIGNATURE_VERSION=s3`、`S3_ADDRESSING_STYLE=virtual`、`S3_CONDITIONAL_WRITE=oss-forbid-overwrite`；`CONFIG_SECRET_KEY` 取本地 `api/.env` 的值（旧 prod env 里的值解不开库里 runtime_settings，见下）；`TASK_ASSET_ALLOWED_HOSTS=cos-platform-outputs.agnes-ai.cn,libtv-res.liblib.art`；已从 .env 清掉已迁库的 IMAGE_ASSET_ALLOWED_HOSTS / LIBRARY_INGEST_ALLOWED_HOSTS / LIBTV_BROWSER_URLS / LIBTV_CREDITS_BROWSER_URL；新生成 JWT_SECRET / METRICS_TOKEN；`CORS_ORIGINS=http://8.148.228.101:8080`；`RATE_LIMIT_GLOBAL_PER_MIN=120`；`TRUSTED_PROXIES` 留空。
+- 数据库：旧 PG 16.15 在未停写状态下 dump（快照时间约 2026-12-19 22:52），恢复进 RDS（75 张表，alembic head `f2b8d4e6a1c3`，已是最新无需 upgrade）。
+- 自检：`app doctor --strict` 共 35 项：失败 0、警告 1（旧库带来的 190 条死信 job，待人工清理）；`archive.cas` 用 oss-forbid-overwrite 生效；`runtime.config` revision 23 共 27 项解密正常。
+- 运行：systemd `yufan-api.service` 已 enable + active，监听 0.0.0.0:8080；ECS 本机访问 /health、/health/ready、/ 均 200；worker（并发 2）与 19 个周期任务已启动；ufw 已放行 8080。
+
+部署中发现并已处理的问题：
+1. RDS 未开启 SSL：连接报 `server does not support SSL`，已去掉 `?ssl=require`（当前内网连 RDS 不加密；在 RDS 控制台开启 SSL 后可加回）。
+2. 密码含 `@`/`+`：`DB_URL` 里需 URL 编码（`%40`/`%2B`）。
+3. alembic 读 URL 时报 `invalid interpolation syntax`：`migrations/env.py` 对 `sqlalchemy.url` 需把 `%` 转义成 `%%`（已在本地修复，ECS 上已同步）。
+4. OSS 上 `If-None-Match: *` 实测返回 400 NotImplemented（`archive.cas` 探针失败）→ 设 `S3_CONDITIONAL_WRITE=oss-forbid-overwrite` 后通过。
+5. 旧 prod env 的 CONFIG_SECRET_KEY 解不开库里的 AGNES_API_KEY 等密文；实测本地 `api/.env` 的 key 能解开，已改用该 key（后续若要轮换，需在页面重新导入各密钥）。
+6. 首次启动缺 `TaskAssetSettings.allowed_hosts`：启动守卫报错，已在 .env 补 `TASK_ASSET_ALLOWED_HOSTS`。
+7. 旧 env 的 `CONFIG_SECRET_KEY` 与 `JWT_SECRET` 明文放本地；生产 .env 已用新生成的 JWT_SECRET 与 METRICS_TOKEN（曾意外打印过旧临时 JWT_SECRET，已废弃）。
+
+待完成 / 待你操作：
+- **阿里云安全组放行 TCP 8080**（入方向，源 0.0.0.0/0 或你的常用 IP）：从外网访问 http://8.148.228.101:8080 目前超时；ECS 本机 loopback 已 200。
+- Chrome/Chromium 及 CDP 常驻（LibTV 9411/9412、有米云 9421）还没装；首次登录需人工扫码。
+- 190 条旧死信 job 可用 `app jobs` 查看后清理。
+- 旧库有写入时需在停写后重新 dump + restore，22:52 之后的旧库新增数据不在 RDS。
+- RDS 开启 SSL 后把 `?ssl=require` 加回 DB_URL（可选）。
+
