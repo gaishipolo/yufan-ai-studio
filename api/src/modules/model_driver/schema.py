@@ -28,6 +28,13 @@ __all__ = [
 ]
 
 
+class ConfigChoiceOut(CamelModel):
+    """select 项的一个互斥选项。"""
+
+    value: str
+    label: str
+
+
 class ConfigItemOut(CamelModel):
     """一项可编辑配置。密钥的 `value` 恒为空串，只有指纹，不回显明文。"""
 
@@ -48,8 +55,11 @@ class ConfigItemOut(CamelModel):
     editable: bool = True
     hint: str = ""
     required: bool = False
-    #: text = 文本框；boolean = 开关（值 `true`/`false`）；integer = 整数输入
+    #: text = 文本框；boolean = 开关（值 `true`/`false`）；integer = 整数输入；
+    #: select = 下拉/分段互斥选项（可选值见 `choices`）
     input_type: str = "text"
+    #: select 项的可选值；其它类型为空列表
+    choices: list[ConfigChoiceOut] = Field(default_factory=list)
     #: 没有数据库行、也没有环境变量时生效的值（空串 = 无默认值）。
     #: 页面要能说清「取消改动后会回到哪」，所以默认值与当前值一起出参。
     default: str = ""

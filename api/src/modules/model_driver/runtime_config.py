@@ -181,6 +181,8 @@ class ConfigField:
     #: 整数项的合法区间；前端据此在提交前拦住非法值，后端用同一对边界校验。
     minimum: int | None = None
     maximum: int | None = None
+    #: select 项的可选值 (value, label)；互斥选项由它定义
+    choices: tuple[tuple[str, str], ...] = ()
 
 
 # 白名单是安全防线，不是某个供应商的接入参数：文案固定、必填、host 校验。
@@ -403,43 +405,51 @@ def _validate_receive_id_type(value: str) -> str:
     return normalized
 
 
+_LOGIN_MODE_CHOICES: tuple[tuple[str, str], ...] = (
+    ("qr", "二维码"),
+    ("sms", "手机号 + 验证码"),
+)
+
+
+def _auto_login_field(port: str) -> tuple[ConfigField, ...]:
+    group = _BROWSER_LOGIN_GROUP
+    return (
+        ConfigField(
+            f"BROWSER_{port}_AUTO_LOGIN",
+            f"{port} 自动登录",
+            group,
+            secret=False,
+            validate=_validate_bool,
+            hint="开启后每 5 分钟检查登录态，失效时自动发送二维码/验证码链接；"
+            "关闭后定时检查不再触发登录、不再发飞书",
+            input_type="boolean",
+            default="false",
+        ),
+        ConfigField(
+            f"BROWSER_{port}_LOGIN_MODE",
+            f"{port} 登录方式",
+            group,
+            secret=False,
+            validate=_validate_login_mode,
+            hint="二选一：二维码（微信扫码）或手机号 + 验证码",
+            input_type="select",
+            default="qr",
+            choices=_LOGIN_MODE_CHOICES,
+        ),
+        ConfigField(
+            f"BROWSER_{port}_PHONE",
+            f"{port} 手机号",
+            group,
+            secret=False,
+            validate=_validate_phone,
+            hint="仅选择「手机号 + 验证码」时必填；选二维码可留空",
+        ),
+    )
+
+
 _BROWSER_LOGIN_FIELDS: tuple[ConfigField, ...] = (
-    ConfigField(
-        "BROWSER_9411_LOGIN_MODE",
-        "9411 登录方式",
-        _BROWSER_LOGIN_GROUP,
-        secret=False,
-        validate=_validate_login_mode,
-        hint="对应 CDP 端口 9411 的账号：qr = 微信扫码（二维码发飞书）；"
-        "sms = 手机号 + 验证码（验证码链接发飞书）",
-        default="qr",
-    ),
-    ConfigField(
-        "BROWSER_9411_PHONE",
-        "9411 手机号",
-        _BROWSER_LOGIN_GROUP,
-        secret=False,
-        validate=_validate_phone,
-        hint="sms 方式下该账号登录用的 11 位手机号；qr 方式可留空",
-    ),
-    ConfigField(
-        "BROWSER_9412_LOGIN_MODE",
-        "9412 登录方式",
-        _BROWSER_LOGIN_GROUP,
-        secret=False,
-        validate=_validate_login_mode,
-        hint="对应 CDP 端口 9412 的账号：qr = 微信扫码（二维码发飞书）；"
-        "sms = 手机号 + 验证码（验证码链接发飞书）",
-        default="qr",
-    ),
-    ConfigField(
-        "BROWSER_9412_PHONE",
-        "9412 手机号",
-        _BROWSER_LOGIN_GROUP,
-        secret=False,
-        validate=_validate_phone,
-        hint="sms 方式下该账号登录用的 11 位手机号；qr 方式可留空",
-    ),
+    *_auto_login_field("9411"),
+    *_auto_login_field("9412"),
 )
 
 _FEISHU_FIELDS: tuple[ConfigField, ...] = (
@@ -707,6 +717,8 @@ class ConfigItem:
     maximum: int | None = None
     #: 当前值不可用时的解释（空串 = 无需说明）。见 `_display_value`。
     warning: str = ""
+    #: select 项的可选值 (value, label)
+    choices: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -752,11 +764,15 @@ def _display_value(field: ConfigField, value: str, source: str) -> tuple[str, st
     所以这里必须走一遍校验并给出说明，否则开关显示「关闭」、运行时却是开启
     （2026-12-04 复评 F1）。
     """
-    if field.secret or field.input_type not in {"integer", "boolean"}:
+    if field.secret or field.input_type not in {"integer", "boolean", "select"}:
         return value, ""
     if not value and source == "default":
-        # 没配的开关按「关闭」展示（沿用既有行为）；整数项没有值就无可归一。
-        return ("false" if field.input_type == "boolean" else ""), ""
+        # 没配的开关按「关闭」展示；下拉项显示默认项；整数项没有值就无可归一。
+        if field.input_type == "boolean":
+            return "false", ""
+        if field.input_type == "select":
+            return field.default or (field.choices[0][0] if field.choices else ""), ""
+        return "", ""
     try:
         return field.validate(value), ""
     except ValueError as exc:
@@ -798,6 +814,7 @@ def list_items() -> tuple[ConfigItem, ...]:
                 default=field.default,
                 minimum=field.minimum,
                 maximum=field.maximum,
+                choices=field.choices,
                 warning=warning,
             )
         )
@@ -875,6 +892,22 @@ async def apply_updates(
         for field in _fields()
     }
     real = {key: value for key, value in changes.items() if current.get(key, "") != value}
+    # 跨字段校验：登录方式与手机号互斥搭配——选短信方式必须有手机号。
+    # 只在本次改动触及该端口的两个键时检查，避免挡住「只想关掉自动登录开关」的保存。
+    candidate = dict(current)
+    candidate.update(changes)
+    for key in removals:
+        candidate[key] = by_key[key].default
+    for port in ("9411", "9412"):
+        touched = {f"BROWSER_{port}_LOGIN_MODE", f"BROWSER_{port}_PHONE"}
+        if not (touched & (set(changes) | removals)):
+            continue
+        if candidate.get(f"BROWSER_{port}_LOGIN_MODE") == "sms" and not str(
+            candidate.get(f"BROWSER_{port}_PHONE") or ""
+        ).strip():
+            raise ValueError(
+                f"账号 {port} 选择「手机号 + 验证码」登录时必须填写手机号"
+            )
     # 置空 = 删除覆盖行。只有库里真有这一行时才需要写：否则删一个不存在的键
     # 也会推高 revision，所有副本白重读一遍整表。
     stored_keys = set(get_resolver().values())

@@ -30,8 +30,10 @@ def test_login_config_validators() -> None:
 def test_login_fields_are_in_runtime_config_manifest() -> None:
     keys = {field.key for field in runtime_config.FIELDS}
     for key in (
+        "BROWSER_9411_AUTO_LOGIN",
         "BROWSER_9411_LOGIN_MODE",
         "BROWSER_9411_PHONE",
+        "BROWSER_9412_AUTO_LOGIN",
         "BROWSER_9412_LOGIN_MODE",
         "BROWSER_9412_PHONE",
         "FEISHU_APP_ID",
@@ -40,6 +42,46 @@ def test_login_fields_are_in_runtime_config_manifest() -> None:
         "FEISHU_RECEIVE_ID_TYPE",
     ):
         assert key in keys
+
+
+def test_login_mode_is_exclusive_select_and_auto_login_defaults_off() -> None:
+    fields = {field.key: field for field in runtime_config.FIELDS}
+    mode = fields["BROWSER_9411_LOGIN_MODE"]
+    assert mode.input_type == "select"
+    assert [value for value, _ in mode.choices] == ["qr", "sms"]
+    auto = fields["BROWSER_9411_AUTO_LOGIN"]
+    assert auto.input_type == "boolean"
+    assert auto.default == "false"
+    assert runtime_config.validate_value("BROWSER_9411_LOGIN_MODE", " Sms ") == "sms"
+
+
+def test_sms_mode_requires_phone_on_save(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BROWSER_9411_PHONE", raising=False)
+    monkeypatch.delenv("BROWSER_9411_LOGIN_MODE", raising=False)
+    with pytest.raises(ValueError, match="必须填写手机号"):
+        asyncio.run(
+            runtime_config.apply_updates(
+                None,  # type: ignore[arg-type] - 校验在写库前就拒绝，不会碰 session
+                {"BROWSER_9411_LOGIN_MODE": "sms"},
+                "tester",
+            )
+        )
+
+
+def test_auto_login_disabled_by_default_skips_detection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = 0
+
+    async def fake_token(url: str) -> str:
+        nonlocal called
+        called += 1
+        return "token"
+
+    monkeypatch.delenv("BROWSER_9496_AUTO_LOGIN", raising=False)
+    monkeypatch.setattr(libtv_login, "read_login_token", fake_token)
+    assert asyncio.run(libtv_login.ensure_login("http://127.0.0.1:9496")) is False
+    assert called == 0
 
 
 def test_cookie_token_only_accepts_liblib_domain_and_unexpired() -> None:
@@ -89,6 +131,7 @@ def test_ensure_login_returns_true_when_token_exists(monkeypatch: pytest.MonkeyP
     async def fake_token(url: str) -> str:
         return "token"
 
+    monkeypatch.setenv("BROWSER_9498_AUTO_LOGIN", "true")
     monkeypatch.setattr(libtv_login, "read_login_token", fake_token)
     assert asyncio.run(libtv_login.ensure_login("http://127.0.0.1:9498")) is True
 
@@ -104,6 +147,7 @@ def test_ensure_login_starts_flow_and_dedupes(monkeypatch: pytest.MonkeyPatch) -
         started += 1
         await asyncio.sleep(0.05)
 
+    monkeypatch.setenv("BROWSER_9497_AUTO_LOGIN", "true")
     monkeypatch.setattr(libtv_login, "read_login_token", fake_token)
     monkeypatch.setattr(libtv_login, "_login_flow", fake_flow)
 

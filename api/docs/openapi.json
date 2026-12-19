@@ -21296,6 +21296,25 @@
         "title": "CompiledSlotOut",
         "description": "哪几张素材拿到了哪个编号 —— 只给前端画角标，不参与提交。"
       },
+      "ConfigChoiceOut": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "ConfigChoiceOut",
+        "description": "select 项的一个互斥选项。"
+      },
       "ConfigItemOut": {
         "properties": {
           "key": {
@@ -21359,6 +21378,13 @@
             "type": "string",
             "title": "Inputtype",
             "default": "text"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigChoiceOut"
+            },
+            "type": "array",
+            "title": "Choices"
           },
           "default": {
             "type": "string",

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { driverApi } from '@/entities/model/api/driver.api';
 import { modelKeys } from '@/entities/model/api/model.queries';
-import { Button, FormField, Notice, Panel, Switch, TextInput } from '@/shared/ui';
+import { Button, FormField, Notice, Panel, Segmented, Switch, TextInput } from '@/shared/ui';
 import type { ConfigItemOut } from '@/shared/api/schema';
 import { changedFields } from './draft';
 import { ApiError } from '@/shared/api/types';
@@ -130,6 +130,36 @@ function ConfigRow({
   const visibleLabel = label ?? item.label;
   const invalid = integerError(item, value);
   const error = missing ? '必填项当前未配置' : invalid;
+
+  const choices = item.choices ?? [];
+  if (item.inputType === 'select' && choices.length > 0) {
+    const current = value || item.default || choices[0].value;
+    return (
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <FormField label={visibleLabel} htmlFor={id} required={item.required}>
+          <Segmented
+            options={choices.map((choice) => ({
+              value: choice.value,
+              label: choice.label,
+            }))}
+            value={current}
+            onChange={(next) => onChange(item.key, next)}
+            disabledValues={
+              editable ? undefined : choices.map((choice) => choice.value)
+            }
+            aria-label={item.label}
+          />
+        </FormField>
+        {item.hint ? <p className="text-micro text-ink-mute">{item.hint}</p> : null}
+        {sourceText(item) ? (
+          <p className="text-micro text-ink-mute">{sourceText(item)}</p>
+        ) : null}
+        {item.warning ? (
+          <p className="text-micro text-warn-deep">{item.warning}</p>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     // 外面这层 div 是必须的：ConfigRow 被放进 grid 当作单元格，返回 Fragment 会让

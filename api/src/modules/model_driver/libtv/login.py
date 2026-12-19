@@ -366,10 +366,17 @@ async def _login_flow(browser_url: str) -> None:
         _active.pop(browser_url, None)
 
 
+def auto_login_enabled(port: int) -> bool:
+    """账号级自动登录开关（运维页布尔项，默认关闭，避免未登录时每 5 分钟发飞书）。"""
+    return _cfg(f"BROWSER_{port}_AUTO_LOGIN", "false").lower() in {"1", "true", "yes", "on"}
+
+
 async def ensure_login(browser_url: str, *, force: bool = False) -> bool:
     """确保账号已登录；未登录时异步拉起登录流程。返回「当前是否已登录」。"""
     url = (browser_url or "").strip().rstrip("/")
     if not url:
+        return False
+    if not auto_login_enabled(_port(url)):
         return False
     task = _active.get(url)
     if task is not None and not task.done():

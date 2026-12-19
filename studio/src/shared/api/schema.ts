@@ -185,6 +185,12 @@ export interface CompiledSlotOut {
   assetIds?: string[];
 }
 
+/** select 项的一个互斥选项。 */
+export interface ConfigChoiceOut {
+  value: string;
+  label: string;
+}
+
 /** 一项可编辑配置。密钥的 `value` 恒为空串，只有指纹，不回显明文。 */
 export interface ConfigItemOut {
   key: string;
@@ -201,6 +207,7 @@ export interface ConfigItemOut {
   hint?: string;
   required?: boolean;
   inputType?: string;
+  choices?: ConfigChoiceOut[];
   default?: string;
   minimum?: number | null;
   maximum?: number | null;

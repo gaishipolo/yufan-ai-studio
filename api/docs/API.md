@@ -8279,6 +8279,15 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `tokens` | `string[]` | 否 |  |
 | `assetIds` | `string[]` | 否 |  |
 
+### `ConfigChoiceOut`
+
+select 项的一个互斥选项。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `value` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+
 ### `ConfigItemOut`
 
 一项可编辑配置。密钥的 `value` 恒为空串，只有指纹，不回显明文。
@@ -8298,6 +8307,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `hint` | `string` | 否 |  |
 | `required` | `boolean` | 否 |  |
 | `inputType` | `string` | 否 |  |
+| `choices` | `ConfigChoiceOut[]` | 否 |  |
 | `default` | `string` | 否 |  |
 | `minimum` | `number \| null` | 否 |  |
 | `maximum` | `number \| null` | 否 |  |

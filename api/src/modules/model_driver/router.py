@@ -34,6 +34,7 @@ from modules.model_driver.registry import (
 )
 from modules.model_driver.runtime_config import apply_updates, list_items
 from modules.model_driver.schema import (
+    ConfigChoiceOut,
     ConfigItemOut,
     ConfigListOut,
     ConfigUpdateIn,
@@ -275,6 +276,10 @@ async def get_runtime_config(
                     hint=item.hint,
                     required=item.required,
                     input_type=item.input_type,
+                    choices=[
+                        ConfigChoiceOut(value=value, label=label)
+                        for value, label in item.choices
+                    ],
                     default=item.default,
                     minimum=item.minimum,
                     maximum=item.maximum,
