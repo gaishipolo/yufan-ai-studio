@@ -53,8 +53,10 @@ export default defineConfig({
       // 逼着写「调用一次就算覆盖」的假用例。
       // 阈值是实测值（statements 82.13% / branches 81.31%）留缓冲后的水位：
       // 贴基线会让门禁变成随机事件。
+      // 产品拆分后共享 studio 只保留公共层（公共层测试留在本包，产品页测试随产品应用走），
+      // 实测共享层 statements 76.26% / branches 82.05%，阈值留 1 点缓冲。
       thresholds: {
-        statements: 78,
+        statements: 75,
         branches: 76,
       },
     },

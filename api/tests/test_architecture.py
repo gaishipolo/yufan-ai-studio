@@ -1482,6 +1482,8 @@ VENDOR_PRIVATE_DIRS: tuple[str, ...] = (
 #:   - `model_driver/receipts.py`：历史回执没有 `provider` 字段时的默认归属
 #:     （退出条件：存量回执全部带 `provider` 后删掉这个兜底）。
 KNOWN_VENDOR_REFERENCES: dict[tuple[str, str], int] = {
+    # 公开的一次性验证码回填页走匿名豁免表：键就是真实路由路径，必须写出供应商名
+    ("api/ratelimit_policy.py", "libtv"): 1,
     ("modules/model_driver/cli.py", "libtv"): 12,
     ("modules/model_driver/cli.py", "bailian"): 3,
     ("modules/model_driver/generic_inputs.py", "libtv"): 3,

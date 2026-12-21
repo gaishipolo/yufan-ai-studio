@@ -5,9 +5,11 @@
 
 | 层 | 技术栈 | 目录 |
 |---|---|---|
-| 后端 | FastAPI · SQLAlchemy 2（async）· Pydantic v2 · Alembic · PyJWT | [`api/`](api/) |
-| 前端 | Vite 5 · React 18 · TypeScript 5 · TanStack Query 5 · Tailwind 3 | [`studio/`](studio/) |
-| 文档 | 扩展指南 / 接口契约 / 前端规范 / 评审清单 | [`docs/`](docs/) |
+| 后端公共底层 | FastAPI · SQLAlchemy 2（async）· Pydantic v2 · Alembic · PyJWT | [`api/`](api/)（框架 + 公共模块 identity/library/llm_config/model_driver/usage/health） |
+| 前端公共底层 | Vite 5 · React 18 · TypeScript 5 · TanStack Query 5 · Tailwind 3 | [`studio/`](studio/)（壳 + shared + 公共 entities/features/modules） |
+| AI 工作台（云端） | 产品后端模块 + 独立前端应用 | [`apps/workbench/`](apps/workbench/) |
+| 混剪 + 创意拆解（本地） | 产品后端模块 + 独立前端应用 | [`apps/creative/`](apps/creative/) |
+| 文档 | 扩展指南 / 接口契约 / 前端规范 / 评审清单 | [`docs/`](docs/)（拆分说明见 [`docs/PRODUCT_SPLIT.md`](docs/PRODUCT_SPLIT.md)） |
 
 ## 架构要点
 
