@@ -460,3 +460,25 @@ def test_bind_rejects_unknown_page_code() -> None:
         assert "page:typo" in str(exc)
     else:  # pragma: no cover - 没抛就是坏的
         raise AssertionError("未知页面码没有在装配期报错")
+
+
+def test_bind_allow_missing_skips_and_records_only_unknown_pages() -> None:
+    """单产品装配：另一个产品的页面跳过并记悬挂，本产品已声明的页面仍正常绑定。"""
+    from core.pages import PageCatalog, PageSpec
+    from core.permissions import PermissionSpec
+
+    catalog = PageCatalog()
+    catalog.declare(PageSpec(code="page:known", name="已知页", route="/known"))
+    catalog.bind(
+        [PermissionSpec("voice:read", "查看配音", pages=("page:known", "page:other"))],
+        allow_missing=True,
+    )
+    assert catalog.dangling_pages() == frozenset({("voice:read", "page:other")})
+    assert catalog.pages_for("voice:read") == ("page:known",)
+
+
+def test_full_assembly_has_no_dangling_page_bindings(client: TestClient) -> None:
+    """全量装配（两个产品都在路径上）时不允许任何悬挂页面绑定——页面码写错就该红。"""
+    from core.pages import page_catalog
+
+    assert page_catalog.dangling_pages() == frozenset()

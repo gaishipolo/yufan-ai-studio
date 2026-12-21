@@ -29,7 +29,7 @@ export function firstAccessiblePath(
       if (can(subject, item.permissions)) return item.path;
     }
   }
-  return HOME_PATH;
+  return registry.products[0]?.home ?? HOME_PATH;
 }
 
 /** 切产品优先落它的首页；首页没权限时退到该产品第一个可见页面。 */

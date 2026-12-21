@@ -1329,10 +1329,13 @@ def test_every_store_implementation_guards_the_submit_slot_with_a_cas() -> None:
     import ast
     from pathlib import Path
 
-    src = Path(__file__).resolve().parents[1] / "src"
+    api_root = Path(__file__).resolve().parents[1]
+    repo_root = api_root.parent
+    src = api_root / "src"
+    workbench = repo_root / "apps" / "workbench" / "api" / "src" / "modules"
     targets = [
-        src / "modules" / "task" / "pipeline.py",
-        src / "modules" / "image" / "pipeline.py",
+        workbench / "task" / "pipeline.py",
+        workbench / "image" / "pipeline.py",
         src / "modules" / "model_driver" / "store.py",
     ]
     missing: list[str] = []

@@ -27,8 +27,8 @@ from modules.identity.permissions import (
     SCOPE_GROUP,
     SCOPE_TEAM,
     SCOPE_USER,
-    TEAM_BASE_PERMISSIONS,
     TEAM_SCOPE_ID,
+    team_base_permissions,
 )
 from modules.identity.repository import LayerCodes, PermissionLayerRepository
 from modules.identity.service import IdentityService
@@ -67,7 +67,7 @@ def _restore_layers() -> Iterator[None]:
                 PermissionGrant(
                     scope=SCOPE_TEAM, scope_id=TEAM_SCOPE_ID, permission=code
                 )
-                for code in TEAM_BASE_PERMISSIONS
+                for code in team_base_permissions()
             )
             await session.commit()
 
@@ -78,7 +78,7 @@ def _restore_layers() -> Iterator[None]:
 def test_team_base_permissions_are_seeded_once() -> None:
     async def check(service: IdentityService) -> None:
         codes = await service.layers.grants(SCOPE_TEAM, TEAM_SCOPE_ID)
-        assert set(codes) == set(TEAM_BASE_PERMISSIONS)
+        assert set(codes) == set(team_base_permissions())
         # 第二次启动不该再补一遍，更不该把管理员删掉的项加回来
         assert await service.ensure_team_permissions() == 0
         await service.layers.set_grants(SCOPE_TEAM, TEAM_SCOPE_ID, [])
@@ -100,7 +100,7 @@ def test_effective_permissions_are_the_union_of_all_four_layers() -> None:
         identity = await service.resolve_identity(uid)
         assert identity is not None
         # 角色层（viewer 的 7 条） + 团队层（同集合） + 小组 + 个人
-        assert set(TEAM_BASE_PERMISSIONS) <= identity.permissions
+        assert set(team_base_permissions()) <= identity.permissions
         assert {"template_pack:create", "template_pack:publish"} <= identity.permissions
         # 既不能因为小组授权丢掉角色权限，也不能因为个人授权丢掉小组权限
         assert "library:read" in identity.permissions
@@ -155,7 +155,7 @@ def test_team_grants_apply_to_everyone() -> None:
     async def check(service: IdentityService) -> None:
         uid = await _viewer_id(service)
         await service.layers.set_grants(
-            SCOPE_TEAM, TEAM_SCOPE_ID, [*TEAM_BASE_PERMISSIONS, "image:create"]
+            SCOPE_TEAM, TEAM_SCOPE_ID, [*team_base_permissions(), "image:create"]
         )
         await service.session.commit()
         identity = await service.resolve_identity(uid)
@@ -189,7 +189,7 @@ def test_layer_codes_keep_the_source_of_each_grant() -> None:
 
         layers = await service.layers.layer_codes(uid)
         assert isinstance(layers, LayerCodes)
-        assert set(layers.team) == set(TEAM_BASE_PERMISSIONS)
+        assert set(layers.team) == set(team_base_permissions())
         assert layers.groups == {group.id: ("template_pack:create",)}
         assert layers.personal == ("template_pack:publish",)
         assert set(layers.all_codes()) == set(layers.team) | {

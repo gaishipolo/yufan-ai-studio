@@ -9,7 +9,7 @@ import type { AppRegistry } from './types';
  * ------------------------------------------------------------------ */
 
 const BANNER =
-  '<!-- 由 `npm run gen:routes` 生成，请勿手工编辑。来源：studio/src/modules/*/module.ts -->';
+  '<!-- 由 `npm run gen:routes` 生成，请勿手工编辑。来源：各产品应用的 src/modules/*/module.ts -->';
 
 function cell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\n/g, ' ');
@@ -34,7 +34,7 @@ export function renderRoutes(registry: AppRegistry): string {
     '',
     `共 ${registry.routes.length} 条路由，来自 ${registry.modules.length} 个模块。`,
     '',
-    '> 路由由 `src/app/registry/index.ts` 的 `import.meta.glob` 自动发现；',
+    '> 路由由产品应用的 `src/registry.ts` 自动发现；',
     '> 新增模块只需写 `module.ts`，本文件由 `npm run gen:routes` 重新生成。',
     '',
     '| 路径 | 模块 | 外壳 | 权限 | 侧栏 |',

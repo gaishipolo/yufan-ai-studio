@@ -5,9 +5,9 @@
   "type": "module",
   "description": "雨范 AI 短视频工作台 — 前端（React + TS + React Query）",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --config ../apps/workbench/studio/vite.config.ts",
     "dev:lan": "vite --host 0.0.0.0 --port 5173 --strictPort",
-    "build": "tsc -b && vite build",
+    "build": "tsc --noEmit -p ../apps/workbench/studio/tsconfig.json && vite build --config ../apps/workbench/studio/vite.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings 0",
@@ -18,13 +18,17 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "gen:module": "node scripts/gen-module.mjs",
-    "gen:routes": "node scripts/gen-routes.mjs",
-    "gen:mock-coverage": "node scripts/gen-mock-coverage.mjs",
-    "verify": "npm run typecheck && npm run lint && npm run check:visual && npm run qa:gate && npm run test && npm run build",
+    "gen:routes": "node scripts/gen-routes.mjs --app=workbench && node scripts/gen-routes.mjs --app=creative",
+    "gen:mock-coverage": "node scripts/gen-mock-coverage.mjs --app=workbench",
+    "verify": "npm run typecheck && npm run lint && npm run check:visual && npm run qa:gate && npm run test && npm run test:workbench && npm run test:creative && npm run build && npm run build:creative",
     "qa:auth": "node scripts/capture-auth-qa.mjs",
     "qa:auth:a11y": "node scripts/scan-auth-a11y.mjs design.qa.auth.yaml",
     "qa:baseline": "node scripts/summarize-design-qa.mjs",
-    "qa:gate": "node scripts/check-design-qa.mjs"
+    "qa:gate": "node scripts/check-design-qa.mjs",
+    "dev:creative": "vite --config ../apps/creative/studio/vite.config.ts",
+    "build:creative": "tsc --noEmit -p ../apps/creative/studio/tsconfig.json && vite build --config ../apps/creative/studio/vite.config.ts",
+    "test:workbench": "npm --prefix ../apps/workbench/studio run test",
+    "test:creative": "npm --prefix ../apps/creative/studio run test"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

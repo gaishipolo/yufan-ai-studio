@@ -105,8 +105,8 @@ describe('USERNAME_PATTERN', () => {
  */
 describe('口令校验的调用点', () => {
   const CALL_SITES = [
-    'src/features/user-form/UserFormModal.tsx',
-    'src/features/user-security/ResetPasswordModal.tsx',
+    '../apps/workbench/studio/src/features/user-form/UserFormModal.tsx',
+    '../apps/workbench/studio/src/features/user-security/ResetPasswordModal.tsx',
     'src/features/auth/ChangePasswordModal.tsx',
   ];
 

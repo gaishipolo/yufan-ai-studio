@@ -150,6 +150,48 @@ def assert_assembly(
     )
 
 
+def permission_gap_details(
+    routes: Iterable[object], known: Collection[str]
+) -> list[PermissionGap]:
+    """同 `permission_gaps`，但保留「是否仅为跨产品可选权限」供启动自检分级。"""
+    missing: dict[str, tuple[set[str], bool]] = {}
+    for route, full_path in iter_api_routes(routes):
+        dependant = getattr(route, "dependant", None)
+        if dependant is None:
+            continue
+        pending = [dependant]
+        while pending:
+            dep = pending.pop()
+            call = getattr(dep, "call", None)
+            codes = getattr(call, "required_permissions", ())
+            optional = bool(getattr(call, "product_optional_permissions", False))
+            for code in codes:
+                if code in known:
+                    continue
+                paths, all_optional = missing.get(str(code), (set(), True))
+                paths.add(full_path)
+                missing[str(code)] = (paths, all_optional and optional)
+            pending.extend(getattr(dep, "dependencies", ()) or ())
+    return [
+        PermissionGap(
+            code=code,
+            paths=tuple(sorted(paths)),
+            product_optional=product_optional,
+        )
+        for code, (paths, product_optional) in sorted(missing.items())
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class PermissionGap:
+    code: str
+    paths: tuple[str, ...]
+    product_optional: bool
+
+    def __str__(self) -> str:
+        return f"{self.code}（用于 {', '.join(self.paths[:3])}）"
+
+
 def permission_gaps(routes: Iterable[object], known: Collection[str]) -> list[str]:
     """路由实际引用的权限码，必须由某个模块的 `ModuleSpec` 声明过。
 
@@ -169,24 +211,7 @@ def permission_gaps(routes: Iterable[object], known: Collection[str]) -> list[st
     `template` 的 20 条路由曾经真实地被漏掉，`require("template:reviewx")`
     这种拼写错误在启动期不会报错，只有 `template:read` 的人会一直 403。
     """
-    missing: dict[str, set[str]] = {}
-    for route, full_path in iter_api_routes(routes):
-        dependant = getattr(route, "dependant", None)
-        if dependant is None:
-            continue
-        pending = [dependant]
-        while pending:
-            dep = pending.pop()
-            codes = getattr(getattr(dep, "call", None), "required_permissions", ())
-            for code in codes:
-                if code not in known:
-                    missing.setdefault(str(code), set()).add(full_path)
-            pending.extend(getattr(dep, "dependencies", ()) or ())
-
-    return [
-        f"{code}（用于 {', '.join(sorted(paths)[:3])}）"
-        for code, paths in sorted(missing.items())
-    ]
+    return [str(gap) for gap in permission_gap_details(routes, known)]
 
 
 def permission_gaps_for_modules(
@@ -204,3 +229,13 @@ def permission_gaps_for_modules(
     钉住了这个行为。
     """
     return [gap for spec in specs for gap in permission_gaps(spec.router.routes, known)]
+
+
+def permission_gap_details_for_modules(
+    specs: Iterable[ModuleSpec], known: Collection[str]
+) -> list[PermissionGap]:
+    return [
+        gap
+        for spec in specs
+        for gap in permission_gap_details(spec.router.routes, known)
+    ]

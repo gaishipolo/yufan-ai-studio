@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { DEFAULT_PRODUCT, PRODUCTS } from '@/shared/config/products';
+import { DEFAULT_PRODUCTS, type ProductDef } from '@/shared/config/products';
 import type {
   AppModule,
   AppRegistry,
@@ -42,7 +42,12 @@ function fail(message: string): never {
  * path / permissions 从这里继承，模块只写展示差异。这样「改权限漏一处」
  * 从结构上就不可能发生，也就不必再靠测试去比对三处是否一致。
  */
-export function createRegistry(modules: AppModule[]): AppRegistry {
+export function createRegistry(
+  modules: AppModule[],
+  products: readonly ProductDef[] = DEFAULT_PRODUCTS,
+): AppRegistry {
+  const productList = products.length ? [...products] : [...DEFAULT_PRODUCTS];
+  const defaultProduct = productList[0]?.id ?? 'ai';
   const moduleIds = new Set<string>();
   const routeOwners = new Map<string, string>();
   const navOwners = new Map<string, string>();
@@ -59,8 +64,8 @@ export function createRegistry(modules: AppModule[]): AppRegistry {
 
     if (!mod.routes.length) fail(`模块 ${mod.id} 至少需要声明一条路由`);
 
-    const product = mod.product ?? DEFAULT_PRODUCT;
-    if (!PRODUCTS.some((item) => item.id === product)) {
+    const product = mod.product ?? defaultProduct;
+    if (!productList.some((item) => item.id === product)) {
       fail(`模块 ${mod.id} 声明了未知产品 ${product}`);
     }
 
@@ -125,6 +130,7 @@ export function createRegistry(modules: AppModule[]): AppRegistry {
   }
 
   return {
+    products: productList,
     modules,
     routes,
     navGroups,

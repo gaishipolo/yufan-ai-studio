@@ -26,8 +26,8 @@ from modules.identity.errors import GroupNotFound, PermissionEscalation
 from modules.identity.models import Group, GroupMember, PermissionGrant
 from modules.identity.permissions import (
     SCOPE_TEAM,
-    TEAM_BASE_PERMISSIONS,
     TEAM_SCOPE_ID,
+    team_base_permissions,
 )
 from modules.identity.repository import PermissionLayerRepository
 
@@ -45,7 +45,7 @@ def _restore_layers() -> Iterator[None]:
                 PermissionGrant(
                     scope=SCOPE_TEAM, scope_id=TEAM_SCOPE_ID, permission=code
                 )
-                for code in TEAM_BASE_PERMISSIONS
+                for code in team_base_permissions()
             )
             await session.commit()
 
@@ -62,11 +62,11 @@ def _create_group(client: TestClient, admin: dict[str, str], name: str) -> dict:
 def test_team_permissions_roundtrip_and_forbidden_codes(client: TestClient) -> None:
     admin = admin_headers(client)
     base = client.get(f"{API}/team/permissions", headers=admin).json()["data"]
-    assert set(base) == set(TEAM_BASE_PERMISSIONS)
+    assert set(base) == set(team_base_permissions())
 
     updated = client.put(
         f"{API}/team/permissions",
-        json={"permissions": [*TEAM_BASE_PERMISSIONS, "template_pack:create"]},
+        json={"permissions": [*team_base_permissions(), "template_pack:create"]},
         headers=admin,
     )
     assert updated.status_code == 200, updated.text
@@ -75,14 +75,14 @@ def test_team_permissions_roundtrip_and_forbidden_codes(client: TestClient) -> N
     for forbidden in ("identity:read", "identity:*", "*"):
         denied = client.put(
             f"{API}/team/permissions",
-            json={"permissions": [*TEAM_BASE_PERMISSIONS, forbidden]},
+            json={"permissions": [*team_base_permissions(), forbidden]},
             headers=admin,
         )
         assert denied.status_code == 400, forbidden
         assert denied.json()["code"] == 40023
 
     assert set(client.get(f"{API}/team/permissions", headers=admin).json()["data"]) == {
-        *TEAM_BASE_PERMISSIONS,
+        *team_base_permissions(),
         "template_pack:create",
     }
 
@@ -186,7 +186,7 @@ def test_personal_permissions_and_effective_sources(client: TestClient) -> None:
     detail = client.get(
         f"{API}/users/{uid}/effective-permissions", headers=admin
     ).json()["data"]
-    assert set(detail["team"]) == set(TEAM_BASE_PERMISSIONS)
+    assert set(detail["team"]) == set(team_base_permissions())
     assert detail["groups"] == [
         {
             "id": group["id"],

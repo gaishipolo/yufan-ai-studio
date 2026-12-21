@@ -58,8 +58,13 @@ interface ScanResult {
 }
 
 function scanFrontendPaths(): ScanResult {
+  const entityRoots = [
+    join(STUDIO_ROOT, 'src/entities'),
+    join(STUDIO_ROOT, '../apps/workbench/studio/src/entities'),
+    join(STUDIO_ROOT, '../apps/creative/studio/src/entities'),
+  ];
   const files = [
-    ...collectApiFiles(join(STUDIO_ROOT, 'src/entities')),
+    ...entityRoots.flatMap((root) => collectApiFiles(root)),
     join(STUDIO_ROOT, 'src/shared/api/auth.ts'),
   ];
   const used = new Map<string, string[]>();

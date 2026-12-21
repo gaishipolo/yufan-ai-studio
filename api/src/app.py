@@ -546,7 +546,7 @@ def _check_assembly() -> None:
     而队列里堆着的那些任务没有任何一处日志会说「handler 不存在」。
     参考 `api/assembly.py` 的模块文档。
     """
-    from api.assembly import assert_assembly, permission_gaps_for_modules
+    from api.assembly import assert_assembly, permission_gap_details_for_modules
     from core.exceptions import RegistryError
 
     specs, jobs, periodic = collect_assembly()
@@ -556,11 +556,25 @@ def _check_assembly() -> None:
     # 遍历**模块 router** 而不是 `build_v1_router()` 的产物——后者在当前
     # FastAPI 版本里是 `_IncludedRouter` 占位（延迟到建 OpenAPI 时才展开），
     # 里面的 `.routes` 数等于模块数而不是接口数，照着遍历会得到「零个问题」。
-    gaps = permission_gaps_for_modules(specs, set(catalog.codes()))
+    from api.discovery import all_product_sources_loaded
+
+    gaps = permission_gap_details_for_modules(specs, set(catalog.codes()))
     if gaps:
-        raise RegistryError(
-            "路由用了没有任何模块声明的权限码"
-            "（拼错时表现为「超管能用、别人永远 403」）：\n  " + "\n  ".join(gaps)
+        # 只有显式标了 product_optional 的跨产品权限码（例如公共模型驱动里的接口
+        # 用了工作台 task 模块的 task:read）在单产品装配时降级为告警；拼错或其它
+        # 缺口仍然启动失败。全量装配时所有缺口都必须有人声明。
+        full = all_product_sources_loaded()
+        fatal = [g for g in gaps if full or not g.product_optional]
+        if fatal:
+            raise RegistryError(
+                "路由用了没有任何模块声明的权限码"
+                "（拼错时表现为「超管能用、别人永远 403」）：\n  "
+                + "\n  ".join(str(g) for g in fatal)
+            )
+        logger.warning(
+            "单产品装配：%d 个跨产品权限码不属于本产品，相关接口仅超管可用：\n  %s",
+            len(gaps),
+            "\n  ".join(str(g) for g in gaps),
         )
 
 

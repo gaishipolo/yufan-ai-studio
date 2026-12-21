@@ -1,27 +1,26 @@
 /* 生成 docs/MOCK_COVERAGE.md —— 只记录覆盖率，不做门禁。
  *
- * 口径（2026-11-06 用户拍板）：一条 mock handler 可能覆盖多个端点，
- * 「每个端点都必须有 mock」无法可靠机械判定，硬做成 CI 断言只会变成
- * 可绕过的假守卫。所以这里只把现状列清楚，不要求任何数字达标。
+ * 渲染逻辑住在 `studio/src/shared/registry/render-mock-coverage.ts`，
+ * 由本脚本与产品应用里的 mock-coverage 守卫测试共用。
  *
- * 渲染逻辑不在这里：它住在 `src/shared/registry/render-mock-coverage.ts`，
- * 由本脚本与 `src/app/registry/mock-coverage.test.ts` 共用 ——
- * 两边各拼一份字符串的话，两边同时写错仍然会「比对通过」。
- *
- *   node scripts/gen-mock-coverage.mjs           写盘
- *   node scripts/gen-mock-coverage.mjs --check   只比对，不写
+ *   node studio/scripts/gen-mock-coverage.mjs [--app=workbench] [--check]
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
-const root = process.cwd();
-const target = resolve(root, '../docs/MOCK_COVERAGE.md');
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, '../..');
+const argApp = (process.argv.find((arg) => arg.startsWith('--app=')) ?? '--app=workbench').split('=')[1];
+const appRoot = resolve(repoRoot, 'apps', argApp, 'studio');
+const sharedRoot = resolve(repoRoot, 'studio/src');
+const docName = argApp === 'workbench' ? 'MOCK_COVERAGE.md' : `MOCK_COVERAGE_${argApp.toUpperCase()}.md`;
+const target = resolve(repoRoot, 'docs', docName);
 const check = process.argv.includes('--check');
 
-/* 用 Vite SSR 真实执行自动发现入口，不手写正则去猜哪些文件是 mock */
 const server = await createServer({
-  root,
+  root: appRoot,
   appType: 'custom',
   logLevel: 'error',
   server: { middlewareMode: true },
@@ -29,19 +28,21 @@ const server = await createServer({
 
 let content;
 try {
-  await server.ssrLoadModule('/src/mocks/routes/index.ts'); // 触发各模块 mock 注册
-  const { mockRouteTable } = await server.ssrLoadModule('/src/mocks/registry.ts');
+  await server.ssrLoadModule('/src/mocks-register.ts');
+  const { mockRouteTable } = await server.ssrLoadModule(
+    resolve(sharedRoot, 'mocks/registry.ts'),
+  );
   const { parseEndpoints, renderMockCoverage } = await server.ssrLoadModule(
-    '/src/shared/registry/render-mock-coverage.ts',
+    resolve(sharedRoot, 'shared/registry/render-mock-coverage.ts'),
   );
 
-  const endpoints = parseEndpoints(readFileSync(join(root, 'src/shared/api/schema.ts'), 'utf8'));
+  const endpoints = parseEndpoints(readFileSync(join(sharedRoot, 'shared/api/schema.ts'), 'utf8'));
   const routes = mockRouteTable();
-  const modules = readdirSync(join(root, 'src/modules'), { withFileTypes: true })
+  const modules = readdirSync(join(appRoot, 'src/modules'), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => ({
       id: entry.name,
-      hasMock: existsSync(join(root, 'src/modules', entry.name, 'mock.ts')),
+      hasMock: existsSync(join(appRoot, 'src/modules', entry.name, 'mock.ts')),
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -53,10 +54,10 @@ try {
 if (check) {
   const onDisk = existsSync(target) ? readFileSync(target, 'utf8') : '';
   if (onDisk !== content) {
-    console.error('docs/MOCK_COVERAGE.md 与源码不一致 —— 运行 `npm run gen:mock-coverage`');
+    console.error(`${docName} 与源码不一致 —— 运行 \`npm run gen:mock-coverage\``);
     process.exitCode = 1;
   } else {
-    console.log('docs/MOCK_COVERAGE.md 已同步');
+    console.log(`${docName} 已同步`);
   }
 } else {
   writeFileSync(target, content, 'utf8');

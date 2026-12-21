@@ -31,7 +31,12 @@ from core.context import SUPER_PERMISSION, CurrentUser
 from core.exceptions import BadRequest, Forbidden, Unauthorized
 from core.logging import get_logger
 from core.pages import PAGE_PREFIX, page_catalog
-from core.permissions import PermissionSpec, catalog, expand_grants
+from core.permissions import (
+    PermissionSpec,
+    builtin_role_extras,
+    catalog,
+    expand_grants,
+)
 from core.response import Page, PageParams
 from core.security import (
     create_access_token,
@@ -81,10 +86,11 @@ from modules.identity.permissions import (
     SCOPE_TEAM,
     SCOPE_USER,
     SUPERUSER_ROLE,
-    TEAM_BASE_PERMISSIONS,
     TEAM_FLOOR_CODES,
     TEAM_FORBIDDEN_PREFIXES,
     TEAM_SCOPE_ID,
+    BuiltinRole,
+    team_base_permissions,
 )
 from modules.identity.repository import (
     LayerCodes,
@@ -327,6 +333,12 @@ def _record_failure(user_key: str, ip_key: str) -> None:
     throttle.record_failure(user_key)
     if ip_key:
         throttle.record_failure(ip_key)
+
+
+def _default_role_permissions(spec: BuiltinRole) -> tuple[str, ...]:
+    """内置角色的默认权限：静态声明 + 已加载产品模块追加的扩展（去重保序）。"""
+    extra = builtin_role_extras().get(spec.code, ())
+    return tuple(dict.fromkeys((*spec.permissions, *extra)))
 
 
 class IdentityService:
@@ -2012,7 +2024,8 @@ class IdentityService:
         if entry is not None and not force:
             return 0
         current = set(await self.layers.grants(SCOPE_TEAM, TEAM_SCOPE_ID))
-        missing = [code for code in TEAM_BASE_PERMISSIONS if code not in current]
+        base_permissions = team_base_permissions()
+        missing = [code for code in base_permissions if code not in current]
         if missing:
             await self.layers.set_grants(
                 SCOPE_TEAM, TEAM_SCOPE_ID, sorted(current | set(missing))
@@ -2020,7 +2033,7 @@ class IdentityService:
         written = await set_json(
             self.session,
             TEAM_SNAPSHOT_KEY,
-            sorted(TEAM_BASE_PERMISSIONS),
+            sorted(base_permissions),
             expected_version=0 if entry is None else entry.version,
             detail=f"团队基础权限播种：{len(missing)} 条",
         )
@@ -2068,7 +2081,7 @@ class IdentityService:
             )
             self.session.add(role)
             await self.session.flush()
-            await self.roles.set_permissions(role.id, spec.permissions)
+            await self.roles.set_permissions(role.id, _default_role_permissions(spec))
             created += 1
         if created:
             await self.session.commit()
@@ -2106,7 +2119,7 @@ class IdentityService:
             current = set((await self.roles.permissions_for([role.id])).get(role.id, []))
             missing = [
                 code
-                for code in spec.permissions
+                for code in _default_role_permissions(spec)
                 if code not in current and (only is None or code in only)
             ]
             if not missing:

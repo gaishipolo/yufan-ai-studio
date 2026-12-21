@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
+import sys
 from functools import lru_cache
+from pathlib import Path
 from types import ModuleType
 
 from api.module import ModuleSpec
@@ -31,13 +33,38 @@ logger = get_logger(__name__)
 
 MODULES_PACKAGE = "modules"
 _IGNORED_PREFIXES = ("_", ".")
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _product_of_module_dir(module_dir: str) -> str:
+    """模块目录属于哪个产品：`apps/<product>/api/src/modules` → product；公共目录 → 空串。"""
+    parts = Path(module_dir).resolve().parts
+    for index, part in enumerate(parts):
+        if part.lower() == "apps" and index + 1 < len(parts):
+            # 只认 apps/<product>/api/src/modules 这一种布局，避免路径里恰好有 apps 字样误判
+            tail = parts[index + 1 :]
+            if len(tail) >= 4 and tail[-3:] == ("api", "src", "modules"):
+                return tail[0]
+    return ""
+
+
+def _selected_products() -> set[str]:
+    from core.config import get_settings
+
+    raw = (get_settings().app_products or "").strip()
+    return {item.strip() for item in raw.split(",") if item.strip()}
 
 
 def _iter_module_packages(package: ModuleType) -> list[str]:
+    selected = _selected_products()
     names: list[str] = []
     for info in pkgutil.iter_modules(package.__path__):
         if info.name.startswith(_IGNORED_PREFIXES) or not info.ispkg:
             continue
+        if selected:
+            product = _product_of_module_dir(str(getattr(info.module_finder, "path", "")))
+            if product and product not in selected:
+                continue
         names.append(info.name)
     return sorted(names)
 
@@ -116,7 +143,17 @@ def discover_modules(package_name: str = MODULES_PACKAGE) -> tuple[ModuleSpec, .
         # 反向索引来自**接口侧**的 `pages=`（见 `core.pages` 的模块文档）。
         # 必须整份 bind：页面可能被别的模块的接口引用（`task:create` 归「生成工作台」，
         # 那个页面声明在 catalog 模块），逐模块增量维护会在这一步漏掉。
-        page_catalog.bind(catalog.all())
+        # 全量装配（仓库开发/CI）严格校验页面码；单产品装配时，公共模块的接口可能还挂在
+        # 另一个产品的页面上（本产品没有该页），只跳过这些绑定并记到 dangling_pages()。
+        full = all_product_sources_loaded()
+        page_catalog.bind(catalog.all(), allow_missing=not full)
+        dangling = page_catalog.dangling_pages()
+        if dangling:
+            logger.info(
+                "本产品未声明的页面绑定已跳过 %d 条：%s",
+                len(dangling),
+                ", ".join(f"{api}->{page}" for api, page in sorted(dangling)),
+            )
         # 页面权限点进目录放在 bind 之后：描述里的「关联接口」正是索引算出来的。
         catalog.declare(*page_catalog.permission_specs())
 
@@ -135,6 +172,28 @@ def active_modules() -> tuple[ModuleSpec, ...]:
     # discover_modules 有缓存；测试可能清空过注入口，这里无条件再声明一次（幂等）。
     declare_expected_library_reference_sources(specs)
     return tuple(spec for spec in specs if spec.enabled)
+
+
+def all_product_sources_loaded() -> bool:
+    """当前进程是否同时加载了仓库里所有产品（`apps/*/api/src`）。
+
+    单产品部署（云上只跑工作台、本地只跑混剪+拆解）时，公共模块里为其它产品写的
+    权限/页面码不会被声明——这是预期差异，不是拼写错误。全量（仓库开发/CI）时
+    两个产品都在路径上，装配自检保持严格。
+    """
+    apps = _REPO_ROOT / "apps"
+    if not apps.is_dir():
+        return True
+    products = [p for p in apps.iterdir() if (p / "api" / "src").is_dir()]
+    if len(products) <= 1:
+        # 只有一个产品目录 = 单产品部署形态（另一个产品代码根本不在包里），
+        # 公共模块里为另一产品写的页面/权限码不存在是预期差异，不按全量严格校验。
+        return False
+    selected = _selected_products()
+    if selected and not {p.name for p in products} <= selected:
+        return False
+    loaded = {str(Path(p).resolve()) for p in sys.path if p}
+    return all(str((p / "api" / "src").resolve()) in loaded for p in products)
 
 
 def reset_discovery_cache() -> None:

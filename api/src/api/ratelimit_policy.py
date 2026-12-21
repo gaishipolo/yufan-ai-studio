@@ -125,6 +125,13 @@ class Exemption:
 # 值必须写清「靠什么兜底」，不接受「暂无限流」这种答案。
 EXEMPT_WRITE_ROUTES: Mapping[str, Exemption] = {
     # ---- 身份：登录态相关，已有更贴合语义的闸门 ----
+    "POST /model-driver/libtv/login/code/{token}": Exemption(
+        why=(
+            "匿名（公开的一次性验证码回填页）：token 为随机 24 字节、10 分钟过期，"
+            "只有飞书私发给运维的链接可用；匿名路由无法依赖 ActorDep 限流"
+        ),
+        review_by=NEAR_TERM,
+    ),
     "POST /identity/login": Exemption(
         why=(
             "匿名接口，`rate_limit()` 依赖 ActorDep 用不了；失败限流在 "

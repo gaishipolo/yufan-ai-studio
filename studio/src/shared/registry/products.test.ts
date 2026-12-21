@@ -8,6 +8,12 @@ import { navGroupsForProduct, productForPath } from './products';
 
 const load = () => Promise.resolve({ default: () => null });
 
+const PRODUCTS = [
+  { id: 'ai', label: 'AI 工作台', home: '/tasks', order: 1 },
+  { id: 'mixcut', label: '混剪', home: '/mixcut/assets', order: 2 },
+  { id: 'teardown', label: '创意拆解', home: '/teardown/library', order: 3 },
+];
+
 const registry = createRegistry([
   defineModule({
     id: 'task-center',
@@ -38,7 +44,7 @@ const registry = createRegistry([
       },
     ],
   }),
-]);
+], PRODUCTS);
 
 const subject = (permissions: string[]): Subject => ({
   id: 'u_test',
@@ -80,7 +86,7 @@ describe('产品隔离', () => {
           { path: 'teardown/remake', load, permissions: ['page:teardown-remake'] },
         ],
       }),
-    ]);
+    ], PRODUCTS);
     expect(productForPath(withDetail.routes, '/teardown/library')).toBe('teardown');
     expect(productForPath(withDetail.routes, '/teardown/items/it-01')).toBe('teardown');
     expect(productForPath(withDetail.routes, '/teardown/items/it-01/report')).toBe('teardown');

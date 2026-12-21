@@ -653,10 +653,12 @@ def _build_fields() -> tuple[ConfigField, ...]:
     回头 import 它 —— 循环导入。清单改为首次使用时构建（进程内只构建一次），
     那时 `router` 早已加载完毕。
     """
+    from core.product_modules import module_available
+
     fields = (
         _ALLOWLIST_FIELDS
-        + _MIXCUT_FIELDS
-        + _YOUMI_FIELDS
+        + (_MIXCUT_FIELDS if module_available("mixcut") else ())
+        + (_YOUMI_FIELDS if module_available("teardown") else ())
         + _BROWSER_LOGIN_FIELDS
         + _FEISHU_FIELDS
         + _discover_vendor_fields()

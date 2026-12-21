@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from core.pages import PAGE_PREFIX
-from core.permissions import PermissionSpec
+from core.permissions import PermissionSpec, builtin_role_extras
 
 # ---------- 权限码 ----------
 PERM_READ: Final = "identity:read"
@@ -175,17 +175,6 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "page:templates",
             "page:template-specs",
             "page:usage",
-            # 创意拆解：编辑可上传/拆解/归类/维护词表与模板
-            "teardown:read",
-            "teardown:manage",
-            "teardown:analyze",
-            "page:teardown-library",
-            "page:teardown-products",
-            "page:teardown-competitors",
-            "page:teardown-compare",
-            "page:teardown-ai-insight",
-            "page:teardown-remake",
-            "page:teardown-templates",
         ),
     ),
     BuiltinRole(
@@ -212,15 +201,6 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "page:templates",
             "page:template-specs",
             "page:usage",
-            # 创意拆解：只读（能看创意库/报告/模板与词表，写接口由后端 403）
-            "teardown:read",
-            "page:teardown-library",
-            "page:teardown-products",
-            "page:teardown-competitors",
-            "page:teardown-compare",
-            "page:teardown-ai-insight",
-            "page:teardown-remake",
-            "page:teardown-templates",
         ),
     ),
     BuiltinRole(
@@ -285,6 +265,19 @@ TEAM_BASE_PERMISSIONS: Final[tuple[str, ...]] = tuple(
     for code in next(role for role in BUILTIN_ROLES if role.code == "viewer").permissions
     if not code.startswith(PAGE_PREFIX)
 )
+
+
+def team_base_permissions() -> tuple[str, ...]:
+    """团队层初始权限：静态模板 + 已加载产品模块给 viewer 追加的默认权限（页面码除外）。
+
+    必须运行时取：产品模块在自己的 `__init__` 里注册扩展，而本文件可能在它们之前被 import。
+    """
+    extras = builtin_role_extras().get("viewer", ())
+    return tuple(
+        dict.fromkeys(
+            (*TEAM_BASE_PERMISSIONS, *(c for c in extras if not c.startswith(PAGE_PREFIX)))
+        )
+    )
 
 # 团队层是「所有人」：放进管理类权限等于给全站发管理权，放进 `*` 等于
 # 把所有人都变成超管。写接口要挡，常量单独列出来是为了让守卫与文档同源。

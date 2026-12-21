@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { RotateCw } from 'lucide-react';
 import { driverApi } from '@/entities/model/api/driver.api';
+import { Slot } from '@/shared/registry';
 import { Button, Notice, PageHeader } from '@/shared/ui';
 import type { RefreshOut } from '@/shared/api/schema';
 import { ApiError } from '@/shared/api/types';
 import RuntimeConfigSection from './RuntimeConfigSection';
 import TagDimensionsSection from './TagDimensionsSection';
-import VoiceoverTermsSection from './VoiceoverTermsSection';
 
 /**
  * 运维页（P4）：目前只承载「刷新驱动目录」。
@@ -50,9 +50,8 @@ export default function OpsPage() {
         <TagDimensionsSection />
       </div>
 
-      <div className="mt-4">
-        <VoiceoverTermsSection />
-      </div>
+      {/* 各产品模块自己贡献的运维分区（如混剪的口播词表），由注册表 slot 装配 */}
+      <Slot name="ops.sections" />
 
       <div className="mt-4 flex flex-col gap-3.5">
         <Notice tone="info" title="刷新是进程级的">

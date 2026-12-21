@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
-import { appRegistry } from '@/app/registry';
+import type { AppRegistry } from '@/shared/registry';
 import { HomeRedirect } from './HomeRedirect';
 import { RouteError } from '@/app/RouteError';
 import NotFoundPage from '@/pages/not-found/NotFoundPage';
@@ -18,41 +18,43 @@ import { AppShell } from '@/widgets/app-shell/AppShell';
  * 守卫在这里统一包，业务侧不用手写。
  * ------------------------------------------------------------------ */
 
-const shellRoutes = appRegistry.routes.filter((route) => route.layout === 'shell');
-const bareRoutes = appRegistry.routes.filter((route) => route.layout === 'bare');
+export function createAppRouter(registry: AppRegistry) {
+  const shellRoutes = registry.routes.filter((route) => route.layout === 'shell');
+  const bareRoutes = registry.routes.filter((route) => route.layout === 'bare');
 
-export const router = createBrowserRouter([
-  {
-    path: '/',
-    element: (
-      <RequireAuth>
-        <AppShell />
-      </RequireAuth>
-    ),
-    errorElement: <RouteError />,
-    children: [
-      { index: true, element: <HomeRedirect /> },
-      ...shellRoutes.map(({ path, Component, permissions, moduleId }) => ({
-        path: path.replace(/^\//, ''),
-        handle: { moduleId },
-        element: (
-          <RequirePermission permissions={permissions}>
-            <Component />
-          </RequirePermission>
-        ),
-      })),
-      { path: '*', element: <NotFoundPage /> },
-    ],
-  },
-  /* 独立布局页面：作为顶层路由，与外壳平级 */
-  ...bareRoutes.map(({ path, Component, moduleId }) => ({
-    path,
-    handle: { moduleId },
-    errorElement: <RouteError />,
-    element: (
-      <Suspense fallback={<FullPageLoader />}>
-        <Component />
-      </Suspense>
-    ),
-  })),
-]);
+  return createBrowserRouter([
+    {
+      path: '/',
+      element: (
+        <RequireAuth>
+          <AppShell />
+        </RequireAuth>
+      ),
+      errorElement: <RouteError />,
+      children: [
+        { index: true, element: <HomeRedirect /> },
+        ...shellRoutes.map(({ path, Component, permissions, moduleId }) => ({
+          path: path.replace(/^\//, ''),
+          handle: { moduleId },
+          element: (
+            <RequirePermission permissions={permissions}>
+              <Component />
+            </RequirePermission>
+          ),
+        })),
+        { path: '*', element: <NotFoundPage /> },
+      ],
+    },
+    /* 独立布局页面：作为顶层路由，与外壳平级 */
+    ...bareRoutes.map(({ path, Component, moduleId }) => ({
+      path,
+      handle: { moduleId },
+      errorElement: <RouteError />,
+      element: (
+        <Suspense fallback={<FullPageLoader />}>
+          <Component />
+        </Suspense>
+      ),
+    })),
+  ]);
+}

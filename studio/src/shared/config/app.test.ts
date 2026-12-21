@@ -39,13 +39,14 @@ function collectTsx(dir: string): string[] {
 
 describe('产品名', () => {
   it('浏览器标签标题 = 完整产品名', () => {
-    const html = readStudioFile('index.html');
+    // 产品拆分后 index.html 归 AI 工作台应用（品牌文案仍以 shared/config/app 为唯一来源）
+    const html = readStudioFile('../apps/workbench/studio/index.html');
     const title = /<title>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() ?? '';
     expect(title).toBe(APP_FULL_NAME);
   });
 
   it('meta description 与常量一致', () => {
-    const html = readStudioFile('index.html');
+    const html = readStudioFile('../apps/workbench/studio/index.html');
     const description = /<meta name="description" content="([^"]*)"/i.exec(html)?.[1] ?? '';
     expect(description).toBe(APP_DESCRIPTION);
   });
@@ -56,7 +57,12 @@ describe('产品名', () => {
 
   it('界面组件里不再硬编码品牌文案', () => {
     const literals = [APP_BRAND, APP_BRAND_EN, APP_NAME, APP_VERSION];
-    for (const file of collectTsx(join(process.cwd(), 'src'))) {
+    const roots = [
+      join(process.cwd(), 'src'),
+      join(process.cwd(), '../apps/workbench/studio/src'),
+      join(process.cwd(), '../apps/creative/studio/src'),
+    ];
+    for (const file of roots.flatMap((root) => collectTsx(root))) {
       const source = readFileSync(file, 'utf8');
       for (const literal of literals) {
         expect(source, `${file} 里仍写着「${literal}」，请改用 shared/config/app 常量`).not.toContain(

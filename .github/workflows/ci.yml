@@ -60,6 +60,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
+          python -m pip install --no-deps -e ../apps/workbench/api -e ../apps/creative/api
 
       # 容器就绪与否不在启动那一步判断：镜像自带的 health-cmd 依赖容器里有没有
       # curl/mc，换个镜像就会「秒过」。在 runner 上轮询，判据只取决于服务端真的在应答。
@@ -98,7 +99,7 @@ jobs:
         run: |
           # migrations 也查：`pyproject.toml` 的 per-file-ignores 是为它写的，
           # 不纳入范围的话那条规则永远不会生效（改了也看不出来）。
-          ruff check src tests migrations
+          ruff check src tests migrations ../apps/workbench/api/src ../apps/creative/api/src
           if [ -d scripts ]; then ruff check scripts; fi
 
       # 迁移漂移的第二道闸（第一道是 tests/test_migrations.py）。
@@ -117,7 +118,11 @@ jobs:
       - name: mypy
         # 项目依赖 Windows 共享盘与 Win32 API（ctypes.WinDLL）。CI 跑在 Linux，
         # 按 Linux typeshed 检查会把 WinDLL / get_last_error 判为不存在，故显式指定 win32。
-        run: mypy --platform win32 src
+        # 产品拆分后：先查公共 src，再分别查两个产品源码（命名空间包 modules 需逐个根查）。
+        run: |
+          mypy --platform win32 src
+          MYPYPATH=src:../apps/workbench/api/src:../apps/creative/api/src mypy --platform win32 --config-file pyproject.toml ../apps/workbench/api/src
+          MYPYPATH=src:../apps/workbench/api/src:../apps/creative/api/src mypy --platform win32 --config-file pyproject.toml ../apps/creative/api/src
 
   # 迁移的第三道闸：在真实 PostgreSQL 上跑一遍。
   #
@@ -162,6 +167,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,postgres]"
+          python -m pip install --no-deps -e ../apps/workbench/api -e ../apps/creative/api
 
       - name: 空库升级到 head 并比对模型
         env:
@@ -219,6 +225,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,postgres]"
+          python -m pip install --no-deps -e ../apps/workbench/api -e ../apps/creative/api
 
       # 混剪的 JSON 配置、时间字段、随机选材与审片状态机在 SQLite 与 PG 上
       # 行为最容易分叉；把这三组用例钉在真实 PG 上跑，其余用例仍用 SQLite 保速度。
@@ -235,9 +242,6 @@ jobs:
     name: 前端 · typecheck / lint / test / build
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: studio
     steps:
       - uses: actions/checkout@v7
 
@@ -245,28 +249,23 @@ jobs:
         with:
           node-version: '20'
           cache: npm
-          cache-dependency-path: studio/package-lock.json
+          cache-dependency-path: package-lock.json
 
-      - name: 安装依赖
+      - name: 安装依赖（根工作区：公共 studio + workbench/creative 两个产品前端）
         run: npm ci
 
       - name: 质量门禁
-        # 含设计 QA 门禁（npm run qa:gate）：它读入库的扫描摘要
-        # docs/design-qa-baseline.json，有阻断级无障碍违规或失败步骤就红。
+        # 公共前端 + 两个产品前端：typecheck / lint / 单测 / 构建（含设计 QA 门禁）
         run: npm run verify
 
       - name: 覆盖率闸门
-        # 阈值写在 vitest.config.ts 里（statements 78 / branches 76）。
-        # verify 里已经跑过一遍 test，这里再跑一次带覆盖率的：覆盖率要收集
-        # 全量执行数据，跑子集没有意义。
-        run: npm run test:coverage
+        # 阈值写在 studio/vitest.config.ts 里（statements 78 / branches 76）。
+        run: npm run test:coverage -w studio
       - name: 产物不含演示口令
-        # mock 适配器是**动态 import**（`shared/api/http.ts` 特意为此优化），
-        # 但那是设计意图，不是门禁：一旦有人改成静态 import，演示口令就进了
-        # 生产 JS。这条只花一秒，守住的是「不可能发生」这类事故。
+        # mock 适配器是动态 import：一旦有人改成静态 import，演示口令就进了生产 JS。
         run: |
-          if grep -rqE "admin@12345|editor@12345|viewer@12345" dist/; then
+          if grep -rqE "admin@12345|editor@12345|viewer@12345" apps/workbench/studio/dist apps/creative/studio/dist; then
             echo "::error::构建产物里出现演示口令 —— mock 适配器被静态引入了"
-            grep -rn "12345" dist/ | head -5
+            grep -rn "12345" apps/workbench/studio/dist apps/creative/studio/dist | head -5
             exit 1
           fi

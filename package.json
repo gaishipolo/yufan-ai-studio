@@ -1,0 +1,22 @@
+{
+  "name": "yufan-ai-studio-workspace",
+  "private": true,
+  "workspaces": [
+    "studio",
+    "apps/workbench/studio",
+    "apps/creative/studio"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/workbench/studio",
+    "dev:creative": "npm run dev -w apps/creative/studio",
+    "build:workbench": "npm run build -w apps/workbench/studio",
+    "build:creative": "npm run build -w apps/creative/studio",
+    "test:shared": "npm run test -w studio",
+    "test:workbench": "npm run test -w apps/workbench/studio",
+    "test:creative": "npm run test -w apps/creative/studio",
+    "typecheck:shared": "npm run typecheck -w studio",
+    "gen:routes": "npm run gen:routes -w studio",
+    "gen:mock-coverage": "npm run gen:mock-coverage -w studio",
+    "verify": "npm run typecheck -w studio && npm run lint -w studio && npm run lint -w apps/workbench/studio && npm run lint -w apps/creative/studio && npm run check:visual -w studio && npm run qa:gate -w studio && npm run test -w studio && npm run test -w apps/workbench/studio && npm run test -w apps/creative/studio && npm run build -w apps/workbench/studio && npm run build -w apps/creative/studio"
+  }
+}

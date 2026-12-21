@@ -12,14 +12,12 @@ const {
   updateConfigMock,
   tagDimensionsMock,
   updateTagDimensionsMock,
-  voiceoverTermsMock,
 } = vi.hoisted(() => ({
   refreshMock: vi.fn(),
   configMock: vi.fn(),
   updateConfigMock: vi.fn(),
   tagDimensionsMock: vi.fn(),
   updateTagDimensionsMock: vi.fn(),
-  voiceoverTermsMock: vi.fn(),
 }));
 vi.mock('@/entities/model/api/driver.api', () => ({
   driverApi: {
@@ -29,9 +27,6 @@ vi.mock('@/entities/model/api/driver.api', () => ({
     tagDimensions: tagDimensionsMock,
     updateTagDimensions: updateTagDimensionsMock,
   },
-}));
-vi.mock('@/entities/mixcut/api/mixcut.queries', () => ({
-  useMixcutVoiceoverTerms: voiceoverTermsMock,
 }));
 
 function renderPage() {
@@ -54,24 +49,6 @@ describe('运维页 · 刷新驱动目录', () => {
       editable: true,
     });
     updateTagDimensionsMock.mockReset();
-    voiceoverTermsMock.mockReset().mockReturnValue({
-      data: [
-        { wrong: '重粉', correct: '宠粉（待确认）', note: '不要自动替换；待确认。' },
-      ],
-      isLoading: false,
-      isError: false,
-      error: null,
-    });
-  });
-
-  it('显示只读口播词表（错误形式 → 正确形式 → 备注），没有编辑入口', () => {
-    renderPage();
-
-    expect(screen.getByRole('region', { name: '口播词表' })).toBeInTheDocument();
-    expect(screen.getByText('重粉')).toBeInTheDocument();
-    expect(screen.getByText('宠粉（待确认）')).toBeInTheDocument();
-    expect(screen.getByText(/待确认。$/)).toBeInTheDocument();
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('明说刷新是进程级的、改已加载文件要重启', () => {

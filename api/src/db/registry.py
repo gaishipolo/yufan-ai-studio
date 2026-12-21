@@ -54,8 +54,14 @@ def load_all_models(package_name: str = MODULES_PACKAGE) -> tuple[str, ...]:
         importlib.import_module(name)
         loaded.append(name)
 
+    from core.product_modules import module_available
+
     for info in pkgutil.iter_modules(package.__path__):
         if not info.ispkg or info.name.startswith("_"):
+            continue
+        # 单产品部署：别的产品的模块不加载（与 api.discovery 同一口径），
+        # 否则 Base.metadata 会把已清理的别产品表当成「缺失表」。
+        if not module_available(info.name):
             continue
         qualified = f"{package_name}.{info.name}.models"
         try:

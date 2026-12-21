@@ -82,7 +82,10 @@ def test_judging_code_does_not_import_the_terms_table() -> None:
     """词表只展示：判重链路（transcripts/orders）不得 import 或读取它。"""
     banned = "modules.mixcut.voiceover_terms"
     for name in ("transcripts.py", "orders.py"):
-        path = SRC / "modules/mixcut" / name
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "apps" / "creative" / "api" / "src" / "modules" / "mixcut" / name
+        )
         tree = ast.parse(path.read_text(encoding="utf-8"))
         imported: set[str] = set()
         for node in ast.walk(tree):

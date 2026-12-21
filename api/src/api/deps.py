@@ -120,7 +120,9 @@ ActorDep = Annotated[CurrentUser, Depends(get_actor)]
 
 # ---------- 权限 ----------
 def require(
-    *codes: str, mode: Literal["all", "any"] = "all"
+    *codes: str,
+    mode: Literal["all", "any"] = "all",
+    product_optional: bool = False,
 ) -> Callable[..., Awaitable[CurrentUser]]:
     """权限依赖工厂。
 
@@ -144,6 +146,9 @@ def require(
     # 一切正常、别人永远 403，而启动/doctor/契约/既有测试全不报错——所以必须
     # 在启动期拦。顺带覆盖 AST 守卫扫不到的情况（码从常量拼出来而不是字面量）。
     dependency.required_permissions = codes  # type: ignore[attr-defined]
+    # 权限码属于另一个产品的模块（如公共模型驱动里的接口用了工作台 task 模块的权限）：
+    # 单产品装配时本产品没有声明它，_check_assembly 只告警；全量装配仍然必须有人声明。
+    dependency.product_optional_permissions = product_optional  # type: ignore[attr-defined]
     return dependency
 
 

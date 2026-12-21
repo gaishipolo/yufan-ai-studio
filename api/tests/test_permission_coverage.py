@@ -46,6 +46,13 @@ from api.discovery import discover_modules
 from core.permissions import catalog
 
 SRC = Path(__file__).resolve().parents[1] / "src"
+# 产品拆分后产品模块在 apps/<product>/api/src；逻辑包名仍以 modules.* 开头。
+SRC_ROOTS = [
+    SRC,
+    *sorted(
+        p for p in (Path(__file__).resolve().parents[2] / "apps").glob("*/api/src") if p.is_dir()
+    ),
+]
 
 #: 能作为「权限点被真的用于判定」的调用名
 _ENFORCEMENT_CALLS = frozenset({"require", "has", "has_all", "has_any"})
@@ -66,16 +73,28 @@ class _ModuleInfo:
 
 
 def _dotted_name(path: Path) -> str:
-    parts = list(path.relative_to(SRC).with_suffix("").parts)
+    for root in SRC_ROOTS:
+        try:
+            parts = list(path.relative_to(root).with_suffix("").parts)
+            break
+        except ValueError:
+            continue
+    else:
+        parts = list(path.with_suffix("").parts)
     if parts and parts[-1] == "__init__":
         parts.pop()
     return ".".join(parts)
 
 
 def _module_path(dotted: str) -> Path:
-    base = SRC / dotted.replace(".", "/")
-    module = base.with_suffix(".py")
-    return module if module.is_file() else base / "__init__.py"
+    for root in SRC_ROOTS:
+        base = root / dotted.replace(".", "/")
+        module = base.with_suffix(".py")
+        if module.is_file():
+            return module
+        if (base / "__init__.py").is_file():
+            return base / "__init__.py"
+    raise FileNotFoundError(dotted)
 
 
 def _scan_module(path: Path) -> _ModuleInfo:
@@ -115,11 +134,10 @@ def _scan_module(path: Path) -> _ModuleInfo:
 
 @pytest.fixture(scope="module")
 def modules() -> dict[str, _ModuleInfo]:
-    return {
-        _dotted_name(path): _scan_module(path)
-        for path in sorted(SRC.rglob("*.py"))
-        if "__pycache__" not in path.parts
-    }
+    files = sorted(
+        path for root in SRC_ROOTS for path in root.rglob("*.py") if "__pycache__" not in path.parts
+    )
+    return {_dotted_name(path): _scan_module(path) for path in files}
 
 
 def _resolve(

@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import type { ProductId } from '@/shared/config/products';
+import type { ProductDef, ProductId } from '@/shared/config/products';
 
 /* ------------------------------------------------------------------
  * 模块注册表的公共类型 —— 骨架对外的唯一扩展契约
@@ -82,7 +82,9 @@ export type SlotName =
   | 'sidebar.footer'
   | 'shell.overlay'
   /** 顶栏头像下拉里的菜单项（「个人资料」「修改密码」等由各自模块贡献） */
-  | 'user-menu.items';
+  | 'user-menu.items'
+  /** 运维页附加分区（产品模块贡献，例如混剪的口播词表） */
+  | 'ops.sections';
 
 export interface SlotContribution {
   name: SlotName;
@@ -150,6 +152,8 @@ export interface ResolvedSlot {
 }
 
 export interface AppRegistry {
+  /** 本应用声明的产品清单（顺序即切换条顺序；第一个是默认产品）。 */
+  products: ProductDef[];
   modules: AppModule[];
   routes: ResolvedRoute[];
   navGroups: NavGroup[];

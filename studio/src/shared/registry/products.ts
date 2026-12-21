@@ -1,4 +1,4 @@
-import { DEFAULT_PRODUCT, PRODUCTS, type ProductId } from '@/shared/config/products';
+import { DEFAULT_PRODUCT, type ProductDef, type ProductId } from '@/shared/config/products';
 import type { NavGroup, ResolvedRoute } from './types';
 
 /** 侧栏只取当前产品的导航；空分组直接丢掉，避免留下一个点了没反应的标题。 */
@@ -40,6 +40,7 @@ function routePatternMatches(pathname: string, routePath: string): boolean {
 export function productForPath(
   routes: ResolvedRoute[],
   pathname: string,
+  fallback: ProductId = DEFAULT_PRODUCT,
 ): ProductId {
   let matched: ResolvedRoute | undefined;
   for (const route of routes) {
@@ -47,9 +48,9 @@ export function productForPath(
       if (!matched || route.path.length > matched.path.length) matched = route;
     }
   }
-  return matched?.product ?? DEFAULT_PRODUCT;
+  return matched?.product ?? fallback;
 }
 
-export function productDef(id: ProductId) {
-  return PRODUCTS.find((product) => product.id === id);
+export function productDef(id: ProductId, products: readonly ProductDef[]): ProductDef | undefined {
+  return products.find((product) => product.id === id);
 }

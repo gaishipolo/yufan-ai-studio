@@ -21,6 +21,19 @@ import { describe, expect, it } from 'vitest';
  */
 
 const SRC_ROOT = join(process.cwd(), 'src');
+/** 产品拆分后源码分散在公共 src 与两个产品应用 src，扫描/相对路径都按逻辑根归一。 */
+const SOURCE_ROOTS = [
+  SRC_ROOT,
+  join(process.cwd(), '../apps/workbench/studio/src'),
+  join(process.cwd(), '../apps/creative/studio/src'),
+];
+function logicalRelative(file: string): string {
+  for (const root of SOURCE_ROOTS) {
+    const rel = relative(root, file);
+    if (!rel.startsWith('..')) return rel;
+  }
+  return file;
+}
 
 /** 这些硬编码色值一旦出现，就是有人又抄了一份提示条配色 */
 const FORBIDDEN = [
@@ -73,7 +86,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 describe('提示条配色不许手抄', () => {
-  const files = walk(SRC_ROOT).filter((file) => !EXEMPT.has(relative(SRC_ROOT, file)));
+  const files = SOURCE_ROOTS.flatMap((root) => walk(root)).filter((file) => !EXEMPT.has(logicalRelative(file)));
 
   it('扫得到源码文件（扫描器本身没坏）', () => {
     expect(files.length).toBeGreaterThan(50);
@@ -91,14 +104,14 @@ function offendersOf(files: string[], pattern: RegExp): string[] {
     const source = readFileSync(file, 'utf8');
     /* 注释里提一嘴色值不算抄 —— 这里保守一点：只要出现就报，宁可误报也不要漏。
        因此新守卫的条目 comment 里不要写这些字面量。 */
-    if (pattern.test(source)) offenders.push(relative(SRC_ROOT, file));
+    if (pattern.test(source)) offenders.push(logicalRelative(file));
   }
   return offenders;
 }
 
 describe('模板封装页配色不回退到硬编码', () => {
-  const files = walk(SRC_ROOT).filter((file) =>
-    relative(SRC_ROOT, file).replace(/\\/g, '/').startsWith(TEMPLATE_SPECS_SCOPE),
+  const files = SOURCE_ROOTS.flatMap((root) => walk(root)).filter((file) =>
+    logicalRelative(file).replace(/\\/g, '/').startsWith(TEMPLATE_SPECS_SCOPE),
   );
 
   it('扫得到模板封装页（作用域没写错）', () => {

@@ -61,10 +61,10 @@ if (-not $BrowsersOnly) {
         # loopback-only dev server is unreachable from phones: warn instead of silently reusing it
         $loopbackPids = ($frontendListeners | Select-Object -ExpandProperty OwningProcess -Unique) -join ', '
         Write-Warning "Port 5173 is bound to loopback only (PID: $loopbackPids); phones on the LAN cannot open the QR code."
-        Write-Warning "Stop that process and restart with 'npm run dev:lan' in studio (or rerun this script) to enable LAN access."
+        Write-Warning "Stop that process and restart with 'npm run dev' at the repo root (AI 工作台 app: apps/workbench/studio, or rerun this script) to enable LAN access."
     } else {
         # bind 0.0.0.0 so phones on the same LAN can open the 手机地址 QR code (dev:lan keeps port 5173 strict)
-        Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'npm', 'run', 'dev:lan') -WorkingDirectory $studio
+        Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'npm', 'run', 'dev', '-w', 'apps/workbench/studio') -WorkingDirectory $root
         Write-Host 'Frontend starting on 0.0.0.0:5173 (LAN: http://<this-pc-lan-ip>:5173)'
     }
 }

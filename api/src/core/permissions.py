@@ -21,6 +21,23 @@ from core.registry import RegistryError
 
 logger = get_logger(__name__)
 
+# 产品模块可以向内置角色追加默认权限（如创意拆解的 teardown:* / page:teardown-*）。
+# 公共的 identity 模块不认识具体产品：模块在 import 期调用 register_role_permissions 注册，
+# 单产品装配时没加载那个模块，内置角色自然不会有它的权限。
+_ROLE_PERMISSION_EXTRAS: dict[str, list[str]] = {}
+
+
+def register_role_permissions(role_code: str, *codes: str) -> None:
+    """给内置角色追加默认权限（只供产品模块在 import 期调用）。"""
+    bucket = _ROLE_PERMISSION_EXTRAS.setdefault(role_code, [])
+    for code in codes:
+        if code not in bucket:
+            bucket.append(code)
+
+
+def builtin_role_extras() -> dict[str, tuple[str, ...]]:
+    return {role: tuple(codes) for role, codes in _ROLE_PERMISSION_EXTRAS.items()}
+
 @dataclass(frozen=True, slots=True)
 class PermissionSpec:
     """一个权限点的元信息，同时用于鉴权判定和「角色配置界面」的数据源。

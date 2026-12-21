@@ -1,7 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { can } from '@/shared/access/evaluate';
 import { useSubject } from '@/shared/access/use-access';
-import { PRODUCTS } from '@/shared/config/products';
 import { cn } from '@/shared/lib/cn';
 import { productHomePath } from '@/shared/registry/first-accessible';
 import { navGroupsForProduct, productForPath } from '@/shared/registry/products';
@@ -11,9 +10,9 @@ export function ProductSwitch() {
   const registry = useRegistry();
   const subject = useSubject();
   const { pathname } = useLocation();
-  const current = productForPath(registry.routes, pathname);
+  const current = productForPath(registry.routes, pathname, registry.products[0]?.id);
 
-  const visible = PRODUCTS.filter((product) =>
+  const visible = registry.products.filter((product) =>
     navGroupsForProduct(registry.navGroups, product.id).some((group) =>
       group.items.some((item) => can(subject, item.permissions)),
     ),

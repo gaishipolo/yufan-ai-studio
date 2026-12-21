@@ -185,6 +185,11 @@ def test_default_runtime_paths_do_not_depend_on_cwd() -> None:
 _SRC = Path(__file__).resolve().parents[1] / "src"
 _ENV_EXAMPLE = Path(__file__).resolve().parents[1] / ".env.example"
 _API_ROOT = Path(__file__).resolve().parents[1]
+# 产品拆分后配置读取点也在 apps/<product>/api/src（公共底层之外的产品模块）。
+_SRC_ROOTS = [
+    _SRC,
+    *sorted(p for p in (_API_ROOT.parent / "apps").glob("*/api/src") if p.is_dir()),
+]
 
 # 只认「仓库内的绝对路径」以外的机器路径：盘符、Linux 家目录、挂载点
 _FOREIGN_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|/(?:home|mnt|Users|opt|srv|var|tmp)/)")
@@ -297,7 +302,9 @@ def test_every_setting_is_referenced() -> None:
         pytest.skip("src 目录不存在")
 
     source = "\n".join(
-        p.read_text(encoding="utf-8", errors="ignore") for p in _SRC.rglob("*.py")
+        p.read_text(encoding="utf-8", errors="ignore")
+        for root in _SRC_ROOTS
+        for p in root.rglob("*.py")
     )
     unused = [
         name
@@ -415,10 +422,16 @@ def test_gitignore_does_not_swallow_sources() -> None:
                 return pattern
         return None
 
-    sources = [p for p in (root / "api" / "src").rglob("*.py") if "__pycache__" not in p.parts]
+    py_roots = [root / "api" / "src", *(root / "apps").glob("*/api/src")]
+    ts_roots = [root / "studio" / "src", *(root / "apps").glob("*/studio/src")]
+    sources = [
+        p for r in py_roots if r.is_dir() for p in r.rglob("*.py") if "__pycache__" not in p.parts
+    ]
     sources += [
         p
-        for p in (root / "studio" / "src").rglob("*")
+        for r in ts_roots
+        if r.is_dir()
+        for p in r.rglob("*")
         if p.is_file() and p.suffix in {".ts", ".tsx"}
     ]
     offenders = [

@@ -213,6 +213,11 @@ class Settings(BaseSettings):
     # 目录里没有 index.html 时按「没配」处理，见 `app._web_dist`。
     web_dist_dir: str = ""
 
+    # 产品选择（逗号分隔：workbench / creative）。留空 = 加载仓库里全部产品模块（开发/全量测试）。
+    # 云上只跑 AI 工作台时填 workbench；本地只跑混剪+拆解时填 creative。
+    # 模块是否属于某产品由所在目录决定：apps/<product>/api/src/modules/<name>。
+    app_products: str = ""
+
     # memory = 进程内（重启即丢，开发用）；db = 落 queued_jobs 表（重启不丢，租约接管
     # 崩溃任务）。将来接 redis 只需新增 infra/queue/redis.py 并改这一行。
     queue_driver: str = "memory"

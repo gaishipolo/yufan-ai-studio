@@ -256,7 +256,10 @@ def test_闸门接在提交路径上() -> None:
     import ast
     from pathlib import Path
 
-    path = Path(__file__).resolve().parents[1] / "src" / "modules" / "image" / "service.py"
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "apps" / "workbench" / "api" / "src" / "modules" / "image" / "service.py"
+    )
     tree = ast.parse(path.read_text(encoding="utf-8"))
 
     generate = next(

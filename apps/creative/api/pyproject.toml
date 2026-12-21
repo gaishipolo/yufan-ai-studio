@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "yufan-creative-api"
+version = "0.1.0"
+description = "雨范 · 混剪 + 拆解产品模块（依赖公共底层 api/）"
+requires-python = ">=3.11"
+dependencies = []
+
+# 产品模块是顶层包 modules 的一部分（PEP 420 命名空间包），
+# 与公共底层 api/src/modules 合并；只安装本包时，别的产品模块不会被发现。
+[tool.hatch.build.targets.wheel]
+only-include = ["src"]
+sources = ["src"]

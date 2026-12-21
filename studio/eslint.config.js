@@ -25,7 +25,7 @@ import tseslint from 'typescript-eslint';
 const LAYERS = ['app', 'modules', 'pages', 'widgets', 'features', 'entities', 'shared'];
 
 const HTTP_PATTERN = {
-  group: ['@/shared/api/http'],
+  group: ['@/shared/api/http', '@app/shared/api/http'],
   message:
     '组件不要直接调用 http：请求写在 entities/*/api/*.api.ts，hook 写在 *.queries.ts（CODE_STYLE 3.3）。',
 };
@@ -33,7 +33,7 @@ const HTTP_PATTERN = {
 /** 某层禁用的 import：上方的层 +（可选）直接调 http */
 function restrictedPatterns(layer, { blockHttp = false } = {}) {
   const forbidden = LAYERS.slice(0, LAYERS.indexOf(layer)).map((upper) => ({
-    group: [`@/${upper}/*`],
+    group: [`@/${upper}/*`, `@app/${upper}/*`],
     message: `分层违规：${layer} 层不允许 import ${upper} 层（依赖只能单向向下，见 CODE_STYLE 1.2）。`,
   }));
   return blockHttp ? [...forbidden, HTTP_PATTERN] : forbidden;
@@ -66,6 +66,7 @@ export default tseslint.config(
   {
     ignores: [
       'dist',
+      '../apps/*/studio/dist',
       // 验证 mock 分包时的临时产物（`VITE_USE_MOCK=true vite build --outDir dist-mock`）
       'dist-mock',
       'coverage',
@@ -108,11 +109,11 @@ export default tseslint.config(
   // —— 分层单向（每层只写一次 no-restricted-imports）——
   {
     // 模块清单是「最上层」的纵向切片：只能向下依赖，不能反向依赖 app，也不能横向依赖其它模块
-    files: ['src/modules/**/*.{ts,tsx}'],
+    files: ['src/modules/**/*.{ts,tsx}', '../apps/*/studio/src/modules/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': restrictedRule([
         {
-          group: ['@/app/*'],
+          group: ['@/app/*', '@app/app/*'],
           message: '模块不要 import app 层：注册是 app 单向发现模块，反向依赖会形成循环。',
         },
         {
@@ -123,38 +124,38 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/shared/**/*.{ts,tsx}'],
+    files: ['src/shared/**/*.{ts,tsx}', '../apps/*/studio/src/shared/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': restrictedRule(restrictedPatterns('shared')),
     },
   },
   {
-    files: ['src/entities/**/*.{ts,tsx}'],
+    files: ['src/entities/**/*.{ts,tsx}', '../apps/*/studio/src/entities/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': restrictedRule(restrictedPatterns('entities')),
     },
   },
   {
     // 实体层 UI 组件额外禁止直接调 http（api 子目录除外）
-    files: ['src/entities/*/ui/**/*.tsx'],
+    files: ['src/entities/*/ui/**/*.tsx', '../apps/*/studio/src/entities/*/ui/**/*.tsx'],
     rules: {
       'no-restricted-imports': restrictedRule(restrictedPatterns('entities', { blockHttp: true })),
     },
   },
   {
-    files: ['src/features/**/*.{ts,tsx}'],
+    files: ['src/features/**/*.{ts,tsx}', '../apps/*/studio/src/features/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': restrictedRule(restrictedPatterns('features', { blockHttp: true })),
     },
   },
   {
-    files: ['src/widgets/**/*.{ts,tsx}'],
+    files: ['src/widgets/**/*.{ts,tsx}', '../apps/*/studio/src/widgets/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': restrictedRule(restrictedPatterns('widgets', { blockHttp: true })),
     },
   },
   {
-    files: ['src/pages/**/*.{ts,tsx}'],
+    files: ['src/pages/**/*.{ts,tsx}', '../apps/*/studio/src/pages/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': restrictedRule(restrictedPatterns('pages', { blockHttp: true })),
     },
@@ -162,7 +163,7 @@ export default tseslint.config(
 
   // —— 测试文件：放宽 Node/测试全局 ——
   {
-    files: ['**/*.test.{ts,tsx}', 'src/test/**/*.ts'],
+    files: ['**/*.test.{ts,tsx}', 'src/test/**/*.ts', '../apps/*/studio/**/*.test.{ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser, ...globals.node },
     },
@@ -170,7 +171,7 @@ export default tseslint.config(
 
   // —— 工具配置文件本身 ——
   {
-    files: ['*.config.{js,ts}', 'postcss.config.js', 'tailwind.config.js'],
+    files: ['*.config.{js,ts}', 'postcss.config.js', 'tailwind.config.js', '../apps/*/studio/*.config.{js,ts}'],
     languageOptions: { globals: globals.node },
   },
 

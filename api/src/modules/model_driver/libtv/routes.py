@@ -49,7 +49,9 @@ DriverReadDep = Annotated[CurrentUser, Depends(require("model_driver:read"))]
 #: 排队位次是**任务**的属性（用户看自己的任务为什么慢），不是驱动管理动作：
 #: 用 `task:read` 而不是 `model_driver:read`，否则只有超管看得到 —— 而
 #: `model_driver:read` 在种子角色里没有任何一个角色拥有。
-TaskReadDep = Annotated[CurrentUser, Depends(require("task:read"))]
+TaskReadDep = Annotated[
+    CurrentUser, Depends(require("task:read", product_optional=True))
+]
 
 
 def _benefit_out(item: dict[str, Any]) -> LibTvBenefitOut:

@@ -2,7 +2,6 @@ import { Link, useLocation } from 'react-router-dom';
 import { Slot } from '@/shared/registry/Slot';
 import { BrandMark } from '@/shared/ui';
 import { APP_BRAND, APP_BRAND_EN, APP_NAME, APP_VERSION, HOME_PATH } from '@/shared/config/app';
-import { PRODUCTS } from '@/shared/config/products';
 import { productHomePath } from '@/shared/registry/first-accessible';
 import { productForPath } from '@/shared/registry/products';
 import { useRegistry } from '@/shared/registry/use-registry';
@@ -16,7 +15,7 @@ export function TopBar() {
   const subject = useSubject();
   const { pathname } = useLocation();
   const currentProductId = productForPath(registry.routes, pathname);
-  const currentProduct = PRODUCTS.find((item) => item.id === currentProductId);
+  const currentProduct = registry.products.find((item) => item.id === currentProductId);
   const brandTarget = currentProduct
     ? productHomePath(subject, registry, currentProduct)
     : HOME_PATH;
@@ -37,11 +36,7 @@ export function TopBar() {
           </div>
           <div className="hidden h-5 w-px shrink-0 bg-line-strong sm:block" />
           <span className="hidden whitespace-nowrap text-body font-medium tracking-[.02em] text-ink sm:inline">
-            {currentProduct?.id === 'mixcut'
-              ? '智能混剪工作台'
-              : currentProduct?.id === 'teardown'
-                ? '创意拆解工作台'
-                : APP_NAME}
+            {currentProduct?.title ?? APP_NAME}
           </span>
           <span className="hidden shrink-0 whitespace-nowrap rounded-pill border border-gold-line bg-gold-soft px-2 py-0.5 font-mono text-micro font-medium tabular-nums text-gold-deep xl:inline">
             {APP_VERSION}

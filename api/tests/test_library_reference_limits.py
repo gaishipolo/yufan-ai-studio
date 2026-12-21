@@ -38,6 +38,16 @@ from fastapi.testclient import TestClient
 from core.exceptions import Unavailable
 
 SRC = Path(__file__).resolve().parents[1] / "src"
+_REPO = Path(__file__).resolve().parents[2]
+_PRODUCT_SRC = [_REPO / "apps" / p / "api" / "src" for p in ("workbench", "creative")]
+
+
+def _resolve(relative: str) -> Path:
+    for root in (SRC, *_PRODUCT_SRC):
+        cand = root / relative
+        if cand.is_file():
+            return cand
+    raise FileNotFoundError(relative)
 
 #: 三个引用检查来源：模块路径 → 该来源的单次检查上限。
 #: 上限的来源是性能护栏（一次最多发这么多条 LIKE 查询），不是功能语义。
@@ -111,7 +121,7 @@ def test_引用检查里没有静默截断() -> None:
     """
     offenders: list[str] = []
     for relative in CHECKERS:
-        path = SRC / relative
+        path = _resolve(relative)
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Subscript):

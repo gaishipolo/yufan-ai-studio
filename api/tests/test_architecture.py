@@ -24,10 +24,68 @@ from core.exceptions import AppError
 from core.permissions import catalog
 from infra.ai.base import ModelProvider
 
-SRC = Path(__file__).resolve().parents[1] / "src"
-MODULES_DIR = SRC / "modules"
 API_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = API_ROOT.parent
+SRC = API_ROOT / "src"
+MODULES_DIR = SRC / "modules"
 SCRIPTS_DIR = API_ROOT / "scripts"
+# 产品拆分后：公共底层在 api/src，产品模块在 apps/<product>/api/src（命名空间包 modules 合并）。
+PRODUCT_SRC = [
+    p for p in sorted((REPO_ROOT / "apps").glob("*/api/src")) if (p / "modules").is_dir()
+]
+ALL_SRC = [SRC, *PRODUCT_SRC]
+MODULE_DIRS = [r / "modules" for r in ALL_SRC if (r / "modules").is_dir()]
+
+
+def _module_dirs() -> list[Path]:
+    return [
+        d
+        for mdir in MODULE_DIRS
+        for d in mdir.iterdir()
+        if d.is_dir() and not d.name.startswith("_") and d.name != "__pycache__"
+    ]
+
+
+def _module_dir(name: str) -> Path:
+    for mdir in MODULE_DIRS:
+        cand = mdir / name
+        if cand.is_dir():
+            return cand
+    raise AssertionError(f"模块目录不存在：{name}")
+
+
+def _rel(path: Path) -> Path:
+    for root in ALL_SRC:
+        try:
+            return path.relative_to(root)
+        except ValueError:
+            continue
+    return path
+
+
+def _all_files() -> list[Path]:
+    return [p for root in ALL_SRC for p in _python_files(root)]
+
+
+def _all_module_files() -> list[Path]:
+    return [p for mdir in MODULE_DIRS for p in _python_files(mdir)]
+
+
+def _module_owner(path: Path) -> str:
+    for mdir in MODULE_DIRS:
+        try:
+            return path.relative_to(mdir).parts[0]
+        except ValueError:
+            continue
+    return ""
+
+
+def _resolve_logical(relative: str) -> Path | None:
+    for root in ALL_SRC:
+        cand = root / relative
+        if cand.is_file():
+            return cand
+    return None
 
 
 def _package_of(path: Path) -> tuple[str, ...]:
@@ -36,10 +94,12 @@ def _package_of(path: Path) -> tuple[str, ...]:
     不在 `src` 下时（合成文件）退回父目录名 —— 守卫只扫 `src` 里的真实文件，
     这条兜底只服务测试。
     """
-    try:
-        return path.relative_to(SRC).parts[:-1]
-    except ValueError:
-        return (path.parent.name,)
+    for root in ALL_SRC:
+        try:
+            return path.relative_to(root).parts[:-1]
+        except ValueError:
+            continue
+    return (path.parent.name,)
 
 
 def _dynamic_imports(node: ast.Call) -> set[str]:
@@ -117,7 +177,7 @@ def test_lower_layers_do_not_import_modules(layer: str) -> None:
     for path in _python_files(SRC / layer):
         for imported in _imported_modules(path):
             if imported.startswith("modules"):
-                offenders.append(f"{path.relative_to(SRC)} -> {imported}")
+                offenders.append(f"{_rel(path)} -> {imported}")
 
     assert not offenders, "底层反向依赖业务模块：\n" + "\n".join(offenders)
 
@@ -144,7 +204,7 @@ def test_core_and_db_do_not_import_infra_at_module_level() -> None:
         for path in _python_files(SRC / layer):
             for imported in _imported_modules(path, module_level_only=True):
                 if imported == "infra" or imported.startswith("infra."):
-                    offenders.append(f"{path.relative_to(SRC)} -> {imported}")
+                    offenders.append(f"{_rel(path)} -> {imported}")
 
     assert not offenders, (
         "core / db 反向依赖 infra（模块级）：\n"
@@ -173,7 +233,7 @@ def test_api_layer_does_not_import_business_modules() -> None:
     for path in _python_files(API_DIR):
         for imported in _imported_modules(path):
             if imported == "modules" or imported.startswith("modules."):
-                offenders.append(f"{path.relative_to(SRC)} -> {imported}")
+                offenders.append(f"{_rel(path)} -> {imported}")
 
     assert not offenders, (
         "api/ 反向依赖业务模块：\n"
@@ -244,7 +304,7 @@ def test_repo_scripts_are_importable() -> None:
     scripts = sorted(SCRIPTS_DIR.glob("*.py"))
     assert scripts, f"{SCRIPTS_DIR} 下没有脚本：扫描口径坏了，这条守卫会永远绿"
 
-    env = dict(os.environ, PYTHONPATH=str(SRC))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(str(r) for r in ALL_SRC))
     problems: list[str] = []
     for script in scripts:
         completed = subprocess.run(
@@ -305,9 +365,7 @@ def test_top_level_scripts_only_import_known_modules() -> None:
 def test_modules_do_not_import_each_other() -> None:
     """业务模块之间禁止直接 import，共享逻辑必须下移到 core/db/infra/generation。"""
     offenders: list[str] = []
-    for module_dir in MODULES_DIR.iterdir():
-        if not module_dir.is_dir() or module_dir.name.startswith("_"):
-            continue
+    for module_dir in _module_dirs():
         for path in _python_files(module_dir):
             for imported in _imported_modules(path):
                 if not imported.startswith("modules."):
@@ -373,7 +431,7 @@ def test_template_module_does_not_resolve_model_providers_itself() -> None:
     banned = ("get_model_router", "InputPreparer", "CHANNEL_MODELS", "CHANNEL_LABELS")
     # 扫的是**现在的**模板模块：`modules/template` 随替换链在 P3 删掉了，
     # 旧路径还留着的话这里会一个文件都扫不到、断言恒真（2026-11-15 审查 2.9）。
-    target = MODULES_DIR / "template_pack"
+    target = _module_dir("template_pack")
     assert target.is_dir(), (
         f"要扫的模板模块不存在：{target.name}。模板换了位置就同步改这里，"
         "别让守卫静默变成空转"
@@ -397,13 +455,13 @@ ASSEMBLY_POINTS = ("api.module", "api.deps", "api.accounts", "api.authn")
 
 def test_modules_only_touch_api_assembly_points() -> None:
     offenders: list[str] = []
-    for path in _python_files(MODULES_DIR):
+    for path in _all_module_files():
         for imported in _imported_modules(path):
             if not (imported == "api" or imported.startswith("api.")):
                 continue
             if any(imported == p or imported.startswith(f"{p}.") for p in ASSEMBLY_POINTS):
                 continue
-            offenders.append(f"{path.relative_to(SRC)} -> {imported}")
+            offenders.append(f"{_rel(path)} -> {imported}")
 
     assert not offenders, "业务模块引用了装配层实现，依赖方向应为 api → modules：\n" + "\n".join(
         offenders
@@ -419,18 +477,14 @@ def test_every_module_directory_exports_spec() -> None:
     specs = discover_modules()
     discovered = {spec.name for spec in specs}
 
-    missing = [
-        d.name
-        for d in MODULES_DIR.iterdir()
-        if d.is_dir() and not d.name.startswith("_") and d.name not in discovered
-    ]
+    missing = [d.name for d in _module_dirs() if d.name not in discovered]
     assert not missing, f"以下模块没有导出 module: ModuleSpec -> {missing}"
 
 
 def test_module_spec_name_matches_directory() -> None:
     for spec in discover_modules():
         assert isinstance(spec, ModuleSpec)
-        assert (MODULES_DIR / spec.name / "__init__.py").exists()
+        assert (_module_dir(spec.name) / "__init__.py").exists()
 
 
 def test_every_module_exposes_routes() -> None:
@@ -535,7 +589,7 @@ def test_required_codes_are_declared_somewhere() -> None:
     problems = [
         f"{spec.name}: require({code!r}) 没有任何模块声明"
         for spec in discover_modules()
-        for code in sorted(_required_codes(MODULES_DIR / spec.name))
+        for code in sorted(_required_codes(_module_dir(spec.name)))
         if code not in all_declared
     ]
     assert not problems, f"路由用了没人登记的权限码（普通用户会永远 403）-> {problems}"
@@ -677,7 +731,7 @@ def _looks_like_port_module(path: Path) -> bool:
 
 
 def _dotted(path: Path) -> str:
-    return ".".join(path.relative_to(SRC).with_suffix("").parts)
+    return ".".join(_rel(path).with_suffix("").parts)
 
 
 def test_every_port_is_catalogued() -> None:
@@ -747,7 +801,7 @@ def test_archive_storage_only_reached_through_factory() -> None:
     而找漏的那一处会在换驱动后静默继续写本地盘。
     """
     offenders: list[str] = []
-    for path in _python_files(SRC):
+    for path in _all_files():
         if path.parts[-2:] == ("archive", "local.py"):  # 实现自己，允许
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -755,7 +809,7 @@ def test_archive_storage_only_reached_through_factory() -> None:
             isinstance(node, ast.Call) and _base_name(node.func) == "LocalArchiveStorage"
             for node in ast.walk(tree)
         ):
-            offenders.append(str(path.relative_to(SRC)))
+            offenders.append(str(_rel(path)))
     assert not offenders, (
         f"这些文件直接实例化了归档实现：{offenders}。请改用 infra.archive.get_archive_storage()"
     )
@@ -770,8 +824,8 @@ def test_archive_enumeration_goes_through_list_keys() -> None:
     """
     pattern = re.compile(r"\.root\(\)[^\n]*\.(?:r?glob)\(")
     offenders = [
-        f"{path.relative_to(SRC)}:{index}"
-        for path in _python_files(SRC)
+        f"{_rel(path)}:{index}"
+        for path in _all_files()
         if path.parts[-2:] != ("archive", "local.py")  # 实现自己，允许
         for index, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if pattern.search(line)
@@ -791,13 +845,13 @@ def test_periodic_jobs_are_namespaced_by_module() -> None:
     这里静态扫源码而不是读运行时注册表：注册表是 import 副作用，测试顺序一变就为空，
     检查会悄悄失效——守卫测试最忌讳这种「永远绿」。
     """
-    modules = {d.name for d in MODULES_DIR.iterdir() if d.is_dir() and not d.name.startswith("_")}
+    modules = {d.name for d in _module_dirs()}
     bad: list[str] = []
-    for path in _python_files(MODULES_DIR):
+    for path in _all_module_files():
         for name in _PERIODIC_DECORATOR.findall(path.read_text(encoding="utf-8")):
-            owner = path.relative_to(MODULES_DIR).parts[0]
+            owner = _module_owner(path)
             if name.split(".", 1)[0] not in modules or not name.startswith(f"{owner}."):
-                bad.append(f"{path.relative_to(MODULES_DIR)} -> {name}")
+                bad.append(f"{_rel(path)} -> {name}")
     assert not bad, f"周期任务命名必须 `<模块>.<动作>`：{bad}"
 
 
@@ -936,7 +990,7 @@ def _library_reference_field_files() -> list[str]:
     新增一处把 `library_assets.id` 存进自己表或 JSON 的模块，这个集合就会多一项。
     """
     found: set[str] = set()
-    for path in _python_files(SRC):
+    for path in _all_files():
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             names: list[str] = []
@@ -945,7 +999,7 @@ def _library_reference_field_files() -> list[str]:
             elif isinstance(node, ast.Assign):
                 names.extend(t.id for t in node.targets if isinstance(t, ast.Name))
             if any(name in _LIBRARY_REFERENCE_FIELDS for name in names):
-                found.add(path.relative_to(SRC).as_posix())
+                found.add(_rel(path).as_posix())
                 break
     return sorted(found)
 
@@ -982,7 +1036,7 @@ def test_every_library_reference_writer_declares_a_source() -> None:
             # core 层定义、被业务模块持久化的共享契约，必须由某个声明显式指认
             uncovered.append(f"{relative}（共享契约，没有任何来源声明指向它）")
 
-    missing_files = sorted(path for path in declared if not (SRC / path).is_file())
+    missing_files = sorted(path for path in declared if _resolve_logical(path) is None)
     details = uncovered + [f"声明指向不存在的文件：{path}" for path in missing_files]
     assert not details, (
         "v2 引用来源对账失败：\n"
@@ -1075,7 +1129,7 @@ def test_seed_hooks_do_not_query_other_modules_tables() -> None:
     assert owners, "表归属映射为空：ORM 模型没加载，这条守卫会永远绿"
 
     problems: list[str] = []
-    for path in sorted(MODULES_DIR.glob("*/seed.py")):
+    for path in sorted(p for mdir in MODULE_DIRS for p in mdir.glob("*/seed.py")):
         module = path.parent.name
         tree = ast.parse(path.read_text(encoding="utf-8"))
         skip = _docstring_nodes(tree)
@@ -1088,7 +1142,7 @@ def test_seed_hooks_do_not_query_other_modules_tables() -> None:
                 owner = owners.get(table)
                 if owner is not None and owner != module:
                     problems.append(
-                        f"{path.relative_to(SRC).as_posix()} 直接查了模块 {owner} 的表 {table}"
+                        f"{_rel(path).as_posix()} 直接查了模块 {owner} 的表 {table}"
                     )
     assert not problems, (
         "演示数据绕过端口直查别人的表：\n"
@@ -1111,7 +1165,7 @@ def test_routers_do_not_manage_transactions() -> None:
     这类问题在 code review 里很容易被当成风格问题放过。
     """
     offenders: list[str] = []
-    for path in _python_files(MODULES_DIR):
+    for path in _all_module_files():
         if path.name != "router.py":
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -1120,7 +1174,7 @@ def test_routers_do_not_manage_transactions() -> None:
                 continue
             if node.func.attr in {"commit", "rollback", "flush"}:
                 offenders.append(
-                    f"{path.relative_to(SRC)}:{node.lineno} -> {node.func.attr}()"
+                    f"{_rel(path)}:{node.lineno} -> {node.func.attr}()"
                 )
     assert not offenders, (
         "路由层出现事务操作（事务边界必须留在 service）：\n"
@@ -1191,8 +1245,8 @@ def test_require_scan_is_not_vacuous() -> None:
     （`require(PERM_READ)` 解不出来，所以 18 个字面量码是对的，别拿它跟 33 比）。
     """
     specs = discover_modules()
-    calls = sum(1 for spec in specs for _ in _require_calls(MODULES_DIR / spec.name))
-    codes = {code for spec in specs for code in _required_codes(MODULES_DIR / spec.name)}
+    calls = sum(1 for spec in specs for _ in _require_calls(_module_dir(spec.name)))
+    codes = {code for spec in specs for code in _required_codes(_module_dir(spec.name))}
 
     assert calls >= 25, (
         f"只在源码里找到 {calls} 处 `require(...)` 调用（预期 ≥25）："
@@ -1268,7 +1322,7 @@ def test_version_arguments_never_use_zero_or_or_fallbacks() -> None:
     """
     problems: list[str] = []
     checked = 0
-    for path in _python_files(MODULES_DIR / "library"):
+    for path in _python_files(_module_dir("library")):
         found = _version_problems(path)
         checked += len(
             [
@@ -1351,7 +1405,7 @@ def test_outward_error_fields_never_carry_the_raw_exception() -> None:
     """
     problems: list[str] = []
     checked = 0
-    for path in _python_files(SRC):
+    for path in _all_files():
         tree = ast.parse(path.read_text(encoding="utf-8"))
         skip = _docstring_nodes(tree)
         checked += sum(
@@ -1482,8 +1536,8 @@ def test_public_code_does_not_hardcode_vendor_names() -> None:
     """
     problems: list[str] = []
     scanned = 0
-    for path in sorted(_python_files(SRC)):
-        rel = path.relative_to(SRC).as_posix()
+    for path in sorted(_all_files()):
+        rel = _rel(path).as_posix()
         if any(rel.startswith(prefix) for prefix in VENDOR_PRIVATE_DIRS):
             continue
         scanned += 1
@@ -1573,14 +1627,14 @@ def test_scope_config_keys_only_appear_in_the_declaration_files() -> None:
     而 OPS 页上的数字从此不再等于行为。
     """
     missing = sorted(
-        name for name in SCOPE_KEY_DECLARATION_FILES if not (SRC / name).is_file()
+        name for name in SCOPE_KEY_DECLARATION_FILES if _resolve_logical(name) is None
     )
     assert not missing, f"豁免清单指向不存在的文件（扫描口径变了）：{missing}"
 
     problems: list[str] = []
     scanned = 0
-    for path in sorted(_python_files(SRC)):
-        rel = path.relative_to(SRC).as_posix()
+    for path in sorted(_all_files()):
+        rel = _rel(path).as_posix()
         scanned += 1
         if rel in SCOPE_KEY_DECLARATION_FILES:
             continue

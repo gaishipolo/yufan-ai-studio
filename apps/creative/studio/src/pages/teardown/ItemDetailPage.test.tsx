@@ -1,0 +1,223 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as store from '@app/entities/teardown/model/mockStore';
+import { formatClock } from '@app/entities/teardown/model/format';
+import ItemDetailPage from './ItemDetailPage';
+
+vi.mock('@/entities/model/api/model.queries', () => ({
+  useModels: () => [
+    {
+      id: 'seedance-2.5',
+      label: 'Seedance 2.5',
+      capability: 'video',
+      provider: 'echo',
+      paramSchema: {
+        durationSec: { type: 'int', min: 5, max: 12, default: 5 },
+        aspectRatio: { type: 'enum', options: ['9:16', '16:9', '1:1'], default: '9:16' },
+      },
+      isDefault: true,
+    },
+  ],
+}));
+
+const spies = vi.hoisted(() => ({
+  updateReportTagsMutate: vi.fn(),
+  createReportMutate: vi.fn(),
+  resumeReportMutate: vi.fn(),
+  classifyMutate: vi.fn(),
+  addRemakeMutate: vi.fn(),
+  addTagMutateAsync: vi.fn(),
+  updateTagMutateAsync: vi.fn(),
+  deleteTagMutateAsync: vi.fn(),
+}));
+
+vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
+  const m = await import('@app/entities/teardown/model/mockStore');
+  return {
+    teardownKeys: {
+      report: (id: string) => ['teardown', 'report', id],
+      reports: (id: string) => ['teardown', 'reports', id],
+      item: (id: string) => ['teardown', 'item', id],
+      items: ['teardown', 'items'],
+    },
+    useCreativeItem: (id?: string) => {
+      let data: unknown;
+      try {
+        data = id ? m.getCreativeItem(id) : undefined;
+      } catch {
+        data = undefined;
+      }
+      return { data, isLoading: false, isError: false, refetch: vi.fn() };
+    },
+    useItemReports: (itemId?: string) => ({ data: itemId ? m.listReports(itemId) : [], isLoading: false, isError: false, refetch: vi.fn() }),
+    useReport: (id?: string) => {
+      let data: unknown;
+      try {
+        data = id ? m.getReport(id) : undefined;
+      } catch {
+        data = undefined;
+      }
+      return { data, isLoading: false };
+    },
+    useTemplates: () => ({ data: m.listTemplates() }),
+    useTagGroups: () => ({ data: m.listTagGroups(), isLoading: false }),
+    useProducts: () => ({ data: m.listProducts() }),
+    useCompetitors: () => ({ data: m.listCompetitors() }),
+    useRemakeItems: () => ({ data: m.listRemakeItems() }),
+    useCreateReport: () => ({ mutate: spies.createReportMutate, isPending: false }),
+    useResumeReport: () => ({ mutate: spies.resumeReportMutate, isPending: false }),
+    useClassifyCreative: () => ({ mutate: spies.classifyMutate, isPending: false }),
+    useAddRemake: () => ({ mutate: spies.addRemakeMutate, isPending: false }),
+    useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
+    useReviseReport: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useAddTag: () => ({ mutateAsync: spies.addTagMutateAsync, isPending: false }),
+    useUpdateTag: () => ({ mutateAsync: spies.updateTagMutateAsync, isPending: false }),
+    useDeleteTag: () => ({ mutateAsync: spies.deleteTagMutateAsync, isPending: false }),
+    useReportScripts: () => ({ data: [], isLoading: false, isError: false }),
+    useCreateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useUpdateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    // TeardownShell / 手机看片弹窗 hooks
+    useYoumiStatus: () => ({ data: { status: 'connected' } }),
+    useSetYoumiStatus: () => ({ mutate: vi.fn(), isPending: false }),
+    useYoumiSearch: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useYoumiPreview: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useUploadCreative: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useLanAddress: (p: string) => ({ data: { url: 'http://localhost:5173' + p, candidates: [] } }),
+  };
+});
+
+function renderDetail(itemId: string, permissions: string[] = ['*']) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
+        <MemoryRouter initialEntries={['/teardown/items/' + itemId]}>
+          <Routes>
+            <Route path="/teardown/items/:itemId" element={<ItemDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AccessProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe('视频详情与拆解报告（mock）', () => {
+  beforeEach(() => {
+    store.resetMockStore();
+    spies.updateReportTagsMutate.mockReset();
+    spies.createReportMutate.mockReset();
+    spies.resumeReportMutate.mockReset();
+    spies.classifyMutate.mockReset();
+    spies.addRemakeMutate.mockReset();
+    spies.updateReportTagsMutate.mockImplementation((vars: { reportId: string; update: Parameters<typeof store.updateReportTags>[1] }, opts?: { onSuccess?: (v: unknown) => void; onError?: (e: unknown) => void }) => {
+      try {
+        opts?.onSuccess?.(store.updateReportTags(vars.reportId, vars.update));
+      } catch (e) {
+        opts?.onError?.(e);
+      }
+    });
+    spies.createReportMutate.mockImplementation((vars: { itemId: string; templateId: string }, opts?: { onSuccess?: (v: unknown) => void }) => {
+      opts?.onSuccess?.(store.createReport(vars.itemId, vars.templateId));
+    });
+  });
+
+  it('已拆解：信息行、整条 6 块与 AI 标注、逐镜头列顺序、时间轴按镜头切块并可跳转', () => {
+    renderDetail('it-01');
+    expect(screen.getByRole('heading', { name: /【商城】-12.28-怡鸿-天火546--10.mp4/ })).toBeInTheDocument();
+    expect(screen.getByText('户外照明·天火')).toBeInTheDocument();
+    expect(screen.getByText('整条怎么搭的')).toBeInTheDocument();
+    for (const label of ['5秒钩子', '中部卖点', '尾部引导', '价格机制', '视频人群', '爆点归因']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    }
+    expect(screen.getByText('AI 猜的')).toBeInTheDocument();
+    expect(screen.getByText('AI 起草')).toBeInTheDocument();
+
+    for (const col of ['段落', '功能标签', '证明的卖点', '台词·原文/中文', '画面上的字', '画面', '场景', '人物']) {
+      expect(screen.getByRole('columnheader', { name: col })).toBeInTheDocument();
+    }
+    // 口播文案不再单独成列（并入台词列）
+    expect(screen.queryByRole('columnheader', { name: '口播文案' })).toBeNull();
+
+    const report = store.getReport('r-it-01-1');
+    const last = report.result!.shots[report.result!.shots.length - 1];
+    // 显示层分组后：镜头块一个不少（每个镜头仍可单独点击）
+    expect(screen.getAllByRole('button', { name: /^跳到镜头 \d+ / })).toHaveLength(
+      report.result!.shots.length,
+    );
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('跳到镜头 ' + last.index + ' ') }));
+    expect(screen.getByText(formatClock(last.startSec) + ' / ' + formatClock(32))).toBeInTheDocument();
+  });
+
+  it('拆解失败的详情页提供「继续拆解」，点击调用续跑接口', () => {
+    renderDetail('it-07', ['*']);
+    expect(screen.getByText('拆解失败')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '继续拆解' }));
+    expect(spies.resumeReportMutate).toHaveBeenCalledWith(
+      'r-it-07-1',
+      expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
+    );
+  });
+
+  it('只读账号不显示写与拆解操作按钮', () => {
+    renderDetail('it-06', ['teardown:read']);
+    expect(screen.queryByRole('button', { name: '改标签' })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: '重新拆解' })).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: '发送到剪辑工作台' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '加入翻拍片单' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '修订报告' })).toBeNull();
+  });
+
+  it('已拆解报告可打开修订弹窗', () => {
+    renderDetail('it-01', ['*']);
+    fireEvent.click(screen.getByRole('button', { name: '修订报告' }));
+    expect(screen.getByRole('dialog', { name: '修订报告' })).toBeInTheDocument();
+  });
+
+  it('改标签弹窗：新增标签输入框连续输入不丢焦点', async () => {
+    const user = userEvent.setup();
+    renderDetail('it-01');
+    fireEvent.click(screen.getByRole('button', { name: '改标签' }));
+    expect(screen.getByText('整条视频标签')).toBeInTheDocument();
+    const addButtons = screen.getAllByRole('button', { name: /新增标签/ });
+    fireEvent.click(addButtons[0]);
+    const input = screen.getByLabelText('新增创意形式标签名称');
+    await user.type(input, '这周爆款');
+    expect(input).toHaveValue('这周爆款');
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByText(/改写全局词表并同步本报告/)).toBeInTheDocument();
+  });
+
+  it('逐镜头功能标签可在表格里直接改并提交', () => {
+    renderDetail('it-01');
+    fireEvent.click(screen.getByRole('button', { name: '改镜头 1 功能标签' }));
+    fireEvent.click(screen.getByRole('button', { name: '效果对比' }));
+    fireEvent.click(screen.getByRole('button', { name: '确定' }));
+    expect(spies.updateReportTagsMutate).toHaveBeenCalled();
+    const call = spies.updateReportTagsMutate.mock.calls[0][0] as { reportId: string; update: { shotFunctionTags: { shotIndex: number; tagIds: string[] }[] } };
+    expect(call.reportId).toBe('r-it-01-1');
+    expect(call.update.shotFunctionTags[0].shotIndex).toBe(1);
+    expect(call.update.shotFunctionTags[0].tagIds).toEqual(expect.arrayContaining(['t-36']));
+  });
+
+  it('失败态：显示失败原因；待拆解态：选模板后开始拆解', () => {
+    renderDetail('it-07');
+    expect(screen.getByText('拆解失败')).toBeInTheDocument();
+    expect(screen.getByText(/逐镜头视觉分析调用超时/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '重新拆解' }).length).toBeGreaterThan(0);
+  });
+
+  it('待拆解：点击一键拆解 → 选择模板 → 开始拆解调用创建报告', () => {
+    renderDetail('it-06');
+    expect(screen.getByText('待拆解')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: '一键拆解' })[0]);
+    expect(screen.getByRole('dialog', { name: '选择拆解模板' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '开始拆解' }));
+    expect(spies.createReportMutate).toHaveBeenCalledTimes(1);
+    expect(spies.createReportMutate.mock.calls[0][0]).toEqual({ itemId: 'it-06', templateId: 'builtin' });
+  });
+});

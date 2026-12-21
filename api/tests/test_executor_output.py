@@ -28,6 +28,7 @@ from infra.executor_output import (
 )
 
 _SRC = Path(__file__).resolve().parent.parent / "src"
+_WORKBENCH = _SRC.parent.parent / "apps" / "workbench" / "api" / "src" / "modules"
 
 
 def test_relative_path_is_the_expected_one() -> None:
@@ -77,7 +78,7 @@ def test_drivers_and_framework_share_one_source() -> None:
     offenders: list[str] = []
     targets = [
         *_SRC.glob("modules/model_driver/drivers/*.py"),
-        _SRC / "modules" / "task" / "pipeline.py",
+        _WORKBENCH / "task" / "pipeline.py",
     ]
     for path in targets:
         source = path.read_text(encoding="utf-8")
@@ -124,7 +125,7 @@ def _code_string_literals(source: str) -> list[tuple[int, str]]:
 
 def test_framework_module_uses_the_shared_constants() -> None:
     """框架侧的落盘路径与识别正则都取自共享件，不是各自一份。"""
-    source = (_SRC / "modules" / "task" / "pipeline.py").read_text(encoding="utf-8")
+    source = (_WORKBENCH / "task" / "pipeline.py").read_text(encoding="utf-8")
 
     assert "from infra.executor_output import" in source
     assert re.search(r"_EXECUTOR_OUTPUT\s*=\s*EXECUTOR_OUTPUT_RELATIVE", source)

@@ -1,0 +1,1252 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  Download,
+  GitCompareArrows,
+  ListPlus,
+  Pause,
+  Pencil,
+  Play,
+  RotateCcw,
+  Send,
+  Smartphone,
+} from 'lucide-react';
+import {
+  Button,
+  Chip,
+  CoverImage,
+  ErrorState,
+  FormField,
+  Modal,
+  Notice,
+  Panel,
+  PanelHeader,
+  Select,
+  Skeleton,
+} from '@/shared/ui';
+import { useCan } from '@/shared/access';
+import { cn } from '@/shared/lib/cn';
+import { toast } from '@/shared/lib/toast';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import {
+  teardownKeys,
+  useAddRemake,
+  useClassifyCreative,
+  useCompetitors,
+  useCreateReport,
+  useResumeReport,
+  useCreativeItem,
+  useItemReports,
+  useProducts,
+  useRemakeItems,
+  useReport,
+  useTemplates,
+  useTagGroups,
+  useUpdateReportTags,
+} from '@app/entities/teardown/api/teardown.queries';
+import {
+  STAGE_LABEL,
+  badgeLabel,
+  exportReportCsv,
+  exportReportXls,
+  formatClock,
+  formatDateTime,
+  formatRange,
+  groupShotsBySegmentLabel,
+  mergeAdjacentSegments,
+  stageBlockClass,
+} from '@app/entities/teardown/model/format';
+import type {
+  OwnershipKind,
+  ReportShot,
+  ReportStage,
+  StructureSegment,
+  TeardownReportView,
+} from '@app/entities/teardown/model/types';
+import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import { TagEditModal } from '@app/features/teardown/ui/TagEditModal';
+import { ReportReviseModal } from '@app/features/teardown/ui/ReportReviseModal';
+import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
+import { QrAddressModal } from '@app/features/teardown/ui/QrAddressModal';
+
+const STEP_LABELS = ['分段', '转写', '翻译', '逐镜头', '综合'];
+
+const STAGE_STEP: Record<ReportStage, number> = {
+  preflight: 0,
+  probing: 0,
+  segmenting: 0,
+  transcribing: 1,
+  translating: 2,
+  visual: 3,
+  audio: 4,
+  macro: 4,
+  done: 5,
+};
+
+function langLabel(language: string): string {
+  if (language === 'zh') return '中文（自动识别）';
+  if (language === 'ja') return '日语（自动识别）';
+  if (language === 'en') return '英语（自动识别）';
+  return language.toUpperCase() + '（自动识别）';
+}
+
+const chipForm = 'inline-flex items-center rounded-xs border border-gold-line bg-warn-soft px-1.5 py-px text-meta leading-[16px] text-warn-deep';
+const chipTech = 'inline-flex items-center rounded-xs border border-primary-line bg-primary-soft px-1.5 py-px text-meta leading-[16px] text-primary-deep';
+const chipCustom = 'inline-flex items-center rounded-xs border border-line bg-panel-soft px-1.5 py-px text-meta leading-[16px] text-ink-soft';
+
+export default function ItemDetailPage() {
+  const { itemId } = useParams<{ itemId: string }>();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
+
+  const itemQ = useCreativeItem(itemId);
+  const reportsQ = useItemReports(itemId);
+  const templatesQ = useTemplates();
+  const tagGroupsQ = useTagGroups();
+  const productsQ = useProducts();
+  const competitorsQ = useCompetitors();
+  const remakeQ = useRemakeItems();
+  const canManage = useCan('teardown:manage');
+  const canAnalyze = useCan('teardown:analyze');
+  const createReport = useCreateReport();
+  const resumeReport = useResumeReport();
+  const classify = useClassifyCreative();
+  const addRemake = useAddRemake();
+  const updateTags = useUpdateReportTags();
+
+  const item = itemQ.data;
+  const reports = reportsQ.data ?? [];
+  const [selectedReportId, setSelectedReportId] = useState<string | null>(() => searchParams.get('report'));
+  const activeReportId = selectedReportId && reports.some((r) => r.id === selectedReportId)
+    ? selectedReportId
+    : item?.latestReportId ?? reports[0]?.id ?? null;
+  const reportQ = useReport(activeReportId ?? undefined);
+  const activeReport = reportQ.data ?? null;
+
+  /* 报告进入终态时，刷新视频与历史报告列表 */
+  const lastStatusRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const st = reportQ.data?.status;
+    if (st && lastStatusRef.current && lastStatusRef.current !== st && (st === 'succeeded' || st === 'failed')) {
+      void qc.invalidateQueries({ queryKey: teardownKeys.reports(itemId ?? '') });
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(itemId ?? '') });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    }
+    lastStatusRef.current = st;
+  }, [reportQ.data?.status, itemId, qc]);
+
+  /* 播放器：真实接口带签名 videoUrl 时用 <video> 播放，纯 mock 仍走原模拟播放 */
+  const duration = item?.durationSec ?? 0;
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const hasVideo = Boolean(item?.videoUrl);
+  useEffect(() => {
+    setCurrentTime(0);
+    setPlaying(false);
+  }, [itemId]);
+  useEffect(() => {
+    if (hasVideo || !playing || duration <= 0) return;
+    const timer = window.setInterval(() => {
+      setCurrentTime((prev) => Math.min(duration, prev + 0.1));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [hasVideo, playing, duration]);
+  useEffect(() => {
+    if (!hasVideo && playing && duration > 0 && currentTime >= duration) setPlaying(false);
+  }, [hasVideo, playing, currentTime, duration]);
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) {
+      setPlaying((prev) => !prev);
+      return;
+    }
+    if (video.paused) void video.play().catch(() => setPlaying(false));
+    else video.pause();
+  };
+  const seek = (sec: number) => {
+    const limit = duration || videoRef.current?.duration || 0;
+    const next = Math.max(0, Math.min(limit, sec));
+    const video = videoRef.current;
+    if (video) {
+      video.currentTime = next;
+      setCurrentTime(next);
+      void video.play().catch(() => setPlaying(false));
+      return;
+    }
+    setCurrentTime(next);
+    setPlaying(true);
+  };
+
+  /* 弹窗状态 */
+  const [analyzeOpen, setAnalyzeOpen] = useState(false);
+  const [templateId, setTemplateId] = useState('builtin');
+  const [analyzeError, setAnalyzeError] = useState('');
+  const [classifyOpen, setClassifyOpen] = useState(false);
+  const [cProductId, setCProductId] = useState('');
+  const [cOwnership, setCOwnership] = useState<OwnershipKind>('');
+  const [cCompetitorId, setCCompetitorId] = useState('');
+  const [classifyError, setClassifyError] = useState('');
+  const [tagOpen, setTagOpen] = useState(false);
+  const [reviseOpen, setReviseOpen] = useState(false);
+  const [scriptOpen, setScriptOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [editingShotTags, setEditingShotTags] = useState<number | null>(null);
+  const [shotTagDraft, setShotTagDraft] = useState<string[]>([]);
+
+  const completed = Boolean(activeReport && activeReport.status === 'succeeded' && activeReport.result);
+  const isAnalyzing = activeReport
+    ? activeReport.status === 'queued' || activeReport.status === 'running'
+    : item?.status === 'analyzing';
+  const isFailed = activeReport ? activeReport.status === 'failed' : item?.status === 'failed';
+
+  const templates = templatesQ.data ?? [];
+  const products = productsQ.data ?? [];
+  const competitors = (competitorsQ.data ?? []).filter((c) => c.status === 'active' || c.id === item?.competitorId);
+  const product = products.find((p) => p.id === item?.productId);
+  const inRemake = (remakeQ.data ?? []).some((r) => r.creativeItemId === item?.id);
+
+  const functionGroup = useMemo(() => {
+    if (!tagGroupsQ.data || !activeReport) return undefined;
+    return (
+      tagGroupsQ.data.find((g) => g.id === activeReport.templateSnapshot.shotTagGroupId) ??
+      tagGroupsQ.data.find((g) => g.purpose === 'shot')
+    );
+  }, [tagGroupsQ.data, activeReport]);
+
+  if (itemQ.isLoading) {
+    return (
+      <TeardownShell>
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-20 w-full" />
+          <div className="flex gap-4">
+            <Skeleton className="hidden h-[420px] w-[300px] lg:block" />
+            <Skeleton className="h-[420px] flex-1" />
+          </div>
+        </div>
+      </TeardownShell>
+    );
+  }
+  if (itemQ.isError || !item) {
+    return (
+      <TeardownShell>
+        <ErrorState title="视频加载失败" error={itemQ.error ?? new Error('创意视频不存在')} onRetry={() => void itemQ.refetch()} />
+      </TeardownShell>
+    );
+  }
+
+  const openAnalyze = () => {
+    setTemplateId(activeReport?.templateId ?? 'builtin');
+    setAnalyzeError('');
+    setAnalyzeOpen(true);
+  };
+
+  /* 继续拆解：仅失败报告可用，原地续跑（复用已完成的转写与逐镜头结果） */
+  const resumeAnalyze = () => {
+    if (!activeReport) return;
+    resumeReport.mutate(activeReport.id, {
+      onSuccess: () => {
+        setPlaying(false);
+        toast('已继续拆解', 'success');
+      },
+      onError: (e) => toast(e instanceof Error ? e.message : '继续拆解失败', 'error'),
+    });
+  };
+
+  const submitAnalyze = () => {
+    setAnalyzeError('');
+    createReport.mutate(
+      { itemId: item.id, templateId },
+      {
+        onSuccess: (data) => {
+          setSelectedReportId(data.id);
+          setAnalyzeOpen(false);
+          setPlaying(false);
+          toast('已开始拆解', 'success');
+        },
+        onError: (e) => setAnalyzeError(e instanceof Error ? e.message : '发起拆解失败'),
+      },
+    );
+  };
+
+  const openClassify = () => {
+    setCProductId(item.productId ?? '');
+    setCOwnership(item.ownershipKind);
+    setCCompetitorId(item.competitorId ?? '');
+    setClassifyError('');
+    setClassifyOpen(true);
+  };
+
+  const submitClassify = () => {
+    setClassifyError('');
+    if (cOwnership === 'competitor' && !cCompetitorId) {
+      setClassifyError('请选择归属竞品');
+      return;
+    }
+    classify.mutate(
+      {
+        id: item.id,
+        productId: cProductId || null,
+        ownershipKind: cOwnership,
+        competitorId: cOwnership === 'competitor' ? cCompetitorId : null,
+      },
+      {
+        onSuccess: () => {
+          toast('分类已保存', 'success');
+          setClassifyOpen(false);
+        },
+        onError: (e) => setClassifyError(e instanceof Error ? e.message : '保存失败'),
+      },
+    );
+  };
+
+  const addToRemake = () => {
+    addRemake.mutate([item.id], {
+      onSuccess: (res) => toast(res.added ? '已加入翻拍片单' : '已在翻拍片单中', 'success'),
+      onError: (e) => toast(e instanceof Error ? e.message : '加入翻拍片单失败', 'error'),
+    });
+  };
+
+  const startEditShotTags = (shot: ReportShot) => {
+    if (!functionGroup) return;
+    setEditingShotTags(shot.index);
+    setShotTagDraft(shot.functionTags.map((t) => t.tagId));
+  };
+
+  const toggleShotTag = (tagId: string) => {
+    setShotTagDraft((prev) => {
+      if (functionGroup?.selectionMode === 'single') return prev.includes(tagId) ? [] : [tagId];
+      return prev.includes(tagId) ? prev.filter((x) => x !== tagId) : [...prev, tagId];
+    });
+  };
+
+  const saveShotTags = (shotIndex: number) => {
+    if (!activeReport) return;
+    updateTags.mutate(
+      { reportId: activeReport.id, update: { shotFunctionTags: [{ shotIndex, tagIds: shotTagDraft }] } },
+      {
+        onSuccess: (updated) => {
+          qc.setQueryData(teardownKeys.report(updated.id), updated);
+          setEditingShotTags(null);
+          toast('功能标签已更新', 'success');
+        },
+        onError: (e) => toast(e instanceof Error ? e.message : '保存功能标签失败', 'error'),
+      },
+    );
+  };
+
+  const totalPct = activeReport?.progressPct ?? 0;
+  const stepIdx = activeReport ? STAGE_STEP[activeReport.stage] ?? 0 : 0;
+
+  const res = completed && activeReport?.result ? activeReport.result : null;
+  const reportSegs: StructureSegment[] = res?.structureSegments ?? [];
+  /* 显示层合并：相邻同名段落合成一段、连续同标签镜头并成色带组；底层镜头与段落数据不变 */
+  const displaySegs = mergeAdjacentSegments(reportSegs);
+  const shotGroups = res ? groupShotsBySegmentLabel(res.shots, reportSegs) : [];
+  const shotFields = activeReport?.templateSnapshot.shotFields ?? [];
+
+  return (
+    <TeardownShell>
+      {/* 顶部标题与信息行 */}
+      <div className="rounded-card border border-line bg-panel p-4">
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+          {isDesktop && (
+            <Button size="sm" variant="ghost" icon={<ArrowLeft size={14} />} onClick={() => navigate('/teardown/library')}>
+              创意库
+            </Button>
+          )}
+          <h1 className="min-w-0 flex-1 font-serif text-title font-medium leading-snug text-ink">{item.title}</h1>
+
+          {isDesktop && (
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <Button
+                size="sm"
+                icon={<GitCompareArrows size={13} />}
+                disabled={!completed || !activeReport || !canAnalyze}
+                title={!canAnalyze ? '需要拆解权限' : !completed ? '需先完成拆解' : undefined}
+                onClick={() => {
+                  if (activeReport) navigate('/teardown/compare?left=' + encodeURIComponent(activeReport.id));
+                }}
+              >
+                拆片对比
+              </Button>
+              {canAnalyze && (
+                <Button
+                  size="sm"
+                  icon={<Send size={13} />}
+                  disabled={!completed}
+                  title={!completed ? '需先完成拆解' : undefined}
+                  onClick={() => setScriptOpen(true)}
+                >
+                  发送到剪辑工作台
+                </Button>
+              )}
+              {canManage && (
+                <Button
+                  size="sm"
+                  icon={<Pencil size={13} />}
+                  disabled={!completed}
+                  title={!completed ? '需先完成拆解' : undefined}
+                  onClick={() => setReviseOpen(true)}
+                >
+                  修订报告
+                </Button>
+              )}
+              {canManage && (
+                <Button
+                  size="sm"
+                  icon={<ListPlus size={13} />}
+                  disabled={inRemake || addRemake.isPending}
+                  onClick={addToRemake}
+                >
+                  {inRemake ? '已加入翻拍片单' : '加入翻拍片单'}
+                </Button>
+              )}
+              <Button size="sm" icon={<Smartphone size={13} />} onClick={() => setQrOpen(true)}>
+                手机看片
+              </Button>
+              <div className="relative">
+                <Button size="sm" icon={<Download size={13} />} disabled={!completed} onClick={() => setExportOpen((v) => !v)} aria-haspopup="menu" aria-expanded={exportOpen}>
+                  导出表格
+                </Button>
+                {exportOpen && activeReport && (
+                  <>
+                    <div className="fixed inset-0 z-overlay" onClick={() => setExportOpen(false)} aria-hidden />
+                    <div role="menu" className="absolute right-0 top-full z-popover mt-1 w-40 rounded-lg border border-line bg-panel p-1 shadow-pop">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="block w-full rounded-md px-2.5 py-1.5 text-left text-xs text-ink-soft hover:bg-panel-soft"
+                        onClick={() => {
+                          exportReportXls(activeReport, item);
+                          setExportOpen(false);
+                        }}
+                      >
+                        Excel (.xls)
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="block w-full rounded-md px-2.5 py-1.5 text-left text-xs text-ink-soft hover:bg-panel-soft"
+                        onClick={() => {
+                          exportReportCsv(activeReport, item);
+                          setExportOpen(false);
+                        }}
+                      >
+                        CSV (.csv)
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+              {reports.length > 1 && (
+                <Select
+                  aria-label="历史报告"
+                  value={activeReportId ?? ''}
+                  options={reports.map((r) => ({
+                    value: r.id,
+                    label: r.templateName + ' · ' + formatDateTime(r.createdAt),
+                  }))}
+                  onChange={(e) => {
+                    setSelectedReportId(e.target.value);
+                    setEditingShotTags(null);
+                    setPlaying(false);
+                  }}
+                />
+              )}
+              {canAnalyze &&
+                (item.status === 'pending' ? (
+                  <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={openAnalyze}>
+                    一键拆解
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    icon={<RotateCcw size={13} />}
+                    disabled={isAnalyzing || item.status === 'importing'}
+                    onClick={openAnalyze}
+                  >
+                    {isAnalyzing ? '拆解中…' : '重新拆解'}
+                  </Button>
+                ))}
+            </div>
+          )}
+        </div>
+
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-ink-mute">
+          <span>{item.sourceLabel}</span>
+          <span>· 导入 {formatDateTime(item.createdAt)}</span>
+          {item.sourceUrl && (
+            <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="text-primary-deep underline underline-offset-2">
+              查看采集来源 ↗
+            </a>
+          )}
+          <span>· 仅作拆解参考</span>
+        </p>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-meta text-ink-soft">
+          <span className="inline-flex items-center gap-1.5">
+            产品 <Chip>{product?.name ?? '未标产品'}</Chip>
+          </span>
+          {isDesktop && canManage && (
+            <button type="button" onClick={openClassify} className="text-meta text-primary-deep underline underline-offset-2 hover:text-ink">
+              编辑分类
+            </button>
+          )}
+          <span>
+            归属 <span className="font-medium text-ink">{item.competitorName}</span>
+          </span>
+          <span className="font-mono tabular-nums">时长 {formatClock(item.durationSec)}</span>
+          <span>
+            镜头 <span className="font-mono tabular-nums">{activeReport?.result?.shots.length ?? item.shotCount}</span>
+          </span>
+          <span>
+            字数 <span className="font-mono tabular-nums">{item.wordCount}</span>
+          </span>
+          <span>
+            节奏 {item.rhythmLabel}
+            <span className="text-ink-mute">（平均 {item.rhythmAvgSec} 秒一个镜头）</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start">
+        {/* 左栏：播放器 + 口播对照 */}
+        <div className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-4 lg:w-[300px]">
+          <Panel className="p-3">
+            <div className={cn(
+              'relative aspect-[9/16] max-h-[430px] w-full overflow-hidden rounded-xl border border-line',
+              hasVideo ? 'bg-black' : 'bg-panel-soft',
+            )}>
+              {hasVideo ? (
+                <video
+                  ref={videoRef}
+                  src={item.videoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-contain"
+                  onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                  onEnded={() => setPlaying(false)}
+                >
+                  <track kind="captions" />
+                </video>
+              ) : (
+                <>
+                  <CoverImage seed={item.coverSeed} className="absolute inset-0 h-full w-full" />
+                  <div className="absolute inset-0 bg-cover-shade" />
+                  <button
+                    type="button"
+                    aria-label={playing ? '暂停' : '播放'}
+                    onClick={togglePlay}
+                    className="absolute inset-0 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                  >
+                    {!playing && (
+                      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-cta text-cta-ink shadow-float">
+                        <Play size={22} />
+                      </span>
+                    )}
+                  </button>
+                </>
+              )}
+              <span className="pointer-events-none absolute left-2 top-2 rounded-xs border border-line bg-panel/90 px-1.5 py-0.5 font-mono text-meta tabular-nums text-ink">
+                {formatClock(currentTime)} / {formatClock(duration)}
+              </span>
+            </div>
+            <div className="mt-2.5 flex items-center gap-2">
+              <Button size="sm" variant="ghost" icon={playing ? <Pause size={13} /> : <Play size={13} />} onClick={togglePlay}>
+                {playing ? '暂停' : '播放'}
+              </Button>
+              <input
+                type="range"
+                aria-label="播放进度"
+                min={0}
+                max={Math.max(duration, 1)}
+                step={0.1}
+                value={Math.min(currentTime, duration)}
+                onChange={(e) => seek(Number(e.target.value))}
+                className="min-w-0 flex-1 accent-cta"
+              />
+            </div>
+            <p className="mt-1.5 text-meta text-ink-mute">
+              识别语言：{res ? langLabel(res.transcriptLanguage) : item.language === 'zh' ? '中文（自动识别）' : langLabel(item.language)}
+              {res && res.transcriptSegments.length > 0 ? ' · 部分词级时间' : ''}
+            </p>
+          </Panel>
+
+          <Panel className="p-3.5">
+            <PanelHeader title="口播原文 / 中文对照" />
+            {res ? (
+              <>
+                {res.transcriptSegments.length === 0 ? (
+                  <p className="mb-2 text-meta text-ink-mute">未识别到口播内容</p>
+                ) : res.transcriptLanguage === 'zh' || !res.translated ? (
+                  <p className="mb-2 text-meta text-ink-mute">中文原文，无需翻译</p>
+                ) : (
+                  <p className="mb-2 text-meta text-ink-mute">已自动翻译为中文，原文保留对照</p>
+                )}
+                <div className="flex max-h-[360px] flex-col gap-1 overflow-y-auto pr-0.5">
+                  {res.transcriptSegments.map((seg, idx) => {
+                    const on = currentTime >= seg.startSec && currentTime < seg.endSec;
+                    const both = seg.original !== seg.zh;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => seek(seg.startSec)}
+                        className={cn(
+                          'rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                          on ? 'bg-primary-soft/60' : 'hover:bg-panel-soft',
+                        )}
+                      >
+                        <span className="block font-mono text-meta tabular-nums text-ink-mute">{formatClock(seg.startSec)}</span>
+                        {both && <span className="mt-0.5 block text-meta leading-relaxed text-ink-mute">{seg.original}</span>}
+                        <span className={cn('mt-0.5 block leading-relaxed', both ? 'text-meta text-ink' : 'text-xs text-ink-soft')}>
+                          {seg.zh || seg.original}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <p className="py-4 text-center text-meta text-ink-mute">拆解完成后显示口播原文与中文对照</p>
+            )}
+          </Panel>
+        </div>
+
+        {/* 右栏：状态与报告 */}
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
+          {reportQ.isLoading && activeReportId ? (
+            <Panel className="flex flex-col gap-3 p-4">
+              <Skeleton className="h-6 w-40" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-32 w-full" />
+            </Panel>
+          ) : isAnalyzing ? (
+            <Panel>
+              <PanelHeader title="拆解中" meta={totalPct + '%'} />
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-panel-soft">
+                <div className="h-full rounded-full bg-cta transition-all duration-500" style={{ width: Math.max(4, totalPct) + '%' }} />
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                {STEP_LABELS.map((label, i) => {
+                  const done = i < stepIdx;
+                  const on = i === stepIdx;
+                  return (
+                    <span key={label} className={cn('inline-flex items-center gap-1.5 text-meta', done ? 'text-ok-deep' : on ? 'font-medium text-brand-deep' : 'text-ink-mute')}>
+                      <span className={cn('h-1.5 w-1.5 rounded-full', done ? 'bg-ok' : on ? 'animate-pulse bg-brand' : 'bg-line-strong')} />
+                      {label}
+                    </span>
+                  );
+                })}
+              </div>
+              <p className="mt-3 text-meta text-ink-mute">
+                {activeReport ? '逐镜头 ' + activeReport.shotsDone + ' / ' + activeReport.shotsTotal + ' · 完成后自动显示报告' : '正在准备拆解…'}
+              </p>
+            </Panel>
+          ) : isFailed ? (
+            <Panel>
+              <PanelHeader title="拆解失败" />
+              <Notice tone="error" title="拆解没有完成">
+                {activeReport?.errorMessage || '拆解过程中出现错误，请重新拆解。'}
+              </Notice>
+              {isDesktop && canAnalyze && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Play size={13} />}
+                    disabled={resumeReport.isPending}
+                    onClick={resumeAnalyze}
+                  >
+                    {resumeReport.isPending ? '继续中…' : '继续拆解'}
+                  </Button>
+                  <Button size="sm" icon={<RotateCcw size={13} />} onClick={openAnalyze}>
+                    重新拆解
+                  </Button>
+                </div>
+              )}
+            </Panel>
+          ) : !res ? (
+            <Panel>
+              <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
+                <p className="font-serif text-title text-ink">待拆解</p>
+                {isDesktop && canAnalyze ? (
+                  <>
+                    <p className="mt-1.5 text-meta text-ink-mute">选择模板后一键开始拆解</p>
+                    <Button className="mt-4" variant="primary" icon={<Play size={14} />} onClick={openAnalyze}>
+                      一键拆解
+                    </Button>
+                  </>
+                ) : (
+                  <p className="mt-1.5 text-meta text-ink-mute">{isDesktop ? '当前账号无拆解权限' : '请在桌面端开始拆解'}</p>
+                )}
+              </div>
+            </Panel>
+          ) : (
+            <>
+              {/* 整条怎么搭的 */}
+              <Panel>
+                <PanelHeader
+                  title="整条怎么搭的"
+                  meta={res.shots.length + ' 个镜头'}
+                  actions={
+                    res.manualEdits ? (
+                      <span
+                        title={
+                          '人工修订：' +
+                          res.manualEdits.by +
+                          ' · ' +
+                          formatDateTime(res.manualEdits.at)
+                        }
+                      >
+                        <Chip tone="warn">人工修订</Chip>
+                      </span>
+                    ) : undefined
+                  }
+                />
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                  {displaySegs.map((seg, i) => (
+                    <span key={seg.key} className="inline-flex items-center gap-1.5">
+                      {i > 0 && <span className="text-meta text-ink-mute" aria-hidden>→</span>}
+                      <button
+                        type="button"
+                        onClick={() => seek(seg.startSec)}
+                        className="text-xs font-medium text-ink hover:text-primary-deep hover:underline"
+                      >
+                        {seg.label}
+                        <span className="ml-1 font-mono text-meta font-normal tabular-nums text-ink-mute">
+                          ({formatRange(seg.startSec, seg.endSec)})
+                        </span>
+                      </button>
+                    </span>
+                  ))}
+                </div>
+
+                <div className="mt-3 overflow-x-auto">
+                  <div className="flex h-10 min-w-[420px] items-stretch gap-1 rounded-lg border border-line bg-panel-soft/60 p-1">
+                    {shotGroups.map((group) => (
+                      <div
+                        key={group.key}
+                        style={{ flexGrow: group.span, flexBasis: 0 }}
+                        aria-label={'段落色带 ' + group.label + '（' + group.blocks.length + ' 个镜头）'}
+                        className={cn(
+                          'relative flex min-w-0 items-stretch overflow-hidden rounded-sm border',
+                          stageBlockClass(group.stage),
+                        )}
+                      >
+                        <span className="pointer-events-none absolute inset-0 z-10 flex items-center overflow-hidden px-1.5">
+                          <span className="truncate text-meta leading-8">{group.label}</span>
+                        </span>
+                        {group.blocks.map((block, i) => {
+                          const on =
+                            currentTime >= block.shot.startSec &&
+                            currentTime < block.shot.endSec;
+                          return (
+                            <button
+                              key={block.shot.index}
+                              type="button"
+                              onClick={() => seek(block.shot.startSec)}
+                              style={{ flexGrow: block.span, flexBasis: 0 }}
+                              title={
+                                '镜 ' +
+                                block.shot.index +
+                                ' · ' +
+                                formatRange(block.shot.startSec, block.shot.endSec) +
+                                ' · ' +
+                                block.label +
+                                (block.stage ? ' · ' + STAGE_LABEL[block.stage] : '')
+                              }
+                              aria-label={'跳到镜头 ' + block.shot.index + ' ' + block.label}
+                              className={cn(
+                                'min-w-0 px-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                                i > 0 && 'border-l border-line',
+                                on && 'bg-panel/50 ring-2 ring-inset ring-primary/70',
+                              )}
+                            />
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-ink-mute">
+                  {(['opening', 'middle', 'ending'] as const).map((st) => (
+                    <span key={st} className="inline-flex items-center gap-1">
+                      <span className={cn('h-2.5 w-3.5 rounded-xs border', stageBlockClass(st))} />
+                      {STAGE_LABEL[st]}
+                    </span>
+                  ))}
+                  <span>块宽 = 镜头时长，点一下跳过去</span>
+                </div>
+
+                <div className="mt-4 flex flex-col gap-2.5 border-t border-line-soft pt-3.5">
+                  {res.videoFields.map((field) => (
+                    <div key={field.key} className="grid grid-cols-1 gap-1 sm:grid-cols-[92px_1fr] sm:gap-3">
+                      <p className="text-meta leading-6 text-ink-mute sm:text-xs">{field.label}</p>
+                      <div className="min-w-0">
+                        {field.value === null ? (
+                          <span className="text-meta text-ink-mute">未识别</span>
+                        ) : Array.isArray(field.value) ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {field.value.map((v, i) => (
+                              <span
+                                key={i}
+                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel-soft px-2 py-0.5 text-meta text-ink-soft"
+                              >
+                                <span className="font-mono text-gold-deep">{i + 1}</span>
+                                {v}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink-soft">{field.value}</p>
+                        )}
+                        {badgeLabel(field.badge) && (
+                          <span className="ml-2 inline-flex items-center rounded-xs border border-gold-line bg-warn-soft px-1.5 py-px align-middle text-meta text-warn-deep">
+                            {badgeLabel(field.badge)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {res.warnings.length > 0 && (
+                  <Notice tone="warning" className="mt-3">
+                    {res.warnings.join('；')}
+                  </Notice>
+                )}
+              </Panel>
+
+              {/* 标签 */}
+              <Panel>
+                <PanelHeader
+                  title="标签"
+                  meta="按这些标签在创意库里筛一批"
+                  actions={
+                    isDesktop && canManage ? (
+                      <Button size="sm" onClick={() => setTagOpen(true)}>
+                        改标签
+                      </Button>
+                    ) : undefined
+                  }
+                />
+                <div className="flex flex-col gap-2">
+                  <TagRow
+                    label="创意形式"
+                    empty="—"
+                    tags={res.videoTags.filter((g) => g.groupId === 'g-form').flatMap((g) => g.tags)}
+                    cls={chipForm}
+                  />
+                  <div className="grid grid-cols-[68px_1fr] items-start gap-2">
+                    <span className="text-meta leading-6 text-ink-mute">手法</span>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      {(['g-tech-open', 'g-tech-mid', 'g-tech-end'] as const).map((gid) => {
+                        const g = res.videoTags.find((x) => x.groupId === gid);
+                        const sub = gid === 'g-tech-open' ? '开头' : gid === 'g-tech-mid' ? '中段' : '结尾';
+                        return (
+                          <span key={gid} className="inline-flex flex-wrap items-center gap-1">
+                            <span className="text-meta text-ink-mute">{sub}：</span>
+                            {g && g.tags.length > 0 ? (
+                              g.tags.map((t) => (
+                                <span key={t.tagId} className={chipTech}>
+                                  {t.name}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-meta text-ink-mute">—</span>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <TagRow
+                    label="自定义"
+                    empty="没有（在改标签里随手加，比如：这周爆款、要仿）"
+                    tags={res.videoTags.filter((g) => g.groupId === 'g-custom').flatMap((g) => g.tags)}
+                    cls={chipCustom}
+                  />
+                </div>
+              </Panel>
+
+              {/* 逐镜头 */}
+              <Panel>
+                <PanelHeader title="逐镜头" meta={isDesktop ? '段落、功能标签拆错了直接改；点一行视频跳到那里' : '点一行跳到对应时间'} />
+                {isDesktop ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[1180px] border-collapse text-left">
+                      <thead>
+                        <tr className="border-b border-line bg-panel-soft/60 text-meta text-ink-mute">
+                          <th className="sticky left-0 z-media w-10 bg-panel-soft px-2 py-2 text-center font-medium">#</th>
+                          <th className="w-14 px-2 py-2 font-medium">截图</th>
+                          <th className="w-24 px-2 py-2 font-medium">时间</th>
+                          <th className="w-24 px-2 py-2 font-medium">段落</th>
+                          <th className="w-36 px-2 py-2 font-medium">功能标签</th>
+                          <th className="w-36 px-2 py-2 font-medium">证明的卖点</th>
+                          <th className="min-w-[180px] px-2 py-2 font-medium">台词·原文/中文</th>
+                          <th className="w-28 px-2 py-2 font-medium">画面上的字</th>
+                          {shotFields.map((f) => (
+                            <th key={f.key} className="min-w-[120px] px-2 py-2 font-medium">
+                              {f.label}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {res.shots.map((shot) => {
+                          const seg = reportSegs.find((s) => s.index === shot.segmentIndex);
+                          const on = currentTime >= shot.startSec && currentTime < shot.endSec;
+                          const both = shot.transcriptOriginal !== shot.transcriptZh;
+                          return (
+                            <tr
+                              key={shot.index}
+                              onClick={(e) => {
+                                if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+                                seek(shot.startSec);
+                              }}
+                              className={cn('cursor-pointer border-b border-line-soft align-top transition-colors last:border-b-0', on ? 'bg-primary-soft/30' : 'hover:bg-panel-soft/40')}
+                            >
+                              <td className="sticky left-0 z-media bg-panel px-2 py-2.5 text-center font-mono text-meta tabular-nums text-ink-soft">{shot.index}</td>
+                              <td className="px-2 py-2.5">
+                                {shot.keyframeUrl ? (
+                                  <img
+                                    src={shot.keyframeUrl}
+                                    alt={'镜头 ' + shot.index + ' 关键帧'}
+                                    className="h-12 w-9 rounded-md border border-line-soft object-cover"
+                                  />
+                                ) : (
+                                  <CoverImage seed={shot.keyframeSeed} className="h-12 w-9 rounded-md" />
+                                )}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-2.5 font-mono text-meta tabular-nums text-ink-soft">{formatRange(shot.startSec, shot.endSec)}</td>
+                              <td className="px-2 py-2.5">
+                                <span className={cn('inline-flex items-center rounded-xs border px-1.5 py-px text-meta', stageBlockClass(seg?.stage ?? null))}>
+                                  {seg?.label || '未命名'}
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5">
+                                {editingShotTags === shot.index ? (
+                                  <div className="flex flex-col gap-1.5">
+                                    {functionGroup ? (
+                                      <div className="flex flex-wrap gap-1">
+                                        {functionGroup.tags.map((t) => {
+                                          const onTag = shotTagDraft.includes(t.id);
+                                          return (
+                                            <button
+                                              key={t.id}
+                                              type="button"
+                                              aria-pressed={onTag}
+                                              onClick={() => toggleShotTag(t.id)}
+                                              className={cn(
+                                                'rounded-xs border px-1.5 py-0.5 text-meta transition-colors',
+                                                onTag ? 'border-primary bg-primary text-white' : 'border-line bg-panel text-ink-soft hover:border-primary/50',
+                                              )}
+                                            >
+                                              {t.name}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    ) : (
+                                      <span className="text-meta text-ink-mute">模板未启用功能标签组</span>
+                                    )}
+                                    <div className="flex items-center gap-1">
+                                      <Button size="sm" variant="primary" loading={updateTags.isPending} disabled={!functionGroup} onClick={() => saveShotTags(shot.index)}>
+                                        确定
+                                      </Button>
+                                      <Button size="sm" variant="ghost" onClick={() => setEditingShotTags(null)}>
+                                        取消
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {shot.functionTags.length === 0 ? (
+                                      <span className="text-meta text-ink-mute">—</span>
+                                    ) : (
+                                      shot.functionTags.map((t) => <Chip key={t.tagId}>{t.name}</Chip>)
+                                    )}
+                                    {canManage && (
+                                      <button
+                                        type="button"
+                                        aria-label={'改镜头 ' + shot.index + ' 功能标签'}
+                                        disabled={!functionGroup}
+                                        title={functionGroup ? '改功能标签' : '模板未启用功能标签组'}
+                                        onClick={() => startEditShotTags(shot)}
+                                        className="inline-flex h-5 w-5 items-center justify-center rounded-full text-ink-mute hover:bg-panel-soft hover:text-ink disabled:opacity-30"
+                                      >
+                                        <Pencil size={11} />
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-2 py-2.5 text-meta leading-relaxed text-ink-soft">{shot.provenSellingPoints || <span className="text-ink-mute">—</span>}</td>
+                              <td className="px-2 py-2.5 text-meta leading-relaxed">
+                                {both && <span className="block text-ink-mute">{shot.transcriptOriginal}</span>}
+                                <span className="block text-ink-soft">{shot.transcriptZh || shot.transcriptOriginal || '—'}</span>
+                              </td>
+                              <td className="px-2 py-2.5">
+                                {shot.onScreenText.length === 0 ? (
+                                  <span className="text-meta text-ink-mute">—</span>
+                                ) : (
+                                  <div className="flex flex-wrap gap-1">
+                                    {shot.onScreenText.map((t, i) => (
+                                      <Chip key={i}>{t}</Chip>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                              {shotFields.map((f) => (
+                                <td key={f.key} className="px-2 py-2.5 text-meta leading-relaxed text-ink-soft">
+                                  {shot.fields[f.key] || <span className="text-ink-mute">—</span>}
+                                </td>
+                              ))}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2.5">
+                    {res.shots.map((shot) => {
+                      const seg = reportSegs.find((s) => s.index === shot.segmentIndex);
+                      const on = currentTime >= shot.startSec && currentTime < shot.endSec;
+                      const both = shot.transcriptOriginal !== shot.transcriptZh;
+                      return (
+                        <button
+                          key={shot.index}
+                          type="button"
+                          onClick={() => seek(shot.startSec)}
+                          className={cn(
+                            'rounded-xl border p-3 text-left transition-colors',
+                            on ? 'border-primary-line bg-primary-soft/30' : 'border-line-soft bg-panel hover:bg-panel-soft/50',
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            {shot.keyframeUrl ? (
+                              <img
+                                src={shot.keyframeUrl}
+                                alt={'镜头 ' + shot.index + ' 关键帧'}
+                                className="h-14 w-10 shrink-0 rounded-md border border-line-soft object-cover"
+                              />
+                            ) : (
+                              <CoverImage seed={shot.keyframeSeed} className="h-14 w-10 shrink-0 rounded-md" />
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-mono text-meta tabular-nums text-ink-mute">
+                                镜 {shot.index} · {formatRange(shot.startSec, shot.endSec)}
+                              </p>
+                              <span className={cn('mt-1 inline-flex items-center rounded-xs border px-1.5 py-px text-meta', stageBlockClass(seg?.stage ?? null))}>
+                                {seg?.label || '未命名'}
+                              </span>
+                            </div>
+                          </div>
+                          <dl className="mt-2.5 flex flex-col gap-1.5 text-meta leading-relaxed">
+                            {shot.functionTags.length > 0 && (
+                              <div className="flex gap-2">
+                                <dt className="w-16 shrink-0 text-ink-mute">功能标签</dt>
+                                <dd className="flex flex-wrap gap-1">
+                                  {shot.functionTags.map((t) => (
+                                    <Chip key={t.tagId}>{t.name}</Chip>
+                                  ))}
+                                </dd>
+                              </div>
+                            )}
+                            {shot.provenSellingPoints && (
+                              <div className="flex gap-2">
+                                <dt className="w-16 shrink-0 text-ink-mute">证明卖点</dt>
+                                <dd className="min-w-0 flex-1 text-ink-soft">{shot.provenSellingPoints}</dd>
+                              </div>
+                            )}
+                            <div className="flex gap-2">
+                              <dt className="w-16 shrink-0 text-ink-mute">台词</dt>
+                              <dd className="min-w-0 flex-1">
+                                {both && <span className="block text-ink-mute">{shot.transcriptOriginal}</span>}
+                                <span className="block text-ink-soft">{shot.transcriptZh || shot.transcriptOriginal || '—'}</span>
+                              </dd>
+                            </div>
+                            {shot.onScreenText.length > 0 && (
+                              <div className="flex gap-2">
+                                <dt className="w-16 shrink-0 text-ink-mute">画面上的字</dt>
+                                <dd className="flex flex-wrap gap-1">
+                                  {shot.onScreenText.map((t, i) => (
+                                    <Chip key={i}>{t}</Chip>
+                                  ))}
+                                </dd>
+                              </div>
+                            )}
+                            {shotFields.map((f) =>
+                              shot.fields[f.key] ? (
+                                <div key={f.key} className="flex gap-2">
+                                  <dt className="w-16 shrink-0 text-ink-mute">{f.label}</dt>
+                                  <dd className="min-w-0 flex-1 text-ink-soft">{shot.fields[f.key]}</dd>
+                                </div>
+                              ) : null,
+                            )}
+                          </dl>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </Panel>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* 选择模板 / 开始拆解 */}
+      <Modal open={analyzeOpen} onClose={() => setAnalyzeOpen(false)} title="选择拆解模板" width={460}>
+        <div className="flex flex-col gap-3 p-4.5">
+          <FormField label="拆解模板" htmlFor="analyze-template">
+            <Select
+              id="analyze-template"
+              block
+              className="bg-panel"
+              value={templateId}
+              options={templates.map((t) => ({ value: t.id, label: t.name + (t.builtIn ? '（内置）' : ' · 第 ' + t.revision + ' 版') }))}
+              onChange={(e) => setTemplateId(e.target.value)}
+            />
+          </FormField>
+          <Notice tone="info">会调用模型生成拆解结果并产生费用；完成后在详情页显示报告。</Notice>
+          {analyzeError && <Notice tone="error">{analyzeError}</Notice>}
+          <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
+            <Button size="sm" variant="ghost" onClick={() => setAnalyzeOpen(false)}>
+              取消
+            </Button>
+            <Button size="sm" variant="primary" loading={createReport.isPending} disabled={!templateId} onClick={submitAnalyze}>
+              开始拆解
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* 编辑分类 */}
+      <Modal open={classifyOpen} onClose={() => setClassifyOpen(false)} title="编辑分类" width={460}>
+        <div className="flex flex-col gap-3 p-4.5">
+          <FormField label="产品标签" htmlFor="classify-product">
+            <Select
+              id="classify-product"
+              block
+              className="bg-panel"
+              value={cProductId}
+              options={[{ value: '', label: '未标产品' }, ...products.map((p) => ({ value: p.id, label: p.name }))]}
+              onChange={(e) => setCProductId(e.target.value)}
+            />
+          </FormField>
+          <FormField label="归属" htmlFor="classify-ownership">
+            <Select
+              id="classify-ownership"
+              block
+              className="bg-panel"
+              value={cOwnership === 'competitor' ? 'competitor' : cOwnership}
+              options={[
+                { value: '', label: '未设归属' },
+                { value: 'self', label: '我方' },
+                { value: 'competitor', label: '竞品' },
+              ]}
+              onChange={(e) => setCOwnership(e.target.value as OwnershipKind)}
+            />
+          </FormField>
+          {cOwnership === 'competitor' && (
+            <FormField label="归属竞品" htmlFor="classify-competitor" required>
+              <Select
+                id="classify-competitor"
+                block
+                className="bg-panel"
+                value={cCompetitorId}
+                options={[{ value: '', label: '选择竞品' }, ...competitors.map((c) => ({ value: c.id, label: c.name }))]}
+                onChange={(e) => setCCompetitorId(e.target.value)}
+              />
+            </FormField>
+          )}
+          {classifyError && <Notice tone="error">{classifyError}</Notice>}
+          <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
+            <Button size="sm" variant="ghost" onClick={() => setClassifyOpen(false)}>
+              取消
+            </Button>
+            <Button size="sm" variant="primary" loading={classify.isPending} onClick={submitClassify}>
+              保存
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {activeReport && completed && (
+        <>
+          <TagEditModal
+            open={tagOpen}
+            onClose={() => setTagOpen(false)}
+            report={activeReport}
+            onSaved={(updated: TeardownReportView) => {
+              qc.setQueryData(teardownKeys.report(updated.id), updated);
+            }}
+          />
+          {reviseOpen && (
+            <ReportReviseModal
+              open={reviseOpen}
+              onClose={() => setReviseOpen(false)}
+              report={activeReport}
+              onSaved={(updated: TeardownReportView) => {
+                qc.setQueryData(teardownKeys.report(updated.id), updated);
+              }}
+            />
+          )}
+          <ScriptModal
+            open={scriptOpen}
+            onClose={() => setScriptOpen(false)}
+            reportId={activeReport.id}
+            defaultDurationSec={item.durationSec}
+          />
+        </>
+      )}
+
+      <QrAddressModal
+        open={qrOpen}
+        onClose={() => setQrOpen(false)}
+        title="手机看片"
+        path={'/teardown/items/' + item.id + (activeReportId ? '?report=' + encodeURIComponent(activeReportId) : '')}
+      />
+    </TeardownShell>
+  );
+}
+
+function TagRow({
+  label,
+  tags,
+  empty,
+  cls,
+}: {
+  label: string;
+  tags: { tagId: string; name: string }[];
+  empty: string;
+  cls: string;
+}) {
+  return (
+    <div className="grid grid-cols-[68px_1fr] items-start gap-2">
+      <span className="text-meta leading-6 text-ink-mute">{label}</span>
+      {tags.length === 0 ? (
+        <span className="text-meta leading-6 text-ink-mute">{empty}</span>
+      ) : (
+        <div className="flex flex-wrap gap-1">
+          {tags.map((t) => (
+            <span key={t.tagId} className={cls}>
+              {t.name}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

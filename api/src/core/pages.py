@@ -103,6 +103,7 @@ class PageCatalog:
         self._by_route: dict[str, str] = {}
         self._by_api: dict[str, tuple[str, ...]] = {}
         self._by_page: dict[str, tuple[str, ...]] = {}
+        self._dangling: set[tuple[str, str]] = set()
 
     def declare(self, *specs: PageSpec) -> None:
         for spec in specs:
@@ -124,20 +125,28 @@ class PageCatalog:
             self._specs[spec.code] = spec
             self._by_route[spec.route] = spec.code
 
-    def bind(self, specs: Iterable[PermissionSpec]) -> None:
+    def bind(self, specs: Iterable[PermissionSpec], *, allow_missing: bool = False) -> None:
         """按接口侧的 `pages=` 重建双向索引（整份重建，幂等）。
 
         为什么整份重建：装配是逐模块的，增量维护容易在「后声明的接口也要出现在
         先声明的页面的清单里」这一步漏掉，而漏掉的后果是**静默少门控一条接口**。
 
-        未知页面码在启动期直接报错：写错一个 slug 的后果是这条接口永远不生效
+        未知页面码默认在启动期直接报错：写错一个 slug 的后果是这条接口永远不生效
         （或永远生效），两种都不该等到用户点了才发现。
+
+        `allow_missing=True` 用于按产品装配：公共模块的接口可能同时挂在另一个产品的
+        页面上（如 `library:read` 也挂在模板封装页），本产品没有那一页时只跳过该绑定，
+        记录到 `dangling_pages()` 供自检；产品自己声明错的页面码仍由全量测试拦住。
         """
         by_api: dict[str, list[str]] = {}
         by_page: dict[str, list[str]] = {}
+        self._dangling = set()
         for spec in specs:
             for page in spec.pages:
                 if page not in self._specs:
+                    if allow_missing:
+                        self._dangling.add((spec.code, page))
+                        continue
                     raise RegistryError(
                         f"权限点 {spec.code!r} 声明的页面 {page!r} 不存在："
                         "检查 PermissionSpec.pages 里的页面码，或该页面是否已被删除"
@@ -197,12 +206,17 @@ class PageCatalog:
             )
         return tuple(out)
 
+    def dangling_pages(self) -> frozenset[tuple[str, str]]:
+        """绑定过但本产品没有声明的页面（接口码, 页面码）。"""
+        return frozenset(self._dangling)
+
     def clear(self) -> None:
         """仅测试使用。"""
         self._specs.clear()
         self._by_route.clear()
         self._by_api.clear()
         self._by_page.clear()
+        self._dangling.clear()
 
     # ------------------------------------------------------------------ 门控
     def gate(self, granted: frozenset[str] | set[str]) -> set[str]:
