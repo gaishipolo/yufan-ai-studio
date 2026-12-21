@@ -168,7 +168,7 @@ class TaskListQuery(CamelModel):
     """列表筛选条件（service 入参，router 负责从 query string 组装）。"""
 
     status: TaskStatusFilter = Field(default=TaskStatusFilter.ALL, description="状态筛选")
-    keyword: str = Field(default="", description="标题 / 模型 / ID 模糊搜索")
+    keyword: str = Field(default="", description="标题 / 模型 / ID / 归属人 模糊搜索")
     sort: TaskSort = Field(default=TaskSort.CREATED_DESC, description="排序方式")
     scope: TaskScope = Field(
         default=TaskScope.MINE, description="数据范围：mine 我 / team 团队 / all 全站"

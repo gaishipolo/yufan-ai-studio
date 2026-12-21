@@ -475,3 +475,84 @@ async def test_feed_video_cancelled_group_and_tab(client: TestClient) -> None:
         async with get_session_factory()() as session:
             await session.execute(delete(VideoTask).where(VideoTask.id == task_id))
             await session.commit()
+
+async def test_feed_keyword_matches_owner_name(client: TestClient) -> None:
+    """按归属人搜：视频认快照名 + 账号当前显示名/用户名，生图认当前显示名/用户名。"""
+    from sqlalchemy import delete
+
+    tag = uuid.uuid4().hex[:6]
+    old_name = f"旧昵称{tag}"
+    image_id = ""
+    async with get_session_factory()() as session:
+        tasks = [
+            # 改过名的账号：历史任务保留建任务时的旧昵称快照（改名不回填）
+            VideoTask(
+                title=f"改名前的视频{tag}",
+                prompt="归属搜索",
+                status=TaskStatus.COMPLETED.value,
+                model="Seedance 2.5",
+                author_id=ADMIN,
+                author_name=old_name,
+            ),
+            # 早期任务作者名快照为空：只能靠账号当前显示名/用户名解析
+            VideoTask(
+                title=f"空快照视频{tag}",
+                prompt="归属搜索",
+                status=TaskStatus.COMPLETED.value,
+                model="Seedance 2.5",
+                author_id=ADMIN,
+                author_name="",
+            ),
+        ]
+        image = ImageJob(
+            name=f"无关图名{tag}",
+            prompt="无关图提示词",
+            size="1024x1024",
+            count=1,
+            status=STATUS_SUCCEEDED,
+            model="生图模型",
+            owner_id=ADMIN,
+            output_url="images/owner-search.png",
+        )
+        session.add_all([*tasks, image])
+        await session.flush()
+        video_ids = [task.id for task in tasks]
+        image_id = image.id
+        await session.commit()
+
+    try:
+        url = f"{API}/tasks/feed"
+
+        def video_ids_for(keyword: str) -> set[str]:
+            data = client.get(
+                url, params={"pageSize": 100, "source": "video", "keyword": keyword}
+            ).json()["data"]
+            return {item["id"] for item in data["items"]}
+
+        # 旧昵称快照仍可搜到（任务卡片上显示的就是它）
+        assert video_ids[0] in video_ids_for(old_name)
+        # 当前显示名（u_001 = 老大）要能搜到改名前的旧快照任务和空快照任务
+        assert set(video_ids) <= video_ids_for("老大")
+        # 用户名同样能搜到（与 user_names 的显示名回退口径一致）
+        assert set(video_ids) <= video_ids_for("admin")
+
+        def image_ids_for(keyword: str) -> set[str]:
+            data = client.get(
+                url, params={"pageSize": 100, "source": "image", "keyword": keyword}
+            ).json()["data"]
+            return {item["id"] for item in data["items"]}
+
+        # 生图：表里只有 owner_id，按用户目录的显示名（u_001 = 老大）/用户名命中
+        assert image_id in image_ids_for("老大")
+        assert image_id in image_ids_for("admin")
+
+        # 不存在的归属人不能退化成「不过滤」：原有字段也不含它 → 0 条
+        data = client.get(
+            url, params={"pageSize": 100, "source": "image", "keyword": f"无人{tag}"}
+        ).json()["data"]
+        assert data["total"] == 0
+    finally:
+        async with get_session_factory()() as session:
+            await session.execute(delete(VideoTask).where(VideoTask.id.in_(video_ids)))
+            await session.execute(delete(ImageJob).where(ImageJob.id == image_id))
+            await session.commit()

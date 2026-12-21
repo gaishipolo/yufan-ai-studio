@@ -1244,7 +1244,7 @@ Authorization: Bearer <accessToken>
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `status` | query | `TaskStatusFilter` | 否 | 状态筛选 |
-| `keyword` | query | `string` | 否 | 标题 / 模型 / ID 模糊搜索 |
+| `keyword` | query | `string` | 否 | 标题 / 模型 / ID / 归属人 模糊搜索 |
 | `sort` | query | `TaskSort` | 否 | 排序 |
 | `scope` | query | `TaskScope` | 否 | 数据范围 |
 | `onlyAuthorized` | query | `boolean` | 否 | 仅显示可下载任务 |

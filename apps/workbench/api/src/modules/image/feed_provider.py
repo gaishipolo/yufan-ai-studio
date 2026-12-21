@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy import and_, case, func, literal, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.ports.generation_feed import (
     GenerationFeedPage,
@@ -21,7 +22,7 @@ from core.ports.generation_feed import (
     GenerationFeedStats,
     ImageFeedItem,
 )
-from core.ports.org_directory import user_names
+from core.ports.org_directory import user_ids_matching, user_names
 from db.session import get_session_factory
 from generation.spec import (
     STATUS_FAILED,
@@ -46,7 +47,9 @@ _GROUP = case(
 _GROUPS = ("running", "completed", "failed", "attention")
 
 
-def _conditions(query: GenerationFeedQuery) -> list[Any]:
+async def _conditions(
+    session: AsyncSession, query: GenerationFeedQuery
+) -> list[Any]:
     """范围 / 关键词 / 只看成图：统计与列表共用同一套 where，避免两个数字。"""
     # 任务中心只展示用户自己的生图作业：模板截帧候选（purpose='frame_candidate'）
     # 是内部作业，不进生图历史，也不该以一条条独立任务刷屏（与 ImageService.list_jobs 同口径）。
@@ -60,6 +63,10 @@ def _conditions(query: GenerationFeedQuery) -> list[Any]:
     keyword = query.keyword.strip()
     if keyword:
         pattern = f"%{keyword}%"
+        # 归属人：生图记录里只有 owner_id，名字在身份模块；按显示名/用户名
+        # 解析成 id 集合再并进同一条 OR，统计与列表共用这套条件。
+        owner_ids = await user_ids_matching(session, keyword)
+        owner_terms = [ImageJob.owner_id.in_(owner_ids)] if owner_ids else []
         conditions.append(
             or_(
                 ImageJob.name.ilike(pattern),
@@ -67,6 +74,7 @@ def _conditions(query: GenerationFeedQuery) -> list[Any]:
                 ImageJob.model.ilike(pattern),
                 ImageJob.id.ilike(pattern),
                 ImageJob.external_id.ilike(pattern),
+                *owner_terms,
             )
         )
     return conditions
@@ -95,11 +103,10 @@ def _sort(stmt: Any, sort: str) -> Any:
 
 async def read_generation_feed(query: GenerationFeedQuery) -> GenerationFeedPage:
     """查库 → 统计 → 候选；`limit=0` 时只回统计与总数，不装配条目。"""
-    base = _conditions(query)
-    status_condition = _status_condition(query.status)
-    filtered = [*base, status_condition] if status_condition is not None else base
-
     async with get_session_factory()() as session:
+        base = await _conditions(session, query)
+        status_condition = _status_condition(query.status)
+        filtered = [*base, status_condition] if status_condition is not None else base
         stat_stmt = select(_GROUP, func.count()).where(*base).group_by(_GROUP)
         rows = (await session.execute(stat_stmt)).all()
         stats = GenerationFeedStats()

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from modules.identity.models import Group, GroupMember, User
@@ -54,3 +54,20 @@ class IdentityOrgDirectory:
             user_id: (display_name or username)
             for user_id, display_name, username in rows.all()
         }
+
+    async def user_ids_matching(
+        self, session: AsyncSession, keyword: str
+    ) -> Sequence[str]:
+        text = keyword.strip()
+        if not text:
+            return []
+        pattern = f"%{text}%"
+        rows = await session.scalars(
+            select(User.id).where(
+                or_(
+                    User.display_name.ilike(pattern),
+                    User.username.ilike(pattern),
+                )
+            )
+        )
+        return list(rows)

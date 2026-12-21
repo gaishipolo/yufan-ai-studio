@@ -94,4 +94,12 @@ describe('任务筛选条 · 标签入口', () => {
     rerender(<TaskFilterBar {...props({ total: 1234 })} />);
     expect(screen.getByText('1234', { selector: 'span' })).toHaveClass('w-[4ch]');
   });
+
+  it('搜索框提示里写明可按归属人搜索', () => {
+    render(<TaskFilterBar {...props()} />);
+    expect(screen.getByLabelText('搜索任务')).toHaveAttribute(
+      'placeholder',
+      expect.stringContaining('归属人'),
+    );
+  });
 });

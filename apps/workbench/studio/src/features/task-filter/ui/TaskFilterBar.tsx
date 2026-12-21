@@ -88,7 +88,7 @@ export function TaskFilterBar({
     <div className="flex flex-wrap items-center gap-2">
       <SearchInput
         aria-label="搜索任务"
-        placeholder="搜索名称 / 模型 / 任务 ID"
+        placeholder="搜索名称 / 模型 / 任务 ID / 归属人"
         value={keyword}
         onChange={event => onKeywordChange(event.target.value)}
         wrapperClassName="w-full sm:w-[260px]"

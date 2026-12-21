@@ -49,6 +49,7 @@ __all__ = [
     "has_org_directory",
     "register_org_directory",
     "reset_org_directory",
+    "user_ids_matching",
     "user_names",
 ]
 
@@ -77,6 +78,16 @@ class OrgDirectory(Protocol):
 
         小组库列表要显示「这是谁上传的」，共享申请要显示申请人与审核人。
         只给 id 会逼调用方另开一条注入口，或者在自己的 SQL 里 join 别人的表。
+        """
+        ...
+
+    async def user_ids_matching(
+        self, session: AsyncSession, keyword: str
+    ) -> Sequence[str]:
+        """按显示名或用户名模糊匹配用户 id（大小写不敏感）。
+
+        任务中心按归属人搜索时，生图记录里只有 owner_id；名字由身份模块解析成
+        id 集合返回，调用方不用 join 别人的表。
         """
         ...
 
@@ -127,3 +138,14 @@ async def user_names(session: AsyncSession, user_ids: Sequence[str]) -> dict[str
     if impl is None:
         return {}
     return dict(await impl.user_names(session, wanted))
+
+
+async def user_ids_matching(session: AsyncSession, keyword: str) -> list[str]:
+    """关键字 → 模糊匹配的用户 id 列表。未注册实现时返回空列表（中性值）。"""
+    text = keyword.strip()
+    if not text:
+        return []
+    impl = _directory.single()
+    if impl is None:
+        return []
+    return list(await impl.user_ids_matching(session, text))

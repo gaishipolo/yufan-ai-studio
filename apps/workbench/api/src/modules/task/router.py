@@ -93,7 +93,9 @@ async def list_tasks(
     task_status: Annotated[
         TaskStatusFilter, Query(alias="status", description="状态筛选")
     ] = TaskStatusFilter.ALL,
-    keyword: Annotated[str, Query(max_length=100, description="标题 / 模型 / ID 模糊搜索")] = "",
+    keyword: Annotated[
+        str, Query(max_length=100, description="标题 / 模型 / ID / 归属人 模糊搜索")
+    ] = "",
     sort: Annotated[TaskSort, Query(description="排序")] = TaskSort.CREATED_DESC,
     scope: Annotated[TaskScope, Query(description="数据范围")] = TaskScope.MINE,
     only_authorized: Annotated[

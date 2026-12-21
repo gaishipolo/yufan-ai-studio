@@ -634,7 +634,7 @@ class TaskService:
         tag_asset_ids = (
             await self.tag_asset_ids(actor, query.tag_id) if query.tag_id else None
         )
-        return self.repo.base_query(query, actor, tag_asset_ids=tag_asset_ids)
+        return await self.repo.base_query(query, actor, tag_asset_ids=tag_asset_ids)
 
     async def list_tasks(
         self, actor: CurrentUser, query: TaskListQuery, page: PageParams
@@ -663,7 +663,7 @@ class TaskService:
         只按 scope 收窄（复用 `base_query` 的降级规则），不受状态/来源/关键词影响；
         只查引用索引，不碰生图表。整条链路两次批量查询，不按任务 N+1。
         """
-        base = self.repo.base_query(TaskListQuery(scope=scope), actor)
+        base = await self.repo.base_query(TaskListQuery(scope=scope), actor)
         task_ids = base.with_only_columns(VideoTask.id)
         asset_ids = list(
             (
@@ -700,7 +700,7 @@ class TaskService:
         默认仍按 MINE——侧边栏角标是「我的待办」，不该因为账号有 read:all
         就把别人的任务数算进来；管理员在看「全部」时前端应传 scope=all。
         """
-        stmt = self.repo.base_query(TaskListQuery(scope=scope), actor)
+        stmt = await self.repo.base_query(TaskListQuery(scope=scope), actor)
         return await self.repo.count_by_status(stmt)
 
     async def get_task(self, task_id: str, actor: CurrentUser | None = None) -> VideoTask:

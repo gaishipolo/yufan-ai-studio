@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import Select, delete, false, func, or_, select
 
 from core.context import CurrentUser
+from core.ports.org_directory import user_ids_matching
 from db.repository import BaseRepository
 from modules.task.enums import TaskScope, TaskSort, TaskStatus, TaskStatusFilter
 from modules.task.models import TaskAssetReference, TaskFavorite, VideoTask
@@ -18,7 +19,7 @@ from modules.task.schema import TaskListQuery, TaskStats
 class TaskRepository(BaseRepository[VideoTask]):
     model = VideoTask
 
-    def base_query(
+    async def base_query(
         self,
         query: TaskListQuery,
         actor: CurrentUser,
@@ -64,11 +65,18 @@ class TaskRepository(BaseRepository[VideoTask]):
         keyword = query.keyword.strip()
         if keyword:
             pattern = f"%{keyword}%"
+            # 归属人同时认两种口径：建任务时的作者名快照（卡片上显示它，旧名也能
+            # 搜到）与身份目录按当前显示名/用户名解析出的 author_id（改名后用新名、
+            # 早期快照为空的任务按用户名都能搜到）。和生图来源保持同一口径。
+            owner_ids = await user_ids_matching(self.session, keyword)
+            owner_terms = [VideoTask.author_id.in_(owner_ids)] if owner_ids else []
             stmt = stmt.where(
                 or_(
                     VideoTask.title.ilike(pattern),
                     VideoTask.model.ilike(pattern),
                     VideoTask.id.ilike(pattern),
+                    VideoTask.author_name.ilike(pattern),
+                    *owner_terms,
                 )
             )
 
